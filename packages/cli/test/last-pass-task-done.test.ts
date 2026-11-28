@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { claimedUnder, cleanup, commitMsg, gitRun, makeLaneRepo, writeFiles, run } from './helpers/repo.js';
+import { claimedUnder, cleanup, gitRun, makeLaneRepo, writeFiles, run } from './helpers/repo.js';
 import { junit, REPORT, writeReport } from '../../../test/helpers/lane.js';
 
 const ID = 'T-1';
@@ -33,10 +33,8 @@ function commitAt(repo: string, text: string, author: number, committer: number)
 
 interface Built {
   repo: string;
-  /** The author time of the task's last commit, in whole seconds. */
-  t: number;
-  /** The first twelve characters of the task's last commit. */
-  sha: string;
+  /** The first twelve characters of HEAD, the last commit of the checkout (its author time is the task's). */
+  head: string;
 }
 
 /**
@@ -48,21 +46,21 @@ function built(pin: string, o: { reportAt: number; cases?: Record<string, 'passe
   claimedUnder(repo, pin, ID);
   const t = Math.floor(Date.now() / 1000) - 600;
   writeFiles(repo, { 'src/export.ts': 'export const write = 2;\n' });
-  const sha = commitAt(repo, 'feat: task 2 escapes commas', t, t).slice(0, 12);
+  commitAt(repo, 'feat: task 2 escapes commas', t, t);
   writeReport(repo, ID, 2);
   writeFiles(repo, { 'accord/tickets/T-1/ledger.md': ['# Ledger', '', '## Rulings', '', '## Tasks', ''].join('\n') });
   commitAt(repo, 'accord: ledger', t, t + 60);
   // commits leave the files' times alone; the two reports are set last
   touch(join(repo, REPORT), t + o.reportAt);
   touch(join(repo, '.accord-reports', ID, 'task-2.md'), t + 6);
-  return { repo, t, sha };
+  return { repo, head: gitRun(repo, 'rev-parse', 'HEAD').trim().slice(0, 12) };
 }
 
 it('risk:regression task-done records a task whose executor ran the tests after its last commit, though HEAD was committed a minute later (10-ac-24, D-14)', async () => {
   const b = built('0.24.0', { reportAt: 5 });
   try {
     const r = await run(['task-done', ID, '2'], b.repo);
-    expect({ code: r.code, out: r.out }).toEqual({ code: 0, out: `recorded task 2 done at ${gitRun(b.repo, 'rev-parse', 'HEAD').trim().slice(0, 12)} in accord/tickets/T-1/ledger.md\n` });
+    expect({ code: r.code, out: r.out }).toEqual({ code: 0, out: `recorded task 2 done at ${b.head} in accord/tickets/T-1/ledger.md\n` });
     expect(existsSync(LEDGER(b.repo))).toBe(true);
   } finally {
     cleanup(b.repo);
@@ -74,7 +72,7 @@ it('risk:regression task-done refuses a report written before the last commit of
   try {
     const r = await run(['task-done', ID, '2'], b.repo);
     expect(r.code, r.out + r.err).toBe(1);
-    expect(r.out).toBe(`task 2 of ${ID} is not done:\n  reports/junit.xml was written before the last commit ${b.sha} of the task: the executor runs the tests after its last commit\n`);
+    expect(r.out).toBe(`task 2 of ${ID} is not done:\n  reports/junit.xml was written before the last commit ${b.head} of the task: the executor runs the tests after its last commit\n`);
     expect(gitRun(b.repo, 'status', '--porcelain', '--', 'accord/tickets/T-1/ledger.md').trim()).toBe('');
   } finally {
     cleanup(b.repo);
@@ -100,5 +98,60 @@ it('risk:regression a ticket claimed under 0.23.1 keeps the rule of b4477211: th
     expect(gitRun(b.repo, 'status', '--porcelain', '--', 'accord/tickets/T-1/ledger.md').trim()).toBe('');
   } finally {
     cleanup(b.repo);
+  }
+}, 120_000);
+
+interface Worktree extends Built {
+  /** The task's worktree `<main>-t-1+t2` on `accord-task/T-1/2`, where the executor ran its tests. */
+  wt: string;
+}
+
+/**
+ * The wave case: the executor built task 2 in its own worktree and ran its tests there (a report written at T + `workAt` under that folder, the executor report at T + 6), the task was merged into the ticket checkout, and the
+ * ticket checkout's own report is the old failing one, written a hundred seconds before the task; a later commit of the ledger moved the ticket checkout's HEAD (committer time T + 60).
+ */
+function builtInWorktree(pin: string, o: { workAt: number; workCases?: Record<string, 'passed' | 'failed'> }): Worktree {
+  const repo = makeLaneRepo({ [REPORT]: junit({ 'export#writes-csv': 'passed', 'export#escapes-commas': 'failed' }) });
+  claimedUnder(repo, pin, ID);
+  const wt = `${repo}-t-1+t2`;
+  gitRun(repo, 'worktree', 'add', '-q', '-b', 'accord-task/T-1/2', wt, 'HEAD');
+  const t = Math.floor(Date.now() / 1000) - 600;
+  writeFiles(wt, { 'src/export.ts': 'export const write = 2;\n' });
+  commitAt(wt, 'feat: task 2 escapes commas', t, t);
+  writeFiles(wt, { [REPORT]: junit({ 'export#writes-csv': 'passed', 'export#escapes-commas': 'passed', ...o.workCases }) });
+  writeReport(wt, ID, 2);
+  gitRun(repo, 'merge', '--ff-only', '-q', 'accord-task/T-1/2');
+  writeFiles(repo, { 'accord/tickets/T-1/ledger.md': ['# Ledger', '', '## Rulings', '', '## Tasks', ''].join('\n') });
+  commitAt(repo, 'accord: ledger', t, t + 60);
+  touch(join(wt, REPORT), t + o.workAt);
+  touch(join(wt, '.accord-reports', ID, 'task-2.md'), t + 6);
+  touch(join(repo, REPORT), t - 100);
+  return { repo, wt, head: gitRun(wt, 'rev-parse', 'HEAD').trim().slice(0, 12) };
+}
+
+it('risk:regression task-done reads the report the executor left in its task worktree, not the ticket checkout\'s old one, and records the task (10-ac-24, D-14)', async () => {
+  const b = builtInWorktree('0.24.0', { workAt: 5 });
+  try {
+    const r = await run(['task-done', ID, '2'], b.repo);
+    expect({ code: r.code, out: r.out }).toEqual({ code: 0, out: `recorded task 2 done at ${gitRun(b.repo, 'rev-parse', 'HEAD').trim().slice(0, 12)} in accord/tickets/T-1/ledger.md\n` });
+  } finally {
+    cleanup(b.repo);
+    cleanup(b.wt);
+  }
+}, 120_000);
+
+it('risk:regression task-done refuses a task worktree report written before the task\'s last commit, naming the report and that commit, and one with a failing case, naming the case (10-ac-24, D-14)', async () => {
+  const stale = builtInWorktree('0.24.0', { workAt: -5 });
+  const failing = builtInWorktree('0.24.0', { workAt: 5, workCases: { 'export#escapes-commas': 'failed' } });
+  try {
+    const r = await run(['task-done', ID, '2'], stale.repo);
+    expect({ code: r.code, out: r.out }).toEqual({ code: 1, out: `task 2 of ${ID} is not done:\n  reports/junit.xml was written before the last commit ${stale.head} of the task: the executor runs the tests after its last commit\n` });
+    const f = await run(['task-done', ID, '2'], failing.repo);
+    expect({ code: f.code, out: f.out }).toEqual({ code: 1, out: `task 2 of ${ID} is not done:\n  export#escapes-commas is recorded failed in reports/junit.xml\n` });
+  } finally {
+    for (const b of [stale, failing]) {
+      cleanup(b.repo);
+      cleanup(b.wt);
+    }
   }
 }, 120_000);

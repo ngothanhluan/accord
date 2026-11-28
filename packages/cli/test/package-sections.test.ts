@@ -2,7 +2,8 @@
 // `## Tests changed since the red-first task` and as `note:` lines of `accord gate done`, which refuse nothing for it; the package carries `## Rulings that name a file`, only the ledger Rulings that name a path git tracks, verbatim and in
 // ledger order. A ticket claimed under 0.23.1, or with no red-first task, gets no changed-tests section and no note. Real git in temporary sandboxes.
 import { afterEach, expect, it } from 'vitest';
-import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
+import { setFrontmatterKey } from '@accord-dev/accord-core';
+import { CONFIG, LANE_S_BODY, laneTicket } from '../../../test/helpers/lane.js';
 import { claimedUnder, cleanup, commitMsg, gitRun, makeEmptyRepo, run, writeFiles } from './helpers/repo.js';
 
 const dirs: string[] = [];
@@ -40,6 +41,8 @@ function sandbox(pin: string, o: { rulings?: string[]; planTask?: string } = {})
   const base = commitMsg(repo, 'base');
   gitRun(repo, 'branch', '-M', 'main');
   gitRun(repo, 'switch', '-q', '-c', 't/T-1');
+  // the `ruleset:` line a real claim writes: without it a claim pin below main's is read as lowered and fails closed to the newest rules
+  writeFiles(repo, { 'accord/tickets/T-1.md': setFrontmatterKey(laneTicket('T-1'), 'ruleset', pin) });
   claimedUnder(repo, pin);
   writeFiles(repo, { 'accord/tickets/T-1/plan.md': plan(base, o.planTask), [TESTS]: TEST_V1 });
   const done = commitMsg(repo, 'plan and red tests');
@@ -52,8 +55,8 @@ function sandbox(pin: string, o: { rulings?: string[]; planTask?: string } = {})
 const section = (out: string, heading: string): string | undefined => {
   const at = out.indexOf(heading);
   if (at < 0) return undefined;
-  const next = out.indexOf('\n## ', at + 1);
-  return out.slice(at, next < 0 ? undefined : next).trimEnd();
+  const next = out.slice(at + 1).search(/\n#{1,2} /);
+  return out.slice(at, next < 0 ? undefined : at + 1 + next).trimEnd();
 };
 
 /** Commit Y: a later edit of the red-first task's test file; returns its short sha as `%h` prints it. */
@@ -128,4 +131,20 @@ it('risk:parsing a Ruling line with a control character reaches the package thro
   const text = section(pkg.out, '## Rulings that name a file') ?? '';
   expect(text).toContain('<U+001B>[2K');
   expect(text).not.toContain('\u001b');
+}, 120_000);
+
+it('risk:regression a lane S ticket gets the same Rulings section, and no changed-tests section (10-ac-26, D-14)', async () => {
+  const repo = makeEmptyRepo();
+  dirs.push(repo);
+  identity(repo);
+  writeFiles(repo, { 'accord/config.yml': CONFIG, 'accord/tickets/S-1.md': laneTicket('S-1', { lane: 'S', body: LANE_S_BODY + '\n## Scope\nsrc/a.ts\n' }), 'src/a.ts': 'export const a = 1;\n', 'src/b.ts': 'export const b = 1;\n' });
+  commitMsg(repo, 'base');
+  gitRun(repo, 'branch', '-M', 'main');
+  gitRun(repo, 'switch', '-q', '-c', 't/S-1');
+  writeFiles(repo, { 'src/a.ts': 'export const a = 2;\n', 'accord/tickets/S-1/ledger.md': ['# Ledger', '', '## Rulings', ...RULINGS, ''].join('\n') });
+  commitMsg(repo, 'change');
+  const pkg = await run(['review-package', 'S-1'], repo);
+  expect(pkg.code, pkg.out + pkg.err).toBe(0);
+  expect(section(pkg.out, '## Rulings that name a file')).toBe(`## Rulings that name a file\n\n${RULINGS[0].slice(2)}\n${RULINGS[1].slice(2)}`);
+  expect(pkg.out).not.toContain('## Tests changed since the red-first task');
 }, 120_000);

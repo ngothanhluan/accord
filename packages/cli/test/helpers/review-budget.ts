@@ -36,6 +36,14 @@ export function claimedRepo(claimPin: string, extra: Record<string, string> = {}
   return repo;
 }
 
+/**
+ * Phase 10 D-11: a finding line with the judge's verdict (` — judge: holds`), unless it carries one, is dropped, carried, answered or accepted. A ticket claimed at or after the judge's cut-off (0.24.0) is refused a new
+ * Must or Should with no verdict, so `reviewed` and `slicedReviewed` mark every finding line by default and the tests of the review budget stay about the budget; `unjudged: true` leaves the lines as written.
+ */
+export const judged = (line: string): string =>
+  /^(Must|Should) [1-9]/.test(line) && !/ — judge: | — dropped by judge| — carried from | — ambiguous ac-| — accepted risk| — .*addressed: /.test(line) ? line + ' — judge: holds' : line;
+const marksFor = (claimPin: string, unjudged: boolean | undefined): ((line: string) => string) => (unjudged === true || claimPin < '0.24.0' ? (line) => line : judged);
+
 /** A code commit that changes `src/a.ts`; its sha is the head the next round names. `tag` tells the commits apart. */
 export function codeCommit(repo: string, tag: string): string {
   writeFiles(repo, { 'src/a.ts': `export const a = ${JSON.stringify(tag)};\n` });
@@ -65,10 +73,11 @@ export function fixReport(repo: string, fixed: string[]): void {
  * A claimed ticket with one code commit per round and its review.md committed after them. `rounds[i].head` is filled with the commit of code commit i; a round whose `lines` hold the text
  * `<head>` has it replaced by that commit's sha (for `fixed in <sha>`).
  */
-export function reviewed(claimPin: string, rounds: Round[], o: { tail?: string; extra?: Record<string, string> } = {}): string {
+export function reviewed(claimPin: string, rounds: Round[], o: { tail?: string; extra?: Record<string, string>; unjudged?: boolean } = {}): string {
   const repo = claimedRepo(claimPin, o.extra);
   const heads = rounds.map((_, i) => codeCommit(repo, `round ${i + 1}`));
-  const filled = rounds.map((r, i) => ({ ...r, head: heads[i], lines: r.lines.map((l) => l.replaceAll('<head>', heads[i])) }));
+  const mark = marksFor(claimPin, o.unjudged);
+  const filled = rounds.map((r, i) => ({ ...r, head: heads[i], lines: r.lines.map((l) => mark(l.replaceAll('<head>', heads[i]))) }));
   writeFiles(repo, { [REVIEW]: reviewText(filled, o.tail) });
   commitMsg(repo, 'T-1 review');
   return repo;
@@ -81,9 +90,10 @@ export const SLICES = ['## Slice 1: Writer', 'tasks: 1', 'covers: @ac-1', '', '#
  * A ticket of two slices with a review.md that spans both: the rounds of slice 1 are recorded on the claim branch `t/T-1` (one code commit each), then `slice/T-1/2` is cut from its tip and the rounds of slice 2 follow,
  * numbered on from slice 1's, each with a code commit of its own. The checkout is left on `slice/T-1/2`.
  */
-export function slicedReviewed(claimPin: string, first: Round[], second: Round[], o: { tail?: string } = {}): string {
+export function slicedReviewed(claimPin: string, first: Round[], second: Round[], o: { tail?: string; unjudged?: boolean } = {}): string {
   const repo = claimedRepo(claimPin, {}, SLICES);
-  const fill = (rounds: Round[], heads: string[]) => rounds.map((r, i) => ({ ...r, head: heads[i], lines: r.lines.map((l) => l.replaceAll('<head>', heads[i])) }));
+  const mark = marksFor(claimPin, o.unjudged);
+  const fill = (rounds: Round[], heads: string[]) => rounds.map((r, i) => ({ ...r, head: heads[i], lines: r.lines.map((l) => mark(l.replaceAll('<head>', heads[i]))) }));
   const one = first.map((_, i) => codeCommit(repo, `round ${i + 1}`));
   writeFiles(repo, { [REVIEW]: reviewText(fill(first, one)) });
   commitMsg(repo, 'T-1 review of slice 1');

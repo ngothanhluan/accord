@@ -85,7 +85,7 @@ function findingsFile(): string {
 }
 
 it('risk:regression a new Must or Should with no judge verdict is refused by accord round, accord brief --fix and gate done, each naming the finding (10-ac-15, D-11)', async () => {
-  const repo = reviewed('0.24.0', [{ lines: [should(1, 'open')] }]);
+  const repo = reviewed('0.24.0', [{ lines: [should(1, 'open')] }], { unjudged: true });
   try {
     const answer = await run(['round', 'T-1'], repo);
     expect(answer.code).toBe(1);
@@ -121,8 +121,8 @@ it('risk:regression a finding the judge found unclear is fixed as before: accord
 
 it('risk:regression a carried finding and one answered ambiguous need no verdict, and a new finding of a re-review round does (10-ac-15, D-11)', async () => {
   const reread = [{ lines: [should(1, 'open', HOLDS), should(2, 'open', HOLDS)] }];
-  const exempt = reviewed('0.24.0', [...reread, { lines: [should(1, 'open', 'carried from 1.1'), should(2, 'ambiguous ac-2: built "the count excludes drafts"')] }]);
-  const fresh = reviewed('0.24.0', [...reread, { lines: [should(1, 'open', 'carried from 1.1'), should(2, 'open')] }]);
+  const exempt = reviewed('0.24.0', [...reread, { lines: [should(1, 'open', 'carried from 1.1'), should(2, 'ambiguous ac-2: built "the count excludes drafts"')] }], { unjudged: true });
+  const fresh = reviewed('0.24.0', [...reread, { lines: [should(1, 'open', 'carried from 1.1'), should(2, 'open')] }], { unjudged: true });
   try {
     const ok = await run(['round', 'T-1'], exempt);
     expect(ok.err).toBe('');
@@ -161,13 +161,11 @@ it('risk:security a data-loss or security finding the judge dropped stops accord
   }
 }, 240_000);
 
-it('risk:regression a lane S ticket needs no verdict (10-ac-15, D-11)', async () => {
-  const repo = reviewed('0.24.0', [{ lines: [should(1, 'open')] }], { extra: { 'accord/tickets/T-1.md': laneTicket('T-1', { lane: 'S', body: LANE_S_BODY }) } });
+it('risk:regression a lane S ticket needs no verdict from accord round or gate done (10-ac-15, D-11)', async () => {
+  const repo = reviewed('0.24.0', [{ lines: [should(1, 'open')] }], { unjudged: true, extra: { 'accord/tickets/T-1.md': laneTicket('T-1', { lane: 'S', body: LANE_S_BODY }) } });
   try {
-    const answer = await run(['round', 'T-1'], repo);
-    expect(answer.err).toBe('');
-    expect(answer.code).toBe(0);
-    expect(answer.out).not.toContain('needs a verdict');
+    // a lane S round has its own scope facts, so accord round may refuse for another reason; it never asks for the judge
+    expect((await run(['round', 'T-1'], repo)).out).not.toContain('needs a verdict');
     expect((await roundsGate(repo)).found).toEqual([]);
   } finally {
     cleanup(repo);

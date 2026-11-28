@@ -3,7 +3,7 @@
 // accord writes after them), an older one keeps today's brief (D-21, D-22); `--fix <findings file>` builds the brief of a fix executor in the shared layout for any ticket (D-02, D-31).
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { briefText, checkProductText, claimPinBefore, commentProblems, commitRuleLine, commitRuleOf, CONVENTIONS_FILE, FINDING_MAX_LINE, findingsBlock, FIX_REPORT_CONTRACT, normaliseText, notReadLine, planFile, PRODUCT_TEXT_FROM, REPORT_CONTRACT, stageOff, TASK_REPORT_FROM, TEST_ONLY_LINE, UI_EXECUTOR, withheldLine, workOf } from '@accord-dev/accord-core';
+import { briefText, checkProductText, claimPinBefore, commentProblems, commitRuleLine, commitRuleOf, CONVENTIONS_FILE, FINDING_MAX_LINE, findingsBlock, FIX_REPORT_CONTRACT, judgeProblems, normaliseText, notReadLine, planFile, PRODUCT_TEXT_FROM, REPORT_CONTRACT, stageOff, TASK_REPORT_FROM, TEST_ONLY_LINE, UI_EXECUTOR, withheldLine, workOf } from '@accord-dev/accord-core';
 import type { PlanTask, RepoSnapshot } from '@accord-dev/accord-core';
 import { withClaimPins } from '../load/claim-facts.js';
 import { UsageError } from '../load/fs.js';
@@ -255,6 +255,9 @@ function fixTestLines(ctx: CommandContext, paths: readonly string[]): string[] {
  */
 function briefFix(ctx: CommandContext, id: string, n: number | undefined, ticketFile: string, lane: string | undefined, findingsArg: string, cwd: string, testOnly: boolean): string {
   const claimed = withClaimPins(ctx.root, ctx.snapshot, id);
+  // Phase 10 D-11, 10-ac-15: no fix brief is built while a new Must or Should of the review record has no judge verdict (a ticket claimed before JUDGE_FROM, and a lane S ticket, are not asked); refused before anything is read or written.
+  const unjudged = judgeProblems(claimed, id);
+  if (unjudged.length > 0) throw new UsageError(unjudged.map((p) => p.reason).join('; '));
   const findings = readFindings(resolve(cwd, findingsArg));
   let dir: string;
   let paths: string[] = [];

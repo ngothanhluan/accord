@@ -8,7 +8,7 @@ import { acceptedLines, ambiguousWarns, answerProblems, answersClosed, notHeldWa
 import { fixDeferred, fixProblems } from './fix.js';
 import { fixScopeProblems } from './fixscope.js';
 import { groundsDeferred, groundsOn, groundsProblems } from './grounds.js';
-import { judgeDropped, judgeProblems } from './judge.js';
+import { judgeBlocking, judgeDropped, judgeProblems, judgeWaitingReason } from './judge.js';
 import { lensAsks, lensDeferred, lensMarkProblems, lensProblems, lensWarns } from './lens.js';
 import { ACCEPTED_RISK_FROM, APPROACH_CAP_FROM, CRITIC_ONCE_FROM, PLAN_CAP_FROM, REVIEW_BUDGET_FROM, claimPinBefore, claimPinError, claimPinNote } from './pin.js';
 import { pendingAddedCode, scopeProblems } from './scope.js';
@@ -666,8 +666,8 @@ function nextRoundOf(snapshot: RepoSnapshot, id: string, kind: RoundKind): Round
   // Phase 11 D-05: a round whose package printed a team lens needs `Lens: <name> ran` before the next round is asked for: the one rule (lensProblems) `accord gate done` reads from plan 11-07.
   const lenses = kind === 'review' ? lensProblems(snapshot, id) : [];
   if (lenses.length > 0) return refuse(...lenses.map(scopeReason));
-  // Phase 10 D-11, T-10-12: a dropped finding whose place does not exist is refused by name before the next round is asked for.
-  const judged = kind === 'review' ? judgeProblems(snapshot, id).filter((p) => p.reason.includes(' is dropped by judge: ')) : [];
+  // Phase 10 D-11, 10-ac-15: a new Must or Should with no verdict, and a dropped finding whose place does not exist, are refused by name before the next round is asked for: the one rule (judgeProblems) `accord brief --fix` and `accord gate done` read.
+  const judged = kind === 'review' ? judgeProblems(snapshot, id) : [];
   if (judged.length > 0) return refuse(...judged.map((p) => p.reason));
   awaiting = [...new Set(allFixes.flatMap((p) => (p.awaiting === undefined ? [] : [p.awaiting])))];
 
@@ -760,6 +760,13 @@ function nextRoundOf(snapshot: RepoSnapshot, id: string, kind: RoundKind): Round
     }
     const why = st.denied !== undefined ? st.denied(p) : past ? `past the cap of ${st.cap} rounds` : `after the stop at round ${s}`;
     return stop([`round ${p} of cycle ${k} ran without an owner Ruling allowing it: ${why}`], s, { allowAfter: p - 1, ...(d01Plan ? { once: true } : {}), ...budgetExtra(s) });
+  }
+
+  // Phase 10 D-11, T-10-11: a finding marked data-loss or security that the judge showed false is never dropped on its verdict alone: the loop stops for the owner, whose words on the finding's line close it.
+  const waiting = kind === 'review' ? rec.cycles.flatMap((_, c) => judgeBlocking(snapshot, id, c)) : [];
+  if (waiting.length > 0) {
+    const lines = [...new Set(waiting.map((w) => w.p))].map((round) => ({ round, lines: waiting.filter((w) => w.p === round).map((w) => w.f.text) }));
+    return stop([judgeWaitingReason(waiting.map((w) => w.name))], L, { findings: lines });
   }
 
   const verdict = cyc.verdicts[cyc.verdicts.length - 1];

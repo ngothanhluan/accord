@@ -29,12 +29,14 @@ interface Opts {
   config?: string;
 }
 const checked = 'checked: src/export.ts:9 — addressed: src/export.ts:9';
+/** Phase 10 D-11: the judge's verdict on every finding line of a version 2 record, so the cases below stay about the budget; a ticket claimed before the judge's cut-off reads the mark as a line it cannot read, so it gets none. */
+const judged = (review: string): string => review.split('\n').map((l) => (/^(Must|Should) [1-9]/.test(l) && !/ — judge: /.test(l) ? l + ' — judge: holds' : l)).join('\n');
 function repo({ lane = 'M', claim = { pin: REVIEW_BUDGET_FROM }, review, ledger = '', config = CONFIG }: Opts = {}): RepoSnapshot {
   const files: Record<string, string> = { 'accord/config.yml': config };
   if (lane === 'S') files[P('T-1')] = laneTicket('T-1', { lane: 'S', body: LANE_S_BODY });
   else done(files, 'T-1');
   files['accord/tickets/T-1/ledger.md'] = RULINGS + ledger;
-  if (review !== undefined) files['accord/tickets/T-1/review.md'] = review;
+  if (review !== undefined) files['accord/tickets/T-1/review.md'] = 'pin' in claim && claim.pin !== undefined && claim.pin < '0.24.0' ? review : judged(review);
   return { ...loadSnapshot({ files, tree: Object.keys(files) }), claimPins: { 'T-1': claim } };
 }
 const strict = (review: string): string => CONFIG + `strictness:\n  rounds:\n    review: "${review}"\n`;

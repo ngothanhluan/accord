@@ -230,7 +230,8 @@ describe('agents: a tool the rule of a role forbids is refused by name (11-ac-2,
   });
 
   it('risk:security an mcp__<server>__* tools entry is never refused, on any role (D-03)', () => {
-    for (const role of Object.keys(AGENT_DEFAULTS) as RouteKey[]) {
+    // the judge has no `agents:` key (D-11), so it is no role here
+    for (const role of Object.keys(AGENT_LOCKS) as RouteKey[]) {
       expect(refusedBy(role, ['mcp__docs__*', 'mcp__docs', 'mcp__docs__Write']), role).toEqual([]);
     }
     // and a server on a read-only role renders: reachable, not refused
@@ -243,11 +244,12 @@ describe('agents: a tool the rule of a role forbids is refused by name (11-ac-2,
     expect([...AGENT_LOCKS.researcher].sort()).toEqual(names(authored('researcher.md').disallowedTools).sort());
     for (const key of Object.keys(agents) as AgentKey[]) {
       const source = authored(key);
-      const role = source.route as RouteKey;
+      const role = source.route as keyof typeof AGENT_LOCKS;
       if (NO_ADDITIONS.includes(key) || key === 'researcher.md') continue;
       for (const name of names(source.tools)) expect(AGENT_LOCKS[role], key + ' ' + name).not.toContain(name);
     }
-    expect(Object.keys(AGENT_LOCKS).sort()).toEqual(Object.keys(AGENT_DEFAULTS).sort());
+    // every route key has a lock row but the judge, which takes no `agents:` addition at all (Phase 10 D-11, Security Ruling)
+    expect(Object.keys(AGENT_LOCKS).sort()).toEqual(Object.keys(AGENT_DEFAULTS).filter((k) => k !== 'judge').sort());
   });
 
   it('risk:security every agents.researcher.tools entry is refused, since it authors no allowlist and an entry adds nothing, and its file gains no tools line (11-ac-2, D-02, T-11-05)', () => {

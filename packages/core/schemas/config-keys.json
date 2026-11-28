@@ -19,5 +19,6 @@
   { "key": "ui.direction", "since": "0.23.0", "default": "none: the visual direction at approach comes from accord's own designer text" },
   { "key": "ui.build", "since": "0.23.0", "default": "none: a ui: true task is built by the plain executor, with no extra skill" },
   { "key": "ui.review", "since": "0.23.0", "default": "none: the ui lens reviews on accord's built-in checklist alone" },
-  { "key": "ui.screenshots", "since": "0.23.0", "default": "none: screenshot evidence at verify comes from a browser tool on the verifier or from a person" }
+  { "key": "ui.screenshots", "since": "0.23.0", "default": "none: screenshot evidence at verify comes from a browser tool on the verifier or from a person" },
+  { "key": "review.judge", "since": "0.24.0", "default": "on: a fresh accord-judge checks each new Must or Should of a lane M review before any fix; off restores the review of before that step, with no verdict asked and no finding dropped on one" }
 ]

@@ -102,14 +102,15 @@
       "properties": {
         "mode": { "type": "string", "enum": ["human", "outcome"] },
         "post": { "type": "string", "enum": ["draft"] },
-        "slice_lines": { "type": "string", "pattern": "^[1-9][0-9]{1,4}$" }
+        "slice_lines": { "type": "string", "pattern": "^[1-9][0-9]{1,4}$" },
+        "judge": { "$ref": "#/$defs/onOff" }
       }
     },
     "models": {
       "type": "object",
       "additionalProperties": false,
       "patternProperties": {
-        "^(scout|auditor|architect|critic|planner|executor|reviewer|reviewer\\.final|verifier|debugger|researcher)$": {
+        "^(scout|auditor|architect|critic|planner|executor|reviewer|reviewer\\.final|verifier|debugger|researcher|judge)$": {
           "type": "object",
           "additionalProperties": false,
           "required": ["model"],

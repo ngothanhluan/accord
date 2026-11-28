@@ -4,6 +4,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
+import { REPOS_FROM } from '@accord-dev/accord-core';
 import { run } from './helpers/repo.js';
 import { builtInTools, junitInTools, ONE_TOOLS_TASK, plannedTools, TOOLS_AFFECTED, toolsWt } from './helpers/repos-build.js';
 import { reposCopy, useRepoSandboxes, type Repos } from './helpers/repos.js';
@@ -14,9 +15,12 @@ const REPORT_LINE = '    report: build/junit.xml';
 const ledgerOf = (r: Repos): string => join(r.svc, 'accord', 'tickets', 'ST-9', 'ledger.md');
 const ticketOf = (r: Repos): string => readFileSync(join(r.svc, 'accord', 'tickets', 'ST-9.md'), 'utf8');
 
-/** ST-9 planned with one tools task, `repos.tools.report` declared, the tools worktree built in. */
-async function withReport(r: Repos, o: { executorReport?: boolean; message?: string; top?: string } = {}): Promise<string> {
-  await plannedTools(r, ONE_TOOLS_TASK, [TOOLS_AFFECTED, REPORT_LINE], o.top);
+/**
+ * ST-9 planned with one tools task, `repos.tools.report` declared, the tools worktree built in. The ticket is claimed under REPOS_FROM with the `ruleset:` line a claim writes, so task 1 is judged on passing tests as it was
+ * before Phase 10; `redFirst` leaves the line out, and the claim pin, lower than its branch's, then fails closed to the newest rules, where task 1 is the red-first task (RED_FIRST_FROM).
+ */
+async function withReport(r: Repos, o: { executorReport?: boolean; message?: string; top?: string; redFirst?: boolean } = {}): Promise<string> {
+  await plannedTools(r, ONE_TOOLS_TASK, [TOOLS_AFFECTED, REPORT_LINE], o.top, o.redFirst === true ? undefined : REPOS_FROM);
   return builtInTools(r, o);
 }
 
@@ -99,4 +103,18 @@ it("risk:regression this repository's commit rules are not applied to the tools 
   const res = await run(['task-done', 'ST-9', '1'], r.svc);
   expect(res.code, res.out + res.err).toBe(0);
   expect(res.out).toContain(`recorded task 1 done at ${head.slice(0, 12)} in accord/tickets/ST-9/ledger.md\n`);
+}, 120_000);
+
+it('risk:regression the red-first task of the tools repository is judged red on the tools report: a passing case is refused, one failing by assertion records the task (10-ac-6r, D-13)', async () => {
+  const r = reposCopy();
+  const head = await withReport(r, { redFirst: true });
+  junitInTools(r, { 'Tools.Tests#adds': 'passed' });
+  const no = await run(['task-done', 'ST-9', '1'], r.svc);
+  expect(no.code, no.out + no.err).toBe(1);
+  expect(no.out).toContain('Tools.Tests#adds passes: a red-first test must fail before the behaviour exists');
+  expect(existsSync(ledgerOf(r))).toBe(false);
+  junitInTools(r, { 'Tools.Tests#adds': 'failed' });
+  const yes = await run(['task-done', 'ST-9', '1'], r.svc);
+  expect(yes.code, yes.out + yes.err).toBe(0);
+  expect(yes.out).toContain(`recorded task 1 done at ${head.slice(0, 12)} in accord/tickets/ST-9/ledger.md\n`);
 }, 120_000);

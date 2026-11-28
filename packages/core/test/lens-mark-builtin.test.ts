@@ -20,7 +20,7 @@ function build(o: { cycles: RoundSpec[][]; lenses: string[][]; modes?: Record<st
 const line = (severity: 'Must' | 'Should', n: number, lens: string): string => `${severity} ${n}: a query is built from a string — src/db/x.ts:3 — open — rests on: ac-1 — lens: ${lens}`;
 const marks = (snap: RepoSnapshot) => lensMarkProblems(snap, 'T-1');
 
-it('@test:lens-mark-builtin-cutoff LENS_MARK_FROM is 0.24.0, the release that records the lens of each review finding (999.60)', () => {
+it('risk:regression LENS_MARK_FROM is 0.24.0, the release that records the lens of each review finding (999.60)', () => {
   expect(LENS_MARK_FROM).toBe('0.24.0');
 });
 

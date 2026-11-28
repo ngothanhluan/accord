@@ -25,7 +25,7 @@ const REPLY = [
   '2. Nice — a smaller way to name the flag',
 ].join('\n');
 
-it('@test:record-write-cutoff NO_NICE_FROM is 0.24.0, the release that stops recording Nice findings (10-ac-20, D-14)', () => {
+it('risk:regression NO_NICE_FROM is 0.24.0, the release that stops recording Nice findings (10-ac-20, D-14)', () => {
   expect(NO_NICE_FROM).toBe('0.24.0');
 });
 

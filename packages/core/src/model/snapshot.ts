@@ -274,6 +274,8 @@ export interface PlanTask {
   repo?: string;
   verify: string[]; // report case ids of the first 'verify:' line, `(@ac-n)` markers dropped
   maps: { test: string; ac: string }[]; // each `(@ac-n)` marker with the test id before it: { test: 'a#x', ac: '@ac-1' }
+  // Phase 10 D-13: each `manual: @ac-<n> — <reason>` line outside a fence and a comment, in file order: the criterion as written, the reason (empty when there is none) and the line; absent when the task holds none
+  manual?: { ac: string; reason: string; line: number }[];
   // ST-LN-91 D-09: the first `after:` line outside a fence and a comment: the task numbers it names and the tokens it holds that are neither `none` nor a task number; absent with no such line or no token on it
   after?: { line: number; tasks: number[]; unread: string[] };
   lines: Line[]; // every line under the heading up to the next '## ' heading, fences included
@@ -402,6 +404,10 @@ export interface DiscussArea {
   group: string; // the part before the first ' — ', as written
   text: string; // the gray area in plain words
   decisions: string[]; // ['D-07', 'D-08']; empty when the line names none
+  // Phase 10 D-12: a gray area that took its default ends ` — Ruling: <default> — <cost if wrong>` in place of a D-nn; `decisions` is empty whatever the default or the cost say, and either part may read empty (the gate refuses it).
+  ruling?: { default: string; cost: string };
+  // Present only with `ruling`: the reading of the same line before D-12, so a ticket claimed before DISCUSS_RULINGS_FROM gets its old reasons byte for byte (10-ac-11).
+  legacy?: { text: string; decisions: string[] };
 }
 /** ST-LN-91 D-04: accord/tickets/<id>/discuss.md, the ticket's record of every gray area and the Decision it became. */
 export interface Discuss {

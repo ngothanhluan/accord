@@ -100,6 +100,8 @@ export const STAGE_OF: Readonly<Record<string, StageName>> = {
   'gate.plan-test-unmapped': 'plan',
   'gate.plan-test-repeated': 'plan',
   'gate.plan-map-invalid': 'plan',
+  // Phase 10 D-13: the red-first task is the plan stage's rule, so it leaves with `strictness.stages.<lane>.plan: off`
+  'gate.plan-red-first': 'plan',
   'gate.plan-deferral': 'plan',
   'gate.plan-verify-at': 'plan',
   'gate.plan-verify-comma': 'plan',

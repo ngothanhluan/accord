@@ -232,10 +232,11 @@ describe('discuss record at gate ready', () => {
     expect(none).toHaveLength(1);
     expect(none[0].reason).toContain(DISCUSS);
     expect(none[0].reason).toContain(fact.error);
-    const empty = missing(check({ fact, discuss: '## Gray areas\n' }));
+    // Phase 10 D-12 (10-ac-19): a failed claim read gets the rules of DISCUSS_RULINGS_FROM, as every Phase 10 cut-off reads it, so an empty area list is no longer refused; the same list under a read pin below it still is.
+    expect(missing(check({ fact, discuss: '## Gray areas\n' }))).toEqual([]);
+    const empty = missing(check({ pin: '0.4.1', discuss: '## Gray areas\n' }));
     expect(empty).toHaveLength(1);
     expect(empty[0].reason).toContain('lists no gray area');
-    expect(empty[0].reason).toContain(fact.error);
     // A readable claim fact adds no such text.
     expect(missing(check({ pin: '0.4.1' }))[0].reason).not.toContain('git failed');
     // Mapped, the failed read adds no finding at all.

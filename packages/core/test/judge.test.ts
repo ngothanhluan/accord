@@ -31,10 +31,12 @@ it('risk:security accord-judge renders with only Read Grep and Glob in every ren
   const tools = String(frontmatter(text).tools).split(/,\s*/);
   expect(tools.filter((t) => FORBIDDEN.includes(t))).toEqual([]);
 
-  // a team's models.reviewer entry routes it with the foreign reviewer
-  const routed = agentTargets(config({ models: { reviewer: { model: 'haiku' } } })).find((f) => f.path === AGENT_PATH)?.text ?? '';
+  // Phase 10 D-11: a team's models.judge entry routes it, and models.reviewer, which routed it before, no longer does
+  const routed = agentTargets(config({ models: { judge: { model: 'haiku' } } })).find((f) => f.path === AGENT_PATH)?.text ?? '';
   expect(frontmatter(routed)).toMatchObject({ model: 'haiku', effort: 'high' });
   expect(frontmatter(routed).tools).toBe('Read, Grep, Glob');
+  const followed = agentTargets(config({ models: { reviewer: { model: 'haiku' } } })).find((f) => f.path === AGENT_PATH)?.text ?? '';
+  expect(followed).toBe(text);
 
   // the codex runtime gets no agent file
   expect(agentTargets(config({ runtimes: ['codex'] })).filter((f) => f.path.endsWith('accord-judge.md'))).toEqual([]);

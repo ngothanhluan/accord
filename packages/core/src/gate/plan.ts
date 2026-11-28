@@ -7,7 +7,7 @@ import { sliceSplit } from '../pr/size.js';
 import { FIELD, fieldLines, splitRepoPath, taskRepos, tokens } from '../load/work.js';
 import type { Plan, PlanSlice, PlanTask, RepoSnapshot, Ticket } from '../model/snapshot.js';
 import { afterCycles } from '../plan/waves.js';
-import { claimPinBefore, claimPinNote, PLAN_FORMAT_FROM, PLAN_LARGE_FROM, PLAN_MODEL_FROM, PLAN_SIZE_FROM, PLAN_WAVES_FROM, pinBefore, REPOS_FROM, SLICES_FROM } from '../round/pin.js';
+import { claimPinBefore, claimPinNote, PLAN_FORMAT_FROM, PLAN_LARGE_FROM, PLAN_MODEL_FROM, PLAN_SIZE_FROM, PLAN_WAVES_FROM, pinBefore, RED_FIRST_FROM, REPOS_FROM, SLICES_FROM } from '../round/pin.js';
 import { isSha, shaEqual } from './done.js';
 import type { GateRule } from './rules.js';
 import { laneTicket, planFile, stageLaneTicket, workOf } from './work.js';
@@ -885,11 +885,79 @@ const uiTags = (t: Ticket): Set<string> =>
   new Set(t.scenarios.flatMap((s) => (s.acTag !== undefined && s.tags.includes('@ui') ? ['@' + s.acTag] : [])));
 const mapsOf = (snapshot: RepoSnapshot, id: string) => tasksOf(snapshot, id).flatMap((x) => x.maps);
 
+/** Phase 10 D-13: the tasks `gate.plan-red-first` asks for failing tests before any code, each with the criteria it must cover (`scope`, the non-`@ui` ones, in ticket order) and, on a sliced plan, its slice. */
+export interface RedFirst {
+  task: PlanTask;
+  slice?: number;
+  scope: string[];
+}
+
+/**
+ * Phase 10 D-13 (shrinking D-02), 10-ac-5r: the red-first task of an unsliced plan is its first task (the lowest number); on a sliced plan it is the first task of each slice, because a slice merges only when its own tests pass, so one first task
+ * holding every slice's red tests could never merge. A slice's scope is the criteria its `covers:` line names that no earlier slice names; the last slice's scope is every criterion no earlier slice names. The plan's own slices decide, never the
+ * ledger (`sliceScope` widens a slice on built work, which a plan gate must not see). A `@ui` criterion is in no scope: its UI evidence rule covers it. Empty for a lane S or lane R ticket, a plan with no task, and a ticket claimed before RED_FIRST_FROM
+ * (a failed claim read applies the rule, as claimPinBefore reads it); a slice that names no task of the plan has no entry (`gate.slice-tasks` says so).
+ */
+export function redFirstTasks(snapshot: RepoSnapshot, id: string): RedFirst[] {
+  const t = laneTicket(snapshot, id);
+  const plan = workOf(snapshot, id)?.plan;
+  const lane = t?.frontmatter?.lane;
+  if (t === undefined || lane === 'S' || lane === 'R' || plan === undefined || plan.tasks.length === 0 || claimPinBefore(snapshot, id, RED_FIRST_FROM)) return [];
+  const ui = uiTags(t);
+  const criteria = acTags(t).filter((a) => !ui.has(a));
+  const lowest = (xs: PlanTask[]): PlanTask | undefined => [...xs].sort((a, b) => a.n - b.n)[0];
+  const sliced = slicesOf(snapshot, id);
+  if (sliced === undefined) return [{ task: lowest(plan.tasks)!, scope: criteria }];
+  const slices = [...sliced.slices].sort((a, b) => a.n - b.n);
+  const last = slices[slices.length - 1].n;
+  const earlier = new Set<string>();
+  return slices.flatMap((s) => {
+    const scope = (s.n === last ? criteria : criteria.filter((a) => s.covers.includes(a))).filter((a) => !earlier.has(a));
+    for (const c of s.covers) earlier.add(c);
+    const task = lowest(plan.tasks.filter((x) => s.tasks.includes(x.n)));
+    return task === undefined ? [] : [{ task, slice: s.n, scope }];
+  });
+}
+
+/**
+ * Phase 10 D-13, 10-ac-5r: the red-first task covers each criterion of its scope with a test id mapped `(@ac-n)` on its `verify:` line or a `manual: @ac-<n> — <reason>` line, so the tests are the spec before any code is written. One finding per task naming
+ * every criterion left, on the task heading; a `manual:` line of the task with no reason, or for a criterion the ticket does not have, is a finding on its own line. A criterion both mapped and listed manual is not refused. Silent before RED_FIRST_FROM.
+ */
+export const redFirst: GateRule['check'] = (snapshot, id) => {
+  const t = laneTicket(snapshot, id);
+  if (t === undefined) return [];
+  const file = planFile(id);
+  const known = new Set(acTags(t));
+  return redFirstTasks(snapshot, id).flatMap(({ task, slice, scope }) => {
+    const manual = task.manual ?? [];
+    const on = slice === undefined ? `task ${task.n}, the first task of the plan,` : `task ${task.n}, the first task of slice ${slice},`;
+    const lines = manual.flatMap((m) => {
+      if (m.reason === '') {
+        return [{ file, line: m.line, reason: `task ${task.n} lists "manual: ${m.ac}" with no reason; write manual: ${m.ac} — <why no test can be written first>` }];
+      }
+      return known.has(m.ac) ? [] : [{ file, line: m.line, reason: `task ${task.n} lists manual: ${m.ac}, which is not a criterion of ${id}` }];
+    });
+    const covered = new Set([...task.maps.map((m) => m.ac), ...manual.map((m) => m.ac)]);
+    const left = scope.filter((a) => !covered.has(a));
+    if (left.length === 0) return lines;
+    const missing = {
+      file,
+      line: task.line,
+      reason:
+        `${on} holds no failing test for ${left.join(', ')}: write the test before any code and map it with (@ac-<n>) after its verify id, ` +
+        'or, where no test can be written first, add a line manual: @ac-<n> — <reason>',
+    };
+    return [missing, ...lines].sort((a, b) => a.line - b.line);
+  });
+};
+
 export const testUnmapped: GateRule['check'] = (snapshot, id) => {
   const t = laneTicket(snapshot, id);
   const tasks = tasksOf(snapshot, id);
   if (t === undefined || tasks.length === 0) return [];
-  const mapped = new Set(mapsOf(snapshot, id).map((m) => m.ac));
+  // Phase 10 D-13: from RED_FIRST_FROM a criterion listed `manual:` in a red-first task is covered by hand, which `gate.plan-red-first` checks (redFirstTasks is empty before it).
+  const manual = redFirstTasks(snapshot, id).flatMap((r) => (r.task.manual ?? []).map((m) => m.ac));
+  const mapped = new Set([...mapsOf(snapshot, id).map((m) => m.ac), ...manual]);
   const ui = uiTags(t);
   return acTags(t)
     .filter((a) => !ui.has(a) && !mapped.has(a))

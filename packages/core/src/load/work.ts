@@ -38,6 +38,8 @@ const VERDICT = /^verdict:\s*(\S+)(?:\s.*)?$/;
 // Phase 08.9.3 D-05: the frontmatter key of another repository's plan baseline.
 const REPO_BASELINE = /^baseline_([a-z][a-z0-9-]+)$/;
 const MARKER = /^\(@ac-[1-9][0-9]*\)$/;
+// Phase 10 D-13: `manual: @ac-<n> — <reason>`, a criterion the red-first task covers by hand. The line is split once at its first em dash, so no input backtracks.
+const MANUAL = /^manual:(.*)$/;
 // ST-LN-57, ST-LN-91 D-12: `- <review|plan|approach> <round>.<n>[ cycle <k>]: <text>[ — failing case: <case>]` under the ledger's first `## Deferred` section.
 const DEFERRED = /^\s*[-*+]\s+(review|plan|approach) ([1-9][0-9]*)\.([1-9][0-9]*)(?: cycle ([1-9][0-9]*))?:\s*\S/;
 const FAILING_CASE = / — failing case:\s*\S/;
@@ -124,6 +126,24 @@ function readEstimate(value: string): { estimate: NonNullable<PlanSlice['estimat
     }
   }
   return { estimate, unread };
+}
+
+/**
+ * Phase 10 D-13: the `manual: @ac-<n> — <reason>` lines of a task, outside fences and HTML comments, list marker stripped, in file order. The criterion is the text before the first em dash as written and the reason the text after it
+ * (empty with no dash or nothing after it); the gate says what is wrong with one. Undefined when the task holds none.
+ */
+function manualLines(lines: Line[]): PlanTask['manual'] {
+  if (lines.length === 0) return undefined;
+  const { fences } = scan(lines.map((l) => l.text).join('\n'), lines[0].line - 1);
+  const out: NonNullable<PlanTask['manual']> = [];
+  for (const l of stripHtmlComments(lines.filter((x) => !fences.some((f) => x.line >= f.open && x.line <= f.close)))) {
+    const m = MANUAL.exec(l.text.replace(LIST_MARKER, '').trim());
+    if (m === null) continue;
+    const value = m[1].trim();
+    const dash = value.indexOf('—');
+    out.push({ ac: (dash < 0 ? value : value.slice(0, dash)).trim(), reason: dash < 0 ? '' : value.slice(dash + 1).trim(), line: l.line });
+  }
+  return out.length === 0 ? undefined : out;
 }
 
 /** One slice from its section: the first `tasks:`, `covers:` and `estimate:` lines outside a fence. */
@@ -330,6 +350,7 @@ export function parsePlan(file: string, text: string): { plan: Plan; findings: L
       else if (verify.length > 0) maps.push({ test: verify[verify.length - 1], ac: t.slice(1, -1) });
     }
     const after = afterField(s.lines);
+    const manual = manualLines(s.lines);
     tasks.push({
       n,
       title: m[2].trim(),
@@ -343,6 +364,7 @@ export function parsePlan(file: string, text: string): { plan: Plan; findings: L
       maps,
       lines: s.lines,
       ...(after === undefined ? {} : { after }),
+      ...(manual === undefined ? {} : { manual }),
     });
   }
   // A broken or non-string baseline is simply absent; gate.plan-baseline-missing says what to write.

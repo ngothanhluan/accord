@@ -253,6 +253,13 @@ export const JUDGE_FROM = '0.24.0';
  */
 export const DISCUSS_RULINGS_FROM = '0.24.0';
 
+/**
+ * Phase 10 D-13 (shrinking D-02), 10-ac-5r, 10-ac-6r and 10-ac-7r: the release from which `accord gate plan` refuses a lane M plan whose first task (of each slice, on a sliced plan) does not cover every criterion with a test id mapped `(@ac-n)` or a
+ * `manual: @ac-<n> — <reason>` line (`gate.plan-red-first`). A ticket claimed under a pin below it gets no such finding and a `manual:` line covers nothing (10-ac-11). Read only through claimPinBefore. It is the next minor after the newest released heading of
+ * docs/releases.md at planning, 0.23.2; the release plan checks it equals the shipped version, and PHASE10 in migration-pin.test.ts follows.
+ */
+export const RED_FIRST_FROM = '0.24.0';
+
 /** True only when `pin` is a plain x.y.z below `from` and, when `basePin` is a plain x.y.z, not below `basePin`: the rules before `from` hold. */
 export function pinBefore(from: string, pin: string | undefined, basePin?: string): boolean {
   if (pin === undefined || !PLAIN.test(pin) || compare(pin, from) >= 0) return false;

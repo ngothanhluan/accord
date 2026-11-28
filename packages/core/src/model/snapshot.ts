@@ -274,6 +274,8 @@ export interface PlanTask {
   repo?: string;
   verify: string[]; // report case ids of the first 'verify:' line, `(@ac-n)` markers dropped
   maps: { test: string; ac: string }[]; // each `(@ac-n)` marker with the test id before it: { test: 'a#x', ac: '@ac-1' }
+  // Phase 10 D-13: each `manual: @ac-<n> — <reason>` line outside a fence and a comment, in file order: the criterion as written, the reason (empty when there is none) and the line; absent when the task holds none
+  manual?: { ac: string; reason: string; line: number }[];
   // ST-LN-91 D-09: the first `after:` line outside a fence and a comment: the task numbers it names and the tokens it holds that are neither `none` nor a task number; absent with no such line or no token on it
   after?: { line: number; tasks: number[]; unread: string[] };
   lines: Line[]; // every line under the heading up to the next '## ' heading, fences included

@@ -47,7 +47,7 @@ const recordOf = (snapshot: RepoSnapshot, id: string, kind: RoundKind): RoundRec
 };
 
 /** True when the place `file:line` is known to exist in the working tree, from the host's place fact; a place with no entry is not known to. */
-function placeExists(snapshot: RepoSnapshot, id: string, file: string, line: number): boolean | undefined {
+export function placeExists(snapshot: RepoSnapshot, id: string, file: string, line: number): boolean | undefined {
   const facts = Object.hasOwn(snapshot.places ?? {}, id) ? snapshot.places![id] : undefined;
   const key = placeKey(file, line);
   return facts !== undefined && Object.hasOwn(facts, key) ? facts[key] : undefined;

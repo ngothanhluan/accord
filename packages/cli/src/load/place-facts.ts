@@ -3,7 +3,7 @@
 // ends at a regular file with at least that many lines, exists. Reading stops after the cited line (and after PLACE_READ_CAP bytes), so a large file costs one line's worth of bytes. No git is spawned and nothing is written.
 import { closeSync, fstatSync, lstatSync, openSync, readSync } from 'node:fs';
 import { join } from 'node:path';
-import { DOES_NOT_HOLD_FROM, claimPinBefore, placeKey, workOf } from '@accord-dev/accord-core';
+import { DOES_NOT_HOLD_FROM, JUDGE_FROM, claimPinBefore, placeKey, workOf } from '@accord-dev/accord-core';
 import type { RepoSnapshot } from '@accord-dev/accord-core';
 
 /** The most bytes read to find a cited line; a file whose cited line lies further in is a place that does not exist. */
@@ -64,21 +64,34 @@ export function placeExists(root: string, file: string, line: number): boolean {
 }
 
 /**
- * `snapshot` with `places[id]` set for every place the approach and plan records of ticket `id` cite in a `does not hold` answer, each `<path>:<line>` mapped to whether it exists in the working tree at `root`; or `snapshot` itself
- * for a ticket claimed before DOES_NOT_HOLD_FROM (it reads the segment as an open finding and needs no fact) and for a ticket whose records cite no place. Core reads the fact in round/answers.ts.
+ * `snapshot` with `places[id]` set for every place the approach and plan records of ticket `id` cite in a `does not hold` answer (Phase 10 D-14) and the review record cites in a `dropped by judge:` state (D-11), each `<path>:<line>`
+ * mapped to whether it exists in the working tree at `root`; or `snapshot` itself for a ticket claimed before both cut-offs (it reads the segment as an open finding, or as a line it cannot read, and needs no fact) and for a ticket
+ * whose records cite no place. Core reads the fact in round/answers.ts and round/judge.ts.
  */
 export function withPlaceFacts(root: string, snapshot: RepoSnapshot, id: string): RepoSnapshot {
-  if (!Object.hasOwn(snapshot.tickets, id) || claimPinBefore(snapshot, id, DOES_NOT_HOLD_FROM)) return snapshot;
+  if (!Object.hasOwn(snapshot.tickets, id)) return snapshot;
+  const notHeldOn = !claimPinBefore(snapshot, id, DOES_NOT_HOLD_FROM);
+  const droppedOn = !claimPinBefore(snapshot, id, JUDGE_FROM);
+  if (!notHeldOn && !droppedOn) return snapshot;
   const work = workOf(snapshot, id);
   const facts = new Map<string, boolean>();
-  for (const rec of [work?.approachRounds, work?.planRounds]) {
-    for (const cycle of rec?.cycles ?? []) {
-      for (const round of cycle.rounds) {
-        for (const f of round.findings) {
-          if (f.state !== 'notHeld' || f.notHeld === undefined) continue;
-          const key = placeKey(f.notHeld.file, f.notHeld.line);
-          if (!facts.has(key)) facts.set(key, placeExists(root, f.notHeld.file, f.notHeld.line));
+  const cite = (file: string, line: number): void => {
+    const key = placeKey(file, line);
+    if (!facts.has(key)) facts.set(key, placeExists(root, file, line));
+  };
+  if (notHeldOn) {
+    for (const rec of [work?.approachRounds, work?.planRounds]) {
+      for (const cycle of rec?.cycles ?? []) {
+        for (const round of cycle.rounds) {
+          for (const f of round.findings) if (f.state === 'notHeld' && f.notHeld !== undefined) cite(f.notHeld.file, f.notHeld.line);
         }
+      }
+    }
+  }
+  if (droppedOn) {
+    for (const cycle of work?.rounds?.cycles ?? []) {
+      for (const round of cycle.rounds) {
+        for (const f of round.findings) if (f.state === 'dropped' && f.dropped !== undefined) cite(f.dropped.file, f.dropped.line);
       }
     }
   }

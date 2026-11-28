@@ -56,24 +56,29 @@ export function round(ctx: CommandContext, id: string, options: { plan?: boolean
         // Phase 8.5 D-19: the fix reports of the checkout this command runs in, for a ticket claimed at or after PRODUCT_TEXT_FROM outside lane S; `accord gate done` never reads them.
         // Phase 11 D-05: the lens record rule reads the same claim fact and the default branch's lens files, so the loader reads nothing for a ticket claimed before its cut-off.
         // Phase 10 D-06 (per slice): the budget counts the rounds of the slice in work, which the review rounds before its start (read from git) leave out; no slices, or a claim before REVIEW_BUDGET_FROM, reads nothing.
-        withSliceRounds(
+        // Phase 10 D-11, T-10-12: a review finding the judge dropped is closed only when its place exists in the working tree, read here for a ticket claimed at or after JUDGE_FROM.
+        withPlaceFacts(
           ctx.root,
-          withFixReports(
+          withSliceRounds(
             ctx.root,
-            withLensFacts(
+            withFixReports(
               ctx.root,
-              withSecurityFacts(
+              withLensFacts(
                 ctx.root,
-                withRoundFacts(ctx.root, withReturnFacts(ctx.root, withClaimPins(ctx.root, ctx.snapshot, id), id), id),
+                withSecurityFacts(
+                  ctx.root,
+                  withRoundFacts(ctx.root, withReturnFacts(ctx.root, withClaimPins(ctx.root, ctx.snapshot, id), id), id),
+                  id,
+                  renderedFilesOf(ctx.snapshot.config),
+                ),
                 id,
-                renderedFilesOf(ctx.snapshot.config),
               ),
               id,
             ),
             id,
+            sliceInWork(ctx, id),
           ),
           id,
-          sliceInWork(ctx, id),
         );
   const answer = nextRound(snapshot, id, plan ? 'plan' : approach ? 'approach' : 'review');
   ctx.stdout.write(roundText(answer));

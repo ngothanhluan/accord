@@ -350,11 +350,12 @@ export interface RoundFinding {
   file?: string; // absent for `none`
   // withdrawn, repeated, owner: version 1 plan and approach lines only (ST-LN-91). notHeld (`does not hold: <path>:<line>`, Phase 10 D-14): version 1 plan and approach lines only. accepted (`accepted risk: <why>`, D-15): version 1 plan and approach lines
   // and version 2 review lines. ambiguous (`ambiguous ac-<n>: built "<reading>"`, D-15 (a)): version 2 review lines only. Whether an answer closes the finding is decided by round/answers.ts, by the claim pin, never by the reader.
-  state?: 'open' | 'fixed' | 'deferred' | 'withdrawn' | 'repeated' | 'owner' | 'notHeld' | 'accepted' | 'ambiguous';
+  state?: 'open' | 'fixed' | 'deferred' | 'withdrawn' | 'repeated' | 'owner' | 'notHeld' | 'accepted' | 'ambiguous' | 'dropped';
   carried?: { round: number; n: number };
   notHeld?: { file: string; line: number }; // state 'notHeld' whose place reads `<path>:<line>`; absent when the segment names none (a record problem for a ticket claimed from the does-not-hold cut-off)
   why?: string; // state 'accepted': the reason after `accepted risk:`; absent when there is none
   ambiguous?: { ac: number; reading: string }; // state 'ambiguous': the criterion `ac-<n>` (its number) and the reading that was built
+  dropped?: { file: string; line: number; evidence: string }; // state 'dropped' (Phase 10 D-11, version 2 review lines only): `dropped by judge: <path>:<line> "<evidence>"`, the place that shows the finding false and the judge's evidence; whether it closes the finding is decided by round/judge.ts
   repeatedAs?: { round: number; n: number }; // state 'repeated' with a target (ST-LN-91 RR-CR-01): the round.n the finding was repeated as
   risk?: 'data-loss' | 'security';
   test?: string;
@@ -365,6 +366,8 @@ export interface RoundFinding {
   checked?: string[]; // `checked: <place>, <place>…`: each place `<path>` or `<path>:<line>`, at least one
   addressed?: { file: string; line: number }; // the re-reviewer's `addressed: <path>:<line>`
   notAddressed?: { file: string; line: number }; // the re-reviewer's `not addressed: <path>:<line>`
+  judge?: 'holds' | 'unclear'; // Phase 10 D-11: ` — judge: holds` or ` — judge: unclear`, the verdict of the fresh accord-judge that checked the finding; whether it is honoured is decided by round/judge.ts (the claim pin), never by the reader
+  owner?: string; // Phase 10 D-11: ` — owner: "<words>"`, the owner's words that close a risk finding the judge dropped (without them it keeps blocking); only honoured in the dropped state
   lens?: string; // Phase 11 D-06: ` — lens: <name>`, the team lens the reviewer of that lens made the finding for; honoured only for a lens the finding's own round printed (round/lens.ts)
 }
 export interface RecordedRound {
@@ -389,7 +392,7 @@ export interface RoundRecord {
   version?: 2; // ST-LN-57: set only for `Round record: 2`
   cycles: RoundCycle[]; // always at least one; review: split at ## Return from verify; plan: split after ## Closed
   unreadable: { line: number; reason: string }[];
-  // Phase 10 D-15, 10-ac-11: a version 2 review record that holds an `accepted risk:` or `ambiguous ac-<n>:` state: what `unreadable` was before those two states were read, for a ticket claimed before their cut-off. Absent when the record holds neither.
+  // Phase 10 D-15, D-11, 10-ac-11: a version 2 review record that holds an `accepted risk:`, `ambiguous ac-<n>:` or `dropped by judge:` state, or a `judge:` or `owner:` mark: what `unreadable` was before those were read, for a ticket claimed before their cut-off. Absent when the record holds neither.
   legacyUnreadable?: { line: number; reason: string }[];
 }
 

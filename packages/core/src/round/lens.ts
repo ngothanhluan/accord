@@ -8,7 +8,7 @@ import { laneTicket, workOf } from '../gate/work.js';
 import { BUILT_IN_LENS_NAMES, UI_LENS } from '../lens/spec.js';
 import type { LensMode } from '../lens/spec.js';
 import type { RepoSnapshot, RoundCycle, RoundFinding } from '../model/snapshot.js';
-import { LENSES_FROM, claimPinBefore } from './pin.js';
+import { LENSES_FROM, LENS_MARK_FROM, claimPinBefore } from './pin.js';
 import { UI_REVIEWER } from '../skills/agents.js';
 import { placedRounds, skipped } from './scope.js';
 
@@ -117,11 +117,14 @@ export function lensFindings(snapshot: RepoSnapshot, id: string): LensFinding[] 
   if (fact === undefined || 'error' in fact) return [];
   const placed = placedRounds(rec);
   if (fact.rounds.length !== placed.length) return [];
+  // Backlog 999.60: from LENS_MARK_FROM a finding carries the lens it came from, a built-in lens included, and that mark is no on_finding mode: the finding blocks as any built-in finding does, even for the built-in ui lens a round printed.
+  const builtInMarks = !claimPinBefore(snapshot, id, LENS_MARK_FROM);
   const out: LensFinding[] = [];
   for (const at of placed) {
     const printed = fact.rounds[at.j - 1].lenses;
     for (const f of at.round.findings) {
       if (f.lens === undefined || f.severity === 'Nice' || !printed.includes(f.lens) || riskOf(rec.cycles[at.cycle - 1], at.p, f)) continue;
+      if (builtInMarks && (BUILT_IN_LENS_NAMES as readonly string[]).includes(f.lens)) continue;
       out.push({ f, p: at.p, cycle: at.cycle, lens: f.lens, mode: Object.hasOwn(fact.modes, f.lens) ? fact.modes[f.lens] : 'ask' });
     }
   }
@@ -179,7 +182,8 @@ export function lensMarkProblems(snapshot: RepoSnapshot, id: string): LensRecord
       const where = `round ${at.p} of cycle ${at.cycle}, finding ${f.n}`;
       const add = (reason: string) => out.push({ line: f.line, reason: `${where}: ${reason}` });
       if ((BUILT_IN_LENS_NAMES as readonly string[]).includes(name)) {
-        add(`lens ${name} is a built-in lens, and a built-in lens's finding carries no lens mark; remove " — lens: ${name}"`);
+        // Backlog 999.60, 10-ac-11: a ticket claimed at or after LENS_MARK_FROM records the built-in lens of each finding; one claimed before it keeps the rule of 0.23.1.
+        if (claimPinBefore(snapshot, id, LENS_MARK_FROM)) add(`lens ${name} is a built-in lens, and a built-in lens's finding carries no lens mark; remove " — lens: ${name}"`);
       } else if (readable === undefined) {
         continue;
       } else if (!Object.hasOwn(readable.modes, name)) {

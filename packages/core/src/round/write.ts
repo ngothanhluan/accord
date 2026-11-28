@@ -1,0 +1,397 @@
+// Phase 10 D-14, 10-ac-22, 10-ac-20, 999.60, T-10-21: the writer of critic and review rounds. `appendRound` turns an agent's reply into the next round of a record (or adds a second reply to the last round) and returns the new
+// text only when it parses back with no fault, so no session matches the round grammar byte for byte and the verb never writes a file it could not read back. Pure string work, no git, no disk. The reply is untrusted model
+// output: it is normalised, its control characters are dropped, and it is scanned line by line in linear time. Only a finding line, a mark line under one, `No findings` and (review rounds) a `slop:`, `Confirmed wording-only:` or
+// `Not an interface:` line reach the record, each rebuilt from its parts with the CLI's own separators, state and numbers; a line that would read as a heading, a verdict, a Ruling or a version line is refused by name.
+// The head, the `Security:` line and the `Lens: <name> ran` line of a review round are the host's facts (options), never typed by a reply.
+import { normaliseText } from '../load/frontmatter.js';
+import { SLOP_OK } from '../load/work.js';
+import type { RoundRecord } from '../model/snapshot.js';
+import type { RoundKind } from './next.js';
+import { cycleOpen, parseRounds } from './record.js';
+
+/** One reason a reply or the record cannot be written: the line (of the reply, or of the record as it would read) and what to do. */
+export interface AppendFault {
+  line: number;
+  reason: string;
+  of: 'reply' | 'record';
+}
+
+export interface AppendOptions {
+  /** The record's repository path, for the parser's own messages. */
+  file: string;
+  /** A Nice finding is not written (D-14, from NO_NICE_FROM); one that carries a risk mark is written whatever this says, as a risk finding is never dropped. */
+  noNice: boolean;
+  /** The host's own checks on the record as it would read (the `recordProblems` of `accord round`); each problem is mapped back to the reply line it came from. */
+  check?: (rec: RoundRecord) => { line: number; reason: string }[];
+  /** Review rounds: the head the new round's heading names (a commit sha of 7 to 40 hex digits). Needed for a new round, ignored by `append`. */
+  head?: string;
+  /** Review rounds: the heading ends ` (final review)`. */
+  final?: boolean;
+  /** Review rounds: the heading ends ` (added code round 1)`. */
+  added?: boolean;
+  /** Review rounds: the lens written as ` — lens: <name>` on each finding of this reply (the host passes it only where the ticket's rules read it). */
+  lensMark?: string;
+  /** Review rounds: a `Lens: <name> ran` line is written once in the round. */
+  lensRan?: string;
+  /** Review rounds: the round's `Security:` line, `no pattern matched` or `lens security ran`; with `append`, `ran` replaces the no-trigger line and `none` adds a line only where the round has none. */
+  security?: 'none' | 'ran';
+  /** Add the reply's findings to the last round of the record instead of starting one, numbered after the round's own. */
+  append?: boolean;
+}
+
+export type AppendResult =
+  | { text: string; round: number; appended: boolean; findings: number; niceNotWritten: number; proseSkipped: number }
+  | { faults: AppendFault[] };
+
+type Severity = 'Must' | 'Should' | 'Nice';
+type MarkKind = 'risk' | 'test' | 'command' | 'restsOn';
+const MARK_ORDER: MarkKind[] = ['risk', 'test', 'command', 'restsOn'];
+interface ReplyMark {
+  line: number;
+  kind: MarkKind;
+  value: string;
+}
+interface ReplyFinding {
+  line: number;
+  severity: Severity;
+  /** Version 1 (critic) findings hold the whole text; version 2 (review) findings split it into the lens, the text and the location. */
+  text: string;
+  place?: string;
+  klass?: string;
+  marks: ReplyMark[];
+}
+interface Scan {
+  findings: ReplyFinding[];
+  /** The reply line that says `No findings`. */
+  none: number | undefined;
+  /** Lines copied verbatim into a review round: `slop:`, `Confirmed wording-only:` and `Not an interface:`. */
+  copied: { line: number; text: string }[];
+  prose: number;
+  faults: AppendFault[];
+}
+
+// What may not reach a record from a reply: anything that would read as a heading of the record, a verdict, a Ruling, a record version line or a return from verify.
+const HEADING = /^#{1,6}(?:\s|$)/;
+const FORGED = /^(verdict|ruling|round record)\s*[*_`]*\s*:/i;
+const MARKUP_PREFIX = /^[\s>*_~`+-]*/;
+// Control characters, and the characters that hide or reorder text (zero-width and bidirectional marks), are dropped from every line. Scanned by code point, not a regexp (no-control-regex).
+const dropped = (cp: number): boolean =>
+  cp < 0x20 || (cp >= 0x7f && cp <= 0x9f) || (cp >= 0x200b && cp <= 0x200f) || (cp >= 0x202a && cp <= 0x202e) || cp === 0x2028 || cp === 0x2029 || (cp >= 0x2066 && cp <= 0x2069) || cp === 0xfeff;
+const clean = (s: string): string => [...s].filter((ch) => !dropped(ch.codePointAt(0) ?? 0)).join('');
+// A finding line of a reply: an optional bullet and number, the severity word between optional markup, then the rest.
+const FINDING = /^(?:[-*+]\s+)?(?:(\d+)[.)]\s+)?[*_~`]*(must|should|nice)\b[*_~`]*(.*)$/i;
+const CLASS = /^\s*\[(patch|plan-gap|intent-gap)\]/i;
+const DOUBTFUL = /^\s*(?:[/|?]|(?:or|and)\s+(?:must|should|nice)\b)/i;
+const SEPARATOR = /^\s*(?:—|–|-|:)\s*/;
+const NONE = /^(?:[-*+]\s+)?[*_~`]*no findings\b/i;
+const FENCE_ONLY = /^(?:`{3,}|~{3,})[\w-]*$|^[-*_]{3,}$/;
+const MARK_LINE = /^[\s>*_~`+-]*(rests on|risk|test|command|reproduce|failing case|violates)\s*[*_`]*\s*:\s*(.*)$/i;
+const LENS_SEGMENT = /^[a-z0-9][a-z0-9-]*$/;
+// The three line kinds a reviewer reports outside a numbered finding, as the gates read them (load/work.ts); copied verbatim.
+const CONFIRMED = /^Confirmed wording-only:\s+\S.*$/;
+const NOT_INTERFACE = /^Not an interface:\s+\S.*?\s+—\s+.*\S$/;
+const SEVERITY: Record<string, Severity> = { must: 'Must', should: 'Should', nice: 'Nice' };
+
+const SHOWN = 120;
+const shown = (s: string): string => (s.length > SHOWN ? s.slice(0, SHOWN - 3) + '...' : s);
+
+/** True when `s` opens an HTML comment it does not close: every later line of the record would be hidden by it. */
+const unclosedComment = (s: string): boolean => {
+  const open = s.lastIndexOf('<!--');
+  return open >= 0 && s.indexOf('-->', open + 4) < 0;
+};
+
+/** A reply's free text as one segment of a record line: the record's own separator inside it would add a segment, so it is written as a hyphen. */
+const segmentText = (s: string): string => s.replaceAll(' — ', ' - ').trim();
+
+const READ_AS = '<n>. <Must|Should|Nice> — <lens> — <finding> — <path>[:<line>] or none';
+
+/**
+ * The reply, line by line (T-10-21): a forged heading, verdict, Ruling or version line is a fault at its line; a finding line starts a block whose mark lines follow; `failing case:` and `violates:` lines are read and
+ * not written; any other non-blank line is prose, skipped and counted. One pass, each line tested against fixed patterns, so the time is linear in the reply. `review` reads the version 2 form of a finding
+ * (`<n>. <Severity> — <lens> — <finding> — <location>`, at most one mark of each kind) and the three verbatim line kinds; the critic's form has the finding's text only.
+ */
+function scanReply(reply: string, review: boolean): Scan {
+  const out: Scan = { findings: [], none: undefined, copied: [], prose: 0, faults: [] };
+  const lines = normaliseText(reply).split('\n');
+  let block: ReplyFinding | undefined;
+  const fault = (line: number, reason: string): void => void out.faults.push({ line, reason, of: 'reply' });
+  lines.forEach((raw, i) => {
+    const line = i + 1;
+    const text = clean(raw.replaceAll('\t', ' '));
+    const trimmed = text.trim();
+    if (trimmed === '') {
+      block = undefined;
+      return;
+    }
+    const bare = trimmed.replace(MARKUP_PREFIX, '');
+    if (HEADING.test(trimmed)) {
+      fault(line, `a heading ("${shown(trimmed)}") would add a section to the record; a reply holds findings only`);
+      return;
+    }
+    const forged = FORGED.exec(bare);
+    if (forged !== null) {
+      const what = forged[1].toLowerCase() === 'verdict' ? 'a verdict' : forged[1].toLowerCase() === 'ruling' ? 'a Ruling' : 'a record version line';
+      fault(line, `${what} ("${shown(trimmed)}") is the session's to write, never a reply's; remove it from the reply`);
+      return;
+    }
+    if (FENCE_ONLY.test(trimmed)) return; // a code fence or a rule around the reply carries nothing
+    if (NONE.test(trimmed)) {
+      out.none ??= line;
+      block = undefined;
+      return;
+    }
+    if (review) {
+      const kept = trimmed.replace(/^[-*+]\s+/, '');
+      if (CONFIRMED.test(kept) || NOT_INTERFACE.test(kept) || SLOP_OK.test(kept)) {
+        out.copied.push({ line, text: kept });
+        block = undefined;
+        return;
+      }
+    }
+    const f = FINDING.exec(trimmed);
+    if (f !== null) {
+      let rest = f[3].replace(/^[*_~`)\]]+/, '');
+      let klass: string | undefined;
+      const k = review ? CLASS.exec(rest) : null;
+      if (k !== null) {
+        klass = k[1].toLowerCase();
+        rest = rest.slice(k[0].length);
+      }
+      const numbered = f[1] !== undefined;
+      const separated = SEPARATOR.test(rest);
+      if (numbered || separated) {
+        if (rest.trim() === '' || DOUBTFUL.test(rest)) {
+          fault(line, `a finding whose severity accord cannot read: "${shown(trimmed)}"`);
+          block = undefined;
+          return;
+        }
+        const body = rest.replace(SEPARATOR, '').trim();
+        const severity = SEVERITY[f[2].toLowerCase()];
+        if (body === '') {
+          fault(line, `a finding with no text: "${shown(trimmed)}"`);
+          block = undefined;
+          return;
+        }
+        if (!review) {
+          block = { line, severity, text: segmentText(body), marks: [] };
+        } else {
+          const parts = body.split(' — ').map((p) => p.trim());
+          if (parts.length < 3 || !LENS_SEGMENT.test(parts[0]) || parts[parts.length - 1] === '' || parts.slice(1, -1).join('').trim() === '') {
+            fault(line, `a review finding reads ${READ_AS}: "${shown(trimmed)}"`);
+            block = undefined;
+            return;
+          }
+          block = { line, severity, text: segmentText(parts.slice(1, -1).join(' — ')), place: parts[parts.length - 1], ...(klass === undefined ? {} : { klass }), marks: [] };
+        }
+        out.findings.push(block);
+        return;
+      }
+    }
+    const m = MARK_LINE.exec(trimmed);
+    if (m !== null && block !== undefined) {
+      const key = m[1].toLowerCase();
+      const value = segmentText(m[2]);
+      if (key === 'failing case' || key === 'violates') return; // read, and not written
+      if (value === '') {
+        out.prose++;
+        return;
+      }
+      const inner = /^(risk|test|command)\s*:\s*(\S.*)$/i.exec(value);
+      let mark: ReplyMark | undefined;
+      if (key === 'rests on') mark = inner !== null ? { line, kind: inner[1].toLowerCase() as MarkKind, value: inner[2].trim() } : { line, kind: 'restsOn', value };
+      else if (key === 'reproduce') {
+        const via = /^(test|command)\s*:\s*(\S.*)$/i.exec(value);
+        if (via !== null) mark = { line, kind: via[1].toLowerCase() as MarkKind, value: via[2].trim() };
+      } else mark = { line, kind: key as MarkKind, value };
+      // a version 2 line holds one mark of each kind; a second is dropped as prose
+      const made = mark;
+      if (made === undefined || (review && block.marks.some((x) => x.kind === made.kind))) out.prose++;
+      else block.marks.push(made);
+      return;
+    }
+    block = undefined;
+    out.prose++;
+  });
+  return out;
+}
+
+/** A line of the text this call writes: where it came from, in the reply or in the record as it was. */
+interface Entry {
+  text: string;
+  reply?: number;
+  rec?: number;
+}
+
+const bare = (line: string): string => line.replace(/^line \d+: /, '');
+const markText = (m: ReplyMark): string => (m.kind === 'restsOn' ? `rests on: ${m.value}` : `${m.kind}: ${m.value}`);
+
+/** The marks of one finding as the indented `rests on:` lines the critic's block form reads, in the reply's order, each value once. */
+function blockLines(marks: ReplyMark[]): Entry[] {
+  const seen = new Set<string>();
+  const out: Entry[] = [];
+  for (const m of marks) {
+    const value = m.kind === 'restsOn' ? m.value : `${m.kind}: ${m.value}`;
+    if (seen.has(value)) continue;
+    seen.add(value);
+    out.push({ text: `   rests on: ${value}`, reply: m.line });
+  }
+  return out;
+}
+
+const FINDING_LINE_2 = /^(?:Must|Should|Nice) [1-9][0-9]*/;
+const FINDING_LINE_1 = /^[1-9][0-9]*\. (?:Must|Should|Nice) /;
+const SECURITY_LINE = /^(?:[-*+]\s+)?security:/i;
+
+/**
+ * The record with `reply` appended as its next round, or added to its last round (`append`), or the faults that stop it. `kind` is the record: `approach` or `plan` (version 1, the critic's form) or `review` (version 2). With no
+ * record text the file starts with its version line; a record that is no round record of the right version, or whose own lines are unreadable, is refused before anything is added. The text is returned only when it
+ * parses back (`parseRounds`) with no unreadable line, the host's `check` finds nothing, and the round it holds is the one that was asked for: the same findings, numbered from 1 (after the round's own for `append`), each
+ * `open` (a Nice `deferred`), so a line that swallowed the lines after it cannot go unnoticed.
+ */
+export function appendRound(kind: RoundKind, recordText: string | undefined, replyText: string, opts: AppendOptions): AppendResult {
+  const review = kind === 'review';
+  const scan = scanReply(replyText, review);
+  const base = recordText === undefined || recordText.trim() === '' ? '' : recordText.endsWith('\n') ? recordText : recordText + '\n';
+  const before = base === '' ? undefined : parseRounds(opts.file, base, kind);
+  const record = (line: number, reason: string): AppendResult => ({ faults: [{ line, of: 'record', reason }] });
+  if (before !== undefined) {
+    if (!before.versioned || (review && before.version !== 2)) {
+      return record(1, review ? 'the record is no version 2 review record ("Round record: 2" above its first heading), so this command cannot add to it' : 'the record has no "Round record: 1" line above its first heading, so it is no round record this command can add to');
+    }
+    if (before.unreadable.length > 0) {
+      return { faults: before.unreadable.map((u) => ({ line: u.line, of: 'record' as const, reason: bare(u.reason) })) };
+    }
+  }
+  const lastCycle = before?.cycles[before.cycles.length - 1];
+  const lastRound = lastCycle?.rounds[lastCycle.rounds.length - 1];
+  const append = opts.append === true;
+  if (append && (lastCycle === undefined || lastRound === undefined)) return record(1, 'the record has no round to add to; write the round first, without --append');
+  if (append && lastCycle !== undefined && !cycleOpen(lastCycle)) return record(lastRound?.line ?? 1, 'the last round already has a verdict after it, so nothing can be added to it');
+  if (!append && review && opts.head === undefined) return record(1, 'a review round needs the head it reviewed; pass the commit it reviewed with --head, or let it default to HEAD');
+  if (!append && opts.final === true && opts.added === true) return record(1, 'a round is headed (final review) or (added code round 1), never both; run the (added code round 1) round first');
+
+  const kept: ReplyFinding[] = [];
+  let nice = 0;
+  for (const f of scan.findings) {
+    const risky = f.marks.some((m) => m.kind === 'risk');
+    if (f.severity === 'Nice' && opts.noNice && !risky) nice++;
+    else kept.push(f);
+  }
+  const faults = [...scan.faults];
+  if (scan.none !== undefined && kept.length > 0) faults.push({ line: scan.none, of: 'reply', reason: 'the reply says No findings and lists findings' });
+  if (scan.none === undefined && scan.findings.length === 0 && faults.length === 0) {
+    faults.push({ line: 1, of: 'reply', reason: 'the reply holds no finding and no "No findings" line' });
+  }
+
+  // The lines of the record as it was, then this reply's findings built from their parts.
+  const lines: Entry[] = base === '' ? [] : base.slice(0, -1).split('\n').map((text, i) => ({ text, rec: i + 1 }));
+  const firstN = append ? Math.max(0, ...(lastRound?.findings.map((f) => f.n ?? 0) ?? [])) + 1 : 1;
+  const expected: { n: number; severity: Severity; state: 'open' | 'deferred'; line: number }[] = [];
+  const findingLines: Entry[] = [];
+  kept.forEach((f, k) => {
+    const risky = f.marks.some((m) => m.kind === 'risk');
+    const state = f.severity === 'Nice' && !risky ? 'deferred' : 'open';
+    const n = firstN + k;
+    expected.push({ n, severity: f.severity, state, line: f.line });
+    let mine: Entry[];
+    if (!review) {
+      mine = [{ text: `${n}. ${f.severity} — ${f.text} — ${state}`, reply: f.line }, ...blockLines(f.marks)];
+    } else {
+      const marks = MARK_ORDER.flatMap((kindOf) => f.marks.filter((m) => m.kind === kindOf).map(markText));
+      const lens = opts.lensMark === undefined ? [] : [`lens: ${opts.lensMark}`];
+      mine = [{ text: `${f.severity} ${n}${f.klass === undefined ? '' : ` [${f.klass}]`}: ${f.text} — ${f.place} — ${state}${[...marks, ...lens].map((m) => ` — ${m}`).join('')}`, reply: f.line }];
+    }
+    for (const l of mine) {
+      if (unclosedComment(l.text)) faults.push({ line: l.reply ?? f.line, of: 'reply', reason: 'a line that opens an HTML comment it does not close would hide every later line of the record' });
+    }
+    findingLines.push(...mine);
+  });
+  const copiedLines: Entry[] = scan.copied.map((c) => ({ text: c.text, reply: c.line }));
+  for (const c of copiedLines) {
+    if (unclosedComment(c.text)) faults.push({ line: c.reply ?? 1, of: 'reply', reason: 'a line that opens an HTML comment it does not close would hide every later line of the record' });
+  }
+  if (faults.length > 0) return { faults: dedupe(faults) };
+
+  const security = opts.security === undefined ? undefined : opts.security === 'ran' ? 'Security: lens security ran' : 'Security: no pattern matched';
+  const lensLine = opts.lensRan === undefined ? undefined : `Lens: ${opts.lensRan} ran`;
+  let round: number;
+  if (!append) {
+    round = (lastCycle?.rounds.length ?? 0) + 1;
+    const version = review ? 'Round record: 2' : 'Round record: 1';
+    const heading = review ? `## Round ${round} head ${opts.head}${opts.final === true ? ' (final review)' : opts.added === true ? ' (added code round 1)' : ''}` : `## Round ${round} (${round === 1 ? 'whole' : 'diff'})`;
+    if (before === undefined) lines.push({ text: version }, { text: '' });
+    else lines.push({ text: '' });
+    lines.push({ text: heading }, { text: '' }, ...findingLines);
+    if (kept.length === 0) lines.push({ text: 'No findings', ...(scan.none === undefined ? {} : { reply: scan.none }) });
+    lines.push(...copiedLines);
+    if (review && security !== undefined) lines.push({ text: security });
+    if (review && lensLine !== undefined) lines.push({ text: lensLine });
+  } else {
+    round = lastCycle!.rounds.length;
+    const at = lastRound!.line; // 1-based line of the round's heading; its section runs to the end of the record, as the last round's does
+    const section = (): number[] => lines.map((_, i) => i).filter((i) => i >= at);
+    const isFinding = (i: number): boolean => (review ? FINDING_LINE_2 : FINDING_LINE_1).test(lines[i].text);
+    let insertAt: number;
+    const lastFinding = section().filter(isFinding).pop();
+    if (lastFinding !== undefined) {
+      insertAt = lastFinding + 1;
+      if (!review) while (insertAt < lines.length && /^\s+\S/.test(lines[insertAt].text)) insertAt++; // the critic's block lines under the finding
+    } else {
+      const none = section().find((i) => NONE.test(lines[i].text.trim()));
+      if (none !== undefined && kept.length > 0) {
+        lines.splice(none, 1);
+        insertAt = none;
+      } else {
+        const tail = section().filter((i) => lines[i].text.trim() !== '').pop();
+        insertAt = (tail ?? at - 1) + 1;
+      }
+    }
+    lines.splice(insertAt, 0, ...findingLines, ...copiedLines.filter((c) => !lines.some((l) => l.text === c.text)));
+    if (review && security !== undefined) {
+      const existing = section().find((i) => SECURITY_LINE.test(lines[i].text.trim()));
+      if (existing !== undefined) {
+        if (opts.security === 'ran' && lines[existing].text.trim() !== security) lines[existing] = { text: security };
+      } else {
+        lines.splice(((section().filter((i) => lines[i].text.trim() !== '').pop() ?? at - 1) + 1), 0, { text: security });
+      }
+    }
+    if (review && lensLine !== undefined && !(lastRound!.lenses ?? []).includes(opts.lensRan!) && !lines.some((l) => l.text.trim() === lensLine)) {
+      lines.splice(((section().filter((i) => lines[i].text.trim() !== '').pop() ?? at - 1) + 1), 0, { text: lensLine });
+    }
+  }
+
+  const text = lines.map((l) => l.text).join('\n') + '\n';
+  const rec = parseRounds(opts.file, text, kind);
+  const mapped = (line: number, reason: string): AppendFault => {
+    const src = line >= 1 && line <= lines.length ? lines[line - 1] : undefined;
+    return src?.reply === undefined ? { line: src?.rec ?? line, of: 'record', reason: bare(reason) } : { line: src.reply, of: 'reply', reason: bare(reason) };
+  };
+  const found = [...rec.unreadable.map((u) => mapped(u.line, u.reason)), ...(opts.check?.(rec) ?? []).map((p) => mapped(p.line, p.reason))];
+  const afterCycle = rec.cycles[rec.cycles.length - 1];
+  const last = afterCycle?.rounds[afterCycle.rounds.length - 1];
+  const read = last?.findings ?? [];
+  const own = append ? (lastRound?.findings ?? []).map((f) => ({ n: f.n, severity: f.severity, state: f.state ?? 'open' })) : [];
+  const want = [...own, ...expected.map((e) => ({ n: e.n, severity: e.severity, state: e.state }))];
+  const wantNone = append ? (lastRound?.findings.length ?? 0) === 0 && kept.length === 0 : kept.length === 0;
+  const same = last !== undefined && read.length === want.length && read.every((f, k) => f.n === want[k].n && f.severity === want[k].severity && (f.state ?? 'open') === want[k].state) && last.noFindings === wantNone;
+  if (!same && found.length === 0) {
+    const first = expected[0];
+    found.push({ line: first?.line ?? scan.none ?? 1, of: 'reply', reason: 'the round does not read back from the record as the reply was written' });
+  }
+  if (found.length > 0) return { faults: dedupe(found) };
+  return { text, round, appended: append, findings: kept.length, niceNotWritten: nice, proseSkipped: scan.prose };
+}
+
+/** The faults once each, record faults first, then reply faults, each in line order. */
+function dedupe(faults: AppendFault[]): AppendFault[] {
+  const seen = new Set<string>();
+  return faults
+    .filter((f) => {
+      const key = `${f.of}|${f.line}|${f.reason}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .sort((a, b) => (a.of === b.of ? a.line - b.line : a.of === 'record' ? -1 : 1));
+}

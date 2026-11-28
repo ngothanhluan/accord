@@ -60,8 +60,7 @@ export function reReviewedFixFiles(id: string, placed: Placed[], ranges: RangeCo
 }
 
 function needs(snapshot: RepoSnapshot, ctx: Ctx, id: string, at: Placed, f: RoundFinding): boolean {
-  // Phase 10 D-11: a finding the judge showed false names its own evidence and is fixed by no one, so it asks none.
-  if (at.round.final || f.severity === 'Nice' || f.carried !== undefined || f.risk !== undefined || f.state === 'dropped') return false;
+  if (at.round.final || f.severity === 'Nice' || f.carried !== undefined || f.risk !== undefined) return false;
   if (evidenceCount(ctx.placed, ctx.ranges, at, f.file, id) < FROM_ROUND) return false;
   // from FIX_RECORD_FROM the fix diff is the one the round re-reviews (an added-code round in between does not replace it), as the outside-diff rule reads it
   const fixed = fixOn(snapshot, id) ? reReviewedFixFiles(id, ctx.placed, ctx.ranges, at.j) : lastFixFiles(id, ctx.ranges, at.j);

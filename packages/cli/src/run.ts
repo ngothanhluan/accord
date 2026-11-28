@@ -38,6 +38,7 @@ import { dashboardCommand } from './commands/dashboard.js';
 import { diffPackage } from './commands/diff-package.js';
 import { reviewPackage } from './commands/review-package.js';
 import { reposBaseline, reposSet, reposStatus } from './commands/repos.js';
+import { recordRound } from './commands/record.js';
 import { round } from './commands/round.js';
 import { scoutCheckCommand } from './commands/scout.js';
 import { skills } from './commands/skills.js';
@@ -272,6 +273,16 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     .option('--approach', 'count the approach critique rounds in approach-review.md')
     .action((id: string, options: { plan?: boolean; approach?: boolean }) => {
       setCode(round(preflight(opts), id, options));
+    });
+
+  const record = program.command('record').description("write the rounds of a ticket's records from an agent's reply, so no session types the round grammar");
+  record
+    .command('round <id> <reply>')
+    .description("append the next critic round to approach-review.md (--approach) or plan-review.md (--plan) from the critic's reply file; a reply the record grammar rejects, or one that holds a heading, a verdict, a Ruling or a version line, is refused with its line and nothing is written; from 0.24.0 a Nice finding is left out")
+    .option('--plan', 'write plan-review.md')
+    .option('--approach', 'write approach-review.md')
+    .action((id: string, reply: string, o: { plan?: boolean; approach?: boolean }) => {
+      setCode(recordRound(preflight(opts), opts.cwd, id, reply, o));
     });
 
   program

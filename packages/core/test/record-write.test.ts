@@ -125,7 +125,7 @@ it('risk:security control characters in a reply are dropped and a separator insi
   const reply = '1. Must — a gap\u0000 in the export — risk: security — fixed\u001b[31m\n';
   const r = ok(appendRound('approach', undefined, reply, OPTS));
   const line = r.text.split('\n').find((l) => l.startsWith('1. Must'))!;
-  expect(line).not.toMatch(/[\u0000-\u0008\u000b-\u001f]/);
+  expect([...line].some((ch) => (ch.codePointAt(0) ?? 0) < 0x20)).toBe(false);
   expect(line).toBe('1. Must — a gap in the export - risk: security - fixed[31m — open');
   const f = parseRounds(FILE, r.text, 'approach').cycles[0].rounds[0].findings[0];
   expect(f.state).toBe('open');

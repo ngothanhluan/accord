@@ -84,3 +84,55 @@ it('risk:regression a later task that cites the red-first tests is recorded only
     cleanup(passing);
   }
 }, 120_000);
+
+const NOTE = (id: string): string => `note: ${id} fails with error, not an assertion: the red-first task is recorded; check that the test fails for the missing behaviour\n`;
+
+it('risk:regression a mapped test that fails by a TypeError is recorded and the output holds a note naming it and error (10-ac-6r, D-13, D-15)', async () => {
+  const repo = built('0.24.0', RED_FIRST, { [ONE]: ASSERT, [TWO]: '<failure message="x is not a function" type="TypeError">trace</failure>' });
+  try {
+    const r = await run(['task-done', 'T-1', '1'], repo);
+    expect({ code: r.code, out: r.out }).toEqual({ code: 0, out: `recorded task 1 done at ${head(repo)} in accord/tickets/T-1/ledger.md\n` + NOTE(TWO) });
+    expect(readFileSync(LEDGER(repo), 'utf8')).toContain(`- task 1 done ${head(repo)}\n`);
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it('risk:regression a mapped test absent from the report or skipped in it is refused as not proven red, naming it (10-ac-6r, D-13)', async () => {
+  const absent = built('0.24.0', RED_FIRST, { [ONE]: ASSERT });
+  const skipped = built('0.24.0', RED_FIRST, { [ONE]: ASSERT, [TWO]: '<skipped/>' });
+  try {
+    for (const repo of [absent, skipped]) {
+      const r = await run(['task-done', 'T-1', '1'], repo);
+      expect({ code: r.code, out: r.out }).toEqual({ code: 1, out: `task 1 of T-1 is not done:\n  ${TWO} is not in the report (or skipped): not proven red\n` });
+      expect(existsSync(LEDGER(repo))).toBe(false);
+    }
+  } finally {
+    cleanup(absent);
+    cleanup(skipped);
+  }
+}, 120_000);
+
+it('risk:regression a ticket claimed under 0.23.1 judges task 1 on passing tests: a failing case is refused with the text of b4477211, byte for byte (10-ac-11)', async () => {
+  const failing = built('0.23.1', RED_FIRST, { [ONE]: ASSERT, [TWO]: '<failure/>' });
+  const errored = built('0.23.1', RED_FIRST, { [ONE]: ASSERT, [TWO]: '<failure type="TypeError"/>' });
+  const passing = built('0.23.1', RED_FIRST, { [ONE]: PASS, [TWO]: PASS });
+  try {
+    // Captured from `node packages/cli/dist/cli.js task-done T-1 1` of the CLI built at b4477211 (0.23.1) on these fixtures, claimed under 0.23.1.
+    const OLD_REFUSAL = {
+      code: 1,
+      out: 'task 1 of T-1 is not done:\n  export#writes-csv is recorded failed in reports/junit.xml\n  export#escapes-commas is recorded failed in reports/junit.xml\n',
+    };
+    for (const repo of [failing, errored]) {
+      const r = await run(['task-done', 'T-1', '1'], repo);
+      expect({ code: r.code, out: r.out }).toEqual(OLD_REFUSAL);
+      expect(existsSync(LEDGER(repo))).toBe(false);
+    }
+    const yes = await run(['task-done', 'T-1', '1'], passing);
+    expect({ code: yes.code, out: yes.out }).toEqual({ code: 0, out: `recorded task 1 done at ${head(passing)} in accord/tickets/T-1/ledger.md\n` });
+  } finally {
+    cleanup(failing);
+    cleanup(errored);
+    cleanup(passing);
+  }
+}, 120_000);

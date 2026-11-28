@@ -250,6 +250,38 @@ describe('taskVerdict of a red-first task', () => {
     expect(verdictOf({ 'a#one': '', 'a#two': ASSERT }, '0.24.0', plan, 2)).toEqual({ verdict: 'fail', reasons: ['a#two is recorded failed in reports/junit.xml'] });
   });
 
+  const NOTE = (id: string): string => `${id} fails with error, not an assertion: the red-first task is recorded; check that the test fails for the missing behaviour`;
+
+  it('risk:regression a mapped test that fails by an error other than an assertion is recorded with a note naming it, never refused (10-ac-6r, D-13, D-15)', () => {
+    const type = '<failure message="x is not a function" type="TypeError">trace</failure>';
+    expect(verdictOf({ 'a#one': ASSERT, 'a#two': type })).toEqual({ verdict: 'pass', reasons: [], notes: [NOTE('a#two')] });
+    expect(verdictOf({ 'a#one': '<error message="boom"/>', 'a#two': '<failure type="SyntaxError"/>' })).toEqual({ verdict: 'pass', reasons: [], notes: [NOTE('a#one'), NOTE('a#two')] });
+  });
+
+  it('risk:regression a mapped test that is absent from the report or skipped in it is refused as not proven red, naming it (10-ac-6r, D-13)', () => {
+    const missing = 'a#two is not in the report (or skipped): not proven red';
+    expect(verdictOf({ 'a#one': ASSERT })).toEqual({ verdict: 'fail', reasons: [missing] });
+    expect(verdictOf({ 'a#one': ASSERT, 'a#two': '<skipped/>' })).toEqual({ verdict: 'fail', reasons: [missing] });
+  });
+
+  it('risk:regression a refusal carries no note, and a passing test is refused whatever else fails by error (10-ac-6r, D-13)', () => {
+    expect(verdictOf({ 'a#one': '', 'a#two': '<error/>' })).toEqual({ verdict: 'fail', reasons: ['a#one passes: a red-first test must fail before the behaviour exists'] });
+  });
+
+  it('risk:regression only the tests its verify line maps are proven red; a criterion covered by hand and an unmapped id are not (10-ac-6r, D-13)', () => {
+    const plan = hashed(HEAD + task(1, ['covers: @ac-1, @ac-2', 'files: src/export.ts', 'verify: a#one (@ac-1) a#helper', 'after: none', 'manual: @ac-2 — a live check']));
+    expect(verdictOf({ 'a#one': ASSERT, 'a#helper': '' }, '0.24.0', plan)).toEqual({ verdict: 'pass', reasons: [] });
+    expect(verdictOf({ 'a#one': ASSERT, 'a#helper': BARE }, '0.24.0', plan)).toEqual({ verdict: 'fail', reasons: ['a#helper is recorded failed in reports/junit.xml'] });
+  });
+
+  it('risk:regression the report of another repository is read the same way (10-ac-6r, D-13)', () => {
+    const text = xml({ 'a#one': ASSERT, 'a#two': '' });
+    const other = { report: 'tools:build/junit.xml', tests: scanJUnit(text), failures: scanJUnitFailures(text) };
+    expect(taskVerdict(build(BOTH, '0.24.0', { report: text }), 'T-1', 1, other)).toEqual({ verdict: 'fail', reasons: ['a#two passes: a red-first test must fail before the behaviour exists'] });
+    // without the kinds the repository's task is judged on passing tests, as any task
+    expect(taskVerdict(build(BOTH, '0.24.0', { report: text }), 'T-1', 1, { report: other.report, tests: other.tests }).reasons).toEqual(['a#one is recorded failed in tools:build/junit.xml']);
+  });
+
   it('risk:regression a ticket claimed under 0.23.1 judges task 1 on passing tests as it did (10-ac-11)', () => {
     expect(verdictOf({ 'a#one': ASSERT, 'a#two': BARE }, '0.23.1')).toEqual({
       verdict: 'fail',

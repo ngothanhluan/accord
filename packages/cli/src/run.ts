@@ -278,10 +278,16 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
   const record = program.command('record').description("write the rounds of a ticket's records from an agent's reply, so no session types the round grammar");
   record
     .command('round <id> <reply>')
-    .description("append the next critic round to approach-review.md (--approach) or plan-review.md (--plan) from the critic's reply file; a reply the record grammar rejects, or one that holds a heading, a verdict, a Ruling or a version line, is refused with its line and nothing is written; from 0.24.0 a Nice finding is left out")
+    .description(
+      "append the next round to the ticket's record from the agent's reply file: approach-review.md (--approach) or plan-review.md (--plan) from the critic's reply, review.md (no kind flag) from a reviewer's; a reply the record grammar rejects, or one that holds a heading, a verdict, a Ruling or a version line, is refused with its line and nothing is written; from 0.24.0 a Nice finding is left out",
+    )
     .option('--plan', 'write plan-review.md')
     .option('--approach', 'write approach-review.md')
-    .action((id: string, reply: string, o: { plan?: boolean; approach?: boolean }) => {
+    .option('--final', 'review: head the round (final review)')
+    .option('--lens <name>', 'review: the lens the reply was recorded for; from 0.24.0 each finding of it ends  - lens: <name>, and --lens security writes Security: lens security ran')
+    .option('--append', "add the reply to the record's last round (the security reviewer's or a team lens's reply, or the security critic's) instead of starting one")
+    .option('--head <sha>', "review: the commit the round reviewed, verified by git; HEAD of this checkout when it is not given")
+    .action((id: string, reply: string, o: { plan?: boolean; approach?: boolean; final?: boolean; lens?: string; append?: boolean; head?: string }) => {
       setCode(recordRound(preflight(opts), opts.cwd, id, reply, o));
     });
 

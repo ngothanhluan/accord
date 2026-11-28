@@ -239,8 +239,7 @@ it('risk:parsing the heading takes the head, ` (final review)` or ` (added code 
   expect(ok(appendRound('review', undefined, reply, { ...RV, final: true })).text).toContain(`## Round 1 head ${HEAD} (final review)\n`);
   expect(ok(appendRound('review', undefined, reply, { ...RV, added: true })).text).toContain(`## Round 1 head ${HEAD} (added code round 1)\n`);
   expect(faults(appendRound('review', undefined, reply, { ...RV, final: true, added: true }))[0]).toMatchObject({ of: 'record' });
-  const { head: _head, ...noHead } = RV;
-  expect(faults(appendRound('review', undefined, reply, noHead))[0]).toMatchObject({ of: 'record' });
+  expect(faults(appendRound('review', undefined, reply, { file: RFILE, noNice: true, security: 'none' }))[0]).toMatchObject({ of: 'record' });
 });
 
 it('risk:parsing the next review round is appended under the record, numbered from 1, and a version 1 review record is refused (10-ac-22, D-14)', () => {

@@ -79,6 +79,21 @@ export function exemptCopies(root: string, head: string, changed: readonly strin
   return changed.filter((p) => same.has(p));
 }
 
+/**
+ * Phase 10 D-14, 10-ac-22: the triggers of one package range (`base` to `head`, a full sha), read as `factsFor` reads each recorded round's, for the `Security:` line `accord record round` decides for the round it starts.
+ * A git failure throws, worded as the facts word it.
+ */
+export function triggersOfRange(root: string, snapshot: RepoSnapshot, range: { base: string; head: string }, rendered: () => readonly SkillFile[]): string[] {
+  let pkg;
+  try {
+    pkg = packageDiff(root, { base: range.base, head: range.head, def: defaultRefOf(root), allowPlainLog: false });
+  } catch (e) {
+    throw new Error(`git failed reading the package of the round: ${e instanceof UsageError ? e.message : why(e)}`, { cause: e });
+  }
+  const exempt = exemptCopies(root, range.head, pkg.changed, rendered);
+  return securityTriggers(securitySpec(snapshot), pkg.diff, pkg.changed, { generated: snapshot.config?.generated ?? [], unreadable: pkg.unread, exempt }).map(triggerText);
+}
+
 function factsFor(root: string, snapshot: RepoSnapshot, id: string, rendered: () => readonly SkillFile[]): SecurityFacts {
   try {
     const ranges = securityRoundRanges(root, snapshot, id);

@@ -193,8 +193,9 @@ it('risk:regression a reviewer reply becomes round 1 of review.md: the head of t
       ),
     );
     expect(gitRun(repo, 'rev-parse', 'HEAD')).toBe(before);
-    // accord round reads the record: whatever it asks next, it is no problem of the record's lines
+    // accord round reads the record: what it asks next is the judge's verdict on each new finding (D-11), no problem of the record's lines
     const next = await run(['round', 'T-1'], repo);
+    expect(next.out).toContain('1.1 needs a verdict');
     expect(next.out).not.toMatch(/version 2 record reads|is not a heading|cannot be read|is not read/);
   } finally {
     cleanup(repo);
@@ -268,6 +269,33 @@ it('risk:regression --final writes (final review) on the heading, --head names a
     cleanup(repo);
   }
 }, 120_000);
+
+it('risk:regression after a merge whose conflict resolution added code no round reviewed, the next round is headed (added code round 1), as accord round says (10-ac-22, D-14)', async () => {
+  const repo = reviewing('0.24.0');
+  try {
+    reply(repo, 'No findings\n');
+    expect((await run(['record', 'round', 'T-1', 'reply.md', '--lens', 'both'], repo)).code).toBe(0);
+    commitMsg(repo, 'T-1 review round 1');
+    gitRun(repo, 'switch', '-q', 'main');
+    writeFiles(repo, { 'src/a.ts': 'export const a = "main";\n' });
+    commitMsg(repo, 'main changes the same line');
+    gitRun(repo, 'switch', '-q', 't/T-1');
+    expect(() => gitRun(repo, 'merge', '--no-ff', '--no-commit', 'main')).toThrow(); // the conflict is the merge's own change
+    writeFiles(repo, { 'src/a.ts': 'export const a = "resolved";\n' });
+    commitMsg(repo, 'merge main');
+    expect((await run(['round', 'T-1'], repo)).out).toContain('Added code:');
+    const answer = await run(['record', 'round', 'T-1', 'reply.md', '--lens', 'both'], repo);
+    expect(answer.code).toBe(0);
+    expect(read(repo, REVIEW)).toContain(`## Round 2 head ${head12(repo)} (added code round 1)\n`);
+    // a final review is headed as one, whatever code was added
+    reply(repo, 'No findings\n');
+    const final = await run(['record', 'round', 'T-1', 'reply.md', '--final'], repo);
+    expect(final.code).toBe(0);
+    expect(read(repo, REVIEW)).toContain(`## Round 3 head ${head12(repo)} (final review)\n`);
+  } finally {
+    cleanup(repo);
+  }
+}, 180_000);
 
 it('risk:regression a ticket claimed under 0.23.1 gets no lens mark from --lens, the Nice as its grammar allows, and its Security line (10-ac-11, 10-ac-22, D-14)', async () => {
   const repo = reviewing('0.23.1');

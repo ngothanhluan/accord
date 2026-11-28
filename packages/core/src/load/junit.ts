@@ -14,31 +14,61 @@ const attr = (attrs: string, name: string) => {
   return m ? unescapeXml(m[1] ?? m[2]) : undefined;
 };
 const norm = (s: string) => s.trim().replace(/\s+/g, '-');
-const RANK: Record<TestStatus, number> = { failed: 2, skipped: 1, passed: 0 };
+
+/**
+ * Phase 10 D-13: how a case ended, finer than TestStatus, for the red-first proof of `accord task-done`. `assertion` is a `<failure>` whose `type` is absent or names an assertion (`AssertionError`, `AssertionFailedError`,
+ * `Assert.Equal() Failure`); `error` is every other `<failure>` type (`TypeError`, `SyntaxError`, a missing module) and every `<error>`. A type this cannot tell apart reads as `error`, which task-done only reports with a note and never refuses.
+ */
+export type FailureKind = 'passed' | 'skipped' | 'assertion' | 'error';
+const RANK: Record<FailureKind, number> = { error: 3, assertion: 2, skipped: 1, passed: 0 };
+const STATUS_OF: Record<FailureKind, TestStatus> = { error: 'failed', assertion: 'failed', skipped: 'skipped', passed: 'passed' };
+const FAILURE = /<(failure|error)\b([^>]*)/g; // no closing `>`: any `<failure` still counts, as scanJUnit always read it
+
+/** The worst kind of the `<failure>` and `<error>` elements of a case body, or undefined when it holds none. */
+function failureOf(body: string): FailureKind | undefined {
+  let worst: FailureKind | undefined;
+  for (const m of body.matchAll(FAILURE)) {
+    const type = m[1] === 'failure' ? attr(m[2], 'type') : undefined;
+    const kind: FailureKind = m[1] === 'failure' && (type === undefined || /assert/i.test(type)) ? 'assertion' : 'error';
+    if (worst === undefined || RANK[kind] > RANK[worst]) worst = kind;
+  }
+  return worst;
+}
 
 /**
  * One forward pass: the case regex is bounded by `>`, the body ends at the next `</testcase>` found by
  * indexOf, and the cursor jumps past it, so a megabyte report costs O(n). CDATA and comment bodies are
  * blanked first so a tag inside test output never counts as a case (T-03-11).
  */
-export function scanJUnit(text: string): Record<string, TestStatus> {
+function scanCases(text: string): Record<string, FailureKind> {
   const xml = text.replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, ' ').replace(/<!--[\s\S]*?-->/g, ' ');
-  const out: Record<string, TestStatus> = {};
+  const out: Record<string, FailureKind> = {};
   const re = /<testcase\b([^>]*?)(\/?)>/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(xml))) {
     const name = attr(m[1], 'name') ?? '';
     const cls = attr(m[1], 'classname');
-    let status: TestStatus = 'passed';
+    let kind: FailureKind = 'passed';
     if (m[2] !== '/') {
       const end = xml.indexOf('</testcase>', re.lastIndex);
       const body = xml.slice(re.lastIndex, end < 0 ? undefined : end);
-      if (/<(failure|error)\b/.test(body)) status = 'failed';
-      else if (/<skipped\b/.test(body)) status = 'skipped';
+      kind = failureOf(body) ?? (/<skipped\b/.test(body) ? 'skipped' : 'passed');
       if (end >= 0) re.lastIndex = end;
     }
     const id = cls === undefined || cls === '' ? norm(name) : `${norm(cls)}#${norm(name)}`;
-    if (!Object.hasOwn(out, id) || RANK[status] > RANK[out[id]]) out[id] = status;
+    if (!Object.hasOwn(out, id) || RANK[kind] > RANK[out[id]]) out[id] = kind;
   }
   return out;
+}
+
+/** Every case of a JUnit report by id with its status; a case named twice keeps its worst (A7). */
+export function scanJUnit(text: string): Record<string, TestStatus> {
+  const out: Record<string, TestStatus> = {};
+  for (const [id, kind] of Object.entries(scanCases(text))) out[id] = STATUS_OF[kind];
+  return out;
+}
+
+/** Phase 10 D-13: every case of a JUnit report by id with how it ended, ids as scanJUnit builds them; a case named twice keeps its worst kind (error, then assertion, then skipped, then passed). */
+export function scanJUnitFailures(text: string): Record<string, FailureKind> {
+  return scanCases(text);
 }

@@ -1,9 +1,11 @@
 // Spec §8 `task-done`: a task is done when every report case its verify: line names is recorded passed.
 // Pure: the CLI adds the two host facts core cannot see — the commit, and whether the report is fresh.
-import type { TestStatus } from '../load/junit.js';
+import { scanJUnitFailures } from '../load/junit.js';
+import type { FailureKind, TestStatus } from '../load/junit.js';
 import { normaliseKey } from '../load/snapshot.js';
 import type { RepoSnapshot } from '../model/snapshot.js';
 import { reportLoaded, reportPath } from './done.js';
+import { redFirstTasks } from './plan.js';
 import { planFile, workOf } from './work.js';
 
 export interface TaskVerdict {
@@ -20,6 +22,8 @@ const fail = (reason: string): TaskVerdict => ({ verdict: 'fail', reasons: [reas
 export interface OtherReport {
   report: string;
   tests?: Record<string, TestStatus>;
+  /** Phase 10 D-13: how each case ended (`scanJUnitFailures` of the same report), for the red-first proof; absent and the red-first task of that repository is judged on passing tests as any task. */
+  failures?: Record<string, FailureKind>;
 }
 
 /**
@@ -44,13 +48,16 @@ export function taskVerdict(snapshot: RepoSnapshot, id: string, n: number, other
   if (tests === undefined) return { verdict: 'pass', reasons: [] };
   // D-51: the raw config value may carry a backslash; a reason never does.
   const report = other === undefined ? normaliseKey(reportPath(snapshot) ?? '') : other.report;
-  const reasons = task.verify.flatMap((v) =>
-    !Object.hasOwn(tests, v)
-      ? [`${v} is not in ${report}`]
-      : tests[v] !== 'passed'
-        ? [`${v} is recorded ${tests[v]} in ${report}`]
-        : [],
-  );
+  // Phase 10 D-13 (the D-02 Ruling "'fails' is proven from a test report", kept), 10-ac-6r: the red-first task of a plan claimed at or after RED_FIRST_FROM (redFirstTasks is empty before it) is judged red on the tests its
+  // `verify:` line maps to a criterion; its other verify ids, and every other task, keep the rule of passing tests.
+  const red = redFirstTasks(snapshot, id).some((r) => r.task.n === n) ? new Set(task.maps.map((m) => m.test)) : new Set<string>();
+  const kinds = red.size === 0 ? undefined : other === undefined ? scanJUnitFailures(snapshot.files[normaliseKey(reportPath(snapshot) ?? '')] ?? '') : other.failures;
+  const reasons = task.verify.flatMap((v) => {
+    const kind = kinds !== undefined && red.has(v) && Object.hasOwn(kinds, v) ? kinds[v] : undefined;
+    if (kind === 'assertion') return [];
+    if (kind === 'passed') return [`${v} passes: a red-first test must fail before the behaviour exists`];
+    return !Object.hasOwn(tests, v) ? [`${v} is not in ${report}`] : tests[v] !== 'passed' ? [`${v} is recorded ${tests[v]} in ${report}`] : [];
+  });
   return reasons.length === 0 ? { verdict: 'pass', reasons: [] } : { verdict: 'fail', reasons };
 }
 

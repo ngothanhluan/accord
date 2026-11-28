@@ -110,7 +110,7 @@
       "type": "object",
       "additionalProperties": false,
       "patternProperties": {
-        "^(scout|auditor|architect|critic|planner|executor|reviewer|reviewer\\.final|verifier|debugger|researcher)$": {
+        "^(scout|auditor|architect|critic|planner|executor|reviewer|reviewer\\.final|verifier|debugger|researcher|judge)$": {
           "type": "object",
           "additionalProperties": false,
           "required": ["model"],

@@ -7,7 +7,7 @@ import { agents } from '../generated/agents.js';
 import { normaliseText, stringNumerics } from '../load/frontmatter.js';
 import { contentHash, markerHash, readSource, stamp, withoutMarker } from './render.js';
 import type { AgentKey } from '../generated/agents.js';
-import type { AccordConfig, AgentAdditions, Effort, McpDefinition, McpEntry, RouteKey } from '../model/snapshot.js';
+import type { AccordConfig, AgentAdditions, AgentRole, Effort, McpDefinition, McpEntry, RouteKey } from '../model/snapshot.js';
 import type { SkillFile } from './targets.js';
 
 export const agentDir = '.claude/agents';
@@ -22,6 +22,8 @@ export const AGENT_DEFAULTS: Record<RouteKey, { model: string; effort: Effort }>
   verifier: { model: 'sonnet', effort: 'medium' },
   debugger: { model: 'opus', effort: 'high' },
   researcher: { model: 'sonnet', effort: 'high' },
+  // Phase 10 D-11: the judge's own key, so `models.judge` sets its model and effort and `models.reviewer` no longer does. Sonnet, high is what it rendered under the reviewer route; Phase 10.1 D-17 lands its benchmarked pick here.
+  judge: { model: 'sonnet', effort: 'high' },
 };
 
 // ST-LN-80: files accord rendered before and no longer renders. `skills sync` and `accord upgrade` remove one when its
@@ -73,7 +75,7 @@ export const RETIRED_FILES: readonly string[] = [
   ),
 ];
 
-// Phase 11 Security Ruling (T-11-02): the judge and the foreign reviewer route to `reviewer`, but their guarantee is that no text in a pull request can make
+// Phase 11 Security Ruling (T-11-02): the foreign reviewer routes to `reviewer` and the judge to its own `judge` key (Phase 10 D-11), but their guarantee is that no text in a pull request can make
 // them run a command (docs/design.md, Agents). So no `agents:` addition ever reaches their files: `agentTargets` renders them with no extra, whatever `agents:` holds.
 export const NO_ADDITIONS: readonly AgentKey[] = ['judge.md', 'foreign-reviewer.md'];
 
@@ -93,7 +95,7 @@ export const EXECUTOR_AGENTS: readonly string[] = ['accord-executor', UI_EXECUTO
 const OUTWARD_TOOLS: readonly string[] = ['Artifact', 'ShareOnboardingGuide', 'RemoteTrigger', 'CronCreate', 'SendMessage'];
 const NO_OUTREACH: readonly string[] = ['Monitor', 'EnterWorktree', 'ExitWorktree', ...OUTWARD_TOOLS, 'TaskStop'];
 
-export const AGENT_LOCKS: Readonly<Record<RouteKey, readonly string[]>> = {
+export const AGENT_LOCKS: Readonly<Record<AgentRole, readonly string[]>> = {
   // scout.md and critic.md: "you read; you never edit a file", and neither runs a command or dispatches another agent
   scout: ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash', 'PowerShell', ...NO_OUTREACH, 'Agent', 'Task'],
   critic: ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash', 'PowerShell', ...NO_OUTREACH, 'Agent', 'Task'],
@@ -112,7 +114,7 @@ export const AGENT_LOCKS: Readonly<Record<RouteKey, readonly string[]>> = {
 };
 
 /** The rule text of each role that a refused entry quotes: what the agent's own definition says it never does. */
-const LOCK_RULE: Readonly<Record<RouteKey, string>> = {
+const LOCK_RULE: Readonly<Record<AgentRole, string>> = {
   scout: 'the scout only reads; it never edits a file, runs a command or dispatches another agent',
   critic: 'the critic only reads; it never edits a file, runs a command or dispatches another agent',
   planner: 'the planner writes plan.md and direction.md only; it runs no command, edits no notebook and dispatches no agent',
@@ -129,7 +131,7 @@ const RESEARCHER_NO_TOOLS = 'the researcher authors no tools allowlist, so a too
 
 /** One entry of `agents.<role>` that accord refuses. `index` is the entry's place in its list, for the lint pointer; `reason` is one text with its fix. */
 export interface AgentProblem {
-  role: RouteKey;
+  role: AgentRole;
   field: 'tools' | 'mcp';
   index: number;
   entry: string;
@@ -140,7 +142,7 @@ export interface AgentProblem {
 const toolNames = (entry: string): string[] => entry.split(',').map((piece) => piece.replace(/\(.*$/s, '').trim());
 
 /** The reason an `agents.<role>.tools` entry is refused, or undefined when the role takes it. An `mcp__` entry is never refused (D-03): it names a server, not a built-in tool. */
-function toolProblem(role: RouteKey, entry: string): string | undefined {
+function toolProblem(role: AgentRole, entry: string): string | undefined {
   const fix = ` - fix: remove ${entry} from agents.${role}.tools in accord/config.yml`;
   // D-03: a server is allowed on every role, read-only ones included; the shape holds no comma or space, so it cannot carry a second tool.
   if (/^mcp__[A-Za-z0-9._*-]+$/.test(entry)) return undefined;
@@ -161,7 +163,7 @@ const serverParts = (entry: McpEntry): { name: string; def?: McpDefinition } => 
  * command taken from a committed file on every teammate's machine, outside accord's trust record. An inline `http`, `sse` or `ws` definition needs its `url`, and carries no `command`
  * or `args` (a remote server has none to run).
  */
-function mcpProblem(role: RouteKey, entry: McpEntry): string | undefined {
+function mcpProblem(role: AgentRole, entry: McpEntry): string | undefined {
   const { name, def } = serverParts(entry);
   if (def === undefined) return undefined;
   const fix = `install the server in Claude Code and name it in agents.${role}.mcp`;
@@ -182,7 +184,7 @@ function mcpProblem(role: RouteKey, entry: McpEntry): string | undefined {
 /** Every entry of `agents:` that breaks a role's rule, in config order. Empty for a config with no `agents:` key. Pure. */
 export function agentsProblems(config: AccordConfig | undefined): AgentProblem[] {
   const out: AgentProblem[] = [];
-  for (const [role, add] of Object.entries(config?.agents ?? {}) as [RouteKey, AgentAdditions | undefined][]) {
+  for (const [role, add] of Object.entries(config?.agents ?? {}) as [AgentRole, AgentAdditions | undefined][]) {
     (add?.tools ?? []).forEach((entry, index) => {
       const reason = toolProblem(role, entry);
       if (reason !== undefined) out.push({ role, field: 'tools', index, entry, reason });
@@ -240,7 +242,7 @@ function toolList(authored: unknown): string[] {
  * (the researcher, T-11-05). Where there is one, the added tools follow the authored ones, and each server not already covered gets `mcp__<server>__*`, so it is reachable.
  * Empty lists and an absent entry give an empty object, so a config with no `agents:` renders every file as before.
  */
-export function agentFields(config: AccordConfig, routeKey: RouteKey, authored: Record<string, unknown>): AgentExtra {
+export function agentFields(config: AccordConfig, routeKey: AgentRole, authored: Record<string, unknown>): AgentExtra {
   const add = config.agents?.[routeKey];
   if (add === undefined) return {};
   const out: AgentExtra = {};
@@ -298,8 +300,8 @@ export function agentTargets(config: AccordConfig): SkillFile[] {
   for (const key of Object.keys(agents) as AgentKey[]) {
     const { yaml } = source(key);
     const routeKey = yaml.route as RouteKey;
-    // Phase 11 D-01: the additions of `agents.<route key>`; the judge and the foreign reviewer take none (NO_ADDITIONS).
-    const extra = (rk: RouteKey): AgentExtra => (NO_ADDITIONS.includes(key) ? {} : agentFields(config, rk, yaml));
+    // Phase 11 D-01: the additions of `agents.<route key>`; the judge and the foreign reviewer take none (NO_ADDITIONS; the judge has no `agents:` key at all, D-11).
+    const extra = (rk: RouteKey): AgentExtra => (NO_ADDITIONS.includes(key) || rk === 'judge' ? {} : agentFields(config, rk, yaml));
     out.push({ path: agentDir + '/' + String(yaml.name) + '.md', text: renderAgent(key, route(routeKey), undefined, extra(routeKey)) });
     // Phase 11 D-07 (R15): the UI executor, rendered from the executor definition under the `executor` route, with the `ui.build` skill first.
     if (key === 'executor.md' && config.ui?.build !== undefined) {

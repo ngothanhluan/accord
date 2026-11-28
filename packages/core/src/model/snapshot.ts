@@ -423,7 +423,9 @@ export interface TicketWork {
 
 export type RouteKey =
   | 'scout' | 'critic' | 'planner'
-  | 'executor' | 'reviewer' | 'reviewer.final' | 'verifier' | 'debugger' | 'researcher';
+  | 'executor' | 'reviewer' | 'reviewer.final' | 'verifier' | 'debugger' | 'researcher' | 'judge';
+// Phase 10 D-11: the judge's route key is a key of `models:` only; `agents:` takes every other route key (AgentRole), never the judge (Phase 11 Security Ruling).
+export type AgentRole = Exclude<RouteKey, 'judge'>;
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
 // Phase 11 D-01, D-17: what a team adds to one agent. An MCP entry is a server name the session already knows, or an inline definition: one key, the server name,
@@ -452,7 +454,7 @@ export interface AccordConfig {
   build?: { parallel?: string; regenerate?: string }; // ST-LN-92 D-05: parallel, the executors that run at once, '1'..'99', absent means 3; YAML numerics stay strings. D-06: regenerate, the command the build skill runs on a conflict only in generated files; the CLI never runs it
   review?: { mode: 'human' | 'outcome'; post?: 'draft'; slice_lines?: string; judge?: 'on' | 'off' }; // Phase 10 D-11: judge is the one switch of the judge step for the whole review stage, no setting per round; absent means on. Phase 15 D-32: post is how far a reply to pull request feedback goes without the owner: draft (the only level, and the default) holds every reply for the owner's yes; // spec §7: absent means 'human', the 0.1.0 behaviour
   models?: Partial<Record<RouteKey | 'architect' | 'auditor', { model: string; effort?: Effort }>>; // absent entries use the default routing; architect and auditor are still accepted and have no effect (ST-LN-80, Phase 08.6 D-05)
-  agents?: Partial<Record<RouteKey, AgentAdditions>>; // Phase 11 D-01, D-17: per role, MCP servers, skills and tools added to that agent's file by `skills sync`; keyed by the route keys of models (reviewer.final is the final reviewer), and the judge and the foreign reviewer take none (Security Ruling)
+  agents?: Partial<Record<AgentRole, AgentAdditions>>; // Phase 11 D-01, D-17: per role, MCP servers, skills and tools added to that agent's file by `skills sync`; keyed by the route keys of models (reviewer.final is the final reviewer), and the judge and the foreign reviewer take none (Security Ruling)
   ui?: { direction?: string; build?: string; review?: string; screenshots?: string }; // Phase 11 D-07: the skill of each UI role (a name of [a-z0-9:_-], the bare or the plugin form, rendered verbatim) and the one-line command that takes screenshots (may hold {dir}); build and review each render one extra agent file (accord-executor-ui, accord-reviewer-ui) that `accord brief` and the review dispatch name for UI work
   escalation?: { fix_round_tier_up: string }; // '1'..'5'; YAML numerics stay strings
   stale_days?: string; // digits; YAML numerics stay strings

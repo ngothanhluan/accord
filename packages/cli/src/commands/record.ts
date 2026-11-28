@@ -5,13 +5,16 @@
 import { execFileSync } from 'node:child_process';
 import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { appendRound, BUILT_IN_LENS_NAMES, claimPinBefore, isRunnableLens, LENS_MARK_FROM, LENSES_FROM, NO_NICE_FROM, parseLens, parseRounds, pendingAddedCode, recordProblems, SECURITY_TRIGGER_FROM, securityExemptRounds, stageOff } from '@accord-dev/accord-core';
-import type { RepoSnapshot, RoundKind, RoundRecord } from '@accord-dev/accord-core';
+import { ACCEPTED_RISK_FROM, AMBIGUOUS_FROM, appendClosed, appendRound, appendVerdict, BUILT_IN_LENS_NAMES, claimPinBefore, DOES_NOT_HOLD_FROM, isRunnableLens, JUDGE_FROM, LENS_MARK_FROM, LENSES_FROM, markFinding, NO_NICE_FROM, parseLens, parseRounds, pendingAddedCode, recordProblems, SECURITY_TRIGGER_FROM, securityExemptRounds, stageOff } from '@accord-dev/accord-core';
+import type { Ledger, MarkAnswer, MarkFault, RepoSnapshot, RoundKind, RoundRecord } from '@accord-dev/accord-core';
 import { assertNoLink } from '../guard.js';
 import { withClaimPins } from '../load/claim-facts.js';
+import { readFixReportEntries } from '../load/fix-reports.js';
 import { defaultRefOf, UsageError, withReturnFacts } from '../load/fs.js';
 import { readLensFiles } from '../load/lens-files.js';
 import { roundOneBase } from '../load/package-diff.js';
+import { placeExists, withPlaceFacts } from '../load/place-facts.js';
+import { REPORT_DIR } from '../load/report.js';
 import { withRecordPins, withRoundFacts } from '../load/round-facts.js';
 import { securityRoundRanges, triggersOfRange } from '../load/security-facts.js';
 import type { CommandContext } from '../run.js';
@@ -142,18 +145,8 @@ export function recordRound(ctx: CommandContext, cwd: string, id: string, replyA
   const head = review && !append ? headOf(ctx.root, options.head) : undefined;
   const added = review && !append && options.final !== true && pendingAddedCode(facts, id);
 
-  const lock = lockPathOf(ctx.root, id);
-  let held: number;
-  try {
-    held = openSync(lock, 'wx');
-  } catch (e) {
-    if ((e as { code?: string }).code !== 'EEXIST') throw e;
-    ctx.stdout.write(`refused: another accord record run holds the lock ${lock}; wait for it, or remove the file when no run is left\n`);
-    return 1;
-  }
   const abs = resolve(ctx.root, record);
-  const temp = `${abs}.${process.pid}.tmp`;
-  try {
+  return locked(ctx, id, () => {
     const before = lstatSync(abs, { throwIfNoEntry: false }) === undefined ? undefined : readFileSync(abs, 'utf8');
     const check = (rec: RoundRecord) => recordProblems(review ? withRounds(facts, id, kind, rec) : withRecordPins(ctx.root, withRounds(facts, id, kind, rec), id, kind as 'plan' | 'approach', plan ? 1 : 2), id, kind);
     const base = {
@@ -178,18 +171,342 @@ export function recordRound(ctx: CommandContext, cwd: string, id: string, replyA
       ctx.stdout.write(result.faults.map((f) => `refused: line ${f.line} of ${f.of === 'reply' ? replyArg : record}: ${f.reason}\n`).join(''));
       return 1;
     }
-    mkdirSync(dirname(abs), { recursive: true });
-    writeFileSync(temp, result.text);
-    renameSync(temp, abs);
+    writeAtomic(abs, result.text);
     const extra = [...(result.niceNotWritten > 0 ? [`${result.niceNotWritten} Nice not written`] : []), ...(result.proseSkipped > 0 ? [`${plural(result.proseSkipped, 'prose line')} skipped`] : [])];
     ctx.stdout.write(
       `wrote ${record}: ${result.appended ? 'added to round' : 'round'} ${result.round}, ${result.findings === 0 ? 'no findings' : plural(result.findings, 'finding')}${extra.length === 0 ? '' : ` (${extra.join(', ')})`}\n`,
     );
     if (security.note !== undefined) ctx.stdout.write(`note: ${security.note}\n`);
     return 0;
+  });
+}
+
+/** The lock of a ticket's records held for one read-modify-write: a run that finds it held refuses, names it and returns 1; the lock is removed after `body`, however it ends. */
+function locked(ctx: CommandContext, id: string, body: () => number): number {
+  const lock = lockPathOf(ctx.root, id);
+  let held: number;
+  try {
+    held = openSync(lock, 'wx');
+  } catch (e) {
+    if ((e as { code?: string }).code !== 'EEXIST') throw e;
+    ctx.stdout.write(`refused: another accord record run holds the lock ${lock}; wait for it, or remove the file when no run is left\n`);
+    return 1;
+  }
+  try {
+    return body();
   } finally {
-    rmSync(temp, { force: true });
     closeSync(held);
     rmSync(lock, { force: true });
   }
+}
+
+/** One file written the safe way: a temp file beside it, then a rename, so a reader sees the old text or the new and never half of it. */
+function writeAtomic(abs: string, text: string): void {
+  const temp = `${abs}.${process.pid}.tmp`;
+  mkdirSync(dirname(abs), { recursive: true });
+  try {
+    writeFileSync(temp, text);
+    renameSync(temp, abs);
+  } finally {
+    rmSync(temp, { force: true });
+  }
+}
+
+// Phase 10 D-14, 10-ac-22, 10-ac-11, T-10-22, T-10-24, T-10-54: the answers, the verdict and the close. `accord record mark <id> <r>.<n> <answer...>` writes one answer on one finding, `verdict` the last line of a record and `close` the
+// `## Closed` line of a plan or approach record. Each is built in core and written only when the record's own reader reads it back with no new record problem; a ticket claimed before an answer's cut-off is refused that answer with the
+// line the Legacy rule names, before anything is read or written. The ledger line of `deferred` and `accepted-risk` is written first, so a crash between the two files leaves a line no record refers to, never a state with no line.
+
+export interface RecordMarkOptions {
+  plan?: boolean;
+  approach?: boolean;
+  cycle?: string;
+  failingCase?: string;
+  checked?: string;
+}
+
+const ANSWERS = 'fixed [<sha>], deferred, unverified <reason>, does-not-hold <path>:<line>, accepted-risk <why>, ambiguous ac-<n> <reading>, judge holds | unclear | drop <path>:<line> <evidence>, addressed <path>:<line>, not-addressed <path>:<line>, owner <words>, class patch | plan-gap | intent-gap';
+const REF = /^([1-9][0-9]*)\.([1-9][0-9]*)$/;
+
+/** What a record verb works on: the kind of record (no kind flag means the review record), where it and the ledger are. */
+interface Target {
+  kind: RoundKind;
+  review: boolean;
+  plan: boolean;
+  record: string;
+  ledger: string;
+}
+
+/** The ticket and the record a record verb names, with the checks `accord record round` makes before it reads anything: the ticket is a lane ticket with that stage on, and the records are no links. */
+function targetOf(ctx: CommandContext, id: string, options: { plan?: boolean; approach?: boolean }, needKind: string | undefined): Target {
+  const ticket = requireLaneTicket(ctx, id);
+  const plan = options.plan === true;
+  const approach = options.approach === true;
+  if (plan && approach) throw new UsageError('give --plan or --approach, not both');
+  const review = !plan && !approach;
+  if (review && needKind !== undefined) throw new UsageError(`accord record ${needKind} needs --plan or --approach: a review record has no ## Closed line, it ends with its verdict`);
+  const kind: RoundKind = plan ? 'plan' : approach ? 'approach' : 'review';
+  refuseLaneR(ticket, id, review ? 'review rounds' : plan ? 'plan critique' : 'approach critique');
+  const lane = ticket.frontmatter?.lane;
+  if (!review && lane === 'S') throw new UsageError(`lane S has no ${plan ? 'plan' : 'approach'} critique; it has no ${FILE[kind]} to write`);
+  if (stageOff(ctx.snapshot, id, kind)) throw new UsageError(`the ${kind} stage is off for lane ${String(lane)} (strictness.stages.${String(lane)}.${kind}) - there is no ${kind} record to write`);
+  const record = `accord/tickets/${id}/${FILE[kind]}`;
+  const ledger = `accord/tickets/${id}/ledger.md`;
+  assertNoLink(ctx.root, record);
+  assertNoLink(ctx.root, ledger);
+  return { kind, review, plan, record, ledger };
+}
+
+/** The text of a record or ledger file, or undefined when there is none. */
+const textOf = (root: string, rel: string): string | undefined => {
+  const abs = resolve(root, rel);
+  return lstatSync(abs, { throwIfNoEntry: false }) === undefined ? undefined : readFileSync(abs, 'utf8');
+};
+
+/** `snapshot` as if the ticket's ledger read as `ledger`. */
+const withLedger = (snapshot: RepoSnapshot, id: string, ledger: Ledger): RepoSnapshot => ({ ...snapshot, work: { ...snapshot.work, [id]: { ...snapshot.work?.[id], ledger } } });
+
+/** The facts a record problem reads: the round facts of git for a review record (as `accord round` loads them), the claim pin for every kind. */
+function factsFor(ctx: CommandContext, claimed: RepoSnapshot, id: string, t: Target): RepoSnapshot {
+  return t.review ? withRoundFacts(ctx.root, withReturnFacts(ctx.root, claimed, id), id) : claimed;
+}
+
+/** The `recordProblems` of `accord round` over a record as it would read (and the ledger as it would read), with the place facts the planner's and the judge's answers need. */
+function checkerOf(ctx: CommandContext, facts: RepoSnapshot, id: string, t: Target): (rec: RoundRecord, ledger?: Ledger) => { line: number; reason: string }[] {
+  return (rec, ledger) => {
+    let snapshot = withRounds(facts, id, t.kind, rec);
+    if (ledger !== undefined) snapshot = withLedger(snapshot, id, ledger);
+    if (!t.review) snapshot = withRecordPins(ctx.root, snapshot, id, t.kind as 'plan' | 'approach', t.plan ? 1 : 2);
+    return recordProblems(withPlaceFacts(ctx.root, snapshot, id), id, t.kind);
+  };
+}
+
+/** What a refusal prints: the answer's own reason, or the record's line and reason. */
+function printFaults(ctx: CommandContext, faults: MarkFault[], record: string, ledger: string): void {
+  ctx.stdout.write(
+    faults.map((f) => `refused: ${f.of === 'answer' || f.line === undefined ? '' : `line ${f.line} of ${f.of === 'ledger' ? ledger : record}: `}${f.reason}\n`).join(''),
+  );
+}
+
+/** The `<path>` and `<line>` of a place written `<path>:<line>` (the path in backticks when it holds a space), or undefined. */
+function placeParts(place: string): { file: string; line: number } | undefined {
+  const m = /^(?:`([^`]+)`|([^\s,`:]+)):([1-9][0-9]*)$/.exec(place.trim());
+  return m === null ? undefined : { file: m[1] ?? m[2], line: Number(m[3]) };
+}
+
+/** The words a session typed after the finding's reference as one answer; a UsageError (exit 2) names what is wrong. */
+function parseAnswer(words: string[], o: RecordMarkOptions): MarkAnswer {
+  const [head, ...rest] = words;
+  if (head === undefined) throw new UsageError(`name the answer: ${ANSWERS}`);
+  const need = (n: number, what: string): void => {
+    if (rest.length < n) throw new UsageError(`${head} needs ${what}`);
+  };
+  const only = (what: string): string => {
+    if (rest.length !== 1) throw new UsageError(`${head} takes ${what} and nothing else`);
+    return rest[0];
+  };
+  if (o.failingCase !== undefined && head !== 'deferred' && head !== 'accepted-risk') throw new UsageError('--failing-case belongs to the deferred and accepted-risk answers');
+  if (o.checked !== undefined && head !== 'fixed') throw new UsageError('--checked belongs to the fixed answer');
+  switch (head) {
+    case 'fixed':
+      if (rest.length > 1) throw new UsageError('fixed takes the commit sha, or none to take it from the fix report');
+      return { answer: 'fixed', ...(rest.length === 1 ? { sha: rest[0] } : {}) };
+    case 'deferred':
+      if (rest.length > 0) throw new UsageError('deferred takes no words: the case that fails goes in --failing-case <case>');
+      return { answer: 'deferred', ...(o.failingCase === undefined ? {} : { failingCase: o.failingCase }) };
+    case 'unverified':
+      need(1, 'the reason');
+      return { answer: 'unverified', reason: rest.join(' ') };
+    case 'does-not-hold':
+      return { answer: 'does-not-hold', place: only('<path>:<line>') };
+    case 'accepted-risk':
+      need(1, 'the reason');
+      return { answer: 'accepted-risk', why: rest.join(' '), ...(o.failingCase === undefined ? {} : { failingCase: o.failingCase }) };
+    case 'ambiguous': {
+      const ac = /^ac-([1-9][0-9]*)$/.exec(rest[0] ?? '');
+      if (ac === null || rest.length < 2) throw new UsageError('ambiguous needs the criterion as ac-<n> and the reading that was built');
+      return { answer: 'ambiguous', ac: Number(ac[1]), reading: rest.slice(1).join(' ') };
+    }
+    case 'judge': {
+      const word = rest[0];
+      if (word === 'holds' || word === 'unclear') {
+        if (rest.length !== 1) throw new UsageError(`judge ${word} takes nothing else`);
+        return { answer: 'judge', verdict: word };
+      }
+      if (word === 'drop') {
+        if (rest.length < 3) throw new UsageError('judge drop needs the place that shows the finding false as <path>:<line>, and the evidence');
+        return { answer: 'judge-drop', place: rest[1], evidence: rest.slice(2).join(' ') };
+      }
+      throw new UsageError('judge takes holds, unclear, or drop <path>:<line> <evidence>');
+    }
+    case 'addressed':
+    case 'not-addressed':
+      return { answer: head, place: only('<path>:<line>') };
+    case 'owner':
+      need(1, "the owner's words");
+      return { answer: 'owner', words: rest.join(' ') };
+    case 'class': {
+      const value = only('patch, plan-gap or intent-gap');
+      if (value !== 'patch' && value !== 'plan-gap' && value !== 'intent-gap') throw new UsageError('class takes patch, plan-gap or intent-gap');
+      return { answer: 'class', value };
+    }
+    default:
+      throw new UsageError(`unknown answer ${head}; the answers are: ${ANSWERS}`);
+  }
+}
+
+/**
+ * Phase 10, 10-ac-11 (the CLI half of the Legacy rule): the refusal of an answer a rule adds, for a ticket claimed before that rule's cut-off, or undefined. The version comes from the rule's own constant, and a claim git could not read
+ * is not before it (claimPinBefore fails closed), so the new rules apply.
+ */
+function earlierClaim(claimed: RepoSnapshot, id: string, t: Target, a: MarkAnswer): string | undefined {
+  const refuse = (name: string, from: string, ending: string): string => `refused: ${name} is read from accord ${from}; ${id} was claimed before it, so ${ending}\n`;
+  const planEnd = 'fix the finding or mark it unverified <reason>';
+  const reviewEnd = 'fix the finding, defer it with its failing case, or put it to the owner';
+  const judgeEnd = 'its review asks no judge verdict: send the finding to its fix';
+  if (!t.review) {
+    if (a.answer === 'does-not-hold' && claimPinBefore(claimed, id, DOES_NOT_HOLD_FROM)) return refuse('does-not-hold', DOES_NOT_HOLD_FROM, planEnd);
+    if (a.answer === 'accepted-risk' && claimPinBefore(claimed, id, ACCEPTED_RISK_FROM)) return refuse('accepted-risk', ACCEPTED_RISK_FROM, planEnd);
+    return undefined;
+  }
+  if (a.answer === 'accepted-risk' && claimPinBefore(claimed, id, ACCEPTED_RISK_FROM)) return refuse('accepted-risk', ACCEPTED_RISK_FROM, reviewEnd);
+  if (a.answer === 'ambiguous' && claimPinBefore(claimed, id, AMBIGUOUS_FROM)) return refuse('ambiguous', AMBIGUOUS_FROM, reviewEnd);
+  if ((a.answer === 'judge' || a.answer === 'judge-drop' || a.answer === 'owner') && claimPinBefore(claimed, id, JUDGE_FROM)) {
+    return refuse(a.answer === 'judge' ? `judge ${a.verdict}` : a.answer === 'judge-drop' ? 'judge drop' : 'owner', JUDGE_FROM, judgeEnd);
+  }
+  return undefined;
+}
+
+/** The full sha of a commit git knows, from what a fix report or a session wrote; undefined when git knows none. */
+function commitOf(root: string, sha: string): string | undefined {
+  try {
+    return execFileSync('git', ['rev-parse', '--verify', '--quiet', `${sha}^{commit}`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim().toLowerCase();
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * `fixed` for a review finding (audit C #1): the commit and the places come from the newest fix report under `.accord-reports/<id>/` that lists the finding (its newest commit, and its `places checked:` line for the finding), or from the
+ * session: the sha given, and `--checked <places>`. A string is the refusal.
+ */
+function resolveFix(ctx: CommandContext, id: string, p: number, n: number, given: { sha?: string; checked?: string }): { sha: string; checked: string[] } | string {
+  const entries = readFixReportEntries(ctx.root, id);
+  const lists = (l: { n: string }): boolean => l.n === String(n) || l.n === `${p}.${n}`;
+  const entry = entries.find((e) => e.places.some(lists));
+  const line = entry?.places.find(lists);
+  const checked = given.checked === undefined ? line?.places : given.checked.split(',').map((x) => x.trim()).filter((x) => x !== '');
+  const path = `${REPORT_DIR}/${id}/${entries[0]?.file ?? 'fix-<k>.md'}`;
+  if (checked === undefined) {
+    return `refused: no fix report lists finding ${p}.${n}: ${path} holds no "places checked: ${p}.${n}: <place>, ..." line; build the fix with accord brief ${id} --fix <findings file> so an executor writes that report, or give the commit and the places yourself: accord record mark ${id} ${p}.${n} fixed <sha> --checked <places>\n`;
+  }
+  const sha = given.sha ?? entry?.commits[entry.commits.length - 1];
+  if (sha === undefined) {
+    return `refused: the fix report ${REPORT_DIR}/${id}/${entry?.file ?? 'fix-<k>.md'} lists no commit for finding ${p}.${n} ("commits: none"): give the commit that fixed it: accord record mark ${id} ${p}.${n} fixed <sha>\n`;
+  }
+  const full = commitOf(ctx.root, sha);
+  return full === undefined ? `refused: ${sha} names no commit in this repository\n` : { sha: full, checked: [...checked] };
+}
+
+/** Phase 10 D-14: write one answer on one finding of a record; exit 0 wrote it, 1 refused it (nothing written), 2 a usage error. */
+export function recordMark(ctx: CommandContext, id: string, ref: string, words: string[], options: RecordMarkOptions): number {
+  const t = targetOf(ctx, id, options, undefined);
+  const at = REF.exec(ref);
+  if (at === null) throw new UsageError(`${ref} is no finding: name it <round>.<number>, for example 1.2`);
+  const [p, n] = [Number(at[1]), Number(at[2])];
+  let cycle: number | undefined;
+  if (options.cycle !== undefined) {
+    if (!/^[1-9][0-9]*$/.test(options.cycle)) throw new UsageError(`--cycle ${options.cycle} is no cycle number`);
+    cycle = Number(options.cycle);
+  }
+  const parsed = parseAnswer(words, options);
+  const claimed = withClaimPins(ctx.root, ctx.snapshot, id);
+  const earlier = earlierClaim(claimed, id, t, parsed);
+  if (earlier !== undefined) {
+    ctx.stdout.write(earlier);
+    return 1;
+  }
+  // an answer that names a place closes nothing unless the working tree holds it: `accord round` would refuse the record, so the verb does first
+  if (parsed.answer === 'does-not-hold' || parsed.answer === 'judge-drop') {
+    const place = placeParts(parsed.place);
+    if (place !== undefined && !placeExists(ctx.root, place.file, place.line)) {
+      ctx.stdout.write(
+        `refused: ${parsed.place} does not exist in the working tree (a relative path inside it with no .., no link, a regular file with at least ${place.line} lines), so ${parsed.answer === 'judge-drop' ? 'it cannot drop a finding' : 'does not hold would close nothing'}\n`,
+      );
+      return 1;
+    }
+  }
+  let answer: MarkAnswer = parsed;
+  if (parsed.answer === 'fixed' && t.review) {
+    const fix = resolveFix(ctx, id, p, n, { ...(parsed.sha === undefined ? {} : { sha: parsed.sha }), ...(options.checked === undefined ? {} : { checked: options.checked }) });
+    if (typeof fix === 'string') {
+      ctx.stdout.write(fix);
+      return 1;
+    }
+    answer = { answer: 'fixed', sha: fix.sha, checked: fix.checked };
+  }
+  const facts = factsFor(ctx, claimed, id, t);
+  const check = checkerOf(ctx, facts, id, t);
+  return locked(ctx, id, () => {
+    const ledgerText = textOf(ctx.root, t.ledger);
+    const result = markFinding(t.kind, textOf(ctx.root, t.record), ref, answer, {
+      file: t.record,
+      ledgerFile: t.ledger,
+      ...(ledgerText === undefined ? {} : { ledgerText }),
+      ...(cycle === undefined ? {} : { cycle }),
+      check,
+    });
+    if ('faults' in result) {
+      printFaults(ctx, result.faults, t.record, t.ledger);
+      return 1;
+    }
+    // the ledger line first: a crash between the two files leaves a line no record refers to, never a state the ledger does not back
+    if (result.ledger !== undefined) {
+      writeAtomic(resolve(ctx.root, t.ledger), result.ledger.text);
+      ctx.stdout.write(`wrote ${t.ledger}: ${result.ledger.heading === 'Rulings' ? `Ruling accepted risk for ${ref}` : `## Deferred line for ${ref}`}\n`);
+    }
+    const of = cycle !== undefined && cycle >= 2 ? ` of cycle ${cycle}` : '';
+    writeAtomic(resolve(ctx.root, t.record), result.text);
+    ctx.stdout.write(`wrote ${t.record}: finding ${ref}${of} ${result.summary}\n`);
+    return 0;
+  });
+}
+
+export interface RecordKindOptions {
+  plan?: boolean;
+  approach?: boolean;
+}
+
+/** Phase 10 D-14: the last line of a record, `verdict: converged` or `verdict: accepted-by-owner "<words>"`; exit 0 wrote it, 1 refused it, 2 usage. */
+export function recordVerdict(ctx: CommandContext, id: string, value: string, words: string[], options: RecordKindOptions): number {
+  const t = targetOf(ctx, id, options, undefined);
+  if (value !== 'converged' && value !== 'accepted-by-owner') throw new UsageError(`${value} is no verdict: write converged, or accepted-by-owner "<the owner's words>"`);
+  const claimed = withClaimPins(ctx.root, ctx.snapshot, id);
+  const check = checkerOf(ctx, factsFor(ctx, claimed, id, t), id, t);
+  return locked(ctx, id, () => {
+    const result = appendVerdict(t.kind, textOf(ctx.root, t.record), value, words.length === 0 ? undefined : words.join(' '), { file: t.record, check: (rec) => check(rec) });
+    if ('faults' in result) {
+      printFaults(ctx, result.faults, t.record, t.ledger);
+      return 1;
+    }
+    writeAtomic(resolve(ctx.root, t.record), result.text);
+    ctx.stdout.write(`wrote ${t.record}: ${result.summary}\n`);
+    return 0;
+  });
+}
+
+/** Phase 10 D-14: the `## Closed <words>` line that ends a cycle of a plan or approach record; exit 0 wrote it, 1 refused it, 2 usage. */
+export function recordClose(ctx: CommandContext, id: string, words: string[], options: RecordKindOptions): number {
+  const t = targetOf(ctx, id, options, 'close');
+  const claimed = withClaimPins(ctx.root, ctx.snapshot, id);
+  const check = checkerOf(ctx, factsFor(ctx, claimed, id, t), id, t);
+  return locked(ctx, id, () => {
+    const result = appendClosed(t.kind, textOf(ctx.root, t.record), words.join(' '), { file: t.record, check: (rec) => check(rec) });
+    if ('faults' in result) {
+      printFaults(ctx, result.faults, t.record, t.ledger);
+      return 1;
+    }
+    writeAtomic(resolve(ctx.root, t.record), result.text);
+    ctx.stdout.write(`wrote ${t.record}: ${result.summary}\n`);
+    return 0;
+  });
 }

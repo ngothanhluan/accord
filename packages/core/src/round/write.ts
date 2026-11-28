@@ -4,10 +4,12 @@
 // `Not an interface:` line reach the record, each rebuilt from its parts with the CLI's own separators, state and numbers; a line that would read as a heading, a verdict, a Ruling or a version line is refused by name.
 // The head, the `Security:` line and the `Lens: <name> ran` line of a review round are the host's facts (options), never typed by a reply.
 import { normaliseText } from '../load/frontmatter.js';
-import { SLOP_OK } from '../load/work.js';
-import type { RoundRecord } from '../model/snapshot.js';
+import { headingKey, scan } from '../load/sections.js';
+import { parseLedger, SLOP_OK } from '../load/work.js';
+import type { Ledger, RoundRecord } from '../model/snapshot.js';
+import { riskSet } from './answers.js';
 import type { RoundKind } from './next.js';
-import { cycleOpen, parseRounds } from './record.js';
+import { cutFinding, cycleOpen, parseRounds, readPlaces } from './record.js';
 
 /** One reason a reply or the record cannot be written: the line (of the reply, or of the record as it would read) and what to do. */
 export interface AppendFault {
@@ -394,4 +396,416 @@ function dedupe(faults: AppendFault[]): AppendFault[] {
       return true;
     })
     .sort((a, b) => (a.of === b.of ? a.line - b.line : a.of === 'record' ? -1 : 1));
+}
+
+// Phase 10 D-14, 10-ac-22, T-10-22, T-10-24: the answers, the verdict and the close. Each is one edit of one record line (or one appended line), built from the answer's parts with the CLI's own separators, then read back with
+// the record's own reader: the text is returned only when the finding reads as the answer says and no problem is new (the `check` of `accord round`). A ledger line (`## Deferred`, `## Rulings`) is appended under its heading with every
+// existing line kept, and read back with the ledger's own reader.
+
+/** One answer to a finding, as the stages write it (D-14). The CLI turns what a session types into one of these and resolves what git or the fix report holds (`sha`, `checked`). */
+export type MarkAnswer =
+  | { answer: 'fixed'; sha?: string; checked?: string[] }
+  | { answer: 'deferred'; failingCase?: string }
+  | { answer: 'unverified'; reason: string }
+  | { answer: 'does-not-hold'; place: string }
+  | { answer: 'accepted-risk'; why: string; failingCase?: string }
+  | { answer: 'ambiguous'; ac: number; reading: string }
+  | { answer: 'judge'; verdict: 'holds' | 'unclear' }
+  | { answer: 'judge-drop'; place: string; evidence: string }
+  | { answer: 'addressed' | 'not-addressed'; place: string }
+  | { answer: 'owner'; words: string }
+  | { answer: 'class'; value: 'patch' | 'plan-gap' | 'intent-gap' };
+
+/** Where a refusal comes from: the answer typed, the record as it would read, or the ledger. */
+export interface MarkFault {
+  of: 'answer' | 'record' | 'ledger';
+  line?: number;
+  reason: string;
+}
+
+/** The ledger line an answer adds, and the text of the ledger with it. */
+export interface LedgerAdd {
+  heading: 'Deferred' | 'Rulings';
+  line: string;
+  text: string;
+}
+
+export interface MarkOptions {
+  /** The record's repository path, for the parser's own messages. */
+  file: string;
+  /** The cycle (1-based) the finding is in; the last one when absent. */
+  cycle?: number;
+  /** The ticket's ledger.md, for `deferred` and `accepted-risk`; `ledgerText` is absent when the ticket has none yet. */
+  ledgerFile: string;
+  ledgerText?: string;
+  /** The host's own checks on the record as it would read, with the ledger it would be read with (the `recordProblems` of `accord round`). */
+  check?: (rec: RoundRecord, ledger: Ledger | undefined) => { line: number; reason: string }[];
+}
+
+export type MarkResult = { text: string; ledger?: LedgerAdd; summary: string } | { faults: MarkFault[] };
+/** What `appendVerdict` and `appendClosed` return: the new text and the line written, or the faults. */
+export type LineResult = { text: string; summary: string } | { faults: MarkFault[] };
+
+const REVIEW_ANSWERS = new Set(['fixed', 'deferred', 'accepted-risk', 'ambiguous', 'judge', 'judge-drop', 'addressed', 'not-addressed', 'owner', 'class']);
+const PLAN_ANSWERS = new Set(['fixed', 'deferred', 'unverified', 'does-not-hold', 'accepted-risk', 'owner']);
+const SHA_ARG = /^[0-9a-f]{7,40}$/;
+const PLACE_ARG = /^(?:`([^`]+)`|([^\s,`:]+)):([1-9][0-9]*)$/;
+const NO_PLACE_ARG = /^(?:none|n\/a|-|tbd|<.*>)$/i;
+
+/** Free text as one segment of a record line: control characters dropped, a newline read as a space, the separator written as a hyphen; `quoted` also turns a double quote into a single one. */
+const segment = (s: string, quoted = false): string => {
+  const t = segmentText(clean(s.replace(/[\r\n\t]+/g, ' '))).replace(/\s+/g, ' ');
+  return quoted ? t.replaceAll('"', "'") : t;
+};
+
+/** A place `<path>:<line>` as the record reads it, or undefined. */
+function placeOf(place: string): string | undefined {
+  const m = PLACE_ARG.exec(place.trim());
+  if (m === null || NO_PLACE_ARG.test(m[1] ?? m[2]) || clean(place) !== place) return undefined;
+  return `${m[1] === undefined ? m[2] : '`' + m[1] + '`'}:${m[3]}`;
+}
+
+/**
+ * `ledgerText` with `line` added under the first `## <heading>` section, after the section's last non-blank line, every other line kept (same line endings and byte order mark); with no such section the heading and the line close the
+ * file. The text comes back only when the ledger's own reader reads the line (`read`), so a heading inside a comment or a fence is refused, not trusted.
+ */
+export function appendLedger(ledgerText: string | undefined, heading: 'Deferred' | 'Rulings', line: string, read: (text: string) => boolean): { text: string } | { reason: string } {
+  const raw = ledgerText ?? '';
+  const bom = raw.startsWith('﻿') ? '﻿' : '';
+  const eol = raw.includes('\r\n') ? '\r\n' : '\n';
+  const body = raw.slice(bom.length);
+  const lines = body === '' ? [] : body.split(/\r?\n/);
+  if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
+  const { sections } = scan(lines.join('\n'), 0);
+  const section = sections.find((s) => headingKey(s.heading) === heading.toLowerCase());
+  if (section === undefined) {
+    if (lines.length > 0 && lines[lines.length - 1].trim() !== '') lines.push('');
+    lines.push(`## ${heading}`, line);
+  } else {
+    const last = section.lines.filter((l) => l.text.trim() !== '').pop();
+    lines.splice(last === undefined ? section.line : last.line, 0, line);
+  }
+  const text = bom + lines.join(eol) + eol;
+  return read(text) ? { text } : { reason: `the ledger's ## ${heading} section cannot take the line (a comment or a fence hides it from the reader): ${shown(line)}` };
+}
+
+const nameOf = (c: number, p: number, n: number, cycles: number): string => `${p}.${n}${cycles > 1 && c >= 1 ? ` of cycle ${c + 1}` : ''}`;
+
+/**
+ * The record with the answer written on finding `ref` (`<round>.<n>`) of its cycle `opts.cycle` (the last one), or the faults that stop it. A review record is version 2; a plan or approach record is version 1. Only an open finding takes
+ * a state; a risk-marked finding is never deferred, accepted as a risk or called ambiguous; an answer that names a place needs a well-formed `<path>:<line>`. The result is read back with `parseRounds`: the finding reads as the answer
+ * says, and no problem the record did not have is new (`opts.check`), so the verb never writes a file `accord round` would read with a record problem it caused.
+ */
+export function markFinding(kind: RoundKind, recordText: string | undefined, ref: string, answer: MarkAnswer, opts: MarkOptions): MarkResult {
+  const refuse = (reason: string, of: MarkFault['of'] = 'answer', line?: number): MarkResult => ({ faults: [{ of, reason, ...(line === undefined ? {} : { line }) }] });
+  const review = kind === 'review';
+  const at = /^([1-9][0-9]*)\.([1-9][0-9]*)$/.exec(ref);
+  if (at === null) return refuse(`${shown(ref)} is no finding: name it <round>.<number>, for example 1.2`);
+  const p = Number(at[1]);
+  const n = Number(at[2]);
+  if (!(review ? REVIEW_ANSWERS : PLAN_ANSWERS).has(answer.answer)) {
+    return refuse(`${answer.answer} is no answer of ${review ? 'a review' : kind === 'plan' ? 'a plan' : 'an approach'} record`);
+  }
+  if (recordText === undefined) return refuse(`${opts.file} does not exist: nothing to mark`, 'record');
+  const text = normaliseText(recordText);
+  const old = parseRounds(opts.file, text, kind);
+  if (!old.versioned || (review && old.version !== 2)) {
+    return refuse(
+      review
+        ? 'the record is no version 2 review record ("Round record: 2" above its first heading), so this command cannot mark it'
+        : 'the record has no "Round record: 1" line above its first heading, so it is no round record this command can mark',
+      'record',
+      1,
+    );
+  }
+  const c = (opts.cycle ?? old.cycles.length) - 1;
+  const cycle = old.cycles[c];
+  if (cycle === undefined) return refuse(`the record has no cycle ${opts.cycle ?? 1}`);
+  const round = cycle.rounds[p - 1];
+  if (round === undefined) return refuse(`round ${p} of cycle ${c + 1} does not exist: the cycle has ${cycle.rounds.length} round${cycle.rounds.length === 1 ? '' : 's'}`);
+  const found = round.findings.find((f) => f.n === n);
+  if (found === undefined) return refuse(`round ${p} of cycle ${c + 1} holds no finding ${n}`);
+  const name = nameOf(c, p, n, old.cycles.length);
+  const lines = text.split('\n');
+  const cut = cutFinding(lines[found.line - 1], review);
+  if (cut === undefined) return refuse(`finding ${name} (line ${found.line}) is a line this command cannot edit: ${shown(lines[found.line - 1].trim())}`, 'record', found.line);
+
+  const open = review ? cut.state === 'open' : /^(?:open|unverified)\b/.test(cut.state);
+  const needOpen = (what: string): MarkResult | undefined => (open ? undefined : refuse(`finding ${name} is ${shown(cut.state)}, not open: ${what} answers an open finding`));
+  const risky = riskSet(cycle).has(found);
+  const cyc = c >= 1 ? ` cycle ${c + 1}` : '';
+  let state = cut.state;
+  let marks = cut.marks.map((m) => ({ ...m }));
+  let head = cut.before;
+  let ledger: { heading: 'Deferred' | 'Rulings'; line: string } | undefined;
+  let summary = '';
+  const setMark = (key: string, raw: string, drop: string[] = []): void => {
+    marks = marks.filter((m) => m.key !== key && !drop.includes(m.key ?? ''));
+    marks.push({ raw, key });
+  };
+  const needText = (value: string, what: string): string | MarkResult => {
+    const s = segment(value);
+    return s === '' ? refuse(`${what} is empty`) : s;
+  };
+  let bad: MarkResult | undefined;
+  switch (answer.answer) {
+    case 'fixed': {
+      if ((bad = needOpen('fixed'))) return bad;
+      if (!review) {
+        state = 'fixed';
+        summary = 'fixed';
+        break;
+      }
+      const sha = (answer.sha ?? '').toLowerCase();
+      if (!SHA_ARG.test(sha)) return refuse(`a fix is recorded with the commit that made it (7 to 40 hex digits): ${shown(answer.sha ?? '')}`);
+      const list = answer.checked ?? [];
+      const places = readPlaces(list.join(', '));
+      if (list.length === 0 || places === undefined || clean(list.join(', ')) !== list.join(', ')) {
+        return refuse(`checked: lists at least one real place, <path> or <path>:<line> (none, n/a, - and <...> are no place): ${shown(list.join(', '))}`);
+      }
+      state = `fixed in ${sha}`;
+      setMark('checked', `checked: ${places.join(', ')}`);
+      summary = `fixed in ${sha.slice(0, 12)}`;
+      break;
+    }
+    case 'deferred': {
+      if ((bad = needOpen('deferred'))) return bad;
+      if (risky) return refuse(`finding ${name} is marked risk: data-loss or risk: security, or carries a finding that is: a risk finding blocks in every round and is never deferred; fix it`);
+      state = 'deferred';
+      const given = answer.failingCase === undefined ? undefined : segment(answer.failingCase);
+      if (found.severity !== 'Nice' || given !== undefined) {
+        const why = given === undefined || given === '' ? segment(cut.text) : given;
+        ledger = { heading: 'Deferred', line: `- ${kind} ${p}.${n}${cyc}: ${segment(cut.text)} — failing case: ${why}` };
+      }
+      summary = 'deferred';
+      break;
+    }
+    case 'unverified': {
+      if (!open) return refuse(`finding ${name} is ${shown(cut.state)}, not open: unverified answers an open finding`);
+      const reason = needText(answer.reason, 'the reason');
+      if (typeof reason !== 'string') return reason;
+      state = `unverified: ${reason}`;
+      summary = 'unverified';
+      break;
+    }
+    case 'does-not-hold': {
+      if ((bad = needOpen('does not hold'))) return bad;
+      const place = placeOf(answer.place);
+      if (place === undefined) return refuse(`does not hold names a place as <path>:<line>, a path inside the working tree and the line the finding is wrong about: ${shown(answer.place)}`);
+      state = `does not hold: ${place}`;
+      summary = `does not hold: ${place}`;
+      break;
+    }
+    case 'accepted-risk': {
+      if ((bad = needOpen('accepted risk'))) return bad;
+      if (risky) return refuse(`finding ${name} is marked risk: data-loss or risk: security, or carries a finding that is: an accepted risk is never taken for a data-loss or security finding; fix it, or the owner decides it`);
+      const why = needText(answer.why, 'the reason');
+      if (typeof why !== 'string') return why;
+      const given = answer.failingCase === undefined ? undefined : segment(answer.failingCase);
+      state = `accepted risk: ${why}`;
+      ledger = { heading: 'Rulings', line: `Ruling: accepted risk — ${kind} ${p}.${n}${cyc}: ${why} — ${given === undefined || given === '' ? segment(cut.text) : given}` };
+      summary = 'accepted risk';
+      break;
+    }
+    case 'ambiguous': {
+      if ((bad = needOpen('ambiguous'))) return bad;
+      if (risky) return refuse(`finding ${name} is marked risk: data-loss or risk: security, or carries a finding that is: an ambiguous-criterion answer is never taken for a data-loss or security finding; fix it, or the owner decides it`);
+      if (!Number.isSafeInteger(answer.ac) || answer.ac < 1) return refuse(`ambiguous names a criterion as ac-<n>: ac-${String(answer.ac)}`);
+      const reading = needText(answer.reading.replaceAll('"', "'"), 'the reading that was built');
+      if (typeof reading !== 'string') return reading;
+      state = `ambiguous ac-${answer.ac}: built "${reading}"`;
+      summary = `ambiguous ac-${answer.ac}`;
+      break;
+    }
+    case 'judge': {
+      if ((bad = needOpen('a judge verdict'))) return bad;
+      setMark('judge', `judge: ${answer.verdict}`);
+      summary = `judge: ${answer.verdict}`;
+      break;
+    }
+    case 'judge-drop': {
+      if ((bad = needOpen('a dropped state'))) return bad;
+      const place = placeOf(answer.place);
+      if (place === undefined) return refuse(`a dropped finding names the place that shows it false as <path>:<line>: ${shown(answer.place)}`);
+      const evidence = needText(answer.evidence.replaceAll('"', "'"), 'the evidence');
+      if (typeof evidence !== 'string') return evidence;
+      state = `dropped by judge: ${place} "${evidence}"`;
+      marks = marks.filter((m) => m.key !== 'judge');
+      summary = `dropped by judge: ${place}`;
+      break;
+    }
+    case 'addressed':
+    case 'not-addressed': {
+      if (!cut.state.startsWith('fixed in ')) return refuse(`finding ${name} is ${shown(cut.state)}, not fixed in a commit: the re-review answers a fix only`);
+      const place = placeOf(answer.place);
+      const word = answer.answer === 'addressed' ? 'addressed' : 'not addressed';
+      if (place === undefined) return refuse(`${word} names a place as <path>:<line>: ${shown(answer.place)}`);
+      setMark(answer.answer === 'addressed' ? 'addressed' : 'notAddressed', `${word}: ${place}`, [answer.answer === 'addressed' ? 'notAddressed' : 'addressed']);
+      summary = `${word}: ${place}`;
+      break;
+    }
+    case 'owner': {
+      const words = needText(answer.words.replaceAll('"', "'"), "the owner's words");
+      if (typeof words !== 'string') return words;
+      if (review) {
+        if (!cut.state.startsWith('dropped by judge:')) return refuse(`finding ${name} is ${shown(cut.state)}, not dropped by the judge: the owner's words close a risk finding the judge dropped`);
+        setMark('owner', `owner: "${words}"`);
+      } else {
+        if (!open && !cut.state.startsWith('does not hold')) return refuse(`finding ${name} is ${shown(cut.state)}: the owner's words close an open finding`);
+        state = `owner: "${words}"`;
+      }
+      summary = 'owner';
+      break;
+    }
+    case 'class': {
+      head = head.replace(/^(\s*(?:[-*+] )?(?:Must|Should|Nice) [1-9][0-9]*)(?: \[(?:patch|plan-gap|intent-gap)\])?: /i, `$1 [${answer.value}]: `);
+      summary = `class ${answer.value}`;
+      break;
+    }
+  }
+  const line = head + state + marks.map((m) => ` — ${m.raw}`).join('');
+  if (unclosedComment(line)) return refuse('a line that opens an HTML comment it does not close would hide every later line of the record');
+  const next = [...lines];
+  next[found.line - 1] = line;
+  const after = next.join('\n');
+
+  // the ledger, with the one line added under its heading (an entry the ledger already holds is not written twice)
+  let added: LedgerAdd | undefined;
+  let ledgerNow = opts.ledgerText;
+  if (ledger !== undefined) {
+    const entry = ledger;
+    const holds = (t: string): boolean => {
+      const l = parseLedger(opts.ledgerFile, t);
+      return entry.heading === 'Deferred'
+        ? (l.deferred ?? []).some((d) => d.kind === kind && d.round === p && d.n === n && d.cycle === c + 1)
+        : l.rulings.some((r) => r.startsWith(`Ruling: accepted risk — ${kind} ${p}.${n}${cyc}: `));
+    };
+    if (!(opts.ledgerText !== undefined && holds(opts.ledgerText))) {
+      const result = appendLedger(opts.ledgerText, entry.heading, entry.line, holds);
+      if ('reason' in result) return refuse(result.reason, 'ledger');
+      added = { heading: entry.heading, line: entry.line, text: result.text };
+      ledgerNow = result.text;
+    }
+  }
+
+  // read back: the finding reads as the answer says, and the record has no problem it did not have
+  const rec = parseRounds(opts.file, after, kind);
+  const f = rec.cycles[c]?.rounds[p - 1]?.findings.find((x) => x.n === n);
+  const reads =
+    f !== undefined &&
+    f.severity === found.severity &&
+    (() => {
+      switch (answer.answer) {
+        case 'fixed':
+          return review ? f.state === 'fixed' && f.checked?.join(', ') === (readPlaces((answer.checked ?? []).join(', ')) ?? []).join(', ') : f.state === 'fixed';
+        case 'deferred':
+          return f.state === 'deferred';
+        case 'unverified':
+          return f.state === 'open';
+        case 'does-not-hold':
+          return f.state === 'notHeld' && f.notHeld !== undefined;
+        case 'accepted-risk':
+          return f.state === 'accepted' && f.why !== undefined;
+        case 'ambiguous':
+          return f.state === 'ambiguous' && f.ambiguous?.ac === answer.ac;
+        case 'judge':
+          return f.judge === answer.verdict;
+        case 'judge-drop':
+          return f.state === 'dropped' && f.dropped !== undefined;
+        case 'addressed':
+          return f.addressed !== undefined && f.notAddressed === undefined;
+        case 'not-addressed':
+          return f.notAddressed !== undefined && f.addressed === undefined;
+        case 'owner':
+          return review ? f.owner !== undefined : f.state === 'owner';
+        case 'class':
+          return line.includes(`[${answer.value}]:`);
+      }
+    })();
+  if (!reads) return refuse(`finding ${name} does not read back from the record as the answer was written`, 'record', found.line);
+  const key = (x: { line: number; reason: string }): string => `${x.line}|${bare(x.reason)}`;
+  const problems = (r: RoundRecord, l: Ledger | undefined): { line: number; reason: string }[] => [...r.unreadable, ...(opts.check?.(r, l) ?? [])];
+  const known = new Set(problems(old, opts.ledgerText === undefined ? undefined : parseLedger(opts.ledgerFile, opts.ledgerText)).map(key));
+  const fresh = problems(rec, ledgerNow === undefined ? undefined : parseLedger(opts.ledgerFile, ledgerNow)).filter((x) => !known.has(key(x)));
+  if (fresh.length > 0) return { faults: fresh.map((x) => ({ of: 'record' as const, line: x.line, reason: bare(x.reason) })) };
+  return { text: after, ...(added === undefined ? {} : { ledger: added }), summary };
+}
+
+/** The faults of an appended line: those the record did not have before (`before`) and has now (`rec`). */
+function newProblems(before: RoundRecord, rec: RoundRecord, check: ((rec: RoundRecord) => { line: number; reason: string }[]) | undefined): MarkFault[] {
+  const key = (x: { line: number; reason: string }): string => `${x.line}|${bare(x.reason)}`;
+  const known = new Set([...before.unreadable, ...(check?.(before) ?? [])].map(key));
+  return [...rec.unreadable, ...(check?.(rec) ?? [])].filter((x) => !known.has(key(x))).map((x) => ({ of: 'record' as const, line: x.line, reason: bare(x.reason) }));
+}
+
+/**
+ * The record with `verdict: converged` or `verdict: accepted-by-owner "<words>"` as its last line, or the faults that stop it. The last cycle must hold a round and no verdict after it; the verdict is read back as the cycle's last one
+ * (and quoted, for the owner's), and no problem the record did not have is new. A plan or approach record takes its verdict before its `## Closed` line, never after it.
+ */
+export function appendVerdict(
+  kind: RoundKind,
+  recordText: string | undefined,
+  value: 'converged' | 'accepted-by-owner',
+  words: string | undefined,
+  opts: { file: string; check?: (rec: RoundRecord) => { line: number; reason: string }[] },
+): LineResult {
+  const refuse = (reason: string, line?: number): LineResult => ({ faults: [{ of: line === undefined ? 'answer' : 'record', reason, ...(line === undefined ? {} : { line }) }] });
+  if (recordText === undefined) return refuse(`${opts.file} does not exist: nothing to end with a verdict`);
+  const text = normaliseText(recordText);
+  const old = parseRounds(opts.file, text, kind);
+  if (!old.versioned || (kind === 'review' && old.version !== 2)) return refuse('the record is no round record of the version this command writes', 1);
+  const last = old.cycles[old.cycles.length - 1];
+  if (last.rounds.length === 0) return refuse('the record has no round after its last cycle opened, so there is nothing to end with a verdict', last.line);
+  if (!cycleOpen(last)) return refuse('the last round already has a verdict after it', last.verdicts[last.verdicts.length - 1].line);
+  let said: string;
+  if (value === 'accepted-by-owner') {
+    const w = words === undefined ? '' : segment(words, true);
+    if (w === '') return refuse("verdict: accepted-by-owner carries the owner's words, in quotes");
+    said = `verdict: accepted-by-owner "${w}"`;
+  } else {
+    if (words !== undefined && words.trim() !== '') return refuse('verdict: converged carries no words');
+    said = 'verdict: converged';
+  }
+  const lines = text.split('\n');
+  while (lines.length > 0 && lines[lines.length - 1].trim() === '') lines.pop();
+  const after = [...lines, '', said].join('\n') + '\n';
+  const rec = parseRounds(opts.file, after, kind);
+  const now = rec.cycles[rec.cycles.length - 1];
+  const read = now.verdicts[now.verdicts.length - 1];
+  if (read === undefined || read.value !== value || (value === 'accepted-by-owner' && !read.quoted) || rec.cycles.length !== old.cycles.length) {
+    return refuse('the verdict does not read back from the record as it was written', lines.length + 2);
+  }
+  const fresh = newProblems(old, rec, opts.check);
+  return fresh.length > 0 ? { faults: fresh } : { text: after, summary: said };
+}
+
+/**
+ * The plan or approach record with `## Closed <words>` appended (the line that ends the cycle; a review record has none), or the faults that stop it. The last cycle must hold a round; the heading is read back as the cycle's close
+ * and the record then opens a new cycle, and no problem the record did not have is new.
+ */
+export function appendClosed(
+  kind: RoundKind,
+  recordText: string | undefined,
+  words: string,
+  opts: { file: string; check?: (rec: RoundRecord) => { line: number; reason: string }[] },
+): LineResult {
+  const refuse = (reason: string, line?: number): LineResult => ({ faults: [{ of: line === undefined ? 'answer' : 'record', reason, ...(line === undefined ? {} : { line }) }] });
+  if (kind === 'review') return refuse('a review record has no ## Closed line: it ends with its verdict');
+  if (recordText === undefined) return refuse(`${opts.file} does not exist: nothing to close`);
+  const w = segment(words);
+  if (w === '') return refuse('the words after ## Closed are empty');
+  const text = normaliseText(recordText);
+  const old = parseRounds(opts.file, text, kind);
+  if (!old.versioned) return refuse('the record has no "Round record: 1" line above its first heading, so it is no round record this command can close', 1);
+  const last = old.cycles[old.cycles.length - 1];
+  if (last.rounds.length === 0) return refuse('the record has no round after its last ## Closed line, so there is nothing to close', last.line);
+  const heading = `## Closed ${w}`;
+  if (unclosedComment(heading)) return refuse('a line that opens an HTML comment it does not close would hide every later line of the record');
+  const lines = text.split('\n');
+  while (lines.length > 0 && lines[lines.length - 1].trim() === '') lines.pop();
+  const after = [...lines, '', heading].join('\n') + '\n';
+  const rec = parseRounds(opts.file, after, kind);
+  if (rec.cycles.length !== old.cycles.length + 1 || rec.cycles[old.cycles.length - 1].closed === undefined) return refuse('the ## Closed line does not read back from the record as it was written', lines.length + 2);
+  const fresh = newProblems(old, rec, opts.check);
+  return fresh.length > 0 ? { faults: fresh } : { text: after, summary: heading };
 }

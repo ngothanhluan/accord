@@ -123,7 +123,7 @@ const ADDRESS = /^(?:`([^`]+)`|([^\s,`:]+)):([1-9][0-9]*)$/;
 const NO_PLACE = /^(?:none|n\/a|-|tbd|<.*>)$/i;
 
 /** The `checked:` list of a version 2 finding: comma-separated places, at least one, each well formed and none a placeholder; undefined when any part is not (the whole mark is then unread). */
-function readPlaces(list: string): string[] | undefined {
+export function readPlaces(list: string): string[] | undefined {
   const places = list.split(',').map((p) => PLACE.exec(p.trim()));
   if (places.some((p) => p === null || NO_PLACE.test(p[1] ?? p[2]))) return undefined;
   return places.map((p) => `${p![1] ?? p![2]}${p![3] === undefined ? '' : ':' + p![3]}`);
@@ -292,6 +292,69 @@ function parseFindingV2(line: string, answers: boolean): Omit<RoundFinding, 'lin
           : { state: state![1].startsWith('fixed') ? ('fixed' as const) : (state![1] as 'open' | 'deferred') }),
     ...marks,
   };
+}
+
+/** A finding line cut where one answer can replace it (round/write.ts): everything before the state, the state, the trailing marks as written, and the finding's text. */
+export interface CutFinding {
+  /** The line up to and including the ` — ` before the state (the severity, number and class of a version 2 line included). */
+  before: string;
+  /** The state segment as written, trimmed. */
+  state: string;
+  /** The trailing marks (and, in a version 1 line, the neutral `risk: none` segments) in line order, as written; `key` is the field the reader stores a mark in. */
+  marks: { raw: string; key: string | undefined }[];
+  /** The finding's text, with its separators as written. */
+  text: string;
+}
+
+/**
+ * Phase 10 D-14: one finding line of a plan, approach or review record cut the way the reader reads it, so a writer replaces the state or one mark and leaves every other byte of the line. `review` is the version 2 review line,
+ * otherwise the critic's version 1 line. Undefined when the reader would not read the line as a finding with a state (it would be unreadable, or have no state): the writer never edits such a line.
+ */
+export function cutFinding(line: string, review: boolean): CutFinding | undefined {
+  const text = line.replace(/\s+$/, '');
+  const marks: CutFinding['marks'] = [];
+  const kinds = new Set<string>();
+  if (review) {
+    const m = /^(\s*(?:[-*+] )?)((?:Must|Should|Nice) [1-9][0-9]*(?: \[(?:patch|plan-gap|intent-gap)\])?: )(\S.*)$/i.exec(text);
+    if (m === null) return undefined;
+    const segs = splitDashes(m[3]);
+    while (segs.length > 2) {
+      const raw = segs[segs.length - 1].trim();
+      const mark = readMark(raw, true, true);
+      if (mark === undefined) break;
+      const [key] = Object.keys(mark);
+      if (kinds.has(key)) return undefined; // each kind at most once: the reader refuses the line
+      kinds.add(key);
+      marks.unshift({ raw, key });
+      segs.pop();
+    }
+    if (segs.length < 3) return undefined;
+    const state = segs.pop()!.trim();
+    const where = segs.pop()!;
+    return { before: m[1] + m[2] + [...segs, where, ''].join(' — '), state, marks, text: segs.join(' — ') };
+  }
+  const m = /^(\s*(?:[-*+] )?(?:[1-9][0-9]*[.)]\s+)?)(\S.*)$/.exec(text);
+  if (m === null) return undefined;
+  const segs = splitDashes(m[2]);
+  const head = SEVERITY_ONLY.test(segs[0]) ? 2 : 1;
+  while (segs.length > head) {
+    const raw = segs[segs.length - 1].trim();
+    const mark = readMark(raw);
+    if (mark === undefined) {
+      if (!isNeutral(raw)) break;
+      marks.unshift({ raw, key: undefined });
+      segs.pop();
+      continue;
+    }
+    const [key] = Object.keys(mark);
+    if (kinds.has(key)) break; // a second mark of one kind is text of the finding
+    kinds.add(key);
+    marks.unshift({ raw, key });
+    segs.pop();
+  }
+  if (segs.length <= head) return undefined;
+  const state = segs.pop()!.trim();
+  return { before: m[1] + [...segs, ''].join(' — '), state, marks, text: segs.join(' — ').replace(/^[^A-Za-z]*(?:must|should|nice)\b[^A-Za-z0-9]*/i, '') };
 }
 
 /** The preamble Ruling on an open cycle: the cycle holds a round and none of its verdicts has a line after its last round's heading line. */

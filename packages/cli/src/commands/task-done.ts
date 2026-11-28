@@ -233,6 +233,10 @@ export function taskDone(ctx: CommandContext, id: string, task: string, pairs: s
   mkdirSync(join(ctx.root, 'accord', 'tickets', id), { recursive: true });
   writeFileSync(file, next);
   ctx.stdout.write(`recorded task ${n} done at ${sha} in ${rel}\n`);
+  // Phase 10 D-15: a red-first test that fails for a reason other than an assertion is reported, not refused
+  for (const note of verdict.notes ?? []) {
+    ctx.stdout.write(`note: ${note.test} fails with ${note.kind}, not an assertion: the red-first task is recorded; check that the test fails for the missing behaviour\n`);
+  }
   if (other !== undefined && other.report === undefined) {
     ctx.stdout.write(`note: repository ${other.repo} declares no repos.${other.repo}.report, so task ${n}'s verify cases were not read here; verify runs repos.${other.repo}.tests in full (D-06, D-12)\n`);
   }

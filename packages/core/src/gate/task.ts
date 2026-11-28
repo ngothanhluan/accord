@@ -11,6 +11,8 @@ import { planFile, workOf } from './work.js';
 export interface TaskVerdict {
   verdict: 'pass' | 'fail';
   reasons: string[];
+  /** Phase 10 D-15: the mapped tests of a red-first task that fail by something other than an assertion (`kind` as scanJUnitFailures reads it), which task-done reports after `recorded task <n> done`; only on a pass, absent when there is none. */
+  notes?: { test: string; kind: FailureKind }[];
 }
 
 const fail = (reason: string): TaskVerdict => ({ verdict: 'fail', reasons: [reason] });
@@ -52,13 +54,20 @@ export function taskVerdict(snapshot: RepoSnapshot, id: string, n: number, other
   // `verify:` line maps to a criterion; its other verify ids, and every other task, keep the rule of passing tests.
   const red = redFirstTasks(snapshot, id).some((r) => r.task.n === n) ? new Set(task.maps.map((m) => m.test)) : new Set<string>();
   const kinds = red.size === 0 ? undefined : other === undefined ? scanJUnitFailures(snapshot.files[normaliseKey(reportPath(snapshot) ?? '')] ?? '') : other.failures;
+  // D-15 "Cuts": a mapped test that fails for a reason other than an assertion (setup, syntax, a missing module) is red and reported, never refused and never counted as passing; one absent from the report or skipped in it is not proven red.
+  const notes: { test: string; kind: FailureKind }[] = [];
   const reasons = task.verify.flatMap((v) => {
-    const kind = kinds !== undefined && red.has(v) && Object.hasOwn(kinds, v) ? kinds[v] : undefined;
-    if (kind === 'assertion') return [];
-    if (kind === 'passed') return [`${v} passes: a red-first test must fail before the behaviour exists`];
+    if (kinds !== undefined && red.has(v)) {
+      const kind = Object.hasOwn(kinds, v) ? kinds[v] : 'skipped';
+      if (kind === 'passed') return [`${v} passes: a red-first test must fail before the behaviour exists`];
+      if (kind === 'skipped') return [`${v} is not in the report (or skipped): not proven red`];
+      if (kind === 'error' && !notes.some((x) => x.test === v)) notes.push({ test: v, kind });
+      return [];
+    }
     return !Object.hasOwn(tests, v) ? [`${v} is not in ${report}`] : tests[v] !== 'passed' ? [`${v} is recorded ${tests[v]} in ${report}`] : [];
   });
-  return reasons.length === 0 ? { verdict: 'pass', reasons: [] } : { verdict: 'fail', reasons };
+  if (reasons.length > 0) return { verdict: 'fail', reasons };
+  return notes.length === 0 ? { verdict: 'pass', reasons: [] } : { verdict: 'pass', reasons: [], notes };
 }
 
 /**

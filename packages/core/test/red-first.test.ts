@@ -250,7 +250,7 @@ describe('taskVerdict of a red-first task', () => {
     expect(verdictOf({ 'a#one': '', 'a#two': ASSERT }, '0.24.0', plan, 2)).toEqual({ verdict: 'fail', reasons: ['a#two is recorded failed in reports/junit.xml'] });
   });
 
-  const NOTE = (id: string): string => `${id} fails with error, not an assertion: the red-first task is recorded; check that the test fails for the missing behaviour`;
+  const NOTE = (test: string) => ({ test, kind: 'error' });
 
   it('risk:regression a mapped test that fails by an error other than an assertion is recorded with a note naming it, never refused (10-ac-6r, D-13, D-15)', () => {
     const type = '<failure message="x is not a function" type="TypeError">trace</failure>';

@@ -113,7 +113,7 @@ function splitDashes(line: string): string[] {
   return parts;
 }
 
-type Mark = Pick<RoundFinding, 'carried' | 'risk' | 'test' | 'command' | 'restsOn' | 'checked' | 'addressed' | 'notAddressed' | 'lens'>;
+type Mark = Pick<RoundFinding, 'carried' | 'risk' | 'test' | 'command' | 'restsOn' | 'checked' | 'addressed' | 'notAddressed' | 'lens' | 'judge' | 'owner'>;
 
 // ST-LN-56 D-08: one place a fix checked, `<path>` or `<path>:<line>`, the path in backticks when it holds a space; no colon in a path, so `src/a.ts:abc` is no place.
 const PLACE = /^(?:`([^`]+)`|([^\s,`:]+))(?::([1-9][0-9]*))?$/;
@@ -133,8 +133,13 @@ function readPlaces(list: string): string[] | undefined {
  * One trailing segment as a mark, or undefined when it is none. `review` (the version 2 review finding line only) adds the three marks of ST-LN-56 D-08 and D-10 and the lens mark of Phase 11 D-06, so a version 1 plan or
  * approach line reads exactly as before.
  */
-function readMark(seg: string, review = false): Mark | undefined {
+function readMark(seg: string, review = false, answers = false): Mark | undefined {
   let m: RegExpExecArray | null;
+  // Phase 10 D-11: the judge's verdict mark and the owner's words on a risk finding the judge dropped, read only for a record parsed with its answers (parseRounds); a mark of an older reading is no mark.
+  if (review && answers) {
+    if ((m = /^judge: (holds|unclear)$/.exec(seg))) return { judge: m[1] as 'holds' | 'unclear' };
+    if ((m = /^owner: "(.*\S.*)"$/.exec(seg))) return { owner: m[1] };
+  }
   if (review) {
     if ((m = /^checked: (\S.*)$/.exec(seg))) {
       const checked = readPlaces(m[1]);
@@ -244,6 +249,8 @@ function readFindingV1(text: string): Partial<Omit<RoundFinding, 'severity' | 'l
 // Phase 10 D-15: the version 2 states that close a review finding without a fix, each one ` — ` segment (its text holds no ` — `).
 const ACCEPTED_2 = /^accepted risk: (\S.*)$/;
 const AMBIGUOUS_2 = /^ambiguous ac-([1-9][0-9]*): built "(.*\S.*)"$/;
+// Phase 10 D-11: `dropped by judge: <path>:<line> "<evidence>"`, the place that shows the finding false and the judge's evidence, a quoted sentence that holds no ' — '.
+const DROPPED_2 = /^dropped by judge: (?:`([^`]+)`|([^\s,`:]+)):([1-9][0-9]*) "((?:(?! — ).)*\S(?:(?! — ).)*)"$/;
 
 function parseFindingV2(line: string, answers: boolean): Omit<RoundFinding, 'line' | 'text'> | undefined {
   const head = FINDING_2.exec(line);
@@ -251,7 +258,7 @@ function parseFindingV2(line: string, answers: boolean): Omit<RoundFinding, 'lin
   const segs = splitDashes(head[3]);
   const marks: Mark = {};
   while (segs.length > 2) {
-    const mark = readMark(segs[segs.length - 1].trim(), true);
+    const mark = readMark(segs[segs.length - 1].trim(), true, answers);
     if (mark === undefined) break;
     const [kind] = Object.keys(mark) as (keyof Mark)[];
     if (marks[kind] !== undefined) return undefined; // each kind at most once
@@ -264,8 +271,10 @@ function parseFindingV2(line: string, answers: boolean): Omit<RoundFinding, 'lin
   const state = STATE.exec(stateText);
   const accepted = answers ? ACCEPTED_2.exec(stateText) : null;
   const ambiguous = answers ? AMBIGUOUS_2.exec(stateText) : null;
+  const dropped = answers ? DROPPED_2.exec(stateText) : null;
   const where = segs[segs.length - 2].trim();
-  if (state === null && accepted === null && ambiguous === null) return undefined;
+  if (state === null && accepted === null && ambiguous === null && dropped === null) return undefined;
+  if (dropped !== null && NO_PLACE.test(dropped[1] ?? dropped[2])) return undefined; // a placeholder is no place
   const loc = where === 'none' ? null : LOCATION.exec(where);
   if (where !== 'none' && loc === null) return undefined;
   const file = loc === null ? undefined : (loc[1] ?? loc[2]);
@@ -278,7 +287,9 @@ function parseFindingV2(line: string, answers: boolean): Omit<RoundFinding, 'lin
       ? { state: 'accepted' as const, why: accepted[1].trim() }
       : ambiguous !== null
         ? { state: 'ambiguous' as const, ambiguous: { ac: Number(ambiguous[1]), reading: ambiguous[2] } }
-        : { state: state![1].startsWith('fixed') ? ('fixed' as const) : (state![1] as 'open' | 'deferred') }),
+        : dropped !== null
+          ? { state: 'dropped' as const, dropped: { file: dropped[1] ?? dropped[2], line: Number(dropped[3]), evidence: dropped[4] } }
+          : { state: state![1].startsWith('fixed') ? ('fixed' as const) : (state![1] as 'open' | 'deferred') }),
     ...marks,
   };
 }
@@ -315,11 +326,14 @@ function readLine(text: string): Read {
 
 /**
  * Read one review.md or plan-review.md into cycles of rounds; a line accord cannot read is reported, never skipped. Phase 10 D-15, 10-ac-11: a version 2 review record that holds an `accepted risk:` or `ambiguous ac-<n>:` state is read a second
- * time as it was before those states, and what that reading could not read is kept as `legacyUnreadable`, which a ticket claimed before their cut-off is refused with (round/answers.ts).
+ * time as it was before those states and marks (Phase 10 D-11 adds the judge's), and what that reading could not read is kept as `legacyUnreadable`, which a ticket claimed before their cut-off is refused with (round/answers.ts).
  */
 export function parseRounds(file: string, text: string, kind: 'review' | 'plan' | 'approach'): RoundRecord {
   const record = readRounds(file, text, kind, true);
-  const answered = record.cycles.some((c) => c.rounds.some((r) => r.findings.some((f) => f.state === 'accepted' || f.state === 'ambiguous')));
+  // Phase 10 D-11: the judge's `dropped by judge:` state and its `judge:` and `owner:` marks are read the same way: the second reading is the one a ticket claimed before their cut-off (the same release as the two answers above) is judged by.
+  const answered = record.cycles.some((c) =>
+    c.rounds.some((r) => r.findings.some((f) => f.state === 'accepted' || f.state === 'ambiguous' || f.state === 'dropped' || f.judge !== undefined || f.owner !== undefined)),
+  );
   return kind === 'review' && record.version === 2 && answered ? { ...record, legacyUnreadable: readRounds(file, text, kind, false).unreadable } : record;
 }
 

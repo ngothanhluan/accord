@@ -2,6 +2,7 @@
 // a stop the owner has not lifted, and a record accord cannot read each fail, so the cap and the stop hold in
 // every tool and not only where a session asked `accord round`.
 import { allowancesOf, capRulesOf, cycleState, deferredFor, openRisks, planStopOf, recordProblems, roundCount, sliceNote, sliceOffset } from '../round/next.js';
+import { judgeBlocking, judgeProblems, judgeWaitingReason } from '../round/judge.js';
 import { lensAsks } from '../round/lens.js';
 import { claimPinNote } from '../round/pin.js';
 import { cycleOpen } from '../round/record.js';
@@ -35,6 +36,13 @@ function check(snapshot: RepoSnapshot, id: string, kind: RoundKind): GateDraft[]
   }
 
   for (const p of recordProblems(snapshot, id, kind)) add(p.line, p.reason);
+  // Phase 10 D-11, 10-ac-15: Done holds the judge's rules as `accord round` does: a new Must or Should with no verdict, a dropped finding whose place is missing, and a dropped data-loss or security finding the owner has not answered.
+  if (kind === 'review') {
+    for (const p of judgeProblems(snapshot, id)) add(p.line, p.reason);
+    rec.cycles.forEach((_, c) => {
+      for (const w of judgeBlocking(snapshot, id, c)) add(w.f.line, judgeWaitingReason([w.name]));
+    });
+  }
 
   const all = allowancesOf(snapshot, id, kind);
   const rules = capRulesOf(snapshot, id, kind);

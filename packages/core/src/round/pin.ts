@@ -237,6 +237,14 @@ export const ACCEPTED_RISK_FROM = '0.24.0';
  */
 export const AMBIGUOUS_FROM = '0.24.0';
 
+/**
+ * Phase 10 D-11 and 10-ac-15: the release from which the review stage of a lane M ticket has a judge before any fix: a fresh `accord-judge` checks each new Must or Should of a round, `accord round`, `accord brief --fix` and `accord gate done` refuse
+ * while one has no verdict (` — judge: holds`, ` — judge: unclear` or the state `dropped by judge: <path>:<line> "<evidence>"`), a dropped finding whose place exists is not counted open and gets no executor, and one marked `risk: data-loss`
+ * or `risk: security` stays blocking until the owner's words are on its line. A ticket claimed under a pin below it needs no verdict and reads no dropped state (10-ac-11). Read only through claimPinBefore. It is the next minor after the
+ * newest released heading of docs/releases.md at planning, 0.23.2; the release plan checks it equals the shipped version, and PHASE10 in migration-pin.test.ts follows. The switch that turns the step off and the judge's model key are plan 10-05's.
+ */
+export const JUDGE_FROM = '0.24.0';
+
 /** True only when `pin` is a plain x.y.z below `from` and, when `basePin` is a plain x.y.z, not below `basePin`: the rules before `from` hold. */
 export function pinBefore(from: string, pin: string | undefined, basePin?: string): boolean {
   if (pin === undefined || !PLAIN.test(pin) || compare(pin, from) >= 0) return false;

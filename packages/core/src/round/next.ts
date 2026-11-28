@@ -8,6 +8,7 @@ import { acceptedLines, ambiguousWarns, answerProblems, answersClosed, notHeldWa
 import { fixDeferred, fixProblems } from './fix.js';
 import { fixScopeProblems } from './fixscope.js';
 import { groundsDeferred, groundsOn, groundsProblems } from './grounds.js';
+import { judgeBlocking, judgeDropped, judgeProblems, judgeWaitingReason } from './judge.js';
 import { lensAsks, lensDeferred, lensMarkProblems, lensProblems, lensWarns } from './lens.js';
 import { ACCEPTED_RISK_FROM, APPROACH_CAP_FROM, CRITIC_ONCE_FROM, PLAN_CAP_FROM, REVIEW_BUDGET_FROM, claimPinBefore, claimPinError, claimPinNote } from './pin.js';
 import { pendingAddedCode, scopeProblems } from './scope.js';
@@ -304,10 +305,12 @@ function classify(cycle: RoundCycle, closed: ReadonlySet<RoundFinding> = new Set
   cycle.rounds.forEach((r, i) => {
     for (const f of r.findings) {
       // Phase 10 D-14, D-15: a finding answered `does not hold`, `accepted risk` or `ambiguous` reads open until an answer of round/answers.ts closes it (`closed`), and a risk finding is never closed by one: it stays blocking until the owner's words.
-      const open = f.state === undefined || f.state === 'open' || f.state === 'notHeld' || f.state === 'accepted' || f.state === 'ambiguous';
+      // Phase 10 D-11: a finding the judge dropped reads the same way, and a risk finding it dropped stays blocking until the owner's words (` — owner: "<words>"`) are on its line, when it is closed and listed as the owner's drop.
+      const open = f.state === undefined || f.state === 'open' || f.state === 'notHeld' || f.state === 'accepted' || f.state === 'ambiguous' || f.state === 'dropped';
+      const ownerDropped = f.state === 'dropped' && f.owner !== undefined;
       if (risk.has(f)) {
-        if (open || f.state === 'deferred' || (f.state === 'repeated' && later(f, i + 1).length === 0)) out.set(f, 'blocking');
-        else if (f.state === 'owner') out.set(f, 'accepted');
+        if ((open && !ownerDropped) || f.state === 'deferred' || (f.state === 'repeated' && later(f, i + 1).length === 0)) out.set(f, 'blocking');
+        else if (f.state === 'owner' || ownerDropped) out.set(f, 'accepted');
       } else if (f.severity !== 'Nice' && open && !closed.has(f)) {
         out.set(f, 'open');
       }
@@ -436,7 +439,7 @@ const ofCycle =(all: Allowance[], index: number): Allowance[] => all.filter((a) 
 
 /**
  * The findings of one cycle (0-based) that leave the stop: a review record's evidence deferrals (ST-LN-57 D-08) and re-review findings outside the fix diff written
- * deferred with their ledger line (ST-LN-56 D-10), the findings of a team lens that does not block (Phase 11 D-06) and, for every record kind, the ungrounded findings deferred with their failing case (ST-LN-91 D-12), and the findings an answer closes without a fix: the planner's `does not hold` with a place that exists (Phase 10 D-14, round/answers.ts).
+ * deferred with their ledger line (ST-LN-56 D-10), the findings of a team lens that does not block (Phase 11 D-06) and, for every record kind, the ungrounded findings deferred with their failing case (ST-LN-91 D-12), and the findings an answer closes without a fix: the planner's `does not hold` with a place that exists (Phase 10 D-14, round/answers.ts) and, for a review record, a finding the judge showed false with a place that exists (Phase 10 D-11, round/judge.ts).
  */
 export const deferredFor = (snapshot: RepoSnapshot, id: string, kind: RoundKind, cycle: number): ReadonlySet<RoundFinding> =>
   new Set([
@@ -444,8 +447,13 @@ export const deferredFor = (snapshot: RepoSnapshot, id: string, kind: RoundKind,
     ...(kind === 'review' ? fixDeferred(snapshot, id, cycle) : []),
     ...(kind === 'review' ? lensDeferred(snapshot, id, cycle) : []),
     ...answersClosed(snapshot, id, kind, cycle),
+    ...(kind === 'review' ? judgeDropped(snapshot, id, cycle) : []),
     ...groundsDeferred(snapshot, id, kind, cycle),
   ]);
+
+/** The findings of one cycle (0-based) an answer closes without a fix: the planner's, the session's and, for a review record, the findings the judge showed false (Phase 10 D-11); they are not listed as open. */
+const closedOf = (snapshot: RepoSnapshot, id: string, kind: RoundKind, cycle: number): ReadonlySet<RoundFinding> =>
+  new Set([...answersClosed(snapshot, id, kind, cycle), ...(kind === 'review' ? judgeDropped(snapshot, id, cycle) : [])]);
 
 /** Every reason the record cannot be read as it stands, in line order. */
 export function recordProblems(snapshot: RepoSnapshot, id: string, kind: RoundKind): { line: number; reason: string }[] {
@@ -658,6 +666,9 @@ function nextRoundOf(snapshot: RepoSnapshot, id: string, kind: RoundKind): Round
   // Phase 11 D-05: a round whose package printed a team lens needs `Lens: <name> ran` before the next round is asked for: the one rule (lensProblems) `accord gate done` reads from plan 11-07.
   const lenses = kind === 'review' ? lensProblems(snapshot, id) : [];
   if (lenses.length > 0) return refuse(...lenses.map(scopeReason));
+  // Phase 10 D-11, 10-ac-15: a new Must or Should with no verdict, and a dropped finding whose place does not exist, are refused by name before the next round is asked for: the one rule (judgeProblems) `accord brief --fix` and `accord gate done` read.
+  const judged = kind === 'review' ? judgeProblems(snapshot, id) : [];
+  if (judged.length > 0) return refuse(...judged.map((p) => p.reason));
   awaiting = [...new Set(allFixes.flatMap((p) => (p.awaiting === undefined ? [] : [p.awaiting])))];
 
   const k = rec.cycles.length;
@@ -680,7 +691,7 @@ function nextRoundOf(snapshot: RepoSnapshot, id: string, kind: RoundKind): Round
       : isOnce(rules)
         ? `the one ${NOUN[kind]} round${st.cap > 1 ? ' and its one re-check' : ''} of D-01 (more rounds only from strictness.rounds.${kind} in accord/config.yml)`
         : `the cap of ${st.cap} ${NOUN[kind]} rounds that strictness.rounds.${kind} sets`;
-  const unlisted = (): Pick<RoundAnswer, 'findings' | 'blocking'> => ({ findings: openFindings(cyc, answersClosed(snapshot, id, kind, k - 1)), blocking: blockingFindings(cyc) });
+  const unlisted = (): Pick<RoundAnswer, 'findings' | 'blocking'> => ({ findings: openFindings(cyc, closedOf(snapshot, id, kind, k - 1)), blocking: blockingFindings(cyc) });
   // ST-LN-91 D-22: an ended capped loop (a verdict, a round with no findings, round 3 asked) still refuses the approval while a data-loss or
   // security finding is open; the owner's no with a Correction appends ## Closed and starts a new cycle.
   const blockedRefusal = (lead: string): RoundAnswer | undefined => {
@@ -729,7 +740,7 @@ function nextRoundOf(snapshot: RepoSnapshot, id: string, kind: RoundKind): Round
     const why = st.kindOf?.(s);
     if (why === undefined) return {};
     const risks = blockingFindings(cyc);
-    const hint = why === 'final' ? [] : intentOf(cyc, off + 1, answersClosed(snapshot, id, kind, k - 1));
+    const hint = why === 'final' ? [] : intentOf(cyc, off + 1, closedOf(snapshot, id, kind, k - 1));
     return { ...(risks.length === 0 ? {} : { blocking: risks }), ...(hint.length === 0 ? {} : { intentHint: hint, intentRound: off + 1 }) };
   };
 
@@ -749,6 +760,13 @@ function nextRoundOf(snapshot: RepoSnapshot, id: string, kind: RoundKind): Round
     }
     const why = st.denied !== undefined ? st.denied(p) : past ? `past the cap of ${st.cap} rounds` : `after the stop at round ${s}`;
     return stop([`round ${p} of cycle ${k} ran without an owner Ruling allowing it: ${why}`], s, { allowAfter: p - 1, ...(d01Plan ? { once: true } : {}), ...budgetExtra(s) });
+  }
+
+  // Phase 10 D-11, T-10-11: a finding marked data-loss or security that the judge showed false is never dropped on its verdict alone: the loop stops for the owner, whose words on the finding's line close it.
+  const waiting = kind === 'review' ? rec.cycles.flatMap((_, c) => judgeBlocking(snapshot, id, c)) : [];
+  if (waiting.length > 0) {
+    const lines = [...new Set(waiting.map((w) => w.p))].map((round) => ({ round, lines: waiting.filter((w) => w.p === round).map((w) => w.f.text) }));
+    return stop([judgeWaitingReason(waiting.map((w) => w.name))], L, { findings: lines });
   }
 
   const verdict = cyc.verdicts[cyc.verdicts.length - 1];

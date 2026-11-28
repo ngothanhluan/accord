@@ -11,6 +11,7 @@ import { gitBaseRecords } from '../load/base-records.js';
 import { doneOnDefaultBranch, doneRefusal } from '../load/done-on-default.js';
 import { withClaimPins } from '../load/claim-facts.js';
 import { withLensFacts } from '../load/lens-facts.js';
+import { withPlaceFacts } from '../load/place-facts.js';
 import { withRecordPins, withRoundFacts } from '../load/round-facts.js';
 import { withSecurityFacts } from '../load/security-facts.js';
 import { withSliceRounds } from '../load/slice-rounds.js';
@@ -105,7 +106,8 @@ export function gate(
   // ST-LN-57: Done also reads the round facts from git, and the default ref's snapshot for every record with a round,
   // whatever its version, so a ticket done there skips the review scope checks (D-10).
   // Phase 10 D-06 (per slice): Done reads the same counts as `accord round`: the slice in work is the one `--slice` names, else the one this checkout works.
-  const forRounds = which === 'done' ? withSliceRounds(ctx.root, withRoundFacts(ctx.root, withReturnFacts(ctx.root, gated, id), id), id, sliceInWorkOf(ctx, id, scope)) : gated;
+  // Phase 10 D-11: Done also reads whether the place of each review finding the judge dropped exists in the working tree, as `accord round` does.
+  const forRounds = which === 'done' ? withPlaceFacts(ctx.root, withSliceRounds(ctx.root, withRoundFacts(ctx.root, withReturnFacts(ctx.root, gated, id), id), id, sliceInWorkOf(ctx, id, scope)), id) : gated;
   const roundRecord = which === 'done' ? workOf(forRounds, id)?.rounds : which === 'plan' ? workOf(forRounds, id)?.planRounds : undefined;
   const hasRounds = roundRecord !== undefined && roundRecord.cycles.some((c) => c.rounds.length > 0);
   // Phase 08.8 review CR-02: a lane ticket whose review stage is off has no rounds, and Done reads the default ref for it too, so its security rule skips it once it is done there (D-03).

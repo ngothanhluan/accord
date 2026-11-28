@@ -3,7 +3,7 @@
 import { readFileSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect } from 'vitest';
-import { loadSnapshot, REPOS_FROM, workOf } from '@accord-dev/accord-core';
+import { loadSnapshot, REPOS_FROM, setFrontmatterKey, workOf } from '@accord-dev/accord-core';
 import { junit, writeReport } from '../../../../test/helpers/lane.js';
 import { claimedUnder, commitAll, run, writeFiles } from './repo.js';
 import { REPOS_CONFIG, type Repos } from './repos.js';
@@ -26,12 +26,14 @@ export interface Planned {
 
 /**
  * ST-9 claimed at REPOS_FROM on t/ST-9 of the svc clone, its config declaring `repos.tools` with `extra` lines after `tests:`, its scenarios untagged, approved and planned with `tasks` and `slices` (the plan's text below
- * the frontmatter), the plan hash recorded, everything committed.
+ * the frontmatter), the plan hash recorded, everything committed. `ruleset` is the `ruleset:` line the claim commit writes into the ticket, as every claim does: without it the claim pin (REPOS_FROM) is lower than the
+ * pin of the branch it left, which fails closed to the newest rules, so a test of an older rule gives it; none (the default) is that fail-closed reading.
  */
-export async function plannedTools(r: Repos, body: string, extra: string[] = [TOOLS_AFFECTED], top = ''): Promise<Planned> {
+export async function plannedTools(r: Repos, body: string, extra: string[] = [TOOLS_AFFECTED], top = '', ruleset?: string): Promise<Planned> {
   r.git(r.svc, 'switch', '-q', '-c', CLAIM);
   const config = REPOS_CONFIG.replace(SHELL, [SHELL, ...extra].join('\n')) + top;
-  const ticket = untagged(readFileSync(join(r.svc, 'accord', 'tickets', 'ST-9.md'), 'utf8'));
+  const text = untagged(readFileSync(join(r.svc, 'accord', 'tickets', 'ST-9.md'), 'utf8'));
+  const ticket = ruleset === undefined ? text : setFrontmatterKey(text, 'ruleset', ruleset);
   writeFiles(r.svc, { 'accord/config.yml': config, 'accord/tickets/ST-9.md': ticket });
   claimedUnder(r.svc, REPOS_FROM, 'ST-9');
   expect((await run(['approve', 'ST-9'], r.svc)).code).toBe(0);

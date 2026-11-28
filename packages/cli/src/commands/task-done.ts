@@ -4,8 +4,8 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { TestStatus } from '@accord-dev/accord-core';
-import { claimPinBefore, COMMIT_MESSAGE_FROM, commitRuleNotInForce, commitRuleOf, commitRuleProblem, commitRuleRefusal, forbiddenLines, normaliseKey, normaliseText, recordTaskDone, reportReasons, scanJUnit, stageOff, TASK_REPORT_FROM, taskVerdict, ticketTaskVerdict, trailerReason, workOf, writeTestTags } from '@accord-dev/accord-core';
+import type { FailureKind, RepoSnapshot, TestStatus } from '@accord-dev/accord-core';
+import { claimPinBefore, COMMIT_MESSAGE_FROM, commitRuleNotInForce, commitRuleOf, commitRuleProblem, commitRuleRefusal, forbiddenLines, normaliseKey, normaliseText, recordTaskDone, reportReasons, scanJUnit, scanJUnitFailures, stageOff, TASK_REPORT_FROM, taskVerdict, ticketTaskVerdict, trailerReason, workOf, writeTestTags } from '@accord-dev/accord-core';
 import { assertNoLink } from '../guard.js';
 import { withClaimPins } from '../load/claim-facts.js';
 import { gitBranchCommits, UsageError } from '../load/fs.js';
@@ -73,8 +73,7 @@ function staleOther(other: Elsewhere, judge: boolean): string | undefined {
  * wave's integration moves committer time and not this), or without its red-reason and self-review lines. None for a ticket claimed before TASK_REPORT_FROM; the same claim read
  * decides `accord brief`'s ask, and a failed read gives the check (fail closed). The CLI checks that the lines are there, not that they are true, and never reads `config.runtimes` (D-18).
  */
-function reportProblems(ctx: CommandContext, id: string, n: number, sha: string, times: () => HeadTimes, elsewhere?: string): string[] {
-  const claimed = withClaimPins(ctx.root, ctx.snapshot, id);
+function reportProblems(ctx: CommandContext, id: string, n: number, sha: string, times: () => HeadTimes, claimed: RepoSnapshot, elsewhere?: string): string[] {
   if (claimPinBefore(claimed, id, TASK_REPORT_FROM)) return [];
   // ST-LN-92 D-03: the report lies where `accord brief` put it, under the task's worktree while it exists (it is cleaned only after task-done), named there by its absolute path.
   // Phase 08.9.3 D-04: a task of another repository wrote its report under that repository's worktree, and the report is fresh against that worktree's own HEAD
@@ -102,11 +101,11 @@ interface Elsewhere {
   repo: string;
   dir: string;
   head: HeadTimes;
-  report?: { rel: string; label: string; read?: { tests: Record<string, TestStatus>; mtimeMs: number } };
+  report?: { rel: string; label: string; read?: { tests: Record<string, TestStatus>; failures: Record<string, FailureKind>; mtimeMs: number } };
 }
 
 /** The declared report of the other repository, read under its worktree: undefined for a missing file, a link, a non-file or a path that leaves the worktree. Parsed with core's `scanJUnit`, as the loader reads this repository's. */
-function readOtherReport(dir: string, rel: string): { tests: Record<string, TestStatus>; mtimeMs: number } | undefined {
+function readOtherReport(dir: string, rel: string): { tests: Record<string, TestStatus>; failures: Record<string, FailureKind>; mtimeMs: number } | undefined {
   if (rel.startsWith('/') || rel.split('/').includes('..')) return undefined;
   try {
     assertNoLink(dir, rel);
@@ -117,7 +116,8 @@ function readOtherReport(dir: string, rel: string): { tests: Record<string, Test
   const file = join(dir, ...rel.split('/'));
   const found = lstatSync(file, { throwIfNoEntry: false });
   if (found === undefined || !found.isFile()) return undefined;
-  return { tests: scanJUnit(normaliseText(readFileSync(file, 'utf8'))), mtimeMs: found.mtimeMs };
+  const text = normaliseText(readFileSync(file, 'utf8'));
+  return { tests: scanJUnit(text), failures: scanJUnitFailures(text), mtimeMs: found.mtimeMs };
 }
 
 function elsewhereOf(ctx: CommandContext, id: string, n: number, repo: string): Elsewhere | undefined {
@@ -173,8 +173,11 @@ export function taskDone(ctx: CommandContext, id: string, task: string, pairs: s
   const sha = other === undefined ? commit.slice(0, 12) : other.head.sha.slice(0, 12);
   const next = recordTaskDone(existsSync(file) ? readFileSync(file, 'utf8') : undefined, n, sha);
   // D-06: the cases are joined against the report read in the other worktree when `repos.<name>.report` is declared and there; with none, no case is joined (the note below says so)
-  const otherReport = other === undefined ? undefined : { report: other.report?.label ?? '', ...(other.report?.read === undefined ? {} : { tests: other.report.read.tests }) };
-  const verdict = planOff ? ticketTaskVerdict(ctx.snapshot, id, testMaps) : taskVerdict(ctx.snapshot, id, n, otherReport);
+  const otherReport = other === undefined ? undefined : { report: other.report?.label ?? '', ...(other.report?.read === undefined ? {} : { tests: other.report.read.tests, failures: other.report.read.failures }) };
+  // Phase 10 D-13: the red-first task of a plan claimed at or after RED_FIRST_FROM is judged red, so the verdict reads the claim pin (one read, shared with the checks below)
+  let claimedSnapshot: RepoSnapshot | undefined;
+  const claimed = (): RepoSnapshot => (claimedSnapshot ??= withClaimPins(ctx.root, ctx.snapshot, id));
+  const verdict = planOff ? ticketTaskVerdict(ctx.snapshot, id, testMaps) : taskVerdict(claimed(), id, n, otherReport);
   const ticket = ctx.snapshot.tickets[id];
   const ticketFile = join(ctx.root, ...ticket.file.split('/'));
   // D-12: the tag of a case of another repository carries its name, `@test:<name>:<case id>`
@@ -183,14 +186,14 @@ export function taskDone(ctx: CommandContext, id: string, task: string, pairs: s
   // A recorded task is re-checked only for tags: the committed ledger makes HEAD newer than the report.
   const times = headTimesOnce(ctx.root);
   const stale = other === undefined ? (next !== undefined && verdict.verdict === 'pass' ? staleReport(ctx, times) : undefined) : staleOther(other, next !== undefined && verdict.verdict === 'pass');
-  const reasons = [...verdict.reasons, ...(stale === undefined ? [] : [stale]), ...(next === undefined ? [] : reportProblems(ctx, id, n, sha, times, other?.dir))];
+  const reasons = [...verdict.reasons, ...(stale === undefined ? [] : [stale]), ...(next === undefined ? [] : reportProblems(ctx, id, n, sha, times, claimed(), other?.dir))];
   if (other?.report !== undefined && other.report.read === undefined) reasons.push(`${other.report.label} is not a file in the ${other.repo} worktree ${other.dir}; run the tests there (repos.${other.repo}.report)`);
   // Phase 8.1 D-06, D-07: commits.message is judged over the same range as commits.trailers (the first task reads back to the default ref, so accord's claim and planning commits are judged there too),
   // for a ticket claimed at or after COMMIT_MESSAGE_FROM; a pattern that is not in force is one reason naming `accord lint`.
   // Ruling R15: this repository's commit rules are judged over this repository's commits only; the other repository's conventions are its own (D-03)
   const trailers = other === undefined && ctx.snapshot.config?.commits?.trailers === 'forbid';
   const rule =
-    next !== undefined && other === undefined && ctx.snapshot.config?.commits?.message !== undefined && !claimPinBefore(withClaimPins(ctx.root, ctx.snapshot, id), id, COMMIT_MESSAGE_FROM)
+    next !== undefined && other === undefined && ctx.snapshot.config?.commits?.message !== undefined && !claimPinBefore(claimed(), id, COMMIT_MESSAGE_FROM)
       ? commitRuleOf(ctx.snapshot.config)
       : undefined;
   if (next !== undefined && (trailers || rule !== undefined)) {
@@ -230,6 +233,10 @@ export function taskDone(ctx: CommandContext, id: string, task: string, pairs: s
   mkdirSync(join(ctx.root, 'accord', 'tickets', id), { recursive: true });
   writeFileSync(file, next);
   ctx.stdout.write(`recorded task ${n} done at ${sha} in ${rel}\n`);
+  // Phase 10 D-15: a red-first test that fails for a reason other than an assertion is reported, not refused
+  for (const note of verdict.notes ?? []) {
+    ctx.stdout.write(`note: ${note.test} fails with ${note.kind}, not an assertion: the red-first task is recorded; check that the test fails for the missing behaviour\n`);
+  }
   if (other !== undefined && other.report === undefined) {
     ctx.stdout.write(`note: repository ${other.repo} declares no repos.${other.repo}.report, so task ${n}'s verify cases were not read here; verify runs repos.${other.repo}.tests in full (D-06, D-12)\n`);
   }

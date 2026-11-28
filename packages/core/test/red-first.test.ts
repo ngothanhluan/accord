@@ -1,7 +1,7 @@
 // Phase 10 D-13 (shrinking D-02), 10-ac-5r, 10-ac-11: from RED_FIRST_FROM `accord gate plan` asks the first task of a plan (of each slice) for one test id mapped `(@ac-n)` or one
 // `manual: @ac-<n> — <reason>` line per criterion, and refuses a `manual:` line with no reason or for a criterion the ticket lacks. A ticket claimed under 0.23.1 gets no such finding.
 import { describe, expect, it } from 'vitest';
-import { gatePlan, loadSnapshot, RED_FIRST_FROM, redFirstTasks } from '../src/index.js';
+import { gatePlan, loadSnapshot, RED_FIRST_FROM, redFirstTasks, scanJUnit, scanJUnitFailures, taskVerdict } from '../src/index.js';
 import { parsePlan } from '../src/load/work.js';
 import type { GateResult, RepoSnapshot } from '../src/index.js';
 import { approved } from './helpers/approve.js';
@@ -12,13 +12,14 @@ const HEAD = ['---', 'baseline: abc1234', '---', '', '# Plan', ''].join('\n');
 const task = (n: number, lines: string[]): string => [`## Task ${n}: Step ${n}`, ...lines, 'Do the step.', ''].join('\n');
 const RED = (map: string): string[] => ['covers: @ac-1, @ac-2', 'files: src/export.ts', `verify: ${map}`, 'after: none'];
 
-const build = (plan: string, pin: string, opts: { body?: string; lane?: string } = {}): RepoSnapshot => {
+const build = (plan: string, pin: string, opts: { body?: string; lane?: string; report?: string } = {}): RepoSnapshot => {
   const files: Record<string, string> = approved(
     {
       'accord/config.yml': CONFIG,
       'accord/tickets/T-1.md': laneTicket('T-1', { ...(opts.lane === undefined ? {} : { lane: opts.lane }), body: opts.body ?? LANE_BODY }),
       [PLAN_FILE]: plan,
       'src/export.ts': 'export const write = 1;\n',
+      ...(opts.report === undefined ? {} : { 'reports/junit.xml': opts.report }),
     },
     'T-1',
   );
@@ -182,3 +183,110 @@ describe('gate.plan-red-first on a sliced plan', () => {
 function redFirstLine(plan: string, n: number): number {
   return plan.split('\n').findIndex((l) => l.startsWith(`## Task ${n}:`)) + 1;
 }
+
+// Phase 10 D-13 (the D-02 Ruling it keeps: "fails" is proven from a test report), 10-ac-6r: `scanJUnitFailures` says how each case of a report failed, and `taskVerdict` of a red-first task is a pass when each of its
+// mapped tests fails by assertion and a refusal naming a mapped test that passes. A later task and a ticket claimed under 0.23.1 keep the rule of passing tests.
+const xml = (cases: Record<string, string>): string =>
+  '<testsuites><testsuite name="all">' +
+  Object.entries(cases)
+    .map(([id, inner]) => {
+      const [cls, name] = id.split('#');
+      return `<testcase classname="${cls}" name="${name}">${inner}</testcase>`;
+    })
+    .join('') +
+  '</testsuite></testsuites>\n';
+const ASSERT = '<failure message="expected 1 to be 2" type="AssertionError">trace</failure>';
+const BARE = '<failure/>';
+const hashed = (plan: string): string => plan.replace('baseline: abc1234\n', `baseline: abc1234\nplan_hash: "${parsePlan(PLAN_FILE, plan).plan.bodyHash}"\n`);
+const BOTH = hashed(HEAD + task(1, RED('a#one (@ac-1) a#two (@ac-2)')));
+const verdictOf = (cases: Record<string, string>, pin = '0.24.0', plan = BOTH, n = 1) => taskVerdict(build(plan, pin, { report: xml(cases) }), 'T-1', n);
+
+describe('scanJUnitFailures', () => {
+  it('risk:parsing each case reads as passed, skipped, assertion or error, with the ids scanJUnit builds (10-ac-6r, D-13)', () => {
+    const text = xml({
+      'a#pass': '',
+      'a#assert': ASSERT,
+      'a#bare': BARE,
+      'a#error': '<error message="boom"/>',
+      'a#type': '<failure message="x is not a function" type="TypeError">trace</failure>',
+      'a#syntax': '<failure type="SyntaxError"/>',
+      'a#skip': '<skipped/>',
+    });
+    expect(scanJUnitFailures(text)).toEqual({
+      'a#pass': 'passed',
+      'a#assert': 'assertion',
+      'a#bare': 'assertion',
+      'a#error': 'error',
+      'a#type': 'error',
+      'a#syntax': 'error',
+      'a#skip': 'skipped',
+    });
+    expect(Object.keys(scanJUnitFailures(text))).toEqual(Object.keys(scanJUnit(text)));
+    const named = '<testsuite><testcase name="plain  test"><failure/></testcase></testsuite>';
+    expect(Object.keys(scanJUnitFailures(named))).toEqual(Object.keys(scanJUnit(named)));
+  });
+
+  it('risk:parsing a case named twice keeps its worst kind, and a tag inside test output is no case (10-ac-6r, D-13)', () => {
+    const twice = xml({ 'a#one': '' }).replace('</testsuite>', `<testcase classname="a" name="one"><error/></testcase><testcase classname="a" name="two"><skipped/></testcase><testcase classname="a" name="two">${ASSERT}</testcase></testsuite>`);
+    expect(scanJUnitFailures(twice)).toEqual({ 'a#one': 'error', 'a#two': 'assertion' });
+    const cdata = '<testsuite><testcase classname="a" name="one"><failure><![CDATA[<testcase classname="a" name="ghost"><error/></testcase>]]></failure></testcase></testsuite>';
+    expect(scanJUnitFailures(cdata)).toEqual({ 'a#one': 'assertion' });
+  });
+});
+
+describe('taskVerdict of a red-first task', () => {
+  it('risk:regression a red-first task whose mapped tests all fail by assertion is a pass (10-ac-6r, D-13)', () => {
+    expect(verdictOf({ 'a#one': ASSERT, 'a#two': BARE })).toEqual({ verdict: 'pass', reasons: [] });
+  });
+
+  it('risk:regression a mapped test that passes is refused naming it, and only it (10-ac-6r, D-13)', () => {
+    expect(verdictOf({ 'a#one': ASSERT, 'a#two': '' })).toEqual({ verdict: 'fail', reasons: ['a#two passes: a red-first test must fail before the behaviour exists'] });
+    expect(verdictOf({ 'a#one': '', 'a#two': '' }).reasons.map((r) => r.split(' ')[0])).toEqual(['a#one', 'a#two']);
+  });
+
+  it('risk:regression a task after the red-first task is recorded only when its tests pass, as before (10-ac-6r, D-13)', () => {
+    const plan = hashed(HEAD + task(1, RED('a#one (@ac-1) a#two (@ac-2)')) + task(2, ['covers: @ac-1', 'files: src/export.ts', 'verify: a#one a#two', 'after: 1']));
+    expect(verdictOf({ 'a#one': '', 'a#two': '' }, '0.24.0', plan, 2)).toEqual({ verdict: 'pass', reasons: [] });
+    expect(verdictOf({ 'a#one': '', 'a#two': ASSERT }, '0.24.0', plan, 2)).toEqual({ verdict: 'fail', reasons: ['a#two is recorded failed in reports/junit.xml'] });
+  });
+
+  const NOTE = (test: string) => ({ test, kind: 'error' });
+
+  it('risk:regression a mapped test that fails by an error other than an assertion is recorded with a note naming it, never refused (10-ac-6r, D-13, D-15)', () => {
+    const type = '<failure message="x is not a function" type="TypeError">trace</failure>';
+    expect(verdictOf({ 'a#one': ASSERT, 'a#two': type })).toEqual({ verdict: 'pass', reasons: [], notes: [NOTE('a#two')] });
+    expect(verdictOf({ 'a#one': '<error message="boom"/>', 'a#two': '<failure type="SyntaxError"/>' })).toEqual({ verdict: 'pass', reasons: [], notes: [NOTE('a#one'), NOTE('a#two')] });
+  });
+
+  it('risk:regression a mapped test that is absent from the report or skipped in it is refused as not proven red, naming it (10-ac-6r, D-13)', () => {
+    const missing = 'a#two is not in the report (or skipped): not proven red';
+    expect(verdictOf({ 'a#one': ASSERT })).toEqual({ verdict: 'fail', reasons: [missing] });
+    expect(verdictOf({ 'a#one': ASSERT, 'a#two': '<skipped/>' })).toEqual({ verdict: 'fail', reasons: [missing] });
+  });
+
+  it('risk:regression a refusal carries no note, and a passing test is refused whatever else fails by error (10-ac-6r, D-13)', () => {
+    expect(verdictOf({ 'a#one': '', 'a#two': '<error/>' })).toEqual({ verdict: 'fail', reasons: ['a#one passes: a red-first test must fail before the behaviour exists'] });
+  });
+
+  it('risk:regression only the tests its verify line maps are proven red; a criterion covered by hand and an unmapped id are not (10-ac-6r, D-13)', () => {
+    const plan = hashed(HEAD + task(1, ['covers: @ac-1, @ac-2', 'files: src/export.ts', 'verify: a#one (@ac-1) a#helper', 'after: none', 'manual: @ac-2 — a live check']));
+    expect(verdictOf({ 'a#one': ASSERT, 'a#helper': '' }, '0.24.0', plan)).toEqual({ verdict: 'pass', reasons: [] });
+    expect(verdictOf({ 'a#one': ASSERT, 'a#helper': BARE }, '0.24.0', plan)).toEqual({ verdict: 'fail', reasons: ['a#helper is recorded failed in reports/junit.xml'] });
+  });
+
+  it('risk:regression the report of another repository is read the same way (10-ac-6r, D-13)', () => {
+    const text = xml({ 'a#one': ASSERT, 'a#two': '' });
+    const other = { report: 'tools:build/junit.xml', tests: scanJUnit(text), failures: scanJUnitFailures(text) };
+    expect(taskVerdict(build(BOTH, '0.24.0', { report: text }), 'T-1', 1, other)).toEqual({ verdict: 'fail', reasons: ['a#two passes: a red-first test must fail before the behaviour exists'] });
+    // without the kinds the repository's task is judged on passing tests, as any task
+    expect(taskVerdict(build(BOTH, '0.24.0', { report: text }), 'T-1', 1, { report: other.report, tests: other.tests }).reasons).toEqual(['a#one is recorded failed in tools:build/junit.xml']);
+  });
+
+  it('risk:regression a ticket claimed under 0.23.1 judges task 1 on passing tests as it did (10-ac-11)', () => {
+    expect(verdictOf({ 'a#one': ASSERT, 'a#two': BARE }, '0.23.1')).toEqual({
+      verdict: 'fail',
+      reasons: ['a#one is recorded failed in reports/junit.xml', 'a#two is recorded failed in reports/junit.xml'],
+    });
+    expect(verdictOf({ 'a#one': '', 'a#two': '' }, '0.23.1')).toEqual({ verdict: 'pass', reasons: [] });
+  });
+});

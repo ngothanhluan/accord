@@ -35,7 +35,7 @@ function holdsTag(text: string, id: string): boolean {
 export function redTestsChanged(root: string, claimed: RepoSnapshot, id: string): ChangedTest[] {
   const done = workOf(claimed, id)?.ledger?.done ?? {};
   const rows: ChangedTest[] = [];
-  const git = (args: string[]): string => execFileSync('git', ['-c', 'log.showSignature=false', ...args], { cwd: root, ...GIT });
+  const git = (args: string[]): string => execFileSync('git', args, { cwd: root, ...GIT });
   for (const { task } of redFirstTasks(claimed, id)) {
     const sha = (done[String(task.n)] ?? '').toLowerCase();
     if (!SHA.test(sha)) continue;
@@ -59,7 +59,7 @@ export function redTestsChanged(root: string, claimed: RepoSnapshot, id: string)
     const newest = new Map<string, string | undefined>();
     for (const file of found.keys()) {
       try {
-        newest.set(file, git(['log', '--no-show-signature', '--no-renames', '-z', '--format=%h', `${sha}..HEAD`, '--', ':(literal)' + file]).split('\0').find((c) => c !== ''));
+        newest.set(file, git(['-c', 'log.showSignature=false', 'log', '--no-show-signature', '--no-renames', '-z', '--format=%h', `${sha}..HEAD`, '--', ':(literal)' + file]).split('\0').find((c) => c !== ''));
       } catch {
         newest.set(file, undefined);
       }

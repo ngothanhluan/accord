@@ -495,6 +495,8 @@ export function parseReview(file: string, text: string): Review {
 // ST-LN-91 D-04: the last part of a gray-area item: `D-07` or `D-07, D-08`. Anchored, and the alternatives cannot overlap, so no input backtracks.
 const DISCUSS_DECISIONS = /^D-[0-9]+(?:\s*,\s*D-[0-9]+)*$/;
 const DISCUSS_SEPARATOR = ' — ';
+// Phase 10 D-12: the part of an area line that opens its Ruling: ` — Ruling: <default> — <cost if wrong>`.
+const RULING_MARK = 'Ruling:';
 // An area is a list item at the top level of its line (ST-LN-91 IN-01, RR-WR-03, WR-02): up to three leading spaces, and, as CommonMark reads a list, not indented
 // as far as the text of the area before it (a sub-bullet under `- ` starts at column 2, under `1. ` at column 3). Four or more spaces and a tab are never an area.
 const AREA_MARKER = /^( {0,3})([-*+]|\d+[.)])(\s+)/;
@@ -524,6 +526,7 @@ function textColumn(indent: number, marker: string, gap: string): number {
  * `## Gray areas` heading and every heading whose key starts with `gray areas`, such as `## Gray areas (cont.)` (WR-03, RR-WR-03: the headings other than the one
  * exact `## Gray areas` are listed in `extraHeadings`, which the gate reports), outside fences and HTML comments: `- <group> — <gray area in plain words> — D-07` or `— D-07, D-08`. The text between the first and the last
  * ` — ` is the gray area; with no `D-nn` last part the text is everything after the group, and an item with no separator is all text.
+ * Phase 10 D-12: a part after the group that starts with `Ruling:` opens the area's Ruling (`ruling.default`, then the rest as `ruling.cost`); the text is what lies between the group and it, and no `D-nn` after it is a Decision.
  * Plain `split` on a fixed separator and one anchored pattern, so a long hostile line is read in linear time.
  */
 export function parseDiscuss(file: string, text: string): Discuss {
@@ -561,12 +564,26 @@ export function parseDiscuss(file: string, text: string): Discuss {
     }
     const last = parts[parts.length - 1];
     const named = DISCUSS_DECISIONS.test(last);
-    areas.push({
+    const read: DiscussArea = {
       line: l.line,
       group: parts[0],
       text: parts.slice(1, named ? -1 : undefined).join(DISCUSS_SEPARATOR),
       decisions: named ? last.split(',').map((d) => d.trim()) : [],
-    });
+    };
+    // Phase 10 D-12: a part after the group that starts with `Ruling:` ends the gray area's text; the rest is the Ruling and names no Decision, a `D-nn` in it being text. The reading above stays as `legacy` for a ticket claimed before DISCUSS_RULINGS_FROM.
+    const ruled = parts.findIndex((p, i) => i > 0 && p.startsWith(RULING_MARK));
+    areas.push(
+      ruled < 1
+        ? read
+        : {
+            line: l.line,
+            group: parts[0],
+            text: parts.slice(1, ruled).join(DISCUSS_SEPARATOR),
+            decisions: [],
+            ruling: { default: parts[ruled].slice(RULING_MARK.length).trim(), cost: parts.slice(ruled + 1).join(DISCUSS_SEPARATOR) },
+            legacy: { text: read.text, decisions: read.decisions },
+          },
+    );
   }
   const plain = grays.findIndex((s) => headingKey(s.heading) === 'gray areas');
   const extraHeadings = grays.filter((_, i) => i !== plain).map((s) => s.line);

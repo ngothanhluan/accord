@@ -245,6 +245,14 @@ export const AMBIGUOUS_FROM = '0.24.0';
  */
 export const JUDGE_FROM = '0.24.0';
 
+/**
+ * Phase 10 D-12 (as amended 2026-11-28), 10-ac-18 and 10-ac-19, superseding Phase 3 D-05 (a gray area names a `D-nn` and no discuss.md may list none) for tickets claimed at or after it: the release from which `accord gate ready` takes a gray area that ends
+ * ` — Ruling: <default> — <cost if wrong>` in place of a `D-nn`, refuses a Ruling with an empty default or no cost on its line, and no longer refuses a discuss.md that lists no gray area (a missing discuss.md is still refused). A ticket claimed under a pin below it
+ * keeps the `gate.discuss-unmapped` and `gate.discuss-missing` answers it was claimed under (10-ac-11). Read only through claimPinBefore. It is the next minor after the newest released heading of docs/releases.md at planning, 0.23.2; the release plan checks it equals
+ * the shipped version, and PHASE10 in migration-pin.test.ts follows.
+ */
+export const DISCUSS_RULINGS_FROM = '0.24.0';
+
 /** True only when `pin` is a plain x.y.z below `from` and, when `basePin` is a plain x.y.z, not below `basePin`: the rules before `from` hold. */
 export function pinBefore(from: string, pin: string | undefined, basePin?: string): boolean {
   if (pin === undefined || !PLAIN.test(pin) || compare(pin, from) >= 0) return false;

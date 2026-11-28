@@ -4,7 +4,7 @@
 import { classifyEars } from '../lint/ears.js';
 import { headingKey, stripHtmlComments } from '../load/sections.js';
 import type { RepoSnapshot, Section, Ticket } from '../model/snapshot.js';
-import { claimPinBefore, claimPinError, DISCUSS_FROM, TITLE_RULE_FROM } from '../round/pin.js';
+import { claimPinBefore, claimPinError, DISCUSS_FROM, DISCUSS_RULINGS_FROM, TITLE_RULE_FROM } from '../round/pin.js';
 import { changeProblem, DEFAULT_BRANCH_TEMPLATE } from '../status/branch.js';
 import { doneOnDefault } from '../status/stage.js';
 import { titleProblem, titleRuleLine } from '../tickets/title.js';
@@ -134,6 +134,14 @@ function discussApplies(snapshot: RepoSnapshot, id: string): boolean {
   return !claimPinBefore(snapshot, id, DISCUSS_FROM);
 }
 
+/**
+ * Phase 10 D-12 (as amended 2026-11-28), 10-ac-18, 10-ac-19: from DISCUSS_RULINGS_FROM a gray area may end with its Ruling in place of a `D-nn`, and a discuss.md with no gray area is not refused. The claim pin decides, as for every discuss rule: a ticket claimed
+ * before it keeps both Phase 3 refusals word for word (10-ac-11), and a failed claim read fails closed to the new rule.
+ */
+const rulingsApply = (snapshot: RepoSnapshot, id: string): boolean => !claimPinBefore(snapshot, id, DISCUSS_RULINGS_FROM);
+/** The line a defaulted gray area ends with (D-12). */
+const RULING_FORM = ' — Ruling: <default> — <cost if wrong>';
+
 /** ST-LN-91 WR-01: when git failed reading the claim pin the rule applies as fail-closed, and the finding says why. */
 const whyApplies = (snapshot: RepoSnapshot, id: string): string => {
   const error = claimPinError(snapshot, id);
@@ -155,7 +163,7 @@ export const discussMissing: GateRule['check'] = (snapshot, id) => {
       },
     ];
   }
-  if (discuss.areas.length > 0) return [];
+  if (discuss.areas.length > 0 || rulingsApply(snapshot, id)) return [];
   return [
     {
       file: discuss.file,
@@ -167,7 +175,8 @@ export const discussMissing: GateRule['check'] = (snapshot, id) => {
 /**
  * ST-LN-91 91d-ac-1: each gray area of discuss.md names the `D-nn` its answer became, and `## Decisions` holds it. One finding per
  * gray area with no D-nn and one per named D-nn the ticket does not hold, each on the area's own line and quoting its text. An area with no
- * text of its own (a group and a D-nn alone) counts as unmapped (IN-02), and a repeated or continued `## Gray areas` heading is a finding (WR-03, RR-WR-03).
+ * text of its own (a group and a D-nn alone) counts as unmapped (IN-02), and a repeated or continued `## Gray areas` heading is a finding (WR-03, RR-WR-03). From DISCUSS_RULINGS_FROM (D-12) an area that ends in its Ruling counts as mapped, and one whose
+ * Ruling lacks a default or a cost is a finding on its line; before it the line is read as it was at 0.23.1 (`legacy`).
  */
 export const discussUnmapped: GateRule['check'] = (snapshot, id) => {
   const ticket = ticketOf(snapshot, id);
@@ -179,16 +188,26 @@ export const discussUnmapped: GateRule['check'] = (snapshot, id) => {
     line,
     reason: 'another heading of gray areas besides the first "## Gray areas"; put every gray area under the one "## Gray areas" heading, so each is read once',
   }));
-  const areas = discuss.areas.flatMap((area) => {
+  const rulings = rulingsApply(snapshot, id);
+  const areas = discuss.areas.flatMap((read) => {
+    // Before the cut-off a line that ends in a Ruling is read as it was at 0.23.1 (its `legacy` reading).
+    const area = rulings || read.ruling === undefined ? read : { ...read, ...read.legacy };
     const at = { file: discuss.file, line: area.line };
     if (area.text === '') {
       return [{ ...at, reason: 'this line names no gray area in plain words, only a group and a Decision; write the gray area between them' }];
+    }
+    if (rulings && area.ruling !== undefined) {
+      const lacks = [...(area.ruling.default === '' ? ['default'] : []), ...(area.ruling.cost === '' ? ['cost if wrong'] : [])];
+      if (lacks.length === 0) return [];
+      return [{ ...at, reason: `the Ruling of gray area "${area.text}" needs a default and a cost if wrong, and this line has no ${lacks.join(' and no ')}; write it as "<gray area>${RULING_FORM}"` }];
     }
     if (area.decisions.length === 0) {
       return [
         {
           ...at,
-          reason: `gray area "${area.text}" maps to no Decision; write the answer the owner gave as a D-nn line under ## Decisions and name it at the end of this line`,
+          reason:
+            `gray area "${area.text}" maps to no Decision; write the answer the owner gave as a D-nn line under ## Decisions and name it at the end of this line` +
+            (rulings ? `, or, for a gray area that took its default, write "<gray area>${RULING_FORM}"` : ''),
         },
       ];
     }

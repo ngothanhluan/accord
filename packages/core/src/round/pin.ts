@@ -268,6 +268,14 @@ export const RED_FIRST_FROM = '0.24.0';
  */
 export const LAST_PASS_FROM = '0.24.0';
 
+/**
+ * Phase 10 D-14 and 10-ac-20: the release from which a critic or reviewer Nice finding is no longer written to a record: `accord record round` leaves a Nice out of a reply, and a reply that holds only Nice findings writes `No findings`.
+ * A ticket claimed under a pin below it keeps the Nice findings its rules wrote (a Nice that carries a risk mark is written whatever the pin, as it is never dropped), and `accord round` still reads a Nice line of any record without counting it
+ * (10-ac-11). Read only through claimPinBefore. It is the next minor after the newest released heading of docs/releases.md at planning, 0.23.2; the release plan checks it equals the shipped version, and PHASE10 in
+ * migration-pin.test.ts follows.
+ */
+export const NO_NICE_FROM = '0.24.0';
+
 /** True only when `pin` is a plain x.y.z below `from` and, when `basePin` is a plain x.y.z, not below `basePin`: the rules before `from` hold. */
 export function pinBefore(from: string, pin: string | undefined, basePin?: string): boolean {
   if (pin === undefined || !PLAIN.test(pin) || compare(pin, from) >= 0) return false;

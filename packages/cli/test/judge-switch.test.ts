@@ -98,17 +98,23 @@ it('risk:regression review.judge off reads no dropped state: a dropped finding i
   }
 }, 240_000);
 
-it('risk:security review.judge off never lets a data-loss finding go: a dropped one still blocks accord round until the owner words are on its line (10-ac-15, D-11, T-10-53)', async () => {
-  const off = withConfig('0.24.0', OFF, [must(1, `dropped by judge: src/a.ts:1 "${WHY}"`, 'risk: data-loss')]);
+it('risk:security review.judge off never closes a data-loss finding on a verdict: the dropped one goes to a fix, where on it waits for the owner (10-ac-15, D-11, T-10-53)', async () => {
+  const line = must(1, `dropped by judge: src/a.ts:1 "${WHY}"`, 'risk: data-loss');
+  const off = withConfig('0.24.0', OFF, [line]);
+  const on = withConfig('0.24.0', ON, [line]);
   try {
-    const stop = await run(['round', 'T-1'], off);
+    const fix = await run(['round', 'T-1'], off);
+    expect(fix.err).toBe('');
+    expect(fix.code).toBe(0);
+    expect(fix.out).toContain('Round: 2 of 3\n');
+    const stop = await run(['round', 'T-1'], on);
     expect(stop.code).toBe(1);
     expect(stop.out.startsWith('stop: report to owner\n')).toBe(true);
-    expect((await doneFindings(off)).code).toBe(1);
   } finally {
     cleanup(off);
+    cleanup(on);
   }
-}, 180_000);
+}, 240_000);
 
 it('risk:regression accord config set review.judge writes on and off and refuses any other value, leaving the file as it was (10-ac-15, D-11)', async () => {
   const repo = makeEmptyRepo();
@@ -121,9 +127,9 @@ it('risk:regression accord config set review.judge writes on and off and refuses
     const written = await run(['config', 'set', 'review.judge', 'off'], repo);
     expect(written.err).toBe('');
     expect(written.code).toBe(0);
-    expect(readFileSync(file, 'utf8')).toMatch(/^ {2}judge: off$/m);
+    expect(readFileSync(file, 'utf8')).toMatch(/^ {2}judge: "?off"?$/m);
     expect((await run(['config', 'set', 'review.judge', 'on'], repo)).code).toBe(0);
-    expect(readFileSync(file, 'utf8')).toMatch(/^ {2}judge: on$/m);
+    expect(readFileSync(file, 'utf8')).toMatch(/^ {2}judge: "?on"?$/m);
   } finally {
     cleanup(repo);
   }

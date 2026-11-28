@@ -1,7 +1,7 @@
 // Phase 10 D-11, 10-ac-15: the judge before a review fix. A fresh `accord-judge` checks each NEW Must or Should of a review round before any fix executor is dispatched for it, and the session records the verdict on the finding's own line:
 // ` — judge: holds`, ` — judge: unclear` (fixed as before), or the state `dropped by judge: <path>:<line> "<evidence>"` (the finding is shown false: it gets no executor and is not counted open). A finding marked `risk: data-loss` or
 // `risk: security` is never dropped on the judge's verdict alone: it keeps blocking until the owner's words are on its line (` — owner: "<words>"`). ONE rule set that `accord round`, `accord brief --fix` and `accord gate done` read.
-// Pure: the host supplies the place facts (`places`, as for the planner's `does not hold`), the ledger and the claim pin come with the snapshot. The switch that turns the step off and the judge's model key are plan 10-05's.
+// Pure: the host supplies the place facts (`places`, as for the planner's `does not hold`), the ledger and the claim pin come with the snapshot. The switch that turns the step off is `review.judge` (D-11), read in judgeOn.
 import { stageOff } from '../gate/floor.js';
 import { laneTicket, workOf } from '../gate/work.js';
 import type { RepoSnapshot, RoundFinding } from '../model/snapshot.js';
@@ -17,9 +17,11 @@ export interface JudgeProblem {
 
 /**
  * True when the judge rule applies to the ticket: a lane M, L or P ticket (lanes S and R have no fix executor to guard) with a version 2 review record, not skipped (HEAD on the default branch, or the ticket done in the default ref's records,
- * as every review scope rule), whose review stage is on and whose claim pin is not before JUDGE_FROM. A failed claim read is not before it (claimPinBefore fails closed), so the rule applies. Plan 10-05 adds the switch.
+ * as every review scope rule), whose review stage is on and whose claim pin is not before JUDGE_FROM. A failed claim read is not before it (claimPinBefore fails closed), so the rule applies. `review.judge: off` (D-11) turns the whole rule off for the repository;
+ * absent or `on` leaves it applying. A dropped data-loss or security finding still blocks through `classify`, switch or not (T-10-53).
  */
 export function judgeOn(snapshot: RepoSnapshot, id: string): boolean {
+  if (snapshot.config?.review?.judge === 'off') return false;
   const lane = laneTicket(snapshot, id)?.frontmatter?.lane;
   const rec = workOf(snapshot, id)?.rounds;
   if (lane === undefined || lane === 'S' || lane === 'R' || rec === undefined || rec.version !== 2 || skipped(snapshot, id) || stageOff(snapshot, id, 'review')) return false;

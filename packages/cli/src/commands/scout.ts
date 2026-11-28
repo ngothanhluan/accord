@@ -1,14 +1,17 @@
 // ST-LN-81 `accord scout check <file>`: core judges a scout report against the files git tracks; this file
 // contributes the facts (git's tracked list, the files on disk) and the printed form.
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { parseScoutReport, scoutCheck, scoutRepoNames } from '@accord-dev/accord-core';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { parseScoutReport, renderSubject, scoutCheck, scoutRepoNames } from '@accord-dev/accord-core';
 import type { ScoutFacts, ScoutResult } from '@accord-dev/accord-core';
-import { defaultRefOf, gitTracked, gitTreeAt, hasLocalChanges, lastCommitOf, readBlobs, UsageError } from '../load/fs.js';
-import { resolveRepo } from '../load/repos.js';
+import { assertNoLink } from '../guard.js';
+import { currentBranch, defaultRefOf, gitTracked, gitTreeAt, hasLocalChanges, lastCommitOf, readBlobs, UsageError } from '../load/fs.js';
+import { resolveRepo, samePath } from '../load/repos.js';
 import type { CommandContext } from '../run.js';
 import { renderedFiles } from './branch-fact.js';
+import { gitNoPrompt, ID, listWorktrees } from './worktree.js';
 
 /** The printed form of a result: one `expanded` line per shortened path read as a tracked file, one `fail:` line per failure, then the verdict line. */
 export function scoutLines(result: ScoutResult): string {
@@ -102,23 +105,133 @@ function judge(
   });
 }
 
-export function scoutCheckCommand(ctx: CommandContext, file: string, cwd: string, ticket?: string): number {
+/** Phase 10 D-14 (as cut by D-15), 10-ac-25: `--save` and `--into` of `accord scout check`. */
+export interface ScoutSave {
+  save?: boolean;
+  /** The ticket's worktree `accord new ticket --worktree` printed, when the command runs in another checkout. */
+  into?: string;
+}
+
+const GIT = { encoding: 'utf8' as const, stdio: ['ignore', 'pipe', 'pipe'] as ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 };
+
+/** One git call in `root` with literal pathspecs and no signature output; a failure throws with git's own message. */
+const gitIn = (root: string, args: string[]): string => execFileSync('git', ['--literal-pathspecs', '-c', 'log.showSignature=false', ...args], { cwd: root, ...GIT });
+
+const firstLine = (e: unknown): string => String((e as { stderr?: string }).stderr ?? e).trim().split('\n')[0];
+
+/** `refs/remotes/origin/main` or `refs/heads/main` as the branch name a person types. */
+const shortRef = (ref: string): string => ref.replace(/^refs\/remotes\/origin\//, '').replace(/^refs\/heads\//, '').replace(/^origin\//, '');
+
+/** True when `rel` is committed at HEAD with no change left in the working tree, and origin does not hold that commit yet (no copy of the branch there, or HEAD is ahead of it): the state a failed push leaves. */
+function committedNotSent(root: string, rel: string, branch: string): boolean {
+  try {
+    if (gitIn(root, ['status', '--porcelain', '--', rel]).trim() !== '') return false;
+    gitIn(root, ['cat-file', '-e', 'HEAD:' + rel]);
+  } catch {
+    return false;
+  }
+  try {
+    return Number(gitIn(root, ['rev-list', '--count', `refs/remotes/origin/${branch}..HEAD`]).trim()) > 0;
+  } catch {
+    return true; // origin holds no copy of the branch: it was never sent
+  }
+}
+
+/**
+ * Phase 10 D-14, 10-ac-25: the report `bytes` of a check that passed, saved as `accord/tickets/<id>/scout.md` in `target` (the checkout the command runs in, or `--into`'s worktree). Refused, with nothing written, when HEAD is detached or on the default branch
+ * (the report is committed on the ticket's branch) and when that file exists (a saved report is never replaced). The copy is made with an exclusive create; only that path is added and committed (`git commit -- <path>`, so another staged change stays out),
+ * the message through a file with the subject `accord subject scout <id>` prints; a commit that fails leaves nothing of ours behind. The branch is then pushed without force; a push that fails leaves the commit and exits 1 naming `accord worktree push <id>`.
+ * The path is built from the id (a validated ticket id) and checked with `assertNoLink`, never taken from the reply.
+ */
+function saveReport(ctx: CommandContext, id: string, bytes: Buffer, target: string): number {
+  const say = (line: string): void => void ctx.stdout.write(line + '\n');
+  const rel = `accord/tickets/${id}/scout.md`;
+  const abs = join(target, 'accord', 'tickets', id, 'scout.md');
+  assertNoLink(target, rel);
+  const branch = currentBranch(target);
+  if (branch === undefined || branch === '') {
+    say(`not saved: ${target.replace(/\\/g, '/')} is on a detached HEAD, not on the branch of ${id}; nothing was written`);
+    return 1;
+  }
+  const def = defaultRefOf(target);
+  if (shortRef(def ?? '') === branch || (def === undefined && (branch === 'main' || branch === 'master'))) {
+    say(`not saved: ${target.replace(/\\/g, '/')} is on ${branch}, the default branch; the report is committed on the branch of ${id} (accord worktree open ${id}); nothing was written`);
+    return 1;
+  }
+  const refuseExists = (): number => {
+    const sent = committedNotSent(target, rel, branch) ? `; it is saved and committed here but not on origin: run accord worktree push ${id} to send it` : '';
+    say(`not saved: ${rel} already exists; a saved report is never replaced${sent}`);
+    return 1;
+  };
+  if (lstatSync(abs, { throwIfNoEntry: false }) !== undefined) return refuseExists();
+  mkdirSync(dirname(abs), { recursive: true });
+  try {
+    writeFileSync(abs, bytes, { flag: 'wx' });
+  } catch (e) {
+    if ((e as { code?: string }).code === 'EEXIST') return refuseExists();
+    throw e;
+  }
+  const folder = mkdtempSync(join(tmpdir(), 'accord-scout-'));
+  try {
+    const message = join(folder, 'message.txt');
+    writeFileSync(message, renderSubject(ctx.snapshot.config, 'scout', id, '') + '\n');
+    gitIn(target, ['add', '--', rel]);
+    gitIn(target, ['commit', '-q', '-F', message, '--cleanup=verbatim', '--', rel]);
+  } catch (e) {
+    // the file is ours (it did not exist a moment ago): take it back out of the index and the folder, so a failed commit leaves nothing behind
+    try {
+      gitIn(target, ['rm', '-q', '--cached', '--ignore-unmatch', '--', rel]);
+    } catch {
+      // the index was never touched
+    }
+    rmSync(abs, { force: true });
+    say(`not saved: git could not commit ${rel}: ${firstLine(e)}; nothing was kept`);
+    return 1;
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+  const sha = gitIn(target, ['rev-parse', 'HEAD']).trim().slice(0, 12);
+  try {
+    gitNoPrompt(target, ['push', '-u', 'origin', `refs/heads/${branch}:refs/heads/${branch}`], undefined, ctx.ssh);
+  } catch (e) {
+    say(`${rel} is saved and committed (${sha}), but the push of ${branch} failed: ${firstLine(e)}; run accord worktree push ${id} to send it`);
+    return 1;
+  }
+  say(`saved: ${rel} (${sha})`);
+  say(`pushed: ${branch}`);
+  return 0;
+}
+
+export function scoutCheckCommand(ctx: CommandContext, file: string, cwd: string, ticket?: string, o: ScoutSave = {}): number {
+  // Phase 10 D-14: the save flags are checked before anything is read or written (exit 2)
+  if (o.into !== undefined && o.save !== true) throw new UsageError('--into goes with --save: it names the ticket worktree the report is saved in; nothing was written');
+  if (o.save === true && ticket === undefined) throw new UsageError('--save needs --ticket <id>: the report is saved as accord/tickets/<id>/scout.md; nothing was written');
+  if (o.save === true && !ID.test(ticket as string)) throw new UsageError('not a valid ticket id: ' + (ticket as string).replace(/\\/g, '/'));
+  let target = ctx.root;
+  if (o.save === true && o.into !== undefined) {
+    const into = resolve(cwd, o.into);
+    if (!listWorktrees(ctx.root).some((w) => samePath(w.path, into))) {
+      throw new UsageError(`--into ${o.into.replace(/\\/g, '/')} is not a worktree of this repository; give the path accord new ticket --worktree printed; nothing was written`);
+    }
+    target = into;
+  }
   if (ticket !== undefined) {
     const named = /^[^/\\]+$/.test(ticket) && ticket !== '.' && ticket !== '..';
-    if (!named || !existsSync(join(ctx.root, 'accord', 'tickets', ticket + '.md'))) {
+    if (!named || !existsSync(join(target, 'accord', 'tickets', ticket + '.md'))) {
       throw new UsageError('--ticket ' + ticket.replace(/\\/g, '/') + ': there is no accord/tickets/' + ticket.replace(/\\/g, '/') + '.md');
     }
   }
   const abs = resolve(cwd, file);
-  let text: string;
+  let bytes: Buffer;
   try {
-    text = readFileSync(abs, 'utf8');
+    bytes = readFileSync(abs);
   } catch (err) {
     throw new UsageError(('cannot read ' + file + ': ' + (err instanceof Error ? err.message : String(err))).replace(/\\/g, '/'));
   }
-  const result = judge(ctx, workingFacts(ctx.root), text, repoPath(ctx.root, abs), ticket);
+  const result = judge(ctx, workingFacts(ctx.root), bytes.toString('utf8'), repoPath(ctx.root, abs), ticket);
   ctx.stdout.write(scoutLines(result));
-  return result.failures.length > 0 ? 1 : 0;
+  if (result.failures.length > 0) return 1;
+  return o.save === true ? saveReport(ctx, ticket as string, bytes, target) : 0;
 }
 
 /** The facts of `commit`: its tracked paths and its blobs, read in bounded batches. */

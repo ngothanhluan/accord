@@ -5,14 +5,16 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
-import { epicBlock, interfaceSigns, isSha, lensesFor, matchedHunks, outsideScope, parseLens, productBlocks, securityExemptRounds, securitySpec, securityTriggers, slopLine, stageOff, triggerText, UI_LENS, undeclaredFiles, workOf } from '@accord-dev/accord-core';
+import { changedTestLine, epicBlock, interfaceSigns, isSha, lensesFor, matchedHunks, outsideScope, parseLens, productBlocks, redFirstTasks, securityExemptRounds, securitySpec, securityTriggers, slopLine, stageOff, triggerText, UI_LENS, undeclaredFiles, workOf } from '@accord-dev/accord-core';
 import type { LensFile, RepoSnapshot } from '@accord-dev/accord-core';
-import { currentBranch, defaultRefOf, UsageError } from '../load/fs.js';
+import { withClaimPins } from '../load/claim-facts.js';
+import { currentBranch, defaultRefOf, gitTracked, UsageError } from '../load/fs.js';
 import { lensRoundPackages } from '../load/lens-facts.js';
 import { readLensFiles } from '../load/lens-files.js';
 import { packageDiff, REF, roundOneBase, why } from '../load/package-diff.js';
 import { cliRuleset, productChange, readProductText } from '../load/product.js';
 import { resolveRepo, toPosix } from '../load/repos.js';
+import { redTestsChanged } from '../load/red-tests.js';
 import { REPORT_DIR, writeAgentFile } from '../load/report.js';
 import { exemptCopies, securityRoundRanges } from '../load/security-facts.js';
 import { shown as printable } from '../load/script-trust.js';
@@ -295,6 +297,41 @@ function lensSection(ctx: CommandContext, lane: string | undefined, def: string 
 }
 
 /**
+ * Phase 10 D-13 (shrinking D-03), 10-ac-7r: the changed-tests section: one line per test id a red-first task wrote that a later commit changed, or `(none)`. Undefined for a ticket with no red-first task (a lane S or R ticket, a plan
+ * with no task, one claimed before RED_FIRST_FROM): it gets no section. The report never refuses.
+ */
+function changedTestsSection(ctx: CommandContext, id: string, lane: string | undefined): string | undefined {
+  if ((lane !== 'M' && lane !== 'L' && lane !== 'P') || (workOf(ctx.snapshot, id)?.plan?.tasks.length ?? 0) === 0) return undefined;
+  const claimed = withClaimPins(ctx.root, ctx.snapshot, id);
+  if (redFirstTasks(claimed, id).length === 0) return undefined;
+  const rows = redTestsChanged(ctx.root, claimed, id);
+  return rows.length === 0 ? '(none)' : rows.map((r) => printable(changedTestLine(r))).join('\n');
+}
+
+/** The tokens of a Ruling that can name a file: each backticked span whole, then each bare word; trailing punctuation, a `:<line>` (or `:<line>-<line>`) suffix and a leading `./` dropped. */
+function rulingTokens(text: string): string[] {
+  const words = [...[...text.matchAll(/`([^`]+)`/g)].map((m) => m[1]), ...text.replace(/`[^`]*`/g, ' ').split(/\s+/)];
+  return words.map((w) => w.trim().replace(/^[("'<[]+/, '').replace(/[)"'>\],.;:]+$/, '').replace(/:\d+(?:-\d+)?$/, '').replace(/^\.\//, '')).filter((w) => w !== '');
+}
+
+/**
+ * Phase 10 D-14, 10-ac-26: the Rulings section: the ledger's `Ruling:` lines, verbatim and in ledger order, that hold a token naming a path git tracks (the reviewer's Undeclared-files check reads no other Ruling), or `(none)`.
+ * The lines pass the filter every repository text of the package passes. Read only: the same for every lane.
+ */
+function rulingsSection(ctx: CommandContext, id: string): string {
+  const rulings = workOf(ctx.snapshot, id)?.ledger?.rulings ?? [];
+  if (rulings.length === 0) return '(none)';
+  let tracked: Set<string>;
+  try {
+    tracked = new Set(gitTracked(ctx.root));
+  } catch {
+    tracked = new Set(ctx.snapshot.tree);
+  }
+  const named = rulings.filter((r) => rulingTokens(r).some((t) => tracked.has(t)));
+  return named.length === 0 ? '(none)' : named.map(printable).join('\n');
+}
+
+/**
  * Phase 11 D-05, Ruling R9: `--lens <name> --round <k>`: the package of the k-th `## Round` section of review.md over the range the lens record rule reads (lensRoundRanges, through lensRoundPackages: the one
  * range function), with only that lens's `### Lens <name>` section, so a session refused for a skipped lens can run exactly that review. Refused: a name outside the lens name rule or with no lens file at the
  * default branch, a round out of range, a round whose package printed no lens, and a round whose package did not print that lens.
@@ -526,6 +563,10 @@ export function reviewPackage(ctx: CommandContext, id: string, options: { base?:
   const lenses = lensSection(ctx, ticket.frontmatter?.lane, def, changedFiles, others.repos, later, ticket.frontmatter?.ui === true);
   if (lenses !== undefined) shown.push('## Team lenses', lenses);
   shown.push('## Slop', slopSection(ctx, s, id, def));
+  // Phase 10 D-13, D-14: the tests a later commit changed after the red-first task wrote them, and the Rulings that name a file, read from git and the ledger alone
+  const changedTests = changedTestsSection(ctx, id, ticket.frontmatter?.lane);
+  if (changedTests !== undefined) shown.push('## Tests changed since the red-first task', changedTests);
+  shown.push('## Rulings that name a file', rulingsSection(ctx, id));
   // D-03, D-05, D-07: the reviewer's product blocks, read from the default ref this function already read (no second lookup); a clone with no default ref gets the working copy and the one line saying so.
   const product = productBlocks('reviewer', {
     ruleset: cliRuleset(),

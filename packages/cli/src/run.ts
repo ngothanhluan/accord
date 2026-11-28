@@ -342,8 +342,10 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     .command('check <file>')
     .description("check a scout report's citations and logged absence searches against the files git tracks, and print its lane numbers")
     .option('--ticket <id>', "leave that ticket's own files and listed research records out of every search")
-    .action((file: string, o: { ticket?: string }) => {
-      setCode(scoutCheckCommand(preflight(opts), file, opts.cwd, o.ticket));
+    .option('--save', "after a passing check, copy the report to accord/tickets/<id>/scout.md (needs --ticket), commit that one path with the subject accord subject scout <id> prints and push the ticket's branch without force; a saved report is never replaced")
+    .option('--into <path>', 'with --save: the ticket worktree accord new ticket --worktree printed, when the command runs in another checkout')
+    .action((file: string, o: { ticket?: string; save?: boolean; into?: string }) => {
+      setCode(scoutCheckCommand(preflight(opts), file, opts.cwd, o.ticket, { ...(o.save === true ? { save: true } : {}), ...(o.into === undefined ? {} : { into: o.into }) }));
     });
 
   program

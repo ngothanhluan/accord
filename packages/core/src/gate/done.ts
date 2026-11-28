@@ -668,3 +668,20 @@ export const authorSkipped: GateRule['check'] = (snapshot, id) => {
     },
   ];
 };
+
+/**
+ * Phase 10 D-13 (shrinking D-03), 10-ac-7r: a test the red-first task `task` wrote that the commit `commit` changed afterwards, as `accord review-package` lists it under
+ * `## Tests changed since the red-first task` and `accord gate done` notes it. A report by name, never a finding: neither the package nor the gate refuses for it.
+ */
+export interface ChangedTestRow {
+  id: string;
+  file: string;
+  task: number;
+  commit: string;
+}
+
+/** The package line of a changed red-first test: `<test id> — <file> — changed in <sha> after task <n>`. */
+export const changedTestLine = (c: ChangedTestRow): string => `${c.id} — ${c.file} — changed in ${c.commit} after task ${c.task}`;
+
+/** The `accord gate done` note of a changed red-first test: `note: test <id> changed after task <n> wrote it (<sha>)`. */
+export const changedTestNote = (c: ChangedTestRow): string => `note: test ${c.id} changed after task ${c.task} wrote it (${c.commit})`;

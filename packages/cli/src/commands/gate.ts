@@ -4,7 +4,7 @@
 // stdout before the write is attempted, so a write failure is reported after the true verdict rather
 // than instead of it (D-97). Under `--json` stdout carries the GateResult verbatim and every notice
 // goes to stderr, so `jq '.findings[]'` works with no unwrapping (D-98).
-import { capRulesOf, claimPinBefore, firstMainSlice, gateDone, gatePlan, gateReady, renderText, REPOS_FROM, sliceScope, stageOff, workOf } from '@accord-dev/accord-core';
+import { capRulesOf, changedTestNote, claimPinBefore, firstMainSlice, gateDone, gatePlan, gateReady, renderText, REPOS_FROM, sliceScope, stageOff, workOf } from '@accord-dev/accord-core';
 import type { SliceScope } from '@accord-dev/accord-core';
 import { gitAfterReview, gitBranchCommits, gitContentSince, gitPlanHistory, gitRecordsSinceFor, gitRepoFacts, gitRepoHeads, gitReviewCommit, gitReviewFact, UsageError, withDefaultRef, withReturnFacts } from '../load/fs.js';
 import { gitBaseRecords } from '../load/base-records.js';
@@ -12,6 +12,7 @@ import { doneOnDefaultBranch, doneRefusal } from '../load/done-on-default.js';
 import { withClaimPins } from '../load/claim-facts.js';
 import { withLensFacts } from '../load/lens-facts.js';
 import { withPlaceFacts } from '../load/place-facts.js';
+import { redTestsChanged } from '../load/red-tests.js';
 import { withRecordPins, withRoundFacts } from '../load/round-facts.js';
 import { withSecurityFacts } from '../load/security-facts.js';
 import { withSliceRounds } from '../load/slice-rounds.js';
@@ -135,6 +136,10 @@ export function gate(
   ctx.stdout.write(
     options.json ? JSON.stringify(result, null, 2) + '\n' : colourFindings(renderText(result), ctx.stdout),
   );
+  // Phase 10 D-13 (shrinking D-03), 10-ac-7r: a test the red-first task wrote that a later commit changed is noted by name after the verdict; a note is no finding, so it moves neither the verdict nor the exit code. Under --json it goes to stderr, as the slice line does.
+  if (which === 'done') {
+    for (const c of redTestsChanged(ctx.root, forGate, id)) (options.json ? ctx.stderr : ctx.stdout).write(changedTestNote(c) + '\n');
+  }
   // Phase 08.7 D-04, A-03: the run is recorded as one line of the git-ignored `.accord-reports/<id>/gate.log` for the pane's log only; no gate, lint rule or round command reads it. The folder is
   // the snapshot's own key (an unknown id writes nothing), and a failed append names itself once on stderr and changes neither the verdict nor the exit code.
   // D-31: a run for a slice below the last is not the ticket's Done, so the pane's log of gate runs does not record it as one. A widened run judges the whole ticket, so it is recorded.

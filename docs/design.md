@@ -147,6 +147,7 @@ accord audit                # report what a machine sees about the conventions: 
 accord deferred <id>        # print the ledger's Must and Should deferred items that carry no owner's mark (" → <id>", " → #<n>" when the id is only digits, or " → declined"), for the owner at verify
 accord worktree clean       # remove worktrees and branches of done tickets; --dry-run prints the same lines and removes nothing; --after-merge <id> drops this session's hold on <id> first, from outside its worktree
 accord conventions write <file>  # put the accepted convention lines on their own branch conventions/<date> for a pull request the owner merges
+accord scout check <file> --ticket <id> --save [--into <path>]  # check a scout report, then save it as accord/tickets/<id>/scout.md, commit that one path and push the ticket's branch; never replaces a saved report
 accord pr <id>              # write a ticket's pull request title and body file from the PR template, pr.command or today's body (`accord pr build <id>` is the same, the default of the `pr` group)
 accord pr wait <id>         # follow the ticket's pull request with gh, reads only, no model: ends on merged, closed, feedback, ci-failed or the limit pr.wait_minutes; the last line is `pr-wait: <word> ...`
 accord show <id>            # one lane ticket in full: row facts, Intent, each criterion and its state; --json for the data; --approval prints the approved sections for the owner's yes, criteria compacted

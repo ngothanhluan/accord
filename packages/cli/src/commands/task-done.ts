@@ -1,11 +1,11 @@
 // Spec §8 `accord task-done <id> <n>`: writes the ledger line only when the report shows every verify case
-// of task n passed and the report is newer than HEAD. The CLI never runs a test command; the orchestrator
-// runs the tests, and this reads the evidence the Done gate reads.
+// of task n passed and the report is newer than HEAD (from 0.24.0, newer than the author time of the task's last commit: the executor's own run after
+// its last commit is the evidence, D-14). The CLI never runs a test command; the executor runs the tests, and this reads the evidence the Done gate reads.
 import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FailureKind, RepoSnapshot, TestStatus } from '@accord-dev/accord-core';
-import { claimPinBefore, COMMIT_MESSAGE_FROM, commitRuleNotInForce, commitRuleOf, commitRuleProblem, commitRuleRefusal, forbiddenLines, normaliseKey, normaliseText, recordTaskDone, reportReasons, scanJUnit, scanJUnitFailures, stageOff, TASK_REPORT_FROM, taskVerdict, ticketTaskVerdict, trailerReason, workOf, writeTestTags } from '@accord-dev/accord-core';
+import { claimPinBefore, COMMIT_MESSAGE_FROM, commitRuleNotInForce, commitRuleOf, commitRuleProblem, commitRuleRefusal, forbiddenLines, LAST_PASS_FROM, normaliseKey, normaliseText, recordTaskDone, reportReasons, scanJUnit, scanJUnitFailures, stageOff, TASK_REPORT_FROM, taskVerdict, ticketTaskVerdict, trailerReason, workOf, writeTestTags } from '@accord-dev/accord-core';
 import { assertNoLink } from '../guard.js';
 import { withClaimPins } from '../load/claim-facts.js';
 import { gitBranchCommits, UsageError } from '../load/fs.js';
@@ -44,17 +44,31 @@ const headTimesOnce = (root: string): (() => HeadTimes) => {
 };
 
 /**
+ * Phase 10 D-14, 10-ac-24: the task's last commit in its work root (author time, whole seconds, and sha) and, when the executor ran the tests in the task's worktree, the modification time of the report it left there; the freshness
+ * reference of a ticket claimed at or after LAST_PASS_FROM. `mtimeMs` is absent when the report is the one under the ticket checkout.
+ */
+interface LastPass {
+  head: HeadTimes;
+  mtimeMs?: number;
+}
+
+/**
  * shortcut: compares whole seconds (git's %ct), so a report written in the same second as the commit, but
  * before it, counts as fresh; upgrade to a content check if that ever lets a stale report through.
+ * With `last` (a ticket claimed at or after LAST_PASS_FROM) the report is compared with the author time of the task's last commit instead, which a rebase, a merge or a ledger commit
+ * does not move (author time, as the executor report's check reads it): the executor's own run after its last commit is fresh, so the session runs no test again.
  */
-export function staleReport(ctx: CommandContext, times: () => HeadTimes = headTimesOnce(ctx.root)): string | undefined {
+export function staleReport(ctx: CommandContext, times: () => HeadTimes = headTimesOnce(ctx.root), last?: LastPass): string | undefined {
   const report = ctx.snapshot.config?.tests?.report;
-  if (report === undefined || ctx.snapshot.tests === undefined) return undefined; // taskVerdict reports this
+  if (report === undefined || (last?.mtimeMs === undefined && ctx.snapshot.tests === undefined)) return undefined; // taskVerdict reports this
   // D-51: the raw config value may carry a backslash; the loader read the file under the slashed key.
   const rel = normaliseKey(report);
-  const committed = times().ct * 1000;
-  const written = Math.floor(statSync(join(ctx.root, ...rel.split('/'))).mtimeMs / 1000) * 1000;
-  return written < committed ? `${rel} was written before the last commit; run the tests again` : undefined;
+  const mtimeMs = last?.mtimeMs ?? statSync(join(ctx.root, ...rel.split('/'))).mtimeMs;
+  const written = Math.floor(mtimeMs / 1000) * 1000;
+  if (last !== undefined) {
+    return written < last.head.at * 1000 ? `${rel} was written before the last commit ${last.head.sha.slice(0, 12)} of the task: the executor runs the tests after its last commit` : undefined;
+  }
+  return written < times().ct * 1000 ? `${rel} was written before the last commit; run the tests again` : undefined;
 }
 
 /**
@@ -120,6 +134,20 @@ function readOtherReport(dir: string, rel: string): { tests: Record<string, Test
   return { tests: scanJUnit(text), failures: scanJUnitFailures(text), mtimeMs: found.mtimeMs };
 }
 
+/**
+ * Phase 10 D-14, 10-ac-24: the work root of task `n` (its worktree while it exists, else the ticket checkout, `workRootOf`) as the freshness of the executor's own run reads it: the root's HEAD, which is the task's last commit,
+ * and the declared test report read under that root when it is a task worktree and holds one (undefined: the report under the ticket checkout stands, as before).
+ */
+function lastPassOf(ctx: CommandContext, id: string, n: number, claimed: RepoSnapshot, times: () => HeadTimes): { last: LastPass; read?: { rel: string; tests: Record<string, TestStatus>; failures: Record<string, FailureKind> } } {
+  const here = ctx.root.replace(/\\/g, '/');
+  const dir = workRootOf(ctx.root, claimed, id, n, `accord task-done ${id} ${n}`) ?? here;
+  if (dir === here) return { last: { head: times() } };
+  const report = ctx.snapshot.config?.tests?.report;
+  const rel = report === undefined ? undefined : normaliseKey(report);
+  const read = rel === undefined ? undefined : readOtherReport(dir, rel);
+  return { last: { head: headTimes(dir), ...(read === undefined ? {} : { mtimeMs: read.mtimeMs }) }, ...(rel === undefined || read === undefined ? {} : { read: { rel, tests: read.tests, failures: read.failures } }) };
+}
+
 function elsewhereOf(ctx: CommandContext, id: string, n: number, repo: string): Elsewhere | undefined {
   const dir = repoWorkRoot(ctx.root, ctx.snapshot, id, n, `accord task-done ${id} ${n}`);
   if (dir === undefined) return undefined;
@@ -177,15 +205,18 @@ export function taskDone(ctx: CommandContext, id: string, task: string, pairs: s
   // Phase 10 D-13: the red-first task of a plan claimed at or after RED_FIRST_FROM is judged red, so the verdict reads the claim pin (one read, shared with the checks below)
   let claimedSnapshot: RepoSnapshot | undefined;
   const claimed = (): RepoSnapshot => (claimedSnapshot ??= withClaimPins(ctx.root, ctx.snapshot, id));
-  const verdict = planOff ? ticketTaskVerdict(ctx.snapshot, id, testMaps) : taskVerdict(claimed(), id, n, otherReport);
+  // Phase 10 D-14 (10-ac-24): a ticket claimed at or after LAST_PASS_FROM is judged on the report of the executor's own run, read in the task's worktree while it exists, and fresh when written after the author time of the task's last commit
+  const times = headTimesOnce(ctx.root);
+  const lastPass = other === undefined && next !== undefined && !claimPinBefore(claimed(), id, LAST_PASS_FROM) ? lastPassOf(ctx, id, n, claimed(), times) : undefined;
+  const workReport = lastPass?.read === undefined ? undefined : { report: lastPass.read.rel, tests: lastPass.read.tests, failures: lastPass.read.failures };
+  const verdict = planOff ? ticketTaskVerdict(ctx.snapshot, id, testMaps) : taskVerdict(claimed(), id, n, otherReport ?? workReport);
   const ticket = ctx.snapshot.tickets[id];
   const ticketFile = join(ctx.root, ...ticket.file.split('/'));
   // D-12: the tag of a case of another repository carries its name, `@test:<name>:<case id>`
   const planned = planOff ? testMaps : (planTask?.maps ?? []);
   const maps = other === undefined ? planned : planned.map((m) => ({ ...m, test: `${other.repo}:${m.test}` }));
   // A recorded task is re-checked only for tags: the committed ledger makes HEAD newer than the report.
-  const times = headTimesOnce(ctx.root);
-  const stale = other === undefined ? (next !== undefined && verdict.verdict === 'pass' ? staleReport(ctx, times) : undefined) : staleOther(other, next !== undefined && verdict.verdict === 'pass');
+  const stale = other === undefined ? (next !== undefined && verdict.verdict === 'pass' ? staleReport(ctx, times, lastPass?.last) : undefined) : staleOther(other, next !== undefined && verdict.verdict === 'pass');
   const reasons = [...verdict.reasons, ...(stale === undefined ? [] : [stale]), ...(next === undefined ? [] : reportProblems(ctx, id, n, sha, times, claimed(), other?.dir))];
   if (other?.report !== undefined && other.report.read === undefined) reasons.push(`${other.report.label} is not a file in the ${other.repo} worktree ${other.dir}; run the tests there (repos.${other.repo}.report)`);
   // Phase 8.1 D-06, D-07: commits.message is judged over the same range as commits.trailers (the first task reads back to the default ref, so accord's claim and planning commits are judged there too),

@@ -260,6 +260,14 @@ export const DISCUSS_RULINGS_FROM = '0.24.0';
  */
 export const RED_FIRST_FROM = '0.24.0';
 
+/**
+ * Phase 10 D-14 and 10-ac-24: the release from which `accord task-done <id> <n>` takes the test report of the executor's own run as fresh when it was written after the author time of the task's last commit in its work root (the
+ * commits a merge or the ledger adds later no longer make it stale), and reads that report in the task's worktree while one exists, so the session runs no test again; a report older than that commit is refused, naming the report and the commit.
+ * A ticket claimed under a pin below it keeps the rule of 0.23.1: the report newer than HEAD's commit (10-ac-11). Read only through claimPinBefore. It is the next minor after the newest released heading of docs/releases.md at planning,
+ * 0.23.2; the release plan checks it equals the shipped version, and PHASE10 in migration-pin.test.ts follows.
+ */
+export const LAST_PASS_FROM = '0.24.0';
+
 /** True only when `pin` is a plain x.y.z below `from` and, when `basePin` is a plain x.y.z, not below `basePin`: the rules before `from` hold. */
 export function pinBefore(from: string, pin: string | undefined, basePin?: string): boolean {
   if (pin === undefined || !PLAIN.test(pin) || compare(pin, from) >= 0) return false;

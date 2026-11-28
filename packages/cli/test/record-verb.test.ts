@@ -4,6 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { cleanup, commitMsg, gitRun, makeLaneRepo, run, writeFiles } from './helpers/repo.js';
+import { claimedRepo, codeCommit } from './helpers/review-budget.js';
 import { CONFIG } from '../../../test/helpers/lane.js';
 
 const APPROACH = 'accord/tickets/T-1/approach-review.md';
@@ -147,6 +148,177 @@ it('risk:parsing usage errors exit 2 with their reason and write nothing: no rep
     const none = await run(['record', 'round', 'NOPE-1', 'reply.md', '--approach'], repo);
     expect(none.code).toBe(2);
     expect(none.err).toContain('no ticket NOPE-1');
+    expect(existsSync(join(repo, APPROACH))).toBe(false);
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+// ---- plan and review rounds: Task 2 of plan 10-09 ----
+
+const REVIEW = 'accord/tickets/T-1/review.md';
+const DB = '---\npaths: [src/db/]\non_finding: block\n---\n\n- Every query uses parameters.\n';
+const head12 = (repo: string): string => gitRun(repo, 'rev-parse', 'HEAD').trim().slice(0, 12);
+/** A ticket claimed under `pin` with one code commit after the plan's baseline: the package of round 1. */
+function reviewing(pin: string, extra: Record<string, string> = {}): string {
+  const repo = claimedRepo(pin, extra);
+  codeCommit(repo, 'one');
+  return repo;
+}
+const REVIEWER = [
+  '1. Must — intent — the export drops the header — src/a.ts:1',
+  '   violates: "Owners can export their report as CSV."',
+  '   failing case: export of an empty report → no header row',
+  '   rests on: ac-1',
+  '2. Should — quality — the helper duplicates one — src/a.ts:1',
+  '   rests on: ac-2',
+  '3. Nice — quality — rename x — src/a.ts:1',
+  '',
+].join('\n');
+const roundOne = (repo: string, ...lines: string[]): string => ['Round record: 2', '', `## Round 1 head ${head12(repo)}`, '', ...lines, ''].join('\n');
+
+it('risk:regression a reviewer reply becomes round 1 of review.md: the head of this checkout, the lens on each finding, the Security line from the round\'s package, no Nice (10-ac-22, 999.60, D-14)', async () => {
+  const repo = reviewing('0.24.0');
+  try {
+    reply(repo, REVIEWER);
+    const before = gitRun(repo, 'rev-parse', 'HEAD');
+    const answer = await run(['record', 'round', 'T-1', 'reply.md', '--lens', 'both'], repo);
+    expect(answer).toEqual({ code: 0, out: `wrote ${REVIEW}: round 1, 2 findings (1 Nice not written)\n`, err: '' });
+    expect(read(repo, REVIEW)).toBe(
+      roundOne(
+        repo,
+        'Must 1: the export drops the header — src/a.ts:1 — open — rests on: ac-1 — lens: both',
+        'Should 2: the helper duplicates one — src/a.ts:1 — open — rests on: ac-2 — lens: both',
+        'Security: no pattern matched',
+      ),
+    );
+    expect(gitRun(repo, 'rev-parse', 'HEAD')).toBe(before);
+    // accord round reads the record: whatever it asks next, it is no problem of the record's lines
+    const next = await run(['round', 'T-1'], repo);
+    expect(next.out).not.toMatch(/version 2 record reads|is not a heading|cannot be read|is not read/);
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it('risk:regression --lens security --append adds the security reviewer\'s findings after the first reply\'s and replaces the no-trigger line, and a team lens --append adds its Lens line (10-ac-22, 999.60, D-14)', async () => {
+  const repo = reviewing('0.24.0', { 'accord/lenses/db.md': DB });
+  try {
+    reply(repo, REVIEWER);
+    expect((await run(['record', 'round', 'T-1', 'reply.md', '--lens', 'both'], repo)).code).toBe(0);
+    reply(repo, '1. Must — security — the token reaches the log — src/a.ts:1\n   risk: security\n');
+    const sec = await run(['record', 'round', 'T-1', 'reply.md', '--lens', 'security', '--append'], repo);
+    expect(sec).toEqual({ code: 0, out: `wrote ${REVIEW}: added to round 1, 1 finding\n`, err: '' });
+    expect(read(repo, REVIEW)).toBe(
+      roundOne(
+        repo,
+        'Must 1: the export drops the header — src/a.ts:1 — open — rests on: ac-1 — lens: both',
+        'Should 2: the helper duplicates one — src/a.ts:1 — open — rests on: ac-2 — lens: both',
+        'Must 3: the token reaches the log — src/a.ts:1 — open — risk: security — lens: security',
+        'Security: lens security ran',
+      ),
+    );
+    reply(repo, '1. Should — db — a query is built from a string — src/a.ts:1\n   rests on: ac-1\n');
+    const team = await run(['record', 'round', 'T-1', 'reply.md', '--lens', 'db', '--append'], repo);
+    expect(team.code).toBe(0);
+    expect(read(repo, REVIEW)).toContain('Should 4: a query is built from a string — src/a.ts:1 — open — rests on: ac-1 — lens: db\n');
+    expect(read(repo, REVIEW).trimEnd().endsWith('Lens: db ran')).toBe(true);
+    // a lens with no file at the default branch is a usage error and writes nothing
+    const before = read(repo, REVIEW);
+    expect((await run(['record', 'round', 'T-1', 'reply.md', '--lens', 'perf', '--append'], repo)).code).toBe(2);
+    expect(read(repo, REVIEW)).toBe(before);
+  } finally {
+    cleanup(repo);
+  }
+}, 180_000);
+
+it('risk:regression a round whose package has a security trigger gets no Security line from the verb and is told what to run; the security reply then joins it (10-ac-22, D-14)', async () => {
+  const repo = claimedRepo('0.24.0');
+  try {
+    writeFiles(repo, { '.github/workflows/ci.yml': 'name: ci\n' });
+    commitMsg(repo, 'code ci');
+    reply(repo, '1. Should — intent — a gap in the export — src/a.ts:1\n   rests on: ac-1\n');
+    const answer = await run(['record', 'round', 'T-1', 'reply.md'], repo);
+    expect(answer.code).toBe(0);
+    expect(answer.out).toContain(`wrote ${REVIEW}: round 1, 1 finding`);
+    expect(answer.out).toContain('note: the round\'s package had security triggers');
+    expect(answer.out).toContain('accord record round T-1 <reply> --lens security --append');
+    expect(read(repo, REVIEW)).not.toContain('Security:');
+    reply(repo, 'No findings\n');
+    expect((await run(['record', 'round', 'T-1', 'reply.md', '--lens', 'security', '--append'], repo)).code).toBe(0);
+    expect(read(repo, REVIEW)).toContain('Security: lens security ran');
+  } finally {
+    cleanup(repo);
+  }
+}, 180_000);
+
+it('risk:regression --final writes (final review) on the heading, --head names another commit after git verifies it, and an unknown head is a usage error (10-ac-22, D-14)', async () => {
+  const repo = reviewing('0.24.0');
+  try {
+    reply(repo, REVIEWER);
+    const first = gitRun(repo, 'rev-parse', 'HEAD').trim();
+    codeCommit(repo, 'two');
+    const bad = await run(['record', 'round', 'T-1', 'reply.md', '--head', 'deadbeef12345678'], repo);
+    expect(bad.code).toBe(2);
+    expect(existsSync(join(repo, REVIEW))).toBe(false);
+    const done = await run(['record', 'round', 'T-1', 'reply.md', '--final', '--head', first], repo);
+    expect(done.code).toBe(0);
+    expect(read(repo, REVIEW)).toContain(`## Round 1 head ${first.slice(0, 12)} (final review)\n`);
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it('risk:regression a ticket claimed under 0.23.1 gets no lens mark from --lens, the Nice as its grammar allows, and its Security line (10-ac-11, 10-ac-22, D-14)', async () => {
+  const repo = reviewing('0.23.1');
+  try {
+    reply(repo, REVIEWER);
+    const answer = await run(['record', 'round', 'T-1', 'reply.md', '--lens', 'both'], repo);
+    expect(answer).toEqual({ code: 0, out: `wrote ${REVIEW}: round 1, 3 findings\n`, err: '' });
+    expect(read(repo, REVIEW)).toBe(
+      roundOne(
+        repo,
+        'Must 1: the export drops the header — src/a.ts:1 — open — rests on: ac-1',
+        'Should 2: the helper duplicates one — src/a.ts:1 — open — rests on: ac-2',
+        'Nice 3: rename x — src/a.ts:1 — deferred',
+        'Security: no pattern matched',
+      ),
+    );
+    expect(read(repo, REVIEW)).not.toContain('lens:');
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it('risk:regression a plan-checker reply becomes plan-review.md round 1 and the security critic\'s reply recorded with --append joins the same round (10-ac-22, D-14)', async () => {
+  const repo = claimed('0.24.0');
+  try {
+    reply(repo, '1. Should — task 1 drops a header\n   rests on: ac-1\n');
+    expect((await run(['record', 'round', 'T-1', 'reply.md', '--plan'], repo)).code).toBe(0);
+    reply(repo, '1. Must — the export overwrites the old file\n   rests on: risk: data-loss\n');
+    const joined = await run(['record', 'round', 'T-1', 'reply.md', '--plan', '--append'], repo);
+    expect(joined).toEqual({ code: 0, out: `wrote ${PLAN}: added to round 1, 1 finding\n`, err: '' });
+    expect(read(repo, PLAN)).toBe(
+      ['Round record: 1', '', '## Round 1 (whole)', '', '1. Should — task 1 drops a header — open', '   rests on: ac-1', '2. Must — the export overwrites the old file — open', '   rests on: risk: data-loss', ''].join('\n'),
+    );
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it('risk:parsing review-only flags with a critique kind, and --head or --final with --append, are usage errors that write nothing (10-ac-22)', async () => {
+  const repo = reviewing('0.24.0');
+  try {
+    reply(repo, REVIEWER);
+    for (const flags of [['--approach', '--final'], ['--plan', '--lens', 'both'], ['--approach', '--head', 'abcdef1']]) {
+      const answer = await run(['record', 'round', 'T-1', 'reply.md', ...flags], repo);
+      expect(answer.code, flags.join(' ')).toBe(2);
+      expect(answer.err, flags.join(' ')).toContain('apply to a review round');
+    }
+    const start = await run(['record', 'round', 'T-1', 'reply.md', '--append', '--final'], repo);
+    expect(start.code).toBe(2);
+    expect(start.err).toContain('start a round');
+    expect(existsSync(join(repo, REVIEW))).toBe(false);
     expect(existsSync(join(repo, APPROACH))).toBe(false);
   } finally {
     cleanup(repo);

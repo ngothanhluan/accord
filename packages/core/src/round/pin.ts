@@ -276,6 +276,14 @@ export const LAST_PASS_FROM = '0.24.0';
  */
 export const NO_NICE_FROM = '0.24.0';
 
+/**
+ * Backlog 999.60 and 10-ac-11: the release from which each review finding records the lens it came from: `accord record round ... --lens <name>` writes ` — lens: <name>` on each finding of the reply, a built-in lens (intent, quality,
+ * security, integration, both, ui) included, and `accord round` and `accord gate done` accept a built-in lens mark with no `on_finding` mode (the finding blocks as any built-in finding does). A team lens mark keeps its Phase 11 rule.
+ * A ticket claimed under a pin below it keeps the rule of 0.23.1: a built-in lens finding carries no mark, and the mark is refused (round/lens.ts). Read only through claimPinBefore. It is the next minor after the newest released
+ * heading of docs/releases.md at planning, 0.23.2; the release plan checks it equals the shipped version, and PHASE10 in migration-pin.test.ts follows.
+ */
+export const LENS_MARK_FROM = '0.24.0';
+
 /** True only when `pin` is a plain x.y.z below `from` and, when `basePin` is a plain x.y.z, not below `basePin`: the rules before `from` hold. */
 export function pinBefore(from: string, pin: string | undefined, basePin?: string): boolean {
   if (pin === undefined || !PLAIN.test(pin) || compare(pin, from) >= 0) return false;

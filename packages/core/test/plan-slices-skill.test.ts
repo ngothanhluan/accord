@@ -59,21 +59,13 @@ it('risk:regression slices are cut only past review.slice_lines, under every rev
       bad.push(f.label + ' is missing');
       continue;
     }
+    // Phase 10 plan 24 (audit B #32): the cutting rules live in planner.md (pinned below) and in the gate's slice rules (gate.slice-tasks, gate.slice-ac-missing, gate.slice-ac-uncovered, gate.slice-order),
+    // so this file keeps the budget, the gate run and the two warnings.
     for (const p of lacks(f.text, [
-      'only when its expected size is over one review',
-      'the sum of its slice estimates',
-      'more than `review.slice_lines` in `accord/config.yml` (default 1000)',
-      'every line a reviewer reads, code, tests, docs and skills, added plus deleted',
+      'only past the budget `review.slice_lines` in `accord/config.yml` (default 1000 lines, added plus deleted)',
       'under every `review:` mode, `outcome` included',
-      'A plan within the budget has no `## Slice` section',
-      '## Slice 1: <title>',
-      'tasks: 1, 2',
-      'covers: @ac-1, D-02',
-      'estimate: code 300, test 600, docs 150',
-      'Every slice delivers at least one criterion',
-      'Every criterion of the ticket is delivered by some slice',
-      'a task never follows (`after:`) a task of a later slice, because slices merge in order',
-      '`accord gate plan <id>` checks all of this',
+      'Run `accord gate plan <id>` and fix what it prints as for any plan error',
+      '`gate.slice-tasks`, `gate.slice-ac-missing`, `gate.slice-ac-uncovered`, `gate.slice-order` or `gate.repo-slices`',
     ]))
       bad.push(f.label + ' lacks: ' + p);
   }
@@ -103,7 +95,8 @@ it('risk:regression the planner agent cuts slices by review.slice_lines under ev
 
 it('risk:regression each slice leaves the default branch working with no feature flag, and the tasks stay in one slice when no such cut exists (D-11)', () => {
   const bad: string[] = [];
-  for (const f of [...rendered('slices'), ...planners()]) {
+  // Phase 10 plan 24 (audit B #32): the planner is the one home of the cutting rules
+  for (const f of planners()) {
     for (const p of lacks(f.text, ['leaves the default branch working once', 'with no feature flag', 'the tasks stay in one slice'])) bad.push(f.label + ' lacks: ' + p);
   }
   expect(bad).toEqual([]);
@@ -115,10 +108,10 @@ it('risk:regression on gate.slice-many the session asks the owner whether to mak
     for (const p of lacks(f.text, [
       '`gate.slice-many`',
       'more than three slices',
-      'Ask the owner as `./ask.md` says whether to make the ticket an epic',
+      'ask the owner as `./ask.md` says whether to make the ticket an epic',
       'the owner decides',
       '`gate.slice-large`',
-      'Read it; it stops nothing',
+      'read the split it shows; it stops nothing',
     ]))
       bad.push(f.label + ' lacks: ' + p);
   }
@@ -135,6 +128,34 @@ it('risk:regression the rendered plan stage stays within 5980 bytes and 120 line
       if (raw === '' || bytes > 5980) bad.push(`${runtime}: ${dir} plan stage is ${bytes} bytes`);
       if (raw.split('\n').length > 120) bad.push(`${runtime}: ${dir} plan stage is over 120 lines`);
     }
+  }
+  expect(bad).toEqual([]);
+});
+
+// Phase 10 plan 24 (10-ac-16, D-14, D-15; audit B #12, #13, #15, #32): the planner holds one section per mode, names the gate that refuses each plan rule in place of restating it, copies no
+// critic checklist and restates no convention; plan-slices.md keeps the main session's part (the two gate warnings), and the plan summary names no next stage file.
+it('risk:regression the planner names the gate of each plan rule and copies no critic checklist, and the slice and summary files keep only their own part (10-ac-16, D-14)', () => {
+  const bad: string[] = [];
+  const files = planners();
+  if (files.length === 0) bad.push('no planner is rendered');
+  for (const f of files) {
+    for (const p of lacks(f.text, ['## Mode plan', '## Mode revision', '## Mode direction', '## Mode discuss', 'Never restate `conventions.md` or the build and test commands']))
+      bad.push(f.label + ' lacks: ' + p);
+    const ids = f.text.match(/`gate\.(?:plan|task|slice|repo)-[a-z-]+`/g) ?? [];
+    if (new Set(ids).size < 12) bad.push(f.label + ' names ' + new Set(ids).size + ' gate ids, fewer than 12');
+    if (f.text.includes("Before you reply, run these checks of the critic's plan mode")) bad.push(f.label + ' still copies the critic checklist');
+    for (const p of lacks(f.text, [
+      'every added layer names the criterion or constraint that requires it, or you drop it',
+      'never cut validation at trust boundaries, data-loss handling, security, accessibility, or anything asked for',
+    ]))
+      bad.push(f.label + ' lost the ladder rule: ' + p);
+  }
+  for (const f of rendered('slices')) {
+    if (f.text.includes('estimate: code 300, test 600, docs 150')) bad.push(f.label + ' still holds the slice section example the planner and the gate own');
+    for (const p of lacks(f.text, ['`gate.slice-many`', '`gate.slice-large`'])) bad.push(f.label + ' lacks: ' + p);
+  }
+  for (const f of rendered('summary')) {
+    if (f.text.includes('./build.md')) bad.push(f.label + ' names the next stage file');
   }
   expect(bad).toEqual([]);
 });

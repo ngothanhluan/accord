@@ -59,12 +59,11 @@ it('risk:security the executor still never weakens a criterion test after showin
   }
 });
 
-it('risk:regression the executor runs the task\'s tests once more after its last commit, so the report task-done reads is newer, and its passing line names that run (10-ac-24, D-14)', () => {
+it('risk:regression the executor runs the task\'s tests once more after its last commit, so the report task-done reads is newer, and the failing line of a red-first task names its run (10-ac-24, D-14)', () => {
   for (const f of executors) {
     expect(
       lacks(flat(f.text), [
-        "After your last commit, run the task's tests once more, so the test report `accord task-done` reads is newer than that commit; your `passing:` line names that run",
-        'a red-first task has no passing run, so its `failing:` line names it',
+        "After your last commit, run the task's tests once more, so the test report `accord task-done` reads is newer than that commit; a red-first task has no passing run, so its `failing:` line names it",
       ]),
       f.path,
     ).toEqual([]);
@@ -137,23 +136,26 @@ it('risk:regression build-no-plan runs no test command of its own first and keep
   ).toEqual([]);
 });
 
-it('risk:regression build-waves and build-no-plan dispatch the agent the brief names at every dispatch, so a ui: true ticket gets the UI executor (10-ac-17)', () => {
+it('risk:regression build-waves and build-no-plan dispatch the executor as step 2 of build.md says at every dispatch, so a ui: true ticket gets the UI executor, and only build.md states the agent rule (10-ac-17, 10-ac-16)', () => {
+  // Phase 10 plan 24 (audit C #19): build.md is the one home of the dispatch sentence (the brief's `agent:` line, else `accord-executor`); the other two files point to it at each dispatch.
   const waves = eachFile(
     (dir) => stagePath('build', 'waves', dir),
     (text) => [
       ...lacks(text, [
-        "3. **Dispatch.** Dispatch a fresh executor for each task of the batch, the agent its brief's `agent:` line names as step 2 of `./build.md` says,",
-        "dispatch a fresh executor, the agent its brief's `agent:` line names, with the brief plus the conflict",
-        "Dispatch a fresh executor, the agent its brief's `agent:` line names, with it plus the blocked report",
+        '3. **Dispatch.** Dispatch a fresh executor for each task of the batch, as step 2 of `./build.md` says, with the path its `file:` line prints, only',
+        'dispatch a fresh executor as step 2 of `./build.md` says, with the brief plus the conflict',
+        'Dispatch a fresh executor as step 2 of `./build.md` says, with the brief plus the blocked report',
       ]),
       ...(text.includes('`accord-executor`') ? ['still names `accord-executor` at a dispatch'] : []),
+      ...(text.includes('`agent:` line') ? ['states the agent rule that build.md owns'] : []),
     ],
   );
   const noPlan = eachFile(
     (dir) => stagePath('build', 'no-plan', dir),
     (text) => [
-      ...lacks(text, ["dispatch one fresh executor, the agent its brief's `agent:` line names, with the path its `file:` line prints, only"]),
+      ...lacks(text, ['dispatch one fresh executor as step 2 of `./build.md` says, with the path its `file:` line prints, only']),
       ...(text.includes('`accord-executor`') ? ['still names `accord-executor` at a dispatch'] : []),
+      ...(text.includes('`agent:` line') ? ['states the agent rule that build.md owns'] : []),
     ],
   );
   expect([...waves, ...noPlan]).toEqual([]);

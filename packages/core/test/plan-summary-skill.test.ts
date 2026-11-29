@@ -47,7 +47,7 @@ it('risk:regression step 8 of the plan stage names plan-summary.md, and the rend
     for (const p of lacks(f.text, items)) bad.push(f.label + ' lacks item: ' + p);
     const at = items.map((i) => f.text.indexOf(i));
     if (at.some((n, i) => i > 0 && n <= at[i - 1])) bad.push(f.label + ' holds the six items out of order');
-    for (const p of lacks(f.text, ['the number of tasks', 'each slice', 'each kept short', 'Never paste a task, the ticket or `plan.md`', "only the plan stage's", '`./build.md`']))
+    for (const p of lacks(f.text, ['the number of tasks', 'each slice', 'each kept short', 'Never paste a task, the ticket or `plan.md`', 'no other stage shows one', 'what the owner has to say or do before the build starts']))
       bad.push(f.label + ' lacks: ' + p);
   }
   expect(bad).toEqual([]);

@@ -35,6 +35,7 @@
   { "item": "security: a lint rule is not argued around (audit B #43)", "file": "packages/core/skills/shared/prototype.md", "phrase": "and stop, rather than working around the rule" },
   { "item": "security: validation at trust boundaries is never cut (audit B #17)", "file": "packages/core/templates/ruleset.md", "phrase": "Never cut validation at" },
   { "item": "security: a criterion test is never weakened (audit C #37)", "file": "packages/core/agents/executor.md", "phrase": "you never weaken a criterion test after showing it fail" },
+  { "item": "security: the planner's ladder never cuts validation, data-loss handling, security or accessibility (audit B #17, T-10-44, plan 10-24)", "file": "packages/core/agents/planner.md", "phrase": "never cut validation at trust boundaries, data-loss handling, security, accessibility, or anything asked for" },
   { "item": "independent verification: the verifier distrusts summaries (audit C #38)", "file": "packages/core/agents/verifier.md", "phrase": "You distrust summaries" },
   { "item": "security: the security review floor (audit C #43)", "file": "packages/core/skills/accord/review-security.md", "phrase": "The security review is on the floor" },
   { "item": "security: lane S writes the Security line every round (audit D S14)", "file": "packages/core/skills/accord/lane-s.md", "phrase": "`Security: no pattern matched`" },

@@ -236,3 +236,29 @@ it('risk:regression review-lenses.md sends the ui lens to the agent its line nam
   }
   expect(bad).toEqual([]);
 });
+
+// Phase 10 plan 24 (10-ac-16, D-14, D-15; audit C #18, #19, #33): build.md is the one home of the dispatch sentence (the brief's `agent:` line) and keeps real headroom under its 6000 bytes; build-waves.md and
+// build-no-plan.md point to it; the executor's report drops `passing:` and `concerns:` (task-done reads the test report, `REPORT_CONTRACT` holds two lines) and keeps the run after the last commit.
+it('risk:regression build.md is the one home of the dispatch sentence with headroom, the other build files point to it, and the executor report drops passing: and concerns: (10-ac-16, D-14)', () => {
+  const bad: string[] = [];
+  for (const f of rendered('build', 'build.md')) {
+    if (bytes(f.raw) > 5700) bad.push(f.label + ' is ' + bytes(f.raw) + ' bytes, over 5700');
+    if (f.text.includes('predate the tag writer')) bad.push(f.label + ' still holds the tag writer line');
+  }
+  for (const file of ['build-waves.md', 'build-no-plan.md']) {
+    for (const f of rendered('build', file)) {
+      if (f.text.includes('`agent:` line')) bad.push(f.label + ' states the agent rule that build.md owns');
+      if (f.text.includes('`accord-executor`')) bad.push(f.label + ' names `accord-executor` at a dispatch');
+      if (!f.text.includes('as step 2 of `./build.md` says')) bad.push(f.label + ' does not point to step 2 of ./build.md for a dispatch');
+    }
+  }
+  const executors = agentsNamed('accord-executor');
+  if (executors.length === 0) bad.push('no accord-executor is rendered');
+  for (const f of executors) {
+    const report = f.raw.slice(f.raw.lastIndexOf('```', f.raw.lastIndexOf('```') - 1));
+    for (const key of ['passing:', 'concerns:']) if (report.includes(key) || f.text.includes('`' + key + '`')) bad.push(f.label + ' still carries ' + key);
+    for (const p of lacks(f.text, ['once more', 'a red-first task has no passing run, so its `failing:` line names it', 'you never weaken a criterion test after showing it fail', 'red reason:', 'self-review: missing:', 'places checked:']))
+      bad.push(f.label + ' lacks: ' + p);
+  }
+  expect(bad).toEqual([]);
+});

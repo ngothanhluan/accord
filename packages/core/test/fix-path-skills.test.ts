@@ -1,13 +1,14 @@
 // Phase 8.5 D-02, D-13, D-19 (8.5-ac-8): no skill assembles a fix brief by hand; every fix path names `accord brief <id> --fix`. Started in 08.5-04 with the review stage (the review fix, the
 // same-round re-dispatch with its failing output, the final review fix) and widened to every other fix path in 08.5-05. Asserted over the RENDERED skills of every runtime, whitespace runs read as one space.
 import { expect, it } from 'vitest';
-import { skillDirs, skillTargets } from '../src/index.js';
+import { agentTargets, skillDirs, skillTargets } from '../src/index.js';
 import type { AccordConfig } from '../src/index.js';
 import { stagePath } from './helpers/stage-files.js';
 
 const config = { accord: '0.1.0', profile: 'build', tracker: { adapter: 'none' }, design: { tokens: '' }, roles: ['ba', 'dev'], runtimes: ['claude', 'codex', 'cursor', 'copilot'] } as AccordConfig;
 const everyFile = new Map(skillTargets(config).map((f) => [f.path, f.text.replace(/\s+/g, ' ')]));
 
+const everyAgent = agentTargets(config);
 const BRIEF = 'accord brief <id> --fix';
 /** The text of `text` from `from` up to `to` (end when `to` is absent); empty when `from` is missing, so a missing anchor fails its test. */
 const between = (text: string, from: string, to?: string): string => {
@@ -152,6 +153,56 @@ it('risk:regression the review record names accord record for each round, answer
       if (record.includes(gone)) bad.push(`${path} still holds the grammar: ${gone}`);
     }
     if (record.includes('```')) bad.push(`${path} still holds a fenced grammar block`);
+  }
+  expect(bad).toEqual([]);
+});
+
+// Phase 10 plan 28 (10-ac-16, D-14; audit D D1 to D5, T-10-61): the debug skill leaves the debugging method to the debugger and says the main session never edits product code once; the fix still goes once through a fresh executor that starts with the failing test, and the debugger keeps its fix-once rule.
+it('risk:regression the debug skill leaves the method to the debugger, says the main session never edits code once and keeps the fix once through a fresh executor (10-ac-16, D-14, T-10-61)', () => {
+  const bad: string[] = [];
+  const agent = (everyAgent.find((f) => f.path === '.claude/agents/accord-debugger.md')?.text ?? '').replace(/\s+/g, ' ');
+  if (agent === '') bad.push('accord-debugger.md is not rendered');
+  for (const dir of skillDirs(config)) {
+    const skill = everyFile.get(`${dir}/accord-debug/SKILL.md`) ?? '';
+    const free = everyFile.get(`${dir}/accord-debug/debug-free.md`) ?? '';
+    if (skill === '' || free === '') {
+      bad.push(`${dir}/accord-debug is missing a file`);
+      continue;
+    }
+    for (const p of [
+      'No fix before a root cause.',
+      'The main session never edits product code: the fix goes through the executor path of the build stage of `/accord`.',
+      'The executor starts with that failing reproduction test, greps every caller of what it changes, and fixes the root cause once in shared code, never at each caller.',
+      'Dispatch a fresh `accord-executor` with the path its `file:` line prints.',
+      'After three failed fixes, stop: never a fourth.',
+      'Write the architectural question in `debug.md` and ask the owner, with what was tried.',
+      'Anything touching intent, a veto, an acceptance criterion, or a public interface stops the run and asks the owner.',
+    ]) {
+      if (!skill.includes(p)) bad.push(`${dir} debug SKILL.md lacks: ${p}`);
+    }
+    // the method is the debugger's (agents.test.ts pins it there), the other lines are the ruleset's or step 4's
+    for (const gone of ['one hypothesis is always that the test or measurement itself is wrong', 'the first test is the cheapest probe', '"It\'s probably X"', 'means the architecture is wrong', 'The main session orchestrates and never edits product code.']) {
+      if (skill.replace(/\s+/g, ' ').includes(gone)) bad.push(`${dir} debug SKILL.md still holds: ${gone}`);
+    }
+    // debug-free: the state file is made by `accord debug path` alone, said once; step 3 holds the no-commit rule
+    const freeFlat = free.replace(/\s+/g, ' ');
+    if (freeFlat.includes('never create or change the file by hand')) bad.push(`${dir} debug-free.md step 1 still says the state file is never made by hand: the Rules say it`);
+    if (freeFlat.includes('nothing is committed, and this route fixes nothing')) bad.push(`${dir} debug-free.md still says nothing is committed in its opening: step 3 says it`);
+    for (const p of ['fixes nothing', 'Only `accord debug path` creates it; never create, move or change it by hand.', 'commit nothing and write nothing in the repository']) {
+      if (!freeFlat.includes(p)) bad.push(`${dir} debug-free.md lacks: ${p}`);
+    }
+  }
+  for (const p of [
+    'One hypothesis is always that the test or measurement itself is wrong.',
+    'Run first the cheapest probe that separates the top two.',
+    'grep every caller of the code at fault: the root cause is fixed once, in the code every caller routes through.',
+    'never guess',
+    'You never edit product code, tests, the ticket, or the ledger, never propose a fix beyond the reproduction test, and never dispatch another agent.',
+  ]) {
+    if (!agent.toLowerCase().includes(p.toLowerCase())) bad.push(`the debugger lacks: ${p}`);
+  }
+  for (const gone of ['Read the error completely', 'Trace a bad value back', 'I do not understand X', 'Check what changed']) {
+    if (agent.includes(gone)) bad.push(`the debugger still holds: ${gone}`);
   }
   expect(bad).toEqual([]);
 });

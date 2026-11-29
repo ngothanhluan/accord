@@ -128,7 +128,7 @@ it('risk:security the critique loop names the mark slot as the one place a risk 
   expect(loop).not.toContain('The test is the word `risk`');
   holds(flat(skillFile(stagePath('approach', 'approval'))), [
     'A `record problem:` item in that part is a line of `approach-review.md` that accord cannot read, or a mark slot whose value does not parse: the owner cannot say yes until it is fixed (step 4).',
-    'The risks the view lists are the Must and Should approach findings still open, never a Nice, and the risk findings the owner dropped; the owner accepts them with the yes.',
+    'The risks the view lists are the Must and Should approach findings still open, never a Nice, and the risk findings the owner dropped and, on a ticket claimed before 0.4.1, every open risk-marked finding, a Nice included; the owner accepts them with the yes.',
     'A risk named only in prose is not read and does not block; an open Must or Should that names one is listed under the risks, and an open Nice is not listed.',
     "rewrite a mark accord cannot read in the exact form it was meant to have, keeping the kind it names (`risks: security` becomes `risk: security`), and never change a finding's severity, state or the risk it names.",
     'When you cannot tell what the mark was meant to say, ask the owner, or have the critic restate that one mark; do not guess.',

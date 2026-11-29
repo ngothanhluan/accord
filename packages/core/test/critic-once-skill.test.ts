@@ -170,7 +170,7 @@ it('risk:security the plan critique answers does not hold and accepted risk thro
         '`accord record mark <id> <round>.<n> <answer> --plan`: `unverified <reason>`, `does-not-hold <path>:<line>` or `accepted-risk <why>`',
         'never the last two for a finding marked `risk: data-loss` or `risk: security`',
         'When `accord record mark` refuses an answer with `refused: <answer> is read from accord <version>; <id> was claimed before it`, give the answer that refusal names: fix the finding, or mark it `unverified <reason>`',
-        'a finding it reports fixed stays `open` until a critic lists it after `fixed:`',
+        'A finding it reports fixed stays `open` until a critic lists it after `fixed:`',
       ]),
     ),
   ).toEqual([]);

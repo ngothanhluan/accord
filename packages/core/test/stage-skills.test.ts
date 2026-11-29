@@ -649,11 +649,11 @@ it('ac-1 the first plan critique is sized by the plan and a should only round re
     'every Must and Should that is `open` or `unverified`, never a Nice',
     'The planner fixes every one and replies by that label.',
     "each labelled `<round>.<n>` and listed with the owner's words it holds",
-    'A Nice goes to the ledger under `## Deferred`, marked `deferred`, and never to the planner.',
+    'A Nice goes to the ledger under `## Deferred`, marked `deferred`, and never to the planner',
     'The loop ends only on a round that reports no Must and no Should and leaves no Must or Should open or unverified',
     'and only when the last `accord gate plan <id>` passed',
     "A finding stays `open` or `unverified` until a critic lists it after `fixed:` or `withdrawn:`, or the owner drops it; the planner's word alone closes nothing.",
-    'mark that earlier finding `repeated as <this round>.<n>`',
+    'that earlier finding is marked `repeated as <this round>.<n>`',
     '`<m>` and `<s>` count the Musts and the Shoulds after the last `## Closed` line that are `open` or `unverified` once this round is recorded',
   ];
   expect(loopPhrases.filter((p) => !loop.includes(p))).toEqual([]);
@@ -1710,8 +1710,7 @@ it('risk:regression the record rules defer an ungrounded later finding with its 
   const reviewer = (role: string): string => (agentTargets(config).find((f) => f.path === `.claude/agents/accord-${role}.md`)?.text ?? '').replace(/\s+/g, ' ');
   const problems = [
     ...missing(stagePath('plan', 'critique'), [
-      '- plan <r>.<n>',
-      'failing case:',
+      'accord record mark <id> <round>.<n> deferred --failing-case <case> --plan',
       'risk:',
       'never deferred',
       'only the lines a finding needs',

@@ -293,7 +293,7 @@ describe('rule cover of the Phase 10 base (D-15)', () => {
   it('risk:regression a copy of the sources with one base rule line removed fails naming the file and the line, and an entry of each kind clears it only when its check holds (D-15)', () => {
     const removed = without(sample.file, sample.rule);
     expect(problems(removed).filter((p) => p.startsWith(`${sample.file}: ${sample.rule}: `))).toHaveLength(1);
-    const entry = (e: Partial<CoverEntry>): CoverFile => ({ base: cover.base, entries: [{ file: sample.file, rule: sample.rule, cover: 'retired', ...e }] });
+    const entry = (e: Partial<CoverEntry>): CoverFile => ({ base: cover.base, entries: [...cover.entries, { file: sample.file, rule: sample.rule, cover: 'retired', ...e }] });
     const other = 'packages/core/skills/accord/review.md';
     const quote = ruleLines(sources.find((s) => s.path === other)?.text ?? '')[0].text.slice(0, 40);
     // rule: a quoted part of the rule is among the named file's current rule lines
@@ -312,8 +312,8 @@ describe('rule cover of the Phase 10 base (D-15)', () => {
     expect(problems(removed, entry({ cover: 'must-stay', item: 'an item that is not there' }))).toHaveLength(1);
     // an unknown kind and an entry naming a line the base does not hold
     expect(problems(removed, entry({ cover: 'moved' }))).toHaveLength(1);
-    expect(problems(sources, { base: cover.base, entries: [{ file: sample.file, rule: 'a line that is not in the base', cover: 'retired', why: 'x', plan: 'y' }] })).toHaveLength(1);
-    expect(problems(sources, { base: 'main', entries: [] })).toEqual(['rule-cover.json: base is not a 40 character commit sha']);
+    expect(problems(sources, { base: cover.base, entries: [...cover.entries, { file: sample.file, rule: 'a line that is not in the base', cover: 'retired', why: 'x', plan: 'y' }] })).toHaveLength(1);
+    expect(problems(sources, { base: 'main', entries: cover.entries })).toEqual(['rule-cover.json: base is not a 40 character commit sha']);
   });
 
   it('risk:regression the cover case reads the base copy and never rule-lines.txt, so vitest -u cannot make a lost line pass (D-15)', () => {
@@ -321,6 +321,6 @@ describe('rule cover of the Phase 10 base (D-15)', () => {
     const removed = without(sample.file, sample.rule);
     expect(problems(removed).length).toBeGreaterThan(0);
     // a golden rewritten to the new sources would hide the loss; the base is never it
-    expect(coverProblems(ruleGolden(removed), removed, cover, readRepoFile, [])).toEqual([]);
+    expect(coverProblems(ruleGolden(removed), removed, { base: cover.base, entries: [] }, readRepoFile, [])).toEqual([]);
   });
 });

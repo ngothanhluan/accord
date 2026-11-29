@@ -82,7 +82,7 @@ it('risk:complex-branching the approach and build stages send an approve refusal
     for (const phrase of [
       'When `accord approve <id>` exits 1 naming `scout.md`',
       "the owner's yes still holds",
-      'as of the commit that last changed it, or on the working tree while the file has uncommitted changes',
+      // Phase 10 10-21 (D-15, audit A #30): "as of the commit that last changed it, or on the working tree while the file has uncommitted changes" is retired here: `accord approve` prints which of the two it checked (packages/cli/src/commands/scout.ts:280).
       "save it as step 4 says, all before the owner's yes",
       'accord scout check "<file>" --ticket <id> --save',
       "pushed with `accord worktree push <id>` before the owner's yes",

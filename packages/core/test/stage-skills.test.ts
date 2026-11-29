@@ -2038,7 +2038,8 @@ it('risk:regression the plan, verify and debug skills dispatch resume mode when 
         const resume = everyFile.get(resumePath) ?? '';
         if (!skill.includes('./resume.md')) bad.push(own + ' names no ./resume.md');
         if (resume === '') bad.push(resumePath + ' is not shipped');
-        for (const p of ['Unfinished:', 'resume mode', 'start the verifier over', 'resume the debugger', UNFINISHED_MARKER, 'accord-planner', 'accord-verifier', 'accord-debugger'])
+        // Phase 10 10-21 (D-15, audit A #31): the marker line is retired from this list: the three agent files hold it (agents.test.ts) and `accord anchor` prints the `Unfinished:` line the main session acts on (unfinished.test.ts)
+        for (const p of ['Unfinished:', 'resume mode', 'start the verifier over', 'resume the debugger', 'accord-planner', 'accord-verifier', 'accord-debugger'])
           if (resume !== '' && !resume.includes(p)) bad.push(resumePath + ' lacks: ' + p);
         if (resume.includes('./critique.md')) bad.push(resumePath + ' names ./critique.md');
         if (resume.includes('\\') || resume.includes('packages/')) bad.push(resumePath + ' holds a backslash or packages/');
@@ -2087,7 +2088,7 @@ it('risk:regression every skill text defines an open debug episode the way the c
   // the old wording ("its last `## ` heading is not `## Resolved`") is gone from every shipped skill file, so a `## Fixes` after `## Resolved` cannot read as open in one place and closed in another
   expect(files.filter((f) => f.path.endsWith('.md') && f.text.replace(/\s+/g, ' ').includes('last `## ` heading')).map((f) => f.path)).toEqual([]);
   for (const [path, text] of flat('/' + installedName('debug') + '/SKILL.md')) expect(text, path).toContain('no `## Resolved` heading follows its `## Episode <n>` heading');
-  for (const [path, text] of flat('/resume.md')) expect(text, path).toContain('no `## Resolved` heading follows its `## Episode <n>` heading');
+  // Phase 10 10-21 (D-15, audit A #31): resume.md no longer defines an open episode: `accord anchor` decides it (`debugOpen`, unfinished.test.ts) and prints the `Unfinished:` line; the debug skill keeps the definition above
   expect(flat(stagePath('continue')), 'continue is rendered').toHaveLength(1);
   for (const [path, text] of flat(stagePath('continue'))) expect(text, path).toContain('no `## Resolved` follows its last `## Episode`');
   for (const [path, text] of flat('/failure.md')) expect(text, path).toContain('no `## Resolved` follows the last `## Episode`');
@@ -2117,12 +2118,12 @@ it('risk:regression only the debug.md resume line diverts the debug stage; a pla
   }
 });
 
-it('risk:regression resume.md says where each writer puts the marker: after the frontmatter for plan and verification, under the last episode heading for debug (ST-LN-72 review round 2)', () => {
+// Phase 10 10-21 (D-15, audit A #31): the case "resume.md says where each writer puts the marker" is retired: the placement is each agent file's rule (agents.test.ts, `first line under the last `## Episode <n>` heading` and `remove the line as your last step`) and the CLI reads it (`unfinishedLine`, `unfinishedEpisode`, unfinished.test.ts), so the main session's resume file keeps only the action per `Unfinished:` line.
+it('risk:regression resume.md names no first-thing-each-writes wording and acts on the Unfinished line the anchor prints (10-ac-16, D-14)', () => {
   for (const [path, text] of flat('/resume.md')) {
     expect(text, path).not.toContain('first thing each writes');
-    expect(text, path).toContain('right after the frontmatter');
-    expect(text, path).toContain('outside a code fence');
-    expect(text, path).toContain('first line under the last `## Episode <n>` heading');
+    expect(text, path).toContain('`accord anchor` prints `Unfinished: <file>: <action>`');
+    expect(text, path).toContain('never finish the agent\'s parts yourself');
   }
 });
 

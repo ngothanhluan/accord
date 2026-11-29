@@ -666,6 +666,62 @@
       "cover": "rule",
       "where": "packages/core/skills/accord/SKILL.md",
       "text": "Show both outputs verbatim in a code block."
+    },
+    {
+      "file": "packages/core/skills/accord/epic-dependency.md",
+      "rule": "Follow this from step 4 of `./build.md`, or at the plan stage, when a story of an epic (its `parent:` names the epic) finds that it needs code another story of its epic builds, and its `depends_on` does not name that story. The work does not go on around the gap: stop the task and ask the owner as `./ask.md` says, and never stack this story on the other story's branch.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/epic-dependency.md",
+      "text": "stop the task and ask the owner as `./ask.md` says, and never stack this story on the other story's branch."
+    },
+    {
+      "file": "packages/core/skills/shared/resume.md",
+      "rule": "finished. `accord gate plan` and `accord gate done` refuse such a file, and",
+      "cover": "rule",
+      "where": "packages/core/skills/shared/resume.md",
+      "text": "`accord gate plan` and `accord gate done` refuse it"
+    },
+    {
+      "file": "packages/core/skills/shared/resume.md",
+      "rule": "`accord anchor` prints an `Unfinished:` line for it. Never commit it as",
+      "cover": "rule",
+      "where": "packages/core/skills/shared/resume.md",
+      "text": "`accord anchor` prints `Unfinished: <file>: <action>`"
+    },
+    {
+      "file": "packages/core/skills/shared/resume.md",
+      "rule": "finished, and never finish the agent's parts yourself.",
+      "cover": "rule",
+      "where": "packages/core/skills/shared/resume.md",
+      "text": "never finish the agent's parts yourself"
+    },
+    {
+      "file": "packages/core/skills/shared/resume.md",
+      "rule": "parallel round writes nothing, so it never leaves the line.",
+      "cover": "rule",
+      "where": "packages/core/agents/debugger.md",
+      "text": "you test only that hypothesis, write nothing"
+    },
+    {
+      "file": "packages/core/skills/shared/scout.md",
+      "rule": "1. **Check.** Write a new reply, verbatim, to a file outside the working tree. Below it add a `## New files` section, one `- <path>` line per file the change creates that you name, since the scout reports only files that exist. Run `accord scout check \"<file>\"` on that file, and use the lane numbers it prints when you propose a lane. Once the ticket exists, add `--ticket <id>`, for example at intent step 2 and approach step 5, so the search leaves out the ticket's own files and listed research records, as it does for the saved report; the lane scout runs before any id exists, so it has none.",
+      "cover": "rule",
+      "where": "packages/core/skills/shared/scout.md",
+      "text": "so the search leaves out the ticket's own files and listed research records"
+    },
+    {
+      "file": "packages/core/skills/shared/scout.md",
+      "rule": "3. **Skipped.** Write a line `skipped: <reason>` into `scout.md` only when no scout ran, or when the owner accepts a failing report, the reason then quoting the owner's words. Never write it to get past the check.",
+      "cover": "rule",
+      "where": "packages/core/skills/shared/scout.md",
+      "text": "Never write it to get past the check."
+    },
+    {
+      "file": "packages/core/skills/shared/similar.md",
+      "rule": "2. Run the creating command with `--title \"<title>\"`. It prints up to five `similar: <id> \"<title>\" (<status>)` lines, or `similar: none`, and the `title rule:` line. The title follows that line: the command refuses a title that breaks it and writes nothing, so reword the title as the line says and run the command again. With `similar: none` it has created the ticket: go on. With candidates it exits 2 and writes nothing.",
+      "cover": "rule",
+      "where": "packages/core/skills/shared/similar.md",
+      "text": "The command refuses a title that breaks that line and writes nothing"
     }
   ],
   "legacy": [

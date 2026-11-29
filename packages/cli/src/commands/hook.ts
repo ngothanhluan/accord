@@ -7,6 +7,7 @@ import type { AccordConfig } from '@accord-dev/accord-core';
 import pkg from '../../package.json' with { type: 'json' };
 import { currentBranch, loadFromFs, ticketOfBranch } from '../load/fs.js';
 import { checkoutOf, isOff, wakeFilePath, writeWakeFile } from '../load/gitdir.js';
+import { withClaimPins } from '../load/claim-facts.js';
 import { cliRuleset } from '../load/product.js';
 import { claudeEnv, processTable, sessionIn } from '../load/proc.js';
 import { pinMessage, versionOnDisk } from '../pin.js';
@@ -476,7 +477,8 @@ function preToolUse(ctx: CommandContext): number {
     const wantsUi = ctx.snapshot.tickets[id]?.frontmatter?.ui === true && ctx.snapshot.config?.ui?.build !== undefined;
     if (wantsUi && agent !== UI_EXECUTOR) return deny(`accord: ${id} is ui: true and ui.build is set: dispatch ${UI_EXECUTOR}, the agent accord brief names`);
     if (!wantsUi && agent === UI_EXECUTOR) return deny(`accord: ${id} is not a ui ticket with ui.build set: dispatch accord-executor`);
-    const reason = checkFixDispatch(ctx.snapshot, id, typeof model === 'string' ? model : undefined, debugOpenIn(ctx.root, id), agent);
+    // Release 0.24.0: the review budget and the judge are read from the ticket's claim pin, so the fix-round model check reads it too (a ticket claimed before 0.24.0 keeps its five rounds and this check)
+    const reason = checkFixDispatch(withClaimPins(ctx.root, ctx.snapshot, id), id, typeof model === 'string' ? model : undefined, debugOpenIn(ctx.root, id), agent);
     return reason === undefined ? allow() : deny(reason);
   } catch (e) {
     return allow(e instanceof Error ? e.message : String(e));

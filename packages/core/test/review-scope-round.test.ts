@@ -1,6 +1,7 @@
 // ST-LN-57 Task 6: `accord round` reads the round facts: a head git does not bind, the version cut-over and the added code line.
 import { expect, it } from 'vitest';
 import { RECORD_V2_FROM, nextRound, roundText } from '../src/index.js';
+import { pinned } from '../../../test/helpers/lane.js';
 import { H, commit, facts, scopeSnapshot, v2Review } from '../../../test/helpers/review-v2.js';
 
 const V1 = 'Round record: 1\n\n## Round 1\n\nNo findings\n';
@@ -38,7 +39,8 @@ it('risk:complex-branching accord round refuses a record git does not bind and a
   const atCutOver = nextRound(scopeSnapshot({ review: V1, facts: { pin: RECORD_V2_FROM, heads: [{ high: H(1) }], ranges: [] } }), 'T-1', 'review');
   expect(atCutOver.kind).toBe('refused');
   expect(atCutOver.reasons.join('\n')).toContain('Round record: 2');
-  const below = nextRound(scopeSnapshot({ review: V1, facts: { pin: '0.3.0', heads: [], ranges: [] } }), 'T-1', 'review');
+  // config pinned to 0.23.2: from 0.24.0 a lane M ticket gets three review rounds per slice, and this case is about the older cap of five
+  const below = nextRound(scopeSnapshot({ review: V1, config: pinned('0.23.2'), facts: { pin: '0.3.0', heads: [], ranges: [] } }), 'T-1', 'review');
   expect(below.kind).toBe('next');
   expect(below.round).toBe(2);
   expect(roundText(below)).toBe('Round: 2 of 5\nCycle: 1\nFix executor model: sonnet\n');

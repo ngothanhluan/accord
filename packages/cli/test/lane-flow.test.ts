@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { recordTaskDone, setFrontmatterKey } from '@accord-dev/accord-core';
 import { describe, expect, it } from 'vitest';
 import { approve, discussFiles, discussPath, gateReadyIn, P, PLAN, writeReport, type Files } from '../../../test/helpers/lane.js';
-import { cleanup, commitAll, commitMsg, gitRun, makeLaneRepo, run, writeFiles } from './helpers/repo.js';
+import { claimedUnder, cleanup, commitAll, commitMsg, gitRun, makeLaneRepo, run, writeFiles } from './helpers/repo.js';
 
 /** The orchestrator ran the suite after the last commit: task-done refuses a report older than HEAD, and the executor report task-done asks for from 0.6.0 (both tasks'). */
 function freshReport(repo: string): void {
@@ -46,6 +46,8 @@ function stageRepo(stage: 2 | 3 | 4): string {
     gitRun(repo, 'config', 'commit.gpgsign', 'false');
     // The ticket is worked on its own branch: gate done reads the branch diff from the default branch.
     commitMsg(repo, 'base');
+    // The walk is the plan and task rules of 0.23.2: release 0.24.0 asks a plan for its red-first task (gate.plan-red-first) and a lane M ticket for the red proof, which the shared PLAN fixture does not hold. The claim sits on the default branch, so its merge base is itself.
+    claimedUnder(repo, '0.23.2');
     gitRun(repo, 'switch', '-q', '-c', 't/T-1');
     // accord approve and accord gate ready, run in core on the repository's own files.
     const files: Files = {};
@@ -82,6 +84,8 @@ describe('lane ticket flow', () => {
     try {
       // The ticket is worked on its own branch: gate done reads the branch diff from the default branch.
       commitAll(repo, 'base');
+      // The plan rules of 0.23.2: 0.24.0 refuses a plan with no red-first task, which the shared PLAN does not hold. The claim sits on the default branch, so its merge base is itself.
+      claimedUnder(repo, '0.23.2');
       gitRun(repo, 'switch', '-q', '-c', 't/T-1');
       expect((await run(['gate', 'ready', 'T-1'], repo)).code).toBe(1);
       expect((await run(['approve', 'T-1'], repo)).code).toBe(0);

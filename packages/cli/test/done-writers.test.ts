@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { RULESET_FROM } from '@accord-dev/accord-core';
-import { cleanup, commitMsg, gitRun, makeEmptyRepo, run, writeFiles } from './helpers/repo.js';
+import { claimedUnder, cleanup, commitMsg, gitRun, makeEmptyRepo, run, writeFiles } from './helpers/repo.js';
 import { CONFIG, REPORT, building, discussFiles, done, junit, P, laneTicket, pinned } from '../../../test/helpers/lane.js';
 import type { Files } from '../../../test/helpers/lane.js';
 import { doneOnDefaultBranch } from '../src/load/done-on-default.js';
@@ -66,6 +66,9 @@ function repoWithDone(): string {
   for (const id of ['T-1', 'T-2']) files[PLAN_OF(id)] = staleHash(files[PLAN_OF(id)]).replace('abc1234', baseline);
   writeFiles(repo, files);
   commitMsg(repo, 'base: T-1 done, T-2 under way');
+  // Both tickets are claimed under 0.23.2: from 0.24.0 `gate plan` asks the plan for its red-first task, which the shared PLAN does not hold, and this file is about the writers.
+  for (const id of ['T-1', 'T-2']) claimedUnder(repo, '0.23.2', id);
+  commitMsg(repo, 'upgrade: accord', undefined, true);
   gitRun(repo, 'branch', '-M', 'main');
   gitRun(repo, 'switch', '-q', '-c', 'work');
   return repo;
@@ -135,6 +138,8 @@ it('risk:regression where no default ref can be read no ticket counts as done, s
   files[PLAN_OF('T-2')] = staleHash(files[PLAN_OF('T-2')]).replace('abc1234', baseline);
   writeFiles(repo, files);
   commitMsg(repo, 'no main, no origin');
+  claimedUnder(repo, '0.23.2', 'T-2'); // claimed under the release before the red-first plan rule, which the shared PLAN does not meet
+  commitMsg(repo, 'upgrade: accord', undefined, true);
   gitRun(repo, 'branch', '-M', 'side'); // a repository whose only branch is neither main nor master, with no origin
   const real = (await vi.importActual<typeof import('../src/load/done-on-default.js')>('../src/load/done-on-default.js')).doneOnDefaultBranch;
   expect(real(repo, 'T-2')).toBe(false);

@@ -80,7 +80,8 @@ export function commitAllAt(repo: string, when?: Date, message = 'fixture'): str
     '-c', 'user.email=fixture@example.invalid',
     '-c', 'user.name=fixture',
     '-c', 'commit.gpgsign=false',
-    'commit', '-q', '--no-verify', '-m', message,
+    // --allow-empty: at the running release a claim commit holds the working pin, so a fixture that commits nothing after it still gets its commit
+    'commit', '-q', '--allow-empty', '--no-verify', '-m', message,
   );
   return git('rev-parse', 'HEAD').trim();
 }
@@ -222,6 +223,17 @@ export function claimedUnder(repo: string, pin: string, id = 'T-1'): void {
   writeFiles(repo, { 'accord/config.yml': head.replace(/accord: "[^"]*"/, `accord: "${pin}"`) });
   commitMsg(repo, `claim: ${id}`, undefined, true); // allow-empty: at the running release the claim pin equals the working pin, so the config does not change
   writeFiles(repo, { 'accord/config.yml': head });
+}
+
+/**
+ * `makeLaneRepo` claimed under `pin` (0.23.2, the last release before Phase 10's rules): a test about the plan, task, review or hook rules that 0.24.0 changed for a ticket claimed at or after it
+ * (the red-first plan task and its proof, the review budget of three, the judge before a review fix, the one critique round) keeps the ticket on the older rules here. The claim sits on the default
+ * branch, so its merge base is itself and the pin it holds is the ticket's claim pin.
+ */
+export function makeLegacyLaneRepo(extra: Record<string, string> = {}, pin = '0.23.2'): string {
+  const repo = makeLaneRepo(extra);
+  claimedUnder(repo, pin);
+  return repo;
 }
 
 /** ST-LN-81: a lane M ticket the sandbox holds gets a skipped scout report, so its approve reaches the code under test. */

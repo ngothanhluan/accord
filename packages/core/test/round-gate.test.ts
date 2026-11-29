@@ -3,7 +3,9 @@
 import { expect, it } from 'vitest';
 import { gateDone, gatePlan, loadSnapshot, nextRound, roundText } from '../src/index.js';
 import type { GateResult } from '../src/index.js';
-import { CONFIG, LANE_S_BODY, P, building, done, laneTicket } from '../../../test/helpers/lane.js';
+import { building, done, LANE_S_BODY, laneTicket, P, pinned } from '../../../test/helpers/lane.js';
+// Release 0.24.0 changed the plan, task and review rules for a ticket claimed at or after it (red-first plan task, the red proof, the review budget): this file is about the rules of 0.23.2, the last release before it.
+const CONFIG = pinned('0.23.2');
 
 type Files = Record<string, string>;
 const HEAD = 'Round record: 1\n\n';

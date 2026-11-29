@@ -80,8 +80,10 @@ const shas = (text: string): string => text.replace(/\b[0-9a-f]{7,40}\b/g, '<sha
 // Phase 8.5 D-03, D-05 (08.5-06): the product blocks that follow `## Slop` (the ruleset, `## Epic`, `## Conventions`, `## Product files changed`) are left out too, first, because the slop
 // pattern below expects a `## ` heading right after its section and the ruleset's heading is `# accord rules`; review-package-conventions.test.ts proves the blocks themselves.
 // Phase 10 D-14 (10-ac-26): `## Rulings that name a file` follows `## Slop` and is left out as well; package-sections.test.ts proves it.
+// Phase 10 10-ac-7r (release 0.24.0): `## Tests changed since the red-first task` follows `## Interface signs` for a lane M ticket claimed at or after 0.24.0 and is left out as well; its own test file proves it.
 const withoutSecurity = (text: string): string =>
   text
+    .replace(/## Tests changed since the red-first task\n\n[^\n]*(?:\n[^\n#][^\n]*)*\n\n(?=## )/, '')
     .replace(/## Rulings that name a file\n\n[^\n]*(?:\n[^\n#][^\n]*)*\n\n(?=# accord rules)/, '')
     .replace(/# accord rules[\s\S]*?(?=## Stat\n)/, '')
     .replace(/## Security triggers\n\n[^\n]*(?:\n[^\n#][^\n]*)*\n\n(?=## )/, '')

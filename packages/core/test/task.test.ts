@@ -2,7 +2,9 @@
 import { describe, expect, it } from 'vitest';
 import { loadSnapshot, recordTaskDone, taskVerdict } from '../src/index.js';
 import { fnv1a64 } from '../src/gate/hash.js';
-import { CONFIG, junit, laneTicket, PLAN, REPORT } from '../../../test/helpers/lane.js';
+import { junit, laneTicket, pinned, PLAN, REPORT } from '../../../test/helpers/lane.js';
+// Release 0.24.0 changed the plan, task and review rules for a ticket claimed at or after it (red-first plan task, the red proof, the review budget): this file is about the rules of 0.23.2, the last release before it.
+const CONFIG = pinned('0.23.2');
 
 type Cases = Record<string, 'passed' | 'failed' | 'skipped'>;
 const CASES: Cases = { 'export#writes-csv': 'passed', 'export#escapes-commas': 'passed' };

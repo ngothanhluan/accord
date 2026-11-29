@@ -4,7 +4,7 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { commitMsg, gitRun, makeLaneRepo } from './repo.js';
-import { building, discussFiles, done, junit, laneTicket, LANE_BODY, LANE_S_BODY, P, REPORT } from '../../../../test/helpers/lane.js';
+import { building, CONFIG, discussFiles, done, junit, laneTicket, LANE_BODY, LANE_S_BODY, P, REPORT } from '../../../../test/helpers/lane.js';
 import type { Files } from '../../../../test/helpers/lane.js';
 
 /** The story in build, a child of the epic, with a claim branch of its own. */
@@ -72,6 +72,9 @@ export function narrowFixture(extra = 0, withReport = false): string {
   }
   // a lane M ticket needs its discuss record to pass Ready, so the fixture holds both verdicts
   Object.assign(files, discussFiles(STORY, 'C-1', 'C-2', 'U-1', 'F-1', 'W-1', 'U-2', 'Z-1', 'Y-1', 'Y-2', ORIGIN_ONLY, 'V-1'));
+  // The story's review record has four rounds and a fix round that tiers up. From 0.24.0 the review budget is three rounds and the model tiers up only past a raised budget, so the fixture raises it to five
+  // (strictness.rounds.review): the dispatch check of a hook in the story's worktree still has an answer to refuse with.
+  files['accord/config.yml'] = CONFIG + 'strictness:\n  rounds:\n    review: "5"\n';
   const repo = makeLaneRepo(files);
   gitRun(repo, 'config', 'user.email', 'an@example.com');
   gitRun(repo, 'config', 'user.name', 'fixture');

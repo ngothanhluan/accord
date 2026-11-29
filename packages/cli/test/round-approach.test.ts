@@ -2,7 +2,7 @@
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { APPROACH_CAP_FROM, pinBefore, pinOf } from '@accord-dev/accord-core';
-import { cleanup, commitMsg, makeLaneRepo, run, writeFiles } from './helpers/repo.js';
+import { cleanup, commitMsg, makeLegacyLaneRepo, run, writeFiles } from './helpers/repo.js';
 import { CONFIG, LANE_S_BODY, laneTicket } from '../../../test/helpers/lane.js';
 
 const rec = (...r: string[]) => 'Round record: 1\n\n' + r.join('');
@@ -12,7 +12,7 @@ const PLAN = join('accord', 'tickets', 'T-1', 'plan-review.md');
 const pinned = (v: string): string => CONFIG.replace(/accord: "[^"]*"/, `accord: "${v}"`);
 
 it('ac-4 accord round approach counts approach critique rounds with the plan cap and stop', async () => {
-  const repo = makeLaneRepo({ 'accord/tickets/S-1.md': laneTicket('S-1', { lane: 'S', body: LANE_S_BODY }) });
+  const repo = makeLegacyLaneRepo({ 'accord/tickets/S-1.md': laneTicket('S-1', { lane: 'S', body: LANE_S_BODY }) });
   try {
     // The five-round rules are what this case counts: the ticket is claimed under 0.4.0 (ST-LN-91 D-15), HEAD holds the running version's pin.
     writeFiles(repo, { 'accord/config.yml': pinned('0.4.0') });
@@ -61,7 +61,7 @@ it('ac-4 accord round approach counts approach critique rounds with the plan cap
 
 it('risk:complex-branching accord round --approach refuses a third round on real git from the cut-off (ST-LN-91 91d-ac-2)', async () => {
   // The claim commit holds the cut-off pin; HEAD holds CONFIG again, and both rounds are committed after it.
-  const repo = makeLaneRepo();
+  const repo = makeLegacyLaneRepo();
   try {
     writeFiles(repo, { 'accord/config.yml': pinned(APPROACH_CAP_FROM) });
     commitMsg(repo, 'claim: T-1');
@@ -84,7 +84,7 @@ it('risk:complex-branching accord round --approach refuses a third round on real
   }
 
   // A ticket with no claim commit and no approach record: its ticket-adding commit holds CONFIG, so the cap is the one CONFIG's pin gives.
-  const fresh = makeLaneRepo();
+  const fresh = makeLegacyLaneRepo();
   try {
     commitMsg(fresh, 'fixture');
     const n = pinBefore(APPROACH_CAP_FROM, pinOf(CONFIG)) ? 5 : 2;
@@ -96,7 +96,7 @@ it('risk:complex-branching accord round --approach refuses a third round on real
 
 it('risk:regression accord round --approach keeps five rounds for a ticket claimed under 0.4.0 (ST-LN-91 91d-ac-2)', async () => {
   // (a) claim commit under 0.4.0, both rounds after it under CONFIG: round 3 of 5, exactly as before.
-  const a = makeLaneRepo();
+  const a = makeLegacyLaneRepo();
   try {
     writeFiles(a, { 'accord/config.yml': pinned('0.4.0') });
     commitMsg(a, 'claim: T-1');
@@ -113,7 +113,7 @@ it('risk:regression accord round --approach keeps five rounds for a ticket claim
 
   // (b) claimed under 0.4.0, round 1 recorded after an upgrade to the cut-off pin (so the Phase 2 grounds rule asks round 2 for
   // grounds), round 2 after it, HEAD back on CONFIG: the ticket still keeps five rounds (D-15).
-  const b = makeLaneRepo();
+  const b = makeLegacyLaneRepo();
   try {
     writeFiles(b, { 'accord/config.yml': pinned('0.4.0') });
     commitMsg(b, 'claim: T-1');

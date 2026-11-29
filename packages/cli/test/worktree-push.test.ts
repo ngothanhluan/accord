@@ -3,17 +3,28 @@ import { readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { trailerReason } from '@accord-dev/accord-core';
-import { CONFIG, junit, PLAN, REPORT, writeReport } from '../../../test/helpers/lane.js';
+import { CONFIG, junit, pinned, PLAN, REPORT, writeReport } from '../../../test/helpers/lane.js';
 import { commitMsg, gitRun, mergeMsg, run, writeFiles } from './helpers/repo.js';
 import { nextLine } from '../src/commands/next-action.js';
 import { makeClone, type Clone } from './helpers/worktree.js';
 
 /** The claim worktree of ST-9, with the plan's file in place and the claim branch pushed. */
 function claimed(c: Clone): string {
+  // The claim is made under 0.23.2, as a ticket in flight at the upgrade: the default branch holds that pin when the branch is cut and the claim commit holds it, and the branch's next commit moves the
+  // pin to the running release. From 0.24.0 a ticket claimed at or after it is asked for a red-first plan task and its proof, which the shared PLAN does not hold.
+  writeFiles(c.root, { 'accord/config.yml': pinned('0.23.2') });
+  commitMsg(c.root, 'pin 0.23.2');
+  c.git('push', '-q', 'origin', 'main');
   c.git('worktree', 'add', '-q', '-b', 't/ST-9', c.sibling('ST-9'), 'origin/main');
   const wt = c.sibling('ST-9');
   writeFiles(wt, { 'src/export.ts': 'export const write = 1;\n' });
   commitMsg(wt, 'claim: ST-9');
+  writeFiles(wt, { 'accord/config.yml': CONFIG });
+  commitMsg(wt, 'upgrade: accord');
+  // the default branch is upgraded too, so a clone of it runs under the release being tested; the merge base of the claim branch stays at the pin of the claim
+  writeFiles(c.root, { 'accord/config.yml': CONFIG });
+  commitMsg(c.root, 'upgrade: accord');
+  c.git('push', '-q', 'origin', 'main');
   gitRun(wt, 'push', '-q', '-u', 'origin', 't/ST-9');
   return wt;
 }

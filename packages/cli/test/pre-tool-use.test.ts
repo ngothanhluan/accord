@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { building, P } from '../../../test/helpers/lane.js';
-import { cleanup, commitMsg, gitRun, makeLaneRepo, run, writeFiles } from './helpers/repo.js';
+import { cleanup, commitMsg, gitRun, makeLegacyLaneRepo, run, writeFiles } from './helpers/repo.js';
 
 const LEDGER = '## Rulings\n- task 1 done abc1234\n- task 2 done abc1234\n';
 const REVIEW =
@@ -16,7 +16,7 @@ const REVIEW =
 function build(extra: Record<string, string> = {}): string {
   const files: Record<string, string> = {};
   building(files, 'T-1');
-  const repo = makeLaneRepo({
+  const repo = makeLegacyLaneRepo({
     [P('T-1')]: files[P('T-1')],
     'accord/tickets/T-1/ledger.md': LEDGER,
     'accord/tickets/T-1/review.md': REVIEW,

@@ -2,7 +2,7 @@ import { existsSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { CONFIG, writeReport } from '../../../test/helpers/lane.js';
-import { cleanup, commitAll, gitRun, makeLaneRepo, run, writeFiles } from './helpers/repo.js';
+import { cleanup, commitAll, gitRun, makeLegacyLaneRepo, run, writeFiles } from './helpers/repo.js';
 
 const FORBID = CONFIG + 'commits:\n  trailers: forbid\n';
 const LEDGER = 'accord/tickets/T-1/ledger.md';
@@ -20,8 +20,8 @@ const fresh = (repo: string) => {
 };
 
 it('ac-3 task-done refuses a task whose commit carries a forbidden line when the repository forbids trailers', async () => {
-  const repo = makeLaneRepo({ 'accord/config.yml': FORBID });
-  const repo2 = makeLaneRepo();
+  const repo = makeLegacyLaneRepo({ 'accord/config.yml': FORBID });
+  const repo2 = makeLegacyLaneRepo();
   try {
     commitAll(repo);
     fresh(repo);

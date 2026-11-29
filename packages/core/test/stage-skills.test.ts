@@ -727,6 +727,8 @@ it('risk:regression record.md and lane S step 4 name the places-checked and re-r
     'refuse a fix',
     'from accord 0.6.0',
   ];
+  // Phase 10 10-19 (audit D S1): lane-s.md keys the deferral line, the refusal and the 0.6.0 cut-off on what `accord round` and `accord gate done` print, so only record.md states them
+  const cliKeyed = new Set(['`- review <r>.<n>[ cycle <k>]: <finding> — failing case: <case>`', 'refuse a fix', 'from accord 0.6.0']);
   for (const dir of skillDirs(all)) {
     for (const path of [stagePath('review', 'record', dir), besidePath('new', 'lane-s.md', dir)]) {
       const text = everyFile.get(path) ?? '';
@@ -735,7 +737,7 @@ it('risk:regression record.md and lane S step 4 name the places-checked and re-r
         continue;
       }
       const low = text.toLowerCase();
-      for (const p of marks) if (!low.includes(p.toLowerCase())) bad.push(path + ' lacks: ' + p);
+      for (const p of marks) if (!(path.endsWith('/lane-s.md') && cliKeyed.has(p)) && !low.includes(p.toLowerCase())) bad.push(path + ' lacks: ' + p);
     }
     const rec = everyFile.get(stagePath('review', 'record', dir)) ?? '';
     if (!rec.includes('`places checked: <n>:')) bad.push(stagePath('review', 'record', dir) + ' lacks the places checked: line it copies from');
@@ -1803,7 +1805,7 @@ it('risk:data-loss a listed research record the branch adds counts as the ticket
       const checks: [string, string[]][] = [
         [besidePath('new', 'lane.md', dir), own],
         [besidePath('intent', 'lane.md', dir), own],
-        [besidePath('new', 'lane-s.md', dir), own],
+        // Phase 10 10-19 (audit D S6): lane-s.md no longer repeats the sentence; lane.md holds it and `accord gate done` counts the record as the ticket's own file
         [stagePath('intent', 'research', dir), ['`.md` record under `accord/research/` that the ticket lists', "one of the ticket's own files", 'already holds does not count']],
       ];
       for (const [p, needles] of checks) {

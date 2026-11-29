@@ -40,7 +40,8 @@ it('risk:complex-branching accord on real git answers as before for a ticket at 
   // The ticket's whole history under 0.4.0; HEAD restores CONFIG, so the CLI's own pin check passes at the running version.
   const old = await atApproach('0.4.0', '0.4.0', [R1, R2, R3]);
   // The same ticket with every commit at CONFIG: the findings of gate plan, which no Phase 3 rule has changed yet, are the same.
-  const same = await atApproach(CONFIG.match(/accord: "([^"]*)"/)![1], CONFIG.match(/accord: "([^"]*)"/)![1], [R1, R2, R3]);
+  // Release 0.24.0 added the red-first plan rule for tickets claimed at or after it, so the control is claimed under 0.23.2, the last release whose plan rules no Phase 3 rule has changed since.
+  const same = await atApproach('0.23.2', '0.23.2', [R1, R2, R3]);
   try {
     const ready = await run(['gate', 'ready', 'T-1', '--json'], old);
     expect(discuss(JSON.parse(ready.out).findings as Found[])).toEqual([]);

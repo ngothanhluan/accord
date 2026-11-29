@@ -1,0 +1,6 @@
+# Ledger: BUG-LN-27
+
+## Rulings
+- Ruling: the ticket stays lane M although the scout check found no lift condition and only the ticket's own files changed — the owner's instruction for this run is "Work the ticket through every lane M stage (intent, approach, plan, build, review, verify)", which answers the lane S proposal of intent.md's Lane S rule — the cost if wrong is a heavier flow than lane S for a two-task fix
+- Ruling: the scout report is saved with a `skipped:` line after the corrected reply still failed accord scout check on three ambiguous bare-name citations (gate.ts, record.ts, show.ts) — scout.md step 2 asks the owner whether to accept it, and the run's instruction takes the recommended yes; the report body is kept below the line for the planner — the cost if wrong is that a later agent trusts a citation that resolves to the wrong one of two same-named files
+- Ruling: no interview question was asked — from ruleset 0.24.0 the parts, smallest version and expected size are assumptions in the write-back, and the scout's facts answer what the code holds (where the cap is computed, which pin each command reads, the cap values 5 and 3, the team override); nothing left open changes the Intent, a criterion or a Veto — the cost if wrong is a criterion the owner reads differently, caught at the approach yes

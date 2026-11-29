@@ -29,6 +29,11 @@ ruleset: "0.24.0"
 
 ## Intent
 <!-- At most five lines: why, for whom, how success is measured, and what this does not do. -->
+Why: `accord show --json` and the `currentDetail` of `accord dashboard --json`, which the flightdeck pane draws as `review r<round>/<cap>`, take the review round cap from the working tree's pin, while `accord round`, `gate` and the fix-round hook take it from the ticket's claim pin; after an upgrade to 0.24.0 a lane M ticket claimed earlier shows a cap of 3 while accord enforces 5.
+For whom: anyone who watches a ticket's review in the pane or the dashboard, mostly right after a release changes the cap rules.
+Success: for every lane M ticket, the `review.cap` that `show --json` and `dashboard --json` print equals the cap `accord round` enforces for it, team `strictness.rounds.review` included.
+Not done here: no new output field, no approach or plan cap shown, no change to the cap rules or to `accord round`; tickets with no claim commit keep today's fallback.
+Expected size: 2 tasks
 
 ## Acceptance criteria
 <!-- One fenced gherkin block; every scenario tagged @ac-n with a unique n; 2 to 5 scenarios.
@@ -37,10 +42,24 @@ A scenario that is not @ui also carries one @test:<id> tag naming the one test t
 Feature: BUG-LN-27
 
   @ac-1
-  Scenario: <observable outcome>
-    Given ...
-    When ...
-    Then ...
+  Scenario: show prints the cap of the ticket's claim pin
+    Given a lane M ticket whose claim commit holds accord pin 0.23.2 in accord/config.yml
+    And the working tree's accord/config.yml pins 0.24.0 and sets no strictness.rounds.review
+    When `accord show <id> --json` runs
+    Then its review.cap is 5, the cap `accord round <id>` enforces for that ticket
+
+  @ac-2
+  Scenario: the dashboard's current ticket prints the cap of its claim pin
+    Given the ticket of ac-1 is the ticket the checkout's branch claims
+    When `accord dashboard --json` runs in that checkout
+    Then its currentDetail.review.cap is 5
+
+  @ac-3
+  Scenario: a ticket claimed under the new rules and a team cap keep their caps
+    Given a lane M ticket whose claim commit and working tree both pin 0.24.0
+    When `accord show <id> --json` runs
+    Then its review.cap is 3
+    And with strictness.rounds.review set to "4" in the working tree it is 4 for this ticket and for the ticket of ac-1
 ```
 
 ## Vetoes

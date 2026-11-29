@@ -144,7 +144,7 @@ it('risk:regression verify-ci.md holds the two accord ci calls and keeps the acc
     if (files.length === 0) bad.push(runtime + ': ' + stagePath('verify', 'ci') + ' is missing');
     for (const f of files) {
       const text = flat(f.text);
-      const calls = text.match(/`accord ci <id>[^`]*`/g) ?? [];
+      const calls: string[] = text.match(/`accord ci <id>[^`]*`/g) ?? [];
       if (!calls.includes('`accord ci <id> --commit <sha>`')) bad.push(f.path + ' lacks the wait call');
       if (!calls.includes('`accord ci <id> --required`')) bad.push(f.path + ' lacks the required-check call');
       for (const c of calls) if (!['`accord ci <id> --commit <sha>`', '`accord ci <id> --required`', '`accord ci <id>`'].includes(c)) bad.push(f.path + ' holds a third call ' + c);

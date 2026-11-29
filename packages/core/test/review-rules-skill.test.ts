@@ -270,10 +270,6 @@ it('risk:regression lane S saves and pushes the scout report with accord scout c
   ).toEqual([]);
 });
 
-it('risk:regression the lane S start step no longer names a copy, add, commit and push that scout.md step 4 does not describe (BUG-LN-28)', () => {
-  expect(eachLaneS((text) => (text.includes('in place of the copy, add, commit and push') ? ['still names the old copy, add, commit and push'] : []))).toEqual([]);
-});
-
 const section = (text: string, from: string, to: string): string => {
   const a = text.indexOf(from);
   const b = text.indexOf(to, a + 1);

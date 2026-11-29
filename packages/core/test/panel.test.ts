@@ -1170,6 +1170,25 @@ it('risk:regression the ticket tab draws the review rounds the criteria and the 
   expect(rest).not.toContain('commit number 8');
 });
 
+// Phase 10 999.60, 10-ac-15: one lens line per lens under each round, `<lens> <open>/<fixed>/<dropped>`, and the judge's dropped count beside open and fixed; a summary from an older CLI is drawn as before.
+it('risk:regression the ticket tab draws a lens line per lens under its round and the dropped count, and an older summary as before (999.60, 10-ac-15)', async () => {
+  const counts = (open: number, fixed: number, dropped: number): Record<string, number> => ({ open, fixed, deferred: 0, dropped });
+  const lensed = reviewOf({
+    round: 1,
+    verdict: undefined,
+    rounds: [{ n: 1, findings: { Must: counts(0, 0, 0), Should: counts(2, 1, 1), Nice: counts(0, 0, 0) }, lenses: { quality: counts(1, 1, 0), security: counts(0, 0, 1), '(none)': counts(1, 0, 0) } }],
+  });
+  const h = await paneWith({ stage: 'review', review: lensed });
+  const t = h.texts();
+  const at = t.indexOf('r1/5');
+  expect(t.slice(at, at + 5)).toEqual(['r1/5', 'Should 2 open 1 fixed 1 dropped', 'quality 1/1/0', 'security 0/0/1', '(none) 1/0/0']);
+  // each lens line is one truncating row, so it never passes the width of the pane
+  expect(h.cell('quality 1/1/0').text.wrap).toBe('truncate');
+  const older = await paneWith({ stage: 'review', review: reviewOf() });
+  expect(kids(older.row('r1/5'))).toEqual(['r1/5', 'Must 1 open 2 fixed', 'Should 1 deferred']);
+  expect(older.texts().some((x: string) => /^\S+ \d+\/\d+\/\d+$/.test(x))).toBe(false);
+});
+
 // Phase 08.7 D-04: the rows are built from the JSON alone, nothing is counted in the view.
 it('risk:parsing review rows criteria rows and log rows are built from the json alone (D-04)', async () => {
   const { reviewRows, criteriaRows, ago, logRows, failureOf, LOG_SHOWN } = await loadView();

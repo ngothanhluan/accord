@@ -5,7 +5,7 @@ import { CONFIG } from '../../../test/helpers/lane.js';
 import { scopeSnapshot, v2Review } from '../../../test/helpers/review-v2.js';
 
 const FIXED = 'Must 1 [patch]: the writer drops the header — src/a.ts:3 — fixed in abc1234 — checked: src/a.ts:3 — addressed: src/a.ts:5';
-const tally = (open: number, fixed: number, deferred: number) => ({ open, fixed, deferred });
+const tally = (open: number, fixed: number, deferred: number, dropped = 0) => ({ open, fixed, deferred, dropped });
 const empty = { Must: tally(0, 0, 0), Should: tally(0, 0, 0), Nice: tally(0, 0, 0) };
 
 // Phase 08.7 D-02 D-04: one round of each state and severity, the final mark, and the cap read through the one seam.
@@ -29,8 +29,8 @@ it('risk:parsing review summary counts each round\'s findings by severity and st
     round: 2,
     cap: capRulesOf(snap, 'T-1', 'review').cap,
     rounds: [
-      { n: 1, findings: { Must: tally(1, 1, 0), Should: tally(0, 0, 1), Nice: tally(1, 0, 0) } },
-      { n: 2, final: true, findings: empty },
+      { n: 1, findings: { Must: tally(1, 1, 0), Should: tally(0, 0, 1), Nice: tally(1, 0, 0) }, lenses: { '(none)': tally(2, 1, 1) } },
+      { n: 2, final: true, findings: empty, lenses: {} },
     ],
   });
   const capped = scopeSnapshot({ review, config: CONFIG + 'strictness:\n  rounds:\n    review: "3"\n' });
@@ -58,7 +58,7 @@ it('risk:complex-branching review summary is absent without a review record and 
 // Phase 08.7 D-04: a version 1 record writes no state, so its findings count open; the security mark of a round is copied only when the round holds one.
 it('risk:regression review summary counts a finding with no state as open and keeps the security mark of each round (D-04)', () => {
   const v1 = scopeSnapshot({ review: 'Round record: 1\n\n## Round 1\n\nMust 1: the writer drops the header\nShould 2: the cell is not quoted\n' });
-  expect(reviewSummary(v1, 'T-1')?.rounds).toEqual([{ n: 1, findings: { Must: tally(1, 0, 0), Should: tally(1, 0, 0), Nice: tally(0, 0, 0) } }]);
+  expect(reviewSummary(v1, 'T-1')?.rounds).toEqual([{ n: 1, findings: { Must: tally(1, 0, 0), Should: tally(1, 0, 0), Nice: tally(0, 0, 0) }, lenses: { '(none)': tally(2, 0, 0) } }]);
 
   const marks = scopeSnapshot({
     review: v2Review([[{ lines: ['Security: lens security ran'] }, { lines: ['Security: no pattern matched'] }, { lines: [] }]]),

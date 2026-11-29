@@ -7,7 +7,9 @@ kind: reference
 A lane R ticket holds a question, a timebox and a token budget, and ends in a research record under `accord/research/`
 that the owner reads and decides on. It is worked from its own lane R ticket, in that ticket's worktree, never in the
 main checkout. It has no approach, plan, critic, code review or verification, and its branch changes nothing outside
-`accord/`.
+`accord/`. Done when the record has merged, as step 6 says.
+
+Read before you start: `./ask.md`, `./worktree.md` and `./finish.md`.
 
 ## Start
 
@@ -17,8 +19,7 @@ main checkout. It has no approach, plan, critic, code review or verification, an
   and `git -C "<path>" push -u origin <branch>`. After `enter:`, go on at step 2 in that worktree; after `stop:`, the
   session opened there finds the question in the ticket.
 - Pick up: run `accord worktree open <id>` and follow `./worktree.md`.
-- Continue: `accord anchor` prints `Lane: R` and the stage. Resume at step 1 for `intent`, step 3 for `research`, and
-  step 6 for `done`.
+- Continue: `accord anchor` prints `Lane: R`, the stage and what comes next; resume there.
 
 ## Steps
 

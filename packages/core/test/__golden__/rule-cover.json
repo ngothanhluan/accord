@@ -393,6 +393,146 @@
       "cover": "rule",
       "where": "packages/core/skills/accord/worktree.md",
       "text": "reviews and queues, and is refused only what would touch another ticket"
+    },
+    {
+      "file": "packages/core/skills/accord/lane.md",
+      "rule": "1. For every new request, however small it looks, first dispatch `accord-scout` with the request's text and ask for facts only, each with its `path:line`: the existing files the change is expected to touch; which of them an entry under `sensitive:` in `accord/config.yml` matches, with that entry's `path:line`, an entry ending in `/` matching every path below that folder; and the code locations a different reading of the request would change, or \"not found\" and where it looked. The scout reports facts and never judges the reading. It reports only the files that exist; you add the new files the change creates. Check and save its reply as `./scout.md` says. Dispatch only the scout at this step, and never the researcher, even when the request names an outside library, API or version: that is looked up once per library at the discuss step of the intent stage, after the ticket exists.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/lane.md",
+      "text": "dispatch `accord-scout` with the request's text and ask for facts only"
+    },
+    {
+      "file": "packages/core/skills/accord/new-epic.md",
+      "rule": "3. Propose the split: two to ten stories. Each has a title in business language, one to five lines of Intent, the earlier stories it waits for (its `depends_on`), and the files and folders it is likely to touch (its `touches`, a folder ends in `/`), taken from the checked reply and the new files. Stories that touch the same file, or where one story's folder holds the other's file or folder, wait for each other with `after`: the later story lists the earlier one, directly or through another story; the command refuses the split when they do not. When most of the code the epic needs does not exist yet, story 1 is a foundation story that fixes the interfaces (the types, signatures, data shapes and file layout the others use) and every other story waits for it.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/new-epic.md",
+      "text": "Stories that touch the same path wait for each other with `after`"
+    },
+    {
+      "file": "packages/core/skills/accord/new-epic.md",
+      "rule": "7. Only on an explicit yes to the split shown in step 6, run `accord new ticket --type epic --lane L --split <file> --queue` as `./similar.md` says: it prints the similar tickets of the epic and of every story and writes nothing until you judge them; run it again with `--related <id>` or `--related none`. On any other exit 2, show the message and stop: nothing was written or pushed. On exit 0 it has pushed one commit holding the epic, with its Decisions numbered and its `## Approach` listing the stories in order with what each waits for and touches, and every story to one backlog branch, and printed the `branch:`, `base:`, `title:` and `merge:` lines and the ticket paths.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/new-epic.md",
+      "text": "Only on an explicit yes to the split shown in step 6, run `accord new ticket --type epic --lane L --split <file> --queue`"
+    },
+    {
+      "file": "packages/core/skills/accord/new-epic.md",
+      "rule": "8. Run `accord pr <the epic's id>`, which reads the epic from the backlog branch: on exit 2 show its message and stop. Write each section a `remaining:` line names into the body file it printed, from the epic's Intent and the split, and nothing more. Open the pull request when `gh` is available with `gh pr create --head <branch> --base <base> --title \"<title>\" --body-file \"<body-file>\"`, using the `title:` and `body-file:` lines of `accord pr`, not those of step 7; otherwise show the `branch:` line and ask the owner to open it with that title and body. Read the `merge:` line as `/accord queue <idea>` does: `merge: at-once` merges it with `gh pr merge <branch>` and the strategy of `git.merge`; `merge: owner` says the pull request waits for a person.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/new-epic.md",
+      "text": "Run `accord pr <the epic's id>`, which reads the epic from the backlog branch"
+    },
+    {
+      "file": "packages/core/skills/accord/new-epic.md",
+      "rule": "- Run the command only after the explicit yes to the split shown in step 6; a changed split needs a new yes.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/new-epic.md",
+      "text": "A changed split needs a new yes."
+    },
+    {
+      "file": "packages/core/skills/accord/new.md",
+      "rule": "When `accord new ticket` refuses because the branch template needs a change word, propose the word that fits the request from the ones it names, as one question per `./ask.md`, then run it again with `--change <word>`.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/new.md",
+      "text": "propose the word that fits the request from the ones it names"
+    },
+    {
+      "file": "packages/core/skills/accord/new.md",
+      "rule": "- Anything touching intent, a veto, an acceptance criterion, or a public interface stops the run and asks the owner. Every other decision on a ticket is a Ruling in `accord/tickets/<id>/ledger.md` under `## Rulings`. Read `./ask.md` before any question to the owner.",
+      "cover": "rule",
+      "where": "packages/core/templates/ruleset.md",
+      "text": "a public interface stops the work until the owner answers"
+    },
+    {
+      "file": "packages/core/skills/accord/new.md",
+      "rule": "- Never dispatch the researcher from this skill, at the lane step or on any lane's route: an outside library, API or version the request names is looked up once per library at the discuss step of `./intent.md`, after the ticket exists.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/intent-discuss.md",
+      "text": "The researcher never runs at any other step."
+    },
+    {
+      "file": "packages/core/skills/accord/continue.md",
+      "rule": "Continue applies only when the whole text after it is exactly one",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/SKILL.md",
+      "text": "applies only when the whole text after it is exactly one ticket id"
+    },
+    {
+      "file": "packages/core/skills/accord/continue.md",
+      "rule": "says so, offers in plain words to pick it up, with no command for the owner to type, and never claims it",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/continue.md",
+      "text": "says so, offers in plain words to pick it up, with no command for the owner to type, and never claims it"
+    },
+    {
+      "file": "packages/core/skills/accord/continue.md",
+      "rule": "- Anything touching intent, a veto, an acceptance criterion, or a public interface stops the run and asks the owner. Every other decision on a ticket is a Ruling in `accord/tickets/<id>/ledger.md` under `## Rulings`. Read `./ask.md` before any question to the owner.",
+      "cover": "rule",
+      "where": "packages/core/templates/ruleset.md",
+      "text": "a public interface stops the work until the owner answers"
+    },
+    {
+      "file": "packages/core/skills/accord/pickup.md",
+      "rule": "Pick up applies only when the whole text after it is exactly one",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/SKILL.md",
+      "text": "applies only when the whole text after it is exactly one ticket id"
+    },
+    {
+      "file": "packages/core/skills/accord/pickup.md",
+      "rule": "`./worktree.md`; it says when to push it (the pushed branch is the claim). When it refuses because the branch template needs a change word, propose the word that fits the ticket from the ones it names, as one question per `./ask.md`, then run `accord worktree open <id> --change <word>`.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/pickup.md",
+      "text": "propose the word that fits the ticket from the ones it names"
+    },
+    {
+      "file": "packages/core/skills/accord/pickup.md",
+      "rule": "- Anything touching intent, a veto, an acceptance criterion, or a public interface stops the run and asks the owner. Every other decision on a ticket is a Ruling in `accord/tickets/<id>/ledger.md` under `## Rulings`. Read `./ask.md` before any question to the owner.",
+      "cover": "rule",
+      "where": "packages/core/templates/ruleset.md",
+      "text": "a public interface stops the work until the owner answers"
+    },
+    {
+      "file": "packages/core/skills/accord/queue.md",
+      "rule": "`/accord` follows this file on `/accord queue <idea>` and on the queue route of `./route.md`; it notes an idea as a draft ticket for later. It never starts the work and never touches this session's branch or working tree, so it runs in a session that works a ticket as well as in the main checkout; it does not run the session check. With no argument, ask the owner for the idea in one question and write nothing.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/queue.md",
+      "text": "It never starts the work and never touches this session's branch or working tree"
+    },
+    {
+      "file": "packages/core/skills/accord/queue.md",
+      "rule": "1. Turn the idea into a short title in business language and one to four one-line notes. Write them in English, keeping the owner's own words where they are English; the owner may chat in another language, and tickets are English. Never add a point the owner did not make.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/queue.md",
+      "text": "Write them in English, keeping the owner's own words where they are English"
+    },
+    {
+      "file": "packages/core/skills/accord/queue.md",
+      "rule": "- Anything touching intent, a veto, an acceptance criterion, or a public interface stops the run and asks the owner; a queued draft carries only what the owner said. Read `./ask.md` before any question to the owner.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/queue.md",
+      "text": "A queued draft carries only what the owner said"
+    },
+    {
+      "file": "packages/core/skills/accord/queue.md",
+      "rule": "3. On exit 2 with `similar:` lines, judge them as `./similar.md` says; on any other exit 2, show the message and stop: nothing was written or pushed. The one exception is a message that says you are not registered: follow `./ids.md`, then run the command again. On exit 0 it has pushed one commit to a backlog branch cut from origin's default branch, holding the draft and, when that branch did not list you under `people`, your entry there, and printed the `branch:`, `base:`, `title:` and `merge:` lines, then a `people:` line when it committed your entry; do what that line says.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/queue.md",
+      "text": "On exit 2 with `similar:` lines, judge them as `./similar.md` says"
+    },
+    {
+      "file": "packages/core/skills/accord/lane-s.md",
+      "rule": "2. **Change.** Make the change in this worktree. For a bug, first write a test that reproduces it and see it fail, then fix it. A test you add carries `risk:<kind>` in its name. A file outside `## Scope` that the change only rewords, in at most 3 lines, neither new nor deleted, needs the line `Wording-only: <path> — <reason>` under `## Rulings` in `accord/tickets/<id>/ledger.md` before the review. A `.md` record under `accord/research/` that the ticket lists under `research:` and this branch adds is the ticket's own file and needs no `## Scope` line. Any other file beyond `## Scope`, a listed sensitive area, or a sign of a new interface lifts the ticket to lane M. At build and review `accord anchor` prints the team's conventions under `## Conventions`; follow every line of it in every file and commit you write, and treat a line it shows as withheld as unknown, never guessed.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/lane-s.md",
+      "text": "For a bug, first write a test that reproduces it and see it fail"
+    },
+    {
+      "file": "packages/core/skills/shared/pr-wait.md",
+      "rule": "On a sliced ticket this file runs at the last slice, as `./slices.md` says: the command follows the lowest slice pull request still open and ends `merged` only when the last slice has merged.",
+      "cover": "rule",
+      "where": "packages/core/skills/shared/pr-wait.md",
+      "text": "On a sliced ticket this file runs at the last slice, as `./slices.md` says"
     }
   ],
   "legacy": [
@@ -411,6 +551,23 @@
       "where": "packages/core/skills/accord/SKILL.md",
       "quote": "A ticket without `lane:` follows the 0.1.0 contract",
       "plan": "10-18"
+    },
+    {
+      "file": "packages/core/skills/accord/lane-s.md",
+      "text": "has seen never ships. From accord 0.6.0 a fix gets a re-review round: give its reviewer the fixed findings it re-checks and ask for one line each, `<r>.<n>: ADDRESSED <path>:<line>` or `<r>.<n>: NOT ADDRESSED <path>:<line>`. Record each fix with `accord record mark <id> <r>.<n> fixed <sha> --checked \"<path>[:<line>], …\"`, the places you checked yourself, and, from that answer, `accord record mark <id> <r>.<n> addressed <path>:<line>` or `not-addressed <path>:<line>`, which write `checked: <path>[:<line>], …` and `addressed: <path>:<line>` or `not addressed: <path>:<line>` on the finding: `fixed in <sha>` records the fix only, and a finding closes on its `addressed:` answer. The re-review is the next round not headed `(added code round 1)` (that round is not asked for the answer), or, for the last round before a `## Return from verify` line, the round 1 after it. A NOT ADDRESSED finding is written open again: in a round up to its re-review, `carried from <r>.<n>`; across a `## Return from verify`, in that round 1, in the same file, at least as severe, not carried. A Must or Should the re-review reports outside your fix diff (in a file that fix did not change, an added-code round in between not counting, or located `none`; not a carried finding, nor one in an `(added code round 1)` round) is written `deferred` with the line `- review <r>.<n>[ cycle <k>]: <finding> — failing case: <case>` under `## Deferred` and starts no round; a `risk:` finding is never deferred. `accord round` and `accord gate done` refuse a fix with no `checked:` mark, one with no answer once its re-review exists or a NOT ADDRESSED finding not written again, and an outside-diff finding left open; a record begun before 0.6.0 keeps its rules. There is no final reviewer and no model tier-up. At most five rounds, counted from the",
+      "cover": "cli",
+      "where": "packages/core/src/round/next.ts:876",
+      "quote": "Re-review: ${answer.reReview.join(', ')}: a round not headed (added code round 1) re-checks these fixes and answers each",
+      "test": "packages/core/test/fix-places.test.ts:107",
+      "plan": "10-19"
+    },
+    {
+      "file": "packages/core/skills/accord/lane-s.md",
+      "text": "`review.md` starts with the line `Round record: 2`, above every heading. A `review.md` whose first round was committed while `accord/config.yml` pinned accord 0.3.0 or earlier keeps its `Round record: 1`, its `## Round <n>` headings and its finding lines, without heads or marks, and keeps that form after a merge of the default branch. The marks, evidence, grounds, `## Deferred` line and fix-file rules below bind a `Round record: 2` record only; a version 1 record keeps its old rules. A finding line starts with its severity word, `Must`, `Should` or `Nice`, never two of them or a question mark. After its state a finding line carries its marks, each after ` — `: `carried from <r>.<n>` when round `<r>` of this cycle reported it as finding `<n>`; `risk: data-loss` or `risk: security`; `test: <test id>` or `command: <command>` when a failing test or a command reproduces it; `rests on: Understood \"<quote>\"` or `rests on: Done when \"<quote>\"`, a quote of at least three words. Rounds are counted within the cycle. From round 3 a Must or Should not carried from an earlier round, whose location is not a file your previous fix changed, blocks only with `test:`, `command:` or a `risk:` mark (from accord 0.6.0, from round 2, only with a `risk:` mark, as the re-review rule above says); otherwise write it `deferred` with the line `- review <r>.<n> cycle <k>: <finding>` under `## Deferred` in `accord/tickets/<id>/ledger.md` (` cycle <k>` from cycle 2 on), and it leaves the stop. For a finding in a file that a merge's own changes touched, reviewed in the round headed `(added code round 1)`, the count restarts at that round, per finding file; every other finding keeps the ticket's count. The Should rule uses the same count: from round 3 a new Should also needs `rests on:`, `test:`, `command:` or a `risk:` mark, or is written as a Nice. Each file a commit after a round changes, up to the next round, but a merge of the default branch and a commit that changes only the ticket's records, is the location of a finding of that round, or a Ruling in the ledger names its path with a reason. Before each round, and before appending step 5's verdict, run `accord round <id>`: exit 0 prints the round's number and the cap, counting the `## Round <n>` sections after the last `## Return from verify` line. It prints `stop: report to owner` from round 3 on a round that still reports a Should or a Must, and at the cap: commit the round's record, stop and report the open findings to the owner with what it prints, and write the owner's answer with `accord record verdict <id> accepted-by-owner \"<the owner's words>\"`, as the ledger Ruling `Ruling: the owner allows <n> more review rounds after round <r> of cycle <k> — \"<the owner's words>\" — <cost if wrong>`, or as the lift to lane M below, which is the change of course in lane S. Before the verdict, a stop whose only `Reason:` is that the cap is reached and no owner Ruling allows more lets the verdict be written. When exit 0 also prints `Added code:`, run that round first, headed `(added code round 1)`, before the verdict; when it prints `Re-review:`, run that re-review round, given the fixes it names, before the verdict; at the cap `accord round` stops instead, naming them, and that round needs the owner's Ruling allowing one more round (`verdict: accepted-by-owner` answers no fix). On `refused:`, fix what it names and run it again. Resumed at `review` with `review.md` ending in a verdict and a commit made after it, first run `git log -1 --format=%H -- accord/tickets/<id>/review.md` and append `## Return from verify <sha>` with the sha it prints; the rounds after it count from 1.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/lane-s.md",
+      "quote": "keeps its `Round record: 1`, its `## Round <n>` headings and its finding lines, without heads or marks",
+      "plan": "10-19"
     }
   ]
 }

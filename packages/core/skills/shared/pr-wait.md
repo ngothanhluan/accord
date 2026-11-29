@@ -4,11 +4,9 @@ kind: reference
 
 # Waiting on the pull request
 
-This follows the finish report of `./finish.md` when its verdict line names an open pull request. With no pull request open, skip this file and end the turn. The background run and `ExitWorktree` are tools of the host; where one is missing, use the fallback its step names.
+This follows the finish report of `./finish.md` when its verdict line names an open pull request. With no pull request open, skip this file and end the turn. The background run and `ExitWorktree` are tools of the host; where one is missing, use the fallback its step names. Done when the command's last line has been acted on: the worktree cleaned after a merge, one line printed, or the next wait started.
 
-Nothing here edits the ticket to record a merge: the merge is read from the pull request, the dashboard's waiting row shows it while it is open, and `/accord continue <id>` makes up a wait that was cut short.
-
-On a sliced ticket this file runs at the last slice, as `./slices.md` says: the command follows the lowest slice pull request still open and ends `merged` only when the last slice has merged.
+Nothing here edits the ticket to record a merge: the merge is read from the pull request, the dashboard's waiting row shows it while it is open, and `/accord continue <id>` makes up a wait that was cut short. On a sliced ticket this file runs at the last slice, as `./slices.md` says: the command follows the lowest slice pull request still open and ends `merged` only when the last slice has merged.
 
 ## Start
 

@@ -173,7 +173,6 @@ it('risk:regression no stage text names the intent approach or plan command (D-0
       expect(out.filter((f) => command.test(f.text)).map((f) => f.path), runtime + ' ' + roles.join('+') + ': no rendered file names a stage command').toEqual([]);
       for (const dir of skillDirs(cfg)) {
         const text = (path: string) => flat(out.find((f) => f.path === path)?.text ?? '');
-        expect(text(besidePath('new', 'new.md', dir)), dir + ' new.md').toContain('`./intent.md`');
         expect(text(stagePath('intent', undefined, dir)), dir + ' intent.md').toContain('`./approach.md`');
         expect(text(stagePath('intent', 'discuss', dir)), dir + ' intent-discuss.md').toContain('`./approach.md`');
         // Phase 10 D-13: approach.md ends on the anchor's line and names no next stage
@@ -551,7 +550,7 @@ it('risk:regression the accord skill opens each ticket in its own worktree and c
   const pickText = get(stagePath('pickup'));
   const pick = slice(pickText, '## Pick up', '## Rules');
   const newText = get(stagePath('new'));
-  const m = slice(newText, '- **M.**', '- **L and P.**');
+  const m = slice(newText, '- **M.**', '- **R.**');
   expect(dash.indexOf('`accord worktree clean`')).toBeGreaterThanOrEqual(0);
   expect(dash.indexOf('`accord dashboard`')).toBeGreaterThan(dash.indexOf('`accord worktree clean`'));
   expect(dash).toContain('both outputs');
@@ -560,7 +559,8 @@ it('risk:regression the accord skill opens each ticket in its own worktree and c
   expect(cont).toContain('./worktree.md');
   expect(pick).toContain('`accord worktree open <id>`');
   expect(pick).toContain('./worktree.md');
-  expect(m.split('--lane M --worktree').length - 1).toBe(2);
+  expect(m.split('--lane M --worktree').length - 1).toBe(1);
+  expect(newText).toContain('--lane <S|M|R> --worktree');
   expect(m).toContain('./worktree.md');
   for (const s of [named, cont, pick, m]) expect(s).not.toContain('worktree clean');
   expect(text).not.toContain('git switch');
@@ -727,6 +727,8 @@ it('risk:regression record.md and lane S step 4 name the places-checked and re-r
     'refuse a fix',
     'from accord 0.6.0',
   ];
+  // Phase 10 10-19 (audit D S1): lane-s.md keys the deferral line, the refusal and the 0.6.0 cut-off on what `accord round` and `accord gate done` print, so only record.md states them
+  const cliKeyed = new Set(['`- review <r>.<n>[ cycle <k>]: <finding> — failing case: <case>`', 'refuse a fix', 'from accord 0.6.0']);
   for (const dir of skillDirs(all)) {
     for (const path of [stagePath('review', 'record', dir), besidePath('new', 'lane-s.md', dir)]) {
       const text = everyFile.get(path) ?? '';
@@ -735,7 +737,7 @@ it('risk:regression record.md and lane S step 4 name the places-checked and re-r
         continue;
       }
       const low = text.toLowerCase();
-      for (const p of marks) if (!low.includes(p.toLowerCase())) bad.push(path + ' lacks: ' + p);
+      for (const p of marks) if (!(path.endsWith('/lane-s.md') && cliKeyed.has(p)) && !low.includes(p.toLowerCase())) bad.push(path + ' lacks: ' + p);
     }
     const rec = everyFile.get(stagePath('review', 'record', dir)) ?? '';
     if (!rec.includes('`places checked: <n>:')) bad.push(stagePath('review', 'record', dir) + ' lacks the places checked: line it copies from');
@@ -1803,7 +1805,7 @@ it('risk:data-loss a listed research record the branch adds counts as the ticket
       const checks: [string, string[]][] = [
         [besidePath('new', 'lane.md', dir), own],
         [besidePath('intent', 'lane.md', dir), own],
-        [besidePath('new', 'lane-s.md', dir), own],
+        // Phase 10 10-19 (audit D S6): lane-s.md no longer repeats the sentence; lane.md holds it and `accord gate done` counts the record as the ticket's own file
         [stagePath('intent', 'research', dir), ['`.md` record under `accord/research/` that the ticket lists', "one of the ticket's own files", 'already holds does not count']],
       ];
       for (const [p, needles] of checks) {
@@ -2911,8 +2913,9 @@ it('risk:regression accord-new runs an epic interview and creates the approved s
     const skill = get('SKILL.md');
     const epic = get('epic.md');
     if (epic.length === 0) { bad.push(stagePath('new', 'epic', dir) + ' is not rendered'); continue; }
-    const route = skill.slice(skill.indexOf('- **L and P.**'), skill.indexOf('## Rules'));
-    for (const p of ['`./new-epic.md`', 'P is not built yet', 'propose an epic instead']) if (!route.includes(p)) bad.push(dir + ' accord-new lane L and P route lacks ' + p);
+    // Phase 10 10-19 (10-ac-17): lane P is gone from new.md, so the route is lane L alone
+    const route = skill.slice(skill.indexOf('- **L.**'));
+    for (const p of ['`./new-epic.md`']) if (!route.includes(p)) bad.push(dir + ' accord-new lane L route lacks ' + p);
     for (const p of [
       'why',
       'for whom',
@@ -2963,7 +2966,7 @@ it('risk:regression accord-new proposes lane L for a request of three or more st
   expect(bad).toEqual([]);
 });
 
-// G-07-5 (D-18): the researcher is never dispatched at the lane step of accord-new; it runs once per library at discuss.
+// G-07-5 (D-18), 10-19 (audit A #20): the researcher runs once per library at discuss and never at another step; that rule has one home, intent-discuss.md, and the lane step and new.md name no researcher.
 it('risk:regression the lane step of accord-new dispatches no researcher (ST-LN-86 7-ac-11)', () => {
   const flat = (t: string) => t.replace(/\s+/g, ' ');
   const all = skillTargets({ ...config, runtimes: ['claude', 'codex', 'cursor', 'copilot'] });
@@ -2971,9 +2974,10 @@ it('risk:regression the lane step of accord-new dispatches no researcher (ST-LN-
   for (const dir of ['.claude/skills', '.agents/skills']) {
     const get = (p: string) => flat(all.find((f) => f.path === p)?.text ?? '');
     const lane = get(besidePath('new', 'lane.md', dir));
-    for (const p of ['Dispatch only the scout at this step, and never the researcher', 'at the discuss step of the intent stage']) if (!lane.includes(p)) bad.push(dir + ' accord-new/lane.md lacks ' + p);
-    const skill = get(stagePath('new', undefined, dir));
-    for (const p of ['Never dispatch the researcher from this skill', 'at the discuss step of `./intent.md`']) if (!skill.includes(p)) bad.push(dir + ' accord-new/SKILL.md lacks ' + p);
+    if (!lane.includes('dispatch `accord-scout`')) bad.push(dir + ' accord-new/lane.md does not dispatch the scout');
+    for (const [name, text] of [['lane.md', lane], ['new.md', get(stagePath('new', undefined, dir))]] as const) if (/accord-researcher/.test(text)) bad.push(dir + ' accord-new/' + name + ' names the researcher');
+    const discuss = get(stagePath('intent', 'discuss', dir));
+    for (const p of ['dispatch `accord-researcher` once per library', 'The researcher never runs at any other step.']) if (!discuss.includes(p)) bad.push(dir + ' intent-discuss.md lacks ' + p);
   }
   expect(bad).toEqual([]);
 });
@@ -3223,4 +3227,24 @@ it('risk:regression same-session skill lines say it in plain words and route.md 
   const epics = flat('/new-epic.md');
   expect(epics.length).toBeGreaterThan(0);
   for (const [path, text] of epics) expect(text, path).toContain('`/accord pick-up <id>`');
+});
+
+// Phase 10 plan 10-19 (10-ac-17, D-14): the epic's size is stated once, in lane.md; new.md and new-epic.md state no number of their own, and new.md holds no line saying lane P is not built.
+it('risk:regression the epic size is stated once in lane.md and new.md says nothing of a lane P (10-ac-17, D-14)', () => {
+  const all = skillTargets({ ...config, runtimes: ['claude', 'codex', 'cursor', 'copilot'] });
+  const flatText = (path: string) => (all.find((f) => f.path === path)?.text ?? '').replace(/\s+/g, ' ');
+  const bad: string[] = [];
+  for (const dir of ['.claude/skills', '.agents/skills']) {
+    const lane = flatText(besidePath('new', 'lane.md', dir));
+    const nw = flatText(stagePath('new', undefined, dir));
+    const epic = flatText(stagePath('new', 'epic', dir));
+    if (lane.split('three to ten').length !== 2) bad.push(dir + ' lane.md does not state the epic size exactly once');
+    for (const [name, text] of [['new.md', nw], ['new-epic.md', epic]] as const) {
+      if (/\b(?:\d+|two|three|ten) to (?:\d+|two|three|ten)(?: related)? stories/i.test(text)) bad.push(dir + ' ' + name + ' states a number of stories of its own');
+      if (!text.includes('./lane.md')) bad.push(dir + ' ' + name + ' does not point to ./lane.md for the size');
+    }
+    if (/lane P|P: project|not built yet|propose an epic instead/.test(nw)) bad.push(dir + ' new.md still names lane P');
+    if (!nw.includes('Follow `./new-epic.md`')) bad.push(dir + ' new.md does not send lane L to ./new-epic.md');
+  }
+  expect(bad).toEqual([]);
 });

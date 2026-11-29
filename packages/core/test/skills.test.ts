@@ -957,15 +957,18 @@ describe('the actions of the old accord skill', () => {
   });
 
   // The two moved texts say that any text which is not one ticket id is routed as text, and name no old command.
-  it('risk:complex-branching continue.md and pickup.md send other text to the route and name no old command (D-02)', () => {
+  // Phase 10 10-19 (audit A #13): the rule that other text follows the route lives once, in SKILL.md; continue.md and pickup.md state it no more.
+  it('risk:complex-branching SKILL.md sends other text to the route and continue.md and pickup.md name no old command (D-02)', () => {
     for (const runtime of ALL_RUNTIMES) {
       const cfg = config({ runtimes: [runtime] });
       const files = skillTargets(cfg);
       const dir = skillDirs(cfg)[0];
+      const skill = bodyOf(files.find((f) => f.path === `${dir}/accord/SKILL.md`)?.text ?? '').replace(/\s+/g, ' ');
+      expect(skill, `${runtime} SKILL.md: only a lone ticket id takes the typed form`).toContain('the whole text after it is exactly one ticket id');
+      expect(skill, `${runtime} SKILL.md: any other text follows the route`).toContain('follows `./route.md` like any other text');
       for (const name of ['continue', 'pickup']) {
         const text = bodyOf(files.find((f) => f.path === `${dir}/accord/${name}.md`)?.text ?? '').replace(/\s+/g, ' ');
         expect(text.length, `${runtime} ${name} is missing`).toBeGreaterThan(0);
-        expect(text, `${runtime} ${name}: any other text follows the route`).toContain('any other text follows `./route.md` with the whole text');
         expect(text, `${runtime} ${name}: no old command`).not.toMatch(/accord-(new|continue|pickup)\b/);
       }
     }
@@ -1099,7 +1102,7 @@ describe('the actions of the old accord skill', () => {
         }
         bodies[name] = bodyOf(texts[0]).replace(/\s+/g, ' ');
       }
-      for (const part of ['accord new ticket', '--lane M', 'accord new ticket --type', '--lane S --worktree', './lane-s.md', './scout.md', './new-epic.md', 'Never dispatch the researcher from this skill']) {
+      for (const part of ['accord new ticket', '--lane M', 'accord new ticket --type', '--lane S --worktree', './lane-s.md', './scout.md', './new-epic.md']) {
         expect(bodies.new, `${runtime} new.md ${part}`).toContain(part);
       }
       expect(bodies.new, `${runtime}: the epic file is named as ./new-epic.md only`).not.toContain('./epic.md');

@@ -33,11 +33,12 @@ describe('lane R in the accord skill', () => {
         expect(r, besidePath('new', 'lane.md', dir) + ': ' + x).toContain(x);
 
       const acc = flat(stagePath('new', undefined, dir));
-      const table = acc.slice(acc.indexOf('| Lane | Example |'), acc.indexOf('- **S.**'));
-      expect(table).toContain('| R: research | a question to answer, ending in a research record |');
-      const rLine = acc.slice(acc.indexOf('- **R.**'), acc.indexOf('- **L and P.**'));
+      // Phase 10 10-19: the lane list is a sentence, not a table
+      expect(acc).toContain('R (research: a question to answer, ending in a research record)');
+      const rLine = acc.slice(acc.indexOf('- **R.**'), acc.indexOf('- **L.**'));
       expect(acc.indexOf('- **R.**'), dir + ': no R line').toBeGreaterThan(acc.indexOf('- **M.**'));
-      for (const x of ['`accord new ticket <id> --lane R --worktree --title "<title>"`', '`people`', '`--type <story|bug>`', '`./lane-r.md`']) expect(rLine, x).toContain(x);
+      for (const x of ['`accord new ticket <id> --lane R --worktree --title "<title>"`', '`./lane-r.md`']) expect(rLine, x).toContain(x);
+      for (const x of ['`people`', '--type <story|bug>']) expect(acc, x).toContain(x);
       const continueSkill = flat(stagePath('continue', undefined, dir));
       expect(continueSkill.length, stagePath('continue', undefined, dir)).toBeGreaterThan(0);
       const cont = continueSkill.slice(continueSkill.indexOf('4. Otherwise'), continueSkill.indexOf('## Rules'));

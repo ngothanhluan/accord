@@ -66,7 +66,7 @@ it('risk:security the review skill runs a security reviewer on the security pack
     const record = rendersAt(runtime, (dir) => stagePath('review', 'record', dir));
     if (record.length === 0) bad.push(runtime + ': ' + stagePath('review', 'record') + ' is missing');
     for (const f of record)
-      for (const p of lacks(flat(f.text), ['Security: no pattern matched', 'Security: lens security ran', 'no `Security:` line', './review-security.md']))
+      for (const p of lacks(flat(f.text), ['Security: no pattern matched', 'Security: lens security ran', './review-security.md']))
         bad.push(f.path + ' lacks ' + p);
   }
   expect(bad).toEqual([]);

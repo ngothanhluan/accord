@@ -211,10 +211,10 @@ it('risk:regression review-record writes each round, answer and verdict with acc
   expect(
     eachRecord((text) =>
       lacks(text, [
-        'Each round, answer and verdict is written with `accord record round`, `accord record mark` or `accord record verdict`, then committed; the grammar below is what those verbs write and what `accord round` reads.',
+        'Each round, answer and verdict is written with `accord record round`, `accord record mark` or `accord record verdict`, then committed; `accord round <id>` reads the record and refuses what it cannot read, so type none of its lines.',
         'accepting the open findings: `accord record verdict <id> accepted-by-owner "<the owner\'s sentence>"`, which writes the last line `verdict: accepted-by-owner "<the owner\'s sentence>"`;',
         'The single last line of the file is the verdict, written with `accord record verdict <id> converged|accepted-by-owner "<the owner\'s sentence>"`:',
-        // the grammar paragraphs and their older-ticket sentences stay (release B cuts them only where the CLI prints the old rule)
+        // the grammar the verbs write is gone (plan 10-25, 10-ac-22); the older-ticket sentences stay (release B cuts them only where the CLI prints the old rule)
         'A ticket claimed before 0.6.0 and a version 1 record keep their rules.',
         'A ticket claimed before 0.23.0 keeps its earlier rules.',
       ]),

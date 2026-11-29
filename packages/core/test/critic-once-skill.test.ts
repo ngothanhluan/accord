@@ -19,7 +19,6 @@ const flat = (text: string): string => text.replace(/\s+/g, ' ');
 const rendered = new Map(skillTargets(all).map((f) => [f.path, f.text]));
 const agents = new Map(agentTargets(all).map((f) => [f.path, f.text]));
 const criticText = agents.get('.claude/agents/accord-critic.md') ?? '';
-const plannerText = agents.get('.claude/agents/accord-planner.md') ?? '';
 /** The phrases a text lacks, so a failing case names each one. */
 const lacks = (text: string, parts: readonly string[]): string[] => parts.filter((p) => !text.includes(p));
 /** One skill file's rendered text in every directory a runtime loads (.claude/skills for Claude Code, .agents/skills for the other three), each prefixed with its path for the failure message. */
@@ -42,8 +41,7 @@ it('risk:regression the critic reports Must and Should only from ruleset 0.24.0 
       '`No findings` is a full and normal answer',
       'From ruleset 0.24.0 each Must or Should gives one `rests on:` line holding the one ground it rests on, never two',
       // the old half, kept for a ticket with an earlier `ruleset:` line
-      'Nice (only for a ticket with an earlier `ruleset:` line, or none;',
-      'no defect, only a clearer or smaller way',
+      'Nice: no defect, only a clearer or smaller way. Only a ticket with an earlier `ruleset:` line, or none, gets one:',
       'a ticket with an earlier `ruleset:` line, or none, gets it marked `defer to plan` and rated Nice, never a Must or a Should',
       '(or `Nice`, for a ticket with an earlier `ruleset:` line, or none)',
     ]),

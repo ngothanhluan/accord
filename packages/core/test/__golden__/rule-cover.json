@@ -14,6 +14,69 @@
       "cover": "cli",
       "where": "packages/core/src/skills/targets.ts",
       "text": "if (stage === 'intent' && facts.approach === true) return STAGE_FILES.approach;"
+    },
+    {
+      "file": "packages/core/agents/critic.md",
+      "rule": "- A finding on implementation detail the planner decides in the plan, such as a name, a signature, a file or test layout, or the order of tasks, is marked `defer to plan` and rated Nice, never a Must or a Should.",
+      "cover": "rule",
+      "where": "packages/core/agents/critic.md",
+      "text": "is `defer to plan` and not reported from ruleset 0.24.0"
+    },
+    {
+      "file": "packages/core/agents/critic.md",
+      "rule": "- Nice: no defect, only a clearer or smaller way.",
+      "cover": "rule",
+      "where": "packages/core/agents/critic.md",
+      "text": "no defect, only a clearer or smaller way"
+    },
+    {
+      "file": "packages/core/agents/critic.md",
+      "rule": "- Numbered, each with a severity `Must`, `Should`, or `Nice`, and a concrete failing case: the input, step, or state, and what goes wrong.",
+      "cover": "rule",
+      "where": "packages/core/agents/critic.md",
+      "text": "a severity `Must` or `Should` (or `Nice`, for a ticket with an earlier `ruleset:` line, or none)"
+    },
+    {
+      "file": "packages/core/agents/critic.md",
+      "rule": "- From round 2 (accord 0.4.1 and later), and from round 1 in `plan` mode, whether you are the plan checker or the security critic, every Must or Should gives `rests on:` the acceptance criterion `ac-<n>` or Decision `D-<nn>` it breaks, or a quote of at least three words from a Veto, a Correction or the Intent, or `risk: data-loss` or `risk: security`, or a `test:` or `command:` that reproduces it; a security finding rests on `risk: security`. A finding with none of them is written deferred with its failing case and does not block. A finding on data loss or security blocks in every round; write the risk only on its `rests on:` line, exactly `risk: data-loss` or `risk: security`, never in backticks, quotes or prose.",
+      "cover": "rule",
+      "where": "packages/core/agents/critic.md",
+      "text": "From ruleset 0.24.0 each Must or Should gives one `rests on:` line holding the one ground it rests on, never two"
+    },
+    {
+      "file": "packages/core/skills/accord/approach-critique.md",
+      "rule": "line. Follow the cap it prints; never read the ticket's pin yourself.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/approach-critique.md",
+      "text": "rounds of your own; never read the ticket's pin yourself."
+    },
+    {
+      "file": "packages/core/skills/accord/approach-critique.md",
+      "rule": "only the fixes. When `accord round <id> --approach` answers `refused:` with",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/approach-critique.md",
+      "text": "lists (step 1). When `accord round <id> --approach` answers `refused:` with"
+    },
+    {
+      "file": "packages/core/skills/accord/approach-critique.md",
+      "rule": "1. **Read.** Before each round run `accord related <id> --for critic --out critic-input.md`; every critic of the round, a `diff` one included, gets the path its `file:` line printed. Round 1 is `whole`: dispatch one `accord-critic` in a fresh context, mode `approach`, with the path of the ticket file, whose `## Approach` holds only the draft of step 2, and the `critic-input.md` path, so it can check the approach against the related tickets' Vetoes and Decisions and the epic's. When the ticket touches auth, money, migration, or data deletion, ask it for three concrete failure scenarios as well. From round 2, even after a Must, the round is `diff`: write `git diff <the previous round's commit> -- accord/tickets/<id>.md`, which holds the amended `## Approach`, into a file outside the working tree, and dispatch one `accord-critic` in a fresh context, mode `approach`, with the paths of the ticket, that file, `approach-review.md` and the `critic-input.md` path, never the planner's report. The planner's `accord/tickets/<id>/direction.md` holds its reasons: it is committed with the ticket and never given to the critic.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/approach-critique.md",
+      "text": "tell that critic to re-check only the fixes of those findings and to raise a new finding only on them"
+    },
+    {
+      "file": "packages/core/skills/accord/approach-critique.md",
+      "rule": "2. **Record.** Append the round's section and mark each new finding `open`. Mark `fixed` each finding the critic lists after `fixed:`, and `withdrawn` each one it lists after `withdrawn:`. A new finding that starts `repeats <round>.<n>:` marks that earlier finding `repeated as <this round>.<n>`. A Nice, a `defer to plan` one included, is marked `deferred`, goes to the ledger under `## Deferred`, and never to the planner. From round 2 (accord 0.4.1 and later) a new Must or Should with none of the marks above is marked `deferred` too and goes to the ledger under `## Deferred` as `- approach <r>.<n>[ cycle <k>]: <finding> — failing case: <case>` (` cycle <k>` from cycle 2 on), never to the planner. A finding with a `risk:` mark is never deferred: it blocks in every round.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/approach-critique.md",
+      "text": "run `accord record round <id> <that file> --approach`"
+    },
+    {
+      "file": "packages/core/skills/accord/approach-critique.md",
+      "rule": "5. **Fix.** Otherwise commit `accord/tickets/<id>.md` and `approach-review.md`, with the ledger if it changed, with the subject that `accord subject approach_round <id> round <n>, <m> Must, <s> Should` prints, `<m>` and `<s>` counting the Musts and the Shoulds after the last `## Closed` line that are `open` or `unverified`; the next `diff` round reads from that commit. Dispatch `accord-planner` in its `direction` mode with the ticket path, the `planner-input.md` path, the name of the option `## Approach` names, the path of `approach-review.md`, and every Must and Should that is `open` or `unverified`, never a Nice, each labelled `<round>.<n>`. Write the revised option, which keeps its name, and the impact list it returns into `## Approach`, still without its reasons, and each `unverified: <reason>` it replies into the state of the finding with that label. Then go back to step 1.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/approach-critique.md",
+      "text": "`accord record mark <id> <round>.<n> <answer> --approach`"
     }
   ]
 }

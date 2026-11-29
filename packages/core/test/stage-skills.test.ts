@@ -1718,7 +1718,7 @@ it('risk:regression the record rules defer an ungrounded later finding with its 
       'the tasks it names',
       'Ruling: the owner allows the plan fix after round <r> of cycle <k> to change',
     ]),
-    ...missing(stagePath('approach', 'critique'), ['- approach <r>.<n>', 'failing case:', 'never given to the critic']),
+    ...missing(stagePath('approach', 'critique'), ['accord record mark <id> <round>.<n> deferred --failing-case <case> --approach', 'never given to the critic']),
     ...missing(stagePath('review', 'record'), ['failing case:', 'from round 2']),
     ...['reviewer', 'final-reviewer'].flatMap((role) =>
       ['from round 2', 'deferred with its failing case'].filter((p) => !reviewer(role).includes(p)).map((p) => `accord-${role} lacks: ${p}`),

@@ -129,7 +129,7 @@ it('risk:regression the owner approves once from the short view in all four tool
   expect(bad).toEqual([]);
 });
 
-it('risk:regression the approach critic runs at most twice from the cut-off (ST-LN-91 91d-ac-4)', () => {
+it('risk:regression the approach critic runs the rounds accord round prints, and an older ticket keeps its cap (ST-LN-91 91d-ac-4, 10-ac-3)', () => {
   const bad: string[] = [];
   for (const dir of skillDirs(all)) {
     const text = flat(rendered.get(stagePath('approach', 'critique', dir)) ?? '');
@@ -138,12 +138,12 @@ it('risk:regression the approach critic runs at most twice from the cut-off (ST-
       continue;
     }
     for (const p of [
-      'From accord 0.4.1 the cap is two rounds',
-      'round 1 reads the whole `## Approach` against the ticket, the Decisions discuss wrote included',
-      'round 2 checks only the fixes',
+      'Start each round on exit 0, follow the cap it prints and state no count of rounds of your own',
+      'Round 1 reads the whole `## Approach` against the ticket, the Decisions discuss wrote included',
+      'A scoped re-check runs only when `accord round <id> --approach` also prints `Re-check: <round>.<n>, ...`',
       '`Findings still open:`',
       'write those findings into `## Approach` as risks',
-      'No Ruling allows a third round',
+      'No Ruling allows a round past that `refused:`',
       'A ticket claimed under an older accord',
       'prints `of 5`',
       'the cap of five',

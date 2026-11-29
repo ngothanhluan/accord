@@ -1091,15 +1091,17 @@ export function register(on) {
           children.push(Box({ flexDirection: 'column', marginTop: 1, paddingLeft: 2, children: [...bar, ...taskBoxes, ...sparks] }));
         }
         if (tv.review) {
-          const rounds = tv.review.rounds.map((r) =>
-            Box({
+          // Phase 10 999.60: a round with lenses is a column, its row and one truncating line per lens under it; a round with none is the row alone, as it was
+          const rounds = tv.review.rounds.map((r) => {
+            const row = Box({
               flexDirection: 'row',
               columnGap: 1,
               paddingLeft: 2,
               children: [Text({ bold: true, children: [r.head] }), ...r.parts.map((p) => Text({ children: [p] })), ...(r.security ? [Text({ dimColor: true, children: [r.security] })] : [])],
-            }),
-          );
-          used += 2 + rounds.length;
+            });
+            return r.lenses === undefined ? row : Box({ flexDirection: 'column', children: [row, ...r.lenses.map((l) => Box({ paddingLeft: 4, children: [Text({ dimColor: true, wrap: 'truncate', children: [l] })] }))] });
+          });
+          used += 2 + rounds.length + tv.review.rounds.reduce((n, r) => n + (r.lenses === undefined ? 0 : r.lenses.length), 0);
           children.push(Box({ flexDirection: 'column', marginTop: 1, children: [Text({ dimColor: true, children: [tv.review.heading] }), ...rounds] }));
         }
         if (tv.criteria) {

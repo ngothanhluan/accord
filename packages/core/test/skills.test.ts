@@ -1099,7 +1099,7 @@ describe('the actions of the old accord skill', () => {
         }
         bodies[name] = bodyOf(texts[0]).replace(/\s+/g, ' ');
       }
-      for (const part of ['accord new ticket', '--lane M', 'accord new ticket --type', '--lane S --worktree', './lane-s.md', './scout.md', './new-epic.md', 'Never dispatch the researcher from this skill']) {
+      for (const part of ['accord new ticket', '--lane M', 'accord new ticket --type', '--lane S --worktree', './lane-s.md', './scout.md', './new-epic.md']) {
         expect(bodies.new, `${runtime} new.md ${part}`).toContain(part);
       }
       expect(bodies.new, `${runtime}: the epic file is named as ./new-epic.md only`).not.toContain('./epic.md');

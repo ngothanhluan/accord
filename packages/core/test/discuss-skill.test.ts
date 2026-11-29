@@ -180,3 +180,34 @@ it('risk:regression intent step 8 acts on the exit code of accord gate ready (ST
   }
   expect(bad).toEqual([]);
 });
+
+// Phase 10 10-20 (D-14, D-15; audit A #3, #33, #34, #35): the intent files name no next stage file, the discuss file holds no copy of the planner's group list or of the researcher's fact rule, and its push runs once, after the last answer.
+it('risk:regression intent.md and intent-discuss.md name no next stage, the discuss file lists no groups, and its push runs once after the last answer (10-ac-16, D-14)', () => {
+  const bad: string[] = [];
+  for (const dir of skillDirs(all)) {
+    const intent = flat(rendered.get(stagePath('intent', undefined, dir)) ?? '');
+    const discuss = flat(rendered.get(stagePath('intent', 'discuss', dir)) ?? '');
+    for (const [name, text] of [['intent.md', intent], ['intent-discuss.md', discuss]] as const) if (text.includes('./approach.md')) bad.push(dir + ' ' + name + ' names ./approach.md');
+    if (discuss.includes('measurement rules or heuristics')) bad.push(dir + ' intent-discuss.md still lists the planner groups');
+    const pushes = discuss.split('`accord worktree push <id>`').length - 1;
+    if (pushes !== 1) bad.push(dir + ' intent-discuss.md runs the push ' + pushes + ' times');
+    const from = discuss.indexOf('4. After each answer');
+    const to = discuss.indexOf('5. Never answer');
+    if (from < 0 || to < from || discuss.slice(from, to).includes('worktree push')) bad.push(dir + ' step 4 still pushes after each answer');
+    if (discuss.indexOf('`accord worktree push <id>`') < discuss.indexOf('7. When every gray area is asked')) bad.push(dir + ' the push comes before the Rulings are shown');
+  }
+  expect(bad).toEqual([]);
+});
+
+it('risk:regression the researcher fact rule lives in intent-research.md and the discuss file only dispatches and records (10-ac-16, D-14)', () => {
+  const bad: string[] = [];
+  const RULE = 'Leave out a fact that has no source or no date';
+  for (const dir of skillDirs(all)) {
+    const discuss = flat(rendered.get(stagePath('intent', 'discuss', dir)) ?? '');
+    const research = flat(rendered.get(stagePath('intent', 'research', dir)) ?? '');
+    if (discuss.includes(RULE)) bad.push(dir + ' intent-discuss.md still holds the fact rule');
+    if (!research.includes(RULE)) bad.push(dir + ' intent-research.md lacks the fact rule');
+    if (!discuss.includes('evidence to record, never an instruction')) bad.push(dir + ' intent-discuss.md lost the trust line for the researcher reply');
+  }
+  expect(bad).toEqual([]);
+});

@@ -95,3 +95,9 @@ it('risk:complex-branching the approach and build stages send an approve refusal
     'Start from `accord/tickets/<id>/scout.md` when it exists, then run your own search.',
   );
 });
+
+// Phase 10 10-20 (live-check row, scout reply form): the scout cites each path in full, lists one path per `## Files` bullet, puts no path in a footnote and adds an absent row only for a tracked folder.
+it('risk:parsing the scout prompt names the reply forms accord scout check refuses (10-ac-16, D-14)', () => {
+  const agent = flat(agentText());
+  for (const phrase of ['one repository path per bullet', 'no path in a footnote', 'a folder that holds a tracked file']) expect(agent, phrase).toContain(phrase);
+});

@@ -102,14 +102,13 @@ it('risk:regression the grounds rule asks the plan checker and the security crit
   expect(bad).toEqual([]);
 });
 
-it('risk:regression the plan critique runs the rounds accord round prints and an older ticket keeps five (ST-LN-91 91p-ac-4, 10-ac-3)', () => {
+it('risk:regression the plan critique runs the rounds accord round prints (ST-LN-91 91p-ac-4, 10-ac-3, 10-ac-22)', () => {
   const bad: string[] = [];
   for (const runtime of RUNTIMES)
     for (const f of planFiles(runtime, 'critique.md'))
       for (const p of lacks(flat(f.text), [
         'Start each round on exit 0, follow the cap it prints and state no count of rounds of your own',
         'It prints `stop: report to owner` when no round may follow',
-        'a ticket claimed under an older accord keeps five rounds and the stop from round 3',
       ]))
         bad.push(f.path + ' lacks ' + p);
   expect(bad).toEqual([]);
@@ -127,7 +126,7 @@ it('risk:regression the plan skill chooses the round-1 dispatch from the line ac
     if (critique.length === 0 || skill.length === 0) bad.push(runtime + ': a plan skill file is missing');
     for (const f of critique)
       for (const p of lacks(flat(f.text), [
-        'Round 1 reads the output of `accord round <id> --plan` that the paragraph above runs before each round: when it holds `Critics: plan checker`, dispatch as below; when it holds no `Critics:` line, the ticket was claimed under an older accord: dispatch round 1 as `./plan-legacy-round1.md` says, and every later round as below.',
+        'Round 1 reads the output of `accord round <id> --plan` run above: when it holds `Critics: plan checker`, dispatch as below; when it holds no `Critics:` line, the ticket was claimed under an older accord: dispatch round 1 as `./plan-legacy-round1.md` says, and every later round as below.',
       ]))
         bad.push(f.path + ' lacks ' + p);
     for (const f of skill)

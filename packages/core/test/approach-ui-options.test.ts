@@ -166,3 +166,43 @@ it('risk:regression the designer role carries the built-in direction default (D-
   }
   expect(bad).toEqual([]);
 });
+
+// Phase 10 plan 22 (10-ac-16, audit B #42, #44): shared/prototype.md is the one home of the project's styles, the one-file template and the no-remote-asset rule; the visual options, the built-in direction and the designer point to it.
+it('risk:regression prototype.md is the one home of the project styles, the one-file template and the no-remote-asset rule, and the option files point to it (10-ac-16, audit B #42)', () => {
+  const bad: string[] = [];
+  const home = [
+    'inventing new ones is a redesign',
+    'no build step',
+    'no assets folder',
+    'no remote script, stylesheet, font or image',
+    'because the owner opens it from a disk or a branch',
+    '`Derived from:`',
+    'and stop, rather than working around the rule',
+  ];
+  const files = rendered('approach', 'prototype.md');
+  if (files.length === 0) bad.push('prototype.md is not rendered');
+  for (const f of files) for (const p of lacks(f.text, home)) bad.push(f.label + ' lacks: ' + p);
+  for (const name of ['approach-ui.md', 'direction.md']) {
+    const copies = rendered('approach', name);
+    if (copies.length === 0) bad.push(name + ' is not rendered');
+    for (const f of copies) {
+      if (!f.text.includes('as `./prototype.md` says')) bad.push(f.label + ' does not point to ./prototype.md for the file it builds');
+      for (const p of ['no build step', 'no remote', 'no assets folder', 'no remote script']) if (f.text.includes(p)) bad.push(f.label + ' restates: ' + p);
+    }
+  }
+  expect(bad).toEqual([]);
+});
+
+it('risk:regression the designer role keeps its steps and its ./prototype.md reference without the job-title paragraph (10-ac-16, audit B #44)', () => {
+  const bad: string[] = [];
+  for (const runtime of RUNTIMES) {
+    const targets = skillTargets(config(runtime));
+    for (const dir of skillDirs(config(runtime))) {
+      const text = flat(targets.find((t) => t.path === `${dir}/accord-designer/SKILL.md`)?.text ?? '');
+      if (text === '') bad.push(`${runtime}: ${dir}/accord-designer/SKILL.md is missing`);
+      if (text.includes('not a job title')) bad.push(`${runtime}: ${dir}/accord-designer still holds the job-title paragraph`);
+      for (const p of lacks(text, ['`./prototype.md`', '`accord gate ready <id>`', '`ui: false`'])) bad.push(`${runtime}: ${dir}/accord-designer lacks: ${p}`);
+    }
+  }
+  expect(bad).toEqual([]);
+});

@@ -325,6 +325,41 @@
       "text": "It only reads GitHub: verify changes no GitHub setting"
     },
     {
+      "file": "packages/core/agents/verifier.md",
+      "rule": "A `@ui` scenario needs screenshots named `ac-<n>-<state>.<ext>` in `accord/tickets/<id>/evidence/`, and you record their tier. Screenshots your caller's command wrote there at the commit you verified are `Tier: command`; ones a person put there are `Tier: manual`; with neither, and a browser tool of your own, run the scenario headless, save the screenshots there yourself and record `Tier: verifier`. With no screenshots from any of these, the scenario is `Result: blocked`: the session then asks the owner. Every screenshot tier also records `Evidence commit:` with the commit you verified, and you never put a screenshot there that you did not take or find at that commit.",
+      "cover": "rule",
+      "where": "packages/core/agents/verifier.md",
+      "text": "you never put a screenshot there that you did not take or find at that commit"
+    },
+    {
+      "file": "packages/core/agents/verifier.md",
+      "rule": "You never edit any file but `verification.md` and the evidence screenshots above, never fix what you find, and never touch the ticket's frontmatter. You never dispatch another agent.",
+      "cover": "rule",
+      "where": "packages/core/agents/verifier.md",
+      "text": "screenshots under `accord/tickets/<id>/evidence/`; no other file"
+    },
+    {
+      "file": "packages/core/skills/accord/verify-ui.md",
+      "rule": "names the tier; it never checks which tool made them.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/verify-ui.md",
+      "text": "it never checks which tool made them"
+    },
+    {
+      "file": "packages/core/skills/accord/verify-ui.md",
+      "rule": "1. **Command.** When `accord/config.yml` sets `ui.screenshots`, run that command yourself at step 2 of `./verify.md`, right after `tests.full` at the same commit, with `{dir}` replaced by `accord/tickets/<id>/evidence`. accord never runs it, as it never runs `tests.full`; a command that needs a running server starts it in its own script. The verifier records `Tier: command`.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/verify-ui.md",
+      "text": "accord never runs it, as it never runs"
+    },
+    {
+      "file": "packages/core/skills/accord/verify-writer.md",
+      "rule": "file from anything but an `accord-verifier` subagent. When it refuses, dispatch",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/verify-writer.md",
+      "text": "refuses a Write, Edit or MultiEdit of the"
+    },
+    {
       "file": "packages/core/skills/accord/verify.md",
       "rule": "2. **Sync and suite.** First commit everything, `verification.md` included, `review.md` included when there is one, so the tree is clean. Then run `accord worktree sync <id>`. It fetches, and when the ticket branch lacks commits of the remote's default branch it takes them as `git.merge` in `accord/config.yml` sets: a merge commit when the key is absent, a rebase under `rebase`, or the team's `git.sync` command, which runs instead. Show its `synced:`, `pushed:`, `rebased:`, `rebound:` and `verify again:` lines verbatim; on `verify again:` verify again below, the earlier verification no longer holds. After `rebased:` pairs, retype in `review.md` every round head that is the left side of a pair to its right side, show the owner a `plan.md` `baseline:` that is one, commit the retyped heads, and run `accord worktree push <id> --branch`. A line starting `push of` is shown verbatim and stops here: the owner decides whether to run the command it prints. Show a line starting `fetch from origin failed` verbatim and go on. When it exits 2 (a conflict it aborted, a failed sync, or a refusal), show the message and stop. The owner resolves a conflict, or you do when told so; then this stage starts again. Start CI as `./verify-ci.md` says, then run the `tests.full` command from `accord/config.yml` at the commit now checked out, so the report `tests.report` names is fresh: that commit is the one verified. Right after it, before the verifier, run `accord tests skipped` and keep what it prints. The suite of another repository and a held slice follow `./repos.md`; `@ui`: `./verify-ui.md`.",
       "cover": "rule",

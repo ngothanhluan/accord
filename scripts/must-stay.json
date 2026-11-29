@@ -60,5 +60,6 @@
   { "item": "a risk finding is always fixed whatever the lens says (T-10-46, plan 10-25)", "file": "packages/core/skills/accord/review-lenses.md", "phrase": "a `risk:` finding is always fixed and never listed, asked or deferred, whatever the lens says" },
   { "item": "data loss: verify stops on a deleted approved ticket that is not dropped (T-10-60, plan 10-26)", "file": "packages/core/skills/accord/verify-ci.md", "phrase": "approved or done ticket cannot be deleted before it is dropped" },
   { "item": "the owner approves before verify writes the tick (T-10-60, plan 10-26)", "file": "packages/core/skills/accord/verify.md", "phrase": "Only on an explicit approve, write `verified:`" },
-  { "item": "a failed criterion never goes straight to build (T-10-60, plan 10-26)", "file": "packages/core/skills/accord/verify.md", "phrase": "never to `./build.md` directly" }
+  { "item": "a failed criterion never goes straight to build (T-10-60, plan 10-26)", "file": "packages/core/skills/accord/verify.md", "phrase": "never to `./build.md` directly" },
+  { "item": "the verifier is the one writer of verification.md (T-10-60, plan 10-26)", "file": "packages/core/skills/accord/verify-writer.md", "phrase": "Only a fresh `accord-verifier` subagent writes" }
 ]

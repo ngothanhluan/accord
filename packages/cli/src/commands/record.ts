@@ -359,7 +359,7 @@ function parseAnswer(words: string[], o: RecordMarkOptions): MarkAnswer {
  * is not before it (claimPinBefore fails closed), so the new rules apply.
  */
 function earlierClaim(claimed: RepoSnapshot, id: string, t: Target, a: MarkAnswer): string | undefined {
-  const refuse = (name: string, from: string, ending: string): string => `refused: ${name} is read from accord ${from}; ${id} was claimed before it, so ${ending}\n`;
+  const refuse = (read: string, ending: string): string => `refused: ${read}; ${id} was claimed before it, so ${ending}\n`;
   const planEnd = 'fix the finding or mark it unverified <reason>';
   const reviewEnd = 'fix the finding, defer it with its failing case, or put it to the owner';
   const judgeEnd = 'its review asks no judge verdict: send the finding to its fix';

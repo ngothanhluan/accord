@@ -27,6 +27,13 @@ ui: false
 ruleset: "0.24.0"
 approved_hash: "fnv1a64:9927d040d041934f"
 ac_hash: "fnv1a64:461b4463607515e6"
+verified_hash: "fnv1a64:461b4463607515e6"
+verified_commit: "3df8745715a1a334b2e09c6d819a499e0717575c"
+verified:
+  - "ac-1"
+  - "ac-2"
+  - "ac-3"
+  - "ac-4"
 ---
 
 ## Intent

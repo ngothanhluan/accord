@@ -1,5 +1,7 @@
 {
   "base": "a4b597f64df6f58dffa1a0e283a80bba5fd4a15f",
+  "legacyBase": "5ab4b9c1d52a8a1b33a2a6abb27c287a950c6a53",
+  "legacyMark": ["0\\.[0-9]+\\.[0-9]+", "older accord", "claimed before", "claimed under", "earlier .?ruleset"],
   "entries": [
     {
       "file": "packages/core/skills/accord/approach.md",
@@ -351,5 +353,6 @@
       "where": "packages/core/skills/shared/scout.md",
       "text": "Save a checked report with `accord scout check \"<file>\" --ticket <id> --save`"
     }
-  ]
+  ],
+  "legacy": []
 }

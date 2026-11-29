@@ -324,3 +324,156 @@ describe('rule cover of the Phase 10 base (D-15)', () => {
     expect(coverProblems(ruleGolden(removed), removed, { base: cover.base, entries: [] }, readRepoFile, [])).toEqual([]);
   });
 });
+
+// Phase 10 D-15 (plan 10-18, the Legacy rule of 10-01-PLAN.md): a line stating a cut-off rule's old form often holds no rule word, so the rule golden does not hold it. `legacy-lines-base.txt` is the output of
+// `git grep -n -i -E <legacyMark> origin/main -- packages/core/skills packages/core/agents` at release B's start (the commit `legacyBase` names), written once and never edited. Each of its lines whose file no
+// longer holds that line (trimmed) needs an entry in rule-cover.json's `legacy` list: `cli` (form 1: the `where` line holds `quote`, the CLI text that prints the old rule, and the `test` line opens an `it(` or `test(` case),
+// `rule` (form 2: the branch reworded or moved, `quote` of at least 20 characters is in the current text of `where`) or `must-stay` (`quote` is an item of `scripts/must-stay.json`). A `retired` entry is refused:
+// a branch the CLI does not print stays. The case reads plain files, never rule-lines.txt, so `vitest -u` cannot pass it.
+const LEGACY_LINE = /^origin\/main:(packages\/core\/(?:skills|agents)\/\S+?\.md):(\d+):(.*)$/;
+const LEGACY_MARK = ['0\\.[0-9]+\\.[0-9]+', 'older accord', 'claimed before', 'claimed under', 'earlier .?ruleset'];
+const MIN_RULE_QUOTE = 20;
+const CASE_OPEN = /^\s*(?:it|test)(?:\.\w+)*\s*\(/;
+
+interface LegacyEntry {
+  file: string;
+  text: string;
+  cover: string;
+  where?: string;
+  quote?: string;
+  test?: string;
+  plan?: string;
+}
+interface LegacyCover {
+  legacyBase: string;
+  legacyMark: string[];
+  legacy: LegacyEntry[];
+}
+
+const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
+
+/** The line `<path>:<n>` names in a repository file: its text, or undefined when the path or the line does not exist. */
+function lineAt(ref: string | undefined, read: (path: string) => string | undefined): string | undefined {
+  const m = ref === undefined ? null : /^(\S+):(\d+)$/.exec(ref);
+  if (m === null) return undefined;
+  const text = read(m[1]);
+  return text === undefined ? undefined : text.split('\n')[Number(m[2]) - 1];
+}
+
+/** The problems of the legacy list against the sources: each lost base line with no entry, and each entry whose check fails; empty when every lost line is covered. */
+function legacyProblems(baseText: string, cover: LegacyCover, read: (path: string) => string | undefined, mustStay: readonly string[]): string[] {
+  const problems: string[] = [];
+  if (!/^[0-9a-f]{40}$/.test(cover.legacyBase ?? '')) problems.push('rule-cover.json: legacyBase is not a 40 character commit sha');
+  if (JSON.stringify(cover.legacyMark) !== JSON.stringify(LEGACY_MARK)) problems.push('rule-cover.json: legacyMark is not the five patterns of the Legacy rule');
+  const base: { file: string; line: number; text: string }[] = [];
+  for (const raw of baseText.split('\n')) {
+    if (raw === '') continue;
+    const m = LEGACY_LINE.exec(raw);
+    if (m === null) problems.push(`legacy-lines-base.txt: unreadable base line: ${raw}`);
+    else base.push({ file: m[1], line: Number(m[2]), text: m[3].trim() });
+  }
+  const held = new Map<string, Set<string>>();
+  const linesOf = (file: string): Set<string> => {
+    let set = held.get(file);
+    if (set === undefined) {
+      set = new Set((read(file) ?? '').split('\n').map((l) => l.trim()));
+      held.set(file, set);
+    }
+    return set;
+  };
+  const entries = cover.legacy ?? [];
+  for (const b of base) {
+    if (linesOf(b.file).has(b.text)) continue;
+    if (!entries.some((e) => e.file === b.file && e.text === b.text)) problems.push(`${b.file}:${b.line}: ${b.text}: this legacy line is no longer held and has no entry in the legacy list of rule-cover.json`);
+  }
+  for (const e of entries) {
+    const at = `${e.file}: ${e.text}`;
+    if (!base.some((b) => b.file === e.file && b.text === e.text)) {
+      problems.push(`${at}: the legacy entry names no line of the base`);
+      continue;
+    }
+    if (typeof e.plan !== 'string' || e.plan.trim() === '') problems.push(`${at}: the legacy entry names no plan`);
+    if (e.cover === 'cli') {
+      const quote = e.quote;
+      const where = lineAt(e.where, read);
+      if (typeof quote !== 'string' || quote === '' || where === undefined || !where.includes(quote)) problems.push(`${at}: cli cover: the line ${String(e.where)} does not hold the quote`);
+      const test = lineAt(e.test, read);
+      if (test === undefined || !CASE_OPEN.test(test)) problems.push(`${at}: cli cover: the line ${String(e.test)} opens no it( or test( case`);
+    } else if (e.cover === 'rule') {
+      const file = typeof e.where === 'string' && /^packages\/core\/(?:skills|agents)\/\S+\.md$/.test(e.where) ? read(e.where) : undefined;
+      if (typeof e.quote !== 'string' || e.quote.length < MIN_RULE_QUOTE) problems.push(`${at}: rule cover: the quote is shorter than ${MIN_RULE_QUOTE} characters`);
+      else if (file === undefined || !flat(file).includes(flat(e.quote))) problems.push(`${at}: rule cover: the quote is not in the current text of ${String(e.where)}`);
+    } else if (e.cover === 'must-stay') {
+      if (typeof e.quote !== 'string' || e.quote === '' || !mustStay.includes(e.quote)) problems.push(`${at}: must-stay cover: the quote is not an item of scripts/must-stay.json`);
+    } else if (e.cover === 'retired') problems.push(`${at}: a legacy line is never retired: the CLI prints its rule (cli) or the branch stays (rule)`);
+    else problems.push(`${at}: unknown cover kind ${String(e.cover)}`);
+  }
+  return problems;
+}
+
+describe('legacy cover of the release B base (D-15)', () => {
+  const legacyFile = fileURLToPath(new URL('./__golden__/legacy-lines-base.txt', import.meta.url));
+  const coverFile = fileURLToPath(new URL('./__golden__/rule-cover.json', import.meta.url));
+  const baseText = readFileSync(legacyFile, 'utf8').replace(/\r\n/g, '\n');
+  const cover = JSON.parse(readFileSync(coverFile, 'utf8')) as LegacyCover;
+  const problems = (read: (path: string) => string | undefined = readRepoFile, c: LegacyCover = cover, stay: readonly string[] = mustStayItems()): string[] => legacyProblems(baseText, c, read, stay);
+  // a base line this tree still holds, with no entry of its own: a mutated copy without it must fail, whatever later plans rewrite
+  const first = ((): { file: string; line: number; text: string } => {
+    for (const raw of baseText.split('\n')) {
+      const m = LEGACY_LINE.exec(raw);
+      if (m === null) continue;
+      const text = m[3].trim();
+      const held = (readRepoFile(m[1]) ?? '').split('\n').some((l) => l.trim() === text);
+      if (held && !cover.legacy.some((e) => e.file === m[1] && e.text === text)) return { file: m[1], line: Number(m[2]), text };
+    }
+    throw new Error('the legacy base holds no line this tree still holds');
+  })();
+  const readWithout = (file: string, text: string): ((path: string) => string | undefined) => (path) =>
+    path === file
+      ? (readRepoFile(path) ?? '')
+          .split('\n')
+          .filter((l) => l.trim() !== text)
+          .join('\n')
+      : readRepoFile(path);
+  const entry = (e: Partial<LegacyEntry>): LegacyCover => ({ ...cover, legacy: [...cover.legacy, { file: first.file, text: first.text, cover: 'rule', plan: '10-18', ...e }] });
+  const caseLine = `packages/core/test/rule-coverage.test.ts:${(readRepoFile('packages/core/test/rule-coverage.test.ts') ?? '').split('\n').findIndex((l) => CASE_OPEN.test(l)) + 1}`;
+
+  it('risk:regression every legacy line of the release B base that the sources no longer hold names the CLI line that prints its old rule or the branch that keeps it (D-15)', () => {
+    expect(baseText.split('\n').length, 'legacy-lines-base.txt holds the base grep').toBeGreaterThan(30);
+    expect(problems()).toEqual([]);
+  });
+
+  it('risk:regression a copy of the sources with one base legacy line removed fails naming the file, the line and the text, and an entry of each kind clears it only when its check holds (D-15)', () => {
+    const removed = readWithout(first.file, first.text);
+    const lost = problems(removed).filter((p) => p.startsWith(`${first.file}:${first.line}: ${first.text}`));
+    expect(lost).toHaveLength(1);
+    // rule: the quote, at least 20 characters, is in the current text of the named skill or agent file
+    const here = (readRepoFile(first.file) ?? '').split('\n').find((l) => l.trim().length >= MIN_RULE_QUOTE && l.trim() !== first.text) ?? '';
+    expect(here).not.toBe('');
+    expect(problems(removed, entry({ where: first.file, quote: here.trim() }))).toEqual([]);
+    expect(problems(removed, entry({ where: first.file, quote: here.trim().slice(0, MIN_RULE_QUOTE - 1) }))).toHaveLength(1);
+    expect(problems(removed, entry({ where: first.file, quote: 'a quote that the file never holds' }))).toHaveLength(1);
+    expect(problems(removed, entry({ where: `../${first.file}`, quote: here.trim() }))).toHaveLength(1);
+    // cli: the where line holds the quote and the test line opens a case
+    const cliWhere = 'packages/core/src/skills/targets.ts:5';
+    const cliQuote = "import { renderSkill, skillLoads } from './render.js';";
+    expect(problems(removed, entry({ cover: 'cli', where: cliWhere, quote: cliQuote, test: caseLine }))).toEqual([]);
+    expect(problems(removed, entry({ cover: 'cli', where: cliWhere, quote: 'a message that line never holds', test: caseLine }))).toHaveLength(1);
+    expect(problems(removed, entry({ cover: 'cli', where: cliWhere, quote: cliQuote, test: 'packages/core/test/rule-coverage.test.ts:1' }))).toHaveLength(1);
+    expect(problems(removed, entry({ cover: 'cli', where: cliWhere, quote: '', test: caseLine }))).toHaveLength(1);
+    // must-stay: the quote is an item of scripts/must-stay.json
+    expect(problems(removed, entry({ cover: 'must-stay', quote: 'an item of the list' }), ['an item of the list'])).toEqual([]);
+    expect(problems(removed, entry({ cover: 'must-stay', quote: 'an item that is not there' }), ['an item of the list'])).toHaveLength(1);
+    // retired is refused, an unknown kind fails, and an entry naming a line the base does not hold fails
+    expect(problems(removed, entry({ cover: 'retired' }))).toHaveLength(1);
+    expect(problems(removed, entry({ cover: 'moved' }))).toHaveLength(1);
+    expect(problems(readRepoFile, entry({ text: 'a line that is not in the base' }))).toHaveLength(1);
+    expect(problems(readRepoFile, { ...cover, legacyBase: 'main' })).toHaveLength(1);
+  });
+
+  it('risk:regression the legacy case reads the base copy and the source files and never rule-lines.txt, so vitest -u cannot make a lost line pass (D-15)', () => {
+    // a lost line with no entry fails whatever the rule golden holds, and an entry that retires it fails too
+    expect(problems(readWithout(first.file, first.text), { ...cover, legacy: [] }).length).toBeGreaterThan(0);
+    expect(problems(readWithout(first.file, first.text), entry({ cover: 'retired' })).length).toBeGreaterThan(0);
+  });
+});

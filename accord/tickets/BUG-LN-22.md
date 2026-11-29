@@ -2,7 +2,7 @@
 id: "BUG-LN-22"                            # equals the file name: tickets/<id>.md
 title: "The approach record's risk slot refuses sentences, its documented fix drops the risk, and approval.md and the corpus miss cases"
 type: "bug" # story | bug. An epic uses its own template
-status: draft                              # draft | open | archived | dropped. Document lifecycle only; work status stays in the tracker
+status: archived                           # draft | open | archived | dropped. Document lifecycle only; work status stays in the tracker
 lane: "M" # M: one feature | L: a story of an epic | P: part of a whole project
 # Tickets that must reach done before this one can start.
 depends_on: ["ST-LN-91"]
@@ -61,3 +61,6 @@ Feature: BUG-LN-22
 
 ## Approach
 <!-- About fifteen lines: the chosen option and why, rejected options and why, affected areas, risks, and which criterion is tested at which layer. -->
+
+## Closed
+Built by GSD in Phase 10 and released in 0.24.0 (2026-11-29). Plan 10-01, merged in PR #419 ("Phase 10 A1: the critic runs once"), fixed the code half: WR-01 (a risk slot that goes on into a sentence of two or more words is prose, and a kind written wrong still fails closed), WR-02 (the documented fix for a misplaced mark keeps the risk: the old release-note sentence is rewritten and the problem says "a mark not under its finding"; the reader is unchanged) and WR-04 (the corpus holds round 6 PL2 and states the `gate plan` outcome), each proven by a test that fails before its fix. Plan 10-13, merged in PR #431 ("Phase 10 A13: the front half follows the new rules"), fixed WR-03: `approval.md` step 2 now says that on a ticket claimed before 0.4.1 the short view lists every open risk-marked finding.

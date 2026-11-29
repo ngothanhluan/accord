@@ -22,6 +22,7 @@
   { "item": "data loss: push the worktree before a drop (audit A #49)", "file": "packages/core/skills/accord/ids.md", "phrase": "so that the next `accord worktree clean` finds nothing that exists only there" },
   { "item": "data loss: refuse the lane S move while the intent is approved or an open question stands (audit A #49)", "file": "packages/core/skills/accord/ids.md", "phrase": "Refuse the move, say why and that the ticket stays lane M, and stop" },
   { "item": "data loss: the lane S move stops on a path outside the ticket's own (audit A #49)", "file": "packages/core/skills/accord/ids.md", "phrase": "do not move: name those paths, say the ticket stays lane M, and stop" },
+  { "item": "trust: repos.md reads nothing from another checkout's accord folder (audit A #53)", "file": "packages/core/skills/accord/repos.md", "phrase": "never reads or writes the other repository's `accord/` folder" },
   { "item": "security: a ticket's depends_on entry is never removed (audit D S9)", "file": "packages/core/skills/accord/lane-s.md", "phrase": "never remove that entry from `depends_on`" },
   { "item": "security: the approval refuses an edit made to get past it (audit B #23)", "file": "packages/core/skills/accord/approach-approval.md", "phrase": "never edit the findings or the ticket to get past it" },
   { "item": "security: accord approve runs only on the owner's yes (audit B #23)", "file": "packages/core/skills/accord/approach-approval.md", "phrase": "`accord approve` runs only on a yes to the sections as shown" },

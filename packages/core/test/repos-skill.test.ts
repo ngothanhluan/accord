@@ -1,7 +1,7 @@
 // Phase 08.9.3 plan 13 (D-01 to D-10, D-12 to D-14): a session walks a ticket across repositories with the commands the phase built.
 // Asserted over the RENDERED text of every tool a runtime loads (skillTargets), not the source files.
 import { expect, it } from 'vitest';
-import { skillDirs, skillTargets } from '../src/index.js';
+import { agentTargets, skillDirs, skillTargets } from '../src/index.js';
 import type { AccordConfig } from '../src/index.js';
 import { besidePath } from './helpers/stage-files.js';
 
@@ -244,21 +244,32 @@ it('risk:regression plan.md step 2 takes the baseline of each other repository f
   expect(bad).toEqual([]);
 });
 
-it('risk:regression plan-slices.md says a slice of another repository carries repo: <name> and holds that repository\'s tasks only, the slices are the deploy order, and the last is in this repository (D-08, D-09, D-14)', () => {
+it('risk:regression the planner says a slice of another repository carries repo: <name> and holds that repository\'s tasks only, the slices are the deploy order, and the last is in this repository, and plan-slices.md points to repos.md (D-08, D-09, D-14, 10-ac-16)', () => {
+  // Phase 10 plan 24 (audit B #32): the slice rules live in the planner, and gate.repo-slices and gate.slice-repo-mixed refuse a break, so the pin moved from plan-slices.md to the planner;
+  // plan-slices.md keeps a pointer to repos.md.
   const bad: string[] = [];
-  for (const f of rendered('plan-slices.md')) {
+  const planners = RUNTIMES.flatMap((runtime) =>
+    agentTargets(config(runtime))
+      .filter((f) => f.path.endsWith('/accord-planner.md'))
+      .map((f) => ({ label: runtime + ': ' + f.path, text: flat(f.text) })),
+  );
+  if (planners.length === 0) bad.push('no planner is rendered');
+  for (const f of planners) {
     for (const p of lacks(f.text, [
       '`repo: <name>`',
       "that repository's tasks only",
-      'one repository',
+      'a slice is in one repository',
       'The slices are the deploy order',
-      'the last slice is in this repository',
+      "this repository's slice last",
     ])) {
       bad.push(f.label + ' lacks: ' + p);
     }
     for (const part of ['`repo: <name>`', 'The slices are the deploy order']) {
       if (f.text.split(part).length !== 2) bad.push(f.label + ' names ' + part + ' other than once');
     }
+  }
+  for (const f of rendered('plan-slices.md')) {
+    if (!f.text.includes('A slice built in another repository follows `./repos.md`')) bad.push(f.label + ' lacks the pointer to ./repos.md');
   }
   expect(rendered('plan-slices.md').length).toBeGreaterThan(0);
   expect(bad).toEqual([]);

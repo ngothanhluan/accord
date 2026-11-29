@@ -430,7 +430,7 @@ it('ac-3 the critic and both reviewers define must should and nice by consequenc
 });
 
 // Phase 10 plan 24 (10-ac-16, D-15; audit B #13): the seven plan checks live in the critic alone; the planner's self-run copy is gone, so its own text holds none of them and the plan critique runs them.
-it('ac-4 the critic holds the seven plan checks once and the planner copies none of them', () => {
+it('risk:regression the critic holds the seven plan checks once and the planner copies none of them (10-ac-16, D-15)', () => {
   const text = (path: string): string => agentTargets(config()).find((f) => f.path === path)?.text ?? '';
   const critic = text('.claude/agents/accord-critic.md').split('\n');
   const planner = text('.claude/agents/accord-planner.md').split('\n');

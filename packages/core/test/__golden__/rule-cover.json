@@ -722,6 +722,180 @@
       "cover": "rule",
       "where": "packages/core/skills/shared/similar.md",
       "text": "The command refuses a title that breaks that line and writes nothing"
+    },
+    {
+      "file": "packages/core/skills/accord/approach-approval.md",
+      "rule": "shortens what the yes covers; it never narrows it.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/approach-approval.md",
+      "text": "shortens what the yes covers; it never narrows it."
+    },
+    {
+      "file": "packages/core/skills/accord/approach-approval.md",
+      "rule": "4. On yes, run `accord approve <id>`. When it exits 1 and prints `Blocking findings:`, the approval is refused: never edit the findings or the ticket to get past it; go to step 5 as for a no. When it prints `Record problems:`, correct only how a line is written, as `./approach-critique.md` gives the form: rewrite a mark accord cannot read in the exact form it was meant to have, keeping the kind it names (`risks: security` becomes `risk: security`), and never change a finding's severity, state or the risk it names. When you cannot tell what the mark was meant to say, ask the owner, or have the critic restate that one mark; do not guess. Commit `approach-review.md`, and run `accord show <id> --approval --short` again. Otherwise run `accord gate ready <id>` and work from what it prints. When it says a `depends_on` ticket is not done on the default branch, never remove that entry from `depends_on`: tell the owner this ticket waits for that ticket's merge, then after the merge run `git fetch` and `accord gate ready <id>` again. Then commit the ticket, with `approved_hash:` and `ac_hash:` in it, and the ledger if it changed. Then run `accord worktree push <id>`; go on even if it fails.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/approach-approval.md",
+      "text": "correct only how a line is written, as `accord record round` writes it"
+    },
+    {
+      "file": "packages/core/skills/accord/approach-approval.md",
+      "rule": "`accord approve` runs only on a yes to the sections as shown. Never run",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/approach-approval.md",
+      "text": "`accord approve` runs only on a yes to the sections as shown, given in this conversation."
+    },
+    {
+      "file": "packages/core/skills/accord/approach-critique.md",
+      "rule": "each finding on one line as `<n>. <Must|Should|Nice> — <finding> — <state>`.",
+      "cover": "cli",
+      "where": "packages/core/src/round/record.ts",
+      "text": "A plan or approach line is read as segments split on ' — ' only"
+    },
+    {
+      "file": "packages/core/skills/accord/approach-critique.md",
+      "rule": "always ` — `, an em dash with a space on each side, never a hyphen: a hyphen",
+      "cover": "cli",
+      "where": "packages/core/src/round/record.ts",
+      "text": "A plan or approach line is read as segments split on ' — ' only"
+    },
+    {
+      "file": "packages/core/skills/accord/approach-critique.md",
+      "rule": "A risk goes in the mark slot only: written exactly ` — risk: security` or",
+      "cover": "cli",
+      "where": "packages/core/src/round/next.ts",
+      "text": "a risk is written exactly as \" — risk: data-loss\" or \" — risk: security\" after the finding's text"
+    },
+    {
+      "file": "packages/core/skills/accord/approach-critique.md",
+      "rule": "`accord round <id> --approach` and `accord approve` refuse until it is",
+      "cover": "cli",
+      "where": "packages/core/src/round/next.ts",
+      "text": "a mark accord cannot read (\""
+    },
+    {
+      "file": "packages/core/skills/accord/approach-critique.md",
+      "rule": "is prose and refuses nothing; a `rests on: risk: security` line directly under",
+      "cover": "cli",
+      "where": "packages/core/src/round/next.ts",
+      "text": "a mark not under its finding (\""
+    },
+    {
+      "file": "packages/core/skills/accord/approach-critique.md",
+      "rule": "the finding, not indented, is refused: indent it as the critic prints it.",
+      "cover": "cli",
+      "where": "packages/core/src/round/next.ts",
+      "text": "or indent it under the finding as \"rests on: risk: security\""
+    },
+    {
+      "file": "packages/core/skills/accord/approach-critique.md",
+      "rule": "`No findings`. Only the sections after the last `## Closed` line count.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/approach-critique.md",
+      "text": "(`Round: <n> of <cap>`). It counts only the rounds after the last `## Closed`"
+    },
+    {
+      "file": "packages/core/skills/accord/approach-critique.md",
+      "rule": "critique is always the one `## Approach` names: a resumed session or a",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/approach-critique.md",
+      "text": "The option under critique is always the one `## Approach` names: a resumed session or a"
+    },
+    {
+      "file": "packages/core/skills/accord/approach-critique.md",
+      "rule": "reads, decides that. For such a ticket it prints `stop: report to owner` from",
+      "cover": "cli",
+      "where": "packages/core/src/round/next.ts",
+      "text": "const out = ['stop: report to owner'];"
+    },
+    {
+      "file": "packages/core/skills/accord/approach-critique.md",
+      "rule": "round 3 on a round that still reports a Should or a Must, and on a fifth round",
+      "cover": "cli",
+      "where": "packages/core/src/round/next.ts",
+      "text": "still reports a Should or a Must, and from round 3 such a round stops the loop"
+    },
+    {
+      "file": "packages/core/skills/accord/approach-critique.md",
+      "rule": "that reports any finding. On a stop, report what it prints to the owner as",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/approach-critique.md",
+      "text": "On `stop: report to owner`, report what it prints to the owner as `./ask.md` says"
+    },
+    {
+      "file": "packages/core/skills/accord/approach-critique.md",
+      "rule": "stop printed them:",
+      "cover": "cli",
+      "where": "packages/core/src/round/next.ts",
+      "text": "To allow more rounds: add under ## Rulings in the ledger: Ruling: the owner allows"
+    },
+    {
+      "file": "packages/core/skills/accord/approach-critique.md",
+      "rule": "Another option at a stop takes that same allowance, with n the rounds the",
+      "cover": "cli",
+      "where": "packages/core/src/round/next.ts",
+      "text": "To change course: write that Ruling with <n> the rounds the owner gives the other option"
+    },
+    {
+      "file": "packages/core/skills/accord/approach-critique.md",
+      "rule": "skill says, because `## Closed` is refused while a stop holds. Never append",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/approach-critique.md",
+      "text": "write the owner's answer in the form it prints. Never append `## Closed`"
+    },
+    {
+      "file": "packages/core/skills/accord/approach-critique.md",
+      "rule": "`## Closed` while a stop holds. On a `refused:` that says the loop has ended,",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/approach-critique.md",
+      "text": "while a stop holds. On any other `refused:`, fix what it names and run it again."
+    },
+    {
+      "file": "packages/core/skills/accord/approach-critique.md",
+      "rule": "go to step 4 of the skill; on any other `refused:`, fix what it names and",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/approach-critique.md",
+      "text": "while a stop holds. On any other `refused:`, fix what it names and run it again."
+    },
+    {
+      "file": "packages/core/skills/accord/approach-critique.md",
+      "rule": "3. **Ruled out.** When a Must would break a Veto, Decision, or Correction, the option is out: append `## Closed <option>: ruled out by <round>.<n>`, naming that Must, to `approach-review.md`, take the first option of the ladder Ruling that is not yet ruled out, write it into `## Approach` as step 2 of the skill says (when this session no longer holds the planner's report, as the ladder section above says), commit both files, with the ledger if it changed, and start again at round 1. When no option is left, ask the owner.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/approach-critique.md",
+      "text": "3. **Ruled out.** When a Must would break a Veto, Decision, or Correction, the option is out: append"
+    },
+    {
+      "file": "packages/core/skills/accord/approach.md",
+      "rule": "2. **Options.** Run `accord related <id> --for planner --out planner-input.md` before every dispatch of the planner, here and in `./approach-critique.md`. Dispatch `accord-planner` in its `direction` mode with the path of `accord/tickets/<id>.md` and the path its `file:` line printed. It writes only `accord/tickets/<id>/direction.md`, which the critic never reads. Its report holds an impact list naming file and line, two or three options in ladder order with the lightest that works first, each added layer naming the criterion or constraint that requires it, and, when the ticket touches auth, money, migration, or data deletion, three failure scenarios in total with how each is undone. The chosen option is the one it marks `Recommended`, unless the owner has already picked another. Write into `## Approach` only the chosen option's name, what it does, and the impact list, never its reasons, its risk line, the other options or the `Recommended` line, so the critic's review stays independent. Write the ladder Ruling of `./approach-critique.md` into `accord/tickets/<id>/ledger.md`. When a new session or a revision needs the planner again, dispatch it in `direction` mode with the `planner-input.md` path and the name of the option `## Approach` names: it keeps that option, and nobody picks again. Before proposing an option, compare it with the `## Rejected` lines of `planner-input.md`, and name a matching line to the owner first; the owner decides whether that option stays. Commit `accord/tickets/<id>.md`, its `direction.md` and `accord/tickets/<id>/ledger.md`; keep the report for steps 3 and 4. For a `ui: true` ticket whose `design.tokens` is empty or names no file, also follow `./approach-ui.md` here: two or three visual options, and the owner's pick before `accord approve`.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/approach.md",
+      "text": "- Dispatch `accord-planner` in its `direction` mode with the path of"
+    },
+    {
+      "file": "packages/core/skills/accord/approach.md",
+      "rule": "3. **Critique.** Run the loop in `./approach-critique.md`, running `accord round <id> --approach` before each round. One `accord-critic` in a fresh context, mode `approach`, argues the strongest case against the chosen option and checks it against Vetoes, Decisions, and Corrections, for every ticket in lane M and above. A Must that would break a Veto, Decision, or Correction rules the option out, and the first option of the ladder Ruling that is not yet ruled out takes its place, as `./approach-critique.md` says; when none is left, ask the owner.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/approach.md",
+      "text": "3. **Critique.** Run the loop in `./approach-critique.md`, running `accord round <id> --approach` before each round."
+    },
+    {
+      "file": "packages/core/skills/accord/approach.md",
+      "rule": "5. **The owner's yes.** The owner approves once, from the short view of the ticket, and the yes covers the whole ticket as written. Follow `./approach-approval.md`: it checks the scout file (`./scout.md`), shows `accord show <id> --approval --short`, asks for the yes, and on yes runs `accord approve <id>`, then `accord gate ready <id>`, and commits and pushes. Never run `accord approve` without the owner's yes in this conversation.",
+      "cover": "must-stay",
+      "item": "security: accord approve runs only on the owner's yes (audit B #23)"
+    },
+    {
+      "file": "packages/core/skills/accord/approach.md",
+      "rule": "- Every agent receives the ticket verbatim, by file path, never a summary.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/approach.md",
+      "text": "Every agent receives the ticket verbatim, by file path, never a summary."
+    },
+    {
+      "file": "packages/core/skills/accord/approach.md",
+      "rule": "- Anything touching intent, a veto, an acceptance criterion, or a public interface stops the run and asks the owner. Every other decision is a Ruling in `accord/tickets/<id>/ledger.md` under `## Rulings`: `Ruling: <what> — <why> — <cost if wrong>`. Read `./ask.md` before any question to the owner.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/SKILL.md",
+      "text": "Anything touching intent, a veto, an acceptance criterion, or a public interface stops the run and asks the owner."
     }
   ],
   "legacy": [
@@ -782,6 +956,15 @@
       "quote": "' is missing; from accord ' + DISCUSS_FROM + ' the discuss stage writes it",
       "test": "packages/core/test/migration-pin.test.ts:71",
       "plan": "10-20"
+    },
+    {
+      "file": "packages/core/skills/accord/approach-critique.md",
+      "text": "A ticket claimed under an older accord keeps the cap of five: `accord round <id>",
+      "cover": "cli",
+      "where": "packages/core/src/round/next.ts:870",
+      "quote": "Round: ${answer.round} of ${answer.cap}",
+      "test": "packages/core/test/approach-cap.test.ts:156",
+      "plan": "10-22"
     }
   ]
 }

@@ -120,7 +120,7 @@ it('risk:regression the owner approves once from the short view in all four tool
       'the view shortens and the file holds in full',
       '`accord approve <id>`',
       '`accord gate ready <id>`',
-      'Never run `accord approve` without the owner\'s yes in this conversation',
+      '`accord approve` runs only on a yes to the sections as shown, given in this conversation',
     ])
       if (!text.includes(p)) bad.push(dir + ' approval.md lacks ' + p);
     if (text.includes('`accord show <id> --approval`')) bad.push(dir + ' approval.md still runs the full view');
@@ -128,7 +128,7 @@ it('risk:regression the owner approves once from the short view in all four tool
   expect(bad).toEqual([]);
 });
 
-it('risk:regression the approach critic runs the rounds accord round prints, and an older ticket keeps its cap (ST-LN-91 91d-ac-4, 10-ac-3)', () => {
+it('risk:regression the approach critic runs the rounds accord round prints, and an older ticket follows the cap and the stop it prints (ST-LN-91 91d-ac-4, 10-ac-3, 10-ac-16)', () => {
   const bad: string[] = [];
   for (const dir of skillDirs(all)) {
     const text = flat(rendered.get(stagePath('approach', 'critique', dir)) ?? '');
@@ -143,9 +143,7 @@ it('risk:regression the approach critic runs the rounds accord round prints, and
       '`Findings still open:`',
       'write those findings into `## Approach` as risks',
       'No Ruling allows a round past that `refused:`',
-      'A ticket claimed under an older accord',
-      'prints `of 5`',
-      'the cap of five',
+      'On `stop: report to owner`, report what it prints to the owner as `./ask.md` says',
       'Blocking findings:',
     ])
       if (!text.includes(p)) bad.push(dir + ' critique.md lacks ' + p);

@@ -5,7 +5,8 @@ kind: reference
 # The owner's yes
 
 The owner approves once, here, from the short view of the ticket. The view
-shortens what the yes covers; it never narrows it.
+shortens what the yes covers; it never narrows it. This step is done when
+`accord approve <id>` has run on the owner's yes and `accord gate ready <id>` has been read.
 
 1. Run `accord scout check "accord/tickets/<id>/scout.md"`, and follow `./scout.md` when
    it does not exit 0 and when `accord approve` exits 1 below.
@@ -36,7 +37,7 @@ shortens what the yes covers; it never narrows it.
 4. On yes, run `accord approve <id>`. When it exits 1 and prints `Blocking findings:`,
    the approval is refused: never edit the findings or the ticket to get past it;
    go to step 5 as for a no. When it prints `Record problems:`, correct only how a line is
-   written, as `./approach-critique.md` gives the form: rewrite a mark accord cannot read
+   written, as `accord record round` writes it: rewrite a mark accord cannot read
    in the exact form it was meant to have, keeping the kind it names
    (`risks: security` becomes `risk: security`), and never change a finding's
    severity, state or the risk it names. When you cannot tell what the mark was meant to
@@ -61,5 +62,4 @@ shortens what the yes covers; it never narrows it.
    and no `approach-review.md`: on a no, write the owner's words under `## Corrections`, go back to `./intent.md`
    step 7, and run only this approval again, not step 2.
 
-`accord approve` runs only on a yes to the sections as shown. Never run
-`accord approve` without the owner's yes in this conversation.
+`accord approve` runs only on a yes to the sections as shown, given in this conversation.

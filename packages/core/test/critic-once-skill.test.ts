@@ -87,9 +87,8 @@ it('risk:regression the approach critique starts each round on accord round, run
         '`Findings still open:`',
         'write those findings into `## Approach` as risks',
         'Blocking findings:',
-        // the older-accord cap line stays
-        'A ticket claimed under an older accord keeps the cap of five',
-        'prints `of 5` for it',
+        // a ticket claimed under an older accord follows the cap and the stop accord round prints
+        'On `stop: report to owner`, report what it prints to the owner as `./ask.md` says',
       ]),
       ...(text.includes('From accord 0.4.1 the cap is two rounds') ? ['still states a round count of its own'] : []),
     ]),

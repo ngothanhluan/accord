@@ -311,6 +311,20 @@
       "text": "accord check required: ${required}; branches must be up to date: ${upToDate}"
     },
     {
+      "file": "packages/core/skills/accord/verify-ci.md",
+      "rule": "Verify watches the pull request's CI once, while its own checks run. Only",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/verify-ci.md",
+      "text": "Only GitHub Actions on a GitHub pull request is read"
+    },
+    {
+      "file": "packages/core/skills/accord/verify-ci.md",
+      "rule": "and put Start's reason on the line. It only reads GitHub: verify changes",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/verify-ci.md",
+      "text": "It only reads GitHub: verify changes no GitHub setting"
+    },
+    {
       "file": "packages/core/skills/accord/verify.md",
       "rule": "2. **Sync and suite.** First commit everything, `verification.md` included, `review.md` included when there is one, so the tree is clean. Then run `accord worktree sync <id>`. It fetches, and when the ticket branch lacks commits of the remote's default branch it takes them as `git.merge` in `accord/config.yml` sets: a merge commit when the key is absent, a rebase under `rebase`, or the team's `git.sync` command, which runs instead. Show its `synced:`, `pushed:`, `rebased:`, `rebound:` and `verify again:` lines verbatim; on `verify again:` verify again below, the earlier verification no longer holds. After `rebased:` pairs, retype in `review.md` every round head that is the left side of a pair to its right side, show the owner a `plan.md` `baseline:` that is one, commit the retyped heads, and run `accord worktree push <id> --branch`. A line starting `push of` is shown verbatim and stops here: the owner decides whether to run the command it prints. Show a line starting `fetch from origin failed` verbatim and go on. When it exits 2 (a conflict it aborted, a failed sync, or a refusal), show the message and stop. The owner resolves a conflict, or you do when told so; then this stage starts again. Start CI as `./verify-ci.md` says, then run the `tests.full` command from `accord/config.yml` at the commit now checked out, so the report `tests.report` names is fresh: that commit is the one verified. Right after it, before the verifier, run `accord tests skipped` and keep what it prints. The suite of another repository and a held slice follow `./repos.md`; `@ui`: `./verify-ui.md`.",
       "cover": "rule",

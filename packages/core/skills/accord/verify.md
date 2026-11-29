@@ -19,7 +19,7 @@ You orchestrate: the verifier judges, the owner decides.
    heads, and run `accord worktree push <id> --branch`. A line starting `push of` is shown verbatim and stops here: the owner decides whether to run
    the command it prints. Show a line starting `fetch from origin failed` verbatim and go on. When it exits 2 (a conflict it aborted, a
    failed sync, or a refusal), show the message and stop. The owner resolves a conflict, or you do when told so; then this stage
-   starts again. Start CI as `./verify-ci.md` says, then run the `tests.full` command from `accord/config.yml` at the commit now checked
+   starts again. Start `accord ci <id>` as `./verify-ci.md` says, then run the `tests.full` command from `accord/config.yml` at the commit now checked
    out, so the report `tests.report` names is fresh: that commit is the one verified. Right after it, before the verifier, run `accord
    tests skipped` and keep what it prints. The suite of another repository and a held slice follow `./repos.md`; `@ui`: `./verify-ui.md`.
 
@@ -27,15 +27,15 @@ You orchestrate: the verifier judges, the owner decides.
    in a fresh context with the path of `accord/tickets/<id>.md`. It writes `accord/tickets/<id>/verification.md`, which nothing
    else writes (`./verify-writer.md`).
 
-4. **Report.** Wait for CI as `./verify-ci.md` says first; a failed check goes to `./failure.md` instead of this report. When
+4. **Report.** Read `accord ci`'s last line as `./verify-ci.md` says first; a failed check goes to `./failure.md` instead of this report. When
    `./failure.md` runs `accord worktree open`, follow `./worktree.md`. Build the owner's report in chat from `verification.md`, the report
    `tests.report` names, and `accord/tickets/<id>/ledger.md`:
    - one line per criterion: pass or fail, with its evidence (the test and its output; `@ui`: tier, `./verify-ui.md`);
    - CI: each check's result, or CI not checked and why;
    - three to five "try this" steps of about two minutes;
-   - every Ruling under the ledger's `## Rulings`, ordered by its cost if wrong, highest first;
+   - the five Rulings of `## Rulings` with the highest cost if wrong, and the count of the rest;
    - the Must and Should items `accord deferred <id>` prints, then follow `./verify-deferred.md` after the owner's step-5 answer;
-   - the `warn:` lines `accord round <id>` prints, each a finding a team lens left open;
+   - every `accepted:` and `warn:` line `accord round <id>` prints;
    - what was not checked, including every criterion the verifier recorded as `blocked`, every check CI did not check,
      and every test `accord tests skipped` printed, by name, with the operating system it names;
    - slow tests: the slowest cases in the report, with times.

@@ -34,7 +34,7 @@ reported as CI not checked, with the reason.
    `gh pr create --repo <repository> --head <head> --base <base> --draft --title "<title>" --body-file "<body-file>"`, as `./repos.md` says. Never merge it: merging waits
    for the owner.
 
-Then run the suite and the verifier while CI runs.
+Then start `accord ci <id> --commit <sha>` in the background and run the suite and the verifier while it waits.
 
 ## Wait: step 4, before the report
 
@@ -43,89 +43,30 @@ Then run the suite and the verifier while CI runs.
   its checks not checked, the report's not-checked line says "the fix
   for episode <n> was not seen passing on the other operating system".
 - When Start was skipped, skip Wait; the report gives Start's reason.
-- When `.github/workflows/` holds no workflow file other than
-  `accord.yml`: CI not checked, "no workflow other than accord's"; skip
-  the rest of Wait.
-- Only runs on `<sha>` count:
-  `gh run list --commit <sha> --json databaseId,workflowName,status,conclusion`.
-  Leave out the workflow whose `name:` is in `.github/workflows/accord.yml`:
-  do not wait for it here and never send it to debug, because its run on
-  `<sha>` is red by construction (`verification.md` and the tick are
-  committed only at step 6). Finish step 4 waits for it on the tick commit.
-- Read the list once a minute until a run appears. None within ten
-  minutes of the push: CI not checked, "no check appeared on `<sha>`
-  within ten minutes".
-- Then read it once a minute until every run is `completed`. A run not
-  completed thirty minutes after it appeared: CI not checked for it, by
-  name, "still running after thirty minutes".
-- A check is a job: for each completed run,
-  `gh run view <run-id> --json jobs` lists its jobs, and each job is one
-  check, named `<workflowName> / <job name>`, with the job's
-  `conclusion`. A run with no jobs is one check under its workflow name,
-  with the run's `conclusion`.
-- Once every run has finished: `success` passed; `failure`, `timed_out`
-  and `startup_failure` failed; any other conclusion, `cancelled` and
-  `skipped` among them, is CI not checked for that check, by name, and
-  goes to no debug.
-- Any failed check: give the owner one line, "CI failed on `<sha>`:
-  <the failed checks' names>", show no report, ask for no tick, and
-  follow `./failure.md` with the ids of the runs those checks belong to.
+- Read the last line of the background `accord ci <id> --commit <sha>` once it has ended. It waits with `gh`, reads only, keeps ten minutes for a run to appear and thirty for a run to finish, and ends with one of:
+  - `ci: passed <sha>: <n> runs`: every check passed.
+  - `ci: failed <sha>: <workflow names>`: give the owner one line, "CI failed on `<sha>`: <the failed workflows' names>", show no report, ask for no tick, and follow `./failure.md` with the ids of the runs of those workflows (`gh run list --commit <sha> --json databaseId,workflowName` names them, read once).
+  - `ci: not checked: <reason>` or `ci: unavailable: <reason>`: CI not checked, with that reason, and the workflow goes to no debug.
+- `accord ci` leaves out the workflow whose `name:` is in `.github/workflows/accord.yml`: do not wait for it here and never send it to debug, because its run on `<sha>` is red by construction (`verification.md` and the tick are committed only at step 6). Finish step 4 waits for it on the tick commit.
 - Every check passed and `accord/tickets/<id>/debug.md` has an open
   episode (no `## Resolved` follows its last `## Episode` heading): append
-  `## Resolved` with one line naming `<sha>` and the passing checks, and
+  `## Resolved` with one line naming `<sha>` and the passing runs, and
   commit `debug.md` alone.
-- Otherwise the report gives each check's name and result, then the one
+- Otherwise the report gives the line `accord ci` printed, then the one
   line the next section gives.
 
 ## Required check: step 4, in the report
 
 Read once, while the runs of Wait finish. When Start was skipped, skip it
 and put Start's reason on the line. It only reads GitHub: verify changes
-no GitHub setting, and every `gh api` call below is a plain read.
+no GitHub setting.
 
-1. The accord check's name is the job name of the run whose workflow
-   `name:` is in `.github/workflows/accord.yml`, from
-   `gh run view <run-id> --json jobs`. When no such run is listed on
-   `<sha>`, it is the job `name:` in that file.
-2. Read the default branch with
-   `gh repo view --json defaultBranchRef --jq .defaultBranchRef.name`. Use
-   it only when it matches `^[A-Za-z0-9][A-Za-z0-9._/-]*$`, and pass it as
-   one quoted argument; any other name: both answers are not checked,
-   "default branch name not usable".
-3. Make three reads, in this order:
-   - `gh api "repos/{owner}/{repo}/rules/branches/<branch>"`: the rules
-     that apply to the branch, an array.
-   - `gh api "repos/{owner}/{repo}/branches/<branch>" --jq .protection`:
-     classic protection, with `required_status_checks` (`contexts`,
-     `checks[].context`, `enforcement_level`).
-   - `gh api "repos/{owner}/{repo}/branches/<branch>/protection" --jq .required_status_checks.strict`:
-     classic "up to date", readable only with admin rights.
-
-   A read that fails (401, a 404 on the last read, gh missing) is not
-   checked, with gh's message: a failed read is not checked, never no.
-   An answer of `[]` and a branch that is not protected are answers, not
-   failures.
-4. Required is yes when the job name equals, character for character
-   (never a prefix, a substring or `<workflow> / <job>`), a `context`
-   under `parameters.required_status_checks` of a rule whose `type` is
-   `required_status_checks`, or one in the classic `required_status_checks`
-   when its `enforcement_level` is not `off`. Either source saying yes is
-   enough. It is no when every read that could say yes answered and none
-   equals; otherwise it is not checked, with gh's message.
-5. Up to date is yes when a rule whose `type` is `required_status_checks`
-   and that lists at least one check has
-   `strict_required_status_checks_policy: true` (GitHub applies it only
-   then), or the last read prints `true`. It is no when the rules read
-   answered with no such rule and the classic reads say the branch is not
-   protected (`.protection.enabled` is `false`) or the last read prints
-   `false`. Otherwise it is not checked, with the reason; a 404 on the
-   last read of a protected branch means its `strict` cannot be read
-   without admin rights.
-6. Give the owner one line, always required first and up to date second:
-   `accord check required: yes|no|not checked (<reason>); branches must be up to date: yes|no|not checked (<reason>)`.
-   When either answer is no, the line ends with the words "- make it a
-   merge gate as the README's 'Make the accord check a merge gate' section
-   or accord init says".
+Run `accord ci <id> --required` and give the owner the one line it prints, as it prints it:
+`accord check required: yes|no|not checked (<reason>); branches must be up to date: yes|no|not checked (<reason>)`.
+It is yes only when the accord check's job name equals, character for character, a required check of the default branch, and a failed read is `not checked`, never `no`.
+When either answer is no, the line ends with the words "- make it a
+merge gate as the README's 'Make the accord check a merge gate' section
+or accord init says".
 
 ## Finish: step 6, after the tick is committed
 

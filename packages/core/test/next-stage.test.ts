@@ -1,11 +1,11 @@
 // Phase 10 plan 12 (10-ac-2r, D-13 shrinking D-08): a skill source names no next stage file itself; `accord anchor` prints the file on its `Stage file:` line, so no skill can drift from it.
-// STILL_TO_CONVERT is the shrinking list of files that still do; each later plan removes its files (review.md in plan 14, build.md and build-no-plan.md in plan 15; intent.md left it in plan 13), and the test fails
+// STILL_TO_CONVERT is the shrinking list of files that still do; each later plan removes its files (build.md and build-no-plan.md in plan 15; intent.md left it in plan 13 and review.md in plan 14), and the test fails
 // when a listed file no longer names one, so an emptied entry cannot be left behind.
 import { describe, expect, it } from 'vitest';
 import { skills } from '../src/index.js';
 
-/** The skill sources that still name a next stage file themselves, as keys of `skills`. Plans 14 and 15 empty it. */
-export const STILL_TO_CONVERT: readonly string[] = ['accord/review.md', 'accord/build.md', 'accord/build-no-plan.md'];
+/** The skill sources that still name a next stage file themselves, as keys of `skills`. Plan 15 empties it. */
+export const STILL_TO_CONVERT: readonly string[] = ['accord/build.md', 'accord/build-no-plan.md'];
 
 const STAGES = 'intent|approach|plan|build|review|verify|lane-s|lane-r';
 /** A line that names the next stage's file: `next:`, `Next:` or `names next,` followed by `./<stage>.md` in backticks, or a "go to `accord-<stage>`" line. */

@@ -3224,3 +3224,23 @@ it('risk:regression same-session skill lines say it in plain words and route.md 
   expect(epics.length).toBeGreaterThan(0);
   for (const [path, text] of epics) expect(text, path).toContain('`/accord pick-up <id>`');
 });
+
+// Phase 10 plan 10-19 (10-ac-17, D-14): the epic's size is stated once, in lane.md; new.md and new-epic.md state no number of their own, and new.md holds no line saying lane P is not built.
+it('risk:regression the epic size is stated once in lane.md and new.md says nothing of a lane P (10-ac-17, D-14)', () => {
+  const all = skillTargets({ ...config, runtimes: ['claude', 'codex', 'cursor', 'copilot'] });
+  const flatText = (path: string) => (all.find((f) => f.path === path)?.text ?? '').replace(/\s+/g, ' ');
+  const bad: string[] = [];
+  for (const dir of ['.claude/skills', '.agents/skills']) {
+    const lane = flatText(besidePath('new', 'lane.md', dir));
+    const nw = flatText(stagePath('new', undefined, dir));
+    const epic = flatText(stagePath('new', 'epic', dir));
+    if (lane.split('three to ten').length !== 2) bad.push(dir + ' lane.md does not state the epic size exactly once');
+    for (const [name, text] of [['new.md', nw], ['new-epic.md', epic]] as const) {
+      if (/\b(?:\d+|two|three|ten) to (?:\d+|two|three|ten)(?: related)? stories/i.test(text)) bad.push(dir + ' ' + name + ' states a number of stories of its own');
+      if (!text.includes('./lane.md')) bad.push(dir + ' ' + name + ' does not point to ./lane.md for the size');
+    }
+    if (/lane P|P: project|not built yet|propose an epic instead/.test(nw)) bad.push(dir + ' new.md still names lane P');
+    if (!nw.includes('Follow `./new-epic.md`')) bad.push(dir + ' new.md does not send lane L to ./new-epic.md');
+  }
+  expect(bad).toEqual([]);
+});

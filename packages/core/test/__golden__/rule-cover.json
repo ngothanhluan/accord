@@ -1507,6 +1507,110 @@
       "where": "packages/core/skills/shared/walk.md",
       "text": "The command, not this file, applies what a change keeps working and refuses a value the schema or the floor does not allow.",
       "plan": "10-27"
+    },
+    {
+      "file": "packages/core/agents/debugger.md",
+      "rule": "1. Read the error completely and reproduce it; a failure that only another operating system shows is reproduced by its CI log. Not reproducible means gather more data, never guess. Check what changed: `git diff`, recent commits, config.",
+      "cover": "rule",
+      "where": "packages/core/agents/debugger.md",
+      "text": "Reproduce the error; a failure that only another operating system shows is reproduced by its CI log. Not reproducible means gather more data, never guess",
+      "plan": "10-28"
+    },
+    {
+      "file": "packages/core/agents/debugger.md",
+      "rule": "6. When you do not know, write \"I do not understand X\". Never narrate a guess as a cause.",
+      "cover": "rule",
+      "where": "packages/core/agents/debugger.md",
+      "text": "never narrate a guess as a cause",
+      "plan": "10-28"
+    },
+    {
+      "file": "packages/core/skills/debug/SKILL.md",
+      "rule": "- one hypothesis is always that the test or measurement itself is wrong;",
+      "cover": "rule",
+      "where": "packages/core/agents/debugger.md",
+      "text": "One hypothesis is always that the test or measurement itself is wrong.",
+      "plan": "10-28"
+    },
+    {
+      "file": "packages/core/skills/debug/SKILL.md",
+      "rule": "timing, cannot reproduce): stop and ask the owner with the ranked",
+      "cover": "rule",
+      "where": "packages/core/skills/debug/SKILL.md",
+      "text": "A second return without evidence (flaky, timing, cannot reproduce): stop and ask the owner",
+      "plan": "10-28"
+    },
+    {
+      "file": "packages/core/skills/debug/SKILL.md",
+      "rule": "7. **Three.** After three failed fixes, stop: never a fourth. Each fix uncovering a new problem elsewhere means the architecture is wrong, not the hypothesis. Write the architectural question in `debug.md` and ask the owner, with what was tried. An answer at step 7 that changes the ticket's type follows `./ids.md`. This count is this stage's own; an executor's three attempts at one problem inside a task also end at the owner.",
+      "cover": "rule",
+      "where": "packages/core/skills/debug/SKILL.md",
+      "text": "After three failed fixes, stop: never a fourth.",
+      "plan": "10-28"
+    },
+    {
+      "file": "packages/core/skills/debug/SKILL.md",
+      "rule": "- The main session orchestrates and never edits product code.",
+      "cover": "rule",
+      "where": "packages/core/skills/debug/SKILL.md",
+      "text": "The main session never edits product code: the fix goes through the executor path",
+      "plan": "10-28"
+    },
+    {
+      "file": "packages/core/skills/debug/debug-free.md",
+      "rule": "1. **State.** Run `accord debug path`. It prints `path: <file>` and `episode: open` or `episode: none`, and creates the file empty when it is absent. Exit 2: show its message and stop; never create or change the file by hand. On `episode: open`, an earlier investigation was left open, after `/clear` for example: ask the owner, as `./ask.md` says, whether to resume it, which goes to step 2 with that episode, or to close it, which appends `## Resolved` with one line, \"abandoned\", and the owner's words, and then starts a new one. On `episode: none`, start an episode by appending `## Episode <n>` to the file, `<n>` being one more than its last episode. The file serves one investigation at a time.",
+      "cover": "rule",
+      "where": "packages/core/skills/debug/debug-free.md",
+      "text": "Only `accord debug path` creates it; never create, move or change it by hand.",
+      "plan": "10-28"
+    },
+    {
+      "file": "packages/core/skills/debug/debug-free.md",
+      "rule": "- Only `accord debug path` creates it; this route never creates or moves it.",
+      "cover": "rule",
+      "where": "packages/core/skills/debug/debug-free.md",
+      "text": "Only `accord debug path` creates it; never create, move or change it by hand.",
+      "plan": "10-28"
+    },
+    {
+      "file": "packages/core/skills/audit/SKILL.md",
+      "rule": "2. Tell the owner in plain words what the repository has: languages, folders, linter and the rules it turns on, formatter, type checking, tests, PR template, commit rule, conventions. Then what needs attention in accord's own setup: the version pin against the running accord and npm, the CI workflow, rendered skill, agent and hook files, accord's hooks in `.claude/settings.json`, config keys new since the pin, scripts not yet trusted, the security file, and the result of the team's own audit script when `audit.command` is set. Then the work hygiene: claimed tickets idle past `stale_days`, unclaimed drafts untouched past `stale_draft_days`, worktrees and branches a clean would remove, claim branches with no ticket or never pushed, Must and Should deferred items nobody decided, and baseline lines that can go. Then list each gap with its fix, one short line each. Add no point the output does not make.",
+      "cover": "cli",
+      "where": "packages/cli/src/load/audit-hygiene.ts",
+      "text": "claimed tickets idle over ${staleDays} days (stale_days) and unclaimed tickets untouched over",
+      "plan": "10-28"
+    },
+    {
+      "file": "packages/core/skills/audit/SKILL.md",
+      "rule": "- Never edit code, linter configuration or any file the owner did not name. Pull requests are merged by the owner.",
+      "cover": "rule",
+      "where": "packages/core/skills/audit/SKILL.md",
+      "text": "Never edit a file the owner did not name. Pull requests are merged by the owner.",
+      "plan": "10-28"
+    },
+    {
+      "file": "packages/core/skills/audit/draft.md",
+      "rule": "Run this only when the owner says yes to a draft. The draft is yours; the owner decides every line. You never edit code or linter configuration, and you never merge the pull request.",
+      "cover": "rule",
+      "where": "packages/core/skills/audit/draft.md",
+      "text": "The draft is yours; the owner decides every line. You never edit code or linter configuration, and you never merge the pull request.",
+      "plan": "10-28"
+    },
+    {
+      "file": "packages/core/skills/audit/draft.md",
+      "rule": "5. Ask the owner one line at a time, as `./ask.md` says: in plain chat, the recommended answer first, every id glossed. Show the line, its evidence and its `enforced by:` value, then offer options with the recommended one first: yes (recommended when the evidence holds), an edited line, or no. A no drops the line and keeps no trace. Never ask about two lines at once.",
+      "cover": "rule",
+      "where": "packages/core/skills/audit/draft.md",
+      "text": "Ask the owner one line at a time, as `./ask.md` says.",
+      "plan": "10-28"
+    },
+    {
+      "file": "packages/core/skills/upgrade/SKILL.md",
+      "rule": "- Anything touching intent, a veto, an acceptance criterion, or a public interface stops the run and asks the owner. Every other decision on a ticket is a Ruling in `accord/tickets/<id>/ledger.md` under `## Rulings`. Read `./ask.md` before any question to the owner.",
+      "cover": "rule",
+      "where": "packages/core/skills/upgrade/SKILL.md",
+      "text": "stops the run and asks the owner. Read `./ask.md` before any question to the owner.",
+      "plan": "10-28"
     }
   ],
   "legacy": [

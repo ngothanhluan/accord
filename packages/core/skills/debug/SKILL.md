@@ -26,15 +26,10 @@ main session and orchestrate: debuggers investigate, executors fix.
 
 3. **Root cause.** No fix before a root cause. On a `debug.md: resume the debugger` line (no other `Unfinished:` line counts), resume per `./resume.md`; else dispatch a fresh
    `accord-debugger` with the path of the ticket file and the failing
-   command and its output, or the report alone when it gives neither. It writes `debug.md`:
-   - competing hypotheses, each with evidence for and against, ranked
-     before any is tested;
-   - one hypothesis is always that the test or measurement itself is
-     wrong;
-   - the first test is the cheapest probe that separates the top two.
-
-   It returns the root cause with evidence, the failing reproduction
-   test it proposes, and the hypotheses ruled out. Commit `debug.md`.
+   command and its output, or the report alone when it gives neither. It
+   writes `debug.md` as its own file says and returns the root cause with
+   evidence, the failing reproduction test it proposes, and the hypotheses
+   ruled out. Commit `debug.md`.
    A root cause without evidence is a hypothesis: dispatch once more with
    the path of `debug.md`. A second return without evidence (flaky,
    timing, cannot reproduce): stop and ask the owner with the ranked
@@ -65,10 +60,9 @@ main session and orchestrate: debuggers investigate, executors fix.
    back to step 4 with the root cause the evidence supports. No
    hypothesis left: back to step 3.
 
-7. **Three.** After three failed fixes, stop: never a fourth. Each fix
-   uncovering a new problem elsewhere means the architecture is wrong,
-   not the hypothesis. Write the architectural question in `debug.md`
-   and ask the owner, with what was tried. An answer at step 7 that changes
+7. **Three.** After three failed fixes, stop: never a fourth. Write the
+   architectural question in `debug.md` and ask the owner, with what
+   was tried. An answer at step 7 that changes
    the ticket's type follows `./ids.md`. This count is this stage's
    own; an executor's three attempts at one problem inside a task also
    end at the owner.
@@ -85,11 +79,8 @@ main session and orchestrate: debuggers investigate, executors fix.
 
 - Every agent receives the ticket verbatim, by file path, never a summary:
   an executor gets it inside its brief.
-- The main session orchestrates and never edits product code.
 - A winning hypothesis that a criterion test is wrong is the owner's
   call: ask. Never edit the test yourself.
-- "It's probably X", "just try X", and "one more attempt" mean back to
-  step 3, except after three failed fixes: step 7.
 - Anything touching intent, a veto, an acceptance criterion, or a public
   interface stops the run and asks the owner. Every other decision is a
   Ruling in `accord/tickets/<id>/ledger.md` under `## Rulings`:

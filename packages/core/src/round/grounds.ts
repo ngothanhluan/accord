@@ -12,7 +12,7 @@ import { LIST_MARKER, headingKey, stripHtmlComments } from '../load/sections.js'
 import type { RepoSnapshot, RoundFinding, Ticket } from '../model/snapshot.js';
 import { evidenceCount } from './evidence.js';
 import type { RoundKind } from './next.js';
-import { GROUNDS_V2_FROM, PLAN_GROUNDS_FROM, claimPinBefore, pinBefore } from './pin.js';
+import { GROUNDS_V2_FROM, NO_NICE_FROM, PLAN_GROUNDS_FROM, claimPinBefore, pinBefore } from './pin.js';
 import { factsOf, fixCommits, placedRounds, skipped } from './scope.js';
 import type { Placed } from './scope.js';
 
@@ -110,8 +110,11 @@ export function needsGrounds(snapshot: RepoSnapshot, id: string, at: Placed, f: 
   return evidenceCount(placedRounds(rec), facts.ranges, at, f.file, id) >= (v2 ? FROM_ROUND_V2 : FROM_ROUND);
 }
 
-/** The reason of one ungrounded finding; the forms a ticket line takes depend on the lane, and a Correction counts from GROUNDS_V2_FROM. */
-function reasonOf(ticket: Ticket, where: string, v2: boolean, kind: RoundKind, from = FROM_ROUND_V2): string {
+/**
+ * The reason of one ungrounded finding; the forms a ticket line takes depend on the lane, and a Correction counts from GROUNDS_V2_FROM. Phase 10 D-14, 10-ac-20: `noNice` (a ticket claimed at or after NO_NICE_FROM) never asks for a Nice, so the older
+ * rule's reason tells the session to write the finding deferred with its ledger line, as the newer rule's does; a ticket claimed before it keeps the line it had at b4477211.
+ */
+function reasonOf(ticket: Ticket, where: string, v2: boolean, kind: RoundKind, from = FROM_ROUND_V2, noNice = false): string {
   const lines =
     ticket.frontmatter?.lane === 'S'
       ? 'Understood "<quote>" or Done when "<quote>"'
@@ -119,10 +122,10 @@ function reasonOf(ticket: Ticket, where: string, v2: boolean, kind: RoundKind, f
         ? 'ac-<n>, D-<nn>, Veto "<quote>", Correction "<quote>" or Intent "<quote>"'
         : 'ac-<n>, D-<nn>, Veto "<quote>" or Intent "<quote>"';
   const ask = `a ticket line it rests on (rests on: ${lines}, a line the ticket holds, a quote of at least three words)`;
+  const deferred = `otherwise write it deferred and add under ## Deferred in the ledger: - ${kind} <round>.<n>[ cycle <k>]: <finding> — failing case: <case>`;
   return v2
-    ? `${where}: from round ${from} a Must or Should needs ${ask}, or test: or command:, or risk: data-loss or risk: security; ` +
-        `otherwise write it deferred and add under ## Deferred in the ledger: - ${kind} <round>.<n>[ cycle <k>]: <finding> — failing case: <case>`
-    : `${where}: from round 3 a Should needs ${ask} or test: or command:; otherwise it is a Nice`;
+    ? `${where}: from round ${from} a Must or Should needs ${ask}, or test: or command:, or risk: data-loss or risk: security; ${deferred}`
+    : `${where}: from round 3 a Should needs ${ask} or test: or command:; ${noNice ? deferred : 'otherwise it is a Nice'}`;
 }
 
 /** ST-LN-91 D-12: the ledger's ## Deferred holds the line of finding `n` of round `round` of cycle `cycle` of this record, with a failing case. */
@@ -207,7 +210,7 @@ export function groundsProblems(snapshot: RepoSnapshot, id: string, kind: RoundK
     for (const f of at.round.findings) {
       if (!needsGrounds(snapshot, id, at, f)) continue;
       if (f.test !== undefined || f.command !== undefined || restsOnHolds(ticket, f)) continue;
-      out.push({ line: f.line, reason: reasonOf(ticket, `round ${at.p} of cycle ${at.cycle}, finding ${f.n}`, false, kind) });
+      out.push({ line: f.line, reason: reasonOf(ticket, `round ${at.p} of cycle ${at.cycle}, finding ${f.n}`, false, kind, FROM_ROUND_V2, !claimPinBefore(snapshot, id, NO_NICE_FROM)) });
     }
   }
   return out;

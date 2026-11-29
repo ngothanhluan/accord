@@ -1379,6 +1379,14 @@
       "where": "packages/core/skills/accord/review-security.md",
       "text": "refuse a round whose package had triggers and whose section lacks `Security: lens security ran`, naming the triggers",
       "plan": "10-25"
+    },
+    {
+      "file": "packages/core/agents/reviewer.md",
+      "rule": "You never edit a file and never fix what you find; you report it. You never dispatch another agent.",
+      "cover": "rule",
+      "where": "packages/core/agents/reviewer.md",
+      "text": "You report what you find and never fix it. You never dispatch another agent.",
+      "plan": "10-25"
     }
   ],
   "legacy": [

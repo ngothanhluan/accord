@@ -8,6 +8,7 @@ import { whoFor } from '../load/who.js';
 import { isUnsafe } from '../render/dashboard.js';
 import { stagesOffLines } from '../render/stages-off.js';
 import type { CommandContext } from '../run.js';
+import { withClaimPins } from '../load/claim-facts.js';
 import { approachFacts, claimNote } from './approval-blockers.js';
 import { requireLaneTicket, requireTicket } from './lane-args.js';
 
@@ -67,7 +68,9 @@ function laneDetail(ctx: CommandContext, id: string): TicketDetail {
  * task titles and the log text applies to both (T-08.8.1-08). It reads the session log (git), which the text output never does (Phase 08.7 D-09), and throws what `show` throws for a ticket with no lane.
  */
 export function detailJson(ctx: CommandContext, id: string): Record<string, unknown> {
-  const d = laneDetail(ctx, id);
+  // BUG-LN-27 D-01: the review cap is the cap of the ticket's claim pin, as `accord round` reads it: the claim at HEAD, else at the tip of the ticket's claim ref. The text forms read no claim.
+  const claimed = Object.hasOwn(ctx.claimRefs ?? {}, id) ? ctx.claimRefs![id] : undefined;
+  const d = laneDetail({ ...ctx, snapshot: withClaimPins(ctx.root, ctx.snapshot, id, claimed) }, id);
   // Phase 8.2 D-07, D-08: the person through the one display function; the JSON keeps `holder` the email and adds `holderShown` beside it in initials mode only.
   const who = whoFor(ctx.root, ctx.snapshot.config);
   // Phase 08.7 D-04: the session log (commits, agent reports, gate runs); each text is cleaned as the text output cleans a line.

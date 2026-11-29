@@ -29,7 +29,7 @@ function reloaded(ctx: CommandContext, inFull = false): CommandContext {
   const options = { ...(ctx.memo === undefined ? {} : { memo: ctx.memo }), ...(only === undefined ? {} : { frontmatterOnly: only }) };
   const loaded = loadSnapshot(parts.view, options);
   const plain = parts.checkout === parts.view ? loaded : loadSnapshot(parts.checkout, options);
-  const next: CommandContext = { ...ctx, snapshot: withMergedClaims(withDefaultRef(ctx.root, loaded, parts.refs, ctx.memo, only)), plain, branch: parts.branch };
+  const next: CommandContext = { ...ctx, snapshot: withMergedClaims(withDefaultRef(ctx.root, loaded, parts.refs, ctx.memo, only)), plain, branch: parts.branch, claimRefs: parts.claimRefs };
   if (inFull) delete next.frontmatterOnly;
   return next;
 }

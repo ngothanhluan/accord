@@ -7,6 +7,17 @@ import { CONFIG } from '../../../test/helpers/lane.js';
 
 interface Detail { review?: { cap?: number } }
 
+/** The pin of the running release: the pin CONFIG carries. */
+const RELEASE = /accord: "([^"]*)"/.exec(CONFIG)?.[1] ?? '';
+/** A team cap of four review rounds, written after CONFIG as the narrow fixtures write one. */
+const TEAM_CAP = CONFIG + 'strictness:\n  rounds:\n    review: "4"\n';
+
+async function showCap(repo: string): Promise<number | undefined> {
+  const show = await run(['show', 'T-1', '--json'], repo);
+  expect(show.code).toBe(0);
+  return (JSON.parse(show.out) as Detail).review?.cap;
+}
+
 /** The cap `accord round T-1` enforces in the checkout it runs in: its first line is `Round: <n> of <cap>`. */
 async function roundCap(repo: string): Promise<number> {
   const answer = await run(['round', 'T-1'], repo);
@@ -63,5 +74,24 @@ it('ac-4 show json on the default branch reads the claim at the claimed branch t
     expect(await roundCap(repo)).toBe(5);
   } finally {
     cleanup(repo);
+  }
+}, 120_000);
+
+it('ac-3 a claim at the running release and a team cap keep their review caps', async () => {
+  const now = reviewed(RELEASE, [{ lines: [should(1)] }]);
+  const old = reviewed('0.23.2', [{ lines: [should(1)] }]);
+  try {
+    expect(RELEASE).not.toBe('');
+    expect(await roundCap(now)).toBe(3);
+    expect(await showCap(now)).toBe(3);
+    // the team cap is the working tree's, read at HEAD, for a claim under the new rules and for one under the old
+    for (const repo of [now, old]) {
+      writeFiles(repo, { 'accord/config.yml': TEAM_CAP });
+      expect(await roundCap(repo)).toBe(4);
+      expect(await showCap(repo)).toBe(4);
+    }
+  } finally {
+    cleanup(now);
+    cleanup(old);
   }
 }, 120_000);

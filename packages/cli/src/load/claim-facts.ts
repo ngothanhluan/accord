@@ -24,16 +24,16 @@ const GIT = {
  * claimCommitOf (research-facts.ts, shared with the lane R research fact) picks it: the newest `claim: <id>` commit reachable from HEAD and not
  * from the default ref, else the newest one overall. Undefined with none of them. ST-LN-50 D-06: `claim` is the team's template (`commits.subjects.claim`) and every legacy one.
  */
-const claimCommit = (root: string, id: string, ref: string | undefined, config: Pick<AccordConfig, 'commits'> | undefined): Claim | undefined => claimCommitOf(root, id, ref, 'HEAD', config)?.claim;
+const claimCommit = (root: string, id: string, ref: string | undefined, config: Pick<AccordConfig, 'commits'> | undefined, rev = 'HEAD'): Claim | undefined => claimCommitOf(root, id, ref, rev, config)?.claim;
 
 /**
  * ST-LN-96 D-02: the commits after `claim` (up to HEAD) that add or remove a `ruleset:` line of the ticket file `rel`, oldest first: one git process. The caller reads each one's blob and takes the
  * first that holds a `ruleset`. Literal pathspec, no shell, no signature output.
  */
-function commitsWritingRuleset(root: string, claim: string, rel: string): string[] {
+function commitsWritingRuleset(root: string, claim: string, rel: string, rev = 'HEAD'): string[] {
   const log = execFileSync(
     'git',
-    ['-c', 'log.showSignature=false', 'log', '--no-show-signature', '--no-renames', '--topo-order', '--reverse', '--format=%H', '-G^ruleset:', claim + '..HEAD', '--', ':(literal)' + rel],
+    ['-c', 'log.showSignature=false', 'log', '--no-show-signature', '--no-renames', '--topo-order', '--reverse', '--format=%H', '-G^ruleset:', claim + '..' + rev, '--', ':(literal)' + rel],
     { cwd: root, ...GIT },
   );
   return log.split(/\r?\n/).map((l) => l.trim().toLowerCase()).filter((l) => /^[0-9a-f]{40,64}$/.test(l));
@@ -47,11 +47,12 @@ function commitsWritingRuleset(root: string, claim: string, rel: string): string
  * claim commit, else (a claim made before RULESET_FROM wrote none) the one in the first commit since the claim that wrote it, the sync-time backfill; `rulesetCommit` is that commit. Absent when no commit wrote one.
  * ST-LN-94 D-11: `time` is the claim commit's author time in seconds (REVIEW2 WR-03: a rebase keeps it), read in the same log call; accord budget clocks a research ticket from it.
  * ST-LN-50 D-06: `config` is the checkout's config, whose `commits.subjects.claim` and `commits.legacy_subjects.claim` name the claim subjects to look for; undefined looks for today's.
+ * BUG-LN-27: `rev` is the revision the claim commit is looked for from and the top of the ruleset range (claim..rev); HEAD by default, so every caller that passes none gets the answer it always had.
  */
-export function gitClaimFacts(root: string, id: string, config?: Pick<AccordConfig, 'commits'>): ClaimFacts | undefined {
+export function gitClaimFacts(root: string, id: string, config?: Pick<AccordConfig, 'commits'>, rev = 'HEAD'): ClaimFacts | undefined {
   try {
     const ref = defaultRefOf(root);
-    const claim = claimCommit(root, id, ref, config);
+    const claim = claimCommit(root, id, ref, config, rev);
     if (claim === undefined) return undefined;
     const { sha, time } = claim;
     let base: string | undefined;
@@ -65,7 +66,7 @@ export function gitClaimFacts(root: string, id: string, config?: Pick<AccordConf
     // ST-LN-96 D-02: the ticket file at the claim commit rides in the same cat-file batch (one more blob, no more git processes); a missing one reads undefined. The commits since
     // the claim that changed a `ruleset:` line come from one log call, oldest first, and their blobs ride in the same batch: the first that holds a `ruleset` is the backfill.
     const rel = 'accord/tickets/' + id + '.md';
-    const wrote = commitsWritingRuleset(root, sha, rel);
+    const wrote = commitsWritingRuleset(root, sha, rel, rev);
     const specs = [sha + ':accord/config.yml', sha + ':' + rel, ...(base === undefined || base === '' ? [] : [base + ':accord/config.yml'])];
     const first = specs.length;
     const texts = catBatch(root, [...specs, ...wrote.map((w) => w + ':' + rel)], 'the claim pin');
@@ -96,10 +97,13 @@ export function gitClaimFacts(root: string, id: string, config?: Pick<AccordConf
  * snapshot has no HEAD, or when the ticket has no claim fact. ST-LN-96 D-02: lane S and lane R are served too, and `accord gate done` calls it, because
  * gate.ruleset-changed and gate.ruleset-missing read the claim fact in every gate and lane (a hand edit can happen at any stage).
  */
-export function withClaimPins(root: string, snapshot: RepoSnapshot, id: string): RepoSnapshot {
+export function withClaimPins(root: string, snapshot: RepoSnapshot, id: string, tip?: string): RepoSnapshot {
   const lane = Object.hasOwn(snapshot.tickets, id) ? snapshot.tickets[id].frontmatter?.lane : undefined;
   if (lane === undefined || snapshot.git === undefined) return snapshot;
-  const fact = gitClaimFacts(root, id, snapshot.config);
+  let fact = gitClaimFacts(root, id, snapshot.config);
+  // BUG-LN-27 D-01: HEAD reaches no claim commit (the main checkout, another ticket's worktree): the claim is read at the tip of the ticket's claim ref, as `accord round` reads it in the ticket's own checkout.
+  // An { error } at HEAD stays an error: no tip read follows (fail closed).
+  if (fact === undefined && tip !== undefined) fact = gitClaimFacts(root, id, snapshot.config, tip);
   return fact === undefined ? snapshot : { ...snapshot, claimPins: { ...snapshot.claimPins, [id]: fact } };
 }
 

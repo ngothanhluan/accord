@@ -90,6 +90,8 @@ export interface CommandContext {
   ssh?: Map<string, string>;
   /** ST-LN-63: set by a light preflight (pick-up, `new ticket --worktree`); `fetchOrigin` finishes the full load from it and returns a context without it. */
   light?: LightLoad;
+  /** BUG-LN-27: the ref each claimed ticket's records are read from (`loadClaimView`'s `claimRefs`), set under mode 'claims' only; `show --json` reads a claim at its tip when HEAD reaches none. Internal: no output carries it. */
+  claimRefs?: Record<string, string>;
   /** Phase 8.1 D-18: the pin message of a run under the `report` pin check (only `accord audit`) whose pin differs from the running version; absent when the pin matches or the check refuses. */
   pinMismatch?: string;
   /** Phase 8.1 D-18: the pin the `report` pin check read (from the validated config, else the raw text); absent when config.yml names none or the check refuses. */
@@ -145,7 +147,7 @@ function preflight(opts: RunOptions, mode: 'checkout' | 'stage' | 'claims' | 'li
   const withDefault = mode === 'claims' ? withDefaultRef(root, loaded, parts?.refs, memo, frontmatterOnly, listedIds) : loaded;
   // Phase 15 D-29: the dashboard also lists a merged ticket whose claim branch is gone, which only the default ref's records say.
   const snapshot = mode === 'claims' && options.picture === 'repository' ? withMergedClaims(withDefault) : withDefault;
-  return { root, snapshot, memo, ...(listedIds === undefined ? {} : { ids: listedIds }), ...(frontmatterOnly === undefined ? {} : { frontmatterOnly }), ...(plain === undefined ? {} : { plain }), ...(branch === undefined ? {} : { branch }), stdout: opts.stdout, stderr: opts.stderr, env: opts.env ?? {}, ssh: new Map(), ...(lit === undefined ? {} : { light: lit.parts }), ...(opts.stdin === undefined ? {} : { stdin: opts.stdin }), ...(pinMismatch === undefined ? {} : { pinMismatch }), ...(pinned === undefined ? {} : { pinned }) };
+  return { root, snapshot, memo, ...(listedIds === undefined ? {} : { ids: listedIds }), ...(frontmatterOnly === undefined ? {} : { frontmatterOnly }), ...(plain === undefined ? {} : { plain }), ...(branch === undefined ? {} : { branch }), ...(parts === undefined ? {} : { claimRefs: parts.claimRefs }), stdout: opts.stdout, stderr: opts.stderr, env: opts.env ?? {}, ssh: new Map(), ...(lit === undefined ? {} : { light: lit.parts }), ...(opts.stdin === undefined ? {} : { stdin: opts.stdin }), ...(pinMismatch === undefined ? {} : { pinMismatch }), ...(pinned === undefined ? {} : { pinned }) };
 }
 
 /**

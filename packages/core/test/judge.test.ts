@@ -293,7 +293,6 @@ it('risk:regression accord-resolve-pr dispatches a fresh judge on every comment 
       '`./judge.md`',
       'the ticket file `accord/tickets/<id>.md`',
       'it marks each comment holds, does not hold, or unclear, with evidence',
-      'never judging one yourself while that agent is available to you',
       'With no comment, there is nothing to judge or fix',
       'A bug claim holds only on a failing test',
       'neither a `reproduce:` nor a `to owner:` line',
@@ -352,7 +351,6 @@ it('risk:regression a fixed comment gets its reply only after a fresh judge re-c
     const text = flat(bodyOf(files.find((f) => f.path === dir + '/SKILL.md')?.text ?? ''));
     for (const phrase of [
       'Before a reply says a comment was fixed in a commit, dispatch a fresh `accord-judge` to re-check that comment against the new code',
-      'the reproducing test now passes, or the file and line it cited no longer show the claim',
       'gets no fixed reply and goes back to step 5',
       "A declined reply carries the judge's evidence",
       'one new review round and then verify again for lane M, the lane S steps for lane S',

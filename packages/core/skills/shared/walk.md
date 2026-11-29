@@ -37,7 +37,7 @@ Read `./ask.md` before the first question.
    `tracker.url` is sent the credential only when the default branch's `accord/config.yml` holds the same url, so
    after setting it say it must be committed to the default branch first.
 5. `accord config unset <key>` takes a key back to accord's default, asked the same way, and `accord config check` lists every problem in the
-   file. The command, not this file, applies what a change keeps working (`legacy_ids`, `commits.legacy_subjects`) and refuses a value the schema or the
+   file. The command, not this file, applies what a change keeps working and refuses a value the schema or the
    floor does not allow.
 6. A request to add or remove a security trigger edits `accord/product/security.md` directly, not through `accord config set`. A new pattern is a line with a new id, written after the user's yes as for any key. Removing a default pattern writes `- Removed: <id> — <reason>` under `## Removed`, only after the owner's explicit yes to one standalone question that names the pattern, says which changes would no longer get a security reviewer, and says a `risk: security` finding still blocks. This skill writes nothing without the yes and never deletes a default's line.
 7. When the last key is answered, run `git diff -- accord/config.yml` and show it. Say that this skill does not

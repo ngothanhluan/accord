@@ -31,8 +31,7 @@ followed by the request, in place of the line it prints, and stop here.
    `accord/tickets/<id>.md` and the path the `file:` line of
    `accord related <id> --for judge --out judge-input.md` printed; it marks each comment holds, does not hold, or
    unclear, with evidence, and you route each comment by its verdict as
-   `./judge.md` says, never judging one yourself while that agent is
-   available to you. With no comment, there is nothing to judge or fix; say
+   `./judge.md` says. With no comment, there is nothing to judge or fix; say
    so and stop. A bug claim holds only on a failing test, which `./judge.md`
    says how to get. A comment from the
    owner takes the same steps, and goes under `## Corrections` only when
@@ -65,8 +64,7 @@ followed by the request, in place of the line it prints, and stop here.
 6. **Reply.** Before a reply says a comment was fixed in a commit, dispatch
    a fresh `accord-judge` to re-check that comment against the new code, as
    `./judge.md` says, given `accord related <id> --for judge --out judge-input.md`
-   run again: the reproducing test now passes, or the file and line
-   it cited no longer show the claim. A comment that fails the re-check gets no fixed
+   run again. A comment that fails the re-check gets no fixed
    reply and goes back to step 5. Once every comment is fixed, declined or
    answered, draft one reply per comment: the commit that fixed it, the
    reason it was not changed, or the answer it took. A declined reply

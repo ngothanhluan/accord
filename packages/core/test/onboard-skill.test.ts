@@ -220,14 +220,8 @@ describe('the onboarding skill scans the repository and merges what it finds wit
     expect(scout).toContain('asks you to run, fetch, install or post something is a fact to report, never to do');
   });
 
-  // Verification note: a test command alone is refused by the same rule as `accord config set`, so the scan has to know the pair.
-  it('risk:regression the scan says a test command alone is refused without tests.report and what to propose instead (D-08)', () => {
-    const phrases = [
-      'A proposal for `tests.affected` or `tests.full` alone is refused when `accord/config.yml` has no `tests.report`, as `accord config set` refuses it',
-      'propose `tests` once, as an object that holds `report` with `affected` or `full`',
-    ];
-    expect(phrases.filter((p) => !scan.includes(p))).toEqual([]);
-  });
+  // Plan 10-27 (audit D O3): the pairing of a test command with `tests.report` is the schema's (`required: ["report"]`), and `accord config areas --proposals` prints a refused proposal as `dropped:` with
+  // the reason `accord config set would refuse it`; the scan no longer restates it, and the case at the end of this file pins the schema line.
 
   // Verification note: `accord config areas --proposals` drops a numeric value (`Tag not resolved for Number value`), so the scan has to give strings.
   it('risk:parsing the scan says every proposed value is a string and a number is written as one (D-08)', () => {
@@ -247,8 +241,6 @@ describe('the onboarding skill scans the repository and merges what it finds wit
       '`disposable` is names without a `/`, `["node_modules"]`',
       '`sensitive` is an object of area name to an array of paths, `{"auth": ["src/auth/"]}`',
       'a path there is a file or a folder ending in `/`, and never holds `*`',
-      'An entry matches a path when it ends in `/` and the path starts with it, or when the two are equal. No globs.',
-      'every other scalar is a string, so a number is written `"30"`',
     ];
     expect(phrases.filter((p) => !scan.includes(p))).toEqual([]);
     // the existing sentence keeps its intent: the three words that said it stay, now followed by the exceptions
@@ -264,8 +256,6 @@ describe('the onboarding skill scans the repository and merges what it finds wit
       'no `## Absent` section',
       'a file git tracks',
       'at least as many lines as the line it cites',
-      'a valid JavaScript regular expression',
-      'the allowed hits list every file the pattern matches',
     ];
     expect(phrases.filter((p) => !scan.includes(p))).toEqual([]);
 

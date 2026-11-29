@@ -135,3 +135,24 @@ it('risk:regression verify changes no GitHub setting (ST-LN-37 37-ac-2)', () => 
   }
   expect(bad).toEqual([]);
 });
+
+// Phase 10 plan 26 (10-ac-16, D-14, D-15): verify-ci.md is two `accord ci` calls and what to do on each final line; the one wait `accord ci` cannot make, the accord workflow alone on the tick commit, stays by hand and says why
+it('risk:regression verify-ci.md holds the two accord ci calls and keeps the accord workflow\'s own wait by hand, saying why (10-ac-16, D-14)', () => {
+  const bad: string[] = [];
+  for (const runtime of RUNTIMES) {
+    const files = ciFiles(runtime);
+    if (files.length === 0) bad.push(runtime + ': ' + stagePath('verify', 'ci') + ' is missing');
+    for (const f of files) {
+      const text = flat(f.text);
+      const calls = text.match(/`accord ci <id>[^`]*`/g) ?? [];
+      if (!calls.includes('`accord ci <id> --commit <sha>`')) bad.push(f.path + ' lacks the wait call');
+      if (!calls.includes('`accord ci <id> --required`')) bad.push(f.path + ' lacks the required-check call');
+      for (const c of calls) if (!['`accord ci <id> --commit <sha>`', '`accord ci <id> --required`', '`accord ci <id>`'].includes(c)) bad.push(f.path + ' holds a third call ' + c);
+      const finish = text.slice(text.indexOf('## Finish'));
+      const step4 = finish.slice(finish.indexOf(' 4. '));
+      if (!step4.includes('`accord ci` leaves that workflow out')) bad.push(f.path + ' Finish step 4 does not say why it reads the accord workflow by hand');
+      if (text.includes('makes differ from the id')) bad.push(f.path + ' still explains the branch template: finish.md holds it');
+    }
+  }
+  expect(bad).toEqual([]);
+});

@@ -49,7 +49,6 @@ const G = 'Write the ladder Ruling of `./approach-critique.md` into `accord/tick
 const C = "From round 2, even after a Must, the round is `diff`: write `git diff <the previous round's commit> -- accord/tickets/<id>.md`, which holds the amended `## Approach`, into a file outside the working tree, and dispatch one `accord-critic` in a fresh context, mode `approach`, with the paths of the ticket, that file, `approach-review.md` and the `critic-input.md` path, never the planner's report.";
 const D = 'Mark `fixed` each finding the critic lists after `fixed:` with `accord record mark <id> <round>.<n> fixed --approach`.';
 const E = 'a `defer to plan` one included, is marked `deferred`, goes to the ledger under `## Deferred`, and never to the planner.';
-const H = "An option is ruled out when a `## Closed <option>: ruled out by <round>.<n>` heading after the last `: the owner's no` heading names it.";
 const J = 'The option under critique is always the one `## Approach` names: a resumed session or a revision keeps it, and only step 3 below or the owner moves to another.';
 const M = "No part of the ladder Ruling names a file or a path: each option's description and the reason after `Recommended because` are plain words, never a `path:line`, because a Ruling that names a path stands as the reason for any fix commit to that path; the impact list stays in `## Approach`.";
 const N = "When another option of the ladder Ruling takes the place of the one `## Approach` names and this session no longer holds the planner's report, dispatch `accord-planner` in its `direction` mode with the ticket path, the `planner-input.md` path, that option's name and its entry of the ladder Ruling, and write the draft it returns into `## Approach` as step 2 of the skill says.";
@@ -97,12 +96,12 @@ it('ac-3 approach critique defers detail to the plan and reads only the approach
   holds(flat(skillFile(stagePath('approach'))), ['./approach-critique.md', '`accord round <id> --approach`']);
 });
 
-it('risk:complex-branching a resumed or revised approach round keeps its option and skips every ruled-out one', () => {
+it('risk:complex-branching a resumed or revised approach round keeps its option and a Must that breaks a Veto, Decision or Correction goes to the owner with the ladder (audit B #20, 10-ac-16)', () => {
   holds(flat(agent('planner')), ['you keep that option and its name, revise only it, and pick no other', 'that option alone with no `Recommended` line', 'draft the named one from that entry and the code']);
-  holds(flat(skillFile(stagePath('approach'))), [G, 'the first option of the ladder Ruling that is not yet ruled out']);
+  holds(flat(skillFile(stagePath('approach'))), [G, 'ends the round, as `./approach-critique.md` says']);
   // ST-LN-91 plan 03-05: the owner's yes, with its two Closed headings, lives in approval.md.
   holds(flat(skillFile(stagePath('approach', 'approval'))), ['`## Closed <option>: the owner picked <other option>`', "`## Closed <option>: the owner's no`"]);
-  holds(flat(skillFile(stagePath('approach', 'critique'))), [LADDER, H, J, M, N, '`## Closed <option>: ruled out by <round>.<n>`', 'the name of the option `## Approach` names']);
+  holds(flat(skillFile(stagePath('approach', 'critique'))), [LADDER, J, M, N, '`## Closed <option>: ruled out by <round>.<n>`', 'the name of the option `## Approach` names', 'show the owner the other options of the ladder Ruling and ask which to take, or for a Correction, as `./ask.md` says']);
 });
 
 it('risk:data-loss every approach commit carries the ledger when it changed, so the pushed branch holds the deferred findings', () => {
@@ -112,27 +111,15 @@ it('risk:data-loss every approach commit carries the ledger when it changed, so 
   holds(flat(skillFile(stagePath('approach', 'critique'))), ['commit both files, with the ledger if it changed,', 'Otherwise commit `accord/tickets/<id>.md` and `approach-review.md`, with the ledger if it changed, with the subject']);
 });
 
-it('risk:security the critique loop names the mark slot as the one place a risk is read, and what happens to a slot that does not parse (ST-LN-91 CR-01 CR-02, round 5)', () => {
-  const loop = flat(skillFile(stagePath('approach', 'critique')));
-  holds(loop, [
-    'The separator is always ` — `, an em dash with a space on each side, never a hyphen: a hyphen in a state, a reason, a test or a command is part of its text.',
-    'A risk goes in the mark slot only: written exactly ` — risk: security` or ` — risk: data-loss` after the finding\'s text, in any letter case.',
-    "The critic's `rests on: risk: security` is written that way, and the critic's own block, with `rests on: risk: security` on its own line under the finding, is read too.",
-    "The critic's other `rests on:` lines (`ac-<n>`, `D-<nn>`, a quote, `test:`, `command:`) are read as grounds the same way.",
-    "A risk named in the finding's words, a note, a reason or the owner's words is prose: accord reads no risk there and it blocks nothing, so write it in the mark slot.",
-    'A mark slot whose value does not parse (`risks: security`, `risk: data_loss`, `risk: security` in backticks or quotes) is a record problem: `accord round <id> --approach` and `accord approve` refuse until it is rewritten in the exact form.',
-    'A value that is no kind (`risk: none`, `risk: low`) is prose and refuses nothing; a `rests on: risk: security` line directly under the finding, not indented, is refused: indent it as the critic prints it.',
-    'A state that closes a finding (`fixed`, `withdrawn`, `repeated as <round>.<n>`, `owner: "<words>"`) is the whole segment: `fixed by a patch` leaves it open.',
-  ]);
-  expect(loop).not.toContain('with ` — `, ` - `');
-  expect(loop).not.toContain('The test is the word `risk`');
+// Phase 10 plan 22 (10-ac-22): the critique file no longer teaches the mark slot, the separator or the closing states by hand: `accord record round` writes the marks it reads (record.ts) and `recordProblems` names a line it cannot read.
+it('risk:security the approval names a record problem, the form-only fix and the critic writes a risk on its rests on line (ST-LN-91 CR-01 CR-02, round 5, 10-ac-22)', () => {
   holds(flat(skillFile(stagePath('approach', 'approval'))), [
     'A `record problem:` item in that part is a line of `approach-review.md` that accord cannot read, or a mark slot whose value does not parse: the owner cannot say yes until it is fixed (step 4).',
     'The risks the view lists are the Must and Should approach findings still open, never a Nice, and the risk findings the owner dropped and, on a ticket claimed before 0.4.1, every open risk-marked finding, a Nice included; the owner accepts them with the yes.',
     'A risk named only in prose is not read and does not block; an open Must or Should that names one is listed under the risks, and an open Nice is not listed.',
     "rewrite a mark accord cannot read in the exact form it was meant to have, keeping the kind it names (`risks: security` becomes `risk: security`), and never change a finding's severity, state or the risk it names.",
     'When you cannot tell what the mark was meant to say, ask the owner, or have the critic restate that one mark; do not guess.',
-    'as `./approach-critique.md` gives the form',
+    'as `accord record round` writes it',
   ]);
   holds(flat(agent('critic')), ['write the risk only on its `rests on:` line, exactly `risk: data-loss` or `risk: security`, never in backticks, quotes or prose.']);
 });

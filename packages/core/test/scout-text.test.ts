@@ -101,3 +101,15 @@ it('risk:parsing the scout prompt names the reply forms accord scout check refus
   const agent = flat(agentText());
   for (const phrase of ['one repository path per bullet', 'no path in a footnote', 'a folder that holds a tracked file']) expect(agent, phrase).toContain(phrase);
 });
+
+// Phase 10 10-21 (live-check row, shared scout.md step 3): a `skipped:` line leaves the report and its `## New files` below it, and a run with no owner quotes its standing instruction as the reason.
+it('risk:regression the shared scout file keeps the report and its New files below the skipped line and says what a run with no owner quotes (10-ac-16, D-14)', () => {
+  const bad = ['new', 'intent', 'approach', 'build'].flatMap((name) => {
+    const path = besidePath(name, 'scout.md');
+    const text = flat(skillText(path));
+    const start = text.indexOf('3. **Skipped.**');
+    const step3 = text.slice(start, text.indexOf('4. **Save.**'));
+    return ['stay below that line', 'standing instruction'].filter((p) => start < 0 || !step3.includes(p)).map((p) => path + ' step 3 lacks: ' + p);
+  });
+  expect(bad).toEqual([]);
+});

@@ -101,8 +101,8 @@ export {
 } from './round/next.js';
 export type { Allowance, CapRules, RoundAnswer, RoundKind } from './round/next.js';
 export { placeKey } from './round/answers.js';
-export { appendRound } from './round/write.js';
-export type { AppendFault, AppendOptions, AppendResult } from './round/write.js';
+export { appendClosed, appendLedger, appendRound, appendVerdict, markFinding } from './round/write.js';
+export type { AppendFault, AppendOptions, AppendResult, LedgerAdd, LineResult, MarkAnswer, MarkFault, MarkOptions, MarkResult } from './round/write.js';
 export { PRESETS, resolveStrictness } from './config/strictness.js';
 export type { Strictness } from './config/strictness.js';
 export { FLOOR_STAGES, LOCKED, NO_OFF, OVERRIDABLE, STAGE_OF, SWITCHABLE_STAGES, effectiveLevel, floorProblems, levelRefusal, stageOff } from './gate/floor.js';

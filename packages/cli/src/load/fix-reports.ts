@@ -35,8 +35,8 @@ function placesOf(text: string): FixReport['places'][number][] {
   return out;
 }
 
-/** The fix reports under `.accord-reports/<id>/` of the checkout `root`: regular files named `fix-<n>.md` of at most MAX_REPORT_BYTES, the first MAX_REPORTS by name; a link anywhere on the path is none. */
-export function readFixReports(root: string, id: string): FixReport[] {
+/** One report file the loader read: its name and its text. */
+function readReportFiles(root: string, id: string): { name: string; text: string }[] {
   try {
     assertNoLink(root, `${REPORT_DIR}/${id}/fix-0.md`);
   } catch (e) {
@@ -51,14 +51,46 @@ export function readFixReports(root: string, id: string): FixReport[] {
     .map((d) => d.name)
     .sort()
     .slice(0, MAX_REPORTS);
-  const reports: FixReport[] = [];
+  const reports: { name: string; text: string }[] = [];
   for (const name of names) {
     const file = join(folder, name);
     const stat = lstatSync(file, { throwIfNoEntry: false });
     if (stat === undefined || !stat.isFile() || stat.size > MAX_REPORT_BYTES) continue;
-    reports.push({ file: name, places: placesOf(readFileSync(file, 'utf8')) });
+    reports.push({ name, text: readFileSync(file, 'utf8') });
   }
   return reports;
+}
+
+/** The fix reports under `.accord-reports/<id>/` of the checkout `root`: regular files named `fix-<n>.md` of at most MAX_REPORT_BYTES, the first MAX_REPORTS by name; a link anywhere on the path is none. */
+export function readFixReports(root: string, id: string): FixReport[] {
+  return readReportFiles(root, id).map(({ name, text }) => ({ file: name, places: placesOf(text) }));
+}
+
+/** Phase 10 D-14: one fix report with the commits it lists (`commits: <sha> <subject>, ...`, oldest first, lower case) beside its places; `k` is the number in its name. */
+export interface FixReportEntry {
+  file: string;
+  k: number;
+  commits: string[];
+  places: FixReport['places'][number][];
+}
+
+const COMMITS_LINE = /^commits:\s*(.*)$/;
+
+/** The shas of the first `commits:` line of a report: each at the start of the list or after a comma, then a space, a comma or the end; `commits: none` lists none. */
+function commitsOf(text: string): string[] {
+  const body = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+  for (const raw of body.split(/\r?\n/)) {
+    const m = COMMITS_LINE.exec(raw.trim());
+    if (m !== null) return [...m[1].matchAll(/(?:^|,\s*)([0-9a-f]{7,40})(?=\s|,|$)/gi)].map((x) => x[1].toLowerCase());
+  }
+  return [];
+}
+
+/** `accord record mark ... fixed` reads these: the fix reports of the checkout as `readFixReports` finds them, newest first (the highest `fix-<k>.md`), each with its commits. */
+export function readFixReportEntries(root: string, id: string): FixReportEntry[] {
+  return readReportFiles(root, id)
+    .map(({ name, text }) => ({ file: name, k: Number(/^fix-([0-9]+)\.md$/.exec(name)![1]), commits: commitsOf(text), places: placesOf(text) }))
+    .sort((a, b) => b.k - a.k);
 }
 
 /**

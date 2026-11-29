@@ -38,7 +38,7 @@ import { dashboardCommand } from './commands/dashboard.js';
 import { diffPackage } from './commands/diff-package.js';
 import { reviewPackage } from './commands/review-package.js';
 import { reposBaseline, reposSet, reposStatus } from './commands/repos.js';
-import { recordRound } from './commands/record.js';
+import { recordClose, recordMark, recordRound, recordVerdict } from './commands/record.js';
 import { round } from './commands/round.js';
 import { scoutCheckCommand } from './commands/scout.js';
 import { skills } from './commands/skills.js';
@@ -289,6 +289,35 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     .option('--head <sha>', "review: the commit the round reviewed, verified by git; HEAD of this checkout when it is not given")
     .action((id: string, reply: string, o: { plan?: boolean; approach?: boolean; final?: boolean; lens?: string; append?: boolean; head?: string }) => {
       setCode(recordRound(preflight(opts), opts.cwd, id, reply, o));
+    });
+  record
+    .command('mark <id> <ref> <answer...>')
+    .description(
+      "write one answer on one finding of the ticket's record, so no session types the record grammar: <ref> is <round>.<number> of the last cycle (--cycle <k> names another), the record is review.md, or plan-review.md (--plan) or approach-review.md (--approach); the answers are fixed [<sha>] (review: the commit and the places come from the newest fix report under .accord-reports/<id>/ that lists the finding, or from the sha and --checked), deferred (--failing-case <case>, and its line under ## Deferred in the ledger), unverified <reason>, does-not-hold <path>:<line>, accepted-risk <why> (and its Ruling under ## Rulings), ambiguous ac-<n> <reading>, judge holds | unclear | drop <path>:<line> <evidence>, addressed <path>:<line>, not-addressed <path>:<line>, owner <words>, class patch | plan-gap | intent-gap; the record is read back before it is written, an accepted risk on a data-loss or security finding is refused, and a ticket claimed before an answer's release is refused that answer with the answers it has",
+    )
+    .option('--plan', 'mark plan-review.md')
+    .option('--approach', 'mark approach-review.md')
+    .option('--cycle <k>', 'the cycle the finding is in (the last one when absent)')
+    .option('--failing-case <case>', 'deferred and accepted-risk: the case that fails, written on the ledger line (the text of the finding when absent)')
+    .option('--checked <places>', 'fixed: the places the fix checked, <path>[:<line>], ..., instead of the places the fix report lists for the finding')
+    .action((id: string, ref: string, answer: string[], o: { plan?: boolean; approach?: boolean; cycle?: string; failingCase?: string; checked?: string }) => {
+      setCode(recordMark(preflight(opts), id, ref, answer, o));
+    });
+  record
+    .command('verdict <id> <verdict> [words...]')
+    .description("write the last line of the ticket's record, verdict: converged or verdict: accepted-by-owner \"<the owner's words>\": review.md, or plan-review.md (--plan) or approach-review.md (--approach); refused when the last round already has a verdict, and nothing is written")
+    .option('--plan', 'write plan-review.md')
+    .option('--approach', 'write approach-review.md')
+    .action((id: string, verdict: string, words: string[], o: { plan?: boolean; approach?: boolean }) => {
+      setCode(recordVerdict(preflight(opts), id, verdict, words, o));
+    });
+  record
+    .command('close <id> <words...>')
+    .description("write the ## Closed <words> line that ends a cycle of plan-review.md (--plan) or approach-review.md (--approach), read back before it is written; a review record has none")
+    .option('--plan', 'close plan-review.md')
+    .option('--approach', 'close approach-review.md')
+    .action((id: string, words: string[], o: { plan?: boolean; approach?: boolean }) => {
+      setCode(recordClose(preflight(opts), id, words, o));
     });
 
   program

@@ -5,10 +5,10 @@ kind: reference
 # The approach critique loop
 
 `./approach.md` step 3 runs this loop: one `accord-critic` in a fresh context argues against the option `## Approach` names, and
-the main session keeps every round in `accord/tickets/<id>/approach-review.md` through `accord record`. It is done when a round
+the main session keeps every round in `accord/tickets/<id>/approach-review.md` through `accord record round` and `accord record mark`. It is done when a round
 leaves no Must or Should open, or when `accord round <id> --approach` ends the loop with `Findings still open:`.
 
-Each round and each answer is one `accord record` call (steps 2 and 5 below): the session writes no round, heading or mark of its
+Each round and each answer is one `accord record round` or `accord record mark` call (steps 2 and 5 below): the session writes no round, heading or mark of its
 own. It writes by hand only a state `accord record mark` has no answer for (`withdrawn`, `repeated as <round>.<n>`,
 `owner: "<the owner's words>"`), by replacing the state segment of that finding's line in `approach-review.md` and keeping its
 ` — ` separators and marks, and, when the owner accepts the open findings, the file's last line

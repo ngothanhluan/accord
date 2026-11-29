@@ -74,14 +74,32 @@ export const STAGE_FILES: Readonly<Record<string, string>> = {
   done: 'verify.md',
 };
 
+/** Facts about a ticket that move its stage file off the plain stage-to-file map (the routing exceptions `continue.md` once held in prose). */
+export interface StageFileFacts {
+  /** The ticket's `## Approach` holds a draft or a `- Rejected:` line: at stage `intent` the approach stage is the one to work. */
+  approach?: boolean;
+  /** The team turned the plan stage off for the ticket's lane. */
+  planOff?: boolean;
+  /** The team turned the review stage off for the ticket's lane. */
+  reviewOff?: boolean;
+}
+
+/** What `Stage file:` names for a lane M ticket whose review stage is off, at the stage after build: the review-off section of review-security.md, then verify.md. */
+export const REVIEW_OFF_FILE = 'review-security.md, section "With the review stage off", then verify.md';
+
 /**
- * Phase 8.3 D-04: the file of the accord skill folder to read for a ticket at `lane` and `stage`, as `accord anchor` prints them: `lane-s.md` for lane S, `lane-r.md` for lane R,
- * `STAGE_FILES[stage]` for lane M, otherwise undefined. The result comes from this fixed map and never from repository text, so a hook may print it as it is.
+ * Phase 8.3 D-04, Phase 10 D-13: the file of the accord skill folder to read for a ticket at `lane` and `stage`, as `accord anchor` prints them: `lane-s.md` for lane S, `lane-r.md` for lane R,
+ * `STAGE_FILES[stage]` for lanes M, L and P (read alike), otherwise undefined. `facts` carry the exceptions: a ticket at `intent` whose `## Approach` holds content names `approach.md`; with the plan stage
+ * off the plan stage names `build.md`; with the review stage off the stage after build (`verify`) names the review-off line. `done` names `verify.md` through the map.
+ * The result comes from this fixed map and never from repository text, so a hook may print it as it is.
  */
-export function stageFile(lane: string | undefined, stage: string | undefined): string | undefined {
+export function stageFile(lane: string | undefined, stage: string | undefined, facts: StageFileFacts = {}): string | undefined {
   if (lane === 'S') return 'lane-s.md';
   if (lane === 'R') return 'lane-r.md';
-  if (lane !== 'M' || stage === undefined || !Object.hasOwn(STAGE_FILES, stage)) return undefined;
+  if ((lane !== 'M' && lane !== 'L' && lane !== 'P') || stage === undefined || !Object.hasOwn(STAGE_FILES, stage)) return undefined;
+  if (stage === 'intent' && facts.approach === true) return STAGE_FILES.approach;
+  if (stage === 'plan' && facts.planOff === true) return STAGE_FILES.build;
+  if (stage === 'verify' && facts.reviewOff === true) return REVIEW_OFF_FILE;
   return STAGE_FILES[stage];
 }
 

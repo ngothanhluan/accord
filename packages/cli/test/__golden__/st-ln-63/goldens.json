@@ -46,7 +46,7 @@
   },
   "main anchor A-6": {
     "code": 0,
-    "out": "# Anchor: A-6 \"Export\"\n\nStage: intent, next: the owner approves the ticket (accord approve)\n\n## Intent\nOwners can export their report as CSV.\n\n## Vetoes\n- No new dependency.\n\n## Decisions\n- D-01 Use the existing writer — \"reuse what we have\"\n\n## Corrections\n(none)\n\n## Rulings\n(none)\n",
+    "out": "# Anchor: A-6 \"Export\"\n\nStage: intent, next: the owner approves the ticket (accord approve)\nStage file: approach.md\n\n## Intent\nOwners can export their report as CSV.\n\n## Vetoes\n- No new dependency.\n\n## Decisions\n- D-01 Use the existing writer — \"reuse what we have\"\n\n## Corrections\n(none)\n\n## Rulings\n(none)\n",
     "err": ""
   },
   "main anchor": {
@@ -66,7 +66,7 @@
   },
   "wt-A-7 anchor": {
     "code": 0,
-    "out": "# Anchor: A-7 \"Export\"\n\nStage: verify, next: verification and the owner's tick\n\n## Intent\nOwners can export their report as CSV.\n\n## Vetoes\n- No new dependency.\n\n## Decisions\n- D-01 Use the existing writer — \"reuse what we have\"\n\n## Corrections\n(none)\n\n## Rulings\n(none)\n",
+    "out": "# Anchor: A-7 \"Export\"\n\nStage: verify, next: verification and the owner's tick\nStage file: verify.md\n\n## Intent\nOwners can export their report as CSV.\n\n## Vetoes\n- No new dependency.\n\n## Decisions\n- D-01 Use the existing writer — \"reuse what we have\"\n\n## Corrections\n(none)\n\n## Rulings\n(none)\n",
     "err": ""
   },
   "wt-A-7 lint --json": {
@@ -151,7 +151,7 @@
   },
   "side anchor F-1": {
     "code": 0,
-    "out": "# Anchor: F-1 \"Export\"\n\nStage: intent, next: the owner approves the ticket (accord approve)\n\n## Intent\nOwners can export their report as CSV.\n\n## Vetoes\n- No new dependency.\n\n## Decisions\n- D-01 Use the existing writer — \"reuse what we have\"\n\n## Corrections\n(none)\n\n## Rulings\n(none)\n",
+    "out": "# Anchor: F-1 \"Export\"\n\nStage: intent, next: the owner approves the ticket (accord approve)\nStage file: approach.md\n\n## Intent\nOwners can export their report as CSV.\n\n## Vetoes\n- No new dependency.\n\n## Decisions\n- D-01 Use the existing writer — \"reuse what we have\"\n\n## Corrections\n(none)\n\n## Rulings\n(none)\n",
     "err": ""
   },
   "side-local status": {
@@ -181,7 +181,7 @@
   },
   "side-local anchor F-1": {
     "code": 0,
-    "out": "# Anchor: F-1 \"Export\"\n\nStage: intent, next: the owner approves the ticket (accord approve)\n\n## Intent\nOwners can export their report as CSV.\n\n## Vetoes\n- No new dependency.\n\n## Decisions\n- D-01 Use the existing writer — \"reuse what we have\"\n\n## Corrections\n(none)\n\n## Rulings\n(none)\n",
+    "out": "# Anchor: F-1 \"Export\"\n\nStage: intent, next: the owner approves the ticket (accord approve)\nStage file: approach.md\n\n## Intent\nOwners can export their report as CSV.\n\n## Vetoes\n- No new dependency.\n\n## Decisions\n- D-01 Use the existing writer — \"reuse what we have\"\n\n## Corrections\n(none)\n\n## Rulings\n(none)\n",
     "err": ""
   },
   "main worktree open A-1": {

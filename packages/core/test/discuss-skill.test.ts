@@ -1,7 +1,7 @@
 // ST-LN-91 91d-ac-4 (discuss part): the intent skill runs the discuss stage after the interview, asserted over the
 // RENDERED text of every tool a runtime loads, and the planner's discuss mode lists the gray areas without a file.
 import { expect, it } from 'vitest';
-import { agentTargets, skillDirs, skillTargets } from '../src/index.js';
+import { agentTargets, skillDirs, skillTargets, stageFile } from '../src/index.js';
 import type { AccordConfig } from '../src/index.js';
 import { stagePath } from './helpers/stage-files.js';
 
@@ -72,8 +72,9 @@ it('risk:regression the planner lists gray areas in its discuss mode and writes 
   expect(bodyLines.length).toBeLessThanOrEqual(60);
 });
 
-// Phase 08.6 D-09: the audit step is gone, so Discuss is intent step 8 and Continue sends the owner's approval there.
-it('risk:regression Continue resumes a ticket whose intent is written at intent step 8 (ST-LN-91 91d-ac-4)', () => {
+// Phase 08.6 D-09, Phase 10 D-13: Continue no longer names intent step 8 or the approach steps itself; it reads the file the anchor's `Stage file:` line names and resumes at the step the `Stage:` line names
+// (the anchor's next step for a written intent is the owner's approval). Which of intent.md and approach.md a ticket at intent reads is core's stageFile, from its `## Approach`.
+it('risk:regression Continue reads the file the anchor names and resumes at the step its Stage line names (ST-LN-91 91d-ac-4, 10-ac-17)', () => {
   const bad: string[] = [];
   for (const dir of skillDirs(all)) {
     const text = flat(rendered.get(stagePath('continue', undefined, dir)) ?? '');
@@ -84,12 +85,12 @@ it('risk:regression Continue resumes a ticket whose intent is written at intent 
       bad.push(dir + ': Continue section not found');
       continue;
     }
-    const approach = step.indexOf('at step 3 when it holds only');
-    const intent = step.indexOf("otherwise the row `intent`, at step 8 when the anchor's next step is the owner's approval");
-    if (intent < 0) bad.push(dir + ': Continue does not send stage intent to step 8');
-    if (approach < 0 || intent < approach) bad.push(dir + ': the step 8 route is not after the two approach checks');
+    for (const p of ["read the file the anchor's `Stage file:` line names", 'resume at the step its `Stage:` line names']) if (!step.includes(p)) bad.push(dir + ': Continue lacks ' + p);
+    if (step.includes('otherwise the row')) bad.push(dir + ': Continue still routes by a row of its own');
   }
   expect(bad).toEqual([]);
+  expect(stageFile('M', 'intent')).toBe('intent.md');
+  expect(stageFile('M', 'intent', { approach: true })).toBe('approach.md');
 });
 
 it('risk:regression the owner approves once from the short view in all four tools (ST-LN-91 91d-ac-4)', () => {
@@ -103,7 +104,7 @@ it('risk:regression the owner approves once from the short view in all four tool
       continue;
     }
     const from = skill.indexOf("5. **The owner's yes.**");
-    const to = skill.indexOf('6. Next');
+    const to = skill.indexOf('6. Run `accord anchor <id>`');
     const step = skill.slice(from, to);
     if (from < 0 || to < from) bad.push(dir + ': approach step 5 is not the owner\'s yes');
     else if (!step.includes('./approach-approval.md')) bad.push(dir + ' approach step 5 does not name ./approach-approval.md');

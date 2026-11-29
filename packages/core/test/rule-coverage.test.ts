@@ -172,3 +172,155 @@ describe('rule coverage (ST-LN-70)', () => {
     await expect(current, message).toMatchFileSnapshot('./__golden__/rule-lines.txt');
   });
 });
+
+// Phase 10 D-15 (plan 10-12): every rule line of the golden copied from origin/main when Phase 10 began (`rule-lines-base.txt`, written once and never edited) that the sources no longer hold needs a checked entry in
+// `rule-cover.json`: `rule` (the rule lives on in the named file: `text`, a quoted part of it, is among that file's current rule lines), `cli` (`text` is in the named source file), `must-stay` (`item` is an item of
+// `scripts/must-stay.json`, from plan 18) or `retired` (the plan and why). `vitest -u` rewrites only rule-lines.txt, never this case, so no lost line passes without its entry.
+const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
+const MIN_QUOTE = 12;
+const BASE_LINE = /^(packages\/core\/\S*?\.md): (.*)$/;
+
+interface CoverEntry {
+  file: string;
+  rule: string;
+  cover: string;
+  where?: string;
+  text?: string;
+  item?: string;
+  why?: string;
+  plan?: string;
+}
+interface CoverFile {
+  base: string;
+  entries: CoverEntry[];
+}
+
+const readRepoFile = (path: string): string | undefined => {
+  if (path.startsWith('/') || path.includes('..') || path.includes('\\')) return undefined;
+  const file = ROOT + path;
+  return existsSync(file) ? readFileSync(file, 'utf8').replace(/\r\n/g, '\n') : undefined;
+};
+
+/** Every string of scripts/must-stay.json (plan 18 gives it its shape); none while the file does not exist. */
+function mustStayItems(): string[] {
+  const text = readRepoFile('scripts/must-stay.json');
+  if (text === undefined) return [];
+  const out: string[] = [];
+  const walk = (v: unknown): void => {
+    if (typeof v === 'string') out.push(v);
+    else if (Array.isArray(v)) v.forEach(walk);
+    else if (v !== null && typeof v === 'object') Object.values(v).forEach(walk);
+  };
+  walk(JSON.parse(text));
+  return out;
+}
+
+/** The problems of a cover file against the sources: each lost base line with no entry, and each entry whose check fails; empty when every lost line is covered. */
+function coverProblems(baseGolden: string, sources: readonly RuleSource[], cover: CoverFile, read: (path: string) => string | undefined, mustStay: readonly string[]): string[] {
+  const problems: string[] = [];
+  if (!/^[0-9a-f]{40}$/.test(cover.base)) problems.push('rule-cover.json: base is not a 40 character commit sha');
+  const current = new Map(sources.map((s) => [s.path, ruleLines(s.text, s.numbered).map((r) => r.text)]));
+  const left = new Map([...current].map(([path, rules]) => [path, [...rules]]));
+  const base: { file: string; rule: string }[] = [];
+  for (const raw of baseGolden.split('\n')) {
+    if (raw === '') continue;
+    const m = BASE_LINE.exec(raw);
+    if (m === null) problems.push(`rule-lines-base.txt: unreadable base line: ${raw}`);
+    else base.push({ file: m[1], rule: m[2] });
+  }
+  const entryOf = (file: string, rule: string): CoverEntry | undefined => cover.entries.find((e) => e.file === file && e.rule === rule);
+  for (const { file, rule } of base) {
+    const rules = left.get(file) ?? [];
+    const at = rules.indexOf(rule);
+    if (at >= 0) {
+      rules.splice(at, 1);
+      continue;
+    }
+    if (entryOf(file, rule) === undefined) problems.push(`${file}: ${rule}: this base rule line is no longer held and has no entry in rule-cover.json`);
+  }
+  for (const e of cover.entries) {
+    const at = `${e.file}: ${e.rule}`;
+    if (!base.some((b) => b.file === e.file && b.rule === e.rule)) {
+      problems.push(`${at}: the entry names no line of the base`);
+      continue;
+    }
+    const quoted = typeof e.text === 'string' && e.text.length >= MIN_QUOTE;
+    if (e.cover === 'rule') {
+      const where = typeof e.where === 'string' ? current.get(e.where) : undefined;
+      if (where === undefined) problems.push(`${at}: rule cover names no skill, agent or template file in where`);
+      else if (!quoted || !where.some((r) => r.includes(e.text as string))) problems.push(`${at}: rule cover: the quoted text is not among the current rule lines of ${e.where}`);
+    } else if (e.cover === 'cli') {
+      const text = typeof e.where === 'string' ? read(e.where) : undefined;
+      if (text === undefined) problems.push(`${at}: cli cover names no source file in where`);
+      else if (!quoted || !text.includes(e.text as string)) problems.push(`${at}: cli cover: the quoted text is not in ${e.where}`);
+    } else if (e.cover === 'must-stay') {
+      if (typeof e.item !== 'string' || e.item === '' || !mustStay.includes(e.item)) problems.push(`${at}: must-stay cover: the item is not in scripts/must-stay.json`);
+    } else if (e.cover === 'retired') {
+      if (typeof e.why !== 'string' || e.why.trim() === '' || typeof e.plan !== 'string' || e.plan.trim() === '') problems.push(`${at}: retired cover needs why and plan`);
+    } else problems.push(`${at}: unknown cover kind ${String(e.cover)}`);
+  }
+  return problems;
+}
+
+describe('rule cover of the Phase 10 base (D-15)', () => {
+  const baseFile = fileURLToPath(new URL('./__golden__/rule-lines-base.txt', import.meta.url));
+  const coverFile = fileURLToPath(new URL('./__golden__/rule-cover.json', import.meta.url));
+  const baseGolden = readFileSync(baseFile, 'utf8').replace(/\r\n/g, '\n');
+  const cover = JSON.parse(readFileSync(coverFile, 'utf8')) as CoverFile;
+  const sources = ruleSources();
+  const problems = (src: readonly RuleSource[] = sources, c: CoverFile = cover): string[] => coverProblems(baseGolden, src, c, readRepoFile, mustStayItems());
+  const without = (path: string, rule: string): RuleSource[] =>
+    sources.map((s) => {
+      if (s.path !== path) return s;
+      const found = ruleLines(s.text, s.numbered).find((r) => r.text === rule);
+      if (found === undefined) throw new Error(`no rule line ${path}: ${rule}`);
+      const lines = s.text.split('\n');
+      lines.splice(found.line - 1, found.end - found.line + 1);
+      return { ...s, text: lines.join('\n') };
+    });
+  // a rule line of the base that is held by a skill file of this tree, for the mutated copies below
+  const sample = ((): { file: string; rule: string } => {
+    const m = BASE_LINE.exec(baseGolden.split('\n').find((l) => l.startsWith('packages/core/skills/accord/review-record.md: ')) ?? '');
+    if (m === null) throw new Error('the base holds no review-record.md rule line');
+    return { file: m[1], rule: m[2] };
+  })();
+
+  it('risk:regression every base rule line the sources no longer hold has a checked entry in rule-cover.json (D-15)', () => {
+    expect(readFileSync(baseFile, 'utf8').length, 'rule-lines-base.txt holds the base golden').toBeGreaterThan(1000);
+    expect(problems()).toEqual([]);
+  });
+
+  it('risk:regression a copy of the sources with one base rule line removed fails naming the file and the line, and an entry of each kind clears it only when its check holds (D-15)', () => {
+    const removed = without(sample.file, sample.rule);
+    expect(problems(removed).filter((p) => p.startsWith(`${sample.file}: ${sample.rule}: `))).toHaveLength(1);
+    const entry = (e: Partial<CoverEntry>): CoverFile => ({ base: cover.base, entries: [...cover.entries, { file: sample.file, rule: sample.rule, cover: 'retired', ...e }] });
+    const other = 'packages/core/skills/accord/review.md';
+    const quote = ruleLines(sources.find((s) => s.path === other)?.text ?? '')[0].text.slice(0, 40);
+    // rule: a quoted part of the rule is among the named file's current rule lines
+    expect(problems(removed, entry({ cover: 'rule', where: other, text: quote }))).toEqual([]);
+    expect(problems(removed, entry({ cover: 'rule', where: other, text: 'a quoted text no rule line holds' }))).toHaveLength(1);
+    expect(problems(removed, entry({ cover: 'rule', where: 'packages/core/skills/accord/not-a-file.md', text: quote }))).toHaveLength(1);
+    // cli: a quoted message is in the named source file
+    expect(problems(removed, entry({ cover: 'cli', where: 'packages/core/src/skills/targets.ts', text: 'export function stageFile(' }))).toEqual([]);
+    expect(problems(removed, entry({ cover: 'cli', where: 'packages/core/src/skills/targets.ts', text: 'a message that file never holds' }))).toHaveLength(1);
+    expect(problems(removed, entry({ cover: 'cli', where: '../packages/core/src/skills/targets.ts', text: 'export function stageFile(' }))).toHaveLength(1);
+    // retired: the plan and why
+    expect(problems(removed, entry({ why: 'the rule has no old form', plan: '10-12' }))).toEqual([]);
+    expect(problems(removed, entry({ plan: '10-12' }))).toHaveLength(1);
+    expect(problems(removed, entry({ why: 'the rule has no old form' }))).toHaveLength(1);
+    // must-stay: the item is one of scripts/must-stay.json
+    expect(problems(removed, entry({ cover: 'must-stay', item: 'an item that is not there' }))).toHaveLength(1);
+    // an unknown kind and an entry naming a line the base does not hold
+    expect(problems(removed, entry({ cover: 'moved' }))).toHaveLength(1);
+    expect(problems(sources, { base: cover.base, entries: [...cover.entries, { file: sample.file, rule: 'a line that is not in the base', cover: 'retired', why: 'x', plan: 'y' }] })).toHaveLength(1);
+    expect(problems(sources, { base: 'main', entries: cover.entries })).toEqual(['rule-cover.json: base is not a 40 character commit sha']);
+  });
+
+  it('risk:regression the cover case reads the base copy and never rule-lines.txt, so vitest -u cannot make a lost line pass (D-15)', () => {
+    // the snapshot case above rewrites only rule-lines.txt; this case compares the base with the sources, so a rewritten snapshot changes nothing here
+    const removed = without(sample.file, sample.rule);
+    expect(problems(removed).length).toBeGreaterThan(0);
+    // a golden rewritten to the new sources would hide the loss; the base is never it
+    expect(coverProblems(ruleGolden(removed), removed, { base: cover.base, entries: [] }, readRepoFile, [])).toEqual([]);
+  });
+});

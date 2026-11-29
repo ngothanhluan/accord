@@ -8,8 +8,7 @@ one at a time. You run it in the main session.
 ## Steps
 
 1. Run `accord anchor`. When it prints `stages off for lane <L>:` naming plan, do not run this stage: tell the
-   owner in one line and go to the stage it names next, `./build.md`, which builds the ticket as one
-   task. On `Unfinished:` follow `./resume.md`. Otherwise, when `plan.md` exists and the anchor prints
+   owner in one line and read the file its `Stage file:` line names. On `Unfinished:` follow `./resume.md`. Otherwise, when `plan.md` exists and the anchor prints
    `Stage: plan`, or `git status --porcelain` on
    `plan.md` prints anything, resume at step 4, reading `plan-review.md` as `./plan-critique.md` says.
 
@@ -74,7 +73,7 @@ one at a time. You run it in the main session.
    subject that `accord subject plan_ready <id>` prints. That commit marks the plan finished;
    `accord anchor` reads it, and `./build.md` relies on that. Then run `accord worktree push <id>`; go on even if it fails. Then show the owner the summary `./plan-summary.md` describes.
 
-9. Next: `./build.md`.
+9. Run `accord anchor <id>` and read the file its `Stage file:` line names.
 
 ## Rules
 

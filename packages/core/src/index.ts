@@ -223,7 +223,7 @@ export type { InlineComment, PrRef, PrView, WaitGate, WaitVerdict } from './pr/w
 // Phase 10 D-14, 10-ac-23: the verdict of accord ci and the line of accord ci --required.
 export { accordJobOf, ciVerdict, requiredLine, usableBranch, workflowNameOf } from './pr/ci.js';
 export type { CiOptions, CiRun, CiVerdict, Read, RequiredReads } from './pr/ci.js';
-export { anchorText } from './status/anchor.js';
+export { anchorText, stageFileOf } from './status/anchor.js';
 export { EPIC_LESSONS, EPIC_ROLES, epicBlock } from './status/epic.js';
 export { ticketDetail, ticketWarnings } from './status/show.js';
 export { approvalShort, approvalView } from './status/approval.js';
@@ -262,7 +262,8 @@ export { contentHash, markerHash, renderSkill, withoutMarker } from './skills/re
 export { pluginDir, pluginTargets } from './skills/plugin.js';
 export { AGENT_DEFAULTS, AGENT_LOCKS, agentDir, agentFields, agentsProblems, agentsRefusal, agentTargets, EXECUTOR_AGENTS, isIntactRender, NO_ADDITIONS, renderAgent, RETIRED_FILES, RETIRED_SKILL_FOLDERS, UI_EXECUTOR, UI_REVIEWER } from './skills/agents.js';
 export type { AgentExtra, AgentProblem } from './skills/agents.js';
-export { allSkillDirs, installedName, skillDirs, skillTargets, STAGE_FILES, stageFile, STAGES } from './skills/targets.js';
+export { allSkillDirs, installedName, REVIEW_OFF_FILE, skillDirs, skillTargets, STAGE_FILES, stageFile, STAGES } from './skills/targets.js';
+export type { StageFileFacts } from './skills/targets.js';
 export type { SkillFile } from './skills/targets.js';
 // `ScaffoldFile` is structurally identical to `SkillFile` and deliberately separate: a scaffold file is
 // skipped when its path exists (D-130), a skill file is re-rendered against its marker and hash (D-131).

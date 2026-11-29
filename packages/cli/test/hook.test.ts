@@ -234,7 +234,8 @@ describe('accord hook', () => {
         const stage = /^Stage: (\w+)/m.exec(out)?.[1];
         expect(stage, `${name}: the anchor prints its stage`).toBeDefined();
         seen.add(stage as string);
-        const file = stageFile('M', stage);
+        // Phase 10 D-13: the sandbox ticket holds a draft `## Approach`, so at intent the file is approach.md (anchor-stage-file.test.ts holds the other cases)
+        const file = stageFile('M', stage, { approach: stage === 'intent' });
         if (file === undefined) expect(out, `${name} (${stage}) has no file yet`).not.toContain('stage file:');
         else expect(out.endsWith(line(file) + '\n'), `${name} (${stage}) names ./${file}`).toBe(true);
         expect(out.split('stage file:').length - 1, name).toBe(file === undefined ? 0 : 1);
@@ -271,7 +272,7 @@ describe('accord hook', () => {
         const r = await run(['hook', 'session-resume'], repo);
         expect(r.code, r.err).toBe(0);
         expect(/^Stage: (\w+)/m.exec(r.out)?.[1]).toBe('intent');
-        expect(r.out.endsWith(`stage file: ${root}/.claude/skills/accord/intent.md, next to the /accord skill's SKILL.md; read it and go on at the step the anchor names\n`)).toBe(true);
+        expect(r.out.endsWith(`stage file: ${root}/.claude/skills/accord/approach.md, next to the /accord skill's SKILL.md; read it and go on at the step the anchor names\n`)).toBe(true);
         expect(r.out, 'a forward-slash path, never a backslash').not.toMatch(/stage file: [^\n]*\\/);
       } finally {
         cleanup(repo);

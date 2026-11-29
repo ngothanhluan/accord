@@ -1316,7 +1316,9 @@ describe('a ticket at a stage', () => {
     expect(stageFile('M', 'nowhere')).toBeUndefined();
     expect(stageFile('M', undefined)).toBeUndefined();
     expect(stageFile('M', 'constructor'), 'a name of Object.prototype is no stage').toBeUndefined();
-    expect(stageFile('L', 'intent')).toBeUndefined();
+    expect(stageFile('L', 'intent'), 'lanes L and P read as lane M').toBe('intent.md');
+    expect(stageFile('P', 'done')).toBe('verify.md');
+    expect(stageFile('Z', 'intent')).toBeUndefined();
     for (const [stage, file] of Object.entries(STAGE_FILES)) expect(stageFile('M', stage), stage).toBe(file);
     // guard the guard: a text with no stage heading has no section, and a section that omits a file is reported
     expect(stageSection('## Rules\n- x')).toBe('');

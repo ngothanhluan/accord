@@ -41,11 +41,11 @@ const REQUIRED: Record<string, readonly string[]> = {
   new: ['accord new ticket', '--lane M', 'accord new ticket --type', './ids.md', './lane-s.md', '--lane S --worktree', './scout.md', './new-epic.md'],
   upgrade: ['accord dashboard', './upgrade.md'],
   // ST-LN-83 7-ac-1: the Continue steps moved out of /accord, with the phrases that only they carried.
-  // Phase 8.3 D-04: step 4 reads the file the stage section of /accord names; a stage with no row there runs its own command.
-  continue: ['accord status --json', 'accord worktree open <id> --continue', 'accord anchor', 'accord-debug', '## Resolved', '## A ticket at a stage', 'the row `approach` at step 5', 'no `## Resolved` follows its last `## Episode`', '`done` takes the row `verify` at step 6', './worktree.md', './lane-s.md', './lane-r.md', 'accord gate ready <id>'],
+  // Phase 10 D-13, 10-ac-17: step 4 reads the file the anchor's `Stage file:` line names; the row exceptions it held are core's stageFile.
+  continue: ['accord status --json', 'accord worktree open <id> --continue', 'accord anchor', 'accord-debug', '## Resolved', 'no `## Resolved` follows its last `## Episode`', '`Stage file:`', './worktree.md', './lane-s.md', './lane-r.md', 'accord gate ready <id>'],
   intent: ['accord anchor', 'accord-scout', '0.2', '## Corrections', '## Open questions', 'D-01', './approach.md', 'top-level parts', 'smallest version', 'commit `accord/tickets/<id>.md`', './scout.md', './intent-discuss.md', './intent-research.md'],
   // Body edit, title kept: the planner's direction mode replaces the architect, and the critique loop moved to ./approach-critique.md.
-  approach: ['accord anchor', 'accord-planner', '`direction` mode', 'accord-critic', '## Approach', 'accord approve', 'accord gate ready', './plan.md', 'ladder order', 'not yet ruled out', 'three failure scenarios', 'undone', 'back to step 3', 'Commit `accord/tickets/<id>.md`', 'Corrections and Approach as written', 'approved_hash:', './approach-critique.md', '`accord round <id> --approach`', './scout.md', 'accord scout check'],
+  approach: ['accord anchor', 'accord-planner', '`direction` mode', 'accord-critic', '## Approach', 'accord approve', 'accord gate ready', '`Stage file:`', 'ladder order', 'not yet ruled out', 'three failure scenarios', 'undone', 'back to step 3', 'Commit `accord/tickets/<id>.md`', 'Corrections and Approach as written', 'approved_hash:', './approach-critique.md', '`accord round <id> --approach`', './scout.md', 'accord scout check'],
   plan: ['accord anchor', 'accord-planner', 'baseline:', 'covers:', 'verify:', 'after:', 'accord gate plan', 'plan_hash:', 'accord-critic', '`accord round <id> --plan`', 'fewest Must', 'tests.full', './build.md', 'accord subject plan_ready <id>', 'Only the first', '**Re-plan**', '`baseline:` never changes', 'highest existing number', 'step 7 does not re-run', 'since the last plan-ready commit', './resume.md'],
   build: ['accord anchor', 'accord brief', 'accord-executor', 'tests.affected', 'accord task-done', 'BLOCKED: context', 'change note', 'accord approve', './plan.md', './review.md', './verify.md', '`Stage: plan`', 'accord-debug', 'git status --porcelain', './scout.md', 'Report file', 'BLOCKED: conflict', './build-waves.md'],
   review: ['accord anchor', 'accord review-package', 'accord-reviewer', 'accord-final-reviewer', 'Must', 'Should', 'Nice', 'patch', 'plan-gap', 'intent-gap', 'round 3', 'Undeclared files', 'five', 'fix_round_tier_up', 'verdict: converged', 'verdict: accepted-by-owner', './verify.md', 're-review', 'places checked:', 'ADDRESSED', './review-record.md', './review-security.md', './plan.md', './build.md'],
@@ -176,7 +176,8 @@ it('risk:regression no stage text names the intent approach or plan command (D-0
         expect(text(besidePath('new', 'new.md', dir)), dir + ' new.md').toContain('`./intent.md`');
         expect(text(stagePath('intent', undefined, dir)), dir + ' intent.md').toContain('`./approach.md`');
         expect(text(stagePath('intent', 'discuss', dir)), dir + ' intent-discuss.md').toContain('`./approach.md`');
-        expect(text(stagePath('approach', undefined, dir)), dir + ' approach.md').toContain('`./plan.md`');
+        // Phase 10 D-13: approach.md ends on the anchor's line and names no next stage
+        expect(text(stagePath('approach', undefined, dir)), dir + ' approach.md').toContain('read the file its `Stage file:` line names.');
         // ids.md and lane-s.md render in several folders; where one is rendered it names the stage of /accord
         for (const shared of ['ids.md', 'lane-s.md']) {
           const here = out.filter((f) => f.path.startsWith(dir + '/') && f.path.endsWith('/' + shared));
@@ -440,10 +441,6 @@ it('risk:regression every reference to an intent step by number names the step i
       lands(skillPath, 'intent-discuss.md', Number(m[1]), (s) => s.includes('`./intent-discuss.md`'));
     for (const m of found(skillPath, './intent-research.md at its steps N and M', all_(skill, /`\.\/intent-research\.md` at its steps (\d+) and (\d+)/g)))
       for (const n of [Number(m[1]), Number(m[2])]) lands(skillPath, 'intent-research.md', n, (s) => s.includes('`./intent-research.md`'));
-
-    const contPath = stagePath('continue', undefined, dir);
-    for (const m of found(contPath, "otherwise the row intent, at step N when the anchor's next step is the owner's approval", all_(read(contPath), /otherwise the row `intent`, at step (\d+) when the anchor's next step is the owner's approval/g)))
-      lands(contPath, 'the owner approval route', Number(m[1]), (s) => s.startsWith(m[1] + '. **Discuss.**'));
 
     const apprPath = stagePath('approach', 'approval', dir);
     const back = found(apprPath, 'go back to ./intent.md step N', all_(read(apprPath), /go back to `\.\/intent\.md` step (\d+)/g), 2);
@@ -1015,7 +1012,7 @@ it('ac-2 verify starts ci before the suite and shows the owners report only afte
   expect(fin.indexOf('## Resolved')).toBeGreaterThan(-1);
   expect(fin.indexOf('## Resolved')).toBeLessThan(fin.indexOf('`accord lint`'));
   const acc = flatText(stagePath('continue'));
-  expect(acc).toContain('`done` takes the row `verify` at step 6.');
+  expect(acc).toContain("read the file the anchor's `Stage file:` line names");
   expect(acc).not.toContain('on the ticket file or its');
   expect(flatText('.claude/skills/accord/SKILL.md')).not.toContain('on the ticket file or its');
   expect(files.find((f) => f.path === besidePath('verify', 'failure.md'))?.text.length).toBeGreaterThan(0);
@@ -1386,7 +1383,7 @@ it('risk:regression the stage skills run accord worktree push after each stage c
   const ROWS: [stage: string, from: string, to: string, commit: string, go: boolean, file?: string][] = [
     // ST-LN-91 plan 03-05: the approach yes procedure, with its commit and push, lives in approval.md.
     ['approach', '4. On yes, run', '5. If the owner picks another option', 'Then commit the ticket, with `approved_hash:` and `ac_hash:` in it', true, 'approval.md'],
-    ['plan', '8. **Finish.**', '9. Next', 'with the subject that `accord subject plan_ready <id>` prints', true],
+    ['plan', '8. **Finish.**', '9. Run `accord anchor <id>`', 'with the subject that `accord subject plan_ready <id>` prints', true],
     ['build', '3. **Record.**', '4. **Blocked.**', 'commit the ticket together with `accord/tickets/<id>/ledger.md`', true],
     ['build', '6. **Change of course.**', '7. **Plan changed.**', 'on yes run `accord approve <id>`, commit the ticket', true],
   ];
@@ -1525,7 +1522,7 @@ it('risk:regression the lane S and approach skills wait for a prerequisite merge
 
 it('risk:regression a lane M ticket that gate ready refuses is never planned from approach or continue', () => {
   const G = "Else, at any stage but `intent`, first run `accord gate ready <id>`; when it fails, show the owner what it prints and stop; when it changes the ticket, commit the ticket.";
-  const H = "6. Next: `./plan.md`, only once `accord gate ready <id>` passes. While it fails, the commit in step 5 carries `approved_hash:` alone; after its push, stop and tell the owner that asking to continue `<id>` plans the ticket once the gate passes.";
+  const H = "6. Run `accord anchor <id>` and read the file its `Stage file:` line names. Do it only once `accord gate ready <id>` passes. While it fails, the commit in step 5 carries `approved_hash:` alone; after its push, stop and tell the owner that asking to continue `<id>` plans the ticket once the gate passes.";
   const tickets: Files = { 'accord/config.yml': CONFIG, [P('A')]: laneTicket('A'), [P('B')]: laneTicket('B', { frontmatter: ['depends_on: ["A"]'] }) };
   approve(tickets, 'B');
   const snap = loadSnapshot({ files: tickets, tree: Object.keys(tickets) });
@@ -1549,29 +1546,22 @@ it('risk:regression a lane M ticket that gate ready refuses is never planned fro
   expect(step4).toContain(G);
   expect(at('`./lane-s.md`')).toBeGreaterThanOrEqual(0);
   expect(at('`./lane-s.md`')).toBeLessThan(at(G));
-  // Phase 8.3 D-04: after the gate, one rule names the stage section, with the step of the approach stage and of `done`.
-  for (const route of ['`## A ticket at a stage` section of `/accord`', 'the row `approach` at step 5', '`done` takes the row `verify` at step 6']) {
+  // Phase 10 D-13: after the gate, one rule reads the file the anchor's `Stage file:` line names (the approach and `done` exceptions are core's stageFile).
+  for (const route of ["the file the anchor's `Stage file:` line names"]) {
     expect(at(route)).toBeGreaterThan(at(G));
   }
 });
 
-it('risk:regression Continue reads the stage file from the stage section (D-04)', () => {
+it("risk:regression Continue reads the file the anchor's Stage file line names (D-04, 10-ac-17, D-13)", () => {
   const flat = (files.find((f) => f.path === stagePath('continue'))?.text ?? '').replace(/\s+/g, ' ');
   const step4 = flat.slice(flat.indexOf('4. Otherwise'), flat.indexOf('## Rules'));
   expect(step4.length, 'step 4 of Continue is missing').toBeGreaterThan(0);
-  // the stage comes from the anchor, through the stage section of /accord
+  // the stage file comes from the anchor's own line; the approach and `done` exceptions and a stage with no file are core's stageFile (anchor-stage-file.test.ts)
   for (const p of [
-    'Then read the file the `## A ticket at a stage` section of `/accord` names for the stage it prints',
-    'from the anchor and never from memory',
-    // the approach stage keeps its two step numbers: step 5 for the owner's yes, step 3 when only the draft of step 2 exists
-    'takes the row `approach` at step 5, the owner\'s yes, when the ticket\'s `## Approach` holds a `- Rejected:` line, at step 3 when it holds only the draft of its step 2',
-    'at step 8 when the anchor\'s next step is the owner\'s approval',
-    // done goes to the verify step 6
-    '`done` takes the row `verify` at step 6',
-    // an unfolded stage runs its own command, so the branch works at every commit
-    'A lane M stage with no row there runs its own command',
-    'Resume at the step the anchor names. Never re-run a task the ledger records.',
+    "Then read the file the anchor's `Stage file:` line names, from the anchor and never from memory",
+    'and resume at the step its `Stage:` line names. Never re-run a task the ledger records.',
   ]) expect(step4, p).toContain(p);
+  for (const gone of ['`## A ticket at a stage` section', 'takes the row', 'runs its own command']) expect(step4, gone).not.toContain(gone);
   // no per-stage command list is left in the step, so a later fold edits no word of Continue
   for (const gone of ['`plan` → `accord-plan`', '`build` → `accord-build`', '`review` → `accord-review`', '`verify` → `accord-verify`']) expect(step4, gone).not.toContain(gone);
   // every render of Continue holds the same step

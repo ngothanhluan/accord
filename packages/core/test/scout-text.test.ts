@@ -59,7 +59,7 @@ it('risk:parsing the scout prompt and the scout steps write the report form acco
 
 it('risk:complex-branching the approach and build stages send an approve refusal back to the scout steps', () => {
   const approach = flat(skillText(stagePath('approach')));
-  const skillStep5 = approach.slice(approach.indexOf("5. **The owner's yes.**"), approach.indexOf('6. Next'));
+  const skillStep5 = approach.slice(approach.indexOf("5. **The owner's yes.**"), approach.indexOf('6. Run `accord anchor <id>`'));
   expect(skillStep5.length, 'approach step 5 is missing').toBeGreaterThan(0);
   // ST-LN-91 plan 03-05: step 5 only names ./approach-approval.md, where the scout check and the show step live, so the check is read there.
   expect(skillStep5, 'approach step 5 does not name ./approach-approval.md').toContain('`./approach-approval.md`');

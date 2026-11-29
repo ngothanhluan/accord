@@ -1445,14 +1445,6 @@
       "plan": "10-25"
     },
     {
-      "file": "packages/core/agents/foreign-reviewer.md",
-      "rule": "- Read only the two files you were given and the files of the working tree, and no other file outside it. The working tree need not be the change's head: the change is what the package shows, and a finding that rests on code the package does not show says so.",
-      "cover": "rule",
-      "where": "packages/core/agents/foreign-reviewer.md",
-      "text": "Read only the two files you were given and files inside the working tree",
-      "plan": "10-27"
-    },
-    {
       "file": "packages/core/skills/review-pr/SKILL.md",
       "rule": "accord's own review stage, step 4 below, and none of its fix rounds, and its reviewer is `accord-foreign-reviewer`, which can only read: it has no tool that runs a command, writes a file or dispatches an agent. This review edits no file, commits nothing, dispatches no executor and runs no fix round, and it records nothing of its own. Read `./ask.md` before any question to the owner.",
       "cover": "rule",

@@ -94,3 +94,13 @@ export function requiredLine(reads: RequiredReads): string {
   void reads;
   return '';
 }
+
+export function usableBranch(name: string): boolean {
+  void name;
+  return false;
+}
+
+export function accordJobOf(text: string): Read<string> {
+  void text;
+  return { ok: false, message: 'not implemented' };
+}

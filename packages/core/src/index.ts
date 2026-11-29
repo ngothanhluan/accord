@@ -221,7 +221,7 @@ export type { NumstatLine, SizeKind, SliceSize } from './pr/size.js';
 export { baseMovable, checkName, headCommitDate, newestPr, prWaitVerdict } from './pr/wait.js';
 export type { InlineComment, PrRef, PrView, WaitGate, WaitVerdict } from './pr/wait.js';
 // Phase 10 D-14, 10-ac-23: the verdict of accord ci and the line of accord ci --required.
-export { ciVerdict, requiredLine, workflowNameOf } from './pr/ci.js';
+export { accordJobOf, ciVerdict, requiredLine, usableBranch, workflowNameOf } from './pr/ci.js';
 export type { CiOptions, CiRun, CiVerdict, Read, RequiredReads } from './pr/ci.js';
 export { anchorText } from './status/anchor.js';
 export { EPIC_LESSONS, EPIC_ROLES, epicBlock } from './status/epic.js';

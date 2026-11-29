@@ -125,3 +125,87 @@ it('risk:security the approach critique answers does not hold and accepted risk 
     ),
   ).toEqual([]);
 });
+
+const plannerText = agents.get('.claude/agents/accord-planner.md') ?? '';
+
+it('risk:regression the plan critique starts each round on accord round, runs a scoped re-check only on Re-check:, and keeps the older-accord sentence (10-ac-3, D-01)', () => {
+  expect(
+    eachSkill('plan', 'critique', (text) => [
+      ...lacks(text, [
+        'run `accord round <id> --plan`: exit 0 starts the round and gives its number and the cap',
+        'Start each round on exit 0, follow the cap it prints and state no count of rounds of your own',
+        'a scoped re-check runs only when it also prints `Re-check: <round>.<n>, ...`, and its critic then checks only the fixes it lists',
+        'tell that round\'s critic to re-check only the fixes of those findings and to raise a new finding only on them',
+        'prints `stop: report to owner`',
+        // the older-accord sentence stays
+        'a ticket claimed under an older accord keeps five rounds and the stop from round 3 (`accord round <id> --plan` prints `of 5` for it), and a fifth round that reports any finding stops it',
+      ]),
+      ...(text.includes('counts at most three rounds') ? ['still states a round count of its own'] : []),
+    ]),
+  ).toEqual([]);
+});
+
+it('risk:regression each plan round is written by accord record round, the security critic with --append, and each answer by accord record mark (10-ac-22, D-14)', () => {
+  expect(
+    eachSkill('plan', 'critique', (text) =>
+      lacks(text, [
+        'run `accord record round <id> <that file> --plan`',
+        'prints the line and writes nothing',
+        '`accord record round <id> <that file> --plan --append`',
+        '`accord record mark <id> <round>.<n> fixed --plan`',
+        '`accord record mark <id> <round>.<n> deferred --failing-case <case> --plan`',
+        'From round 2 (accord 0.4.1 and later), and from round 1 under the plan checker or the security critic when `accord round <id> --plan` refuses round 2 naming such a finding, a new Must or Should with none of the marks above is marked `deferred` too',
+        'A finding with a `risk:` mark is never deferred: it blocks in every round',
+        // a Nice stays for a ticket with an earlier `ruleset:` line
+        'only a ticket with an earlier `ruleset:` line, or none, gets one: `accord record round` leaves it out from ruleset 0.24.0',
+      ]),
+    ),
+  ).toEqual([]);
+});
+
+it('risk:security the plan critique answers does not hold and accepted risk through the verb, never for a risk finding, and gives the answer a refusal names for a ticket claimed earlier (10-ac-21, 10-ac-29, D-14, D-15)', () => {
+  expect(
+    eachSkill('plan', 'critique', (text) =>
+      lacks(text, [
+        '`accord record mark <id> <round>.<n> <answer> --plan`: `unverified <reason>`, `does-not-hold <path>:<line>` or `accepted-risk <why>`',
+        'never the last two for a finding marked `risk: data-loss` or `risk: security`',
+        'When `accord record mark` refuses an answer with `refused: <answer> is read from accord <version>; <id> was claimed before it`, give the answer that refusal names: fix the finding, or mark it `unverified <reason>`',
+        'a finding it reports fixed stays `open` until a critic lists it after `fixed:`',
+      ]),
+    ),
+  ).toEqual([]);
+});
+
+it('risk:security the planner answers does not hold with the line that shows it, accepted risk for a rare case, never either for a risk finding, and unverified for a fact the code cannot answer (10-ac-21, 10-ac-29, D-14, D-15)', () => {
+  expect(plannerText, 'accord-planner is missing from the render').not.toBe('');
+  expect(
+    lacks(flat(plannerText), [
+      'is answered `does not hold: <path>:<line>` with that line',
+      '`accepted risk: <why>`',
+      'never either for a finding marked `risk: data-loss` or `risk: security`',
+      '`unverified: <reason>` stays for a fact the code cannot answer',
+      '`fixed`, `does not hold: <path>:<line>`, `accepted risk: <why>` or `unverified: <reason>`',
+    ]),
+  ).toEqual([]);
+});
+
+it('risk:regression the planner writes the red first task from ruleset 0.24.0 and keeps the old task rule for an earlier ruleset (10-ac-5r, D-13)', () => {
+  const text = flat(plannerText);
+  expect(
+    lacks(text, [
+      // the new half
+      'From ruleset 0.24.0 the first task of the plan, and of each slice, holds one failing test per criterion, each mapped `(@ac-n)` on its `verify:` line, or a line `manual: @ac-<n> — <reason>` for a criterion no test can prove first',
+      // the old half, kept for a ticket with an earlier `ruleset:` line
+      'a ticket with an earlier `ruleset:` line, or none, keeps: each task writes its tests first and makes them pass, as before',
+      "A bug ticket's first task is the failing reproduction test",
+    ]),
+  ).toEqual([]);
+});
+
+it('risk:regression the approval view lists, on a ticket claimed before 0.4.1, every open risk-marked finding (BUG-LN-22 WR-03)', () => {
+  expect(
+    eachSkill('approach', 'approval', (text) =>
+      lacks(text, ['and, on a ticket claimed before 0.4.1, every open risk-marked finding', 'The risks the view lists are the Must and Should approach findings still open, never a Nice']),
+    ),
+  ).toEqual([]);
+});

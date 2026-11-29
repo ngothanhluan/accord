@@ -221,7 +221,7 @@ it('risk:complex-branching from pin 0.4.1 a round 2 must or should needs a ticke
   }
 
   // round 1 is never asked; a Nice and a carried Should are not new
-  const first = scopeSnapshot({ review: v2Review([[{ lines: [must()] }]]), facts: facts(none(1), { pin: GROUNDS_V2_FROM }) });
+  const first = claimedUnder(scopeSnapshot({ review: v2Review([[{ lines: [must()] }]]), facts: facts(none(1), { pin: GROUNDS_V2_FROM }) }), GROUNDS_V2_FROM);
   expect(groundsProblems(first, 'T-1', 'review')).toEqual([]);
   expect(answer(first).kind).toBe('next');
   expect(groundsProblems(from([line('Nice', 1, 'src/a.ts:1')]), 'T-1', 'review')).toEqual([]);

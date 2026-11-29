@@ -2,7 +2,7 @@
 // `accord-executor` for every other ticket. The UI executor keeps the fix-round model check the executor has. Both early answers (the launcher's and hook-early.ts) hand the UI executor to the CLI.
 import { afterEach, describe, expect, it } from 'vitest';
 import { approve, CONFIG, laneTicket, P, PLAN } from '../../../test/helpers/lane.js';
-import { cleanup, commitMsg, gitRun, makeLaneRepo, run } from './helpers/repo.js';
+import { cleanup, commitMsg, gitRun, makeLegacyLaneRepo, run } from './helpers/repo.js';
 
 const UI_BUILD = 'ui:\n  build: impeccable\n';
 const ALLOWED = { code: 0, out: '{}\n', err: '' };
@@ -20,7 +20,7 @@ function repoOf(o: { ui: boolean; build: boolean; branch?: boolean; extra?: Reco
   const ticket = laneTicket('T-1').replace('ui: false', o.ui ? 'ui: true' : 'ui: false');
   const files: Record<string, string> = { [P('T-1')]: ticket };
   approve(files, 'T-1');
-  const repo = makeLaneRepo({ 'accord/config.yml': CONFIG + (o.build ? UI_BUILD : ''), [P('T-1')]: files[P('T-1')] as string, 'accord/tickets/T-1/plan.md': PLAN, ...o.extra });
+  const repo = makeLegacyLaneRepo({ 'accord/config.yml': CONFIG + (o.build ? UI_BUILD : ''), [P('T-1')]: files[P('T-1')] as string, 'accord/tickets/T-1/plan.md': PLAN, ...o.extra });
   folders.push(repo);
   if (o.branch !== false) gitRun(repo, 'checkout', '-q', '-b', 't/T-1');
   commitMsg(repo, 'fixture');

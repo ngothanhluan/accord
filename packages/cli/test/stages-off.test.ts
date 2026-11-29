@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { setFrontmatterKey } from '@accord-dev/accord-core';
 import { expect, it } from 'vitest';
 import { approve, CONFIG, discussFiles, discussPath, gateReadyIn, LANE_S_BODY, laneTicket, P, PLAN, writeReport, type Files } from '../../../test/helpers/lane.js';
-import { cleanup, commitAll, commitMsg, gitRun, makeLaneRepo, run, writeFiles } from './helpers/repo.js';
+import { cleanup, commitAll, commitMsg, gitRun, makeLegacyLaneRepo, run, writeFiles } from './helpers/repo.js';
 
 const STAGES = 'strictness:\n  stages:\n    M:\n      review: "off"\n';
 
@@ -26,7 +26,7 @@ function freshReport(repo: string): void {
 
 /** A lane M repository built to its last task: approved, Ready, planned, both tasks recorded with task-done, no review.md. */
 async function built(config: string): Promise<string> {
-  const repo = makeLaneRepo({ ...discussFiles('T-1'), 'accord/config.yml': config });
+  const repo = makeLegacyLaneRepo({ ...discussFiles('T-1'), 'accord/config.yml': config });
   try {
     gitRun(repo, 'config', 'user.email', 'fixture@example.invalid');
     gitRun(repo, 'config', 'user.name', 'fixture');
@@ -110,7 +110,7 @@ it('risk:security an unverified ticket with review off still fails gate.verifica
 const OFF = (...stages: string[]): string => 'strictness:\n  stages:\n    M:\n' + stages.map((s) => `      ${s}: "off"\n`).join('');
 
 it('risk:complex-branching approach off removes the approach critic, not the approval (ST-LN-50 t2-ac-5)', async () => {
-  const repo = makeLaneRepo({ 'accord/config.yml': CONFIG + OFF('approach', 'plan') });
+  const repo = makeLegacyLaneRepo({ 'accord/config.yml': CONFIG + OFF('approach', 'plan') });
   try {
     commitMsg(repo, 'claim: T-1');
     // the critic is the stage: no round to count, exit 2, and the message names the switch
@@ -189,7 +189,7 @@ it('risk:security a floor stage cannot be turned off: lint, accord config and th
 }, 180_000);
 
 it('risk:security a hand-edited S.review off still leaves a lane S ticket without review.md failing gate.review-missing (ST-LN-50 t2-ac-5)', async () => {
-  const repo = makeLaneRepo({
+  const repo = makeLegacyLaneRepo({
     'accord/config.yml': CONFIG + 'strictness:\n  stages:\n    S:\n      review: "off"\n',
     'accord/tickets/S-1.md': laneTicket('S-1', { lane: 'S', body: LANE_S_BODY }),
   });
@@ -210,7 +210,7 @@ it('risk:security a hand-edited S.review off still leaves a lane S ticket withou
 const textOf = async (repo: string, ...args: string[]): Promise<string> => (await run(args, repo)).out;
 
 it('risk:complex-branching status names the stages that are off (ST-LN-50 t2-ac-5)', async () => {
-  const repo = makeLaneRepo({ 'accord/config.yml': CONFIG + OFF('review') });
+  const repo = makeLegacyLaneRepo({ 'accord/config.yml': CONFIG + OFF('review') });
   try {
     commitMsg(repo, 'claim: T-1');
     const json = JSON.parse(await textOf(repo, 'status', '--json')) as Record<string, unknown>[];
@@ -232,7 +232,7 @@ it('risk:complex-branching status names the stages that are off (ST-LN-50 t2-ac-
 }, 120_000);
 
 it('risk:complex-branching every view names the stages that are off (ST-LN-50 t2-ac-5)', async () => {
-  const repo = makeLaneRepo({ 'accord/config.yml': CONFIG + OFF('discuss', 'review') });
+  const repo = makeLegacyLaneRepo({ 'accord/config.yml': CONFIG + OFF('discuss', 'review') });
   try {
     gitRun(repo, 'config', 'user.email', 'fixture@example.invalid');
     gitRun(repo, 'config', 'user.name', 'fixture');
@@ -266,7 +266,7 @@ it('risk:complex-branching every view names the stages that are off (ST-LN-50 t2
 
 it('risk:complex-branching the anchor header keeps the stages-off line right after the Stage line and puts the Unfinished line after it (ST-LN-50 D-08, ST-LN-72 review round 1)', async () => {
   const marked = ['---', 'baseline: abc1234', '---', '<!-- accord: unfinished -->', '', '# Plan', ''].join('\n');
-  const repo = makeLaneRepo({ 'accord/config.yml': CONFIG + OFF('discuss', 'review'), 'accord/tickets/T-1/plan.md': marked });
+  const repo = makeLegacyLaneRepo({ 'accord/config.yml': CONFIG + OFF('discuss', 'review'), 'accord/tickets/T-1/plan.md': marked });
   try {
     gitRun(repo, 'config', 'user.email', 'fixture@example.invalid');
     gitRun(repo, 'config', 'user.name', 'fixture');
@@ -296,7 +296,7 @@ it('risk:complex-branching the anchor header keeps the stages-off line right aft
 
 // Phase 08.8 D-03: a team that turned review off reads in every view that the security review still applies; a lane with only other stages off, or none, reads what it read before.
 it('risk:regression with review off every view says the security review stays on (D-03)', async () => {
-  const repo = makeLaneRepo({ 'accord/config.yml': CONFIG + OFF('review') });
+  const repo = makeLegacyLaneRepo({ 'accord/config.yml': CONFIG + OFF('review') });
   try {
     gitRun(repo, 'config', 'user.email', 'fixture@example.invalid');
     gitRun(repo, 'config', 'user.name', 'fixture');

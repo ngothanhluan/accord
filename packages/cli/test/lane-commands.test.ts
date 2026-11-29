@@ -5,7 +5,7 @@ import { platform } from 'node:os';
 import { join } from 'node:path';
 import { templates } from '@accord-dev/accord-core';
 import { describe, expect, it } from 'vitest';
-import { claimedUnder, cleanup, commitAll, commitAllAt, commitMsg, gitRun, makeEmptyRepo, makeLaneRepo, makeRepo, run, writeFiles } from './helpers/repo.js';
+import { claimedUnder, cleanup, commitAll, commitAllAt, commitMsg, gitRun, makeEmptyRepo, makeLaneRepo, makeLegacyLaneRepo, makeRepo, run, writeFiles } from './helpers/repo.js';
 import { CONFIG, discussFiles, junit, LANE_BODY, laneTicket, PLAN, REPORT, writeReport } from '../../../test/helpers/lane.js';
 import { taskNumber } from '../src/commands/lane-args.js';
 import { commitSeconds } from '../src/commands/task-done.js';
@@ -18,7 +18,7 @@ const CLAUDE_ENV = { CLAUDE_CODE_SESSION_ID: 'sess-anchor', CLAUDE_PID: '4242' }
 
 describe('accord approve', () => {
   it('writes approved_hash once and is a no-op the second time', async () => {
-    const repo = makeLaneRepo();
+    const repo = makeLegacyLaneRepo();
     try {
       const first = await run(['approve', 'T-1'], repo);
       expect(first.code).toBe(0);
@@ -35,7 +35,7 @@ describe('accord approve', () => {
   });
 
   it('refuses a ticket without lane, exit 2', async () => {
-    const repo = makeLaneRepo({ 'accord/tickets/T-2.md': laneTicket('T-2', { lane: '' }) });
+    const repo = makeLegacyLaneRepo({ 'accord/tickets/T-2.md': laneTicket('T-2', { lane: '' }) });
     try {
       const r = await run(['approve', 'T-2'], repo);
       expect(r.code).toBe(2);
@@ -46,7 +46,7 @@ describe('accord approve', () => {
   });
 
   it('refuses an unknown ticket, exit 2', async () => {
-    const repo = makeLaneRepo();
+    const repo = makeLegacyLaneRepo();
     try {
       const r = await run(['approve', 'NOPE'], repo);
       expect(r.code).toBe(2);
@@ -57,7 +57,7 @@ describe('accord approve', () => {
   });
 
   it('after approval gate ready passes', async () => {
-    const repo = makeLaneRepo(discussFiles('T-1'));
+    const repo = makeLegacyLaneRepo(discussFiles('T-1'));
     try {
       expect((await run(['gate', 'ready', 'T-1'], repo)).code).toBe(1);
       await run(['approve', 'T-1'], repo);
@@ -68,7 +68,7 @@ describe('accord approve', () => {
   });
 
   it('ac-4 a lane M ticket is approved only with a scout report that passes the check or says why it was skipped', async () => {
-    const repo = makeLaneRepo({ 'src/a.ts': 'export function useA() {}\n' });
+    const repo = makeLegacyLaneRepo({ 'src/a.ts': 'export function useA() {}\n' });
     const S = 'accord/tickets/T-1/scout.md';
     const before = ticketText(repo);
     const reset = () => writeFiles(repo, { 'accord/tickets/T-1.md': before });
@@ -148,7 +148,7 @@ const OLD = new Date('2000-01-01T00:00:00Z');
 
 describe('accord task-done', () => {
   it('records a task whose verify cases passed, once', async () => {
-    const repo = makeLaneRepo();
+    const repo = makeLegacyLaneRepo();
     try {
       const sha = commitAll(repo);
       freshen(repo);
@@ -166,7 +166,7 @@ describe('accord task-done', () => {
   });
 
   it('says already recorded after the ledger line is committed and the report is older than HEAD', async () => {
-    const repo = makeLaneRepo();
+    const repo = makeLegacyLaneRepo();
     try {
       commitAll(repo);
       freshen(repo);
@@ -186,7 +186,7 @@ describe('accord task-done', () => {
 
   it('reads a CRLF ledger as it reads an LF one', async () => {
     const crlf = '# Ledger\r\n\r\n## Tasks\r\n- task 1 done abc1234\r\n';
-    const repo = makeLaneRepo({ 'accord/tickets/T-1/ledger.md': crlf });
+    const repo = makeLegacyLaneRepo({ 'accord/tickets/T-1/ledger.md': crlf });
     try {
       const sha = commitAll(repo);
       freshen(repo);
@@ -204,7 +204,7 @@ describe('accord task-done', () => {
   });
 
   it('refuses a failed verify case, exit 1, and writes nothing', async () => {
-    const repo = makeLaneRepo({
+    const repo = makeLegacyLaneRepo({
       'reports/junit.xml': junit({ 'export#writes-csv': 'failed', 'export#escapes-commas': 'passed' }),
     });
     try {
@@ -220,7 +220,7 @@ describe('accord task-done', () => {
   });
 
   it('refuses a report older than the commit, exit 1, and writes nothing', async () => {
-    const repo = makeLaneRepo();
+    const repo = makeLegacyLaneRepo();
     try {
       commitAll(repo);
       writeReport(repo, 'T-1', 1);
@@ -237,7 +237,7 @@ describe('accord task-done', () => {
   });
 
   it('prints a backslashed tests.report with forward slashes (D-51)', async () => {
-    const repo = makeLaneRepo({
+    const repo = makeLegacyLaneRepo({
       'accord/config.yml': CONFIG.replace(`report: ${REPORT}`, 'report: "out\\\\report.xml"'),
       'out/report.xml': junit({ 'export#writes-csv': 'passed' }),
     });
@@ -258,7 +258,7 @@ describe('accord task-done', () => {
   });
 
   it('refuses a task number that is not one, and a repository with no commit, exit 2', async () => {
-    const repo = makeLaneRepo();
+    const repo = makeLaneRepo(); // no claim commit: this case is about a repository with no commit of its own
     try {
       for (const bad of ['x']) {
         const r = await run(['task-done', 'T-1', bad], repo);
@@ -280,7 +280,7 @@ describe('accord task-done', () => {
   });
 
   it('refuses an unknown ticket and a ticket without lane, exit 2', async () => {
-    const repo = makeLaneRepo({ 'accord/tickets/T-2.md': laneTicket('T-2', { lane: '' }) });
+    const repo = makeLegacyLaneRepo({ 'accord/tickets/T-2.md': laneTicket('T-2', { lane: '' }) });
     try {
       commitAll(repo);
       const unknown = await run(['task-done', 'NOPE', '1'], repo);
@@ -308,7 +308,7 @@ describe('accord task-done', () => {
 
 describe('accord brief', () => {
   it('prints the ticket verbatim, then the one task', async () => {
-    const repo = makeLaneRepo();
+    const repo = makeLegacyLaneRepo();
     claimedUnder(repo, '0.12.2'); // a test about the layout before 0.13.0, where the brief starts with the ticket
     try {
       const r = await run(['brief', 'T-1', '2'], repo);
@@ -322,7 +322,7 @@ describe('accord brief', () => {
   });
 
   it('refuses a task the plan does not have, exit 2', async () => {
-    const repo = makeLaneRepo();
+    const repo = makeLegacyLaneRepo();
     try {
       const r = await run(['brief', 'T-1', '9'], repo);
       expect(r.code).toBe(2);
@@ -339,7 +339,7 @@ const ONLY = 'This is the only test command the executor runs for this task.';
 const withTests = (lines: string[]) => CONFIG.replace('  report: ' + REPORT + '\n', '  report: ' + REPORT + '\n' + lines.map((l) => '  ' + l + '\n').join(''));
 
 it('ac-1 a brief carries the plan preamble', async () => {
-  const repo = makeLaneRepo({
+  const repo = makeLegacyLaneRepo({
     'accord/tickets/T-1/plan.md': '---\nbaseline: abc1234\n---\n\n' + BRIEF_RULE + '\n\n## Task 1: A\ncovers: @ac-1\n\n## Task 2: B\ncovers: @ac-2\n',
   });
   claimedUnder(repo, '0.5.1'); // a test about the brief's plan part: a ticket claimed before 0.6.0 gets no report lines
@@ -355,7 +355,7 @@ it('ac-1 a brief carries the plan preamble', async () => {
 });
 
 it('ac-2 a plan with no preamble gives the same brief as before', async () => {
-  const repo = makeLaneRepo({
+  const repo = makeLegacyLaneRepo({
     'accord/tickets/T-1/plan.md': '---\nbaseline: abc1234\n---\n\n  \n\n## Task 1: A\ncovers: @ac-1\n',
   });
   claimedUnder(repo, '0.5.1');
@@ -371,7 +371,7 @@ it('ac-2 a plan with no preamble gives the same brief as before', async () => {
 
 describe('accord review-package', () => {
   it('prints commits, stat, and diff since the base', async () => {
-    const repo = makeLaneRepo();
+    const repo = makeLegacyLaneRepo();
     try {
       const base = commitAll(repo);
       writeFiles(repo, { 'src/x.ts': 'export const x = 1;\n' });
@@ -389,7 +389,7 @@ describe('accord review-package', () => {
   });
 
   it('refuses a malformed or unknown base, exit 2', async () => {
-    const repo = makeLaneRepo();
+    const repo = makeLegacyLaneRepo();
     try {
       commitAll(repo);
       expect((await run(['review-package', 'T-1', '--base', 'no such ref'], repo)).code).toBe(2);
@@ -403,7 +403,7 @@ describe('accord review-package', () => {
   });
 
   it('accepts a relative ref such as HEAD~1', async () => {
-    const repo = makeLaneRepo();
+    const repo = makeLegacyLaneRepo();
     try {
       commitAll(repo);
       writeFiles(repo, { 'src/x.ts': 'export const x = 1;\n' });
@@ -421,7 +421,7 @@ describe('plan baseline', () => {
   const withBaseline = (sha: string) => PLAN.replace('abc1234', sha);
 
   it('gate plan passes with the first commit as baseline and fails closed on an unknown one', async () => {
-    const repo = makeLaneRepo();
+    const repo = makeLegacyLaneRepo();
     try {
       await run(['approve', 'T-1'], repo);
       const first = commitAll(repo);
@@ -442,7 +442,7 @@ describe('plan baseline', () => {
   });
 
   it('review-package defaults its base to the plan baseline', async () => {
-    const repo = makeLaneRepo();
+    const repo = makeLegacyLaneRepo();
     try {
       const first = commitAll(repo);
       writeFiles(repo, { 'accord/tickets/T-1/plan.md': withBaseline(first), 'src/x.ts': 'export const x = 1;\n' });
@@ -457,7 +457,7 @@ describe('plan baseline', () => {
   });
 
   it('review-package with no --base and no baseline exits 2', async () => {
-    const repo = makeLaneRepo({ 'accord/tickets/T-1/plan.md': '## Task 1: A\n' });
+    const repo = makeLegacyLaneRepo({ 'accord/tickets/T-1/plan.md': '## Task 1: A\n' });
     try {
       commitAll(repo);
       const r = await run(['review-package', 'T-1'], repo);
@@ -484,7 +484,7 @@ describe('brief and review-package edge cases', () => {
       'covers: @ac-2',
       '',
     ].join('\n');
-    const repo = makeLaneRepo({ 'accord/tickets/T-1/plan.md': plan });
+    const repo = makeLegacyLaneRepo({ 'accord/tickets/T-1/plan.md': plan });
     try {
       const r = await run(['brief', 'T-1', '1'], repo);
       expect(r.code).toBe(0);
@@ -496,7 +496,7 @@ describe('brief and review-package edge cases', () => {
   });
 
   it('brief refuses a ticket with no plan, exit 2', async () => {
-    const repo = makeLaneRepo();
+    const repo = makeLegacyLaneRepo();
     try {
       rmSync(join(repo, 'accord', 'tickets', 'T-1', 'plan.md'));
       const r = await run(['brief', 'T-1', '1'], repo);
@@ -508,7 +508,7 @@ describe('brief and review-package edge cases', () => {
   });
 
   it('both refuse a ticket without lane, exit 2', async () => {
-    const repo = makeLaneRepo({ 'accord/tickets/T-2.md': laneTicket('T-2', { lane: '' }) });
+    const repo = makeLegacyLaneRepo({ 'accord/tickets/T-2.md': laneTicket('T-2', { lane: '' }) });
     try {
       for (const argv of [['brief', 'T-2', '1'], ['review-package', 'T-2']]) {
         const r = await run(argv, repo);
@@ -521,7 +521,7 @@ describe('brief and review-package edge cases', () => {
   });
 
   it('review-package on an empty range prints none and exits 0', async () => {
-    const repo = makeLaneRepo();
+    const repo = makeLegacyLaneRepo();
     try {
       const head = commitAll(repo);
       const r = await run(['review-package', 'T-1', '--base', head], repo);
@@ -534,7 +534,7 @@ describe('brief and review-package edge cases', () => {
   });
 
   it('review-package refuses an unrelated base cleanly, exit 2', async () => {
-    const repo = makeLaneRepo();
+    const repo = makeLegacyLaneRepo();
     try {
       commitAll(repo);
       const home = gitRun(repo, 'rev-parse', '--abbrev-ref', 'HEAD').trim();
@@ -556,7 +556,7 @@ describe('accord tests baseline', () => {
   const report = junit({ 'export#writes-csv': 'passed', 'export#escapes-commas': 'passed', 'util#formats-dates': 'passed' });
 
   it('writes the untraced cases once and refuses a second time', async () => {
-    const repo = makeLaneRepo({ [REPORT]: report });
+    const repo = makeLegacyLaneRepo({ [REPORT]: report });
     try {
       const first = await run(['tests', 'baseline'], repo);
       expect(first.code).toBe(0);
@@ -574,7 +574,7 @@ describe('accord tests baseline', () => {
   });
 
   it('refuses a repository with no tests.report, exit 2', async () => {
-    const repo = makeLaneRepo({ 'accord/config.yml': CONFIG.replace(/tests:\n {2}report: .*\n/, '') });
+    const repo = makeLegacyLaneRepo({ 'accord/config.yml': CONFIG.replace(/tests:\n {2}report: .*\n/, '') });
     try {
       const r = await run(['tests', 'baseline'], repo);
       expect(r.code).toBe(2);
@@ -586,7 +586,7 @@ describe('accord tests baseline', () => {
   });
 
   it('refuses when the configured report file is missing, exit 2, writing nothing', async () => {
-    const repo = makeLaneRepo();
+    const repo = makeLegacyLaneRepo();
     try {
       rmSync(join(repo, ...REPORT.split('/')));
       const r = await run(['tests', 'baseline'], repo);
@@ -600,7 +600,7 @@ describe('accord tests baseline', () => {
   });
 
   it('prints a backslashed tests.report with forward slashes (D-51)', async () => {
-    const repo = makeLaneRepo({ 'accord/config.yml': CONFIG.replace('report: ' + REPORT, 'report: reports\\junit.xml') });
+    const repo = makeLegacyLaneRepo({ 'accord/config.yml': CONFIG.replace('report: ' + REPORT, 'report: reports\\junit.xml') });
     try {
       rmSync(join(repo, ...REPORT.split('/')));
       const r = await run(['tests', 'baseline'], repo);
@@ -634,7 +634,7 @@ describe('accord tests baseline', () => {
 
 describe('status, claims, and next', () => {
   it('a branch t/<id> claims the ticket for its tip author, ids with dots and underscores included', async () => {
-    const repo = makeLaneRepo({ 'accord/tickets/T-1.2_a.md': laneTicket('T-1.2_a') });
+    const repo = makeLegacyLaneRepo({ 'accord/tickets/T-1.2_a.md': laneTicket('T-1.2_a') });
     try {
       commitAll(repo);
       gitRun(repo, 'branch', 't/T-1.2_a');
@@ -651,7 +651,7 @@ describe('status, claims, and next', () => {
   });
 
   it('a pushed branch under refs/remotes/<remote>/t/<id> claims the ticket too', async () => {
-    const repo = makeLaneRepo();
+    const repo = makeLegacyLaneRepo();
     try {
       commitAll(repo);
       gitRun(repo, 'update-ref', 'refs/remotes/origin/t/T-1', 'HEAD');
@@ -663,7 +663,7 @@ describe('status, claims, and next', () => {
   });
 
   it('the pushed claim wins over a local branch of the same name with a different tip author', async () => {
-    const repo = makeLaneRepo();
+    const repo = makeLegacyLaneRepo();
     try {
       commitAll(repo);
       gitRun(repo, 'branch', 't/T-1');
@@ -682,7 +682,7 @@ describe('status, claims, and next', () => {
   });
 
   it('a broken claim ref is an environment error, never a silently unclaimed ticket', async () => {
-    const repo = makeLaneRepo();
+    const repo = makeLegacyLaneRepo();
     try {
       commitAll(repo);
       writeFiles(repo, { '.git/refs/heads/t/T-1': '1111111111111111111111111111111111111111\n' });
@@ -715,7 +715,7 @@ describe('status, claims, and next', () => {
   });
 
   it('the status table gains stage, who, and blocked by columns when a lane ticket exists', async () => {
-    const repo = makeLaneRepo();
+    const repo = makeLegacyLaneRepo();
     try {
       const out = (await run(['status'], repo)).out;
       expect(out.split('\n')[0]).toMatch(/stage\s+who\s+blocked by\s+tracker/);
@@ -725,9 +725,9 @@ describe('status, claims, and next', () => {
     }
   });
 
-  // makeLaneRepo always writes a plan, but it is never committed, so the approved ticket sits at stage plan.
+  // makeLegacyLaneRepo always writes a plan, but it is never committed, so the approved ticket sits at stage plan.
   it('next lists an approved, Ready, unclaimed ticket, and nothing once it is claimed', async () => {
-    const repo = makeLaneRepo(discussFiles('T-1'));
+    const repo = makeLegacyLaneRepo(discussFiles('T-1'));
     try {
       await run(['approve', 'T-1'], repo);
       expect((await run(['next'], repo)).out).toBe('no ticket is ready to pick up\n');
@@ -750,7 +750,7 @@ describe('status, claims, and next', () => {
 
 describe('accord anchor', () => {
   it('anchors the ticket the current branch names', async () => {
-    const repo = makeLaneRepo();
+    const repo = makeLegacyLaneRepo();
     try {
       commitAll(repo);
       gitRun(repo, 'checkout', '-q', '-b', 't/T-1');
@@ -763,7 +763,7 @@ describe('accord anchor', () => {
   });
 
   it('prints nothing on a branch that names no ticket', async () => {
-    const repo = makeLaneRepo();
+    const repo = makeLegacyLaneRepo();
     try {
       commitAll(repo);
       const r = await run(['anchor'], repo, CLAUDE_ENV);
@@ -774,7 +774,7 @@ describe('accord anchor', () => {
   });
 
   it('prints nothing on a detached HEAD, exit 0', async () => {
-    const repo = makeLaneRepo();
+    const repo = makeLegacyLaneRepo();
     try {
       commitAll(repo);
       gitRun(repo, 'checkout', '-q', '--detach');
@@ -786,7 +786,7 @@ describe('accord anchor', () => {
   });
 
   it('refuses an explicit id that is not a lane ticket, exit 2', async () => {
-    const repo = makeLaneRepo();
+    const repo = makeLegacyLaneRepo();
     try {
       const r = await run(['anchor', 'NOPE'], repo);
       expect(r.code).toBe(2);
@@ -843,7 +843,7 @@ describe('accord new ticket --lane', () => {
 describe('plan contract checks', () => {
   const planPath = (repo: string) => join(repo, 'accord', 'tickets', 'T-1', 'plan.md');
   const committed = async (plan: string) => {
-    const repo = makeLaneRepo();
+    const repo = makeLegacyLaneRepo();
     await run(['approve', 'T-1'], repo);
     const first = commitAll(repo);
     writeFiles(repo, { 'accord/tickets/T-1/plan.md': plan.replace('abc1234', first) });
@@ -922,7 +922,7 @@ describe('plan contract checks', () => {
   }, 30000);
 
   it('review-package prints (no plan) for a ticket without one', async () => {
-    const repo = makeLaneRepo();
+    const repo = makeLegacyLaneRepo();
     try {
       const base = commitAll(repo);
       rmSync(planPath(repo));
@@ -935,7 +935,7 @@ describe('plan contract checks', () => {
   });
 
   it('review-package lists undeclared files, or (none)', async () => {
-    const repo = makeLaneRepo();
+    const repo = makeLegacyLaneRepo();
     try {
       const base = commitAll(repo);
       writeFiles(repo, { 'accord/tickets/T-1/plan.md': PLAN.replace('abc1234', base) });
@@ -957,7 +957,7 @@ const TAGLESS = laneTicket('T-1', { body: LANE_BODY.replace(' @test:export#write
 const MAPPED_PLAN = PLAN.replace(/verify: export#writes-csv[^\n]*\n/, 'verify: export#writes-csv (@ac-1)\n');
 
 async function atBaseline(extra: Record<string, string>, plan: string): Promise<string> {
-  const repo = makeLaneRepo({ ...discussFiles('T-1'), ...extra });
+  const repo = makeLegacyLaneRepo({ ...discussFiles('T-1'), ...extra });
   await run(['approve', 'T-1'], repo);
   await run(['gate', 'ready', 'T-1'], repo);
   const first = commitAll(repo);
@@ -1017,7 +1017,7 @@ it('ac-4 an unmapped verify id and an unmapped ui scenario need no tag', async (
 
 it('ac-5 task-done never overwrites a different test tag', async () => {
   const ticket = laneTicket('T-1', { body: LANE_BODY.replace('@test:export#writes-csv', '@test:export#old-name') });
-  const repo = makeLaneRepo({ 'accord/tickets/T-1.md': ticket });
+  const repo = makeLegacyLaneRepo({ 'accord/tickets/T-1.md': ticket });
   try {
     commitAll(repo);
     freshen(repo);
@@ -1035,7 +1035,7 @@ it('ac-5 task-done never overwrites a different test tag', async () => {
 it('risk:complex-branching a recorded task with a failed mapped test and a missing tag is refused', async () => {
   const ledgerText = '# Ledger\n\n## Tasks\n- task 1 done abc1234\n';
   const ticket = laneTicket('T-1', { body: LANE_BODY.replace(' @test:export#writes-csv', '') });
-  const repo = makeLaneRepo({
+  const repo = makeLegacyLaneRepo({
     'accord/tickets/T-1.md': ticket,
     'accord/tickets/T-1/ledger.md': ledgerText,
     [REPORT]: junit({ 'export#writes-csv': 'failed', 'export#escapes-commas': 'passed' }),
@@ -1057,7 +1057,7 @@ it('risk:complex-branching a recorded task with a failed mapped test and a missi
 it('risk:complex-branching a re-run on a recorded task fills a missing tag', async () => {
   const ledgerText = '# Ledger\n\n## Tasks\n- task 1 done abc1234\n';
   const ticket = laneTicket('T-1', { body: LANE_BODY.replace(' @test:export#writes-csv', '') });
-  const repo = makeLaneRepo({ 'accord/tickets/T-1.md': ticket, 'accord/tickets/T-1/ledger.md': ledgerText });
+  const repo = makeLegacyLaneRepo({ 'accord/tickets/T-1.md': ticket, 'accord/tickets/T-1/ledger.md': ledgerText });
   try {
     commitAll(repo);
     freshen(repo);
@@ -1073,7 +1073,7 @@ it('risk:complex-branching a re-run on a recorded task fills a missing tag', asy
 }, 30000);
 
 const baselineRepo = () =>
-  makeLaneRepo({ [REPORT]: junit({ 'export#writes-csv': 'passed', 'export#escapes-commas': 'passed', 'util#formats-dates': 'passed' }) });
+  makeLegacyLaneRepo({ [REPORT]: junit({ 'export#writes-csv': 'passed', 'export#escapes-commas': 'passed', 'util#formats-dates': 'passed' }) });
 
 it('ac-5 tests baseline refuses a report older than the last commit', async () => {
   const repo = baselineRepo();
@@ -1104,7 +1104,7 @@ it('risk:complex-branching tests baseline writes from a report newer than the la
 }, 30000);
 
 async function gatePlanWith(verify: string): Promise<{ code: number; out: string }> {
-  const repo = makeLaneRepo();
+  const repo = makeLegacyLaneRepo();
   try {
     await run(['approve', 'T-1'], repo);
     const first = commitAll(repo);
@@ -1153,7 +1153,7 @@ it('ac-3 gate plan fails on a comma inside a verify id', async () => {
 const BRANCHED = CONFIG + 'branch: "feature/{id}"\n';
 
 it('ac-1 anchor finds the active ticket from a branch named by the template', async () => {
-  const repo = makeLaneRepo({ 'accord/config.yml': BRANCHED, 'accord/tickets/ST-AN-2.md': laneTicket('ST-AN-2') });
+  const repo = makeLegacyLaneRepo({ 'accord/config.yml': BRANCHED, 'accord/tickets/ST-AN-2.md': laneTicket('ST-AN-2') });
   try {
     commitAll(repo);
     gitRun(repo, 'checkout', '-q', '-b', 'feature/ST-AN-2');
@@ -1168,7 +1168,7 @@ it('ac-1 anchor finds the active ticket from a branch named by the template', as
 });
 
 it('risk:complex-branching a template on the default branch is in force without the key in the working tree', async () => {
-  const repo = makeLaneRepo({ 'accord/config.yml': BRANCHED, 'accord/tickets/ST-AN-2.md': laneTicket('ST-AN-2') });
+  const repo = makeLegacyLaneRepo({ 'accord/config.yml': BRANCHED, 'accord/tickets/ST-AN-2.md': laneTicket('ST-AN-2') });
   try {
     commitAll(repo);
     gitRun(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
@@ -1187,7 +1187,7 @@ it('risk:complex-branching a template on the default branch is in force without 
 });
 
 it('risk:complex-branching a template on a ref other than the default branch sets nothing', async () => {
-  const repo = makeLaneRepo({ 'accord/config.yml': BRANCHED, 'accord/tickets/ST-AN-2.md': laneTicket('ST-AN-2') });
+  const repo = makeLegacyLaneRepo({ 'accord/config.yml': BRANCHED, 'accord/tickets/ST-AN-2.md': laneTicket('ST-AN-2') });
   try {
     commitAll(repo);
     gitRun(repo, 'update-ref', 'refs/remotes/origin/other', 'HEAD');
@@ -1203,7 +1203,7 @@ it('risk:complex-branching a template on a ref other than the default branch set
 });
 
 it('ac-2 template branches and t branches both count as claims', async () => {
-  const repo = makeLaneRepo({
+  const repo = makeLegacyLaneRepo({
     'accord/config.yml': BRANCHED,
     'accord/tickets/ST-AN-2.md': laneTicket('ST-AN-2'),
     'accord/tickets/ST-AN-3.md': laneTicket('ST-AN-3'),
@@ -1237,7 +1237,7 @@ it('ac-2 template branches and t branches both count as claims', async () => {
 }, 60000);
 
 it('risk:complex-branching among claim refs for one ticket a pushed ref wins and then the newest tip', async () => {
-  const repo = makeLaneRepo({ 'accord/config.yml': BRANCHED, 'accord/tickets/ST-AN-2.md': laneTicket('ST-AN-2') });
+  const repo = makeLegacyLaneRepo({ 'accord/config.yml': BRANCHED, 'accord/tickets/ST-AN-2.md': laneTicket('ST-AN-2') });
   try {
     commitAllAt(repo, OLD);
     gitRun(repo, 'update-ref', 'refs/remotes/origin/t/ST-AN-2', 'HEAD');
@@ -1255,7 +1255,7 @@ it('risk:complex-branching among claim refs for one ticket a pushed ref wins and
 });
 
 it('risk:complex-branching a new claim is named by the default branch template before the working tree one', async () => {
-  const repo = makeLaneRepo({ 'accord/config.yml': CONFIG, 'accord/tickets/ST-AN-4.md': laneTicket('ST-AN-4') });
+  const repo = makeLegacyLaneRepo({ 'accord/config.yml': CONFIG, 'accord/tickets/ST-AN-4.md': laneTicket('ST-AN-4') });
   const branchOf = async () =>
     (JSON.parse((await run(['status', '--json'], repo)).out) as { id: string; branch?: string }[]).find((r) => r.id === 'ST-AN-4')?.branch;
   try {
@@ -1276,7 +1276,7 @@ it('risk:complex-branching a new claim is named by the default branch template b
 }, 60000);
 
 it('ac-3 lint rejects an invalid template and anchor still reads the t branch', async () => {
-  const repo = makeLaneRepo({ 'accord/tickets/ST-AN-2.md': laneTicket('ST-AN-2') });
+  const repo = makeLegacyLaneRepo({ 'accord/tickets/ST-AN-2.md': laneTicket('ST-AN-2') });
   try {
     commitAll(repo);
     gitRun(repo, 'checkout', '-q', '-b', 't/ST-AN-2');
@@ -1300,7 +1300,7 @@ it('ac-3 lint rejects an invalid template and anchor still reads the t branch', 
 }, 60000);
 
 it('ac-4 without the branch key t branches count and template branches do not', async () => {
-  const repo = makeLaneRepo({ 'accord/tickets/ST-AN-2.md': laneTicket('ST-AN-2'), 'accord/tickets/ST-AN-3.md': laneTicket('ST-AN-3') });
+  const repo = makeLegacyLaneRepo({ 'accord/tickets/ST-AN-2.md': laneTicket('ST-AN-2'), 'accord/tickets/ST-AN-3.md': laneTicket('ST-AN-3') });
   try {
     commitAll(repo);
     gitRun(repo, 'update-ref', 'refs/remotes/origin/feature/ST-AN-3', 'HEAD');
@@ -1316,7 +1316,7 @@ it('ac-4 without the branch key t branches count and template branches do not', 
 }, 60000);
 
 it('risk:complex-branching an invalid template names no claim', async () => {
-  const repo = makeLaneRepo({ 'accord/config.yml': CONFIG + 'branch: "{id}"\n', 'accord/tickets/ST-AN-2.md': laneTicket('ST-AN-2') });
+  const repo = makeLegacyLaneRepo({ 'accord/config.yml': CONFIG + 'branch: "{id}"\n', 'accord/tickets/ST-AN-2.md': laneTicket('ST-AN-2') });
   try {
     commitAll(repo);
     gitRun(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
@@ -1332,7 +1332,7 @@ it('risk:complex-branching an invalid template names no claim', async () => {
 }, 60000);
 
 it('ac-4 tests skipped prints every case the report records as skipped with the operating system', async () => {
-  const repo = makeLaneRepo({ [REPORT]: junit({ 'export#writes-csv': 'passed', 'util#b': 'skipped', 'export#escapes-commas': 'skipped' }) });
+  const repo = makeLegacyLaneRepo({ [REPORT]: junit({ 'export#writes-csv': 'passed', 'util#b': 'skipped', 'export#escapes-commas': 'skipped' }) });
   try {
     commitAll(repo);
     freshen(repo);
@@ -1351,7 +1351,7 @@ it('ac-4 tests skipped prints every case the report records as skipped with the 
   } finally {
     cleanup(repo);
   }
-  const bare = makeLaneRepo({ 'accord/config.yml': CONFIG.replace(/tests:\n {2}report: .*\n/, '') });
+  const bare = makeLegacyLaneRepo({ 'accord/config.yml': CONFIG.replace(/tests:\n {2}report: .*\n/, '') });
   try {
     const r = await run(['tests', 'skipped'], bare);
     expect(r.code).toBe(2);
@@ -1362,7 +1362,7 @@ it('ac-4 tests skipped prints every case the report records as skipped with the 
 }, 30000);
 
 it('ac-2 every brief ends with the repository conventions', async () => {
-  const repo = makeLaneRepo();
+  const repo = makeLegacyLaneRepo();
   claimedUnder(repo, '0.12.2'); // a test about the layout before 0.13.0, where the conventions follow the task after a rule line
   const conv = join(repo, 'accord', 'product', 'conventions.md');
   const brief = async () => (await run(['brief', 'T-1', '2'], repo)).out;
@@ -1393,7 +1393,7 @@ it('ac-2 every brief ends with the repository conventions', async () => {
 it('ac-1 the brief prints the task tests.affected command as the only one to run', async () => {
   const plan =
     '---\nbaseline: abc1234\n---\n\n## Task 1: A\ncovers: @ac-1\n\n## Task 2: B\ncovers: @ac-2\nfiles: src/export.ts, src/csv.ts\nverify: test/csv.test.ts#quotes-cells (@ac-2), test/export.test.ts#writes-csv, src/csv.ts#direct\n';
-  const repo = makeLaneRepo({
+  const repo = makeLegacyLaneRepo({
     'accord/config.yml': withTests(['affected: npx vitest related --run {files} --reporter=junit', 'full: npx vitest run --reporter=junit']),
     'accord/tickets/T-1/plan.md': plan,
     'src/csv.ts': 'export const csv = 1;\n',
@@ -1418,7 +1418,7 @@ it('ac-1 the brief prints the task tests.affected command as the only one to run
 });
 
 it('ac-2 without tests.affected the brief prints tests.full and says why', async () => {
-  const repo = makeLaneRepo({ 'accord/config.yml': withTests(['full: npx vitest run --reporter=junit']) });
+  const repo = makeLegacyLaneRepo({ 'accord/config.yml': withTests(['full: npx vitest run --reporter=junit']) });
   claimedUnder(repo, '0.5.1');
   try {
     const r = await run(['brief', 'T-1', '2'], repo);
@@ -1434,7 +1434,7 @@ it('ac-2 without tests.affected the brief prints tests.full and says why', async
 });
 
 it('ac-3 without either command the brief says no test command is configured', async () => {
-  const repo = makeLaneRepo();
+  const repo = makeLegacyLaneRepo();
   claimedUnder(repo, '0.5.1');
   try {
     for (const n of ['1', '2']) {
@@ -1466,7 +1466,7 @@ it('risk:parsing the brief test command quotes odd paths and drops new marks rep
     'verify: export#escapes-commas, tests.test_csv.TestCsv#test_x',
     '',
   ].join('\n');
-  const repo = makeLaneRepo({
+  const repo = makeLegacyLaneRepo({
     'accord/config.yml': withTests(['affected: run {files} -- {files}']),
     'accord/tickets/T-1/plan.md': plan,
     'test/csv.test.ts': '',

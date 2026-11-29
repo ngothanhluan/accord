@@ -4,13 +4,14 @@ import { VERDICTS, workOf } from '../gate/work.js';
 import type { RepoSnapshot, Severity } from '../model/snapshot.js';
 import { capRulesOf } from '../round/next.js';
 
-export interface FindingTally { open: number; fixed: number; deferred: number }
+export interface FindingTally { open: number; fixed: number; deferred: number; dropped?: number }
 export interface ReviewRoundSummary {
   n: number; // the round's 1-based place in its cycle
   findings: Record<Severity, FindingTally>;
   final?: true;
   added?: true;
   security?: 'ran' | 'none';
+  lenses?: Record<string, FindingTally>;
 }
 export interface ReviewSummary {
   cycle: number; // the number of cycles; a return from verify opens the next one

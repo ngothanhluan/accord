@@ -1,6 +1,6 @@
 ---
 baseline: 800e826900e749e94f17933c4f8617de3e0384c0
-plan_hash: "fnv1a64:11bae05b4c904d14"
+plan_hash: "fnv1a64:5202570717568cd8"
 ---
 
 Review mode `outcome`: one branch, no slices (about 60 lines of code and 250 of tests, under `review.slice_lines`).
@@ -149,19 +149,26 @@ not exist at the baseline.
 
 Test written first, failing before this task's code:
 `risk:complex-branching show json on the default branch takes the team review cap from the claimed branch tip`.
-Two sandboxes, both `reviewed('0.23.2', ...)` with `main` then moved to the running release as the preamble says:
+Three sandboxes, each `reviewed('0.23.2', ...)` with `main` then moved to the running release as the preamble says:
 - `main` commits `strictness.rounds.review: "4"`, `t/T-1` sets none: on `main`, `show T-1 --json` prints
   `review.cap` 5 (today 4); on `t/T-1`, `accord round T-1` enforces 5.
 - `t/T-1` commits `strictness.rounds.review: "4"` (a commit on `t/T-1` before the switch to `main`), `main` sets
   none: on `main`, `show T-1 --json` prints 4 (today 5); on `t/T-1`, `accord round T-1` enforces 4.
+- as the second, but the `t/T-1` commit also adds the top-level key `future_key: "x"`, which this CLI's schema
+  refuses: on `main`, `show T-1 --json` still prints 4. This sandbox runs no `accord round` on `t/T-1`, whose
+  config this CLI refuses.
 
 ```interfaces
 packages/cli/src/load/claim-facts.ts
   withClaimPins(root, snapshot, id, tip), when the stored fact comes from the read at tip:
     returns { ...snapshot, claimPins: { ...snapshot.claimPins, [id]: fact }, config }
     config is snapshot.config with strictness.rounds.review set to the value of <tip>:accord/config.yml as
-    loadConfig('accord/config.yml', text) reads it (packages/core/src/load/config.ts:9-16), or with that key
-    removed when the tip's config sets none or loadConfig gives no config; no other key of config changes
+    getConfigValue(text, ['strictness', 'rounds', 'review']) of @accord-dev/accord-core reads it, raw and
+    without the schema (packages/core/src/scaffold/configEdit.ts:288-294), when that value is a string; with
+    that key removed when it gives undefined or a value that is not a string; never loadConfig, which gives no
+    config when the tip's config holds a key this CLI's schema refuses (packages/core/src/load/config.ts:13-15);
+    resolveStrictness reads a string outside 1 to 99 as unset (packages/core/src/config/strictness.ts:37,51), so
+    the raw value adds no unchecked input; no other key of config changes
     <tip>:accord/config.yml rides in the same cat-file batch as the claim's blobs (claim-facts.ts:69-71): no
     more git processes
     that blob missing at tip: the fact is { error } (as claim-facts.ts:72 does for the claim commit's config) and

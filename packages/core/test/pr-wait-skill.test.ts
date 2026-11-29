@@ -158,3 +158,17 @@ it('risk:resource the skill says the command cuts its limit before the host stop
   }
   expect(bad).toEqual([]);
 });
+
+// Phase 10 plan 26 (10-ac-16, D-14): the finish report names who removes the worktree once and leaves the session-start sweep to worktree.md; a failure after verify never goes to a fix outside accord-debug
+it('risk:regression finish.md says who removes the worktree once and failure.md keeps every fix inside accord-debug (10-ac-16, D-14, T-10-60)', () => {
+  const bad: string[] = [];
+  for (const f of rendered('finish.md')) {
+    if (f.text.includes('the next session start, resume or /clear')) bad.push(f.label + ' restates the session-start sweep that worktree.md holds');
+    if (!f.text.includes("Never remove the ticket's worktree or branches by hand: `./pr-wait.md` cleans them after the merge, and otherwise the next session removes them.")) bad.push(f.label + ' does not say who removes the worktree');
+  }
+  for (const f of rendered('failure.md')) {
+    for (const p of lacks(f.text, ['never dispatch a fix outside `accord-debug`', 'no executor, no edit, and no Ruling in place of a root cause'])) bad.push(f.label + ' lacks: ' + p);
+  }
+  expect(rendered('failure.md').length).toBeGreaterThan(0);
+  expect(bad).toEqual([]);
+});

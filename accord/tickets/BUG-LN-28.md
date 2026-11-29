@@ -14,6 +14,7 @@ ui: false
 # Written by `gate ready`; never edit by hand.
 # ac_hash:
 ruleset: "0.24.0"
+ac_hash: "fnv1a64:99c67cbd02d9b975"
 ---
 
 ## Understood

@@ -156,13 +156,12 @@ it('risk:security accord-review-pr judges each de-duplicated finding before the 
     for (const phrase of [
       '`./judge.md`',
       'No test is run, and each judge is told so',
-      'A finding needs a file and line: one with none is marked needs a manual check, never shown as holding, whatever the verdict',
-      'With no test run, a bug finding never holds: one its file and line show false is dropped, any other is marked needs a manual check',
-      'is dropped, and its reason is shown',
-      'needs a manual check',
+      'route each verdict as the `In /accord-review-pr` section of `./judge.md` says',
       'When every reviewer answered `No findings`, dispatch no judge',
     ]) expect(judge, copy.path + ': ' + phrase).toContain(phrase);
-    expect(judge.indexOf('A finding needs a file and line')).toBeLessThan(judge.indexOf('With no test run'));
+    // plan 10-27 (10-ac-16): the finding rules (a finding needs a file and line, a bug finding never holds with no test run, a dropped finding keeps its reason) live once, in judge.md, which
+    // judge.test.ts pins above (the review-pr section of its reference), and the rendered copy sits beside this skill
+    expect(judge).not.toContain('A finding needs a file and line');
     expect(judge).not.toContain('quotes the description');
     // step 7 merges nothing a second time
     expect(findings, copy.path).not.toContain('de-duplicat');

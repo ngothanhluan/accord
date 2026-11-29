@@ -1443,6 +1443,38 @@
       "where": "packages/core/agents/reviewer.md",
       "text": "You report what you find and never fix it. You never dispatch another agent.",
       "plan": "10-25"
+    },
+    {
+      "file": "packages/core/agents/foreign-reviewer.md",
+      "rule": "- Read only the two files you were given and the files of the working tree, and no other file outside it. The working tree need not be the change's head: the change is what the package shows, and a finding that rests on code the package does not show says so.",
+      "cover": "rule",
+      "where": "packages/core/agents/foreign-reviewer.md",
+      "text": "Read only the two files you were given and files inside the working tree",
+      "plan": "10-27"
+    },
+    {
+      "file": "packages/core/skills/review-pr/SKILL.md",
+      "rule": "accord's own review stage, step 4 below, and none of its fix rounds, and its reviewer is `accord-foreign-reviewer`, which can only read: it has no tool that runs a command, writes a file or dispatches an agent. This review edits no file, commits nothing, dispatches no executor and runs no fix round, and it records nothing of its own. Read `./ask.md` before any question to the owner.",
+      "cover": "rule",
+      "where": "packages/core/skills/review-pr/SKILL.md",
+      "text": "and its reviewer is `accord-foreign-reviewer`, which can only read. This review edits no file, commits nothing, dispatches no executor and runs no fix round",
+      "plan": "10-27"
+    },
+    {
+      "file": "packages/core/skills/review-pr/SKILL.md",
+      "rule": "6. **Judge.** First merge repeated findings into one item, in the reviewers' words; the list of items is complete before any judge starts. Before the owner sees any finding, dispatch a fresh `accord-judge` for each de-duplicated finding, all at once, as `./judge.md` says, given the finding written verbatim to a file outside the working tree, the description file and the package the finding rests on. When every reviewer answered `No findings`, dispatch no judge. No test is run, and each judge is told so: the code under review is not trusted to run. A finding needs a file and line: one with none is marked needs a manual check, never shown as holding, whatever the verdict. With no test run, a bug finding never holds: one its file and line show false is dropped, any other is marked needs a manual check. One the judge says does not hold is dropped, and its reason is shown; one reading cannot settle is marked needs a manual check.",
+      "cover": "rule",
+      "where": "packages/core/skills/shared/judge.md",
+      "text": "A finding with no file and line is marked needs a manual check, whatever the verdict: it is never shown as holding, and never dropped for lacking a file.",
+      "plan": "10-27"
+    },
+    {
+      "file": "packages/core/skills/review-pr/pr-source.md",
+      "rule": "6. **Another repository.** For `repository: other`, tell the owner that the pull request belongs to another repository, so none of this repository's conventions are given and it is judged against its own stated purpose only. Say it as a statement and carry on.",
+      "cover": "rule",
+      "where": "packages/core/skills/review-pr/pr-source.md",
+      "text": "so none of this repository's conventions are given and it is judged against its own stated purpose only",
+      "plan": "10-27"
     }
   ],
   "legacy": [

@@ -195,3 +195,16 @@ it('risk:regression the verify report lists the warn lines of accord round and t
   }
   expect(bad).toEqual([]);
 });
+
+// Phase 10 plan 25 (10-ac-22, 999.60, D-14): review-lenses.md records a lens's reply with the call, which writes each finding's lens mark and the round's Lens line.
+it('risk:regression review-lenses.md records each lens reply with accord record round --lens and says each finding carries its lens (10-ac-22, 999.60, D-14)', () => {
+  const bad: string[] = [];
+  for (const f of rendered('review-lenses.md')) {
+    for (const p of lacks(f.text, ['`accord record round <id> <reply file> --lens <name> --append`', 'so each finding carries the lens it came from'])) bad.push(f.label + ' lacks: ' + p);
+    if (f.text.includes('write the line `Lens: <name> ran`')) bad.push(f.label + ' still has the session type the Lens line');
+  }
+  for (const f of rendered('review-record.md')) {
+    for (const p of lacks(f.text, ['`accord record round <id> <reply file> --lens <name>` writes it', 'so each finding carries the lens it came from'])) bad.push(f.label + ' lacks: ' + p);
+  }
+  expect(bad).toEqual([]);
+});

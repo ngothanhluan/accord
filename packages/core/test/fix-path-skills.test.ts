@@ -127,3 +127,31 @@ it('risk:regression no skill tells the session to write a brief by hand (8.5-ac-
   }
   expect(bad).toEqual([]);
 });
+
+// Phase 10 plan 25 (10-ac-22, 999.60, D-14): the review record names the call for each round, answer and verdict, says when `--head` is needed and that `--lens` writes each finding's lens, and teaches no record grammar the verbs now write.
+it('risk:regression the review record names accord record for each round, answer and verdict, the --head rule and the lens mark, and states no record grammar by hand (10-ac-22, 999.60, D-14)', () => {
+  const bad: string[] = [];
+  for (const dir of skillDirs(config)) {
+    const path = stagePath('review', 'record', dir);
+    const record = everyFile.get(path) ?? '';
+    if (record === '') {
+      bad.push(path + ' is missing');
+      continue;
+    }
+    for (const p of [
+      '`accord record round`',
+      '`accord record mark`',
+      '`accord record verdict`',
+      '`--head <sha>` names the `Head: <sha>` the package printed',
+      'a commit that only marks a finding came after the package',
+      'so each finding carries the lens it came from',
+    ]) {
+      if (!record.includes(p)) bad.push(`${path} lacks: ${p}`);
+    }
+    for (const gone of ['Its first line is `Round record: 2`', 'A finding line starts with its severity word', 'Each finding carries its severity', 'the grammar below is what those verbs write']) {
+      if (record.includes(gone)) bad.push(`${path} still holds the grammar: ${gone}`);
+    }
+    if (record.includes('```')) bad.push(`${path} still holds a fenced grammar block`);
+  }
+  expect(bad).toEqual([]);
+});

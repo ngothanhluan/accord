@@ -664,3 +664,15 @@ it('risk:regression the debugger takes the state file path outside a ticket and 
   for (const p of AGENT_REQUIRED.debugger) if (!text.includes(p)) bad.push('lacks: ' + p);
   expect(bad).toEqual([]);
 });
+
+// Phase 10 plan 25 (10-ac-16, D-14; audit C #8, #9): the reviewer decides whether the work meets the ticket, its reply template has no `violates:` line (`rests on:` already holds the quote), and release A's reach filter stays.
+it('risk:regression the reviewer template asks for no violates line and keeps the reach filter and the no caller found rule (10-ac-16, D-14)', () => {
+  const bad: string[] = [];
+  for (const role of ['reviewer', 'final-reviewer']) {
+    const text = (agentTargets(config()).find((f) => f.path === `.claude/agents/accord-${role}.md`)?.text ?? '').replace(/\s+/g, ' ');
+    if (text === '') bad.push(role + ' is not rendered');
+    if (/^\s*violates:/m.test(agentTargets(config()).find((f) => f.path === `.claude/agents/accord-${role}.md`)?.text ?? '')) bad.push(role + ' still has a violates: line');
+    for (const p of ['You decide whether the built work meets the ticket', '`no caller found`', 'Report no Must or Should that none of the three reaches']) if (!text.includes(p)) bad.push(role + ' lacks: ' + p);
+  }
+  expect(bad).toEqual([]);
+});

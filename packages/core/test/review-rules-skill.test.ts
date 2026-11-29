@@ -264,7 +264,7 @@ it('risk:regression lane S saves and pushes the scout report with accord scout c
   expect(
     eachLaneS((text) =>
       lacks(text, [
-        'Save the scout\'s checked reply with `accord scout check "<file>" --ticket <id> --save --into "<path>"`, which copies, commits and pushes it, in place of the copy, add, commit and push `./scout.md` step 4 describes.',
+        'Save the scout\'s checked reply with `accord scout check "<file>" --ticket <id> --save --into "<path>"`, which copies, commits and pushes it, as `./scout.md` step 4 says.',
       ]),
     ),
   ).toEqual([]);

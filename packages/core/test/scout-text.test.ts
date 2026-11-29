@@ -83,7 +83,9 @@ it('risk:complex-branching the approach and build stages send an approve refusal
       'When `accord approve <id>` exits 1 naming `scout.md`',
       "the owner's yes still holds",
       'as of the commit that last changed it, or on the working tree while the file has uncommitted changes',
-      "then `accord worktree push <id>`, all before the owner's yes",
+      "save it as step 4 says, all before the owner's yes",
+      'accord scout check "<file>" --ticket <id> --save',
+      "pushed with `accord worktree push <id>` before the owner's yes",
     ]) {
       expect(scoutMd, besidePath(name, 'scout.md')).toContain(phrase);
     }

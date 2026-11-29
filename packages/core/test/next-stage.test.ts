@@ -1,11 +1,7 @@
-// Phase 10 plan 12 (10-ac-2r, D-13 shrinking D-08): a skill source names no next stage file itself; `accord anchor` prints the file on its `Stage file:` line, so no skill can drift from it.
-// STILL_TO_CONVERT is the shrinking list of files that still do; each later plan removes its files (build.md and build-no-plan.md in plan 15; intent.md left it in plan 13 and review.md in plan 14), and the test fails
-// when a listed file no longer names one, so an emptied entry cannot be left behind.
+// Phase 10 plan 12 and plan 15 (10-ac-2r, D-13 shrinking D-08): no skill source names a next stage file itself; `accord anchor` prints the file on its `Stage file:` line, so no skill can drift from it.
+// Plan 15 removed the last exception: every skill source is scanned, the test fails naming the file and the line of each line that names a next stage, and there is no list of files left to convert.
 import { describe, expect, it } from 'vitest';
 import { skills } from '../src/index.js';
-
-/** The skill sources that still name a next stage file themselves, as keys of `skills`. Plan 15 empties it. */
-export const STILL_TO_CONVERT: readonly string[] = ['accord/build.md', 'accord/build-no-plan.md'];
 
 const STAGES = 'intent|approach|plan|build|review|verify|lane-s|lane-r';
 /** A line that names the next stage's file: `next:`, `Next:` or `names next,` followed by `./<stage>.md` in backticks, or a "go to `accord-<stage>`" line. */
@@ -19,23 +15,17 @@ export function nextStageLines(text: string): { line: number; text: string }[] {
     .filter((l) => NAMES_NEXT.test(l.text));
 }
 
+/** One message per line of a skill source that names a next stage file: the file, the line and the line itself. */
+export function offencesOf(sources: readonly { path: string; text: string }[]): string[] {
+  return sources.flatMap((s) => nextStageLines(s.text).map((l) => `${s.path}:${l.line}: names a next stage file; end on the anchor's Stage file: line instead: ${l.text.trim()}`));
+}
+
 describe('no skill names a next stage file itself (10-ac-2r, D-13)', () => {
   const sources = Object.entries(skills).map(([key, text]) => ({ key, path: `packages/core/skills/${key}`, text }));
 
-  it('risk:regression a skill source outside the list of files still to convert names no next stage file (10-ac-2r, D-13)', () => {
+  it('risk:regression no skill source names a next stage file, with no exception left (10-ac-2r, D-13)', () => {
     expect(sources.length, 'the skill sources are loaded').toBeGreaterThan(20);
-    const offences = sources
-      .filter((s) => !STILL_TO_CONVERT.includes(s.key))
-      .flatMap((s) => nextStageLines(s.text).map((l) => `${s.path}:${l.line}: names a next stage file; end on the anchor's Stage file: line instead: ${l.text.trim()}`));
-    expect(offences).toEqual([]);
-  });
-
-  it('risk:regression a file on the list of files still to convert still names a next stage file (10-ac-2r, D-13)', () => {
-    for (const key of STILL_TO_CONVERT) {
-      const source = sources.find((s) => s.key === key);
-      expect(source, `${key} is a skill source`).toBeDefined();
-      expect(nextStageLines(source?.text ?? '').length, `packages/core/skills/${key} no longer names a next stage file: remove it from STILL_TO_CONVERT`).toBeGreaterThan(0);
-    }
+    expect(offencesOf(sources)).toEqual([]);
   });
 
   it('risk:regression the scan names the file and the line, finds the old approach.md step 6 and each form it forbids, and passes the anchor line (10-ac-2r, D-13)', () => {
@@ -58,5 +48,20 @@ describe('no skill names a next stage file itself (10-ac-2r, D-13)', () => {
     const restored = approach.replace(/\n6\. [^\n]*(?:\n {3}[^\n]*)*/, '\n6. Next: `./plan.md`, only once `accord gate ready <id>` passes. While it\n   fails, stop.');
     expect(restored).not.toBe(approach);
     expect(nextStageLines(restored).map((l) => l.text)).toEqual(['6. Next: `./plan.md`, only once `accord gate ready <id>` passes. While it']);
+  });
+
+  it('risk:regression a copy of build.md or build-no-plan.md with its old last step restored fails the scan, naming the file and the line (10-ac-2r, D-13)', () => {
+    const restore = (key: string, step: RegExp, old: string): { path: string; text: string }[] => {
+      const text = (skills as Record<string, string>)[key] ?? '';
+      const restored = text.replace(step, old);
+      expect(restored, `${key} has the last step the test replaces`).not.toBe(text);
+      return [{ path: `packages/core/skills/${key}`, text: restored }];
+    };
+    const build = restore('accord/build.md', /\n8\. [^\n]*(?:\n {3}[^\n]*)*/, '\n8. When every task has a ledger line, next: `./review.md`.');
+    const noPlan = restore('accord/build-no-plan.md', /\n6\. [^\n]*(?:\n {3}[^\n]*)*/, '\n6. Next: `./review.md`.');
+    const buildAt = (build[0].text.split('\n').findIndex((l) => l.startsWith('8. When every task has a ledger line, next:')) + 1).toString();
+    const noPlanAt = (noPlan[0].text.split('\n').findIndex((l) => l.startsWith('6. Next:')) + 1).toString();
+    expect(offencesOf(build)).toEqual([`packages/core/skills/accord/build.md:${buildAt}: names a next stage file; end on the anchor's Stage file: line instead: 8. When every task has a ledger line, next: \`./review.md\`.`]);
+    expect(offencesOf(noPlan)).toEqual([`packages/core/skills/accord/build-no-plan.md:${noPlanAt}: names a next stage file; end on the anchor's Stage file: line instead: 6. Next: \`./review.md\`.`]);
   });
 });

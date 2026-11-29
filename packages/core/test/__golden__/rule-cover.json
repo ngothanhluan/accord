@@ -308,6 +308,48 @@
       "cover": "rule",
       "where": "packages/core/skills/accord/verify.md",
       "text": "Start `accord ci <id>` as `./verify-ci.md` says"
+    },
+    {
+      "file": "packages/core/skills/accord/build-no-plan.md",
+      "rule": "1. Run `accord brief <id> 1 --out brief-1.md`, which writes the brief into the git-ignored `.accord-reports/<id>/` folder, so it is never committed, and dispatch one fresh `accord-executor` with the path its `file:` line prints, only. Never pass chat history. The brief holds the whole ticket.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/build-no-plan.md",
+      "text": "dispatch one fresh executor, the agent its brief's `agent:` line names, with the path its `file:` line prints, only. Never pass chat history."
+    },
+    {
+      "file": "packages/core/skills/accord/build-waves.md",
+      "rule": "3. **Dispatch.** Dispatch a fresh `accord-executor` for each task of the batch, with the path its `file:` line prints, only: the brief carries the rule to work only in its `Work dir:` and the report its `Report file:` asks for. Dispatch them in one message where your tool runs subagents in parallel, else one after another; either way they write the same records. Never pass chat history.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/build-waves.md",
+      "text": "Dispatch a fresh executor for each task of the batch, the agent its brief's `agent:` line names as step 2 of `./build.md` says,"
+    },
+    {
+      "file": "packages/core/skills/accord/build-waves.md",
+      "rule": "5. **Conflict.** A merge that prints `conflict:` leaves its rebase stopped in the folder that line names. When every line under it is `generated:`, the merge prints `regenerate:` with the command for `build.regenerate`, once the owner allowed it with `accord trust`: run exactly that command in that folder, run `git -C <that folder> add -- <each path>`, and run the merge again; never run `build.regenerate` from `accord/config.yml` yourself. Otherwise (no `regenerate:` line, or a `hand-written:` line), dispatch a fresh `accord-executor` with the brief plus the conflict lines, to resolve the conflict markers of those paths in that folder and stage them with `git add` only: that one dispatch makes no commit and runs no `git rebase` command, since the merge continues the stopped rebase; then run the merge again; show the owner a `regenerate refused:` line in your next message, without waiting. Either way the test command after `merged:` re-runs the task's tests, and you never stop for the owner over a conflict.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/build-waves.md",
+      "text": "dispatch a fresh executor, the agent its brief's `agent:` line names, with the brief plus the conflict lines"
+    },
+    {
+      "file": "packages/core/skills/accord/build-waves.md",
+      "rule": "7. **Permission.** `BLOCKED: permission <path>` from a task worktree means your tool refused a write there. After the wave's other tasks are recorded, take each such task in task order: run `accord worktree task merge <id> <n>` first, which brings every commit its executor made there into this branch (with none, this branch does not move; a conflict takes step 5's route), then `accord worktree task clean <id> <n>`, then `accord brief <id> <n> --out brief-<n>.md` again. No task worktree is left, so its `Work dir:` and `Report file:` are this worktree's. Dispatch a fresh `accord-executor` with it plus the blocked report, one at a time, and record the task as step 3 of `./build.md` says. Keep that order; the clean never comes before the merge, because clean refuses a branch holding commits this branch lacks, and a brief run before it names the same folder. When that merge or clean still refuses (tracked changes left there, or a conflict whose executor is refused there too), handle the task as step 4 of `./build.md` says: ask the owner to allow writes in that folder, never to resolve the conflict, with nothing removed. A `BLOCKED: permission` from a brief whose `Work dir:` is this worktree, or that has no `Work dir:` line (a ticket claimed before 0.6.0, built here as before), has no other folder to go to: handle it as step 4 of `./build.md` says.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/build-waves.md",
+      "text": "Dispatch a fresh executor, the agent its brief's `agent:` line names, with it plus the blocked report"
+    },
+    {
+      "file": "packages/core/skills/accord/build.md",
+      "rule": "- It refuses because no test report is loaded or the `tests.report` file was written before the last commit: the `tests.affected` command does not write that file. Tell the owner; do not loop.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/build.md",
+      "text": "the `tests.report` file was written before the last commit: run the test command its brief printed, else the test files the executor reported"
+    },
+    {
+      "file": "packages/core/skills/shared/scout.md",
+      "rule": "4. **Save.** A checked report is copied to `accord/tickets/<id>/scout.md` only while that file does not exist: the reply to another question never replaces a saved report or its `## New files`. For a new request in lane S or M, after `accord new ticket` and before you follow the `enter:` or `stop:` line it printed, copy the checked file to `<path>/accord/tickets/<id>/scout.md`, run `git -C \"<path>\" add -- accord/tickets/<id>/scout.md`, then `git -C \"<path>\" commit -m \"<subject>\" -- accord/tickets/<id>/scout.md` (`<subject>` is the line `accord subject scout <id>` prints) and `git -C \"<path>\" push -u origin <branch>`. At intent step 2, when `accord/tickets/<id>/scout.md` does not exist, copy the checked reply there, add and commit it the same way and run `accord worktree push <id>`; when it exists, use the checked reply for your questions and leave `scout.md` as it is.",
+      "cover": "rule",
+      "where": "packages/core/skills/shared/scout.md",
+      "text": "Save a checked report with `accord scout check \"<file>\" --ticket <id> --save`"
     }
   ]
 }

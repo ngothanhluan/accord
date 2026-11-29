@@ -364,14 +364,15 @@ function earlierClaim(claimed: RepoSnapshot, id: string, t: Target, a: MarkAnswe
   const reviewEnd = 'fix the finding, defer it with its failing case, or put it to the owner';
   const judgeEnd = 'its review asks no judge verdict: send the finding to its fix';
   if (!t.review) {
-    if (a.answer === 'does-not-hold' && claimPinBefore(claimed, id, DOES_NOT_HOLD_FROM)) return refuse('does-not-hold', DOES_NOT_HOLD_FROM, planEnd);
-    if (a.answer === 'accepted-risk' && claimPinBefore(claimed, id, ACCEPTED_RISK_FROM)) return refuse('accepted-risk', ACCEPTED_RISK_FROM, planEnd);
+    if (a.answer === 'does-not-hold' && claimPinBefore(claimed, id, DOES_NOT_HOLD_FROM)) return refuse(`does-not-hold is read from accord ${DOES_NOT_HOLD_FROM}`, planEnd);
+    if (a.answer === 'accepted-risk' && claimPinBefore(claimed, id, ACCEPTED_RISK_FROM)) return refuse(`accepted-risk is read from accord ${ACCEPTED_RISK_FROM}`, planEnd);
     return undefined;
   }
-  if (a.answer === 'accepted-risk' && claimPinBefore(claimed, id, ACCEPTED_RISK_FROM)) return refuse('accepted-risk', ACCEPTED_RISK_FROM, reviewEnd);
-  if (a.answer === 'ambiguous' && claimPinBefore(claimed, id, AMBIGUOUS_FROM)) return refuse('ambiguous', AMBIGUOUS_FROM, reviewEnd);
+  if (a.answer === 'accepted-risk' && claimPinBefore(claimed, id, ACCEPTED_RISK_FROM)) return refuse(`accepted-risk is read from accord ${ACCEPTED_RISK_FROM}`, reviewEnd);
+  if (a.answer === 'ambiguous' && claimPinBefore(claimed, id, AMBIGUOUS_FROM)) return refuse(`ambiguous is read from accord ${AMBIGUOUS_FROM}`, reviewEnd);
   if ((a.answer === 'judge' || a.answer === 'judge-drop' || a.answer === 'owner') && claimPinBefore(claimed, id, JUDGE_FROM)) {
-    return refuse(a.answer === 'judge' ? `judge ${a.verdict}` : a.answer === 'judge-drop' ? 'judge drop' : 'owner', JUDGE_FROM, judgeEnd);
+    const name = a.answer === 'judge' ? `judge ${a.verdict}` : a.answer === 'judge-drop' ? 'judge drop' : 'owner';
+    return refuse(`${name} is read from accord ${JUDGE_FROM}`, judgeEnd);
   }
   return undefined;
 }

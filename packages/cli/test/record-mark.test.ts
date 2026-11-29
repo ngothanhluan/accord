@@ -278,7 +278,7 @@ it('risk:parsing usage errors exit 2 and write nothing: an unknown answer, a ref
   }
 }, 120_000);
 
-it('risk:concurrency a run that finds the lock of the record held refuses, names the lock and leaves the record as it was (T-10-23, 10-ac-22)', async () => {
+it('risk:concurrency a mark that finds the lock of the record held refuses, names the lock and leaves the record as it was (T-10-23, 10-ac-22)', async () => {
   const repo = reviewed('0.24.0', [{ lines: [should(1)] }], { unjudged: true });
   try {
     const before = text(repo, REVIEW);

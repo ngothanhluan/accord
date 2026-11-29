@@ -18,7 +18,7 @@ const OLD_REASON =
   'round 3 of cycle 1, finding 1: from round 3 a Should needs a ticket line it rests on (rests on: ac-<n>, D-<nn>, Veto "<quote>" or Intent "<quote>", a line the ticket holds, a quote of at least three words) or test: or command:; otherwise it is a Nice';
 const DEFERRED_ENDING = 'otherwise write it deferred and add under ## Deferred in the ledger: - review <round>.<n>[ cycle <k>]: <finding> — failing case: <case>';
 
-it('risk:regression NO_NICE_FROM is 0.24.0, the release that stops recording Nice findings (10-ac-20, D-14)', () => {
+it('risk:regression the grounds reason reads NO_NICE_FROM as 0.24.0, the release that stops recording Nice findings (10-ac-20, D-14)', () => {
   expect(NO_NICE_FROM).toBe('0.24.0');
 });
 

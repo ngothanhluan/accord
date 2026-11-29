@@ -203,3 +203,69 @@ it('risk:regression review writes its rounds and verdict with accord record and 
     ]),
   ).toEqual([]);
 });
+
+const eachLaneS = (check: (text: string, path: string) => string[]): string[] => eachFile((dir) => `${dir}/accord/lane-s.md`, check);
+const LANE_S_STEP4 = (text: string): string => text.slice(text.indexOf('4. **Review rounds.**'), text.indexOf('5. **Verdict.**'));
+
+it('risk:regression review-record writes each round, answer and verdict with accord record and names the owner answer and the verdict by its call (10-ac-22, D-14)', () => {
+  expect(
+    eachRecord((text) =>
+      lacks(text, [
+        'Each round, answer and verdict is written with `accord record round`, `accord record mark` or `accord record verdict`, then committed; the grammar below is what those verbs write and what `accord round` reads.',
+        'accepting the open findings: `accord record verdict <id> accepted-by-owner "<the owner\'s sentence>"`, which writes the last line `verdict: accepted-by-owner "<the owner\'s sentence>"`;',
+        'The single last line of the file is the verdict, written with `accord record verdict <id> converged|accepted-by-owner "<the owner\'s sentence>"`:',
+        // the grammar paragraphs and their older-ticket sentences stay (release B cuts them only where the CLI prints the old rule)
+        'A ticket claimed before 0.6.0 and a version 1 record keep their rules.',
+        'A ticket claimed before 0.23.0 keeps its earlier rules.',
+      ]),
+    ),
+  ).toEqual([]);
+});
+
+it('risk:regression lane S writes its review rounds with accord record, keeps each reply under .accord-reports and keeps its independent review (10-ac-22, 10-ac-20, D-14)', () => {
+  expect(
+    eachLaneS((text) =>
+      lacks(LANE_S_STEP4(text), [
+        'Keep its reply as `.accord-reports/<id>/review-<n>-both.md` (git-ignored) and write the round from it with `accord record round <id> <that file>` (the security reviewer\'s reply after it, with `--append`)',
+        'each `Confirmed wording-only: <path>` line it reports',
+        'Record each fix with `accord record mark <id> <r>.<n> fixed <sha> --checked "<path>[:<line>], …"`',
+        '`accord record mark <id> <r>.<n> addressed <path>:<line>` or `not-addressed <path>:<line>`',
+        'dispatches one fresh `accord-reviewer`, lens `both`',
+        'There is no final reviewer and no model tier-up.',
+      ]),
+    ),
+  ).toEqual([]);
+});
+
+it('risk:regression lane S sends no Nice to the ledger from ruleset 0.24.0 and a ticket with an earlier ruleset writes its Nice as before (10-ac-20, D-14)', () => {
+  expect(
+    eachLaneS((text) =>
+      lacks(LANE_S_STEP4(text), [
+        'From ruleset 0.24.0 it writes no Nice; a ticket with an earlier `ruleset:` line, or none, has each Nice it reports written as a `Nice <n>` finding `deferred`, as before.',
+        'Must|Should <n>: <finding> — <path>[:<line>] | none — open',
+      ]),
+    ),
+  ).toEqual([]);
+});
+
+it('risk:regression lane S writes its verdict and the owner answer with accord record verdict (10-ac-22, D-14)', () => {
+  expect(
+    eachLaneS((text) => [
+      ...lacks(text, [
+        '`accord record verdict <id> converged`',
+        '`accord record verdict <id> accepted-by-owner "<the owner\'s words>"`',
+      ]),
+      ...(LANE_S_STEP4(text).includes('write the owner\'s answer as the last line') ? ['step 4 still has the owner answer typed by hand'] : []),
+    ]),
+  ).toEqual([]);
+});
+
+it('risk:regression lane S saves and pushes the scout report with accord scout check --save (10-ac-25, D-14)', () => {
+  expect(
+    eachLaneS((text) =>
+      lacks(text, [
+        'Save the scout\'s checked reply with `accord scout check "<file>" --ticket <id> --save --into "<path>"`, which copies, commits and pushes it, in place of the copy, add, commit and push `./scout.md` step 4 describes.',
+      ]),
+    ),
+  ).toEqual([]);
+});

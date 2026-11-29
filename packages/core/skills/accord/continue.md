@@ -2,14 +2,9 @@
 kind: reference
 ---
 
-`/accord continue <id>` resumes one ticket, and `/accord` follows this file with that id on that typed form.
+`/accord continue <id>` resumes one ticket, and `/accord` follows this file with that id on that typed form. Continue on a ticket nobody has claimed says so, offers in plain words to pick it up, with no command for the owner to type, and never claims it before the owner's yes; on that yes it follows `./pickup.md` with that id. Done when the ticket's own stage file runs at the step the anchor names.
 
-Continue applies only when the whole text after it is exactly one
-ticket id, the id of a ticket in `accord/tickets/`, an id that
-`accord status --json` lists with a `branch`, or a ticket
-`accord worktree open <id> --continue` finds; any other text follows `./route.md` with the whole text. Continue on a ticket nobody has claimed
-says so, offers in plain words to pick it up, with no command for the owner to type, and never claims it
-before the owner's yes; on that yes it follows `./pickup.md` with that id.
+Read before you start: `./worktree.md`, then the file the anchor's `Stage file:` line names.
 
 ## Steps
 
@@ -27,8 +22,4 @@ before the owner's yes; on that yes it follows `./pickup.md` with that id.
 
 ## Rules
 
-- Anything touching intent, a veto, an acceptance criterion, or a public
-  interface stops the run and asks the owner. Every other decision on a
-  ticket is a Ruling in `accord/tickets/<id>/ledger.md` under `## Rulings`.
-  Read `./ask.md` before any question to the owner.
-- A failure reported in a ticket that has reached verify follows `./failure.md`. `./ids.md` says how a ticket is named, moved to lane S or dropped; a lane proposal follows `./lane.md` and `./scout.md`; a lane S ticket is finished as `./finish.md` says and checked with `./review-security.md`.
+- A failure reported in a ticket that has reached verify follows `./failure.md`. `./ids.md` says how a ticket is named, moved to lane S or dropped; a lane S ticket is finished as `./finish.md` says and checked with `./review-security.md`.

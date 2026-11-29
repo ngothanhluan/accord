@@ -449,6 +449,76 @@
       "cover": "rule",
       "where": "packages/core/skills/accord/intent-discuss.md",
       "text": "The researcher never runs at any other step."
+    },
+    {
+      "file": "packages/core/skills/accord/continue.md",
+      "rule": "Continue applies only when the whole text after it is exactly one",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/SKILL.md",
+      "text": "applies only when the whole text after it is exactly one ticket id"
+    },
+    {
+      "file": "packages/core/skills/accord/continue.md",
+      "rule": "says so, offers in plain words to pick it up, with no command for the owner to type, and never claims it",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/continue.md",
+      "text": "says so, offers in plain words to pick it up, with no command for the owner to type, and never claims it"
+    },
+    {
+      "file": "packages/core/skills/accord/continue.md",
+      "rule": "- Anything touching intent, a veto, an acceptance criterion, or a public interface stops the run and asks the owner. Every other decision on a ticket is a Ruling in `accord/tickets/<id>/ledger.md` under `## Rulings`. Read `./ask.md` before any question to the owner.",
+      "cover": "rule",
+      "where": "packages/core/templates/ruleset.md",
+      "text": "a public interface stops the work until the owner answers"
+    },
+    {
+      "file": "packages/core/skills/accord/pickup.md",
+      "rule": "Pick up applies only when the whole text after it is exactly one",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/SKILL.md",
+      "text": "applies only when the whole text after it is exactly one ticket id"
+    },
+    {
+      "file": "packages/core/skills/accord/pickup.md",
+      "rule": "`./worktree.md`; it says when to push it (the pushed branch is the claim). When it refuses because the branch template needs a change word, propose the word that fits the ticket from the ones it names, as one question per `./ask.md`, then run `accord worktree open <id> --change <word>`.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/pickup.md",
+      "text": "propose the word that fits the ticket from the ones it names"
+    },
+    {
+      "file": "packages/core/skills/accord/pickup.md",
+      "rule": "- Anything touching intent, a veto, an acceptance criterion, or a public interface stops the run and asks the owner. Every other decision on a ticket is a Ruling in `accord/tickets/<id>/ledger.md` under `## Rulings`. Read `./ask.md` before any question to the owner.",
+      "cover": "rule",
+      "where": "packages/core/templates/ruleset.md",
+      "text": "a public interface stops the work until the owner answers"
+    },
+    {
+      "file": "packages/core/skills/accord/queue.md",
+      "rule": "`/accord` follows this file on `/accord queue <idea>` and on the queue route of `./route.md`; it notes an idea as a draft ticket for later. It never starts the work and never touches this session's branch or working tree, so it runs in a session that works a ticket as well as in the main checkout; it does not run the session check. With no argument, ask the owner for the idea in one question and write nothing.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/queue.md",
+      "text": "It never starts the work and never touches this session's branch or working tree"
+    },
+    {
+      "file": "packages/core/skills/accord/queue.md",
+      "rule": "1. Turn the idea into a short title in business language and one to four one-line notes. Write them in English, keeping the owner's own words where they are English; the owner may chat in another language, and tickets are English. Never add a point the owner did not make.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/queue.md",
+      "text": "Write them in English, keeping the owner's own words where they are English"
+    },
+    {
+      "file": "packages/core/skills/accord/queue.md",
+      "rule": "- Anything touching intent, a veto, an acceptance criterion, or a public interface stops the run and asks the owner; a queued draft carries only what the owner said. Read `./ask.md` before any question to the owner.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/queue.md",
+      "text": "A queued draft carries only what the owner said"
+    },
+    {
+      "file": "packages/core/skills/accord/queue.md",
+      "rule": "3. On exit 2 with `similar:` lines, judge them as `./similar.md` says; on any other exit 2, show the message and stop: nothing was written or pushed. The one exception is a message that says you are not registered: follow `./ids.md`, then run the command again. On exit 0 it has pushed one commit to a backlog branch cut from origin's default branch, holding the draft and, when that branch did not list you under `people`, your entry there, and printed the `branch:`, `base:`, `title:` and `merge:` lines, then a `people:` line when it committed your entry; do what that line says.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/queue.md",
+      "text": "On exit 2 with `similar:` lines, judge them as `./similar.md` says"
     }
   ],
   "legacy": [

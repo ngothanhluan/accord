@@ -54,5 +54,8 @@
   { "item": "security: the plan critique dispatches the security critic and keeps its block (T-10-59, plan 10-23)", "file": "packages/core/skills/accord/plan-critique.md", "phrase": "a finding marked `risk: data-loss` or `risk: security` blocks in every round" },
   { "item": "risk findings never deferred: the review record (audit C #14, T-10-47, plan 10-25)", "file": "packages/core/skills/accord/review-record.md", "phrase": "is never deferred, in any round: it blocks and stays an open numbered finding" },
   { "item": "risk findings block in every round and are never deferred: the reviewer (audit C #14, T-10-47, plan 10-25)", "file": "packages/core/agents/reviewer.md", "phrase": "blocks in every round, and is never deferred" },
-  { "item": "a risk finding is reported with no caller found, never withheld: the reviewer (T-10-47, plan 10-25)", "file": "packages/core/agents/reviewer.md", "phrase": "its failing case says `no caller found`, so the judge checks it" }
+  { "item": "a risk finding is reported with no caller found, never withheld: the reviewer (T-10-47, plan 10-25)", "file": "packages/core/agents/reviewer.md", "phrase": "its failing case says `no caller found`, so the judge checks it" },
+  { "item": "security: a risk: security finding blocks in every round whatever the list says (T-10-46, plan 10-25)", "file": "packages/core/skills/accord/review-security.md", "phrase": "blocks in every round, whatever the list says" },
+  { "item": "security: a re-run security review after a fix and a later code change (T-10-46, plan 10-25)", "file": "packages/core/skills/accord/review-security.md", "phrase": "a later code change needs this review again" },
+  { "item": "a risk finding is always fixed whatever the lens says (T-10-46, plan 10-25)", "file": "packages/core/skills/accord/review-lenses.md", "phrase": "a `risk:` finding is always fixed and never listed, asked or deferred, whatever the lens says" }
 ]

@@ -1355,6 +1355,30 @@
       "where": "packages/core/agents/reviewer.md",
       "text": "The executor's report, if you see one, is context, never evidence.",
       "plan": "10-25"
+    },
+    {
+      "file": "packages/core/skills/accord/review-lenses.md",
+      "rule": "2. **Record.** When a lens's reviewer has run, write the line `Lens: <name> ran` in the round's section of `review.md`, one line per lens, as `./review-record.md` says. Never write it for a lens that has not run.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/review-lenses.md",
+      "text": "Never record a lens that has not run.",
+      "plan": "10-25"
+    },
+    {
+      "file": "packages/core/skills/accord/review-lenses.md",
+      "rule": "4. **A refusal.** When `accord round` prints `refused:` naming a lens, run the command it prints, dispatch the reviewer on the package that command writes, write the `Lens: <name> ran` line and commit.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/review-lenses.md",
+      "text": "When `accord round` prints `refused:` naming a lens, run the command it prints, dispatch the reviewer on the package that command writes, record its reply as step 2 says and commit",
+      "plan": "10-25"
+    },
+    {
+      "file": "packages/core/skills/accord/review-security.md",
+      "rule": "- `accord round` and `accord gate done` refuse a round whose package had triggers and whose section lacks `Security: lens security ran`, naming the triggers. Run `accord review-package <id> --security --round <k> --out security-<n>.md` for the round they name, dispatch the security reviewer on it, write the line, and commit.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/review-security.md",
+      "text": "refuse a round whose package had triggers and whose section lacks `Security: lens security ran`, naming the triggers",
+      "plan": "10-25"
     }
   ],
   "legacy": [
@@ -1638,6 +1662,14 @@
       "cover": "rule",
       "where": "packages/core/skills/accord/review-record.md",
       "quote": "(a ticket claimed before 0.6.0: every Should is fixed, no answer needed)",
+      "plan": "10-25"
+    },
+    {
+      "file": "packages/core/skills/accord/review-security.md",
+      "text": "record shows the decision was made. From accord 0.7.0:",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/review-security.md",
+      "quote": "decision was made. From accord 0.7.0:",
       "plan": "10-25"
     }
   ]

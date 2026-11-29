@@ -41,18 +41,11 @@ it('risk:regression verify reads the default branch\'s rules and reports one lin
       const [wait, required, finish] = ['## Wait', '## Required check', '## Finish'].map((h) => f.text.indexOf(h));
       if (!(wait > -1 && wait < required && required < finish)) bad.push(`${f.path}: ## Required check is not between ## Wait and ## Finish`);
       const section = flat(requiredSection(f.text));
+      // Phase 10 plan 14 (10-ac-23): the reads and the match rules are `accord ci <id> --required`'s now (ci-required.test.ts pins them), so this section pins the call and the line it prints
       for (const p of lacks(section, [
-        'gh repo view --json defaultBranchRef',
-        '^[A-Za-z0-9][A-Za-z0-9._/-]*$',
-        'gh run view <run-id> --json jobs',
-        'rules/branches/',
-        'strict_required_status_checks_policy',
-        '.protection',
-        '/protection',
-        'enforcement_level',
-        'equals',
-        'never a prefix, a substring or `<workflow> / <job>`',
-        'a failed read is not checked, never no',
+        'Run `accord ci <id> --required`',
+        'equals, character for character',
+        'a failed read is `not checked`, never `no`',
         'accord check required: yes|no|not checked (<reason>); branches must be up to date: yes|no|not checked (<reason>)',
         'Make the accord check a merge gate',
         'accord init',
@@ -114,7 +107,7 @@ it('risk:regression the wait before the report still leaves the accord workflow 
       const text = flat(f.text);
       const wait = text.slice(text.indexOf('## Wait'), text.indexOf('## Required check'));
       for (const p of lacks(wait, [
-        'Leave out the workflow whose `name:` is in `.github/workflows/accord.yml`',
+        '`accord ci` leaves out the workflow whose `name:` is in `.github/workflows/accord.yml`',
         'never send it to debug',
         'red by construction',
         'Finish step 4 waits for it on the tick commit',

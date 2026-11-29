@@ -979,9 +979,9 @@ const verifySteps = () => {
 
 it('ac-2 verify starts ci before the suite and shows the owners report only after every check finished', () => {
   const { v, s2, s4 } = verifySteps();
-  expect(s2.indexOf('Start CI as `./verify-ci.md` says')).toBeGreaterThan(-1);
-  expect(s2.indexOf('Start CI as `./verify-ci.md` says')).toBeLessThan(s2.indexOf('run the `tests.full` command'));
-  for (const p of ['Wait for CI as `./verify-ci.md` says', 'a failed check goes to `./failure.md` instead of this report', "CI: each check's result, or CI not checked and why"])
+  expect(s2.indexOf('Start `accord ci <id>` as `./verify-ci.md` says')).toBeGreaterThan(-1);
+  expect(s2.indexOf('Start `accord ci <id>` as `./verify-ci.md` says')).toBeLessThan(s2.indexOf('run the `tests.full` command'));
+  for (const p of ["Read `accord ci`'s last line as `./verify-ci.md` says", 'a failed check goes to `./failure.md` instead of this report', "CI: each check's result, or CI not checked and why"])
     expect(s4, p).toContain(p);
   expect(v.slice(v.indexOf('6. Run'))).toContain('finish CI as `./verify-ci.md` says');
   expect(flatText(stagePath('verify'))).toContain(
@@ -994,14 +994,15 @@ it('ac-2 verify starts ci before the suite and shows the owners report only afte
   expect(b).toBeLessThan(c);
   for (const p of ['no GitHub remote', '`gh auth status`', '`accord pr <id>`', '`gh pr create --draft --title "<title>" --body-file "<body-file>"`', 'A pull request already open is left as it is', 'Never merge it',
     'A push that changed nothing still counts', 'gh run list --commit <sha> --json', '`.github/workflows/accord.yml`', 'do not wait for it here and never send it to debug', 'red by construction', 'Finish step 4 waits for it on the tick commit',
-    'ten minutes', 'thirty minutes', '`cancelled` and `skipped`', 'goes to no debug', 'CI failed on `<sha>`', 'accord check on <tick>: passed'])
+    'ten minutes', 'thirty minutes', 'goes to no debug', 'CI failed on `<sha>`', 'accord check on <tick>: passed'])
     expect(ci, p).toContain(p);
   const wait = ci.slice(b, c);
-  const idx = ["When Start was skipped, skip Wait; the report gives Start's reason.", "no workflow other than accord's", 'gh run list'].map((p) => wait.indexOf(p));
+  // Phase 10 plan 14 (10-ac-23): the wait is `accord ci`'s call and last line, whose limits and verdicts ci.test.ts pins
+  const idx = ["When Start was skipped, skip Wait; the report gives Start's reason.", 'accord ci <id> --commit <sha>', 'gh run list'].map((p) => wait.indexOf(p));
   expect(idx[0]).toBeGreaterThan(-1);
   expect(idx[0]).toBeLessThan(idx[1]);
   expect(idx[1]).toBeLessThan(idx[2]);
-  for (const p of ['`gh run view <run-id> --json jobs`', 'each job is one check', "the failed checks' names", 'append `## Resolved`', 'was not seen passing on the other operating system'])
+  for (const p of ['`ci: passed <sha>: <n> runs`', "the failed workflows' names", 'append `## Resolved`', 'was not seen passing on the other operating system'])
     expect(wait, p).toContain(p);
   const fin = ci.slice(c);
   expect(fin.indexOf('`accord lint`')).toBeGreaterThan(-1);

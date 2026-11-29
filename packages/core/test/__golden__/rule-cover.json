@@ -252,6 +252,62 @@
       "cover": "rule",
       "where": "packages/core/skills/accord/lane-s.md",
       "text": "written with `accord record verdict <id> converged`"
+    },
+    {
+      "file": "packages/core/skills/accord/verify-ci.md",
+      "rule": "- Only runs on `<sha>` count: `gh run list --commit <sha> --json databaseId,workflowName,status,conclusion`. Leave out the workflow whose `name:` is in `.github/workflows/accord.yml`: do not wait for it here and never send it to debug, because its run on `<sha>` is red by construction (`verification.md` and the tick are committed only at step 6). Finish step 4 waits for it on the tick commit.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/verify-ci.md",
+      "text": "`accord ci` leaves out the workflow whose `name:` is in `.github/workflows/accord.yml`: do not wait for it here and never send it to debug"
+    },
+    {
+      "file": "packages/core/skills/accord/verify-ci.md",
+      "rule": "2. Read the default branch with `gh repo view --json defaultBranchRef --jq .defaultBranchRef.name`. Use it only when it matches `^[A-Za-z0-9][A-Za-z0-9._/-]*$`, and pass it as one quoted argument; any other name: both answers are not checked, \"default branch name not usable\".",
+      "cover": "cli",
+      "where": "packages/cli/src/commands/ci.ts",
+      "text": "'defaultBranchRef', '--jq', '.defaultBranchRef.name'"
+    },
+    {
+      "file": "packages/core/skills/accord/verify-ci.md",
+      "rule": "- `gh api \"repos/{owner}/{repo}/branches/<branch>/protection\" --jq .required_status_checks.strict`: classic \"up to date\", readable only with admin rights.",
+      "cover": "cli",
+      "where": "packages/cli/src/commands/ci.ts",
+      "text": "'.required_status_checks.strict'"
+    },
+    {
+      "file": "packages/core/skills/accord/verify-ci.md",
+      "rule": "checked, with gh's message: a failed read is not checked, never no.",
+      "cover": "cli",
+      "where": "packages/core/src/pr/ci.ts",
+      "text": "A failed read is never a no."
+    },
+    {
+      "file": "packages/core/skills/accord/verify-ci.md",
+      "rule": "4. Required is yes when the job name equals, character for character (never a prefix, a substring or `<workflow> / <job>`), a `context` under `parameters.required_status_checks` of a rule whose `type` is `required_status_checks`, or one in the classic `required_status_checks` when its `enforcement_level` is not `off`. Either source saying yes is enough. It is no when every read that could say yes answered and none equals; otherwise it is not checked, with gh's message.",
+      "cover": "cli",
+      "where": "packages/core/src/pr/ci.ts",
+      "text": "Required is yes when the job name equals, character for character"
+    },
+    {
+      "file": "packages/core/skills/accord/verify-ci.md",
+      "rule": "5. Up to date is yes when a rule whose `type` is `required_status_checks` and that lists at least one check has `strict_required_status_checks_policy: true` (GitHub applies it only then), or the last read prints `true`. It is no when the rules read answered with no such rule and the classic reads say the branch is not protected (`.protection.enabled` is `false`) or the last read prints `false`. Otherwise it is not checked, with the reason; a 404 on the last read of a protected branch means its `strict` cannot be read without admin rights.",
+      "cover": "cli",
+      "where": "packages/core/src/pr/ci.ts",
+      "text": "ruleYes = rules.answered && rules.value.some((r) => r.checks.length > 0 && r.strict)"
+    },
+    {
+      "file": "packages/core/skills/accord/verify-ci.md",
+      "rule": "6. Give the owner one line, always required first and up to date second: `accord check required: yes|no|not checked (<reason>); branches must be up to date: yes|no|not checked (<reason>)`. When either answer is no, the line ends with the words \"- make it a merge gate as the README's 'Make the accord check a merge gate' section or accord init says\".",
+      "cover": "cli",
+      "where": "packages/core/src/pr/ci.ts",
+      "text": "accord check required: ${required}; branches must be up to date: ${upToDate}"
+    },
+    {
+      "file": "packages/core/skills/accord/verify.md",
+      "rule": "2. **Sync and suite.** First commit everything, `verification.md` included, `review.md` included when there is one, so the tree is clean. Then run `accord worktree sync <id>`. It fetches, and when the ticket branch lacks commits of the remote's default branch it takes them as `git.merge` in `accord/config.yml` sets: a merge commit when the key is absent, a rebase under `rebase`, or the team's `git.sync` command, which runs instead. Show its `synced:`, `pushed:`, `rebased:`, `rebound:` and `verify again:` lines verbatim; on `verify again:` verify again below, the earlier verification no longer holds. After `rebased:` pairs, retype in `review.md` every round head that is the left side of a pair to its right side, show the owner a `plan.md` `baseline:` that is one, commit the retyped heads, and run `accord worktree push <id> --branch`. A line starting `push of` is shown verbatim and stops here: the owner decides whether to run the command it prints. Show a line starting `fetch from origin failed` verbatim and go on. When it exits 2 (a conflict it aborted, a failed sync, or a refusal), show the message and stop. The owner resolves a conflict, or you do when told so; then this stage starts again. Start CI as `./verify-ci.md` says, then run the `tests.full` command from `accord/config.yml` at the commit now checked out, so the report `tests.report` names is fresh: that commit is the one verified. Right after it, before the verifier, run `accord tests skipped` and keep what it prints. The suite of another repository and a held slice follow `./repos.md`; `@ui`: `./verify-ui.md`.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/verify.md",
+      "text": "Start `accord ci <id>` as `./verify-ci.md` says"
     }
   ]
 }

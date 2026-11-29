@@ -290,7 +290,7 @@ it('risk:regression verify reports the five Rulings with the highest cost if wro
   ).toEqual([]);
 });
 
-it('risk:regression verify-ci starts accord ci in the background, reads its last line, and runs accord ci --required for the merge-gate line, with no poll loop taught (10-ac-23, D-14)', () => {
+it('risk:regression verify-ci starts accord ci in the background, reads its last line, and runs accord ci --required for the merge-gate line, with no poll loop taught, only one read of the run ids (10-ac-23, D-14)', () => {
   expect(
     eachSkill('verify', 'ci', (text) => {
       const start = section(text, '## Start', '## Wait');
@@ -314,7 +314,7 @@ it('risk:regression verify-ci starts accord ci in the background, reads its last
           "make it a merge gate as the README's 'Make the accord check a merge gate' section or accord init says",
           'verify changes no GitHub setting',
         ]),
-        ...['gh run list', 'once a minute', 'gh api', 'gh run view'].flatMap((bad) => [wait, required].filter((s) => s.includes(bad)).map(() => 'Wait or Required check still teaches ' + bad)),
+        ...['once a minute', 'until every run', 'gh api', 'gh run view'].flatMap((bad) => [wait, required].filter((s) => s.includes(bad)).map(() => 'Wait or Required check still teaches ' + bad)),
       ];
     }),
   ).toEqual([]);

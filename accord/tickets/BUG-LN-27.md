@@ -85,3 +85,13 @@ Feature: BUG-LN-27
 
 ## Approach
 <!-- About fifteen lines: the chosen option and why, rejected options and why, affected areas, risks, and which criterion is tested at which layer. -->
+Option 1: HEAD, then the claimed branch, on the context. `gitClaimFacts` takes an optional rev, default `HEAD`, used for `claimCommitOf` and as the top of the `ruleset:` range; `withClaimPins` takes an optional tip and, when the HEAD read returns no fact (never after `{ error }`), reads at that tip, both reads sharing one default-ref read. The tip is the claim ref `loadClaimView` already picked (pushed over local, then the newest slice branch, then a progress ref that is ahead); `loadClaimView` returns its claim refs, `preflight` puts them on `CommandContext`, and the dashboard's `reloaded` keeps them. `detailJson` builds its detail from the snapshot `withClaimPins` returns, so `show --json` and the dashboard's `currentDetail` both read the claim pin.
+Impact:
+- packages/cli/src/commands/show.ts:58-70 — `laneDetail` / `detailJson`: the claim read goes here; text `show`, `--approval`, `--short` and the JSON keys and order unchanged
+- packages/cli/src/commands/dashboard.ts:25-35, 56-60, 94-97 — `reloaded` keeps the claim refs; `currentDetail` follows `detailJson`; text dashboard and key order unchanged
+- packages/cli/src/load/claim-facts.ts:27, 33-36, 51-92, 99-104 — `claimCommit` read at a given rev, the `ruleset:` range top, `gitClaimFacts`, `withClaimPins` with an optional tip; its other callers and `gitClaimFactsMany` (:206) unchanged
+- packages/cli/src/load/research-facts.ts:53-65 — `claimCommitOf` already takes a rev
+- packages/cli/src/load/fs.ts:236-330, 1593-1603, 1655, 1739, 1813 — `gitClaims` picks the claim ref; `loadClaimView` returns its claim refs (the narrow fallback the same shape)
+- packages/cli/src/run.ts:71-97, 113, 148 — `CommandContext` and `preflight` carry the claim refs
+- no change in core (packages/core/src/status/review.ts:58, packages/core/src/round/next.ts:96-104, packages/core/src/round/pin.ts:309-322, packages/core/src/status/show.ts:76-128)
+- tests: packages/cli/test/pane-contract.test.ts:65-87 stays 3; packages/cli/test/helpers/repo.ts:220-237 (`claimedUnder`, `makeLegacyLaneRepo`); packages/cli/test/git-count.test.ts:86,484 count text forms only; packages/cli/test/narrow-oracle.test.ts:29,213,247 build contexts by hand

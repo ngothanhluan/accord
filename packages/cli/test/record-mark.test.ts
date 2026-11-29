@@ -294,3 +294,118 @@ it('risk:concurrency a run that finds the lock of the record held refuses, names
   }
 }, 120_000);
 
+
+it('risk:data-loss mark deferred appends the ## Deferred line with the failing case and keeps every other ledger line, and a deferred risk finding is refused (10-ac-22, D-14, T-10-22)', async () => {
+  const repo = reviewed('0.24.0', [{ lines: [should(1), should(2, 'open', 'risk: data-loss')] }], { unjudged: true });
+  try {
+    writeFiles(repo, { [LEDGER]: ['## Rulings', '- task 1 done abc1234', '', '## Deferred', '- review 1.9: an older deferral — failing case: x', ''].join('\n') });
+    const before = text(repo, REVIEW);
+    const answer = await run(['record', 'mark', 'T-1', '1.1', 'deferred', '--failing-case', 'a field with a comma is cut in two'], repo);
+    expect(answer.err).toBe('');
+    expect(answer.out).toBe(`wrote ${LEDGER}: ## Deferred line for 1.1\nwrote ${REVIEW}: finding 1.1 deferred\n`);
+    expect(answer.code).toBe(0);
+    expect(text(repo, LEDGER)).toBe(
+      ['## Rulings', '- task 1 done abc1234', '', '## Deferred', '- review 1.9: an older deferral — failing case: x', '- review 1.1: a comma is not quoted — failing case: a field with a comma is cut in two', ''].join('\n'),
+    );
+    expect(changed(before, text(repo, REVIEW))).toEqual([[expect.any(Number), should(1), 'Should 1 [patch]: a comma is not quoted — src/a.ts:1 — deferred — rests on: ac-1']]);
+    // a risk finding is never deferred: refused with the record and the ledger as they were
+    const ledgerNow = text(repo, LEDGER);
+    const recordNow = text(repo, REVIEW);
+    const risky = await run(['record', 'mark', 'T-1', '1.2', 'deferred', '--failing-case', 'x'], repo);
+    expect(risky.code).toBe(1);
+    expect(risky.out).toMatch(/^refused: .*never deferred/);
+    expect(text(repo, LEDGER)).toBe(ledgerNow);
+    expect(text(repo, REVIEW)).toBe(recordNow);
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it('risk:parsing mark addressed and not-addressed answer a fix, owner closes a dropped finding, and class writes the finding class (10-ac-22, D-14)', async () => {
+  const sha = 'abc1234';
+  const fixed = (n: number): string => should(n, `fixed in ${sha}`, 'checked: src/a.ts:1');
+  const dropped = 'dropped by judge: src/b.ts:9 "the caller trims the input first"';
+  const repo = reviewed('0.24.0', [{ lines: [fixed(1), fixed(2), should(3, dropped), should(4)] }], { unjudged: true, extra: { 'src/b.ts': BIG } });
+  try {
+    const before = text(repo, REVIEW);
+    const seen = await run(['record', 'mark', 'T-1', '1.1', 'addressed', 'src/a.ts:1'], repo);
+    expect(seen).toEqual({ code: 0, out: `wrote ${REVIEW}: finding 1.1 addressed: src/a.ts:1\n`, err: '' });
+    const not = await run(['record', 'mark', 'T-1', '1.2', 'not-addressed', 'src/a.ts:1'], repo);
+    expect(not.out).toBe(`wrote ${REVIEW}: finding 1.2 not addressed: src/a.ts:1\n`);
+    const owner = await run(['record', 'mark', 'T-1', '1.3', 'owner', 'the owner said keep it dropped'], repo);
+    expect(owner.out).toBe(`wrote ${REVIEW}: finding 1.3 owner\n`);
+    const klass = await run(['record', 'mark', 'T-1', '1.4', 'class', 'plan-gap'], repo);
+    expect(klass.out).toBe(`wrote ${REVIEW}: finding 1.4 class plan-gap\n`);
+    const after = changed(before, text(repo, REVIEW)).map(([, , l]) => l);
+    expect(after[0]).toBe(`${fixed(1)} — addressed: src/a.ts:1`);
+    expect(after[1]).toBe(`${fixed(2)} — not addressed: src/a.ts:1`);
+    expect(after[2]).toBe(`${should(3, dropped)} — owner: "the owner said keep it dropped"`);
+    expect(after[3]).toBe(should(4).replace('Should 4 [patch]:', 'Should 4 [plan-gap]:'));
+    // an address of a finding that holds no fix, and the owner's words on a finding the judge did not drop, are refused (exit 1) with nothing written
+    const recordNow = text(repo, REVIEW);
+    const open = await run(['record', 'mark', 'T-1', '1.4', 'addressed', 'src/a.ts:1'], repo);
+    expect(open.code).toBe(1);
+    expect(open.out).toMatch(/^refused: .*not fixed in a commit/);
+    const kept = await run(['record', 'mark', 'T-1', '1.4', 'owner', 'x y'], repo);
+    expect(kept.code).toBe(1);
+    expect(kept.out).toMatch(/^refused: .*not dropped by the judge/);
+    expect(text(repo, REVIEW)).toBe(recordNow);
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it('risk:parsing mark owner and unverified write the planner forms on a plan finding, and an empty reason is refused with nothing written (10-ac-22, D-14)', async () => {
+  const repo = claimed('0.24.0');
+  try {
+    writeFiles(repo, { [PLAN]: V1('1. Should — the impact list misses the export caller — open', '2. Should — the order of two tasks is wrong — open') });
+    const before = text(repo, PLAN);
+    const owner = await run(['record', 'mark', 'T-1', '1.1', 'owner', 'the owner said the list is final', '--plan'], repo);
+    expect(owner.out).toBe(`wrote ${PLAN}: finding 1.1 owner\n`);
+    const un = await run(['record', 'mark', 'T-1', '1.2', 'unverified', 'the caller is in another repository', '--plan'], repo);
+    expect(un.code).toBe(0);
+    expect(changed(before, text(repo, PLAN)).map(([, , l]) => l)).toEqual([
+      '1. Should — the impact list misses the export caller — owner: "the owner said the list is final"',
+      '2. Should — the order of two tasks is wrong — unverified: the caller is in another repository',
+    ]);
+    const now = text(repo, PLAN);
+    const empty = await run(['record', 'mark', 'T-1', '1.2', 'unverified', ' ', '--plan'], repo);
+    expect([1, 2]).toContain(empty.code);
+    expect(text(repo, PLAN)).toBe(now);
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it('risk:parsing verdict writes converged and accepted-by-owner as the last line, and close writes the ## Closed line of a plan record (10-ac-22, D-14)', async () => {
+  const repo = reviewed('0.24.0', [{ lines: [should(1, 'deferred')] }], { unjudged: true });
+  const plan = claimed('0.24.0');
+  try {
+    const before = text(repo, REVIEW);
+    const done = before.replace(/\n+$/, '') + '\n\nverdict: converged\n';
+    const converged = await run(['record', 'verdict', 'T-1', 'converged'], repo);
+    expect(converged).toEqual({ code: 0, out: `wrote ${REVIEW}: verdict: converged\n`, err: '' });
+    expect(text(repo, REVIEW)).toBe(done);
+    // a second verdict after the first is refused, and the record is as it was
+    const twice = await run(['record', 'verdict', 'T-1', 'converged'], repo);
+    expect(twice.code).toBe(1);
+    expect(twice.out).toMatch(/^refused: .*already has a verdict/);
+    expect(text(repo, REVIEW)).toBe(done);
+
+    writeFiles(plan, { [PLAN]: V1('1. Should — the impact list misses the export caller — unverified: the caller is elsewhere') });
+    const planBefore = text(plan, PLAN);
+    const owner = await run(['record', 'verdict', 'T-1', 'accepted-by-owner', 'the owner said go on', '--plan'], plan);
+    expect(owner.out).toBe(`wrote ${PLAN}: verdict: accepted-by-owner "the owner said go on"\n`);
+    const noWords = await run(['record', 'close', 'T-1', ' ', '--plan'], plan);
+    expect(noWords.code).toBe(1);
+    const closed = await run(['record', 'close', 'T-1', 'the planner took the owner', '--plan'], plan);
+    expect(closed).toEqual({ code: 0, out: `wrote ${PLAN}: ## Closed the planner took the owner\n`, err: '' });
+    expect(text(plan, PLAN)).toBe(planBefore.replace(/\n+$/, '') + '\n\nverdict: accepted-by-owner "the owner said go on"\n\n## Closed the planner took the owner\n');
+    // a review record has no ## Closed line: a usage error (exit 2)
+    const review = await run(['record', 'close', 'T-1', 'x'], repo);
+    expect(review.code).toBe(2);
+  } finally {
+    cleanup(repo);
+    cleanup(plan);
+  }
+}, 120_000);

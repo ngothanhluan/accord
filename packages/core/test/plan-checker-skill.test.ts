@@ -102,14 +102,13 @@ it('risk:regression the grounds rule asks the plan checker and the security crit
   expect(bad).toEqual([]);
 });
 
-it('risk:regression the plan critique runs the rounds accord round prints and an older ticket keeps five (ST-LN-91 91p-ac-4, 10-ac-3)', () => {
+it('risk:regression the plan critique runs the rounds accord round prints (ST-LN-91 91p-ac-4, 10-ac-3, 10-ac-22)', () => {
   const bad: string[] = [];
   for (const runtime of RUNTIMES)
     for (const f of planFiles(runtime, 'critique.md'))
       for (const p of lacks(flat(f.text), [
         'Start each round on exit 0, follow the cap it prints and state no count of rounds of your own',
         'It prints `stop: report to owner` when no round may follow',
-        'a ticket claimed under an older accord keeps five rounds and the stop from round 3',
       ]))
         bad.push(f.path + ' lacks ' + p);
   expect(bad).toEqual([]);
@@ -127,7 +126,7 @@ it('risk:regression the plan skill chooses the round-1 dispatch from the line ac
     if (critique.length === 0 || skill.length === 0) bad.push(runtime + ': a plan skill file is missing');
     for (const f of critique)
       for (const p of lacks(flat(f.text), [
-        'Round 1 reads the output of `accord round <id> --plan` that the paragraph above runs before each round: when it holds `Critics: plan checker`, dispatch as below; when it holds no `Critics:` line, the ticket was claimed under an older accord: dispatch round 1 as `./plan-legacy-round1.md` says, and every later round as below.',
+        'Round 1 reads the output of `accord round <id> --plan` run above: when it holds `Critics: plan checker`, dispatch as below; when it holds no `Critics:` line, the ticket was claimed under an older accord: dispatch round 1 as `./plan-legacy-round1.md` says, and every later round as below.',
       ]))
         bad.push(f.path + ' lacks ' + p);
     for (const f of skill)
@@ -292,6 +291,42 @@ it('risk:regression the plan checker checks the three asks inside its seven plan
         const intro = planner.indexOf("Before you reply, run these checks of the critic's plan mode on your plan and fix what fails:");
         for (const c of checks) if (planner.indexOf(c) <= intro || intro < 0) bad.push(runtime + ' planner lacks the critic check: ' + c.slice(0, 60));
       }
+    }
+  }
+  expect(bad).toEqual([]);
+});
+
+// Phase 10 plan 23 (10-ac-22, D-14, D-15): the record grammar leaves the plan critique now that `accord record` writes each round and answer; the cap lines of a ticket claimed under an older accord and the
+// allowance and fix-scope Ruling forms leave it because `accord round <id> --plan` prints that ticket's cap, its stop and the Ruling form to write.
+it('risk:regression the plan critique teaches no record grammar by hand, states no round count and keys the older ticket on what accord round prints (10-ac-22, D-14)', () => {
+  const bad: string[] = [];
+  const present = [
+    'run `accord record round <id> <that file> --plan`',
+    'Start each round on exit 0, follow the cap it prints and state no count of rounds of your own',
+    'On `stop: report to owner`, report what it prints to the owner as `./ask.md` says',
+    'When `accord round <id> --plan` refuses a line of `plan-review.md`, rewrite only how that line is written',
+  ];
+  const gone = [
+    'The separator is always',
+    'never a hyphen',
+    'mark slot whose value does not parse',
+    'Round record: 1',
+    'keeps five rounds',
+    'prints `of 5`',
+    'Ruling: the owner allows <n> more plan critique rounds',
+    'Ruling: the owner allows the plan fix after round',
+    'Judge from the ticket and the plan',
+  ];
+  for (const runtime of RUNTIMES) {
+    for (const f of planFiles(runtime, 'critique.md')) {
+      const text = flat(f.text);
+      for (const p of lacks(text, present)) bad.push(f.path + ' lacks ' + p);
+      for (const p of gone) if (text.includes(p)) bad.push(f.path + ' still holds ' + p);
+    }
+    for (const f of planFiles(runtime, 'SKILL.md')) {
+      const text = flat(f.text);
+      if (text.includes('fewest Must')) bad.push(f.path + ' still shows the revision with the fewest Must findings');
+      for (const p of lacks(text, ['read the file its `Stage file:` line names'])) bad.push(f.path + ' lacks ' + p);
     }
   }
   expect(bad).toEqual([]);

@@ -47,7 +47,7 @@ const REQUIRED: Record<string, readonly string[]> = {
   intent: ['accord anchor', 'accord-scout', '0.2', '## Corrections', '## Open questions', 'D-01', 'top-level parts', 'smallest version', 'commit `accord/tickets/<id>.md`', './scout.md', './intent-discuss.md', './intent-research.md'],
   // Body edit, title kept: the planner's direction mode replaces the architect, and the critique loop moved to ./approach-critique.md.
   approach: ['accord anchor', 'accord-planner', '`direction` mode', 'accord-critic', '## Approach', 'accord approve', 'accord gate ready', '`Stage file:`', 'ladder order', 'ends the round, as `./approach-critique.md` says', 'three failure scenarios', 'undone', 'back to step 3', 'Commit `accord/tickets/<id>.md`', 'Corrections and Approach as written', 'approved_hash:', './approach-critique.md', '`accord round <id> --approach`', './scout.md', 'accord scout check'],
-  plan: ['accord anchor', 'accord-planner', 'baseline:', 'covers:', 'verify:', 'after:', 'accord gate plan', 'plan_hash:', 'accord-critic', '`accord round <id> --plan`', 'fewest Must', 'tests.full', './build.md', 'accord subject plan_ready <id>', 'Only the first', '**Re-plan**', '`baseline:` never changes', 'highest existing number', 'step 7 does not re-run', 'since the last plan-ready commit', './resume.md'],
+  plan: ['accord anchor', 'accord-planner', 'baseline:', 'covers:', 'verify:', 'after:', 'accord gate plan', 'plan_hash:', 'accord-critic', '`accord round <id> --plan`', 'tests.full', './build.md', 'accord subject plan_ready <id>', 'Only the first', '**Re-plan**', '`baseline:` never changes', 'highest existing number', 'step 7 does not re-run', './resume.md'],
   build: ['accord anchor', 'accord brief', 'accord-executor', 'tests.affected', 'accord task-done', 'BLOCKED: context', 'change note', 'accord approve', './plan.md', '`Stage file:`', '`Stage: plan`', 'accord-debug', 'git status --porcelain', './scout.md', 'Report file', 'BLOCKED: conflict', './build-waves.md'],
   review: ['accord anchor', 'accord review-package', 'accord-reviewer', 'accord-final-reviewer', 'Must', 'Should', 'Nice', 'patch', 'plan-gap', 'intent-gap', 'Undeclared files', 'accord record', 'accord-judge', '.accord-reports', 'Stage file:', 're-review', 'places checked:', 'ADDRESSED', './review-record.md', './review-security.md', './plan.md', './build.md'],
   verify: ['accord anchor', 'tests.full', 'accord-verifier', 'verification.md', 'try this', 'cost if wrong', 'verified:', 'accord gate done', './resume.md', './verify-ci.md', './verify-deferred.md', './verify-writer.md', './build.md'],
@@ -634,7 +634,6 @@ it('ac-1 the first plan critique is sized by the plan and a should only round re
   expect(skill).not.toContain('have the planner fix every Must and every Should');
   const loopPhrases = [
     'Round 1 is `whole`.',
-    'Judge from the ticket and the plan whether the ticket touches auth, money, migration, or data deletion, or the plan touches a path under `sensitive:` in `accord/config.yml`.',
     'one `accord-critic`, no lens, the plan checker, which runs every check of its fixed checklist, for a plan of any size',
     'one more `accord-critic`, lens `security`, when the ticket touches auth, money, migration, or data deletion, or the plan touches a path under `sensitive:` in `accord/config.yml`',
     'Merge and de-duplicate their findings into one round, numbered within it, before the planner gets them.',
@@ -1716,7 +1715,7 @@ it('risk:regression the record rules defer an ungrounded later finding with its 
       'never deferred',
       'only the lines a finding needs',
       'the tasks it names',
-      'Ruling: the owner allows the plan fix after round <r> of cycle <k> to change',
+      'changes plan.md outside the tasks its open findings name',
     ]),
     ...missing(stagePath('approach', 'critique'), ['accord record mark <id> <round>.<n> deferred --failing-case <case> --approach', 'never given to the critic']),
     ...missing(stagePath('review', 'record'), ['failing case:', 'from round 2']),
@@ -1844,10 +1843,7 @@ it('risk:regression the review lane S and plan critique skills ask accord round 
     ...missing(besidePath('new', 'lane-s.md'), ['`accord round <id>`', 'Round record: 2', 'stop: report to owner', "before appending step 5's verdict", '## Return from verify <sha>']),
     ...missing(stagePath('plan', 'critique'), [
       '`accord round <id> --plan`',
-      'Round record: 1',
       'stop: report to owner',
-      'Ruling: the owner allows <n> more plan critique rounds after round <r> of cycle <k>',
-      'for a change of course, as that same Ruling',
       'before step 8 of the skill appends `## Closed`',
       "or on the owner's acceptance after a stop",
       'On a `refused:` that says the loop has ended',
@@ -1917,7 +1913,8 @@ it('risk:regression the plan skill and the planner run a measurement one arm on 
   expect(plan.length, stagePath('plan') + ' is missing').toBeGreaterThan(0);
   expect(intent.length, stagePath('intent') + ' is missing').toBeGreaterThan(0);
   expect(planner.length, 'accord-planner.md is missing').toBeGreaterThan(0);
-  for (const p of ['one arm on one sample', 'before widening', 'gate.plan-size']) expect(plan, p).toContain(p);
+  expect(plan, 'gate.plan-size').toContain('gate.plan-size');
+  expect(plan, 'the measurement rule lives in the planner alone').not.toContain('one arm on one sample');
   for (const p of ['one arm on one sample', 'Expected size']) expect(planner, p).toContain(p);
   expect(intent).toContain('Expected size: <N> tasks');
 });

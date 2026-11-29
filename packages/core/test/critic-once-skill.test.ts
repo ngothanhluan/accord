@@ -37,13 +37,11 @@ it('risk:regression the critic reports Must and Should only from ruleset 0.24.0 
       // the new half
       'from ruleset 0.24.0 you report Must and Should only, in every mode',
       'is `defer to plan` and not reported from ruleset 0.24.0',
-      'a severity `Must` or `Should`',
       '`No findings` is a full and normal answer',
       'From ruleset 0.24.0 each Must or Should gives one `rests on:` line holding the one ground it rests on, never two',
       // the old half, kept for a ticket with an earlier `ruleset:` line
       'Nice: no defect, only a clearer or smaller way. Only a ticket with an earlier `ruleset:` line, or none, gets one:',
       'a ticket with an earlier `ruleset:` line, or none, gets it marked `defer to plan` and rated Nice, never a Must or a Should',
-      '(or `Nice`, for a ticket with an earlier `ruleset:` line, or none)',
     ]),
   ).toEqual([]);
   expect(text).not.toContain('is marked `defer to plan` and rated Nice, never a Must or a Should.');
@@ -127,17 +125,16 @@ it('risk:security the approach critique answers does not hold and accepted risk 
 
 const plannerText = agents.get('.claude/agents/accord-planner.md') ?? '';
 
-it('risk:regression the plan critique starts each round on accord round, runs a scoped re-check only on Re-check:, and keeps the older-accord sentence (10-ac-3, D-01)', () => {
+it('risk:regression the plan critique starts each round on accord round, and runs a scoped re-check only on Re-check: (10-ac-3, D-01)', () => {
   expect(
     eachSkill('plan', 'critique', (text) => [
       ...lacks(text, [
-        'run `accord round <id> --plan`: exit 0 starts the round and gives its number and the cap',
+        'Before each round, and before step 8 of the skill appends `## Closed`, run `accord round <id> --plan`',
         'Start each round on exit 0, follow the cap it prints and state no count of rounds of your own',
-        'a scoped re-check runs only when it also prints `Re-check: <round>.<n>, ...`, and its critic then checks only the fixes it lists',
+        'A scoped re-check runs only when it also prints `Re-check: <round>.<n>, ...`, and its critic then checks only the fixes it lists',
         'tell that round\'s critic to re-check only the fixes of those findings and to raise a new finding only on them',
         'prints `stop: report to owner`',
-        // the older-accord sentence stays
-        'a ticket claimed under an older accord keeps five rounds and the stop from round 3 (`accord round <id> --plan` prints `of 5` for it), and a fifth round that reports any finding stops it',
+        // the older ticket's five rounds and the stop from round 3 are what `accord round <id> --plan` prints (next.ts:870, plan-cap.test.ts:337)
       ]),
       ...(text.includes('counts at most three rounds') ? ['still states a round count of its own'] : []),
     ]),

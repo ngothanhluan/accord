@@ -124,13 +124,6 @@ it('risk:security the approval names a record problem, the form-only fix and the
   holds(flat(agent('critic')), ['write the risk only on its `rests on:` line, exactly `risk: data-loss` or `risk: security`, never in backticks, quotes or prose.']);
 });
 
-it('risk:security the plan critique loop names the same mark slot, so a plan record is not refused for a form the skill never gave (ST-LN-91 WR-01, round 5)', () => {
-  holds(flat(skillFile(stagePath('plan', 'critique'))), [
-    'The separator is always ` — `, never a hyphen, and a risk is written exactly ` — risk: security` or ` — risk: data-loss` after the finding\'s text: accord reads a risk from that mark slot only, never from the finding\'s words, a note or a reason.',
-    'A mark slot whose value does not parse (`risks: security`, `risk: data_loss`, `risk: security` in backticks or quotes) is a record problem, and `accord round <id> --plan` refuses it on a plan record written under accord 0.4.1 or later. A value that is no kind (`risk: none`) is prose.',
-  ]);
-});
-
 // Phase 10 plan 22 (10-ac-22, D-14, D-15): the record grammar leaves the approach critique now that `accord record` writes each round and answer; the cap lines of a ticket claimed under an older accord leave it
 // because `accord round <id> --approach` prints that ticket's cap and its stop.
 it('risk:regression the approach critique teaches no record grammar by hand, states no round count and keys the older ticket on the stop accord round prints (10-ac-22, D-14)', () => {

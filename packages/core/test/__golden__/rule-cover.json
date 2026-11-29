@@ -42,7 +42,7 @@
       "rule": "- Numbered, each with a severity `Must`, `Should`, or `Nice`, and a concrete failing case: the input, step, or state, and what goes wrong.",
       "cover": "rule",
       "where": "packages/core/agents/critic.md",
-      "text": "a severity `Must` or `Should` (or `Nice`, for a ticket with an earlier `ruleset:` line, or none)"
+      "text": "from ruleset 0.24.0 you report Must and Should only, in every mode"
     },
     {
       "file": "packages/core/agents/critic.md",
@@ -105,7 +105,7 @@
       "rule": "`plan-review.md` starts with the line `Round record: 1`, above every heading; its only headings are `## Round <n> (whole)`, `## Round <n> (diff)` and `## Closed`. Before each round, and before step 8 of the skill appends `## Closed`, run `accord round <id> --plan`: exit 0 gives the round's number and the cap; it counts only the rounds after the last `## Closed` line: from accord 0.4.1 `accord round <id> --plan` counts at most three rounds, prints `stop: report to owner` from round 3 on a round that still reports a Should or a Must, and after any round whose Must + Should count did not fall from the round before, and on a third round that reports any finding; a ticket claimed under an older accord keeps five rounds and the stop from round 3 (`accord round <id> --plan` prints `of 5` for it), and a fifth round that reports any finding stops it. On a stop, stop and report to the owner what it prints, as `./ask.md` says, and ask whether to change course, accept the open findings, or allow more rounds. Write the answer as the last line `verdict: accepted-by-owner \"<the owner's sentence>\"` in `plan-review.md`, which ends the loop as step 4 says; or, to allow more rounds, as the ledger Ruling `Ruling: the owner allows <n> more plan critique rounds after round <r> of cycle <k> — \"<the owner's sentence>\" — <cost if wrong>`, with r and k as the stop printed them; or, for a change of course, as that same Ruling with n the rounds the owner gives the reworked plan, then the re-plan. A round after the stop, allowed by the owner, that reports no findings clears it. Never append `## Closed` while a stop holds. On a `refused:` that says the loop has ended, the loop is over: go to step 7 of the skill, or at step 8 append `## Closed`. On any other `refused:`, fix what it names and run it again.",
       "cover": "rule",
       "where": "packages/core/skills/accord/plan-critique.md",
-      "text": "Start each round on exit 0, follow the cap it prints and state no count of rounds of your own"
+      "text": "A scoped re-check runs only when it also prints `Re-check: <round>.<n>, ...`"
     },
     {
       "file": "packages/core/skills/accord/plan-critique.md",
@@ -896,6 +896,146 @@
       "cover": "rule",
       "where": "packages/core/skills/accord/SKILL.md",
       "text": "Anything touching intent, a veto, an acceptance criterion, or a public interface stops the run and asks the owner."
+    },
+    {
+      "file": "packages/core/agents/critic.md",
+      "rule": "- You read; you never edit a file.",
+      "cover": "rule",
+      "where": "packages/core/agents/critic.md",
+      "text": "you never edit a file, and you report what you find, never a fix of your own"
+    },
+    {
+      "file": "packages/core/agents/critic.md",
+      "rule": "- In `plan` mode with no lens, only when `## Approach` is empty because the approach stage is off, also ask: do the acceptance criteria serve one outcome for the person in the Intent, or several outcomes that could ship separately? Several independent outcomes is a Should that proposes an epic, and the owner decides; this is no check of the fixed list.",
+      "cover": "rule",
+      "where": "packages/core/agents/critic.md",
+      "text": "also ask: do the acceptance criteria serve one outcome for the person in the Intent, or several outcomes that could ship separately?"
+    },
+    {
+      "file": "packages/core/agents/critic.md",
+      "rule": "You never edit a file and never fix what you find; you report it.",
+      "cover": "rule",
+      "where": "packages/core/agents/critic.md",
+      "text": "you never edit a file, and you report what you find, never a fix of your own"
+    },
+    {
+      "file": "packages/core/skills/accord/plan-baseline.md",
+      "rule": "When `accord/tests-baseline.txt` is absent, and only after the owner has decided every failing case at the baseline, as step 7 of `./plan.md` says (with the plan stage off, `./build-no-plan.md` replaces it), ask the owner before running `accord tests baseline`. The baseline then lists the failing cases too.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/plan-baseline.md",
+      "text": "ask the owner before running `accord tests baseline`"
+    },
+    {
+      "file": "packages/core/skills/accord/plan-baseline.md",
+      "rule": "Show the number of test cases no scenario names, and up to five of them, read from the lines `accord lint` prints for them, never a hand count. The owner chooses one of: create it, do not create it, or stop. Not creating it is allowed: `accord gate plan` keeps asking on every run and nothing records the choice.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/plan-baseline.md",
+      "text": "read from the lines `accord lint` prints for them, never a hand count"
+    },
+    {
+      "file": "packages/core/skills/accord/plan-baseline.md",
+      "rule": "When `tests.full` wrote no report, stop and tell the owner; never write a report, and never run `accord tests baseline` against an old one.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/plan-baseline.md",
+      "text": "never write a report, and never run `accord tests baseline` against an old one"
+    },
+    {
+      "file": "packages/core/skills/accord/plan-baseline.md",
+      "rule": "When `accord tests baseline` refuses because the report is older than the last commit: if `git diff --stat <baseline> HEAD` shows no change outside `accord/`, run `tests.full` once more and retry once; otherwise stop and tell the owner.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/plan-baseline.md",
+      "text": "run `tests.full` once more and retry once; otherwise stop and tell the owner"
+    },
+    {
+      "file": "packages/core/skills/accord/plan-baseline.md",
+      "rule": "On a yes, run `accord tests baseline` and commit `accord/tests-baseline.txt` in a commit of its own, holding that file alone, never with the plan-ready commit of step 8 of `./plan.md`, so it can be picked onto its own pull request. Then write into `accord/tickets/<id>/ledger.md`, under `## Rulings`:",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/plan-baseline.md",
+      "text": "in a commit of its own, never with the plan-ready commit of step 8 of `./plan.md`"
+    },
+    {
+      "file": "packages/core/skills/accord/plan-baseline.md",
+      "rule": "On a team, the file reaches the main branch in its own small pull request, holding that file alone, before other tickets plan. On a merge conflict in it, keep only the lines both sides hold, never the union: a dropped case then fails loudly at the gate instead of being exempted silently.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/plan-baseline.md",
+      "text": "keep only the lines both sides hold, never the union"
+    },
+    {
+      "file": "packages/core/skills/accord/plan-critique.md",
+      "rule": "`<n>. <Must|Should|Nice> — <finding> — <state>`. The state is `open`,",
+      "cover": "cli",
+      "where": "packages/core/src/round/record.ts",
+      "text": "A plan or approach line is read as segments split on ' — ' only"
+    },
+    {
+      "file": "packages/core/skills/accord/plan-critique.md",
+      "rule": "`test: <id>`, `command: <command>`. The separator is always ` — `, never a hyphen, and a risk is written exactly ` — risk: security` or ` — risk: data-loss` after the finding's text: accord reads a risk from that mark slot only, never from the finding's words, a note or a reason. A mark slot whose value does not parse (`risks: security`, `risk: data_loss`, `risk: security` in backticks or quotes) is a record problem, and `accord round <id> --plan` refuses it on a plan record written under accord 0.4.1 or later. A value that is no kind (`risk: none`) is prose. A finding stays `open` or `unverified` until a critic lists it after `fixed:` or",
+      "cover": "cli",
+      "where": "packages/core/src/round/next.ts",
+      "text": "a mark accord cannot read (\""
+    },
+    {
+      "file": "packages/core/skills/accord/plan-critique.md",
+      "rule": "nothing. A round with no findings says `No findings`. Only the sections",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/plan-critique.md",
+      "text": "A round with no findings is `No findings`. Only the sections after the last `## Closed` line count"
+    },
+    {
+      "file": "packages/core/skills/accord/plan-legacy-round1.md",
+      "rule": "Read this file only when `accord round <id> --plan` printed no `Critics:`",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/plan-legacy-round1.md",
+      "text": "the ticket was claimed under an older accord. It is done when round 1 is dispatched as below"
+    },
+    {
+      "file": "packages/core/skills/accord/plan-legacy-round1.md",
+      "rule": "`./plan-critique.md`, and the cap and stop are what `accord round <id> --plan`",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/plan-legacy-round1.md",
+      "text": "and the cap and stop are what `accord round <id> --plan` prints for this ticket"
+    },
+    {
+      "file": "packages/core/skills/accord/plan-legacy-round1.md",
+      "rule": "prints for this ticket (five rounds and the stop from round 3).",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/plan-legacy-round1.md",
+      "text": "(five rounds and the stop from round 3)"
+    },
+    {
+      "file": "packages/core/skills/accord/plan.md",
+      "rule": "2. **Plan.** Run `git rev-parse HEAD` (lifted from lane S: the fork point in its ledger Ruling), read `review.mode` in `accord/config.yml` (absent counts as `human`), and dispatch `accord-planner` with the path of `accord/tickets/<id>.md`, that commit, the mode, `accord/tickets/<id>/direction.md` when it exists, and the path printed by `accord related <id> --for planner --out planner-input.md`. It writes `accord/tickets/<id>/plan.md` with frontmatter `baseline: <that commit>` and one `## Task <n>: <title>` section per task. Each task carries a `covers:` line, a `files:` line, a `verify:` line, and an `after:` line (the tasks it follows, or `after: none`), then prose for the executor: the interface (consumes, produces) and the test written first. A task fits in about half an executor's context; the planner splits anything larger. A ticket that measures something runs its smallest experiment first, one arm on one sample, shown to the owner before widening; the planner plans it so. Only the first plan sets `baseline:`. In `verify:`, write `(@ac-n)` after the id of the test that proves scenario `@ac-n`. Of test files, `verify:` and `files:` name only those the task writes or extends; a long existing regression file runs at wave end and in CI. For a change that touches another repository, run `accord repos baseline <name> --id <id>` for it before dispatching, and give the planner its `baseline_<name>` and the `files:` listing path it printed, as `./repos.md` says.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/plan.md",
+      "text": "Only the first plan sets `baseline:`"
+    },
+    {
+      "file": "packages/core/skills/accord/plan.md",
+      "rule": "change note or plan gap. `baseline:` never changes; every task with a",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/plan.md",
+      "text": "`baseline:` never changes; every task with a"
+    },
+    {
+      "file": "packages/core/skills/accord/plan.md",
+      "rule": "4. **Gate.** Run `accord gate plan <id>` and fix what it prints, then run it again until it passes. On a pass it writes `plan_hash:` into `plan.md`. A plan changed after that, by a critic round or anything else, must pass `accord gate plan <id>` again before `accord task-done` records a task, so re-run the gate after every revision. A question it asks about the tests baseline is answered at step 7; never create `accord/tests-baseline.txt` earlier. On `gate.plan-size`, ask the owner as `./ask.md` says whether to split the ticket or allow the size, and write a yes as the Ruling the gate prints. A gate failure you cannot fix counts as an open finding in step 6.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/plan.md",
+      "text": "again before `accord task-done`"
+    },
+    {
+      "file": "packages/core/skills/accord/plan.md",
+      "rule": "6. **Rounds.** Run `accord round <id> --plan` before each critique round, as `./plan-critique.md` says. On `stop: report to owner`, stop and tell the owner what is still open (a Must or Should still `open` or `unverified`, or `accord gate plan <id>` still fails), and show the revision with the fewest Must findings: its round and its commit, read from `git log` since the last plan-ready commit, if any. Never continue on a failing plan.",
+      "cover": "retired",
+      "why": "audit B #25: under D-01 one revision follows the critique, so the step that showed the revision with the fewest Must findings, read from git log, has nothing to choose between; the stop still tells the owner what is open and the plan never continues on a failing gate",
+      "plan": "10-23"
+    },
+    {
+      "file": "packages/core/skills/accord/plan.md",
+      "rule": "- Anything touching intent, a veto, an acceptance criterion, or a public interface stops the run and asks the owner. Every other decision is a Ruling in `accord/tickets/<id>/ledger.md` under `## Rulings`: `Ruling: <what> — <why> — <cost if wrong>`. Read `./ask.md` before any question to the owner.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/SKILL.md",
+      "text": "Anything touching intent, a veto, an acceptance criterion, or a public interface stops the run and asks the owner"
     }
   ],
   "legacy": [
@@ -965,6 +1105,49 @@
       "quote": "Round: ${answer.round} of ${answer.cap}",
       "test": "packages/core/test/approach-cap.test.ts:156",
       "plan": "10-22"
+    },
+    {
+      "file": "packages/core/agents/critic.md",
+      "text": "- Numbered, each with a severity `Must` or `Should` (or `Nice`, for a ticket with an earlier `ruleset:` line, or none), and a concrete failing case: the input, step, or state, and what goes wrong.",
+      "cover": "rule",
+      "where": "packages/core/agents/critic.md",
+      "quote": "Only a ticket with an earlier `ruleset:` line, or none, gets one",
+      "plan": "10-23"
+    },
+    {
+      "file": "packages/core/skills/accord/plan-critique.md",
+      "text": "`test: <id>`, `command: <command>`. The separator is always ` — `, never a hyphen, and a risk is written exactly ` — risk: security` or ` — risk: data-loss` after the finding's text: accord reads a risk from that mark slot only, never from the finding's words, a note or a reason. A mark slot whose value does not parse (`risks: security`, `risk: data_loss`, `risk: security` in backticks or quotes) is a record problem, and `accord round <id> --plan` refuses it on a plan record written under accord 0.4.1 or later. A value that is no kind (`risk: none`) is prose. A finding stays `open` or `unverified` until a critic lists it after `fixed:` or",
+      "cover": "cli",
+      "where": "packages/core/src/round/next.ts:482",
+      "quote": "a mark accord cannot read (\"",
+      "test": "packages/core/test/strict-record.test.ts:344",
+      "plan": "10-23"
+    },
+    {
+      "file": "packages/core/skills/accord/plan-critique.md",
+      "text": "`plan-review.md` starts with the line `Round record: 1`, above every heading; its only headings are `## Round <n> (whole)`, `## Round <n> (diff)` and `## Closed`. Before each round, and before step 8 of the skill appends `## Closed`, run `accord round <id> --plan`: exit 0 starts the round and gives its number and the cap; it counts only the rounds after the last `## Closed` line. Start each round on exit 0, follow the cap it prints and state no count of rounds of your own; a scoped re-check runs only when it also prints `Re-check: <round>.<n>, ...`, and its critic then checks only the fixes it lists. It prints `stop: report to owner` when no round may follow; a ticket claimed under an older accord keeps five rounds and the stop from round 3 (`accord round <id> --plan` prints `of 5` for it), and a fifth round that reports any finding stops it. On a stop, stop and report to the owner what it prints, as `./ask.md` says, and ask whether to change course, accept the open findings, or allow more rounds. Write the answer as the last line `verdict: accepted-by-owner \"<the owner's sentence>\"` in `plan-review.md`, which ends the loop as step 4 says; or, to allow more rounds, as the ledger Ruling `Ruling: the owner allows <n> more plan critique rounds after round <r> of cycle <k> — \"<the owner's sentence>\" — <cost if wrong>`, with r and k as the stop printed them; or, for a change of course, as that same Ruling with n the rounds the owner gives the reworked plan, then the re-plan. A round after the stop, allowed by the owner, that reports no findings clears it. Never append `## Closed` while a stop holds. On a `refused:` that says the loop has ended, the loop is over: go to step 7 of the skill, or at step 8 append `## Closed`. On any other `refused:`, fix what it names and run it again.",
+      "cover": "cli",
+      "where": "packages/core/src/round/next.ts:870",
+      "quote": "Round: ${answer.round} of ${answer.cap}",
+      "test": "packages/core/test/plan-cap.test.ts:337",
+      "plan": "10-23"
+    },
+    {
+      "file": "packages/core/skills/accord/plan-critique.md",
+      "text": "From accord 0.4.1, `accord round <id> --plan` lists the `plan.md`",
+      "cover": "cli",
+      "where": "packages/core/src/round/fixscope.ts:107",
+      "quote": "changes plan.md outside the tasks its open findings name",
+      "test": "packages/core/test/fix-scope.test.ts:171",
+      "plan": "10-23"
+    },
+    {
+      "file": "packages/core/skills/accord/plan-legacy-round1.md",
+      "text": "line at round 1: the ticket was claimed under an older accord, and step 1 of",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/plan-legacy-round1.md",
+      "quote": "the ticket was claimed under an older accord. It is done when round 1 is dispatched as below",
+      "plan": "10-23"
     }
   ]
 }

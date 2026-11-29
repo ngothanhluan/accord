@@ -535,6 +535,41 @@
       "text": "On a sliced ticket this file runs at the last slice, as `./slices.md` says"
     },
     {
+      "file": "packages/core/agents/researcher.md",
+      "rule": "- You are given the question and the library, with its version when it is known. Answer for that library only.",
+      "cover": "rule",
+      "where": "packages/core/agents/researcher.md",
+      "text": "You are given the question and the library, with its version when it is known."
+    },
+    {
+      "file": "packages/core/agents/researcher.md",
+      "rule": "- The repository is not your source: read it only to learn which version of the library it uses, when you were not told.",
+      "cover": "rule",
+      "where": "packages/core/agents/researcher.md",
+      "text": "The repository is not your source: read it only to learn which version of the library it uses"
+    },
+    {
+      "file": "packages/core/agents/scout.md",
+      "rule": "- Every fact carries `path:line`, the path written in full from the repository root, never shortened. A claim without a location is not a fact; leave it out. A file of another repository is cited `<name>:<path>:<line>`, `<name>` being a key of `repos:` in `accord/config.yml`.",
+      "cover": "rule",
+      "where": "packages/core/agents/scout.md",
+      "text": "never shortened and never a bare file name that two files share"
+    },
+    {
+      "file": "packages/core/agents/scout.md",
+      "rule": "- Every claim that something is absent, such as \"only\", \"none\", \"no other\" or \"not found\", is one row of `## Absent`: the claim; the JavaScript regular expression you searched with, matched line by line; the folders you searched, `.` for the whole repository; and the files allowed to match. The pattern is at most 200 characters with at most one `*`, `+` or `{n,}`, no backreference or lookaround and nothing quantified inside a repeated group: `accord scout check` refuses any other, naming the row. Write it as \"search logged\", never \"proven absent\". Never guess.",
+      "cover": "rule",
+      "where": "packages/core/agents/scout.md",
+      "text": "each a folder that holds a tracked file"
+    },
+    {
+      "file": "packages/core/agents/scout.md",
+      "rule": "- Your answer is at most 30 lines, in the form below. `## Files` is always there: every existing file the change is expected to touch, one per line, empty when there is none. Write a `|` inside a table cell as `\\|`.",
+      "cover": "rule",
+      "where": "packages/core/agents/scout.md",
+      "text": "one repository path per bullet for every existing file the change is expected to touch"
+    },
+    {
       "file": "packages/core/skills/accord/intent.md",
       "rule": "2. **Look before asking.** Run `accord related <id> --for scout --out scout-input.md`. Dispatch `accord-scout` with the path of `accord/tickets/<id>.md`, the questions the code can answer, and the path its `file:` line printed. Check its reply as `./scout.md` says, and save it as `accord/tickets/<id>/scout.md` only when that file does not exist. Never ask the owner what the code answers. A question about an existing project cites the file that prompted it. Before any question, read `./intent-research.md`.",
       "cover": "rule",

@@ -30,7 +30,7 @@ it('risk:parsing the scout prompt and the scout steps write the report form acco
     'never "proven absent"',
     '| Claim | Pattern | Folders | Allowed hits |',
     'in full from the repository root',
-    'Open every file the question names',
+    // Phase 10 10-20 (audit A #40): "Open every file the question names" is retired here: `accord scout check` refuses a citation to a path git does not track or a line beyond the file (check.ts citationProblems), so an unread file cannot pass.
   ]) {
     expect(flat(agent), phrase).toContain(phrase);
   }

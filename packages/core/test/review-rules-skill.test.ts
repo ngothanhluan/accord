@@ -31,7 +31,6 @@ const eachFile = (path: (dir: string) => string, check: (text: string, path: str
     return text === undefined ? [p + ' is missing'] : check(flat(text), p).map((m) => p + ' ' + m);
   });
 const eachSkill = (name: string, child: string | undefined, check: (text: string, path: string) => string[]): string[] => eachFile((dir) => stagePath(name, child, dir), check);
-const eachLaneS = (check: (text: string, path: string) => string[]): string[] => eachFile((dir) => `${dir}/accord/lane-s.md`, check);
 
 const REACH = [
   'says what reaches it, one of three kinds: a caller in the repository that can pass that input (`<path>:<line>`), a trust boundary the input enters through, or a quoted ticket line that describes the situation',
@@ -132,30 +131,36 @@ it('risk:regression the reviewer reads the Rulings that name a file and ends its
 
 const STEP4 = (text: string): string => text.slice(text.indexOf('4. **Classify.**'), text.indexOf('5. **Converged**'));
 const STEP6 = (text: string): string => text.slice(text.indexOf('6. **Cap.**'), text.indexOf('7. **Final review.**'));
+/** The rendered review-record.md (the review stage's own file keeps to its byte cap, so the mechanics of the judge and of every answer live there). */
+const eachRecord = (check: (text: string, path: string) => string[]): string[] => eachSkill('review', 'record', check);
 
-it('risk:regression review runs a fresh judge on each finding accord round names before any fix, keeps the reply under .accord-reports, and records each verdict with accord record mark (10-ac-15, 10-ac-22, D-11)', () => {
+it('risk:regression review keeps each reply under .accord-reports, writes the round with accord record round and runs a fresh judge on each finding accord round names before any fix (10-ac-15, 10-ac-22, D-11)', () => {
   expect(
     eachSkill('review', undefined, (text) =>
       lacks(STEP4(text), [
-        "Keep each reviewer's reply as it returned in `.accord-reports/<id>/review-<round>-<lens>.md` (git-ignored), write the round from it with `accord record round <id> <that file>` (`--final`, `--lens <name>` and `--append` as `./review-record.md` says), commit `review.md`, then run `accord round <id>`.",
-        'For each `refused: <r>.<n> needs a verdict` it prints, dispatch a fresh `accord-judge` before any fix executor, giving it that reply file, `<r>.<n>` and the word that no test is run, and record its verdict with `accord record mark <id> <r>.<n> judge holds`, `judge unclear` or `judge drop <path>:<line> <evidence>`.',
-        'A dropped finding gets no executor, and a dropped `risk:` finding goes to the owner, whose words are recorded with `accord record mark <id> <r>.<n> owner <words>`.',
-        'A ticket with an earlier `ruleset:` line, or with `review.judge: off`, prints no such refusal and sends its findings to their fix as before.',
-        'with `accord record mark <id> <r>.<n> class patch|plan-gap|intent-gap`',
-        'Record each fix with `accord record mark <id> <r>.<n> fixed`, which takes the commit and `checked:` from the fix report.',
-        '`accord record mark <id> <r>.<n> addressed <path>:<line>` or `not-addressed <path>:<line>`',
+        'Keep each reply under `.accord-reports/<id>/` (git-ignored), write the round with `accord record round`, run `accord round <id>`: a fresh `accord-judge` checks each finding it says needs a verdict before any fix executor.',
+        'Every answer goes in with `accord record mark`, as `./review-record.md` says.',
       ]),
     ),
   ).toEqual([]);
 });
 
-it('risk:regression review answers a rare reachable case accepted risk and records an ambiguous finding with no fix round, never for a risk finding, and gives the answer a refusal names (10-ac-29, 10-ac-31, D-15)', () => {
+it('risk:regression review-record names the judge step on accord round\'s refusal, each verdict and answer with accord record mark, the states it writes and the answer a refusal names (10-ac-15, 10-ac-22, 10-ac-29, 10-ac-31, D-11, D-15)', () => {
   expect(
-    eachSkill('review', undefined, (text) =>
-      lacks(STEP4(text), [
-        'A reachable but rare case may be answered `accord record mark <id> <r>.<n> accepted-risk <why>`, never for a `risk:` finding;',
-        'a finding the reviewer reports as `ambiguous ac-<n>, built: <reading>` is recorded with `accord record mark <id> <r>.<n> ambiguous ac-<n> <reading>`, opens no fix round, and verify lists its `warn:` line.',
-        'When `accord record mark` refuses an answer for a ticket claimed earlier, give the answer its refusal names.',
+    eachRecord((text) =>
+      lacks(text, [
+        'with `accord record round <id> <reply file>` (`--final`, `--lens <name>`, `--append`, `--head <sha>`; the reply file is the reviewer\'s reply kept under `.accord-reports/<id>/review-<round>-<lens>.md`, git-ignored)',
+        'Each class, verdict, fix and answer is written with `accord record mark <id> <r>.<n> <answer>`, never by hand.',
+        'for each `refused: <r>.<n> needs a verdict` it prints, dispatch a fresh `accord-judge` before any fix executor, giving it the reply file, `<r>.<n>` and the word that no test is run',
+        'record its verdict with `judge holds`, `judge unclear` or `judge drop <path>:<line> <evidence>` (the `path:line` its `does not hold` named), which writes the state `dropped by judge`.',
+        'A dropped finding gets no executor, and a dropped `risk:` finding goes to the owner, whose words go in with `owner <words>`.',
+        'A ticket with an earlier `ruleset:` line, or with `review.judge: off`, prints no such refusal and sends its findings to their fix as before.',
+        '`class patch|plan-gap|intent-gap`',
+        '`fixed`, which takes the commit and `checked:` from the fix report `accord brief <id> --fix` wrote (or `fixed <sha> --checked <places>`)',
+        '`addressed <path>:<line>` and `not-addressed <path>:<line>`, which answer a re-review',
+        '`accepted-risk <why>`, the state `accepted risk`, for a reachable but rare case, never for a `risk:` finding',
+        '`ambiguous ac-<n> <reading>`, the state `ambiguous`, for a finding the reviewer reported as `ambiguous ac-<n>, built: <reading>`, which opens no fix round and which verify lists as a `warn:` line',
+        'For a ticket claimed before 0.24.0 `accord record mark` refuses the judge, `accepted-risk` and `ambiguous` answers and names the answers it has: give one of those.',
       ]),
     ),
   ).toEqual([]);
@@ -164,36 +169,34 @@ it('risk:regression review answers a rare reachable case accepted risk and recor
 it('risk:regression review sends no Nice to the ledger from ruleset 0.24.0 and a ticket with an earlier ruleset still does (10-ac-20, D-14)', () => {
   expect(
     eachSkill('review', undefined, (text) =>
-      lacks(STEP4(text), [
-        'From ruleset 0.24.0 the reviewer reports no Nice and none goes to the ledger; a ticket with an earlier `ruleset:` line, or none, sends its Nice findings to the ledger under `## Deferred`, not fixed.',
-      ]),
+      lacks(STEP4(text), ['From ruleset 0.24.0 no Nice goes to the ledger; an earlier `ruleset:` line, or none, keeps it under `## Deferred`, not fixed.']),
     ),
   ).toEqual([]);
 });
 
-it('risk:regression review caps by what accord round prints, reads out its Intent line at a stop and states no round count of its own (10-ac-4, 10-ac-30, D-06, D-15)', () => {
+it('risk:regression review caps by what accord round prints, reads out its Intent line at a stop and states no round count (10-ac-4, 10-ac-30, D-06, D-15)', () => {
   expect(
     eachSkill('review', undefined, (text) => {
       const six = STEP6(text);
       return [
         ...lacks(six, [
-          'and follow what it prints: `Round: <n> of <cap>` and `Fix executor model: <model>` on exit 0, the final review\'s own round, and `Re-review:` first.',
-          'On `stop: report to owner` or `refused:`, act as `./review-record.md` says, and read its `Intent:` line out to the owner with the open findings, which may be an intent problem and not a code fix; never report the work finished.',
-          'State no round count of your own.',
+          'and follow what it prints: the round, `Fix executor model: <model>`, the final review\'s own round, `Re-review:` first.',
+          'On `stop: report to owner` or `refused:`, act as `./review-record.md` says and read out its `Intent:` line with the open findings; never report the work finished.',
+          "Past the cap a round needs the owner's Ruling. State no round count.",
         ]),
-        ...['at most five rounds', 'a Should or a Must from round 3', 'five rounds'].filter((bad) => six.includes(bad)).map((bad) => 'step 6 still says "' + bad + '"'),
-        ...lacks(text, ['follow what `accord round` prints for the rounds after it']),
+        ...['at most five rounds', 'a Should or a Must from round 3', 'five rounds', 'round 3'].filter((bad) => six.includes(bad)).map((bad) => 'step 6 still says "' + bad + '"'),
+        ...lacks(text, ['one fix and one scoped re-review, as in step 4, in the rounds `accord round` prints']),
       ];
     }),
   ).toEqual([]);
 });
 
-it('risk:regression review writes its verdict with accord record verdict and ends on the anchor line, naming no next stage file (10-ac-22, 10-ac-2r, D-13, D-14)', () => {
+it('risk:regression review writes its rounds and verdict with accord record and ends on the anchor line, naming no next stage file (10-ac-22, 10-ac-2r, D-13, D-14)', () => {
   expect(
     eachSkill('review', undefined, (text) => [
       ...lacks(text, [
-        'Write every round to `accord/tickets/<id>/review.md` with `accord record round`, as `./review-record.md` says, ending with `accord record verdict <id> converged`, or, when the owner accepts any stop with findings still open, `accord record verdict <id> accepted-by-owner "<the owner\'s sentence>"`.',
-        '9. Run `accord anchor <id>` and read the file its `Stage file:` line names.',
+        '8. **Record.** Write each round and the verdict with `accord record round` and `verdict`; commit it.',
+        '9. Read the file `accord anchor` names as `Stage file:`.',
         'tell the owner so in one line and read the file its `Stage file:` line names',
       ]),
       ...(text.includes('`./verify.md`') ? ['still names ./verify.md'] : []),

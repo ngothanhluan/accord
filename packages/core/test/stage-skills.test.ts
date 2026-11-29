@@ -48,7 +48,7 @@ const REQUIRED: Record<string, readonly string[]> = {
   approach: ['accord anchor', 'accord-planner', '`direction` mode', 'accord-critic', '## Approach', 'accord approve', 'accord gate ready', '`Stage file:`', 'ladder order', 'not yet ruled out', 'three failure scenarios', 'undone', 'back to step 3', 'Commit `accord/tickets/<id>.md`', 'Corrections and Approach as written', 'approved_hash:', './approach-critique.md', '`accord round <id> --approach`', './scout.md', 'accord scout check'],
   plan: ['accord anchor', 'accord-planner', 'baseline:', 'covers:', 'verify:', 'after:', 'accord gate plan', 'plan_hash:', 'accord-critic', '`accord round <id> --plan`', 'fewest Must', 'tests.full', './build.md', 'accord subject plan_ready <id>', 'Only the first', '**Re-plan**', '`baseline:` never changes', 'highest existing number', 'step 7 does not re-run', 'since the last plan-ready commit', './resume.md'],
   build: ['accord anchor', 'accord brief', 'accord-executor', 'tests.affected', 'accord task-done', 'BLOCKED: context', 'change note', 'accord approve', './plan.md', './review.md', './verify.md', '`Stage: plan`', 'accord-debug', 'git status --porcelain', './scout.md', 'Report file', 'BLOCKED: conflict', './build-waves.md'],
-  review: ['accord anchor', 'accord review-package', 'accord-reviewer', 'accord-final-reviewer', 'Must', 'Should', 'Nice', 'patch', 'plan-gap', 'intent-gap', 'round 3', 'Undeclared files', 'five', 'fix_round_tier_up', 'verdict: converged', 'verdict: accepted-by-owner', './verify.md', 're-review', 'places checked:', 'ADDRESSED', './review-record.md', './review-security.md', './plan.md', './build.md'],
+  review: ['accord anchor', 'accord review-package', 'accord-reviewer', 'accord-final-reviewer', 'Must', 'Should', 'Nice', 'patch', 'plan-gap', 'intent-gap', 'Undeclared files', 'accord record', 'accord-judge', '.accord-reports', 'Stage file:', 're-review', 'places checked:', 'ADDRESSED', './review-record.md', './review-security.md', './plan.md', './build.md'],
   verify: ['accord anchor', 'tests.full', 'accord-verifier', 'verification.md', 'try this', 'cost if wrong', 'verified:', 'accord gate done', './resume.md', './verify-ci.md', './verify-deferred.md', './verify-writer.md', './build.md'],
   debug: ['accord anchor', 'accord-debugger', 'debug.md', 'hypothes', 'measurement', 'cheapest probe', 'parallel', 'reproduction', 'three', '## Resolved', '## Episode <n>', 'no `## Resolved` heading follows its `## Episode <n>` heading', 'its step 3 for the task that entered debug', 'the build stage of `/accord`', './resume.md'],
 };
@@ -209,8 +209,8 @@ it('risk:regression no stage text names the build review or verify command (D-04
           // Phase 08.8 D-03: with review off the next step is the review-off security review, then verify
           expect(text(file), file).toMatch(/[Nn]ext: `\.\/review\.md`\. When `accord anchor` names review off, follow the section `With the review stage off` of `\.\/review-security\.md`, then `\.\/verify\.md`/);
         }
-        expect(text(stagePath('review', undefined, dir)), dir + ' review.md').toContain('go to the stage it names next, `./verify.md`');
-        expect(text(stagePath('review', undefined, dir)), dir + ' review.md step 9').toContain('9. Next: `./verify.md`.');
+        expect(text(stagePath('review', undefined, dir)), dir + ' review.md').toContain('tell the owner so in one line and read the file its `Stage file:` line names');
+        expect(text(stagePath('review', undefined, dir)), dir + ' review.md step 9').toContain('9. Read the file `accord anchor` names as `Stage file:`.');
         expect(text(dir + '/accord-resolve-pr/SKILL.md'), dir + ' accord-resolve-pr').toContain("handle them as the review stage of `/accord` handles one round's findings");
         expect(text(dir + '/accord-review-pr/SKILL.md'), dir + ' accord-review-pr').toContain("It uses the size rule of accord's own review stage, step 4 below, and none of its fix rounds");
         // ask.md and failure.md render in several folders; where one is rendered it names the stage of /accord
@@ -696,7 +696,7 @@ it('risk:regression every fix round, a Should-only one included, gets a re-revie
       if (skill.includes(p)) bad.push(skillPath + ' still holds: ' + p);
     }
     if (!skill.includes('**Converged** means no Must or Should is open, every fixed finding is answered `addressed:`')) bad.push(skillPath + ' step 5 lacks the addressed: convergence');
-    if (!step7.includes('If it finds a Must or a Should: one fix and one scoped re-review, as in step 4.')) bad.push(skillPath + ' step 7 lacks the re-review of a Should');
+    if (!step7.includes('If it finds a Must or a Should: one fix and one scoped re-review, as in step 4, in the rounds `accord round` prints.')) bad.push(skillPath + ' step 7 lacks the re-review of a Should');
     if (step7.includes('with no re-review')) bad.push(skillPath + ' step 7 still holds: with no re-review');
     // a Should the scoped re-review answers NOT ADDRESSED is open, so converged cannot be written: step 7 routes it to the owner as it does a Must (D-17)
     if (!step7.includes('If a Must or a Should is still open after that')) bad.push(skillPath + ' step 7 has no route for a Should still open after the scoped re-review');
@@ -959,12 +959,12 @@ it('ac-1 a failure reported after verify goes to the debug stage before any fix'
   expect(exec).toContain('the CI log the brief gives is its failing output');
 });
 
-it('risk:complex-branching the fix review after verify reads only the changes after the review base and counts its own five rounds', () => {
+it('risk:complex-branching the fix review after verify reads only the changes after the review base and takes its rounds from what accord round prints', () => {
   const rv = (files.find((f) => f.path === stagePath('review'))?.text ?? '').replace(/\s+/g, ' ');
   const step2 = rv.slice(rv.indexOf('2. **Package.**'), rv.indexOf('3. **Reviewers.**'));
   expect(step2).toContain('after that head');
   expect(step2).not.toContain('`Review base: <sha>`');
-  expect(rv.slice(rv.indexOf('6. **Cap.**'), rv.indexOf('7. **Final review.**'))).toContain('after verify counted from the first round after it');
+  expect(rv.slice(rv.indexOf('6. **Cap.**'), rv.indexOf('7. **Final review.**'))).toContain('State no round count');
 });
 
 const flatText = (p: string) => (files.find((f) => f.path === p)?.text ?? '').replace(/\s+/g, ' ');
@@ -1160,7 +1160,7 @@ it('risk:regression the re-review rule is stated once: added-code rounds, the ne
   if (!step5.includes('a NOT ADDRESSED one is reopened')) bad.push('SKILL.md step 5 does not reopen a NOT ADDRESSED finding');
   if (!step6.includes('`Re-review:`')) bad.push('SKILL.md step 6 has no route for the Re-review: line');
   // at the cap the re-review round past it needs the owner's Ruling, in all three texts (round 3)
-  if (!step6.includes("past the cap, on the owner's Ruling")) bad.push('SKILL.md step 6 does not say a re-review past the cap needs the owner');
+  if (!step6.includes("Past the cap a round needs the owner's Ruling")) bad.push('SKILL.md step 6 does not say a re-review past the cap needs the owner');
   for (const [name, text] of [['record.md', record], ['lane-s.md', lane]] as const) {
     if (!text.includes("at the cap `accord round` stops instead, naming them, and that round needs the owner's Ruling allowing one more round")) bad.push(name + ' does not say a re-review past the cap needs the owner');
   }
@@ -1827,7 +1827,7 @@ it('risk:regression the review lane S and plan critique skills ask accord round 
   const planSkill = stagePath('plan');
   const problems = [
     ...missing(review, ['`accord round <id>`', 'Fix executor model', "with its path and step 6's `model`"]),
-    ...['stop: report to owner', 'before each round and before the verdict'].filter((p) => !step6.includes(p)).map((p) => 'review step 6 lacks: ' + p),
+    ...['stop: report to owner', 'before each round and the verdict'].filter((p) => !step6.includes(p)).map((p) => 'review step 6 lacks: ' + p),
     ...missing(record, [
       'Round record: 2',
       '## Return from verify <sha>',

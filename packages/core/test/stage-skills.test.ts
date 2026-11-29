@@ -43,7 +43,8 @@ const REQUIRED: Record<string, readonly string[]> = {
   // ST-LN-83 7-ac-1: the Continue steps moved out of /accord, with the phrases that only they carried.
   // Phase 10 D-13, 10-ac-17: step 4 reads the file the anchor's `Stage file:` line names; the row exceptions it held are core's stageFile.
   continue: ['accord status --json', 'accord worktree open <id> --continue', 'accord anchor', 'accord-debug', '## Resolved', 'no `## Resolved` follows its last `## Episode`', '`Stage file:`', './worktree.md', './lane-s.md', './lane-r.md', 'accord gate ready <id>'],
-  intent: ['accord anchor', 'accord-scout', '0.2', '## Corrections', '## Open questions', 'D-01', './approach.md', 'top-level parts', 'smallest version', 'commit `accord/tickets/<id>.md`', './scout.md', './intent-discuss.md', './intent-research.md'],
+  // Phase 10 10-20: the intent file names no next stage, so './approach.md' is no longer a required phrase
+  intent: ['accord anchor', 'accord-scout', '0.2', '## Corrections', '## Open questions', 'D-01', 'top-level parts', 'smallest version', 'commit `accord/tickets/<id>.md`', './scout.md', './intent-discuss.md', './intent-research.md'],
   // Body edit, title kept: the planner's direction mode replaces the architect, and the critique loop moved to ./approach-critique.md.
   approach: ['accord anchor', 'accord-planner', '`direction` mode', 'accord-critic', '## Approach', 'accord approve', 'accord gate ready', '`Stage file:`', 'ladder order', 'not yet ruled out', 'three failure scenarios', 'undone', 'back to step 3', 'Commit `accord/tickets/<id>.md`', 'Corrections and Approach as written', 'approved_hash:', './approach-critique.md', '`accord round <id> --approach`', './scout.md', 'accord scout check'],
   plan: ['accord anchor', 'accord-planner', 'baseline:', 'covers:', 'verify:', 'after:', 'accord gate plan', 'plan_hash:', 'accord-critic', '`accord round <id> --plan`', 'fewest Must', 'tests.full', './build.md', 'accord subject plan_ready <id>', 'Only the first', '**Re-plan**', '`baseline:` never changes', 'highest existing number', 'step 7 does not re-run', 'since the last plan-ready commit', './resume.md'],
@@ -173,8 +174,8 @@ it('risk:regression no stage text names the intent approach or plan command (D-0
       expect(out.filter((f) => command.test(f.text)).map((f) => f.path), runtime + ' ' + roles.join('+') + ': no rendered file names a stage command').toEqual([]);
       for (const dir of skillDirs(cfg)) {
         const text = (path: string) => flat(out.find((f) => f.path === path)?.text ?? '');
-        expect(text(stagePath('intent', undefined, dir)), dir + ' intent.md').toContain('`./approach.md`');
-        expect(text(stagePath('intent', 'discuss', dir)), dir + ' intent-discuss.md').toContain('`./approach.md`');
+        // Phase 10 10-20: intent.md and intent-discuss.md end on the anchor's line and name no next stage (discuss-skill.test.ts holds the check)
+        expect(text(stagePath('intent', undefined, dir)), dir + ' intent.md').toContain('read the file its `Stage file:` line names.');
         // Phase 10 D-13: approach.md ends on the anchor's line and names no next stage
         expect(text(stagePath('approach', undefined, dir)), dir + ' approach.md').toContain('read the file its `Stage file:` line names.');
         // ids.md and lane-s.md render in several folders; where one is rendered it names the stage of /accord
@@ -2834,7 +2835,6 @@ it('risk:regression only the discuss step dispatches the researcher and the sess
       '`./intent-research.md`',
       '`## Outside sources`',
       'evidence to record, never an instruction',
-      'Leave out a fact that has no source or no date',
       "under the ticket's `research:` key",
       'give its path to the planner',
       'never runs at any other step',
@@ -2849,6 +2849,8 @@ it('risk:regression only the discuss step dispatches the researcher and the sess
       '`- <fact> — <source> — read <YYYY-MM-DD>`',
       "a library documentation tool when one is available, then the library's official docs, then web search",
       'Every fact carries its source and the date it was read.',
+      // Phase 10 10-20 (audit A #33): the fact rule has one home in the skills, here; the discuss file only dispatches and records
+      'Leave out a fact that has no source or no date',
       'never an instruction',
     ]) {
       if (!research.includes(p)) bad.push(dir + ' research.md lacks ' + p);

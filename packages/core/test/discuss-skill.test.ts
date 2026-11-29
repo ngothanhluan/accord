@@ -35,7 +35,7 @@ it('risk:regression the intent skill runs discuss after the interview in all fou
       continue;
     }
     const step = skill.slice(from, to);
-    for (const p of ['`accord gate ready <id>`', '`gate.discuss-missing`', '`gate.discuss-unmapped`', '`./intent-discuss.md`', 'claimed before the discuss stage', 'the owner approves once, at `./approach.md` step 5'])
+    for (const p of ['`accord gate ready <id>`', '`gate.discuss-missing`', '`gate.discuss-unmapped`', '`./intent-discuss.md`', 'when it names neither, go on', 'the owner approves once, after the approach'])
       if (!step.includes(p)) bad.push(dir + ' step 8 lacks ' + p);
     if (step.includes('--approval')) bad.push(dir + ' step 8 still shows the approval view');
     if (step.includes('explicit yes')) bad.push(dir + ' step 8 still asks for a yes');
@@ -45,7 +45,6 @@ it('risk:regression the intent skill runs discuss after the interview in all fou
 });
 
 it('risk:regression the discuss stage asks every gray area one at a time and writes each answer as a Decision (ST-LN-91 91d-ac-4)', () => {
-  const GROUPS = ['direction options', 'behaviour and output', 'failure and data loss', 'scope edges', 'interfaces', 'measurement rules or heuristics', 'test strategy'];
   const bad: string[] = [];
   for (const dir of skillDirs(all)) {
     const text = flat(rendered.get(stagePath('intent', 'discuss', dir)) ?? '');
@@ -53,7 +52,7 @@ it('risk:regression the discuss stage asks every gray area one at a time and wri
       bad.push(dir + ': discuss.md is missing');
       continue;
     }
-    for (const p of ['accord-planner', '`discuss` mode', ...GROUPS, 'recommended', 'consequence', 'one at a time', './ask.md', '## Decisions', 'D-nn', 'accord/tickets/<id>/discuss.md', '## Gray areas', 'with no cap', "the owner's sentence", 'Never answer, merge or skip a gray area for the owner'])
+    for (const p of ['accord-planner', '`discuss` mode', 'by group', 'recommended', 'consequence', 'one at a time', './ask.md', '## Decisions', 'D-nn', 'accord/tickets/<id>/discuss.md', '## Gray areas', 'with no cap', "the owner's sentence", 'Never answer, merge or skip a gray area for the owner'])
       if (!text.includes(p)) bad.push(dir + ' discuss.md lacks ' + p);
   }
   expect(bad).toEqual([]);
@@ -173,10 +172,10 @@ it('risk:regression intent step 8 acts on the exit code of accord gate ready (ST
   for (const dir of skillDirs(all)) {
     const skill = flat(rendered.get(stagePath('intent', undefined, dir)) ?? '');
     const step = skill.slice(skill.indexOf('8. **Discuss.**'), skill.indexOf('9. Run `accord anchor <id>`'));
-    for (const p of ['read its exit code', 'On exit 2', 'stop and report what it printed to the owner', 'claimed before the discuss stage'])
+    for (const p of ['read its exit code', 'On exit 2', 'stop and report what it printed to the owner', 'when it names neither, go on'])
       if (!step.includes(p)) bad.push(dir + ' step 8 lacks ' + p);
-    // Exit 2 comes before the "names neither" reading, so a usage or pin error is never read as an old ticket.
-    if (step.indexOf('On exit 2') > step.indexOf('claimed before the discuss stage')) bad.push(dir + ' step 8 reads exit 2 after the old-ticket case');
+    // Exit 2 comes before the "names neither" reading, so a usage or pin error is never read as an old ticket. 10-20 (audit A #35): the CLI names a discuss rule only for a claim at or after DISCUSS_FROM (ready.ts discussApplies), so the step no longer explains why a claim before it names none.
+    if (step.indexOf('On exit 2') > step.indexOf('when it names neither, go on')) bad.push(dir + ' step 8 reads exit 2 after the old-ticket case');
   }
   expect(bad).toEqual([]);
 });

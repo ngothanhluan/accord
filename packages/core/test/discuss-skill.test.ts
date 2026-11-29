@@ -154,9 +154,10 @@ it('risk:regression the approach critic runs the rounds accord round prints, and
   expect(bad).toEqual([]);
 });
 
-it('risk:regression the planner always returns the test-strategy area, so a ticket can pass Ready (ST-LN-91 IN-03)', () => {
+it('risk:regression the planner returns the test-strategy area for a ticket with an earlier ruleset, so it can pass Ready, and an empty list is valid from 0.24.0 (ST-LN-91 IN-03, 10-ac-19)', () => {
   const planner = flat(agents.get('.claude/agents/accord-planner.md') ?? '');
-  expect(planner).toContain('always return at least one gray area, the test strategy');
+  expect(planner).toContain('A ticket with an earlier `ruleset:` line, or none, keeps: return every open gray area and, even when nothing else is open, at least one, the test strategy');
+  expect(planner).toContain('An empty list is a valid answer');
   expect(planner).toContain('accord gate ready');
   const bad: string[] = [];
   for (const dir of skillDirs(all)) {

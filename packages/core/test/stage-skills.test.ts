@@ -377,7 +377,7 @@ it('ac-1 the intent skill shows intent and the criteria verbatim before the arch
     const lists = {
       sentence: idx((s) => /^\d+\. \*\*Discuss\./.test(s)),
       auditor: idx((s) => s.includes('accord-auditor')),
-      next: idx((s) => /^\d+\. Next: `\.\/approach\.md`/.test(s)),
+      next: idx((s) => /^\d+\. Run `accord anchor <id>` and read the file its `Stage file:` line names\./.test(s)),
     };
     if (lists.auditor.length) bad.push(path + ' a step still dispatches accord-auditor');
     const off = Object.entries(lists).filter(([name, l]) => name !== 'auditor' && l.length !== 1);
@@ -405,7 +405,7 @@ it('risk:regression the intent skill has no audit step and no rendered skill or 
     if (steps.some((s) => /^\d+\. \*\*Audit/.test(s))) bad.push(path + ' still has an audit step');
     if (!/^7\. \*\*Write back\*\*/.test(steps[6] ?? '') || !(steps[6] ?? '').includes('commit `accord/tickets/<id>.md`')) bad.push(path + ' step 7 is not Write back with the commit of the ticket');
     if (!/^8\. \*\*Discuss\./.test(steps[7] ?? '')) bad.push(path + ' step 8 is not Discuss');
-    if (!/^9\. Next: `\.\/approach\.md`/.test(steps[8] ?? '')) bad.push(path + ' step 9 is not Next');
+    if (!/^9\. Run `accord anchor <id>` and read the file its `Stage file:` line names\./.test(steps[8] ?? '')) bad.push(path + ' step 9 is not the anchor line');
   }
   for (const f of [...skills, ...agentTargets(all)]) if (/auditor/i.test(f.text)) bad.push(f.path + ' names the auditor');
   expect(bad).toEqual([]);

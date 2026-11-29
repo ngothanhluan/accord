@@ -81,8 +81,7 @@ it('risk:regression the rendered approach step 2 sends a ui ticket with no token
       'two or three',
       '`accord/assets/<id>/option-1.html`',
       '`option-3.html`',
-      'one file, no build step',
-      'no remote',
+      'as `./prototype.md` says',
       'the skill the `ui.direction` key',
       './direction.md',
       'never runs its own intent, plan or done',
@@ -123,8 +122,6 @@ it('risk:regression direction.md is the built-in direction default: two or three
       './prototype.md',
       'derived from what the project already has',
       'one HTML file',
-      'no build step',
-      'no remote',
       '`Derived from:`',
       'the designer role loads it too',
     ];

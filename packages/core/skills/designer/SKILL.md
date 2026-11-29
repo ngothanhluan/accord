@@ -7,9 +7,7 @@ kind: role
 loads: [shared/direction.md, shared/prototype.md]
 ---
 
-Designer is a stage a ticket passes through, not a job title. The same person
-and agent move through intent, design, and implementation in turn. This stage
-ends when the ticket carries the design reference the gate was asking for.
+This stage ends when the ticket carries the design reference the gate was asking for.
 
 ## Steps
 

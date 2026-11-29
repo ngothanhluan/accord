@@ -31,6 +31,7 @@
   { "item": "security: accord approve runs only on the owner's yes (audit B #23)", "file": "packages/core/skills/accord/approach-approval.md", "phrase": "`accord approve` runs only on a yes to the sections as shown" },
   { "item": "data integrity: the baseline never writes or reuses a report (audit B #30)", "file": "packages/core/skills/accord/plan-baseline.md", "phrase": "never write a report, and never run `accord tests baseline` against an old one" },
   { "item": "data loss: a slice is never rebased or force pushed (audit B #38)", "file": "packages/core/skills/accord/slices.md", "phrase": "Nothing is rebased and nothing is pushed with force" },
+  { "item": "security: a prototype loads nothing from outside, the owner opens it from a disk or a branch (audit B #42, A #53)", "file": "packages/core/skills/shared/prototype.md", "phrase": "no remote script, stylesheet, font or image, because the owner opens it from a disk or a branch" },
   { "item": "security: a lint rule is not argued around (audit B #43)", "file": "packages/core/skills/shared/prototype.md", "phrase": "and stop, rather than working around the rule" },
   { "item": "security: validation at trust boundaries is never cut (audit B #17)", "file": "packages/core/templates/ruleset.md", "phrase": "Never cut validation at" },
   { "item": "security: a criterion test is never weakened (audit C #37)", "file": "packages/core/agents/executor.md", "phrase": "you never weaken a criterion test after showing it fail" },

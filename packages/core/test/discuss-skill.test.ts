@@ -29,7 +29,7 @@ it('risk:regression the intent skill runs discuss after the interview in all fou
       continue;
     }
     const from = skill.indexOf('8. **Discuss.**');
-    const to = skill.indexOf('9. Next');
+    const to = skill.indexOf('9. Run `accord anchor <id>`');
     if (from < 0 || to < from) {
       bad.push(dir + ': step 8 is not the discuss step');
       continue;
@@ -171,7 +171,7 @@ it('risk:regression intent step 8 acts on the exit code of accord gate ready (ST
   const bad: string[] = [];
   for (const dir of skillDirs(all)) {
     const skill = flat(rendered.get(stagePath('intent', undefined, dir)) ?? '');
-    const step = skill.slice(skill.indexOf('8. **Discuss.**'), skill.indexOf('9. Next'));
+    const step = skill.slice(skill.indexOf('8. **Discuss.**'), skill.indexOf('9. Run `accord anchor <id>`'));
     for (const p of ['read its exit code', 'On exit 2', 'stop and report what it printed to the owner', 'claimed before the discuss stage'])
       if (!step.includes(p)) bad.push(dir + ' step 8 lacks ' + p);
     // Exit 2 comes before the "names neither" reading, so a usage or pin error is never read as an old ticket.

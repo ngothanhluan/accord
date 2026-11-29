@@ -801,7 +801,7 @@ function intentStep8(): string[] {
   const bad: string[] = [];
   for (const dir of skillDirs(all)) {
     const text = (everyFile.get(stagePath('intent', undefined, dir)) ?? '').replace(/\s+/g, ' ');
-    const step = text.slice(text.indexOf('8. **Discuss.**'), text.indexOf('9. Next'));
+    const step = text.slice(text.indexOf('8. **Discuss.**'), text.indexOf('9. Run `accord anchor <id>`'));
     if (!step) { bad.push(dir + ' intent step 8 is not the discuss step'); continue; }
     if (!step.includes('./intent-discuss.md')) bad.push(dir + ' intent step 8 lacks ./intent-discuss.md');
     for (const p of ['explicit yes', '--approval']) if (step.includes(p)) bad.push(dir + ' intent step 8 still holds ' + p);

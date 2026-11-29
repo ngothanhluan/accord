@@ -209,3 +209,82 @@ it('risk:regression the approval view lists, on a ticket claimed before 0.4.1, e
     ),
   ).toEqual([]);
 });
+
+it('risk:regression the planner discuss mode applies the question test from ruleset 0.24.0 and keeps the test-strategy rule for an earlier ruleset (10-ac-27r, D-12, D-15)', () => {
+  const text = flat(plannerText);
+  expect(
+    lacks(text, [
+      // the new half
+      "From ruleset 0.24.0 return a gray area only when two reasonable readings give the owner different observable results, nothing on record (code, docs, ticket, Decisions, research) settles it, and the criterion's data can reach the case",
+      'label it `ask` when its answer changes the Intent, a criterion, a Veto, a public interface or data loss or security, and otherwise label it `Ruling` with a default and its cost if wrong',
+      'ranked by cost if wrong, highest first',
+      'The edge kinds empty, boundary or limit, repeat or duplicate, order, concurrent run and encoding are examples that help find such cases, not a walk over every criterion',
+      'no Ruling is written for an edge that does not apply',
+      'a criterion that something must be absent names where to look, the check and the absent result',
+      'An empty list is a valid answer',
+      // the old half, kept for a ticket with an earlier `ruleset:` line
+      'A ticket with an earlier `ruleset:` line, or none, keeps: return every open gray area and, even when nothing else is open, at least one, the test strategy (which test proves each criterion, at which layer), because `accord gate ready` needs one gray area mapped to a Decision',
+    ]),
+  ).toEqual([]);
+  expect(text).not.toContain('always return at least one gray area, the test strategy');
+});
+
+it('risk:regression intent-discuss asks every area that passes the test, ranked, and writes every other as a Ruling line (10-ac-18, D-12 as amended)', () => {
+  expect(
+    eachSkill('intent', 'discuss', (text) =>
+      lacks(text, [
+        'From ruleset 0.24.0 every gray area that passes the test below is asked and settled before anyone drafts an approach, and every other gray area is a Ruling',
+        "A gray area passes the test when two reasonable readings give the owner different observable results, nothing on record settles it, the criterion's data can reach the case, and its answer changes the Intent, a criterion, a Veto, a public interface or data loss or security",
+        'ranked by cost if wrong, highest first, one at a time, with no cap, as `./ask.md` says',
+        'each naming the criterion or line it decides',
+        ' — Ruling: <default> — <cost if wrong>',
+        'a fact the code answers is no gray area but an assumption you state for the owner to correct',
+        'implementation detail and a rare or unreachable case are Rulings with their reason',
+        'forces no test-strategy gray area',
+        'An empty list is a valid answer',
+        'Never answer, merge or skip a gray area for the owner',
+      ]),
+    ),
+  ).toEqual([]);
+});
+
+it('risk:regression intent-discuss ends by showing the five highest Rulings and asking once, and an earlier ruleset keeps asking every area through two steps keyed on the CLI (10-ac-28, 10-ac-18, D-15)', () => {
+  expect(
+    eachSkill('intent', 'discuss', (text) =>
+      lacks(text, [
+        // Rulings shown
+        'show the five Rulings with the highest cost if wrong, one line each with its reason, and when more exist one line saying how many more discuss.md holds',
+        'ask once whether they all look right, as `./ask.md` says',
+        'When the owner opens one, turn it into a question',
+        'With no Ruling there is nothing to show and no question',
+        // the earlier-ruleset steps, keyed on what the CLI prints
+        'a ticket with an earlier `ruleset:` line, or none, asks every gray area the ticket leaves open',
+        'On `gate.discuss-unmapped` naming a Ruling line, the ticket has an earlier `ruleset:` line: put that area to the owner as step 3 does and write its D-nn as step 4 says',
+        'On `gate.discuss-missing` saying no gray area is listed, ask the owner the test strategy as one area (which test proves each criterion, at which layer) and write its D-nn',
+        'neither a D-nn nor a Ruling',
+      ]),
+    ),
+  ).toEqual([]);
+});
+
+it('risk:regression intent.md states the parts, the smallest version and the size as assumptions from ruleset 0.24.0, keeps steps 3 and 4 for an earlier ruleset, and ends on the anchor line (10-ac-19, 10-ac-2r, D-12)', () => {
+  expect(
+    eachSkill('intent', undefined, (text) => [
+      ...lacks(text, [
+        // the new half
+        'From ruleset 0.24.0 ask no fixed question about the parts of the request, the smallest version or the expected size, and take no ambiguity score',
+        'state each as an assumption in your write-back at step 7',
+        "the Intent's `Expected size: <N> tasks` line",
+        'nothing forces a test-strategy gray area',
+        // the old half, steps 3 and 4 word for word under the earlier-ruleset condition
+        "On a ticket with an earlier `ruleset:` line, or none: Before the first score, list the request's top-level parts and ask the owner to confirm them.",
+        '4. On a ticket with an earlier `ruleset:` line, or none: **Score ambiguity** from 0 to 1 on four dimensions: goal, scope boundary, constraints, acceptance; 0 is unambiguous, 1 is unknown. Show the owner the four scores after each round. No dimension may stay above 0.4. Stop when the total (the mean) is 0.2 or less with no dimension above 0.4, or when the owner says "enough".',
+        'Before you stop, ask once for the smallest version that still counts as done, and once how many plan tasks the work should take: the answer is N in the Intent line `Expected size: <N> tasks`, and `accord gate plan` refuses a plan of more than 2 × N tasks unless the owner allows it.',
+        'On "enough", write `Ruling: interview stopped by the owner at <score>` into `accord/tickets/<id>/ledger.md` under `## Rulings`.',
+        // the ending
+        '9. Run `accord anchor <id>` and read the file its `Stage file:` line names.',
+      ]),
+      ...(/\bNext: `\.\/approach\.md`/.test(text) ? ['still ends on a named next stage'] : []),
+    ]),
+  ).toEqual([]);
+});

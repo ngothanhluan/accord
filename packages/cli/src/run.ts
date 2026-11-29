@@ -23,6 +23,7 @@ import { sliceOpen } from './commands/slice-tree.js';
 import { taskClean, taskMerge, taskOpen } from './commands/task-tree.js';
 import { waves } from './commands/waves.js';
 import { budget } from './commands/budget.js';
+import { ci } from './commands/ci.js';
 import { debugPath } from './commands/debug.js';
 import { configAreas, configCheck, configGet, configSet, configUnset } from './commands/config.js';
 import { gate } from './commands/gate.js';
@@ -325,6 +326,16 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     .description('print whether a lane R ticket is within its timebox and token budget since its claim commit, or stop: ask owner, and the Spent line its research record states')
     .action((id: string) => {
       setCode(budget(preflight(opts), id));
+    });
+
+  // Phase 10 D-14, 10-ac-23: the CI wait verify ran by hand, as one background command.
+  program
+    .command('ci <id>')
+    .description("wait with gh for the workflow runs on the ticket's commit (HEAD, or --commit <sha>) and print one last line: ci: passed <sha>: <n> runs, ci: failed <sha>: <workflow names>, or ci: not checked: <reason> (no run within ten minutes, a run still going thirty minutes after it appeared, no workflow other than accord's), each with exit 0; ci: unavailable: <reason> with exit 2 when gh is missing, not logged in or failed five polls in a row; reads only and writes nothing to GitHub, the repository or the ticket")
+    .option('--commit <sha>', 'the commit whose runs are waited for, as a hexadecimal id (default HEAD)')
+    .option('--with-accord', 'also wait for the workflow named in .github/workflows/accord.yml, which is left out by default because its run on the commit it gates is red by construction')
+    .action((id: string, o: { commit?: string; withAccord?: boolean }) => {
+      setCode(ci(preflight(opts, 'light'), id, o));
     });
 
   // D-95: `new ticket` is deliberately *not* exempt from the pin. The ticket template changes between

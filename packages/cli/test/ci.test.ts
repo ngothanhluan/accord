@@ -195,7 +195,7 @@ it('risk:security a workflow name from gh reaches the last line only as printabl
   expect(r.code, r.out + r.err).toBe(0);
   const last = lastLine(r.out);
   expect(last).toMatch(new RegExp(`^ci: failed ${short}: [A-Za-z0-9 ._()/:-]{1,80}$`));
-  expect(r.out).not.toMatch(/\u001b/);
+  expect(r.out.includes('\u001b')).toBe(false);
   expect(r.out.split('\n').filter((l) => l.startsWith('ci: passed'))).toHaveLength(0);
 });
 

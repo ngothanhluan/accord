@@ -56,5 +56,6 @@ it('risk:security a workflow name from the network reaches the verdict only as p
   const names = v.kind === 'failed' ? v.names : [];
   expect(names).toHaveLength(1);
   expect(names[0]).toMatch(/^[A-Za-z0-9 ._()/:-]{1,80}$/);
-  expect(names[0]).not.toMatch(/[`$\n\u001b]/);
+  expect(/[`$\n]/.test(names[0])).toBe(false);
+  expect(names[0].includes('\u001b')).toBe(false);
 });

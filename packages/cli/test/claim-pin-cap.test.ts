@@ -95,3 +95,41 @@ it('ac-3 a claim at the running release and a team cap keep their review caps', 
     cleanup(old);
   }
 }, 120_000);
+
+/** `main` at the running release with the given config text, holding no claim commit of T-1; the checkout is left on `main`. */
+function mainWith(repo: string, config: string): void {
+  gitRun(repo, 'switch', '-q', 'main');
+  writeFiles(repo, { 'accord/config.yml': config });
+  commitMsg(repo, 'main config');
+}
+
+it('risk:complex-branching show json on the default branch takes the team review cap from the claimed branch tip', async () => {
+  const mainSets = reviewed('0.23.2', [{ lines: [should(1)] }]);
+  const branchSets = reviewed('0.23.2', [{ lines: [should(1)] }]);
+  const refused = reviewed('0.23.2', [{ lines: [should(1)] }]);
+  try {
+    // main sets a team cap of 4, the claimed branch sets none: the ticket's review runs under 5
+    mainWith(mainSets, TEAM_CAP);
+    expect(await showCap(mainSets)).toBe(5);
+    gitRun(mainSets, 'switch', '-q', 't/T-1');
+    expect(await roundCap(mainSets)).toBe(5);
+
+    // the claimed branch sets a team cap of 4, main sets none: 4
+    writeFiles(branchSets, { 'accord/config.yml': TEAM_CAP });
+    commitMsg(branchSets, 'team cap on the claimed branch');
+    mainWith(branchSets, CONFIG);
+    expect(await showCap(branchSets)).toBe(4);
+    gitRun(branchSets, 'switch', '-q', 't/T-1');
+    expect(await roundCap(branchSets)).toBe(4);
+
+    // the claimed branch config holds a key this CLI refuses: the raw read still gives its cap
+    writeFiles(refused, { 'accord/config.yml': TEAM_CAP + 'future_key: "x"\n' });
+    commitMsg(refused, 'team cap and a future key on the claimed branch');
+    mainWith(refused, CONFIG);
+    expect(await showCap(refused)).toBe(4);
+  } finally {
+    cleanup(mainSets);
+    cleanup(branchSets);
+    cleanup(refused);
+  }
+}, 120_000);

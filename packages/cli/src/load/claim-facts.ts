@@ -1,7 +1,7 @@
 // ST-LN-91 D-15: the pin at a ticket's claim commit, the one host fact every Phase 3 rule reads through claimPinBefore (core).
 // Every git error fails closed: `{ error }` makes the new rules apply.
 import { execFileSync } from 'node:child_process';
-import { pinOf, rulesetOfTicket, SAFE_ID, subjectsFor } from '@accord-dev/accord-core';
+import { getConfigValue, pinOf, rulesetOfTicket, SAFE_ID, subjectsFor } from '@accord-dev/accord-core';
 import type { AccordConfig, RepoSnapshot } from '@accord-dev/accord-core';
 import { catBatch, defaultRefOf } from './fs.js';
 import { claimCommitOf } from './research-facts.js';
@@ -49,7 +49,7 @@ function commitsWritingRuleset(root: string, claim: string, rel: string, rev = '
  * ST-LN-50 D-06: `config` is the checkout's config, whose `commits.subjects.claim` and `commits.legacy_subjects.claim` name the claim subjects to look for; undefined looks for today's.
  * BUG-LN-27: `rev` is the revision the claim commit is looked for from and the top of the ruleset range (claim..rev); HEAD by default, so every caller that passes none gets the answer it always had.
  */
-export function gitClaimFacts(root: string, id: string, config?: Pick<AccordConfig, 'commits'>, rev = 'HEAD'): ClaimFacts | undefined {
+export function gitClaimFacts(root: string, id: string, config?: Pick<AccordConfig, 'commits'>, rev = 'HEAD', tipConfig?: { text?: string }): ClaimFacts | undefined {
   try {
     const ref = defaultRefOf(root);
     const claim = claimCommit(root, id, ref, config, rev);
@@ -69,8 +69,15 @@ export function gitClaimFacts(root: string, id: string, config?: Pick<AccordConf
     const wrote = commitsWritingRuleset(root, sha, rel, rev);
     const specs = [sha + ':accord/config.yml', sha + ':' + rel, ...(base === undefined || base === '' ? [] : [base + ':accord/config.yml'])];
     const first = specs.length;
-    const texts = catBatch(root, [...specs, ...wrote.map((w) => w + ':' + rel)], 'the claim pin');
+    // BUG-LN-27 D-01: a read at a tip also takes the tip's accord/config.yml, in the same batch, for the team review cap
+    const tipSpec = tipConfig === undefined ? [] : [rev + ':accord/config.yml'];
+    const texts = catBatch(root, [...specs, ...wrote.map((w) => w + ':' + rel), ...tipSpec], 'the claim pin');
     if (texts[0] === undefined) throw new Error(`accord/config.yml cannot be read at claim commit ${sha}`);
+    if (tipConfig !== undefined) {
+      const text = texts[first + wrote.length];
+      if (text === undefined) throw new Error(`accord/config.yml cannot be read at ${rev}`);
+      tipConfig.text = text;
+    }
     const pin = pinOf(texts[0]);
     const basePin = base === undefined || base === '' || texts[2] === undefined ? undefined : pinOf(texts[2]);
     let ruleset = texts[1] === undefined ? undefined : rulesetOfTicket(texts[1]);
@@ -103,8 +110,21 @@ export function withClaimPins(root: string, snapshot: RepoSnapshot, id: string, 
   let fact = gitClaimFacts(root, id, snapshot.config);
   // BUG-LN-27 D-01: HEAD reaches no claim commit (the main checkout, another ticket's worktree): the claim is read at the tip of the ticket's claim ref, as `accord round` reads it in the ticket's own checkout.
   // An { error } at HEAD stays an error: no tip read follows (fail closed).
-  if (fact === undefined && tip !== undefined) fact = gitClaimFacts(root, id, snapshot.config, tip);
-  return fact === undefined ? snapshot : { ...snapshot, claimPins: { ...snapshot.claimPins, [id]: fact } };
+  let fromTip: { text?: string } | undefined;
+  if (fact === undefined && tip !== undefined) {
+    fromTip = {};
+    fact = gitClaimFacts(root, id, snapshot.config, tip, fromTip);
+  }
+  if (fact === undefined) return snapshot;
+  const next = { ...snapshot, claimPins: { ...snapshot.claimPins, [id]: fact } };
+  // BUG-LN-27 D-01 (approach finding 1.1): the claim read at the tip takes the team review cap from that tip's config, raw and unvalidated, as the ticket's own checkout reads it; no other key changes
+  if (fromTip?.text === undefined || snapshot.config === undefined || 'error' in fact) return next;
+  const cap = getConfigValue(fromTip.text, ['strictness', 'rounds', 'review']);
+  const { strictness, ...rest } = snapshot.config;
+  const rounds = { ...strictness?.rounds };
+  delete rounds.review;
+  if (typeof cap === 'string') rounds.review = cap;
+  return { ...next, config: { ...rest, strictness: { ...strictness, rounds } } };
 }
 
 /** One commit of the whole-history log gitClaimFactsMany reads: its sha, author time and parents (a root commit has none). */

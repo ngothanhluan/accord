@@ -326,3 +326,26 @@ it('risk:regression onboard step 5 leads on to the audit question (D-16)', () =>
   expect(step6).toContain('whether to run `accord audit` now');
   expect(step6).toContain('in plain chat, the recommended answer first, every id glossed');
 });
+
+// Phase 10 plan 10-27 (10-ac-16, D-14; audit D O3, O4): the scan leaves what `accord config areas --proposals` and `accord scout check` refuse, with their reasons, to those commands, and each rule is said once.
+it('risk:regression the scan leaves the glob quote, the tests.report pairing and the Absent pattern limits to the CLI, and onboard asks ask.md first once (10-ac-16)', () => {
+  const scanText = flat(source('onboard/scan.md'));
+  const onboard = flat(source('onboard/SKILL.md'));
+  for (const gone of ['No globs.', 'tests.report', 'a valid JavaScript regular expression', 'every other scalar is a string']) expect(scanText, gone).not.toContain(gone);
+  for (const kept of [
+    'Give every `value` as a string, so a number such as a timeout is written `"30"`',
+    'These keys hold an array of strings, never one string: `setup`, `generated`, `disposable`, `roles` and `runtimes`',
+    'a path there is a file or a folder ending in `/`, and never holds `*`',
+    '`accord scout check` names the row it refuses and why',
+    'no `## Absent` section',
+  ]) expect(scanText, kept).toContain(kept);
+  // the refusals themselves are the CLI's: the schema's required report, the glob rule and the pattern limits
+  expect(readFileSync(fileURLToPath(new URL('../schemas/config.schema.json', import.meta.url)), 'utf8')).toContain('"required": ["report"]');
+  expect(flat(readFileSync(fileURLToPath(new URL('../src/gate/scope.ts', import.meta.url)), 'utf8'))).toContain('No globs.');
+  expect(flat(readFileSync(fileURLToPath(new URL('../src/scout/check.ts', import.meta.url)), 'utf8'))).toContain('its pattern is not a valid JavaScript regular expression');
+  // the walk leaves what a change keeps working to the command that applies it
+  expect(flat(source('shared/walk.md'))).not.toContain('(`legacy_ids`, `commits.legacy_subjects`)');
+  // onboard reads ask.md first once, in its Rules, and its two questions name the same three rules once
+  expect(onboard.split('Read `./ask.md` before').length - 1, 'one ask.md line').toBe(1);
+  expect(onboard.split('Ask one question that stands alone').length - 1, 'the question form is said once').toBe(1);
+});

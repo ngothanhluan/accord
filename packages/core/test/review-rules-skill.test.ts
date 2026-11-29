@@ -269,3 +269,59 @@ it('risk:regression lane S saves and pushes the scout report with accord scout c
     ),
   ).toEqual([]);
 });
+
+const section = (text: string, from: string, to: string): string => {
+  const a = text.indexOf(from);
+  const b = text.indexOf(to, a + 1);
+  return a < 0 ? '' : b < 0 ? text.slice(a) : text.slice(a, b);
+};
+
+it('risk:regression verify reports the five Rulings with the highest cost if wrong, every accepted and warn line accord round prints, and names accord ci for CI (10-ac-26, 10-ac-23, D-14, D-15)', () => {
+  expect(
+    eachSkill('verify', undefined, (text) => [
+      ...lacks(text, [
+        'the five Rulings of `## Rulings` with the highest cost if wrong, and the count of the rest;',
+        'every `accepted:` and `warn:` line `accord round <id>` prints;',
+        'Start `accord ci <id>` as `./verify-ci.md` says',
+        "Read `accord ci`'s last line as `./verify-ci.md` says first",
+      ]),
+      ...(text.includes('ordered by its cost if wrong') ? ['still lists every Ruling, highest first'] : []),
+    ]),
+  ).toEqual([]);
+});
+
+it('risk:regression verify-ci starts accord ci in the background, reads its last line, and runs accord ci --required for the merge-gate line, with no poll loop taught (10-ac-23, D-14)', () => {
+  expect(
+    eachSkill('verify', 'ci', (text) => {
+      const start = section(text, '## Start', '## Wait');
+      const wait = section(text, '## Wait', '## Required check');
+      const required = section(text, '## Required check', '## Finish');
+      return [
+        ...lacks(start, ['Then start `accord ci <id> --commit <sha>` in the background and run the suite and the verifier while it waits.']),
+        ...lacks(wait, [
+          'Read the last line of the background `accord ci <id> --commit <sha>` once it has ended.',
+          '`ci: passed <sha>: <n> runs`: every check passed.',
+          '`ci: failed <sha>: <workflow names>`: give the owner one line, "CI failed on `<sha>`: <the failed workflows\' names>", show no report, ask for no tick, and follow `./failure.md` with the ids of the runs of those workflows',
+          '`ci: not checked: <reason>` or `ci: unavailable: <reason>`: CI not checked, with that reason, and the workflow goes to no debug.',
+          // what `accord ci` does stays said: the accord workflow is left out and Finish step 4 waits for it
+          '`accord ci` leaves out the workflow whose `name:` is in `.github/workflows/accord.yml`: do not wait for it here and never send it to debug, because its run on `<sha>` is red by construction',
+          'Finish step 4 waits for it on the tick commit.',
+        ]),
+        ...lacks(required, [
+          'Run `accord ci <id> --required` and give the owner the one line it prints, as it prints it:',
+          'accord check required: yes|no|not checked (<reason>); branches must be up to date: yes|no|not checked (<reason>)',
+          "a failed read is `not checked`, never `no`",
+          "make it a merge gate as the README's 'Make the accord check a merge gate' section or accord init says",
+          'verify changes no GitHub setting',
+        ]),
+        ...['gh run list', 'once a minute', 'gh api', 'gh run view'].flatMap((bad) => [wait, required].filter((s) => s.includes(bad)).map(() => 'Wait or Required check still teaches ' + bad)),
+      ];
+    }),
+  ).toEqual([]);
+});
+
+it('risk:regression verify-ci keeps the tick commit wait of Finish step 4, which waits for the accord workflow alone (10-ac-23, D-14)', () => {
+  expect(
+    eachSkill('verify', 'ci', (text) => lacks(section(text, '## Finish', '\u0000'), ['gh run list --commit <tick>', 'accord check on <tick>: passed', 'accord check on <tick>: failed: <rule ids>'])),
+  ).toEqual([]);
+});

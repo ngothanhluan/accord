@@ -322,28 +322,28 @@
       "rule": "1. Run `accord brief <id> 1 --out brief-1.md`, which writes the brief into the git-ignored `.accord-reports/<id>/` folder, so it is never committed, and dispatch one fresh `accord-executor` with the path its `file:` line prints, only. Never pass chat history. The brief holds the whole ticket.",
       "cover": "rule",
       "where": "packages/core/skills/accord/build-no-plan.md",
-      "text": "dispatch one fresh executor, the agent its brief's `agent:` line names, with the path its `file:` line prints, only. Never pass chat history."
+      "text": "dispatch one fresh executor as step 2 of `./build.md` says, with the path its `file:` line prints, only"
     },
     {
       "file": "packages/core/skills/accord/build-waves.md",
       "rule": "3. **Dispatch.** Dispatch a fresh `accord-executor` for each task of the batch, with the path its `file:` line prints, only: the brief carries the rule to work only in its `Work dir:` and the report its `Report file:` asks for. Dispatch them in one message where your tool runs subagents in parallel, else one after another; either way they write the same records. Never pass chat history.",
       "cover": "rule",
       "where": "packages/core/skills/accord/build-waves.md",
-      "text": "Dispatch a fresh executor for each task of the batch, the agent its brief's `agent:` line names as step 2 of `./build.md` says,"
+      "text": "Dispatch a fresh executor for each task of the batch, as step 2 of `./build.md` says, with the path its `file:` line prints, only"
     },
     {
       "file": "packages/core/skills/accord/build-waves.md",
       "rule": "5. **Conflict.** A merge that prints `conflict:` leaves its rebase stopped in the folder that line names. When every line under it is `generated:`, the merge prints `regenerate:` with the command for `build.regenerate`, once the owner allowed it with `accord trust`: run exactly that command in that folder, run `git -C <that folder> add -- <each path>`, and run the merge again; never run `build.regenerate` from `accord/config.yml` yourself. Otherwise (no `regenerate:` line, or a `hand-written:` line), dispatch a fresh `accord-executor` with the brief plus the conflict lines, to resolve the conflict markers of those paths in that folder and stage them with `git add` only: that one dispatch makes no commit and runs no `git rebase` command, since the merge continues the stopped rebase; then run the merge again; show the owner a `regenerate refused:` line in your next message, without waiting. Either way the test command after `merged:` re-runs the task's tests, and you never stop for the owner over a conflict.",
       "cover": "rule",
       "where": "packages/core/skills/accord/build-waves.md",
-      "text": "dispatch a fresh executor, the agent its brief's `agent:` line names, with the brief plus the conflict lines"
+      "text": "dispatch a fresh executor as step 2 of `./build.md` says, with the brief plus the conflict lines"
     },
     {
       "file": "packages/core/skills/accord/build-waves.md",
       "rule": "7. **Permission.** `BLOCKED: permission <path>` from a task worktree means your tool refused a write there. After the wave's other tasks are recorded, take each such task in task order: run `accord worktree task merge <id> <n>` first, which brings every commit its executor made there into this branch (with none, this branch does not move; a conflict takes step 5's route), then `accord worktree task clean <id> <n>`, then `accord brief <id> <n> --out brief-<n>.md` again. No task worktree is left, so its `Work dir:` and `Report file:` are this worktree's. Dispatch a fresh `accord-executor` with it plus the blocked report, one at a time, and record the task as step 3 of `./build.md` says. Keep that order; the clean never comes before the merge, because clean refuses a branch holding commits this branch lacks, and a brief run before it names the same folder. When that merge or clean still refuses (tracked changes left there, or a conflict whose executor is refused there too), handle the task as step 4 of `./build.md` says: ask the owner to allow writes in that folder, never to resolve the conflict, with nothing removed. A `BLOCKED: permission` from a brief whose `Work dir:` is this worktree, or that has no `Work dir:` line (a ticket claimed before 0.6.0, built here as before), has no other folder to go to: handle it as step 4 of `./build.md` says.",
       "cover": "rule",
       "where": "packages/core/skills/accord/build-waves.md",
-      "text": "Dispatch a fresh executor, the agent its brief's `agent:` line names, with it plus the blocked report"
+      "text": "Dispatch a fresh executor as step 2 of `./build.md` says, with the brief plus the blocked report"
     },
     {
       "file": "packages/core/skills/accord/build.md",
@@ -1211,6 +1211,62 @@
       "cover": "retired",
       "why": "the sentence's dated clause ('intent, approach, build, review and verify end as they do today') is cut; the opening line now says step 8 shows the summary and no other stage shows one, and no rule is lost",
       "plan": "10-24"
+    },
+    {
+      "file": "packages/core/agents/executor.md",
+      "rule": "- When the last line of your brief is `Test only: commit the reproduction test alone, then stop.`, write and run only the reproduction test your brief names: commit it alone, with any fixture it reads, when its failing output shows the reported behaviour, and commit nothing when it passes, leaving it uncommitted; change no other file and fix nothing, and return your report with the output on its `failing:` or `passing:` line and a `red reason:` that names the behaviour or reads `no red test — the reproduction passes`. A brief whose last line is anything else is built or fixed as the rest of this file says.",
+      "cover": "rule",
+      "where": "packages/core/agents/executor.md",
+      "text": "write and run only the reproduction test your brief names: commit it alone",
+      "plan": "10-24"
+    },
+    {
+      "file": "packages/core/skills/accord/build-no-plan.md",
+      "rule": "without it every test case already in the suite counts as untraced. Run `tests.full` only while `git status --porcelain`",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/build-no-plan.md",
+      "text": "Run `tests.full` only while `git status --porcelain`",
+      "plan": "10-24"
+    },
+    {
+      "file": "packages/core/skills/accord/build-no-plan.md",
+      "rule": "executor leaves its work uncommitted until step 4, so a resumed run on a dirty tree has an executor's code in it. Never",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/build-no-plan.md",
+      "text": "An executor leaves its work uncommitted until step 4",
+      "plan": "10-24"
+    },
+    {
+      "file": "packages/core/skills/accord/build.md",
+      "rule": "2. **Dispatch.** Build the tasks in `plan.md` without a line in `accord/tickets/<id>/ledger.md` in waves, as `./build-waves.md` says; each task it builds here (`Parallel: 1`), in order, one at a time: run `accord brief <id> <n> --out brief-<n>.md`, which writes the git-ignored brief in `.accord-reports/<id>/`, and dispatch a fresh executor with the path its `file:` line prints, only. Each executor you dispatch, in any build file or for a fix, is the agent the brief's `agent:` line names, else `accord-executor`; the hook refuses any other. Never pass chat history.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/build.md",
+      "text": "dispatch a fresh executor with the path its `file:` line prints, only, never chat history",
+      "plan": "10-24"
+    },
+    {
+      "file": "packages/core/skills/accord/build.md",
+      "rule": "- It writes the `@test:` tag of each scenario a `verify:` id marks with `(@ac-n)`. It refuses because a scenario already carries a different `@test:` tag: ask the owner; never an executor or `accord-debug`.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/build.md",
+      "text": "refuses a scenario that already carries a different tag: ask the owner; never an executor or `accord-debug`",
+      "plan": "10-24"
+    },
+    {
+      "file": "packages/core/skills/accord/build.md",
+      "rule": "6. **Change of course.** When the approved approach cannot work, stop. Write a change note under the ticket's `## Approach`: what failed, which finished tasks still hold, and the proposed new approach. Ask the owner for a new yes; on yes run `accord approve <id>`, commit the ticket and run `accord worktree push <id>`; go on even if it fails. When `accord approve` exits 1, follow `./scout.md`. Then `./plan.md`'s re-plan covers only the tasks the change touches. Never re-plan quietly.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/build.md",
+      "text": "re-plan covers only the tasks the change touches; never re-plan quietly",
+      "plan": "10-24"
+    },
+    {
+      "file": "packages/core/skills/accord/build.md",
+      "rule": "7. **Plan changed.** When `accord task-done` says `plan.md` changed, never run `accord gate plan` to clear it. Show the owner the diff of `plan.md`. If the owner made the change, `./plan.md` reviews it (critic, then `accord gate plan`); otherwise restore `plan.md` with the owner's yes and dispatch again. Only `./plan.md` changes the plan. Never run `accord tests baseline` here except as `./build-no-plan.md` says, which follows `./plan-baseline.md`; otherwise only the plan stage asks the owner.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/build.md",
+      "text": "Never run `accord tests baseline` here except as `./build-no-plan.md` says; otherwise only the plan stage asks the owner",
+      "plan": "10-24"
     }
   ],
   "legacy": [
@@ -1347,6 +1403,33 @@
       "cover": "rule",
       "where": "packages/core/agents/planner.md",
       "quote": "a ticket with an earlier `ruleset:` line, or none, keeps: each task writes its tests first and makes them pass, as before",
+      "plan": "10-24"
+    },
+    {
+      "file": "packages/core/skills/accord/build-waves.md",
+      "text": "the brief into the git-ignored `.accord-reports/<id>/` folder. When `accord worktree task open` exits 2 saying the ticket was claimed before",
+      "cover": "cli",
+      "where": "packages/cli/src/commands/task-tree.ts:258",
+      "quote": "was claimed before 0.6.0, so it is built one task at a time in its own worktree, as before",
+      "test": "packages/cli/test/worktree-task.test.ts:200",
+      "plan": "10-24"
+    },
+    {
+      "file": "packages/core/skills/accord/build-waves.md",
+      "text": "0.6.0, open no other task worktree: build every task left in this worktree one at a time, as step 2 of `./build.md`",
+      "cover": "cli",
+      "where": "packages/cli/src/commands/task-tree.ts:258",
+      "quote": "was claimed before 0.6.0, so it is built one task at a time in its own worktree, as before",
+      "test": "packages/cli/test/worktree-task.test.ts:200",
+      "plan": "10-24"
+    },
+    {
+      "file": "packages/core/skills/accord/build-waves.md",
+      "text": "`Work dir:` is this worktree, or that has no `Work dir:` line (a ticket claimed before 0.6.0, built here as before),",
+      "cover": "cli",
+      "where": "packages/cli/src/commands/brief.ts:101",
+      "quote": "'Work dir: ' + workRoot",
+      "test": "packages/cli/test/worktree-task.test.ts:200",
       "plan": "10-24"
     }
   ]

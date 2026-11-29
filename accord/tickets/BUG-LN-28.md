@@ -18,9 +18,16 @@ ruleset: "0.24.0"
 
 ## Understood
 <!-- One line: the change, as the request was understood. -->
+Reword the one sentence in the Start section of packages/core/skills/accord/lane-s.md that saves the scout's checked reply with `accord scout check ... --save`, so it no longer says it replaces a copy, add, commit and push that ./scout.md step 4 no longer describes, since that step now describes `--save` itself.
 
 ## Done when
 <!-- One line: the observable result that ends the work. -->
+The lane S Start sentence on saving the scout report matches what ./scout.md step 4 says, the rendered copies are regenerated, and the test and golden that hold the sentence pass with the new wording.
 
 ## Scope
 <!-- One repository path per line, never a folder: every file the change is expected to touch, tests and new files included. -->
+- packages/core/skills/accord/lane-s.md
+- packages/core/test/review-rules-skill.test.ts
+- packages/core/test/__golden__/rule-lines.txt
+- packages/core/src/generated/skills.ts
+- .claude/skills/accord/lane-s.md

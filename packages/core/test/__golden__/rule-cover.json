@@ -1443,6 +1443,70 @@
       "where": "packages/core/agents/reviewer.md",
       "text": "You report what you find and never fix it. You never dispatch another agent.",
       "plan": "10-25"
+    },
+    {
+      "file": "packages/core/skills/review-pr/SKILL.md",
+      "rule": "accord's own review stage, step 4 below, and none of its fix rounds, and its reviewer is `accord-foreign-reviewer`, which can only read: it has no tool that runs a command, writes a file or dispatches an agent. This review edits no file, commits nothing, dispatches no executor and runs no fix round, and it records nothing of its own. Read `./ask.md` before any question to the owner.",
+      "cover": "rule",
+      "where": "packages/core/skills/review-pr/SKILL.md",
+      "text": "and its reviewer is `accord-foreign-reviewer`, which can only read. This review edits no file, commits nothing, dispatches no executor and runs no fix round",
+      "plan": "10-27"
+    },
+    {
+      "file": "packages/core/skills/review-pr/SKILL.md",
+      "rule": "6. **Judge.** First merge repeated findings into one item, in the reviewers' words; the list of items is complete before any judge starts. Before the owner sees any finding, dispatch a fresh `accord-judge` for each de-duplicated finding, all at once, as `./judge.md` says, given the finding written verbatim to a file outside the working tree, the description file and the package the finding rests on. When every reviewer answered `No findings`, dispatch no judge. No test is run, and each judge is told so: the code under review is not trusted to run. A finding needs a file and line: one with none is marked needs a manual check, never shown as holding, whatever the verdict. With no test run, a bug finding never holds: one its file and line show false is dropped, any other is marked needs a manual check. One the judge says does not hold is dropped, and its reason is shown; one reading cannot settle is marked needs a manual check.",
+      "cover": "rule",
+      "where": "packages/core/skills/shared/judge.md",
+      "text": "A finding with no file and line is marked needs a manual check, whatever the verdict: it is never shown as holding, and never dropped for lacking a file.",
+      "plan": "10-27"
+    },
+    {
+      "file": "packages/core/skills/review-pr/pr-source.md",
+      "rule": "6. **Another repository.** For `repository: other`, tell the owner that the pull request belongs to another repository, so none of this repository's conventions are given and it is judged against its own stated purpose only. Say it as a statement and carry on.",
+      "cover": "rule",
+      "where": "packages/core/skills/review-pr/pr-source.md",
+      "text": "so none of this repository's conventions are given and it is judged against its own stated purpose only",
+      "plan": "10-27"
+    },
+    {
+      "file": "packages/core/skills/onboard/SKILL.md",
+      "rule": "repository. `accord init` only proposes: it writes nothing to `accord/config.yml`. This skill also has you scan the repository, area by area, for the settings `accord init` found nothing for; accord's CLI calls no model, so the scan is yours. It walks only the settings accord has a proposal for, one at a time, and writes a value only after the user's yes. An agent that ran `accord init` itself follows this file right after, and never answers a question for the user. Read `./ask.md` before the first question.",
+      "cover": "rule",
+      "where": "packages/core/skills/onboard/SKILL.md",
+      "text": "An agent that ran `accord init` itself follows this file right after, and never answers a question for the user.",
+      "plan": "10-27"
+    },
+    {
+      "file": "packages/core/skills/onboard/scan.md",
+      "rule": "5. **Proposals.** Turn the facts into at most one proposal per key: an object with `key` (the dotted key), `value` (a JSON value) and `evidence` (the fact's `path:line`, or the count written as a number followed by what it counts, such as `37 of 40 commits`, never a bare version number, in one line). Write them as one JSON array to a file outside the working tree, at most 100 of them, an empty array when there is none. Give every `value` as a string, so a number such as a timeout is written `\"30\"`; an array or object of strings stays as it is. These keys hold an array of strings, never one string: `setup`, `generated`, `disposable`, `roles` and `runtimes`; `setup` is one command per item, `[\"npm ci\"]`, never `\"npm ci\"`, and `disposable` is names without a `/`, `[\"node_modules\"]`. `sensitive` is an object of area name to an array of paths, `{\"auth\": [\"src/auth/\"]}`, and a path there is a file or a folder ending in `/`, and never holds `*`, as `generated` paths do not either: `accord config set` refuses a glob, since the rule is \"An entry matches a path when it ends in `/` and the path starts with it, or when the two are equal. No globs.\" Beyond these, every other scalar is a string, so a number is written `\"30\"`. Every proposal's evidence holds a file and line or a count, and a key with neither gets no proposal. Never copy a secret's value into evidence: cite its `path:line`. Never propose a script that runs only after `accord trust`: `accord config areas --proposals` drops one. A command proposed for a worktree's setup or for the tests is written exactly as the repository runs it, and you show it verbatim with where it runs; the worktree setup runs whenever accord opens a ticket worktree, without `accord trust`. A proposal for `tests.affected` or `tests.full` alone is refused when `accord/config.yml` has no `tests.report`, as `accord config set` refuses it: propose `tests` once, as an object that holds `report` with `affected` or `full`, or leave it to the owner to set `report` first.",
+      "cover": "rule",
+      "where": "packages/core/skills/onboard/scan.md",
+      "text": "a path there is a file or a folder ending in `/`, and never holds `*`, as `generated` paths do not either",
+      "plan": "10-27"
+    },
+    {
+      "file": "packages/core/skills/resolve-pr/SKILL.md",
+      "rule": "2. **Judge.** Before fixing any comment, dispatch a fresh `accord-judge` for each comment, as `./judge.md` says, given the ticket file `accord/tickets/<id>.md` and the path the `file:` line of `accord related <id> --for judge --out judge-input.md` printed; it marks each comment holds, does not hold, or unclear, with evidence, and you route each comment by its verdict as `./judge.md` says, never judging one yourself while that agent is available to you. With no comment, there is nothing to judge or fix; say so and stop. A bug claim holds only on a failing test, which `./judge.md` says how to get. A comment from the owner takes the same steps, and goes under `## Corrections` only when it changes the intent or a criterion and the owner confirms it.",
+      "cover": "rule",
+      "where": "packages/core/skills/shared/judge.md",
+      "text": "you never judge an item yourself while that agent is available to you",
+      "plan": "10-27"
+    },
+    {
+      "file": "packages/core/skills/resolve-pr/SKILL.md",
+      "rule": "6. **Reply.** Before a reply says a comment was fixed in a commit, dispatch a fresh `accord-judge` to re-check that comment against the new code, as `./judge.md` says, given `accord related <id> --for judge --out judge-input.md` run again: the reproducing test now passes, or the file and line it cited no longer show the claim. A comment that fails the re-check gets no fixed reply and goes back to step 5. Once every comment is fixed, declined or answered, draft one reply per comment: the commit that fixed it, the reason it was not changed, or the answer it took. A declined reply carries the judge's evidence. Show every draft to the owner together, apply the owner's changes to any of them, and post them to their threads only after the owner's yes. Post no reply, comment or review to the pull request before that yes; the fix commits reach the pull request when verify pushes the branch again.",
+      "cover": "rule",
+      "where": "packages/core/skills/resolve-pr/SKILL.md",
+      "text": "A comment that fails the re-check gets no fixed reply and goes back to step 5",
+      "plan": "10-27"
+    },
+    {
+      "file": "packages/core/skills/shared/walk.md",
+      "rule": "5. `accord config unset <key>` takes a key back to accord's default, asked the same way, and `accord config check` lists every problem in the file. The command, not this file, applies what a change keeps working (`legacy_ids`, `commits.legacy_subjects`) and refuses a value the schema or the floor does not allow.",
+      "cover": "rule",
+      "where": "packages/core/skills/shared/walk.md",
+      "text": "The command, not this file, applies what a change keeps working and refuses a value the schema or the floor does not allow.",
+      "plan": "10-27"
     }
   ],
   "legacy": [

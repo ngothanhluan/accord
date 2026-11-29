@@ -8,7 +8,7 @@ loads: [onboard/scan.md, shared/ask.md, shared/walk.md]
 ---
 
 `/accord-onboard` follows an `accord init` run that printed its `proposals:` line (`proposal:` lines, or `proposals: 0`), or the owner's request to have accord propose settings for this
-repository. `accord init` only proposes: it writes nothing to `accord/config.yml`. This skill also has you scan the repository, area by area, for the settings `accord init` found nothing for; accord's CLI calls no model, so the scan is yours. It walks only the settings accord has a proposal for, one at a time, and writes a value only after the user's yes. An agent that ran `accord init` itself follows this file right after, and never answers a question for the user. Read `./ask.md` before the first question.
+repository. `accord init` only proposes: it writes nothing to `accord/config.yml`. This skill also has you scan the repository, area by area, for the settings `accord init` found nothing for; accord's CLI calls no model, so the scan is yours. It walks only the settings accord has a proposal for, one at a time, and writes a value only after the user's yes. An agent that ran `accord init` itself follows this file right after, and never answers a question for the user.
 
 1. Run `accord worktree check`. On exit 2 with a message that starts `this session works`, show it, stop, and say the team's settings are changed from the main
    checkout, not from a ticket branch. On any other exit 2, show the message and stop.
@@ -27,7 +27,7 @@ repository. `accord init` only proposes: it writes nothing to `accord/config.yml
    Say what quiet mode does: a session start prints one line instead of the rules, the fetch and the clean, and accord wakes when someone types `/accord` or opens a ticket's
    branch; each person can still switch accord off for themselves. On yes, recommend `hook_mode` quiet and walk it as `./walk.md` says, so it is written only by
    `accord config set hook_mode quiet` after the owner's yes. On no, write nothing: the repository stays full. Then go on to step 7.
-7. Ask one question that stands alone, as `./ask.md` says (in plain chat, the recommended answer first, every id glossed): whether to run `accord audit` now. Say what it does: it reads
+7. Ask one question the same way: whether to run `accord audit` now. Say what it does: it reads
    the repository's files and reports what a machine can see about its conventions and its accord setup, each gap with
    its fix, and it changes nothing. On no, run nothing, and say that `/accord-audit` runs it any time. On yes, run
    `accord audit` and show each `gap:` line with its `- fix:`; when a `conventions-empty` or `conventions-thin` gap is

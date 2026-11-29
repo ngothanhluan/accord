@@ -125,8 +125,10 @@ it('risk:regression the accord skill lists review-lenses.md in its loads, names 
   const loads = /^loads: \[(.*)\]$/m.exec(source)?.[1].split(', ') ?? [];
   if (!loads.includes('accord/review-lenses.md')) bad.push('SKILL.md does not list accord/review-lenses.md in loads');
   if (loads.join(',') !== [...loads].sort().join(',')) bad.push('the loads list is not sorted');
-  const row = between(flat(source), '- lane M, row `review`:', '- lane M, rows `verify`');
-  if (!row.includes('./review-lenses.md')) bad.push('the review row of SKILL.md does not name ./review-lenses.md');
+  // Phase 10 D-15 (10-18): SKILL.md names ./review-lenses.md in its list of files a stage file reads, and review.md names it at the step that dispatches the lenses
+  if (!flat(source).includes('`./review-lenses.md`')) bad.push('SKILL.md does not name ./review-lenses.md');
+  const review = flat(readFileSync(fileURLToPath(new URL('../skills/accord/review.md', import.meta.url)), 'utf8'));
+  if (!review.includes('`./review-lenses.md`')) bad.push('review.md does not name ./review-lenses.md');
   for (const f of rendered('review-lenses.md')) if (f.text === '') bad.push(f.label + ' is not rendered');
   expect(bad).toEqual([]);
 });

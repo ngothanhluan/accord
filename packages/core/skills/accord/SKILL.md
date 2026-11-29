@@ -7,30 +7,28 @@ kind: skill
 loads: [accord/approach-approval.md, accord/approach-critique.md, accord/approach-ui.md, accord/approach.md, accord/build-no-plan.md, accord/build-waves.md, accord/build.md, accord/continue.md, accord/epic-dependency.md, accord/ids.md, accord/intent-discuss.md, accord/intent-research.md, accord/intent.md, accord/lane-r.md, accord/lane-s.md, accord/lane.md, accord/new-epic.md, accord/new.md, accord/pickup.md, accord/plan-baseline.md, accord/plan-critique.md, accord/plan-legacy-round1.md, accord/plan-slices.md, accord/plan-summary.md, accord/plan.md, accord/queue.md, accord/repos.md, accord/review-lenses.md, accord/review-record.md, accord/review-security.md, accord/review.md, accord/route.md, accord/slices.md, accord/verify-ci.md, accord/verify-deferred.md, accord/verify-ui.md, accord/verify-writer.md, accord/verify.md, accord/worktree.md, shared/ask.md, shared/direction.md, shared/failure.md, shared/finish.md, shared/pr-wait.md, shared/prototype.md, shared/resume.md, shared/scout.md, shared/similar.md]
 ---
 
+`/accord` shows where work stands and sends each request to the file that handles it. This file holds the routes and the rules; each file it names holds its own steps.
+
 First run the session check in `./worktree.md` before the dashboard. `./route.md` says where the check runs for any other text. A failure reported in a ticket that has reached verify follows `./failure.md` by this route.
 
 ## Dashboard: `/accord` with no argument
 
-1. Run `accord worktree clean`, then `accord dashboard`. It reads you from
-   `git config user.email` and prints every section ranked, one
-   count line, and the actions that apply. When it exits 2, show its message
-   and stop.
-2. Show both outputs verbatim in a code block. Never reorder, cut, merge, or
-   add to it, and never build a section from `accord status --json`.
+1. Run `accord worktree clean`, then `accord dashboard`. It reads you from `git config user.email` and prints every section ranked, one count line, and the actions that apply. When it exits 2, show its message and stop.
+2. Show both outputs verbatim in a code block. Never reorder, cut, merge, or add to it, and never build a section from `accord status --json`.
 3. Offer the commands its last line names.
+
+Done when the owner has seen both outputs and the commands offered.
 
 ## A ticket named: `/accord pick-up <id>`, `/accord continue <id>`
 
-An action applies only when the whole text after it is exactly one
-ticket id, the id of a ticket in `accord/tickets/`, an id that
-`accord status --json` lists with a `branch`, or for Continue a ticket
-`accord worktree open <id> --continue` finds; with none,
-`/accord continue ST-99` follows `./route.md` like any other text. At either typed form, follow `./pickup.md` for Pick up, or `./continue.md` for
-Continue, with that id, without showing the dashboard first. `/accord continue` or `/accord pick-up` with no id asks the owner for the ticket id in one question and runs, claims, creates and edits nothing. Continue on a ticket nobody has claimed
-says so, offers Pick up, and never claims it. Any other text, but `queue` with text after it: follow `./route.md`
-with the whole text after `/accord` (for
-`/accord continue the refactor` it is `continue the refactor`, and
-`/accord continue ST-2 now` is routed as text too); text in any words that asks to work on a ticket reaches Continue or Pick up through its route there; a change follows `./new.md`, and an epic, lane L, follows `./new-epic.md`.
+An action applies only when the whole text after it is exactly one ticket id: the id of a ticket in `accord/tickets/`, an id that `accord status --json` lists with a `branch`, or for Continue a ticket `accord worktree open <id> --continue` finds. With none, `/accord continue ST-99` follows `./route.md` like any other text.
+
+- At either typed form, follow `./pickup.md` for Pick up, or `./continue.md` for Continue, with that id, without showing the dashboard first.
+- `/accord continue` or `/accord pick-up` with no id asks the owner for the ticket id in one question and runs, claims, creates and edits nothing.
+- Continue on a ticket nobody has claimed says so, offers Pick up, and never claims it.
+- Any other text, but `queue` with text after it: follow `./route.md` with the whole text after `/accord` (for `/accord continue the refactor` it is `continue the refactor`, and `/accord continue ST-2 now` is routed as text). Text in any words that asks to work on a ticket reaches Continue or Pick up through its route there; a change follows `./new.md`, and an epic, lane L, follows `./new-epic.md`.
+
+Done when the file named for the form has taken over, or one question has been asked.
 
 ## An idea to queue: `/accord queue <idea>`
 
@@ -42,14 +40,14 @@ After `accord anchor` prints a ticket's lane and stage, read the file for them a
 
 - lane S: `./lane-s.md`.
 - lane R: `./lane-r.md`.
-- lane M, row `intent`: `./intent.md`, which names `./intent-discuss.md` at its step 8 and `./intent-research.md` at its steps 2 and 6.
-- lane M, row `approach`: `./approach.md`, which names `./approach-ui.md` at its step 2 (and through it `./direction.md` and `./prototype.md`), `./approach-critique.md` at its step 3 and, for the owner's yes, `./approach-approval.md` at its step 5. The anchor prints `intent` for a ticket still at approach: it takes this row at step 5 when its `## Approach` holds a `- Rejected:` line, at step 3 when it holds only the draft of step 2.
-- lane M, row `plan`: `./plan.md`, which names `./plan-critique.md` at its steps 1, 5 and 6, `./plan-legacy-round1.md` at its step 5 for a 0.4.0 round 1, and `./plan-baseline.md` at its steps 7 and 8, `./plan-slices.md` at its step 3 and `./plan-summary.md` at its step 8.
-- lane M, row `build`: `./build.md`, which names `./build-waves.md` at its step 2, `./build-no-plan.md` at its step 1 for a task with no plan, `./epic-dependency.md` at its step 4 for a story of an epic blocked on a sibling story's code and `./slices.md` at its step 8 for a plan with slices and `./repos.md` at its step 8 for another repository.
-- lane M, row `review`: `./review.md`, which names `./review-record.md` at its steps 4, 5, 6 and 8, `./review-security.md` at its step 3 for a security reviewer and `./review-lenses.md` at its step 3 for team lenses.
-- lane M, rows `verify` and `done`: `./verify.md`, which names `./verify-ci.md` at its steps 2, 4 and 6, `./verify-writer.md` at its step 3, `./verify-deferred.md` at its step 4 and `./verify-ui.md` at its steps 2, 4, 5 and 6; `done` goes on at step 6.
+- lane M, row `intent`: `./intent.md`.
+- lane M, row `approach`: `./approach.md`.
+- lane M, row `plan`: `./plan.md`, and `./plan-legacy-round1.md` at its step 5 for a 0.4.0 round 1.
+- lane M, row `build`: `./build.md`.
+- lane M, row `review`: `./review.md`.
+- lane M, rows `verify` and `done`: `./verify.md`; `done` goes on at step 6.
 
-An `Unfinished:` line at the plan or verify stage follows `./resume.md`, as `./plan.md` step 1 and `./verify.md` step 3 say.
+Each stage file names the files it reads at the step that reads them: `./intent-discuss.md`, `./intent-research.md`, `./approach-ui.md` (and through it `./direction.md` and `./prototype.md`), `./approach-critique.md`, `./approach-approval.md`, `./plan-critique.md`, `./plan-baseline.md`, `./plan-slices.md`, `./plan-summary.md`, `./build-waves.md`, `./build-no-plan.md`, `./epic-dependency.md`, `./slices.md`, `./repos.md`, `./review-record.md`, `./review-security.md`, `./review-lenses.md`, `./verify-ci.md`, `./verify-writer.md`, `./verify-deferred.md` and `./verify-ui.md`. An `Unfinished:` line at the plan or verify stage follows `./resume.md`, as `./plan.md` step 1 and `./verify.md` step 3 say.
 
 ## A lane: `./continue.md` and the change route
 
@@ -57,13 +55,7 @@ A lane proposal follows `./lane.md` and its scout reply is checked as `./scout.m
 
 ## Rules
 
-- A lane only rises, except that the intent interview may move a lane M ticket whose intent is not approved
-  to lane S in place, as `./ids.md` says. Complexity found mid-task lifts the lane: stop, say so,
-  and re-enter at the new lane's first incomplete stage. A lane never drops once its intent is approved.
-- A ticket without `lane:` follows the 0.1.0 contract. Offer to add `lane: M`
-  and the lane headings; do it only on a yes.
+- A lane only rises, except that the intent interview may move a lane M ticket whose intent is not approved to lane S in place, as `./ids.md` says. Complexity found mid-task lifts the lane: stop, say so, and re-enter at the new lane's first incomplete stage. A lane never drops once its intent is approved.
+- A ticket without `lane:` follows the 0.1.0 contract. Offer to add `lane: M` and the lane headings; do it only on a yes.
 - In lane M the main session orchestrates and never edits product code.
-- Anything touching intent, a veto, an acceptance criterion, or a public
-  interface stops the run and asks the owner. Every other decision on a
-  ticket is a Ruling in `accord/tickets/<id>/ledger.md` under `## Rulings`.
-  Read `./ask.md` before any question to the owner.
+- Anything touching intent, a veto, an acceptance criterion, or a public interface stops the run and asks the owner. Every other decision on a ticket is a Ruling in `accord/tickets/<id>/ledger.md` under `## Rulings`. Read `./ask.md` before any question to the owner.

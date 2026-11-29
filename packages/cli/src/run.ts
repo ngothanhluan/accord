@@ -333,8 +333,9 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     .command('ci <id>')
     .description("wait with gh for the workflow runs on the ticket's commit (HEAD, or --commit <sha>) and print one last line: ci: passed <sha>: <n> runs, ci: failed <sha>: <workflow names>, or ci: not checked: <reason> (no run within ten minutes, a run still going thirty minutes after it appeared, no workflow other than accord's), each with exit 0; ci: unavailable: <reason> with exit 2 when gh is missing, not logged in or failed five polls in a row; reads only and writes nothing to GitHub, the repository or the ticket")
     .option('--commit <sha>', 'the commit whose runs are waited for, as a hexadecimal id (default HEAD)')
+    .option('--required', "instead of waiting, read once whether the accord check is a merge gate and print one line: accord check required: yes|no|not checked (<reason>); branches must be up to date: yes|no|not checked (<reason>), from gh run view, gh repo view and three plain gh api reads (verify-ci.md's Required check); a read that fails is not checked, never no; exit 0")
     .option('--with-accord', 'also wait for the workflow named in .github/workflows/accord.yml, which is left out by default because its run on the commit it gates is red by construction')
-    .action((id: string, o: { commit?: string; withAccord?: boolean }) => {
+    .action((id: string, o: { commit?: string; withAccord?: boolean; required?: boolean }) => {
       setCode(ci(preflight(opts, 'light'), id, o));
     });
 

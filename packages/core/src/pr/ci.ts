@@ -90,17 +90,125 @@ export function ciVerdict(runs: readonly CiRun[], opts: CiOptions): CiVerdict {
   return { kind: 'passed', runs: counted.length };
 }
 
-export function requiredLine(reads: RequiredReads): string {
-  void reads;
-  return '';
-}
-
+/** verify-ci.md, Required check step 2: the default branch is used only when it matches this and holds no `..`, and is passed to `gh` as one argument. */
+const BRANCH = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
 export function usableBranch(name: string): boolean {
-  void name;
-  return false;
+  return BRANCH.test(name) && !name.includes('..');
 }
 
+/** gh's text as one line of printable characters, at most 200 (it is text from outside): control characters out. */
+function reasonOf(raw: string): string {
+  const line = (raw.trim().split(/\r?\n/)[0] ?? '').replace(/[^\x20-\x7e]/g, '').trim().slice(0, 200);
+  return line === '' ? 'gh failed' : line;
+}
+
+/**
+ * The name of the accord check as the workflow file gives it: the `name:` of its one job, else that job's key (the context GitHub shows). A file with several jobs, a name built from an expression (`${{ ... }}`) or text that
+ * is no workflow names no check, and says so; the caller falls back to this only when no run of the workflow is listed on the commit (verify-ci.md, Required check step 1).
+ */
 export function accordJobOf(text: string): Read<string> {
-  void text;
-  return { ok: false, message: 'not implemented' };
+  let doc: unknown;
+  try {
+    doc = parse(text);
+  } catch {
+    return { ok: false, message: 'the accord workflow file does not parse' };
+  }
+  const jobs = typeof doc === 'object' && doc !== null && !Array.isArray(doc) ? (doc as Record<string, unknown>).jobs : undefined;
+  if (typeof jobs !== 'object' || jobs === null || Array.isArray(jobs)) return { ok: false, message: 'the accord workflow file holds no jobs' };
+  const keys = Object.keys(jobs);
+  if (keys.length !== 1) return { ok: false, message: keys.length === 0 ? 'the accord workflow file holds no jobs' : 'the accord workflow has more than one job' };
+  const job = (jobs as Record<string, unknown>)[keys[0]];
+  const name = typeof job === 'object' && job !== null ? (job as Record<string, unknown>).name : undefined;
+  if (name === undefined) return { ok: true, value: keys[0] };
+  if (typeof name !== 'string' || name.trim() === '' || name.includes('${{')) return { ok: false, message: 'the name of the accord job is not a plain name' };
+  return { ok: true, value: name };
+}
+
+const GATE_WORDS = "- make it a merge gate as the README's 'Make the accord check a merge gate' section or accord init says";
+
+type Answer<T> = { answered: true; value: T } | { answered: false; message: string };
+
+function objectOf(v: unknown): Record<string, unknown> | undefined {
+  return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+}
+
+/** The contexts a list of `{ context }` entries names. */
+function contextsOf(list: unknown): string[] {
+  return Array.isArray(list) ? list.flatMap((e) => (typeof objectOf(e)?.context === 'string' ? [objectOf(e)?.context as string] : [])) : [];
+}
+
+/** The `required_status_checks` rules of the rules read: each as its listed checks and whether it asks for branches up to date. */
+interface StatusRule {
+  checks: string[];
+  strict: boolean;
+}
+
+function rulesAnswer(read: Read<unknown>): Answer<StatusRule[]> {
+  if (!read.ok) return { answered: false, message: reasonOf(read.message) };
+  if (!Array.isArray(read.value)) return { answered: false, message: 'gh printed no list of rules' };
+  const found: StatusRule[] = [];
+  for (const r of read.value) {
+    const rule = objectOf(r);
+    if (rule?.type !== 'required_status_checks') continue;
+    const p = objectOf(rule.parameters);
+    found.push({ checks: contextsOf(p?.required_status_checks), strict: p?.strict_required_status_checks_policy === true });
+  }
+  return { answered: true, value: found };
+}
+
+/** The classic protection read: whether the branch is protected, and the contexts it requires while its enforcement is not `off`. */
+interface Classic {
+  enabled: boolean | undefined;
+  required: string[];
+}
+
+function classicAnswer(read: Read<unknown>): Answer<Classic> {
+  if (!read.ok) return { answered: false, message: reasonOf(read.message) };
+  const p = objectOf(read.value);
+  if (p === undefined) return { answered: false, message: 'gh printed no protection' };
+  const rsc = objectOf(p.required_status_checks);
+  const on = rsc !== undefined && rsc.enforcement_level !== 'off';
+  const required = on ? [...(Array.isArray(rsc.contexts) ? rsc.contexts.filter((c): c is string => typeof c === 'string') : []), ...contextsOf(rsc.checks)] : [];
+  return { answered: true, value: { enabled: typeof p.enabled === 'boolean' ? p.enabled : undefined, required } };
+}
+
+function strictAnswer(read: Read<unknown>): Answer<boolean> {
+  if (!read.ok) return { answered: false, message: reasonOf(read.message) };
+  if (typeof read.value !== 'boolean') return { answered: false, message: 'gh printed neither true nor false' };
+  return { answered: true, value: read.value };
+}
+
+/** The distinct messages of the reads that failed, one line. */
+function whyNot(...answers: Answer<unknown>[]): string {
+  return [...new Set(answers.flatMap((a) => (a.answered ? [] : [a.message])))].join('; ');
+}
+
+/**
+ * The line of verify-ci.md's Required check, step 4 to 6, from the reads `gh` gave. Required is yes when the job name equals, character for character (never a prefix, a substring or `<workflow> / <job>`), a context of a
+ * `required_status_checks` rule or of the classic protection while its enforcement is not `off`; it is no when every read that could say yes answered and none equals; otherwise it is not checked, with gh's message. Up to date is
+ * yes when a rule that lists a check asks for it or the last read prints `true`; no when the rules read answered with no such rule and the classic read says the branch is not protected, or the last read prints `false`; otherwise
+ * not checked. A failed read is never a no. When either answer is no the line ends with the merge-gate sentence.
+ */
+export function requiredLine(reads: RequiredReads): string {
+  const rules = rulesAnswer(reads.rules);
+  const classic = classicAnswer(reads.protection);
+  const strict = strictAnswer(reads.strict);
+
+  let required: string;
+  if (!reads.job.ok) required = `not checked (${reasonOf(reads.job.message)})`;
+  else {
+    const job = reads.job.value;
+    const yes = (rules.answered && rules.value.some((r) => r.checks.includes(job))) || (classic.answered && classic.value.required.includes(job));
+    required = yes ? 'yes' : rules.answered && classic.answered ? 'no' : `not checked (${whyNot(rules, classic)})`;
+  }
+
+  const ruleYes = rules.answered && rules.value.some((r) => r.checks.length > 0 && r.strict);
+  let upToDate: string;
+  if (ruleYes || (strict.answered && strict.value)) upToDate = 'yes';
+  else if ((rules.answered && classic.answered && classic.value.enabled === false) || (strict.answered && !strict.value)) upToDate = 'no';
+  else if (!strict.answered && classic.answered && classic.value.enabled === true && /404|not found/i.test(strict.message)) upToDate = `not checked (${strict.message}: the strict setting of a protected branch is readable only with admin rights)`;
+  else upToDate = `not checked (${whyNot(rules, classic, strict)})`;
+
+  const line = `accord check required: ${required}; branches must be up to date: ${upToDate}`;
+  return required === 'no' || upToDate === 'no' ? `${line} ${GATE_WORDS}` : line;
 }

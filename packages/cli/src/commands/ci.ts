@@ -6,8 +6,8 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ciVerdict, workflowNameOf } from '@accord-dev/accord-core';
-import type { CiRun, CiVerdict, WaitVerdict } from '@accord-dev/accord-core';
+import { accordJobOf, ciVerdict, requiredLine, usableBranch, workflowNameOf } from '@accord-dev/accord-core';
+import type { CiRun, CiVerdict, Read, WaitVerdict } from '@accord-dev/accord-core';
 import { UsageError } from '../load/fs.js';
 import { ghFirstLine, ghRun } from '../load/gh.js';
 import type { CommandContext } from '../run.js';
@@ -25,6 +25,7 @@ const NO_GH = /gh auth login|not logged in|GH_TOKEN/i;
 export interface CiOptions {
   commit?: string;
   withAccord?: boolean;
+  required?: boolean;
 }
 
 /** A synchronous sleep, as pr-wait.ts: the commands of the CLI are synchronous. */
@@ -105,6 +106,58 @@ function finalLine(v: Exclude<CiVerdict, { kind: 'pending' }>, short: string): s
   }
 }
 
+/** One read of `gh`: its answer parsed as JSON, or the first line of what it said when the call failed or printed no JSON. A failed read is never taken for an answer. */
+function readJson(ctx: CommandContext, args: string[]): Read<unknown> {
+  try {
+    return { ok: true, value: JSON.parse(gh(ctx, args)) as unknown };
+  } catch (err) {
+    return { ok: false, message: ghFirstLine(err) };
+  }
+}
+
+/**
+ * The accord check's name (verify-ci.md, Required check step 1): the job of the run of the accord workflow listed on the commit, from `gh run view <id> --json jobs`; with no such run listed, the job in
+ * `.github/workflows/accord.yml`. A run with more than one job names no check.
+ */
+function checkNameOf(ctx: CommandContext, sha: string, flows: Workflows): Read<string> {
+  const fromFile = (): Read<string> => (flows.accordText === undefined ? { ok: false, message: 'no accord workflow file' } : accordJobOf(flows.accordText));
+  let runId: number | undefined;
+  try {
+    runId = listRuns(ctx, sha).find((r) => r.workflowName === flows.accordName && typeof r.databaseId === 'number' && Number.isSafeInteger(r.databaseId) && r.databaseId > 0)?.databaseId;
+  } catch {
+    runId = undefined; // the list could not be read: the file is the one source left (the reads below say what `gh` says)
+  }
+  if (runId === undefined) return fromFile();
+  const view = readJson(ctx, ['run', 'view', String(runId), '--json', 'jobs']);
+  if (!view.ok) return { ok: false, message: view.message };
+  const jobs = (view.value as { jobs?: unknown } | null)?.jobs;
+  const names = Array.isArray(jobs) ? jobs.flatMap((j) => (typeof (j as { name?: unknown } | null)?.name === 'string' ? [(j as { name: string }).name] : [])) : [];
+  if (names.length === 1) return { ok: true, value: names[0] };
+  return { ok: false, message: names.length === 0 ? 'the accord run lists no job' : 'the accord run has more than one job' };
+}
+
+/** verify-ci.md, Required check, steps 2 and 3: the default branch, then three plain reads of that one branch; the line itself is `requiredLine` of core. */
+function requiredOf(ctx: CommandContext, sha: string, flows: Workflows): string {
+  const job = checkNameOf(ctx, sha, flows);
+  let branch: string;
+  let first: Read<unknown>;
+  try {
+    branch = gh(ctx, ['repo', 'view', '--json', 'defaultBranchRef', '--jq', '.defaultBranchRef.name']).trim();
+    first = usableBranch(branch) ? { ok: true, value: null } : { ok: false, message: 'default branch name not usable' };
+  } catch (err) {
+    branch = '';
+    first = { ok: false, message: ghFirstLine(err) };
+  }
+  if (!first.ok) return requiredLine({ job, rules: first, protection: first, strict: first });
+  return requiredLine({
+    job,
+    rules: readJson(ctx, ['api', `repos/{owner}/{repo}/rules/branches/${branch}`]),
+    protection: readJson(ctx, ['api', `repos/{owner}/{repo}/branches/${branch}`, '--jq', '.protection']),
+    // the last read prints `true` or `false`, which is JSON as well
+    strict: readJson(ctx, ['api', `repos/{owner}/{repo}/branches/${branch}/protection`, '--jq', '.required_status_checks.strict']),
+  });
+}
+
 /**
  * Wait for the runs on a commit of ticket `id`'s checkout and print the verdict. Exit 0 with one final line (passed, failed or not checked), exit 2 with `ci: unavailable: ...` when `gh` is missing, not logged in, or five polls in a
  * row failed, and a usage error for an id or a commit that is not one. The verb reads no claim pin: it applies to every ticket.
@@ -114,6 +167,11 @@ export function ci(ctx: CommandContext, id: string, o: CiOptions): number {
   const sha = commitOf(ctx.root, o.commit);
   const short = sha.slice(0, 7);
   const flows = workflowsOf(ctx.root);
+  // --required reads whether the accord check is a merge gate: one line, no wait, exit 0 (a failed read is told in the line)
+  if (o.required === true) {
+    ctx.stdout.write(requiredOf(ctx, sha, flows) + '\n');
+    return 0;
+  }
   if (flows.others === 0 && !(o.withAccord === true && flows.accordText !== undefined)) {
     ctx.stdout.write(`ci: not checked: ${o.withAccord === true ? 'no workflow file' : "no workflow other than accord's"}\n`);
     return 0;

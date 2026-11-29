@@ -56,7 +56,7 @@ Feature: BUG-LN-27
     When `accord dashboard --json` runs in that checkout
     Then its currentDetail.review.cap is 5
 
-  @ac-3
+  @ac-3 @test:packages/cli/test/claim-pin-cap.test.ts#ac-3-a-claim-at-the-running-release-and-a-team-cap-keep-their-review-caps
   Scenario: a ticket claimed under the new rules and a team cap keep their caps
     Given a lane M ticket whose claim commit and working tree both pin 0.24.0
     When `accord show <id> --json` runs

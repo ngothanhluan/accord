@@ -435,12 +435,9 @@ it('risk:regression every reference to an intent step by number names the step i
     };
     const all_ = (text: string, re: RegExp): RegExpMatchArray[] => [...text.matchAll(re)];
 
-    const skillPath = besidePath('intent', 'SKILL.md', dir);
-    const skill = read(skillPath);
-    for (const m of found(skillPath, 'names ./intent-discuss.md at its step N', all_(skill, /names `\.\/intent-discuss\.md` at its step (\d+)/g)))
-      lands(skillPath, 'intent-discuss.md', Number(m[1]), (s) => s.includes('`./intent-discuss.md`'));
-    for (const m of found(skillPath, './intent-research.md at its steps N and M', all_(skill, /`\.\/intent-research\.md` at its steps (\d+) and (\d+)/g)))
-      for (const n of [Number(m[1]), Number(m[2])]) lands(skillPath, 'intent-research.md', n, (s) => s.includes('`./intent-research.md`'));
+    // Phase 10 D-15 (10-18, audit A #14): the accord SKILL.md no longer repeats the step numbers of a stage file's sub-files; the stage file names each one at the step that reads it, and that is checked here.
+    lands(intentPath, 'intent.md names ./intent-discuss.md', 8, (s) => s.includes('`./intent-discuss.md`'));
+    for (const n of [2, 6]) lands(intentPath, 'intent.md names ./intent-research.md', n, (s) => s.includes('`./intent-research.md`'));
 
     const apprPath = stagePath('approach', 'approval', dir);
     const back = found(apprPath, 'go back to ./intent.md step N', all_(read(apprPath), /go back to `\.\/intent\.md` step (\d+)/g), 2);

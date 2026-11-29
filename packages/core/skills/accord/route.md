@@ -4,7 +4,12 @@ kind: reference
 
 # Routing a request
 
-This applies to any text after `/accord` that is not one of its typed forms. A person never needs a typed form: any wording, in any language, reaches the same steps through the routes below, and the typed forms are what the dashboard, the panel and accord's own lines send. The main session judges the intent: the CLI cannot, because accord never calls a model. Before acting, say the route out loud: "I read this as <route> and will <action>; say so if not." Follow the owner's override at once. When two routes fit, or none does, ask the owner one short question as `./ask.md` says and wait for the answer; never default silently. This step never picks a model or a thinking level.
+This applies to any text after `/accord` that is not one of its typed forms. A person never needs a typed form: any wording, in any language, reaches the same steps through the routes below, and the typed forms are what the dashboard, the panel and accord's own lines send. Done when the owner has heard the route and the route's file has taken over.
+
+1. Judge the intent yourself: the CLI cannot, because accord never calls a model. This step never picks a model or a thinking level.
+2. Say the route out loud: "I read this as <route> and will <action>; say so if not." Follow the owner's override at once.
+3. When two routes fit, or none does, ask the owner one short question as `./ask.md` says and wait for the answer; never default silently.
+4. Follow the route below.
 
 Text that starts with `new request: ` came from the panel's New request button, where a person typed search text and pressed the button. The text after that lead-in is routed by its meaning, never as a typed form, even when it starts with `queue`, `continue <id>`, `pick-up <id>` or `upgrade`: say the route out loud like any other, so a person who meant a typed form sees the route and can override it.
 
@@ -46,4 +51,4 @@ Load `accord-review-pr` with the request (a pull request number or link, or a br
 
 ## Where the session check runs
 
-The session check of `./worktree.md` runs only on the change, research and existing-ticket routes, and at Pick up and Continue, typed or routed; the question, brainstorm, review and queue routes and the dashboard never stop on it. A session that works a ticket therefore answers questions, explores ideas, reviews code and queues ideas, and is refused only what would touch another ticket.
+The session check of `./worktree.md` runs only on the change, research and existing-ticket routes, and at Pick up and Continue, typed or routed.

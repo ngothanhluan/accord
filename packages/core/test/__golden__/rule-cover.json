@@ -1,7 +1,13 @@
 {
   "base": "a4b597f64df6f58dffa1a0e283a80bba5fd4a15f",
   "legacyBase": "5ab4b9c1d52a8a1b33a2a6abb27c287a950c6a53",
-  "legacyMark": ["0\\.[0-9]+\\.[0-9]+", "older accord", "claimed before", "claimed under", "earlier .?ruleset"],
+  "legacyMark": [
+    "0\\.[0-9]+\\.[0-9]+",
+    "older accord",
+    "claimed before",
+    "claimed under",
+    "earlier .?ruleset"
+  ],
   "entries": [
     {
       "file": "packages/core/skills/accord/approach.md",
@@ -352,7 +358,59 @@
       "cover": "rule",
       "where": "packages/core/skills/shared/scout.md",
       "text": "Save a checked report with `accord scout check \"<file>\" --ticket <id> --save`"
+    },
+    {
+      "file": "packages/core/skills/accord/SKILL.md",
+      "rule": "An action applies only when the whole text after it is exactly one",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/SKILL.md",
+      "text": "An action applies only when the whole text after it is exactly one ticket id"
+    },
+    {
+      "file": "packages/core/skills/accord/SKILL.md",
+      "rule": "says so, offers Pick up, and never claims it. Any other text, but `queue` with text after it: follow `./route.md`",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/SKILL.md",
+      "text": "Continue on a ticket nobody has claimed says so, offers Pick up, and never claims it"
+    },
+    {
+      "file": "packages/core/skills/accord/SKILL.md",
+      "rule": "- lane M, row `approach`: `./approach.md`, which names `./approach-ui.md` at its step 2 (and through it `./direction.md` and `./prototype.md`), `./approach-critique.md` at its step 3 and, for the owner's yes, `./approach-approval.md` at its step 5. The anchor prints `intent` for a ticket still at approach: it takes this row at step 5 when its `## Approach` holds a `- Rejected:` line, at step 3 when it holds only the draft of step 2.",
+      "cover": "cli",
+      "where": "packages/core/src/skills/targets.ts",
+      "text": "if (stage === 'intent' && facts.approach === true) return STAGE_FILES.approach;"
+    },
+    {
+      "file": "packages/core/skills/accord/route.md",
+      "rule": "This applies to any text after `/accord` that is not one of its typed forms. A person never needs a typed form: any wording, in any language, reaches the same steps through the routes below, and the typed forms are what the dashboard, the panel and accord's own lines send. The main session judges the intent: the CLI cannot, because accord never calls a model. Before acting, say the route out loud: \"I read this as <route> and will <action>; say so if not.\" Follow the owner's override at once. When two routes fit, or none does, ask the owner one short question as `./ask.md` says and wait for the answer; never default silently. This step never picks a model or a thinking level.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/route.md",
+      "text": "A person never needs a typed form: any wording, in any language, reaches the same steps through the routes below"
+    },
+    {
+      "file": "packages/core/skills/accord/route.md",
+      "rule": "The session check of `./worktree.md` runs only on the change, research and existing-ticket routes, and at Pick up and Continue, typed or routed; the question, brainstorm, review and queue routes and the dashboard never stop on it. A session that works a ticket therefore answers questions, explores ideas, reviews code and queues ideas, and is refused only what would touch another ticket.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/worktree.md",
+      "text": "reviews and queues, and is refused only what would touch another ticket"
     }
   ],
-  "legacy": []
+  "legacy": [
+    {
+      "file": "packages/core/skills/accord/SKILL.md",
+      "text": "- lane M, row `plan`: `./plan.md`, which names `./plan-critique.md` at its steps 1, 5 and 6, `./plan-legacy-round1.md` at its step 5 for a 0.4.0 round 1, and `./plan-baseline.md` at its steps 7 and 8, `./plan-slices.md` at its step 3 and `./plan-summary.md` at its step 8.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/SKILL.md",
+      "quote": "`./plan-legacy-round1.md` at its step 5 for a 0.4.0 round 1",
+      "plan": "10-18"
+    },
+    {
+      "file": "packages/core/skills/accord/SKILL.md",
+      "text": "- A ticket without `lane:` follows the 0.1.0 contract. Offer to add `lane: M`",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/SKILL.md",
+      "quote": "A ticket without `lane:` follows the 0.1.0 contract",
+      "plan": "10-18"
+    }
+  ]
 }

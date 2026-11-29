@@ -13,3 +13,6 @@
 - Ruling: on a tip read, a checkout snapshot with no config keeps the config undefined — only one key is laid over the checkout's config — the cost if wrong is that a pane on a checkout with a broken config ignores the branch's team cap
 - Ruling: Task 3 reads the claimed branch's `strictness.rounds.review` raw with the core export `getConfigValue` instead of through `loadConfig`, after plan finding 1.1 — a tip config this CLI's schema refuses would otherwise drop the team's cap, the plan forbids any change in core, and `resolveStrictness` already treats a value outside 1 to 99 as unset — the cost if wrong is that the Approach's "as `loadConfig` reads it" is read as binding and Task 3 must be reworded; no core code changes either way
 - Ruling: the plan's schema-refused sandbox does not run `accord round` on the ticket branch — this CLI refuses that branch's config, and the newer CLI of the finding's case is not available in a test — the cost if wrong is that this one sandbox does not check the two caps against each other, which the other two still do
+
+## Tasks
+- task 1 done b5a99da4b812

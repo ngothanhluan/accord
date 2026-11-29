@@ -43,14 +43,14 @@ A scenario that is not @ui also carries one @test:<id> tag naming the one test t
 ```gherkin
 Feature: BUG-LN-27
 
-  @ac-1
+  @ac-1 @test:packages/cli/test/claim-pin-cap.test.ts#ac-1-show-json-prints-the-review-cap-of-the-ticket-claim-pin
   Scenario: show prints the cap of the ticket's claim pin
     Given a lane M ticket whose claim commit holds accord pin 0.23.2 in accord/config.yml
     And the working tree's accord/config.yml pins 0.24.0 and sets no strictness.rounds.review
     When `accord show <id> --json` runs
     Then its review.cap is 5, the cap `accord round <id>` enforces for that ticket
 
-  @ac-2
+  @ac-2 @test:packages/cli/test/claim-pin-cap.test.ts#ac-2-dashboard-json-prints-the-claim-pin-review-cap-as-the-current-detail
   Scenario: the dashboard's current ticket prints the cap of its claim pin
     Given the ticket of ac-1 is the ticket the checkout's branch claims
     When `accord dashboard --json` runs in that checkout
@@ -63,7 +63,7 @@ Feature: BUG-LN-27
     Then its review.cap is 3
     And with strictness.rounds.review set to "4" in the working tree it is 4 for this ticket and for the ticket of ac-1
 
-  @ac-4
+  @ac-4 @test:packages/cli/test/claim-pin-cap.test.ts#ac-4-show-json-on-the-default-branch-reads-the-claim-at-the-claimed-branch-tip
   Scenario: show in a checkout that does not reach the claim reads it on the ticket's claimed branch
     Given the ticket of ac-1 whose claim commit is only on its claimed branch
     And a checkout of the default branch, pinned to 0.24.0, whose HEAD reaches no claim commit of that ticket

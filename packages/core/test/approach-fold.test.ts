@@ -143,3 +143,21 @@ it('risk:security the plan critique loop names the same mark slot, so a plan rec
     'A mark slot whose value does not parse (`risks: security`, `risk: data_loss`, `risk: security` in backticks or quotes) is a record problem, and `accord round <id> --plan` refuses it on a plan record written under accord 0.4.1 or later. A value that is no kind (`risk: none`) is prose.',
   ]);
 });
+
+// Phase 10 plan 22 (10-ac-22, D-14, D-15): the record grammar leaves the approach critique now that `accord record` writes each round and answer; the cap lines of a ticket claimed under an older accord leave it
+// because `accord round <id> --approach` prints that ticket's cap and its stop.
+it('risk:regression the approach critique teaches no record grammar by hand, states no round count and keys the older ticket on the stop accord round prints (10-ac-22, D-14)', () => {
+  const critique = flat(skillFile(stagePath('approach', 'critique')));
+  holds(critique, [
+    'run `accord record round <id> <that file> --approach`',
+    '`accord record mark <id> <round>.<n> fixed --approach`',
+    'Start each round on exit 0, follow the cap it prints and state no count of rounds of your own',
+    'On `stop: report to owner`, report what it prints to the owner as `./ask.md` says',
+    'When `accord round <id> --approach` or `accord approve` prints `Record problems:`, rewrite only how the named line is written',
+  ]);
+  const gone = ['The separator is always', 'an em dash with a space on each side', 'mark slot', 'Round record: 1', 'At most one last line', 'A ticket claimed under an older accord', 'the cap of five', 'prints `of 5`', 'not yet ruled out'];
+  expect(gone.filter((p) => critique.includes(p))).toEqual([]);
+  const skill = flat(skillFile(stagePath('approach')));
+  expect(skill).not.toContain('not yet ruled out');
+  holds(skill, ['ends the round, as `./approach-critique.md` says', "read the file its `Stage file:` line names"]);
+});

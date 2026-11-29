@@ -1507,6 +1507,70 @@
       "where": "packages/core/skills/shared/walk.md",
       "text": "The command, not this file, applies what a change keeps working and refuses a value the schema or the floor does not allow.",
       "plan": "10-27"
+    },
+    {
+      "file": "packages/core/agents/debugger.md",
+      "rule": "1. Read the error completely and reproduce it; a failure that only another operating system shows is reproduced by its CI log. Not reproducible means gather more data, never guess. Check what changed: `git diff`, recent commits, config.",
+      "cover": "rule",
+      "where": "packages/core/agents/debugger.md",
+      "text": "Reproduce the error; a failure that only another operating system shows is reproduced by its CI log. Not reproducible means gather more data, never guess",
+      "plan": "10-28"
+    },
+    {
+      "file": "packages/core/agents/debugger.md",
+      "rule": "6. When you do not know, write \"I do not understand X\". Never narrate a guess as a cause.",
+      "cover": "rule",
+      "where": "packages/core/agents/debugger.md",
+      "text": "never narrate a guess as a cause",
+      "plan": "10-28"
+    },
+    {
+      "file": "packages/core/skills/debug/SKILL.md",
+      "rule": "- one hypothesis is always that the test or measurement itself is wrong;",
+      "cover": "rule",
+      "where": "packages/core/agents/debugger.md",
+      "text": "One hypothesis is always that the test or measurement itself is wrong.",
+      "plan": "10-28"
+    },
+    {
+      "file": "packages/core/skills/debug/SKILL.md",
+      "rule": "timing, cannot reproduce): stop and ask the owner with the ranked",
+      "cover": "rule",
+      "where": "packages/core/skills/debug/SKILL.md",
+      "text": "A second return without evidence (flaky, timing, cannot reproduce): stop and ask the owner",
+      "plan": "10-28"
+    },
+    {
+      "file": "packages/core/skills/debug/SKILL.md",
+      "rule": "7. **Three.** After three failed fixes, stop: never a fourth. Each fix uncovering a new problem elsewhere means the architecture is wrong, not the hypothesis. Write the architectural question in `debug.md` and ask the owner, with what was tried. An answer at step 7 that changes the ticket's type follows `./ids.md`. This count is this stage's own; an executor's three attempts at one problem inside a task also end at the owner.",
+      "cover": "rule",
+      "where": "packages/core/skills/debug/SKILL.md",
+      "text": "After three failed fixes, stop: never a fourth.",
+      "plan": "10-28"
+    },
+    {
+      "file": "packages/core/skills/debug/SKILL.md",
+      "rule": "- The main session orchestrates and never edits product code.",
+      "cover": "rule",
+      "where": "packages/core/skills/debug/SKILL.md",
+      "text": "The main session never edits product code: the fix goes through the executor path",
+      "plan": "10-28"
+    },
+    {
+      "file": "packages/core/skills/debug/debug-free.md",
+      "rule": "1. **State.** Run `accord debug path`. It prints `path: <file>` and `episode: open` or `episode: none`, and creates the file empty when it is absent. Exit 2: show its message and stop; never create or change the file by hand. On `episode: open`, an earlier investigation was left open, after `/clear` for example: ask the owner, as `./ask.md` says, whether to resume it, which goes to step 2 with that episode, or to close it, which appends `## Resolved` with one line, \"abandoned\", and the owner's words, and then starts a new one. On `episode: none`, start an episode by appending `## Episode <n>` to the file, `<n>` being one more than its last episode. The file serves one investigation at a time.",
+      "cover": "rule",
+      "where": "packages/core/skills/debug/debug-free.md",
+      "text": "Only `accord debug path` creates it; never create, move or change it by hand.",
+      "plan": "10-28"
+    },
+    {
+      "file": "packages/core/skills/debug/debug-free.md",
+      "rule": "- Only `accord debug path` creates it; this route never creates or moves it.",
+      "cover": "rule",
+      "where": "packages/core/skills/debug/debug-free.md",
+      "text": "Only `accord debug path` creates it; never create, move or change it by hand.",
+      "plan": "10-28"
     }
   ],
   "legacy": [

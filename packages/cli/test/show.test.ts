@@ -338,7 +338,8 @@ it('risk:complex-branching an uncommitted plan is named and an uncommitted ticke
     const lines = a.out.split('\n');
     const at = lines.findIndex((l) => l.startsWith('Stage: plan, next: '));
     expect(at).toBeGreaterThanOrEqual(0);
-    expect(lines[at + 1]).toBe(NOT_COMMITTED);
+    expect(lines[at + 1]).toBe('Stage file: plan.md');
+    expect(lines[at + 2]).toBe(NOT_COMMITTED);
   } finally {
     cleanup(repo);
   }
@@ -367,7 +368,8 @@ it('risk:regression show json and anchor warn when a gated plan changed and is n
     const lines = (await run(['anchor', 'T-1'], other)).out.split('\n');
     const at = lines.findIndex((l) => l.startsWith('Stage: plan, next: '));
     expect(at).toBeGreaterThanOrEqual(0);
-    expect(lines[at + 1]).toBe(PLAN_TEXT);
+    expect(lines[at + 1]).toBe('Stage file: plan.md');
+    expect(lines[at + 2]).toBe(PLAN_TEXT);
   } finally {
     cleanup(other);
   }

@@ -1,6 +1,7 @@
 // Spec §6 re-anchoring: after a compaction the orchestrator re-reads the owner's words instead of
 // remembering them. Comments and blank lines are dropped; every other line is printed as written.
 import { shaEqual, unfinishedVerification } from '../gate/done.js';
+import { stageOff } from '../gate/floor.js';
 import { unfinishedPlan } from '../gate/plan.js';
 import { unfinishedDebug, workOf } from '../gate/work.js';
 import { headingKey, sectionLines } from '../load/sections.js';
@@ -8,12 +9,31 @@ import { RULING } from '../load/work.js';
 import type { RepoSnapshot } from '../model/snapshot.js';
 import { productBlocks } from '../product/assemble.js';
 import type { ProductRead } from '../product/assemble.js';
+import { stageFile } from '../skills/targets.js';
 import { epicBlock } from './epic.js';
 import { ticketWarnings } from './show.js';
 import { laneRNext, laneSNext, nextStep, progressOf } from './stage.js';
 import type { LaneRStage, LaneSStage } from './stage.js';
 
 const SECTIONS = ['Intent', 'Vetoes', 'Decisions', 'Corrections'];
+/**
+ * Phase 10 D-13, 10-ac-2r: the file of the accord skill folder to read for ticket `id`, from core's fixed map (`stageFile`) and the facts of the ticket that move it: an `## Approach` that holds content at stage `intent`, the plan or review
+ * stage turned off for the ticket's lane. The result never comes from repository text; `accord anchor` prints it as `Stage file:` and the session-resume hook names the same file. undefined for an id that is no lane ticket in the snapshot and
+ * for a stage with no skill file. It reads no claim pin: the files it names are the ones the routing text it replaced named, for a ticket of any `ruleset:`.
+ */
+export function stageFileOf(snapshot: RepoSnapshot, id: string): string | undefined {
+  if (!Object.hasOwn(snapshot.tickets, id)) return undefined;
+  const ticket = snapshot.tickets[id];
+  const progress = progressOf(snapshot, ticket);
+  return progress === undefined ? undefined : stageFile(ticket.frontmatter?.lane, progress.stage, stageFileFacts(snapshot, ticket));
+}
+
+const stageFileFacts = (snapshot: RepoSnapshot, ticket: RepoSnapshot['tickets'][string]) => ({
+  approach: sectionLines(ticket.sections, 'Approach').length > 0,
+  planOff: stageOff(snapshot, ticket.id, 'plan'),
+  reviewOff: stageOff(snapshot, ticket.id, 'review'),
+});
+
 const has = (ticket: { sections: { heading: string }[] }, name: string): boolean => ticket.sections.some((x) => headingKey(x.heading) === headingKey(name));
 
 /**
@@ -90,6 +110,9 @@ export function anchorText(
   // ST-LN-94 94-ac-5: lane R prints its own stage and the three sections gate ready hashed.
   else if (lane === 'R') out.push('Lane: R', stage(`Stage: ${progress.stage}, next: ${laneRNext(progress.stage as LaneRStage)}`));
   else out.push(stage(`Stage: ${where}`));
+  // Phase 10 D-13, 10-ac-2r: the file to read for this stage, right after the Stage line; a stage with no skill file prints nothing.
+  const file = stageFile(lane, progress.stage, stageFileFacts(snapshot, ticket));
+  if (file !== undefined) out.push(`Stage file: ${file}`);
   out.push(...warnings.filter((w) => w.kind !== 'not-committed').map((w) => w.text));
   if (progress.base !== undefined) out.push(`Review base: ${progress.base}`);
   out.push(...header, ...unfinishedLines(snapshot, id));

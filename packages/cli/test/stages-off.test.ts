@@ -279,11 +279,13 @@ it('risk:complex-branching the anchor header keeps the stages-off line right aft
       const lines = (await run(args, repo)).out.split('\n');
       const stage = lines.findIndex((l) => l.startsWith('Stage:'));
       expect(stage, args.join(' ')).toBeGreaterThan(-1);
-      expect(lines[stage + 1], args.join(' ')).toBe('stages off for lane M: discuss, review; the security review stays on');
-      expect(lines[stage + 2], args.join(' ')).toBe('Unfinished: accord/tickets/T-1/plan.md: resume the planner');
-      expect(lines[stage + 3], args.join(' ')).toBe('');
-      expect(lines[stage + 4], args.join(' ')).toBe('## Intent');
-      headers.push(lines.slice(stage, stage + 5));
+      // Phase 10 D-13: the Stage file line comes right after the Stage line, before the header lines the anchor kept
+      expect(lines[stage + 1], args.join(' ')).toBe('Stage file: approach.md');
+      expect(lines[stage + 2], args.join(' ')).toBe('stages off for lane M: discuss, review; the security review stays on');
+      expect(lines[stage + 3], args.join(' ')).toBe('Unfinished: accord/tickets/T-1/plan.md: resume the planner');
+      expect(lines[stage + 4], args.join(' ')).toBe('');
+      expect(lines[stage + 5], args.join(' ')).toBe('## Intent');
+      headers.push(lines.slice(stage, stage + 6));
     }
     expect(headers[1]).toEqual(headers[0]);
     expect(headers[2]).toEqual(headers[0]);

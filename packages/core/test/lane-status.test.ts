@@ -255,7 +255,7 @@ it('ac-3 a change after verify takes the ticket back from done until it is verif
   expect(stage([{ sha: T, parents: [C], files: ['accord/tickets/T-1.md', 'accord/tickets/T-1/debug.md'] }])).toBe('done');
 
   expect(stage([fix])).toBe('review');
-  expect(anchorText(at([fix]), 'T-1')).toContain('Stage: review, next: review to convergence\nReview base: ' + C + '\n');
+  expect(anchorText(at([fix]), 'T-1')).toContain('Stage: review, next: review to convergence\nStage file: review.md\nReview base: ' + C + '\n');
   expect(isDone(at([fix]), 'T-1')).toBe(false);
 
   expect(stage([fix, reviewed])).toBe('verify');

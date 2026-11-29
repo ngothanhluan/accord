@@ -201,6 +201,7 @@ describe('lane R stages', () => {
         '',
         'Lane: R',
         'Stage: research, next: the research, accord budget <id> between steps, and the record under accord/research/ listed in research: (lane-r.md)',
+        'Stage file: lane-r.md',
         '',
         '## Question',
         'Does the critic need a second round?',

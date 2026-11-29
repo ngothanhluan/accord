@@ -563,7 +563,7 @@ it('risk:regression the critic lists what not to critique allows no findings and
   for (const p of ['wording', 'names', 'layout', 'delegates', 'outside the acceptance criteria', 'hypothetical future use', 'settled']) {
     expect(list, `the do-not-critique list lacks: ${p}`).toContain(p);
   }
-  expect(critic).toContain('`No findings` is a full answer');
+  expect(critic).toContain('`No findings` is a full and normal answer');
   expect(critic).toContain('at most four findings');
   expect(critic).toContain('more only for a Must or a data-loss finding');
 });

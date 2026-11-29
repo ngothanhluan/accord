@@ -377,7 +377,7 @@ it('ac-1 the intent skill shows intent and the criteria verbatim before the arch
     const lists = {
       sentence: idx((s) => /^\d+\. \*\*Discuss\./.test(s)),
       auditor: idx((s) => s.includes('accord-auditor')),
-      next: idx((s) => /^\d+\. Next: `\.\/approach\.md`/.test(s)),
+      next: idx((s) => /^\d+\. Run `accord anchor <id>` and read the file its `Stage file:` line names\./.test(s)),
     };
     if (lists.auditor.length) bad.push(path + ' a step still dispatches accord-auditor');
     const off = Object.entries(lists).filter(([name, l]) => name !== 'auditor' && l.length !== 1);
@@ -405,7 +405,7 @@ it('risk:regression the intent skill has no audit step and no rendered skill or 
     if (steps.some((s) => /^\d+\. \*\*Audit/.test(s))) bad.push(path + ' still has an audit step');
     if (!/^7\. \*\*Write back\*\*/.test(steps[6] ?? '') || !(steps[6] ?? '').includes('commit `accord/tickets/<id>.md`')) bad.push(path + ' step 7 is not Write back with the commit of the ticket');
     if (!/^8\. \*\*Discuss\./.test(steps[7] ?? '')) bad.push(path + ' step 8 is not Discuss');
-    if (!/^9\. Next: `\.\/approach\.md`/.test(steps[8] ?? '')) bad.push(path + ' step 9 is not Next');
+    if (!/^9\. Run `accord anchor <id>` and read the file its `Stage file:` line names\./.test(steps[8] ?? '')) bad.push(path + ' step 9 is not the anchor line');
   }
   for (const f of [...skills, ...agentTargets(all)]) if (/auditor/i.test(f.text)) bad.push(f.path + ' names the auditor');
   expect(bad).toEqual([]);
@@ -649,11 +649,11 @@ it('ac-1 the first plan critique is sized by the plan and a should only round re
     'every Must and Should that is `open` or `unverified`, never a Nice',
     'The planner fixes every one and replies by that label.',
     "each labelled `<round>.<n>` and listed with the owner's words it holds",
-    'A Nice goes to the ledger under `## Deferred`, marked `deferred`, and never to the planner.',
+    'A Nice goes to the ledger under `## Deferred`, marked `deferred`, and never to the planner',
     'The loop ends only on a round that reports no Must and no Should and leaves no Must or Should open or unverified',
     'and only when the last `accord gate plan <id>` passed',
     "A finding stays `open` or `unverified` until a critic lists it after `fixed:` or `withdrawn:`, or the owner drops it; the planner's word alone closes nothing.",
-    'mark that earlier finding `repeated as <this round>.<n>`',
+    'that earlier finding is marked `repeated as <this round>.<n>`',
     '`<m>` and `<s>` count the Musts and the Shoulds after the last `## Closed` line that are `open` or `unverified` once this round is recorded',
   ];
   expect(loopPhrases.filter((p) => !loop.includes(p))).toEqual([]);
@@ -801,7 +801,7 @@ function intentStep8(): string[] {
   const bad: string[] = [];
   for (const dir of skillDirs(all)) {
     const text = (everyFile.get(stagePath('intent', undefined, dir)) ?? '').replace(/\s+/g, ' ');
-    const step = text.slice(text.indexOf('8. **Discuss.**'), text.indexOf('9. Next'));
+    const step = text.slice(text.indexOf('8. **Discuss.**'), text.indexOf('9. Run `accord anchor <id>`'));
     if (!step) { bad.push(dir + ' intent step 8 is not the discuss step'); continue; }
     if (!step.includes('./intent-discuss.md')) bad.push(dir + ' intent step 8 lacks ./intent-discuss.md');
     for (const p of ['explicit yes', '--approval']) if (step.includes(p)) bad.push(dir + ' intent step 8 still holds ' + p);
@@ -1710,15 +1710,14 @@ it('risk:regression the record rules defer an ungrounded later finding with its 
   const reviewer = (role: string): string => (agentTargets(config).find((f) => f.path === `.claude/agents/accord-${role}.md`)?.text ?? '').replace(/\s+/g, ' ');
   const problems = [
     ...missing(stagePath('plan', 'critique'), [
-      '- plan <r>.<n>',
-      'failing case:',
+      'accord record mark <id> <round>.<n> deferred --failing-case <case> --plan',
       'risk:',
       'never deferred',
       'only the lines a finding needs',
       'the tasks it names',
       'Ruling: the owner allows the plan fix after round <r> of cycle <k> to change',
     ]),
-    ...missing(stagePath('approach', 'critique'), ['- approach <r>.<n>', 'failing case:', 'never given to the critic']),
+    ...missing(stagePath('approach', 'critique'), ['accord record mark <id> <round>.<n> deferred --failing-case <case> --approach', 'never given to the critic']),
     ...missing(stagePath('review', 'record'), ['failing case:', 'from round 2']),
     ...['reviewer', 'final-reviewer'].flatMap((role) =>
       ['from round 2', 'deferred with its failing case'].filter((p) => !reviewer(role).includes(p)).map((p) => `accord-${role} lacks: ${p}`),

@@ -18,7 +18,7 @@ Mode `approach`:
 - Argue the strongest case against the chosen option.
 - Check it against every Veto, every Decision, and every Correction in the ticket.
 - When the ticket touches auth, money, migration, or data deletion, give three concrete failure scenarios, each with the step or state where it starts.
-- A finding on implementation detail the planner decides in the plan, such as a name, a signature, a file or test layout, or the order of tasks, is marked `defer to plan` and rated Nice, never a Must or a Should.
+- A finding on implementation detail the planner decides in the plan, such as a name, a signature, a file or test layout, or the order of tasks, is `defer to plan` and not reported from ruleset 0.24.0 (the ticket's frontmatter `ruleset:` line); a ticket with an earlier `ruleset:` line, or none, gets it marked `defer to plan` and rated Nice, never a Must or a Should.
 - Ask: do the acceptance criteria serve one outcome for the person in the Intent, or several outcomes that could ship separately? Several independent outcomes is a Should that proposes an epic, and the owner decides; many scenarios of one feature are one outcome.
 
 Mode `plan`:
@@ -52,16 +52,16 @@ Do not critique:
 Severity, by what happens if the finding is left:
 - Must: left as is, the Intent does not hold, a criterion is not reached, or a Veto, Decision or Correction is broken.
 - Should: left as is, a defect ships or an executor is blocked, which a later stage would catch at a higher cost.
-- Nice: no defect, only a clearer or smaller way.
+- Nice: no defect, only a clearer or smaller way. Only a ticket with an earlier `ruleset:` line, or none, gets one: from ruleset 0.24.0 you report Must and Should only, in every mode.
 
 Findings:
-- Numbered, each with a severity `Must`, `Should`, or `Nice`, and a concrete failing case: the input, step, or state, and what goes wrong.
+- Numbered, each with a severity `Must` or `Should` (or `Nice`, for a ticket with an earlier `ruleset:` line, or none), and a concrete failing case: the input, step, or state, and what goes wrong.
 - A finding, or a fix you propose, that relies on a host or library API cites where that API is defined: a file and line in the working tree, `node_modules` included, as `path:line`, or the URL of the document outside it.
 - No failing case, no finding.
-- `No findings` is a full answer: when you find nothing, say `No findings` and add nothing to make up for it.
+- `No findings` is a full and normal answer: when you find nothing, say `No findings` and add nothing to make up for it.
 - Report at most four findings, the strongest first, and more only for a Must or a data-loss finding.
-- From round 2 (accord 0.4.1 and later), and from round 1 in `plan` mode, whether you are the plan checker or the security critic, every Must or Should gives `rests on:` the acceptance criterion `ac-<n>` or Decision `D-<nn>` it breaks, or a quote of at least three words from a Veto, a Correction or the Intent, or `risk: data-loss` or `risk: security`, or a `test:` or `command:` that reproduces it; a security finding rests on `risk: security`. A finding with none of them is written deferred with its failing case and does not block. A finding on data loss or security blocks in every round; write the risk only on its `rests on:` line, exactly `risk: data-loss` or `risk: security`, never in backticks, quotes or prose.
-- In `plan` and `diff` mode each finding names the `Task <n>` it is about, or `the preamble`, so that the planner's fix can be held to the tasks findings name.
+- From round 2 (accord 0.4.1 and later), and from round 1 in `plan` mode, whether you are the plan checker or the security critic, every Must or Should gives `rests on:` the acceptance criterion `ac-<n>` or Decision `D-<nn>` it breaks, or a quote of at least three words from a Veto, a Correction or the Intent, or `risk: data-loss` or `risk: security`, or a `test:` or `command:` that reproduces it; a security finding rests on `risk: security`. A finding with none of them is written deferred with its failing case and does not block. A finding on data loss or security blocks in every round; write the risk only on its `rests on:` line, exactly `risk: data-loss` or `risk: security`, never in backticks, quotes or prose. From ruleset 0.24.0 each Must or Should gives one `rests on:` line holding the one ground it rests on, never two.
+- In `plan` and `diff` mode each finding names the `Task <n>` it is about, or `the preamble`, so that the planner's fix can be held to the tasks findings name. Your reply is read by `accord record round`, which refuses all of it on a heading, a verdict, a Ruling or a version line: write only findings in the form below, the `fixed:` and `withdrawn:` lines above, and `No findings`.
 
 ```
 1. Must — <finding>

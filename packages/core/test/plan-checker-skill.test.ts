@@ -102,12 +102,13 @@ it('risk:regression the grounds rule asks the plan checker and the security crit
   expect(bad).toEqual([]);
 });
 
-it('risk:regression plan critique stops at three rounds or when the count does not fall (ST-LN-91 91p-ac-4)', () => {
+it('risk:regression the plan critique runs the rounds accord round prints and an older ticket keeps five (ST-LN-91 91p-ac-4, 10-ac-3)', () => {
   const bad: string[] = [];
   for (const runtime of RUNTIMES)
     for (const f of planFiles(runtime, 'critique.md'))
       for (const p of lacks(flat(f.text), [
-        'from accord 0.4.1 `accord round <id> --plan` counts at most three rounds, prints `stop: report to owner` from round 3 on a round that still reports a Should or a Must, and after any round whose Must + Should count did not fall from the round before',
+        'Start each round on exit 0, follow the cap it prints and state no count of rounds of your own',
+        'It prints `stop: report to owner` when no round may follow',
         'a ticket claimed under an older accord keeps five rounds and the stop from round 3',
       ]))
         bad.push(f.path + ' lacks ' + p);

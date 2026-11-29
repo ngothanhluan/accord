@@ -47,8 +47,8 @@ it('ac-5 the critic checks every decision and correction in plan mode and in dif
 // Phase 8.5 D-15 and D-20 (08.5-08): C (the diff round's critic), G and N (the planner re-dispatches) now also name the `accord related <id> --for <role> --out` file.
 const G = 'Write the ladder Ruling of `./approach-critique.md` into `accord/tickets/<id>/ledger.md`. When a new session or a revision needs the planner again, dispatch it in `direction` mode with the `planner-input.md` path and the name of the option `## Approach` names: it keeps that option, and nobody picks again.';
 const C = "From round 2, even after a Must, the round is `diff`: write `git diff <the previous round's commit> -- accord/tickets/<id>.md`, which holds the amended `## Approach`, into a file outside the working tree, and dispatch one `accord-critic` in a fresh context, mode `approach`, with the paths of the ticket, that file, `approach-review.md` and the `critic-input.md` path, never the planner's report.";
-const D = 'Mark `fixed` each finding the critic lists after `fixed:`, and `withdrawn` each one it lists after `withdrawn:`.';
-const E = 'A Nice, a `defer to plan` one included, is marked `deferred`, goes to the ledger under `## Deferred`, and never to the planner.';
+const D = 'Mark `fixed` each finding the critic lists after `fixed:` with `accord record mark <id> <round>.<n> fixed --approach`.';
+const E = 'a `defer to plan` one included, is marked `deferred`, goes to the ledger under `## Deferred`, and never to the planner.';
 const H = "An option is ruled out when a `## Closed <option>: ruled out by <round>.<n>` heading after the last `: the owner's no` heading names it.";
 const J = 'The option under critique is always the one `## Approach` names: a resumed session or a revision keeps it, and only step 3 below or the owner moves to another.';
 const M = "No part of the ladder Ruling names a file or a path: each option's description and the reason after `Recommended because` are plain words, never a `path:line`, because a Ruling that names a path stands as the reason for any fix commit to that path; the impact list stays in `## Approach`.";
@@ -91,7 +91,7 @@ it('risk:regression the planner writes direction.md and the plan writer is given
 
 it('ac-3 approach critique defers detail to the plan and reads only the approach diff from round 2', () => {
   const critic = flat(agent('critic'));
-  holds(critic, ['is marked `defer to plan` and rated Nice, never a Must or a Should', 'read `## Approach` only at the changed lines, never in full', 'From round 2 of `approach` mode you also get the paths of a file holding `git diff` of the ticket since the previous round', '`accord/tickets/<id>/approach-review.md`', 'raise new findings only on the changed lines', 'or `approach-review.md` in `approach` mode', '`fixed: <round>.<n>, <round>.<n>`', '`withdrawn: <round>.<n>, <round>.<n>`']);
+  holds(critic, ['a ticket with an earlier `ruleset:` line, or none, gets it marked `defer to plan` and rated Nice, never a Must or a Should', 'read `## Approach` only at the changed lines, never in full', 'From round 2 of `approach` mode you also get the paths of a file holding `git diff` of the ticket since the previous round', '`accord/tickets/<id>/approach-review.md`', 'raise new findings only on the changed lines', 'or `approach-review.md` in `approach` mode', '`fixed: <round>.<n>, <round>.<n>`', '`withdrawn: <round>.<n>, <round>.<n>`']);
   const loop = flat(skillFile(stagePath('approach', 'critique')));
   holds(loop, [C, D, E, '`accord round <id> --approach`']);
   holds(flat(skillFile(stagePath('approach'))), ['./approach-critique.md', '`accord round <id> --approach`']);
@@ -128,7 +128,7 @@ it('risk:security the critique loop names the mark slot as the one place a risk 
   expect(loop).not.toContain('The test is the word `risk`');
   holds(flat(skillFile(stagePath('approach', 'approval'))), [
     'A `record problem:` item in that part is a line of `approach-review.md` that accord cannot read, or a mark slot whose value does not parse: the owner cannot say yes until it is fixed (step 4).',
-    'The risks the view lists are the Must and Should approach findings still open, never a Nice, and the risk findings the owner dropped; the owner accepts them with the yes.',
+    'The risks the view lists are the Must and Should approach findings still open, never a Nice, and the risk findings the owner dropped and, on a ticket claimed before 0.4.1, every open risk-marked finding, a Nice included; the owner accepts them with the yes.',
     'A risk named only in prose is not read and does not block; an open Must or Should that names one is listed under the risks, and an open Nice is not listed.',
     "rewrite a mark accord cannot read in the exact form it was meant to have, keeping the kind it names (`risks: security` becomes `risk: security`), and never change a finding's severity, state or the risk it names.",
     'When you cannot tell what the mark was meant to say, ask the owner, or have the critic restate that one mark; do not guess.',

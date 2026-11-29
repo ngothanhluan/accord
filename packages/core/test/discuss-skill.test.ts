@@ -29,7 +29,7 @@ it('risk:regression the intent skill runs discuss after the interview in all fou
       continue;
     }
     const from = skill.indexOf('8. **Discuss.**');
-    const to = skill.indexOf('9. Next');
+    const to = skill.indexOf('9. Run `accord anchor <id>`');
     if (from < 0 || to < from) {
       bad.push(dir + ': step 8 is not the discuss step');
       continue;
@@ -129,7 +129,7 @@ it('risk:regression the owner approves once from the short view in all four tool
   expect(bad).toEqual([]);
 });
 
-it('risk:regression the approach critic runs at most twice from the cut-off (ST-LN-91 91d-ac-4)', () => {
+it('risk:regression the approach critic runs the rounds accord round prints, and an older ticket keeps its cap (ST-LN-91 91d-ac-4, 10-ac-3)', () => {
   const bad: string[] = [];
   for (const dir of skillDirs(all)) {
     const text = flat(rendered.get(stagePath('approach', 'critique', dir)) ?? '');
@@ -138,12 +138,12 @@ it('risk:regression the approach critic runs at most twice from the cut-off (ST-
       continue;
     }
     for (const p of [
-      'From accord 0.4.1 the cap is two rounds',
-      'round 1 reads the whole `## Approach` against the ticket, the Decisions discuss wrote included',
-      'round 2 checks only the fixes',
+      'Start each round on exit 0, follow the cap it prints and state no count of rounds of your own',
+      'Round 1 reads the whole `## Approach` against the ticket, the Decisions discuss wrote included',
+      'A scoped re-check runs only when `accord round <id> --approach` also prints `Re-check: <round>.<n>, ...`',
       '`Findings still open:`',
       'write those findings into `## Approach` as risks',
-      'No Ruling allows a third round',
+      'No Ruling allows a round past that `refused:`',
       'A ticket claimed under an older accord',
       'prints `of 5`',
       'the cap of five',
@@ -154,9 +154,10 @@ it('risk:regression the approach critic runs at most twice from the cut-off (ST-
   expect(bad).toEqual([]);
 });
 
-it('risk:regression the planner always returns the test-strategy area, so a ticket can pass Ready (ST-LN-91 IN-03)', () => {
+it('risk:regression the planner returns the test-strategy area for a ticket with an earlier ruleset, so it can pass Ready, and an empty list is valid from 0.24.0 (ST-LN-91 IN-03, 10-ac-19)', () => {
   const planner = flat(agents.get('.claude/agents/accord-planner.md') ?? '');
-  expect(planner).toContain('always return at least one gray area, the test strategy');
+  expect(planner).toContain('A ticket with an earlier `ruleset:` line, or none, keeps: return every open gray area and, even when nothing else is open, at least one, the test strategy');
+  expect(planner).toContain('An empty list is a valid answer');
   expect(planner).toContain('accord gate ready');
   const bad: string[] = [];
   for (const dir of skillDirs(all)) {
@@ -171,7 +172,7 @@ it('risk:regression intent step 8 acts on the exit code of accord gate ready (ST
   const bad: string[] = [];
   for (const dir of skillDirs(all)) {
     const skill = flat(rendered.get(stagePath('intent', undefined, dir)) ?? '');
-    const step = skill.slice(skill.indexOf('8. **Discuss.**'), skill.indexOf('9. Next'));
+    const step = skill.slice(skill.indexOf('8. **Discuss.**'), skill.indexOf('9. Run `accord anchor <id>`'));
     for (const p of ['read its exit code', 'On exit 2', 'stop and report what it printed to the owner', 'claimed before the discuss stage'])
       if (!step.includes(p)) bad.push(dir + ' step 8 lacks ' + p);
     // Exit 2 comes before the "names neither" reading, so a usage or pin error is never read as an old ticket.

@@ -19,7 +19,7 @@ this worktree, the ticket's own, unless a step names another folder.
    0.6.0, open no other task worktree: build every task left in this worktree one at a time, as step 2 of `./build.md`
    says. Its briefs name no `Work dir:` and no `Report file:`, as before.
 
-3. **Dispatch.** Dispatch a fresh `accord-executor` for each task of the batch, with the path its `file:` line prints, only: the brief
+3. **Dispatch.** Dispatch a fresh executor for each task of the batch, the agent its brief's `agent:` line names as step 2 of `./build.md` says, with the path its `file:` line prints, only: the brief
    carries the rule to work only in its `Work dir:` and the report its `Report file:` asks for. Dispatch them in one
    message where your tool runs subagents in parallel, else one after another; either way they write the same records.
    Never pass chat history.
@@ -35,7 +35,7 @@ this worktree, the ticket's own, unless a step names another folder.
    allowed it with `accord trust`: run exactly that command in that folder, run
    `git -C <that folder> add -- <each path>`, and run the merge again; never run `build.regenerate` from
    `accord/config.yml` yourself. Otherwise (no
-   `regenerate:` line, or a `hand-written:` line), dispatch a fresh `accord-executor` with the brief plus the conflict
+   `regenerate:` line, or a `hand-written:` line), dispatch a fresh executor, the agent its brief's `agent:` line names, with the brief plus the conflict
    lines, to resolve the conflict markers of those paths in that folder and stage them with `git add` only: that one
    dispatch makes no commit and runs no `git rebase` command, since the merge continues the stopped rebase; then run the merge again; show
    the owner a `regenerate refused:` line in your next message, without waiting. Either way the test command after
@@ -53,7 +53,7 @@ this worktree, the ticket's own, unless a step names another folder.
    wave's other tasks are recorded, take each such task in task order: run `accord worktree task merge <id> <n>` first,
    which brings every commit its executor made there into this branch (with none, this branch does not move; a
    conflict takes step 5's route), then `accord worktree task clean <id> <n>`, then `accord brief <id> <n> --out brief-<n>.md` again. No task worktree is left, so its `Work dir:` and `Report file:` are this worktree's. Dispatch a fresh
-   `accord-executor` with it plus the blocked report, one at a time, and record the task as step 3 of `./build.md` says.
+   executor, the agent its brief's `agent:` line names, with it plus the blocked report, one at a time, and record the task as step 3 of `./build.md` says.
    Keep that order; the clean never comes before the merge, because clean refuses a branch holding commits this branch
    lacks, and a brief run before it names the same folder. When that merge or clean still refuses (tracked changes left there, or a conflict
    whose executor is refused there too), handle the task as step 4 of `./build.md` says: ask the owner to allow writes

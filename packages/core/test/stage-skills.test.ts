@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { agentTargets, anchorText, gateReady, installedName, loadSnapshot, parseRounds, recordHeaderFaults, REPORT_CONTRACT, skillDirs, skillTargets, STAGES, UNFINISHED_MARKER } from '../src/index.js';
+import { agentTargets, anchorText, gateReady, installedName, loadSnapshot, parseRounds, recordHeaderFaults, REPORT_CONTRACT, REVIEW_OFF_FILE, skillDirs, skillTargets, STAGES, UNFINISHED_MARKER } from '../src/index.js';
 import type { AccordConfig } from '../src/index.js';
 import { DONE_R_RULES, DONE_RULES, DONE_S_RULES, PLAN_R_RULES, PLAN_RULES, READY_RULES } from '../src/gate/rules.js';
 import { RULES } from '../src/lint/rules.js';
@@ -47,7 +47,7 @@ const REQUIRED: Record<string, readonly string[]> = {
   // Body edit, title kept: the planner's direction mode replaces the architect, and the critique loop moved to ./approach-critique.md.
   approach: ['accord anchor', 'accord-planner', '`direction` mode', 'accord-critic', '## Approach', 'accord approve', 'accord gate ready', '`Stage file:`', 'ladder order', 'not yet ruled out', 'three failure scenarios', 'undone', 'back to step 3', 'Commit `accord/tickets/<id>.md`', 'Corrections and Approach as written', 'approved_hash:', './approach-critique.md', '`accord round <id> --approach`', './scout.md', 'accord scout check'],
   plan: ['accord anchor', 'accord-planner', 'baseline:', 'covers:', 'verify:', 'after:', 'accord gate plan', 'plan_hash:', 'accord-critic', '`accord round <id> --plan`', 'fewest Must', 'tests.full', './build.md', 'accord subject plan_ready <id>', 'Only the first', '**Re-plan**', '`baseline:` never changes', 'highest existing number', 'step 7 does not re-run', 'since the last plan-ready commit', './resume.md'],
-  build: ['accord anchor', 'accord brief', 'accord-executor', 'tests.affected', 'accord task-done', 'BLOCKED: context', 'change note', 'accord approve', './plan.md', './review.md', './verify.md', '`Stage: plan`', 'accord-debug', 'git status --porcelain', './scout.md', 'Report file', 'BLOCKED: conflict', './build-waves.md'],
+  build: ['accord anchor', 'accord brief', 'accord-executor', 'tests.affected', 'accord task-done', 'BLOCKED: context', 'change note', 'accord approve', './plan.md', '`Stage file:`', '`Stage: plan`', 'accord-debug', 'git status --porcelain', './scout.md', 'Report file', 'BLOCKED: conflict', './build-waves.md'],
   review: ['accord anchor', 'accord review-package', 'accord-reviewer', 'accord-final-reviewer', 'Must', 'Should', 'Nice', 'patch', 'plan-gap', 'intent-gap', 'Undeclared files', 'accord record', 'accord-judge', '.accord-reports', 'Stage file:', 're-review', 'places checked:', 'ADDRESSED', './review-record.md', './review-security.md', './plan.md', './build.md'],
   verify: ['accord anchor', 'tests.full', 'accord-verifier', 'verification.md', 'try this', 'cost if wrong', 'verified:', 'accord gate done', './resume.md', './verify-ci.md', './verify-deferred.md', './verify-writer.md', './build.md'],
   debug: ['accord anchor', 'accord-debugger', 'debug.md', 'hypothes', 'measurement', 'cheapest probe', 'parallel', 'reproduction', 'three', '## Resolved', '## Episode <n>', 'no `## Resolved` heading follows its `## Episode <n>` heading', 'its step 3 for the task that entered debug', 'the build stage of `/accord`', './resume.md'],
@@ -206,8 +206,8 @@ it('risk:regression no stage text names the build review or verify command (D-04
       for (const dir of skillDirs(cfg)) {
         const text = (path: string) => flat(out.find((f) => f.path === path)?.text ?? '');
         for (const file of [stagePath('build', undefined, dir), stagePath('build', 'no-plan', dir)]) {
-          // Phase 08.8 D-03: with review off the next step is the review-off security review, then verify
-          expect(text(file), file).toMatch(/[Nn]ext: `\.\/review\.md`\. When `accord anchor` names review off, follow the section `With the review stage off` of `\.\/review-security\.md`, then `\.\/verify\.md`/);
+          // Phase 08.8 D-03, Phase 10 plan 15 (10-ac-2r): the step after build is the file the anchor's `Stage file:` line names, which is the review-off security review, then verify, when review is off (REVIEW_OFF_FILE)
+          expect(text(file), file).toContain('`accord anchor <id>` and read the file its `Stage file:` line names.');
         }
         expect(text(stagePath('review', undefined, dir)), dir + ' review.md').toContain('tell the owner so in one line and read the file its `Stage file:` line names');
         expect(text(stagePath('review', undefined, dir)), dir + ' review.md step 9').toContain('9. Read the file `accord anchor` names as `Stage file:`.');
@@ -1110,7 +1110,7 @@ it('risk:regression the build skill tells a missing or old executor report from 
     const step3 = text.slice(text.indexOf('3. **Record.**'), text.indexOf('4. **Blocked.**'));
     const bullets = step3.split('- It refuses because ').slice(1);
     // the owner bullet's condition (before its colon) names only the tests.report file, so task-done's executor report refusals never match it
-    const owner = bullets.find((b) => b.includes('Tell the owner'));
+    const owner = bullets.find((b) => b.includes('tell the owner'));
     const ownerWhen = owner?.slice(0, owner.indexOf(':')) ?? '';
     if (!ownerWhen.includes('`tests.report`') || ownerWhen.includes('executor') || /\bthe report is missing\b/.test(ownerWhen)) bad.push(dir + ' owner bullet: ' + ownerWhen);
     // the re-brief bullet names every executor report refusal of task-done: missing, written before HEAD's commit, lacking its lines
@@ -2197,8 +2197,8 @@ it('risk:concurrency a generated-only conflict runs build.regenerate, any other 
   const bad: string[] = [];
   for (const { dir, waves, steps } of wavesRosters()) {
     const step = steps.find((s) => s.includes('`conflict:`')) ?? '';
-    bad.push(...lacking(dir + ' waves.md conflict step', step, ['`conflict:`', '`generated:`', '`build.regenerate`', '`hand-written:`', 'fresh `accord-executor`', "the task's tests", 'never stop for the owner']));
-    if (step.indexOf('`build.regenerate`') > step.indexOf('fresh `accord-executor`')) bad.push(dir + ' waves.md: the regenerate path does not come first');
+    bad.push(...lacking(dir + ' waves.md conflict step', step, ['`conflict:`', '`generated:`', '`build.regenerate`', '`hand-written:`', "fresh executor, the agent its brief's `agent:` line names", "the task's tests", 'never stop for the owner']));
+    if (step.indexOf('`build.regenerate`') > step.indexOf('fresh executor')) bad.push(dir + ' waves.md: the regenerate path does not come first');
     // phase 4 review WR-03: the conflict dispatch stages only, and the executor's own definition carves it out of "commit what you finish"
     bad.push(...lacking(dir + ' waves.md conflict step', step, ['`git add` only', 'makes no commit', 'runs no `git rebase` command', 'the merge continues the stopped rebase']));
     // the parity Ruling: one message where the tool runs subagents in parallel, one after another where it does not, the same records
@@ -3188,11 +3188,13 @@ it('risk:regression with review off the build stage runs the security review bef
       bad.push(dir + ': build.md, build-no-plan.md or review-security.md is not rendered');
       continue;
     }
-    for (const [where, step] of [['build.md step 8', build.slice(build.indexOf('8. When every task has a ledger line'), build.indexOf('## Rules'))], ['build-no-plan.md step 6', noPlan.slice(noPlan.indexOf('6. Next:'))]] as const) {
-      const sec = step.indexOf('./review-security.md');
-      const verify = step.indexOf('./verify.md');
-      if (step === '' || sec < 0 || verify < 0 || sec > verify) bad.push(dir + ' ' + where + ' does not name ./review-security.md before ./verify.md for review off');
+    // Phase 10 plan 15 (10-ac-2r): the two steps end on the anchor's `Stage file:` line, which names the review-off section of review-security.md before verify.md (REVIEW_OFF_FILE) for a ticket whose review stage is off
+    for (const [where, step] of [['build.md step 8', build.slice(build.indexOf('8. When every task has a ledger line'), build.indexOf('## Rules'))], ['build-no-plan.md step 6', noPlan.slice(noPlan.indexOf('6. Run `accord anchor'))]] as const) {
+      if (!step.includes('run `accord anchor <id>` and read the file its `Stage file:` line names.') && !step.startsWith('6. Run `accord anchor <id>` and read the file its `Stage file:` line names.')) bad.push(dir + ' ' + where + ' does not end on the anchor Stage file line');
     }
+    const sec = REVIEW_OFF_FILE.indexOf('review-security.md');
+    const verify = REVIEW_OFF_FILE.indexOf('verify.md');
+    if (sec < 0 || verify < 0 || sec > verify) bad.push('the anchor names no review-off section of review-security.md before verify.md');
     const at = security.indexOf('## With the review stage off');
     const section = at < 0 ? '' : security.slice(at);
     if (section === '') bad.push(dir + ' review-security.md has no section named for the review stage being off');

@@ -10,9 +10,9 @@ This stage builds the plan in waves of tasks; executors write the code.
 
 2. **Dispatch.** Build the tasks in `plan.md` without a line in `accord/tickets/<id>/ledger.md` in waves, as `./build-waves.md` says; each task it builds here (`Parallel: 1`), in order, one at a time: run `accord brief <id> <n> --out brief-<n>.md`, which writes the git-ignored brief in `.accord-reports/<id>/`, and dispatch a fresh executor with the path its `file:` line prints, only. Each executor you dispatch, in any build file or for a fix, is the agent the brief's `agent:` line names, else `accord-executor`; the hook refuses any other. Never pass chat history.
 
-3. **Record.** When it reports, run the test command its brief printed yourself; when the brief printed none, run the test files the executor reports it wrote or changed. Then run `accord task-done <id> <n>`. The executor's claim alone records nothing.
+3. **Record.** When it reports, run `accord task-done <id> <n>`: it reads the test report of the executor's run after its last commit, so run no tests first. The executor's claim alone records nothing.
    - It refuses because a `verify:` case failed or is missing: dispatch a fresh executor with the same brief plus the reasons it printed. If it refuses that way again after that dispatch, load `accord-debug` instead of dispatching again.
-   - It refuses because no test report is loaded or the `tests.report` file was written before the last commit: the `tests.affected` command does not write that file. Tell the owner; do not loop.
+   - It refuses because no test report is loaded or the `tests.report` file was written before the last commit: run the test command its brief printed, else the test files the executor reported, and `accord task-done <id> <n>` again. `tests.affected` does not write that file: when it refuses again, tell the owner; do not loop.
    - It refuses because the executor report (its brief's `Report file`) is missing, was written before HEAD's commit, or lacks its lines: run `accord brief <id> <n> --out brief-<n>.md` again, then dispatch a fresh executor with it plus the reasons.
    - It refuses because a commit carries a forbidden line or breaks `commits.message`: reword that commit yourself if you made it, doing the fix the reason names; if an executor made it, dispatch a fresh executor with the same brief plus the reasons it printed. It exits 2 and says to run `git fetch origin`: run that. Either way, run `accord task-done <id> <n>` again.
    - It writes the `@test:` tag of each scenario a `verify:` id marks with `(@ac-n)`. It refuses because a scenario already carries a different `@test:` tag: ask the owner; never an executor or `accord-debug`.
@@ -48,7 +48,7 @@ This stage builds the plan in waves of tasks; executors write the code.
    owner's yes and dispatch again. Only `./plan.md` changes the plan. Never run
    `accord tests baseline` here except as `./build-no-plan.md` says, which follows `./plan-baseline.md`; otherwise only the plan stage asks the owner.
 
-8. When every task has a ledger line, next: `./review.md`. When `accord anchor` names review off, follow the section `With the review stage off` of `./review-security.md`, then `./verify.md`. For a plan with `## Slice` sections, follow `./slices.md` in their place once every task of the slice this checkout is on has a ledger line. A task of another repository is built as `./repos.md` says.
+8. When every task has a ledger line, run `accord anchor <id>` and read the file its `Stage file:` line names. For a plan with `## Slice` sections, follow `./slices.md` in its place once every task of the slice this checkout is on has a ledger line. A task of another repository is built as `./repos.md` says.
 
 ## Rules
 

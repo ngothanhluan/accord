@@ -79,11 +79,12 @@ it('risk:regression build runs accord task-done on the executor\'s report with n
         const step3 = section(text, '3. **Record.**', '4. **Blocked.**');
         return [
           ...lacks(step3, [
-            "3. **Record.** When it reports, run `accord task-done <id> <n>`: it reads the test report of the executor's own run after its last commit, so you run no test command first.",
-            // the stale refusal: the new text and the older ticket's text (`run the tests again`, packages/cli/src/commands/task-done.ts staleReport) are one bullet
-            'It refuses because no test report is loaded or the `tests.report` file was written before the last commit (`run the tests again` for a ticket with an earlier `ruleset:` line, or none): run the test command its brief printed once',
+            "3. **Record.** When it reports, run `accord task-done <id> <n>`: it reads the test report of the executor's run after its last commit, so run no tests first.",
+            // the stale refusal, keyed on the words both of the CLI's texts hold: `was written before the last commit <sha> of the task: ...` from ruleset 0.24.0 and `was written before the last commit; run the tests again`
+            // for a ticket with an earlier `ruleset:` line (packages/cli/src/commands/task-done.ts staleReport), so one bullet runs the tests and task-done again for both
+            'It refuses because no test report is loaded or the `tests.report` file was written before the last commit: run the test command its brief printed, else the test files the executor reported,',
             'and `accord task-done <id> <n>` again',
-            'when it refuses again, tell the owner; do not loop',
+            '`tests.affected` does not write that file: when it refuses again, tell the owner; do not loop',
             // the other refusals keep their routes
             'It refuses because a `verify:` case failed or is missing: dispatch a fresh executor with the same brief plus the reasons it printed.',
           ]),

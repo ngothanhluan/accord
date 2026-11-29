@@ -52,7 +52,7 @@ describe('no skill names a next stage file itself (10-ac-2r, D-13)', () => {
 
   it('risk:regression a copy of build.md or build-no-plan.md with its old last step restored fails the scan, naming the file and the line (10-ac-2r, D-13)', () => {
     const restore = (key: string, step: RegExp, old: string): { path: string; text: string }[] => {
-      const text = skills[key] ?? '';
+      const text = (skills as Record<string, string>)[key] ?? '';
       const restored = text.replace(step, old);
       expect(restored, `${key} has the last step the test replaces`).not.toBe(text);
       return [{ path: `packages/core/skills/${key}`, text: restored }];

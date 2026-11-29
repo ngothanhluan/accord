@@ -1665,9 +1665,8 @@ it('risk:regression the review skills write version 2 records with heads marks a
       '`Head: <sha>`',
       '`carried from <r>.<n>`',
       '`risk: data-loss`',
-      '`test: <test id>`',
-      '`rests on: ac-<n>`',
-      '- review <r>.<n> cycle <k>: <finding>',
+      // Phase 10 plan 25 (10-ac-22): the mark forms `test:` and `rests on:` are the reviewer's reply (reviewer.md) and the ledger line of a deferral is written by `accord record mark deferred`; the record names neither grammar
+      '`- review <r>.<n>[ cycle <k>]: <finding> — failing case: <case>`',
       '`generated:`',
       '--base <the noted sha>',
       '`Review base: <sha>`',

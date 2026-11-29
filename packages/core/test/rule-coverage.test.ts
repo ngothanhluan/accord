@@ -280,7 +280,9 @@ describe('rule cover of the Phase 10 base (D-15)', () => {
     });
   // a rule line of the base that is held by a skill file of this tree, for the mutated copies below
   const sample = ((): { file: string; rule: string } => {
-    const m = BASE_LINE.exec(baseGolden.split('\n').find((l) => l.startsWith('packages/core/skills/accord/review-record.md: ')) ?? '');
+    // Phase 10 plan 25: the first base line of the file was reworded, so the sample is the first one the sources still hold
+    const held = new Set(ruleLines(sources.find((s) => s.path === 'packages/core/skills/accord/review-record.md')?.text ?? '').map((r) => r.text));
+    const m = BASE_LINE.exec(baseGolden.split('\n').find((l) => l.startsWith('packages/core/skills/accord/review-record.md: ') && held.has(l.slice('packages/core/skills/accord/review-record.md: '.length))) ?? '');
     if (m === null) throw new Error('the base holds no review-record.md rule line');
     return { file: m[1], rule: m[2] };
   })();

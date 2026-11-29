@@ -66,7 +66,7 @@ it('risk:security the review skill runs a security reviewer on the security pack
     const record = rendersAt(runtime, (dir) => stagePath('review', 'record', dir));
     if (record.length === 0) bad.push(runtime + ': ' + stagePath('review', 'record') + ' is missing');
     for (const f of record)
-      for (const p of lacks(flat(f.text), ['Security: no pattern matched', 'Security: lens security ran', 'no `Security:` line', './review-security.md']))
+      for (const p of lacks(flat(f.text), ['Security: no pattern matched', 'Security: lens security ran', './review-security.md']))
         bad.push(f.path + ' lacks ' + p);
   }
   expect(bad).toEqual([]);
@@ -165,6 +165,24 @@ it('risk:regression the lane rule names migration and the plan critic\'s trigger
     for (const f of critique)
       for (const p of lacks(flat(f.text), ['when the ticket touches auth, money, migration, or data deletion, or the plan touches a path under `sensitive:` in `accord/config.yml`']))
         bad.push(f.path + ' lacks ' + p);
+  }
+  expect(bad).toEqual([]);
+});
+
+// Phase 10 plan 25 (10-ac-22, D-14): review-security.md records the security reviewer's reply with the call, which writes the Security line; the session types none.
+it('risk:security review-security.md records the security reply with accord record round --lens security --append and keeps its review-off floor (10-ac-22, D-14)', () => {
+  const bad: string[] = [];
+  for (const runtime of RUNTIMES) {
+    for (const f of rendersAt(runtime, (dir) => stagePath('review', 'security', dir))) {
+      for (const p of lacks(flat(f.text), [
+        '`accord record round <id> <reply file> --lens security --append`, which writes `Security: lens security ran`',
+        '`accord record round` writes `Security: no pattern matched`',
+        '## With the review stage off',
+        'The security review is on the floor',
+      ]))
+        bad.push(f.path + ' lacks ' + p);
+      if (flat(f.text).includes('write the line `Security: no pattern matched` in the round')) bad.push(f.path + ' still has the session type the Security line');
+    }
   }
   expect(bad).toEqual([]);
 });

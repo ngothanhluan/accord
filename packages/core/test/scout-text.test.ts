@@ -82,7 +82,7 @@ it('risk:complex-branching the approach and build stages send an approve refusal
     for (const phrase of [
       'When `accord approve <id>` exits 1 naming `scout.md`',
       "the owner's yes still holds",
-      'as of the commit that last changed it, or on the working tree while the file has uncommitted changes',
+      // Phase 10 10-21 (D-15, audit A #30): "as of the commit that last changed it, or on the working tree while the file has uncommitted changes" is retired here: `accord approve` prints which of the two it checked (packages/cli/src/commands/scout.ts:280).
       "save it as step 4 says, all before the owner's yes",
       'accord scout check "<file>" --ticket <id> --save',
       "pushed with `accord worktree push <id>` before the owner's yes",
@@ -100,4 +100,16 @@ it('risk:complex-branching the approach and build stages send an approve refusal
 it('risk:parsing the scout prompt names the reply forms accord scout check refuses (10-ac-16, D-14)', () => {
   const agent = flat(agentText());
   for (const phrase of ['one repository path per bullet', 'no path in a footnote', 'a folder that holds a tracked file']) expect(agent, phrase).toContain(phrase);
+});
+
+// Phase 10 10-21 (live-check row, shared scout.md step 3): a `skipped:` line leaves the report and its `## New files` below it, and a run with no owner quotes its standing instruction as the reason.
+it('risk:regression the shared scout file keeps the report and its New files below the skipped line and says what a run with no owner quotes (10-ac-16, D-14)', () => {
+  const bad = ['new', 'intent', 'approach', 'build'].flatMap((name) => {
+    const path = besidePath(name, 'scout.md');
+    const text = flat(skillText(path));
+    const start = text.indexOf('3. **Skipped.**');
+    const step3 = text.slice(start, text.indexOf('4. **Save.**'));
+    return ['stay below that line', 'standing instruction'].filter((p) => start < 0 || !step3.includes(p)).map((p) => path + ' step 3 lacks: ' + p);
+  });
+  expect(bad).toEqual([]);
 });

@@ -4,13 +4,13 @@ kind: reference
 
 # A ticket across repositories
 
-Follow this when a plan names another repository: a path written `<name>:<path>`, or a slice with `repo: <name>`, where `<name>` is a key of `repos:` in `accord/config.yml`. Every fact about the other repository comes from an accord command. This session runs no git there, never reads or writes the other repository's `accord/` folder, and never touches the person's own checkout of it.
+Follow this when a plan names another repository: a path written `<name>:<path>`, or a slice with `repo: <name>` (`<name>` is a key of `repos:` in `accord/config.yml`). Every fact about the other repository comes from an accord command. This session runs no git there, never reads or writes the other repository's `accord/` folder, and never touches the person's own checkout of it.
 
 ## The other clone
 
 Run `accord repos status` to find each declared repository's clone. When it prints the not-found line for one, show the owner the `git clone` line it prints; the session asks once for a path, and the answer ends in `accord repos set <name> <path>`. Never clone it, and never tell an agent to.
 
-Where the tool can add a directory to the session (`/add-dir <path>`), ask the owner once to add the clone, so agents can read its files. A tool without it reads the listing and packages the commands write.
+Where the tool can add a directory to the session (`/add-dir <path>`), ask the owner once to add the clone, so agents can read its files; a tool without it reads the listing and packages the commands write.
 
 ## Plan
 
@@ -22,7 +22,7 @@ Where the tool can add a directory to the session (`/add-dir <path>`), ask the o
 
 `accord anchor` prints `Slice: <n> of <m> in repository <name>, from <sha>` when the slice is built in another repository. Run `accord worktree slice <id> <n>`: it opens a worktree of that clone on `slice/<id>/<n>` and prints its `worktree:` folder, which the brief names as `Work dir`. An executor works only there.
 
-The CLI pushes it: run `accord worktree push <id> --repo <name>` where `./build.md` runs `accord worktree push <id>`. The session runs no git in another folder, so a fact about that clone comes from `accord brief`, `accord review-package` or `accord repos status`.
+Where `./build.md` runs `accord worktree push <id>`, run `accord worktree push <id> --repo <name>`: the CLI pushes it. The session runs no git in another folder, so a fact about that clone comes from `accord brief`, `accord review-package` or `accord repos status`.
 
 ## Review
 
@@ -44,4 +44,4 @@ Mark every slice of a plan that names another repository ready with `accord pr r
 
 ## Clean
 
-`accord worktree clean` removes the worktree of the other repository's slice with the ticket's own, after the merge. The person's checkout of it stays as it was.
+`accord worktree clean` removes the worktree of the other repository's slice with the ticket's own, after the merge.

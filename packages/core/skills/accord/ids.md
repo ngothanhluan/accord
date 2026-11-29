@@ -4,9 +4,7 @@ kind: reference
 
 # Ticket ids, people, dropping, and moving to lane S
 
-`## Assigning` and the two sections after it apply when config.yml has `people`; register only when `people` exists,
-never create it. The section on dropping applies whenever a ticket's type changes, and the last section when the
-intent interview moves a lane M ticket to lane S.
+Gives a ticket its id, drops a ticket whose type changed, and moves a lane M ticket to lane S, each without losing work that exists only in a worktree. `## Assigning` and the two sections after it apply when config.yml has `people`; register only when `people` exists, never create it.
 
 ## Assigning
 
@@ -18,8 +16,7 @@ Never retry with an id.
 
 ## When your email is not registered
 
-`accord new ticket` reads your initials from `accord/config.yml` here, then from origin's default branch, then from any fetched branch whose entries agree, so it says you are not registered only when none of them lists you.
-Look for an older entry with
+When `accord new ticket` says you are not registered, look for an older entry with
 `git -c credential.interactive=never -c core.sshCommand="ssh -o BatchMode=yes" log --all -S "<email>" --oneline -- accord/config.yml`
 and `git show <commit>:accord/config.yml` (the same prefix, since reading blobs can fetch in a partial clone),
 and reuse those initials. If that lookup fails or finds nothing, ask the owner for initials, 2 to 4 capital
@@ -43,8 +40,8 @@ A ticket's type never changes and its id is never renamed. To change the type:
 1. When the ticket has a worktree, first commit every change in the ticket's worktree on its claim branch and
    push it with `git push -u origin <claim branch>`, so that the next `accord worktree clean` finds nothing that
    exists only there. Then offer the owner, as `./ask.md` says, the line `Rejected: <the ticket's title> — <the reason>`
-   for the team's conventions; add `--rejected` to the command below only on an explicit yes, and the drop commit
-   appends `- Rejected: <title> — <reason>` to `accord/product/conventions.md` (without it that file stays as it is).
+   for the team's conventions; add `--rejected` to the command below only on an explicit yes (the drop commit
+   then appends `- Rejected: <title> — <reason>` to `accord/product/conventions.md`; without it that file stays as it is).
    Then run `accord drop <id> --reason "<reason>"` with the owner's reason. It pushes a branch
    made from the default branch that holds the ticket file, set to dropped with that reason, and each record the
    ticket lists under `research:` that the default branch lacks, and prints
@@ -95,3 +92,5 @@ id, branch and worktree, and this same session goes on with it.
    `git push -u origin <claim branch>`, then follow the Continue steps of `/accord` for `<id>` and go on at its step 2 in this same
    session, where the anchor prints `Lane: S` and the lane S steps go on from step 1 on the same id, branch and
    worktree.
+
+Done when the ticket file reads `lane: "S"` on the claim branch, pushed, and no path outside the ticket's own was left uncommitted.

@@ -22,7 +22,7 @@ it('risk:regression 7-ac-4 G-07-2 every rendered ids.md says the queue commits t
   expect(ids.map((f) => f.path).sort()).toEqual(['.claude/skills/accord-debug/ids.md', '.claude/skills/accord-resolve-pr/ids.md', '.claude/skills/accord-upgrade/ids.md', '.claude/skills/accord/ids.md']);
   const missing = ids.flatMap(({ path, text }) =>
     [
-      "then from origin's default branch, then from any fetched branch whose entries agree",
+      // Phase 10 10-21 (D-15): "then from origin's default branch, then from any fetched branch whose entries agree" is retired here: the CLI does that lookup and says `is not registered in accord/config.yml here, on the default branch or on any fetched branch` (packages/cli/src/commands/ticket-shared.ts:99), so ids.md starts at "when it says you are not registered".
       "The queue route needs no carry: its command commits your entry with the draft when origin's default branch does not list you, and prints a `people:` line.",
       'remove it, and only it, leaving every other line of the file as it is',
     ]

@@ -1967,9 +1967,8 @@ it('risk:regression the approach-off path re-runs only the approval on a no, and
   const agent = (name: string) => (agentTargets(config).find((f) => f.path === `.claude/agents/accord-${name}.md`)?.text ?? '').replace(/\s+/g, ' ');
   const planner = agent('planner');
   const critic = agent('critic');
-  for (const [name, text] of [['planner', planner], ['critic', critic]] as const) {
-    if (!text.includes('skip this check when `## Approach` is empty because the approach stage is off')) missing.push(name + ': skip the approach check');
-  }
+  // Phase 10 plan 24 (audit B #13): the planner holds no copy of the critic's checks; it plans from the ticket without an Approach (below) and the critic skips the approach check.
+  if (!critic.includes('skip this check when `## Approach` is empty because the approach stage is off')) missing.push('critic: skip the approach check');
   if (!planner.includes('plan from the Intent, the acceptance criteria, the Vetoes, the Decisions and the Corrections')) missing.push('planner: plan from the ticket without an Approach');
   expect(missing).toEqual([]);
 });

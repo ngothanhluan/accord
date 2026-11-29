@@ -227,11 +227,8 @@ it('risk:regression the planner writes each task\'s after: line, interfaces in a
       'covers: @ac-1, D-02',
       'after: 1, 2',
       'or `after: none` when it follows none',
-      'go in interfaces blocks, each of this form',
-      'its first line is three backticks and the word interfaces, at column 0',
-      'the first line after it that is three backticks, at column 0, closes it',
-      'either line may end in spaces or tabs, and holds nothing else',
-      'No other line of a task starts with three backticks or tildes, even after spaces, a list marker or',
+      // the fence grammar is printed by gate.task-code-block (packages/core/src/gate/plan.ts ONE_FORM), so the planner names the gate and the block, not the grammar (Phase 10 plan 24, audit B #12)
+      'go in `interfaces` blocks and in no other fenced block (`gate.task-code-block` prints the one form)',
       'at most 120 non-blank lines',
       'says what, never how',
     ]),
@@ -262,7 +259,7 @@ it('risk:regression the plan skill names the after: line (ST-LN-91 91p-ac-2)', (
 });
 
 // ST-LN-10 10-ac-2, D-13, D-18: the plan checker asks for the same three things inside its existing seven checks (a model file per new path, the
-// valid spellings of a `risk:parsing` task's input, the likely untested failure modes), and the planner's copy of the seven checks reads the same.
+// valid spellings of a `risk:parsing` task's input, the likely untested failure modes); the planner holds no copy of the seven checks since Phase 10 plan 24.
 it('risk:regression the plan checker checks the three asks inside its seven plan-mode checks (ST-LN-10 10-ac-2)', () => {
   const bad: string[] = [];
   for (const runtime of RUNTIMES) {
@@ -286,11 +283,8 @@ it('risk:regression the plan checker checks the three asks inside its seven plan
       if (!checks[4].includes('`## Failure modes`')) bad.push(runtime + ' check 5 does not name `## Failure modes`');
       if (!checks[4].includes('Should')) bad.push(runtime + ' check 5 does not rate a missing failure mode a Should');
       for (const p of ['(new, like', '(new, no model', '`risk:parsing`', 'spellings']) if (!checks[5].includes(p)) bad.push(runtime + ' check 6 lacks ' + p);
-      for (const p of planners) {
-        const planner = p.text.split('\n');
-        const intro = planner.indexOf("Before you reply, run these checks of the critic's plan mode on your plan and fix what fails:");
-        for (const c of checks) if (planner.indexOf(c) <= intro || intro < 0) bad.push(runtime + ' planner lacks the critic check: ' + c.slice(0, 60));
-      }
+      // Phase 10 plan 24 (audit B #13): the critic holds the seven checks; the planner copies none of them.
+      for (const p of planners) for (const c of checks) if (p.text.includes(c)) bad.push(runtime + ' planner copies the critic check: ' + c.slice(0, 60));
     }
   }
   expect(bad).toEqual([]);

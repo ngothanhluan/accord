@@ -39,9 +39,9 @@ it('ac-5 the critic checks every decision and correction in plan mode and in dif
   expect(criticText).toContain('In `plan` mode with no lens you are the plan checker: run every check of the fixed `plan` mode list below');
   expect(criticText).toContain('lens `security`');
   expect(criticText).not.toMatch(/lens:? `?(criteria|build)\b|`(criteria|build)`/i);
-  const intro = planner.indexOf("Before you reply, run these checks of the critic's plan mode on your plan and fix what fails:");
-  expect(intro).toBeGreaterThanOrEqual(0);
-  expect(planner.indexOf(SEVENTH), 'planner lacks SEVENTH').toBeGreaterThan(intro);
+  // Phase 10 plan 24 (audit B #13): the critic is the one home of the seven checks; the planner's self-run copy is gone.
+  expect(planner.join('\n')).not.toContain(SEVENTH);
+  expect(planner.join('\n')).not.toContain("Before you reply, run these checks of the critic's plan mode");
 });
 
 // Phase 8.5 D-15 and D-20 (08.5-08): C (the diff round's critic), G and N (the planner re-dispatches) now also name the `accord related <id> --for <role> --out` file.

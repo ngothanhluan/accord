@@ -59,21 +59,13 @@ it('risk:regression slices are cut only past review.slice_lines, under every rev
       bad.push(f.label + ' is missing');
       continue;
     }
+    // Phase 10 plan 24 (audit B #32): the cutting rules live in planner.md (pinned below) and in the gate's slice rules (gate.slice-tasks, gate.slice-ac-missing, gate.slice-ac-uncovered, gate.slice-order),
+    // so this file keeps the budget, the gate run and the two warnings.
     for (const p of lacks(f.text, [
-      'only when its expected size is over one review',
-      'the sum of its slice estimates',
-      'more than `review.slice_lines` in `accord/config.yml` (default 1000)',
-      'every line a reviewer reads, code, tests, docs and skills, added plus deleted',
+      'only past the budget `review.slice_lines` in `accord/config.yml` (default 1000 lines, added plus deleted)',
       'under every `review:` mode, `outcome` included',
-      'A plan within the budget has no `## Slice` section',
-      '## Slice 1: <title>',
-      'tasks: 1, 2',
-      'covers: @ac-1, D-02',
-      'estimate: code 300, test 600, docs 150',
-      'Every slice delivers at least one criterion',
-      'Every criterion of the ticket is delivered by some slice',
-      'a task never follows (`after:`) a task of a later slice, because slices merge in order',
-      '`accord gate plan <id>` checks all of this',
+      'Run `accord gate plan <id>` and fix what it prints as for any plan error',
+      '`gate.slice-tasks`, `gate.slice-ac-missing`, `gate.slice-ac-uncovered`, `gate.slice-order` or `gate.repo-slices`',
     ]))
       bad.push(f.label + ' lacks: ' + p);
   }
@@ -103,7 +95,8 @@ it('risk:regression the planner agent cuts slices by review.slice_lines under ev
 
 it('risk:regression each slice leaves the default branch working with no feature flag, and the tasks stay in one slice when no such cut exists (D-11)', () => {
   const bad: string[] = [];
-  for (const f of [...rendered('slices'), ...planners()]) {
+  // Phase 10 plan 24 (audit B #32): the planner is the one home of the cutting rules
+  for (const f of planners()) {
     for (const p of lacks(f.text, ['leaves the default branch working once', 'with no feature flag', 'the tasks stay in one slice'])) bad.push(f.label + ' lacks: ' + p);
   }
   expect(bad).toEqual([]);
@@ -115,10 +108,10 @@ it('risk:regression on gate.slice-many the session asks the owner whether to mak
     for (const p of lacks(f.text, [
       '`gate.slice-many`',
       'more than three slices',
-      'Ask the owner as `./ask.md` says whether to make the ticket an epic',
+      'ask the owner as `./ask.md` says whether to make the ticket an epic',
       'the owner decides',
       '`gate.slice-large`',
-      'Read it; it stops nothing',
+      'read the split it shows; it stops nothing',
     ]))
       bad.push(f.label + ' lacks: ' + p);
   }

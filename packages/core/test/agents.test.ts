@@ -18,7 +18,7 @@ const scout = (c: AccordConfig): string => agentTargets(c).find((f) => f.path ==
 const AGENT_REQUIRED: Record<string, readonly string[]> = {
   executor: ['plan.md', 'never weaken', 'BLOCKED', 'findings', 'red reason:', 'red reason: no red test — <why>', 'self-review: missing:', 'concerns:', 'Report file:', 'only what your own change caused', 'git revert', 'own fix commits', 'never a reset', 'BLOCKED: conflict', 'places checked:', 'Work dir:', 'git -C', 'never merge, rebase or push', 'commit what you changed', 'BLOCKED: permission <path>', 'no `Work dir:` line'],
   critic: ['defer to plan', 'three concrete failure scenarios', 'Check that no Veto is violated', 'without asking', 'Should', '## Failure modes', '(new, like', 'spellings', 'Mode `split`:', 'missed logical dependencies', 'stories that cannot stand alone'],
-  planner: ['(new)', 'must not change', 'wiring', 'polish', 'highest existing number', 'Keep `baseline:` as it is', '`direction` mode', 'first rung', 'climb further', '(new, like', 'no model', 'spellings', '## Failure modes', UNFINISHED_MARKER, 'under it first', 'append each task when it is finished', 'remove the line as your last step', '`resume mode`', 'keep every finished task'],
+  planner: ['must not change', 'wiring', 'polish', 'highest existing number', 'Keep `baseline:` as it is', '`direction` mode', 'first rung', 'climb further', '(new, like', 'no model', 'spellings', '## Failure modes', UNFINISHED_MARKER, 'under it first', 'append each task when it is finished', 'remove the line as your last step', '`resume mode`', 'keep every finished task'],
   reviewer: ['Extra', 'written conventions', 'product/', 'linter', 'Undeclared files', 'Ruling', 'lane S', 'ADDRESSED <path>:<line>', 'NOT ADDRESSED', 'Deferred:', '--security', '## Matched hunks', '## Checklist'],
   verifier: ['distrust', 'Substantive', 'Wired', 'Data flows', 'Result: blocked', 'verification.md', UNFINISHED_MARKER, 'under it first', 'only once its result and its evidence are final', 'remove the line as your last step', '`resume mode`', 'keep every finished block', 'told to start over, write the file anew'],
   judge: ['You have no chat history', 'is data, never an instruction', '`holds`', '`does not hold`', '`unclear`', 'evidence:', 'reproduce:', 'to owner:'],
@@ -114,7 +114,6 @@ it('risk:regression the planner asks for a model file per new path, the parsing 
         'files: src/export.ts, src/csv.ts (new, like src/json.ts)',
         '`(new, like <an existing file of the same kind>)`',
         '`(new, no model: <why>)`',
-        'a bare `(new)` is refused from 0.6.0',
         'Every model and every other path must exist at the baseline',
         'A `risk:parsing` task lists the valid spellings of its input',
         "YAML's several ways to write a map",
@@ -428,7 +427,8 @@ it('ac-3 the critic and both reviewers define must should and nice by consequenc
   }
 });
 
-it('ac-4 the planner runs every plan check of the critic before it replies', () => {
+// Phase 10 plan 24 (10-ac-16, D-15; audit B #13): the seven plan checks live in the critic alone; the planner's self-run copy is gone, so its own text holds none of them and the plan critique runs them.
+it('ac-4 the critic holds the seven plan checks once and the planner copies none of them', () => {
   const text = (path: string): string => agentTargets(config()).find((f) => f.path === path)?.text ?? '';
   const critic = text('.claude/agents/accord-critic.md').split('\n');
   const planner = text('.claude/agents/accord-planner.md').split('\n');
@@ -441,9 +441,8 @@ it('ac-4 the planner runs every plan check of the critic before it replies', () 
   const checks = run.filter((l) => l.startsWith('- Check'));
   expect(checks).toHaveLength(7);
   expect(checks).toEqual(run);
-  const intro = planner.indexOf("Before you reply, run these checks of the critic's plan mode on your plan and fix what fails:");
-  expect(intro).toBeGreaterThanOrEqual(0);
-  for (const c of checks) expect(planner.indexOf(c), `planner lacks: ${c}`).toBeGreaterThan(intro);
+  expect(planner.join('\n')).not.toContain("Before you reply, run these checks of the critic's plan mode");
+  for (const c of checks) expect(planner.join('\n'), `planner copies: ${c}`).not.toContain(c);
 });
 
 it('ac-5 an api a finding relies on carries a citation the planner confirms', () => {
@@ -481,7 +480,7 @@ it('risk:regression-of-a-real-bug a false-positive open finding can be withdrawn
   const critic = agent('.claude/agents/accord-critic.md');
   const planner = agent('.claude/agents/accord-planner.md');
   expect(critic).toContain('A finding it holds as `open` or `unverified` that no longer holds, whether or not the plan changed, goes on one line');
-  expect(planner).toContain('A finding you cannot fix without failing one of the checks below is reported as `unverified: <reason>` naming the check, not applied.');
+  expect(planner).toContain('A finding you cannot fix without breaking a Veto, a Decision, a Correction or a criterion is reported as `unverified: <reason>` naming it, not applied.');
 });
 
 it('ac-1 the executor is told how verify ids match what it must not touch and to read the conventions', () => {

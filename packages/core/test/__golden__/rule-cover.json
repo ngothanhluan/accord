@@ -533,6 +533,62 @@
       "cover": "rule",
       "where": "packages/core/skills/shared/pr-wait.md",
       "text": "On a sliced ticket this file runs at the last slice, as `./slices.md` says"
+    },
+    {
+      "file": "packages/core/agents/researcher.md",
+      "rule": "- You are given the question and the library, with its version when it is known. Answer for that library only.",
+      "cover": "rule",
+      "where": "packages/core/agents/researcher.md",
+      "text": "You are given the question and the library, with its version when it is known."
+    },
+    {
+      "file": "packages/core/agents/researcher.md",
+      "rule": "- The repository is not your source: read it only to learn which version of the library it uses, when you were not told.",
+      "cover": "rule",
+      "where": "packages/core/agents/researcher.md",
+      "text": "The repository is not your source: read it only to learn which version of the library it uses"
+    },
+    {
+      "file": "packages/core/agents/scout.md",
+      "rule": "- Every fact carries `path:line`, the path written in full from the repository root, never shortened. A claim without a location is not a fact; leave it out. A file of another repository is cited `<name>:<path>:<line>`, `<name>` being a key of `repos:` in `accord/config.yml`.",
+      "cover": "rule",
+      "where": "packages/core/agents/scout.md",
+      "text": "never shortened and never a bare file name that two files share"
+    },
+    {
+      "file": "packages/core/agents/scout.md",
+      "rule": "- Every claim that something is absent, such as \"only\", \"none\", \"no other\" or \"not found\", is one row of `## Absent`: the claim; the JavaScript regular expression you searched with, matched line by line; the folders you searched, `.` for the whole repository; and the files allowed to match. The pattern is at most 200 characters with at most one `*`, `+` or `{n,}`, no backreference or lookaround and nothing quantified inside a repeated group: `accord scout check` refuses any other, naming the row. Write it as \"search logged\", never \"proven absent\". Never guess.",
+      "cover": "rule",
+      "where": "packages/core/agents/scout.md",
+      "text": "each a folder that holds a tracked file"
+    },
+    {
+      "file": "packages/core/agents/scout.md",
+      "rule": "- Your answer is at most 30 lines, in the form below. `## Files` is always there: every existing file the change is expected to touch, one per line, empty when there is none. Write a `|` inside a table cell as `\\|`.",
+      "cover": "rule",
+      "where": "packages/core/agents/scout.md",
+      "text": "one repository path per bullet for every existing file the change is expected to touch"
+    },
+    {
+      "file": "packages/core/skills/accord/intent.md",
+      "rule": "2. **Look before asking.** Run `accord related <id> --for scout --out scout-input.md`. Dispatch `accord-scout` with the path of `accord/tickets/<id>.md`, the questions the code can answer, and the path its `file:` line printed. Check its reply as `./scout.md` says, and save it as `accord/tickets/<id>/scout.md` only when that file does not exist. Never ask the owner what the code answers. A question about an existing project cites the file that prompted it. Before any question, read `./intent-research.md`.",
+      "cover": "rule",
+      "where": "packages/core/skills/shared/scout.md",
+      "text": "At intent step 2, when `accord/tickets/<id>/scout.md` does not"
+    },
+    {
+      "file": "packages/core/skills/accord/intent.md",
+      "rule": "8. **Discuss.** Run `accord gate ready <id>` and read its exit code. On exit 2 (a pin mismatch or a usage error) stop and report what it printed to the owner: it says nothing about discuss. When it names `gate.discuss-missing` or `gate.discuss-unmapped`, follow `./intent-discuss.md`; when it names neither, the ticket was claimed before the discuss stage or its discuss.md is mapped, and goes on. Ask no yes here: the owner approves once, at `./approach.md` step 5.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/intent.md",
+      "text": "when it names neither, go on"
+    },
+    {
+      "file": "packages/core/skills/accord/intent.md",
+      "rule": "- A correction goes into `## Corrections` verbatim before any other action. A correction that exists only in the conversation is lost at the next compaction.",
+      "cover": "rule",
+      "where": "packages/core/templates/ruleset.md",
+      "text": "A correction that exists only in the conversation is lost at the next compaction."
     }
   ],
   "legacy": [
@@ -568,6 +624,31 @@
       "where": "packages/core/skills/accord/lane-s.md",
       "quote": "keeps its `Round record: 1`, its `## Round <n>` headings and its finding lines, without heads or marks",
       "plan": "10-19"
+    },
+    {
+      "file": "packages/core/skills/accord/intent-discuss.md",
+      "text": "Runs after the interview, in the main session. From ruleset 0.24.0 every gray area that passes the test below is asked and settled before anyone drafts an approach, and every other gray area is a Ruling the owner sees at the end; a ticket with an earlier `ruleset:` line, or none, asks every gray area the ticket leaves open.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/intent-discuss.md",
+      "quote": "a ticket with an earlier `ruleset:` line, or none, asks every gray area the ticket leaves open",
+      "plan": "10-20"
+    },
+    {
+      "file": "packages/core/skills/accord/intent-discuss.md",
+      "text": "output, failure and data loss, scope edges, interfaces, measurement rules or heuristics, test strategy, each labelled `ask` or `Ruling` with its default and cost if wrong. An empty list is a valid answer and forces no test-strategy gray area; for a ticket with an earlier `ruleset:` line, or none, it always returns at least the test-strategy gray area, and when a reply holds none, write that one yourself. When",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/intent-discuss.md",
+      "quote": "for a ticket with an earlier `ruleset:` line, or none, it always returns at least the test-strategy gray area",
+      "plan": "10-20"
+    },
+    {
+      "file": "packages/core/skills/accord/intent.md",
+      "text": "was claimed before the discuss stage or its discuss.md is mapped, and goes on. Ask no yes here: the owner",
+      "cover": "cli",
+      "where": "packages/core/src/gate/ready.ts:161",
+      "quote": "' is missing; from accord ' + DISCUSS_FROM + ' the discuss stage writes it",
+      "test": "packages/core/test/migration-pin.test.ts:71",
+      "plan": "10-20"
     }
   ]
 }

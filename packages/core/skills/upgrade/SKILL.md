@@ -12,7 +12,6 @@ loads: [accord/ids.md, accord/upgrade.md, accord/worktree.md, shared/ask.md, sha
 ## Rules
 
 - Anything touching intent, a veto, an acceptance criterion, or a public
-  interface stops the run and asks the owner. Every other decision on a
-  ticket is a Ruling in `accord/tickets/<id>/ledger.md` under `## Rulings`.
-  Read `./ask.md` before any question to the owner.
+  interface stops the run and asks the owner. Read `./ask.md` before any
+  question to the owner.
 - `./worktree.md` points to `./failure.md` and `./ids.md`; neither applies to an upgrade.

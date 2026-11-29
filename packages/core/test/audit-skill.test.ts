@@ -171,9 +171,8 @@ it('risk:regression the draft asks for breaking examples only when there are any
   // step 4: a rule id only from the `linter-rules` fact of step 1, else prose
   expect(s4).toContain('only when that id is in the `linter-rules` fact read in step 1');
   expect(s4).toContain('Otherwise write `prose`');
-  // step 5: ask.md's three rules and options, the recommended one first
-  expect(s5).toContain('in plain chat, the recommended answer first, every id glossed');
-  expect(s5).toContain('options with the recommended one first');
+  // step 5: the way to ask (plain chat, the recommended one first, every id glossed) is shared/ask.md's, a Must-stay entry (Phase 10 plan 28 retired the two pins that restated it); the options stay
+  expect(s5).toContain('as `./ask.md` says');
   expect(s5).toContain('yes (recommended when the evidence holds)');
   expect(s5).toContain('an edited line');
 });

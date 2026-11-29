@@ -8,8 +8,7 @@ loads: [shared/ask.md, shared/walk.md]
 ---
 
 `/accord-config` shows accord's settings for this repository area by area and changes a value only when the owner says yes. It scans nothing and calls no
-agent, so it is fast; to have accord look at the repository again, run `/accord-onboard`. The settings live in `accord/config.yml`, and this skill commits nothing.
-Read `./ask.md` before the first question.
+agent; to have accord look at the repository again, run `/accord-onboard`. The settings live in `accord/config.yml`, and this skill commits nothing.
 
 1. Run `accord worktree check`. On exit 2 with a message that starts `this session works`, show it, stop, and say the team's settings are changed from the main
    checkout, not from a ticket branch. On any other exit 2, show the message and stop.

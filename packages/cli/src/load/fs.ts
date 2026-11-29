@@ -1586,6 +1586,7 @@ function catFileBatch(root: string, specs: readonly string[], options: { pre?: s
  * One `git cat-file --batch`, no network (`GIT_NO_LAZY_FETCH`). A blob not present locally reads as absent.
  * Phase 08.9.2 Ruling-narrow: with `only`, the checkout holds the narrow set of that target (its file, its parent and its `depends_on` closure, as `loadNarrow` reads them) and the overlay takes only those
  * tickets' claim-branch copies; `ids` (every id of accord/tickets/) and `memo` (the parse of the narrow set) are returned for the command's own loads. The claim branch list is read whole, as before. A claim copy that names a parent or dependency outside the narrow set makes the call the full claim view (R-F, for that one case).
+ * BUG-LN-27: `claimRefs` is the ref each claimed ticket's records are read from (the ref `gitClaims` picked), merged or not, for the commands that read a claim at its tip.
  * Phase 15 D-17, D-21, D-29: with `picture: 'repository'` (the dashboard only; ignored with `only`) the base of every ticket but the checkout's own is the default ref `doneRef` names: a record that ref has and HEAD lacks or holds
  * otherwise is read from the ref, so a worktree cut before a merge shows what the main checkout shows; a ticket file only this checkout holds keeps showing from it (Ruling R3, an unpublished draft). A claim is merged when its tip is
  * in the default ref (by ancestry, or by equal record blobs after a squash or rebase merge): it is not overlaid, and its id is returned on the input as `mergedClaims`. With no default ref the call is the one it was without the option.
@@ -1593,7 +1594,7 @@ function catFileBatch(root: string, specs: readonly string[], options: { pre?: s
 export function loadClaimView(
   root: string,
   options: { only?: NarrowTarget; picture?: 'repository' } = {},
-): { checkout: SnapshotInput; view: SnapshotInput; branch: { name: string | undefined }; refs?: DefaultRefs; ids?: string[]; memo?: Map<string, unknown> } {
+): { checkout: SnapshotInput; view: SnapshotInput; branch: { name: string | undefined }; refs?: DefaultRefs; ids?: string[]; memo?: Map<string, unknown>; claimRefs: Record<string, string> } {
   // ST-LN-63: the branch is read once in loadParts, and the commits after each start come from one walk made here, over the
   // checkout's entries and the candidates' together.
   const parts = loadParts(root, true, false, true, undefined, options.only);
@@ -1652,7 +1653,7 @@ export function loadClaimView(
     const { walk, def, refs } = walked(checkoutEntries);
     const afterVerify = withAfter(checkoutEntries, resolveAfter(root, checkoutEntries, walk, def));
     const checkout: SnapshotInput = { ...bare, ...(Object.keys(afterVerify).length === 0 ? {} : { afterVerify }) };
-    return { checkout, view: checkout, branch, ...(refs === undefined ? {} : { refs }), ...narrowed };
+    return { checkout, view: checkout, branch, claimRefs, ...(refs === undefined ? {} : { refs }), ...narrowed };
   }
   const wanted = candidates.flatMap(([id, ref]) => recordPaths(id).map((path) => ref + ':' + path));
   let out: Buffer = Buffer.alloc(0);
@@ -1810,7 +1811,7 @@ export function loadClaimView(
   const view: SnapshotInput = { ...bare, files, planFacts, ...(mergedIds.length === 0 ? {} : { mergedClaims: mergedIds }), ...(Object.keys(researchFacts).length === 0 ? {} : { researchFacts }), ...(Object.keys(afterVerify).length === 0 ? {} : { afterVerify }) };
   if (Object.keys(trackFacts).length === 0) delete view.trackFacts;
   else view.trackFacts = trackFacts;
-  return { checkout, view, branch, ...(refs === undefined ? {} : { refs }), ...narrowed };
+  return { checkout, view, branch, claimRefs, ...(refs === undefined ? {} : { refs }), ...narrowed };
 }
 
 /** IDS-1: `git config user.email`, trimmed; '' when unset (git exits 1). */

@@ -31,9 +31,9 @@ ruleset: "0.24.0"
 <!-- At most five lines: why, for whom, how success is measured, and what this does not do. -->
 Why: `accord show --json` and the `currentDetail` of `accord dashboard --json`, which the flightdeck pane draws as `review r<round>/<cap>`, take the review round cap from the working tree's pin, while `accord round`, `gate` and the fix-round hook take it from the ticket's claim pin; after an upgrade to 0.24.0 a lane M ticket claimed earlier shows a cap of 3 while accord enforces 5.
 For whom: anyone who watches a ticket's review in the pane or the dashboard, mostly right after a release changes the cap rules.
-Success: for every lane M ticket, the `review.cap` that `show --json` and `dashboard --json` print equals the cap `accord round` enforces for it, team `strictness.rounds.review` included.
-Not done here: no new output field, no approach or plan cap shown, no change to the cap rules or to `accord round`; tickets with no claim commit keep today's fallback.
-Expected size: 2 tasks
+Success: for every lane M ticket, the `review.cap` that `show --json` and `dashboard --json` print, in any checkout, equals the cap `accord round` enforces for it in the ticket's own checkout, team `strictness.rounds.review` included (D-01).
+Not done here: no new output field, no approach or plan cap shown, no change to the cap rules or to `accord round`; a ticket with no claim commit on HEAD or on its claimed branch keeps today's fallback.
+Expected size: 3 tasks
 
 ## Acceptance criteria
 <!-- One fenced gherkin block; every scenario tagged @ac-n with a unique n; 2 to 5 scenarios.
@@ -60,6 +60,13 @@ Feature: BUG-LN-27
     When `accord show <id> --json` runs
     Then its review.cap is 3
     And with strictness.rounds.review set to "4" in the working tree it is 4 for this ticket and for the ticket of ac-1
+
+  @ac-4
+  Scenario: show in a checkout that does not reach the claim reads it on the ticket's claimed branch
+    Given the ticket of ac-1 whose claim commit is only on its claimed branch
+    And a checkout of the default branch, pinned to 0.24.0, whose HEAD reaches no claim commit of that ticket
+    When `accord show <id> --json` runs in that checkout
+    Then its review.cap is 5, the cap `accord round <id>` enforces in the ticket's own checkout
 ```
 
 ## Vetoes
@@ -67,9 +74,11 @@ Feature: BUG-LN-27
 
 ## Decisions
 <!-- Settled answers, one per line: - D-01 <decision> — "<the owner's sentence>" -->
+- D-01 When the checkout's HEAD reaches no claim commit of the ticket (the main checkout, or another ticket's worktree), `show <id> --json` reads the claim at the tip of the ticket's claimed branch, so the pane opened from main shows the cap the ticket's review runs under; `accord round` is not changed, so on main the two may differ — "B" (taken under the owner's instruction for this headless run: "take the recommended option (the first one, or the one the text recommends) and give the yes")
 
 ## Corrections
 <!-- Every correction the owner makes, verbatim, appended and never edited. -->
+- Discuss gray area 1 (which cap `show <id> --json`, and so the pane, prints when the checkout reaches no claim commit of the ticket): "B" — when HEAD reaches no claim commit, read the claim at the tip of the ticket's claimed branch; taken under the owner's instruction for this headless run, "take the recommended option (the first one, or the one the text recommends) and give the yes"; it changes the Intent's success line and adds ac-4
 
 ## Open questions
 <!-- `- [ ]` items; Ready stays blocked while any is unchecked. -->

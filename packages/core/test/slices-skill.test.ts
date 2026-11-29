@@ -192,8 +192,10 @@ it('risk:regression the accord skill routes the build row to slices.md and every
         bad.push(`${runtime}: ${dir}/accord/SKILL.md is missing`);
         continue;
       }
-      const row = skill.slice(skill.indexOf('- lane M, row `build`:'), skill.indexOf('- lane M, row `review`:'));
-      if (!row.includes('`./slices.md` at its step 8')) bad.push(`${runtime}: ${dir} SKILL.md build row names no ./slices.md at its step 8`);
+      // Phase 10 D-15 (10-18): SKILL.md names ./slices.md in its list of files a stage file reads, and build.md names it at step 8, where the slice flow starts
+      if (!skill.includes('`./slices.md`')) bad.push(`${runtime}: ${dir} SKILL.md names no ./slices.md`);
+      const build = flat(targets.find((t) => t.path === stagePath('build', undefined, dir))?.text ?? '');
+      if (!build.slice(build.indexOf('8. When every task has a ledger line')).includes('`./slices.md`')) bad.push(`${runtime}: ${dir} build.md step 8 names no ./slices.md`);
       if (targets.find((t) => t.path === besidePath('verify', 'slices.md', dir)) === undefined) bad.push(`${runtime}: ${dir} renders no slices.md`);
     }
   }

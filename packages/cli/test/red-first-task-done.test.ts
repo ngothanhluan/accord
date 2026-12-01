@@ -85,6 +85,22 @@ it('risk:regression a later task that cites the red-first tests is recorded only
   }
 }, 120_000);
 
+it("risk:regression task-done records a red-first task whose test mapped to a criterion it lists manual passes, and refuses it when that test fails (#456)", async () => {
+  const plan = RED_FIRST.replace('after: none\n', "after: none\nmanual: @ac-2 — guards today's behaviour\n");
+  const passing = built('0.24.0', plan, { [ONE]: ASSERT, [TWO]: PASS });
+  const failing = built('0.24.0', plan, { [ONE]: ASSERT, [TWO]: ASSERT });
+  try {
+    const yes = await run(['task-done', 'T-1', '1'], passing);
+    expect({ code: yes.code, out: yes.out }).toEqual({ code: 0, out: `recorded task 1 done at ${head(passing)} in accord/tickets/T-1/ledger.md\n` });
+    const no = await run(['task-done', 'T-1', '1'], failing);
+    expect({ code: no.code, out: no.out }).toEqual({ code: 1, out: `task 1 of T-1 is not done:\n  ${TWO} is recorded failed in reports/junit.xml\n` });
+    expect(existsSync(LEDGER(failing))).toBe(false);
+  } finally {
+    cleanup(passing);
+    cleanup(failing);
+  }
+}, 120_000);
+
 const NOTE = (id: string): string => `note: ${id} fails with error, not an assertion: the red-first task is recorded; check that the test fails for the missing behaviour\n`;
 
 it('risk:regression a mapped test that fails by a TypeError is recorded and the output holds a note naming it and error (10-ac-6r, D-13, D-15)', async () => {

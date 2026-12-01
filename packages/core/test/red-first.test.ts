@@ -274,6 +274,22 @@ describe('taskVerdict of a red-first task', () => {
     expect(verdictOf({ 'a#one': ASSERT, 'a#helper': BARE }, '0.24.0', plan)).toEqual({ verdict: 'fail', reasons: ['a#helper is recorded failed in reports/junit.xml'] });
   });
 
+  // #456: a criterion the red-first task both maps and lists `manual:` (gate plan accepts it) has a test that guards today's behaviour and cannot fail first; that test must pass, and every other map stays red first.
+  const MAPPED_MANUAL = hashed(HEAD + task(1, [...RED('a#one (@ac-1) a#two (@ac-2)'), "manual: @ac-2 — guards today's behaviour"]));
+
+  it("risk:regression a red-first test mapped to a criterion the task lists manual must pass, not be proven red (#456)", () => {
+    expect(verdictOf({ 'a#one': ASSERT, 'a#two': '' }, '0.24.0', MAPPED_MANUAL)).toEqual({ verdict: 'pass', reasons: [] });
+    expect(verdictOf({ 'a#one': ASSERT, 'a#two': ASSERT }, '0.24.0', MAPPED_MANUAL)).toEqual({ verdict: 'fail', reasons: ['a#two is recorded failed in reports/junit.xml'] });
+    expect(verdictOf({ 'a#one': ASSERT }, '0.24.0', MAPPED_MANUAL)).toEqual({ verdict: 'fail', reasons: ['a#two is not in reports/junit.xml'] });
+  });
+
+  it('risk:regression the other maps of a task with a mapped manual criterion still must be red first, and a test mapped to a manual and a red criterion stays red (#456)', () => {
+    expect(verdictOf({ 'a#one': '', 'a#two': '' }, '0.24.0', MAPPED_MANUAL)).toEqual({ verdict: 'fail', reasons: ['a#one passes: a red-first test must fail before the behaviour exists'] });
+    const shared = hashed(HEAD + task(1, [...RED('a#one (@ac-1) a#one (@ac-2)'), 'manual: @ac-2 — guards today']));
+    expect(verdictOf({ 'a#one': '' }, '0.24.0', shared)).toEqual({ verdict: 'fail', reasons: ['a#one passes: a red-first test must fail before the behaviour exists'] });
+    expect(verdictOf({ 'a#one': ASSERT }, '0.24.0', shared)).toEqual({ verdict: 'pass', reasons: [] });
+  });
+
   it('risk:regression the report of another repository is read the same way (10-ac-6r, D-13)', () => {
     const text = xml({ 'a#one': ASSERT, 'a#two': '' });
     const other = { report: 'tools:build/junit.xml', tests: scanJUnit(text), failures: scanJUnitFailures(text) };

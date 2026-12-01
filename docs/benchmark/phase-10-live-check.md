@@ -9,7 +9,7 @@ This is the live check of Phase 10 release A (decision D-09, criteria 10-ac-13r,
 It was a machine-run check. No person worked the tickets. Claude headless sessions (`claude -p`) ran every stage, took the recommended option at every question and gave every approval, because the owner's standing instruction for the phase (the `/goal`, quoted under `## Owner's view`) told them to. So:
 
 - every answer in this report is a recommended default, not an owner answer;
-- the per-question marks (`needed:` and `wanted asked:`) are left empty, and the owner half of 10-ac-32 is open;
+- the per-question marks (`needed:` and `wanted asked:`) were added by the owner afterwards, on 2026-12-02 (under `## Owner's view`);
 - where a record would hold an owner's words, it holds the standing instruction instead (for example the `skipped:` line of a scout report).
 
 The report was built from the tickets' records under `accord/tickets/`, git history (`git log --format='%h %ad %s' --date=iso-strict`), the reviewer replies kept under `.accord-reports/<id>/` (copies in the scratch folder `replies/<id>/`) and the headless sessions' raw streams (`live-*-stream.jsonl`). Nothing in the tickets' repository was changed to build it. Minutes per stage come from commit times, so a stage ends at its last commit; the stream gives the session start and end times where a stage has no commit.
@@ -173,27 +173,29 @@ These pieces were dropped or replaced; each is listed with its decision (10-CONT
 
 The owner's standing instruction for this phase, the `/goal` (translated from Vietnamese): "Merge with admin yourself, publish yourself, if there are options take the recommended one, whatever cannot be decided goes to the backlog. Keep going until the phase is closed."
 
-Under it, the orchestrator ran the live check as headless Claude sessions on two tickets, because no person was available. The marks below are asked and open: the owner has not marked any of them, and none is guessed. The owner half of 10-ac-32 is open and goes to the backlog.
+Under it, the orchestrator ran the live check as headless Claude sessions on two tickets, because no person was available. The owner marked the questions and Rulings below on 2026-12-02, after the release: each mark is the owner's, with its reason in brackets.
 
 Questions asked (the answer in brackets is the default the headless session took, not an owner answer). Mark each `needed: yes` or `needed: no`.
 
 BUG-LN-27, lane M:
-1. The first scout report for a pane-and-dashboard review-cap fix failed the check twice (the second failure was a footnote naming a file the scout had dropped). Accept the report as it is, or stop? [accept] needed:
-2. Lane proposal for that request: the counts were 8 expected files over 5 code areas. Lane M, or override to lane S? [lane M] needed:
-3. The second scout report failed the check on three bare file names that match two files each. Accept the report as it is? [accept; `scout.md` got a `skipped:` line quoting the run rule] needed:
-4. Discuss, the one question: when the pane runs `show` from a checkout that cannot reach the ticket's claim commit (the main checkout, or another ticket's worktree), which review cap should it print: (A) the cap `accord round` reads in that same checkout, or (B) the cap the claim holds, read at the tip of the ticket's claimed branch? [B, written as D-01] needed:
-5. Approach approval: the approach with option 1 of 3 (read at the checkout's HEAD first, then at the claimed branch's tip). [yes, commit 800e8269] needed:
+1. The first scout report for a pane-and-dashboard review-cap fix failed the check twice (the second failure was a footnote naming a file the scout had dropped). Accept the report as it is, or stop? [accept] needed: no (a form failure of the scout check, not a wrong fact; the owner cannot judge it better than the tool)
+2. Lane proposal for that request: the counts were 8 expected files over 5 code areas. Lane M, or override to lane S? [lane M] needed: yes (the lane decides whether the owner approves the approach and the plan; the counts were near the line and overstated the change)
+3. The second scout report failed the check on three bare file names that match two files each. Accept the report as it is? [accept; `scout.md` got a `skipped:` line quoting the run rule] needed: no (a form failure of the scout check, as question 1)
+4. Discuss, the one question: when the pane runs `show` from a checkout that cannot reach the ticket's claim commit (the main checkout, or another ticket's worktree), which review cap should it print: (A) the cap `accord round` reads in that same checkout, or (B) the cap the claim holds, read at the tip of the ticket's claimed branch? [B, written as D-01] needed: yes (two readings print different numbers and nothing on record settles it)
+5. Approach approval: the approach with option 1 of 3 (read at the checkout's HEAD first, then at the claimed branch's tip). [yes, commit 800e8269] needed: yes (the lane M approval stop)
 
 BUG-LN-28, lane S:
-6. Lane proposal for a one-sentence skill reword: S, M, L or R? [lane S] needed:
-7. The first scout report failed the check three times and `--save` refused it (an absent claim about a folder with no tracked file). Accept the report as it is? [accept; `scout.md` got a `skipped:` line quoting the run rule] needed:
+6. Lane proposal for a one-sentence skill reword: S, M, L or R? [lane S] needed: no (one file, one area, no sensitive area, one reading: nothing near the line)
+7. The first scout report failed the check three times and `--save` refused it (an absent claim about a folder with no tracked file). Accept the report as it is? [accept; `scout.md` got a `skipped:` line quoting the run rule] needed: no (a false failure of the scout check: an absent claim about a folder with no tracked file)
 
 Rulings shown at the end of discuss (BUG-LN-27 only; lane S has no discuss stage). Mark each `wanted asked: yes` (the owner would have wanted it asked) or `wanted asked: no` (fine as a default). The records show the five Rulings of `discuss.md`; no Ruling was opened, since the ticket's Decisions hold only D-01. The text the session showed and the one question whether they all look right are in the headless session's stream, not in a ticket record.
-1. Each `show --json` and `dashboard --json` call may start 2 to 6 more git processes (one claim read, no cache, no batching), so a pane refresh is slower by about five process spawns. wanted asked:
-2. The claim read goes inside `detailJson`, so text `show` and the other commands stay unchanged. wanted asked:
-3. A git failure while reading the claim pin fails closed, as `accord round` does: the cap is the new rules' cap. wanted asked:
-4. Lane S and lane R tickets also read the claim, though their output is unchanged. wanted asked:
-5. The tests are in one new CLI file, each also checking the cap `accord round` prints. wanted asked:
+1. Each `show --json` and `dashboard --json` call may start 2 to 6 more git processes (one claim read, no cache, no batching), so a pane refresh is slower by about five process spawns. wanted asked: yes (pane speed is an owner concern, Phase 08.9.2; the pane polls every few seconds and no test bounds the git count)
+2. The claim read goes inside `detailJson`, so text `show` and the other commands stay unchanged. wanted asked: no
+3. A git failure while reading the claim pin fails closed, as `accord round` does: the cap is the new rules' cap. wanted asked: no
+4. Lane S and lane R tickets also read the claim, though their output is unchanged. wanted asked: no
+5. The tests are in one new CLI file, each also checking the cap `accord round` prints. wanted asked: no
+
+Result: 3 of 7 questions were needed (2, 4, 5) and 4 were not (1, 3, 6, 7); 3 of the 4 came from false failures of the scout check. 1 of 5 Rulings should have been asked (Ruling 1, the extra git processes per pane refresh).
 
 Not asked of the owner in either lane: any question from the interview (assumptions were stated), and any question in the build, review or verify stages.
 

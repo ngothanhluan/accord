@@ -4,19 +4,20 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { parseScoutReport, renderSubject, scoutCheck, scoutRepoNames } from '@accord-dev/accord-core';
+import { DEFAULT_BRANCH_TEMPLATE, parseScoutReport, renderSubject, scoutCheck, scoutRepoNames } from '@accord-dev/accord-core';
 import type { ScoutFacts, ScoutResult } from '@accord-dev/accord-core';
 import { assertNoLink } from '../guard.js';
-import { currentBranch, defaultRefOf, gitTracked, gitTreeAt, hasLocalChanges, lastCommitOf, readBlobs, UsageError } from '../load/fs.js';
+import { currentBranch, defaultRefOf, gitTracked, gitTreeAt, hasLocalChanges, lastCommitOf, readBlobs, ticketOfBranch, UsageError } from '../load/fs.js';
 import { resolveRepo, samePath } from '../load/repos.js';
 import type { CommandContext } from '../run.js';
 import { renderedFiles } from './branch-fact.js';
 import { gitNoPrompt, ID, listWorktrees } from './worktree.js';
 
-/** The printed form of a result: one `expanded` line per shortened path read as a tracked file, one `fail:` line per failure, then the verdict line. */
+/** The printed form of a result: one `expanded` line per shortened path read as a tracked file, one `note:` line per claim that holds with nothing searched or bullet that is no path, one `fail:` line per failure, then the verdict line. */
 export function scoutLines(result: ScoutResult): string {
   let out = '';
   for (const e of result.expanded) out += 'expanded ' + e.from + ' to ' + e.to + '\n';
+  for (const n of result.notes ?? []) out += 'note: ' + n + '\n';
   for (const f of result.failures) out += 'fail: ' + f + '\n';
   const lane = result.lane;
   if (lane !== undefined) {
@@ -138,8 +139,8 @@ function committedNotSent(root: string, rel: string, branch: string): boolean {
 }
 
 /**
- * Phase 10 D-14, 10-ac-25: the report `bytes` of a check that passed, saved as `accord/tickets/<id>/scout.md` in `target` (the checkout the command runs in, or `--into`'s worktree). Refused, with nothing written, when HEAD is detached or on the default branch
- * (the report is committed on the ticket's branch) and when that file exists (a saved report is never replaced). The copy is made with an exclusive create; only that path is added and committed (`git commit -- <path>`, so another staged change stays out),
+ * Phase 10 D-14, 10-ac-25: the report `bytes` of a check that passed, saved as `accord/tickets/<id>/scout.md` in `target` (the checkout the command runs in, or `--into`'s worktree). Refused, with nothing written, when HEAD is detached, on the default branch
+ * or on a branch that is not the ticket's (review WR-02: a ticket branch under the branch templates in force, or a slice branch of the same ticket; the report is committed on the ticket's branch) and when that file exists (a saved report is never replaced). The copy is made with an exclusive create; only that path is added and committed (`git commit -- <path>`, so another staged change stays out),
  * the message through a file with the subject `accord subject scout <id>` prints; a commit that fails leaves nothing of ours behind. The branch is then pushed without force; a push that fails leaves the commit and exits 1 naming `accord worktree push <id>`.
  * The path is built from the id (a validated ticket id) and checked with `assertNoLink`, never taken from the reply.
  */
@@ -156,6 +157,12 @@ function saveReport(ctx: CommandContext, id: string, bytes: Buffer, target: stri
   const def = defaultRefOf(target);
   if (shortRef(def ?? '') === branch || (def === undefined && (branch === 'main' || branch === 'master'))) {
     say(`not saved: ${target.replace(/\\/g, '/')} is on ${branch}, the default branch; the report is committed on the branch of ${id} (accord worktree open ${id}); nothing was written`);
+    return 1;
+  }
+  // Review WR-02: the branch must be the ticket's own, read as the hooks read it (the branch templates in force, and a slice branch slice/<id>/<n> of the same ticket), or the report lands on and is pushed with another branch
+  const known = (i: string): boolean => i === id || Object.hasOwn(ctx.snapshot.tickets, i);
+  if (ticketOfBranch(branch, ctx.snapshot.branchTemplates ?? [DEFAULT_BRANCH_TEMPLATE], known, ctx.snapshot.config) !== id) {
+    say(`not saved: ${target.replace(/\\/g, '/')} is on ${branch}, which is not the branch of ${id}; the report is committed on the branch of ${id} (accord worktree open ${id}); nothing was written`);
     return 1;
   }
   const refuseExists = (): number => {

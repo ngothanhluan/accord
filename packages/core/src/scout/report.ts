@@ -56,15 +56,42 @@ function bodyLines(section: Section, fences: Fence[]): Line[] {
   return stripHtmlComments(section.lines.filter((l) => !inFence(l.line)));
 }
 
-/** The paths of a `## Files` or `## New files` list: the first token of each list line, cleaned. */
+// A backtick span at the start of a list line, and what joins one to the next: a comma, `and`, or `, and` (`a.ts`, `b.ts` and `c.ts`).
+const LEADING_SPAN = /^`([^`]+)`/;
+const SPAN_JOIN = /^\s*(?:,\s*(?:and\s+)?|and\s+)(?=`)/;
+// Line numbers after a path: `:12`, `:12-14`, and a comma-joined list with or without spaces (`:968, 985, 1146-1202`).
+const LINE_NUMBERS = /:\d+(?:[-,]\s*\d+)*$/;
+
+/** The leading paths of one list line: each backtick span of a run joined by commas or `and` at its start, else the first whitespace token with a trailing comma or semicolon dropped. */
+function lineTokens(rest: string): string[] {
+  const spans: string[] = [];
+  let s = rest;
+  for (;;) {
+    const m = LEADING_SPAN.exec(s);
+    if (m === null) break;
+    spans.push(m[1]);
+    s = s.slice(m[0].length);
+    const join = SPAN_JOIN.exec(s);
+    if (join === null) break;
+    s = s.slice(join[0].length);
+  }
+  if (spans.length > 0) return spans;
+  return [(rest.split(/\s+/)[0] ?? '').replace(/[,;]+$/, '')];
+}
+
+/**
+ * The paths of a `## Files` or `## New files` list: the leading paths of each list line, cleaned. A line that starts with backtick spans joined by commas or `and` gives one path per span (Phase 10 live check: a scout put
+ * several paths on one bullet); any other line gives its first token. Whether an entry is a path at all (a `Tests:` label is not) is the check's question, which knows the tracked files.
+ */
 function listEntries(lines: Line[]): string[] {
   const out: string[] = [];
   for (const { text } of lines) {
     if (!LIST_MARKER.test(text)) continue;
-    const token = text.replace(LIST_MARKER, '').trim().split(/\s+/)[0] ?? '';
-    // `path:` and "`path`:" are the scout's own list form: one trailing colon goes, then a wrapping pair of backticks.
-    const entry = unwrap(unwrap(token).replace(/:$/, '')).replace(/\\/g, '/').replace(/^\.\//, '').replace(/:\d+(?:[-,]\d+)*$/, '');
-    if (entry !== '') out.push(entry);
+    for (const token of lineTokens(text.replace(LIST_MARKER, '').trim())) {
+      // `path:` and "`path`:" are the scout's own list form: one trailing colon goes, then a wrapping pair of backticks.
+      const entry = unwrap(unwrap(token).replace(/:$/, '')).replace(/\\/g, '/').replace(/^\.\//, '').replace(LINE_NUMBERS, '');
+      if (entry !== '') out.push(entry);
+    }
   }
   return out;
 }

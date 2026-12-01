@@ -30,6 +30,8 @@ export interface ScoutLane {
 export interface ScoutResult {
   failures: string[];
   expanded: { from: string; to: string }[]; // each shortened path the check read as the one tracked file it ends
+  // Phase 10 live check: what the check read as holding without a search or as no path at all (an absent claim about a folder git tracks no file under, a ## Files bullet that is a label); present only when there is one
+  notes?: string[];
   lane?: ScoutLane;
   skipped?: string;
 }
@@ -249,7 +251,17 @@ export function scoutCheck(facts: ScoutFacts): ScoutResult {
     if (!expanded.some((e) => e.from === path)) expanded.push({ from: path, to });
     return to;
   };
-  const files = report.files?.map(expand);
+  // Phase 10 live check: a ## Files bullet with no / and no . that no tracked file is named (a `Tests:` label, the first word of a sentence) is not a path. A bare name some tracked file has (`Makefile`), and any entry with
+  // a / or a . (`gate.ts`), stays a path, so a wrong path or a bare name of two files still fails.
+  const notes: string[] = [];
+  const isLabel = (entry: string): boolean => otherPath(entry) === undefined && !/[/.]/.test(entry) && !tracked.some((t) => t === entry || t.endsWith('/' + entry));
+  const files = report.files
+    ?.filter((entry) => {
+      if (!isLabel(entry)) return true;
+      notes.push('## Files bullet ' + entry + ' is not a path: it has no / or . and git tracks no file of that name, so it is not counted');
+      return false;
+    })
+    .map(expand);
   const citations = report.citations.map((c) => ({ ...c, path: expand(c.path) }));
   if (report.files === undefined) failures.push('the report has no ## Files section, so no lane numbers can be computed');
   failures.push(...report.faults);
@@ -287,7 +299,13 @@ export function scoutCheck(facts: ScoutFacts): ScoutResult {
       continue;
     }
     const covers = coverage(row.folders, tracked);
-    const searched = tracked.filter((p) => covers(p) && !own.has(p) && !p.startsWith('.claude/') && !p.startsWith('.agents/'));
+    const covered = tracked.filter((p) => covers(p));
+    // Phase 10 live check: a claim about folders git tracks no file under holds with nothing searched (BUG-LN-28: `.agents/`); folders whose tracked files are all left out (the report's own files, rendered agent text) still fail
+    if (covered.length === 0) {
+      notes.push(where + 'git tracks no file under ' + row.folders.join(', ').replace(/\\/g, '/') + ', so the claim holds with nothing searched');
+      continue;
+    }
+    const searched = covered.filter((p) => !own.has(p) && !p.startsWith('.claude/') && !p.startsWith('.agents/'));
     if (searched.length === 0) {
       failures.push(where + 'its folders cover no tracked file');
       continue;
@@ -304,6 +322,7 @@ export function scoutCheck(facts: ScoutFacts): ScoutResult {
   }
 
   const result: ScoutResult = { failures, expanded };
+  if (notes.length > 0) result.notes = notes;
   if (files !== undefined) result.lane = laneOf(facts, [...new Set([...files, ...report.newFiles])].sort(byCodePoint));
   if (report.skipped !== undefined) result.skipped = report.skipped;
   return result;

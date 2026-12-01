@@ -52,7 +52,10 @@ export function taskVerdict(snapshot: RepoSnapshot, id: string, n: number, other
   const report = other === undefined ? normaliseKey(reportPath(snapshot) ?? '') : other.report;
   // Phase 10 D-13 (the D-02 Ruling "'fails' is proven from a test report", kept), 10-ac-6r: the red-first task of a plan claimed at or after RED_FIRST_FROM (redFirstTasks is empty before it) is judged red on the tests its
   // `verify:` line maps to a criterion; its other verify ids, and every other task, keep the rule of passing tests.
-  const red = redFirstTasks(snapshot, id).some((r) => r.task.n === n) ? new Set(task.maps.map((m) => m.test)) : new Set<string>();
+  // #456: a map whose criterion the task also lists `manual:` (gate plan's redFirst accepts it) is a test that guards today's behaviour and cannot fail first, so it must pass; a test id that another,
+  // unlisted criterion also maps stays red.
+  const manual = new Set((task.manual ?? []).filter((m) => m.reason !== '').map((m) => m.ac));
+  const red = redFirstTasks(snapshot, id).some((r) => r.task.n === n) ? new Set(task.maps.filter((m) => !manual.has(m.ac)).map((m) => m.test)) : new Set<string>();
   const kinds = red.size === 0 ? undefined : other === undefined ? scanJUnitFailures(snapshot.files[normaliseKey(reportPath(snapshot) ?? '')] ?? '') : other.failures;
   // D-15 "Cuts": a mapped test that fails for a reason other than an assertion (setup, syntax, a missing module) is red and reported, never refused and never counted as passing; one absent from the report or skipped in it is not proven red.
   const notes: { test: string; kind: FailureKind }[] = [];

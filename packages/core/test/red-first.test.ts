@@ -286,7 +286,10 @@ describe('taskVerdict of a red-first task', () => {
   it('risk:regression the other maps of a task with a mapped manual criterion still must be red first, and a test mapped to a manual and a red criterion stays red (#456)', () => {
     expect(verdictOf({ 'a#one': '', 'a#two': '' }, '0.24.0', MAPPED_MANUAL)).toEqual({ verdict: 'fail', reasons: ['a#one passes: a red-first test must fail before the behaviour exists'] });
     const shared = hashed(HEAD + task(1, [...RED('a#one (@ac-1) a#one (@ac-2)'), 'manual: @ac-2 — guards today']));
-    expect(verdictOf({ 'a#one': '' }, '0.24.0', shared)).toEqual({ verdict: 'fail', reasons: ['a#one passes: a red-first test must fail before the behaviour exists'] });
+    // the verify line names a#one twice, so the reason is given once per mention, as for any repeated id
+    const passing = verdictOf({ 'a#one': '' }, '0.24.0', shared);
+    expect(passing.verdict).toBe('fail');
+    expect(new Set(passing.reasons)).toEqual(new Set(['a#one passes: a red-first test must fail before the behaviour exists']));
     expect(verdictOf({ 'a#one': ASSERT }, '0.24.0', shared)).toEqual({ verdict: 'pass', reasons: [] });
   });
 

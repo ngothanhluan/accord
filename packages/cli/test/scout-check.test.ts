@@ -412,3 +412,92 @@ it('risk:security a nested quantifier, an overlapping alternation and a backrefe
     cleanup(repo);
   }
 }, 120_000);
+
+// Phase 10 live check, "the check's false failures": an absent claim about a folder git tracks no file under (BUG-LN-28: `.agents/`) and `## Files` bullets that
+// are not paths (`Tests:` labels, comma-joined line numbers, several paths in one bullet; BUG-LN-27) failed the check for form, not facts.
+it('risk:regression an absent claim about a folder git tracks no file under holds, and one about a folder with tracked files is still searched or refused', async () => {
+  const repo = makeEmptyRepo();
+  try {
+    writeFiles(repo, {
+      'accord/config.yml': CONFIG,
+      'src/a.ts': 'export const a = 1;\n',
+      'src/b.ts': 'widgetThing();\n',
+      '.claude/skills/x/SKILL.md': 'call widgetThing here\n',
+    });
+    commitMsg(repo, 'fixture');
+    writeFiles(repo, { '.agents/skills/x/SKILL.md': 'call widgetThing here\n' });
+    const head = '## Files\n- src/a.ts\n\n## Absent\n| Claim | Pattern | Folders | Allowed hits |\n|---|---|---|---|\n';
+
+    writeFileSync(join(repo, 'report.md'), head + '| no .agents copy | `widgetThing` | `.agents/` | none |\n');
+    const untracked = await run(['scout', 'check', 'report.md'], repo);
+    expect(untracked.out).toContain('note: absent claim "no .agents copy" (row 7): git tracks no file under .agents/, so the claim holds with nothing searched\n');
+    expect(untracked.out.endsWith('scout check passed\n')).toBe(true);
+    expect(untracked.code).toBe(0);
+
+    // a folder whose tracked files are all left out of the search (rendered agent text) is still refused
+    writeFileSync(join(repo, 'report.md'), head + '| no widgetThing in the skills | `widgetThing` | `.claude/` | none |\n');
+    const rendered = await run(['scout', 'check', 'report.md'], repo);
+    expect(rendered.code).toBe(1);
+    expect(rendered.out).toContain('its folders cover no tracked file');
+
+    // a folder with tracked files is searched, and a hit still fails the claim
+    writeFileSync(join(repo, 'report.md'), head + '| no widgetThing in src | `widgetThing` | `src/` | none |\n');
+    const tracked = await run(['scout', 'check', 'report.md'], repo);
+    expect(tracked.code).toBe(1);
+    expect(tracked.out).toContain('src/b.ts:1 matches its pattern outside its allowed hits');
+    expect(tracked.out).not.toContain('note:');
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it('risk:regression a ## Files bullet that is not a path is not read as one, and a wrong path or a bare name of two files still fails', async () => {
+  const repo = makeEmptyRepo();
+  try {
+    writeFiles(repo, {
+      'accord/config.yml': CONFIG,
+      'src/a.ts': 'export const a = 1;\nexport const b = 2;\n',
+      'src/b.ts': 'export const b = 1;\n',
+      'src/c.ts': 'export const c = 1;\n',
+      'x/gate.ts': 'export const x = 1;\n',
+      'y/gate.ts': 'export const y = 1;\n',
+      'x/Makefile': 'all:\n',
+      'y/Makefile': 'all:\n',
+    });
+    commitMsg(repo, 'fixture');
+    const report = [
+      '## Files',
+      '- Tests:',
+      '  - `src/a.ts:1, 2` and `src/b.ts:1` cover the cap',
+      '- `src/c.ts`, `src/a.ts` — two files on one bullet',
+      '- `src/b.ts:1`, then prose',
+      '- A search of src found nothing more',
+      '',
+    ].join('\n');
+    writeFileSync(join(repo, 'report.md'), report);
+    const labels = await run(['scout', 'check', 'report.md'], repo);
+    expect(labels.out).not.toContain('fail:');
+    expect(labels.out).toContain('note: ## Files bullet Tests is not a path: it has no / or . and git tracks no file of that name, so it is not counted\n');
+    expect(labels.out).toContain('note: ## Files bullet A is not a path');
+    expect(labels.out).toContain('expected files: 3 (src/a.ts, src/b.ts, src/c.ts)');
+    expect(labels.out.endsWith('scout check passed\n')).toBe(true);
+    expect(labels.code).toBe(0);
+
+    // a wrong path still fails, with line numbers and on the second path of a bullet
+    writeFileSync(join(repo, 'report.md'), '## Files\n- `src/missing.ts:3, 4` — gone\n- `src/a.ts`, `src/zz.ts` — two\n');
+    const wrong = await run(['scout', 'check', 'report.md'], repo);
+    expect(wrong.code).toBe(1);
+    expect(wrong.out).toContain('fail: ## Files lists src/missing.ts, which git does not track');
+    expect(wrong.out).toContain('fail: ## Files lists src/zz.ts, which git does not track');
+
+    // a bare file name that matches two files is still a failure: the scout must cite the full path
+    writeFileSync(join(repo, 'report.md'), '## Files\n- gate.ts\n- Makefile\n');
+    const bare = await run(['scout', 'check', 'report.md'], repo);
+    expect(bare.code).toBe(1);
+    expect(bare.out).toContain('fail: ## Files lists gate.ts, which git does not track');
+    expect(bare.out).toContain('fail: ## Files lists Makefile, which git does not track');
+    expect(bare.out).not.toContain('note:');
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);

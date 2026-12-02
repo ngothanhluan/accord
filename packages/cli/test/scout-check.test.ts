@@ -515,7 +515,7 @@ it('risk:security an absent claim about a wrong, missing, globbed, miscased or o
       writeFileSync(join(repo, 'report.md'), head + '| no callX | `callX` | ' + folder + ' | none |\n');
       const wrong = await run(['scout', 'check', 'report.md'], repo);
       expect(wrong.code, folder + '\n' + wrong.out).toBe(1);
-      expect(wrong.out, folder).toContain('its folders cover no tracked file');
+      expect(wrong.out, folder).toMatch(/fail: absent claim "no callX" \(row 7\): (its folders cover no tracked file|\S+ is no folder on disk, so nothing was searched)/);
       expect(wrong.out, folder).not.toContain('note:');
     }
     writeFileSync(join(repo, 'report.md'), head + '| no callX | `callX` | `.agents/` | none |\n');
@@ -551,6 +551,37 @@ it('risk:regression a label bullet still checks the paths after the label, and a
       expect(lone.out, bullet).toContain('which git does not track');
       expect(lone.out, bullet).not.toContain('note:');
     }
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+// PR #459 follow-up: the BUG-LN-28 row (an absent claim about `.agents/`, a folder that does not exist) fails, but its failure line names the folder that is no folder on disk and
+// says how the scout fixes it alone on a retry; the fix it names (the fact under ## Facts) passes. A folder that exists keeps the old text.
+it('risk:regression an absent row about a folder that is not on disk names that folder and the fix, and the fix it names passes', async () => {
+  const repo = makeEmptyRepo();
+  try {
+    writeFiles(repo, { 'accord/config.yml': CONFIG, 'src/a.ts': 'export const a = 1;\n', '.claude/skills/x/SKILL.md': 'copy here\n' });
+    commitMsg(repo, 'fixture');
+    const head = '## Files\n- src/a.ts\n\n## Absent\n| Claim | Pattern | Folders | Allowed hits |\n|---|---|---|---|\n';
+    writeFileSync(join(repo, 'report.md'), head + '| no .agents copy of lane-s.md | `copy` | `.agents/` | none |\n');
+    const missing = await run(['scout', 'check', 'report.md'], repo);
+    expect(missing.code).toBe(1);
+    expect(missing.out).toContain(
+      'fail: absent claim "no .agents copy of lane-s.md" (row 7): .agents/ is no folder on disk, so nothing was searched; check the folder name, or state that the folder does not exist under ## Facts instead of an Absent row\n',
+    );
+
+    // the fix the line names: the fact under ## Facts, with no Absent row
+    writeFileSync(join(repo, 'report.md'), '## Files\n- src/a.ts\n\n## Facts\n- `.agents/` does not exist, so it holds no copy of lane-s.md\n');
+    const fixed = await run(['scout', 'check', 'report.md'], repo);
+    expect(fixed.code, fixed.out).toBe(0);
+
+    // a folder that exists (its tracked files all left out of the search) keeps the old text
+    writeFileSync(join(repo, 'report.md'), head + '| no copy in the skills | `copy` | `.claude/` | none |\n');
+    const rendered = await run(['scout', 'check', 'report.md'], repo);
+    expect(rendered.code).toBe(1);
+    expect(rendered.out).toContain('(row 7): its folders cover no tracked file\n');
+    expect(rendered.out).not.toContain('no folder on disk');
   } finally {
     cleanup(repo);
   }

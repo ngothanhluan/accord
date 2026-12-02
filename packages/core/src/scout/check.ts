@@ -79,15 +79,16 @@ function coverage(entries: readonly string[], tracked: readonly string[]): (path
 }
 
 /**
- * Phase 10 live check, PR #459 review: true when an Absent row's folder entry is a plain repository path (no root, glob, `..`, drive, colon or repository name), no tracked path sits under it or is it in any
- * letter case, and `folder` says it is a folder on disk. Without `folder` (a commit's facts) it is never true.
+ * Phase 10 live check, PR #459 review: an Absent row's folder entry that is a plain repository path (no root, glob, `..`, drive, colon or repository name) with no tracked path under it or equal to it in any
+ * letter case is `folder` when the host says it is a folder on disk and `missing` when the host says it is not; any other entry, or any entry without `folder` (a commit's facts), is `other`.
  */
-function untrackedFolder(raw: string, lowerTracked: readonly string[], folder: ScoutFacts['folder']): boolean {
+function untrackedFolder(raw: string, lowerTracked: readonly string[], folder: ScoutFacts['folder']): 'folder' | 'missing' | 'other' {
   const e = raw.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
-  if (e === '' || e === '.' || e.startsWith('/') || /[*?[\]{}:]/.test(e) || e.split('/').some((s) => s === '' || s === '.' || s === '..')) return false;
+  if (e === '' || e === '.' || e.startsWith('/') || /[*?[\]{}:]/.test(e) || e.split('/').some((s) => s === '' || s === '.' || s === '..')) return 'other';
   const low = e.toLowerCase();
-  if (lowerTracked.some((t) => t === low || t.startsWith(low + '/'))) return false;
-  return folder?.(e) === true;
+  if (lowerTracked.some((t) => t === low || t.startsWith(low + '/'))) return 'other';
+  if (folder === undefined) return 'other';
+  return folder(e) ? 'folder' : 'missing';
 }
 
 /** The text of each path, read in slices of at most 100; undefined where a file cannot be read. */
@@ -319,8 +320,17 @@ export function scoutCheck(facts: ScoutFacts): ScoutResult {
     // Phase 10 live check, PR #459 review: a claim about folders git tracks no file under holds with nothing searched only when every folder of the row is a plain folder path that the host says is a folder on disk
     // and that no tracked path sits under in another letter case (BUG-LN-28: `.agents/`). A wrong or missing folder, a glob, a file, another repository's folder or a miscased folder keeps the failure below, as do
     // folders whose tracked files are all left out (the report's own files, rendered agent text).
-    if (covered.length === 0 && row.folders.every((f) => untrackedFolder(f, lowerTracked, facts.folder))) {
+    const kinds = covered.length === 0 ? row.folders.map((f) => untrackedFolder(f, lowerTracked, facts.folder)) : [];
+    if (covered.length === 0 && kinds.every((k) => k === 'folder')) {
       notes.push(where + 'git tracks no file under ' + row.folders.join(', ').replace(/\\/g, '/') + ', so the claim holds with nothing searched');
+      continue;
+    }
+    // PR #459 follow-up: a folder that is no folder on disk is named with the fix a scout can make alone on a retry (BUG-LN-28); the fact goes under ## Facts, which the check reads only for citations
+    const missing = row.folders.filter((_, i) => kinds[i] === 'missing');
+    if (missing.length > 0) {
+      failures.push(
+        where + missing.join(', ').replace(/\\/g, '/') + ' is no folder on disk, so nothing was searched; check the folder name, or state that the folder does not exist under ## Facts instead of an Absent row',
+      );
       continue;
     }
     const searched = covered.filter((p) => !own.has(p) && !p.startsWith('.claude/') && !p.startsWith('.agents/'));

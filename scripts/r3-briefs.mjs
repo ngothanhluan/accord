@@ -33,7 +33,7 @@ export function briefFor(part, sample, ctx) {
   const id = sample.ticket;
   const ticket = ticketIn(replay, sample);
   const need = (value, what) => { if (!value) throw new Error(`briefFor: ${part} needs ${what}`); return fwd(value); };
-  const head = [`# ${part}: ${id}`, '', `Repository root: ${fwd(replay)} (a git repository; read only there).`, ''];
+  const head = [`# ${part}: ${id}`, '', `Repository root: ${fwd(replay)} (a git repository).`, ''];
   let body;
   if (part === 'scout') {
     // shared/scout.md step 5: the path of the ticket and the path `accord related <id> --for scout --out scout-input.md` prints.

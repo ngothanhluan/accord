@@ -89,6 +89,10 @@ const NONE = /^(?:[-*+]\s+)?[*_~`]*no findings\b/i;
 const FENCE_ONLY = /^(?:`{3,}|~{3,})[\w-]*$|^[-*_]{3,}$/;
 const MARK_LINE = /^[\s>*_~`+-]*(rests on|risk|test|command|reproduce|failing case|violates)\s*[*_`]*\s*:\s*(.*)$/i;
 const LENS_SEGMENT = /^[a-z0-9][a-z0-9-]*$/;
+// 10-REVIEW WR-01: the risk values a version 1 (critic) record honours as written: a kind alone, read as that kind (readMark, any letter case), or `none` / `low`, read as no mark. Any other value after `risk:` reads as
+// no mark (a sentence) or as a mark accord cannot read, so the writer refuses it rather than write a finding the reader does not hold risky.
+const RISK_KIND = /^(data-loss|security)$/i;
+const RISK_NEUTRAL = /^(?:none|low)$/i;
 // The three line kinds a reviewer reports outside a numbered finding, as the gates read them (load/work.ts); copied verbatim.
 const CONFIRMED = /^Confirmed wording-only:\s+\S.*$/;
 const NOT_INTERFACE = /^Not an interface:\s+\S.*?\s+—\s+.*\S$/;
@@ -206,6 +210,10 @@ function scanReply(reply: string, review: boolean): Scan {
         const via = /^(test|command)\s*:\s*(\S.*)$/i.exec(value);
         if (via !== null) mark = { line, kind: via[1].toLowerCase() as MarkKind, value: via[2].trim() };
       } else mark = { line, kind: key as MarkKind, value };
+      if (!review && mark?.kind === 'risk' && !RISK_KIND.test(mark.value) && !RISK_NEUTRAL.test(mark.value)) {
+        fault(line, `a risk mark accord would read as no risk ("${shown(trimmed)}"); write the kind alone: risk: data-loss or risk: security, or risk: none`);
+        return;
+      }
       // a version 2 line holds one mark of each kind; a second is dropped as prose
       const made = mark;
       if (made === undefined || (review && block.marks.some((x) => x.kind === made.kind))) out.prose++;
@@ -273,10 +281,13 @@ export function appendRound(kind: RoundKind, recordText: string | undefined, rep
   if (!append && review && opts.head === undefined) return record(1, 'a review round needs the head it reviewed; pass the commit it reviewed with --head, or let it default to HEAD');
   if (!append && opts.final === true && opts.added === true) return record(1, 'a round is headed (final review) or (added code round 1), never both; run the (added code round 1) round first');
 
+  // A risk finding is never dropped and never deferred as a Nice. In a critic (version 1) record that is a finding whose risk mark is a kind, as the reader holds it; `risk: none` and `risk: low` read as no mark
+  // (10-REVIEW WR-01). A review (version 2) record keeps any `risk:` mark, so a value that is no kind reaches the read-back and is refused, never dropped.
+  const isRisky = (f: ReplyFinding): boolean => f.marks.some((m) => m.kind === 'risk' && (review || RISK_KIND.test(m.value)));
   const kept: ReplyFinding[] = [];
   let nice = 0;
   for (const f of scan.findings) {
-    const risky = f.marks.some((m) => m.kind === 'risk');
+    const risky = isRisky(f);
     if (f.severity === 'Nice' && opts.noNice && !risky) nice++;
     else kept.push(f);
   }
@@ -289,13 +300,15 @@ export function appendRound(kind: RoundKind, recordText: string | undefined, rep
   // The lines of the record as it was, then this reply's findings built from their parts.
   const lines: Entry[] = base === '' ? [] : base.slice(0, -1).split('\n').map((text, i) => ({ text, rec: i + 1 }));
   const firstN = append ? Math.max(0, ...(lastRound?.findings.map((f) => f.n ?? 0) ?? [])) + 1 : 1;
-  const expected: { n: number; severity: Severity; state: 'open' | 'deferred'; line: number }[] = [];
+  const expected: { n: number; severity: Severity; state: 'open' | 'deferred'; line: number; risk: string | undefined }[] = [];
   const findingLines: Entry[] = [];
   kept.forEach((f, k) => {
-    const risky = f.marks.some((m) => m.kind === 'risk');
+    const risky = isRisky(f);
     const state = f.severity === 'Nice' && !risky ? 'deferred' : 'open';
     const n = firstN + k;
-    expected.push({ n, severity: f.severity, state, line: f.line });
+    // the risk the record must read back for this finding: the first mark that is a kind, as readMark lowercases it
+    const kindMark = f.marks.find((m) => m.kind === 'risk' && RISK_KIND.test(m.value));
+    expected.push({ n, severity: f.severity, state, line: f.line, risk: kindMark?.value.toLowerCase() });
     let mine: Entry[];
     if (!review) {
       mine = [{ text: `${n}. ${f.severity} — ${f.text} — ${state}`, reply: f.line }, ...blockLines(f.marks)];
@@ -373,10 +386,10 @@ export function appendRound(kind: RoundKind, recordText: string | undefined, rep
   const afterCycle = rec.cycles[rec.cycles.length - 1];
   const last = afterCycle?.rounds[afterCycle.rounds.length - 1];
   const read = last?.findings ?? [];
-  const own = append ? (lastRound?.findings ?? []).map((f) => ({ n: f.n, severity: f.severity, state: f.state ?? 'open' })) : [];
-  const want = [...own, ...expected.map((e) => ({ n: e.n, severity: e.severity, state: e.state }))];
+  const own = append ? (lastRound?.findings ?? []).map((f) => ({ n: f.n, severity: f.severity, state: f.state ?? 'open', risk: f.risk as string | undefined })) : [];
+  const want = [...own, ...expected.map((e) => ({ n: e.n, severity: e.severity, state: e.state, risk: e.risk }))];
   const wantNone = append ? (lastRound?.findings.length ?? 0) === 0 && kept.length === 0 : kept.length === 0;
-  const same = last !== undefined && read.length === want.length && read.every((f, k) => f.n === want[k].n && f.severity === want[k].severity && (f.state ?? 'open') === want[k].state) && last.noFindings === wantNone;
+  const same = last !== undefined && read.length === want.length && read.every((f, k) => f.n === want[k].n && f.severity === want[k].severity && (f.state ?? 'open') === want[k].state && f.risk === want[k].risk) && last.noFindings === wantNone;
   if (!same && found.length === 0) {
     const first = expected[0];
     found.push({ line: first?.line ?? scan.none ?? 1, of: 'reply', reason: 'the round does not read back from the record as the reply was written' });

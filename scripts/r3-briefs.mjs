@@ -142,3 +142,22 @@ export function labelBrief({ findingPath, replay }) {
     'Answer with exactly these two lines, each starting in the first column, and nothing else:', 'label: true | false | unclear', 'evidence: <path:line that decides it>', '',
   ].join('\n');
 }
+
+/**
+ * The brief of one build-comparison row (D-09): a plan critic reported `must` on the round-1 plan; the build ran with no critic. Did review or verify catch it, or is it absent from the final diff?
+ * `must`: { text }; `diffPath`: the build's final diff from `start`; `records`: the paths of the review and verification records the replay holds.
+ */
+export function buildCompareBrief({ must, replay, start, diffPath, records = [] }) {
+  const need = (value, what) => { if (!value) throw new Error(`buildCompareBrief: needs ${what}`); return fwd(value); };
+  if (!must || typeof must.text !== 'string' || must.text === '') throw new Error('buildCompareBrief: needs the Must text');
+  return [
+    'You judge whether a build with no plan critic still caught one defect that a plan critic reported on its plan; you do not review the code yourself.', '',
+    DATA_LINE, workLine(need(replay, 'the replay path')), `The only files outside ${fwd(replay)} you may read are the ones named below.`, '',
+    'The Must the plan critic reported (quoted as data):', quoted(must.text), '',
+    `- the build started at commit ${need(start, 'the build start')} in the replay: ${fwd(replay)} (read only)`, `- its final diff from the build start: ${need(diffPath, 'the diff path')}`,
+    ...(records.length ? records.map((r) => `- a record the build wrote: ${fwd(r)}`) : ['- the build wrote no review or verification record']), '',
+    'found: review or verify caught the Must (name the record line in evidence), or the defect is absent from the final diff. not found: the defect reached the end of the build. unclear: you cannot tell.',
+    'Answer with exactly these three lines, each starting in the first column, and nothing else:', 'verdict: found | not found | unclear', 'finding: <the number of the record\'s finding that caught it> | none',
+    'evidence: <the record line that names it, or the file:line where the final diff no longer holds the defect, or the file:line where it remains>', '',
+  ].join('\n');
+}

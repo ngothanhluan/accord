@@ -14,7 +14,7 @@ import { checkR3, estimateR3, estimateText, r3Rows, stepUpRows } from './r3-roun
 import { SCOUT_MEASURES, describe, dispatchTable, exitState, matchNamed, scoreScout } from './round.mjs';
 import { leakCheck, prepareReplay, removeReplay } from './r3-replay.mjs';
 import { contaminated, findingsOf, majority, majorityLabel, modelLabelOf, modelVerdictOf, precheck } from './r3-score.mjs';
-import { ALL_PARTS, WRITER_PARTS, briefFor, followupBrief, itemText, labelBrief, modelJudgeBrief } from './r3-briefs.mjs';
+import { ALL_PARTS, WRITER_PARTS, briefFor, buildCompareBrief, followupBrief, itemText, labelBrief, modelJudgeBrief } from './r3-briefs.mjs';
 
 const USAGE = 'usage: node scripts/benchmark.mjs --round r3 --estimate [--size A|B]\n'
   + '       node scripts/benchmark.mjs --round r3 --plan --part <part> [--cli <absolute path of a built cli.js>]\n'
@@ -23,6 +23,7 @@ const USAGE = 'usage: node scripts/benchmark.mjs --round r3 --estimate [--size A
   + '       node scripts/benchmark.mjs --round r3 --step-up --part executor|scout [--cli <absolute path of a built cli.js>]\n'
   + '       node scripts/benchmark.mjs --round r3 --followup --part planner|executor [--cli <absolute path of a built cli.js>]\n'
   + '       node scripts/benchmark.mjs --round r3 --judge --part <part> [--label]\n'
+  + '       node scripts/benchmark.mjs --round r3 --build <ticket> --plan [--cli <absolute path of a built cli.js>] | --collect | --judge\n'
   + `       <part> is one of ${ALL_PARTS.join(', ')}\n`;
 
 const NAME = 'r3';
@@ -508,21 +509,15 @@ const whyNot = (rec) => [
   ...(rec.refused ? [REFUSED] : []),
 ];
 
-async function collectPart({ repo, part, deps }) {
-  const { main, bench } = deps.mainBench(repo);
-  process.stdout.write(`bench root: ${bench}\n`);
-  const stateFile = `${bench}/round-r3.json`;
-  const state = readState(stateFile);
-  const all = Object.values(state.rows).filter((r) => r.part === part);
-  if (!all.length) throw new Problem(`run --round r3 --plan --part ${part} first`);
-  // A row whose saved run is clean stays as it is: its counted run is never replaced by a better match.
-  const open = all.filter((r) => !clean(state.runs[r.tag]));
+// Match the saved rows to the finished runs of the sessions and keep each row's record in `store` (by tag); returns the lines that say why a run does not count.
+// A row whose saved run is clean stays as it is: its counted run is never replaced by a better match.
+function settleRows({ rows, store, pool, bench }) {
+  const open = rows.filter((r) => !clean(store[r.tag]));
   const slurp = (p) => (fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : undefined);
-  let pool = deps.readSessions(deps.transcriptDirs(main)).runs;
   const bad = new Map(open.map((r) => [r.tag, []]));
   const rowOf = new Map(open.map((r) => [r.tag, r]));
   let match;
-  // A loaded or contaminated run does not count: it leaves the pool and the next run of its description is considered (a re-run).
+  // A loaded, contaminated or refused run does not count: it leaves the pool and the next run of its description is considered (a re-run).
   for (;;) {
     match = matchNamed(open, pool, NAME, slurp);
     let removed = false;
@@ -537,7 +532,7 @@ async function collectPart({ repo, part, deps }) {
   }
   const lines = [];
   for (const row of open) {
-    const prev = state.runs[row.tag];
+    const prev = store[row.tag];
     const run = match.counted.get(row.tag);
     const found = [...bad.get(row.tag)];
     // Earlier records of this row stay: the bad ones found now, the ones a previous collect saved, and a saved bad run a clean one now replaces.
@@ -548,13 +543,22 @@ async function collectPart({ repo, part, deps }) {
     if (run) current = recordOf(run, row, bench);
     else if (found.length) current = found.sort((a, b) => (b.start ?? 0) - (a.start ?? 0))[0];
     if (!current) continue;
-    state.runs[row.tag] = { ...current, superseded: earlier.filter((x) => x.id !== current.id) };
-    if (!clean(current)) {
-      lines.push(`  ${row.tag}: run ${current.id} is not counted (${whyNot(current).join('; ')})`);
-    }
+    store[row.tag] = { ...current, superseded: earlier.filter((x) => x.id !== current.id) };
+    if (!clean(current)) lines.push(`  ${row.tag}: run ${current.id} is not counted (${whyNot(current).join('; ')})`);
   }
   const reasons = match.notCounted.filter((x) => !/^no run described/.test(x.reason));
   for (const x of reasons) lines.push(`  ${x.tag}: ${x.reason}`);
+  return lines;
+}
+
+async function collectPart({ repo, part, deps }) {
+  const { main, bench } = deps.mainBench(repo);
+  process.stdout.write(`bench root: ${bench}\n`);
+  const stateFile = `${bench}/round-r3.json`;
+  const state = readState(stateFile);
+  const all = Object.values(state.rows).filter((r) => r.part === part);
+  if (!all.length) throw new Problem(`run --round r3 --plan --part ${part} first`);
+  const lines = settleRows({ rows: all, store: state.runs, pool: deps.readSessions(deps.transcriptDirs(main)).runs, bench });
 
   // The parsed verdict of each counted model-judge run is kept under the result it judges: verdicts[<tag>].k<i> is [v1, v2, v3], a slot null until its run is counted.
   for (const row of all) { if (row.modelJudge) storeVerdict(state, row); if (row.labelRow) storeLabel(state, row); }
@@ -894,6 +898,157 @@ function labelPart({ part, mj, bench, state, stateFile, results, list }) {
   return 0;
 }
 
+// ---- --build <ticket>: the plan-critic-out builds (D-09) ------------------------------------------------------------------------------------
+// A build is a whole pipeline run by the session in one replay: the plan of round 1 as first drafted, no plan critic, then build, review, final review and verify. --plan prepares the replay,
+// --collect sums the minutes of the runs the session described `bench r3 build-<ticket>-<stage>-<k>`, --judge prints the rows that compare the build's records with the Musts the critic reported.
+const STAGES = ['plan', 'build', 'review', 'fix', 'final', 'verify'];
+const CITES_CRITIC = /\bplan \d+\.\d+\b|\bround \d+\.\d+\b|\bcritic\b/i; // a ledger line that cites a plan-review finding (plan 1.1, round 1.1) or the critic
+const buildKey = (ticket) => `build-${ticket}`;
+
+function buildEntry(def, ticket) {
+  const builds = Array.isArray(def.builds) ? def.builds : [];
+  const entry = builds.find((b) => b.ticket === ticket);
+  if (!entry) throw new Problem(`ticket ${ticket} is not in r3.builds (${builds.map((b) => b.ticket).join(', ') || 'none'})`);
+  return entry;
+}
+
+// The newest commit after the claim whose subject says the plan is ready, else the claim commit itself: where the build's own work starts.
+function buildStartOf(replay, ticket, claim) {
+  try {
+    const sha = gitIn(replay, ['log', '--no-show-signature', '-1', '--format=%H', '--extended-regexp', `--grep=^plan: ${ticket} ready`, `${claim}..HEAD`]).trim();
+    if (sha) return sha;
+  } catch { /* no history to search */ }
+  return claim;
+}
+
+function buildPlan({ entry, ticket, main, bench, cli, state, stateFile, list }) {
+  const prev = state.builds[ticket];
+  const say = (b) => {
+    process.stdout.write(`replay: ${b.replay}\n`);
+    for (const line of b.removed) process.stdout.write(`removed from the ledger: ${line}\n`);
+    process.stdout.write(`description of every dispatch of this build: bench r3 build-${ticket}-<stage>-<k> (stage is one of ${STAGES.join(', ')}; k counts from 1 within a stage)\n`);
+    process.stdout.write("Run today's plan stage in the replay without dispatching the plan critic, then build, review, final review and verify; the plan is already in the replay as first drafted.\n");
+  };
+  if (prev && fs.existsSync(prev.replay)) { say(prev); return 0; }
+  if (!HEX40.test(entry.roundOne ?? '')) throw new Problem(`r3.builds ${ticket} has no 40-hex roundOne commit`);
+  const dir = `${bench}/r3/${buildKey(ticket)}`;
+  let base;
+  try { base = gitIn(main, ['rev-parse', '--verify', `${entry.roundOne}^`]).trim(); } catch (e) { throw new Problem(`${entry.roundOne} has no parent commit in ${main}: ${msgOf(e)}`, { cause: e }); }
+  checkSpec({ base, mode: 'history' }, dir, main);
+  const planPath = `accord/tickets/${ticket}/plan.md`, ledgerPath = `accord/tickets/${ticket}/ledger.md`, recordPath = `accord/tickets/${ticket}/plan-review.md`;
+  try { gitIn(main, ['cat-file', '-e', `${entry.roundOne}:${planPath}`]); } catch { throw new Problem(`the round-1 commit ${entry.roundOne} holds no ${planPath}`); }
+  // The ledger as the round-1 commit left it, without the lines that cite a plan-review finding or the critic: each removed line is listed. A plan-review.md never enters (A2: no stub record is needed).
+  let ledger = null;
+  try { ledger = gitIn(main, ['show', `${entry.roundOne}:${ledgerPath}`]); } catch { /* the ticket has no ledger at round 1 */ }
+  const removed = [];
+  let text = null;
+  if (ledger !== null) {
+    text = ledger.split(/(?<=\n)/).filter((l) => { if (CITES_CRITIC.test(l)) { removed.push(l.trim()); return false; } return true; }).join('');
+  }
+  const made = prepareReplay(main, {
+    dir, ticket, base, mode: 'history', remove: [recordPath], apply: [{ path: planPath, from: entry.roundOne }], write: text === null ? [] : [{ path: ledgerPath, text }], cli, setup: true, sync: false,
+  });
+  // The critic's Musts (the critic-plan sample of the ticket) are searched for in the replay's files and history, as for every replay; the record itself must not be tracked.
+  const sample = list.find((s) => s.part === 'critic-plan' && s.n === entry.critic);
+  const texts = (sample?.known ?? []).map((k) => String(k.text ?? '').slice(0, 60)).filter((x) => x !== '');
+  const found = [...leakCheck(made.dir, texts), ...(gitIn(made.dir, ['ls-files', '--', recordPath]).trim() ? [recordPath] : [])];
+  if (found.length) {
+    removeReplay(made.dir);
+    throw new Problem(`the build replay holds what the critic wrote: ${found.map((x) => JSON.stringify(x)).join('; ')}`);
+  }
+  state.builds[ticket] = { replay: made.dir, base: made.base, head: made.head, roundOne: entry.roundOne, preparedAt: new Date().toISOString(), removed, runs: [], minutes: {} };
+  saveState(stateFile, state);
+  say(state.builds[ticket]);
+  return 0;
+}
+
+// The runs described `bench r3 build-<ticket>-<stage>-<k>`, kept whatever happened to them, and their wall-clock and active minutes by stage; then the compare rows, when --judge made them.
+function buildCollect({ ticket, main, bench, state, stateFile, deps }) {
+  const b = state.builds[ticket];
+  const prefix = `bench r3 build-${ticket}-`;
+  const pool = deps.readSessions(deps.transcriptDirs(main)).runs;
+  const other = [];
+  b.runs = pool.filter((r) => typeof r.desc === 'string' && r.desc.startsWith(prefix)).map((r) => {
+    const m = /^([a-z]+)-(\d+)$/.exec(r.desc.slice(prefix.length));
+    const stage = m && STAGES.includes(m[1]) ? m[1] : 'other';
+    if (stage === 'other') other.push(r.desc);
+    const wall = r.start != null && r.end != null ? r.end - r.start : 0;
+    return { id: r.id, desc: r.desc, stage, k: m ? Number(m[2]) : null, agent: r.agent, start: r.start, end: r.end, wall, ms: r.ms, usage: r.usage };
+  }).sort((x, y) => (x.start ?? 0) - (y.start ?? 0) || (x.id < y.id ? -1 : 1));
+  b.minutes = {};
+  for (const stage of [...STAGES, 'other']) {
+    const own = b.runs.filter((r) => r.stage === stage);
+    b.minutes[stage] = { runs: own.length, wall: own.reduce((t, r) => t + r.wall, 0) / 60000, active: own.reduce((t, r) => t + r.ms, 0) / 60000 };
+  }
+  for (const stage of [...STAGES, ...(other.length ? ['other'] : [])]) {
+    const m = b.minutes[stage];
+    process.stdout.write(`stage ${stage}: ${m.runs} runs, ${m.wall.toFixed(1)} wall minutes, ${m.active.toFixed(1)} active minutes\n`);
+  }
+  for (const d of other) process.stdout.write(`other: ${d}: the description names no stage of ${STAGES.join(', ')}\n`);
+  const lines = [];
+  const c = b.compare;
+  if (c) {
+    const rows = Object.values(c.rows);
+    lines.push(...settleRows({ rows, store: c.runs, pool, bench }));
+    for (const row of rows) {
+      const slot = (c.verdicts[`m${row.must}`] ??= [null, null, null]);
+      slot[row.j - 1] = clean(c.runs[row.tag]) ? (c.runs[row.tag].parsed ?? null) : null;
+    }
+  }
+  saveState(stateFile, state);
+  if (lines.length) process.stdout.write(lines.join('\n') + '\n');
+  if (c) {
+    const rows = Object.values(c.rows);
+    process.stdout.write(`compare: ${rows.filter((r) => clean(c.runs[r.tag])).length} of ${rows.length} verdicts for ${c.musts.length} Musts\n`);
+  }
+  return 0;
+}
+
+// Three model-judge rows per round-1 critic Must of the ticket (the Musts of its critic-plan sample): did the build's review or verify catch it, is it absent from the build's final diff, or did it reach the end?
+function buildJudge({ def, entry, ticket, bench, state, stateFile, list }) {
+  const b = state.builds[ticket];
+  const mj = def.modelJudge;
+  const sample = list.find((s) => s.part === 'critic-plan' && s.n === entry.critic);
+  const musts = (sample?.known ?? []).map((k, i) => ({ i: i + 1, text: String(k.text ?? '') })).filter((m) => m.text !== '');
+  if (!musts.length) throw new Problem(`critic-plan sample ${entry.critic} of ${ticket} lists no Must`);
+  const start = buildStartOf(b.replay, ticket, b.head);
+  const dir = `${bench}/files/r3/${buildKey(ticket)}`;
+  fs.mkdirSync(dir, { recursive: true });
+  fs.mkdirSync(`${bench}/briefs/r3`, { recursive: true });
+  const diffPath = `${dir}/final-diff.patch`;
+  fs.writeFileSync(diffPath, gitIn(b.replay, ['diff', '--no-ext-diff', '--no-color', start, 'HEAD', '--']));
+  const records = ['review.md', 'verification.md'].map((n) => path.join(b.replay, 'accord', 'tickets', ticket, n)).filter((p) => fs.existsSync(p)).map(slashed);
+  const c = (b.compare ??= { musts: [], rows: {}, runs: {}, verdicts: {} });
+  c.musts = musts;
+  for (const m of musts) {
+    for (let j = 1; j <= mj.runs; j++) {
+      const tag = `buildcmp-${ticket}-m${m.i}-j${j}`;
+      judgeRow({
+        state: { rows: c.rows }, bench, mj, tag, text: buildCompareBrief({ must: m, replay: b.replay, start, diffPath, records }),
+        base: { part: 'build', n: entry.critic, ticket, k: j }, extra: { modelJudge: true, of: buildKey(ticket), must: m.i, j, replay: b.replay, filesKey: buildKey(ticket) },
+      });
+    }
+  }
+  saveState(stateFile, state);
+  const open = Object.values(c.rows).filter((r) => !clean(c.runs[r.tag]));
+  if (!open.length) { process.stdout.write('no compare row left to dispatch\n'); return 0; }
+  process.stdout.write(dispatchTable(open, NAME));
+  process.stdout.write(DISPATCH_ENDING);
+  return 0;
+}
+
+async function buildPart({ repo, def, ticket, action, cliArg, deps }) {
+  const entry = buildEntry(def, ticket);
+  const { main, bench } = deps.mainBench(repo);
+  process.stdout.write(`bench root: ${bench}\n`);
+  const stateFile = `${bench}/round-r3.json`;
+  const state = readState(stateFile);
+  if (action === '--plan') return buildPlan({ entry, ticket, main, bench, cli: cliPath(cliArg), state, stateFile, list: loadSamples(repo) });
+  if (!state.builds[ticket]) throw new Problem(`run --round r3 --build ${ticket} --plan first`);
+  if (action === '--collect') return buildCollect({ ticket, main, bench, state, stateFile, deps });
+  return buildJudge({ def, entry, ticket, bench, state, stateFile, list: loadSamples(repo) });
+}
+
 // ---- entry ----------------------------------------------------------------------------------------------------------------
 const MODES = ['--plan', '--collect', '--pending', '--step-up', '--followup', '--judge'];
 const TAKES_CLI = ['--plan', '--step-up', '--followup'];
@@ -911,6 +1066,16 @@ export async function r3Main(args, { repo, deps }) {
       const def = await loadDef(repo);
       process.stdout.write(estimateText(estimateR3(def, { size })));
       return 0;
+    }
+    if (args[0] === '--build') {
+      const [, ticket, action, ...more] = args;
+      if (typeof ticket !== 'string' || ticket === '' || ticket.startsWith('--') || !['--plan', '--collect', '--judge'].includes(action)) return err(USAGE);
+      let cli;
+      if (more.length) {
+        if (action !== '--plan' || more.length !== 2 || more[0] !== '--cli' || !path.isAbsolute(more[1])) return err(USAGE);
+        cli = slashed(more[1]);
+      }
+      return await buildPart({ repo, def: await loadDef(repo), ticket, action, cliArg: cli, deps });
     }
     if (!MODES.includes(args[0])) return err(USAGE);
     let part, cliArg, label = false;

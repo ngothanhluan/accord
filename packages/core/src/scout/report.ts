@@ -19,6 +19,8 @@ export interface Citation {
 }
 export interface ScoutReport {
   files?: string[];
+  /** The bullets of `## Files`, which `files` flattens; set with it. */
+  fileBullets?: FileBullet[];
   newFiles: string[];
   absent: AbsentRow[];
   faults: string[];
@@ -62,10 +64,10 @@ const SPAN_JOIN = /^\s*(?:,\s*(?:and\s+)?|and\s+)(?=`)/;
 // Line numbers after a path: `:12`, `:12-14`, and a comma-joined list with or without spaces (`:968, 985, 1146-1202`).
 const LINE_NUMBERS = /:\d+(?:[-,]\s*\d+)*$/;
 
-/** The leading paths of one list line: each backtick span of a run joined by commas or `and` at its start, else the first whitespace token with a trailing comma or semicolon dropped. */
-function lineTokens(rest: string): string[] {
+/** The leading paths of one list line and the text after them: each backtick span of a run joined by commas or `and` at its start, else the first whitespace token with a trailing comma or semicolon dropped. */
+function lineTokens(line: string): { tokens: string[]; rest: string } {
   const spans: string[] = [];
-  let s = rest;
+  let s = line;
   for (;;) {
     const m = LEADING_SPAN.exec(s);
     if (m === null) break;
@@ -75,26 +77,54 @@ function lineTokens(rest: string): string[] {
     if (join === null) break;
     s = s.slice(join[0].length);
   }
-  if (spans.length > 0) return spans;
-  return [(rest.split(/\s+/)[0] ?? '').replace(/[,;]+$/, '')];
+  if (spans.length > 0) return { tokens: spans, rest: s };
+  const token = line.split(/\s+/)[0] ?? '';
+  return { tokens: [token.replace(/[,;]+$/, '')], rest: line.slice(token.length) };
+}
+
+/** One token of a list line as a path: one trailing colon goes (`path:` and "`path`:" are the scout's own list form), then a wrapping pair of backticks, a leading `./` and line numbers. */
+const cleanEntry = (token: string): string => unwrap(unwrap(token).replace(/:$/, '')).replace(/\\/g, '/').replace(/^\.\//, '').replace(LINE_NUMBERS, '');
+
+// A backtick span that reads as a path: path characters only, with an optional `<name>:` of another repository, and a `/` or a `.` in it.
+const PATH_LIKE = /^(?:[a-z][a-z0-9-]+:)?[\p{L}\p{N}_.@+\-[\]/]+$/u;
+
+/**
+ * One bullet of a `## Files` or `## New files` list. `entries` are its leading paths. `label` is set when the bullet opens with one word that has no `/` and no `.` and ends in `:` or has text after it (`- Tests:`,
+ * `- Updated \`src/a.ts\``): the check decides whether that word is a label or a file name, since it knows the tracked files. `after` holds the backtick spans after such a word that read as paths, so a label never hides them.
+ */
+export interface FileBullet {
+  entries: string[];
+  label?: string;
+  after: string[];
 }
 
 /**
- * The paths of a `## Files` or `## New files` list: the leading paths of each list line, cleaned. A line that starts with backtick spans joined by commas or `and` gives one path per span (Phase 10 live check: a scout put
- * several paths on one bullet); any other line gives its first token. Whether an entry is a path at all (a `Tests:` label is not) is the check's question, which knows the tracked files.
+ * The bullets of a `## Files` or `## New files` list. A line that starts with backtick spans joined by commas or `and` gives one path per span (Phase 10 live check: a scout put several paths on one bullet); any other line
+ * gives its first token.
  */
-function listEntries(lines: Line[]): string[] {
-  const out: string[] = [];
+function listBullets(lines: Line[]): FileBullet[] {
+  const out: FileBullet[] = [];
   for (const { text } of lines) {
     if (!LIST_MARKER.test(text)) continue;
-    for (const token of lineTokens(text.replace(LIST_MARKER, '').trim())) {
-      // `path:` and "`path`:" are the scout's own list form: one trailing colon goes, then a wrapping pair of backticks.
-      const entry = unwrap(unwrap(token).replace(/:$/, '')).replace(/\\/g, '/').replace(/^\.\//, '').replace(LINE_NUMBERS, '');
-      if (entry !== '') out.push(entry);
+    const { tokens, rest } = lineTokens(text.replace(LIST_MARKER, '').trim());
+    const entries = tokens.map(cleanEntry).filter((e) => e !== '');
+    if (entries.length === 0) continue;
+    const bullet: FileBullet = { entries, after: [] };
+    const word = entries[0];
+    if (entries.length === 1 && !/[/.:]/.test(word) && (/:$/.test(tokens[0]) || rest.trim() !== '')) {
+      bullet.label = word;
+      for (const m of rest.matchAll(/`([^`]+)`/g)) {
+        const entry = cleanEntry(m[1]);
+        if (PATH_LIKE.test(entry) && /[/.]/.test(otherPath(entry)?.path ?? entry)) bullet.after.push(entry);
+      }
     }
+    out.push(bullet);
   }
   return out;
 }
+
+/** The paths a list's bullets name, as written: every leading path and every path after a label word. */
+const bulletPaths = (bullets: readonly FileBullet[]): string[] => bullets.flatMap((b) => [...b.entries, ...b.after]);
 
 /** The cells of one table line: edge pipes dropped, split on a pipe that is not `\|`, each cell unescaped. */
 function cellsOf(text: string): string[] {
@@ -124,12 +154,15 @@ export function parseScoutReport(text: string, options: { repos?: boolean } = {}
   const newSection = section('new files');
   const absentSection = section('absent');
   const report: ScoutReport = {
-    newFiles: newSection === undefined ? [] : listEntries(bodyLines(newSection, fences)),
+    newFiles: newSection === undefined ? [] : bulletPaths(listBullets(bodyLines(newSection, fences))),
     absent: [],
     faults: [],
     citations: [],
   };
-  if (filesSection !== undefined) report.files = listEntries(bodyLines(filesSection, fences));
+  if (filesSection !== undefined) {
+    report.fileBullets = listBullets(bodyLines(filesSection, fences));
+    report.files = bulletPaths(report.fileBullets);
+  }
 
   if (absentSection !== undefined) {
     const table = bodyLines(absentSection, fences).filter((l) => l.text.trim().startsWith('|'));

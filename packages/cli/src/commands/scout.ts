@@ -31,9 +31,24 @@ export function scoutLines(result: ScoutResult): string {
   return out;
 }
 
-/** The working tree's facts: the tracked list from `git ls-files -z` and the files on disk. */
-export function workingFacts(root: string): Pick<ScoutFacts, 'tracked' | 'read'> {
+/**
+ * PR #459 review: whether a repository path core hands over (posix, already refused when it holds `..`, a colon or a glob) is a real folder in the working tree; a link is not one, so nothing outside `root` is
+ * ever looked at through it.
+ */
+const folderIn =
+  (root: string) =>
+  (path: string): boolean => {
+    try {
+      return lstatSync(join(root, ...path.split('/')), { throwIfNoEntry: false })?.isDirectory() === true;
+    } catch {
+      return false;
+    }
+  };
+
+/** The working tree's facts: the tracked list from `git ls-files -z`, the files on disk, and which paths are folders on disk. */
+export function workingFacts(root: string): Pick<ScoutFacts, 'tracked' | 'read' | 'folder'> {
   return {
+    folder: folderIn(root),
     tracked: gitTracked(root),
     read: (paths) =>
       paths.map((p) => {
@@ -82,7 +97,7 @@ function otherFacts(ctx: CommandContext, text: string): ScoutFacts['others'] {
 /** The one judging call, for either tree: the facts of that tree plus the working tree's config and generated paths. */
 function judge(
   ctx: CommandContext,
-  facts: Pick<ScoutFacts, 'tracked' | 'read'>,
+  facts: Pick<ScoutFacts, 'tracked' | 'read' | 'folder'>,
   text: string,
   path: string | undefined,
   ticket?: string,
@@ -281,7 +296,8 @@ export function scoutRefusal(ctx: CommandContext, id: string): string | undefine
   }
   if (parseScoutReport(text).skipped !== undefined) return undefined;
   const commit = hasLocalChanges(ctx.root, file) ? undefined : lastCommitOf(ctx.root, file);
-  const facts = commit === undefined ? workingFacts(ctx.root) : commitFacts(ctx.root, commit);
+  // the folders on disk are the working tree's either way: a saved report's absent claim about an untracked folder reads the same at approve as at --save
+  const facts = commit === undefined ? workingFacts(ctx.root) : { ...commitFacts(ctx.root, commit), folder: folderIn(ctx.root) };
   const result = judge(ctx, facts, text, file);
   if (result.failures.length === 0) return undefined;
   const where = commit === undefined ? 'on the working tree, since it has uncommitted changes' : 'at commit ' + commit.slice(0, 12) + ', the commit that last changed it';

@@ -135,7 +135,7 @@ export {
 } from './gate/lane-r.js';
 export { parseScoutReport, scoutRepoNames } from './scout/report.js';
 export { citationFailures, expandPath, printedClaim, scoutCheck } from './scout/check.js';
-export type { AbsentRow, Citation, ScoutReport } from './scout/report.js';
+export type { AbsentRow, Citation, FileBullet, ScoutReport } from './scout/report.js';
 export type { ScoutFacts, ScoutLane, ScoutResult } from './scout/check.js';
 export type { GateResult } from './gate/index.js';
 export { taskVerdict, ticketTaskVerdict } from './gate/task.js';

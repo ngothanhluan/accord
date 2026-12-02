@@ -20,6 +20,8 @@ export interface ScoutFacts {
   // Phase 08.9.3 D-05: the files of each other repository the report names (`<name>:<path>`), as that repository's own tracked list and reads at its default-branch tip, keyed by the repository name. A name absent from the map is a
   // repository the report names and the host could not offer (config declares no such `repos.<name>`): each path of it fails, naming the repository.
   others?: ReadonlyMap<string, Pick<ScoutFacts, 'tracked' | 'read'>>;
+  // PR #459 review: whether a repository path (posix, no `..`) is a folder on disk in the checked tree; absent, no absent claim holds with nothing searched
+  folder?: (path: string) => boolean;
 }
 export interface ScoutLane {
   expected: string[];
@@ -74,6 +76,18 @@ function coverage(entries: readonly string[], tracked: readonly string[]): (path
     return (p: string): boolean => (e.endsWith('/') && p.startsWith(e)) || (folder && p.startsWith(e + '/')) || p === e;
   });
   return (p) => tests.some((t) => t(p));
+}
+
+/**
+ * Phase 10 live check, PR #459 review: true when an Absent row's folder entry is a plain repository path (no root, glob, `..`, drive, colon or repository name), no tracked path sits under it or is it in any
+ * letter case, and `folder` says it is a folder on disk. Without `folder` (a commit's facts) it is never true.
+ */
+function untrackedFolder(raw: string, lowerTracked: readonly string[], folder: ScoutFacts['folder']): boolean {
+  const e = raw.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
+  if (e === '' || e === '.' || e.startsWith('/') || /[*?[\]{}:]/.test(e) || e.split('/').some((s) => s === '' || s === '.' || s === '..')) return false;
+  const low = e.toLowerCase();
+  if (lowerTracked.some((t) => t === low || t.startsWith(low + '/'))) return false;
+  return folder?.(e) === true;
 }
 
 /** The text of each path, read in slices of at most 100; undefined where a file cannot be read. */
@@ -251,15 +265,16 @@ export function scoutCheck(facts: ScoutFacts): ScoutResult {
     if (!expanded.some((e) => e.from === path)) expanded.push({ from: path, to });
     return to;
   };
-  // Phase 10 live check: a ## Files bullet with no / and no . that no tracked file is named (a `Tests:` label, the first word of a sentence) is not a path. A bare name some tracked file has (`Makefile`), and any entry with
-  // a / or a . (`gate.ts`), stays a path, so a wrong path or a bare name of two files still fails.
+  // Phase 10 live check and PR #459 review: a bullet that opens with one word with no / and no ., ending in `:` or followed by text (`- Tests:`, `- Updated ...`), whose word no tracked file is named in any letter case,
+  // opens with a label: the word is not a path, and the backtick paths after it are still checked. A lone word (`- Makefle`), a name a tracked file has (`Makefile`, `makefile`) and any entry with a / or a . (`gate.ts`)
+  // stays a path, so a wrong path or a bare name of two files still fails.
   const notes: string[] = [];
-  const isLabel = (entry: string): boolean => otherPath(entry) === undefined && !/[/.]/.test(entry) && !tracked.some((t) => t === entry || t.endsWith('/' + entry));
-  const files = report.files
-    ?.filter((entry) => {
-      if (!isLabel(entry)) return true;
-      notes.push('## Files bullet ' + entry + ' is not a path: it has no / or . and git tracks no file of that name, so it is not counted');
-      return false;
+  const names = new Set(tracked.map((t) => t.slice(t.lastIndexOf('/') + 1).toLowerCase()));
+  const files = report.fileBullets
+    ?.flatMap((bullet) => {
+      if (bullet.label === undefined || names.has(bullet.label.toLowerCase())) return [...bullet.entries, ...bullet.after];
+      notes.push('## Files bullet ' + bullet.label + ' is not a path: it has no / or . and git tracks no file of that name, so it is not counted');
+      return bullet.after;
     })
     .map(expand);
   const citations = report.citations.map((c) => ({ ...c, path: expand(c.path) }));
@@ -283,6 +298,7 @@ export function scoutCheck(facts: ScoutFacts): ScoutResult {
   failures.push(...citationProblems(citations, trackedSet, facts, others));
 
   const own = report.absent.length > 0 ? ownFiles(facts, tracked) : new Set<string>();
+  const lowerTracked = report.absent.length > 0 ? tracked.map((t) => t.toLowerCase()) : [];
   for (const row of report.absent) {
     const where = 'absent claim "' + printedClaim(row.claim) + '" (row ' + row.line + '): ';
     // T-08.4-27: the pattern is read, not run, until its text proves it cheap; a pattern that is not fails its row and is never run
@@ -300,8 +316,10 @@ export function scoutCheck(facts: ScoutFacts): ScoutResult {
     }
     const covers = coverage(row.folders, tracked);
     const covered = tracked.filter((p) => covers(p));
-    // Phase 10 live check: a claim about folders git tracks no file under holds with nothing searched (BUG-LN-28: `.agents/`); folders whose tracked files are all left out (the report's own files, rendered agent text) still fail
-    if (covered.length === 0) {
+    // Phase 10 live check, PR #459 review: a claim about folders git tracks no file under holds with nothing searched only when every folder of the row is a plain folder path that the host says is a folder on disk
+    // and that no tracked path sits under in another letter case (BUG-LN-28: `.agents/`). A wrong or missing folder, a glob, a file, another repository's folder or a miscased folder keeps the failure below, as do
+    // folders whose tracked files are all left out (the report's own files, rendered agent text).
+    if (covered.length === 0 && row.folders.every((f) => untrackedFolder(f, lowerTracked, facts.folder))) {
       notes.push(where + 'git tracks no file under ' + row.folders.join(', ').replace(/\\/g, '/') + ', so the claim holds with nothing searched');
       continue;
     }

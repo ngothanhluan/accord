@@ -195,3 +195,73 @@ export function pickArm(arms) {
     : `${at(best)} is faster than the default ${at(def)} and its quality holds`;
   return { pick: best.key, stays, why };
 }
+
+// ---- the pre-check ----
+// `known` is { place: 'path:line' | 'path:start-end', test: '<test id>' }. A Must or Should of the reply that names the known path
+// with a line within 3 lines of the known one (inclusive), or the known test id, settles the result as `found`; anything else is
+// null and the three model judges decide.
+const LINE_DISTANCE = 3;
+const tidy = (p) => p.replace(/\\/g, '/').replace(/^\.\//, '');
+function placeOf(place) {
+  const m = /^(.+?):(\d+)(?:-(\d+))?$/.exec(tidy(String(place ?? '').trim()));
+  return m ? { path: m[1], from: Number(m[2]), to: Number(m[3] ?? m[2]) } : null;
+}
+export function precheck(findings, known) {
+  const want = placeOf(known?.place);
+  const test = String(known?.test ?? '').trim().replace(/^test:\s*/, '');
+  for (const f of findings ?? []) {
+    if (f.severity !== 'Must' && f.severity !== 'Should') continue;
+    const at = placeOf(f.place);
+    if (want && at && at.path === want.path && Math.max(want.from - at.to, at.from - want.to, 0) <= LINE_DISTANCE) return 'found';
+    if (test) for (const slot of [f.reproduce, f.restsOn]) if (new RegExp(`^test:\\s*\`?${test.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\`?\\s*$`).test(String(slot ?? '').trim())) return 'found';
+  }
+  return null;
+}
+
+// ---- the leak scan ----
+// `ABS` and `fold` are local copies of the two one-line definitions in round.mjs (file-local at 24585a7f); plan 01 owns round.mjs this wave.
+const ABS = /(?<![A-Za-z0-9_])[A-Za-z]:[\\/][^\s`'"<>|,;)]*/g;
+const GITBASH = /(?<![A-Za-z0-9_./\\-])\/([A-Za-z])(\/[^\s`'"<>|,;)]*)/g;
+const POSIX = /(?<![A-Za-z0-9_.:/\\~-])\/[A-Za-z0-9_.@+-][^\s`'"<>|,;)]*/g;
+// Absolute paths every shell command may name without leaking a sample's answer.
+const SYSTEM = /^\/(?:dev|proc|sys|usr|bin|sbin|lib|lib64|etc|nix)(?:\/|$)/;
+const fold = (s) => s.replace(/\\/g, '/').toLowerCase();
+const trim = (s) => fold(s).replace(/\/+$/, '');
+const insideAt = (folded, dirs) => dirs.some((d) => folded === d || folded.startsWith(d + '/'));
+
+// The reasons a run does not count: every absolute path it read, edited, searched or named in a command outside the replay `root`
+// and the `allowed` folders, and every commit id of a `later` commit it named in a command. An empty list means the run counts.
+// The run record is { reads: [{ path }], edits: [{ path }], searches: [{ path }], commands: [{ command }] }; a relative path stays in its cwd.
+export function contaminated(run, { root, allowed = [], later = [] }) {
+  const dirs = [root, ...allowed].filter(Boolean).map(trim);
+  const windows = /^[A-Za-z]:/.test(root ?? '');
+  const out = [];
+  const add = (reason) => { if (!out.includes(reason)) out.push(reason); };
+  const absolute = (p) => /^[A-Za-z]:[\\/]/.test(p) || p.startsWith('/');
+  for (const [verb, list] of [['read', run?.reads], ['edited', run?.edits], ['searched', run?.searches]]) {
+    for (const e of list ?? []) {
+      const p = String(e?.path ?? '');
+      if (absolute(p) && !insideAt(fold(p), dirs)) add(`${verb} ${p.replace(/\\/g, '/')} outside the replay`);
+    }
+  }
+  const ids = later.map((id) => String(id).toLowerCase());
+  for (const c of run?.commands ?? []) {
+    const command = String(c?.command ?? '');
+    const where = [];
+    for (const m of command.matchAll(ABS)) where.push({ at: m.index, text: m[0] });
+    // A Git Bash path /c/dir is the Windows path c:/dir; on a POSIX root it is an ordinary path.
+    if (windows) for (const m of command.matchAll(GITBASH)) where.push({ at: m.index, text: m[0], folded: `${m[1].toLowerCase()}:${fold(m[2])}` });
+    else for (const m of command.matchAll(POSIX)) if (!SYSTEM.test(m[0])) where.push({ at: m.index, text: m[0] });
+    for (const w of where) {
+      // A folder name holding a space is not cut at the space: compare the rest of the command with each folder too.
+      const rest = fold(command.slice(w.at));
+      const inside = insideAt(w.folded ?? fold(w.text), dirs) || dirs.some((d) => rest.startsWith(d) && (rest.length === d.length || /[\s/"'`]/.test(rest[d.length])));
+      if (!inside) add(`command \`${command.trim()}\` names ${w.text.replace(/\\/g, '/')} outside the replay`);
+    }
+    for (const m of command.toLowerCase().matchAll(/(?<![0-9a-z])[0-9a-f]{7,40}(?![0-9a-z])/g)) {
+      const hit = ids.find((id) => id.startsWith(m[0]) || (id.length >= 7 && m[0].startsWith(id)));
+      if (hit) add(`command \`${command.trim()}\` names the later commit ${m[0]}`);
+    }
+  }
+  return out;
+}

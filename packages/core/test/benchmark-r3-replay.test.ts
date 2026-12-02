@@ -96,6 +96,37 @@ it('risk:data-loss a snapshot replay holds one root commit made from the base tr
   });
 });
 
+it('risk:data-loss a snapshot replay takes an apply file as it is at its commit, then drops the remove list, in the one root commit, and no object of the real history survives (10.1-ac-5)', async () => {
+  const { prepareReplay, leakCheck } = await replayMod();
+  await withTmp((t) => {
+    const f = replayFixture(t);
+    const dir = t + '/replay';
+    // later.md exists only at D, p.md changes at D; the remove list goes after the apply files, as in history mode
+    const out = prepareReplay(f.repo, {
+      dir, ticket: 'T-1', base: f.B, mode: 'snapshot', remove: ['accord/tickets/T-1/plan-review.md', 'no/such.md'],
+      apply: [{ path: 'later.md', from: f.D }, { path: 'p.md', from: f.D }], claim: { version: '9.9.9' },
+    });
+    expect(out.mode).toBe('snapshot');
+    expect((out as unknown as { missing: string[] }).missing).toEqual(['no/such.md']);
+    expect(readFileSync(dir + '/later.md', 'utf8')).toBe(LATER + '\n');
+    expect(readFileSync(dir + '/p.md', 'utf8')).toBe(`plain\n${LATER}\n`);
+    expect(existsSync(dir + '/accord/tickets/T-1/plan-review.md')).toBe(false);
+    // the snapshot stays one root commit plus the claim commit
+    expect(inReplay(dir, 'rev-list', '--all', '--count')).toBe('2');
+    expect(inReplay(dir, 'rev-list', '--all', '--max-parents=0', '--count')).toBe('1');
+    expect(inReplay(dir, 'log', '--format=%s', '--reverse').split('\n')).toEqual([`bench r3 snapshot of T-1 at ${f.B}`, 'claim: T-1']);
+    expect(inReplay(dir, 'show', '--format=', '--name-status', 'HEAD~1').split('\n')).toContain('A\tlater.md');
+    // the real history is gone: the commit the files came from, the base and the tag
+    expect(() => inReplay(dir, 'cat-file', '-e', f.D)).toThrow();
+    expect(() => inReplay(dir, 'cat-file', '-e', f.B)).toThrow();
+    expect(inReplay(dir, 'tag')).toBe('');
+    expect(leakCheck(dir, [ANSWER])).toEqual([]);
+    // an apply that names no commit of the real repository is refused with nothing left behind
+    expect(() => prepareReplay(f.repo, { dir: t + '/bad', ticket: 'T-1', base: f.B, mode: 'snapshot', apply: [{ path: 'later.md', from: 'b'.repeat(40) }], claim: { version: '9.9.9' } })).toThrow();
+    expect(existsSync(t + '/bad')).toBe(false);
+  });
+});
+
 it('risk:data-loss the claim commit keeps an unquoted pin unquoted, replaces a ruleset the ticket holds, and the version comes from the named CLI when none is given (10.1-ac-5)', async () => {
   const { prepareReplay } = await replayMod();
   await withTmp((t) => {

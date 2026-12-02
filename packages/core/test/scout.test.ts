@@ -56,22 +56,3 @@ it('risk:parsing a citation written with backslashes reads as the same citation 
     ['docs/c.md', [2, 4]],
   ]);
 });
-
-it('risk:parsing a Files bullet reads each leading backtick path, drops comma-joined line numbers and a trailing comma (Phase 10 live check)', () => {
-  const parsed = parseScoutReport(
-    [
-      '## Files',
-      '- `packages/x/a.ts:968, 985, 1146-1202` and `packages/x/b.ts:84` cover the labels',
-      '- `packages/x/c.ts`, `packages/x/d.ts`, and `packages/x/e.ts` — three on one bullet',
-      '- `packages/x/f.ts:290`, prose after it',
-      '- packages/x/g.ts:12, a line number then prose',
-      '- Tests:',
-      '',
-      '## New files',
-      '- `packages/x/n.ts`, `packages/x/m.ts` — two new',
-      '',
-    ].join('\n'),
-  );
-  expect(parsed.files).toEqual(['packages/x/a.ts', 'packages/x/b.ts', 'packages/x/c.ts', 'packages/x/d.ts', 'packages/x/e.ts', 'packages/x/f.ts', 'packages/x/g.ts', 'Tests']);
-  expect(parsed.newFiles).toEqual(['packages/x/n.ts', 'packages/x/m.ts']);
-});

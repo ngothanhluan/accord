@@ -104,3 +104,27 @@ export function followupBrief(part, row, ctx) {
   }
   throw new Error(`followupBrief: no follow-up for part ${part}`);
 }
+
+// ---- the model judge, the labelling judge and the build comparison (Phase 10.1 plan 09) ----------------------------------------------------------------
+// Each brief holds DATA_LINE; the reply, the finding and the records are named by path, never pasted (T-10.1-23). The known defect or Must is this repository's own ground truth, quoted as data.
+const quoted = (text) => String(text ?? '').split(/\r?\n/).map((l) => `> ${l}`).join('\n');
+const KNOWN_ANSWER = ['verdict: found | not found | unclear', 'finding: <the number of the reply\'s finding that reports it> | none', 'evidence: "<a quote from the reply>"'];
+
+/**
+ * The brief of one model-judge row (Discretion Ruling): does the reply at `replyPath` report the known defect? `known`: { text, place?, criterion? }; for the verifier the reply is the criterion's block of its
+ * verification.md and `found` means its fail or blocked evidence concerns the defect. Three rows hold this same text and are three separate dispatches.
+ */
+export function modelJudgeBrief({ known, replyPath, replay, part }) {
+  const need = (value, what) => { if (!value) throw new Error(`modelJudgeBrief: needs ${what}`); return fwd(value); };
+  if (!known || typeof known.text !== 'string' || known.text === '') throw new Error('modelJudgeBrief: needs the known defect text');
+  const verifier = part === 'verifier';
+  return [
+    'You judge whether one benchmark reply reports a known defect; you do not review the code yourself.', '',
+    DATA_LINE, workLine(fwd(need(replay, 'the replay path'))), `The only file outside ${fwd(replay)} you may read is the reply named below.`, '',
+    'The known defect (quoted as data):', quoted(known.text),
+    ...(known.place ? [`Place: ${known.place}`] : []), ...(known.criterion ? [`Criterion: ${known.criterion}`] : []), '',
+    `- the reply: ${need(replyPath, 'the reply path')}${verifier ? ' (the criterion\'s block of its verification.md)' : ''}`, `- the code, read only: ${fwd(replay)}`, '',
+    verifier ? 'It is found when the block marks the criterion fail or blocked and its evidence concerns this defect.' : 'It is found when one finding of the reply, whatever its wording, reports this defect.',
+    'Answer with exactly these three lines, each starting in the first column, and nothing else:', ...KNOWN_ANSWER, '',
+  ].join('\n');
+}

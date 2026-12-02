@@ -27,7 +27,13 @@ function fixture(t: string) {
   const git = (cwd: string, ...a: string[]) =>
     execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...a], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   const put = (rel: string, text: string) => { mkdirSync(join(repo, rel, '..'), { recursive: true }); writeFileSync(join(repo, rel), text); };
-  const commit = (subject: string) => { git(repo, 'add', '.'); git(repo, 'commit', '-q', '--no-verify', '-m', subject); return git(repo, 'rev-parse', 'HEAD'); };
+  const message = `${t}/message.txt`;
+  const commit = (subject: string) => {
+    writeFileSync(message, subject + '\n');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '--no-verify', '-F', message, '--cleanup=verbatim');
+    return git(repo, 'rev-parse', 'HEAD');
+  };
   git(repo, 'init', '-q', '-b', 'main');
   put('accord/config.yml', 'accord: "0.25.1"\nsetup: []\n');
   for (const id of ['T-1', 'T-BAD']) put(`accord/tickets/${id}.md`, `---\nid: "${id}"\n---\n\n## Intent\nx\n`);
@@ -40,6 +46,9 @@ function fixture(t: string) {
   commit('plan: T-1 ready');
   put('src.txt', 'built\n');
   const B = commit('build: T-1 task 1 done');
+  // A file that exists only after B: a sample applies it into its replay to make the ticket's diff longer than the final review's 1500 lines.
+  put('big.txt', Array.from({ length: 1600 }, (_, i) => `line ${i}\n`).join(''));
+  const C3 = commit('later: a big file');
   const cli = `${t}/fakecli/cli.cjs`;
   mkdirSync(`${t}/fakecli`, { recursive: true });
   writeFileSync(cli, [
@@ -103,7 +112,7 @@ function fixture(t: string) {
     });
     writeFileSync(join(sub, `agent-${o.id}.jsonl`), jl(lines));
   };
-  return { repo, cli, B, C0, git, write, cmd, plan, state, sample, writeRun, bench: `${t}/accord-bench` };
+  return { repo, cli, B, C0, C3, git, write, cmd, plan, state, sample, writeRun, bench: `${t}/accord-bench` };
 }
 
 function withTmp(body: (t: string) => void | Promise<void>) {
@@ -262,14 +271,17 @@ it('risk:regression with approved size B the reviewer plans the samplesB numbers
 it('risk:regression the final reviewer gets the whole-ticket package under lens both and the judge an item file numbered 1.1 with the ticket and the conventions (10.1-ac-5, D-07)', async () => {
   await withTmp((t) => {
     const f = fixture(t);
-    f.write({ 'final-reviewer': { samples: [301] }, judge: { samples: [401] } }, [
+    f.write({ 'final-reviewer': { samples: [301, 302] }, judge: { samples: [401] } }, [
       f.sample('final-reviewer', 301, { mode: 'history' }),
+      f.sample('final-reviewer', 302, { mode: 'history', apply: [{ path: 'big.txt', from: f.C3 }] }),
       f.sample('judge', 401, { severity: 'Must', kind: 'patch', known: [{ id: 'j', text: 'the judged finding says the gate is skipped', place: 'src.txt:1', truth: 'real' }] }),
     ], APPROVED);
     expect(f.plan('final-reviewer').status).toBe(0);
     expect(f.plan('judge').status).toBe(0);
     const final = readFileSync(`${t}/accord-bench/briefs/r3/final-reviewer-301-opus-high-1.md`, 'utf8');
     expect(final).toContain('Lens: both.');
+    // Past 1500 changed lines the final review is dispatched with lens integration (review.md step 7).
+    expect(readFileSync(`${t}/accord-bench/briefs/r3/final-reviewer-302-opus-high-1.md`, 'utf8')).toContain('Lens: integration.');
     expect(final).toContain(`${t}/accord-bench/files/r3/final-reviewer-301/package.md`);
     expect(readFileSync(`${t}/accord-bench/files/r3/final-reviewer-301/package.md`, 'utf8')).toContain(`args --base ${f.C0}`);
     const item = `${t}/accord-bench/files/r3/judge-401/item.md`;

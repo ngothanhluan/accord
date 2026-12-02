@@ -55,7 +55,7 @@ describe('round r3 quality not worse than the default (10.1-ac-8)', () => {
   it('risk:calculation the planner holds when its plan check finds no more Musts and its gate passes wherever the default passes', async () => {
     const { holdsQuality } = await score();
     const def = four((n) => ({ planMusts: 1, gate: n !== 2 }));
-    expect(holdsQuality('planner', four((n) => ({ planMusts: 1, gate: true })), def)).toMatchObject({ holds: true, common: [1, 2, 3, 4] });
+    expect(holdsQuality('planner', four(() => ({ planMusts: 1, gate: true })), def)).toMatchObject({ holds: true, common: [1, 2, 3, 4] });
     const worse = holdsQuality('planner', four((n) => ({ planMusts: n === 3 ? 2 : 1, gate: n !== 1 })), def);
     expect(worse.holds).toBe(false);
     expect(worse.why).toHaveLength(2);

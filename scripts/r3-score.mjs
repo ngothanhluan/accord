@@ -8,47 +8,100 @@ const FINDING = /^\s*\**\s*(Must|Should|Nice)\b\**\s*[—–-]\s*(.*)$/;
 const NUMBERED = /^\s*(\d+)\.\s*(.*)$/;
 const LENSES = ['intent', 'quality', 'security', 'integration', 'both', 'edge', 'ui'];
 const PLACE = /^`?([^\s`]+:\d+(?:-\d+)?)`?$/;
+const RISK = /\brisk:\s*(data-loss|security)\b/;
+const KEYS = { 'failing case': 'failing', reproduce: 'reproduce', 'rests on': 'restsOn' };
+const NOT_REPORTED = /^Not reported, nothing reaches them:\s*(\d+)?\s*$/;
 
-// The numbered findings of a critic or reviewer reply. A reviewer line is `<n>. <severity> — <lens> — <text> — <place>`,
-// followed by indented `failing case:`, `reproduce:` and `rests on:` lines.
+// The numbered findings of a critic or reviewer reply. A reviewer line is `<n>. <severity> — <lens> — <text> — <place>`, a critic
+// line `<n>. <severity> — <text>`; indented `failing case:`, `reproduce:` and `rests on:` lines follow. Nothing else of a reply is read.
 export function findingsOf(text) {
+  const all = String(text ?? '').split(/\r?\n/);
   const findings = [];
   let cur = null;
-  for (const raw of String(text ?? '').split(/\r?\n/)) {
+  let block = '';
+  const close = () => { if (cur) cur.risk = RISK.exec(block)?.[1] ?? ''; };
+  for (const raw of all) {
     const head = NUMBERED.exec(raw);
     const f = head ? FINDING.exec(head[2]) : null;
     if (f) {
+      close();
       const segments = f[2].split(/\s+—\s+/).map((s) => s.trim());
       const lens = segments.length > 1 && LENSES.includes(segments[0].toLowerCase()) ? segments.shift().toLowerCase() : '';
       const place = segments.length > 1 && PLACE.test(segments[segments.length - 1]) ? PLACE.exec(segments.pop())[1] : '';
       cur = { n: Number(head[1]), severity: f[1], lens, text: segments.join(' — '), place, failing: '', restsOn: '', reproduce: '', risk: '' };
+      block = f[2];
       findings.push(cur);
       continue;
     }
     const line = raw.trim();
     if (!cur) continue;
+    if (NOT_REPORTED.test(line) || /^\**No findings\b/.test(line)) { close(); cur = null; continue; }
     const key = /^(failing case|reproduce|rests on):\s*(.*)$/.exec(line);
-    if (key) cur[{ 'failing case': 'failing', reproduce: 'reproduce', 'rests on': 'restsOn' }[key[1]]] = key[2];
+    if (key) { cur[KEYS[key[1]]] = key[2]; block += '\n' + line; }
   }
-  const notReported = [...String(text ?? '').matchAll(/^Not reported, nothing reaches them:\s*(\d+)\s*$/gm)].map((m) => Number(m[1])).pop();
-  return { findings, none: false, notReported: notReported ?? null };
+  close();
+  const reported = all.map((l) => NOT_REPORTED.exec(l.trim())?.[1]).filter((x) => x !== undefined).pop();
+  const none = findings.length === 0 && all.some((l) => /^\**No findings\**\.?\s*$/.test(l.trim()));
+  return { findings, none, notReported: reported === undefined ? null : Number(reported) };
 }
 
-// A model judge answers with exactly one column-0 `verdict:` line, one `finding:` line and one `evidence:` line.
+// A model judge answers with exactly one column-0 `verdict:` line, one `finding:` line and one `evidence:` line; any other shape is null.
+function oneLine(text, key, re) {
+  const hits = String(text ?? '').split(/\r?\n/).filter((l) => l.startsWith(key + ':'));
+  return hits.length === 1 ? re.exec(hits[0]) : null;
+}
+const EVIDENCE = /^evidence:\s*(.*\S)\s*$/;
+
 export function modelVerdictOf(text) {
-  const lines = String(text ?? '').split(/\r?\n/);
-  const only = (re) => { const hits = lines.filter((l) => re.test(l)); return hits.length === 1 ? re.exec(hits[0]) : null; };
-  const verdict = only(/^verdict:\s*(found|not found|unclear)\s*$/);
-  const finding = only(/^finding:\s*(\d+|none)\s*$/);
-  const evidence = only(/^evidence:\s*(.*\S)\s*$/);
-  if (lines.filter((l) => /^verdict:/.test(l)).length !== 1 || !verdict || !finding || !evidence) return null;
+  const verdict = oneLine(text, 'verdict', /^verdict:\s*(found|not found|unclear)\s*$/);
+  const finding = oneLine(text, 'finding', /^finding:\s*(\d+|none)\s*$/);
+  const evidence = oneLine(text, 'evidence', EVIDENCE);
+  if (!verdict || !finding || !evidence) return null;
   return { verdict: verdict[1], finding: finding[1] === 'none' ? null : Number(finding[1]), evidence: evidence[1] };
 }
 
-// Three model-judge verdicts (strings or `modelVerdictOf` results); `found` only when at least two say found.
+// The labelling judge answers with one column-0 `label: true | false | unclear` line and one `evidence:` line.
+export function modelLabelOf(text) {
+  const label = oneLine(text, 'label', /^label:\s*(true|false|unclear)\s*$/);
+  const evidence = oneLine(text, 'evidence', EVIDENCE);
+  return label && evidence ? { label: label[1], evidence: evidence[1] } : null;
+}
+
+// The judge's `item <n>: <kind> — <verdict> — <why>` lines, each with the `evidence:` line that follows it.
+// A line with an unknown kind or verdict gives no item, and the evidence line after it belongs to nothing.
+const ITEM = /^[-*]?\s*item (\d+):\s*(\S+)\s*[—–-]\s*([a-z ]+?)\s*[—–-]\s*(.*)$/;
+export function judgeItemsOf(text) {
+  const items = [];
+  let cur = null;
+  for (const raw of String(text ?? '').split(/\r?\n/)) {
+    const line = raw.trim();
+    const m = ITEM.exec(line);
+    if (m) {
+      cur = ['bug', 'code', 'style', 'scope'].includes(m[2]) && ['holds', 'does not hold', 'unclear'].includes(m[3])
+        ? { n: Number(m[1]), kind: m[2], verdict: m[3], why: m[4].trim(), evidence: '' } : null;
+      if (cur) items.push(cur);
+      continue;
+    }
+    const ev = EVIDENCE.exec(line);
+    if (ev && cur && !cur.evidence) cur.evidence = ev[1];
+  }
+  return items;
+}
+
+// Musts and Shoulds, and how many of each have no `rests on:` line (D-16: the ground counted is that line). A Nice is never counted.
+export function restsOnCounts(findings) {
+  const of = (sev) => (findings ?? []).filter((f) => f.severity === sev);
+  const must = of('Must'), should = of('Should');
+  return { must: must.length, mustNoRestsOn: must.filter((f) => !f.restsOn).length, should: should.length, shouldNoRestsOn: should.filter((f) => !f.restsOn).length };
+}
+
+// ---- the model judge's three runs ----
+const asVerdict = (v) => (typeof v === 'string' ? { verdict: v, finding: null } : v);
+
+// Three model-judge verdicts (strings or `modelVerdictOf` results); `found` only when at least two say found. Fewer than three
+// parsed verdicts give null and the result is not counted. The finding is the one most `found` verdicts name, the lowest on a tie.
 export function majority(verdicts) {
-  const parsed = (verdicts ?? []).map((v) => (typeof v === 'string' ? { verdict: v, finding: null } : v))
-    .filter((v) => v && ['found', 'not found', 'unclear'].includes(v.verdict));
+  const parsed = (verdicts ?? []).map(asVerdict).filter((v) => v && ['found', 'not found', 'unclear'].includes(v.verdict));
   if (parsed.length < 3) return null;
   const found = parsed.filter((v) => v.verdict === 'found');
   if (found.length < 2) return { verdict: 'not found', finding: null };
@@ -59,34 +112,80 @@ export function majority(verdicts) {
   return { verdict: 'found', finding };
 }
 
+// The label two of three runs share, else `unclear`. Strings or `modelLabelOf` results; fewer than three parsed labels give `unclear`.
+export function majorityLabel(labels) {
+  const parsed = (labels ?? []).map((l) => (typeof l === 'string' ? l : l?.label)).filter((l) => ['true', 'false', 'unclear'].includes(l));
+  if (parsed.length < 3) return 'unclear';
+  return ['true', 'false'].find((l) => parsed.filter((p) => p === l).length >= 2) ?? 'unclear';
+}
+
 // ---- quality not worse than the default ----
 const MIN_COMMON = 4;
 const CHECKING = ['verifier', 'reviewer', 'final-reviewer', 'critic-approach', 'critic-plan'];
-const common = (arm, def) => def.filter((d) => arm.some((a) => a.n === d.n)).map((d) => ({ d, a: arm.find((a) => a.n === d.n) }));
+// Scout measures, as `scoreScout` returns them: a lower check or recall is worse, a higher falseClaims is worse.
+const SCOUT_DIRECTION = { check: 1, recall: 1, falseClaims: -1 };
+const passes = (x) => x === true || x === 1;
 
-// Compares an arm with the default on the samples both counted. `why` holds one line per sample that breaks the rule.
+// One rule per part; each returns the lines for a sample where the arm `a` is worse than the default `d`.
+const RULES = {
+  checking: (a, d) => {
+    const out = [];
+    const missed = (d.found ?? []).filter((id) => !(a.found ?? []).includes(id));
+    if (missed.length) out.push(`misses ${missed.join(', ')}, which the default finds`);
+    if ((a.falseMusts ?? 0) > (d.falseMusts ?? 0)) out.push(`raises ${a.falseMusts} false Musts against the default's ${d.falseMusts ?? 0}`);
+    return out;
+  },
+  planner: (a, d) => {
+    const out = [];
+    if ((a.planMusts ?? 0) > (d.planMusts ?? 0)) out.push(`its plan check finds ${a.planMusts} Musts against the default's ${d.planMusts ?? 0}`);
+    if (passes(d.gate) && !passes(a.gate)) out.push('gate plan fails where the default passes');
+    return out;
+  },
+  executor: (a, d) => {
+    const out = [];
+    if (passes(d.tests) && (!passes(a.tests) || a.finished === false)) out.push(a.finished === false ? 'did not finish where the default passes its task tests' : 'its task tests fail where the default passes');
+    if ((a.reviewMusts ?? 0) > (d.reviewMusts ?? 0)) out.push(`its review finds ${a.reviewMusts} Musts against the default's ${d.reviewMusts ?? 0}`);
+    return out;
+  },
+  scout: (a, d) => {
+    const out = [];
+    if (passes(d.scout?.check) && !passes(a.scout?.check)) out.push('accord scout check fails where the default passes');
+    for (const [key, sign] of Object.entries(SCOUT_DIRECTION)) {
+      const x = a.scout?.measures?.[key], y = d.scout?.measures?.[key];
+      if (typeof x === 'number' && typeof y === 'number' && sign * (x - y) < 0) out.push(`${key} is ${x} against the default's ${y}`);
+    }
+    return out;
+  },
+  // D-17: a real finding the default kept and the arm dropped. `dropsReal` is the ids the arm dropped; one the default also dropped does not count.
+  judge: (a, d) => {
+    const lost = (a.dropsReal ?? []).filter((id) => !(d.dropsReal ?? []).includes(id));
+    return lost.length ? [`drops ${lost.join(', ')}, a real finding the default kept`] : [];
+  },
+};
+
+// Compares an arm with the default on the samples both counted. A sample entry is { n, ...the fields its part uses }:
+// found, falseMusts (checking roles); planMusts, gate (planner); tests, finished, reviewMusts (executor); scout { check, measures };
+// dropsReal (judge). `why` holds one line per sample that breaks the rule; with fewer than 4 common samples `holds` is null.
 export function holdsQuality(part, armSamples, defaultSamples) {
-  const pairs = common(armSamples ?? [], defaultSamples ?? []);
+  const rule = RULES[CHECKING.includes(part) ? 'checking' : part];
+  if (!rule) throw new Error(`holdsQuality: no rule for part ${part}`);
+  const arm = armSamples ?? [];
+  const pairs = (defaultSamples ?? []).filter((d) => arm.some((a) => a.n === d.n)).map((d) => ({ d, a: arm.find((a) => a.n === d.n) }));
   const ns = pairs.map(({ d }) => d.n);
   if (pairs.length < MIN_COMMON) return { holds: null, why: [`only ${pairs.length} common samples (${ns.join(', ') || 'none'}), at least ${MIN_COMMON} needed`], common: ns };
-  const why = [];
-  if (CHECKING.includes(part)) {
-    for (const { d, a } of pairs) {
-      const missed = (d.found ?? []).filter((id) => !(a.found ?? []).includes(id));
-      if (missed.length) why.push(`sample ${d.n}: misses ${missed.join(', ')}, which the default finds`);
-      if ((a.falseMusts ?? 0) > (d.falseMusts ?? 0)) why.push(`sample ${d.n}: ${a.falseMusts} false Musts against the default's ${d.falseMusts ?? 0}`);
-    }
-  } else throw new Error(`holdsQuality: no rule for part ${part}`);
+  const why = pairs.flatMap(({ d, a }) => rule(a, d).map((line) => `sample ${d.n}: ${line}`));
   return { holds: why.length === 0, why, common: ns };
 }
 
 // ---- the D-06 pick ----
-// An arm record is { key, isDefault, conditional, holds, minutes, cost }. A conditional arm is never picked; the default always is eligible.
+// An arm record is { key, isDefault, conditional, holds, minutes, cost }: minutes the median wall-clock of its counted runs, cost the
+// mean weighted cost times the price. A conditional arm (D-15, D-20) is never picked; the default is always eligible, any other arm
+// only when its quality holds. Smallest median minutes rounded to 0.1 wins, then the lower cost, then the default.
 export function pickArm(arms) {
   const def = arms.find((a) => a.isDefault);
   if (!def) throw new Error('pickArm: no default arm');
-  const eligible = arms.filter((a) => !a.conditional && (a.isDefault || a.holds === true));
-  const mins = (a) => (a.minutes === null || a.minutes === undefined ? Infinity : round1(a.minutes));
+  const eligible = arms.filter((a) => !a.conditional && (a.isDefault || (a.holds === true && typeof a.minutes === 'number')));
+  const mins = (a) => (typeof a.minutes === 'number' ? round1(a.minutes) : Infinity);
   const order = (a, b) => mins(a) - mins(b) || a.cost - b.cost || (b.isDefault ? 1 : 0) - (a.isDefault ? 1 : 0);
   const best = [...eligible].sort(order)[0];
   const stays = best === def;

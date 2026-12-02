@@ -11,6 +11,7 @@ import { currentBranch, UsageError } from '../load/fs.js';
 import { resolveRepo, samePath } from '../load/repos.js';
 import { scriptDigest, scriptRefusal } from '../load/script-trust.js';
 import { sliceHomeOf } from '../load/slice-size.js';
+import { sliceOfBranch } from '../load/slices.js';
 import type { CommandContext } from '../run.js';
 import { requireTicket, taskNumber } from './lane-args.js';
 import { norm } from './leftover.js';
@@ -134,16 +135,50 @@ export function repoWorkRoot(root: string, snapshot: RepoSnapshot, id: string, n
   return slash(entry.path);
 }
 
-/** The refusal of a command run outside the ticket's own checkout, naming the checkout that holds the ticket branch, or how to open one. */
-function wrongCheckout(what: string, id: string, ticketBranch: string, list: PrunableEntry[]): string {
-  const holder = list.find((w) => w.branch === ticketBranch && w.prunable === undefined);
+/**
+ * Issue #455: the ticket's own checkout is on its claim branch or on one of its slice branches `slice/<id>/<n>` (slices.md: slice 1 is built on the claim branch, slice n on `slice/<id>/<n>`, which
+ * `accord worktree slice` switches the checkout to). A slice branch of another ticket is not this ticket's checkout.
+ */
+const ownCheckout = (branch: string | undefined, id: string, ticketBranch: string): branch is string =>
+  branch !== undefined && (branch === ticketBranch || sliceOfBranch(branch)?.id === id);
+
+/**
+ * PR #460 review: in a sliced plan, the slice of this repository that holds task `n` and the branch it is built on (`sliceHomeOf`: the claim branch for the first slice, `slice/<id>/<k>` after). Undefined for an
+ * unsliced plan, a task no slice holds, and a slice of another repository (its tasks are refused or routed before this is asked).
+ */
+function taskSlice(snapshot: RepoSnapshot, id: string, n: number, ticketBranch: string): { n: number; branch: string } | undefined {
+  const held = workOf(snapshot, id)?.plan?.slices?.find((s) => s.tasks.includes(n));
+  if (held === undefined || held.repo !== undefined) return undefined;
+  const home = sliceHomeOf(snapshot, id, held.n, ticketBranch);
+  return home === undefined || home.repo !== undefined ? undefined : { n: held.n, branch: home.branch };
+}
+
+/**
+ * PR #460 review: a task of a sliced plan is built, briefed and merged only on its own slice's branch, so slice 1's pull request never carries a task of slice 2 and the reverse; the refusal names the slice and how
+ * to switch to it. undefined when the checkout's branch `here` is that slice's, or the plan gives the task no slice of this repository.
+ */
+function wrongSlice(what: string, snapshot: RepoSnapshot, id: string, n: number, here: string, ticketBranch: string, nothing: string): string | undefined {
+  const own = taskSlice(snapshot, id, n, ticketBranch);
+  if (own === undefined || own.branch === here) return undefined;
+  return `${what}: task ${n} is in slice ${own.n} of ${id}, built on ${own.branch}, and this checkout is on ${here} - switch to it with accord worktree slice ${id} ${own.n}; ${nothing}`;
+}
+
+/**
+ * The refusal of a command run outside the ticket's own checkout, naming the checkout that holds the branch of task `n`'s own slice (PR #460 review), else the ticket branch, else one of its slice branches, or how
+ * to open one.
+ */
+function wrongCheckout(what: string, id: string, ticketBranch: string, list: PrunableEntry[], task?: { snapshot: RepoSnapshot; n: number }): string {
+  const live = list.filter((w) => w.prunable === undefined);
+  const home = task === undefined ? undefined : taskSlice(task.snapshot, id, task.n, ticketBranch)?.branch;
+  const holder =
+    (home === undefined ? undefined : live.find((w) => w.branch === home)) ?? live.find((w) => w.branch === ticketBranch) ?? live.find((w) => ownCheckout(w.branch, id, ticketBranch));
   return holder === undefined
     ? `${what} runs in ${id}'s own checkout, on ${ticketBranch}, and no worktree holds that branch - open it with accord worktree open ${id}; nothing was changed`
     : `${what} runs in ${id}'s own checkout: run it in ${slash(holder.path)}; nothing was changed`;
 }
 
 /**
- * Review round 1 finding 8: `workRootOf` for `accord brief`, which never names a folder that is not a checkout of the ticket branch or of task n's own branch. When the
+ * Review round 1 finding 8: `workRootOf` for `accord brief`, which never names a folder that is not a checkout of the ticket branch, of one of its slice branches (#455) or of task n's own branch. When the
  * folder would be `root` (no task worktree) and `root` is on neither, a UsageError names the ticket's checkout, as the task commands' refusal does, before the brief writes
  * anything. A ticket whose branch exists neither locally nor on origin (never claimed) has no branch to compare with and passes. Undefined for a ticket claimed before 0.6.0, unchecked.
  */
@@ -152,12 +187,17 @@ export function briefWorkRoot(root: string, claimed: RepoSnapshot, id: string, n
   if (dir === undefined || norm(dir) !== norm(slash(root))) return dir;
   const ticketBranch = branchOf(claimed, id);
   const here = currentBranch(root);
-  if (here === ticketBranch || here === taskBranch(id, n)) return dir;
+  if (here === taskBranch(id, n)) return dir;
+  if (ownCheckout(here, id, ticketBranch)) {
+    const other = wrongSlice(`accord brief ${id} ${n}`, claimed, id, n, here, ticketBranch, 'nothing was changed');
+    if (other !== undefined) throw new UsageError(other);
+    return dir;
+  }
   const list = listWorktrees(root);
   // round 2 finding 7: a ticket branch that only origin holds exists too (the claim pushed it; the local branch or worktree was removed)
   const exists = list.some((w) => w.branch === ticketBranch) || ['refs/heads/', 'refs/remotes/origin/'].some((p) => gitOk(root, ['rev-parse', '--verify', '-q', p + ticketBranch]));
   if (!exists) return dir;
-  throw new UsageError(wrongCheckout(`accord brief ${id} ${n}`, id, ticketBranch, list));
+  throw new UsageError(wrongCheckout(`accord brief ${id} ${n}`, id, ticketBranch, list, { snapshot: claimed, n }));
 }
 
 /**
@@ -166,7 +206,7 @@ export function briefWorkRoot(root: string, claimed: RepoSnapshot, id: string, n
  */
 export function fixWorkRoot(root: string, claimed: RepoSnapshot, id: string): string {
   const ticketBranch = branchOf(claimed, id);
-  if (currentBranch(root) === ticketBranch) return slash(root);
+  if (ownCheckout(currentBranch(root), id, ticketBranch)) return slash(root);
   const list = listWorktrees(root);
   const exists = list.some((w) => w.branch === ticketBranch) || ['refs/heads/', 'refs/remotes/origin/'].some((p) => gitOk(root, ['rev-parse', '--verify', '-q', p + ticketBranch]));
   if (!exists) return slash(root);
@@ -187,16 +227,22 @@ function refuseOtherRepoTask(ctx: CommandContext, id: string, n: number, verb: '
   throw new UsageError(`task ${n} is in repository ${repo}: it is built in ${repo}' ${where}, one task at a time; ${NOTHING_DONE[verb]}`);
 }
 
-/** The checks every task command makes: the id and task number, and that it runs in the ticket's own checkout (exit 2 naming the one to run it in). */
-function inTicketCheckout(ctx: CommandContext, id: string, task: string, verb: 'open' | 'merge' | 'clean'): { n: number; ticketBranch: string; list: PrunableEntry[] } {
+/**
+ * The checks every task command makes: the id and task number, and that it runs in the ticket's own checkout (exit 2 naming the one to run it in). `home` is the branch that checkout is on, the claim branch or the
+ * ticket's slice branch (#455): a task worktree is cut from it and merged back into it, so a task of slice n never lands on slice 1's pull request.
+ */
+function inTicketCheckout(ctx: CommandContext, id: string, task: string, verb: 'open' | 'merge' | 'clean'): { n: number; home: string; list: PrunableEntry[] } {
   const n = taskNumber(task);
   if (!ID.test(id)) throw new UsageError('not a valid ticket id: ' + id);
   requireTicket(ctx.snapshot, id);
   refuseOtherRepoTask(ctx, id, n, verb);
   const ticketBranch = branchOf(ctx.snapshot, id);
   const list = listWorktrees(ctx.root);
-  if (currentBranch(ctx.root) !== ticketBranch) throw new UsageError(wrongCheckout(`accord worktree task ${verb}`, id, ticketBranch, list));
-  return { n, ticketBranch, list };
+  const here = currentBranch(ctx.root);
+  if (!ownCheckout(here, id, ticketBranch)) throw new UsageError(wrongCheckout(`accord worktree task ${verb}`, id, ticketBranch, list, { snapshot: ctx.snapshot, n }));
+  const other = wrongSlice(`accord worktree task ${verb}`, ctx.snapshot, id, n, here, ticketBranch, NOTHING_DONE[verb]);
+  if (other !== undefined) throw new UsageError(other);
+  return { n, home: here, list };
 }
 
 /** Tracked files changed in `dir` (untracked files are git's own concern: a rebase and a removal refuse to lose them). */
@@ -284,7 +330,7 @@ export function taskOpen(ctx: CommandContext, id: string, task: string): number 
  * enforced between the tasks of a wave (the permission-fallback Ruling): a task stopped after committing is merged after the ones recorded.
  */
 export function taskMerge(ctx: CommandContext, id: string, task: string): number {
-  const { n, ticketBranch, list } = inTicketCheckout(ctx, id, task, 'merge');
+  const { n, home, list } = inTicketCheckout(ctx, id, task, 'merge');
   const found = atTask(list, id, n);
   if (found === undefined) throw new UsageError(`task ${n} of ${id} has no worktree - open it with accord worktree task open ${id} ${n}; nothing was merged`);
   // findings 2, 4, 9: a fast-forward to the task branch would leave the folder's own commits out and still say merged
@@ -318,11 +364,11 @@ export function taskMerge(ctx: CommandContext, id: string, task: string): number
     }
   };
   // a stopped rebase whose paths are resolved and added continues; core.editor=true keeps each message as it is, with no editor (RESEARCH A4)
-  let code = step(stopped ? ['-c', 'core.editor=true', 'rebase', '--continue'] : ['rebase', ticketBranch]);
+  let code = step(stopped ? ['-c', 'core.editor=true', 'rebase', '--continue'] : ['rebase', home]);
   if (code !== undefined) return code;
   // the ticket branch moved on while the rebase waited (another task merged): rebase onto its tip again, so the fast-forward below can be made
   if (stopped && !gitOk(ctx.root, ['merge-base', '--is-ancestor', 'HEAD', taskBranch(id, n)])) {
-    code = step(['rebase', ticketBranch]);
+    code = step(['rebase', home]);
     if (code !== undefined) return code;
   }
   git(ctx.root, ['merge', '--ff-only', '-q', taskBranch(id, n)]);

@@ -20,13 +20,29 @@ const SECTIONS = ['Intent', 'Vetoes', 'Decisions', 'Corrections'];
  * Phase 10 D-13, 10-ac-2r: the file of the accord skill folder to read for ticket `id`, from core's fixed map (`stageFile`) and the facts of the ticket that move it: an `## Approach` that holds content at stage `intent`, the plan or review
  * stage turned off for the ticket's lane. The result never comes from repository text; `accord anchor` prints it as `Stage file:` and the session-resume hook names the same file. undefined for an id that is no lane ticket in the snapshot and
  * for a stage with no skill file. It reads no claim pin: the files it names are the ones the routing text it replaced named, for a ticket of any `ruleset:`.
+ * Issue #454: `slice` is the slice the checkout works (the host's `currentSlice`, as `anchorText` takes it); while the whole ticket is at build the file is that slice's own `stage` (the host reads it with
+ * `sliceStage` and the git facts it needs): review.md once its tasks are done, verify.md once its review is closed. Without a slice stage the file is the whole ticket's, as before.
  */
-export function stageFileOf(snapshot: RepoSnapshot, id: string): string | undefined {
+export function stageFileOf(snapshot: RepoSnapshot, id: string, slice?: AnchorSlice): string | undefined {
   if (!Object.hasOwn(snapshot.tickets, id)) return undefined;
   const ticket = snapshot.tickets[id];
   const progress = progressOf(snapshot, ticket);
-  return progress === undefined ? undefined : stageFile(ticket.frontmatter?.lane, progress.stage, stageFileFacts(snapshot, ticket));
+  return progress === undefined ? undefined : stageFile(ticket.frontmatter?.lane, fileStage(progress.stage, slice), stageFileFacts(snapshot, ticket));
 }
+
+/**
+ * The slice the checkout works, for the anchor: its number, the plan's last slice number and its task numbers. `stage` is the slice's own stage (`sliceStage`), which the host gives only for a plan whose slices are
+ * all in this repository, the plans `accord worktree sync` judges by slice too, so the anchor and sync never disagree.
+ */
+export interface AnchorSlice {
+  n: number;
+  of: number;
+  tasks: readonly number[];
+  stage?: 'build' | 'review' | 'verify';
+}
+
+/** Issue #454: the stage whose file is named: the slice's own while the whole ticket is at build, else the whole ticket's. */
+const fileStage = (stage: string, slice: AnchorSlice | undefined): string => (stage === 'build' && slice?.stage !== undefined ? slice.stage : stage);
 
 const stageFileFacts = (snapshot: RepoSnapshot, ticket: RepoSnapshot['tickets'][string]) => ({
   approach: sectionLines(ticket.sections, 'Approach').length > 0,
@@ -77,7 +93,7 @@ export function anchorText(
   id: string,
   header: readonly string[] = [],
   product?: { conventions: ProductRead },
-  slice?: { n: number; of: number; tasks: readonly number[] },
+  slice?: AnchorSlice,
 ): string | undefined {
   if (!Object.hasOwn(snapshot.tickets, id)) return undefined;
   const ticket = snapshot.tickets[id];
@@ -111,7 +127,8 @@ export function anchorText(
   else if (lane === 'R') out.push('Lane: R', stage(`Stage: ${progress.stage}, next: ${laneRNext(progress.stage as LaneRStage)}`));
   else out.push(stage(`Stage: ${where}`));
   // Phase 10 D-13, 10-ac-2r: the file to read for this stage, right after the Stage line; a stage with no skill file prints nothing.
-  const file = stageFile(lane, progress.stage, stageFileFacts(snapshot, ticket));
+  // Issue #454: on a slice whose tasks are done, the file of that slice's own stage (stageFileOf, which the session-resume hook prints too)
+  const file = stageFile(lane, fileStage(progress.stage, slice), stageFileFacts(snapshot, ticket));
   if (file !== undefined) out.push(`Stage file: ${file}`);
   out.push(...warnings.filter((w) => w.kind !== 'not-committed').map((w) => w.text));
   if (progress.base !== undefined) out.push(`Review base: ${progress.base}`);

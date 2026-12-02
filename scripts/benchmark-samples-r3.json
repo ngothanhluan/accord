@@ -1,0 +1,329 @@
+{
+  "round": "r3",
+  "samples": [
+    {
+      "n": 1,
+      "part": "scout",
+      "ticket": "ST-LN-21",
+      "signals": {
+        "sensitive": [],
+        "expected": 5,
+        "areas": [
+          ".claude/accord-panel/plugin/hooks",
+          "packages/core/panel",
+          "packages/core/src/generated"
+        ],
+        "large": false,
+        "epic": false,
+        "risk": [],
+        "fires": false,
+        "firesWithoutRisk": false
+      },
+      "base": "382a1251b477710ddc6bab1c98c6f3c7eeee157e",
+      "mode": "snapshot",
+      "remove": [],
+      "apply": [
+        {
+          "path": "accord/tickets/ST-LN-21.md",
+          "from": "385361f43127e6110c285effba93fa6bd6700883"
+        }
+      ],
+      "known": [],
+      "merge": "23bc3009174b6cc503d14c342a6865a5d34e9137"
+    },
+    {
+      "n": 2,
+      "part": "scout",
+      "ticket": "BUG-LN-27",
+      "signals": {
+        "sensitive": [
+          {
+            "path": "packages/cli/src/run.ts",
+            "entry": "packages/cli/src/run.ts",
+            "area": "interface"
+          }
+        ],
+        "expected": 5,
+        "areas": [
+          "packages/cli/src",
+          "packages/cli/src/commands",
+          "packages/cli/src/load"
+        ],
+        "large": false,
+        "epic": false,
+        "risk": [
+          "complex-branching"
+        ],
+        "fires": true,
+        "firesWithoutRisk": true
+      },
+      "base": "056cf2f0d67318b4dc760f0a0e78be8e3f0b3ba6",
+      "mode": "snapshot",
+      "remove": [],
+      "apply": [
+        {
+          "path": "accord/tickets/BUG-LN-27.md",
+          "from": "800e826900e749e94f17933c4f8617de3e0384c0"
+        }
+      ],
+      "known": [],
+      "merge": "9660fa57ef52533b00950782f351671499bdb653"
+    },
+    {
+      "n": 3,
+      "part": "scout",
+      "ticket": "BUG-LN-3",
+      "signals": {
+        "sensitive": [],
+        "expected": 2,
+        "areas": [
+          ".github/workflows",
+          "packages/core/src/scaffold"
+        ],
+        "large": false,
+        "epic": false,
+        "risk": [
+          "parsing"
+        ],
+        "fires": true,
+        "firesWithoutRisk": false
+      },
+      "base": "6cd75c8f8972cfbfc82a35a643eb7621309fd70a",
+      "mode": "snapshot",
+      "remove": [],
+      "apply": [
+        {
+          "path": "accord/tickets/BUG-LN-3.md",
+          "from": "3a7bdb8a77b0ea067b3a2ab925d1dd9f6d49a4d7"
+        }
+      ],
+      "known": [],
+      "merge": "3ad89980147571549e400a56275d65a1bd707d45"
+    },
+    {
+      "n": 4,
+      "part": "scout",
+      "ticket": "ST-LN-20",
+      "signals": {
+        "sensitive": [],
+        "expected": 2,
+        "areas": [
+          "packages/cli/src",
+          "packages/cli/src/commands"
+        ],
+        "large": false,
+        "epic": false,
+        "risk": [
+          "complex-branching",
+          "data-loss"
+        ],
+        "fires": true,
+        "firesWithoutRisk": false
+      },
+      "base": "d102e1632e4b1a9eb720c6b06c06e6a42f0f5026",
+      "mode": "snapshot",
+      "remove": [],
+      "apply": [
+        {
+          "path": "accord/tickets/ST-LN-20.md",
+          "from": "1dedbfda951f06e7e542cb0af3c1bd8126174f33"
+        }
+      ],
+      "known": [],
+      "merge": "dfb18b47769ca9e309818ee7a09efd95d0b7b3fe"
+    },
+    {
+      "n": 5,
+      "part": "scout",
+      "ticket": "ST-LN-55",
+      "signals": {
+        "sensitive": [
+          {
+            "path": "packages/cli/src/commands/worktree.ts",
+            "entry": "packages/cli/src/commands/worktree.ts",
+            "area": "data-deletion"
+          },
+          {
+            "path": "packages/core/schemas/config.schema.json",
+            "entry": "packages/core/schemas/",
+            "area": "interface"
+          }
+        ],
+        "expected": 15,
+        "areas": [
+          ".claude",
+          ".claude/skills/accord",
+          ".claude/skills/accord-debug",
+          ".claude/skills/accord-verify",
+          "packages/cli/src/commands",
+          "packages/core/schemas",
+          "packages/core/skills/accord",
+          "packages/core/skills/shared",
+          "packages/core/src/model",
+          "packages/core/src/scaffold"
+        ],
+        "large": true,
+        "epic": false,
+        "risk": [
+          "complex-branching",
+          "concurrency",
+          "data-loss",
+          "parsing",
+          "regression"
+        ],
+        "fires": true,
+        "firesWithoutRisk": true
+      },
+      "base": "95decec32dade8eb2e7e25a3b905e8269d433136",
+      "mode": "snapshot",
+      "remove": [],
+      "apply": [],
+      "known": [],
+      "merge": "a5359e767b48548de7003c1942de9cbe0b5ad98c"
+    },
+    {
+      "n": 6,
+      "part": "scout",
+      "ticket": "ST-LN-17",
+      "signals": {
+        "sensitive": [
+          {
+            "path": "packages/cli/src/run.ts",
+            "entry": "packages/cli/src/run.ts",
+            "area": "interface"
+          },
+          {
+            "path": "packages/core/src/index.ts",
+            "entry": "packages/core/src/index.ts",
+            "area": "interface"
+          }
+        ],
+        "expected": 22,
+        "areas": [
+          ".",
+          "packages/cli/src",
+          "packages/cli/src/commands",
+          "packages/cli/src/load",
+          "packages/core/skills/accord",
+          "packages/core/skills/plan",
+          "packages/core/skills/review",
+          "packages/core/src",
+          "packages/core/src/gate",
+          "packages/core/src/load",
+          "packages/core/src/model",
+          "packages/core/src/round",
+          "packages/core/src/scaffold",
+          "packages/core/src/status",
+          "scripts"
+        ],
+        "large": true,
+        "epic": false,
+        "risk": [
+          "calculation",
+          "complex-branching",
+          "parsing",
+          "regression",
+          "security"
+        ],
+        "fires": true,
+        "firesWithoutRisk": true
+      },
+      "base": "1454153d6f90473d5ed74e0fa6edc85fe33e3f5b",
+      "mode": "snapshot",
+      "remove": [],
+      "apply": [],
+      "known": [],
+      "merge": "c8c89c9e3f77ccbaa80164271de6c9b6ae03cc28"
+    },
+    {
+      "n": 7,
+      "part": "scout",
+      "ticket": "ST-LN-7",
+      "signals": {
+        "sensitive": [],
+        "expected": 17,
+        "areas": [
+          ".",
+          ".claude/skills/accord",
+          "accord",
+          "packages/cli",
+          "packages/cli/src",
+          "packages/cli/src/commands",
+          "packages/cli/src/load",
+          "packages/core/schemas",
+          "packages/core/skills/accord",
+          "packages/core/src/generated",
+          "packages/core/src/model"
+        ],
+        "large": true,
+        "epic": false,
+        "risk": [
+          "complex-branching",
+          "concurrency",
+          "data-loss",
+          "parsing",
+          "regression",
+          "security"
+        ],
+        "fires": true,
+        "firesWithoutRisk": true
+      },
+      "base": "2604afad1ed03be907fdc27ee442abfd8cbcdc05",
+      "mode": "snapshot",
+      "remove": [],
+      "apply": [
+        {
+          "path": "accord/tickets/ST-LN-7.md",
+          "from": "8a67291ea2a2581c4c75d7b35fc250140a08d9a3"
+        }
+      ],
+      "known": [],
+      "merge": "2c552020a4176e2e4883560d4a1b4ff301cd88cd"
+    },
+    {
+      "n": 8,
+      "part": "scout",
+      "ticket": "ST-LN-19",
+      "signals": {
+        "sensitive": [],
+        "expected": 14,
+        "areas": [
+          ".claude/skills/accord-approach",
+          ".claude/skills/accord-intent",
+          "docs",
+          "docs/specs",
+          "packages/cli/src",
+          "packages/cli/src/commands",
+          "packages/cli/src/render",
+          "packages/core/skills/approach",
+          "packages/core/skills/intent",
+          "packages/core/src",
+          "packages/core/src/generated",
+          "packages/core/src/load",
+          "packages/core/src/status"
+        ],
+        "large": true,
+        "epic": false,
+        "risk": [
+          "complex-branching",
+          "data-loss",
+          "parsing",
+          "security"
+        ],
+        "fires": true,
+        "firesWithoutRisk": true
+      },
+      "base": "6eff52b03daf2dcef4c4901297357554335ffdbe",
+      "mode": "snapshot",
+      "remove": [],
+      "apply": [
+        {
+          "path": "accord/tickets/ST-LN-19.md",
+          "from": "48665d50ccf38ddae200c5c6dd476335389ff3d0"
+        }
+      ],
+      "known": [],
+      "merge": "43379d2ada166a709e869a0afaa887f0d2411587"
+    }
+  ]
+}

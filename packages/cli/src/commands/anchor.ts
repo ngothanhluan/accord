@@ -3,11 +3,12 @@
 // the active ticket is the current branch named by a template in force (t/{id} or config `branch`); on any other branch there is nothing to anchor.
 // Phase 8.5 D-16, D-25: outside Claude Code this command is also the main session's channel for the ruleset, which Claude Code's session hooks print themselves: it comes first, built by the shared
 // core assembly with the hooks' exact text, and only here, never in `anchorOf`, so the session-resume hook, which already prints it, never prints it twice.
-import { anchorText, commitRuleLine, commitRuleOf, DEFAULT_BRANCH_TEMPLATE, firstMainSlice, productBlocks, sliceInWork, workOf } from '@accord-dev/accord-core';
-import type { RepoSnapshot } from '@accord-dev/accord-core';
+import { anchorText, commitRuleLine, commitRuleOf, DEFAULT_BRANCH_TEMPLATE, firstMainSlice, productBlocks, sliceInWork, stageFileOf, workOf } from '@accord-dev/accord-core';
+import type { AnchorSlice, RepoSnapshot } from '@accord-dev/accord-core';
 import { currentBranch, gitVerifySince, ticketOfBranch, withDefaultRef } from '../load/fs.js';
 import { cliRuleset, readProductText } from '../load/product.js';
 import { shown } from '../load/script-trust.js';
+import { withSliceRounds } from '../load/slice-rounds.js';
 import { sliceStart } from '../load/slice-size.js';
 import type { Find } from '../load/slice-size.js';
 import { sliceOfBranch } from '../load/slices.js';
@@ -41,7 +42,7 @@ function commitRuleHeader(ctx: CommandContext): string[] {
  * (`sliceInWork`, Ruling R11), so the ticks alone say which slice is finished. `repo` names the repository of the slice in work when it is another one; `tasks` are the task numbers the plan gives that slice, absent when the plan has
  * no slice with that number. A ticket whose plan has no `## Slice` section, a branch of another ticket and a checkout git cannot name give undefined, and no git runs for a plan without slices.
  */
-export function currentSlice(ctx: CommandContext, id: string): { n: number; of: number; tasks?: number[]; repo?: string } | undefined {
+export function currentSlice(ctx: CommandContext, id: string): { n: number; of: number; tasks?: number[]; repo?: string; claim: boolean } | undefined {
   const slices = workOf(ctx.snapshot, id)?.plan?.slices;
   if (slices === undefined || slices.length === 0) return undefined;
   try {
@@ -51,7 +52,9 @@ export function currentSlice(ctx: CommandContext, id: string): { n: number; of: 
     const verified = ctx.snapshot.tickets[id].frontmatter?.verified ?? [];
     const n = sliceInWork(slices, own, verified);
     const found = slices.find((s) => s.n === n);
-    return { n, of: Math.max(...slices.map((x) => x.n)), ...(found === undefined ? {} : { tasks: found.tasks }), ...(found?.repo === undefined ? {} : { repo: found.repo }) };
+    // Issue #454: the claim branch's slice of a plan with no slice in another repository, whose review.md holds no round of another slice
+    const claim = slices.every((s) => s.repo === undefined) && n === firstMainSlice(slices);
+    return { n, of: Math.max(...slices.map((x) => x.n)), ...(found === undefined ? {} : { tasks: found.tasks }), ...(found?.repo === undefined ? {} : { repo: found.repo }), claim };
   } catch {
     return undefined;
   }
@@ -83,14 +86,37 @@ function sliceLine(ctx: CommandContext, id: string, slice: { n: number; of: numb
 export const anchorOf = (ctx: CommandContext, id: string, find: Find = {}): string | undefined => {
   const lane = ctx.snapshot.tickets[id]?.frontmatter?.lane;
   const slice = currentSlice(ctx, id);
+  const view = sliceView(ctx, id, slice, { ...epicSnapshot(ctx, id), ...gitVerifySince(ctx.root, ctx.snapshot, id) });
   return anchorText(
-    { ...epicSnapshot(ctx, id), ...gitVerifySince(ctx.root, ctx.snapshot, id) },
+    view.snapshot,
     id,
     [...sliceLine(ctx, id, slice, find), ...stagesOffLines(ctx.snapshot.config, lane), ...commitRuleHeader(ctx)],
     lane === 'S' ? { conventions: readProductText(ctx.root, { from: 'working' }) } : undefined,
-    slice?.tasks === undefined ? undefined : { n: slice.n, of: slice.of, tasks: slice.tasks },
+    view.slice,
   );
 };
+
+/**
+ * Issue #454: the slice the anchor routes by (`currentSlice`'s, when the plan gives it tasks) and the snapshot its stage is read from. For a slice other than the claim branch's whose tasks are all done, the snapshot
+ * carries the `sliceRounds` fact (`withSliceRounds`: no search for another clone, nothing written), so the rounds review.md holds of earlier slices are never taken for its own; any other case reads no git for it.
+ */
+function sliceView(ctx: CommandContext, id: string, slice: ReturnType<typeof currentSlice>, snapshot: RepoSnapshot): { slice: AnchorSlice | undefined; snapshot: RepoSnapshot } {
+  if (slice?.tasks === undefined) return { slice: undefined, snapshot };
+  const at: AnchorSlice = { n: slice.n, of: slice.of, tasks: slice.tasks, ...(slice.claim ? { claim: true } : {}) };
+  const done = workOf(snapshot, id)?.ledger?.done ?? {};
+  if (slice.claim || slice.tasks.some((n) => !Object.hasOwn(done, String(n)))) return { slice: at, snapshot };
+  try {
+    return { slice: at, snapshot: withSliceRounds(ctx.root, snapshot, id, slice.n) };
+  } catch {
+    return { slice: at, snapshot };
+  }
+}
+
+/** Issue #454: the file the session-resume hooks name after the anchor, the one its `Stage file:` line prints (core's `stageFileOf`, with the slice the checkout works). */
+export function stageFileFor(ctx: CommandContext, id: string): string | undefined {
+  const view = sliceView(ctx, id, currentSlice(ctx, id), ctx.snapshot);
+  return stageFileOf(view.snapshot, id, view.slice);
+}
 
 /**
  * ST-LN-28 D-13: the snapshot the anchor is built from. A story with `parent:` reads its epic from the default branch (a Decision added to the epic after the story branched

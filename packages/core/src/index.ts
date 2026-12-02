@@ -224,6 +224,7 @@ export type { InlineComment, PrRef, PrView, WaitGate, WaitVerdict } from './pr/w
 export { accordJobOf, ciVerdict, requiredLine, usableBranch, workflowNameOf } from './pr/ci.js';
 export type { CiOptions, CiRun, CiVerdict, Read, RequiredReads } from './pr/ci.js';
 export { anchorText, stageFileOf } from './status/anchor.js';
+export type { AnchorSlice } from './status/anchor.js';
 export { EPIC_LESSONS, EPIC_ROLES, epicBlock } from './status/epic.js';
 export { ticketDetail, ticketWarnings } from './status/show.js';
 export { approvalShort, approvalView } from './status/approval.js';
@@ -248,7 +249,7 @@ export type { SimilarFact, SimilarTicket } from './tickets/similar.js';
 export type { Dashboard, DashboardSection, DashboardSummary, EpicRow } from './status/dashboard.js';
 export type { Stage } from './status/stage.js';
 // Phase 08.8.1 D-02: true when the BUG-LN-2 hold keeps a gated plan at plan; display only, the stage rule is unchanged.
-export { isDone, planChanged, progressOf } from './status/stage.js';
+export { isDone, planChanged, progressOf, sliceStage } from './status/stage.js';
 export type { StatusRow } from './status/rows.js';
 export { renderText } from './lint/render.js';
 export { validate, schemaIds } from './validate/index.js';

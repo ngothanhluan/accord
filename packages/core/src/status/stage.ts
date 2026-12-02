@@ -156,6 +156,32 @@ export function progressOf(snapshot: RepoSnapshot, ticket: Ticket): Progress | u
   return { stage: ticksBound(ticket) ? 'done' : 'verify', ...counts };
 }
 
+/**
+ * Issue #454: where the slice in work of a sliced lane M ticket stands while the whole ticket is still at build (a task of a later slice is open): `build` while a task of the slice is open, then `review` until
+ * review.md is closed with a verdict for the slice, then `verify`, read as `progressOf` reads the whole ticket (a verdict of VERDICTS and no open cycle in a versioned record; review turned off for the lane goes
+ * from the last task to verify). `claim` says the slice is the one the claim branch holds in a plan with no slice in another repository, so every round of review.md on that branch is the slice's own. For a
+ * later slice, review.md starts with the rounds of the slices before it: a record with no round is not reviewed yet, and otherwise the host's `sliceRounds` fact must show a round of the slice's own, after its
+ * start; with no such fact (git could not say, or the host did not read it) the answer is undefined and the caller keeps the whole ticket's stage. No gate reads it: `accord anchor` names the stage file from
+ * it, and `accord worktree sync` runs on the claim branch once it says verify.
+ */
+export function sliceStage(snapshot: RepoSnapshot, id: string, slice: { tasks: readonly number[]; claim?: boolean }): 'build' | 'review' | 'verify' | undefined {
+  if (!Object.hasOwn(snapshot.tickets, id) || slice.tasks.length === 0) return undefined;
+  const work = workOf(snapshot, id);
+  const done = work?.ledger?.done ?? {};
+  if (slice.tasks.some((n) => !Object.hasOwn(done, String(n)))) return 'build';
+  if (stageOff(snapshot, id, 'review')) return 'verify';
+  const rec = work?.rounds;
+  if (slice.claim !== true) {
+    const total = rec === undefined ? 0 : rec.cycles.reduce((k, c) => k + c.rounds.length, 0);
+    if (total === 0) return 'review';
+    const fact = Object.hasOwn(snapshot.sliceRounds ?? {}, id) ? snapshot.sliceRounds![id] : undefined;
+    if (fact === undefined || 'error' in fact) return undefined;
+    if (total - fact.before <= 0) return 'review';
+  }
+  const midCycle = rec?.versioned === true && rec.cycles.length > 0 && cycleOpen(rec.cycles[rec.cycles.length - 1]);
+  return VERDICTS.includes(work?.review?.verdict ?? '') && !midCycle ? 'verify' : 'review';
+}
+
 /** A dependency is satisfied when its records say done; a ticket without lane counts when its ticks are bound. */
 export function isDone(snapshot: RepoSnapshot, id: string): boolean {
   if (!Object.hasOwn(snapshot.tickets, id)) return false;

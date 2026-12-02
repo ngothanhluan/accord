@@ -2,7 +2,7 @@
 // Nothing here fails a session over the anchor: a git problem is one stderr line and the session line.
 import { readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
-import { checkFixDispatch, DEFAULT_BRANCH_TEMPLATE, debugOpen, EPIC_ROLES, epicBlock, EXECUTOR_AGENTS, loadSnapshot, sessionLine, skillDirs, stageFileOf, statusRows, subagentContext, UI_EXECUTOR } from '@accord-dev/accord-core';
+import { checkFixDispatch, DEFAULT_BRANCH_TEMPLATE, debugOpen, EPIC_ROLES, epicBlock, EXECUTOR_AGENTS, loadSnapshot, sessionLine, skillDirs, statusRows, subagentContext, UI_EXECUTOR } from '@accord-dev/accord-core';
 import type { AccordConfig } from '@accord-dev/accord-core';
 import pkg from '../../package.json' with { type: 'json' };
 import { currentBranch, loadFromFs, ticketOfBranch } from '../load/fs.js';
@@ -16,7 +16,7 @@ import type { CommandContext } from '../run.js';
 import { DEBUG_EPISODE_DAYS, readDebugFile } from '../load/debug-folder.js';
 import { debugStatePath } from './debug.js';
 import { cleanBudgetMs } from './fetch-limit.js';
-import { activeTicket, anchorOf, epicSnapshot } from './anchor.js';
+import { activeTicket, anchorOf, epicSnapshot, stageFileFor } from './anchor.js';
 import { withNext } from './next-action.js';
 import { OFF_LINE } from './off.js';
 import { branchOf, cleanQuietly, fetchOrigin, guardAllowsContinue, ID, inClaude, isLinked, listWorktrees, readHoldsFile, recordWorked, releaseHolds, sessionNext, takeHold, worksMessage, worksTicket } from './worktree.js';
@@ -52,7 +52,7 @@ export function hook(ctx: CommandContext, event: HookEvent): number {
       } else {
         const id = activeTicket(root, ctx.snapshot, branchFor(root, ctx));
         const anchored = id === undefined ? undefined : anchorOf(ctx, id, NO_SEARCH);
-        body = anchored === undefined || id === undefined ? body : anchored + stageLine(stageFileOf(ctx.snapshot, id), root, ctx.snapshot.config);
+        body = anchored === undefined || id === undefined ? body : anchored + stageLine(stageFileFor(ctx, id), root, ctx.snapshot.config);
         if (id === undefined) body += unfinishedLine(root);
       }
     } catch (e) {
@@ -76,7 +76,7 @@ const NO_SEARCH = { scan: false, store: false };
  * Phase 08.8 D-15: the line names the file's real path, `<repository root>/<Claude Code's skill directory>/accord/<file>`, forward slashes, and says it sits next to the /accord skill's
  * SKILL.md; the live check printed `./<file>` and the session searched `~/.claude` for it twice. The directory is the one core's targets give for Claude Code (`skillDirs` of a
  * claude-only roster), `.claude/skills` when the repository's config is not readable; the root is the git top-level the hook already resolved.
- * Phase 10 D-13: `file` is core's `stageFileOf`, the very name the anchor's `Stage file:` line prints (with the approach, plan-off and review-off cases, and lanes L and P read as M); a review-off line names the file
+ * Phase 10 D-13: `file` is core's `stageFileOf` (through `stageFileFor`, with the slice the checkout works: issue #454), the very name the anchor's `Stage file:` line prints (with the approach, plan-off and review-off cases, and lanes L and P read as M); a review-off line names the file
  * first and the rest of its words after the path, so the line reads the same as the anchor's. '' for a ticket with no lane and for a stage the map has no entry for.
  */
 function stageLine(file: string | undefined, root: string, config: AccordConfig | undefined): string {
@@ -205,7 +205,7 @@ export function wake(ctx: CommandContext): number {
     try {
       const id = activeTicket(root, ctx.snapshot, branchFor(root, ctx));
       const anchored = id === undefined ? undefined : anchorOf(ctx, id, NO_SEARCH);
-      if (anchored !== undefined && id !== undefined) body = anchored + stageLine(stageFileOf(ctx.snapshot, id), root, ctx.snapshot.config);
+      if (anchored !== undefined && id !== undefined) body = anchored + stageLine(stageFileFor(ctx, id), root, ctx.snapshot.config);
     } catch (e) {
       // the session line stands in for an anchor that cannot be read
       ctx.stderr.write(`accord: no anchor: ${(e as Error).message.split('\n')[0]}`.replace(/\\/g, '/') + '\n');

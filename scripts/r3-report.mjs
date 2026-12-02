@@ -1,13 +1,14 @@
 // The report writer of round r3 (Phase 10.1): pure, reads no file, spawns nothing. The runner (r3-run.mjs) reads the bench state, the sample list, the signal table and git and hands them in;
 // every figure of the report is computed here from them. `partTable` asks r3-score.mjs for the quality column (`holdsQuality`) and the proposal (`pickArm`), and never recomputes either.
 import { R3_PARTS } from './r3-round.mjs';
-import { median, weighted } from './round.mjs';
-import { findingsOf, holdsQuality, judgeItemsOf, majority, majorityLabel, pickArm } from './r3-score.mjs';
+import { EFFORTS, median, weighted } from './round.mjs';
+import { findingsOf, holdsQuality, judgeItemsOf, majority, majorityLabel, pickArm, restsOnCounts } from './r3-score.mjs';
 
 const CHECKING = ['verifier', 'reviewer', 'final-reviewer', 'critic-approach', 'critic-plan'];
 const armKey = (a) => `${a.model} ${a.effort}`;
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const num = (x) => typeof x === 'number' && Number.isFinite(x);
+const cell = (s) => String(s ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
 const f1 = (x) => (num(x) ? x.toFixed(1) : '-');
 const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -173,11 +174,292 @@ function partIntro(part, def, set) {
   return `Agent ${p.agent}${mode}, route ${p.route}; ${plural(p.samples?.length ?? 0, 'sample')} planned, ${plural(set.records.length, 'counted run')}.`;
 }
 
+// ---- splits: the same arm rows recomputed on a subset of the samples ---------------------------------------------------------------------------------
+const fireGroup = (r) => (r.sample?.signals == null ? 'signals not computable' : r.sample.signals.fires ? 'a signal fires' : 'none fires');
+const sizeGroup = (r) => (r.sample?.signals == null ? 'size not computable' : r.sample.signals.large ? 'large' : 'small');
+const sensGroup = (r) => (r.sample?.signals == null ? 'sensitivity not computable' : (r.sample.signals.sensitive ?? []).length ? 'sensitive' : 'not sensitive');
+
+function splitLines(part, def, records, groupOf, order) {
+  const names = [...new Set(records.map(groupOf))].sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99));
+  const checking = CHECKING.includes(part);
+  const lines = [
+    '| group | model | effort | samples counted | quality against the default | median wall-clock min | mean weighted cost | known defects found | false Musts |',
+    '| --- | --- | --- | ---: | --- | ---: | ---: | ---: | ---: |',
+  ];
+  for (const g of names) {
+    for (const a of armRows(part, def, records.filter((r) => groupOf(r) === g)).filter((x) => x.counted > 0 && !x.conditional)) {
+      lines.push(`| ${g} | ${a.model} | ${a.effort} | ${a.counted} | ${QUALITY(a)} | ${f1(a.minutes)} | ${COST(a.cost)} | ${checking && a.scored ? `${a.found} of ${a.known}` : '-'} | ${checking && a.scored ? a.falseMusts : '-'} |`);
+    }
+  }
+  return lines;
+}
+
+// ---- D-14: the deterministic check against the judge or reviewer, and the step-up minutes ------------------------------------------------------------
+const CHECK_NAME = { executor: "the task's tests", planner: 'accord gate plan', scout: 'accord scout check' };
+const ONLY = { executor: 'review only', planner: 'plan check only', scout: 'score only' };
+const passes = (x) => x === true || x === 1;
+const checkFailed = (part, e) => (part === 'executor' ? !passes(e.tests) || e.finished === false : part === 'planner' ? !passes(e.gate) : !passes(e.scout?.check));
+
+// What holdsQuality finds wrong with one arm's entry against the default's on the same sample (its rules need 4 common samples, so the one sample is repeated; the repeats give the same lines).
+function brokenOn(part, a, d) {
+  const four = [1, 2, 3, 4];
+  const r = holdsQuality(part, four.map((n) => ({ ...a, n })), four.map((n) => ({ ...d, n })));
+  return [...new Set(r.why.map((w) => w.replace(/^sample \d+: /, '')))];
+}
+
+// rows: [{ n, lowMinutes, upMinutes, checkFailed }]. The ladder starts at the lower arm and runs the upper arm only where the lower one's check failed.
+export function stepUpMinutes(rows) {
+  const total = (f) => rows.reduce((t, r) => t + f(r), 0);
+  const per = rows.map((r) => r.lowMinutes + (r.checkFailed ? r.upMinutes : 0));
+  return {
+    samples: rows.length, steppedUp: rows.filter((r) => r.checkFailed).length,
+    ladderTotal: total((r) => r.lowMinutes + (r.checkFailed ? r.upMinutes : 0)), lowTotal: total((r) => r.lowMinutes), upTotal: total((r) => r.upMinutes),
+    ladderMedian: per.length ? median(per) : undefined, lowMedian: rows.length ? median(rows.map((r) => r.lowMinutes)) : undefined, upMedian: rows.length ? median(rows.map((r) => r.upMinutes)) : undefined,
+  };
+}
+
+// The ladders of a part: from each arm below the default up to the default (planner, executor); for the scout the arms in the definition's order (the rungs of Phase 9).
+function ladderPairs(part, def) {
+  const arms = def.parts[part].arms;
+  if (part === 'scout') return arms.slice(0, -1).map((a, i) => [a, arms[i + 1]]);
+  const dflt = arms.find((a) => a.default === true);
+  return arms.filter((a) => a.default !== true && a.when === undefined).map((a) => [a, dflt]);
+}
+
+function checkSection(part, def, records) {
+  const dflt = def.parts[part].arms.find((a) => a.default === true);
+  const at = (arm, n) => records.find((r) => armKey(r) === armKey(arm) && r.n === n && r.entry);
+  const out = [`### Arms that did not hold quality: the check or a judge (D-14)`, '', `The deterministic check is ${CHECK_NAME[part]}.`, ''];
+  const rows = [];
+  for (const arm of def.parts[part].arms.filter((a) => a.default !== true && a.when === undefined)) {
+    for (const r of sortBy(records.filter((x) => armKey(x) === armKey(arm) && x.entry), (x) => x.n)) {
+      const d = at(dflt, r.n);
+      if (!d) continue;
+      const why = brokenOn(part, r.entry, d.entry);
+      if (!why.length) continue;
+      const caught = checkFailed(part, r.entry);
+      rows.push(`| ${r.n} | ${armKey(arm)} | ${cell(why.join('; '))} | check caught: ${caught ? 'yes' : `no (${ONLY[part]})`}, default held: ${checkFailed(part, d.entry) ? 'no' : 'yes'} |`);
+    }
+  }
+  out.push(...(rows.length ? ['| sample | arm | why it does not hold | result |', '| --- | --- | --- | --- |', ...rows] : ['None: no counted run of another arm broke a quality rule against the default.']), '');
+  out.push('### Start at the lower arm, step up on a failed check (D-14)', '');
+  const ladder = [];
+  for (const [low, up] of ladderPairs(part, def)) {
+    const rs = [];
+    let lost = 0;
+    for (const l of sortBy(records.filter((x) => armKey(x) === armKey(low) && x.entry), (x) => x.n)) {
+      const failed = checkFailed(part, l.entry);
+      const u = at(up, l.n);
+      if (failed && !u) continue;
+      rs.push({ n: l.n, lowMinutes: l.minutes, upMinutes: u ? u.minutes : 0, checkFailed: failed });
+      const d = at(dflt, l.n);
+      if (d && !failed && brokenOn(part, l.entry, d.entry).length) lost += 1;
+    }
+    if (!rs.length) continue;
+    const s = stepUpMinutes(rs);
+    ladder.push(`| ${armKey(low)} | ${armKey(up)} | ${s.samples} | ${s.steppedUp} | ${f1(s.ladderTotal)} | ${f1(s.lowTotal)} | ${f1(s.upTotal)} | ${lost} |`);
+  }
+  out.push(...(ladder.length
+    ? ['Minutes are wall-clock, summed over the samples both arms counted; the step-up arm runs only on a sample where the start arm failed its check.', '',
+      '| start at | step up to | samples | stepped up | ladder minutes | start arm alone | step-up arm alone | quality lost, no failed check |', '| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |', ...ladder]
+    : ['No ladder can be computed yet: no two arms have counted, scored runs on the same samples.']), '');
+  return out;
+}
+
+// ---- D-15 and D-20: the arm above, run only where the arm below failed ------------------------------------------------------------------------------
+function conditionalSection(part, def, records) {
+  const arms = def.parts[part].arms;
+  const cond = arms.find((a) => a.when !== undefined);
+  if (!cond) return [];
+  const below = arms.find((a) => armKey(a) === cond.when);
+  const at = (arm, n) => records.find((r) => armKey(r) === armKey(arm) && r.n === n && r.entry);
+  const dflt = arms.find((a) => a.default === true);
+  const failedOn = (r) => {
+    const d = at(dflt, r.n);
+    return checkFailed(part, r.entry) || (part === 'scout' && d && brokenOn(part, r.entry, d.entry).length > 0);
+  };
+  const failed = sortBy(records.filter((r) => armKey(r) === armKey(below) && r.entry && failedOn(r)), (r) => r.n);
+  const out = [`### ${armKey(cond)} beside ${armKey(below)} (${part === 'executor' ? 'D-15' : 'D-20'})`, ''];
+  if (part === 'executor') {
+    out.push(`The ${cond.model} arm starts from the task's start commit: the replay is cut where the default arm's was, so both read the same input, and not from the failed attempt's commits (D-19 Ruling).`, '');
+  }
+  if (!failed.length) {
+    out.push(part === 'executor'
+      ? `No sample failed at the default arm, so this round cannot tell whether ${cond.model} brings more.`
+      : `No sample failed at ${armKey(below)}, so ${armKey(cond)} did not run.`, '');
+    return out;
+  }
+  const mark = (r) => (r.entry.finished === false ? 'did not finish' : passes(r.entry.tests) ? 'pass' : 'fail');
+  const rev = (r, k) => (r.detail?.review ? r.detail.review[k] : '-');
+  const head = part === 'executor'
+    ? ['| sample | arm | tests | review Must | review Should | wall-clock min | weighted cost |', '| --- | --- | --- | ---: | ---: | ---: | ---: |']
+    : ['| sample | arm | scout check | contradicted Absent rows | wiring recall | wall-clock min | weighted cost |', '| --- | --- | ---: | ---: | ---: | ---: | ---: |'];
+  const line = (r, label) => (part === 'executor'
+    ? `| ${r.n} | ${label} | ${mark(r)} | ${rev(r, 'must')} | ${rev(r, 'should')} | ${f1(r.minutes)} | ${COST(r.cost)} |`
+    : `| ${r.n} | ${label} | ${r.entry.scout.check} | ${r.entry.scout.measures?.falseClaims ?? '-'} | ${r.entry.scout.measures?.recall ?? '-'} | ${f1(r.minutes)} | ${COST(r.cost)} |`);
+  out.push(...head);
+  for (const r of failed) {
+    out.push(line(r, `${armKey(below)}${below.default === true ? ' (default)' : ''}`));
+    const c = at(cond, r.n);
+    out.push(c ? line(c, armKey(cond)) : `| ${r.n} | ${armKey(cond)} | not collected | - | - | - | - |`);
+  }
+  out.push('');
+  return out;
+}
+
+// ---- D-16: findings with no `rests on:` line ---------------------------------------------------------------------------------------------------------
+function restsOnSection(part, def, records) {
+  const arms = def.parts[part].arms.filter((a) => a.when === undefined);
+  const out = ['### Findings with no `rests on:` line (D-16)', ''];
+  const perArm = [];
+  const found = [];
+  for (const a of arms) {
+    const own = records.filter((r) => armKey(r) === armKey(a) && r.entry && r.detail);
+    if (!own.length) continue;
+    const c = restsOnCounts(own.flatMap((r) => r.detail.findings));
+    perArm.push(`- ${armKey(a)}: Musts with no rests on: ${c.mustNoRestsOn} of ${c.must}, Shoulds with no rests on: ${c.shouldNoRestsOn} of ${c.should}`);
+    for (const r of sortBy(own, (x) => x.n)) {
+      for (const id of r.detail.found) {
+        const f = r.detail.findings.find((x) => x.n === r.detail.by[id]);
+        if (f && !f.restsOn) found.push(`- ${armKey(a)}, sample ${r.n}: ${id}`);
+      }
+    }
+  }
+  out.push(...(perArm.length ? perArm : ['No counted, scored run yet.']), '', 'Known defects found with no `rests on:` line (a real defect the rule of Phase 10 D-10 would have deferred):', '', ...(found.length ? found : ['None.']), '');
+  return out;
+}
+
+// ---- D-17: the judge ----------------------------------------------------------------------------------------------------------------------------------
+// records: [{ n, truth: 'real' | 'false', verdict, minutes }] of one arm; fixMinutes: { <n>: minutes } of the real samples. Without the judge every finding is fixed; with it every finding is judged and only the ones
+// not answered `does not hold` are fixed. A false finding is given the median fix time of the real ones, since no record holds one. The minutes are commit-time differences, not agent minutes.
+export function loopArithmetic(records, fixMinutes) {
+  const known = Object.values(fixMinutes ?? {}).filter(num);
+  if (!known.length) return { measurable: false, findings: records.length, reason: 'no fix time is available' };
+  const typical = median(known);
+  const fix = (r) => (r.truth === 'real' && num(fixMinutes[r.n]) ? fixMinutes[r.n] : typical);
+  const dropped = records.filter((r) => r.verdict === 'does not hold');
+  const withoutJudge = records.reduce((t, r) => t + fix(r), 0);
+  const judgeMinutes = records.reduce((t, r) => t + (r.minutes ?? 0), 0);
+  const withJudge = judgeMinutes + records.filter((r) => r.verdict !== 'does not hold').reduce((t, r) => t + fix(r), 0);
+  return {
+    measurable: true, findings: records.length, dropped: dropped.length, droppedReal: dropped.filter((r) => r.truth === 'real').length, droppedFalse: dropped.filter((r) => r.truth !== 'real').length,
+    judgeMinutes, typical, withoutJudge, withJudge, difference: withoutJudge - withJudge,
+  };
+}
+
+const FALSE_MIN = 4;
+function judgeSection(def, records, ctx) {
+  const arms = def.parts.judge.arms.filter((a) => a.when === undefined);
+  const dflt = arms.find((a) => a.default === true);
+  const own = (a) => records.filter((r) => armKey(r) === armKey(a) && r.detail);
+  const tally = (rs) => ({ real: rs.filter((r) => r.detail.truth === 'real' && r.detail.verdict === 'does not hold').length, falseDropped: rs.filter((r) => r.detail.truth === 'false' && r.detail.verdict === 'does not hold').length, unclear: rs.filter((r) => r.detail.verdict === 'unclear').length });
+  const out = ['### The judge: real findings dropped, false findings dropped (D-17)', '',
+    '| model | effort | real findings answered does not hold (the cost) | false findings answered does not hold (the benefit) | unclear answers | median wall-clock min per finding | mean weighted cost per finding | findings answered |',
+    '| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |'];
+  for (const a of arms) {
+    const rs = own(a);
+    if (!rs.length) continue;
+    const t = tally(rs);
+    out.push(`| ${a.model} | ${a.effort} | ${t.real} | ${t.falseDropped} | ${t.unclear} | ${f1(median(rs.map((r) => r.minutes)))} | ${COST(mean(rs.map((r) => r.cost)))} | ${rs.length} |`);
+  }
+  out.push('');
+  const falseCount = new Set(records.filter((r) => r.detail?.truth === 'false').map((r) => r.n)).size;
+  out.push(falseCount < FALSE_MIN
+    ? `The judge's benefit could not be measured: ${falseCount} false findings (fewer than ${FALSE_MIN}).`
+    : `The judge's benefit is measured on ${falseCount} false findings: the false-finding column counts the ones each arm answered does not hold.`, '');
+  // Split by the kind of the item as the default arm named it.
+  const kindOf = new Map(own(dflt).map((r) => [r.n, r.detail.kind]));
+  const kinds = [...new Set([...kindOf.values()])].sort();
+  out.push('Split by the kind of the item as the default arm named it (D-17 Ruling): a kind is a label the default arm\'s answer carries, not a difficulty a model guesses.', '');
+  if (kinds.length) {
+    out.push('| kind | arm | findings | real findings answered does not hold | false findings answered does not hold | unclear answers |', '| --- | --- | ---: | ---: | ---: | ---: |');
+    for (const k of kinds) {
+      for (const a of arms) {
+        const rs = own(a).filter((r) => kindOf.get(r.n) === k);
+        if (!rs.length) continue;
+        const t = tally(rs);
+        out.push(`| ${k} | ${armKey(a)} | ${rs.length} | ${t.real} | ${t.falseDropped} | ${t.unclear} |`);
+      }
+    }
+  } else out.push('No answer of the default arm is counted yet.');
+  out.push('');
+  // The review loop's minutes with and without the judge, as arithmetic.
+  out.push("The review loop's minutes with and without the judge, as arithmetic and not a replay (D-17 Ruling): these are commit-time differences, not agent minutes, taken from git: the fix commit's time minus the time of the commit that recorded the finding. A false finding is given the median fix time of the real ones, as no record holds one.", '');
+  const loops = arms.map((a) => ({ a, l: loopArithmetic(own(a).map((r) => ({ n: r.n, truth: r.detail.truth, verdict: r.detail.verdict, minutes: r.minutes })), ctx.fixMinutes) })).filter((x) => x.l.findings > 0);
+  if (loops.some((x) => x.l.measurable)) {
+    out.push('| model | effort | findings | dropped | minutes without the judge | minutes with the judge | difference |', '| --- | --- | ---: | ---: | ---: | ---: | ---: |');
+    for (const { a, l } of loops) if (l.measurable) out.push(`| ${a.model} | ${a.effort} | ${l.findings} | ${l.dropped} | ${f1(l.withoutJudge)} | ${f1(l.withJudge)} | ${f1(l.difference)} |`);
+  } else out.push('The loop arithmetic could not be computed: no fix time is available.');
+  out.push('');
+  return out;
+}
+
+// ---- D-18: the reviewer by lens and by kind of ticket, and V2-03 ---------------------------------------------------------------------------------
+const LENS_ORDER = ['intent', 'quality', 'security', 'integration', 'both', 'edge', 'ui'];
+const MIN_SAMPLES = 4;
+const lowest = (def, rows) => [...rows].sort((a, b) => (def.prices?.[a.model] ?? 0) - (def.prices?.[b.model] ?? 0) || EFFORTS.indexOf(a.effort) - EFFORTS.indexOf(b.effort))[0];
+
+function lensSection(def, records) {
+  const out = ['### Split by lens (D-18)', '',
+    'A lens is read `by record` when the review record names it and `by text` when it was assigned from the finding\'s text (D-18 Ruling). The lowest arm that holds quality is named only where the lens has at least 4 samples in common.', '',
+    '| lens | samples | by record | by text | lowest arm that holds quality |', '| --- | ---: | ---: | ---: | --- |'];
+  const lenses = [...new Set(records.map((r) => r.sample?.lens).filter(Boolean))].sort((a, b) => (LENS_ORDER.indexOf(a) + 1 || 99) - (LENS_ORDER.indexOf(b) + 1 || 99));
+  for (const lens of lenses) {
+    const sub = records.filter((r) => r.sample?.lens === lens);
+    const ns = [...new Set(sub.map((r) => r.n))];
+    const by = (k) => ns.filter((n) => sub.find((r) => r.n === n).sample.lensBy === k).length;
+    const rows = armRows('reviewer', def, sub).filter((a) => !a.isDefault && !a.conditional && a.counted > 0);
+    const holding = rows.filter((a) => a.holds === true);
+    const verdict = holding.length ? armKey(lowest(def, holding)) : rows.length && rows.every((a) => a.holds === null) ? `too few samples (${ns.length}, at least ${MIN_SAMPLES} needed)` : 'none holds below the default';
+    out.push(`| ${lens} | ${ns.length} | ${by('record')} | ${by('text')} | ${verdict} |`);
+  }
+  out.push('');
+  return out;
+}
+
+function v203Section(def, records, both) {
+  const out = ['### Lens both against lens intent (V2-03)', ''];
+  if (!both.length) {
+    out.push(def.approved?.v203 === true ? 'V2-03 stays open: the runs are not collected yet.' : 'V2-03 stays open: the owner did not take the runs.', '');
+    return out;
+  }
+  const dflt = def.parts.reviewer.arms.find((a) => a.default === true);
+  out.push('The same intent samples, the default arm once under its own lens (intent) and once under lens both:', '', '| sample | known defects | found under intent | found under both |', '| --- | ---: | ---: | ---: |');
+  for (const b of sortBy(both, (r) => r.n)) {
+    const i = records.find((r) => armKey(r) === armKey(dflt) && r.n === b.n && r.entry);
+    out.push(`| ${b.n} | ${b.detail?.known ?? '-'} | ${i ? i.detail.found.length : '-'} | ${b.detail ? b.detail.found.length : '-'} |`);
+  }
+  out.push('');
+  return out;
+}
+
 export const partSection = (part, ctx) => {
   const { def, state, samples } = ctx;
+  const p = def.parts[part];
   const set = recordsOf(state, part, def, samples);
   const t = partTable(part, def, set.records);
-  return ['## ' + part, '', partIntro(part, def, set), '', t.text].join('\n');
+  const out = ['## ' + part, '', partIntro(part, def, set), ''];
+  if (p.short) out.push(`This part has ${plural(p.short.count, 'sample')} where ${p.short.wanted} were wanted: ${p.short.reason}.`, '');
+  out.push(t.text);
+  if (part === 'scout') out.push(`The arms follow the rungs of Phase 9: ${p.arms.map(armKey).join(', then ')}; the last runs only where the one before it failed (09-CONTEXT D-01, 10.1 D-20).`, '');
+  out.push('### Split by whether a signal fires (D-12)', '', ...splitLines(part, def, set.records, fireGroup, ['a signal fires', 'none fires', 'signals not computable']), '');
+  if (part === 'reviewer' || part === 'judge') {
+    out.push(`### Split by the size of the ticket (D-18)`, '', ...splitLines(part, def, set.records, sizeGroup, ['small', 'large']), '');
+    out.push(`### Split by whether the ticket touches a sensitive path (D-18)`, '', ...splitLines(part, def, set.records, sensGroup, ['sensitive', 'not sensitive']), '');
+  }
+  if (CHECKING.includes(part) && part !== 'verifier') out.push(...restsOnSection(part, def, set.records));
+  if (['scout', 'planner', 'executor'].includes(part)) out.push(...checkSection(part, def, set.records), ...conditionalSection(part, def, set.records));
+  if (part === 'judge') out.push(...judgeSection(def, set.records, ctx));
+  if (part === 'reviewer') {
+    out.push(...lensSection(def, set.records), ...v203Section(def, set.records, set.both));
+    const edge = samples.some((s) => s.part === 'reviewer' && (p.samples ?? []).includes(s.n) && s.lens === 'edge');
+    out.push('The `ui` lens and the team lenses were not measured: this repository holds no review record under them, and measuring them needs a repository with UI work. No made-up UI defect was seeded (D-22).');
+    if (!edge) out.push('The `edge` lens was not measured: no edge sample is in the list.');
+    out.push('');
+  }
+  const open = [...set.waiting.map((w) => `- ${w.tag}: counted for time and cost, not scored yet: ${w.why}`), ...set.skipped.map((w) => `- ${w.tag}: counted for time and cost, not scored: ${w.why}`)];
+  if (open.length) out.push('### Counted runs not scored', '', ...open, '');
+  return out.join('\n');
 };
 
 const prepare = (state, ctx) => {

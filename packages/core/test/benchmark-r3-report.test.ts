@@ -168,3 +168,210 @@ it('risk:calculation an arm with runs of 3.0, 5.0 and 4.0 wall-clock minutes sho
   expect(out.text).toContain('| haiku | low | 3 | default | 4.0 | 3.0 |');
   expect(out.pick.stays).toBe(true);
 });
+
+// ---- Task 2: every part's own rows ----
+
+type Add = { min?: number; active?: number; reply?: string; check?: Obj; row?: Obj; usage?: Obj };
+// A row with a counted run (id = its tag) and, when given, its collected check.
+function add(s: State, part: string, n: number, arm: string, o: Add = {}, tag = tagOf(part, n, arm)) {
+  const row = { ...rowOf(part, n, arm, o.row), tag };
+  s.rows[tag] = row;
+  s.runs[tag] = run(tag, o.min ?? 4, { reply: o.reply ?? '', ...(o.usage ? { usage: o.usage } : {}) }, o.active);
+  if (o.check) s.checks[tag] = { runId: tag, reason: '', ...o.check };
+  return tag;
+}
+const FOUND = (n: number) => ({ verdict: 'found', finding: n, evidence: 'e' });
+const MISSED = { verdict: 'not found', finding: null, evidence: 'e' };
+const judged = (s: State, tag: string, ...slots: Obj[][]) => { s.verdicts[tag] = Object.fromEntries(slots.map((v, i) => [`k${i + 1}`, v])); };
+const known = (id: string, extra: Obj = {}) => ({ id, text: `defect ${id}`, place: 'a.ts:1', from: 'review.md', kind: 'patch', truth: 'real', ...extra });
+const SIG = (over: Obj = {}) => ({ sensitive: [], expected: 3, areas: ['a'], large: false, epic: false, risk: [], fires: false, firesWithoutRisk: false, ...over });
+const sample = (part: string, n: number, extra: Obj = {}) => ({ n, part, ticket: 'T-1', signals: SIG(), base: '0'.repeat(40), mode: 'history', remove: [], apply: [], known: [], ...extra });
+const section = (md: string, head: string) => {
+  const i = md.indexOf(`\n${head}\n`);
+  const rest = md.slice(i + 1);
+  const j = rest.indexOf('\n## ', 3);
+  return j < 0 ? rest : rest.slice(0, j);
+};
+const lensReply = (...rests: Array<string | null>) => rests.map((r, i) => `${i + 1}. Must — quality — thing ${i + 1} — a.ts:${i + 1}${r === null ? '' : `\n   rests on: ${r}`}`).join('\n') + '\n';
+
+it('risk:calculation every part section holds a `fires / none` table with the arm results recomputed on each subset (10.1-ac-9, D-12)', async () => {
+  const { r3Report } = await mod();
+  const def = defOf({ scout: ['haiku low', 'haiku high'] });
+  const s = emptyState();
+  for (const n of [1, 2, 3, 4]) {
+    add(s, 'scout', n, 'haiku low', { min: 5, check: { scout: SCOUT_OK } });
+    add(s, 'scout', n, 'haiku high', { min: n <= 2 ? 3 : 6, check: { scout: SCOUT_OK } });
+  }
+  const samples = [1, 2, 3, 4].map((n) => sample('scout', n, { signals: n <= 2 ? SIG({ fires: true, large: true }) : n === 3 ? SIG() : null }));
+  const md = section(r3Report(s, { def, samples }), '## scout');
+  expect(md).toContain('### Split by whether a signal fires (D-12)');
+  expect(md).toContain('| a signal fires | haiku | high | 2 | too few (2 common) | 3.0 |');
+  expect(md).toContain('| none fires | haiku | high | 1 | too few (1 common) | 6.0 |');
+  expect(md).toContain('| signals not computable | haiku | high | 1 | too few (1 common) | 6.0 |');
+});
+
+it('risk:calculation executor: a failed task test is caught by the check, a Must only the review raised is not, and the step-up minutes sit beside the single arms (10.1-ac-10, D-14)', async () => {
+  const { r3Report, stepUpMinutes } = await mod();
+  const def = defOf({ executor: ['sonnet high', 'sonnet medium', 'haiku high', 'opus high'] });
+  const s = emptyState();
+  const ok = { tests: 'pass', finished: true };
+  const MUST = '1. Must — quality — a thing the review raises — a.ts:1\n   rests on: test:t#x\n';
+  for (const n of [1, 2, 3, 4, 5]) {
+    const d = add(s, 'executor', n, 'sonnet high', { min: 4, check: ok });
+    add(s, 'executor', n, 'sonnet high', { min: 1, reply: 'No findings.\n', row: { followup: true, part: 'executor' } }, `${d}-check`);
+    const m = add(s, 'executor', n, 'sonnet medium', { min: 2, check: n === 1 ? { tests: 'fail', finished: true } : ok });
+    add(s, 'executor', n, 'sonnet medium', { min: 1, reply: n === 2 ? MUST : 'No findings.\n', row: { followup: true, part: 'executor' } }, `${m}-check`);
+  }
+  const samples = [1, 2, 3, 4, 5].map((n) => sample('executor', n, { task: n, verify: ['t.test.ts#x'] }));
+  const md = section(r3Report(s, { def, samples }), '## executor');
+  expect(md).toContain('| 1 | sonnet medium | its task tests fail where the default passes | check caught: yes, default held: yes |');
+  expect(md).toContain("| 2 | sonnet medium | its review finds 1 Musts against the default's 0 | check caught: no (review only), default held: yes |");
+  // Sample 1 stepped up (2 + 4 minutes), the other four stayed (2 each): 14 for the ladder, 10 for the lower arm alone, 20 for the default alone.
+  expect(md).toContain('| sonnet medium | sonnet high | 5 | 1 | 14.0 | 10.0 | 20.0 | 1 |');
+  const up = stepUpMinutes([{ n: 1, lowMinutes: 2, upMinutes: 4, checkFailed: true }, { n: 2, lowMinutes: 2, upMinutes: 4, checkFailed: false }]);
+  expect(up).toMatchObject({ samples: 2, steppedUp: 1, ladderTotal: 8, lowTotal: 4, upTotal: 8 });
+});
+
+it('risk:calculation executor: the opus row sits beside the default on a failed sample, and with none failed the section says the round cannot tell (10.1-ac-10, D-15, D-20)', async () => {
+  const { r3Report } = await mod();
+  const def = defOf({ executor: ['sonnet high', 'opus high'] });
+  const samples = [1, 2, 3, 4].map((n) => sample('executor', n, { task: n, verify: ['t.test.ts#x'] }));
+  const build = (failAt: number | null) => {
+    const s = emptyState();
+    for (const n of [1, 2, 3, 4]) {
+      const d = add(s, 'executor', n, 'sonnet high', { min: 4, check: { tests: n === failAt ? 'fail' : 'pass', finished: true } });
+      add(s, 'executor', n, 'sonnet high', { min: 1, reply: n === failAt ? lensReply('test:t#x') : 'No findings.\n', row: { followup: true, part: 'executor' } }, `${d}-check`);
+    }
+    return s;
+  };
+  // No failed sample: the sentence, and the start state.
+  const none = section(r3Report(build(null), { def, samples }), '## executor');
+  expect(none).toContain('No sample failed at the default arm, so this round cannot tell whether opus brings more.');
+  expect(none).toContain("starts from the task's start commit");
+  // Sample 3 failed at the default: opus ran there, its tests pass, its review raised nothing.
+  const s = build(3);
+  const o = add(s, 'executor', 3, 'opus high', { min: 7, check: { tests: 'pass', finished: true }, row: { stepUp: true, when: 'sonnet high', of: tagOf('executor', 3, 'sonnet high') } });
+  add(s, 'executor', 3, 'opus high', { min: 2, reply: 'No findings.\n', row: { followup: true, part: 'executor' } }, `${o}-check`);
+  const md = section(r3Report(s, { def, samples }), '## executor');
+  expect(md).not.toContain('this round cannot tell whether opus brings more');
+  expect(md).toContain('| 3 | sonnet high (default) | fail | 1 | 0 | 4.0 |');
+  expect(md).toContain('| 3 | opus high | pass | 0 | 0 | 7.0 |');
+  expect(md).toContain("starts from the task's start commit");
+});
+
+it("risk:calculation a checking arm's Musts and Shoulds with no `rests on:` line are counted, and the known defects it found without one are listed (10.1-ac-11, D-16)", async () => {
+  const { r3Report } = await mod();
+  const def = defOf({ reviewer: ['sonnet high'] });
+  const s = emptyState();
+  // Finding 1 has a ground, finding 2 (the known defect's) has none, finding 3 is a Should with none.
+  const reply = '1. Must — quality — thing 1 — a.ts:1\n   rests on: test:t#x\n2. Must — quality — the known defect — a.ts:9\n3. Should — quality — a style point — a.ts:3\n';
+  const tag = add(s, 'reviewer', 1, 'sonnet high', { min: 4, reply });
+  judged(s, tag, [FOUND(2), FOUND(2), FOUND(2)]);
+  const samples = [sample('reviewer', 1, { lens: 'quality', lensBy: 'text', known: [known('K1')] })];
+  const md = section(r3Report(s, { def, samples }), '## reviewer');
+  expect(md).toContain('- sonnet high: Musts with no rests on: 1 of 2, Shoulds with no rests on: 1 of 1');
+  expect(md).toContain('Known defects found with no `rests on:` line');
+  expect(md).toContain('- sonnet high, sample 1: K1');
+});
+
+function judgeFixture(falseCount: number) {
+  const def = defOf({ judge: ['sonnet high', 'sonnet low'] }, { judge: { sizeFalse: 8 } });
+  const s = emptyState();
+  const reply = (verdict: string, kind = 'bug') => `item 1: ${kind} — ${verdict} — because\nevidence: a.ts:1\n`;
+  const real = [401, 402, 403, 404];
+  const falses = Array.from({ length: falseCount }, (_, i) => 1000 + i);
+  const samples = [
+    ...real.map((n) => sample('judge', n, { truth: 'real', expect: 'holds', known: [known(`R${n}`)] })),
+    ...falses.map((n) => sample('judge', n, { truth: false, expect: 'does not hold', known: [known(`F${n}`, { truth: false })] })),
+  ];
+  s.falseSamples = samples.filter((x) => (x.n as number) >= 1000);
+  for (const n of [...real, ...falses]) {
+    const isReal = real.includes(n);
+    const kind = n === 401 || n === 402 ? 'bug' : isReal ? 'style' : 'bug';
+    add(s, 'judge', n, 'sonnet high', { min: 1, reply: reply(isReal ? 'holds' : 'does not hold', kind) });
+    // The low arm drops real finding 401 and answers unclear on the first false finding.
+    add(s, 'judge', n, 'sonnet low', { min: 1, reply: reply(n === 401 ? 'does not hold' : n === falses[0] ? 'unclear' : isReal ? 'holds' : 'does not hold', kind) });
+  }
+  return { def, s, samples: samples.filter((x) => (x.n as number) < 1000) };
+}
+
+it("risk:calculation the judge section gives each arm's four measures, a kind split and the loop arithmetic; with 2 false findings the benefit could not be measured (10.1-ac-12, D-17)", async () => {
+  const { r3Report, loopArithmetic } = await mod();
+  const { def, s, samples } = judgeFixture(2);
+  const fixMinutes = { 401: 10, 402: 20, 403: 30, 404: 40 };
+  const md = section(r3Report(s, { def, samples, fixMinutes }), '## judge');
+  expect(md).toContain('| sonnet | low | 1 | 1 | 1 | 1.0 |');
+  expect(md).toContain('| sonnet | high | 0 | 2 | 0 | 1.0 |');
+  expect(md).toContain("The judge's benefit could not be measured: 2 false findings (fewer than 4).");
+  // Split by the kind the default arm named the item: bug (401, 402 and the false findings) and style (403, 404).
+  expect(md).toContain('| bug | sonnet low | 4 | 1 | 1 | 1 |');
+  expect(md).toContain('| style | sonnet low | 2 | 0 | 0 | 0 |');
+  expect(md).toContain('commit-time differences, not agent minutes');
+  expect(md).toContain('as the default arm named it');
+
+  const records = [401, 402, 403, 404].map((n) => ({ n, truth: 'real', verdict: 'holds', minutes: 1 })).concat([1000, 1001].map((n) => ({ n, truth: 'false', verdict: 'does not hold', minutes: 1 })));
+  const loop = loopArithmetic(records, fixMinutes);
+  // Without the judge every finding is fixed: 10+20+30+40 for the real ones, the median 30 for each false one. With it: 6 judge minutes and the fixes of the four kept.
+  expect(loop).toMatchObject({ findings: 6, dropped: 2, withoutJudge: 160, withJudge: 106, difference: 54 });
+});
+
+it('risk:calculation with 4 false findings the judge section states the benefit measured instead (10.1-ac-12, D-17)', async () => {
+  const { r3Report } = await mod();
+  const { def, s, samples } = judgeFixture(4);
+  const md = section(r3Report(s, { def, samples, fixMinutes: { 401: 10 } }), '## judge');
+  expect(md).not.toContain('could not be measured');
+  expect(md).toContain('4 false findings');
+});
+
+function reviewerFixture() {
+  const def = defOf({ reviewer: ['sonnet high', 'sonnet medium'] });
+  const s = emptyState();
+  const samples: Obj[] = [];
+  // Lens quality: n 1..4 (n 1 large and sensitive); lens security: n 5..8 where sonnet medium misses the known defect on 5; lens intent: n 9, 10.
+  const lenses: Array<[number, string, string, Obj]> = [
+    [1, 'quality', 'text', SIG({ large: true, fires: true, sensitive: [{ path: 'p', entry: 'p', area: 'interface' }] })], [2, 'quality', 'text', SIG()], [3, 'quality', 'record', SIG()], [4, 'quality', 'text', SIG()],
+    [5, 'security', 'record', SIG()], [6, 'security', 'text', SIG()], [7, 'security', 'text', SIG()], [8, 'security', 'text', SIG()],
+    [9, 'intent', 'record', SIG()], [10, 'intent', 'text', SIG()],
+  ];
+  for (const [n, lens, by, signals] of lenses) {
+    samples.push(sample('reviewer', n, { lens, lensBy: by, signals, v203: lens === 'intent', known: [known(`K${n}`)] }));
+    const d = add(s, 'reviewer', n, 'sonnet high', { min: 4, reply: lensReply('test:t#x') });
+    judged(s, d, [FOUND(1), FOUND(1), FOUND(1)]);
+    const m = add(s, 'reviewer', n, 'sonnet medium', { min: 3, reply: lensReply('test:t#x') });
+    judged(s, m, n === 5 ? [MISSED, MISSED, MISSED] : [FOUND(1), FOUND(1), FOUND(1)]);
+  }
+  return { def, s, samples };
+}
+
+it('risk:calculation the reviewer section splits by lens (by record or by text) and by ticket kind, and names the lowest arm that holds per lens (10.1-ac-12, D-18, D-22)', async () => {
+  const { r3Report } = await mod();
+  const { def, s, samples } = reviewerFixture();
+  const md = section(r3Report(s, { def, samples, accord: '0.25.1' }), '## reviewer');
+  expect(md).toContain('| quality | 4 | 1 | 3 | sonnet medium |');
+  expect(md).toContain('| security | 4 | 1 | 3 | none holds below the default |');
+  expect(md).toContain('| intent | 2 | 1 | 1 | too few samples (2, at least 4 needed) |');
+  expect(md).toContain('| large | sonnet | medium | 1 | too few (1 common) |');
+  expect(md).toContain('| small | sonnet | medium | 9 | does not hold |');
+  expect(md).toContain('| sensitive | sonnet | medium | 1 | too few (1 common) |');
+  expect(md).toContain('| not sensitive | sonnet | medium | 9 | does not hold |');
+  expect(md).toContain('The `ui` lens and the team lenses were not measured: this repository holds no review record under them');
+  expect(md).toContain('The `edge` lens was not measured');
+});
+
+it('risk:calculation V2-03: lens both against lens intent on the same samples, else the question stays open (10.1-ac-12, V2-03)', async () => {
+  const { r3Report } = await mod();
+  const { def, s, samples } = reviewerFixture();
+  delete def.approved;
+  const without = section(r3Report(s, { def, samples }), '## reviewer');
+  expect(without).toContain('V2-03 stays open: the owner did not take the runs.');
+  // Sample 9 (intent, v203) has a both run that found the defect; sample 10's both run missed it.
+  def.approved = { v203: true };
+  for (const n of [9, 10]) {
+    const b = add(s, 'reviewer', n, 'sonnet high', { min: 4, reply: lensReply('test:t#x'), row: { v203: true, lens: 'both' } }, `${tagOf('reviewer', n, 'sonnet high')}-both`);
+    judged(s, b, n === 9 ? [FOUND(1), FOUND(1), FOUND(1)] : [MISSED, MISSED, MISSED]);
+  }
+  const md = section(r3Report(s, { def, samples }), '## reviewer');
+  expect(md).toContain('| 9 | 1 | 1 | 1 |');
+  expect(md).toContain('| 10 | 1 | 1 | 0 |');
+  expect(md).not.toContain('V2-03 stays open');
+});

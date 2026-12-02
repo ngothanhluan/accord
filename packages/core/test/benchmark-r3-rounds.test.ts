@@ -79,8 +79,8 @@ it('risk:regression every default arm equals AGENT_DEFAULTS for the part route, 
 
 it('risk:regression sizes, follow-ups and the judged parts follow D-08, D-17 and D-18 (10.1-ac-2)', () => {
   const def = r3();
-  expect(NINE.map((n) => def.parts[n].size)).toEqual([8, 8, 8, 8, 8, 8, 8, 8, 5]);
-  expect(def.parts.reviewer.sizeB).toBe(24);
+  expect(NINE.map((n) => def.parts[n].size)).toEqual([8, 8, 7, 8, 8, 8, 8, 8, 5]);
+  expect(def.parts.reviewer.sizeB).toBe(20);
   expect(def.parts.judge.sizeFalse).toBe(8);
   expect(def.parts.planner.followup).toMatchObject({ agent: 'accord-critic', model: 'opus', effort: 'high', mode: 'plan' });
   expect(def.parts.executor.followup).toMatchObject({ agent: 'accord-reviewer', model: 'sonnet', effort: 'high', lens: 'both' });
@@ -119,4 +119,16 @@ it('risk:regression round 1 and the other named rounds are untouched: ROLES and 
   expect(checkRound('r2-scout', committed()['r2-scout'])).toEqual([]);
   const out = spawnSync(process.execPath, [root + 'scripts/benchmark.mjs', '--round', '1', '--bogus'], { encoding: 'utf8', cwd: root });
   expect(out.status).toBe(2);
+});
+
+it('risk:regression the reviewer lists hold no edge-lens sample, the owner having left them out, and size and sizeB equal the listed counts (10.1-ac-6)', () => {
+  const def = r3();
+  const list = JSON.parse(readFileSync(root + 'scripts/benchmark-samples-r3.json', 'utf8')) as { samples: { n: number; part: string; lens?: string }[] };
+  const reviewer = list.samples.filter((s) => s.part === 'reviewer');
+  expect(reviewer.filter((s) => s.lens === 'edge')).toEqual([]);
+  const listed = (key: string) => (def.parts.reviewer[key] as number[]).slice().sort((a, b) => a - b);
+  expect(listed('samplesB')).toEqual(reviewer.map((s) => s.n).sort((a, b) => a - b));
+  expect(listed('samples')).toEqual(reviewer.filter((s) => (s as { size?: string }).size === 'A').map((s) => s.n).sort((a, b) => a - b));
+  expect(def.parts.reviewer.size).toBe(7);
+  expect(def.parts.reviewer.sizeB).toBe(20);
 });

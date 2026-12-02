@@ -173,17 +173,16 @@
               "effort": "low"
             }
           ],
-          "size": 8,
-          "sizeB": 24,
+          "size": 7,
+          "sizeB": 20,
           "judged": true,
-          "note": "D-18: a fourth arm, sonnet low; size A is 8 samples, size B is 4 or more per lens (24).",
+          "note": "D-18: a fourth arm, sonnet low; size A is 7 samples, size B is 20 (4 for each of the five lenses kept). The owner left the edge-lens samples out on 2026-12-03 (206, 220, 221, 222): the edge lens is not measured.",
           "samples": [
             201,
             202,
             203,
             204,
             205,
-            206,
             207,
             208
           ],
@@ -193,7 +192,6 @@
             203,
             204,
             205,
-            206,
             207,
             208,
             209,
@@ -207,9 +205,6 @@
             217,
             218,
             219,
-            220,
-            221,
-            222,
             223,
             224
           ]

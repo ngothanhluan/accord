@@ -20,6 +20,7 @@ type Candidate = {
   lensBy?: string;
   criterion?: string;
   fix?: string;
+  cut?: string;
   done?: string;
   task?: number;
   verify?: string[];
@@ -134,6 +135,11 @@ function fixture(t: string) {
   const F = commit('T-1 fix the findings');
   put('accord/tickets/T-1/review.md', review(`fixed in ${F.slice(0, 9)}`));
   commit('review: T-1 fixes recorded');
+  // a finding recorded after its own fix, as `fixed in` at once: the record's parent already holds the fix
+  put('a.txt', lines('A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'late'));
+  const FX = commit('T-1 fix the late finding');
+  put('accord/tickets/T-1/review.md', review(`fixed in ${F.slice(0, 9)}`) + lines('', '## Round 3', '', `Should 1 [patch]: the late finding was fixed before it was recorded — a.txt:8 — fixed in ${FX.slice(0, 9)}`));
+  commit('review: T-1 round 3');
   git('checkout', '-q', 'main');
   git('merge', '--no-ff', '-q', '-F', msg("Merge branch 't/T-1'"), '--cleanup=verbatim', 't/T-1');
   const run = (...args: string[]) => {
@@ -141,7 +147,7 @@ function fixture(t: string) {
     return { status: r.status, stdout: r.stdout, stderr: r.stderr };
   };
   const part = (p: string) => JSON.parse(run('--candidates', '--part', p).stdout) as Candidate[];
-  return { repo, git, run, part, B, C0, P1, PR, W1, W2, R, F };
+  return { repo, git, run, part, B, C0, P1, PR, W1, W2, R, F, FX };
 }
 
 // Each case builds its own fixture repository, so the bound is wide enough for a loaded machine.
@@ -167,12 +173,22 @@ describe('--candidates (10.1-ac-3, D-02, D-04, D-17)', () => {
     expect(first?.base).toBe(f.git('rev-parse', f.R + '^'));
     expect(first?.known[0].place).toBe('a.txt:3');
     expect(first?.known[0].id).toBe('T-1:review.md:5');
+    expect(first?.cut).toBe('record');
     expect(first?.known[0].truth).toBe('real');
     expect(first?.fix).toBe(f.F);
     expect(first?.mode).toBe('history');
     expect(f.git('log', '--format=%h', first?.base ?? '', '-S' + 'x breaks')).toBe('');
     // the fourth finding's text is in notes.txt at the cut, so it is not a history candidate
-    expect(got.map((c) => c.known[0].text.slice(0, 10))).toEqual(['x breaks w', 'the retry ', 'the token ']);
+    expect(got.map((c) => c.known[0].text.slice(0, 10))).toEqual(['x breaks w', 'the retry ', 'the token ', 'the late f']);
+  });
+
+  fit('risk:data-loss a finding recorded after its own fix is cut at the fix parent, so the defect is still there and the record is not', (f) => {
+    const late = f.part('reviewer').find((c) => c.known[0].text.startsWith('the late f'));
+    expect(late?.cut).toBe('fix');
+    expect(late?.base).toBe(f.git('rev-parse', f.FX + '^'));
+    expect(late?.fix).toBe(f.FX);
+    // merge-base --is-ancestor exits 1 when the fix is not an ancestor of the cut
+    expect(() => f.git('merge-base', '--is-ancestor', f.FX, late?.base ?? '')).toThrow();
   });
 
   fit('risk:parsing a lens named in the finding text is assigned by record, one without a lens gets none', (f) => {
@@ -203,8 +219,9 @@ describe('--candidates (10.1-ac-3, D-02, D-04, D-17)', () => {
 
   fit('risk:parsing a judge candidate is a fixed finding cut at its fix commit parent, real and expected to hold, with the record removed', (f) => {
     const got = f.part('judge');
-    expect(got).toHaveLength(5);
+    expect(got).toHaveLength(6);
     for (const c of got) {
+      if (c.known[0].text.startsWith('the late f')) continue;
       expect(c.mode).toBe('snapshot');
       expect(c.base).toBe(f.git('rev-parse', f.F + '^'));
       expect(c.truth).toBe('real');

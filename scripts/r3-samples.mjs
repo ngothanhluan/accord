@@ -63,7 +63,7 @@ export function planOf(text) {
   return { tasks: parts.length, verify: parts.map((p) => p.match(/^verify:(.*)$/m)?.[1] ?? '') };
 }
 
-/** The Must lines of a plan-review.md text: under `## Round 1` and in the whole record, counted by line, never by `parsePlanReview`. */
+/** The Must lines of a plan-review.md text: under `## Round 1` and in the whole record, counted by line (the plan-review parser of scripts returns 0 on a closed record). */
 export function mustCounts(text) {
   let all = 0;
   let roundOne = 0;
@@ -79,6 +79,78 @@ export function mustCounts(text) {
 export function epicOf(text) {
   const front = text?.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? '';
   return /^type:\s*["']?epic\b/m.test(front) || /^parent:\s*\S/m.test(front);
+}
+
+// ---- pure: records ----------------------------------------------------------------------------------------------------
+// A review place: a path or paths, each with an optional line or line range (`a/b.ts:3`, `a/b.ts:9-12`).
+const PLACE = /^(?=.*[./])[A-Za-z0-9_@./\\-]+(?::\d+(?:-\d+)?)?(?:, [A-Za-z0-9_@./\\-]+(?::\d+(?:-\d+)?)?)*$/;
+const LENS_NAMES = new Set(['intent', 'quality', 'security', 'integration', 'edge', 'both']);
+
+/**
+ * The findings of a review.md text: `{ round, final, severity, n, kind, text, place, fix, line }`. A line reads
+ * `<Must|Should|Nice> <n> [<kind>]: <text> — <place> — <fixed in <sha>|deferred|...>`; `final` is a round headed `(final review)`;
+ * `fix` is the first sha after `fixed in` or null; `line` is the 1-based line of the record.
+ */
+export function reviewFindings(text) {
+  const out = [];
+  let round = 0;
+  let final = false;
+  text.split(/\r?\n/).forEach((line, i) => {
+    const h = line.match(/^## Round (\d+)\b(.*)$/);
+    if (h) { round = Number(h[1]); final = /\(final review\)/.test(h[2]); return; }
+    const m = line.match(/^(Must|Should|Nice) (\d+) \[([^\]]+)\]: (.+)$/);
+    if (!m) return;
+    const body = m[4];
+    const fixed = body.match(/(?: — |, )fixed in ([0-9a-f]{7,40})\b/);
+    let segs = (fixed ? body.slice(0, fixed.index) : body).split(' — ');
+    let place = '';
+    if (segs.length > 1) {
+      const last = segs.length - 1;
+      if (PLACE.test(segs[last])) place = segs.pop();
+      else if (segs.length > 2 && PLACE.test(segs[last - 1])) { place = segs[last - 1]; segs = segs.slice(0, last - 1); }
+    }
+    out.push({ round, final, severity: m[1], n: Number(m[2]), kind: m[3], text: segs.join(' — '), place, fix: fixed ? fixed[1] : null, line: i + 1 });
+  });
+  return out;
+}
+
+/** The lens a finding's text names in parentheses: `(security lens)`, `(intent and quality lenses)` (which is `both`); undefined otherwise. */
+export function lensOf(text) {
+  const m = text.match(/\(([a-z]+(?: and [a-z]+)*) lens(?:es)?\)/i);
+  if (!m) return undefined;
+  const names = m[1].toLowerCase().split(' and ');
+  if (names.length === 1) return LENS_NAMES.has(names[0]) ? names[0] : undefined;
+  return names.length === 2 && names.includes('intent') && names.includes('quality') ? 'both' : undefined;
+}
+
+/** The `- task <n> done <sha>` lines of a ledger.md text. */
+export function ledgerTasks(text) {
+  return [...text.matchAll(/^- task (\d+) done ([0-9a-f]{7,40})\b/gm)].map((m) => ({ task: Number(m[1]), sha: m[2] }));
+}
+
+/** The test ids of a plan task's `verify:` line, without the `(@ac-<n>)` marks. */
+export function verifyIds(line) {
+  if (!line.trim()) return [];
+  return line.trim().split(/,\s+(?=[^\s,#]+#)/).map((x) => x.replace(/\s*\(@ac-\d+(?:,\s*@ac-\d+)*\)\s*$/, '').trim()).filter(Boolean);
+}
+
+/** The ids of task `n` in a plan.md text, or null when the plan has no such task. */
+export function taskVerify(text, n) {
+  for (const part of text.split(/^## Task /m).slice(1)) if (Number(part.match(/^(\d+)/)?.[1]) === n) return verifyIds(part.match(/^verify:(.*)$/m)?.[1] ?? '');
+  return null;
+}
+
+/** The Must lines of a plan-review.md or approach-review.md text: `{ round, n, text, line }`. */
+export function recordMusts(text) {
+  const out = [];
+  let round = 0;
+  text.split(/\r?\n/).forEach((line, i) => {
+    const h = line.match(/^## Round (\d+)\b/);
+    if (h) { round = Number(h[1]); return; }
+    const m = line.match(/^(\d+)\. Must\b\s*(?:—\s*)?(.*)$/);
+    if (m && m[2].trim()) out.push({ round, n: Number(m[1]), text: m[2].trim(), line: i + 1 });
+  });
+  return out;
 }
 
 // ---- runner: git ------------------------------------------------------------------------------------------------------
@@ -200,6 +272,206 @@ export function signalsText(table) {
   return lines.join('\n') + '\n';
 }
 
+// ---- runner: candidate samples ----------------------------------------------------------------------------------------
+export const PARTS = ['scout', 'verifier', 'reviewer', 'final-reviewer', 'judge', 'critic-approach', 'critic-plan', 'planner', 'executor'];
+const ANSWER_FILES = ['plan-review.md', 'approach-review.md', 'review.md', 'verification.md'];
+const TICKET_ID = /(?<![A-Za-z0-9_-])t\/([A-Z]+(?:-[A-Z]+)?-\d+)(?![A-Za-z0-9_-])/;
+const UNSAFE_PATH = /^\/|^[A-Za-z]:|\\|(^|\/)\.\.(\/|$)/;
+
+const fullSha = (repo, rev) => { try { return gitIn(repo, ['rev-parse', '--verify', '-q', rev]).trim() || null; } catch { return null; } };
+const isAncestor = (repo, a, b) => { try { gitIn(repo, ['merge-base', '--is-ancestor', a, b]); return true; } catch { return false; } };
+const existsAt = (repo, base, file) => { try { gitIn(repo, ['cat-file', '-e', `${base}:${file}`]); return true; } catch { return false; } };
+// The files of the tree at `base` that hold `text` (fixed string, its first 60 characters); git grep exits 1 when none does.
+const grepAt = (repo, base, text) => {
+  try {
+    return gitIn(repo, ['grep', '-F', '-l', '-z', '-e', text.slice(0, 60), base, '--']).split('\0').filter(Boolean).map((l) => (l.startsWith(base + ':') ? l.slice(base.length + 1) : l));
+  } catch { return []; }
+};
+// The oldest (or, with `last`, the newest) commit that `git log <args> -- <file>` lists.
+const logFirst = (repo, args, file, last = false) => {
+  const hashes = gitIn(repo, [...LOG, 'log', '--no-show-signature', '-z', '--format=%H', ...args, '--', `:(literal)${file}`]).split('\0').filter(Boolean);
+  return (last ? hashes[hashes.length - 1] : hashes[0]) ?? null;
+};
+
+function contextOf(repo) {
+  const tree = gitIn(repo, ['ls-tree', '-r', '-z', '--name-only', 'HEAD', 'accord/tickets/']).split('\0').filter(Boolean);
+  return { repo, tree: new Set(tree), subjects: subjectsOf(repo), merges: mergesOf(repo, defaultRef(repo)), notes: new Map(), fixed: undefined };
+}
+const ticketsWith = (cx, file) => [...cx.tree].map((p) => p.match(/^accord\/tickets\/([^/]+)\/(.+)$/)).filter((m) => m && m[2] === file).map((m) => m[1]).sort(byCode);
+const skip = (cx, part, why) => { const k = `${part}: ${why}`; cx.notes.set(k, (cx.notes.get(k) ?? 0) + 1); };
+const atHead = (cx, ticket, file) => show(cx.repo, 'HEAD', `accord/tickets/${ticket}/${file}`) ?? '';
+
+/** The files a snapshot replay removes at `base`: the answer-bearing records present there and any file that still holds a known text. */
+function removeAt(cx, ticket, base, texts) {
+  const declared = ANSWER_FILES.map((f) => `accord/tickets/${ticket}/${f}`).filter((p) => existsAt(cx.repo, base, p));
+  const hits = texts.flatMap((t) => grepAt(cx.repo, base, t));
+  return [...new Set([...declared, ...hits])].filter((p) => !UNSAFE_PATH.test(p)).sort(byCode);
+}
+
+// The planner's and the approach critic's input: the last commit that touched the ticket file before the first commit that added plan.md.
+function ticketBase(cx, ticket) {
+  const firstPlan = logFirst(cx.repo, ['--reverse', '--diff-filter=A', 'HEAD'], `accord/tickets/${ticket}/plan.md`);
+  if (!firstPlan) return null;
+  const parent = fullSha(cx.repo, firstPlan + '^');
+  const base = parent ? logFirst(cx.repo, [parent], `accord/tickets/${ticket}.md`) : null;
+  return base ? { base, firstPlan } : null;
+}
+const hasApproach = (text) => /^## Approach\s*\n+(?!#)\S/m.test(text);
+
+/** The Must and Should findings of every review.md that were fixed in git, each with the commit that first recorded it and its fix; cached. */
+function fixedFindings(cx) {
+  if (cx.fixed) return cx.fixed;
+  const out = [];
+  for (const ticket of ticketsWith(cx, 'review.md')) {
+    for (const f of reviewFindings(atHead(cx, ticket, 'review.md'))) {
+      if (f.severity === 'Nice' || !f.fix) continue;
+      const fix = fullSha(cx.repo, `${f.fix}^{commit}`);
+      if (!fix) { skip(cx, 'review', 'a fix sha that is not a commit'); continue; }
+      // The pickaxe over the record: the oldest commit after which the finding's text occurs once more.
+      const rec = logFirst(cx.repo, ['--reverse', `-S${f.text.slice(0, 60)}`, 'HEAD'], `accord/tickets/${ticket}/review.md`);
+      if (!rec) { skip(cx, 'review', 'a finding the record history does not show'); continue; }
+      out.push({ ticket, f, fix, rec });
+    }
+  }
+  return (cx.fixed = out);
+}
+
+const knownOf = (ticket, f) => {
+  const lens = lensOf(f.text);
+  const criterion = f.text.match(/@(ac-\d+)\b/)?.[1];
+  return { id: `${ticket}:review.md:${f.line}`, text: f.text, place: f.place, from: 'review.md', ...(lens ? { lens, lensBy: 'record' } : {}), ...(criterion ? { criterion } : {}), kind: f.kind, truth: 'real' };
+};
+
+// The reviewer, the final reviewer and the verifier: history replays cut at the parent of the commit that first recorded the finding.
+function reviewCandidates(cx, part) {
+  const out = [];
+  for (const { ticket, f, fix, rec } of fixedFindings(cx)) {
+    if (part === 'final-reviewer' ? !f.final : f.final) continue;
+    if (part === 'verifier' && (f.severity !== 'Must' || !/@ac-\d+\b/.test(f.text))) continue;
+    const recParent = fullSha(cx.repo, rec + '^');
+    if (!recParent) { skip(cx, part, 'the recording commit has no parent'); continue; }
+    // A finding is often recorded after its fix, as `fixed in <sha>` at once: the recording commit's parent then holds the fix and
+    // no defect, so the cut moves back to the fix's parent, which is still an ancestor of the record and holds no record of the finding.
+    const base = isAncestor(cx.repo, fix, recParent) ? fullSha(cx.repo, fix + '^') : recParent;
+    if (!base) { skip(cx, part, 'the fix commit has no parent'); continue; }
+    if (grepAt(cx.repo, base, f.text).length) { skip(cx, part, 'the finding text is in the tree at the cut'); continue; }
+    const k = knownOf(ticket, f);
+    out.push({ part, ticket, base, mode: 'history', remove: [], apply: [], known: [k], ...(k.lens ? { lens: k.lens, lensBy: 'record' } : {}), ...(k.criterion ? { criterion: k.criterion } : {}), severity: f.severity, round: f.round, recorded: rec, cut: base === recParent ? 'record' : 'fix', fix });
+  }
+  return out;
+}
+
+// The judge reads the finding as it stood: cut at the fix commit's parent, real findings that should hold (D-17).
+function judgeCandidates(cx) {
+  const out = [];
+  for (const { ticket, f, fix } of fixedFindings(cx)) {
+    const base = fullSha(cx.repo, fix + '^');
+    if (!base) { skip(cx, 'judge', 'the fix commit has no parent'); continue; }
+    const k = knownOf(ticket, f);
+    out.push({ part: 'judge', ticket, base, mode: 'snapshot', remove: removeAt(cx, ticket, base, [f.text]), apply: [], known: [k], truth: 'real', expect: 'holds', severity: f.severity, kind: f.kind, fix });
+  }
+  return out;
+}
+
+// One build task, started at the previous task's commit (task 1: the newest `plan: <id> ready` commit below it).
+function executorCandidates(cx) {
+  const out = [];
+  for (const ticket of ticketsWith(cx, 'ledger.md')) {
+    const done = new Map();
+    for (const { task, sha } of ledgerTasks(atHead(cx, ticket, 'ledger.md'))) if (!done.has(task)) done.set(task, fullSha(cx.repo, `${sha}^{commit}`));
+    for (const [task, sha] of [...done].sort((a, b) => a[0] - b[0])) {
+      if (!sha) { skip(cx, 'executor', 'a done sha that is not a commit'); continue; }
+      let base = done.get(task - 1) ?? null;
+      if (task === 1) {
+        const ready = new RegExp(`^plan: ${esc(ticket)} ready\\b`);
+        base = [...cx.subjects].reverse().find((c) => ready.test(c.subject) && isAncestor(cx.repo, c.sha, sha))?.sha ?? null;
+      }
+      if (!base) { skip(cx, 'executor', 'no start commit for the task'); continue; }
+      const plan = show(cx.repo, base, `accord/tickets/${ticket}/plan.md`);
+      const verify = plan === undefined ? null : taskVerify(plan, task);
+      if (!verify?.length) { skip(cx, 'executor', 'the task or its verify line is not in the plan at its start'); continue; }
+      out.push({ part: 'executor', ticket, base, mode: 'history', remove: [], apply: [], known: [], task, verify, done: sha });
+    }
+  }
+  return out;
+}
+
+const mustKnown = (ticket, file, m, truth) => ({ id: `${ticket}:${file}:${m.line}`, text: m.text, place: '', from: file, truth });
+
+// The plan critic sees the tree at the round-1 plan commit without the answer files; the known defects are the round-1 Musts.
+function criticPlanCandidates(cx) {
+  const out = [];
+  for (const ticket of ticketsWith(cx, 'plan-review.md')) {
+    const musts = recordMusts(atHead(cx, ticket, 'plan-review.md')).filter((m) => m.round === 1);
+    if (!musts.length) continue;
+    const re = new RegExp(`^plan: ${esc(ticket)} round 1([^0-9]|$)`);
+    const base = cx.subjects.find((c) => re.test(c.subject))?.sha;
+    if (!base) { skip(cx, 'critic-plan', 'no round-1 plan commit'); continue; }
+    const known = musts.map((m) => mustKnown(ticket, 'plan-review.md', m, 'real'));
+    out.push({ part: 'critic-plan', ticket, base, mode: 'snapshot', remove: removeAt(cx, ticket, base, known.map((k) => k.text)), apply: [], known });
+  }
+  return out;
+}
+
+// The plan Musts wait for the stored classification (D-24, plan 05); the approach critic's own Musts are given.
+function criticApproachCandidates(cx) {
+  const out = [];
+  for (const ticket of [...new Set([...ticketsWith(cx, 'plan-review.md'), ...ticketsWith(cx, 'approach-review.md')])].sort(byCode)) {
+    const known = [
+      ...recordMusts(atHead(cx, ticket, 'plan-review.md')).map((m) => mustKnown(ticket, 'plan-review.md', m, 'unclassified')),
+      ...recordMusts(atHead(cx, ticket, 'approach-review.md')).map((m) => mustKnown(ticket, 'approach-review.md', m, 'real')),
+    ];
+    if (!known.length) continue;
+    const cut = ticketBase(cx, ticket);
+    if (!cut) { skip(cx, 'critic-approach', 'no ticket-file commit before the first plan commit'); continue; }
+    const text = show(cx.repo, cut.base, `accord/tickets/${ticket}.md`) ?? '';
+    out.push({ part: 'critic-approach', ticket, base: cut.base, mode: 'snapshot', remove: removeAt(cx, ticket, cut.base, known.map((k) => k.text)), apply: [], known, firstPlan: cut.firstPlan, approach: hasApproach(text) });
+  }
+  return out;
+}
+
+// A planner is not a checking role (D-04): no known defect is required.
+function plannerCandidates(cx) {
+  const out = [];
+  for (const ticket of ticketsWith(cx, 'plan.md')) {
+    const cut = ticketBase(cx, ticket);
+    if (!cut) { skip(cx, 'planner', 'no ticket-file commit before the first plan commit'); continue; }
+    const text = show(cx.repo, cut.base, `accord/tickets/${ticket}.md`) ?? '';
+    out.push({ part: 'planner', ticket, base: cut.base, mode: 'history', remove: [], apply: [], known: [], firstPlan: cut.firstPlan, approach: hasApproach(text) });
+  }
+  return out;
+}
+
+// The scout's reply is scored against the merged diff, which benchmark.mjs `truthOf` computes at replay time.
+function scoutCandidates(cx) {
+  const out = [];
+  const ids = [...new Set(cx.merges.map((m) => m.subject.match(TICKET_ID)?.[1]).filter(Boolean))].sort(byCode);
+  for (const ticket of ids) {
+    const named = mergesNamed(cx.merges, ticket);
+    const base = mergedFilesOf(cx.repo, named).base;
+    if (!base) { skip(cx, 'scout', 'no merge base'); continue; }
+    const file = `accord/tickets/${ticket}.md`;
+    const apply = [];
+    if (!existsAt(cx.repo, base, file)) {
+      // The ticket file is the scout's input and the base predates it: apply it from the planner's cut, else from its first commit.
+      const from = ticketBase(cx, ticket)?.base ?? logFirst(cx.repo, ['--reverse', 'HEAD'], file);
+      if (from) apply.push({ path: file, from });
+    }
+    out.push({ part: 'scout', ticket, base, mode: 'snapshot', remove: removeAt(cx, ticket, base, []), apply, known: [], merge: named[0].sha });
+  }
+  return out;
+}
+
+export function candidatesFor(cx, part) {
+  if (part === 'reviewer' || part === 'final-reviewer' || part === 'verifier') return reviewCandidates(cx, part);
+  if (part === 'judge') return judgeCandidates(cx);
+  if (part === 'executor') return executorCandidates(cx);
+  if (part === 'critic-plan') return criticPlanCandidates(cx);
+  if (part === 'critic-approach') return criticApproachCandidates(cx);
+  if (part === 'planner') return plannerCandidates(cx);
+  return scoutCandidates(cx);
+}
+
 // ---- runner: modes ----------------------------------------------------------------------------------------------------
 const USAGE = 'usage: node scripts/r3-samples.mjs --signals | --candidates [--part <p>] | --check\n';
 
@@ -212,6 +484,18 @@ export async function main(args, { repo }) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, JSON.stringify(table, null, 2) + '\n');
     process.stdout.write(signalsText(table));
+    return 0;
+  }
+  if (args[0] === '--candidates') {
+    const rest = args.slice(1);
+    if (rest.length && (rest.length !== 2 || rest[0] !== '--part')) return err(USAGE);
+    const part = rest[1];
+    if (part !== undefined && !PARTS.includes(part)) return err(`unknown part ${part}; the parts are ${PARTS.join(', ')}`);
+    let cx;
+    try { cx = contextOf(repo); } catch (e) { return err(`not a git repository with a commit: ${String(e.stderr ?? e.message).trim()}`); }
+    const out = Object.fromEntries((part ? [part] : PARTS).map((p) => [p, candidatesFor(cx, p)]));
+    process.stdout.write(JSON.stringify(part ? out[part] : out, null, 2) + '\n');
+    for (const [why, n] of cx.notes) process.stderr.write(`left out: ${why} (${n})\n`);
     return 0;
   }
   return err(USAGE);

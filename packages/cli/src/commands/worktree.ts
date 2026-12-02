@@ -1367,12 +1367,12 @@ function claimSlice(snapshot: RepoSnapshot, id: string): { n: number; tasks: num
 
 /**
  * Issue #454: a later slice is cut at the claim branch's tip and only takes merges (slices.md), so the claim branch is never rebased under it: under `git.merge: rebase` or a `git.sync` command (the two ways
- * sync rewrites the branch) a sync of slice `n` is refused, before any network call and again right after the fetch (PR #460 review: a teammate's push since the last fetch), once a later slice's branch exists here, on origin as this clone last fetched it, or in accord's slice record.
+ * sync rewrites the branch) a sync of the claim branch's slice `n` (of this repository, at any stage: PR #460 re-check) is refused, before any network call and again right after the fetch (PR #460 review: a teammate's push since the last fetch), once a later slice's branch exists here, on origin as this clone last fetched it, or in accord's slice record.
  */
 function stackedRefusal(ctx: CommandContext, id: string, n: number): void {
   const sync = ctx.snapshot.config?.git?.sync;
   if (sync === undefined && ctx.snapshot.config?.git?.merge !== 'rebase') return;
-  const later = (workOf(ctx.snapshot, id)?.plan?.slices ?? []).filter((s) => s.n > n).map((s) => s.n);
+  const later = (workOf(ctx.snapshot, id)?.plan?.slices ?? []).filter((s) => s.n > n && s.repo === undefined).map((s) => s.n);
   const recorded = new Set(readSlices(ctx.root).filter((r) => r.id === id).map((r) => r.n));
   const stacked = later
     .filter((k) => recorded.has(k) || ['refs/heads/', 'refs/remotes/origin/'].some((p) => gitOk(ctx.root, ['rev-parse', '--verify', '-q', p + sliceBranch(id, k)])))
@@ -1407,13 +1407,16 @@ export function worktreeSync(ctx: CommandContext, id: string): number {
   const builtInRebase = ctx.snapshot.config?.git?.merge === 'rebase' && ctx.snapshot.config?.git?.sync === undefined;
   // Issue #454: slice 1 of a sliced ticket is verified on the claim branch while later slices' tasks keep the whole ticket at build, so there the slice's own tasks and review decide
   const slice = stage === 'build' ? claimSlice(ctx.snapshot, id) : undefined;
+  // PR #460 re-check: the claim branch of any sliced plan, whatever the stage, is never rewritten under a slice stacked on it
+  const planSlices = workOf(ctx.snapshot, id)?.plan?.slices ?? [];
+  const stacked = planSlices.length === 0 ? undefined : firstMainSlice(planSlices);
   const own = slice === undefined ? undefined : sliceStageOf(ctx.root, ctx.snapshot, id, { n: slice.n, tasks: slice.tasks, claim: true });
   if (slice !== undefined && own !== undefined) {
     if (own !== 'verify') throw new UsageError(`slice ${slice.n} of ${id} is at stage ${own}, and accord worktree sync runs only at verify, after review - nothing was merged`);
-    stackedRefusal(ctx, id, slice.n);
   } else if (stage !== 'verify' && !(stage === 'done' && builtInRebase)) {
     throw new UsageError(`${id} is at stage ${stage ?? 'none'}, and accord worktree sync runs only at verify, after review - nothing was merged`);
   }
+  if (stacked !== undefined) stackedRefusal(ctx, id, stacked);
   // a repository script runs only once the person allowed it: refused before any network call, like the checks above
   const declared = ctx.snapshot.config?.git?.sync;
   const refusal = declared === undefined ? undefined : scriptRefusal(ctx.root, 'git.sync', declared);
@@ -1421,7 +1424,7 @@ export function worktreeSync(ctx: CommandContext, id: string): number {
   if (!gitOk(ctx.root, ['remote', 'get-url', 'origin'])) return 0;
   fetchOrigin(ctx, true);
   // PR #460 review: a later slice a teammate pushed since the last fetch is on origin now; checked again before anything is rebased or committed
-  if (slice !== undefined && own === 'verify') stackedRefusal(ctx, id, slice.n);
+  if (stacked !== undefined) stackedRefusal(ctx, id, stacked);
   const ref = gitDefaultRef(ctx.root);
   if (ref === undefined) {
     ctx.stdout.write('no origin/HEAD, origin/main or origin/master in this clone - nothing was merged\n');

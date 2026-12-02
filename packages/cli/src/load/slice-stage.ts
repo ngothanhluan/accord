@@ -1,40 +1,45 @@
 // Issue #454 and its PR #460 review: the stage of the slice a checkout works, for `accord anchor`, the session-resume hooks and `accord worktree sync`, so the three say the same. Only a plan whose `## Slice`
 // sections are all in this repository is judged per slice; any other plan keeps the whole ticket's stage. The git facts core's `sliceStage` needs are read here: the commits on the branch after the last change to
-// review.md (the loader reads that window, `afterVerify`, only for a ticket with no open task, and a later slice's open task keeps it unread) and, for a slice after the claim branch's, which review rounds lie
+// review.md (read as the loader reads `afterVerify`, which it reads only for a ticket with no open task, and a later slice's open task keeps it unread) and, for a slice after the claim branch's, which review rounds lie
 // before its start (`withSliceRounds`). Nothing here writes, and every git argument is a literal or a checked sha.
 import { execFileSync } from 'node:child_process';
 import { isSha, sliceStage, workOf } from '@accord-dev/accord-core';
 import type { RepoSnapshot } from '@accord-dev/accord-core';
+import { defaultRefOf, parseAfterLog } from './fs.js';
 import { withSliceRounds } from './slice-rounds.js';
 
-const GIT = { encoding: 'utf8' as const, stdio: ['ignore', 'pipe', 'pipe'] as ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 };
-const LOG = ['-c', 'log.showSignature=false', 'log', '--no-show-signature'];
-/** More commits than this after the last review change are not read one by one: the stage is then not known. */
+const GIT = { encoding: 'utf8' as const, stdio: ['ignore', 'pipe', 'pipe'] as ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024, env: { ...process.env, GIT_NO_LAZY_FETCH: '1' } };
+/** More commits than this after the last review change are not read: the stage is then not known. */
 const MAX_AFTER = 200;
 
-type After = { sha: string; parents: string[]; files: string[] };
-
 /**
- * The commits on HEAD's first-parent line after the last commit that changed `accord/tickets/<id>/review.md`, oldest first, with their parents and, for a commit with one parent, its paths (a merge's paths are
- * never read, as the loader's walk does). Undefined when git cannot say, when review.md was never committed, or when more than MAX_AFTER commits follow.
+ * The commits after the last commit that changed `accord/tickets/<id>/review.md`, read as the loader reads a ticket's after-verify window (`ownAfterVerify` in fs.ts): reachable from HEAD and from neither that
+ * commit nor the default ref, every parent followed (a hand-made commit that came in as a merge's second parent counts), one `git log -z --name-only --remerge-diff`, so a merge lists only what was resolved by
+ * hand (a clean merge lists nothing), and without `--remerge-diff` (git before 2.36) or with no default ref a merge lists no paths and counts as hand-made, as there. Oldest first. Undefined, so the stage is not
+ * known, when the clone is shallow (its grafted root shows every file added, so the last change of review.md cannot be found), when review.md was never committed, when more than MAX_AFTER commits follow, or when
+ * git fails. Three git calls whatever the number of commits.
  */
-export function reviewAfter(root: string, id: string): After[] | undefined {
+export function reviewAfter(root: string, id: string): ReturnType<typeof parseAfterLog> | undefined {
   try {
-    const start = execFileSync('git', [...LOG, '-1', '--format=%H', 'HEAD', '--', `:(literal)accord/tickets/${id}/review.md`], { cwd: root, ...GIT }).trim();
+    if (execFileSync('git', ['rev-parse', '--is-shallow-repository'], { cwd: root, ...GIT }).trim() !== 'false') return undefined;
+    const start = execFileSync('git', ['-c', 'log.showSignature=false', 'log', '--no-show-signature', '-1', '--format=%H', 'HEAD', '--', `:(literal)accord/tickets/${id}/review.md`], { cwd: root, ...GIT }).trim();
     if (!isSha(start)) return undefined;
-    const lines = execFileSync('git', [...LOG, '--first-parent', `--max-count=${MAX_AFTER + 1}`, '--format=%H %P', `${start}..HEAD`], { cwd: root, ...GIT })
-      .split('\n')
-      .map((l) => l.trim())
-      .filter((l) => l !== '');
-    if (lines.length > MAX_AFTER) return undefined;
-    return lines.reverse().map((l) => {
-      const [sha, ...parents] = l.split(' ');
-      const files =
-        parents.length === 1
-          ? execFileSync('git', ['diff-tree', '--no-commit-id', '--name-only', '-r', '-z', '--no-renames', sha], { cwd: root, ...GIT }).split('\0').filter((p) => p !== '')
-          : [];
-      return { sha, parents, files };
-    });
+    const def = defaultRefOf(root);
+    // BUG-LN-19: no --reverse beside --remerge-diff (git 2.36 to 2.47 list a clean merge's files wrong with it); the list is put oldest first below, as the loader does
+    const args = (remerge: boolean): string[] => [
+      '-c', 'core.quotePath=false', '-c', 'log.showSignature=false', 'log', '--no-show-signature', '-z', '--topo-order', `--max-count=${MAX_AFTER + 1}`, '--format=%x01%H%x00%P', '--name-only', '--no-renames',
+      ...(remerge ? ['--remerge-diff'] : []), 'HEAD', '^' + start, ...(def === undefined ? [] : ['^' + def]), '--',
+    ];
+    let raw: string;
+    let remerged = def !== undefined;
+    try {
+      raw = execFileSync('git', args(true), { cwd: root, ...GIT });
+    } catch {
+      remerged = false;
+      raw = execFileSync('git', args(false), { cwd: root, ...GIT });
+    }
+    const commits = parseAfterLog(raw, remerged);
+    return commits.length > MAX_AFTER ? undefined : commits.reverse();
   } catch {
     return undefined;
   }

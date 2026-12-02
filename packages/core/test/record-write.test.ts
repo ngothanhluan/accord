@@ -206,6 +206,28 @@ it('risk:data-loss a critic risk mark that is the kind alone in any letter case 
   }
 });
 
+it('risk:regression a critic Nice whose risk mark is none or low is no risk finding: dropped from ruleset 0.24.0, deferred before it, and a Nice with a kind stays open (10-REVIEW WR-01)', () => {
+  for (const mark of ['rests on: risk: low', 'risk: none', 'risk: LOW']) {
+    for (const [kind, opts] of [['approach', OPTS], ['plan', PLAN_OPTS]] as const) {
+      const reply = `1. Nice — a smaller way\n   ${mark}\n`;
+      const dropped = ok(appendRound(kind, undefined, reply, opts));
+      expect(dropped.text, `${kind} ${mark}`).toBe('Round record: 1\n\n## Round 1 (whole)\n\nNo findings\n');
+      expect(dropped, `${kind} ${mark}`).toMatchObject({ findings: 0, niceNotWritten: 1 });
+      const kept = ok(appendRound(kind, undefined, reply, { ...opts, noNice: false }));
+      expect(kept.text, `${kind} ${mark}`).toContain('1. Nice — a smaller way — deferred\n');
+      expect(parseRounds(opts.file, kept.text, kind).cycles[0].rounds[0].findings[0], `${kind} ${mark}`).toMatchObject({ state: 'deferred', risk: undefined });
+    }
+  }
+  const risky = ok(appendRound('plan', undefined, '1. Nice — a smaller way\n   rests on: risk: Data-Loss\n', PLAN_OPTS));
+  expect(risky.text).toContain('1. Nice — a smaller way — open\n');
+  expect(parseRounds(PLAN_OPTS.file, risky.text, 'plan').cycles[0].rounds[0].findings[0]).toMatchObject({ state: 'open', risk: 'data-loss' });
+});
+
+it('risk:regression a review (version 2) Nice whose risk mark is none is still refused, never dropped as a Nice (10-REVIEW WR-01)', () => {
+  const f = faults(appendRound('review', undefined, '1. Nice — quality — a smaller way — none\n   risk: none\n', { file: 'accord/tickets/T-1/review.md', noNice: true, head: 'abc1234def56', security: 'none' }));
+  expect(f.some((x) => x.of === 'reply' && x.line === 1)).toBe(true);
+});
+
 it('risk:regression a review (version 2) reply with a sentence after risk: is still refused, as before (10-REVIEW WR-01)', () => {
   const f = faults(appendRound('review', undefined, '1. Must — security — the token reaches the log — src/log.ts:8\n   risk: security is handled by the proxy\n', { file: 'accord/tickets/T-1/review.md', noNice: true, head: 'abc1234def56', security: 'none' }));
   expect(f.length).toBeGreaterThan(0);

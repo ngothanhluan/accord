@@ -441,6 +441,11 @@ export const partSection = (part, ctx) => {
   const out = ['## ' + part, '', partIntro(part, def, set), ''];
   if (p.short) out.push(`This part has ${plural(p.short.count, 'sample')} where ${p.short.wanted} were wanted: ${p.short.reason}.`, '');
   out.push(t.text);
+  // A part with fewer samples than wanted lists each sample's row per arm, so nothing is hidden in the arm medians.
+  if (p.short) {
+    out.push(`### The ${plural(p.short.count, 'sample')} of this part`, '', '| sample | ticket | criterion | arm | known defects found | wall-clock min |', '| ---: | --- | --- | --- | ---: | ---: |',
+      ...set.records.map((r) => `| ${r.n} | ${r.ticket ?? '-'} | ${r.sample?.criterion ?? '-'} | ${armKey(r)} | ${r.detail ? `${r.detail.found.length} of ${r.detail.known}` : '-'} | ${f1(r.minutes)} |`), '');
+  }
   if (part === 'scout') out.push(`The arms follow the rungs of Phase 9: ${p.arms.map(armKey).join(', then ')}; the last runs only where the one before it failed (09-CONTEXT D-01, 10.1 D-20).`, '');
   out.push('### Split by whether a signal fires (D-12)', '', ...splitLines(part, def, set.records, fireGroup, ['a signal fires', 'none fires', 'signals not computable']), '');
   if (part === 'reviewer' || part === 'judge') {
@@ -471,17 +476,206 @@ const prepare = (state, ctx) => {
 // The weights `weighted` gives fresh input, cache read, cache write and output, read from the function itself.
 const weights = () => ['input', 'cacheRead', 'cacheWrite', 'output'].map((k) => weighted({ input: 0, cacheRead: 0, cacheWrite: 0, output: 0, [k]: 1 }));
 
+// ---- the sections after the parts ---------------------------------------------------------------------------------------------------------------------
+const redactor = (pairs) => {
+  const rules = (pairs ?? []).filter(([from]) => typeof from === 'string' && from !== '').map(([from, to]) => {
+    const slashed = from.replace(/\\/g, '/');
+    const text = [...new Set([slashed, slashed.replace(/\//g, '\\')])].map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+    return [new RegExp(text, 'gi'), to];
+  });
+  return (s) => rules.reduce((t, [re, to]) => t.replace(re, to), String(s));
+};
+
+// Why a saved run does not count (the runner's `whyNot`).
+const whyNot = (rec) => [
+  ...(rec.loaded ? [`loaded: ${f1((rec.wall ?? 0) / 60000)} min wall-clock against ${f1((rec.ms ?? 0) / 60000)} min active`] : []),
+  ...((rec.contaminated ?? []).length ? [`contaminated: ${rec.contaminated.join('; ')}`] : []),
+  ...(rec.refused ? ['refused: the reply is not in the one answer form the brief asked for'] : []),
+];
+
+function controlsSection(ctx) {
+  return ['## Replay controls', '', ...(ctx.controls
+    ? ['Every replay was made by `prepareReplay` under these controls (from docs/benchmark/round-r3-replay.md):', '', ctx.controls.trim()]
+    : ['The replay controls are recorded in docs/benchmark/round-r3-replay.md.']), ''];
+}
+
+const SIGNAL_NAMES = (s) => [
+  ...((s.sensitive ?? []).length ? [`sensitive (${[...new Set(s.sensitive.map((x) => x.area))].join(', ')})`] : []),
+  ...(s.large ? ['large'] : []), ...(s.epic ? ['epic'] : []), ...(s.risk ?? []).map((k) => `risk:${k}`),
+];
+const yes = (b) => (b ? 'yes' : 'no');
+
+function signalsSection(ctx) {
+  const out = ['## Signals (D-12, D-13)', ''];
+  const sig = ctx.signals;
+  if (!isObj(sig) || !Array.isArray(sig.tickets)) return [...out, 'The signal table is missing.', ''];
+  out.push("Every sample is tagged, with no model call, from the records of its ticket (D-12): a `sensitive:` path among the ticket's files, the scout's count of code areas and the large threshold, an epic, and the `risk:<kind>` marks of its plan. "
+    + `The table was computed at commit ${sig.computedAt ?? 'unknown'}; a signal that fires is a reason a rule of the recorded direction would keep a critic.`, '',
+  '| ticket | signals that fire | code areas | round-1 Musts | plan critic found a Must | small |', '| --- | --- | ---: | ---: | --- | --- |');
+  for (const t of sig.tickets) {
+    const s = t.signals ?? {};
+    out.push(`| ${t.ticket} | ${SIGNAL_NAMES(s).join('; ') || 'none'} | ${(s.areas ?? []).length} | ${t.roundOneMusts ?? 0} | ${yes((t.roundOneMusts ?? 0) > 0)} | ${yes(t.small)} |`);
+  }
+  const tot = sig.totals;
+  if (isObj(tot) && tot.tickets !== undefined) out.push('', `${tot.tickets} tickets, ${tot.musts} Musts (${tot.roundOneMusts} in round 1), ${tot.small} small, ${tot.firing} with a signal firing, ${tot.firingWithoutRisk} with a signal firing other than a risk mark.`);
+  out.push('', 'Signals that cannot be computed from the records:', '', ...((sig.notComputable ?? []).length ? sig.notComputable.map((x) => `- ${x.signal}: ${x.why}`) : ['None.']));
+  if (sig.epicNote) out.push(`- epic: ${sig.epicNote}`);
+  if ((sig.proxies ?? []).length) out.push('', 'Computed through a proxy:', '', ...sig.proxies.map((x) => `- ${x.signal}: ${x.proxy}`));
+  out.push('');
+  return out;
+}
+
+// ---- D-09: leaving the plan critic out -----------------------------------------------------------------------------------------------------------
+// The outcome of one critic Must from its three compare verdicts: found with a record finding is caught later, found with none is absent from the final diff, not found reached the end.
+function outcomeOf(verdicts) {
+  const m = majority(verdicts ?? []);
+  if (!m) return { kind: 'pending', text: 'not judged yet' };
+  const hit = (verdicts ?? []).find((v) => v && v.verdict === 'found' && (m.finding === null || v.finding === m.finding));
+  if (m.verdict === 'found' && m.finding !== null) return { kind: 'caught', text: `caught at ${cell(hit?.evidence ?? 'a record')}` };
+  if (m.verdict === 'found') return { kind: 'absent', text: 'absent from the final diff' };
+  return { kind: 'end', text: 'reached the end' };
+}
+
+function buildsSection(def, state, criticRecords) {
+  const out = ['## Leaving the plan critic out (D-09)', ''];
+  const builds = Array.isArray(def.builds) ? def.builds : [];
+  const ran = builds.some((b) => state.builds?.[b.ticket]?.runs?.length || state.builds?.[b.ticket]?.compare);
+  out.push("Each ticket below was built from its round-1 plan as first drafted, with no plan critic, and the build's review and verification records were compared with the Musts the plan critic had reported (D-09). A ticket with no signal firing was taken first (D-13). "
+    + 'The approach critic was not left out (D-23, see Not measured).', '');
+  if (!builds.length) return [...out, 'The definition names no build ticket.', ''];
+  if (!ran) out.push('The builds have not run.', '');
+  for (const b of builds) {
+    const sg = b.signals ?? {};
+    out.push(`### ${b.ticket}`, '',
+      `- Signals: sensitive paths ${(sg.sensitive ?? []).length ? sg.sensitive.map((x) => x.path).join(', ') : 'none'}; code areas ${(sg.areas ?? []).length}; large ${yes(sg.large)}; epic ${yes(sg.epic)}; risk marks ${(sg.risk ?? []).length ? sg.risk.join(', ') : 'none'}; a signal fires: ${yes(b.fires)} (without the risk marks: ${yes(b.firesWithoutRisk)}).`,
+      `- Round-1 plan: ${plural(b.tasks ?? 0, 'task')}, ${plural(b.roundOneMusts ?? 0, 'Must')} reported by the plan critic.`);
+    const critic = criticRecords.find((r) => r.n === b.critic && !r.conditional);
+    if (critic) out.push(`- The plan critic's own run on this ticket's round-1 plan took ${f1(critic.minutes)} wall-clock minutes and ${f1(critic.active)} active minutes (critic-plan sample ${b.critic}, ${armKey(critic)}).`);
+    else out.push(`- The plan critic's own run on this ticket's round-1 plan (critic-plan sample ${b.critic}) is not counted yet.`);
+    out.push('');
+    const rec = state.builds?.[b.ticket];
+    const cmp = rec?.compare;
+    if (!rec) { out.push('Not run yet.', ''); continue; }
+    const results = [];
+    if (cmp?.musts?.length) {
+      out.push('| Must | critic Must | outcome |', '| ---: | --- | --- |');
+      for (const m of cmp.musts) {
+        const o = outcomeOf(cmp.verdicts?.[`m${m.i}`]);
+        results.push(o.kind);
+        out.push(`| ${m.i} | ${cell(String(m.text).slice(0, 120))} | ${o.text} |`);
+      }
+      out.push('');
+    } else out.push('No critic Must is compared yet.', '');
+    const open = Array.isArray(rec.openMusts) ? rec.openMusts : null;
+    out.push(open === null ? 'New Musts open at the end: not recorded yet.' : open.length ? `New Musts open at the end: ${open.length}` : 'New Musts open at the end: none.');
+    for (const o of open ?? []) out.push(`- ${o.record}:${o.line}: ${cell(o.text)}`);
+    out.push('');
+    const stages = Object.entries(rec.minutes ?? {}).filter(([, m]) => m.runs > 0 || m.wall > 0);
+    if (stages.length) {
+      const sum = (k) => stages.reduce((t, [, m]) => t + (m[k] ?? 0), 0);
+      out.push('Minutes by stage (wall-clock is summed over the runs of a stage, so parallel runs add):', '', '| stage | runs | wall-clock min | active min |', '| --- | ---: | ---: | ---: |',
+        ...stages.map(([k, m]) => `| ${k} | ${m.runs} | ${f1(m.wall)} | ${f1(m.active)} |`), `| all stages | ${sum('runs')} | ${f1(sum('wall'))} | ${f1(sum('active'))} |`, '');
+    }
+    const bad = results.filter((k) => k === 'end').length;
+    const pending = results.filter((k) => k === 'pending').length + (results.length === 0 ? 1 : 0) + (open === null ? 1 : 0);
+    const defn = "D-11's definition: every critic Must caught later or absent, and no new Must open at the end";
+    const why = [bad > 0 ? `${plural(bad, 'critic Must', 'critic Musts')} reached the end` : '', (open?.length ?? 0) > 0 ? `${plural(open.length, 'new Must', 'new Musts')} open at the end` : ''].filter(Boolean).join('; ');
+    if (bad > 0 || (open?.length ?? 0) > 0) out.push(`Result: quality does not hold by ${defn} (${why}).`, '');
+    else if (pending > 0) out.push(`Result: not decided yet by ${defn}: some verdicts or the open Musts are not collected.`, '');
+    else out.push(`Result: quality holds by ${defn}.`, '');
+  }
+  return out;
+}
+
+// ---- what was not measured ------------------------------------------------------------------------------------------------------------------------
+function notMeasuredSection(samples) {
+  const given = [...new Set(samples.filter((s) => s.part === 'critic-approach' && (s.known ?? []).some((k) => k.truth === 'given')).map((s) => s.ticket))];
+  return ['## Not measured', '',
+    '- The debugger and the researcher were not measured: git holds too few records of either to make samples (D-03). The auditor was removed in Phase 08.6.',
+    '- The arm proposed for the `critic` route was measured in approach and plan mode only; the same `models.critic` key also drives `diff` and `split`, which were not benchmarked: `diff` runs only after a plan fix and `split` has almost no records (D-21).',
+    '- The `ui` lens and the team lenses were not measured: this repository holds no review record under them, and measuring them needs a repository with UI work. No made-up UI defect was seeded (D-22).',
+    `- The approach-critic-out build and the both-critics-out build were dropped (D-23): git keeps, for most tickets, only the Approach after critique, and the tickets that hold a first draft and an approach-critic Must${given.length ? ` (${given.join(', ')})` : ''} are not small, so the small tickets D-11 asks for do not exist. `
+      + 'The question of leaving the approach critic out rests on the critic-approach arm results and the plan-critic-out builds above (D-10).', ''];
+}
+
+function handcheckSection(handcheck) {
+  const out = ['## Hand-checked judgements', ''];
+  if (!Array.isArray(handcheck) || !handcheck.length) return [...out, 'Not yet recorded.', ''];
+  const agrees = (h) => h.agree === true || h.agree === 'agree';
+  out.push("A sample of the model judge's majorities, labels and build comparisons was read by hand against the reply and the known defect:", '',
+    '| result | kind | judge majority | hand reading | agreement | note |', '| --- | --- | --- | --- | --- | --- |',
+    ...handcheck.map((h) => `| ${cell(h.tag)} | ${cell(h.kind)} | ${cell(h.majority)} | ${cell(h.hand)} | ${agrees(h) ? 'agree' : 'disagree'} | ${cell(h.note)} |`), '',
+    `Agreement: ${handcheck.filter(agrees).length} of ${handcheck.length}.`, '');
+  return out;
+}
+
+function answersSection(answers) {
+  const out = ["## Owner's answers", ''];
+  if (!Array.isArray(answers) || !answers.length) return [...out, 'Not yet recorded.', ''];
+  return [...out, ...answers.map((a) => `- ${a.part}, ${a.kind}, ${a.proposal}: ${a.answer}. ${a.question} ${a.words ?? ''}`.trimEnd()), ''];
+}
+
+// ---- runs not counted, superseded runs, measurement notes ------------------------------------------------------------------------------------------
+function notCountedSection(state, redact) {
+  const out = ['## Runs not counted', '', 'Samples left out of a part, rows whose saved run does not count, rows with no run, and the reasons the runner printed when it matched the runs of each row.', ''];
+  const lines = [];
+  for (const [part, left] of Object.entries(state.leftOut ?? {})) for (const [n, why] of Object.entries(left ?? {})) lines.push(`- ${part} ${n}: ${why}`);
+  for (const row of sortBy(Object.values(state.rows ?? {}), (r) => r.tag)) {
+    const rec = state.runs?.[row.tag];
+    if (clean(rec)) continue;
+    lines.push(rec ? `- ${row.tag}: run ${rec.id} is not counted (${whyNot(rec).join('; ')})` : `- ${row.tag}: no counted run`);
+  }
+  for (const notes of Object.values(state.collectNotes ?? {})) for (const l of notes ?? []) if (!/: run \S+ is not counted \(/.test(l)) lines.push(`- ${String(l).trim()}`);
+  out.push(...(lines.length ? lines.map(redact) : ['None.']), '');
+  return out;
+}
+
+function supersededSection(state, redact) {
+  const out = ['## Superseded runs', '', 'Runs of a row that were loaded, contaminated or refused and were replaced by a later run of the same row; none of them counts.', ''];
+  const lines = [];
+  for (const tag of Object.keys(state.runs ?? {}).sort()) {
+    const rec = state.runs[tag];
+    for (const old of rec?.superseded ?? []) lines.push(`- ${tag}: run ${old.id} is superseded by run ${rec.id} (${whyNot(old).join('; ') || 'not counted'})`);
+  }
+  out.push(...(lines.length ? lines.map(redact) : ['None.']), '');
+  return out;
+}
+
+function measurementNotes(def, state, parts, sets, ctx, redact) {
+  const out = ['## Measurement notes', '',
+    '- Wall-clock minutes are the first to the last timestamp of a run, and active minutes leave the idle gaps out. A run on a loaded machine (wall-clock far above active) is re-run and never adjusted.',
+    '- A model judge decides whether a known defect was found, three runs per result, the majority wins; a result with fewer than three parsed verdicts is not scored.'];
+  const precheck = Object.values(state.verdicts ?? {}).flatMap((o) => Object.values(o)).filter((v) => isObj(v) && v.settledBy === 'precheck').length;
+  out.push(def.approved?.precheck === true ? `- The pre-check settled ${plural(precheck, 'result')} without a model judge.` : '- The model judge ran on every result; no result was settled by the pre-check.');
+  const labels = Object.values(state.rows ?? {}).filter((r) => r.labelRow && !clean(state.runs?.[r.tag])).length;
+  if (labels) out.push(`- ${plural(labels, 'labelling row')} still have no counted run; a Must with no label is not counted as false.`);
+  for (const part of parts) {
+    const s = sets[part];
+    if (s.waiting.length) out.push(`- ${part}: ${plural(s.waiting.length, 'counted run')} not scored yet (see the part's section).`);
+    if (s.skipped.length) out.push(`- ${part}: ${plural(s.skipped.length, 'counted run')} not scored.`);
+  }
+  if (ctx.notes && ctx.notes.trim()) out.push('', redact(ctx.notes.trim()));
+  out.push('');
+  return out;
+}
+
 export function r3Report(state, ctx) {
   const c = prepare(state, ctx);
   const def = c.def;
+  const redact = redactor(c.redact);
   const [wi, wr, ww, wo] = weights();
   const parts = R3_PARTS.filter((p) => Object.hasOwn(def.parts, p));
+  const sets = Object.fromEntries(parts.map((p) => [p, recordsOf(state, p, def, c.samples)]));
   return [
     '# Round r3 benchmark', '',
     `Suggestions only: this report changes no agent definition. Each part is one agent (the critic in two modes) measured on samples taken from this repository's merged tickets, replayed at the commit before the answer existed. The agents measured are those of accord ${c.accord ?? 'unknown'}. `
-      + `Cost per run is weighted tokens (fresh input ${wi}, cache read ${wr}, cache write ${ww}, output ${wo}) times the model's price factor from ${def.pricesAt || 'no date'}. Minutes are wall-clock (first to last timestamp of the run) and active (gaps over 10 minutes left out). `
+      + `Cost per run is weighted tokens (fresh input ${wi}, cache read ${wr}, cache write ${ww}, output ${wo}) times the model's price factor from ${def.pricesAt || 'no date'}. Minutes are wall-clock (first to last timestamp of the run) and active (idle gaps left out). `
       + 'A proposed arm is the fastest arm whose quality is not worse than the default, the cheaper one between equals (D-06); this report only proposes, and each proposal is one question to the owner.', '',
+    ...controlsSection(c), ...signalsSection(c),
     ...parts.flatMap((p) => [partSection(p, c), '']),
+    ...buildsSection(def, state, sets['critic-plan']?.records ?? []),
+    ...notMeasuredSection(c.samples), ...handcheckSection(c.handcheck), ...answersSection(c.answers),
+    ...notCountedSection(state, redact), ...supersededSection(state, redact), ...measurementNotes(def, state, parts, sets, c, redact),
   ].join('\n');
 }
 

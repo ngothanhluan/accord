@@ -6,6 +6,7 @@
 // `--followup --part planner|executor` prints one check row per counted run. `--judge --part <part>` prints three model-judge rows per counted result and known defect (Discretion Ruling).
 // accord calls no model: `--plan` prints the dispatch table, the session dispatches the rows, `--collect` reads the transcripts back, `--pending` lists what still has to run.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, execSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -44,7 +45,7 @@ const derived = (r) => r.stepUp || r.followup || r.modelJudge || r.labelRow;
 export const isLoaded = (wallMs, activeMs) => wallMs - activeMs > 2 * 60000 && wallMs > 1.5 * activeMs;
 
 // ---- state: <bench>/round-r3.json -----------------------------------------------------------------------------------------
-const emptyState = () => ({ rows: {}, replays: {}, runs: {}, checks: {}, leftOut: {}, verdicts: {}, labels: {}, falseSamples: [], builds: {} });
+const emptyState = () => ({ rows: {}, replays: {}, runs: {}, checks: {}, leftOut: {}, verdicts: {}, labels: {}, falseSamples: [], builds: {}, collectNotes: {} });
 function readState(file) {
   if (!fs.existsSync(file)) return emptyState();
   try { return { ...emptyState(), ...JSON.parse(fs.readFileSync(file, 'utf8')) }; } catch (e) { throw new Problem(`${slashed(file)} does not parse: ${e.message}; restore it or remove it`, { cause: e }); }
@@ -577,6 +578,8 @@ async function collectPart({ repo, part, deps }) {
       state.checks[row.tag] = { runId: rec.id, ...(sample ? await checkOf({ part, row, rec, sample, state, main, deps }) : { reason: `no sample ${row.n} in the sample list` }) };
     }
   }
+  // The reasons printed below are kept, so the report can list why a run of this part does not count.
+  state.collectNotes[part] = lines;
   saveState(stateFile, state);
   const counted = all.filter((r) => clean(state.runs[r.tag])).length;
   if (lines.length) process.stdout.write(lines.join('\n') + '\n');
@@ -965,6 +968,23 @@ function buildPlan({ entry, ticket, main, bench, cli, state, stateFile, list }) 
   return 0;
 }
 
+// The Musts a build left open (D-11): a `Must <n> ...` line of its review.md whose status, the last ` — ` segment, is neither `fixed in <sha>` nor `deferred`, and a `## @ac-<n>` block of its
+// verification.md whose `Result:` is fail or blocked. { record, line, text } each, line numbers from 1.
+export function openMustsOf(review, verification) {
+  const out = [];
+  String(review ?? '').split(/\r?\n/).forEach((text, i) => {
+    if (/^Must \d+\b/.test(text) && !/ — (?:fixed in \S+|deferred)\s*$/.test(text)) out.push({ record: 'review.md', line: i + 1, text: text.trim() });
+  });
+  let ac = null;
+  String(verification ?? '').split(/\r?\n/).forEach((text, i) => {
+    const head = /^## (@ac-\d+)\b/.exec(text);
+    if (head) { ac = head[1]; return; }
+    const r = ac === null ? null : /^\s*Result:\s*(fail|blocked)\b/i.exec(text);
+    if (r) { out.push({ record: 'verification.md', line: i + 1, text: `${ac}: Result: ${r[1].toLowerCase()}` }); ac = null; }
+  });
+  return out;
+}
+
 // The runs described `bench r3 build-<ticket>-<stage>-<k>`, kept whatever happened to them, and their wall-clock and active minutes by stage; then the compare rows, when --judge made them.
 function buildCollect({ ticket, main, bench, state, stateFile, deps }) {
   const b = state.builds[ticket];
@@ -988,6 +1008,12 @@ function buildCollect({ ticket, main, bench, state, stateFile, deps }) {
     process.stdout.write(`stage ${stage}: ${m.runs} runs, ${m.wall.toFixed(1)} wall minutes, ${m.active.toFixed(1)} active minutes\n`);
   }
   for (const d of other) process.stdout.write(`other: ${d}: the description names no stage of ${STAGES.join(', ')}\n`);
+  // D-11: the Musts and failed criteria the build's own records still hold open at its end.
+  const recordOf = (name) => { try { return fs.readFileSync(path.join(b.replay, 'accord', 'tickets', ticket, name), 'utf8'); } catch { return ''; } };
+  if (fs.existsSync(path.join(b.replay, 'accord', 'tickets', ticket))) {
+    b.openMusts = openMustsOf(recordOf('review.md'), recordOf('verification.md'));
+    process.stdout.write(`open at the end: ${b.openMusts.length}\n`);
+  }
   const lines = [];
   const c = b.compare;
   if (c) {
@@ -1053,13 +1079,47 @@ async function buildPart({ repo, def, ticket, action, cliArg, deps }) {
 }
 
 // ---- the report: --score --part <p> prints one part's section, no further flag writes docs/benchmark/round-r3.md and round-r3.json -------------------------------
+const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
+const readText = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
+
+// Minutes between the commit that recorded a real judge sample's finding and the commit that fixed it, from git (commit times; not agent minutes). The recording commit is the sample's own `recorded`,
+// else the `recorded` of another sample of the same finding, else the sample's base. `{ <n>: minutes | null }`.
+function fixMinutesOf(main, all) {
+  const timeOf = (sha) => { try { return Number(gitIn(main, ['show', '-s', '--no-show-signature', '--format=%ct', sha]).trim()) * 1000; } catch { return null; } };
+  const recorded = new Map();
+  for (const s of all) if (HEX40.test(s.recorded ?? '')) for (const k of s.known ?? []) recorded.set(k.id, s.recorded);
+  const out = {};
+  for (const s of all.filter((x) => x.part === 'judge' && x.truth === 'real' && HEX40.test(x.fix ?? ''))) {
+    const from = timeOf(s.recorded ?? recorded.get(s.known?.[0]?.id) ?? s.base), to = timeOf(s.fix);
+    out[s.n] = from !== null && to !== null && to >= from ? (to - from) / 60000 : null;
+  }
+  return out;
+}
+
+// The bullets of the `## Controls` section of the replay report, or null.
+function controlsOf(repo) {
+  const text = readText(path.join(repo, 'docs', 'benchmark', 'round-r3-replay.md'));
+  const m = text === null ? null : /^## Controls\r?\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(text);
+  return m ? m[1].trim() : null;
+}
+
+// Everything the report reads besides the bench state: the sample list, the signal table, the fix times from git, the hand checks and answers and notes of the bench, and the paths to keep out of the public text.
 function reportContext({ repo, def, deps }) {
-  const { bench } = deps.mainBench(repo);
+  const { main, bench } = deps.mainBench(repo);
   const stateFile = `${bench}/round-r3.json`;
   if (!fs.existsSync(stateFile)) throw new Problem(`${stateFile} does not exist: run --round r3 --plan --part <part> first`);
   const state = readState(stateFile);
   const accord = configOf(repo).accord;
-  return { state, ctx: { def, samples: loadSamples(repo), accord: accord === undefined ? undefined : String(accord) } };
+  const samples = loadSamples(repo);
+  return {
+    state,
+    ctx: {
+      def, samples, accord: accord === undefined ? undefined : String(accord),
+      signals: readJson(path.join(repo, 'scripts', 'benchmark-signals-r3.json')), handcheck: readJson(`${bench}/round-r3-handcheck.json`), answers: readJson(`${bench}/round-r3-answers.json`),
+      notes: readText(`${bench}/round-r3-notes.md`), controls: controlsOf(repo), fixMinutes: fixMinutesOf(main, [...samples, ...state.falseSamples]),
+      redact: [[bench, '<bench>'], [main, '<repo>'], [slashed(os.homedir()), '<home>']],
+    },
+  };
 }
 
 function scorePart({ repo, def, part, deps }) {

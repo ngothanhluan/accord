@@ -375,3 +375,210 @@ it('risk:calculation V2-03: lens both against lens intent on the same samples, e
   expect(md).toContain('| 10 | 1 | 1 | 0 |');
   expect(md).not.toContain('V2-03 stays open');
 });
+
+// ---- Task 3: the signal table, the plan-critic-out section, the statements, hand checks, answers and run notes ----
+
+const SIGNALS = {
+  computedAt: 'c0ffee1',
+  notComputable: [{ signal: 'open questions at intent', why: 'no record keeps the open questions of an intent in a countable form' }],
+  proxies: [{ signal: 'risk marks', proxy: 'the risk marks of plan.md at the round-1 plan commit' }],
+  epicNote: 'no ticket records an epic',
+  totals: { tickets: 2, musts: 3, roundOneMusts: 2, small: 1, firing: 1, firingWithoutRisk: 0 },
+  tickets: [
+    { ticket: 'ST-A', roundOneMusts: 2, musts: 2, roundOneTasks: 3, small: true, fires: true, firesWithoutRisk: false, signals: { sensitive: [{ path: 'p.ts', entry: 'p.ts', area: 'data-deletion' }], expected: 4, areas: ['a', 'b'], large: false, epic: false, risk: ['parsing'], fires: true } },
+    { ticket: 'ST-B', roundOneMusts: 0, musts: 1, roundOneTasks: 6, small: false, fires: false, firesWithoutRisk: false, signals: { sensitive: [], expected: 1, areas: ['a'], large: false, epic: false, risk: [], fires: false } },
+  ],
+};
+
+it('risk:calculation the signal table lists every ticket with the signals that fire, the round-1 Musts and small, and the signals that cannot be computed (10.1-ac-9, D-12, D-13)', async () => {
+  const { r3Report } = await mod();
+  const def = defOf({ scout: ['haiku low'] });
+  const md = r3Report(emptyState(), { def, samples: [], signals: SIGNALS });
+  const sec = section(md, '## Signals (D-12, D-13)');
+  expect(sec).toContain('| ST-A | sensitive (data-deletion); risk:parsing | 2 | 2 | yes | yes |');
+  expect(sec).toContain('| ST-B | none | 1 | 0 | no | no |');
+  expect(sec).toContain('2 tickets, 3 Musts (2 in round 1), 1 small, 1 with a signal firing, 0 with a signal firing other than a risk mark');
+  expect(sec).toContain('- open questions at intent: no record keeps the open questions of an intent in a countable form');
+  expect(sec).toContain('no ticket records an epic');
+  expect(section(r3Report(emptyState(), { def, samples: [] }), '## Signals (D-12, D-13)')).toContain('The signal table is missing.');
+});
+
+function buildFixture() {
+  const def = defOf({ 'critic-plan': ['opus high'] });
+  const s = emptyState();
+  // The plan critic's own default run on ST-LN-73's round-1 plan (sample 601): 4.3 wall-clock minutes.
+  add(s, 'critic-plan', 601, 'opus high', { min: 4.3, active: 4, reply: '' });
+  const v = (verdict: string, finding: number | null, evidence: string) => ({ verdict, finding, evidence });
+  s.builds['ST-LN-73'] = {
+    replay: '/r', base: 'b', head: 'h', roundOne: 'c', removed: [], runs: [],
+    minutes: { plan: { runs: 1, wall: 3, active: 2.5 }, build: { runs: 2, wall: 20, active: 18 }, review: { runs: 1, wall: 5, active: 4 }, fix: { runs: 0, wall: 0, active: 0 }, final: { runs: 1, wall: 6, active: 5 }, verify: { runs: 1, wall: 2, active: 2 } },
+    compare: {
+      musts: [{ i: 1, text: 'the first Must' }, { i: 2, text: 'the second Must' }, { i: 3, text: 'the third Must' }],
+      runs: {}, rows: {},
+      verdicts: {
+        m1: [v('found', 3, 'review.md:12'), v('found', 3, 'review.md:12'), v('not found', null, 'x')],
+        m2: [v('found', null, 'src/a.ts:9 no longer holds it'), v('found', null, 'src/a.ts:9'), v('found', null, 'src/a.ts:9')],
+        m3: [v('not found', null, 'x'), v('not found', null, 'x'), v('unclear', null, 'x')],
+      },
+    },
+    openMusts: [],
+  };
+  return { def, s };
+}
+
+it('risk:calculation the plan-critic-out section gives each critic Must as caught later, absent or reaching the end, the minutes by stage beside the critic\'s own, and whether quality holds (10.1-ac-4, D-09)', async () => {
+  const { r3Report } = await mod();
+  const { def, s } = buildFixture();
+  const md = r3Report(s, { def, samples: [sample('critic-plan', 601, { ticket: 'ST-LN-73' })] });
+  const sec = section(md, '## Leaving the plan critic out (D-09)');
+  expect(sec).toContain('### ST-LN-73');
+  expect(sec).toContain('| 1 | the first Must | caught at review.md:12 |');
+  expect(sec).toContain('| 2 | the second Must | absent from the final diff |');
+  expect(sec).toContain('| 3 | the third Must | reached the end |');
+  expect(sec).toContain('| plan | 1 | 3.0 | 2.5 |');
+  expect(sec).toContain('| all stages | 6 | 36.0 | 31.5 |');
+  expect(sec).toContain("The plan critic's own run on this ticket's round-1 plan took 4.3 wall-clock minutes and 4.0 active minutes");
+  expect(sec).toContain('New Musts open at the end: none.');
+  // One critic Must reached the end, so quality does not hold by D-11's definition.
+  expect(sec).toContain('Result: quality does not hold');
+  // The signals of the chosen ticket come from the definition's build entry (D-13).
+  expect(sec).toMatch(/Signals: .*risk marks parsing, regression/);
+});
+
+it('risk:calculation quality holds when every critic Must is caught or absent and no new Must is open; with no build record the section says the builds have not run (10.1-ac-4, D-09, D-11)', async () => {
+  const { r3Report } = await mod();
+  const { def, s } = buildFixture();
+  const b = s.builds['ST-LN-73'] as { compare: { verdicts: Record<string, unknown> }; openMusts: unknown[] };
+  b.compare.verdicts.m3 = b.compare.verdicts.m2;
+  expect(section(r3Report(s, { def, samples: [] }), '## Leaving the plan critic out (D-09)')).toContain('Result: quality holds');
+  b.openMusts = [{ record: 'review.md', line: 4, text: 'a new Must' }];
+  const open = section(r3Report(s, { def, samples: [] }), '## Leaving the plan critic out (D-09)');
+  expect(open).toContain('New Musts open at the end: 1');
+  expect(open).toContain('Result: quality does not hold');
+  const none = section(r3Report(emptyState(), { def, samples: [] }), '## Leaving the plan critic out (D-09)');
+  expect(none).toContain('The builds have not run.');
+  expect(none).toContain('### ST-LN-73');
+});
+
+it('risk:calculation openMustsOf reads the Musts a build left open from its review record and its failed criteria from its verification record (10.1-ac-4, D-11)', async () => {
+  const run = (await import(new URL('../../../scripts/r3-run.mjs', import.meta.url).href)) as { openMustsOf: (review: string, verification: string) => Array<{ record: string; line: number; text: string }> };
+  const review = [
+    '# Review: T-1', '', '## Round 1', '',
+    'Must 1 [patch]: fixed one — a.ts:1 — fixed in abc1234',
+    'Must 2 [patch]: still open — a.ts:2 — open',
+    'Should 3 [patch]: a should — a.ts:3 — open',
+    'Must 4 [patch]: deferred one — a.ts:4 — deferred',
+    'Nice 5 [patch]: a nice — a.ts:5 — open', '',
+  ].join('\n');
+  const verification = ['# Verification', '', '## @ac-1', 'Result: pass', '', '## @ac-2', 'Result: fail', 'evidence', ''].join('\n');
+  const open = run.openMustsOf(review, verification);
+  expect(open).toEqual([
+    { record: 'review.md', line: 6, text: 'Must 2 [patch]: still open — a.ts:2 — open' },
+    { record: 'verification.md', line: 7, text: '@ac-2: Result: fail' },
+  ]);
+});
+
+it('risk:calculation the report states what was not measured: the agents left out, the critic modes, the lenses, the dropped builds and why (10.1-ac-4, D-03, D-05, D-10, D-21, D-22, D-23)', async () => {
+  const { r3Report } = await mod();
+  const def = defOf({ scout: ['haiku low'] });
+  const samples = [sample('critic-approach', 501, { ticket: 'ST-LN-46', known: [{ id: 'a', text: 't', truth: 'given' }] })];
+  const md = r3Report(emptyState(), { def, samples });
+  const sec = section(md, '## Not measured');
+  expect(sec).toContain('The debugger and the researcher');
+  expect(sec).toContain('The auditor was removed in Phase 08.6');
+  expect(sec).toContain('approach and plan mode only');
+  expect(sec).toContain('`models.critic` key also drives `diff` and `split`');
+  expect(sec).toContain('The `ui` lens and the team lenses were not measured');
+  expect(sec).toContain('The approach-critic-out build and the both-critics-out build were dropped (D-23)');
+  expect(sec).toContain('ST-LN-46');
+  expect(md).toContain('Suggestions only: this report changes no agent definition.');
+});
+
+it('risk:calculation hand-checked judgements and the owner\'s answers are listed when their files exist, else `Not yet recorded.` (10.1-ac-17)', async () => {
+  const { r3Report } = await mod();
+  const def = defOf({ scout: ['haiku low'] });
+  const empty = r3Report(emptyState(), { def, samples: [] });
+  expect(section(empty, '## Hand-checked judgements')).toContain('Not yet recorded.');
+  expect(section(empty, "## Owner's answers")).toContain('Not yet recorded.');
+  const handcheck = [
+    { tag: 'reviewer-1-sonnet-high-1-k1', kind: 'judge', majority: 'found', hand: 'found', agree: true, note: 'clear' },
+    { tag: 'reviewer-2-sonnet-high-1-x3', kind: 'label', majority: 'false', hand: 'true', agree: false, note: 'the line does hold' },
+  ];
+  const answers = [{ question: 'Move the scout default?', kind: 'default', part: 'scout', proposal: 'haiku high', answer: 'accepted', words: 'yes (translated from Vietnamese)' }];
+  const md = r3Report(emptyState(), { def, samples: [], handcheck, answers });
+  const hc = section(md, '## Hand-checked judgements');
+  expect(hc).toContain('| reviewer-1-sonnet-high-1-k1 | judge | found | found | agree | clear |');
+  expect(hc).toContain('| reviewer-2-sonnet-high-1-x3 | label | false | true | disagree | the line does hold |');
+  expect(hc).toContain('Agreement: 1 of 2.');
+  const an = section(md, "## Owner's answers");
+  expect(an).toContain('- scout, default, haiku high: accepted. Move the scout default? yes (translated from Vietnamese)');
+});
+
+it('risk:calculation runs not counted, superseded runs and the measurement notes list the reasons, with the machine paths left out (10.1-ac-4, T-10.1-26)', async () => {
+  const { r3Report } = await mod();
+  const def = defOf({ scout: ['haiku low', 'haiku high'] });
+  const s = scoutState({ 'haiku low': [5, 5] });
+  // Sample 2 of haiku high: a loaded run that is saved but not counted; sample 3 of haiku low has no run at all; a left-out sample; an earlier contaminated run superseded by the counted one.
+  const loaded = scoutState({ 'haiku high': [3, 3] });
+  s.rows = { ...s.rows, ...loaded.rows };
+  s.runs = { ...s.runs, ...loaded.runs, [tagOf('scout', 2, 'haiku high')]: run('late', 9, { loaded: true }, 1) };
+  s.runs[tagOf('scout', 1, 'haiku high')] = run('now', 3, { superseded: [run('old', 4, { contaminated: ['read C:/Users/someone/accord/x.ts outside the replay'] })] });
+  s.rows[tagOf('scout', 3, 'haiku low')] = rowOf('scout', 3, 'haiku low');
+  s.leftOut = { scout: { 5: 'no merge of t/T-9' } };
+  s.collectNotes = { scout: ['  scout-2-haiku-high-1: run abc: dispatched before its worktree was prepared'] };
+  const md = r3Report(s, { def, samples: scoutSamples(3), redact: [['C:/Users/someone', '<home>']], notes: 'The machine ran a backup during the first hour.' });
+  const nc = section(md, '## Runs not counted');
+  expect(nc).toContain('- scout 5: no merge of t/T-9');
+  expect(nc).toContain('- scout-2-haiku-high-1: run late is not counted (loaded:');
+  expect(nc).toContain('- scout-3-haiku-low-1: no counted run');
+  expect(nc).toContain('- scout-2-haiku-high-1: run abc: dispatched before its worktree was prepared');
+  const sup = section(md, '## Superseded runs');
+  expect(sup).toContain('- scout-1-haiku-high-1: run old is superseded by run now (contaminated: read <home>/accord/x.ts outside the replay)');
+  expect(sup).not.toContain('C:/Users/someone');
+  const notes = section(md, '## Measurement notes');
+  expect(notes).toContain('The machine ran a backup during the first hour.');
+});
+
+it('risk:calculation the CLI report holds every section, reads the hand-check and answers files from the bench and the signal table from the repository (10.1-ac-4, 10.1-ac-17)', async () => {
+  await withTmp(async (t) => {
+    const def = defOf({ scout: ['haiku low', 'haiku high'] });
+    const f = cliFixture(t, def, scoutSamples(4), scoutState({ 'haiku low': [5, 5, 5, 5], 'haiku high': [3, 3, 3, 3] }));
+    writeFileSync(`${f.repo}/scripts/benchmark-signals-r3.json`, JSON.stringify(SIGNALS));
+    writeFileSync(`${f.bench}/round-r3-handcheck.json`, JSON.stringify([{ tag: 'x-k1', kind: 'judge', majority: 'found', hand: 'found', agree: true, note: 'n' }]));
+    writeFileSync(`${f.bench}/round-r3-answers.json`, JSON.stringify([{ question: 'q?', kind: 'default', part: 'scout', proposal: 'haiku high', answer: 'open', words: 'w' }]));
+    writeFileSync(`${f.bench}/round-r3-notes.md`, 'The laptop was on mains power.\n');
+    mkdirSync(`${f.repo}/docs/benchmark`, { recursive: true });
+    writeFileSync(`${f.repo}/docs/benchmark/round-r3-replay.md`, '# Replay\n\n## Controls\n\n- **No remote.** A push has nowhere to go.\n\n## Other\n\nnot this\n');
+    expect(f.cmd().status).toBe(0);
+    const md = readFileSync(`${f.repo}/docs/benchmark/round-r3.md`, 'utf8');
+    const heads = md.split('\n').filter((l) => l.startsWith('## '));
+    expect(heads).toEqual([
+      '## Replay controls', '## Signals (D-12, D-13)', '## scout', '## Leaving the plan critic out (D-09)', '## Not measured', '## Hand-checked judgements', "## Owner's answers",
+      '## Runs not counted', '## Superseded runs', '## Measurement notes',
+    ]);
+    expect(md).toContain('- **No remote.** A push has nowhere to go.');
+    expect(md).not.toContain('not this');
+    expect(md).toContain('| ST-A | sensitive (data-deletion); risk:parsing | 2 | 2 | yes | yes |');
+    expect(md).toContain('Agreement: 1 of 1.');
+    expect(md).toContain('- scout, default, haiku high: open. q? w');
+    expect(md).toContain('The laptop was on mains power.');
+    // One line per part that starts a proposal (plan 20 counts them).
+    expect(md.split('\n').filter((l) => /^(Proposed: |The default stays:)/.test(l))).toHaveLength(1);
+  });
+});
+
+it('risk:calculation a part with one sample lists that sample\'s row per arm and proposes no arm (10.1-ac-8, D-06, the approved verifier size)', async () => {
+  const { r3Report } = await mod();
+  const def = defOf({ verifier: ['sonnet medium', 'sonnet low', 'haiku medium'] }, { verifier: { samples: [101], short: { count: 1, wanted: 8, reason: 'only one Must of any review.md cites an @ac-<n>' } } });
+  const s = emptyState();
+  const arms = ['sonnet medium', 'sonnet low', 'haiku medium'];
+  arms.forEach((arm, i) => {
+    const tag = add(s, 'verifier', 101, arm, { min: 2 + i, reply: '' });
+    judged(s, tag, i < 2 ? [FOUND(1), FOUND(1), FOUND(1)] : [MISSED, MISSED, MISSED]);
+  });
+  const md = section(r3Report(s, { def, samples: [sample('verifier', 101, { criterion: 'ac-3', known: [known('K101')] })] }), '## verifier');
+  expect(md).toContain('This part has 1 sample where 8 were wanted: only one Must of any review.md cites an @ac-<n>.');
+  expect(md).toContain('| 101 | T-1 | ac-3 | sonnet medium | 1 of 1 | 2.0 |');
+  expect(md).toContain('| 101 | T-1 | ac-3 | haiku medium | 0 of 1 | 4.0 |');
+  expect(md.split('\n').filter((l) => /^(Proposed: |The default stays:)/.test(l))).toEqual([expect.stringContaining('The default stays: no other arm has at least 4 samples in common')]);
+});

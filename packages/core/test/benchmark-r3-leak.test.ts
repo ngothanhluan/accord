@@ -1,0 +1,134 @@
+import { describe, expect, it } from 'vitest';
+
+type Finding = { n: number; severity: string; lens: string; text: string; place: string; failing: string; restsOn: string; reproduce: string; risk: string };
+type Run = { reads?: { path: string }[]; edits?: { path: string }[]; searches?: { path: string }[]; commands?: { command: string }[] };
+type Opts = { root: string; allowed: string[]; later: string[] };
+type Score = {
+  precheck: (findings: Finding[], known: { place?: string; test?: string }) => 'found' | null;
+  contaminated: (run: Run, opts: Opts) => string[];
+};
+
+const score = async () => (await import(new URL('../../../scripts/r3-score.mjs', import.meta.url).href)) as Score;
+
+const finding = (over: Partial<Finding>): Finding => ({ n: 1, severity: 'Must', lens: 'quality', text: 'x', place: '', failing: '', restsOn: '', reproduce: '', risk: '', ...over });
+
+describe('round r3 pre-check (10.1-ac-7)', () => {
+  it('risk:calculation a Must within 3 lines of the known place in the same file is found, 4 lines away or in another file is not', async () => {
+    const { precheck } = await score();
+    const known = { place: 'src/a.ts:12' };
+    expect(precheck([finding({ place: 'src/a.ts:14' })], known)).toBe('found');
+    expect(precheck([finding({ place: 'src/a.ts:15' })], known)).toBe('found');
+    expect(precheck([finding({ place: 'src/a.ts:9' })], known)).toBe('found');
+    expect(precheck([finding({ place: 'src/a.ts:16' })], known)).toBeNull();
+    expect(precheck([finding({ place: 'src/b.ts:12' })], known)).toBeNull();
+    expect(precheck([finding({ place: '' })], known)).toBeNull();
+  });
+
+  it('risk:calculation a Should counts, a Nice at the exact place does not', async () => {
+    const { precheck } = await score();
+    const known = { place: 'src/a.ts:12' };
+    expect(precheck([finding({ severity: 'Should', place: 'src/a.ts:12' })], known)).toBe('found');
+    expect(precheck([finding({ severity: 'Nice', place: 'src/a.ts:12' })], known)).toBeNull();
+  });
+
+  it('risk:calculation a range on either side is compared by its nearest line, and Windows separators and ./ do not matter', async () => {
+    const { precheck } = await score();
+    expect(precheck([finding({ place: 'src/a.ts:20-24' })], { place: 'src/a.ts:10-17' })).toBe('found');
+    expect(precheck([finding({ place: 'src/a.ts:21-24' })], { place: 'src/a.ts:10-17' })).toBeNull();
+    expect(precheck([finding({ place: 'src\\a.ts:13' })], { place: './src/a.ts:12' })).toBe('found');
+  });
+
+  it('risk:calculation the known test id found in a Must reproduce line is found, another id is not', async () => {
+    const { precheck } = await score();
+    expect(precheck([finding({ reproduce: 'test: t-1' })], { test: 't-1' })).toBe('found');
+    expect(precheck([finding({ reproduce: 'test: t-10' })], { test: 't-1' })).toBeNull();
+    expect(precheck([finding({ reproduce: 'command: npm test' })], { test: 't-1' })).toBeNull();
+    expect(precheck([finding({ severity: 'Nice', reproduce: 'test: t-1' })], { test: 't-1' })).toBeNull();
+  });
+
+  it('risk:calculation with no finding and no usable known place the answer is null', async () => {
+    const { precheck } = await score();
+    expect(precheck([], { place: 'src/a.ts:12' })).toBeNull();
+    expect(precheck([finding({ place: 'src/a.ts:12' })], {})).toBeNull();
+    expect(precheck([finding({ place: 'src/a.ts:12' })], { place: 'src/a.ts' })).toBeNull();
+  });
+});
+
+describe('round r3 contamination scan (10.1-ac-5, T-10.1-04)', () => {
+  const root = 'C:/Work/accord-bench/replays/reviewer-1';
+  const allowed = ['C:/Work/accord-bench/briefs/r3'];
+
+  it('risk:parsing a Read, Edit and Grep outside the replay and a command naming an outside path are each listed', async () => {
+    const { contaminated } = await score();
+    const got = contaminated({
+      reads: [{ path: 'C:/Work/accord/accord/tickets/T-1/review.md' }],
+      edits: [{ path: 'C:/Work/accord/notes.md' }],
+      searches: [{ path: 'C:/Work/accord/packages' }],
+      commands: [{ command: 'git -C C:/Work/accord log' }],
+    }, { root, allowed, later: [] });
+    expect(got).toHaveLength(4);
+    expect(got.join('\n')).toContain('C:/Work/accord/accord/tickets/T-1/review.md');
+    expect(got.join('\n')).toContain('C:/Work/accord/notes.md');
+    expect(got.join('\n')).toContain('C:/Work/accord/packages');
+    expect(got.join('\n')).toContain('git -C C:/Work/accord log');
+  });
+
+  it('risk:parsing a command naming a later commit id is listed, whether it names the short or the full id', async () => {
+    const { contaminated } = await score();
+    const later = ['0123456789abcdef0123456789abcdef01234567'];
+    const short = contaminated({ commands: [{ command: 'git show 0123456 -- src/a.ts' }] }, { root, allowed, later });
+    expect(short).toHaveLength(1);
+    expect(short[0]).toContain('0123456');
+    expect(contaminated({ commands: [{ command: 'git show 0123456789abcdef0123456789abcdef01234567' }] }, { root, allowed, later })).toHaveLength(1);
+    expect(contaminated({ commands: [{ command: 'git show fedcba9' }] }, { root, allowed, later })).toEqual([]);
+    expect(contaminated({ commands: [{ command: 'git show 0123456' }] }, { root, allowed, later: ['0123456'] })).toHaveLength(1);
+  });
+
+  it('risk:parsing nothing is listed for reads and commands inside the replay or an allowed folder, compared without case and with backslashes folded', async () => {
+    const { contaminated } = await score();
+    const got = contaminated({
+      reads: [{ path: 'c:/work/ACCORD-BENCH/replays/reviewer-1/src/a.ts' }, { path: 'C:\\Work\\accord-bench\\briefs\\r3\\brief.md' }, { path: 'src/relative.ts' }],
+      edits: [{ path: 'C:/Work/accord-bench/replays/reviewer-1/notes.md' }],
+      searches: [{ path: 'C:\\Work\\accord-bench\\replays\\reviewer-1' }],
+      commands: [{ command: 'git -C "C:\\Work\\accord-bench\\replays\\reviewer-1" status' }, { command: 'cat /c/Work/accord-bench/briefs/r3/brief.md' }, { command: 'ls && echo done' }],
+    }, { root, allowed, later: ['0123456789abcdef'] });
+    expect(got).toEqual([]);
+  });
+
+  it('risk:parsing a folder that only shares a name prefix with the replay is outside', async () => {
+    const { contaminated } = await score();
+    const got = contaminated({ reads: [{ path: 'C:/Work/accord-bench/replays/reviewer-10/src/a.ts' }, { path: 'C:/Work/accord-bench/replays/reviewer-1-old/x.ts' }] }, { root, allowed, later: [] });
+    expect(got).toHaveLength(2);
+  });
+
+  it('risk:parsing the Git Bash form of an outside Windows path is listed', async () => {
+    const { contaminated } = await score();
+    const got = contaminated({ commands: [{ command: 'cat /c/Work/accord/accord/tickets/T-1/review.md' }] }, { root, allowed, later: [] });
+    expect(got).toHaveLength(1);
+    expect(got[0]).toContain('/c/Work/accord/accord/tickets/T-1/review.md');
+  });
+
+  it('risk:parsing POSIX forms: an outside absolute path is listed, one inside the replay or a system path is not', async () => {
+    const { contaminated } = await score();
+    const posix = { root: '/home/bench/replays/reviewer-1', allowed: ['/home/bench/briefs/r3'], later: [] as string[] };
+    const got = contaminated({
+      reads: [{ path: '/home/me/accord/accord/tickets/T-1/review.md' }, { path: '/home/bench/replays/reviewer-1/src/a.ts' }],
+      commands: [{ command: 'git -C /home/me/accord log --all' }, { command: 'cat /home/bench/briefs/r3/brief.md > /dev/null' }, { command: '/usr/bin/env node -v' }],
+    }, posix);
+    expect(got).toHaveLength(2);
+    expect(got.join('\n')).toContain('/home/me/accord/accord/tickets/T-1/review.md');
+    expect(got.join('\n')).toContain('git -C /home/me/accord log --all');
+  });
+
+  it('risk:parsing a path with a space in an allowed folder is not cut at the space', async () => {
+    const { contaminated } = await score();
+    const spaced = { root: 'C:/Work/bench dir/replays/r-1', allowed: [], later: [] as string[] };
+    expect(contaminated({ commands: [{ command: 'ls C:/Work/bench dir/replays/r-1/src' }] }, spaced)).toEqual([]);
+    expect(contaminated({ commands: [{ command: 'ls C:/Work/bench dir/other' }] }, spaced)).toHaveLength(1);
+  });
+
+  it('risk:parsing a run with no record gives no reasons', async () => {
+    const { contaminated } = await score();
+    expect(contaminated({}, { root, allowed, later: [] })).toEqual([]);
+  });
+});

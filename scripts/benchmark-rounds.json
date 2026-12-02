@@ -708,7 +708,16 @@
           "critic": 603
         }
       ],
-      "buildsNote": "The approach-critic-out and both-critics-out builds were dropped (D-23). The three plan-critic-out tickets (D-09, D-11) are taken from the tickets with a round-1 Must and at most 4 round-1 tasks, no-signal first, then fewest tasks: ST-LN-73 and ST-LN-20 (2 tasks each; no signal fires once the risk marks are left out, which 37 of 39 plans carry) and BUG-LN-4 (4 tasks, tied with BUG-LN-11, which also has 2 sensitive paths; BUG-LN-4 fires on less). The same three are chosen whether `fires` counts the risk marks or not. BUG-LN-11 is the reserve. Each is also a critic-plan sample, so the critic's minutes on its round-1 plan are measured."
+      "buildsNote": "The approach-critic-out and both-critics-out builds were dropped (D-23). The three plan-critic-out tickets (D-09, D-11) are taken from the tickets with a round-1 Must and at most 4 round-1 tasks, no-signal first, then fewest tasks: ST-LN-73 and ST-LN-20 (2 tasks each; no signal fires once the risk marks are left out, which 37 of 39 plans carry) and BUG-LN-4 (4 tasks, tied with BUG-LN-11, which also has 2 sensitive paths; BUG-LN-4 fires on less). The same three are chosen whether `fires` counts the risk marks or not. BUG-LN-11 is the reserve. Each is also a critic-plan sample, so the critic's minutes on its round-1 plan are measured.",
+      "approved": {
+        "at": "2026-12-03",
+        "size": "A",
+        "precheck": false,
+        "v203": true,
+        "verifierArm": "haiku medium",
+        "d24": "as written",
+        "words": "The owner answered a standalone question in the Claude Code session by choosing options offered there, not freeform text; each chosen option was the one marked recommended: reviewer size: size A (recommended); model judge: on every result (recommended), so no pre-check; V2-03 runs: yes (recommended); lens edge: drop the edge samples (recommended); D-24 list: keep as read (recommended); verifier lower arm: haiku medium (recommended). Edge samples dropped, size A reviewer 7 samples, size B 20 (translated from Vietnamese)."
+      }
     }
   }
 }

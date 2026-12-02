@@ -79,7 +79,9 @@ function fixture(t: string) {
       return [name, { ...p, arms, ...over }];
     }));
     if (!parts.reviewer) delete def.estimate.v203;
+    // The committed entry carries the owner's approval once plan 08 closes; the fixture holds an approval only where a test passes one.
     if (approved) def.approved = approved;
+    else delete def.approved;
     mkdirSync(`${repo}/scripts`, { recursive: true });
     writeFileSync(`${repo}/scripts/benchmark-rounds.json`, JSON.stringify({ rounds: { r3: def } }));
     writeFileSync(`${repo}/scripts/benchmark-samples-r3.json`, JSON.stringify({ round: 3, samples }));

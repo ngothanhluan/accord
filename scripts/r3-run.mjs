@@ -14,6 +14,7 @@ import { checkR3, estimateR3, estimateText, r3Rows, stepUpRows } from './r3-roun
 import { SCOUT_MEASURES, describe, dispatchTable, exitState, matchNamed, scoreScout } from './round.mjs';
 import { leakCheck, prepareReplay, removeReplay } from './r3-replay.mjs';
 import { contaminated, findingsOf, majority, majorityLabel, modelLabelOf, modelVerdictOf, precheck } from './r3-score.mjs';
+import { partSection, r3Json, r3Report } from './r3-report.mjs';
 import { ALL_PARTS, WRITER_PARTS, briefFor, buildCompareBrief, followupBrief, itemText, labelBrief, modelJudgeBrief } from './r3-briefs.mjs';
 
 const USAGE = 'usage: node scripts/benchmark.mjs --round r3 --estimate [--size A|B]\n'
@@ -24,6 +25,8 @@ const USAGE = 'usage: node scripts/benchmark.mjs --round r3 --estimate [--size A
   + '       node scripts/benchmark.mjs --round r3 --followup --part planner|executor [--cli <absolute path of a built cli.js>]\n'
   + '       node scripts/benchmark.mjs --round r3 --judge --part <part> [--label]\n'
   + '       node scripts/benchmark.mjs --round r3 --build <ticket> --plan [--cli <absolute path of a built cli.js>] | --collect | --judge\n'
+  + '       node scripts/benchmark.mjs --round r3 --score --part <part>   (one part\'s section to stdout, nothing written)\n'
+  + '       node scripts/benchmark.mjs --round r3                        (writes docs/benchmark/round-r3.md and round-r3.json)\n'
   + `       <part> is one of ${ALL_PARTS.join(', ')}\n`;
 
 const NAME = 'r3';
@@ -1049,8 +1052,35 @@ async function buildPart({ repo, def, ticket, action, cliArg, deps }) {
   return buildJudge({ def, entry, ticket, bench, state, stateFile, list: loadSamples(repo) });
 }
 
+// ---- the report: --score --part <p> prints one part's section, no further flag writes docs/benchmark/round-r3.md and round-r3.json -------------------------------
+function reportContext({ repo, def, deps }) {
+  const { bench } = deps.mainBench(repo);
+  const stateFile = `${bench}/round-r3.json`;
+  if (!fs.existsSync(stateFile)) throw new Problem(`${stateFile} does not exist: run --round r3 --plan --part <part> first`);
+  const state = readState(stateFile);
+  const accord = configOf(repo).accord;
+  return { state, ctx: { def, samples: loadSamples(repo), accord: accord === undefined ? undefined : String(accord) } };
+}
+
+function scorePart({ repo, def, part, deps }) {
+  if (!def.parts[part]) throw new Problem(`part ${part} is not in the r3 entry`);
+  const { state, ctx } = reportContext({ repo, def, deps });
+  process.stdout.write(partSection(part, { ...ctx, state }) + '\n');
+  return 0;
+}
+
+function writeReport({ repo, def, deps }) {
+  const { state, ctx } = reportContext({ repo, def, deps });
+  const dir = path.join(repo, 'docs', 'benchmark');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'round-r3.md'), r3Report(state, ctx));
+  fs.writeFileSync(path.join(dir, 'round-r3.json'), JSON.stringify(r3Json(state, ctx), null, 2) + '\n');
+  process.stdout.write('docs/benchmark/round-r3.md\ndocs/benchmark/round-r3.json\n');
+  return 0;
+}
+
 // ---- entry ----------------------------------------------------------------------------------------------------------------
-const MODES = ['--plan', '--collect', '--pending', '--step-up', '--followup', '--judge'];
+const MODES = ['--plan', '--collect', '--pending', '--step-up', '--followup', '--judge', '--score'];
 const TAKES_CLI = ['--plan', '--step-up', '--followup'];
 
 export async function r3Main(args, { repo, deps }) {
@@ -1067,6 +1097,7 @@ export async function r3Main(args, { repo, deps }) {
       process.stdout.write(estimateText(estimateR3(def, { size })));
       return 0;
     }
+    if (args.length === 0) return writeReport({ repo, def: await loadDef(repo), deps });
     if (args[0] === '--build') {
       const [, ticket, action, ...more] = args;
       if (typeof ticket !== 'string' || ticket === '' || ticket.startsWith('--') || !['--plan', '--collect', '--judge'].includes(action)) return err(USAGE);
@@ -1095,6 +1126,7 @@ export async function r3Main(args, { repo, deps }) {
     if (args[0] === '--plan') return await planPart({ repo, def: await loadDef(repo), part, cliArg: cliOf, deps });
     if (args[0] === '--step-up') return await stepUpPart({ repo, def: await loadDef(repo), part, cliArg: cliOf, deps });
     if (args[0] === '--followup') return await followupPart({ repo, def: await loadDef(repo), part, cliArg: cliOf, deps });
+    if (args[0] === '--score') return scorePart({ repo, def: await loadDef(repo), part, deps });
     if (args[0] === '--judge') return await judgePart({ repo, def: await loadDef(repo), part, label, deps });
     return await (args[0] === '--collect' ? collectPart : pendingPart)({ repo, part, deps });
   } catch (e) {

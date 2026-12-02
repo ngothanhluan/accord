@@ -15,6 +15,8 @@ export const ROLES = {
 };
 // Agents accord no longer renders (ST-LN-80); their round-1 samples stay in the list, and the matrix leaves them out once their file is gone.
 export const RETIRED = ['accord-architect'];
+// Agents a named round (checkRound, the r3 parts) may measure: the live round-1 agents plus the judge, which round 1 never ran (Phase 10.1 D-17). ROLES stays round 1's scoring map.
+export const NAMED_AGENTS = [...Object.keys(ROLES).filter((a) => !RETIRED.includes(a)), 'accord-judge'];
 export const WRITERS =['accord-executor', 'accord-planner', 'accord-verifier'];
 export const JUDGE = { model: 'opus', effort: 'high' };
 
@@ -41,7 +43,7 @@ export function checkRound(name, def) {
   const out = [];
   if (!/^r[a-z0-9-]+$/.test(String(name)) || name === 'r1') out.push(`round name ${name} must match r[a-z0-9-]+ and not be r1`);
   def = def && typeof def === 'object' ? def : {};
-  if (typeof def.agent !== 'string' || !Object.hasOwn(ROLES, def.agent) || RETIRED.includes(def.agent)) out.push(`agent ${def.agent} is not a benchmark agent`);
+  if (typeof def.agent !== 'string' || !NAMED_AGENTS.includes(def.agent)) out.push(`agent ${def.agent} is not a benchmark agent`);
   const arms = Array.isArray(def.arms) ? def.arms : [];
   const seen = new Set(), twice = new Set(), models = [];
   arms.forEach((arm, i) => {

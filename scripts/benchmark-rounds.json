@@ -81,6 +81,43 @@
       "samples": [
         4
       ]
+    },
+    "r3": {
+      "parts": {
+        "scout": {
+          "agent": "accord-scout",
+          "route": "scout",
+          "arms": [
+            { "model": "haiku", "effort": "low", "default": true },
+            { "model": "haiku", "effort": "high" },
+            { "model": "sonnet", "effort": "medium" },
+            { "model": "opus", "effort": "medium", "when": "sonnet medium" }
+          ],
+          "size": 8,
+          "judged": false,
+          "note": "D-20: the default has no model below it, so the arms go up; opus medium runs only on a sample where sonnet medium failed. Scored by script (scout check, contradicted Absent rows, wiring recall)."
+        }
+      },
+      "runs": 1,
+      "modelJudge": { "agent": "accord-critic", "model": "opus", "effort": "high", "runs": 3 },
+      "prices": { "haiku": 1, "sonnet": 20, "opus": 40 },
+      "pricesAt": "2026-12-02",
+      "estimate": {
+        "source": "10.1-RESEARCH.md, section Run and usage estimate (D-08)",
+        "pricesNote": "The opus factor 40 is RESEARCH A4's unverified figure; plan 08 re-checks it before the owner sees a cost.",
+        "medians": {
+          "scout": {
+            "haiku low": { "min": 2.8, "wtok": 350000 },
+            "haiku high": { "min": 6.7, "wtok": 800000 },
+            "sonnet medium": { "min": 1.5, "wtok": 288000 },
+            "opus medium": { "min": 1.5, "wtok": 288000 }
+          }
+        },
+        "assumed": [
+          "scout minutes are the r2 transcript medians (haiku low 2.8, haiku high 6.7, sonnet medium 1.5); opus medium is taken as sonnet medium's",
+          "scout weighted tokens split RESEARCH's block of 11.5 M over 24 runs across the three arms; the split is a guess"
+        ]
+      }
     }
   }
 }

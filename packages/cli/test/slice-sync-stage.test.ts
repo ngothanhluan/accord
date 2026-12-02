@@ -6,7 +6,7 @@ import { basename, dirname, join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { approvedHash, loadSnapshot, setFrontmatterKey } from '@accord-dev/accord-core';
 import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
-import { cleanup, commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
+import { cleanup, commitMsg, gitRun, mergeMsg, run, writeFiles } from './helpers/repo.js';
 
 const IDENTITY = [
   ['user.email', 'fixture@example.invalid'],
@@ -114,6 +114,69 @@ it('risk:regression a hand-made commit after slice 1\'s last review round sends 
   expect([r.code, r.out, r.err]).toEqual([2, '', REFUSAL('slice 1 of ST-9', 'review')]);
   expect(head(box.wt)).toBe(before);
 }, 120_000);
+
+it("risk:regression a teammate's hand-made commit that arrives as a merge's second parent sends slice 1 back to review, as for the whole ticket (#454 re-check)", async () => {
+  const box = sandbox({ review: 'verdict: converged\n' });
+  gitRun(box.wt, 'push', '-q', 'origin', 't/ST-9');
+  const remote = gitRun(box.main, 'remote', 'get-url', 'origin').trim();
+  const mate = realpathSync.native(mkdtempSync(join(tmpdir(), 'accord-ss-mate-')));
+  boxes.push(mate);
+  gitRun(mate, 'clone', '-q', '-b', 't/ST-9', remote, '.');
+  for (const [k, v] of IDENTITY) gitRun(mate, 'config', k, v);
+  writeFiles(mate, { 'src/b.ts': 'teammate\n' });
+  commitMsg(mate, 'teammate change');
+  gitRun(mate, 'push', '-q', 'origin', 't/ST-9');
+  // a records-only commit here, then the pull: M(V, Y) with Y on the second parent
+  writeFiles(box.wt, { 'accord/tickets/ST-9/notes.md': 'note\n' });
+  commitMsg(box.wt, 'notes: ST-9');
+  gitRun(box.wt, 'fetch', '-q', 'origin');
+  mergeMsg(box.wt, 'origin/t/ST-9', 'merge teammate');
+  expect(stageFile((await run(['anchor', 'ST-9'], box.wt)).out)).toBe('review.md');
+  pushMain(box, 'next.txt');
+  const r = await run(['worktree', 'sync', 'ST-9'], box.wt);
+  expect([r.code, r.err]).toEqual([2, REFUSAL('slice 1 of ST-9', 'review')]);
+}, 180_000);
+
+it('risk:regression a conflict of a merge of the default branch resolved by hand sends slice 1 back to review (#454 re-check)', async () => {
+  const box = sandbox({ review: 'verdict: converged\n' });
+  writeFiles(box.main, { 'src/a.ts': 'main\n' });
+  commitMsg(box.main, 'main edits a');
+  gitRun(box.main, 'push', '-q', 'origin', 'main');
+  gitRun(box.wt, 'fetch', '-q', 'origin');
+  expect(() => gitRun(box.wt, 'merge', '-q', 'origin/main')).toThrow();
+  writeFiles(box.wt, { 'src/a.ts': 'resolved by hand\n' });
+  commitMsg(box.wt, 'merge origin/main');
+  expect(gitRun(box.wt, 'rev-list', '--parents', '-n', '1', 'HEAD').trim().split(' ')).toHaveLength(3);
+  expect(stageFile((await run(['anchor', 'ST-9'], box.wt)).out)).toBe('review.md');
+}, 180_000);
+
+it('risk:regression in a shallow clone the slice stage is not known: the anchor keeps build.md, never verify.md after a hand-made commit (#454 re-check)', async () => {
+  const box = sandbox({ review: 'verdict: converged\n' });
+  writeFiles(box.wt, { 'src/a.ts': 'a2\n' });
+  // the subject the plan-ready reading looks for, so a depth-1 clone, whose one commit shows every file added, still reads the plan as ready and the slice path is the one judged
+  commitMsg(box.wt, 'plan: ST-9 ready');
+  expect(stageFile((await run(['anchor', 'ST-9'], box.wt)).out)).toBe('review.md');
+  gitRun(box.wt, 'push', '-q', 'origin', 't/ST-9');
+  const remote = gitRun(box.main, 'remote', 'get-url', 'origin').trim();
+  const shallow = realpathSync.native(mkdtempSync(join(tmpdir(), 'accord-ss-shallow-')));
+  boxes.push(shallow);
+  gitRun(shallow, 'clone', '-q', '--depth', '1', '-b', 't/ST-9', 'file:///' + remote.replace(/\\/g, '/').replace(/^\/+/, ''), '.');
+  for (const [k, v] of IDENTITY) gitRun(shallow, 'config', k, v);
+  expect(gitRun(shallow, 'rev-parse', '--is-shallow-repository').trim()).toBe('true');
+  expect(stageFile((await run(['anchor', 'ST-9'], shallow)).out)).toBe('build.md');
+}, 180_000);
+
+it('risk:data-loss under git.merge rebase, sync on the claim branch is refused once a slice 2 branch exists even when the whole ticket is at verify (#454 re-check)', async () => {
+  const box = sandbox({ done: [1, 2, 3, 4], review: 'verdict: converged\n', git: '  merge: rebase' });
+  gitRun(box.wt, 'branch', 'slice/ST-9/2');
+  pushMain(box, 'next.txt');
+  const before = head(box.wt);
+  const r = await run(['worktree', 'sync', 'ST-9'], box.wt);
+  expect(r.code).toBe(2);
+  expect(r.err).toContain('slice/ST-9/2');
+  expect(r.err).toContain('nothing was merged');
+  expect(head(box.wt)).toBe(before);
+}, 180_000);
 
 it('risk:regression a plan with a slice in another repository keeps the whole ticket\'s routing: the anchor names build.md for slice 1 and sync refuses at build (#454 review)', async () => {
   const plan = PLAN.replace('## Slice 3: Docs\ntasks: 4', '## Slice 3: Docs\nrepo: web\ntasks: 4');

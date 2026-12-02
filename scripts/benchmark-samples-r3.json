@@ -2765,6 +2765,469 @@
       "fix": "3034c30b18b32f6dfccae397d336bf646e755147"
     },
     {
+      "n": 501,
+      "part": "critic-approach",
+      "ticket": "ST-LN-46",
+      "signals": null,
+      "signalsNote": "no plan-review.md at HEAD, so no row of the signal table (D-12: not computable from the records of this ticket)",
+      "base": "2a46ed6c1cd72ce5bb367ecea4972b0f09ebb40a",
+      "mode": "snapshot",
+      "remove": [],
+      "apply": [],
+      "known": [
+        {
+          "id": "ST-LN-46:approach-review.md@79b30ac0:4",
+          "text": "the round definition has no per-model price factor and the cost is tokens only, against D-08 and ac-3; sonnet can be named cheaper than haiku",
+          "place": "",
+          "from": "approach-review.md",
+          "truth": "given",
+          "design": true
+        },
+        {
+          "id": "ST-LN-46:approach-review.md@79b30ac0:5",
+          "text": "gathering reuses `snapshotSample`, which writes nothing when a replay check fails (ticket missing at base, drifted read, absolute path outside the bench root) and never copies the transcript itself, so the runs ac-5 must save are lost at retention",
+          "place": "",
+          "from": "approach-review.md",
+          "truth": "given",
+          "design": true
+        },
+        {
+          "id": "ST-LN-46:approach-review.md@79b30ac0:6",
+          "text": "false claims count only `## Absent` rows, so an arm that writes \"only\"/\"none\" claims in prose and logs no row scores clean; count prose claims too by a deterministic word match, reported per arm",
+          "place": "",
+          "from": "approach-review.md",
+          "truth": "given",
+          "design": true
+        },
+        {
+          "id": "ST-LN-46:approach-review.md@79b30ac0:7",
+          "text": "data-deletion failure scenarios missing: a refused gather loses the only copy; `--clean` during a named round deletes bench worktrees and branches before scoring (its only guard is that round-1.md exists); a lane scout never tied to its ticket expires",
+          "place": "",
+          "from": "approach-review.md",
+          "truth": "given",
+          "design": true
+        }
+      ],
+      "cutBy": "the commit before `approach: ST-LN-46 round 1, 4 Must, 4 Should` (79b30ac0); the round 2 Must of daab07a1 is raised only against the revised Approach and is in no sample"
+    },
+    {
+      "n": 502,
+      "part": "critic-approach",
+      "ticket": "ST-LN-81",
+      "signals": {
+        "sensitive": [
+          {
+            "path": "packages/cli/src/run.ts",
+            "entry": "packages/cli/src/run.ts",
+            "area": "interface"
+          },
+          {
+            "path": "packages/core/src/index.ts",
+            "entry": "packages/core/src/index.ts",
+            "area": "interface"
+          }
+        ],
+        "expected": 35,
+        "areas": [
+          ".",
+          ".claude/agents",
+          ".claude/skills/accord",
+          ".claude/skills/accord-approach",
+          ".claude/skills/accord-build",
+          ".claude/skills/accord-debug",
+          ".claude/skills/accord-intent",
+          ".claude/skills/accord-verify",
+          "accord/research",
+          "packages/cli/src",
+          "packages/cli/src/commands",
+          "packages/cli/src/load",
+          "packages/core/agents",
+          "packages/core/skills/accord",
+          "packages/core/skills/approach",
+          "packages/core/skills/build",
+          "packages/core/skills/intent",
+          "packages/core/skills/shared",
+          "packages/core/src",
+          "packages/core/src/load",
+          "packages/core/src/scout"
+        ],
+        "large": true,
+        "epic": false,
+        "risk": [
+          "complex-branching",
+          "parsing"
+        ],
+        "fires": true,
+        "firesWithoutRisk": true
+      },
+      "base": "4ac8c8e57bf0a59a5e1b6283623602752e5bf6dd",
+      "mode": "snapshot",
+      "remove": [],
+      "apply": [],
+      "known": [
+        {
+          "id": "ST-LN-81:approach-review.md@HEAD:4",
+          "text": "a Folders entry without a trailing `/`, or the repository root written as `.`, matches no tracked file, so the row searches nothing and a contradicted absence claim passes",
+          "place": "",
+          "from": "approach-review.md",
+          "truth": "given",
+          "design": true
+        }
+      ],
+      "cutBy": "the commit before `approach: ST-LN-81 round 1, 1 Must, 5 Should` (adec28f6)"
+    },
+    {
+      "n": 503,
+      "part": "critic-approach",
+      "ticket": "ST-LN-26",
+      "signals": {
+        "sensitive": [],
+        "expected": 41,
+        "areas": [
+          ".claude/agents",
+          ".claude/skills/accord",
+          ".claude/skills/accord-debug",
+          ".claude/skills/accord-review",
+          ".claude/skills/accord-verify",
+          "accord/product",
+          "docs/specs",
+          "packages/cli/src",
+          "packages/cli/src/commands",
+          "packages/cli/src/load",
+          "packages/core/agents",
+          "packages/core/skills/accord",
+          "packages/core/skills/debug",
+          "packages/core/skills/review",
+          "packages/core/skills/shared",
+          "packages/core/skills/verify",
+          "packages/core/src/gate",
+          "packages/core/src/generated",
+          "packages/core/src/load",
+          "packages/core/src/model",
+          "packages/core/src/status"
+        ],
+        "large": true,
+        "epic": false,
+        "risk": [
+          "complex-branching",
+          "regression"
+        ],
+        "fires": true,
+        "firesWithoutRisk": true
+      },
+      "base": "1dfe65bb70644e25776735c1f7296c83570c140d",
+      "mode": "snapshot",
+      "remove": [],
+      "apply": [],
+      "known": [
+        {
+          "id": "ST-LN-26:plan-review.md:5",
+          "text": "The fix of a CI failure found at the ticket's first verify is never reviewed: Task 2 builds `afterVerify` only when `verified_commit` passes `isSha`, and before the first tick there is none, so after fix F `accord anchor` prints `Stage: verify` with no `Review base:` line and the ticket reaches done with F unreviewed (also an owner's report after the first report and before the tick); fix: when no `verified_commit` passes `isSha`, start from `verification.md`'s `commit:` (already collected at packages/cli/src/load/fs.ts:402) in `loadParts` and `loadClaimView`, with a Task 1 case (no ticks, verification.md at C, a fix gives review with base C), a matching Task 2 loader case, and the spec §6 sentence — fixed",
+          "place": "",
+          "from": "plan-review.md",
+          "truth": "real",
+          "design": true
+        },
+        {
+          "id": "ST-LN-26:plan-review.md:6",
+          "text": "`failure.md` routes only when the ticket \"is at verify or done\" now, but @ac-1's Given is \"has reached verify or done\": a failure reported while the stage is back at review for an earlier fix is not routed, and the review skill has no rule for it, so the ST-LN-20 path survives; fix: the condition is \"has reached verify\" (stage verify or done, or a `verified_commit` or `verification.md` exists) and its pull request is not merged, keeping the phrase the Task 6 test pins — fixed",
+          "place": "",
+          "from": "plan-review.md",
+          "truth": "real",
+          "design": true
+        },
+        {
+          "id": "ST-LN-26:plan-review.md:20",
+          "text": "A debug fix committed on the local ticket branch and not yet pushed is invisible in the main checkout: `gitClaims` prefers the pushed ref (packages/cli/src/load/fs.ts:193) and Task 2 reads the commits after verify from that claim ref, so with `origin/t/ST-9` at tick T and fix F only on `refs/heads/t/ST-9`, `accord status` and the dashboard show ST-9 `done` and its pull request can be merged unfixed, against @ac-3 \"never done\"; fix: in `gitAfterVerify`, give each claim tip's `git log` the claim ref plus `refs/heads/<claimBranches[id]>` when `git rev-parse --verify -q` resolves it (as fs.ts:578), with a Task 2 case: a fix on `t/ST-9` not pushed, `switch main`, `row()` is `review` — fixed",
+          "place": "",
+          "from": "plan-review.md",
+          "truth": "real",
+          "design": true
+        }
+      ],
+      "firstPlan": "6c3a8ad2e52938e18c6cea563a669c7f7bc2caed",
+      "approach": true
+    },
+    {
+      "n": 504,
+      "part": "critic-approach",
+      "ticket": "ST-LN-7",
+      "signals": {
+        "sensitive": [],
+        "expected": 17,
+        "areas": [
+          ".",
+          ".claude/skills/accord",
+          "accord",
+          "packages/cli",
+          "packages/cli/src",
+          "packages/cli/src/commands",
+          "packages/cli/src/load",
+          "packages/core/schemas",
+          "packages/core/skills/accord",
+          "packages/core/src/generated",
+          "packages/core/src/model"
+        ],
+        "large": true,
+        "epic": false,
+        "risk": [
+          "complex-branching",
+          "concurrency",
+          "data-loss",
+          "parsing",
+          "regression",
+          "security"
+        ],
+        "fires": true,
+        "firesWithoutRisk": true
+      },
+      "base": "8a67291ea2a2581c4c75d7b35fc250140a08d9a3",
+      "mode": "snapshot",
+      "remove": [],
+      "apply": [],
+      "known": [
+        {
+          "id": "ST-LN-7:plan-review.md:5",
+          "text": "Continue from the main checkout cannot reach a ticket whose file exists only on its branch, as after @ac-6: `/accord continue ST-9` in `C:/Work/accord` becomes a New request and starts a second ticket — fixed, owner: \"Also accept an id that has a branch t/<id> (Recommended)\"",
+          "place": "",
+          "from": "plan-review.md",
+          "truth": "real",
+          "design": true
+        },
+        {
+          "id": "ST-LN-7:plan-review.md:7",
+          "text": "one probe capture per tool cannot tell two Cursor or VS Code windows apart, so two windows count as one session — owner: \"for now only support claude\"",
+          "place": "",
+          "from": "plan-review.md",
+          "truth": "real",
+          "design": true
+        }
+      ],
+      "firstPlan": "e4cce9b87070c43b4d04450e33f595a382db65c7",
+      "approach": true
+    },
+    {
+      "n": 505,
+      "part": "critic-approach",
+      "ticket": "ST-LN-55",
+      "signals": {
+        "sensitive": [
+          {
+            "path": "packages/cli/src/commands/worktree.ts",
+            "entry": "packages/cli/src/commands/worktree.ts",
+            "area": "data-deletion"
+          },
+          {
+            "path": "packages/core/schemas/config.schema.json",
+            "entry": "packages/core/schemas/",
+            "area": "interface"
+          }
+        ],
+        "expected": 15,
+        "areas": [
+          ".claude",
+          ".claude/skills/accord",
+          ".claude/skills/accord-debug",
+          ".claude/skills/accord-verify",
+          "packages/cli/src/commands",
+          "packages/core/schemas",
+          "packages/core/skills/accord",
+          "packages/core/skills/shared",
+          "packages/core/src/model",
+          "packages/core/src/scaffold"
+        ],
+        "large": true,
+        "epic": false,
+        "risk": [
+          "complex-branching",
+          "concurrency",
+          "data-loss",
+          "parsing",
+          "regression"
+        ],
+        "fires": true,
+        "firesWithoutRisk": true
+      },
+      "base": "995a87c98600c6c9d286aaf16158dcbb6b409928",
+      "mode": "snapshot",
+      "remove": [],
+      "apply": [],
+      "known": [
+        {
+          "id": "ST-LN-55:plan-review.md:5",
+          "text": "a nested repository (its own `.git`) inside an ignored disposable folder such as `dist/` passes passGuards, and `git worktree remove` deletes it with any unpushed commit; keep the worktree when a disposable `!!` folder holds a `.git` entry at any depth (lstat walk, never following links), with a risk test — fixed",
+          "place": "",
+          "from": "plan-review.md",
+          "truth": "real",
+          "design": true
+        }
+      ],
+      "firstPlan": "b45108c42408d803499ca8d2f3b93eb00a73399f",
+      "approach": true
+    },
+    {
+      "n": 506,
+      "part": "critic-approach",
+      "ticket": "ST-LN-31",
+      "signals": {
+        "sensitive": [],
+        "expected": 65,
+        "areas": [
+          ".claude/accord-panel/plugin/hooks",
+          ".claude/agents",
+          ".claude/skills/accord",
+          ".claude/skills/accord-debug",
+          ".claude/skills/accord-intent",
+          ".claude/skills/accord-plan",
+          ".claude/skills/accord-verify",
+          ".github/workflows",
+          "packages/cli/src",
+          "packages/cli/src/commands",
+          "packages/cli/src/load",
+          "packages/cli/src/render",
+          "packages/core/agents",
+          "packages/core/panel",
+          "packages/core/schemas",
+          "packages/core/skills/accord",
+          "packages/core/skills/intent",
+          "packages/core/skills/plan",
+          "packages/core/skills/shared",
+          "packages/core/src",
+          "packages/core/src/gate",
+          "packages/core/src/generated",
+          "packages/core/src/lint",
+          "packages/core/src/load",
+          "packages/core/src/model",
+          "packages/core/src/scaffold",
+          "packages/core/src/status",
+          "packages/core/templates"
+        ],
+        "large": true,
+        "epic": false,
+        "risk": [
+          "complex-branching",
+          "regression",
+          "security"
+        ],
+        "fires": true,
+        "firesWithoutRisk": true
+      },
+      "base": "1474fc1540435042eef97faade57dadef858d910",
+      "mode": "snapshot",
+      "remove": [],
+      "apply": [],
+      "known": [
+        {
+          "id": "ST-LN-31:plan-review.md:5",
+          "text": "An approved lane M ticket edited in place to `lane: S` passes `gate ready` and CI's lane S `gate done` with no approval, plan, verification or suite check; nothing hashes the lane or flags a lane S ticket carrying `approved_hash`, `@ac-n` scenarios or `plan.md` (breaks D-03 \"never after\", @ac-5) — fixed",
+          "place": "",
+          "from": "plan-review.md",
+          "truth": "real",
+          "design": true
+        }
+      ],
+      "firstPlan": "363aee0d361952f5c73f7642d977019ff90c0730",
+      "approach": true
+    },
+    {
+      "n": 507,
+      "part": "critic-approach",
+      "ticket": "BUG-LN-11",
+      "signals": {
+        "sensitive": [
+          {
+            "path": "packages/cli/src/commands/worktree.ts",
+            "entry": "packages/cli/src/commands/worktree.ts",
+            "area": "data-deletion"
+          },
+          {
+            "path": "packages/cli/src/run.ts",
+            "entry": "packages/cli/src/run.ts",
+            "area": "interface"
+          }
+        ],
+        "expected": 15,
+        "areas": [
+          ".claude/skills/accord",
+          ".claude/skills/accord-approach",
+          ".claude/skills/accord-build",
+          ".claude/skills/accord-debug",
+          ".claude/skills/accord-intent",
+          ".claude/skills/accord-plan",
+          ".claude/skills/accord-verify",
+          "packages/cli/src",
+          "packages/cli/src/commands",
+          "packages/cli/src/load",
+          "packages/core/skills/accord",
+          "packages/core/skills/approach",
+          "packages/core/skills/build",
+          "packages/core/skills/intent",
+          "packages/core/skills/plan"
+        ],
+        "large": true,
+        "epic": false,
+        "risk": [
+          "complex-branching",
+          "regression"
+        ],
+        "fires": true,
+        "firesWithoutRisk": true
+      },
+      "base": "96525b1dbf639196a56bb059e13365906db079e9",
+      "mode": "snapshot",
+      "remove": [],
+      "apply": [],
+      "known": [
+        {
+          "id": "BUG-LN-11:plan-review.md:4",
+          "text": "@ac-3's go-on is not wired into plan step 8, build step 3 and build step 6: the failure line starts `push of`, which packages/core/skills/accord/worktree.md:34-35 tells the session to report and stop on, so a failed push in plan or build stops the work; the regression test pins go:false there — fixed",
+          "place": "",
+          "from": "plan-review.md",
+          "truth": "real",
+          "design": true
+        }
+      ],
+      "firstPlan": "4bbb9b912a1915ce65cb8e21f5dfc7e13d661b1b",
+      "approach": true
+    },
+    {
+      "n": 508,
+      "part": "critic-approach",
+      "ticket": "ST-LN-20",
+      "signals": {
+        "sensitive": [],
+        "expected": 2,
+        "areas": [
+          "packages/cli/src",
+          "packages/cli/src/commands"
+        ],
+        "large": false,
+        "epic": false,
+        "risk": [
+          "complex-branching",
+          "data-loss"
+        ],
+        "fires": true,
+        "firesWithoutRisk": false
+      },
+      "base": "1dedbfda951f06e7e542cb0af3c1bd8126174f33",
+      "mode": "snapshot",
+      "remove": [],
+      "apply": [],
+      "known": [
+        {
+          "id": "ST-LN-20:plan-review.md:4",
+          "text": "a plain `git fetch origin` prunes before the transfer when `fetch.prune` or `remote.origin.prune` is set, so a fetch that dies mid-transfer has pruned, against @ac-4; fetch with `--no-prune` and add a `risk:data-loss` test that sets `remote.origin.prune=true` (both critics) — fixed, owner: \"do all of it\"",
+          "place": "",
+          "from": "plan-review.md",
+          "truth": "real",
+          "design": true
+        }
+      ],
+      "firstPlan": "8885a9760121c2122a394b276ac49192150c4f27",
+      "approach": true
+    },
+    {
       "n": 601,
       "part": "critic-plan",
       "ticket": "ST-LN-73",

@@ -136,15 +136,16 @@ it('risk:calculation at size A every part counts arm runs, conditional runs, fol
   const { est } = await full();
   expect(est.parts.map((p) => p.part)).toEqual(['scout', 'verifier', 'reviewer', 'final-reviewer', 'judge', 'critic-approach', 'critic-plan', 'planner', 'executor']);
   const armRuns = Object.fromEntries(est.parts.map((p) => [p.part, p.armRuns]));
-  expect(armRuns).toEqual({ scout: 24, verifier: 24, reviewer: 32, 'final-reviewer': 24, judge: 32, 'critic-approach': 24, 'critic-plan': 24, planner: 24, executor: 15 });
+  expect(armRuns).toEqual({ scout: 24, verifier: 3, reviewer: 32, 'final-reviewer': 24, judge: 32, 'critic-approach': 24, 'critic-plan': 24, planner: 24, executor: 15 });
   expect(part(est, 'scout').conditionalRuns).toBe(8);
   expect(part(est, 'executor').conditionalRuns).toBe(5);
   expect(est.parts.filter((p) => p.conditionalRuns).map((p) => p.part)).toEqual(['scout', 'executor']);
   expect(est.parts.map((p) => p.followupRuns)).toEqual([0, 0, 0, 0, 0, 0, 0, 24, 15]);
-  // three model-judge runs per judged result: critics x2, reviewer, final reviewer and verifier, 128 results
-  expect(est.parts.map((p) => p.judgeRuns)).toEqual([0, 72, 96, 72, 0, 72, 72, 0, 0]);
-  expect(est.parts.reduce((t, p) => t + p.judgeRuns, 0)).toBe(384);
-  expect(est.parts.every((p) => /^\d+ planned$/.test(p.samplesNote))).toBe(true);
+  // three model-judge runs per judged result: critics x2, reviewer, final reviewer and verifier, 107 results (the verifier has 1 listed sample)
+  expect(est.parts.map((p) => p.judgeRuns)).toEqual([0, 9, 96, 72, 0, 72, 72, 0, 0]);
+  expect(est.parts.reduce((t, p) => t + p.judgeRuns, 0)).toBe(321);
+  // the sample list (plan 05) names every part's samples, so each row counts listed samples
+  expect(est.parts.every((p) => /^\d+ listed$/.test(p.samplesNote))).toBe(true);
 });
 
 it('risk:calculation the labelling runs are three per expected extra finding and the false-finding judge samples are their own line (10.1-ac-1, D-17)', async () => {
@@ -159,13 +160,13 @@ it('risk:calculation the labelling runs are three per expected extra finding and
 
 it('risk:calculation the pre-check variant, the builds, V2-03 and the totals follow from the definition (10.1-ac-1, 10.1-ac-17)', async () => {
   const { est, text } = await full();
-  expect(est.precheck).toMatchObject({ low: 77, expected: 154, high: 230, without: 384 });
+  expect(est.precheck).toMatchObject({ low: 64, expected: 128, high: 193, without: 321 });
   expect(est.builds).toMatchObject({ tickets: 3, minutes: 270 });
   expect(est.v203?.runs).toBe(2);
   expect(est.v203?.judgeRuns).toBe(6);
   const runs = est.parts.reduce((t, p) => t + p.totalRuns, 0) + (est.falseFindings?.runs ?? 0);
   expect(est.totals.runs).toBe(runs);
-  expect(text).toContain('model judge with the pre-check: 77 to 230 runs, expected 154');
+  expect(text).toContain('model judge with the pre-check: 64 to 193 runs, expected 128');
   expect(text).toMatch(/pre-check.*assumed/);
   expect(text).toContain('plan-critic-out builds: 3 tickets, about 270 agent minutes');
   expect(text).toContain('V2-03: 2 runs of the default reviewer under lens both');

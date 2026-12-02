@@ -161,10 +161,16 @@ export function progressOf(snapshot: RepoSnapshot, ticket: Ticket): Progress | u
  * review.md is closed with a verdict for the slice, then `verify`, read as `progressOf` reads the whole ticket (a verdict of VERDICTS and no open cycle in a versioned record; review turned off for the lane goes
  * from the last task to verify). `claim` says the slice is the one the claim branch holds in a plan with no slice in another repository, so every round of review.md on that branch is the slice's own. For a
  * later slice, review.md starts with the rounds of the slices before it: a record with no round is not reviewed yet, and otherwise the host's `sliceRounds` fact must show a round of the slice's own, after its
- * start; with no such fact (git could not say, or the host did not read it) the answer is undefined and the caller keeps the whole ticket's stage. No gate reads it: `accord anchor` names the stage file from
- * it, and `accord worktree sync` runs on the claim branch once it says verify.
+ * start; with no such fact (git could not say, or the host did not read it) the answer is undefined and the caller keeps the whole ticket's stage. `after` is the host's list of the commits on the branch after
+ * the last commit that changed review.md (the window `afterVerify` holds for a ticket with no open task, which the loader does not read while a later slice's task is open): a hand-made one among them sends the
+ * slice back to review, and without the list a reviewed slice's stage is undefined. No gate reads it: `accord anchor` names the stage file from it, and `accord worktree sync` runs on the claim branch once it
+ * says verify.
  */
-export function sliceStage(snapshot: RepoSnapshot, id: string, slice: { tasks: readonly number[]; claim?: boolean }): 'build' | 'review' | 'verify' | undefined {
+export function sliceStage(
+  snapshot: RepoSnapshot,
+  id: string,
+  slice: { tasks: readonly number[]; claim?: boolean; after?: readonly AfterVerifyCommit[] },
+): 'build' | 'review' | 'verify' | undefined {
   if (!Object.hasOwn(snapshot.tickets, id) || slice.tasks.length === 0) return undefined;
   const work = workOf(snapshot, id);
   const done = work?.ledger?.done ?? {};
@@ -179,7 +185,12 @@ export function sliceStage(snapshot: RepoSnapshot, id: string, slice: { tasks: r
     if (total - fact.before <= 0) return 'review';
   }
   const midCycle = rec?.versioned === true && rec.cycles.length > 0 && cycleOpen(rec.cycles[rec.cycles.length - 1]);
-  return VERDICTS.includes(work?.review?.verdict ?? '') && !midCycle ? 'verify' : 'review';
+  if (!VERDICTS.includes(work?.review?.verdict ?? '') || midCycle) return 'review';
+  // PR #460 review: a hand-made commit after the last change to review.md sends the slice back to review, as `reviewBase` does for the whole ticket; with no such fact from the host the stage is not known
+  const after = slice.after;
+  if (after === undefined) return undefined;
+  if (after.some((c) => c.parents.length > 1 || handMade(id, c)) && reviewBase(snapshot, id, [...after]) !== undefined) return 'review';
+  return 'verify';
 }
 
 /** A dependency is satisfied when its records say done; a ticket without lane counts when its ticks are bound. */

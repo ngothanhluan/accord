@@ -8,7 +8,7 @@ import type { AnchorSlice, RepoSnapshot } from '@accord-dev/accord-core';
 import { currentBranch, gitVerifySince, ticketOfBranch, withDefaultRef } from '../load/fs.js';
 import { cliRuleset, readProductText } from '../load/product.js';
 import { shown } from '../load/script-trust.js';
-import { withSliceRounds } from '../load/slice-rounds.js';
+import { sliceStageOf } from '../load/slice-stage.js';
 import { sliceStart } from '../load/slice-size.js';
 import type { Find } from '../load/slice-size.js';
 import { sliceOfBranch } from '../load/slices.js';
@@ -86,36 +86,33 @@ function sliceLine(ctx: CommandContext, id: string, slice: { n: number; of: numb
 export const anchorOf = (ctx: CommandContext, id: string, find: Find = {}): string | undefined => {
   const lane = ctx.snapshot.tickets[id]?.frontmatter?.lane;
   const slice = currentSlice(ctx, id);
-  const view = sliceView(ctx, id, slice, { ...epicSnapshot(ctx, id), ...gitVerifySince(ctx.root, ctx.snapshot, id) });
   return anchorText(
-    view.snapshot,
+    { ...epicSnapshot(ctx, id), ...gitVerifySince(ctx.root, ctx.snapshot, id) },
     id,
     [...sliceLine(ctx, id, slice, find), ...stagesOffLines(ctx.snapshot.config, lane), ...commitRuleHeader(ctx)],
     lane === 'S' ? { conventions: readProductText(ctx.root, { from: 'working' }) } : undefined,
-    view.slice,
+    anchorSlice(ctx, id, slice),
   );
 };
 
 /**
- * Issue #454: the slice the anchor routes by (`currentSlice`'s, when the plan gives it tasks) and the snapshot its stage is read from. For a slice other than the claim branch's whose tasks are all done, the snapshot
- * carries the `sliceRounds` fact (`withSliceRounds`: no search for another clone, nothing written), so the rounds review.md holds of earlier slices are never taken for its own; any other case reads no git for it.
+ * Issue #454: the slice the anchor routes by (`currentSlice`'s, when the plan gives it tasks) with its own stage (`sliceStageOf`, the reading `accord worktree sync` makes on the claim branch), given only for a plan
+ * whose slices are all in this repository; the git it reads (the commits after review.md's last change, and the review rounds before a later slice's start) is read only once the slice's tasks are done.
  */
-function sliceView(ctx: CommandContext, id: string, slice: ReturnType<typeof currentSlice>, snapshot: RepoSnapshot): { slice: AnchorSlice | undefined; snapshot: RepoSnapshot } {
-  if (slice?.tasks === undefined) return { slice: undefined, snapshot };
-  const at: AnchorSlice = { n: slice.n, of: slice.of, tasks: slice.tasks, ...(slice.claim ? { claim: true } : {}) };
-  const done = workOf(snapshot, id)?.ledger?.done ?? {};
-  if (slice.claim || slice.tasks.some((n) => !Object.hasOwn(done, String(n)))) return { slice: at, snapshot };
+function anchorSlice(ctx: CommandContext, id: string, slice: ReturnType<typeof currentSlice>): AnchorSlice | undefined {
+  if (slice?.tasks === undefined) return undefined;
+  let stage: AnchorSlice['stage'];
   try {
-    return { slice: at, snapshot: withSliceRounds(ctx.root, snapshot, id, slice.n) };
+    stage = sliceStageOf(ctx.root, ctx.snapshot, id, { n: slice.n, tasks: slice.tasks, claim: slice.claim });
   } catch {
-    return { slice: at, snapshot };
+    stage = undefined;
   }
+  return { n: slice.n, of: slice.of, tasks: slice.tasks, ...(stage === undefined ? {} : { stage }) };
 }
 
 /** Issue #454: the file the session-resume hooks name after the anchor, the one its `Stage file:` line prints (core's `stageFileOf`, with the slice the checkout works). */
 export function stageFileFor(ctx: CommandContext, id: string): string | undefined {
-  const view = sliceView(ctx, id, currentSlice(ctx, id), ctx.snapshot);
-  return stageFileOf(view.snapshot, id, view.slice);
+  return stageFileOf(ctx.snapshot, id, anchorSlice(ctx, id, currentSlice(ctx, id)));
 }
 
 /**

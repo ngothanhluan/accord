@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import type { Dirent } from 'node:fs';
 import { resolve } from 'node:path';
-import { branchFieldsOf, branchTypesOf, changeProblem, DEFAULT_BRANCH_TEMPLATE, firstMainSlice, forbiddenLines, isResearchPath, isSha, loadConfig, loadSnapshot, parseRepoUrl, pinBefore, pinOf, progressPushTarget, REPO_NAME, renderBranch, renderSubject, RULESET_FROM, rulesetOfTicket, SAFE_ID, setFrontmatterKey, shaEqual, sliceStage, statusRows, subjectsFor, trailerReason, workOf } from '@accord-dev/accord-core';
+import { branchFieldsOf, branchTypesOf, changeProblem, DEFAULT_BRANCH_TEMPLATE, firstMainSlice, forbiddenLines, isResearchPath, isSha, loadConfig, loadSnapshot, parseRepoUrl, pinBefore, pinOf, progressPushTarget, REPO_NAME, renderBranch, renderSubject, RULESET_FROM, rulesetOfTicket, SAFE_ID, setFrontmatterKey, shaEqual, statusRows, subjectsFor, trailerReason, workOf } from '@accord-dev/accord-core';
 import type { AccordConfig, RepoSnapshot } from '@accord-dev/accord-core';
 import type { ContentMemo } from '../load/fs.js';
 import { gitClaimFacts } from '../load/claim-facts.js';
@@ -13,6 +13,7 @@ import type { CleanFacts, ResearchAnswers } from '../load/clean-facts.js';
 import { contentSinceOf, currentBranch, droppedOn, gitDefaultRef, gitFilesAt, gitUnpushedCommits, gitUserEmail, loadFromFs, loadWithBranch, snapshotAt, ticketOfBranch, UsageError } from '../load/fs.js';
 import { doneOnDefaultBranch, doneRefusal } from '../load/done-on-default.js';
 import { sliceHomeOf } from '../load/slice-size.js';
+import { sliceStageOf } from '../load/slice-stage.js';
 import { readRepoPaths, resolveRepo, samePath } from '../load/repos.js';
 import { dropSlices, readSlices, sliceBranch, sliceOfBranch } from '../load/slices.js';
 import type { SliceRecord } from '../load/slices.js';
@@ -1366,7 +1367,7 @@ function claimSlice(snapshot: RepoSnapshot, id: string): { n: number; tasks: num
 
 /**
  * Issue #454: a later slice is cut at the claim branch's tip and only takes merges (slices.md), so the claim branch is never rebased under it: under `git.merge: rebase` or a `git.sync` command (the two ways
- * sync rewrites the branch) a sync of slice `n` is refused, before any network call, once a later slice's branch exists here, on origin as this clone last fetched it, or in accord's slice record.
+ * sync rewrites the branch) a sync of slice `n` is refused, before any network call and again right after the fetch (PR #460 review: a teammate's push since the last fetch), once a later slice's branch exists here, on origin as this clone last fetched it, or in accord's slice record.
  */
 function stackedRefusal(ctx: CommandContext, id: string, n: number): void {
   const sync = ctx.snapshot.config?.git?.sync;
@@ -1406,7 +1407,7 @@ export function worktreeSync(ctx: CommandContext, id: string): number {
   const builtInRebase = ctx.snapshot.config?.git?.merge === 'rebase' && ctx.snapshot.config?.git?.sync === undefined;
   // Issue #454: slice 1 of a sliced ticket is verified on the claim branch while later slices' tasks keep the whole ticket at build, so there the slice's own tasks and review decide
   const slice = stage === 'build' ? claimSlice(ctx.snapshot, id) : undefined;
-  const own = slice === undefined ? undefined : sliceStage(ctx.snapshot, id, { tasks: slice.tasks, claim: true });
+  const own = slice === undefined ? undefined : sliceStageOf(ctx.root, ctx.snapshot, id, { n: slice.n, tasks: slice.tasks, claim: true });
   if (slice !== undefined && own !== undefined) {
     if (own !== 'verify') throw new UsageError(`slice ${slice.n} of ${id} is at stage ${own}, and accord worktree sync runs only at verify, after review - nothing was merged`);
     stackedRefusal(ctx, id, slice.n);
@@ -1419,6 +1420,8 @@ export function worktreeSync(ctx: CommandContext, id: string): number {
   if (refusal !== undefined) throw new UsageError(withNext('trust', `${refusal} - nothing was synced`));
   if (!gitOk(ctx.root, ['remote', 'get-url', 'origin'])) return 0;
   fetchOrigin(ctx, true);
+  // PR #460 review: a later slice a teammate pushed since the last fetch is on origin now; checked again before anything is rebased or committed
+  if (slice !== undefined && own === 'verify') stackedRefusal(ctx, id, slice.n);
   const ref = gitDefaultRef(ctx.root);
   if (ref === undefined) {
     ctx.stdout.write('no origin/HEAD, origin/main or origin/master in this clone - nothing was merged\n');

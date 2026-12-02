@@ -384,7 +384,7 @@ function judgeSection(def, records, ctx) {
   } else out.push('No answer of the default arm is counted yet.');
   out.push('');
   // The review loop's minutes with and without the judge, as arithmetic.
-  out.push("The review loop's minutes with and without the judge, as arithmetic and not a replay (D-17 Ruling): these are commit-time differences, not agent minutes, taken from git: the fix commit's time minus the time of the commit that recorded the finding. A false finding is given the median fix time of the real ones, as no record holds one.", '');
+  out.push("The review loop's minutes with and without the judge, as arithmetic and not a replay (D-17 Ruling): these are commit-time differences, not agent minutes, taken from git: the fix commit's time minus the time of the commit that recorded the finding. A false finding is given the median fix time of the real ones, as no record holds one; so is a real finding whose fix commit is not later than the commit that recorded it (the record was written after the fix), which has no fix time of its own.", '');
   const loops = arms.map((a) => ({ a, l: loopArithmetic(own(a).map((r) => ({ n: r.n, truth: r.detail.truth, verdict: r.detail.verdict, minutes: r.minutes })), ctx.fixMinutes) })).filter((x) => x.l.findings > 0);
   if (loops.some((x) => x.l.measurable)) {
     out.push('| model | effort | findings | dropped | minutes without the judge | minutes with the judge | difference |', '| --- | --- | ---: | ---: | ---: | ---: | ---: |');

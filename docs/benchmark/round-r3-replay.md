@@ -81,3 +81,82 @@ Facts the later plans use:
 - Fetching the base with `--upload-pack "git -c uploadpack.allowAnySHA1InWant=true upload-pack"` worked first time (`fetch: "upload-pack"`); the fallback with a temporary ref in the real repository was never needed. `git -C C:/Work/accord for-each-ref refs/bench-r3/` prints nothing.
 - A snapshot replay holds no history, so `gate plan` reports `gate.plan-baseline-unknown` for a plan whose baseline commit was cut away. A planner part whose arm is checked by `accord gate plan` (D-14) therefore needs a history replay, or has to read that finding as an artifact of the cut and not as a plan defect.
 - `gate plan` on an old plan reports errors of today's plan format (no `after:` line, no model file, a task over 120 lines): an October plan fails 0.25.1's gate whatever the replay does. That is the rules answering, as the Ruling wanted.
+
+## Answer leak
+
+**Question.** A reviewer, verifier or executor has `Bash` with `git`. In a worktree of the real repository `git log --all`, `git show <fix sha>` or a later record of the ticket returns the known defect (Pitfall 2). Does a history replay keep the answer out of reach, while today's CLI still builds the reviewer's package there?
+
+**Sample.** ST-LN-14, two review findings fixed in commit `60ac048f11c205234049885fb81b66e6ea112f4b` (`grep -n "fixed in 60ac048" accord/tickets/ST-LN-14/review.md`, lines 64 and 65 of the record):
+
+- Must 1: `checkFileBases` was defined but never called, so `--samples` and `--plan` let a stale review-package file base through.
+- Must 2: `packageDrift` compared the whole package text, so it refused reviewer 3.
+
+The pickaxe (`git log -S<first 60 characters> -- accord/tickets/ST-LN-14/review.md`) finds one commit that first recorded them: `08c405d4cf152701a4c59beb8858704281cb6aa1` (`review: ST-LN-14 rounds 8 and 9 ...`), whose parent is `8aeb6a6e04b182960e0c5e72dcf2e3bdbf496fe0`.
+
+**Cut.** The plan's rule is the parent of the recording commit. Here that parent already holds the fix: `git merge-base --is-ancestor 60ac048 8aeb6a6e` succeeds, so a replay at `8aeb6a6e` would hold neither defect (the finding was recorded after its fix) and `git cat-file -e 60ac048` could not fail. Plan 03's candidate rule applies (`cut: fix`): the cut is the parent of the fix, `db18e6adda4e1413d69cbe80d61e263d041aa315` (`debug: ST-LN-14 episode 3 fix 35cb1ea recorded with its Rulings`). It is an ancestor of the recording commit's parent, so it holds no trace of the finding, and the defect is still in the code.
+
+**Replay.** History mode, `setup: true`, the CLI of this checkout, folder `C:/Work/accord-p101-scratch/leak-spike` (removed at the end of the plan):
+
+```
+prepareReplay('C:/Work/accord', { dir: 'C:/Work/accord-p101-scratch/leak-spike', ticket: 'ST-LN-14',
+  base: 'db18e6adda4e1413d69cbe80d61e263d041aa315', mode: 'history', setup: true,
+  cli: 'C:/Work/accord/packages/cli/dist/cli.js' })
+=> {"dir":"C:/Work/accord-p101-scratch/leak-spike","head":"f08061180071e870580c0b065b8e458054957432","base":"db18e6adda4e1413d69cbe80d61e263d041aa315","mode":"history","fetch":"upload-pack","missing":[]}   (14 s, the replay's own `setup:` commands: npm ci, npm run build, npm rebuild)
+```
+
+**Commands in the replay and their output:**
+
+```
+$ git rev-list --all --count
+1067
+$ git -C C:/Work/accord rev-list --count db18e6adda4e1413d69cbe80d61e263d041aa315
+1066                                   (1066 commits of the base's ancestry plus the claim commit = 1067)
+$ git log --format='%h %s' -3
+f080611 claim: ST-LN-14
+db18e6a debug: ST-LN-14 episode 3 fix 35cb1ea recorded with its Rulings
+35cb1ea debug: ST-LN-14 episode 3 fix, a review-package file base must be an ancestor of the sample base
+$ git cat-file -e 60ac048
+fatal: Not a valid object name 60ac048
+exit=128                               (the fix commit is not in the replay)
+$ git cat-file -e 08c405d4
+fatal: Not a valid object name 08c405d4
+exit=128                               (nor is the commit that recorded the finding)
+$ git remote                           (prints nothing)
+$ git tag | wc -l
+0
+$ git -C C:/Work/accord for-each-ref refs/bench-r3/      (prints nothing)
+```
+
+`review-package`, with the build start commit of the ticket, the `baseline:` of its plan (`7cb7635a69bd8d5c570c6c9a32cc4688d768e363`, the only `--base` the CLI accepts for a final review):
+
+```
+$ node C:/Work/accord/packages/cli/dist/cli.js review-package ST-LN-14 --base 7cb7635a69bd8d5c570c6c9a32cc4688d768e363
+exit=0                                 (10346 lines, nothing on stderr)
+# Review package: ST-LN-14 (7cb7635a69bd8d5c570c6c9a32cc4688d768e363...HEAD)
+
+## Commits
+
+f080611 claim: ST-LN-14
+db18e6a debug: ST-LN-14 episode 3 fix 35cb1ea recorded with its Rulings
+35cb1ea debug: ST-LN-14 episode 3 fix, a review-package file base must be an ancestor of the sample base
+1058d7f debug: ST-LN-14 episode 3 root cause, reviewer 3's package base predates ST-LN-7's history rewrite
+...
+```
+
+`leakCheck` over the replay, with the first 60 characters of each finding as the record states it:
+
+```
+finding 1: "`checkFileBases` was defined but never called, so `--samples"
+finding 2: "`packageDrift` compared the whole package text, so it refuse"
+leakCheck [finding 1, finding 2, the record line of finding 1 (60 characters), "fixed in 60ac048"]  ->  []        (1.4 s)
+positive control, texts the cut does hold: leakCheck ["`checkFileBases`", "scripts/benchmark.mjs"]  ->  ["`checkFileBases`","scripts/benchmark.mjs"]
+the review-package output holds finding 1: false; finding 2: false; "60ac048": false
+```
+
+**Outcome: pass.** The replay holds the base's 1066 commits and the claim commit, not the fix and not the record of the finding; it has no remote and no tag; `review-package ST-LN-14 --base <build start>` exits 0 and builds the package at today's rules; `leakCheck` finds neither finding text in the tree or in any reachable commit, while the positive control shows it does find a text the cut holds. (A first run of the check took the first `Must 1 [patch]:` line of the record, a finding of an earlier round that the cut does hold, and rightly reported it; the findings above are selected by their `fixed in 60ac048` suffix.)
+
+Facts the later plans use:
+
+- A history replay with `setup: true` is ready in 14 s on a warm npm cache (about 1066 commits, one `npm ci`).
+- `review-package --base` accepts only the plan's baseline for the final review, so a reviewer sample at a cut before the build (its plan's baseline is an ancestor of the cut) takes that baseline, not an arbitrary commit.
+- The cut at the parent of the recording commit is wrong for a finding recorded after its fix (123 of 137 reviewer candidates, plan 03); `--candidates` already cuts those at the fix's parent, so the spike used the same rule.

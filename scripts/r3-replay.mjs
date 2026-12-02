@@ -5,7 +5,8 @@
 // A replay has no remote, so nothing can be pushed to the real repository. Runner exit codes (when a runner uses this module): 0 done, 1 a check failed, 2 usage or environment.
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
+import { parse as parseYaml } from 'yaml';
 
 export const MARKER = 'accord-bench-r3';
 const GIT_OPTS = { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] };
@@ -110,6 +111,38 @@ function claimCommit(dir, ticket, version) {
   return commitAll(dir, `claim: ${ticket}`);
 }
 
+// Apply and remove in one commit before the claim (history mode): each `apply` file is read at its commit of the real repository, then the remove list goes. Returns the remove paths that matched nothing.
+function applyAndRemove(main, dir, apply, remove) {
+  for (const a of apply) {
+    const blob = git(main, ['cat-file', 'blob', `${a.from}:${a.path}`], { encoding: 'buffer' });
+    const file = path.join(dir, ...a.path.split('/'));
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, blob);
+    git(dir, ['add', '--', literal(a.path)]);
+  }
+  const missing = removePaths(dir, remove);
+  let changed = false;
+  try { git(dir, ['diff', '--cached', '--quiet']); } catch { changed = true; }
+  if (changed) commitAll(dir, 'bench r3 apply');
+  return missing;
+}
+
+// The `setup:` commands of the replay's own config (else the real repository's, else `npm ci`), each in the replay, then `npm run build` unless one of them already is it.
+// The commands are this repository's own, read from its history as benchmark.mjs setupAt reads them.
+function runSetup(main, dir) {
+  const setupOf = (root) => {
+    try {
+      const list = parseYaml(fs.readFileSync(path.join(root, 'accord', 'config.yml'), 'utf8'))?.setup;
+      return Array.isArray(list) ? list.filter((c) => typeof c === 'string') : undefined;
+    } catch { return undefined; }
+  };
+  const commands = setupOf(dir) ?? setupOf(main) ?? ['npm ci'];
+  const run = (command) => execSync(command, { cwd: dir, stdio: ['ignore', 2, 2] });
+  for (const c of commands) run(c);
+  const hasBuild = (() => { try { return typeof JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).scripts?.build === 'string'; } catch { return false; } })();
+  if (hasBuild && !commands.some((c) => /^npm run build\b/.test(c.trim()))) run('npm run build');
+}
+
 const versionOf = (cli) => {
   if (!path.isAbsolute(cli) || !fs.existsSync(cli)) throw new Error(`cli must be the absolute path of a built cli.js: ${cli}`);
   const v = execFileSync(process.execPath, [cli, '--version'], GIT_OPTS).trim();
@@ -124,7 +157,7 @@ const versionOf = (cli) => {
  * Returns `{ dir, head, base, mode, fetch, missing }`. Refuses an existing `dir` and unsafe paths before anything is made; a failure after that removes the folder this call made.
  */
 export function prepareReplay(main, spec) {
-  const { ticket, base, mode, remove = [], apply = [], claim, cli } = spec;
+  const { ticket, base, mode, remove = [], apply = [], claim, cli, setup = false, sync = false } = spec;
   if (typeof spec.dir !== 'string' || spec.dir === '') throw new Error('dir is required');
   const dir = norm(spec.dir);
   if (!['snapshot', 'history'].includes(mode)) throw new Error(`mode must be snapshot or history, not ${JSON.stringify(mode)}`);
@@ -136,6 +169,7 @@ export function prepareReplay(main, spec) {
     if (!SHA40.test(a?.from ?? '')) throw new Error(`apply from must be 40 hex characters: ${JSON.stringify(a?.from)}`);
   }
   if (mode === 'snapshot' && apply.length > 0) throw new Error('apply is for history mode; a snapshot holds the base tree');
+  if (sync && cli === undefined) throw new Error('sync needs cli: the absolute path of a built cli.js');
   const version = claim?.version ?? (cli === undefined ? undefined : versionOf(cli));
   if (version === undefined || !PLAIN.test(version)) throw new Error(`the claim version is missing or not x.y.z: name claim.version or cli (${JSON.stringify(version)})`);
   if (fs.existsSync(dir)) throw new Error(`${dir} already exists`);
@@ -156,9 +190,14 @@ export function prepareReplay(main, spec) {
       git(dir, ['reflog', 'expire', '--expire=now', '--all']);
       git(dir, ['gc', '-q', '--prune=now']);
     } else {
-      throw new Error('history mode is not built yet');
+      // The base's ancestry and nothing after it; the apply files and the remove list are new commits on top of it.
+      git(dir, ['checkout', '-q', '-B', 'bench', base]);
+      fs.rmSync(path.join(dir, '.git', 'FETCH_HEAD'), { force: true });
+      missing = applyAndRemove(main, dir, apply, remove);
     }
     const head = claimCommit(dir, ticket, version);
+    if (sync) execFileSync(process.execPath, [cli, 'skills', 'sync'], { cwd: dir, ...GIT_OPTS });
+    if (setup) runSetup(main, dir);
     return { dir, head, base, mode, fetch: fetched, missing };
   } catch (e) {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
@@ -172,4 +211,24 @@ export function removeReplay(dir) {
   const named = (() => { try { return fs.readFileSync(path.join(d, '.git', MARKER), 'utf8'); } catch { return undefined; } })();
   if (named !== d) throw new Error(`${d} holds no bench marker (${MARKER}) naming it; nothing was deleted`);
   fs.rmSync(d, { recursive: true, force: true, maxRetries: 5 });
+}
+
+/**
+ * The texts of `texts` that a replay still holds: in a tracked file of its working tree (the whole text, a text of several lines included) or in any commit reachable from a ref (`git log --all -S`).
+ * The order of `texts` is kept. An empty text is refused, since it would match everything. A known text is searched whole, as it is recorded; plan 06 passes the first 60 characters of each.
+ */
+export function leakCheck(dir, texts) {
+  if (!Array.isArray(texts)) throw new Error('leakCheck: texts must be an array');
+  for (const t of texts) if (typeof t !== 'string' || t === '') throw new Error('leakCheck: a text is empty');
+  const found = new Set();
+  const needles = texts.map((t) => Buffer.from(t, 'utf8'));
+  for (const name of git(dir, ['ls-files', '-z']).split('\0').filter(Boolean)) {
+    let blob;
+    try { blob = fs.readFileSync(path.join(dir, name)); } catch { continue; } // deleted from the tree or not a file
+    needles.forEach((n, i) => { if (blob.includes(n)) found.add(i); });
+  }
+  texts.forEach((t, i) => {
+    if (!found.has(i) && git(dir, ['log', '--all', '--no-show-signature', `-S${t}`, '--format=%h']).trim() !== '') found.add(i);
+  });
+  return texts.filter((_, i) => found.has(i));
 }

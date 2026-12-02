@@ -487,14 +487,16 @@ function cliStatus(cli, cwd, args) {
 }
 
 // ---- --collect ------------------------------------------------------------------------------------------------------------
+// A writer runs accord as `node <cli>`: the folder of that CLI is the one place outside its replay it may name. A follow-up row has its own files folder.
+const allowedOf = (row, bench) => [`${bench}/files/r3/${row.filesKey ?? `${row.part}-${row.n}`}`, `${bench}/briefs/r3`, ...(row.cli ? [path.dirname(slashed(row.cli))] : [])];
+
 // The record kept of one run: its reply, usage, first and last timestamp, active time, turns, and every read, edit, search and command.
 function recordOf(run, row, bench) {
   const wall = run.start != null && run.end != null ? run.end - run.start : 0;
   const paths = (list) => (list ?? []).map((x) => ({ path: x.path }));
   const reads = paths(run.reads), edits = paths(run.edits), searches = paths(run.searches);
   const commands = (run.commands ?? []).map((c) => ({ command: c.command, ts: c.ts }));
-  // A writer runs accord as `node <cli>`: the folder of that CLI is the one place outside its replay it may name. A follow-up row has its own files folder.
-  const allowed = [`${bench}/files/r3/${row.filesKey ?? `${row.part}-${row.n}`}`, `${bench}/briefs/r3`, ...(row.cli ? [path.dirname(slashed(row.cli))] : [])];
+  const allowed = allowedOf(row, bench);
   // A model judge answers in one fixed form; a reply the parser refuses is not counted (its row stays pending and a later run of the description is considered).
   const asked = row.modelJudge ? modelVerdictOf(run.lastText) : row.labelRow ? modelLabelOf(run.lastText) : undefined;
   return {
@@ -513,9 +515,27 @@ const whyNot = (rec) => [
   ...(rec.refused ? [REFUSED] : []),
 ];
 
+// A saved clean run is read against the scan as it is now, from what was saved and from its transcript when the pool still holds it (a collect before the scan saw a relative or missing search path
+// saved such a run as clean). One that fails is saved again with its reasons, so its row is open; a saved contaminated run is never matched again, so a later collect does not count it back.
+function reread({ rows, store, pool, bench }) {
+  for (const row of rows) {
+    const rec = store[row.tag];
+    if (!clean(rec)) continue;
+    const opts = { root: row.replay, allowed: allowedOf(row, bench), later: row.later ?? [] };
+    const fresh = pool.find((x) => x.id === rec.id);
+    const reasons = [...new Set([...contaminated(rec, opts), ...(fresh ? recordOf(fresh, row, bench).contaminated : [])])];
+    if (!reasons.length) continue;
+    store[row.tag] = { ...rec, contaminated: reasons };
+  }
+}
+
 // Match the saved rows to the finished runs of the sessions and keep each row's record in `store` (by tag); returns the lines that say why a run does not count.
 // A row whose saved run is clean stays as it is: its counted run is never replaced by a better match.
 function settleRows({ rows, store, pool, bench }) {
+  reread({ rows, store, pool, bench });
+  // A saved contaminated run is known bad: it leaves the pool, so re-reading its transcript cannot count it again.
+  const known = new Set(rows.flatMap((r) => (store[r.tag]?.contaminated?.length ? [store[r.tag].id] : [])));
+  pool = pool.filter((x) => !known.has(x.id));
   const open = rows.filter((r) => !clean(store[r.tag]));
   const slurp = (p) => (fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : undefined);
   const bad = new Map(open.map((r) => [r.tag, []]));
@@ -546,7 +566,11 @@ function settleRows({ rows, store, pool, bench }) {
     let current;
     if (run) current = recordOf(run, row, bench);
     else if (found.length) current = found.sort((a, b) => (b.start ?? 0) - (a.start ?? 0))[0];
-    if (!current) continue;
+    if (!current) {
+      // A saved contaminated run no longer in the pool is still not counted: the line says so on every collect.
+      if (prev?.contaminated?.length) lines.push(`  ${row.tag}: run ${prev.id} is not counted (${whyNot(prev).join('; ')})`);
+      continue;
+    }
     store[row.tag] = { ...current, superseded: earlier.filter((x) => x.id !== current.id) };
     if (!clean(current)) lines.push(`  ${row.tag}: run ${current.id} is not counted (${whyNot(current).join('; ')})`);
   }

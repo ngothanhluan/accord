@@ -281,7 +281,8 @@ function parseRun(file, id, meta, lines, session) {
         if (['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(c.name)) edits.push({ path: p, ts: stamp(o) });
         // Round r3 (Phase 10.1): every shell command, and the folder a Grep or Glob searches, for the contamination scan.
         if (c.name === 'Bash') commands.push({ command: String(input.command ?? ''), ts: stamp(o) });
-        if ((c.name === 'Grep' || c.name === 'Glob') && typeof input.path === 'string' && input.path !== '') searches.push({ path: slash(input.path), ts: stamp(o) });
+        // A search with no path is kept with an empty one: it searches the session's folder (the real checkout), which the scan must see.
+        if (c.name === 'Grep' || c.name === 'Glob') searches.push({ path: typeof input.path === 'string' ? slash(input.path) : '', ts: stamp(o) });
         if (c.name === 'SubagentHandback') {
           lastText = String(input.message ?? '');
           handbacks.push({ ts: stamp(o), text: lastText });

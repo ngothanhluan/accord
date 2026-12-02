@@ -231,7 +231,10 @@ const insideAt = (folded, dirs) => dirs.some((d) => folded === d || folded.start
 
 // The reasons a run does not count: every absolute path it read, edited, searched or named in a command outside the replay `root`
 // and the `allowed` folders, and every commit id of a `later` commit it named in a command. An empty list means the run counts.
-// The run record is { reads: [{ path }], edits: [{ path }], searches: [{ path }], commands: [{ command }] }; a relative path stays in its cwd.
+// The run record is { reads: [{ path }], edits: [{ path }], searches: [{ path }], commands: [{ command }] }.
+// Every dispatched session runs from the real checkout, never from the replay, so a path that is not absolute is the real checkout:
+// a relative path, "." and, for a Grep or Glob, no path at all (an empty or missing `path`, which a JSON round trip drops) are outside the replay.
+const NO_PATH = "(no path: searches the session's folder)";
 export function contaminated(run, { root, allowed = [], later = [] }) {
   const dirs = [root, ...allowed].filter(Boolean).map(trim);
   const windows = /^[A-Za-z]:/.test(root ?? '');
@@ -241,7 +244,9 @@ export function contaminated(run, { root, allowed = [], later = [] }) {
   for (const [verb, list] of [['read', run?.reads], ['edited', run?.edits], ['searched', run?.searches]]) {
     for (const e of list ?? []) {
       const p = String(e?.path ?? '');
-      if (absolute(p) && !insideAt(fold(p), dirs)) add(`${verb} ${p.replace(/\\/g, '/')} outside the replay`);
+      // A read or an edit names a file, so an empty path is no file; a search with no path is the session's folder.
+      if (p === '') { if (verb === 'searched') add(`${verb} ${NO_PATH} outside the replay`); continue; }
+      if (!absolute(p) || !insideAt(fold(p), dirs)) add(`${verb} ${p.replace(/\\/g, '/')} outside the replay`);
     }
   }
   const ids = later.map((id) => String(id).toLowerCase());

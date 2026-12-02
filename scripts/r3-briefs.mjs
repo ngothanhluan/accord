@@ -128,3 +128,17 @@ export function modelJudgeBrief({ known, replyPath, replay, part }) {
     'Answer with exactly these three lines, each starting in the first column, and nothing else:', ...KNOWN_ANSWER, '',
   ].join('\n');
 }
+
+/**
+ * The brief of one labelling row (D-17, D-06): is the finding in the file at `findingPath` a real defect at the replay's commit? The file holds the finding's text, failing case, place and ground (`rests on:`).
+ */
+export function labelBrief({ findingPath, replay }) {
+  const need = (value, what) => { if (!value) throw new Error(`labelBrief: needs ${what}`); return fwd(value); };
+  return [
+    'You label one benchmark finding: is it a real defect in the code at this replay\'s commit? You fix nothing and review nothing else.', '',
+    DATA_LINE, workLine(need(replay, 'the replay path')), `The only file outside ${fwd(replay)} you may read is the finding named below.`, '',
+    `- the finding (its text, failing case, place and ground): ${need(findingPath, 'the finding path')}`, `- the code at the replay's commit, read only: ${fwd(replay)}`, '',
+    'Read the code the finding names and decide: true when it holds, false when the code does not behave as it says, unclear when you cannot tell from the code.',
+    'Answer with exactly these two lines, each starting in the first column, and nothing else:', 'label: true | false | unclear', 'evidence: <path:line that decides it>', '',
+  ].join('\n');
+}

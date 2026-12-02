@@ -13,8 +13,8 @@ import { parse as parseYaml } from 'yaml';
 import { checkR3, estimateR3, estimateText, r3Rows, stepUpRows } from './r3-round.mjs';
 import { SCOUT_MEASURES, describe, dispatchTable, exitState, matchNamed, scoreScout } from './round.mjs';
 import { leakCheck, prepareReplay, removeReplay } from './r3-replay.mjs';
-import { contaminated, modelVerdictOf } from './r3-score.mjs';
-import { ALL_PARTS, WRITER_PARTS, briefFor, followupBrief, itemText, modelJudgeBrief } from './r3-briefs.mjs';
+import { contaminated, findingsOf, majority, majorityLabel, modelLabelOf, modelVerdictOf, precheck } from './r3-score.mjs';
+import { ALL_PARTS, WRITER_PARTS, briefFor, followupBrief, itemText, labelBrief, modelJudgeBrief } from './r3-briefs.mjs';
 
 const USAGE = 'usage: node scripts/benchmark.mjs --round r3 --estimate [--size A|B]\n'
   + '       node scripts/benchmark.mjs --round r3 --plan --part <part> [--cli <absolute path of a built cli.js>]\n'
@@ -22,7 +22,7 @@ const USAGE = 'usage: node scripts/benchmark.mjs --round r3 --estimate [--size A
   + '       node scripts/benchmark.mjs --round r3 --pending --part <part>\n'
   + '       node scripts/benchmark.mjs --round r3 --step-up --part executor|scout [--cli <absolute path of a built cli.js>]\n'
   + '       node scripts/benchmark.mjs --round r3 --followup --part planner|executor [--cli <absolute path of a built cli.js>]\n'
-  + '       node scripts/benchmark.mjs --round r3 --judge --part <part>\n'
+  + '       node scripts/benchmark.mjs --round r3 --judge --part <part> [--label]\n'
   + `       <part> is one of ${ALL_PARTS.join(', ')}\n`;
 
 const NAME = 'r3';
@@ -171,13 +171,19 @@ async function planPart({ repo, def, part, cliArg, deps }) {
   const p = def.parts[part];
   if (!p) throw new Problem(`part ${part} is not in the r3 entry`);
   const cli = cliPath(cliArg);
-  const numbers = part === 'reviewer' && approved.size === 'B' && Array.isArray(p.samplesB) ? p.samplesB : p.samples;
+  let numbers = part === 'reviewer' && approved.size === 'B' && Array.isArray(p.samplesB) ? p.samplesB : p.samples;
   if (!Array.isArray(numbers) || !numbers.length) throw new Problem(`part ${part} lists no samples`);
-  const list = loadSamples(repo);
+  let list = loadSamples(repo);
 
   const stateFile = `${bench}/round-r3.json`;
   const state = readState(stateFile);
   state.leftOut[part] = {};
+  // D-17: the judge also gets, as samples, reviewer findings this benchmark's own runs showed false.
+  if (part === 'judge' && p.sizeFalse !== undefined) {
+    const made = planFalseSamples(p, state, list);
+    numbers = [...numbers, ...made.map((x) => x.n)];
+    list = [...list, ...made];
+  }
   const leave = (n, why) => {
     state.leftOut[part][n] = state.leftOut[part][n] ? `${state.leftOut[part][n]}; ${why}` : why;
     process.stdout.write(`left out: ${part} ${n}: ${why}\n`);
@@ -238,6 +244,45 @@ async function planPart({ repo, def, part, cliArg, deps }) {
   process.stdout.write(dispatchTable(rows, NAME));
   process.stdout.write("Dispatch every row: description, subagent_type, model and effort as shown, and the prompt file's text as the prompt.\n");
   return 0;
+}
+
+// D-17: judge samples made from the reviewer's findings whose three labels say false (`--judge --part reviewer --label`, collected). Numbered from 1000, `truth: false`, expected answer `does not hold`, on a snapshot
+// replay of the reviewer sample's base; at most `sizeFalse`, spread over the reviewer samples (the first false finding of each sample, then the second of each, and so on). A sample once made keeps its number. Nothing is made up:
+// with fewer than 4 the report cannot measure the judge's benefit, and the line says so.
+const FALSE_MIN = 4;
+function planFalseSamples(p, state, list) {
+  const planned = state.falseSamples;
+  const have = new Set(planned.map((x) => `${x.source.tag}#${x.source.finding}`));
+  const bySample = new Map();
+  for (const r of resultRows(state, 'reviewer').filter((x) => !x.v203)) {
+    const reply = findingsOf(state.runs[r.tag].reply ?? '').findings;
+    for (const [key, labels] of Object.entries(state.labels[r.tag] ?? {})) {
+      const n = Number(key.slice(1));
+      const found = reply.find((x) => x.n === n);
+      if (majorityLabel(labels) !== 'false' || !found || have.has(`${r.tag}#${n}`)) continue;
+      if (!bySample.has(r.n)) bySample.set(r.n, []);
+      bySample.get(r.n).push({ row: r, finding: found });
+    }
+  }
+  const queues = [...bySample.entries()].sort((a, b) => a[0] - b[0]).map(([, q]) => q.sort((a, b) => (a.row.tag < b.row.tag ? -1 : a.row.tag > b.row.tag ? 1 : a.finding.n - b.finding.n)));
+  const chosen = [];
+  while (planned.length + chosen.length < p.sizeFalse && queues.some((q) => q.length)) {
+    for (const q of queues) if (q.length && planned.length + chosen.length < p.sizeFalse) chosen.push(q.shift());
+  }
+  chosen.sort((a, b) => a.row.n - b.row.n || (a.row.tag < b.row.tag ? -1 : a.row.tag > b.row.tag ? 1 : a.finding.n - b.finding.n));
+  let next = Math.max(999, ...planned.map((x) => x.n)) + 1;
+  for (const { row, finding: x } of chosen) {
+    const base = list.find((s) => s.part === 'reviewer' && s.n === row.n);
+    if (!base) continue;
+    planned.push({
+      n: next++, part: 'judge', ticket: base.ticket, base: base.base, mode: 'snapshot', remove: base.remove ?? [], apply: base.apply ?? [],
+      known: [{ id: `${row.tag}:x${x.n}`, text: x.text, place: x.place, from: 'bench-reviewer', kind: 'false', truth: false, ...(x.failing ? { failing: x.failing } : {}), ...(x.restsOn ? { restsOn: x.restsOn } : {}) }],
+      truth: false, expect: 'does not hold', severity: x.severity, kind: 'false', source: { tag: row.tag, finding: x.n },
+    });
+  }
+  process.stdout.write(`false findings: ${planned.length}${planned.length < FALSE_MIN ? " (fewer than 4: the judge's benefit cannot be measured)" : ''}
+`);
+  return planned;
 }
 
 // One sample of a reader part: its replay (made, or the one the state already holds), the leak check, and the files its brief names outside the replay.
@@ -446,16 +491,16 @@ function recordOf(run, row, bench) {
   // A writer runs accord as `node <cli>`: the folder of that CLI is the one place outside its replay it may name. A follow-up row has its own files folder.
   const allowed = [`${bench}/files/r3/${row.filesKey ?? `${row.part}-${row.n}`}`, `${bench}/briefs/r3`, ...(row.cli ? [path.dirname(slashed(row.cli))] : [])];
   // A model judge answers in one fixed form; a reply the parser refuses is not counted (its row stays pending and a later run of the description is considered).
-  const asked = row.modelJudge ? modelVerdictOf(run.lastText) : undefined;
+  const asked = row.modelJudge ? modelVerdictOf(run.lastText) : row.labelRow ? modelLabelOf(run.lastText) : undefined;
   return {
-    ...(row.modelJudge ? { parsed: asked ?? undefined, refused: asked === null } : {}),
+    ...(row.modelJudge || row.labelRow ? { parsed: asked ?? undefined, refused: asked === null } : {}),
     id: run.id, start: run.start, end: run.end, ms: run.ms, wall, loaded: isLoaded(wall, run.ms), usage: run.usage, reply: run.lastText, turns: run.turns.length,
     reads, edits, searches, commands,
     contaminated: contaminated({ reads, edits, searches, commands }, { root: row.replay, allowed, later: row.later ?? [] }),
   };
 }
 const clean = (rec) => rec !== undefined && !rec.loaded && rec.contaminated.length === 0 && rec.refused !== true;
-const REFUSED = 'refused: the reply is not exactly one verdict: line, one finding: line and one evidence: line';
+const REFUSED = 'refused: the reply is not in the one answer form the brief asked for (each answer line exactly once, in the first column)';
 // Why a saved run does not count, as one string per reason.
 const whyNot = (rec) => [
   ...(rec.loaded ? [`loaded: ${minutes(rec.wall)} min wall-clock against ${minutes(rec.ms)} min active`] : []),
@@ -512,7 +557,7 @@ async function collectPart({ repo, part, deps }) {
   for (const x of reasons) lines.push(`  ${x.tag}: ${x.reason}`);
 
   // The parsed verdict of each counted model-judge run is kept under the result it judges: verdicts[<tag>].k<i> is [v1, v2, v3], a slot null until its run is counted.
-  for (const row of all) if (row.modelJudge) storeVerdict(state, row);
+  for (const row of all) { if (row.modelJudge) storeVerdict(state, row); if (row.labelRow) storeLabel(state, row); }
 
   // D-14: each counted run of a writer part, and of the scout, gets its deterministic check once (again when a later run replaces it).
   if (isWriter(part) || part === 'scout') {
@@ -535,6 +580,11 @@ async function collectPart({ repo, part, deps }) {
 function storeVerdict(state, row) {
   const slot = ((state.verdicts[row.of] ??= {})[`k${row.known}`] ??= [null, null, null]);
   if (Array.isArray(slot)) slot[row.j - 1] = clean(state.runs[row.tag]) ? (state.runs[row.tag].parsed ?? null) : null;
+}
+
+function storeLabel(state, row) {
+  const slot = ((state.labels[row.of] ??= {})[`x${row.finding}`] ??= [null, null, null]);
+  slot[row.j - 1] = clean(state.runs[row.tag]) ? (state.runs[row.tag].parsed ?? null) : null;
 }
 
 // ---- --pending ------------------------------------------------------------------------------------------------------------
@@ -728,7 +778,7 @@ function judgeRow({ state, bench, mj, tag, base, extra, text }) {
   return row;
 }
 
-async function judgePart({ repo, def, part, deps }) {
+async function judgePart({ repo, def, part, label, deps }) {
   const p = def.parts[part];
   if (!p) throw new Problem(`part ${part} is not in the r3 entry`);
   if (p.judged !== true) throw new Problem(`part ${part} is not judged by a model: it is scored by script and its follow-ups, so no model-judge row is made for it`);
@@ -742,6 +792,9 @@ async function judgePart({ repo, def, part, deps }) {
   if (!results.length) throw new Problem(`no run of ${part} is collected and counted: run --collect --part ${part} first`);
   const list = loadSamples(repo);
   fs.mkdirSync(`${bench}/briefs/r3`, { recursive: true });
+  if (label) return labelPart({ part, mj, bench, state, stateFile, results, list });
+  // The owner's choice at plan 08 (approved.precheck): when true, a result whose Must or Should names the known place (within 3 lines) or the known test is settled found without a model judge.
+  const usePrecheck = def.approved?.precheck === true;
   const lines = [];
   let pairs = 0, settled = 0;
   for (const r of results) {
@@ -751,13 +804,24 @@ async function judgePart({ repo, def, part, deps }) {
     const dir = `${bench}/files/r3/${r.tag}`;
     fs.mkdirSync(dir, { recursive: true });
     const replyPath = `${dir}/reply.md`;
-    fs.writeFileSync(replyPath, replyOf(part, r, sample, state));
+    const replyText = replyOf(part, r, sample, state);
+    fs.writeFileSync(replyPath, replyText);
     (sample.known ?? []).forEach((known, idx) => {
       const i = idx + 1;
       pairs += 1;
       // A result a later run replaced: the rows and the verdicts made for the earlier run go.
       const stale = Object.values(state.rows).filter((x) => x.modelJudge && x.of === r.tag && x.known === i && x.ofRun !== runId);
       if (stale.length) { dropRows(state, (x) => stale.includes(x)); delete state.verdicts[r.tag]?.[`k${i}`]; }
+      const hit = usePrecheck ? findingsOf(replyText).findings.find((x) => precheck([x], known) === 'found') : undefined;
+      if (hit) {
+        // Settled by the script: recorded found, no judge row; rows an earlier run of this command made for it go.
+        dropRows(state, (x) => x.modelJudge && x.of === r.tag && x.known === i);
+        (state.verdicts[r.tag] ??= {})[`k${i}`] = { verdict: 'found', finding: hit.n, evidence: 'pre-check', settledBy: 'precheck', runId };
+        settled += 1;
+        return;
+      }
+      // A result settled by the pre-check earlier but not now (the choice changed): the settled verdict goes and the judges decide.
+      if (state.verdicts[r.tag]?.[`k${i}`] && !Array.isArray(state.verdicts[r.tag][`k${i}`])) delete state.verdicts[r.tag][`k${i}`];
       for (let j = 1; j <= mj.runs; j++) {
         const tag = `${r.tag}-k${i}-j${j}`;
         judgeRow({
@@ -772,6 +836,59 @@ async function judgePart({ repo, def, part, deps }) {
   const open = Object.values(state.rows).filter((r) => r.part === part && r.modelJudge && !clean(state.runs[r.tag]));
   if (lines.length) process.stdout.write(lines.join('\n') + '\n');
   if (!open.length) { process.stdout.write('no model-judge row left to dispatch\n'); return 0; }
+  process.stdout.write(dispatchTable(open, NAME));
+  process.stdout.write(DISPATCH_ENDING);
+  return 0;
+}
+
+// ---- --judge --label: three labelling rows per finding no known defect explains (D-17, D-06) ----------------------------------------------------
+// A critic's Must, a reviewer's Must or Should, that the majority of the model judges did not match to a known defect: is it a real defect at the replay's commit? The verifier has no finding list and gets no row.
+const LABELLED = (part) => (part.startsWith('critic-') ? ['Must'] : ['Must', 'Should']);
+
+// The text of one finding as the file the labelling judge reads: its line, then its failing case, reproduction and ground.
+function findingFile(x) {
+  return [`${x.n}. ${x.severity} — ${x.lens ? x.lens + ' — ' : ''}${x.text}${x.place ? ' — ' + x.place : ''}`, ...(x.failing ? [`   failing case: ${x.failing}`] : []), ...(x.reproduce ? [`   reproduce: ${x.reproduce}`] : []), ...(x.restsOn ? [`   rests on: ${x.restsOn}`] : [])].join('\n') + '\n';
+}
+
+function labelPart({ part, mj, bench, state, stateFile, results, list }) {
+  if (part === 'verifier') throw new Problem('the verifier has no finding list to label');
+  const lines = [];
+  for (const r of results) {
+    const sample = list.find((s) => s.part === part && s.n === r.n);
+    if (!sample) { lines.push(`left out: ${r.tag}: no sample ${r.n} of part ${part}`); continue; }
+    const runId = state.runs[r.tag].id;
+    // The findings the majority matched to a known defect are explained; with a verdict missing the majority is not known and nothing of this result is labelled yet.
+    const named = new Set();
+    let waiting = false;
+    (sample.known ?? []).forEach((_, idx) => {
+      const v = state.verdicts[r.tag]?.[`k${idx + 1}`];
+      if (v && !Array.isArray(v) && v.settledBy === 'precheck') { if (v.finding != null) named.add(v.finding); return; }
+      const m = Array.isArray(v) ? majority(v) : null;
+      if (!m) waiting = true;
+      else if (m.verdict === 'found' && m.finding !== null) named.add(m.finding);
+    });
+    if (waiting) { lines.push(`waiting: ${r.tag}: the model judges' verdicts are not all collected (run --collect --part ${part})`); continue; }
+    const seen = new Set();
+    const todo = findingsOf(state.runs[r.tag].reply ?? '').findings.filter((x) => LABELLED(part).includes(x.severity) && !named.has(x.n) && !seen.has(x.n) && seen.add(x.n));
+    const dir = `${bench}/files/r3/${r.tag}`;
+    for (const x of todo) {
+      const stale = Object.values(state.rows).filter((y) => y.labelRow && y.of === r.tag && y.finding === x.n && y.ofRun !== runId);
+      if (stale.length) { dropRows(state, (y) => stale.includes(y)); delete state.labels[r.tag]?.[`x${x.n}`]; }
+      fs.mkdirSync(dir, { recursive: true });
+      const findingPath = `${dir}/x${x.n}.md`;
+      fs.writeFileSync(findingPath, findingFile(x));
+      for (let j = 1; j <= mj.runs; j++) {
+        judgeRow({
+          state, bench, mj, tag: `${r.tag}-x${x.n}-l${j}`, text: labelBrief({ findingPath, replay: r.replay }),
+          base: { part, n: r.n, ticket: r.ticket, k: j }, extra: { labelRow: true, of: r.tag, ofRun: runId, finding: x.n, j, replay: r.replay, filesKey: r.tag },
+        });
+      }
+    }
+  }
+  saveState(stateFile, state);
+  if (lines.length) process.stdout.write(lines.join('\n') + '\n');
+  const open = Object.values(state.rows).filter((r) => r.part === part && r.labelRow && !clean(state.runs[r.tag]));
+  if (!open.length) { process.stdout.write('no labelling row left to dispatch\n'); return 0; }
   process.stdout.write(dispatchTable(open, NAME));
   process.stdout.write(DISPATCH_ENDING);
   return 0;
@@ -796,12 +913,14 @@ export async function r3Main(args, { repo, deps }) {
       return 0;
     }
     if (!MODES.includes(args[0])) return err(USAGE);
-    let part, cliArg;
+    let part, cliArg, label = false;
     const rest = args.slice(1);
-    for (let i = 0; i < rest.length; i += 2) {
+    for (let i = 0; i < rest.length;) {
+      if (rest[i] === '--label' && args[0] === '--judge' && !label) { label = true; i += 1; continue; }
       if (rest[i] === '--part' && rest[i + 1] !== undefined && part === undefined) part = rest[i + 1];
       else if (TAKES_CLI.includes(args[0]) && rest[i] === '--cli' && rest[i + 1] !== undefined && cliArg === undefined) cliArg = rest[i + 1];
       else return err(USAGE);
+      i += 2;
     }
     if (!ALL_PARTS.includes(part)) return err(`part ${part ?? '(none)'} is not one of ${ALL_PARTS.join(', ')}\n${USAGE}`);
     if (cliArg !== undefined && !path.isAbsolute(cliArg)) return err('--cli must be an absolute path');
@@ -811,7 +930,7 @@ export async function r3Main(args, { repo, deps }) {
     if (args[0] === '--plan') return await planPart({ repo, def: await loadDef(repo), part, cliArg: cliOf, deps });
     if (args[0] === '--step-up') return await stepUpPart({ repo, def: await loadDef(repo), part, cliArg: cliOf, deps });
     if (args[0] === '--followup') return await followupPart({ repo, def: await loadDef(repo), part, cliArg: cliOf, deps });
-    if (args[0] === '--judge') return await judgePart({ repo, def: await loadDef(repo), part, deps });
+    if (args[0] === '--judge') return await judgePart({ repo, def: await loadDef(repo), part, label, deps });
     return await (args[0] === '--collect' ? collectPart : pendingPart)({ repo, part, deps });
   } catch (e) {
     if (e instanceof Problem) return err(e.message);

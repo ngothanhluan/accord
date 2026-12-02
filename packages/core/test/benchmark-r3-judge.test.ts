@@ -119,7 +119,22 @@ function fixture(t: string) {
   // The three runs of a judge row set: replies for j1 to j3.
   const runJudges = (idPrefix: string, tag: string, replies: string[], agent = 'accord-critic') =>
     replies.forEach((reply, i) => writeRun({ id: `${idPrefix}${i + 1}`, tag: `${tag}-j${i + 1}`, agent, model: 'opus', effort: 'high', reply }));
-  return { repo, cli, B, git, write, cmd, plan, collect, pending, judge, state, sample, reviewer, writeRun, runReviewer, runJudges, bench, tmp: t };
+  const runLabels = (idPrefix: string, tag: string, replies: string[]) =>
+    replies.forEach((reply, i) => writeRun({ id: `${idPrefix}${i + 1}`, tag: `${tag}-l${i + 1}`, agent: 'accord-critic', model: 'opus', effort: 'high', reply }));
+  // One reviewer result taken to its labels: the run, three judge verdicts naming finding `named` as the known defect, then label runs for the findings in `labels` (finding number to its reply, three times).
+  const drive = (n: number, reply: string, labels: Record<number, string>, named = 1) => {
+    const tag = `reviewer-${n}-sonnet-high-1`;
+    writeRun({ id: `r${n}`, tag, agent: 'accord-reviewer', model: 'sonnet', effort: 'high', reply });
+    collect('reviewer');
+    judge('reviewer');
+    runJudges(`v${n}`, `${tag}-k1`, [FOUND(named), FOUND(named), FOUND(named)]);
+    collect('reviewer');
+    const out = judge('reviewer', '--label');
+    for (const [no, label] of Object.entries(labels)) runLabels(`l${n}-${no}`, `${tag}-x${no}`, [label, label, label]);
+    collect('reviewer');
+    return out;
+  };
+  return { repo, cli, B, git, write, cmd, plan, collect, pending, judge, state, sample, reviewer, writeRun, runReviewer, runJudges, runLabels, drive, bench, tmp: t };
 }
 
 function withTmp(body: (t: string) => void | Promise<void>) {
@@ -247,4 +262,171 @@ it('risk:regression no model judge row is printed for the scout, the judge part,
     }
   });
 }, 240_000);
+
+// ---- Task 2: the pre-check, the labelling rows and the false-finding judge samples ----
+
+const FALSE_LABEL = 'label: false\nevidence: src.txt:1';
+const TRUE_LABEL = 'label: true\nevidence: src.txt:2';
+const MIXED = [
+  `1. Must — quality — the dashboard is offered where the Ruling re-enters verify — ${KNOWN_PLACE}`,
+  '   rests on: test:t/a.test.ts#x',
+  '2. Should — quality — an unrelated cleanup is missing — other.ts:7',
+  '   failing case: none',
+  '3. Nice — quality — a name could be shorter — other.ts:9',
+  '4. Must — quality — a second Must that no known defect explains — more.ts:3',
+  '   failing case: the loop never ends',
+  '',
+].join('\n');
+const rowTags = (lines: string[]) => lines.filter((l) => l.startsWith('| bench r3 ')).map((l) => l.split(' | ')[0].replace('| bench r3 ', ''));
+
+it('risk:regression with approved.precheck a result whose Must sits within 3 lines of the known place is settled found with no judge row (pre-check Ruling)', async () => {
+  await withTmp(async (t) => {
+    const f = fixture(t);
+    f.write({ reviewer: { samples: [1, 2] } }, [f.reviewer(1), f.reviewer(2)], { ...APPROVED, precheck: true });
+    expect(f.plan('reviewer').status).toBe(0);
+    const near = 'reviewer-1-sonnet-high-1', far = 'reviewer-2-sonnet-high-1';
+    f.runReviewer('r1', 1, '1. Must — quality — the dashboard is offered where the Ruling says verify — src.txt:12\n');
+    f.runReviewer('r2', 2, '1. Must — quality — something elsewhere — other.ts:1\n');
+    expect(f.collect('reviewer').lines).toContain('counted: 2 of 2; not counted: 0');
+    const out = f.judge('reviewer');
+    expect(out.status, out.stderr).toBe(0);
+    expect(out.lines).toContain('settled by pre-check: 1 of 2');
+    expect(rowTags(out.lines)).toEqual([1, 2, 3].map((j) => `${far}-k1-j${j}`));
+    expect(f.state().verdicts[near].k1).toMatchObject({ verdict: 'found', finding: 1, settledBy: 'precheck' });
+    expect(Object.keys(f.state().rows).filter((k) => k.startsWith(`${near}-k`))).toEqual([]);
+    expect(f.pending('reviewer').lines).toContain('pending rows: 3');
+  });
+}, 240_000);
+
+it('risk:regression with precheck false both results get three model-judge rows (the owner chose the judge on every result)', async () => {
+  await withTmp(async (t) => {
+    const f = fixture(t);
+    f.write({ reviewer: { samples: [1, 2] } }, [f.reviewer(1), f.reviewer(2)], APPROVED);
+    expect(f.plan('reviewer').status).toBe(0);
+    f.runReviewer('r1', 1, '1. Must — quality — the dashboard is offered — src.txt:12\n');
+    f.runReviewer('r2', 2, '1. Must — quality — something elsewhere — other.ts:1\n');
+    f.collect('reviewer');
+    const out = f.judge('reviewer');
+    expect(out.lines).toContain('settled by pre-check: 0 of 2');
+    expect(rowTags(out.lines).length).toBe(6);
+    expect(Object.keys(f.state().verdicts)).toEqual([]);
+  });
+}, 240_000);
+
+it('risk:parsing --label prints three label rows per Must or Should that the majority did not match, none for a Nice, and collects the labels (D-17, D-06)', async () => {
+  await withTmp(async (t) => {
+    const { DATA_LINE } = await briefMod();
+    const f = fixture(t);
+    f.write({ reviewer: { samples: [1] } }, [f.reviewer(1)], APPROVED);
+    expect(f.plan('reviewer').status).toBe(0);
+    const tag = 'reviewer-1-sonnet-high-1';
+    f.runReviewer('r1', 1, MIXED);
+    f.collect('reviewer');
+    expect(f.judge('reviewer').status).toBe(0);
+    // The majority is not known yet: labelling waits instead of labelling every finding.
+    const early = f.judge('reviewer', '--label');
+    expect(early.stdout).toContain(`waiting: ${tag}`);
+    expect(rowTags(early.lines).filter((r) => r.includes('-x'))).toEqual([]);
+    f.runJudges('v', `${tag}-k1`, [FOUND(1), FOUND(1), MISSED]);
+    f.collect('reviewer');
+    const out = f.judge('reviewer', '--label');
+    expect(out.stderr).toBe('');
+    expect(out.status).toBe(0);
+    // Finding 1 is the known defect's; finding 3 is a Nice; findings 2 (Should) and 4 (Must) of a reviewer are labelled.
+    expect(rowTags(out.lines)).toEqual([2, 4].flatMap((n) => [1, 2, 3].map((j) => `${tag}-x${n}-l${j}`)));
+    expect(out.lines).toContain(`| bench r3 ${tag}-x2-l1 | accord-critic | opus | high | ${f.bench}/briefs/r3/${tag}-x2-l1.md | - |`);
+    const brief = readFileSync(`${f.bench}/briefs/r3/${tag}-x4-l2.md`, 'utf8');
+    expect(brief).toContain(DATA_LINE);
+    expect(brief).toContain('label: true | false | unclear');
+    expect(brief).toContain('evidence: ');
+    expect(brief).toContain(`${f.bench}/r3/reviewer-1`);
+    const fileOf = `${f.bench}/files/r3/${tag}/x4.md`;
+    expect(brief).toContain(fileOf);
+    expect(brief).not.toContain('a second Must that no known defect explains');
+    const finding = readFileSync(fileOf, 'utf8');
+    expect(finding).toContain('a second Must that no known defect explains');
+    expect(finding).toContain('failing case: the loop never ends');
+    expect(f.state().rows[`${tag}-x4-l2`]).toMatchObject({ labelRow: true, of: tag, finding: 4, j: 2, part: 'reviewer' });
+
+    f.runLabels('lx', `${tag}-x4`, [FALSE_LABEL, FALSE_LABEL, TRUE_LABEL]);
+    f.runLabels('ly', `${tag}-x2`, [TRUE_LABEL, TRUE_LABEL, 'label: true\nlabel: false\nevidence: x']);
+    const col = f.collect('reviewer');
+    expect(col.stdout).toContain(`${tag}-x2-l3: run ly3 is not counted (refused:`);
+    const labels = f.state().labels[tag];
+    expect(labels.x4.map((l) => l?.label)).toEqual(['false', 'false', 'true']);
+    expect(labels.x2.map((l) => l?.label)).toEqual(['true', 'true', undefined]);
+  });
+}, 300_000);
+
+it('risk:parsing a critic run is labelled per Must only, never per Should', async () => {
+  await withTmp(async (t) => {
+    const f = fixture(t);
+    f.write({ 'critic-plan': { samples: [1] } }, [f.sample('critic-plan', 1, { mode: 'snapshot', known: [{ id: 'T-1:plan-review.md:5', text: 'the plan misses the rollback', place: '', from: 'plan-review.md', truth: 'real' }] })], APPROVED);
+    const planned = f.plan('critic-plan');
+    expect(planned.status, planned.stderr).toBe(0);
+    const tag = 'critic-plan-1-opus-high-1';
+    f.writeRun({ id: 'c1', tag, agent: 'accord-critic', model: 'opus', effort: 'high', reply: '1. Must — the plan misses the rollback\n2. Should — a style point\n3. Must — the loop in task 2 never ends\n' });
+    expect(f.collect('critic-plan').lines).toContain('counted: 1 of 1; not counted: 0');
+    expect(f.judge('critic-plan').status).toBe(0);
+    f.runJudges('v', `${tag}-k1`, [FOUND(1), FOUND(1), FOUND(1)]);
+    f.collect('critic-plan');
+    const out = f.judge('critic-plan', '--label');
+    expect(rowTags(out.lines)).toEqual([1, 2, 3].map((j) => `${tag}-x3-l${j}`));
+  });
+}, 240_000);
+
+const judgeSampleOf = (f: ReturnType<typeof fixture>) =>
+  f.sample('judge', 401, { mode: 'snapshot', truth: 'real', expect: 'holds', severity: 'Should', kind: 'patch', known: [{ id: 'T-1:review.md:9', text: 'a real finding the judge must keep', place: 'src.txt:3', from: 'review.md', truth: 'real' }] });
+
+it('risk:regression --plan --part judge adds judge samples 1000 and 1001 from reviewer findings labelled false, spread over samples, and says the benefit cannot be measured under 4 (D-17)', async () => {
+  await withTmp(async (t) => {
+    const f = fixture(t);
+    f.write({ reviewer: { samples: [1, 2] }, judge: { samples: [401], sizeFalse: 2 } }, [f.reviewer(1), f.reviewer(2), judgeSampleOf(f)], APPROVED);
+    // Before any label: nothing is made up.
+    const none = f.plan('judge');
+    expect(none.status, none.stderr).toBe(0);
+    expect(none.lines).toContain("false findings: 0 (fewer than 4: the judge's benefit cannot be measured)");
+    expect(f.state().falseSamples).toEqual([]);
+    expect(none.stdout).not.toContain('judge-1000');
+
+    expect(f.plan('reviewer').status).toBe(0);
+    f.drive(1, MIXED, { 2: FALSE_LABEL, 4: FALSE_LABEL });
+    f.drive(2, MIXED, { 2: FALSE_LABEL, 4: TRUE_LABEL });
+    expect(f.state().labels['reviewer-1-sonnet-high-1'].x2).toHaveLength(3);
+
+    const out = f.plan('judge');
+    expect(out.stderr).toBe('');
+    expect(out.status).toBe(0);
+    expect(out.lines).toContain("false findings: 2 (fewer than 4: the judge's benefit cannot be measured)");
+    const made = f.state().falseSamples;
+    // sizeFalse is 2 and three findings are false: the first of each reviewer sample, none of sample 1's second.
+    expect(made.map((x) => x.n)).toEqual([1000, 1001]);
+    expect(made[0]).toMatchObject({ part: 'judge', truth: false, expect: 'does not hold', mode: 'snapshot', ticket: 'T-1', source: { tag: 'reviewer-1-sonnet-high-1', finding: 2 } });
+    expect(made[1]).toMatchObject({ truth: false, source: { tag: 'reviewer-2-sonnet-high-1', finding: 2 } });
+    expect(made[0].base).toBe(f.B);
+    for (const n of [401, 1000, 1001]) expect(out.lines).toContain(`| bench r3 judge-${n}-sonnet-high-1 | accord-judge | sonnet | high | ${f.bench}/briefs/r3/judge-${n}-sonnet-high-1.md | - |`);
+    const item = readFileSync(`${f.bench}/files/r3/judge-1000/item.md`, 'utf8');
+    expect(item).toContain('an unrelated cleanup is missing');
+    expect(item).toContain('other.ts:7');
+    // The replay of a false sample is a snapshot at the reviewer sample's base: one root plus the claim.
+    expect(f.git(`${f.bench}/r3/judge-1000`, 'rev-list', '--count', 'HEAD')).toBe('2');
+    // A second plan makes no further sample and keeps the numbers.
+    const again = f.plan('judge');
+    expect(again.lines).toContain("false findings: 2 (fewer than 4: the judge's benefit cannot be measured)");
+    expect(f.state().falseSamples.map((x) => x.n)).toEqual([1000, 1001]);
+  });
+}, 600_000);
+
+it('risk:regression with four or more false findings the plan prints the count and no warning', async () => {
+  await withTmp(async (t) => {
+    const f = fixture(t);
+    f.write({ reviewer: { samples: [1, 2, 3, 4] }, judge: { samples: [401], sizeFalse: 8 } }, [1, 2, 3, 4].map((n) => f.reviewer(n)).concat([judgeSampleOf(f)]), APPROVED);
+    expect(f.plan('reviewer').status).toBe(0);
+    for (const n of [1, 2, 3, 4]) f.drive(n, MIXED, { 2: FALSE_LABEL });
+    const out = f.plan('judge');
+    expect(out.status, out.stderr).toBe(0);
+    expect(out.lines).toContain('false findings: 4');
+    expect(f.state().falseSamples.map((x) => x.n)).toEqual([1000, 1001, 1002, 1003]);
+  });
+}, 900_000);
 

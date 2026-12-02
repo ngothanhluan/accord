@@ -174,6 +174,68 @@ it('risk:parsing the plan record is written the same way, headed with its own fi
   expect(r.text).toBe('Round record: 1\n\n## Round 1 (whole)\n\n1. Should — task 1 drops a header — open\n   rests on: ac-1\n');
 });
 
+// 10-REVIEW WR-01: a version 1 (critic) record reads a risk mark only when it is the kind alone; a sentence after `risk:` reads as no mark, so the writer refuses any `risk:` value the reader would not honour as a kind
+// or as the neutral `none` / `low`, and tells the agent to write the kind alone. The reader is unchanged: a record that already holds such a sentence still reads it as prose (risk-slot-sentence.test.ts).
+const PLAN_OPTS: AppendOptions = { file: 'accord/tickets/T-1/plan-review.md', noNice: true };
+it.each([
+  ['risk: data-loss when the old file is overwritten'],
+  ['rests on: risk: data-loss when the old file is overwritten'],
+  ['rests on: risk: data loss is ruled out by Task 2'],
+  ['risk: security is handled by the proxy'],
+  ['risk: security: tokens reach the log'],
+  ['risk: data loss'],
+  ['risk: `security`'],
+  ['risk: a partial file is left on a crash'],
+])('risk:data-loss a critic risk mark that is not the kind alone (%s) is refused naming the reply line, in an approach and a plan record (10-REVIEW WR-01)', (mark) => {
+  const reply = `1. Must — the writer truncates the old file first\n   ${mark}\n`;
+  for (const [kind, opts] of [['approach', OPTS], ['plan', PLAN_OPTS]] as const) {
+    const f = faults(appendRound(kind, undefined, reply, opts));
+    expect(f, kind).toHaveLength(1);
+    expect(f[0], kind).toMatchObject({ of: 'reply', line: 2 });
+    expect(f[0].reason, kind).toContain('write the kind alone: risk: data-loss or risk: security');
+  }
+});
+
+it('risk:data-loss a critic risk mark that is the kind alone in any letter case is written and read as that kind, and none or low is written and read as no mark (10-REVIEW WR-01)', () => {
+  const marks: [string, string | undefined][] = [['risk: data-loss', 'data-loss'], ['risk: SECURITY', 'security'], ['rests on: risk: Data-Loss', 'data-loss'], ['risk: none', undefined], ['rests on: risk: Low', undefined]];
+  for (const [mark, risk] of marks) {
+    const r = ok(appendRound('approach', undefined, `1. Must — the writer truncates the old file first\n   ${mark}\n`, OPTS));
+    const rec = parseRounds(FILE, r.text, 'approach');
+    expect(rec.unreadable, mark).toEqual([]);
+    expect(rec.cycles[0].rounds[0].findings[0].risk, mark).toBe(risk);
+  }
+});
+
+it('risk:regression a critic Nice whose risk mark is none or low is no risk finding: dropped from ruleset 0.24.0, deferred before it, and a Nice with a kind stays open (10-REVIEW WR-01)', () => {
+  for (const mark of ['rests on: risk: low', 'risk: none', 'risk: LOW']) {
+    for (const [kind, opts] of [['approach', OPTS], ['plan', PLAN_OPTS]] as const) {
+      const reply = `1. Nice — a smaller way\n   ${mark}\n`;
+      const dropped = ok(appendRound(kind, undefined, reply, opts));
+      expect(dropped.text, `${kind} ${mark}`).toBe('Round record: 1\n\n## Round 1 (whole)\n\nNo findings\n');
+      expect(dropped, `${kind} ${mark}`).toMatchObject({ findings: 0, niceNotWritten: 1 });
+      const kept = ok(appendRound(kind, undefined, reply, { ...opts, noNice: false }));
+      expect(kept.text, `${kind} ${mark}`).toContain('1. Nice — a smaller way — deferred\n');
+      const read = parseRounds(opts.file, kept.text, kind).cycles[0].rounds[0].findings[0];
+      expect(read.state, `${kind} ${mark}`).toBe('deferred');
+      expect(read.risk, `${kind} ${mark}`).toBeUndefined();
+    }
+  }
+  const risky = ok(appendRound('plan', undefined, '1. Nice — a smaller way\n   rests on: risk: Data-Loss\n', PLAN_OPTS));
+  expect(risky.text).toContain('1. Nice — a smaller way — open\n');
+  expect(parseRounds(PLAN_OPTS.file, risky.text, 'plan').cycles[0].rounds[0].findings[0]).toMatchObject({ state: 'open', risk: 'data-loss' });
+});
+
+it('risk:regression a review (version 2) Nice whose risk mark is none is still refused, never dropped as a Nice (10-REVIEW WR-01)', () => {
+  const f = faults(appendRound('review', undefined, '1. Nice — quality — a smaller way — none\n   risk: none\n', { file: 'accord/tickets/T-1/review.md', noNice: true, head: 'abc1234def56', security: 'none' }));
+  expect(f.some((x) => x.of === 'reply' && x.line === 1)).toBe(true);
+});
+
+it('risk:regression a review (version 2) reply with a sentence after risk: is still refused, as before (10-REVIEW WR-01)', () => {
+  const f = faults(appendRound('review', undefined, '1. Must — security — the token reaches the log — src/log.ts:8\n   risk: security is handled by the proxy\n', { file: 'accord/tickets/T-1/review.md', noNice: true, head: 'abc1234def56', security: 'none' }));
+  expect(f.length).toBeGreaterThan(0);
+  expect(f.every((x) => !x.reason.includes('write the kind alone'))).toBe(true);
+});
+
 // ---- review rounds (version 2): Task 2 of plan 10-09 ----
 
 const RFILE = 'accord/tickets/T-1/review.md';

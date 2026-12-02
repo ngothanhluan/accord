@@ -159,3 +159,49 @@ it('risk:regression --into saves in the ticket worktree and leaves the checkout 
   expect(noTicket.code).toBe(2);
   expect(existsSync(join(b.repo, SCOUT))).toBe(false);
 }, 180_000);
+
+// Review WR-02 (Phase 10): --save commits and pushes on the branch the target checkout is on, so that branch must be the ticket's own: a ticket branch read through
+// the branch templates in force (ticketOfBranch, as the hooks read it), or a slice branch slice/<id>/<n> of the same ticket.
+it('risk:data-loss --save refuses on another ticket\'s branch, here and with --into, names the branch and the ticket, and writes, commits and pushes nothing (WR-02)', async () => {
+  const b = sandbox({ onMain: true });
+  writeFiles(b.repo, { 'accord/tickets/T-2.md': laneTicket('T-2') });
+  commitMsg(b.repo, 'T-2');
+  gitRun(b.repo, 'push', '-q', 'origin', 'main');
+  gitRun(b.repo, 'switch', '-q', '-c', 't/T-2');
+  const before = head(b.repo);
+  const here = await run(['scout', 'check', b.reply, '--ticket', 'T-1', '--save'], b.repo);
+  expect(here.code, here.out + here.err).toBe(1);
+  expect(here.out).toContain('not saved: ');
+  expect(here.out).toContain('t/T-2');
+  expect(here.out).toContain('T-1');
+  expect(existsSync(join(b.repo, SCOUT))).toBe(false);
+  expect(head(b.repo)).toBe(before);
+  expect(gitRun(b.bare, 'branch', '--list', 't/T-2').trim()).toBe('');
+
+  gitRun(b.repo, 'switch', '-q', 'main');
+  const wt = join(temp(), 'accord-t-2');
+  gitRun(b.repo, 'worktree', 'add', '-q', wt, 't/T-2');
+  const into = await run(['scout', 'check', b.reply, '--ticket', 'T-1', '--save', '--into', wt], b.repo);
+  expect(into.code, into.out + into.err).toBe(1);
+  expect(into.out).toContain('not saved: ');
+  expect(into.out).toContain('t/T-2');
+  expect(existsSync(join(wt, SCOUT))).toBe(false);
+  expect(head(wt)).toBe(before);
+  expect(gitRun(b.bare, 'branch', '--list', 't/T-2').trim()).toBe('');
+}, 180_000);
+
+it('risk:regression --save refuses on a branch that names no ticket and keeps saving on a slice branch of the same ticket (WR-02)', async () => {
+  const b = sandbox({ onMain: true });
+  gitRun(b.repo, 'switch', '-q', '-c', 'scratch');
+  const other = await run(['scout', 'check', b.reply, '--ticket', 'T-1', '--save'], b.repo);
+  expect(other.code, other.out + other.err).toBe(1);
+  expect(other.out).toContain('not saved: ');
+  expect(other.out).toContain('scratch');
+  expect(existsSync(join(b.repo, SCOUT))).toBe(false);
+
+  gitRun(b.repo, 'switch', '-q', '-c', 'slice/T-1/1', 'main');
+  const slice = await run(['scout', 'check', b.reply, '--ticket', 'T-1', '--save'], b.repo);
+  expect(slice.code, slice.out + slice.err).toBe(0);
+  expect(readFileSync(join(b.repo, SCOUT), 'utf8')).toBe(REPLY);
+  expect(gitRun(b.bare, 'rev-parse', 'refs/heads/slice/T-1/1').trim()).toBe(head(b.repo));
+}, 180_000);

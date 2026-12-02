@@ -412,3 +412,98 @@ it('risk:security a nested quantifier, an overlapping alternation and a backrefe
     cleanup(repo);
   }
 }, 120_000);
+
+// Patch 0.25.1 (Phase 10 live check, BUG-LN-27 and BUG-LN-28): the check is not loosened; every report that failed before still fails, and its failure line now says how the scout fixes the report alone on one retry.
+const FACTS_HINT = 'so nothing was searched; check the folder name, or state the fact under ## Facts instead of an Absent row';
+const FILES_HINT = '; ## Files takes one tracked path per bullet in backticks, and labels and notes go under ## Facts';
+
+it('risk:regression an absent row whose folders hold no tracked file still fails and says nothing was searched and how to fix it; a wrong, missing, globbed, miscased, ignored or other-repository folder fails the same', async () => {
+  const repo = makeEmptyRepo();
+  try {
+    writeFiles(repo, { 'accord/config.yml': CONFIG, '.gitignore': 'dist/\n', 'src/auth/a.ts': 'callX();\n', '.claude/skills/x/SKILL.md': 'callX();\n' });
+    commitMsg(repo, 'fixture');
+    writeFiles(repo, { '.agents/skills/x/SKILL.md': 'callX();\n', 'dist/a.js': 'fetch(callX());\n' });
+    const head = '## Files\n- `src/auth/a.ts`\n\n## Absent\n| Claim | Pattern | Folders | Allowed hits |\n|---|---|---|---|\n';
+    for (const [cell, named] of [
+      ['`.agents/`', '.agents/'],
+      ['`.cursor/`', '.cursor/'],
+      ['`src/auht/`', 'src/auht/'],
+      ['`dist/`', 'dist/'],
+      ['`packages/*/src/`', 'packages/*/src/'],
+      ['`src/AUTH/`', 'src/AUTH/'],
+      ['`web:src/`', 'web:src/'],
+      ['`src/missing.ts`', 'src/missing.ts'],
+    ]) {
+      writeFileSync(join(repo, 'report.md'), head + '| no callX | `callX` | ' + cell + ' | none |\n');
+      const wrong = await run(['scout', 'check', 'report.md'], repo);
+      expect(wrong.code, cell + '\n' + wrong.out).toBe(1);
+      expect(wrong.out, cell).toContain('fail: absent claim "no callX" (row 7): its folders cover no tracked file (git tracks nothing under ' + named + '), ' + FACTS_HINT + '\n');
+    }
+
+    // the fix the line names: the fact under ## Facts, with no Absent row
+    writeFileSync(join(repo, 'report.md'), '## Files\n- `src/auth/a.ts`\n\n## Facts\n- `.agents/` does not exist, so it holds no copy of the skill\n');
+    const fixed = await run(['scout', 'check', 'report.md'], repo);
+    expect(fixed.code, fixed.out).toBe(0);
+
+    // folders whose tracked files are all left out of the search keep the old text
+    writeFileSync(join(repo, 'report.md'), head + '| no callX in the skills | `callX` | `.claude/` | none |\n');
+    const rendered = await run(['scout', 'check', 'report.md'], repo);
+    expect(rendered.code).toBe(1);
+    expect(rendered.out).toContain('(row 7): its folders cover no tracked file\n');
+
+    // a folder with tracked files is searched, and a hit fails the claim
+    writeFileSync(join(repo, 'report.md'), head + '| no callX in src | `callX` | `src/` | none |\n');
+    const tracked = await run(['scout', 'check', 'report.md'], repo);
+    expect(tracked.code).toBe(1);
+    expect(tracked.out).toContain('src/auth/a.ts:1 matches its pattern outside its allowed hits');
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it('risk:regression a ## Files bullet that is not one tracked path still fails and says one tracked path per bullet, labels and notes under ## Facts', async () => {
+  const repo = makeEmptyRepo();
+  try {
+    writeFiles(repo, {
+      'accord/config.yml': CONFIG,
+      'src/a.ts': 'export const a = 1;\nexport const b = 2;\n',
+      'src/c.ts': 'export const c = 1;\n',
+      'x/gate.ts': 'export const x = 1;\n',
+      'y/gate.ts': 'export const y = 1;\n',
+      'Makefile': 'all:\n',
+      'README.md': '# r\n',
+      'LICENSE': 'MIT\n',
+    });
+    commitMsg(repo, 'fixture');
+    for (const bullet of [
+      '- Tests:',
+      '- Tests: `packages/cli/test/missing.test.ts`',
+      '- `Tests`: `src/zz.ts`',
+      '- Updated `src/zz.ts`',
+      '- Updated: src/b.ts',
+      '- A search of src found nothing more',
+      '- Makefle',
+      '- README',
+      '- makefile',
+      '- License: unchanged',
+      '- `src/a.ts`, `src/c.ts` — two on one bullet',
+      '- `src/a.ts:1, 2` — comma-joined line numbers',
+      '- gate.ts',
+      '- `src/missing.ts`',
+    ]) {
+      writeFileSync(join(repo, 'report.md'), '## Files\n- `src/a.ts`\n' + bullet + '\n');
+      const wrong = await run(['scout', 'check', 'report.md'], repo);
+      expect(wrong.code, bullet + '\n' + wrong.out).toBe(1);
+      expect(wrong.out, bullet).toMatch(new RegExp('fail: ## Files lists \\S+, which git does not track' + FILES_HINT.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\n'));
+      expect(wrong.out, bullet).not.toContain('note:');
+    }
+
+    // the fix the line names: one tracked path per bullet, the label and the note under ## Facts
+    writeFileSync(join(repo, 'report.md'), '## Files\n- `src/a.ts`\n- `src/c.ts`\n\n## Facts\n- Tests: none cover the cap; src/a.ts and src/c.ts hold it\n');
+    const fixed = await run(['scout', 'check', 'report.md'], repo);
+    expect(fixed.code, fixed.out).toBe(0);
+    expect(fixed.out).toContain('expected files: 2 (src/a.ts, src/c.ts)');
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);

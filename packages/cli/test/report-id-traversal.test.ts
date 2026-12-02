@@ -32,3 +32,31 @@ it.each([['brief'], ['task-done']])('risk:security accord %s refuses the ticket 
     cleanup(repo);
   }
 }, 120_000);
+
+// Review WR-03 (Phase 10): the record verbs build accord/tickets/<id>/<record>.md and accord/tickets/<id>/ledger.md from the id, so the key `..` of a committed
+// `accord/tickets/...md` would make them write accord/review.md and accord/ledger.md. requireLaneTicket refuses an id that is not a valid ticket id, so every
+// lane command gets the T-04-12 guard after its lookup.
+it.each([
+  ['record round', ['record', 'round', '..', 'reply.md']],
+  ['record mark', ['record', 'mark', '..', '1.1', 'unverified', 'why']],
+  ['record verdict', ['record', 'verdict', '..', 'converged']],
+  ['record close', ['record', 'close', '..', 'the planner took the owner', '--plan']],
+])('risk:security accord %s refuses the ticket id .. and writes nothing outside its ticket (WR-03, T-04-12)', async (_name, args) => {
+  const repo = makeLaneRepo({
+    'accord/config.yml': CONFIG,
+    'accord/tickets/...md': laneTicket('X-1'),
+    'accord/ledger.md': LEDGER,
+  });
+  try {
+    commitAll(repo, 'claim: X-1');
+    writeFileSync(join(repo, 'reply.md'), '1. Should — a caller is left out\n   failing case: the export runs → the old path runs\n   rests on: ac-1\n');
+    const result = await run(args, repo);
+    expect(result.err).toContain('not a valid ticket id: ..');
+    expect(result.code).toBe(2);
+    expect(readFileSync(join(repo, 'accord', 'ledger.md'), 'utf8')).toBe(LEDGER);
+    for (const record of ['review.md', 'plan-review.md', 'approach-review.md']) expect(existsSync(join(repo, 'accord', record))).toBe(false);
+    expect(gitRun(repo, 'status', '--porcelain', '--untracked-files=all').trim()).toBe('?? reply.md');
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);

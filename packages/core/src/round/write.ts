@@ -281,10 +281,13 @@ export function appendRound(kind: RoundKind, recordText: string | undefined, rep
   if (!append && review && opts.head === undefined) return record(1, 'a review round needs the head it reviewed; pass the commit it reviewed with --head, or let it default to HEAD');
   if (!append && opts.final === true && opts.added === true) return record(1, 'a round is headed (final review) or (added code round 1), never both; run the (added code round 1) round first');
 
+  // A risk finding is never dropped and never deferred as a Nice. In a critic (version 1) record that is a finding whose risk mark is a kind, as the reader holds it; `risk: none` and `risk: low` read as no mark
+  // (10-REVIEW WR-01). A review (version 2) record keeps any `risk:` mark, so a value that is no kind reaches the read-back and is refused, never dropped.
+  const isRisky = (f: ReplyFinding): boolean => f.marks.some((m) => m.kind === 'risk' && (review || RISK_KIND.test(m.value)));
   const kept: ReplyFinding[] = [];
   let nice = 0;
   for (const f of scan.findings) {
-    const risky = f.marks.some((m) => m.kind === 'risk');
+    const risky = isRisky(f);
     if (f.severity === 'Nice' && opts.noNice && !risky) nice++;
     else kept.push(f);
   }
@@ -300,7 +303,7 @@ export function appendRound(kind: RoundKind, recordText: string | undefined, rep
   const expected: { n: number; severity: Severity; state: 'open' | 'deferred'; line: number; risk: string | undefined }[] = [];
   const findingLines: Entry[] = [];
   kept.forEach((f, k) => {
-    const risky = f.marks.some((m) => m.kind === 'risk');
+    const risky = isRisky(f);
     const state = f.severity === 'Nice' && !risky ? 'deferred' : 'open';
     const n = firstN + k;
     // the risk the record must read back for this finding: the first mark that is a kind, as readMark lowercases it

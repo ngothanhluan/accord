@@ -215,7 +215,9 @@ it('risk:regression a critic Nice whose risk mark is none or low is no risk find
       expect(dropped, `${kind} ${mark}`).toMatchObject({ findings: 0, niceNotWritten: 1 });
       const kept = ok(appendRound(kind, undefined, reply, { ...opts, noNice: false }));
       expect(kept.text, `${kind} ${mark}`).toContain('1. Nice — a smaller way — deferred\n');
-      expect(parseRounds(opts.file, kept.text, kind).cycles[0].rounds[0].findings[0], `${kind} ${mark}`).toMatchObject({ state: 'deferred', risk: undefined });
+      const read = parseRounds(opts.file, kept.text, kind).cycles[0].rounds[0].findings[0];
+      expect(read.state, `${kind} ${mark}`).toBe('deferred');
+      expect(read.risk, `${kind} ${mark}`).toBeUndefined();
     }
   }
   const risky = ok(appendRound('plan', undefined, '1. Nice — a smaller way\n   rests on: risk: Data-Loss\n', PLAN_OPTS));

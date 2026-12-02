@@ -438,3 +438,61 @@ it("risk:regression the verifier replay holds the report of one tests.full run p
     expect(checks[tags[2]]).toMatchObject({ criterion: 'blocked' });
   });
 }, 240_000);
+
+// ---- Task 3: the scout's step-up by its own check and score ----
+
+it("risk:complex-branching the scout's opus row exists only where sonnet medium fails accord scout check or scores below haiku low, and --collect records the score (10.1-ac-9, D-20)", async () => {
+  await withTmp((t) => {
+    const f = fixture(t);
+    const scout = (n: number) => f.sample('scout', n, { mode: 'snapshot' });
+    f.write({ scout: { samples: [1, 2, 3, 4, 5] } }, [1, 2, 3, 4, 5].map(scout), APPROVED, ['scout']);
+    const plan = f.plan('scout');
+    expect(plan.stderr, plan.stdout).toBe('');
+    expect(plan.status).toBe(0);
+    const tag = (n: number, arm: string) => `scout-${n}-${arm}-1`;
+    // Before anything is collected there is no step-up row.
+    const early = f.stepUp('scout');
+    expect(early.status).toBe(2);
+    expect(early.stderr).toContain('--collect --part scout');
+    expect(Object.keys(f.state().rows).some((x) => x.includes('opus'))).toBe(false);
+
+    // The true file list of every sample is notes.txt (t/T-1 changed it). `good` names it, `lost` names another tracked file, `bad` lists a file git does not track.
+    const good = '## Files\n- notes.txt\n';
+    const lost = '## Files\n- src.txt\n';
+    const bad = '## Files\n- nope.txt\n';
+    const replies: [number, string, string][] = [
+      [1, 'haiku-low', good], [1, 'sonnet-medium', bad], // sonnet fails the check: a row
+      [2, 'haiku-low', good], [2, 'sonnet-medium', good], // equal on every measure: none
+      [3, 'haiku-low', good], [3, 'sonnet-medium', lost], // passes, recall below haiku low: a row
+      [4, 'haiku-low', lost], [4, 'sonnet-medium', good], // above haiku low: none
+      [5, 'sonnet-medium', good], // haiku low not collected: waits
+    ];
+    replies.forEach(([n, arm, reply], i) => {
+      const [model, effort] = arm.split('-');
+      f.writeRun({ id: `s${i}`, tag: tag(n, arm), agent: 'accord-scout', model, effort, steps: [[0, { name: 'Bash', input: { command: `ls ${f.bench}/r3/scout-${n}` } }], [1, reply]] });
+    });
+    const collect = f.collect('scout');
+    expect(collect.stderr, collect.stdout).toBe('');
+    expect(collect.lines).toContain('counted: 9 of 15; not counted: 0');
+    const checks = f.state().checks;
+    expect(checks[tag(1, 'haiku-low')].scout).toEqual({ check: 1, measures: { check: 1, falseClaims: 0, recall: 1 } });
+    expect(checks[tag(1, 'sonnet-medium')].scout).toEqual({ check: 0, measures: { check: 0, falseClaims: 0, recall: 0 } });
+    expect(checks[tag(3, 'sonnet-medium')].scout).toEqual({ check: 1, measures: { check: 1, falseClaims: 0, recall: 0 } });
+
+    const up = f.stepUp('scout');
+    expect(up.stderr).toBe('');
+    expect(up.status).toBe(0);
+    const rows = up.lines.filter((l) => l.startsWith('| bench r3 ')).map((l) => l.split(' | ').slice(0, 4).join(' | '));
+    expect(rows).toEqual(['| bench r3 scout-1-opus-medium-1 | accord-scout | opus | medium', '| bench r3 scout-3-opus-medium-1 | accord-scout | opus | medium']);
+    expect(up.stdout).toContain('waiting: scout 5: the default haiku low run is not collected and scored');
+    expect(up.stdout).toContain(`note: ${tag(1, 'opus-medium')}: run because ${tag(1, 'sonnet-medium')}: its reply fails accord scout check`);
+    expect(up.stdout).toContain(`note: ${tag(3, 'opus-medium')}: run because ${tag(3, 'sonnet-medium')}: wiring recall: 0 against 1 for the default haiku low`);
+    // The opus row reads the sample's own read-only replay, the one the other arms read.
+    const row = f.state().rows[tag(1, 'opus-medium')];
+    expect(row).toMatchObject({ stepUp: true, when: 'sonnet medium', model: 'opus', effort: 'medium', replay: `${f.bench}/r3/scout-1` });
+    expect(readFileSync(`${f.bench}/briefs/r3/${tag(1, 'opus-medium')}.md`, 'utf8')).toContain(`${f.bench}/r3/scout-1/accord/tickets/T-1.md`);
+    expect(f.state().rows[tag(2, 'opus-medium')]).toBeUndefined();
+    expect(f.state().rows[tag(4, 'opus-medium')]).toBeUndefined();
+    expect(f.state().rows[tag(5, 'opus-medium')]).toBeUndefined();
+  });
+}, 300_000);

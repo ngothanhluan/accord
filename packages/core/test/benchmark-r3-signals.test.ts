@@ -19,6 +19,7 @@ type Row = {
   mergedFiles: number;
   signals: Signals;
   fires: boolean;
+  firesWithoutRisk: boolean;
 };
 type Table = { computedAt: string; notComputable: { signal: string }[]; proxies: { signal: string; proxy: string }[]; totals: Record<string, number>; tickets: Row[] };
 type Mod = {
@@ -179,17 +180,19 @@ describe('--signals (10.1-ac-4, D-12, D-13)', () => {
       expect(t2.signals.areas).toEqual(['a', 'b', 'c', 'd']);
       expect(t2.signals.risk).toEqual(['data-loss']);
       expect(t2.fires).toBe(true);
+      expect(t2.firesWithoutRisk).toBe(true);
 
       expect(t3.signals.expected).toBe(0);
       expect(t3.signals.large).toBe(false);
       expect(t3.signals.sensitive).toEqual([]);
       expect(t3.signals.risk).toEqual([]);
       expect(t3.fires).toBe(false);
+      expect(t3.firesWithoutRisk).toBe(false);
       expect(t3.roundOneMusts).toBe(0);
       expect(t3.musts).toBe(1);
 
       expect(table.tickets.every((x) => x.signals.epic === false)).toBe(true);
-      expect(table.totals).toMatchObject({ tickets: 3, musts: 2, roundOneMusts: 1, small: 2, firing: 2 });
+      expect(table.totals).toMatchObject({ tickets: 3, musts: 2, roundOneMusts: 1, small: 2, firing: 2, firingWithoutRisk: 2 });
       expect(r.stdout).toContain('tickets 3');
     } finally {
       rmSync(t, { recursive: true, force: true, maxRetries: 5 });

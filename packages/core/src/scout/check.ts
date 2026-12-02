@@ -256,7 +256,8 @@ export function scoutCheck(facts: ScoutFacts): ScoutResult {
   for (const path of files ?? []) {
     const other = otherPath(path);
     if (other === undefined) {
-      if (!trackedSet.has(path)) failures.push('## Files lists ' + path + ', which git does not track');
+      // Patch 0.25.1 (Phase 10 live check, BUG-LN-27): the line says what the scout can fix alone on a retry; a bullet that is no tracked path still fails
+      if (!trackedSet.has(path)) failures.push('## Files lists ' + path + ', which git does not track; ## Files takes one tracked path per bullet in backticks, and labels and notes go under ## Facts');
     } else if (others?.facts(other.repo) === undefined) failures.push('## Files lists ' + path + ': ' + notDeclared(other.repo));
     else if (!others.holds(other.repo, other.path)) failures.push('## Files lists ' + path + ', which git does not track in repository ' + other.repo);
   }
@@ -289,7 +290,13 @@ export function scoutCheck(facts: ScoutFacts): ScoutResult {
     const covers = coverage(row.folders, tracked);
     const searched = tracked.filter((p) => covers(p) && !own.has(p) && !p.startsWith('.claude/') && !p.startsWith('.agents/'));
     if (searched.length === 0) {
-      failures.push(where + 'its folders cover no tracked file');
+      // Patch 0.25.1 (Phase 10 live check, BUG-LN-28): folders git tracks nothing under say what the scout can fix alone on a retry; the row still fails, since a wrong folder name looks the same
+      const none = !tracked.some(covers);
+      failures.push(
+        where +
+          'its folders cover no tracked file' +
+          (none ? ' (git tracks nothing under ' + row.folders.join(', ').replace(/\\/g, '/') + '), so nothing was searched; check the folder name, or state the fact under ## Facts instead of an Absent row' : ''),
+      );
       continue;
     }
     const allowed = coverage(row.allowed, tracked);

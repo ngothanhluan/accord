@@ -1,5 +1,6 @@
 // The argument checks every workflow-layer command shares, so each refuses a bad task number or a
 // non-lane ticket with the same words and exit 2.
+import { SAFE_ID } from '@accord-dev/accord-core';
 import type { RepoSnapshot, Ticket } from '@accord-dev/accord-core';
 import { UsageError } from '../load/fs.js';
 import type { CommandContext } from '../run.js';
@@ -28,9 +29,14 @@ export function refuseLaneR(ticket: Ticket, id: string, what: string): void {
   }
 }
 
-/** The ticket when it exists, its frontmatter loaded, and it carries `lane:`; a UsageError otherwise. */
+/**
+ * The ticket when it exists, its id is a valid ticket id, its frontmatter loaded, and it carries `lane:`; a UsageError otherwise.
+ * T-04-12, review WR-03: a lane command builds paths under accord/tickets/<id>/ from the id, and a ticket file `accord/tickets/...md` loads under the key `..`;
+ * the id is checked after the lookup, so an unknown id keeps its `no ticket` refusal.
+ */
 export function requireLaneTicket(ctx: CommandContext, id: string): Ticket {
   const ticket = requireTicket(ctx.snapshot, id);
+  if (!SAFE_ID.test(id)) throw new UsageError('not a valid ticket id: ' + id);
   if (ticket.frontmatter === undefined) {
     throw new UsageError(ticket.file + ' has frontmatter errors; run accord lint');
   }

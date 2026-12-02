@@ -364,8 +364,7 @@ it('risk:regression a run reading the transcript back keeps every Bash command a
     f.writeRun({ id: 'g1', desc: 'bench r3 scout-1-haiku-low-1', agent: 'accord-scout', model: 'haiku', effort: 'low', prompt: `${t}/accord-bench/briefs/r3/scout-1-haiku-low-1.md`, steps: [
       [0, { name: 'Bash', input: { command: 'git log --oneline' } }],
       [1, { name: 'Glob', input: { pattern: '*.ts', path: `${t}/accord-bench/r3/scout-1/accord` } }],
-      [2, { name: 'Grep', input: { pattern: 'x' } }],
-      [3, 'done'],
+      [2, 'done'],
     ] });
     expect(f.cmd('--collect', '--part', 'scout').lines).toContain('counted: 1 of 1; not counted: 0');
     const run = f.state().runs['scout-1-haiku-low-1'];
@@ -373,3 +372,66 @@ it('risk:regression a run reading the transcript back keeps every Bash command a
     expect(run.searches).toEqual([{ path: `${t}/accord-bench/r3/scout-1/accord` }]);
   });
 }, 120_000);
+
+const NONE = "searched (no path: searches the session's folder) outside the replay";
+
+it('risk:regression a Grep or Glob of no folder, of "." or of a relative folder is kept in the record and the run is not counted, since a session runs from the real checkout (10.1-ac-5)', async () => {
+  await withTmp((t) => {
+    const f = fixture(t);
+    f.write(TRACER, [f.sample('scout', 1)], APPROVED);
+    expect(f.plan('scout').status).toBe(0);
+    f.writeRun({ id: 'p1', desc: 'bench r3 scout-1-haiku-low-1', agent: 'accord-scout', model: 'haiku', effort: 'low', prompt: `${t}/accord-bench/briefs/r3/scout-1-haiku-low-1.md`, steps: [
+      [0, { name: 'Grep', input: { pattern: 'x' } }],
+      [1, { name: 'Glob', input: { pattern: '*.ts', path: '.' } }],
+      [2, { name: 'Grep', input: { pattern: 'x', path: './packages' } }],
+      [3, 'done'],
+    ] });
+    const got = f.cmd('--collect', '--part', 'scout');
+    expect(got.lines).toContain('counted: 0 of 1; not counted: 1');
+    const run = f.state().runs['scout-1-haiku-low-1'];
+    expect(run.searches).toEqual([{ path: '' }, { path: '.' }, { path: './packages' }]);
+    expect(run.contaminated).toEqual([NONE, 'searched . outside the replay', 'searched ./packages outside the replay']);
+    expect(f.cmd('--pending', '--part', 'scout').lines).toContain('pending rows: 1');
+  });
+}, 120_000);
+
+it('risk:regression --collect reads a counted run again: a stored or transcript search outside the replay un-counts it, the row is pending, and a clean re-run replaces it with the first kept (10.1-ac-5)', async () => {
+  await withTmp((t) => {
+    const f = fixture(t);
+    f.write({ scout: { samples: [1, 2] } }, [f.sample('scout', 1), f.sample('scout', 2)], APPROVED);
+    expect(f.plan('scout').status).toBe(0);
+    const common = (n: number) => ({ desc: `bench r3 scout-${n}-haiku-low-1`, agent: 'accord-scout', model: 'haiku', effort: 'low', prompt: `${t}/accord-bench/briefs/r3/scout-${n}-haiku-low-1.md` });
+    const inside = (n: number) => ({ name: 'Bash', input: { command: `ls ${t}/accord-bench/r3/scout-${n}` } });
+    f.writeRun({ ...common(1), id: 's1', steps: [[0, inside(1)], [1, 'one']] });
+    f.writeRun({ ...common(2), id: 's2', steps: [[0, inside(2)], [1, 'two']] });
+    expect(f.cmd('--collect', '--part', 'scout').lines).toContain('counted: 2 of 2; not counted: 0');
+
+    // Row 1: an earlier collect saved the run as clean with a search of "." (what the scan before this fix let through). Row 2: its transcript holds a Grep of no folder, which that parse dropped.
+    const file = `${t}/accord-bench/round-r3.json`;
+    const saved = f.state();
+    saved.runs['scout-1-haiku-low-1'].searches = [{ path: '.' }];
+    writeFileSync(file, JSON.stringify(saved));
+    const transcript = join(t, 'home', '.claude', 'projects', `${t}/repo`.replace(/[:\\/]/g, '-'), 'S', 'subagents', 'agent-s2.jsonl');
+    appendFileSync(transcript, JSON.stringify({ type: 'assistant', timestamp: new Date(Date.now() + 70_000).toISOString(), message: { id: 'ms2-x', model: 'claude-haiku-4-5', content: [{ type: 'tool_use', id: 'tux', name: 'Grep', input: { pattern: 'y' } }] } }) + '\n');
+
+    const again = f.cmd('--collect', '--part', 'scout');
+    expect(again.lines).toContain('counted: 0 of 2; not counted: 2');
+    expect(again.stdout).toContain('scout-1-haiku-low-1: run s1 is not counted (contaminated: searched . outside the replay)');
+    expect(again.stdout).toContain(`scout-2-haiku-low-1: run s2 is not counted (contaminated: ${NONE})`);
+    const state = f.state();
+    expect(state.runs['scout-1-haiku-low-1']).toMatchObject({ id: 's1', contaminated: ['searched . outside the replay'] });
+    expect(state.runs['scout-2-haiku-low-1']).toMatchObject({ id: 's2', contaminated: [NONE] });
+    const pending = f.cmd('--pending', '--part', 'scout');
+    expect(pending.lines).toContain('pending rows: 2');
+    expect(pending.lines.find((l) => l.startsWith('| bench r3 scout-1-haiku-low-1 |'))).toContain('contaminated: searched . outside the replay');
+    // The same collect again changes nothing.
+    expect(f.cmd('--collect', '--part', 'scout').lines).toContain('counted: 0 of 2; not counted: 2');
+    expect(f.state().runs['scout-1-haiku-low-1'].superseded).toEqual([]);
+
+    f.writeRun({ ...common(1), id: 's3', base: Date.now() + 3_600_000, steps: [[0, inside(1)], [1, 'three']] });
+    expect(f.cmd('--collect', '--part', 'scout').lines).toContain('counted: 1 of 2; not counted: 1');
+    const after = f.state();
+    expect(after.runs['scout-1-haiku-low-1']).toMatchObject({ id: 's3', contaminated: [] });
+    expect(after.runs['scout-1-haiku-low-1'].superseded.map((r) => [r.id, r.contaminated.length])).toEqual([['s1', 1]]);
+  });
+}, 180_000);

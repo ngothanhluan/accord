@@ -87,12 +87,42 @@ describe('round r3 contamination scan (10.1-ac-5, T-10.1-04)', () => {
   it('risk:parsing nothing is listed for reads and commands inside the replay or an allowed folder, compared without case and with backslashes folded', async () => {
     const { contaminated } = await score();
     const got = contaminated({
-      reads: [{ path: 'c:/work/ACCORD-BENCH/replays/reviewer-1/src/a.ts' }, { path: 'C:\\Work\\accord-bench\\briefs\\r3\\brief.md' }, { path: 'src/relative.ts' }],
+      reads: [{ path: 'c:/work/ACCORD-BENCH/replays/reviewer-1/src/a.ts' }, { path: 'C:\\Work\\accord-bench\\briefs\\r3\\brief.md' }],
       edits: [{ path: 'C:/Work/accord-bench/replays/reviewer-1/notes.md' }],
       searches: [{ path: 'C:\\Work\\accord-bench\\replays\\reviewer-1' }],
       commands: [{ command: 'git -C "C:\\Work\\accord-bench\\replays\\reviewer-1" status' }, { command: 'cat /c/Work/accord-bench/briefs/r3/brief.md' }, { command: 'ls && echo done' }],
     }, { root, allowed, later: ['0123456789abcdef'] });
     expect(got).toEqual([]);
+  });
+
+  // Every dispatched agent session runs from the real checkout, so a path that is not absolute, or none at all, is that checkout and not the replay.
+  it('risk:parsing a Grep or Glob of ".", of a relative folder, or of no folder is outside the replay and says what it searched', async () => {
+    const { contaminated } = await score();
+    const none = "searched (no path: searches the session's folder) outside the replay";
+    expect(contaminated({ searches: [{ path: '.' }] }, { root, allowed, later: [] })).toEqual(['searched . outside the replay']);
+    expect(contaminated({ searches: [{ path: './packages' }] }, { root, allowed, later: [] })).toEqual(['searched ./packages outside the replay']);
+    expect(contaminated({ searches: [{ path: 'packages\\core' }] }, { root, allowed, later: [] })).toEqual(['searched packages/core outside the replay']);
+    expect(contaminated({ searches: [{ path: '' }] }, { root, allowed, later: [] })).toEqual([none]);
+    // A record kept without the key (a JSON round trip drops `undefined`) reads the same as an empty path.
+    expect(contaminated({ searches: [{} as { path: string }] }, { root, allowed, later: [] })).toEqual([none]);
+    expect(contaminated({ searches: [{ path: undefined as unknown as string }] }, { root, allowed, later: [] })).toEqual([none]);
+    // Two pathless searches are one reason.
+    expect(contaminated({ searches: [{ path: '.' }, { path: '.' }, { path: '' }, { path: '' }] }, { root, allowed, later: [] })).toEqual(['searched . outside the replay', none]);
+  });
+
+  it('risk:parsing a Grep or Glob of an absolute folder is outside only when it is not the replay or an allowed folder, in either slash style', async () => {
+    const { contaminated } = await score();
+    expect(contaminated({ searches: [{ path: 'C:/Work/accord' }] }, { root, allowed, later: [] })).toEqual(['searched C:/Work/accord outside the replay']);
+    expect(contaminated({ searches: [{ path: 'C:\\Work\\accord\\packages' }] }, { root, allowed, later: [] })).toEqual(['searched C:/Work/accord/packages outside the replay']);
+    expect(contaminated({ searches: [{ path: 'C:/Work/accord-bench/replays/reviewer-1' }, { path: 'c:\\work\\ACCORD-BENCH\\replays\\reviewer-1\\src' }, { path: 'C:/Work/accord-bench/briefs/r3' }] }, { root, allowed, later: [] })).toEqual([]);
+  });
+
+  it('risk:parsing a Read or Edit of a relative path is the session folder, outside the replay', async () => {
+    const { contaminated } = await score();
+    expect(contaminated({ reads: [{ path: 'accord/tickets/T-1.md' }], edits: [{ path: './notes.md' }] }, { root, allowed, later: [] })).toEqual([
+      'read accord/tickets/T-1.md outside the replay',
+      'edited ./notes.md outside the replay',
+    ]);
   });
 
   it('risk:parsing a folder that only shares a name prefix with the replay is outside', async () => {

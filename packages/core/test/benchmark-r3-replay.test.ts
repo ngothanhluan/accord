@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
 
 type Spec = {
@@ -58,6 +58,7 @@ function replayFixture(t: string, config = '# kept comment\naccord: "0.3.0"\npro
   return { repo, git, A0, B, D, cli };
 }
 
+const slash = (p: string) => resolve(p).split('\\').join('/');
 const inReplay = (dir: string, ...a: string[]) =>
   execFileSync('git', ['-c', 'log.showSignature=false', ...a], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 
@@ -72,7 +73,7 @@ it('risk:data-loss a snapshot replay holds one root commit made from the base tr
     const f = replayFixture(t);
     const dir = t + '/replay';
     const out = prepareReplay(f.repo, { dir, ticket: 'T-1', base: f.B, mode: 'snapshot', remove: ['accord/tickets/T-1/plan-review.md'], claim: { version: '9.9.9' } });
-    expect(out.dir).toBe(dir);
+    expect(out.dir).toBe(slash(dir));
     expect(out.mode).toBe('snapshot');
     expect(out.base).toBe(f.B);
     expect(out.head).toBe(inReplay(dir, 'rev-parse', 'HEAD'));
@@ -89,7 +90,7 @@ it('risk:data-loss a snapshot replay holds one root commit made from the base tr
     expect(() => inReplay(dir, 'cat-file', '-e', f.D)).toThrow();
     expect(inReplay(dir, 'remote')).toBe('');
     expect(inReplay(dir, 'tag')).toBe('');
-    expect(readFileSync(dir + '/.git/accord-bench-r3', 'utf8')).toBe(dir);
+    expect(readFileSync(dir + '/.git/accord-bench-r3', 'utf8')).toBe(slash(dir));
     removeReplay(dir);
     expect(existsSync(dir)).toBe(false);
   });
@@ -166,7 +167,7 @@ it('risk:security a replay has no remote, and the real repository keeps its refs
       const dir = t + '/replay-' + mode;
       prepareReplay(f.repo, { dir, ticket: 'T-1', base: f.B, mode, claim: { version: '9.9.9' } });
       expect(inReplay(dir, 'remote')).toBe('');
-      expect(inReplay(dir, 'config', '--get-regexp', '^(remote|branch)\\.')).toBe('');
+      expect(inReplay(dir, 'config', '--local', '--list').split('\n').filter((l) => /^(remote|branch)\./.test(l))).toEqual([]);
       expect(inReplay(dir, 'branch', '--format=%(refname)')).toBe('refs/heads/bench');
     }
     expect(refs()).toBe(before);

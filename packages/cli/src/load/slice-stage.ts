@@ -8,7 +8,7 @@ import type { RepoSnapshot } from '@accord-dev/accord-core';
 import { defaultRefOf, parseAfterLog } from './fs.js';
 import { withSliceRounds } from './slice-rounds.js';
 
-const GIT = { encoding: 'utf8' as const, stdio: ['ignore', 'pipe', 'pipe'] as ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024, env: { ...process.env, GIT_NO_LAZY_FETCH: '1' } };
+const GIT = { encoding: 'utf8' as const, stdio: ['ignore', 'pipe', 'pipe'] as ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 };
 /** More commits than this after the last review change are not read: the stage is then not known. */
 const MAX_AFTER = 200;
 
@@ -17,12 +17,14 @@ const MAX_AFTER = 200;
  * commit nor the default ref, every parent followed (a hand-made commit that came in as a merge's second parent counts), one `git log -z --name-only --remerge-diff`, so a merge lists only what was resolved by
  * hand (a clean merge lists nothing), and without `--remerge-diff` (git before 2.36) or with no default ref a merge lists no paths and counts as hand-made, as there. Oldest first. Undefined, so the stage is not
  * known, when the clone is shallow (its grafted root shows every file added, so the last change of review.md cannot be found), when review.md was never committed, when more than MAX_AFTER commits follow, or when
- * git fails. Three git calls whatever the number of commits.
+ * git fails. Four git calls whatever the number of commits (is-shallow, the last change of review.md, the default ref's lookup, one log), five on a git with no --remerge-diff.
  */
 export function reviewAfter(root: string, id: string): ReturnType<typeof parseAfterLog> | undefined {
+  // the environment is read on each call, as fs.ts does, so a change made after this module loaded is seen
+  const opts = { cwd: root, ...GIT, env: { ...process.env, GIT_NO_LAZY_FETCH: '1' } };
   try {
-    if (execFileSync('git', ['rev-parse', '--is-shallow-repository'], { cwd: root, ...GIT }).trim() !== 'false') return undefined;
-    const start = execFileSync('git', ['-c', 'log.showSignature=false', 'log', '--no-show-signature', '-1', '--format=%H', 'HEAD', '--', `:(literal)accord/tickets/${id}/review.md`], { cwd: root, ...GIT }).trim();
+    if (execFileSync('git', ['rev-parse', '--is-shallow-repository'], opts).trim() !== 'false') return undefined;
+    const start = execFileSync('git', ['-c', 'log.showSignature=false', 'log', '--no-show-signature', '-1', '--format=%H', 'HEAD', '--', `:(literal)accord/tickets/${id}/review.md`], opts).trim();
     if (!isSha(start)) return undefined;
     const def = defaultRefOf(root);
     // BUG-LN-19: no --reverse beside --remerge-diff (git 2.36 to 2.47 list a clean merge's files wrong with it); the list is put oldest first below, as the loader does
@@ -33,10 +35,10 @@ export function reviewAfter(root: string, id: string): ReturnType<typeof parseAf
     let raw: string;
     let remerged = def !== undefined;
     try {
-      raw = execFileSync('git', args(true), { cwd: root, ...GIT });
+      raw = execFileSync('git', args(true), opts);
     } catch {
       remerged = false;
-      raw = execFileSync('git', args(false), { cwd: root, ...GIT });
+      raw = execFileSync('git', args(false), opts);
     }
     const commits = parseAfterLog(raw, remerged);
     return commits.length > MAX_AFTER ? undefined : commits.reverse();

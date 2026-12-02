@@ -1,6 +1,6 @@
 // Replays of round r3 (Phase 10.1 plan 04): a folder an agent works in, cut from a commit of this repository so that the ticket it holds runs under the rules of the CLI that
 // prepared it (Pitfall 1) and nothing in the folder or its git history holds the answer (Pitfall 2). No model is called here.
-//   snapshot: one root commit made from the base's tree minus its `remove` list, then the claim commit. For parts whose agent has no Bash.
+//   snapshot: one root commit made from the base's tree plus its `apply` files, minus its `remove` list, then the claim commit. For parts whose agent has no Bash.
 //   history:  the base's ancestry only, then the `apply` files and the claim as new commits. For parts whose agent has Bash.
 // A replay has no remote, so nothing can be pushed to the real repository. Runner exit codes (when a runner uses this module): 0 done, 1 a check failed, 2 usage or environment.
 import fs from 'node:fs';
@@ -111,8 +111,9 @@ function claimCommit(dir, ticket, version) {
   return commitAll(dir, `claim: ${ticket}`);
 }
 
-// Apply and remove in one commit before the claim (history mode): each `apply` file is read at its commit of the real repository, then the remove list goes. Returns the remove paths that matched nothing.
-function applyAndRemove(main, dir, apply, remove) {
+// Stage the `apply` files, then the remove list: each `apply` file is read at its commit of the real repository, then the remove list goes. Returns the remove paths that matched nothing.
+// Both modes use it, so an apply file and a remove list mean the same in a snapshot and in a history replay.
+function stageApplyAndRemove(main, dir, apply, remove) {
   for (const a of apply) {
     const blob = git(main, ['cat-file', 'blob', `${a.from}:${a.path}`], { encoding: 'buffer' });
     const file = path.join(dir, ...a.path.split('/'));
@@ -120,7 +121,12 @@ function applyAndRemove(main, dir, apply, remove) {
     fs.writeFileSync(file, blob);
     git(dir, ['add', '--', literal(a.path)]);
   }
-  const missing = removePaths(dir, remove);
+  return removePaths(dir, remove);
+}
+
+// Apply and remove in one commit before the claim (history mode). Returns the remove paths that matched nothing.
+function applyAndRemove(main, dir, apply, remove) {
+  const missing = stageApplyAndRemove(main, dir, apply, remove);
   let changed = false;
   try { git(dir, ['diff', '--cached', '--quiet']); } catch { changed = true; }
   if (changed) commitAll(dir, 'bench r3 apply');
@@ -152,7 +158,7 @@ const versionOf = (cli) => {
 
 /**
  * Cut a replay of `ticket` at `base` (a 40-hex commit of the repository `main`) into the new folder `dir`.
- * `mode` is `snapshot` or `history`; `remove` lists tracked paths to delete (relative, `/`); `apply` (history) lists `{ path, from }`, a file read at commit `from` of `main`;
+ * `mode` is `snapshot` or `history`; `remove` lists tracked paths to delete (relative, `/`); `apply` lists `{ path, from }` (either mode), a file read at commit `from` of `main`, written before the remove list is applied;
  * `claim.version` is the version the claim commit pins, else the version `cli` (an absolute path of a built packages/cli/dist/cli.js) prints.
  * Returns `{ dir, head, base, mode, fetch, missing }`. Refuses an existing `dir` and unsafe paths before anything is made; a failure after that removes the folder this call made.
  */
@@ -168,7 +174,6 @@ export function prepareReplay(main, spec) {
     if (unsafe(a?.path)) throw new Error(`apply path ${JSON.stringify(a?.path)} is empty, absolute, holds a backslash or holds ..`);
     if (!SHA40.test(a?.from ?? '')) throw new Error(`apply from must be 40 hex characters: ${JSON.stringify(a?.from)}`);
   }
-  if (mode === 'snapshot' && apply.length > 0) throw new Error('apply is for history mode; a snapshot holds the base tree');
   if (sync && cli === undefined) throw new Error('sync needs cli: the absolute path of a built cli.js');
   const version = claim?.version ?? (cli === undefined ? undefined : versionOf(cli));
   if (version === undefined || !PLAIN.test(version)) throw new Error(`the claim version is missing or not x.y.z: name claim.version or cli (${JSON.stringify(version)})`);
@@ -183,7 +188,8 @@ export function prepareReplay(main, spec) {
     let missing;
     if (mode === 'snapshot') {
       git(dir, ['checkout', '-q', '--orphan', 'bench', base]);
-      missing = removePaths(dir, remove);
+      // The apply files and the remove list are part of the one root commit, so the snapshot stays a single root plus the claim.
+      missing = stageApplyAndRemove(main, dir, apply, remove);
       commitAll(dir, `bench r3 snapshot of ${ticket} at ${base}`);
       // Everything of the real history goes: the fetched commits are no longer reachable, so they are pruned with their reflogs.
       fs.rmSync(path.join(dir, '.git', 'FETCH_HEAD'), { force: true });

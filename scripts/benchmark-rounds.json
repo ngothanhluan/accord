@@ -141,7 +141,15 @@
           ],
           "size": 8,
           "judged": true,
-          "note": "D-07: the model-lower arm is haiku medium, RESEARCH A8, a reading of D-07 that plan 08 puts to the owner."
+          "note": "D-07: the model-lower arm is haiku medium, RESEARCH A8, a reading of D-07 that plan 08 puts to the owner.",
+          "samples": [
+            101
+          ],
+          "short": {
+            "count": 1,
+            "wanted": 8,
+            "reason": "only one Must of any review.md cites an @ac-<n> (plan 03: --candidates --part verifier prints 1), so git holds one verifier sample, not 2 to 4; none is invented (D-17, D-22)"
+          }
         },
         "reviewer": {
           "agent": "accord-reviewer",
@@ -168,7 +176,43 @@
           "size": 8,
           "sizeB": 24,
           "judged": true,
-          "note": "D-18: a fourth arm, sonnet low; size A is 8 samples, size B is 4 or more per lens (24)."
+          "note": "D-18: a fourth arm, sonnet low; size A is 8 samples, size B is 4 or more per lens (24).",
+          "samples": [
+            201,
+            202,
+            203,
+            204,
+            205,
+            206,
+            207,
+            208
+          ],
+          "samplesB": [
+            201,
+            202,
+            203,
+            204,
+            205,
+            206,
+            207,
+            208,
+            209,
+            210,
+            211,
+            212,
+            213,
+            214,
+            215,
+            216,
+            217,
+            218,
+            219,
+            220,
+            221,
+            222,
+            223,
+            224
+          ]
         },
         "final-reviewer": {
           "agent": "accord-final-reviewer",
@@ -190,7 +234,17 @@
           ],
           "size": 8,
           "judged": true,
-          "note": "D-18 Ruling: the final reviewer keeps D-07's three arms."
+          "note": "D-18 Ruling: the final reviewer keeps D-07's three arms.",
+          "samples": [
+            301,
+            302,
+            303,
+            304,
+            305,
+            306,
+            307,
+            308
+          ]
         },
         "judge": {
           "agent": "accord-judge",
@@ -217,7 +271,17 @@
           "size": 8,
           "sizeFalse": 8,
           "judged": false,
-          "note": "D-17: the judge decides whether a finding holds; sizeFalse is the most false findings labelled from the reviewer's own runs (counted as their own line)."
+          "note": "D-17: the judge decides whether a finding holds; sizeFalse is the most false findings labelled from the reviewer's own runs (counted as their own line).",
+          "samples": [
+            401,
+            402,
+            403,
+            404,
+            405,
+            406,
+            407,
+            408
+          ]
         },
         "critic-approach": {
           "agent": "accord-critic",
@@ -263,7 +327,17 @@
           ],
           "size": 8,
           "judged": true,
-          "note": "D-07: the plan critic reads the tree at the plan commit; found or not found is decided by the model judge. D-21: the diff and split modes are not measured."
+          "note": "D-07: the plan critic reads the tree at the plan commit; found or not found is decided by the model judge. D-21: the diff and split modes are not measured.",
+          "samples": [
+            601,
+            602,
+            603,
+            604,
+            605,
+            606,
+            607,
+            608
+          ]
         },
         "planner": {
           "agent": "accord-planner",
@@ -291,7 +365,17 @@
             "effort": "high",
             "mode": "plan"
           },
-          "note": "D-07: quality is gate plan passing and plan-critic Musts no more than the default's; each arm's plan gets one opus-high plan check."
+          "note": "D-07: quality is gate plan passing and plan-critic Musts no more than the default's; each arm's plan gets one opus-high plan check.",
+          "samples": [
+            701,
+            702,
+            703,
+            704,
+            705,
+            706,
+            707,
+            708
+          ]
         },
         "executor": {
           "agent": "accord-executor",
@@ -324,7 +408,14 @@
             "effort": "high",
             "lens": "both"
           },
-          "note": "D-15: opus high runs only on a sample where sonnet high failed, from the task's start commit (D-19 Ruling), outside the D-06 pick. One sonnet-high review of each build."
+          "note": "D-15: opus high runs only on a sample where sonnet high failed, from the task's start commit (D-19 Ruling), outside the D-06 pick. One sonnet-high review of each build.",
+          "samples": [
+            801,
+            802,
+            803,
+            804,
+            805
+          ]
         }
       },
       "runs": 1,
@@ -532,7 +623,87 @@
           "the V2-03 intent sample count is 2 at size A (RESEARCH A6: 35 of 147 findings are intent, of 8 samples) and 4 at size B (4 per lens); plan 05 replaces it from the sample list; its results are judged by the model judge, which the line counts",
           "the plan-critic-out builds are 90 agent minutes each, scaled from round-1 medians (RESEARCH, no-critic variants)"
         ]
-      }
+      },
+      "builds": [
+        {
+          "ticket": "ST-LN-73",
+          "roundOne": "cce952cbfaac25db78f05a7c84a2cd3da80926f1",
+          "tasks": 2,
+          "roundOneMusts": 2,
+          "signals": {
+            "sensitive": [],
+            "expected": 1,
+            "areas": [
+              "."
+            ],
+            "large": false,
+            "epic": false,
+            "risk": [
+              "parsing",
+              "regression"
+            ],
+            "fires": true,
+            "firesWithoutRisk": false
+          },
+          "fires": true,
+          "firesWithoutRisk": false,
+          "critic": 601
+        },
+        {
+          "ticket": "ST-LN-20",
+          "roundOne": "8885a9760121c2122a394b276ac49192150c4f27",
+          "tasks": 2,
+          "roundOneMusts": 1,
+          "signals": {
+            "sensitive": [],
+            "expected": 2,
+            "areas": [
+              "packages/cli/src",
+              "packages/cli/src/commands"
+            ],
+            "large": false,
+            "epic": false,
+            "risk": [
+              "complex-branching",
+              "data-loss"
+            ],
+            "fires": true,
+            "firesWithoutRisk": false
+          },
+          "fires": true,
+          "firesWithoutRisk": false,
+          "critic": 602
+        },
+        {
+          "ticket": "BUG-LN-4",
+          "roundOne": "34b77ead382e397cd29d9daa63709aca1f8cbdba",
+          "tasks": 4,
+          "roundOneMusts": 1,
+          "signals": {
+            "sensitive": [],
+            "expected": 5,
+            "areas": [
+              ".claude/skills/accord-verify",
+              ".github/workflows",
+              "accord",
+              "packages/core/skills/verify",
+              "packages/core/src/scaffold"
+            ],
+            "large": true,
+            "epic": false,
+            "risk": [
+              "data-loss",
+              "regression"
+            ],
+            "fires": true,
+            "firesWithoutRisk": true
+          },
+          "fires": true,
+          "firesWithoutRisk": true,
+          "critic": 603
+        }
+      ],
+      "buildsNote": "The approach-critic-out and both-critics-out builds were dropped (D-23). The three plan-critic-out tickets (D-09, D-11) are taken from the tickets with a round-1 Must and at most 4 round-1 tasks, no-signal first, then fewest tasks: ST-LN-73 and ST-LN-20 (2 tasks each; no signal fires once the risk marks are left out, which 37 of 39 plans carry) and BUG-LN-4 (4 tasks, tied with BUG-LN-11, which also has 2 sensitive paths; BUG-LN-4 fires on less). The same three are chosen whether `fires` counts the risk marks or not. BUG-LN-11 is the reserve. Each is also a critic-plan sample, so the critic's minutes on its round-1 plan are measured."
     }
   }
 }

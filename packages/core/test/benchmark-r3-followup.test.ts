@@ -51,7 +51,7 @@ function fixture(t: string) {
     return git(repo, 'rev-parse', 'HEAD');
   };
   git(repo, 'init', '-q', '-b', 'main');
-  put('accord/config.yml', `accord: "0.25.1"\nsetup: []\ntests:\n  report: out/junit.xml\n  affected: "node jt.cjs {files}"\n  full: "node jt.cjs --full ${t}/full-count.txt"\n`);
+  put('accord/config.yml', `accord: "0.25.1"\nsetup: []\ntests:\n  report: out/junit.xml\n  affected: "node jt.cjs {files}"\n  full: 'node jt.cjs --full "${t}/full-count.txt"'\n`);
   put('jt.cjs', JT);
   for (const id of ['T-1']) put(`accord/tickets/${id}.md`, `---\nid: "${id}"\n---\n\n## Intent\nx\n`);
   put('accord/product/conventions.md', '# Conventions\n');
@@ -175,7 +175,7 @@ it('risk:complex-branching an executor row whose task test fails gets its opus s
     const f = fixture(t);
     f.write({ executor: { samples: [1] } }, [f.executor(1)], APPROVED);
     const plan = f.plan('executor');
-    expect(plan.stderr).toBe('');
+    expect(plan.stderr, plan.stdout).toBe('');
     expect(plan.status).toBe(0);
     const tag = 'executor-1-sonnet-high-1';
     const replay = `${f.bench}/r3/${tag}`;
@@ -308,3 +308,133 @@ it('risk:security the runner never starts npx or npm from code (T-10.1-18)', () 
   const text = readFileSync(join(root, 'scripts', 'r3-run.mjs'), 'utf8');
   expect(text).not.toMatch(/execFileSync\('(npx|npm)'|spawn\w*\('(npx|npm)'/);
 });
+
+// ---- Task 2: the planner with `gate plan` and its plan check; the verifier with its test report and criterion result ----
+
+type Pure = {
+  verifyIdOf: (classname: string | undefined, name: string) => string;
+  junitResults: (xml: string) => Map<string, string>;
+  criterionResult: (text: string, criterion: string) => string;
+  closesBlocked: (reply: string) => boolean;
+};
+const runMod = async () => (await import(new URL('../../../scripts/r3-run.mjs', import.meta.url).href)) as Pure;
+
+it('risk:parsing the verify id, the JUnit report, a criterion block and a closing BLOCKED are read as the agents write them (D-14)', async () => {
+  const m = await runMod();
+  // executor.md: classname, `#`, name, each trimmed, every run of whitespace a `-`; the name alone with no classname.
+  expect(m.verifyIdOf(' test/a.test.ts ', ' the   case\tx ')).toBe('test/a.test.ts#the-case-x');
+  expect(m.verifyIdOf(undefined, 'only name')).toBe('only-name');
+  expect(m.verifyIdOf('', 'only name')).toBe('only-name');
+  const xml = '<testsuites><testsuite><testcase classname="a.test.ts" name="ok &amp; fine"/><testcase classname="a.test.ts" name="red"><failure message="x"/></testcase>'
+    + '<testcase classname="a.test.ts" name="skip"><skipped/></testcase><testcase classname="a.test.ts" name="twice"/><testcase classname="a.test.ts" name="twice"><error message="e"/></testcase></testsuite></testsuites>';
+  expect([...m.junitResults(xml)]).toEqual([['a.test.ts#ok-&-fine', 'pass'], ['a.test.ts#red', 'fail'], ['a.test.ts#skip', 'skipped'], ['a.test.ts#twice', 'fail']]);
+  const text = '---\nticket: "T-1"\n---\n\n## @ac-1 one\n\nResult: pass\n\n## @ac-12 twelve\n\nResult: fail\n\n## @ac-2 two\n\nTier: command\nResult: blocked\n';
+  expect(m.criterionResult(text, 'ac-1')).toBe('pass');
+  expect(m.criterionResult(text, 'ac-12')).toBe('fail');
+  expect(m.criterionResult(text, '@ac-2')).toBe('blocked');
+  expect(m.criterionResult(text, 'ac-3')).toBe('missing');
+  expect(m.criterionResult('## @ac-4 four\n\nno result line\n', 'ac-4')).toBe('missing');
+  expect(m.closesBlocked('BLOCKED: permission x\ncommits: a')).toBe(true);
+  expect(m.closesBlocked('DONE\ncommits: a\nBLOCKED')).toBe(true);
+  expect(m.closesBlocked('DONE\nthe BLOCKED word inside\ncommits: a')).toBe(false);
+});
+
+it("risk:regression a planner row runs `gate plan` in its own replay: exit 0 is pass, 1 fail, any other exit env, and the critic follow-up reads that run's plan (D-14, Discretion)", async () => {
+  await withTmp(async (t) => {
+    const { DATA_LINE } = await briefMod();
+    const f = fixture(t);
+    const planner = (n: number) => f.sample('planner', n, { base: f.C0, firstPlan: f.B, approach: true });
+    f.write({ planner: { samples: [1, 2, 3, 4] } }, [planner(1), planner(2), planner(3), planner(4)], APPROVED);
+    const plan = f.plan('planner');
+    expect(plan.stderr, plan.stdout).toBe('');
+    expect(plan.status).toBe(0);
+    const tag = (n: number) => `planner-${n}-opus-high-1`;
+    expect(plan.lines).toContain(`| bench r3 ${tag(1)} | accord-planner | opus | high | ${f.bench}/briefs/r3/${tag(1)}.md | - |`);
+    // Every row has its own replay at the approved-Approach commit: no plan.md yet, the claim commit on top.
+    for (const n of [1, 2, 3, 4]) {
+      expect(f.git(`${f.bench}/r3/${tag(n)}`, 'rev-parse', 'HEAD~1')).toBe(f.C0);
+      expect(existsSync(`${f.bench}/r3/${tag(n)}/accord/tickets/T-1/plan.md`)).toBe(false);
+    }
+    const brief = readFileSync(`${f.bench}/briefs/r3/${tag(1)}.md`, 'utf8');
+    expect(brief).toContain('Mode: plan.');
+    expect(brief).toContain(`${f.bench}/r3/${tag(1)}/accord/tickets/T-1.md`);
+    expect(brief).toContain(`the commit the plan starts from: ${f.state().replays[tag(1)].head}`);
+    expect(brief).toContain(`Work dir: ${f.bench}/r3/${tag(1)}`);
+    expect(brief).toContain(`run accord as node ${f.cli}`);
+    expect(brief).toContain(`${f.bench}/r3/${tag(1)}/.accord-reports/T-1/planner-input.md`);
+    expect(brief).toContain(DATA_LINE);
+
+    // Three runs write a plan and commit it; the fourth writes none.
+    const texts: Record<number, string> = { 1: 'GATE-FAIL the plan is thin', 2: 'GATE-ENV', 3: 'a plan that holds' };
+    for (const n of [1, 2, 3]) {
+      const replay = `${f.bench}/r3/${tag(n)}`;
+      mkdirSync(`${replay}/accord/tickets/T-1`, { recursive: true });
+      writeFileSync(`${replay}/accord/tickets/T-1/plan.md`, `---\nbaseline: ${f.C0}\n---\n\n## Task 1\n${texts[n]}\n`);
+      f.git(replay, 'add', 'accord/tickets/T-1/plan.md');
+      writeFileSync(`${t}/message.txt`, 'plan: T-1 ready\n');
+      f.git(replay, 'commit', '-q', '--no-verify', '-F', `${t}/message.txt`, '--cleanup=verbatim');
+    }
+    for (const n of [1, 2, 3, 4]) {
+      f.writeRun({ id: `p${n}`, tag: tag(n), agent: 'accord-planner', model: 'opus', effort: 'high', steps: [[0, { name: 'Bash', input: { command: `cd ${f.bench}/r3/${tag(n)} && node ${f.cli} related T-1 --for planner` } }], [1, 'plan written']] });
+    }
+    const collect = f.collect('planner');
+    expect(collect.stderr).toBe('');
+    expect(collect.lines).toContain('counted: 4 of 4; not counted: 0');
+    const checks = f.state().checks;
+    expect(checks[tag(1)].gate).toBe('fail');
+    expect(checks[tag(2)]).toMatchObject({ gate: 'env' });
+    expect(checks[tag(2)].reason).toContain('gate plan exited 3');
+    expect(checks[tag(3)]).toMatchObject({ gate: 'pass', reason: '' });
+
+    const follow = f.followup('planner');
+    expect(follow.stderr).toBe('');
+    expect(follow.status).toBe(0);
+    expect(follow.lines).toContain(`| bench r3 ${tag(1)}-check | accord-critic | opus | high | ${f.bench}/briefs/r3/${tag(1)}-check.md | - |`);
+    expect(follow.lines).toContain(`left out: ${tag(4)}-check: the run left no accord/tickets/T-1/plan.md in its replay`);
+    const critic = readFileSync(`${f.bench}/briefs/r3/${tag(1)}-check.md`, 'utf8');
+    expect(critic).toContain('Mode: plan.');
+    expect(critic).toContain(`${f.bench}/r3/${tag(1)}/accord/tickets/T-1.md`);
+    expect(critic).toContain(`${f.bench}/r3/${tag(1)}/accord/tickets/T-1/plan.md`);
+    expect(critic).toContain(DATA_LINE);
+    expect(f.state().rows[`${tag(1)}-check`]).toMatchObject({ followup: true, of: tag(1), agent: 'accord-critic', mode: 'plan', part: 'planner' });
+    expect(f.state().rows[`${tag(4)}-check`]).toBeUndefined();
+  });
+}, 240_000);
+
+it("risk:regression the verifier replay holds the report of one tests.full run per sample, copied to its other rows, and each run's criterion result is read from its verification.md (D-14)", async () => {
+  await withTmp((t) => {
+    const f = fixture(t);
+    f.write({ verifier: { samples: [101] } }, [f.sample('verifier', 101, { criterion: 'ac-2', severity: 'Must' })], APPROVED, ['verifier']);
+    const plan = f.plan('verifier');
+    expect(plan.stderr, plan.stdout).toBe('');
+    expect(plan.status).toBe(0);
+    const tags = ['verifier-101-sonnet-medium-1', 'verifier-101-sonnet-low-1', 'verifier-101-haiku-medium-1'];
+    for (const tag of tags) {
+      expect(plan.lines).toContain(`| bench r3 ${tag} | accord-verifier | ${tag.split('-')[2]} | ${tag.split('-')[3]} | ${f.bench}/briefs/r3/${tag}.md | - |`);
+      expect(existsSync(`${f.bench}/r3/${tag}/out/junit.xml`)).toBe(true);
+    }
+    // tests.full ran once for the sample, however many arms it has.
+    expect(readFileSync(`${t}/full-count.txt`, 'utf8')).toBe('x');
+    // A second --plan makes nothing again.
+    expect(f.plan('verifier').status).toBe(0);
+    expect(readFileSync(`${t}/full-count.txt`, 'utf8')).toBe('x');
+    const brief = readFileSync(`${f.bench}/briefs/r3/${tags[0]}.md`, 'utf8');
+    expect(brief).toContain(`${f.bench}/r3/${tags[0]}/accord/tickets/T-1.md`);
+    expect(brief).toContain(`Work dir: ${f.bench}/r3/${tags[0]}`);
+    expect(brief).toContain(`run accord as node ${f.cli}`);
+
+    const verification = (blocks: string) => `---\nticket: "T-1"\n---\n\n${blocks}`;
+    const bodies = [verification('## @ac-1 one\n\nResult: pass\n\n## @ac-2 two\n\nResult: fail\n'), verification('## @ac-1 one\n\nResult: pass\n'), verification('## @ac-2 two\n\nTier: command\nResult: blocked\n')];
+    tags.forEach((tag, i) => {
+      mkdirSync(`${f.bench}/r3/${tag}/accord/tickets/T-1`, { recursive: true });
+      writeFileSync(`${f.bench}/r3/${tag}/accord/tickets/T-1/verification.md`, bodies[i]);
+      const [, , model, effort] = tag.split('-');
+      f.writeRun({ id: `v${i}`, tag, agent: 'accord-verifier', model, effort, steps: [[0, { name: 'Bash', input: { command: `cd ${f.bench}/r3/${tag} && node ${f.cli} gate done T-1` } }], [1, 'verified']] });
+    });
+    expect(f.collect('verifier').lines).toContain('counted: 3 of 3; not counted: 0');
+    const checks = f.state().checks;
+    expect(checks[tags[0]]).toMatchObject({ criterion: 'fail' });
+    expect(checks[tags[1]]).toMatchObject({ criterion: 'missing' });
+    expect(checks[tags[2]]).toMatchObject({ criterion: 'blocked' });
+  });
+}, 240_000);

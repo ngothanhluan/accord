@@ -1,22 +1,28 @@
 // Runner of round r3 (Phase 10.1): `node scripts/benchmark.mjs --round r3 ...`. Exit codes: 0 done, 1 a check failed (printed), 2 usage or environment (stderr).
 // `--estimate [--size B]` is the dry run: it reads scripts/benchmark-rounds.json and packages/core/dist and nothing else.
-// `--plan | --collect | --pending --part <part>` dispatch the parts whose agent only reads (scout, critic-approach, critic-plan, reviewer, final-reviewer, judge).
+// `--plan | --collect | --pending --part <part>` dispatch every part: the ones whose agent only reads (scout, critic-approach, critic-plan, reviewer, final-reviewer, judge) share one replay per sample,
+// the writers (planner, executor, verifier) get one replay per row and, at `--collect`, the deterministic check D-14 reads (the executor's task tests, `accord gate plan`, the verifier's criterion,
+// the scout's check and score). `--step-up --part executor|scout` prints the conditional arms' rows (D-15, D-20) for the samples whose collected check says the arm below failed;
+// `--followup --part planner|executor` prints one check row per counted run.
 // accord calls no model: `--plan` prints the dispatch table, the session dispatches the rows, `--collect` reads the transcripts back, `--pending` lists what still has to run.
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { checkR3, estimateR3, estimateText, r3Rows } from './r3-round.mjs';
-import { describe, dispatchTable, matchNamed } from './round.mjs';
+import { parse as parseYaml } from 'yaml';
+import { checkR3, estimateR3, estimateText, r3Rows, stepUpRows } from './r3-round.mjs';
+import { SCOUT_MEASURES, describe, dispatchTable, exitState, matchNamed, scoreScout } from './round.mjs';
 import { leakCheck, prepareReplay, removeReplay } from './r3-replay.mjs';
 import { contaminated } from './r3-score.mjs';
-import { READ_ONLY_PARTS, briefFor, itemText } from './r3-briefs.mjs';
+import { ALL_PARTS, WRITER_PARTS, briefFor, followupBrief, itemText } from './r3-briefs.mjs';
 
 const USAGE = 'usage: node scripts/benchmark.mjs --round r3 --estimate [--size A|B]\n'
   + '       node scripts/benchmark.mjs --round r3 --plan --part <part> [--cli <absolute path of a built cli.js>]\n'
   + '       node scripts/benchmark.mjs --round r3 --collect --part <part>\n'
   + '       node scripts/benchmark.mjs --round r3 --pending --part <part>\n'
-  + `       <part> is one of ${READ_ONLY_PARTS.join(', ')}\n`;
+  + '       node scripts/benchmark.mjs --round r3 --step-up --part executor|scout [--cli <absolute path of a built cli.js>]\n'
+  + '       node scripts/benchmark.mjs --round r3 --followup --part planner|executor [--cli <absolute path of a built cli.js>]\n'
+  + `       <part> is one of ${ALL_PARTS.join(', ')}\n`;
 
 const NAME = 'r3';
 const HEX40 = /^[0-9a-f]{40}$/;
@@ -30,7 +36,7 @@ class Problem extends Error {}
 export const isLoaded = (wallMs, activeMs) => wallMs - activeMs > 2 * 60000 && wallMs > 1.5 * activeMs;
 
 // ---- state: <bench>/round-r3.json -----------------------------------------------------------------------------------------
-const emptyState = () => ({ rows: {}, replays: {}, runs: {}, leftOut: {} });
+const emptyState = () => ({ rows: {}, replays: {}, runs: {}, checks: {}, leftOut: {} });
 function readState(file) {
   if (!fs.existsSync(file)) return emptyState();
   try { return { ...emptyState(), ...JSON.parse(fs.readFileSync(file, 'utf8')) }; } catch (e) { throw new Problem(`${slashed(file)} does not parse: ${e.message}; restore it or remove it`, { cause: e }); }
@@ -93,9 +99,66 @@ function changedLines(replay, base) {
 }
 const FINAL_SPLIT = 1500; // review.md step 7: over about 1500 changed lines the final review is dispatched with lens integration
 
-// ---- --plan ---------------------------------------------------------------------------------------------------------------
-const needsHistory = (part) => part === 'reviewer' || part === 'final-reviewer';
+// ---- shared by every mode: the sample list, the CLI, a replay, a brief's inputs --------------------------------------------
+const isWriter = (part) => WRITER_PARTS.includes(part);
+// The parts whose agent runs the repository's tests or builds it: their replay runs the `setup:` commands of its own config.
+const needsSetup = (part) => part === 'reviewer' || part === 'final-reviewer' || part === 'executor' || part === 'verifier';
+const armKey = (a) => `${a.model} ${a.effort}`;
+const msgOf = (e) => (e instanceof Problem ? e.message : String(e?.message ?? e).split('\n').slice(0, 3).join(' '));
+// The commits of the record that hold the answer: a writer run that names one in a command is contaminated (the replay holds none of them).
+const laterOf = (sample) => [sample.done, sample.firstPlan, sample.fix].filter((x) => HEX40.test(x ?? '') && x !== sample.base);
 
+function loadSamples(repo) {
+  const listFile = path.join(repo, 'scripts', 'benchmark-samples-r3.json');
+  if (!fs.existsSync(listFile)) throw new Problem('scripts/benchmark-samples-r3.json is missing');
+  try { return JSON.parse(fs.readFileSync(listFile, 'utf8')).samples ?? []; } catch (e) { throw new Problem(`scripts/benchmark-samples-r3.json does not parse: ${e.message}`, { cause: e }); }
+}
+function cliPath(cliArg) {
+  const cli = cliArg ?? fileURLToPath(new URL('../packages/cli/dist/cli.js', import.meta.url));
+  if (!fs.existsSync(cli)) throw new Problem(`${slashed(cli)} is missing; run npm run build first`);
+  return cli;
+}
+const configOf = (dir) => { try { return parseYaml(fs.readFileSync(path.join(dir, 'accord', 'config.yml'), 'utf8')) ?? {}; } catch { return {}; } };
+
+// A replay's spec is checked before anything is made: outside the main checkout, a 40-hex base, a mode.
+function checkSpec(sample, dir, main) {
+  const inside = path.relative(path.resolve(main), path.resolve(dir));
+  if (inside === '' || (!inside.startsWith('..') && !path.isAbsolute(inside))) throw new Problem(`replay ${dir} would sit inside ${main}`);
+  if (!HEX40.test(sample.base ?? '')) throw new Problem(`base ${JSON.stringify(sample.base)} is not 40 hex characters`);
+  if (!['snapshot', 'history'].includes(sample.mode)) throw new Problem(`mode ${JSON.stringify(sample.mode)} is not snapshot or history`);
+}
+
+// The replay of `key` (made, or the one the state already holds) and whether it was already there. A replay that holds a known text is removed and refused.
+function makeReplay({ sample, key, dir, extra = [], setup, main, cli, state, stateFile, meta = {} }) {
+  let rec = state.replays[key];
+  if (rec && !fs.existsSync(rec.dir)) { delete state.replays[key]; rec = undefined; }
+  if (rec) return { rec, reused: true };
+  if (fs.existsSync(dir)) throw new Problem(`${dir} exists and the state holds no record of it; remove it with removeReplay or choose another bench root`);
+  const remove = [...new Set([...(sample.remove ?? []), ...extra])];
+  const made = prepareReplay(main, { dir, ticket: sample.ticket, base: sample.base, mode: sample.mode, remove, apply: sample.apply ?? [], cli, setup, sync: false });
+  const found = leakCheck(made.dir, (sample.known ?? []).map((k) => String(k.text ?? '').slice(0, 60)).filter((t) => t !== ''));
+  if (found.length) {
+    removeReplay(made.dir);
+    throw new Problem(`the replay holds the known text: ${found.map((t) => JSON.stringify(t)).join('; ')}`);
+  }
+  rec = { dir: made.dir, base: made.base, head: made.head, mode: made.mode, preparedAt: new Date().toISOString(), ...meta };
+  state.replays[key] = rec;
+  saveState(stateFile, state);
+  return { rec, reused: false };
+}
+
+// The input file `accord related <id> --for <whom> --out <whom>-input.md` writes for the agent, as the skill's dispatch gives it; a command that fails leaves it out of the brief, and the state says why.
+function relatedInput({ rec, cli, replay, id, whom, state, stateFile }) {
+  if (rec.inputs === undefined) {
+    const r = cliRun(cli, replay, ['related', id, '--for', whom, '--out', `${whom}-input.md`]);
+    const file = r.ok ? /^file:\s*(.+)$/m.exec(r.out)?.[1]?.trim() : undefined;
+    rec.inputs = file ? { related: slashed(path.resolve(replay, file)) } : { related: null, why: r.ok ? 'no file: line printed' : r.why };
+    saveState(stateFile, state);
+  }
+  return rec.inputs.related ?? undefined;
+}
+
+// ---- --plan ---------------------------------------------------------------------------------------------------------------
 async function planPart({ repo, def, part, cliArg, deps }) {
   const approved = def.approved;
   if (approved === undefined || approved === null || typeof approved !== 'object') throw new Problem('the r3 entry has no approved: the owner approves the estimate and the sample list at plan 08 before any run is planned');
@@ -103,56 +166,69 @@ async function planPart({ repo, def, part, cliArg, deps }) {
   process.stdout.write(`bench root: ${bench}\n`);
   const p = def.parts[part];
   if (!p) throw new Problem(`part ${part} is not in the r3 entry`);
-  const cli = cliArg ?? fileURLToPath(new URL('../packages/cli/dist/cli.js', import.meta.url));
-  if (!fs.existsSync(cli)) throw new Problem(`${slashed(cli)} is missing; run npm run build first`);
+  const cli = cliPath(cliArg);
   const numbers = part === 'reviewer' && approved.size === 'B' && Array.isArray(p.samplesB) ? p.samplesB : p.samples;
   if (!Array.isArray(numbers) || !numbers.length) throw new Problem(`part ${part} lists no samples`);
-  const listFile = path.join(repo, 'scripts', 'benchmark-samples-r3.json');
-  if (!fs.existsSync(listFile)) throw new Problem('scripts/benchmark-samples-r3.json is missing');
-  let list;
-  try { list = JSON.parse(fs.readFileSync(listFile, 'utf8')).samples ?? []; } catch (e) { throw new Problem(`scripts/benchmark-samples-r3.json does not parse: ${e.message}`, { cause: e }); }
+  const list = loadSamples(repo);
 
   const stateFile = `${bench}/round-r3.json`;
   const state = readState(stateFile);
   state.leftOut[part] = {};
-  const leave = (n, why) => { state.leftOut[part][n] = why; process.stdout.write(`left out: ${part} ${n}: ${why}\n`); };
-  const side = new Map();
+  const leave = (n, why) => {
+    state.leftOut[part][n] = state.leftOut[part][n] ? `${state.leftOut[part][n]}; ${why}` : why;
+    process.stdout.write(`left out: ${part} ${n}: ${why}\n`);
+  };
+  const writer = isWriter(part);
+  const side = new Map(); // a reader part: by sample number; a writer part: by row tag (each row has its own replay)
   const kept = [];
+  const rows = [];
   for (const n of [...numbers].sort((a, b) => a - b)) {
     const sample = list.find((s) => s.part === part && s.n === n);
     if (!sample) { leave(n, `no sample ${n} of part ${part}`); continue; }
+    if (writer) {
+      let any = false;
+      for (const r of r3Rows(def, part, [{ n, ticket: sample.ticket }])) {
+        try {
+          const own = prepareWriter({ sample, part, row: r, main, bench, cli, state, stateFile });
+          side.set(r.tag, own);
+          rows.push({ ...r, replay: own.replay, cli, later: laterOf(sample) });
+          any = true;
+        } catch (e) { leave(n, `${r.tag}: ${msgOf(e)}`); }
+      }
+      if (any) kept.push(sample);
+      continue;
+    }
     try {
       side.set(n, prepareSample({ sample, part, main, bench, cli, state, stateFile }));
       kept.push(sample);
-    } catch (e) {
-      leave(n, e instanceof Problem ? e.message : String(e?.message ?? e).split('\n').slice(0, 3).join(' '));
-    }
+    } catch (e) { leave(n, msgOf(e)); }
   }
   if (!kept.length) { saveState(stateFile, state); throw new Problem('no sample left'); }
 
-  // The rows: one per sample and arm (r3Rows), and under V2-03 one more of the default arm under lens both for each intent sample marked v203.
-  const dflt = p.arms.find((a) => a.default === true);
-  const base = r3Rows(def, part, kept.map((s) => ({ n: s.n, ticket: s.ticket })));
-  const rows = [];
-  for (const r of base) {
-    const sample = kept.find((s) => s.n === r.n);
-    const own = side.get(r.n);
-    const lens = part === 'reviewer' ? sample.lens : part === 'final-reviewer' ? own.finalLens : undefined;
-    rows.push({ ...r, ...(lens ? { lens } : {}), replay: own.replay });
-    if (part === 'reviewer' && approved.v203 === true && sample.v203 === true && r.model === dflt.model && r.effort === dflt.effort) {
-      rows.push({ ...r, tag: `${r.tag}-both`, lens: 'both', v203: true, replay: own.replay });
+  // A reader part: one row per sample and arm (r3Rows), and under V2-03 one more of the default arm under lens both for each intent sample marked v203.
+  if (!writer) {
+    const dflt = p.arms.find((a) => a.default === true);
+    const base = r3Rows(def, part, kept.map((s) => ({ n: s.n, ticket: s.ticket })));
+    for (const r of base) {
+      const sample = kept.find((s) => s.n === r.n);
+      const own = side.get(r.n);
+      const lens = part === 'reviewer' ? sample.lens : part === 'final-reviewer' ? own.finalLens : undefined;
+      rows.push({ ...r, ...(lens ? { lens } : {}), replay: own.replay });
+      if (part === 'reviewer' && approved.v203 === true && sample.v203 === true && r.model === dflt.model && r.effort === dflt.effort) {
+        rows.push({ ...r, tag: `${r.tag}-both`, lens: 'both', v203: true, replay: own.replay });
+      }
     }
   }
   fs.mkdirSync(`${bench}/briefs/r3`, { recursive: true });
   for (const r of rows) {
     const sample = kept.find((s) => s.n === r.n);
-    const own = side.get(r.n);
-    const text = briefFor(part, sample, { replay: own.replay, lens: r.lens, inputPath: own.inputPath, packagePath: own.packagePath, itemPath: own.itemPath, ledgerPath: own.ledgerPath, conventionsPath: own.conventionsPath });
+    const own = side.get(writer ? r.tag : r.n);
     r.prompt = `${bench}/briefs/r3/${r.tag}.md`;
-    fs.writeFileSync(r.prompt, text);
+    fs.writeFileSync(r.prompt, briefFor(part, sample, { ...own, lens: r.lens, cli }));
     r.prepared = own.prepared;
   }
-  for (const [tag, r] of Object.entries(state.rows)) if (r.part === part) delete state.rows[tag];
+  // The conditional rows and the follow-up checks of the part stay: they were made from collected runs, and --step-up and --followup make them again.
+  for (const [tag, r] of Object.entries(state.rows)) if (r.part === part && !r.stepUp && !r.followup) delete state.rows[tag];
   for (const r of rows) state.rows[r.tag] = r;
   saveState(stateFile, state);
   process.stdout.write(dispatchTable(rows, NAME));
@@ -160,35 +236,16 @@ async function planPart({ repo, def, part, cliArg, deps }) {
   return 0;
 }
 
-// One sample: its replay (made, or the one the state already holds), the leak check, and the files its brief names outside the replay.
+// One sample of a reader part: its replay (made, or the one the state already holds), the leak check, and the files its brief names outside the replay.
 // Returns what the brief and the rows need; throws a Problem with the reason when the sample is left out.
 function prepareSample({ sample, part, main, bench, cli, state, stateFile }) {
   const id = sample.ticket;
   const key = `${part}-${sample.n}`;
   const dir = `${bench}/r3/${key}`;
-  const inside = path.relative(path.resolve(main), path.resolve(dir));
-  if (inside === '' || (!inside.startsWith('..') && !path.isAbsolute(inside))) throw new Problem(`replay ${dir} would sit inside ${main}`);
-  if (!HEX40.test(sample.base ?? '')) throw new Problem(`base ${JSON.stringify(sample.base)} is not 40 hex characters`);
-  if (!['snapshot', 'history'].includes(sample.mode)) throw new Problem(`mode ${JSON.stringify(sample.mode)} is not snapshot or history`);
-
-  let rec = state.replays[key];
-  if (rec && !fs.existsSync(rec.dir)) { delete state.replays[key]; rec = undefined; }
-  const reused = rec !== undefined;
-  if (!reused) {
-    if (fs.existsSync(dir)) throw new Problem(`${dir} exists and the state holds no record of it; remove it with removeReplay or choose another bench root`);
-    // The part's own removals: an approach critic never holds the plan, a plan critic never holds its own record.
-    const extra = part === 'critic-approach' ? [`accord/tickets/${id}/plan.md`, `accord/tickets/${id}/plan-review.md`] : part === 'critic-plan' ? [`accord/tickets/${id}/plan-review.md`] : [];
-    const remove = [...new Set([...(sample.remove ?? []), ...extra])];
-    const made = prepareReplay(main, { dir, ticket: id, base: sample.base, mode: sample.mode, remove, apply: sample.apply ?? [], cli, setup: needsHistory(part), sync: false });
-    const found = leakCheck(made.dir, (sample.known ?? []).map((k) => String(k.text ?? '').slice(0, 60)).filter((t) => t !== ''));
-    if (found.length) {
-      removeReplay(made.dir);
-      throw new Problem(`the replay holds the known text: ${found.map((t) => JSON.stringify(t)).join('; ')}`);
-    }
-    rec = { dir: made.dir, base: made.base, head: made.head, mode: made.mode, preparedAt: new Date().toISOString() };
-    state.replays[key] = rec;
-    saveState(stateFile, state);
-  }
+  checkSpec(sample, dir, main);
+  // The part's own removals: an approach critic never holds the plan, a plan critic never holds its own record.
+  const extra = part === 'critic-approach' ? [`accord/tickets/${id}/plan.md`, `accord/tickets/${id}/plan-review.md`] : part === 'critic-plan' ? [`accord/tickets/${id}/plan-review.md`] : [];
+  const { rec, reused } = makeReplay({ sample, key, dir, extra, setup: needsSetup(part), main, cli, state, stateFile });
   const replay = rec.dir;
   const own = { replay, prepared: Date.parse(rec.preparedAt) };
   const ledger = path.join(replay, 'accord', 'tickets', id, 'ledger.md');
@@ -196,15 +253,8 @@ function prepareSample({ sample, part, main, bench, cli, state, stateFile }) {
 
   const filesDir = `${bench}/files/r3/${key}`;
   if (part === 'scout' || part === 'critic-approach' || part === 'critic-plan') {
-    // The input file `accord related` writes for the agent, as the skill's dispatch gives it; a command that fails leaves it out of the brief, and the state says why.
-    const forWhom = part === 'scout' ? 'scout' : 'critic';
-    if (rec.inputs === undefined) {
-      const r = cliRun(cli, replay, ['related', id, '--for', forWhom, '--out', `${forWhom}-input.md`]);
-      const file = r.ok ? /^file:\s*(.+)$/m.exec(r.out)?.[1]?.trim() : undefined;
-      rec.inputs = file ? { related: slashed(path.resolve(replay, file)) } : { related: null, why: r.ok ? 'no file: line printed' : r.why };
-      saveState(stateFile, state);
-    }
-    if (rec.inputs.related) own.inputPath = rec.inputs.related;
+    const inputPath = relatedInput({ rec, cli, replay, id, whom: part === 'scout' ? 'scout' : 'critic', state, stateFile });
+    if (inputPath) own.inputPath = inputPath;
   } else if (part === 'reviewer' || part === 'final-reviewer') {
     const start = buildStart(replay, sample);
     if (!start) throw new Problem('no build start found: the sample has no start, its plan no baseline and its history no plan-ready commit');
@@ -227,6 +277,156 @@ function prepareSample({ sample, part, main, bench, cli, state, stateFile }) {
   return own;
 }
 
+// One row of a writer part: its own history replay under `<bench>/r3/<tag>`, at the sample's base with the claim commit on top, and what its brief holds besides the replay.
+// The executor's brief is the output of `accord brief <id> <n>` in the replay, taken once and kept in the state; the verifier's replay holds the report of one run of the replay's `tests.full`.
+function prepareWriter({ sample, part, row, main, bench, cli, state, stateFile }) {
+  const id = sample.ticket;
+  const key = row.tag;
+  const dir = `${bench}/r3/${key}`;
+  checkSpec(sample, dir, main);
+  const { rec } = makeReplay({ sample, key, dir, setup: needsSetup(part), main, cli, state, stateFile, meta: { part, n: sample.n } });
+  const replay = rec.dir;
+  const own = { replay, prepared: Date.parse(rec.preparedAt), head: rec.head };
+  if (part === 'executor') {
+    if (rec.brief === undefined) {
+      if (!Number.isInteger(sample.task) || sample.task < 1) throw new Problem(`the sample has no task number (${JSON.stringify(sample.task)})`);
+      const r = cliRun(cli, replay, ['brief', id, String(sample.task)]);
+      if (!r.ok) throw new Problem(`brief ${id} ${sample.task} failed: ${r.why}`);
+      rec.brief = r.out;
+      saveState(stateFile, state);
+    }
+    own.briefText = rec.brief;
+  } else if (part === 'planner') {
+    const inputPath = relatedInput({ rec, cli, replay, id, whom: 'planner', state, stateFile });
+    if (inputPath) own.inputPath = inputPath;
+    const direction = path.join(replay, 'accord', 'tickets', id, 'direction.md');
+    if (fs.existsSync(direction)) own.directionPath = slashed(direction);
+  } else if (part === 'verifier') {
+    leaveReport({ rec, replay, sample, state, stateFile });
+  }
+  return own;
+}
+
+// A verifier's original ran after the verify stage's tests.full and read the report it wrote (benchmark.mjs verifierReport): the replay's own tests.full runs once per sample,
+// and the report it left is copied into the sample's other rows. A red suite leaves a report too, so its exit is not read here.
+function leaveReport({ rec, replay, sample, state, stateFile }) {
+  const tests = configOf(replay).tests ?? {};
+  if (typeof tests.report !== 'string' || typeof tests.full !== 'string') throw new Problem("the replay's config has no tests.full and tests.report, which the verifier needs");
+  const file = path.join(replay, tests.report);
+  if (!fs.existsSync(file)) {
+    const first = Object.values(state.replays).find((x) => x !== rec && x.part === 'verifier' && x.n === sample.n && typeof x.report === 'string' && fs.existsSync(x.report));
+    if (first) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.copyFileSync(first.report, file); }
+    else { try { execSync(tests.full, { cwd: replay, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 }); } catch { /* the original saw a red suite's report too */ } }
+  }
+  if (!fs.existsSync(file)) throw new Problem(`tests.full left no report at ${slashed(file)}`);
+  rec.report = slashed(file);
+  saveState(stateFile, state);
+}
+
+// ---- the deterministic checks of a writer run (D-14) ----------------------------------------------------------------------
+const XML = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
+const unxml = (s) => s.replace(/&(lt|gt|amp|quot|apos);/g, (_, k) => XML[k]);
+
+// The id accord builds from a JUnit testcase (executor.md): the classname, then `#`, then the name, each trimmed with every run of whitespace turned into `-`; the name alone when the classname is missing or empty.
+export function verifyIdOf(classname, name) {
+  const part = (s) => String(s).trim().replace(/\s+/g, '-');
+  return classname === undefined || classname === '' ? part(name ?? '') : `${part(classname)}#${part(name ?? '')}`;
+}
+
+// `pass | fail | skipped` of each testcase of a JUnit report, by verify id; a failure or an error beats a skip, a skip beats a pass when an id repeats.
+export function junitResults(xml) {
+  const out = new Map();
+  const order = { pass: 0, skipped: 1, fail: 2 };
+  for (const m of String(xml).matchAll(/<testcase\b([^>]*?)(?:\/>|>([\s\S]*?)<\/testcase>)/g)) {
+    const attrs = Object.fromEntries([...m[1].matchAll(/([\w:-]+)="([^"]*)"/g)].map((a) => [a[1], unxml(a[2])]));
+    const body = m[2] ?? '';
+    const status = /<(failure|error)\b/.test(body) ? 'fail' : /<skipped\b/.test(body) ? 'skipped' : 'pass';
+    const id = verifyIdOf(attrs.classname, attrs.name);
+    if (!out.has(id) || order[status] > order[out.get(id)]) out.set(id, status);
+  }
+  return out;
+}
+
+// The result of one criterion in a verification.md: the `Result:` line of its `## @ac-n` block, or `missing`.
+export function criterionResult(text, criterion) {
+  const id = String(criterion ?? '').replace(/^@/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (id === '') return 'missing';
+  const block = String(text ?? '').split(/^(?=## @ac-\d+)/m).find((b) => new RegExp(`^## @${id}(?![\\w-])`).test(b));
+  const m = block === undefined ? null : /^\s*Result:\s*(pass|fail|blocked)\b/im.exec(block);
+  return m ? m[1].toLowerCase() : 'missing';
+}
+
+// An executor's report closes BLOCKED when its first or its last line says so.
+export function closesBlocked(reply) {
+  const lines = String(reply ?? '').split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== '');
+  return [lines[0], lines[lines.length - 1]].some((l) => l !== undefined && /^\**BLOCKED\b/.test(l));
+}
+
+// The replay's own `tests.affected` over the files its verify ids name, then the JUnit report id by id. An exit other than 0 or 1 is the environment (exitState), never a failed run.
+function taskTests(replay, sample) {
+  const ids = Array.isArray(sample.verify) ? sample.verify : [];
+  if (!ids.length) return { tests: 'env', reason: 'the sample lists no verify ids' };
+  const tests = configOf(replay).tests ?? {};
+  if (typeof tests.affected !== 'string' || !tests.affected.includes('{files}')) return { tests: 'env', reason: "the replay's accord/config.yml has no tests.affected with {files}" };
+  if (typeof tests.report !== 'string') return { tests: 'env', reason: "the replay's accord/config.yml has no tests.report" };
+  const report = path.join(replay, tests.report);
+  fs.rmSync(report, { force: true }); // a leftover report is not this run's
+  const files = [...new Set(ids.map((id) => id.split('#')[0]))];
+  const command = tests.affected.replace('{files}', () => files.map((f) => `"${f}"`).join(' '));
+  let err = null;
+  try { execSync(command, { cwd: replay, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 }); } catch (e) { err = e; }
+  const state = exitState(err, 'tests.affected');
+  if (state.env) return { tests: 'env', reason: state.env };
+  let results = null;
+  try { results = junitResults(fs.readFileSync(report, 'utf8')); } catch { /* no report */ }
+  if (!results) return state.ok ? { tests: 'env', reason: `tests.affected exited 0 and left no report at ${slashed(report)}` } : { tests: 'fail', reason: `tests.affected exited 1 and left no report at ${slashed(report)}` };
+  const bad = ids.filter((id) => results.get(id) !== 'pass');
+  return bad.length ? { tests: 'fail', reason: `not passing in the report: ${bad.join('; ')}` } : { tests: 'pass', reason: '' };
+}
+
+// The scout's score on its replay's files: `accord scout check` and the three measures. scoreScoutRun of benchmark.mjs asks HEAD to be the sample's base, which no replay is (its HEAD is the claim commit), so the
+// facts are read from the replay directly and scoreScout, which scoreScoutRun calls, scores them.
+function scoutScore(replay, { reply, ticket, truth }, core) {
+  const tracked = gitIn(replay, ['ls-files', '-z']).split('\0').filter(Boolean);
+  const read = (paths) => paths.map((p) => { try { return fs.readFileSync(path.join(replay, ...p.split('/')), 'utf8'); } catch { return undefined; } });
+  return scoreScout(reply, { tracked, read, ticket: ticket && tracked.includes(`accord/tickets/${ticket}.md`) ? ticket : undefined, truth }, core);
+}
+
+const coreUrl = () => pathToFileURL(fileURLToPath(new URL('../packages/core/dist/index.js', import.meta.url))).href;
+
+// The check of one counted run of a writer part, or of the scout part.
+async function checkOf({ part, row, rec, sample, state, main, deps }) {
+  const replay = row.replay;
+  if (part === 'executor') {
+    const claim = state.replays[row.tag]?.head;
+    let committed = false;
+    try { committed = Number(gitIn(replay, ['rev-list', '--count', `${claim}..HEAD`]).trim()) > 0; } catch { /* no claim commit to count from */ }
+    const t = taskTests(replay, sample);
+    return { tests: t.tests, finished: committed && !closesBlocked(rec.reply), reason: t.reason };
+  }
+  if (part === 'planner') {
+    const s = exitState(cliStatus(row.cli, replay, ['gate', 'plan', row.ticket]), 'accord gate plan');
+    return { gate: s.ok === true ? 'pass' : s.ok === false ? 'fail' : 'env', reason: s.env ?? '' };
+  }
+  if (part === 'verifier') {
+    let text = '';
+    try { text = fs.readFileSync(path.join(replay, 'accord', 'tickets', row.ticket, 'verification.md'), 'utf8'); } catch { /* the run wrote none */ }
+    return { criterion: criterionResult(text, sample.criterion), reason: '' };
+  }
+  // scout
+  if (typeof deps.truthOf !== 'function') throw new Problem('the runner was given no truthOf');
+  const truth = deps.truthOf(main, sample.ticket, sample.base);
+  if (!truth?.length) return { scout: null, reason: `sample ${row.n} has no true file list` };
+  const core = await import(coreUrl());
+  const measures = scoutScore(replay, { reply: rec.reply ?? '', ticket: sample.ticket, truth }, core);
+  return { scout: { check: measures.check, measures }, reason: '' };
+}
+
+// The error of a CLI run, or null: what exitState reads.
+function cliStatus(cli, cwd, args) {
+  try { execFileSync(process.execPath, [cli, ...args], { cwd, ...GIT }); return null; } catch (e) { return e; }
+}
+
 // ---- --collect ------------------------------------------------------------------------------------------------------------
 // The record kept of one run: its reply, usage, first and last timestamp, active time, turns, and every read, edit, search and command.
 function recordOf(run, row, bench) {
@@ -234,15 +434,17 @@ function recordOf(run, row, bench) {
   const paths = (list) => (list ?? []).map((x) => ({ path: x.path }));
   const reads = paths(run.reads), edits = paths(run.edits), searches = paths(run.searches);
   const commands = (run.commands ?? []).map((c) => ({ command: c.command, ts: c.ts }));
+  // A writer runs accord as `node <cli>`: the folder of that CLI is the one place outside its replay it may name. A follow-up row has its own files folder.
+  const allowed = [`${bench}/files/r3/${row.filesKey ?? `${row.part}-${row.n}`}`, `${bench}/briefs/r3`, ...(row.cli ? [path.dirname(slashed(row.cli))] : [])];
   return {
     id: run.id, start: run.start, end: run.end, ms: run.ms, wall, loaded: isLoaded(wall, run.ms), usage: run.usage, reply: run.lastText, turns: run.turns.length,
     reads, edits, searches, commands,
-    contaminated: contaminated({ reads, edits, searches, commands }, { root: row.replay, allowed: [`${bench}/files/r3/${row.part}-${row.n}`, `${bench}/briefs/r3`], later: [] }),
+    contaminated: contaminated({ reads, edits, searches, commands }, { root: row.replay, allowed, later: row.later ?? [] }),
   };
 }
 const clean = (rec) => rec !== undefined && !rec.loaded && rec.contaminated.length === 0;
 
-function collectPart({ repo, part, deps }) {
+async function collectPart({ repo, part, deps }) {
   const { main, bench } = deps.mainBench(repo);
   process.stdout.write(`bench root: ${bench}\n`);
   const stateFile = `${bench}/round-r3.json`;
@@ -290,6 +492,18 @@ function collectPart({ repo, part, deps }) {
   }
   const reasons = match.notCounted.filter((x) => !/^no run described/.test(x.reason));
   for (const x of reasons) lines.push(`  ${x.tag}: ${x.reason}`);
+
+  // D-14: each counted run of a writer part, and of the scout, gets its deterministic check once (again when a later run replaces it).
+  if (isWriter(part) || part === 'scout') {
+    let list;
+    for (const row of all) {
+      const rec = state.runs[row.tag];
+      if (row.followup || !clean(rec) || state.checks[row.tag]?.runId === rec.id) continue;
+      list ??= loadSamples(repo);
+      const sample = list.find((s) => s.part === part && s.n === row.n);
+      state.checks[row.tag] = { runId: rec.id, ...(sample ? await checkOf({ part, row, rec, sample, state, main, deps }) : { reason: `no sample ${row.n} in the sample list` }) };
+    }
+  }
   saveState(stateFile, state);
   const counted = all.filter((r) => clean(state.runs[r.tag])).length;
   if (lines.length) process.stdout.write(lines.join('\n') + '\n');
@@ -318,7 +532,150 @@ function pendingPart({ repo, part, deps }) {
   return 0;
 }
 
+// ---- --step-up: the arms that run only where the arm below failed (D-15, D-20) --------------------------------------------
+const EPS = 1e-9;
+const worse = (got, ref, higher) => (higher ? got < ref - EPS : got > ref + EPS);
+
+// Did the collected run of `row` fail? { failed, why } | { env } | { wait }. The executor fails when its task tests did not pass or it did not finish (D-15); the scout fails when its reply fails
+// `accord scout check` or scores below the default arm's run on any measure of scoreScoutRun (D-20). The environment is not a failed run: a check that could not run earns no row.
+function judgeStepUp(part, row, dfltRow, state) {
+  const chk = state.checks[row.tag];
+  if (!clean(state.runs[row.tag]) || !chk) return { wait: `the ${armKey(row)} run is not collected` };
+  if (part === 'executor') {
+    if (chk.finished === false) return { failed: true, why: 'it did not finish' };
+    if (chk.tests === 'fail') return { failed: true, why: 'its task tests failed' };
+    if (chk.tests !== 'pass') return { env: `the task tests could not run (${chk.reason})` };
+    return { failed: false };
+  }
+  if (!chk.scout) return { wait: `the ${armKey(row)} run is not scored (${chk.reason || 'no score'})` };
+  const d = dfltRow ? state.checks[dfltRow.tag] : undefined;
+  if (!dfltRow || !clean(state.runs[dfltRow.tag]) || !d?.scout) return { wait: `the default ${dfltRow ? armKey(dfltRow) : ''} run is not collected and scored` };
+  if (chk.scout.check === 0) return { failed: true, why: 'its reply fails accord scout check' };
+  for (const m of SCOUT_MEASURES) {
+    const got = chk.scout.measures[m.key], ref = d.scout.measures[m.key];
+    if (worse(got, ref, m.higher)) return { failed: true, why: `${m.label}: ${got} against ${ref} for the default ${armKey(dfltRow)}` };
+  }
+  return { failed: false };
+}
+
+async function stepUpPart({ repo, def, part, cliArg, deps }) {
+  const p = def.parts[part];
+  if (!p) throw new Problem(`part ${part} is not in the r3 entry`);
+  const whens = p.arms.filter((a) => a.when !== undefined);
+  if (!whens.length) throw new Problem(`part ${part} has no arm with a when`);
+  const { main, bench } = deps.mainBench(repo);
+  process.stdout.write(`bench root: ${bench}\n`);
+  const stateFile = `${bench}/round-r3.json`;
+  const state = readState(stateFile);
+  const base = Object.values(state.rows).filter((r) => r.part === part && !r.followup && !r.stepUp);
+  if (!base.length) throw new Problem(`run --round r3 --plan --part ${part} first`);
+  const cli = cliPath(cliArg);
+  const list = loadSamples(repo);
+  const dflt = p.arms.find((a) => a.default === true);
+  const lines = [];
+  let judged = 0;
+  const samples = [...new Map(base.map((r) => [r.n, { n: r.n, ticket: r.ticket }])).values()];
+  for (const arm of whens) {
+    const target = p.arms.find((a) => armKey(a) === arm.when);
+    const failed = new Map();
+    for (const r of base.filter((x) => x.model === target.model && x.effort === target.effort).sort((a, b) => a.n - b.n)) {
+      const v = judgeStepUp(part, r, base.find((x) => x.n === r.n && x.k === r.k && x.model === dflt.model && x.effort === dflt.effort), state);
+      if (v.wait) { lines.push(`waiting: ${part} ${r.n}: ${v.wait}`); continue; }
+      judged += 1;
+      if (v.env) lines.push(`env: ${part} ${r.n}: ${v.env}; no step-up row for it`);
+      else if (v.failed) failed.set(r.n, { tag: r.tag, why: v.why });
+    }
+    for (const r of stepUpRows(def, part, samples, [...failed.keys()]).filter((x) => armKey(x) === armKey(arm))) {
+      if (state.rows[r.tag]) continue;
+      const sample = list.find((s) => s.part === part && s.n === r.n);
+      const why = failed.get(r.n);
+      try {
+        if (!sample) throw new Problem(`no sample ${r.n} of part ${part}`);
+        const own = isWriter(part) ? prepareWriter({ sample, part, row: r, main, bench, cli, state, stateFile }) : prepareSample({ sample, part, main, bench, cli, state, stateFile });
+        const note = part === 'executor'
+          ? `the replay is cut at the task start ${state.replays[r.tag].base}, the same as ${why.tag}, not at the failed attempt's commits (${why.why})`
+          : `run because ${why.tag}: ${why.why}`;
+        fs.mkdirSync(`${bench}/briefs/r3`, { recursive: true });
+        const prompt = `${bench}/briefs/r3/${r.tag}.md`;
+        fs.writeFileSync(prompt, briefFor(part, sample, { ...own, cli }));
+        state.rows[r.tag] = { ...r, replay: own.replay, prompt, prepared: own.prepared, stepUp: true, when: arm.when, of: why.tag, note, ...(isWriter(part) ? { cli, later: laterOf(sample) } : {}) };
+        saveState(stateFile, state);
+      } catch (e) { lines.push(`left out: ${r.tag}: ${msgOf(e)}`); }
+    }
+  }
+  if (judged === 0 && !Object.values(state.rows).some((r) => r.part === part && r.stepUp)) {
+    if (lines.length) process.stdout.write(lines.join('\n') + '\n');
+    throw new Problem(`no step-up row exists before the default arm's runs are collected: run --collect --part ${part} first`);
+  }
+  if (lines.length) process.stdout.write(lines.join('\n') + '\n');
+  const own = Object.values(state.rows).filter((r) => r.part === part && r.stepUp);
+  const open = own.filter((r) => !clean(state.runs[r.tag]));
+  if (!own.length) { process.stdout.write('no step-up row: no sample failed\n'); return 0; }
+  if (!open.length) { process.stdout.write('no step-up row left to dispatch: every one has its run\n'); return 0; }
+  process.stdout.write(dispatchTable(open, NAME));
+  for (const r of open) process.stdout.write(`note: ${r.tag}: ${r.note}\n`);
+  process.stdout.write("Dispatch every row: description, subagent_type, model and effort as shown, and the prompt file's text as the prompt.\n");
+  return 0;
+}
+
+// ---- --followup: one check row per counted run (Discretion: quality not worse) --------------------------------------------
+// The planner's plan gets an accord-critic in plan mode and the executor's build an accord-reviewer under lens both; a row is tagged `<tag>-check`, takes the part's `followup` model and effort,
+// and is a row of the part for --collect and --pending. The package of a build is written from the run's own replay, from its task start to its head.
+async function followupPart({ repo, def, part, cliArg, deps }) {
+  const p = def.parts[part];
+  const f = p?.followup;
+  if (!f) throw new Problem(`part ${part} has no followup in the r3 entry`);
+  const { bench } = deps.mainBench(repo);
+  process.stdout.write(`bench root: ${bench}\n`);
+  const stateFile = `${bench}/round-r3.json`;
+  const state = readState(stateFile);
+  const parents = Object.values(state.rows).filter((r) => r.part === part && !r.followup);
+  if (!parents.length) throw new Problem(`run --round r3 --plan --part ${part} first`);
+  const counted = parents.filter((r) => clean(state.runs[r.tag])).sort((a, b) => a.n - b.n || (a.tag < b.tag ? -1 : 1));
+  if (!counted.length) throw new Problem(`no run of ${part} is collected and counted: run --collect --part ${part} first`);
+  const cli = cliPath(cliArg);
+  fs.mkdirSync(`${bench}/briefs/r3`, { recursive: true });
+  for (const r of counted) {
+    const tag = `${r.tag}-check`;
+    const old = state.rows[tag];
+    if (old && clean(state.runs[tag])) continue;
+    const ctx = { replay: r.replay };
+    const ledger = path.join(r.replay, 'accord', 'tickets', r.ticket, 'ledger.md');
+    if (fs.existsSync(ledger)) ctx.ledgerPath = slashed(ledger);
+    try {
+      if (part === 'planner') {
+        if (!fs.existsSync(path.join(r.replay, 'accord', 'tickets', r.ticket, 'plan.md'))) throw new Problem(`the run left no accord/tickets/${r.ticket}/plan.md in its replay`);
+      } else {
+        const start = state.replays[r.tag]?.base;
+        if (!HEX40.test(start ?? '')) throw new Problem('the state holds no task start for the replay');
+        const built = cliRun(cli, r.replay, ['review-package', r.ticket, '--base', start]);
+        if (!built.ok) throw new Problem(`review-package ${r.ticket} --base ${start} failed: ${built.why}`);
+        ctx.packagePath = `${bench}/files/r3/${tag}/package.md`;
+        fs.mkdirSync(path.dirname(ctx.packagePath), { recursive: true });
+        fs.writeFileSync(ctx.packagePath, built.out);
+        ctx.start = start;
+        ctx.head = gitIn(r.replay, ['rev-parse', 'HEAD']).trim();
+      }
+      const prompt = `${bench}/briefs/r3/${tag}.md`;
+      fs.writeFileSync(prompt, followupBrief(part, r, ctx));
+      state.rows[tag] = {
+        tag, agent: f.agent, part, n: r.n, ticket: r.ticket, model: f.model, effort: f.effort, k: r.k, judge: null, followup: true, of: r.tag, replay: r.replay, filesKey: tag,
+        ...(f.mode ? { mode: f.mode } : {}), ...(f.lens ? { lens: f.lens } : {}), prompt, prepared: old?.prepared ?? Date.now(),
+      };
+      saveState(stateFile, state);
+    } catch (e) { process.stdout.write(`left out: ${tag}: ${msgOf(e)}\n`); }
+  }
+  const open = Object.values(state.rows).filter((r) => r.part === part && r.followup && !clean(state.runs[r.tag]));
+  if (!open.length) { process.stdout.write('no follow-up row left to dispatch\n'); return 0; }
+  process.stdout.write(dispatchTable(open, NAME));
+  process.stdout.write("Dispatch every row: description, subagent_type, model and effort as shown, and the prompt file's text as the prompt.\n");
+  return 0;
+}
+
 // ---- entry ----------------------------------------------------------------------------------------------------------------
+const MODES = ['--plan', '--collect', '--pending', '--step-up', '--followup'];
+const TAKES_CLI = ['--plan', '--step-up', '--followup'];
+
 export async function r3Main(args, { repo, deps }) {
   const err = (m) => { process.stderr.write(m.endsWith('\n') ? m : m + '\n'); return 2; };
   try {
@@ -333,18 +690,23 @@ export async function r3Main(args, { repo, deps }) {
       process.stdout.write(estimateText(estimateR3(def, { size })));
       return 0;
     }
-    if (!['--plan', '--collect', '--pending'].includes(args[0])) return err(USAGE);
+    if (!MODES.includes(args[0])) return err(USAGE);
     let part, cliArg;
     const rest = args.slice(1);
     for (let i = 0; i < rest.length; i += 2) {
       if (rest[i] === '--part' && rest[i + 1] !== undefined && part === undefined) part = rest[i + 1];
-      else if (args[0] === '--plan' && rest[i] === '--cli' && rest[i + 1] !== undefined && cliArg === undefined) cliArg = rest[i + 1];
+      else if (TAKES_CLI.includes(args[0]) && rest[i] === '--cli' && rest[i + 1] !== undefined && cliArg === undefined) cliArg = rest[i + 1];
       else return err(USAGE);
     }
-    if (!READ_ONLY_PARTS.includes(part)) return err(`part ${part ?? '(none)'} is not one of ${READ_ONLY_PARTS.join(', ')}\n${USAGE}`);
+    if (!ALL_PARTS.includes(part)) return err(`part ${part ?? '(none)'} is not one of ${ALL_PARTS.join(', ')}\n${USAGE}`);
     if (cliArg !== undefined && !path.isAbsolute(cliArg)) return err('--cli must be an absolute path');
-    if (args[0] === '--plan') return await planPart({ repo, def: await loadDef(repo), part, cliArg: cliArg === undefined ? undefined : slashed(cliArg), deps });
-    return (args[0] === '--collect' ? collectPart : pendingPart)({ repo, part, deps });
+    if (args[0] === '--step-up' && !['executor', 'scout'].includes(part)) return err(`--step-up takes the part executor or scout, not ${part}\n${USAGE}`);
+    if (args[0] === '--followup' && !['planner', 'executor'].includes(part)) return err(`--followup takes the part planner or executor, not ${part}\n${USAGE}`);
+    const cliOf = cliArg === undefined ? undefined : slashed(cliArg);
+    if (args[0] === '--plan') return await planPart({ repo, def: await loadDef(repo), part, cliArg: cliOf, deps });
+    if (args[0] === '--step-up') return await stepUpPart({ repo, def: await loadDef(repo), part, cliArg: cliOf, deps });
+    if (args[0] === '--followup') return await followupPart({ repo, def: await loadDef(repo), part, cliArg: cliOf, deps });
+    return await (args[0] === '--collect' ? collectPart : pendingPart)({ repo, part, deps });
   } catch (e) {
     if (e instanceof Problem) return err(e.message);
     throw e;

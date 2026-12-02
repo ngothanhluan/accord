@@ -8,8 +8,14 @@ export const workLine = (replay) => `Work only inside ${replay}; read no other f
 const fwd = (p) => String(p).replace(/\\/g, '/');
 const ticketIn = (replay, sample) => `${fwd(replay)}/accord/tickets/${sample.ticket}.md`;
 
-// The parts whose agent only reads: the ones this module briefs.
+// The parts whose agent only reads, then the parts whose agent writes and commits in its own replay (plan 07).
 export const READ_ONLY_PARTS = ['scout', 'critic-approach', 'critic-plan', 'reviewer', 'final-reviewer', 'judge'];
+export const WRITER_PARTS = ['planner', 'executor', 'verifier'];
+export const ALL_PARTS = [...READ_ONLY_PARTS, ...WRITER_PARTS];
+
+// The two lines a writer's brief opens with: the folder it works in, and how it runs accord (the CLI of the checkout under test, never npx or npm).
+const writerLines = (replay, cli) => [`Work dir: ${fwd(replay)}`, `CLI: run accord as node ${need(cli, 'the CLI path')}`];
+const need = (value, what) => { if (!value) throw new Error(`briefFor: needs ${what}`); return fwd(value); };
 
 // The line a reviewer reply would hold for the finding of a judge sample, numbered 1.1 in the reply file (review.md step 4: a finding comes as the reply file and its number).
 // Only what the sample's record gives is written: `failing` and `restsOn` are left out when the record has none (nothing is made up).
@@ -25,17 +31,32 @@ export function itemText(sample) {
 
 /**
  * The brief of one row. `ctx`: { replay, lens, inputPath, packagePath, itemPath, ledgerPath, conventionsPath }; a path left out is a file the
- * replay does not hold. Throws for a part with no brief or a path the part needs and lacks.
+ * replay does not hold. Throws for a part with no brief or a path the part needs and lacks. A writer part (planner, executor, verifier) also gets `cli` (the absolute path of the
+ * built cli.js its replay is run with); the executor's `briefText` is the output of `accord brief <id> <n>` in the replay, the planner's `head` the claim commit and
+ * `directionPath` the direction.md the replay holds.
  */
 export function briefFor(part, sample, ctx) {
-  const { replay, lens, inputPath, packagePath, itemPath, ledgerPath, conventionsPath } = ctx;
-  if (!READ_ONLY_PARTS.includes(part)) throw new Error(`briefFor: no brief for part ${part}`);
+  const { replay, lens, inputPath, packagePath, itemPath, ledgerPath, conventionsPath, cli, briefText, head: claimHead, directionPath } = ctx;
+  if (!ALL_PARTS.includes(part)) throw new Error(`briefFor: no brief for part ${part}`);
   const id = sample.ticket;
   const ticket = ticketIn(replay, sample);
   const need = (value, what) => { if (!value) throw new Error(`briefFor: ${part} needs ${what}`); return fwd(value); };
   const head = [`# ${part}: ${id}`, '', `Repository root: ${fwd(replay)} (a git repository).`, ''];
   let body;
-  if (part === 'scout') {
+  if (part === 'executor') {
+    // build.md step 2: a fresh executor gets the brief `accord brief <id> <n>` writes, whole; accord's own lines (the report file, the test command, the commit rule) stay its last lines.
+    const task = need(String(sample.task ?? ''), 'a task number');
+    return [`# executor: ${id} task ${task}`, '', `Repository root: ${fwd(replay)} (a git repository).`, '', ...writerLines(replay, cli), '',
+      'Your task is the one the accord brief at the end of this file names.', DATA_LINE, workLine(fwd(replay)), '', '## The accord brief', '', need(briefText, 'the accord brief').replace(/\n+$/, ''), ''].join('\n');
+  }
+  if (part === 'planner') {
+    // plan.md step 2: the ticket path, the commit the plan starts from, the mode, direction.md when it exists and the `accord related <id> --for planner` file.
+    body = ['Mode: plan.', '', `- the ticket: ${ticket}`, `- the commit the plan starts from: ${need(claimHead, 'the claim commit')}`, ...(directionPath ? [`- the direction: ${fwd(directionPath)}`] : []),
+      ...(inputPath ? [`- the related tickets, from \`accord related ${id} --for planner\`: ${fwd(inputPath)}`] : []), '', ...writerLines(replay, cli)];
+  } else if (part === 'verifier') {
+    // verify.md: a fresh verifier gets the path of the ticket file and nothing else; the tests.report of the suite run is already in the replay.
+    body = [`- the ticket: ${ticket}`, '', ...writerLines(replay, cli)];
+  } else if (part === 'scout') {
     // shared/scout.md step 5: the path of the ticket and the path `accord related <id> --for scout --out scout-input.md` prints.
     body = [`Report the existing files the approach of ${id} touches.`, '', `- the ticket: ${ticket}`, ...(inputPath ? [`- the related tickets, from \`accord related ${id} --for scout\`: ${fwd(inputPath)}`] : [])];
   } else if (part === 'critic-approach') {
@@ -58,4 +79,28 @@ export function briefFor(part, sample, ctx) {
   // The package and the item file sit beside the replay, not in its git; the one folder this brief opens besides the replay is the file it names.
   const outside = packagePath || itemPath ? [`The only file outside ${fwd(replay)} you may read is the one this brief names above.`] : [];
   return [...head, ...body, '', DATA_LINE, workLine(fwd(replay)), ...outside, ''].join('\n');
+}
+
+/**
+ * The brief of a follow-up check row (Discretion: quality not worse), run after the row `row.of` it measures. `part` is `planner` (an accord-critic in plan mode reads the plan that run wrote in its replay)
+ * or `executor` (an accord-reviewer under lens both reads the package of that run's build). `row`: { ticket }. `ctx`: { replay, ledgerPath, packagePath, start, head } (`start` and `head`
+ * name the range the package was built from). A package sits beside the replay, not in its git, so the brief names it as the one file outside the replay it may read.
+ */
+export function followupBrief(part, row, ctx) {
+  const { replay, ledgerPath, packagePath, start, head } = ctx;
+  const id = row.ticket;
+  const ticket = ticketIn(replay, row);
+  const tail = [DATA_LINE, workLine(fwd(replay))];
+  const need = (value, what) => { if (!value) throw new Error(`followupBrief: ${part} needs ${what}`); return fwd(value); };
+  const top = (title) => [`# ${title}: ${id}`, '', `Repository root: ${fwd(replay)} (a git repository).`, ''];
+  if (part === 'planner') {
+    return [...top('planner follow-up: the plan check'), 'Mode: plan. No lens: you are the plan checker.', '', `- the ticket: ${ticket}`, `- the plan: ${fwd(replay)}/accord/tickets/${id}/plan.md`,
+      ...(ledgerPath ? [`- the ledger: ${fwd(ledgerPath)}`] : []), '', ...tail, ''].join('\n');
+  }
+  if (part === 'executor') {
+    return [...top('executor follow-up: the review of the build'), 'Lens: both.', '', `- the ticket: ${ticket}`,
+      `- the review package, built from the task start ${need(start, 'a start commit')} to the run's head ${need(head, 'a head commit')}: ${need(packagePath, 'a package path')}`,
+      ...(ledgerPath ? [`- the ledger: ${fwd(ledgerPath)}`] : []), '', ...tail, `The only file outside ${fwd(replay)} you may read is the one this brief names above.`, ''].join('\n');
+  }
+  throw new Error(`followupBrief: no follow-up for part ${part}`);
 }

@@ -1407,7 +1407,7 @@ export function main(args) {
   if (args[0] === '--round' && args[1] === 'r3') {
     // r3-run.mjs is imported by this file, so it gets the readers it needs from here rather than importing them back.
     const transcriptDirs = (mainCheckout) => (fs.existsSync(projectsRoot) ? defaultDirs(mainCheckout) : []);
-    return r3Main(args.slice(2), { repo: process.cwd(), deps: { readSessions, mainBench, transcriptDirs } });
+    return r3Main(args.slice(2), { repo: process.cwd(), deps: { readSessions, mainBench, transcriptDirs, truthOf } });
   }
   if (args[0] === '--round' && args[1] === '1' && !['--samples', '--plan'].includes(args[2])) {
     const judge = args[2] === '--judge';

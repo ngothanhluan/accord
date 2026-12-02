@@ -501,3 +501,57 @@ it('risk:regression a ## Files bullet that is not a path is not read as one, and
     cleanup(repo);
   }
 }, 120_000);
+
+// PR #459 review: an absent claim holds with nothing searched only when every folder of its row is a folder on disk that git tracks no file under (the
+// `.agents/` case); a wrong folder, a glob, a missing path, a folder in another letter case or another repository's folder keeps the old failure.
+it('risk:security an absent claim about a wrong, missing, globbed, miscased or other-repository folder still fails; only a folder on disk git tracks nothing under holds', async () => {
+  const repo = makeEmptyRepo();
+  try {
+    writeFiles(repo, { 'accord/config.yml': CONFIG, 'src/auth/a.ts': 'callX();\n' });
+    commitMsg(repo, 'fixture');
+    writeFiles(repo, { '.agents/skills/x/SKILL.md': 'callX();\n' });
+    const head = '## Files\n- src/auth/a.ts\n\n## Absent\n| Claim | Pattern | Folders | Allowed hits |\n|---|---|---|---|\n';
+    for (const folder of ['`src/auht/`', '`packages/*/src/`', '`src/missing.ts`', '`src/AUTH/`', '`web:src/`', '`.cursor/`', '`.agents/`, `src/auht/`']) {
+      writeFileSync(join(repo, 'report.md'), head + '| no callX | `callX` | ' + folder + ' | none |\n');
+      const wrong = await run(['scout', 'check', 'report.md'], repo);
+      expect(wrong.code, folder + '\n' + wrong.out).toBe(1);
+      expect(wrong.out, folder).toContain('its folders cover no tracked file');
+      expect(wrong.out, folder).not.toContain('note:');
+    }
+    writeFileSync(join(repo, 'report.md'), head + '| no callX | `callX` | `.agents/` | none |\n');
+    const held = await run(['scout', 'check', 'report.md'], repo);
+    expect(held.code, held.out).toBe(0);
+    expect(held.out).toContain('git tracks no file under .agents/, so the claim holds with nothing searched');
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+// PR #459 review: a bullet that opens with a label keeps the paths written after it, and a lone extensionless word is still read as a path.
+it('risk:regression a label bullet still checks the paths after the label, and a lone word or a miscased name of a tracked file still fails', async () => {
+  const repo = makeEmptyRepo();
+  try {
+    writeFiles(repo, { 'accord/config.yml': CONFIG, 'src/a.ts': 'export const a = 1;\n', 'Makefile': 'all:\n', 'README.md': '# r\n', 'Dockerfile': 'FROM x\n' });
+    commitMsg(repo, 'fixture');
+    for (const bullet of ['- Tests: `packages/cli/test/missing.test.ts`', '- Updated `src/zz.ts`', '- `Tests`: `src/zz.ts`']) {
+      writeFileSync(join(repo, 'report.md'), '## Files\n- src/a.ts\n' + bullet + '\n');
+      const wrong = await run(['scout', 'check', 'report.md'], repo);
+      expect(wrong.code, bullet + '\n' + wrong.out).toBe(1);
+      expect(wrong.out, bullet).toMatch(/fail: ## Files lists (packages\/cli\/test\/missing\.test\.ts|src\/zz\.ts), which git does not track/);
+    }
+    writeFileSync(join(repo, 'report.md'), '## Files\n- Updated `src/a.ts` and its test\n- Tests:\n');
+    const right = await run(['scout', 'check', 'report.md'], repo);
+    expect(right.code, right.out).toBe(0);
+    expect(right.out).toContain('expected files: 1 (src/a.ts)');
+
+    for (const bullet of ['- Dockerfle', '- Makefle', '- README', '- makefile', '- makefile — the build']) {
+      writeFileSync(join(repo, 'report.md'), '## Files\n- src/a.ts\n' + bullet + '\n');
+      const lone = await run(['scout', 'check', 'report.md'], repo);
+      expect(lone.code, bullet + '\n' + lone.out).toBe(1);
+      expect(lone.out, bullet).toContain('which git does not track');
+      expect(lone.out, bullet).not.toContain('note:');
+    }
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);

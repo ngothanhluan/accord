@@ -99,7 +99,49 @@ it('risk:regression worktree sync on slice 1 merges main once its tasks are done
   // the default merge strategy: one merge commit, the slice's own history kept
   expect(gitRun(box.wt, 'rev-list', '--parents', '-n', '1', 'HEAD').trim().split(' ')).toHaveLength(3);
   expect(gitRun(box.wt, 'status', '--porcelain')).toBe('');
+  // the merge sync made is no hand-made change: the slice stays at verify
+  expect(stageFile((await run(['anchor', 'ST-9'], box.wt)).out)).toBe('verify.md');
 }, 120_000);
+
+it('risk:regression a hand-made commit after slice 1\'s last review round sends it back to review, as for an unsliced ticket: sync refused, anchor names review.md (#454 review)', async () => {
+  const box = sandbox({ review: 'verdict: converged\n' });
+  writeFiles(box.wt, { 'src/a.ts': 'a2\n' });
+  commitMsg(box.wt, 'unreviewed change');
+  expect(stageFile((await run(['anchor', 'ST-9'], box.wt)).out)).toBe('review.md');
+  pushMain(box, 'next.txt');
+  const before = head(box.wt);
+  const r = await run(['worktree', 'sync', 'ST-9'], box.wt);
+  expect([r.code, r.out, r.err]).toEqual([2, '', REFUSAL('slice 1 of ST-9', 'review')]);
+  expect(head(box.wt)).toBe(before);
+}, 120_000);
+
+it('risk:regression a plan with a slice in another repository keeps the whole ticket\'s routing: the anchor names build.md for slice 1 and sync refuses at build (#454 review)', async () => {
+  const plan = PLAN.replace('## Slice 3: Docs\ntasks: 4', '## Slice 3: Docs\nrepo: web\ntasks: 4');
+  expect(plan).not.toBe(PLAN);
+  const box = sandbox({ plan, review: 'verdict: converged\n' });
+  expect(stageFile((await run(['anchor', 'ST-9'], box.wt)).out)).toBe('build.md');
+  pushMain(box, 'next.txt');
+  const r = await run(['worktree', 'sync', 'ST-9'], box.wt);
+  expect([r.code, r.out, r.err]).toEqual([2, '', REFUSAL('ST-9', 'build')]);
+}, 120_000);
+
+it('risk:data-loss under git.merge rebase, a slice 2 a teammate pushed after the last fetch stops the sync of slice 1 before anything is rewritten (#454 review)', async () => {
+  const box = sandbox({ review: 'verdict: converged\n', git: '  merge: rebase' });
+  gitRun(box.wt, 'push', '-q', 'origin', 't/ST-9');
+  const remote = gitRun(box.main, 'remote', 'get-url', 'origin').trim();
+  const mate = realpathSync.native(mkdtempSync(join(tmpdir(), 'accord-ss-mate-')));
+  boxes.push(mate);
+  gitRun(mate, 'clone', '-q', remote, '.');
+  gitRun(mate, 'push', '-q', 'origin', 'refs/remotes/origin/t/ST-9:refs/heads/slice/ST-9/2');
+  pushMain(box, 'next.txt');
+  const before = head(box.wt);
+  const r = await run(['worktree', 'sync', 'ST-9'], box.wt);
+  expect(r.code).toBe(2);
+  expect(r.err).toContain('slice/ST-9/2');
+  expect(r.err).toContain('nothing was merged');
+  expect(head(box.wt)).toBe(before);
+  expect(existsSync(join(box.wt, 'next.txt'))).toBe(false);
+}, 180_000);
 
 it('risk:regression sync stays refused on slice 1 while a task of it is open or its review has no verdict, and the anchor names build.md or review.md (#454)', async () => {
   // a converged verdict does not count while a task of the slice is still open

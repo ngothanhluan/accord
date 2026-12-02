@@ -122,6 +122,46 @@ it("risk:regression on the ticket's slice 2 branch brief, brief --fix and the ta
   expect(realpathSync.native(dirOf(fix.out))).toBe(realpathSync.native(b.ticket));
 }, 180_000);
 
+it('risk:data-loss a task of another slice is refused by brief and the task commands on a slice branch and on the claim branch, naming its slice (#455 review)', async () => {
+  const b = await sandbox();
+  const tip = head(b.ticket);
+  for (const argv of [
+    ['brief', 'T-1', '1'],
+    ['worktree', 'task', 'open', 'T-1', '1'],
+    ['worktree', 'task', 'merge', 'T-1', '2'],
+  ]) {
+    const r = await run(argv, b.ticket);
+    expect(r.code, argv.join(' ')).toBe(2);
+    expect(r.out, argv.join(' ')).toBe('');
+    expect(r.err, argv.join(' ')).toContain('slice 1 of T-1');
+    expect(r.err, argv.join(' ')).toContain('accord worktree slice T-1 1');
+  }
+  expect(head(b.ticket)).toBe(tip);
+  expect(existsSync(b.task(1))).toBe(false);
+  // back on the claim branch, slice 1's checkout, a task of slice 2 is refused the same way
+  expect((await run(['worktree', 'slice', 'T-1', '1'], b.ticket)).code).toBe(0);
+  const r = await run(['worktree', 'task', 'open', 'T-1', '3'], b.ticket);
+  expect(r.code).toBe(2);
+  expect(r.err).toContain('slice 2 of T-1');
+  expect(r.err).toContain('accord worktree slice T-1 2');
+  expect(existsSync(b.task(3))).toBe(false);
+  // a task of the slice the branch holds still runs
+  const own = await run(['worktree', 'task', 'open', 'T-1', '1'], b.ticket);
+  expect(own.code, own.err).toBe(0);
+}, 180_000);
+
+it("risk:regression run outside the ticket's checkouts, brief names the worktree of the task's own slice when the claim branch and a slice branch are both checked out (#455 review)", async () => {
+  const b = await sandbox();
+  const claim = `${b.main}-claim`;
+  gitRun(b.main, 'worktree', 'add', '-q', claim, 't/T-1');
+  const late = await run(['brief', 'T-1', '3'], b.main);
+  expect(late.code).toBe(2);
+  expect(late.err).toContain(`run it in ${b.ticket};`);
+  const early = await run(['brief', 'T-1', '1'], b.main);
+  expect(early.code).toBe(2);
+  expect(early.err).toContain(`run it in ${claim};`);
+}, 180_000);
+
 it("risk:security a slice branch of another ticket is still refused by brief, brief --fix and the task worktree commands, naming T-1's checkout (#455)", async () => {
   const b = await sandbox();
   const other = `${b.main}-other`;

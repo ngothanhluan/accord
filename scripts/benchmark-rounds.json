@@ -88,34 +88,439 @@
           "agent": "accord-scout",
           "route": "scout",
           "arms": [
-            { "model": "haiku", "effort": "low", "default": true },
-            { "model": "haiku", "effort": "high" },
-            { "model": "sonnet", "effort": "medium" },
-            { "model": "opus", "effort": "medium", "when": "sonnet medium" }
+            {
+              "model": "haiku",
+              "effort": "low",
+              "default": true
+            },
+            {
+              "model": "haiku",
+              "effort": "high"
+            },
+            {
+              "model": "sonnet",
+              "effort": "medium"
+            },
+            {
+              "model": "opus",
+              "effort": "medium",
+              "when": "sonnet medium"
+            }
           ],
           "size": 8,
           "judged": false,
-          "note": "D-20: the default has no model below it, so the arms go up; opus medium runs only on a sample where sonnet medium failed. Scored by script (scout check, contradicted Absent rows, wiring recall)."
+          "note": "D-20 (replaces D-07's scout sentence): the default has no model below it, so the arms go up; opus medium runs only on a sample where sonnet medium failed. Scored by script: scout check, contradicted Absent rows, wiring recall."
+        },
+        "verifier": {
+          "agent": "accord-verifier",
+          "route": "verifier",
+          "arms": [
+            {
+              "model": "sonnet",
+              "effort": "medium",
+              "default": true
+            },
+            {
+              "model": "sonnet",
+              "effort": "low"
+            },
+            {
+              "model": "haiku",
+              "effort": "medium"
+            }
+          ],
+          "size": 8,
+          "judged": true,
+          "note": "D-07: the model-lower arm is haiku medium, RESEARCH A8, a reading of D-07 that plan 08 puts to the owner."
+        },
+        "reviewer": {
+          "agent": "accord-reviewer",
+          "route": "reviewer",
+          "arms": [
+            {
+              "model": "sonnet",
+              "effort": "high",
+              "default": true
+            },
+            {
+              "model": "sonnet",
+              "effort": "medium"
+            },
+            {
+              "model": "haiku",
+              "effort": "high"
+            },
+            {
+              "model": "sonnet",
+              "effort": "low"
+            }
+          ],
+          "size": 8,
+          "sizeB": 24,
+          "judged": true,
+          "note": "D-18: a fourth arm, sonnet low; size A is 8 samples, size B is 4 or more per lens (24)."
+        },
+        "final-reviewer": {
+          "agent": "accord-final-reviewer",
+          "route": "reviewer.final",
+          "arms": [
+            {
+              "model": "opus",
+              "effort": "high",
+              "default": true
+            },
+            {
+              "model": "opus",
+              "effort": "medium"
+            },
+            {
+              "model": "sonnet",
+              "effort": "high"
+            }
+          ],
+          "size": 8,
+          "judged": true,
+          "note": "D-18 Ruling: the final reviewer keeps D-07's three arms."
+        },
+        "judge": {
+          "agent": "accord-judge",
+          "route": "judge",
+          "arms": [
+            {
+              "model": "sonnet",
+              "effort": "high",
+              "default": true
+            },
+            {
+              "model": "sonnet",
+              "effort": "medium"
+            },
+            {
+              "model": "sonnet",
+              "effort": "low"
+            },
+            {
+              "model": "haiku",
+              "effort": "high"
+            }
+          ],
+          "size": 8,
+          "sizeFalse": 8,
+          "judged": false,
+          "note": "D-17: the judge decides whether a finding holds; sizeFalse is the most false findings labelled from the reviewer's own runs (counted as their own line)."
+        },
+        "critic-approach": {
+          "agent": "accord-critic",
+          "route": "critic",
+          "mode": "approach",
+          "arms": [
+            {
+              "model": "opus",
+              "effort": "high",
+              "default": true
+            },
+            {
+              "model": "opus",
+              "effort": "medium"
+            },
+            {
+              "model": "sonnet",
+              "effort": "high"
+            }
+          ],
+          "size": 8,
+          "judged": true,
+          "note": "D-07: the approach critic reads the ticket with its approved Approach; found or not found is decided by the model judge. D-21: the diff and split modes are not measured."
+        },
+        "critic-plan": {
+          "agent": "accord-critic",
+          "route": "critic",
+          "mode": "plan",
+          "arms": [
+            {
+              "model": "opus",
+              "effort": "high",
+              "default": true
+            },
+            {
+              "model": "opus",
+              "effort": "medium"
+            },
+            {
+              "model": "sonnet",
+              "effort": "high"
+            }
+          ],
+          "size": 8,
+          "judged": true,
+          "note": "D-07: the plan critic reads the tree at the plan commit; found or not found is decided by the model judge. D-21: the diff and split modes are not measured."
+        },
+        "planner": {
+          "agent": "accord-planner",
+          "route": "planner",
+          "arms": [
+            {
+              "model": "opus",
+              "effort": "high",
+              "default": true
+            },
+            {
+              "model": "opus",
+              "effort": "medium"
+            },
+            {
+              "model": "sonnet",
+              "effort": "high"
+            }
+          ],
+          "size": 8,
+          "judged": false,
+          "followup": {
+            "agent": "accord-critic",
+            "model": "opus",
+            "effort": "high",
+            "mode": "plan"
+          },
+          "note": "D-07: quality is gate plan passing and plan-critic Musts no more than the default's; each arm's plan gets one opus-high plan check."
+        },
+        "executor": {
+          "agent": "accord-executor",
+          "route": "executor",
+          "arms": [
+            {
+              "model": "sonnet",
+              "effort": "high",
+              "default": true
+            },
+            {
+              "model": "sonnet",
+              "effort": "medium"
+            },
+            {
+              "model": "haiku",
+              "effort": "high"
+            },
+            {
+              "model": "opus",
+              "effort": "high",
+              "when": "sonnet high"
+            }
+          ],
+          "size": 5,
+          "judged": false,
+          "followup": {
+            "agent": "accord-reviewer",
+            "model": "sonnet",
+            "effort": "high",
+            "lens": "both"
+          },
+          "note": "D-15: opus high runs only on a sample where sonnet high failed, from the task's start commit (D-19 Ruling), outside the D-06 pick. One sonnet-high review of each build."
         }
       },
       "runs": 1,
-      "modelJudge": { "agent": "accord-critic", "model": "opus", "effort": "high", "runs": 3 },
-      "prices": { "haiku": 1, "sonnet": 20, "opus": 40 },
+      "modelJudge": {
+        "agent": "accord-critic",
+        "model": "opus",
+        "effort": "high",
+        "runs": 3
+      },
+      "prices": {
+        "haiku": 1,
+        "sonnet": 20,
+        "opus": 40
+      },
       "pricesAt": "2026-12-02",
       "estimate": {
         "source": "10.1-RESEARCH.md, section Run and usage estimate (D-08)",
         "pricesNote": "The opus factor 40 is RESEARCH A4's unverified figure; plan 08 re-checks it before the owner sees a cost.",
         "medians": {
           "scout": {
-            "haiku low": { "min": 2.8, "wtok": 350000 },
-            "haiku high": { "min": 6.7, "wtok": 800000 },
-            "sonnet medium": { "min": 1.5, "wtok": 288000 },
-            "opus medium": { "min": 1.5, "wtok": 288000 }
+            "haiku low": {
+              "min": 2.8,
+              "wtok": 350000
+            },
+            "haiku high": {
+              "min": 6.7,
+              "wtok": 800000
+            },
+            "sonnet medium": {
+              "min": 1.5,
+              "wtok": 288000
+            },
+            "opus medium": {
+              "min": 1.5,
+              "wtok": 288000
+            }
+          },
+          "verifier": {
+            "sonnet medium": {
+              "min": 1.9,
+              "wtok": 83000
+            },
+            "sonnet low": {
+              "min": 1.9,
+              "wtok": 83000
+            },
+            "haiku medium": {
+              "min": 1.9,
+              "wtok": 83000
+            }
+          },
+          "reviewer": {
+            "sonnet high": {
+              "min": 3.8,
+              "wtok": 141000
+            },
+            "sonnet medium": {
+              "min": 3.8,
+              "wtok": 141000
+            },
+            "haiku high": {
+              "min": 3.8,
+              "wtok": 141000
+            },
+            "sonnet low": {
+              "min": 3.8,
+              "wtok": 141000
+            }
+          },
+          "final-reviewer": {
+            "opus high": {
+              "min": 10.3,
+              "wtok": 367000
+            },
+            "opus medium": {
+              "min": 10.3,
+              "wtok": 367000
+            },
+            "sonnet high": {
+              "min": 10.3,
+              "wtok": 367000
+            }
+          },
+          "judge": {
+            "sonnet high": {
+              "min": 1.3,
+              "wtok": 53000
+            },
+            "sonnet medium": {
+              "min": 1.3,
+              "wtok": 53000
+            },
+            "sonnet low": {
+              "min": 1.3,
+              "wtok": 53000
+            },
+            "haiku high": {
+              "min": 1.3,
+              "wtok": 53000
+            }
+          },
+          "critic-approach": {
+            "opus high": {
+              "min": 4.3,
+              "wtok": 208000
+            },
+            "opus medium": {
+              "min": 4.3,
+              "wtok": 208000
+            },
+            "sonnet high": {
+              "min": 4.3,
+              "wtok": 208000
+            }
+          },
+          "critic-plan": {
+            "opus high": {
+              "min": 4.3,
+              "wtok": 208000
+            },
+            "opus medium": {
+              "min": 4.3,
+              "wtok": 208000
+            },
+            "sonnet high": {
+              "min": 4.3,
+              "wtok": 208000
+            }
+          },
+          "planner": {
+            "opus high": {
+              "min": 3.1,
+              "wtok": 125000
+            },
+            "opus medium": {
+              "min": 3.1,
+              "wtok": 125000
+            },
+            "sonnet high": {
+              "min": 3.1,
+              "wtok": 125000
+            }
+          },
+          "executor": {
+            "sonnet high": {
+              "min": 4,
+              "wtok": 213000
+            },
+            "sonnet medium": {
+              "min": 4,
+              "wtok": 213000
+            },
+            "haiku high": {
+              "min": 4,
+              "wtok": 213000
+            },
+            "opus high": {
+              "min": 4,
+              "wtok": 213000
+            }
           }
+        },
+        "followup": {
+          "planner": {
+            "min": 5.5,
+            "wtok": 263000
+          },
+          "executor": {
+            "min": 4.8,
+            "wtok": 187000
+          }
+        },
+        "modelJudge": {
+          "minutes": 3,
+          "wtok": 96000
+        },
+        "extrasPerResult": {
+          "critic-approach": 0.4,
+          "critic-plan": 0.4,
+          "final-reviewer": 0.4,
+          "reviewer": 1
+        },
+        "precheckShare": {
+          "min": 0.4,
+          "expected": 0.6,
+          "max": 0.8
+        },
+        "builds": {
+          "tickets": 3,
+          "minutesEach": 90
+        },
+        "v203": {
+          "lens": "both",
+          "intentSamples": 2,
+          "intentSamplesB": 4
         },
         "assumed": [
           "scout minutes are the r2 transcript medians (haiku low 2.8, haiku high 6.7, sonnet medium 1.5); opus medium is taken as sonnet medium's",
-          "scout weighted tokens split RESEARCH's block of 11.5 M over 24 runs across the three arms; the split is a guess"
+          "scout weighted tokens split RESEARCH's block of 11.5 M over 24 runs across the three arms; the split is a guess",
+          "every other part's arms share one per-run figure, RESEARCH's block minutes and weighted tokens divided by its runs (A5): no per-arm measurement exists for opus medium, the sonnet and haiku arms, or the judge",
+          "the conditional executor opus high arm reuses the executor figure; the follow-up reviews of its builds (at most 5) are not counted",
+          "a model-judge run is 3 minutes and 96 k weighted tokens, scaled from round 1 (A5)",
+          "expected extra findings per result to label (critics 0.4, final reviewer 0.4, reviewer 1.0) are guesses; RESEARCH puts the labelling at about 150 to 200 runs",
+          "the pre-check settles 40 to 80 percent of model-judge results, expected 60 percent: RESEARCH A9, not measured, and the owner may reject the variant",
+          "the V2-03 intent sample count is 2 at size A (RESEARCH A6: 35 of 147 findings are intent, of 8 samples) and 4 at size B (4 per lens); plan 05 replaces it from the sample list; its results are judged by the model judge, which the line counts",
+          "the plan-critic-out builds are 90 agent minutes each, scaled from round-1 medians (RESEARCH, no-critic variants)"
         ]
       }
     }

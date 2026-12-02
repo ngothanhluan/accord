@@ -163,7 +163,7 @@ it('risk:security a replay has no remote, and the real repository keeps its refs
     const refs = () => f.git(f.repo, 'for-each-ref');
     const config = readFileSync(f.repo + '/.git/config', 'utf8');
     const before = refs();
-    for (const mode of ['snapshot'] as const) {
+    for (const mode of ['snapshot', 'history'] as const) {
       const dir = t + '/replay-' + mode;
       prepareReplay(f.repo, { dir, ticket: 'T-1', base: f.B, mode, claim: { version: '9.9.9' } });
       expect(inReplay(dir, 'remote')).toBe('');
@@ -173,5 +173,87 @@ it('risk:security a replay has no remote, and the real repository keeps its refs
     expect(refs()).toBe(before);
     expect(readFileSync(f.repo + '/.git/config', 'utf8')).toBe(config);
     expect(f.git(f.repo, 'for-each-ref', 'refs/bench-r3/')).toBe('');
+  });
+});
+
+it('risk:security a history replay fetches only the base ancestry: a later commit and its tag are not in it, apply files land in one commit before the claim, and the remove list goes in that commit (10.1-ac-5)', async () => {
+  const { prepareReplay } = await replayMod();
+  await withTmp((t) => {
+    const f = replayFixture(t);
+    const one = t + '/history';
+    const out = prepareReplay(f.repo, { dir: one, ticket: 'T-1', base: f.B, mode: 'history', claim: { version: '9.9.9' } });
+    expect(out.mode).toBe('history');
+    expect(['upload-pack', 'temp-ref']).toContain((out as unknown as { fetch: string }).fetch);
+    // A0, B and the claim commit; no apply commit when there is nothing to apply or remove
+    expect(inReplay(one, 'rev-list', '--all', '--count')).toBe('3');
+    expect(inReplay(one, 'log', '--format=%s').split('\n')).toEqual(['claim: T-1', 'plan: T-1 round 1, 1 Must', 'root']);
+    expect(() => inReplay(one, 'cat-file', '-e', f.D)).toThrow();
+    expect(inReplay(one, 'tag')).toBe('');
+    expect(existsSync(one + '/later.md')).toBe(false);
+    expect(inReplay(one, 'rev-parse', 'HEAD~1')).toBe(f.B);
+    expect(inReplay(one, 'remote')).toBe('');
+    // apply: a file read at a commit of the real repository, then a remove, in one commit before the claim
+    const two = t + '/applied';
+    prepareReplay(f.repo, { dir: two, ticket: 'T-1', base: f.B, mode: 'history', remove: ['accord/tickets/T-1/plan-review.md'], apply: [{ path: 'later.md', from: f.D }], claim: { version: '9.9.9' } });
+    expect(inReplay(two, 'rev-list', '--all', '--count')).toBe('4');
+    expect(inReplay(two, 'log', '--format=%s', '-3').split('\n')).toEqual(['claim: T-1', 'bench r3 apply', 'plan: T-1 round 1, 1 Must']);
+    expect(readFileSync(two + '/later.md', 'utf8')).toBe(LATER + '\n');
+    expect(existsSync(two + '/accord/tickets/T-1/plan-review.md')).toBe(false);
+    expect(inReplay(two, 'show', '--format=', '--name-status', 'HEAD~1').split('\n').sort()).toEqual(['A\tlater.md', 'D\taccord/tickets/T-1/plan-review.md']);
+    expect(() => inReplay(two, 'cat-file', '-e', f.D)).toThrow();
+    // a base that is not a commit of the real repository, and an apply that names none, are refused with nothing left behind
+    expect(() => prepareReplay(f.repo, { dir: t + '/bad1', ticket: 'T-1', base: 'a'.repeat(40), mode: 'history', claim: { version: '9.9.9' } })).toThrow(/not a commit/);
+    expect(() => prepareReplay(f.repo, { dir: t + '/bad2', ticket: 'T-1', base: f.B, mode: 'history', apply: [{ path: 'later.md', from: 'b'.repeat(40) }], claim: { version: '9.9.9' } })).toThrow();
+    expect(existsSync(t + '/bad1')).toBe(false);
+    expect(existsSync(t + '/bad2')).toBe(false);
+  });
+});
+
+it('risk:security leakCheck returns the known texts found in the tree or in any reachable commit, and nothing after a replay cut before them (10.1-ac-5)', async () => {
+  const { prepareReplay, leakCheck } = await replayMod();
+  await withTmp((t) => {
+    const f = replayFixture(t);
+    const claim = { version: '9.9.9' };
+    const make = (name: string, base: string, mode: 'snapshot' | 'history', remove?: string[]) => {
+      const dir = t + '/' + name;
+      prepareReplay(f.repo, { dir, ticket: 'T-1', base, mode, remove, claim });
+      return dir;
+    };
+    const planted = ['accord/tickets/T-1/plan-review.md'];
+    // the tree and the history of a replay at B hold the planted text
+    expect(leakCheck(make('h-b', f.B, 'history'), [ANSWER, 'absent text nobody wrote'])).toEqual([ANSWER]);
+    // removed from the tree, still in the history it keeps
+    expect(leakCheck(make('h-rm', f.B, 'history', planted), [ANSWER])).toEqual([ANSWER]);
+    // a snapshot with the file removed holds it nowhere
+    expect(leakCheck(make('s-rm', f.B, 'snapshot', planted), [ANSWER, LATER])).toEqual([]);
+    // a snapshot that kept the file holds it in the tree
+    expect(leakCheck(make('s-keep', f.B, 'snapshot'), [ANSWER])).toEqual([ANSWER]);
+    // a replay cut before the text was written
+    expect(leakCheck(make('h-a0', f.A0, 'history'), [ANSWER, LATER])).toEqual([]);
+    // a text spanning two lines is looked for as a whole, in the tree and in the history; the order of the input is kept
+    const two = 'Round record: 1\n\n## Round 1';
+    expect(leakCheck(make('h-two', f.B, 'history'), [LATER, two, ANSWER])).toEqual([two, ANSWER]);
+    expect(leakCheck(make('s-two', f.B, 'snapshot', planted), [two])).toEqual([]);
+    // an empty text would match everything: refused
+    expect(() => leakCheck(t + '/h-b', [''])).toThrow(/empty/);
+  });
+});
+
+it('risk:regression setup runs the replay config setup commands and sync runs the named CLI, each in the replay; sync without a CLI is refused before anything is made (10.1-ac-5)', async () => {
+  const { prepareReplay } = await replayMod();
+  await withTmp((t) => {
+    const f = replayFixture(t, 'accord: "0.3.0"\nsetup:\n  - echo ran > setup-ran.txt\n');
+    writeFileSync(f.cli, "const fs = require('node:fs');\nif (process.argv[2] === '--version') console.log('9.9.9');\nif (process.argv[2] === 'skills' && process.argv[3] === 'sync') fs.writeFileSync('synced.txt', process.cwd());\n");
+    const dir = t + '/ready';
+    prepareReplay(f.repo, { dir, ticket: 'T-1', base: f.B, mode: 'history', setup: true, sync: true, cli: f.cli });
+    expect(existsSync(dir + '/setup-ran.txt')).toBe(true);
+    expect(slash(readFileSync(dir + '/synced.txt', 'utf8'))).toBe(slash(dir));
+    expect(() => prepareReplay(f.repo, { dir: t + '/nocli', ticket: 'T-1', base: f.B, mode: 'history', sync: true, claim: { version: '9.9.9' } })).toThrow(/cli/);
+    expect(existsSync(t + '/nocli')).toBe(false);
+    // a failing setup command removes the folder this call made
+    const bad = replayFixture(t + '-bad', 'accord: "0.3.0"\nsetup:\n  - node -e "process.exit(3)"\n');
+    expect(() => prepareReplay(bad.repo, { dir: t + '/failed', ticket: 'T-1', base: bad.B, mode: 'history', setup: true, claim: { version: '9.9.9' } })).toThrow();
+    expect(existsSync(t + '/failed')).toBe(false);
+    rmSync(t + '-bad', { recursive: true, force: true, maxRetries: 5 });
   });
 });

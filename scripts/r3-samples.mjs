@@ -81,6 +81,53 @@ export function epicOf(text) {
   return /^type:\s*["']?epic\b/m.test(front) || /^parent:\s*\S/m.test(front);
 }
 
+// ---- pure: the sample list --------------------------------------------------------------------------------------------
+const SHA40 = /^[0-9a-f]{40}$/;
+const TICKET = /^[A-Z]+(?:-[A-Z]+)?-\d+$/;
+const LENSES = ['intent', 'quality', 'security', 'integration', 'both', 'edge'];
+// The roles that look for a defect (D-04): a sample of one holds a known defect.
+const CHECKING = new Set(['critic-approach', 'critic-plan', 'reviewer', 'final-reviewer', 'verifier', 'judge']);
+const unsafe = (p) => typeof p !== 'string' || !p || /^\/|^[A-Za-z]:|\\|(^|\/)\.\.(\/|$)/.test(p);
+
+/**
+ * The problems of a sample list (`{ round: 'r3', samples }`), one line each, each naming `sample <n> (<part>)`. `parts` are the keys
+ * of the `r3` parts of scripts/benchmark-rounds.json. Pure: the checks that need git are `--check`'s.
+ */
+export function checkSamplesR3(list, { parts }) {
+  const out = [];
+  if (list?.round !== 'r3') out.push('round must be "r3"');
+  if (!Array.isArray(list?.samples)) { out.push('samples must be an array'); return out; }
+  const seen = new Set();
+  list.samples.forEach((s, i) => {
+    const at = `sample ${s?.n ?? `#${i + 1}`} (${s?.part})`;
+    if (!Number.isInteger(s?.n) || s.n < 1) out.push(`${at}: n must be a whole number from 1`);
+    else if (seen.has(s.n)) out.push(`${at}: duplicate n`);
+    else seen.add(s.n);
+    if (!parts.includes(s?.part)) out.push(`${at}: part is not one of ${parts.join(', ')}`);
+    if (!TICKET.test(s?.ticket ?? '')) out.push(`${at}: ticket`);
+    if (!SHA40.test(s?.base ?? '')) out.push(`${at}: base must be 40 hex characters`);
+    if (!['snapshot', 'history'].includes(s?.mode)) out.push(`${at}: mode must be snapshot or history`);
+    for (const key of ['remove', 'apply']) {
+      if (s?.[key] === undefined) continue;
+      if (!Array.isArray(s[key])) { out.push(`${at}: ${key} must be an array`); continue; }
+      for (const e of s[key]) {
+        const p = typeof e === 'string' ? e : e?.path;
+        if (unsafe(p)) out.push(`${at}: ${key} path ${JSON.stringify(p)} is empty, absolute, holds a backslash or holds ..`);
+      }
+    }
+    const known = Array.isArray(s?.known) ? s.known : [];
+    if (CHECKING.has(s?.part) && !known.length) out.push(`${at}: a ${s.part} sample needs a known defect`);
+    for (const k of known) if (typeof k?.text !== 'string' || k.text.length < 10) out.push(`${at}: known text ${JSON.stringify(k?.id ?? '')} is under 10 characters`);
+    if (s?.part === 'reviewer' && !LENSES.includes(s.lens)) out.push(`${at}: lens must be one of ${LENSES.join(', ')}`);
+    if (s?.part === 'verifier' && !(typeof s.criterion === 'string' && s.criterion) && !known.some((k) => typeof k?.criterion === 'string' && k.criterion)) out.push(`${at}: a verifier sample needs a criterion`);
+    if (s?.part === 'executor') {
+      if (!(Number.isInteger(s.task) && s.task >= 1)) out.push(`${at}: an executor sample needs a task`);
+      if (!Array.isArray(s.verify) || !s.verify.length || !s.verify.every((v) => typeof v === 'string' && v)) out.push(`${at}: an executor sample needs at least one verify id`);
+    }
+  });
+  return out;
+}
+
 // ---- pure: records ----------------------------------------------------------------------------------------------------
 // A review place: a path or paths, each with an optional line or line range (`a/b.ts:3`, `a/b.ts:9-12`).
 const PLACE = /^(?=.*[./])[A-Za-z0-9_@./\\-]+(?::\d+(?:-\d+)?)?(?:, [A-Za-z0-9_@./\\-]+(?::\d+(?:-\d+)?)?)*$/;
@@ -475,8 +522,52 @@ export function candidatesFor(cx, part) {
 // ---- runner: modes ----------------------------------------------------------------------------------------------------
 const USAGE = 'usage: node scripts/r3-samples.mjs --signals | --candidates [--part <p>] | --check\n';
 
+const isCommit = (repo, sha) => { try { gitIn(repo, ['cat-file', '-e', `${sha}^{commit}`]); return true; } catch { return false; } };
+// The commits reachable from `base` whose change adds or removes `text` (fixed string); one call per text.
+const pickaxe = (repo, base, text) => gitIn(repo, [...LOG, 'log', '--no-show-signature', '-z', '--format=%h', `-S${text}`, base, '--']).split('\0').filter(Boolean);
+
+/** `--check`: the pure problems of the sample list, then per sample what only git can say about the answer. Exit 0 clean, 1 problems, 2 environment. */
+function checkMain(repo, err) {
+  const load = (file, label) => {
+    if (!fs.existsSync(file)) return { problem: `${label} is missing` };
+    try { return { json: JSON.parse(fs.readFileSync(file, 'utf8')) }; } catch (e) { return { problem: `${label} does not parse: ${e.message}` }; }
+  };
+  const list = load(path.join(repo, 'scripts', 'benchmark-samples-r3.json'), 'scripts/benchmark-samples-r3.json');
+  if (list.problem) return err(list.problem);
+  const rounds = load(path.join(repo, 'scripts', 'benchmark-rounds.json'), 'scripts/benchmark-rounds.json');
+  if (rounds.problem) return err(rounds.problem);
+  const r3 = rounds.json?.rounds?.r3 ?? rounds.json?.r3;
+  if (!r3 || typeof r3.parts !== 'object' || r3.parts === null) return err('no round r3 with parts in scripts/benchmark-rounds.json');
+  const problems = checkSamplesR3(list.json, { parts: Object.keys(r3.parts) });
+  const samples = Array.isArray(list.json?.samples) ? list.json.samples : [];
+  for (const s of samples) {
+    if (!SHA40.test(s?.base ?? '')) continue;
+    const at = `sample ${s.n} (${s.part})`;
+    if (!isCommit(repo, s.base)) { problems.push(`${at}: base ${s.base} is not a commit`); continue; }
+    const removed = new Set((Array.isArray(s.remove) ? s.remove : []).map((e) => (typeof e === 'string' ? e : e?.path)).filter((p) => typeof p === 'string'));
+    for (const k of Array.isArray(s.known) ? s.known : []) {
+      if (typeof k?.text !== 'string' || k.text.length < 10) continue;
+      const needle = k.text.slice(0, 60);
+      if (s.mode === 'history') {
+        const hits = pickaxe(repo, s.base, needle);
+        if (hits.length) problems.push(`${at}: known text ${JSON.stringify(k.id ?? '')} is in a commit reachable from the base (${hits.slice(0, 3).join(', ')}), so an arm could read the answer in history`);
+      } else if (s.mode === 'snapshot') {
+        const left = grepAt(repo, s.base, needle).filter((f) => !removed.has(f));
+        if (left.length) problems.push(`${at}: known text ${JSON.stringify(k.id ?? '')} is still in the tree after remove (${left.slice(0, 5).join(', ')})`);
+      }
+    }
+  }
+  if (problems.length) {
+    process.stdout.write(problems.join('\n') + '\n');
+    return 1;
+  }
+  process.stdout.write(`checked ${samples.length} samples, no problem\n`);
+  return 0;
+}
+
 export async function main(args, { repo }) {
   const err = (m) => { process.stderr.write(m.endsWith('\n') ? m : m + '\n'); return 2; };
+  if (args[0] === '--check' && args.length === 1) return checkMain(repo, err);
   if (args[0] === '--signals' && args.length === 1) {
     let table;
     try { table = signalTable(repo); } catch (e) { return err(`not a git repository with a commit: ${String(e.stderr ?? e.message).trim()}`); }

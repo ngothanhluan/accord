@@ -151,7 +151,7 @@ function pickOf(rows) {
   const pick = pickArm(arms);
   const others = rows.filter((a) => !a.isDefault && !a.conditional && a.counted > 0);
   if (pick.stays && others.length && others.every((a) => a.holds === null)) {
-    return { ...pick, why: `the default stays: no other arm has at least 4 samples in common with it (${others.map((a) => `${a.key}: ${a.common.length}`).join('; ')}), so none can be shown to hold quality` };
+    return { ...pick, why: `the default stays: no other arm has at least ${MIN_SAMPLES} samples in common with it (${others.map((a) => `${a.key}: ${a.common.length}`).join('; ')}), so none can be shown to hold quality` };
   }
   return pick;
 }
@@ -396,12 +396,13 @@ function judgeSection(def, records, ctx) {
 
 // ---- D-18: the reviewer by lens and by kind of ticket, and V2-03 ---------------------------------------------------------------------------------
 const LENS_ORDER = ['intent', 'quality', 'security', 'integration', 'both', 'edge', 'ui'];
-const MIN_SAMPLES = 4;
+// The least number of common samples holdsQuality asks for, read from its own answer for an empty comparison so the report never restates it.
+const MIN_SAMPLES = Number(/at least (\d+)/.exec(holdsQuality('scout', [], []).why[0])?.[1]);
 const lowest = (def, rows) => [...rows].sort((a, b) => (def.prices?.[a.model] ?? 0) - (def.prices?.[b.model] ?? 0) || EFFORTS.indexOf(a.effort) - EFFORTS.indexOf(b.effort))[0];
 
 function lensSection(def, records) {
   const out = ['### Split by lens (D-18)', '',
-    'A lens is read `by record` when the review record names it and `by text` when it was assigned from the finding\'s text (D-18 Ruling). The lowest arm that holds quality is named only where the lens has at least 4 samples in common.', '',
+    `A lens is read \`by record\` when the review record names it and \`by text\` when it was assigned from the finding's text (D-18 Ruling). The lowest arm that holds quality is named only where the lens has at least ${MIN_SAMPLES} samples in common.`, '',
     '| lens | samples | by record | by text | lowest arm that holds quality |', '| --- | ---: | ---: | ---: | --- |'];
   const lenses = [...new Set(records.map((r) => r.sample?.lens).filter(Boolean))].sort((a, b) => (LENS_ORDER.indexOf(a) + 1 || 99) - (LENS_ORDER.indexOf(b) + 1 || 99));
   for (const lens of lenses) {

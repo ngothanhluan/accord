@@ -426,12 +426,25 @@ function v203Section(def, records, both) {
   }
   const dflt = def.parts.reviewer.arms.find((a) => a.default === true);
   out.push('The same intent samples, the default arm once under its own lens (intent) and once under lens both:', '', '| sample | known defects | found under intent | found under both |', '| --- | ---: | ---: | ---: |');
+  const pairs = [];
   for (const b of sortBy(both, (r) => r.n)) {
     const i = records.find((r) => armKey(r) === armKey(dflt) && r.n === b.n && r.entry);
     out.push(`| ${b.n} | ${b.detail?.known ?? '-'} | ${i ? i.detail.found.length : '-'} | ${b.detail ? b.detail.found.length : '-'} |`);
+    if (i && b.detail) pairs.push({ intent: i.detail.found.length, both: b.detail.found.length });
   }
-  out.push('');
+  out.push('', v203Verdict(pairs), '');
   return out;
+}
+
+// V2-03 in one sentence: open when both lenses found the same count on every compared sample or fewer than MIN_SAMPLES samples were compared (10.1-23), else the lens that found more.
+function v203Verdict(pairs) {
+  const sum = (k) => pairs.reduce((t, p) => t + p[k], 0);
+  const n = pairs.length, m = sum('intent'), k = sum('both');
+  if (!n) return 'The question stays open: no sample has a scored run under both lenses yet.';
+  if (n < MIN_SAMPLES || pairs.every((p) => p.intent === p.both)) return `The question stays open: ${plural(n, 'sample')}, ${m} found under intent and ${k} found under both; too few to show a difference.`;
+  if (k > m) return `Lens both found more known defects than lens intent: ${k} against ${m} on ${n} samples.`;
+  if (m > k) return `Lens intent found more known defects than lens both: ${m} against ${k} on ${n} samples.`;
+  return `The two lenses found the same number of known defects (${m} and ${k}) on ${n} samples, on different samples.`;
 }
 
 export const partSection = (part, ctx) => {
@@ -478,14 +491,19 @@ const prepare = (state, ctx) => {
 const weights = () => ['input', 'cacheRead', 'cacheWrite', 'output'].map((k) => weighted({ input: 0, cacheRead: 0, cacheWrite: 0, output: 0, [k]: 1 }));
 
 // ---- the sections after the parts ---------------------------------------------------------------------------------------------------------------------
+// The pairs the runner hands in (the bench root, the checkout, the home folder, in that order), then any Windows user folder in any slash form or short-name form (`C:/Users/NAME~1`, `C:\Users\x`,
+// `/c/Users/x`, `/mnt/c/Users/x`), which is <home> all the same: no home folder reaches a committed file whatever the runner passed (10.1-23, WR-04).
+const HOME = /(?<![A-Za-z0-9_])(?:[A-Za-z]:[\\/]+|\/(?:mnt\/)?[A-Za-z]\/)Users[\\/]+(?:<[^>\r\n]*>|[^\\/\s'"`<>|,;)\]]+)/gi;
 const redactor = (pairs) => {
   const rules = (pairs ?? []).filter(([from]) => typeof from === 'string' && from !== '').map(([from, to]) => {
     const slashed = from.replace(/\\/g, '/');
     const text = [...new Set([slashed, slashed.replace(/\//g, '\\')])].map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
     return [new RegExp(text, 'gi'), to];
   });
-  return (s) => rules.reduce((t, [re, to]) => t.replace(re, to), String(s));
+  return (s) => rules.reduce((t, [re, to]) => t.replace(re, to), String(s)).replace(HOME, '<home>');
 };
+// Every string of a value, keys included.
+const redactDeep = (v, redact) => (typeof v === 'string' ? redact(v) : Array.isArray(v) ? v.map((x) => redactDeep(x, redact)) : isObj(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [redact(k), redactDeep(x, redact)])) : v);
 
 // Why a saved run does not count (the runner's `whyNot`).
 const whyNot = (rec) => [
@@ -568,20 +586,31 @@ function buildsSection(def, state, criticRecords) {
       out.push('');
     } else out.push('No critic Must is compared yet.', '');
     const open = Array.isArray(rec.openMusts) ? rec.openMusts : null;
-    out.push(open === null ? 'New Musts open at the end: not recorded yet.' : open.length ? `New Musts open at the end: ${open.length}` : 'New Musts open at the end: none.');
+    // A defect the verifier or the owner's checks found open at the end that is no review.md Must (10.1-23, ac-13): it counts as a new defect open at the end.
+    const extra = (Array.isArray(rec.openAtEnd) ? rec.openAtEnd : []).filter((x) => typeof x === 'string' && x.trim() !== '');
+    const openCount = (open?.length ?? 0) + extra.length;
+    out.push(open === null && !extra.length ? 'New Musts open at the end: not recorded yet.' : openCount ? `New Musts open at the end: ${openCount}${extra.length ? ` (${extra.length} found by the verifier or the owner's checks, not in review.md)` : ''}` : 'New Musts open at the end: none.');
     for (const o of open ?? []) out.push(`- ${o.record}:${o.line}: ${cell(o.text)}`);
+    for (const x of extra) out.push(`- found outside review.md: ${cell(x)}`);
     out.push('');
+    const caveats = (Array.isArray(rec.caveats) ? rec.caveats : []).filter((x) => typeof x === 'string' && x.trim() !== '');
+    if (caveats.length) out.push('Caveats:', '', ...caveats.map((x) => `- ${x}`), '');
     const stages = Object.entries(rec.minutes ?? {}).filter(([, m]) => m.runs > 0 || m.wall > 0);
     if (stages.length) {
       const sum = (k) => stages.reduce((t, [, m]) => t + (m[k] ?? 0), 0);
       out.push('Minutes by stage (wall-clock is summed over the runs of a stage, so parallel runs add):', '', '| stage | runs | wall-clock min | active min |', '| --- | ---: | ---: | ---: |',
         ...stages.map(([k, m]) => `| ${k} | ${m.runs} | ${f1(m.wall)} | ${f1(m.active)} |`), `| all stages | ${sum('runs')} | ${f1(sum('wall'))} | ${f1(sum('active'))} |`, '');
     }
+    // The critic's own minutes against what the build spent in review, fix and final review: no build with the critic was run, so no total is compared.
+    const critic0 = criticRecords.find((r) => r.n === b.critic && !r.conditional);
+    const spent = ['review', 'fix', 'final'].reduce((t, k) => t + (rec.minutes?.[k]?.wall ?? 0), 0);
+    if (critic0 && stages.length) out.push(`Leaving the critic out saved the critic's ${f1(critic0.minutes)} min; the build spent ${f1(spent)} min in review, fix and final review.`, '');
     const bad = results.filter((k) => k === 'end').length;
-    const pending = results.filter((k) => k === 'pending').length + (results.length === 0 ? 1 : 0) + (open === null ? 1 : 0);
-    const defn = "D-11's definition: every critic Must caught later or absent, and no new Must open at the end";
-    const why = [bad > 0 ? `${plural(bad, 'critic Must', 'critic Musts')} reached the end` : '', (open?.length ?? 0) > 0 ? `${plural(open.length, 'new Must', 'new Musts')} open at the end` : ''].filter(Boolean).join('; ');
-    if (bad > 0 || (open?.length ?? 0) > 0) out.push(`Result: quality does not hold by ${defn} (${why}).`, '');
+    const pending = results.filter((k) => k === 'pending').length + (results.length === 0 ? 1 : 0) + (open === null && !extra.length ? 1 : 0);
+    const defn = "D-11's definition (every critic Must caught later or absent; no new Must open at the end)";
+    const why = [bad > 0 ? `${plural(bad, 'critic Must', 'critic Musts')} reached the end` : '', openCount > 0 ? `${plural(openCount, 'new Must', 'new Musts')} open at the end` : ''].filter(Boolean).join('; ');
+    const clauses = [...(bad > 0 ? ['first'] : []), ...(openCount > 0 ? ['second'] : [])];
+    if (clauses.length) out.push(`Result: quality does not hold by the ${clauses.join(' and ')} clause${clauses.length > 1 ? 's' : ''} of ${defn}: ${why}.`, '');
     else if (pending > 0) out.push(`Result: not decided yet by ${defn}: some verdicts or the open Musts are not collected.`, '');
     else out.push(`Result: quality holds by ${defn}.`, '');
   }
@@ -677,7 +706,7 @@ export function r3Report(state, ctx) {
     ...buildsSection(def, state, sets['critic-plan']?.records ?? []),
     ...notMeasuredSection(c.samples), ...handcheckSection(c.handcheck), ...answersSection(c.answers),
     ...notCountedSection(state, redact), ...supersededSection(state, redact), ...measurementNotes(def, state, parts, sets, c, redact),
-  ].join('\n');
+  ].map((x) => redact(x)).join('\n');
 }
 
 // ---- the JSON beside the report: each counted run's reply, usage, timestamps and check -----------------------------------------------------------------
@@ -698,5 +727,6 @@ export function r3Json(state, ctx) {
     const rows = armRows(part, c.def, set.records);
     parts[part] = { arms: rows.map(({ why, ...a }) => ({ ...a, why })), pick: pickOf(rows), runs };
   }
-  return { round: 'r3', accord: c.accord ?? null, pricesAt: c.def.pricesAt, approved: c.def.approved ?? null, parts, falseSamples: state.falseSamples ?? [], builds: state.builds ?? {}, leftOut: state.leftOut ?? {} };
+  // Every string of the JSON is redacted: a reply, a check's reason, a build's replay path and a left-out reason name local folders (10.1-23, WR-04).
+  return redactDeep({ round: 'r3', accord: c.accord ?? null, pricesAt: c.def.pricesAt, approved: c.def.approved ?? null, parts, falseSamples: state.falseSamples ?? [], builds: state.builds ?? {}, leftOut: state.leftOut ?? {} }, redactor(c.redact));
 }

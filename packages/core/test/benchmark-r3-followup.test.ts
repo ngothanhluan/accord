@@ -577,3 +577,27 @@ it('risk:regression a scout opus step-up row gets its `accord scout check` and s
     expect(pending.stdout).toContain('pending rows:');
   });
 }, 300_000);
+
+// ---- 10.1-23 task 3: every tool with a command feeds the contamination scan (review WR-09) ----
+
+it('risk:security a PowerShell call naming a path outside the replay marks the run contaminated, one inside it does not (10.1-23, ac-5, WR-09)', async () => {
+  await withTmp((t) => {
+    const f = fixture(t);
+    f.write({ scout: { samples: [1] } }, [f.sample('scout', 1, { mode: 'snapshot' })], APPROVED, ['scout']);
+    expect(f.plan('scout').status).toBe(0);
+    const tag = (arm: string) => `scout-1-${arm}-1`;
+    const run = (id: string, arm: string, name: string, command: string) => {
+      const [model, effort] = arm.split('-');
+      f.writeRun({ id, tag: tag(arm), agent: 'accord-scout', model, effort, steps: [[0, { name, input: { command } }], [1, '## Files\n- notes.txt\n']] });
+    };
+    run('s1', 'haiku-low', 'PowerShell', `Get-Content ${f.repo}/accord/tickets/T-1.md`);
+    run('s2', 'sonnet-medium', 'PowerShell', `Get-Content ${f.bench}/r3/scout-1/accord/tickets/T-1.md`);
+    const collect = f.collect('scout');
+    expect(collect.stderr, collect.stdout).toBe('');
+    const runs = f.state().runs;
+    expect(runs[tag('haiku-low')].commands).toEqual([expect.objectContaining({ command: `Get-Content ${f.repo}/accord/tickets/T-1.md` })]);
+    expect(runs[tag('haiku-low')].contaminated).toHaveLength(1);
+    expect(runs[tag('haiku-low')].contaminated[0]).toContain('outside the replay');
+    expect(runs[tag('sonnet-medium')].contaminated).toEqual([]);
+  });
+}, 300_000);

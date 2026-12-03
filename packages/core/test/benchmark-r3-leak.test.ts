@@ -157,6 +157,35 @@ describe('round r3 contamination scan (10.1-ac-5, T-10.1-04)', () => {
     expect(contaminated({ commands: [{ command: 'ls C:/Work/bench dir/other' }] }, spaced)).toHaveLength(1);
   });
 
+  // 10.1-23 (review WR-01): a `..` segment is resolved before the inside-the-replay test.
+  it('risk:parsing a path or command that climbs out of the replay with `..` is outside; one that stays inside is clean', async () => {
+    const { contaminated } = await score();
+    const real = 'C:/Work/accord-bench/replays/reviewer-1/../../../accord/x';
+    expect(contaminated({ reads: [{ path: real }] }, { root, allowed, later: [] })).toEqual([`read ${real} outside the replay`]);
+    expect(contaminated({ reads: [{ path: 'C:\\Work\\accord-bench\\replays\\reviewer-1\\..\\..\\..\\accord\\x' }] }, { root, allowed, later: [] })).toHaveLength(1);
+    expect(contaminated({ edits: [{ path: `${root}/../../../accord/notes.md` }] }, { root, allowed, later: [] })).toHaveLength(1);
+    expect(contaminated({ searches: [{ path: `${root}/src/../../..` }] }, { root, allowed, later: [] })).toHaveLength(1);
+    expect(contaminated({ commands: [{ command: `cat ${root}/../../../accord/x` }] }, { root, allowed, later: [] })).toHaveLength(1);
+    expect(contaminated({ commands: [{ command: `cat /c/Work/accord-bench/replays/reviewer-1/../../../accord/x` }] }, { root, allowed, later: [] })).toHaveLength(1);
+    // A path that stays inside after the segments are resolved is clean, in a read, an edit, a search and a command.
+    expect(contaminated({
+      reads: [{ path: `${root}/a/../b` }, { path: `${root}/./src/a.ts` }],
+      edits: [{ path: `${root}/a/b/../../c.md` }],
+      searches: [{ path: `${root}/a/..` }],
+      commands: [{ command: `cat ${root}/a/../b` }],
+    }, { root, allowed, later: [] })).toEqual([]);
+    // Leaving the replay and coming back through its own folder is inside; a sibling with the same prefix is not.
+    expect(contaminated({ reads: [{ path: `C:/Work/accord-bench/replays/reviewer-1/../reviewer-1/src/a.ts` }] }, { root, allowed, later: [] })).toEqual([]);
+    expect(contaminated({ reads: [{ path: `${root}/../reviewer-10/src/a.ts` }] }, { root, allowed, later: [] })).toHaveLength(1);
+    // A folder with a space is not cut at the space, and a `..` after it still counts.
+    const spaced = { root: 'C:/Work/bench dir/replays/r-1', allowed: [], later: [] as string[] };
+    expect(contaminated({ commands: [{ command: 'ls C:/Work/bench dir/replays/r-1/../../other' }] }, spaced)).toHaveLength(1);
+    expect(contaminated({ commands: [{ command: 'ls C:/Work/bench dir/replays/r-1/a/../src' }] }, spaced)).toEqual([]);
+    // A POSIX root.
+    const posix = { root: '/home/bench/replays/reviewer-1', allowed: [], later: [] as string[] };
+    expect(contaminated({ reads: [{ path: '/home/bench/replays/reviewer-1/../../../me/x' }] }, posix)).toHaveLength(1);
+  });
+
   it('risk:parsing a run with no record gives no reasons', async () => {
     const { contaminated } = await score();
     expect(contaminated({}, { root, allowed, later: [] })).toEqual([]);

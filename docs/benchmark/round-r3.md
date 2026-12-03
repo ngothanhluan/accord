@@ -639,7 +639,7 @@ Minutes by stage (wall-clock is summed over the runs of a stage, so parallel run
 | other | 1 | 0.3 | 0.3 |
 | all stages | 14 | 81.8 | 81.8 |
 
-Leaving the critic out saved the critic's 0.6 min; the build spent 4.6 min in review, fix and final review.
+Leaving the critic out saved the critic's 0.6 min; the build spent 4.6 min in review, fix and final review. The net change in total time is not measured: no build with the critic was run to compare against.
 
 Result: quality does not hold by the second clause of D-11's definition (every critic Must caught later or absent; no new Must open at the end): 1 new Must open at the end.
 
@@ -672,7 +672,7 @@ Minutes by stage (wall-clock is summed over the runs of a stage, so parallel run
 | other | 2 | 0.6 | 0.6 |
 | all stages | 11 | 41.5 | 41.5 |
 
-Leaving the critic out saved the critic's 1.4 min; the build spent 23.3 min in review, fix and final review.
+Leaving the critic out saved the critic's 1.4 min; the build spent 23.3 min in review, fix and final review. The net change in total time is not measured: no build with the critic was run to compare against.
 
 Result: quality does not hold by the first clause of D-11's definition (every critic Must caught later or absent; no new Must open at the end): 1 critic Must reached the end.
 
@@ -706,7 +706,7 @@ Minutes by stage (wall-clock is summed over the runs of a stage, so parallel run
 | other | 4 | 1.3 | 1.3 |
 | all stages | 24 | 93.8 | 93.8 |
 
-Leaving the critic out saved the critic's 1.7 min; the build spent 33.2 min in review, fix and final review.
+Leaving the critic out saved the critic's 1.7 min; the build spent 33.2 min in review, fix and final review. The net change in total time is not measured: no build with the critic was run to compare against.
 
 Result: quality holds by D-11's definition (every critic Must caught later or absent; no new Must open at the end).
 
@@ -787,7 +787,7 @@ NL=chr(92)+'n'
 TAB=chr(92)+'t'
 a=s.index("  appendFileSync(join(repo")
 b=s.index("  writeFiles(repo, files);\n  return repo;")
-s=s[:a]+"  appendFileSync(join(repo, '.git', 'config'), '[user]"+NL+TAB+"email = an@example.com"+NL+TAB+"name = an"+NL+"[commit]"+NL+TAB+"gpgsign = false"+NL+"[core]"+NL+TAB+"autocrlf = false"+NL+"');\n"+s[b:]
+s=s[:a]+"  appendFileSync(join(repo, '.git', 'config'), '[user]"+NL+TAB+"email = <email>"+NL+TAB+"name = an"+NL+"[commit]"+NL+TAB+"gpgsign = false"+NL+"[core]"+NL+TAB+"autocrlf = false"+NL+"');\n"+s[b:]
 s=s.replace("writeFileSync(file, text + '\n');","writeFileSync(file, text + '"+NL+"');")
 open(p,'w',encoding='utf8',newline='\n').write(s)
 EOF

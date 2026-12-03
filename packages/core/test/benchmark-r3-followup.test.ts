@@ -14,8 +14,8 @@ type Def = { parts: Record<string, { arms: Arm[]; samples?: number[] } & Obj>; e
 type Check = { runId: string; tests?: string; finished?: boolean; gate?: string; criterion?: string; scout?: { check: number; measures: Record<string, number> } | null; reason: string };
 type State = {
   rows: Record<string, Obj>;
-  replays: Record<string, { dir: string; base: string; head: string; mode: string; preparedAt: string; report?: string }>;
-  runs: Record<string, { id: string; contaminated: string[]; loaded: boolean; reply: string }>;
+  replays: Record<string, { dir: string; base: string; head: string; mode: string; preparedAt: string; report?: string; resets?: number; resetAt?: string }>;
+  runs: Record<string, { id: string; contaminated: string[]; loaded: boolean; reply: string; commands?: { command: string }[] }>;
   checks: Record<string, Check>;
   leftOut: Record<string, Record<string, string>>;
 };

@@ -737,7 +737,13 @@ Agreement: 21 of 23.
 
 ## Owner's answers
 
-Not yet recorded.
+- reviewer, default, sonnet low (report); the session suggests sonnet medium: open. Reviewer: lower the default from sonnet high to sonnet low (or sonnet medium), or keep it? No answer yet: the question is in the closing report of the /goal run and waits for the owner. Nothing is done on its behalf.
+- final-reviewer, default, opus medium: open. Final reviewer: lower the default from opus high to opus medium? No answer yet: the question is in the closing report of the /goal run and waits for the owner. Nothing is done on its behalf.
+- judge, judge, sonnet low (report); the session suggests keeping sonnet high: open. Judge: lower the default from sonnet high to sonnet low, sonnet medium, or keep it? Low keeps 5.1 of 20.6 loop minutes saved. No answer yet: the question is in the closing report of the /goal run and waits for the owner. Nothing is done on its behalf.
+- executor, step-up, opus high at the first retry; no accord number: open. Executor: add an opus step up at the first retry after a failed task check, and from which start state (the failed attempt's commits or the task start)? No answer yet: the question is in the closing report of the /goal run and waits for the owner. Nothing is done on its behalf.
+- scout, ladder, haiku low then haiku high on a failed scout check: open. Scout: fix the ladder haiku low, haiku high, sonnet medium, opus medium (Phase 9's input)? No answer yet: the question is in the closing report of the /goal run and waits for the owner. Nothing is done on its behalf.
+- reviewer, setting, none (the session suggests no setting yet): open. Reviewer: turn effort per lens or per ticket signal into a setting? The data has too few samples per lens. No answer yet: the question is in the closing report of the /goal run and waits for the owner. Nothing is done on its behalf.
+- critic-plan, critic, keep (the session suggests keeping it): open. Plan critic: keep it, run it only when a signal fires, or drop it? No answer yet: the question is in the closing report of the /goal run and waits for the owner. Nothing is done on its behalf.
 
 ## Runs not counted
 

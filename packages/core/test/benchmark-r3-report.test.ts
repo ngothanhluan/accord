@@ -14,6 +14,7 @@ type Def = { parts: Record<string, { arms: Arm[]; samples?: number[] } & Obj>; e
 type Mod = {
   partTable: (part: string, def: Def, records: Obj[]) => { arms: Obj[]; pick: { pick: string; stays: boolean; why: string }; text: string };
   r3Report: (state: Obj, ctx: Obj) => string;
+  r3Json: (state: Obj, ctx: Obj) => Obj;
   stepUpMinutes: (rows: Obj[]) => Obj;
   loopArithmetic: (records: Obj[], fixMinutes: Record<string, number | null>) => Obj;
 };

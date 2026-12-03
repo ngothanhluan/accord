@@ -255,31 +255,46 @@ it('risk:regression when the default executor run passes its task test and finis
 it('risk:regression no step-up row exists before the default arm runs are collected, and a run that did not finish earns one (D-15, D-19)', async () => {
   await withTmp((t) => {
     const f = fixture(t);
-    f.write({ executor: { samples: [1, 2, 3] } }, [f.executor(1), f.executor(2), f.executor(3)], APPROVED);
+    f.write({ executor: { samples: [1, 2, 3, 4] } }, [f.executor(1, { verify: ['test/a.test.ts#another-case'] }), f.executor(2), f.executor(3), f.executor(4)], APPROVED);
     expect(f.plan('executor').status).toBe(0);
     const tag = (n: number) => `executor-${n}-sonnet-high-1`;
     const before = f.stepUp('executor');
     expect(before.status).toBe(2);
     expect(before.stderr).toContain('--collect --part executor');
-    expect(Object.keys(f.state().rows).sort()).toEqual([tag(1), tag(2), tag(3)]);
+    expect(Object.keys(f.state().rows).sort()).toEqual([tag(1), tag(2), tag(3), tag(4)]);
     expect(existsSync(`${f.bench}/r3/executor-1-opus-high-1`)).toBe(false);
 
-    // 1: tests pass but no commit after the claim. 2: a commit and green tests, but the report closes BLOCKED. 3: green and done.
+    // 1: no commit after the claim and the task test is not in the report. 2: a commit and green tests, but the report closes BLOCKED. 3: green and done.
+    // 4: no commit, the task test already passes and the report is DONE: the task may end with no change (10.1-23 task 2).
     f.runExecutor('e1', tag(1), 'DONE\ncommits: none');
     f.build(`${f.bench}/r3/${tag(2)}`, 'green');
     f.runExecutor('e2', tag(2), 'BLOCKED: permission src.txt\ncommits: abc build');
     f.build(`${f.bench}/r3/${tag(3)}`, 'green');
     f.runExecutor('e3', tag(3), 'DONE\ncommits: abc build');
-    expect(f.collect('executor').lines).toContain('counted: 3 of 3; not counted: 0');
+    f.runExecutor('e4', tag(4), 'DONE\ncommits: none');
+    expect(f.collect('executor').lines).toContain('counted: 4 of 4; not counted: 0');
     const checks = f.state().checks;
-    expect(checks[tag(1)]).toMatchObject({ tests: 'pass', finished: false });
-    expect(checks[tag(2)]).toMatchObject({ tests: 'pass', finished: false });
-    expect(checks[tag(3)]).toMatchObject({ tests: 'pass', finished: true });
+    expect(checks[tag(1)]).toMatchObject({ tests: 'fail', finished: false, committed: false });
+    expect(checks[tag(2)]).toMatchObject({ tests: 'pass', finished: false, committed: true });
+    expect(checks[tag(3)]).toMatchObject({ tests: 'pass', finished: true, committed: true });
+    expect(checks[tag(4)]).toMatchObject({ tests: 'pass', finished: true, committed: false });
     const up = f.stepUp('executor');
     expect(up.status).toBe(0);
     expect(up.lines.filter((l) => l.startsWith('| bench r3 ')).map((l) => l.split(' | ')[0])).toEqual(['| bench r3 executor-1-opus-high-1', '| bench r3 executor-2-opus-high-1']);
   });
 }, 240_000);
+
+it('risk:regression a run with no commit that closes BLOCKED is not finished even when the task tests pass (10.1-23 task 2)', async () => {
+  await withTmp((t) => {
+    const f = fixture(t);
+    f.write({ executor: { samples: [1] } }, [f.executor(1)], APPROVED);
+    expect(f.plan('executor').status).toBe(0);
+    const tag = 'executor-1-sonnet-high-1';
+    f.runExecutor('e1', tag, 'BLOCKED: no permission\ncommits: none');
+    expect(f.collect('executor').lines).toContain('counted: 1 of 1; not counted: 0');
+    expect(f.state().checks[tag]).toMatchObject({ tests: 'pass', finished: false, committed: false });
+  });
+}, 120_000);
 
 it('risk:regression a test command that exits 3 is the environment, not a failed run, and a report with the verify id missing is a failed run (D-14)', async () => {
   await withTmp((t) => {
@@ -496,3 +511,199 @@ it("risk:complex-branching the scout's opus row exists only where sonnet medium 
     expect(f.state().rows[tag(5, 'opus-medium')]).toBeUndefined();
   });
 }, 300_000);
+
+// ---- 10.1-23 task 1: a step-up row is collected and checked like a base row of its part (gap ac-9) ----
+
+it('risk:regression an executor opus step-up row gets its task-test check at --collect and a review row at --followup (10.1-23, ac-9, D-15)', async () => {
+  await withTmp((t) => {
+    const f = fixture(t);
+    f.write({ executor: { samples: [1] } }, [f.executor(1)], APPROVED);
+    expect(f.plan('executor').status).toBe(0);
+    const tag = 'executor-1-sonnet-high-1';
+    const opus = 'executor-1-opus-high-1';
+    f.build(`${f.bench}/r3/${tag}`, 'red');
+    f.runExecutor('e1', tag, 'DONE\ncommits: abc build');
+    expect(f.collect('executor').lines).toContain('counted: 1 of 1; not counted: 0');
+    expect(f.stepUp('executor').status).toBe(0);
+    expect(f.state().rows[opus]).toMatchObject({ stepUp: true });
+
+    // The opus run builds the task green.
+    f.build(`${f.bench}/r3/${opus}`, 'green');
+    f.runExecutor('e2', opus, 'DONE\ncommits: abc build', 'opus', 'high');
+    const collect = f.collect('executor');
+    expect(collect.stderr).toBe('');
+    expect(collect.lines).toContain('counted: 2 of 2; not counted: 0');
+    expect(f.state().checks[opus]).toMatchObject({ runId: 'e2', tests: 'pass', finished: true });
+    // The default's own check is not made again, and nothing about the step-up row changes the base row's check.
+    expect(f.state().checks[tag]).toMatchObject({ runId: 'e1', tests: 'fail', finished: true });
+
+    const follow = f.followup('executor');
+    expect(follow.stderr).toBe('');
+    expect(follow.status).toBe(0);
+    const check = `${opus}-check`;
+    expect(follow.lines).toContain(`| bench r3 ${check} | accord-reviewer | sonnet | high | ${f.bench}/briefs/r3/${check}.md | - |`);
+    expect(readFileSync(`${f.bench}/files/r3/${check}/package.md`, 'utf8')).toContain(`args --base ${f.B}`);
+    expect(f.state().rows[check]).toMatchObject({ followup: true, of: opus, part: 'executor' });
+    // A review row of the base arm is made as before.
+    expect(follow.lines).toContain(`| bench r3 ${tag}-check | accord-reviewer | sonnet | high | ${f.bench}/briefs/r3/${tag}-check.md | - |`);
+  });
+}, 240_000);
+
+it('risk:regression a scout opus step-up row gets its `accord scout check` and score at --collect (10.1-23, ac-9, D-20)', async () => {
+  await withTmp((t) => {
+    const f = fixture(t);
+    f.write({ scout: { samples: [1] } }, [f.sample('scout', 1, { mode: 'snapshot' })], APPROVED, ['scout']);
+    expect(f.plan('scout').status).toBe(0);
+    const tag = (arm: string) => `scout-1-${arm}-1`;
+    const reply = (id: string, arm: string, text: string) => {
+      const [model, effort] = arm.split('-');
+      f.writeRun({ id, tag: tag(arm), agent: 'accord-scout', model, effort, steps: [[0, { name: 'Bash', input: { command: `ls ${f.bench}/r3/scout-1` } }], [1, text]] });
+    };
+    reply('s1', 'haiku-low', '## Files\n- notes.txt\n');
+    reply('s2', 'sonnet-medium', '## Files\n- nope.txt\n');
+    expect(f.collect('scout').lines).toContain('counted: 2 of 3; not counted: 0');
+    expect(f.stepUp('scout').status).toBe(0);
+    expect(f.state().rows[tag('opus-medium')]).toMatchObject({ stepUp: true });
+
+    reply('s3', 'opus-medium', '## Files\n- notes.txt\n');
+    const collect = f.collect('scout');
+    expect(collect.stderr, collect.stdout).toBe('');
+    expect(collect.lines).toContain('counted: 3 of 4; not counted: 0');
+    expect(f.state().checks[tag('opus-medium')]).toMatchObject({ runId: 's3', scout: { check: 1, measures: { check: 1, falseClaims: 0, recall: 1 } } });
+    expect(f.state().checks[tag('sonnet-medium')].scout).toMatchObject({ check: 0 });
+    // --pending still lists the part's open rows (the arm that has no run) with no crash.
+    const pending = f.cmd('--pending', '--part', 'scout');
+    expect(pending.status).toBe(0);
+    expect(pending.stdout).toContain('pending rows:');
+  });
+}, 300_000);
+
+// ---- 10.1-23 task 3: every tool with a command feeds the contamination scan (review WR-09) ----
+
+it('risk:security a PowerShell call naming a path outside the replay marks the run contaminated, one inside it does not (10.1-23, ac-5, WR-09)', async () => {
+  await withTmp((t) => {
+    const f = fixture(t);
+    f.write({ scout: { samples: [1] } }, [f.sample('scout', 1, { mode: 'snapshot' })], APPROVED, ['scout']);
+    expect(f.plan('scout').status).toBe(0);
+    const tag = (arm: string) => `scout-1-${arm}-1`;
+    const run = (id: string, arm: string, name: string, command: string) => {
+      const [model, effort] = arm.split('-');
+      f.writeRun({ id, tag: tag(arm), agent: 'accord-scout', model, effort, steps: [[0, { name, input: { command } }], [1, '## Files\n- notes.txt\n']] });
+    };
+    run('s1', 'haiku-low', 'PowerShell', `Get-Content ${f.repo}/accord/tickets/T-1.md`);
+    run('s2', 'sonnet-medium', 'PowerShell', `Get-Content ${f.bench}/r3/scout-1/accord/tickets/T-1.md`);
+    const collect = f.collect('scout');
+    expect(collect.stderr, collect.stdout).toBe('');
+    const runs = f.state().runs;
+    expect(runs[tag('haiku-low')].commands).toEqual([expect.objectContaining({ command: `Get-Content ${f.repo}/accord/tickets/T-1.md` })]);
+    expect(runs[tag('haiku-low')].contaminated).toHaveLength(1);
+    expect(runs[tag('haiku-low')].contaminated[0]).toContain('outside the replay');
+    expect(runs[tag('sonnet-medium')].contaminated).toEqual([]);
+  });
+}, 300_000);
+
+// ---- 10.1-23 task 4: a re-run of a writer row starts in a clean replay (review CR-01) ----
+
+it('risk:regression --reset-replay puts a writer replay back at its claim commit and removes what the first run left, ignored files included (10.1-23, ac-5, CR-01)', async () => {
+  await withTmp((t) => {
+    const f = fixture(t);
+    f.write({ executor: { samples: [1] } }, [f.executor(1)], APPROVED);
+    expect(f.plan('executor').status).toBe(0);
+    const tag = 'executor-1-sonnet-high-1';
+    const replay = `${f.bench}/r3/${tag}`;
+    const head = f.state().replays[tag].head;
+    // The first run: a commit, an untracked file, a folder of the CLI's reports and a modified tracked file.
+    f.build(replay, 'red');
+    writeFileSync(`${replay}/leftover.txt`, 'x');
+    mkdirSync(`${replay}/.accord-reports/T-1`, { recursive: true });
+    writeFileSync(`${replay}/.accord-reports/T-1/old.md`, 'old');
+    writeFileSync(`${replay}/.gitignore`, 'ignored.log\n');
+    writeFileSync(`${replay}/ignored.log`, 'log');
+    // Setup output stays: a re-run does not install again.
+    mkdirSync(`${replay}/node_modules/pkg`, { recursive: true });
+    writeFileSync(`${replay}/node_modules/pkg/index.js`, 'kept');
+    writeFileSync(`${replay}/jt.cjs`, 'changed');
+    expect(f.git(replay, 'rev-parse', 'HEAD')).not.toBe(head);
+
+    const reset = f.cmd('--reset-replay', tag);
+    expect(reset.stderr).toBe('');
+    expect(reset.status).toBe(0);
+    expect(reset.stdout).toContain(`reset: ${tag}`);
+    expect(f.git(replay, 'rev-parse', 'HEAD')).toBe(head);
+    expect(readFileSync(`${replay}/src.txt`, 'utf8').replace(/\r?\n$/, '')).toBe('built');
+    expect(readFileSync(`${replay}/jt.cjs`, 'utf8')).toContain('node:fs');
+    for (const gone of ['leftover.txt', '.accord-reports', 'ignored.log', '.gitignore']) expect(existsSync(`${replay}/${gone}`), gone).toBe(false);
+    expect(readFileSync(`${replay}/node_modules/pkg/index.js`, 'utf8')).toBe('kept');
+    expect(f.git(replay, 'status', '--porcelain', '--ignored').replace(/\r/g, '')).toBe('?? node_modules/');
+    expect(f.state().replays[tag]).toMatchObject({ head, resets: 1 });
+    expect(f.state().replays[tag].resetAt).toMatch(/^\d{4}-\d\d-\d\dT/);
+    // A second reset of a clean replay changes nothing and counts again.
+    expect(f.cmd('--reset-replay', tag).status).toBe(0);
+    expect(f.state().replays[tag].resets).toBe(2);
+  });
+}, 240_000);
+
+it('risk:security --reset-replay refuses a folder with no bench marker naming it, a reader replay and an unknown tag, and deletes nothing (10.1-23, CR-01)', async () => {
+  await withTmp((t) => {
+    const f = fixture(t);
+    f.write({ executor: { samples: [1] }, scout: { samples: [1] } }, [f.executor(1), f.sample('scout', 1, { mode: 'snapshot' })], APPROVED, ['scout']);
+    expect(f.plan('executor').status).toBe(0);
+    expect(f.plan('scout').status).toBe(0);
+    const tag = 'executor-1-sonnet-high-1';
+    const replay = `${f.bench}/r3/${tag}`;
+    f.build(replay, 'red');
+    writeFileSync(`${replay}/leftover.txt`, 'x');
+    const before = f.git(replay, 'rev-parse', 'HEAD');
+    // The marker names another folder: refused.
+    writeFileSync(`${replay}/.git/accord-bench-r3`, `${t}/elsewhere`);
+    const refused = f.cmd('--reset-replay', tag);
+    expect(refused.status).toBe(2);
+    expect(refused.stderr).toContain('accord-bench-r3');
+    // No marker at all: refused.
+    rmSync(`${replay}/.git/accord-bench-r3`);
+    expect(f.cmd('--reset-replay', tag).status).toBe(2);
+    expect(f.git(replay, 'rev-parse', 'HEAD')).toBe(before);
+    expect(existsSync(`${replay}/leftover.txt`)).toBe(true);
+    // A reader part's replay is shared and read-only; an unknown tag has no replay.
+    const reader = f.cmd('--reset-replay', 'scout-1-haiku-low-1');
+    expect(reader.status).toBe(2);
+    expect(reader.stderr).toContain('writer');
+    const unknown = f.cmd('--reset-replay', 'executor-9-sonnet-high-1');
+    expect(unknown.status).toBe(2);
+    expect(unknown.stderr).toContain('no replay');
+    expect(f.cmd('--reset-replay').status).toBe(2);
+  });
+}, 240_000);
+
+it('risk:regression a writer row whose first run is not counted is told to reset its replay by --pending and --plan, and a counted one is not (10.1-23, CR-01)', async () => {
+  await withTmp((t) => {
+    const f = fixture(t);
+    f.write({ executor: { samples: [1, 2] } }, [f.executor(1), f.executor(2)], APPROVED);
+    expect(f.plan('executor').status).toBe(0);
+    const tag = (n: number) => `executor-${n}-sonnet-high-1`;
+    // Run 1 reads the real checkout (contaminated); run 2 is clean.
+    f.build(`${f.bench}/r3/${tag(1)}`, 'green');
+    f.writeRun({ id: 'e1', tag: tag(1), agent: 'accord-executor', model: 'sonnet', effort: 'high', steps: [[0, { name: 'Bash', input: { command: `cat ${f.repo}/notes.txt` } }], [1, 'DONE\ncommits: abc']] });
+    f.build(`${f.bench}/r3/${tag(2)}`, 'green');
+    f.runExecutor('e2', tag(2), 'DONE\ncommits: abc build');
+    const collect = f.collect('executor');
+    expect(collect.lines).toContain('counted: 1 of 2; not counted: 1');
+    const pending = f.cmd('--pending', '--part', 'executor');
+    const row = pending.lines.find((l) => l.startsWith(`| bench r3 ${tag(1)} `));
+    expect(row).toContain(`--reset-replay ${tag(1)}`);
+    expect(pending.lines.some((l) => l.startsWith(`| bench r3 ${tag(2)} `))).toBe(false);
+    expect(pending.stdout).not.toContain(`--reset-replay ${tag(2)}`);
+    const again = f.plan('executor');
+    expect(again.status).toBe(0);
+    expect(again.stdout).toContain(`reset: ${tag(1)}: the replay holds the work of its earlier run`);
+    expect(again.stdout).toContain(`--reset-replay ${tag(1)}`);
+    expect(again.stdout).not.toContain(`--reset-replay ${tag(2)}`);
+    // Once the replay is reset the notice goes; the row stays open until a clean run is counted, and the reset is recorded.
+    expect(f.cmd('--reset-replay', tag(1)).status).toBe(0);
+    expect(f.state().replays[tag(1)].resets).toBe(1);
+    expect(f.plan('executor').stdout).not.toContain('--reset-replay');
+    const after = f.cmd('--pending', '--part', 'executor');
+    expect(after.stdout).not.toContain('--reset-replay');
+    expect(after.stdout).toContain('pending rows: 1');
+  });
+}, 240_000);

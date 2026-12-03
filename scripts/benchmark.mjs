@@ -280,7 +280,8 @@ function parseRun(file, id, meta, lines, session) {
         toolById.set(c.id, { name: c.name, input, path: p, ts: stamp(o), whole: input.offset == null && input.limit == null, wrote: edits.some((e) => sameFile(e.path, p)) });
         if (['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(c.name)) edits.push({ path: p, ts: stamp(o) });
         // Round r3 (Phase 10.1): every shell command, and the folder a Grep or Glob searches, for the contamination scan.
-        if (c.name === 'Bash') commands.push({ command: String(input.command ?? ''), ts: stamp(o) });
+        // Every tool whose input holds a command string (Bash, PowerShell and any other shell-like tool), not only Bash.
+        if (typeof input.command === 'string') commands.push({ command: input.command, ts: stamp(o) });
         // A search with no path is kept with an empty one: it searches the session's folder (the real checkout), which the scan must see.
         if (c.name === 'Grep' || c.name === 'Glob') searches.push({ path: typeof input.path === 'string' ? slash(input.path) : '', ts: stamp(o) });
         if (c.name === 'SubagentHandback') {

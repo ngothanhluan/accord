@@ -3,6 +3,14 @@
 
 const round1 = (x) => Math.round(x * 10) / 10;
 
+// The median of round r3: the middle value of an odd count, the mean of the two middle values of an even count, 0 of none. Rounds 1 and 2 are published with the upper middle of round.mjs, which stays as it is.
+export const median = (xs) => {
+  if (!xs.length) return 0;
+  const s = [...xs].sort((a, b) => a - b);
+  const mid = s.length >> 1;
+  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+};
+
 // ---- reply grammar ----
 const FINDING = /^\s*\**\s*(Must|Should|Nice)\b\**\s*[—–-]\s*(.*)$/;
 const NUMBERED = /^\s*(\d+)\.\s*(.*)$/;
@@ -226,8 +234,19 @@ const POSIX = /(?<![A-Za-z0-9_.:/\\~-])\/[A-Za-z0-9_.@+-][^\s`'"<>|,;)]*/g;
 // Absolute paths every shell command may name without leaking a sample's answer.
 const SYSTEM = /^\/(?:dev|proc|sys|usr|bin|sbin|lib|lib64|etc|nix)(?:\/|$)/;
 const fold = (s) => s.replace(/\\/g, '/').toLowerCase();
-const trim = (s) => fold(s).replace(/\/+$/, '');
-const insideAt = (folded, dirs) => dirs.some((d) => folded === d || folded.startsWith(d + '/'));
+// `.` and `..` segments are resolved before a path is compared (a path that climbs out of the replay by `..` is outside it); a `..` that climbs past the start stays, and is outside whatever it follows.
+function resolveDots(folded) {
+  const out = [];
+  for (const seg of folded.split('/')) {
+    if (seg === '' || seg === '.') continue;
+    if (seg === '..') { if (out.length && out[out.length - 1] !== '..') out.pop(); else out.push('..'); continue; }
+    out.push(seg);
+  }
+  return (folded.startsWith('/') ? '/' : '') + out.join('/');
+}
+const resolved = (s) => resolveDots(fold(s));
+const trim = (s) => resolved(s).replace(/\/+$/, '');
+const insideAt = (p, dirs) => !/(^|\/)\.\.(\/|$)/.test(p) && dirs.some((d) => p === d || p.startsWith(d + '/'));
 
 // The reasons a run does not count: every absolute path it read, edited, searched or named in a command outside the replay `root`
 // and the `allowed` folders, and every commit id of a `later` commit it named in a command. An empty list means the run counts.
@@ -246,7 +265,7 @@ export function contaminated(run, { root, allowed = [], later = [] }) {
       const p = String(e?.path ?? '');
       // A read or an edit names a file, so an empty path is no file; a search with no path is the session's folder.
       if (p === '') { if (verb === 'searched') add(`${verb} ${NO_PATH} outside the replay`); continue; }
-      if (!absolute(p) || !insideAt(fold(p), dirs)) add(`${verb} ${p.replace(/\\/g, '/')} outside the replay`);
+      if (!absolute(p) || !insideAt(resolved(p), dirs)) add(`${verb} ${p.replace(/\\/g, '/')} outside the replay`);
     }
   }
   const ids = later.map((id) => String(id).toLowerCase());
@@ -260,7 +279,8 @@ export function contaminated(run, { root, allowed = [], later = [] }) {
     for (const w of where) {
       // A folder name holding a space is not cut at the space: compare the rest of the command with each folder too.
       const rest = fold(command.slice(w.at));
-      const inside = insideAt(w.folded ?? fold(w.text), dirs) || dirs.some((d) => rest.startsWith(d) && (rest.length === d.length || /[\s/"'`]/.test(rest[d.length])));
+      const spaced = (d) => rest.startsWith(d) && (rest.length === d.length || /[\s/"'`]/.test(rest[d.length])) && insideAt(resolveDots(d + /^[^\s"'`]*/.exec(rest.slice(d.length))[0]), dirs);
+      const inside = insideAt(resolveDots(w.folded ?? fold(w.text)), dirs) || dirs.some(spaced);
       if (!inside) add(`command \`${command.trim()}\` names ${w.text.replace(/\\/g, '/')} outside the replay`);
     }
     for (const m of command.toLowerCase().matchAll(/(?<![0-9a-z])[0-9a-f]{7,40}(?![0-9a-z])/g)) {

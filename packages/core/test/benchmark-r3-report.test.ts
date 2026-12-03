@@ -311,8 +311,8 @@ it("risk:calculation the judge section gives each arm's four measures, a kind sp
 
   const records = [401, 402, 403, 404].map((n) => ({ n, truth: 'real', verdict: 'holds', minutes: 1 })).concat([1000, 1001].map((n) => ({ n, truth: 'false', verdict: 'does not hold', minutes: 1 })));
   const loop = loopArithmetic(records, fixMinutes);
-  // Without the judge every finding is fixed: 10+20+30+40 for the real ones, the median 30 for each false one. With it: 6 judge minutes and the fixes of the four kept.
-  expect(loop).toMatchObject({ findings: 6, dropped: 2, withoutJudge: 160, withJudge: 106, difference: 54 });
+  // Without the judge every finding is fixed: 10+20+30+40 for the real ones, the median 25 (the mean of 20 and 30) for each false one. With it: 6 judge minutes and the fixes of the four kept.
+  expect(loop).toMatchObject({ findings: 6, dropped: 2, withoutJudge: 150, withJudge: 106, difference: 44 });
 });
 
 it('risk:calculation with 4 false findings the judge section states the benefit measured instead (10.1-ac-12, D-17)', async () => {
@@ -581,4 +581,131 @@ it('risk:calculation a part with one sample lists that sample\'s row per arm and
   expect(md).toContain('| 101 | T-1 | ac-3 | sonnet medium | 1 of 1 | 2.0 |');
   expect(md).toContain('| 101 | T-1 | ac-3 | haiku medium | 0 of 1 | 4.0 |');
   expect(md.split('\n').filter((l) => /^(Proposed: |The default stays:)/.test(l))).toEqual([expect.stringContaining('The default stays: no other arm has at least 4 samples in common')]);
+});
+
+// ---- 10.1-23 task 5: the median of an even count is the mean of the two middle values in r3 (review WR-02) ----
+
+it('risk:calculation the r3 median of an even count is the mean of the two middle values, of an odd count the middle one, of none 0 (10.1-23)', async () => {
+  const { median } = (await import(new URL('../../../scripts/r3-score.mjs', import.meta.url).href)) as { median: (xs: number[]) => number };
+  expect(median([2, 4])).toBe(3);
+  expect(median([1, 2, 3])).toBe(2);
+  expect(median([])).toBe(0);
+  expect(median([10, 1, 3, 2])).toBe(2.5);
+  expect(median([5])).toBe(5);
+  // The list given is not reordered.
+  const xs = [3, 1, 2];
+  median(xs);
+  expect(xs).toEqual([3, 1, 2]);
+});
+
+it('risk:calculation an arm with an even number of runs shows the mean of the two middle minutes as its median, the round-1 median stays the upper middle (10.1-23)', async () => {
+  const { partTable } = await mod();
+  const round = (await import(new URL('../../../scripts/round.mjs', import.meta.url).href)) as { median: (xs: number[]) => number };
+  const def = defOf({ scout: ['haiku low'] });
+  const rec = (n: number, min: number) => ({ tag: tagOf('scout', n, 'haiku low'), n, model: 'haiku', effort: 'low', minutes: min, active: min, usage: USAGE, entry: { scout: SCOUT_OK } });
+  const out = partTable('scout', def, [rec(1, 2), rec(2, 4)]);
+  expect(out.text).toContain('| haiku | low | 2 | default | 3.0 | 3.0 |');
+  // Rounds 1 and 2 are published with round.mjs: its median is left as it was.
+  expect(round.median([2, 4])).toBe(4);
+});
+
+// ---- 10.1-23 task 6: the report writer redacts every output and says what it must say (gaps ac-17, ac-13, review WR-04) ----
+
+it('risk:security no home folder path reaches round-r3.md or round-r3.json, in any slash form or short-name form, and the bench root is <bench> (10.1-23, WR-04)', async () => {
+  const { r3Report, r3Json } = await mod();
+  const def = defOf({ scout: ['haiku low', 'haiku high'] });
+  const s = scoutState({ 'haiku low': [5, 5, 5, 5], 'haiku high': [3, 3, 3, 3] });
+  const low = tagOf('scout', 1, 'haiku low');
+  const high = tagOf('scout', 1, 'haiku high');
+  const forms = ['C:/Users/ABCDEF~1/AppData/Local/Temp/x', 'C:\\Users\\ABCDEF~1\\AppData\\Local\\Temp\\x', 'c:\\users\\abcdef~1/AppData/x', '/c/Users/ABCDEF~1/AppData/x', 'C:\\\\Users\\\\ABCDEF~1\\\\x'];
+  const old = { ...run('old1', 4), contaminated: forms.map((p) => `read ${p} outside the replay`), loaded: true };
+  (s.runs[low] as Obj).superseded = [old];
+  (s.runs[low] as Obj).reply = `the reply names ${forms[1]} and C:/Work/accord-bench/r3/${low}/a.ts`;
+  s.checks[high] = { runId: (s.runs[high] as { id: string }).id, scout: null, reason: `tests.affected exited 0 and left no report at ${forms[0]}/out.xml` };
+  s.leftOut = { scout: { 7: `${forms[2]} is not there` } };
+  s.collectNotes = { scout: [`  ${tagOf('scout', 2, 'haiku low')}: run old2 is not counted (contaminated: read ${forms[3]} outside the replay)`] };
+  s.builds = { 'ST-LN-73': { replay: 'C:/Work/accord-bench/r3/build-ST-LN-73', base: 'b', head: 'h', removed: [`a line naming ${forms[0]}`], runs: [], minutes: {} } };
+  const ctx = { def, samples: scoutSamples(4), redact: [['C:/Work/accord-bench', '<bench>'], ['C:/Work/accord', '<repo>'], ['C:/Users/Some Name', '<home>']], notes: `a note naming ${forms[1]} and C:/Work/accord-bench/r3/x` };
+  const md = r3Report(s, ctx);
+  const json = JSON.stringify(r3Json(s, ctx));
+  for (const [name, text] of [['md', md], ['json', json]] as const) {
+    expect(text, name).not.toMatch(/users/i);
+    expect(text, name).not.toContain('ABCDEF');
+    expect(text, name).not.toContain('C:/Work/accord-bench');
+    expect(text, name).toContain('<bench>');
+  }
+  expect(md).toContain('<home>');
+  expect(json).toContain('<home>');
+  // The part section's own line (a counted run not scored) is redacted too.
+  expect(md).toContain('it has no score (tests.affected exited 0 and left no report at <home>/AppData/Local/Temp/x/out.xml)');
+});
+
+it('risk:security the report is redacted without a redact list from the runner: a home folder is <home> all the same (10.1-23, WR-04)', async () => {
+  const { r3Report } = await mod();
+  const def = defOf({ scout: ['haiku low'] });
+  const s = scoutState({ 'haiku low': [5] });
+  (s.runs[tagOf('scout', 1, 'haiku low')] as Obj).superseded = [{ ...run('old1', 4), loaded: true, contaminated: ['read C:/Users/ABCDEF~1/AppData/Local/Temp/x outside the replay'] }];
+  const md = r3Report(s, { def, samples: scoutSamples(1) });
+  expect(md).not.toMatch(/Users\//);
+  expect(md).not.toContain('ABCDEF');
+  expect(md).toContain('<home>/AppData/Local/Temp/x');
+});
+
+// V2-03 samples: the default reviewer arm once under lens intent (found `intent[i]` of 1 known defect) and once under lens both (found `both[i]`).
+function v203Fixture(intent: number[], both: number[]) {
+  const def = defOf({ reviewer: ['sonnet high', 'sonnet medium'] });
+  def.approved = { v203: true };
+  const s = emptyState();
+  const samples: Obj[] = [];
+  intent.forEach((found, i) => {
+    const n = 21 + i;
+    samples.push(sample('reviewer', n, { lens: 'intent', lensBy: 'record', signals: SIG(), v203: true, known: [known(`K${n}`)] }));
+    const d = add(s, 'reviewer', n, 'sonnet high', { min: 4, reply: lensReply('test:t#x') });
+    judged(s, d, found ? [FOUND(1), FOUND(1), FOUND(1)] : [MISSED, MISSED, MISSED]);
+    const b = add(s, 'reviewer', n, 'sonnet high', { min: 4, reply: lensReply('test:t#x'), row: { v203: true, lens: 'both' } }, `${tagOf('reviewer', n, 'sonnet high')}-both`);
+    judged(s, b, both[i] ? [FOUND(1), FOUND(1), FOUND(1)] : [MISSED, MISSED, MISSED]);
+  });
+  return { def, s, samples };
+}
+const v203Of = async (intent: number[], both: number[]) => {
+  const { r3Report } = await mod();
+  const { def, s, samples } = v203Fixture(intent, both);
+  const md = section(r3Report(s, { def, samples }), '## reviewer');
+  return md.split('\n').filter((l) => /^(The question stays open|Lens (both|intent) found more|The two lenses)/.test(l));
+};
+
+it('risk:calculation V2-03 says the question stays open with its counts when both lenses found the same on every sample or fewer than 4 samples were compared, and says which lens found more otherwise (10.1-23, ac-17)', async () => {
+  // Fewer than 4 samples, even with a difference.
+  expect(await v203Of([0, 1], [1, 1])).toEqual(['The question stays open: 2 samples, 1 found under intent and 2 found under both; too few to show a difference.']);
+  // 4 samples, the same count on every one.
+  expect(await v203Of([1, 0, 1, 1], [1, 0, 1, 1])).toEqual(['The question stays open: 4 samples, 3 found under intent and 3 found under both; too few to show a difference.']);
+  // 4 samples with a difference: the lens that found more is named.
+  expect(await v203Of([0, 0, 1, 1], [1, 1, 1, 1])).toEqual(['Lens both found more known defects than lens intent: 4 against 2 on 4 samples.']);
+  expect(await v203Of([1, 1, 1, 1], [0, 1, 1, 0])).toEqual(['Lens intent found more known defects than lens both: 4 against 2 on 4 samples.']);
+  // The same total split differently across samples.
+  expect(await v203Of([1, 0, 1, 0], [0, 1, 0, 1])).toEqual(['The two lenses found the same number of known defects (2 and 2) on 4 samples, on different samples.']);
+});
+
+it('risk:calculation a build with a defect open at the end that review.md does not hold fails the second clause, prints it, the critic minutes against the review-fix-final minutes, and its caveats (10.1-23, ac-13)', async () => {
+  const { r3Report } = await mod();
+  const { def, s } = buildFixture();
+  const b = s.builds['ST-LN-73'] as { compare: { verdicts: Record<string, unknown> }; openMusts: unknown[]; openAtEnd?: string[]; caveats?: string[] };
+  b.compare.verdicts.m3 = b.compare.verdicts.m2;
+  const quiet = section(r3Report(s, { def, samples: [] }), '## Leaving the plan critic out (D-09)');
+  expect(quiet).toContain('Result: quality holds');
+  // Per ticket: the critic's own minutes (4.3) against the build's review (5) plus fix (0) plus final (6).
+  expect(quiet).toContain("Leaving the critic out saved the critic's 4.3 min; the build spent 11.0 min in review, fix and final review.");
+  expect(quiet).not.toContain('Caveats');
+  b.openAtEnd = ['the verifier found test/lock.ts turns stage-skills ac-5 red; no review round found it'];
+  b.caveats = ["the critic's Must was already a Decision of the ticket", 'a second caveat, verbatim'];
+  const md = section(r3Report(s, { def, samples: [sample('critic-plan', 601, { ticket: 'ST-LN-73' })] }), '## Leaving the plan critic out (D-09)');
+  expect(md).toContain('New Musts open at the end: 1');
+  expect(md).toContain('the verifier found test/lock.ts turns stage-skills ac-5 red; no review round found it');
+  expect(md).toContain('Result: quality does not hold by the second clause');
+  expect(md).not.toContain('Result: quality holds');
+  expect(md).toContain("- the critic's Must was already a Decision of the ticket");
+  expect(md).toContain('- a second caveat, verbatim');
+  expect(md).toContain("Leaving the critic out saved the critic's 4.3 min; the build spent 11.0 min in review, fix and final review.");
+  // No build with the critic was run, so no total comparison is claimed.
+  expect(md).not.toMatch(/total time (went|rose|fell|dropped)/i);
 });

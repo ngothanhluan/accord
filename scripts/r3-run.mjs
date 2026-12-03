@@ -13,7 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse as parseYaml } from 'yaml';
 import { checkR3, estimateR3, estimateText, r3Rows, stepUpRows } from './r3-round.mjs';
 import { SCOUT_MEASURES, describe, dispatchTable, exitState, matchNamed, scoreScout } from './round.mjs';
-import { leakCheck, prepareReplay, removeReplay } from './r3-replay.mjs';
+import { MARKER, leakCheck, prepareReplay, removeReplay } from './r3-replay.mjs';
 import { contaminated, findingsOf, majority, majorityLabel, modelLabelOf, modelVerdictOf, precheck } from './r3-score.mjs';
 import { partSection, r3Json, r3Report } from './r3-report.mjs';
 import { ALL_PARTS, WRITER_PARTS, briefFor, buildCompareBrief, followupBrief, itemText, labelBrief, modelJudgeBrief } from './r3-briefs.mjs';
@@ -26,6 +26,7 @@ const USAGE = 'usage: node scripts/benchmark.mjs --round r3 --estimate [--size A
   + '       node scripts/benchmark.mjs --round r3 --followup --part planner|executor [--cli <absolute path of a built cli.js>]\n'
   + '       node scripts/benchmark.mjs --round r3 --judge --part <part> [--label]\n'
   + '       node scripts/benchmark.mjs --round r3 --build <ticket> --plan [--cli <absolute path of a built cli.js>] | --collect | --judge\n'
+  + '       node scripts/benchmark.mjs --round r3 --reset-replay <tag>    (the replay of a writer row back to its claim commit, before a re-run)\n'
   + '       node scripts/benchmark.mjs --round r3 --score --part <part>   (one part\'s section to stdout, nothing written)\n'
   + '       node scripts/benchmark.mjs --round r3                        (writes docs/benchmark/round-r3.md and round-r3.json)\n'
   + `       <part> is one of ${ALL_PARTS.join(', ')}\n`;
@@ -58,6 +59,46 @@ function saveState(file, state) {
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(state, null, 2) + '\n');
   fs.renameSync(tmp, file);
+}
+
+// ---- a re-run of a writer row starts in a clean replay (10.1-23, review CR-01) ---------------------------------------------
+// A writer row owns its replay and a re-run of the row (its earlier run was loaded, contaminated or refused) would start on top of the earlier run's commits, files and reports.
+// `--reset-replay <tag>` puts the replay back at its claim commit; --plan, --collect and --pending name it for every row that needs it.
+const resetCommand = (tag) => `node scripts/benchmark.mjs --round r3 --reset-replay ${tag}`;
+function needsReset(state, tag) {
+  const rec = state.replays[tag], saved = state.runs[tag];
+  if (!rec || !saved || !isWriter(rec.part ?? state.rows[tag]?.part)) return false;
+  const bad = saved.loaded || (saved.contaminated ?? []).length > 0 || saved.refused === true;
+  return bad && !(rec.resetFor ?? []).includes(saved.id);
+}
+
+// `git reset --hard <claim commit>` and `git clean -fdx` (ignored files such as .accord-reports included, `node_modules` kept: the setup is not run again) in the replay of `tag`,
+// only when the replay's own `.git/accord-bench-r3` names that folder and the folder is itself the root of its repository.
+function resetPart({ tag, deps, repo }) {
+  const { bench } = deps.mainBench(repo);
+  const stateFile = `${bench}/round-r3.json`;
+  const state = readState(stateFile);
+  const rec = state.replays[tag];
+  if (!rec) throw new Problem(`no replay is recorded for ${tag}: it is a row tag of --plan --part <writer part>`);
+  const part = rec.part ?? state.rows[tag]?.part;
+  if (!isWriter(part)) throw new Problem(`${tag} is a row of ${part ?? 'a part'} whose replay is shared and read-only: only the replay of a writer row (${WRITER_PARTS.join(', ')}) is reset`);
+  if (!HEX40.test(rec.head ?? '')) throw new Problem(`the state holds no claim commit for the replay of ${tag}`);
+  const dir = slashed(path.resolve(rec.dir));
+  let named;
+  try { named = fs.readFileSync(path.join(dir, '.git', MARKER), 'utf8'); } catch { /* no marker */ }
+  if (named !== dir) throw new Problem(`${dir} holds no bench marker (${MARKER}) naming it; nothing was reset`);
+  let top = '';
+  try { top = slashed(path.resolve(gitIn(dir, ['rev-parse', '--show-toplevel']).trim())); } catch { /* not a repository */ }
+  if (top.toLowerCase() !== dir.toLowerCase()) throw new Problem(`${dir} is not the root of its own repository; nothing was reset`);
+  gitIn(dir, ['reset', '--hard', '-q', rec.head]);
+  gitIn(dir, ['clean', '-fdxq', '-e', 'node_modules']);
+  const saved = state.runs[tag];
+  rec.resetFor = [...new Set([...(rec.resetFor ?? []), ...(saved ? [saved.id, ...(saved.superseded ?? []).map((x) => x.id)] : [])])];
+  rec.resets = (rec.resets ?? 0) + 1;
+  rec.resetAt = new Date().toISOString();
+  saveState(stateFile, state);
+  process.stdout.write(`bench root: ${bench}\nreset: ${tag}: ${dir} is at ${rec.head}; untracked and ignored files are removed (node_modules is kept)\n`);
+  return 0;
 }
 
 // ---- the definition ---------------------------------------------------------------------------------------------------------
@@ -208,6 +249,7 @@ async function planPart({ repo, def, part, cliArg, deps }) {
         try {
           const own = prepareWriter({ sample, part, row: r, main, bench, cli, state, stateFile });
           side.set(r.tag, own);
+          if (needsReset(state, r.tag)) process.stdout.write(`reset: ${r.tag}: the replay holds the work of its earlier run (${whyNot(state.runs[r.tag]).join('; ')}); run ${resetCommand(r.tag)} before it is dispatched again\n`);
           rows.push({ ...r, replay: own.replay, cli, later: laterOf(sample) });
           any = true;
         } catch (e) { leave(n, `${r.tag}: ${msgOf(e)}`); }
@@ -637,7 +679,7 @@ function pendingPart({ repo, part, deps }) {
   const reason = (r) => {
     const rec = state.runs[r.tag];
     if (!rec) return '-';
-    return whyNot(rec).join('; ') || '-';
+    return [whyNot(rec).join('; ') || '-', ...(needsReset(state, r.tag) ? [`before the re-run: ${resetCommand(r.tag)}`] : [])].join('; ');
   };
   const header = dispatchTable([], NAME).split('\n').slice(0, 2);
   const table = [...header, ...open.map((r) => `| ${describe(r.tag, NAME)} | ${r.agent} | ${r.model} | ${r.effort} | ${r.prompt} | ${quiet(reason(r))} |`)];
@@ -1195,6 +1237,10 @@ export async function r3Main(args, { repo, deps }) {
         cli = slashed(more[1]);
       }
       return await buildPart({ repo, def: await loadDef(repo), ticket, action, cliArg: cli, deps });
+    }
+    if (args[0] === '--reset-replay') {
+      if (args.length !== 2 || args[1] === '' || args[1].startsWith('--')) return err(USAGE);
+      return resetPart({ repo, tag: args[1], deps });
     }
     if (!MODES.includes(args[0])) return err(USAGE);
     let part, cliArg, label = false;

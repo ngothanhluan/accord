@@ -601,3 +601,109 @@ it('risk:security a PowerShell call naming a path outside the replay marks the r
     expect(runs[tag('sonnet-medium')].contaminated).toEqual([]);
   });
 }, 300_000);
+
+// ---- 10.1-23 task 4: a re-run of a writer row starts in a clean replay (review CR-01) ----
+
+it('risk:regression --reset-replay puts a writer replay back at its claim commit and removes what the first run left, ignored files included (10.1-23, ac-5, CR-01)', async () => {
+  await withTmp((t) => {
+    const f = fixture(t);
+    f.write({ executor: { samples: [1] } }, [f.executor(1)], APPROVED);
+    expect(f.plan('executor').status).toBe(0);
+    const tag = 'executor-1-sonnet-high-1';
+    const replay = `${f.bench}/r3/${tag}`;
+    const head = f.state().replays[tag].head;
+    // The first run: a commit, an untracked file, a folder of the CLI's reports and a modified tracked file.
+    f.build(replay, 'red');
+    writeFileSync(`${replay}/leftover.txt`, 'x');
+    mkdirSync(`${replay}/.accord-reports/T-1`, { recursive: true });
+    writeFileSync(`${replay}/.accord-reports/T-1/old.md`, 'old');
+    writeFileSync(`${replay}/.gitignore`, 'ignored.log\n');
+    writeFileSync(`${replay}/ignored.log`, 'log');
+    // Setup output stays: a re-run does not install again.
+    mkdirSync(`${replay}/node_modules/pkg`, { recursive: true });
+    writeFileSync(`${replay}/node_modules/pkg/index.js`, 'kept');
+    writeFileSync(`${replay}/jt.cjs`, 'changed');
+    expect(f.git(replay, 'rev-parse', 'HEAD')).not.toBe(head);
+
+    const reset = f.cmd('--reset-replay', tag);
+    expect(reset.stderr).toBe('');
+    expect(reset.status).toBe(0);
+    expect(reset.stdout).toContain(`reset: ${tag}`);
+    expect(f.git(replay, 'rev-parse', 'HEAD')).toBe(head);
+    expect(readFileSync(`${replay}/src.txt`, 'utf8').replace(/\r?\n$/, '')).toBe('built');
+    expect(readFileSync(`${replay}/jt.cjs`, 'utf8')).toContain('node:fs');
+    for (const gone of ['leftover.txt', '.accord-reports', 'ignored.log', '.gitignore']) expect(existsSync(`${replay}/${gone}`), gone).toBe(false);
+    expect(readFileSync(`${replay}/node_modules/pkg/index.js`, 'utf8')).toBe('kept');
+    expect(f.git(replay, 'status', '--porcelain', '--ignored').replace(/\r/g, '')).toBe('?? node_modules/');
+    expect(f.state().replays[tag]).toMatchObject({ head, resets: 1 });
+    expect(f.state().replays[tag].resetAt).toMatch(/^\d{4}-\d\d-\d\dT/);
+    // A second reset of a clean replay changes nothing and counts again.
+    expect(f.cmd('--reset-replay', tag).status).toBe(0);
+    expect(f.state().replays[tag].resets).toBe(2);
+  });
+}, 240_000);
+
+it('risk:security --reset-replay refuses a folder with no bench marker naming it, a reader replay and an unknown tag, and deletes nothing (10.1-23, CR-01)', async () => {
+  await withTmp((t) => {
+    const f = fixture(t);
+    f.write({ executor: { samples: [1] }, scout: { samples: [1] } }, [f.executor(1), f.sample('scout', 1, { mode: 'snapshot' })], APPROVED, ['scout']);
+    expect(f.plan('executor').status).toBe(0);
+    expect(f.plan('scout').status).toBe(0);
+    const tag = 'executor-1-sonnet-high-1';
+    const replay = `${f.bench}/r3/${tag}`;
+    f.build(replay, 'red');
+    writeFileSync(`${replay}/leftover.txt`, 'x');
+    const before = f.git(replay, 'rev-parse', 'HEAD');
+    // The marker names another folder: refused.
+    writeFileSync(`${replay}/.git/accord-bench-r3`, `${t}/elsewhere`);
+    const refused = f.cmd('--reset-replay', tag);
+    expect(refused.status).toBe(2);
+    expect(refused.stderr).toContain('accord-bench-r3');
+    // No marker at all: refused.
+    rmSync(`${replay}/.git/accord-bench-r3`);
+    expect(f.cmd('--reset-replay', tag).status).toBe(2);
+    expect(f.git(replay, 'rev-parse', 'HEAD')).toBe(before);
+    expect(existsSync(`${replay}/leftover.txt`)).toBe(true);
+    // A reader part's replay is shared and read-only; an unknown tag has no replay.
+    const reader = f.cmd('--reset-replay', 'scout-1-haiku-low-1');
+    expect(reader.status).toBe(2);
+    expect(reader.stderr).toContain('writer');
+    const unknown = f.cmd('--reset-replay', 'executor-9-sonnet-high-1');
+    expect(unknown.status).toBe(2);
+    expect(unknown.stderr).toContain('no replay');
+    expect(f.cmd('--reset-replay').status).toBe(2);
+  });
+}, 240_000);
+
+it('risk:regression a writer row whose first run is not counted is told to reset its replay by --pending and --plan, and a counted one is not (10.1-23, CR-01)', async () => {
+  await withTmp((t) => {
+    const f = fixture(t);
+    f.write({ executor: { samples: [1, 2] } }, [f.executor(1), f.executor(2)], APPROVED);
+    expect(f.plan('executor').status).toBe(0);
+    const tag = (n: number) => `executor-${n}-sonnet-high-1`;
+    // Run 1 reads the real checkout (contaminated); run 2 is clean.
+    f.build(`${f.bench}/r3/${tag(1)}`, 'green');
+    f.writeRun({ id: 'e1', tag: tag(1), agent: 'accord-executor', model: 'sonnet', effort: 'high', steps: [[0, { name: 'Bash', input: { command: `cat ${f.repo}/notes.txt` } }], [1, 'DONE\ncommits: abc']] });
+    f.build(`${f.bench}/r3/${tag(2)}`, 'green');
+    f.runExecutor('e2', tag(2), 'DONE\ncommits: abc build');
+    const collect = f.collect('executor');
+    expect(collect.lines).toContain('counted: 1 of 2; not counted: 1');
+    const pending = f.cmd('--pending', '--part', 'executor');
+    const row = pending.lines.find((l) => l.startsWith(`| bench r3 ${tag(1)} `));
+    expect(row).toContain(`--reset-replay ${tag(1)}`);
+    expect(pending.lines.some((l) => l.startsWith(`| bench r3 ${tag(2)} `))).toBe(false);
+    expect(pending.stdout).not.toContain(`--reset-replay ${tag(2)}`);
+    const again = f.plan('executor');
+    expect(again.status).toBe(0);
+    expect(again.stdout).toContain(`reset: ${tag(1)}: the replay holds the work of its earlier run`);
+    expect(again.stdout).toContain(`--reset-replay ${tag(1)}`);
+    expect(again.stdout).not.toContain(`--reset-replay ${tag(2)}`);
+    // Once the replay is reset the notice goes; the row stays open until a clean run is counted, and the reset is recorded.
+    expect(f.cmd('--reset-replay', tag(1)).status).toBe(0);
+    expect(f.state().replays[tag(1)].resets).toBe(1);
+    expect(f.plan('executor').stdout).not.toContain('--reset-replay');
+    const after = f.cmd('--pending', '--part', 'executor');
+    expect(after.stdout).not.toContain('--reset-replay');
+    expect(after.stdout).toContain('pending rows: 1');
+  });
+}, 240_000);

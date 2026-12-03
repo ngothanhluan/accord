@@ -255,31 +255,46 @@ it('risk:regression when the default executor run passes its task test and finis
 it('risk:regression no step-up row exists before the default arm runs are collected, and a run that did not finish earns one (D-15, D-19)', async () => {
   await withTmp((t) => {
     const f = fixture(t);
-    f.write({ executor: { samples: [1, 2, 3] } }, [f.executor(1), f.executor(2), f.executor(3)], APPROVED);
+    f.write({ executor: { samples: [1, 2, 3, 4] } }, [f.executor(1, { verify: ['test/a.test.ts#another-case'] }), f.executor(2), f.executor(3), f.executor(4)], APPROVED);
     expect(f.plan('executor').status).toBe(0);
     const tag = (n: number) => `executor-${n}-sonnet-high-1`;
     const before = f.stepUp('executor');
     expect(before.status).toBe(2);
     expect(before.stderr).toContain('--collect --part executor');
-    expect(Object.keys(f.state().rows).sort()).toEqual([tag(1), tag(2), tag(3)]);
+    expect(Object.keys(f.state().rows).sort()).toEqual([tag(1), tag(2), tag(3), tag(4)]);
     expect(existsSync(`${f.bench}/r3/executor-1-opus-high-1`)).toBe(false);
 
-    // 1: tests pass but no commit after the claim. 2: a commit and green tests, but the report closes BLOCKED. 3: green and done.
+    // 1: no commit after the claim and the task test is not in the report. 2: a commit and green tests, but the report closes BLOCKED. 3: green and done.
+    // 4: no commit, the task test already passes and the report is DONE: the task may end with no change (10.1-23 task 2).
     f.runExecutor('e1', tag(1), 'DONE\ncommits: none');
     f.build(`${f.bench}/r3/${tag(2)}`, 'green');
     f.runExecutor('e2', tag(2), 'BLOCKED: permission src.txt\ncommits: abc build');
     f.build(`${f.bench}/r3/${tag(3)}`, 'green');
     f.runExecutor('e3', tag(3), 'DONE\ncommits: abc build');
-    expect(f.collect('executor').lines).toContain('counted: 3 of 3; not counted: 0');
+    f.runExecutor('e4', tag(4), 'DONE\ncommits: none');
+    expect(f.collect('executor').lines).toContain('counted: 4 of 4; not counted: 0');
     const checks = f.state().checks;
-    expect(checks[tag(1)]).toMatchObject({ tests: 'pass', finished: false });
-    expect(checks[tag(2)]).toMatchObject({ tests: 'pass', finished: false });
-    expect(checks[tag(3)]).toMatchObject({ tests: 'pass', finished: true });
+    expect(checks[tag(1)]).toMatchObject({ tests: 'fail', finished: false, committed: false });
+    expect(checks[tag(2)]).toMatchObject({ tests: 'pass', finished: false, committed: true });
+    expect(checks[tag(3)]).toMatchObject({ tests: 'pass', finished: true, committed: true });
+    expect(checks[tag(4)]).toMatchObject({ tests: 'pass', finished: true, committed: false });
     const up = f.stepUp('executor');
     expect(up.status).toBe(0);
     expect(up.lines.filter((l) => l.startsWith('| bench r3 ')).map((l) => l.split(' | ')[0])).toEqual(['| bench r3 executor-1-opus-high-1', '| bench r3 executor-2-opus-high-1']);
   });
 }, 240_000);
+
+it('risk:regression a run with no commit that closes BLOCKED is not finished even when the task tests pass (10.1-23 task 2)', async () => {
+  await withTmp((t) => {
+    const f = fixture(t);
+    f.write({ executor: { samples: [1] } }, [f.executor(1)], APPROVED);
+    expect(f.plan('executor').status).toBe(0);
+    const tag = 'executor-1-sonnet-high-1';
+    f.runExecutor('e1', tag, 'BLOCKED: no permission\ncommits: none');
+    expect(f.collect('executor').lines).toContain('counted: 1 of 1; not counted: 0');
+    expect(f.state().checks[tag]).toMatchObject({ tests: 'pass', finished: false, committed: false });
+  });
+}, 120_000);
 
 it('risk:regression a test command that exits 3 is the environment, not a failed run, and a report with the verify id missing is a failed run (D-14)', async () => {
   await withTmp((t) => {

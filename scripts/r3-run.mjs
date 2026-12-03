@@ -463,7 +463,9 @@ async function checkOf({ part, row, rec, sample, state, main, deps }) {
     let committed = false;
     try { committed = Number(gitIn(replay, ['rev-list', '--count', `${claim}..HEAD`]).trim()) > 0; } catch { /* no claim commit to count from */ }
     const t = taskTests(replay, sample);
-    return { tests: t.tests, finished: committed && !closesBlocked(rec.reply), reason: t.reason };
+    // A task may end with no change when its test is already under the line (the perf tasks of samples 801 and 802): finished is no BLOCKED closing report and either a commit or the task's verify tests passing.
+    // `committed` stays its own stored fact.
+    return { tests: t.tests, committed, finished: !closesBlocked(rec.reply) && (committed || t.tests === 'pass'), reason: t.reason };
   }
   if (part === 'planner') {
     const s = exitState(cliStatus(row.cli, replay, ['gate', 'plan', row.ticket]), 'accord gate plan');

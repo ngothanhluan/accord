@@ -3,6 +3,14 @@
 
 const round1 = (x) => Math.round(x * 10) / 10;
 
+// The median of round r3: the middle value of an odd count, the mean of the two middle values of an even count, 0 of none. Rounds 1 and 2 are published with the upper middle of round.mjs, which stays as it is.
+export const median = (xs) => {
+  if (!xs.length) return 0;
+  const s = [...xs].sort((a, b) => a - b);
+  const mid = s.length >> 1;
+  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+};
+
 // ---- reply grammar ----
 const FINDING = /^\s*\**\s*(Must|Should|Nice)\b\**\s*[—–-]\s*(.*)$/;
 const NUMBERED = /^\s*(\d+)\.\s*(.*)$/;

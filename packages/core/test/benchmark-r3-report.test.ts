@@ -311,8 +311,8 @@ it("risk:calculation the judge section gives each arm's four measures, a kind sp
 
   const records = [401, 402, 403, 404].map((n) => ({ n, truth: 'real', verdict: 'holds', minutes: 1 })).concat([1000, 1001].map((n) => ({ n, truth: 'false', verdict: 'does not hold', minutes: 1 })));
   const loop = loopArithmetic(records, fixMinutes);
-  // Without the judge every finding is fixed: 10+20+30+40 for the real ones, the median 30 for each false one. With it: 6 judge minutes and the fixes of the four kept.
-  expect(loop).toMatchObject({ findings: 6, dropped: 2, withoutJudge: 160, withJudge: 106, difference: 54 });
+  // Without the judge every finding is fixed: 10+20+30+40 for the real ones, the median 25 (the mean of 20 and 30) for each false one. With it: 6 judge minutes and the fixes of the four kept.
+  expect(loop).toMatchObject({ findings: 6, dropped: 2, withoutJudge: 150, withJudge: 106, difference: 44 });
 });
 
 it('risk:calculation with 4 false findings the judge section states the benefit measured instead (10.1-ac-12, D-17)', async () => {
@@ -581,4 +581,30 @@ it('risk:calculation a part with one sample lists that sample\'s row per arm and
   expect(md).toContain('| 101 | T-1 | ac-3 | sonnet medium | 1 of 1 | 2.0 |');
   expect(md).toContain('| 101 | T-1 | ac-3 | haiku medium | 0 of 1 | 4.0 |');
   expect(md.split('\n').filter((l) => /^(Proposed: |The default stays:)/.test(l))).toEqual([expect.stringContaining('The default stays: no other arm has at least 4 samples in common')]);
+});
+
+// ---- 10.1-23 task 5: the median of an even count is the mean of the two middle values in r3 (review WR-02) ----
+
+it('risk:calculation the r3 median of an even count is the mean of the two middle values, of an odd count the middle one, of none 0 (10.1-23)', async () => {
+  const { median } = (await import(new URL('../../../scripts/r3-score.mjs', import.meta.url).href)) as { median: (xs: number[]) => number };
+  expect(median([2, 4])).toBe(3);
+  expect(median([1, 2, 3])).toBe(2);
+  expect(median([])).toBe(0);
+  expect(median([10, 1, 3, 2])).toBe(2.5);
+  expect(median([5])).toBe(5);
+  // The list given is not reordered.
+  const xs = [3, 1, 2];
+  median(xs);
+  expect(xs).toEqual([3, 1, 2]);
+});
+
+it('risk:calculation an arm with an even number of runs shows the mean of the two middle minutes as its median, the round-1 median stays the upper middle (10.1-23)', async () => {
+  const { partTable } = await mod();
+  const round = (await import(new URL('../../../scripts/round.mjs', import.meta.url).href)) as { median: (xs: number[]) => number };
+  const def = defOf({ scout: ['haiku low'] });
+  const rec = (n: number, min: number) => ({ tag: tagOf('scout', n, 'haiku low'), n, model: 'haiku', effort: 'low', minutes: min, active: min, usage: USAGE, entry: { scout: SCOUT_OK } });
+  const out = partTable('scout', def, [rec(1, 2), rec(2, 4)]);
+  expect(out.text).toContain('| haiku | low | 2 | default | 3.0 | 3.0 |');
+  // Rounds 1 and 2 are published with round.mjs: its median is left as it was.
+  expect(round.median([2, 4])).toBe(4);
 });

@@ -1,8 +1,8 @@
 // The report writer of round r3 (Phase 10.1): pure, reads no file, spawns nothing. The runner (r3-run.mjs) reads the bench state, the sample list, the signal table and git and hands them in;
 // every figure of the report is computed here from them. `partTable` asks r3-score.mjs for the quality column (`holdsQuality`) and the proposal (`pickArm`), and never recomputes either.
 import { R3_PARTS } from './r3-round.mjs';
-import { EFFORTS, median, weighted } from './round.mjs';
-import { findingsOf, holdsQuality, judgeItemsOf, majority, majorityLabel, pickArm, restsOnCounts } from './r3-score.mjs';
+import { EFFORTS, weighted } from './round.mjs';
+import { findingsOf, holdsQuality, judgeItemsOf, majority, majorityLabel, median, pickArm, restsOnCounts } from './r3-score.mjs';
 
 const CHECKING = ['verifier', 'reviewer', 'final-reviewer', 'critic-approach', 'critic-plan'];
 const armKey = (a) => `${a.model} ${a.effort}`;

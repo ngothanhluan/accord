@@ -496,3 +496,69 @@ it("risk:complex-branching the scout's opus row exists only where sonnet medium 
     expect(f.state().rows[tag(5, 'opus-medium')]).toBeUndefined();
   });
 }, 300_000);
+
+// ---- 10.1-23 task 1: a step-up row is collected and checked like a base row of its part (gap ac-9) ----
+
+it('risk:regression an executor opus step-up row gets its task-test check at --collect and a review row at --followup (10.1-23, ac-9, D-15)', async () => {
+  await withTmp((t) => {
+    const f = fixture(t);
+    f.write({ executor: { samples: [1] } }, [f.executor(1)], APPROVED);
+    expect(f.plan('executor').status).toBe(0);
+    const tag = 'executor-1-sonnet-high-1';
+    const opus = 'executor-1-opus-high-1';
+    f.build(`${f.bench}/r3/${tag}`, 'red');
+    f.runExecutor('e1', tag, 'DONE\ncommits: abc build');
+    expect(f.collect('executor').lines).toContain('counted: 1 of 1; not counted: 0');
+    expect(f.stepUp('executor').status).toBe(0);
+    expect(f.state().rows[opus]).toMatchObject({ stepUp: true });
+
+    // The opus run builds the task green.
+    f.build(`${f.bench}/r3/${opus}`, 'green');
+    f.runExecutor('e2', opus, 'DONE\ncommits: abc build', 'opus', 'high');
+    const collect = f.collect('executor');
+    expect(collect.stderr).toBe('');
+    expect(collect.lines).toContain('counted: 2 of 2; not counted: 0');
+    expect(f.state().checks[opus]).toMatchObject({ runId: 'e2', tests: 'pass', finished: true });
+    // The default's own check is not made again, and nothing about the step-up row changes the base row's check.
+    expect(f.state().checks[tag]).toMatchObject({ runId: 'e1', tests: 'fail', finished: true });
+
+    const follow = f.followup('executor');
+    expect(follow.stderr).toBe('');
+    expect(follow.status).toBe(0);
+    const check = `${opus}-check`;
+    expect(follow.lines).toContain(`| bench r3 ${check} | accord-reviewer | sonnet | high | ${f.bench}/briefs/r3/${check}.md | - |`);
+    expect(readFileSync(`${f.bench}/files/r3/${check}/package.md`, 'utf8')).toContain(`args --base ${f.B}`);
+    expect(f.state().rows[check]).toMatchObject({ followup: true, of: opus, part: 'executor' });
+    // A review row of the base arm is made as before.
+    expect(follow.lines).toContain(`| bench r3 ${tag}-check | accord-reviewer | sonnet | high | ${f.bench}/briefs/r3/${tag}-check.md | - |`);
+  });
+}, 240_000);
+
+it('risk:regression a scout opus step-up row gets its `accord scout check` and score at --collect (10.1-23, ac-9, D-20)', async () => {
+  await withTmp((t) => {
+    const f = fixture(t);
+    f.write({ scout: { samples: [1] } }, [f.sample('scout', 1, { mode: 'snapshot' })], APPROVED, ['scout']);
+    expect(f.plan('scout').status).toBe(0);
+    const tag = (arm: string) => `scout-1-${arm}-1`;
+    const reply = (id: string, arm: string, text: string) => {
+      const [model, effort] = arm.split('-');
+      f.writeRun({ id, tag: tag(arm), agent: 'accord-scout', model, effort, steps: [[0, { name: 'Bash', input: { command: `ls ${f.bench}/r3/scout-1` } }], [1, text]] });
+    };
+    reply('s1', 'haiku-low', '## Files\n- notes.txt\n');
+    reply('s2', 'sonnet-medium', '## Files\n- nope.txt\n');
+    expect(f.collect('scout').lines).toContain('counted: 2 of 3; not counted: 0');
+    expect(f.stepUp('scout').status).toBe(0);
+    expect(f.state().rows[tag('opus-medium')]).toMatchObject({ stepUp: true });
+
+    reply('s3', 'opus-medium', '## Files\n- notes.txt\n');
+    const collect = f.collect('scout');
+    expect(collect.stderr, collect.stdout).toBe('');
+    expect(collect.lines).toContain('counted: 3 of 4; not counted: 0');
+    expect(f.state().checks[tag('opus-medium')]).toMatchObject({ runId: 's3', scout: { check: 1, measures: { check: 1, falseClaims: 0, recall: 1 } } });
+    expect(f.state().checks[tag('sonnet-medium')].scout).toMatchObject({ check: 0 });
+    // --pending still lists the part's open rows (the arm that has no run) with no crash.
+    const pending = f.cmd('--pending', '--part', 'scout');
+    expect(pending.status).toBe(0);
+    expect(pending.stdout).toContain('pending rows:');
+  });
+}, 300_000);

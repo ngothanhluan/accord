@@ -40,6 +40,8 @@ class Problem extends Error {}
 
 // A row made after the dispatch of its part: a step-up arm, a follow-up check, a model-judge or a labelling row. A re-run of --plan keeps them; the part's own logic ignores them.
 const derived = (r) => r.stepUp || r.followup || r.modelJudge || r.labelRow;
+// A step-up row is a run of its part like a base row: it is collected and checked the same way (its check is stored; the report keeps it out of the quality comparison as a conditional arm).
+const ownCheck = (r) => r.followup || r.modelJudge || r.labelRow;
 
 /** A run is loaded when its wall-clock (first to last timestamp) exceeds its active time by more than half and by more than 2 minutes (the minutes Ruling: re-run, never adjust). */
 export const isLoaded = (wallMs, activeMs) => wallMs - activeMs > 2 * 60000 && wallMs > 1.5 * activeMs;
@@ -596,7 +598,7 @@ async function collectPart({ repo, part, deps }) {
     let list;
     for (const row of all) {
       const rec = state.runs[row.tag];
-      if (derived(row) || !clean(rec) || state.checks[row.tag]?.runId === rec.id) continue;
+      if (ownCheck(row) || !clean(rec) || state.checks[row.tag]?.runId === rec.id) continue;
       list ??= loadSamples(repo);
       const sample = list.find((s) => s.part === part && s.n === row.n);
       state.checks[row.tag] = { runId: rec.id, ...(sample ? await checkOf({ part, row, rec, sample, state, main, deps }) : { reason: `no sample ${row.n} in the sample list` }) };
@@ -739,7 +741,7 @@ async function followupPart({ repo, def, part, cliArg, deps }) {
   process.stdout.write(`bench root: ${bench}\n`);
   const stateFile = `${bench}/round-r3.json`;
   const state = readState(stateFile);
-  const parents = Object.values(state.rows).filter((r) => r.part === part && !derived(r));
+  const parents = Object.values(state.rows).filter((r) => r.part === part && !ownCheck(r));
   if (!parents.length) throw new Problem(`run --round r3 --plan --part ${part} first`);
   const counted = parents.filter((r) => clean(state.runs[r.tag])).sort((a, b) => a.n - b.n || (a.tag < b.tag ? -1 : 1));
   if (!counted.length) throw new Problem(`no run of ${part} is collected and counted: run --collect --part ${part} first`);

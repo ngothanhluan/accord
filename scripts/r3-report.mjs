@@ -494,13 +494,18 @@ const weights = () => ['input', 'cacheRead', 'cacheWrite', 'output'].map((k) => 
 // The pairs the runner hands in (the bench root, the checkout, the home folder, in that order), then any Windows user folder in any slash form or short-name form (`C:/Users/NAME~1`, `C:\Users\x`,
 // `/c/Users/x`, `/mnt/c/Users/x`), which is <home> all the same: no home folder reaches a committed file whatever the runner passed (10.1-23, WR-04).
 const HOME = /(?<![A-Za-z0-9_])(?:[A-Za-z]:[\\/]+|\/(?:mnt\/)?[A-Za-z]\/)Users[\\/]+(?:<[^>\r\n]*>|[^\\/\s'"`<>|,;)\]]+)/gi;
+// An email address is <email> in every output (a replay quotes git authors and commit emails).
+const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
 const redactor = (pairs) => {
   const rules = (pairs ?? []).filter(([from]) => typeof from === 'string' && from !== '').map(([from, to]) => {
     const slashed = from.replace(/\\/g, '/');
-    const text = [...new Set([slashed, slashed.replace(/\//g, '\\')])].map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+    // The path also as git-bash (`/c/...`) and WSL (`/mnt/c/...`) write a drive path.
+    const drive = /^([A-Za-z]):\/(.*)$/.exec(slashed);
+    const forms = [slashed, slashed.replace(/\//g, '\\'), ...(drive ? [`/${drive[1].toLowerCase()}/${drive[2]}`, `/mnt/${drive[1].toLowerCase()}/${drive[2]}`] : [])];
+    const text = [...new Set(forms)].map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
     return [new RegExp(text, 'gi'), to];
   });
-  return (s) => rules.reduce((t, [re, to]) => t.replace(re, to), String(s)).replace(HOME, '<home>');
+  return (s) => rules.reduce((t, [re, to]) => t.replace(re, to), String(s)).replace(HOME, '<home>').replace(EMAIL, '<email>');
 };
 // Every string of a value, keys included.
 const redactDeep = (v, redact) => (typeof v === 'string' ? redact(v) : Array.isArray(v) ? v.map((x) => redactDeep(x, redact)) : isObj(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [redact(k), redactDeep(x, redact)])) : v);
@@ -604,7 +609,7 @@ function buildsSection(def, state, criticRecords) {
     // The critic's own minutes against what the build spent in review, fix and final review: no build with the critic was run, so no total is compared.
     const critic0 = criticRecords.find((r) => r.n === b.critic && !r.conditional);
     const spent = ['review', 'fix', 'final'].reduce((t, k) => t + (rec.minutes?.[k]?.wall ?? 0), 0);
-    if (critic0 && stages.length) out.push(`Leaving the critic out saved the critic's ${f1(critic0.minutes)} min; the build spent ${f1(spent)} min in review, fix and final review.`, '');
+    if (critic0 && stages.length) out.push(`Leaving the critic out saved the critic's ${f1(critic0.minutes)} min; the build spent ${f1(spent)} min in review, fix and final review. The net change in total time is not measured: no build with the critic was run to compare against.`, '');
     const bad = results.filter((k) => k === 'end').length;
     const pending = results.filter((k) => k === 'pending').length + (results.length === 0 ? 1 : 0) + (open === null && !extra.length ? 1 : 0);
     const defn = "D-11's definition (every critic Must caught later or absent; no new Must open at the end)";

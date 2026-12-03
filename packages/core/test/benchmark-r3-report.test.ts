@@ -651,6 +651,18 @@ it('risk:security the report is redacted without a redact list from the runner: 
   expect(md).toContain('<home>/AppData/Local/Temp/x');
 });
 
+it('risk:security the report redacts an email address and the git-bash form of the bench root (10.1-23)', async () => {
+  const { r3Report } = await mod();
+  const def = defOf({ scout: ['haiku low'] });
+  const s = scoutState({ 'haiku low': [5] });
+  (s.runs[tagOf('scout', 1, 'haiku low')] as Obj).superseded = [{ ...run('old1', 4), loaded: true, contaminated: ['read /c/Work/accord-bench/r3/x/file.ts outside the replay', 'author Ann Lee <ann.lee@example.com.au> wrote it'] }];
+  const md = r3Report(s, { def, samples: scoutSamples(1), redact: [['C:/Work/accord-bench', '<bench>']] });
+  expect(md).not.toContain('ann.lee@example.com.au');
+  expect(md).toContain('<email>');
+  expect(md).not.toContain('/c/Work/accord-bench');
+  expect(md).toContain('<bench>/r3/x/file.ts');
+});
+
 // V2-03 samples: the default reviewer arm once under lens intent (found `intent[i]` of 1 known defect) and once under lens both (found `both[i]`).
 function v203Fixture(intent: number[], both: number[]) {
   const def = defOf({ reviewer: ['sonnet high', 'sonnet medium'] });
@@ -694,7 +706,7 @@ it('risk:calculation a build with a defect open at the end that review.md does n
   const quiet = section(r3Report(s, { def, samples: [] }), '## Leaving the plan critic out (D-09)');
   expect(quiet).toContain('Result: quality holds');
   // Per ticket: the critic's own minutes (4.3) against the build's review (5) plus fix (0) plus final (6).
-  expect(quiet).toContain("Leaving the critic out saved the critic's 4.3 min; the build spent 11.0 min in review, fix and final review.");
+  expect(quiet).toContain("Leaving the critic out saved the critic's 4.3 min; the build spent 11.0 min in review, fix and final review. The net change in total time is not measured: no build with the critic was run to compare against.");
   expect(quiet).not.toContain('Caveats');
   b.openAtEnd = ['the verifier found test/lock.ts turns stage-skills ac-5 red; no review round found it'];
   b.caveats = ["the critic's Must was already a Decision of the ticket", 'a second caveat, verbatim'];
@@ -705,7 +717,7 @@ it('risk:calculation a build with a defect open at the end that review.md does n
   expect(md).not.toContain('Result: quality holds');
   expect(md).toContain("- the critic's Must was already a Decision of the ticket");
   expect(md).toContain('- a second caveat, verbatim');
-  expect(md).toContain("Leaving the critic out saved the critic's 4.3 min; the build spent 11.0 min in review, fix and final review.");
+  expect(md).toContain("Leaving the critic out saved the critic's 4.3 min; the build spent 11.0 min in review, fix and final review. The net change in total time is not measured: no build with the critic was run to compare against.");
   // No build with the critic was run, so no total comparison is claimed.
   expect(md).not.toMatch(/total time (went|rose|fell|dropped)/i);
 });

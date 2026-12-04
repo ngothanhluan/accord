@@ -207,3 +207,60 @@ describe('the flexible guard (#466 R19)', () => {
     expect(guard(s)).toEqual([]);
   });
 });
+
+describe('tests.baseline strict (#466 R13, R17)', () => {
+  const STRICT = CONFIG.replace(`  report: ${REPORT}\n`, `  report: ${REPORT}\n  baseline: strict\n`);
+  const SHOP = 'Shop.Tests.CartTests#adds-item';
+  const strictSnap = (now: string | null, atBase: string | null, over: { cases?: Cases } = {}) =>
+    snap({
+      cases: over.cases,
+      files: { 'accord/config.yml': STRICT, ...(now === null ? {} : { 'accord/tests-baseline.txt': now }) },
+      fact: { base: BASE, changes: CHANGES, synced: [], untracedFacts: { uncommitted: ['test/wip.test.ts'], baselineAtBase: atBase, baselineNow: now } },
+    });
+  const BRANCH_ONLY = (id: string): string =>
+    `test "${id}" is named by no scenario's @test: and carries no risk:, and its line in accord/tests-baseline.txt is not on the default branch (merge base ${BASE.slice(0, 7)}): under tests.baseline: strict a baseline line counts at Done only once it is on the default branch`;
+  const reasons = (s: ReturnType<typeof snap>) => by(s, 'gate.test-untraced').map((f) => f.reason);
+
+  it('risk:regression the setting validates and defaults to flexible (#466)', () => {
+    expect(snap({ files: { 'accord/config.yml': STRICT } }).config?.tests?.baseline).toBe('strict');
+    expect(snap({ files: { 'accord/config.yml': STRICT } }).errors).toEqual([]);
+    expect(snap().config?.tests?.baseline).toBeUndefined();
+    const bad = snap({ files: { 'accord/config.yml': STRICT.replace('baseline: strict', 'baseline: loose') } });
+    expect(bad.errors.length).toBeGreaterThan(0);
+  });
+
+  it('risk:regression a hand-written marked line on the branch still fails under strict, even for an unmapped case (#466)', () => {
+    const s = strictSnap(OLD + MARK + `\n${SHOP}\ntest/own.test.ts#mine\n`, OLD);
+    expect(reasons(s)).toContain(BRANCH_ONLY(SHOP) + UNMAPPED_HINT);
+    expect(reasons(s)).toContain(BRANCH_ONLY('test/own.test.ts#mine'));
+    expect(reasons(s).some((r) => r.includes('is under a "# from the default branch" line'))).toBe(false);
+    expect(gateDone(s, 'T-1').verdict).toBe('fail');
+  });
+
+  it('risk:regression lines already at the merge base exempt their cases (#466)', () => {
+    const text = OLD + MARK + `\n${SHOP}\ntest/own.test.ts#mine\n`;
+    const r = reasons(strictSnap(text, text));
+    expect(r.some((x) => x.includes(SHOP) || x.includes('test/own.test.ts#mine'))).toBe(false);
+  });
+
+  it('risk:regression a baseline file absent at the merge base is an empty baseline (#466)', () => {
+    const r = reasons(strictSnap('legacy#kept\n', null, { cases: { ...CASES, 'legacy#kept': 'passed' } }));
+    expect(r).toContain(BRANCH_ONLY('legacy#kept') + UNMAPPED_HINT);
+  });
+
+  it('risk:regression a line removed on the branch is untraced as before (#466)', () => {
+    const r = reasons(strictSnap('# a header\n', OLD, { cases: { ...CASES, 'legacy#kept': 'passed' } }));
+    expect(r).toContain(UNTRACED('legacy#kept') + UNMAPPED_HINT);
+  });
+
+  it('risk:regression the same fixture under the default counts the unmapped case and fails only the own one (#466)', () => {
+    const text = OLD + MARK + `\n${SHOP}\ntest/own.test.ts#mine\n`;
+    const s = snap({
+      files: { 'accord/tests-baseline.txt': text },
+      fact: { base: BASE, changes: CHANGES, synced: [], untracedFacts: { uncommitted: ['test/wip.test.ts'], baselineAtBase: OLD, baselineNow: text } },
+    });
+    const r = reasons(s);
+    expect(r.some((x) => x.includes(SHOP))).toBe(false);
+    expect(r).toContain(BASELINED_OWN('test/own.test.ts#mine', 'test/own.test.ts'));
+  });
+});

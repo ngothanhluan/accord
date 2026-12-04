@@ -30,7 +30,7 @@
       "id": "tests",
       "title": "Tests and build",
       "keys": [
-        { "key": "tests", "text": "the JUnit report accord reads as test evidence (tests.report) and the commands the skills name for the affected and the full test run (tests.affected, tests.full); accord itself never runs a test command" },
+        { "key": "tests", "text": "the JUnit report accord reads as test evidence (tests.report), the commands the skills name for the affected and the full test run (tests.affected, tests.full), and whether a line of accord/tests-baseline.txt counts at gate done wherever it was written (tests.baseline: flexible, the default) or only once it is on the default branch (strict); accord itself never runs a test command" },
         { "key": "build", "text": "how the build stage works: build.parallel is how many tasks may run at once, and build.regenerate is a script the repository declares that rebuilds generated files after a merge, which runs only after the person runs accord trust" },
         { "key": "setup", "text": "the commands that prepare a new ticket worktree, such as installing dependencies; they run when accord opens a worktree" },
         { "key": "generated", "text": "paths of generated files: a change there is not counted as out-of-scope work, and the security and slop checks do not read its content" },

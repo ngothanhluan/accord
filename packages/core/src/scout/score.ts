@@ -117,9 +117,9 @@ const SHA = /^[0-9a-f]{40,64}$/;
 /**
  * R9, T-09-11: the git argument lists (the CLI runs each with `--literal-pathspecs`, no shell) that find a ticket's truth. The id must be a ticket id; every `log` turns the signature display off and puts `--end-of-options` before
  * the ref; a sha is checked to be hex before it enters a list. `commits` lists the first-parent commits of the ref that touch the ticket's folder, newest first; `diff(sha)` is one commit against its first parent; `scoutAdd` is the newest
- * commit that added the ticket's `scout.md`; `tracked(sha)` is every path that commit holds.
+ * commit that added the ticket's `scout.md`; `tracked(sha)` is every path that commit holds and `trackedBefore(sha)` every path its first parent holds (a squash commit's own tree lacks the files the ticket deleted).
  */
-export function ticketTruthArgs(ref: string, id: string): { commits: string[]; diff: (sha: string) => string[]; scoutAdd: string[]; tracked: (sha: string) => string[] } {
+export function ticketTruthArgs(ref: string, id: string): { commits: string[]; diff: (sha: string) => string[]; scoutAdd: string[]; tracked: (sha: string) => string[]; trackedBefore: (sha: string) => string[] } {
   if (!LEGACY_ID.test(id) || id.includes('..')) throw new Error('not a ticket id: ' + id);
   const sha = (value: string): string => {
     if (!SHA.test(value)) throw new Error('not a commit id: ' + value);
@@ -131,5 +131,6 @@ export function ticketTruthArgs(ref: string, id: string): { commits: string[]; d
     diff: (value) => ['diff', '--name-status', '--no-renames', '-z', sha(value) + '^1', sha(value), '--'],
     scoutAdd: [...log, '--diff-filter=A', '--format=%H', '-1', '--end-of-options', ref, '--', 'accord/tickets/' + id + '/scout.md'],
     tracked: (value) => ['ls-tree', '-r', '-z', '--name-only', sha(value)],
+    trackedBefore: (value) => ['ls-tree', '-r', '-z', '--name-only', sha(value) + '^1'],
   };
 }

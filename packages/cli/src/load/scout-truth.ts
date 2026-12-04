@@ -20,11 +20,11 @@ const lines = (z: string): string[] => z.split('\0').filter((l) => l !== '');
 export interface TicketTruth {
   truth: string[]; // modified and deleted files of the ticket's pull requests that the scout's tree held
   scoutCommit: string; // the commit that added the ticket's scout.md
-  tracked: string[]; // every path that commit held
+  tracked: string[]; // every path the scout commit's first parent held
 }
 
 /**
- * R9: the files a done ticket's first-parent commits on `ref` changed (those touching `accord/tickets/<id>/`), oldest first, kept where tracked at the commit that added its `scout.md`. Undefined when no commit on the ref touches the
+ * R9: the files a done ticket's first-parent commits on `ref` changed (those touching `accord/tickets/<id>/`), oldest first, kept where tracked just before the commit that added its `scout.md` (its own tree when it has no parent). Undefined when no commit on the ref touches the
  * ticket's folder, the ticket has no `scout.md` there, the id is not a ticket id or git cannot read the ref. A commit with no first parent, or one git cannot diff, is skipped and is not fatal.
  */
 export function ticketTruthAt(root: string, ref: string, id: string): TicketTruth | undefined {
@@ -42,7 +42,11 @@ export function ticketTruthAt(root: string, ref: string, id: string): TicketTrut
     if (commits.length === 0) return undefined;
     scoutCommit = git(root, args.scoutAdd).trim();
     if (scoutCommit === '') return undefined;
-    tracked = lines(git(root, args.tracked(scoutCommit)));
+    try {
+      tracked = lines(git(root, args.trackedBefore(scoutCommit)));
+    } catch {
+      tracked = lines(git(root, args.tracked(scoutCommit))); // a scout commit with no parent
+    }
   } catch {
     return undefined;
   }

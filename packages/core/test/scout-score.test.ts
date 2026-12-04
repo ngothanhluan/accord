@@ -126,6 +126,7 @@ describe('parseNameStatus and ticketTruthArgs', () => {
     const sha = 'a'.repeat(40);
     expect(args.diff(sha)).toEqual(['diff', '--name-status', '--no-renames', '-z', `${sha}^1`, sha, '--']);
     expect(args.tracked(sha)).toEqual(['ls-tree', '-r', '-z', '--name-only', sha]);
+    expect(args.trackedBefore(sha)).toEqual(['ls-tree', '-r', '-z', '--name-only', sha + '^1']);
     expect(() => args.diff('--output=x')).toThrow();
     expect(() => args.tracked('HEAD')).toThrow();
     expect(() => ticketTruthArgs('main', '../x')).toThrow();

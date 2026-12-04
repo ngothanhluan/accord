@@ -1,0 +1,1592 @@
+{
+  "computedAt": "98d2471dbf9b3126647e36b14f9b902f48e3d48c",
+  "notComputable": [
+    {
+      "signal": "open questions at intent",
+      "why": "no record keeps the open questions of an intent in a countable form, so no row carries it"
+    }
+  ],
+  "proxies": [
+    {
+      "signal": "scout count of code areas and large",
+      "proxy": "the files of the ticket's merged diff (its `t/<id>` merges, added, modified or deleted, renames off) minus test files, the generated paths of the base config and the ticket's own record files, since scout.md exists for few tickets; paths accord skills sync renders are not removed"
+    },
+    {
+      "signal": "sensitive path",
+      "proxy": "the same merged diff against the `sensitive:` list of accord/config.yml at the ticket's merge base, not today's list"
+    },
+    {
+      "signal": "generated paths",
+      "proxy": "the `generated:` list of accord/config.yml at the ticket's merge base"
+    },
+    {
+      "signal": "risk marks",
+      "proxy": "the `risk:<kind>` marks on the verify: lines of plan.md at the round-1 plan commit (the first commit whose subject is `plan: <id> round 1`)"
+    }
+  ],
+  "epicNote": "no ticket records an epic (no `type: epic` and no `parent:` in the ticket file at HEAD), so the epic signal has no data here and is false on every row",
+  "totals": {
+    "tickets": 39,
+    "musts": 44,
+    "roundOneMusts": 34,
+    "small": 13,
+    "firing": 37,
+    "firingWithoutRisk": 30
+  },
+  "tickets": [
+    {
+      "ticket": "BUG-LN-11",
+      "roundOneCommit": "4bbb9b912a1915ce65cb8e21f5dfc7e13d661b1b",
+      "roundOneMusts": 1,
+      "musts": 1,
+      "roundOneTasks": 4,
+      "small": true,
+      "merged": true,
+      "base": "1f07c098f1d7a9de3be58c17ec4cad42a9e9097a",
+      "mergedFiles": 19,
+      "signals": {
+        "sensitive": [
+          {
+            "path": "packages/cli/src/commands/worktree.ts",
+            "entry": "packages/cli/src/commands/worktree.ts",
+            "area": "data-deletion"
+          },
+          {
+            "path": "packages/cli/src/run.ts",
+            "entry": "packages/cli/src/run.ts",
+            "area": "interface"
+          }
+        ],
+        "expected": 15,
+        "areas": [
+          ".claude/skills/accord",
+          ".claude/skills/accord-approach",
+          ".claude/skills/accord-build",
+          ".claude/skills/accord-debug",
+          ".claude/skills/accord-intent",
+          ".claude/skills/accord-plan",
+          ".claude/skills/accord-verify",
+          "packages/cli/src",
+          "packages/cli/src/commands",
+          "packages/cli/src/load",
+          "packages/core/skills/accord",
+          "packages/core/skills/approach",
+          "packages/core/skills/build",
+          "packages/core/skills/intent",
+          "packages/core/skills/plan"
+        ],
+        "large": true,
+        "epic": false,
+        "risk": [
+          "complex-branching",
+          "regression"
+        ],
+        "fires": true
+      },
+      "fires": true,
+      "firesWithoutRisk": true
+    },
+    {
+      "ticket": "BUG-LN-13",
+      "roundOneCommit": "cf3c16552cb770802f831efa2d9c70cb53ce1453",
+      "roundOneMusts": 0,
+      "musts": 0,
+      "roundOneTasks": 6,
+      "small": false,
+      "merged": true,
+      "base": "6121b10d235d42a4871a9a97763684200a44dd29",
+      "mergedFiles": 24,
+      "signals": {
+        "sensitive": [
+          {
+            "path": "packages/cli/src/run.ts",
+            "entry": "packages/cli/src/run.ts",
+            "area": "interface"
+          }
+        ],
+        "expected": 18,
+        "areas": [
+          ".claude/skills/accord",
+          ".claude/skills/accord-approach",
+          "docs/specs",
+          "packages/cli/src",
+          "packages/cli/src/commands",
+          "packages/cli/src/load",
+          "packages/core/skills/accord",
+          "packages/core/skills/approach",
+          "packages/core/src/gate",
+          "packages/core/src/model",
+          "packages/core/src/status"
+        ],
+        "large": true,
+        "epic": false,
+        "risk": [
+          "complex-branching",
+          "regression"
+        ],
+        "fires": true
+      },
+      "fires": true,
+      "firesWithoutRisk": true
+    },
+    {
+      "ticket": "BUG-LN-14",
+      "roundOneCommit": "0f6ad9130bbccfc429337746cedaaad9fd932d72",
+      "roundOneMusts": 0,
+      "musts": 0,
+      "roundOneTasks": 4,
+      "small": true,
+      "merged": true,
+      "base": "a6156325b49949b2df2a1e348385a2f45d02c486",
+      "mergedFiles": 12,
+      "signals": {
+        "sensitive": [
+          {
+            "path": "packages/cli/src/commands/worktree.ts",
+            "entry": "packages/cli/src/commands/worktree.ts",
+            "area": "data-deletion"
+          }
+        ],
+        "expected": 4,
+        "areas": [
+          "accord/product",
+          "packages/cli/src/commands",
+          "packages/cli/src/load"
+        ],
+        "large": false,
+        "epic": false,
+        "risk": [
+          "complex-branching",
+          "data-loss",
+          "parsing"
+        ],
+        "fires": true
+      },
+      "fires": true,
+      "firesWithoutRisk": true
+    },
+    {
+      "ticket": "BUG-LN-2",
+      "roundOneCommit": "93d13c3d97f37ff94476cc2f93a4491669737431",
+      "roundOneMusts": 0,
+      "musts": 0,
+      "roundOneTasks": 6,
+      "small": false,
+      "merged": true,
+      "base": "8d0642d8fcb6932bb09100f0c97a063c740db398",
+      "mergedFiles": 26,
+      "signals": {
+        "sensitive": [],
+        "expected": 18,
+        "areas": [
+          ".claude/skills/accord",
+          "docs/specs",
+          "packages/cli/src",
+          "packages/cli/src/commands",
+          "packages/cli/src/load",
+          "packages/cli/src/render",
+          "packages/core/skills/accord",
+          "packages/core/src/generated",
+          "packages/core/src/load",
+          "packages/core/src/model",
+          "packages/core/src/status"
+        ],
+        "large": true,
+        "epic": false,
+        "risk": [
+          "complex-branching",
+          "parsing",
+          "regression"
+        ],
+        "fires": true
+      },
+      "fires": true,
+      "firesWithoutRisk": true
+    },
+    {
+      "ticket": "BUG-LN-24",
+      "roundOneCommit": null,
+      "roundOneMusts": 0,
+      "musts": 0,
+      "roundOneTasks": null,
+      "small": null,
+      "merged": true,
+      "base": "b6cdd3347fe2774667e53e016c45eb6ff656c8de",
+      "mergedFiles": 3,
+      "signals": {
+        "sensitive": [],
+        "expected": 1,
+        "areas": [
+          "packages/core/src/gate"
+        ],
+        "large": false,
+        "epic": false,
+        "risk": [],
+        "fires": false
+      },
+      "fires": false,
+      "firesWithoutRisk": false
+    },
+    {
+      "ticket": "BUG-LN-25",
+      "roundOneCommit": "a51275d275b0ee063ee0ec90fae63a410db4c5bb",
+      "roundOneMusts": 0,
+      "musts": 0,
+      "roundOneTasks": 3,
+      "small": true,
+      "merged": true,
+      "base": "7056161f6cc4949128b0a8b8c75eced90368d2c5",
+      "mergedFiles": 10,
+      "signals": {
+        "sensitive": [],
+        "expected": 7,
+        "areas": [
+          "packages/cli/src/commands",
+          "packages/cli/src/load",
+          "packages/core/src/security",
+          "packages/core/templates"
+        ],
+        "large": true,
+        "epic": false,
+        "risk": [
+          "parsing",
+          "security"
+        ],
+        "fires": true
+      },
+      "fires": true,
+      "firesWithoutRisk": true
+    },
+    {
+      "ticket": "BUG-LN-27",
+      "roundOneCommit": "c5dd3f084e483cbb96dd1752baa6df6564336d6b",
+      "roundOneMusts": 0,
+      "musts": 0,
+      "roundOneTasks": 3,
+      "small": true,
+      "merged": true,
+      "base": "056cf2f0d67318b4dc760f0a0e78be8e3f0b3ba6",
+      "mergedFiles": 6,
+      "signals": {
+        "sensitive": [
+          {
+            "path": "packages/cli/src/run.ts",
+            "entry": "packages/cli/src/run.ts",
+            "area": "interface"
+          }
+        ],
+        "expected": 5,
+        "areas": [
+          "packages/cli/src",
+          "packages/cli/src/commands",
+          "packages/cli/src/load"
+        ],
+        "large": false,
+        "epic": false,
+        "risk": [
+          "complex-branching"
+        ],
+        "fires": true
+      },
+      "fires": true,
+      "firesWithoutRisk": true
+    },
+    {
+      "ticket": "BUG-LN-3",
+      "roundOneCommit": "634c48cd5a4988101b570077d5b8e3b849628f1f",
+      "roundOneMusts": 0,
+      "musts": 0,
+      "roundOneTasks": 4,
+      "small": true,
+      "merged": true,
+      "base": "6cd75c8f8972cfbfc82a35a643eb7621309fd70a",
+      "mergedFiles": 3,
+      "signals": {
+        "sensitive": [],
+        "expected": 2,
+        "areas": [
+          ".github/workflows",
+          "packages/core/src/scaffold"
+        ],
+        "large": false,
+        "epic": false,
+        "risk": [
+          "parsing"
+        ],
+        "fires": true
+      },
+      "fires": true,
+      "firesWithoutRisk": false
+    },
+    {
+      "ticket": "BUG-LN-4",
+      "roundOneCommit": "34b77ead382e397cd29d9daa63709aca1f8cbdba",
+      "roundOneMusts": 1,
+      "musts": 1,
+      "roundOneTasks": 4,
+      "small": true,
+      "merged": true,
+      "base": "1f07c098f1d7a9de3be58c17ec4cad42a9e9097a",
+      "mergedFiles": 8,
+      "signals": {
+        "sensitive": [],
+        "expected": 5,
+        "areas": [
+          ".claude/skills/accord-verify",
+          ".github/workflows",
+          "accord",
+          "packages/core/skills/verify",
+          "packages/core/src/scaffold"
+        ],
+        "large": true,
+        "epic": false,
+        "risk": [
+          "data-loss",
+          "regression"
+        ],
+        "fires": true
+      },
+      "fires": true,
+      "firesWithoutRisk": true
+    },
+    {
+      "ticket": "BUG-LN-8",
+      "roundOneCommit": "4901a27b46c22f82480a8b3580db2e39b319400a",
+      "roundOneMusts": 0,
+      "musts": 0,
+      "roundOneTasks": 3,
+      "small": true,
+      "merged": true,
+      "base": "efdf4fbc3222dbabe9743c16d6f2f330823d084f",
+      "mergedFiles": 6,
+      "signals": {
+        "sensitive": [],
+        "expected": 4,
+        "areas": [
+          "packages/cli/src/commands",
+          "packages/core/src",
+          "packages/core/src/scaffold"
+        ],
+        "large": false,
+        "epic": false,
+        "risk": [
+          "complex-branching"
+        ],
+        "fires": true
+      },
+      "fires": true,
+      "firesWithoutRisk": false
+    },
+    {
+      "ticket": "ST-LN-13",
+      "roundOneCommit": "592eb9bd7fbbf1f39e16f62431da903a2db6a20b",
+      "roundOneMusts": 0,
+      "musts": 0,
+      "roundOneTasks": 9,
+      "small": false,
+      "merged": true,
+      "base": "3819b405f17d481c00268d3dc2816071127d5681",
+      "mergedFiles": 55,
+      "signals": {
+        "sensitive": [
+          {
+            "path": "packages/cli/src/commands/drop.ts",
+            "entry": "packages/cli/src/commands/drop.ts",
+            "area": "data-deletion"
+          },
+          {
+            "path": "packages/cli/src/commands/worktree.ts",
+            "entry": "packages/cli/src/commands/worktree.ts",
+            "area": "data-deletion"
+          },
+          {
+            "path": "packages/core/schemas/ticket.schema.json",
+            "entry": "packages/core/schemas/",
+            "area": "interface"
+          },
+          {
+            "path": "packages/core/src/index.ts",
+            "entry": "packages/core/src/index.ts",
+            "area": "interface"
+          }
+        ],
+        "expected": 44,
+        "areas": [
+          ".claude/agents",
+          ".claude/skills/accord",
+          ".claude/skills/accord-debug",
+          ".claude/skills/accord-intent",
+          ".claude/skills/accord-plan",
+          ".claude/skills/accord-review",
+          ".claude/skills/accord-verify",
+          "accord/research",
+          "docs/specs",
+          "packages/cli/src/commands",
+          "packages/cli/src/load",
+          "packages/core/agents",
+          "packages/core/schemas",
+          "packages/core/skills/accord",
+          "packages/core/skills/intent",
+          "packages/core/src",
+          "packages/core/src/gate",
+          "packages/core/src/lint",
+          "packages/core/src/load",
+          "packages/core/src/model",
+          "packages/core/src/status"
+        ],
+        "large": true,
+        "epic": false,
+        "risk": [
+          "complex-branching",
+          "data-loss",
+          "parsing"
+        ],
+        "fires": true
+      },
+      "fires": true,
+      "firesWithoutRisk": true
+    },
+    {
+      "ticket": "ST-LN-14",
+      "roundOneCommit": "e527a78fdea3cefd2ceb3614d428527526fec7e2",
+      "roundOneMusts": 3,
+      "musts": 6,
+      "roundOneTasks": 9,
+      "small": false,
+      "merged": true,
+      "base": "7008b36027e45a75a507197622b52659ca26f17d",
+      "mergedFiles": 20,
+      "signals": {
+        "sensitive": [],
+        "expected": 5,
+        "areas": [
+          "docs/benchmark",
+          "scripts"
+        ],
+        "large": false,
+        "epic": false,
+        "risk": [
+          "complex-branching",
+          "data-loss",
+          "parsing"
+        ],
+        "fires": true
+      },
+      "fires": true,
+      "firesWithoutRisk": false
+    },
+    {
+      "ticket": "ST-LN-17",
+      "roundOneCommit": "4bca8f7311c5f60eca720b5da505aaf16b2b6f41",
+      "roundOneMusts": 2,
+      "musts": 3,
+      "roundOneTasks": 7,
+      "small": false,
+      "merged": true,
+      "base": "1454153d6f90473d5ed74e0fa6edc85fe33e3f5b",
+      "mergedFiles": 37,
+      "signals": {
+        "sensitive": [
+          {
+            "path": "packages/cli/src/run.ts",
+            "entry": "packages/cli/src/run.ts",
+            "area": "interface"
+          },
+          {
+            "path": "packages/core/src/index.ts",
+            "entry": "packages/core/src/index.ts",
+            "area": "interface"
+          }
+        ],
+        "expected": 22,
+        "areas": [
+          ".",
+          "packages/cli/src",
+          "packages/cli/src/commands",
+          "packages/cli/src/load",
+          "packages/core/skills/accord",
+          "packages/core/skills/plan",
+          "packages/core/skills/review",
+          "packages/core/src",
+          "packages/core/src/gate",
+          "packages/core/src/load",
+          "packages/core/src/model",
+          "packages/core/src/round",
+          "packages/core/src/scaffold",
+          "packages/core/src/status",
+          "scripts"
+        ],
+        "large": true,
+        "epic": false,
+        "risk": [
+          "calculation",
+          "complex-branching",
+          "parsing",
+          "regression",
+          "security"
+        ],
+        "fires": true
+      },
+      "fires": true,
+      "firesWithoutRisk": true
+    },
+    {
+      "ticket": "ST-LN-18",
+      "roundOneCommit": "51061b7567270c6a8b3f1825b53145c34fbb7be6",
+      "roundOneMusts": 0,
+      "musts": 0,
+      "roundOneTasks": 2,
+      "small": true,
+      "merged": true,
+      "base": "72742cb7ab2022b8016d8d2a64ca9ac2d32c4ee2",
+      "mergedFiles": 6,
+      "signals": {
+        "sensitive": [],
+        "expected": 4,
+        "areas": [
+          "accord/tickets/ST-LN-2",
+          "docs",
+          "packages/cli/src/render",
+          "packages/core/src/status"
+        ],
+        "large": true,
+        "epic": false,
+        "risk": [
+          "complex-branching"
+        ],
+        "fires": true
+      },
+      "fires": true,
+      "firesWithoutRisk": true
+    },
+    {
+      "ticket": "ST-LN-19",
+      "roundOneCommit": "f703c518bdbd6afa41c722c743ccb762cf33baf7",
+      "roundOneMusts": 0,
+      "musts": 0,
+      "roundOneTasks": 5,
+      "small": false,
+      "merged": true,
+      "base": "6eff52b03daf2dcef4c4901297357554335ffdbe",
+      "mergedFiles": 16,
+      "signals": {
+        "sensitive": [],
+        "expected": 14,
+        "areas": [
+          ".claude/skills/accord-approach",
+          ".claude/skills/accord-intent",
+          "docs",
+          "docs/specs",
+          "packages/cli/src",
+          "packages/cli/src/commands",
+          "packages/cli/src/render",
+          "packages/core/skills/approach",
+          "packages/core/skills/intent",
+          "packages/core/src",
+          "packages/core/src/generated",
+          "packages/core/src/load",
+          "packages/core/src/status"
+        ],
+        "large": true,
+        "epic": false,
+        "risk": [
+          "complex-branching",
+          "data-loss",
+          "parsing",
+          "security"
+        ],
+        "fires": true
+      },
+      "fires": true,
+      "firesWithoutRisk": true
+    },
+    {
+      "ticket": "ST-LN-20",
+      "roundOneCommit": "8885a9760121c2122a394b276ac49192150c4f27",
+      "roundOneMusts": 1,
+      "musts": 1,
+      "roundOneTasks": 2,
+      "small": true,
+      "merged": true,
+      "base": "d102e1632e4b1a9eb720c6b06c06e6a42f0f5026",
+      "mergedFiles": 3,
+      "signals": {
+        "sensitive": [],
+        "expected": 2,
+        "areas": [
+          "packages/cli/src",
+          "packages/cli/src/commands"
+        ],
+        "large": false,
+        "epic": false,
+        "risk": [
+          "complex-branching",
+          "data-loss"
+        ],
+        "fires": true
+      },
+      "fires": true,
+      "firesWithoutRisk": false
+    },
+    {
+      "ticket": "ST-LN-21",
+      "roundOneCommit": "61360e59d82b24048802862fac434b93f77408e5",
+      "roundOneMusts": 0,
+      "musts": 0,
+      "roundOneTasks": 2,
+      "small": true,
+      "merged": true,
+      "base": "382a1251b477710ddc6bab1c98c6f3c7eeee157e",
+      "mergedFiles": 6,
+      "signals": {
+        "sensitive": [],
+        "expected": 5,
+        "areas": [
+          ".claude/accord-panel/plugin/hooks",
+          "packages/core/panel",
+          "packages/core/src/generated"
+        ],
+        "large": false,
+        "epic": false,
+        "risk": [],
+        "fires": false
+      },
+      "fires": false,
+      "firesWithoutRisk": false
+    },
+    {
+      "ticket": "ST-LN-25",
+      "roundOneCommit": "7af91621dc3858541c63289ef6c9389d0898a8f1",
+      "roundOneMusts": 1,
+      "musts": 1,
+      "roundOneTasks": 8,
+      "small": false,
+      "merged": true,
+      "base": "526142e53f7ab829daa4004dc30044802b74e2c1",
+      "mergedFiles": 31,
+      "signals": {
+        "sensitive": [],
+        "expected": 24,
+        "areas": [
+          ".",
+          ".claude/skills/accord",
+          ".claude/skills/accord-debug",
+          ".claude/skills/accord-verify",
+          "packages/cli",
+          "packages/cli/src",
+          "packages/cli/src/commands",
+          "packages/cli/src/load",
+          "packages/core/skills/accord",
+          "packages/core/src",
+          "packages/core/src/generated",
+          "packages/core/src/scaffold"
+        ],
+        "large": true,
+        "epic": false,
+        "risk": [
+          "complex-branching",
+          "data-loss",
+          "parsing",
+          "regression",
+          "security"
+        ],
+        "fires": true
+      },
+      "fires": true,
+      "firesWithoutRisk": true
+    },
+    {
+      "ticket": "ST-LN-26",
+      "roundOneCommit": "6c3a8ad2e52938e18c6cea563a669c7f7bc2caed",
+      "roundOneMusts": 4,
+      "musts": 5,
+      "roundOneTasks": 7,
+      "small": false,
+      "merged": true,
+      "base": "96f5f9070dc2aa140e2b71feacc6cbee87e08d82",
+      "mergedFiles": 49,
+      "signals": {
+        "sensitive": [],
+        "expected": 41,
+        "areas": [
+          ".claude/agents",
+          ".claude/skills/accord",
+          ".claude/skills/accord-debug",
+          ".claude/skills/accord-review",
+          ".claude/skills/accord-verify",
+          "accord/product",
+          "docs/specs",
+          "packages/cli/src",
+          "packages/cli/src/commands",
+          "packages/cli/src/load",
+          "packages/core/agents",
+          "packages/core/skills/accord",
+          "packages/core/skills/debug",
+          "packages/core/skills/review",
+          "packages/core/skills/shared",
+          "packages/core/skills/verify",
+          "packages/core/src/gate",
+          "packages/core/src/generated",
+          "packages/core/src/load",
+          "packages/core/src/model",
+          "packages/core/src/status"
+        ],
+        "large": true,
+        "epic": false,
+        "risk": [
+          "complex-branching",
+          "regression"
+        ],
+        "fires": true
+      },
+      "fires": true,
+      "firesWithoutRisk": true
+    },
+    {
+      "ticket": "ST-LN-27",
+      "roundOneCommit": "b63939c4591c7332d5f52bd941f2e457c17ac252",
+      "roundOneMusts": 1,
+      "musts": 1,
+      "roundOneTasks": 7,
+      "small": false,
+      "merged": true,
+      "base": "a037eac7b9253f244e8e4f236acc796ad70ff705",
+      "mergedFiles": 22,
+      "signals": {
+        "sensitive": [],
+        "expected": 14,
+        "areas": [
+          ".claude",
+          ".claude/skills/accord",
+          "packages/cli/src",
+          "packages/cli/src/commands",
+          "packages/core/skills/accord",
+          "packages/core/src/generated",
+          "packages/core/src/scaffold"
+        ],
+        "large": true,
+        "epic": false,
+        "risk": [
+          "complex-branching",
+          "concurrency",
+          "data-loss",
+          "parsing",
+          "security"
+        ],
+        "fires": true
+      },
+      "fires": true,
+      "firesWithoutRisk": true
+    },
+    {
+      "ticket": "ST-LN-30",
+      "roundOneCommit": "38b8b2c28543dc7a5bb92d509791a00f9859700e",
+      "roundOneMusts": 0,
+      "musts": 0,
+      "roundOneTasks": 6,
+      "small": false,
+      "merged": true,
+      "base": "dd4494bae35ff5ec799caac1e5feee04ef357bda",
+      "mergedFiles": 17,
+      "signals": {
+        "sensitive": [],
+        "expected": 14,
+        "areas": [
+          ".",
+          ".claude/skills/accord",
+          ".claude/skills/accord-debug",
+          ".claude/skills/accord-verify",
+          "accord/product",
+          "packages/cli",
+          "packages/cli/src",
+          "packages/cli/src/commands",
+          "packages/core/skills/accord",
+          "packages/core/skills/verify",
+          "packages/core/src/generated"
+        ],
+        "large": true,
+        "epic": false,
+        "risk": [
+          "complex-branching",
+          "concurrency",
+          "data-loss",
+          "regression"
+        ],
+        "fires": true
+      },
+      "fires": true,
+      "firesWithoutRisk": true
+    },
+    {
+      "ticket": "ST-LN-31",
+      "roundOneCommit": "363aee0d361952f5c73f7642d977019ff90c0730",
+      "roundOneMusts": 1,
+      "musts": 1,
+      "roundOneTasks": 8,
+      "small": false,
+      "merged": true,
+      "base": "f999d66a2d95d1b01c647dbca6426bfa8fca5f84",
+      "mergedFiles": 75,
+      "signals": {
+        "sensitive": [],
+        "expected": 65,
+        "areas": [
+          ".claude/accord-panel/plugin/hooks",
+          ".claude/agents",
+          ".claude/skills/accord",
+          ".claude/skills/accord-debug",
+          ".claude/skills/accord-intent",
+          ".claude/skills/accord-plan",
+          ".claude/skills/accord-verify",
+          ".github/workflows",
+          "packages/cli/src",
+          "packages/cli/src/commands",
+          "packages/cli/src/load",
+          "packages/cli/src/render",
+          "packages/core/agents",
+          "packages/core/panel",
+          "packages/core/schemas",
+          "packages/core/skills/accord",
+          "packages/core/skills/intent",
+          "packages/core/skills/plan",
+          "packages/core/skills/shared",
+          "packages/core/src",
+          "packages/core/src/gate",
+          "packages/core/src/generated",
+          "packages/core/src/lint",
+          "packages/core/src/load",
+          "packages/core/src/model",
+          "packages/core/src/scaffold",
+          "packages/core/src/status",
+          "packages/core/templates"
+        ],
+        "large": true,
+        "epic": false,
+        "risk": [
+          "complex-branching",
+          "regression",
+          "security"
+        ],
+        "fires": true
+      },
+      "fires": true,
+      "firesWithoutRisk": true
+    },
+    {
+      "ticket": "ST-LN-34",
+      "roundOneCommit": "8efa8fc4fa4eb6a46012f9cee140def35d8911a4",
+      "roundOneMusts": 1,
+      "musts": 1,
+      "roundOneTasks": 6,
+      "small": false,
+      "merged": true,
+      "base": "32f91987f44359c35d01289e3423f8e1268f53a5",
+      "mergedFiles": 18,
+      "signals": {
+        "sensitive": [],
+        "expected": 12,
+        "areas": [
+          ".claude/skills/accord",
+          ".claude/skills/accord-debug",
+          ".claude/skills/accord-verify",
+          "accord/product",
+          "packages/cli/src",
+          "packages/cli/src/commands",
+          "packages/cli/src/load",
+          "packages/core/skills/accord",
+          "packages/core/src",
+          "packages/core/src/generated",
+          "packages/core/src/write"
+        ],
+        "large": true,
+        "epic": false,
+        "risk": [
+          "complex-branching",
+          "data-loss",
+          "parsing"
+        ],
+        "fires": true
+      },
+      "fires": true,
+      "firesWithoutRisk": true
+    },
+    {
+      "ticket": "ST-LN-44",
+      "roundOneCommit": "79294c4bac1acc1340a70ed0bc9764fb98ea998b",
+      "roundOneMusts": 5,
+      "musts": 8,
+      "roundOneTasks": 31,
+      "small": false,
+      "merged": true,
+      "base": "dddbfd14cb4d65f082c8d0717a6654e7c74a00a7",
+      "mergedFiles": 29,
+      "signals": {
+        "sensitive": [],
+        "expected": 1,
+        "areas": [
+          "accord"
+        ],
+        "large": false,
+        "epic": false,
+        "risk": [
+          "complex-branching",
+          "concurrency",
+          "data-loss",
+          "parsing",
+          "regression",
+          "security"
+        ],
+        "fires": true
+      },
+      "fires": true,
+      "firesWithoutRisk": false
+    },
+    {
+      "ticket": "ST-LN-48",
+      "roundOneCommit": "33b324ef956c1b87631cc71f50b4d8d15fabd55c",
+      "roundOneMusts": 0,
+      "musts": 1,
+      "roundOneTasks": 12,
+      "small": false,
+      "merged": true,
+      "base": "efdf4fbc3222dbabe9743c16d6f2f330823d084f",
+      "mergedFiles": 231,
+      "signals": {
+        "sensitive": [],
+        "expected": 89,
+        "areas": [
+          "accord",
+          "accord/product",
+          "accord/tickets",
+          "accord/tickets/BUG-LN-3",
+          "accord/tickets/IDS-1",
+          "accord/tickets/ST-LN-1",
+          "accord/tickets/ST-LN-14",
+          "accord/tickets/ST-LN-18",
+          "accord/tickets/ST-LN-19",
+          "accord/tickets/ST-LN-2",
+          "accord/tickets/ST-LN-20",
+          "accord/tickets/ST-LN-21",
+          "accord/tickets/ST-LN-27",
+          "accord/tickets/ST-LN-3",
+          "accord/tickets/ST-LN-34",
+          "accord/tickets/ST-LN-4",
+          "accord/tickets/ST-LN-6",
+          "accord/tickets/ST-LN-7",
+          "accord/tickets/ST-LN-8",
+          "accord/tickets/STALE-1",
+          "accord/tickets/TAGS-1",
+          "docs/plans",
+          "packages/core/src/gate",
+          "packages/core/src/model"
+        ],
+        "large": true,
+        "epic": false,
+        "risk": [
+          "parsing",
+          "security"
+        ],
+        "fires": true
+      },
+      "fires": true,
+      "firesWithoutRisk": true
+    },
+    {
+      "ticket": "ST-LN-5",
+      "roundOneCommit": null,
+      "roundOneMusts": 0,
+      "musts": 0,
+      "roundOneTasks": null,
+      "small": null,
+      "merged": true,
+      "base": "382a1251b477710ddc6bab1c98c6f3c7eeee157e",
+      "mergedFiles": 13,
+      "signals": {
+        "sensitive": [],
+        "expected": 12,
+        "areas": [
+          ".claude/skills/accord",
+          ".claude/skills/accord-approach",
+          ".claude/skills/accord-build",
+          ".claude/skills/accord-debug",
+          ".claude/skills/accord-intent",
+          ".claude/skills/accord-plan",
+          ".claude/skills/accord-review",
+          ".claude/skills/accord-verify",
+          "packages/core/skills/intent",
+          "packages/core/skills/shared",
+          "packages/core/src/generated"
+        ],
+        "large": true,
+        "epic": false,
+        "risk": [],
+        "fires": true
+      },
+      "fires": true,
+      "firesWithoutRisk": true
+    },
+    {
+      "ticket": "ST-LN-55",
+      "roundOneCommit": "b45108c42408d803499ca8d2f3b93eb00a73399f",
+      "roundOneMusts": 1,
+      "musts": 2,
+      "roundOneTasks": 9,
+      "small": false,
+      "merged": true,
+      "base": "95decec32dade8eb2e7e25a3b905e8269d433136",
+      "mergedFiles": 21,
+      "signals": {
+        "sensitive": [
+          {
+            "path": "packages/cli/src/commands/worktree.ts",
+            "entry": "packages/cli/src/commands/worktree.ts",
+            "area": "data-deletion"
+          },
+          {
+            "path": "packages/core/schemas/config.schema.json",
+            "entry": "packages/core/schemas/",
+            "area": "interface"
+          }
+        ],
+        "expected": 15,
+        "areas": [
+          ".claude",
+          ".claude/skills/accord",
+          ".claude/skills/accord-debug",
+          ".claude/skills/accord-verify",
+          "packages/cli/src/commands",
+          "packages/core/schemas",
+          "packages/core/skills/accord",
+          "packages/core/skills/shared",
+          "packages/core/src/model",
+          "packages/core/src/scaffold"
+        ],
+        "large": true,
+        "epic": false,
+        "risk": [
+          "complex-branching",
+          "concurrency",
+          "data-loss",
+          "parsing",
+          "regression"
+        ],
+        "fires": true
+      },
+      "fires": true,
+      "firesWithoutRisk": true
+    },
+    {
+      "ticket": "ST-LN-57",
+      "roundOneCommit": "d1a47bc453625ccb55f3c7ce67f5e793be4484ff",
+      "roundOneMusts": 1,
+      "musts": 1,
+      "roundOneTasks": 9,
+      "small": false,
+      "merged": true,
+      "base": "7576a15245da7814cc310ae92e6bd11b991de734",
+      "mergedFiles": 45,
+      "signals": {
+        "sensitive": [
+          {
+            "path": "packages/core/src/index.ts",
+            "entry": "packages/core/src/index.ts",
+            "area": "interface"
+          }
+        ],
+        "expected": 31,
+        "areas": [
+          ".claude/agents",
+          ".claude/skills/accord",
+          ".claude/skills/accord-debug",
+          ".claude/skills/accord-review",
+          "docs/specs",
+          "packages/cli/src/commands",
+          "packages/cli/src/load",
+          "packages/core/agents",
+          "packages/core/skills/accord",
+          "packages/core/skills/debug",
+          "packages/core/skills/review",
+          "packages/core/src",
+          "packages/core/src/gate",
+          "packages/core/src/load",
+          "packages/core/src/model",
+          "packages/core/src/round"
+        ],
+        "large": true,
+        "epic": false,
+        "risk": [
+          "complex-branching",
+          "parsing",
+          "regression"
+        ],
+        "fires": true
+      },
+      "fires": true,
+      "firesWithoutRisk": true
+    },
+    {
+      "ticket": "ST-LN-58",
+      "roundOneCommit": "6100fdebd5ff891a0784f3148d7d27a6b8faff79",
+      "roundOneMusts": 0,
+      "musts": 0,
+      "roundOneTasks": 4,
+      "small": true,
+      "merged": true,
+      "base": "03350e94b30e481da0dcd53f8b3fbda8dc65ccba",
+      "mergedFiles": 33,
+      "signals": {
+        "sensitive": [],
+        "expected": 27,
+        "areas": [
+          ".",
+          ".claude/skills/accord",
+          ".claude/skills/accord-debug",
+          ".claude/skills/accord-intent",
+          ".claude/skills/accord-verify",
+          ".github/workflows",
+          "accord/product",
+          "accord/tickets/ST-LN-31",
+          "accord/tickets/ST-LN-62",
+          "packages/core/skills/accord",
+          "packages/core/skills/debug",
+          "packages/core/skills/intent",
+          "packages/core/skills/verify",
+          "packages/core/src/lint",
+          "packages/core/src/scaffold"
+        ],
+        "large": true,
+        "epic": false,
+        "risk": [
+          "data-loss",
+          "parsing",
+          "security"
+        ],
+        "fires": true
+      },
+      "fires": true,
+      "firesWithoutRisk": true
+    },
+    {
+      "ticket": "ST-LN-6",
+      "roundOneCommit": "df25a405ed2e4892399568e5e992461bebb46b1f",
+      "roundOneMusts": 0,
+      "musts": 0,
+      "roundOneTasks": 5,
+      "small": false,
+      "merged": true,
+      "base": "609338641800412c9538e54962b8209a40995cf1",
+      "mergedFiles": 16,
+      "signals": {
+        "sensitive": [],
+        "expected": 11,
+        "areas": [
+          ".claude/accord-panel/plugin/hooks",
+          "docs",
+          "packages/cli/src",
+          "packages/cli/src/commands",
+          "packages/cli/src/render",
+          "packages/core/panel",
+          "packages/core/src",
+          "packages/core/src/generated",
+          "packages/core/src/status"
+        ],
+        "large": true,
+        "epic": false,
+        "risk": [
+          "complex-branching",
+          "concurrency",
+          "regression",
+          "security"
+        ],
+        "fires": true
+      },
+      "fires": true,
+      "firesWithoutRisk": true
+    },
+    {
+      "ticket": "ST-LN-62",
+      "roundOneCommit": "efe69d50112e647271692c3aef06bc97160f079a",
+      "roundOneMusts": 2,
+      "musts": 2,
+      "roundOneTasks": 8,
+      "small": false,
+      "merged": true,
+      "base": "56a4ea9ac461df83a8042f6db4349a4e9ef3be38",
+      "mergedFiles": 53,
+      "signals": {
+        "sensitive": [],
+        "expected": 41,
+        "areas": [
+          ".",
+          ".claude/agents",
+          ".claude/skills/accord",
+          ".claude/skills/accord-debug",
+          ".claude/skills/accord-intent",
+          ".claude/skills/accord-review",
+          ".claude/skills/accord-verify",
+          "accord",
+          "accord/product",
+          "packages/cli",
+          "packages/cli/src/commands",
+          "packages/cli/src/load",
+          "packages/core/agents",
+          "packages/core/schemas",
+          "packages/core/skills/accord",
+          "packages/core/skills/intent",
+          "packages/core/skills/review",
+          "packages/core/src",
+          "packages/core/src/gate",
+          "packages/core/src/generated",
+          "packages/core/src/load",
+          "packages/core/src/model",
+          "packages/core/src/status",
+          "packages/core/templates"
+        ],
+        "large": true,
+        "epic": false,
+        "risk": [
+          "complex-branching",
+          "parsing"
+        ],
+        "fires": true
+      },
+      "fires": true,
+      "firesWithoutRisk": true
+    },
+    {
+      "ticket": "ST-LN-63",
+      "roundOneCommit": "7298cfbbcd5467e64450a25a075fd8a17df87f91",
+      "roundOneMusts": 1,
+      "musts": 1,
+      "roundOneTasks": 13,
+      "small": false,
+      "merged": true,
+      "base": "f7726457d9bc36414cfe7ae3d5041e692abfc8df",
+      "mergedFiles": 27,
+      "signals": {
+        "sensitive": [
+          {
+            "path": "packages/cli/src/commands/drop.ts",
+            "entry": "packages/cli/src/commands/drop.ts",
+            "area": "data-deletion"
+          },
+          {
+            "path": "packages/cli/src/commands/worktree.ts",
+            "entry": "packages/cli/src/commands/worktree.ts",
+            "area": "data-deletion"
+          },
+          {
+            "path": "packages/cli/src/run.ts",
+            "entry": "packages/cli/src/run.ts",
+            "area": "interface"
+          }
+        ],
+        "expected": 12,
+        "areas": [
+          "accord/product",
+          "packages/cli/src",
+          "packages/cli/src/commands",
+          "packages/cli/src/load"
+        ],
+        "large": true,
+        "epic": false,
+        "risk": [
+          "complex-branching",
+          "data-loss",
+          "parsing",
+          "security"
+        ],
+        "fires": true
+      },
+      "fires": true,
+      "firesWithoutRisk": true
+    },
+    {
+      "ticket": "ST-LN-64",
+      "roundOneCommit": "ba7b65240fafab71ca165564d007f0ddd0de83be",
+      "roundOneMusts": 0,
+      "musts": 0,
+      "roundOneTasks": 3,
+      "small": true,
+      "merged": true,
+      "base": "0c7ac64e5ca7f77c40699f7f3cf8df26b374deee",
+      "mergedFiles": 10,
+      "signals": {
+        "sensitive": [],
+        "expected": 6,
+        "areas": [
+          ".claude/agents",
+          ".claude/skills/accord-build",
+          "docs/specs",
+          "packages/cli/src/commands",
+          "packages/core/agents",
+          "packages/core/skills/build"
+        ],
+        "large": true,
+        "epic": false,
+        "risk": [
+          "parsing"
+        ],
+        "fires": true
+      },
+      "fires": true,
+      "firesWithoutRisk": true
+    },
+    {
+      "ticket": "ST-LN-7",
+      "roundOneCommit": "5787214da334b404cd5992fbe46d279cd2dda398",
+      "roundOneMusts": 3,
+      "musts": 3,
+      "roundOneTasks": 9,
+      "small": false,
+      "merged": true,
+      "base": "2604afad1ed03be907fdc27ee442abfd8cbcdc05",
+      "mergedFiles": 24,
+      "signals": {
+        "sensitive": [],
+        "expected": 17,
+        "areas": [
+          ".",
+          ".claude/skills/accord",
+          "accord",
+          "packages/cli",
+          "packages/cli/src",
+          "packages/cli/src/commands",
+          "packages/cli/src/load",
+          "packages/core/schemas",
+          "packages/core/skills/accord",
+          "packages/core/src/generated",
+          "packages/core/src/model"
+        ],
+        "large": true,
+        "epic": false,
+        "risk": [
+          "complex-branching",
+          "concurrency",
+          "data-loss",
+          "parsing",
+          "regression",
+          "security"
+        ],
+        "fires": true
+      },
+      "fires": true,
+      "firesWithoutRisk": true
+    },
+    {
+      "ticket": "ST-LN-73",
+      "roundOneCommit": "cce952cbfaac25db78f05a7c84a2cd3da80926f1",
+      "roundOneMusts": 2,
+      "musts": 2,
+      "roundOneTasks": 2,
+      "small": true,
+      "merged": true,
+      "base": "847036b8f8d8468ddd9534c38a00d6da0c410854",
+      "mergedFiles": 8,
+      "signals": {
+        "sensitive": [],
+        "expected": 1,
+        "areas": [
+          "."
+        ],
+        "large": false,
+        "epic": false,
+        "risk": [
+          "parsing",
+          "regression"
+        ],
+        "fires": true
+      },
+      "fires": true,
+      "firesWithoutRisk": false
+    },
+    {
+      "ticket": "ST-LN-79",
+      "roundOneCommit": "3a74784ae9ccd2a2bb0761a27da5fb2760246c52",
+      "roundOneMusts": 1,
+      "musts": 1,
+      "roundOneTasks": 10,
+      "small": false,
+      "merged": true,
+      "base": "a5359e767b48548de7003c1942de9cbe0b5ad98c",
+      "mergedFiles": 8,
+      "signals": {
+        "sensitive": [],
+        "expected": 4,
+        "areas": [
+          "docs/benchmark",
+          "scripts"
+        ],
+        "large": false,
+        "epic": false,
+        "risk": [
+          "complex-branching",
+          "parsing",
+          "security"
+        ],
+        "fires": true
+      },
+      "fires": true,
+      "firesWithoutRisk": false
+    },
+    {
+      "ticket": "ST-LN-8",
+      "roundOneCommit": "fb815f45515e299223a8d6895bb77fbf24df6ff9",
+      "roundOneMusts": 0,
+      "musts": 0,
+      "roundOneTasks": 5,
+      "small": false,
+      "merged": true,
+      "base": "6c91fae55bbd0a0b2c66ebe50efea716687e990a",
+      "mergedFiles": 38,
+      "signals": {
+        "sensitive": [],
+        "expected": 28,
+        "areas": [
+          ".claude/agents",
+          ".claude/skills/accord-build",
+          ".claude/skills/accord-verify",
+          "accord",
+          "accord/product",
+          "docs",
+          "docs/specs",
+          "packages/cli/src/commands",
+          "packages/cli/src/load",
+          "packages/core/agents",
+          "packages/core/schemas",
+          "packages/core/skills/build",
+          "packages/core/skills/verify",
+          "packages/core/src",
+          "packages/core/src/gate",
+          "packages/core/src/generated",
+          "packages/core/src/model",
+          "packages/core/src/scaffold",
+          "packages/core/templates"
+        ],
+        "large": true,
+        "epic": false,
+        "risk": [
+          "parsing",
+          "security"
+        ],
+        "fires": true
+      },
+      "fires": true,
+      "firesWithoutRisk": true
+    },
+    {
+      "ticket": "ST-LN-80",
+      "roundOneCommit": "8b0440d0958317eb660b4b10eeddb9f36c55058e",
+      "roundOneMusts": 1,
+      "musts": 1,
+      "roundOneTasks": 5,
+      "small": false,
+      "merged": true,
+      "base": "e7449ee2016047e72d1f60dfe6d9dc1eb2d82100",
+      "mergedFiles": 39,
+      "signals": {
+        "sensitive": [
+          {
+            "path": "packages/cli/src/run.ts",
+            "entry": "packages/cli/src/run.ts",
+            "area": "interface"
+          },
+          {
+            "path": "packages/core/src/index.ts",
+            "entry": "packages/core/src/index.ts",
+            "area": "interface"
+          }
+        ],
+        "expected": 26,
+        "areas": [
+          ".",
+          "accord/research",
+          "docs",
+          "docs/specs",
+          "packages/cli/src",
+          "packages/cli/src/commands",
+          "packages/cli/src/load",
+          "packages/core/agents",
+          "packages/core/skills/accord",
+          "packages/core/skills/approach",
+          "packages/core/skills/plan",
+          "packages/core/src",
+          "packages/core/src/lint",
+          "packages/core/src/load",
+          "packages/core/src/model",
+          "packages/core/src/round",
+          "packages/core/src/skills",
+          "scripts"
+        ],
+        "large": true,
+        "epic": false,
+        "risk": [
+          "complex-branching",
+          "data-loss",
+          "security"
+        ],
+        "fires": true
+      },
+      "fires": true,
+      "firesWithoutRisk": true
+    },
+    {
+      "ticket": "ST-LN-81",
+      "roundOneCommit": "4d2d0c21a341763b9f100890489dc1c06962ec7a",
+      "roundOneMusts": 1,
+      "musts": 1,
+      "roundOneTasks": 8,
+      "small": false,
+      "merged": true,
+      "base": "8ae2f7e12efc00357d0f33277b2a7c7be6f9f2c8",
+      "mergedFiles": 46,
+      "signals": {
+        "sensitive": [
+          {
+            "path": "packages/cli/src/run.ts",
+            "entry": "packages/cli/src/run.ts",
+            "area": "interface"
+          },
+          {
+            "path": "packages/core/src/index.ts",
+            "entry": "packages/core/src/index.ts",
+            "area": "interface"
+          }
+        ],
+        "expected": 35,
+        "areas": [
+          ".",
+          ".claude/agents",
+          ".claude/skills/accord",
+          ".claude/skills/accord-approach",
+          ".claude/skills/accord-build",
+          ".claude/skills/accord-debug",
+          ".claude/skills/accord-intent",
+          ".claude/skills/accord-verify",
+          "accord/research",
+          "packages/cli/src",
+          "packages/cli/src/commands",
+          "packages/cli/src/load",
+          "packages/core/agents",
+          "packages/core/skills/accord",
+          "packages/core/skills/approach",
+          "packages/core/skills/build",
+          "packages/core/skills/intent",
+          "packages/core/skills/shared",
+          "packages/core/src",
+          "packages/core/src/load",
+          "packages/core/src/scout"
+        ],
+        "large": true,
+        "epic": false,
+        "risk": [
+          "complex-branching",
+          "parsing"
+        ],
+        "fires": true
+      },
+      "fires": true,
+      "firesWithoutRisk": true
+    }
+  ]
+}

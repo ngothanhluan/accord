@@ -1,0 +1,396 @@
+{
+  "round": "r3",
+  "note": "D-24: each plan Must of accord/tickets/*/plan-review.md at HEAD, read against the ticket's approved ## Approach at the last ticket-file commit before the first plan commit (design: true when the Approach chose or omitted what the Must says is wrong, false when the defect lives only in the plan's tasks, tests, verify lines or step order). A session reading, made with no model call, for the owner to approve with the estimate. `given` are the Musts of the approach critic itself, read at their commits.",
+  "musts": [
+    {
+      "ticket": "BUG-LN-11",
+      "round": 1,
+      "line": "accord/tickets/BUG-LN-11/plan-review.md:4",
+      "text": "@ac-3's go-on is not wired into plan step 8, build step 3 and build step 6: the failure line starts `push of`, which packages/core/skills/accord/worktree.md:34-35 tells the session to report and stop on, so a failed push in plan or build stops the work; the regression test pins go:false there — fixed",
+      "design": true,
+      "reason": "the Approach chose the failure line `push of <branch> failed` and lists the skills it reaches but not worktree.md, whose stop rule that wording triggers"
+    },
+    {
+      "ticket": "BUG-LN-4",
+      "round": 1,
+      "line": "accord/tickets/BUG-LN-4/plan-review.md:4",
+      "text": "a done ticket with no `lane` key (0.1.0 contract: `ac_hash` and `verified` ticks, never an `approved_hash`, e.g. accord/tickets/README-1.md) is read as unapproved, so a pull request that only deletes it passes; breaks the Intent's \"approved or done\" — fixed",
+      "design": true,
+      "reason": "the Approach limits the deletion rule to a ticket \"approved at the base\", leaving out the done ticket with no lane key that the Intent names"
+    },
+    {
+      "ticket": "ST-LN-14",
+      "round": 1,
+      "line": "accord/tickets/ST-LN-14/plan-review.md:7",
+      "text": "Tasks 4 to 6 take a sample's repository root from the session's `cwd` and rewrite it with a plain `replaceAll`, but past executors worked in a worktree their prompt names (`agent-ae0a4407a746836a7.jsonl:1`: \"Work in C:/Work/accord-ln7, branch t/ST-LN-7\" with cwd `C:\\Work\\accord`): the rewrite yields `C:/Work/accord-bench/wt/executor-1-low-ln7` and \"never touch <its own worktree>\", Task 4's inside-cwd check runs `cat-file -e <base>:-ln7/...`, a bare `branch t/ST-LN-7` is no ref, and an executor can fall back to a live checkout; fix: a per-sample `root` (the path the prompt names) stored in the sample list, replacement of whole paths at a path boundary, longest first, bare `t/<id>`/`main`/`HEAD` in the prompt treated as refs, exit 2 when an absolute path outside `<bench root>` is left in a rewritten prompt, and the live refs and checkouts recorded at `--plan` and compared at `--judge` and `--round 1` — fixed",
+      "design": false,
+      "reason": "the repository root is taken from the session cwd in the plan tasks 4 to 6; the Approach says only that refs and header lines are rewritten"
+    },
+    {
+      "ticket": "ST-LN-14",
+      "round": 1,
+      "line": "accord/tickets/ST-LN-14/plan-review.md:8",
+      "text": "Task 2's fixture extraction (\"delete `toolUseResult`; cut strings over 2000 characters; keep every other field\") breaks the ledger Ruling that committed fixtures keep only the fields the rules read, with owner prompts, email addresses and home paths replaced: the copied lines keep `thinking`, `wireToolInputs`, `serverClassifierContext`, dispatch prompts, `C:/Users/LUANNG~1/...` paths and a `user.email=` command, in a public repository; fix: keep only the read fields, replace `<drive>:/Users/<name>` and `/c/Users/<name>` with `<home>` and every email with `<email>`, drop `thinking`, keep `cwd` and `file_path` usable by the test-first rule, and assert in the ac-4 test that no fixture line matches those patterns — fixed",
+      "design": false,
+      "reason": "a fixture rule of the plan task 2 against a ledger Ruling; the Approach names no fixture extraction"
+    },
+    {
+      "ticket": "ST-LN-14",
+      "round": 1,
+      "line": "accord/tickets/ST-LN-14/plan-review.md:9",
+      "text": "D-04 keeps plain and risk executor samples \"so the result also shows whether executor effort should follow the risk kind\", but no Task 8 result carries `kind` and no section lists the samples that did not hold: executor low failing exactly its two risk samples reads only as `| accord-executor | low | 5 | 3 |`; fix: a not-held list per agent and effort naming each sample with its kind, keeping @ac-3's one row per agent and effort — fixed",
+      "design": false,
+      "reason": "a result column missing from the plan task 8, not a choice of the Approach"
+    },
+    {
+      "ticket": "ST-LN-14",
+      "round": 2,
+      "line": "accord/tickets/ST-LN-14/plan-review.md:33",
+      "text": "Task 3 runs `brief-quote` only on executor runs with a dispatch, while @ac-5 asks it of every accord agent run: a planner or critic prompt pasting the ticket with one criterion line changed gives no line and a count of 0; fix: run the rule on every accord run with a dispatch (`quoteProblem` already returns undefined on text quoting no ticket) — fixed",
+      "design": false,
+      "reason": "a plan task runs the brief check on executor runs only, against ac-5; the Approach does not narrow it"
+    },
+    {
+      "ticket": "ST-LN-14",
+      "round": 2,
+      "line": "accord/tickets/ST-LN-14/plan-review.md:34",
+      "text": "the Intent's \"When: the compliance read runs before 2026-11-11\" is reached by no task: `--compliance <folders>` runs only at verify, so a build that ends after that date misses the first runs for @ac-5 and later the four @ac-4 breaches; fix: end Task 3 with `node scripts/benchmark.mjs --compliance <projects root>/C--Work-accord*` and report its output, as Task 10 does with `--samples` — fixed",
+      "design": false,
+      "reason": "the plan has no task that runs the compliance read in time; the Approach already says it runs first"
+    },
+    {
+      "ticket": "ST-LN-14",
+      "round": 3,
+      "line": "accord/tickets/ST-LN-14/plan-review.md:45",
+      "text": "the preamble re-runs `--compliance` at round time, which overwrites `<bench root>/compliance.md`, and Task 9 appends only that file to `docs/benchmark/round-1.md`: a round run on 2026-11-20 reads no BUG-LN-3 (`agent-aae0cafc466e597f4.jsonl:1`, 2026-10-17) or ST-LN-7 (2026-10-18) transcript, so the report shows `| tier-up | 0 |`, `| test-first | 0 |`, `| verify-id | 0 |` and loses every run from 10-12 to 10-20 from the other rules; fix: `--compliance` merges with the existing `compliance.md` (union of lines per rule, counts recomputed) or never overwrites it, or the report appends Task 3's read as well — fixed",
+      "design": false,
+      "reason": "the overwrite of compliance.md comes from the plan preamble re-running the read at round time"
+    },
+    {
+      "ticket": "ST-LN-17",
+      "round": 1,
+      "line": "accord/tickets/ST-LN-17/plan-review.md:4",
+      "text": "in lane M a `## Return from verify <sha>` marker is confirmed only from a committed verification.md, which the verify skill leaves uncommitted until gate done passes (verify/SKILL.md:53); a verify failure through failure.md, or a hand-made commit after the review verdict before verify, can never start cycle 2, so AC-1's second cycle is unreachable and the Task 3 test covers only a committed verification.md — fixed",
+      "design": false,
+      "reason": "the second cycle marker rests on the grammar of the ledger Rulings and Task 3, not on the Approach text"
+    },
+    {
+      "ticket": "ST-LN-17",
+      "round": 1,
+      "line": "accord/tickets/ST-LN-17/plan-review.md:5",
+      "text": "the skills ask `accord round` only before a round, never before writing the verdict, so a round 3 Should that is fixed and followed by `verdict: converged` (review step 7-8, lane S step 4) never prints the stop, the Approach or the change-of-course question; AC-3 and D-02 are reached only as a gate done failure at verify step 6 — fixed",
+      "design": false,
+      "reason": "the point at which the skills ask `accord round` is a step order in the skills, which the plan writes"
+    },
+    {
+      "ticket": "ST-LN-17",
+      "round": 2,
+      "line": "accord/tickets/ST-LN-17/plan-review.md:16",
+      "text": "the Task 5 hook acts only when progressOf gives stage review; in a lane M second cycle with no verification.md the after-verify window starts at the round commit, so the stage reads verify and a sonnet fix executor passes although fixModel says opus (D-03); accord anchor also prints verify mid-cycle (stage.ts:93-99, fs.ts:374-381) — fixed",
+      "design": false,
+      "reason": "the hook acts on a stage that reads verify in a second cycle: a defect of plan Task 5, not of the chosen option"
+    },
+    {
+      "ticket": "ST-LN-20",
+      "round": 1,
+      "line": "accord/tickets/ST-LN-20/plan-review.md:4",
+      "text": "a plain `git fetch origin` prunes before the transfer when `fetch.prune` or `remote.origin.prune` is set, so a fetch that dies mid-transfer has pruned, against @ac-4; fetch with `--no-prune` and add a `risk:data-loss` test that sets `remote.origin.prune=true` (both critics) — fixed, owner: \"do all of it\"",
+      "design": true,
+      "reason": "the Approach chooses a plain `git fetch origin` before `git remote prune`, which prunes first when fetch.prune is configured"
+    },
+    {
+      "ticket": "ST-LN-25",
+      "round": 1,
+      "line": "accord/tickets/ST-LN-25/plan-review.md:5",
+      "text": "Squash and rebase merges are never cleaned: verify commits the tick (and ci.md may add debug.md) after `verified_commit`, so a real branch tip never equals it and, after a squash, is never on main; every clean prints `kept … commits after its verified commit` forever, against the critic-8 Ruling and the Intent. `doneOnRemote` records the branch tip as `verified_commit`, a state verify never produces, so Tasks 3–5's tests hide it. Count a tip safe when every path changed after the verified commit has the same content on main (or only the ticket's own record files changed), and make the fixture commit the tick on the branch as verify does (Tasks 3, 4, 5) — fixed",
+      "design": false,
+      "reason": "doneOnRemote and the fixtures of plan Tasks 3 to 5 produce the unclean tip; the Approach says squash merges clean too"
+    },
+    {
+      "ticket": "ST-LN-26",
+      "round": 1,
+      "line": "accord/tickets/ST-LN-26/plan-review.md:5",
+      "text": "The fix of a CI failure found at the ticket's first verify is never reviewed: Task 2 builds `afterVerify` only when `verified_commit` passes `isSha`, and before the first tick there is none, so after fix F `accord anchor` prints `Stage: verify` with no `Review base:` line and the ticket reaches done with F unreviewed (also an owner's report after the first report and before the tick); fix: when no `verified_commit` passes `isSha`, start from `verification.md`'s `commit:` (already collected at packages/cli/src/load/fs.ts:402) in `loadParts` and `loadClaimView`, with a Task 1 case (no ticks, verification.md at C, a fix gives review with base C), a matching Task 2 loader case, and the spec §6 sentence — fixed",
+      "design": true,
+      "reason": "the Approach keys the stage on the commits after the verified commit, which does not exist before the first tick"
+    },
+    {
+      "ticket": "ST-LN-26",
+      "round": 1,
+      "line": "accord/tickets/ST-LN-26/plan-review.md:6",
+      "text": "`failure.md` routes only when the ticket \"is at verify or done\" now, but @ac-1's Given is \"has reached verify or done\": a failure reported while the stage is back at review for an earlier fix is not routed, and the review skill has no rule for it, so the ST-LN-20 path survives; fix: the condition is \"has reached verify\" (stage verify or done, or a `verified_commit` or `verification.md` exists) and its pull request is not merged, keeping the phrase the Task 6 test pins — fixed",
+      "design": true,
+      "reason": "the Approach itself routes a failure only \"in a ticket at verify or done\", narrower than ac-1 \"has reached verify or done\""
+    },
+    {
+      "ticket": "ST-LN-26",
+      "round": 1,
+      "line": "accord/tickets/ST-LN-26/plan-review.md:7",
+      "text": "Task 4's expected outputs in packages/cli/test/lane-commands.test.ts contain `process.platform`, which Task 5's ac-5 grep test reports as an offender, so the ac-5 test cannot go green; fix: read the platform in Task 4's test through `platform()` from `node:os` or a variable set outside those lines, or narrow the Task 5 guard to lines that branch, saying which in both tasks — fixed",
+      "design": false,
+      "reason": "the expected outputs of plan Task 4 contain process.platform, which the guard of Task 5 reports; a plan task conflict"
+    },
+    {
+      "ticket": "ST-LN-26",
+      "round": 1,
+      "line": "accord/tickets/ST-LN-26/plan-review.md:8",
+      "text": "Task 5's `verify:` line names three tests skipped by `it.skipIf(process.platform === 'win32' …)`, and `taskVerdict` (packages/core/src/gate/task.ts:30-31) fails a verify id recorded skipped, so `accord task-done ST-LN-26 5` exits 1 on win32; fix: keep only the ac-5 test on Task 5's `verify:` line, the three runner-skip tests being proved on the ubuntu CI leg — fixed",
+      "design": false,
+      "reason": "the verify line of plan Task 5 names skipped tests, which task-done refuses on win32; a plan line"
+    },
+    {
+      "ticket": "ST-LN-26",
+      "round": 2,
+      "line": "accord/tickets/ST-LN-26/plan-review.md:20",
+      "text": "A debug fix committed on the local ticket branch and not yet pushed is invisible in the main checkout: `gitClaims` prefers the pushed ref (packages/cli/src/load/fs.ts:193) and Task 2 reads the commits after verify from that claim ref, so with `origin/t/ST-9` at tick T and fix F only on `refs/heads/t/ST-9`, `accord status` and the dashboard show ST-9 `done` and its pull request can be merged unfixed, against @ac-3 \"never done\"; fix: in `gitAfterVerify`, give each claim tip's `git log` the claim ref plus `refs/heads/<claimBranches[id]>` when `git rev-parse --verify -q` resolves it (as fs.ts:578), with a Task 2 case: a fix on `t/ST-9` not pushed, `switch main`, `row()` is `review` — fixed",
+      "design": true,
+      "reason": "the Approach reads the ticket tip from HEAD or the claim ref, so an unpushed fix on the local branch is invisible from main"
+    },
+    {
+      "ticket": "ST-LN-27",
+      "round": 1,
+      "line": "accord/tickets/ST-LN-27/plan-review.md:4",
+      "text": "\"works ticket A\" rests only on the holds file and the folder, but `worktree clean` drops a dead session's hold (worktree.ts:390-396) and a Continue takeover rewrites the marker (worktree.ts:175-179); a session that worked A, closed, then resumed with `claude --resume` in the main checkout after A's worktree was cleaned or A was taken over, is then free to pick up B, against ac-4 (\"at any later point in its life, even after A is done or merged\") and the veto — fixed",
+      "design": true,
+      "reason": "the Approach defines \"works ticket A\" by the holds file and the folder alone, which clean and a takeover can erase"
+    },
+    {
+      "ticket": "ST-LN-31",
+      "round": 1,
+      "line": "accord/tickets/ST-LN-31/plan-review.md:5",
+      "text": "An approved lane M ticket edited in place to `lane: S` passes `gate ready` and CI's lane S `gate done` with no approval, plan, verification or suite check; nothing hashes the lane or flags a lane S ticket carrying `approved_hash`, `@ac-n` scenarios or `plan.md` (breaks D-03 \"never after\", @ac-5) — fixed",
+      "design": true,
+      "reason": "the Approach covers lifting lane S to M but not editing an approved lane M ticket in place to lane S"
+    },
+    {
+      "ticket": "ST-LN-34",
+      "round": 1,
+      "line": "accord/tickets/ST-LN-34/plan-review.md:5",
+      "text": "The Intent's one-clean success needs t/X pushed and its worktree clean, but no step puts it there: stage commits after the claim stay local, and Task 6's new ids.md step 1 never says to commit and push the claim branch before `accord drop`, so clean keeps the usual drop with \"kept t/X: 1 commits not on origin\" or \"uncommitted work\" — fixed",
+      "design": true,
+      "reason": "the Approach changes the skill step to run `accord drop` but never has the claim branch committed and pushed first"
+    },
+    {
+      "ticket": "ST-LN-44",
+      "round": 1,
+      "line": "accord/tickets/ST-LN-44/plan-review.md:7",
+      "text": "The ac-4 test only checks that each old `expect` text appears somewhere in the new place, so a repeated assertion or a call of a local assertion helper can be lost: #13 `refused(text)`/`noBranch()` (upgrade.test.ts:81-88), #19 `blocked()` (hook.test.ts:92-98), #27 `again(C)` (worktree.test.ts:228-234); compare old and new as a multiset and count each local assertion-helper call, with its arguments, as an assertion — fixed",
+      "design": false,
+      "reason": "a weakness of the multiset check in the ac-4 test, written in the plan"
+    },
+    {
+      "ticket": "ST-LN-44",
+      "round": 1,
+      "line": "accord/tickets/ST-LN-44/plan-review.md:8",
+      "text": "`EXCEPTIONS` takes whole rows out of the ac-4 loop (async rewrites of #6/#17/#35/#57, #4's read-once `fact()`), so none of their assertions is checked, against D-07; drop `EXCEPTIONS`: keep assertion text identical or add one `MAPPED` entry per rewritten line — fixed",
+      "design": false,
+      "reason": "EXCEPTIONS in the plan test code skips whole rows of the ac-4 loop"
+    },
+    {
+      "ticket": "ST-LN-44",
+      "round": 1,
+      "line": "accord/tickets/ST-LN-44/plan-review.md:9",
+      "text": "A rule 3 \"keep\" answer can never make ac-1 pass for a destination with a new title (#31, #34, #58 destinations) or for a test outside the table (Task 2's copy-vs-built test), and rewriting a row as kept breaks ac-3 and `rows().length === 113`; give table.md a per-destination ceiling that `rows()` parses and allow appended rows — fixed",
+      "design": false,
+      "reason": "a test-mechanism gap in the plan: a keep answer cannot make ac-1 pass for a new title"
+    },
+    {
+      "ticket": "ST-LN-44",
+      "round": 1,
+      "line": "accord/tickets/ST-LN-44/plan-review.md:10",
+      "text": "Tasks 28, 29 and 31 use `verify: check:...` ids that no junit report holds, so `accord task-done` refuses them (packages/core/src/gate/task.ts:27-33) and build never reaches review — fixed",
+      "design": false,
+      "reason": "plan Tasks 28, 29 and 31 use verify ids that no junit report holds"
+    },
+    {
+      "ticket": "ST-LN-44",
+      "round": 1,
+      "line": "accord/tickets/ST-LN-44/plan-review.md:11",
+      "text": "Task 30's verify tests fail by design until Task 31 and main-session step 2 have run, but build records each task before dispatching the next, so task-done 30 refuses and build goes to debug — fixed",
+      "design": false,
+      "reason": "plan Task 30 fails by design until Task 31, a plan ordering problem"
+    },
+    {
+      "ticket": "ST-LN-44",
+      "round": 2,
+      "line": "accord/tickets/ST-LN-44/plan-review.md:35",
+      "text": "The ac-4 test never uses up a `maps.json` `now` entry (plan.md:1006-1012), so a dropped assertion can be mapped to text another old line already matched: row #4, after-verify.test.ts:42 `expect(fact()?.at(-1)?.files)...` dropped and mapped to :41's text passes while the `.files` check is gone (Task 9, plan.md:356-358); a used entry removes its `now` from the working copy, and #4 rebinds `fact` to a cached read so every assertion text stays the same — fixed",
+      "design": false,
+      "reason": "a maps.json entry the plan test never uses up; the Approach only names the per-row map"
+    },
+    {
+      "ticket": "ST-LN-44",
+      "round": 5,
+      "line": "accord/tickets/ST-LN-44/plan-review.md:61",
+      "text": "Step 4 holds a merge only on a Continue that reports `behind:`, but Continue merges origin/main by itself at stages intent to review on a clean worktree and prints `merged:` (worktree.ts:498-536, skills accord/worktree.md:26-31), so the hold cannot be carried out, and the plan has no route once a merge lands before Task 35: a renamed test then fails ac-3 at Task 36 and a changed row body goes unchecked by ac-4 — fixed, owner: \"Hold, with a fallback if a merge lands anyway\" (2026-10-26, against changing the Approach now so merges are free)",
+      "design": false,
+      "reason": "a plan step holds a merge only on a Continue that prints behind:, though Continue merges at once; the Approach does not mention merging"
+    },
+    {
+      "ticket": "ST-LN-44",
+      "round": 9,
+      "line": "accord/tickets/ST-LN-44/plan-review.md:95",
+      "text": "Once main is merged, a test main added (for example the review-package test in lane-s.test.ts or the branch-fact.test.ts `gate done` tests) can run over 10 s at verify; a keep then appends row 121+, which the frozen pre-merge after-junit.xml lacks, so ac-1 fails with no route but another change of course (packages/core/test/st-ln-44.test.ts:231-237); run tests.full plus the rule 3 tool on the merged HEAD right after Task 39 and name the route for a stopping `outside` entry in advance, keeping ac-3's before/after lists comparable — fixed",
+      "design": true,
+      "reason": "the Approach pins ac-1 to a table of 113 rows read against one junit report, so a test main adds after the merge has no row"
+    },
+    {
+      "ticket": "ST-LN-48",
+      "round": 2,
+      "line": "accord/tickets/ST-LN-48/plan-review.md:20",
+      "text": "Task 11 and main session step 3 now wait for \"the last review round of Tasks 1 to 10 and 12\" (plan.md:14, :385, :471), but no review round runs while Task 11 is open: core keeps the ticket at build with next the lowest open task (packages/core/src/status/stage.ts:92), and accord-build hands over to review only when every task has a ledger line (accord-build/SKILL.md:83); either the Task 11 executor stops on a false precondition and @ac-3 is never built, or review converges before Task 11 exists and stage.ts:93 sends the ticket to verify with the @ac-3 test unreviewed; fix: build Task 11 in build right after Task 12 with step 3 run just before it, and make rerunning step 3 plus a fix task that rewrites fingerprints.json by Task 11's procedure a required end step of review whenever a ticket record or plan changed after Task 11 — fixed",
+      "design": false,
+      "reason": "Task 11 and main session step 3 wait for a review round that cannot run while Task 11 is open; a plan ordering problem"
+    },
+    {
+      "ticket": "ST-LN-55",
+      "round": 1,
+      "line": "accord/tickets/ST-LN-55/plan-review.md:5",
+      "text": "a nested repository (its own `.git`) inside an ignored disposable folder such as `dist/` passes passGuards, and `git worktree remove` deletes it with any unpushed commit; keep the worktree when a disposable `!!` folder holds a `.git` entry at any depth (lstat walk, never following links), with a risk test — fixed",
+      "design": true,
+      "reason": "the Approach limits deletion to disposable ignored files and does not cover a nested repository inside a disposable folder"
+    },
+    {
+      "ticket": "ST-LN-55",
+      "round": 4,
+      "line": "accord/tickets/ST-LN-55/plan-review.md:31",
+      "text": "the non-hook clean (bare `accord worktree clean`, and the cleans in `worktree open` and `new ticket --worktree`) still runs `git worktree prune` in `worktrees()` (worktree.ts:67-75), dropping the only ref to a detached worktree's commit whose folder is missing; the Intent forbids removing a commit reachable from nothing else, and `/accord` is a clean moment (D-07, D-11); fix: before prune, keep any prunable entry with no branch whose HEAD is not on the default ref, not merged and not a branch tip, skip the prune and print a kept line naming the sha; add a `risk:data-loss` test — fixed",
+      "design": false,
+      "reason": "the prune in worktrees() sits in code the Approach does not mention; found only in the plan files"
+    },
+    {
+      "ticket": "ST-LN-57",
+      "round": 1,
+      "line": "accord/tickets/ST-LN-57/plan-review.md:7",
+      "text": "D-10's \"the ticket is done there\" skip does not reach Task 8's `fixFileUnexplained`: it has no guard for `skipped`, a facts error or a version 2 record, so a pull request for T-2 that touches done ticket T-1's file runs `gate done T-1`, which names every code file of T-2 as an unexplained fix file of T-1's last round and fails CI; no test covers the \"done there\" skip with a non-empty walk (Task 8 lines 699-705, Task 6 D-10 test lines 565-568) — fixed",
+      "design": false,
+      "reason": "Task 8 of the plan, `fixFileUnexplained`, lacks the D-10 skip guard; the Approach states the skip"
+    },
+    {
+      "ticket": "ST-LN-62",
+      "round": 1,
+      "line": "accord/tickets/ST-LN-62/plan-review.md:5",
+      "text": "`.claude/settings.json` is always flagged although `accord skills sync` writes it (skills.ts:82,134-142,222; hook commands carry the version), contradicting the last line of @ac-2; exempt it when its HEAD text equals the hook merge applied to its merge-base text — fixed",
+      "design": true,
+      "reason": "the Approach exempts a sync-written path only when its text equals the fresh render, which a merged settings.json never does"
+    },
+    {
+      "ticket": "ST-LN-62",
+      "round": 1,
+      "line": "accord/tickets/ST-LN-62/plan-review.md:6",
+      "text": "the `verify:` ids of Tasks 1, 3, 6 and 7 are lower case `lane-s` while the test titles hold `lane S`; junit ids keep case (load/junit.ts:16), so `accord task-done` never records those tasks — fixed",
+      "design": false,
+      "reason": "the verify ids of plan Tasks 1, 3, 6 and 7 are lower case; a plan line"
+    },
+    {
+      "ticket": "ST-LN-63",
+      "round": 1,
+      "line": "accord/tickets/ST-LN-63/plan-review.md:4",
+      "text": "ac-1's one-ticket repository is built fresh by `buildSample`, not copied: other trees, shas and a merge with a different second parent, against ac-1's \"its branch copied with the same history\" and D-09; fetch `t/X` (local and origin) from the 20-ticket sample into a repository whose main holds only X's file — fixed",
+      "design": false,
+      "reason": "the test helper of the plan builds a fresh repository instead of copying the branch; the Approach has no sample builder"
+    },
+    {
+      "ticket": "ST-LN-7",
+      "round": 1,
+      "line": "accord/tickets/ST-LN-7/plan-review.md:5",
+      "text": "Continue from the main checkout cannot reach a ticket whose file exists only on its branch, as after @ac-6: `/accord continue ST-9` in `C:/Work/accord` becomes a New request and starts a second ticket — fixed, owner: \"Also accept an id that has a branch t/<id> (Recommended)\"",
+      "design": true,
+      "reason": "the Approach reads Continue from the main checkout, where a ticket file written only on its branch (ac-6) does not exist"
+    },
+    {
+      "ticket": "ST-LN-7",
+      "round": 1,
+      "line": "accord/tickets/ST-LN-7/plan-review.md:6",
+      "text": "`worktree clean` judges uncommitted work with plain `git status --porcelain`, which follows `status.showUntrackedFiles=no`, so a file never added to git is deleted by `git worktree remove`; use `--untracked-files=normal --ignore-submodules=none` and cover it in the data-loss test — fixed",
+      "design": false,
+      "reason": "which git status flags `worktree clean` runs is below the Approach, which says only modified or new files are kept"
+    },
+    {
+      "ticket": "ST-LN-7",
+      "round": 1,
+      "line": "accord/tickets/ST-LN-7/plan-review.md:7",
+      "text": "one probe capture per tool cannot tell two Cursor or VS Code windows apart, so two windows count as one session — owner: \"for now only support claude\"",
+      "design": true,
+      "reason": "the Approach takes one marker per tool, so two Cursor or VS Code windows count as one session; its own risk (1) names it"
+    },
+    {
+      "ticket": "ST-LN-73",
+      "round": 1,
+      "line": "accord/tickets/ST-LN-73/plan-review.md:5",
+      "text": "D-06 sets both the memory per fork and the memory kept free from the measured peak, but the plan's RESERVE comes from a judgement (\"Windows turns sluggish below about 2-3 GB free\") and the CI fit, not from the measurement; a ledger Ruling cannot override a Decision — open, owner: \"A\" (D-09: 4 GB, set from the measurement and the 2026-10-30 stop)",
+      "design": false,
+      "reason": "the ticket at the approved-Approach commit already holds D-09, which settled the reserve; the Must lives in the plan constant"
+    },
+    {
+      "ticket": "ST-LN-73",
+      "round": 1,
+      "line": "accord/tickets/ST-LN-73/plan-review.md:6",
+      "text": "ac-5's Given and D-04 call for a recorded macOS vm_stat sample, and Task 2 commits a hand-written one under a Ruling; a question touching a criterion goes to the owner — owner: \"A\" (D-08 drops macOS and ac-5, after \"I only develop accord on Windows.\")",
+      "design": false,
+      "reason": "the ticket at the approved-Approach commit already holds D-08, which drops macOS; the Must lives in the plan Task 2 sample"
+    },
+    {
+      "ticket": "ST-LN-79",
+      "round": 1,
+      "line": "accord/tickets/ST-LN-79/plan-review.md:7",
+      "text": "Tasks 4 and 5 size the CLAUDE.md and pointer texts by reading the path the all-on probe's `instructions` attachment names, which is the probe worktree's copy (`C:/Work/accord-probe/CLAUDE.md`) or the main checkout's, never the repository file it stands for; a committed edit to the repository's CLAUDE.md is never marked stale, the report prints the old size and labels doc lines with the throwaway worktree's path, and Task 5's test passes only because its world names `<repo>/CLAUDE.md`; likewise `--fixed` has no dirty-tree refusal, so an uncommitted agent edit is sized from the working copy while the reprinted all-on probe checks out HEAD (criteria 1, build 8) — fixed",
+      "design": false,
+      "reason": "Tasks 4 and 5 of the plan size the CLAUDE.md copy the probe names; the Approach sizes texts by appending"
+    },
+    {
+      "ticket": "ST-LN-80",
+      "round": 1,
+      "line": "accord/tickets/ST-LN-80/plan-review.md:5",
+      "text": "Task 2's critic line 11 still says read the whole ticket in every mode and only adds \"read `## Approach` at the changed lines\"; it never says to read `## Approach` only at those lines, never in full, so D-02 \"reads only the amended text\" and ac-3 do not hold, and the ac-3 test does not check it; fix: write \"read `## Approach` only at the changed lines, never in full\" and add it as an R line of the ac-3 test (lens criteria) — fixed",
+      "design": false,
+      "reason": "a wording gap of plan Task 2 in the critic line; the Approach states the amended-text rule"
+    },
+    {
+      "ticket": "ST-LN-81",
+      "round": 1,
+      "line": "accord/tickets/ST-LN-81/plan-review.md:4",
+      "text": "ac-4 says approve refuses a `scout.md` that `accord scout check` fails, but `scout check` judges the working tree while approve judges the report's commit (approach Ruling), so Task 6's commit-mode test asserts a state where ac-4 read literally is not met, and the reverse; only the owner can settle it (reword ac-4 or drop commit mode) — fixed",
+      "design": true,
+      "reason": "the Approach itself splits scout check (working tree) from approve (the report commit), against ac-4 read literally"
+    }
+  ],
+  "given": [
+    {
+      "ticket": "ST-LN-46",
+      "record": "79b30ac0:accord/tickets/ST-LN-46/approach-review.md:4",
+      "line": 4,
+      "text": "the round definition has no per-model price factor and the cost is tokens only, against D-08 and ac-3; sonnet can be named cheaper than haiku — open"
+    },
+    {
+      "ticket": "ST-LN-46",
+      "record": "79b30ac0:accord/tickets/ST-LN-46/approach-review.md:5",
+      "line": 5,
+      "text": "gathering reuses `snapshotSample`, which writes nothing when a replay check fails (ticket missing at base, drifted read, absolute path outside the bench root) and never copies the transcript itself, so the runs ac-5 must save are lost at retention — open"
+    },
+    {
+      "ticket": "ST-LN-46",
+      "record": "79b30ac0:accord/tickets/ST-LN-46/approach-review.md:6",
+      "line": 6,
+      "text": "false claims count only `## Absent` rows, so an arm that writes \"only\"/\"none\" claims in prose and logs no row scores clean; count prose claims too by a deterministic word match, reported per arm — open"
+    },
+    {
+      "ticket": "ST-LN-46",
+      "record": "79b30ac0:accord/tickets/ST-LN-46/approach-review.md:7",
+      "line": 7,
+      "text": "data-deletion failure scenarios missing: a refused gather loses the only copy; `--clean` during a named round deletes bench worktrees and branches before scoring (its only guard is that round-1.md exists); a lane scout never tied to its ticket expires — open"
+    },
+    {
+      "ticket": "ST-LN-46",
+      "record": "daab07a1:accord/tickets/ST-LN-46/approach-review.md:15",
+      "line": 15,
+      "text": "the brief filter matches none of the 5 round 1 scout briefs and intent-stage briefs ask questions, so every sample must be a gathered lane scout; a lane scout's base has no ticket file, the replay check does not notice, and the reused brief step (scripts/benchmark.mjs:956, outside any try) throws, aborting the plan or leaving the round with almost no samples — open"
+    },
+    {
+      "ticket": "ST-LN-81",
+      "record": "accord/tickets/ST-LN-81/approach-review.md:4",
+      "line": 4,
+      "text": "a Folders entry without a trailing `/`, or the repository root written as `.`, matches no tracked file, so the row searches nothing and a contradicted absence claim passes — fixed"
+    }
+  ]
+}

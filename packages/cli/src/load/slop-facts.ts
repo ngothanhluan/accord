@@ -7,6 +7,7 @@ import {
   diffFiles,
   growthHits,
   isManifest,
+  markedLines,
   maxFileLines,
   newDependencies,
   orphanCandidates,
@@ -16,6 +17,7 @@ import {
   slopSkipped,
   slopSpec,
   sortHits,
+  TESTS_BASELINE,
 } from '@accord-dev/accord-core';
 import { claimPinBefore, reviewSkipped, SLOP_FROM, workOf } from '@accord-dev/accord-core';
 import type { RepoSnapshot, SkillFile, SlopFacts } from '@accord-dev/accord-core';
@@ -86,6 +88,14 @@ export function slopFacts(root: string, snapshot: RepoSnapshot, id: string, rend
     const hits = slopHits(spec, pkg.diff, { generated, exempt });
     const files = diffFiles(pkg.diff);
     const scanned = pkg.changed.filter((p) => !skipped(p));
+    // #466 R18: the lines under a marker of accord/tests-baseline.txt are what `accord tests baseline --from-default-branch --yes` appended: they are no pattern hit and no growth of the file.
+    const baselineText = scanned.includes(TESTS_BASELINE) ? gitFilesAt(root, 'HEAD', [TESTS_BASELINE])[TESTS_BASELINE] : undefined;
+    if (baselineText !== undefined) {
+      const marked = new Set(markedLines(baselineText));
+      const kept = hits.filter((h) => !(h.path === TESTS_BASELINE && marked.has(h.line)));
+      hits.length = 0;
+      hits.push(...kept);
+    }
     const needsBase = (!off('new-dependency') && scanned.some(isManifest)) || !off('file-growth');
     const at = needsBase && scanned.length > 0 ? mergeBaseOf(root, base) : undefined;
 
@@ -113,7 +123,8 @@ export function slopFacts(root: string, snapshot: RepoSnapshot, id: string, rend
       for (const batch of chunks(counted, BATCH)) {
         const before = gitFilesAt(root, at, batch);
         const after = gitFilesAt(root, 'HEAD', batch);
-        for (const path of batch) if (after[path] !== undefined) sizes.push({ path, baseLines: lineCount(before[path] ?? ''), headLines: lineCount(after[path]) });
+        const unmarked = (path: string, text: string): number => lineCount(text) - (path === TESTS_BASELINE ? markedLines(text).length : 0); // #466 R18
+        for (const path of batch) if (after[path] !== undefined) sizes.push({ path, baseLines: unmarked(path, before[path] ?? ''), headLines: unmarked(path, after[path]) });
       }
       hits.push(...growthHits(sizes, maxFileLines(snapshot.config)));
     }

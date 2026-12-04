@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { isSha, sliceStage, workOf } from '@accord-dev/accord-core';
 import type { RepoSnapshot } from '@accord-dev/accord-core';
-import { defaultRefOf, parseAfterLog } from './fs.js';
+import { defaultRefOf, dropBaselineAppends, parseAfterLog } from './fs.js';
 import { withSliceRounds } from './slice-rounds.js';
 
 const GIT = { encoding: 'utf8' as const, stdio: ['ignore', 'pipe', 'pipe'] as ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 };
@@ -40,7 +40,7 @@ export function reviewAfter(root: string, id: string): ReturnType<typeof parseAf
       remerged = false;
       raw = execFileSync('git', args(false), opts);
     }
-    const commits = parseAfterLog(raw, remerged);
+    const commits = dropBaselineAppends(root, parseAfterLog(raw, remerged)); // #466 R18
     return commits.length > MAX_AFTER ? undefined : commits.reverse();
   } catch {
     return undefined;

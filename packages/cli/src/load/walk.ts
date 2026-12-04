@@ -2,7 +2,7 @@
 // A merge's paths are those its remerge diff shows, so a merge counts for its own conflict resolutions only.
 import { execFileSync } from 'node:child_process';
 import { ownRecordsOnly } from '@accord-dev/accord-core';
-import { gitIsShallow, parseAfterLog } from './fs.js';
+import { dropBaselineAppends, gitIsShallow, parseAfterLog } from './fs.js';
 
 export interface Walk {
   commits: Map<string, { parents: string[]; files: string[] }>; // lower-case shas
@@ -41,10 +41,10 @@ export function readWalk(root: string, o: { laneS: boolean; def: string | undefi
   ];
   let commits;
   try {
-    commits = parseAfterLog(execFileSync('git', args(true), opts), true);
+    commits = dropBaselineAppends(root, parseAfterLog(execFileSync('git', args(true), opts), true)); // #466 R18
   } catch {
     try {
-      commits = parseAfterLog(execFileSync('git', args(false), opts), false);
+      commits = dropBaselineAppends(root, parseAfterLog(execFileSync('git', args(false), opts), false));
     } catch (e) {
       return { error: 'git failed reading the ticket branch: ' + whyGit(e) };
     }

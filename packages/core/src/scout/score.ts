@@ -93,6 +93,15 @@ export function parseNameStatus(z: string): NameStatus[] {
 }
 
 /**
+ * D-09, R13: whether a first-parent commit, given by its changes, is the ticket's own: it adds at least one file under `accord/tickets/<id>/`. A commit that only edits or deletes files in the folder is another change's edit of the ticket's
+ * records (a repository-wide edit of every ticket folder is one), and its diff is not the ticket's work. The live path (`ticketTruthAt`) and the offline re-score (`scripts/rescore.mjs`) both feed `ticketTruth` only the commits this accepts.
+ */
+export function ownCommit(ticket: string, changes: readonly NameStatus[]): boolean {
+  const folder = 'accord/tickets/' + ticket + '/';
+  return changes.some((change) => change.status === 'A' && change.path.startsWith(folder));
+}
+
+/**
  * R9: the files a ticket's pull requests changed. `commits` holds each first-parent commit's changes, in any order; modified and deleted paths (and a changed type) are kept, added ones dropped (a created file never
  * counts against the scout), the ticket's own file and folder dropped, and when `tracked` is given only the paths it holds are kept (the files that existed when the scout ran). United, deduplicated, sorted by code point.
  */

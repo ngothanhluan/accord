@@ -1,6 +1,6 @@
 // Phase 9 D-10, 9-ac-6 and Rulings R9 to R11: the one scoring rule in core (`namesPath`, `recallOf`, `missedKind`, `scoutScore`) and the pure half of the ticket-truth rule (`ticketTruth`, `parseNameStatus`, `ticketTruthArgs`).
 import { describe, expect, it } from 'vitest';
-import { missedKind, namesPath, parseNameStatus, recallOf, scoutScore, ticketTruth, ticketTruthArgs } from '../src/index.js';
+import { missedKind, namesPath, ownCommit, parseNameStatus, recallOf, scoutScore, ticketTruth, ticketTruthArgs } from '../src/index.js';
 
 describe('namesPath', () => {
   it('risk:parsing a path is named only in full: ./ may precede it, a longer path or name around it does not name it, and a backslash reads as a slash (9-ac-6, D-10)', () => {
@@ -99,6 +99,17 @@ describe('ticketTruth', () => {
     expect(ticketTruth({ ticket: 'T-1', commits, tracked: ['src/a.ts'] })).toEqual(['src/a.ts']);
     expect(ticketTruth({ ticket: 'T-1', commits })).toEqual(['src/a.ts', 'src/late.ts']);
     expect(ticketTruth({ ticket: 'T-1', commits: [] })).toEqual([]);
+  });
+});
+
+describe('ownCommit', () => {
+  const change = (status: string, path: string) => ({ status, path });
+  it('risk:complex-branching a commit is the ticket\'s own when it adds a file under its folder, and a commit that only edits, deletes or adds elsewhere is not (D-09)', () => {
+    expect(ownCommit('T-1', [change('M', 'src/a.ts'), change('A', 'accord/tickets/T-1/scout.md')])).toBe(true);
+    expect(ownCommit('T-1', [change('M', 'accord/tickets/T-1/scout.md'), change('M', 'accord/tickets/T-2/scout.md'), change('M', 'src/a.ts')])).toBe(false);
+    expect(ownCommit('T-1', [change('D', 'accord/tickets/T-1/verification.md')])).toBe(false);
+    expect(ownCommit('T-1', [change('A', 'accord/tickets/T-1.md'), change('A', 'accord/tickets/T-10/scout.md')])).toBe(false);
+    expect(ownCommit('T-1', [])).toBe(false);
   });
 });
 

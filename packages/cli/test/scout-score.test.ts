@@ -109,6 +109,27 @@ it('risk:complex-branching a backlog commit that only adds the ticket file and a
   expect(two?.named).toEqual(['src/b.ts']);
 });
 
+it('risk:regression a later bulk commit that edits files in many ticket folders and adds none to this one adds nothing to the truth or the recall (PR #84: 237 files; 9-ac-6, D-09, D-10)', () => {
+  const repo = base();
+  const bulk: Record<string, string> = {};
+  for (let i = 0; i < 40; i += 1) bulk[`src/old${i}.ts`] = `export const o${i} = 1;\n`;
+  writeFiles(repo, { ...bulk, 'accord/tickets/T-2/scout.md': 'two\n', 'accord/tickets/T-3/scout.md': 'three\n' });
+  commitMsg(repo, 'more source');
+  ticketBranch(repo, 't/T-1', 'T-1', SCOUT);
+  merge(repo, 't/T-1', 'T-1');
+  // the repository-wide edit: every old file, both other tickets' records and this ticket's verification.md change; no file is added under accord/tickets/T-1/
+  const edited: Record<string, string> = { 'accord/tickets/T-2/scout.md': 'two, edited\n', 'accord/tickets/T-3/scout.md': 'three, edited\n', 'accord/tickets/T-1/verification.md': 'ok, in English\n' };
+  for (let i = 0; i < 40; i += 1) edited[`src/old${i}.ts`] = `export const o${i} = 2;\n`;
+  writeFiles(repo, edited);
+  commitMsg(repo, 'docs: English only');
+
+  const score = ticketScore(repo, { ref: 'main', id: 'T-1', rendered: [] });
+  expect(score?.truth).toEqual(['src/a.ts', 'test/a.test.ts']);
+  expect(score?.recall).toBe(0.5);
+  expect(score?.missed).toEqual([{ path: 'test/a.test.ts', kind: 'test' }]);
+  expect(ticketTruthAt(repo, 'main', 'T-1')?.truth).toEqual(['src/a.ts', 'test/a.test.ts']);
+});
+
 it('risk:regression a file created on main after the scout commit and changed by the branch after it merged main in is left out, which is how a finder with no tracked filter counts more than truthOf (ST-LN-30: 16 against 14) (9-ac-6, D-10)', async () => {
   const repo = base();
   gitRun(repo, 'switch', '-q', '-c', 't/T-1');

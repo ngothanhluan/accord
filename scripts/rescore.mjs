@@ -160,9 +160,9 @@ const byCodePoint = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 export function reconcile({ ticket, commits: allCommits, tracked, old, core }) {
   const folder = `accord/tickets/${ticket}/`;
   const file = `accord/tickets/${ticket}.md`;
-  const ownCommit = (c) => c.changes.some((ch) => ch.status === 'A' && ch.path.startsWith(folder));
-  const commits = allCommits.filter(ownCommit);
-  const excluded = allCommits.filter((c) => !ownCommit(c)).map((c) => ({ sha: c.sha, subject: c.subject, files: c.changes.length }));
+  const isOwn = (c) => core.ownCommit(ticket, c.changes); // the one rule, in core (D-09): the live path uses it too
+  const commits = allCommits.filter(isOwn);
+  const excluded = allCommits.filter((c) => !isOwn(c)).map((c) => ({ sha: c.sha, subject: c.subject, files: c.changes.length }));
   const coreList = core.ticketTruth({ ticket, commits: commits.map((c) => c.changes), tracked });
   const oldList = old === null || old === undefined ? null : [...old].sort(byCodePoint);
   const coreSet = new Set(coreList);

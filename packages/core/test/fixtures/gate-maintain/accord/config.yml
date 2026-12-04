@@ -1,4 +1,4 @@
-accord: "0.27.0"
+accord: "0.28.0"
 profile: maintain
 tracker:
   adapter: none

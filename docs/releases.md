@@ -2,7 +2,9 @@
 
 Each section lists what changes for tickets in flight and for repositories pinned to an older accord. A release pull request copies the `## Unreleased` section into its `release:` commit body and renames the section to the release version.
 
-## Unreleased
+## 0.28.1 — 2026-12-05
+
+Release 0.28.1 is a patch release. It carries the Phase 9 review fixes (WR-01 to WR-06) for the scout ladder, the run records and the scout suggestions of 0.28.0. For a ticket in flight the scout ladder now always ends: when its store cannot be kept, the failing check ends with the ask line. The store no longer carries another ticket's attempts, run records stay within the cap, an oversized record is skipped, the `/accord` step 3 wording names the right commands, and a done ticket with an empty truth is not scored. No rule moves to a new cut-off, so a ticket in flight gets the change at once; a repository pinned to 0.28.0 runs `accord upgrade` to take it.
 
 - Scout review fixes (Phase 9, review WR-01 to WR-06): when the pending store of the scout ladder cannot be read or written (a stale `holds.lock`, a read-only git folder), a failing `accord scout check` now prints `attempts not kept: <reason>` first and ends with `ask the owner:` instead of a `retry 1/3` it could never count, so the ladder always ends; `shared/scout.md` and `onboard/scan.md` say that an `attempts not kept:` line makes that failure the owner's decision. The exit code is unchanged.
 - The pending store no longer hands attempts to a ticket that are not its own: an open ladder that holds an attempt of another ticket at the same report file is not continued by the next `--ticket` check, and `--save` (the `skipped:` save too) commits no attempt of another ticket, or of a ladder idle for more than 24 hours, as the ticket's run records.

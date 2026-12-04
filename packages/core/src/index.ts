@@ -142,7 +142,7 @@ export { parseScoutRun, SCOUT_RUN_VERSION, scoutRunName, scoutRunText } from './
 export type { ScoutRunRecord } from './scout/runs.js';
 export { buildCandidates, CANDIDATE_CAP, CODE_EXTENSIONS, isTestFile } from './scout/candidates.js';
 export type { Candidate, CandidateInput, CandidateList } from './scout/candidates.js';
-export { MISSED_KINDS, missedKind, namesPath, parseNameStatus, recallOf, scoutScore, ticketTruth, ticketTruthArgs } from './scout/score.js';
+export { MISSED_KINDS, missedKind, namesPath, ownCommit, parseNameStatus, recallOf, scoutScore, ticketTruth, ticketTruthArgs } from './scout/score.js';
 export type { MissedKind, NameStatus, ScoutScore } from './scout/score.js';
 export { SCOUT_SUGGEST_FIRST_TRY_MAX, SCOUT_SUGGEST_MISSED_MIN, SCOUT_SUGGEST_MIN, scoutSuggestions } from './status/scout-suggest.js';
 export type { ScoutSuggestion, ScoutTicketStats } from './status/scout-suggest.js';

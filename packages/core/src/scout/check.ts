@@ -27,8 +27,26 @@ export interface ScoutLane {
   sensitive: { path: string; entry: string; area: string; line: number }[];
   lifts: string[];
 }
+/** Phase 9 D-08: the kind of each failure `scoutCheck` returns, in `ScoutResult.kinds` (one per failure, same order), so a run record names what failed without parsing prose. */
+export const SCOUT_FAILURE_KINDS = [
+  'no-files',
+  'table-fault',
+  'files-untracked',
+  'files-other-repo',
+  'new-files-tracked',
+  'new-files-other-repo',
+  'citation',
+  'absent-refused',
+  'absent-invalid',
+  'absent-no-folder',
+  'absent-contradicted',
+] as const;
+export type ScoutFailureKind = (typeof SCOUT_FAILURE_KINDS)[number];
+
 export interface ScoutResult {
   failures: string[];
+  kinds: ScoutFailureKind[]; // the kind of each failure, same length and order as `failures`
+
   expanded: { from: string; to: string }[]; // each shortened path the check read as the one tracked file it ends
   lane?: ScoutLane;
   skipped?: string;
@@ -239,6 +257,11 @@ export function scoutCheck(facts: ScoutFacts): ScoutResult {
   const tracked = [...facts.tracked].sort(byCodePoint);
   const trackedSet = new Set(tracked);
   const failures: string[] = [];
+  const kinds: ScoutFailureKind[] = [];
+  const fail = (kind: ScoutFailureKind, text: string): void => {
+    failures.push(text);
+    kinds.push(kind);
+  };
   // A path git does not track as written, but exactly one tracked path ends with, is that file; every expansion is
   // recorded so the caller can print what the check assumed. `## New files` is never expanded.
   const expanded: { from: string; to: string }[] = [];
@@ -251,25 +274,25 @@ export function scoutCheck(facts: ScoutFacts): ScoutResult {
   };
   const files = report.files?.map(expand);
   const citations = report.citations.map((c) => ({ ...c, path: expand(c.path) }));
-  if (report.files === undefined) failures.push('the report has no ## Files section, so no lane numbers can be computed');
-  failures.push(...report.faults);
+  if (report.files === undefined) fail('no-files', 'the report has no ## Files section, so no lane numbers can be computed');
+  for (const f of report.faults) fail('table-fault', f);
   for (const path of files ?? []) {
     const other = otherPath(path);
     if (other === undefined) {
       // Patch 0.25.1 (Phase 10 live check, BUG-LN-27): the line says what the scout can fix alone on a retry; a bullet that is no tracked path still fails
-      if (!trackedSet.has(path)) failures.push('## Files lists ' + path + ', which git does not track; ## Files takes one tracked path per bullet in backticks, and labels and notes go under ## Facts');
-    } else if (others?.facts(other.repo) === undefined) failures.push('## Files lists ' + path + ': ' + notDeclared(other.repo));
-    else if (!others.holds(other.repo, other.path)) failures.push('## Files lists ' + path + ', which git does not track in repository ' + other.repo);
+      if (!trackedSet.has(path)) fail('files-untracked', '## Files lists ' + path + ', which git does not track; ## Files takes one tracked path per bullet in backticks, and labels and notes go under ## Facts');
+    } else if (others?.facts(other.repo) === undefined) fail('files-other-repo', '## Files lists ' + path + ': ' + notDeclared(other.repo));
+    else if (!others.holds(other.repo, other.path)) fail('files-other-repo', '## Files lists ' + path + ', which git does not track in repository ' + other.repo);
   }
   for (const path of report.newFiles) {
     const other = otherPath(path);
     if (other === undefined) {
-      if (trackedSet.has(path)) failures.push('## New files lists ' + path + ', which git already tracks');
-    } else if (others?.facts(other.repo) === undefined) failures.push('## New files lists ' + path + ': ' + notDeclared(other.repo));
-    else if (others.holds(other.repo, other.path)) failures.push('## New files lists ' + path + ', which git already tracks in repository ' + other.repo);
+      if (trackedSet.has(path)) fail('new-files-tracked', '## New files lists ' + path + ', which git already tracks');
+    } else if (others?.facts(other.repo) === undefined) fail('new-files-other-repo', '## New files lists ' + path + ': ' + notDeclared(other.repo));
+    else if (others.holds(other.repo, other.path)) fail('new-files-other-repo', '## New files lists ' + path + ', which git already tracks in repository ' + other.repo);
   }
 
-  failures.push(...citationProblems(citations, trackedSet, facts, others));
+  for (const c of citationProblems(citations, trackedSet, facts, others)) fail('citation', c);
 
   const own = report.absent.length > 0 ? ownFiles(facts, tracked) : new Set<string>();
   for (const row of report.absent) {
@@ -277,14 +300,14 @@ export function scoutCheck(facts: ScoutFacts): ScoutResult {
     // T-08.4-27: the pattern is read, not run, until its text proves it cheap; a pattern that is not fails its row and is never run
     const shape = patternShape(row.pattern);
     if (shape.problem !== undefined) {
-      failures.push(where + 'its pattern is refused: ' + shape.problem);
+      fail('absent-refused', where + 'its pattern is refused: ' + shape.problem);
       continue;
     }
     let pattern: RegExp;
     try {
       pattern = new RegExp(row.pattern);
     } catch {
-      failures.push(where + 'its pattern is not a valid JavaScript regular expression');
+      fail('absent-invalid', where + 'its pattern is not a valid JavaScript regular expression');
       continue;
     }
     const covers = coverage(row.folders, tracked);
@@ -292,7 +315,8 @@ export function scoutCheck(facts: ScoutFacts): ScoutResult {
     if (searched.length === 0) {
       // Patch 0.25.1 (Phase 10 live check, BUG-LN-28): folders git tracks nothing under say what the scout can fix alone on a retry; the row still fails, since a wrong folder name looks the same
       const none = !tracked.some(covers);
-      failures.push(
+      fail(
+        'absent-no-folder',
         where +
           'its folders cover no tracked file' +
           (none ? ' (git tracks nothing under ' + row.folders.join(', ').replace(/\\/g, '/') + '), so nothing was searched; check the folder name, or state the fact under ## Facts instead of an Absent row' : ''),
@@ -306,11 +330,11 @@ export function scoutCheck(facts: ScoutFacts): ScoutResult {
       const text = texts[i];
       if (text === undefined) return;
       const n = linesOf(text).findIndex((l) => (!shape.unbounded || l.length <= LINE_CAP) && pattern.test(l));
-      if (n >= 0) failures.push(where + path + ':' + (n + 1) + ' matches its pattern outside its allowed hits');
+      if (n >= 0) fail('absent-contradicted', where + path + ':' + (n + 1) + ' matches its pattern outside its allowed hits');
     });
   }
 
-  const result: ScoutResult = { failures, expanded };
+  const result: ScoutResult = { failures, kinds, expanded };
   if (files !== undefined) result.lane = laneOf(facts, [...new Set([...files, ...report.newFiles])].sort(byCodePoint));
   if (report.skipped !== undefined) result.skipped = report.skipped;
   return result;

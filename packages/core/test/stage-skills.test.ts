@@ -553,7 +553,7 @@ it('risk:regression the accord skill opens each ticket in its own worktree and c
   const newText = get(stagePath('new'));
   const m = slice(newText, '- **M.**', '- **R.**');
   expect(dash.indexOf('`accord worktree clean`')).toBeGreaterThanOrEqual(0);
-  expect(dash.indexOf('`accord dashboard`')).toBeGreaterThan(dash.indexOf('`accord worktree clean`'));
+  expect(dash.indexOf('`accord dashboard --suggestions`')).toBeGreaterThan(dash.indexOf('`accord worktree clean`'));
   expect(dash).toContain('both outputs');
   expect(named).toContain('`accord worktree open <id> --continue` finds');
   expect(cont).toContain('`accord worktree open <id> --continue`');

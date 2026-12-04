@@ -1,7 +1,10 @@
 // ST-LN-2 `accord dashboard`: the ranked sections for the viewer (git user.email), as text or JSON.
-import { dashboard, loadSnapshot } from '@accord-dev/accord-core';
-import { gitUserEmail, loadClaimView, remoteRefs, UsageError, withDefaultRef, withQueued } from '../load/fs.js';
+import { dashboard, isDone, loadSnapshot, scoutStart, scoutSuggestions } from '@accord-dev/accord-core';
+import { defaultRefOf, gitUserEmail, loadClaimView, remoteRefs, UsageError, withDefaultRef, withQueued } from '../load/fs.js';
+import { doneOnDefaultBranch } from '../load/done-on-default.js';
 import { withMergedClaims } from '../load/merged-state.js';
+import { scoutStats } from '../load/scout-stats.js';
+import { renderedFiles } from './branch-fact.js';
 import { whoFor } from '../load/who.js';
 import { activeTicket } from './anchor.js';
 import { conventionsNotice } from './audit.js';
@@ -64,7 +67,25 @@ function currentDetail(ctx: CommandContext, id: string): Record<string, unknown>
   }
 }
 
-export async function dashboardCommand(first: CommandContext, options: { json?: boolean; fetch?: boolean }): Promise<number> {
+/**
+ * Phase 9 D-11, D-09: one `suggest: <text>` line per scout suggestion over the last scored tickets with run records, read from the default ref; computed only here, when `/accord` asks with `--suggestions` (9-ac-11).
+ * Nothing is written and no ticket is made: a line becomes a ticket only on the owner's yes. A failure to read git says nothing.
+ */
+function suggestLines(ctx: CommandContext): string[] {
+  const config = ctx.snapshot.config;
+  const ref = ctx.snapshot.defaultRef?.ref ?? defaultRefOf(ctx.root);
+  if (ref === undefined) return [];
+  const at = ctx.snapshot.defaultRef?.snapshot;
+  const stats = scoutStats(ctx.root, {
+    ref,
+    rendered: config === undefined ? [] : renderedFiles(config).map((f) => f.path),
+    done: (id) => (at !== undefined && Object.hasOwn(at.tickets, id) ? isDone(at, id) : doneOnDefaultBranch(ctx.root, id)),
+  });
+  return scoutSuggestions(stats, scoutStart(config?.models)).map((s) => s.text);
+}
+
+export async function dashboardCommand(first: CommandContext, options: { json?: boolean; fetch?: boolean; suggestions?: boolean }): Promise<number> {
+  if (options.suggestions === true && options.json === true) throw new UsageError('--suggestions prints text lines and does not go with --json; nothing was read');
   const viewer = gitUserEmail(first.root);
   if (viewer === '') throw new UsageError('git user.email is not set - set it with git config user.email <you@example.com>');
   // ST-LN-16 D-19: one bounded fetch before anything is read, so a teammate's pushed claim and a draft queued on a backlog branch show without a manual one. A failure goes on with the refs
@@ -96,5 +117,6 @@ export async function dashboardCommand(first: CommandContext, options: { json?: 
       ? JSON.stringify({ ...json, ...(current === undefined ? {} : { current }), ...(detail === undefined ? {} : { currentDetail: detail }), ...(f.why === undefined ? {} : { offline: f.why }) }, null, 2) + '\n'
       : withStagesOff(ctx, renderDashboard(dashboardForText(d, who.show))),
   );
+  if (options.suggestions === true) for (const line of suggestLines(ctx)) ctx.stdout.write(line + '\n');
   return 0;
 }

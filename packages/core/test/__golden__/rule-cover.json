@@ -437,6 +437,13 @@
       "text": "if (stage === 'intent' && facts.approach === true) return STAGE_FILES.approach;"
     },
     {
+      "file": "packages/core/skills/accord/SKILL.md",
+      "rule": "1. Run `accord worktree clean`, then `accord dashboard`. It reads you from `git config user.email` and prints every section ranked, one count line, and the actions that apply. When it exits 2, show its message and stop.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/SKILL.md",
+      "text": "When it exits 2, show its message and stop."
+    },
+    {
       "file": "packages/core/skills/accord/route.md",
       "rule": "This applies to any text after `/accord` that is not one of its typed forms. A person never needs a typed form: any wording, in any language, reaches the same steps through the routes below, and the typed forms are what the dashboard, the panel and accord's own lines send. The main session judges the intent: the CLI cannot, because accord never calls a model. Before acting, say the route out loud: \"I read this as <route> and will <action>; say so if not.\" Follow the owner's override at once. When two routes fit, or none does, ask the owner one short question as `./ask.md` says and wait for the answer; never default silently. This step never picks a model or a thinking level.",
       "cover": "rule",

@@ -13,6 +13,7 @@ import { parse as parseYaml } from 'yaml';
 import { parsePlanReview } from './plan-review.mjs';
 import { median, ROLES, RETIRED, WRITERS, checkSamples, readDiffers, runMatrix, rewriteBrief, dispatchTable, matchRuns, mustsOf, judgeBrief, parseVerdict, holds, turnFlags, report, carryJudgeBriefs, escapes, exitState, runProblem, checkRound, armMatrix, scoreScout, matchNamed, armReport, SCOUT_MEASURES, fixTag, repairBrief, afterRepair } from './round.mjs';
 import { r3Main } from './r3-run.mjs';
+import { rescoreMain } from './rescore-run.mjs';
 import { compliance, render as renderCompliance, parseCompliance, mergeCompliance } from './compliance.mjs';
 import { standsFor, firstCall, pendingProbes, probeVersion, textsOf, measure, render, ticketShares, PROBE_BRANCH, PROBE_BRIEF, PROBE_DESCRIPTION, PROBE_FORMS, PROBE_PREFIX, dispatchPrompt, phaseOne, shellLine } from './fixed-context.mjs';
 
@@ -1405,6 +1406,10 @@ function runRound(repo, { judge, extra }) {
 
 export function main(args) {
   if (args[0] === '--compliance') return runCompliance(args.slice(1), process.cwd());
+  // Phase 9 plan 07 (D-13): the free re-score of the saved r2-scout replies reads transcripts and git and runs no model; it never reaches the named-round lines below.
+  if (args[0] === '--round' && args[1] === 'r2-scout' && args[2] === '--rescore') {
+    return rescoreMain(args.slice(2), { repo: process.cwd(), deps: { readSessions, mainBench, truthOf, defaultRef } });
+  }
   // Round r3 (Phase 10.1) has parts, not one agent: it never reaches checkRound or the named-round lines below.
   if (args[0] === '--round' && args[1] === 'r3') {
     // r3-run.mjs is imported by this file, so it gets the readers it needs from here rather than importing them back.
@@ -1439,7 +1444,7 @@ export function main(args) {
   if (args[0] === '--round' && args.length === 2 && args[1] !== '1') return runNamedRound(process.cwd(), args[1]);
   if (args[0] === '--round' && args.length === 3 && args[2] === '--repair' && args[1] !== '1') return runNamedRound(process.cwd(), args[1], { repair: true });
   if (args.some((a) => a.startsWith('--'))) {
-    process.stderr.write('usage: node scripts/benchmark.mjs [--compliance | --round 1 [--samples | --plan [--rerun <tag>[,<tag>]] | --judge] | --round <name> [--plan | --repair] | --round r3 [--estimate [--size A|B] | --plan | --collect | --pending --part <part>] | --clean [--force] | --fixed [--probe]] [folder ...]\n');
+    process.stderr.write('usage: node scripts/benchmark.mjs [--compliance | --round 1 [--samples | --plan [--rerun <tag>[,<tag>]] | --judge] | --round <name> [--plan | --repair] | --round r2-scout --rescore <transcripts folder> | --round r3 [--estimate [--size A|B] | --plan | --collect | --pending --part <part>] | --clean [--force] | --fixed [--probe]] [folder ...]\n');
     return 2;
   }
   process.stdout.write(legacyReport(args.length ? args : defaultDirs(process.cwd())));

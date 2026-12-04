@@ -25,6 +25,9 @@ export const UNTRACED_DEFAULT = (ids: readonly string[]): string => {
     : `${ids.length} untraced test cases came with the default branch: this branch does not change their test files, so they do not block Done (${shown}); ${tail}`;
 };
 
+export const BRANCH_ONLY = (id: string, base: string): string =>
+  `test "${id}" is named by no scenario's @test: and carries no risk:, and its line in ${BASELINE_FILE} is not on the default branch (merge base ${base.slice(0, 7)}): under tests.baseline: strict a baseline line counts at Done only once it is on the default branch`;
+
 export const BASELINED_OWN = (id: string, file: string): string =>
   `test "${id}" is under a "# from the default branch" line this branch added to ${BASELINE_FILE}, but this branch changes its test file ${file}, so it is the ticket's own case: remove its line and trace it with @test: or risk:`;
 
@@ -87,14 +90,28 @@ export const testUntracedAtDone: GateRule['check'] = (snapshot, id) => {
   const facts = factsOf(snapshot, id);
   if (facts === undefined) return ids.map((t) => ({ file, reason: UNTRACED(t) }));
   if ('error' in facts) return [...ids.map((t) => ({ file, reason: UNTRACED(t) })), { file: BASELINE_FILE, reason: FACTS_UNREAD(facts.error) }];
-  const { own, unmapped } = splitUntraced(ids, new Set(snapshot.tree), facts.touched);
+  const { untraced, branchOnly } = untracedWith(snapshot, facts);
+  const { own, unmapped } = splitUntraced(untraced, new Set(snapshot.tree), facts.touched);
   const ownSet = new Set(own);
   const unmappedSet = new Set(unmapped);
-  const cases = ids
+  const cases = untraced
     .filter((t) => ownSet.has(t) || unmappedSet.has(t))
-    .map((t) => ({ file, reason: UNTRACED(t) + (unmappedSet.has(t) ? UNMAPPED_HINT : '') }));
+    .map((t) => ({ file, reason: (branchOnly.has(t) ? BRANCH_ONLY(t, facts.base) : UNTRACED(t)) + (unmappedSet.has(t) ? UNMAPPED_HINT : '') }));
   return [...cases, ...ownBaselined(snapshot, facts)];
 };
+
+/**
+ * #466 R13: the untraced ids under the setting. Flexible counts every line of the working-tree baseline. Strict counts only the ids that are also in the file at the merge base (a
+ * file absent there is an empty baseline); an id only the branch lists is untraced again and is named in `branchOnly`.
+ */
+function untracedWith(snapshot: RepoSnapshot, facts: Extract<Facts, { touched: ReadonlySet<string> }>): { untraced: string[]; branchOnly: Set<string> } {
+  if (snapshot.config?.tests?.baseline !== 'strict' || snapshot.testsBaseline === undefined) return { untraced: untracedTests(snapshot), branchOnly: new Set() };
+  const atBase = new Set(parseBaseline(facts.baselineAtBase ?? ''));
+  const effective = snapshot.testsBaseline.filter((x) => atBase.has(x));
+  const untraced = untracedTests({ ...snapshot, testsBaseline: effective });
+  const listed = new Set(snapshot.testsBaseline);
+  return { untraced, branchOnly: new Set(untraced.filter((x) => listed.has(x))) };
+}
 
 /**
  * #466 R19, flexible only: a case listed under a marker line this branch added, that is in the report, that no `@test:` names and that carries no `risk:`, and
@@ -118,6 +135,6 @@ export const testUntracedDefault: GateRule['check'] = (snapshot, id) => {
   const file = activeReport(snapshot, id);
   const facts = file === undefined ? undefined : factsOf(snapshot, id);
   if (file === undefined || facts === undefined || 'error' in facts) return [];
-  const { fromDefault } = splitUntraced(untracedTests(snapshot), new Set(snapshot.tree), facts.touched);
+  const { fromDefault } = splitUntraced(untracedWith(snapshot, facts).untraced, new Set(snapshot.tree), facts.touched);
   return fromDefault.length === 0 ? [] : [{ file, reason: UNTRACED_DEFAULT(fromDefault) }];
 };

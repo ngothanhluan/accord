@@ -17,9 +17,18 @@ export interface Citation {
   path: string;
   numbers: number[];
 }
+/** Phase 9 D-06: one answered line of `## Wiring`: the candidate it names, whether the scout touches it, and the line of the report it stands on. */
+export interface WiringAnswer {
+  path: string;
+  touched: boolean;
+  line: number;
+}
 export interface ScoutReport {
   files?: string[];
   newFiles: string[];
+  wiring: WiringAnswer[]; // the answered lines of `## Wiring`
+  wiringLines?: number; // the lines of `## Wiring` that are not blank, outside fences and HTML comments, heading not counted; undefined when the section is absent
+  wiringFaults: string[]; // a Wiring line that is no list line, names no path, says neither touched nor untouched, or cites no path:line
   absent: AbsentRow[];
   faults: string[];
   citations: Citation[];
@@ -28,6 +37,8 @@ export interface ScoutReport {
 
 const HEADER = ['claim', 'pattern', 'folders', 'allowed hits'];
 const SKIPPED = /^\s*(?:[-*+]\s+)?skipped:\s*(\S.*)$/;
+// Phase 9 D-06: the word a Wiring line answers with, whole and case-ignored; the boundary keeps `untouched` from reading as `touched`.
+const WIRING_WORD = /(?<![\p{L}\p{N}_])(untouched|touched)(?![\p{L}\p{N}_])/iu;
 // A path, a colon and line numbers. A path preceded by `/`, `:` or another path character never starts a match,
 // so a URL or an absolute path is no citation.
 const CITATION =
@@ -96,12 +107,34 @@ export function parseScoutReport(text: string, options: { repos?: boolean } = {}
   const filesSection = section('files');
   const newSection = section('new files');
   const absentSection = section('absent');
+  const wiringSection = section('wiring');
   const report: ScoutReport = {
     newFiles: newSection === undefined ? [] : listEntries(bodyLines(newSection, fences)),
+    wiring: [],
+    wiringFaults: [],
     absent: [],
     faults: [],
     citations: [],
   };
+  if (wiringSection !== undefined) {
+    const lines = bodyLines(wiringSection, fences).filter((l) => l.text.trim() !== '');
+    report.wiringLines = lines.length;
+    for (const { line, text: lineText } of lines) {
+      if (!LIST_MARKER.test(lineText)) {
+        report.wiringFaults.push('## Wiring line ' + line + ' is not a list line: one candidate a line, as - `<path>` - touched|untouched - <reason>, `<path>:<line>`');
+        continue;
+      }
+      const rest = lineText.replace(LIST_MARKER, '').trim();
+      const token = rest.split(/\s+/)[0] ?? '';
+      const path = unwrap(unwrap(token).replace(/:$/, '')).replace(/\\/g, '/').replace(/^\.\//, '').replace(/:\d+(?:[-,]\d+)*$/, '');
+      const after = rest.slice(token.length);
+      const word = WIRING_WORD.exec(after);
+      if (path === '') report.wiringFaults.push('## Wiring line ' + line + ' names no path');
+      else if (word === null) report.wiringFaults.push('## Wiring line ' + line + ' (' + path + ') says neither touched nor untouched');
+      else if (after.replace(/\\/g, '/').match(CITATION) === null) report.wiringFaults.push('## Wiring line ' + line + ' (' + path + ') cites no path:line');
+      else report.wiring.push({ path, touched: word[1].toLowerCase() === 'touched', line });
+    }
+  }
   if (filesSection !== undefined) report.files = listEntries(bodyLines(filesSection, fences));
 
   if (absentSection !== undefined) {

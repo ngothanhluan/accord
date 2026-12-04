@@ -7,12 +7,13 @@ import { unfinishedDebug, workOf } from '../gate/work.js';
 import { headingKey, sectionLines } from '../load/sections.js';
 import { RULING } from '../load/work.js';
 import type { RepoSnapshot } from '../model/snapshot.js';
+import { renderSubject } from '../commits/subjects.js';
 import { productBlocks } from '../product/assemble.js';
 import type { ProductRead } from '../product/assemble.js';
 import { stageFile } from '../skills/targets.js';
 import { epicBlock } from './epic.js';
 import { ticketWarnings } from './show.js';
-import { laneRNext, laneSNext, nextStep, progressOf } from './stage.js';
+import { laneRNext, laneSNext, nextStep, planReadyDue, progressOf } from './stage.js';
 import type { LaneRStage, LaneSStage } from './stage.js';
 
 const SECTIONS = ['Intent', 'Vetoes', 'Decisions', 'Corrections'];
@@ -87,6 +88,7 @@ function unfinishedLines(snapshot: RepoSnapshot, id: string): string[] {
  * with no brief, gets the conventions block of `productBlocks('lane-s-session')` last, after `## Rulings`, with its duty line and every line checked; any other ticket and stage, and a call without `product`, print today's text.
  * Phase 15 D-07: `slice` is the slice the checkout is on (the host's `currentSlice`) with that slice's task numbers; at build the anchor then names only a task of that slice, and says the slice's tasks are done when none is left.
  * Without `slice`, which every unsliced ticket gives, the text is today's byte for byte.
+ * Issue #464 OD-1: a plan held at plan only for want of its plan-ready commit gets a Stage line that names the subject to commit plan.md with (`planReadyDue`).
  */
 export function anchorText(
   snapshot: RepoSnapshot,
@@ -113,7 +115,11 @@ export function anchorText(
       `build ${progress.tasksDone}/${progress.tasksTotal}` +
       (slice !== undefined && task === undefined ? `, slice ${slice.n} of ${slice.of}: its tasks are done` : task === undefined ? '' : `, next: task ${task.n} "${task.title}"`);
   } else {
-    where = `${progress.stage}, next: ${nextStep(ticket, progress.stage)}`;
+    // Issue #464 OD-1: a gated plan held at plan only for want of its plan-ready commit names that commit's subject, the one `accord subject plan_ready` prints
+    where =
+      progress.stage === 'plan' && planReadyDue(snapshot, id)
+        ? `plan, next: commit plan.md as "${renderSubject(snapshot.config, 'plan_ready', id)}" (accord gate plan passed on it; a commit of other files only, or an empty commit, does not count)`
+        : `${progress.stage}, next: ${nextStep(ticket, progress.stage)}`;
   }
   const lane = ticket.frontmatter?.lane;
   const out = [`# Anchor: ${id} "${ticket.frontmatter?.title ?? ''}"`, ''];

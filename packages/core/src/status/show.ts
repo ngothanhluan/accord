@@ -1,4 +1,5 @@
 // ST-LN-6: the full detail of one lane ticket, the one shape the text output, the JSON and the panel read.
+import { renderSubject } from '../commits/subjects.js';
 import { stageOff } from '../gate/floor.js';
 import { acHash } from '../gate/hash.js';
 import { workOf } from '../gate/work.js';
@@ -7,7 +8,7 @@ import type { Lane, RepoSnapshot } from '../model/snapshot.js';
 import { reviewSummary } from './review.js';
 import type { ReviewSummary } from './review.js';
 import { statusRows } from './rows.js';
-import { planChanged, progressOf } from './stage.js';
+import { planChanged, planReadyDue, progressOf } from './stage.js';
 import type { Stage } from './stage.js';
 
 export type CriterionLabel = 'failing' | 'blocked' | 'verified' | 'passing' | 'not run' | 'untested';
@@ -23,7 +24,7 @@ export interface CriterionDetail {
 }
 /** Phase 08.7 D-04: one line of the ticket's session log; the CLI host fills it from git, the agent report files and the gate run record (08.7-05), core never does. */
 export interface TicketLogEntry { at: number; kind: 'commit' | 'gate' | 'report'; text: string; fail?: true }
-/** Phase 08.8.1 D-05, D-02: one thing the CLI says about a ticket's stage, in the words the pane draws; `kind` lets the pane place it. */
+/** Phase 08.8.1 D-05, D-02: one thing the CLI says about a ticket's stage, in the words the pane draws; `kind` lets the pane place it. Issue #464 OD-2: kind plan-changed also names a gated, clean plan.md whose last commit is not the plan-ready commit. */
 export interface TicketWarning { kind: 'not-committed' | 'plan-uncommitted' | 'plan-changed'; text: string }
 /** Phase 08.8.1 L-07: one task of the plan for the pane's task list; `covers` holds the criterion ids (`ac-1`) of the task's `covers:` line, nothing else. */
 export interface TicketTask { n: number; title: string; done: boolean; covers: string[] }
@@ -55,6 +56,7 @@ export interface TicketDetail {
  * Phase 08.8.1 D-02: else, a gated plan the stage holds at plan because it changed (`planChanged`) gets the plan-changed entry; a ticket with a not-committed entry gets no other, since that text already names why it is held.
  * Phase 08.8.1 review WR-01: only an ignored accord/ (CSA-185) is a not-committed entry, which takes the stage's place. A plan.md that is merely untracked is the normal plan stage, because plan.md is committed with the plan-ready commit
  * at the end of that stage: the stage is the real one, so it gets a plan-uncommitted entry that names the missing commit and takes nothing away (it can come with a plan-changed entry when the plan was edited after its gate passed).
+ * Issue #464 OD-2: kind plan-changed also names a gated, clean plan.md with a closed critique whose last commit is not the plan-ready commit (`planReadyDue`), so show, the pane and the anchor say why the stage holds.
  */
 export function ticketWarnings(snapshot: RepoSnapshot, id: string): TicketWarning[] {
   const out: TicketWarning[] = [];
@@ -68,6 +70,15 @@ export function ticketWarnings(snapshot: RepoSnapshot, id: string): TicketWarnin
       kind: 'plan-changed',
       text: 'plan.md changed after accord gate plan passed: the plan stage reviews the change, passes accord gate plan again and makes its plan-ready commit before the build goes on',
     });
+  } else if (planReadyDue(snapshot, id)) {
+    // Issue #464 OD-2: a gated, clean plan.md whose newest commit has another subject is held at plan only for want of its plan-ready commit. The text names the subject rendered from the team's template, never the one found (T-464-02).
+    const found = snapshot.planFacts !== undefined && Object.hasOwn(snapshot.planFacts, id) ? snapshot.planFacts[id] : undefined;
+    if (found?.clean === true && found.subject !== undefined) {
+      out.push({
+        kind: 'plan-changed',
+        text: `the last commit that changed plan.md is not its plan-ready commit: accord gate plan passed on plan.md as it is, and the stage stays at plan until a commit that changes plan.md has the subject "${renderSubject(snapshot.config, 'plan_ready', id)}"`,
+      });
+    }
   }
   return out;
 }

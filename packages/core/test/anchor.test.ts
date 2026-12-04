@@ -1,6 +1,6 @@
 // Spec §6 re-anchoring: the owner's words, verbatim, and where the work stands.
 import { describe, expect, it } from 'vitest';
-import { anchorText, lintSnapshot, loadSnapshot } from '../src/index.js';
+import { anchorText, lintSnapshot, loadSnapshot, renderSubject } from '../src/index.js';
 import { approved } from './helpers/approve.js';
 import { CONFIG, LANE_S_BODY, laneTicket, PLAN } from '../../../test/helpers/lane.js';
 
@@ -170,4 +170,39 @@ it('risk:regression the anchor keeps the stage line for an untracked plan.md and
   expect(lines[2]).toBe('Stage: plan, next: write the plan and pass accord gate plan');
   expect(lines[3]).toBe('Stage file: plan.md');
   expect(lines[4]).toBe('accord/tickets/T-1/plan.md is not committed yet: the plan stage ends with its plan-ready commit');
+});
+
+// Issue #464 OD-1: with only the plan-ready commit missing the anchor names the subject to commit plan.md with.
+it('risk:regression the anchor names the plan-ready subject when only that commit is missing (#464)', () => {
+  const CRITIQUE_CLOSED = 'Round record: 1\n\n## Round 1 (whole)\n\nNo findings\n\nverdict: converged\n\n## Closed\n';
+  const CRITIQUE_OPEN = 'Round record: 1\n\n## Round 1 (whole)\n\n1. Must — task 1 drops a header — open — rests on: ac-1\n';
+  const ready = (s: string): string =>
+    `Stage: plan, next: commit plan.md as "${s}" (accord gate plan passed on it; a commit of other files only, or an empty commit, does not count)`;
+  const OLD = 'Stage: plan, next: write the plan and pass accord gate plan';
+  const plan3 = PLAN + '## Task 3: Docs\ncovers: @ac-1\nfiles: src/export.ts\nverify: export#writes-csv (@ac-1)\nafter: 2\nDocument the csv mode.\n';
+  const files = { ...approved(base, 'T-1'), 'accord/tickets/T-1/plan.md': PLAN, 'accord/tickets/T-1/plan-review.md': CRITIQUE_CLOSED };
+  const lines = (f: Record<string, string>, planFacts: Record<string, { clean: boolean; subject?: string }>): string[] =>
+    anchorText(loadSnapshot({ files: f, tree: [], planFacts }), 'T-1')!.split('\n');
+  const a = lines(files, { 'T-1': { clean: true, subject: 'fix: reviewer note' } });
+  expect(a[2]).toBe(ready('plan: T-1 ready'));
+  expect(a[3]).toBe('Stage file: plan.md');
+  expect(a[4]).toBe(
+    'the last commit that changed plan.md is not its plan-ready commit: accord gate plan passed on plan.md as it is, and the stage stays at plan until a commit that changes plan.md has the subject "plan: T-1 ready"',
+  );
+  // (b) the first gate pass not committed yet
+  expect(lines(files, { 'T-1': { clean: false } })[2]).toBe(ready('plan: T-1 ready'));
+  // (c) a team template
+  const team = { ...files, 'accord/config.yml': CONFIG + 'commits:\n  subjects:\n    plan_ready: "chore(accord): plan {id} ready"\n' };
+  const t = lines(team, { 'T-1': { clean: true, subject: 'fix: reviewer note' } });
+  expect(t[2]).toBe(ready('chore(accord): plan T-1 ready'));
+  expect(t[2]).toContain(`"${renderSubject(loadSnapshot({ files: team, tree: [] }).config, 'plan_ready', 'T-1')}"`);
+  // (d) no critique, (e) an open round, (f) a body that differs from plan_hash keep the old line
+  const noCritique = { ...files };
+  delete (noCritique as Record<string, string>)['accord/tickets/T-1/plan-review.md'];
+  const facts = { 'T-1': { clean: true, subject: 'fix: reviewer note' } };
+  expect(lines(noCritique, facts)[2]).toBe(OLD);
+  expect(lines({ ...files, 'accord/tickets/T-1/plan-review.md': CRITIQUE_OPEN }, facts)[2]).toBe(OLD);
+  expect(lines({ ...files, 'accord/tickets/T-1/plan.md': plan3 }, facts)[2]).toBe(OLD);
+  // (g) the stage rule is unchanged: a plan-ready subject ends the plan stage
+  expect(lines(files, { 'T-1': { clean: true, subject: 'plan: T-1 ready' } })[2]).toBe('Stage: build 0/2, next: task 1 "Writer csv mode"');
 });

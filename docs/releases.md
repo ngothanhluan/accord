@@ -4,8 +4,6 @@ Each section lists what changes for tickets in flight and for repositories pinne
 
 ## Unreleased
 
-- The reviewer's default changes from sonnet, high to sonnet, medium (Phase 10.1, benchmark round r3 in `docs/benchmark/round-r3.md`). A repository gets it at its next `accord upgrade`, which runs `accord skills sync`; a `models.reviewer` entry in `config.yml` still wins, field by field. A ticket in flight keeps its rules; only the rendered `accord-reviewer` and `accord-foreign-reviewer` files change.
-- The final reviewer's default changes from opus, high to opus, medium (same round). A repository gets it at its next `accord upgrade`; a `models.reviewer.final` entry still wins. A ticket in flight keeps its rules; only the rendered `accord-final-reviewer` file changes.
 - Untraced cases from the default branch (#466): at `accord gate done`, a case whose test file the ticket's branch does not change is listed in the new warning `gate.test-untraced-default` (a team may raise it to an error or switch it off under `strictness.levels`) and no longer fails Done. A case of a changed file, or whose class name is no file, still fails `gate.test-untraced`, the latter naming the fallback.
 - The new setting `tests.baseline`: under `flexible` (the default) a baseline line counts wherever it was written, and a marked line the branch added for a case of a test file it changes fails. Under `strict` only lines already on the default branch count.
 - `accord tests baseline --from-default-branch` lists the cases and, on the owner's `--yes`, appends them under a `# from the default branch at <commit>` line: on the ticket branch under flexible, or on a pushed `tests-baseline/<commit>` branch of the default branch under strict. `--include-unmapped` adds the cases that map to no file.
@@ -13,6 +11,14 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - The accepted risk of flexible: a hand-written marked line can hide the ticket's own test whose class name is no file (for example a .NET test). `tests.baseline: strict` closes it.
 - A newly written baseline file's header says how it grows; an existing file keeps its header.
 - No rule moves to a new cut-off, so a ticket in flight gets the change at once.
+
+## 0.26.0 — 2026-12-04
+
+Release 0.26.0 is a minor release. It carries the Phase 10.1 default changes from benchmark round r3 (the reviewer and the final reviewer now default to medium effort) and fixes GitHub #464, where `accord anchor` did not name the plan-ready commit a plan needs. No gate cut-off moves and no setting is added, so a ticket in flight keeps its rules; a repository pinned to 0.25.1 runs `accord upgrade` to take the new defaults and the fix.
+
+- The reviewer's default changes from sonnet, high to sonnet, medium (Phase 10.1, benchmark round r3 in `docs/benchmark/round-r3.md`). A repository gets it at its next `accord upgrade`, which runs `accord skills sync`; a `models.reviewer` entry in `config.yml` still wins, field by field. A ticket in flight keeps its rules; only the rendered `accord-reviewer` and `accord-foreign-reviewer` files change.
+- The final reviewer's default changes from opus, high to opus, medium (same round). A repository gets it at its next `accord upgrade`; a `models.reviewer.final` entry still wins. A ticket in flight keeps its rules; only the rendered `accord-final-reviewer` file changes.
+- `accord anchor` names the plan-ready commit (#464). When `accord gate plan` has passed on plan.md, its plan critique is closed and only the plan-ready commit is missing, the Stage line reads `commit plan.md as "<subject>"`, the subject being what `accord subject plan_ready <id>` prints (a team template included), and says that a commit of other files only, or an empty commit, does not count. When plan.md was last committed under another subject, `accord show --json`, the pane and the anchor carry a `plan-changed` warning that names the same subject. No rule, cut-off or setting changes: the stage still moves to build only on a commit that changes plan.md with the plan-ready subject, so a ticket in flight keeps its rules.
 
 ## 0.25.1 — 2026-12-02
 

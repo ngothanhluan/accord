@@ -16,7 +16,8 @@ export const PENDING_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 /** The version of the store file; a file of another version is replaced, so a format change starts ladders afresh. */
 const STORE_VERSION = 1;
 
-interface StoredAttempt {
+/** One stored attempt, as the pending store holds it and the save commit turns it into a record. */
+export interface StoredAttempt {
   n: number;
   sha: string;
   kind: AttemptKind;
@@ -185,5 +186,56 @@ export function recordAttempt(root: string, input: AttemptInput): LadderStep {
     write(file, JSON.stringify({ v: STORE_VERSION, file: realKey(input.abs), start: input.start, attempts, last: step }) + '\n');
     prune(folder, `${key}.json`, now);
     return step;
+  });
+}
+
+/** What the store holds for one report file: its attempts in order (none when there is no entry) and the step the last check printed. */
+export interface Pending {
+  attempts: StoredAttempt[];
+  last?: LadderStep;
+}
+
+const KINDS: readonly string[] = ['first', 'repair', 'candidates'];
+const isCount = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0;
+
+/** True when a stored attempt has every field a record is written from; a hand-edited entry fails here and its attempt is left out (T-09-07: a record name is a counter and hex, never other text). */
+function wellFormed(a: StoredAttempt): boolean {
+  const c = a.candidates as StoredAttempt['candidates'] | undefined;
+  return (
+    isCount(a.n) &&
+    a.n >= 1 &&
+    typeof a.sha === 'string' &&
+    /^[0-9a-f]{64}$/.test(a.sha) &&
+    KINDS.includes(a.kind) &&
+    typeof a.asked?.model === 'string' &&
+    typeof a.asked?.effort === 'string' &&
+    typeof a.pass === 'boolean' &&
+    Array.isArray(a.kinds) &&
+    a.kinds.every((k) => typeof k === 'string') &&
+    c !== undefined &&
+    isCount(c.listed) &&
+    isCount(c.confirmed) &&
+    isCount(c.rejected)
+  );
+}
+
+/**
+ * Phase 9 D-08: the attempts waiting for the report file `abs` and the step the last check printed, read under the same lock as `recordAttempt`; no entry reads as no attempts. An attempt that is not well formed is left out.
+ * Idleness does not matter here: an entry is flushed whatever its age (it is deleted only after `PENDING_KEEP_MS`).
+ */
+export function pendingLadder(root: string, abs: string): Pending {
+  const key = reportKey(abs);
+  return withLock(root, (dir) => {
+    const entry = readEntry(`${dir}/scout-runs/${key}.json`);
+    if (entry === undefined) return { attempts: [] };
+    return { attempts: entry.attempts.filter(wellFormed), ...(entry.last === undefined ? {} : { last: entry.last }) };
+  });
+}
+
+/** Deletes the entry of the report file `abs` once its attempts are committed. */
+export function dropLadder(root: string, abs: string): void {
+  const key = reportKey(abs);
+  withLock(root, (dir) => {
+    rmSync(`${dir}/scout-runs/${key}.json`, { force: true });
   });
 }

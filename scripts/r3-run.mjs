@@ -1187,7 +1187,9 @@ function reportContext({ repo, def, deps }) {
       def, samples, accord: accord === undefined ? undefined : String(accord),
       signals: readJson(path.join(repo, 'scripts', 'benchmark-signals-r3.json')), handcheck: readJson(`${bench}/round-r3-handcheck.json`), answers: readJson(`${bench}/round-r3-answers.json`),
       notes: readText(`${bench}/round-r3-notes.md`), controls: controlsOf(repo), fixMinutes: fixMinutesOf(main, [...samples, ...state.falseSamples]),
-      redact: [[bench, '<bench>'], [main, '<repo>'], [slashed(os.homedir()), '<home>']],
+      // Replies quote a replay ticket's owner words from before ST-LN-48 translated them; the public report carries ST-LN-48's English.
+      redact: [[bench, '<bench>'], [main, '<repo>'], [slashed(os.homedir()), '<home>'],
+        ['ko dc thêm rườm rà cho user', 'must not add clutter for the user'], ['tạm thời chỉ support cho claude thôi', 'for now only support claude']],
     },
   };
 }

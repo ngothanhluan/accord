@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
@@ -278,7 +278,7 @@ it('risk:regression setup runs the replay config setup commands and sync runs th
     const dir = t + '/ready';
     prepareReplay(f.repo, { dir, ticket: 'T-1', base: f.B, mode: 'history', setup: true, sync: true, cli: f.cli });
     expect(existsSync(dir + '/setup-ran.txt')).toBe(true);
-    expect(slash(readFileSync(dir + '/synced.txt', 'utf8'))).toBe(slash(dir));
+    expect(slash(readFileSync(dir + '/synced.txt', 'utf8'))).toBe(slash(realpathSync(dir)));
     expect(() => prepareReplay(f.repo, { dir: t + '/nocli', ticket: 'T-1', base: f.B, mode: 'history', sync: true, claim: { version: '9.9.9' } })).toThrow(/cli/);
     expect(existsSync(t + '/nocli')).toBe(false);
     // a failing setup command removes the folder this call made

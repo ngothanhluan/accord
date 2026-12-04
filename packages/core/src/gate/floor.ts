@@ -134,6 +134,7 @@ export const STAGE_OF: Readonly<Record<string, StageName>> = {
 
 /** The rules a team may set a level on: hygiene, design, dependency, author and token rules. */
 export const OVERRIDABLE: readonly string[] = [
+  'gate.test-untraced-default', // #466 OQ-1: a warning a team may lower or turn off
   'gate.design-missing',
   'gate.depends-unmerged',
   'gate.commit-trailer',

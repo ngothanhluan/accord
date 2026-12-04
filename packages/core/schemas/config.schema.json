@@ -85,7 +85,8 @@
       "properties": {
         "report": { "type": "string", "minLength": 1 },
         "affected": { "type": "string", "minLength": 1 },
-        "full": { "type": "string", "minLength": 1 }
+        "full": { "type": "string", "minLength": 1 },
+        "baseline": { "type": "string", "enum": ["flexible", "strict"] }
       }
     },
     "build": {

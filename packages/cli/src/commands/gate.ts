@@ -18,6 +18,7 @@ import { withSecurityFacts } from '../load/security-facts.js';
 import { withSliceRounds } from '../load/slice-rounds.js';
 import { gitSliceSize } from '../load/slice-size.js';
 import { withSlopFacts } from '../load/slop-facts.js';
+import { withUntracedFacts } from '../load/untraced-facts.js';
 import { appendGateRun, GATE_LOG } from '../load/ticket-log.js';
 import { colourFindings } from '../render/color.js';
 import { currentSlice } from './anchor.js';
@@ -85,7 +86,7 @@ export function gate(
   // ST-LN-62: Done reads the branch diff of every ticket with `lane:`, loaded here from the merge base with the default branch.
   const forScope =
     which === 'done' && Object.hasOwn(ctx.snapshot.tickets, id) && ctx.snapshot.tickets[id].frontmatter?.lane !== undefined
-      ? { ...forDone, branchFacts: { [id]: branchFactFor(ctx, id) } }
+      ? { ...forDone, branchFacts: { [id]: withUntracedFacts(ctx.root, ctx.snapshot, id, branchFactFor(ctx, id)) } } // #466: plus the facts gate.test-untraced reads
       : forDone;
   // ST-LN-63: the history Plan and Done read is loaded here for the gated ticket alone, never at load for every ticket.
   const pinnedPlan = which === 'plan' ? withClaimPins(ctx.root, { ...ctx.snapshot, ...gitPlanHistory(ctx.root, ctx.snapshot, id) }, id) : undefined;

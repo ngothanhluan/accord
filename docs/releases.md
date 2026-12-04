@@ -2,6 +2,16 @@
 
 Each section lists what changes for tickets in flight and for repositories pinned to an older accord. A release pull request copies the `## Unreleased` section into its `release:` commit body and renames the section to the release version.
 
+## Unreleased
+
+- Untraced cases from the default branch (#466): at `accord gate done`, a case whose test file the ticket's branch does not change is listed in the new warning `gate.test-untraced-default` (a team may raise it to an error or switch it off under `strictness.levels`) and no longer fails Done. A case of a changed file, or whose class name is no file, still fails `gate.test-untraced`, the latter naming the fallback.
+- The new setting `tests.baseline`: under `flexible` (the default) a baseline line counts wherever it was written, and a marked line the branch added for a case of a test file it changes fails. Under `strict` only lines already on the default branch count.
+- `accord tests baseline --from-default-branch` lists the cases and, on the owner's `--yes`, appends them under a `# from the default branch at <commit>` line: on the ticket branch under flexible, or on a pushed `tests-baseline/<commit>` branch of the default branch under strict. `--include-unmapped` adds the cases that map to no file.
+- An exact marked append is not a code change for `gate.tick-stale-commit`, `gate.stale-review`, the ticket's stage or `gate.slop-unresolved`.
+- The accepted risks of flexible: a hand-written marked line can hide the ticket's own test whose class name is no file (for example a .NET test), and a hand-written line with no marker is not looked at by the guard; `tests.baseline: strict` closes both. In either setting a case is judged by its test file alone, so a case in a file the branch does not change stays a warning even when the branch added only a data file that case reads. A branch whose diff from the merge base is empty (a ticket already merged into the default branch) keeps every untraced case an error.
+- A newly written baseline file's header says how it grows; an existing file keeps its header.
+- No rule moves to a new cut-off, so a ticket in flight gets the change at once.
+
 ## 0.26.0 — 2026-12-04
 
 Release 0.26.0 is a minor release. It carries the Phase 10.1 default changes from benchmark round r3 (the reviewer and the final reviewer now default to medium effort) and fixes GitHub #464, where `accord anchor` did not name the plan-ready commit a plan needs. No gate cut-off moves and no setting is added, so a ticket in flight keeps its rules; a repository pinned to 0.25.1 runs `accord upgrade` to take the new defaults and the fix.

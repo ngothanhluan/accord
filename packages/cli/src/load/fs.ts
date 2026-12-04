@@ -3,7 +3,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { branchGlob, branchIdOf, branchTemplateOf, branchTypesOf, CALL_SIGN, DEFAULT_BRANCH_TEMPLATE, expandBranchTypes, isIntactRender, isResearchPath, isResearchRecord, isSha, loadConfig, loadSnapshot, normaliseText, ownRecordsOnly, peopleOf, pinOf, RETIRED_FILES, SAFE_ID, scopeLines, shaEqual, sliceBranchName, splitRepoPath, workOf } from '@accord-dev/accord-core';
+import { appendedBlocks, branchGlob, branchIdOf, branchTemplateOf, branchTypesOf, CALL_SIGN, DEFAULT_BRANCH_TEMPLATE, expandBranchTypes, isIntactRender, isResearchPath, isResearchRecord, isSha, loadConfig, loadSnapshot, normaliseText, ownRecordsOnly, peopleOf, pinOf, RETIRED_FILES, SAFE_ID, scopeLines, shaEqual, sliceBranchName, splitRepoPath, TESTS_BASELINE, workOf } from '@accord-dev/accord-core';
 import type { AccordConfig, BranchChange, BranchFact, ContentSince, RepoSnapshot, ResearchFact, SnapshotInput } from '@accord-dev/accord-core';
 import { gitStartFailure, runGitSync } from './git-spawn.js';
 import { resolveRepo } from './repos.js';
@@ -404,6 +404,8 @@ function gitRecordsSince(root: string, shas: string[]): Record<string, string[]>
         maxBuffer: 64 * 1024 * 1024,
       });
       out[sha] = raw.split('\0').filter((p) => p !== '');
+      // #466 R18: an exact marked append to the tests baseline is not a change the tick must be made again for.
+      if (out[sha].includes(TESTS_BASELINE) && baselineAppendOnly(root, sha, 'HEAD')) out[sha] = out[sha].filter((p) => p !== TESTS_BASELINE);
     } catch (err) {
       const stderr = String((err as { stderr?: string }).stderr ?? '').trim();
       throw new UsageError(`git diff failed from recorded commit ${sha}` + (stderr === '' ? '' : '\n' + stderr));
@@ -876,7 +878,7 @@ function ownAfterVerify(root: string, id: string, def: string | undefined, want:
       return undefined;
     }
   }
-  return parseAfterLog(raw, remerged).reverse();
+  return dropBaselineAppends(root, parseAfterLog(raw, remerged)).reverse(); // #466 R18
 }
 
 /**
@@ -1888,6 +1890,40 @@ export function catBatch(root: string, specs: readonly string[], what: string, m
     at = nl + 1 + size + 1;
   }
   return texts;
+}
+
+/**
+ * #466 R18: whether accord/tests-baseline.txt at `to` is exactly its text at `from` followed by marked blocks (core's `appendedBlocks`), the lines
+ * `accord tests baseline --from-default-branch --yes` writes. False when either text is missing or git cannot read them: the path then counts as a change.
+ */
+export function baselineAppendOnly(root: string, from: string, to: string): boolean {
+  try {
+    const texts = catBatch(root, [from + ':' + TESTS_BASELINE, to + ':' + TESTS_BASELINE], 'the tests baseline');
+    return texts[1] !== undefined && appendedBlocks(texts[0], texts[1]) !== undefined;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * #466 R18, R14: `commits` with accord/tests-baseline.txt left out of the `files` of each single-parent commit whose change of it is an exact marked append. One
+ * `cat-file --batch` reads every candidate's two texts; no git process starts when no commit lists the file. A merge, a commit with no `files`, and any commit on a read error stay as they are.
+ */
+export function dropBaselineAppends<T extends { sha: string; parents: string[]; files?: string[] }>(root: string, commits: T[]): T[] {
+  const candidates = commits.filter((c) => c.parents.length === 1 && c.files?.includes(TESTS_BASELINE) === true);
+  if (candidates.length === 0) return commits;
+  let texts: (string | undefined)[];
+  try {
+    texts = catBatch(root, candidates.flatMap((c) => [c.parents[0] + ':' + TESTS_BASELINE, c.sha + ':' + TESTS_BASELINE]), 'the tests baseline');
+  } catch {
+    return commits;
+  }
+  const exempt = new Set<string>();
+  candidates.forEach((c, i) => {
+    const after = texts[2 * i + 1];
+    if (after !== undefined && appendedBlocks(texts[2 * i], after) !== undefined) exempt.add(c.sha);
+  });
+  return exempt.size === 0 ? commits : commits.map((c) => (exempt.has(c.sha) ? { ...c, files: (c.files ?? []).filter((p) => p !== TESTS_BASELINE) } : c));
 }
 
 /** The utf8 text of each existing `<ref>:<path>`, read with one `git cat-file --batch`; a missing path is left out. */

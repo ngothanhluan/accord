@@ -1,7 +1,6 @@
 // Spec §7-§11: the lane-ticket records under accord/tickets/<id>/ and the rules that read them. Every path
 // is built from the snapshot's own ticket id, so no absolute path and no backslash reaches a reason (D-51).
 import { normaliseKey } from '../load/snapshot.js';
-import { UNTRACED, untracedTests } from '../lint/tests.js';
 import { reportLoaded, reportPath, stageLaneTicket } from './done.js';
 import type { Debug, RepoSnapshot, Ticket, TicketWork } from '../model/snapshot.js';
 import type { GateRule } from './rules.js';
@@ -118,13 +117,6 @@ export const suiteNotPassed: GateRule['check'] = (snapshot, id) => {
       reason: `${failed.length} test case${failed.length === 1 ? '' : 's'} failed in the report: ${shown}`,
     },
   ];
-};
-
-/** Spec §9 at Done: the warning lint gives becomes an error for a lane ticket. */
-export const testUntracedAtDone: GateRule['check'] = (snapshot, id) => {
-  const report = reportPath(snapshot);
-  if (laneTicket(snapshot, id) === undefined || report === undefined || !reportLoaded(snapshot)) return [];
-  return untracedTests(snapshot).map((t) => ({ file: normaliseKey(report), reason: UNTRACED(t) }));
 };
 
 /**

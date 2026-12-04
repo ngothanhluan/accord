@@ -557,6 +557,9 @@ describe('accord tests baseline', () => {
 
   it('writes the untraced cases once and refuses a second time', async () => {
     const repo = makeLegacyLaneRepo({ [REPORT]: report });
+    // #466 R22: the fixture's claim commit lands after the report is written, so staleReport refused it whenever that commit fell in a later second; the report is moved past the commit.
+    const later = new Date(Date.now() + 5000);
+    utimesSync(join(repo, ...REPORT.split('/')), later, later);
     try {
       const first = await run(['tests', 'baseline'], repo);
       expect(first.code).toBe(0);

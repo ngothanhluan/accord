@@ -147,10 +147,23 @@ export interface BranchChange {
   pkg?: { base?: string; head?: string }; // a file named package.json: its text at the merge base and at HEAD, each absent when the file is
 }
 
+/**
+ * #466: what gate.test-untraced reads beyond the branch diff: the host's git status paths (`uncommitted`), and the texts of accord/tests-baseline.txt at the merge base with the default
+ * branch and in the working tree, each null when the file is absent there; `error` when git could not read them.
+ */
+export type UntracedFacts = { uncommitted: string[]; baselineAtBase: string | null; baselineNow: string | null } | { error: string };
+
 /** ST-LN-62: the branch diff of one lane ticket, or why the host could not read it. */
 export type BranchFact =
   | { error: string }
-  | { base: string; changes: BranchChange[]; synced: string[]; baseConfig?: string; scope?: { commit: string; paths: string[] } };
+  | {
+      base: string;
+      changes: BranchChange[];
+      synced: string[];
+      baseConfig?: string;
+      scope?: { commit: string; paths: string[] };
+      untracedFacts?: UntracedFacts; // #466: absent means not read, and gate.test-untraced answers as before
+    };
 
 export interface Line {
   line: number; // 1-based Markdown line
@@ -456,7 +469,7 @@ export interface AccordConfig {
   design: { tokens: string }; // 'src/styles/tokens.css' or ''
   roles: ('ba' | 'dev' | 'designer')[];
   runtimes: ('claude' | 'codex' | 'cursor' | 'copilot')[];
-  tests?: { report: string; affected?: string; full?: string }; // D-72: repo-relative path of the test report; commands the skills run
+  tests?: { report: string; affected?: string; full?: string; baseline?: 'flexible' | 'strict' }; // #466 R17: baseline is the tests.baseline setting, absent means flexible // D-72: repo-relative path of the test report; commands the skills run
   build?: { parallel?: string; regenerate?: string }; // ST-LN-92 D-05: parallel, the executors that run at once, '1'..'99', absent means 3; YAML numerics stay strings. D-06: regenerate, the command the build skill runs on a conflict only in generated files; the CLI never runs it
   review?: { mode: 'human' | 'outcome'; post?: 'draft'; slice_lines?: string; judge?: 'on' | 'off' }; // Phase 10 D-11: judge is the one switch of the judge step for the whole review stage, no setting per round; absent means on. Phase 15 D-32: post is how far a reply to pull request feedback goes without the owner: draft (the only level, and the default) holds every reply for the owner's yes; // spec §7: absent means 'human', the 0.1.0 behaviour
   models?: Partial<Record<RouteKey | 'architect' | 'auditor', { model: string; effort?: Effort }>>; // absent entries use the default routing; architect and auditor are still accepted and have no effect (ST-LN-80, Phase 08.6 D-05)

@@ -5,14 +5,19 @@ import { normaliseKey } from '../load/snapshot.js';
 import type { RepoSnapshot } from '../model/snapshot.js';
 import type { Rule } from './rules.js';
 
-/** Untraced report case ids, sorted in code-point order; [] when no report is loaded. */
-export function untracedTests(snapshot: RepoSnapshot): string[] {
-  if (snapshot.tests === undefined) return [];
-  const named = new Set(
+/** Every report case id some ticket's scenario names with `@test:`. */
+export function namedTestIds(snapshot: RepoSnapshot): Set<string> {
+  return new Set(
     Object.values(snapshot.tickets).flatMap((t) =>
       t.scenarios.flatMap((s) => s.tags.filter((x) => x.startsWith('@test:')).map((x) => x.slice('@test:'.length))),
     ),
   );
+}
+
+/** Untraced report case ids, sorted in code-point order; [] when no report is loaded. */
+export function untracedTests(snapshot: RepoSnapshot): string[] {
+  if (snapshot.tests === undefined) return [];
+  const named = namedTestIds(snapshot);
   const baseline = new Set(snapshot.testsBaseline ?? []);
   return Object.keys(snapshot.tests)
     .filter((id) => !named.has(id) && !baseline.has(id) && !id.includes('risk:'))
@@ -44,11 +49,7 @@ export type RemovableWhy = 'test' | 'risk' | 'absent';
  */
 export function removableBaseline(snapshot: RepoSnapshot): { removable: { id: string; why: RemovableWhy }[]; notJudged: number } | undefined {
   if (snapshot.tests === undefined || snapshot.testsBaseline === undefined) return undefined;
-  const named = new Set(
-    Object.values(snapshot.tickets).flatMap((t) =>
-      t.scenarios.flatMap((s) => s.tags.filter((x) => x.startsWith('@test:')).map((x) => x.slice('@test:'.length))),
-    ),
-  );
+  const named = namedTestIds(snapshot);
   const fileOf = (id: string): string | undefined => (id.includes('#') ? id.slice(0, id.indexOf('#')) : undefined);
   const inReport = new Set(Object.keys(snapshot.tests).flatMap((id) => fileOf(id) ?? []));
   const removable: { id: string; why: RemovableWhy }[] = [];

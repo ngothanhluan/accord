@@ -37,6 +37,7 @@ export type {
   RoundRecord,
   BranchChange,
   BranchFact,
+  UntracedFacts,
   ContentSince,
   BaseRecords,
   ResearchFact,
@@ -176,7 +177,10 @@ export { isLockfile, LOCKFILES, slopHits, slopLine, slopSkipped, sortHits } from
 export type { SlopHit } from './slop/match.js';
 export { compilePattern, DEFAULT_PATTERN, ID_PREFIX, initialsHolder, initialsOf, initialsOnRefs, nextTicketId, peopleOf, prefixOf, TRACKER_KEY, trackerKeyOk } from './lint/ids.js';
 export type { CompiledPattern, IdsConfig } from './lint/ids.js';
-export { removableBaseline, untracedTests } from './lint/tests.js';
+export { namedTestIds, removableBaseline, untracedTests } from './lint/tests.js';
+export { appendedBlocks, baselineMarker, isBaselineMarker, markedIds, markedLines, TESTS_BASELINE } from './lint/baseline-blocks.js';
+export { parseBaseline } from './load/work.js';
+export { caseFile, splitUntraced } from './gate/untraced.js';
 export type { RemovableWhy } from './lint/tests.js';
 export type { TaskVerdict } from './gate/task.js';
 export { recordTaskDone } from './write/ledger.js';

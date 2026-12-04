@@ -683,7 +683,8 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     .description('print the ranked sections for the viewer')
     .option('--json', 'print the Dashboard object instead of text')
     .option('--no-fetch', 'draw from the refs already in this clone and fetch nothing')
-    .action(async (options: { json?: boolean; fetch?: boolean }) => {
+    .option('--suggestions', 'add the scout suggestions of the last tickets with records (text only; reads ticket diffs)')
+    .action(async (options: { json?: boolean; fetch?: boolean; suggestions?: boolean }) => {
       setCode(await dashboardCommand(preflight(opts, 'claims', { display: true, picture: 'repository' }), options));
     });
 

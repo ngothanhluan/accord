@@ -144,6 +144,8 @@ export { buildCandidates, CANDIDATE_CAP, CODE_EXTENSIONS, isTestFile } from './s
 export type { Candidate, CandidateInput, CandidateList } from './scout/candidates.js';
 export { MISSED_KINDS, missedKind, namesPath, parseNameStatus, recallOf, scoutScore, ticketTruth, ticketTruthArgs } from './scout/score.js';
 export type { MissedKind, NameStatus, ScoutScore } from './scout/score.js';
+export { SCOUT_SUGGEST_FIRST_TRY_MAX, SCOUT_SUGGEST_MISSED_MIN, SCOUT_SUGGEST_MIN, scoutSuggestions } from './status/scout-suggest.js';
+export type { ScoutSuggestion, ScoutTicketStats } from './status/scout-suggest.js';
 export type { AbsentRow, Citation, ScoutReport, WiringAnswer } from './scout/report.js';
 export type { ScoutFacts, ScoutFailureKind, ScoutLane, ScoutResult } from './scout/check.js';
 export type { GateResult } from './gate/index.js';

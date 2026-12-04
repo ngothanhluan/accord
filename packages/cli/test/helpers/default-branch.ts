@@ -1,7 +1,7 @@
 // #466: a real-git sandbox of a lane M ticket branch that merged a test another pull request put on the default branch, with a bare origin.
 // Shared by untraced-default-gate.test.ts, baseline-append-exempt.test.ts and tests-baseline-default.test.ts.
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { baselineMarker } from '@accord-dev/accord-core';
@@ -101,4 +101,19 @@ export function landOnMain(repo: string, files: Record<string, string>, message:
   writeFiles(repo, Object.fromEntries(aside));
   freshReport(repo);
   return head;
+}
+
+/** Write `files`, stage only them and commit with `-F <file> --cleanup=verbatim`; the fixture's other uncommitted files (the wip test, the report) stay uncommitted. Returns the new HEAD. */
+export function commitFiles(repo: string, files: Record<string, string>, message: string): string {
+  writeFiles(repo, files);
+  const folder = mkdtempSync(join(tmpdir(), 'accord-msg-'));
+  try {
+    const msg = join(folder, 'msg.txt');
+    writeFileSync(msg, message + '\n');
+    gitRun(repo, 'add', '--', ...Object.keys(files));
+    gitRun(repo, 'commit', '-q', '-F', msg, '--cleanup=verbatim');
+    return gitRun(repo, 'rev-parse', 'HEAD').trim();
+  } finally {
+    cleanup(folder);
+  }
 }

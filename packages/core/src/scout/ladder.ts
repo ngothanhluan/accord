@@ -34,19 +34,26 @@ export function scoutStart(models: AccordConfig['models']): Rung {
   return { ...AGENT_DEFAULTS.scout, ...models?.scout } as Rung;
 }
 
-const same = (a: Rung, b: Rung): boolean => a.model === b.model && a.effort === b.effort;
+// R1: models rank haiku < sonnet < opus, efforts low < medium < high < xhigh < max. A model is matched to an alias by exact equality; anything else (`inherit`, a `claude-*` id) is off the ladder, since a dispatch can name only an alias.
+const MODEL_RANK: readonly string[] = ['haiku', 'sonnet', 'opus'];
+const EFFORT_RANK: readonly Effort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
+
+/** True when `rung` is above `start`: its model ranks higher, or the model is the same and its effort ranks higher. */
+function above(rung: Rung, start: Rung): boolean {
+  const m = MODEL_RANK.indexOf(rung.model) - MODEL_RANK.indexOf(start.model);
+  return m !== 0 ? m > 0 : EFFORT_RANK.indexOf(rung.effort) > EFFORT_RANK.indexOf(start.effort);
+}
+
+const repeated = (start: Rung): Rung[] => Array.from({ length: MAX_REPAIRS }, () => ({ ...start }));
 
 /**
- * The repairs after the first reply: the ladder rungs after the start, at most `MAX_REPAIRS`. A start on the last rung, or off the ladder, repeats itself (`named` says whether a dispatch can name it).
+ * The repairs after the first reply (R1): the `SCOUT_LADDER` rungs strictly above the start, at most `MAX_REPAIRS`. With none above (a start on or above the last rung) the start repeats itself `MAX_REPAIRS` times, named;
+ * a start the dispatch cannot name (off the ladder) repeats with `named` false, so its line names no model.
  */
 export function repairPlan(start: Rung): { rungs: Rung[]; named: boolean } {
-  const at = SCOUT_LADDER.findIndex((r) => same(r, start));
-  if (at >= 0) {
-    const above = SCOUT_LADDER.slice(at + 1, at + 1 + MAX_REPAIRS);
-    if (above.length > 0) return { rungs: [...above], named: true };
-    return { rungs: Array.from({ length: MAX_REPAIRS }, () => ({ ...start })), named: true };
-  }
-  return { rungs: Array.from({ length: MAX_REPAIRS }, () => ({ ...start })), named: false };
+  if (!MODEL_RANK.includes(start.model)) return { rungs: repeated(start), named: false };
+  const rungs = SCOUT_LADDER.filter((r) => above(r, start)).slice(0, MAX_REPAIRS).map((r) => ({ ...r }));
+  return rungs.length > 0 ? { rungs, named: true } : { rungs: repeated(start), named: true };
 }
 
 /**

@@ -5,6 +5,8 @@ import { configLists } from '../load/config.js';
 import { normaliseText, splitFrontmatter } from '../load/frontmatter.js';
 import { isResearchRecord } from '../load/research.js';
 import { parseYamlMap } from '../load/yaml.js';
+import { buildCandidates, isTestFile } from './candidates.js';
+import type { Candidate } from './candidates.js';
 import { LINE_CAP, patternShape } from './pattern.js';
 import { otherPath, parseScoutReport } from './report.js';
 import type { Citation } from './report.js';
@@ -20,6 +22,8 @@ export interface ScoutFacts {
   // Phase 08.9.3 D-05: the files of each other repository the report names (`<name>:<path>`), as that repository's own tracked list and reads at its default-branch tip, keyed by the repository name. A name absent from the map is a
   // repository the report names and the host could not offer (config declares no such `repos.<name>`): each path of it fails, naming the repository.
   others?: ReadonlyMap<string, Pick<ScoutFacts, 'tracked' | 'read'>>;
+  // Phase 9 D-05: judge the wiring candidates of the reply's `## Files` (a check of a fresh reply); off for a saved report, an approval and the offline scorers, which ask for no candidate (R4)
+  candidates?: boolean;
 }
 export interface ScoutLane {
   expected: string[];
@@ -40,6 +44,9 @@ export const SCOUT_FAILURE_KINDS = [
   'absent-invalid',
   'absent-no-folder',
   'absent-contradicted',
+  'candidate-unanswered',
+  'wiring-fault',
+  'wiring-over-cap',
 ] as const;
 export type ScoutFailureKind = (typeof SCOUT_FAILURE_KINDS)[number];
 
@@ -50,6 +57,8 @@ export interface ScoutResult {
   expanded: { from: string; to: string }[]; // each shortened path the check read as the one tracked file it ends
   lane?: ScoutLane;
   skipped?: string;
+  // Phase 9 D-05, D-06: set when the candidates were judged (no other failure, R4): the listed candidates, how many were left out by the cap, the `<name>:<path>` seeds that seeded nothing, and how many listed ones the reply confirmed, rejected or left unanswered
+  candidates?: { listed: Candidate[]; left: number; otherSeeds: number; confirmed: number; rejected: number; unanswered: number };
 }
 
 const SLICE = 100;
@@ -134,13 +143,6 @@ function ownFiles(facts: ScoutFacts, tracked: readonly string[]): Set<string> {
   for (const entry of research) if (typeof entry === 'string' && isResearchRecord(entry)) own.add(entry);
   return own;
 }
-
-const TEST_FOLDER = new Set(['test', 'tests', '__tests__']);
-const isTestFile = (path: string): boolean => {
-  const segments = path.split('/');
-  const name = segments[segments.length - 1];
-  return segments.slice(0, -1).some((s) => TEST_FOLDER.has(s)) || name.includes('.test.') || name.includes('.spec.');
-};
 
 /** The lane numbers of lane.md over the listed files: expected files, code areas, sensitive matches and the lifts. */
 function laneOf(facts: ScoutFacts, listed: readonly string[]): ScoutLane {
@@ -276,6 +278,7 @@ export function scoutCheck(facts: ScoutFacts): ScoutResult {
   const citations = report.citations.map((c) => ({ ...c, path: expand(c.path) }));
   if (report.files === undefined) fail('no-files', 'the report has no ## Files section, so no lane numbers can be computed');
   for (const f of report.faults) fail('table-fault', f);
+  for (const f of report.wiringFaults) fail('wiring-fault', f);
   for (const path of files ?? []) {
     const other = otherPath(path);
     if (other === undefined) {
@@ -335,6 +338,26 @@ export function scoutCheck(facts: ScoutFacts): ScoutResult {
   }
 
   const result: ScoutResult = { failures, kinds, expanded };
+  // D-05, D-06, R4: the candidates are judged only for a fresh reply (`facts.candidates`) with nothing else left to fix, whose `## Files` exists and which holds no `skipped:` line. A seed is a tracked path of this repository named in `## Files`
+  // that `## Wiring` does not confirm (marks touched): a confirmed one seeds nothing, so the list is the same before and after an answer and never grows.
+  if (facts.candidates === true && failures.length === 0 && files !== undefined && report.skipped === undefined) {
+    const answers = new Map(report.wiring.map((w) => [expand(w.path), w.touched]));
+    const confirmedPaths = new Set([...answers].filter(([, touched]) => touched).map(([path]) => path));
+    const seeds = files.filter((f) => otherPath(f) === undefined && !confirmedPaths.has(f));
+    const made = buildCandidates({ seeds, tracked, read: facts.read });
+    const listedFiles = new Set(files);
+    const unanswered = made.listed.filter((c) => !listedFiles.has(c.path) && !answers.has(c.path));
+    for (const c of unanswered) {
+      const reason = c.why === 'test' ? 'a test that imports ' + c.seed : c.why === 'importer' ? 'imports ' + c.seed : 'uses ' + (c.name ?? '') + ' from ' + c.seed;
+      fail('candidate-unanswered', 'candidate ' + c.path + ' has no answer under ## Wiring (' + reason + ')');
+    }
+    result.candidates = {
+      ...made,
+      confirmed: made.listed.filter((c) => listedFiles.has(c.path) || answers.get(c.path) === true).length,
+      rejected: made.listed.filter((c) => !listedFiles.has(c.path) && answers.get(c.path) === false).length,
+      unanswered: unanswered.length,
+    };
+  }
   if (files !== undefined) result.lane = laneOf(facts, [...new Set([...files, ...report.newFiles])].sort(byCodePoint));
   if (report.skipped !== undefined) result.skipped = report.skipped;
   return result;

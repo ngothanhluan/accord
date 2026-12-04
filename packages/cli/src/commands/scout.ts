@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { DEFAULT_BRANCH_TEMPLATE, parseScoutReport, nextStep, renderSubject, scoutCheck, scoutRepoNames, scoutStart } from '@accord-dev/accord-core';
+import { CANDIDATE_CAP, DEFAULT_BRANCH_TEMPLATE, parseScoutReport, nextStep, renderSubject, scoutCheck, scoutRepoNames, scoutStart } from '@accord-dev/accord-core';
 import type { LadderStep, ScoutFacts, ScoutResult } from '@accord-dev/accord-core';
 import { assertNoLink } from '../guard.js';
 import { currentBranch, defaultRefOf, gitTracked, gitTreeAt, hasLocalChanges, lastCommitOf, readBlobs, ticketOfBranch, UsageError } from '../load/fs.js';
@@ -13,6 +13,8 @@ import { recordAttempt } from '../load/scout-runs.js';
 import type { CommandContext } from '../run.js';
 import { renderedFiles } from './branch-fact.js';
 import { gitNoPrompt, ID, listWorktrees } from './worktree.js';
+
+const SAVED_REPORT = /^accord\/tickets\/[^/]+\/scout\.md$/;
 
 /** The printed form of a result: one `expanded` line per shortened path read as a tracked file, one `fail:` line per failure, then the verdict line. */
 export function scoutLines(result: ScoutResult): string {
@@ -26,6 +28,8 @@ export function scoutLines(result: ScoutResult): string {
     for (const s of lane.sensitive) out += 'sensitive: ' + s.path + ' is under ' + s.entry + ' (' + s.area + '), accord/config.yml:' + s.line + '\n';
     out += 'lifts to lane M: ' + (lane.lifts.length > 0 ? lane.lifts.join('; ') : 'no counted condition holds') + '\n';
   }
+  // Phase 9 D-05: the candidates beyond the cap are named and not required
+  if (result.candidates !== undefined && result.candidates.left > 0) out += 'candidates left out: ' + result.candidates.left + ' (beyond the first ' + CANDIDATE_CAP + '; not required)\n';
   const n = result.failures.length;
   out += n === 0 ? 'scout check passed\n' : 'scout check failed: ' + n + (n === 1 ? ' failure' : ' failures') + '\n';
   return out;
@@ -35,8 +39,16 @@ export function scoutLines(result: ScoutResult): string {
  * Phase 9 D-03: the line a failing check ends with, the next dispatch of the ladder (`retry 1/3: dispatch accord-scout model=haiku effort=high`) or, after the last repair, the owner's decision.
  * A start the dispatch cannot name (`inherit`, a `claude-*` id) is printed without a model, since a dispatch takes an alias only. A pass has no line.
  */
-export function ladderLine(step: LadderStep): string | undefined {
+export function ladderLine(step: LadderStep, unanswered = 0): string | undefined {
   if (step.kind === 'pass') return undefined;
+  if (step.kind === 'candidates') {
+    // D-07: not a repair; the line states the answer form and the `## Wiring` budget, and takes no number from the reply's length
+    const who = step.named ? `dispatch accord-scout model=${step.rung.model} effort=${step.rung.effort}` : 'dispatch accord-scout as configured, since its model cannot be named in a dispatch';
+    return (
+      `candidates: ${unanswered} to answer: ${who} with the reply and this output; it answers each candidate on one line under ## Wiring as - \`<path>\` - touched|untouched - <reason>, \`<path>:<line>\`, ` +
+      `and moves each touched one into ## Files; ## Wiring has its own budget of at most ${CANDIDATE_CAP} lines, one per candidate, and does not count toward the 30-line cap of the rest of the reply; this dispatch is not a repair\n`
+    );
+  }
   if (step.kind === 'ask') {
     return `ask the owner: ${step.repairs} ${step.repairs === 1 ? 'repair' : 'repairs'} did not pass the check; show the owner what it printed and ask whether to accept the report as it is (a line "skipped: <reason>" in it, quoting the owner's words)\n`;
   }
@@ -101,6 +113,7 @@ function judge(
   text: string,
   path: string | undefined,
   ticket?: string,
+  candidates = false,
 ): ScoutResult {
   let config: string | undefined;
   try {
@@ -114,6 +127,7 @@ function judge(
     ...facts,
     text,
     rendered,
+    ...(candidates ? { candidates } : {}),
     ...(others === undefined ? {} : { others }),
     ...(config === undefined ? {} : { config }),
     ...(path === undefined ? {} : { path }),
@@ -250,23 +264,26 @@ export function scoutCheckCommand(ctx: CommandContext, file: string, cwd: string
   } catch (err) {
     throw new UsageError(('cannot read ' + file + ': ' + (err instanceof Error ? err.message : String(err))).replace(/\\/g, '/'));
   }
-  const result = judge(ctx, workingFacts(ctx.root), bytes.toString('utf8'), repoPath(ctx.root, abs), ticket);
+  const inRepo = repoPath(ctx.root, abs);
+  // R4: a saved report (accord/tickets/<id>/scout.md) is judged as it stands and asks for no candidate
+  const result = judge(ctx, workingFacts(ctx.root), bytes.toString('utf8'), inRepo, ticket, inRepo === undefined || !SAVED_REPORT.test(inRepo));
   ctx.stdout.write(scoutLines(result));
   // Phase 9 D-03: the attempt is counted from the CLI's own store, keyed by the report file; a failing check ends with the next dispatch. A store that cannot be kept never changes the verdict.
   const failed = result.failures.length > 0;
   const start = scoutStart(ctx.snapshot.config?.models);
-  const outcome = failed ? 'fail' : 'pass';
+  const outcome = !failed ? 'pass' : result.kinds.every((k) => k === 'candidate-unanswered') ? 'candidates' : 'fail';
+  const judged = result.candidates === undefined ? undefined : { listed: result.candidates.listed.length, confirmed: result.candidates.confirmed, rejected: result.candidates.rejected };
   let step: LadderStep;
   let notKept: string | undefined;
   try {
-    step = recordAttempt(ctx.root, { abs, bytes, outcome, start, ...(ticket === undefined ? {} : { ticket }), kinds: result.kinds });
+    step = recordAttempt(ctx.root, { abs, bytes, outcome, start, ...(ticket === undefined ? {} : { ticket }), kinds: result.kinds, ...(judged === undefined ? {} : { candidates: judged }) });
   } catch (e) {
     // R2: with no readable or writable store the step is computed from no history, one line says so, and the exit code is the verdict's
     step = nextStep({ start, history: ['first'], outcome });
     notKept = ((e instanceof Error ? e.message : String(e)).split('\n')[0] ?? '').replace(/\\/g, '/');
   }
   if (failed) {
-    const line = ladderLine(step);
+    const line = ladderLine(step, result.candidates?.unanswered ?? 0);
     if (line !== undefined) ctx.stdout.write(line);
   }
   if (notKept !== undefined) ctx.stdout.write('attempts not kept: ' + notKept + '\n');

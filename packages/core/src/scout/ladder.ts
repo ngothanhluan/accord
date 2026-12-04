@@ -20,13 +20,17 @@ export const SCOUT_LADDER: readonly Rung[] = [
 /** The most repairs a ladder takes after the first reply (D-01). */
 export const MAX_REPAIRS = 3;
 
-/** What kind of attempt a reply was: the first of a ladder, or a repair the previous check printed as `retry n/m`. */
-export type AttemptKind = 'first' | 'repair';
+/** The owner's bound on D-07 (CONTEXT, 2026-12-04): at most this many candidate-answer dispatches go uncounted in one ladder; a later candidate-only failure is a repair. */
+export const CANDIDATE_PASSES = 2;
+
+/** What kind of attempt a reply was: the first of a ladder, a repair the previous check printed as `retry n/m`, or the answer to a candidates dispatch (D-07), which is no repair. */
+export type AttemptKind = 'first' | 'repair' | 'candidates';
 
 /** The next step a check prints: nothing on a pass, the next dispatch, or the owner's decision after the last repair failed. */
 export type LadderStep =
   | { kind: 'pass' }
   | { kind: 'retry'; n: number; of: number; rung: Rung; named: boolean }
+  | { kind: 'candidates'; rung: Rung; named: boolean } // D-07: answer the listed candidates; the start rung, and no repair is used
   | { kind: 'ask'; repairs: number };
 
 /** D-02: the first rung, `models.scout` merged field by field over the default (an entry without `effort` keeps the default effort, as `agentTargets` does). */
@@ -57,11 +61,15 @@ export function repairPlan(start: Rung): { rungs: Rung[]; named: boolean } {
 }
 
 /**
- * The step after an attempt. `history` holds the kinds of the ladder's attempts so far, the one just judged included (`['first']` after the first reply); `outcome` is whether that attempt passed the check.
- * A pass closes the ladder. A failure takes the next repair of the plan while one is left, else asks the owner.
+ * The step after an attempt. `history` holds the kinds of the ladder's attempts so far, the one just judged included (`['first']` after the first reply); `outcome` is whether that attempt passed the check,
+ * failed it, or failed it only for unanswered wiring candidates (`candidates`, D-07). A pass closes the ladder. A candidates-only failure gets the candidates step at the start rung while fewer than `CANDIDATE_PASSES` of the
+ * history's attempts were themselves answers to a candidates dispatch (each such attempt used one free dispatch), else it counts as any failure. A failure takes the next repair of the plan while one is left, else asks the owner.
  */
-export function nextStep(input: { start: Rung; history: readonly AttemptKind[]; outcome: 'pass' | 'fail' }): LadderStep {
+export function nextStep(input: { start: Rung; history: readonly AttemptKind[]; outcome: 'pass' | 'fail' | 'candidates' }): LadderStep {
   if (input.outcome === 'pass') return { kind: 'pass' };
+  if (input.outcome === 'candidates' && input.history.filter((k) => k === 'candidates').length < CANDIDATE_PASSES) {
+    return { kind: 'candidates', rung: { ...input.start }, named: repairPlan(input.start).named };
+  }
   const repairs = input.history.filter((k) => k === 'repair').length;
   const plan = repairPlan(input.start);
   const n = repairs + 1;

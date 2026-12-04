@@ -99,6 +99,10 @@ it("risk:complex-branching five done tickets, four of which missed their test, m
   // the dashboard text is as it is without the flag, then exactly one suggestion line
   expect(res.out.startsWith(plain.out)).toBe(true);
   expect(res.out.slice(plain.out.length)).toBe(MISSED_TEST + '\n');
+  // WR-05: the line before the suggest: lines is the actions line that step 3 of the /accord skill reads
+  const shown = res.out.trimEnd().split('\n');
+  const beforeSuggestions = shown.slice(0, shown.findIndex((l) => l.startsWith('suggest:')));
+  expect(beforeSuggestions[beforeSuggestions.length - 1]).toBe(plain.out.trimEnd().split('\n').pop());
   // no file, no ticket, no commit
   expect(gitRun(repo, 'status', '--porcelain').trim()).toBe('');
   expect(gitRun(repo, 'rev-parse', 'HEAD').trim()).toBe(before);
@@ -184,6 +188,7 @@ it('risk:regression only the /accord dashboard step runs `accord dashboard --sug
   expect(step).toContain('`accord dashboard --suggestions`');
   expect(step).toContain('When it exits 2, show its message and stop.');
   expect(step).toContain("A `suggest:` line becomes a ticket only on the owner's yes, through `/accord queue`.");
+  expect(skill.split('\n')).toContain('3. Offer the commands the last line before any `suggest:` lines names.'); // WR-05: the suggest: lines come after the actions line
   expect(skill.match(/accord dashboard --suggestions/g)).toHaveLength(1);
   expect(text('packages/core/skills/shared/finish.md')).not.toContain('--suggestions');
   expect(text('packages/core/skills/accord/upgrade.md')).not.toContain('--suggestions');

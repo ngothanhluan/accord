@@ -53,6 +53,27 @@ export function planChanged(snapshot: RepoSnapshot, id: string): boolean {
   return work.plan.bodyHash !== work.plan.planHash || wasReady;
 }
 
+/**
+ * Issue #464 OD-1: display only. True when the plan stage is held at plan for one reason: plan.md matches its plan_hash (accord gate plan passed on it), its plan critique has a round and no open cycle, and the commit that changes plan.md with
+ * the plan_ready subject is missing (or is not the newest plan.md commit). `anchorText` then names that subject. It reads the facts the host supplies and does not touch `planReady`, `progressOf` or `nextStep` (OD-3). A ticket with no closed critique,
+ * with an open round, or with a changed body is not this: `planChanged` or the old next step says what to do first (T-464-01).
+ */
+export function planReadyDue(snapshot: RepoSnapshot, id: string): boolean {
+  const ticket = Object.hasOwn(snapshot.tickets, id) ? snapshot.tickets[id] : undefined;
+  const fm = ticket?.frontmatter;
+  if (ticket === undefined || fm?.lane === undefined || fm.lane === 'S' || fm.lane === 'R') return false;
+  if (fm.approved_hash === undefined || fm.approved_hash !== approvedHash(ticket)) return false;
+  if (stageOff(snapshot, id, 'plan') || snapshot.planFacts === undefined) return false;
+  const work = workOf(snapshot, id);
+  if (work?.plan?.planHash === undefined || work.plan.planHash !== work.plan.bodyHash) return false;
+  const done = work.ledger?.done ?? {};
+  if (!work.plan.tasks.some((t) => !Object.hasOwn(done, String(t.n)))) return false;
+  if (planReady(snapshot, snapshot.planFacts, id) || planChanged(snapshot, id)) return false;
+  const cycles = work.planRounds?.cycles;
+  const last = cycles?.[cycles.length - 1];
+  return cycles !== undefined && last !== undefined && cycles.some((c) => c.rounds.length > 0) && !cycleOpen(last);
+}
+
 const NEXT: Record<Exclude<Stage, 'build' | 'intent' | 'research'>, string> = {
   plan: 'write the plan and pass accord gate plan',
   review: 'review to convergence',

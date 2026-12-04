@@ -22,7 +22,9 @@ interface StoredAttempt {
   kind: AttemptKind;
   asked: Rung;
   pass: boolean;
+  outcome?: 'pass' | 'fail' | 'candidates'; // absent in an entry written before the candidates step: read as pass or fail
   kinds: string[];
+  candidates: { listed: number; confirmed: number; rejected: number }; // Phase 9 D-05: the wiring candidates this reply was judged for (zeros when none were)
   ticket?: string;
   at: string;
 }
@@ -39,10 +41,11 @@ interface StoreFile {
 export interface AttemptInput {
   abs: string;
   bytes: Buffer;
-  outcome: 'pass' | 'fail';
+  outcome: 'pass' | 'fail' | 'candidates';
   start: Rung;
   ticket?: string;
   kinds: readonly string[];
+  candidates?: { listed: number; confirmed: number; rejected: number };
 }
 
 /** The report file's real path with `/` separators, lower-cased on win32 where case does not count. */
@@ -149,6 +152,7 @@ export function recordAttempt(root: string, input: AttemptInput): LadderStep {
   const key = reportKey(input.abs);
   const sha = createHash('sha256').update(input.bytes).digest('hex');
   const pass = input.outcome === 'pass';
+  const outcomeOf = (a: StoredAttempt): string => a.outcome ?? (a.pass ? 'pass' : 'fail');
   return withLock(root, (dir) => {
     const folder = dir + '/scout-runs';
     mkdirSync(folder, { recursive: true });
@@ -157,19 +161,22 @@ export function recordAttempt(root: string, input: AttemptInput): LadderStep {
     let entry = readEntry(file);
     if (entry !== undefined && now - timeOf(entry) > LADDER_IDLE_MS) entry = undefined;
     const lastAttempt = entry?.attempts[entry.attempts.length - 1];
-    if (entry?.last !== undefined && lastAttempt !== undefined && lastAttempt.sha === sha && lastAttempt.pass === pass) return entry.last;
+    if (entry?.last !== undefined && lastAttempt !== undefined && lastAttempt.sha === sha && outcomeOf(lastAttempt) === input.outcome) return entry.last;
     const closed = entry?.last !== undefined && (entry.last.kind === 'pass' || entry.last.kind === 'ask');
     const open = entry !== undefined && !closed ? entry : undefined;
     const history = open?.attempts ?? [];
-    const kind: AttemptKind = history.length === 0 ? 'first' : 'repair';
     const previous = open?.last;
+    // D-07: a reply that follows a candidates dispatch answers it and is no repair; its rung is the start rung, the one the dispatch named
+    const kind: AttemptKind = history.length === 0 ? 'first' : previous !== undefined && previous.kind === 'candidates' ? 'candidates' : 'repair';
     const attempt: StoredAttempt = {
       n: history.length + 1,
       sha,
       kind,
       asked: previous !== undefined && previous.kind === 'retry' ? previous.rung : input.start,
       pass,
+      outcome: input.outcome,
       kinds: [...input.kinds],
+      candidates: input.candidates ?? { listed: 0, confirmed: 0, rejected: 0 },
       ...(input.ticket === undefined ? {} : { ticket: input.ticket }),
       at: new Date(now).toISOString(),
     };

@@ -27,7 +27,22 @@ function aboveDefault(arm, base) {
   return above && !(b === 0 && arm.model !== 'opus');
 }
 
-// The problems of the r3 entry; none when it can be estimated and planned. `defaults` is AGENT_DEFAULTS of packages/core/dist.
+// The defaults round r3 measured against: AGENT_DEFAULTS as released in 0.25.1, before the owner's picks from r3 changed the reviewer and the
+// final reviewer (10.1-22). r3 is a finished round, so its default arms stay these; a later round checks against the live AGENT_DEFAULTS.
+export const R3_DEFAULTS = Object.freeze({
+  scout: { model: 'haiku', effort: 'low' },
+  critic: { model: 'opus', effort: 'high' },
+  planner: { model: 'opus', effort: 'high' },
+  executor: { model: 'sonnet', effort: 'high' },
+  reviewer: { model: 'sonnet', effort: 'high' },
+  'reviewer.final': { model: 'opus', effort: 'high' },
+  verifier: { model: 'sonnet', effort: 'medium' },
+  debugger: { model: 'opus', effort: 'high' },
+  researcher: { model: 'sonnet', effort: 'high' },
+  judge: { model: 'sonnet', effort: 'high' },
+});
+
+// The problems of the r3 entry; none when it can be estimated and planned. `defaults` is R3_DEFAULTS.
 export function checkR3(def, defaults) {
   const out = new Set();
   def = isObj(def) ? def : {};

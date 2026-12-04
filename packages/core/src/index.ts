@@ -138,7 +138,7 @@ export { parseScoutReport, scoutRepoNames } from './scout/report.js';
 export { citationFailures, expandPath, printedClaim, SCOUT_FAILURE_KINDS, scoutCheck } from './scout/check.js';
 export { CANDIDATE_PASSES, MAX_REPAIRS, nextStep, repairPlan, SCOUT_LADDER, scoutStart } from './scout/ladder.js';
 export type { AttemptKind, LadderStep, Rung } from './scout/ladder.js';
-export { parseScoutRun, SCOUT_RUN_VERSION, scoutRunName, scoutRunText } from './scout/runs.js';
+export { parseScoutRun, SCOUT_RUN_MAX_BYTES, SCOUT_RUN_VERSION, scoutRunName, scoutRunText } from './scout/runs.js';
 export type { ScoutRunRecord } from './scout/runs.js';
 export { buildCandidates, CANDIDATE_CAP, CODE_EXTENSIONS, isTestFile } from './scout/candidates.js';
 export type { Candidate, CandidateInput, CandidateList } from './scout/candidates.js';

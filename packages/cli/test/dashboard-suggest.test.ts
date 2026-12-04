@@ -30,6 +30,8 @@ interface Attempt {
 interface Plan {
   scoutListsTest: boolean;
   attempts?: Attempt[];
+  /** Review WR-04: also commit one record file of this many bytes (never valid JSON). */
+  bulky?: number;
 }
 
 /**
@@ -68,6 +70,7 @@ function build(plans: Plan[]): string {
         candidates: NONE,
       });
     });
+    if (plan.bulky !== undefined) records[`accord/tickets/${id}/scout-runs/099-bbbbbbbb.json`] = 'x'.repeat(plan.bulky);
     writeFiles(repo, { [`accord/tickets/${id}/scout.md`]: `## Files\n- \`src/${n}.ts\`\n${plan.scoutListsTest ? `- \`test/${n}.test.ts\`\n` : ''}\n## Facts\n- the export sits at src/${n}.ts:1\n`, ...records });
     commitMsg(repo, `scout: ${id}`, when);
     const files: Files = { [`src/${n}.ts`]: 'export const v = 2;\n', [`test/${n}.test.ts`]: 'two\n' };
@@ -98,6 +101,14 @@ it("risk:complex-branching five done tickets, four of which missed their test, m
   expect(gitRun(repo, 'status', '--porcelain').trim()).toBe('');
   expect(gitRun(repo, 'rev-parse', 'HEAD').trim()).toBe(before);
 });
+
+it('risk:resource one committed record file of 65 MiB is skipped like a malformed one, and the suggestion over the other tickets still prints (9-ac-7, T-09-08, WR-04)', async () => {
+  const repo = build([{ scoutListsTest: false, bulky: 65 * 1024 * 1024 }, { scoutListsTest: false }, { scoutListsTest: false }, { scoutListsTest: false }, { scoutListsTest: true }]);
+  const plain = await run(['dashboard', '--no-fetch'], repo);
+  const res = await run(['dashboard', '--suggestions', '--no-fetch'], repo);
+  expect(res.code, res.out + res.err).toBe(0);
+  expect(res.out.slice(plain.out.length)).toBe(MISSED_TEST + '\n');
+}, 120_000);
 
 /** The git argument lists the CLI started while `fn` ran. */
 async function counted(fn: () => Promise<unknown>): Promise<string[][]> {

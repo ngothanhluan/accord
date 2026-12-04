@@ -213,7 +213,7 @@ function saveReport(ctx: CommandContext, id: string, bytes: Buffer, target: stri
   if (lstatSync(abs, { throwIfNoEntry: false }) !== undefined) return refuseExists();
   let pending: Pending = { attempts: [] };
   try {
-    pending = pendingLadder(ctx.root, reportAbs);
+    pending = pendingLadder(ctx.root, reportAbs, id);
   } catch (e) {
     // R2: a store that cannot be read never fails the save; the report is saved without records and the line says so
     say('attempts not kept: ' + ((e instanceof Error ? e.message : String(e)).split('\n')[0] ?? '').replace(/\\/g, '/'));
@@ -338,7 +338,7 @@ export function scoutCheckCommand(ctx: CommandContext, file: string, cwd: string
       let askLine = false;
       if (report.files !== undefined) {
         try {
-          askLine = pendingLadder(ctx.root, abs).last?.kind === 'ask';
+          askLine = pendingLadder(ctx.root, abs, ticket).last?.kind === 'ask';
         } catch {
           askLine = false; // an unreadable store proves no ask line
         }

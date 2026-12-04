@@ -666,7 +666,7 @@ describe('accord skills sync - settings refusal comes first', () => {
 
 it('risk:regression the committed /accord copy shows accord dashboard and builds no section', () => {
   const copy = readFileSync(new URL('../../../.claude/skills/accord/SKILL.md', import.meta.url), 'utf8');
-  expect(copy).toContain('`accord dashboard`');
+  expect(copy).toContain('`accord dashboard --suggestions`');
   expect(copy).toContain('verbatim');
   for (const gone of ['accord next', 'claimedBy', 'idleDays']) expect(copy).not.toContain(gone);
 });

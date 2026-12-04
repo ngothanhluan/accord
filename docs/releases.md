@@ -2,6 +2,11 @@
 
 Each section lists what changes for tickets in flight and for repositories pinned to an older accord. A release pull request copies the `## Unreleased` section into its `release:` commit body and renames the section to the release version.
 
+## Unreleased
+
+- The reviewer's default changes from sonnet, high to sonnet, medium (Phase 10.1, benchmark round r3 in `docs/benchmark/round-r3.md`). A repository gets it at its next `accord upgrade`, which runs `accord skills sync`; a `models.reviewer` entry in `config.yml` still wins, field by field. A ticket in flight keeps its rules; only the rendered `accord-reviewer` and `accord-foreign-reviewer` files change.
+- The final reviewer's default changes from opus, high to opus, medium (same round). A repository gets it at its next `accord upgrade`; a `models.reviewer.final` entry still wins. A ticket in flight keeps its rules; only the rendered `accord-final-reviewer` file changes.
+
 ## 0.25.1 — 2026-12-02
 
 Release 0.25.1 is a patch release. It fixes three Warnings of the Phase 10 code review (WR-01, WR-02, WR-03), makes two failure lines of `accord scout check` say how the scout fixes its own report, and closes GitHub issues #454, #455 and #456 on sliced and red-first tickets. No rule moves to a new cut-off and no setting is added, so a ticket in flight keeps its rules; a repository pinned to 0.25.0 runs `accord upgrade` to take the fixes.

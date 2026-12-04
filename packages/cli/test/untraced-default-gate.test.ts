@@ -126,3 +126,16 @@ describe('both baseline modes on real git (#466)', () => {
     expect(await reasons(repo)).toContain(BRANCH_ONLY('legacy#kept', base7) + UNMAPPED_HINT);
   }, T);
 });
+
+describe('an empty branch diff (#466 review)', () => {
+  it('risk:regression a branch that changes nothing from the merge base keeps every untraced case an error (#466)', async () => {
+    const { repo } = defaultBranchRepo();
+    gitRun(repo, 'reset', '--hard', '-q', 'origin/main');
+    gitRun(repo, 'clean', '-fdq', '--', 'test', 'src');
+    writeFiles(repo, { [REPORT]: junit(CASES) });
+    freshReport(repo);
+    expect(await findings(repo, 'gate.test-untraced-default')).toEqual([]);
+    const errors = (await findings(repo, 'gate.test-untraced')).map((f) => f.reason);
+    expect(errors.some((r) => r.includes('test/main.test.ts#from-main'))).toBe(true);
+  }, T);
+});

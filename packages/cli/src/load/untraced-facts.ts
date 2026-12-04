@@ -26,14 +26,14 @@ export function gitUncommitted(root: string): string[] {
 const OPTS_IN: readonly string[] = ['M', 'L', 'P'];
 
 /**
- * `fact` with the facts gate.test-untraced reads (core's `UntracedFacts`), or `fact` unchanged when nothing is to be judged (R12): the ticket is no lane M, L or P ticket,
- * `tests.report` is unset, the branch fact did not read, or the report holds no case the baseline-less policy would call untraced. Two git processes at most: `git status` and one `cat-file`.
+ * `fact` with the facts gate.test-untraced reads (core's `UntracedFacts`), or `fact` unchanged when nothing is to be judged (R12): the ticket is no lane M, L or P ticket (lane S and lane R run no gate.test-untraced),
+ * `tests.report` is unset, the branch fact did not read, the branch changes nothing from the merge base (a ticket already merged into the default branch, or a checkout still at it: every case would look as if it came with the default branch), or the report holds no case the baseline-less policy would call untraced. Two git processes at most: `git status` and one `cat-file`.
  * Any read that throws gives `untracedFacts: { error }`, which core fails closed on.
  */
 export function withUntracedFacts(root: string, snapshot: RepoSnapshot, id: string, fact: BranchFact): BranchFact {
   if ('error' in fact) return fact;
   const lane = Object.hasOwn(snapshot.tickets, id) ? snapshot.tickets[id].frontmatter?.lane : undefined;
-  if (lane === undefined || !OPTS_IN.includes(lane) || snapshot.config?.tests?.report === undefined) return fact;
+  if (lane === undefined || !OPTS_IN.includes(lane) || snapshot.config?.tests?.report === undefined || fact.changes.length === 0) return fact;
   if (untracedTests({ ...snapshot, testsBaseline: undefined }).length === 0) return fact;
   try {
     const uncommitted = gitUncommitted(root);

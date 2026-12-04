@@ -8,7 +8,7 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - The new setting `tests.baseline`: under `flexible` (the default) a baseline line counts wherever it was written, and a marked line the branch added for a case of a test file it changes fails. Under `strict` only lines already on the default branch count.
 - `accord tests baseline --from-default-branch` lists the cases and, on the owner's `--yes`, appends them under a `# from the default branch at <commit>` line: on the ticket branch under flexible, or on a pushed `tests-baseline/<commit>` branch of the default branch under strict. `--include-unmapped` adds the cases that map to no file.
 - An exact marked append is not a code change for `gate.tick-stale-commit`, `gate.stale-review`, the ticket's stage or `gate.slop-unresolved`.
-- The accepted risk of flexible: a hand-written marked line can hide the ticket's own test whose class name is no file (for example a .NET test). `tests.baseline: strict` closes it.
+- The accepted risks of flexible: a hand-written marked line can hide the ticket's own test whose class name is no file (for example a .NET test), and a hand-written line with no marker is not looked at by the guard; `tests.baseline: strict` closes both. In either setting a case is judged by its test file alone, so a case in a file the branch does not change stays a warning even when the branch added only a data file that case reads. A branch whose diff from the merge base is empty (a ticket already merged into the default branch) keeps every untraced case an error.
 - A newly written baseline file's header says how it grows; an existing file keeps its header.
 - No rule moves to a new cut-off, so a ticket in flight gets the change at once.
 

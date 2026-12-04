@@ -88,12 +88,13 @@ export function defaultBranchRepo(o: { baseline?: string | null; config?: string
 }
 
 /** Another pull request lands `files` on the default branch; the ticket branch merges it. Returns the new HEAD. */
-export function landOnMain(repo: string, files: Record<string, string>, message: string): string {
+export function landOnMain(repo: string, files: Record<string, string>, message: string, remove: string[] = []): string {
   // `commitMsg` commits everything, so the ticket's uncommitted files are set aside while the other pull request commits, then written back.
   const aside = [WIP, REPORT].map((rel) => [rel, readFileSync(join(repo, ...rel.split('/')), 'utf8')] as const);
   for (const [rel] of aside) rmSync(join(repo, ...rel.split('/')));
   gitRun(repo, 'switch', '-q', 'main');
   writeFiles(repo, files);
+  for (const rel of remove) rmSync(join(repo, ...rel.split('/')));
   commitMsg(repo, message);
   gitRun(repo, 'push', '-q', 'origin', 'main');
   gitRun(repo, 'switch', '-q', 't/T-1');

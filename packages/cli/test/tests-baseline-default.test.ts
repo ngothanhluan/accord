@@ -1,11 +1,12 @@
 // #466: `accord tests baseline --from-default-branch` lists the untraced cases by the branch's diff and, on --yes, appends the ones that came with the default branch:
 // flexible (the default) in the working tree under one marker line, strict on a new branch of origin's default branch. Real git with a bare origin.
 import { readFileSync, rmSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { appendedBlocks } from '@accord-dev/accord-core';
-import { gitRun, run } from './helpers/repo.js';
-import { cleanupRepos, defaultBranchRepo, freshReport, MARK, OLD_BASELINE } from './helpers/default-branch.js';
+import { gitRun, mergeMsg, run } from './helpers/repo.js';
+import { cleanupRepos, commitFiles, defaultBranchRepo, freshReport, landOnMain, MARK, OLD_BASELINE, STRICT } from './helpers/default-branch.js';
 
 const T = 120_000;
 const HEADER_1 = '# Test cases that existed before the test policy applied. One report case id per line.';
@@ -145,4 +146,113 @@ describe('flexible --yes appends on the ticket branch (#466)', () => {
     expect(r.err).toContain('accord/tests-baseline.txt does not exist; --from-default-branch only appends to it: the plan stage asks the owner to write it with accord tests baseline');
     expect(() => readFileSync(baselinePath(repo))).toThrow();
   }, T);
+});
+
+const TIP_OF = (repo: string): string => gitRun(repo, 'rev-parse', 'origin/main').trim();
+const STRICT_LINES = (tip12: string, n: number): string =>
+  [
+    `branch: tests-baseline/${tip12}`,
+    'base: main',
+    'title: baseline: test cases that came with the default branch',
+    `appended ${n} case id${n === 1 ? '' : 's'} to accord/tests-baseline.txt on tests-baseline/${tip12}; open its pull request into main and have the owner merge it, then merge main into this branch: under tests.baseline: strict a baseline line counts at accord gate done only once it is on the merge base`,
+    '',
+  ].join('\n');
+const DEFAULT_N2 =
+  "2 untraced test cases came with the default branch: this branch does not change their test files, so they do not block Done (test/main.test.ts#from-main, test/other.test.ts#from-pr); trace each with @test: or risk:, or add them to the baseline with accord tests baseline --from-default-branch, which takes --yes only on the owner's yes (plan-baseline.md)";
+
+describe('strict: lists against the default tip, --yes pushes a branch of the default branch (#466)', () => {
+  it('risk:regression a case already in the default tip file is not listed (#466)', async () => {
+    const { repo } = defaultBranchRepo({ config: STRICT });
+    landOnMain(repo, { 'accord/tests-baseline.txt': OLD_BASELINE + 'test/main.test.ts#from-main\n' }, 'baseline on main');
+    const r = await run(['tests', 'baseline', '--from-default-branch'], repo);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('came with the default branch, in test files this branch does not change: 1\n  test/other.test.ts#from-pr\n');
+    expect(r.out).not.toContain('  test/main.test.ts#from-main');
+  }, T);
+
+  it('risk:regression a line the ticket branch added by hand does not hide a case (#466)', async () => {
+    const { repo } = defaultBranchRepo({ config: STRICT });
+    commitFiles(repo, { 'accord/tests-baseline.txt': readFileSync(baselinePath(repo), 'utf8') + 'Shop.Tests.CartTests#adds-item\n' }, 'baseline by hand');
+    freshReport(repo);
+    const r = await run(['tests', 'baseline', '--from-default-branch'], repo);
+    expect(r.out).toContain('map to no file of this repository: 1\n  Shop.Tests.CartTests#adds-item\n');
+  }, T);
+
+  it('risk:regression --yes pushes one commit on the default tip as tests-baseline/<tip12> and leaves the ticket branch alone (#466)', async () => {
+    const { repo, origin } = defaultBranchRepo({ config: STRICT });
+    const tip = TIP_OF(repo);
+    const tip12 = tip.slice(0, 12);
+    const before = { head: gitRun(repo, 'rev-parse', 'HEAD'), status: gitRun(repo, 'status', '--porcelain'), file: readFileSync(baselinePath(repo), 'utf8') };
+    const r = await run(['tests', 'baseline', '--from-default-branch', '--yes'], repo);
+    expect(r.code).toBe(0);
+    expect(r.out.endsWith(STRICT_LINES(tip12, 2))).toBe(true);
+    const branch = `tests-baseline/${tip12}`;
+    expect(gitRun(origin, 'show', `${branch}:accord/tests-baseline.txt`)).toBe(OLD_BASELINE + MARK(tip) + '\n' + IDS.map((i) => i + '\n').join(''));
+    expect(gitRun(origin, 'rev-parse', `${branch}^`).trim()).toBe(tip);
+    expect(gitRun(origin, 'diff-tree', '--no-commit-id', '--name-only', '-r', branch).trim()).toBe('accord/tests-baseline.txt');
+    expect(gitRun(origin, 'log', '-1', '--format=%B', branch).trim()).toBe('baseline: test cases that came with the default branch');
+    expect(gitRun(repo, 'rev-parse', 'HEAD')).toBe(before.head);
+    expect(gitRun(repo, 'status', '--porcelain')).toBe(before.status);
+    expect(readFileSync(baselinePath(repo), 'utf8')).toBe(before.file);
+  }, T);
+
+  it('risk:regression the lines count at gate done only after the branch is on the default branch and merged in (#466)', async () => {
+    const { repo } = defaultBranchRepo({ config: STRICT });
+    const tip12 = TIP_OF(repo).slice(0, 12);
+    await run(['tests', 'baseline', '--from-default-branch', '--yes'], repo);
+    const before = await findings(repo, 'gate.test-untraced-default');
+    expect(before.map((f) => f.reason)).toEqual([DEFAULT_N2]);
+    // the owner merges the pull request, and the ticket branch merges the default branch
+    gitRun(repo, 'fetch', '-q', 'origin');
+    gitRun(repo, 'switch', '-q', 'main');
+    gitRun(repo, 'merge', '-q', '--ff-only', `origin/tests-baseline/${tip12}`);
+    gitRun(repo, 'push', '-q', 'origin', 'main');
+    gitRun(repo, 'switch', '-q', 't/T-1');
+    mergeMsg(repo, 'main', 'merge main');
+    freshReport(repo);
+    expect(await findings(repo, 'gate.test-untraced-default')).toEqual([]);
+    const reasons = (await findings(repo, 'gate.test-untraced')).map((f) => f.reason);
+    for (const id of ['test/own.test.ts#mine', 'test/wip.test.ts#wip', 'Shop.Tests.CartTests#adds-item']) {
+      expect(reasons.some((x) => x.includes(`"${id}"`)), id).toBe(true);
+    }
+  }, T);
+
+  it('risk:regression --yes again at the same tip is refused and origin is unchanged (#466)', async () => {
+    const { repo, origin } = defaultBranchRepo({ config: STRICT });
+    const tip12 = TIP_OF(repo).slice(0, 12);
+    await run(['tests', 'baseline', '--from-default-branch', '--yes'], repo);
+    const heads = gitRun(origin, 'show-ref', '--heads');
+    const r = await run(['tests', 'baseline', '--from-default-branch', '--yes'], repo);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain(
+      `tests-baseline/${tip12} already exists on origin - merge or close its pull request, run git fetch origin, then run accord tests baseline --from-default-branch again - nothing was created`,
+    );
+    expect(gitRun(origin, 'show-ref', '--heads')).toBe(heads);
+  }, T);
+
+  it('risk:regression a baseline file absent on the default tip is a usage error and nothing is pushed (#466)', async () => {
+    const { repo, origin } = defaultBranchRepo({ config: STRICT });
+    const heads = gitRun(origin, 'show-ref', '--heads');
+    landOnMain(repo, {}, 'drop the baseline', ['accord/tests-baseline.txt']);
+    const after = gitRun(origin, 'show-ref', '--heads');
+    expect(after).not.toBe(heads);
+    const r = await run(['tests', 'baseline', '--from-default-branch', '--yes'], repo);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain(
+      'accord/tests-baseline.txt does not exist on main; --from-default-branch only appends to it: the plan stage asks the owner to write it with accord tests baseline - nothing was created',
+    );
+    expect(gitRun(origin, 'show-ref', '--heads')).toBe(after);
+  }, T);
+});
+
+describe('the tests area of accord config areas (#466)', () => {
+  it('risk:regression the tests area names tests.baseline (#466)', () => {
+    const areas = JSON.parse(readFileSync(fileURLToPath(new URL('../../core/schemas/config-areas.json', import.meta.url)), 'utf8')) as {
+      areas: { id: string; keys: { key: string; text: string }[] }[];
+    };
+    const row = areas.areas.find((a) => a.id === 'tests')?.keys.find((k) => k.key === 'tests');
+    expect(row?.text).toBe(
+      'the JUnit report accord reads as test evidence (tests.report), the commands the skills name for the affected and the full test run (tests.affected, tests.full), and whether a line of accord/tests-baseline.txt counts at gate done wherever it was written (tests.baseline: flexible, the default) or only once it is on the default branch (strict); accord itself never runs a test command',
+    );
+  });
 });

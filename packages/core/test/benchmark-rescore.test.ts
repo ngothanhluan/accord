@@ -3,13 +3,28 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
+import * as core from '../src/index.js';
 
 // The free re-score of the saved scout replies (Phase 9 plan 07, D-12, D-13): scripts/rescore.mjs is pure, scripts/rescore-run.mjs reads the transcripts and git. Both are imported by URL.
 type Sample = { agent: string; n: number; ticket: string; base: string; main?: string; root?: string; elsewhere?: string[]; files?: unknown[]; pairs?: unknown[] };
 type Deps = { readSessions: unknown; mainBench: (repo: string) => { main: string; bench: string }; truthOf: unknown; defaultRef: unknown };
-type RunMod = { rescoreMain: (args: string[], opts: { repo: string; deps: Deps; expected?: Record<number, { first: number; fix: number }>; out?: { write: (s: string) => void }; err?: { write: (s: string) => void } }) => Promise<number> };
+type Counts = Record<number, { first: number; fix: number }>;
+type RunMod = { rescoreMain: (args: string[], opts: { repo: string; deps: Deps; expected?: Counts; out?: { write: (s: string) => void }; err?: { write: (s: string) => void } }) => Promise<number> };
+type Reply = { tag: string; set: string; n: number; model: string; effort: string; k: number; fix: boolean; reply: string };
+type Scored = {
+  passWithB: boolean; passWithoutB: boolean; removedByB: number; recall: number; recallReply: number; missed: { path: string; kind: string }[]; missedReply: string[]; listed: number; left: number; listedUncapped: number;
+  shownByA: number; shownByAUncapped: number; shownByAReply: number; recallUpperA: number; recallUpperAUncapped: number; recallUpperAReply: number; hasFiles: boolean;
+};
+type PureMod = {
+  R2_EXPECTED: Counts;
+  r2Replies: (runs: { desc: string; lastText: string; id: string }[]) => Reply[];
+  r3Replies: (round: unknown) => (Reply & { kind: string; ticket: string })[];
+  checkR2Counts: (replies: { n: number; fix: boolean }[], expected: Counts) => string[];
+  rescoreReply: (input: { reply: string; facts: { tracked: string[]; read: (p: readonly string[]) => (string | undefined)[]; config?: string; ticket?: string }; truth: string[]; core: unknown }) => Scored;
+};
 
 const runMod = async () => (await import(new URL('../../../scripts/rescore-run.mjs', import.meta.url).href)) as RunMod;
+const pureMod = async () => (await import(new URL('../../../scripts/rescore.mjs', import.meta.url).href)) as PureMod;
 const benchMod = async () => (await import(new URL('../../../scripts/benchmark.mjs', import.meta.url).href)) as { readSessions: unknown; truthOf: unknown; defaultRef: unknown };
 
 const BASE_CONFIG = 'adapter: none\n';
@@ -18,12 +33,15 @@ const B_TS = "import { alpha } from './a.js';\nexport const beta = alpha + 1;\n"
 const TEST_TS = "import { alpha } from '../src/a.js';\nconsole.log(alpha);\n";
 
 // A repository `<t>/repo`: base B holds src/a.ts, src/b.ts (imports a.ts), test/a.test.ts (imports a.ts) and the config; ticket T-1's branch changes src/a.ts and src/b.ts and adds accord/tickets/T-1/ (scout.md, verification.md);
-// it is merged into main as `t/T-1`. Returns the repository, the base, the bench root `<t>/bench`, a transcript folder `<t>/transcripts` and the `deps` that point the bench root there.
-async function fixture(t: string) {
+// it is merged into main as `t/T-1`. With `rich`, B also holds src/d.ts and the ticket file accord/tickets/T-1.md; main gains src/late.ts after B, which the branch (having merged main) changes; the branch also changes the ticket file; and
+// a follow-up commit on main, not a `t/T-1` merge, changes src/d.ts and adds accord/tickets/T-1/review.md. So core's rule (first-parent commits that touch the ticket's folder) finds src/a.ts, src/b.ts and src/d.ts, truthOf finds
+// accord/tickets/T-1.md, src/a.ts and src/b.ts, and src/late.ts is changed by the ticket but not tracked at B. Returns the repository, the base, the bench root `<t>/bench`, a transcript folder `<t>/transcripts`, the `deps` that point the bench
+// root there, and `writeSamples`, which writes scripts/benchmark-samples.json (sample 1 is ticket T-1 at B).
+async function fixture(t: string, opts: { rich?: boolean } = {}) {
   const repo = t + '/repo';
   mkdirSync(repo + '/src', { recursive: true });
   mkdirSync(repo + '/test', { recursive: true });
-  mkdirSync(repo + '/accord', { recursive: true });
+  mkdirSync(repo + '/accord/tickets', { recursive: true });
   mkdirSync(repo + '/scripts', { recursive: true });
   const git = (...a: string[]) =>
     execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', ...a], { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -32,10 +50,24 @@ async function fixture(t: string) {
   writeFileSync(repo + '/src/a.ts', A_TS);
   writeFileSync(repo + '/src/b.ts', B_TS);
   writeFileSync(repo + '/test/a.test.ts', TEST_TS);
+  if (opts.rich) {
+    writeFileSync(repo + '/src/d.ts', 'export const delta = 4;\n');
+    writeFileSync(repo + '/accord/tickets/T-1.md', '---\nid: "T-1"\n---\n\n## Intent\nx\n');
+  }
   git('add', '.');
   git('commit', '-q', '--no-verify', '-m', 'base');
   const base = git('rev-parse', 'HEAD');
   git('checkout', '-q', '-b', 't/T-1');
+  if (opts.rich) {
+    git('checkout', '-q', 'main');
+    writeFileSync(repo + '/src/late.ts', 'export const late = 1;\n');
+    git('add', '-A');
+    git('commit', '-q', '--no-verify', '-m', 'late');
+    git('checkout', '-q', 't/T-1');
+    git('merge', '-q', '--no-edit', 'main');
+    writeFileSync(repo + '/src/late.ts', 'export const late = 2;\n');
+    writeFileSync(repo + '/accord/tickets/T-1.md', '---\nid: "T-1"\n---\n\n## Intent\ny\n');
+  }
   writeFileSync(repo + '/src/a.ts', 'export const alpha = 11;\n');
   writeFileSync(repo + '/src/b.ts', "import { alpha } from './a.js';\nexport const beta = alpha + 2;\n");
   mkdirSync(repo + '/accord/tickets/T-1', { recursive: true });
@@ -45,14 +77,23 @@ async function fixture(t: string) {
   git('commit', '-q', '--no-verify', '-m', 'T-1 work');
   git('checkout', '-q', 'main');
   git('merge', '--no-ff', '-q', '-m', "Merge branch 't/T-1'", 't/T-1');
-  const sample: Sample = { agent: 'accord-scout', n: 1, ticket: 'T-1', base, main: git('rev-parse', 'HEAD'), root: '', elsewhere: [], files: [], pairs: [] };
-  writeFileSync(repo + '/scripts/benchmark-samples.json', JSON.stringify({ round: 1, samples: [sample] }, null, 2));
+  if (opts.rich) {
+    writeFileSync(repo + '/src/d.ts', 'export const delta = 5;\n');
+    writeFileSync(repo + '/accord/tickets/T-1/review.md', 'reviewed\n');
+    git('add', '-A');
+    git('commit', '-q', '--no-verify', '-m', 'T-1 review fixes');
+  }
+  const writeSamples = (extra: Partial<Sample>[] = []) => {
+    const one: Sample = { agent: 'accord-scout', n: 1, ticket: 'T-1', base, root: '', elsewhere: [], files: [], pairs: [] };
+    writeFileSync(repo + '/scripts/benchmark-samples.json', JSON.stringify({ round: 1, samples: [one, ...extra.map((e) => ({ ...one, ...e }))] }, null, 2));
+  };
+  writeSamples();
   const folder = t + '/transcripts';
   mkdirSync(folder, { recursive: true });
   const bench = t + '/bench';
   const { readSessions, truthOf, defaultRef } = await benchMod();
   const deps: Deps = { readSessions, truthOf, defaultRef, mainBench: () => ({ main: repo, bench }) };
-  return { repo, base, folder, bench, deps, git };
+  return { repo, base, folder, bench, deps, git, writeSamples };
 }
 
 // One saved run: `<folder>/<session>/subagents/agent-<id>.{meta.json,jsonl}`, its last hand-back `reply`, and the session's own `<session>.jsonl`.
@@ -81,6 +122,18 @@ const withTemp = async (body: (t: string) => Promise<void>) => {
   }
 };
 
+const reportOf = (repo: string) => readFileSync(join(repo, 'docs', 'benchmark', 'round-r2-rescore.md'), 'utf8');
+const worktrees = (repo: string) => execFileSync('git', ['worktree', 'list', '--porcelain'], { cwd: repo, encoding: 'utf8' }).split('\n').filter((l) => l.startsWith('worktree '));
+const rescoreFolder = (bench: string) => (existsSync(bench + '/rescore') ? readdirSync(bench + '/rescore') : []);
+// The text of one section of the report: from its `## ` heading to the next one.
+const section = (report: string, heading: string) => {
+  const at = report.indexOf('\n## ' + heading);
+  if (at < 0) return '';
+  const rest = report.slice(at + 1);
+  const next = rest.indexOf('\n## ', 3);
+  return next < 0 ? rest : rest.slice(0, next);
+};
+
 it('risk:calculation one saved reply is re-scored at its base with path expansion and the candidate list and reaches a report row at no model cost (9-ac-8, D-13)', async () => {
   await withTemp(async (t) => {
     const f = await fixture(t);
@@ -91,16 +144,232 @@ it('risk:calculation one saved reply is re-scored at its base with path expansio
     const code = await rescoreMain(['--rescore', f.folder], { repo: f.repo, deps: f.deps, expected: { 1: { first: 1, fix: 0 } }, out, err });
     expect(err.text()).toBe('');
     expect(code).toBe(0);
-    const report = readFileSync(join(f.repo, 'docs', 'benchmark', 'round-r2-rescore.md'), 'utf8');
+    const report = reportOf(f.repo);
     expect(report).toContain('weighted cost: 0');
     // B: the reply passes now, would not pass without path expansion, and expansion removes 2 failure lines (the `## Files` entry and the citation)
-    expect(report).toMatch(/\| 1 \(T-1\) \| haiku low \| first \| 1 \| 1 \| 0 \| 2 \|/);
-    // A: recall 0.5 now (src/b.ts missed), the candidate list shows it, upper bound 1
-    expect(report).toMatch(/\| 1 \(T-1\) \| 1 \| 2 \| 1 \| 1 \| 1 \| 0\.5 \| 1 \|/);
-    expect(report).toContain('src/b.ts');
-    // no worktree is left under the bench root
-    const left = existsSync(f.bench + '/rescore') ? readdirSync(f.bench + '/rescore') : [];
-    expect(left).toEqual([]);
-    expect(execFileSync('git', ['worktree', 'list', '--porcelain'], { cwd: f.repo, encoding: 'utf8' }).split('\n').filter((l) => l.startsWith('worktree '))).toHaveLength(1);
+    expect(section(report, 'B:')).toMatch(/\| 1 \(T-1\) \| haiku low \| first \| 1 \| 1 \| 0 \| 2 \|/);
+    // A, `## Files` scope: recall 0.5 now (src/b.ts missed), the candidate list shows it, upper bound 1
+    expect(section(report, 'A:')).toMatch(/\| 1 \(T-1\) \| first \| 1 \| 2 \| 1 \| 1 \| 1 \| 0\.5 \| 1 \|/);
+    expect(rescoreFolder(f.bench)).toEqual([]);
+    expect(worktrees(f.repo)).toHaveLength(1);
+  });
+});
+
+it('risk:calculation recall is scored in both scopes, a path named only under Facts raises the whole-reply one and not the Files one (9-ac-8, D-13, R10)', async () => {
+  const { rescoreReply } = await pureMod();
+  const files = new Map([
+    ['src/a.ts', A_TS],
+    ['src/b.ts', B_TS],
+    ['test/a.test.ts', TEST_TS],
+  ]);
+  const facts = { tracked: [...files.keys()], read: (paths: readonly string[]) => paths.map((p) => files.get(p)) };
+  const reply = '## Files\n- `src/a.ts`\n\n## Facts\n- b uses alpha, `src/b.ts:2`\n';
+  const row = rescoreReply({ reply, facts, truth: ['src/a.ts', 'src/b.ts'], core });
+  expect(row.recall).toBe(0.5);
+  expect(row.recallReply).toBe(1);
+  expect(row.missed.map((m) => m.path)).toEqual(['src/b.ts']);
+  expect(row.missedReply).toEqual([]);
+  // the whole-reply scope has nothing left for the candidate list to show; the Files scope does
+  expect(row.shownByA).toBe(1);
+  expect(row.shownByAReply).toBe(0);
+  expect(row.recallUpperA).toBe(1);
+  expect(row.recallUpperAReply).toBe(1);
+  expect(row.passWithB).toBe(true);
+  expect(row.passWithoutB).toBe(true);
+  expect(row.removedByB).toBe(0);
+  // a reply with no `## Files` section is scored, seeds no candidate and shows nothing
+  const bare = rescoreReply({ reply: '## Facts\n- alpha is exported, `src/a.ts:1`\n', facts, truth: ['src/a.ts', 'src/b.ts'], core });
+  expect(bare.hasFiles).toBe(false);
+  expect(bare.passWithB).toBe(false);
+  expect(bare.listed).toBe(0);
+  expect(bare.shownByA).toBe(0);
+  expect(bare.recall).toBe(0);
+  expect(bare.recallReply).toBe(0.5);
+});
+
+it('risk:calculation the candidate list is counted capped and uncapped and its listed and left-out numbers are reported (9-ac-8, D-12)', async () => {
+  const { rescoreReply } = await pureMod();
+  const importers = Array.from({ length: 14 }, (_, i) => `src/i${String(i + 1).padStart(2, '0')}.ts`);
+  const files = new Map<string, string>([['src/a.ts', A_TS], ...importers.map((p): [string, string] => [p, "import { alpha } from './a.js';\nexport const x = alpha;\n"])]);
+  const facts = { tracked: [...files.keys()], read: (paths: readonly string[]) => paths.map((p) => files.get(p)) };
+  const truth = ['src/a.ts', ...importers];
+  const row = rescoreReply({ reply: '## Files\n- `src/a.ts`\n', facts, truth, core });
+  expect(core.CANDIDATE_CAP).toBe(12);
+  expect(row.missed).toHaveLength(14);
+  expect(row.listed).toBe(12);
+  expect(row.left).toBe(2);
+  expect(row.listedUncapped).toBe(14);
+  expect(row.shownByA).toBe(12);
+  expect(row.shownByAUncapped).toBe(14);
+  expect(row.recallUpperA).toBe((15 - 14 + 12) / 15);
+  expect(row.recallUpperAUncapped).toBe(1);
+});
+
+it('risk:parsing replies are read from runs described bench r2-scout, repairs apart from first replies, and a round r3 file gives its scout replies (9-ac-8, D-13)', async () => {
+  const { r2Replies, r3Replies } = await pureMod();
+  const runs = [
+    { desc: 'bench r2-scout scout-4-sonnet-high-2', lastText: 'second', id: 'a' },
+    { desc: 'bench r2-scout scout-4-haiku-low-1-fix', lastText: 'repair', id: 'b' },
+    { desc: 'bench r2-scout scout-4-haiku-low-1', lastText: 'first', id: 'c' },
+    { desc: 'bench r2-replica scout-4-haiku-low-1', lastText: 'other round', id: 'd' },
+    { desc: 'bench r3 scout-1-haiku-low-1', lastText: 'other round', id: 'e' },
+  ];
+  const found = r2Replies(runs);
+  expect(found.map((r) => r.tag)).toEqual(['scout-4-haiku-low-1', 'scout-4-sonnet-high-2', 'scout-4-haiku-low-1-fix']);
+  expect(found.map((r) => r.fix)).toEqual([false, false, true]);
+  expect(found.map((r) => r.reply)).toEqual(['first', 'second', 'repair']);
+  expect(found[1]).toMatchObject({ n: 4, model: 'sonnet', effort: 'high', k: 2 });
+  const round = {
+    parts: {
+      scout: {
+        runs: [
+          { tag: 'scout-1-haiku-low-1', kind: 'arm', n: 1, ticket: 'T-1', model: 'haiku', effort: 'low', k: 1, reply: 'one' },
+          { tag: 'scout-1-opus-medium-1', kind: 'step-up', n: 1, ticket: 'T-1', model: 'opus', effort: 'medium', k: 1, reply: 'two' },
+        ],
+      },
+      verifier: { runs: [{ tag: 'verifier-1-x', n: 1, reply: 'no' }] },
+    },
+  };
+  const r3 = r3Replies(round);
+  expect(r3.map((r) => [r.set, r.tag, r.kind, r.reply])).toEqual([
+    ['r3', 'scout-1-haiku-low-1', 'arm', 'one'],
+    ['r3', 'scout-1-opus-medium-1', 'step-up', 'two'],
+  ]);
+  expect(r3Replies({ parts: {} })).toEqual([]);
+});
+
+it('risk:regression the count check names the counts it found against each sample own entry and the run stops with exit 2 and writes nothing (9-ac-8, D-13)', async () => {
+  const { checkR2Counts, R2_EXPECTED } = await pureMod();
+  const make = (n: number, first: number, fix: number) => [...Array.from({ length: first }, () => ({ n, fix: false })), ...Array.from({ length: fix }, () => ({ n, fix: true }))];
+  expect(Object.keys(R2_EXPECTED)).toEqual(['1', '2', '4', '5']);
+  for (const n of [1, 2, 4, 5]) expect(R2_EXPECTED[n]).toEqual({ first: 18, fix: 9 });
+  const all = [1, 2, 4, 5].flatMap((n) => make(n, 18, 9));
+  expect(checkR2Counts(all, R2_EXPECTED)).toEqual([]);
+  const short = [...make(1, 17, 9), ...make(2, 18, 9), ...make(4, 18, 9), ...make(5, 18, 9)];
+  const problems = checkR2Counts(short, R2_EXPECTED);
+  expect(problems).toHaveLength(1);
+  expect(problems[0]).toContain('sample 1');
+  expect(problems[0]).toContain('17');
+  expect(problems[0]).toContain('18');
+  // a sample the replies hold that `expected` has no entry for is a problem, and so is an expected sample with no reply
+  expect(checkR2Counts([...all, ...make(3, 18, 9)], R2_EXPECTED).filter((p) => p.includes('sample 3'))).toHaveLength(1);
+  expect(checkR2Counts(make(1, 18, 9), R2_EXPECTED).filter((p) => p.includes('sample 2'))).toHaveLength(1);
+
+  await withTemp(async (t) => {
+    const f = await fixture(t);
+    saveRun(f.folder, 's1', 'a1', 'bench r2-scout scout-1-haiku-low-1', SHORT_REPLY);
+    const { rescoreMain } = await runMod();
+    const out = sink();
+    const err = sink();
+    const code = await rescoreMain(['--rescore', f.folder], { repo: f.repo, deps: f.deps, expected: { 1: { first: 2, fix: 0 } }, out, err });
+    expect(code).toBe(2);
+    expect(err.text()).toContain('sample 1');
+    expect(err.text()).toContain('found 1 first reply');
+    expect(err.text()).toContain('expected 2');
+    expect(out.text()).toBe('');
+    expect(existsSync(join(f.repo, 'docs', 'benchmark', 'round-r2-rescore.md'))).toBe(false);
+    expect(rescoreFolder(f.bench)).toEqual([]);
+  });
+});
+
+it('risk:regression a failing worktree step removes every worktree made so far and writes no report (9-ac-8, D-13)', async () => {
+  await withTemp(async (t) => {
+    const f = await fixture(t);
+    f.writeSamples([{ n: 2, base: 'f'.repeat(40) }]);
+    saveRun(f.folder, 's1', 'a1', 'bench r2-scout scout-1-haiku-low-1', SHORT_REPLY);
+    saveRun(f.folder, 's1', 'a2', 'bench r2-scout scout-2-haiku-low-1', SHORT_REPLY);
+    const { rescoreMain } = await runMod();
+    const err = sink();
+    const code = await rescoreMain(['--rescore', f.folder], { repo: f.repo, deps: f.deps, expected: { 1: { first: 1, fix: 0 }, 2: { first: 1, fix: 0 } }, out: sink(), err });
+    expect(code).toBe(2);
+    expect(err.text()).toContain('could not make a worktree');
+    expect(rescoreFolder(f.bench)).toEqual([]);
+    expect(worktrees(f.repo)).toHaveLength(1);
+    expect(existsSync(join(f.repo, 'docs', 'benchmark', 'round-r2-rescore.md'))).toBe(false);
+  });
+});
+
+it('risk:calculation repairs are reported apart from first replies, sample 4 has its own table, and a sample with no truth is listed as not scored (9-ac-8, D-13)', async () => {
+  await withTemp(async (t) => {
+    const f = await fixture(t);
+    f.writeSamples([
+      { n: 4, ticket: 'T-1' },
+      { n: 5, ticket: 'T-9' },
+    ]);
+    saveRun(f.folder, 's1', 'a1', 'bench r2-scout scout-1-haiku-low-1', SHORT_REPLY);
+    saveRun(f.folder, 's2', 'a2', 'bench r2-scout scout-1-haiku-low-1-fix', '## Files\n- `src/a.ts`\n- `src/b.ts`\n');
+    saveRun(f.folder, 's1', 'a3', 'bench r2-scout scout-4-haiku-low-1', SHORT_REPLY);
+    saveRun(f.folder, 's2', 'a4', 'bench r2-scout scout-4-haiku-low-1-fix', '## Files\n- `src/a.ts`\n- `src/b.ts`\n');
+    saveRun(f.folder, 's1', 'a5', 'bench r2-scout scout-4-sonnet-high-1', SHORT_REPLY, 'sonnet', 'high');
+    saveRun(f.folder, 's1', 'a6', 'bench r2-scout scout-5-haiku-low-1', SHORT_REPLY);
+    const { rescoreMain } = await runMod();
+    const err = sink();
+    const code = await rescoreMain(['--rescore', f.folder], { repo: f.repo, deps: f.deps, expected: { 1: { first: 1, fix: 1 }, 4: { first: 2, fix: 1 }, 5: { first: 1, fix: 0 } }, out: sink(), err });
+    expect(err.text()).toBe('');
+    expect(code).toBe(0);
+    const report = reportOf(f.repo);
+    const b = section(report, 'B:');
+    expect(b).toMatch(/\| 1 \(T-1\) \| haiku low \| first \| 1 \| 1 \| 0 \| 2 \|/);
+    expect(b).toMatch(/\| 1 \(T-1\) \| haiku low \| repair \| 1 \| 1 \| 1 \| 0 \|/);
+    expect(b).toMatch(/\| 4 \(T-1\) \| sonnet high \| first \| 1 \| 1 \| 0 \| 2 \|/);
+    // sample 4's replies in their own section: two first replies and one repair, three rows
+    const four = section(report, 'Sample 4');
+    expect(four.split('\n').filter((l) => l.startsWith('| `scout-4-'))).toHaveLength(3);
+    expect(four).toContain('scout-4-haiku-low-1-fix');
+    // sample 5 has no truth from either finder: named, not scored, in no table
+    expect(report).toMatch(/not scored[^\n]*5[^\n]*T-9|5 \(T-9\)[^\n]*not scored/);
+    expect(b).not.toContain('5 (T-9)');
+    expect(section(report, 'A:')).not.toContain('5 (T-9)');
+    expect(report).toContain('No model was run');
+    expect(report).toContain(f.folder.replace(/\\/g, '/'));
+    // the counts it found beside the counts expected: sample 4 holds 2 first replies and 1 repair
+    expect(section(report, 'What was re-scored')).toMatch(/\| 4 \(T-1\) \| 2 \| 2 \| 1 \| 1 \|/);
+    expect(rescoreFolder(f.bench)).toEqual([]);
+  });
+});
+
+it('risk:calculation the ground truth is core rule at the base with truthOf beside it and every differing path is named with its reason (9-ac-8, D-13, R13)', async () => {
+  await withTemp(async (t) => {
+    const f = await fixture(t, { rich: true });
+    saveRun(f.folder, 's1', 'a1', 'bench r2-scout scout-1-haiku-low-1', SHORT_REPLY);
+    const { rescoreMain } = await runMod();
+    const err = sink();
+    const code = await rescoreMain(['--rescore', f.folder], { repo: f.repo, deps: f.deps, expected: { 1: { first: 1, fix: 0 } }, out: sink(), err });
+    expect(err.text()).toBe('');
+    expect(code).toBe(0);
+    const report = reportOf(f.repo);
+    const truth = section(report, 'Ground truth');
+    // the two finders' counts side by side: core 3 files (a.ts, b.ts, d.ts), truthOf 3 (the ticket file, a.ts, b.ts)
+    expect(truth).toMatch(/\| 1 \(T-1\) \|[^\n]*\| 3 \| 3 \| core's rule \|/);
+    // the path only core finds (changed by a commit that touches the ticket's folder and is not a t/ merge), the path only truthOf finds, and the one changed by the ticket but not tracked at the base
+    expect(truth).toMatch(/src\/d\.ts[^\n]*\| core \|[^\n]*T-1 review fixes/);
+    expect(truth).toMatch(/accord\/tickets\/T-1\.md[^\n]*\| truthOf \|[^\n]*own file/);
+    expect(truth).toMatch(/src\/late\.ts[^\n]*not tracked at the base/);
+    // scored against core's list: recall 1/3 for the reply that names src/a.ts only
+    expect(section(report, 'A:')).toMatch(/\| 1 \(T-1\) \| first \| 1 \| 3 \| 2 \| 1 \| 1 \| 0\.333 \| 0\.667 \|/);
+  });
+});
+
+it('risk:calculation the r3 replies are re-scored at their sample base from the round file and the samples file, and the report counts them (9-ac-8, D-13)', async () => {
+  await withTemp(async (t) => {
+    const f = await fixture(t);
+    saveRun(f.folder, 's1', 'a1', 'bench r2-scout scout-1-haiku-low-1', SHORT_REPLY);
+    mkdirSync(f.repo + '/docs/benchmark', { recursive: true });
+    const run = (tag: string, kind: string, model: string, reply: string) => ({ tag, kind, n: 1, ticket: 'T-1', model, effort: model === 'haiku' ? 'low' : 'medium', k: 1, reply });
+    writeFileSync(
+      f.repo + '/docs/benchmark/round-r3.json',
+      JSON.stringify({ round: 'r3', parts: { scout: { runs: [run('scout-1-haiku-low-1', 'arm', 'haiku', SHORT_REPLY), run('scout-1-opus-medium-1', 'step-up', 'opus', '## Files\n- `src/a.ts`\n- `src/b.ts`\n- `test/a.test.ts`\n')] } } }),
+    );
+    writeFileSync(f.repo + '/scripts/benchmark-samples-r3.json', JSON.stringify({ round: 'r3', samples: [{ n: 1, part: 'scout', ticket: 'T-1', base: f.base, mode: 'snapshot', merge: f.base }] }));
+    const { rescoreMain } = await runMod();
+    const err = sink();
+    const code = await rescoreMain(['--rescore', f.folder], { repo: f.repo, deps: f.deps, expected: { 1: { first: 1, fix: 0 } }, out: sink(), err });
+    expect(err.text()).toBe('');
+    expect(code).toBe(0);
+    const r3 = section(reportOf(f.repo), 'Round r3');
+    expect(r3).toContain('2 replies');
+    expect(r3.split('\n').filter((l) => l.startsWith('| `scout-1-'))).toHaveLength(2);
+    expect(r3).toContain('| `scout-1-opus-medium-1` | step-up |');
+    expect(rescoreFolder(f.bench)).toEqual([]);
   });
 });

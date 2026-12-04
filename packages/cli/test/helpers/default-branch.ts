@@ -1,7 +1,7 @@
 // #466: a real-git sandbox of a lane M ticket branch that merged a test another pull request put on the default branch, with a bare origin.
 // Shared by untraced-default-gate.test.ts, baseline-append-exempt.test.ts and tests-baseline-default.test.ts.
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, realpathSync, utimesSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { baselineMarker } from '@accord-dev/accord-core';
@@ -22,6 +22,7 @@ export const CASES = {
   'Shop.Tests.CartTests#adds-item': 'passed',
 } as const;
 
+const WIP = 'test/wip.test.ts';
 export const STRICT = CONFIG.replace('  report: ' + REPORT + '\n', '  report: ' + REPORT + '\n  baseline: strict\n');
 export const MARK = (sha: string): string => baselineMarker(sha);
 
@@ -88,12 +89,16 @@ export function defaultBranchRepo(o: { baseline?: string | null; config?: string
 
 /** Another pull request lands `files` on the default branch; the ticket branch merges it. Returns the new HEAD. */
 export function landOnMain(repo: string, files: Record<string, string>, message: string): string {
+  // `commitMsg` commits everything, so the ticket's uncommitted files are set aside while the other pull request commits, then written back.
+  const aside = [WIP, REPORT].map((rel) => [rel, readFileSync(join(repo, ...rel.split('/')), 'utf8')] as const);
+  for (const [rel] of aside) rmSync(join(repo, ...rel.split('/')));
   gitRun(repo, 'switch', '-q', 'main');
   writeFiles(repo, files);
   commitMsg(repo, message);
   gitRun(repo, 'push', '-q', 'origin', 'main');
   gitRun(repo, 'switch', '-q', 't/T-1');
   const head = mergeMsg(repo, 'main', 'merge main');
+  writeFiles(repo, Object.fromEntries(aside));
   freshReport(repo);
   return head;
 }

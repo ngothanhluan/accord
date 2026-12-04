@@ -1,8 +1,8 @@
 // #466 on real git: `accord gate done` hands the test policy the branch's git status paths and the baseline texts, so a case another pull request put on the
 // default branch (merged into the ticket branch) is a warning, while the ticket's own committed, uncommitted and unmapped cases stay errors.
 import { afterEach, describe, expect, it } from 'vitest';
-import { run, writeFiles, commitMsg } from './helpers/repo.js';
-import { cleanupRepos, CASES, defaultBranchRepo, freshReport } from './helpers/default-branch.js';
+import { commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
+import { CASES, cleanupRepos, defaultBranchRepo, freshReport, landOnMain, MARK, OLD_BASELINE, STRICT } from './helpers/default-branch.js';
 import { REPORT, junit } from '../../../test/helpers/lane.js';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -56,5 +56,73 @@ describe('gate done on a ticket branch that merged a test from the default branc
     expect(errors).toContain(UNTRACED('test/main.test.ts#added-here'));
     const warn = await findings(repo, 'gate.test-untraced-default');
     expect(warn.map((f) => f.reason)).toEqual([DEFAULT_N1('test/other.test.ts#from-pr')]);
+  }, T);
+});
+
+const BASELINED_OWN = (id: string, file: string): string =>
+  `test "${id}" is under a "# from the default branch" line this branch added to accord/tests-baseline.txt, but this branch changes its test file ${file}, so it is the ticket's own case: remove its line and trace it with @test: or risk:`;
+const BRANCH_ONLY = (id: string, base7: string): string =>
+  `test "${id}" is named by no scenario's @test: and carries no risk:, and its line in accord/tests-baseline.txt is not on the default branch (merge base ${base7}): under tests.baseline: strict a baseline line counts at Done only once it is on the default branch`;
+const SHOP = 'Shop.Tests.CartTests#adds-item';
+const BASELINE = 'accord/tests-baseline.txt';
+
+async function reasons(repo: string): Promise<string[]> {
+  return (await findings(repo, 'gate.test-untraced')).map((f) => f.reason);
+}
+const append = (repo: string, text: string): void => {
+  writeFiles(repo, { [BASELINE]: readFileSync(join(repo, 'accord', 'tests-baseline.txt'), 'utf8') + text });
+};
+
+describe('both baseline modes on real git (#466)', () => {
+  it('risk:regression flexible: a marked line for a case of a file the branch changes fails Done (#466)', async () => {
+    const { repo, pr } = defaultBranchRepo();
+    append(repo, MARK(pr) + '\ntest/own.test.ts#mine\n');
+    commitMsg(repo, 'baseline');
+    freshReport(repo);
+    const f = (await findings(repo, 'gate.test-untraced')).filter((x) => x.file === BASELINE);
+    expect(f.map((x) => x.reason)).toEqual([BASELINED_OWN('test/own.test.ts#mine', 'test/own.test.ts')]);
+    const r = await run(['gate', 'done', 'T-1', '--json'], repo);
+    expect(JSON.parse(r.out).verdict).toBe('fail');
+  }, T);
+
+  it('risk:regression flexible: a marked line for the unmapped case exempts it, the accepted risk of the default (#466)', async () => {
+    const { repo, pr } = defaultBranchRepo();
+    append(repo, MARK(pr) + `\n${SHOP}\n`);
+    commitMsg(repo, 'baseline');
+    freshReport(repo);
+    const r = await reasons(repo);
+    expect(r.some((x) => x.includes(SHOP))).toBe(false);
+    expect(r).toContain(UNTRACED('test/own.test.ts#mine'));
+  }, T);
+
+  it('risk:regression strict: a hand-written marked line on the branch for the unmapped case still fails, committed or not (#466)', async () => {
+    const { repo, pr } = defaultBranchRepo({ config: STRICT });
+    const base7 = gitRun(repo, 'merge-base', 'origin/main', 'HEAD').trim().slice(0, 7);
+    append(repo, MARK(pr) + `\n${SHOP}\n`);
+    // uncommitted
+    expect(await reasons(repo)).toContain(BRANCH_ONLY(SHOP, base7) + UNMAPPED_HINT);
+    commitMsg(repo, 'baseline');
+    freshReport(repo);
+    expect(await reasons(repo)).toContain(BRANCH_ONLY(SHOP, base7) + UNMAPPED_HINT);
+    const r = await run(['gate', 'done', 'T-1', '--json'], repo);
+    expect(JSON.parse(r.out).verdict).toBe('fail');
+  }, T);
+
+  it('risk:regression strict control: the same line landed on the default branch exempts the case (#466)', async () => {
+    const { repo, pr } = defaultBranchRepo({ config: STRICT });
+    landOnMain(repo, { [BASELINE]: OLD_BASELINE + MARK(pr) + `\n${SHOP}\n` }, 'baseline on main');
+    const r = await reasons(repo);
+    expect(r.some((x) => x.includes(SHOP))).toBe(false);
+    expect(r).toContain(UNTRACED('test/own.test.ts#mine'));
+    expect(r).toContain(UNTRACED('test/wip.test.ts#wip'));
+  }, T);
+
+  it('risk:regression strict: a baseline file absent at the merge base is an empty baseline (#466)', async () => {
+    const { repo } = defaultBranchRepo({ config: STRICT, baseline: null });
+    const base7 = gitRun(repo, 'merge-base', 'origin/main', 'HEAD').trim().slice(0, 7);
+    writeFiles(repo, { [BASELINE]: OLD_BASELINE, [REPORT]: junit({ ...CASES, 'legacy#kept': 'passed' }) });
+    commitMsg(repo, 'adopt the baseline');
+    freshReport(repo);
+    expect(await reasons(repo)).toContain(BRANCH_ONLY('legacy#kept', base7) + UNMAPPED_HINT);
   }, T);
 });

@@ -1189,7 +1189,7 @@ function reportContext({ repo, def, deps }) {
       notes: readText(`${bench}/round-r3-notes.md`), controls: controlsOf(repo), fixMinutes: fixMinutesOf(main, [...samples, ...state.falseSamples]),
       // Replies quote a replay ticket's owner words from before ST-LN-48 translated them; the public report carries ST-LN-48's English.
       redact: [[bench, '<bench>'], [main, '<repo>'], [slashed(os.homedir()), '<home>'],
-        ['ko dc thêm rườm rà cho user', 'must not add clutter for the user'], ['tạm thời chỉ support cho claude thôi', 'for now only support claude']],
+        ['ko dc th\u00eam r\u01b0\u1eddm r\u00e0 cho user', 'must not add clutter for the user'], ['t\u1ea1m th\u1eddi ch\u1ec9 support cho claude th\u00f4i', 'for now only support claude']],
     },
   };
 }

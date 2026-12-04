@@ -2,7 +2,9 @@
 
 Each section lists what changes for tickets in flight and for repositories pinned to an older accord. A release pull request copies the `## Unreleased` section into its `release:` commit body and renames the section to the release version.
 
-## Unreleased
+## 0.27.0 — 2026-12-04
+
+Release 0.27.0 is a minor release. It carries GitHub #466: at `accord gate done`, a test case the ticket's branch does not touch no longer fails the ticket, and a new setting, `tests.baseline`, lets a team choose how strictly the baseline file is guarded. No rule moves to a new cut-off, so a ticket in flight gets the change at once; a repository pinned to 0.26.0 runs `accord upgrade` to take it.
 
 - Untraced cases from the default branch (#466): at `accord gate done`, a case whose test file the ticket's branch does not change is listed in the new warning `gate.test-untraced-default` (a team may raise it to an error or switch it off under `strictness.levels`) and no longer fails Done. A case of a changed file, or whose class name is no file, still fails `gate.test-untraced`, the latter naming the fallback.
 - The new setting `tests.baseline`: under `flexible` (the default) a baseline line counts wherever it was written, and a marked line the branch added for a case of a test file it changes fails. Under `strict` only lines already on the default branch count.

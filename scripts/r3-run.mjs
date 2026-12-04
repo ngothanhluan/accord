@@ -11,7 +11,7 @@ import path from 'node:path';
 import { execFileSync, execSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse as parseYaml } from 'yaml';
-import { checkR3, estimateR3, estimateText, r3Rows, stepUpRows } from './r3-round.mjs';
+import { R3_DEFAULTS, checkR3, estimateR3, estimateText, r3Rows, stepUpRows } from './r3-round.mjs';
 import { SCOUT_MEASURES, describe, dispatchTable, exitState, matchNamed, scoreScout } from './round.mjs';
 import { MARKER, leakCheck, prepareReplay, removeReplay } from './r3-replay.mjs';
 import { contaminated, findingsOf, majority, majorityLabel, modelLabelOf, modelVerdictOf, precheck } from './r3-score.mjs';
@@ -111,8 +111,7 @@ async function loadDef(repo) {
   if (!Object.hasOwn(rounds, 'r3')) throw new Problem('no round r3 in scripts/benchmark-rounds.json');
   const coreFile = fileURLToPath(new URL('../packages/core/dist/index.js', import.meta.url));
   if (!fs.existsSync(coreFile)) throw new Problem('run npm run build first');
-  const { AGENT_DEFAULTS } = await import(pathToFileURL(coreFile).href);
-  const problems = checkR3(rounds.r3, AGENT_DEFAULTS);
+  const problems = checkR3(rounds.r3, R3_DEFAULTS);
   if (problems.length) throw new Problem(problems.join('\n'));
   return rounds.r3;
 }

@@ -1,7 +1,7 @@
 // Phase 9 D-10, Rulings R9 to R11 and "scoring storage": a done ticket's truth and scout score read from git each time they are asked for; nothing is written. Core names the git argument lists (`ticketTruthArgs`) and judges
 // their output; this file runs them with no shell, `--literal-pathspecs` and a 64 MiB buffer (T-09-11, T-09-12).
 import { execFileSync } from 'node:child_process';
-import { parseNameStatus, scoutScore, ticketTruth, ticketTruthArgs } from '@accord-dev/accord-core';
+import { ownCommit, parseNameStatus, scoutScore, ticketTruth, ticketTruthArgs } from '@accord-dev/accord-core';
 import type { NameStatus, ScoutScore } from '@accord-dev/accord-core';
 import { gitFilesAt } from './fs.js';
 
@@ -24,7 +24,7 @@ export interface TicketTruth {
 }
 
 /**
- * R9: the files a done ticket's first-parent commits on `ref` changed (those touching `accord/tickets/<id>/`), oldest first, kept where tracked just before the commit that added its `scout.md` (its own tree when it has no parent). Undefined when no commit on the ref touches the
+ * R9, D-09: the files a done ticket's own first-parent commits on `ref` changed (those that add a file under `accord/tickets/<id>/`; a commit that only edits files there is left out), oldest first, kept where tracked just before the commit that added its `scout.md` (its own tree when it has no parent). Undefined when no commit on the ref touches the
  * ticket's folder, the ticket has no `scout.md` there, the id is not a ticket id or git cannot read the ref. A commit with no first parent, or one git cannot diff, is skipped and is not fatal.
  */
 export function ticketTruthAt(root: string, ref: string, id: string): TicketTruth | undefined {
@@ -53,7 +53,8 @@ export function ticketTruthAt(root: string, ref: string, id: string): TicketTrut
   const changes: NameStatus[][] = [];
   for (const sha of commits) {
     try {
-      changes.push(parseNameStatus(git(root, args.diff(sha))));
+      const diff = parseNameStatus(git(root, args.diff(sha)));
+      if (ownCommit(id, diff)) changes.push(diff); // D-09: a commit that only edits the folder's files is not the ticket's
     } catch {
       continue; // no first parent, or an unreadable commit: skipped
     }

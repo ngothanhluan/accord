@@ -6,6 +6,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { R2_EXPECTED, checkR2Counts, r2Replies, r3Replies, reconcile, rescoreReply, rescoreReport } from './rescore.mjs';
+import { setPin, setRuleset } from './r3-replay.mjs';
 
 const USAGE = 'usage: node scripts/benchmark.mjs --round r2-scout --rescore <transcripts folder>\n';
 const HEX40 = /^[0-9a-f]{40}$/;
@@ -32,8 +33,12 @@ function scoutSamples(repo) {
   return (Array.isArray(list.samples) ? list.samples : []).filter((s) => s.agent === 'accord-scout');
 }
 
+const unsafePath = (p) => typeof p !== 'string' || p === '' || p.startsWith('/') || /^[A-Za-z]:/.test(p) || p.includes('\\') || p.split('/').includes('..');
+
 // A detached worktree of `base` under `<bench>/rescore/<base 12>` and the facts read there (tracked list, file text through a cache, the base's config). The caller removes it in `finally`.
-function openWorktree(repo, bench, base, made) {
+// A round r3 sample is scored on its replay: the base tree plus the sample's `apply` files (each read at its commit of this repository, as scripts/r3-replay.mjs writes them) minus its `remove` list; `baseTracked` is the base tree alone,
+// which the ticket's true file list is read against.
+function openWorktree(repo, bench, base, made, { apply = [], remove = [], claim } = {}) {
   if (!HEX40.test(base ?? '')) throw new Problem(`a sample's base is not a full commit id: ${base}`);
   const root = `${bench}/rescore`;
   const dir = `${root}/${base.slice(0, 12)}`;
@@ -45,7 +50,35 @@ function openWorktree(repo, bench, base, made) {
   } catch (e) {
     throw new Problem(`could not make a worktree of ${base}: ${String(e.stderr ?? e.message).trim().split('\n')[0]}`, { cause: e });
   }
-  const tracked = lines(git(dir, ['ls-files', '-z']));
+  const baseTracked = lines(git(dir, ['ls-files', '-z']));
+  const tracked = new Set(baseTracked);
+  for (const a of apply) {
+    if (unsafePath(a?.path) || !HEX40.test(a?.from ?? '')) throw new Problem(`a sample's apply entry is not a safe path and a full commit id: ${JSON.stringify(a)}`);
+    let text;
+    try { text = git(repo, ['cat-file', 'blob', `${a.from}:${a.path}`]); } catch (e) { throw new Problem(`could not read ${a.path} at ${a.from}: ${String(e.stderr ?? e.message).trim().split('\n')[0]}`, { cause: e }); }
+    fs.mkdirSync(path.dirname(path.join(dir, ...a.path.split('/'))), { recursive: true });
+    fs.writeFileSync(path.join(dir, ...a.path.split('/')), text);
+    tracked.add(a.path);
+  }
+  for (const p of remove) {
+    if (unsafePath(p)) throw new Problem(`a sample's remove entry is not a safe path: ${JSON.stringify(p)}`);
+    tracked.delete(p);
+    fs.rmSync(path.join(dir, ...p.split('/')), { force: true });
+  }
+  // the claim commit of a replay pins the config's `accord:` line and the ticket's `ruleset:` line (scripts/r3-replay.mjs), which adds a line to the ticket file a reply may cite
+  if (claim) {
+    const config = path.join(dir, 'accord', 'config.yml');
+    const rel = `accord/tickets/${claim.ticket}.md`;
+    const file = path.join(dir, ...rel.split('/'));
+    if (fs.existsSync(config) && fs.existsSync(file)) {
+      try {
+        fs.writeFileSync(config, setPin(fs.readFileSync(config, 'utf8'), claim.version));
+        fs.writeFileSync(file, setRuleset(fs.readFileSync(file, 'utf8'), claim.version));
+      } catch (e) {
+        throw new Problem(`the claim edits of ${rel} failed: ${e.message}`, { cause: e });
+      }
+    }
+  }
   const cache = new Map();
   const read = (paths) => paths.map((p) => {
     if (cache.has(p)) return cache.get(p);
@@ -54,8 +87,8 @@ function openWorktree(repo, bench, base, made) {
     cache.set(p, text);
     return text;
   });
-  const config = tracked.includes('accord/config.yml') ? read(['accord/config.yml'])[0] : undefined;
-  return { dir, tracked, read, config };
+  const config = tracked.has('accord/config.yml') ? read(['accord/config.yml'])[0] : undefined;
+  return { dir, baseTracked, tracked: [...tracked].sort(), read, config };
 }
 
 function removeWorktree(repo, dir) {
@@ -102,10 +135,13 @@ export async function rescoreMain(args, { repo, deps, expected = R2_EXPECTED, ou
     // round r3: the round file and its samples file are read when both are there
     let r3 = { file: R3_ROUND, replies: [], note: `not re-scored: ${R3_ROUND} or ${R3_SAMPLES} is not in this checkout` };
     let r3Samples = [];
+    let r3Version; // the version the round's replays pinned in their claim commits (`accord` in the round file)
     if (fs.existsSync(path.join(repo, R3_ROUND)) && fs.existsSync(path.join(repo, R3_SAMPLES))) {
       const list = readJson(path.join(repo, R3_SAMPLES), R3_SAMPLES);
       r3Samples = (Array.isArray(list.samples) ? list.samples : []).filter((s) => s.part === 'scout');
-      r3 = { file: R3_ROUND, replies: r3Replies(readJson(path.join(repo, R3_ROUND), R3_ROUND)) };
+      const round = readJson(path.join(repo, R3_ROUND), R3_ROUND);
+      r3 = { file: R3_ROUND, replies: r3Replies(round) };
+      r3Version = typeof round.accord === 'string' ? round.accord : undefined;
       if (r3.replies.length === 0) r3.note = `${R3_ROUND} holds no scout reply`;
     }
     const sets = [
@@ -118,11 +154,11 @@ export async function rescoreMain(args, { repo, deps, expected = R2_EXPECTED, ou
       for (const n of [...new Set(all.map((r) => r.n))].sort((a, b) => a - b)) {
         const sample = list.find((s) => s.n === n);
         if (!sample) throw new Problem(`the ${set} replies hold sample ${n}, which ${file} has no scout entry for`);
-        const wt = openWorktree(repo, bench, sample.base, made);
+        const wt = openWorktree(repo, bench, sample.base, made, { apply: sample.apply ?? [], remove: sample.remove ?? [], ...(set === 'r3' && r3Version ? { claim: { ticket: sample.ticket, version: r3Version } } : {}) });
         try {
           let old = null;
           try { old = deps.truthOf(repo, sample.ticket, sample.base) ?? null; } catch { old = null; }
-          const recon = reconcile({ ticket: sample.ticket, commits: ticketCommits(core, repo, ref, sample.ticket), tracked: wt.tracked, old, core });
+          const recon = reconcile({ ticket: sample.ticket, commits: ticketCommits(core, repo, ref, sample.ticket), tracked: wt.baseTracked, old, core });
           scored.push({ set, n, ticket: sample.ticket, base: sample.base, recon });
           if (recon.source === null) continue;
           const facts = { tracked: wt.tracked, read: wt.read, config: wt.config, ...(sample.ticket && wt.tracked.includes(`accord/tickets/${sample.ticket}.md`) ? { ticket: sample.ticket } : {}) };

@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 import * as core from '../src/index.js';
 
@@ -34,7 +35,8 @@ const TEST_TS = "import { alpha } from '../src/a.js';\nconsole.log(alpha);\n";
 
 // A repository `<t>/repo`: base B holds src/a.ts, src/b.ts (imports a.ts), test/a.test.ts (imports a.ts) and the config; ticket T-1's branch changes src/a.ts and src/b.ts and adds accord/tickets/T-1/ (scout.md, verification.md);
 // it is merged into main as `t/T-1`. With `rich`, B also holds src/d.ts and the ticket file accord/tickets/T-1.md; main gains src/late.ts after B, which the branch (having merged main) changes; the branch also changes the ticket file; and
-// a follow-up commit on main, not a `t/T-1` merge, changes src/d.ts and adds accord/tickets/T-1/review.md. So core's rule (first-parent commits that touch the ticket's folder) finds src/a.ts, src/b.ts and src/d.ts, truthOf finds
+// a follow-up commit on main, not a `t/T-1` merge, changes src/d.ts and adds accord/tickets/T-1/review.md, and a bulk edit by another change modifies the folder's verification.md and test/a.test.ts without adding a file there.
+// So core's rule (first-parent commits that add a file to the ticket's folder) finds src/a.ts, src/b.ts and src/d.ts, the bulk edit is left out, truthOf finds
 // accord/tickets/T-1.md, src/a.ts and src/b.ts, and src/late.ts is changed by the ticket but not tracked at B. Returns the repository, the base, the bench root `<t>/bench`, a transcript folder `<t>/transcripts`, the `deps` that point the bench
 // root there, and `writeSamples`, which writes scripts/benchmark-samples.json (sample 1 is ticket T-1 at B).
 async function fixture(t: string, opts: { rich?: boolean } = {}) {
@@ -82,6 +84,11 @@ async function fixture(t: string, opts: { rich?: boolean } = {}) {
     writeFileSync(repo + '/accord/tickets/T-1/review.md', 'reviewed\n');
     git('add', '-A');
     git('commit', '-q', '--no-verify', '-m', 'T-1 review fixes');
+    // a bulk edit of ticket records by another change: it modifies a file of the ticket's folder and a file of the base, and adds nothing to the folder
+    writeFileSync(repo + '/accord/tickets/T-1/verification.md', 'verified, edited\n');
+    writeFileSync(repo + '/test/a.test.ts', TEST_TS + '// bulk\n');
+    git('add', '-A');
+    git('commit', '-q', '--no-verify', '-m', 'Merge pull request #9 from x/t/T-2 bulk edit');
   }
   const writeSamples = (extra: Partial<Sample>[] = []) => {
     const one: Sample = { agent: 'accord-scout', n: 1, ticket: 'T-1', base, root: '', elsewhere: [], files: [], pairs: [] };
@@ -345,6 +352,9 @@ it('risk:calculation the ground truth is core rule at the base with truthOf besi
     expect(truth).toMatch(/src\/d\.ts[^\n]*\| core \|[^\n]*T-1 review fixes/);
     expect(truth).toMatch(/accord\/tickets\/T-1\.md[^\n]*\| truthOf \|[^\n]*own file/);
     expect(truth).toMatch(/src\/late\.ts[^\n]*not tracked at the base/);
+    // the bulk edit adds nothing to the ticket's folder: it is named with its file count and test/a.test.ts, which it changed, is not in the truth
+    expect(truth).toMatch(/\| 1 \(T-1\) \| `[0-9a-f]{7}` \| Merge pull request #9 from x\/t\/T-2 bulk edit \| 2 \|/);
+    expect(truth).not.toMatch(/test\/a\.test\.ts/);
     // scored against core's list: recall 1/3 for the reply that names src/a.ts only
     expect(section(report, 'A:')).toMatch(/\| 1 \(T-1\) \| first \| 1 \| 3 \| 2 \| 1 \| 1 \| 0\.333 \| 0\.667 \|/);
   });
@@ -370,6 +380,57 @@ it('risk:calculation the r3 replies are re-scored at their sample base from the 
     expect(r3).toContain('2 replies');
     expect(r3.split('\n').filter((l) => l.startsWith('| `scout-1-'))).toHaveLength(2);
     expect(r3).toContain('| `scout-1-opus-medium-1` | step-up |');
+    expect(rescoreFolder(f.bench)).toEqual([]);
+  });
+});
+
+it('risk:regression the committed report states weighted cost 0, names ST-LN-30 with both finders counts, holds its 27 replies in their own table and the r3 section (9-ac-8, D-13)', () => {
+  const report = readFileSync(fileURLToPath(new URL('../../../docs/benchmark/round-r2-rescore.md', import.meta.url)), 'utf8');
+  expect(report).toContain('weighted cost: 0');
+  expect(report).toContain('No model was run');
+  // the counts it found per sample, from the folder they came from
+  const counts = section(report, 'What was re-scored');
+  for (const n of ['1 (ST-LN-26)', '2 (ST-LN-31)', '4 (ST-LN-30)', '5 (ST-LN-8)']) expect(counts).toContain(`| ${n} | 18 | 18 | 9 | 9 |`);
+  expect(counts).toContain('st-ln-46-transcripts');
+  // ST-LN-30's ground truth: core's rule and truthOf's list side by side, and every differing path with a reason
+  const truth = section(report, 'Ground truth');
+  expect(truth).toMatch(/\| 4 \(ST-LN-30\) \| `a5506c0a3b16` \| \d+ \| \d+ \| core's rule \|/);
+  const differing = truth.split('\n').filter((l) => l.startsWith('| 4 (ST-LN-30) | `'));
+  expect(differing.length).toBeGreaterThan(0);
+  for (const line of differing) expect(line.split('|').map((c) => c.trim()).at(-2)?.length).toBeGreaterThan(10);
+  // sample 4: 27 replies, 18 first and 9 repairs
+  const four = section(report, 'Sample 4').split('\n').filter((l) => l.startsWith('| `scout-4-'));
+  expect(four).toHaveLength(27);
+  expect(four.filter((l) => l.includes('-fix`'))).toHaveLength(9);
+  // the B and A tables and the r3 section
+  expect(section(report, 'B:')).toContain('failure lines removed by B');
+  expect(section(report, 'A:')).toContain('upper bound (cap)');
+  expect(section(report, 'Round r3')).toContain('29 replies');
+});
+
+it('risk:regression an r3 reply is scored on its replay: the apply files and the claim commit pin lines are in the tree it was checked against (9-ac-8, D-13)', async () => {
+  await withTemp(async (t) => {
+    const f = await fixture(t, { rich: true });
+    saveRun(f.folder, 's1', 'a1', 'bench r2-scout scout-1-haiku-low-1', SHORT_REPLY);
+    mkdirSync(f.repo + '/docs/benchmark', { recursive: true });
+    // the ticket file at the base has 6 lines; the claim commit adds the `ruleset:` line, so the replay's file has 7
+    const run = (tag: string, model: string, line: number) => ({
+      tag, kind: 'arm', n: 1, ticket: 'T-1', model, effort: 'low', k: 1,
+      reply: `## Files\n- \`src/a.ts\`\n\n## Facts\n- the ticket, \`accord/tickets/T-1.md:${line}\`\n`,
+      check: { scout: { check: line === 7 ? 1 : 0 } },
+    });
+    writeFileSync(f.repo + '/docs/benchmark/round-r3.json', JSON.stringify({ round: 'r3', accord: '0.25.1', parts: { scout: { runs: [run('scout-1-haiku-low-1', 'haiku', 7), run('scout-1-sonnet-low-1', 'sonnet', 8)] } } }));
+    writeFileSync(f.repo + '/scripts/benchmark-samples-r3.json', JSON.stringify({ round: 'r3', samples: [{ n: 1, part: 'scout', ticket: 'T-1', base: f.base, mode: 'snapshot', apply: [{ path: 'accord/tickets/T-1.md', from: f.base }], remove: [] }] }));
+    const { rescoreMain } = await runMod();
+    const err = sink();
+    const code = await rescoreMain(['--rescore', f.folder], { repo: f.repo, deps: f.deps, expected: { 1: { first: 1, fix: 0 } }, out: sink(), err });
+    expect(err.text()).toBe('');
+    expect(code).toBe(0);
+    const r3 = section(reportOf(f.repo), 'Round r3');
+    expect(r3).toMatch(/\| `scout-1-haiku-low-1` \| arm \| haiku low \| yes \|/);
+    expect(r3).toMatch(/\| `scout-1-sonnet-low-1` \| arm \| sonnet low \| no \|/);
+    // the stored checks (1 and 0) agree with the re-score for both replies
+    expect(r3).toContain('agrees with it for 2 of them.');
     expect(rescoreFolder(f.bench)).toEqual([]);
   });
 });

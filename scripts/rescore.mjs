@@ -42,7 +42,7 @@ export function r3Replies(round) {
   if (!Array.isArray(runs)) return [];
   return runs
     .filter((r) => typeof r?.reply === 'string')
-    .map((r) => ({ tag: String(r.tag), set: 'r3', kind: String(r.kind ?? 'arm'), n: Number(r.n), ticket: String(r.ticket ?? ''), model: String(r.model), effort: String(r.effort), k: Number(r.k ?? 1), fix: false, reply: r.reply }));
+    .map((r) => ({ tag: String(r.tag), set: 'r3', kind: String(r.kind ?? 'arm'), n: Number(r.n), ticket: String(r.ticket ?? ''), model: String(r.model), effort: String(r.effort), k: Number(r.k ?? 1), fix: false, reply: r.reply, stored: r.check?.scout?.check ?? null }));
 }
 
 /** The replies counted per sample: `{ <n>: { first, fix } }`. */
@@ -148,19 +148,26 @@ function namesBranch(subject, ticket) {
 const byCodePoint = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
- * R13: the ticket's true file list by core's rule beside truthOf's, every path that differs named with its reason. `commits` holds the first-parent commits of the default branch that touch the ticket's folder, oldest first, as
+ * R13: the ticket's true file list by core's rule beside truthOf's, every path that differs named with its reason. `allCommits` holds the first-parent commits of the default branch that touch the ticket's folder, oldest first, as
  * `{ sha, subject, changes: [{ status, path }] }`; `tracked` is the base tree; `old` is truthOf's list, or null when it found no `t/<ticket>` merge; `core` is the core module.
+ * Core's `ticketTruth` is fed the ticket's own commits only: those that add a file under its folder (its pull request, and a follow-up that adds a record). A commit that touches the folder without adding to it is an edit of the ticket's
+ * records by another change (a repository-wide edit of every ticket folder is one), and its diff is not the ticket's work; with such commits the list of 7 of the 12 saved samples grew, for six of them to several times the size
+ * of the ticket's own diff, and the report names each commit. Those commits
+ * are returned in `excluded`, each with its subject and the number of files it changed, and named in the report.
  * The truth the rows are scored against is core's list; when core's rule found no file and truthOf did, it is truthOf's list (`source` says which); when neither found a file there is none and the sample is not scored, never scored against an empty list.
  * `differing` holds `{ path, in: 'core' | 'truthOf' | 'neither', reason }`: a path only core's list holds, a path only truthOf's holds, and a path the ticket's commits changed that both leave out because the base tree does not hold it.
  */
-export function reconcile({ ticket, commits, tracked, old, core }) {
+export function reconcile({ ticket, commits: allCommits, tracked, old, core }) {
+  const folder = `accord/tickets/${ticket}/`;
+  const file = `accord/tickets/${ticket}.md`;
+  const ownCommit = (c) => c.changes.some((ch) => ch.status === 'A' && ch.path.startsWith(folder));
+  const commits = allCommits.filter(ownCommit);
+  const excluded = allCommits.filter((c) => !ownCommit(c)).map((c) => ({ sha: c.sha, subject: c.subject, files: c.changes.length }));
   const coreList = core.ticketTruth({ ticket, commits: commits.map((c) => c.changes), tracked });
   const oldList = old === null || old === undefined ? null : [...old].sort(byCodePoint);
   const coreSet = new Set(coreList);
   const oldSet = new Set(oldList ?? []);
   const trackedSet = new Set(tracked);
-  const folder = `accord/tickets/${ticket}/`;
-  const file = `accord/tickets/${ticket}.md`;
   const differing = [];
   for (const path of coreList) {
     if (oldSet.has(path)) continue;
@@ -177,7 +184,7 @@ export function reconcile({ ticket, commits, tracked, old, core }) {
     let reason;
     if (path === file) reason = `the ticket's own file, which core's rule leaves out`;
     else if (path.startsWith(folder)) reason = `in the ticket's own folder, which core's rule leaves out`;
-    else if (commits.length === 0) reason = `no first-parent commit touches ${folder}, so core's rule found nothing`;
+    else if (commits.length === 0) reason = `no first-parent commit adds a file to ${folder}, so core's rule found nothing`;
     else reason = `in the branch diff of a t/${ticket} merge (merge base to tip), but in none of the first-parent diffs core reads`;
     differing.push({ path, in: 'truthOf', reason });
   }
@@ -189,7 +196,7 @@ export function reconcile({ ticket, commits, tracked, old, core }) {
   }
   const source = coreList.length > 0 ? 'core' : (oldList ?? []).length > 0 ? 'truthOf' : null;
   return {
-    coreList, oldList, source,
+    coreList, oldList, source, excluded,
     truth: source === 'core' ? coreList : source === 'truthOf' ? oldList : [],
     differing: differing.sort((a, b) => byCodePoint(a.path, b.path) || byCodePoint(a.in, b.in)),
   };
@@ -241,8 +248,10 @@ export function rescoreReport({ source, truthRef, cap, samples, rows }) {
   out.push('No model was run. The replies were paid for in their own rounds; this report reads them back, runs `accord scout check`\'s rules and the candidate builder over them at each sample\'s base commit, and reads the true file lists from git. Nothing was dispatched.', '');
 
   out.push('## Ground truth per sample', '');
-  out.push(`The report's truth is core's rule (R9): the files modified or deleted by the first-parent commits of \`${truthRef.ref}\` (at \`${String(truthRef.sha).slice(0, 12)}\`) that touch \`accord/tickets/<id>/\`, kept where the sample's base tree holds them, the ticket's own file and folder left out. truthOf's list (\`scripts/benchmark.mjs\`: each \`t/<id>\` merge, merge base to branch tip, kept where the base holds them) is shown beside it. Every path that differs is named below with its reason.`, '');
+  out.push(`The report's truth is core's rule (R9): the files modified or deleted by the first-parent commits of \`${truthRef.ref}\` (at \`${String(truthRef.sha).slice(0, 12)}\`) that touch \`accord/tickets/<id>/\` and add a file there (the ticket's own pull requests), kept where the sample's base tree holds them, the ticket's own file and folder left out. truthOf's list (\`scripts/benchmark.mjs\`: each \`t/<id>\` merge, merge base to branch tip, kept where the base holds them) is shown beside it. Every path that differs is named below with its reason.`, '');
   out.push(...table(['sample', 'base', "core's rule", 'truthOf', 'scored against'], samples.map((s) => [labelOf(s), code(s.base.slice(0, 12)), s.recon.coreList.length, s.recon.oldList === null ? 'none' : s.recon.oldList.length, s.recon.source === 'core' ? "core's rule" : s.recon.source === 'truthOf' ? "truthOf (core's rule found none)" : 'not scored'])), '');
+  const excludedRows = samples.flatMap((s) => s.recon.excluded.map((c) => [labelOf(s), code(c.sha.slice(0, 7)), c.subject, c.files]));
+  if (excludedRows.length) out.push("Commits that touch a ticket's folder without adding a file to it are not the ticket's own work (they edit its records, as a repository-wide edit of every ticket does) and are left out of core's list:", '', ...table(['sample', 'commit', 'subject', 'files it changed'], excludedRows), '');
   const differing = samples.flatMap((s) => s.recon.differing.map((d) => [labelOf(s), code(d.path), d.in, d.reason]));
   if (differing.length) out.push('Paths that differ:', '', ...table(['sample', 'path', 'only in', 'reason'], differing), '');
   else out.push('No path differs between the two finders.', '');
@@ -292,6 +301,10 @@ export function rescoreReport({ source, truthRef, cap, samples, rows }) {
     out.push(`${plural(r3Rows.length, 'reply', 'replies')} of round r3 were produced after Phase 8's path expansion, so they show A's candidate gain with B already in.`, '');
     out.push(...table(REPLY_HEAD, r3Rows.map(replyRow)), '');
     out.push(`Of those ${r3Rows.length}: ${r3Rows.filter((r) => r.passWithB).length} pass now, ${r3Rows.filter((r) => r.passWithoutB).length} would pass without B, ${sum(r3Rows, (r) => r.removedByB)} failure lines are removed by B; \`## Files\` recall is ${fmt(mean(r3Rows.map((r) => r.recall)))} now and ${fmt(mean(r3Rows.map((r) => r.recallUpperA)))} with the candidate list shown (${sum(r3Rows, (r) => r.shownByA)} of ${sum(r3Rows, (r) => r.missed.length)} missed files).`, '');
+    // the round stored `accord scout check` for each of its replies, run on its replay: the re-score at the sample's base (with the replay's apply and remove lists) is checked against it
+    const stored = r3Rows.filter((r) => r.stored === 0 || r.stored === 1);
+    const apart = stored.filter((r) => (r.stored === 1) !== r.passWithB);
+    out.push(`Check of the re-score: the round stored \`accord scout check\` for ${stored.length} of these replies, run on its replay; this re-score agrees with it for ${stored.length - apart.length} of them${apart.length ? ' and differs for ' + apart.map((r) => code(r.tag)).join(', ') : ''}.`, '');
   }
 
   out.push('## Limits', '');
@@ -299,6 +312,8 @@ export function rescoreReport({ source, truthRef, cap, samples, rows }) {
   out.push(`- The candidate list is computed at the sample's base from the tracked files there, capped at ${cap} (\`CANDIDATE_CAP\`) and uncapped; the saved replies hold no \`## Wiring\` section, because they predate it.`);
   out.push('- "passes without B" counts a reply that passes with no failure line removed by expansion; every other failure is the same with or without B.');
   out.push('- The true file list is a signal, not exact truth: it is the existing files the ticket\'s commits changed (D-10), and a file the ticket created never counts against a scout.');
+  out.push('- A commit that touches a ticket\'s folder without adding a file there is left out of the true file list, so a follow-up pull request of the ticket that only edits files already in its folder is left out too.');
+  out.push('- Round r3 replies are scored on the sample\'s base tree with the replay\'s own changes (the sample\'s `apply` files and the claim commit\'s pin of the config\'s `accord:` line and the ticket\'s `ruleset:` line, from `scripts/r3-replay.mjs`); the check of the re-score above compares the result with what the round stored.');
   out.push('- Recall is given in two scopes: `## Files` (D-10, the entries as the check expands them) and the whole reply (the definition round-r2-replica.md published).');
   out.push('- Not in this report: the code-graph columns (CG-05) and the scored done tickets of this repository.');
   return out.join('\n') + '\n';

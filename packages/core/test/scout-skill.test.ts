@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { renderSkill, skillTargets } from '../src/index.js';
+import { agentTargets, AGENT_DEFAULTS, loadConfig, renderSkill, skillTargets } from '../src/index.js';
 import type { AccordConfig, SkillFile, SkillKey } from '../src/index.js';
 
 const skillsDir = fileURLToPath(new URL('../skills/', import.meta.url));
@@ -175,5 +175,27 @@ describe('the scout reference saves the report and its attempts, and the design 
     const scoutRow = readme.split('\n').find((l) => l.startsWith('| `accord scout check <file>')) ?? '';
     expect(scoutRow, 'the scout check row ends with the next dispatch up the ladder').toContain('next dispatch up the ladder');
     expect(scoutRow, 'the scout check row says wiring candidates are answered under ## Wiring').toContain('`## Wiring`');
+  });
+});
+
+describe("this repository's scout starts at the shipped default (9-ac-2, D-02)", () => {
+  it('risk:regression accord/config.yml has no scout entry under models, keeps executor and planner, and records the Decision (9-ac-2, D-02)', () => {
+    const text = repoFile('accord/config.yml');
+    const { config, findings } = loadConfig('accord/config.yml', text);
+    expect(findings, 'the config parses clean').toEqual([]);
+    expect(config?.models, 'models keeps executor and planner').toMatchObject({ executor: expect.anything(), planner: expect.anything() });
+    expect(Object.keys(config?.models ?? {}), 'no scout key under models').not.toContain('scout');
+    expect(text, 'a comment records the Decision').toMatch(/# Phase 9 D-02 reverses ST-LN-47 D-02[^\n]*6 of 8/);
+    expect(text, 'the ST-LN-47 comment is gone').not.toContain('ST-LN-47 D-02: the scout moves to sonnet');
+  });
+
+  it('risk:regression the rendered .claude/agents/accord-scout.md names the default model and effort (9-ac-2, D-02)', () => {
+    const rendered = repoFile('.claude/agents/accord-scout.md');
+    expect(rendered).toContain('model: "' + AGENT_DEFAULTS.scout.model + '"');
+    expect(rendered).toContain('effort: "' + AGENT_DEFAULTS.scout.effort + '"');
+    expect(AGENT_DEFAULTS.scout, 'the shipped default is haiku, low').toEqual({ model: 'haiku', effort: 'low' });
+    const { config } = loadConfig('accord/config.yml', repoFile('accord/config.yml'));
+    const file = agentTargets(config as NonNullable<typeof config>).find((f) => f.path === '.claude/agents/accord-scout.md');
+    expect(file?.text, 'the render of this repository config is the tracked file').toBe(rendered);
   });
 });

@@ -2,6 +2,14 @@
 
 Each section lists what changes for tickets in flight and for repositories pinned to an older accord. A release pull request copies the `## Unreleased` section into its `release:` commit body and renames the section to the release version.
 
+## Unreleased
+
+- Scout review fixes (Phase 9, review WR-01 to WR-06): when the pending store of the scout ladder cannot be read or written (a stale `holds.lock`, a read-only git folder), a failing `accord scout check` now prints `attempts not kept: <reason>` first and ends with `ask the owner:` instead of a `retry 1/3` it could never count, so the ladder always ends; `shared/scout.md` and `onboard/scan.md` say that an `attempts not kept:` line makes that failure the owner's decision. The exit code is unchanged.
+- The pending store no longer hands attempts to a ticket that are not its own: an open ladder that holds an attempt of another ticket at the same report file is not continued by the next `--ticket` check, and `--save` (the `skipped:` save too) commits no attempt of another ticket, or of a ladder idle for more than 24 hours, as the ticket's run records.
+- A scout run record now names each failure kind once, so a reply with a long failure list (about 105 untracked `## Files` bullets or more) no longer makes a record over the 2 KiB the reader accepts, which the statistics dropped silently; records already committed read as before.
+- `accord dashboard --suggestions` reads the size of every record file from the tree and skips one over 2 KiB without reading it, as it skips a malformed one, so one oversized file under `accord/tickets/*/scout-runs/` no longer turns every suggestion off. A done ticket whose own commits changed no file the scout's tree held (an empty truth) is no longer counted as scored, so it neither fills the window of 5 nor holds a missed-kind suggestion down.
+- `/accord` step 3 now offers the commands the line before any `suggest:` lines names, since `accord dashboard --suggestions` prints its `suggest:` lines after the actions line.
+
 ## 0.28.0 — 2026-12-05
 
 Release 0.28.0 is a minor release. It carries Phase 9, scout quality and statistics: a retry ladder that the CLI counts, a wiring candidate list the scout must answer, one run record per scout attempt, scout suggestions on `/accord`, scout skill text that follows the printed line, and a scout truth that counts only a ticket's own commits. No rule moves to a new cut-off, so a ticket in flight gets the change at once; a repository pinned to 0.27.0 runs `accord upgrade` to take it. The measurement of an optional code graph was not run and stays in the backlog; this release makes no claim about it.

@@ -3,13 +3,15 @@
 // (gate.test-untraced-default, no cut-off), never an error. A case of a file the branch changes is the ticket's own and stays an error, and a
 // case whose class name is no file stays an error that says how to baseline it. Without host facts the answer is today's.
 import { normaliseKey } from '../load/snapshot.js';
-import { UNTRACED, untracedTests } from '../lint/tests.js';
+import { namedTestIds, UNTRACED, untracedTests } from '../lint/tests.js';
+import { markedIds, TESTS_BASELINE } from '../lint/baseline-blocks.js';
+import { parseBaseline } from '../load/work.js';
 import { reportLoaded, reportPath } from './done.js';
 import { laneTicket } from './work.js';
-import type { GateRule } from './rules.js';
+import type { GateDraft, GateRule } from './rules.js';
 import type { RepoSnapshot } from '../model/snapshot.js';
 
-const BASELINE_FILE = 'accord/tests-baseline.txt';
+const BASELINE_FILE = TESTS_BASELINE;
 
 export const UNMAPPED_HINT =
   "; its class name is no file of this repository, so the gate cannot tell whether it came with the default branch: if it did, add it to the baseline with accord tests baseline --from-default-branch --include-unmapped, which takes --yes only on the owner's yes (plan-baseline.md)";
@@ -22,6 +24,9 @@ export const UNTRACED_DEFAULT = (ids: readonly string[]): string => {
     ? `1 untraced test case came with the default branch: this branch does not change its test file, so it does not block Done (${shown}); ${tail}`
     : `${ids.length} untraced test cases came with the default branch: this branch does not change their test files, so they do not block Done (${shown}); ${tail}`;
 };
+
+export const BASELINED_OWN = (id: string, file: string): string =>
+  `test "${id}" is under a "# from the default branch" line this branch added to ${BASELINE_FILE}, but this branch changes its test file ${file}, so it is the ticket's own case: remove its line and trace it with @test: or risk:`;
 
 export const FACTS_UNREAD = (error: string): string =>
   `git could not read what gate.test-untraced needs from this branch (its uncommitted paths and ${BASELINE_FILE} at the merge base with the default branch): ${error}; fix that and run accord gate done again`;
@@ -85,10 +90,28 @@ export const testUntracedAtDone: GateRule['check'] = (snapshot, id) => {
   const { own, unmapped } = splitUntraced(ids, new Set(snapshot.tree), facts.touched);
   const ownSet = new Set(own);
   const unmappedSet = new Set(unmapped);
-  return ids
+  const cases = ids
     .filter((t) => ownSet.has(t) || unmappedSet.has(t))
     .map((t) => ({ file, reason: UNTRACED(t) + (unmappedSet.has(t) ? UNMAPPED_HINT : '') }));
+  return [...cases, ...ownBaselined(snapshot, facts)];
 };
+
+/**
+ * #466 R19, flexible only: a case listed under a marker line this branch added, that is in the report, that no `@test:` names and that carries no `risk:`, and
+ * whose test file the branch changes, is the ticket's own case: the marked line may not exempt it. Lines at the merge base, and lines under no marker, are not looked at.
+ */
+function ownBaselined(snapshot: RepoSnapshot, facts: Extract<Facts, { touched: ReadonlySet<string> }>): GateDraft[] {
+  if (snapshot.config?.tests?.baseline === 'strict' || facts.baselineNow === null) return [];
+  const atBase = new Set(parseBaseline(facts.baselineAtBase ?? ''));
+  const named = namedTestIds(snapshot);
+  const out: GateDraft[] = [];
+  for (const id of markedIds(facts.baselineNow)) {
+    const file = caseFile(id);
+    if (atBase.has(id) || snapshot.tests === undefined || !Object.hasOwn(snapshot.tests, id) || named.has(id) || id.includes('risk:')) continue;
+    if (file !== undefined && facts.touched.has(file)) out.push({ file: BASELINE_FILE, reason: BASELINED_OWN(id, file) });
+  }
+  return out;
+}
 
 /** #466 OQ-1, R3: one warning per run for the untraced cases of files the branch does not change. */
 export const testUntracedDefault: GateRule['check'] = (snapshot, id) => {

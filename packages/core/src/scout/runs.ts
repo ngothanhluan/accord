@@ -1,5 +1,7 @@
 // Phase 9 D-08 and Ruling R7: the record of one scout attempt, committed under `accord/tickets/<id>/scout-runs/` with the ticket's own PR. Pure: the CLI holds the sha256 and writes the files; this file names a record,
 // writes its one canonical line and reads one back. The record is a format team repositories keep, so it carries a version from the start; the field holding the model is `asked`, never a top-level `model`.
+import { LEGACY_ID } from '../lint/ids.js';
+import { SCOUT_FAILURE_KINDS } from './check.js';
 import type { AttemptKind, Rung } from './ladder.js';
 
 /** The version a record file carries in `v`; a reader skips a record of any other version. */
@@ -38,13 +40,57 @@ export function scoutRunText(r: ScoutRunRecord): string {
   );
 }
 
-/** A record read back from `text`, or undefined when it does not read as a version 1 record. */
+/** T-09-08: the most bytes a record may hold; a longer text is skipped before it is parsed. */
+const MAX_BYTES = 2048;
+const ATTEMPT_KINDS: readonly string[] = ['first', 'repair', 'candidates'];
+const EFFORTS: readonly string[] = ['low', 'medium', 'high', 'xhigh', 'max'];
+// The model pattern of the config schema (packages/core/schemas/config.schema.json, `models`), so a record never holds a model the config could not name.
+const MODEL = /^(haiku|sonnet|opus|inherit|claude-[a-z0-9-]+)$/;
+// eslint-disable-next-line no-control-regex -- the point: a C0 control character (ESC included) or DEL in any string
+const CONTROL = /[\u0000-\u001f\u007f]/;
+
+const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
+const isCount = (x: unknown, min: number): x is number => typeof x === 'number' && Number.isSafeInteger(x) && x >= min;
+
+/** True when a string anywhere in the parsed value holds a control character; an unknown key's value is checked too. */
+function hasControl(x: unknown): boolean {
+  if (typeof x === 'string') return CONTROL.test(x);
+  if (Array.isArray(x)) return x.some(hasControl);
+  if (isRecord(x)) return Object.entries(x).some(([k, v]) => CONTROL.test(k) || hasControl(v));
+  return false;
+}
+
+/**
+ * A record read back from `text`, or undefined when it is not a well-formed version 1 record. Bounds (T-09-08): at most `MAX_BYTES` bytes, one non-empty line, `v` equal to `SCOUT_RUN_VERSION`, every field present
+ * and of its type, a ticket that is a safe id, a whole attempt of at least 1, a kind of `AttemptKind`, failure kinds of `SCOUT_FAILURE_KINDS`, a model matching the config schema's pattern, an effort of the schema's enum,
+ * whole non-negative candidate counts, and no control character in any string. The result is a fresh object of the known fields only (a key a later version adds is dropped), so nothing read from a committed record
+ * carries a string the CLI did not write.
+ */
 export function parseScoutRun(text: string): ScoutRunRecord | undefined {
+  if (new TextEncoder().encode(text).length > MAX_BYTES) return undefined;
+  const lines = text.split(/\r?\n/).filter((l) => l.trim() !== '');
+  if (lines.length !== 1) return undefined;
+  let raw: unknown;
   try {
-    const raw = JSON.parse(text) as Partial<ScoutRunRecord> | null;
-    if (raw === null || typeof raw !== 'object' || raw.v !== SCOUT_RUN_VERSION) return undefined;
-    return raw as ScoutRunRecord;
+    raw = JSON.parse(lines[0] as string);
   } catch {
     return undefined;
   }
+  if (!isRecord(raw) || raw.v !== SCOUT_RUN_VERSION || hasControl(raw)) return undefined;
+  const { ticket, attempt, kind, asked, pass, kinds, candidates } = raw;
+  if (typeof ticket !== 'string' || !LEGACY_ID.test(ticket) || !isCount(attempt, 1)) return undefined;
+  if (typeof kind !== 'string' || !ATTEMPT_KINDS.includes(kind) || typeof pass !== 'boolean') return undefined;
+  if (!isRecord(asked) || typeof asked.model !== 'string' || !MODEL.test(asked.model) || typeof asked.effort !== 'string' || !EFFORTS.includes(asked.effort)) return undefined;
+  if (!Array.isArray(kinds) || !kinds.every((k) => typeof k === 'string' && (SCOUT_FAILURE_KINDS as readonly string[]).includes(k))) return undefined;
+  if (!isRecord(candidates) || !isCount(candidates.listed, 0) || !isCount(candidates.confirmed, 0) || !isCount(candidates.rejected, 0)) return undefined;
+  return {
+    v: SCOUT_RUN_VERSION,
+    ticket,
+    attempt,
+    kind: kind as AttemptKind,
+    asked: { model: asked.model, effort: asked.effort as Rung['effort'] },
+    pass,
+    kinds: [...(kinds as string[])],
+    candidates: { listed: candidates.listed, confirmed: candidates.confirmed, rejected: candidates.rejected },
+  };
 }

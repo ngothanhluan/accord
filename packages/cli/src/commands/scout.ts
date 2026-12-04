@@ -54,6 +54,10 @@ export function ladderLine(step: LadderStep, unanswered = 0): string | undefined
       `and moves each touched one into ## Files; ## Wiring has its own budget of at most ${CANDIDATE_CAP} lines, one per candidate, and does not count toward the 30-line cap of the rest of the reply; this dispatch is not a repair\n`
     );
   }
+  if (step.kind === 'ask' && step.repairs === 0) {
+    // review WR-01: the store could not be kept, so no repair was counted and none is offered
+    return 'ask the owner: the attempts could not be counted, so no repair is offered; show the owner what the check printed and ask whether to accept the report as it is (a line "skipped: <reason>" in it, quoting the owner\'s words)\n';
+  }
   if (step.kind === 'ask') {
     return `ask the owner: ${step.repairs} ${step.repairs === 1 ? 'repair' : 'repairs'} did not pass the check; show the owner what it printed and ask whether to accept the report as it is (a line "skipped: <reason>" in it, quoting the owner's words)\n`;
   }
@@ -209,7 +213,7 @@ function saveReport(ctx: CommandContext, id: string, bytes: Buffer, target: stri
   if (lstatSync(abs, { throwIfNoEntry: false }) !== undefined) return refuseExists();
   let pending: Pending = { attempts: [] };
   try {
-    pending = pendingLadder(ctx.root, reportAbs);
+    pending = pendingLadder(ctx.root, reportAbs, id);
   } catch (e) {
     // R2: a store that cannot be read never fails the save; the report is saved without records and the line says so
     say('attempts not kept: ' + ((e instanceof Error ? e.message : String(e)).split('\n')[0] ?? '').replace(/\\/g, '/'));
@@ -334,7 +338,7 @@ export function scoutCheckCommand(ctx: CommandContext, file: string, cwd: string
       let askLine = false;
       if (report.files !== undefined) {
         try {
-          askLine = pendingLadder(ctx.root, abs).last?.kind === 'ask';
+          askLine = pendingLadder(ctx.root, abs, ticket).last?.kind === 'ask';
         } catch {
           askLine = false; // an unreadable store proves no ask line
         }
@@ -354,15 +358,16 @@ export function scoutCheckCommand(ctx: CommandContext, file: string, cwd: string
   try {
     step = recordAttempt(ctx.root, { abs, bytes, outcome, start, ...(ticket === undefined ? {} : { ticket }), kinds: result.kinds, ...(judged === undefined ? {} : { candidates: judged }) });
   } catch (e) {
-    // R2: with no readable or writable store the step is computed from no history, one line says so, and the exit code is the verdict's
-    step = nextStep({ start, history: ['first'], outcome });
+    // R2, review WR-01: with no readable or writable store the CLI cannot count, so a failing check ends the ladder at once with the ask line (a counted-looking retry would never reach 3); one line before it says why, and the exit code is the verdict's
+    step = failed ? { kind: 'ask', repairs: 0 } : nextStep({ start, history: ['first'], outcome });
     notKept = ((e instanceof Error ? e.message : String(e)).split('\n')[0] ?? '').replace(/\\/g, '/');
   }
+  // the reason comes first, so the dispatch or ask line stays the last line the check printed
+  if (notKept !== undefined) ctx.stdout.write('attempts not kept: ' + notKept + '\n');
   if (failed) {
     const line = ladderLine(step, result.candidates?.unanswered ?? 0);
     if (line !== undefined) ctx.stdout.write(line);
   }
-  if (notKept !== undefined) ctx.stdout.write('attempts not kept: ' + notKept + '\n');
   if (refusedSkip) ctx.stdout.write('not saved: the report holds skipped: and has a ## Files section, but its check did not print the ask line; nothing was written\n');
   if (failed) return 1;
   return o.save === true ? saveReport(ctx, ticket as string, bytes, target, abs) : 0;

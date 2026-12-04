@@ -142,10 +142,14 @@ function prune(folder: string, keep: string, now: number): void {
   }
 }
 
+/** True when `ticket` is named and some attempt names a different ticket; an attempt that names none (a lane scout's) is nobody's. */
+const foreign = (attempts: readonly StoredAttempt[], ticket: string | undefined): boolean =>
+  ticket !== undefined && attempts.some((a) => typeof a?.ticket === 'string' && a.ticket !== ticket);
+
 /**
  * Records one attempt of the report file `input.abs` and returns the step the check prints next. Rules (R2, R3):
  * - the same bytes with the same outcome as the last attempt are the same reply: the stored step comes back and nothing is added;
- * - a ladder that is closed (its last step is a pass or the ask line) or idle for more than `LADDER_IDLE_MS` starts afresh with this reply, as does a closed ladder's next reply of other bytes or outcome;
+ * - a ladder that is closed (its last step is a pass or the ask line), idle for more than `LADDER_IDLE_MS` or holding an attempt of another ticket starts afresh with this reply, as does a closed ladder's next reply of other bytes or outcome;
  * - otherwise the attempt is the first of a ladder when the store holds none, else a repair; its `asked` rung is the dispatch the previous check printed (the start rung for the first attempt).
  * Core's `nextStep` decides the step from the kinds of the attempts so far; the step is stored as `last`. Entries older than `PENDING_KEEP_MS` are pruned on every write.
  */
@@ -161,6 +165,8 @@ export function recordAttempt(root: string, input: AttemptInput): LadderStep {
     const now = Date.now();
     let entry = readEntry(file);
     if (entry !== undefined && now - timeOf(entry) > LADDER_IDLE_MS) entry = undefined;
+    // review WR-02: a ladder that holds another ticket's attempt is not this ticket's (undefined to defined stays allowed: the lane scout joins the ticket created from it)
+    if (entry !== undefined && foreign(entry.attempts, input.ticket)) entry = undefined;
     const lastAttempt = entry?.attempts[entry.attempts.length - 1];
     if (entry?.last !== undefined && lastAttempt !== undefined && lastAttempt.sha === sha && outcomeOf(lastAttempt) === input.outcome) return entry.last;
     const closed = entry?.last !== undefined && (entry.last.kind === 'pass' || entry.last.kind === 'ask');
@@ -176,7 +182,7 @@ export function recordAttempt(root: string, input: AttemptInput): LadderStep {
       asked: previous !== undefined && previous.kind === 'retry' ? previous.rung : input.start,
       pass,
       outcome: input.outcome,
-      kinds: [...input.kinds],
+      kinds: [...new Set(input.kinds)], // WR-03: a kind once, however many failures it had
       candidates: input.candidates ?? { listed: 0, confirmed: 0, rejected: 0 },
       ...(input.ticket === undefined ? {} : { ticket: input.ticket }),
       at: new Date(now).toISOString(),
@@ -221,13 +227,14 @@ function wellFormed(a: StoredAttempt): boolean {
 
 /**
  * Phase 9 D-08: the attempts waiting for the report file `abs` and the step the last check printed, read under the same lock as `recordAttempt`; no entry reads as no attempts. An attempt that is not well formed is left out.
- * Idleness does not matter here: an entry is flushed whatever its age (it is deleted only after `PENDING_KEEP_MS`).
+ * Review WR-02: the same two rules `recordAttempt` applies decide whether the entry is still a live ladder: one idle for more than `LADDER_IDLE_MS`, or holding an attempt of a ticket other than `ticket`, reads as no attempts
+ * (`ticket` undefined compares nothing).
  */
-export function pendingLadder(root: string, abs: string): Pending {
+export function pendingLadder(root: string, abs: string, ticket?: string): Pending {
   const key = reportKey(abs);
   return withLock(root, (dir) => {
     const entry = readEntry(`${dir}/scout-runs/${key}.json`);
-    if (entry === undefined) return { attempts: [] };
+    if (entry === undefined || Date.now() - timeOf(entry) > LADDER_IDLE_MS || foreign(entry.attempts, ticket)) return { attempts: [] };
     return { attempts: entry.attempts.filter(wellFormed), ...(entry.last === undefined ? {} : { last: entry.last }) };
   });
 }

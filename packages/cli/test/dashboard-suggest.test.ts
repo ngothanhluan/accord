@@ -30,6 +30,10 @@ interface Attempt {
 interface Plan {
   scoutListsTest: boolean;
   attempts?: Attempt[];
+  /** Review WR-04: also commit one record file of this many bytes (never valid JSON). */
+  bulky?: number;
+  /** Review WR-06: the ticket's diff only creates a file, so its truth is empty. */
+  createdOnly?: boolean;
 }
 
 /**
@@ -68,9 +72,10 @@ function build(plans: Plan[]): string {
         candidates: NONE,
       });
     });
+    if (plan.bulky !== undefined) records[`accord/tickets/${id}/scout-runs/099-bbbbbbbb.json`] = 'x'.repeat(plan.bulky);
     writeFiles(repo, { [`accord/tickets/${id}/scout.md`]: `## Files\n- \`src/${n}.ts\`\n${plan.scoutListsTest ? `- \`test/${n}.test.ts\`\n` : ''}\n## Facts\n- the export sits at src/${n}.ts:1\n`, ...records });
     commitMsg(repo, `scout: ${id}`, when);
-    const files: Files = { [`src/${n}.ts`]: 'export const v = 2;\n', [`test/${n}.test.ts`]: 'two\n' };
+    const files: Files = plan.createdOnly === true ? { [`src/created${n}.ts`]: 'export const v = 2;\n' } : { [`src/${n}.ts`]: 'export const v = 2;\n', [`test/${n}.test.ts`]: 'two\n' };
     done(files, id);
     writeFiles(repo, files);
     commitMsg(repo, `work: ${id}`, when);
@@ -94,9 +99,29 @@ it("risk:complex-branching five done tickets, four of which missed their test, m
   // the dashboard text is as it is without the flag, then exactly one suggestion line
   expect(res.out.startsWith(plain.out)).toBe(true);
   expect(res.out.slice(plain.out.length)).toBe(MISSED_TEST + '\n');
+  // WR-05: the line before the suggest: lines is the actions line that step 3 of the /accord skill reads
+  const shown = res.out.trimEnd().split('\n');
+  const beforeSuggestions = shown.slice(0, shown.findIndex((l) => l.startsWith('suggest:')));
+  expect(beforeSuggestions[beforeSuggestions.length - 1]).toBe(plain.out.trimEnd().split('\n').pop());
   // no file, no ticket, no commit
   expect(gitRun(repo, 'status', '--porcelain').trim()).toBe('');
   expect(gitRun(repo, 'rev-parse', 'HEAD').trim()).toBe(before);
+});
+
+it('risk:resource one committed record file of 65 MiB is skipped like a malformed one, and the suggestion over the other tickets still prints (9-ac-7, T-09-08, WR-04)', async () => {
+  const repo = build([{ scoutListsTest: false, bulky: 65 * 1024 * 1024 }, { scoutListsTest: false }, { scoutListsTest: false }, { scoutListsTest: false }, { scoutListsTest: true }]);
+  const plain = await run(['dashboard', '--no-fetch'], repo);
+  const res = await run(['dashboard', '--suggestions', '--no-fetch'], repo);
+  expect(res.code, res.out + res.err).toBe(0);
+  expect(res.out.slice(plain.out.length)).toBe(MISSED_TEST + '\n');
+}, 120_000);
+
+it('risk:calculation a done ticket whose diff only created files has an empty truth, is not scored and does not make a fifth: four missed-test tickets and that one print no suggestion (9-ac-7, D-11, D-13, WR-06)', async () => {
+  const repo = build([{ scoutListsTest: false }, { scoutListsTest: false }, { scoutListsTest: false }, { scoutListsTest: false }, { scoutListsTest: true, createdOnly: true }]);
+  const plain = await run(['dashboard', '--no-fetch'], repo);
+  const res = await run(['dashboard', '--suggestions', '--no-fetch'], repo);
+  expect(res.code, res.out + res.err).toBe(0);
+  expect(res.out).toBe(plain.out);
 });
 
 /** The git argument lists the CLI started while `fn` ran. */
@@ -163,6 +188,7 @@ it('risk:regression only the /accord dashboard step runs `accord dashboard --sug
   expect(step).toContain('`accord dashboard --suggestions`');
   expect(step).toContain('When it exits 2, show its message and stop.');
   expect(step).toContain("A `suggest:` line becomes a ticket only on the owner's yes, through `/accord queue`.");
+  expect(skill.split('\n')).toContain('3. Offer the commands the last line before any `suggest:` lines names.'); // WR-05: the suggest: lines come after the actions line
   expect(skill.match(/accord dashboard --suggestions/g)).toHaveLength(1);
   expect(text('packages/core/skills/shared/finish.md')).not.toContain('--suggestions');
   expect(text('packages/core/skills/accord/upgrade.md')).not.toContain('--suggestions');

@@ -15,7 +15,7 @@ First run the session check in `./worktree.md` before the dashboard. `./route.md
 
 1. Run `accord worktree clean`, then `accord dashboard --suggestions`. It reads you from `git config user.email` and prints every section ranked, one count line, and the actions that apply. When it exits 2, show its message and stop. A `suggest:` line becomes a ticket only on the owner's yes, through `/accord queue`.
 2. Show both outputs verbatim in a code block. Never reorder, cut, merge, or add to it, and never build a section from `accord status --json`.
-3. Offer the commands its last line names.
+3. Offer the commands the last line before any `suggest:` lines names.
 
 Done when the owner has seen both outputs and the commands offered.
 

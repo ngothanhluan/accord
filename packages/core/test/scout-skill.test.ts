@@ -52,6 +52,7 @@ describe('the scout reference dispatches what the check printed (9-ac-9, D-04)',
       expect(step, from + ' gives the same input file').toContain('the same input file the first dispatch had');
       expect(step, from + ' names no fixed number of repairs').not.toMatch(/\bonce\b/);
       expect(step, from + ' counts no second failure').not.toContain('exits 1 again');
+      expect(step, from + ' says what an attempts not kept line means (WR-01)').toContain('an `attempts not kept:` line before it means the count is lost');
     }
     expect(new Set(steps.map((s) => s.step)).size, 'step 2 is byte-identical across the four runtimes and the source').toBe(1);
   });
@@ -61,6 +62,7 @@ describe('the scout reference dispatches what the check printed (9-ac-9, D-04)',
     for (const { from, step } of steps) {
       expect(step, from + ' dispatches what the check printed').toContain('dispatch exactly what');
       expect(step, from + ' stops at the ask line').toContain('ask the owner:');
+      expect(step, from + ' says what an attempts not kept line means (WR-01)').toContain('an `attempts not kept:` line before it means the count is lost');
       expect(step, from + ' puts the corrected reply in the same file').toContain('in the same file');
       expect(step, from + ' keeps the checked-facts rule').toContain('Use only the facts whose `path:line` the check passed');
       expect(step, from + ' names no fixed number of repairs').not.toMatch(/\bonce\b/);

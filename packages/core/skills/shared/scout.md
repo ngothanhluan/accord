@@ -20,7 +20,8 @@ ticket, so no agent after it searches again.
    dispatch had, asking for the same reply corrected in the same form; a `candidates:` line also asks for the `## Wiring`
    answers it describes. Put the corrected reply in place of the old one in the file you checked, keep its `## New files`,
    and run the check again with the `--ticket <id>` of step 1, when it gave one. You count nothing: the CLI does. When the
-   last line starts `ask the owner:`, show the owner what the check printed and ask whether to accept the report as it is.
+   last line starts `ask the owner:`, show the owner what the check printed and ask whether to accept the report as it is;
+   an `attempts not kept:` line before it means the count is lost, so that failure is the owner's decision too.
 3. **Skipped.** Write a line `skipped: <reason>` into `scout.md` only when no scout ran, or when the owner
    accepts a failing report, the reason then quoting the owner's words (a run with no owner quotes its standing
    instruction). The report and its `## New files` stay below that line, and a report with that line is saved with

@@ -24,7 +24,10 @@ export function scoutRunName(attempt: number, sha: string): string {
   return String(attempt).padStart(3, '0') + '-' + sha.slice(0, 8) + '.json';
 }
 
-/** The canonical text of a record: one JSON line, keys in the fixed order, ending in a newline. */
+/**
+ * The canonical text of a record: one JSON line, keys in the fixed order, ending in a newline. Review WR-03: each failure kind is written once, in the order first seen (a check with 500 failures names the same 14 kinds at most),
+ * so a record never passes the reader's 2 KiB cap; the reader still takes a version 1 record that repeats a kind.
+ */
 export function scoutRunText(r: ScoutRunRecord): string {
   return (
     JSON.stringify({
@@ -34,14 +37,14 @@ export function scoutRunText(r: ScoutRunRecord): string {
       kind: r.kind,
       asked: { model: r.asked.model, effort: r.asked.effort },
       pass: r.pass,
-      kinds: r.kinds,
+      kinds: [...new Set(r.kinds)],
       candidates: { listed: r.candidates.listed, confirmed: r.candidates.confirmed, rejected: r.candidates.rejected },
     }) + '\n'
   );
 }
 
 /** T-09-08: the most bytes a record may hold; a longer text is skipped before it is parsed. */
-const MAX_BYTES = 2048;
+export const SCOUT_RUN_MAX_BYTES = 2048;
 const ATTEMPT_KINDS: readonly string[] = ['first', 'repair', 'candidates'];
 const EFFORTS: readonly string[] = ['low', 'medium', 'high', 'xhigh', 'max'];
 // The model pattern of the config schema (packages/core/schemas/config.schema.json, `models`), so a record never holds a model the config could not name.
@@ -61,13 +64,13 @@ function hasControl(x: unknown): boolean {
 }
 
 /**
- * A record read back from `text`, or undefined when it is not a well-formed version 1 record. Bounds (T-09-08): at most `MAX_BYTES` bytes, one non-empty line, `v` equal to `SCOUT_RUN_VERSION`, every field present
+ * A record read back from `text`, or undefined when it is not a well-formed version 1 record. Bounds (T-09-08): at most `SCOUT_RUN_MAX_BYTES` bytes, one non-empty line, `v` equal to `SCOUT_RUN_VERSION`, every field present
  * and of its type, a ticket that is a safe id, a whole attempt of at least 1, a kind of `AttemptKind`, failure kinds of `SCOUT_FAILURE_KINDS`, a model matching the config schema's pattern, an effort of the schema's enum,
  * whole non-negative candidate counts, and no control character in any string. The result is a fresh object of the known fields only (a key a later version adds is dropped), so nothing read from a committed record
  * carries a string the CLI did not write.
  */
 export function parseScoutRun(text: string): ScoutRunRecord | undefined {
-  if (new TextEncoder().encode(text).length > MAX_BYTES) return undefined;
+  if (new TextEncoder().encode(text).length > SCOUT_RUN_MAX_BYTES) return undefined;
   const lines = text.split(/\r?\n/).filter((l) => l.trim() !== '');
   if (lines.length !== 1) return undefined;
   let raw: unknown;

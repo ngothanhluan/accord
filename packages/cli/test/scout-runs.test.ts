@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { parseScoutRun } from '@accord-dev/accord-core';
 import { afterEach, expect, it } from 'vitest';
 import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
 import { makeClone } from './helpers/worktree.js';
@@ -298,4 +299,85 @@ it('risk:security a junction or symbolic link at scout-runs is refused before an
   expect(readdirSync(elsewhere)).toEqual([]);
   expect(existsSync(join(b.repo, SCOUT))).toBe(false);
   expect(head(b.repo)).toBe(before);
+}, 180_000);
+
+// Review WR-02: the pending store is keyed by the report file alone, so each reader compares what it holds with the ticket and the clock before it uses an attempt.
+const OTHER = 'accord/tickets/T-2.md';
+/** A second ticket that exists on disk (not committed), so `--ticket T-2` is accepted while the checkout stays on T-1's branch. */
+const withOther = (repo: string): void => writeFiles(repo, { [OTHER]: laneTicket('T-2') });
+/** Moves every stored attempt `ms` into the past. */
+function ageStore(repo: string, ms: number): void {
+  const folder = join(repo, '.git', 'accord', 'scout-runs');
+  for (const name of readdirSync(folder).filter((n) => n.endsWith('.json'))) {
+    const file = join(folder, name);
+    const json = JSON.parse(readFileSync(file, 'utf8')) as { attempts: { at: string }[] };
+    json.attempts.forEach((a) => (a.at = new Date(Date.now() - ms).toISOString()));
+    writeFileSync(file, JSON.stringify(json) + '\n');
+  }
+}
+
+it('risk:data-loss a skipped: save does not commit attempts that sat idle for more than 24 hours as the ticket\'s records (WR-02, 9-ac-5, R2)', async () => {
+  const b = sandbox();
+  expect((await run(['scout', 'check', b.reply], b.repo)).code).toBe(1);
+  writeFileSync(b.reply, failing(2));
+  expect((await run(['scout', 'check', b.reply], b.repo)).code).toBe(1);
+  ageStore(b.repo, 10 * 24 * 3600 * 1000);
+  writeFileSync(b.reply, 'skipped: no scout ran\n');
+  const r = await run(['scout', 'check', b.reply, '--ticket', 'T-1', '--save'], b.repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(committed(b.repo)).toEqual([SCOUT]);
+  expect(existsSync(runsDir(b.repo))).toBe(false);
+}, 180_000);
+
+it('risk:data-loss a skipped: save does not commit another ticket\'s attempts at the same report file as this ticket\'s records (WR-02, 9-ac-5)', async () => {
+  const b = sandbox();
+  withOther(b.repo);
+  expect((await run(['scout', 'check', b.reply, '--ticket', 'T-2'], b.repo)).code).toBe(1);
+  writeFileSync(b.reply, failing(2));
+  expect((await run(['scout', 'check', b.reply, '--ticket', 'T-2'], b.repo)).code).toBe(1);
+  expect(stored(b.repo)).toHaveLength(1);
+  writeFileSync(b.reply, 'skipped: no scout ran\n');
+  const r = await run(['scout', 'check', b.reply, '--ticket', 'T-1', '--save'], b.repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(committed(b.repo)).toEqual([SCOUT]);
+  expect(existsSync(runsDir(b.repo))).toBe(false);
+}, 180_000);
+
+it('risk:data-loss another ticket\'s open ladder at the same report file is not continued: this ticket\'s first reply is retry 1/3 and holds only its own attempt (WR-02, 9-ac-1, R2)', async () => {
+  const b = sandbox();
+  withOther(b.repo);
+  const a = await run(['scout', 'check', b.reply, '--ticket', 'T-2'], b.repo);
+  expect(a.out).toContain('retry 1/3');
+  writeFileSync(b.reply, failing(2));
+  const r = await run(['scout', 'check', b.reply, '--ticket', 'T-1'], b.repo);
+  expect(r.code, r.out + r.err).toBe(1);
+  expect(r.out.trimEnd().split('\n').pop()).toBe('retry 1/3: dispatch accord-scout model=haiku effort=high');
+  const folder = join(b.repo, '.git', 'accord', 'scout-runs');
+  const json = JSON.parse(readFileSync(join(folder, stored(b.repo)[0]), 'utf8')) as { attempts: { n: number; ticket: string }[] };
+  expect(json.attempts.map((x) => [x.n, x.ticket])).toEqual([[1, 'T-1']]);
+}, 180_000);
+
+it('risk:regression a ladder started with no ticket joins the ticket named later, and the same ticket continues its own ladder (WR-02, R2, D-08)', async () => {
+  const b = sandbox();
+  expect((await run(['scout', 'check', b.reply], b.repo)).out).toContain('retry 1/3');
+  writeFileSync(b.reply, failing(2));
+  expect((await run(['scout', 'check', b.reply, '--ticket', 'T-1'], b.repo)).out).toContain('retry 2/3');
+  writeFileSync(b.reply, failing(3));
+  expect((await run(['scout', 'check', b.reply, '--ticket', 'T-1'], b.repo)).out).toContain('retry 3/3');
+}, 180_000);
+
+it('risk:data-loss a reply with 120 untracked bullets is committed as a record the reader accepts, with its failure kind once (WR-03, 9-ac-5, D-08)', async () => {
+  const b = sandbox();
+  writeFileSync(b.reply, '## Files\n' + Array.from({ length: 120 }, (_, i) => '- `src/ghost' + i + '.ts`\n').join(''));
+  const one = await run(['scout', 'check', b.reply], b.repo);
+  expect(one.code, one.out + one.err).toBe(1);
+  writeFileSync(b.reply, PASSING);
+  expect((await run(['scout', 'check', b.reply], b.repo)).code).toBe(0);
+  const r = await run(['scout', 'check', b.reply, '--ticket', 'T-1', '--save'], b.repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  const files = committed(b.repo).filter((f) => f.startsWith('accord/tickets/T-1/scout-runs/'));
+  expect(files).toHaveLength(2);
+  const first = parseScoutRun(readFileSync(join(b.repo, files[0]), 'utf8'));
+  expect(first, 'the reader accepts the record').toBeDefined();
+  expect(first?.kinds).toEqual(['files-untracked']);
 }, 180_000);

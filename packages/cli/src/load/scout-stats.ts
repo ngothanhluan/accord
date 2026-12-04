@@ -2,7 +2,7 @@
 // --suggestions` asks (T-09-15): the pane and the default dashboard never come here. One `ls-tree` of `accord/tickets/`, one blob batch for the record files and one `log --diff-filter=A` for their add times, then
 // `ticketScore` for the tickets with records that are done on the default ref, newest first, stopping once `SCOUT_SUGGEST_MIN` are scored.
 import { execFileSync } from 'node:child_process';
-import { parseScoutRun, SCOUT_SUGGEST_MIN } from '@accord-dev/accord-core';
+import { parseScoutRun, SCOUT_RUN_MAX_BYTES, SCOUT_SUGGEST_MIN } from '@accord-dev/accord-core';
 import type { ScoutRunRecord, ScoutTicketStats } from '@accord-dev/accord-core';
 import { catBatch } from './fs.js';
 import { ticketScore } from './scout-truth.js';
@@ -19,11 +19,20 @@ function git(root: string, args: readonly string[]): string {
 
 const RECORD_PATH = /^accord\/tickets\/([^/]+)\/scout-runs\/[^/]+\.json$/;
 
-/** The record files of `accord/tickets/` at `ref`, grouped by the folder's ticket id, in path order. */
+// `ls-tree -l` prints `<mode> blob <sha> <size>\t<path>`; the size is padded, and a commit (a submodule) has `-` and no match
+const TREE_LINE = /^\d+ blob [0-9a-f]+ +(\d+)\t([\s\S]*)$/;
+
+/**
+ * The record files of `accord/tickets/` at `ref`, grouped by the folder's ticket id, in path order. Review WR-04 (T-09-08): the size comes from the tree, so a blob over `SCOUT_RUN_MAX_BYTES` is left out here, as a malformed
+ * record is left out later, and is never read.
+ */
 function recordPaths(root: string, ref: string): Map<string, string[]> {
-  const listing = git(root, ['ls-tree', '-r', '-z', '--name-only', '--end-of-options', ref, '--', 'accord/tickets/']);
+  const listing = git(root, ['ls-tree', '-r', '-z', '-l', '--end-of-options', ref, '--', 'accord/tickets/']);
   const byTicket = new Map<string, string[]>();
-  for (const path of listing.split('\0')) {
+  for (const line of listing.split('\0')) {
+    const row = TREE_LINE.exec(line);
+    if (row === null || Number(row[1]) > SCOUT_RUN_MAX_BYTES) continue;
+    const path = row[2] as string;
     const m = RECORD_PATH.exec(path);
     if (m === null) continue;
     byTicket.set(m[1], [...(byTicket.get(m[1]) ?? []), path]);

@@ -64,11 +64,12 @@ export function ticketTruthAt(root: string, ref: string, id: string): TicketTrut
 
 /**
  * The score of a done ticket's saved scout report (read at `ref`) against its truth: `recall` over `## Files`, `recallReply` over the whole report, the missed paths with their kinds and the rows of other repositories left out.
- * `config` is the config text for `generated:` (the scout commit's own when not given) and `rendered` the paths `accord skills sync` writes. Undefined when the ticket has no commit on the ref or no saved `scout.md`.
+ * `config` is the config text for `generated:` (the scout commit's own when not given) and `rendered` the paths `accord skills sync` writes. Undefined when the ticket has no commit on the ref, no saved `scout.md` or an empty truth.
  */
 export function ticketScore(root: string, input: { ref: string; id: string; config?: string; rendered: readonly string[] }): (ScoutScore & { truth: string[] }) | undefined {
   const found = ticketTruthAt(root, input.ref, input.id);
-  if (found === undefined) return undefined;
+  // review WR-06: an empty truth measures nothing (the re-score never scores a reply against an empty list), so such a ticket is not scored and never fills the window of 5
+  if (found === undefined || found.truth.length === 0) return undefined;
   const report = gitFilesAt(root, input.ref, ['accord/tickets/' + input.id + '/scout.md'])['accord/tickets/' + input.id + '/scout.md'];
   if (report === undefined) return undefined;
   const config = input.config ?? gitFilesAt(root, found.scoutCommit, ['accord/config.yml'])['accord/config.yml'];

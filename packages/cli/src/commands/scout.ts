@@ -4,11 +4,12 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { DEFAULT_BRANCH_TEMPLATE, parseScoutReport, renderSubject, scoutCheck, scoutRepoNames } from '@accord-dev/accord-core';
-import type { ScoutFacts, ScoutResult } from '@accord-dev/accord-core';
+import { DEFAULT_BRANCH_TEMPLATE, parseScoutReport, renderSubject, scoutCheck, scoutRepoNames, scoutStart } from '@accord-dev/accord-core';
+import type { LadderStep, ScoutFacts, ScoutResult } from '@accord-dev/accord-core';
 import { assertNoLink } from '../guard.js';
 import { currentBranch, defaultRefOf, gitTracked, gitTreeAt, hasLocalChanges, lastCommitOf, readBlobs, ticketOfBranch, UsageError } from '../load/fs.js';
 import { resolveRepo, samePath } from '../load/repos.js';
+import { recordAttempt } from '../load/scout-runs.js';
 import type { CommandContext } from '../run.js';
 import { renderedFiles } from './branch-fact.js';
 import { gitNoPrompt, ID, listWorktrees } from './worktree.js';
@@ -28,6 +29,21 @@ export function scoutLines(result: ScoutResult): string {
   const n = result.failures.length;
   out += n === 0 ? 'scout check passed\n' : 'scout check failed: ' + n + (n === 1 ? ' failure' : ' failures') + '\n';
   return out;
+}
+
+/**
+ * Phase 9 D-03: the line a failing check ends with, the next dispatch of the ladder (`retry 1/3: dispatch accord-scout model=haiku effort=high`) or, after the last repair, the owner's decision.
+ * A start the dispatch cannot name (`inherit`, a `claude-*` id) is printed without a model, since a dispatch takes an alias only. A pass has no line.
+ */
+export function ladderLine(step: LadderStep): string | undefined {
+  if (step.kind === 'pass') return undefined;
+  if (step.kind === 'ask') {
+    return `ask the owner: ${step.repairs} ${step.repairs === 1 ? 'repair' : 'repairs'} did not pass the check; show the owner what it printed and ask whether to accept the report as it is (a line "skipped: <reason>" in it, quoting the owner's words)\n`;
+  }
+  const head = `retry ${step.n}/${step.of}: dispatch accord-scout`;
+  return step.named
+    ? `${head} model=${step.rung.model} effort=${step.rung.effort}\n`
+    : `${head} as configured, since its model cannot be named in a dispatch\n`;
 }
 
 /** The working tree's facts: the tracked list from `git ls-files -z` and the files on disk. */
@@ -236,7 +252,19 @@ export function scoutCheckCommand(ctx: CommandContext, file: string, cwd: string
   }
   const result = judge(ctx, workingFacts(ctx.root), bytes.toString('utf8'), repoPath(ctx.root, abs), ticket);
   ctx.stdout.write(scoutLines(result));
-  if (result.failures.length > 0) return 1;
+  // Phase 9 D-03: the attempt is counted from the CLI's own store, keyed by the report file; a failing check ends with the next dispatch. A store that cannot be kept never changes the verdict.
+  const failed = result.failures.length > 0;
+  let step: LadderStep | undefined;
+  try {
+    step = recordAttempt(ctx.root, { abs, bytes, outcome: failed ? 'fail' : 'pass', start: scoutStart(ctx.snapshot.config?.models), ...(ticket === undefined ? {} : { ticket }), kinds: [] });
+  } catch (e) {
+    ctx.stdout.write('attempts not kept: ' + firstLine(e).replace(/\\/g, '/') + '\n');
+  }
+  if (failed) {
+    const line = step === undefined ? undefined : ladderLine(step);
+    if (line !== undefined) ctx.stdout.write(line);
+    return 1;
+  }
   return o.save === true ? saveReport(ctx, ticket as string, bytes, target) : 0;
 }
 

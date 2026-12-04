@@ -8,7 +8,7 @@ const root = fileURLToPath(new URL('../../../', import.meta.url));
 
 type Arm = { model: string; effort: string; default?: boolean; when?: string };
 type Part = { agent: string; route: string; mode?: string; arms: Arm[]; size: number; sizeB?: number; sizeFalse?: number; judged: boolean; followup?: Record<string, string>; [k: string]: unknown };
-type Def = { parts: Record<string, Part>; runs: number; prices: Record<string, number>; pricesAt: string; modelJudge: Record<string, unknown>; estimate: Record<string, unknown>; [k: string]: unknown };
+type Def = { parts: Record<string, Part>; runs: number; prices: Record<string, number>; pricesAt: string; modelJudge: Record<string, unknown>; estimate: Record<string, unknown>; defaultsAt?: Record<string, { model: string; effort: string }>; [k: string]: unknown };
 type R3 = { R3_PARTS: string[]; checkR3: (def: unknown, defaults: unknown) => string[] };
 type Round = { ROLES: Record<string, string>; RETIRED: string[]; NAMED_AGENTS: string[]; checkRound: (name: string, def: unknown) => string[] };
 
@@ -71,7 +71,7 @@ it('risk:regression every default arm equals AGENT_DEFAULTS for the part route, 
   expect(def.parts.judge.agent).toBe('accord-judge');
   for (const name of NINE) {
     const p = def.parts[name];
-    const d = (AGENT_DEFAULTS as Record<string, { model: string; effort: string }>)[p.route];
+    const d = ({ ...AGENT_DEFAULTS, ...def.defaultsAt } as Record<string, { model: string; effort: string }>)[p.route];
     expect(d, name).toBeDefined();
     expect(key(p.arms.find((a) => a.default) as Arm), name).toBe(`${d.model} ${d.effort}`);
   }
@@ -105,7 +105,10 @@ it('risk:regression checkR3 refuses two default arms, a when naming no arm, a mo
 it('risk:regression checkR3 refuses a default that differs from AGENT_DEFAULTS for the route, naming the route and both values (10.1-ac-2, D-07)', async () => {
   const { checkR3 } = await r3Mod();
   const moved = { ...AGENT_DEFAULTS, 'reviewer.final': { model: 'sonnet', effort: 'high' }, judge: { model: 'haiku', effort: 'high' } };
-  const problems = checkR3(r3(), moved).join('\n');
+  // Without the round's own defaults (defaultsAt), every route is checked against AGENT_DEFAULTS.
+  const bare = r3();
+  delete bare.defaultsAt;
+  const problems = checkR3(bare, moved).join('\n');
   expect(problems).toMatch(/final-reviewer.*opus high.*AGENT_DEFAULTS\.reviewer\.final.*sonnet high/);
   expect(problems).toMatch(/judge.*sonnet high.*AGENT_DEFAULTS\.judge.*haiku high/);
 });
@@ -131,4 +134,13 @@ it('risk:regression the reviewer lists hold no edge-lens sample, the owner havin
   expect(listed('samples')).toEqual(reviewer.filter((s) => (s as { size?: string }).size === 'A').map((s) => s.n).sort((a, b) => a - b));
   expect(def.parts.reviewer.size).toBe(7);
   expect(def.parts.reviewer.sizeB).toBe(20);
+});
+
+it('risk:regression checkR3 reads the defaults the round measured against (defaultsAt) over AGENT_DEFAULTS, so a later accepted default does not void the round (10.1-22)', async () => {
+  const { checkR3 } = await r3Mod();
+  const def = r3();
+  const later = { ...AGENT_DEFAULTS, reviewer: { model: 'sonnet', effort: 'low' } };
+  expect(checkR3(def, later)).toEqual([]);
+  const wrong = { ...def, defaultsAt: { ...def.defaultsAt, reviewer: { model: 'haiku', effort: 'low' } } };
+  expect(checkR3(wrong, later)).toEqual(['part reviewer: default arm sonnet high differs from AGENT_DEFAULTS.reviewer haiku low']);
 });

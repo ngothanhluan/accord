@@ -27,11 +27,12 @@ function aboveDefault(arm, base) {
   return above && !(b === 0 && arm.model !== 'opus');
 }
 
-// The problems of the r3 entry; none when it can be estimated and planned. `defaults` is AGENT_DEFAULTS of packages/core/dist.
+// The problems of the r3 entry; none when it can be estimated and planned. `defaults` is AGENT_DEFAULTS of packages/core/dist;
+// the entry's `defaultsAt` (the defaults the round measured against) wins per route, so a default changed after the round does not void it.
 export function checkR3(def, defaults) {
   const out = new Set();
   def = isObj(def) ? def : {};
-  defaults = isObj(defaults) ? defaults : {};
+  defaults = { ...(isObj(defaults) ? defaults : {}), ...(isObj(def.defaultsAt) ? def.defaultsAt : {}) };
   const parts = isObj(def.parts) ? def.parts : {};
   const est = isObj(def.estimate) ? def.estimate : {};
   if (!Object.keys(parts).length) out.add('parts must name at least one part');

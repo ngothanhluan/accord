@@ -424,6 +424,17 @@
         }
       },
       "runs": 1,
+      "defaultsAtNote": "The defaults the round measured against (AGENT_DEFAULTS at 0.25.1). checkR3 reads these over AGENT_DEFAULTS, so the round stays valid after the owner's accepted picks changed the reviewer and final reviewer defaults in 0.25.2.",
+      "defaultsAt": {
+        "reviewer": {
+          "model": "sonnet",
+          "effort": "high"
+        },
+        "reviewer.final": {
+          "model": "opus",
+          "effort": "high"
+        }
+      },
       "modelJudge": {
         "agent": "accord-critic",
         "model": "opus",

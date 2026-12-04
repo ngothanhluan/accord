@@ -3,7 +3,7 @@ import { appendFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { cleanup, commitAll, commitMsg, copyRepo, gitRun, makeLaneRepo, run, writeFiles } from './helpers/repo.js';
-import { laneRHash, loadSnapshot } from '@accord-dev/accord-core';
+import { laneRHash, loadSnapshot, setFrontmatterKey, workOf } from '@accord-dev/accord-core';
 import { approve, building, CONFIG, done, LANE_BODY, laneTicket, P, PLAN } from '../../../test/helpers/lane.js';
 import type { Files } from '../../../test/helpers/lane.js';
 import { v2Review } from '../../../test/helpers/review-v2.js';
@@ -450,6 +450,35 @@ it('risk:regression show json adds now and tasks for a ticket at build and its t
         '  State: passing', '  Test: export#escapes-commas', '  Test result: passed', '  Ticked: no', '  Verification: none', '',
       ].join('\n'),
     );
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+// Issue #464 OD-1: a gated plan whose critique is closed and whose last commit has another subject keeps the stage at plan; the anchor names the one commit that ends it.
+it('risk:regression anchor names the plan-ready subject when plan.md was last committed under another subject (#464)', async () => {
+  const CRITIQUE_CLOSED = 'Round record: 1\n\n## Round 1 (whole)\n\nNo findings\n\nverdict: converged\n\n## Closed\n';
+  const repo = makeLaneRepo({ ...approved(), 'accord/tickets/T-1/plan-review.md': CRITIQUE_CLOSED });
+  try {
+    commitAll(repo, 'plan: T-1 ready');
+    expect((await run(['anchor', 'T-1'], repo)).out.split('\n').some((l) => l.startsWith('Stage: build'))).toBe(true);
+    const edited = PLAN.replace('Quote cells that contain a comma.', 'Quote every cell that contains a comma.');
+    const hash = workOf(loadSnapshot({ files: { 'accord/config.yml': CONFIG, [P('T-1')]: laneTicket('T-1'), 'accord/tickets/T-1/plan.md': edited }, tree: [] }), 'T-1')!.plan!.bodyHash!;
+    writeFiles(repo, { 'accord/tickets/T-1/plan.md': setFrontmatterKey(edited, 'plan_hash', hash) });
+    commitAll(repo, 'fix: reviewer note on task 2');
+    const subject = (await run(['subject', 'plan_ready', 'T-1'], repo)).out.trim();
+    expect(subject).toBe('plan: T-1 ready');
+    const lines = (await run(['anchor', 'T-1'], repo)).out.split('\n');
+    const at = lines.indexOf(
+      `Stage: plan, next: commit plan.md as "${subject}" (accord gate plan passed on it; a commit of other files only, or an empty commit, does not count)`,
+    );
+    expect(at).toBeGreaterThanOrEqual(0);
+    expect(lines[at + 1]).toBe('Stage file: plan.md');
+    const READY_WARNING = `the last commit that changed plan.md is not its plan-ready commit: accord gate plan passed on plan.md as it is, and the stage stays at plan until a commit that changes plan.md has the subject "${subject}"`;
+    expect(lines[at + 2]).toBe(READY_WARNING);
+    const j = JSON.parse((await run(['show', 'T-1', '--json'], repo)).out);
+    expect(j).toMatchObject({ stage: 'plan' });
+    expect(j.warnings).toEqual([{ kind: 'plan-changed', text: READY_WARNING }]);
   } finally {
     cleanup(repo);
   }

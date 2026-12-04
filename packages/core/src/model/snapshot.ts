@@ -147,10 +147,23 @@ export interface BranchChange {
   pkg?: { base?: string; head?: string }; // a file named package.json: its text at the merge base and at HEAD, each absent when the file is
 }
 
+/**
+ * #466: what gate.test-untraced reads beyond the branch diff: the host's git status paths (`uncommitted`), and the texts of accord/tests-baseline.txt at the merge base with the default
+ * branch and in the working tree, each null when the file is absent there; `error` when git could not read them.
+ */
+export type UntracedFacts = { uncommitted: string[]; baselineAtBase: string | null; baselineNow: string | null } | { error: string };
+
 /** ST-LN-62: the branch diff of one lane ticket, or why the host could not read it. */
 export type BranchFact =
   | { error: string }
-  | { base: string; changes: BranchChange[]; synced: string[]; baseConfig?: string; scope?: { commit: string; paths: string[] } };
+  | {
+      base: string;
+      changes: BranchChange[];
+      synced: string[];
+      baseConfig?: string;
+      scope?: { commit: string; paths: string[] };
+      untracedFacts?: UntracedFacts; // #466: absent means not read, and gate.test-untraced answers as before
+    };
 
 export interface Line {
   line: number; // 1-based Markdown line

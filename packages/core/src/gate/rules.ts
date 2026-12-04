@@ -125,7 +125,8 @@ import { reviewScope, reviewScopeSkipped } from '../round/scope.js';
 import { lensUnreviewed } from '../round/lens.js';
 import { securityUnreviewed } from '../round/security.js';
 import { slopUnresolved } from '../slop/gate.js';
-import { reviewMissing, reviewUnconverged, suiteNotPassed, tasksIncomplete, testUntracedAtDone } from './work.js';
+import { reviewMissing, reviewUnconverged, suiteNotPassed, tasksIncomplete } from './work.js';
+import { testUntracedAtDone, testUntracedDefault } from './untraced.js';
 import {
   evidenceUnresolved,
   noteMissing,
@@ -364,6 +365,8 @@ export const DONE_RULES: readonly GateRule[] = [
   SLOP_UNRESOLVED,
   SUITE_NOT_PASSED,
   { id: 'gate.test-untraced', level: 'error', profiles: ['build', 'maintain'], check: testUntracedAtDone },
+  // #466 OQ-1: the cases that came with the default branch are one warning, never an error.
+  { id: 'gate.test-untraced-default', level: 'warning', profiles: ['build', 'maintain'], check: testUntracedDefault },
   // GATE-05 (D-79): warnings, and never more. docs/design.md §4 makes the reviewer not a role, so the
   // two identities match on nearly every honest ticket; an error here would block every solo developer.
   { id: 'gate.author-match', level: 'warning', profiles: ['build', 'maintain'], check: authorMatch },

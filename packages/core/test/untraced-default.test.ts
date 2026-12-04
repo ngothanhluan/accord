@@ -137,8 +137,10 @@ describe('gate.test-untraced and gate.test-untraced-default (#466)', () => {
   it('risk:regression facts git could not read add one error and keep every case an error (#466)', () => {
     const fact: BranchFact = { base: BASE, changes: CHANGES, synced: [], untracedFacts: { error: 'boom' } };
     const f = by(snap({ fact }), 'gate.test-untraced');
-    expect(f.map((x) => x.reason)).toEqual([...Object.keys(CASES).sort().map(UNTRACED), FACTS_UNREAD('boom')]);
-    expect(f[5].file).toBe('accord/tests-baseline.txt');
+    // gateDone sorts findings by file, so the finding on accord/tests-baseline.txt comes before the ones on the report.
+    expect(f.filter((x) => x.file === REPORT).map((x) => x.reason)).toEqual(Object.keys(CASES).sort().map(UNTRACED));
+    expect(f.filter((x) => x.file === 'accord/tests-baseline.txt').map((x) => x.reason)).toEqual([FACTS_UNREAD('boom')]);
+    expect(f).toHaveLength(6);
     expect(by(snap({ fact }), 'gate.test-untraced-default')).toEqual([]);
   });
 

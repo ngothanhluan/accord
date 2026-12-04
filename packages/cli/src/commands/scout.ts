@@ -17,6 +17,10 @@ import { gitNoPrompt, ID, listWorktrees } from './worktree.js';
 
 const SAVED_REPORT = /^accord\/tickets\/[^/]+\/scout\.md$/;
 
+// R8: the two lines printed before a failing report holding `skipped:` is saved as it is
+const ACCEPTED_AFTER_ASK = 'accepted: the report holds skipped: and its check printed the ask line, so it is saved as it is\n';
+const ACCEPTED_NO_FILES = 'accepted: the report holds skipped: and no ## Files section, so it is saved as it is\n';
+
 /** The printed form of a result: one `expanded` line per shortened path read as a tracked file, one `fail:` line per failure, then the verdict line. */
 export function scoutLines(result: ScoutResult): string {
   let out = '';
@@ -321,6 +325,27 @@ export function scoutCheckCommand(ctx: CommandContext, file: string, cwd: string
   ctx.stdout.write(scoutLines(result));
   // Phase 9 D-03: the attempt is counted from the CLI's own store, keyed by the report file; a failing check ends with the next dispatch. A store that cannot be kept never changes the verdict.
   const failed = result.failures.length > 0;
+  // R8, CONTEXT Ruling "a `skipped:` save is not an attempt": a failing report holding a `skipped:` line is saved, with the attempts already pending for its file, only when its check printed the ask line or it has no
+  // `## Files` section; the decision is taken before `recordAttempt`, so this run adds no attempt (a changed file after the ask line would otherwise open a new ladder over the pending one). Any other failing report is refused.
+  let refusedSkip = false;
+  if (failed && o.save === true) {
+    const report = parseScoutReport(bytes.toString('utf8'));
+    if (report.skipped !== undefined) {
+      let askLine = false;
+      if (report.files !== undefined) {
+        try {
+          askLine = pendingLadder(ctx.root, abs).last?.kind === 'ask';
+        } catch {
+          askLine = false; // an unreadable store proves no ask line
+        }
+      }
+      if (report.files === undefined || askLine) {
+        ctx.stdout.write(report.files === undefined ? ACCEPTED_NO_FILES : ACCEPTED_AFTER_ASK);
+        return saveReport(ctx, ticket as string, bytes, target, abs);
+      }
+      refusedSkip = true;
+    }
+  }
   const start = scoutStart(ctx.snapshot.config?.models);
   const outcome = !failed ? 'pass' : result.kinds.every((k) => k === 'candidate-unanswered') ? 'candidates' : 'fail';
   const judged = result.candidates === undefined ? undefined : { listed: result.candidates.listed.length, confirmed: result.candidates.confirmed, rejected: result.candidates.rejected };
@@ -338,6 +363,7 @@ export function scoutCheckCommand(ctx: CommandContext, file: string, cwd: string
     if (line !== undefined) ctx.stdout.write(line);
   }
   if (notKept !== undefined) ctx.stdout.write('attempts not kept: ' + notKept + '\n');
+  if (refusedSkip) ctx.stdout.write('not saved: the report holds skipped: and has a ## Files section, but its check did not print the ask line; nothing was written\n');
   if (failed) return 1;
   return o.save === true ? saveReport(ctx, ticket as string, bytes, target, abs) : 0;
 }

@@ -182,7 +182,7 @@ export function recordAttempt(root: string, input: AttemptInput): LadderStep {
       asked: previous !== undefined && previous.kind === 'retry' ? previous.rung : input.start,
       pass,
       outcome: input.outcome,
-      kinds: [...input.kinds],
+      kinds: [...new Set(input.kinds)], // WR-03: a kind once, however many failures it had
       candidates: input.candidates ?? { listed: 0, confirmed: 0, rejected: 0 },
       ...(input.ticket === undefined ? {} : { ticket: input.ticket }),
       at: new Date(now).toISOString(),

@@ -24,7 +24,10 @@ export function scoutRunName(attempt: number, sha: string): string {
   return String(attempt).padStart(3, '0') + '-' + sha.slice(0, 8) + '.json';
 }
 
-/** The canonical text of a record: one JSON line, keys in the fixed order, ending in a newline. */
+/**
+ * The canonical text of a record: one JSON line, keys in the fixed order, ending in a newline. Review WR-03: each failure kind is written once, in the order first seen (a check with 500 failures names the same 14 kinds at most),
+ * so a record never passes the reader's 2 KiB cap; the reader still takes a version 1 record that repeats a kind.
+ */
 export function scoutRunText(r: ScoutRunRecord): string {
   return (
     JSON.stringify({
@@ -34,7 +37,7 @@ export function scoutRunText(r: ScoutRunRecord): string {
       kind: r.kind,
       asked: { model: r.asked.model, effort: r.asked.effort },
       pass: r.pass,
-      kinds: r.kinds,
+      kinds: [...new Set(r.kinds)],
       candidates: { listed: r.candidates.listed, confirmed: r.candidates.confirmed, rejected: r.candidates.rejected },
     }) + '\n'
   );

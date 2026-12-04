@@ -34,6 +34,20 @@ describe('the name and the canonical line (R7)', () => {
     expect(parseScoutRun(out)).toEqual(RECORD);
   });
 
+  it('risk:parsing a record of 500 failures writes each kind once, in the order first seen, and stays within the 2 KiB the reader accepts (9-ac-5, D-08, WR-03)', () => {
+    const kinds = Array.from({ length: 500 }, (_, i) => (i % 2 === 0 ? 'files-untracked' : 'citation'));
+    const out = scoutRunText({ ...RECORD, kinds });
+    expect(new TextEncoder().encode(out).length).toBeLessThanOrEqual(2048);
+    expect(parseScoutRun(out)?.kinds).toEqual(['files-untracked', 'citation']);
+    const every = scoutRunText({ ...RECORD, kinds: [...SCOUT_FAILURE_KINDS, ...SCOUT_FAILURE_KINDS, ...SCOUT_FAILURE_KINDS] });
+    expect(new TextEncoder().encode(every).length).toBeLessThanOrEqual(2048);
+    expect(parseScoutRun(every)?.kinds).toEqual([...SCOUT_FAILURE_KINDS]);
+  });
+
+  it('risk:parsing a version 1 record that lists a kind more than once, written before this rule, still reads as it was written (9-ac-5, D-08, WR-03)', () => {
+    expect(parseScoutRun(text({ kinds: ['citation', 'citation', 'files-untracked'] }))?.kinds).toEqual(['citation', 'citation', 'files-untracked']);
+  });
+
   it('risk:parsing a record written with CRLF or no final newline still reads (9-ac-5, D-08)', () => {
     expect(parseScoutRun(JSON.stringify(RECORD) + '\r\n')).toEqual(RECORD);
     expect(parseScoutRun(JSON.stringify(RECORD))).toEqual(RECORD);

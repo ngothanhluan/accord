@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { parseScoutRun } from '@accord-dev/accord-core';
 import { afterEach, expect, it } from 'vitest';
 import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
 import { makeClone } from './helpers/worktree.js';
@@ -363,4 +364,20 @@ it('risk:regression a ladder started with no ticket joins the ticket named later
   expect((await run(['scout', 'check', b.reply, '--ticket', 'T-1'], b.repo)).out).toContain('retry 2/3');
   writeFileSync(b.reply, failing(3));
   expect((await run(['scout', 'check', b.reply, '--ticket', 'T-1'], b.repo)).out).toContain('retry 3/3');
+}, 180_000);
+
+it('risk:data-loss a reply with 120 untracked bullets is committed as a record the reader accepts, with its failure kind once (WR-03, 9-ac-5, D-08)', async () => {
+  const b = sandbox();
+  writeFileSync(b.reply, '## Files\n' + Array.from({ length: 120 }, (_, i) => '- `src/ghost' + i + '.ts`\n').join(''));
+  const one = await run(['scout', 'check', b.reply], b.repo);
+  expect(one.code, one.out + one.err).toBe(1);
+  writeFileSync(b.reply, PASSING);
+  expect((await run(['scout', 'check', b.reply], b.repo)).code).toBe(0);
+  const r = await run(['scout', 'check', b.reply, '--ticket', 'T-1', '--save'], b.repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  const files = committed(b.repo).filter((f) => f.startsWith('accord/tickets/T-1/scout-runs/'));
+  expect(files).toHaveLength(2);
+  const first = parseScoutRun(readFileSync(join(b.repo, files[0]), 'utf8'));
+  expect(first, 'the reader accepts the record').toBeDefined();
+  expect(first?.kinds).toEqual(['files-untracked']);
 }, 180_000);

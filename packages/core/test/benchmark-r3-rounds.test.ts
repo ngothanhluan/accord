@@ -9,7 +9,7 @@ const root = fileURLToPath(new URL('../../../', import.meta.url));
 type Arm = { model: string; effort: string; default?: boolean; when?: string };
 type Part = { agent: string; route: string; mode?: string; arms: Arm[]; size: number; sizeB?: number; sizeFalse?: number; judged: boolean; followup?: Record<string, string>; [k: string]: unknown };
 type Def = { parts: Record<string, Part>; runs: number; prices: Record<string, number>; pricesAt: string; modelJudge: Record<string, unknown>; estimate: Record<string, unknown>; [k: string]: unknown };
-type R3 = { R3_PARTS: string[]; checkR3: (def: unknown, defaults: unknown) => string[] };
+type R3 = { R3_PARTS: string[]; R3_DEFAULTS: Record<string, { model: string; effort: string }>; checkR3: (def: unknown, defaults: unknown) => string[] };
 type Round = { ROLES: Record<string, string>; RETIRED: string[]; NAMED_AGENTS: string[]; checkRound: (name: string, def: unknown) => string[] };
 
 const r3Mod = async () => (await import(new URL('../../../scripts/r3-round.mjs', import.meta.url).href)) as R3;
@@ -33,9 +33,12 @@ const ARMS: Record<string, string[]> = {
   executor: ['sonnet high', 'sonnet medium', 'haiku high', 'opus high'],
 };
 
-it('risk:regression the committed r3 definition passes checkR3 against AGENT_DEFAULTS (10.1-ac-2, D-07)', async () => {
-  const { checkR3 } = await r3Mod();
-  expect(checkR3(r3(), AGENT_DEFAULTS)).toEqual([]);
+it('risk:regression the committed r3 definition passes checkR3 against the defaults r3 measured, which the r3 picks no longer move (10.1-ac-2, D-07)', async () => {
+  const { checkR3, R3_DEFAULTS } = await r3Mod();
+  expect(checkR3(r3(), R3_DEFAULTS)).toEqual([]);
+  expect(R3_DEFAULTS.reviewer).toEqual({ model: 'sonnet', effort: 'high' });
+  expect(R3_DEFAULTS['reviewer.final']).toEqual({ model: 'opus', effort: 'high' });
+  for (const route of Object.keys(AGENT_DEFAULTS)) expect(Object.hasOwn(R3_DEFAULTS, route), route).toBe(true);
 });
 
 it('risk:regression the r3 parts are the nine agents and critic modes in run order and name no other (10.1-ac-2, D-01, D-03, D-21)', async () => {
@@ -64,14 +67,15 @@ it('risk:regression each part carries exactly the arms D-07, D-15, D-17, D-18 an
   expect(conditional).toEqual(['scout: opus medium when sonnet medium', 'executor: opus high when sonnet high']);
 });
 
-it('risk:regression every default arm equals AGENT_DEFAULTS for the part route, reviewer.final for the final reviewer and judge for the judge (10.1-ac-2, D-07)', () => {
+it('risk:regression every default arm equals the defaults r3 measured for the part route, reviewer.final for the final reviewer and judge for the judge (10.1-ac-2, D-07)', async () => {
+  const { R3_DEFAULTS } = await r3Mod();
   const def = r3();
   expect(def.parts['final-reviewer'].route).toBe('reviewer.final');
   expect(def.parts.judge.route).toBe('judge');
   expect(def.parts.judge.agent).toBe('accord-judge');
   for (const name of NINE) {
     const p = def.parts[name];
-    const d = (AGENT_DEFAULTS as Record<string, { model: string; effort: string }>)[p.route];
+    const d = R3_DEFAULTS[p.route];
     expect(d, name).toBeDefined();
     expect(key(p.arms.find((a) => a.default) as Arm), name).toBe(`${d.model} ${d.effort}`);
   }

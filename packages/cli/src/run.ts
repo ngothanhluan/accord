@@ -386,9 +386,12 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
   const tests = program.command('tests').description('manage the test policy records');
   tests
     .command('baseline')
-    .description('write accord/tests-baseline.txt from the untraced cases in the report, once')
-    .action(() => {
-      setCode(testsBaseline(preflight(opts)));
+    .description('write accord/tests-baseline.txt from the untraced cases in the report, once; with --from-default-branch, add the untraced cases that came with the default branch')
+    .option('--from-default-branch', 'list the untraced cases whose test files this branch does not change; with --yes append them under a "# from the default branch" line, on this branch, or under tests.baseline: strict on a new branch of origin' + "'" + 's default branch')
+    .option('--include-unmapped', 'with --from-default-branch: also append the untraced cases whose class name is no file of this repository; pass it only after the owner checked that none is a test this branch added')
+    .option('--yes', "with --from-default-branch: write the listed cases; pass it only on the owner's yes")
+    .action((o: { fromDefaultBranch?: boolean; includeUnmapped?: boolean; yes?: boolean }) => {
+      setCode(testsBaseline(preflight(opts), o));
     });
   tests
     .command('skipped')

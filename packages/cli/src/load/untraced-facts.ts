@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { TESTS_BASELINE, untracedTests } from '@accord-dev/accord-core';
 import type { BranchFact, RepoSnapshot } from '@accord-dev/accord-core';
-import { gitFilesAt } from './fs.js';
+import { defaultRefOf, gitFilesAt, UsageError } from './fs.js';
 
 /** The paths `git status` shows (changed, staged and untracked, renames split), sorted and unique. Not `git diff --name-only ... HEAD`, which git-count.test.ts counts for gate done. */
 export function gitUncommitted(root: string): string[] {
@@ -48,4 +48,26 @@ export function withUntracedFacts(root: string, snapshot: RepoSnapshot, id: stri
   } catch (e) {
     return { ...fact, untracedFacts: { error: (e instanceof Error ? e.message : String(e)).split('\n')[0] } };
   }
+}
+
+/**
+ * #466 R15: the merge base of the default ref (`defaultRefOf`, as the gate's branch fact uses) and HEAD, and every path the branch touches: its diff from the merge base to HEAD together
+ * with the paths `git status` shows, sorted and unique. Throws a UsageError when no default ref resolves or git fails.
+ */
+export function branchTouched(root: string): { base: string; touched: string[] } {
+  const def = defaultRefOf(root);
+  if (def === undefined) throw new UsageError('none of origin/HEAD, origin/main, origin/master, main or master resolves, so the branch diff cannot be read; run git fetch origin');
+  const git = (args: string[], step: string): string => {
+    try {
+      return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
+    } catch (e) {
+      const stderr = String((e as { stderr?: string }).stderr ?? '').trim();
+      throw new UsageError(`git ${step} failed` + (stderr === '' ? '' : ': ' + stderr.split('\n')[0]));
+    }
+  };
+  const base = git(['merge-base', def, 'HEAD'], 'merge-base').trim();
+  const diff = git(['diff', '--name-only', '-z', '--no-renames', base, 'HEAD', '--'], 'diff')
+    .split('\0')
+    .filter((p) => p !== '');
+  return { base, touched: [...new Set([...diff, ...gitUncommitted(root)])].sort() };
 }

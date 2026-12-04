@@ -2,6 +2,10 @@
 
 Each section lists what changes for tickets in flight and for repositories pinned to an older accord. A release pull request copies the `## Unreleased` section into its `release:` commit body and renames the section to the release version.
 
+## Unreleased
+
+- `accord anchor` names the plan-ready commit (#464). When `accord gate plan` has passed on plan.md, its plan critique is closed and only the plan-ready commit is missing, the Stage line reads `commit plan.md as "<subject>"`, the subject being what `accord subject plan_ready <id>` prints (a team template included), and says that a commit of other files only, or an empty commit, does not count. When plan.md was last committed under another subject, `accord show --json`, the pane and the anchor carry a `plan-changed` warning that names the same subject. No rule, cut-off or setting changes: the stage still moves to build only on a commit that changes plan.md with the plan-ready subject, so a ticket in flight keeps its rules.
+
 ## 0.25.1 — 2026-12-02
 
 Release 0.25.1 is a patch release. It fixes three Warnings of the Phase 10 code review (WR-01, WR-02, WR-03), makes two failure lines of `accord scout check` say how the scout fixes its own report, and closes GitHub issues #454, #455 and #456 on sliced and red-first tickets. No rule moves to a new cut-off and no setting is added, so a ticket in flight keeps its rules; a repository pinned to 0.25.0 runs `accord upgrade` to take the fixes.

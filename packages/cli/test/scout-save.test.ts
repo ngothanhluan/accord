@@ -56,6 +56,14 @@ function sandbox(o: { onMain?: boolean } = {}): Box {
 }
 
 const head = (repo: string): string => gitRun(repo, 'rev-parse', 'HEAD').trim();
+// Phase 9 D-08 (09-03): the save commit holds scout.md and, with it, the records of the report file's attempts under accord/tickets/<id>/scout-runs/, and nothing else; another staged change still stays out.
+const RUNS = 'accord/tickets/T-1/scout-runs/';
+function savedPaths(repo: string): string[] {
+  const paths = gitRun(repo, 'show', '--name-only', '--format=', 'HEAD').trim().split('\n');
+  expect(paths).toContain(SCOUT);
+  for (const p of paths) expect(p === SCOUT || p.startsWith(RUNS), p).toBe(true);
+  return paths;
+}
 
 it('risk:regression --save copies the checked reply, commits only that path with the scout subject and pushes the ticket branch (10-ac-25, D-14)', async () => {
   const b = sandbox();
@@ -65,7 +73,7 @@ it('risk:regression --save copies the checked reply, commits only that path with
   expect(r.out).toContain('scout check passed\n');
   expect(readFileSync(join(b.repo, SCOUT), 'utf8')).toBe(REPLY);
   expect(gitRun(b.repo, 'log', '-1', '--format=%s').trim()).toBe(subject);
-  expect(gitRun(b.repo, 'show', '--name-only', '--format=', 'HEAD').trim()).toBe(SCOUT);
+  savedPaths(b.repo);
   expect(gitRun(b.bare, 'rev-parse', 'refs/heads/t/T-1').trim()).toBe(head(b.repo));
 }, 120_000);
 
@@ -110,7 +118,7 @@ it('risk:data-loss --save commits only the scout report: another staged change s
   gitRun(b.repo, 'add', '--', 'notes.txt');
   const r = await run(['scout', 'check', b.reply, '--ticket', 'T-1', '--save'], b.repo);
   expect(r.code, r.out + r.err).toBe(0);
-  expect(gitRun(b.repo, 'show', '--name-only', '--format=', 'HEAD').trim()).toBe(SCOUT);
+  savedPaths(b.repo);
   expect(gitRun(b.repo, 'diff', '--cached', '--name-only').trim()).toBe('notes.txt');
 }, 120_000);
 
@@ -132,7 +140,7 @@ it('risk:regression a push that failed after the commit leaves the report saved 
   expect(first.out).toContain('saved and committed');
   expect(first.out).toContain('accord worktree push T-1');
   expect(readFileSync(join(b.repo, SCOUT), 'utf8')).toBe(REPLY);
-  expect(gitRun(b.repo, 'show', '--name-only', '--format=', 'HEAD').trim()).toBe(SCOUT);
+  savedPaths(b.repo);
   const saved = head(b.repo);
   const again = await run(['scout', 'check', b.reply, '--ticket', 'T-1', '--save'], b.repo);
   expect(again.code, again.out + again.err).toBe(1);
@@ -151,7 +159,7 @@ it('risk:regression --into saves in the ticket worktree and leaves the checkout 
   const r = await run(['scout', 'check', b.reply, '--ticket', 'T-1', '--save', '--into', wt], b.repo);
   expect(r.code, r.out + r.err).toBe(0);
   expect(readFileSync(join(wt, SCOUT), 'utf8')).toBe(REPLY);
-  expect(gitRun(wt, 'show', '--name-only', '--format=', 'HEAD').trim()).toBe(SCOUT);
+  savedPaths(wt);
   expect(gitRun(b.bare, 'rev-parse', 'refs/heads/t/T-1').trim()).toBe(head(wt));
   expect(head(b.repo)).toBe(main);
   expect(existsSync(join(b.repo, SCOUT))).toBe(false);

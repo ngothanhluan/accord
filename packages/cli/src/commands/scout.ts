@@ -1,20 +1,25 @@
 // ST-LN-81 `accord scout check <file>`: core judges a scout report against the files git tracks; this file
 // contributes the facts (git's tracked list, the files on disk) and the printed form.
 import { execFileSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { CANDIDATE_CAP, DEFAULT_BRANCH_TEMPLATE, parseScoutReport, nextStep, renderSubject, scoutCheck, scoutRepoNames, scoutStart } from '@accord-dev/accord-core';
+import { CANDIDATE_CAP, DEFAULT_BRANCH_TEMPLATE, parseScoutReport, nextStep, renderSubject, SCOUT_RUN_VERSION, scoutCheck, scoutRepoNames, scoutRunName, scoutRunText, scoutStart } from '@accord-dev/accord-core';
 import type { LadderStep, ScoutFacts, ScoutResult } from '@accord-dev/accord-core';
 import { assertNoLink } from '../guard.js';
 import { currentBranch, defaultRefOf, gitTracked, gitTreeAt, hasLocalChanges, lastCommitOf, readBlobs, ticketOfBranch, UsageError } from '../load/fs.js';
 import { resolveRepo, samePath } from '../load/repos.js';
-import { recordAttempt } from '../load/scout-runs.js';
+import { dropLadder, pendingLadder, recordAttempt } from '../load/scout-runs.js';
+import type { Pending } from '../load/scout-runs.js';
 import type { CommandContext } from '../run.js';
 import { renderedFiles } from './branch-fact.js';
 import { gitNoPrompt, ID, listWorktrees } from './worktree.js';
 
 const SAVED_REPORT = /^accord\/tickets\/[^/]+\/scout\.md$/;
+
+// R8: the two lines printed before a failing report holding `skipped:` is saved as it is
+const ACCEPTED_AFTER_ASK = 'accepted: the report holds skipped: and its check printed the ask line, so it is saved as it is\n';
+const ACCEPTED_NO_FILES = 'accepted: the report holds skipped: and no ## Files section, so it is saved as it is\n';
 
 /** The printed form of a result: one `expanded` line per shortened path read as a tracked file, one `fail:` line per failure, then the verdict line. */
 export function scoutLines(result: ScoutResult): string {
@@ -171,9 +176,11 @@ function committedNotSent(root: string, rel: string, branch: string): boolean {
  * Phase 10 D-14, 10-ac-25: the report `bytes` of a check that passed, saved as `accord/tickets/<id>/scout.md` in `target` (the checkout the command runs in, or `--into`'s worktree). Refused, with nothing written, when HEAD is detached, on the default branch
  * or on a branch that is not the ticket's (review WR-02: a ticket branch under the branch templates in force, or a slice branch of the same ticket; the report is committed on the ticket's branch) and when that file exists (a saved report is never replaced). The copy is made with an exclusive create; only that path is added and committed (`git commit -- <path>`, so another staged change stays out),
  * the message through a file with the subject `accord subject scout <id>` prints; a commit that fails leaves nothing of ours behind. The branch is then pushed without force; a push that fails leaves the commit and exits 1 naming `accord worktree push <id>`.
- * The path is built from the id (a validated ticket id) and checked with `assertNoLink`, never taken from the reply.
+ * Phase 9 D-08, R7: every attempt the pending store holds for the report file `reportAbs` is written as `accord/tickets/<id>/scout-runs/<NNN>-<hash8>.json` (exclusive creates) and committed in the same commit, then the store's key is dropped.
+ * A failure at any step takes back every file written and keeps the pending attempts.
+ * The paths are built from the id (a validated ticket id), a counter and hex, checked with `assertNoLink`, never taken from the reply.
  */
-function saveReport(ctx: CommandContext, id: string, bytes: Buffer, target: string): number {
+function saveReport(ctx: CommandContext, id: string, bytes: Buffer, target: string, reportAbs: string): number {
   const say = (line: string): void => void ctx.stdout.write(line + '\n');
   const rel = `accord/tickets/${id}/scout.md`;
   const abs = join(target, 'accord', 'tickets', id, 'scout.md');
@@ -200,6 +207,25 @@ function saveReport(ctx: CommandContext, id: string, bytes: Buffer, target: stri
     return 1;
   };
   if (lstatSync(abs, { throwIfNoEntry: false }) !== undefined) return refuseExists();
+  let pending: Pending = { attempts: [] };
+  try {
+    pending = pendingLadder(ctx.root, reportAbs);
+  } catch (e) {
+    // R2: a store that cannot be read never fails the save; the report is saved without records and the line says so
+    say('attempts not kept: ' + ((e instanceof Error ? e.message : String(e)).split('\n')[0] ?? '').replace(/\\/g, '/'));
+  }
+  const runs = pending.attempts.map((a) => ({
+    rel: `accord/tickets/${id}/scout-runs/${scoutRunName(a.n, a.sha)}`,
+    text: scoutRunText({ v: SCOUT_RUN_VERSION, ticket: id, attempt: a.n, kind: a.kind, asked: a.asked, pass: a.pass, kinds: a.kinds, candidates: a.candidates }),
+  }));
+  // T-09-07: no path is written through a link, and a record that exists is never replaced; both are decided before anything is written
+  for (const r of runs) {
+    assertNoLink(target, r.rel);
+    if (lstatSync(join(target, ...r.rel.split('/')), { throwIfNoEntry: false }) !== undefined) {
+      say(`not saved: ${r.rel} already exists; a record is never replaced; nothing was written`);
+      return 1;
+    }
+  }
   mkdirSync(dirname(abs), { recursive: true });
   try {
     writeFileSync(abs, bytes, { flag: 'wx' });
@@ -207,24 +233,53 @@ function saveReport(ctx: CommandContext, id: string, bytes: Buffer, target: stri
     if ((e as { code?: string }).code === 'EEXIST') return refuseExists();
     throw e;
   }
+  // every file below is ours (none existed a moment ago): a failure takes each back out of the index and the folder
+  const written: string[] = [rel];
+  const runsDir = join(target, 'accord', 'tickets', id, 'scout-runs');
+  const madeRunsDir = runs.length > 0 && lstatSync(runsDir, { throwIfNoEntry: false }) === undefined;
+  const undo = (): void => {
+    try {
+      gitIn(target, ['rm', '-q', '--cached', '--ignore-unmatch', '--', ...written]);
+    } catch {
+      // the index was never touched
+    }
+    for (const w of written) rmSync(join(target, ...w.split('/')), { force: true });
+    if (madeRunsDir) {
+      try {
+        rmdirSync(runsDir);
+      } catch {
+        // not empty or already gone: left as it is
+      }
+    }
+  };
+  try {
+    if (runs.length > 0) mkdirSync(runsDir, { recursive: true });
+    for (const r of runs) {
+      written.push(r.rel);
+      writeFileSync(join(target, ...r.rel.split('/')), r.text, { flag: 'wx' });
+    }
+  } catch (e) {
+    undo();
+    say(`not saved: ${firstLine(e)}; nothing was kept`);
+    return 1;
+  }
   const folder = mkdtempSync(join(tmpdir(), 'accord-scout-'));
   try {
     const message = join(folder, 'message.txt');
     writeFileSync(message, renderSubject(ctx.snapshot.config, 'scout', id, '') + '\n');
-    gitIn(target, ['add', '--', rel]);
-    gitIn(target, ['commit', '-q', '-F', message, '--cleanup=verbatim', '--', rel]);
+    gitIn(target, ['add', '--', ...written]);
+    gitIn(target, ['commit', '-q', '-F', message, '--cleanup=verbatim', '--', ...written]);
   } catch (e) {
-    // the file is ours (it did not exist a moment ago): take it back out of the index and the folder, so a failed commit leaves nothing behind
-    try {
-      gitIn(target, ['rm', '-q', '--cached', '--ignore-unmatch', '--', rel]);
-    } catch {
-      // the index was never touched
-    }
-    rmSync(abs, { force: true });
+    undo();
     say(`not saved: git could not commit ${rel}: ${firstLine(e)}; nothing was kept`);
     return 1;
   } finally {
     rmSync(folder, { recursive: true, force: true });
+  }
+  try {
+    dropLadder(ctx.root, reportAbs);
+  } catch {
+    // the attempts are committed; an entry left behind is refused at the next save (the records exist) and pruned after PENDING_KEEP_MS
   }
   const sha = gitIn(target, ['rev-parse', 'HEAD']).trim().slice(0, 12);
   try {
@@ -270,6 +325,27 @@ export function scoutCheckCommand(ctx: CommandContext, file: string, cwd: string
   ctx.stdout.write(scoutLines(result));
   // Phase 9 D-03: the attempt is counted from the CLI's own store, keyed by the report file; a failing check ends with the next dispatch. A store that cannot be kept never changes the verdict.
   const failed = result.failures.length > 0;
+  // R8, CONTEXT Ruling "a `skipped:` save is not an attempt": a failing report holding a `skipped:` line is saved, with the attempts already pending for its file, only when its check printed the ask line or it has no
+  // `## Files` section; the decision is taken before `recordAttempt`, so this run adds no attempt (a changed file after the ask line would otherwise open a new ladder over the pending one). Any other failing report is refused.
+  let refusedSkip = false;
+  if (failed && o.save === true) {
+    const report = parseScoutReport(bytes.toString('utf8'));
+    if (report.skipped !== undefined) {
+      let askLine = false;
+      if (report.files !== undefined) {
+        try {
+          askLine = pendingLadder(ctx.root, abs).last?.kind === 'ask';
+        } catch {
+          askLine = false; // an unreadable store proves no ask line
+        }
+      }
+      if (report.files === undefined || askLine) {
+        ctx.stdout.write(report.files === undefined ? ACCEPTED_NO_FILES : ACCEPTED_AFTER_ASK);
+        return saveReport(ctx, ticket as string, bytes, target, abs);
+      }
+      refusedSkip = true;
+    }
+  }
   const start = scoutStart(ctx.snapshot.config?.models);
   const outcome = !failed ? 'pass' : result.kinds.every((k) => k === 'candidate-unanswered') ? 'candidates' : 'fail';
   const judged = result.candidates === undefined ? undefined : { listed: result.candidates.listed.length, confirmed: result.candidates.confirmed, rejected: result.candidates.rejected };
@@ -287,8 +363,9 @@ export function scoutCheckCommand(ctx: CommandContext, file: string, cwd: string
     if (line !== undefined) ctx.stdout.write(line);
   }
   if (notKept !== undefined) ctx.stdout.write('attempts not kept: ' + notKept + '\n');
+  if (refusedSkip) ctx.stdout.write('not saved: the report holds skipped: and has a ## Files section, but its check did not print the ask line; nothing was written\n');
   if (failed) return 1;
-  return o.save === true ? saveReport(ctx, ticket as string, bytes, target) : 0;
+  return o.save === true ? saveReport(ctx, ticket as string, bytes, target, abs) : 0;
 }
 
 /** The facts of `commit`: its tracked paths and its blobs, read in bounded batches. */

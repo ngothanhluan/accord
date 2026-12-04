@@ -278,3 +278,34 @@ it('risk:parsing show detail names the task in flight and lists the plan tasks w
   expect(Object.hasOwn(s, 'now')).toBe(false);
   expect(Object.hasOwn(s, 'tasks')).toBe(false);
 });
+
+// Issue #464 OD-2: a gated, clean plan.md with a closed critique, last committed under another subject, is named; the text names the plan-ready subject and never the found one.
+it('risk:regression a gated plan last committed under another subject gets a plan-changed warning naming the plan-ready subject, only with a closed critique (#464)', () => {
+  const CRITIQUE_CLOSED = 'Round record: 1\n\n## Round 1 (whole)\n\nNo findings\n\nverdict: converged\n\n## Closed\n';
+  const CRITIQUE_OPEN = 'Round record: 1\n\n## Round 1 (whole)\n\n1. Must — task 1 drops a header — open — rests on: ac-1\n';
+  const READY_WARNING =
+    'the last commit that changed plan.md is not its plan-ready commit: accord gate plan passed on plan.md as it is, and the stage stays at plan until a commit that changes plan.md has the subject "plan: T-1 ready"';
+  const fixture = (critique?: string): Files => {
+    const files: Files = { 'accord/config.yml': CONFIG };
+    building(files, 'T-1');
+    files['accord/tickets/T-1/ledger.md'] = '## Tasks\n- task 1 done abc1234\n';
+    if (critique !== undefined) files['accord/tickets/T-1/plan-review.md'] = critique;
+    return files;
+  };
+  const load = (files: Files, fact: { clean: boolean; subject?: string }) => loadSnapshot({ files, tree: [], planFacts: { 'T-1': fact } });
+  const warned = { kind: 'plan-changed', text: READY_WARNING };
+  // (a) clean, last commit under another subject
+  const a = load(fixture(CRITIQUE_CLOSED), { clean: true, subject: 'fix: reviewer note' });
+  expect(ticketWarnings(a, 'T-1')).toEqual([warned]);
+  expect(ticketDetail(a, 'T-1')).toMatchObject({ stage: 'plan', tasksDone: 1, tasksTotal: 2, warnings: [warned] });
+  expect(READY_WARNING).not.toContain('fix: reviewer note');
+  // (b) not committed yet: the anchor's Stage line names the commit, no warning
+  expect(ticketWarnings(load(fixture(CRITIQUE_CLOSED), { clean: false, subject: 'fix: reviewer note' }), 'T-1')).toEqual([]);
+  // (c) an open critique round, (d) no critique
+  expect(ticketWarnings(load(fixture(CRITIQUE_OPEN), { clean: true, subject: 'fix: reviewer note' }), 'T-1')).toEqual([]);
+  expect(ticketWarnings(load(fixture(), { clean: true, subject: 'fix: reviewer note' }), 'T-1')).toEqual([]);
+  // (e) the plan-ready subject ends the plan stage
+  const e = load(fixture(CRITIQUE_CLOSED), { clean: true, subject: 'plan: T-1 ready' });
+  expect(ticketDetail(e, 'T-1')?.stage).toBe('build');
+  expect(ticketWarnings(e, 'T-1')).toEqual([]);
+});

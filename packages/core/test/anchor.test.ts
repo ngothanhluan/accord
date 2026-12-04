@@ -186,6 +186,9 @@ it('risk:regression the anchor names the plan-ready subject when only that commi
   const a = lines(files, { 'T-1': { clean: true, subject: 'fix: reviewer note' } });
   expect(a[2]).toBe(ready('plan: T-1 ready'));
   expect(a[3]).toBe('Stage file: plan.md');
+  expect(a[4]).toBe(
+    'the last commit that changed plan.md is not its plan-ready commit: accord gate plan passed on plan.md as it is, and the stage stays at plan until a commit that changes plan.md has the subject "plan: T-1 ready"',
+  );
   // (b) the first gate pass not committed yet
   expect(lines(files, { 'T-1': { clean: false } })[2]).toBe(ready('plan: T-1 ready'));
   // (c) a team template

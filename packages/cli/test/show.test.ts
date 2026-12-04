@@ -474,7 +474,11 @@ it('risk:regression anchor names the plan-ready subject when plan.md was last co
     );
     expect(at).toBeGreaterThanOrEqual(0);
     expect(lines[at + 1]).toBe('Stage file: plan.md');
-    expect(JSON.parse((await run(['show', 'T-1', '--json'], repo)).out)).toMatchObject({ stage: 'plan' });
+    const READY_WARNING = `the last commit that changed plan.md is not its plan-ready commit: accord gate plan passed on plan.md as it is, and the stage stays at plan until a commit that changes plan.md has the subject "${subject}"`;
+    expect(lines[at + 2]).toBe(READY_WARNING);
+    const j = JSON.parse((await run(['show', 'T-1', '--json'], repo)).out);
+    expect(j).toMatchObject({ stage: 'plan' });
+    expect(j.warnings).toEqual([{ kind: 'plan-changed', text: READY_WARNING }]);
   } finally {
     cleanup(repo);
   }

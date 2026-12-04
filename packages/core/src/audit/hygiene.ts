@@ -215,7 +215,7 @@ const WHY: Record<'test' | 'risk' | 'absent', string> = { test: 'named by @test:
 
 /**
  * D-05, D-11: one `baseline-removable` gap for the baseline ids that can go, the first BASELINE_LISTED ids in line order, each with its 1-based line of accord/tests-baseline.txt and its reason, and the
- * fix that names those lines (deleting is allowed: the baseline only shrinks); `(+K more)` and "run accord audit again" when more ids were found than listed. Undefined for an empty list.
+ * fix that names those lines (by hand the baseline only shrinks, so deleting is allowed); `(+K more)` and "run accord audit again" when more ids were found than listed. Undefined for an empty list.
  * `total` is the number of ids in the baseline.
  * Phase 08.8 D-17 (IN-03): `found` holds one entry per line, so an id written on two lines is listed with both and the fix names every one of them, highest line first: deleting them in that order never
  * shifts a number still to be deleted, and no copy of the id stays behind.
@@ -240,6 +240,6 @@ export function baselineGap(found: readonly { id: string; why: 'test' | 'risk' |
   return {
     id: 'baseline-removable',
     text: `${ids.length} of ${total} ids in accord/tests-baseline.txt can be removed: ${items}${more > 0 ? `, (+${more} more)` : ''}`,
-    fix: `delete lines ${bottomUp.join(', ')} of accord/tests-baseline.txt, from the bottom up, (the baseline only shrinks, so deleting is allowed)${more > 0 ? '; run accord audit again for the rest' : ''}`,
+    fix: `delete lines ${bottomUp.join(', ')} of accord/tests-baseline.txt, from the bottom up, (by hand the baseline only shrinks, so deleting is allowed)${more > 0 ? '; run accord audit again for the rest' : ''}`,
   };
 }

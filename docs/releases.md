@@ -6,6 +6,13 @@ Each section lists what changes for tickets in flight and for repositories pinne
 
 - The reviewer's default changes from sonnet, high to sonnet, medium (Phase 10.1, benchmark round r3 in `docs/benchmark/round-r3.md`). A repository gets it at its next `accord upgrade`, which runs `accord skills sync`; a `models.reviewer` entry in `config.yml` still wins, field by field. A ticket in flight keeps its rules; only the rendered `accord-reviewer` and `accord-foreign-reviewer` files change.
 - The final reviewer's default changes from opus, high to opus, medium (same round). A repository gets it at its next `accord upgrade`; a `models.reviewer.final` entry still wins. A ticket in flight keeps its rules; only the rendered `accord-final-reviewer` file changes.
+- Untraced cases from the default branch (#466): at `accord gate done`, a case whose test file the ticket's branch does not change is listed in the new warning `gate.test-untraced-default` (a team may raise it to an error or switch it off under `strictness.levels`) and no longer fails Done. A case of a changed file, or whose class name is no file, still fails `gate.test-untraced`, the latter naming the fallback.
+- The new setting `tests.baseline`: under `flexible` (the default) a baseline line counts wherever it was written, and a marked line the branch added for a case of a test file it changes fails. Under `strict` only lines already on the default branch count.
+- `accord tests baseline --from-default-branch` lists the cases and, on the owner's `--yes`, appends them under a `# from the default branch at <commit>` line: on the ticket branch under flexible, or on a pushed `tests-baseline/<commit>` branch of the default branch under strict. `--include-unmapped` adds the cases that map to no file.
+- An exact marked append is not a code change for `gate.tick-stale-commit`, `gate.stale-review`, the ticket's stage or `gate.slop-unresolved`.
+- The accepted risk of flexible: a hand-written marked line can hide the ticket's own test whose class name is no file (for example a .NET test). `tests.baseline: strict` closes it.
+- A newly written baseline file's header says how it grows; an existing file keeps its header.
+- No rule moves to a new cut-off, so a ticket in flight gets the change at once.
 
 ## 0.25.1 — 2026-12-02
 

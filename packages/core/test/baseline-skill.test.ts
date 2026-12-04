@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { loadSnapshot } from '../src/index.js';
+import { baselineGap, loadSnapshot } from '../src/index.js';
 import { gateDone } from '../src/gate/index.js';
 import { CONFIG, REPORT, junit, laneTicket } from '../../../test/helpers/lane.js';
 
@@ -51,5 +51,13 @@ describe('plan-baseline.md item 5 (#466)', () => {
       expect(f.reason).toContain('(plan-baseline.md)');
       expect(f.reason).toContain("only on the owner's yes");
     }
+  });
+});
+
+describe('the audit fix for removable baseline lines (#466)', () => {
+  it('risk:regression it says that by hand the baseline only shrinks, so deleting is allowed (#466)', () => {
+    expect(baselineGap([{ id: 'a#x', why: 'absent', line: 3 }], 1)?.fix).toMatch(
+      /of accord\/tests-baseline\.txt, from the bottom up, \(by hand the baseline only shrinks, so deleting is allowed\)$/,
+    );
   });
 });

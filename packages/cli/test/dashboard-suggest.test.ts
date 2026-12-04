@@ -32,6 +32,8 @@ interface Plan {
   attempts?: Attempt[];
   /** Review WR-04: also commit one record file of this many bytes (never valid JSON). */
   bulky?: number;
+  /** Review WR-06: the ticket's diff only creates a file, so its truth is empty. */
+  createdOnly?: boolean;
 }
 
 /**
@@ -73,7 +75,7 @@ function build(plans: Plan[]): string {
     if (plan.bulky !== undefined) records[`accord/tickets/${id}/scout-runs/099-bbbbbbbb.json`] = 'x'.repeat(plan.bulky);
     writeFiles(repo, { [`accord/tickets/${id}/scout.md`]: `## Files\n- \`src/${n}.ts\`\n${plan.scoutListsTest ? `- \`test/${n}.test.ts\`\n` : ''}\n## Facts\n- the export sits at src/${n}.ts:1\n`, ...records });
     commitMsg(repo, `scout: ${id}`, when);
-    const files: Files = { [`src/${n}.ts`]: 'export const v = 2;\n', [`test/${n}.test.ts`]: 'two\n' };
+    const files: Files = plan.createdOnly === true ? { [`src/created${n}.ts`]: 'export const v = 2;\n' } : { [`src/${n}.ts`]: 'export const v = 2;\n', [`test/${n}.test.ts`]: 'two\n' };
     done(files, id);
     writeFiles(repo, files);
     commitMsg(repo, `work: ${id}`, when);
@@ -109,6 +111,14 @@ it('risk:resource one committed record file of 65 MiB is skipped like a malforme
   expect(res.code, res.out + res.err).toBe(0);
   expect(res.out.slice(plain.out.length)).toBe(MISSED_TEST + '\n');
 }, 120_000);
+
+it('risk:calculation a done ticket whose diff only created files has an empty truth, is not scored and does not make a fifth: four missed-test tickets and that one print no suggestion (9-ac-7, D-11, D-13, WR-06)', async () => {
+  const repo = build([{ scoutListsTest: false }, { scoutListsTest: false }, { scoutListsTest: false }, { scoutListsTest: false }, { scoutListsTest: true, createdOnly: true }]);
+  const plain = await run(['dashboard', '--no-fetch'], repo);
+  const res = await run(['dashboard', '--suggestions', '--no-fetch'], repo);
+  expect(res.code, res.out + res.err).toBe(0);
+  expect(res.out).toBe(plain.out);
+});
 
 /** The git argument lists the CLI started while `fn` ran. */
 async function counted(fn: () => Promise<unknown>): Promise<string[][]> {

@@ -203,3 +203,17 @@ it('risk:data-loss computing a score writes nothing to the repository and leaves
   ticketScore(repo, { ref: 'main', id: 'T-1', rendered: [] });
   expect({ status: gitRun(repo, 'status', '--porcelain'), head: gitRun(repo, 'rev-parse', 'HEAD'), refs: gitRun(repo, 'for-each-ref') }).toEqual(before);
 });
+
+it('risk:calculation a done ticket whose own commits only created files has an empty truth and is not scored: no recall of 1 for a list that measured nothing (WR-06, 9-ac-6, 9-ac-7, D-10, D-13)', () => {
+  const repo = base();
+  gitRun(repo, 'switch', '-q', '-c', 't/T-5');
+  writeFiles(repo, { 'accord/tickets/T-5/scout.md': SCOUT });
+  commitMsg(repo, 'scout: T-5');
+  writeFiles(repo, { 'src/created.ts': 'export const c = 1;\n', 'accord/tickets/T-5/verification.md': 'ok\n' });
+  commitMsg(repo, 'work: T-5');
+  gitRun(repo, 'switch', '-q', 'main');
+  merge(repo, 't/T-5', 'T-5');
+
+  expect(ticketTruthAt(repo, 'main', 'T-5')?.truth).toEqual([]);
+  expect(ticketScore(repo, { ref: 'main', id: 'T-5', rendered: [] })).toBeUndefined();
+});

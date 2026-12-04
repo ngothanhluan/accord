@@ -4,9 +4,9 @@
 //
 // #466: `--from-default-branch` adds the untraced cases that came with the default branch (R5-R7, R15, R16, R21). It prints three groups first and writes nothing
 // without `--yes`; the ticket's own cases (the files the branch changes) are never appended, and the cases that map to no file need `--include-unmapped`.
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { normaliseKey, splitUntraced, untracedTests } from '@accord-dev/accord-core';
+import { baselineMarker, normaliseKey, splitUntraced, untracedTests } from '@accord-dev/accord-core';
 import { UsageError } from '../load/fs.js';
 import { branchTouched } from '../load/untraced-facts.js';
 import type { CommandContext } from '../run.js';
@@ -60,7 +60,7 @@ function fromDefaultBranch(ctx: CommandContext, o: BaselineOptions): number {
     throw new UsageError(`${REL} does not exist; --from-default-branch only appends to it: the plan stage asks the owner to write it with accord tests baseline`);
   }
   const candidates = untracedTests(ctx.snapshot).filter((i) => i !== '');
-  const { touched } = branchTouched(ctx.root);
+  const { base, touched } = branchTouched(ctx.root);
   const split = splitUntraced(candidates, new Set(ctx.snapshot.tree), new Set(touched));
   const lines: string[] = [];
   const group = (heading: string, ids: readonly string[]): void => {
@@ -82,5 +82,18 @@ function fromDefaultBranch(ctx: CommandContext, o: BaselineOptions): number {
     );
     return 0;
   }
-  throw new UsageError('--from-default-branch --yes is not written yet');
+  // R21: the marker names the merge base of the default ref and HEAD, where the cases came from. Own ids are never written; unmapped ones only with --include-unmapped.
+  const ids = [...split.fromDefault, ...(o.includeUnmapped === true ? split.unmapped : [])];
+  if (ids.length === 0) {
+    ctx.stdout.write('nothing to append\n');
+    return 0;
+  }
+  // R7, R16: flexible appends in the working tree, keeps the file's line ending, and leaves committing to the session as the plain command does.
+  const file = join(ctx.root, 'accord', 'tests-baseline.txt');
+  const old = readFileSync(file, 'utf8');
+  const eol = /^[^\n]*\r\n/.test(old) ? '\r\n' : '\n';
+  const lead = old === '' || old.endsWith('\n') ? '' : eol;
+  writeFileSync(file, old + lead + baselineMarker(base) + eol + ids.map((i) => i + eol).join(''));
+  ctx.stdout.write(`appended ${ids.length} case id${ids.length === 1 ? '' : 's'} to ${REL} under "# from the default branch at ${base}"; commit the file\n`);
+  return 0;
 }

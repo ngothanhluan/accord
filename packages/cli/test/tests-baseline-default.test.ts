@@ -88,7 +88,7 @@ describe('flexible --yes appends on the ticket branch (#466)', () => {
     expect(text).toBe(OLD_BASELINE + MARK(mb) + '\n' + IDS.map((i) => i + '\n').join(''));
     expect(r.out.endsWith(APPENDED(2, mb))).toBe(true);
     expect(gitRun(repo, 'rev-parse', 'HEAD')).toBe(head);
-    expect(gitRun(repo, 'ls-remote', 'origin').trim().split('\n')).toHaveLength(1);
+    expect(gitRun(repo, 'ls-remote', '--heads', 'origin').trim().split('\n')).toHaveLength(1);
     expect(appendedBlocks(OLD_BASELINE, text)).toEqual(IDS);
   }, T);
 

@@ -2,6 +2,10 @@
 
 Each section lists what changes for tickets in flight and for repositories pinned to an older accord. A release pull request copies the `## Unreleased` section into its `release:` commit body and renames the section to the release version.
 
+## Unreleased
+
+- The scout retry ladder (Phase 9 D-01 to D-03): a failing `accord scout check` now ends with the next scout dispatch up the ladder (`retry 1/3: dispatch accord-scout model=haiku effort=high`, then sonnet medium, then opus medium, then `ask the owner:`), counted by the CLI per report file in a per-clone store under the git folder; the session passes no attempt number. A ticket in flight gets the line at once and no gate reads it; a repository pinned to 0.27.0 sees it after `accord upgrade`. The first rung is `models.scout`, falling back to haiku low.
+
 ## 0.27.0 — 2026-12-04
 
 Release 0.27.0 is a minor release. It carries GitHub #466: at `accord gate done`, a test case the ticket's branch does not touch no longer fails the ticket, and a new setting, `tests.baseline`, lets a team choose how strictly the baseline file is guarded. No rule moves to a new cut-off, so a ticket in flight gets the change at once; a repository pinned to 0.26.0 runs `accord upgrade` to take it.

@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { DEFAULT_BRANCH_TEMPLATE, parseScoutReport, renderSubject, scoutCheck, scoutRepoNames, scoutStart } from '@accord-dev/accord-core';
+import { DEFAULT_BRANCH_TEMPLATE, parseScoutReport, nextStep, renderSubject, scoutCheck, scoutRepoNames, scoutStart } from '@accord-dev/accord-core';
 import type { LadderStep, ScoutFacts, ScoutResult } from '@accord-dev/accord-core';
 import { assertNoLink } from '../guard.js';
 import { currentBranch, defaultRefOf, gitTracked, gitTreeAt, hasLocalChanges, lastCommitOf, readBlobs, ticketOfBranch, UsageError } from '../load/fs.js';
@@ -254,17 +254,23 @@ export function scoutCheckCommand(ctx: CommandContext, file: string, cwd: string
   ctx.stdout.write(scoutLines(result));
   // Phase 9 D-03: the attempt is counted from the CLI's own store, keyed by the report file; a failing check ends with the next dispatch. A store that cannot be kept never changes the verdict.
   const failed = result.failures.length > 0;
-  let step: LadderStep | undefined;
+  const start = scoutStart(ctx.snapshot.config?.models);
+  const outcome = failed ? 'fail' : 'pass';
+  let step: LadderStep;
+  let notKept: string | undefined;
   try {
-    step = recordAttempt(ctx.root, { abs, bytes, outcome: failed ? 'fail' : 'pass', start: scoutStart(ctx.snapshot.config?.models), ...(ticket === undefined ? {} : { ticket }), kinds: [] });
+    step = recordAttempt(ctx.root, { abs, bytes, outcome, start, ...(ticket === undefined ? {} : { ticket }), kinds: result.kinds });
   } catch (e) {
-    ctx.stdout.write('attempts not kept: ' + firstLine(e).replace(/\\/g, '/') + '\n');
+    // R2: with no readable or writable store the step is computed from no history, one line says so, and the exit code is the verdict's
+    step = nextStep({ start, history: ['first'], outcome });
+    notKept = ((e instanceof Error ? e.message : String(e)).split('\n')[0] ?? '').replace(/\\/g, '/');
   }
   if (failed) {
-    const line = step === undefined ? undefined : ladderLine(step);
+    const line = ladderLine(step);
     if (line !== undefined) ctx.stdout.write(line);
-    return 1;
   }
+  if (notKept !== undefined) ctx.stdout.write('attempts not kept: ' + notKept + '\n');
+  if (failed) return 1;
   return o.save === true ? saveReport(ctx, ticket as string, bytes, target) : 0;
 }
 

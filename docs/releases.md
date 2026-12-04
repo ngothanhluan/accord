@@ -5,6 +5,7 @@ Each section lists what changes for tickets in flight and for repositories pinne
 ## Unreleased
 
 - The scout retry ladder (Phase 9 D-01 to D-03): a failing `accord scout check` now ends with the next scout dispatch up the ladder (`retry 1/3: dispatch accord-scout model=haiku effort=high`, then sonnet medium, then opus medium, then `ask the owner:`), counted by the CLI per report file in a per-clone store under the git folder; the session passes no attempt number. A ticket in flight gets the line at once and no gate reads it; a repository pinned to 0.27.0 sees it after `accord upgrade`. The first rung is `models.scout`, falling back to haiku low.
+- The wiring candidate list (Phase 9 D-05 to D-07): after a clean reply, `accord scout check` lists the files wired to `## Files` (tests and files that import a listed file, and users of its exported names; at most 12) and fails until a `## Wiring` section answers each, one line per candidate as - `<path>` - touched|untouched - <reason>, `<path>:<line>`. A touched candidate goes into `## Files` and counts toward the lane; an untouched one does not. `## Wiring` has a budget of its own of at most 12 lines, which does not count toward the scout's 30-line cap of the rest of the reply (the check enforces only that budget). One dispatch at the first rung that is not a repair asks for the answer, at most twice per ladder. A saved `accord/tickets/<id>/scout.md` and `accord approve` ask for no candidate, so a ticket in flight is asked only at its next new scout check.
 
 ## 0.27.0 — 2026-12-04
 

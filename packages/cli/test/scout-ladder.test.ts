@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { CONFIG } from '../../../test/helpers/lane.js';
-import { cleanup, commitMsg, makeEmptyRepo, run, writeFiles } from './helpers/repo.js';
+import { cleanup, commitMsg, makeEmptyRepo, makeLegacyLaneRepo, run, writeFiles } from './helpers/repo.js';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -183,4 +183,145 @@ it.runIf(process.platform === 'win32')('risk:regression on win32 the same report
   const r = await run(['scout', 'check', file.toUpperCase()], repo);
   expect(lastLine(r.out)).toBe('retry 2/3: dispatch accord-scout model=sonnet effort=medium');
   expect(stored(repo)).toHaveLength(1);
+}, 120_000);
+
+// Phase 9 D-05, D-06, D-07 (9-ac-4): the candidates dispatch is not a repair, at most two go uncounted, and a saved or approved report asks for none.
+const WIDGET_FILES = (importers: number): Record<string, string> => {
+  const files: Record<string, string> = { 'src/widget.ts': 'export function makeWidget() {}\n' };
+  for (let i = 0; i < importers; i++) files[`src/imp${String(i).padStart(2, '0')}.ts`] = "import { makeWidget } from './widget.js';\nmakeWidget();\n";
+  return files;
+};
+
+function wired(importers: number, config = CONFIG): { repo: string; file: string } {
+  const repo = makeEmptyRepo();
+  dirs.push(repo);
+  writeFiles(repo, { 'accord/config.yml': config, ...WIDGET_FILES(importers) });
+  commitMsg(repo, 'base');
+  const folder = mkdtempSync(join(tmpdir(), 'accord-scout-'));
+  dirs.push(folder);
+  return { repo, file: join(folder, 'reply.md') };
+}
+
+const ONLY = '## Files\n- `src/widget.ts`\n\n## Facts\n- the export sits at src/widget.ts:1\n';
+const pad = (i: number): string => `src/imp${String(i).padStart(2, '0')}.ts`;
+/** `## Wiring` lines for importers `from` to `to - 1`, each untouched and citing its own line `cite`. */
+const wiring = (from: number, to: number, cite = 1): string =>
+  '## Wiring\n' + Array.from({ length: to - from }, (_, k) => `- \`${pad(from + k)}\` - untouched - no change, \`${pad(from + k)}:${cite}\``).join('\n') + '\n';
+
+it('risk:complex-branching a candidates-only failure prints the candidates line at haiku low, and a real failure after it prints retry 1/3 at haiku high (9-ac-4, D-07)', async () => {
+  const { repo, file } = wired(2);
+  writeFileSync(file, ONLY);
+  const first = await run(['scout', 'check', file], repo);
+  expect(first.code, first.out + first.err).toBe(1);
+  expect(lastLine(first.out).startsWith('candidates: 2 to answer: dispatch accord-scout model=haiku effort=low with the reply and this output;')).toBe(true);
+  expect(lastLine(first.out)).toContain('this dispatch is not a repair');
+  // the answer cites a line beyond its file: a real failure, the first repair
+  writeFileSync(file, ONLY + wiring(0, 2, 99));
+  const second = await run(['scout', 'check', file], repo);
+  expect(second.code, second.out + second.err).toBe(1);
+  expect(second.out).toContain('does not resolve');
+  expect(lastLine(second.out)).toBe('retry 1/3: dispatch accord-scout model=haiku effort=high');
+}, 120_000);
+
+it('risk:complex-branching two candidate passes go uncounted and a third candidates-only failure counts as a repair (9-ac-4, D-07, owner bound 2026-12-04)', async () => {
+  const { repo, file } = wired(3);
+  writeFileSync(file, ONLY);
+  const a = await run(['scout', 'check', file], repo);
+  expect(lastLine(a.out).startsWith('candidates: 3 to answer:')).toBe(true);
+  writeFileSync(file, ONLY + wiring(0, 1));
+  const b = await run(['scout', 'check', file], repo);
+  expect(lastLine(b.out).startsWith('candidates: 2 to answer: dispatch accord-scout model=haiku effort=low')).toBe(true);
+  writeFileSync(file, ONLY + wiring(0, 2));
+  const c = await run(['scout', 'check', file], repo);
+  expect(c.code, c.out + c.err).toBe(1);
+  expect(lastLine(c.out)).toBe('retry 1/3: dispatch accord-scout model=haiku effort=high');
+  const kinds = (entryOf(repo).json.attempts as unknown as { kind: string }[]).map((x) => x.kind);
+  expect(kinds).toEqual(['first', 'candidates', 'candidates']);
+}, 120_000);
+
+it('risk:complex-branching models.scout sonnet medium makes the candidates line name sonnet medium (9-ac-4, D-02, D-07)', async () => {
+  const { repo, file } = wired(1, CONFIG + 'models:\n  scout: { model: sonnet, effort: medium }\n');
+  writeFileSync(file, ONLY);
+  const r = await run(['scout', 'check', file], repo);
+  expect(lastLine(r.out).startsWith('candidates: 1 to answer: dispatch accord-scout model=sonnet effort=medium')).toBe(true);
+}, 120_000);
+
+it('risk:calculation 16 importers list 12, print the left-out line before the verdict, pass when answered in 12 Wiring lines whatever the rest holds, and fail a 13th line as a counted failure (9-ac-3, D-05, Ruling Wiring budget)', async () => {
+  const { repo, file } = wired(16);
+  writeFileSync(file, ONLY);
+  const first = await run(['scout', 'check', file], repo);
+  expect(first.out.split('\n').filter((l) => l.startsWith('fail: candidate '))).toHaveLength(12);
+  expect(first.out).toContain('candidates left out: 4 (beyond the first 12; not required)\nscout check failed: 12 failures\n');
+  expect(lastLine(first.out).startsWith('candidates: 12 to answer:')).toBe(true);
+  expect(lastLine(first.out)).toContain('## Wiring has its own budget of at most 12 lines, one per candidate, and does not count toward the 30-line cap of the rest of the reply');
+  // 12 Wiring lines answer the 12 listed; the rest of the reply runs to 32 lines that are not blank
+  const facts = Array.from({ length: 30 }, (_, i) => `- fact ${i} at src/widget.ts:1`).join('\n');
+  const body = '## Files\n- `src/widget.ts`\n\n## Facts\n' + facts + '\n\n';
+  writeFileSync(file, body + wiring(0, 12));
+  const ok = await run(['scout', 'check', file], repo);
+  expect(ok.code, ok.out + ok.err).toBe(0);
+  expect(ok.out).toContain('candidates left out: 4');
+  // a 13th Wiring line (the first left-out importer) is over the budget
+  writeFileSync(file, body + wiring(0, 13));
+  const over = await run(['scout', 'check', file], repo);
+  expect(over.code, over.out + over.err).toBe(1);
+  expect(over.out).toContain('fail: ## Wiring has 13 lines that are not blank, over its own budget of 12 (one line per candidate)');
+  expect(lastLine(over.out)).toBe('retry 1/3: dispatch accord-scout model=haiku effort=high');
+}, 120_000);
+
+it('risk:regression the candidates line takes no number from the reply length: a 37-line first reply gets the line of a short one and no failure about its length (9-ac-4, Ruling no check of the rest)', async () => {
+  const short = wired(2);
+  writeFileSync(short.file, ONLY);
+  const a = await run(['scout', 'check', short.file], short.repo);
+  const long = wired(2);
+  const facts = Array.from({ length: 33 }, (_, i) => `- fact ${i} at src/widget.ts:1`).join('\n');
+  writeFileSync(long.file, '## Files\n- `src/widget.ts`\n\n## Facts\n' + facts + '\n');
+  const b = await run(['scout', 'check', long.file], long.repo);
+  expect(b.code, b.out + b.err).toBe(1);
+  expect(b.out.split('\n').filter((l) => l.startsWith('fail: ')).every((l) => l.startsWith('fail: candidate '))).toBe(true);
+  expect(lastLine(b.out)).toBe(lastLine(a.out));
+  expect(lastLine(b.out)).not.toMatch(/-\d/);
+}, 120_000);
+
+it('risk:security a saved scout report asks for no candidate, and a report holding skipped: lists none (9-ac-4, R4)', async () => {
+  const { repo } = wired(2);
+  writeFiles(repo, { 'accord/tickets/T-1/scout.md': ONLY });
+  commitMsg(repo, 'saved report');
+  const saved = await run(['scout', 'check', 'accord/tickets/T-1/scout.md'], repo);
+  expect(saved.code, saved.out + saved.err).toBe(0);
+  expect(saved.out).not.toContain('candidate');
+  const folder = mkdtempSync(join(tmpdir(), 'accord-scout-'));
+  dirs.push(folder);
+  const file = join(folder, 'reply.md');
+  writeFileSync(file, ONLY + '\nskipped: the owner said so\n');
+  const skipped = await run(['scout', 'check', file], repo);
+  expect(skipped.code, skipped.out + skipped.err).toBe(0);
+  expect(skipped.out).not.toContain('candidate');
+}, 120_000);
+
+it('risk:calculation the pending store keeps candidates counts per attempt: 3, 0, 0 on the first reply and 3, 1, 2 on its answer (D-05, D-08)', async () => {
+  const { repo, file } = wired(3);
+  const answer =
+    '## Files\n- `src/widget.ts`\n- `src/imp00.ts`\n\n## Facts\n- the export sits at src/widget.ts:1\n\n## Wiring\n' +
+    '- `src/imp00.ts` - touched - it calls makeWidget, `src/imp00.ts:2`\n' +
+    '- `src/imp01.ts` - untouched - no change, `src/imp01.ts:1`\n' +
+    '- `src/imp02.ts` - untouched - no change, `src/imp02.ts:1`\n';
+  writeFileSync(file, ONLY);
+  await run(['scout', 'check', file], repo);
+  writeFileSync(file, answer);
+  const passed = await run(['scout', 'check', file], repo);
+  expect(passed.code, passed.out + passed.err).toBe(0);
+  const counts = (entryOf(repo).json.attempts as unknown as { candidates: { listed: number; confirmed: number; rejected: number } }[]).map((a) => a.candidates);
+  expect(counts).toEqual([
+    { listed: 3, confirmed: 0, rejected: 0 },
+    { listed: 3, confirmed: 1, rejected: 2 },
+  ]);
+}, 120_000);
+
+it('risk:security accord approve judges a saved report with no candidate requirement (9-ac-4, R4)', async () => {
+  const repo = makeLegacyLaneRepo({ 'src/a.ts': 'export function useA() {}\n', 'src/b.ts': 'useA();\n', 'accord/tickets/T-1/scout.md': '## Files\n- `src/a.ts`\n' });
+  dirs.push(repo);
+  const r = await run(['approve', 'T-1'], repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out).not.toContain('candidate');
 }, 120_000);

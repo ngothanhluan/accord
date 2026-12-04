@@ -32,7 +32,9 @@ it('ac-1 a logged absence claim that its own search contradicts fails the check'
     expect(failing.out).not.toContain('scratch.ts');
     expect(failing.out).not.toContain('\\');
 
-    writeFileSync(join(repo, 'report.md'), row('`packages/core/src/load/config.ts, packages/cli/src/commands/init.ts`'));
+    // Phase 9 D-05: init.ts uses loadConfig, so it is a wiring candidate; the reply answers it, and the behaviour under test stays as it was
+    const wiring = '\n## Wiring\n- `packages/cli/src/commands/init.ts` - untouched - it only calls loadConfig, `packages/cli/src/commands/init.ts:2`\n';
+    writeFileSync(join(repo, 'report.md'), row('`packages/core/src/load/config.ts, packages/cli/src/commands/init.ts`') + wiring);
     const passing = await run(['scout', 'check', 'report.md'], repo);
     expect(passing.code).toBe(0);
     expect(passing.out.endsWith('scout check passed\n')).toBe(true);

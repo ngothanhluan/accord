@@ -5,7 +5,7 @@ import { configLists } from '../load/config.js';
 import { normaliseText, splitFrontmatter } from '../load/frontmatter.js';
 import { isResearchRecord } from '../load/research.js';
 import { parseYamlMap } from '../load/yaml.js';
-import { buildCandidates, isTestFile } from './candidates.js';
+import { buildCandidates, CANDIDATE_CAP, isTestFile } from './candidates.js';
 import type { Candidate } from './candidates.js';
 import { LINE_CAP, patternShape } from './pattern.js';
 import { otherPath, parseScoutReport } from './report.js';
@@ -279,6 +279,19 @@ export function scoutCheck(facts: ScoutFacts): ScoutResult {
   if (report.files === undefined) fail('no-files', 'the report has no ## Files section, so no lane numbers can be computed');
   for (const f of report.faults) fail('table-fault', f);
   for (const f of report.wiringFaults) fail('wiring-fault', f);
+  // Ruling "`## Wiring` has its own budget": the one length rule, and only for a fresh reply judged for candidates; no line outside `## Wiring` is counted (Ruling "no check of the rest's 30-line cap")
+  if (facts.candidates === true && report.wiringLines !== undefined && report.wiringLines > CANDIDATE_CAP) {
+    fail('wiring-over-cap', '## Wiring has ' + report.wiringLines + ' lines that are not blank, over its own budget of ' + CANDIDATE_CAP + ' (one line per candidate)');
+  }
+  // D-06: an answer must agree with `## Files`: a candidate marked touched is listed there, one marked untouched is not
+  if (files !== undefined) {
+    const listedFiles = new Set(files);
+    for (const w of report.wiring) {
+      const path = expand(w.path);
+      if (w.touched && !listedFiles.has(path)) fail('wiring-fault', '## Wiring line ' + w.line + ' marks ' + path + ' touched, but ## Files does not list it; a touched candidate goes into ## Files');
+      else if (!w.touched && listedFiles.has(path)) fail('wiring-fault', '## Wiring line ' + w.line + ' marks ' + path + ' untouched, but ## Files lists it');
+    }
+  }
   for (const path of files ?? []) {
     const other = otherPath(path);
     if (other === undefined) {
@@ -343,8 +356,9 @@ export function scoutCheck(facts: ScoutFacts): ScoutResult {
   if (facts.candidates === true && failures.length === 0 && files !== undefined && report.skipped === undefined) {
     const answers = new Map(report.wiring.map((w) => [expand(w.path), w.touched]));
     const confirmedPaths = new Set([...answers].filter(([, touched]) => touched).map(([path]) => path));
-    const seeds = files.filter((f) => otherPath(f) === undefined && !confirmedPaths.has(f));
-    const made = buildCandidates({ seeds, tracked, read: facts.read });
+    // Ruling multi-repository tickets: a `<name>:<path>` row is no seed (buildCandidates counts it in `otherSeeds`)
+    const seeds = files.filter((f) => !confirmedPaths.has(f));
+    const made = buildCandidates({ seeds, tracked, read: facts.read, ...(facts.config === undefined ? {} : { config: facts.config }), ...(facts.rendered === undefined ? {} : { rendered: facts.rendered }) });
     const listedFiles = new Set(files);
     const unanswered = made.listed.filter((c) => !listedFiles.has(c.path) && !answers.has(c.path));
     for (const c of unanswered) {

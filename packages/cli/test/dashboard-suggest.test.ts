@@ -1,9 +1,13 @@
 // Phase 9 D-11, 9-ac-7 and 9-ac-11: `accord dashboard --suggestions` prints a scout suggestion over the last 5 scored tickets with run records, computed from git; nothing is written.
-import { afterEach, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { afterEach, expect, it, vi } from 'vitest';
 import { scoutRunText } from '@accord-dev/accord-core';
 import { CONFIG, done } from '../../../test/helpers/lane.js';
 import type { Files } from '../../../test/helpers/lane.js';
+import { spawnLog } from './helpers/git-spawns.js';
 import { cleanup, commitMsg, gitRun, makeEmptyRepo, mergeMsg, run, writeFiles } from './helpers/repo.js';
+
+vi.mock('node:child_process', async (orig) => (await import('./helpers/git-spawns.js')).wrapChildProcess(await orig<typeof import('node:child_process')>()));
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -93,4 +97,73 @@ it("risk:complex-branching five done tickets, four of which missed their test, m
   // no file, no ticket, no commit
   expect(gitRun(repo, 'status', '--porcelain').trim()).toBe('');
   expect(gitRun(repo, 'rev-parse', 'HEAD').trim()).toBe(before);
+});
+
+/** The git argument lists the CLI started while `fn` ran. */
+async function counted(fn: () => Promise<unknown>): Promise<string[][]> {
+  spawnLog.calls = [];
+  spawnLog.on = true;
+  try {
+    await fn();
+  } finally {
+    spawnLog.on = false;
+  }
+  return spawnLog.calls;
+}
+
+// A ticket's truth is listed by its folder pathspec (`ticketTruthArgs.commits`) and read by one diff of the commit against its first parent (`.diff`); the default dashboard runs `--name-status` and
+// `--diff-filter=A` calls of its own, so those flags are no signature.
+const folderCall = (a: string[]) => a.some((x) => /^accord\/tickets\/T-\d+\/$/.test(x));
+const diffCall = (a: string[]) => a.some((x) => x.endsWith('^1'));
+
+it('risk:regression without the flag no git call lists a ticket folder or reads a ticket diff, and with it both happen (9-ac-11, D-11)', async () => {
+  const repo = build([{ scoutListsTest: false }, { scoutListsTest: false }, { scoutListsTest: false }, { scoutListsTest: false }, { scoutListsTest: true }]);
+  for (const argv of [['dashboard', '--no-fetch'], ['dashboard', '--json', '--no-fetch']]) {
+    const calls = await counted(() => run(argv, repo));
+    expect(calls.length).toBeGreaterThan(0); // the counter is on: the dashboard itself runs git
+    expect(calls.filter(folderCall)).toEqual([]);
+    expect(calls.filter(diffCall)).toEqual([]);
+  }
+  const calls = await counted(() => run(['dashboard', '--suggestions', '--no-fetch'], repo));
+  expect(calls.filter(folderCall).length).toBeGreaterThanOrEqual(1);
+  expect(calls.filter(diffCall).length).toBeGreaterThanOrEqual(1);
+});
+
+it('risk:regression --suggestions does not go with --json: exit 2 and nothing printed on stdout (9-ac-11, D-11)', async () => {
+  const repo = build([{ scoutListsTest: false }]);
+  const res = await run(['dashboard', '--suggestions', '--json', '--no-fetch'], repo);
+  expect(res.code).toBe(2);
+  expect(res.out).toBe('');
+  expect(res.err).toContain('--suggestions prints text lines and does not go with --json; nothing was read');
+});
+
+it('risk:regression fewer than 5 scored tickets print the dashboard and no suggestion (9-ac-7, D-11)', async () => {
+  const repo = build([{ scoutListsTest: false }, { scoutListsTest: false }, { scoutListsTest: false }, { scoutListsTest: false }]);
+  const plain = await run(['dashboard', '--no-fetch'], repo);
+  const res = await run(['dashboard', '--suggestions', '--no-fetch'], repo);
+  expect(res.code).toBe(0);
+  expect(res.out).toBe(plain.out);
+});
+
+const REPO_ROOT = new URL('../../../', import.meta.url);
+const text = (path: string): string => readFileSync(new URL(path, REPO_ROOT), 'utf8');
+
+it('risk:regression the flightdeck pane runs `dashboard --json` and `dashboard --json --no-fetch` and never passes the flag (9-ac-11, D-11)', () => {
+  const pane = text('packages/core/panel/register.js');
+  expect(pane).not.toContain('suggestions');
+  const calls = [...pane.matchAll(/cli\(\$, \[([^\]]*)\]/g)].map((m) => (m[1] as string).replace(/\s+/g, ''));
+  const dashboards = calls.filter((c) => c.startsWith("'dashboard'"));
+  expect(dashboards.length).toBeGreaterThanOrEqual(2);
+  for (const c of dashboards) expect(["'dashboard','--json'", "'dashboard','--json','--no-fetch'"]).toContain(c);
+});
+
+it('risk:regression only the /accord dashboard step runs `accord dashboard --suggestions`, and it says a suggest: line becomes a ticket only on the owner\'s yes (9-ac-7, D-11)', () => {
+  const skill = text('packages/core/skills/accord/SKILL.md');
+  const step = skill.split('\n').find((l) => l.startsWith('1. Run `accord worktree clean`')) as string;
+  expect(step).toContain('`accord dashboard --suggestions`');
+  expect(step).toContain('When it exits 2, show its message and stop.');
+  expect(step).toContain("A `suggest:` line becomes a ticket only on the owner's yes, through `/accord queue`.");
+  expect(skill.match(/accord dashboard --suggestions/g)).toHaveLength(1);
+  expect(text('packages/core/skills/shared/finish.md')).not.toContain('--suggestions');
+  expect(text('packages/core/skills/accord/upgrade.md')).not.toContain('--suggestions');
 });

@@ -1492,6 +1492,14 @@
       "plan": "10-27"
     },
     {
+      "file": "packages/core/skills/onboard/scan.md",
+      "rule": "3. **Check.** Write each reply, verbatim, to its own file outside the working tree and run `accord scout check \"<file>\"`. On exit 1, dispatch a fresh `accord-scout` once with the reply and what the check printed, asking for the same reply corrected, and check it again. Use only the facts whose `path:line` the check passed. An area whose scout returns no checked fact gets no proposal.",
+      "cover": "rule",
+      "where": "packages/core/skills/onboard/scan.md",
+      "text": "Use only the facts whose `path:line` the check passed",
+      "plan": "9-06"
+    },
+    {
       "file": "packages/core/skills/resolve-pr/SKILL.md",
       "rule": "2. **Judge.** Before fixing any comment, dispatch a fresh `accord-judge` for each comment, as `./judge.md` says, given the ticket file `accord/tickets/<id>.md` and the path the `file:` line of `accord related <id> --for judge --out judge-input.md` printed; it marks each comment holds, does not hold, or unclear, with evidence, and you route each comment by its verdict as `./judge.md` says, never judging one yourself while that agent is available to you. With no comment, there is nothing to judge or fix; say so and stop. A bug claim holds only on a failing test, which `./judge.md` says how to get. A comment from the owner takes the same steps, and goes under `## Corrections` only when it changes the intent or a criterion and the owner confirms it.",
       "cover": "rule",

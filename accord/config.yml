@@ -24,15 +24,13 @@ review:
 strictness:
   levels:
     lint.test-untraced: error
-# ST-LN-47 D-02: the scout moves to sonnet unmeasured, and ST-LN-46 measures it before any default in
-# AGENT_DEFAULTS changes.
+# Phase 9 D-02 reverses ST-LN-47 D-02: the scout starts at AGENT_DEFAULTS (haiku, low) and steps up the ladder on a failed check, since round r3 measured haiku low passing on 6 of 8 samples.
 # Owner 2026-10-25: the executor runs sonnet at high, since medium left more defects for review to catch.
 # Owner 2026-10-25: the critic is back on the AGENT_DEFAULTS value, opus at high, so it has no entry here.
 # Owner 2026-10-25: the planner runs opus at high ahead of ST-LN-46's measurement; ST-LN-44's first plan took 5 Must, 14 Should at medium.
 models:
   executor: { model: sonnet, effort: high }
   planner: { model: opus, effort: high }
-  scout: { model: sonnet, effort: low }
 stale_days: "14"
 # Ticket ids: accord assigns ST-/BUG-/EP-<initials>-<n> to the creator's git user.email (IDS-1).
 people:

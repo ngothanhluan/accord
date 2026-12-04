@@ -2,7 +2,9 @@
 
 Each section lists what changes for tickets in flight and for repositories pinned to an older accord. A release pull request copies the `## Unreleased` section into its `release:` commit body and renames the section to the release version.
 
-## Unreleased
+## 0.26.0 — 2026-12-04
+
+Release 0.26.0 is a minor release. It carries the Phase 10.1 default changes from benchmark round r3 (the reviewer and the final reviewer now default to medium effort) and fixes GitHub #464, where `accord anchor` did not name the plan-ready commit a plan needs. No gate cut-off moves and no setting is added, so a ticket in flight keeps its rules; a repository pinned to 0.25.1 runs `accord upgrade` to take the new defaults and the fix.
 
 - The reviewer's default changes from sonnet, high to sonnet, medium (Phase 10.1, benchmark round r3 in `docs/benchmark/round-r3.md`). A repository gets it at its next `accord upgrade`, which runs `accord skills sync`; a `models.reviewer` entry in `config.yml` still wins, field by field. A ticket in flight keeps its rules; only the rendered `accord-reviewer` and `accord-foreign-reviewer` files change.
 - The final reviewer's default changes from opus, high to opus, medium (same round). A repository gets it at its next `accord upgrade`; a `models.reviewer.final` entry still wins. A ticket in flight keeps its rules; only the rendered `accord-final-reviewer` file changes.

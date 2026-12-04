@@ -162,17 +162,32 @@ it('risk:regression a store that does not parse is replaced and the check still 
   expect(entryOf(repo).json.attempts).toHaveLength(1);
 }, 120_000);
 
-it('risk:concurrency a store the lock keeps out never changes the exit code: the ladder line comes from no history and one line says the attempt was not kept (T-09-02)', async () => {
+it('risk:concurrency a store the lock keeps out never changes the exit code, and the ladder ends there: one line says the attempt was not kept and the last line is the ask line, never a retry that cannot be counted (T-09-02, 9-ac-1, D-07, WR-01)', async () => {
   const { repo, file } = sandbox();
   mkdirSync(join(repo, '.git', 'accord'), { recursive: true });
   writeFileSync(join(repo, '.git', 'accord', 'holds.lock'), '');
-  writeFileSync(file, reply('src/missing.ts'));
-  const r = await run(['scout', 'check', file], repo);
-  expect(r.code, r.out + r.err).toBe(1);
-  const lines = r.out.trimEnd().split('\n');
-  expect(lines[lines.length - 2]).toBe('retry 1/3: dispatch accord-scout model=haiku effort=high');
-  expect(lines[lines.length - 1]).toMatch(/^attempts not kept: the hold file is locked/);
+  for (const path of ['src/missing.ts', 'src/other-missing.ts', 'src/third-missing.ts']) {
+    writeFileSync(file, reply(path));
+    const r = await run(['scout', 'check', file], repo);
+    expect(r.code, r.out + r.err).toBe(1);
+    const lines = r.out.trimEnd().split('\n');
+    expect(r.out).not.toContain('retry');
+    expect(lines[lines.length - 2]).toMatch(/^attempts not kept: the hold file is locked/);
+    expect(lines[lines.length - 1].startsWith('ask the owner:')).toBe(true);
+    expect(lines[lines.length - 1]).toContain('could not be counted');
+  }
   expect(stored(repo)).toHaveLength(0);
+}, 120_000);
+
+it('risk:concurrency a passing check with the store locked still exits 0 and prints no ladder line (T-09-02, WR-01)', async () => {
+  const { repo, file } = sandbox();
+  mkdirSync(join(repo, '.git', 'accord'), { recursive: true });
+  writeFileSync(join(repo, '.git', 'accord', 'holds.lock'), '');
+  writeFileSync(file, reply('src/a.ts'));
+  const r = await run(['scout', 'check', file], repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out).not.toContain('ask the owner');
+  expect(r.out).not.toContain('retry');
 }, 120_000);
 
 it.runIf(process.platform === 'win32')('risk:regression on win32 the same report reached through another letter case has the same key (R2)', async () => {

@@ -287,11 +287,11 @@ describe('rendered agents', () => {
 
   it('renders the final reviewer from the reviewer definition, routed by reviewer.final', () => {
     const final = (c: AccordConfig): string => agentTargets(c).find((f) => f.path === '.claude/agents/accord-final-reviewer.md')?.text ?? '';
-    expect(frontmatter(final(config()))).toMatchObject({ name: 'accord-final-reviewer', tools: 'Read, Grep, Glob, Bash', model: 'opus', effort: 'high' });
+    expect(frontmatter(final(config()))).toMatchObject({ name: 'accord-final-reviewer', tools: 'Read, Grep, Glob, Bash', model: 'opus', effort: 'medium' });
     const routed = config({ models: { 'reviewer.final': { model: 'sonnet', effort: 'max' }, reviewer: { model: 'haiku' } } });
     expect(frontmatter(final(routed))).toMatchObject({ model: 'sonnet', effort: 'max' });
     const reviewer = agentTargets(routed).find((f) => f.path === '.claude/agents/accord-reviewer.md')?.text ?? '';
-    expect(frontmatter(reviewer)).toMatchObject({ name: 'accord-reviewer', model: 'haiku', effort: 'high' });
+    expect(frontmatter(reviewer)).toMatchObject({ name: 'accord-reviewer', model: 'haiku', effort: 'medium' });
   });
 
   it('a models entry with only model keeps the default effort', () => {

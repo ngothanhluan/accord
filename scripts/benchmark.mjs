@@ -12,6 +12,7 @@ import { execFileSync, execSync } from 'node:child_process';
 import { parse as parseYaml } from 'yaml';
 import { parsePlanReview } from './plan-review.mjs';
 import { median, ROLES, RETIRED, WRITERS, checkSamples, readDiffers, runMatrix, rewriteBrief, dispatchTable, matchRuns, mustsOf, judgeBrief, parseVerdict, holds, turnFlags, report, carryJudgeBriefs, escapes, exitState, runProblem, checkRound, armMatrix, scoreScout, matchNamed, armReport, SCOUT_MEASURES, fixTag, repairBrief, afterRepair } from './round.mjs';
+import { r3Main } from './r3-run.mjs';
 import { compliance, render as renderCompliance, parseCompliance, mergeCompliance } from './compliance.mjs';
 import { standsFor, firstCall, pendingProbes, probeVersion, textsOf, measure, render, ticketShares, PROBE_BRANCH, PROBE_BRIEF, PROBE_DESCRIPTION, PROBE_FORMS, PROBE_PREFIX, dispatchPrompt, phaseOne, shellLine } from './fixed-context.mjs';
 
@@ -220,7 +221,7 @@ const GIT_COMMIT = /\bgit(?:\s+(?:-[cC]\s+(?:"[^"]*"|'[^']*'|\S+)|--?[\w-]+(?:=\
 function parseRun(file, id, meta, lines, session) {
   const turnsById = new Map();
   const toolById = new Map();
-  const edits = [], reads = [], handbacks = [], commitRows = [];
+  const edits = [], reads = [], handbacks = [], commitRows = [], commands = [], searches = [];
   const times = lines.map(stamp).filter((t) => t !== null).sort((a, b) => a - b);
   let branch = '', lastText = '';
   for (const o of lines) {
@@ -278,6 +279,11 @@ function parseRun(file, id, meta, lines, session) {
         const p = slash(input.file_path ?? input.notebook_path ?? '');
         toolById.set(c.id, { name: c.name, input, path: p, ts: stamp(o), whole: input.offset == null && input.limit == null, wrote: edits.some((e) => sameFile(e.path, p)) });
         if (['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(c.name)) edits.push({ path: p, ts: stamp(o) });
+        // Round r3 (Phase 10.1): every shell command, and the folder a Grep or Glob searches, for the contamination scan.
+        // Every tool whose input holds a command string (Bash, PowerShell and any other shell-like tool), not only Bash.
+        if (typeof input.command === 'string') commands.push({ command: input.command, ts: stamp(o) });
+        // A search with no path is kept with an empty one: it searches the session's folder (the real checkout), which the scan must see.
+        if (c.name === 'Grep' || c.name === 'Glob') searches.push({ path: typeof input.path === 'string' ? slash(input.path) : '', ts: stamp(o) });
         if (c.name === 'SubagentHandback') {
           lastText = String(input.message ?? '');
           handbacks.push({ ts: stamp(o), text: lastText });
@@ -306,7 +312,7 @@ function parseRun(file, id, meta, lines, session) {
     ms: times.slice(1).reduce((sum, x, i) => sum + Math.min(x - times[i], 10 * 60000), 0),
     dispatch: use ? { ...use.input, ts: use.ts, cwd: use.cwd } : null,
     turns: [...turnsById.values()].map(({ id: tid, ts, model, requestedModel, effort, perTurnEffort }) => ({ id: tid, ts, model, requestedModel, effort, perTurnEffort })),
-    usage, peak, edits, commits: [...new Set(commitRows)], reads, handbacks,
+    usage, peak, edits, commits: [...new Set(commitRows)], reads, commands, searches, handbacks,
     outcome: (lastText.match(/^\s*(DONE|BLOCKED[^\n]*|NEEDS_CONTEXT)/) ?? [])[1]?.slice(0, 40) ?? '',
     lastText, sends: session.sends.filter((s) => s.to === id),
   };
@@ -1399,6 +1405,12 @@ function runRound(repo, { judge, extra }) {
 
 export function main(args) {
   if (args[0] === '--compliance') return runCompliance(args.slice(1), process.cwd());
+  // Round r3 (Phase 10.1) has parts, not one agent: it never reaches checkRound or the named-round lines below.
+  if (args[0] === '--round' && args[1] === 'r3') {
+    // r3-run.mjs is imported by this file, so it gets the readers it needs from here rather than importing them back.
+    const transcriptDirs = (mainCheckout) => (fs.existsSync(projectsRoot) ? defaultDirs(mainCheckout) : []);
+    return r3Main(args.slice(2), { repo: process.cwd(), deps: { readSessions, mainBench, transcriptDirs, truthOf } });
+  }
   if (args[0] === '--round' && args[1] === '1' && !['--samples', '--plan'].includes(args[2])) {
     const judge = args[2] === '--judge';
     return runRound(process.cwd(), { judge, extra: args.slice(judge ? 3 : 2).filter((a) => !a.startsWith('--')) });
@@ -1427,7 +1439,7 @@ export function main(args) {
   if (args[0] === '--round' && args.length === 2 && args[1] !== '1') return runNamedRound(process.cwd(), args[1]);
   if (args[0] === '--round' && args.length === 3 && args[2] === '--repair' && args[1] !== '1') return runNamedRound(process.cwd(), args[1], { repair: true });
   if (args.some((a) => a.startsWith('--'))) {
-    process.stderr.write('usage: node scripts/benchmark.mjs [--compliance | --round 1 [--samples | --plan [--rerun <tag>[,<tag>]] | --judge] | --round <name> [--plan | --repair] | --clean [--force] | --fixed [--probe]] [folder ...]\n');
+    process.stderr.write('usage: node scripts/benchmark.mjs [--compliance | --round 1 [--samples | --plan [--rerun <tag>[,<tag>]] | --judge] | --round <name> [--plan | --repair] | --round r3 [--estimate [--size A|B] | --plan | --collect | --pending --part <part>] | --clean [--force] | --fixed [--probe]] [folder ...]\n');
     return 2;
   }
   process.stdout.write(legacyReport(args.length ? args : defaultDirs(process.cwd())));

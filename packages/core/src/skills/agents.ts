@@ -17,12 +17,14 @@ export const AGENT_DEFAULTS: Record<RouteKey, { model: string; effort: Effort }>
   critic: { model: 'opus', effort: 'high' },
   planner: { model: 'opus', effort: 'high' },
   executor: { model: 'sonnet', effort: 'high' },
-  reviewer: { model: 'sonnet', effort: 'high' },
-  'reviewer.final': { model: 'opus', effort: 'high' },
+  // Phase 10.1 round r3 (docs/benchmark/round-r3.md): the owner accepted sonnet medium on 2026-12-04 (was sonnet high).
+  reviewer: { model: 'sonnet', effort: 'medium' },
+  // Phase 10.1 round r3 (docs/benchmark/round-r3.md): the owner accepted opus medium on 2026-12-04 (was opus high).
+  'reviewer.final': { model: 'opus', effort: 'medium' },
   verifier: { model: 'sonnet', effort: 'medium' },
   debugger: { model: 'opus', effort: 'high' },
   researcher: { model: 'sonnet', effort: 'high' },
-  // Phase 10 D-11: the judge's own key, so `models.judge` sets its model and effort and `models.reviewer` no longer does. Sonnet, high is what it rendered under the reviewer route; Phase 10.1 D-17 lands its benchmarked pick here.
+  // Phase 10 D-11: the judge's own key, so `models.judge` sets its model and effort and `models.reviewer` no longer does. Sonnet, high is what it rendered under the reviewer route; Phase 10.1's round r3 measured it (docs/benchmark/round-r3.md) and the owner kept sonnet high on 2026-12-04.
   judge: { model: 'sonnet', effort: 'high' },
 };
 

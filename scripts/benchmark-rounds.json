@@ -81,6 +81,643 @@
       "samples": [
         4
       ]
+    },
+    "r3": {
+      "parts": {
+        "scout": {
+          "agent": "accord-scout",
+          "route": "scout",
+          "arms": [
+            {
+              "model": "haiku",
+              "effort": "low",
+              "default": true
+            },
+            {
+              "model": "haiku",
+              "effort": "high"
+            },
+            {
+              "model": "sonnet",
+              "effort": "medium"
+            },
+            {
+              "model": "opus",
+              "effort": "medium",
+              "when": "sonnet medium"
+            }
+          ],
+          "size": 8,
+          "judged": false,
+          "note": "D-20 (replaces D-07's scout sentence): the default has no model below it, so the arms go up; opus medium runs only on a sample where sonnet medium failed. Scored by script: scout check, contradicted Absent rows, wiring recall.",
+          "samples": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ]
+        },
+        "verifier": {
+          "agent": "accord-verifier",
+          "route": "verifier",
+          "arms": [
+            {
+              "model": "sonnet",
+              "effort": "medium",
+              "default": true
+            },
+            {
+              "model": "sonnet",
+              "effort": "low"
+            },
+            {
+              "model": "haiku",
+              "effort": "medium"
+            }
+          ],
+          "size": 8,
+          "judged": true,
+          "note": "D-07: the model-lower arm is haiku medium, RESEARCH A8, a reading of D-07 that plan 08 puts to the owner.",
+          "samples": [
+            101
+          ],
+          "short": {
+            "count": 1,
+            "wanted": 8,
+            "reason": "only one Must of any review.md cites an @ac-<n> (plan 03: --candidates --part verifier prints 1), so git holds one verifier sample, not 2 to 4; none is invented (D-17, D-22)"
+          }
+        },
+        "reviewer": {
+          "agent": "accord-reviewer",
+          "route": "reviewer",
+          "arms": [
+            {
+              "model": "sonnet",
+              "effort": "high",
+              "default": true
+            },
+            {
+              "model": "sonnet",
+              "effort": "medium"
+            },
+            {
+              "model": "haiku",
+              "effort": "high"
+            },
+            {
+              "model": "sonnet",
+              "effort": "low"
+            }
+          ],
+          "size": 7,
+          "sizeB": 20,
+          "judged": true,
+          "note": "D-18: a fourth arm, sonnet low; size A is 7 samples, size B is 20 (4 for each of the five lenses kept). The owner left the edge-lens samples out on 2026-12-03 (206, 220, 221, 222): the edge lens is not measured.",
+          "samples": [
+            201,
+            202,
+            203,
+            204,
+            205,
+            207,
+            208
+          ],
+          "samplesB": [
+            201,
+            202,
+            203,
+            204,
+            205,
+            207,
+            208,
+            209,
+            210,
+            211,
+            212,
+            213,
+            214,
+            215,
+            216,
+            217,
+            218,
+            219,
+            223,
+            224
+          ]
+        },
+        "final-reviewer": {
+          "agent": "accord-final-reviewer",
+          "route": "reviewer.final",
+          "arms": [
+            {
+              "model": "opus",
+              "effort": "high",
+              "default": true
+            },
+            {
+              "model": "opus",
+              "effort": "medium"
+            },
+            {
+              "model": "sonnet",
+              "effort": "high"
+            }
+          ],
+          "size": 8,
+          "judged": true,
+          "note": "D-18 Ruling: the final reviewer keeps D-07's three arms.",
+          "samples": [
+            301,
+            302,
+            303,
+            304,
+            305,
+            306,
+            307,
+            308
+          ]
+        },
+        "judge": {
+          "agent": "accord-judge",
+          "route": "judge",
+          "arms": [
+            {
+              "model": "sonnet",
+              "effort": "high",
+              "default": true
+            },
+            {
+              "model": "sonnet",
+              "effort": "medium"
+            },
+            {
+              "model": "sonnet",
+              "effort": "low"
+            },
+            {
+              "model": "haiku",
+              "effort": "high"
+            }
+          ],
+          "size": 8,
+          "sizeFalse": 8,
+          "judged": false,
+          "note": "D-17: the judge decides whether a finding holds; sizeFalse is the most false findings labelled from the reviewer's own runs (counted as their own line).",
+          "samples": [
+            401,
+            402,
+            403,
+            404,
+            405,
+            406,
+            407,
+            408
+          ]
+        },
+        "critic-approach": {
+          "agent": "accord-critic",
+          "route": "critic",
+          "mode": "approach",
+          "arms": [
+            {
+              "model": "opus",
+              "effort": "high",
+              "default": true
+            },
+            {
+              "model": "opus",
+              "effort": "medium"
+            },
+            {
+              "model": "sonnet",
+              "effort": "high"
+            }
+          ],
+          "size": 8,
+          "judged": true,
+          "note": "D-07: the approach critic reads the ticket with its approved Approach; found or not found is decided by the model judge. D-21: the diff and split modes are not measured.",
+          "samples": [
+            501,
+            502,
+            503,
+            504,
+            505,
+            506,
+            507,
+            508
+          ]
+        },
+        "critic-plan": {
+          "agent": "accord-critic",
+          "route": "critic",
+          "mode": "plan",
+          "arms": [
+            {
+              "model": "opus",
+              "effort": "high",
+              "default": true
+            },
+            {
+              "model": "opus",
+              "effort": "medium"
+            },
+            {
+              "model": "sonnet",
+              "effort": "high"
+            }
+          ],
+          "size": 8,
+          "judged": true,
+          "note": "D-07: the plan critic reads the tree at the plan commit; found or not found is decided by the model judge. D-21: the diff and split modes are not measured.",
+          "samples": [
+            601,
+            602,
+            603,
+            604,
+            605,
+            606,
+            607,
+            608
+          ]
+        },
+        "planner": {
+          "agent": "accord-planner",
+          "route": "planner",
+          "arms": [
+            {
+              "model": "opus",
+              "effort": "high",
+              "default": true
+            },
+            {
+              "model": "opus",
+              "effort": "medium"
+            },
+            {
+              "model": "sonnet",
+              "effort": "high"
+            }
+          ],
+          "size": 8,
+          "judged": false,
+          "followup": {
+            "agent": "accord-critic",
+            "model": "opus",
+            "effort": "high",
+            "mode": "plan"
+          },
+          "note": "D-07: quality is gate plan passing and plan-critic Musts no more than the default's; each arm's plan gets one opus-high plan check.",
+          "samples": [
+            701,
+            702,
+            703,
+            704,
+            705,
+            706,
+            707,
+            708
+          ]
+        },
+        "executor": {
+          "agent": "accord-executor",
+          "route": "executor",
+          "arms": [
+            {
+              "model": "sonnet",
+              "effort": "high",
+              "default": true
+            },
+            {
+              "model": "sonnet",
+              "effort": "medium"
+            },
+            {
+              "model": "haiku",
+              "effort": "high"
+            },
+            {
+              "model": "opus",
+              "effort": "high",
+              "when": "sonnet high"
+            }
+          ],
+          "size": 5,
+          "judged": false,
+          "followup": {
+            "agent": "accord-reviewer",
+            "model": "sonnet",
+            "effort": "high",
+            "lens": "both"
+          },
+          "note": "D-15: opus high runs only on a sample where sonnet high failed, from the task's start commit (D-19 Ruling), outside the D-06 pick. One sonnet-high review of each build.",
+          "samples": [
+            801,
+            802,
+            803,
+            804,
+            805
+          ]
+        }
+      },
+      "runs": 1,
+      "modelJudge": {
+        "agent": "accord-critic",
+        "model": "opus",
+        "effort": "high",
+        "runs": 3
+      },
+      "prices": {
+        "haiku": 1,
+        "sonnet": 20,
+        "opus": 40
+      },
+      "pricesAt": "2026-12-02",
+      "estimate": {
+        "source": "10.1-RESEARCH.md, section Run and usage estimate (D-08)",
+        "pricesNote": "Factors are each model's input list price over haiku's: Haiku 5.5 $0.10, Sonnet 5.5 $2.00, Opus 5.5 $4.00 per million input tokens, so 1 : 20 : 40; one cost unit is about $0.10 at API list prices. Checked 2026-12-02 against the claude-api skill's pricing table (cached 2026-11-03); the live pricing page could not be fetched in that session. The output-to-input ratio is 5 for all three models, as `weighted` already holds. Not applied: a Haiku 5.5 prompt over 100K tokens costs $0.50 input, which would make haiku's factor 5 and sonnet's 4 and opus's 8 for such a run. The factors assume the haiku, sonnet and opus aliases resolve to the 5.5 models.",
+        "medians": {
+          "scout": {
+            "haiku low": {
+              "min": 2.8,
+              "wtok": 350000
+            },
+            "haiku high": {
+              "min": 6.7,
+              "wtok": 800000
+            },
+            "sonnet medium": {
+              "min": 1.5,
+              "wtok": 288000
+            },
+            "opus medium": {
+              "min": 1.5,
+              "wtok": 288000
+            }
+          },
+          "verifier": {
+            "sonnet medium": {
+              "min": 1.9,
+              "wtok": 83000
+            },
+            "sonnet low": {
+              "min": 1.9,
+              "wtok": 83000
+            },
+            "haiku medium": {
+              "min": 1.9,
+              "wtok": 83000
+            }
+          },
+          "reviewer": {
+            "sonnet high": {
+              "min": 3.8,
+              "wtok": 141000
+            },
+            "sonnet medium": {
+              "min": 3.8,
+              "wtok": 141000
+            },
+            "haiku high": {
+              "min": 3.8,
+              "wtok": 141000
+            },
+            "sonnet low": {
+              "min": 3.8,
+              "wtok": 141000
+            }
+          },
+          "final-reviewer": {
+            "opus high": {
+              "min": 10.3,
+              "wtok": 367000
+            },
+            "opus medium": {
+              "min": 10.3,
+              "wtok": 367000
+            },
+            "sonnet high": {
+              "min": 10.3,
+              "wtok": 367000
+            }
+          },
+          "judge": {
+            "sonnet high": {
+              "min": 1.3,
+              "wtok": 53000
+            },
+            "sonnet medium": {
+              "min": 1.3,
+              "wtok": 53000
+            },
+            "sonnet low": {
+              "min": 1.3,
+              "wtok": 53000
+            },
+            "haiku high": {
+              "min": 1.3,
+              "wtok": 53000
+            }
+          },
+          "critic-approach": {
+            "opus high": {
+              "min": 4.3,
+              "wtok": 208000
+            },
+            "opus medium": {
+              "min": 4.3,
+              "wtok": 208000
+            },
+            "sonnet high": {
+              "min": 4.3,
+              "wtok": 208000
+            }
+          },
+          "critic-plan": {
+            "opus high": {
+              "min": 4.3,
+              "wtok": 208000
+            },
+            "opus medium": {
+              "min": 4.3,
+              "wtok": 208000
+            },
+            "sonnet high": {
+              "min": 4.3,
+              "wtok": 208000
+            }
+          },
+          "planner": {
+            "opus high": {
+              "min": 3.1,
+              "wtok": 125000
+            },
+            "opus medium": {
+              "min": 3.1,
+              "wtok": 125000
+            },
+            "sonnet high": {
+              "min": 3.1,
+              "wtok": 125000
+            }
+          },
+          "executor": {
+            "sonnet high": {
+              "min": 4,
+              "wtok": 213000
+            },
+            "sonnet medium": {
+              "min": 4,
+              "wtok": 213000
+            },
+            "haiku high": {
+              "min": 4,
+              "wtok": 213000
+            },
+            "opus high": {
+              "min": 4,
+              "wtok": 213000
+            }
+          }
+        },
+        "followup": {
+          "planner": {
+            "min": 5.5,
+            "wtok": 263000
+          },
+          "executor": {
+            "min": 4.8,
+            "wtok": 187000
+          }
+        },
+        "modelJudge": {
+          "minutes": 3,
+          "wtok": 96000
+        },
+        "extrasPerResult": {
+          "critic-approach": 0.4,
+          "critic-plan": 0.4,
+          "final-reviewer": 0.4,
+          "reviewer": 1
+        },
+        "precheckShare": {
+          "min": 0.4,
+          "expected": 0.6,
+          "max": 0.8
+        },
+        "builds": {
+          "tickets": 3,
+          "minutesEach": 90
+        },
+        "v203": {
+          "lens": "both",
+          "intentSamples": 2,
+          "intentSamplesB": 4
+        },
+        "assumed": [
+          "scout minutes are the r2 transcript medians (haiku low 2.8, haiku high 6.7, sonnet medium 1.5); opus medium is taken as sonnet medium's",
+          "scout weighted tokens split RESEARCH's block of 11.5 M over 24 runs across the three arms; the split is a guess",
+          "every other part's arms share one per-run figure, RESEARCH's block minutes and weighted tokens divided by its runs (A5): no per-arm measurement exists for opus medium, the sonnet and haiku arms, or the judge",
+          "the conditional executor opus high arm reuses the executor figure; the follow-up reviews of its builds (at most 5) are not counted",
+          "a model-judge run is 3 minutes and 96 k weighted tokens, scaled from round 1 (A5)",
+          "expected extra findings per result to label (critics 0.4, final reviewer 0.4, reviewer 1.0) are guesses; RESEARCH puts the labelling at about 150 to 200 runs",
+          "the pre-check settles 40 to 80 percent of model-judge results, expected 60 percent: RESEARCH A9, not measured, and the owner may reject the variant",
+          "the V2-03 intent sample count is 2 at size A (RESEARCH A6: 35 of 147 findings are intent, of 8 samples) and 4 at size B (4 per lens); plan 05 replaces it from the sample list; its results are judged by the model judge, which the line counts",
+          "the plan-critic-out builds are 90 agent minutes each, scaled from round-1 medians (RESEARCH, no-critic variants)"
+        ]
+      },
+      "builds": [
+        {
+          "ticket": "ST-LN-73",
+          "roundOne": "cce952cbfaac25db78f05a7c84a2cd3da80926f1",
+          "tasks": 2,
+          "roundOneMusts": 2,
+          "signals": {
+            "sensitive": [],
+            "expected": 1,
+            "areas": [
+              "."
+            ],
+            "large": false,
+            "epic": false,
+            "risk": [
+              "parsing",
+              "regression"
+            ],
+            "fires": true,
+            "firesWithoutRisk": false
+          },
+          "fires": true,
+          "firesWithoutRisk": false,
+          "critic": 601
+        },
+        {
+          "ticket": "ST-LN-20",
+          "roundOne": "8885a9760121c2122a394b276ac49192150c4f27",
+          "tasks": 2,
+          "roundOneMusts": 1,
+          "signals": {
+            "sensitive": [],
+            "expected": 2,
+            "areas": [
+              "packages/cli/src",
+              "packages/cli/src/commands"
+            ],
+            "large": false,
+            "epic": false,
+            "risk": [
+              "complex-branching",
+              "data-loss"
+            ],
+            "fires": true,
+            "firesWithoutRisk": false
+          },
+          "fires": true,
+          "firesWithoutRisk": false,
+          "critic": 602
+        },
+        {
+          "ticket": "BUG-LN-4",
+          "roundOne": "34b77ead382e397cd29d9daa63709aca1f8cbdba",
+          "tasks": 4,
+          "roundOneMusts": 1,
+          "signals": {
+            "sensitive": [],
+            "expected": 5,
+            "areas": [
+              ".claude/skills/accord-verify",
+              ".github/workflows",
+              "accord",
+              "packages/core/skills/verify",
+              "packages/core/src/scaffold"
+            ],
+            "large": true,
+            "epic": false,
+            "risk": [
+              "data-loss",
+              "regression"
+            ],
+            "fires": true,
+            "firesWithoutRisk": true
+          },
+          "fires": true,
+          "firesWithoutRisk": true,
+          "critic": 603
+        }
+      ],
+      "buildsNote": "The approach-critic-out and both-critics-out builds were dropped (D-23). The three plan-critic-out tickets (D-09, D-11) are taken from the tickets with a round-1 Must and at most 4 round-1 tasks, no-signal first, then fewest tasks: ST-LN-73 and ST-LN-20 (2 tasks each; no signal fires once the risk marks are left out, which 37 of 39 plans carry) and BUG-LN-4 (4 tasks, tied with BUG-LN-11, which also has 2 sensitive paths; BUG-LN-4 fires on less). The same three are chosen whether `fires` counts the risk marks or not. BUG-LN-11 is the reserve. Each is also a critic-plan sample, so the critic's minutes on its round-1 plan are measured.",
+      "approved": {
+        "at": "2026-12-03",
+        "size": "A",
+        "precheck": false,
+        "v203": true,
+        "verifierArm": "haiku medium",
+        "d24": "as written",
+        "words": "The owner answered a standalone question in the Claude Code session by choosing options offered there, not freeform text; each chosen option was the one marked recommended: reviewer size: size A (recommended); model judge: on every result (recommended), so no pre-check; V2-03 runs: yes (recommended); lens edge: drop the edge samples (recommended); D-24 list: keep as read (recommended); verifier lower arm: haiku medium (recommended). Edge samples dropped, size A reviewer 7 samples, size B 20 (translated from Vietnamese)."
+      }
     }
   }
 }

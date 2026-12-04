@@ -74,13 +74,13 @@ it('risk:security accord-foreign-reviewer has only Read Grep and Glob and runs n
     description: expect.stringContaining('accord did not build'),
     tools: 'Read, Grep, Glob',
     model: 'sonnet',
-    effort: 'high',
+    effort: 'medium',
   });
   const tools = String(frontmatter(text).tools).split(/,\s*/);
   expect(tools.filter((t) => FORBIDDEN.includes(t))).toEqual([]);
 
   const routed = agentTargets(config({ models: { reviewer: { model: 'haiku' }, 'reviewer.final': { model: 'opus', effort: 'max' } } })).find((f) => f.path === path)?.text ?? '';
-  expect(frontmatter(routed)).toMatchObject({ model: 'haiku', effort: 'high' });
+  expect(frontmatter(routed)).toMatchObject({ model: 'haiku', effort: 'medium' });
 
   const body = flat(bodyOf(text));
   for (const phrase of [

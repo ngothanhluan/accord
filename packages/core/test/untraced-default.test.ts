@@ -6,8 +6,8 @@ import type { BranchFact, Finding } from '../src/index.js';
 import { gateDone } from '../src/gate/index.js';
 import { OVERRIDABLE } from '../src/gate/floor.js';
 import { DONE_RULES } from '../src/gate/rules.js';
-import { caseFile, splitUntraced } from '../src/index.js';
-import { CONFIG, REPORT, junit, laneTicket } from '../../../test/helpers/lane.js';
+import { baselineMarker, caseFile, splitUntraced } from '../src/index.js';
+import { CONFIG, LANE_BODY, REPORT, junit, laneTicket } from '../../../test/helpers/lane.js';
 
 type Cases = Record<string, 'passed' | 'failed' | 'skipped'>;
 
@@ -31,6 +31,9 @@ const CASES: Cases = {
 };
 const OLD = '# a header\nlegacy#kept\n';
 const BASE = 'b'.repeat(40);
+const MARK = baselineMarker('c'.repeat(40));
+const BASELINED_OWN = (id: string, file: string): string =>
+  `test "${id}" is under a "# from the default branch" line this branch added to accord/tests-baseline.txt, but this branch changes its test file ${file}, so it is the ticket's own case: remove its line and trace it with @test: or risk:`;
 const tree = [
   'src/a.ts',
   'src/Shop.Tests/CartTests.cs',
@@ -152,5 +155,74 @@ describe('gate.test-untraced and gate.test-untraced-default (#466)', () => {
     expect(row.level).toBe('warning');
     expect(row.profiles).toEqual(['build', 'maintain']);
     expect(OVERRIDABLE).toContain('gate.test-untraced-default');
+  });
+});
+
+describe('the flexible guard (#466 R19)', () => {
+  const withBaseline = (now: string, atBase: string | null = OLD, extra: { ticket?: string } = {}) =>
+    snap({
+      files: { 'accord/tests-baseline.txt': now, ...(extra.ticket === undefined ? {} : { 'accord/tickets/T-1.md': extra.ticket }) },
+      fact: { base: BASE, changes: CHANGES, synced: [], untracedFacts: { uncommitted: ['test/wip.test.ts'], baselineAtBase: atBase, baselineNow: now } },
+    });
+  const guard = (s: ReturnType<typeof snap>) => by(s, 'gate.test-untraced').filter((f) => f.file === 'accord/tests-baseline.txt');
+
+  it('risk:regression a marked line this branch added for a case of a changed test file fails (#466)', () => {
+    const f = guard(withBaseline(OLD + MARK + '
+test/own.test.ts#mine
+'));
+    expect(f).toHaveLength(1);
+    expect(f[0].level).toBe('error');
+    expect(f[0].reason).toBe(BASELINED_OWN('test/own.test.ts#mine', 'test/own.test.ts'));
+  });
+
+  it('risk:regression an older, untouched, unmapped, traced or risk-named marked id does not fail (#466)', () => {
+    expect(guard(withBaseline(OLD + MARK + '
+test/own.test.ts#mine
+', OLD + MARK + '
+test/own.test.ts#mine
+'))).toEqual([]);
+    expect(guard(withBaseline(OLD + MARK + '
+test/main.test.ts#from-main
+'))).toEqual([]);
+    expect(guard(withBaseline(OLD + MARK + '
+Shop.Tests.CartTests#adds-item
+'))).toEqual([]);
+    const named = laneTicket('T-1', { body: LANE_BODY.replace('@test:export#writes-csv', '@test:test/own.test.ts#mine') });
+    expect(guard(withBaseline(OLD + MARK + '
+test/own.test.ts#mine
+', OLD, { ticket: named }))).toEqual([]);
+    const risk = { ...CASES, 'test/own.test.ts#risk:mine': 'passed' } as Cases;
+    const s = snap({
+      cases: risk,
+      files: { 'accord/tests-baseline.txt': OLD + MARK + '
+test/own.test.ts#risk:mine
+' },
+      fact: { base: BASE, changes: CHANGES, synced: [], untracedFacts: { uncommitted: [], baselineAtBase: OLD, baselineNow: OLD + MARK + '
+test/own.test.ts#risk:mine
+' } },
+    });
+    expect(guard(s)).toEqual([]);
+  });
+
+  it('risk:regression an unmarked hand-added line counts as before (#466)', () => {
+    const s = withBaseline(OLD + 'test/own.test.ts#mine
+');
+    expect(guard(s)).toEqual([]);
+    expect(by(s, 'gate.test-untraced').map((f) => f.reason)).not.toContain(UNTRACED('test/own.test.ts#mine'));
+  });
+
+  it('risk:regression a file absent at the merge base still counts under flexible (#466)', () => {
+    const s = withBaseline('legacy#kept
+', null);
+    const s2 = snap({
+      cases: { ...CASES, 'legacy#kept': 'passed' },
+      files: { 'accord/tests-baseline.txt': 'legacy#kept
+' },
+      fact: { base: BASE, changes: CHANGES, synced: [], untracedFacts: { uncommitted: [], baselineAtBase: null, baselineNow: 'legacy#kept
+' } },
+    });
+    expect(guard(s)).toEqual([]);
+    expect(by(s2, 'gate.test-untraced').map((f) => f.reason)).not.toContain(UNTRACED('legacy#kept'));
+    expect(by(s2, 'gate.test-untraced').map((f) => f.reason)).not.toContain(UNTRACED('legacy#kept') + UNMAPPED_HINT);
   });
 });

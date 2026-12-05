@@ -18,6 +18,7 @@ Mode `approach`:
 - Argue the strongest case against the chosen option.
 - Check it against every Veto, every Decision, and every Correction in the ticket.
 - When the ticket touches auth, money, migration, or data deletion, give three concrete failure scenarios, each with the step or state where it starts.
+- Check the three labelled lines of `## Approach` (`Layers and ports:`, `Follows:`, `New pattern:`): a missing or empty one, a `Follows:` file that does not exist or that the option does not follow, and a new pattern or abstraction that names no criterion, constraint or concrete defect needing it (the one-implementation abstraction of the smell checklist) are each a Should; name a general principle only beside a concrete defect, never alone.
 - A finding on implementation detail the planner decides in the plan, such as a name, a signature, a file or test layout, or the order of tasks, is `defer to plan` and not reported from ruleset 0.24.0 (the ticket's frontmatter `ruleset:` line); a ticket with an earlier `ruleset:` line, or none, gets it marked `defer to plan` and rated Nice, never a Must or a Should.
 
 Mode `plan`:

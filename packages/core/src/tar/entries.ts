@@ -126,9 +126,22 @@ export function tarEntries(bytes: Uint8Array): { entries: TarEntry[]; problem?: 
   }
 }
 
+const DEVICE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+
 /** D-05, T-10.1.1-05: why a tar path may not be written into the export, or undefined when it may. `windows` adds the names NTFS refuses. */
 export function unsafeEntryReason(path: string, windows: boolean): string | undefined {
-  void path; // the rules arrive with the hostile-name cases (Task 2)
-  void windows;
+  if (path === '') return 'is empty';
+  const segments = path.split('/');
+  // Windows also reaches a .git folder through its 8.3 short name.
+  if (segments.some((s) => s.toLowerCase() === '.git' || (windows && /^git~[0-9]+$/i.test(s)))) return 'has a .git segment';
+  if (path.startsWith('/') || /^[A-Za-z]:(?:[/]|$)/.test(path)) return 'is absolute';
+  if (segments.includes('..')) return 'has a .. segment';
+  if (path.includes('\x5c')) return 'holds a backslash'; // \x5c is the backslash itself
+  // eslint-disable-next-line no-control-regex -- the control characters are what is refused
+  if (/[\u0000-\u001f\u007f]/.test(path)) return 'holds a control character';
+  if (!windows) return undefined;
+  if (/[:<>"|?*]/.test(path)) return 'holds a character Windows forbids';
+  if (segments.some((s) => DEVICE.test(s.split('.')[0]!))) return 'is a Windows device name';
+  if (segments.some((s) => s !== '.' && /[. ]$/.test(s))) return 'ends in a dot or space';
   return undefined;
 }

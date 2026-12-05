@@ -10,7 +10,7 @@ const nodeBuiltins = [
 const purity = 'core is isomorphic: no Node built-ins (CORE-01)';
 
 export default tseslint.config(
-  { ignores: ['**/dist/**', '**/node_modules/**', '**/src/generated/**'] },
+  { ignores: ['**/dist/**', '**/node_modules/**', '**/src/generated/**', '**/.accord-reports/**'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

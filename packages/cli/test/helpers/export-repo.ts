@@ -36,8 +36,11 @@ function gitInput(repo: string, input: string, ...args: string[]): string {
   return execFileSync('git', args, { cwd: repo, input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] });
 }
 
-/** A repository with a base commit (`README.md`, `old.txt`) and a head commit that adds the awkward entries and deletes `old.txt`. The caller cleans `repo` up. */
-export function makeExportRepo(): ExportRepo {
+/**
+ * A repository with a base commit (`README.md`, `old.txt`) and a head commit that adds the awkward entries and deletes `old.txt`; the head also holds a root `.ignore`.
+ * `twins` adds `Twin.txt` and `twin.txt`, two paths that differ only in case. `hostile` adds a `.git` folder with a `config` file (git refuses such a path in an archive, as it refuses `a:b.txt` on Windows). The caller cleans `repo` up.
+ */
+export function makeExportRepo(options: { hostile?: boolean; twins?: boolean } = {}): ExportRepo {
   const repo = makeEmptyRepo();
   gitRun(repo, 'config', 'user.email', 'an@example.com');
   gitRun(repo, 'config', 'user.name', 'an');
@@ -52,6 +55,7 @@ export function makeExportRepo(): ExportRepo {
     'src/a.ts': 'export const a = 1;\n',
     'package-lock.json': '{}\n',
     'a b.txt': 'a space in the name\n',
+    '.ignore': 'the tree own ignore\n',
     [LONG_PATH]: 'export const long = 1;\n',
   });
   writeFileSync(join(repo, 'bin.dat'), BINARY);
@@ -60,7 +64,11 @@ export function makeExportRepo(): ExportRepo {
   gitRun(repo, 'update-index', '--add', '--cacheinfo', `120000,${blob(repo, '../../outside')},link`);
   // git refuses a name with a colon in the index on Windows, so that entry joins the root tree through mktree
   const rows = gitRun(repo, 'ls-tree', '-z', gitRun(repo, 'write-tree').trim());
-  const tree = gitInput(repo, `${rows}100644 blob ${blob(repo, 'a name Windows cannot hold\n')}\ta:b.txt\0`, 'mktree', '-z').trim();
+  const dotGit =
+    options.hostile === true ? `040000 tree ${gitInput(repo, `100644 blob ${blob(repo, '[core]\n')}\tconfig\0`, 'mktree', '-z').trim()}\t.git\0` : '';
+  const twin = (name: string): string => `100644 blob ${blob(repo, name + '\n')}\t${name}\0`;
+  const twins = options.twins === true ? twin('Twin.txt') + twin('twin.txt') : '';
+  const tree = gitInput(repo, `${rows}${dotGit}${twins}100644 blob ${blob(repo, 'a name Windows cannot hold\n')}\ta:b.txt\0`, 'mktree', '-z').trim();
   const head = gitInput(repo, 'head\n', 'commit-tree', tree, '-p', base).trim();
   gitRun(repo, 'update-ref', 'HEAD', head);
   return { repo, base, head };

@@ -24,7 +24,7 @@ No model was run. The replies were paid for in their own rounds; this report rea
 
 ## Ground truth per sample
 
-The report's truth is core's rule (R9): the files modified or deleted by the first-parent commits of `refs/remotes/origin/HEAD` (at `994c18f208a1`) that touch `accord/tickets/<id>/` and add a file there (the ticket's own pull requests), kept where the sample's base tree holds them, the ticket's own file and folder left out. truthOf's list (`scripts/benchmark.mjs`: each `t/<id>` merge, merge base to branch tip, kept where the base holds them) is shown beside it. Every path that differs is named below with its reason.
+The report's truth is core's rule (R9): the files modified or deleted by the first-parent commits of `refs/remotes/origin/HEAD` (at `dd97a289f9f4`) that touch `accord/tickets/<id>/` and add a file there (the ticket's own pull requests), kept where the sample's base tree holds them, the ticket's own file and folder left out. truthOf's list (`scripts/benchmark.mjs`: each `t/<id>` merge, merge base to branch tip, kept where the base holds them) is shown beside it. Every path that differs is named below with its reason.
 
 | sample | base | core's rule | truthOf | scored against |
 | --- | --- | ---: | ---: | --- |
@@ -272,6 +272,74 @@ The files the scouts missed:
 | BUG-LN-25 | `packages/core/src/generated/templates.ts` | generated copy | no | no |
 | BUG-LN-27 | `packages/cli/src/load/fs.ts` | other | no | no |
 | BUG-LN-27 | `packages/cli/src/run.ts` | other | no | yes |
+
+## Graph and D-05 at equal length (follow-up to the review of plan 08)
+
+**How to read this.** An independent review found the first comparison unfair: D-05's list is capped at 12 files and the graph list is not, so "shown by graph" beside "shown by D-05" compared lists of different length. Here the two are compared at equal length (`graph@12` is the graph list put in D-05's order, tests first and then code point order of the path, cut at 12) and uncapped beside uncapped, and the difference is counted both ways: "graph only" is a missed file the graph list shows and D-05's uncapped list does not, "D-05 only" is the reverse. The decision rule: the graph is worth a live scout run only if graph only is clearly non-zero on at least 3 distinct tickets (the last table counts each ticket's missed files once, not once per reply). If graph only is near zero, the graph is D-05 without a cap, and the fix is D-05's ranking or cap, not a graph setting.
+
+In the tables: "D-05@12" is D-05's capped list, "D-05 uncapped" its list with no cap, "graph" the graph list with no cap, "graph@12" its first 12 files; "graph@12 only" and "D-05@12 only" are the same difference taken between the two capped lists. Every count is a count of missed files (`## Files` scope) the list shows, and an upper bound: no scout was asked to confirm any listed file. Weighted cost 0: no model was run.
+
+### Per sample, per ticket and in total
+
+| sample | kind | replies | missed | D-05@12 | D-05 uncapped | graph | graph@12 | graph only | D-05 only | graph@12 only | D-05@12 only | D-05 uncapped list (mean) | graph list (mean) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 (ST-LN-26) | first | 18 | 601 | 16 | 38 | 26 | 23 | 0 | 12 | 10 | 3 | 14.278 | 6.5 |
+| 1 (ST-LN-26) | repair | 9 | 324 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| 2 (ST-LN-31) | first | 18 | 1177 | 23 | 70 | 19 | 16 | 0 | 51 | 13 | 20 | 21.833 | 3.444 |
+| 2 (ST-LN-31) | repair | 9 | 605 | 5 | 10 | 2 | 2 | 0 | 8 | 1 | 4 | 6.556 | 0.778 |
+| 4 (ST-LN-30) | first | 18 | 181 | 7 | 27 | 20 | 7 | 0 | 7 | 0 | 0 | 24.5 | 14.722 |
+| 4 (ST-LN-30) | repair | 9 | 101 | 3 | 10 | 8 | 3 | 0 | 2 | 0 | 0 | 11 | 7.889 |
+| 5 (ST-LN-8) | first | 18 | 531 | 76 | 124 | 35 | 35 | 0 | 89 | 14 | 55 | 15 | 5.056 |
+| 5 (ST-LN-8) | repair | 9 | 273 | 30 | 45 | 10 | 10 | 0 | 35 | 5 | 25 | 10.444 | 2.889 |
+| all r2 | first | 72 | 2490 | 122 | 259 | 100 | 81 | 0 | 159 | 37 | 78 | 18.903 | 7.431 |
+| all r2 | repair | 36 | 1303 | 38 | 65 | 20 | 15 | 0 | 45 | 6 | 29 | 7 | 2.889 |
+| r3-1 (ST-LN-21) | reply | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 53 | 1 |
+| r3-2 (BUG-LN-27) | reply | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 228.5 | 105.75 |
+| r3-3 (BUG-LN-3) | reply | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
+| r3-4 (ST-LN-20) | reply | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 34 | 4 |
+| r3-5 (ST-LN-55) | reply | 3 | 42 | 1 | 11 | 1 | 1 | 0 | 10 | 0 | 0 | 114.333 | 13 |
+| r3-6 (ST-LN-17) | reply | 4 | 71 | 3 | 43 | 23 | 6 | 0 | 20 | 4 | 1 | 134 | 81.25 |
+| r3-7 (ST-LN-7) | reply | 4 | 16 | 0 | 5 | 1 | 0 | 0 | 4 | 0 | 0 | 100.25 | 69.25 |
+| r3-8 (ST-LN-19) | reply | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 124.333 | 73.333 |
+| all r3 | reply | 29 | 129 | 4 | 59 | 25 | 7 | 0 | 34 | 4 | 1 | 99.483 | 44.966 |
+| BUG-LN-24 | done | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 3 | 3 |
+| BUG-LN-25 | done | 1 | 4 | 0 | 3 | 3 | 0 | 0 | 0 | 0 | 0 | 265 | 209 |
+| BUG-LN-27 | done | 1 | 2 | 0 | 2 | 1 | 0 | 0 | 1 | 0 | 0 | 157 | 25 |
+| BUG-LN-28 | done | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 3 | 13 |
+| all done | done | 4 | 6 | 0 | 5 | 4 | 0 | 0 | 1 | 0 | 0 | 107 | 62.5 |
+
+### Per ticket, distinct missed files
+
+| ticket | sources | replies | distinct missed | D-05 uncapped shows | graph shows | graph only | D-05 only | graph only (pooled) | barrel seed |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| BUG-LN-24 | done | 1 | 0 | 0 | 0 | 0 | 0 | 0 | no |
+| BUG-LN-25 | done | 1 | 4 | 3 | 3 | 0 | 0 | 0 | yes: packages/core/src/index.ts |
+| BUG-LN-27 | r3, done | 5 | 2 | 2 | 1 | 0 | 1 | 0 | no |
+| BUG-LN-28 | done | 1 | 0 | 0 | 0 | 0 | 0 | 0 | no |
+| BUG-LN-3 | r3 | 4 | 0 | 0 | 0 | 0 | 0 | 0 | no |
+| ST-LN-17 | r3 | 4 | 22 | 15 | 9 | 0 | 7 | 0 | no |
+| ST-LN-19 | r3 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | yes: packages/core/src/index.ts |
+| ST-LN-20 | r3 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | no |
+| ST-LN-21 | r3 | 4 | 0 | 0 | 0 | 0 | 0 | 0 | no |
+| ST-LN-26 | r2 | 27 | 36 | 8 | 5 | 0 | 5 | 0 | no |
+| ST-LN-30 | r2 | 27 | 13 | 4 | 3 | 0 | 2 | 0 | no |
+| ST-LN-31 | r2 | 27 | 68 | 19 | 9 | 0 | 12 | 0 | no |
+| ST-LN-55 | r3 | 3 | 16 | 5 | 1 | 0 | 4 | 0 | no |
+| ST-LN-7 | r3 | 4 | 6 | 2 | 1 | 0 | 1 | 0 | no |
+| ST-LN-8 | r2 | 27 | 33 | 9 | 3 | 0 | 6 | 0 | no |
+| all |  | 141 | 200 | 67 | 35 | 0 | 38 | 0 |  |
+
+Tickets seen in more than one source, merged into one row: BUG-LN-27 (r3, done).
+
+Per ticket: "distinct missed" is the union of the files its replies missed (a done ticket and a round r3 sample of the same ticket count as replies of that ticket); "D-05 uncapped shows" and "graph shows" are the distinct missed files some reply's list shows; "graph only" is the distinct missed files that, in at least one reply, the graph list showed and that reply's own uncapped D-05 list did not; "graph only (pooled)" is the distinct files some reply's graph list shows and no reply's D-05 list shows.
+
+A barrel seed is a `## Files` entry named `index.<extension>`: it is imported by every file that imports anything from its folder, so its graph list is wide by construction.
+
+tickets with graph-only files > 0: 0 of 15
+
+tickets with graph-only files > 0, excluding barrel-seed tickets (BUG-LN-25, ST-LN-19): 0 of 13
+
+tickets with pooled graph-only files > 0: 0 of 15
 
 ## Limits
 

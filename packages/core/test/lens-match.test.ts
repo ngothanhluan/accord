@@ -1,6 +1,6 @@
 // Phase 11 plan 04 (11-ac-5, D-04, D-05): which team lenses a package's diff names. The lens file is data a team writes; matching is the security file's path-entry matcher, so there is one matcher.
 import { describe, expect, it } from 'vitest';
-import { BUILT_IN_LENS_NAMES, LENS_DIR, lensMatches, lensesFor, lintSnapshot, loadSnapshot, parseLens } from '../src/index.js';
+import { BUILT_IN_LENS_NAMES, LENS_DIR, lensMatches, lensesFor, lintSnapshot, loadSnapshot, parseLens, SMELL_LENS, UI_LENS } from '../src/index.js';
 
 const lens = (name: string, frontmatter: string[], body = '- A check.\n') => parseLens(`${LENS_DIR}${name}.md`, ['---', ...frontmatter, '---', '', body].join('\n'));
 
@@ -63,8 +63,19 @@ describe('parseLens', () => {
     expect(bad.mode).toBe('ask');
   });
 
-  it('risk:parsing the built-in lens names are the six role lenses (D-04)', () => {
-    expect([...BUILT_IN_LENS_NAMES]).toEqual(['intent', 'quality', 'security', 'integration', 'both', 'ui']);
+  it('risk:parsing the built-in lens names are the role lenses, ui and smell (D-04, D-18)', () => {
+    expect([...BUILT_IN_LENS_NAMES]).toEqual(['intent', 'quality', 'security', 'integration', 'both', 'ui', 'smell']);
+  });
+
+  it('risk:security a team file accord/lenses/smell.md has a problem naming the built-in lenses, so lint.lens-file reports it (D-18, T-10.1.1-08)', () => {
+    const taken = parseLens(`${LENS_DIR}smell.md`, '---\non_finding: warn\n---\n\n- A weaker check.\n');
+    expect(taken.problems).toHaveLength(1);
+    expect(taken.problems[0].reason).toContain('"smell"');
+    expect(taken.problems[0].reason).toContain(BUILT_IN_LENS_NAMES.join(', '));
+    const files = { [`${LENS_DIR}smell.md`]: '---\non_finding: warn\n---\n\n- A weaker check.\n' };
+    const found = lintSnapshot(loadSnapshot({ files, tree: Object.keys(files) })).findings.filter((f) => f.rule === 'lint.lens-file');
+    expect(found).toHaveLength(1);
+    expect(found[0].reason).toContain('smell');
   });
 });
 
@@ -91,5 +102,44 @@ describe('lensesFor', () => {
     const found = lintSnapshot(loadSnapshot({ files, tree: Object.keys(files) })).findings.filter((f) => f.rule === 'lint.lens-file');
     expect(found).toHaveLength(1);
     expect(found[0].reason).toContain('^[a-z0-9][a-z0-9-]*$');
+  });
+});
+
+describe('the smell lens (D-18)', () => {
+  it('risk:regression the checklist is core data of mode block with no paths and no problem, each item a list item naming a failing case or a cost, and it names the glossary (D-18)', () => {
+    expect(SMELL_LENS.name).toBe('smell');
+    expect(SMELL_LENS.mode).toBe('block');
+    expect(SMELL_LENS.paths).toBeUndefined();
+    expect(SMELL_LENS.problems).toEqual([]);
+    const items = SMELL_LENS.body.split('\n').filter((l) => l.trim() !== '');
+    expect(items.length).toBeGreaterThanOrEqual(11);
+    for (const line of items) {
+      expect(line.startsWith('- '), line).toBe(true);
+      expect(/failing case|cost/.test(line), line).toBe(true);
+    }
+    const text = SMELL_LENS.body.toLowerCase();
+    for (const item of ['restate', 'defensive', 'swallow', 'one implementation', 'forward', 'nothing sets', 'dead branch', 'near-duplicate', 'noise', 'magic value', 'accord/product/glossary.md']) {
+      expect(text, item).toContain(item);
+    }
+    expect(SMELL_LENS.body).not.toContain('\\');
+  });
+
+  it('risk:regression lensesFor with smell true lists the built-in smell lens once, before the team lenses, and never runs a team file of that name (D-18)', () => {
+    const teamSmell = lens('smell', ['on_finding: warn'], '- A weaker check.\n');
+    const db = lens('db', []);
+    const picked = lensesFor([teamSmell, db], { lane: 'M', changed: ['src/x.ts'], others: [], smell: true });
+    expect(picked.map((l) => l.name)).toEqual(['smell', 'db']);
+    expect(picked[0]).toBe(SMELL_LENS);
+    expect(picked[0].body).toBe(SMELL_LENS.body);
+    // with smell false or absent the built-in lens is not run, and the team file of that name still is not
+    expect(lensesFor([teamSmell, db], { lane: 'M', changed: ['src/x.ts'], others: [] }).map((l) => l.name)).toEqual(['db']);
+    expect(lensesFor([teamSmell, db], { lane: 'M', changed: ['src/x.ts'], others: [], smell: false }).map((l) => l.name)).toEqual(['db']);
+  });
+
+  it('risk:regression ui comes first, then smell, then the team lenses by name, and lane S, lane R and no lane get none (D-18)', () => {
+    const names = (lane: string | undefined) => lensesFor([lens('zeta', []), lens('db', [])], { lane, changed: ['src/x.ts'], others: [], ui: true, smell: true }).map((l) => l.name);
+    for (const lane of ['M', 'L', 'P']) expect(names(lane), lane).toEqual(['ui', 'smell', 'db', 'zeta']);
+    for (const lane of ['S', 'R', undefined]) expect(names(lane), String(lane)).toEqual([]);
+    expect(lensesFor([], { lane: 'M', changed: [], others: [], ui: true, smell: true })).toEqual([UI_LENS, SMELL_LENS]);
   });
 });

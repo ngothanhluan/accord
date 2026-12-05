@@ -1,11 +1,11 @@
 // Phase 10.1.1 plan 05 (D-05): `accord diff-package <base> <head> --out <file>` exports the head commit into the git-ignored report folder, so a reviewer reads the
 // reviewed code and not the working tree.
-import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { exportHead } from '../src/load/export-head.js';
 import { UsageError } from '../src/load/fs.js';
-import { BINARY, LONG_PATH, makeExportRepo } from './helpers/export-repo.js';
+import { BINARY, LONG_PATH, makeExportRepo, NFC_NAME, NFD_NAME } from './helpers/export-repo.js';
 import { cleanup, run } from './helpers/repo.js';
 
 const exportLine = (out: string): string => /^export: (.+)$/m.exec(out)?.[1] ?? '';
@@ -140,6 +140,155 @@ it.skipIf(process.platform === 'win32' || process.platform === 'darwin')('risk:s
   try {
     expect(twins).toEqual([]);
     expect(readFileSync(at(dir, 'twin.txt'), 'utf8')).toBe('twin.txt\n');
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it('risk:security an ignore file at any depth and in any case is left out and listed, and the rest of the head is written (review CR-01)', async () => {
+  const { repo, base, head } = makeExportRepo({ ignores: true });
+  try {
+    const res = await run(['diff-package', base, head, '--out', 'p.md'], repo);
+    expect(res.err).toBe('');
+    expect(res.code).toBe(0);
+    const dir = exportLine(res.out);
+    const lines = leftOut(readFileSync(fileLine(res.out), 'utf8'));
+    for (const path of ['.rgignore', 'sub/.ignore', 'sub/.GitIgnore']) {
+      expect(lines).toContain(`- ${path} — an ignore file: it could hide files from a search`);
+      expect(existsSync(at(dir, path))).toBe(false);
+    }
+    // the export's own root .ignore is still written, and the tree's root .ignore still gives way to it
+    expect(lines).toContain("- .ignore — replaced by the export's own .ignore");
+    expect(readFileSync(at(dir, '.ignore'), 'utf8')).toBe('!*\n');
+    expect(readFileSync(at(dir, 'sub/evil.js'), 'utf8')).toBe('export const evil = 1;\n');
+    expect(readFileSync(at(dir, 'sub/kept.js'), 'utf8')).toBe('export const kept = 1;\n');
+    expect(readFileSync(at(dir, 'src/a.ts'), 'utf8')).toBe('export const a = 1;\n');
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it('risk:security the head .gitattributes cannot drop or rewrite a file of the export: every one is left out and listed (review WR-01)', async () => {
+  const { repo, base, head } = makeExportRepo({ attributes: true });
+  try {
+    const res = await run(['diff-package', base, head, '--out', 'p.md'], repo);
+    expect(res.err).toBe('');
+    expect(res.code).toBe(0);
+    const dir = exportLine(res.out);
+    // export-ignore is not obeyed, export-subst does not expand: the committed bytes
+    expect(readFileSync(at(dir, 'src/evil.js'), 'utf8')).toBe('export const evil = 1;\n');
+    expect(readFileSync(at(dir, 'src/a.ts'), 'utf8')).toBe('export const a = 1;\n');
+    expect(readFileSync(at(dir, 'subst.txt'), 'utf8')).toBe('commit $Format:%H$ text\n');
+    const lines = leftOut(readFileSync(fileLine(res.out), 'utf8'));
+    for (const path of ['.gitattributes', 'src/.gitattributes']) {
+      expect(lines).toContain(`- ${path} — its export attributes would change the export`);
+      expect(existsSync(at(dir, path))).toBe(false);
+    }
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it.runIf(process.platform === 'win32' || process.platform === 'darwin')('risk:security a file whose name differs only in case from a folder is left out and listed, never a crash, where the disk folds case (review WR-02)', async () => {
+  const { repo, base, head } = makeExportRepo({ folderTwin: true });
+  try {
+    const res = await run(['diff-package', base, head, '--out', 'p.md'], repo);
+    expect(res.err).toBe('');
+    expect(res.code).toBe(0);
+    const dir = exportLine(res.out);
+    expect(leftOut(readFileSync(fileLine(res.out), 'utf8'))).toContain('- lib — differs only in case from a path already written');
+    expect(readFileSync(at(dir, 'Lib/inner.txt'), 'utf8')).toBe('inner\n');
+    expect(readFileSync(at(dir, 'src/a.ts'), 'utf8')).toBe('export const a = 1;\n');
+    expect(readFileSync(at(dir, '.accord-export'), 'utf8').split('\n')[0]).toBe(head);
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it.skipIf(process.platform === 'win32' || process.platform === 'darwin')('risk:security a folder and a file whose names differ only in case are both written where the disk keeps case (review WR-02)', async () => {
+  const { repo, base, head } = makeExportRepo({ folderTwin: true });
+  try {
+    const res = await run(['diff-package', base, head, '--out', 'p.md'], repo);
+    expect(res.code).toBe(0);
+    const dir = exportLine(res.out);
+    expect(leftOut(readFileSync(fileLine(res.out), 'utf8')).filter((l) => l.includes('differs only'))).toEqual([]);
+    expect(readFileSync(at(dir, 'Lib/inner.txt'), 'utf8')).toBe('inner\n');
+    expect(readFileSync(at(dir, 'lib'), 'utf8')).toBe('lib\n');
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it.runIf(process.platform === 'win32' || process.platform === 'darwin')('risk:security a second name that differs only in Unicode form is left out and listed where the disk folds case (review IN-02)', async () => {
+  const { repo, base, head } = makeExportRepo({ forms: true });
+  try {
+    const res = await run(['diff-package', base, head, '--out', 'p.md'], repo);
+    expect(res.code).toBe(0);
+    const dir = exportLine(res.out);
+    // git orders the decomposed name first (e before the lead byte of the precomposed letter), so the precomposed one is the second
+    expect(leftOut(readFileSync(fileLine(res.out), 'utf8'))).toContain(`- ${NFC_NAME} — differs only in Unicode form or case from a path already written`);
+    expect(readFileSync(at(dir, NFD_NAME), 'utf8')).toBe(NFD_NAME + '\n');
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it.skipIf(process.platform === 'win32' || process.platform === 'darwin')('risk:security both Unicode forms of a name are written where the disk keeps case (review IN-02)', async () => {
+  const { repo, base, head } = makeExportRepo({ forms: true });
+  try {
+    const res = await run(['diff-package', base, head, '--out', 'p.md'], repo);
+    expect(res.code).toBe(0);
+    const dir = exportLine(res.out);
+    expect(leftOut(readFileSync(fileLine(res.out), 'utf8')).filter((l) => l.includes('differs only'))).toEqual([]);
+    expect(readFileSync(at(dir, NFC_NAME), 'utf8')).toBe(NFC_NAME + '\n');
+    expect(readFileSync(at(dir, NFD_NAME), 'utf8')).toBe(NFD_NAME + '\n');
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it('risk:security an export made before the ignore and attribute rules (a marker with no format line) is rebuilt, not reused (review CR-01)', async () => {
+  const { repo, base, head } = makeExportRepo({ ignores: true });
+  try {
+    const dir = exportLine((await run(['diff-package', base, head, '--out', 'p.md'], repo)).out);
+    // the marker an earlier release wrote: the sha, then the entries left out, and the .rgignore it wrote
+    writeFileSync(at(dir, '.accord-export'), `${head}\n.ignore\treplaced by the export's own .ignore\n`);
+    writeFileSync(at(dir, '.rgignore'), '*\n');
+    const res = await run(['diff-package', base, head, '--out', 'p.md'], repo);
+    expect(res.code).toBe(0);
+    expect(existsSync(at(dir, '.rgignore'))).toBe(false);
+    expect(leftOut(readFileSync(fileLine(res.out), 'utf8'))).toContain('- .rgignore — an ignore file: it could hide files from a search');
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it('risk:security a tree git cannot read while the export rebuilds it is a usage error with nothing exported (review IN-08)', () => {
+  const { repo, head } = makeExportRepo({ missing: true });
+  try {
+    let caught: unknown;
+    try {
+      exportHead(repo, head);
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught).toBeInstanceOf(UsageError);
+    expect((caught as Error).message).toContain('nothing was exported');
+    expect(readdirSync(join(repo, '.accord-reports', '_diff'))).toEqual([]);
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it('risk:data-loss --out never takes a name that starts with head-, the export folder and its tar, and nothing is written (review IN-08)', async () => {
+  const { repo, base, head } = makeExportRepo();
+  try {
+    for (const name of [`head-${head.slice(0, 12)}`, `head-${head.slice(0, 12)}.tar`, 'Head-x.md']) {
+      const res = await run(['diff-package', base, head, '--out', name], repo);
+      expect(res.code, name).toBe(2);
+      expect(res.err, name).toContain('head-');
+    }
+    expect(existsSync(join(repo, '.accord-reports'))).toBe(false);
   } finally {
     cleanup(repo);
   }

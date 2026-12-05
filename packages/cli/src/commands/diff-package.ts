@@ -4,8 +4,10 @@
 // Phase 8.5 D-14, D-23, R-9: after the title the package carries the default branch's `## Conventions` and the range's own `## Product files changed` (the foreign reviewer's
 // blocks), unless `--pr <url>` names another repository's pull request, which gets one line saying none; the CLI tells this repository's pull request from another's by comparing the
 // link with origin's URL, and runs no network command: `--pr` alone prints where to fetch from. `--out <file>` writes only into the git-ignored report folder (`.accord-reports/_diff/`).
+// Phase 10.1.1 D-05: with `--out` the head commit is also exported there (`load/export-head.ts`), and the package names that folder.
 import { execFileSync } from 'node:child_process';
 import { fetchLine, otherRepositoryLine, productBlocks, pullRequestOf, repositoryOf, unknownRepositoryLine } from '@accord-dev/accord-core';
+import { exportHead } from '../load/export-head.js';
 import { defaultRefOf, UsageError } from '../load/fs.js';
 import { packageDiff, why } from '../load/package-diff.js';
 import { originUrl, productChange, readProductText } from '../load/product.js';
@@ -78,14 +80,21 @@ export function diffPackage(ctx: CommandContext, base: string | undefined, head:
     if (e instanceof UsageError) throw e;
     throw new UsageError(`cannot diff ${base}...${head}: ${why(e)}`);
   }
-  const title = `# Diff package ${base}...${head}\nBase: ${baseSha}\nHead: ${headSha}\nChanged lines: ${lines}`;
-  // D-23, R-5: with `--out` the text is written through the one writer of agent files and stdout says what a skill reads: the changed-line count, then the path.
+  // D-05: with `--out` the head is exported and the package names the folder (`Export:` after `Head:`) and what the export left out, before any other section; a stdout-only run exports nothing
+  const exported = options.out === undefined ? undefined : exportHead(ctx.root, headSha);
+  const title = `# Diff package ${base}...${head}\nBase: ${baseSha}\nHead: ${headSha}\n${exported === undefined ? '' : `Export: ${exported.dir}\n`}Changed lines: ${lines}`;
+  const notExported =
+    exported === undefined
+      ? []
+      : [`## Not exported\n${exported.notExported.length === 0 ? '(none)' : exported.notExported.map((n) => `- ${n.path} — ${n.why}`).join('\n')}`];
+  // D-23, R-5: with `--out` the text is written through the one writer of agent files and stdout says what a skill reads: the changed-line count, then the path, then the export folder.
   const emit = (text: string): number => {
-    ctx.stdout.write(options.out === undefined ? text : `Changed lines: ${lines}\nfile: ${writeAgentFile(ctx.root, DIFF_FOLDER, options.out, text)}\n`);
+    const file = options.out === undefined ? undefined : writeAgentFile(ctx.root, DIFF_FOLDER, options.out, text);
+    ctx.stdout.write(file === undefined ? text : `Changed lines: ${lines}\nfile: ${file}\nexport: ${exported?.dir ?? ''}\n`);
     return 0;
   };
   // 8.5-ac-19: the security package holds the checklist and what it matches, and no product text.
-  if (options.security === true) return emit(securityText(title, securitySections(ctx.snapshot, pkg.diff, pkg.changed, true, { root: ctx.root, head: headSha }, pkg.unread)));
+  if (options.security === true) return emit(securityText([title, ...notExported].join('\n\n'), securitySections(ctx.snapshot, pkg.diff, pkg.changed, true, { root: ctx.root, head: headSha }, pkg.unread)));
   // D-14: this repository's review (no link, or a link of this repository's own pull request) gets the default branch's conventions and the range's change; another repository's gets one line.
   const where = options.pr === undefined ? ({ kind: 'this' } as const) : repositoryOf(pullRequestOf(options.pr), originUrl(ctx.root));
   const product =
@@ -95,5 +104,5 @@ export function diffPackage(ctx: CommandContext, base: string | undefined, head:
           changed: productChange(ctx.root, baseSha, headSha),
         })
       : [where.kind === 'other' ? otherRepositoryLine(where.owner, where.repo) : unknownRepositoryLine(where.why)];
-  return emit([title, ...product, '## Stat', pkg.stat || '(no changes)', '## Diff', pkg.diff || '(no changes)'].join('\n\n') + '\n');
+  return emit([title, ...notExported, ...product,'## Stat', pkg.stat || '(no changes)', '## Diff', pkg.diff || '(no changes)'].join('\n\n') + '\n');
 }

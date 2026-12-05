@@ -37,6 +37,7 @@ import { next } from './commands/next.js';
 import { upgradeNotice } from './commands/notice.js';
 import { dashboardCommand } from './commands/dashboard.js';
 import { diffPackage } from './commands/diff-package.js';
+import { reviewRoundsCommand } from './commands/review-rounds.js';
 import { reviewPackage } from './commands/review-package.js';
 import { reposBaseline, reposSet, reposStatus } from './commands/repos.js';
 import { recordClose, recordMark, recordRound, recordVerdict } from './commands/record.js';
@@ -267,6 +268,15 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     .option('--out <file>', 'write the package to <file> in the report folder (.accord-reports/_diff/, git-ignored), UTF-8 with no byte order mark; stdout then prints the changed-line count and the file path')
     .action((base: string | undefined, head: string | undefined, options: { security?: boolean; pr?: string; out?: string }) => {
       setCode(diffPackage(preflight(opts), base, head, options));
+    });
+
+  program
+    .command('review-rounds <file>')
+    .description("print the round of a pull request review and the base of a closing round, from the JSON `gh api repos/<owner>/<repo>/pulls/<n>/reviews --paginate --slurp` writes: counts the reviews carrying the accord-review marker, lists each, and prints the marker line to post")
+    .requiredOption('--head <ref>', "the pull request's current head, from gh pr view's headRefOid")
+    .option('--out <file>', "write the counted reviews' text to <file> in the report folder (.accord-reports/_diff/, git-ignored) for the thread reviewer; stdout then prints the file path")
+    .action((file: string, options: { head: string; out?: string }) => {
+      setCode(reviewRoundsCommand(preflight(opts), file, opts.cwd, options));
     });
 
   program

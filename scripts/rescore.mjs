@@ -78,6 +78,12 @@ export function checkR2Counts(replies, expected) {
 const mean = (xs) => (xs.length === 0 ? 0 : xs.reduce((a, b) => a + b, 0) / xs.length);
 const share = (num, den) => (den === 0 ? 1 : num / den);
 
+/** The seeds of a reply: its own-repository `## Files` entries as the check expands them against `tracked` (the files a candidate list and a graph list are both built from). */
+export function seedsOf({ reply, tracked, core }) {
+  const trackedSet = new Set(tracked);
+  return (core.parseScoutReport(reply, { repos: true }).files ?? []).map((p) => (trackedSet.has(p) ? p : (core.expandPath(p, tracked) ?? p)));
+}
+
 /**
  * One saved reply scored at its base. `facts` is `{ tracked, read, config?, ticket? }` read at the sample's base (the tracked list, a read callback, the base's accord/config.yml text, the ticket id when its file is tracked there);
  * `truth` is the files the ticket's diff changed that the base held, never empty; `core` is the core module.
@@ -85,8 +91,10 @@ const share = (num, den) => (den === 0 ? 1 : num / den);
  *  - A: `buildCandidates` seeded with the reply's own-repository `## Files` entries as the check expands them, counted against the files the reply missed whatever its other failures, so the number is an upper bound: the candidate dispatch needs a
  *    model and was not run. `shownByA` counts the missed files the list shows at `CANDIDATE_CAP`, `shownByAUncapped` with no cap.
  *  - recall in two scopes (R10): `recall` over the expanded `## Files` entries (D-10), `recallReply` over the whole reply (the published r2 definition).
+ *  - CG-05: `graph` is the list a code-graph tool built at the same base from the same seeds (files that import or call them), or undefined for a run with no graph. `shownByGraph` counts the files the reply missed (`## Files` scope)
+ *    that list shows, `shownByBoth` those that D-05's capped list or the graph list shows; both are null with no graph.
  */
-export function rescoreReply({ reply, facts, truth, core }) {
+export function rescoreReply({ reply, facts, truth, core, graph }) {
   const { tracked, read } = facts;
   const check = core.scoutCheck({ text: reply, tracked, read, ...(facts.ticket ? { ticket: facts.ticket } : {}) });
   const parsed = core.parseScoutReport(reply, { repos: true });
@@ -94,8 +102,7 @@ export function rescoreReply({ reply, facts, truth, core }) {
   const files = parsed.files ?? [];
   const removedByB = files.filter((p) => expandedFrom.has(p)).length + parsed.citations.filter((c) => expandedFrom.has(c.path)).length;
   const score = core.scoutScore({ report: reply, truth, tracked, ...(facts.config === undefined ? {} : { config: facts.config }) });
-  const trackedSet = new Set(tracked);
-  const seeds = files.map((p) => (trackedSet.has(p) ? p : (core.expandPath(p, tracked) ?? p)));
+  const seeds = seedsOf({ reply, tracked, core });
   const input = { seeds, tracked, read, ...(facts.config === undefined ? {} : { config: facts.config }) };
   const capped = core.buildCandidates(input);
   const uncapped = core.buildCandidates({ ...input, cap: Infinity });
@@ -106,6 +113,9 @@ export function rescoreReply({ reply, facts, truth, core }) {
   const shownByA = missed.filter((m) => shown.has(m.path)).length;
   const shownByAUncapped = missed.filter((m) => shownAll.has(m.path)).length;
   const shownByAReply = missedReply.filter((p) => shown.has(p)).length;
+  const graphSet = graph === undefined ? undefined : new Set(graph);
+  const shownByGraph = graphSet === undefined ? null : missed.filter((m) => graphSet.has(m.path)).length;
+  const shownByBoth = graphSet === undefined ? null : missed.filter((m) => shown.has(m.path) || graphSet.has(m.path)).length;
   return {
     passWithB: check.failures.length === 0,
     passWithoutB: check.failures.length === 0 && removedByB === 0,
@@ -124,6 +134,10 @@ export function rescoreReply({ reply, facts, truth, core }) {
     shownByA,
     shownByAUncapped,
     shownByAReply,
+    shownByGraph,
+    shownByBoth,
+    shownByGraphPaths: graphSet === undefined ? [] : missed.filter((m) => graphSet.has(m.path)).map((m) => m.path),
+    graphListed: graphSet === undefined ? null : graphSet.size,
     shownPaths: missed.filter((m) => shown.has(m.path)).map((m) => m.path),
     recallUpperA: share(truth.length - missed.length + shownByA, truth.length),
     recallUpperAUncapped: share(truth.length - missed.length + shownByAUncapped, truth.length),
@@ -214,16 +228,18 @@ const table = (head, rows) => [`| ${head.join(' | ')} |`, `| ${head.map((h, i) =
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 // The rows of one reply in the per-reply tables (sample 4, round r3).
-const replyRow = (r) => [code(r.tag), r.set === 'r3' ? r.kind : kindOf(r), armOf(r), yes(r.passWithB), yes(r.passWithoutB), r.removedByB, fmt(r.recall), fmt(r.recallReply), r.missed.length, r.shownByA, fmt(r.recallUpperA)];
-const REPLY_HEAD = ['reply', 'kind', 'arm', 'passes now', 'passes without B', 'lines removed by B', 'recall (`## Files`)', 'recall (whole reply)', 'missed (`## Files`)', 'shown by A', 'upper bound (`## Files`)'];
+const replyRow = (withGraph) => (r) => [code(r.tag), r.set === 'r3' ? r.kind : kindOf(r), armOf(r), yes(r.passWithB), yes(r.passWithoutB), r.removedByB, fmt(r.recall), fmt(r.recallReply), r.missed.length, r.shownByA, ...(withGraph ? [r.shownByGraph, r.shownByBoth] : []), fmt(r.recallUpperA)];
+const replyHead = (withGraph) => ['reply', 'kind', 'arm', 'passes now', 'passes without B', 'lines removed by B', 'recall (`## Files`)', 'recall (whole reply)', 'missed (`## Files`)', 'shown by A', ...(withGraph ? ['shown by graph', 'shown by both'] : []), 'upper bound (`## Files`)'];
 
 /**
  * The report text. `source`: `{ folder, copied, expected, replies, r3: { file, replies, note? } }` (the folder the replies came from and its copy date, the expected counts, every r2 reply found, the r3 file and its replies); `truthRef`: `{ ref, sha }`;
+ * `graph`: undefined for a run with no `--graph`, else `{ version, notQueried }`; `tickets`: undefined, or `{ ref, done, withoutScout, rows, notScored }` (the done tickets of the repository, `rows` one record per scored ticket, `{ id, base, ...rescoreReply result }`);
  * `cap`: `CANDIDATE_CAP`; `samples`: `{ set, n, ticket, base, recon }` per sample (`recon` from `reconcile`); `rows`: one record per scored reply, `{ set, n, ticket, tag, kind?, model, effort, fix, ...rescoreReply result }`.
  * Every number in the text is counted from these inputs, none is typed.
  */
-export function rescoreReport({ source, truthRef, cap, samples, rows }) {
+export function rescoreReport({ source, truthRef, cap, samples, rows, graph, tickets }) {
   const out = [];
+  const withGraph = graph !== undefined;
   const r2Samples = samples.filter((s) => s.set === 'r2');
   const r2Rows = rows.filter((r) => r.set === 'r2');
   const r3Rows = rows.filter((r) => r.set === 'r3');
@@ -286,25 +302,55 @@ export function rescoreReport({ source, truthRef, cap, samples, rows }) {
   out.push('### Whole-reply scope (the published r2 definition)', '');
   out.push(...table(['sample', 'kind', 'replies', 'missed', `shown by A (cap ${cap})`, 'recall now', 'upper bound (cap)'], aGroups.map(([label, kind, g]) => [label, kind, g.length, sum(g, (r) => r.missedReply.length), sum(g, (r) => r.shownByAReply), fmt(mean(g.map((r) => r.recallReply))), fmt(mean(g.map((r) => r.recallUpperAReply)))])), '');
 
+  out.push('### Code graph list (CG-05)', '');
+  if (!withGraph) out.push(`graph measurement: not run (${graph === undefined ? 'no --graph file was given' : graph.reason})`, '');
+  else {
+    out.push(`A code-graph tool (${graph.version}) was run once per base commit, indexing a temporary worktree of it, and asked for the files that directly import or call into each of the reply's own-repository \`## Files\` entries (one \`affected\` call per entry, depth 1, recorded in docs/benchmark/round-r2-rescore-graph-spike.md). The list is counted against the same missed files as D-05's capped list: "shown by D-05" is that list, "shown by graph" the graph's, "shown by both" the files either shows. "graph adds to D-05" is shown by both minus shown by D-05, "D-05 adds to graph" is shown by both minus shown by graph. No model ran: the graph list, like D-05's, is a list of files to look at, so every count is an upper bound on what a scout would then confirm.`, '');
+    const r3Groups = [];
+    for (const s of samples.filter((x) => x.set === 'r3' && x.recon.source !== null)) { const g = r3Rows.filter((r) => r.n === s.n); if (g.length) r3Groups.push([labelOf(s), 'reply', g]); }
+    if (r3Rows.length) r3Groups.push(['all r3', 'reply', r3Rows]);
+    const graphRow = ([label, kind, g]) => [label, kind, g.length, sum(g, (r) => r.truthCount), sum(g, (r) => r.missed.length), sum(g, (r) => r.shownByA), sum(g, (r) => r.shownByGraph), sum(g, (r) => r.shownByBoth), sum(g, (r) => r.shownByBoth - r.shownByA), sum(g, (r) => r.shownByBoth - r.shownByGraph), fmt(mean(g.map((r) => r.listed))), fmt(mean(g.map((r) => r.graphListed)))];
+    out.push(...table(['sample', 'kind', 'replies', 'truth files', 'missed', 'shown by D-05', 'shown by graph', 'shown by both', 'graph adds to D-05', 'D-05 adds to graph', 'D-05 list size (mean)', 'graph list size (mean)'], [...aGroups, ...r3Groups].map(graphRow)), '');
+    out.push(`The two lists are not the same size: D-05's is capped at ${cap} files, the graph's is not capped (every direct importer of every seed), so "graph list size" is the number of files a scout would have to look at.`, '');
+    if (graph.notQueried > 0) out.push(`Seeds the graph was not asked about because their path is not plain letters, digits and \`._-/\`: ${graph.notQueried}.`, '');
+  }
+
   const four = r2Samples.find((s) => s.n === 4);
   const fourRows = r2Rows.filter((r) => r.n === 4);
   out.push(`## Sample 4${four ? ` (${four.ticket})` : ''}, its saved replies on their own`, '');
   if (fourRows.length === 0) out.push('Sample 4 has no scored reply.', '');
   else {
     out.push(`${plural(fourRows.length, 'reply', 'replies')}: ${fourRows.filter((r) => !r.fix).length} first and ${fourRows.filter((r) => r.fix).length} repairs.`, '');
-    out.push(...table(REPLY_HEAD, fourRows.map(replyRow)), '');
+    out.push(...table(replyHead(withGraph), fourRows.map(replyRow(withGraph))), '');
   }
 
   out.push('## Round r3 replies', '');
   if (r3Rows.length === 0) out.push(source.r3.note ?? 'No r3 reply was scored.', '');
   else {
     out.push(`${plural(r3Rows.length, 'reply', 'replies')} of round r3 were produced after Phase 8's path expansion, so they show A's candidate gain with B already in.`, '');
-    out.push(...table(REPLY_HEAD, r3Rows.map(replyRow)), '');
+    out.push(...table(replyHead(withGraph), r3Rows.map(replyRow(withGraph))), '');
     out.push(`Of those ${r3Rows.length}: ${r3Rows.filter((r) => r.passWithB).length} pass now, ${r3Rows.filter((r) => r.passWithoutB).length} would pass without B, ${sum(r3Rows, (r) => r.removedByB)} failure lines are removed by B; \`## Files\` recall is ${fmt(mean(r3Rows.map((r) => r.recall)))} now and ${fmt(mean(r3Rows.map((r) => r.recallUpperA)))} with the candidate list shown (${sum(r3Rows, (r) => r.shownByA)} of ${sum(r3Rows, (r) => r.missed.length)} missed files).`, '');
     // the round stored `accord scout check` for each of its replies, run on its replay: the re-score at the sample's base (with the replay's apply and remove lists) is checked against it
     const stored = r3Rows.filter((r) => r.stored === 0 || r.stored === 1);
     const apart = stored.filter((r) => (r.stored === 1) !== r.passWithB);
     out.push(`Check of the re-score: the round stored \`accord scout check\` for ${stored.length} of these replies, run on its replay; this re-score agrees with it for ${stored.length - apart.length} of them${apart.length ? ' and differs for ' + apart.map((r) => code(r.tag)).join(', ') : ''}.`, '');
+  }
+
+  if (tickets !== undefined) {
+    const doneCount = tickets.done.length;
+    const withScout = doneCount - tickets.withoutScout.length;
+    out.push('## Done tickets in this repository', '');
+    out.push(`done tickets on ${tickets.ref}: ${doneCount}; with a saved scout.md: ${withScout}; scored: ${tickets.rows.length}; done with no saved scout.md (not scorable by D-10): ${tickets.withoutScout.length}`, '');
+    out.push(`The done tickets are the ones core's own \`isDone\` calls done over \`${tickets.ref}\`'s \`accord/\` files that hold a saved \`accord/tickets/<id>/scout.md\`. Each is scored like a saved reply: the saved \`scout.md\` is the reply, its base is the commit that added it, its truth is core's rule (the files modified or deleted by the ticket's own first-parent commits that the base's parent held), and its D-05 list${withGraph ? ' and graph list are' : ' is'} built in a worktree of that base. A ticket this section cannot score is listed below with its reason, never scored against an empty list.`, '');
+    const head = ['ticket', 'base', 'truth files', 'missed', 'shown by D-05', ...(withGraph ? ['shown by graph', 'shown by both', 'graph adds to D-05', 'D-05 adds to graph', 'D-05 list size (mean)', 'graph list size (mean)'] : [])];
+    const one = (label, g) => [label, label === 'all' ? '' : code(g[0].base.slice(0, 12)), sum(g, (r) => r.truthCount), sum(g, (r) => r.missed.length), sum(g, (r) => r.shownByA), ...(withGraph ? [sum(g, (r) => r.shownByGraph), sum(g, (r) => r.shownByBoth), sum(g, (r) => r.shownByBoth - r.shownByA), sum(g, (r) => r.shownByBoth - r.shownByGraph), fmt(mean(g.map((r) => r.listed))), fmt(mean(g.map((r) => r.graphListed)))] : [])];
+    if (tickets.rows.length === 0) out.push('No done ticket was scored.', '');
+    else {
+      out.push(...table(head, [...tickets.rows.map((r) => one(r.id, [r])), one('all', tickets.rows)]), '');
+      const missedRows = tickets.rows.flatMap((r) => r.missed.map((m) => [r.id, code(m.path), m.kind, yes(r.shownPaths.includes(m.path)), ...(withGraph ? [yes(r.shownByGraphPaths.includes(m.path))] : [])]));
+      if (missedRows.length) out.push('The files the scouts missed:', '', ...table(['ticket', 'missed file', 'kind', 'shown by D-05', ...(withGraph ? ['shown by graph'] : [])], missedRows), '');
+    }
+    if (tickets.notScored.length) out.push('Not scored:', '', ...tickets.notScored.map((n) => `- ${code(n.id)}: ${n.reason}`), '');
   }
 
   out.push('## Limits', '');
@@ -315,7 +361,12 @@ export function rescoreReport({ source, truthRef, cap, samples, rows }) {
   out.push('- A commit that touches a ticket\'s folder without adding a file there is left out of the true file list, so a follow-up pull request of the ticket that only edits files already in its folder is left out too.');
   out.push('- Round r3 replies are scored on the sample\'s base tree with the replay\'s own changes (the sample\'s `apply` files and the claim commit\'s pin of the config\'s `accord:` line and the ticket\'s `ruleset:` line, from `scripts/r3-replay.mjs`); the check of the re-score above compares the result with what the round stored.');
   out.push('- Recall is given in two scopes: `## Files` (D-10, the entries as the check expands them) and the whole reply (the definition round-r2-replica.md published).');
-  out.push('- Not in this report: the code-graph columns (CG-05) and the scored done tickets of this repository.');
+  if (withGraph) {
+    out.push('- The graph list is the direct importers (depth 1) of each `## Files` entry, as the spike recorded; the tool also traces importers transitively (its default depth is 5), which is not measured here because it is far wider than D-05\'s list and would show more by size alone.');
+    out.push('- Both lists are computed from the files at the base commit; a file the graph tool did not index (not code, or a language it does not parse) cannot appear in its list.');
+  } else out.push('- Not in this report: the code-graph columns (CG-05); run with `--graph <file>` to add them.');
+  if (tickets === undefined) out.push('- Not in this report: the scored done tickets of this repository.');
+  else out.push('- A done ticket is scored only when it holds a saved `scout.md`; the others are counted in one line and cannot be scored by D-10.');
   return out.join('\n') + '\n';
 }
 

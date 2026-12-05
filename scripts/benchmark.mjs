@@ -1444,7 +1444,7 @@ export function main(args) {
   if (args[0] === '--round' && args.length === 2 && args[1] !== '1') return runNamedRound(process.cwd(), args[1]);
   if (args[0] === '--round' && args.length === 3 && args[2] === '--repair' && args[1] !== '1') return runNamedRound(process.cwd(), args[1], { repair: true });
   if (args.some((a) => a.startsWith('--'))) {
-    process.stderr.write('usage: node scripts/benchmark.mjs [--compliance | --round 1 [--samples | --plan [--rerun <tag>[,<tag>]] | --judge] | --round <name> [--plan | --repair] | --round r2-scout --rescore <transcripts folder> | --round r3 [--estimate [--size A|B] | --plan | --collect | --pending --part <part>] | --clean [--force] | --fixed [--probe]] [folder ...]\n');
+    process.stderr.write('usage: node scripts/benchmark.mjs [--compliance | --round 1 [--samples | --plan [--rerun <tag>[,<tag>]] | --judge] | --round <name> [--plan | --repair] | --round r2-scout --rescore <transcripts folder> [--graph <file>] | --round r3 [--estimate [--size A|B] | --plan | --collect | --pending --part <part>] | --clean [--force] | --fixed [--probe]] [folder ...]\n');
     return 2;
   }
   process.stdout.write(legacyReport(args.length ? args : defaultDirs(process.cwd())));

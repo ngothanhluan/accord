@@ -154,3 +154,17 @@ it('risk:security the foreign reviewer starts every reply with a Coverage block,
   expect(String(frontmatter(text).description)).toContain('threads');
   expect(String(frontmatter(text).description)).not.toContain('both');
 });
+
+it('risk:regression the foreign reviewer answers each earlier finding first and reports only inside the fix diff in a closing round (D-12)', () => {
+  const text = agentTargets(config()).find((f) => f.path === '.claude/agents/accord-foreign-reviewer.md')?.text ?? '';
+  const body = flat(bodyOf(text));
+  for (const phrase of [
+    'Re-review: lens `threads` answers each earlier finding',
+    '`ADDRESSED <path>:<line>`',
+    '`NOT ADDRESSED <path>:<line> — <what still fails>`',
+    'Closing round: when your caller says so, report findings only inside the package\'s diff',
+    'goes under `Deferred:` with its failing case',
+    'a `risk: security` or `risk: data-loss` finding, which is a numbered finding in every round',
+  ]) expect(body, phrase).toContain(phrase);
+  expect(bodyOf(text).trim().split('\n').length, 'the body stays within 60 lines').toBeLessThanOrEqual(60);
+});

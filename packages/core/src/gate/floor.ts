@@ -136,6 +136,7 @@ export const STAGE_OF: Readonly<Record<string, StageName>> = {
 export const OVERRIDABLE: readonly string[] = [
   'gate.test-untraced-default', // #466 OQ-1: a warning a team may lower or turn off
   'gate.design-missing',
+  'gate.approach-design-missing', // Phase 10.1.1 D-16: a warning a team may raise, lower or turn off (a repository with no layers). Not in STAGE_OF: a stage-owned rule takes no level
   'gate.depends-unmerged',
   'gate.commit-trailer',
   'gate.commit-message',

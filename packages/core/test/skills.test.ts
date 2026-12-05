@@ -310,6 +310,8 @@ function foldedHits(files: readonly { path: string; text: string }[], pattern: R
     for (const [i, line] of f.text.split('\n').entries()) {
       if (!pattern.test(line)) continue;
       if (f.path === RETIRE_LIST_FILE && RETIRE_LIST_LINE.test(line)) continue;
+      // Phase 10.1.1 D-10: `<!-- accord-review: round=N head=<sha> -->` is the posted marker of a pull request review, a literal the CLI writes and reads, not a folded command.
+      if (line.includes('<!-- accord-review: ')) continue;
       found.push(`${f.path}:${i + 1}: ${line.trim().slice(0, 160)}`);
     }
   }

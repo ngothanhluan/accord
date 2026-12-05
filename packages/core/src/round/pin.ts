@@ -284,6 +284,20 @@ export const NO_NICE_FROM = '0.24.0';
  */
 export const LENS_MARK_FROM = '0.24.0';
 
+/**
+ * GitHub #465, Phase 10.1.1 D-15 and D-16: the release from which `accord gate ready` warns (`gate.approach-design-missing`) when the `## Approach` of a lane M or P ticket lacks the three labelled lines
+ * `- Layers and ports:`, `- Follows:` and `- New pattern:`. A ticket claimed under a pin below it gets no new warning. Read only through claimPinBefore. It is the next minor after 0.28.1, the newest released
+ * heading of docs/releases.md at planning; the release plan checks it equals the shipped version, and PHASE10_1_1 in migration-pin.test.ts follows.
+ */
+export const DESIGN_FIRST_FROM = '0.29.0';
+
+/**
+ * Phase 10.1.1 D-18 and its ruleset Ruling: the release from which the review package of a lane M, L or P ticket names the built-in `smell` lens in round 1 and the final review, and `accord round` and `accord gate done` refuse
+ * such a round that records no `Lens: smell ran`. A ticket claimed under a pin below it keeps the lenses it was claimed under: no smell lens and no new refusal. Read only through claimPinBefore. It is the next minor after 0.28.1, the
+ * newest released heading of docs/releases.md at planning; the release plan checks it equals the shipped version, and PHASE10_1_1 in migration-pin.test.ts follows.
+ */
+export const SMELL_LENS_FROM = '0.29.0';
+
 /** True only when `pin` is a plain x.y.z below `from` and, when `basePin` is a plain x.y.z, not below `basePin`: the rules before `from` hold. */
 export function pinBefore(from: string, pin: string | undefined, basePin?: string): boolean {
   if (pin === undefined || !PLAIN.test(pin) || compare(pin, from) >= 0) return false;

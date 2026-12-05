@@ -19,9 +19,9 @@ You orchestrate: the verifier judges, the owner decides.
    heads, and run `accord worktree push <id> --branch`. A line starting `push of` is shown verbatim and stops here: the owner decides whether to run
    the command it prints. Show a line starting `fetch from origin failed` verbatim and go on. When it exits 2 (a conflict it aborted, a
    failed sync, or a refusal), show the message and stop. The owner resolves a conflict, or you do when told so; then this stage
-   starts again. Start `accord ci <id>` as `./verify-ci.md` says, then run the `tests.full` command from `accord/config.yml` at the commit now checked
-   out, so the report `tests.report` names is fresh: that commit is the one verified. Right after it, before the verifier, run `accord
-   tests skipped` and keep what it prints. The suite of another repository and a held slice follow `./repos.md`; `@ui`: `./verify-ui.md`.
+   starts again. Start `accord ci <id>` as `./verify-ci.md` says, then run the `tests.full` command from `accord/config.yml` at the commit checked
+   out, so the report `tests.report` names is fresh: that commit is the one verified. Right after it run `accord
+   tests skipped` and keep what it prints. The suite of another repository and a held slice follow `./repos.md`; `@ui`: `./verify-ui.md`; architecture: `./verify-architecture.md`.
 
 3. **Verifier.** Run `accord anchor` again, as step 2 may move HEAD; on `Unfinished:` follow `./resume.md`, else dispatch `accord-verifier`
    in a fresh context with the path of `accord/tickets/<id>.md`. It writes `accord/tickets/<id>/verification.md`, which nothing
@@ -51,8 +51,8 @@ You orchestrate: the verifier judges, the owner decides.
      goes to `./failure.md`, never to `./build.md` directly; it is never ticked past. An answer at step 5 that
      changes the ticket's type follows `./ids.md`.
 
-6. Run `accord gate done <id>` and work from what it prints; on a sliced ticket below the last slice add `--slice <n>`, as `./slices.md` says. Leave `verification.md` and the tick uncommitted until it passes; the notice
-   that the review file has no author yet is expected. When it passes, offer each Correction or Ruling that holds across tickets or across
+6. Run `accord gate done <id>` and work from what it prints; on a sliced ticket below the last slice add `--slice <n>`, as `./slices.md` says. Leave `verification.md` and the tick uncommitted until it passes; the review file's
+   no-author notice is expected. When it passes, offer each Correction or Ruling that holds across tickets or across
    its epic, as `./ask.md` says, and write every line under the ledger's `## Conventions` into `accord/product/conventions.md`. Then commit
    only `accord/tickets/<id>.md`, `accord/tickets/<id>/verification.md`, `accord/tickets/<id>/evidence/` and, when a line, a lesson or a mark was written,
    `accord/product/conventions.md` and the ledger; under `review: outcome` the commit message quotes the owner's answer. When both files

@@ -4,11 +4,12 @@
 import { classifyEars } from '../lint/ears.js';
 import { headingKey, stripHtmlComments } from '../load/sections.js';
 import type { RepoSnapshot, Section, Ticket } from '../model/snapshot.js';
-import { claimPinBefore, claimPinError, DISCUSS_FROM, DISCUSS_RULINGS_FROM, TITLE_RULE_FROM } from '../round/pin.js';
+import { claimPinBefore, claimPinError, DESIGN_FIRST_FROM, DISCUSS_FROM, DISCUSS_RULINGS_FROM, TITLE_RULE_FROM } from '../round/pin.js';
 import { changeProblem, DEFAULT_BRANCH_TEMPLATE } from '../status/branch.js';
 import { doneOnDefault } from '../status/stage.js';
 import { titleProblem, titleRuleLine } from '../tickets/title.js';
 import { approvedHash } from './hash.js';
+import { stageOff } from './floor.js';
 import { decisionIds } from './plan.js';
 import type { GateRule } from './rules.js';
 
@@ -110,6 +111,34 @@ export const approachEmpty: GateRule['check'] = (snapshot, id) => {
   if (s === undefined) return []; // lint.heading-missing owns the absent heading
   if (stripHtmlComments(s.lines).some((l) => l.text.trim() !== '')) return [];
   return [{ file: ticketFile(id), line: s.line, reason: '"## Approach" is empty; the owner approves an approach' }];
+};
+
+/** The three labelled lines of a design-first approach (Phase 10.1.1 D-15). */
+const DESIGN_LABELS = ['Layers and ports', 'Follows', 'New pattern'] as const;
+const labelLine = (label: string): RegExp => new RegExp('^\\s*(?:[-*+]\\s+)?' + label + '\\s*:\\s*\\S', 'i');
+
+/**
+ * GitHub #465, Phase 10.1.1 D-15 and D-16: a lane M or P ticket claimed at DESIGN_FIRST_FROM or later keeps three labelled lines in its `## Approach`: the layers and ports it touches, the file it follows, and
+ * the new pattern it adds. Each needs a value; `none — <reason>` is one, and the critic judges its content. A warning, never an error. The claim pin decides, so a ticket in flight gets nothing new; an empty
+ * approach is gate.approach-empty's, and a switched-off approach stage leaves the rule with it.
+ */
+export const approachDesignMissing: GateRule['check'] = (snapshot, id) => {
+  const lane = laneOf(snapshot, id);
+  if (lane !== 'M' && lane !== 'P') return [];
+  if (claimPinBefore(snapshot, id, DESIGN_FIRST_FROM) || stageOff(snapshot, id, 'approach')) return [];
+  const s = section(snapshot, id, 'approach');
+  if (s === undefined) return [];
+  const lines = stripHtmlComments(s.lines).filter((l) => l.text.trim() !== '');
+  if (lines.length === 0) return []; // gate.approach-empty owns the empty approach
+  const missing = DESIGN_LABELS.filter((label) => !lines.some((l) => labelLine(label).test(l.text)));
+  if (missing.length === 0) return [];
+  return [
+    {
+      file: ticketFile(id),
+      line: s.line,
+      reason: `"## Approach" lacks ${missing.join(', ')}: write "- Layers and ports:", "- Follows:" and "- New pattern:", each with a value or "none — <reason>" (design first, GitHub #465)`,
+    },
+  ];
 };
 
 /** D-04: a lane S ticket is Ready when Understood and Done when are written; each empty one is named. */

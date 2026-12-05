@@ -18,7 +18,7 @@ import { compliance, render as renderCompliance, parseCompliance, mergeComplianc
 import { standsFor, firstCall, pendingProbes, probeVersion, textsOf, measure, render, ticketShares, PROBE_BRANCH, PROBE_BRIEF, PROBE_DESCRIPTION, PROBE_FORMS, PROBE_PREFIX, dispatchPrompt, phaseOne, shellLine } from './fixed-context.mjs';
 
 const projectsRoot = path.join(os.homedir(), '.claude', 'projects');
-const defaultDirs = (repo) => {
+export const defaultDirs = (repo) => {
   const encoded = repo.replace(/[:\\/]/g, '-');
   return fs.readdirSync(projectsRoot).filter((d) => d.startsWith(encoded)).map((d) => path.join(projectsRoot, d));
 };

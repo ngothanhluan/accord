@@ -4,11 +4,12 @@
 // committed or pushed here: the onboarding skill does that.
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { appendConfigList, CONFIG_AREAS, citationFailures, DEFAULT_SUBJECTS, floorProblems, flowValue, getConfigValue, idConsequences, loadConfig, mergeProposals, parseValue, resolveKeyPath, setConfigValue, SUBJECT_NAMES, unsetConfigValue } from '@accord-dev/accord-core';
+import { appendConfigList, BUILT_IN_LENS_NAMES, CONFIG_AREAS, citationFailures, DEFAULT_SUBJECTS, floorProblems, flowValue, getConfigValue, idConsequences, loadConfig, mergeProposals, parseLens, parseValue, PR_LENS_IDS, resolveKeyPath, setConfigValue, SUBJECT_NAMES, unsetConfigValue } from '@accord-dev/accord-core';
 import type { ConfigProposal, LoadFinding } from '@accord-dev/accord-core';
 import { CONFIG_FILE, describeFinding as describe, editRefusal } from '../load/config-edit.js';
 import { detectProposals, detectSuggestions, refusal } from '../load/detect.js';
-import { gitTicketIdsInHistory, UsageError } from '../load/fs.js';
+import { defaultRefOf, gitTicketIdsInHistory, UsageError } from '../load/fs.js';
+import { readLensFiles } from '../load/lens-files.js';
 import { SCRIPT_KINDS, shown } from '../load/script-trust.js';
 import type { CommandContext } from '../run.js';
 import { workingFacts } from './scout.js';
@@ -265,6 +266,56 @@ function scanRefusal(ctx: CommandContext, text: string): (p: ConfigProposal) => 
   };
 }
 
+/** Phase 10.1.1 D-20: how a team adds a lens, as printed and as carried by the JSON form. */
+const LENS_ADD = 'to add one, write accord/lenses/<name>.md: paths and on_finding in its frontmatter, then one check per list item; the review package prints it for every round whose changes its paths match';
+
+interface LensesBlock {
+  builtIn: string[];
+  pullRequest: string[];
+  team: { name: string; paths: string[] | null; onFinding: string; problems: number }[];
+  add: string;
+  error?: string;
+}
+
+/**
+ * Phase 10.1.1 D-20: the lenses a review runs: accord's built-in lenses, the five pull request lenses of /accord-review-pr and the repository's own lens files, read at the default branch as a review reads them
+ * (`readLensFiles`). A read that fails sets `error` and lists no team lens: the areas still print and the command still exits 0, because onboarding runs it and nothing here decides a review. Every repository string
+ * (a lens name, a path entry, a failure reason) passes `shown()`.
+ */
+function lensesBlock(ctx: CommandContext): { block: LensesBlock; note?: string } {
+  const block: LensesBlock = { builtIn: [...BUILT_IN_LENS_NAMES], pullRequest: [...PR_LENS_IDS], team: [], add: LENS_ADD };
+  let read: ReturnType<typeof readLensFiles>;
+  try {
+    read = readLensFiles(ctx.root, defaultRefOf(ctx.root));
+  } catch (e) {
+    block.error = capped(shown(e instanceof Error ? e.message : String(e)));
+    return { block };
+  }
+  if (read.error !== undefined) {
+    block.error = capped(shown(read.error));
+    return { block };
+  }
+  block.team = read.lenses.map((l) => {
+    const lens = parseLens(l.path, l.text);
+    return { name: capped(shown(lens.name)), paths: lens.paths === undefined || lens.paths.length === 0 ? null : lens.paths.map((p) => capped(shown(p))), onFinding: lens.mode, problems: lens.problems.length };
+  });
+  return { block, ...(read.note !== undefined && block.team.length > 0 ? { note: '(read from this checkout: no default branch)' } : {}) };
+}
+
+/** The text lines of the lenses block, without a newline. */
+function lensesLines(b: LensesBlock, note: string | undefined): string[] {
+  const lines = [
+    `lenses: built in - ${b.builtIn.join(', ')} (accord's own review lenses; a team lens may not take these names)`,
+    `lenses: pull request reviews (/accord-review-pr) - ${b.pullRequest.join(', ')} and the team lenses whose paths match`,
+  ];
+  if (b.error !== undefined) lines.push(`lenses: cannot read the team lenses at the default branch: ${b.error}`);
+  else if (b.team.length === 0) lines.push('lenses: no team lens files');
+  for (const t of b.team) lines.push(`lens: ${t.name} - paths: ${t.paths === null ? 'every lane M ticket' : t.paths.join(', ')}; on_finding: ${t.onFinding}${t.problems > 0 ? `; ${t.problems} ${t.problems === 1 ? 'problem' : 'problems'}: run accord lint` : ''}`);
+  if (note !== undefined) lines.push(note);
+  lines.push(`lenses: ${b.add}`);
+  return lines;
+}
+
 /**
  * Phase 8.3 D-08, D-13 (Ruling 9): the settings area by area for `/accord-config`. Per area in data order `area: <id> - <title>` (with ` (not walked: accord writes these)` for an area accord writes itself), then per
  * top-level key `  <key> = <YAML flow value, or unset> - <what it controls>`, then each proposal for that key as init prints it. The areas and the texts come from core's data (packages/core/schemas/config-areas.json), the
@@ -276,6 +327,8 @@ function scanRefusal(ctx: CommandContext, text: string): (p: ConfigProposal) => 
  * `dropped: <key> = <JSON value>  (<reason>)` after the areas, whatever area was asked, or as the `dropped` list of `--json`. Core drops a scan proposal with no config key, for a key accord writes or with
  * evidence that is no file and line or count; `scanRefusal` then drops a script behind `accord trust`, a control character, a value `config set` refuses, the current value and a citation that does not resolve.
  * Still writes nothing.
+ *
+ * Phase 10.1.1 D-20: with no area or the area `review`, the lenses block (`lensesBlock`) follows the area rows and precedes the `dropped:` lines; `--json` carries it as `lenses` beside `areas`.
  */
 export function configAreas(ctx: CommandContext, area: string | undefined, options: { json?: boolean; proposals?: string }, cwd: string = ctx.root): number {
   const ids = CONFIG_AREAS.map((a) => a.id);
@@ -308,8 +361,10 @@ export function configAreas(ctx: CommandContext, area: string | undefined, optio
       ...(suggestions.some((s) => s.key === k.key) ? { suggestions: suggestions.filter((s) => s.key === k.key).map((s) => ({ key: s.key, text: s.text, evidence: s.evidence })) } : {}),
     })),
   }));
+  const found = area === undefined || area === 'review' ? lensesBlock(ctx) : undefined;
   if (options.json === true) {
-    ctx.stdout.write(JSON.stringify(options.proposals === undefined ? { areas: rows } : { areas: rows, dropped }, null, 2) + '\n');
+    const body = { areas: rows, ...(found === undefined ? {} : { lenses: found.block }) };
+    ctx.stdout.write(JSON.stringify(options.proposals === undefined ? body : { ...body, dropped }, null, 2) + '\n');
     return 0;
   }
   for (const a of rows) {
@@ -320,6 +375,7 @@ export function configAreas(ctx: CommandContext, area: string | undefined, optio
       for (const s of k.suggestions ?? []) ctx.stdout.write(`  suggestion: ${shown(s.key)}: ${capped(shown(s.text))}  (evidence: ${capped(shown(s.evidence))})\n`);
     }
   }
+  if (found !== undefined) for (const line of lensesLines(found.block, found.note)) ctx.stdout.write(line + '\n');
   for (const d of merged.dropped) ctx.stdout.write(`dropped: ${capped(shown(d.key))} = ${printedValue(d.value)}  (${capped(shown(d.reason))})\n`);
   return 0;
 }

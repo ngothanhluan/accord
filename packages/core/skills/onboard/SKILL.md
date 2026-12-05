@@ -27,7 +27,9 @@ repository. `accord init` only proposes: it writes nothing to `accord/config.yml
    Say what quiet mode does: a session start prints one line instead of the rules, the fetch and the clean, and accord wakes when someone types `/accord` or opens a ticket's
    branch; each person can still switch accord off for themselves. On yes, recommend `hook_mode` quiet and walk it as `./walk.md` says, so it is written only by
    `accord config set hook_mode quiet` after the owner's yes. On no, write nothing: the repository stays full. Then go on to step 7.
-7. Ask one question the same way: whether to run `accord audit` now. Say what it does: it reads
+7. Say in one line that a team's own review checklist, for example the architecture rules a reviewer should check, goes in `accord/lenses/<name>.md`, that `accord config areas` lists accord's lenses and
+   the repository's own, and that nothing is written here. Then go on to step 8.
+8. Ask one question the same way: whether to run `accord audit` now. Say what it does: it reads
    the repository's files and reports what a machine can see about its conventions and its accord setup, each gap with
    its fix, and it changes nothing. On no, run nothing, and say that `/accord-audit` runs it any time. On yes, run
    `accord audit` and show each `gap:` line with its `- fix:`; when a `conventions-empty` or `conventions-thin` gap is

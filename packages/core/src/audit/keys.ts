@@ -28,7 +28,17 @@ function later(a: string, b: string): boolean {
  */
 export function newKeys(rows: readonly ConfigKeyRow[], pinned: string | undefined, running: string, setKeys: readonly string[]): ConfigKeyRow[] {
   if (pinned === undefined || !PLAIN.test(pinned)) return [];
-  return rows.filter((r) => (later(r.since, pinned) || r.since === running) && !setKeys.includes(r.key));
+  return rows.filter((r) => (later(r.since, pinned) || r.since === running) && !isSet(r.key, setKeys));
+}
+
+// Phase 10.1.1 D-19 widened: a `<name>` segment of a row key (repos.<name>.architecture) matches any one segment of a set key; every row without `<name>` keeps exact matching.
+function isSet(key: string, setKeys: readonly string[]): boolean {
+  if (!key.includes('<name>')) return setKeys.includes(key);
+  const want = key.split('.');
+  return setKeys.some((k) => {
+    const got = k.split('.');
+    return got.length === want.length && want.every((w, i) => w === '<name>' || w === got[i]);
+  });
 }
 
 /** Every dotted path `config` sets, an object's own path as well as each key below it; a list is a leaf. */

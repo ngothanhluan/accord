@@ -499,7 +499,7 @@ describe('accord config areas', () => {
     expect(text(repo)).toBe(config);
     expect(gitRun(repo, 'status', '--porcelain')).toBe(before);
     const plain = await run(['config', 'areas', '--json'], repo);
-    expect(Object.keys(JSON.parse(plain.out) as object)).toEqual(['areas']);
+    expect(Object.keys(JSON.parse(plain.out) as object)).toEqual(['areas', 'lenses']);
     expect(plain.out).not.toContain('dropped');
   });
 

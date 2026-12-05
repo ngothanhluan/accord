@@ -34,8 +34,13 @@ function taskPaths(ctx: CommandContext, t: PlanTask): string[] {
   return paths;
 }
 
-// ST-LN-64: the one test command the executor runs, from config.yml. The CLI prints it and runs nothing.
-function testBlock(ctx: CommandContext, t: PlanTask): string {
+/** Phase 10.1.1 D-19: the architecture command of the task's repository as one brief line, empty when its config sets none, so a brief without the key is what it was. The CLI prints it and runs nothing. */
+const architectureLine = (command: string | undefined): string => (command === undefined ? '' : 'Architecture command: ' + command + '\n');
+
+// ST-LN-64: the one test command the executor runs, from config.yml, then (D-19) the architecture command of tests.architecture. The CLI prints it and runs nothing.
+const testBlock = (ctx: CommandContext, t: PlanTask): string => testCommandBlock(ctx, t) + architectureLine(ctx.snapshot.config?.tests?.architecture);
+
+function testCommandBlock(ctx: CommandContext, t: PlanTask): string {
   const tests = ctx.snapshot.config?.tests;
   if (tests?.affected !== undefined) {
     const paths = taskPaths(ctx, t);
@@ -60,6 +65,10 @@ function repoTaskPaths(t: PlanTask, repo: string): string[] {
  */
 function repoTestBlock(ctx: CommandContext, t: PlanTask, repo: string): string {
   const entry = ctx.snapshot.config?.repos !== undefined && Object.hasOwn(ctx.snapshot.config.repos, repo) ? ctx.snapshot.config.repos[repo] : undefined;
+  return repoCommandBlock(t, repo, entry) + architectureLine(entry?.architecture); // D-19 widened: repos.<repo>.architecture of THIS repository's config, never tests.architecture
+}
+
+function repoCommandBlock(t: PlanTask, repo: string, entry: { tests?: string; affected?: string } | undefined): string {
   if (entry?.affected !== undefined) {
     const paths = repoTaskPaths(t, repo);
     if (entry.affected.includes('{files}') && paths.length === 0) return repoNoPaths(repo) + '\n';
@@ -72,7 +81,9 @@ function repoTestBlock(ctx: CommandContext, t: PlanTask, repo: string): string {
 const NO_FILES = 'No file list applies: the plan stage is off, so no task names files; {files} is left out of the command.';
 
 /** The plan-off form of testBlock: the whole ticket is the task, so tests.affected runs with no file list. */
-function ticketTestBlock(ctx: CommandContext): string {
+const ticketTestBlock = (ctx: CommandContext): string => ticketCommandBlock(ctx) + architectureLine(ctx.snapshot.config?.tests?.architecture);
+
+function ticketCommandBlock(ctx: CommandContext): string {
   const tests = ctx.snapshot.config?.tests;
   if (tests?.affected !== undefined) {
     const note = tests.affected.includes('{files}') ? NO_FILES + '\n' : '';

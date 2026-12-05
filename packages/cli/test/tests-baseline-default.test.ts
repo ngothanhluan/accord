@@ -252,7 +252,7 @@ describe('the tests area of accord config areas (#466)', () => {
     };
     const row = areas.areas.find((a) => a.id === 'tests')?.keys.find((k) => k.key === 'tests');
     expect(row?.text).toBe(
-      'the JUnit report accord reads as test evidence (tests.report), the commands the skills name for the affected and the full test run (tests.affected, tests.full), and whether a line of accord/tests-baseline.txt counts at gate done wherever it was written (tests.baseline: flexible, the default) or only once it is on the default branch (strict); accord itself never runs a test command',
+      'the JUnit report accord reads as test evidence (tests.report), the commands the skills name for the affected and the full test run (tests.affected, tests.full), and whether a line of accord/tests-baseline.txt counts at gate done wherever it was written (tests.baseline: flexible, the default) or only once it is on the default branch (strict); tests.architecture is the one-line command that checks layer rules (for example an architecture test suite): a task brief prints it, the executor runs it when its task touches a layer, and verify runs it after tests.full, a failure failing verify; accord itself never runs a test command',
     );
   });
 });

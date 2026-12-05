@@ -212,7 +212,7 @@ it('risk:regression no stage text names the build review or verify command (D-04
         expect(text(stagePath('review', undefined, dir)), dir + ' review.md').toContain('tell the owner so in one line and read the file its `Stage file:` line names');
         expect(text(stagePath('review', undefined, dir)), dir + ' review.md step 9').toContain('9. Read the file `accord anchor` names as `Stage file:`.');
         expect(text(dir + '/accord-resolve-pr/SKILL.md'), dir + ' accord-resolve-pr').toContain("handle them as the review stage of `/accord` handles one round's findings");
-        expect(text(dir + '/accord-review-pr/SKILL.md'), dir + ' accord-review-pr').toContain("It uses the size rule of accord's own review stage, step 4 below, and none of its fix rounds");
+        expect(text(dir + '/accord-review-pr/SKILL.md'), dir + ' accord-review-pr').toContain("It runs its own lens set, step 4 below, and none of accord's fix rounds");
         // ask.md and failure.md render in several folders; where one is rendered it names the stage of /accord
         for (const shared of ['ask.md', 'failure.md']) {
           for (const f of out.filter((x) => x.path.startsWith(dir + '/') && x.path.endsWith('/' + shared))) expect(flat(f.text), f.path).toContain('the verify stage of `/accord`');
@@ -2324,8 +2324,8 @@ it('risk:regression no rendered skill reference names an old typed command (ST-L
   for (const f of copies('ids.md')) expect(f.text, f.path).toContain('follow the Continue steps of `/accord` for `<id>` and go on at its step 2');
 });
 
-// ST-LN-83 7-ac-3 (07-07, D-05): a review of code or a pull request accord did not build is read-only, takes its reviewers from accord-review's size rule, and posts only on the owner's yes.
-it('risk:security the foreign review is read-only with lenses by the size rule and posts only on a yes (ST-LN-83 7-ac-3)', () => {
+// ST-LN-83 7-ac-3 (07-07, D-05), rewritten on purpose by Phase 10.1.1 plan 11 (D-01: the five lenses at every size replace accord-review's size rule for a pull request): a review of code or a pull request accord did not build is read-only, takes its reviewers from the package's printed lenses, and posts only on the owner's yes.
+it('risk:security the foreign review is read-only with the printed lenses at every size and posts only on a yes (ST-LN-83 7-ac-3, 10.1.1 D-01)', () => {
   const all = skillTargets({ ...config, runtimes: ['claude', 'codex', 'cursor', 'copilot'] })
     .filter((f) => f.path.endsWith('.md'))
     .map((f) => ({ path: f.path, text: f.text.replace(/\s+/g, ' ') }));
@@ -2338,8 +2338,8 @@ it('risk:security the foreign review is read-only with lenses by the size rule a
   expect(all.filter((f) => base(f.path) === 'review-foreign.md').map((f) => f.path)).toEqual([]);
   for (const f of all.filter((s) => /(^|\/)skills\/accord\/(SKILL|route)\.md$/.test(s.path))) expect(f.text, f.path).not.toContain('./review-foreign.md');
   const phrases = [
-    'accord diff-package', 'Changed lines:', 'accord-foreign-reviewer', '`both`', '`intent`', '`quality`', '`integration`', '`security`', 'about 500', 'about 1500',
-    '## Security triggers', 'gh pr review', '--comment',
+    'accord diff-package', 'Changed lines:', 'accord-foreign-reviewer', '## Lenses', 'about 1500', '`integration`', '`security`', '## Security triggers', '`accord coverage check',
+    'gh api', 'commit_id', 'headRefOid', '`./post.md`',
     "Post the findings to the pull request only after the owner's explicit yes",
     'This review edits no file, commits nothing, dispatches no executor and runs no fix round',
     'never approve and never request changes',
@@ -2347,16 +2347,19 @@ it('risk:security the foreign review is read-only with lenses by the size rule a
   ];
   const reviewSkill = all.find((f) => f.path === stagePath('review'))?.text ?? '';
   const numbers = (t: string) => [...new Set([...t.matchAll(/about ([0-9]+)/g)].map((m) => m[1]))].sort();
+  // the ticket review's own numbers are unchanged; the pull request review no longer shares them
   expect(numbers(reviewSkill)).toEqual(['1500', '500']);
   for (const f of foreign) {
     expect(phrases.filter((p) => !f.text.includes(p)), f.path).toEqual([]);
     // Phase 8.5 (08.5-07): the pull request's source steps, `gh pr view` among them, are the reference rendered beside it
     expect(all.find((s) => s.path === dir(f.path) + '/pr-source.md')?.text ?? '', f.path).toContain('gh pr view');
-    // D-12: the size rule's source is named as accord's own review stage, never as a file, and no stage-review agent, record or command is named
-    expect(f.text, f.path).toContain("the size rule of accord's own review stage, step 4 below");
+    // D-12: the lens set is named as its own step 4, never as a file, and no stage-review agent, record or command is named; the old size tiers and the lens `both` are gone
+    expect(f.text, f.path).toContain('It runs its own lens set, step 4 below');
+    expect(f.text, f.path).not.toContain('`both`');
+    expect(f.text, f.path).not.toContain('about 500');
     for (const banned of ['accord-executor', 'accord round', 'review.md', 'accord-reviewer', 'accord-final-reviewer', 'accord review-package', 'review-record', 'accord task-done']) expect(f.text, f.path).not.toContain(banned);
-    // the size rule's two numbers are accord-review's
-    expect(numbers(f.text), f.path).toEqual(numbers(reviewSkill));
+    // its one size number is the area split's
+    expect(numbers(f.text), f.path).toEqual(['1500']);
   }
   // T-07-10: the foreign review dispatches accord-foreign-reviewer; accord-reviewer stays as it is for ticket reviews: Bash kept and no sentence for a review without a ticket
   const reviewer = agentTargets(config).find((f) => f.path === '.claude/agents/accord-reviewer.md')?.text ?? '';

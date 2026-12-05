@@ -55,4 +55,8 @@ Feature: TICKET-ID
 <!-- `- [ ]` items; Ready stays blocked while any is unchecked. -->
 
 ## Approach
-<!-- About fifteen lines: the chosen option and why, rejected options and why, affected areas, risks, and which criterion is tested at which layer. -->
+<!-- About fifteen lines: the chosen option and why, rejected options and why, affected areas, risks, and which criterion is tested at which layer.
+Design first, three labelled lines, each a value or `none — <reason>`:
+- Layers and ports: the layers and ports the change touches.
+- Follows: the existing file or class whose pattern it follows.
+- New pattern: each new pattern or abstraction, with the criterion, constraint or defect that needs it. -->

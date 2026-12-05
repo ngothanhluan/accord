@@ -172,6 +172,22 @@ it('risk:parsing parseReplay reads the Coverage block, numbered findings with th
   expect(r.none).toBe(false);
 });
 
+it('risk:regression the replay records a coverage check as pass only when no file was skipped (review WR-05)', async () => {
+  const { coverageStatus } = (await import(new URL('../../../scripts/pr-replay.mjs', import.meta.url).href)) as unknown as {
+    coverageStatus: (r: { ok: boolean; status: number; out: string; err?: string }) => { status: string; skipped?: string[]; missing?: string[] };
+  };
+  expect(coverageStatus({ ok: true, status: 0, out: 'coverage check passed: 2 of 2 files read, 0 skipped\n' })).toEqual({ status: 'pass', skipped: [] });
+  const skips = coverageStatus({ ok: true, status: 0, out: 'coverage check passed: 0 of 2 files read, 2 skipped\nskipped: a.ts — too long\nskipped: b.ts — too long\n' });
+  expect(skips).toEqual({ status: 'read with skips', skipped: ['a.ts — too long', 'b.ts — too long'] });
+  expect(coverageStatus({ ok: false, status: 1, out: 'fail: missing coverage: a.ts, b.ts\n' })).toMatchObject({ status: 'miss', missing: ['a.ts', 'b.ts'] });
+});
+
+it('risk:parsing parseReplay skips blank lines between Coverage: and the first item, and still ends the block at a blank line after an item (review IN-05)', async () => {
+  const { parseReplay } = await tools();
+  expect(parseReplay('Coverage:\n\n- a.ts\n- b.ts\n\nNo findings\n')).toMatchObject({ none: true, coverage: { present: true, files: ['a.ts', 'b.ts'] } });
+  expect(parseReplay('Coverage:\n\n- a.ts\n\n- b.ts\n').coverage.files).toEqual(['a.ts']);
+});
+
 it('risk:parsing parseReplay reads No findings, a reply with no Coverage block and the ADDRESSED lines of a threads reply (D-21, D-12)', async () => {
   const { parseReplay } = await tools();
   expect(parseReplay('Coverage:\n- a.ts\n\nNo findings\n')).toMatchObject({ none: true, findings: [], coverage: { present: true, files: ['a.ts'] } });

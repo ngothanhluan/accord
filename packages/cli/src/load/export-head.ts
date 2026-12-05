@@ -4,7 +4,10 @@
 // this writer puts only regular files and folders on disk. The names are chosen by whoever opened the pull request, so every symlink and hard link, every name
 // core's `unsafeEntryReason` refuses, a path that differs from an earlier one only in case and a file the disk refuses are left out and listed, never written.
 // The export root holds a `.ignore` of `!*`: the Grep tool skips a git-ignored folder otherwise (Finding 1). The marker `.accord-export` is written last, so a
-// folder without it is an interrupted export and is rebuilt; a folder with it for the same sha is reused.
+// folder without it is an interrupted export and is rebuilt; a folder with it for the same sha and format is reused.
+// Review CR-01: every other ignore file a search tool reads (`.ignore`, `.rgignore`, `.gitignore`, `.fdignore`, `.agignore`, at any depth, in any case) is left out and
+// listed, so the pull request cannot hide a file of the export from a search. Review WR-01: `git archive` obeys the archived tree's `.gitattributes` (`export-ignore`
+// drops a file, `export-subst` rewrites its bytes), so the tree is archived with every `.gitattributes` taken out, and each is listed.
 import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -29,13 +32,30 @@ export interface HeadExport {
 }
 
 const SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
+/** Review CR-01: the ignore files ripgrep, fd and ag read; one at any depth would hide files of the export from a search. */
+const IGNORE_FILE = /^\.(?:ignore|rgignore|gitignore|fdignore|agignore)$/i;
+/** Review WR-01: the file `git archive` reads `export-ignore` and `export-subst` from. */
+const ATTRIBUTES_FILE = /^\.gitattributes$/i;
+const ATTRIBUTES_WHY = 'its export attributes would change the export';
+/** The marker's second line; an export without it was made before the ignore and attribute rules and is rebuilt. */
+const EXPORT_FORMAT = 'format 2';
+
+/** Review IN-08: git speaks the C locale here, so the `invalid path` it prints reads the same on a localised git. */
+const gitEnv = (): NodeJS.ProcessEnv => ({ ...process.env, LC_ALL: 'C', LANGUAGE: 'C' });
 
 function gitOut(root: string, args: string[]): void {
-  execFileSync('git', args, { cwd: root, stdio: ['ignore', 'ignore', 'pipe'] });
+  execFileSync('git', args, { cwd: root, stdio: ['ignore', 'ignore', 'pipe'], env: gitEnv() });
 }
 
 function gitText(root: string, args: string[], input?: string): string {
-  return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024, ...(input === undefined ? {} : { input }) });
+  return execFileSync('git', args, {
+    cwd: root,
+    encoding: 'utf8',
+    stdio: ['pipe', 'pipe', 'pipe'],
+    maxBuffer: 64 * 1024 * 1024,
+    env: gitEnv(),
+    ...(input === undefined ? {} : { input }),
+  });
 }
 
 /** `git archive` said no; `said` is its first line, printable. */
@@ -46,45 +66,56 @@ class GitRefused extends Error {
 }
 
 /**
- * Windows git refuses to archive a tree that holds a name Windows cannot create (`error: invalid path 'a:b.txt'`, whatever `core.protectNTFS` says), and one such
- * name would end the whole export. So the tree is rewritten without the names core's `unsafeEntryReason` refuses on Windows: `mktree` accepts any name, only the trees
- * above a refused name are rebuilt, and the rest of `sha`'s tree is archived as it is. The names left out go to `left`. This writes tree objects (unreachable, git collects them) and no ref.
+ * What `git archive` is given: `sha`'s tree without every `.gitattributes` (review WR-01) and, with `windowsNames`, without the names core's `unsafeEntryReason` refuses
+ * on Windows: Windows git refuses to archive a tree that holds a name Windows cannot create (`error: invalid path 'a:b.txt'`, whatever `core.protectNTFS` says), and one
+ * such name would end the whole export. `mktree` accepts any name, only the trees above a left-out name are rebuilt, and the rest of the tree is archived as it is; with
+ * nothing to leave out `sha` itself is archived. `left` holds the names left out. This writes tree objects (unreachable, git collects them) and no ref. A tree git cannot
+ * read is a usage error (review IN-08), not a raw git failure.
  */
-function treeWithout(root: string, sha: string, left: { path: string; why: string }[]): string {
-  const bad = new Map<string, string>();
-  const dirty = new Set<string>();
-  for (const row of gitText(root, ['ls-tree', '-r', '-t', '-z', sha]).split('\0')) {
-    const tab = row.indexOf('\t');
-    if (tab < 0) continue;
-    const path = row.slice(tab + 1);
-    const why = unsafeEntryReason(path, true);
-    if (why === undefined) continue;
-    bad.set(path, why);
-    for (let at = path.indexOf('/'); at >= 0; at = path.indexOf('/', at + 1)) dirty.add(path.slice(0, at));
-  }
-  const rebuild = (tree: string, prefix: string): string => {
-    const kept: string[] = [];
-    for (const row of gitText(root, ['ls-tree', '-z', tree]).split('\0')) {
+function treeWithout(root: string, sha: string, windowsNames: boolean): { what: string; left: { path: string; why: string }[] } {
+  const left: { path: string; why: string }[] = [];
+  try {
+    const bad = new Map<string, string>();
+    const dirty = new Set<string>();
+    for (const row of gitText(root, ['ls-tree', '-r', '-t', '-z', sha]).split('\0')) {
       const tab = row.indexOf('\t');
       if (tab < 0) continue;
-      const [mode, type, oid] = row.slice(0, tab).split(' ') as [string, string, string];
-      const name = row.slice(tab + 1);
-      const why = bad.get(prefix + name);
-      if (why !== undefined) left.push({ path: shown(prefix + name), why });
-      else kept.push(type === 'tree' && dirty.has(prefix + name) ? `${mode} tree ${rebuild(oid, prefix + name + '/')}\t${name}` : row);
+      const type = row.slice(0, tab).split(' ')[1];
+      const path = row.slice(tab + 1);
+      const why =
+        (windowsNames ? unsafeEntryReason(path, true) : undefined) ?? (type !== 'tree' && ATTRIBUTES_FILE.test(path.slice(path.lastIndexOf('/') + 1)) ? ATTRIBUTES_WHY : undefined);
+      if (why === undefined) continue;
+      bad.set(path, why);
+      for (let at = path.indexOf('/'); at >= 0; at = path.indexOf('/', at + 1)) dirty.add(path.slice(0, at));
     }
-    return gitText(root, ['mktree', '-z'], kept.map((r) => r + '\0').join('')).trim();
-  };
-  return rebuild(sha + '^{tree}', '');
+    if (bad.size === 0) return { what: sha, left };
+    const rebuild = (tree: string, prefix: string): string => {
+      const kept: string[] = [];
+      for (const row of gitText(root, ['ls-tree', '-z', tree]).split('\0')) {
+        const tab = row.indexOf('\t');
+        if (tab < 0) continue;
+        const [mode, type, oid] = row.slice(0, tab).split(' ') as [string, string, string];
+        const name = row.slice(tab + 1);
+        const why = bad.get(prefix + name);
+        if (why !== undefined) left.push({ path: shown(prefix + name), why });
+        else kept.push(type === 'tree' && dirty.has(prefix + name) ? `${mode} tree ${rebuild(oid, prefix + name + '/')}\t${name}` : row);
+      }
+      return gitText(root, ['mktree', '-z'], kept.map((r) => r + '\0').join('')).trim();
+    };
+    return { what: rebuild(sha + '^{tree}', ''), left };
+  } catch (e) {
+    const said = String((e as { stderr?: Buffer | string }).stderr ?? '').trim();
+    throw new UsageError(`cannot read the tree of ${sha}${said === '' ? '' : ': ' + shown(said.split('\n')[0]!)}; nothing was exported`);
+  }
 }
 
-/** What `.accord-export` says of an earlier export of `sha`, or undefined when there is none or it is not complete. */
+/** What `.accord-export` says of an earlier export of `sha`, or undefined when there is none, it is not complete or it has another format. */
 function readMarker(file: string, sha: string): { path: string; why: string }[] | undefined {
   if (lstatSync(file, { throwIfNoEntry: false }) === undefined) return undefined;
   const lines = readFileSync(file, 'utf8').split('\n');
-  if (lines[0] !== sha) return undefined;
+  if (lines[0] !== sha || lines[1] !== EXPORT_FORMAT) return undefined;
   const out: { path: string; why: string }[] = [];
-  for (const line of lines.slice(1)) {
+  for (const line of lines.slice(2)) {
     if (line === '') continue;
     const tab = line.indexOf('\t');
     out.push(tab < 0 ? { path: line, why: '' } : { path: line.slice(0, tab), why: line.slice(tab + 1) });
@@ -132,17 +163,21 @@ export function exportHead(root: string, sha: string, options: { maxBytes?: numb
       throw new GitRefused(said === '' ? '' : shown(said.split('\n')[0]!));
     }
   };
+  // the tree without its .gitattributes first, and without the names Windows cannot hold too only when git refuses a name
+  let tree = treeWithout(root, sha, false);
   try {
     try {
-      archive(sha);
+      archive(tree.what);
     } catch (e) {
       if (!(e instanceof GitRefused) || !e.said.includes('invalid path')) throw e;
-      archive(treeWithout(root, sha, notExported));
+      tree = treeWithout(root, sha, true);
+      archive(tree.what);
     }
   } catch (e) {
     if (!(e instanceof GitRefused)) throw e;
     throw new UsageError(`git archive of ${sha} failed${e.said === '' ? '' : ': ' + e.said}; nothing was exported`);
   }
+  notExported.push(...tree.left);
   const bytes = statSync(tar).size;
   if (bytes > (options.maxBytes ?? EXPORT_MAX_BYTES)) {
     rmSync(tar, { force: true });
@@ -158,48 +193,80 @@ export function exportHead(root: string, sha: string, options: { maxBytes?: numb
   const left = (path: string, why: string): void => {
     notExported.push({ path: shown(path), why });
   };
-  // a case-insensitive disk holds one file for two such paths: the second is left out, whichever the name's folder
+  // a case-insensitive disk holds one file for two such paths: the second is left out, whichever the name's folder. APFS and HFS+ also hold one file for the
+  // precomposed and decomposed spellings of a name, so the key is the NFC form (review IN-02).
   const folds = windows || process.platform === 'darwin';
-  const written = new Set<string>();
+  const fold = (p: string): string => (folds ? p.normalize('NFC').toLowerCase() : p);
+  // review WR-02: every path written and every folder above one, by key: its first spelling, and whether it is a file
+  const seen = new Map<string, { path: string; file: boolean }>();
+  /** Why `path` would land on a path already written: the same name for a file twice, a file over a folder or a folder over a file, or a path under a file. */
+  const clash = (path: string, file: boolean): string | undefined => {
+    const segments = path.split('/');
+    for (let i = 1; i <= segments.length; i++) {
+      const mine = segments.slice(0, i).join('/');
+      const earlier = seen.get(fold(mine));
+      if (earlier === undefined) continue;
+      // a folder above, or the same folder again, is where this path belongs
+      if (!earlier.file && (i < segments.length || !file)) continue;
+      return earlier.path.toLowerCase() === mine.toLowerCase()
+        ? 'differs only in case from a path already written'
+        : 'differs only in Unicode form or case from a path already written';
+    }
+    return undefined;
+  };
+  const record = (path: string, file: boolean): void => {
+    const segments = path.split('/');
+    for (let i = 1; i <= segments.length; i++) {
+      const mine = segments.slice(0, i).join('/');
+      if (!seen.has(fold(mine))) seen.set(fold(mine), { path: mine, file: file && i === segments.length });
+    }
+  };
   for (const entry of read.entries) {
     const { path } = entry;
     if (entry.type === 'symlink') left(path, 'symlink');
     else if (entry.type === 'hardlink') left(path, 'hard link');
     else if (entry.type === 'other') left(path, 'not a regular file');
     else if (path === '.ignore' || path.startsWith('.ignore/')) left(path, "replaced by the export's own .ignore");
+    else if (path.split('/').some((s) => IGNORE_FILE.test(s))) left(path, 'an ignore file: it could hide files from a search');
     else if (path === EXPORT_MARKER || path.startsWith(EXPORT_MARKER + '/')) left(path, "replaced by the export's own " + EXPORT_MARKER);
     else {
-      const bad = unsafeEntryReason(path, windows);
+      const bad = unsafeEntryReason(path, windows) ?? clash(path, entry.type === 'file');
       if (bad !== undefined) {
         left(path, bad);
         continue;
       }
-      const key = folds ? path.toLowerCase() : path;
       const target = join(folder, ...path.split('/'));
       if (entry.type === 'dir') {
         try {
           mkdirSync(target, { recursive: true });
+          record(path, false);
         } catch (e) {
           left(path, `could not be written (${codeOf(e)})`);
         }
         continue;
       }
-      if (written.has(key)) {
-        left(path, 'differs only in case from a path already written');
+      // a name the disk folds in a way the key does not: never write over what this export wrote, and never remove it
+      if (lstatSync(target, { throwIfNoEntry: false }) !== undefined) {
+        left(path, 'the disk holds a path of this name already');
         continue;
       }
       try {
         mkdirSync(join(target, '..'), { recursive: true });
         writeFileSync(target, entry.data ?? new Uint8Array());
-        written.add(key);
+        record(path, true);
       } catch (e) {
-        rmSync(target, { force: true });
         left(path, `could not be written (${codeOf(e)})`);
+        // review WR-02: only a regular file this write made is removed, and a failed removal never ends the export (the entry is listed already)
+        try {
+          if (lstatSync(target, { throwIfNoEntry: false })?.isFile() === true) rmSync(target, { force: true });
+        } catch {
+          /* listed above */
+        }
       }
     }
   }
   rmSync(tar, { force: true });
   writeFileSync(join(folder, '.ignore'), '!*\n');
-  writeFileSync(marker, `${sha}\n` + notExported.map((n) => `${n.path}\t${n.why}\n`).join(''));
+  writeFileSync(marker, `${sha}\n${EXPORT_FORMAT}\n` + notExported.map((n) => `${n.path}\t${n.why}\n`).join(''));
   return { dir, notExported, reused: false };
 }

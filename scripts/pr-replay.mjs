@@ -158,9 +158,11 @@ function prepareMode(pr, { bench, cliArg }) {
   } catch (e) { throw new Problem(`gh pr view ${pr} failed: ${String(e.stderr || e.message).trim().split('\n').slice(-1)[0]}`, { cause: e }); }
   const root = `${bench}/${pr}`;
   const dir = `${root}/repo`;
+  // review IN-07: the ticket is read before the replay repository is built, so a ticket that cannot be read leaves nothing behind
+  const purpose = purposeOf(ticketText(REPO_ROOT, spec));
   const built = buildReplayRepo(REPO_ROOT, spec, dir, version);
   const description = `${root}/description.md`;
-  fs.writeFileSync(description, descriptionOf(purposeOf(ticketText(REPO_ROOT, spec)), described));
+  fs.writeFileSync(description, descriptionOf(purpose, described));
   // The replay repository and the description must hold no original finding: a hit removes what this call made and fails the check.
   const texts = findingTexts(original);
   const leaks = [...(texts.length ? leakCheck(built.dir, texts) : []), ...(texts.length ? leakInFiles([description], texts) : [])];
@@ -383,15 +385,19 @@ function planMode(pr, k, { bench, cliArg }) {
 }
 
 // ---- --collect -----------------------------------------------------------------------------------------------------------------------
-// accord coverage check on a stored reply (D-03): { status: 'pass', skipped } | { status: 'miss', missing, noBlock, skipped } | { status: 'error', message }.
-function coverageCheck({ cli, rec, plan, row, file }) {
-  const r = cliRun(cli, rec.repo, ['coverage', 'check', file, '--package', row.lens === 'security' ? plan.securityFile : plan.packageFile, ...(row.area ? ['--area', row.area] : [])]);
+// The outcome of accord coverage check (D-03) from its run `{ ok, status, out, err }`: { status: 'pass', skipped } | { status: 'read with skips', skipped } | { status: 'miss', missing, noBlock, skipped }
+// | { status: 'error', message }. Review WR-05: exit 0 is `pass` only when no file was skipped; a skipped file is never read, so a reply with skips is `read with skips`, never full coverage.
+export function coverageStatus(r) {
   const text = `${r.out}\n${r.err ?? ''}`;
   const skipped = [...text.matchAll(/^skipped:\s*(.+)$/gm)].map((m) => m[1].trim());
-  if (r.ok) return { status: 'pass', skipped };
+  if (r.ok) return { status: skipped.length === 0 ? 'pass' : 'read with skips', skipped };
   if (r.status !== 1) return { status: 'error', message: text.trim() };
   const missing = (/^fail: missing coverage:\s*(.+)$/m.exec(text)?.[1] ?? '').split(',').map((s) => s.trim()).filter(Boolean);
   return { status: 'miss', missing, noBlock: /^fail: the reply does not start with a Coverage: block/m.test(text), skipped };
+}
+// accord coverage check on a stored reply: coverageStatus of its run.
+function coverageCheck({ cli, rec, plan, row, file }) {
+  return coverageStatus(cliRun(cli, rec.repo, ['coverage', 'check', file, '--package', row.lens === 'security' ? plan.securityFile : plan.packageFile, ...(row.area ? ['--area', row.area] : [])]));
 }
 
 function collectMode(pr, k, { bench, cliArg, transcripts }) {
@@ -414,7 +420,7 @@ function collectMode(pr, k, { bench, cliArg, transcripts }) {
     if (row.lens === 'threads') { state.coverage[key] = { runId: run.id, status: 'n/a' }; continue; }
     const c = coverageCheck({ cli, rec, plan, row, file });
     if (c.status === 'error') { saveState(bench, state); process.stdout.write(`coverage check exit 2 on ${row.tag}: ${c.message}\n`); return 2; }
-    if (c.status === 'pass') { state.coverage[key] = { runId: run.id, status: 'pass', skipped: c.skipped }; continue; }
+    if (c.status === 'pass' || c.status === 'read with skips') { state.coverage[key] = { runId: run.id, status: c.status, skipped: c.skipped }; continue; }
     // D-04: a first miss gets one more run of the same lens naming the missing files; a second miss is kept as `did not read`, never as full coverage.
     if (row.retry) {
       state.coverage[key] = { runId: run.id, status: 'did not read', missing: c.missing, noBlock: c.noBlock, skipped: c.skipped };

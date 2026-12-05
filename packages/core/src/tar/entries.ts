@@ -126,7 +126,8 @@ export function tarEntries(bytes: Uint8Array): { entries: TarEntry[]; problem?: 
   }
 }
 
-const DEVICE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+// review IN-01: current Windows also reserves CONIN$, CONOUT$ and the superscript forms COM¹ COM² COM³ LPT¹ LPT² LPT³
+const DEVICE = /^(?:con|prn|aux|nul|conin\$|conout\$|com[1-9¹²³]|lpt[1-9¹²³])$/i;
 
 /** D-05, T-10.1.1-05: why a tar path may not be written into the export, or undefined when it may. `windows` adds the names NTFS refuses. */
 export function unsafeEntryReason(path: string, windows: boolean): string | undefined {
@@ -141,7 +142,8 @@ export function unsafeEntryReason(path: string, windows: boolean): string | unde
   if (/[\u0000-\u001f\u007f]/.test(path)) return 'holds a control character';
   if (!windows) return undefined;
   if (/[:<>"|?*]/.test(path)) return 'holds a character Windows forbids';
-  if (segments.some((s) => DEVICE.test(s.split('.')[0]!))) return 'is a Windows device name';
+  // Windows drops the spaces before the dot, so `con .txt` is `con`
+  if (segments.some((s) => DEVICE.test(s.split('.')[0]!.trimEnd()))) return 'is a Windows device name';
   if (segments.some((s) => s !== '.' && /[. ]$/.test(s))) return 'ends in a dot or space';
   return undefined;
 }

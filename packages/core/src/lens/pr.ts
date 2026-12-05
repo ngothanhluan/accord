@@ -138,7 +138,7 @@ function candidates(rest: string): { path: string; tail: string | undefined }[] 
 
 /**
  * D-03: whether `reply` covers every path of `required`. The reply must open with the line `Coverage:` (leading blank lines allowed, a byte order mark and CRLF read as LF); the block is the lines starting
- * with `- ` that follow, up to the first blank or other line. A line covers a path when it is `- <path>` or `` - `<path>` ``, optionally followed by ` — skipped: <reason>` (or ` - skipped: `); a skip is
+ * with `- ` that follow, blank lines before the first of them skipped, up to the first blank or other line after it. A line covers a path when it is `- <path>` or `` - `<path>` ``, optionally followed by ` — skipped: <reason>` (or ` - skipped: `); a skip is
  * listed to the owner, never counted as read. A line for a path that is not required is ignored, and text after the block counts for nothing. `missing` keeps the order of `required`.
  */
 export function checkCoverage(reply: string, required: readonly string[]): { started: boolean; missing: string[]; skipped: ExemptFile[] } {
@@ -148,8 +148,12 @@ export function checkCoverage(reply: string, required: readonly string[]): { sta
   const wanted = new Set(required);
   const covered = new Set<string>();
   const skipped: ExemptFile[] = [];
+  let items = 0;
   for (const line of lines.slice(first + 1)) {
+    // review IN-05: blank lines between `Coverage:` and the first item are skipped; after an item a blank line ends the block
+    if (items === 0 && line.trim() === '') continue;
     if (!line.startsWith('- ')) break;
+    items++;
     const hit = candidates(line.slice(2)).find((c) => wanted.has(c.path));
     if (hit === undefined) continue;
     covered.add(hit.path);

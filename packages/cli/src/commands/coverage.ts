@@ -81,7 +81,7 @@ export interface CoverageCheckOptions {
 }
 
 /**
- * D-03, D-04: exit 0 printing `coverage check passed: <n> files` and a `skipped:` line for each file the reply says it did not read; exit 1 printing `fail:` and the missing files and, last, the next step; exit 2
+ * D-03, D-04: exit 0 printing `coverage check passed: <read> of <n> files read, <k> skipped` and a `skipped:` line for each file the reply says it did not read; exit 1 printing `fail:` and the missing files and, last, the next step; exit 2
  * for a usage error (package outside the report folder, unreadable or oversized reply, an area holding no file of the package). With `--area` only the files under the given prefixes are required.
  */
 export function coverageCheckCommand(ctx: CommandContext, reply: string, cwd: string, o: CoverageCheckOptions): number {
@@ -100,7 +100,9 @@ export function coverageCheckCommand(ctx: CommandContext, reply: string, cwd: st
     ctx.stdout.write('next: dispatch the same lens once more, naming these files; if it misses again, tell the owner "lens <name> did not read: <files>" and never count it as full coverage\n');
     return 1;
   }
-  ctx.stdout.write(`coverage check passed: ${required.length} files\n${skipped}`);
+  // review WR-05: a skipped file is never read, so the pass line says how many files were read and how many were skipped
+  const skips = new Set(result.skipped.map((s) => s.path)).size;
+  ctx.stdout.write(`coverage check passed: ${required.length - skips} of ${required.length} files read, ${skips} skipped\n${skipped}`);
   return 0;
 }
 

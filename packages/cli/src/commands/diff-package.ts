@@ -141,7 +141,11 @@ export function diffPackage(ctx: CommandContext, base: string | undefined, head:
     return decision(ctx, options.pr);
   }
   if (base === undefined || head === undefined) throw new UsageError('give both <base> and <head>, or neither with --pr <url>');
-  if (options.out !== undefined) assertAgentFile(DIFF_FOLDER, options.out);
+  if (options.out !== undefined) {
+    assertAgentFile(DIFF_FOLDER, options.out);
+    // review IN-08: `head-<12 hex>` and `head-<12 hex>.tar` are the head export's folder and its tar in the same report folder
+    if (/^head-/i.test(options.out)) throw new UsageError(`--out never takes a name that starts with head-, the names of the head export: ${shown(options.out)}; nothing was written`);
+  }
   const baseSha = commitOf(ctx.root, base);
   const headSha = commitOf(ctx.root, head);
   const range = `${baseSha}...${headSha}`;

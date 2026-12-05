@@ -153,7 +153,7 @@ export { taskVerdict, ticketTaskVerdict } from './gate/task.js';
 export type { OtherReport } from './gate/task.js';
 // Phase 10.1.1 D-05: the pure tar entry reader and its name-safety rules.
 export { tarEntries, unsafeEntryReason, type TarEntry, type TarEntryType } from './tar/entries.js';
-// Phase 10.1.1 D-10, D-12, D-13: the accord-review marker and the round reading over GitHub's reviews JSON.
+// Phase 10.1.1 D-10, D-12, D-13: the review marker and the round reading over GitHub's reviews JSON.
 export { formatMarker, parseMarker, REVIEW_MARKER_PREFIX, reviewRounds, type CountedReview, type ReviewRounds } from './review/marker.js';
 export { scanJUnit, scanJUnitFailures } from './load/junit.js';
 export type { FailureKind } from './load/junit.js';

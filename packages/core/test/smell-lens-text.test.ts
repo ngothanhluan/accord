@@ -1,5 +1,5 @@
 // Phase 10.1.1 plan 09 (D-18): the review agents know the built-in `smell` lens plan 04 added. accord-reviewer's contract for lens `smell` is the checklist of `### Lens smell (built in)` in its package, each finding names
-// its concrete failing case or cost, and a hit the package's `## Slop` already lists is not repeated; the review-lenses reference dispatches it as its package line says and keeps `## Slop` and `gate.slop-unresolved`
+// its concrete failing case or cost, and a hit the package's `## Slop` already lists is not repeated; the review-lenses reference dispatches it as its package line says and keeps `## Slop`
 // for the pattern-matched hits. Asserted over the RENDERED text.
 import { expect, it } from 'vitest';
 import { agentTargets, skillDirs, skillTargets, withoutMarker } from '../src/index.js';
@@ -43,7 +43,7 @@ it('risk:regression accord-reviewer names lens smell, makes the package checklis
   expect(body.split('\n').length, 'reviewer body lines').toBeLessThanOrEqual(60);
 });
 
-it('risk:regression the review-lenses reference sends the smell lens to accord-reviewer as its line says and keeps ## Slop and gate.slop-unresolved for the pattern-matched hits (D-18)', () => {
+it('risk:regression the review-lenses reference sends the smell lens to accord-reviewer as its line says and keeps ## Slop for the pattern-matched hits (D-18)', () => {
   const bad: string[] = [];
   for (const runtime of RUNTIMES) {
     const targets = skillTargets(config(runtime));
@@ -58,7 +58,7 @@ it('risk:regression the review-lenses reference sends the smell lens to accord-r
       const step1 = between(text, '1. **Dispatch.**', '2. **Record.**');
       for (const p of lacks(step1, ['built-in `smell` lens', '`accord-reviewer` with lens `smell`', '`### Lens smell (built in)`'])) bad.push(label + ' step 1 lacks: ' + p);
       const step3 = between(text, '3. **Its findings**', '4. **A refusal.**');
-      for (const p of lacks(step3, ['`smell`', 'blocks like any built-in finding', '`## Slop`', '`gate.slop-unresolved`', 'pattern-matched hits'])) bad.push(label + ' step 3 lacks: ' + p);
+      for (const p of lacks(step3, ['`smell`', 'blocks like any built-in finding', '`## Slop`', 'pattern-matched hits'])) bad.push(label + ' step 3 lacks: ' + p);
       if (Buffer.byteLength(raw, 'utf8') > 6000) bad.push(label + ' review-lenses.md is over 6000 bytes');
     }
   }

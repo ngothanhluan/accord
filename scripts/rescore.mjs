@@ -78,6 +78,18 @@ export function checkR2Counts(replies, expected) {
 const mean = (xs) => (xs.length === 0 ? 0 : xs.reduce((a, b) => a + b, 0) / xs.length);
 const share = (num, den) => (den === 0 ? 1 : num / den);
 
+/**
+ * A graph list in D-05's order, so that its first `CANDIDATE_CAP` files are comparable with D-05's capped list: a test first (core's `isTestFile`), then the rest, each group in code point order of the path. Core's own comparator sorts
+ * tests, importers and name users in that order inside `buildCandidates` and is not exported; the graph list holds importers only, so the two rules agree, and the test file of this script's cases checks the order against `buildCandidates`.
+ */
+export function orderLikeD05(paths, core) {
+  return [...paths].sort((a, b) => {
+    const ta = core.isTestFile(a);
+    const tb = core.isTestFile(b);
+    return ta === tb ? byCodePoint(a, b) : ta ? -1 : 1;
+  });
+}
+
 /** The seeds of a reply: its own-repository `## Files` entries as the check expands them against `tracked` (the files a candidate list and a graph list are both built from). */
 export function seedsOf({ reply, tracked, core }) {
   const trackedSet = new Set(tracked);
@@ -116,6 +128,10 @@ export function rescoreReply({ reply, facts, truth, core, graph }) {
   const graphSet = graph === undefined ? undefined : new Set(graph);
   const shownByGraph = graphSet === undefined ? null : missed.filter((m) => graphSet.has(m.path)).length;
   const shownByBoth = graphSet === undefined ? null : missed.filter((m) => shown.has(m.path) || graphSet.has(m.path)).length;
+  // the follow-up to plan 08's review: the graph list at D-05's length (its ordering, its cap), and the set differences against D-05's uncapped list and against its capped one
+  const graph12 = graphSet === undefined ? undefined : new Set(orderLikeD05([...graphSet], core).slice(0, core.CANDIDATE_CAP));
+  const graphOnlyPaths = graphSet === undefined ? [] : missed.filter((m) => graphSet.has(m.path) && !shownAll.has(m.path)).map((m) => m.path);
+  const d05OnlyPaths = graphSet === undefined ? [] : missed.filter((m) => shownAll.has(m.path) && !graphSet.has(m.path)).map((m) => m.path);
   return {
     passWithB: check.failures.length === 0,
     passWithoutB: check.failures.length === 0 && removedByB === 0,
@@ -138,6 +154,14 @@ export function rescoreReply({ reply, facts, truth, core, graph }) {
     shownByBoth,
     shownByGraphPaths: graphSet === undefined ? [] : missed.filter((m) => graphSet.has(m.path)).map((m) => m.path),
     graphListed: graphSet === undefined ? null : graphSet.size,
+    seeds,
+    shownByAUncappedPaths: missed.filter((m) => shownAll.has(m.path)).map((m) => m.path),
+    graph12: graph12 === undefined ? null : [...graph12],
+    shownByGraph12: graph12 === undefined ? null : missed.filter((m) => graph12.has(m.path)).length,
+    graphOnlyPaths,
+    d05OnlyPaths,
+    graph12Only: graph12 === undefined ? null : missed.filter((m) => graph12.has(m.path) && !shown.has(m.path)).length,
+    d05Only12: graph12 === undefined ? null : missed.filter((m) => shown.has(m.path) && !graph12.has(m.path)).length,
     shownPaths: missed.filter((m) => shown.has(m.path)).map((m) => m.path),
     recallUpperA: share(truth.length - missed.length + shownByA, truth.length),
     recallUpperAUncapped: share(truth.length - missed.length + shownByAUncapped, truth.length),
@@ -230,6 +254,69 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 // The rows of one reply in the per-reply tables (sample 4, round r3).
 const replyRow = (withGraph) => (r) => [code(r.tag), r.set === 'r3' ? r.kind : kindOf(r), armOf(r), yes(r.passWithB), yes(r.passWithoutB), r.removedByB, fmt(r.recall), fmt(r.recallReply), r.missed.length, r.shownByA, ...(withGraph ? [r.shownByGraph, r.shownByBoth] : []), fmt(r.recallUpperA)];
 const replyHead = (withGraph) => ['reply', 'kind', 'arm', 'passes now', 'passes without B', 'lines removed by B', 'recall (`## Files`)', 'recall (whole reply)', 'missed (`## Files`)', 'shown by A', ...(withGraph ? ['shown by graph', 'shown by both'] : []), 'upper bound (`## Files`)'];
+
+const SOURCE_ORDER = ['r2', 'r3', 'done'];
+const BARREL_SEED = /(^|\/)index\.[A-Za-z0-9]+$/;
+const union = (rows, pick) => new Set(rows.flatMap(pick));
+
+/**
+ * The follow-up to plan 08's review (CG-05, 9-ac-10): the graph list and D-05's list at equal length and uncapped, the files one shows and the other does not, and a per-ticket view that counts each ticket's missed files once.
+ * `r2Rows`, `r3Rows` and `doneRows` are scored rows (`doneRows` carry `id`, the others `ticket`, `n`, `fix`); every number is counted from them. Returns the lines of the section.
+ */
+function equalLengthSection({ cap, r2Rows, r3Rows, doneRows }) {
+  const out = [];
+  const items = [
+    ...r2Rows.map((r) => ({ source: 'r2', ticket: r.ticket, label: `${r.n} (${r.ticket})`, kind: kindOf(r), n: r.n, row: r })),
+    ...r3Rows.map((r) => ({ source: 'r3', ticket: r.ticket, label: `r3-${r.n} (${r.ticket})`, kind: 'reply', n: r.n, row: r })),
+    ...doneRows.map((r) => ({ source: 'done', ticket: r.id, label: r.id, kind: 'done', n: 0, row: r })),
+  ];
+  out.push('## Graph and D-05 at equal length (follow-up to the review of plan 08)', '');
+  out.push(`**How to read this.** An independent review found the first comparison unfair: D-05's list is capped at ${cap} files and the graph list is not, so "shown by graph" beside "shown by D-05" compared lists of different length. Here the two are compared at equal length (\`graph@${cap}\` is the graph list put in D-05's order, tests first and then code point order of the path, cut at ${cap}) and uncapped beside uncapped, and the difference is counted both ways: "graph only" is a missed file the graph list shows and D-05's uncapped list does not, "D-05 only" is the reverse. The decision rule: the graph is worth a live scout run only if graph only is clearly non-zero on at least 3 distinct tickets (the last table counts each ticket's missed files once, not once per reply). If graph only is near zero, the graph is D-05 without a cap, and the fix is D-05's ranking or cap, not a graph setting.`, '');
+  out.push(`In the tables: "D-05@${cap}" is D-05's capped list, "D-05 uncapped" its list with no cap, "graph" the graph list with no cap, "graph@${cap}" its first ${cap} files; "graph@${cap} only" and "D-05@${cap} only" are the same difference taken between the two capped lists. Every count is a count of missed files (\`## Files\` scope) the list shows, and an upper bound: no scout was asked to confirm any listed file. Weighted cost 0: no model was run.`, '');
+
+  out.push('### Per sample, per ticket and in total', '');
+  const group = (label, kind, g) => {
+    const rs = g.map((x) => x.row);
+    return [label, kind, rs.length, sum(rs, (r) => r.missed.length), sum(rs, (r) => r.shownByA), sum(rs, (r) => r.shownByAUncapped), sum(rs, (r) => r.shownByGraph), sum(rs, (r) => r.shownByGraph12), sum(rs, (r) => r.graphOnlyPaths.length), sum(rs, (r) => r.d05OnlyPaths.length), sum(rs, (r) => r.graph12Only), sum(rs, (r) => r.d05Only12), fmt(mean(rs.map((r) => r.listedUncapped))), fmt(mean(rs.map((r) => r.graphListed)))];
+  };
+  const rowsOut = [];
+  const labelsOf = (src) => [...new Map(items.filter((x) => x.source === src).map((x) => [x.label, x])).values()].sort((a, b) => (src === 'done' ? byText(a.label, b.label) : a.n - b.n));
+  for (const x of labelsOf('r2')) for (const kind of ['first', 'repair']) { const g = items.filter((i) => i.source === 'r2' && i.label === x.label && i.kind === kind); if (g.length) rowsOut.push(group(x.label, kind, g)); }
+  for (const kind of ['first', 'repair']) { const g = items.filter((i) => i.source === 'r2' && i.kind === kind); if (g.length) rowsOut.push(group('all r2', kind, g)); }
+  for (const x of labelsOf('r3')) rowsOut.push(group(x.label, 'reply', items.filter((i) => i.source === 'r3' && i.label === x.label)));
+  if (r3Rows.length) rowsOut.push(group('all r3', 'reply', items.filter((i) => i.source === 'r3')));
+  for (const x of labelsOf('done')) rowsOut.push(group(x.label, 'done', items.filter((i) => i.source === 'done' && i.label === x.label)));
+  if (doneRows.length) rowsOut.push(group('all done', 'done', items.filter((i) => i.source === 'done')));
+  out.push(...table(['sample', 'kind', 'replies', 'missed', `D-05@${cap}`, 'D-05 uncapped', 'graph', `graph@${cap}`, 'graph only', 'D-05 only', `graph@${cap} only`, `D-05@${cap} only`, 'D-05 uncapped list (mean)', 'graph list (mean)'], rowsOut), '');
+
+  out.push('### Per ticket, distinct missed files', '');
+  const byTicket = new Map();
+  for (const it of items) { if (!byTicket.has(it.ticket)) byTicket.set(it.ticket, []); byTicket.get(it.ticket).push(it); }
+  const tickets = [...byTicket.entries()].sort((a, b) => byText(a[0], b[0])).map(([id, g]) => {
+    const rs = g.map((x) => x.row);
+    const missed = union(rs, (r) => r.missed.map((m) => m.path));
+    const d05 = union(rs, (r) => r.shownByAUncappedPaths);
+    const graph = union(rs, (r) => r.shownByGraphPaths);
+    const graphOnly = union(rs, (r) => r.graphOnlyPaths);
+    const d05Only = union(rs, (r) => r.d05OnlyPaths);
+    const pooled = [...graph].filter((p) => !d05.has(p)).length;
+    const barrel = [...union(rs, (r) => r.seeds.filter((s) => BARREL_SEED.test(s)))].sort(byCodePoint);
+    return { id, sources: SOURCE_ORDER.filter((s) => g.some((x) => x.source === s)), replies: rs.length, missed: missed.size, d05: d05.size, graph: graph.size, graphOnly: graphOnly.size, d05Only: d05Only.size, pooled, barrel };
+  });
+  out.push(...table(['ticket', 'sources', 'replies', 'distinct missed', 'D-05 uncapped shows', 'graph shows', 'graph only', 'D-05 only', 'graph only (pooled)', 'barrel seed'],
+    [...tickets.map((t) => [t.id, t.sources.join(', '), t.replies, t.missed, t.d05, t.graph, t.graphOnly, t.d05Only, t.pooled, t.barrel.length ? 'yes: ' + t.barrel.join(', ') : 'no']),
+      ['all', '', sum(tickets, (t) => t.replies), sum(tickets, (t) => t.missed), sum(tickets, (t) => t.d05), sum(tickets, (t) => t.graph), sum(tickets, (t) => t.graphOnly), sum(tickets, (t) => t.d05Only), sum(tickets, (t) => t.pooled), '']]), '');
+  const merged = tickets.filter((t) => t.sources.length > 1);
+  out.push(merged.length ? `Tickets seen in more than one source, merged into one row: ${merged.map((t) => `${t.id} (${t.sources.join(', ')})`).join('; ')}.` : 'No ticket was seen in more than one source.', '');
+  out.push('Per ticket: "distinct missed" is the union of the files its replies missed (a done ticket and a round r3 sample of the same ticket count as replies of that ticket); "D-05 uncapped shows" and "graph shows" are the distinct missed files some reply\'s list shows; "graph only" is the distinct missed files that, in at least one reply, the graph list showed and that reply\'s own uncapped D-05 list did not; "graph only (pooled)" is the distinct files some reply\'s graph list shows and no reply\'s D-05 list shows.', '');
+  out.push('A barrel seed is a `## Files` entry named `index.<extension>`: it is imported by every file that imports anything from its folder, so its graph list is wide by construction.', '');
+  const barrelIds = tickets.filter((t) => t.barrel.length);
+  const plain = tickets.filter((t) => !t.barrel.length);
+  out.push(`tickets with graph-only files > 0: ${tickets.filter((t) => t.graphOnly > 0).length} of ${tickets.length}`, '');
+  out.push(`tickets with graph-only files > 0, excluding barrel-seed tickets (${barrelIds.length ? barrelIds.map((t) => t.id).join(', ') : 'none'}): ${plain.filter((t) => t.graphOnly > 0).length} of ${plain.length}`, '');
+  out.push(`tickets with pooled graph-only files > 0: ${tickets.filter((t) => t.pooled > 0).length} of ${tickets.length}`, '');
+  return out;
+}
 
 /**
  * The report text. `source`: `{ folder, copied, expected, replies, r3: { file, replies, note? } }` (the folder the replies came from and its copy date, the expected counts, every r2 reply found, the r3 file and its replies); `truthRef`: `{ ref, sha }`;
@@ -352,6 +439,8 @@ export function rescoreReport({ source, truthRef, cap, samples, rows, graph, tic
     }
     if (tickets.notScored.length) out.push('Not scored:', '', ...tickets.notScored.map((n) => `- ${code(n.id)}: ${n.reason}`), '');
   }
+
+  if (withGraph) out.push(...equalLengthSection({ cap, r2Rows, r3Rows, doneRows: tickets?.rows ?? [] }));
 
   out.push('## Limits', '');
   out.push(`- A is an upper bound: the candidate dispatch needs a model and was not run, so which candidates a scout would confirm is not known. A missed file the list shows counts as found.`);

@@ -21,13 +21,16 @@ type Reply = { tag: string; set: string; n: number; model: string; effort: strin
 type Scored = {
   passWithB: boolean; passWithoutB: boolean; removedByB: number; recall: number; recallReply: number; missed: { path: string; kind: string }[]; missedReply: string[]; listed: number; left: number; listedUncapped: number;
   shownByA: number; shownByAUncapped: number; shownByAReply: number; recallUpperA: number; recallUpperAUncapped: number; recallUpperAReply: number; hasFiles: boolean;
+  seeds: string[]; shownByAUncappedPaths: string[]; shownPaths: string[]; shownByGraph: number | null; shownByGraphPaths: string[]; graph12: string[] | null; shownByGraph12: number | null; graphOnlyPaths: string[]; d05OnlyPaths: string[]; graph12Only: number | null; d05Only12: number | null;
 };
 type PureMod = {
   R2_EXPECTED: Counts;
   r2Replies: (runs: { desc: string; lastText: string; id: string }[]) => Reply[];
   r3Replies: (round: unknown) => (Reply & { kind: string; ticket: string })[];
   checkR2Counts: (replies: { n: number; fix: boolean }[], expected: Counts) => string[];
-  rescoreReply: (input: { reply: string; facts: { tracked: string[]; read: (p: readonly string[]) => (string | undefined)[]; config?: string; ticket?: string }; truth: string[]; core: unknown }) => Scored;
+  rescoreReply: (input: { reply: string; facts: { tracked: string[]; read: (p: readonly string[]) => (string | undefined)[]; config?: string; ticket?: string }; truth: string[]; core: unknown; graph?: string[] }) => Scored;
+  orderLikeD05: (paths: string[], core: unknown) => string[];
+  rescoreReport: (input: Record<string, unknown>) => string;
 };
 
 const runMod = async () => (await import(new URL('../../../scripts/rescore-run.mjs', import.meta.url).href)) as RunMod;
@@ -651,4 +654,187 @@ it('risk:complex-branching a done ticket with no truth, a ticket that is not don
     expect(rescoreFolder(f.bench)).toEqual([]);
     expect(worktrees(f.repo)).toHaveLength(1);
   });
+});
+
+// Follow-up to 09-08 (CG-05, 9-ac-10): the review found the graph list uncapped and D-05's capped at 12. These cases pin the equal-length list, the two set differences and the per-ticket view of distinct files.
+const EQUAL = 'Graph and D-05 at equal length';
+const cellsOf = (line: string) => line.split('|').slice(1, -1).map((c) => c.trim());
+const factsOf = (files: Map<string, string>) => ({ tracked: [...files.keys()], read: (paths: readonly string[]) => paths.map((p) => files.get(p)) });
+const IMPORTS_A = "import { alpha } from './a.js';\nexport const v = alpha;\n";
+
+it('risk:calculation the graph list capped at 12 follows the candidate list ordering, tests first and then code point order, however the tool ordered it (9-ac-10, CG-05)', async () => {
+  const { rescoreReply, orderLikeD05 } = await pureMod();
+  const importers = Array.from({ length: 14 }, (_, i) => `src/i${String(i + 1).padStart(2, '0')}.ts`);
+  const files = new Map<string, string>([['src/a.ts', A_TS], ...importers.map((p): [string, string] => [p, IMPORTS_A]), ['test/z.test.ts', TEST_TS]]);
+  const all = [...files.keys()].filter((p) => p !== 'src/a.ts');
+  // the tool's order is reversed, the way a ranking by anything else would give it
+  const graph = [...all].reverse();
+  const row = rescoreReply({ reply: '## Files\n- `src/a.ts`\n', facts: factsOf(files), truth: ['src/a.ts', ...all], core, graph });
+  // core's own list holds the test first and then the importers by code point; the graph list capped at 12 is the same twelve files in the same order
+  const d05 = core.buildCandidates({ seeds: ['src/a.ts'], tracked: [...files.keys()], read: factsOf(files).read, cap: Infinity }).listed.map((c) => c.path);
+  expect(core.CANDIDATE_CAP).toBe(12);
+  expect(d05).toHaveLength(15);
+  expect(row.graph12).toEqual(d05.slice(0, 12));
+  expect(row.graph12?.[0]).toBe('test/z.test.ts');
+  expect(orderLikeD05(graph, core)).toEqual(d05);
+  // against 15 missed files: the uncapped graph shows 15, graph@12 shows 12, D-05 at its cap shows 12 and uncapped 15; the two lists agree
+  expect(row.missed).toHaveLength(15);
+  expect(row.shownByGraph).toBe(15);
+  expect(row.shownByGraph12).toBe(12);
+  expect(row.shownByA).toBe(12);
+  expect(row.shownByAUncapped).toBe(15);
+  expect(row.graphOnlyPaths).toEqual([]);
+  expect(row.d05OnlyPaths).toEqual([]);
+  expect(row.graph12Only).toBe(0);
+  expect(row.d05Only12).toBe(0);
+  // a run with no graph leaves every graph field empty
+  const bare = rescoreReply({ reply: '## Files\n- `src/a.ts`\n', facts: factsOf(files), truth: ['src/a.ts', ...all], core });
+  expect(bare.graph12).toBeNull();
+  expect(bare.shownByGraph12).toBeNull();
+  expect(bare.graphOnlyPaths).toEqual([]);
+});
+
+it('risk:calculation graph only and D-05 only are the missed files one list shows and the other, uncapped, does not, and the capped pair is compared the same way (9-ac-10, CG-05)', async () => {
+  const { rescoreReply } = await pureMod();
+  const files = new Map<string, string>([
+    ['src/a.ts', A_TS],
+    ['src/b.ts', B_TS],
+    ['test/a.test.ts', TEST_TS],
+    ['src/c.ts', 'export const gamma = 3;\n'],
+  ]);
+  const truth = ['src/a.ts', 'src/b.ts', 'src/c.ts', 'test/a.test.ts'];
+  // D-05 lists the test and src/b.ts (they import the seed); the graph lists src/b.ts and src/c.ts
+  const row = rescoreReply({ reply: '## Files\n- `src/a.ts`\n', facts: factsOf(files), truth, core, graph: ['src/b.ts', 'src/c.ts'] });
+  expect(row.missed.map((m) => m.path).sort()).toEqual(['src/b.ts', 'src/c.ts', 'test/a.test.ts']);
+  expect(row.shownByAUncappedPaths.slice().sort()).toEqual(['src/b.ts', 'test/a.test.ts']);
+  expect(row.shownByGraphPaths.slice().sort()).toEqual(['src/b.ts', 'src/c.ts']);
+  expect(row.graphOnlyPaths).toEqual(['src/c.ts']);
+  expect(row.d05OnlyPaths).toEqual(['test/a.test.ts']);
+  expect(row.seeds).toEqual(['src/a.ts']);
+  // both lists are under 12 here, so the capped pair gives the same difference
+  expect(row.graph12Only).toBe(1);
+  expect(row.d05Only12).toBe(1);
+});
+
+// A scored row of the report: `rescoreReply` over an in-memory repository, with the fields the report reads from the run.
+async function reportRow(meta: Record<string, unknown>, opts: { seed?: string; files: [string, string][]; truth: string[]; graph: string[] }) {
+  const { rescoreReply } = await pureMod();
+  const files = new Map<string, string>(opts.files);
+  const seed = opts.seed ?? 'src/a.ts';
+  return { ...meta, ...rescoreReply({ reply: `## Files\n- \`${seed}\`\n`, facts: factsOf(files), truth: opts.truth, core, graph: opts.graph }) };
+}
+
+const BARREL: [string, string] = ['src/index.ts', 'export const barrelname = 1;\n'];
+const A_FILES: [string, string][] = [['src/a.ts', A_TS], ['src/b.ts', B_TS], ['src/c.ts', 'export const gamma = 3;\n']];
+
+async function equalLengthReport() {
+  const { rescoreReport } = await pureMod();
+  const r2 = (n: number, ticket: string) => ({ set: 'r2', n, ticket, tag: `scout-${n}-haiku-low-1`, model: 'haiku', effort: 'low', k: 1, fix: false });
+  const r3 = (n: number, ticket: string) => ({ set: 'r3', n, ticket, tag: `scout-${n}-haiku-low-1`, kind: 'arm', model: 'haiku', effort: 'low', k: 1, fix: false });
+  const rows = [
+    await reportRow(r2(1, 'T-A'), { files: A_FILES, truth: ['src/a.ts', 'src/b.ts', 'src/c.ts'], graph: ['src/b.ts', 'src/c.ts'] }), // graph only: src/c.ts
+    await reportRow(r2(2, 'T-B'), { files: A_FILES, truth: ['src/a.ts', 'src/b.ts'], graph: ['src/b.ts'] }),
+    // a barrel seed: src/index.ts, imported by src/m.ts, and the graph also lists src/u.ts
+    await reportRow(r3(1, 'T-C'), { seed: 'src/index.ts', files: [BARREL, ['src/m.ts', "import { barrelname } from './index.js';\nexport const m = barrelname;\n"], ['src/u.ts', 'export const other = 3;\n']], truth: ['src/index.ts', 'src/m.ts', 'src/u.ts'], graph: ['src/m.ts', 'src/u.ts'] }),
+    await reportRow(r3(2, 'T-D'), { files: A_FILES, truth: ['src/a.ts', 'src/b.ts'], graph: ['src/b.ts'] }),
+  ];
+  // T-D is also a done ticket, with another truth: the ticket is one row in the per-ticket view
+  const doneRow = { id: 'T-D', base: 'b'.repeat(40), ...(await reportRow({}, { files: A_FILES, truth: ['src/a.ts', 'src/b.ts', 'src/c.ts'], graph: ['src/b.ts', 'src/c.ts'] })) };
+  const text = rescoreReport({
+    source: { folder: 'x', copied: '2026-01-01', expected: {}, replies: [], r3: { file: 'f.json', replies: [], note: 'none' } },
+    truthRef: { ref: 'main', sha: 'a'.repeat(40) },
+    cap: 12,
+    samples: [],
+    rows,
+    graph: { version: '1.6.7', notQueried: 0 },
+    tickets: { ref: 'main', done: ['T-D'], withoutScout: [], rows: [doneRow], notScored: [] },
+  });
+  return section(text, EQUAL);
+}
+
+it('risk:calculation the per-ticket view counts distinct missed files once per ticket, merges a ticket seen as a replay and as a done ticket, and counts the tickets with graph-only files with and without the barrel seed (9-ac-10, CG-05)', async () => {
+  const sec = await equalLengthReport();
+  expect(sec).not.toBe('');
+  const rowOf = (key: string) => sec.split('\n').filter((l) => l.startsWith('| ')).map(cellsOf).filter((c) => c[0] === key);
+  const ticketRow = (id: string) => rowOf(id).find((c) => c.length === 10);
+  // ticket | sources | replies | distinct missed | D-05 uncapped | graph | graph only | D-05 only | graph only (pooled) | barrel seed
+  expect(ticketRow('T-A')).toEqual(['T-A', 'r2', '1', '2', '1', '2', '1', '0', '1', 'no']);
+  expect(ticketRow('T-B')).toEqual(['T-B', 'r2', '1', '1', '1', '1', '0', '0', '0', 'no']);
+  expect(ticketRow('T-C')).toEqual(['T-C', 'r3', '1', '2', '1', '2', '1', '0', '1', 'yes: src/index.ts']);
+  // T-D: a replay missed src/b.ts, the done row missed src/b.ts and src/c.ts; one row, two replies, two distinct files
+  expect(rowOf('T-D').filter((c) => c.length === 10)).toHaveLength(1);
+  expect(ticketRow('T-D')).toEqual(['T-D', 'r3, done', '2', '2', '1', '2', '1', '0', '1', 'no']);
+  expect(ticketRow('all')).toEqual(['all', '', '5', '7', '4', '7', '3', '0', '3', '']);
+  expect(sec).toContain('Tickets seen in more than one source, merged into one row: T-D (r3, done).');
+  expect(sec).toContain('tickets with graph-only files > 0: 3 of 4');
+  expect(sec).toContain('tickets with graph-only files > 0, excluding barrel-seed tickets (T-C): 2 of 3');
+});
+
+it('risk:calculation the equal-length table gives, for every group, the D-05 cap, D-05 uncapped, graph, graph@12, graph only and D-05 only counts, and the section starts with how to read it (9-ac-10, CG-05)', async () => {
+  const sec = await equalLengthReport();
+  const head = sec.split('\n').filter((l) => l.startsWith('| sample |'));
+  expect(head).toHaveLength(1);
+  expect(cellsOf(head[0]).slice(0, 12)).toEqual(['sample', 'kind', 'replies', 'missed', 'D-05@12', 'D-05 uncapped', 'graph', 'graph@12', 'graph only', 'D-05 only', 'graph@12 only', 'D-05@12 only']);
+  const row = (key: string) => sec.split('\n').filter((l) => l.startsWith('| ')).map(cellsOf).find((c) => c[0] + '/' + c[1] === key);
+  // T-A: 2 missed, D-05 shows 1 at both lengths, the graph shows 2, graph@12 2, graph only 1, D-05 only 0, then the capped pair: graph@12 only 1, D-05@12 only 0
+  expect(row('1 (T-A)/first')?.slice(2, 12)).toEqual(['1', '2', '1', '1', '2', '2', '1', '0', '1', '0']);
+  expect(row('r3-1 (T-C)/reply')?.slice(2, 12)).toEqual(['1', '2', '1', '1', '2', '2', '1', '0', '1', '0']);
+  expect(row('T-D/done')).toBeDefined();
+  for (const total of ['all r2/first', 'all r3/reply', 'all done/done']) expect(row(total), total).toBeDefined();
+  // the paragraph comes before the tables and states the decision rule, and no verdict
+  const how = sec.indexOf('How to read this');
+  expect(how).toBeGreaterThan(-1);
+  expect(how).toBeLessThan(sec.indexOf('| sample |'));
+  expect(sec.slice(how, sec.indexOf('| sample |'))).toContain('at least 3 distinct tickets');
+  expect(sec.slice(how, sec.indexOf('| sample |'))).toContain('D-05 without a cap');
+});
+
+it('risk:calculation a replay and a done ticket of one id reach one ticket row in a real run, and a run with no graph has no equal-length section (9-ac-10, CG-05)', async () => {
+  await withTemp(async (t) => {
+    const f = await ticketFixture(t);
+    const first = execFileSync('git', ['rev-list', '--max-parents=0', 'HEAD'], { cwd: f.repo, encoding: 'utf8' }).trim();
+    writeFileSync(f.repo + '/scripts/benchmark-samples.json', JSON.stringify({ round: 1, samples: [{ agent: 'accord-scout', n: 1, ticket: 'T-1', base: first, root: '', elsewhere: [], files: [], pairs: [] }] }));
+    saveRun(f.folder, 's1', 'a1', 'bench r2-scout scout-1-haiku-low-1', '## Files\n- `src/a.ts`\n');
+    const { rescoreMain } = await runMod();
+    const err = sink();
+    const code = await rescoreMain(['--rescore', f.folder, '--graph', STUB], { repo: f.repo, deps: f.deps, expected: { 1: { first: 1, fix: 0 } }, ref: 'main', out: sink(), err });
+    expect(err.text()).toBe('');
+    expect(code).toBe(0);
+    const sec = section(reportOf(f.repo), EQUAL);
+    // the r2 sample and the done ticket both missed src/b.ts: one row, two replies, one distinct file, shown by both lists
+    const ticketRows = sec.split('\n').filter((l) => l.startsWith('| ')).map(cellsOf).filter((c) => c.length === 10 && c[0] === 'T-1');
+    expect(ticketRows).toEqual([['T-1', 'r2, done', '2', '1', '1', '1', '0', '0', '0', 'no']]);
+    expect(sec).toContain('tickets with graph-only files > 0: 0 of 1');
+    expect(reportOf(f.repo)).toContain('weighted cost: 0');
+    expect(rescoreFolder(f.bench)).toEqual([]);
+    expect(worktrees(f.repo)).toHaveLength(1);
+    // no --graph: the section is not there, and the A section keeps its not-run line
+    expect(await rescoreMain(['--rescore', f.folder], { repo: f.repo, deps: f.deps, expected: { 1: { first: 1, fix: 0 } }, ref: 'main', out: sink(), err: sink() })).toBe(0);
+    expect(section(reportOf(f.repo), EQUAL)).toBe('');
+    expect(section(reportOf(f.repo), 'A:')).toContain('graph measurement: not run (');
+  });
+});
+
+it('risk:regression the committed report has the equal-length section: the new columns, one row per ticket with BUG-LN-27 merged, and both tickets lines (9-ac-10, CG-05)', () => {
+  const report = readFileSync(fileURLToPath(new URL('../../../docs/benchmark/round-r2-rescore.md', import.meta.url)), 'utf8');
+  const sec = section(report, EQUAL);
+  expect(sec).toContain('How to read this');
+  for (const col of ['D-05@12', 'D-05 uncapped', 'graph@12', 'graph only', 'D-05 only']) expect(sec).toContain(col);
+  const rows = sec.split('\n').filter((l) => l.startsWith('| ')).map(cellsOf);
+  const tickets = rows.filter((c) => c.length === 10 && c[0] !== 'ticket' && c[0] !== 'all' && !c[0].startsWith('---'));
+  const ids = tickets.map((c) => c[0]);
+  expect(new Set(ids).size).toBe(ids.length);
+  for (const id of ['ST-LN-26', 'ST-LN-31', 'ST-LN-30', 'ST-LN-8', 'BUG-LN-25', 'BUG-LN-27']) expect(ids, id).toContain(id);
+  // BUG-LN-27 is round r3's sample 2 and a done ticket: one row, both sources
+  expect(tickets.find((c) => c[0] === 'BUG-LN-27')?.[1]).toBe('r3, done');
+  const line = /^tickets with graph-only files > 0: (\d+) of (\d+)$/m.exec(sec);
+  expect(line, 'the tickets line').not.toBeNull();
+  expect(Number(line?.[2])).toBe(tickets.length);
+  expect(Number(line?.[1])).toBe(tickets.filter((c) => Number(c[6]) > 0).length);
+  expect(sec).toMatch(/^tickets with graph-only files > 0, excluding barrel-seed tickets \([^)]+\): \d+ of \d+$/m);
+  // the total row is the sum of the ticket rows
+  const all = rows.find((c) => c.length === 10 && c[0] === 'all');
+  expect(Number(all?.[6])).toBe(tickets.reduce((a, c) => a + Number(c[6]), 0));
+  expect(report).toContain('weighted cost: 0');
+  expect(report).toContain('No model was run');
 });

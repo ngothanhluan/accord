@@ -223,10 +223,10 @@ it('risk:complex-branching a ticket claimed before 0.23.0 is asked by neither co
   expect(none.value.lensFacts).toBeUndefined();
   expect(none.argv).toEqual([]);
 
-  // a failed claim read is not before the cut-off: the facts are read and the rule applies
+  // a failed claim read is not before the cut-off: the facts are read and the rule applies, the built-in smell lens (D-18) included, which a failed read fails closed to
   const failed: RepoSnapshot = { ...s, claimPins: { 'T-1': { error: 'git failed' } } };
   const read = countedSync(() => withLensFacts(old.repo, failed, 'T-1'));
-  expect(read.value.lensFacts?.['T-1']).toMatchObject({ rounds: [{ lenses: ['db'] }] });
+  expect(read.value.lensFacts?.['T-1']).toMatchObject({ rounds: [{ lenses: ['smell', 'db'] }] });
   expect(read.argv.filter(lensRead).length).toBeGreaterThanOrEqual(1);
 
   const fresh = claimed({ lenses: { db: DB }, code: CODE, review: (h) => record(h) });

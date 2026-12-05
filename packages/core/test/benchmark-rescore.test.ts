@@ -5,12 +5,13 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 import * as core from '../src/index.js';
+import { CONFIG, done, laneTicket } from '../../../test/helpers/lane.js';
 
 // The free re-score of the saved scout replies (Phase 9 plan 07, D-12, D-13): scripts/rescore.mjs is pure, scripts/rescore-run.mjs reads the transcripts and git. Both are imported by URL.
 type Sample = { agent: string; n: number; ticket: string; base: string; main?: string; root?: string; elsewhere?: string[]; files?: unknown[]; pairs?: unknown[] };
 type Deps = { readSessions: unknown; mainBench: (repo: string) => { main: string; bench: string }; truthOf: unknown; defaultRef: unknown };
 type Counts = Record<number, { first: number; fix: number }>;
-type RunMod = { rescoreMain: (args: string[], opts: { repo: string; deps: Deps; expected?: Counts; out?: { write: (s: string) => void }; err?: { write: (s: string) => void } }) => Promise<number> };
+type RunMod = { rescoreMain: (args: string[], opts: { repo: string; deps: Deps; expected?: Counts; ref?: string; out?: { write: (s: string) => void }; err?: { write: (s: string) => void } }) => Promise<number> };
 type GraphMod = {
   graphCommand: (file: string) => { exe: string; pre: string[] };
   graphIndex: (input: { graph: string; dir: string; run?: unknown }) => void;
@@ -413,6 +414,33 @@ it('risk:regression the committed report states weighted cost 0, names ST-LN-30 
   expect(section(report, 'B:')).toContain('failure lines removed by B');
   expect(section(report, 'A:')).toContain('upper bound (cap)');
   expect(section(report, 'Round r3')).toContain('29 replies');
+  // CG-05, 9-ac-10: the graph measurement was run, never left as a not-run line, and its count is in every sample row, every scored done-ticket row and both total rows
+  expect(report).not.toContain('graph measurement: not run');
+  const cells = (line: string) => line.split('|').slice(1, -1).map((c) => c.trim());
+  const rowsOf = (text: string, first: (c: string[]) => boolean) => text.split('\n').filter((l) => l.startsWith('| ')).map(cells).filter(first);
+  const numbered = (c: string[], at: number[]) => at.every((i) => /^\d+$/.test(c[i] ?? ''));
+  const graphTable = section(report, 'A:').slice(section(report, 'A:').indexOf('### Code graph list'));
+  expect(graphTable).toContain('shown by graph');
+  const sampleRows = rowsOf(graphTable, (c) => c.length === 10 && c[0] !== 'sample' && !c[0].startsWith('---'));
+  expect(sampleRows.map((c) => c[0] + '/' + c[1]).filter((k) => /^[1-5] \(/.test(k)).length).toBeGreaterThanOrEqual(7); // samples 1, 2, 4, 5: first replies, and repairs
+  for (const c of sampleRows) expect(numbered(c, [2, 3, 4, 5, 6, 7, 8, 9]), c.join('|')).toBe(true);
+  for (const total of ['all/first', 'all/repair', 'all r3/reply']) expect(sampleRows.some((c) => c[0] + '/' + c[1] === total), total).toBe(true);
+  // the per-reply tables of sample 4 and round r3 carry the graph columns too
+  expect(section(report, 'Sample 4')).toContain('shown by graph');
+  expect(section(report, 'Round r3')).toContain('shown by both');
+  // the done tickets of this repository: the counts line, one row per scored ticket and a total row, each with a graph count, and the not-scored list
+  expect(report.split('\n').filter((l) => l.startsWith('## Done tickets in this repository'))).toHaveLength(1);
+  const tickets = section(report, 'Done tickets in this repository');
+  const line = /^done tickets on origin\/main: (\d+); with a saved scout\.md: (\d+); scored: (\d+); done with no saved scout\.md \(not scorable by D-10\): (\d+)$/m.exec(tickets);
+  expect(line, 'the counts line').not.toBeNull();
+  const [, doneN, withN, scoredN, withoutN] = (line as RegExpExecArray).map(Number);
+  expect(doneN).toBe(withN + withoutN);
+  expect(scoredN).toBeLessThanOrEqual(withN);
+  const ticketRows = rowsOf(tickets.slice(0, tickets.indexOf('The files the scouts missed') < 0 ? undefined : tickets.indexOf('The files the scouts missed')), (c) => c.length === 9 && c[0] !== 'ticket' && !c[0].startsWith('---'));
+  expect(ticketRows.filter((c) => c[0] !== 'all')).toHaveLength(scoredN);
+  expect(ticketRows.filter((c) => c[0] === 'all')).toHaveLength(scoredN === 0 ? 0 : 1);
+  for (const c of ticketRows) expect(numbered(c, [2, 3, 4, 5, 6, 7, 8]), c.join('|')).toBe(true);
+  if (withN > scoredN) expect(tickets).toContain('Not scored:');
 });
 
 it('risk:regression an r3 reply is scored on its replay: the apply files and the claim commit pin lines are in the tree it was checked against (9-ac-8, D-13)', async () => {
@@ -513,5 +541,113 @@ it('risk:parsing a reply reaches a report row with the files the graph list show
     expect(none).toBe(0);
     expect(section(reportOf(f.repo), 'A:')).toContain('graph measurement: not run (');
     expect(section(reportOf(f.repo), 'A:')).not.toContain('shown by graph');
+  });
+});
+
+// Done tickets (CG-05): a repository of its own, built like fixture(): main holds src/a.ts, src/b.ts (imports ./a.js) and the lane config. T-1 is done on its branch, which first commits its scout.md (listing src/a.ts: the scout commit), then
+// changes src/a.ts and src/b.ts, and is merged with --no-ff; T-2 holds a saved scout.md and a ticket file and is not done; T-3 is done and its branch only creates src/new.ts beside its own folder and scout.md; T-4 is done with no scout.md.
+async function ticketFixture(t: string) {
+  const repo = t + '/repo';
+  mkdirSync(repo + '/src', { recursive: true });
+  mkdirSync(repo + '/accord/tickets', { recursive: true });
+  mkdirSync(repo + '/scripts', { recursive: true });
+  const git = (...a: string[]) =>
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', ...a], { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const put = (files: Record<string, string>) => {
+    for (const [p, text] of Object.entries(files)) {
+      mkdirSync(join(repo, p, '..'), { recursive: true });
+      writeFileSync(join(repo, p), text);
+    }
+  };
+  git('init', '-q', '-b', 'main');
+  put({ 'accord/config.yml': CONFIG, 'src/a.ts': A_TS, 'src/b.ts': B_TS, 'scripts/benchmark-samples.json': JSON.stringify({ round: 1, samples: [] }) });
+  git('add', '-A');
+  git('commit', '-q', '--no-verify', '-m', 'base');
+  const scout = (file: string) => `## Files\n- \`${file}\`\n`;
+  // T-2: a saved scout.md and a ticket file, not done
+  put({ 'accord/tickets/T-2.md': laneTicket('T-2'), 'accord/tickets/T-2/scout.md': scout('src/a.ts') });
+  git('add', '-A');
+  git('commit', '-q', '--no-verify', '-m', 'T-2 claimed');
+  // T-4: done with no scout.md
+  const four: Record<string, string> = {};
+  done(four, 'T-4');
+  put(four);
+  git('add', '-A');
+  git('commit', '-q', '--no-verify', '-m', 'T-4 done');
+  const branch = (id: string, change: Record<string, string>) => {
+    git('checkout', '-q', '-b', 't/' + id);
+    put({ [`accord/tickets/${id}/scout.md`]: scout('src/a.ts') });
+    git('add', '-A');
+    git('commit', '-q', '--no-verify', '-m', `${id} scout`);
+    const scoutCommit = git('rev-parse', 'HEAD');
+    const files: Record<string, string> = {};
+    done(files, id);
+    put({ ...files, ...change });
+    git('add', '-A');
+    git('commit', '-q', '--no-verify', '-m', `${id} work`);
+    git('checkout', '-q', 'main');
+    git('merge', '--no-ff', '-q', '-m', `Merge branch 't/${id}'`, 't/' + id);
+    return scoutCommit;
+  };
+  const scoutOne = branch('T-1', { 'src/a.ts': 'export const alpha = 11;\n', 'src/b.ts': "import { alpha } from './a.js';\nexport const beta = alpha + 2;\n" });
+  branch('T-3', { 'src/new.ts': 'export const created = 1;\n' });
+  const folder = t + '/transcripts';
+  mkdirSync(folder, { recursive: true });
+  const bench = t + '/bench';
+  const { readSessions, truthOf, defaultRef } = await benchMod();
+  const deps: Deps = { readSessions, truthOf, defaultRef, mainBench: () => ({ main: repo, bench }) };
+  return { repo, folder, bench, deps, scoutOne };
+}
+
+it('risk:calculation the done tickets of the repository are read with core, each one with a saved scout.md and a truth is scored at its scout commit, with D-05, graph and both counts (9-ac-10, CG-02, CG-05)', async () => {
+  await withTemp(async (t) => {
+    const f = await ticketFixture(t);
+    const { rescoreMain } = await runMod();
+    const err = sink();
+    const code = await rescoreMain(['--rescore', f.folder, '--graph', STUB], { repo: f.repo, deps: f.deps, expected: {}, ref: 'main', out: sink(), err });
+    expect(err.text()).toBe('');
+    expect(code).toBe(0);
+    const report = reportOf(f.repo);
+    const tickets = section(report, 'Done tickets in this repository');
+    // T-1, T-3 and T-4 are done; T-1 and T-3 hold a saved scout.md; only T-1 has a truth
+    expect(tickets).toContain('done tickets on main: 3; with a saved scout.md: 2; scored: 1; done with no saved scout.md (not scorable by D-10): 1');
+    // T-1: base the scout commit, truth src/a.ts and src/b.ts, src/b.ts missed, shown by D-05, by the graph and by both; the total row says the same
+    expect(tickets).toContain(`| T-1 | \`${f.scoutOne.slice(0, 12)}\` | 2 | 1 | 1 | 1 | 1 | 0 | 0 |`);
+    expect(tickets).toContain('| all |  | 2 | 1 | 1 | 1 | 1 | 0 | 0 |');
+    expect(tickets).toMatch(/\| T-1 \| `src\/b\.ts` \| other \| yes \| yes \|/);
+    // the others are listed with their reasons, never scored against an empty list
+    expect(tickets).toContain('- `T-2`: not done on main');
+    expect(tickets).toContain("- `T-3`: no truth: every changed path was created or is the ticket's own");
+    expect(tickets).not.toContain('`T-4`');
+    expect(rescoreFolder(f.bench)).toEqual([]);
+    expect(worktrees(f.repo)).toHaveLength(1);
+  });
+});
+
+it('risk:complex-branching a done ticket with no truth, a ticket that is not done and a bad graph file are each reported with their reason and none is scored against an empty list (9-ac-10, CG-05)', async () => {
+  await withTemp(async (t) => {
+    const f = await ticketFixture(t);
+    const { rescoreMain } = await runMod();
+    // no --graph: the done tickets are still scored and listed, without the graph columns
+    const none = await rescoreMain(['--rescore', f.folder], { repo: f.repo, deps: f.deps, expected: {}, ref: 'main', out: sink(), err: sink() });
+    expect(none).toBe(0);
+    const plain = section(reportOf(f.repo), 'Done tickets in this repository');
+    expect(plain).toContain('scored: 1;');
+    expect(plain).toContain(`| T-1 | \`${f.scoutOne.slice(0, 12)}\` | 2 | 1 | 1 |`);
+    expect(plain).not.toContain('shown by graph');
+    // a graph file that is a .cmd shim is refused before anything is read
+    const cmd = sink();
+    expect(await rescoreMain(['--rescore', f.folder, '--graph', t + '/codegraph.cmd'], { repo: f.repo, deps: f.deps, expected: {}, ref: 'main', out: sink(), err: cmd })).toBe(2);
+    expect(cmd.text()).toMatch(/\.cmd/);
+    // a tool that answers --version and fails on the index stops the run at that base, naming it and the tool's message, and leaves no report and no worktree
+    writeFileSync(t + '/fail.mjs', "if (process.argv[2] === '--version') process.stdout.write('9.9.9\\n'); else { process.stderr.write('index is locked\\n'); process.exit(3); }\n");
+    rmSync(join(f.repo, 'docs'), { recursive: true, force: true });
+    const bad = sink();
+    expect(await rescoreMain(['--rescore', f.folder, '--graph', t + '/fail.mjs'], { repo: f.repo, deps: f.deps, expected: {}, ref: 'main', out: sink(), err: bad })).toBe(2);
+    expect(bad.text()).toContain(`failed at base ${f.scoutOne.slice(0, 12)}`);
+    expect(bad.text()).toContain('index is locked');
+    expect(existsSync(join(f.repo, 'docs', 'benchmark', 'round-r2-rescore.md'))).toBe(false);
+    expect(rescoreFolder(f.bench)).toEqual([]);
+    expect(worktrees(f.repo)).toHaveLength(1);
   });
 });

@@ -270,12 +270,14 @@ export async function rescoreMain(args, { repo, deps, expected = R2_EXPECTED, re
         }
       }
     }
-    // CG-05: the done tickets of this repository, each scored like a saved reply at the commit that added its scout.md
+    // CG-05: the done tickets of this repository, read at `origin/main` (the option `ref` names another, as the tests do; with no origin/main the truth ref above is read), each scored like a saved reply at the commit that added its scout.md
+    let ticketRef = refOption ?? ref;
+    if (refOption === undefined) { try { git(repo, ['rev-parse', '--verify', '--quiet', 'refs/remotes/origin/main^{commit}']); ticketRef = 'origin/main'; } catch { /* no origin/main: the truth ref is read */ } }
     let sources;
     try {
-      sources = doneTicketSources(repo, ref, core);
+      sources = doneTicketSources(repo, ticketRef, core);
     } catch (e) {
-      throw new Problem(`could not read the done tickets of ${ref}: ${String(e.stderr ?? e.message).trim().split('\n')[0]}`, { cause: e });
+      throw new Problem(`could not read the done tickets of ${ticketRef}: ${String(e.stderr ?? e.message).trim().split('\n')[0]}`, { cause: e });
     }
     const ticketRows = [];
     for (const tk of sources.scored) {
@@ -292,7 +294,7 @@ export async function rescoreMain(args, { repo, deps, expected = R2_EXPECTED, re
     const target = path.join(repo, 'docs', 'benchmark', 'round-r2-rescore.md');
     fs.mkdirSync(path.dirname(target), { recursive: true });
     const graphInfo = gctx === undefined ? undefined : { version: gctx.version, notQueried: gctx.skipped.size };
-    const tickets = { ref, done: sources.done, withoutScout: sources.withoutScout, rows: ticketRows, notScored: sources.notScored };
+    const tickets = { ref: ticketRef, done: sources.done, withoutScout: sources.withoutScout, rows: ticketRows, notScored: sources.notScored };
     fs.writeFileSync(target, rescoreReport({ source: { folder: slashed(folder), copied: COPIED, expected, replies, r3 }, truthRef, cap: core.CANDIDATE_CAP, samples: scored, rows, graph: graphInfo, tickets }));
     out.write('docs/benchmark/round-r2-rescore.md\n');
     return 0;

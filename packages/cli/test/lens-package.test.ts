@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
-import { CONFIG, LANE_S_BODY, laneTicket, PLAN } from '../../../test/helpers/lane.js';
+import { CONFIG, LANE_S_BODY, laneTicket, PLAN, pinned } from '../../../test/helpers/lane.js';
 import { cleanup, commitAll, commitMsg, gitRun, makeEmptyRepo, makeLaneRepo, run, writeFiles } from './helpers/repo.js';
 import { builtInTools, ONE_TOOLS_TASK, plannedTools } from './helpers/repos-build.js';
 import { reposCopy, useRepoSandboxes } from './helpers/repos.js';
@@ -38,13 +38,13 @@ interface Box {
   base: string;
 }
 
-/** main holds the config, T-1 (lane `lane`, M by default) and `lenses`; the checkout is left on main. */
+/** main holds the config (pinned 0.28.1: a ticket claimed there gets no built-in smell lens, so the section holds only the team lenses, Phase 10.1.1 D-18), T-1 (lane `lane`, M by default) and `lenses`; the checkout is left on main. */
 function sandbox(lenses: Record<string, string>, lane = 'M'): Box {
   const repo = makeEmptyRepo();
   dirs.push(repo);
   identity(repo);
   writeFiles(repo, {
-    'accord/config.yml': CONFIG,
+    'accord/config.yml': pinned('0.28.1'),
     'accord/tickets/T-1.md': laneTicket('T-1', { lane }),
     'src/run.ts': 'export const one = 1;\n',
     ...Object.fromEntries(Object.entries(lenses).map(([name, text]) => [`accord/lenses/${name}.md`, text])),
@@ -54,10 +54,11 @@ function sandbox(lenses: Record<string, string>, lane = 'M'): Box {
   return { repo, base };
 }
 
-/** A lane M branch from main's tip that records the plan and changes `files`. */
+/** A lane M branch from main's tip that puts the config back at the running release, records the plan and changes `files`. */
 function branch(box: Box, files: Record<string, string>): void {
   gitRun(box.repo, 'switch', '-q', '-c', 't/T-1');
-  writeFiles(box.repo, { 'accord/tickets/T-1/plan.md': PLAN.replace('abc1234', box.base), ...files });
+  commitMsg(box.repo, 'claim: T-1', undefined, true); // claimed at 0.28.1, the pin main holds
+  writeFiles(box.repo, { 'accord/config.yml': CONFIG, 'accord/tickets/T-1/plan.md': PLAN.replace('abc1234', box.base), ...files });
   commitMsg(box.repo, 'plan and code');
 }
 
@@ -149,14 +150,14 @@ const SLICES = ['## Slice 1: Writer', 'tasks: 1', 'covers: @ac-1', '', '## Slice
 
 it("risk:regression a slice package matches that slice's own diff, and the final review of the last slice matches the whole ticket (11-ac-5, Lens Ruling)", async () => {
   // slice 1 (t/T-1) changes src/db/, slices 2 and 3 only src/ui/
-  const repo = makeLaneRepo({ 'accord/config.yml': CONFIG, 'accord/tickets/T-1.md': laneTicket('T-1'), 'accord/lenses/db.md': DB });
+  const repo = makeLaneRepo({ 'accord/config.yml': pinned('0.28.1'), 'accord/tickets/T-1.md': laneTicket('T-1'), 'accord/lenses/db.md': DB });
   dirs.push(repo);
   identity(repo);
   const base = commitAll(repo);
   gitRun(repo, 'update-ref', 'refs/remotes/origin/main', base);
   gitRun(repo, 'switch', '-q', '-c', 't/T-1');
   commitMsg(repo, 'claim: T-1', undefined, true);
-  writeFiles(repo, { 'accord/tickets/T-1/plan.md': PLAN.replace('baseline: abc1234', `baseline: ${base}`) + SLICES });
+  writeFiles(repo, { 'accord/config.yml': CONFIG, 'accord/tickets/T-1/plan.md': PLAN.replace('baseline: abc1234', `baseline: ${base}`) + SLICES });
   commitMsg(repo, 'plan: T-1');
   writeFiles(repo, { 'src/db/one.ts': 'export const one = 1;\n' });
   commitMsg(repo, 'feat: slice one');
@@ -226,7 +227,9 @@ it("risk:security the default branch's copy of a lens decides: a branch that edi
   }
   const base = gitRun(box.repo, 'rev-parse', 'HEAD').trim();
   gitRun(box.repo, 'switch', '-q', '-c', 't/T-1');
+  commitMsg(box.repo, 'claim: T-1', undefined, true); // claimed at 0.28.1, the pin main holds
   writeFiles(box.repo, {
+    'accord/config.yml': CONFIG,
     'accord/tickets/T-1/plan.md': PLAN.replace('abc1234', base),
     'src/db/x.ts': 'export const q = 1;\n',
     'accord/lenses/db.md': '---\npaths: [nothing/]\n---\n\n- Edited on the branch.\n',

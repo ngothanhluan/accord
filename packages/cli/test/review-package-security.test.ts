@@ -81,8 +81,10 @@ const shas = (text: string): string => text.replace(/\b[0-9a-f]{7,40}\b/g, '<sha
 // pattern below expects a `## ` heading right after its section and the ruleset's heading is `# accord rules`; review-package-conventions.test.ts proves the blocks themselves.
 // Phase 10 D-14 (10-ac-26): `## Rulings that name a file` follows `## Slop` and is left out as well; package-sections.test.ts proves it.
 // Phase 10 10-ac-7r (release 0.24.0): `## Tests changed since the red-first task` follows `## Interface signs` for a lane M ticket claimed at or after 0.24.0 and is left out as well; its own test file proves it.
+// Phase 10.1.1 D-18 (release 0.29.0): `## Team lenses` holding the built-in smell lens joins a lane M ticket claimed at or after 0.29.0 and is left out as well; smell-lens-text.test.ts and smell-lens-round.test.ts prove it.
 const withoutSecurity = (text: string): string =>
   text
+    .replace(/## Team lenses\n\n### Lens smell \(built in\)[\s\S]*?\n\n(?=## |# accord rules)/, '')
     .replace(/## Tests changed since the red-first task\n\n[^\n]*(?:\n[^\n#][^\n]*)*\n\n(?=## )/, '')
     .replace(/## Rulings that name a file\n\n[^\n]*(?:\n[^\n#][^\n]*)*\n\n(?=# accord rules)/, '')
     .replace(/# accord rules[\s\S]*?(?=## Stat\n)/, '')

@@ -50,11 +50,11 @@ export function codeCommit(repo: string, tag: string): string {
   return commitMsg(repo, `code ${tag}`);
 }
 
-/** The text of a version 2 review.md: `rounds` with their heads, each closed by the security line. `tail` follows the last round (a verdict, say). */
-export function reviewText(rounds: (Round & { head: string })[], tail = ''): string {
+/** The text of a version 2 review.md: `rounds` with their heads, each closed by the security line. `tail` follows the last round (a verdict, say). `smell`: round 1 and a final review record `Lens: smell ran`, as a ticket claimed at 0.29.0 or later must (Phase 10.1.1 D-18). */
+export function reviewText(rounds: (Round & { head: string })[], tail = '', smell = false): string {
   const out = ['Round record: 2', ''];
   rounds.forEach((r, i) => {
-    out.push(`## Round ${i + 1} head ${r.head}${r.final === true ? ' (final review)' : ''}`, '', ...(r.lines.length === 0 ? ['No findings'] : r.lines), '', 'Security: no pattern matched', '');
+    out.push(`## Round ${i + 1} head ${r.head}${r.final === true ? ' (final review)' : ''}`, '', ...(r.lines.length === 0 ? ['No findings'] : r.lines), '', 'Security: no pattern matched', ...(smell && (i === 0 || r.final === true) ? ['Lens: smell ran'] : []), '');
   });
   return out.join('\n') + tail;
 }
@@ -78,7 +78,7 @@ export function reviewed(claimPin: string, rounds: Round[], o: { tail?: string; 
   const heads = rounds.map((_, i) => codeCommit(repo, `round ${i + 1}`));
   const mark = marksFor(claimPin, o.unjudged);
   const filled = rounds.map((r, i) => ({ ...r, head: heads[i], lines: r.lines.map((l) => mark(l.replaceAll('<head>', heads[i]))) }));
-  writeFiles(repo, { [REVIEW]: reviewText(filled, o.tail) });
+  writeFiles(repo, { [REVIEW]: reviewText(filled, o.tail, claimPin >= '0.29.0') });
   commitMsg(repo, 'T-1 review');
   return repo;
 }
@@ -95,11 +95,11 @@ export function slicedReviewed(claimPin: string, first: Round[], second: Round[]
   const mark = marksFor(claimPin, o.unjudged);
   const fill = (rounds: Round[], heads: string[]) => rounds.map((r, i) => ({ ...r, head: heads[i], lines: r.lines.map((l) => mark(l.replaceAll('<head>', heads[i]))) }));
   const one = first.map((_, i) => codeCommit(repo, `round ${i + 1}`));
-  writeFiles(repo, { [REVIEW]: reviewText(fill(first, one)) });
+  writeFiles(repo, { [REVIEW]: reviewText(fill(first, one), '', claimPin >= '0.29.0') });
   commitMsg(repo, 'T-1 review of slice 1');
   gitRun(repo, 'switch', '-q', '-c', 'slice/T-1/2');
   const two = second.map((_, i) => codeCommit(repo, `round ${first.length + i + 1}`));
-  writeFiles(repo, { [REVIEW]: reviewText([...fill(first, one), ...fill(second, two)], o.tail) });
+  writeFiles(repo, { [REVIEW]: reviewText([...fill(first, one), ...fill(second, two)], o.tail, claimPin >= '0.29.0') });
   commitMsg(repo, 'T-1 review of slice 2');
   return repo;
 }

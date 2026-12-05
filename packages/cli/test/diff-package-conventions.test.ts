@@ -229,15 +229,19 @@ it('risk:security diff-package --out writes into the ticketless folder and still
     expect(wrote.err).toBe('');
     expect(wrote.code).toBe(0);
     const lines = wrote.out.split('\n');
-    expect(lines.length).toBe(3);
+    // Phase 10.1.1 D-05: a run with --out also exports the head, so stdout has a fourth line, `export: <folder>`
+    expect(lines.length).toBe(4);
     expect(lines[0]).toBe('Changed lines: ' + count);
     expect(lines[1]).toMatch(/^file: .*\/\.accord-reports\/_diff\/package\.md$/);
     expect(lines[1]).not.toContain('\\');
+    expect(lines[2]).toMatch(/^export: .*\/\.accord-reports\/_diff\/head-[0-9a-f]{12}$/);
+    expect(lines[2]).not.toContain('\\');
     const file = join(repo, '.accord-reports', '_diff', 'package.md');
     expect(existsSync(file)).toBe(true);
     const bytes = readFileSync(file);
     expect([bytes[0], bytes[1], bytes[2]]).not.toEqual([0xef, 0xbb, 0xbf]);
-    expect(bytes.toString('utf8')).toBe(plain.out);
+    // the package is the stdout-only text plus the `Export:` line and the `## Not exported` section the export adds
+    expect(bytes.toString('utf8').replace(/^Export: .*\n/m, '').replace('\n## Not exported\n(none)\n', '')).toBe(plain.out);
     // a report name and a path are refused, nothing written
     const refused = await run(['diff-package', 'main', 't/T-1', '--out', 'fix-1.md'], repo);
     expect(refused.code).toBe(2);

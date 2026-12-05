@@ -2,7 +2,9 @@
 
 Each section lists what changes for tickets in flight and for repositories pinned to an older accord. A release pull request copies the `## Unreleased` section into its `release:` commit body and renames the section to the release version.
 
-## Unreleased
+## 0.29.1 — 2026-12-05
+
+Release 0.29.1 is a patch release. It carries the fixes of the Phase 10.1.1 code review for the pull request review tooling of 0.29.0: the head export now refuses every ignore file and `.gitattributes` a pull request could use to hide files from a reviewer's search or to change what the export holds, the review rounds command no longer counts a pending or dismissed review and quotes review text, and the coverage check says how many files a reply skipped. No rule moves to a new cut-off, so a ticket in flight gets the change at once; a repository pinned to 0.29.0 runs `accord upgrade` to take it.
 
 - Review fixes for Phase 10.1.1 (the code review of the pull request review tooling): `accord diff-package --out` now leaves out of the head export every ignore file at any depth and in any case (`.ignore`, `.rgignore`, `.gitignore`, `.fdignore`, `.agignore`) and every `.gitattributes`, and lists them under `## Not exported`. A pull request could use an ignore file to hide files from a reviewer's search of the export, and `export-ignore` or `export-subst` to drop a file from the export or change its bytes. A changed file of these kinds moves from `## Coverage` to `## Exempt from coverage` and is read from the diff, as the root `.ignore` already was. An export made by 0.29.0 is rebuilt once, because its marker has a new line.
 - The head export no longer stops on a name that differs only in case or Unicode form from a folder or file of the same head on a disk that folds case: the second name is listed as not exported, and a failed write never aborts the export. `--out` refuses a name that starts with `head-`, which is the export's own folder.

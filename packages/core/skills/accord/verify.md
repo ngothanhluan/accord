@@ -51,8 +51,8 @@ You orchestrate: the verifier judges, the owner decides.
      goes to `./failure.md`, never to `./build.md` directly; it is never ticked past. An answer at step 5 that
      changes the ticket's type follows `./ids.md`.
 
-6. Run `accord gate done <id>` and work from what it prints; on a sliced ticket below the last slice add `--slice <n>`, as `./slices.md` says. Leave `verification.md` and the tick uncommitted until it passes; the no-author notice
-   for the review file is expected. When it passes, offer each Correction or Ruling that holds across tickets or across
+6. Run `accord gate done <id>` and work from what it prints; on a sliced ticket below the last slice add `--slice <n>`, as `./slices.md` says. Leave `verification.md` and the tick uncommitted until it passes; the review file's
+   no-author notice is expected. When it passes, offer each Correction or Ruling that holds across tickets or across
    its epic, as `./ask.md` says, and write every line under the ledger's `## Conventions` into `accord/product/conventions.md`. Then commit
    only `accord/tickets/<id>.md`, `accord/tickets/<id>/verification.md`, `accord/tickets/<id>/evidence/` and, when a line, a lesson or a mark was written,
    `accord/product/conventions.md` and the ledger; under `review: outcome` the commit message quotes the owner's answer. When both files

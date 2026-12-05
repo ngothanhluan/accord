@@ -1,5 +1,7 @@
 === diff-package --security ===
 # Diff package main...t/T-1
+## Coverage
+## Exempt from coverage
 ## Checklist
 ## Security triggers
 ## Matched hunks

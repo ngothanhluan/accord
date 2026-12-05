@@ -104,7 +104,7 @@ it('risk:security a pull request of this repository gets the default branch\'s c
     const other = await run(['diff-package', 'main', 't/T-1', '--pr', OTHER], repo);
     expect(other.err).toBe('');
     expect(other.code).toBe(0);
-    expect(other.out).not.toContain('## Conventions');
+    expect(other.out).not.toContain('\n## Conventions\n');
     expect(other.out).not.toContain('## Product files changed');
     expect(other.out).not.toContain(JUDGE_DUTY);
     const none = other.out.split('\n').filter((l) => l.startsWith('Conventions: none'));
@@ -116,7 +116,7 @@ it('risk:security a pull request of this repository gets the default branch\'s c
     for (const link of ['ext::sh', 'http://github.com/acme/widget/pull/7', 'https://ghe.example.com/acme/widget/pull/7']) {
       const bad = await run(['diff-package', 'main', 't/T-1', '--pr', link], repo);
       expect(bad.code, link).toBe(0);
-      expect(bad.out, link).not.toContain('## Conventions');
+      expect(bad.out, link).not.toContain('\n## Conventions\n');
       const lines = bad.out.split('\n').filter((l) => l.startsWith('Conventions: none'));
       expect(lines, link).toEqual(["Conventions: none - accord cannot tell which repository this pull request belongs to (not a https://github.com/<owner>/<repo>/pull/<n> link), so none of this repository's conventions are given"]);
     }
@@ -131,7 +131,7 @@ it('risk:security a clone with no origin or an origin accord cannot read gets no
     try {
       const r = await run(['diff-package', 'main', 't/T-1', '--pr', THIS], repo);
       expect(r.code).toBe(0);
-      expect(r.out).not.toContain('## Conventions');
+      expect(r.out).not.toContain('\n## Conventions\n');
       expect(r.out.split('\n').filter((l) => l.startsWith('Conventions: none'))).toEqual([
         "Conventions: none - accord cannot tell which repository this pull request belongs to (origin's URL is not a form accord reads), so none of this repository's conventions are given",
       ]);

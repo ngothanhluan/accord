@@ -36,6 +36,7 @@ import { newTicket } from './commands/new-ticket.js';
 import { next } from './commands/next.js';
 import { upgradeNotice } from './commands/notice.js';
 import { dashboardCommand } from './commands/dashboard.js';
+import { coverageCheckCommand } from './commands/coverage.js';
 import { diffPackage } from './commands/diff-package.js';
 import { reviewRoundsCommand } from './commands/review-rounds.js';
 import { reviewPackage } from './commands/review-package.js';
@@ -408,6 +409,17 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     .description('print every case the test report records as skipped, with the operating system it ran on')
     .action(() => {
       setCode(testsSkipped(preflight(opts)));
+    });
+
+  // Phase 10.1.1 D-03, D-04: the check that a reviewer reply covers every file its diff-package lists
+  const coverage = program.command('coverage').description('check that a reviewer reply covers the files of its package');
+  coverage
+    .command('check <reply>')
+    .description('check that the reply opens with a Coverage: block naming every file the package lists under ## Coverage; exit 1 names the missing files and the next step')
+    .requiredOption('--package <file>', 'the package accord diff-package --out wrote, a file directly in .accord-reports/_diff/')
+    .option('--area <prefix>', 'check only the files under this folder prefix (ending in /) or this one file; repeat the option for each prefix of the area', (value: string, previous: string[]) => [...previous, value], [] as string[])
+    .action((reply: string, o: { package: string; area: string[] }) => {
+      setCode(coverageCheckCommand(preflight(opts), reply, opts.cwd, { package: o.package, area: o.area }));
     });
 
   const scout = program.command('scout').description('check a scout report');

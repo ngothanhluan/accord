@@ -1,7 +1,7 @@
 // Phase 10.1.1 D-15, D-16 (GitHub #465): `gate ready` warns when the `## Approach` of a lane M or P ticket claimed at DESIGN_FIRST_FROM or later lacks
 // one of the three labelled design lines. A warning, never an error; a ticket claimed earlier, another lane, an empty approach and a switched-off stage get none.
 import { describe, expect, it } from 'vitest';
-import { gateReady, lintSnapshot, loadSnapshot, resolveStrictness } from '../src/index.js';
+import { gateReady, lintSnapshot, loadSnapshot, resolveStrictness, templates } from '../src/index.js';
 import { DESIGN_FIRST_FROM } from '../src/round/pin.js';
 import type { GateResult, RepoSnapshot } from '../src/index.js';
 import { approved } from './helpers/approve.js';
@@ -119,5 +119,20 @@ describe('the design-first warning at gate ready (D-15, D-16)', () => {
       expect(problems, v).toEqual([]);
     }
     expect(resolveStrictness(build({ config: level('off') }).config).levels[RULE]).toBe('off');
+  });
+
+  it('risk:regression the lane ticket template names the three labels inside the Approach comment only, so an untouched template still fails gate.approach-empty (D-15)', () => {
+    const text = templates['ticket-lane.md'];
+    const at = text.indexOf('## Approach');
+    expect(at).toBeGreaterThan(-1);
+    const approach = text.slice(at);
+    for (const label of ['Layers and ports', 'Follows', 'New pattern']) expect(approach, label).toContain(`- ${label}:`);
+    expect(approach).toContain('About fifteen lines');
+    // outside its comment the section holds nothing
+    expect(approach.replace(/<!--[\s\S]*?-->/g, '').replace('## Approach', '').trim()).toBe('');
+    const files = { 'accord/config.yml': pinned('0.29.0'), 'accord/tickets/T-1.md': laneTicket('T-1', { body: LANE_BODY.slice(0, LANE_BODY.indexOf('## Approach')) + approach }) };
+    const r = gateReady(loadSnapshot({ files, tree: Object.keys(files).sort() }), 'T-1');
+    expect(r.findings.some((f) => f.rule === 'gate.approach-empty')).toBe(true);
+    expect(design(r)).toEqual([]);
   });
 });

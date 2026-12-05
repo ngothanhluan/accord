@@ -81,6 +81,7 @@ import {
   verifyAt,
 } from './plan.js';
 import {
+  approachDesignMissing,
   approachEmpty,
   approvalMissing,
   approvalStale,
@@ -206,6 +207,7 @@ export const READY_RULES: readonly GateRule[] = [
   { id: 'gate.change-type', level: 'error', profiles: ['build', 'maintain'], check: changeType },
   { id: 'gate.ears-missing', level: 'error', profiles: ['build', 'maintain'], check: earsMissing },
   { id: 'gate.approach-empty', level: 'error', profiles: ['build', 'maintain'], check: approachEmpty },
+  { id: 'gate.approach-design-missing', level: 'warning', profiles: ['build', 'maintain'], check: approachDesignMissing },
   { id: 'gate.discuss-missing', level: 'error', profiles: ['build', 'maintain'], check: discussMissing },
   { id: 'gate.discuss-unmapped', level: 'error', profiles: ['build', 'maintain'], check: discussUnmapped },
   SECTION_EMPTY,

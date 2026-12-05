@@ -2,6 +2,10 @@
 
 Each section lists what changes for tickets in flight and for repositories pinned to an older accord. A release pull request copies the `## Unreleased` section into its `release:` commit body and renames the section to the release version.
 
+## Unreleased
+
+- Design first at `accord gate ready` (GitHub #465): a lane M or P ticket claimed at 0.29.0 or later gets the `gate.approach-design-missing` warning when its `## Approach` lacks the three labelled lines `- Layers and ports:`, `- Follows:` and `- New pattern:` (each a value or `none — <reason>`). The verdict stays pass. A ticket claimed before 0.29.0 gets no new warning, and `strictness.levels` turns the rule off or raises it to an error.
+
 ## 0.28.1 — 2026-12-05
 
 Release 0.28.1 is a patch release. It carries the Phase 9 review fixes (WR-01 to WR-06) for the scout ladder, the run records and the scout suggestions of 0.28.0. For a ticket in flight the scout ladder now always ends: when its store cannot be kept, the failing check ends with the ask line. The store no longer carries another ticket's attempts, run records stay within the cap, an oversized record is skipped, the `/accord` step 3 wording names the right commands, and a done ticket with an empty truth is not scored. No rule moves to a new cut-off, so a ticket in flight gets the change at once; a repository pinned to 0.28.0 runs `accord upgrade` to take it.

@@ -247,3 +247,143 @@ export function threadsText(findings) {
   const at = (f) => (f.path === undefined ? 'none' : `${f.path}${f.line === undefined ? '' : `:${f.line}`}`);
   return head + findings.map((f, i) => `${i + 1}. ${f.severity} — ${f.lens} — ${at(f)} — ${f.text}`).join('\n') + '\n';
 }
+
+// ---- the measure: the path-unchanged proxy ------------------------------------------------------------------------------------------
+// #463's own figure: of 102 later-round findings, 70 were on lines unchanged since an earlier reviewed commit. A replay cannot see lines the way #463's reviewers did (the old records give a path and often no line),
+// so the proxy is by path: a finding of round 2 or later is "unchanged" when its path is not among the files that changed between the earlier reviewed head and the round's head.
+export const BASELINE_463 = { unchanged: 70, total: 102 };
+
+/**
+ * `{ unchanged, total }` over the findings of rounds 2 and later: `rounds` is `[{ k, findings: [{ path? }] }]`, `changedByRound[k]` the files changed between round k-1's head and round k's head (no entry: nothing changed).
+ * Round 1 has no earlier head and a finding with no path cannot be placed, so neither counts.
+ */
+export function unchangedShare(rounds, changedByRound) {
+  let unchanged = 0, total = 0;
+  for (const r of rounds) {
+    if (r.k < 2) continue;
+    const changed = new Set(changedByRound?.[r.k] ?? []);
+    for (const f of r.findings) {
+      if (!f.path) continue;
+      total++;
+      if (!changed.has(f.path)) unchanged++;
+    }
+  }
+  return { unchanged, total };
+}
+
+const SEVERITIES = ['Must', 'Should', 'Nice'];
+const countBy = (findings) => ({ ...Object.fromEntries(SEVERITIES.map((s) => [s, findings.filter((f) => f.severity === s).length])), total: findings.length });
+const weightedOf = (u) => (u ? (u.input ?? 0) + 0.1 * (u.cacheRead ?? 0) + 1.25 * (u.cacheWrite ?? 0) + 5 * (u.output ?? 0) : 0);
+
+/**
+ * One pull request's numbers from its collected runs. `state` holds `pr`, `ticket`, `original` (parseOriginal's rounds), `changed` (`{ [k]: files }`, round k against the round before it) and
+ * `rounds: [{ k, runs: [{ tag, lens, retry?, reply, usage?, ms?, coverage?: { status } }] }]` (counted runs only). Returns, per round, the replay's findings by severity (merged across lenses and retries), deferred,
+ * ADDRESSED and NOT ADDRESSED, coverage misses (a first miss), retries, did-not-read lines, weighted tokens (round.mjs's weight) and minutes, and the original's findings by severity; plus the path-unchanged share of the
+ * replay and of the original, the yield proxy (original later-round findings on a path the replay's round 1 also reported: a path-level proxy, not a match of findings) and counts of what the replay exercised.
+ */
+export function scorePr(state) {
+  const original = state.original ?? [];
+  const replayRounds = (state.rounds ?? []).map((r) => {
+    const parsed = r.runs.map((run) => ({ run, reply: parseReplay(run.reply) }));
+    const findings = mergeFindings(parsed.flatMap((p) => p.reply.findings));
+    return { k: r.k, runs: r.runs, parsed, findings };
+  });
+  const ks = [...new Set([...original.map((r) => r.k), ...replayRounds.map((r) => r.k)])].sort((a, b) => a - b);
+  const statusOf = (run) => run.coverage?.status;
+  const rounds = ks.map((k) => {
+    const rep = replayRounds.find((r) => r.k === k);
+    const orig = original.find((r) => r.k === k);
+    const runs = rep?.runs ?? [];
+    return {
+      k,
+      replay: {
+        rows: runs.length,
+        findings: countBy(rep?.findings ?? []),
+        deferred: rep?.parsed.reduce((n, p) => n + p.reply.deferred.length, 0) ?? 0,
+        addressed: rep?.parsed.reduce((n, p) => n + p.reply.addressed.length, 0) ?? 0,
+        notAddressed: rep?.parsed.reduce((n, p) => n + p.reply.notAddressed.length, 0) ?? 0,
+        coverageMisses: runs.filter((x) => statusOf(x) === 'missed').length,
+        retries: runs.filter((x) => x.retry).length,
+        didNotRead: runs.filter((x) => statusOf(x) === 'did not read').length,
+        tokens: Math.round(runs.reduce((n, x) => n + weightedOf(x.usage), 0)),
+        minutes: Math.round(runs.reduce((n, x) => n + (x.ms ?? 0), 0) / 6000) / 10,
+      },
+      ...(orig ? { original: { findings: countBy(orig.findings) } } : {}),
+    };
+  });
+  const changed = state.changed ?? {};
+  const replayShare = unchangedShare(replayRounds.map((r) => ({ k: r.k, findings: r.findings })), changed);
+  const originalShare = unchangedShare(original, changed);
+  const roundOne = new Set((replayRounds.find((r) => r.k === 1)?.findings ?? []).map((f) => f.path).filter(Boolean));
+  const later = original.filter((r) => r.k >= 2).flatMap((r) => r.findings).filter((f) => f.path);
+  const proxy = { hit: later.filter((f) => roundOne.has(f.path)).length, of: later.length };
+  const all = replayRounds.flatMap((r) => r.parsed.map((p) => ({ ...p, k: r.k })));
+  const exercised = {
+    checked: all.filter((p) => p.run.lens !== 'threads').length,
+    missed: all.filter((p) => statusOf(p.run) === 'missed').length,
+    retries: all.filter((p) => p.run.retry).length,
+    didNotRead: all.filter((p) => statusOf(p.run) === 'did not read').length,
+    closingRounds: replayRounds.filter((r) => r.k >= 2 && r.runs.length).length,
+    addressed: all.reduce((n, p) => n + p.reply.addressed.length, 0),
+    notAddressed: all.reduce((n, p) => n + p.reply.notAddressed.length, 0),
+    deferred: all.reduce((n, p) => n + p.reply.deferred.length, 0),
+    notReported: all.filter((p) => p.run.lens === 'failure-paths').reduce((n, p) => n + (p.reply.notReported ?? 0), 0),
+    smell: replayRounds.flatMap((r) => r.findings).filter((f) => f.lens === 'design' && /smell/i.test(f.text)).length,
+  };
+  return { pr: state.pr, ticket: state.ticket, scored: all.length > 0, rounds, replayShare, originalShare, proxy, exercised };
+}
+
+// ---- the report text -----------------------------------------------------------------------------------------------------------------
+const NOT_RUN = "The live replay was not run; the evidence is this tooling and its deterministic tests, and D-21's live half is open.";
+const sevText = (c) => `${c.Must}/${c.Should}/${c.Nice}`;
+const shareText = (s) => `${s.unchanged}/${s.total}`;
+const sum = (list, pick) => list.reduce((n, x) => n + pick(x), 0);
+
+/**
+ * The text of the replay report, four sections in this order: `## Method`, `## Per pull request`, `## Against #463` (its first line is the baseline, then one `- #<pr> unchanged-path share: replay <a>/<b>, original <c>/<d>` line per
+ * scored pull request and a total line; plan 18's test reads the figure there) and `## What the replay exercised`. `scores` are scorePr results; one that is not `scored` is listed as not replayed and left out of the measure.
+ * With none scored the sections still stand and say that the live replay was not run.
+ */
+export function reportText(scores) {
+  const done = scores.filter((s) => s.scored);
+  const out = ['# Pull request review replay (Phase 10.1.1, D-21)', '', '## Method', ''];
+  out.push(
+    '- The pull requests are #132 (ST-LN-60, under 500 changed lines), #29 (BUG-LN-3, 500 to 1500) and #55 (ST-LN-26, over 1500, reviewed per area): merged ticket pull requests of this repository whose ticket `review.md` records the in-ticket review rounds. This repository has no posted pull request review comments, so those rounds are the multi-round history.',
+    '- Each pull request is replayed in a leak-free replay repository: one commit for the base and one for each reviewed head, with the ticket\'s own records removed from every commit and the pin set to the running CLI; the description is the ticket\'s title and intent (the pull request body only when it is prose: a ticket pull request\'s body lists the branch\'s commit subjects, the fixes among them). No original finding reaches a reviewer through the tree, the diff or the description, and a scan of each package proves it.',
+    '- Each round dispatches the five core lenses (per area, with `integration`, over about 1500 changed lines), `security` on a trigger and, from round 2, the `threads` reviewer given the replay\'s own earlier findings. Every reply is read through `accord coverage check`; a first miss gets one retry and a second is shown as `did not read`. Nothing is posted and no pull request is touched.',
+    '- The measure is the path-unchanged proxy: the share of findings of round 2 and later on paths not changed between the earlier reviewed head and the round\'s head, for the replay and for the original `review.md` rounds. It is by path, not by line, because the old records give a path and often no line.',
+    '- The baseline is #463: 70 of 102 later-round findings were on lines unchanged since an earlier reviewed commit.',
+    '',
+    '## Per pull request',
+    '',
+  );
+  if (!done.length) out.push(NOT_RUN, '');
+  for (const s of scores) {
+    out.push(`### #${s.pr} ${s.ticket ?? ''}`.trim(), '');
+    if (!s.scored) { out.push('Not replayed: no counted run of the replay.', ''); continue; }
+    out.push('| round | replay Must/Should/Nice | deferred | ADDRESSED | NOT ADDRESSED | coverage misses | retries | did not read | tokens | minutes | original Must/Should/Nice |', '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |');
+    for (const r of s.rounds) {
+      const p = r.replay;
+      out.push(`| ${r.k} | ${sevText(p.findings)} | ${p.deferred} | ${p.addressed} | ${p.notAddressed} | ${p.coverageMisses} | ${p.retries} | ${p.didNotRead} | ${p.tokens} | ${p.minutes} | ${r.original ? sevText(r.original.findings) : '-'} |`);
+    }
+    out.push('', `unchanged-path share: replay ${shareText(s.replayShare)}, original ${shareText(s.originalShare)}`, `yield proxy (a path-level proxy, not a match of findings): ${s.proxy.hit} of ${s.proxy.of} original later-round findings sit on a path the replay's round 1 also reported`, '');
+  }
+  out.push('## Against #463', '', '#463 baseline: 70 of 102 later-round findings on lines unchanged since an earlier reviewed commit');
+  if (!done.length) out.push('measured: none (the live replay was not run)');
+  else {
+    for (const s of done) out.push(`- #${s.pr} unchanged-path share: replay ${shareText(s.replayShare)}, original ${shareText(s.originalShare)}`);
+    const total = (pick) => ({ unchanged: sum(done, (s) => s[pick].unchanged), total: sum(done, (s) => s[pick].total) });
+    out.push(`- total unchanged-path share: replay ${shareText(total('replayShare'))}, original ${shareText(total('originalShare'))}`);
+  }
+  out.push('', 'The shares are by path, a proxy for #463\'s share by line; the original rounds were reviewed under older rules.', '', '## What the replay exercised', '');
+  const ex = (key) => sum(done, (s) => s.exercised[key]);
+  const line = (id, seen, text, missing) => out.push(`- ${id}: ${seen ? `observed: ${text}` : `not observed: ${done.length ? missing : 'the live replay was not run'}`}`);
+  line('D-01 (one reviewer per lens at every size, yield)', sum(done, (s) => s.proxy.of) > 0, `${sum(done, (s) => s.proxy.hit)} of ${sum(done, (s) => s.proxy.of)} original later-round findings sit on a path the replay's round 1 also reported (a path-level proxy)`, 'the original records hold no later-round finding with a path');
+  line('D-03 (coverage of every file)', ex('checked') > 0, `${ex('checked')} replies checked by accord coverage check, ${ex('missed')} missed a file on the first try`, 'no reply was checked');
+  line('D-04 (one retry, then did not read)', ex('retries') > 0 || ex('didNotRead') > 0, `${ex('retries')} retry rows, ${ex('didNotRead')} kept as did not read`, 'no reply needed a retry');
+  line('D-12 (closing round and the threads reviewer)', ex('closingRounds') > 0, `${ex('closingRounds')} closing rounds, ${ex('addressed')} ADDRESSED, ${ex('notAddressed')} NOT ADDRESSED, ${ex('deferred')} deferred items`, 'no closing round ran');
+  line('failure-paths reach rule', ex('notReported') > 0, `${ex('notReported')} cases left unreported because nothing reaches them`, 'no failure-paths reply counted a case nothing reaches');
+  line('smell-in-design Ruling', ex('smell') > 0, `${ex('smell')} design findings name a smell`, 'no design finding named a smell');
+  out.push('');
+  return out.join('\n');
+}

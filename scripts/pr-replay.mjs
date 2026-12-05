@@ -13,7 +13,7 @@ import { mainBench, readSessions, defaultDirs } from './benchmark.mjs';
 import { isLoaded } from './r3-run.mjs';
 import { contaminated } from './r3-score.mjs';
 import { buildReplayRepo, changedBetween, leakInFiles, listCandidates, reviewText, roundHeads, ticketText } from './pr-replay-repo.mjs';
-import { areasOf, isCommitList, mergeFindings, packageCoverage, packageLenses, parseOriginal, parseReplay, pendingRows, purposeOf, rowTag, rowsOfRound, securityTriggered, threadsText } from './pr-replay-score.mjs';
+import { areasOf, isCommitList, mergeFindings, packageCoverage, packageLenses, parseOriginal, parseReplay, pendingRows, purposeOf, reportText, rowTag, rowsOfRound, scorePr, securityTriggered, threadsText } from './pr-replay-score.mjs';
 import { describe, dispatchTable, matchNamed } from './round.mjs';
 
 const REPO_ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url))).replace(/\\/g, '/');
@@ -459,6 +459,62 @@ function pendingMode(pr, k, { bench, transcripts }) {
   return 0;
 }
 
+// ---- --estimate, --score, --report -----------------------------------------------------------------------------------------------
+const REPLAY_PRS = [132, 29, 55]; // D-21: the multi-round pull requests of this repository, one per size row of D-01
+const TOKENS_EACH = 1; // millions: D-21's accepted figure, about 1M tokens a pull request
+
+// The dry run: what the replay would dispatch and cost, from git alone. Nothing is dispatched.
+function estimateMode() {
+  const out = [];
+  for (const pr of REPLAY_PRS) {
+    try {
+      const spec = roundHeads(REPO_ROOT, pr);
+      const n = spec.rounds.length;
+      out.push(`#${pr} (${spec.ticket}): ${n} rounds, at least ${n * 5 + (n - 1)} rows (five lenses a round and threads from round 2; areas, integration and security add more), about ${TOKENS_EACH}M tokens (D-21)`);
+    } catch (e) { out.push(`#${pr}: rounds not resolved (${msgOf(e)}), about ${TOKENS_EACH}M tokens (D-21)`); }
+  }
+  out.push(`total: ${REPLAY_PRS.length} pull requests, about ${REPLAY_PRS.length * TOKENS_EACH}M tokens; nothing is planned until the owner approves (--approve "<words>" --prs <list>)`);
+  process.stdout.write(out.join('\n') + '\n');
+  return 0;
+}
+
+// The counted runs of a pull request, by round, in the shape scorePr reads.
+function scoreStateOf(state, pr) {
+  const rec = state.prs[pr];
+  const byRound = new Map();
+  for (const row of rowsOf(state, pr)) {
+    const key = keyOf(pr, row);
+    const run = state.runs[key];
+    if (!clean(run)) continue;
+    if (!byRound.has(row.k)) byRound.set(row.k, []);
+    byRound.get(row.k).push({ tag: row.tag, lens: row.lens, retry: row.retry === true, reply: run.reply, usage: run.usage, ms: run.ms, coverage: state.coverage[key] });
+  }
+  return { pr, ticket: rec.ticket, original: rec.original, changed: rec.changed, rounds: [...byRound].sort((a, b) => a[0] - b[0]).map(([k, runs]) => ({ k, runs })) };
+}
+
+function scoreMode(pr, { bench }) {
+  const state = readState(bench);
+  if (!state.prs[pr]) throw new Problem(`pull request #${pr} is not prepared: run --prepare ${pr} first`);
+  const s = scorePr(scoreStateOf(state, pr));
+  const text = (c) => `${c.Must}/${c.Should}/${c.Nice}`;
+  const out = [`bench root: ${bench}`, `#${pr} ${s.ticket}`, 'round | replay Must/Should/Nice | deferred | ADDRESSED | NOT ADDRESSED | coverage misses | retries | did not read | tokens | minutes | original Must/Should/Nice'];
+  for (const r of s.rounds) {
+    const p = r.replay;
+    out.push(`${r.k} | ${text(p.findings)} | ${p.deferred} | ${p.addressed} | ${p.notAddressed} | ${p.coverageMisses} | ${p.retries} | ${p.didNotRead} | ${p.tokens} | ${p.minutes} | ${r.original ? text(r.original.findings) : '-'}`);
+  }
+  out.push(`unchanged-path share: replay ${s.replayShare.unchanged}/${s.replayShare.total}, original ${s.originalShare.unchanged}/${s.originalShare.total}`);
+  process.stdout.write(out.join('\n') + '\n');
+  return 0;
+}
+
+// The report text to stdout; plan 18 commits it.
+function reportMode({ bench }) {
+  const state = readState(bench);
+  const scores = Object.keys(state.prs).map(Number).sort((a, b) => a - b).map((pr) => scorePr(scoreStateOf(state, pr)));
+  process.stdout.write(reportText(scores));
+  return 0;
+}
+
 // ---- main ----------------------------------------------------------------------------------------------------------------------------
 export function main(argv) {
   let opts;
@@ -471,6 +527,9 @@ export function main(argv) {
     if (opts.approve !== undefined) return approveMode(opts.approve, opts.prs, { bench });
     if (opts.plan !== undefined) return planMode(prOf(opts.plan, '--plan'), roundOf(opts.round), { bench, cliArg: opts.cli });
     if (opts.collect !== undefined) return collectMode(prOf(opts.collect, '--collect'), roundOf(opts.round), { bench, cliArg: opts.cli, transcripts: opts.transcripts });
+    if (opts.estimate) return estimateMode();
+    if (opts.score !== undefined) return scoreMode(prOf(opts.score, '--score'), { bench });
+    if (opts.report) return reportMode({ bench });
     if (opts.pending !== undefined) return pendingMode(prOf(opts.pending, '--pending'), opts.round === undefined ? undefined : roundOf(opts.round), { bench, transcripts: opts.transcripts });
     process.stderr.write(USAGE);
     return 2;

@@ -259,3 +259,135 @@ it('risk:regression rowsOfRound gives the five lenses, per area over about 1500 
     'r1 design docs/', 'r1 design packages/cli/', 'r1 ui-copy', 'r1 integration', 'r1 security',
   ]);
 });
+
+type Share = { unchanged: number; total: number };
+type PrScore = {
+  pr: number;
+  ticket: string;
+  scored: boolean;
+  rounds: {
+    k: number;
+    replay: { findings: { Must: number; Should: number; Nice: number; total: number }; deferred: number; addressed: number; notAddressed: number; coverageMisses: number; retries: number; didNotRead: number; tokens: number; minutes: number; rows: number };
+    original?: { findings: { Must: number; Should: number; Nice: number; total: number } };
+  }[];
+  replayShare: Share;
+  originalShare: Share;
+  proxy: { hit: number; of: number };
+  exercised: Record<string, number>;
+};
+type Scoring = {
+  parseOriginal: (text: string) => Original;
+  unchangedShare: (rounds: { k: number; findings: { path?: string }[] }[], changedByRound: Record<number, string[]>) => Share;
+  scorePr: (state: unknown) => PrScore;
+  reportText: (scores: PrScore[]) => string;
+};
+const scoring = async () => (await import(new URL('../../../scripts/pr-replay-score.mjs', import.meta.url).href)) as unknown as Scoring;
+
+it('risk:calculation unchangedShare counts rounds 2 and later, by path, and leaves a finding with no path out of both numbers (D-21)', async () => {
+  const { unchangedShare } = await scoring();
+  const rounds = [
+    { k: 1, findings: [{ path: 'a.ts' }, { path: 'b.ts' }] },
+    { k: 2, findings: [{ path: 'a.ts' }, { path: 'c.ts' }, {}] },
+    { k: 3, findings: [{ path: 'b.ts' }, { path: 'd.ts' }] },
+  ];
+  // Round 1 has no earlier head and does not count. a.ts changed in round 2, b.ts in round 3: c.ts and d.ts were reported on lines the latest fix did not touch.
+  expect(unchangedShare(rounds, { 2: ['a.ts'], 3: ['b.ts', 'x.ts'] })).toEqual({ unchanged: 2, total: 4 });
+  expect(unchangedShare([], {})).toEqual({ unchanged: 0, total: 0 });
+  // A round with no entry in changedByRound changed nothing: every finding of it counts as unchanged.
+  expect(unchangedShare([{ k: 2, findings: [{ path: 'a.ts' }] }], {})).toEqual({ unchanged: 1, total: 1 });
+});
+
+const ORIGINAL = [
+  '## Round 1', '- Should 1: the first original finding text of round one — src/a.ts line 3', '- Nice 2: the second original finding text of round one — src/b.ts line 1', '',
+  '## Round 2', '- Must 1: an original finding on a changed file — src/a.ts line 9', '- Should 2: an original finding on an untouched file — src/c.ts line 5', '',
+  '## Round 3', '', 'No findings', '',
+].join('\n');
+const usage = { input: 100, cacheRead: 1000, cacheWrite: 0, output: 10 }; // weighted: 100 + 100 + 0 + 50 = 250
+const runOf2 = (lens: string, reply: string, extra: Record<string, unknown> = {}) => ({ tag: `x ${lens}`, lens, reply, usage, ms: 60000, coverage: { status: 'pass' }, ...extra });
+const cov = (...files: string[]) => `Coverage:\n${files.map((f) => `- ${f}`).join('\n')}\n\n`;
+const scoreState = async () => {
+  const { parseOriginal } = await scoring();
+  return {
+    pr: 132, ticket: 'T-1', original: parseOriginal(ORIGINAL), changed: { 1: ['src/a.ts', 'src/b.ts'], 2: ['src/a.ts'], 3: [] },
+    rounds: [
+      { k: 1, runs: [
+        runOf2('intent', `${cov('src/a.ts')}1. Should — intent — a finding — src/a.ts:3\n`),
+        runOf2('failure-paths', `${cov('src/a.ts')}1. Must — failure-paths — another finding — src/b.ts:1\nNot reported, nothing reaches them: 2\n`),
+        runOf2('tests', `${cov('src/a.ts')}No findings\n`, { coverage: { status: 'missed' } }),
+        runOf2('tests', `${cov('src/a.ts', 'src/b.ts')}1. Should — tests — a finding — src/a.ts:3\n`, { retry: true }),
+      ] },
+      { k: 2, runs: [
+        runOf2('design', `${cov('src/a.ts')}1. Should — design — a smell in the new module — src/c.ts:5\n2. Nice — design — a naming point — src/a.ts:9\nDeferred:\n1. Should — design — outside the diff — src/z.ts:1\n`),
+        runOf2('threads', 'ADDRESSED src/a.ts:3\nNOT ADDRESSED src/b.ts:1 — still fails\n'),
+      ] },
+      { k: 3, runs: [runOf2('intent', `${cov('src/a.ts')}No findings\n`, { coverage: { status: 'did not read' }, retry: true })] },
+    ],
+  };
+};
+
+it('risk:calculation scorePr counts findings by severity, the path-unchanged share of the replay and of the original, and the yield proxy (D-21)', async () => {
+  const { scorePr } = await scoring();
+  const s = scorePr(await scoreState());
+  expect(s.scored).toBe(true);
+  expect(s.rounds.map((r) => r.k)).toEqual([1, 2, 3]);
+  const [r1, r2, r3] = s.rounds;
+  // Round 1: the retry's repeat of the intent finding is one finding; two rows ran, the tests row missed once and its retry passed.
+  expect(r1.replay.findings).toEqual({ Must: 1, Should: 1, Nice: 0, total: 2 });
+  expect(r1.replay).toMatchObject({ rows: 4, coverageMisses: 1, retries: 1, didNotRead: 0, tokens: 1000, minutes: 4 });
+  expect(r1.original?.findings).toEqual({ Must: 0, Should: 1, Nice: 1, total: 2 });
+  expect(r2.replay).toMatchObject({ deferred: 1, addressed: 1, notAddressed: 1, tokens: 500, minutes: 2 });
+  expect(r2.replay.findings).toEqual({ Must: 0, Should: 1, Nice: 1, total: 2 });
+  expect(r3.replay).toMatchObject({ didNotRead: 1, retries: 1 });
+  // Replay: round 2's src/c.ts finding is on a file the fix did not touch, its src/a.ts finding is not. Original: the same shape.
+  expect(s.replayShare).toEqual({ unchanged: 1, total: 2 });
+  expect(s.originalShare).toEqual({ unchanged: 1, total: 2 });
+  // The original's later findings are on src/a.ts and src/c.ts; the replay's round 1 found src/a.ts too.
+  expect(s.proxy).toEqual({ hit: 1, of: 2 });
+  expect(s.exercised).toMatchObject({ notReported: 2, smell: 1, checked: 6, retries: 2, didNotRead: 1 });
+});
+
+it('risk:calculation scorePr of a pull request with no replay run is not scored and keeps the original numbers (D-21)', async () => {
+  const { scorePr, parseOriginal } = await scoring();
+  const s = scorePr({ pr: 29, ticket: 'T-2', original: parseOriginal(ORIGINAL), changed: { 2: ['src/a.ts'] }, rounds: [] });
+  expect(s.scored).toBe(false);
+  expect(s.replayShare).toEqual({ unchanged: 0, total: 0 });
+  expect(s.originalShare).toEqual({ unchanged: 1, total: 2 });
+});
+
+const section = (text: string, heading: string) => {
+  const at = text.indexOf(`\n${heading}\n`);
+  if (at < 0) return '';
+  const rest = text.slice(at + heading.length + 2);
+  const end = rest.search(/^## /m);
+  return end < 0 ? rest : rest.slice(0, end);
+};
+
+it('risk:calculation reportText writes the four sections in order and the #463 figure with the measured unchanged-path lines under Against #463 (D-21)', async () => {
+  const { scorePr, reportText } = await scoring();
+  const text = reportText([scorePr(await scoreState())]);
+  const headings = text.split('\n').filter((l) => l.startsWith('## '));
+  expect(headings).toEqual(['## Method', '## Per pull request', '## Against #463', '## What the replay exercised']);
+  const against = section(text, '## Against #463');
+  const lines = against.split('\n').filter(Boolean);
+  expect(lines[0]).toBe('#463 baseline: 70 of 102 later-round findings on lines unchanged since an earlier reviewed commit');
+  expect(against).toContain('70 of 102');
+  expect(lines).toContain('- #132 unchanged-path share: replay 1/2, original 1/2');
+  expect(lines).toContain('- total unchanged-path share: replay 1/2, original 1/2');
+  // The proxy is labelled as one, and the exercised section says what was and was not observed.
+  expect(text).toMatch(/proxy/);
+  const exercised = section(text, '## What the replay exercised');
+  for (const id of ['D-01', 'D-03', 'D-04', 'D-12', 'failure-paths', 'smell']) expect(exercised).toContain(id);
+  expect(exercised).toMatch(/not observed|observed/);
+});
+
+it('risk:calculation reportText with no scored pull request says the live replay was not run, and still holds the four sections and the baseline (D-21)', async () => {
+  const { reportText, scorePr, parseOriginal } = await scoring();
+  for (const scores of [[], [scorePr({ pr: 29, ticket: 'T-2', original: parseOriginal(ORIGINAL), changed: {}, rounds: [] })]]) {
+    const text = reportText(scores);
+    expect(text.split('\n').filter((l) => l.startsWith('## '))).toEqual(['## Method', '## Per pull request', '## Against #463', '## What the replay exercised']);
+    expect(section(text, '## Per pull request')).toContain("The live replay was not run; the evidence is this tooling and its deterministic tests, and D-21's live half is open.");
+    const against = section(text, '## Against #463');
+    expect(against).toContain('#463 baseline: 70 of 102 later-round findings on lines unchanged since an earlier reviewed commit');
+    expect(against).toContain('measured: none (the live replay was not run)');
+  }
+});

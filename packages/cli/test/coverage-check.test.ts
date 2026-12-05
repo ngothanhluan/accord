@@ -44,7 +44,7 @@ it('risk:regression a reply that skips a changed file fails the check and names 
     const full = await run(['coverage', 'check', 'full.md', '--package', pkg], repo);
     expect(full.err).toBe('');
     expect(full.code).toBe(0);
-    expect(full.out).toContain('coverage check passed: 2 files\n');
+    expect(full.out).toContain('coverage check passed: 2 of 2 files read, 0 skipped\n');
   } finally {
     cleanup(repo);
   }
@@ -76,11 +76,23 @@ it('risk:parsing a skipped line passes and is listed, and a CRLF reply with a by
     });
     const skip = await run(['coverage', 'check', 'skip.md', '--package', pkg], repo);
     expect(skip.code).toBe(0);
-    expect(skip.out).toContain('skipped: src/a.ts — cannot read\n');
+    expect(skip.out).toBe('coverage check passed: 1 of 2 files read, 1 skipped\nskipped: src/a.ts — cannot read\n');
     const crlf = await run(['coverage', 'check', 'crlf.md', '--package', pkg], repo);
     expect(crlf.err).toBe('');
     expect(crlf.code).toBe(0);
-    expect(crlf.out).toBe('coverage check passed: 2 files\n');
+    expect(crlf.out).toBe('coverage check passed: 2 of 2 files read, 0 skipped\n');
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it('risk:regression a reply that skips every file keeps exit 0 but its pass line says no file was read (review WR-05)', async () => {
+  const { repo, pkg } = await packageOf(TWO);
+  try {
+    writeFiles(repo, { 'none.md': 'Coverage:\n- src/a.ts — skipped: too long\n- src/b.ts — skipped: too long\n' });
+    const res = await run(['coverage', 'check', 'none.md', '--package', pkg], repo);
+    expect(res.code).toBe(0);
+    expect(res.out).toBe('coverage check passed: 0 of 2 files read, 2 skipped\nskipped: src/a.ts — too long\nskipped: src/b.ts — too long\n');
   } finally {
     cleanup(repo);
   }
@@ -93,14 +105,14 @@ it('risk:regression --area checks only the files under its prefixes, and an area
     const area = await run(['coverage', 'check', 'db.md', '--package', pkg, '--area', 'src/db/'], repo);
     expect(area.err).toBe('');
     expect(area.code).toBe(0);
-    expect(area.out).toBe('coverage check passed: 1 files\n');
+    expect(area.out).toBe('coverage check passed: 1 of 1 files read, 0 skipped\n');
     // the same reply against the whole package misses src/a.ts
     const whole = await run(['coverage', 'check', 'db.md', '--package', pkg], repo);
     expect(whole.code).toBe(1);
     expect(whole.out).toContain('fail: missing coverage: src/a.ts\n');
     // two prefixes make one area; one file is an area too
     writeFiles(repo, { 'both.md': 'Coverage:\n- src/db/x.ts\n- src/a.ts\n' });
-    expect((await run(['coverage', 'check', 'both.md', '--package', pkg, '--area', 'src/db/', '--area', 'src/a.ts'], repo)).out).toBe('coverage check passed: 2 files\n');
+    expect((await run(['coverage', 'check', 'both.md', '--package', pkg, '--area', 'src/db/', '--area', 'src/a.ts'], repo)).out).toBe('coverage check passed: 2 of 2 files read, 0 skipped\n');
     const none = await run(['coverage', 'check', 'db.md', '--package', pkg, '--area', 'nope/'], repo);
     expect(none.code).toBe(2);
     expect(none.err).toContain('nope/');
@@ -148,7 +160,7 @@ it('risk:security a heading a conventions block forges later in the package adds
     writeFiles(repo, { 'full.md': 'Coverage:\n- src/a.ts\n- src/b.ts\n' });
     const res = await run(['coverage', 'check', 'full.md', '--package', pkg], repo);
     expect(res.err).toBe('');
-    expect(res.out).toBe('coverage check passed: 2 files\n');
+    expect(res.out).toBe('coverage check passed: 2 of 2 files read, 0 skipped\n');
     expect(res.code).toBe(0);
   } finally {
     cleanup(repo);

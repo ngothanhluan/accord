@@ -186,6 +186,8 @@ export function parseReplay(reply) {
         out.coverage.files.push(locate(m[1]).path ?? m[1]);
         continue;
       }
+      // review IN-05: blank lines between `Coverage:` and the first item are skipped; after an item a blank line ends the block
+      if (text === '' && out.coverage.files.length === 0) continue;
       mode = 'body';
       if (text === '') continue;
     }

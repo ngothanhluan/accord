@@ -71,6 +71,14 @@ describe('every exemption and every required form (D-03 Ruling: full paths)', ()
     }
   });
 
+  it('risk:parsing blank lines between Coverage: and the first item are skipped; the block still ends at a blank line after an item (review IN-05)', () => {
+    const req = ['src/a.ts', 'src/b.ts'];
+    expect(checkCoverage('Coverage:\n\n- src/a.ts\n- src/b.ts\n', req)).toEqual({ started: true, missing: [], skipped: [] });
+    expect(checkCoverage('Coverage:\n\n  \r\n- src/a.ts\n- src/b.ts\n', req)).toEqual({ started: true, missing: [], skipped: [] });
+    expect(checkCoverage('Coverage:\n\n- src/a.ts\n\n- src/b.ts\n', req)).toEqual({ started: true, missing: ['src/b.ts'], skipped: [] });
+    expect(checkCoverage('Coverage:\n\nI read them.\n- src/a.ts\n- src/b.ts\n', req)).toEqual({ started: true, missing: req, skipped: [] });
+  });
+
   it('risk:parsing a skipped line covers its path and is listed with its reason; a backticked path covers; a path not required is ignored (D-03)', () => {
     const req = ['src/a.ts', 'src/b.ts', 'docs/my file.md'];
     const reply = 'Coverage:\n- src/a.ts — skipped: cannot read\n- `src/b.ts`\n- docs/my file.md - skipped: too large\n- src/other.ts\n- `docs/x y.md` — skipped: not asked\n';

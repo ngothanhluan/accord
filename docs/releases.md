@@ -2,6 +2,13 @@
 
 Each section lists what changes for tickets in flight and for repositories pinned to an older accord. A release pull request copies the `## Unreleased` section into its `release:` commit body and renames the section to the release version.
 
+## Unreleased
+
+- Review fixes for Phase 10.1.1 (the code review of the pull request review tooling): `accord diff-package --out` now leaves out of the head export every ignore file at any depth and in any case (`.ignore`, `.rgignore`, `.gitignore`, `.fdignore`, `.agignore`) and every `.gitattributes`, and lists them under `## Not exported`. A pull request could use an ignore file to hide files from a reviewer's search of the export, and `export-ignore` or `export-subst` to drop a file from the export or change its bytes. A changed file of these kinds moves from `## Coverage` to `## Exempt from coverage` and is read from the diff, as the root `.ignore` already was. An export made by 0.29.0 is rebuilt once, because its marker has a new line.
+- The head export no longer stops on a name that differs only in case or Unicode form from a folder or file of the same head on a disk that folds case: the second name is listed as not exported, and a failed write never aborts the export. `--out` refuses a name that starts with `head-`, which is the export's own folder.
+- `accord review-rounds` does not count a `PENDING` or `DISMISSED` review and lists it as skipped, and its threads file quotes every line of an earlier review body and caps each body at 20000 characters, so a body cannot forge a heading in the text a reviewer reads.
+- `accord coverage check` keeps exit 0 for a reply that skips files, but its line now says how many files were read and how many were skipped; a `Coverage:` block may open with blank lines. The Windows device names `CONIN$`, `CONOUT$` and the superscript `COM` and `LPT` forms are refused in an export.
+
 ## 0.29.0 — 2026-12-05
 
 Release 0.29.0 is a minor release. It carries Phase 10.1.1, the converging pull request review and design first (GitHub #463 and #465): a pull request review of five lenses with a coverage check, a posted marker that counts its rounds, the design lines of a ticket's approach, a built-in `smell` lens, and the settings `review.post_floor`, `tests.architecture` and `repos.<name>.architecture`. Two rules move to the 0.29.0 cut-off: the design-first warning and the smell lens apply to a ticket claimed at 0.29.0 or later, so a ticket in flight keeps the rules it was claimed under. The pull request review, the new commands and the keys apply at once after `accord upgrade`; a repository pinned to 0.28.1 runs `accord upgrade` to take them.

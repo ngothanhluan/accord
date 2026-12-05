@@ -89,21 +89,24 @@ it('risk:security accord-foreign-reviewer has only Read Grep and Glob and runs n
     'You have only Read, Grep and Glob.',
     'You run no command, no test and no `git`',
     'you never edit or write a file, and you never dispatch another agent',
-    'Read only the two files you were given and the files of the working tree',
+    "Read only the two files you were given and the folder the package's `Export:` line names",
     '`accord diff-package`',
     '## Matched hunks',
     '## Checklist',
     'you have not run it',
     'No findings',
-    '`intent`',
-    '`quality`',
+    '### Lens <id> (core)',
+    '### Lens <name> (team)',
     '`security`',
     '`integration`',
-    '`both`',
+    '`threads`',
   ]) {
     expect(body).toContain(phrase);
   }
   expect(body).not.toContain('run tests');
+  // D-05: the exported head is the only tree; the old rule that the working tree need not be the head is gone, and the lens set no longer takes `both`
+  expect(body).not.toContain("need not be the change's head");
+  expect(body).not.toContain('`both`');
 
   const committed = readFileSync(new URL(path, root), 'utf8');
   expect(committed).toMatch(/^tools: "Read, Grep, Glob"$/m);
@@ -131,4 +134,23 @@ it('risk:security accord-reviewer and accord-final-reviewer keep Bash for ticket
   }
   const review = skillTargets(config()).find((f) => f.path === stagePath('review'))?.text ?? '';
   expect(review).toContain('`accord-reviewer`');
+});
+
+it('risk:security the foreign reviewer starts every reply with a Coverage block, skips only a file it cannot read and reads only the export folder (D-03, D-05)', () => {
+  const path = '.claude/agents/accord-foreign-reviewer.md';
+  const text = agentTargets(config()).find((f) => f.path === path)?.text ?? '';
+  const body = flat(bodyOf(text));
+  for (const phrase of [
+    'start your reply with `Coverage:`',
+    'one line `- <path>` per path under `## Coverage`',
+    'only those under the prefixes your caller names, when it names an area',
+    'written after you read that file whole in the export folder',
+    '`- <path> — skipped: <reason>` only when you cannot read it',
+    'no line for a path under `## Exempt from coverage`',
+    "which is the change's head, and no other file",
+  ]) expect(body, phrase).toContain(phrase);
+  expect(frontmatter(text).tools).toBe('Read, Grep, Glob');
+  expect(bodyOf(text).trim().split('\n').length, 'the body stays within 60 lines').toBeLessThanOrEqual(60);
+  expect(String(frontmatter(text).description)).toContain('threads');
+  expect(String(frontmatter(text).description)).not.toContain('both');
 });

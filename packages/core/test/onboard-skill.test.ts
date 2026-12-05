@@ -339,3 +339,28 @@ it('risk:regression the scan leaves the glob quote, the tests.report pairing and
   expect(onboard.split('Read `./ask.md` before').length - 1, 'one ask.md line').toBe(1);
   expect(onboard.split('Ask one question that stands alone').length - 1, 'the question form is said once').toBe(1);
 });
+
+// Phase 10.1.1 plan 09 (D-20, T-10.1.1-23): step 7 tells where a team's own review checklist goes and where accord's lenses are listed; it writes nothing and names no config key. The audit question is step 8, the last.
+it('risk:regression onboard step 7 points at accord/lenses and accord config areas, writes nothing and names no key, and the audit question is the last step (D-20)', () => {
+  const text = flat(source('onboard/SKILL.md'));
+  const from6 = text.indexOf('6. Ask one question');
+  const from7 = text.indexOf('7. Say in one line');
+  const from8 = text.indexOf('8. Ask one question');
+  const rules = text.indexOf('## Rules');
+  expect(from7, 'step 7 not found').toBeGreaterThan(from6);
+  expect(from8, 'step 8 not found').toBeGreaterThan(from7);
+  expect(rules).toBeGreaterThan(from8);
+  expect(text.slice(from6, from7)).toMatch(/go on to step 7/);
+  const step7 = text.slice(from7, from8);
+  for (const phrase of ['`accord/lenses/<name>.md`', '`accord config areas`', 'architecture rules', 'nothing is written', 'go on to step 8']) expect(step7, phrase).toContain(phrase);
+  // no config key in backticks and no command that writes
+  expect(step7).not.toMatch(/`[a-z_]+\.[a-z_.]+`/);
+  expect(step7).not.toContain('accord config set');
+  // the audit question is the last numbered step
+  const step8 = text.slice(from8, rules);
+  expect(step8).toContain('whether to run `accord audit` now');
+  expect(text.slice(from8)).not.toMatch(/\b9\. /);
+  // the rendered skill keeps the 6000-byte cap
+  expect(Buffer.byteLength(source('onboard/SKILL.md'), 'utf8')).toBeLessThanOrEqual(6000);
+  expect(body).toContain('`accord/lenses/<name>.md`');
+});

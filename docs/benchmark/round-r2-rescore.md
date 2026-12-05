@@ -24,7 +24,7 @@ No model was run. The replies were paid for in their own rounds; this report rea
 
 ## Ground truth per sample
 
-The report's truth is core's rule (R9): the files modified or deleted by the first-parent commits of `refs/remotes/origin/HEAD` (at `637a4920b019`) that touch `accord/tickets/<id>/` and add a file there (the ticket's own pull requests), kept where the sample's base tree holds them, the ticket's own file and folder left out. truthOf's list (`scripts/benchmark.mjs`: each `t/<id>` merge, merge base to branch tip, kept where the base holds them) is shown beside it. Every path that differs is named below with its reason.
+The report's truth is core's rule (R9): the files modified or deleted by the first-parent commits of `refs/remotes/origin/HEAD` (at `994c18f208a1`) that touch `accord/tickets/<id>/` and add a file there (the ticket's own pull requests), kept where the sample's base tree holds them, the ticket's own file and folder left out. truthOf's list (`scripts/benchmark.mjs`: each `t/<id>` merge, merge base to branch tip, kept where the base holds them) is shown beside it. Every path that differs is named below with its reason.
 
 | sample | base | core's rule | truthOf | scored against |
 | --- | --- | ---: | ---: | --- |
@@ -146,79 +146,130 @@ The list is built at the sample's base from the reply's own-repository `## Files
 | all | first | 72 | 1967 | 91 | 0.308 | 0.346 |
 | all | repair | 36 | 862 | 23 | 0.379 | 0.4 |
 
+### Code graph list (CG-05)
+
+A code-graph tool (1.6.7) was run once per base commit, indexing a temporary worktree of it, and asked for the files that directly import or call into each of the reply's own-repository `## Files` entries (one `affected` call per entry, depth 1, recorded in docs/benchmark/round-r2-rescore-graph-spike.md). The list is counted against the same missed files as D-05's capped list: "shown by D-05" is that list, "shown by graph" the graph's, "shown by both" the files either shows. "graph adds to D-05" is shown by both minus shown by D-05, "D-05 adds to graph" is shown by both minus shown by graph. No model ran: the graph list, like D-05's, is a list of files to look at, so every count is an upper bound on what a scout would then confirm.
+
+| sample | kind | replies | truth files | missed | shown by D-05 | shown by graph | shown by both | graph adds to D-05 | D-05 adds to graph |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 (ST-LN-26) | first | 18 | 648 | 601 | 16 | 26 | 26 | 10 | 0 |
+| 1 (ST-LN-26) | repair | 9 | 324 | 324 | 0 | 0 | 0 | 0 | 0 |
+| 2 (ST-LN-31) | first | 18 | 1224 | 1177 | 23 | 19 | 39 | 16 | 20 |
+| 2 (ST-LN-31) | repair | 9 | 612 | 605 | 5 | 2 | 6 | 1 | 4 |
+| 4 (ST-LN-30) | first | 18 | 234 | 181 | 7 | 20 | 20 | 13 | 0 |
+| 4 (ST-LN-30) | repair | 9 | 117 | 101 | 3 | 8 | 8 | 5 | 0 |
+| 5 (ST-LN-8) | first | 18 | 594 | 531 | 76 | 35 | 90 | 14 | 55 |
+| 5 (ST-LN-8) | repair | 9 | 297 | 273 | 30 | 10 | 35 | 5 | 25 |
+| all | first | 72 | 2700 | 2490 | 122 | 100 | 175 | 53 | 75 |
+| all | repair | 36 | 1350 | 1303 | 38 | 20 | 49 | 11 | 29 |
+| r3-1 (ST-LN-21) | reply | 4 | 24 | 0 | 0 | 0 | 0 | 0 | 0 |
+| r3-2 (BUG-LN-27) | reply | 4 | 20 | 0 | 0 | 0 | 0 | 0 | 0 |
+| r3-3 (BUG-LN-3) | reply | 4 | 12 | 0 | 0 | 0 | 0 | 0 | 0 |
+| r3-4 (ST-LN-20) | reply | 3 | 9 | 0 | 0 | 0 | 0 | 0 | 0 |
+| r3-5 (ST-LN-55) | reply | 3 | 57 | 42 | 1 | 1 | 1 | 0 | 0 |
+| r3-6 (ST-LN-17) | reply | 4 | 108 | 71 | 3 | 23 | 23 | 20 | 0 |
+| r3-7 (ST-LN-7) | reply | 4 | 68 | 16 | 0 | 1 | 1 | 1 | 0 |
+| r3-8 (ST-LN-19) | reply | 3 | 42 | 0 | 0 | 0 | 0 | 0 | 0 |
+| all r3 | reply | 29 | 340 | 129 | 4 | 25 | 25 | 21 | 0 |
+
 ## Sample 4 (ST-LN-30), its saved replies on their own
 
 27 replies: 18 first and 9 repairs.
 
-| reply | kind | arm | passes now | passes without B | lines removed by B | recall (`## Files`) | recall (whole reply) | missed (`## Files`) | shown by A | upper bound (`## Files`) |
-| --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `scout-4-haiku-low-1` | first | haiku low | no | no | 14 | 0 | 0.385 | 13 | 0 | 0 |
-| `scout-4-haiku-low-2` | first | haiku low | no | no | 4 | 0.231 | 0.385 | 10 | 0 | 0.231 |
-| `scout-4-haiku-low-3` | first | haiku low | no | no | 6 | 0.308 | 0.308 | 9 | 0 | 0.308 |
-| `scout-4-haiku-medium-1` | first | haiku medium | no | no | 6 | 0 | 0.308 | 13 | 0 | 0 |
-| `scout-4-haiku-medium-2` | first | haiku medium | no | no | 10 | 0 | 0.385 | 13 | 0 | 0 |
-| `scout-4-haiku-medium-3` | first | haiku medium | no | no | 9 | 0 | 0.231 | 13 | 0 | 0 |
-| `scout-4-haiku-high-1` | first | haiku high | no | no | 10 | 0.231 | 0.385 | 10 | 2 | 0.385 |
-| `scout-4-haiku-high-2` | first | haiku high | no | no | 9 | 0 | 0.462 | 13 | 0 | 0 |
-| `scout-4-haiku-high-3` | first | haiku high | no | no | 11 | 0.308 | 0.538 | 9 | 1 | 0.385 |
-| `scout-4-sonnet-low-1` | first | sonnet low | no | no | 9 | 0.231 | 0.308 | 10 | 0 | 0.231 |
-| `scout-4-sonnet-low-2` | first | sonnet low | no | no | 11 | 0.231 | 0.462 | 10 | 1 | 0.308 |
-| `scout-4-sonnet-low-3` | first | sonnet low | no | no | 9 | 0.231 | 0.308 | 10 | 0 | 0.231 |
-| `scout-4-sonnet-medium-1` | first | sonnet medium | no | no | 9 | 0.462 | 0.462 | 7 | 0 | 0.462 |
-| `scout-4-sonnet-medium-2` | first | sonnet medium | no | no | 8 | 0.308 | 0.385 | 9 | 0 | 0.308 |
-| `scout-4-sonnet-medium-3` | first | sonnet medium | no | no | 4 | 0.308 | 0.462 | 9 | 0 | 0.308 |
-| `scout-4-sonnet-high-1` | first | sonnet high | no | no | 7 | 0.538 | 0.615 | 6 | 1 | 0.615 |
-| `scout-4-sonnet-high-2` | first | sonnet high | no | no | 8 | 0.385 | 0.615 | 8 | 1 | 0.462 |
-| `scout-4-sonnet-high-3` | first | sonnet high | no | no | 16 | 0.308 | 0.385 | 9 | 1 | 0.385 |
-| `scout-4-haiku-low-1-fix` | repair | haiku low | no | no | 0 | 0.154 | 0.462 | 11 | 0 | 0.154 |
-| `scout-4-haiku-low-2-fix` | repair | haiku low | no | no | 4 | 0.231 | 0.385 | 10 | 0 | 0.231 |
-| `scout-4-haiku-low-3-fix` | repair | haiku low | yes | yes | 0 | 0.308 | 0.385 | 9 | 0 | 0.308 |
-| `scout-4-haiku-medium-1-fix` | repair | haiku medium | no | no | 3 | 0 | 0.308 | 13 | 0 | 0 |
-| `scout-4-haiku-medium-2-fix` | repair | haiku medium | no | no | 0 | 0 | 0.385 | 13 | 0 | 0 |
-| `scout-4-haiku-medium-3-fix` | repair | haiku medium | no | no | 2 | 0 | 0.308 | 13 | 0 | 0 |
-| `scout-4-haiku-high-1-fix` | repair | haiku high | no | no | 0 | 0.231 | 0.385 | 10 | 2 | 0.385 |
-| `scout-4-haiku-high-2-fix` | repair | haiku high | no | no | 0 | 0 | 0.538 | 13 | 0 | 0 |
-| `scout-4-haiku-high-3-fix` | repair | haiku high | no | no | 2 | 0.308 | 0.615 | 9 | 1 | 0.385 |
+| reply | kind | arm | passes now | passes without B | lines removed by B | recall (`## Files`) | recall (whole reply) | missed (`## Files`) | shown by A | shown by graph | shown by both | upper bound (`## Files`) |
+| --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `scout-4-haiku-low-1` | first | haiku low | no | no | 14 | 0 | 0.385 | 13 | 0 | 0 | 0 | 0 |
+| `scout-4-haiku-low-2` | first | haiku low | no | no | 4 | 0.231 | 0.385 | 10 | 0 | 1 | 1 | 0.231 |
+| `scout-4-haiku-low-3` | first | haiku low | no | no | 6 | 0.308 | 0.308 | 9 | 0 | 2 | 2 | 0.308 |
+| `scout-4-haiku-medium-1` | first | haiku medium | no | no | 6 | 0 | 0.308 | 13 | 0 | 0 | 0 | 0 |
+| `scout-4-haiku-medium-2` | first | haiku medium | no | no | 10 | 0 | 0.385 | 13 | 0 | 0 | 0 | 0 |
+| `scout-4-haiku-medium-3` | first | haiku medium | no | no | 9 | 0 | 0.231 | 13 | 0 | 0 | 0 | 0 |
+| `scout-4-haiku-high-1` | first | haiku high | no | no | 10 | 0.231 | 0.385 | 10 | 2 | 2 | 2 | 0.385 |
+| `scout-4-haiku-high-2` | first | haiku high | no | no | 9 | 0 | 0.462 | 13 | 0 | 0 | 0 | 0 |
+| `scout-4-haiku-high-3` | first | haiku high | no | no | 11 | 0.308 | 0.538 | 9 | 1 | 1 | 1 | 0.385 |
+| `scout-4-sonnet-low-1` | first | sonnet low | no | no | 9 | 0.231 | 0.308 | 10 | 0 | 2 | 2 | 0.231 |
+| `scout-4-sonnet-low-2` | first | sonnet low | no | no | 11 | 0.231 | 0.462 | 10 | 1 | 2 | 2 | 0.308 |
+| `scout-4-sonnet-low-3` | first | sonnet low | no | no | 9 | 0.231 | 0.308 | 10 | 0 | 2 | 2 | 0.231 |
+| `scout-4-sonnet-medium-1` | first | sonnet medium | no | no | 9 | 0.462 | 0.462 | 7 | 0 | 1 | 1 | 0.462 |
+| `scout-4-sonnet-medium-2` | first | sonnet medium | no | no | 8 | 0.308 | 0.385 | 9 | 0 | 2 | 2 | 0.308 |
+| `scout-4-sonnet-medium-3` | first | sonnet medium | no | no | 4 | 0.308 | 0.462 | 9 | 0 | 1 | 1 | 0.308 |
+| `scout-4-sonnet-high-1` | first | sonnet high | no | no | 7 | 0.538 | 0.615 | 6 | 1 | 1 | 1 | 0.615 |
+| `scout-4-sonnet-high-2` | first | sonnet high | no | no | 8 | 0.385 | 0.615 | 8 | 1 | 1 | 1 | 0.462 |
+| `scout-4-sonnet-high-3` | first | sonnet high | no | no | 16 | 0.308 | 0.385 | 9 | 1 | 2 | 2 | 0.385 |
+| `scout-4-haiku-low-1-fix` | repair | haiku low | no | no | 0 | 0.154 | 0.462 | 11 | 0 | 2 | 2 | 0.154 |
+| `scout-4-haiku-low-2-fix` | repair | haiku low | no | no | 4 | 0.231 | 0.385 | 10 | 0 | 1 | 1 | 0.231 |
+| `scout-4-haiku-low-3-fix` | repair | haiku low | yes | yes | 0 | 0.308 | 0.385 | 9 | 0 | 2 | 2 | 0.308 |
+| `scout-4-haiku-medium-1-fix` | repair | haiku medium | no | no | 3 | 0 | 0.308 | 13 | 0 | 0 | 0 | 0 |
+| `scout-4-haiku-medium-2-fix` | repair | haiku medium | no | no | 0 | 0 | 0.385 | 13 | 0 | 0 | 0 | 0 |
+| `scout-4-haiku-medium-3-fix` | repair | haiku medium | no | no | 2 | 0 | 0.308 | 13 | 0 | 0 | 0 | 0 |
+| `scout-4-haiku-high-1-fix` | repair | haiku high | no | no | 0 | 0.231 | 0.385 | 10 | 2 | 2 | 2 | 0.385 |
+| `scout-4-haiku-high-2-fix` | repair | haiku high | no | no | 0 | 0 | 0.538 | 13 | 0 | 0 | 0 | 0 |
+| `scout-4-haiku-high-3-fix` | repair | haiku high | no | no | 2 | 0.308 | 0.615 | 9 | 1 | 1 | 1 | 0.385 |
 
 ## Round r3 replies
 
 29 replies of round r3 were produced after Phase 8's path expansion, so they show A's candidate gain with B already in.
 
-| reply | kind | arm | passes now | passes without B | lines removed by B | recall (`## Files`) | recall (whole reply) | missed (`## Files`) | shown by A | upper bound (`## Files`) |
-| --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `scout-1-haiku-high-1` | arm | haiku high | yes | yes | 0 | 1 | 1 | 0 | 0 | 1 |
-| `scout-1-haiku-low-1` | arm | haiku low | yes | yes | 0 | 1 | 1 | 0 | 0 | 1 |
-| `scout-1-opus-medium-1` | step-up | opus medium | no | no | 0 | 1 | 1 | 0 | 0 | 1 |
-| `scout-1-sonnet-medium-1` | arm | sonnet medium | no | no | 0 | 1 | 1 | 0 | 0 | 1 |
-| `scout-2-haiku-high-1` | arm | haiku high | yes | yes | 0 | 1 | 1 | 0 | 0 | 1 |
-| `scout-2-haiku-low-1` | arm | haiku low | yes | yes | 0 | 1 | 1 | 0 | 0 | 1 |
-| `scout-2-opus-medium-1` | step-up | opus medium | yes | yes | 0 | 1 | 1 | 0 | 0 | 1 |
-| `scout-2-sonnet-medium-1` | arm | sonnet medium | no | no | 0 | 1 | 1 | 0 | 0 | 1 |
-| `scout-3-haiku-high-1` | arm | haiku high | yes | yes | 0 | 1 | 1 | 0 | 0 | 1 |
-| `scout-3-haiku-low-1` | arm | haiku low | no | no | 1 | 1 | 1 | 0 | 0 | 1 |
-| `scout-3-opus-medium-1` | step-up | opus medium | no | no | 0 | 1 | 1 | 0 | 0 | 1 |
-| `scout-3-sonnet-medium-1` | arm | sonnet medium | no | no | 1 | 1 | 1 | 0 | 0 | 1 |
-| `scout-4-haiku-high-1` | arm | haiku high | yes | yes | 0 | 1 | 1 | 0 | 0 | 1 |
-| `scout-4-haiku-low-1` | arm | haiku low | yes | yes | 0 | 1 | 1 | 0 | 0 | 1 |
-| `scout-4-sonnet-medium-1` | arm | sonnet medium | yes | yes | 0 | 1 | 1 | 0 | 0 | 1 |
-| `scout-5-haiku-high-1` | arm | haiku high | yes | yes | 0 | 0.316 | 0.316 | 13 | 0 | 0.316 |
-| `scout-5-haiku-low-1` | arm | haiku low | yes | yes | 0 | 0.158 | 0.263 | 16 | 1 | 0.211 |
-| `scout-5-sonnet-medium-1` | arm | sonnet medium | yes | yes | 0 | 0.316 | 0.368 | 13 | 0 | 0.316 |
-| `scout-6-haiku-high-1` | arm | haiku high | yes | yes | 0 | 0.407 | 0.444 | 16 | 0 | 0.407 |
-| `scout-6-haiku-low-1` | arm | haiku low | yes | yes | 0 | 0.185 | 0.259 | 22 | 1 | 0.222 |
-| `scout-6-opus-medium-1` | step-up | opus medium | yes | yes | 0 | 0.407 | 0.407 | 16 | 1 | 0.444 |
-| `scout-6-sonnet-medium-1` | arm | sonnet medium | no | no | 2 | 0.37 | 0.407 | 17 | 1 | 0.407 |
-| `scout-7-haiku-high-1` | arm | haiku high | yes | no | 1 | 0.824 | 0.824 | 3 | 0 | 0.824 |
-| `scout-7-haiku-low-1` | arm | haiku low | no | no | 1 | 0.706 | 0.706 | 5 | 0 | 0.706 |
-| `scout-7-opus-medium-1` | step-up | opus medium | yes | no | 1 | 0.765 | 0.824 | 4 | 0 | 0.765 |
-| `scout-7-sonnet-medium-1` | arm | sonnet medium | no | no | 1 | 0.765 | 0.765 | 4 | 0 | 0.765 |
-| `scout-8-haiku-high-1` | arm | haiku high | yes | yes | 0 | 1 | 1 | 0 | 0 | 1 |
-| `scout-8-haiku-low-1` | arm | haiku low | yes | yes | 0 | 1 | 1 | 0 | 0 | 1 |
-| `scout-8-sonnet-medium-1` | arm | sonnet medium | yes | yes | 0 | 1 | 1 | 0 | 0 | 1 |
+| reply | kind | arm | passes now | passes without B | lines removed by B | recall (`## Files`) | recall (whole reply) | missed (`## Files`) | shown by A | shown by graph | shown by both | upper bound (`## Files`) |
+| --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `scout-1-haiku-high-1` | arm | haiku high | yes | yes | 0 | 1 | 1 | 0 | 0 | 0 | 0 | 1 |
+| `scout-1-haiku-low-1` | arm | haiku low | yes | yes | 0 | 1 | 1 | 0 | 0 | 0 | 0 | 1 |
+| `scout-1-opus-medium-1` | step-up | opus medium | no | no | 0 | 1 | 1 | 0 | 0 | 0 | 0 | 1 |
+| `scout-1-sonnet-medium-1` | arm | sonnet medium | no | no | 0 | 1 | 1 | 0 | 0 | 0 | 0 | 1 |
+| `scout-2-haiku-high-1` | arm | haiku high | yes | yes | 0 | 1 | 1 | 0 | 0 | 0 | 0 | 1 |
+| `scout-2-haiku-low-1` | arm | haiku low | yes | yes | 0 | 1 | 1 | 0 | 0 | 0 | 0 | 1 |
+| `scout-2-opus-medium-1` | step-up | opus medium | yes | yes | 0 | 1 | 1 | 0 | 0 | 0 | 0 | 1 |
+| `scout-2-sonnet-medium-1` | arm | sonnet medium | no | no | 0 | 1 | 1 | 0 | 0 | 0 | 0 | 1 |
+| `scout-3-haiku-high-1` | arm | haiku high | yes | yes | 0 | 1 | 1 | 0 | 0 | 0 | 0 | 1 |
+| `scout-3-haiku-low-1` | arm | haiku low | no | no | 1 | 1 | 1 | 0 | 0 | 0 | 0 | 1 |
+| `scout-3-opus-medium-1` | step-up | opus medium | no | no | 0 | 1 | 1 | 0 | 0 | 0 | 0 | 1 |
+| `scout-3-sonnet-medium-1` | arm | sonnet medium | no | no | 1 | 1 | 1 | 0 | 0 | 0 | 0 | 1 |
+| `scout-4-haiku-high-1` | arm | haiku high | yes | yes | 0 | 1 | 1 | 0 | 0 | 0 | 0 | 1 |
+| `scout-4-haiku-low-1` | arm | haiku low | yes | yes | 0 | 1 | 1 | 0 | 0 | 0 | 0 | 1 |
+| `scout-4-sonnet-medium-1` | arm | sonnet medium | yes | yes | 0 | 1 | 1 | 0 | 0 | 0 | 0 | 1 |
+| `scout-5-haiku-high-1` | arm | haiku high | yes | yes | 0 | 0.316 | 0.316 | 13 | 0 | 0 | 0 | 0.316 |
+| `scout-5-haiku-low-1` | arm | haiku low | yes | yes | 0 | 0.158 | 0.263 | 16 | 1 | 1 | 1 | 0.211 |
+| `scout-5-sonnet-medium-1` | arm | sonnet medium | yes | yes | 0 | 0.316 | 0.368 | 13 | 0 | 0 | 0 | 0.316 |
+| `scout-6-haiku-high-1` | arm | haiku high | yes | yes | 0 | 0.407 | 0.444 | 16 | 0 | 5 | 5 | 0.407 |
+| `scout-6-haiku-low-1` | arm | haiku low | yes | yes | 0 | 0.185 | 0.259 | 22 | 1 | 8 | 8 | 0.222 |
+| `scout-6-opus-medium-1` | step-up | opus medium | yes | yes | 0 | 0.407 | 0.407 | 16 | 1 | 5 | 5 | 0.444 |
+| `scout-6-sonnet-medium-1` | arm | sonnet medium | no | no | 2 | 0.37 | 0.407 | 17 | 1 | 5 | 5 | 0.407 |
+| `scout-7-haiku-high-1` | arm | haiku high | yes | no | 1 | 0.824 | 0.824 | 3 | 0 | 0 | 0 | 0.824 |
+| `scout-7-haiku-low-1` | arm | haiku low | no | no | 1 | 0.706 | 0.706 | 5 | 0 | 0 | 0 | 0.706 |
+| `scout-7-opus-medium-1` | step-up | opus medium | yes | no | 1 | 0.765 | 0.824 | 4 | 0 | 0 | 0 | 0.765 |
+| `scout-7-sonnet-medium-1` | arm | sonnet medium | no | no | 1 | 0.765 | 0.765 | 4 | 0 | 1 | 1 | 0.765 |
+| `scout-8-haiku-high-1` | arm | haiku high | yes | yes | 0 | 1 | 1 | 0 | 0 | 0 | 0 | 1 |
+| `scout-8-haiku-low-1` | arm | haiku low | yes | yes | 0 | 1 | 1 | 0 | 0 | 0 | 0 | 1 |
+| `scout-8-sonnet-medium-1` | arm | sonnet medium | yes | yes | 0 | 1 | 1 | 0 | 0 | 0 | 0 | 1 |
 
 Of those 29: 20 pass now, 18 would pass without B, 8 failure lines are removed by B; `## Files` recall is 0.801 now and 0.806 with the candidate list shown (4 of 129 missed files).
 
 Check of the re-score: the round stored `accord scout check` for 29 of these replies, run on its replay; this re-score agrees with it for 29 of them.
+
+## Done tickets in this repository
+
+done tickets on origin/main: 68; with a saved scout.md: 4; scored: 4; done with no saved scout.md (not scorable by D-10): 64
+
+The done tickets are the ones core's own `isDone` calls done over `origin/main`'s `accord/` files that hold a saved `accord/tickets/<id>/scout.md`. Each is scored like a saved reply: the saved `scout.md` is the reply, its base is the commit that added it, its truth is core's rule (the files modified or deleted by the ticket's own first-parent commits that the base's parent held), and its D-05 list and graph list are built in a worktree of that base. A ticket this section cannot score is listed below with its reason, never scored against an empty list.
+
+| ticket | base | truth files | missed | shown by D-05 | shown by graph | shown by both | graph adds to D-05 | D-05 adds to graph |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| BUG-LN-24 | `6424b7429302` | 3 | 0 | 0 | 0 | 0 | 0 | 0 |
+| BUG-LN-25 | `df86b37872b1` | 10 | 4 | 0 | 3 | 3 | 3 | 0 |
+| BUG-LN-27 | `b676d109e225` | 5 | 2 | 0 | 1 | 1 | 1 | 0 |
+| BUG-LN-28 | `750fc1240996` | 5 | 0 | 0 | 0 | 0 | 0 | 0 |
+| all |  | 23 | 6 | 0 | 4 | 4 | 4 | 0 |
+
+The files the scouts missed:
+
+| ticket | missed file | kind | shown by D-05 | shown by graph |
+| --- | --- | --- | --- | --- |
+| BUG-LN-25 | `packages/cli/src/commands/diff-package.ts` | other | no | yes |
+| BUG-LN-25 | `packages/cli/src/commands/gate.ts` | other | no | yes |
+| BUG-LN-25 | `packages/cli/src/commands/round.ts` | other | no | yes |
+| BUG-LN-25 | `packages/core/src/generated/templates.ts` | generated copy | no | no |
+| BUG-LN-27 | `packages/cli/src/load/fs.ts` | other | no | no |
+| BUG-LN-27 | `packages/cli/src/run.ts` | other | no | yes |
 
 ## Limits
 
@@ -229,4 +280,6 @@ Check of the re-score: the round stored `accord scout check` for 29 of these rep
 - A commit that touches a ticket's folder without adding a file there is left out of the true file list, so a follow-up pull request of the ticket that only edits files already in its folder is left out too.
 - Round r3 replies are scored on the sample's base tree with the replay's own changes (the sample's `apply` files and the claim commit's pin of the config's `accord:` line and the ticket's `ruleset:` line, from `scripts/r3-replay.mjs`); the check of the re-score above compares the result with what the round stored.
 - Recall is given in two scopes: `## Files` (D-10, the entries as the check expands them) and the whole reply (the definition round-r2-replica.md published).
-- Not in this report: the code-graph columns (CG-05) and the scored done tickets of this repository.
+- The graph list is the direct importers (depth 1) of each `## Files` entry, as the spike recorded; the tool also traces importers transitively (its default depth is 5), which is not measured here because it is far wider than D-05's list and would show more by size alone.
+- Both lists are computed from the files at the base commit; a file the graph tool did not index (not code, or a language it does not parse) cannot appear in its list.
+- A done ticket is scored only when it holds a saved `scout.md`; the others are counted in one line and cannot be scored by D-10.

@@ -36,7 +36,7 @@ import { newTicket } from './commands/new-ticket.js';
 import { next } from './commands/next.js';
 import { upgradeNotice } from './commands/notice.js';
 import { dashboardCommand } from './commands/dashboard.js';
-import { coverageCheckCommand } from './commands/coverage.js';
+import { coverageAreasCommand, coverageCheckCommand } from './commands/coverage.js';
 import { diffPackage } from './commands/diff-package.js';
 import { reviewRoundsCommand } from './commands/review-rounds.js';
 import { reviewPackage } from './commands/review-package.js';
@@ -420,6 +420,14 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     .option('--area <prefix>', 'check only the files under this folder prefix (ending in /) or this one file; repeat the option for each prefix of the area', (value: string, previous: string[]) => [...previous, value], [] as string[])
     .action((reply: string, o: { package: string; area: string[] }) => {
       setCode(coverageCheckCommand(preflight(opts), reply, opts.cwd, { package: o.package, area: o.area }));
+    });
+
+  coverage
+    .command('areas <prefix...>')
+    .description('for a package over about 1500 changed lines, reviewed one area at a time: print each area (a folder prefix ending in /, or one changed file) with its file count, and exit 1 naming every required file that lies in no area')
+    .requiredOption('--package <file>', 'the package accord diff-package --out wrote, a file directly in .accord-reports/_diff/')
+    .action((prefixes: string[], o: { package: string }) => {
+      setCode(coverageAreasCommand(preflight(opts), opts.cwd, { package: o.package }, prefixes));
     });
 
   const scout = program.command('scout').description('check a scout report');

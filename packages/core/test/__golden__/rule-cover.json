@@ -1706,6 +1706,13 @@
       "cover": "rule",
       "where": "packages/core/skills/review-pr/SKILL.md",
       "text": "Never give this review to an agent that can run a command, write a file or dispatch an agent"
+    },
+    {
+      "file": "packages/core/skills/review-pr/SKILL.md",
+      "rule": "8. **Post.** Post the findings to the pull request only after the owner's explicit yes, written to a file outside the working tree and sent with `gh pr review <n> --comment --body-file \"<file>\"`; never approve and never request changes. The findings posted are those that hold and those marked needs a manual check, labelled so; a dropped finding is never posted. Without a yes, post nothing. A local branch has no pull request: the findings stay in the chat.",
+      "cover": "rule",
+      "where": "packages/core/skills/review-pr/SKILL.md",
+      "text": "Post the findings to the pull request only after the owner's explicit yes, as `./post.md` says"
     }
   ],
   "legacy": [

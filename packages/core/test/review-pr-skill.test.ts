@@ -60,3 +60,68 @@ it('risk:parsing SKILL.md loads lenses.md and the reference renders beside every
   expect(readFileSync(new URL('lenses.md', dir), 'utf8').startsWith('---\nkind: reference\n---')).toBe(true);
   expect(files.filter((f) => /(^|\/)skills\/accord-review-pr\/lenses\.md$/.test(f.path)).map((f) => f.path).sort()).toEqual(['.agents/skills/accord-review-pr/lenses.md', '.claude/skills/accord-review-pr/lenses.md']);
 });
+
+it('risk:security only findings at or above review.post_floor are judged, a manual check stays with the owner and posting waits for a still-current head (D-06, D-08, D-09, D-10)', () => {
+  for (const copy of copies) {
+    const body = flat(withoutMarker(copy.text));
+    const step6 = step(body, '6. **Judge.**', '7. **Findings.**');
+    expect(step6, copy.path).toContain('at or above the floor');
+    expect(step6, copy.path).toContain('`review.post_floor`');
+    expect(step6, copy.path).toContain('`accord config get review.post_floor`');
+    expect(step6, copy.path).toContain('unset means `should`');
+    expect(step6, copy.path).toContain('the `In /accord-review-pr` section of `./judge.md`');
+    expect(step6, copy.path).toContain('No test is run, and each judge is told so');
+    const step8 = body.slice(body.indexOf('8. **Post.**'), body.indexOf('## Rules'));
+    expect(step8, copy.path).toContain("Post the findings to the pull request only after the owner's explicit yes");
+    expect(step8, copy.path).toContain('never approve and never request changes');
+    expect(step8, copy.path).toContain('`./post.md`');
+    expect(step8, copy.path).toContain('`headRefOid`');
+    expect(step8, copy.path).toContain('`gh api`');
+    expect(step8, copy.path).toContain('`commit_id`');
+    expect(body, copy.path).not.toContain('gh pr review');
+    const post = beside(copy.path, 'post.md');
+    expect(post, copy.path).not.toBe('');
+    for (const phrase of [
+      '`accord config get review.post_floor`',
+      '`unset` means `should`',
+      'for this run only',
+      'labelled `not judged`',
+      'never posted unless the owner asks',
+      'judged first',
+      'needs a manual check',
+      'names its number at the yes',
+      'gh pr view <n> --json headRefOid',
+      'the pull request moved to <new>, reviewed at <old>',
+      'a closing round on `<old>..<new>`',
+      'labelled `reviewed at <old>`',
+    ]) expect(post, copy.path + ' post.md: ' + phrase).toContain(phrase);
+    expect(post, copy.path).not.toContain('gh pr review');
+  }
+});
+
+it('risk:regression a review is posted with gh api onto the reviewed head, the marker line first, as a comment only (D-07, D-10, D-11)', () => {
+  for (const copy of copies) {
+    const post = beside(copy.path, 'post.md');
+    for (const phrase of [
+      'gh api -X POST repos/<owner>/<repo>/pulls/<n>/reviews',
+      '-f commit_id=<reviewed head>',
+      '-f event=COMMENT',
+      '-F "body=@<file>"',
+      'its first line the `marker:` line',
+      'a file outside the working tree',
+      'never approve and never request changes',
+      'findings stay in the body',
+      '`file:line`',
+      'the judge\'s evidence',
+      'show it and stop',
+    ]) expect(post, copy.path + ' post.md: ' + phrase).toContain(phrase);
+    // the marker is printed by `accord review-rounds`, never written by hand here
+    expect(post, copy.path).not.toContain('<!-- ');
+    expect(post, copy.path).not.toContain('event=APPROVE');
+    expect(post, copy.path).not.toContain('REQUEST_CHANGES');
+  }
+  const source = readFileSync(new URL('../skills/review-pr/post.md', import.meta.url), 'utf8');
+  expect(source.startsWith('---\nkind: reference\n---')).toBe(true);
+  const skill = readFileSync(new URL('../skills/review-pr/SKILL.md', import.meta.url), 'utf8');
+  expect((parse(skill.split('---\n')[1]) as { loads: string[] }).loads).toContain('review-pr/post.md');
+});

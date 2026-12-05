@@ -2339,7 +2339,7 @@ it('risk:security the foreign review is read-only with the printed lenses at eve
   for (const f of all.filter((s) => /(^|\/)skills\/accord\/(SKILL|route)\.md$/.test(s.path))) expect(f.text, f.path).not.toContain('./review-foreign.md');
   const phrases = [
     'accord diff-package', 'Changed lines:', 'accord-foreign-reviewer', '## Lenses', 'about 1500', '`integration`', '`security`', '## Security triggers', '`accord coverage check',
-    'gh pr review', '--comment',
+    'gh api', 'commit_id', 'headRefOid', '`./post.md`',
     "Post the findings to the pull request only after the owner's explicit yes",
     'This review edits no file, commits nothing, dispatches no executor and runs no fix round',
     'never approve and never request changes',

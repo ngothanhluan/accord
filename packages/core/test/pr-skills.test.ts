@@ -87,8 +87,8 @@ it('risk:security every body file a skill passes to gh is quoted (D-16)', () => 
     seen += flat(text).split('--body-file').length - 1;
     for (const hit of unquoted(text)) bad.push(`source ${path}: ${hit}`);
   }
-  // the five sites the UAT named each hold a quoted body file, so a rename cannot empty the scan
-  for (const path of [...FOLLOW, 'review-pr/SKILL.md']) {
+  // the sites the UAT named each hold a quoted body file, so a rename cannot empty the scan; review-pr no longer posts with `gh pr review --body-file` (10.1.1 plan 11: `gh api` with a quoted `-F "body=@<file>"`)
+  for (const path of FOLLOW) {
     if (!flat(readFileSync(join(skillsDir, path), 'utf8')).includes('--body-file "')) bad.push(`source ${path}: holds no quoted --body-file`);
   }
   expect(seen, 'no source holds a --body-file').toBeGreaterThanOrEqual(5);

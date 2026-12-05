@@ -11,6 +11,11 @@ type Sample = { agent: string; n: number; ticket: string; base: string; main?: s
 type Deps = { readSessions: unknown; mainBench: (repo: string) => { main: string; bench: string }; truthOf: unknown; defaultRef: unknown };
 type Counts = Record<number, { first: number; fix: number }>;
 type RunMod = { rescoreMain: (args: string[], opts: { repo: string; deps: Deps; expected?: Counts; out?: { write: (s: string) => void }; err?: { write: (s: string) => void } }) => Promise<number> };
+type GraphMod = {
+  graphCommand: (file: string) => { exe: string; pre: string[] };
+  graphIndex: (input: { graph: string; dir: string; run?: unknown }) => void;
+  graphFiles: (input: { graph: string; dir: string; seeds: string[]; tracked?: string[]; run?: (exe: string, args: string[], opts: { cwd: string; timeout: number; env: Record<string, string | undefined> }) => string; cache?: Map<string, string[]>; skipped?: string[] }) => string[];
+};
 type Reply = { tag: string; set: string; n: number; model: string; effort: string; k: number; fix: boolean; reply: string };
 type Scored = {
   passWithB: boolean; passWithoutB: boolean; removedByB: number; recall: number; recallReply: number; missed: { path: string; kind: string }[]; missedReply: string[]; listed: number; left: number; listedUncapped: number;
@@ -25,6 +30,8 @@ type PureMod = {
 };
 
 const runMod = async () => (await import(new URL('../../../scripts/rescore-run.mjs', import.meta.url).href)) as RunMod;
+const graphMod = async () => (await import(new URL('../../../scripts/codegraph.mjs', import.meta.url).href)) as GraphMod;
+const STUB = fileURLToPath(new URL('./fixtures/benchmark/graph-stub.mjs', import.meta.url)).replaceAll('\\', '/');
 const pureMod = async () => (await import(new URL('../../../scripts/rescore.mjs', import.meta.url).href)) as PureMod;
 const benchMod = async () => (await import(new URL('../../../scripts/benchmark.mjs', import.meta.url).href)) as { readSessions: unknown; truthOf: unknown; defaultRef: unknown };
 
@@ -432,5 +439,79 @@ it('risk:regression an r3 reply is scored on its replay: the apply files and the
     // the stored checks (1 and 0) agree with the re-score for both replies
     expect(r3).toContain('agrees with it for 2 of them.');
     expect(rescoreFolder(f.bench)).toEqual([]);
+  });
+});
+
+// Phase 9 plan 08 (CG-05, 9-ac-10): the adapter that starts the code-graph tool, tested with a stub that prints the shapes the spike recorded.
+const COMPLEMENT = '/{!(src)/**,!(src),src/!(a.ts)}';
+
+it('risk:parsing the adapter lists the files that import a seed from the stub shape the spike recorded, and refuses output it cannot read (9-ac-10, CG-05)', async () => {
+  await withTemp(async (t) => {
+    const f = await fixture(t);
+    const { graphIndex, graphFiles } = await graphMod();
+    graphIndex({ graph: STUB, dir: f.repo });
+    // the spike's answering command is `affected <seed> -p . -d 1 --json -f <complement glob>`; both importers of src/a.ts come back, sorted, never the seed
+    expect(graphFiles({ graph: STUB, dir: f.repo, seeds: ['src/a.ts'] })).toEqual(['src/b.ts', 'test/a.test.ts']);
+    const calls = readFileSync(join(f.repo, '.codegraph', 'calls.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { seed: string; glob: string });
+    expect(calls).toEqual([{ seed: 'src/a.ts', glob: COMPLEMENT }]);
+    // a list that carries what a real run can: a banner before the JSON, backslash and absolute paths, the seed, an untracked path and a duplicate
+    const raw = (affectedTests: unknown) => () => `scanning...\n${JSON.stringify({ changedFiles: ['src/a.ts'], affectedTests, totalDependentsTraversed: 0 })}\n`;
+    const dir = f.repo;
+    const messy = raw(['src\\b.ts', dir + '/test/a.test.ts', 'src/a.ts', 'src/gone.ts', 'src/b.ts', './src/b.ts']);
+    expect(graphFiles({ graph: STUB, dir: f.repo, seeds: ['src/a.ts'], run: messy })).toEqual(['src/b.ts', 'test/a.test.ts']);
+    // output that does not parse, or has no list, is an error that names the command, never an empty answer
+    expect(() => graphFiles({ graph: STUB, dir: f.repo, seeds: ['src/a.ts'], run: () => 'no json here' })).toThrow(/affected/);
+    expect(() => graphFiles({ graph: STUB, dir: f.repo, seeds: ['src/a.ts'], run: () => '{"changedFiles":[]}' })).toThrow(/affectedTests/);
+    // a command that exits non-zero is an error with its exit code and the first line it printed
+    const failing = () => { throw Object.assign(new Error('Command failed'), { status: 3, stderr: 'index is locked\nsecond line' }); };
+    expect(() => graphFiles({ graph: STUB, dir: f.repo, seeds: ['src/a.ts'], run: failing })).toThrow(/exit 3.*index is locked/);
+  });
+});
+
+it('risk:security only a .js file or a native executable is started, without a shell and with telemetry off, and a seed that is not a plain path is never put in a glob (9-ac-10, CG-05, R14)', async () => {
+  const { graphCommand, graphIndex, graphFiles } = await graphMod();
+  for (const bad of ['x.cmd', 'C:/Users/me/npm/codegraph.CMD', 'y.bat', 'z.ps1']) expect(() => graphCommand(bad)).toThrow(/\.(cmd|bat|ps1)/i);
+  expect(graphCommand('C:/with space/npm-shim.js')).toEqual({ exe: process.execPath, pre: ['C:/with space/npm-shim.js'] });
+  expect(graphCommand('/x/y.mjs')).toEqual({ exe: process.execPath, pre: ['/x/y.mjs'] });
+  expect(graphCommand('C:/tools/codegraph.exe')).toEqual({ exe: 'C:/tools/codegraph.exe', pre: [] });
+  await withTemp(async (t) => {
+    const f = await fixture(t);
+    graphIndex({ graph: STUB, dir: f.repo });
+    // the stub saved the environment it was started with
+    expect(JSON.parse(readFileSync(join(f.repo, '.codegraph', 'env.json'), 'utf8'))).toEqual({ CODEGRAPH_TELEMETRY: '0', DO_NOT_TRACK: '1', CODEGRAPH_NO_DAEMON: '1' });
+    // seeds that could change a glob's meaning, or start like an option, are skipped and reported, and never reach the tool
+    const odd = ['src/a(1).ts', 'src/{x,y}.ts', '-x.ts', 'src/a b.ts', 'src/[a].ts', 'src/*.ts', 'src/a.ts'];
+    const skipped: string[] = [];
+    const tracked = ['src/b.ts', 'test/a.test.ts', ...odd];
+    expect(graphFiles({ graph: STUB, dir: f.repo, seeds: odd, tracked, skipped })).toEqual(['src/b.ts', 'test/a.test.ts']);
+    expect(skipped).toEqual(odd.slice(0, 6));
+    const calls = readFileSync(join(f.repo, '.codegraph', 'calls.jsonl'), 'utf8').trim().split('\n').map((l) => (JSON.parse(l) as { seed: string }).seed);
+    expect(calls).toEqual(['src/a.ts']);
+  });
+});
+
+it('risk:parsing a reply reaches a report row with the files the graph list shows, beside the candidate list, and the worktree with its index is gone (9-ac-10, CG-05)', async () => {
+  await withTemp(async (t) => {
+    const f = await fixture(t);
+    saveRun(f.folder, 's1', 'a1', 'bench r2-scout scout-1-haiku-low-1', SHORT_REPLY);
+    const { rescoreMain } = await runMod();
+    const out = sink();
+    const err = sink();
+    const code = await rescoreMain(['--rescore', f.folder, '--graph', STUB], { repo: f.repo, deps: f.deps, expected: { 1: { first: 1, fix: 0 } }, out, err });
+    expect(err.text()).toBe('');
+    expect(code).toBe(0);
+    const report = reportOf(f.repo);
+    // the reply missed src/b.ts: D-05's list shows it, the graph list shows it, and both together show 1
+    expect(section(report, 'A:')).toMatch(/\| 1 \(T-1\) \| first \| 1 \| 2 \| 1 \| 1 \| 1 \| 1 \|/);
+    expect(section(report, 'A:')).toContain('shown by graph');
+    expect(section(report, 'A:')).not.toContain('graph measurement: not run');
+    expect(report).toContain('weighted cost: 0');
+    expect(rescoreFolder(f.bench)).toEqual([]);
+    expect(worktrees(f.repo)).toHaveLength(1);
+    // a run with no --graph prints the not-run line in the graph columns' place
+    const none = await rescoreMain(['--rescore', f.folder], { repo: f.repo, deps: f.deps, expected: { 1: { first: 1, fix: 0 } }, out: sink(), err: sink() });
+    expect(none).toBe(0);
+    expect(section(reportOf(f.repo), 'A:')).toContain('graph measurement: not run (');
+    expect(section(reportOf(f.repo), 'A:')).not.toContain('shown by graph');
   });
 });

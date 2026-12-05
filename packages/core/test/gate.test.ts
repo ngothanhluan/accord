@@ -529,16 +529,19 @@ const GATE01: Record<string, string[]> = {
   'the ticket exists at all': ['gate.ticket-unknown'],
   'the ticket keeps the ruleset its claim wrote, unedited by hand (ST-LN-96)': ['gate.ruleset-changed', 'gate.ruleset-missing'],
   'every prerequisite done on the default branch': ['gate.depends-unmerged'],
+  'a lane M or P ticket claimed from accord 0.29.0: its approach names layers and ports, what it follows and any new pattern, a warning only (GitHub #465)': ['gate.approach-design-missing'],
 };
+// The Ready rows that are warnings, never an error: the verdict stays pass (Phase 10.1.1 D-16).
+const READY_WARNINGS = ['gate.approach-design-missing'];
 
 describe('GATE-01: every clause is enforced by a rule the Ready path evaluates', () => {
-  it('the gate.* ids the clauses name are exactly READY_RULES, every row at level error', () => {
+  it('the gate.* ids the clauses name are exactly READY_RULES, every row at level error but the named warnings', () => {
     const rows = new Map<string, (typeof READY_RULES)[number]>(READY_RULES.map((r) => [r.id, r]));
     const named = Object.values(GATE01)
       .flat()
       .filter((id) => id.startsWith('gate.'));
     expect([...named].sort()).toEqual([...rows.keys()].sort());
-    for (const id of named) expect(rows.get(id)?.level, id).toBe('error');
+    for (const id of named) expect(rows.get(id)?.level, id).toBe(READY_WARNINGS.includes(id) ? 'warning' : 'error');
   });
 
   it('every lint.* and schema.* id a clause names is a rule that exists', () => {

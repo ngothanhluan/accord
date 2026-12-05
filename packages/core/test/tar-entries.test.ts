@@ -197,4 +197,12 @@ describe('unsafeEntryReason', () => {
       expect(unsafeEntryReason(p, true), p).toBeUndefined();
     }
   });
+
+  it('risk:security CONIN$, CONOUT$, the superscript COM and LPT forms and a space before the dot are Windows device names (review IN-01)', () => {
+    for (const p of ['CONIN$', 'conout$.txt', 'dir/COM¹', 'com².log', 'LPT³', 'con .txt', 'dir/nul  .tar.gz']) {
+      expect(unsafeEntryReason(p, true), p).toBe('is a Windows device name');
+    }
+    for (const p of ['conin$x', 'com⁴.txt']) expect(unsafeEntryReason(p, true), p).toBeUndefined();
+    for (const p of ['CONIN$', 'con .txt']) expect(unsafeEntryReason(p, false), p).toBeUndefined();
+  });
 });

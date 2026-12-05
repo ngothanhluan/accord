@@ -133,6 +133,20 @@ describe('reviewRounds', () => {
     }
   });
 
+  it('risk:security a PENDING or DISMISSED marked review is not counted and is listed in skipped with its state (review WR-03)', () => {
+    const pending = { ...review(formatMarker(1, H2), C2, '', 'mallory'), state: 'PENDING' };
+    const dismissed = { ...review(formatMarker(2, H2), C3, '2026-12-04T10:00:00Z', 'bob'), state: 'DISMISSED' };
+    const r = reviewRounds([r1, pending, dismissed]);
+    expect(r.counted.map((c) => c.login)).toEqual(['alice']);
+    expect(r.next).toBe(2);
+    expect(r.base).toBe(H1);
+    expect(r.skipped).toEqual(['review 2: PENDING', 'review 3: DISMISSED']);
+    // every other state, or none, still counts
+    for (const state of ['COMMENTED', 'APPROVED', 'CHANGES_REQUESTED', undefined]) {
+      expect(reviewRounds([{ ...r1, state }]).next, String(state)).toBe(2);
+    }
+  });
+
   it('risk:parsing a missing login and a missing time are kept readable (D-12)', () => {
     const r = reviewRounds([{ body: formatMarker(1, H1), commit_id: C1, user: null }]);
     expect(r.counted[0]).toMatchObject({ login: '(unknown)', commitId: C1, submittedAt: '', round: 1, head: H1 });

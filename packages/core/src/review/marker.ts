@@ -35,7 +35,7 @@ export interface CountedReview {
   head?: string; // the head the marker names, when it has one
 }
 export interface ReviewRounds {
-  counted: CountedReview[]; // every marked review, in input order
+  counted: CountedReview[]; // every marked review that is not PENDING or DISMISSED, in input order
   next: number; // the count plus one
   last?: CountedReview; // the counted review with the latest submitted_at
   base?: string; // D-12: the closing round's diff base: last.head, else last.commitId
@@ -44,6 +44,15 @@ export interface ReviewRounds {
 
 function asRecord(v: unknown): Record<string, unknown> | undefined {
   return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+}
+
+/**
+ * Review WR-03: the state of a review that is not counted, or undefined when it counts. A `PENDING` review was never submitted (it has no `submitted_at`) and a
+ * `DISMISSED` one was withdrawn; every other state, or none, counts. The one rule for `reviewRounds` and for the CLI's pairing of bodies with counted reviews.
+ */
+export function uncountedState(review: Record<string, unknown>): string | undefined {
+  const state = typeof review.state === 'string' ? review.state.toUpperCase() : undefined;
+  return state === 'PENDING' || state === 'DISMISSED' ? state : undefined;
 }
 
 function timeOf(at: string): number {
@@ -70,6 +79,11 @@ export function reviewRounds(value: unknown): ReviewRounds {
     }
     const marker = parseMarker(review.body);
     if (marker === undefined) return; // an older accord's review or a human's: counts as none (D-10)
+    const state = uncountedState(review);
+    if (state !== undefined) {
+      skipped.push(`review ${n}: ${state}`);
+      return;
+    }
     const commit = review.commit_id;
     if (typeof commit !== 'string' || !COMMIT_ID.test(commit)) {
       skipped.push(`review ${n}: commit_id is missing or not a commit hash`);

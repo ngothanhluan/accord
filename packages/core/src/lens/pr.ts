@@ -157,3 +157,41 @@ export function checkCoverage(reply: string, required: readonly string[]): { sta
   }
   return { started: true, missing: required.filter((p) => !covered.has(p)), skipped };
 }
+
+/** The name as the package prints it: a control character becomes `\uXXXX`, so no name can break a line or open a heading in the package (T-10.1.1-21). */
+const printable = (text: string): string =>
+  [...text].map((ch) => (unprintable(ch) ? `\\u${(ch.codePointAt(0) ?? 0).toString(16).padStart(4, '0')}` : ch)).join('');
+
+/** D-03: the body of `## Coverage`, one `- <path>` per required path, or `(none)`. The host writes the heading. */
+export const coverageSection = (required: readonly string[]): string => (required.length === 0 ? '(none)' : required.map((p) => `- ${printable(p)}`).join('\n'));
+
+/** D-03: the body of `## Exempt from coverage`, one `- <path> — <reason>` per exempt change, or `(none)`. A name with a control character is printed escaped. The host writes the heading. */
+export const exemptSection = (exempt: readonly ExemptFile[]): string => (exempt.length === 0 ? '(none)' : exempt.map((e) => `- ${printable(e.path)} — ${e.reason}`).join('\n'));
+
+/** The list items of the first section headed `heading`, the section ending at the next `## ` line; undefined when no such heading. `(none)` is no item. */
+function itemsOf(lines: readonly string[], heading: string): string[] | undefined {
+  const at = lines.findIndex((l) => l.trimEnd() === heading);
+  if (at === -1) return undefined;
+  const items: string[] = [];
+  for (const line of lines.slice(at + 1)) {
+    if (line.startsWith('## ')) break;
+    if (line.startsWith('- ')) items.push(line.slice(2));
+  }
+  return items;
+}
+
+/**
+ * D-03: the required and exempt lists a package carries, read back from its own `## Coverage` and `## Exempt from coverage` sections. Only the first such heading of the text counts: the CLI writes them
+ * before any repository text, so a later heading a conventions block or a diff could hold forges nothing (T-10.1.1-21). A package with no `## Coverage` heading gives an error string; a missing exempt
+ * section reads as no exempt file.
+ */
+export function readCoverage(packageText: string): { required: string[]; exempt: ExemptFile[] } | string {
+  const lines = normaliseText(packageText).split('\n');
+  const required = itemsOf(lines, '## Coverage');
+  if (required === undefined) return 'the package has no ## Coverage section: make it with accord diff-package';
+  const exempt = (itemsOf(lines, '## Exempt from coverage') ?? []).map((item) => {
+    const at = item.lastIndexOf(' — ');
+    return at === -1 ? { path: item, reason: '' } : { path: item.slice(0, at), reason: item.slice(at + 3) };
+  });
+  return { required, exempt };
+}

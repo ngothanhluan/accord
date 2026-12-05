@@ -53,7 +53,7 @@ interface Build {
   stray?: number[]; // evidence blocks of criteria that are not ticked, written as a failing result that cites nothing
   evidence?: Record<number, string>; // the text an evidence block cites, by criterion; the default cites the criterion's passing test
   extra?: Record<string, string>; // files written in the commit that holds the code, so the slice has a size to measure
-  claim?: string; // the release the ticket was claimed under: a claim commit pinning it follows the branch; absent, no claim commit
+  claim?: string; // the release the ticket was claimed under: a claim commit pinning it follows the branch; absent, a claim commit at 0.28.1 on the default branch
   config?: (base: string) => string; // the accord/config.yml the fixture starts with, from the lane fixture's
 }
 
@@ -65,6 +65,8 @@ function build(b: Build = {}): string {
     gitRun(repo, 'config', 'user.name', 'fixture');
     gitRun(repo, 'config', 'commit.gpgsign', 'false');
     commitMsg(repo, 'base');
+    // Phase 10.1.1 D-18: with no claim named, the claim commit sits on the default branch at 0.28.1, so these tests stay about slices; the smell lens and its record line begin at claims of 0.29.0.
+    if (b.claim === undefined) claimedUnder(repo, '0.28.1');
     gitRun(repo, 'switch', '-q', '-c', 't/T-1');
     if (b.claim !== undefined) claimedUnder(repo, b.claim);
     const files: Files = {};

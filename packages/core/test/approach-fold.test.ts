@@ -67,7 +67,7 @@ it('ac-2 the planner direction pass returns the approach draft and writes no fil
   const to = skill.indexOf('3. **Critique.**');
   expect(from).toBeGreaterThanOrEqual(0);
   expect(to).toBeGreaterThan(from);
-  holds(skill.slice(from, to), ['Dispatch `accord-planner` in its `direction` mode', 'It writes only `accord/tickets/<id>/direction.md`', 'three failure scenarios in total', "Write into `## Approach` only the chosen option's name, what it does, and the impact list"]);
+  holds(skill.slice(from, to), ['Dispatch `accord-planner` in its `direction` mode', 'It writes only `accord/tickets/<id>/direction.md`', 'three failure scenarios in total', "Write into `## Approach` only the chosen option's name, what it does, the impact list and its three labelled lines"]);
   expect(skill).not.toContain('accord-architect');
 });
 

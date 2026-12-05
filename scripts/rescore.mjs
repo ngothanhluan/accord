@@ -309,8 +309,9 @@ export function rescoreReport({ source, truthRef, cap, samples, rows, graph, tic
     const r3Groups = [];
     for (const s of samples.filter((x) => x.set === 'r3' && x.recon.source !== null)) { const g = r3Rows.filter((r) => r.n === s.n); if (g.length) r3Groups.push([labelOf(s), 'reply', g]); }
     if (r3Rows.length) r3Groups.push(['all r3', 'reply', r3Rows]);
-    const graphRow = ([label, kind, g]) => [label, kind, g.length, sum(g, (r) => r.truthCount), sum(g, (r) => r.missed.length), sum(g, (r) => r.shownByA), sum(g, (r) => r.shownByGraph), sum(g, (r) => r.shownByBoth), sum(g, (r) => r.shownByBoth - r.shownByA), sum(g, (r) => r.shownByBoth - r.shownByGraph)];
-    out.push(...table(['sample', 'kind', 'replies', 'truth files', 'missed', 'shown by D-05', 'shown by graph', 'shown by both', 'graph adds to D-05', 'D-05 adds to graph'], [...aGroups, ...r3Groups].map(graphRow)), '');
+    const graphRow = ([label, kind, g]) => [label, kind, g.length, sum(g, (r) => r.truthCount), sum(g, (r) => r.missed.length), sum(g, (r) => r.shownByA), sum(g, (r) => r.shownByGraph), sum(g, (r) => r.shownByBoth), sum(g, (r) => r.shownByBoth - r.shownByA), sum(g, (r) => r.shownByBoth - r.shownByGraph), fmt(mean(g.map((r) => r.listed))), fmt(mean(g.map((r) => r.graphListed)))];
+    out.push(...table(['sample', 'kind', 'replies', 'truth files', 'missed', 'shown by D-05', 'shown by graph', 'shown by both', 'graph adds to D-05', 'D-05 adds to graph', 'D-05 list size (mean)', 'graph list size (mean)'], [...aGroups, ...r3Groups].map(graphRow)), '');
+    out.push(`The two lists are not the same size: D-05's is capped at ${cap} files, the graph's is not capped (every direct importer of every seed), so "graph list size" is the number of files a scout would have to look at.`, '');
     if (graph.notQueried > 0) out.push(`Seeds the graph was not asked about because their path is not plain letters, digits and \`._-/\`: ${graph.notQueried}.`, '');
   }
 
@@ -341,8 +342,8 @@ export function rescoreReport({ source, truthRef, cap, samples, rows, graph, tic
     out.push('## Done tickets in this repository', '');
     out.push(`done tickets on ${tickets.ref}: ${doneCount}; with a saved scout.md: ${withScout}; scored: ${tickets.rows.length}; done with no saved scout.md (not scorable by D-10): ${tickets.withoutScout.length}`, '');
     out.push(`The done tickets are the ones core's own \`isDone\` calls done over \`${tickets.ref}\`'s \`accord/\` files that hold a saved \`accord/tickets/<id>/scout.md\`. Each is scored like a saved reply: the saved \`scout.md\` is the reply, its base is the commit that added it, its truth is core's rule (the files modified or deleted by the ticket's own first-parent commits that the base's parent held), and its D-05 list${withGraph ? ' and graph list are' : ' is'} built in a worktree of that base. A ticket this section cannot score is listed below with its reason, never scored against an empty list.`, '');
-    const head = ['ticket', 'base', 'truth files', 'missed', 'shown by D-05', ...(withGraph ? ['shown by graph', 'shown by both', 'graph adds to D-05', 'D-05 adds to graph'] : [])];
-    const one = (label, g) => [label, label === 'all' ? '' : code(g[0].base.slice(0, 12)), sum(g, (r) => r.truthCount), sum(g, (r) => r.missed.length), sum(g, (r) => r.shownByA), ...(withGraph ? [sum(g, (r) => r.shownByGraph), sum(g, (r) => r.shownByBoth), sum(g, (r) => r.shownByBoth - r.shownByA), sum(g, (r) => r.shownByBoth - r.shownByGraph)] : [])];
+    const head = ['ticket', 'base', 'truth files', 'missed', 'shown by D-05', ...(withGraph ? ['shown by graph', 'shown by both', 'graph adds to D-05', 'D-05 adds to graph', 'D-05 list size (mean)', 'graph list size (mean)'] : [])];
+    const one = (label, g) => [label, label === 'all' ? '' : code(g[0].base.slice(0, 12)), sum(g, (r) => r.truthCount), sum(g, (r) => r.missed.length), sum(g, (r) => r.shownByA), ...(withGraph ? [sum(g, (r) => r.shownByGraph), sum(g, (r) => r.shownByBoth), sum(g, (r) => r.shownByBoth - r.shownByA), sum(g, (r) => r.shownByBoth - r.shownByGraph), fmt(mean(g.map((r) => r.listed))), fmt(mean(g.map((r) => r.graphListed)))] : [])];
     if (tickets.rows.length === 0) out.push('No done ticket was scored.', '');
     else {
       out.push(...table(head, [...tickets.rows.map((r) => one(r.id, [r])), one('all', tickets.rows)]), '');

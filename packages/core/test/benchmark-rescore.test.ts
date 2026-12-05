@@ -418,12 +418,12 @@ it('risk:regression the committed report states weighted cost 0, names ST-LN-30 
   expect(report).not.toContain('graph measurement: not run');
   const cells = (line: string) => line.split('|').slice(1, -1).map((c) => c.trim());
   const rowsOf = (text: string, first: (c: string[]) => boolean) => text.split('\n').filter((l) => l.startsWith('| ')).map(cells).filter(first);
-  const numbered = (c: string[], at: number[]) => at.every((i) => /^\d+$/.test(c[i] ?? ''));
+  const numbered = (c: string[], at: number[]) => at.every((i) => /^\d+(\.\d+)?$/.test(c[i] ?? ''));
   const graphTable = section(report, 'A:').slice(section(report, 'A:').indexOf('### Code graph list'));
   expect(graphTable).toContain('shown by graph');
-  const sampleRows = rowsOf(graphTable, (c) => c.length === 10 && c[0] !== 'sample' && !c[0].startsWith('---'));
+  const sampleRows = rowsOf(graphTable, (c) => c.length === 12 && c[0] !== 'sample' && !c[0].startsWith('---'));
   expect(sampleRows.map((c) => c[0] + '/' + c[1]).filter((k) => /^[1-5] \(/.test(k)).length).toBeGreaterThanOrEqual(7); // samples 1, 2, 4, 5: first replies, and repairs
-  for (const c of sampleRows) expect(numbered(c, [2, 3, 4, 5, 6, 7, 8, 9]), c.join('|')).toBe(true);
+  for (const c of sampleRows) expect(numbered(c, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11]), c.join('|')).toBe(true);
   for (const total of ['all/first', 'all/repair', 'all r3/reply']) expect(sampleRows.some((c) => c[0] + '/' + c[1] === total), total).toBe(true);
   // the per-reply tables of sample 4 and round r3 carry the graph columns too
   expect(section(report, 'Sample 4')).toContain('shown by graph');
@@ -436,10 +436,10 @@ it('risk:regression the committed report states weighted cost 0, names ST-LN-30 
   const [, doneN, withN, scoredN, withoutN] = (line as RegExpExecArray).map(Number);
   expect(doneN).toBe(withN + withoutN);
   expect(scoredN).toBeLessThanOrEqual(withN);
-  const ticketRows = rowsOf(tickets.slice(0, tickets.indexOf('The files the scouts missed') < 0 ? undefined : tickets.indexOf('The files the scouts missed')), (c) => c.length === 9 && c[0] !== 'ticket' && !c[0].startsWith('---'));
+  const ticketRows = rowsOf(tickets.slice(0, tickets.indexOf('The files the scouts missed') < 0 ? undefined : tickets.indexOf('The files the scouts missed')), (c) => c.length === 11 && c[0] !== 'ticket' && !c[0].startsWith('---'));
   expect(ticketRows.filter((c) => c[0] !== 'all')).toHaveLength(scoredN);
   expect(ticketRows.filter((c) => c[0] === 'all')).toHaveLength(scoredN === 0 ? 0 : 1);
-  for (const c of ticketRows) expect(numbered(c, [2, 3, 4, 5, 6, 7, 8]), c.join('|')).toBe(true);
+  for (const c of ticketRows) expect(numbered(c, [2, 3, 4, 5, 6, 7, 8, 9, 10]), c.join('|')).toBe(true);
   if (withN > scoredN) expect(tickets).toContain('Not scored:');
 });
 
@@ -612,8 +612,9 @@ it('risk:calculation the done tickets of the repository are read with core, each
     // T-1, T-3 and T-4 are done; T-1 and T-3 hold a saved scout.md; only T-1 has a truth
     expect(tickets).toContain('done tickets on main: 3; with a saved scout.md: 2; scored: 1; done with no saved scout.md (not scorable by D-10): 1');
     // T-1: base the scout commit, truth src/a.ts and src/b.ts, src/b.ts missed, shown by D-05, by the graph and by both; the total row says the same
-    expect(tickets).toContain(`| T-1 | \`${f.scoutOne.slice(0, 12)}\` | 2 | 1 | 1 | 1 | 1 | 0 | 0 |`);
-    expect(tickets).toContain('| all |  | 2 | 1 | 1 | 1 | 1 | 0 | 0 |');
+    // (the lists were 1 file each: D-05 shows src/b.ts, the stub graph shows src/b.ts)
+    expect(tickets).toContain(`| T-1 | \`${f.scoutOne.slice(0, 12)}\` | 2 | 1 | 1 | 1 | 1 | 0 | 0 | 1 | 1 |`);
+    expect(tickets).toContain('| all |  | 2 | 1 | 1 | 1 | 1 | 0 | 0 | 1 | 1 |');
     expect(tickets).toMatch(/\| T-1 \| `src\/b\.ts` \| other \| yes \| yes \|/);
     // the others are listed with their reasons, never scored against an empty list
     expect(tickets).toContain('- `T-2`: not done on main');

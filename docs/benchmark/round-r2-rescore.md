@@ -150,27 +150,29 @@ The list is built at the sample's base from the reply's own-repository `## Files
 
 A code-graph tool (1.6.7) was run once per base commit, indexing a temporary worktree of it, and asked for the files that directly import or call into each of the reply's own-repository `## Files` entries (one `affected` call per entry, depth 1, recorded in docs/benchmark/round-r2-rescore-graph-spike.md). The list is counted against the same missed files as D-05's capped list: "shown by D-05" is that list, "shown by graph" the graph's, "shown by both" the files either shows. "graph adds to D-05" is shown by both minus shown by D-05, "D-05 adds to graph" is shown by both minus shown by graph. No model ran: the graph list, like D-05's, is a list of files to look at, so every count is an upper bound on what a scout would then confirm.
 
-| sample | kind | replies | truth files | missed | shown by D-05 | shown by graph | shown by both | graph adds to D-05 | D-05 adds to graph |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 (ST-LN-26) | first | 18 | 648 | 601 | 16 | 26 | 26 | 10 | 0 |
-| 1 (ST-LN-26) | repair | 9 | 324 | 324 | 0 | 0 | 0 | 0 | 0 |
-| 2 (ST-LN-31) | first | 18 | 1224 | 1177 | 23 | 19 | 39 | 16 | 20 |
-| 2 (ST-LN-31) | repair | 9 | 612 | 605 | 5 | 2 | 6 | 1 | 4 |
-| 4 (ST-LN-30) | first | 18 | 234 | 181 | 7 | 20 | 20 | 13 | 0 |
-| 4 (ST-LN-30) | repair | 9 | 117 | 101 | 3 | 8 | 8 | 5 | 0 |
-| 5 (ST-LN-8) | first | 18 | 594 | 531 | 76 | 35 | 90 | 14 | 55 |
-| 5 (ST-LN-8) | repair | 9 | 297 | 273 | 30 | 10 | 35 | 5 | 25 |
-| all | first | 72 | 2700 | 2490 | 122 | 100 | 175 | 53 | 75 |
-| all | repair | 36 | 1350 | 1303 | 38 | 20 | 49 | 11 | 29 |
-| r3-1 (ST-LN-21) | reply | 4 | 24 | 0 | 0 | 0 | 0 | 0 | 0 |
-| r3-2 (BUG-LN-27) | reply | 4 | 20 | 0 | 0 | 0 | 0 | 0 | 0 |
-| r3-3 (BUG-LN-3) | reply | 4 | 12 | 0 | 0 | 0 | 0 | 0 | 0 |
-| r3-4 (ST-LN-20) | reply | 3 | 9 | 0 | 0 | 0 | 0 | 0 | 0 |
-| r3-5 (ST-LN-55) | reply | 3 | 57 | 42 | 1 | 1 | 1 | 0 | 0 |
-| r3-6 (ST-LN-17) | reply | 4 | 108 | 71 | 3 | 23 | 23 | 20 | 0 |
-| r3-7 (ST-LN-7) | reply | 4 | 68 | 16 | 0 | 1 | 1 | 1 | 0 |
-| r3-8 (ST-LN-19) | reply | 3 | 42 | 0 | 0 | 0 | 0 | 0 | 0 |
-| all r3 | reply | 29 | 340 | 129 | 4 | 25 | 25 | 21 | 0 |
+| sample | kind | replies | truth files | missed | shown by D-05 | shown by graph | shown by both | graph adds to D-05 | D-05 adds to graph | D-05 list size (mean) | graph list size (mean) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 (ST-LN-26) | first | 18 | 648 | 601 | 16 | 26 | 26 | 10 | 0 | 5.333 | 6.5 |
+| 1 (ST-LN-26) | repair | 9 | 324 | 324 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| 2 (ST-LN-31) | first | 18 | 1224 | 1177 | 23 | 19 | 39 | 16 | 20 | 6.056 | 3.444 |
+| 2 (ST-LN-31) | repair | 9 | 612 | 605 | 5 | 2 | 6 | 1 | 4 | 2.667 | 0.778 |
+| 4 (ST-LN-30) | first | 18 | 234 | 181 | 7 | 20 | 20 | 13 | 0 | 7.833 | 14.722 |
+| 4 (ST-LN-30) | repair | 9 | 117 | 101 | 3 | 8 | 8 | 5 | 0 | 5 | 7.889 |
+| 5 (ST-LN-8) | first | 18 | 594 | 531 | 76 | 35 | 90 | 14 | 55 | 9.833 | 5.056 |
+| 5 (ST-LN-8) | repair | 9 | 297 | 273 | 30 | 10 | 35 | 5 | 25 | 7.667 | 2.889 |
+| all | first | 72 | 2700 | 2490 | 122 | 100 | 175 | 53 | 75 | 7.264 | 7.431 |
+| all | repair | 36 | 1350 | 1303 | 38 | 20 | 49 | 11 | 29 | 3.833 | 2.889 |
+| r3-1 (ST-LN-21) | reply | 4 | 24 | 0 | 0 | 0 | 0 | 0 | 0 | 12 | 1 |
+| r3-2 (BUG-LN-27) | reply | 4 | 20 | 0 | 0 | 0 | 0 | 0 | 0 | 12 | 105.75 |
+| r3-3 (BUG-LN-3) | reply | 4 | 12 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
+| r3-4 (ST-LN-20) | reply | 3 | 9 | 0 | 0 | 0 | 0 | 0 | 0 | 12 | 4 |
+| r3-5 (ST-LN-55) | reply | 3 | 57 | 42 | 1 | 1 | 1 | 0 | 0 | 12 | 13 |
+| r3-6 (ST-LN-17) | reply | 4 | 108 | 71 | 3 | 23 | 23 | 20 | 0 | 12 | 81.25 |
+| r3-7 (ST-LN-7) | reply | 4 | 68 | 16 | 0 | 1 | 1 | 1 | 0 | 12 | 69.25 |
+| r3-8 (ST-LN-19) | reply | 3 | 42 | 0 | 0 | 0 | 0 | 0 | 0 | 12 | 73.333 |
+| all r3 | reply | 29 | 340 | 129 | 4 | 25 | 25 | 21 | 0 | 10.483 | 44.966 |
+
+The two lists are not the same size: D-05's is capped at 12 files, the graph's is not capped (every direct importer of every seed), so "graph list size" is the number of files a scout would have to look at.
 
 ## Sample 4 (ST-LN-30), its saved replies on their own
 
@@ -252,13 +254,13 @@ done tickets on origin/main: 68; with a saved scout.md: 4; scored: 4; done with 
 
 The done tickets are the ones core's own `isDone` calls done over `origin/main`'s `accord/` files that hold a saved `accord/tickets/<id>/scout.md`. Each is scored like a saved reply: the saved `scout.md` is the reply, its base is the commit that added it, its truth is core's rule (the files modified or deleted by the ticket's own first-parent commits that the base's parent held), and its D-05 list and graph list are built in a worktree of that base. A ticket this section cannot score is listed below with its reason, never scored against an empty list.
 
-| ticket | base | truth files | missed | shown by D-05 | shown by graph | shown by both | graph adds to D-05 | D-05 adds to graph |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| BUG-LN-24 | `6424b7429302` | 3 | 0 | 0 | 0 | 0 | 0 | 0 |
-| BUG-LN-25 | `df86b37872b1` | 10 | 4 | 0 | 3 | 3 | 3 | 0 |
-| BUG-LN-27 | `b676d109e225` | 5 | 2 | 0 | 1 | 1 | 1 | 0 |
-| BUG-LN-28 | `750fc1240996` | 5 | 0 | 0 | 0 | 0 | 0 | 0 |
-| all |  | 23 | 6 | 0 | 4 | 4 | 4 | 0 |
+| ticket | base | truth files | missed | shown by D-05 | shown by graph | shown by both | graph adds to D-05 | D-05 adds to graph | D-05 list size (mean) | graph list size (mean) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| BUG-LN-24 | `6424b7429302` | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 | 3 |
+| BUG-LN-25 | `df86b37872b1` | 10 | 4 | 0 | 3 | 3 | 3 | 0 | 12 | 209 |
+| BUG-LN-27 | `b676d109e225` | 5 | 2 | 0 | 1 | 1 | 1 | 0 | 12 | 25 |
+| BUG-LN-28 | `750fc1240996` | 5 | 0 | 0 | 0 | 0 | 0 | 0 | 3 | 13 |
+| all |  | 23 | 6 | 0 | 4 | 4 | 4 | 0 | 7.5 | 62.5 |
 
 The files the scouts missed:
 

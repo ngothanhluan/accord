@@ -56,13 +56,6 @@ it('risk:security the export writes regular files only, lists every link and uns
     // the tree's own root .ignore gives way to the export's, and the package says so
     expect(lines).toContain("- .ignore — replaced by the export's own .ignore");
     expect(readFileSync(at(dir, '.ignore'), 'utf8')).toBe('!*\n');
-    if (process.platform === 'win32') {
-      expect(lines).toContain('- a:b.txt — holds a character Windows forbids');
-      expect(existsSync(at(dir, 'a:b.txt'))).toBe(false);
-    } else {
-      expect(lines).not.toContain('- a:b.txt — holds a character Windows forbids');
-      expect(readFileSync(at(dir, 'a:b.txt'), 'utf8')).toBe('a name Windows cannot hold\n');
-    }
     // written on every host, bytes as given
     expect(LONG_PATH).toHaveLength(150);
     expect(readFileSync(at(dir, LONG_PATH), 'utf8')).toBe('export const long = 1;\n');
@@ -73,6 +66,32 @@ it('risk:security the export writes regular files only, lists every link and uns
     // nothing new outside the report folder, and no tar left behind
     expect(outside(repo)).toEqual(before);
     expect(readdirSync(join(repo, '.accord-reports', '_diff')).filter((n) => n.endsWith('.tar'))).toEqual([]);
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it.runIf(process.platform === 'win32')('risk:security a name Windows cannot hold is left out and listed on Windows (D-05)', async () => {
+  const { repo, base, head } = makeExportRepo();
+  try {
+    const res = await run(['diff-package', base, head, '--out', 'p.md'], repo);
+    expect(res.code).toBe(0);
+    const dir = exportLine(res.out);
+    expect(leftOut(readFileSync(fileLine(res.out), 'utf8'))).toContain('- a:b.txt — holds a character Windows forbids');
+    expect(existsSync(at(dir, 'a:b.txt'))).toBe(false);
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it.skipIf(process.platform === 'win32')('risk:security a name Windows cannot hold is written as given where the host allows it (D-05)', async () => {
+  const { repo, base, head } = makeExportRepo();
+  try {
+    const res = await run(['diff-package', base, head, '--out', 'p.md'], repo);
+    expect(res.code).toBe(0);
+    const dir = exportLine(res.out);
+    expect(leftOut(readFileSync(fileLine(res.out), 'utf8'))).not.toContain('- a:b.txt — holds a character Windows forbids');
+    expect(readFileSync(at(dir, 'a:b.txt'), 'utf8')).toBe('a name Windows cannot hold\n');
   } finally {
     cleanup(repo);
   }
@@ -95,21 +114,32 @@ it('risk:security a .git folder in the head is left out and listed, never writte
   }
 }, 120_000);
 
-it('risk:security a second path that differs only in case is left out where the disk folds case (D-05)', async () => {
+async function twinsRun() {
   const { repo, base, head } = makeExportRepo({ twins: true });
+  const res = await run(['diff-package', base, head, '--out', 'p.md'], repo);
+  expect(res.code).toBe(0);
+  return {
+    repo,
+    dir: exportLine(res.out),
+    twins: leftOut(readFileSync(fileLine(res.out), 'utf8')).filter((l) => l.includes('differs only in case')),
+  };
+}
+
+it.runIf(process.platform === 'win32' || process.platform === 'darwin')('risk:security a second path that differs only in case is left out where the disk folds case (D-05)', async () => {
+  const { repo, dir, twins } = await twinsRun();
   try {
-    const res = await run(['diff-package', base, head, '--out', 'p.md'], repo);
-    expect(res.code).toBe(0);
-    const dir = exportLine(res.out);
-    const lines = leftOut(readFileSync(fileLine(res.out), 'utf8'));
-    const twins = lines.filter((l) => l.includes('differs only in case'));
-    if (process.platform === 'win32' || process.platform === 'darwin') {
-      expect(twins).toEqual(['- twin.txt — differs only in case from a path already written']);
-      expect(readFileSync(at(dir, 'Twin.txt'), 'utf8')).toBe('Twin.txt\n');
-    } else {
-      expect(twins).toEqual([]);
-      expect(readFileSync(at(dir, 'twin.txt'), 'utf8')).toBe('twin.txt\n');
-    }
+    expect(twins).toEqual(['- twin.txt — differs only in case from a path already written']);
+    expect(readFileSync(at(dir, 'Twin.txt'), 'utf8')).toBe('Twin.txt\n');
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it.skipIf(process.platform === 'win32' || process.platform === 'darwin')('risk:security both paths that differ only in case are written where the disk keeps case (D-05)', async () => {
+  const { repo, dir, twins } = await twinsRun();
+  try {
+    expect(twins).toEqual([]);
+    expect(readFileSync(at(dir, 'twin.txt'), 'utf8')).toBe('twin.txt\n');
   } finally {
     cleanup(repo);
   }

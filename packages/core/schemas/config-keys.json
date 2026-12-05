@@ -21,5 +21,8 @@
   { "key": "ui.review", "since": "0.23.0", "default": "none: the ui lens reviews on accord's built-in checklist alone" },
   { "key": "ui.screenshots", "since": "0.23.0", "default": "none: screenshot evidence at verify comes from a browser tool on the verifier or from a person" },
   { "key": "review.judge", "since": "0.24.0", "default": "on: a fresh accord-judge checks each new Must or Should of a lane M review before any fix; off restores the review of before that step, with no verdict asked and no finding dropped on one" },
-  { "key": "tests.baseline", "since": "0.27.0", "default": "flexible: a line of accord/tests-baseline.txt counts at gate done wherever it was written, and accord tests baseline --from-default-branch --yes appends on this branch; strict counts only lines already on the default branch and pushes new lines on a branch of it" }
+  { "key": "tests.baseline", "since": "0.27.0", "default": "flexible: a line of accord/tests-baseline.txt counts at gate done wherever it was written, and accord tests baseline --from-default-branch --yes appends on this branch; strict counts only lines already on the default branch and pushes new lines on a branch of it" },
+  { "key": "tests.architecture", "since": "0.29.0", "default": "unset: no architecture command; a task brief prints none and verify runs none" },
+  { "key": "review.post_floor", "since": "0.29.0", "default": "should: /accord-review-pr judges and, after the owner's yes, posts Must and Should findings; a Nice finding is listed once for the owner, not judged and not posted" },
+  { "key": "repos.<name>.architecture", "since": "0.29.0", "default": "unset: a task of that repository prints no architecture command, and verify runs none there" }
 ]

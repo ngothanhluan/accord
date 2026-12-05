@@ -4,9 +4,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
-import { ACCEPTED_RISK_FROM, AMBIGUOUS_FROM, APPROACH_CAP_FROM, COMMIT_MESSAGE_FROM, CRITIC_ONCE_FROM, DEFERRED_MARK_FROM, DISCUSS_FROM, DISCUSS_RULINGS_FROM, DOES_NOT_HOLD_FROM, FIX_RECORD_FROM, JUDGE_FROM, LAST_PASS_FROM, LENSES_FROM, LENS_MARK_FROM, NO_NICE_FROM, PLAN_CAP_FROM, PLAN_FORMAT_FROM, PLAN_GROUNDS_FROM, PLAN_LARGE_FROM, PLAN_MODEL_FROM, PLAN_WAVES_FROM, PRODUCT_TEXT_FROM, RED_FIRST_FROM, REPOS_FROM, REVIEW_BUDGET_FROM, SECURITY_OFF_FROM, SECURITY_TRIGGER_FROM, SLICES_FROM, SLOP_FROM, TASK_REPORT_FROM, TITLE_RULE_FROM, UI_EVIDENCE_FROM, gatePlan, gateReady, loadSnapshot, nextRound, roundText } from '../src/index.js';
+import { ACCEPTED_RISK_FROM, AMBIGUOUS_FROM, APPROACH_CAP_FROM, COMMIT_MESSAGE_FROM, CRITIC_ONCE_FROM, DEFERRED_MARK_FROM, DESIGN_FIRST_FROM, DISCUSS_FROM, DISCUSS_RULINGS_FROM, DOES_NOT_HOLD_FROM, FIX_RECORD_FROM, JUDGE_FROM, LAST_PASS_FROM, LENSES_FROM, LENS_MARK_FROM, NO_NICE_FROM, PLAN_CAP_FROM, PLAN_FORMAT_FROM, PLAN_GROUNDS_FROM, PLAN_LARGE_FROM, PLAN_MODEL_FROM, PLAN_WAVES_FROM, PRODUCT_TEXT_FROM, RED_FIRST_FROM, REPOS_FROM, REVIEW_BUDGET_FROM, SECURITY_OFF_FROM, SECURITY_TRIGGER_FROM, SLICES_FROM, SLOP_FROM, SMELL_LENS_FROM, TASK_REPORT_FROM, TITLE_RULE_FROM, UI_EVIDENCE_FROM, gatePlan, gateReady, loadSnapshot, nextRound, roundText } from '../src/index.js';
 import type { ClaimPin, RecordPin, RepoSnapshot } from '../src/index.js';
-import { DESIGN_FIRST_FROM } from '../src/round/pin.js';
 import { building, CONFIG } from '../../../test/helpers/lane.js';
 
 const HEAD = 'Round record: 1\n\n';
@@ -293,7 +292,7 @@ const PHASE11_CUT: string[] = Object.values(PHASE11);
 const PHASE10: Record<string, string> = { CRITIC_ONCE_FROM, REVIEW_BUDGET_FROM, DOES_NOT_HOLD_FROM, ACCEPTED_RISK_FROM, AMBIGUOUS_FROM, JUDGE_FROM, DISCUSS_RULINGS_FROM, RED_FIRST_FROM, LAST_PASS_FROM, NO_NICE_FROM, LENS_MARK_FROM };
 const PHASE10_CUT: string[] = Object.values(PHASE10);
 // Phase 10.1.1 D-16 (GitHub #465): the design-first warning of gate ready applies only to a ticket claimed at or after the release that ships it (0.29.0); every Phase 10.1.1 cut-off added later joins this record.
-const PHASE10_1_1: Record<string, string> = { DESIGN_FIRST_FROM };
+const PHASE10_1_1: Record<string, string> = { DESIGN_FIRST_FROM, SMELL_LENS_FROM };
 const PHASE10_1_1_CUT: string[] = Object.values(PHASE10_1_1);
 
 it('risk:regression the 0.6.0 cut-off constants are one release (ST-LN-10 rel-ac-1)', () => {
@@ -501,13 +500,16 @@ it('risk:regression the Phase 10 cut-offs are 0.24.0 and are read only through c
   expect(cutOffOffences("  if (claimPinBefore(snapshot, id, '0.24.0')) return [];", 'packages/core/src/x.ts')).toHaveLength(1);
 });
 
-// Phase 10.1.1 D-16: the cut-off of the design-first warning is the next minor after 0.28.1, read only through claimPinBefore (the scan of the Phase 4 test above covers every name in PHASE_NAMES).
+// Phase 10.1.1 D-16, D-18: the cut-offs of the design-first warning and the smell lens are the next minor after 0.28.1, read only through claimPinBefore (the scan of the Phase 4 test above covers every name in PHASE_NAMES).
 it('risk:regression the Phase 10.1.1 cut-off is 0.29.0 and is read only through claimPinBefore (D-16)', () => {
-  expect(Object.keys(PHASE10_1_1), 'the record holds the design-first constant').toEqual(['DESIGN_FIRST_FROM']);
+  expect(Object.keys(PHASE10_1_1), 'the record holds the design-first and smell constants').toEqual(['DESIGN_FIRST_FROM', 'SMELL_LENS_FROM']);
   expect(DESIGN_FIRST_FROM).toBe('0.29.0');
-  expect(PHASE10_1_1_CUT).toEqual(['0.29.0']);
+  expect(SMELL_LENS_FROM).toBe('0.29.0');
+  expect(PHASE10_1_1_CUT).toEqual(['0.29.0', '0.29.0']);
   expect(cutOffOffences('  if (claimPinBefore(snapshot, id, DESIGN_FIRST_FROM)) return [];', 'packages/core/src/x.ts')).toEqual([]);
   expect(cutOffOffences('  if (pinBefore(DESIGN_FIRST_FROM, pin)) return [];', 'packages/core/src/x.ts')).toHaveLength(1);
+  expect(cutOffOffences('  const smell = !claimPinBefore(snapshot, id, SMELL_LENS_FROM);', 'packages/cli/src/x.ts')).toEqual([]);
+  expect(cutOffOffences('  if (pinBefore(SMELL_LENS_FROM, pin)) return [];', 'packages/cli/src/x.ts')).toHaveLength(1);
   expect(cutOffOffences("  if (claimPinBefore(snapshot, id, '0.29.0')) return [];", 'packages/core/src/x.ts')).toHaveLength(1);
 });
 

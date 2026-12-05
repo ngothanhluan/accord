@@ -12,7 +12,7 @@ export const LENS_DIR = 'accord/lenses/';
 export const isLensFile = (path: string): boolean => path.startsWith(LENS_DIR) && /^[^/]+[.]md$/.test(path.slice(LENS_DIR.length));
 
 /** The lenses accord's own review roles run; a team lens may not take one of these names. */
-export const BUILT_IN_LENS_NAMES = ['intent', 'quality', 'security', 'integration', 'both', 'ui'] as const;
+export const BUILT_IN_LENS_NAMES = ['intent', 'quality', 'security', 'integration', 'both', 'ui', 'smell'] as const;
 
 /** What a finding of the lens does (D-06): `block` stops the round, `ask` puts the finding to the owner, `warn` records it. */
 export type LensMode = 'block' | 'ask' | 'warn';
@@ -159,11 +159,19 @@ const byName = (a: LensFile, b: LensFile): number => (a.name < b.name ? -1 : a.n
 export const UI_LENS: LensFile = { ...parseLens(`${LENS_DIR}lens-ui.md`, templates['lens-ui.md']), name: 'ui' };
 
 /**
- * D-04, Ruling R5: the lenses a package of a ticket in `lane` names: those of `lenses` that match, in name order; none for lane S (it has no dispatched reviewer), lane R or a ticket with no lane. D-08, Ruling R18:
- * with `ui` true the built-in UI_LENS comes first, and a file of `lenses` named `ui` (a lint error) is never run, so no repository text replaces or weakens the checklist.
+ * Phase 10.1.1 D-18 and its ruleset Ruling: the built-in `smell` lens, the wider code-smell checklist of `templates/lens-smell.md` (core data, never a scaffolded repository file), run on every lane M, L or P ticket
+ * claimed at or after SMELL_LENS_FROM (the host decides that through claimPinBefore; this file holds no pin). Read through the same parser as a team lens under the stem `lens-smell`, because the name `smell` is a built-in one
+ * that `parseLens` refuses for a file; the lens is then named `smell`. No `paths`, mode `block`, and no problem: it is shipped text.
  */
-export function lensesFor(lenses: LensFile[], at: { lane: string | undefined; changed: string[]; others: OtherChange[]; ui?: boolean }): LensFile[] {
+export const SMELL_LENS: LensFile = { ...parseLens(`${LENS_DIR}lens-smell.md`, templates['lens-smell.md']), name: 'smell' };
+
+/**
+ * D-04, Ruling R5: the lenses a package of a ticket in `lane` names: those of `lenses` that match, in name order; none for lane S (it has no dispatched reviewer), lane R or a ticket with no lane. D-08, Ruling R18:
+ * with `ui` true the built-in UI_LENS comes first, and D-18: with `smell` true the built-in SMELL_LENS follows it, before the team lenses. A file of `lenses` named `ui` or `smell` (a lint error) is never run, so no
+ * repository text replaces or weakens a built-in checklist.
+ */
+export function lensesFor(lenses: LensFile[], at: { lane: string | undefined; changed: string[]; others: OtherChange[]; ui?: boolean; smell?: boolean }): LensFile[] {
   if (at.lane !== 'M' && at.lane !== 'L' && at.lane !== 'P') return [];
-  const team = lenses.filter((l) => l.name !== UI_LENS.name && isRunnableLens(l) && lensMatches(l, at.changed, at.others)).sort(byName);
-  return at.ui === true ? [UI_LENS, ...team] : team;
+  const team = lenses.filter((l) => l.name !== UI_LENS.name && l.name !== SMELL_LENS.name && isRunnableLens(l) && lensMatches(l, at.changed, at.others)).sort(byName);
+  return [...(at.ui === true ? [UI_LENS] : []), ...(at.smell === true ? [SMELL_LENS] : []), ...team];
 }

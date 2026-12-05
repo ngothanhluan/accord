@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
-import { changedTestLine, epicBlock, interfaceSigns, isSha, lensesFor, matchedHunks, outsideScope, parseLens, productBlocks, redFirstTasks, securityExemptRounds, securitySpec, securityTriggers, slopLine, stageOff, triggerText, UI_LENS, undeclaredFiles, workOf } from '@accord-dev/accord-core';
+import { changedTestLine, claimPinBefore, epicBlock, interfaceSigns, isSha, lensesFor, matchedHunks, outsideScope, parseLens, productBlocks, redFirstTasks, securityExemptRounds, securitySpec, securityTriggers, slopLine, SMELL_LENS, SMELL_LENS_FROM, stageOff, triggerText, UI_LENS, undeclaredFiles, workOf } from '@accord-dev/accord-core';
 import type { LensFile, RepoSnapshot } from '@accord-dev/accord-core';
 import { withClaimPins } from '../load/claim-facts.js';
 import { currentBranch, defaultRefOf, gitTracked, UsageError } from '../load/fs.js';
@@ -258,8 +258,16 @@ const lensLine = (text: string): string => printable(text).replace(/\\/g, '/');
 /**
  * One lens as the package prints it: its `### Lens <name>` heading, its mode and paths and the dispatch to run, then its checklist. The built-in `ui` lens (Phase 11 D-07, D-08) says it is built in and runs on every
  * `ui: true` ticket; with `ui.review` set (`mapped`) it is dispatched to `accord-reviewer-ui`, whose review skill takes the craft judgement while the checklist stays its contract. Roles are named, never the skill.
+ * The built-in `smell` lens (D-18) says it runs on every lane M, L or P ticket and is dispatched to `accord-reviewer`.
  */
 function lensBlock(l: LensFile, mapped: boolean): string {
+  if (l === SMELL_LENS) {
+    // D-18: the smell lens is a built-in lens of every lane M, L or P ticket claimed at or after the smell cut-off; it always goes to the plain reviewer
+    return `### Lens smell (built in)
+on_finding: ${l.mode}; on every lane M, L or P ticket; dispatch accord-reviewer with lens smell and the checklist below
+
+${l.body.trim()}`;
+  }
   if (l === UI_LENS) {
     const run = mapped ? 'dispatch accord-reviewer-ui with lens ui: its review skill judges the craft, and the checklist below stays its contract' : 'dispatch accord-reviewer with lens ui and the checklist below';
     return `### Lens ui (built in)
@@ -274,17 +282,18 @@ ${l.body.trim()}`;
 /**
  * Phase 11 D-04, D-05, Rulings R4 to R8: the `## Team lenses` text of a package, from the lens files of the default branch and the package's own changed paths (this repository's and each other
  * repository's), by git, files and config alone. `later` is a package after a recorded round: it names none. Undefined when the repository holds no lens file at all (the package is then byte for byte
- * what it was before lenses existed, unless the ticket is `ui: true`) and for lane S, which has no dispatched reviewer.
+ * what it was before lenses existed, unless the ticket is `ui: true` or holds the built-in smell lens: `smell`, true for a ticket claimed at or after the smell cut-off) and for lane S, which has no dispatched reviewer.
  */
-function lensSection(ctx: CommandContext, lane: string | undefined, def: string | undefined, changed: string[], others: OtherDiff[], later: boolean, ui: boolean): string | undefined {
+function lensSection(ctx: CommandContext, lane: string | undefined, def: string | undefined, changed: string[], others: OtherDiff[], later: boolean, ui: boolean, smell: boolean): string | undefined {
   if (lane !== 'M' && lane !== 'L' && lane !== 'P') return undefined;
   const read = readLensFiles(ctx.root, def);
   // WR-01: a package that prints fewer lenses than the default branch holds would be the silent loss the rule exists to stop
   if (read.error !== undefined) throw new UsageError(`cannot read the team lenses: ${read.error}`);
   // D-08: a ui: true ticket always has the built-in ui lens, so its package has the section with no lens file at all
-  if (read.lenses.length === 0 && read.branchOnly.length === 0 && !ui) return undefined;
+  // D-18: a ticket claimed at or after the smell cut-off always has the built-in smell lens as well
+  if (read.lenses.length === 0 && read.branchOnly.length === 0 && !ui && !smell) return undefined;
   const mapped = uiReviewMapped(ctx);
-  const picked = later ? [] : lensesFor(read.lenses.map((l) => parseLens(l.path, l.text)), { lane, changed, others: others.map((o) => ({ name: o.name, changed: o.changed })), ui });
+  const picked = later ? [] : lensesFor(read.lenses.map((l) => parseLens(l.path, l.text)), { lane, changed, others: others.map((o) => ({ name: o.name, changed: o.changed })), ui, smell });
   const lines: string[] = [];
   if (later) lines.push(LATER_ROUNDS);
   else if (picked.length === 0) lines.push('(none)');
@@ -340,10 +349,15 @@ function lensRoundPackage(ctx: CommandContext, id: string, name: string, asked: 
   if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) throw new UsageError(`--lens takes a lens name, lower-case letters, digits and dashes: ${printable(name)}`);
   if (!/^[1-9][0-9]*$/.test(asked)) throw new UsageError(`--round takes a round number, 1 or more: ${asked}`);
   const k = Number(asked);
-  const read = lensRoundPackages(ctx.root, ctx.snapshot, id);
+  // D-18: the built-in smell lens follows the claim pin, which lensRoundPackages reads from the snapshot it is given
+  const claimed = withClaimPins(ctx.root, ctx.snapshot, id);
+  const read = lensRoundPackages(ctx.root, claimed, id);
   if ('error' in read) throw new UsageError(`cannot read the rounds of ${id}: ${read.error}`);
   const lens = read.lenses.find((l) => l.name === name);
   if (lens === undefined && name === UI_LENS.name) throw new UsageError(`--lens ui: ${id} is not a ui: true lane M, L or P ticket, so it has no built-in ui lens`);
+  if (lens === undefined && name === SMELL_LENS.name) {
+    throw new UsageError(claimPinBefore(claimed, id, SMELL_LENS_FROM) ? `--lens smell: ${id} was claimed before ${SMELL_LENS_FROM}, so it has no built-in smell lens` : `--lens smell: ${id} is not a lane M, L or P ticket, so it has no built-in smell lens`);
+  }
   if (lens === undefined) {
     throw new UsageError(`--lens ${name}: no lens file accord/lenses/${name}.md at the default branch; the lens files there are: ${read.lenses.map((l) => l.name).join(', ') || '(none)'}`);
   }
@@ -560,7 +574,10 @@ export function reviewPackage(ctx: CommandContext, id: string, options: { base?:
   shown.push('## Security triggers', securitySections(s, diffText, changedFiles, false, { root: ctx.root, head: 'HEAD' }, unread, others.repos).triggers);
   // Phase 11 D-04: a package after a recorded round re-checks fixes and names no lens; round 1 and the final review (--base) name the lenses the package's own diff touches.
   const later = lastHead !== undefined || (old && options.base === undefined);
-  const lenses = lensSection(ctx, ticket.frontmatter?.lane, def, changedFiles, others.repos, later, ticket.frontmatter?.ui === true);
+  // D-18 Ruling: the smell lens follows the claim pin, so a ticket claimed before the smell cut-off gets none (lane S has no dispatched reviewer and reads no claim)
+  const laneOf = ticket.frontmatter?.lane;
+  const smell = (laneOf === 'M' || laneOf === 'L' || laneOf === 'P') && !claimPinBefore(withClaimPins(ctx.root, ctx.snapshot, id), id, SMELL_LENS_FROM);
+  const lenses = lensSection(ctx, laneOf, def, changedFiles, others.repos, later, ticket.frontmatter?.ui === true, smell);
   if (lenses !== undefined) shown.push('## Team lenses', lenses);
   shown.push('## Slop', slopSection(ctx, s, id, def));
   // Phase 10 D-13, D-14: the tests a later commit changed after the red-first task wrote them, and the Rulings that name a file, read from git and the ledger alone

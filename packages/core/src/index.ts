@@ -151,6 +151,9 @@ export type { ScoutFacts, ScoutFailureKind, ScoutLane, ScoutResult } from './sco
 export type { GateResult } from './gate/index.js';
 export { taskVerdict, ticketTaskVerdict } from './gate/task.js';
 export type { OtherReport } from './gate/task.js';
+// Phase 10.1.1 D-05: the pure tar entry reader and its name-safety rules.
+export { tarEntries, unsafeEntryReason } from './tar/entries.js';
+export type { TarEntry, TarEntryType } from './tar/entries.js';
 export { scanJUnit, scanJUnitFailures } from './load/junit.js';
 export type { FailureKind } from './load/junit.js';
 export type { TestStatus } from './load/junit.js';

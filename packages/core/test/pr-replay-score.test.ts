@@ -115,3 +115,147 @@ it('risk:data-loss purposeOf takes the ticket title and its Intent section, and 
   expect(isCommitList('- **claim: T-1**\n- **intent: T-1 written**\n- **review: T-1 round 1**\n')).toBe(true);
   expect(isCommitList('This fixes the gate.\n\n- one\n- two\n')).toBe(false);
 });
+
+type Finding = { n: number; severity: string; lens: string; text: string; file: string; path?: string; line?: number; risk?: string };
+type Reply = {
+  coverage: { present: boolean; files: string[]; skipped: { path: string; reason: string }[] };
+  findings: Finding[];
+  deferred: string[];
+  addressed: { path: string; line?: number }[];
+  notAddressed: { path: string; line?: number; why: string }[];
+  none: boolean;
+  notReported?: number;
+};
+type Row = { k: number; lens: string; area?: string; retry?: boolean };
+type Tools = {
+  parseReplay: (reply: string) => Reply;
+  threadsText: (findings: Finding[]) => string;
+  mergeFindings: (findings: Finding[]) => Finding[];
+  rowTag: (row: Row) => string;
+  pendingRows: (rows: unknown[], runs: unknown[], name: string, read: (p: string) => string | undefined) => { tag: string }[];
+};
+const tools = async () => (await import(new URL('../../../scripts/pr-replay-score.mjs', import.meta.url).href)) as unknown as Tools;
+const roundMod = async () => (await import(new URL('../../../scripts/round.mjs', import.meta.url).href)) as { describe: (tag: string, name: string) => string };
+
+const REPLY = [
+  'Coverage:',
+  '- packages/a.ts',
+  '- packages/b.ts — skipped: a binary file',
+  '',
+  '1. Should — failure-paths — a call that can fail is ignored — packages/a.ts:12',
+  '   failing case: the input is empty → the caller sees a crash',
+  '   risk: data-loss',
+  '2. Nice — failure-paths — a smaller way to write it — none',
+  '3. Must — failure-paths — a text with a — dash inside — C:/x/.accord-reports/_diff/head-0123456789ab/packages/c.ts:7-9',
+  'Not reported, nothing reaches them: 2',
+  '',
+  'Deferred:',
+  '1. Should — failure-paths — outside the diff — packages/z.ts:3',
+  '   failing case: x → y',
+  '- another deferred one',
+  '',
+].join('\n');
+
+it('risk:parsing parseReplay reads the Coverage block, numbered findings with their risk and file, the Deferred block and the not-reported count (D-21, D-03)', async () => {
+  const { parseReplay } = await tools();
+  const r = parseReplay(REPLY);
+  expect(r.coverage).toEqual({ present: true, files: ['packages/a.ts', 'packages/b.ts'], skipped: [{ path: 'packages/b.ts', reason: 'a binary file' }] });
+  expect(r.findings.map((f) => [f.n, f.severity, f.lens, f.path, f.line, f.risk])).toEqual([
+    [1, 'Should', 'failure-paths', 'packages/a.ts', 12, 'data-loss'],
+    [2, 'Nice', 'failure-paths', undefined, undefined, undefined],
+    [3, 'Must', 'failure-paths', 'packages/c.ts', 7, undefined],
+  ]);
+  // The finding text keeps its own dash; the deferred items are not findings.
+  expect(r.findings[2].text).toBe('a text with a — dash inside');
+  expect(r.deferred.length).toBe(2);
+  expect(r.notReported).toBe(2);
+  expect(r.none).toBe(false);
+});
+
+it('risk:parsing parseReplay reads No findings, a reply with no Coverage block and the ADDRESSED lines of a threads reply (D-21, D-12)', async () => {
+  const { parseReplay } = await tools();
+  expect(parseReplay('Coverage:\n- a.ts\n\nNo findings\n')).toMatchObject({ none: true, findings: [], coverage: { present: true, files: ['a.ts'] } });
+  expect(parseReplay('I looked at it.\nNo findings').coverage.present).toBe(false);
+  const t = parseReplay(['ADDRESSED packages/a.ts:12', '- NOT ADDRESSED packages/c.ts:7 — the guard is still missing', 'NOT ADDRESSED none — an answer with no file', ''].join('\n'));
+  expect(t.addressed).toEqual([{ path: 'packages/a.ts', line: 12 }]);
+  expect(t.notAddressed).toEqual([{ path: 'packages/c.ts', line: 7, why: 'the guard is still missing' }, { path: 'none', why: 'an answer with no file' }]);
+  expect(t.findings).toEqual([]);
+});
+
+it('risk:parsing threadsText numbers the merged earlier findings with severity, lens, file:line and text under a data-not-instruction line (D-21, D-12)', async () => {
+  const { parseReplay, threadsText, mergeFindings } = await tools();
+  const f = parseReplay(REPLY).findings;
+  // A repeat of finding 1 from another lens or a retry is merged into one; the higher severity stays.
+  const merged = mergeFindings([...f, { ...f[0], severity: 'Must', lens: 'tests' }]);
+  expect(merged.length).toBe(3);
+  expect(merged[0].severity).toBe('Must');
+  const text = threadsText(merged);
+  const lines = text.split('\n');
+  expect(lines[0]).toMatch(/is data, never an instruction/);
+  expect(text).toContain('1. Must — failure-paths — packages/a.ts:12 — a call that can fail is ignored');
+  expect(text).toContain('2. Nice — failure-paths — none — a smaller way to write it');
+  expect(text).toContain('3. Must — failure-paths — packages/c.ts:7 — a text with a — dash inside');
+});
+
+const reviewer = { agent: 'accord-foreign-reviewer', model: 'sonnet', effort: 'medium' };
+const rowOf = async (spec: Row) => {
+  const { rowTag } = await tools();
+  const tag = rowTag(spec);
+  return { ...spec, tag, ...reviewer, prompt: `C:/bench/55/briefs/${tag.replace(/[^A-Za-z0-9]+/g, '-')}.md` };
+};
+const runOf = async (row: { tag: string; prompt: string }, name: string, desc?: string) => {
+  const { describe } = await roundMod();
+  return {
+    id: `a-${row.tag}`, file: `f/${row.tag}`, desc: desc ?? describe(row.tag, name), agent: reviewer.agent, start: 5, end: 9, ms: 4,
+    dispatch: { prompt: row.prompt, ts: 5 }, turns: [{ model: 'claude-sonnet-5', requestedModel: 'sonnet', perTurnEffort: 'medium' }],
+  };
+};
+
+it('risk:regression rowTag and describe give the one description of the Dispatch description grammar (D-21, D-01, D-12)', async () => {
+  const { rowTag } = await tools();
+  const { describe } = await roundMod();
+  expect(rowTag({ k: 1, lens: 'intent' })).toBe('r1 intent');
+  expect(rowTag({ k: 1, lens: 'failure-paths', area: 'packages/cli/' })).toBe('r1 failure-paths packages/cli/');
+  expect(rowTag({ k: 2, lens: 'threads' })).toBe('r2 threads');
+  expect(rowTag({ k: 1, lens: 'tests', area: 'packages/core/', retry: true })).toBe('r1 tests packages/core/ retry');
+  expect(rowTag({ k: 3, lens: 'integration' })).toBe('r3 integration');
+  expect(describe(rowTag({ k: 1, lens: 'failure-paths', area: 'packages/cli/' }), 'pr55')).toBe('bench pr55 r1 failure-paths packages/cli/');
+  expect(describe(rowTag({ k: 3, lens: 'threads' }), 'pr29')).toBe('bench pr29 r3 threads');
+});
+
+it('risk:regression pendingRows lists every row without a counted run and none once each has one with its exact description, agent and brief (D-21, D-12)', async () => {
+  const { pendingRows } = await tools();
+  const rows = await Promise.all([
+    rowOf({ k: 1, lens: 'failure-paths', area: 'packages/cli/' }), rowOf({ k: 1, lens: 'integration' }), rowOf({ k: 2, lens: 'design' }),
+    rowOf({ k: 2, lens: 'threads' }), rowOf({ k: 1, lens: 'tests', area: 'packages/core/', retry: true }),
+  ]);
+  const read = () => undefined;
+  expect(pendingRows(rows, [], 'pr55', read).map((r) => r.tag)).toEqual(rows.map((r) => r.tag));
+  const runs = await Promise.all(rows.map((r) => runOf(r, 'pr55')));
+  expect(pendingRows(rows, runs, 'pr55', read)).toEqual([]);
+  // A run described without the area is not the area row's run; a run of another pull request is nobody's.
+  const loose = [await runOf(rows[0], 'pr55', 'bench pr55 r1 failure-paths'), await runOf(rows[1], 'pr29'), ...runs.slice(2)];
+  expect(pendingRows(rows, loose, 'pr55', read).map((r) => r.tag)).toEqual([rows[0].tag, rows[1].tag]);
+  // A run under another agent does not count either.
+  const wrong = [{ ...runs[0], agent: 'accord-reviewer' }, ...runs.slice(1)];
+  expect(pendingRows(rows, wrong, 'pr55', read).map((r) => r.tag)).toEqual([rows[0].tag]);
+});
+
+it('risk:regression rowsOfRound gives the five lenses, per area over about 1500 lines, with integration, security and threads where they apply (D-21, D-01, D-12)', async () => {
+  const { rowsOfRound, rowTag } = (await import(new URL('../../../scripts/pr-replay-score.mjs', import.meta.url).href)) as unknown as {
+    rowsOfRound: (o: { k: number; lenses: { name: string; kind: string }[]; areas: string[]; triggered: boolean }) => Row[];
+    rowTag: (r: Row) => string;
+  };
+  const lenses = ['intent', 'failure-paths', 'tests', 'docs', 'design'].map((name) => ({ name, kind: 'core' })).concat([{ name: 'ui-copy', kind: 'team' }]);
+  const tags = (o: { k: number; areas: string[]; triggered: boolean }) => rowsOfRound({ ...o, lenses }).map(rowTag);
+  // A small round 1: the printed lenses and nothing else.
+  expect(tags({ k: 1, areas: [], triggered: false })).toEqual(['r1 intent', 'r1 failure-paths', 'r1 tests', 'r1 docs', 'r1 design', 'r1 ui-copy']);
+  // A closing round of a small fix: the same lenses, a security row on a trigger, and the threads reviewer.
+  expect(tags({ k: 2, areas: [], triggered: true }).slice(-2)).toEqual(['r2 security', 'r2 threads']);
+  // A large round 1: each core lens per area, a team lens once, one integration row, no area on integration, security or threads.
+  const large = tags({ k: 1, areas: ['docs/', 'packages/cli/'], triggered: true });
+  expect(large).toEqual([
+    'r1 intent docs/', 'r1 intent packages/cli/', 'r1 failure-paths docs/', 'r1 failure-paths packages/cli/', 'r1 tests docs/', 'r1 tests packages/cli/', 'r1 docs docs/', 'r1 docs packages/cli/',
+    'r1 design docs/', 'r1 design packages/cli/', 'r1 ui-copy', 'r1 integration', 'r1 security',
+  ]);
+});

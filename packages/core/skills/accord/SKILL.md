@@ -59,3 +59,4 @@ A lane proposal follows `./lane.md` and its scout reply is checked as `./scout.m
 - A ticket without `lane:` follows the 0.1.0 contract. Offer to add `lane: M` and the lane headings; do it only on a yes.
 - In lane M the main session orchestrates and never edits product code.
 - Anything touching intent, a veto, an acceptance criterion, or a public interface stops the run and asks the owner. Every other decision on a ticket is a Ruling in `accord/tickets/<id>/ledger.md` under `## Rulings`. Read `./ask.md` before any question to the owner.
+- At the intent, approach and plan stages a record-only change (a Ruling, a correction) joins the stage's next commit, never one of its own; a commit naming no subject takes `accord subject intent`, `approach_round` or `plan_round` and a tail naming what it records.

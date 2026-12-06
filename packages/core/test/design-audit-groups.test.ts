@@ -1,0 +1,97 @@
+// Phase 12 G3 (12-ac-10, 12-ac-11, D-13, D-14, D-23): the audit skill gives the fix of each new gap and tells a cut scan as partial, the design record states the
+// audit groups, the kind mark and the lint rule, and the release notes name them with the accepted risks. The helpers follow design-trust-text.test.ts (copied, not imported).
+import { readFileSync } from 'node:fs';
+import { expect, it } from 'vitest';
+import { skillTargets } from '../src/index.js';
+import type { AccordConfig } from '../src/index.js';
+
+const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const design = read('../../../docs/design.md');
+const releases = read('../../../docs/releases.md');
+const flat = (text: string): string => text.replace(/\s+/g, ' ');
+/** The phrases a text lacks, so a failing case names each one. */
+const lacks = (text: string, parts: readonly string[]): string[] => parts.filter((p) => !text.includes(p));
+/** The paragraph that opens with the bold name, up to the next blank line; empty when there is none. */
+const paragraph = (name: string): string => {
+  const start = design.indexOf(`**${name}.**`);
+  if (start < 0) return '';
+  const end = design.indexOf('\n\n', start);
+  return design.slice(start, end < 0 ? undefined : end);
+};
+/** The `## Unreleased` section of releases.md, or the section of the release that replaced it; empty when there is none. */
+const unreleased = (): string => {
+  const start = releases.indexOf('\n## Unreleased');
+  if (start < 0) return '';
+  const end = releases.indexOf('\n## ', start + 1);
+  return releases.slice(start, end < 0 ? undefined : end);
+};
+
+const config = (runtime: AccordConfig['runtimes'][number]): AccordConfig => ({ accord: '0.1.0', profile: 'build', tracker: { adapter: 'none' }, design: { tokens: '' }, roles: ['ba', 'dev'], runtimes: [runtime] });
+const DIRS = { claude: '.claude/skills', cursor: '.agents/skills', codex: '.agents/skills', copilot: '.agents/skills' } as const;
+
+it('risk:regression the rendered audit skill gives the fixes of the new gaps, each through /accord queue and only on the owner\'s yes, and stays within its caps (D-13, D-14)', () => {
+  const bad: string[] = [];
+  for (const runtime of ['claude', 'cursor', 'codex', 'copilot'] as const) {
+    const raw = skillTargets(config(runtime)).find((f) => f.path === DIRS[runtime] + '/accord-audit/SKILL.md')?.text ?? '';
+    if (raw === '') bad.push(runtime + ': accord-audit/SKILL.md is not rendered');
+    const text = flat(raw);
+    const at = text.indexOf('6. Give each code-quality and lesson gap its fix');
+    const step = at < 0 ? '' : text.slice(at);
+    for (const p of [
+      '`file-too-long`',
+      '`slop-hot-spot`',
+      '`enforced-by-missing`',
+      '`finding-kind-repeated`',
+      '`/accord queue <idea>`',
+      "only on the owner's yes",
+      '`- <convention> — enforced by: <rule id or path>`',
+      '`slop scan cut at <n> files`',
+      'not of the whole tree',
+    ])
+      if (!step.includes(p)) bad.push(runtime + ' step 6 lacks: ' + p);
+    if (Buffer.byteLength(raw, 'utf8') > 6000) bad.push(runtime + ' is over 6000 bytes');
+    if (raw.split('\n').length > 120) bad.push(runtime + ' is over 120 lines');
+  }
+  expect(bad).toEqual([]);
+});
+
+it('risk:regression the design record states audit groups 4 and 5, the kind mark of the record from 0.30.0 and the lint rule (D-13, D-14)', () => {
+  const body = flat(design);
+  expect(
+    lacks(body, [
+      '`file-too-long`',
+      '`slop-hot-spot`',
+      '`slop scan cut at <n> files`',
+      '`enforced-by-missing`',
+      '`lint.conventions-enforced-by`',
+      '`finding-kind-repeated`',
+      '`finding-kind-other`',
+      'at most the top five',
+      'time box of 10 seconds',
+    ]),
+  ).toEqual([]);
+  const record = flat(paragraph('Record verb'));
+  expect(record, 'docs/design.md has no **Record verb.** paragraph').not.toBe('');
+  expect(lacks(record, ['` — kind: <id>`', 'FINDING_KINDS', '0.30.0', 'FINDING_KIND_FROM', 'no strictness level lowers it'])).toEqual([]);
+});
+
+it('risk:regression the release notes name the kind mark and its cut-off, both audit groups, the lint rule and the accepted risks (D-13, D-14, D-23)', () => {
+  const notes = flat(unreleased());
+  expect(notes, 'docs/releases.md has no ## Unreleased section').not.toBe('');
+  expect(
+    lacks(notes, [
+      '` — kind: <id>`',
+      'From 0.30.0',
+      'a ticket in flight is not blocked',
+      'no strictness level lowers that refusal',
+      'a finding with no kind blocks its ticket until the line is fixed',
+      '`file-too-long`',
+      '`slop-hot-spot`',
+      '`enforced-by-missing`',
+      '`finding-kind-repeated`',
+      '`lint.conventions-enforced-by`',
+      'does not fail `accord lint` or CI until a team raises the rule',
+      '`strictness.levels`',
+    ]),
+  ).toEqual([]);
+});

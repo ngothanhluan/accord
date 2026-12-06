@@ -2,7 +2,7 @@
 // latest accord release, spends no model call, and exits 0 whenever it ran, whatever it found: it is a report, and no gate runs it (D-10, D-12). The notice the dashboard and `accord new ticket` print names it once when the conventions file is empty.
 import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { auditLines, CONVENTIONS_THIN, conventionLines, conventionsEmpty, commitRuleOf, findTemplate, subjectRuleProblems } from '@accord-dev/accord-core';
+import { auditLines, CONVENTIONS_THIN, conventionLines, conventionsEmpty, commitRuleOf, enforcedByLines, findTemplate, subjectRuleProblems, targetPresent } from '@accord-dev/accord-core';
 import type { AuditFact, AuditGap } from '@accord-dev/accord-core';
 import { gitDefaultRef, gitTracked } from '../load/fs.js';
 import { machineFacts } from '../load/audit-facts.js';
@@ -52,6 +52,8 @@ export function conventionsNotice(root: string): string | undefined {
 }
 
 const tools = (found: readonly Found[]): string => found.map((f) => `${f.tool} (${printable(f.file)})`).join(', ');
+/** At most this many `enforced-by-missing` gaps are listed; the fact counts the rest. */
+const ENFORCED_BY_LISTED = 5;
 const FIX_QUEUE = (what: string): string => `queue a draft ticket with /accord queue <idea> to ${what}; the audit never changes code or configuration`;
 
 /** Phase 08.8 D-17 (IN-04): the command-level helpers the two audit loaders use, handed to them here so no loader imports a command. */
@@ -126,6 +128,22 @@ export async function audit(ctx: CommandContext): Promise<number> {
   const code = auditCode(ctx, tracked, { budgetMs: slopScanBudgetMs, rendered: renderedFilesOf(config) });
   for (const f of code.facts) fact(f.name, f.value);
   for (const g of code.gaps) gap(g.id, g.text, g.fix);
+
+  // the checks the conventions lines name: a target that is no tracked path and no rule the linter config turns on
+  const named = text === undefined ? [] : enforcedByLines(text);
+  const paths = new Set(tracked);
+  const rules = new Set(m.rules);
+  const missing = named.filter((n) => !targetPresent(paths, n.target) && !rules.has(n.target));
+  fact(
+    'enforced-by',
+    named.length === 0
+      ? 'no line names a check'
+      : `${named.length} lines of ${CONVENTIONS} name a check; ${missing.length} name no tracked file and no rule the linter config turns on` +
+          (missing.length > ENFORCED_BY_LISTED ? `, ${missing.length - ENFORCED_BY_LISTED} more not listed` : ''),
+  );
+  for (const n of missing.slice(0, ENFORCED_BY_LISTED)) {
+    gap('enforced-by-missing', `${CONVENTIONS} line ${n.line} names "${n.target}" after enforced by:, which is no tracked file and no rule the linter config turns on`, FIX_QUEUE('add the check it names or correct the line'));
+  }
 
   // group 6: the team's own audit script, run only when accord trust allowed exactly this command text; an untrusted one is left to group 2's script-untrusted gap
   const command = config?.audit?.command;

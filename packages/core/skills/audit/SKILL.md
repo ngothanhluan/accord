@@ -22,6 +22,11 @@ loads: [audit/draft.md, shared/ask.md]
    - `branch-orphan` and `claim-unpushed`: show `git log --oneline <default branch>..<branch>` first, so the owner sees what a delete would lose. On a yes run the push the fix names, or delete a local branch with `git update-ref -d refs/heads/<branch> <tip>`, the tip being what `git rev-parse <branch>` just printed, or a remote one with the `git push origin --delete` the fix prints.
    - `deferred-undecided`: the same route on every lane, lane S and R tickets included, whose finish asks nothing about deferred items, so they are decided here. Ask per item. On a yes to queue it, run `/accord queue <idea>`, then show the mark ` → <new id>`, the id being the word of the queue's `title:` line that, lower-cased, is the part of its `branch:` line between `backlog/` and `-<YYYY-MM-DD>`. On a yes to decline, show ` → declined`. Show each as the exact one-line edit of `accord/tickets/<id>/ledger.md`, the item's line and the text appended, for a pull request that changes only that ledger. When the new id is only digits, the mark is ` → #<new id>`, since a bare number after the arrow is prose, never a mark. An old ` → 42` line on a ticket that is already done is listed again: the ledger of a done ticket is not edited, so ask the owner how to record it; only an open ticket has its line rewritten as ` → #42`.
    - `baseline-removable`: offer a draft ticket through `/accord queue <idea>` that deletes the lines the fix names.
+6. Give each code-quality and lesson gap its fix, one gap at a time and only on the owner's yes. Nothing is changed here; every fix is a draft ticket through `/accord queue <idea>`.
+   - `file-too-long` and `slop-hot-spot`: a draft refactor ticket for that file.
+   - `enforced-by-missing`: a draft ticket that adds the check the conventions line names, or corrects the line.
+   - `finding-kind-repeated`: a draft ticket that adds a line to `accord/product/conventions.md` written `- <convention> — enforced by: <rule id or path>`, together with the check that enforces it.
+   - When a `slop-scan` fact says `slop scan cut at <n> files`, say the long files and hot spots are those of the files read before the cut, not of the whole tree.
 
 ## Rules
 

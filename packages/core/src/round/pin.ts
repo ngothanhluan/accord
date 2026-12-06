@@ -116,7 +116,7 @@ export const SECURITY_TRIGGER_FROM = '0.7.0';
 /**
  * ST-LN-22 D-08b and CONTEXT Ruling "Release": the release from which a ticket's title must keep the title rule (tickets/title.ts), refused by `accord gate ready`
  * (gate.ticket-title, read through claimPinBefore: a ticket claimed under a pin below it is not judged) and by `accord lint` (lint.ticket-title, read through rulesetFrom: only a ticket whose own
- * `ruleset` is not below it is judged). It is the next minor after the newest released heading of docs/releases.md (0.7.1 when it was set); the release that ships Phase 7 sets it to its own
+ * `ruleset` is not below it is judged). It is the next minor after the newest released heading of CHANGELOG.md (0.7.1 when it was set); the release that ships these rules sets it to its own
  * version if another release came first, and PHASE7 in migration-pin.test.ts follows.
  */
 export const TITLE_RULE_FROM = '0.8.0';
@@ -131,7 +131,7 @@ export const PLAN_LARGE_FROM = '0.8.0';
 /**
  * Phase 8.1 D-06, D-07 and CONTEXT Ruling "Release": the release from which `accord task-done` and `accord gate done` (gate.commit-message) refuse a ticket-branch commit that breaks
  * `commits.message`. Read only through claimPinBefore: a ticket claimed under a pin below it is not judged, so no branch that exists when the rule ships is refused. It is the next minor after
- * the newest released heading of docs/releases.md (at planning); the release that ships Phase 8.1 sets it to its own version if another release came first, and PHASE8_1 in
+ * the newest released heading of CHANGELOG.md (at planning); the release that ships these rules sets it to its own version if another release came first, and PHASE8_1 in
  * migration-pin.test.ts follows. `lint.commit-rule` reads config, not a ticket, and takes no cut-off.
  */
 export const COMMIT_MESSAGE_FROM = '0.9.0';
@@ -139,7 +139,7 @@ export const COMMIT_MESSAGE_FROM = '0.9.0';
 /**
  * Phase 8.1 D-17 and CONTEXT Ruling "Release": the release from which `accord gate done` refuses a slop hit of the ticket's cumulative diff that is neither fixed nor justified by a
  * `slop:<kind> <path>:<line> — <reason>` line in the last review round (gate.slop-unresolved). Read only through claimPinBefore, in the loader that reads the slop facts: a ticket claimed under a
- * pin below it is not judged and starts no slop read. It is the next minor after the newest released heading of docs/releases.md (at planning); the release that ships Phase 8.1 sets it to
+ * pin below it is not judged and starts no slop read. It is the next minor after the newest released heading of CHANGELOG.md (at planning); the release that ships these rules sets it to
  * its own version if another release came first, and PHASE8_1 in migration-pin.test.ts follows.
  */
 export const SLOP_FROM = '0.9.0';
@@ -147,7 +147,7 @@ export const SLOP_FROM = '0.9.0';
 /**
  * Phase 8.2 D-04, D-10 and CONTEXT Ruling "Cut-off value": the release from which a verify writes the owner's answer on each deferred item's ledger line (`→ <id>` or `→ declined`). `accord audit`
  * judges only a done ticket claimed at or after it, on every lane, so no ticket finished before the marks existed is listed for ever; it is read only through claimPinBefore, in the loader that
- * reads the deferred items. It is the next minor after the newest released heading of docs/releases.md (at planning); the release that ships Phase 8.2 sets it to its own version if another
+ * reads the deferred items. It is the next minor after the newest released heading of CHANGELOG.md (at planning); the release that ships these rules sets it to its own version if another
  * release came first, and PHASE8_2 in migration-pin.test.ts follows.
  */
 export const DEFERRED_MARK_FROM = '0.10.0';
@@ -156,7 +156,7 @@ export const DEFERRED_MARK_FROM = '0.10.0';
  * Phase 8.5 D-19, D-22 and R-8: the release from which `accord brief` gives a ticket's task brief the shared layout (the ruleset first, the conventions under `## Conventions`, the lines the CLI
  * writes last) and from which `accord round` refuses a fix with no executor fix report behind its `checked:` mark. A ticket claimed under a pin below it keeps today's brief byte for byte,
  * with the line checks applied to its raw conventions append, and is never refused for a report; `accord brief --fix` has one layout for any claim pin (D-31). Read only through claimPinBefore.
- * It is the next minor after the newest released heading of docs/releases.md at planning, 0.12.2; the release that ships Phase 8.5 sets it to its own version if another release came
+ * It is the next minor after the newest released heading of CHANGELOG.md at planning, 0.12.2; the release that ships these rules sets it to its own version if another release came
  * first, and PHASE8_5 in migration-pin.test.ts follows.
  */
 export const PRODUCT_TEXT_FROM = '0.13.0';
@@ -164,14 +164,14 @@ export const PRODUCT_TEXT_FROM = '0.13.0';
 /**
  * Phase 08.8 D-03 and its cut-off Ruling: the release from which `accord gate done` asks for the security review of a lane M, L or P ticket whose review stage is off, recorded as `Security: lens security ran at <sha>`
  * under `## Security` in the ticket's ledger (gate.security-unreviewed). A ticket claimed under a pin below it answers as before and starts no security read. Read only through claimPinBefore. It is the next minor
- * after the newest released heading of docs/releases.md at planning, 0.15.0; the release that ships Phase 08.8 sets it to its own version if another release came first, and PHASE8_8 in migration-pin.test.ts follows.
+ * after the newest released heading of CHANGELOG.md at planning, 0.15.0; the release that ships these rules sets it to its own version if another release came first, and PHASE8_8 in migration-pin.test.ts follows.
  */
 export const SECURITY_OFF_FROM = '0.16.0';
 
 /**
  * Phase 15 D-09, D-03, D-06: the release from which `accord gate plan` reads the `## Slice <n>` sections of plan.md: the errors gate.slice-tasks, gate.slice-ac-missing, gate.slice-ac-uncovered and
  * gate.slice-order, and the warnings gate.slice-many and gate.slice-large. Read only through claimPinBefore: a ticket claimed under a pin below it is judged by none of them, so no plan that exists when
- * the rules ship gets a finding. It is the next minor after the newest released heading of docs/releases.md at planning, 0.20.3; the release that ships Phase 15 sets it to its own version if another
+ * the rules ship gets a finding. It is the next minor after the newest released heading of CHANGELOG.md at planning, 0.20.3; the release that ships these rules sets it to its own version if another
  * release came first, and migration-pin.test.ts follows.
  */
 export const SLICES_FROM = '0.21.0';
@@ -180,14 +180,14 @@ export const SLICES_FROM = '0.21.0';
  * Phase 08.9.3 D-05, D-06, D-08, D-09, D-14: the release from which `accord gate plan` reads the other repositories a plan names (`<name>:<path>` in `files:`, `repo:` on a slice, `baseline_<name>:` in the frontmatter): the errors
  * gate.repo-unknown, gate.repo-tests-missing, gate.repo-baseline-missing, gate.repo-baseline-unknown, gate.task-repo-mixed, gate.slice-repo-mixed and gate.repo-slices, and the check of a `<name>:<path>` against that repository's baseline
  * by gate.task-file-unknown and gate.task-model-unknown. Read only through claimPinBefore: a ticket claimed under a pin below it is judged by none of them, and its `<name>:<path>` tokens are checked as the plain paths they were. It is the next
- * minor after the newest released heading of docs/releases.md at planning, 0.21.1; the release that ships Phase 08.9.3 sets it to its own version if another release came first, and migration-pin.test.ts follows.
+ * minor after the newest released heading of CHANGELOG.md at planning, 0.21.1; the release that ships these rules sets it to its own version if another release came first, and migration-pin.test.ts follows.
  */
 export const REPOS_FROM = '0.22.0';
 
 /**
  * Phase 11 D-05 and its cut-off Ruling: the release from which a version 2 review round whose package printed a team lens (`accord/lenses/<name>.md`) needs `Lens: <name> ran`, refused by `accord round` and,
  * from plan 11-07, by `accord gate done` (gate.lens-unreviewed, lane M, L and P). A ticket claimed under a pin below it answers as before and starts no lens-fact git read. Read only through claimPinBefore. It is
- * the next minor after the newest released heading of docs/releases.md at planning, 0.22.0; the release plan checks it equals the shipped version, and migration-pin.test.ts follows.
+ * the next minor after the newest released heading of CHANGELOG.md at planning, 0.22.0; the release plan checks it equals the shipped version, and migration-pin.test.ts follows.
  */
 export const LENSES_FROM = '0.23.0';
 
@@ -201,7 +201,7 @@ export const UI_EVIDENCE_FROM = '0.23.0';
 /**
  * Phase 10 D-01 and 10-ac-3: the release from which the approach critic and the plan checker run one round (`accord round --approach` and `--plan` refuse an ordinary round 2), with one scoped re-check round
  * for a finding marked `risk: data-loss` or `risk: security`, and more rounds only from a team's `strictness.rounds.<kind>`. A ticket claimed under a pin below it keeps the two approach rounds
- * (APPROACH_CAP) and the three plan rounds (PLAN_CAP) it was claimed under (10-ac-11). Read only through claimPinBefore. It is the next minor after the newest released heading of docs/releases.md at planning,
+ * (APPROACH_CAP) and the three plan rounds (PLAN_CAP) it was claimed under (a ticket keeps the rule it was claimed under). Read only through claimPinBefore. It is the next minor after the newest released heading of CHANGELOG.md at planning,
  * 0.23.2; the release plan checks it equals the shipped version, and PHASE10 in migration-pin.test.ts follows.
  */
 export const CRITIC_ONCE_FROM = '0.24.0';
@@ -210,7 +210,7 @@ export const CRITIC_ONCE_FROM = '0.24.0';
  * Phase 10 D-06 (as amended per slice 2026-11-28), D-15 and 10-ac-4, 10-ac-30, 10-ac-31: the release from which the review loop of a lane M ticket has a budget of three rounds per slice with a
  * count-fall stop (`accord round` prints `stop: report to owner` before a fourth round and after a round whose Must + Should count did not fall), the final review gets one fix and one re-check outside
  * that budget, and a budget stop names the round-1 findings still open as a possible intent problem. A ticket claimed under a pin below it keeps the five rounds and the stop from round 3 it was claimed
- * under (LEGACY_CAP, 10-ac-11); lanes S and R keep their caps whatever the pin. Read only through claimPinBefore. It is the next minor after the newest released heading of docs/releases.md at planning,
+ * under (LEGACY_CAP; a ticket keeps the rule it was claimed under); lanes S and R keep their caps whatever the pin. Read only through claimPinBefore. It is the next minor after the newest released heading of CHANGELOG.md at planning,
  * 0.23.2; the release plan checks it equals the shipped version, and PHASE10 in migration-pin.test.ts follows.
  */
 export const REVIEW_BUDGET_FROM = '0.24.0';
@@ -218,7 +218,7 @@ export const REVIEW_BUDGET_FROM = '0.24.0';
 /**
  * Phase 10 D-14 and 10-ac-21: the release from which the planner may answer a critic finding of the approach or plan record `does not hold: <path>:<line>`: `accord round --approach` and `--plan` count it closed when that place exists in
  * the working tree, and refuse it when the place does not exist; a finding marked `risk: data-loss` or `risk: security` answered so goes to the owner. A ticket claimed under a pin below it reads the segment as an open finding
- * (10-ac-11). Read only through claimPinBefore. It is the next minor after the newest released heading of docs/releases.md at planning, 0.23.2; the release plan checks it equals the shipped version, and PHASE10 in
+ * (a ticket keeps the rule it was claimed under). Read only through claimPinBefore. It is the next minor after the newest released heading of CHANGELOG.md at planning, 0.23.2; the release plan checks it equals the shipped version, and PHASE10 in
  * migration-pin.test.ts follows.
  */
 export const DOES_NOT_HOLD_FROM = '0.24.0';
@@ -226,13 +226,13 @@ export const DOES_NOT_HOLD_FROM = '0.24.0';
 /**
  * Phase 10 D-15 and 10-ac-29: the release from which a finding answered `accepted risk: <why>` (approach and plan by the planner, review by the session) is closed when the ledger holds `Ruling: accepted risk — <record> <r>.<n>[ cycle <k>]: <why> — <failing case>`,
  * is listed on an `accepted:` line of `accord round` for the verify report, and is refused for a finding marked data-loss or security. A ticket claimed under a pin below it reads the answer as an open finding at approach and plan and as a line accord cannot read in a review record
- * (10-ac-11). Read only through claimPinBefore. It is the next minor after the newest released heading of docs/releases.md at planning, 0.23.2; the release plan checks it equals the shipped version, and PHASE10 in migration-pin.test.ts follows.
+ * (a ticket keeps the rule it was claimed under). Read only through claimPinBefore. It is the next minor after the newest released heading of CHANGELOG.md at planning, 0.23.2; the release plan checks it equals the shipped version, and PHASE10 in migration-pin.test.ts follows.
  */
 export const ACCEPTED_RISK_FROM = '0.24.0';
 
 /**
  * Phase 10 D-15 (a) and 10-ac-31: the release from which a review finding answered `ambiguous ac-<n>: built "<reading>"` opens no fix round, is not counted open and becomes a `warn:` line for the verify report, and is refused for a risk finding and where a Decision settles the reading.
- * A ticket claimed under a pin below it reads the answer as a line accord cannot read (10-ac-11). Read only through claimPinBefore. It is the next minor after the newest released heading of docs/releases.md at planning, 0.23.2; the release plan checks it equals the shipped
+ * A ticket claimed under a pin below it reads the answer as a line accord cannot read (a ticket keeps the rule it was claimed under). Read only through claimPinBefore. It is the next minor after the newest released heading of CHANGELOG.md at planning, 0.23.2; the release plan checks it equals the shipped
  * version, and PHASE10 in migration-pin.test.ts follows.
  */
 export const AMBIGUOUS_FROM = '0.24.0';
@@ -241,14 +241,14 @@ export const AMBIGUOUS_FROM = '0.24.0';
  * Phase 10 D-11 and 10-ac-15: the release from which the review stage of a lane M ticket has a judge before any fix: a fresh `accord-judge` checks each new Must or Should of a round, `accord round`, `accord brief --fix` and `accord gate done` refuse
  * while one has no verdict (` — judge: holds`, ` — judge: unclear` or the state `dropped by judge: <path>:<line> "<evidence>"`), a dropped finding whose place exists is not counted open and gets no executor, and one marked `risk: data-loss`
  * or `risk: security` stays blocking until the owner's words are on its line. A ticket claimed under a pin below it needs no verdict and reads no dropped state (10-ac-11). Read only through claimPinBefore. It is the next minor after the
- * newest released heading of docs/releases.md at planning, 0.23.2; the release plan checks it equals the shipped version, and PHASE10 in migration-pin.test.ts follows. The switch that turns the step off and the judge's model key are plan 10-05's.
+ * newest released heading of CHANGELOG.md at planning, 0.23.2; the release plan checks it equals the shipped version, and PHASE10 in migration-pin.test.ts follows. The switch that turns the step off and the judge's model key are config keys of their own (`review.judge`, `models.judge`), not set by this cut-off.
  */
 export const JUDGE_FROM = '0.24.0';
 
 /**
  * Phase 10 D-12 (as amended 2026-11-28), 10-ac-18 and 10-ac-19, superseding Phase 3 D-05 (a gray area names a `D-nn` and no discuss.md may list none) for tickets claimed at or after it: the release from which `accord gate ready` takes a gray area that ends
  * ` — Ruling: <default> — <cost if wrong>` in place of a `D-nn`, refuses a Ruling with an empty default or no cost on its line, and no longer refuses a discuss.md that lists no gray area (a missing discuss.md is still refused). A ticket claimed under a pin below it
- * keeps the `gate.discuss-unmapped` and `gate.discuss-missing` answers it was claimed under (10-ac-11). Read only through claimPinBefore. It is the next minor after the newest released heading of docs/releases.md at planning, 0.23.2; the release plan checks it equals
+ * keeps the `gate.discuss-unmapped` and `gate.discuss-missing` answers it was claimed under (a ticket keeps the rule it was claimed under). Read only through claimPinBefore. It is the next minor after the newest released heading of CHANGELOG.md at planning, 0.23.2; the release plan checks it equals
  * the shipped version, and PHASE10 in migration-pin.test.ts follows.
  */
 export const DISCUSS_RULINGS_FROM = '0.24.0';
@@ -256,14 +256,14 @@ export const DISCUSS_RULINGS_FROM = '0.24.0';
 /**
  * Phase 10 D-13 (shrinking D-02), 10-ac-5r, 10-ac-6r and 10-ac-7r: the release from which `accord gate plan` refuses a lane M plan whose first task (of each slice, on a sliced plan) does not cover every criterion with a test id mapped `(@ac-n)` or a
  * `manual: @ac-<n> — <reason>` line (`gate.plan-red-first`). A ticket claimed under a pin below it gets no such finding and a `manual:` line covers nothing (10-ac-11). Read only through claimPinBefore. It is the next minor after the newest released heading of
- * docs/releases.md at planning, 0.23.2; the release plan checks it equals the shipped version, and PHASE10 in migration-pin.test.ts follows.
+ * CHANGELOG.md at planning, 0.23.2; the release plan checks it equals the shipped version, and PHASE10 in migration-pin.test.ts follows.
  */
 export const RED_FIRST_FROM = '0.24.0';
 
 /**
  * Phase 10 D-14 and 10-ac-24: the release from which `accord task-done <id> <n>` takes the test report of the executor's own run as fresh when it was written after the author time of the task's last commit in its work root (the
  * commits a merge or the ledger adds later no longer make it stale), and reads that report in the task's worktree while one exists, so the session runs no test again; a report older than that commit is refused, naming the report and the commit.
- * A ticket claimed under a pin below it keeps the rule of 0.23.1: the report newer than HEAD's commit (10-ac-11). Read only through claimPinBefore. It is the next minor after the newest released heading of docs/releases.md at planning,
+ * A ticket claimed under a pin below it keeps the rule of 0.23.1: the report newer than HEAD's commit (a ticket keeps the rule it was claimed under). Read only through claimPinBefore. It is the next minor after the newest released heading of CHANGELOG.md at planning,
  * 0.23.2; the release plan checks it equals the shipped version, and PHASE10 in migration-pin.test.ts follows.
  */
 export const LAST_PASS_FROM = '0.24.0';
@@ -271,7 +271,7 @@ export const LAST_PASS_FROM = '0.24.0';
 /**
  * Phase 10 D-14 and 10-ac-20: the release from which a critic or reviewer Nice finding is no longer written to a record: `accord record round` leaves a Nice out of a reply, and a reply that holds only Nice findings writes `No findings`.
  * A ticket claimed under a pin below it keeps the Nice findings its rules wrote (a Nice that carries a risk mark is written whatever the pin, as it is never dropped), and `accord round` still reads a Nice line of any record without counting it
- * (10-ac-11). Read only through claimPinBefore. It is the next minor after the newest released heading of docs/releases.md at planning, 0.23.2; the release plan checks it equals the shipped version, and PHASE10 in
+ * (a ticket keeps the rule it was claimed under). Read only through claimPinBefore. It is the next minor after the newest released heading of CHANGELOG.md at planning, 0.23.2; the release plan checks it equals the shipped version, and PHASE10 in
  * migration-pin.test.ts follows.
  */
 export const NO_NICE_FROM = '0.24.0';
@@ -280,28 +280,28 @@ export const NO_NICE_FROM = '0.24.0';
  * Backlog 999.60 and 10-ac-11: the release from which each review finding records the lens it came from: `accord record round ... --lens <name>` writes ` — lens: <name>` on each finding of the reply, a built-in lens (intent, quality,
  * security, integration, both, ui) included, and `accord round` and `accord gate done` accept a built-in lens mark with no `on_finding` mode (the finding blocks as any built-in finding does). A team lens mark keeps its Phase 11 rule.
  * A ticket claimed under a pin below it keeps the rule of 0.23.1: a built-in lens finding carries no mark, and the mark is refused (round/lens.ts). Read only through claimPinBefore. It is the next minor after the newest released
- * heading of docs/releases.md at planning, 0.23.2; the release plan checks it equals the shipped version, and PHASE10 in migration-pin.test.ts follows.
+ * heading of CHANGELOG.md at planning, 0.23.2; the release plan checks it equals the shipped version, and PHASE10 in migration-pin.test.ts follows.
  */
 export const LENS_MARK_FROM = '0.24.0';
 
 /**
  * GitHub #465, Phase 10.1.1 D-15 and D-16: the release from which `accord gate ready` warns (`gate.approach-design-missing`) when the `## Approach` of a lane M or P ticket lacks the three labelled lines
  * `- Layers and ports:`, `- Follows:` and `- New pattern:`. A ticket claimed under a pin below it gets no new warning. Read only through claimPinBefore. It is the next minor after 0.28.1, the newest released
- * heading of docs/releases.md at planning; the release plan checks it equals the shipped version, and PHASE10_1_1 in migration-pin.test.ts follows.
+ * heading of CHANGELOG.md at planning; the release plan checks it equals the shipped version, and PHASE10_1_1 in migration-pin.test.ts follows.
  */
 export const DESIGN_FIRST_FROM = '0.29.0';
 
 /**
  * Phase 10.1.1 D-18 and its ruleset Ruling: the release from which the review package of a lane M, L or P ticket names the built-in `smell` lens in round 1 and the final review, and `accord round` and `accord gate done` refuse
  * such a round that records no `Lens: smell ran`. A ticket claimed under a pin below it keeps the lenses it was claimed under: no smell lens and no new refusal. Read only through claimPinBefore. It is the next minor after 0.28.1, the
- * newest released heading of docs/releases.md at planning; the release plan checks it equals the shipped version, and PHASE10_1_1 in migration-pin.test.ts follows.
+ * newest released heading of CHANGELOG.md at planning; the release plan checks it equals the shipped version, and PHASE10_1_1 in migration-pin.test.ts follows.
  */
 export const SMELL_LENS_FROM = '0.29.0';
 
 /**
  * The release from which each Must and Should of a review record carries a ` — kind: <id>` mark with an id of the fixed list (round/kinds.ts): `accord record round` and `accord gate done` refuse a missing or unlisted
  * kind. A ticket claimed under a pin below it is not held to a kind, and the reader still reads the mark on any version 2 review finding. Read only through claimPinBefore. It is the next minor after 0.29.1, the newest
- * released heading of docs/releases.md at planning; the release pull request checks it equals the shipped version.
+ * released heading of CHANGELOG.md at planning; the release pull request checks it equals the shipped version.
  */
 export const FINDING_KIND_FROM = '0.30.0';
 

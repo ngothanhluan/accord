@@ -257,7 +257,7 @@ function gitClaims(
     // for-each-ref globs with WM_PATHNAME, so `*` stays within one segment.
     // shortcut: a remote whose name contains `/` is not matched; widen the pattern if one ever must be.
     // WR-06: a {type} template matches every conventional branch on every remote, so the listing can pass Node's 1 MiB default; 64 MiB, as conventions.md asks of git reads
-    out = execFileSync('git', ['for-each-ref', '--format=%(refname)%00%(authoremail)%00%(committerdate:unix)%00%(objectname)', ...patterns], {
+    out = execFileSync('git', ['for-each-ref', '--format=%(refname)%00%(authoremail)%00%(committerdate:unix)%00%(objectname)%00%(contents:subject)', ...patterns], {
       cwd: root,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -275,7 +275,7 @@ function gitClaims(
   // D-31: per ticket, the newest slice branch: the highest number, a pushed copy over a local one, then the newest tip
   const slices = new Map<string, { n: number; ref: string; pushed: boolean; when: number }>();
   for (const line of out.split('\n')) {
-    const [ref, email, whenText, sha] = line.split('\0');
+    const [ref, email, whenText, sha, subject] = line.split('\0');
     if (ref !== undefined && sha !== undefined) listed.set(ref, sha);
     if (ref?.startsWith(PROGRESS_PREFIX) === true) {
       progressWhen.set(ref, Number(whenText)); // D-15, T-15-23: a progress ref never claims a ticket and never decides who holds it
@@ -295,6 +295,8 @@ function gitClaims(
     }
     const id = claimOfBranch(m[2], templates, known, config);
     if (id === undefined) continue;
+    // a queued draft or a drop pushed under a claim template is no claim: its tip is the queue or the drop subject of the id its name carries
+    if (isSideBranchTip(subject ?? '', id, config)) continue;
     const when = Number(whenText);
     // Local and remote-tracking tips both count towards activity.
     if (when > (activity[id] ?? 0)) activity[id] = when;

@@ -876,7 +876,7 @@ it('risk:data-loss the verify skill local check stops on a deleted approved tick
     'no `lane` key',
     "restore the file if this is the ticket's own branch",
     'accord drop <t>',
-    'merge the pull request of the drop/<t> branch it pushes',
+    'merge the pull request of the branch accord drop <t> pushes',
     'merge the default branch into this branch and push',
     '`## Dropped`',
     'each such line is a failure: stop, nothing is pushed',

@@ -8,6 +8,7 @@ import { initFiles } from '../src/index.js';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const read = (file: string): string => readFileSync(ROOT + file, 'utf8').replace(/\r\n/g, '\n');
+const flat = (s: string): string => s.replace(/\s+/g, ' ');
 
 const PKG = JSON.parse(read('packages/cli/package.json')) as { name: string; version: string };
 const MARK = 'cannot be deleted before it is dropped';
@@ -56,4 +57,23 @@ describe('the deleted-ticket message names the branch accord drop pushes', () =>
     }
   });
 
+  it('risk:regression the verify skill shows the same clause and keeps its guard phrase (D-21)', () => {
+    const skill = flat(read('packages/core/skills/accord/verify-ci.md'));
+    expect(skill).toContain(
+      'run accord drop <t>, merge the pull request of the branch accord drop <t> pushes, merge the default branch into this branch and push',
+    );
+    expect(skill).not.toContain('drop/<t>');
+    expect(skill).toContain('approved or done ticket cannot be deleted before it is dropped');
+  });
+
+  it('risk:regression the verify skill message equals the CI message with the id read as <t> (D-21)', () => {
+    const skill = flat(read('packages/core/skills/accord/verify-ci.md'));
+    const start = skill.indexOf('<t>: an approved or done ticket');
+    expect(start).toBeGreaterThanOrEqual(0);
+    const endMark = 'into this branch and push';
+    const tail = skill.slice(start);
+    const shown = tail.slice(0, tail.indexOf(endMark) + endMark.length);
+    const ci = flat(echoMessage(echoLine(generatedText))).replaceAll('$gone_id', '<t>');
+    expect(shown).toBe(ci);
+  });
 });

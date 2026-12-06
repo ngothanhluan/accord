@@ -77,8 +77,8 @@ or accord init says".
    it is approved or done and its `status` is not `dropped`, show "<t>: an
    approved or done ticket cannot be deleted before it is dropped -
    restore the file if this is the ticket's own branch, run accord drop
-   <t>, merge the pull request of the drop/<t> branch it pushes, merge the
-   default branch into this branch and push"; when it is approved or
+   <t>, merge the pull request of the branch accord drop <t> pushes, merge
+   the default branch into this branch and push"; when it is approved or
    done, its `status` is `dropped` and its `## Dropped` section gives no
    reason it can read, show "<t>: fix the `## Dropped` reason on the
    default branch". Then: each such line is a failure: stop, nothing is pushed.

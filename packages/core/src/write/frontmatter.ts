@@ -6,7 +6,8 @@ import { Document, Scalar, isMap, isScalar, isSeq, parseDocument } from 'yaml';
 import type { Node, Pair } from 'yaml';
 import { splitFrontmatter, stringNumerics } from '../load/frontmatter.js';
 
-export type FrontmatterValue = string | boolean | string[];
+/** A map of strings is written as a flow map with double-quoted values, the form the ticket templates show for `tracker:`. */
+export type FrontmatterValue = string | boolean | string[] | Record<string, string>;
 
 const options = { schema: 'core', customTags: stringNumerics } as const;
 const isKey = (p: Pair, key: string): boolean => isScalar(p.key) && p.key.value === key;
@@ -31,6 +32,10 @@ export function setFrontmatterKey(text: string, key: string, value: FrontmatterV
   if (isSeq(node)) {
     node.flow = node.items.length === 0;
     for (const item of node.items) if (isScalar(item)) item.type = Scalar.QUOTE_DOUBLE;
+  }
+  if (isMap(node)) {
+    node.flow = true;
+    for (const p of node.items) if (isScalar(p.value)) p.value.type = Scalar.QUOTE_DOUBLE;
   }
 
   const items = doc.contents.items;

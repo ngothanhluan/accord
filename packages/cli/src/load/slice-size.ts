@@ -4,7 +4,7 @@
 // the remote ref exists): the claim branch for slice 2, `slice/<id>/<n-1>` after it; slice 1 starts at the plan's `baseline:`. The size is `git diff --numstat` from that start, left to the pure
 // `sliceSizeOf` to count; the files accord itself renders and the lockfiles are not counted (Ruling R13). Every failure is "no answer" (undefined): the callers warn about nothing they could not measure.
 import { execFileSync } from 'node:child_process';
-import { DEFAULT_BRANCH_TEMPLATE, isSha, renderBranch, sliceHome, sliceSizeOf, workOf } from '@accord-dev/accord-core';
+import { DEFAULT_BRANCH_TEMPLATE, isSha, renderBranch, sliceHome, sliceSizeOf, trackerKeyOf, workOf } from '@accord-dev/accord-core';
 import type { NumstatLine, RepoSnapshot, SkillFile, SliceHome, SliceSize } from '@accord-dev/accord-core';
 import { defaultRefOf } from './fs.js';
 import { resolveRepo } from './repos.js';
@@ -30,9 +30,10 @@ function commitOf(root: string, ref: string): string | undefined {
 function claimBranchOf(snapshot: RepoSnapshot, id: string): string {
   if (snapshot.claimBranches !== undefined && Object.hasOwn(snapshot.claimBranches, id)) return snapshot.claimBranches[id];
   const own = Object.hasOwn(snapshot.tickets, id) ? snapshot.tickets[id].frontmatter : undefined;
+  const key = trackerKeyOf(snapshot.config, own?.tracker, id);
   return renderBranch(
     snapshot.claimTemplate ?? DEFAULT_BRANCH_TEMPLATE,
-    { id, ...(own?.title === undefined ? {} : { title: own.title }), ...(own?.change === undefined ? {} : { change: own.change }) },
+    { id, ...(own?.title === undefined ? {} : { title: own.title }), ...(own?.change === undefined ? {} : { change: own.change }), ...(key === undefined ? {} : { key }) },
     snapshot.config,
   );
 }

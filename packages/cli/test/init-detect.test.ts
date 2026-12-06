@@ -220,7 +220,7 @@ describe('accord init proposes the other conventions (ST-LN-50 t2-ac-8)', () => 
       `proposal: commits.subjects = ${JSON.stringify(SUBJECTS_PROPOSED)}  (evidence: 38 of 40 recent commits are type(scope): text; commitlint.config.cjs is present)`,
       'proposal: branch = "feature/{id}"  (evidence: 8 of 8 branches other than main are named feature/<ticket key>)',
       'proposal: ids = {"mode":"tracker","projects":["ENG"]}  (evidence: 38 of 40 recent commits and 8 of 8 branches carry a ticket key (ENG))',
-      'proposal: tracker = {"adapter":"linear"}  (evidence: 1 linear.app link in README.md)',
+      'proposal: tracker = {"adapter":"linear","url":"https://linear.app/acme"}  (evidence: 1 linear.app link in README.md)',
       'proposals: 5, none written to accord/config.yml; type /accord-onboard to confirm them one by one',
     ]);
     // Nothing written: the config is the scaffold, byte for byte.
@@ -252,7 +252,7 @@ describe('accord init proposes the other conventions (ST-LN-50 t2-ac-8)', () => 
   it('risk:boundary a link in a commit message proposes the tracker too (ST-LN-50 t2-ac-8)', async () => {
     const repo = build({ subjects: plain(3), bodies: { 1: 'Closes https://linear.app/acme/issue/ENG-9' } });
     const { out } = await run(['init'], repo);
-    expect(proposalLines(out)).toEqual(['proposal: tracker = {"adapter":"linear"}  (evidence: 1 linear.app link in commit messages)', CLOSING]);
+    expect(proposalLines(out)).toEqual(['proposal: tracker = {"adapter":"linear","url":"https://linear.app/acme"}  (evidence: 1 linear.app link in commit messages)', CLOSING]);
   });
 
   it('risk:boundary a repository with 3 branches gets no branch or ids proposal (ST-LN-50 t2-ac-8)', async () => {

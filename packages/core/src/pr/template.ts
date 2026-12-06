@@ -233,8 +233,21 @@ export interface SlicePart {
 /** A pull request title of a slice ends `(slice <n> of <m>)`; the numbers are the only text added (T-15-37). */
 export const sliceTitle = (title: string, slice: SlicePart): string => `${title} (slice ${slice.n} of ${slice.of})`;
 
-/** The title of a ticket's pull request: its id, then its title (Ruling "title"), and for a slice the part naming it. */
-export const prTitle = (id: string, title: string, slice?: SlicePart): string => (slice === undefined ? `${id}: ${title}` : sliceTitle(`${id}: ${title}`, slice));
+/** `title` followed by ` [<key>]` so Linear's and Jira's GitHub integrations link the pull request; no key, or a title that already names it as a whole word (not the start of a longer key), is left as it is. */
+export function titleWithKey(title: string, key: string | undefined): string {
+  if (key === undefined || key === '') return title;
+  const word = /[A-Za-z0-9_-]/;
+  for (let at = title.indexOf(key); at !== -1; at = title.indexOf(key, at + 1)) {
+    if (!word.test(title[at - 1] ?? ' ') && !word.test(title[at + key.length] ?? ' ')) return title;
+  }
+  return `${title} [${key}]`;
+}
+
+/** The title of a ticket's pull request: its id, then its title (Ruling "title"), the tracker key when there is one, and for a slice the part naming it. */
+export const prTitle = (id: string, title: string, slice?: SlicePart, key?: string): string => {
+  const named = `${id}: ${titleWithKey(title, key)}`;
+  return slice === undefined ? named : sliceTitle(named, slice);
+};
 
 /**
  * Phase 15 D-06: the facts of one slice's pull request. Only the criteria lines (and their evidence lines) that carry a tag the slice's `covers:` names are kept, so the filled template lists what this

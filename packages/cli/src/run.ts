@@ -376,8 +376,9 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     .option('--related <ids>', 'the ticket ids this request continues or builds on, comma-separated, or none')
     .option('--split <file>', 'an epic and its stories from a split file, in one step: use with --type epic --lane L, and --queue to put all of them in one commit on one backlog branch')
     .option('--change <word>', "the kind of change, one word of config.yml's branch_types (feat, fix, ...), written as the ticket's change:; a branch template with {type} needs it")
+    .option('--tracker <key>', "the tracker issue this ticket works on: a Linear or Jira key, or a GitHub issue number; written as the ticket's tracker: value for tracker.adapter")
     .option('--no-dup-check', 'create without checking for similar tickets, which is also how a script passes the --title that --lane S or --lane M needs; for scripts and tests, never for a request a person made')
-    .action((id: string | undefined, options: { type: 'epic' | 'story' | 'bug'; lane?: Lane; worktree?: boolean; title?: string; queue?: boolean; note?: string[]; related?: string; dupCheck?: boolean; split?: string; change?: string }) => {
+    .action((id: string | undefined, options: { type: 'epic' | 'story' | 'bug'; lane?: Lane; worktree?: boolean; title?: string; queue?: boolean; note?: string[]; related?: string; dupCheck?: boolean; split?: string; change?: string; tracker?: string }) => {
       setCode(newTicket(preflight(opts, options.worktree === true || options.queue === true ? 'light' : 'checkout'), id, options, opts.cwd));
     });
 

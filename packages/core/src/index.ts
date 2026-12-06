@@ -258,6 +258,8 @@ export type { FindingTally, ReviewRoundSummary, ReviewSummary } from './status/r
 export { rulesetText, sessionLine } from './status/session.js';
 export { nextRows, statusRows, waitingAge } from './status/rows.js';
 export { dashboard, isOpenWork } from './status/dashboard.js';
+export { setupSteps, trackerMcpMissing } from './status/setup.js';
+export type { SetupFacts } from './status/setup.js';
 export { BASELINE_LISTED, baselineGap, branchGaps, deferredGaps, draftAge, draftStaleGaps, leftoverGaps, NO_COMMAND_BRANCH, SAFE_BRANCH, SAFE_ID, ticketIdleGaps } from './audit/hygiene.js';
 export type { ClaimRefFact, OldDraft } from './audit/hygiene.js';
 export { KIND_IDS_SHOWN, kindGaps, repeatedKinds } from './audit/repeated-kinds.js';

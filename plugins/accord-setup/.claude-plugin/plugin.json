@@ -1,0 +1,8 @@
+{
+  "name": "accord-setup",
+  "version": "0.30.0",
+  "description": "Add accord to this repository at one exact version",
+  "author": {
+    "name": "accord"
+  }
+}

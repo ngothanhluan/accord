@@ -1,9 +1,11 @@
 // ST-LN-2 `accord dashboard`: the ranked sections for the viewer (git user.email), as text or JSON.
-import { dashboard, isDone, loadSnapshot, scoutStart, scoutSuggestions } from '@accord-dev/accord-core';
+import { dashboard, isDone, loadSnapshot, scoutStart, scoutSuggestions, setupSteps } from '@accord-dev/accord-core';
 import { defaultRefOf, gitUserEmail, loadClaimView, remoteRefs, UsageError, withDefaultRef, withQueued } from '../load/fs.js';
 import { doneOnDefaultBranch } from '../load/done-on-default.js';
 import { withMergedClaims } from '../load/merged-state.js';
 import { scoutStats } from '../load/scout-stats.js';
+import { scriptRefusal } from '../load/script-trust.js';
+import { declared } from './trust.js';
 import { renderedFiles } from './branch-fact.js';
 import { whoFor } from '../load/who.js';
 import { activeTicket } from './anchor.js';
@@ -84,6 +86,18 @@ function suggestLines(ctx: CommandContext): string[] {
   return scoutSuggestions(stats, scoutStart(config?.models)).map((s) => s.text);
 }
 
+/**
+ * The setup steps this machine lacks, for the typed dashboard only: the scripts the config declares that this person has not allowed for their current command text. Read from the person's own
+ * trust record and nothing is stored; a throw while reading it leaves the step out and never fails the dashboard.
+ */
+function setupFor(ctx: CommandContext): string[] {
+  try {
+    return setupSteps({ untrusted: declared(ctx).filter((s) => scriptRefusal(ctx.root, s.kind, s.command) !== undefined).map((s) => s.kind) });
+  } catch {
+    return [];
+  }
+}
+
 export async function dashboardCommand(first: CommandContext, options: { json?: boolean; fetch?: boolean; suggestions?: boolean }): Promise<number> {
   if (options.suggestions === true && options.json === true) throw new UsageError('--suggestions prints text lines and does not go with --json; nothing was read');
   const viewer = gitUserEmail(first.root);
@@ -115,7 +129,7 @@ export async function dashboardCommand(first: CommandContext, options: { json?: 
   ctx.stdout.write(
     options.json
       ? JSON.stringify({ ...json, ...(current === undefined ? {} : { current }), ...(detail === undefined ? {} : { currentDetail: detail }), ...(f.why === undefined ? {} : { offline: f.why }) }, null, 2) + '\n'
-      : withStagesOff(ctx, renderDashboard(dashboardForText(d, who.show))),
+      : withStagesOff(ctx, renderDashboard(dashboardForText(d, who.show), undefined, setupFor(ctx))),
   );
   if (options.suggestions === true) for (const line of suggestLines(ctx)) ctx.stdout.write(line + '\n');
   return 0;

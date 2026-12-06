@@ -60,7 +60,8 @@ function block(name: string, s: DashboardSection, now: number): string[] {
   return out;
 }
 
-export function renderDashboard(d: Dashboard, now: number = Date.now()): string {
+/** `setup` is the steps this machine lacks; with any, the actions line names them and where team settings are changed, and with none the line is as it always was. */
+export function renderDashboard(d: Dashboard, now: number = Date.now(), setup: readonly string[] = []): string {
   const m = d.summary;
   const summary =
     `${m.inProgress} in progress, ${m.ready} ready, ${m.blocked} blocked, ${m.backlog} backlog, ${m.done} done` +
@@ -71,5 +72,6 @@ export function renderDashboard(d: Dashboard, now: number = Date.now()): string 
   // D-29: a merged ticket's next step is verify, reached through continue; it never gets a pick-up (core keeps it out of `suggest`).
   const resume = d.yours.rows[0] ?? d.mergedWaiting.rows[0];
   const actions = [resume ? `[/accord continue ${resume.id}]` : '', pick ? `[/accord pick-up ${pick}]` : '', '[/accord <request>]'].filter(Boolean);
+  if (setup.length > 0) actions.push(...setup.map((s) => `[${s}]`), '[team settings: /accord-config]');
   return [...sections.map((s) => s.join('\n')), summary + '\n-> ' + actions.join('  ')].join('\n\n') + '\n';
 }

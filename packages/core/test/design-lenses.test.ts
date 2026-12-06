@@ -5,7 +5,7 @@ import { expect, it } from 'vitest';
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const design = read('../../../docs/design.md');
-const releases = read('../../../docs/releases.md');
+const releases = read('../../../CHANGELOG.md');
 const readme = read('../../../README.md');
 const flat = (text: string): string => text.replace(/\s+/g, ' ');
 /** The phrases a text lacks, so a failing case names each one. */
@@ -17,7 +17,7 @@ const paragraph = (name: string): string => {
   const end = design.indexOf('\n\n', start);
   return design.slice(start, end < 0 ? undefined : end);
 };
-/** The section of releases.md that holds this phase: `## 0.23.0 — <date>` once released, `## Unreleased` before; up to the next `## ` heading; empty when there is none. */
+/** The section of CHANGELOG.md that holds this phase: `## 0.23.0 — <date>` once released, `## Unreleased` before; up to the next `## ` heading; empty when there is none. */
 const unreleased = (): string => {
   let start = releases.indexOf('\n## 0.23.0 — ');
   if (start < 0) start = releases.indexOf('\n## Unreleased');
@@ -64,7 +64,7 @@ it('risk:regression the design record and release notes describe team lenses (D-
   expect(sentence).toContain('applies the checklist itself');
 
   const notes = flat(unreleased());
-  expect(notes, 'docs/releases.md has no ## Unreleased section').not.toBe('');
+  expect(notes, 'CHANGELOG.md has no ## Unreleased section').not.toBe('');
   expect(
     lacks(notes, [
       '`accord/lenses/<name>.md`',
@@ -87,6 +87,6 @@ it('risk:regression the design record and release notes describe team lenses (D-
 
 it('risk:regression every rule id G2 registered appears in the release notes of the unreleased version (11-ac-6, 11-ac-7, D-05, D-06)', () => {
   const notes = unreleased();
-  expect(notes, 'docs/releases.md has no ## Unreleased section').not.toBe('');
+  expect(notes, 'CHANGELOG.md has no ## Unreleased section').not.toBe('');
   expect(lacks(notes, ['gate.lens-unreviewed', 'lint.lens-file'])).toEqual([]);
 });

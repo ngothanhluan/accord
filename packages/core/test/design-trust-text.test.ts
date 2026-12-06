@@ -5,7 +5,7 @@ import { expect, it } from 'vitest';
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const design = read('../../../docs/design.md');
-const releases = read('../../../docs/releases.md');
+const releases = read('../../../CHANGELOG.md');
 const flat = (text: string): string => text.replace(/\s+/g, ' ');
 /** The phrases a text lacks, so a failing case names each one. */
 const lacks = (text: string, parts: readonly string[]): string[] => parts.filter((p) => !text.includes(p));
@@ -16,10 +16,10 @@ const paragraph = (name: string): string => {
   const end = design.indexOf('\n\n', start);
   return design.slice(start, end < 0 ? undefined : end);
 };
-/** The `## Unreleased` section of releases.md, or the section of the release that replaced it; empty when there is none. */
+/** The `## 0.30.0 — <date>` section of CHANGELOG.md, or `## Unreleased` before the release; empty when there is none. */
 const unreleased = (): string => {
-  let start = releases.indexOf('\n## Unreleased');
-  if (start < 0) start = releases.indexOf('\n## 0.30.0 — ');
+  let start = releases.indexOf('\n## 0.30.0 — ');
+  if (start < 0) start = releases.indexOf('\n## Unreleased');
   if (start < 0) return '';
   const end = releases.indexOf('\n## ', start + 1);
   return releases.slice(start, end < 0 ? undefined : end);
@@ -46,7 +46,7 @@ it('risk:regression the design record states what an allow binds, the accepted g
 
 it('risk:regression the release notes tell each person to run accord trust once more, why, the accepted gap and what --revoke removes (12-ac-12, D-01)', () => {
   const notes = flat(unreleased());
-  expect(notes, 'docs/releases.md has no ## Unreleased section').not.toBe('');
+  expect(notes, 'CHANGELOG.md has no ## Unreleased section').not.toBe('');
   expect(
     lacks(notes, [
       'runs `accord trust` once more',

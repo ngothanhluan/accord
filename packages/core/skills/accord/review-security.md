@@ -16,7 +16,11 @@ and removes a default only with a `- Removed: <id> — <reason>` line written on
    fix touched a matched line or path.
 
 2. **No trigger.** When the section says `(none: no pattern matched)`, dispatch no security reviewer; `accord record round`
-   writes `Security: no pattern matched` in the round's section of `review.md`.
+   writes `Security: no pattern matched` in the round's section of `review.md`. When `accord round` then prints a `hint:` line, a
+   reviewer marked a finding `risk: security` that no pattern matched: ask the owner one standalone question as `./ask.md` says,
+   naming the file and the finding and asking whether to add a trigger pattern for it to `accord/product/security.md`. Only on a
+   yes write one pattern line with a new id, in the form the file's other pattern lines use, as the settings walk writes a new
+   pattern; on a no write nothing.
 
 3. **A trigger.** Any trigger, a `(cannot tell: …)` line included, means: run `accord review-package <id> --security --out security-<n>.md`,
    and dispatch one more fresh `accord-reviewer`, lens `security`, beside the

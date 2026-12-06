@@ -29,7 +29,7 @@ const GOLDEN_LINE = /^(packages\/core\/\S*?\.md): (.*)$/;
 
 /**
  * Every rule entry of a text. A fence (three or more backticks or tildes) is left out, fence lines
- * included. A blank line is skipped. A list item absorbs the lines directly below it that are indented,
+ * included; a fence opener with no closer is read as a plain line, so no later line is hidden. A blank line is skipped. A list item absorbs the lines directly below it that are indented,
  * not blank, not a list item and not a fence; the first line that is not ends it, so a blank line ends
  * an item. Any other line is an entry of its own. An entry is a rule when it holds a rule word or, when
  * `numbered`, when its first line is a numbered item at column 0.
@@ -43,14 +43,18 @@ export function ruleLines(text: string, numbered = false): RuleLine[] {
     const fence = FENCE_OPEN.exec(raw);
     if (fence) {
       const run = fence[1];
+      const opener = i;
       i++;
       while (i < lines.length) {
         const t = lines[i].trim();
         if (t.length >= run.length && [...t].every((c) => c === run[0])) break;
         i++;
       }
-      i++;
-      continue;
+      if (i < lines.length) {
+        i++;
+        continue;
+      }
+      i = opener; // no closer: the opener is a plain line, and scanning goes on from the line after it
     }
     if (raw.trim() === '') {
       i++;

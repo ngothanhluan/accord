@@ -7,3 +7,4 @@ dist/
 .gsd/
 .planning/milestone.lock
 .planning/research/.cache/
+.vitest/

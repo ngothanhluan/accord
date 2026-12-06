@@ -252,14 +252,13 @@ const dirty = (dir: string): boolean => git(dir, ['status', '--porcelain', '--un
 const unmerged = (dir: string): string[] => git(dir, ['diff', '--name-only', '--diff-filter=U', '-z']).split('\0').filter((p) => p !== '');
 
 /**
- * D-06: `conflict: task <n> in <folder>`, then each path as `generated:` when an entry of the config's `generated:` list matches it, else `hand-written:`; exit 1.
- * The CLI runs no regenerate command (CONTEXT Ruling 2026-11-16): the build skill runs it, or a fresh executor resolves, then merge runs again.
- * Review round 1 finding 7: build.regenerate is repository text, like git.sync, so when every path is generated the CLI prints `regenerate: <command>` (the only
- * command the skill runs) only when `accord trust` allowed that command and the files it reaches; else `regenerate refused:` and how to allow it, and the skill
- * resolves as with no command set. Round 2 finding 5: the binding is read in the ticket checkout (`ctx.root`), where the owner allowed it, not in the task folder,
- * whose conflicted files a root-level cover would hold mid-rebase; merge has already refused a ticket checkout with changed tracked files, so what is read there is
- * the ticket branch's committed content. The skill runs the command in the task folder. Round 2 finding 8: the schema keeps the command on one line with no control
- * character, so it is printed as written.
+ * `conflict: task <n> in <folder>`, then each path as `generated:` when an entry of the config's `generated:` list matches it, else `hand-written:`; exit 1.
+ * The CLI runs no regenerate command: the build skill runs it, or a fresh executor resolves the conflict, then merge runs again. When every conflicted path is
+ * generated it prints `regenerate: <command>` (the only command the skill runs) only when `accord trust` allowed exactly that command text, else
+ * `regenerate refused:` with how to allow it, and the skill resolves as with no command set. A change to the script the command runs, in the ticket or in a task
+ * commit, is not checked: an allow binds the command text, which is the accepted gap the design record states. The allow is read in the ticket checkout
+ * (`ctx.root`), where the owner gave it, not in the task folder mid-rebase; the skill runs the command in the task folder. The schema keeps the command on one
+ * line with no control character, so it is printed as written.
  */
 function conflict(ctx: CommandContext, n: number, path: string, paths: string[]): number {
   const generated = ctx.snapshot.config?.generated ?? [];

@@ -42,7 +42,7 @@
   "packages/cli/src/commands/status.ts": 11,
   "packages/cli/src/commands/subject.ts": 1,
   "packages/cli/src/commands/task-done.ts": 19,
-  "packages/cli/src/commands/task-tree.ts": 9,
+  "packages/cli/src/commands/task-tree.ts": 8,
   "packages/cli/src/commands/ticket-shared.ts": 1,
   "packages/cli/src/commands/upgrade.ts": 2,
   "packages/cli/src/commands/waves.ts": 1,

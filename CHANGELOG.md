@@ -1,19 +1,30 @@
-# Release notes
+# Changelog
 
-Each section lists what changes for tickets in flight and for repositories pinned to an older accord. A release pull request copies the `## Unreleased` section into its `release:` commit body and renames the section to the release version.
+Each section lists what changes for tickets in flight and for repositories pinned to an older accord. A release pull request copies the `## Unreleased` section into its `release:` commit body and renames the section to the release version. From 0.30.0 each entry has three parts, New, Changes to watch and Fixes, and `accord upgrade` shows the Changes to watch first; earlier entries are prose.
 
 ## 0.30.0 — 2026-12-06
 
-Release 0.30.0 is a minor release. It carries Phase 12, which moves rules from prose to tools: a security-pattern hint of `accord round`, a trust record that binds the command text of a script, a kind on each Must and Should finding of a review, two new groups of `accord audit` and the lint rule `lint.conventions-enforced-by`. The first group moves no rule to a new cut-off, so a ticket in flight gets each of its changes at once; the finding kind mark of a later group has the cut-off 0.30.0, named below, and a ticket claimed at 0.30.0 or later is held to it. Every person runs `accord trust` once more for each script they use, because the older trust records are not read. A repository pinned to 0.29.1 runs `accord upgrade` to take the release.
+### New
+
+Release 0.30.0 is a minor release. It carries Phase 12, which moves rules from prose to tools: a security-pattern hint of `accord round`, a trust record that binds the command text of a script, a kind on each Must and Should finding of a review, two new groups of `accord audit` and the lint rule `lint.conventions-enforced-by`.
 
 - `accord round` prints a `hint:` line, one per file, when the last round of a review recorded `Security: no pattern matched` and still holds a finding marked `risk: security`: the reviewer saw a risk the team's patterns missed. The review skill then asks the owner one question and adds a pattern to `accord/product/security.md` only on a yes.
-- The lane S skill states the grounds rule as the code applies it: it applies from round 2 for a ticket claimed at accord 0.4.1 or later, and before it from round 3 and for a Should only.
 - The executor extends the test that already covers the code it changes before it adds a new one when its brief is a fix. The reviewer's test line gains two items: a test title its body no longer checks, and a check on text alone where a behaviour could be observed.
 - At verify, a rule that should outlive its ticket is offered as a check before a prose line, in the order `./verify-enforcement.md` gives: remove the cause, a gate or CI check, a lint rule, a test that scans the source, then a prose line. A check that does not exist yet is queued as a draft ticket on the owner's yes and never built at verify.
-- Trust binds the command text. After upgrading, every person runs `accord trust` once more for each script they use (`git.sync`, `tracker.command`, `build.regenerate` and the other script keys), because an allow now binds the script's command text in `accord/config.yml` and the older record files are not read. A changed command text still asks again. What this accepts: an edit to only a script file the command runs, such as `scripts/sync.sh`, is not asked about again, because the person working on that branch already runs its code through its tests, and a team that allows a script reviews the pull requests that change its files. `accord trust --revoke` with no script named removes the older record files together with the new one.
-- From 0.30.0 each Must and Should of a review records a kind: the review line ends ` — kind: <id>`, one id from the fixed list in accord's core (`other` fits nothing). A ticket claimed before 0.30.0 is not held to it, so a ticket in flight is not blocked. `accord record` and `accord gate done` refuse a finding with no kind or a kind off the list, and no strictness level lowers that refusal. What this accepts: a finding with no kind blocks its ticket until the line is fixed.
+- From 0.30.0 each Must and Should of a review records a kind: the review line ends ` — kind: <id>`, one id from the fixed list in accord's core (`other` fits nothing). `accord record` and `accord gate done` refuse a finding with no kind or a kind off the list, and no strictness level lowers that refusal.
 - `accord audit` gains two groups. The first lists the longest tracked files (`file-too-long`), the files with the most slop hits (`slop-hot-spot`, inside a 10 second time box that says `slop scan cut at <n> files` when it is spent) and a conventions line whose path-shaped `enforced by:` target is no tracked file (`enforced-by-missing`), at most five of each with a count of the rest. A rule id the audit did not find in the rules it could read is only a fact (`enforced-by-rules`), never a gap, because a preset or an unquoted rule name is not read. The second lists a finding kind (`finding-kind-repeated`) that two or more done tickets claimed from 0.30.0 recorded, with the `finding-kind-other` fact beside it. Each fix is a draft ticket through `/accord queue <idea>`, and `/accord-audit` offers them one at a time.
 - `accord lint` gains `lint.conventions-enforced-by`, a warning on a conventions line whose `enforced by:` target is a path that no file of the repository holds. A rule id is left to the audit. What this accepts: the default is a warning, so a conventions line that names a missing check does not fail `accord lint` or CI until a team raises the rule with `strictness.levels`.
+
+### Changes to watch
+
+The first group moves no rule to a new cut-off, so a ticket in flight gets each of its changes at once; the finding kind mark of a later group has the cut-off 0.30.0, named below, and a ticket claimed at 0.30.0 or later is held to it. Every person runs `accord trust` once more for each script they use, because the older trust records are not read. A repository pinned to 0.29.1 runs `accord upgrade` to take the release.
+
+- Trust binds the command text. After upgrading, every person runs `accord trust` once more for each script they use (`git.sync`, `tracker.command`, `build.regenerate` and the other script keys), because an allow now binds the script's command text in `accord/config.yml` and the older record files are not read. A changed command text still asks again. What this accepts: an edit to only a script file the command runs, such as `scripts/sync.sh`, is not asked about again, because the person working on that branch already runs its code through its tests, and a team that allows a script reviews the pull requests that change its files. `accord trust --revoke` with no script named removes the older record files together with the new one.
+- A ticket claimed before 0.30.0 is not held to it, so a ticket in flight is not blocked. What this accepts: a finding with no kind blocks its ticket until the line is fixed.
+
+### Fixes
+
+- The lane S skill states the grounds rule as the code applies it: it applies from round 2 for a ticket claimed at accord 0.4.1 or later, and before it from round 3 and for a Should only.
 
 ## 0.29.1 — 2026-12-05
 

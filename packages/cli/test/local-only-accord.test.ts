@@ -49,3 +49,49 @@ it('risk:regression accord task-done refuses when the records were never committ
   expect(r.err).toContain('stage tracking');
   expect(existsSync(ledgerOf(repo))).toBe(false);
 });
+
+it('risk:regression accord gate plan refuses a repository whose .git/info/exclude hides accord/, naming that file (D-14)', async () => {
+  const repo = sandbox();
+  writeFiles(repo, { '.git/info/exclude': '/accord\n' });
+  const r = await run(['gate', 'plan', 'T-1'], repo);
+  expect(r.code, r.out + r.err).toBe(2);
+  expect(r.err).toContain('.git/info/exclude');
+  expect(r.err).toContain('stage tracking');
+  expect(r.err).toContain('accord gate plan');
+});
+
+it('risk:regression accord gate plan refuses a .gitignore rule on accord/ and names it (D-14)', async () => {
+  const repo = sandbox({ '.gitignore': 'accord/\n' });
+  const r = await run(['gate', 'plan', 'T-1'], repo);
+  expect(r.code, r.out + r.err).toBe(2);
+  expect(r.err).toContain('.gitignore:1: accord/');
+});
+
+it('risk:regression a negation that re-includes plan.md lets gate plan run while task-done still refuses on the ledger (R9)', async () => {
+  const repo = sandbox({ '.gitignore': 'accord/tickets/T-1/*\n!accord/tickets/T-1/plan.md\n' });
+  const plan = await run(['gate', 'plan', 'T-1'], repo);
+  expect(plan.err + plan.out).not.toContain('is ignored by git');
+  const done = await run(['task-done', 'T-1', '1'], repo);
+  expect(done.code, done.out + done.err).toBe(2);
+  expect(done.err).toContain('.gitignore:1: accord/tickets/T-1/*');
+  expect(done.err).toContain('accord task-done');
+});
+
+it('risk:regression a rule on another folder refuses neither command (D-14)', async () => {
+  const repo = sandbox({ '.gitignore': 'dist/\n' });
+  for (const argv of [['gate', 'plan', 'T-1'], ['task-done', 'T-1', '1']]) {
+    const r = await run(argv, repo);
+    expect(r.err + r.out, argv.join(' ')).not.toContain('is ignored by git');
+  }
+});
+
+it('risk:regression gate ready and gate done never print the refusal, ignored or not: only the two recording commands refuse (D-14, R8)', async () => {
+  const hidden = sandbox({ '.gitignore': 'accord/\n' });
+  const open = sandbox();
+  for (const repo of [hidden, open]) {
+    for (const which of ['ready', 'done']) {
+      const r = await run(['gate', which, 'T-1'], repo);
+      expect(r.err + r.out, which).not.toContain('is ignored by git');
+    }
+  }
+});

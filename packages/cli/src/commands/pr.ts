@@ -141,7 +141,12 @@ function otherRepositoryPr(
     base = def;
   }
   const size = gitSliceSize(ctx.root, snapshot, id, part.n, renderedFilesOf(ctx.snapshot.config));
-  writeFileSync(where, sliceBlock(part, facts.criteria, size, sliceBudget(snapshot)) + at.order + ticketLine(ctx, id));
+  // a pull request built in another repository only refers to the issue: the plan gate refuses a last slice there, and merging this one does not finish the ticket
+  let body = sliceBlock(part, facts.criteria, size, sliceBudget(snapshot)) + at.order + ticketLine(ctx, id);
+  const closing = trackerLine(ctx.snapshot.config, snapshot.tickets[id].frontmatter?.tracker, 'Refs');
+  if (closing !== undefined && 'line' in closing) body = withTrackerLine(body, closing.line);
+  else if (closing !== undefined) ctx.stderr.write(shown(`warning: tracker: ${closing.problem} - no closing line was added`) + '\n');
+  writeFileSync(where, body);
   ctx.stdout.write(`title: ${title}\n`);
   ctx.stdout.write(`body-file: ${where.replaceAll('\\', '/')}\n`);
   ctx.stdout.write('template: none (another repository)\n');

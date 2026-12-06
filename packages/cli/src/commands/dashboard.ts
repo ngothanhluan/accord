@@ -87,19 +87,41 @@ function suggestLines(ctx: CommandContext): string[] {
 }
 
 /**
- * The setup steps this machine lacks, for the typed dashboard only: the scripts the config declares that this person has not allowed for their current command text. Read from the person's own
- * trust record and nothing is stored; a throw while reading it leaves the step out and never fails the dashboard.
+ * The setup steps this machine lacks, for the typed dashboard only: a declared script this person has not allowed for its current command text, a `people` list that does not hold their git email,
+ * and the tracker's MCP server when the session named its servers and has none of it. Read from the person's own trust record and git identity; nothing is stored, and a failed read never fails the dashboard.
  */
-function setupFor(ctx: CommandContext): string[] {
+function setupFor(ctx: CommandContext, viewer: string, mcpServers: string[] | undefined): string[] {
+  const people = ctx.snapshot.config?.people;
+  // a list that does not name this person's email, compared without case; no list, or one that is not a mapping, says nothing
+  const listed = typeof people !== 'object' || people === null || Array.isArray(people) ? undefined : Object.keys(people).some((k) => k.toLowerCase() === viewer.toLowerCase());
+  return setupSteps({ adapter: ctx.snapshot.config?.tracker?.adapter, mcpServers, untrusted: untrustedKinds(ctx), listed });
+}
+
+/** The script kinds the config declares that this person has not allowed; a throw while reading the trust record leaves the step out. */
+function untrustedKinds(ctx: CommandContext): string[] {
   try {
-    return setupSteps({ untrusted: declared(ctx).filter((s) => scriptRefusal(ctx.root, s.kind, s.command) !== undefined).map((s) => s.kind) });
+    return declared(ctx).filter((s) => scriptRefusal(ctx.root, s.kind, s.command) !== undefined).map((s) => s.kind);
   } catch {
     return [];
   }
 }
 
-export async function dashboardCommand(first: CommandContext, options: { json?: boolean; fetch?: boolean; suggestions?: boolean }): Promise<number> {
+const MCP_NAME = /^[A-Za-z0-9_.-]{1,64}$/;
+
+/** The `--mcp-servers` value as a list of names: `none` is an empty list; a name outside the allowed form is a usage error that names the flag and the form and never the value. */
+function mcpServersOf(value: string | undefined): string[] | undefined {
+  if (value === undefined) return undefined;
+  if (value.trim().toLowerCase() === 'none') return [];
+  const names = value.split(',').map((n) => n.trim());
+  if (!names.every((n) => MCP_NAME.test(n))) {
+    throw new UsageError('--mcp-servers takes server names (letters, digits, . _ -, at most 64 each), comma-separated, or none - nothing was read');
+  }
+  return names;
+}
+
+export async function dashboardCommand(first: CommandContext, options: { json?: boolean; fetch?: boolean; suggestions?: boolean; mcpServers?: string }): Promise<number> {
   if (options.suggestions === true && options.json === true) throw new UsageError('--suggestions prints text lines and does not go with --json; nothing was read');
+  const mcpServers = mcpServersOf(options.mcpServers);
   const viewer = gitUserEmail(first.root);
   if (viewer === '') throw new UsageError('git user.email is not set - set it with git config user.email <you@example.com>');
   // ST-LN-16 D-19: one bounded fetch before anything is read, so a teammate's pushed claim and a draft queued on a backlog branch show without a manual one. A failure goes on with the refs
@@ -129,7 +151,7 @@ export async function dashboardCommand(first: CommandContext, options: { json?: 
   ctx.stdout.write(
     options.json
       ? JSON.stringify({ ...json, ...(current === undefined ? {} : { current }), ...(detail === undefined ? {} : { currentDetail: detail }), ...(f.why === undefined ? {} : { offline: f.why }) }, null, 2) + '\n'
-      : withStagesOff(ctx, renderDashboard(dashboardForText(d, who.show), undefined, setupFor(ctx))),
+      : withStagesOff(ctx, renderDashboard(dashboardForText(d, who.show), undefined, setupFor(ctx, viewer, mcpServers))),
   );
   if (options.suggestions === true) for (const line of suggestLines(ctx)) ctx.stdout.write(line + '\n');
   return 0;

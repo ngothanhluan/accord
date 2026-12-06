@@ -2713,11 +2713,11 @@ it('risk:regression every stage offers a rule or Rejected line and records it on
   expect(bytes).toBeLessThanOrEqual(6000);
   expect(bytes).toBeLessThan(5975);
   // ST-LN-84 D-11: no gate rule reads conventions.md. Superseded on purpose by Phase 8.5 D-09 and D-11, with one named exception: the lint rule
-  // `lint.conventions-file` (an unsafe line is an error, LOCKED); it reads the file and no ticket, so no gate rule does.
+  // `lint.conventions-file` (an unsafe line is an error, LOCKED) and `lint.conventions-enforced-by` (a missing check is a warning); both read the file and no ticket, so no gate rule does.
   const gateIds = [READY_RULES, PLAN_RULES, DONE_RULES, PLAN_R_RULES, DONE_S_RULES, DONE_R_RULES].flat().map((r) => r.id as string);
   const ids = [...RULES.map((r) => r.id as string), ...gateIds];
   expect(ids.length).toBeGreaterThan(30);
-  expect(ids.filter((id) => /convention/i.test(id) && id !== 'lint.id-convention')).toEqual(['lint.conventions-file']);
+  expect(ids.filter((id) => /convention/i.test(id) && id !== 'lint.id-convention')).toEqual(['lint.conventions-file', 'lint.conventions-enforced-by']);
   expect(gateIds.filter((id) => /convention/i.test(id))).toEqual([]);
 });
 

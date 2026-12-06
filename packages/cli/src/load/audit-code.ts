@@ -2,7 +2,7 @@
 // the audit, so it starts no git process, and it never follows a link.
 import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { codeGaps, isTestFile, maxFileLines, slopHitsOfText, slopSkipped, slopSpec, UNSCANNED } from '@accord-dev/accord-core';
+import { codeGaps, isTestFile, maxFileLines, normaliseText, slopHitsOfText, slopSkipped, slopSpec, UNSCANNED } from '@accord-dev/accord-core';
 import type { AuditFact, AuditGap, SkillFile } from '@accord-dev/accord-core';
 import type { CommandContext } from '../run.js';
 
@@ -46,11 +46,23 @@ function readTracked(path: string): string | undefined {
   }
 }
 
+/** The tracked copies `accord skills sync` writes that still equal their render: a copy edited by hand is not exempt, so it is counted and scanned like any other file. */
+function exactCopies(root: string, tracked: readonly string[], rendered: readonly SkillFile[]): string[] {
+  const present = new Set(tracked);
+  const same: string[] = [];
+  for (const f of rendered) {
+    if (!present.has(f.path)) continue;
+    const text = readTracked(join(root, f.path));
+    if (text !== undefined && normaliseText(text) === f.text) same.push(f.path);
+  }
+  return same;
+}
+
 /** Group 4 of the audit: the facts and gaps of the tracked tree, read until the time box is spent. */
 export function auditCode(ctx: CommandContext, tracked: readonly string[], deps: CodeDeps): { facts: AuditFact[]; gaps: AuditGap[] } {
   const config = ctx.snapshot.config;
   const bound = maxFileLines(config);
-  const exempt = deps.rendered().map((f) => f.path);
+  const exempt = exactCopies(ctx.root, tracked, deps.rendered());
   const candidates = tracked.filter((p) => !notSource(p) && !slopSkipped(p, config?.generated ?? [], exempt));
   const spec = slopSpec(ctx.snapshot);
   const long: { path: string; n: number }[] = [];

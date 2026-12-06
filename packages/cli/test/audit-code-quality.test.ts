@@ -1,5 +1,5 @@
 // The code-quality group of `accord audit`: tracked files over the line bound and tracked files with slop hits, the worst five of each with a draft-ticket fix, inside a time box.
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -88,6 +88,31 @@ it('risk:regression only non-test source files are listed: a long data file, gol
   const hot = starting(a.lines, 'gap: slop-hot-spot:');
   expect(hot, a.out).toHaveLength(1);
   expect(hot[0]).toContain('src/hot.ts has 3 slop pattern hits');
+});
+
+/** A repository `accord skills sync` has written and committed, so the rendered copies sit in the tracked tree. */
+async function synced(): Promise<string> {
+  const repo = makeEmptyRepo();
+  dirs.push(repo);
+  writeFiles(repo, { 'accord/config.yml': CONFIG, 'accord/product/conventions.md': '# Conventions\n\n<!-- One rule per line. -->\n' });
+  const r = await run(['skills', 'sync'], repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  commitAll(repo);
+  return repo;
+}
+const REGISTER = '.claude/accord-panel/plugin/hooks/register.js';
+
+it('risk:regression an exact rendered copy is left out of the scan, and the same copy edited by hand is counted (12-ac-11)', async () => {
+  const repo = await synced();
+  const clean = await audit(repo);
+  expect(clean.out).not.toContain(REGISTER);
+
+  const copy = readFileSync(join(repo, REGISTER), 'utf8');
+  writeFileSync(join(repo, REGISTER), copy.replace(/\n$/, '') + '\n' + code(600));
+  commitAll(repo);
+  const edited = await audit(repo);
+  const gaps = starting(edited.lines, 'gap: file-too-long:');
+  expect(gaps.filter((g) => g.includes(REGISTER)), edited.out).toHaveLength(1);
 });
 
 it('risk:regression seven files with one to seven slop hits give five slop-hot-spot gaps, most hits first, and a fact naming two more (12-ac-11, D-14)', async () => {

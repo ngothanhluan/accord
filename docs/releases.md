@@ -4,7 +4,7 @@ Each section lists what changes for tickets in flight and for repositories pinne
 
 ## Unreleased
 
-This section carries the groups of Phase 12 that move rules from prose to tools. Only the finding kind mark below has a cut-off, 0.30.0; every other change reaches a ticket in flight at once.
+This section carries the groups of Phase 12 that move rules from prose to tools. The first group moves no rule to a new cut-off, so a ticket in flight gets each of its changes at once; the finding kind mark of a later group has the cut-off 0.30.0, named below.
 
 - `accord round` prints a `hint:` line, one per file, when the last round of a review recorded `Security: no pattern matched` and still holds a finding marked `risk: security`: the reviewer saw a risk the team's patterns missed. The review skill then asks the owner one question and adds a pattern to `accord/product/security.md` only on a yes.
 - The lane S skill states the grounds rule as the code applies it: it applies from round 2 for a ticket claimed at accord 0.4.1 or later, and before it from round 3 and for a Should only.

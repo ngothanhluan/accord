@@ -69,8 +69,7 @@ it('risk:security a trusted PR script prints the title and body and an untrusted
   // a trusted script that exits 3 is exit 2 quoting its stderr: no body file, no fallback to the template
   writeFileSync(join(repo, 'scripts', 'pr.mjs'), "process.stderr.write('boom from the script\\n');\nprocess.exit(3);\n");
   commitAll(repo, 'a failing script');
-  expect((await run(['pr', 'T-1'], repo)).code, 'a changed script is not run until it is allowed again').toBe(2);
-  expect((await trustAllow(repo, ['pr.command'])).code).toBe(0);
+  // an allow binds the command text, so the changed script file runs without a new allow (12-ac-12, the accepted D-01 gap)
   rmSync(bodyFile(repo), { force: true });
   const failed = await run(['pr', 'T-1'], repo);
   expect(failed.code, failed.out + failed.err).toBe(2);

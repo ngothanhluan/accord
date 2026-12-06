@@ -59,15 +59,22 @@ it('risk:security a trusted commit-message script builds a message the pattern t
   const bad = await run(['commit', 'check', file], repo);
   expect(bad.code, bad.out + bad.err).toBe(1);
 
-  // a script whose output breaks the rule still writes the file, and the command exits 1 naming the rule
+  // a script whose output breaks the rule still writes the file, and the command exits 1 naming the rule (the script file is changed here)
   writeFileSync(join(repo, 'scripts', 'message.mjs'), printing('fix cart')(marker));
   commitAll(repo, 'change the script');
-  expect((await run(['commit', 'message', 'T-1'], repo)).code, 'a changed script is not run until it is allowed again').toBe(2);
-  expect((await trustAllow(repo, ['commits.message.command'])).code).toBe(0);
+  // an allow binds the command text, so a changed script file runs without a new allow (12-ac-12, the accepted D-01 gap)
   const broken = await run(['commit', 'message', 'T-1'], repo);
   expect(broken.code, broken.out + broken.err).toBe(1);
   expect(broken.out).toContain('message-file:');
   expect(broken.out).toContain('commits.message.pattern');
+  // a changed command text is not run until it is allowed again (12-ac-1)
+  writeFileSync(join(repo, 'accord', 'config.yml'), SCRIPT_CONFIG.replace('command: node scripts/message.mjs', 'command: node scripts/message.mjs again'));
+  commitAll(repo, 'change the command');
+  const asked = await run(['commit', 'message', 'T-1'], repo);
+  expect(asked.code, 'a changed command text is not run until it is allowed again').toBe(2);
+  expect(asked.err).toContain('accord trust');
+  expect((await trustAllow(repo, ['commits.message.command'])).code).toBe(0);
+  expect((await run(['commit', 'message', 'T-1'], repo)).code).toBe(1);
 }, 120_000);
 
 it('risk:security an untrusted commit-message script is never run and the refusal names accord trust (D-04)', async () => {

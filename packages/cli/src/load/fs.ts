@@ -3,7 +3,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { appendedBlocks, branchGlob, branchIdOf, branchTemplateOf, branchTypesOf, CALL_SIGN, DEFAULT_BRANCH_TEMPLATE, expandBranchTypes, isIntactRender, isResearchPath, isResearchRecord, isSha, loadConfig, loadSnapshot, normaliseText, ownRecordsOnly, peopleOf, pinOf, RETIRED_FILES, SAFE_ID, scopeLines, shaEqual, sliceBranchName, splitRepoPath, TESTS_BASELINE, workOf } from '@accord-dev/accord-core';
+import { appendedBlocks, branchGlob, branchIdCandidates, branchIdOf, branchTemplateOf, branchTypesOf, CALL_SIGN, DEFAULT_BRANCH_TEMPLATE, expandBranchTypes, isIntactRender, isResearchPath, isResearchRecord, isSha, isSideBranchTip, loadConfig, loadSnapshot, normaliseText, ownRecordsOnly, peopleOf, pinOf, RETIRED_FILES, SAFE_ID, scopeLines, shaEqual, sliceBranchName, splitRepoPath, TESTS_BASELINE, workOf } from '@accord-dev/accord-core';
 import type { AccordConfig, BranchChange, BranchFact, ContentSince, RepoSnapshot, ResearchFact, SnapshotInput } from '@accord-dev/accord-core';
 import { gitStartFailure, runGitSync } from './git-spawn.js';
 import { resolveRepo } from './repos.js';
@@ -2326,22 +2326,38 @@ export function remoteRefs(root: string): string | undefined {
   }
 }
 
+/** Where the draft scans look besides `backlog/*`: the claim templates in force (each `{type}` already written out) and the config, whose subject templates tell a draft's tip. */
+export interface SideScan {
+  templates: readonly string[];
+  config?: AccordConfig;
+}
+
+/** The refs a draft can sit on under a claim template, local and origin's; the built-in `t/{id}` is never one, so a repository with no `branch:` lists exactly what it did. */
+const sidePatterns = (side: SideScan | undefined): string[] =>
+  (side?.templates ?? []).filter((t) => t !== DEFAULT_BRANCH_TEMPLATE && t.split('{id}').length === 2).flatMap((t) => ['refs/heads/' + branchGlob(t), 'refs/remotes/origin/' + branchGlob(t)]);
+
+/** Every id a branch `name` can carry under the claim templates of `side`. */
+const sideIdsOf = (name: string, side: SideScan | undefined): string[] => (side?.templates ?? []).flatMap((t) => branchIdCandidates(name, t));
+
 /**
  * ST-LN-16 D-19: the ticket files that `backlog/*` branches add over `ref`, the default ref, whose ids `known` does not hold and the tree of `ref` does not either, each read
  * from the tip of the branch that adds it. The branches are the local ones and origin's that `ref` does not already hold; origin's copy of a name wins over the local one, and the
- * branches go in code-point order, so the first of two that queue one id is the answer. A failed git call gives no drafts: they are a side view that never stops a command.
+ * branches go in code-point order, so the first of two that queue one id is the answer. With `side`, a branch the team's claim template names is read the same way when its tip commit is the queue
+ * subject of an id its name carries. A failed git call gives no drafts: they are a side view that never stops a command.
  */
-export function gitQueued(root: string, ref: string, known: (id: string) => boolean): Record<string, { branch: string; text: string }> {
+export function gitQueued(root: string, ref: string, known: (id: string) => boolean, side?: SideScan): Record<string, { branch: string; text: string }> {
   // a partial clone never fetches a blob here: the one fetch of the dashboard is its only network read
   const env = { ...process.env, GIT_NO_LAZY_FETCH: '1' };
   const run = (args: string[]): string => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024, env });
   const found: Record<string, { branch: string; text: string }> = {};
   try {
     const tips = new Map<string, string>();
-    for (const row of run(['for-each-ref', '--no-merged', ref, '--format=%(refname)%00%(objectname)', 'refs/heads/backlog', 'refs/remotes/origin/backlog']).split('\n')) {
-      const [name, sha] = row.split('\0');
-      const m = /^refs\/(heads|remotes\/origin)\/(backlog\/.+)$/.exec(name ?? '');
+    for (const row of run(['for-each-ref', '--no-merged', ref, '--format=%(refname)%00%(objectname)%00%(contents:subject)', 'refs/heads/backlog', 'refs/remotes/origin/backlog', ...sidePatterns(side)]).split('\n')) {
+      const [name, sha, subject] = row.split('\0');
+      const m = /^refs\/(heads|remotes\/origin)\/(.+)$/.exec(name ?? '');
       if (m === null || sha === undefined || sha === '') continue;
+      // a name the claim template gives is a draft only by its tip: the queue subject of an id the name carries
+      if (!m[2].startsWith('backlog/') && !sideIdsOf(m[2], side).some((id) => isSideBranchTip(subject ?? '', id, side?.config, 'queue'))) continue;
       if (m[1] === 'heads' && tips.has(m[2])) continue;
       tips.set(m[2], sha);
     }
@@ -2377,22 +2393,23 @@ export function gitQueued(root: string, ref: string, known: (id: string) => bool
  * - every branch-and-path pair that passes the static filters is read in one `cat-file --batch`; walking the branches in code-point order and each branch's paths in diff order, an id takes the first text that exists, as `gitQueued`'s per-tip filter gives.
  * Any failure of a shared step returns `gitQueued`'s own answer, and so does a tip that is no object name (T-08.9-21). Every value lives in this call's locals (D-04).
  */
-export function gitQueuedBatched(root: string, ref: string, known: (id: string) => boolean): Record<string, { branch: string; text: string }> {
+export function gitQueuedBatched(root: string, ref: string, known: (id: string) => boolean, side?: SideScan): Record<string, { branch: string; text: string }> {
   const env = { ...process.env, GIT_NO_LAZY_FETCH: '1' };
   const run = (args: string[], input?: string): string =>
     execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024, env, ...(input === undefined ? {} : { input }) });
   const found: Record<string, { branch: string; text: string }> = {};
   try {
     const tips = new Map<string, string>();
-    for (const row of run(['for-each-ref', '--no-merged', ref, '--format=%(refname)%00%(objectname)', 'refs/heads/backlog', 'refs/remotes/origin/backlog']).split('\n')) {
-      const [name, sha] = row.split('\0');
-      const m = /^refs\/(heads|remotes\/origin)\/(backlog\/.+)$/.exec(name ?? '');
+    for (const row of run(['for-each-ref', '--no-merged', ref, '--format=%(refname)%00%(objectname)%00%(contents:subject)', 'refs/heads/backlog', 'refs/remotes/origin/backlog', ...sidePatterns(side)]).split('\n')) {
+      const [name, sha, subject] = row.split('\0');
+      const m = /^refs\/(heads|remotes\/origin)\/(.+)$/.exec(name ?? '');
       if (m === null || sha === undefined || sha === '') continue;
+      if (!m[2].startsWith('backlog/') && !sideIdsOf(m[2], side).some((id) => isSideBranchTip(subject ?? '', id, side?.config, 'queue'))) continue;
       if (m[1] === 'heads' && tips.has(m[2])) continue;
       tips.set(m[2], sha);
     }
     if (tips.size === 0) return found;
-    if ([...tips.values()].some((sha) => !/^[0-9a-f]{40,64}$/.test(sha))) return gitQueued(root, ref, known);
+    if ([...tips.values()].some((sha) => !/^[0-9a-f]{40,64}$/.test(sha))) return gitQueued(root, ref, known, side);
     const onDefault = new Set<string>();
     for (const f of run(['ls-tree', '-z', '--name-only', ref, '--', 'accord/tickets/']).split('\0')) {
       const id = /^accord\/tickets\/([^/]+)\.md$/.exec(f)?.[1];
@@ -2480,7 +2497,7 @@ export function gitQueuedBatched(root: string, ref: string, known: (id: string) 
       if (text !== undefined && !Object.hasOwn(found, c.id)) found[c.id] = { branch: c.name, text };
     });
   } catch {
-    return gitQueued(root, ref, known);
+    return gitQueued(root, ref, known, side);
   }
   return found;
 }
@@ -2492,7 +2509,7 @@ export function gitQueuedBatched(root: string, ref: string, known: (id: string) 
 export function withQueued(root: string, snapshot: RepoSnapshot): RepoSnapshot {
   const ref = snapshot.defaultRef?.ref ?? doneRef(root);
   if (ref === undefined) return snapshot;
-  const found = gitQueuedBatched(root, ref, (id) => Object.hasOwn(snapshot.tickets, id));
+  const found = gitQueuedBatched(root, ref, (id) => Object.hasOwn(snapshot.tickets, id), { templates: snapshot.branchTemplates ?? [DEFAULT_BRANCH_TEMPLATE], config: snapshot.config });
   const ids = Object.keys(found);
   if (ids.length === 0) return snapshot;
   const files = { ...gitFilesAt(root, ref, ['accord/config.yml']), ...Object.fromEntries(ids.map((id) => ['accord/tickets/' + id + '.md', found[id].text])) };

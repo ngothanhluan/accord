@@ -1,13 +1,14 @@
-// ST-LN-83 D-03, D-06 `accord new ticket --queue`: put the draft ticket on a new branch backlog/<id>-<date> made from origin's
-// default branch, in a temporary worktree, and push it. G-07-2 (A-1): when origin's default branch has a people mapping that does not list the
+// ST-LN-83 D-03, D-06 `accord new ticket --queue`: put the draft ticket on a new branch made from origin's default branch, in a temporary worktree, and
+// push it. The branch is named the way the team's `branch:` template names a claim, with chore as its type, when that template names new claims; else backlog/<id>-<date>. G-07-2 (A-1): when origin's default branch has a people mapping that does not list the
 // creator, the same commit holds one added people line in accord/config.yml. Nothing of the checkout the command runs in is written: HEAD's
 // config.yml is only read, to tell the session whether an uncommitted entry is left to remove, so it works from inside a ticket session:
 // that ticket's branch, HEAD, working tree and worktrees stay as they were.
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { addPersonEntry, lintSnapshot, loadSnapshot, peopleOf, renderSubject } from '@accord-dev/accord-core';
+import { addPersonEntry, branchFieldsOf, lintSnapshot, loadSnapshot, peopleOf, renderSubject, sideBranchName } from '@accord-dev/accord-core';
 import { gitDefaultRef, gitFilesAt, loadRefInput, UsageError } from '../load/fs.js';
+import { shown } from '../load/script-trust.js';
 import type { CommandContext } from '../run.js';
 import type { Creator } from './ticket-shared.js';
 import { git, gitNoPrompt, gitOk } from './worktree.js';
@@ -53,11 +54,11 @@ const listsKey = (people: Record<string, string> | undefined, key: string): bool
   people !== undefined && Object.keys(people).some((k) => k.toLowerCase() === key.toLowerCase());
 
 /**
- * Write each text of `files` (a path under accord/tickets/ and its text) on `backlog/<id in lower case>-<date>`, one commit over origin's default
- * branch, and push that commit. A single ticket passes one file; an epic and its stories (ST-LN-28 D-14) pass them all, `id` being the epic's.
+ * Write each text of `files` (a path under accord/tickets/ and its text) on the branch `sideBranchName` gives (`backlog/<id in lower case>-<date>`, or the team's claim
+ * template with chore as its type), one commit over origin's default branch, and push that commit. A single ticket passes one file; an epic and its stories (ST-LN-28 D-14) pass them all, `id` being the epic's.
  * The commit also holds the `creator`'s people entry, added to the default branch's accord/config.yml, when that file has a people mapping
  * that does not list the creator (G-07-2 A-1); a default branch with no people mapping gets none, so the queue never switches the id convention on.
- * Prints the branch, the base, the subject and the `queue.merge` setting, which the queue route of `/accord` (`/accord queue <idea>`) acts on (D-02, D-03), then a `people:` line
+ * Prints the branch, the id, the base, the subject and the `queue.merge` setting, which the queue route of `/accord` (`/accord queue <idea>`) acts on (D-02, D-03), then a `people:` line
  * about the creator's entry.
  */
 export function queueTicket(ctx: CommandContext, id: string, files: Record<string, string>, date: string = utcDate(), creator?: Creator): number {
@@ -73,7 +74,10 @@ export function queueTicket(ctx: CommandContext, id: string, files: Record<strin
   if (ref === undefined) throw new UsageError('no origin/main in this clone - run git fetch origin, then try again' + NOTHING);
   const short = ref.replace('refs/remotes/origin/', '');
   const base = git(root, ['rev-parse', ref]).trim();
-  const branch = 'backlog/' + id.toLowerCase() + '-' + date;
+  const draft = files['accord/tickets/' + id + '.md'];
+  const named = sideBranchName('queue', { id, title: draft === undefined ? undefined : branchFieldsOf(draft).title, date }, ctx.snapshot.claimTemplate, ctx.snapshot.config);
+  const branch = named.name;
+  if (named.warning !== undefined) ctx.stderr.write('warning: ' + shown(named.warning) + '\n');
 
   // T-07-05, T-07-08: the branch name is valid and free everywhere, and the default branch does not hold the ticket, before the temporary worktree is made
   if (!gitOk(root, ['check-ref-format', '--branch', branch])) throw new UsageError(`${branch} is not a valid branch name` + NOTHING);
@@ -168,7 +172,7 @@ export function queueTicket(ctx: CommandContext, id: string, files: Record<strin
   } catch (err) {
     throw new UsageError(`the draft is committed as ${sha} but the push failed: ${firstLine(err)} - push it with git push origin ${sha}:refs/heads/${branch}`);
   }
-  ctx.stdout.write(`branch: ${branch}\nbase: ${short}\ntitle: ${subject}\nmerge: ${ctx.snapshot.config?.queue?.merge ?? 'owner'}\n`);
+  ctx.stdout.write(`branch: ${branch}\nid: ${id}\nbase: ${short}\ntitle: ${subject}\nmerge: ${ctx.snapshot.config?.queue?.merge ?? 'owner'}\n`);
   if (config !== undefined && creator !== undefined) {
     const clause = removeHere ? '; remove this entry, and only it, from accord/config.yml here, leaving every other line as it is' : '';
     ctx.stdout.write(`people: ${JSON.stringify(creator.key)}: ${creator.initials} - committed with the draft${clause}\n`);

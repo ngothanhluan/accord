@@ -20,8 +20,8 @@ const FOLLOW = ['accord/lane-s.md', 'accord/lane-r.md', 'accord/verify-ci.md', '
 const EXEMPT: Readonly<Record<string, string>> = {
   // a queued draft's pull request is merged at once and its short body is the idea
   'accord/queue.md': '4. Open the pull request when `gh` is available with `gh pr create --head <branch> --base <base> --title "<title>" --body "<the idea>"`, using the lines it printed; otherwise show the `branch:` line and ask the owner to open it.',
-  // the pin pull request moves one version pin and regenerates skill files: one fixed sentence
-  'accord/upgrade.md': '   `gh pr create --head <branch> --base <base> --title "<title>" --body "Moves the version pin and regenerates the skill files."`,',
+  // the pin pull request moves one version pin and regenerates skill files: its body is the file `accord upgrade` writes (the Changes to watch of each release), the one fixed sentence only for an older accord that wrote none
+  'accord/upgrade.md': '   `gh pr create --head <branch> --base <base> --title "<title>" --body-file "<body-file>"`,',
   // drop and move pull requests carry the owner's reason
   'accord/ids.md': '   `gh pr create --head <branch> --base <base> --title "<title>" --body "<reason>"` when `gh` is available,',
   // conventions-draft PR: fixed body, CONTEXT Ruling (plan check, 2026-11-20): a team template asks for testing or screenshot sections that do not apply to a conventions.md change

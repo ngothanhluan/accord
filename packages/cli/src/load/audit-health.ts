@@ -135,7 +135,7 @@ export async function auditHealth(ctx: CommandContext, deps: HealthDeps): Promis
       const named = `${s.kind} "${shown(s.command)}"`;
       if (i.state === 'allowed') fact('script', `${named} allowed here`);
       else if (i.state === 'never') gap('script-untrusted', `${named} has not been allowed in this repository, so it never runs`, FIX_TRUST(s.kind));
-      else gap('script-trust-stale', `${named} ${i.state === 'other-command' ? 'is not the command that was allowed' : 'or the files it reaches changed since it was allowed'}, so it does not run`, FIX_TRUST(s.kind));
+      else gap('script-trust-stale', `${named} is not the command that was allowed, so it does not run`, FIX_TRUST(s.kind));
     }
   }
 

@@ -1,12 +1,13 @@
 // `accord trust` binds an allow to the script kind and its command text and to nothing else: it shows each declared script with its digest and no file list, allows
-// several kinds in one write or none, and a full revoke also clears the record files an older accord wrote.
+// several kinds in one write or none, a full revoke also clears the record files an older accord wrote, and `accord audit` and the command description speak of the
+// command text and nothing else.
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import * as trustModule from '../src/load/script-trust.js';
 import { TRUST_RECORD } from '../src/load/script-trust.js';
-import { commitAll, gitRun, makeRepo, run } from './helpers/repo.js';
+import { commitAll, gitRun, makeEmptyRepo, makeRepo, run, trustAllow } from './helpers/repo.js';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -117,4 +118,56 @@ it('risk:concurrency two kinds named in one accord trust call are both written o
 
 it('risk:regression the trust module exports only the command-text surface (D-01)', () => {
   expect(Object.keys(trustModule).sort()).toEqual(['SCRIPT_KINDS', 'TRUST_RECORD', 'allowScripts', 'inspect', 'recordWarning', 'revokeScripts', 'scriptRefusal', 'shortDigest', 'shown', 'trustFile']);
+});
+
+/** Every `accord-trust*.json` record under the git common dir, by name, with its bytes. */
+function trustRecords(repo: string): Record<string, string> {
+  const dir = resolve(repo, gitRun(repo, 'rev-parse', '--git-common-dir').trim());
+  return Object.fromEntries(readdirSync(dir).filter((n) => /^accord-trust.*\.json$/.test(n)).map((n) => [n, readFileSync(join(dir, n), 'utf8')]));
+}
+
+it('risk:security accord audit keeps a script allowed after its file changed and reports script-trust-stale only for a changed command text, writing no trust record (12-ac-1, D-03)', async () => {
+  const repo = makeEmptyRepo();
+  dirs.push(repo);
+  const init = await run(['init'], repo);
+  expect(init.code, init.out + init.err).toBe(0);
+  const config = join(repo, 'accord', 'config.yml');
+  appendFileSync(config, 'git:\n  sync: ./sync.sh\n');
+  writeFileSync(join(repo, 'sync.sh'), '#!/bin/sh\nexit 0\n');
+  commitAll(repo);
+  const audit = async (): Promise<string[]> => (await run(['audit'], repo)).out.split('\n').filter((l) => l !== '');
+  const gapsOf = (lines: string[]): string[] => lines.filter((l) => l.startsWith('gap: script-'));
+
+  expect(gapsOf(await audit())).toEqual([expect.stringContaining('gap: script-untrusted: git.sync "./sync.sh" has not been allowed in this repository, so it never runs')]);
+
+  const allowed = await trustAllow(repo, ['git.sync']);
+  expect(allowed.code, allowed.out + allowed.err).toBe(0);
+  const before = trustRecords(repo);
+
+  // a change to the script file alone leaves the script allowed, with no gap
+  writeFileSync(join(repo, 'sync.sh'), '#!/bin/sh\necho changed\nexit 0\n');
+  const edited = await audit();
+  expect(edited.filter((l) => l.startsWith('fact: script:') && l.includes('git.sync')), edited.join('\n')).toEqual([expect.stringContaining('git.sync "./sync.sh" allowed here')]);
+  expect(gapsOf(edited)).toEqual([]);
+
+  // a changed command text is not the command that was allowed
+  writeFileSync(config, readFileSync(config, 'utf8').replace('sync: ./sync.sh', 'sync: ./other.sh'));
+  const stale = gapsOf(await audit());
+  expect(stale).toHaveLength(1);
+  expect(stale[0]).toContain('gap: script-trust-stale: git.sync "./other.sh" is not the command that was allowed, so it does not run');
+  expect(stale[0]).toContain('accord trust');
+  for (const word of ['files it reaches', 'changed since']) expect(stale[0], word).not.toContain(word);
+
+  // the audit read the record and wrote nothing
+  expect(trustRecords(repo)).toEqual(before);
+});
+
+it('risk:regression accord trust --help says an allow is bound to the command text and that a full revoke removes the older record files (12-ac-2, D-03)', async () => {
+  const { repo } = sandbox();
+  const help = await run(['trust', '--help'], repo);
+  expect(help.code).toBe(0);
+  const text = (help.out + help.err).replace(/\s+/g, ' ');
+  expect(text).toContain('bound to the command text');
+  expect(text).toContain('with no script named, every allow and the older record files');
+  for (const word of ['covers', 'the files it reaches', 'changed since']) expect(text, word).not.toContain(word);
 });

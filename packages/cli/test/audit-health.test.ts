@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { CONFIG, pinned, RUNNING } from '../../../test/helpers/lane.js';
 import { cachePath, requestLatest } from '../src/commands/registry.js';
-import { cleanup, commitAll, gitRun, makeEmptyRepo, run, trustAllow, writeFiles } from './helpers/repo.js';
+import { cleanup, commitAll, gitRun, makeEmptyRepo, run, writeFiles } from './helpers/repo.js';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -165,7 +165,7 @@ it('risk:complex-branching the npm latest check says no observation when offline
   rmSync(cachePath(), { force: true });
 });
 
-it('risk:regression accord audit checks the workflow rendered files trust and the security file (D-08)', async () => {
+it('risk:regression accord audit checks the workflow rendered files and the security file (D-08)', async () => {
   const repo = await initialised('git:\n  sync: ./sync.sh\n');
   writeFiles(repo, { 'sync.sh': '#!/bin/sh\nexit 0\n' });
   commitAll(repo);
@@ -193,12 +193,6 @@ it('risk:regression accord audit checks the workflow rendered files trust and th
   twice.hooks.SubagentStart.push(twice.hooks.SubagentStart[0]);
   saveSettings(repo, twice);
   expect(line((await audit(repo)).lines, 'gap: hook-doubled:')).toContain('SubagentStart');
-
-  // trust: an allow that a changed script no longer matches
-  const allowed = await trustAllow(repo, ['git.sync']);
-  expect(allowed.code, allowed.out + allowed.err).toBe(0);
-  writeFiles(repo, { 'sync.sh': '#!/bin/sh\necho changed\nexit 0\n' });
-  expect(line((await audit(repo)).lines, 'gap: script-trust-stale: git.sync'), 'stale').toContain('accord trust');
 
   // the security file: a line the guard refuses
   writeFiles(repo, { 'accord/product/security.md': '# Security review\n\n## Patterns\n\n- this is no pattern\n' });

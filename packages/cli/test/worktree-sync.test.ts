@@ -424,7 +424,7 @@ it('risk:security Continue does not run an unallowed git.sync, leaves the branch
   expect(behind[0]).toContain('accord trust');
   // round 3 WR-03: Continue checks the ticket's worktree, so the line names it, not the checkout Continue runs from
   const sibName = (sib.replaceAll('\\', '/').split('/').pop() ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  expect(behind[0]).toMatch(new RegExp(`git\\.sync is not allowed to run here yet - run accord trust in "[^"]*${sibName}" to see what it covers, then accord trust git\\.sync@<the digest it shows> there`));
+  expect(behind[0]).toMatch(new RegExp(`git\\.sync is not allowed to run here yet - run accord trust in "[^"]*${sibName}" to see its command and digest, then accord trust git\\.sync@<the digest it shows> there`));
 }, 240_000);
 
 it('risk:security Continue checks and runs the git.sync of the ticket worktree, so following its behind: hint lets the next Continue sync when the two texts differ (round 4 WR-05)', async () => {

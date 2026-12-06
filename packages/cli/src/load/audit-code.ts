@@ -1,0 +1,66 @@
+// The time-boxed read of the tracked tree for `accord audit` group 4: line counts of every tracked text file, so the longest ones are named. It reads only paths `git ls-files` already listed for
+// the audit, so it starts no git process, and it never follows a link.
+import { lstatSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { codeGaps, maxFileLines, slopSkipped } from '@accord-dev/accord-core';
+import type { AuditFact, AuditGap, SkillFile } from '@accord-dev/accord-core';
+import type { CommandContext } from '../run.js';
+
+/** A file over this size is not read: it is counted as skipped. */
+export const TREE_FILE_MAX = 1024 * 1024;
+/** A NUL byte in the first bytes of a file marks it binary. */
+const BINARY_HEAD = 8192;
+
+/** What the command hands the loader: a loader imports no command (an ESLint rule holds it), so the time box and the list of copies `accord skills sync` writes come from the caller. */
+export interface CodeDeps {
+  budgetMs: () => number;
+  rendered: () => SkillFile[];
+}
+
+/** The lines of a text: the line breaks counted, and a last line without one counted too, so a final newline adds no line. */
+function lineCount(text: string): number {
+  let n = 0;
+  for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) n++;
+  return text !== '' && !text.endsWith('\n') ? n + 1 : n;
+}
+
+/** The text of one tracked file, or undefined when it is not a regular file, is over the size cap, holds a NUL byte near its start, or is gone. */
+function readTracked(path: string): string | undefined {
+  try {
+    const stat = lstatSync(path);
+    if (!stat.isFile() || stat.size > TREE_FILE_MAX) return undefined;
+    const bytes = readFileSync(path);
+    if (bytes.subarray(0, BINARY_HEAD).includes(0)) return undefined;
+    return bytes.toString('utf8').replace(/\r\n/g, '\n');
+  } catch {
+    return undefined;
+  }
+}
+
+/** Group 4 of the audit: the facts and gaps of the tracked tree, read until the time box is spent. */
+export function auditCode(ctx: CommandContext, tracked: readonly string[], deps: CodeDeps): { facts: AuditFact[]; gaps: AuditGap[] } {
+  const config = ctx.snapshot.config;
+  const bound = maxFileLines(config);
+  const exempt = deps.rendered().map((f) => f.path);
+  const candidates = tracked.filter((p) => !slopSkipped(p, config?.generated ?? [], exempt));
+  const long: { path: string; n: number }[] = [];
+  let scanned = 0;
+  let skipped = 0;
+  let cutAt: number | undefined;
+  const started = Date.now();
+  for (const path of candidates) {
+    if (Date.now() - started >= deps.budgetMs()) {
+      cutAt = scanned;
+      break;
+    }
+    const text = readTracked(join(ctx.root, path));
+    if (text === undefined) {
+      skipped++;
+      continue;
+    }
+    scanned++;
+    const n = lineCount(text);
+    if (n > bound) long.push({ path, n });
+  }
+  return codeGaps({ bound, long, hot: [], scanned, skipped, unscanned: 0, cutAt });
+}

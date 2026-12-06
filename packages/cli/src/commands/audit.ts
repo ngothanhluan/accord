@@ -6,6 +6,7 @@ import { auditLines, CONVENTIONS_THIN, conventionLines, conventionsEmpty, commit
 import type { AuditFact, AuditGap } from '@accord-dev/accord-core';
 import { gitDefaultRef, gitTracked } from '../load/fs.js';
 import { machineFacts } from '../load/audit-facts.js';
+import { auditCode } from '../load/audit-code.js';
 import { auditHealth, NOT_CHECKED } from '../load/audit-health.js';
 import type { HealthDeps } from '../load/audit-health.js';
 import { auditHygiene } from '../load/audit-hygiene.js';
@@ -15,6 +16,8 @@ import { printable } from '../load/detect.js';
 import { scriptRefusal, shown } from '../load/script-trust.js';
 import { runTeamCommand } from '../load/team-run.js';
 import type { CommandContext } from '../run.js';
+import { renderedFilesOf } from './branch-fact.js';
+import { slopScanBudgetMs } from './fetch-limit.js';
 import { norm } from './leftover.js';
 import { latestRelease, newer } from './notice.js';
 import { readRegular, renderHealth } from './skills.js';
@@ -76,10 +79,10 @@ export async function audit(ctx: CommandContext): Promise<number> {
   fact('formatter', m.formatters.length === 0 ? 'none' : tools(m.formatters));
   fact('typecheck', m.typechecks.length === 0 ? 'none found' : m.typechecks.map((t) => `${printable(t.file)} ${t.what}`).join(', '));
   fact('tests', m.tests.length === 0 ? 'none found' : m.tests.join(', '));
-  // Phase 08.8 D-16 (IN-03): when the read cap left config files unread, the linter, type-check and test facts above are partial; say so.
+  // when the read cap left config files unread, the linter, type-check and test facts above are partial; say so.
   if (m.reads.total > m.reads.read) fact('config-files-read', `${m.reads.read} of ${m.reads.total}`);
 
-  // D-01 (plan check W1): a set pr.command replaces the template entirely, so it leaves no PR-template gap; an unreadable config cannot say.
+  // a set pr.command replaces the template entirely, so it leaves no PR-template gap; an unreadable config cannot say.
   const found = findTemplate(tracked, config?.pr?.template);
   const where = found === undefined ? 'none' : printable(found.path) + (found.count !== undefined && found.count > 1 ? ` (first of ${found.count}; set pr.template to choose)` : '');
   if (config === undefined) fact('pr-template', `${where}; pr.command not checked (${NOT_CHECKED})`);
@@ -109,15 +112,20 @@ export async function audit(ctx: CommandContext): Promise<number> {
     for (const p of subjectRuleProblems(ctx.snapshot, rule)) gap('subject-breaks-rule', `commits.subjects.${p.name} renders "${p.subject}", which breaks the commit rule: ${p.problem}`, p.fix);
   }
 
-  // group 2 (D-08, D-18): accord's own setup, after group 1
+  // group 2: accord's own setup, after group 1
   const health = await auditHealth(ctx, HEALTH);
   for (const f of health.facts) fact(f.name, f.value);
   for (const g of health.gaps) gap(g.id, g.text, g.fix);
 
-  // group 3 (Phase 8.2 D-01..D-08): work hygiene; reads git and files, writes nothing, fetches nothing
+  // group 3: work hygiene; reads git and files, writes nothing, fetches nothing
   const hygiene = await auditHygiene(ctx, HYGIENE);
   for (const f of hygiene.facts) fact(f.name, f.value);
   for (const g of hygiene.gaps) gap(g.id, g.text, g.fix);
+
+  // group 4: the code already in the repository, read from the tracked list above inside a time box
+  const code = auditCode(ctx, tracked, { budgetMs: slopScanBudgetMs, rendered: renderedFilesOf(config) });
+  for (const f of code.facts) fact(f.name, f.value);
+  for (const g of code.gaps) gap(g.id, g.text, g.fix);
 
   // group 6: the team's own audit script, run only when accord trust allowed exactly this command text; an untrusted one is left to group 2's script-untrusted gap
   const command = config?.audit?.command;
@@ -136,7 +144,7 @@ export async function audit(ctx: CommandContext): Promise<number> {
     else if (r.code === 0) fact('team-audit', 'passed');
     else {
       const said = first(r.stdout) ?? first(r.stderr);
-      // Phase 08.8 D-16 (IN-05): cut the raw line first, then escape it, so an escape such as `<U+001B>` is never cut in half
+      // cut the raw line first, then escape it, so an escape such as `<U+001B>` is never cut in half
       const text = said === undefined ? (r.code === null ? `audit.command was killed${r.signal === null ? '' : ' by ' + r.signal}` : `audit.command exited ${r.code} and printed nothing`) : shown([...said].slice(0, TEAM_LINE_MAX).join(''));
       gap('team-audit', text, fix);
     }

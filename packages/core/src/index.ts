@@ -259,6 +259,8 @@ export { dashboard, isOpenWork } from './status/dashboard.js';
 export { BASELINE_LISTED, baselineGap, branchGaps, deferredGaps, draftAge, draftStaleGaps, leftoverGaps, NO_COMMAND_BRANCH, SAFE_BRANCH, SAFE_ID, ticketIdleGaps } from './audit/hygiene.js';
 export type { ClaimRefFact, OldDraft } from './audit/hygiene.js';
 export { KIND_IDS_SHOWN, kindGaps, repeatedKinds } from './audit/repeated-kinds.js';
+export { CODE_LISTED, codeGaps, worstFiles } from './audit/code.js';
+export type { CodeInput } from './audit/code.js';
 export { deferredMark, ownerDeferred, ratingOf } from './tickets/deferred.js';
 export type { DeferredMark, DeferredRating, OwnerDeferred } from './tickets/deferred.js';
 export { rejectedLines, relatedIds, relatedParts, relatedText } from './tickets/related.js';

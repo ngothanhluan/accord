@@ -2,7 +2,7 @@
   "packages/cli/src/commands/anchor.ts": 8,
   "packages/cli/src/commands/approval-blockers.ts": 1,
   "packages/cli/src/commands/approve.ts": 1,
-  "packages/cli/src/commands/audit.ts": 9,
+  "packages/cli/src/commands/audit.ts": 4,
   "packages/cli/src/commands/branch-fact.ts": 1,
   "packages/cli/src/commands/brief.ts": 24,
   "packages/cli/src/commands/budget.ts": 3,

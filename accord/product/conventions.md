@@ -15,3 +15,4 @@
 - Owner quotes in a ticket's Decisions and Corrections, in ledger Rulings, and in approval commit messages are written as a faithful English translation that keeps the owner's meaning and drops nothing, whatever language the owner used.
 - On Windows, every test run (plan baseline, affected, verify) sets `ACCORD_BASH` to Git Bash after `npm run build`, or runs from Git Bash, since from PowerShell `bash` is the WSL shim and the executed CI-script cases are recorded skipped.
 - Test helpers that commit or merge never depend on the host's git config: they supply a fixture identity when the repository has none, and turn commit signing off.
+- A comment under `packages/*/src` states its reason in words and cites no private planning id (a decision id or a Phase number); a public ticket id like `ST-LN-84` may stay, and a rule a test can hold goes into that test — enforced by: packages/cli/test/comment-ratchet.test.ts

@@ -8,7 +8,7 @@ const read = (path: string): string => readFileSync(new URL(path, import.meta.ur
 const design = read('../../../docs/design.md');
 const readme = read('../../../README.md');
 const cliReadme = read('../../cli/README.md');
-const releases = read('../../../docs/releases.md');
+const releases = read('../../../CHANGELOG.md');
 const flat = (text: string): string => text.replace(/\s+/g, ' ');
 /** The phrases a text lacks, so a failing case names each one. */
 const lacks = (text: string, parts: readonly string[]): string[] => parts.filter((p) => !text.includes(p));
@@ -21,7 +21,7 @@ const paragraph = (name: string): string => {
 };
 /** The table row of a README that opens with the given command text; empty when there is none. */
 const row = (command: string, text: string = readme): string => text.split('\n').find((l) => l.startsWith(`| \`${command}`)) ?? '';
-/** The section of releases.md that holds this phase: `## 0.29.0 — <date>` once released, `## Unreleased` before; up to the next `## ` heading; empty when there is none. */
+/** The section of CHANGELOG.md that holds this phase: `## 0.29.0 — <date>` once released, `## Unreleased` before; up to the next `## ` heading; empty when there is none. */
 const unreleased = (): string => {
   let start = releases.indexOf('\n## 0.29.0 — ');
   if (start < 0) start = releases.indexOf('\n## Unreleased');
@@ -134,7 +134,7 @@ it('risk:regression the README rows name the review commands, their options and 
 
 it('risk:regression the unreleased notes say what changes for a ticket in flight and a repository pinned to 0.28.1 (D-01 to D-21, T-10.1.1-34)', () => {
   const notes = flat(unreleased());
-  expect(notes, 'docs/releases.md has no ## 0.29.0 or ## Unreleased section').not.toBe('');
+  expect(notes, 'CHANGELOG.md has no ## 0.29.0 or ## Unreleased section').not.toBe('');
   expect(
     lacks(notes, [
       // plan 01's line, kept

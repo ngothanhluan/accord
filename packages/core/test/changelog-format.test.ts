@@ -1,0 +1,97 @@
+// Phase 13 G2 (D-13, R7): the heading grammar of CHANGELOG.md, the three parts of each entry from 0.30.0 on, and that the re-cut of the 0.30.0 entry kept every sentence.
+// The section reader is copied from the design tests, not imported; plan 12 adds the shared parser.
+import { readFileSync } from 'node:fs';
+import { expect, it } from 'vitest';
+
+const text = readFileSync(new URL('../../../CHANGELOG.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const PARTS = ['### New', '### Changes to watch', '### Fixes'];
+const HEADING = /^## (?:Unreleased|(\d+)\.(\d+)\.(\d+) — \d{4}-\d{2}-\d{2})$/;
+
+interface Section {
+  heading: string;
+  version: number[] | undefined;
+  lines: string[];
+}
+
+/** The `## ` sections of the file, outside fenced code, each with its heading and the lines under it. */
+const sections = (): Section[] => {
+  const out: Section[] = [];
+  let fenced = false;
+  for (const line of text.split('\n')) {
+    if (/^```/.test(line)) fenced = !fenced;
+    if (!fenced && line.startsWith('## ')) {
+      const m = HEADING.exec(line);
+      out.push({ heading: line, version: m?.[1] === undefined ? undefined : [Number(m[1]), Number(m[2]), Number(m[3])], lines: [] });
+    } else out.at(-1)?.lines.push(line);
+  }
+  return out;
+};
+/** Negative when a is older than b. */
+const compare = (a: number[], b: number[]): number => a[0]! - b[0]! || a[1]! - b[1]! || a[2]! - b[2]!;
+/** Whether an entry has the three parts: `## Unreleased` and every release from 0.30.0 on. */
+const threePart = (s: Section): boolean => s.version === undefined || compare(s.version, [0, 30, 0]) >= 0;
+/** The `### ` lines of a section, outside fenced code. */
+const parts = (s: Section): string[] => {
+  let fenced = false;
+  return s.lines.filter((l) => {
+    if (/^```/.test(l)) fenced = !fenced;
+    return !fenced && l.startsWith('### ');
+  });
+};
+/** The sentences of a text, bullet marks and `### ` lines dropped, whitespace collapsed, sorted so only the set matters. */
+const sentences = (body: string): string[] =>
+  body
+    .split('\n')
+    .filter((l) => !l.startsWith('### '))
+    .flatMap((l) => l.replace(/^- /, '').split(/(?<=[.!?])\s+(?=[A-Z`])/))
+    .map((s) => s.replace(/\s+/g, ' ').trim())
+    .filter((s) => s !== '')
+    .sort();
+
+// The 0.30.0 entry as 0.30.0 first shipped it, before the re-cut into three parts.
+const OLD_ENTRY = `Release 0.30.0 is a minor release. It carries Phase 12, which moves rules from prose to tools: a security-pattern hint of \`accord round\`, a trust record that binds the command text of a script, a kind on each Must and Should finding of a review, two new groups of \`accord audit\` and the lint rule \`lint.conventions-enforced-by\`. The first group moves no rule to a new cut-off, so a ticket in flight gets each of its changes at once; the finding kind mark of a later group has the cut-off 0.30.0, named below, and a ticket claimed at 0.30.0 or later is held to it. Every person runs \`accord trust\` once more for each script they use, because the older trust records are not read. A repository pinned to 0.29.1 runs \`accord upgrade\` to take the release.
+
+- \`accord round\` prints a \`hint:\` line, one per file, when the last round of a review recorded \`Security: no pattern matched\` and still holds a finding marked \`risk: security\`: the reviewer saw a risk the team's patterns missed. The review skill then asks the owner one question and adds a pattern to \`accord/product/security.md\` only on a yes.
+- The lane S skill states the grounds rule as the code applies it: it applies from round 2 for a ticket claimed at accord 0.4.1 or later, and before it from round 3 and for a Should only.
+- The executor extends the test that already covers the code it changes before it adds a new one when its brief is a fix. The reviewer's test line gains two items: a test title its body no longer checks, and a check on text alone where a behaviour could be observed.
+- At verify, a rule that should outlive its ticket is offered as a check before a prose line, in the order \`./verify-enforcement.md\` gives: remove the cause, a gate or CI check, a lint rule, a test that scans the source, then a prose line. A check that does not exist yet is queued as a draft ticket on the owner's yes and never built at verify.
+- Trust binds the command text. After upgrading, every person runs \`accord trust\` once more for each script they use (\`git.sync\`, \`tracker.command\`, \`build.regenerate\` and the other script keys), because an allow now binds the script's command text in \`accord/config.yml\` and the older record files are not read. A changed command text still asks again. What this accepts: an edit to only a script file the command runs, such as \`scripts/sync.sh\`, is not asked about again, because the person working on that branch already runs its code through its tests, and a team that allows a script reviews the pull requests that change its files. \`accord trust --revoke\` with no script named removes the older record files together with the new one.
+- From 0.30.0 each Must and Should of a review records a kind: the review line ends \` — kind: <id>\`, one id from the fixed list in accord's core (\`other\` fits nothing). A ticket claimed before 0.30.0 is not held to it, so a ticket in flight is not blocked. \`accord record\` and \`accord gate done\` refuse a finding with no kind or a kind off the list, and no strictness level lowers that refusal. What this accepts: a finding with no kind blocks its ticket until the line is fixed.
+- \`accord audit\` gains two groups. The first lists the longest tracked files (\`file-too-long\`), the files with the most slop hits (\`slop-hot-spot\`, inside a 10 second time box that says \`slop scan cut at <n> files\` when it is spent) and a conventions line whose path-shaped \`enforced by:\` target is no tracked file (\`enforced-by-missing\`), at most five of each with a count of the rest. A rule id the audit did not find in the rules it could read is only a fact (\`enforced-by-rules\`), never a gap, because a preset or an unquoted rule name is not read. The second lists a finding kind (\`finding-kind-repeated\`) that two or more done tickets claimed from 0.30.0 recorded, with the \`finding-kind-other\` fact beside it. Each fix is a draft ticket through \`/accord queue <idea>\`, and \`/accord-audit\` offers them one at a time.
+- \`accord lint\` gains \`lint.conventions-enforced-by\`, a warning on a conventions line whose \`enforced by:\` target is a path that no file of the repository holds. A rule id is left to the audit. What this accepts: the default is a warning, so a conventions line that names a missing check does not fail \`accord lint\` or CI until a team raises the rule with \`strictness.levels\`.`;
+
+it('risk:parsing every ## heading is Unreleased or a version and date, versions descend strictly and Unreleased comes first (D-13)', () => {
+  const all = sections();
+  expect(all.length, 'CHANGELOG.md holds no ## section').toBeGreaterThan(0);
+  expect(all.map((s) => s.heading).filter((h) => !HEADING.test(h)), 'a heading breaks `## <version> — <date>` or `## Unreleased`').toEqual([]);
+  expect(all.findIndex((s) => s.version === undefined), 'Unreleased is not the first section').toBeLessThanOrEqual(0);
+  const versions = all.flatMap((s) => (s.version === undefined ? [] : [s.version]));
+  for (let i = 1; i < versions.length; i++) expect(compare(versions[i - 1]!, versions[i]!), `${versions[i - 1]!.join('.')} is not above ${versions[i]!.join('.')}`).toBeGreaterThan(0);
+});
+
+it('risk:parsing each entry from 0.30.0 on holds New, Changes to watch and Fixes in order with nothing before New, and each older entry holds no ### heading (D-13)', () => {
+  for (const s of sections()) {
+    if (!threePart(s)) {
+      expect(parts(s), `${s.heading} is an older entry and stays prose`).toEqual([]);
+      continue;
+    }
+    expect(parts(s), `${s.heading} does not hold the three parts in order`).toEqual(PARTS);
+    const before = s.lines.slice(0, s.lines.indexOf(PARTS[0]!));
+    expect(before.filter((l) => l.trim() !== ''), `text sits between ${s.heading} and ### New`).toEqual([]);
+  }
+});
+
+it('risk:parsing the file is titled Changelog and its intro names the three parts (D-13)', () => {
+  expect(text.split('\n')[0]).toBe('# Changelog');
+  const intro = text.slice(0, text.indexOf('\n## ')).replace(/\s+/g, ' ');
+  expect(intro).toContain('three parts, New, Changes to watch and Fixes');
+  expect(intro).toContain('earlier entries are prose');
+});
+
+it('risk:regression the 0.30.0 entry holds the same sentences after the re-cut as before it (R7)', () => {
+  const entry = sections().find((s) => s.heading.startsWith('## 0.30.0 — '));
+  expect(entry, 'CHANGELOG.md has no 0.30.0 entry').toBeDefined();
+  const before = sentences(OLD_ENTRY);
+  expect(before.length, 'the old entry holds no sentences').toBeGreaterThan(20);
+  expect(sentences(entry!.lines.join('\n'))).toEqual(before);
+});

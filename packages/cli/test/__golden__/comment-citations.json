@@ -168,7 +168,7 @@
   "packages/core/src/round/judge.ts": 6,
   "packages/core/src/round/lens.ts": 3,
   "packages/core/src/round/next.ts": 47,
-  "packages/core/src/round/pin.ts": 37,
+  "packages/core/src/round/pin.ts": 29,
   "packages/core/src/round/record.ts": 10,
   "packages/core/src/round/scope.ts": 3,
   "packages/core/src/round/security.ts": 5,

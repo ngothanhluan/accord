@@ -1,7 +1,7 @@
 // The reviewer, the review record skill and lane S teach the kind mark `accord record round` checks. The ids a reviewer reads are the ids of FINDING_KINDS, the ui and smell ids number the bullets
 // of their two lens templates, and the marks of the record format name the kind. Asserted over the RENDERED text.
 import { expect, it } from 'vitest';
-import { FINDING_KINDS, agentTargets, templates, withoutMarker } from '../src/index.js';
+import { FINDING_KINDS, agentTargets, skillTargets, templates, withoutMarker } from '../src/index.js';
 import type { AccordConfig } from '../src/index.js';
 
 const config = (ui?: AccordConfig['ui']): AccordConfig => ({
@@ -36,6 +36,9 @@ const kindsBlock = (text: string): string => {
   while (end < lines.length && lines[end].trim() !== '') end += 1;
   return lines.slice(start, end).join('\n');
 };
+
+/** The rendered text of the skill file whose path ends in `path`, for the claude runtime. */
+const skill = (path: string): string => skillTargets(config()).find((f) => f.path.endsWith(path))?.text ?? '';
 
 const bullets = (template: string): string[] => template.split('\n').filter((l) => l.startsWith('- '));
 
@@ -105,4 +108,16 @@ it('risk:regression the quality lens correctness item keeps its words and points
     expect(item, path).toBe('- Correctness and safety: a finding here takes one of the quality defect-class kinds of the Kinds block below.');
     expect(item).not.toMatch(/`/);
   }
+});
+
+it('risk:regression the review record skill names the kind mark among the marks of a version 2 finding, written by accord record round from the reviewer kind line (12-ac-10, D-13)', () => {
+  const text = flat(skill('/review-record.md'));
+  expect(text.length, 'review-record.md is missing from the render output').toBeGreaterThan(0);
+  expect(lacks(text, [' — kind: <id>', 'From ruleset 0.30.0', "from the reviewer's `kind:` line", '`lens:<name>` written by accord for a team lens', "refuse a Must or Should with no kind or a kind not on the reviewer's Kinds list"])).toEqual([]);
+});
+
+it('risk:regression lane S says a Must or Should of a ticket claimed at 0.30.0 or later carries kind: <id>, which accord record round refuses without (12-ac-10, D-13)', () => {
+  const text = flat(skill('/lane-s.md'));
+  expect(text.length, 'lane-s.md is missing from the render output').toBeGreaterThan(0);
+  expect(lacks(text, ['a quote of at least three words. From ruleset 0.30.0 a Must or Should of a ticket claimed at 0.30.0 or later also carries ` — kind: <id>`', '`accord record round` refuses one without it'])).toEqual([]);
 });

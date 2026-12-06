@@ -1,8 +1,10 @@
 // A test that commits or merges may pass `-m` only a one-line ASCII message: on Windows the shell and the code
 // page change an emoji or a line break on the way to git, so any other message goes through a file and
 // `git commit -F <file> --cleanup=verbatim`. This scan reads the test sources the way spawn-surface.test.ts reads
-// the production sources, and fails on a `commit` or `merge` call whose `-m` message holds a non-ASCII character
-// or a line break.
+// the production sources, and fails on a `commit` or `merge` call whose message holds a non-ASCII character
+// or a line break. The message flag is `-m`, a short flags group that ends in `m` (`-am`, `-qm`), `--message=<text>`
+// or `--message <text>`; a message written as literals joined by `+` is judged as one text. A message that is a
+// variable or a call is not judged, since the scan cannot see its value.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -119,6 +121,28 @@ function groupEnd(text: string, open: number): number {
   return text.length;
 }
 
+/**
+ * The message that starts at `start`: a string literal and every literal joined to it by `+`. `skip` characters of the first literal's value are left out (the `--message=` of an inline
+ * flag). A joined part that is not a literal ends the text read, so the part already read is still judged. Undefined when no literal starts at `start`.
+ */
+function messageAt(text: string, start: number, skip = 0): { raw: string; value: string } | undefined {
+  const first = literalAt(text, start);
+  if (first === undefined) return undefined;
+  let raw = first.raw;
+  let value = first.value.slice(skip);
+  let end = start + first.raw.length;
+  for (;;) {
+    const plus = /^\s*\+\s*/.exec(text.slice(end));
+    if (plus === null) break;
+    const next = literalAt(text, end + plus[0].length);
+    if (next === undefined) break;
+    raw += ' + ' + next.raw;
+    value += next.value;
+    end += plus[0].length + next.raw.length;
+  }
+  return { raw, value };
+}
+
 const bad = (message: string): boolean => /[\r\n]/.test(message) || [...message].some((c) => (c.codePointAt(0) ?? 0) > 0x7f);
 
 /** Every `-m` of a `commit` or `merge` call in a test source, and the ones whose message is not one line of ASCII. */
@@ -132,17 +156,18 @@ function scanMessageFlags(source: string): Scan {
     const open = enclosingOpen(text, word.index);
     if (open < 0) continue;
     const group = text.slice(open, groupEnd(text, open));
-    for (const flag of group.matchAll(/(['"`])-m\1\s*,\s*/g)) {
+    for (const flag of group.matchAll(/(['"`])(?:-[A-Za-z]*m|--message)\1\s*,\s*|(['"`])--message=/g)) {
       const at = open + flag.index;
       if (at < word.index || seen.has(at)) continue;
       seen.add(at);
       sites++;
-      const literal = literalAt(text, at + flag[0].length);
+      // `'--message=<text>'` is one literal whose value starts with the flag; every other form has the message in the next argument.
+      const literal = flag[2] !== undefined ? messageAt(text, at, '--message='.length) : messageAt(text, at + flag[0].length);
       if (literal !== undefined && bad(literal.value)) offences.push({ line: lineOf(text, at), text: literal.raw });
     }
   }
-  // Shell form: `git ... commit ... -m '<message>'` written inside a string literal.
-  for (const m of text.matchAll(/\bgit\b[^\n]*?\b(?:commit|merge)\b[^\n]*?\s-m\s*(\\?)(['"])/g)) {
+  // Shell form: `git ... commit ... -m '<message>'` (or `-am`, `--message=`) written inside a string literal.
+  for (const m of text.matchAll(/\bgit\b[^\n]*?\b(?:commit|merge)\b[^\n]*?\s(?:-[A-Za-z]*m|--message=?)\s*(\\?)(['"])/g)) {
     sites++;
     const start = m.index + m[0].length;
     const end = text.indexOf(m[2], start);
@@ -169,6 +194,21 @@ it('risk:regression a commit or merge -m message with a non-ASCII character or a
     `run(['commit', '-m', 'caf${E_ACUTE}']);`,
     `run(['commit', '-m', 'u\\u{2713}']);`,
     `run("git merge --no-ff -m \\"${E_ACUTE}\\"");`,
+    // a short flags group that ends in `m`, in both forms
+    `run(['commit', '-am', 'caf${E_ACUTE}']);`,
+    `run(['commit', '-qm', 'a\\nb']);`,
+    `run("git commit -am '${CHECK} done'");`,
+    `run("git commit -q -am 'a\\nb'");`,
+    // the long flag, glued to its text or separate
+    `run(['commit', '--message=${CHECK}']);`,
+    `run(['commit', '--message', '${CHECK}']);`,
+    `run("git commit --message='${CHECK} done'");`,
+    `run("git commit --message '${CHECK} done'");`,
+    // a message built from joined literals is judged as one text
+    "run(['commit', '-m', 'a' + '\\n']);",
+    `run(['commit', '-m', 'a' + 'b' + '${CHECK}']);`,
+    `run(['commit', '-am', 'a' + "\\n" + id]);`,
+    `run(['commit', '--message=a' + '${E_ACUTE}']);`,
   ];
   for (const text of offending) expect(badMessageFlags(text), text).toHaveLength(1);
   const clean = [
@@ -180,6 +220,14 @@ it('risk:regression a commit or merge -m message with a non-ASCII character or a
     `run(['commit-tree', 'abc', '-m', '${E_ACUTE}']);`,
     `// run(['commit', '-m', '${CHECK}']);`,
     "run(['commit', '-m', `${subject}`]);",
+    "run(['commit', '-am', 'init']);",
+    "run(['commit', '--message=init']);",
+    "run(['commit', '-m', 'a' + 'b']);",
+    // not judged: the scan cannot see the value of a variable, so it stops at one
+    "run(['commit', '-m', prefix + '\\n']);",
+    "run(['commit', '-m', 'a' + id]);",
+    "run(['branch', '-am', 'x']);",
+    `run(['tag', '--message=${E_ACUTE}']);`,
   ];
   for (const text of clean) expect(badMessageFlags(text), text).toEqual([]);
   // The offence names its line, counted from 1.

@@ -2789,8 +2789,7 @@ it("risk:regression verify records the owner's answer on each deferred item's le
     if (ref === '') bad.push(stagePath('verify', 'deferred', dir) + ' is not rendered');
     for (const phrase of [
       "append ` → <new id>` to the end of that item's line in `accord/tickets/<id>/ledger.md`",
-      "the word of the queue's `title:` line",
-      'the part of its `branch:` line between `backlog/` and the closing `-<YYYY-MM-DD>`',
+      'Read the new id from the `id:` line the queue prints',
       'the id of the existing ticket the owner chose',
       'Append ` → declined` to the end of the line of each listed item the owner did not choose',
       'every other item stays in the ledger as a record',

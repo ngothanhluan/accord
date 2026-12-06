@@ -7,7 +7,7 @@ kind: reference
 `accord dashboard` ends its actions line with one `[set up: ...]` item for each step this machine still lacks, and with `[team settings: /accord-config]` when it prints any. Say each item to the owner with its one fix below, in the words the dashboard printed, and change nothing yourself. When the dashboard prints no `[set up:` item, say nothing about setup.
 
 - `[set up: accord trust]`: the config declares a team script that this person has not allowed for its current command text. Show the owner `accord trust`, which lists each script with its digest and allows nothing; the owner runs `accord trust <kind>@<digest>` for each script they have read. Never run it for them, and never allow a script for the person. A record binds the command text, so each person runs `accord trust` again after an accord upgrade or when the script's command changes.
-- `[set up: your people entry, asked at your first ticket]`: nothing is needed now. The first ticket asks for initials, as `./ids.md` says; no flag about the person is stored.
+- `[set up: your people entry, asked at your first ticket]`: nothing is needed now. The first ticket asks for initials and adds the entry, as the `/accord` skill's `ids.md` says; no flag about the person is stored.
 - `[set up: the Linear MCP server]`, `[set up: the Jira MCP server]` and `[set up: the GitHub MCP server]`: the tracker is set but this session has no MCP server for it. The person adds that tracker's MCP server to their coding agent and starts a new session. Then give the once-only text below.
 - `[team settings: /accord-config]`: a team setting is changed with `/accord-config`, which walks the settings area by area.
 

@@ -7,6 +7,7 @@ import { setupSteps, trackerMcpMissing } from '../src/index.js';
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const setup = read('../skills/shared/setup.md');
 const accord = read('../skills/accord/SKILL.md');
+const onboard = read('../skills/onboard/SKILL.md');
 const design = read('../../../docs/design.md');
 const flat = (text: string): string => text.replace(/\s+/g, ' ');
 /** The phrases a text lacks, so a failing case names each one. */
@@ -51,7 +52,7 @@ it('risk:security the setup reference has the person run accord trust, never the
 
 it('risk:regression the setup reference explains the people entry, the MCP server and the team settings item, and says nothing when no item is printed (D-04)', () => {
   const text = flat(setup);
-  expect(lacks(text, ['`./ids.md`', 'adds that tracker\'s MCP server to their coding agent', 'starts a new session', '`/accord-config`', 'say nothing about setup'])).toEqual([]);
+  expect(lacks(text, ['The first ticket asks for initials', '`ids.md`','adds that tracker\'s MCP server to their coding agent', 'starts a new session', '`/accord-config`', 'say nothing about setup'])).toEqual([]);
 });
 
 it('risk:regression the once-only integration text names both Jira routes and says accord cannot check it (D-04, R35, T-13-42)', () => {
@@ -82,4 +83,18 @@ it('risk:regression the design record declares the MCP detection a Claude Code o
   const at = design.indexOf('**Tracker MCP detection (parity exception, Phase 13).**');
   expect(at).toBeGreaterThan(design.indexOf('**Agents.**'));
   expect(at).toBeLessThan(design.indexOf('**Hooks.**'));
+});
+
+it('risk:regression /accord-onboard loads the setup reference and says the tracker steps once when a tracker is set, writing nothing (D-04)', () => {
+  expect(loads(onboard)).toContain('shared/setup.md');
+  expect(loads(onboard)).toEqual([...loads(onboard)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
+  const step = flat(onboard.slice(onboard.indexOf('\n8. '), onboard.indexOf('\n9. ')));
+  expect(lacks(step, ['`accord config get tracker.adapter`', '`linear`, `jira` or `github-issues`', 'once', '`./setup.md`', 'accord cannot check', 'write nothing'])).toEqual([]);
+  expect(onboard.indexOf('\n8. ')).toBeGreaterThan(0);
+  expect(onboard.indexOf('whether to run `accord audit` now')).toBeGreaterThan(onboard.indexOf('\n9. '));
+});
+
+it('risk:regression /accord-onboard ends by offering a first ticket from a tracker issue when a tracker is set, besides a request (D-03)', () => {
+  const last = flat(onboard.slice(onboard.lastIndexOf('\n9. ')));
+  expect(lacks(last, ['`/accord <request>`', '`/accord <issue key or link>`', 'tracker is set', 'links the issue'])).toEqual([]);
 });

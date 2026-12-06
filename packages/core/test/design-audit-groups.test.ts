@@ -7,7 +7,7 @@ import type { AccordConfig } from '../src/index.js';
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const design = read('../../../docs/design.md');
-const releases = read('../../../docs/releases.md');
+const releases = read('../../../CHANGELOG.md');
 const flat = (text: string): string => text.replace(/\s+/g, ' ');
 /** The phrases a text lacks, so a failing case names each one. */
 const lacks = (text: string, parts: readonly string[]): string[] => parts.filter((p) => !text.includes(p));
@@ -18,10 +18,10 @@ const paragraph = (name: string): string => {
   const end = design.indexOf('\n\n', start);
   return design.slice(start, end < 0 ? undefined : end);
 };
-/** The `## Unreleased` section of releases.md, or the section of the release that replaced it; empty when there is none. */
+/** The `## 0.30.0 — <date>` section of CHANGELOG.md, or `## Unreleased` before the release; empty when there is none. */
 const unreleased = (): string => {
-  let start = releases.indexOf('\n## Unreleased');
-  if (start < 0) start = releases.indexOf('\n## 0.30.0 — ');
+  let start = releases.indexOf('\n## 0.30.0 — ');
+  if (start < 0) start = releases.indexOf('\n## Unreleased');
   if (start < 0) return '';
   const end = releases.indexOf('\n## ', start + 1);
   return releases.slice(start, end < 0 ? undefined : end);
@@ -78,7 +78,7 @@ it('risk:regression the design record states audit groups 4 and 5, the kind mark
 
 it('risk:regression the release notes name the kind mark and its cut-off, both audit groups, the lint rule and the accepted risks (D-13, D-14, D-23)', () => {
   const notes = flat(unreleased());
-  expect(notes, 'docs/releases.md has no ## Unreleased section').not.toBe('');
+  expect(notes, 'CHANGELOG.md has no ## Unreleased section').not.toBe('');
   expect(
     lacks(notes, [
       '` — kind: <id>`',
@@ -99,7 +99,7 @@ it('risk:regression the release notes name the kind mark and its cut-off, both a
 
 it('risk:regression every rule id and gap id G3 added appears in the Unreleased section of the release notes (12-ac-10, 12-ac-11)', () => {
   const notes = unreleased();
-  expect(notes, 'docs/releases.md has no ## Unreleased section').not.toBe('');
+  expect(notes, 'CHANGELOG.md has no ## Unreleased section').not.toBe('');
   const ids = ['lint.conventions-enforced-by', 'finding-kind-repeated', 'file-too-long', 'slop-hot-spot', 'enforced-by-missing'];
   expect(ids.filter((id) => !notes.includes(id))).toEqual([]);
 });

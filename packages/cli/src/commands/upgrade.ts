@@ -5,9 +5,10 @@
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import {
   agentTargets,
+  changelogEntries,
   conventionsProblems,
   CONVENTIONS_FILE,
   isIntactRender,
@@ -20,9 +21,12 @@ import {
   repinWorkflow,
   RETIRED_FILES,
   skillTargets,
+  upgradeBody,
+  upgradeNotes,
 } from '@accord-dev/accord-core';
 import type { ProductRead } from '@accord-dev/accord-core';
 import pkg from '../../package.json' with { type: 'json' };
+import { ownChangelog } from '../changelog.js';
 import { gitDefaultRef, gitFilesAt, loadRefInput, UsageError } from '../load/fs.js';
 import { readProductText } from '../load/product.js';
 import { shown } from '../load/script-trust.js';
@@ -58,6 +62,9 @@ function unsafeLines(read: ProductRead): string[] {
   if (read.kind !== 'text') return [];
   return conventionsProblems(read.text).map((p) => shown(`unsafe line: ${CONVENTIONS_FILE}:${p.line}: ${p.reason} - fix: ${p.fix}`));
 }
+
+/** The web address of the repository from the package's `git+https://...git` form, the base of the links in the pull request body. */
+const repositoryUrl = (url: string): string => url.replace(/^git\+/, '').replace(/\.git$/, '');
 
 export function upgrade(ctx: InitContext): number {
   const root = ctx.root;
@@ -151,7 +158,21 @@ export function upgrade(ctx: InitContext): number {
         (warning === undefined ? '' : '\n' + warning),
     );
   }
-  ctx.stdout.write(`branch: upgrade/${v}\nbase: ${short}\ntitle: upgrade: accord ${v}\n${unsafe.map((l) => l + '\n').join('')}`);
+  // The notes come from this package's own changelog and never fail the upgrade: the branch is pushed, so a missing file or a body that cannot be written only costs the notes.
+  const changelog = ownChangelog();
+  const entries = changelog === undefined ? undefined : changelogEntries(changelog).filter((e) => newer(e.version, pinned) && !newer(e.version, v));
+  let bodyLine = '';
+  if (entries !== undefined && entries.length > 0) {
+    try {
+      const where = resolve(root, git(root, ['rev-parse', '--git-path', `accord-upgrade-${v}.md`]).trim());
+      writeFileSync(where, upgradeBody(entries, repositoryUrl(pkg.repository.url)), 'utf8');
+      bodyLine = `body-file: ${where.replaceAll('\\', '/')}\n`;
+    } catch (err) {
+      ctx.stderr.write(shown(`warning: the upgrade notes were not written to a pull request body file: ${String((err as { message?: string }).message ?? err).split('\n')[0]}`) + '\n');
+    }
+  }
+  const notes = entries === undefined ? ['changes: this accord package holds no CHANGELOG.md'] : upgradeNotes(entries, pinned, v);
+  ctx.stdout.write(`branch: upgrade/${v}\nbase: ${short}\ntitle: upgrade: accord ${v}\n${bodyLine}${unsafe.map((l) => l + '\n').join('')}${notes.map((l) => l + '\n').join('')}`);
   if (warning !== undefined) ctx.stderr.write(warning + '\n');
   // D-16: an accord hook the owner edited was kept in the upgrade commit; one line each, on stderr beside the warning.
   ctx.stderr.write((hooks?.notes ?? []).map((n) => n + '\n').join(''));

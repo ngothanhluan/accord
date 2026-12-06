@@ -309,7 +309,7 @@ it('risk:security an unreadable mark and an unreadable line stop the approval wh
 });
 
 it('risk:regression the release note describes the structural reading and no longer claims what the code does not do (ST-LN-91 WR-01, round 5)', () => {
-  const note = readFileSync(fileURLToPath(new URL('../../../docs/releases.md', import.meta.url)), 'utf8').replace(/\s+/g, ' ');
+  const note = readFileSync(fileURLToPath(new URL('../../../CHANGELOG.md', import.meta.url)), 'utf8').replace(/\s+/g, ' ');
   for (const gone of [
     'in every written form',
     'while it is open the short view lists it under `## Risks`',

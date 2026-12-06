@@ -6,7 +6,7 @@ import { expect, it } from 'vitest';
 
 const read = (path: string): string => readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const design = read('docs/design.md');
-const releases = read('docs/releases.md');
+const releases = read('CHANGELOG.md');
 const readme = read('README.md');
 const cliReadme = read('packages/cli/README.md');
 const flat = (text: string): string => text.replace(/\s+/g, ' ');

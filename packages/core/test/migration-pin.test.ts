@@ -638,7 +638,7 @@ it('risk:regression the plan-large cut-off is read only through claimPinBefore (
 });
 
 // Phase 08.8 D-17 (IN-05): the check the release checklist was asked for, as a test: no cut-off of pin.ts names a version above packages/cli/package.json's, except while
-// docs/releases.md holds `## Unreleased`, when a cut-off may name the coming release; the release pull request renames that section, so each guess must then match what ships.
+// CHANGELOG.md holds `## Unreleased`, when a cut-off may name the coming release; the release pull request renames that section, so each guess must then match what ships.
 const above = (a: string, b: string): boolean => {
   const x = a.split('.').map(Number);
   const y = b.split('.').map(Number);
@@ -661,7 +661,7 @@ it('risk:regression no cut-off is above the package version unless a release is 
   expect(above('0.9.1', '0.10.0')).toBe(false);
 
   const version = (JSON.parse(readFileSync(join(REPO_ROOT, 'packages/cli/package.json'), 'utf8')) as { version: string }).version;
-  const preparing = /^## Unreleased\s*$/m.test(readFileSync(join(REPO_ROOT, 'docs/releases.md'), 'utf8'));
+  const preparing = /^## Unreleased\s*$/m.test(readFileSync(join(REPO_ROOT, 'CHANGELOG.md'), 'utf8'));
   const pinText = readFileSync(join(REPO_ROOT, PIN_FILE), 'utf8');
   expect(cutOffsAbove(pinText, version, preparing), `package ${version}, ${preparing ? 'with' : 'without'} an Unreleased section: a cut-off above the version is for the release being prepared only`).toEqual([]);
 });

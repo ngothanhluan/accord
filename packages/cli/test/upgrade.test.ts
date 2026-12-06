@@ -34,6 +34,8 @@ vi.mock('../package.json', async (orig) => {
   return { default: mocked };
 });
 
+vi.mock('../src/changelog.js', () => ({ ownChangelog: () => undefined }));
+
 const clones: Clone[] = [];
 afterEach(() => {
   running.v = undefined;
@@ -41,6 +43,8 @@ afterEach(() => {
 });
 
 const v = pkg.version;
+// The package's own changelog is not under test here; with none, the upgrade ends its output with this one line.
+const NO_NOTES = 'changes: this accord package holds no CHANGELOG.md\n';
 const name = pkg.name;
 
 // Templates (H1, rule 5): built once, copied with their own origin (copyClone asserts it); none holds a linked worktree.
@@ -92,7 +96,7 @@ it('ac-3 upgrade pushes a branch from the latest origin main whose one commit mo
 
   const r = await run(['upgrade'], c.root);
   expect(r.code, r.err).toBe(0);
-  expect(r.out).toBe(`branch: upgrade/${v}\nbase: main\ntitle: upgrade: accord ${v}\n`);
+  expect(r.out).toBe(`branch: upgrade/${v}\nbase: main\ntitle: upgrade: accord ${v}\n${NO_NOTES}`);
   expect(c.git('rev-parse', 'HEAD')).toBe(head);
   expect(c.git('branch', '--show-current')).toBe(branch);
   expect(c.git('status', '--porcelain')).toBe(status);
@@ -198,7 +202,7 @@ it('ac-1 upgrade replaces the lint and gate step of a 0.1.0 workflow with the st
 
   const r = await run(['upgrade'], c.root);
   expect(r.code, r.err).toBe(0);
-  expect(r.out).toBe(`branch: upgrade/${v}\nbase: main\ntitle: upgrade: accord ${v}\n`);
+  expect(r.out).toBe(`branch: upgrade/${v}\nbase: main\ntitle: upgrade: accord ${v}\n${NO_NOTES}`);
   expect(r.err).not.toContain('was not refreshed');
 
   const fresh = initFiles({ name, version: v }).find((f) => f.path === '.github/workflows/accord.yml')!.text;
@@ -239,7 +243,7 @@ it('ac-2 upgrade replaces only the lint and gate step and keeps every other line
   gitRun(o, 'push', '-q', 'origin', 'main');
   const r = await run(['upgrade'], c.root);
   expect(r.code, `crlf: ${r.err}`).toBe(0);
-  expect(r.out).toBe(`branch: upgrade/${v}\nbase: main\ntitle: upgrade: accord ${v}\n`);
+  expect(r.out).toBe(`branch: upgrade/${v}\nbase: main\ntitle: upgrade: accord ${v}\n${NO_NOTES}`);
   expect(r.err).not.toContain('was not refreshed');
   expect(gitRun(c.remote, 'show', `upgrade/${v}:.github/workflows/accord.yml`), 'crlf').toBe(crlf(expectedTeam));
 });
@@ -259,7 +263,7 @@ async function upgradeOf(input: string) {
 async function onlyRepinned(input: string, label: string) {
   const { c, r } = await upgradeOf(input);
   expect(r.code, `${label}: ${r.err}`).toBe(0);
-  expect(r.out, label).toBe(`branch: upgrade/${v}\nbase: main\ntitle: upgrade: accord ${v}\n`);
+  expect(r.out, label).toBe(`branch: upgrade/${v}\nbase: main\ntitle: upgrade: accord ${v}\n${NO_NOTES}`);
   expect(gitRun(c.remote, 'show', `upgrade/${v}:.github/workflows/accord.yml`), label).toBe(repinned(input));
   return r;
 }
@@ -449,7 +453,7 @@ it('risk:complex-branching accord upgrade writes no ruleset into any ticket, in 
   expect(r.out).toBe(`branch: upgrade/${RULESET_FROM}
 base: main
 title: upgrade: accord ${RULESET_FROM}
-`);
+${NO_NOTES}`);
   expect(r.err).toBe('');
   // every ticket is byte-identical to main's: approved in-flight (T-1, T-5), done, unclaimed, already written, an unapproved draft; the claim fact and the first sync give the rules and the field instead
   for (const id of ['T-1', 'T-2', 'T-3', 'T-4', 'T-5', 'T-6', 'ST-9']) expect(onUpgrade(c, P(id)), id).toBe(onMain(c, P(id)));
@@ -502,7 +506,7 @@ it('risk:regression accord upgrade lists each unsafe conventions line of the def
 
   const r = await run(['upgrade'], c.root);
   expect(r.code, r.err).toBe(0);
-  expect(r.out).toBe(`${THREE}unsafe line: ${CONVENTIONS}:2: is over 300 characters - fix: split it into lines of at most 300 characters\n`);
+  expect(r.out).toBe(`${THREE}unsafe line: ${CONVENTIONS}:2: is over 300 characters - fix: split it into lines of at most 300 characters\n${NO_NOTES}`);
   expect(r.out + r.err).not.toContain('ZQZQ');
   // the upgrade itself is untouched by the line: it still pushes, and it leaves the file as it was
   expect(gitRun(c.remote, 'show', `upgrade/${v}:${CONVENTIONS}`)).toBe(original);
@@ -526,7 +530,7 @@ it('risk:security accord upgrade lists a linked conventions.md as one unsafe fil
 
   const r = await run(['upgrade'], c.root);
   expect(r.code, r.err).toBe(0);
-  expect(r.out).toBe(`${THREE}unsafe file: ${CONVENTIONS}: is a link or not a regular file - fix: replace it with a regular file\n`);
+  expect(r.out).toBe(`${THREE}unsafe file: ${CONVENTIONS}: is a link or not a regular file - fix: replace it with a regular file\n${NO_NOTES}`);
   expect(r.out).not.toContain('unsafe line:');
   expect(r.out + r.err).not.toContain('secret');
 });

@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   agentTargets,
+  changelogEntries,
   conventionsProblems,
   CONVENTIONS_FILE,
   isIntactRender,
@@ -20,9 +21,11 @@ import {
   repinWorkflow,
   RETIRED_FILES,
   skillTargets,
+  upgradeNotes,
 } from '@accord-dev/accord-core';
 import type { ProductRead } from '@accord-dev/accord-core';
 import pkg from '../../package.json' with { type: 'json' };
+import { ownChangelog } from '../changelog.js';
 import { gitDefaultRef, gitFilesAt, loadRefInput, UsageError } from '../load/fs.js';
 import { readProductText } from '../load/product.js';
 import { shown } from '../load/script-trust.js';
@@ -152,6 +155,16 @@ export function upgrade(ctx: InitContext): number {
     );
   }
   ctx.stdout.write(`branch: upgrade/${v}\nbase: ${short}\ntitle: upgrade: accord ${v}\n${unsafe.map((l) => l + '\n').join('')}`);
+  const changelog = ownChangelog();
+  if (changelog === undefined) ctx.stdout.write('changes: this accord package holds no CHANGELOG.md\n');
+  else {
+    const notes = upgradeNotes(
+      changelogEntries(changelog).filter((e) => newer(e.version, pinned) && !newer(e.version, v)),
+      pinned,
+      v,
+    );
+    ctx.stdout.write(notes.map((l) => l + '\n').join(''));
+  }
   if (warning !== undefined) ctx.stderr.write(warning + '\n');
   // D-16: an accord hook the owner edited was kept in the upgrade commit; one line each, on stderr beside the warning.
   ctx.stderr.write((hooks?.notes ?? []).map((n) => n + '\n').join(''));

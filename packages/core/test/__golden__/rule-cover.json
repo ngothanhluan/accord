@@ -1713,6 +1713,14 @@
       "cover": "rule",
       "where": "packages/core/skills/review-pr/SKILL.md",
       "text": "Post the findings to the pull request only after the owner's explicit yes, as `./post.md` says"
+    },
+    {
+      "file": "packages/core/agents/reviewer.md",
+      "rule": "- The test policy: each acceptance criterion has exactly one behaviour test, named by its scenario's `@test:<id>` tag, at the cheapest layer that observes the behaviour; any other test carries `risk:<kind>` in its name (parsing, money or calculation, security or permission, concurrency, data loss, complex branching, regression of a real bug); no test restates the implementation, tests a getter or setter, only asserts on mocks, or tests again a behaviour a criterion test covers at another layer.",
+      "cover": "rule",
+      "where": "packages/core/agents/reviewer.md",
+      "text": "no test keeps a title its body no longer checks, and no test checks text alone where a behaviour could be observed",
+      "plan": "12-03"
     }
   ],
   "legacy": [

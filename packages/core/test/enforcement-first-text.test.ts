@@ -1,6 +1,6 @@
 // The prompt text half of enforcement first, asserted over the RENDERED text of every tool a runtime loads, not the source files.
 import { expect, it } from 'vitest';
-import { skillDirs, skills, skillTargets } from '../src/index.js';
+import { agentTargets, skillDirs, skills, skillTargets, withoutMarker } from '../src/index.js';
 import type { AccordConfig, SkillKey } from '../src/index.js';
 import { besidePath } from './helpers/stage-files.js';
 
@@ -17,6 +17,7 @@ const config = (runtime: AccordConfig['runtimes'][number]): AccordConfig => ({
 const flat = (text: string): string => text.replace(/\s+/g, ' ');
 const lacks = (text: string, parts: readonly string[]): string[] => parts.filter((p) => !text.includes(p));
 const bytes = (text: string): number => Buffer.byteLength(text, 'utf8');
+const bodyOf = (text: string): string => withoutMarker(text).split('\n---\n').slice(1).join('\n---\n');
 
 /** The text of `text` from the first occurrence of `from` to the next occurrence of `to` (or the end). */
 function between(text: string, from: string, to: string): string {
@@ -46,6 +47,9 @@ function rendered(file: string): Rendered[] {
     });
   });
 }
+
+/** The rendered `.claude` agent `role`, the only runtime new work is proven in (Claude Code first). */
+const agent = (role: string): string => agentTargets(config('claude')).find((f) => f.path === `.claude/agents/accord-${role}.md`)?.text ?? '';
 
 it('risk:regression verify step 6 sends the offer of a lasting rule to ./verify-enforcement.md, inside 5980 bytes, and the accord skill loads the file in sorted place (12-ac-12, D-10)', () => {
   const bad: string[] = [];
@@ -93,4 +97,32 @@ it('risk:regression verify-enforcement.md offers remove the cause, a gate or CI 
     }
   }
   expect(bad).toEqual([]);
+});
+
+it('risk:regression the executor extends the test that covers a fix before it adds a new one, says nothing that refuses a change to a red-first test, and keeps its no-weakening line (12-ac-12, D-08)', () => {
+  const text = agent('executor');
+  expect(text.length, 'accord-executor.md is missing from the render output').toBeGreaterThan(0);
+  const body = flat(bodyOf(text));
+  expect(lacks(body, ['extend the existing test that covers the code you change before you add a new test', 'you never weaken a criterion test after showing it fail'])).toEqual([]);
+  const how = between(body, 'How you work:', 'Extra:');
+  expect(how.indexOf('extend the existing test that covers')).toBeGreaterThan(-1);
+  expect(how.indexOf('extend the existing test that covers')).toBeLessThan(how.indexOf('When you fix review or debug findings, make the stated property hold everywhere'));
+  const line = between(body, 'When your brief is a fix', '- ');
+  expect(line).not.toMatch(/never (change|edit|touch|modify)[^.]*test/i);
+});
+
+it('risk:regression the reviewer test policy keeps every item and adds a stale test title and a text-only check (12-ac-12, D-08)', () => {
+  const text = agent('reviewer');
+  expect(text.length, 'accord-reviewer.md is missing from the render output').toBeGreaterThan(0);
+  const policy = between(flat(text), '- The test policy:', '- The repository');
+  expect(
+    lacks(policy, [
+      'no test restates the implementation',
+      'tests a getter or setter',
+      'only asserts on mocks',
+      'tests again a behaviour a criterion test covers at another layer',
+      'no test keeps a title its body no longer checks',
+      'no test checks text alone where a behaviour could be observed',
+    ]),
+  ).toEqual([]);
 });

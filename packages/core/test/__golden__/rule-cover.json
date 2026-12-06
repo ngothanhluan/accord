@@ -1753,6 +1753,14 @@
       "where": "packages/core/skills/audit/SKILL.md",
       "text": "the id being what the queue prints on its `id:` line",
       "plan": "13-20"
+    },
+    {
+      "file": "packages/core/skills/accord/route.md",
+      "rule": "Follow `./queue.md` with the idea. It writes a draft ticket on its own `backlog/<topic>-<date>` branch cut from origin's default branch and never touches this session's ticket, so it runs in a ticket session too.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/route.md",
+      "text": "on its own branch, `backlog/<id>-<date>`, or the name the `branch:` template gives it with `chore` as its type",
+      "plan": "13-20"
     }
   ],
   "legacy": [

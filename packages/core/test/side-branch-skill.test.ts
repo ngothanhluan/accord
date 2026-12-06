@@ -34,3 +34,23 @@ describe('the id of a queued deferred item', () => {
     expect(bullet).toContain('` → #<new id>`');
   });
 });
+
+describe('the two branch shapes of a queued draft', () => {
+  it('risk:regression route.md\'s queue sentence names backlog/<id>-<date> and the branch: template name with chore as its type, not backlog/<topic>-<date> (D-18)', () => {
+    const route = read('../skills/accord/route.md');
+    const sentence = around(route, 'Follow `./queue.md` with the idea.', 600);
+    expect(sentence).toContain('`backlog/<id>-<date>`');
+    expect(sentence).toContain('the `branch:` template gives it with `chore` as its type');
+    expect(sentence).toContain("cut from origin's default branch and never touches this session's ticket, so it runs in a ticket session too");
+    expect(route).not.toContain('backlog/<topic>-<date>');
+  });
+
+  it('risk:regression the backlog-PR rule of CLAUDE.md names both branch shapes, keeps the commit subject, the merge and the owner wait (D-18)', () => {
+    const claude = read('../../../CLAUDE.md');
+    const bullet = around(claude, '- A pull request that only adds or queues draft tickets', 900);
+    for (const part of ['`accord new ticket --queue`', 'off `origin/main`', '`backlog/<id>-<date>`', 'the `branch:` template gives it with `chore` as its type', 'commit subject `backlog: queue …`']) expect(bullet, part).toContain(part);
+    expect(bullet).toContain('is merged as soon as it is opened, with a merge commit, without asking the owner');
+    expect(bullet).toContain('Pull requests for ticket work (claim, build, verify) still wait for the owner.');
+    expect(claude).not.toContain('backlog/<topic>-<date>');
+  });
+});

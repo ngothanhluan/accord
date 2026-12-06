@@ -119,7 +119,7 @@ export async function audit(ctx: CommandContext): Promise<number> {
   for (const f of hygiene.facts) fact(f.name, f.value);
   for (const g of hygiene.gaps) gap(g.id, g.text, g.fix);
 
-  // group 6 (D-08, D-19): the team's own audit script, run only when accord trust allowed exactly this command and the files it reaches; an untrusted one is left to group 2's script-untrusted gap
+  // group 6: the team's own audit script, run only when accord trust allowed exactly this command text; an untrusted one is left to group 2's script-untrusted gap
   const command = config?.audit?.command;
   if (config === undefined) fact('team-audit', `not checked (${NOT_CHECKED})`);
   else if (command !== undefined && scriptRefusal(ctx.root, 'audit.command', command) === undefined) {

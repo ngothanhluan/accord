@@ -1,11 +1,11 @@
 // ST-LN-97 D-12 the team script adapter, so accord can reach a tracker it has no adapter for. Contract
-// version 1: `tracker.command` (committed repository content, so `status` runs it only after the person allowed this command and the files it reaches with
+// version 1: `tracker.command` (committed repository content, so `status` runs it only after the person allowed exactly this command text with
 // `accord trust`, load/script-trust.ts) runs
 // through the one team runner with the repository root as cwd and the keys on STDIN only, as one line
 // `{"version":1,"keys":["ENG-1"]}`; they are never in the command text or argv. It prints one JSON object
 // `{"version":1,"issues":{"ENG-1":{"title":"…","state":"…","labels":["…"]}}}`. The environment is the
 // caller's plus ACCORD_TRACKER=script and ACCORD_ROOT; accord adds no secret of its own. Whatever the script
-// does, its output is DISPLAY ONLY (D-01): a bad exit, a timeout, over-size output, invalid JSON, a wrong
+// does, its output is DISPLAY ONLY: a bad exit, a timeout, over-size output, invalid JSON, a wrong
 // version or a malformed entry is one warning `tracker script: <reason>` and exit 0, never a verdict or an
 // exit code. Unknown keys are ignored and a key the script left out gets an empty cell. Every shown field
 // goes through `ascii` (T-05-19), and the run is bounded to 10 s and 1 MiB.

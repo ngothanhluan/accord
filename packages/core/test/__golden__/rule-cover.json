@@ -1721,6 +1721,14 @@
       "where": "packages/core/agents/reviewer.md",
       "text": "no test keeps a title its body no longer checks, and no test checks text alone where a behaviour could be observed",
       "plan": "12-03"
+    },
+    {
+      "file": "packages/core/skills/shared/walk.md",
+      "rule": "4. `git.sync` and `tracker.command` (under `tracker.adapter: script`) are scripts from the repository, so accord does not run them until the person allows them once with `accord trust`: a local record inside `.git`, never committed, bound to the command and the files it reaches, so a change to either asks again; `accord trust --revoke` withdraws it. `accord trust` shows each script with a digest, the files an allow covers and the ones that changed, and allows nothing; `accord trust git.sync@<digest>` or `accord trust tracker.command@<digest>`, with the digest exactly as shown, allows that one, and refuses if the files changed since. accord checks only the files `accord trust` lists; anything else the command loads is not checked, so whoever allows a script must review the pull request that changed it. Three more keys declare a script the same way and run only after `accord trust <kind>@<digest>`: `commits.message.command` (builds a commit message), `pr.command` (builds a pull request title and body) and `audit.command` (adds the team's own checks to `accord audit`). After setting one, say so and name the command. Run `accord trust` only when the user asks you to, never on your own. The built-in trackers (`none`, `github-issues`, `jira`, `linear`) run no repository script; a Jira `tracker.url` is sent the credential only when the default branch's `accord/config.yml` holds the same url, so after setting it say it must be committed to the default branch first.",
+      "cover": "rule",
+      "where": "packages/core/skills/shared/walk.md",
+      "text": "bound to the command text, so a changed command asks again; a change to a file the command runs is not noticed, so whoever allows a script reviews the pull requests that change its files",
+      "plan": "12-06"
     }
   ],
   "legacy": [
@@ -1863,7 +1871,7 @@
       "file": "packages/core/skills/accord/build-waves.md",
       "text": "the brief into the git-ignored `.accord-reports/<id>/` folder. When `accord worktree task open` exits 2 saying the ticket was claimed before",
       "cover": "cli",
-      "where": "packages/cli/src/commands/task-tree.ts:304",
+      "where": "packages/cli/src/commands/task-tree.ts:286",
       "quote": "was claimed before 0.6.0, so it is built one task at a time in its own worktree, as before",
       "test": "packages/cli/test/worktree-task.test.ts:200",
       "plan": "10-24"
@@ -1872,7 +1880,7 @@
       "file": "packages/core/skills/accord/build-waves.md",
       "text": "0.6.0, open no other task worktree: build every task left in this worktree one at a time, as step 2 of `./build.md`",
       "cover": "cli",
-      "where": "packages/cli/src/commands/task-tree.ts:304",
+      "where": "packages/cli/src/commands/task-tree.ts:286",
       "quote": "was claimed before 0.6.0, so it is built one task at a time in its own worktree, as before",
       "test": "packages/cli/test/worktree-task.test.ts:200",
       "plan": "10-24"

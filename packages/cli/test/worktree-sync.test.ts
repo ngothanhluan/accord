@@ -387,57 +387,7 @@ it('risk:complex-branching the behind line of Continue names the configured way 
   }
 }, 600_000);
 
-// ---- owner decision (2026-11-15): git.sync is a repository script, so it is not run until `accord trust` allowed it, and not again when its files changed ----
-
-/** A sync script that is a committed file of the repository: it records its tag in the file named by SYNC_MARKER, then merges the fetched main. */
-const inRepo = (tag: string): string => `import { appendFileSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
-appendFileSync(process.env.SYNC_MARKER, '${tag}\\n');
-execFileSync('git', ['merge', '--no-ff', '--no-edit', process.env.ACCORD_BASE_REF], { stdio: 'pipe' });
-`;
-const tags = (marker: string): string[] => (existsSync(marker) ? readFileSync(marker, 'utf8').split('\n').filter((l) => l !== '') : []);
-
-it('risk:security git.sync is not run until accord trust allowed it, and not again when only its script file changed (owner decision, repository scripts trust)', async () => {
-  const c = copy();
-  const marker = fwd(join(fx, `trust-${++count}.log`));
-  vi.stubEnv('SYNC_MARKER', marker);
-  const sib = atVerify(c, undefined, 'scripts/sync.mjs', 'node scripts/sync.mjs');
-  // each change of the script is committed with a new review verdict line, so the ticket stays at verify and `worktree sync` is what refuses
-  const commitScript = (tag: string): void => {
-    writeFiles(sib, { 'scripts/sync.mjs': inRepo(tag), 'accord/tickets/ST-9/review.md': `verdict: converged\n<!-- ${tag} -->\n` });
-    gitRun(sib, 'add', '-A');
-    gitRun(sib, 'commit', '-q', '-m', 'script ' + tag);
-    gitRun(sib, 'push', '-q', 'origin', 't/ST-9');
-  };
-  commitScript('A');
-  pushMain(c, 'next.txt', 'next\n');
-  const head = gitRun(sib, 'rev-parse', 'HEAD').trim();
-
-  // never allowed: refused with one reason that names the command and the way to allow it; nothing ran, nothing moved
-  const never = await run(['worktree', 'sync', 'ST-9'], sib);
-  expect(never.code).toBe(2);
-  expect(never.err).toContain('git.sync "node scripts/sync.mjs"');
-  expect(never.err).toContain('accord trust');
-  expect(tags(marker)).toEqual([]);
-  expect(gitRun(sib, 'rev-parse', 'HEAD').trim()).toBe(head);
-  expect(gitRun(c.remote, 'rev-parse', 'refs/heads/t/ST-9').trim()).toBe(head);
-
-  // allowed, then a commit that changes only the script file (the command text is identical): refused again
-  expect((await trustAllow(sib, ['git.sync'])).code).toBe(0);
-  commitScript('B');
-  const changed = await run(['worktree', 'sync', 'ST-9'], sib);
-  expect(changed.code).toBe(2);
-  expect(changed.err).toContain('accord trust');
-  expect(changed.err).toContain('changed');
-  expect(tags(marker)).toEqual([]);
-
-  // allowed again: it runs, and it is the changed script that ran
-  expect((await trustAllow(sib, ['git.sync'])).code).toBe(0);
-  const ok = await run(['worktree', 'sync', 'ST-9'], sib);
-  expect([ok.code, ok.err]).toEqual([0, '']);
-  expect(lines(ok.out)).toContain('synced: t/ST-9 by git.sync - ' + nextLine('synced'));
-  expect(tags(marker)).toEqual(['B']);
-}, 240_000);
+// ---- git.sync is a repository script: it runs only once `accord trust` allowed its command text (the end-to-end case is trust-sync.test.ts) ----
 
 it('risk:security a git.sync with terminal escapes in its text is printed with them escaped, in the refusal and in the failure line (round 3 WR-01, trust)', async () => {
   const c = copy();
@@ -474,7 +424,7 @@ it('risk:security Continue does not run an unallowed git.sync, leaves the branch
   expect(behind[0]).toContain('accord trust');
   // round 3 WR-03: Continue checks the ticket's worktree, so the line names it, not the checkout Continue runs from
   const sibName = (sib.replaceAll('\\', '/').split('/').pop() ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  expect(behind[0]).toMatch(new RegExp(`git\\.sync is not allowed to run here yet - run accord trust in "[^"]*${sibName}" to see what it covers, then accord trust git\\.sync@<the digest it shows> there`));
+  expect(behind[0]).toMatch(new RegExp(`git\\.sync is not allowed to run here yet - run accord trust in "[^"]*${sibName}" to see its command and digest, then accord trust git\\.sync@<the digest it shows> there`));
 }, 240_000);
 
 it('risk:security Continue checks and runs the git.sync of the ticket worktree, so following its behind: hint lets the next Continue sync when the two texts differ (round 4 WR-05)', async () => {

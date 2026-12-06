@@ -9,7 +9,7 @@ import type { RepoSnapshot } from '@accord-dev/accord-core';
 import { withClaimPins } from '../load/claim-facts.js';
 import { currentBranch, UsageError } from '../load/fs.js';
 import { resolveRepo, samePath } from '../load/repos.js';
-import { scriptDigest, scriptRefusal } from '../load/script-trust.js';
+import { scriptRefusal } from '../load/script-trust.js';
 import { sliceHomeOf } from '../load/slice-size.js';
 import { sliceOfBranch } from '../load/slices.js';
 import type { CommandContext } from '../run.js';
@@ -252,39 +252,21 @@ const dirty = (dir: string): boolean => git(dir, ['status', '--porcelain', '--un
 const unmerged = (dir: string): string[] => git(dir, ['diff', '--name-only', '--diff-filter=U', '-z']).split('\0').filter((p) => p !== '');
 
 /**
- * D-06: `conflict: task <n> in <folder>`, then each path as `generated:` when an entry of the config's `generated:` list matches it, else `hand-written:`; exit 1.
- * The CLI runs no regenerate command (CONTEXT Ruling 2026-11-16): the build skill runs it, or a fresh executor resolves, then merge runs again.
- * Review round 1 finding 7: build.regenerate is repository text, like git.sync, so when every path is generated the CLI prints `regenerate: <command>` (the only
- * command the skill runs) only when `accord trust` allowed that command and the files it reaches; else `regenerate refused:` and how to allow it, and the skill
- * resolves as with no command set. Round 2 finding 5: the binding is read in the ticket checkout (`ctx.root`), where the owner allowed it, not in the task folder,
- * whose conflicted files a root-level cover would hold mid-rebase; merge has already refused a ticket checkout with changed tracked files, so what is read there is
- * the ticket branch's committed content. The skill runs the command in the task folder. Round 2 finding 8: the schema keeps the command on one line with no control
- * character, so it is printed as written.
+ * `conflict: task <n> in <folder>`, then each path as `generated:` when an entry of the config's `generated:` list matches it, else `hand-written:`; exit 1.
+ * The CLI runs no regenerate command: the build skill runs it, or a fresh executor resolves the conflict, then merge runs again. When every conflicted path is
+ * generated it prints `regenerate: <command>` (the only command the skill runs) only when `accord trust` allowed exactly that command text, else
+ * `regenerate refused:` with how to allow it, and the skill resolves as with no command set. A change to the script the command runs, in the ticket or in a task
+ * commit, is not checked: an allow binds the command text, which is the accepted gap the design record states. The allow is read in the ticket checkout
+ * (`ctx.root`), where the owner gave it, not in the task folder mid-rebase; the skill runs the command in the task folder. The schema keeps the command on one
+ * line with no control character, so it is printed as written.
  */
-/**
- * Review round 3 finding 1: the allowed command runs in the task folder, so what it reaches there must be what was allowed in the ticket checkout. Every file the
- * trust cover hashes, in either checkout, is compared by git content id (the same id the digest is built from), leaving out only the unmerged paths the regenerate
- * command is to rewrite; the first file that differs (a task commit or an edit there changed it, or it exists on one side only) is named and the command is refused.
- */
-function coverDiffers(root: string, task: string, command: string, unmergedPaths: readonly string[]): string | undefined {
-  const here = scriptDigest(root, command);
-  const there = scriptDigest(task, command);
-  const skip = new Set(unmergedPaths);
-  const first = [...new Set([...here.files, ...there.files])]
-    .filter((f) => !skip.has(f))
-    .sort()
-    .find((f) => here.hashes[f] !== there.hashes[f]);
-  if (first === undefined) return undefined;
-  return `build.regenerate "${command}" would run in ${task}, where ${first} is not the content allowed in ${slash(root)} (a commit or an edit in the task folder changed it), so it was not printed to run; resolve the conflict as with no build.regenerate`;
-}
-
 function conflict(ctx: CommandContext, n: number, path: string, paths: string[]): number {
   const generated = ctx.snapshot.config?.generated ?? [];
   const isGenerated = paths.map((p) => generated.some((e) => matches(e, p)));
   const lines = paths.map((p, i) => (isGenerated[i] ? 'generated: ' : 'hand-written: ') + p);
   const regenerate = ctx.snapshot.config?.build?.regenerate;
   if (regenerate !== undefined && isGenerated.every(Boolean)) {
-    const refusal = scriptRefusal(ctx.root, 'build.regenerate', regenerate) ?? coverDiffers(ctx.root, path, regenerate, paths);
+    const refusal = scriptRefusal(ctx.root, 'build.regenerate', regenerate);
     lines.push(refusal === undefined ? 'regenerate: ' + regenerate : 'regenerate refused: ' + refusal);
   }
   ctx.stdout.write(`conflict: task ${n} in ${path}\n` + lines.map((l) => l + '\n').join(''));

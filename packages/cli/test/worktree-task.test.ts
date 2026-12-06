@@ -527,80 +527,6 @@ it('risk:data-loss brief refuses the main checkout when the ticket branch exists
   expect(existsSync(join(b.main, '.accord-reports'))).toBe(false);
 }, 120_000);
 
-// Review round 1 finding 7: build.regenerate is repository text like git.sync; the merge prints it to run only once accord trust allowed it, bound to the task folder's files.
-it('risk:security a generated-only conflict prints the regenerate command only when accord trust allowed it (ST-LN-92 92-ac-4)', async () => {
-  const b = sandbox({
-    config: CONFIG + 'generated:\n  - gen/\nbuild:\n  regenerate: node scripts/regen.mjs\n',
-    files: { 'gen/out.txt': 'gen\n', 'scripts/regen.mjs': '// regen\n', 'src/x.ts': 'x\n' },
-  });
-  for (const n of [2, 3, 4]) expect((await open(b, n)).code).toBe(0);
-  change(b.task(2), 'gen/out.txt', 'two\n', 'task 2');
-  change(b.task(3), 'gen/out.txt', 'three\n', 'task 3');
-  change(b.task(4), 'src/x.ts', 'four\n', 'task 4');
-  change(b.ticket, 'src/x.ts', 'ticket\n', 'ticket change');
-  expect((await merge(b, 2)).code).toBe(0);
-
-  const refused = await merge(b, 3);
-  expect(refused.code).toBe(1);
-  expect(refused.out.startsWith(`conflict: task 3 in ${b.task(3)}\ngenerated: gen/out.txt\nregenerate refused: build.regenerate "node scripts/regen.mjs" has not been allowed`)).toBe(true);
-  expect(refused.out).toContain('accord trust');
-  expect(refused.out).not.toMatch(/^regenerate: /m);
-
-  const shown = await run(['trust'], b.ticket);
-  expect(shown.code).toBe(0);
-  const digest = /build\.regenerate@([0-9a-f]{16})/.exec(shown.out)?.[1];
-  expect(digest).toBeDefined();
-  const allowed = await run(['trust', `build.regenerate@${digest}`], b.ticket);
-  expect(allowed.err).toBe('');
-  expect(allowed.code).toBe(0);
-  const printed = await merge(b, 3);
-  expect(printed.code).toBe(1);
-  expect(printed.out).toBe(`conflict: task 3 in ${b.task(3)}\ngenerated: gen/out.txt\nregenerate: node scripts/regen.mjs\n`);
-
-  // round 2 finding 5: the binding is read in the ticket checkout, where the owner allowed it; the script changed there is not the allowed content, so refused again
-  change(b.ticket, 'scripts/regen.mjs', '// changed\n', 'regen changed');
-  const changed = await merge(b, 3);
-  expect(changed.out).toContain('regenerate refused: build.regenerate "node scripts/regen.mjs"');
-  expect(changed.out).not.toMatch(/^regenerate: /m);
-  // a hand-written conflict prints no regenerate line at all
-  const hand = await merge(b, 4);
-  expect(hand.out).toBe(`conflict: task 4 in ${b.task(4)}\nhand-written: src/x.ts\n`);
-}, 180_000);
-
-// Review round 2 findings 5 and 6: a root-level script covers every tracked file outside accord/, the conflicted ones included, so the binding is read in the clean ticket
-// checkout, not in the task folder mid-rebase; and its allow lives where an older accord (0.5.1), which drops a kind it does not know when it rewrites its record, never writes.
-it('risk:security a root-level regenerate script allowed in the ticket checkout is printed mid-rebase, and an older accord rewriting its record keeps the allow (ST-LN-92 92-ac-4)', async () => {
-  const b = sandbox({
-    config: CONFIG + 'generated:\n  - gen/\nbuild:\n  regenerate: node regen.mjs\n',
-    files: { 'gen/out.txt': 'gen\n', 'regen.mjs': '// regen\n' },
-  });
-  for (const n of [2, 3]) expect((await open(b, n)).code).toBe(0);
-  change(b.task(2), 'gen/out.txt', 'two\n', 'task 2');
-  change(b.task(3), 'gen/out.txt', 'three\n', 'task 3');
-  expect((await merge(b, 2)).code).toBe(0);
-  const shown = await run(['trust'], b.ticket);
-  expect(shown.out).toContain('build.regenerate "node regen.mjs"');
-  const digest = /build\.regenerate@([0-9a-f]{16})/.exec(shown.out)?.[1];
-  expect((await run(['trust', `build.regenerate@${digest}`], b.ticket)).code).toBe(0);
-  const printed = await merge(b, 3);
-  expect(printed.code).toBe(1);
-  expect(printed.out).toBe(`conflict: task 3 in ${b.task(3)}\ngenerated: gen/out.txt\nregenerate: node regen.mjs\n`);
-
-  // what 0.5.1 does to accord-trust.json: on its next allow or revoke it writes back only the kinds it knows, and its revoke-all removes the file
-  const common = join(b.main, '.git');
-  const record = join(common, 'accord-trust.json');
-  if (existsSync(record)) {
-    const text = JSON.parse(readFileSync(record, 'utf8')) as { version: number; allows: { kind: string }[] };
-    writeFiles(common, { 'accord-trust.json': JSON.stringify({ version: 2, allows: text.allows.filter((a) => a.kind === 'tracker.command' || a.kind === 'git.sync') }, null, 2) + '\n' });
-  }
-  expect((await merge(b, 3)).out).toBe(printed.out);
-  rmSync(record, { force: true });
-  expect((await merge(b, 3)).out).toBe(printed.out);
-  // accord trust --revoke still withdraws it
-  expect((await run(['trust', '--revoke'], b.ticket)).out).toContain('build.regenerate');
-  expect((await merge(b, 3)).out).toContain('regenerate refused:');
-}, 180_000);
-
 // Review round 2 finding 4: the task branch checked out in a folder other than the task's: clean names that folder and deletes nothing.
 it('risk:data-loss clean refuses while another worktree holds the task branch (ST-LN-92 92-ac-2)', async () => {
   const b = sandbox();
@@ -698,25 +624,3 @@ it('risk:data-loss clean prunes a task folder deleted by hand and deletes its br
   expect(gitRun(b.ticket, 'rev-parse', 'refs/heads/accord-task/T-1/3').trim()).toBe(work);
   expect(gitRun(b.ticket, 'worktree', 'list', '--porcelain')).not.toContain('prunable');
 }, 120_000);
-
-// Review round 3 finding 1: the regenerate command runs in the task folder, so a task commit that changed a file its trust cover holds makes it refused, naming
-// that file; only the conflicted paths are left out of the comparison.
-it('risk:security a task that changed the allowed regenerate script gets regenerate refused, naming the file (ST-LN-92 92-ac-4)', async () => {
-  const b = sandbox({
-    config: CONFIG + 'generated:\n  - gen/\nbuild:\n  regenerate: node tools/regen.mjs\n',
-    files: { 'gen/out.txt': 'gen\n', 'tools/regen.mjs': '// regen\n' },
-  });
-  for (const n of [2, 3]) expect((await open(b, n)).code).toBe(0);
-  change(b.task(2), 'gen/out.txt', 'two\n', 'task 2');
-  change(b.task(3), 'tools/regen.mjs', '// changed by task 3\n', 'task 3 script');
-  change(b.task(3), 'gen/out.txt', 'three\n', 'task 3');
-  expect((await merge(b, 2)).code).toBe(0);
-  const shown = await run(['trust'], b.ticket);
-  const digest = /build\.regenerate@([0-9a-f]{16})/.exec(shown.out)?.[1];
-  expect((await run(['trust', `build.regenerate@${digest}`], b.ticket)).code).toBe(0);
-  const m = await merge(b, 3);
-  expect(m.code).toBe(1);
-  expect(m.out.startsWith(`conflict: task 3 in ${b.task(3)}\ngenerated: gen/out.txt\nregenerate refused: `)).toBe(true);
-  expect(m.out).toContain('tools/regen.mjs');
-  expect(m.out).not.toMatch(/^regenerate: /m);
-}, 180_000);

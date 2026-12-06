@@ -129,13 +129,13 @@ export async function auditHealth(ctx: CommandContext, deps: HealthDeps): Promis
 
     for (const k of newKeys(CONFIG_KEYS, pinned, pkg.version, setKeysOf(config))) fact('new-key', `${k.key} (since ${k.since}) unset; default: ${k.default}`);
 
-    // trust: read, never changed (`if-allowed` computes no digest for a command no allow names)
+    // trust: read, never changed
     for (const s of declared(ctx)) {
-      const i = inspect(ctx.root, s.kind, s.command, 'if-allowed');
+      const i = inspect(ctx.root, s.kind, s.command);
       const named = `${s.kind} "${shown(s.command)}"`;
       if (i.state === 'allowed') fact('script', `${named} allowed here`);
       else if (i.state === 'never') gap('script-untrusted', `${named} has not been allowed in this repository, so it never runs`, FIX_TRUST(s.kind));
-      else gap('script-trust-stale', `${named} ${i.state === 'other-command' ? 'is not the command that was allowed' : 'or the files it reaches changed since it was allowed'}, so it does not run`, FIX_TRUST(s.kind));
+      else gap('script-trust-stale', `${named} is not the command that was allowed, so it does not run`, FIX_TRUST(s.kind));
     }
   }
 

@@ -1,19 +1,16 @@
-// Owner decision (2026-11-15), repository scripts trust: `accord trust` shows the scripts this checkout's accord/config.yml declares (`tracker.command`, `git.sync`, `build.regenerate`) and
-// allows only the ones named on its command line; `accord trust --revoke` withdraws the allows. The allow is a local record inside .git, bound to the command text and to
-// the files the command can reach (see load/script-trust.ts); nothing is written under accord/ and nothing is committed. A person runs this, after reading what it printed:
-// an agent never runs it on its own.
-//
-// Round 3 WR-02 (Ruling): with no script named it only shows each script (the command, what an allow covers, the files that changed since the last allow) and writes
-// nothing; `accord trust git.sync` allows git.sync alone and prints the same block for what it allowed. No prompt, so it is safe where nothing can answer one (CI, an agent
-// shell): a changed tracker script is never allowed by a person who ran `accord trust git.sync` after reading the sync diff.
-import { allowScripts, coverText, inspect, listed, NOT_CHECKED, recordWarning, revokeScripts, SCRIPT_KINDS, shortDigest, shown } from '../load/script-trust.js';
+// `accord trust` shows the scripts this checkout's accord/config.yml declares (`tracker.command`, `git.sync`, the other kinds in load/script-trust.ts) and allows only the
+// ones named on its command line with the digest it showed; `accord trust --revoke` withdraws the allows. The allow is a local record inside .git, bound to the script
+// kind and its command text and to nothing else; nothing is written under accord/ and nothing is committed. A person runs this, after reading what it printed: an agent
+// never runs it on its own. With no script named it only shows each script (the command, its state and its digest) and writes nothing. There is no prompt, so it is safe
+// where nothing can answer one (CI, an agent shell).
+import { allowScripts, inspect, recordWarning, revokeScripts, SCRIPT_KINDS, shortDigest, shown } from '../load/script-trust.js';
 import type { Inspection, ScriptKind } from '../load/script-trust.js';
 import { UsageError } from '../load/fs.js';
 import type { CommandContext } from '../run.js';
 
 /**
  * The scripts this checkout declares: `tracker.command` only under `tracker.adapter: script` (the one adapter that runs it), `git.sync`, and `build.regenerate`
- * (ST-LN-92 review round 1 finding 7: the build stage runs it only when accord worktree task merge prints it, which it does once it is allowed here).
+ * (the build stage runs it only when accord worktree task merge prints it, which it does once it is allowed here), then the convention commands.
  */
 export function declared(ctx: CommandContext): Array<{ kind: ScriptKind; command: string }> {
   const config = ctx.snapshot.config;
@@ -33,18 +30,8 @@ const kindList = (last: string): string => `${SCRIPT_KINDS.slice(0, -1).join(', 
 const STATE: Record<Inspection['state'], string> = {
   allowed: 'allowed here',
   never: 'not allowed here yet',
-  changed: 'changed since it was allowed',
   'other-command': 'not the command that was allowed',
 };
-
-/** The lines under a script's head line: what an allow covers, the files themselves when they are few, and the ones that changed since the last allow. */
-function details(i: Inspection): string {
-  const files = i.files.length > 0 && i.files.length <= 20 ? `  files: ${listed(i.files, 20)}\n` : '';
-  const changed = i.changed.length > 0 ? `  changed since it was allowed: ${listed(i.changed, 50)}\n` : '';
-  // round 4 (documented gaps): a form the command uses that accord does not follow is named, so the cover does not read as complete
-  const unfollowed = i.unfollowed.length > 0 ? `  not followed: ${i.unfollowed.join(', ')} - the files ${i.unfollowed.length === 1 ? 'it runs are' : 'they run are'} not checked\n` : '';
-  return `  covers: ${coverText(i)}\n${unfollowed}${files}${changed}`;
-}
 
 /**
  * Names on the command line as script kinds, each with the digest the person copied from the preview (`git.sync@1a2b3c4d5e6f7a8b`); a name that is no kind, or
@@ -69,8 +56,10 @@ export function trust(ctx: CommandContext, names: readonly string[], options: { 
   const warning = recordWarning(ctx.root);
   if (warning !== undefined) ctx.stderr.write(warning + '\n');
   if (options.revoke === true) {
-    const gone = revokeScripts(ctx.root, kinds);
-    ctx.stdout.write(gone.length === 0 ? 'nothing was allowed in this repository - nothing to revoke\n' : `revoked: ${gone.join(', ')}\n`);
+    const { kinds: gone, older } = revokeScripts(ctx.root, kinds);
+    if (gone.length === 0 && older.length === 0) ctx.stdout.write('nothing was allowed in this repository - nothing to revoke\n');
+    if (gone.length > 0) ctx.stdout.write(`revoked: ${gone.join(', ')}\n`);
+    if (older.length > 0) ctx.stdout.write(`removed the older trust records, which accord no longer reads: ${older.map(shown).join(', ')}\n`);
     return 0;
   }
   const scripts = declared(ctx);
@@ -85,28 +74,27 @@ export function trust(ctx: CommandContext, names: readonly string[], options: { 
   }
   if (kinds.length === 0) {
     const seen = scripts.map((s) => inspect(ctx.root, s.kind, s.command));
-    for (const i of seen) ctx.stdout.write(`${i.kind} "${shown(i.command)}" - ${STATE[i.state]} (digest ${shortDigest(i.digest)})\n${details(i)}`);
-    ctx.stdout.write(NOT_CHECKED + '\n');
+    for (const i of seen) ctx.stdout.write(`${i.kind} "${shown(i.command)}" - ${STATE[i.state]} (digest ${shortDigest(i.digest)})\n`);
+    ctx.stdout.write('an allow binds the command text in accord/config.yml only, so a change to a file the command runs is not noticed; whoever allows a script reviews the pull requests that change its files\n');
     const open = seen.filter((i) => i.state !== 'allowed');
     ctx.stdout.write(
       open.length === 0
         ? 'every declared script is allowed here - nothing to do\n'
-        : `nothing was allowed; read the files above, then run accord trust ${open.map((i) => `${i.kind}@${shortDigest(i.digest)}`).join(' ')} to allow ${open.length === 1 ? 'it' : 'them'} here (in ${shown(ctx.root.replaceAll('\\', '/'))}), with the digest exactly as shown, so the allow binds only what you read\n`,
+        : `nothing was allowed; run accord trust ${open.map((i) => `${i.kind}@${shortDigest(i.digest)}`).join(' ')} to allow ${open.length === 1 ? 'it' : 'them'} here (in ${shown(ctx.root.replaceAll('\\', '/'))}), with the digest exactly as shown\n`,
     );
     return 0;
   }
-  // round 4 WR-04 (Ruling R11): an allow names the digest the preview showed, and binds only that content
+  // an allow names the digest the preview showed, so a command text that changed in between is refused
   const bare = named.filter((n) => n.digest === undefined).map((n) => n.kind);
   if (bare.length > 0) {
     throw new UsageError(
-      `accord trust allows only what it showed you: run accord trust here to see ${bare.join(' and ')} with the digest of what ${bare.length === 1 ? 'it covers' : 'they cover'}, then ${bare.map((k) => `accord trust ${k}@<digest>`).join(' ')} with the digest it shows - nothing was allowed`,
+      `accord trust allows only what it showed you: run accord trust here to see ${bare.join(' and ')} with ${bare.length === 1 ? 'its digest' : 'their digests'}, then ${bare.map((k) => `accord trust ${k}@<digest>`).join(' ')} with the digest it shows - nothing was allowed`,
     );
   }
   const wanted = scripts.filter((s) => kinds.includes(s.kind)).map((s) => ({ ...s, digest: named.find((n) => n.kind === s.kind)?.digest }));
   for (const i of allowScripts(ctx.root, wanted)) {
-    ctx.stdout.write(`allowed: ${i.kind} "${shown(i.command)}" (digest ${shortDigest(i.digest)})\n${details(i)}`);
+    ctx.stdout.write(`allowed: ${i.kind} "${shown(i.command)}" (digest ${shortDigest(i.digest)})\n`);
   }
-  ctx.stdout.write(NOT_CHECKED + '\n');
-  ctx.stdout.write('the allow is local to this repository (inside .git); it holds until the command or those files change, and accord trust --revoke withdraws it\n');
+  ctx.stdout.write('the allow is local to this repository (inside .git); it holds until the command text changes, and accord trust --revoke withdraws it\n');
   return 0;
 }

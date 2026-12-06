@@ -3,7 +3,7 @@
 // repository's PR template with every heading kept and what the ticket knows filled in; else it is today's fixed body. It reads the repository and writes files under .git: it never calls `gh` (D-03).
 import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { deployOrderBlock, epicBody, fillTemplate, findTemplate, normaliseText, prFacts, prTitle, parseRepoUrl, prTitleProblem, SAFE_BRANCH, firstMainSlice, sliceBlock, sliceBudget, sliceFacts, sliceTitle, todaysBody, workOf } from '@accord-dev/accord-core';
+import { closingWord, deployOrderBlock, epicBody, fillTemplate, findTemplate, normaliseText, prFacts, prTitle, parseRepoUrl, prTitleProblem, SAFE_BRANCH, firstMainSlice, sliceBlock, sliceBudget, sliceFacts, sliceTitle, todaysBody, trackerLine, withTrackerLine, workOf } from '@accord-dev/accord-core';
 import type { PrFacts, SliceHome, SlicePart } from '@accord-dev/accord-core';
 import { gitBranchCommits, gitDefaultRef, gitFilesAt, gitTracked, UsageError, withQueued } from '../load/fs.js';
 import { ghFirstLine, ghRepoOf, ghRepoOfDeclared, ghRun } from '../load/gh.js';
@@ -225,6 +225,11 @@ export function pr(ctx: CommandContext, id: string, options: { slice?: string } 
     const size = gitSliceSize(ctx.root, snapshot, id, slice.n, renderedFilesOf(config));
     body = sliceBlock(part, facts.criteria, size, sliceBudget(snapshot)) + order + body;
   }
+  // the closing line is the last line of the body whatever built it; the pull request of an epic or of a queued draft refers to the issue and never closes it
+  const word = closingWord(part, { epic: ticket.frontmatter.type === 'epic', queued: snapshot.queued !== undefined && Object.hasOwn(snapshot.queued, id) });
+  const closing = trackerLine(config, ticket.frontmatter.tracker, word);
+  if (closing !== undefined && 'line' in closing) body = withTrackerLine(body, closing.line);
+  else if (closing !== undefined) ctx.stderr.write(shown(`warning: tracker: ${closing.problem} - no closing line was added`) + '\n');
   writeFileSync(where, body);
   ctx.stdout.write(`title: ${title}\n`);
   ctx.stdout.write(`body-file: ${where.replaceAll('\\', '/')}\n`);

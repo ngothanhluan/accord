@@ -58,7 +58,7 @@ it('risk:regression the finding is gone once the file is committed, and a rule i
   expect(after.code, after.out).toBe(0);
 }, 120_000);
 
-// the audit side: a target that is no tracked path and no rule the linter config turns on
+// the audit side: a path-shaped target that is no tracked path is a gap; a rule id the scan did not find is a fact that says what the scan could read
 const ESLINT = "export default [{ rules: { 'no-restricted-imports': 'error' } }];\n";
 async function audit(repo: string): Promise<{ lines: string[]; out: string }> {
   const r = await run(['audit'], repo);
@@ -76,20 +76,37 @@ it('risk:regression accord audit lists a missing check with a draft-ticket fix, 
   const a = await audit(committed(['scripts/check-commits.mjs', 'prose']));
   const gaps = gapsOf(a);
   expect(gaps, a.out).toHaveLength(1);
-  expect(gaps[0]).toContain(`${FILE} line 3 names "scripts/check-commits.mjs" after enforced by:, which is no tracked file and no rule the linter config turns on`);
+  expect(gaps[0]).toContain(`${FILE} line 3 names "scripts/check-commits.mjs" after enforced by:, which is no tracked file`);
   expect(gaps[0]).toContain('/accord queue <idea>');
   expect(gaps[0]).toContain('the audit never changes code or configuration');
-  expect(factOf(a)).toBe(`fact: enforced-by: 1 lines of ${FILE} name a check; 1 name no tracked file and no rule the linter config turns on`);
+  expect(factOf(a)).toBe(`fact: enforced-by: 1 lines of ${FILE} name a check; 1 name no tracked file`);
 }, 120_000);
 
-it('risk:regression a rule id is a gap when the linter config does not name it and none when it does, and a tracked file gives none (12-ac-11, D-14, D-22)', async () => {
+const factNamed = (a: { lines: string[] }, name: string): string | undefined => a.lines.find((l) => l.startsWith(`fact: ${name}:`));
+
+it('risk:regression a rule id the scan did not find is a fact and never a gap, and none when the linter config names it (12-ac-11, D-14, D-22)', async () => {
   const without = await audit(committed(['no-restricted-imports', '.gitignore'], CONFIG, { '.gitignore': 'node_modules\n' }));
-  expect(gapsOf(without).map((g) => /names "([^"]+)"/.exec(g)?.[1]), without.out).toEqual(['no-restricted-imports']);
+  expect(gapsOf(without), without.out).toEqual([]);
+  const seen = factNamed(without, 'enforced-by-rules');
+  expect(seen, without.out).toContain('1 lines of accord/product/conventions.md name a rule id not found in the rules accord could read (line 3 "no-restricted-imports")');
+  expect(seen).toContain('does not say the rule is off');
+  expect(seen).not.toContain('turns on');
   const named = await audit(committed(['no-restricted-imports', '.gitignore'], CONFIG, { '.gitignore': 'node_modules\n', 'eslint.config.js': ESLINT }));
   expect(gapsOf(named), named.out).toEqual([]);
-  expect(factOf(named)).toBe(`fact: enforced-by: 2 lines of ${FILE} name a check; 0 name no tracked file and no rule the linter config turns on`);
+  expect(factNamed(named, 'enforced-by-rules'), named.out).toBeUndefined();
+  expect(factOf(named)).toBe(`fact: enforced-by: 2 lines of ${FILE} name a check; 0 name no tracked file`);
   // lint never reports a rule id, whether or not a linter names it
   expect((await lint(committed(['no-restricted-imports']))).found).toEqual([]);
+}, 120_000);
+
+it('risk:regression a rule the scan cannot see (an unquoted key, a preset) is not claimed to be off (12-ac-11, D-22)', async () => {
+  const unquoted = await audit(committed(['eqeqeq'], CONFIG, { 'eslint.config.js': 'module.exports = { rules: { eqeqeq: "error" } };\n' }));
+  expect(gapsOf(unquoted), unquoted.out).toEqual([]);
+  expect(factNamed(unquoted, 'enforced-by-rules'), unquoted.out).toContain('"eqeqeq")');
+  const preset = await audit(committed(['no-unused-vars'], CONFIG, { 'eslint.config.js': 'module.exports = { extends: ["eslint:recommended"] };\n' }));
+  expect(gapsOf(preset), preset.out).toEqual([]);
+  expect(factNamed(preset, 'enforced-by-rules'), preset.out).toContain('name a rule id not found in the rules accord could read');
+  expect(preset.out).not.toContain('no rule the linter config turns on');
 }, 120_000);
 
 it('risk:regression a file with no line that names a check prints the none fact and no gap (12-ac-11, D-14)', async () => {
@@ -103,5 +120,5 @@ it('risk:regression seven missing targets give five gaps in line order and a fac
   const gaps = gapsOf(a);
   expect(gaps, a.out).toHaveLength(5);
   expect(gaps.map((g) => /scripts\/missing-(\d)\.mjs/.exec(g)?.[1])).toEqual(['1', '2', '3', '4', '5']);
-  expect(factOf(a)).toBe(`fact: enforced-by: 7 lines of ${FILE} name a check; 7 name no tracked file and no rule the linter config turns on, 2 more not listed`);
+  expect(factOf(a)).toBe(`fact: enforced-by: 7 lines of ${FILE} name a check; 7 name no tracked file, 2 more not listed`);
 }, 120_000);

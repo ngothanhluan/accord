@@ -2,7 +2,7 @@
 // latest accord release, spends no model call, and exits 0 whenever it ran, whatever it found: it is a report, and no gate runs it (D-10, D-12). The notice the dashboard and `accord new ticket` print names it once when the conventions file is empty.
 import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { auditLines, CONVENTIONS_THIN, conventionLines, conventionsEmpty, commitRuleOf, enforcedByLines, findTemplate, subjectRuleProblems, targetPresent } from '@accord-dev/accord-core';
+import { auditLines, CONVENTIONS_THIN, conventionLines, conventionsEmpty, commitRuleOf, enforcedByLines, findTemplate, looksLikePath, subjectRuleProblems, targetPresent } from '@accord-dev/accord-core';
 import type { AuditFact, AuditGap } from '@accord-dev/accord-core';
 import { gitDefaultRef, gitTracked } from '../load/fs.js';
 import { machineFacts } from '../load/audit-facts.js';
@@ -129,20 +129,29 @@ export async function audit(ctx: CommandContext): Promise<number> {
   for (const f of code.facts) fact(f.name, f.value);
   for (const g of code.gaps) gap(g.id, g.text, g.fix);
 
-  // the checks the conventions lines name: a target that is no tracked path and no rule the linter config turns on
+  // the checks the conventions lines name. A path-shaped target that is no tracked path is a gap. A rule id is only compared with the rules the audit could read, and a preset, a rule past the read caps
+  // or an unquoted rule name is not read, so a rule id the scan did not find is a fact and never a gap.
   const named = text === undefined ? [] : enforcedByLines(text);
   const paths = new Set(tracked);
   const rules = new Set(m.rules);
-  const missing = named.filter((n) => !targetPresent(paths, n.target) && !rules.has(n.target));
+  const missing = named.filter((n) => looksLikePath(n.target) && !targetPresent(paths, n.target));
+  const unseen = named.filter((n) => !looksLikePath(n.target) && !targetPresent(paths, n.target) && !rules.has(n.target));
   fact(
     'enforced-by',
     named.length === 0
       ? 'no line names a check'
-      : `${named.length} lines of ${CONVENTIONS} name a check; ${missing.length} name no tracked file and no rule the linter config turns on` +
-          (missing.length > ENFORCED_BY_LISTED ? `, ${missing.length - ENFORCED_BY_LISTED} more not listed` : ''),
+      : `${named.length} lines of ${CONVENTIONS} name a check; ${missing.length} name no tracked file` + (missing.length > ENFORCED_BY_LISTED ? `, ${missing.length - ENFORCED_BY_LISTED} more not listed` : ''),
   );
+  if (unseen.length > 0) {
+    const shown = unseen.slice(0, ENFORCED_BY_LISTED).map((n) => `line ${n.line} "${n.target}"`).join(', ');
+    fact(
+      'enforced-by-rules',
+      `${unseen.length} lines of ${CONVENTIONS} name a rule id not found in the rules accord could read (${shown}${unseen.length > ENFORCED_BY_LISTED ? `, ${unseen.length - ENFORCED_BY_LISTED} more not listed` : ''}); ` +
+        'a preset, a rule past the read caps and an unquoted rule name are not read, so this does not say the rule is off',
+    );
+  }
   for (const n of missing.slice(0, ENFORCED_BY_LISTED)) {
-    gap('enforced-by-missing', `${CONVENTIONS} line ${n.line} names "${n.target}" after enforced by:, which is no tracked file and no rule the linter config turns on`, FIX_QUEUE('add the check it names or correct the line'));
+    gap('enforced-by-missing', `${CONVENTIONS} line ${n.line} names "${n.target}" after enforced by:, which is no tracked file`, FIX_QUEUE('add the check it names or correct the line'));
   }
 
   // group 6: the team's own audit script, run only when accord trust allowed exactly this command text; an untrusted one is left to group 2's script-untrusted gap

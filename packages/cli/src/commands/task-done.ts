@@ -9,6 +9,7 @@ import { claimPinBefore, COMMIT_MESSAGE_FROM, commitRuleNotInForce, commitRuleOf
 import { assertNoLink } from '../guard.js';
 import { withClaimPins } from '../load/claim-facts.js';
 import { gitBranchCommits, UsageError } from '../load/fs.js';
+import { refuseIgnoredAccord } from '../load/ignored.js';
 import { readReport, reportPath, reportRel } from '../load/report.js';
 import type { CommandContext } from '../run.js';
 import { refuseLaneR, requireLaneTicket, taskNumber } from './lane-args.js';
@@ -178,6 +179,8 @@ export function taskDone(ctx: CommandContext, id: string, task: string, pairs: s
   // T-04-12: the id names the ledger and report paths; a ticket file `accord/tickets/...md` loads under the key `..`. Checked after the lookup, so an
   // unknown id keeps its `no ticket` refusal.
   if (!ID.test(id)) throw new UsageError('not a valid ticket id: ' + id);
+  // The ledger is a record committed to git: a git-ignored accord/ keeps it from ever being read back, so this refuses before anything is read or written.
+  refuseIgnoredAccord(ctx.root, ['accord/tickets/' + id + '/ledger.md'], 'accord task-done');
   refuseLaneR(laneTicket, id, 'plan tasks');
   // ST-LN-50 D-08 Ruling: with the plan stage off the whole ticket is task 1 and its tests are named by --test; with it on, --test has no meaning.
   const planOff = stageOff(ctx.snapshot, id, 'plan');

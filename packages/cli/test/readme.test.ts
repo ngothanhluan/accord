@@ -4,7 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { requiredCheckSteps } from '@accord-dev/accord-core';
+import type { Command } from 'commander';
+import { PassThrough } from 'node:stream';
 import { describe, expect, it } from 'vitest';
+import { buildProgram } from '../src/run.js';
 
 const generated = fileURLToPath(new URL('../README.md', import.meta.url));
 const source = fileURLToPath(new URL('../../../README.md', import.meta.url));
@@ -192,5 +195,49 @@ describe('README: make the accord check a merge gate', () => {
     // The registry page is the generated copy: it holds the same section.
     const registry = normalise(readFileSync(generated, 'utf8'));
     for (const sentence of steps) expect(registry).toContain(sentence);
+  });
+});
+
+/** Every command path the CLI registers, aliases left out: a group that has subcommands is not a path of its own. */
+function commandPaths(node: Command, prefix = ''): string[] {
+  const out: string[] = [];
+  for (const child of node.commands) {
+    const path = `${prefix} ${child.name()}`.trim();
+    if (child.commands.length > 0) out.push(...commandPaths(child, path));
+    else out.push(path);
+  }
+  return out.sort();
+}
+
+// `accord pr <id>` runs the group's default subcommand, `pr build`, so the row of the group names it.
+const GROUP_DEFAULTS: Record<string, string> = { 'pr build': 'pr' };
+
+/** The README's CLI command table (section 7): the first cell of each row, without its backticks. */
+function commandRows(readme: string): string[] {
+  const from = readme.indexOf('### 7. CLI commands for people and CI');
+  const to = readme.indexOf('### 8. ');
+  expect(from, 'README.md lost its section 7').toBeGreaterThanOrEqual(0);
+  expect(to).toBeGreaterThan(from);
+  return readme
+    .slice(from, to)
+    .split('\n')
+    .filter((l) => l.startsWith('| `accord'))
+    .map((l) => (/^\| `([^`]+)`/.exec(l)?.[1] ?? '').trim());
+}
+
+describe('README lists every CLI command (D-09)', () => {
+  const paths = commandPaths(buildProgram({ cwd: '.', stdout: new PassThrough(), stderr: new PassThrough() }, () => {}));
+
+  it('risk:regression the registered paths are many, so the row check is not vacuous (D-09)', () => {
+    expect(paths.length).toBeGreaterThan(50);
+  });
+
+  it('risk:regression every command path has a row in the command table, whose first cell starts with accord <path> (D-09)', () => {
+    const rows = commandRows(normalise(readFileSync(source, 'utf8')));
+    const lacking = paths.filter((path) => {
+      const named = GROUP_DEFAULTS[path] ?? path;
+      return !rows.some((row) => row === `accord ${named}` || row.startsWith(`accord ${named} `));
+    });
+    expect(lacking, 'README.md section 7 has no row for these commands: add one each').toEqual([]);
   });
 });

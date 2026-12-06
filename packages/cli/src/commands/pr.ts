@@ -3,7 +3,7 @@
 // repository's PR template with every heading kept and what the ticket knows filled in; else it is today's fixed body. It reads the repository and writes files under .git: it never calls `gh` (D-03).
 import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { closingWord, deployOrderBlock, epicBody, fillTemplate, findTemplate, normaliseText, prFacts, prTitle, parseRepoUrl, prTitleProblem, SAFE_BRANCH, firstMainSlice, sliceBlock, sliceBudget, sliceFacts, sliceTitle, todaysBody, trackerLine, withTrackerLine, workOf } from '@accord-dev/accord-core';
+import { closingWord, deployOrderBlock, epicBody, fillTemplate, findTemplate, normaliseText, prFacts, prTitle, parseRepoUrl, prTitleProblem, SAFE_BRANCH, firstMainSlice, sliceBlock, sliceBudget, sliceFacts, sliceTitle, titleWithKey, todaysBody, trackerKeyOf, trackerLine, withTrackerLine, workOf } from '@accord-dev/accord-core';
 import type { PrFacts, SliceHome, SlicePart } from '@accord-dev/accord-core';
 import { gitBranchCommits, gitDefaultRef, gitFilesAt, gitTracked, UsageError, withQueued } from '../load/fs.js';
 import { ghFirstLine, ghRepoOf, ghRepoOfDeclared, ghRun } from '../load/gh.js';
@@ -184,7 +184,8 @@ export function pr(ctx: CommandContext, id: string, options: { slice?: string } 
   // Phase 08.9.3 D-08: a plan that names another repository has every slice pull request state the deploy order; a slice built in another repository is its own kind of pull request (D-03)
   const order = slice === undefined ? '' : deployOrderBlock(workOf(snapshot, id)?.plan?.slices ?? []);
   const home = slice === undefined ? undefined : sliceHomeOf(snapshot, id, slice.n);
-  let title = prTitle(id, facts.title, part);
+  const key = trackerKeyOf(config, ticket.frontmatter.tracker, id);
+  let title = prTitle(id, facts.title, part, key);
   if (slice !== undefined && part !== undefined && home?.repo !== undefined) {
     return otherRepositoryPr(ctx, snapshot, id, { slice, part, facts, home: { ...home, repo: home.repo }, title, where, order });
   }
@@ -203,7 +204,8 @@ export function pr(ctx: CommandContext, id: string, options: { slice?: string } 
       }
     }
     const built = runScript(ctx, config.pr.command, id, ticketFile.replaceAll('\\', '/'));
-    title = part === undefined ? built.title : sliceTitle(built.title, part);
+    const named = titleWithKey(built.title, key);
+    title = part === undefined ? named : sliceTitle(named, part);
     body = built.body;
     source = 'script: pr.command';
   } else {

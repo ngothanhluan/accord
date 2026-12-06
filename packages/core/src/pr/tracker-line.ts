@@ -2,6 +2,7 @@
 // integration reads the keyword and moves the issue; accord only writes the text into the body file and calls no tracker. The repository and the number come from a config and a ticket file that anyone with push
 // access can edit, so both must pass an allow-list before any text is built, and a value that fails never appears in the problem text.
 import type { AccordConfig } from '../model/snapshot.js';
+import { TRACKER_KEY, trackerKeyOk } from '../lint/ids.js';
 import type { SlicePart } from './template.js';
 
 /** `Fixes` closes the issue when the pull request merges; `Refs` only links it. */
@@ -36,6 +37,20 @@ export function trackerLine(
   const issue = tracker['github-issues'];
   if (typeof issue !== 'string' || !ISSUE_NUMBER.test(issue)) return { problem: 'the github-issues value in the ticket tracker: line is not an issue number' };
   return { line: `${word} ${repo}#${issue}` };
+}
+
+/**
+ * The Linear or Jira key a pull request title and a claim branch name carry for ticket `id`, so the tracker's GitHub integration links the pull request: undefined unless the adapter is `linear` or `jira`, and
+ * undefined under `ids.mode: tracker` for an id that already is the key (a second copy would only repeat it). Every other ticket, a `legacy_ids` id included, takes its own `tracker.<adapter>` value. The value comes
+ * from a ticket file anyone with push access can edit and ends up in a branch name and a quoted `gh` argument, so only the tracker key form gets through, and a key equal to the id adds nothing.
+ */
+export function trackerKeyOf(config: Pick<AccordConfig, 'tracker' | 'ids' | 'legacy_ids'> | undefined, tracker: Readonly<Record<string, string>> | undefined, id: string): string | undefined {
+  const adapter = config?.tracker.adapter;
+  if (adapter !== 'linear' && adapter !== 'jira') return undefined;
+  if (config?.ids?.mode === 'tracker' && !(config.legacy_ids ?? []).includes(id) && trackerKeyOk(id, config.ids)) return undefined;
+  if (tracker === undefined || !Object.hasOwn(tracker, adapter)) return undefined;
+  const key = tracker[adapter];
+  return typeof key === 'string' && TRACKER_KEY.test(key) && key !== id ? key : undefined;
 }
 
 /** `body` with `line` as its last line after one blank line; a body that already holds the line on a line of its own is returned unchanged. */

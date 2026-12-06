@@ -95,3 +95,10 @@ it('risk:regression the release notes name the kind mark and its cut-off, both a
     ]),
   ).toEqual([]);
 });
+
+it('risk:regression every rule id and gap id G3 added appears in the Unreleased section of the release notes (12-ac-10, 12-ac-11)', () => {
+  const notes = unreleased();
+  expect(notes, 'docs/releases.md has no ## Unreleased section').not.toBe('');
+  const ids = ['lint.conventions-enforced-by', 'finding-kind-repeated', 'file-too-long', 'slop-hot-spot', 'enforced-by-missing'];
+  expect(ids.filter((id) => !notes.includes(id))).toEqual([]);
+});

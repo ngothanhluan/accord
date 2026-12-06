@@ -126,6 +126,10 @@ Repo weight is not a storage problem. Five hundred ticket files and a hundred pr
 
 Adapter `none` must be fully usable. The first external users will be single people and two-person teams on GitHub Issues.
 
+### Script adapter contract
+
+The script adapter, contract version 1: for a tracker accord has no adapter for, set `tracker: { adapter: script, command: "node scripts/tracker.mjs" }`. accord runs the command from the repository root and writes one line to its stdin, `{"version":1,"keys":["ENG-1","ENG-2"]}`; the keys are never in the command text. The script prints one JSON object to stdout, `{"version":1,"issues":{"ENG-1":{"title":"...","state":"...","labels":["..."]}}}`, and exits 0. Keys it does not know are ignored; a key it leaves out gets an empty cell. It has 10 seconds and 1 MiB of output, then it is killed. Anything else (a non-zero exit, a kill, a timeout, too much output, text that is not JSON, a missing or different `version`, a malformed entry) is one `tracker script: <reason>` warning at exit 0. The command runs through the platform shell, which on Windows is cmd.exe: write `node scripts/tracker.mjs`, not `./tracker.sh`. The script inherits your environment, as `git.sync` does, plus `ACCORD_TRACKER=script` and `ACCORD_ROOT`; accord adds no secret. `accord status` waits for it, up to the 10 seconds, before it prints. The command is committed repository content and runs as you, like `setup` and `git.sync`: review a change to it as you would a change to code.
+
 ## 7. CLI
 
 The 0.1.0 commands. The workflow layer's commands are listed in section 9.

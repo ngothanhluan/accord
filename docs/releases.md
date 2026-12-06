@@ -2,6 +2,15 @@
 
 Each section lists what changes for tickets in flight and for repositories pinned to an older accord. A release pull request copies the `## Unreleased` section into its `release:` commit body and renames the section to the release version.
 
+## Unreleased
+
+This section carries the first group of Phase 12, which moves rules from prose to tools. It moves no rule to a new cut-off, so a ticket in flight gets each change at once.
+
+- `accord round` prints a `hint:` line, one per file, when the last round of a review recorded `Security: no pattern matched` and still holds a finding marked `risk: security`: the reviewer saw a risk the team's patterns missed. The review skill then asks the owner one question and adds a pattern to `accord/product/security.md` only on a yes.
+- The lane S skill states the grounds rule as the code applies it: it applies from round 2 for a ticket claimed at accord 0.4.1 or later, and before it from round 3 and for a Should only.
+- The executor extends the test that already covers the code it changes before it adds a new one when its brief is a fix. The reviewer's test line gains two items: a test title its body no longer checks, and a check on text alone where a behaviour could be observed.
+- At verify, a rule that should outlive its ticket is offered as a check before a prose line, in the order `./verify-enforcement.md` gives: remove the cause, a gate or CI check, a lint rule, a test that scans the source, then a prose line. A check that does not exist yet is queued as a draft ticket on the owner's yes and never built at verify.
+
 ## 0.29.1 — 2026-12-05
 
 Release 0.29.1 is a patch release. It carries the fixes of the Phase 10.1.1 code review for the pull request review tooling of 0.29.0: the head export now refuses every ignore file and `.gitattributes` a pull request could use to hide files from a reviewer's search or to change what the export holds, the review rounds command no longer counts a pending or dismissed review and quotes review text, and the coverage check says how many files a reply skipped. No rule moves to a new cut-off, so a ticket in flight gets the change at once; a repository pinned to 0.29.0 runs `accord upgrade` to take it.

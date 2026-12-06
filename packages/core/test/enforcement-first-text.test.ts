@@ -1,4 +1,5 @@
 // The prompt text half of enforcement first, asserted over the RENDERED text of every tool a runtime loads, not the source files.
+import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { agentTargets, skillDirs, skills, skillTargets, withoutMarker } from '../src/index.js';
 import type { AccordConfig, SkillKey } from '../src/index.js';
@@ -123,6 +124,31 @@ it('risk:regression the reviewer test policy keeps every item and adds a stale t
       'tests again a behaviour a criterion test covers at another layer',
       'no test keeps a title its body no longer checks',
       'no test checks text alone where a behaviour could be observed',
+    ]),
+  ).toEqual([]);
+});
+
+it('risk:regression releases.md opens with an Unreleased section above 0.29.1 that names the hint of accord round, the lane S grounds round, the executor and reviewer test lines and verify\'s enforcement order, and says no rule moves to a new cut-off (12-ac-12, D-06, D-07, D-08, D-10)', () => {
+  const releases = readFileSync(new URL('../../../docs/releases.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const start = releases.indexOf('\n## Unreleased\n');
+  expect(start, 'docs/releases.md has no ## Unreleased section').toBeGreaterThan(-1);
+  const released = releases.indexOf('\n## 0.29.1 — ');
+  expect(start, 'the Unreleased section is not above ## 0.29.1').toBeLessThan(released);
+  expect(releases.indexOf('\n## '), 'a section opens before ## Unreleased').toBe(start);
+  const section = flat(releases.slice(start, releases.indexOf('\n## ', start + 1)));
+  expect(
+    lacks(section, [
+      '`accord round`',
+      '`hint:`',
+      '`accord/product/security.md`',
+      '`risk: security`',
+      'lane S',
+      'grounds',
+      'round 2',
+      'executor',
+      'reviewer',
+      '`./verify-enforcement.md`',
+      'moves no rule to a new cut-off',
     ]),
   ).toEqual([]);
 });

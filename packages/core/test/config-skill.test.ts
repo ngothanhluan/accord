@@ -87,6 +87,8 @@ describe('the config skill walks areas from the CLI and writes only through acco
       '`pr.command`',
       '`audit.command`',
       'accord trust --revoke',
+      'bound to the command text',
+      'a change to a file the command runs is not noticed',
       'accord config unset',
       'accord config check',
       '`accord/product/security.md`',

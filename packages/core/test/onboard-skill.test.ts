@@ -103,7 +103,7 @@ describe('the onboarding skill confirms each proposal and writes only what the u
       '`git.sync` and `tracker.command`',
       'does not run them until the person allows them once with `accord trust`',
       'a local record inside `.git`, never committed',
-      'bound to the command and the files it reaches',
+      'bound to the command text, so a changed command asks again',
       '`accord trust --revoke` withdraws it',
       'Run `accord trust` only when the user asks you to, never on your own',
       'must be committed to the default branch first',
@@ -120,7 +120,7 @@ describe('the onboarding skill confirms each proposal and writes only what the u
   // Round 3 WR-02, WR-03: `accord trust` alone only shows; naming a script allows it, in the checkout the line names.
   it('risk:security the skills say accord trust alone only shows, accord trust <script> allows that one, and where to run it (round 3 WR-02, WR-03)', () => {
     // round 4 WR-04: the allow names the digest the preview showed (`<script>@<digest>`), so the round 3 wording moved to the forms below
-    for (const p of ['the files an allow covers and the ones that changed, and allows nothing', 'allows that one']) {
+    for (const p of ['shows each script with its command and a digest, and allows nothing', 'allows that one']) {
       expect(walk, p).toContain(p);
     }
     // ST-LN-69 7-ac-12: the `behind:` line and the sync refusal print where to run accord trust, with the path (packages/cli/test/worktree-sync.test.ts)
@@ -129,14 +129,17 @@ describe('the onboarding skill confirms each proposal and writes only what the u
   });
 
   // Round 4 WR-04 and the owner's round 4 answer: an allow names the digest the preview showed, and the skills say what accord does not check.
-  it('risk:security the skills say an allow names the digest accord trust showed, and that accord checks only the files it lists (round 4)', () => {
+  it('risk:security the skills say an allow names the digest accord trust showed, and that a change to a file the command runs is not noticed (round 4, 12-ac-12)', () => {
     for (const p of [
-      '`accord trust` shows each script with a digest',
+      '`accord trust` shows each script with its command and a digest',
       '`accord trust git.sync@<digest>` or `accord trust tracker.command@<digest>`, with the digest exactly as shown, allows that one',
-      'accord checks only the files `accord trust` lists; anything else the command loads is not checked, so whoever allows a script must review the pull request that changed it',
+      'a change to a file the command runs is not noticed, so whoever allows a script reviews the pull requests that change its files',
     ]) {
       expect(walk, p).toContain(p);
     }
+    // T-12-44: the walk no longer says accord checks the files a script reaches
+    expect(walk).not.toContain('the files it reaches');
+    expect(walk).not.toContain('accord checks only the files');
     // ST-LN-69 7-ac-12: the digest form is printed by the `behind:` line itself (packages/cli/test/worktree-sync.test.ts)
     const worktree = flat(source('accord/worktree.md'));
     expect(worktree).toContain('do what it says');

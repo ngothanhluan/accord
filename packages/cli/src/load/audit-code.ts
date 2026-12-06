@@ -1,8 +1,8 @@
-// The time-boxed read of the tracked tree for `accord audit` group 4: line counts of every tracked text file, so the longest ones are named. It reads only paths `git ls-files` already listed for
+// The time-boxed read of the tracked tree for `accord audit` group 4: line counts and slop pattern hits of every tracked text file, so the longest and the most hit ones are named. It reads only paths `git ls-files` already listed for
 // the audit, so it starts no git process, and it never follows a link.
 import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { codeGaps, maxFileLines, slopSkipped } from '@accord-dev/accord-core';
+import { codeGaps, maxFileLines, slopHitsOfText, slopSkipped, slopSpec, UNSCANNED } from '@accord-dev/accord-core';
 import type { AuditFact, AuditGap, SkillFile } from '@accord-dev/accord-core';
 import type { CommandContext } from '../run.js';
 
@@ -43,7 +43,10 @@ export function auditCode(ctx: CommandContext, tracked: readonly string[], deps:
   const bound = maxFileLines(config);
   const exempt = deps.rendered().map((f) => f.path);
   const candidates = tracked.filter((p) => !slopSkipped(p, config?.generated ?? [], exempt));
+  const spec = slopSpec(ctx.snapshot);
   const long: { path: string; n: number }[] = [];
+  const hot: { path: string; n: number; kinds: string[] }[] = [];
+  let unscanned = 0;
   let scanned = 0;
   let skipped = 0;
   let cutAt: number | undefined;
@@ -61,6 +64,10 @@ export function auditCode(ctx: CommandContext, tracked: readonly string[], deps:
     scanned++;
     const n = lineCount(text);
     if (n > bound) long.push({ path, n });
+    const hits = slopHitsOfText(spec, path, text);
+    const found = hits.filter((h) => h.kind !== UNSCANNED);
+    unscanned += hits.length - found.length;
+    if (found.length > 0) hot.push({ path, n: found.length, kinds: [...new Set(found.map((h) => h.kind))] });
   }
-  return codeGaps({ bound, long, hot: [], scanned, skipped, unscanned: 0, cutAt });
+  return codeGaps({ bound, long, hot, scanned, skipped, unscanned, cutAt });
 }

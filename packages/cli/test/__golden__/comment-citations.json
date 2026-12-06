@@ -193,7 +193,6 @@
   "packages/core/src/skills/render.ts": 10,
   "packages/core/src/skills/targets.ts": 9,
   "packages/core/src/slop/gate.ts": 3,
-  "packages/core/src/slop/match.ts": 3,
   "packages/core/src/slop/spec.ts": 4,
   "packages/core/src/slop/structural.ts": 5,
   "packages/core/src/status/anchor.ts": 7,

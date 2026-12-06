@@ -170,7 +170,7 @@ export type { SliceHome } from './plan/slice-home.js';
 export { CALL_SIGN, interfaceSigns, matches, outsideScope, scopeLines } from './gate/scope.js';
 export { DEFAULT_SECURITY, parseSecurityFile, securityFile, securitySpec } from './security/spec.js';
 export type { SecurityCheck, SecurityPattern, SecuritySpec } from './security/spec.js';
-export { diffFiles, matchedHunks, pathEntryMatches, securityTriggers, triggerText } from './security/match.js';
+export { diffFiles, matchedHunks, pathEntryMatches, SCAN_LINE_LIMIT, securityTriggers, triggerText } from './security/match.js';
 export { BUILT_IN_LENS_NAMES, LENS_DIR, SMELL_LENS, UI_LENS, isLensFile, isRunnableLens, lensMatches, lensesFor, parseLens } from './lens/spec.js';
 export type { LensFile, LensMode, LensProblem, OtherChange } from './lens/spec.js';
 export { LOCK_FILES, PR_LENS_IDS, PR_LENSES, checkCoverage, coverageOf, coverageSection, exemptSection, lensesSection, readCoverage } from './lens/pr.js';
@@ -190,7 +190,7 @@ export type { ProgressConfig, ProvenHost, PullRequest, RepositoryOf } from './pr
 export type { BlockKind, ProductChange, ProductInputs, ProductRead, ProductRole, RelatedParts } from './product/assemble.js';
 export { DEFAULT_MAX_FILE_LINES, growthHits, isManifest, maxFileLines, newDependencies, orphanCandidates, orphanHits, orphanTerms } from './slop/structural.js';
 export type { NewDependency } from './slop/structural.js';
-export { isLockfile, LOCKFILES, slopHits, slopLine, slopSkipped, sortHits } from './slop/match.js';
+export { isLockfile, LOCKFILES, slopHits, slopHitsOfText, slopLine, slopSkipped, sortHits, UNSCANNED } from './slop/match.js';
 export type { SlopHit } from './slop/match.js';
 export { compilePattern, DEFAULT_PATTERN, ID_PREFIX, initialsHolder, initialsOf, initialsOnRefs, nextTicketId, peopleOf, prefixOf, TRACKER_KEY, trackerKeyOk } from './lint/ids.js';
 export type { CompiledPattern, IdsConfig } from './lint/ids.js';

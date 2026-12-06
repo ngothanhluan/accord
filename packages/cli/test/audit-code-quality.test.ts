@@ -69,6 +69,27 @@ it('risk:regression a tracked tree with no file over the bound prints the none f
   expect(starting(a.lines, 'gap: file-too-long:'), a.out).toEqual([]);
 });
 
+it('risk:regression only non-test source files are listed: a long data file, golden file and test file never fill the gaps (12-ac-11)', async () => {
+  const files = {
+    'src/big.ts': code(600),
+    'data/samples.json': code(600),
+    'notes/log.txt': code(600),
+    'test/__golden__/counts.before.json': code(600),
+    'src/__golden__/out.ts': slop(600),
+    'src/big.test.ts': slop(600),
+    'packages/x/tests/helper.ts': slop(600),
+    'packages/x/__tests__/h.ts': code(600),
+    'src/hot.ts': slop(3),
+  };
+  const a = await audit(committed(files));
+  const long = starting(a.lines, 'gap: file-too-long:');
+  expect(long, a.out).toHaveLength(1);
+  expect(long[0]).toContain('src/big.ts has 600 lines');
+  const hot = starting(a.lines, 'gap: slop-hot-spot:');
+  expect(hot, a.out).toHaveLength(1);
+  expect(hot[0]).toContain('src/hot.ts has 3 slop pattern hits');
+});
+
 it('risk:regression seven files with one to seven slop hits give five slop-hot-spot gaps, most hits first, and a fact naming two more (12-ac-11, D-14)', async () => {
   const files: Record<string, string> = {};
   for (let k = 1; k <= 7; k++) files[`src/h${k}.ts`] = slop(k);

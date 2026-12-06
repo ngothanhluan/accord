@@ -1,8 +1,8 @@
-// The time-boxed read of the tracked tree for `accord audit` group 4: line counts and slop pattern hits of every tracked text file, so the longest and the most hit ones are named. It reads only paths `git ls-files` already listed for
+// The time-boxed read of the tracked tree for `accord audit` group 4: line counts and slop pattern hits of the tracked source files, so the longest and the most hit ones are named. It reads only paths `git ls-files` already listed for
 // the audit, so it starts no git process, and it never follows a link.
 import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { codeGaps, maxFileLines, slopHitsOfText, slopSkipped, slopSpec, UNSCANNED } from '@accord-dev/accord-core';
+import { codeGaps, isTestFile, maxFileLines, slopHitsOfText, slopSkipped, slopSpec, UNSCANNED } from '@accord-dev/accord-core';
 import type { AuditFact, AuditGap, SkillFile } from '@accord-dev/accord-core';
 import type { CommandContext } from '../run.js';
 
@@ -15,6 +15,15 @@ const BINARY_HEAD = 8192;
 export interface CodeDeps {
   budgetMs: () => number;
   rendered: () => SkillFile[];
+}
+
+/** Data a person does not split into smaller files: it is never a long file or a slop hot spot, so it must not fill the top five. */
+const DATA_FILE = /\.(json|txt|xml|csv|svg|snap)$/i;
+const GOLDEN_FOLDER = /(^|\/)__golden__\//;
+
+/** True for a tracked path the code-quality group leaves out because it is not a non-test source file: a test file, a data file, or a file under a golden folder. */
+function notSource(path: string): boolean {
+  return isTestFile(path) || DATA_FILE.test(path) || GOLDEN_FOLDER.test(path);
 }
 
 /** The lines of a text: the line breaks counted, and a last line without one counted too, so a final newline adds no line. */
@@ -42,7 +51,7 @@ export function auditCode(ctx: CommandContext, tracked: readonly string[], deps:
   const config = ctx.snapshot.config;
   const bound = maxFileLines(config);
   const exempt = deps.rendered().map((f) => f.path);
-  const candidates = tracked.filter((p) => !slopSkipped(p, config?.generated ?? [], exempt));
+  const candidates = tracked.filter((p) => !notSource(p) && !slopSkipped(p, config?.generated ?? [], exempt));
   const spec = slopSpec(ctx.snapshot);
   const long: { path: string; n: number }[] = [];
   const hot: { path: string; n: number; kinds: string[] }[] = [];

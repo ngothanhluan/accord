@@ -5,6 +5,7 @@
 // The head, the `Security:` line and the `Lens: <name> ran` line of a review round are the host's facts (options), never typed by a reply.
 import { normaliseText } from '../load/frontmatter.js';
 import { headingKey, scan } from '../load/sections.js';
+import { BUILT_IN_LENS_NAMES } from '../lens/spec.js';
 import { parseLedger, SLOP_OK } from '../load/work.js';
 import type { Ledger, RoundRecord } from '../model/snapshot.js';
 import { riskSet } from './answers.js';
@@ -324,7 +325,10 @@ export function appendRound(kind: RoundKind, recordText: string | undefined, rep
     if (!review) {
       mine = [{ text: `${n}. ${f.severity} — ${f.text} — ${state}`, reply: f.line }, ...blockLines(f.marks)];
     } else {
-      const marks = MARK_ORDER.flatMap((kindOf) => f.marks.filter((m) => m.kind === kindOf).map(markText));
+      // A team lens's reviewer writes no kind: the kind of its findings is the lens, written here for each Must and Should that names none.
+      const lensKind = opts.lensMark !== undefined && !(BUILT_IN_LENS_NAMES as readonly string[]).includes(opts.lensMark) && f.severity !== 'Nice' && !f.marks.some((m) => m.kind === 'kind');
+      const all: ReplyMark[] = lensKind ? [...f.marks, { line: f.line, kind: 'kind', value: `lens:${opts.lensMark}` }] : f.marks;
+      const marks = MARK_ORDER.flatMap((kindOf) => all.filter((m) => m.kind === kindOf).map(markText));
       const lens = opts.lensMark === undefined ? [] : [`lens: ${opts.lensMark}`];
       mine = [{ text: `${f.severity} ${n}${f.klass === undefined ? '' : ` [${f.klass}]`}: ${f.text} — ${f.place} — ${state}${[...marks, ...lens].map((m) => ` — ${m}`).join('')}`, reply: f.line }];
     }

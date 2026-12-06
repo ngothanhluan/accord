@@ -75,3 +75,51 @@ describe('front door: the marketplace and its setup plugin', () => {
     expect(plugin.name).toBe(marketplace.plugins[0]?.name);
   });
 });
+
+describe('front door: the add-accord skill', () => {
+  // The launcher copy is the core launcher and talks about the package runner in its own comments; only the text a person or
+  // the model reads is held free of it.
+  const NO_RUNNER = /\b(npx|pnpx|bunx|yarn dlx)\b/;
+
+  it('risk:security the skill and both manifests hold no package runner (D-12)', () => {
+    for (const file of [
+      '.claude-plugin/marketplace.json',
+      'plugins/accord-setup/.claude-plugin/plugin.json',
+      'plugins/accord-setup/skills/add-accord/SKILL.md',
+      'packages/cli/front-door/SKILL.md',
+    ]) {
+      expect(read(file), `${file} names a package runner`).not.toMatch(NO_RUNNER);
+    }
+  });
+
+  it('risk:regression the skill is invoked only by a person and may run only its three commands (D-12)', () => {
+    const front = skill().split('\n---\n')[0] ?? '';
+    expect(front).toMatch(/^name: add-accord$/m);
+    expect(front).toMatch(/^disable-model-invocation: true$/m);
+    const allowed = front.match(/^allowed-tools: (.+)$/m)?.[1] ?? '';
+    expect(allowed.split(/, (?=Bash\()/)).toEqual([
+      'Bash(node --version)',
+      'Bash(git rev-parse --show-toplevel)',
+      'Bash(node "${CLAUDE_PLUGIN_ROOT}/bin/accord.mjs" ' + pkg.version + ' init)',
+    ]);
+  });
+
+  it('risk:regression the skill checks first, stops on a pin refusal and an install failure, then hands over (D-10, D-12, R14)', () => {
+    // The body only: allowed-tools in the frontmatter names the same commands and would satisfy every order check.
+    const text = skill().split('\n---\n').slice(1).join('\n---\n');
+    const at = (needle: string): number => {
+      const i = text.indexOf(needle);
+      expect(i, `the skill never says ${needle}`).toBeGreaterThan(-1);
+      return i;
+    };
+    const run = at('bin/accord.mjs" ' + pkg.version + ' init`');
+    expect(at('node --version')).toBeLessThan(run);
+    expect(at('git rev-parse --show-toplevel')).toBeLessThan(run);
+    expect(at('/accord-upgrade')).toBeGreaterThan(run);
+    expect(at('could not be installed')).toBeGreaterThan(run);
+    expect(at('.claude/skills/accord-onboard/SKILL.md')).toBeGreaterThan(run);
+    // The refusals name commands of their own (a pin refusal names a package runner, the launcher names its .claude copy):
+    // the skill says it never runs them.
+    expect(text).toMatch(/do not run the command that (that |the )?message names/i);
+  });
+});

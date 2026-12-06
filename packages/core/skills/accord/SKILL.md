@@ -4,7 +4,7 @@ description: Use when starting any work in an accord repository, when seeing whe
 license: MIT
 argument-hint: "[request]"
 kind: skill
-loads: [accord/approach-approval.md, accord/approach-critique.md, accord/approach-ui.md, accord/approach.md, accord/build-no-plan.md, accord/build-waves.md, accord/build.md, accord/continue.md, accord/epic-dependency.md, accord/ids.md, accord/intent-discuss.md, accord/intent-research.md, accord/intent.md, accord/lane-r.md, accord/lane-s.md, accord/lane.md, accord/new-epic.md, accord/new.md, accord/pickup.md, accord/plan-baseline.md, accord/plan-critique.md, accord/plan-legacy-round1.md, accord/plan-slices.md, accord/plan-summary.md, accord/plan.md, accord/queue.md, accord/repos.md, accord/review-lenses.md, accord/review-record.md, accord/review-security.md, accord/review.md, accord/route.md, accord/slices.md, accord/verify-architecture.md, accord/verify-ci.md, accord/verify-deferred.md, accord/verify-enforcement.md, accord/verify-ui.md, accord/verify-writer.md, accord/verify.md, accord/worktree.md, shared/ask.md, shared/direction.md, shared/failure.md, shared/finish.md, shared/pr-wait.md, shared/prototype.md, shared/resume.md, shared/scout.md, shared/similar.md]
+loads: [accord/approach-approval.md, accord/approach-critique.md, accord/approach-ui.md, accord/approach.md, accord/build-no-plan.md, accord/build-waves.md, accord/build.md, accord/continue.md, accord/epic-dependency.md, accord/ids.md, accord/intent-discuss.md, accord/intent-research.md, accord/intent.md, accord/lane-r.md, accord/lane-s.md, accord/lane.md, accord/new-epic.md, accord/new.md, accord/pickup.md, accord/plan-baseline.md, accord/plan-critique.md, accord/plan-legacy-round1.md, accord/plan-slices.md, accord/plan-summary.md, accord/plan.md, accord/queue.md, accord/repos.md, accord/review-lenses.md, accord/review-record.md, accord/review-security.md, accord/review.md, accord/route.md, accord/slices.md, accord/verify-architecture.md, accord/verify-ci.md, accord/verify-deferred.md, accord/verify-enforcement.md, accord/verify-ui.md, accord/verify-writer.md, accord/verify.md, accord/worktree.md, shared/ask.md, shared/direction.md, shared/failure.md, shared/finish.md, shared/pr-wait.md, shared/prototype.md, shared/resume.md, shared/scout.md, shared/setup.md, shared/similar.md]
 ---
 
 `/accord` shows where work stands and sends each request to the file that handles it. This file holds the routes and the rules; each file it names holds its own steps.
@@ -13,9 +13,10 @@ First run the session check in `./worktree.md` before the dashboard. `./route.md
 
 ## Dashboard: `/accord` with no argument
 
-1. Run `accord worktree clean`, then `accord dashboard --suggestions`. It reads you from `git config user.email` and prints every section ranked, one count line, and the actions that apply. When it exits 2, show its message and stop. A `suggest:` line becomes a ticket only on the owner's yes, through `/accord queue`.
+1. Run `accord worktree clean`, then `accord dashboard --suggestions` with `--mcp-servers <names>` (the MCP servers this session has, each the part of an MCP tool name between `mcp__` and the next `__`, comma-separated, or `none`). It reads you from `git config user.email` and prints every section ranked, one count line, and the actions that apply. When it exits 2, show its message and stop. A `suggest:` line becomes a ticket only on the owner's yes, through `/accord queue`.
 2. Show both outputs verbatim in a code block. Never reorder, cut, merge, or add to it, and never build a section from `accord status --json`.
 3. Offer the commands the last line before any `suggest:` lines names.
+   When it holds a `[set up: ...]` item, say it as `./setup.md` says.
 
 Done when the owner has seen both outputs and the commands offered.
 

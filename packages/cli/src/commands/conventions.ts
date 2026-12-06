@@ -4,7 +4,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { lineProblem, prTitleProblem, renderSubject, templates } from '@accord-dev/accord-core';
+import { ENFORCED_BY_LINE, lineProblem, prTitleProblem, renderSubject, templates } from '@accord-dev/accord-core';
 import { gitDefaultRef, gitFilesAt, UsageError } from '../load/fs.js';
 import { shown } from '../load/script-trust.js';
 import type { CommandContext } from '../run.js';
@@ -13,8 +13,6 @@ import { git, gitNoPrompt, gitOk } from './worktree.js';
 
 const NOTHING = ' - nothing was written or pushed';
 const CONVENTIONS = 'accord/product/conventions.md';
-/** The one shape a line takes (D-09, D-13): `- <convention> — enforced by: <rule id or prose>`, a rule id being what the linter config calls the rule. */
-const LINE = /^- (.+) — enforced by: ([A-Za-z0-9@/._:-]+)$/u;
 const BOM = new RegExp('^' + String.fromCharCode(0xfeff));
 const FORMAT_FIX = 'write each accepted line as "- <convention> — enforced by: <rule id or prose>", on one line of at most 300 characters, with no comment marker';
 
@@ -35,7 +33,7 @@ function acceptedLines(text: string, name: string): { n: number; line: string }[
     const verdict = lineProblem(line);
     if (verdict !== undefined) refuse(verdict.reason);
     if (line.includes('<!--') || line.includes('-->')) refuse('holds an HTML comment marker');
-    if (!LINE.test(line)) refuse('does not read "- <convention> — enforced by: <rule id or prose>"');
+    if (!ENFORCED_BY_LINE.test(line)) refuse('does not read "- <convention> — enforced by: <rule id or prose>"');
     out.push({ n: i + 1, line });
   });
   return out;

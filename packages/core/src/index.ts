@@ -180,6 +180,8 @@ export { DEFAULT_SLOP, parseSlop, SLOP_FILE, slopFile, slopSpec, STRUCTURAL_KIND
 export type { SlopPattern, SlopSpec } from './slop/spec.js';
 export { CONVENTIONS_FILE, FINDING_MAX_LINE, PRODUCT_MAX_LINE, RESERVED_HEADINGS, RESERVED_PREFIXES, checkProductText, commentProblems, conventionsFile, conventionsProblems, lineProblem, notReadLine, trimLineEnd, visibleLines, withheldFindingLine, withheldLine } from './product/lines.js';
 export type { LineProblem, LineProblemKind, LineVerdict, ProductLine } from './product/lines.js';
+export { ENFORCED_BY_LINE, conventionsEnforcedBy, enforcedByLines, looksLikePath, targetPresent } from './product/enforced-by.js';
+export type { EnforcedByLine } from './product/enforced-by.js';
 export {
   AGENT_CHANNELS, BLOCK_ORDER, CHANGED_DUTY, CHANGED_HEADING, CHANGED_WITHHELD_LINE, CONVENTIONS_HEADING, EPIC_DUTY, FINDINGS_DUTY, FINDINGS_HEADING, JUDGE_DUTY, NO_DEFAULT_REF_LINE, REJECTED_DUTY,
   REJECTED_HEADING, RELATED_DUTY, ROLE_BLOCKS, TEST_ONLY_LINE, WRITER_DUTY, WRITER_ROLES, briefText, changedBlock, conventionsBlock, findingsBlock, otherRepositoryLine, productBlocks, subagentContext,

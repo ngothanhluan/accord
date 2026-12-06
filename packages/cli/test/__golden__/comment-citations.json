@@ -9,7 +9,7 @@
   "packages/cli/src/commands/ci.ts": 1,
   "packages/cli/src/commands/commit.ts": 2,
   "packages/cli/src/commands/config.ts": 11,
-  "packages/cli/src/commands/conventions.ts": 3,
+  "packages/cli/src/commands/conventions.ts": 2,
   "packages/cli/src/commands/coverage.ts": 3,
   "packages/cli/src/commands/dashboard.ts": 9,
   "packages/cli/src/commands/debug.ts": 4,

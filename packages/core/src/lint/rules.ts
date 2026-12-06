@@ -45,6 +45,7 @@ import { securityFile } from '../security/spec.js';
 import { lensFile } from './lens.js';
 import { slopFile } from '../slop/spec.js';
 import { conventionsFile } from '../product/lines.js';
+import { conventionsEnforcedBy } from '../product/enforced-by.js';
 import { researchReference } from './research.js';
 import { testUntraced } from './tests.js';
 import { prototypeDerivation, tokenHardcoded, tokensMissing } from './tokens.js';
@@ -114,6 +115,8 @@ export const RULES: readonly Rule[] = [
   // Phase 8.5 D-09, D-11, R-4: an unsafe line of accord/product/conventions.md is an error over the whole file, lines written before the upgrade included, with no claim cut-off.
   // LOCKED (gate/floor.ts): a team that could lower it would hide a forged line from its own CI; delivery withholds the line whatever the level.
   { id: 'lint.conventions-file', level: 'error', profiles: ['build', 'maintain'], check: conventionsFile },
+  // Overridable (a team may raise it to an error), and no claim cut-off: it reads the team's file, not a ticket. Only a path-shaped target is judged; a rule id is the audit's to check against the linter config.
+  { id: 'lint.conventions-enforced-by', level: 'warning', profiles: ['build', 'maintain'], check: conventionsEnforcedBy },
   { id: 'lint.template-section', level: 'error', profiles: ['build', 'maintain'], check: templateSection },
   // Phase 11 D-05 (11-ac-5): a malformed lens file is an error, LOCKED (gate/floor.ts): a team that could lower it would lose a review check without a word. No claim cut-off: it reads the team's files, not a ticket.
   { id: 'lint.lens-file', level: 'error', profiles: ['build', 'maintain'], check: lensFile },

@@ -9,7 +9,7 @@ import type { RepoSnapshot } from '@accord-dev/accord-core';
 import { withClaimPins } from '../load/claim-facts.js';
 import { currentBranch, UsageError } from '../load/fs.js';
 import { resolveRepo, samePath } from '../load/repos.js';
-import { scriptDigest, scriptRefusal } from '../load/script-trust.js';
+import { scriptRefusal } from '../load/script-trust.js';
 import { sliceHomeOf } from '../load/slice-size.js';
 import { sliceOfBranch } from '../load/slices.js';
 import type { CommandContext } from '../run.js';
@@ -261,30 +261,13 @@ const unmerged = (dir: string): string[] => git(dir, ['diff', '--name-only', '--
  * the ticket branch's committed content. The skill runs the command in the task folder. Round 2 finding 8: the schema keeps the command on one line with no control
  * character, so it is printed as written.
  */
-/**
- * Review round 3 finding 1: the allowed command runs in the task folder, so what it reaches there must be what was allowed in the ticket checkout. Every file the
- * trust cover hashes, in either checkout, is compared by git content id (the same id the digest is built from), leaving out only the unmerged paths the regenerate
- * command is to rewrite; the first file that differs (a task commit or an edit there changed it, or it exists on one side only) is named and the command is refused.
- */
-function coverDiffers(root: string, task: string, command: string, unmergedPaths: readonly string[]): string | undefined {
-  const here = scriptDigest(root, command);
-  const there = scriptDigest(task, command);
-  const skip = new Set(unmergedPaths);
-  const first = [...new Set([...here.files, ...there.files])]
-    .filter((f) => !skip.has(f))
-    .sort()
-    .find((f) => here.hashes[f] !== there.hashes[f]);
-  if (first === undefined) return undefined;
-  return `build.regenerate "${command}" would run in ${task}, where ${first} is not the content allowed in ${slash(root)} (a commit or an edit in the task folder changed it), so it was not printed to run; resolve the conflict as with no build.regenerate`;
-}
-
 function conflict(ctx: CommandContext, n: number, path: string, paths: string[]): number {
   const generated = ctx.snapshot.config?.generated ?? [];
   const isGenerated = paths.map((p) => generated.some((e) => matches(e, p)));
   const lines = paths.map((p, i) => (isGenerated[i] ? 'generated: ' : 'hand-written: ') + p);
   const regenerate = ctx.snapshot.config?.build?.regenerate;
   if (regenerate !== undefined && isGenerated.every(Boolean)) {
-    const refusal = scriptRefusal(ctx.root, 'build.regenerate', regenerate) ?? coverDiffers(ctx.root, path, regenerate, paths);
+    const refusal = scriptRefusal(ctx.root, 'build.regenerate', regenerate);
     lines.push(refusal === undefined ? 'regenerate: ' + regenerate : 'regenerate refused: ' + refusal);
   }
   ctx.stdout.write(`conflict: task ${n} in ${path}\n` + lines.map((l) => l + '\n').join(''));

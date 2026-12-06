@@ -77,7 +77,6 @@
   "packages/cli/src/load/scout-runs.ts": 3,
   "packages/cli/src/load/scout-stats.ts": 1,
   "packages/cli/src/load/scout-truth.ts": 2,
-  "packages/cli/src/load/script-trust.ts": 1,
   "packages/cli/src/load/security-facts.ts": 5,
   "packages/cli/src/load/slice-rounds.ts": 1,
   "packages/cli/src/load/slice-size.ts": 5,

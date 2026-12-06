@@ -121,6 +121,7 @@ it('risk:regression the reviewer reads the Rulings that name a file and ends its
     .replace('<the criterion, veto, or correction, quoted>', 'the export lists every row')
     .replace('<input, step, or state> → <what goes wrong>', 'the owner exports an empty list (called from src/cli.ts:10) → the header row is missing')
     .replace('<test id> | command: <command>', 'npm test')
+    .replace('<id from Kinds>', 'quality:bypass')
     .replace(/rests on: .*$/m, 'rests on: ac-1');
   const reply = finding + '\n\nNot reported, nothing reaches them: 1\nsrc/legacy.ts:9 — a branch no caller reaches\n';
   const out = appendRound('review', undefined, reply, { file: 'accord/tickets/T-1/review.md', noNice: true, head: 'abcdef1', security: 'none' });

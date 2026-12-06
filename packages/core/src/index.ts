@@ -68,7 +68,7 @@ export { fixOn, fixProblems } from './round/fix.js';
 export type { FixProblem } from './round/fix.js';
 export { pendingAddedCode, scopeProblems, skipped as reviewSkipped } from './round/scope.js';
 export { slopOn, slopUnresolved } from './slop/gate.js';
-export { securityExemptRounds, securityOn, securityProblems, securityUnreviewed } from './round/security.js';
+export { securityExemptRounds, securityHints, securityOn, securityProblems, securityUnreviewed } from './round/security.js';
 export type { SecurityProblem } from './round/security.js';
 export { judgeBlocking, judgeDropped, judgeOn, judgeProblems, judgeWaitingReason } from './round/judge.js';
 export type { JudgeProblem, JudgeWaiting } from './round/judge.js';

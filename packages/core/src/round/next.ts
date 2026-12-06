@@ -12,7 +12,7 @@ import { judgeBlocking, judgeDropped, judgeProblems, judgeWaitingReason } from '
 import { lensAsks, lensDeferred, lensMarkProblems, lensProblems, lensWarns } from './lens.js';
 import { ACCEPTED_RISK_FROM, APPROACH_CAP_FROM, CRITIC_ONCE_FROM, PLAN_CAP_FROM, REVIEW_BUDGET_FROM, claimPinBefore, claimPinError, claimPinNote } from './pin.js';
 import { pendingAddedCode, scopeProblems } from './scope.js';
-import { securityProblems } from './security.js';
+import { securityHints, securityProblems } from './security.js';
 import type { RepoSnapshot, RoundCycle, RoundFinding, RoundRecord, TicketWork } from '../model/snapshot.js';
 import { deferredOf } from './evidence.js';
 
@@ -29,7 +29,7 @@ export interface RoundAnswer {
   cap: number; // ROUND_CAP, or the end of the furthest allowance of this cycle
   reasons: string[]; // stop and refused; empty on next
   findings?: { round: number; lines: string[] }[]; // stop: the stop round's finding lines, then the latest round's when it differs; refused past the approach cap: the findings still open
-  blocking?: { round: number; lines: string[] }[]; // refused past the approach cap: the open risk: data-loss or risk: security findings, which block the approval (D-22)
+  blocking?: { round: number; lines: string[] }[]; // refused past the approach cap: the open risk: data-loss or risk: security findings, which block the approval
   approach?: string[]; // stop on a lane M ticket: the ## Approach lines
   allowAfter?: number; // stop on a round run without being allowed: the round an owner allowance must follow (else `round`)
   model?: string;
@@ -37,13 +37,14 @@ export interface RoundAnswer {
   addedCode?: true; // next on a version 2 review record: a debug episode or a merge added code that no round has reviewed (ST-LN-57)
   reReview?: string[]; // next on a review record under the fix record rules: the fixes (`<r>.<n>[ cycle <k>]`) no re-review round has answered yet (ST-LN-56 D-17)
   checker?: true; // a plan `next` answer at round 1 whose cap rules are PLAN_CAP: the plan skill dispatches one plan checker (ST-LN-91 D-12)
-  warn?: string[]; // review: `<r>.<n> lens <name>` of each open Must or Should a `warn` team lens made in the last cycle, and `<r>.<n> ambiguous ac-<n>, built "<reading>"` of each ambiguous-criterion finding (Phase 10 D-15 (a)): listed for the verify report, never blocking (Phase 11 D-06)
-  recheck?: string[]; // next, round 2 of the one-round rules (Phase 10 D-01): the `1.<n>` risk findings a fresh critic re-checks, and only those
+  warn?: string[]; // review: `<r>.<n> lens <name>` of each open Must or Should a `warn` team lens made in the last cycle, and `<r>.<n> ambiguous ac-<n>, built "<reading>"` of each ambiguous-criterion finding: listed for the verify report, never blocking
+  recheck?: string[]; // next, round 2 of the one-round rules: the `1.<n>` risk findings a fresh critic re-checks, and only those
   once?: true; // a plan stop under the one-round rules: no owner Ruling raises the cap, so the answer does not offer one
-  intentHint?: string[]; // review budget stop (Phase 10 D-15 (b)): the `<r>.<n>` of each open Must or Should with no risk mark first raised in round `intentRound`: they may be an intent problem
+  intentHint?: string[]; // review budget stop: the `<r>.<n>` of each open Must or Should with no risk mark first raised in round `intentRound`: they may be an intent problem
   intentRound?: number; // the round `intentHint` names: the first round of the stretch the budget counts
-  accepted?: string[]; // `<record> <r>.<n>: <why>` of each closed `accepted risk` of the last cycle of the ticket's approach, plan and review records: listed on `accepted:` lines for the verify report (Phase 10 D-15)
-  ask?: string[]; // review stop: `<r>.<n> lens <name>` of each open Must or Should an `ask` team lens made that the owner has not decided: the stop's own reason (Phase 11 D-06, Ruling R13)
+  accepted?: string[]; // `<record> <r>.<n>: <why>` of each closed `accepted risk` of the last cycle of the ticket's approach, plan and review records: listed on `accepted:` lines for the verify report
+  securityHint?: string[]; // review: the `hint:` lines of a round whose security findings no pattern matched, printed on every answer kind
+  ask?: string[]; // review stop: `<r>.<n> lens <name>` of each open Must or Should an `ask` team lens made that the owner has not decided: the stop's own reason
 }
 
 /**
@@ -581,16 +582,17 @@ function approachOf(snapshot: RepoSnapshot, id: string): string[] {
 const scopeReason = (p: { line?: number; reason: string }): string => (p.line === undefined ? p.reason : `line ${p.line}: ${p.reason}`);
 
 /**
- * The decision for the next round of review.md or plan-review.md; a review answer of any kind lists the open findings of a `warn` team lens (Phase 11 D-06), which never block, so the verify report can name
+ * The decision for the next round of review.md or plan-review.md; a review answer of any kind lists the open findings of a `warn` team lens, which never block, so the verify report can name
  * them even once the loop has ended.
  */
 export function nextRound(snapshot: RepoSnapshot, id: string, kind: RoundKind): RoundAnswer {
   const answer = nextRoundOf(snapshot, id, kind);
   const rec = kind === 'review' ? workOf(snapshot, id)?.rounds : undefined;
   const warn = rec === undefined ? [] : [...lensWarns(snapshot, id, rec.cycles.length - 1), ...ambiguousWarns(snapshot, id, rec.cycles.length - 1)];
-  // Phase 10 D-15: every answer lists the accepted risks of the ticket's three records, so the verify report can name them even once the loop has ended.
+  // every answer lists the accepted risks of the ticket's three records, so the verify report can name them even once the loop has ended.
   const accepted = acceptedLines(snapshot, id);
-  return { ...answer, ...(warn.length === 0 ? {} : { warn }), ...(accepted.length === 0 ? {} : { accepted }) };
+  const securityHint = kind === 'review' ? securityHints(snapshot, id) : [];
+  return { ...answer, ...(warn.length === 0 ? {} : { warn }), ...(accepted.length === 0 ? {} : { accepted }), ...(securityHint.length === 0 ? {} : { securityHint }) };
 }
 
 function nextRoundOf(snapshot: RepoSnapshot, id: string, kind: RoundKind): RoundAnswer {
@@ -856,11 +858,12 @@ function nextRoundOf(snapshot: RepoSnapshot, id: string, kind: RoundKind): Round
   return stop([`the cap of ${st.cap} rounds in cycle ${k} is reached and no owner Ruling in the ledger allows more`], L);
 }
 
-/** The `warn:` lines of an answer, each ending in a newline (Phase 11 D-06). */
+/** The `warn:` lines of an answer, each ending in a newline. */
 const lensLines = (answer: RoundAnswer): string[] => [
   ...(answer.accepted ?? []).map((a) => `accepted: ${a}\n`),
   ...(answer.warn ?? []).map((w) => `warn: ${w}: listed in the verify report, never blocks\n`),
   ...(answer.ask ?? []).map((a) => `ask: ${a}: the owner decides: fix, defer with a ## Deferred line, or accept with verdict: accepted-by-owner\n`),
+  ...(answer.securityHint ?? []).map((h) => `${h}\n`),
 ];
 
 /** The text `accord round` prints. */

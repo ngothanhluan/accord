@@ -9,6 +9,7 @@ import type { RepoSnapshot } from '../model/snapshot.js';
 import { SECURITY_FILE, securitySpec } from '../security/spec.js';
 import { SECURITY_OFF_FROM, SECURITY_TRIGGER_FROM, claimPinBefore } from './pin.js';
 import { allowancesOf } from './next.js';
+import { cmp } from '../slop/match.js';
 import { placedRounds, skipped, stretchOf } from './scope.js';
 
 /**
@@ -96,6 +97,26 @@ export function securityProblems(snapshot: RepoSnapshot, id: string): SecurityPr
     }
   }
   return out.sort((a, b) => a.line - b.line);
+}
+
+/** A file name that reaches the terminal as is: no control or format character (an escape or a bidi mark). */
+const printable = (file: string): boolean => !/[\p{Cc}\p{Cf}]/u.test(file);
+
+/**
+ * The `hint:` lines of a review answer: the last recorded round of the last cycle says `Security: no pattern matched` and still holds a finding marked `risk: security`, so a reviewer saw a risk the
+ * team's pattern list missed. One line per distinct file, in code-point order, naming the file and the list to extend. It reads no claim pin, counts nothing and narrows no pattern; a finding with no
+ * file, or with a file holding a control or format character, makes no line.
+ */
+export function securityHints(snapshot: RepoSnapshot, id: string): string[] {
+  const cycles = workOf(snapshot, id)?.rounds?.cycles ?? [];
+  const rounds = cycles.length === 0 ? [] : cycles[cycles.length - 1].rounds;
+  const last = rounds.length === 0 ? undefined : rounds[rounds.length - 1];
+  if (last === undefined || last.security !== 'none') return [];
+  const files = new Set<string>();
+  for (const f of last.findings) if (f.risk === 'security' && f.file !== undefined && f.file !== '' && printable(f.file)) files.add(f.file);
+  return [...files]
+    .sort(cmp)
+    .map((file) => `hint: round ${rounds.length} recorded a risk: security finding on ${file} and no security pattern matched it; ask the owner whether to add a trigger pattern for it to ${SECURITY_FILE}`);
 }
 
 /**

@@ -118,3 +118,27 @@ it('risk:resource accord round ends promptly on 40 a then ! and on a 100,000-cha
     cleanup(spawned.repo);
   }
 }, 240_000);
+
+// 12-ac-5 (D-06): a finding marked `risk: security` in a round whose package matched no pattern makes `accord round` point at the missing pattern, once per file.
+it('risk:security accord round points to a missing security pattern when a risk: security finding matched none (12-ac-5, D-06)', async () => {
+  const finding = 'Must 1 [patch]: the upload path is not checked — src/upload.ts:1 — open — risk: security';
+  const review = (ran: boolean) => (h: string): string => `Round record: 2\n\n## Round 1 head ${h}\n\n${finding}\n${ran ? 'Security: lens security ran' : 'Security: no pattern matched'}\n`;
+  const missed = claimed({ code: { 'src/upload.ts': 'export const upload = 1;\n' }, review: review(false) });
+  try {
+    const r = await counted(['round', 'T-1'], missed.repo);
+    expect(r.code).toBe(0);
+    const hints = r.out.split('\n').filter((l) => l.startsWith('hint:'));
+    expect(hints).toHaveLength(1);
+    expect(hints[0]).toContain('src/upload.ts');
+    expect(hints[0]).toContain('accord/product/security.md');
+  } finally {
+    cleanup(missed.repo);
+  }
+  const ranLens = claimed({ code: { 'src/upload.ts': 'export const upload = 1;\n' }, review: review(true) });
+  try {
+    const r = await counted(['round', 'T-1'], ranLens.repo);
+    expect(r.out).not.toContain('hint:');
+  } finally {
+    cleanup(ranLens.repo);
+  }
+}, 240_000);

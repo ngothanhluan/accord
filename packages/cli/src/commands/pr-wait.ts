@@ -2,14 +2,17 @@
 // new feedback from a collaborator, a failed check, or the time limit. It only reads: no ticket, record or ref is written (D-21), and nothing outlives the command (D-16).
 // The sentence at the top of pr.ts, "it never calls gh" (Phase 8.1 D-03), binds `accord pr build`, the body builder; this is a separate command and is the one place that asks `gh`.
 // Every line it prints is a row of the output grammar in 15-06-PLAN.md (P1 to P2 progress, F1 to F5 final with exit 0, U1 and U2 with exit 2): the last stdout line of a run is one final line.
-import { baseMovable, headCommitDate, newestPr, prWaitVerdict, SAFE_BRANCH, workOf } from '@accord-dev/accord-core';
+import { rmSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { baseMovable, headCommitDate, newestPr, prWaitVerdict, SAFE_BRANCH, trackerLine, workOf } from '@accord-dev/accord-core';
 import type { InlineComment, PrRef, PrView, WaitVerdict } from '@accord-dev/accord-core';
 import { gitDefaultRef, UsageError } from '../load/fs.js';
 import { ghFirstLine, ghRepoOfDeclared, ghRun } from '../load/gh.js';
 import { resolveRepo } from '../load/repos.js';
+import { shown } from '../load/script-trust.js';
 import { sliceHomeOf } from '../load/slice-size.js';
 import type { CommandContext } from '../run.js';
-import { branchOf, ID } from './worktree.js';
+import { branchOf, git, ID } from './worktree.js';
 
 /** `gh` is asked this often: 120 minutes is 160 calls, far under the hourly limit of the API (Phase 15 research 3.3). */
 export const PR_WAIT_EVERY_MS = 45_000;
@@ -201,6 +204,76 @@ function judgeView(ctx: CommandContext, view: Seen, self: string, told: Map<stri
   return verdict;
 }
 
+/** The body without every line that is exactly `line`, and without the one blank line before each. */
+function withoutLine(body: string, line: string): string {
+  const out: string[] = [];
+  for (const l of body.split('\n')) {
+    if (l.trimEnd() !== line) {
+      out.push(l);
+      continue;
+    }
+    if (out.length > 0 && out[out.length - 1].trim() === '') out.pop();
+  }
+  return out.join('\n');
+}
+
+/**
+ * After the last slice's pull request moved onto the default branch: does GitHub now read its closing line, so the issue closes at the merge? GitHub reads closing keywords only on a pull request that targets the
+ * default branch and keeps what it read when the base was another branch, so it is asked (`closingIssuesReferences`). When the line is not linked and the body still holds it exactly, the body is sent back twice, once
+ * without the line and once as it was read, which makes GitHub parse it again, and asked once more. Nothing else of the body is changed, and a body that no longer holds the line is left alone. The issue itself is
+ * never touched: when it will not close, the person closes it. Every `gh` failure ends the check with one line and the wait goes on.
+ */
+function closingCheck(ctx: CommandContext, pr: number, ghRepo: string | undefined, line: string): void {
+  const [, repo, number] = /^(?:Fixes|Refs) ([^#]+)#(\d+)$/.exec(line) ?? [];
+  if (repo === undefined || number === undefined) return;
+  const issue = `${repo}#${number}`;
+  const suffix = `/${repo}/issues/${number}`.toLowerCase();
+  const linked = (): boolean => {
+    const view = JSON.parse(gh(ctx, ['pr', 'view', String(pr), '--json', 'closingIssuesReferences'], ghRepo)) as { closingIssuesReferences?: { url?: unknown }[] };
+    return (view.closingIssuesReferences ?? []).some((r) => typeof r.url === 'string' && r.url.toLowerCase().endsWith(suffix));
+  };
+  const closes = (again: boolean): string => `pr-wait: #${pr} closes ${issue} on merge${again ? ' (after its body was sent again)' : ''}\n`;
+  const never = `pr-wait: #${pr} does not close ${issue}; close it by hand after the merge\n`;
+  const files: string[] = [];
+  let restore: (() => void) | undefined;
+  try {
+    if (linked()) {
+      ctx.stdout.write(closes(false));
+      return;
+    }
+    const body = (JSON.parse(gh(ctx, ['pr', 'view', String(pr), '--json', 'body'], ghRepo)) as { body?: unknown }).body;
+    if (typeof body !== 'string' || !body.split('\n').some((l) => l.trimEnd() === line)) {
+      ctx.stdout.write(never);
+      return;
+    }
+    const place = (name: string, text: string): string => {
+      const file = resolve(ctx.root, git(ctx.root, ['rev-parse', '--git-path', `accord-closing-${pr}-${name}.md`]).trim());
+      files.push(file);
+      writeFileSync(file, text);
+      return file;
+    };
+    const without = place('without', withoutLine(body, line));
+    const whole = place('whole', body);
+    const send = (file: string): void => void gh(ctx, ['pr', 'edit', String(pr), '--body-file', file], ghRepo);
+    send(without);
+    restore = () => send(whole);
+    send(whole);
+    restore = undefined;
+    ctx.stdout.write(linked() ? closes(true) : never);
+  } catch (err) {
+    ctx.stdout.write(`pr-wait: could not check whether #${pr} closes ${issue}: ${shown(ghFirstLine(err))}\n`);
+    if (restore !== undefined) {
+      try {
+        restore();
+      } catch {
+        ctx.stdout.write(`pr-wait: the body of #${pr} was left without its closing line; put ${line} back by hand\n`);
+      }
+    }
+  } finally {
+    for (const f of files) rmSync(f, { force: true });
+  }
+}
+
 /** The slice numbers of the ticket's plan, ascending: empty when the plan has no `## Slice` section. */
 function sliceNumbersOf(ctx: CommandContext, id: string): number[] {
   const slices = workOf(ctx.snapshot, id)?.plan?.slices ?? [];
@@ -356,6 +429,12 @@ function prWaitSliced(ctx: CommandContext, id: string, claimBranch: string, numb
         ctx.stdout.write(`pr-wait: slice ${w.k} merged #${(w.pr as PrRef).number}, base of #${nextPr.number} moved to ${def}\n`);
       } catch (err) {
         ctx.stdout.write(`pr-wait: base of #${nextPr.number} not moved: ${ghFirstLine(err)}\n`);
+        continue;
+      }
+      // the last slice carries the line that closes the issue; GitHub is asked now whether it reads that line on the new base
+      if (next.k === count) {
+        const closing = trackerLine(ctx.snapshot.config, ctx.snapshot.tickets[id]?.frontmatter?.tracker, 'Fixes');
+        if (closing !== undefined && 'line' in closing) closingCheck(ctx, nextPr.number, next.ghRepo, closing.line);
       }
     }
 

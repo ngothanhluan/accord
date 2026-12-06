@@ -1863,7 +1863,7 @@
       "file": "packages/core/skills/accord/build-waves.md",
       "text": "the brief into the git-ignored `.accord-reports/<id>/` folder. When `accord worktree task open` exits 2 saying the ticket was claimed before",
       "cover": "cli",
-      "where": "packages/cli/src/commands/task-tree.ts:304",
+      "where": "packages/cli/src/commands/task-tree.ts:287",
       "quote": "was claimed before 0.6.0, so it is built one task at a time in its own worktree, as before",
       "test": "packages/cli/test/worktree-task.test.ts:200",
       "plan": "10-24"
@@ -1872,7 +1872,7 @@
       "file": "packages/core/skills/accord/build-waves.md",
       "text": "0.6.0, open no other task worktree: build every task left in this worktree one at a time, as step 2 of `./build.md`",
       "cover": "cli",
-      "where": "packages/cli/src/commands/task-tree.ts:304",
+      "where": "packages/cli/src/commands/task-tree.ts:287",
       "quote": "was claimed before 0.6.0, so it is built one task at a time in its own worktree, as before",
       "test": "packages/cli/test/worktree-task.test.ts:200",
       "plan": "10-24"

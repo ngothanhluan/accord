@@ -1,13 +1,15 @@
-// ST-LN-34 `accord drop <id>`: put the ticket file, set to dropped with its reason, on a new branch drop/<id>
-// made from origin's default branch, without a checkout, and push it. The branch holds the ticket file and the
+// ST-LN-34 `accord drop <id>`: put the ticket file, set to dropped with its reason, on a new branch (drop/<id>, or the name the team's `branch:`
+// template gives it) made from origin's default branch, without a checkout, and push it. The branch holds the ticket file and the
 // research records it lists that the default branch lacks (ST-LN-13); the claim branch's code never travels.
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { isResearchPath, isResearchRecord, lintSnapshot, loadSnapshot, markDropped, renderSubject } from '@accord-dev/accord-core';
+import { isResearchPath, isResearchRecord, lintSnapshot, loadSnapshot, markDropped, renderSubject, sideBranchName } from '@accord-dev/accord-core';
 import { droppedOn, gitDefaultRef, gitFilesAt, loadRefInput, UsageError } from '../load/fs.js';
+import { shown } from '../load/script-trust.js';
 import type { CommandContext } from '../run.js';
+import { utcDate } from './queue.js';
 import { branchOf, git, gitNoPrompt, gitOk, ID, listWorktrees } from './worktree.js';
 
 const NOTHING = ' - nothing was created';
@@ -61,6 +63,9 @@ export function drop(ctx: CommandContext, id: string, opts: { reason?: string; r
   if (reason !== undefined && (reason === '' || /[\r\n]/.test(reason))) throw new UsageError('--reason must be one line of text' + NOTHING);
   if (!gitOk(root, ['remote', 'get-url', 'origin'])) throw new UsageError('no origin remote - accord drop pushes the record there' + NOTHING);
   const b = branchOf(ctx.snapshot, id);
+  const named = sideBranchName('drop', { id, date: utcDate() }, ctx.snapshot.claimTemplate, ctx.snapshot.config);
+  const dropBranch = named.name; // the one name the check, every message, the push and the printed line use
+  if (named.warning !== undefined) ctx.stderr.write('warning: ' + shown(named.warning) + '\n');
   const path = 'accord/tickets/' + id + '.md';
   const held = listWorktrees(root).find((w) => w.branch === b);
   if (held !== undefined && git(held.path, ['status', '--porcelain', '--untracked-files=all', '--', path]).trim() !== '') {
@@ -77,8 +82,8 @@ export function drop(ctx: CommandContext, id: string, opts: { reason?: string; r
   const base = git(root, ['rev-parse', ref]).trim();
 
   if (droppedOn(root, ref, [id]).has(id)) throw new UsageError(`${id} is already dropped on ${short}` + NOTHING);
-  if (gitNoPrompt(root, ['ls-remote', 'origin', 'refs/heads/drop/' + id], undefined, ssh).trim() !== '') {
-    throw new UsageError(`drop/${id} already exists on origin - delete it with git push origin --delete drop/${id}, then run accord drop again` + NOTHING);
+  if (gitNoPrompt(root, ['ls-remote', 'origin', 'refs/heads/' + dropBranch], undefined, ssh).trim() !== '') {
+    throw new UsageError(`${dropBranch} already exists on origin - delete it with git push origin --delete ${dropBranch}, then run accord drop again` + NOTHING);
   }
   const L = resolve(root, 'refs/heads/' + b);
   const R = resolve(root, 'refs/remotes/origin/' + b);
@@ -190,12 +195,12 @@ export function drop(ctx: CommandContext, id: string, opts: { reason?: string; r
     rmSync(folder, { recursive: true, force: true });
   }
   try {
-    gitNoPrompt(root, ['push', 'origin', sha + ':refs/heads/drop/' + id], undefined, ssh);
+    gitNoPrompt(root, ['push', 'origin', sha + ':refs/heads/' + dropBranch], undefined, ssh);
   } catch (err) {
     throw new UsageError(
-      `the drop commit ${sha} was made but the push failed: ${String((err as { stderr?: string }).stderr ?? err).trim().split('\n')[0]} - push it with git push origin ${sha}:refs/heads/drop/${id}`,
+      `the drop commit ${sha} was made but the push failed: ${String((err as { stderr?: string }).stderr ?? err).trim().split('\n')[0]} - push it with git push origin ${sha}:refs/heads/${dropBranch}`,
     );
   }
-  ctx.stdout.write(`branch: drop/${id}\nbase: ${short}\ntitle: ${subject}\n` + (conventions === undefined ? '' : `rejected: ${conventions.line}\n`));
+  ctx.stdout.write(`branch: ${dropBranch}\nbase: ${short}\ntitle: ${subject}\n` + (conventions === undefined ? '' : `rejected: ${conventions.line}\n`));
   return 0;
 }

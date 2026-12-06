@@ -9,6 +9,7 @@ import { fixDeferred, fixProblems } from './fix.js';
 import { fixScopeProblems } from './fixscope.js';
 import { groundsDeferred, groundsOn, groundsProblems } from './grounds.js';
 import { judgeBlocking, judgeDropped, judgeProblems, judgeWaitingReason } from './judge.js';
+import { kindProblems } from './kinds.js';
 import { lensAsks, lensDeferred, lensMarkProblems, lensProblems, lensWarns } from './lens.js';
 import { ACCEPTED_RISK_FROM, APPROACH_CAP_FROM, CRITIC_ONCE_FROM, PLAN_CAP_FROM, REVIEW_BUDGET_FROM, claimPinBefore, claimPinError, claimPinNote } from './pin.js';
 import { pendingAddedCode, scopeProblems } from './scope.js';
@@ -499,8 +500,10 @@ export function recordProblems(snapshot: RepoSnapshot, id: string, kind: RoundKi
   }
   // Phase 10 D-14, 10-ac-21: a `does not hold` answer with no readable place, or whose place the host found missing, is refused with its line; every cycle is held to it.
   for (const p of answerProblems(snapshot, id, kind)) add(p.line, p.reason);
-  // Phase 11 D-06, Ruling R12: a `lens:` mark that names a built-in lens, a lens with no file, or a lens the finding's own round did not print is refused with its line, by `accord round` and `gate done` alike.
+  // A `lens:` mark that names a built-in lens, a lens with no file, or a lens the finding's own round did not print is refused with its line, by `accord round` and `gate done` alike.
   if (kind === 'review') for (const p of lensMarkProblems(snapshot, id)) add(p.line, p.reason);
+  // A Must or Should with no kind of the list, for a ticket claimed from the kind cut-off, is refused by `accord round`, `accord record round` and `gate done` alike.
+  if (kind === 'review') for (const p of kindProblems(snapshot, id)) add(p.line, p.reason);
   rec.cycles.forEach((cycle, i) => {
     if (kind === 'review' && i >= 1) {
       const before = rec.cycles[i - 1];

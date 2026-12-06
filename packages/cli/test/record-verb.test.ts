@@ -222,7 +222,7 @@ it('risk:regression --lens security --append adds the security reviewer\'s findi
     reply(repo, '1. Should — db — a query is built from a string — src/a.ts:1\n   rests on: ac-1\n');
     const team = await run(['record', 'round', 'T-1', 'reply.md', '--lens', 'db', '--append'], repo);
     expect(team.code).toBe(0);
-    expect(read(repo, REVIEW)).toContain('Should 4: a query is built from a string — src/a.ts:1 — open — rests on: ac-1 — lens: db\n');
+    expect(read(repo, REVIEW)).toContain('Should 4: a query is built from a string — src/a.ts:1 — open — rests on: ac-1 — kind: lens:db — lens: db\n');
     expect(read(repo, REVIEW).trimEnd().endsWith('Lens: db ran')).toBe(true);
     // a lens with no file at the default branch is a usage error and writes nothing
     const before = read(repo, REVIEW);

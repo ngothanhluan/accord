@@ -5,8 +5,8 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Writable } from 'node:stream';
-import { baselineGap, branchGaps, branchIdOf, claimPinBefore, deferredGaps, DEFERRED_MARK_FROM, draftAge, draftStaleGaps, isOpenWork, leftoverGaps, loadSnapshot, normaliseKey, ownerDeferred, removableBaseline, SAFE_BRANCH, SAFE_ID, statusRows, ticketIdleGaps } from '@accord-dev/accord-core';
-import type { AuditFact, AuditGap, ClaimPin, ClaimRefFact, OldDraft, OwnerDeferred } from '@accord-dev/accord-core';
+import { baselineGap, branchGaps, branchIdOf, claimPinBefore, countedKinds, deferredGaps, DEFERRED_MARK_FROM, draftAge, draftStaleGaps, FINDING_KIND_FROM, isOpenWork, kindGaps, leftoverGaps, loadSnapshot, normaliseKey, ownerDeferred, removableBaseline, repeatedKinds, SAFE_BRANCH, SAFE_ID, statusRows, ticketIdleGaps, workOf } from '@accord-dev/accord-core';
+import type { AuditFact, AuditGap, ClaimPin, ClaimRefFact, OldDraft, OwnerDeferred, RepoSnapshot } from '@accord-dev/accord-core';
 import type { CommandContext } from '../run.js';
 import { NOT_CHECKED } from './audit-health.js';
 import { gitClaimFactsMany, onePathCommits } from './claim-facts.js';
@@ -533,50 +533,33 @@ function skippedIds(ids: string[]): string {
   return ': ' + [...ids].sort().slice(0, SKIPPED_SHOWN).join(', ') + (rest > 0 ? ` and ${rest} more` : '');
 }
 
-/**
- * D-04, D-06, D-10: the Must and Should items no owner decided, of every ticket done on the default ref, whoever claimed it and whatever its lane (the lane is never read). Only a ticket claimed at or
- * after DEFERRED_MARK_FROM is judged; one claimed before, or whose claim release cannot be read, is counted in the fact and never listed (Phase 08.8 D-19: the fact counts the done tickets with an undecided item and names the ones it skipped). The claim fact is read only for a ticket that has an item, for all of them in one batched read (Phase 08.9 D-02).
- * Reads git (the ref's tree, blobs and claim commits), writes nothing and fetches nothing.
- */
-function auditDeferred(ctx: CommandContext, facts: AuditFact[], gaps: AuditGap[]): void {
+/** The claim release claimRelease reads for a done ticket from the batched claim facts; undefined when it cannot be read, a failed read included. */
+function releaseOf(claimFacts: Map<string, ClaimFacts | undefined>, onRef: RepoSnapshot, id: string): ClaimPin | undefined {
   try {
-    const ref = doneRef(ctx.root);
-    if (ref === undefined) {
-      facts.push({ name: 'deferred-marks', value: 'no observation (no default branch in this clone)' });
-      return;
-    }
-    // every id is checked against the id pattern before a path is built from it (T-08.2-12)
-    const ids = git(ctx.root, ['ls-tree', '-z', '--name-only', ref, '--', 'accord/tickets/'])
-      .split('\0')
-      .flatMap((p) => {
-        const id = TICKET_FILE.exec(p)?.[1];
-        return id !== undefined && SAFE_ID.test(id) ? [id] : [];
-      })
-      .sort();
-    const onRef = snapshotAt(ctx.root, ref, ids);
-    const finished = statusRows(onRef).filter((r) => r.stage === 'done' && r.status !== 'dropped').map((r) => r.id);
-    const ledgers = gitFilesAt(ctx.root, ref, finished.map((id) => `accord/tickets/${id}/ledger.md`));
+    return claimRelease(claimFacts.get(id), onRef.tickets[id]?.frontmatter?.ruleset);
+  } catch {
+    return undefined;
+  }
+}
+
+/** True when the ticket's review record is version 2 and holds a Must or Should, the findings whose kinds are counted. */
+function hasKindedFindings(onRef: RepoSnapshot, id: string): boolean {
+  const rec = workOf(onRef, id)?.rounds;
+  return rec?.version === 2 && rec.cycles.some((c) => c.rounds.some((r) => r.findings.some((f) => f.severity !== 'Nice')));
+}
+
+/**
+ * The Must and Should items no owner decided, of every ticket done on the default ref, whoever claimed it and whatever its lane (the lane is never read). Only a ticket claimed at or
+ * after DEFERRED_MARK_FROM is judged; one claimed before, or whose claim release cannot be read, is counted in the fact and never listed (the fact counts the done tickets with an undecided item and names the ones it skipped).
+ */
+function deferredPass(onRef: RepoSnapshot, itemsOf: Map<string, OwnerDeferred[]>, claimFacts: Map<string, ClaimFacts | undefined>, facts: AuditFact[], gaps: AuditGap[]): void {
+  try {
     let judgedCount = 0;
     let before = 0;
     const unreadable: string[] = [];
-    let withItems = 0;
     const judged: { id: string; items: OwnerDeferred[] }[] = [];
-    const itemsOf = new Map<string, OwnerDeferred[]>();
-    for (const id of finished) {
-      const text = ledgers[`accord/tickets/${id}/ledger.md`];
-      const items = text === undefined ? [] : ownerDeferred(text, (mark) => Object.hasOwn(onRef.tickets, mark));
-      if (items.length > 0) itemsOf.set(id, items);
-    }
-    // Phase 08.9 D-02: the claim facts of every ticket that has an item come from one batched read (gitClaimFactsMany), not one read per ticket.
-    const claimFacts = gitClaimFactsMany(ctx.root, [...itemsOf.keys()], ctx.snapshot.config);
     for (const [id, items] of itemsOf) {
-      withItems++;
-      let release: ClaimPin | undefined;
-      try {
-        release = claimRelease(claimFacts.get(id), onRef.tickets[id]?.frontmatter?.ruleset);
-      } catch {
-        release = undefined; // a failed read skips this ticket into the unreadable count
-      }
+      const release = releaseOf(claimFacts, onRef, id);
       if (release === undefined) {
         unreadable.push(id);
         continue;
@@ -590,11 +573,88 @@ function auditDeferred(ctx: CommandContext, facts: AuditFact[], gaps: AuditGap[]
     }
     facts.push({
       name: 'deferred-marks',
-      value: `of ${withItems} done tickets with an undecided Must or Should item, ${judgedCount} judged, ${before} claimed before deferred marks were recorded (${DEFERRED_MARK_FROM}), ${unreadable.length} skipped because their claim release cannot be read${skippedIds(unreadable)}`,
+      value: `of ${itemsOf.size} done tickets with an undecided Must or Should item, ${judgedCount} judged, ${before} claimed before deferred marks were recorded (${DEFERRED_MARK_FROM}), ${unreadable.length} skipped because their claim release cannot be read${skippedIds(unreadable)}`,
     });
     gaps.push(...deferredGaps(judged));
   } catch (err) {
     facts.push({ name: 'deferred-marks', value: `not checked (the ledgers could not be read: ${firstLine(err)})` });
+  }
+}
+
+/**
+ * The finding kinds of the done tickets that hold a review record, claimed at or after FINDING_KIND_FROM: a kind that two or more of them recorded is one gap, and the facts say how many tickets were
+ * counted, how many were claimed before kinds were recorded, how many were skipped for a claim release that cannot be read, and how many of the counted findings fell back to `other`. The claim facts are the
+ * batched read the deferred pass shares, so no git process is started per ticket.
+ */
+function kindPass(onRef: RepoSnapshot, reviewed: readonly string[], claimFacts: Map<string, ClaimFacts | undefined>, facts: AuditFact[], gaps: AuditGap[]): void {
+  try {
+    let before = 0;
+    let findings = 0;
+    let other = 0;
+    const unreadable: string[] = [];
+    const counted: { id: string; kinds: string[] }[] = [];
+    for (const id of reviewed) {
+      const release = releaseOf(claimFacts, onRef, id);
+      if (release === undefined) {
+        unreadable.push(id);
+        continue;
+      }
+      if (claimPinBefore({ ...onRef, claimPins: { [id]: release } }, id, FINDING_KIND_FROM)) {
+        before++;
+        continue;
+      }
+      const one = countedKinds(onRef, id);
+      findings += one.findings;
+      other += one.other;
+      counted.push({ id, kinds: one.kinds });
+    }
+    facts.push({
+      name: 'finding-kinds',
+      value: `of ${reviewed.length} done tickets with a review record, ${counted.length} counted, ${before} claimed before finding kinds were recorded (${FINDING_KIND_FROM}), ${unreadable.length} skipped because their claim release cannot be read${skippedIds(unreadable)}`,
+    });
+    facts.push({ name: 'finding-kind-other', value: `${other} of ${findings} counted Must and Should findings are kind other` });
+    gaps.push(...kindGaps(repeatedKinds(counted)));
+  } catch (err) {
+    facts.push({ name: 'finding-kinds', value: `not checked (the review records could not be read: ${firstLine(err)})` });
+  }
+}
+
+/**
+ * Group 3 and group 5 over the tickets done on the default ref: the deferred items nobody decided and the finding kinds finished tickets repeat. The ref's tree, blobs and claim commits are read once; the claim
+ * facts of every ticket that has an undecided item or a review record come from one batched read (gitClaimFactsMany), not one read per ticket. Reads git, writes nothing and fetches nothing.
+ */
+function auditDone(ctx: CommandContext, facts: AuditFact[], gaps: AuditGap[]): void {
+  try {
+    const ref = doneRef(ctx.root);
+    if (ref === undefined) {
+      facts.push({ name: 'deferred-marks', value: 'no observation (no default branch in this clone)' });
+      facts.push({ name: 'finding-kinds', value: 'no observation (no default branch in this clone)' });
+      return;
+    }
+    // every id is checked against the id pattern before a path is built from it (T-08.2-12)
+    const ids = git(ctx.root, ['ls-tree', '-z', '--name-only', ref, '--', 'accord/tickets/'])
+      .split('\0')
+      .flatMap((p) => {
+        const id = TICKET_FILE.exec(p)?.[1];
+        return id !== undefined && SAFE_ID.test(id) ? [id] : [];
+      })
+      .sort();
+    const onRef = snapshotAt(ctx.root, ref, ids);
+    const finished = statusRows(onRef).filter((r) => r.stage === 'done' && r.status !== 'dropped').map((r) => r.id);
+    const ledgers = gitFilesAt(ctx.root, ref, finished.map((id) => `accord/tickets/${id}/ledger.md`));
+    const itemsOf = new Map<string, OwnerDeferred[]>();
+    for (const id of finished) {
+      const text = ledgers[`accord/tickets/${id}/ledger.md`];
+      const items = text === undefined ? [] : ownerDeferred(text, (mark) => Object.hasOwn(onRef.tickets, mark));
+      if (items.length > 0) itemsOf.set(id, items);
+    }
+    const reviewed = finished.filter((id) => hasKindedFindings(onRef, id));
+    const claimFacts = gitClaimFactsMany(ctx.root, [...new Set([...itemsOf.keys(), ...reviewed])], ctx.snapshot.config);
+    deferredPass(onRef, itemsOf, claimFacts, facts, gaps);
+    kindPass(onRef, reviewed, claimFacts, facts, gaps);
+  } catch (err) {
+    facts.push({ name: 'deferred-marks', value: `not checked (the ledgers could not be read: ${firstLine(err)})` });
+    facts.push({ name: 'finding-kinds', value: `not checked (the ledgers could not be read: ${firstLine(err)})` });
   }
 }
 
@@ -730,7 +790,7 @@ export async function auditHygiene(ctx: CommandContext, deps: HygieneDeps): Prom
   // D-03, D-06: its own guard, so a failure here never takes group 3's first half with it
   auditBranches(ctx, deps, who.show, staleDays, facts, gaps);
   // D-04, D-06, D-10: its own guard as well
-  auditDeferred(ctx, facts, gaps);
+  auditDone(ctx, facts, gaps);
   // D-05, D-11: the baseline and the report are read from the checkout, so this check needs no git beyond the report's age
   auditBaseline(ctx, deps.staleReport, facts, gaps);
   return { facts, gaps };

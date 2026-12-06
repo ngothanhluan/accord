@@ -64,7 +64,8 @@ describe('built core bundle', () => {
     // Only the exported surface matters; tsdown's `//#region src/validate/ajv.d.ts` comment is not a type.
     // D-55: the model is plain interfaces, so no gherkin AST or yaml Document type may leak.
     const exported = dts.split('\n').filter((line) => line.startsWith('export'));
-    for (const line of exported) expect(line).not.toMatch(/ajv|@cucumber|yaml/i);
+    // a quoted string is a value, not a type: the finding kind ids include `quality:yaml-by-regex`
+    for (const line of exported) expect(line.replace(/"[^"]*"/g, '""')).not.toMatch(/ajv|@cucumber|yaml/i);
     expect(dts).not.toContain('ErrorObject');
   });
 

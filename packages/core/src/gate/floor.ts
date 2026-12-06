@@ -181,6 +181,7 @@ export const OVERRIDABLE: readonly string[] = [
   'lint.model-retired',
   'lint.branch-type-root',
   'lint.slop-file',
+  'lint.conventions-enforced-by',
 ];
 
 const OVERRIDABLE_SET: ReadonlySet<string> = new Set(OVERRIDABLE);

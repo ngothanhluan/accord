@@ -298,6 +298,13 @@ export const DESIGN_FIRST_FROM = '0.29.0';
  */
 export const SMELL_LENS_FROM = '0.29.0';
 
+/**
+ * The release from which each Must and Should of a review record carries a ` — kind: <id>` mark with an id of the fixed list (round/kinds.ts): `accord record round` and `accord gate done` refuse a missing or unlisted
+ * kind. A ticket claimed under a pin below it is not held to a kind, and the reader still reads the mark on any version 2 review finding. Read only through claimPinBefore. It is the next minor after 0.29.1, the newest
+ * released heading of docs/releases.md at planning; the release pull request checks it equals the shipped version.
+ */
+export const FINDING_KIND_FROM = '0.30.0';
+
 /** True only when `pin` is a plain x.y.z below `from` and, when `basePin` is a plain x.y.z, not below `basePin`: the rules before `from` hold. */
 export function pinBefore(from: string, pin: string | undefined, basePin?: string): boolean {
   if (pin === undefined || !PLAIN.test(pin) || compare(pin, from) >= 0) return false;

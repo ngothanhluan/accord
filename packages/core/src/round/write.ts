@@ -5,9 +5,11 @@
 // The head, the `Security:` line and the `Lens: <name> ran` line of a review round are the host's facts (options), never typed by a reply.
 import { normaliseText } from '../load/frontmatter.js';
 import { headingKey, scan } from '../load/sections.js';
+import { BUILT_IN_LENS_NAMES } from '../lens/spec.js';
 import { parseLedger, SLOP_OK } from '../load/work.js';
 import type { Ledger, RoundRecord } from '../model/snapshot.js';
 import { riskSet } from './answers.js';
+import { kindListText, KIND_SYNTAX } from './kinds.js';
 import type { RoundKind } from './next.js';
 import { cutFinding, cycleOpen, parseRounds, readPlaces } from './record.js';
 
@@ -46,8 +48,8 @@ export type AppendResult =
   | { faults: AppendFault[] };
 
 type Severity = 'Must' | 'Should' | 'Nice';
-type MarkKind = 'risk' | 'test' | 'command' | 'restsOn';
-const MARK_ORDER: MarkKind[] = ['risk', 'test', 'command', 'restsOn'];
+type MarkKind = 'risk' | 'test' | 'command' | 'restsOn' | 'kind';
+const MARK_ORDER: MarkKind[] = ['risk', 'test', 'command', 'restsOn', 'kind'];
 interface ReplyMark {
   line: number;
   kind: MarkKind;
@@ -87,7 +89,7 @@ const DOUBTFUL = /^\s*(?:[/|?]|(?:or|and)\s+(?:must|should|nice)\b)/i;
 const SEPARATOR = /^\s*(?:—|–|-|:)\s*/;
 const NONE = /^(?:[-*+]\s+)?[*_~`]*no findings\b/i;
 const FENCE_ONLY = /^(?:`{3,}|~{3,})[\w-]*$|^[-*_]{3,}$/;
-const MARK_LINE = /^[\s>*_~`+-]*(rests on|risk|test|command|reproduce|failing case|violates)\s*[*_`]*\s*:\s*(.*)$/i;
+const MARK_LINE = /^[\s>*_~`+-]*(rests on|risk|test|command|kind|reproduce|failing case|violates)\s*[*_`]*\s*:\s*(.*)$/i;
 const LENS_SEGMENT = /^[a-z0-9][a-z0-9-]*$/;
 // 10-REVIEW WR-01: the risk values a version 1 (critic) record honours as written: a kind alone, read as that kind (readMark, any letter case), or `none` / `low`, read as no mark. Any other value after `risk:` reads as
 // no mark (a sentence) or as a mark accord cannot read, so the writer refuses it rather than write a finding the reader does not hold risky.
@@ -199,8 +201,18 @@ function scanReply(reply: string, review: boolean): Scan {
       const key = m[1].toLowerCase();
       const value = segmentText(m[2]);
       if (key === 'failing case' || key === 'violates') return; // read, and not written
+      // A `kind:` line is a mark of a review finding only; under a critic's finding it stays prose, as any other unknown key does, so it never reaches plan.md or approach.md.
+      if (key === 'kind' && !review) {
+        block = undefined;
+        out.prose++;
+        return;
+      }
       if (value === '') {
         out.prose++;
+        return;
+      }
+      if (key === 'kind' && !KIND_SYNTAX.test(value)) {
+        fault(line, `a kind accord cannot read ("${shown(trimmed)}"); write one id, ${kindListText()}`);
         return;
       }
       const inner = /^(risk|test|command)\s*:\s*(\S.*)$/i.exec(value);
@@ -313,7 +325,10 @@ export function appendRound(kind: RoundKind, recordText: string | undefined, rep
     if (!review) {
       mine = [{ text: `${n}. ${f.severity} — ${f.text} — ${state}`, reply: f.line }, ...blockLines(f.marks)];
     } else {
-      const marks = MARK_ORDER.flatMap((kindOf) => f.marks.filter((m) => m.kind === kindOf).map(markText));
+      // A team lens's reviewer writes no kind: the kind of its findings is the lens, written here for each Must and Should that names none.
+      const lensKind = opts.lensMark !== undefined && !(BUILT_IN_LENS_NAMES as readonly string[]).includes(opts.lensMark) && f.severity !== 'Nice' && !f.marks.some((m) => m.kind === 'kind');
+      const all: ReplyMark[] = lensKind ? [...f.marks, { line: f.line, kind: 'kind', value: `lens:${opts.lensMark}` }] : f.marks;
+      const marks = MARK_ORDER.flatMap((kindOf) => all.filter((m) => m.kind === kindOf).map(markText));
       const lens = opts.lensMark === undefined ? [] : [`lens: ${opts.lensMark}`];
       mine = [{ text: `${f.severity} ${n}${f.klass === undefined ? '' : ` [${f.klass}]`}: ${f.text} — ${f.place} — ${state}${[...marks, ...lens].map((m) => ` — ${m}`).join('')}`, reply: f.line }];
     }

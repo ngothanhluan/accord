@@ -384,6 +384,7 @@ export interface RoundFinding {
   judge?: 'holds' | 'unclear'; // Phase 10 D-11: ` — judge: holds` or ` — judge: unclear`, the verdict of the fresh accord-judge that checked the finding; whether it is honoured is decided by round/judge.ts (the claim pin), never by the reader
   owner?: string; // Phase 10 D-11: ` — owner: "<words>"`, the owner's words that close a risk finding the judge dropped (without them it keeps blocking); only honoured in the dropped state
   lens?: string; // Phase 11 D-06: ` — lens: <name>`, the team lens the reviewer of that lens made the finding for; honoured only for a lens the finding's own round printed (round/lens.ts)
+  kind?: string; // version 2 review lines: ` — kind: <id>`, the kind of defect as one id; whether the id is on the list is decided by round/kinds.ts, never by the reader
 }
 export interface RecordedRound {
   line: number; // of its ## Round heading

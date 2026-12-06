@@ -113,7 +113,7 @@ function splitDashes(line: string): string[] {
   return parts;
 }
 
-type Mark = Pick<RoundFinding, 'carried' | 'risk' | 'test' | 'command' | 'restsOn' | 'checked' | 'addressed' | 'notAddressed' | 'lens' | 'judge' | 'owner'>;
+type Mark = Pick<RoundFinding, 'carried' | 'risk' | 'test' | 'command' | 'restsOn' | 'checked' | 'addressed' | 'notAddressed' | 'lens' | 'kind' | 'judge' | 'owner'>;
 
 // ST-LN-56 D-08: one place a fix checked, `<path>` or `<path>:<line>`, the path in backticks when it holds a space; no colon in a path, so `src/a.ts:abc` is no place.
 const PLACE = /^(?:`([^`]+)`|([^\s,`:]+))(?::([1-9][0-9]*))?$/;
@@ -135,7 +135,7 @@ export function readPlaces(list: string): string[] | undefined {
  */
 function readMark(seg: string, review = false, answers = false): Mark | undefined {
   let m: RegExpExecArray | null;
-  // Phase 10 D-11: the judge's verdict mark and the owner's words on a risk finding the judge dropped, read only for a record parsed with its answers (parseRounds); a mark of an older reading is no mark.
+  // The judge's verdict mark and the owner's words on a risk finding the judge dropped, read only for a record parsed with its answers (parseRounds); a mark of an older reading is no mark.
   if (review && answers) {
     if ((m = /^judge: (holds|unclear)$/.exec(seg))) return { judge: m[1] as 'holds' | 'unclear' };
     if ((m = /^owner: "(.*\S.*)"$/.exec(seg))) return { owner: m[1] };
@@ -151,8 +151,10 @@ function readMark(seg: string, review = false, answers = false): Mark | undefine
       const where = { file: at[1] ?? at[2], line: Number(at[3]) };
       return m[1] === undefined ? { addressed: where } : { notAddressed: where };
     }
-    // Phase 11 D-06: the lens a team lens's finding belongs to, by the lens name rule; whether it is honoured is decided by lensMode (round/lens.ts), never here.
+    // The lens a team lens's finding belongs to, by the lens name rule; whether it is honoured is decided by lensMode (round/lens.ts), never here.
     if ((m = /^lens: ([a-z0-9][a-z0-9-]*)$/.exec(seg))) return { lens: m[1] };
+    // The kind of the finding, one id of the syntax of round/kinds.ts; whether it is on the list is decided there, never here.
+    if ((m = /^kind: ([a-z0-9][a-z0-9-]*(?::[a-z0-9][a-z0-9-]*)?)$/.exec(seg))) return { kind: m[1] };
   }
   if ((m = /^carried from ([1-9][0-9]*)\.([1-9][0-9]*)$/.exec(seg))) return { carried: { round: Number(m[1]), n: Number(m[2]) } };
   // ST-LN-91 CR-01: the critic's template has the session copy `rests on: risk: security`; the letter case is the writer's.

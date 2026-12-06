@@ -78,7 +78,8 @@ it('ac-4 show json on the default branch reads the claim at the claimed branch t
 }, 120_000);
 
 it('ac-3 a claim at the running release and a team cap keep their review caps', async () => {
-  const now = reviewed(RELEASE, [{ lines: [should(1)] }]);
+  // a ticket claimed at the running release is held to a kind on each Should, so its line carries one
+  const now = reviewed(RELEASE, [{ lines: [should(1) + ' — kind: other'] }]);
   const old = reviewed('0.23.2', [{ lines: [should(1)] }]);
   try {
     expect(RELEASE).not.toBe('');

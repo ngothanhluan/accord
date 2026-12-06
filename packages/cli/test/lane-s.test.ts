@@ -227,7 +227,7 @@ it('risk:complex-branching lane S gate done fails on a review commit that holds 
 }), 120_000);
 
 it('risk:complex-branching lane S gate done passes a verdict the owner accepted with a Must open', inReviewed(async (repo, { passes }) => {
-  writeFiles(repo, { [RP]: ROUND1.replace('No findings', 'Must 1: x — src/a.ts:1 — open') + '\nverdict: accepted-by-owner "ship it"\n' });
+  writeFiles(repo, { [RP]: ROUND1.replace('No findings', 'Must 1: x — src/a.ts:1 — open — kind: other') + '\nverdict: accepted-by-owner "ship it"\n' });
   commitMsg(repo, 'review: S-1');
   await passes();
 }), 120_000);

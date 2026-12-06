@@ -408,7 +408,8 @@ Feature: ${id}
       expect(err).toMatch(/^tracker jira: /);
       expect(err).toContain('ENG-9');
       expect(cellOf(out, 'ISS-7')).toContain('ENG-7 Todo Fix export');
-      expect(cellOf(out, 'ISS-9')).not.toContain('ENG-9');
+      // the row's link, built from the stored key, names the key; the tracker cell must not
+      expect(cellOf(out, 'ISS-9').replace(/https:\/\/\S+/, '')).not.toContain('ENG-9');
       expect(out + err).not.toContain(SECRET1);
     } finally {
       cleanup(repo);

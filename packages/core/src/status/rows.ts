@@ -5,7 +5,7 @@ import { lintSnapshot } from '../lint/index.js';
 import { scoped } from '../gate/index.js';
 import { acHash, readyHash } from '../gate/hash.js';
 import { resolveStrictness } from '../config/strictness.js';
-import { trackerKeyOf } from '../pr/tracker-line.js';
+import { issueLink, trackerKeyOf } from '../pr/tracker-line.js';
 import { DEFAULT_BRANCH_TEMPLATE, renderBranch } from './branch.js';
 import { doneOnDefault, nextStep, progressOf } from './stage.js';
 import type { Stage } from './stage.js';
@@ -23,6 +23,7 @@ export interface StatusRow {
   ticksTagged: number; // scenarios carrying an @ac-n tag
   ticksBinding: 'none' | 'bound' | 'stale'; // frontmatter verified_hash against acHash(scenarios) (D-76)
   tracker?: Record<string, string>; // adapter-keyed ids, values always strings
+  link?: string; // the tracker issue's link, built from the stored key and the config; present only when there is one
   // Spec §3-§6: set on lane tickets only, so a 0.1.0 ticket's row is byte-identical to 0.1.0.
   title?: string; // ST-LN-2 D-07: lane rows only, so a 0.1.0 row stays byte-identical
   lane?: Lane;
@@ -89,6 +90,7 @@ export function statusRows(snapshot: RepoSnapshot, now?: number, plain?: RepoSna
       const last = snapshot.lastActivity?.[ticket.id];
       const idle = now === undefined || last === undefined ? undefined : Math.floor((now - last) / 86400);
       const open = fm?.status !== 'dropped' && fm?.status !== 'archived' && progress?.stage !== 'done';
+      const link = issueLink(snapshot.config, fm?.tracker, ticket.id);
       return {
         id: ticket.id,
         // D-54: optional fields are omitted, never set to undefined, so JSON.stringify is a stable golden.
@@ -103,6 +105,7 @@ export function statusRows(snapshot: RepoSnapshot, now?: number, plain?: RepoSna
         ticksTagged: ticket.scenarios.filter((s) => s.acTag !== undefined).length,
         ticksBinding: compare(fm?.verified_hash, hash, 'bound'),
         ...(fm?.tracker === undefined ? {} : { tracker: fm.tracker }),
+        ...(link === undefined ? {} : { link }),
         // Lane rows only, so a 0.1.0 row never moves; progress is undefined exactly when lane is, the two
         // checks are for type narrowing.
         ...(fm?.lane === undefined || progress === undefined

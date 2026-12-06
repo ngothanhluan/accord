@@ -53,6 +53,42 @@ export function trackerKeyOf(config: Pick<AccordConfig, 'tracker' | 'ids' | 'leg
   return typeof key === 'string' && TRACKER_KEY.test(key) && key !== id ? key : undefined;
 }
 
+/** The longest link accord prints for an issue; a longer one is a config or ticket gone wrong, and prints nothing. */
+export const ISSUE_LINK_MAX = 200;
+
+/** The schema's `tracker.url`: https, a host with no path delimiter or `@`, an optional path with no query or fragment. */
+const SITE_URL = /^https:\/\/[^\s/?#@]+(\/[^\s?#]*)?$/;
+const PRINTABLE_ASCII = /^[\x20-\x7e]*$/;
+
+/**
+ * The link to the issue a ticket works on, built from the key the ticket stores and the config, or undefined when there is none to build: GitHub Issues `https://github.com/<repo>/issues/<n>`, Jira `<url>/browse/<KEY>`,
+ * Linear `<url>/issue/<KEY>` (Linear needs `tracker.url`, `https://linear.app/<workspace>`, since a key alone does not name the workspace). Under `ids.mode: tracker` a Linear or Jira ticket's own id is the key; a
+ * `legacy_ids` id takes its stored value. Every part comes from a config and a ticket file that anyone with push access can edit and the result is printed in a terminal and read by people who click it, so each part must
+ * pass its allow-list, GitHub's host is fixed, and a link over `ISSUE_LINK_MAX` characters or outside printable ASCII is dropped.
+ */
+export function issueLink(
+  config: Pick<AccordConfig, 'tracker' | 'ids' | 'legacy_ids'> | undefined,
+  tracker: Readonly<Record<string, string>> | undefined,
+  id: string,
+): string | undefined {
+  const adapter = config?.tracker.adapter;
+  if (config === undefined || (adapter !== 'github-issues' && adapter !== 'jira' && adapter !== 'linear')) return undefined;
+  const own = adapter !== 'github-issues' && config.ids?.mode === 'tracker' && !(config.legacy_ids ?? []).includes(id) && trackerKeyOk(id, config.ids);
+  const key = own ? id : tracker !== undefined && Object.hasOwn(tracker, adapter) ? tracker[adapter] : undefined;
+  if (typeof key !== 'string') return undefined;
+  let link: string;
+  if (adapter === 'github-issues') {
+    const repo = config.tracker.repo;
+    if (typeof repo !== 'string' || !ISSUE_REPO.test(repo) || repo.split('/').some((part) => part === '.' || part === '..') || !ISSUE_NUMBER.test(key)) return undefined;
+    link = `https://github.com/${repo}/issues/${key}`;
+  } else {
+    const url = config.tracker.url;
+    if (typeof url !== 'string' || !SITE_URL.test(url) || !TRACKER_KEY.test(key)) return undefined;
+    link = `${url.replace(/\/$/, '')}/${adapter === 'jira' ? 'browse' : 'issue'}/${key}`;
+  }
+  return link.length <= ISSUE_LINK_MAX && PRINTABLE_ASCII.test(link) ? link : undefined;
+}
+
 /** `body` with `line` as its last line after one blank line; a body that already holds the line on a line of its own is returned unchanged. */
 export function withTrackerLine(body: string, line: string): string {
   if (body.split('\n').some((l) => l.trimEnd() === line)) return body;

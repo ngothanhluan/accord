@@ -74,7 +74,7 @@ export { judgeBlocking, judgeDropped, judgeOn, judgeProblems, judgeWaitingReason
 export type { JudgeProblem, JudgeWaiting } from './round/judge.js';
 export { lensAsks, lensDeferred, lensFindings, lensMarkProblems, lensOn, lensProblems, lensUnreviewed, lensWarns } from './round/lens.js';
 export type { LensFinding, LensRecordProblem } from './round/lens.js';
-export { FINDING_KINDS, KIND_SYNTAX, OTHER_KIND, kindListText, kindProblems, kindValid } from './round/kinds.js';
+export { FINDING_KINDS, KIND_SYNTAX, OTHER_KIND, countedKinds, kindListText, kindProblems, kindValid } from './round/kinds.js';
 export {
   APPROACH_CAP,
   APPROACH_ONCE,
@@ -258,6 +258,7 @@ export { nextRows, statusRows, waitingAge } from './status/rows.js';
 export { dashboard, isOpenWork } from './status/dashboard.js';
 export { BASELINE_LISTED, baselineGap, branchGaps, deferredGaps, draftAge, draftStaleGaps, leftoverGaps, NO_COMMAND_BRANCH, SAFE_BRANCH, SAFE_ID, ticketIdleGaps } from './audit/hygiene.js';
 export type { ClaimRefFact, OldDraft } from './audit/hygiene.js';
+export { KIND_IDS_SHOWN, kindGaps, repeatedKinds } from './audit/repeated-kinds.js';
 export { deferredMark, ownerDeferred, ratingOf } from './tickets/deferred.js';
 export type { DeferredMark, DeferredRating, OwnerDeferred } from './tickets/deferred.js';
 export { rejectedLines, relatedIds, relatedParts, relatedText } from './tickets/related.js';

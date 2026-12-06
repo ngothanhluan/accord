@@ -50,7 +50,7 @@
   "packages/cli/src/guard.ts": 1,
   "packages/cli/src/load/audit-facts.ts": 3,
   "packages/cli/src/load/audit-health.ts": 4,
-  "packages/cli/src/load/audit-hygiene.ts": 31,
+  "packages/cli/src/load/audit-hygiene.ts": 28,
   "packages/cli/src/load/base-records.ts": 1,
   "packages/cli/src/load/claim-facts.ts": 6,
   "packages/cli/src/load/clean-facts.ts": 4,

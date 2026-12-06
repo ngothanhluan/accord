@@ -97,6 +97,29 @@ export function kindValid(id: string): boolean {
 export const kindListText = (): string => `one of: ${FINDING_KINDS.join(', ')}, lens:<team lens name>, slop:<slop kind>, ${OTHER_KIND}`;
 
 /**
+ * What one ticket's review record tells a count across tickets: the distinct kind ids of its Must and Should findings in code-point order (a Nice, a finding the judge dropped and `other` are left out), how
+ * many Must and Should findings the judge did not drop, and how many of those are `other`. A finding is counted by the id recorded on it, whatever risk mark it also carries. An empty result for a ticket with
+ * no version 2 review record.
+ */
+export function countedKinds(snapshot: RepoSnapshot, id: string): { kinds: string[]; findings: number; other: number } {
+  const rec = workOf(snapshot, id)?.rounds;
+  const kinds = new Set<string>();
+  let findings = 0;
+  let other = 0;
+  if (rec !== undefined && rec.version === 2) {
+    for (const at of placedRounds(rec)) {
+      for (const f of at.round.findings) {
+        if (f.severity === 'Nice' || f.state === 'dropped') continue;
+        findings++;
+        if (f.kind === OTHER_KIND) other++;
+        else if (f.kind !== undefined) kinds.add(f.kind);
+      }
+    }
+  }
+  return { kinds: [...kinds].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)), findings, other };
+}
+
+/**
  * Each Must and Should of a version 2 review record with no kind, or with a kind that is not on the list, as a record problem at its line, in line order. None when the ticket was claimed before FINDING_KIND_FROM
  * (it keeps the rules it was claimed under) or when there is no version 2 record. A failed claim read is not before the cut-off, so the rule applies. A Nice finding is not held to a kind.
  */

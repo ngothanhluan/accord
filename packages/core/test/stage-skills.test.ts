@@ -1032,9 +1032,9 @@ it('ac-5 the verify skill offers to promote a ruling or correction into the conv
   expect(from).toBeGreaterThan(-1);
   expect(to).toBeGreaterThan(-1);
   const step = text.slice(from, to);
-  // ST-LN-84 07-17: the judge-and-ask sentences moved to shared/ask.md; step 6 offers as ./ask.md says and writes the ledger's lines
+  // ST-LN-84 07-17: the judge-and-ask sentences live in shared/ask.md; step 6 offers as ./verify-enforcement.md says, which reads ./ask.md, and writes the ledger's lines
   const phrases = [
-    'offer each Correction or Ruling that holds across tickets or across its epic, as `./ask.md` says',
+    'offer each Correction or Ruling that holds across tickets or across its epic, as `./verify-enforcement.md` says',
     "write every line under the ledger's `## Conventions` into `accord/product/conventions.md`.",
   ];
   expect(phrases.filter((p) => !step.includes(p))).toEqual([]);
@@ -2706,7 +2706,7 @@ it('risk:regression every stage offers a rule or Rejected line and records it on
   const verify = flat(read(stagePath('verify')));
   const step6 = verify.slice(verify.indexOf('6. Run `accord gate done <id>`'), verify.indexOf('7. Report the finish'));
   expect(step6.length, 'verify step 6').toBeGreaterThan(0);
-  for (const phrase of ['./ask.md', "ledger's `## Conventions`", 'accord/product/conventions.md']) expect(step6, 'verify step 6 names ' + phrase).toContain(phrase);
+  for (const phrase of ['./verify-enforcement.md', "ledger's `## Conventions`", 'accord/product/conventions.md']) expect(step6, 'verify step 6 names ' + phrase).toContain(phrase);
   // the sentences that moved to ask.md are gone from step 6, so the rendered file shrank (it was 5975 bytes)
   expect(step6).not.toContain('Without the owner\'s yes');
   const bytes = Buffer.byteLength(read(stagePath('verify')), 'utf8');
@@ -2894,7 +2894,7 @@ it('risk:regression verify offers an epic lesson and writes it only to the story
   }
   const verify = read(stagePath('verify'));
   const step6 = verify.slice(verify.indexOf('6. Run `accord gate done <id>`'), verify.indexOf('7. Report the finish'));
-  for (const phrase of ['across its epic', './ask.md', 'a line, a lesson or a mark was written', 'no line or mark was written', 'and the ledger']) expect(step6, 'verify step 6 names ' + phrase).toContain(phrase);
+  for (const phrase of ['across its epic', './verify-enforcement.md', 'a line, a lesson or a mark was written', 'no line or mark was written', 'and the ledger']) expect(step6, 'verify step 6 names ' + phrase).toContain(phrase);
   // no shared epic file and no write into another ticket's folder is asked of any rendered skill
   for (const f of files.filter((x) => x.path.endsWith('.md'))) {
     const text = flat(f.text);

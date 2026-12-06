@@ -47,7 +47,7 @@ After `accord anchor` prints a ticket's lane and stage, read the file for them a
 - lane M, row `review`: `./review.md`.
 - lane M, rows `verify` and `done`: `./verify.md`; `done` goes on at step 6.
 
-Each stage file names the files it reads at the step that reads them: `./intent-discuss.md`, `./intent-research.md`, `./approach-ui.md` (and through it `./direction.md` and `./prototype.md`), `./approach-critique.md`, `./approach-approval.md`, `./plan-critique.md`, `./plan-baseline.md`, `./plan-slices.md`, `./plan-summary.md`, `./build-waves.md`, `./build-no-plan.md`, `./epic-dependency.md`, `./slices.md`, `./repos.md`, `./review-record.md`, `./review-security.md`, `./review-lenses.md`, `./verify-ci.md`, `./verify-architecture.md`, `./verify-writer.md`, `./verify-deferred.md` and `./verify-ui.md`. An `Unfinished:` line at the plan or verify stage follows `./resume.md`, as `./plan.md` step 1 and `./verify.md` step 3 say.
+Each stage file names the files it reads at the step that reads them: `./intent-discuss.md`, `./intent-research.md`, `./approach-ui.md` (and through it `./direction.md` and `./prototype.md`), `./approach-critique.md`, `./approach-approval.md`, `./plan-critique.md`, `./plan-baseline.md`, `./plan-slices.md`, `./plan-summary.md`, `./build-waves.md`, `./build-no-plan.md`, `./epic-dependency.md`, `./slices.md`, `./repos.md`, `./review-record.md`, `./review-security.md`, `./review-lenses.md`, `./verify-ci.md`, `./verify-architecture.md`, `./verify-writer.md`, `./verify-deferred.md`, `./verify-enforcement.md` and `./verify-ui.md`. An `Unfinished:` line at the plan or verify stage follows `./resume.md`, as `./plan.md` step 1 and `./verify.md` step 3 say.
 
 ## A lane: `./continue.md` and the change route
 

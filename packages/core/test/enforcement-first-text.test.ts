@@ -86,7 +86,7 @@ it('risk:regression verify-enforcement.md offers remove the cause, a gate or CI 
       if (at[i] === -1) bad.push(f.label + ' lacks: ' + p);
     });
     if (at.every((n) => n >= 0) && at.join() !== [...at].sort((a, b) => a - b).join()) bad.push(f.label + ' names the enforcements out of order: ' + at.join());
-    for (const p of lacks(f.text, ['— enforced by: <rule id or path>', '— enforced by: prose', '/accord queue <idea>', "only on the owner's yes", 'Never build a check, change a linter config or turn a rule on at verify']))
+    for (const p of lacks(f.text, ['as `./ask.md` says', '— enforced by: <rule id or path>', '— enforced by: prose', '/accord queue <idea>', "only on the owner's yes", 'Never build a check, change a linter config or turn a rule on at verify']))
       bad.push(f.label + ' lacks: ' + p);
     if (bytes(f.raw) > 6000) bad.push(f.label + ' is ' + bytes(f.raw) + ' bytes, over 6000');
     // every ./<name>.md it names renders beside it

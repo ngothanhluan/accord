@@ -1,11 +1,12 @@
 // `accord drop`, the audit and `accord worktree clean` follow the team's `branch:` template for the side branches (a queued draft, a dropped ticket).
 // Real git in tmp sandboxes with a bare origin; nothing here reaches the real origin.
 import { chmodSync, writeFileSync } from 'node:fs';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { loadSnapshot } from '@accord-dev/accord-core';
-import { CONFIG } from '../../../test/helpers/lane.js';
-import { commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
-import { copy, has, useSandboxes } from './helpers/worktree.js';
+import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
+import { spawnLog } from './helpers/git-spawns.js';
+import { cleanup, commitMsg, gitRun, makeEmptyRepo, run, writeFiles } from './helpers/repo.js';
+import { copy, has, sha, useSandboxes, withAction } from './helpers/worktree.js';
 import type { Clone } from './helpers/worktree.js';
 import { loadFromFs, withQueued } from '../src/load/fs.js';
 
@@ -18,7 +19,18 @@ vi.mock('../src/commands/fetch-limit.js', async (orig) => {
   return { ...real, fetchLimitMs: vi.fn(real.fetchLimitMs) };
 });
 
+vi.mock('node:child_process', async (orig) => (await import('./helpers/git-spawns.js')).wrapChildProcess(await orig<typeof import('node:child_process')>()));
+
 useSandboxes([{}]);
+
+const dirs: string[] = [];
+afterEach(() => {
+  while (dirs.length > 0) cleanup(dirs.pop() as string);
+  spawnLog.on = false;
+  spawnLog.after = undefined;
+  spawnLog.fail = undefined;
+  spawnLog.calls = [];
+});
 
 const TYPED = 'branch: "{type}/{id}-{slug}"\n';
 const lines = (s: string): string[] => s.split('\n').filter((l) => l !== '');
@@ -108,3 +120,124 @@ it('risk:regression a failed push names the branch the drop really uses (D-18)',
   expect(r.err).toMatch(/git push origin [0-9a-f]{40}:refs\/heads\/chore\/ST-9-drop/);
   expect(has(c.remote, 'refs/heads/chore/ST-9-drop')).toBe(false);
 }, 180_000);
+
+/** The git verb of one argument list: the first word that is neither a flag nor the value of `-c`. */
+function verbOf(argv: string[]): string {
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '-c') i++;
+    else if (!argv[i].startsWith('-')) return argv[i];
+  }
+  return '?';
+}
+
+/** A sandbox on main with `count` unmerged local branches chore/Q-<n>-fix-login, each adding one draft Q-<n> in a queue commit 100 days old by q@x.io; the names hold no date. */
+function templatedDrafts(count: number): string {
+  const repo = makeEmptyRepo();
+  dirs.push(repo);
+  gitRun(repo, 'symbolic-ref', 'HEAD', 'refs/heads/main');
+  gitRun(repo, 'config', 'user.email', 'a@x.io');
+  gitRun(repo, 'config', 'user.name', 'a');
+  writeFiles(repo, { 'accord/config.yml': CONFIG + TYPED, 'accord/product/conventions.md': '# Conventions\n\n<!-- One rule per line. -->\n' });
+  commitMsg(repo, 'add config', new Date(Date.now() - 3 * 24 * 3600 * 1000));
+  for (let i = 1; i <= count; i++) {
+    gitRun(repo, 'switch', '-q', '-c', `chore/Q-${i}-fix-login`, 'main');
+    gitRun(repo, 'config', 'user.email', 'q@x.io');
+    writeFiles(repo, { [`accord/tickets/Q-${i}.md`]: laneTicket(`Q-${i}`) });
+    commitMsg(repo, `backlog: queue Q-${i}`, new Date(Date.now() - (100 * 24 + 1) * 3600 * 1000));
+    gitRun(repo, 'switch', '-q', 'main');
+    gitRun(repo, 'config', 'user.email', 'a@x.io');
+  }
+  return repo;
+}
+
+it('risk:resource accord audit reads the age and the creator of template-named drafts from the one for-each-ref, however many there are (D-18, R48)', async () => {
+  const audit = async (count: number): Promise<{ argv: string[][]; gaps: string[] }> => {
+    const repo = templatedDrafts(count);
+    spawnLog.calls = [];
+    spawnLog.on = true;
+    let r: { code: number; out: string; err: string };
+    try {
+      r = await run(['audit'], repo);
+    } finally {
+      spawnLog.on = false;
+    }
+    expect(r.code, r.out + r.err).toBe(0);
+    return { argv: spawnLog.calls.map((c) => [...c]), gaps: r.out.split('\n').filter((l) => l.startsWith('gap: draft-stale:')) };
+  };
+  const few = await audit(2);
+  const many = await audit(12);
+  for (const argv of [...few.argv, ...many.argv]) {
+    const named = argv.filter((a) => /^refs\/(heads|remotes\/origin)\/chore\/Q-/.test(a));
+    expect(verbOf(argv) === 'log' && named.length > 0, `a log on a template-named ref: ${argv.join(' ')}`).toBe(false);
+  }
+  const forEachRef = (all: string[][]): number => all.filter((a) => verbOf(a) === 'for-each-ref').length;
+  expect(forEachRef(many.argv)).toBe(forEachRef(few.argv));
+  expect(few.gaps).toHaveLength(2);
+  expect(many.gaps).toHaveLength(12);
+  for (const n of [1, 2]) {
+    const gap = few.gaps.find((g) => g.startsWith(`gap: draft-stale: Q-${n} `));
+    expect(gap, few.gaps.join('\n')).toContain(`Q-${n} created by q@x.io has waited on chore/Q-${n}-fix-login, not merged, for 100 days (stale_draft_days 90)`);
+  }
+}, 180_000);
+
+/** A clone whose default branch holds the typed template, with draft Q-1 queued and its branch also local. */
+async function queuedAndLocal(): Promise<Clone> {
+  const c = copy();
+  adopt(c, TYPED);
+  const r = await run(['new', 'ticket', 'Q-1', '--queue', '--lane', 'M', '--title', 'Fix login', '--no-dup-check'], c.root);
+  expect(r.code, r.err).toBe(0);
+  c.git('fetch', '-q', 'origin');
+  c.git('branch', 'chore/Q-1-fix-login', 'origin/chore/Q-1-fix-login');
+  return c;
+}
+
+/** The pull requests of `names` merge into origin's main; the branches stay on origin, as a host that keeps merged branches leaves them. */
+function mergeOnOrigin(c: Clone, ...names: string[]): void {
+  const mate = c.otherClone();
+  gitRun(mate, 'fetch', '-q', 'origin');
+  for (const n of names) gitRun(mate, 'merge', '-q', '--no-ff', '-m', 'merge ' + n, 'origin/' + n);
+  gitRun(mate, 'push', '-q', 'origin', 'main');
+}
+
+it('risk:data-loss accord worktree clean deletes a merged template-named draft branch as it deletes backlog/*, and keeps a claim branch of the same shape (D-18, D-20)', async () => {
+  const c = await queuedAndLocal();
+  c.git('switch', '-q', '-c', 'chore/Q-2-fix-login', 'main');
+  commitMsg(c.root, 'claim: Q-2', undefined, true);
+  c.git('push', '-q', 'origin', 'chore/Q-2-fix-login');
+  c.git('switch', '-q', 'main');
+  mergeOnOrigin(c, 'chore/Q-1-fix-login', 'chore/Q-2-fix-login');
+  const draft = sha(c, 'refs/heads/chore/Q-1-fix-login');
+  const claim = sha(c, 'refs/heads/chore/Q-2-fix-login');
+
+  const r = await run(['worktree', 'clean'], c.root, {});
+  expect(r.code, r.err).toBe(0);
+  expect(lines(r.out)).toContain(withAction(`deleted chore/Q-1-fix-login: merged into origin/main (was ${draft})`));
+  expect(r.out).not.toContain('Q-2');
+  expect(has(c.root, 'refs/heads/chore/Q-1-fix-login')).toBe(false);
+  expect(sha(c, 'refs/heads/chore/Q-2-fix-login')).toBe(claim);
+  expect(has(c.remote, 'refs/heads/chore/Q-1-fix-login')).toBe(true);
+}, 240_000);
+
+it('risk:data-loss accord worktree clean keeps an unmerged template-named draft branch and names why, as for backlog/* (D-18)', async () => {
+  const c = await queuedAndLocal();
+  const r = await run(['worktree', 'clean'], c.root, {});
+  expect(r.code, r.err).toBe(0);
+  expect(lines(r.out)).toContain(withAction('kept chore/Q-1-fix-login: it has commits origin/main lacks'));
+  expect(has(c.root, 'refs/heads/chore/Q-1-fix-login')).toBe(true);
+}, 240_000);
+
+it('risk:regression a claim of a ticket whose queued draft merged and whose branch stayed on origin is refused with the existing name and nothing is created (R47)', async () => {
+  const c = copy();
+  adopt(c, TYPED);
+  const queued = await run(['new', 'ticket', 'Q-1', '--queue', '--lane', 'M', '--title', 'Fix login', '--no-dup-check'], c.root);
+  expect(queued.code, queued.err).toBe(0);
+  mergeOnOrigin(c, 'chore/Q-1-fix-login');
+  c.git('fetch', '-q', 'origin');
+  c.git('merge', '-q', '--ff-only', 'origin/main');
+  const before = lines(c.git('worktree', 'list', '--porcelain'));
+  const r = await run(['worktree', 'open', 'Q-1', '--change', 'chore'], c.root);
+  expect(r.code, r.out + r.err).toBe(2);
+  expect(r.err).toContain('chore/Q-1-fix-login already exists - nothing was created');
+  expect(lines(c.git('worktree', 'list', '--porcelain'))).toEqual(before);
+  expect(has(c.root, 'refs/heads/chore/Q-1-fix-login')).toBe(false);
+}, 240_000);

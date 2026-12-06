@@ -2335,7 +2335,7 @@ export interface SideScan {
 }
 
 /** The refs a draft can sit on under a claim template, local and origin's; the built-in `t/{id}` is never one, so a repository with no `branch:` lists exactly what it did. */
-const sidePatterns = (side: SideScan | undefined): string[] =>
+export const sidePatterns = (side: SideScan | undefined): string[] =>
   (side?.templates ?? []).filter((t) => t !== DEFAULT_BRANCH_TEMPLATE && t.split('{id}').length === 2).flatMap((t) => ['refs/heads/' + branchGlob(t), 'refs/remotes/origin/' + branchGlob(t)]);
 
 /** Every id a branch `name` can carry under the claim templates of `side`. */

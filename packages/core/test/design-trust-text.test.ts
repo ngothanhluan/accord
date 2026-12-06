@@ -18,7 +18,8 @@ const paragraph = (name: string): string => {
 };
 /** The `## Unreleased` section of releases.md, or the section of the release that replaced it; empty when there is none. */
 const unreleased = (): string => {
-  const start = releases.indexOf('\n## Unreleased');
+  let start = releases.indexOf('\n## Unreleased');
+  if (start < 0) start = releases.indexOf('\n## 0.30.0 — ');
   if (start < 0) return '';
   const end = releases.indexOf('\n## ', start + 1);
   return releases.slice(start, end < 0 ? undefined : end);

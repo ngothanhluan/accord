@@ -2,9 +2,9 @@
 
 Each section lists what changes for tickets in flight and for repositories pinned to an older accord. A release pull request copies the `## Unreleased` section into its `release:` commit body and renames the section to the release version.
 
-## Unreleased
+## 0.30.0 — 2026-12-06
 
-This section carries the groups of Phase 12 that move rules from prose to tools. The first group moves no rule to a new cut-off, so a ticket in flight gets each of its changes at once; the finding kind mark of a later group has the cut-off 0.30.0, named below.
+Release 0.30.0 is a minor release. It carries Phase 12, which moves rules from prose to tools: a security-pattern hint of `accord round`, a trust record that binds the command text of a script, a kind on each Must and Should finding of a review, two new groups of `accord audit` and the lint rule `lint.conventions-enforced-by`. The first group moves no rule to a new cut-off, so a ticket in flight gets each of its changes at once; the finding kind mark of a later group has the cut-off 0.30.0, named below, and a ticket claimed at 0.30.0 or later is held to it. Every person runs `accord trust` once more for each script they use, because the older trust records are not read. A repository pinned to 0.29.1 runs `accord upgrade` to take the release.
 
 - `accord round` prints a `hint:` line, one per file, when the last round of a review recorded `Security: no pattern matched` and still holds a finding marked `risk: security`: the reviewer saw a risk the team's patterns missed. The review skill then asks the owner one question and adds a pattern to `accord/product/security.md` only on a yes.
 - The lane S skill states the grounds rule as the code applies it: it applies from round 2 for a ticket claimed at accord 0.4.1 or later, and before it from round 3 and for a Should only.

@@ -130,8 +130,10 @@ it('risk:regression the reviewer test policy keeps every item and adds a stale t
 
 it('risk:regression releases.md opens with an Unreleased section above 0.29.1 that names the hint of accord round, the lane S grounds round, the executor and reviewer test lines and verify\'s enforcement order, and says no rule moves to a new cut-off (12-ac-12, D-06, D-07, D-08, D-10)', () => {
   const releases = readFileSync(new URL('../../../docs/releases.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-  const start = releases.indexOf('\n## Unreleased\n');
-  expect(start, 'docs/releases.md has no ## Unreleased section').toBeGreaterThan(-1);
+  // the section is `## Unreleased` before the release and `## 0.30.0 — <date>` once the release pull request renamed it
+  let start = releases.indexOf('\n## Unreleased\n');
+  if (start < 0) start = releases.indexOf('\n## 0.30.0 — ');
+  expect(start, 'docs/releases.md has no ## Unreleased or ## 0.30.0 section').toBeGreaterThan(-1);
   const released = releases.indexOf('\n## 0.29.1 — ');
   expect(start, 'the Unreleased section is not above ## 0.29.1').toBeLessThan(released);
   expect(releases.indexOf('\n## '), 'a section opens before ## Unreleased').toBe(start);

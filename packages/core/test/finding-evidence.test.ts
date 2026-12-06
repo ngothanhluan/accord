@@ -139,6 +139,8 @@ it('risk:complex-branching the final review is left out of the evidence count', 
 // written deferred with its ledger line must keep the stop, as it does on every other path. No cut-off: the rule is already stated in the reviewer prompt and record.md.
 describe('a deferred risk finding on the review skip path', () => {
   const skipFacts = (n: number) => facts(none(n), { skip: 'on-default' });
+  // a ticket claimed at 0.30.0 or later is held to a kind on every Must and Should, so each finding here carries one
+  const kinded = (finding: string): string => `${finding} — kind: other`;
   // The review stop falls from round 3 (LEGACY_CAP firstStop), so the finding sits in round 3, after two rounds with no findings.
   const DEFERRED = '\n## Deferred\n- review 3.1: x — failing case: y\n';
   const record = (lane: 'M' | 'S', finding: string, o: { verdict?: boolean; claim?: string } = {}): RepoSnapshot => {
@@ -160,13 +162,13 @@ describe('a deferred risk finding on the review skip path', () => {
       for (const severity of ['Must', 'Should'] as const) {
         for (const mark of ['risk: security', 'risk: data-loss']) {
           const what = `${lane} ${severity} ${mark}`;
-          const risky = line(severity, 1, 'src/a.ts:1', 'deferred', mark);
+          const risky = kinded(line(severity, 1, 'src/a.ts:1', 'deferred', mark));
           expect(stops(record(lane, risky)).length, what).toBeGreaterThan(0);
           // no cut-off: whatever the claim pin, old or new
           for (const claim of ['0.5.1', '0.6.0', '0.7.0']) expect(stops(record(lane, risky, { claim })).length, `${what} claimed under ${claim}`).toBeGreaterThan(0);
         }
         // the same finding with no risk mark still passes
-        expect(stops(record(lane, line(severity, 1, 'src/a.ts:1', 'deferred'))), `${lane} ${severity} no mark`).toEqual([]);
+        expect(stops(record(lane, kinded(line(severity, 1, 'src/a.ts:1', 'deferred')))), `${lane} ${severity} no mark`).toEqual([]);
       }
     }
   });
@@ -175,9 +177,9 @@ describe('a deferred risk finding on the review skip path', () => {
     for (const lane of ['M', 'S'] as const) {
       for (const mark of ['risk: security', 'risk: data-loss']) {
         const open = (finding: string): RepoSnapshot => record(lane, finding, { verdict: false });
-        const risky = nextRound(open(line('Must', 1, 'src/a.ts:1', 'deferred', mark)), 'T-1', 'review');
+        const risky = nextRound(open(kinded(line('Must', 1, 'src/a.ts:1', 'deferred', mark))), 'T-1', 'review');
         expect(risky.kind, `${lane} ${mark}`).not.toBe('next');
-        const plain = nextRound(open(line('Must', 1, 'src/a.ts:1', 'deferred')), 'T-1', 'review');
+        const plain = nextRound(open(kinded(line('Must', 1, 'src/a.ts:1', 'deferred'))), 'T-1', 'review');
         expect(plain.kind, `${lane} no mark`).toBe('next');
       }
     }

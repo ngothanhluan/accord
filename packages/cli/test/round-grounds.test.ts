@@ -198,6 +198,8 @@ it('risk:complex-branching gate plan lets a deferred ungrounded round 3 finding 
 // BUG-LN-21 (Phase 5, TRUST-06): a ticket done on the default branch has its review scope checks skipped, and a deferred risk finding must still hold the stop there.
 // The review stop falls from round 3 (LEGACY_CAP firstStop), so the finding sits in round 3 after two rounds with no findings.
 const RISK_FINDING = 'Must 1 [patch]: the export drops a row — src/a.ts:1 — deferred';
+/** The kind mark every Must and Should of a ticket claimed at 0.30.0 or later carries, last on its line. */
+const KIND = ' — kind: other';
 
 /** A repository whose t/T-1 (claimed, a code commit, review.md round 3 with `finding` and a converged verdict, its ledger) is fast-forwarded into main, HEAD on main. */
 function doneOnMain(finding: string): string {
@@ -227,7 +229,7 @@ it('risk:security gate done refuses a deferred risk finding of a ticket done on 
     return found.filter((f) => (f.rule === 'gate.review-unconverged' || f.rule === 'gate.review-rounds') && f.level === 'error').map((f) => f.rule);
   };
   for (const mark of ['risk: security', 'risk: data-loss']) {
-    const repo = doneOnMain(`${RISK_FINDING} — ${mark}`);
+    const repo = doneOnMain(`${RISK_FINDING} — ${mark}${KIND}`);
     try {
       expect((await stops(repo)).length, mark).toBeGreaterThan(0);
     } finally {
@@ -235,7 +237,7 @@ it('risk:security gate done refuses a deferred risk finding of a ticket done on 
     }
   }
   // the twin with no risk mark passes the review rules on the same path
-  const plain = doneOnMain(RISK_FINDING);
+  const plain = doneOnMain(RISK_FINDING + KIND);
   try {
     expect(await stops(plain)).toEqual([]);
   } finally {

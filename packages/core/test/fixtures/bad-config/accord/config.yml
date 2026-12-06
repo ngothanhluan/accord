@@ -1,4 +1,4 @@
-accord: "0.29.1"
+accord: "0.30.0"
 profile: staging
 tracker:
   adapter: github-issues

@@ -130,10 +130,22 @@ it('risk:regression a linked closing reference after the last slice base move pr
   expect(lastLine(r.out)).toBe('pr-wait: merged #12');
 }, 120_000);
 
+it('risk:regression a line GitHub links a few seconds after the base move is read as linked and no body is sent (D-11)', async () => {
+  const repo = sandbox(TWO_SLICES);
+  fakeClock();
+  const { edits, asked } = stack({ closing: [UNLINKED, UNLINKED, LINKED] });
+  const r = await run(['pr', 'wait', 'T-1'], repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out).toContain('pr-wait: #12 closes o/r#7 on merge\n');
+  expect(r.out).not.toContain('sent again');
+  expect(asked()).toEqual([12, 12, 12]);
+  expect(edits.map((a) => a.join(' '))).toEqual(['pr edit 12 --base main']);
+}, 120_000);
+
 it('risk:data-loss an unlinked line is sent again once without it and once with it, the body otherwise as read, and then reads linked (D-11, R25)', async () => {
   const repo = sandbox(TWO_SLICES);
   fakeClock();
-  const { edits, sent } = stack({ closing: [UNLINKED, LINKED] });
+  const { edits, sent } = stack({ closing: [...Array<string>(5).fill(UNLINKED), LINKED] });
   const r = await run(['pr', 'wait', 'T-1'], repo);
   expect(r.code, r.out + r.err).toBe(0);
   expect(r.out).toContain('pr-wait: #12 closes o/r#7 on merge (after its body was sent again)\n');
@@ -154,9 +166,10 @@ it('risk:data-loss an unlinked line is sent again once without it and once with 
 it('risk:regression a line GitHub never links ends with the does-not-close line and no issue is closed by accord (D-11, R26)', async () => {
   const repo = sandbox(TWO_SLICES);
   fakeClock();
-  const { edits, sent } = stack({ closing: [UNLINKED] });
+  const { edits, sent, asked } = stack({ closing: [UNLINKED] });
   const r = await run(['pr', 'wait', 'T-1'], repo);
   expect(r.code, r.out + r.err).toBe(0);
+  expect(asked()).toHaveLength(10); // five looks before the resend, five after
   expect(r.out).toContain('pr-wait: #12 does not close o/r#7; close it by hand after the merge\n');
   expect(edits).toHaveLength(3);
   expect(sent).toHaveLength(2);

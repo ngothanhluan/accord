@@ -204,6 +204,10 @@ function judgeView(ctx: CommandContext, view: Seen, self: string, told: Map<stri
   return verdict;
 }
 
+/** How often, and how far apart, GitHub is asked whether a pull request closes its issue before the answer is taken to be no. */
+const CLOSING_LOOKS = 5;
+const CLOSING_EVERY_MS = 2_000;
+
 /** The body without every line that is exactly `line`, and without the one blank line before each. */
 function withoutLine(body: string, line: string): string {
   const out: string[] = [];
@@ -228,9 +232,17 @@ function closingCheck(ctx: CommandContext, pr: number, ghRepo: string | undefine
   if (repo === undefined || number === undefined) return;
   const issue = `${repo}#${number}`;
   const suffix = `/${repo}/issues/${number}`.toLowerCase();
-  const linked = (): boolean => {
+  const asked = (): boolean => {
     const view = JSON.parse(gh(ctx, ['pr', 'view', String(pr), '--json', 'closingIssuesReferences'], ghRepo)) as { closingIssuesReferences?: { url?: unknown }[] };
     return (view.closingIssuesReferences ?? []).some((r) => typeof r.url === 'string' && r.url.toLowerCase().endsWith(suffix));
+  };
+  // GitHub links the line a few seconds after the base moves (seen with real pull requests: not at the first look, linked within three seconds), so a few looks come before the line is taken for unlinked
+  const linked = (): boolean => {
+    for (let look = 0; look < CLOSING_LOOKS; look += 1) {
+      if (look > 0) sleepSync(CLOSING_EVERY_MS);
+      if (asked()) return true;
+    }
+    return false;
   };
   const closes = (again: boolean): string => `pr-wait: #${pr} closes ${issue} on merge${again ? ' (after its body was sent again)' : ''}\n`;
   const never = `pr-wait: #${pr} does not close ${issue}; close it by hand after the merge\n`;

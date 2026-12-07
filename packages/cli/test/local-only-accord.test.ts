@@ -22,7 +22,7 @@ function sandbox(files: Record<string, string> = {}): string {
 
 const ledgerOf = (repo: string): string => join(repo, 'accord', 'tickets', 'T-1', 'ledger.md');
 
-it('risk:regression accord task-done refuses a git-ignored accord/ with exit 2, names the rule and leaves the ledger alone (D-14)', async () => {
+it('risk:regression accord task-done refuses a git-ignored accord/ with exit 2, names the rule and leaves the ledger alone', async () => {
   const repo = sandbox({ '.gitignore': 'accord/\n' });
   const r = await run(['task-done', 'T-1', '1'], repo);
   expect(r.code, r.out + r.err).toBe(2);
@@ -32,14 +32,14 @@ it('risk:regression accord task-done refuses a git-ignored accord/ with exit 2, 
   expect(existsSync(ledgerOf(repo))).toBe(false);
 });
 
-it('risk:regression accord task-done with no ignore rule prints no refusal (D-14)', async () => {
+it('risk:regression accord task-done with no ignore rule prints no refusal', async () => {
   const repo = sandbox();
   const r = await run(['task-done', 'T-1', '1'], repo);
   expect(r.err).not.toContain('is ignored by git');
   expect(r.out).not.toContain('is ignored by git');
 });
 
-it('risk:regression accord task-done refuses when the records were never committed and the whole accord/ is ignored (D-14)', async () => {
+it('risk:regression accord task-done refuses when the records were never committed and the whole accord/ is ignored', async () => {
   const repo = makeLaneRepo({ '.gitignore': 'accord/\n' });
   dirs.push(repo);
   commitAll(repo);
@@ -50,7 +50,7 @@ it('risk:regression accord task-done refuses when the records were never committ
   expect(existsSync(ledgerOf(repo))).toBe(false);
 });
 
-it('risk:regression accord gate plan refuses a repository whose .git/info/exclude hides accord/, naming that file (D-14)', async () => {
+it('risk:regression accord gate plan refuses a repository whose .git/info/exclude hides accord/, naming that file', async () => {
   const repo = sandbox();
   writeFiles(repo, { '.git/info/exclude': '/accord\n' });
   const r = await run(['gate', 'plan', 'T-1'], repo);
@@ -60,14 +60,14 @@ it('risk:regression accord gate plan refuses a repository whose .git/info/exclud
   expect(r.err).toContain('accord gate plan');
 });
 
-it('risk:regression accord gate plan refuses a .gitignore rule on accord/ and names it (D-14)', async () => {
+it('risk:regression accord gate plan refuses a .gitignore rule on accord/ and names it', async () => {
   const repo = sandbox({ '.gitignore': 'accord/\n' });
   const r = await run(['gate', 'plan', 'T-1'], repo);
   expect(r.code, r.out + r.err).toBe(2);
   expect(r.err).toContain('.gitignore:1: accord/');
 });
 
-it('risk:regression a negation that re-includes plan.md lets gate plan run while task-done still refuses on the ledger (R9)', async () => {
+it('risk:regression a negation that re-includes plan.md lets gate plan run while task-done still refuses on the ledger', async () => {
   const repo = sandbox({ '.gitignore': 'accord/tickets/T-1/*\n!accord/tickets/T-1/plan.md\n' });
   const plan = await run(['gate', 'plan', 'T-1'], repo);
   expect(plan.err + plan.out).not.toContain('is ignored by git');
@@ -77,7 +77,7 @@ it('risk:regression a negation that re-includes plan.md lets gate plan run while
   expect(done.err).toContain('accord task-done');
 });
 
-it('risk:regression a rule on another folder refuses neither command (D-14)', async () => {
+it('risk:regression a rule on another folder refuses neither command', async () => {
   const repo = sandbox({ '.gitignore': 'dist/\n' });
   for (const argv of [['gate', 'plan', 'T-1'], ['task-done', 'T-1', '1']]) {
     const r = await run(argv, repo);
@@ -85,7 +85,7 @@ it('risk:regression a rule on another folder refuses neither command (D-14)', as
   }
 });
 
-it('risk:regression gate ready and gate done never print the refusal, ignored or not: only the two recording commands refuse (D-14, R8)', async () => {
+it('risk:regression gate ready and gate done never print the refusal, ignored or not: only the two recording commands refuse', async () => {
   const hidden = sandbox({ '.gitignore': 'accord/\n' });
   const open = sandbox();
   for (const repo of [hidden, open]) {

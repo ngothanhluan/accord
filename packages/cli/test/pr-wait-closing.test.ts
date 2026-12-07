@@ -1,5 +1,5 @@
 // After `accord pr wait` moves the last slice's pull request onto the default branch, it asks GitHub whether that pull request will close the ticket's issue, sends the body once more when GitHub has not
-// linked the line, and says plainly when the issue will stay open (D-11, R24 to R26). `gh` is intercepted as in pr-wait.test.ts (a recorded argv array, never a spawn); `git` stays real in tmp sandboxes.
+// linked the line, and says plainly when the issue will stay open. `gh` is intercepted as in pr-wait.test.ts (a recorded argv array, never a spawn); `git` stays real in tmp sandboxes.
 import { existsSync, readFileSync } from 'node:fs';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { CONFIG, laneTicket, PLAN } from '../../../test/helpers/lane.js';
@@ -117,7 +117,7 @@ function stack(opts: { closing: (string | Error)[]; body?: string | Error; prs?:
   return { edits, sent, asked: () => asked };
 }
 
-it('risk:regression a linked closing reference after the last slice base move prints the closes line and sends no body (D-11)', async () => {
+it('risk:regression a linked closing reference after the last slice base move prints the closes line and sends no body', async () => {
   const repo = sandbox(TWO_SLICES);
   fakeClock();
   const { edits } = stack({ closing: [LINKED] });
@@ -130,7 +130,7 @@ it('risk:regression a linked closing reference after the last slice base move pr
   expect(lastLine(r.out)).toBe('pr-wait: merged #12');
 }, 120_000);
 
-it('risk:regression a line GitHub links a few seconds after the base move is read as linked and no body is sent (D-11)', async () => {
+it('risk:regression a line GitHub links a few seconds after the base move is read as linked and no body is sent', async () => {
   const repo = sandbox(TWO_SLICES);
   fakeClock();
   const { edits, asked } = stack({ closing: [UNLINKED, UNLINKED, LINKED] });
@@ -142,7 +142,7 @@ it('risk:regression a line GitHub links a few seconds after the base move is rea
   expect(edits.map((a) => a.join(' '))).toEqual(['pr edit 12 --base main']);
 }, 120_000);
 
-it('risk:data-loss an unlinked line is sent again once without it and once with it, the body otherwise as read, and then reads linked (D-11, R25)', async () => {
+it('risk:data-loss an unlinked line is sent again once without it and once with it, the body otherwise as read, and then reads linked', async () => {
   const repo = sandbox(TWO_SLICES);
   fakeClock();
   const { edits, sent } = stack({ closing: [...Array<string>(5).fill(UNLINKED), LINKED] });
@@ -163,7 +163,7 @@ it('risk:data-loss an unlinked line is sent again once without it and once with 
   expect(lastLine(r.out)).toBe('pr-wait: merged #12');
 }, 120_000);
 
-it('risk:regression a line GitHub never links ends with the does-not-close line and no issue is closed by accord (D-11, R26)', async () => {
+it('risk:regression a line GitHub never links ends with the does-not-close line and no issue is closed by accord', async () => {
   const repo = sandbox(TWO_SLICES);
   fakeClock();
   const { edits, sent, asked } = stack({ closing: [UNLINKED] });
@@ -178,7 +178,7 @@ it('risk:regression a line GitHub never links ends with the does-not-close line 
   expect(lastLine(r.out)).toBe('pr-wait: merged #12');
 }, 120_000);
 
-it('risk:data-loss a body that no longer holds the exact line is not touched, and the does-not-close line is printed (R25)', async () => {
+it('risk:data-loss a body that no longer holds the exact line is not touched, and the does-not-close line is printed', async () => {
   const repo = sandbox(TWO_SLICES);
   fakeClock();
   const { edits, sent } = stack({ closing: [UNLINKED], body: 'The owner rewrote this body and dropped the closing line.\n' });
@@ -189,7 +189,7 @@ it('risk:data-loss a body that no longer holds the exact line is not touched, an
   expect(edits.map((a) => a.join(' '))).toEqual(['pr edit 12 --base main']);
 }, 120_000);
 
-it('risk:regression a failing closing-reference call prints one could-not-check line and the wait ends on its usual verdict (D-11)', async () => {
+it('risk:regression a failing closing-reference call prints one could-not-check line and the wait ends on its usual verdict', async () => {
   const repo = sandbox(TWO_SLICES);
   fakeClock();
   const { edits } = stack({ closing: [new Error('gh: HTTP 502 from the server\nsecond line')] });
@@ -201,7 +201,7 @@ it('risk:regression a failing closing-reference call prints one could-not-check 
   expect(lastLine(r.out)).toBe('pr-wait: merged #12');
 }, 120_000);
 
-it('risk:data-loss when the second send fails the body is put back once more, and a body that cannot be put back is said to be missing its line (R25)', async () => {
+it('risk:data-loss when the second send fails the body is put back once more, and a body that cannot be put back is said to be missing its line', async () => {
   const repo = sandbox(TWO_SLICES);
   fakeClock();
   const { sent } = stack({ closing: [UNLINKED] });
@@ -281,7 +281,7 @@ it('risk:data-loss a body that was edited between the first read and the first s
   expect(edits.map((a) => a.join(' '))).toEqual(['pr edit 12 --base main']);
 }, 120_000);
 
-it('risk:regression a failing body read prints one could-not-check line and sends nothing (D-11)', async () => {
+it('risk:regression a failing body read prints one could-not-check line and sends nothing', async () => {
   const repo = sandbox(TWO_SLICES);
   fakeClock();
   const { edits } = stack({ closing: [UNLINKED], body: new Error('gh: not found') });
@@ -292,7 +292,7 @@ it('risk:regression a failing body read prints one could-not-check line and send
   expect(lastLine(r.out)).toBe('pr-wait: merged #12');
 }, 120_000);
 
-it('risk:regression with the adapter none no closing call is made at all (D-11, R24)', async () => {
+it('risk:regression with the adapter none no closing call is made at all', async () => {
   const repo = sandbox(TWO_SLICES, CONFIG, []);
   fakeClock();
   const { edits, asked } = stack({ closing: [LINKED] });
@@ -303,7 +303,7 @@ it('risk:regression with the adapter none no closing call is made at all (D-11, 
   expect(edits.map((a) => a.join(' '))).toEqual(['pr edit 12 --base main']);
 }, 120_000);
 
-it('risk:regression a ticket without an issue line of its own is not asked about a closing reference (D-11)', async () => {
+it('risk:regression a ticket without an issue line of its own is not asked about a closing reference', async () => {
   const repo = sandbox(TWO_SLICES, GITHUB_CONFIG, []);
   fakeClock();
   const { asked } = stack({ closing: [LINKED] });
@@ -312,7 +312,7 @@ it('risk:regression a ticket without an issue line of its own is not asked about
   expect(asked()).toEqual([]);
 }, 120_000);
 
-it('risk:regression the base move of a slice that is not the last asks nothing about closing (R24)', async () => {
+it('risk:regression the base move of a slice that is not the last asks nothing about closing', async () => {
   const repo = sandbox(THREE_SLICES);
   fakeClock();
   const { edits, asked } = stack({

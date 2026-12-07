@@ -13,7 +13,7 @@ const BOM = String.fromCharCode(0xfeff);
 describe('generated CHANGELOG.md of the npm package', () => {
   // The same shape as the README copy: run the real generator into a throwaway file and compare bytes,
   // so the test holds no second copy of the rules the generator applies.
-  it('risk:regression matches what the generator produces from the repository root file (drift) (D-06)', () => {
+  it('risk:regression matches what the generator produces from the repository root file (drift)', () => {
     const out = join(tmpdir(), `accord-changelog-${process.pid}.md`);
     try {
       execFileSync(process.execPath, [script, out]);
@@ -25,17 +25,17 @@ describe('generated CHANGELOG.md of the npm package', () => {
     }
   });
 
-  it('risk:regression the package files list holds CHANGELOG.md (D-06)', () => {
+  it('risk:regression the package files list holds CHANGELOG.md', () => {
     const { files } = JSON.parse(readFileSync(manifest, 'utf8')) as { files: string[] };
     expect(files, 'packages/cli/package.json does not publish CHANGELOG.md').toContain('CHANGELOG.md');
   });
 
-  it('risk:regression names its generator on the first line (D-06)', () => {
+  it('risk:regression names its generator on the first line', () => {
     const first = readFileSync(generated, 'utf8').split('\n')[0];
     expect(first, 'packages/cli/CHANGELOG.md lost its banner: run npm run gen').toContain('gen-changelog.mjs');
   });
 
-  it('risk:regression is LF with no BOM on disk (D-06)', () => {
+  it('risk:regression is LF with no BOM on disk', () => {
     const raw = readFileSync(generated, 'utf8');
     expect(raw, 'packages/cli/CHANGELOG.md has CR').not.toContain('\r');
     expect(raw.startsWith(BOM), 'packages/cli/CHANGELOG.md has BOM').toBe(false);
@@ -43,7 +43,7 @@ describe('generated CHANGELOG.md of the npm package', () => {
 
   // The registry page and a dependency bot show this file from their own origin, so a link that only
   // resolves inside the repository would send a reader to a 404.
-  it('risk:regression leaves no repository-relative link (D-06)', () => {
+  it('risk:regression leaves no repository-relative link', () => {
     const links = [...readFileSync(generated, 'utf8').matchAll(/\]\(([^)]+)\)/g)].map(([, href]) => href);
     expect(links.length, 'packages/cli/CHANGELOG.md has no links at all, which is not what this checks').toBeGreaterThan(0);
     for (const href of links) {

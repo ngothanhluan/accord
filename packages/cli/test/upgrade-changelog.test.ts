@@ -1,4 +1,4 @@
-// Phase 13 G2 (D-07, D-13): `accord upgrade`, run as the new version, prints the notes of its own package between the pin and itself, Changes to watch first.
+// `accord upgrade`, run as the new version, prints the notes of its own package between the pin and itself, Changes to watch first.
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
@@ -98,7 +98,7 @@ function pinnedClone(): Clone {
 
 const lines = (out: string): string[] => out.split('\n');
 
-it('risk:regression accord upgrade prints the changes line after title and the Changes to watch of the newer release before its New line (D-07)', async () => {
+it('risk:regression accord upgrade prints the changes line after title and the Changes to watch of the newer release before its New line', async () => {
   const c = pinnedClone();
   state.text = CHANGELOG;
   const r = await run(['upgrade'], c.root);
@@ -119,7 +119,7 @@ it('risk:regression accord upgrade prints the changes line after title and the C
 
 const bodyOf = (out: string): string | undefined => lines(out).find((l) => l.startsWith('body-file: '))?.slice('body-file: '.length);
 
-it('risk:regression accord upgrade prints body-file right after title and the file holds the fixed line, the Changes to watch and the Release links (D-13)', async () => {
+it('risk:regression accord upgrade prints body-file right after title and the file holds the fixed line, the Changes to watch and the Release links', async () => {
   const c = pinnedClone();
   state.text = CHANGELOG;
   const r = await run(['upgrade'], c.root);
@@ -138,7 +138,7 @@ it('risk:regression accord upgrade prints body-file right after title and the fi
   expect(r.out).not.toContain('UNRELEASED');
 });
 
-it('risk:regression a package with no CHANGELOG.md prints one changes line, writes no body file and the upgrade goes on (D-07)', async () => {
+it('risk:regression a package with no CHANGELOG.md prints one changes line, writes no body file and the upgrade goes on', async () => {
   const c = pinnedClone();
   state.text = undefined;
   const r = await run(['upgrade'], c.root);
@@ -149,7 +149,7 @@ it('risk:regression a package with no CHANGELOG.md prints one changes line, writ
   expect(gitRun(c.remote, 'rev-parse', `upgrade/${NEW}`).trim()).toMatch(/^[0-9a-f]{40}$/);
 });
 
-it('risk:security a control character in an entry is a space in the terminal and in the body file (D-07)', async () => {
+it('risk:security a control character in an entry is a space in the terminal and in the body file', async () => {
   const c = pinnedClone();
   state.text = CHANGELOG.replace('WATCH-LINE of 0.31.0.', 'WATCH-LINE\u001b[2J\rof\u009b0.31.0.').replace('NEW-LINE of 0.31.0.', 'NEW-LINE\u0007bell');
   const r = await run(['upgrade'], c.root);
@@ -164,7 +164,7 @@ it('risk:security a control character in an entry is a space in the terminal and
   expect(r.out).toContain('NEW-LINE bell');
 });
 
-it('risk:resource a changelog of 300 long entries gives a body of at most 60,000 code units that ends with the link to the full file (D-13)', async () => {
+it('risk:resource a changelog of 300 long entries gives a body of at most 60,000 code units that ends with the link to the full file', async () => {
   const c = pinnedClone();
   const many = Array.from({ length: 300 }, (_, i) => `## 0.${400 - i}.0 — 2026-01-01\n\n### New\n\n- n\n\n### Changes to watch\n\n- W${i} ${'x'.repeat(1000)}\n\n### Fixes\n\n- f\n`).join('\n');
   state.text = '# Changelog\n\n' + many;
@@ -176,7 +176,7 @@ it('risk:resource a changelog of 300 long entries gives a body of at most 60,000
   expect(body.trimEnd().split('\n').at(-1)).toBe('Older releases: https://github.com/ngothanhluan/accord/blob/main/CHANGELOG.md');
 });
 
-it('risk:regression a body file that cannot be written prints one warning, no body-file line, and the upgrade still exits 0 (D-07)', async () => {
+it('risk:regression a body file that cannot be written prints one warning, no body-file line, and the upgrade still exits 0', async () => {
   const c = pinnedClone();
   state.text = CHANGELOG;
   mkdirSync(resolve(c.root, c.git('rev-parse', '--git-path', `accord-upgrade-${NEW}.md`).trim()));
@@ -188,7 +188,7 @@ it('risk:regression a body file that cannot be written prints one warning, no bo
   expect(r.err).toMatch(/^[\x20-\x7e\n]*$/);
 });
 
-it('risk:regression a pin equal to the running version still refuses and prints no notes (D-07)', async () => {
+it('risk:regression a pin equal to the running version still refuses and prints no notes', async () => {
   const c = pinnedClone();
   state.text = CHANGELOG;
   state.version = PIN;

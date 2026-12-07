@@ -1,4 +1,4 @@
-// The design record's Releasing paragraph names every step of a release, in order (D-08, D-06): the release pull request,
+// The design record's Releasing paragraph names every step of a release, in order: the release pull request,
 // the annotated tag, the GitHub Release and the pin pull request. The helpers follow design-trust-text.test.ts (copied, not imported).
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
@@ -13,7 +13,7 @@ const paragraph = (name: string): string => {
   return design.slice(start, end < 0 ? undefined : end);
 };
 
-it('risk:regression the Releasing paragraph names every release step, in order of first mention (D-08, D-06)', () => {
+it('risk:regression the Releasing paragraph names every release step, in order of first mention', () => {
   const releasing = flat(paragraph('Releasing'));
   expect(releasing, 'docs/design.md has no **Releasing.** paragraph').not.toBe('');
   const steps = [
@@ -42,6 +42,6 @@ it('risk:regression the documented tag command keeps every line of the notes, an
   expect(releasing.indexOf('Merge it only when the tag push follows at once')).toBeLessThan(releasing.indexOf('git tag -a'));
 });
 
-it('risk:regression the design record holds exactly one Releasing paragraph (R19)', () => {
+it('risk:regression the design record holds exactly one Releasing paragraph', () => {
   expect(design.split('\n').filter((line) => line.startsWith('**Releasing.**'))).toHaveLength(1);
 });

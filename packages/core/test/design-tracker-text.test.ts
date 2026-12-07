@@ -1,5 +1,5 @@
-// The design record's tracker section says that accord writes nothing to a tracker, how the key reaches the tracker's own GitHub integration, which side wins when the two disagree (D-01, D-05), and what a
-// probe with real pull requests showed about closing an issue from a stacked pull request (D-11). The helpers follow design-trust-text.test.ts (copied, not imported).
+// The design record's tracker section says that accord writes nothing to a tracker, how the key reaches the tracker's own GitHub integration, which side wins when the two disagree, and what a
+// probe with real pull requests showed about closing an issue from a stacked pull request. The helpers follow design-trust-text.test.ts (copied, not imported).
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 
@@ -22,7 +22,7 @@ const section6 = (): string => {
   return start < 0 ? '' : design.slice(start, end < 0 ? undefined : end);
 };
 
-it('risk:regression section 6 says accord writes nothing to a tracker and that the ticket is the source of truth for the work (D-01, D-05)', () => {
+it('risk:regression section 6 says accord writes nothing to a tracker and that the ticket is the source of truth for the work', () => {
   const six = flat(section6());
   expect(six, 'docs/design.md has no section 6 "Tracker and git"').not.toBe('');
   expect(lacks(six, ['writes nothing to a tracker', 'no token with a write scope']), 'section 6').toEqual([]);
@@ -48,7 +48,7 @@ it('risk:regression section 6 says accord writes nothing to a tracker and that t
   expect(six).not.toContain('remains the source of truth for status');
 });
 
-it('risk:regression the closing paragraph names Fixes, Refs, the check and what the probe of 2026-12-06 showed for each step (D-11, D-15)', () => {
+it('risk:regression the closing paragraph names Fixes, Refs, the check and what the probe of 2026-12-06 showed for each step', () => {
   const closing = flat(paragraph('Closing an issue from a pull request'));
   expect(closing, 'docs/design.md has no **Closing an issue from a pull request.** paragraph').not.toBe('');
   expect(
@@ -69,7 +69,7 @@ it('risk:regression the closing paragraph names Fixes, Refs, the check and what 
   ).toEqual([]);
 });
 
-it('risk:regression both new paragraphs stand in section 6, in order, before any script adapter subheading (D-01, D-11)', () => {
+it('risk:regression both new paragraphs stand in section 6, in order, before any script adapter subheading', () => {
   const at = (needle: string): number => design.indexOf(needle);
   const state = at('**Tracker state.**');
   const closing = at('**Closing an issue from a pull request.**');

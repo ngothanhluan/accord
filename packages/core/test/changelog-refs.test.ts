@@ -13,8 +13,8 @@ const design = read('../../../docs/design.md');
 const changelog = read('../../../CHANGELOG.md');
 const NUL = String.fromCharCode(0);
 
-describe('the script adapter contract has a stable home (D-06)', () => {
-  it('risk:regression README.md links the contract at the design subheading, which holds the 0.5.0 text word for word (D-06)', () => {
+describe('the script adapter contract has a stable home', () => {
+  it('risk:regression README.md links the contract at the design subheading, which holds the 0.5.0 text word for word', () => {
     expect(readme, 'README.md does not link docs/design.md#script-adapter-contract').toContain(
       '](docs/design.md#script-adapter-contract)',
     );
@@ -35,8 +35,8 @@ describe('the script adapter contract has a stable home (D-06)', () => {
   });
 });
 
-describe('no reader is sent to the old notes path (D-06)', () => {
-  it('risk:regression no tracked file outside finished tickets and the changelog names the old path (D-06)', () => {
+describe('no reader is sent to the old notes path', () => {
+  it('risk:regression no tracked file outside finished tickets and the changelog names the old path', () => {
     // Built from two parts, so this file never matches itself by accident.
     const old = ['docs/', 'releases.md'].join('');
     const skip = (path: string): boolean =>
@@ -67,7 +67,7 @@ describe('no reader is sent to the old notes path (D-06)', () => {
 
   // Each comment line of pin.ts that now names CHANGELOG.md was edited, so it states its reason in words:
   // no private planning id of the shapes the comment ratchet counts, and none of the two other shapes.
-  it('risk:regression the edited comment lines of pin.ts hold no private planning id (D-06)', () => {
+  it('risk:regression the edited comment lines of pin.ts hold no private planning id', () => {
     const PRIVATE = /\b(?:D-\d+|Phase \d+(?:\.\d+)*)\b/;
     const edited = read('../src/round/pin.ts')
       .split('\n')
@@ -76,7 +76,7 @@ describe('no reader is sent to the old notes path (D-06)', () => {
     for (const line of edited) {
       expect(line, 'a private planning id stayed on an edited comment line').not.toMatch(PRIVATE);
       expect(line, 'an acceptance id stayed on an edited comment line').not.toContain('10-ac-');
-      expect(line, 'a plan id stayed on an edited comment line').not.toContain('plan 10-05');
+      expect(line, 'a plan id stayed on an edited comment line').not.toMatch(/\bplan \d+-\d+\b/);
     }
   });
 });

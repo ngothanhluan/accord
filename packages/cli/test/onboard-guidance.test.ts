@@ -28,7 +28,7 @@ async function actions(repo: string, ...flags: string[]): Promise<string> {
   return res.out.split('\n').filter((l) => l !== '').pop() as string;
 }
 
-it('risk:regression an untrusted pr.command puts the trust step on the actions line and the line is as before once it is allowed (D-04, R28)', async () => {
+it('risk:regression an untrusted pr.command puts the trust step on the actions line and the line is as before once it is allowed', async () => {
   const plain = await actions(sandbox());
   expect(plain.startsWith('-> ')).toBe(true);
   expect(plain).not.toContain('[set up:');
@@ -38,7 +38,7 @@ it('risk:regression an untrusted pr.command puts the trust step on the actions l
   expect(await actions(repo)).toBe(plain);
 });
 
-it('risk:regression a sandbox that declares no script prints the actions line unchanged (D-04)', async () => {
+it('risk:regression a sandbox that declares no script prints the actions line unchanged', async () => {
   const line = await actions(sandbox());
   expect(line).not.toContain('team settings');
   expect(line).not.toContain('[set up:');
@@ -47,7 +47,7 @@ it('risk:regression a sandbox that declares no script prints the actions line un
 const LINEAR: [string, string] = ['  adapter: none', '  adapter: linear'];
 const OFFER = '  [set up: the Linear MCP server]' + TEAM;
 
-it('risk:regression a tracker with no MCP server in the session is named, and a session that has it or did not say is not (D-04, R27)', async () => {
+it('risk:regression a tracker with no MCP server in the session is named, and a session that has it or did not say is not', async () => {
   const repo = sandbox('', LINEAR);
   const plain = await actions(sandbox());
   expect(await actions(repo, '--mcp-servers', 'github')).toBe(plain + OFFER);
@@ -59,7 +59,7 @@ it('risk:regression a tracker with no MCP server in the session is named, and a 
   expect(await actions(none, '--mcp-servers', 'none')).toBe(plain);
 });
 
-it('risk:regression a git email missing from people puts the people entry on the line, whatever the case of the letters (D-04)', async () => {
+it('risk:regression a git email missing from people puts the people entry on the line, whatever the case of the letters', async () => {
   const plain = await actions(sandbox());
   const absent = sandbox('people:\n  other@example.com: AB\n');
   expect(await actions(absent)).toBe(plain + '  [set up: your people entry, asked at your first ticket]' + TEAM);
@@ -67,7 +67,7 @@ it('risk:regression a git email missing from people puts the people entry on the
   expect(await actions(listed)).toBe(plain);
 });
 
-it('risk:security a hostile --mcp-servers value exits 2 naming the flag and its form, and no name is printed (D-04, T-13-34)', async () => {
+it('risk:security a hostile --mcp-servers value exits 2 naming the flag and its form, and no name is printed', async () => {
   const repo = sandbox('', LINEAR);
   for (const bad of ['a,b;rm -rf', 'x\ny', '', 'a,,b', 'x'.repeat(65)]) {
     const res = await run(['dashboard', '--no-fetch', '--mcp-servers', bad], repo);
@@ -79,7 +79,7 @@ it('risk:security a hostile --mcp-servers value exits 2 naming the flag and its 
   }
 });
 
-it('risk:regression the JSON and the quiet session-start hook say nothing of setup, and nothing is stored (D-04, R29)', async () => {
+it('risk:regression the JSON and the quiet session-start hook say nothing of setup, and nothing is stored', async () => {
   const repo = sandbox('pr:\n  command: node pr.mjs\npeople:\n  other@example.com: AB\nhook_mode: quiet\n', LINEAR);
   const json = await run(['dashboard', '--no-fetch', '--json', '--mcp-servers', 'github'], repo);
   expect(json.code, json.err).toBe(0);

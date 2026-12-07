@@ -1410,7 +1410,7 @@ it('risk:regression the stage skills run accord worktree push after each stage c
       if (p < 0 || p < c) bad.push(`${dir} ${stage}: ${PUSH} not after the commit`);
       if (go && (p < 0 || step.indexOf(GO) < p)) bad.push(`${dir} ${stage}: go-on clause not after the push`);
     }
-    // ST-LN-91 plan 03-04: the intent yes step is gone; the discuss stage pushes after its one commit, at step 8.
+    // The intent yes step is gone; the discuss stage pushes after its one commit, at step 8.
     const discuss = flat(stagePath('intent', 'discuss', dir));
     const dc = discuss.indexOf('Commit the ticket, discuss.md and any research record of this stage in one commit');
     const dp = discuss.indexOf(PUSH, dc);

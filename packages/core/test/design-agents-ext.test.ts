@@ -1,4 +1,4 @@
-// Phase 11 G1 (D-01, D-02, D-03, D-17; 11-ac-4): the design record states what a team may add to an agent by role, what accord refuses, and the write risk
+// The design record states what a team may add to an agent by role, what accord refuses, and the write risk
 // it accepts on read-only roles; the release notes name the key, the rule and the refusals. The helpers follow design-hooks-parity.test.ts (copied, not imported).
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
@@ -61,7 +61,7 @@ it('risk:regression the Agents paragraph declares the agents: block as one Phase
   expect(sentence).toContain('`claude` runtime only');
 });
 
-it('risk:regression CHANGELOG.md opens with the 0.23.0 section naming agents:, lint.agents-config, the stdio refusal, the inline fields and the pin before 0.23.0 (11-ac-4, D-17)', () => {
+it('risk:regression CHANGELOG.md opens with the 0.23.0 section naming agents:, lint.agents-config, the stdio refusal, the inline fields and the pin before 0.23.0', () => {
   // the first released section: a later `## Unreleased` section or a later patch or minor section (`## 0.23.1 — …`, the review fixes, or `## 0.24.0 — …`) above it is not this release's
   const released = releases.replace(/^## Unreleased\n[\s\S]*?(?=^## )/m, '').replace(/^## 0\.(?:(?:2[4-9]|[3-9]\d)\.\d+|23\.[1-9]\d*) —[^\n]*\n[\s\S]*?(?=^## 0\.23\.0 — )/m, '');
   expect(/^## 0\.23\.0 — \d{4}-\d{2}-\d{2}\n/.test(released.slice(released.search(/^## /m))), 'the first released section of CHANGELOG.md is not ## 0.23.0').toBe(true);
@@ -69,8 +69,8 @@ it('risk:regression CHANGELOG.md opens with the 0.23.0 section naming agents:, l
   expect(lacks(section, ['`agents:`', '`lint.agents-config`', 'stdio', '`type` and `url`', '`env`', '`headers`', 'pinned before 0.23.0', '`accord upgrade`'])).toEqual([]);
 });
 
-// Every lint rule G1 registered is named in the release notes: a rule a team can meet in `accord lint` without a line saying what it is would be a surprise at upgrade.
-it('risk:regression every rule id G1 registered appears in the Unreleased section of CHANGELOG.md (11-ac-4)', () => {
-  const G1_RULES = ['lint.agents-config'] as const;
-  expect(lacks(unreleased(), G1_RULES)).toEqual([]);
+// Every lint rule the agents settings registered is named in the release notes: a rule a team can meet in `accord lint` without a line saying what it is would be a surprise at upgrade.
+it('risk:regression every rule id the agents settings registered appears in the Unreleased section of CHANGELOG.md', () => {
+  const AGENT_RULES = ['lint.agents-config'] as const;
+  expect(lacks(unreleased(), AGENT_RULES)).toEqual([]);
 });

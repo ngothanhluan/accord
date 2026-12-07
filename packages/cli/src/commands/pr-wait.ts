@@ -1,6 +1,6 @@
 // Phase 15 D-22, D-21: `accord pr wait <id>` follows a ticket's pull request with `gh` and runs no model. It asks on a rhythm and ends on the first of: merged, closed,
 // new feedback from a collaborator, a failed check, or the time limit. It reads the pull request, moves the base of the next slice's pull request onto the default branch, and may send the last
-// slice's body back once (the closing check below); no ticket, record or ref is written (D-21), and nothing outlives the command (D-16).
+// slice's body back once (the closing check below); no ticket, record or ref is written, and nothing outlives the command.
 // The sentence at the top of pr.ts, "it never calls gh" (Phase 8.1 D-03), binds `accord pr build`, the body builder; this is a separate command and is the one place that asks `gh`.
 // Every line it prints is a row of the output grammar in 15-06-PLAN.md (P1 to P2 progress, F1 to F5 final with exit 0, U1 and U2 with exit 2): the last stdout line of a run is one final line.
 import { rmSync, writeFileSync } from 'node:fs';
@@ -137,7 +137,7 @@ function inlineOf(text: string): InlineComment[] {
 /**
  * Follow the pull request of ticket `id` until it ends. Exit 0 with one final line F1 to F5; exit 2 with U1 when `gh` is missing or not logged in, U2 when no pull request has the
  * ticket's branch as its head, and a usage error for an id that is not one. It reads the pull request, moves the base of the next slice's pull request, and may resend the last slice's body
- * once (see closingCheck); it writes no ticket, record or ref (D-21).
+ * once (see closingCheck); it writes no ticket, record or ref.
  */
 export function prWait(ctx: CommandContext, id: string): number {
   if (!ID.test(id)) throw new UsageError('not a valid ticket id: ' + id);

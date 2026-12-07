@@ -1,6 +1,6 @@
-// Phase 11 G3 (D-07 to D-11, D-16; 11-ac-10, 11-ac-11): the spec's UI tickets section, the design record and the release notes describe the ui work. The spec says the visual options at approach, the four
+// The spec's UI tickets section, the design record and the release notes describe the ui work. The spec says the visual options at approach, the four
 // screenshot-or-owner tiers, the name-only check at the verified commit, and no longer says `blocked`, never pass for a UI scenario; docs/design.md has the **UI tickets.** paragraph and names the owner
-// check in its *Fresh context* sentence; CHANGELOG.md lists the G3 lines. The helpers follow design-lenses.test.ts (copied, not imported).
+// check in its *Fresh context* sentence; CHANGELOG.md lists them. The helpers follow design-lenses.test.ts (copied, not imported).
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 
@@ -119,7 +119,7 @@ it('risk:regression the spec, design record and release notes describe the ui wo
   expect(bad).toEqual([]);
 });
 
-it('risk:regression every rule id G3 registered appears in the release notes of the unreleased version, with the init suggestions (11-ac-10, 11-ac-12, D-12, D-16)', () => {
+it('risk:regression every rule id of the ui settings appears in the release notes of the unreleased version, with the init suggestions', () => {
   const notes = unreleased();
   expect(notes, 'CHANGELOG.md has no ## Unreleased section').not.toBe('');
   expect(lacks(notes, ['gate.ui-evidence-missing', 'load.tier-invalid'])).toEqual([]);

@@ -31,13 +31,13 @@ describe('front door: the marketplace and its setup plugin', () => {
   });
   afterAll(() => rmSync(out, { recursive: true, force: true }));
 
-  it('risk:regression the committed files are what the generator writes (drift) (D-12)', () => {
+  it('risk:regression the committed files are what the generator writes (drift)', () => {
     for (const file of FILES) {
       expect(read(file), `${file} drifted: run npm run gen`).toBe(readFileSync(join(out, file), 'utf8'));
     }
   });
 
-  it('risk:regression the plugin version and the version in the skill run line equal the CLI version (D-12)', () => {
+  it('risk:regression the plugin version and the version in the skill run line equal the CLI version', () => {
     const plugin = JSON.parse(read('plugins/accord-setup/.claude-plugin/plugin.json')) as { version: string };
     expect(plugin.version).toBe(pkg.version);
     const runLine = skill().match(/bin\/accord\.mjs" (\S+) init/);
@@ -45,7 +45,7 @@ describe('front door: the marketplace and its setup plugin', () => {
     expect(skill()).not.toContain('ACCORD_VERSION');
   });
 
-  it('risk:security the plugin launcher names the real package and is the core launcher after its banner (D-12, R14)', () => {
+  it('risk:security the plugin launcher names the real package and is the core launcher after its banner', () => {
     const launcher = read('plugins/accord-setup/bin/accord.mjs');
     expect(pkg.name).toBe('@accord-dev/accord');
     expect(launcher).toContain(pkg.name);
@@ -81,7 +81,7 @@ describe('front door: the marketplace and its setup plugin', () => {
     }
   });
 
-  it('risk:regression the marketplace, plugin and skill names differ from accord and avoid reserved prefixes (D-10, R13)', () => {
+  it('risk:regression the marketplace, plugin and skill names differ from accord and avoid reserved prefixes', () => {
     const marketplace = JSON.parse(read('.claude-plugin/marketplace.json')) as {
       name: string;
       plugins: { name: string; source: string }[];
@@ -104,7 +104,7 @@ describe('front door: the add-accord skill', () => {
   // the model reads is held free of it.
   const NO_RUNNER = /\b(npx|pnpx|bunx|yarn dlx)\b/;
 
-  it('risk:security the skill and both manifests hold no package runner (D-12)', () => {
+  it('risk:security the skill and both manifests hold no package runner', () => {
     for (const file of [
       '.claude-plugin/marketplace.json',
       'plugins/accord-setup/.claude-plugin/plugin.json',
@@ -115,7 +115,7 @@ describe('front door: the add-accord skill', () => {
     }
   });
 
-  it('risk:regression the skill is invoked only by a person and may run only its three commands (D-12)', () => {
+  it('risk:regression the skill is invoked only by a person and may run only its three commands', () => {
     const front = skill().split('\n---\n')[0] ?? '';
     expect(front).toMatch(/^name: add-accord$/m);
     expect(front).toMatch(/^disable-model-invocation: true$/m);
@@ -127,7 +127,7 @@ describe('front door: the add-accord skill', () => {
     ]);
   });
 
-  it('risk:regression the skill checks first, stops on a pin refusal and an install failure, then hands over (D-10, D-12, R14)', () => {
+  it('risk:regression the skill checks first, stops on a pin refusal and an install failure, then hands over', () => {
     // The body only: allowed-tools in the frontmatter names the same commands and would satisfy every order check.
     const text = skill().split('\n---\n').slice(1).join('\n---\n');
     const at = (needle: string): number => {

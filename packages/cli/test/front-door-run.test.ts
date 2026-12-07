@@ -37,7 +37,7 @@ const spawn = (cwd: string, base: string, args: string[]) =>
     env: { ...process.env, LOCALAPPDATA: base, XDG_CACHE_HOME: base },
   });
 
-it('risk:regression the plugin launcher runs init outside a git repository as a refusal that writes nothing (D-12)', () => {
+it('risk:regression the plugin launcher runs init outside a git repository as a refusal that writes nothing', () => {
   const { cwd, base } = sandbox(true);
   const out = spawn(cwd, base, [RUNNING, 'init']);
   expect(out.status).toBe(2);
@@ -45,7 +45,7 @@ it('risk:regression the plugin launcher runs init outside a git repository as a 
   expect(readdirSync(cwd)).toEqual([]);
 }, 120_000);
 
-it('risk:regression the plugin launcher runs init at its version in a fresh git repository with no commit and no origin (D-12)', () => {
+it('risk:regression the plugin launcher runs init at its version in a fresh git repository with no commit and no origin', () => {
   const { cwd, base } = sandbox(true);
   execFileSync('git', ['init', '-q'], { cwd });
   const out = spawn(cwd, base, [RUNNING, 'init']);
@@ -54,7 +54,7 @@ it('risk:regression the plugin launcher runs init at its version in a fresh git 
   expect(existsSync(join(cwd, '.claude', 'skills', 'accord-onboard', 'SKILL.md'))).toBe(true);
 }, 120_000);
 
-it('risk:security the plugin launcher refuses a first word that is not a version and starts no npm (D-12)', () => {
+it('risk:security the plugin launcher refuses a first word that is not a version and starts no npm', () => {
   const { cwd, base } = sandbox(false);
   const out = spawn(cwd, base, ['1.0', 'init']);
   expect(out.status).toBe(2);

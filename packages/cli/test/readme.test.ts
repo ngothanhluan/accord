@@ -116,15 +116,15 @@ function generate(input: string, extra: string[] = []): { out: string; status: n
   }
 }
 
-describe('README settings table (D-09)', () => {
-  it('risk:regression the committed README equals what the generator makes from it (D-09)', () => {
+describe('README settings table', () => {
+  it('risk:regression the committed README equals what the generator makes from it', () => {
     const readme = normalise(readFileSync(source, 'utf8'));
     const made = generate(readme);
     expect(made.status, 'gen-config-table.mjs failed on the root README').toBe(0);
     expect(readme, 'README.md settings table drifted: run npm run gen').toBe(made.out);
   });
 
-  it('risk:regression the table holds one row per schema key, in the schema order, each with an area and text (D-09)', () => {
+  it('risk:regression the table holds one row per schema key, in the schema order, each with an area and text', () => {
     const schema = JSON.parse(readFileSync(schemaFile, 'utf8')) as { properties: Record<string, unknown> };
     const areas = JSON.parse(readFileSync(areasFile, 'utf8')) as {
       areas: { title: string; keys: { key: string; text: string }[] }[];
@@ -142,7 +142,7 @@ describe('README settings table (D-09)', () => {
     }
   });
 
-  it('risk:regression a | inside a key text is escaped so the row keeps three cells (D-09, R23)', () => {
+  it('risk:regression a | inside a key text is escaped so the row keeps three cells', () => {
     const dir = mkdtempSync(join(tmpdir(), 'accord-table-src-'));
     try {
       const schema = join(dir, 'schema.json');
@@ -189,7 +189,7 @@ describe('README settings table (D-09)', () => {
     expect(tracker).toContain('when the branch: template has {slug}, in the claim branch name');
   });
 
-  it('risk:data-loss the generator rewrites only between its markers and refuses a README without them (T-13-28)', () => {
+  it('risk:data-loss the generator rewrites only between its markers and refuses a README without them', () => {
     const head = '# title\n\nHand written text with a | pipe.\n\n';
     const tail = '\n\n## License\n\nMIT.\n';
     const stale = `${head}${START}\n\n| Key | Area | What it controls |\n|---|---|---|\n| \`gone\` | none | stale |\n\n${END}${tail}`;
@@ -251,14 +251,14 @@ function commandRows(readme: string): string[] {
     .map((l) => (/^\| `([^`]+)`/.exec(l)?.[1] ?? '').trim());
 }
 
-describe('README lists every CLI command (D-09)', () => {
+describe('README lists every CLI command', () => {
   const paths = commandPaths(buildProgram({ cwd: '.', stdout: new PassThrough(), stderr: new PassThrough() }, () => {}));
 
-  it('risk:regression the registered paths are many, so the row check is not vacuous (D-09)', () => {
+  it('risk:regression the registered paths are many, so the row check is not vacuous', () => {
     expect(paths.length).toBeGreaterThan(50);
   });
 
-  it('risk:regression every command path has a row in the command table, whose first cell starts with accord <path> (D-09)', () => {
+  it('risk:regression every command path has a row in the command table, whose first cell starts with accord <path>', () => {
     const rows = commandRows(normalise(readFileSync(source, 'utf8')));
     const lacking = paths.filter((path) => {
       const named = GROUP_DEFAULTS[path] ?? path;

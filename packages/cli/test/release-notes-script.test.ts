@@ -1,4 +1,4 @@
-// scripts/release-notes.mjs prints one version's notes from CHANGELOG.md (D-08): the body of the release's
+// scripts/release-notes.mjs prints one version's notes from CHANGELOG.md: the body of the release's
 // `## <x.y.z> — <date>` section, with `--tag` the tag message's first line, and one line on stderr for a refusal.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -30,7 +30,7 @@ const layout = (changelog: string): string => {
   return join(dir, 'scripts', 'release-notes.mjs');
 };
 
-it('risk:regression a release version prints its CHANGELOG section, with --tag after the subject line, and an output path writes the same text (D-08)', () => {
+it('risk:regression a release version prints its CHANGELOG section, with --tag after the subject line, and an output path writes the same text', () => {
   const plain = notes(['0.30.0']);
   expect(plain.code).toBe(0);
   expect(plain.out.split('\n').find((line) => line.trim() !== '')).toBe('### New');
@@ -55,7 +55,7 @@ it('risk:regression a release version prints its CHANGELOG section, with --tag a
   expect(readFileSync(file, 'utf8')).toBe(tagged.out);
 });
 
-it('risk:regression Unreleased prints the Unreleased section, and a CRLF file with a BOM reads the same (D-08)', () => {
+it('risk:regression Unreleased prints the Unreleased section, and a CRLF file with a BOM reads the same', () => {
   const body = '### New\n\n- a line\n\n### Fixes\n\n- another\n';
   const text = `# Changelog\n\nintro\n\n## Unreleased\n\n${body}\n## 1.2.3 — 2026-01-01\n\nold\n`;
   const lf = notes(['Unreleased'], layout(text));
@@ -68,7 +68,7 @@ it('risk:regression Unreleased prints the Unreleased section, and a CRLF file wi
   expect(old.out).toBe('old\n');
 });
 
-it('risk:security a version with no section, or not a version, exits 1 with one stderr line and prints nothing (D-08, T-13-21)', () => {
+it('risk:security a version with no section, or not a version, exits 1 with one stderr line and prints nothing', () => {
   for (const arg of ['9.9.9', '1.0;rm', '../x', '0.30', '', 'v0.30.0', '0.30.0\nx']) {
     const run = notes([arg]);
     expect(run.code, `argument ${JSON.stringify(arg)}`).toBe(1);

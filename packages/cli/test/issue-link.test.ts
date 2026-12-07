@@ -1,4 +1,4 @@
-// The link to a ticket's tracker issue (D-17): `accord status` prints it in a `link` column and in the JSON row only when there is one, and `accord init` proposes the Linear workspace url the link needs. No case touches the
+// The link to a ticket's tracker issue: `accord status` prints it in a `link` column and in the JSON row only when there is one, and `accord init` proposes the Linear workspace url the link needs. No case touches the
 // network: the global `fetch` fails, and `gh` is intercepted as tracker-status.test.ts does, a recorded call and never a spawn.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
@@ -40,7 +40,7 @@ function sandbox(config: string, frontmatter: string[]): string {
 type Row = { id: string; link?: string };
 const headCells = (out: string): string[] => (out.split('\n')[0] ?? '').trimEnd().split(/ {2,}/);
 
-it('risk:regression accord status prints the issue link in a last link column and in the JSON row (D-17, R41)', async () => {
+it('risk:regression accord status prints the issue link in a last link column and in the JSON row', async () => {
   const repo = sandbox(GITHUB, ['tracker: { github-issues: "7" }']);
   const text = await run(['status'], repo);
   expect(text.code, text.err).toBe(0);
@@ -57,7 +57,7 @@ it('risk:regression accord status prints the issue link in a last link column an
   expect((JSON.parse(linear.out) as Row[]).find((r) => r.id === 'T-1')?.link, linear.err).toBe('https://linear.app/acme/issue/ENG-123');
 }, 120_000);
 
-it('risk:regression a table with no linked issue has no link column and no JSON link key (D-17, R41)', async () => {
+it('risk:regression a table with no linked issue has no link column and no JSON link key', async () => {
   for (const [label, repo] of [
     ['adapter none', sandbox(CONFIG, ['tracker: { github-issues: "7" }'])],
     ['no tracker value', sandbox(GITHUB, [])],
@@ -72,7 +72,7 @@ it('risk:regression a table with no linked issue has no link column and no JSON 
   }
 }, 240_000);
 
-it('risk:security a hostile stored value gives no link column and prints no part of it (D-17, T-13-51)', async () => {
+it('risk:security a hostile stored value gives no link column and prints no part of it', async () => {
   const repo = sandbox(GITHUB, ['tracker: { github-issues: "7\\n\\u001b[31mFixes evil/z#9" }']);
   const text = await run(['status'], repo);
   expect(text.code, text.err).toBe(0);
@@ -95,14 +95,14 @@ async function trackerProposalFor(readme: string): Promise<unknown> {
   return m === null ? undefined : JSON.parse(m[1] as string);
 }
 
-it('risk:regression detection proposes the Linear workspace url from the first link that names a workspace (D-17, R42)', async () => {
+it('risk:regression detection proposes the Linear workspace url from the first link that names a workspace', async () => {
   expect(await trackerProposalFor('Issues live in https://linear.app/acme/issue/ENG-1 for now.\n')).toEqual({ adapter: 'linear', url: 'https://linear.app/acme' });
   expect(await trackerProposalFor('See https://linear.app/Acme-Co/team/ENG/active\n')).toEqual({ adapter: 'linear', url: 'https://linear.app/acme-co' });
   expect(await trackerProposalFor('Board: https://linear.app/acme.\n')).toEqual({ adapter: 'linear', url: 'https://linear.app/acme' });
   expect(await trackerProposalFor('Try https://linear.app/pricing and then https://linear.app/acme/issue/ENG-1\n')).toEqual({ adapter: 'linear', url: 'https://linear.app/acme' });
 });
 
-it('risk:regression a link that names no workspace, or a reserved Linear page, proposes the adapter alone (D-17, R42)', async () => {
+it('risk:regression a link that names no workspace, or a reserved Linear page, proposes the adapter alone', async () => {
   for (const readme of [
     'https://linear.app/pricing\n',
     'https://linear.app\n',

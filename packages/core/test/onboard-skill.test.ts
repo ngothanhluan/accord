@@ -343,7 +343,7 @@ it('risk:regression the scan leaves the glob quote, the tests.report pairing and
   expect(onboard.split('Ask one question that stands alone').length - 1, 'the question form is said once').toBe(1);
 });
 
-// Phase 10.1.1 plan 09 (D-20, T-10.1.1-23): step 7 tells where a team's own review checklist goes and where accord's lenses are listed; it writes nothing and names no config key. The tracker step is step 8 and the audit question is step 9, the last.
+// Step 7 tells where a team's own review checklist goes and where accord's lenses are listed; it writes nothing and names no config key. The tracker step is step 8 and the audit question is step 9, the last.
 it('risk:regression onboard step 7 points at accord/lenses and accord config areas, writes nothing and names no key, and the audit question is the last step (D-20)', () => {
   const text = flat(source('onboard/SKILL.md'));
   const from6 = text.indexOf('6. Ask one question');

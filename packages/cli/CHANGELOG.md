@@ -36,6 +36,11 @@ A team can now add accord from inside Claude Code, link a Linear, Jira or GitHub
 ### Fixes
 
 - The README had no row for 30 commands, among them `accord drop`, `accord task-done`, `accord worktree check` and `accord hook`. Every command now has a row, and a test fails when a registered command has none.
+- The body of the pull request `accord upgrade` opens wraps an issue number, a mention or an issue address of a release's Changes to watch in a code span, so it links, mentions and closes nothing in the team's repository.
+- A queued draft or a dropped ticket on a branch the `branch:` template names stays a draft or a drop when someone pushes another commit to it: the draft scan, `accord audit`, the claim reader and `accord worktree clean` read the commits the branch adds over the default branch. `accord drop` keeps `drop` whole in its branch name whatever `branch_slug_length` is.
+- `accord worktree open` takes the name of a draft that already merged: the new claim branches off the default branch and moves the old branch forward. A branch of that name that is not a merged draft, or a draft merged by a squash or a rebase, is refused with the two commands that delete it.
+- `accord pr wait` puts the pull request body back when its first send fails after GitHub applied it, says so when it cannot, and sends nothing when the body changed since it was read.
+- The `add-accord` skill of the setup plugin stops on any exit code other than 0 and its named refusals, and its install failure no longer names a file the repository does not hold yet. The tracker read of the intent interview is limited to read tools, and a key or summary is checked or quoted before it reaches a command line.
 
 ## 0.30.0 — 2026-12-06
 

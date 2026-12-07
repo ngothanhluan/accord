@@ -1,4 +1,4 @@
-// The Linear or Jira key of a ticket in its pull request title and its claim branch name (D-02, D-11, D-16). Real git in tmp sandboxes; `accord pr` and `accord status` never call `gh`.
+// The Linear or Jira key of a ticket in its pull request title and its claim branch name. Real git in tmp sandboxes; `accord pr` and `accord status` never call `gh`.
 import { afterEach, expect, it, vi } from 'vitest';
 import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
 import { cleanup, commitAll, commitMsg, gitRun, makeLaneRepo, run, writeFiles } from './helpers/repo.js';
@@ -33,14 +33,14 @@ function sandbox(frontmatter: string[], config = LINEAR_CONFIG, extra: Record<st
 
 const titleOf = (out: string): string => /^title: (.*)$/m.exec(out)?.[1] ?? '';
 
-it('risk:regression accord pr of a Linear ticket outside tracker mode titles the pull request with its key (D-02, D-11)', async () => {
+it('risk:regression accord pr of a Linear ticket outside tracker mode titles the pull request with its key', async () => {
   const repo = sandbox(['tracker: { linear: "ENG-123" }']);
   const r = await run(['pr', 'T-1'], repo);
   expect(r.code, r.out + r.err).toBe(0);
   expect(titleOf(r.out)).toBe('T-1: Export [ENG-123]');
 }, 120_000);
 
-it('risk:regression a Jira ticket gets its key and a ticket with no key, or a key of another adapter, keeps its title (D-02)', async () => {
+it('risk:regression a Jira ticket gets its key and a ticket with no key, or a key of another adapter, keeps its title', async () => {
   const jira = await run(['pr', 'T-1'], sandbox(['tracker: { jira: "abc-1" }'], JIRA_CONFIG));
   expect(titleOf(jira.out), jira.err).toBe('T-1: Export');
   const ok = await run(['pr', 'T-1'], sandbox(['tracker: { jira: "ABC-1" }'], JIRA_CONFIG));
@@ -51,7 +51,7 @@ it('risk:regression a Jira ticket gets its key and a ticket with no key, or a ke
   expect(titleOf(none.out), none.err).toBe('T-1: Export');
 }, 120_000);
 
-it('risk:security a hostile tracker value reaches no pull request title (T-13-11)', async () => {
+it('risk:security a hostile tracker value reaches no pull request title', async () => {
   const r = await run(['pr', 'T-1'], sandbox(['tracker: { linear: "ENG-123 $(id)" }']));
   expect(r.code, r.out + r.err).toBe(0);
   expect(titleOf(r.out)).toBe('T-1: Export');
@@ -60,7 +60,7 @@ it('risk:security a hostile tracker value reaches no pull request title (T-13-11
 const TYPED = 'branch: "{type}/{id}-{slug}"\n';
 type Row = { id: string; branch?: string; claimedBy?: string };
 
-it('risk:regression accord status shows the key in the branch of an unclaimed Linear ticket under a {slug} template, and not under t/{id} (D-02, D-16)', async () => {
+it('risk:regression accord status shows the key in the branch of an unclaimed Linear ticket under a {slug} template, and not under t/{id}', async () => {
   const typed = sandbox(['change: feat', 'tracker: { linear: "ENG-123" }'], LINEAR_CONFIG + TYPED);
   const r = await run(['status', '--json'], typed);
   expect(r.code, r.err).toBe(0);
@@ -72,7 +72,7 @@ it('risk:regression accord status shows the key in the branch of an unclaimed Li
   expect((JSON.parse(p.out) as Row[]).find((x) => x.id === 'T-1')?.branch).toBe('t/T-1');
 }, 120_000);
 
-it('risk:regression accord worktree open names the claim branch with the key, and status finds the claim again by that name (D-02, T-13-12)', async () => {
+it('risk:regression accord worktree open names the claim branch with the key, and status finds the claim again by that name', async () => {
   const c = copy();
   writeFiles(c.root, { 'accord/config.yml': LINEAR_CONFIG + TYPED });
   commitMsg(c.root, 'adopt the Linear adapter and the typed branch');

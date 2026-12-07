@@ -1,4 +1,4 @@
-// The closing line of the pull request body of a GitHub Issues ticket (D-11, D-15): `accord pr` appends `Fixes <repo>#<n>` or `Refs <repo>#<n>` as the last line of the body file, whatever built the body.
+// The closing line of the pull request body of a GitHub Issues ticket: `accord pr` appends `Fixes <repo>#<n>` or `Refs <repo>#<n>` as the last line of the body file, whatever built the body.
 // Real git in tmp sandboxes; `accord pr` never calls `gh`, so the fake below only proves that nothing here reaches it.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -45,7 +45,7 @@ const bodyFile = (repo: string, id = 'T-1'): string => join(repo, '.git', `accor
 const lastLine = (text: string): string => text.trimEnd().split('\n').pop() ?? '';
 const closingLines = (text: string): string[] => text.split('\n').filter((l) => /^(Fixes|Refs) /.test(l));
 
-it('risk:regression accord pr of an unsliced GitHub Issues ticket writes a body whose last line is Fixes o/r#7 (D-11)', async () => {
+it('risk:regression accord pr of an unsliced GitHub Issues ticket writes a body whose last line is Fixes o/r#7', async () => {
   const { repo } = sandbox({ '.github/pull_request_template.md': ['## Description', '', '## Acceptance criteria', ''].join('\n') });
   const r = await run(['pr', 'T-1'], repo);
   expect(r.code, r.out + r.err).toBe(0);
@@ -58,7 +58,7 @@ it('risk:regression accord pr of an unsliced GitHub Issues ticket writes a body 
   expect(r.err).not.toContain('warning: tracker');
 }, 120_000);
 
-it('risk:regression accord pr of today\'s body and of a ticket under another adapter: the list gets the line, adapter none gets none (D-11)', async () => {
+it('risk:regression accord pr of today\'s body and of a ticket under another adapter: the list gets the line, adapter none gets none', async () => {
   const { repo, base } = sandbox();
   gitRun(repo, 'switch', '-q', '-c', 't/T-1', base);
   commitMsg(repo, 'claim: T-1', undefined, true);
@@ -73,7 +73,7 @@ it('risk:regression accord pr of today\'s body and of a ticket under another ada
   expect(closingLines(readFileSync(bodyFile(none.repo), 'utf8'))).toEqual([]);
 }, 120_000);
 
-// D-11: slices. Three slices of one plan, each on the branch `accord pr --slice` expects.
+// Slices. Three slices of one plan, each on the branch `accord pr --slice` expects.
 const BODY_3 = laneTicket('T-1').replace(
   '    Then the cell is quoted\n```',
   ['    Then the cell is quoted', '', '  @ac-3 @test:export#third', '  Scenario: a third thing', '    Given a report', '    When the owner exports it', '    Then a third thing happens', '```'].join('\n'),
@@ -96,7 +96,7 @@ function threeSlices(): string {
   return repo;
 }
 
-it('risk:regression accord pr T-1 --slice 1 and 2 of three end with Refs o/r#7 and --slice 3 with Fixes o/r#7 (D-11)', async () => {
+it('risk:regression accord pr T-1 --slice 1 and 2 of three end with Refs o/r#7 and --slice 3 with Fixes o/r#7', async () => {
   const repo = threeSlices();
   for (const [n, line] of [['1', 'Refs o/r#7'], ['2', 'Refs o/r#7'], ['3', 'Fixes o/r#7']] as const) {
     const r = await run(['pr', 'T-1', '--slice', n], repo);
@@ -108,7 +108,7 @@ it('risk:regression accord pr T-1 --slice 1 and 2 of three end with Refs o/r#7 a
   }
 }, 180_000);
 
-it('risk:regression an epic and a queued draft refer to the issue and never close it (D-11, R3)', async () => {
+it('risk:regression an epic and a queued draft refer to the issue and never close it', async () => {
   const epic = ['---', 'id: "E-1"', 'title: "Reporting"', 'type: epic', 'status: draft', 'lane: L', 'ui: false', 'tracker: { github-issues: "7" }', '---', '', '## Intent', 'Teams see every export in one place.', ''].join('\n');
   const { repo, base } = sandbox({ 'accord/tickets/E-2.md': epic.replace('E-1', 'E-2') });
   // an epic of the checkout
@@ -129,11 +129,11 @@ it('risk:regression an epic and a queued draft refer to the issue and never clos
   }
 }, 180_000);
 
-// D-11, R1: a body from a trusted pr.command
+// A body from a trusted pr.command
 const SCRIPT_CONFIG = GITHUB_CONFIG + 'pr:\n  command: node scripts/pr.mjs\n';
 const script = (text: string): string => `process.stdout.write(${JSON.stringify(text)});\n`;
 
-it('risk:regression a body from a trusted pr.command gets the line once, also when the script printed it itself (D-11, R1)', async () => {
+it('risk:regression a body from a trusted pr.command gets the line once, also when the script printed it itself', async () => {
   for (const [printed, expected] of [
     ['Title of the script\nBody line\n', 'Body line\n\nFixes o/r#7\n'],
     ['Title of the script\nBody line\n\nFixes o/r#7\n', 'Body line\n\nFixes o/r#7\n'],
@@ -147,7 +147,7 @@ it('risk:regression a body from a trusted pr.command gets the line once, also wh
   }
 }, 180_000);
 
-it('risk:security a tracker value that holds a newline and a second closing keyword adds no line, warns once on stderr and exits 0 (D-11, R4)', async () => {
+it('risk:security a tracker value that holds a newline and a second closing keyword adds no line, warns once on stderr and exits 0', async () => {
   const { repo } = sandbox({}, ['tracker: { github-issues: "7\\nFixes evil/z#9" }']);
   const r = await run(['pr', 'T-1'], repo);
   expect(r.code, r.out + r.err).toBe(0);
@@ -161,7 +161,7 @@ it('risk:security a tracker value that holds a newline and a second closing keyw
   for (const line of r.err.split('\n')) expect(line).toMatch(PRINTABLE);
 }, 120_000);
 
-// D-15: a slice built in another repository. The slice `ST-9` plans in `tools` is its first; the last slice stays here, the only shape the plan gate passes.
+// A slice built in another repository. The slice `ST-9` plans in `tools` is its first; the last slice stays here, the only shape the plan gate passes.
 const CLAIM = 't/ST-9';
 const task = (n: number, files: string): string => `## Task ${n}: Step ${n}\ncovers: @ac-${n}\nfiles: ${files}\nverify: export#step-${n} (@ac-${n})\nafter: none\nDo step ${n}.\n`;
 const slice = (n: number, repo?: string): string => `## Slice ${n}: Part ${n}\n${repo === undefined ? '' : `repo: ${repo}\n`}tasks: ${n}\ncovers: @ac-${n}\n`;
@@ -182,7 +182,7 @@ async function planned(r: Repos): Promise<void> {
   expect((await run(['repos', 'set', 'tools', r.tools], r.svc)).code).toBe(0);
 }
 
-it('risk:regression the pull request of a slice built in another repository ends with Refs o/r#7 and the last slice here with Fixes o/r#7 (D-15, R2)', async () => {
+it('risk:regression the pull request of a slice built in another repository ends with Refs o/r#7 and the last slice here with Fixes o/r#7', async () => {
   const r = reposCopy();
   await planned(r);
   const there = await run(['pr', 'ST-9', '--slice', '1'], r.svc);

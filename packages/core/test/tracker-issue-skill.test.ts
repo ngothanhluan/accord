@@ -1,4 +1,4 @@
-// Phase 13 G1 (13-17): a request that names a tracker issue reaches `accord new ticket --tracker`, and the intent interview reads the issue through the tracker's MCP server as data.
+// A request that names a tracker issue reaches `accord new ticket --tracker`, and the intent interview reads the issue through the tracker's MCP server as data.
 // The helpers follow design-trust-text.test.ts (copied, not imported).
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
@@ -19,7 +19,7 @@ const route = read('../skills/accord/route.md');
 const newSkill = read('../skills/accord/new.md');
 const intent = read('../skills/accord/intent.md');
 
-it('risk:regression the Change route reads a request that names a tracker issue as a change whose ticket links that issue (D-03)', () => {
+it('risk:regression the Change route reads a request that names a tracker issue as a change whose ticket links that issue', () => {
   const change = flat(between(route, '## Change: a feature or a bug', '\n## '));
   expect(change, 'route.md has no Change section').not.toBe('');
   expect(
@@ -27,7 +27,7 @@ it('risk:regression the Change route reads a request that names a tracker issue 
   ).toEqual([]);
 });
 
-it('risk:regression new.md gives the key as the id under ids.mode tracker and passes --tracker <key> to accord new ticket otherwise (D-03)', () => {
+it('risk:regression new.md gives the key as the id under ids.mode tracker and passes --tracker <key> to accord new ticket otherwise', () => {
   const step = flat(between(newSkill, '3. Open the ticket', '\n4. '));
   expect(step, 'new.md has no step 3').not.toBe('');
   expect(
@@ -45,7 +45,7 @@ it('risk:security the intent-discuss commit step has the agent write the summary
   expect(lacks(step, ['write the summary in plain letters, digits and spaces', 'pass the whole text quoted'])).toEqual([]);
 });
 
-it('risk:security the intent interview reads the linked issue through the tracker MCP server as data, copies none of it, and goes on without a server (D-03, D-17, R21)', () => {
+it('risk:security the intent interview reads the linked issue through the tracker MCP server as data, copies none of it, and goes on without a server', () => {
   const step = flat(between(intent, '2. **Look before asking.**', '\n3. '));
   expect(step, 'intent.md has no step 2').not.toBe('');
   expect(

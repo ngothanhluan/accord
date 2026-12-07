@@ -60,3 +60,35 @@ it('risk:regression the rule is a warning in the table, in OVERRIDABLE, and a te
   const finding = lintSnapshot(snap(line('scripts/none.mjs') + '\n')).findings.filter((f) => f.rule === 'lint.conventions-enforced-by');
   expect(finding.map((f) => [f.level, f.line])).toEqual([['warning', 1]]);
 });
+
+// typed targets (14-01, D-18): the prefixes sit inside the shipped token class, and a bare target still reads the way it did before
+import { enforcedByTarget } from '../src/product/enforced-by.js';
+
+it('risk:parsing enforcedByTarget reads the lint, path, test and prose forms and keeps everything else bare (D-18)', () => {
+  expect(enforcedByTarget('lint:no-restricted-imports')).toEqual({ kind: 'lint', value: 'no-restricted-imports' });
+  expect(enforcedByTarget('path:docs/rounding.md')).toEqual({ kind: 'path', value: 'docs/rounding.md' });
+  expect(enforcedByTarget('test:packages/a/test/b.test.ts')).toEqual({ kind: 'test', value: 'packages/a/test/b.test.ts' });
+  expect(enforcedByTarget('prose')).toEqual({ kind: 'prose', value: 'prose' });
+  for (const t of ['import/no-cycle', './scripts/check.mjs', '@typescript-eslint/no-explicit-any', 'E501', 'test/policies/', 'eslint:recommended', 'lint:', 'path:', 'test:']) {
+    expect(enforcedByTarget(t), t).toEqual({ kind: 'bare', value: t });
+  }
+});
+
+it('risk:regression every target token the 0.31.0 grammar accepts still matches the line shape and reads bare or typed, never lost (D-18)', () => {
+  for (const t of ['lint:x', 'path:docs/a.md', 'test:packages/a/test/b.test.ts', 'prose', 'import/no-cycle', 'scripts/check.mjs', '@scope/rule']) {
+    expect(ENFORCED_BY_LINE.test(line(t)), t).toBe(true);
+  }
+  expect(enforcedByLines([line('path:docs/a.md'), line('lint:x'), line('prose')].join('\n'))).toEqual([
+    { line: 1, target: 'path:docs/a.md' },
+    { line: 2, target: 'lint:x' },
+  ]);
+});
+
+it('risk:regression a path: target is judged as a path whatever its shape, and lint:, test: and prose targets are never judged here (D-18)', () => {
+  const text = [line('path:docs/missing.md'), line('path:Makefile'), line('path:docs/here.md'), line('lint:no-such-rule'), line('test:packages/none/test/x.test.ts'), line('prose'), line('scripts/gone.mjs')].join('\n') + '\n';
+  const list = found(text, ['docs/here.md']);
+  expect(list.map((f) => f.line)).toEqual([1, 2, 7]);
+  expect(list[0].reason).toContain('"docs/missing.md"');
+  expect(list[0].reason).not.toContain('path:');
+  expect(found(text, ['docs/here.md', 'docs/missing.md', 'Makefile', 'scripts/gone.mjs'])).toEqual([]);
+});

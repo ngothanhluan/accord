@@ -180,8 +180,8 @@ export { DEFAULT_SLOP, parseSlop, SLOP_FILE, slopFile, slopSpec, STRUCTURAL_KIND
 export type { SlopPattern, SlopSpec } from './slop/spec.js';
 export { CONVENTIONS_FILE, FINDING_MAX_LINE, PRODUCT_MAX_LINE, RESERVED_HEADINGS, RESERVED_PREFIXES, checkProductText, commentProblems, conventionsFile, conventionsProblems, lineProblem, notReadLine, trimLineEnd, visibleLines, withheldFindingLine, withheldLine } from './product/lines.js';
 export type { LineProblem, LineProblemKind, LineVerdict, ProductLine } from './product/lines.js';
-export { ENFORCED_BY_LINE, conventionsEnforcedBy, enforcedByLines, looksLikePath, targetPresent } from './product/enforced-by.js';
-export type { EnforcedByLine } from './product/enforced-by.js';
+export { ENFORCED_BY_LINE, conventionsEnforcedBy, enforcedByLines, enforcedByTarget, looksLikePath, targetPresent } from './product/enforced-by.js';
+export type { EnforcedByKind, EnforcedByLine, EnforcedByTarget } from './product/enforced-by.js';
 export {
   BUSINESS_RULES_FILE, LEGACY_RULE_SAMPLES, REJECTED_NOT_A_RULE_LINE, REJECTED_RULE_LINE, RETIRED_HEADING, RULE_ID, RULE_LINE, TOMBSTONE_LINE, productRuleDuplicate, productRuleId, productRuleOrigin,
   ruleHash, ruleIdParts, ruleIndex, ruleLines,

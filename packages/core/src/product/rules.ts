@@ -6,7 +6,8 @@
 import { fnv1a64 } from '../gate/hash.js';
 import type { Finding } from '../model/finding.js';
 import type { RepoSnapshot } from '../model/snapshot.js';
-import { ENFORCED_BY_LINE } from './enforced-by.js';
+import { ENFORCED_BY_LINE, enforcedByTarget } from './enforced-by.js';
+import type { EnforcedByTarget } from './enforced-by.js';
 import { trimLineEnd, visibleLines } from './lines.js';
 
 export const BUSINESS_RULES_FILE = 'accord/product/business-rules.md';
@@ -51,7 +52,11 @@ export function ruleIdParts(id: string): RuleIdParts | undefined {
 
 export type RuleKind = 'rule' | 'rejected' | 'tombstone' | 'other';
 
-/** One list line of the file, at its 1-based line number. `id` is the id the line itself carries (a rule or a tombstone); `text` is the rule text of a rule line and the line itself otherwise. */
+/**
+ * One list line of the file, at its 1-based line number. `id` is the id the line itself carries (a rule or a tombstone); `text` is the rule text of a rule line and the line itself otherwise.
+ * A rule line may carry `target`, the token after its enforced-by suffix, and `enforced`, that token read by `enforcedByTarget`. A Rejected line carries `option` and `reason`, and `rule`
+ * when it is bound to a rule (the proposed text of a not-a-rule line stands in `option`). A tombstone carries the id that retired the rule as `retiredBy`, and `reason`.
+ */
 export interface RuleLine {
   line: number;
   section: 'live' | 'retired';
@@ -60,6 +65,11 @@ export interface RuleLine {
   domain?: string;
   text: string;
   target?: string;
+  enforced?: EnforcedByTarget;
+  rule?: string;
+  option?: string;
+  reason?: string;
+  retiredBy?: string;
 }
 
 const BOM = new RegExp('^' + String.fromCharCode(0xfeff));
@@ -68,14 +78,18 @@ const LIST_LINE = /^[-*+] /;
 function classify(shown: string, line: number, section: 'live' | 'retired'): RuleLine {
   const other: RuleLine = { line, section, kind: 'other', text: shown };
   if (shown.startsWith('- Rejected: ')) {
-    return REJECTED_RULE_LINE.test(shown) || REJECTED_NOT_A_RULE_LINE.test(shown) ? { ...other, kind: 'rejected' } : other;
+    const bound = REJECTED_RULE_LINE.exec(shown);
+    if (bound !== null) return { ...other, kind: 'rejected', rule: bound[1], option: bound[2], reason: bound[3] };
+    const free = REJECTED_NOT_A_RULE_LINE.exec(shown);
+    return free === null ? other : { ...other, kind: 'rejected', option: free[1], reason: free[2] };
   }
-  const tomb = TOMBSTONE_LINE.exec(shown);
-  if (tomb !== null) return { line, section, kind: 'tombstone', id: tomb[1], text: shown };
+  // a tombstone is valid only below the Retired heading; above it the line is no rule and no tombstone
+  const tomb = section === 'retired' ? TOMBSTONE_LINE.exec(shown) : null;
+  if (tomb !== null) return { line, section, kind: 'tombstone', id: tomb[1], text: shown, retiredBy: tomb[2], reason: tomb[3] };
   const suffix = ENFORCED_BY_LINE.exec(shown);
   const rule = RULE_LINE.exec(suffix === null ? shown : '- ' + suffix[1]);
   if (rule === null) return other;
-  return { line, section, kind: 'rule', id: rule[1], domain: rule[2], text: rule[3], ...(suffix === null ? {} : { target: suffix[2] }) };
+  return { line, section, kind: 'rule', id: rule[1], domain: rule[2], text: rule[3], ...(suffix === null ? {} : { target: suffix[2], enforced: enforcedByTarget(suffix[2]) }) };
 }
 
 /**

@@ -156,3 +156,46 @@ it('risk:regression the business rules file is kept in the snapshot beside the c
   expect(Object.keys(snap(file(rule('ST-LN-1.r1'))).files)).toContain(BUSINESS_RULES_FILE);
   expect(Object.keys(snap(undefined).files)).not.toContain(BUSINESS_RULES_FILE);
 });
+
+it('risk:parsing a rule line target is read through the typed enforced-by grammar (D-18)', () => {
+  const lines = ruleLines(file(rule('ST-LN-1.r1', 'one — enforced by: lint:no-cycle'), rule('ST-LN-1.r2', 'two — enforced by: test:packages/a/test/b.test.ts'), rule('ST-LN-1.r3', 'three — enforced by: prose'), rule('ST-LN-1.r4', 'four — enforced by: scripts/check.mjs'), rule('ST-LN-1.r5', 'five')));
+  expect(lines.map((l) => l.enforced)).toEqual([
+    { kind: 'lint', value: 'no-cycle' },
+    { kind: 'test', value: 'packages/a/test/b.test.ts' },
+    { kind: 'prose', value: 'prose' },
+    { kind: 'bare', value: 'scripts/check.mjs' },
+    undefined,
+  ]);
+});
+
+it('risk:parsing a Rejected line bound to a rule carries the rule id, the option and the reason, and is never a rule line (D-17)', () => {
+  const [bound, ticketless] = ruleLines(file('- Rejected: ST-LN-1.r1 round half up — it favours the seller', '- Rejected: 20261207-LN.r2 a flat fee — the contract says per item — not per order'));
+  expect(bound).toMatchObject({ kind: 'rejected', rule: 'ST-LN-1.r1', option: 'round half up', reason: 'it favours the seller' });
+  expect(bound.id).toBeUndefined();
+  expect(ticketless).toMatchObject({ kind: 'rejected', rule: '20261207-LN.r2', option: 'a flat fee', reason: 'the contract says per item — not per order' });
+});
+
+it('risk:parsing a Rejected not-a-rule line carries the proposed text and the reason, and no rule id (D-07)', () => {
+  const [free] = ruleLines(file('- Rejected: not a rule — a tax table in the rules file — it belongs in code'));
+  expect(free).toMatchObject({ kind: 'rejected', option: 'a tax table in the rules file', reason: 'it belongs in code' });
+  expect(free.rule).toBeUndefined();
+  expect(free.id).toBeUndefined();
+});
+
+it('risk:parsing a Rejected line missing its reason, or its rule id, is not a Rejected line (D-17)', () => {
+  const lines = ruleLines(file('- Rejected: ST-LN-1.r1 round half up', '- Rejected: round half up — it favours the seller', '- Rejected: not a rule — no reason given'));
+  expect(lines.map((l) => l.kind)).toEqual(['other', 'other', 'other']);
+});
+
+it('risk:parsing a tombstone parses only under the Retired heading and carries the id that retired the rule and the reason (D-17)', () => {
+  const lines = ruleLines(file('- ST-LN-1.r1 retired by ST-LN-2.r1: not valid above the heading', '', '## Retired', '', '- ST-LN-1.r2 retired by 20261207-LN.r1: replaced: the cap moved'));
+  expect(lines[0]).toMatchObject({ kind: 'other', section: 'live' });
+  expect(lines[0].id).toBeUndefined();
+  expect(lines[1]).toMatchObject({ kind: 'tombstone', section: 'retired', id: 'ST-LN-1.r2', retiredBy: '20261207-LN.r1', reason: 'replaced: the cap moved' });
+});
+
+it('risk:regression an id spelled in a tombstone above the heading no longer counts in the duplicate check but is still reported as id-less (D-17)', () => {
+  const text = file(rule('ST-LN-1.r1'), '- ST-LN-1.r1 retired by ST-LN-2.r1: misplaced');
+  expect(productRuleDuplicate(snap(text))).toEqual([]);
+  expect(productRuleId(snap(text)).map((d) => d.line)).toEqual([4]);
+});

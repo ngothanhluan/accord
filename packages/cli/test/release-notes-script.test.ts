@@ -1,6 +1,6 @@
 // scripts/release-notes.mjs prints one version's notes from CHANGELOG.md (D-08): the body of the release's
 // `## <x.y.z> — <date>` section, with `--tag` the tag message's first line, and one line on stderr for a refusal.
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -61,7 +61,7 @@ it('risk:regression Unreleased prints the Unreleased section, and a CRLF file wi
   const lf = notes(['Unreleased'], layout(text));
   expect(lf.code).toBe(0);
   expect(lf.out).toBe(body);
-  const crlf = notes(['Unreleased'], layout('﻿' + text.replace(/\n/g, '\r\n')));
+  const crlf = notes(['Unreleased'], layout(String.fromCharCode(0xfeff) + text.replace(/\n/g, '\r\n')));
   expect(crlf.code).toBe(0);
   expect(crlf.out).toBe(body);
   const old = notes(['1.2.3'], layout(text));
@@ -82,4 +82,19 @@ it('risk:security a version with no section, or not a version, exits 1 with one 
   const missing = notes(['Unreleased'], layout('# Changelog\n\n## 1.2.3 — 2026-01-01\n\nold\n'));
   expect(missing.code).toBe(1);
   expect(missing.err.trim().split('\n')).toHaveLength(1);
+});
+
+it('risk:regression a tag made with the documented command holds exactly the text the script wrote, its ### headings included', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'accord-notes-tag-'));
+  made.push(dir);
+  const file = join(dir, 'tag.txt');
+  expect(notes(['0.30.0', '--tag', file]).code).toBe(0);
+  const text = readFileSync(file, 'utf8');
+  expect(text.split('\n').filter((l) => l.startsWith('### ')), 'the notes hold the three part headings').toEqual(['### New', '### Changes to watch', '### Fixes']);
+  const git = (...args: string[]): string => execFileSync('git', ['-c', 'user.name=Tester', '-c', 'user.email=tester@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8' });
+  git('init', '-q');
+  git('commit', '-q', '--allow-empty', '-m', 'release');
+  // the command of the Releasing paragraph in docs/design.md
+  git('tag', '-a', 'v0.30.0', '--cleanup=verbatim', '-F', file);
+  expect(git('tag', '-l', '--format=%(contents)', 'v0.30.0').trimEnd()).toBe(text.trimEnd());
 });

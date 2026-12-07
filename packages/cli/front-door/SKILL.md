@@ -14,7 +14,7 @@ This skill sets accord ACCORD_VERSION up in the repository Claude Code is open i
 3. Run `node "${CLAUDE_PLUGIN_ROOT}/bin/accord.mjs" ACCORD_VERSION init` in the current folder. The first run downloads accord ACCORD_VERSION once into a per-user cache.
    - On exit 0, go to step 4.
    - On exit 2 with a message that says the repository pins another accord version, the repository is already set up: say so, say that `/accord-upgrade` in that repository moves its pin, and stop. Do not run the command that message names.
-   - On exit 2 with a message that says accord `could not be installed`, say that npm could not fetch accord ACCORD_VERSION (no network, or the registry is down) and that running `/accord-setup:add-accord` again with network access retries. Do not run the command that message names.
-   - On any other exit 2, show the message and stop.
+   - On exit 2 with a message that says accord `could not be installed`, say that npm could not fetch accord ACCORD_VERSION (no network, the registry is down, or the registry does not hold that version yet) and that running `/accord-setup:add-accord` again with network access retries, later when the version was only just released. Do not run the command that message names.
+   - On any other non-zero exit, show the message and stop.
 4. Read `.claude/skills/accord-onboard/SKILL.md`, which `accord init` just wrote, and follow it from its step 1.
 5. When that walk ends, say that the files `accord init` wrote are committed and pushed like any change, so teammates get them through git, and that this plugin is not needed again in this repository: it never upgrades accord, and `/accord-upgrade` does, from inside the repository.

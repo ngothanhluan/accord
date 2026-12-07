@@ -32,6 +32,16 @@ it('risk:regression the Releasing paragraph names every release step, in order o
   expect(at, 'the steps are named in the order of a release').toEqual([...at].sort((a, b) => a - b));
 });
 
+it('risk:regression the documented tag command keeps every line of the notes, and the paragraph says the release pull request is merged only when the tag follows at once', () => {
+  const releasing = flat(paragraph('Releasing'));
+  expect(releasing).toContain('`git tag -a v<x.y.z> --cleanup=verbatim -F <file>`');
+  expect(releasing).not.toContain('`git tag -a v<x.y.z> -F <file>`');
+  expect(releasing).toContain('Merge it only when the tag push follows at once');
+  expect(releasing).toContain('the setup plugin and its skill on the main branch name a version the registry does not hold yet');
+  // the pull request step names the wait before the tag step does
+  expect(releasing.indexOf('Merge it only when the tag push follows at once')).toBeLessThan(releasing.indexOf('git tag -a'));
+});
+
 it('risk:regression the design record holds exactly one Releasing paragraph (R19)', () => {
   expect(design.split('\n').filter((line) => line.startsWith('**Releasing.**'))).toHaveLength(1);
 });

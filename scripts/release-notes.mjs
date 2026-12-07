@@ -1,7 +1,8 @@
 // Prints one version's release notes from the repository's CHANGELOG.md: the body of its `## <x.y.z> — <date>`
 // section, or of `## Unreleased`. With `--tag` the text starts with the line `accord <x.y.z>` and a blank line, the
 // shape of an annotated tag's message. One path serves the tag message and the GitHub Release body, so the two
-// cannot differ. Usage: node scripts/release-notes.mjs <x.y.z | Unreleased> [--tag] [out-file]
+// cannot differ, as long as the tag is made with `git tag -a v<x.y.z> --cleanup=verbatim -F <file>`: git's default
+// cleanup drops every line that starts with `#` from a message, the `###` part headings among them. Usage: node scripts/release-notes.mjs <x.y.z | Unreleased> [--tag] [out-file]
 // Lives outside src/, so Node built-ins are allowed here.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

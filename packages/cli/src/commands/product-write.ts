@@ -2,11 +2,11 @@
 // lines go on a new branch rules/<YYYYMMDD>-<INITIALS> cut from origin's default branch, as `accord conventions write` does (branch-write.ts), and each new rule takes the ticketless id
 // <YYYYMMDD>-<INITIALS>.r<n>; the pull request that carries it is the owner's to merge. The core applies the actions to the text (core's product/write.ts); this file reads the input, the git
 // identity and the default branch, and writes the result.
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { applyProductActions, BUSINESS_RULES_FILE, initialsOnRefs, parseProductActions, templates } from '@accord-dev/accord-core';
 import type { ProductAction, ProductKind } from '@accord-dev/accord-core';
-import { gitPeopleOnRefs, gitUserEmail, UsageError } from '../load/fs.js';
+import { gitDefaultRef, gitFilesAt, gitPeopleOnRefs, gitUserEmail, UsageError } from '../load/fs.js';
 import { shown } from '../load/script-trust.js';
 import type { CommandContext } from '../run.js';
 import { NOTHING, writeOnNewBranch } from './branch-write.js';
@@ -69,12 +69,40 @@ function readActions(kind: ProductKind, file: string, cwd: string): ProductActio
   return parsed.actions;
 }
 
+/**
+ * The in-ticket mode: the actions are applied to this checkout's own file and nothing is committed, so the calling skill commits the file with the ticket's records. The ticket must be one
+ * of this checkout that is approved. New rule ids are `<ticket>.r<n>`, above the highest n that the working copy and the default branch hold; a refused action writes nothing of the run.
+ */
+function writeInTicket(ctx: CommandContext, kind: ProductKind, plan: Plan, file: string, actions: ProductAction[], ticket: string): number {
+  if (actions.some((a) => a.type === 'promote')) {
+    throw new UsageError(`promote is a separate pull request - fix: run accord rules write without --ticket, where origin has accord/product/candidates.md${NOTHING}`);
+  }
+  const known = Object.hasOwn(ctx.snapshot.tickets, ticket) ? ctx.snapshot.tickets[ticket] : undefined;
+  if (known === undefined) {
+    throw new UsageError(`--ticket names ${shown(ticket)}, which is no ticket of this checkout - fix: pass the id of the ticket you are working, or run without --ticket for a separate pull request${NOTHING}`);
+  }
+  if (known.frontmatter?.approved_hash === undefined) {
+    throw new UsageError(`ticket ${shown(ticket)} is not approved - fix: product lines are written into a ticket that accord approve has recorded the owner's yes for${NOTHING}`);
+  }
+  const path = join(ctx.root, ...plan.file.split('/'));
+  if (existsSync(path) && !lstatSync(path).isFile()) throw new UsageError(`${plan.file} is a link or not a regular file - fix: replace it with a regular file${NOTHING}`);
+  const current = existsSync(path) ? readFileSync(path, 'utf8') : plan.empty;
+  const ref = gitDefaultRef(ctx.root);
+  const onDefault = ref === undefined ? undefined : gitFilesAt(ctx.root, ref, [plan.file])[plan.file];
+  const result = applyProductActions(kind, current, actions, { ticket }, onDefault === undefined ? {} : { alsoSeen: [onDefault] });
+  if (!result.ok) throw new UsageError(`line ${result.line} of ${shown(file)} ${shown(result.reason)}${NOTHING}`);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, result.text);
+  for (const w of result.written) ctx.stdout.write(`wrote: ${plan.file}:${w.line}: ${shown(w.text)}
+`);
+  return 0;
+}
+
 /** `accord rules write`, `accord glossary write` and `accord candidates write`: one code path, the kind choosing the file. */
 export function productWrite(ctx: CommandContext, kind: ProductKind, file: string, cwd: string, options: ProductWriteOptions = {}): number {
   const actions = readActions(kind, file, cwd);
-  if (options.ticket !== undefined) throw new UsageError(`--ticket is not available yet${NOTHING}`);
-
   const plan = PLANS[kind];
+  if (options.ticket !== undefined) return writeInTicket(ctx, kind, plan, file, actions, options.ticket);
   const who = `${utcDate().replaceAll('-', '')}-${writerInitials(ctx)}`;
   const branch = `${plan.directory}/${who}`;
   const promoting = actions.some((a) => a.type === 'promote');

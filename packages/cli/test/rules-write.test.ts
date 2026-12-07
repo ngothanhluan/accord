@@ -1,11 +1,11 @@
 // Phase 14 plan 03: `accord rules write <file> [--ticket <id>]` puts accepted product-rule actions either on a new rules/<date>-<initials> branch cut from origin's default branch
 // (a ticketless id, a temporary worktree, the checkout untouched) or, with --ticket, into the checkout's own business-rules.md with ids of that ticket and no commit.
 // Real git in tmp sandboxes with a bare origin; nothing here reaches the real origin.
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
-import { CONFIG } from '../../../test/helpers/lane.js';
+import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
 import { cleanup, gitRun, run, writeFiles } from './helpers/repo.js';
 import { makeClone } from './helpers/worktree.js';
 import type { Clone } from './helpers/worktree.js';
@@ -105,4 +105,80 @@ it('risk:regression the commit of a separate-PR write carries the product subjec
   expect(t.code, t.out + t.err).toBe(0);
   const named = BRANCH.exec(t.out)?.[1] as string;
   expect(gitRun(other.remote, 'log', '-1', '--format=%s', named).trim()).toBe(`docs(accord): product ${named}`);
+});
+
+// --- in a ticket: the checkout's own file, ids of the ticket, nothing committed ---
+
+const APPROVED = laneTicket('ST-9', { frontmatter: ['approved_hash: "fnv1a64:0123456789abcdef"'] });
+const DRAFT = laneTicket('ST-8');
+const working = (c: Clone): string => readFileSync(join(c.root, RULES), 'utf8');
+
+it('risk:data-loss rules write --ticket writes ids of that ticket above the highest on the working copy and the default branch, prints each line, and commits nothing (D-06 D-17)', async () => {
+  const c = clone({ 'accord/tickets/ST-9.md': APPROVED, [RULES]: '# Business rules\n\n- ST-9.r1 money: kept\n- ST-9.r5 money: only on the default branch\n' });
+  // the working copy lost the r5 line without committing it: the writer must still skip 5
+  writeFiles(c.root, { [RULES]: '# Business rules\n\n- ST-9.r1 money: kept\n' });
+  const head = c.git('rev-parse', 'HEAD');
+
+  const r = await run(['rules', 'write', actions('add: money: Amounts are rounded half away from zero\nadd: time: A request expires after 30 days\n'), '--ticket', 'ST-9'], c.root);
+  expect(r.code, r.out + r.err).toBe(0);
+  const wrote = r.out.split('\n').filter((l) => l.startsWith('wrote: '));
+  expect(wrote).toHaveLength(2);
+  const text = working(c);
+  expect(text).toBe('# Business rules\n\n- ST-9.r1 money: kept\n- ST-9.r6 money: Amounts are rounded half away from zero\n- ST-9.r7 time: A request expires after 30 days\n');
+  const lines = text.split('\n');
+  for (const l of wrote) {
+    const m = /^wrote: accord\/product\/business-rules\.md:(\d+): (.*)$/.exec(l);
+    expect(m, l).not.toBeNull();
+    expect(lines[Number((m as RegExpExecArray)[1]) - 1]).toBe((m as RegExpExecArray)[2]);
+  }
+  // no commit, no branch, no push: the file is the only change
+  expect(c.git('rev-parse', 'HEAD')).toBe(head);
+  expect(c.git('status', '--porcelain', '--untracked-files=all').trim()).toBe(`M ${RULES}`);
+  expect(c.git('branch', '--list').trim().replace('* ', '')).toBe('main');
+  expect(gitRun(c.remote, 'branch', '--list').trim().replace('* ', '')).toBe('main');
+});
+
+it('risk:data-loss rules write --ticket refuses an id that is no ticket of the checkout, an unapproved ticket, and promote, and writes nothing (D-06 D-09a)', async () => {
+  const c = clone({ 'accord/tickets/ST-9.md': APPROVED, 'accord/tickets/ST-8.md': DRAFT });
+  for (const [what, args, input] of [
+    ['an unknown ticket', ['--ticket', 'NOPE-1'], 'add: money: x\n'],
+    ['an unapproved ticket', ['--ticket', 'ST-8'], 'add: money: x\n'],
+    ['promote', ['--ticket', 'ST-9'], 'promote 3: money: x\n'],
+  ] as const) {
+    const r = await run(['rules', 'write', actions(input), ...args], c.root);
+    expect(r.code, `${what}: ${r.out}${r.err}`).toBe(2);
+    expect(existsSync(join(c.root, RULES)), what).toBe(false);
+  }
+});
+
+it('risk:data-loss rules write --ticket changes and retires in place, and a refused action writes nothing of the run (D-06)', async () => {
+  const c = clone({ 'accord/tickets/ST-9.md': APPROVED, [RULES]: '# Business rules\n\n- ST-9.r1 money: first\n- ST-9.r2 money: second\n' });
+  const before = working(c);
+  const bad = await run(['rules', 'write', actions('add: money: would be written\nretire ST-9.r99: it is not there\n'), '--ticket', 'ST-9'], c.root);
+  expect(bad.code, bad.out + bad.err).toBe(2);
+  expect(bad.err).toContain('line 2');
+  expect(working(c)).toBe(before);
+
+  const r = await run(['rules', 'write', actions('change ST-9.r1: money: first, reworded\nretire ST-9.r2: no longer sold\n'), '--ticket', 'ST-9'], c.root);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(working(c)).toBe('# Business rules\n\n- ST-9.r1 money: first, reworded\n\n## Retired\n\n- ST-9.r2 retired by ST-9: no longer sold\n');
+  const again = await run(['rules', 'write', actions('retire ST-9.r2: twice\n'), '--ticket', 'ST-9'], c.root);
+  expect(again.code, again.out + again.err).toBe(2);
+  expect(again.err).toContain('already retired');
+});
+
+it('risk:data-loss rules write without a ticket retires and promotes on the separate branch and refuses an unknown id before pushing (D-06 D-09a)', async () => {
+  const candidates = '# Candidates\n\n- a request older than 30 days expires — evidence: src/expire.ts — seen: 2026-12-01\n';
+  const c = clone({ [RULES]: '# Business rules\n\n- 20261201-XY.r1 money: an old ticketless rule\n', 'accord/product/candidates.md': candidates });
+  const bad = await run(['rules', 'write', actions('retire 20261201-XY.r1: replaced\nretire 20261201-XY.r9: not there\n')], c.root);
+  expect(bad.code, bad.out + bad.err).toBe(2);
+  expect(bad.err).toContain('line 2');
+  expect(gitRun(c.remote, 'branch', '--list', 'rules/*').trim()).toBe('');
+
+  const r = await run(['rules', 'write', actions('retire 20261201-XY.r1: replaced\npromote 3: time: A request older than 30 days is expired\n')], c.root);
+  expect(r.code, r.out + r.err).toBe(0);
+  const m = BRANCH.exec(r.out) as RegExpExecArray;
+  expect(gitRun(c.remote, 'show', `${m[1]}:${RULES}`)).toBe(`# Business rules\n\n- ${m[2]}-AB.r1 time: A request older than 30 days is expired\n\n## Retired\n\n- 20261201-XY.r1 retired by ${m[2]}-AB: replaced\n`);
+  expect(gitRun(c.remote, 'show', `${m[1]}:accord/product/candidates.md`)).toBe('# Candidates\n\n');
+  expect(gitRun(c.remote, 'diff', '--name-only', 'main', m[1]).trim().split('\n').sort()).toEqual(['accord/product/business-rules.md', 'accord/product/candidates.md']);
 });

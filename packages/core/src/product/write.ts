@@ -117,18 +117,20 @@ function afterLastContent(doc: Doc, end: number): number {
   return i;
 }
 
-/** Appends `added` at the end of the live list: after the last non-blank line above the Retired heading, or of the file when it has none. */
+/** Appends `added` at the end of the live list: after the last non-blank line above the Retired heading, or of the file when it has none; a list that has no item yet is set off by a blank line. */
 function appendLive(doc: Doc, added: readonly string[]): void {
   const heading = retiredIndex(doc);
-  doc.lines.splice(afterLastContent(doc, heading === -1 ? doc.lines.length : heading), 0, ...added);
+  const at = afterLastContent(doc, heading === -1 ? doc.lines.length : heading);
+  doc.lines.splice(at, 0, ...(at > 0 && !/^[-*+] /.test(doc.lines[at - 1]) ? [''] : []), ...added);
 }
 
-/** Appends `added` under the Retired heading, creating the heading at the end of the file when it is absent. */
+/** Appends `added` under the Retired heading, creating the heading at the end of the file when it is absent. The section runs to the end of the file, so blank lines after its last line are dropped. */
 function appendRetired(doc: Doc, added: readonly string[]): void {
   const heading = retiredIndex(doc);
   const at = afterLastContent(doc, doc.lines.length);
-  if (heading === -1) doc.lines.splice(at, 0, ...(at === 0 ? [] : ['']), RETIRED_HEADING, '', ...added);
-  else doc.lines.splice(at, 0, ...(at === heading + 1 ? [''] : []), ...added);
+  const lead = heading === -1 ? [...(at === 0 ? [] : ['']), RETIRED_HEADING, ''] : at === heading + 1 ? [''] : [];
+  doc.lines.length = at;
+  doc.lines.push(...lead, ...added, '');
 }
 
 /** Why a line may not be written: the delivery line check, an HTML comment marker. */

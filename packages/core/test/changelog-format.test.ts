@@ -49,7 +49,7 @@ const OLD_ENTRY = `Release 0.30.0 is a minor release. It carries Phase 12, which
 const INTRO_OLD =
   'The first group moves no rule to a new cut-off, so a ticket in flight gets each of its changes at once; the finding kind mark of a later group has the cut-off 0.30.0, named below, and a ticket claimed at 0.30.0 or later is held to it.';
 const INTRO_NEW =
-  'Only the finding kind mark moves to a new cut-off, 0.30.0, and a ticket claimed at 0.30.0 or later is held to it; every other change gives a ticket in flight each of its changes at once.';
+  'Apart from the finding kind mark, the release moves no rule to a new cut-off, so a ticket in flight gets each of its changes at once; the finding kind mark has the cut-off 0.30.0, and a ticket claimed at 0.30.0 or later is held to it.';
 const RULE_SENTENCE = 'From 0.30.0 `accord record` and `accord gate done` refuse a Must or Should finding of a review that has no kind or a kind off the list.';
 
 it('risk:parsing every ## heading is Unreleased or a version and date, versions descend strictly and Unreleased comes first', () => {

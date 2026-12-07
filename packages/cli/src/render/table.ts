@@ -3,6 +3,7 @@
 // on every host and can be pinned by a golden. A narrow terminal wraps, which is the shell's job.
 // Pure and colour-free, the same shape as core's lint/render.ts: data in, text out, ending in a
 // newline; the caller decides about colour.
+import { ISSUE_LINK_MAX } from '@accord-dev/accord-core';
 import type { StatusRow } from '@accord-dev/accord-core';
 
 /**
@@ -66,6 +67,9 @@ const LANE_COLUMNS: Column[] = [
   { head: 'blocked by', budget: 28, cell: (r) => (r.blockedBy ?? []).join(' ') || EMPTY_CELL },
 ];
 
+/** Shown only when a visible row has a link, so a table of tickets with no linked issue is unchanged. The budget is the longest link there is, so a link is never cut. */
+const LINK_COLUMN: Column = { head: 'link', budget: ISSUE_LINK_MAX, cell: (r) => r.link ?? EMPTY_CELL };
+
 // T-05-11: a frontmatter value is untrusted text rendered into a terminal. Anything outside printable
 // ASCII becomes a space before anything is measured, which is two invariants in one predicate: an
 // escape or a C0 control cannot inject an ANSI sequence or forge a row, and a box-drawing glyph or a
@@ -99,9 +103,10 @@ export const fit = (v: string, budget: number): string => (v.length <= budget ? 
  * same length and a truncated cell is visible against its neighbours.
  */
 export function renderRows(rows: StatusRow[], trackerCells?: Record<string, string>): string {
-  const columns = rows.some((r) => r.lane !== undefined)
-    ? [...COLUMNS.slice(0, -1), ...LANE_COLUMNS, COLUMNS[COLUMNS.length - 1]]
-    : COLUMNS;
+  const columns = [
+    ...(rows.some((r) => r.lane !== undefined) ? [...COLUMNS.slice(0, -1), ...LANE_COLUMNS, COLUMNS[COLUMNS.length - 1]] : COLUMNS),
+    ...(rows.some((r) => r.link !== undefined) ? [LINK_COLUMN] : []),
+  ];
   const cells = rows.map((r) => columns.map((c) => fit(sanitise(c.cell(r, trackerCells?.[r.id])), c.budget)));
   const widths = columns.map((c, i) => Math.max(c.head.length, ...cells.map((row) => row[i].length)));
   const line = (values: string[]): string => values.map((v, i) => v.padEnd(widths[i])).join(GAP);

@@ -1,13 +1,13 @@
 // Phase 11 G3 (D-07 to D-11, D-16; 11-ac-10, 11-ac-11): the spec's UI tickets section, the design record and the release notes describe the ui work. The spec says the visual options at approach, the four
 // screenshot-or-owner tiers, the name-only check at the verified commit, and no longer says `blocked`, never pass for a UI scenario; docs/design.md has the **UI tickets.** paragraph and names the owner
-// check in its *Fresh context* sentence; releases.md lists the G3 lines. The helpers follow design-lenses.test.ts (copied, not imported).
+// check in its *Fresh context* sentence; CHANGELOG.md lists the G3 lines. The helpers follow design-lenses.test.ts (copied, not imported).
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const spec = read('../../../docs/specs/2026-10-12-workflow-layer-design.md');
 const design = read('../../../docs/design.md');
-const releases = read('../../../docs/releases.md');
+const releases = read('../../../CHANGELOG.md');
 const flat = (text: string): string => text.replace(/\s+/g, ' ');
 /** The phrases a text lacks, so a failing case names each one. */
 const lacks = (text: string, parts: readonly string[]): string[] => parts.filter((p) => !text.includes(p));
@@ -18,7 +18,7 @@ const paragraph = (name: string): string => {
   const end = design.indexOf('\n\n', start);
   return design.slice(start, end < 0 ? undefined : end);
 };
-/** The section of releases.md that holds this phase: `## 0.23.0 — <date>` once released, `## Unreleased` before; up to the next `## ` heading; empty when there is none. */
+/** The section of CHANGELOG.md that holds this phase: `## 0.23.0 — <date>` once released, `## Unreleased` before; up to the next `## ` heading; empty when there is none. */
 const unreleased = (): string => {
   let start = releases.indexOf('\n## 0.23.0 — ');
   if (start < 0) start = releases.indexOf('\n## Unreleased');
@@ -95,7 +95,7 @@ it('risk:regression the spec, design record and release notes describe the ui wo
   for (const p of lacks(fresh, ['`@ui` criterion', "owner's check", '`Tier: owner check`'])) bad.push('design.md *Fresh context* lacks: ' + p);
 
   const notes = flat(unreleased());
-  if (notes === '') bad.push('releases.md has no ## Unreleased section');
+  if (notes === '') bad.push('CHANGELOG.md has no ## Unreleased section');
   for (const p of lacks(notes, [
     '`ui:`',
     '`ui.direction`',
@@ -114,14 +114,14 @@ it('risk:regression the spec, design record and release notes describe the ui wo
     '`gate.ui-evidence-missing`',
     '`load.tier-invalid`',
     'claimed before 0.23.0',
-  ])) bad.push('releases.md ## Unreleased lacks: ' + p);
+  ])) bad.push('CHANGELOG.md ## Unreleased lacks: ' + p);
 
   expect(bad).toEqual([]);
 });
 
 it('risk:regression every rule id G3 registered appears in the release notes of the unreleased version, with the init suggestions (11-ac-10, 11-ac-12, D-12, D-16)', () => {
   const notes = unreleased();
-  expect(notes, 'docs/releases.md has no ## Unreleased section').not.toBe('');
+  expect(notes, 'CHANGELOG.md has no ## Unreleased section').not.toBe('');
   expect(lacks(notes, ['gate.ui-evidence-missing', 'load.tier-invalid'])).toEqual([]);
   expect(lacks(flat(notes), ['`suggestion: ui:`', '`proposal: ui.screenshots', 'does not suit CI', 'Nothing is installed'])).toEqual([]);
 });

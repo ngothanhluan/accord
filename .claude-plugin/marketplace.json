@@ -1,0 +1,14 @@
+{
+  "name": "accord-install",
+  "owner": {
+    "name": "accord"
+  },
+  "description": "Add accord to a repository from inside Claude Code",
+  "plugins": [
+    {
+      "name": "accord-setup",
+      "source": "./plugins/accord-setup",
+      "description": "Runs accord init at one exact version, then the onboarding walk"
+    }
+  ]
+}

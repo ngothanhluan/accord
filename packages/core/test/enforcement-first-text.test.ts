@@ -128,15 +128,19 @@ it('risk:regression the reviewer test policy keeps every item and adds a stale t
   ).toEqual([]);
 });
 
-it('risk:regression releases.md opens with an Unreleased section above 0.29.1 that names the hint of accord round, the lane S grounds round, the executor and reviewer test lines and verify\'s enforcement order, and says no rule moves to a new cut-off (12-ac-12, D-06, D-07, D-08, D-10)', () => {
-  const releases = readFileSync(new URL('../../../docs/releases.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-  // the section is `## Unreleased` before the release and `## 0.30.0 — <date>` once the release pull request renamed it
-  let start = releases.indexOf('\n## Unreleased\n');
-  if (start < 0) start = releases.indexOf('\n## 0.30.0 — ');
-  expect(start, 'docs/releases.md has no ## Unreleased or ## 0.30.0 section').toBeGreaterThan(-1);
+it('risk:regression CHANGELOG.md holds the 0.30.0 section above 0.29.1 that names the hint of accord round, the lane S grounds round, the executor and reviewer test lines and verify\'s enforcement order, and says no rule moves to a new cut-off (12-ac-12, D-06, D-07, D-08, D-10)', () => {
+  const releases = readFileSync(new URL('../../../CHANGELOG.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  // the section is `## 0.30.0 — <date>` once released and `## Unreleased` before the release pull request renames it
+  let start = releases.indexOf('\n## 0.30.0 — ');
+  if (start < 0) start = releases.indexOf('\n## Unreleased\n');
+  expect(start, 'CHANGELOG.md has no ## 0.30.0 or ## Unreleased section').toBeGreaterThan(-1);
   const released = releases.indexOf('\n## 0.29.1 — ');
-  expect(start, 'the Unreleased section is not above ## 0.29.1').toBeLessThan(released);
-  expect(releases.indexOf('\n## '), 'a section opens before ## Unreleased').toBe(start);
+  expect(start, 'the 0.30.0 section is not above ## 0.29.1').toBeLessThan(released);
+  // a later `## Unreleased` section and every release after 0.30.0 sit above it: set them aside, then the first section left is 0.30.0
+  const rest = releases
+    .replace(/^## Unreleased\n[\s\S]*?(?=^## )/m, '')
+    .replace(/^## (?:0\.30\.[1-9]\d*|0\.(?:3[1-9]|[4-9]\d)\.\d+|[1-9]\d*\.\d+\.\d+) —[^\n]*\n[\s\S]*?(?=^## 0\.30\.0 — )/m, '');
+  expect(/^## 0\.30\.0 — \d{4}-\d{2}-\d{2}\n/.test(rest.slice(rest.search(/^## /m))), 'the first released section of CHANGELOG.md is not ## 0.30.0').toBe(true);
   const section = flat(releases.slice(start, releases.indexOf('\n## ', start + 1)));
   expect(
     lacks(section, [

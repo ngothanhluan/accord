@@ -56,11 +56,17 @@ export function slugOf(title: string, length: number): string {
  * `branch_slug_length` (R-2: `ticket` when nothing is left), `{type}` its `change:` word when `branch_types` lists it. R-4: with no
  * listed word the literal `{type}` stays, so the caller can tell and refuse; no type is ever guessed.
  */
-export function renderBranch(template: string, fields: { id: string; title?: string; change?: string }, config?: Pick<AccordConfig, 'branch_types' | 'branch_slug_length'>): string {
+export function renderBranch(template: string, fields: { id: string; title?: string; change?: string; key?: string | undefined }, config?: Pick<AccordConfig, 'branch_types' | 'branch_slug_length'>): string {
   const length = Number(config?.branch_slug_length ?? DEFAULT_SLUG_LENGTH);
+  // a Linear or Jira key leads the `{slug}` part with its case kept and does not count against `branch_slug_length`; a template without `{slug}` never carries it, because every reader takes the whole tail of such a name as the id
+  const slug = (): string => {
+    const part = slugOf(fields.title ?? '', length);
+    if (fields.key === undefined) return part || EMPTY_SLUG;
+    return part === '' ? fields.key : `${fields.key}-${part}`;
+  };
   return template
     .replace('{id}', () => fields.id)
-    .replace('{slug}', () => slugOf(fields.title ?? '', length) || EMPTY_SLUG)
+    .replace('{slug}', slug)
     .replace('{type}', (token) => (fields.change !== undefined && branchTypesOf(config).includes(fields.change) ? fields.change : token));
 }
 
@@ -83,8 +89,15 @@ export function branchGlob(template: string): string {
   return template.replace('{id}', '*').replace('{slug}', '*');
 }
 
-/** Issue #341 D-08: the title and `change:` of a ticket's frontmatter text, read even when it fails its schema; a field that is missing or not a string is left out; never throws. */
-export function branchFieldsOf(ticketText: string): { title?: string; change?: string } {
+/** The `tracker:` value of a ticket when it is a map whose every value is a string, else undefined. */
+function trackerMapOf(value: unknown): Record<string, string> | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  const entries = Object.entries(value);
+  return entries.every(([, v]) => typeof v === 'string') ? (Object.fromEntries(entries) as Record<string, string>) : undefined;
+}
+
+/** Issue #341 D-08: the title, `change:` and `tracker:` of a ticket's frontmatter text, read even when it fails its schema; a field that is missing or not a string (a `tracker:` that is not a map of strings) is left out; never throws. */
+export function branchFieldsOf(ticketText: string): { title?: string; change?: string; tracker?: Record<string, string> } {
   try {
     const yaml = splitFrontmatter(normaliseText(ticketText)).yaml;
     if (yaml === null) return {};
@@ -92,6 +105,7 @@ export function branchFieldsOf(ticketText: string): { title?: string; change?: s
     return {
       ...(typeof map?.title === 'string' ? { title: map.title } : {}),
       ...(typeof map?.change === 'string' ? { change: map.change } : {}),
+      ...(trackerMapOf(map?.tracker) === undefined ? {} : { tracker: trackerMapOf(map?.tracker) as Record<string, string> }),
     };
   } catch {
     return {};

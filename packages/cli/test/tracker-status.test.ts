@@ -375,8 +375,8 @@ describe('github-issues behind the tracker interface (ST-LN-97 t3-ac-1)', () => 
       ]);
       expect(calls[0].auth).toBe('Bearer ght_t');
       expect(err).toBe('tracker acme/app: #9 HTTP 404\n');
-      expect(cellOf(out, 'ISS-7')).toBe('ISS-7    story  open    -       no   0/3       -      0/1 none  #7 open Log in ui,auth');
-      expect(cellOf(out, 'ISS-9').trimEnd()).toBe('ISS-9    story  open    -       no   0/3       -      0/1 none  -');
+      expect(cellOf(out, 'ISS-7')).toBe('ISS-7    story  open    -       no   0/3       -      0/1 none  #7 open Log in ui,auth  https://github.com/acme/app/issues/7');
+      expect(cellOf(out, 'ISS-9').trimEnd()).toBe('ISS-9    story  open    -       no   0/3       -      0/1 none  ' + '-'.padEnd(22) + '  https://github.com/acme/app/issues/9');
       expect(out + err).not.toContain('ght_t');
     } finally {
       cleanup(repo);

@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import type { Dirent } from 'node:fs';
 import { resolve } from 'node:path';
-import { branchFieldsOf, branchGlob, branchIdCandidates, branchTypesOf, changeProblem, DEFAULT_BRANCH_TEMPLATE, firstMainSlice, forbiddenLines, isResearchPath, isSha, isSideBranchTip, loadConfig, loadSnapshot, parseRepoUrl, pinBefore, pinOf, progressPushTarget, REPO_NAME, renderBranch, renderSubject, RULESET_FROM, rulesetOfTicket, SAFE_ID, setFrontmatterKey, shaEqual, statusRows, subjectsFor, trailerReason, workOf } from '@accord-dev/accord-core';
+import { branchFieldsOf, branchGlob, branchIdCandidates, branchTypesOf, changeProblem, DEFAULT_BRANCH_TEMPLATE, firstMainSlice, forbiddenLines, isResearchPath, isSha, isSideBranchTip, loadConfig, loadSnapshot, parseRepoUrl, pinBefore, pinOf, progressPushTarget, REPO_NAME, renderBranch, renderSubject, RULESET_FROM, rulesetOfTicket, SAFE_ID, setFrontmatterKey, shaEqual, statusRows, subjectsFor, trackerKeyOf, trailerReason, workOf } from '@accord-dev/accord-core';
 import type { AccordConfig, RepoSnapshot } from '@accord-dev/accord-core';
 import type { ContentMemo } from '../load/fs.js';
 import { gitClaimFacts } from '../load/claim-facts.js';
@@ -59,12 +59,17 @@ export function gitOk(cwd: string, args: string[]): boolean {
  * The ticket's branch: the claim branch git already shows, else the template rendered from the ticket's id, title and change: word (the checkout's copy, or `fields`
  * when the caller read a newer copy), as `accord status` prints it. A name still holding `{type}` means the ticket has no allowed change word (R-4).
  */
-export function branchOf(snapshot: RepoSnapshot, id: string, fields?: { title?: string; change?: string }): string {
+export function branchOf(snapshot: RepoSnapshot, id: string, fields?: { title?: string; change?: string; key?: string; tracker?: Record<string, string> }): string {
   if (snapshot.claimBranches !== undefined && Object.hasOwn(snapshot.claimBranches, id)) return snapshot.claimBranches[id];
   const own = snapshot.tickets[id]?.frontmatter;
   const title = fields?.title ?? own?.title;
   const change = fields?.change ?? own?.change;
-  return renderBranch(snapshot.claimTemplate ?? DEFAULT_BRANCH_TEMPLATE, { id, ...(title === undefined ? {} : { title }), ...(change === undefined ? {} : { change }) }, snapshot.config);
+  const key = fields?.key ?? trackerKeyOf(snapshot.config, fields?.tracker ?? own?.tracker, id);
+  return renderBranch(
+    snapshot.claimTemplate ?? DEFAULT_BRANCH_TEMPLATE,
+    { id, ...(title === undefined ? {} : { title }), ...(change === undefined ? {} : { change }), ...(key === undefined ? {} : { key }) },
+    snapshot.config,
+  );
 }
 
 /** R-4: a claim name that still holds `{type}` has no allowed change word; no type is guessed, so the claim is refused before any git write. `why` says what is missing, in the caller's words (IN-03). */

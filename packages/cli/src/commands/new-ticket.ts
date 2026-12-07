@@ -8,7 +8,7 @@
 // only to substitute.
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { branchTypesOf, changeProblem, DEFAULT_BRANCH_TEMPLATE, insertTeamSections, nextTicketId, setFrontmatterKey, templates, titleProblem, titleRuleLine, TRACKER_KEY, trackerKeyOk } from '@accord-dev/accord-core';
+import { branchTypesOf, changeProblem, DEFAULT_BRANCH_TEMPLATE, insertTeamSections, ISSUE_NUMBER, nextTicketId, setFrontmatterKey, templates, titleProblem, titleRuleLine, TRACKER_KEY, trackerKeyOk } from '@accord-dev/accord-core';
 import type { Lane } from '@accord-dev/accord-core';
 import { UsageError } from '../load/fs.js';
 import { conventionsNotice } from './audit.js';
@@ -23,7 +23,7 @@ import type { CommandContext } from '../run.js';
 export function newTicket(
   ctx: CommandContext,
   givenId: string | undefined,
-  options: { type: 'epic' | 'story' | 'bug'; lane?: Lane; worktree?: boolean; title?: string; queue?: boolean; note?: string[]; related?: string; dupCheck?: boolean; split?: string; change?: string },
+  options: { type: 'epic' | 'story' | 'bug'; lane?: Lane; worktree?: boolean; title?: string; queue?: boolean; note?: string[]; related?: string; dupCheck?: boolean; split?: string; change?: string; tracker?: string },
   cwd: string = ctx.root,
 ): number {
   // Issue #341 D-04, R-7: --change is checked before anything is read or written: a split names many tickets, and the word must be one the team lists
@@ -32,6 +32,8 @@ export function newTicket(
     const problem = changeProblem(options.change, ctx.snapshot.config);
     if (problem !== undefined) throw new UsageError('--change ' + options.change + ': ' + problem + ' - nothing was written');
   }
+  // --tracker is checked before anything is read or written, for the same reason: its value ends up in the ticket's frontmatter and in the claim branch name
+  const trackerAdapter = options.tracker === undefined ? undefined : trackerFlagAdapter(ctx, options.tracker, options.split !== undefined);
   // ST-LN-28 D-14: an approved split writes the epic and every story in one step; it has its own refusals, and the split file's titles stand in for --title
   if (options.split !== undefined) return newSplit(ctx, givenId, { ...options, split: options.split }, cwd);
   // ST-LN-83 D-03: every bad flag is refused before anything is read, written or pushed
@@ -172,6 +174,8 @@ export function newTicket(
   if (title !== undefined) text = setFrontmatterKey(text, 'title', title);
   // Issue #341 D-04: the kind of change, one word of branch_types, on every path
   if (options.change !== undefined) text = setFrontmatterKey(text, 'change', options.change);
+  // The tracker issue the ticket works on: only its key, keyed by the adapter; the link is built from it when it is read
+  if (options.tracker !== undefined && trackerAdapter !== undefined) text = setFrontmatterKey(text, 'tracker', { [trackerAdapter]: options.tracker });
   // ST-LN-22 D-08: the tickets the session judged this request to continue, a block list; none writes no key
   if (related !== undefined && related.length > 0) text = setFrontmatterKey(text, 'related', related);
   // ST-LN-50 D-10: the team's own sections go into every story and bug ticket, in the plain and the --worktree path alike; an epic holds none
@@ -200,6 +204,27 @@ export function newTicket(
   writeFileSync(file, text);
   ctx.stdout.write(rel + '\n');
   return 0;
+}
+
+/**
+ * The adapter `--tracker` is written under, or a refusal: the adapter must be one that links an issue (not none or script), the value must have the form the adapter's issues have, and a Linear or Jira key is never
+ * given beside the id when the id already is the key. The value is not echoed back: it came from the command line and may hold anything.
+ */
+function trackerFlagAdapter(ctx: CommandContext, value: string, split: boolean): 'github-issues' | 'jira' | 'linear' {
+  const adapter = ctx.snapshot.config?.tracker.adapter;
+  if (split) throw new UsageError('--tracker cannot go with --split, which writes many tickets: give each story its own tracker: afterwards - nothing was written');
+  if (adapter !== 'github-issues' && adapter !== 'jira' && adapter !== 'linear') {
+    throw new UsageError(`--tracker needs tracker.adapter github-issues, jira or linear in accord/config.yml (it is ${adapter ?? 'not set'}) - nothing was written`);
+  }
+  if (adapter === 'github-issues') {
+    if (!ISSUE_NUMBER.test(value)) throw new UsageError('--tracker under github-issues is an issue number, e.g. 42 - nothing was written');
+  } else {
+    if (ctx.snapshot.config?.ids?.mode === 'tracker') {
+      throw new UsageError(`--tracker is not needed under ids.mode tracker: the ticket id is the ${adapter} key, so give the key as the id, e.g. accord new ticket ENG-123 - nothing was written`);
+    }
+    if (!TRACKER_KEY.test(value)) throw new UsageError(`--tracker under ${adapter} is an issue key: a project key in capital letters, a hyphen and the issue number, e.g. ENG-123 - nothing was written`);
+  }
+  return adapter;
 }
 
 /** `text` with the placeholder lines of `## Intent` replaced by the queued-draft opening line and one `- <note>` per note; the template's own guidance comment stays. */

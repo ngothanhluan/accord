@@ -295,12 +295,18 @@ function trackerKeys(commits: Commit[], names: string[]): Proposal | undefined {
   return { key: 'ids', value: { mode: 'tracker', projects }, evidence: `${parts.join(' and ')} carry a ticket key (${projects.join(', ')})` };
 }
 
-const LINEAR_LINK = /https?:\/\/linear\.app(?![A-Za-z0-9.-])/gi;
+// The first path segment, when the whole segment fits a workspace name: a longer or dotted one leaves the group unmatched.
+const LINEAR_LINK = /https?:\/\/linear\.app(?![A-Za-z0-9.-])(?:\/([A-Za-z0-9][A-Za-z0-9-]{0,62})(?![A-Za-z0-9_~%-]|\.[A-Za-z0-9]))?/gi;
+/** First path segments of linear.app that are Linear's own pages, not a workspace. */
+const LINEAR_RESERVED = new Set([
+  'login', 'signup', 'docs', 'changelog', 'pricing', 'features', 'about', 'blog', 'customers', 'contact', 'developers', 'integrations', 'method', 'readme', 'security', 'terms', 'privacy',
+]);
 const JIRA_LINK = /https?:\/\/([A-Za-z0-9][A-Za-z0-9-]{0,62})\.atlassian\.net(?![A-Za-z0-9.-])/gi;
 
 /**
  * `tracker` from the first link to linear.app or atlassian.net found in README.md, then the files under `.github`, then the recent commit
- * messages. Jira needs the site (`https://<name>.atlassian.net`), which the link gives; Linear needs nothing more.
+ * messages. Jira needs the site (`https://<name>.atlassian.net`), which the link gives. Linear works without a url; the first link that names a workspace (not one of Linear's own pages) gives `https://linear.app/<workspace>`,
+ * which lets accord status print each issue's link.
  */
 function trackerLinks(root: string, commits: Commit[]): Proposal | undefined {
   const tracked = trackedFiles(root, ['README.md', '.github']);
@@ -317,7 +323,10 @@ function trackerLinks(root: string, commits: Commit[]): Proposal | undefined {
     const jiraFirst = jira.length > 0 && (linear.length === 0 || (jira[0].index ?? 0) < (linear[0].index ?? 0));
     const n = jiraFirst ? jira.length : linear.length;
     const host = jiraFirst ? 'atlassian.net' : 'linear.app';
-    const value = jiraFirst ? { adapter: 'jira', url: `https://${jira[0][1].toLowerCase()}.atlassian.net` } : { adapter: 'linear' };
+    const workspace = linear.map((m) => m[1]?.toLowerCase()).find((w) => w !== undefined && !LINEAR_RESERVED.has(w));
+    const value = jiraFirst
+      ? { adapter: 'jira', url: `https://${jira[0][1].toLowerCase()}.atlassian.net` }
+      : { adapter: 'linear', ...(workspace === undefined ? {} : { url: `https://linear.app/${workspace}` }) };
     return { key: 'tracker', value, evidence: `${n} ${host} link${n === 1 ? '' : 's'} in ${where}` };
   }
   return undefined;

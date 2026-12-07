@@ -172,3 +172,33 @@ it('risk:regression finish.md says who removes the worktree once and failure.md 
   expect(rendered('failure.md').length).toBeGreaterThan(0);
   expect(bad).toEqual([]);
 });
+
+// the closing lines of the last slice (D-11, D-15, R26): what each means to the session, and that accord never closes an issue itself
+it('risk:regression pr-wait.md names the closes and does-not-close lines and says accord never closes an issue, and slices.md says which slice carries Fixes and which Refs (D-11, D-15)', () => {
+  const bad: string[] = [];
+  for (const f of rendered('pr-wait.md')) {
+    for (const p of lacks(f.text, [
+      '`pr-wait: #<n> closes <repo>#<i> on merge`',
+      '`pr-wait: #<n> does not close <repo>#<i>; close it by hand after the merge`',
+      '`pr-wait: could not check whether #<n> closes <repo>#<i>: ...`',
+      'and never the last line',
+      'A `closes` line needs nothing',
+      'repeated to the owner in the merged report, since accord never closes an issue itself',
+      'A `could not check` line is shown once',
+    ])) {
+      bad.push(f.label + ' lacks: ' + p);
+    }
+  }
+  for (const f of rendered('slices.md')) {
+    for (const p of lacks(f.text, [
+      "ends the last slice's body with `Fixes <repo>#<n>`",
+      'every slice built in another repository, with `Refs <repo>#<n>`',
+      'GitHub reads `Fixes` only once that pull request targets the default branch, which `accord pr wait` arranges',
+    ])) {
+      bad.push(f.label + ' lacks: ' + p);
+    }
+  }
+  expect(rendered('pr-wait.md').length).toBeGreaterThan(0);
+  expect(rendered('slices.md').length).toBeGreaterThan(0);
+  expect(bad).toEqual([]);
+});

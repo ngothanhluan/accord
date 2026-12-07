@@ -7,6 +7,8 @@ import { describe, expect, it } from 'vitest';
 const read = (relative: string): string => readFileSync(fileURLToPath(new URL(relative, import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
 
 const DISCUSS = read('../skills/accord/intent-discuss.md');
+// The accord skill is at its size cap, so the rule sits in worktree.md, the file every session reads first for its commit rules; SKILL.md names it in its first paragraph.
+const SESSION = read('../skills/accord/worktree.md');
 const SKILL = read('../skills/accord/SKILL.md');
 
 /** The numbered steps of the discuss file, each flattened to one line of text, keyed by its number. */
@@ -59,10 +61,11 @@ describe('the discuss stage commits once', () => {
 });
 
 describe('the subject of a record-only change', () => {
-  it('risk:regression accord/SKILL.md Rules say a record-only change goes into the stage\'s next commit and name the three subject kinds (999.96)', () => {
-    const rules = SKILL.slice(SKILL.indexOf('## Rules')).replace(/\s+/g, ' ');
-    expect(rules).toContain('never one of its own');
-    for (const kind of ['accord subject intent', 'approach_round', 'plan_round']) expect(rules, kind).toContain('`' + kind + '`');
+  it('risk:regression the session rules of accord/worktree.md say a record-only change goes into the stage\'s next commit and name the three subject kinds (999.96)', () => {
+    expect(SKILL).toContain('the session check in `./worktree.md`');
+    const rules = SESSION.replace(/\s+/g, ' ');
+    expect(rules).toContain('never a commit of its own');
+    for (const kind of ['accord subject', 'intent', 'approach_round', 'plan_round']) expect(rules, kind).toContain('`' + kind + '`');
     expect(rules).toContain('a tail naming what it records');
   });
 });

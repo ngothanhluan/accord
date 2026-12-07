@@ -27,7 +27,7 @@ This covers a raw idea to interview too. Go back and forth in a Socratic way, on
 
 ## Queue an idea
 
-Follow `./queue.md` with the idea. It writes a draft ticket on its own branch, `backlog/<id>-<date>`, or the name the `branch:` template gives it with `chore` as its type when config.yml sets one, cut from origin's default branch and never touches this session's ticket, so it runs in a ticket session too.
+Follow `./queue.md` with the idea. It writes a draft ticket on its own branch, `backlog/<id>-<date>`, or the name the `branch:` template gives it with `chore` as its type when `branch:` names new claims with a template other than `t/{id}`, cut from origin's default branch and never touches this session's ticket, so it runs in a ticket session too.
 
 ## Research
 

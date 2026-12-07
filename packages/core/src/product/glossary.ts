@@ -103,6 +103,9 @@ function nonEntries(text: string): { line: number; text: string }[] {
     .map((v) => ({ line: v.line, text: v.shown.trim() }));
 }
 
+/** The 1-based line numbers of the lines above the Retired heading that are no heading, no entry and no sample, in line order: what `lint.glossary-entry` reports, without the lines themselves. */
+export const glossaryNonEntryLines = (text: string): number[] => nonEntries(text).map((l) => l.line);
+
 type Draft = Omit<Finding, 'level' | 'rule'>;
 
 const textOf = (snapshot: RepoSnapshot): string | undefined => (Object.hasOwn(snapshot.files, GLOSSARY_FILE) ? snapshot.files[GLOSSARY_FILE] : undefined);

@@ -33,21 +33,30 @@ export interface ProductWriteOptions {
   ticket?: string;
 }
 
-/** The initials of the people entry for the git email, from this checkout's people, else from the default branch and the fetched branches; a person with none is refused with the fix. */
-function writerInitials(ctx: CommandContext): string {
-  const email = gitUserEmail(ctx.root);
-  if (email === '') {
-    throw new UsageError('git user.email is not set - set it with git config user.email <you@example.com>, then register it under people in accord/config.yml' + NOTHING);
-  }
-  const people = ctx.snapshot.config?.people;
+/**
+ * The git email of this checkout and the initials of its people entry, from `people` of the config the caller holds, else from the default branch and the fetched branches (as
+ * `accord new ticket` finds them). `initials` is undefined when there is none, or when the entry is not 2 to 4 capital letters; `email` is empty when git has none set.
+ */
+export function initialsOfWriter(root: string, people: Readonly<Record<string, string>> | undefined): { email: string; initials?: string } {
+  const email = gitUserEmail(root);
+  if (email === '') return { email };
   const own = people === undefined ? undefined : Object.keys(people).find((k) => k.toLowerCase() === email.toLowerCase());
   let initials: string | undefined = people !== undefined && own !== undefined ? people[own] : undefined;
   if (initials === undefined) {
-    const { byRef, defaultRef } = gitPeopleOnRefs(ctx.root);
+    const { byRef, defaultRef } = gitPeopleOnRefs(root);
     const hit = initialsOnRefs(email, byRef, defaultRef);
     if (hit !== undefined && !('conflict' in hit)) initials = hit.initials;
   }
-  if (initials === undefined || !/^[A-Z]{2,4}$/.test(initials)) {
+  return initials !== undefined && /^[A-Z]{2,4}$/.test(initials) ? { email, initials } : { email };
+}
+
+/** The initials of the people entry for the git email, from this checkout's people; a person with none is refused with the fix. */
+function writerInitials(ctx: CommandContext): string {
+  const { email, initials } = initialsOfWriter(ctx.root, ctx.snapshot.config?.people);
+  if (email === '') {
+    throw new UsageError('git user.email is not set - set it with git config user.email <you@example.com>, then register it under people in accord/config.yml' + NOTHING);
+  }
+  if (initials === undefined) {
     throw new UsageError(
       `${shown(email)} has no people entry, so a rule with no ticket has no id to be written under - fix: add "${shown(email)}": <INITIALS> (2 to 4 capital letters) under people in accord/config.yml, then try again${NOTHING}`,
     );

@@ -4,6 +4,8 @@ import {
   BUSINESS_RULES_FILE,
   LEGACY_RULE_SAMPLES,
   RULE_ID,
+  assignRuleIds,
+  idlessRuleLines,
   loadSnapshot,
   productRuleDuplicate,
   productRuleId,
@@ -205,4 +207,38 @@ it('risk:parsing a tombstone names a ticket id or a ticketless run as what retir
   expect(lines.map((l) => l.kind)).toEqual(['tombstone', 'tombstone', 'other']);
   expect(lines[0]).toMatchObject({ id: 'ST-LN-1.r1', retiredBy: 'ST-LN-2', reason: 'no longer sold' });
   expect(lines[1]).toMatchObject({ id: 'ST-LN-1.r2', retiredBy: '20261207-LN', reason: 'replaced' });
+});
+
+// --- the id an upgrade gives a rule line written before ids existed (D-16) ---
+
+it('risk:data-loss assignRuleIds puts the id after the bullet and changes no other byte, line end or byte order mark (D-16)', () => {
+  for (const eol of ['\n', '\r\n', '\r']) {
+    const original = BOM + ['# Business rules', '', '- money: amounts are rounded', rule('ST-1.r1'), '- shipping: orders over 100 ship free — enforced by: prose <!-- note -->', ''].join(eol);
+    const { text, assigned } = assignRuleIds(original, '20261207-AB.r', 3);
+    expect(assigned).toEqual([
+      { line: 3, id: '20261207-AB.r3' },
+      { line: 5, id: '20261207-AB.r4' },
+    ]);
+    expect(text.replace(/- 20261207-AB\.r\d /g, '- ')).toBe(original);
+    expect(text.startsWith(BOM + '# Business rules' + eol)).toBe(true);
+    expect(ruleLines(text).filter((l) => l.kind === 'other')).toEqual([]);
+  }
+});
+
+it('risk:data-loss assignRuleIds leaves a line no id would make a rule line, a Rejected line, a sample, a tombstone and a commented line as they are (D-16)', () => {
+  const original = file(
+    '- Amounts are rounded',
+    '* money: a star bullet',
+    '- Rejected: rounding up — the owner said no',
+    LEGACY_RULE_SAMPLES[0],
+    '<!--',
+    '- money: inside a comment',
+    '-->',
+    '## Retired',
+    '',
+    '- ST-1.r1 retired by ST-2: gone',
+  );
+  const found = idlessRuleLines(original);
+  expect(found).toEqual({ assignable: [], unassignable: [3, 4] });
+  expect(assignRuleIds(original, '20261207-AB.r', 1)).toEqual({ text: original, assigned: [] });
 });

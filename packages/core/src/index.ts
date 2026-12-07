@@ -184,10 +184,10 @@ export { ENFORCED_BY_LINE, conventionsEnforcedBy, enforcedByLines, enforcedByTar
 export type { EnforcedByKind, EnforcedByLine, EnforcedByTarget } from './product/enforced-by.js';
 export {
   BUSINESS_RULES_FILE, LEGACY_RULE_SAMPLES, REJECTED_NOT_A_RULE_LINE, REJECTED_RULE_LINE, RETIRED_HEADING, RULE_ID, RULE_LINE, TOMBSTONE_LINE, productRuleDuplicate, productRuleId, productRuleOrigin,
-  ruleHash, ruleIdParts, ruleIndex, ruleLines,
+  assignRuleIds, idlessRuleLines, ruleHash, ruleIdParts, ruleIndex, ruleLines,
 } from './product/rules.js';
 export type { RuleIdParts, RuleKind, RuleLine } from './product/rules.js';
-export { GLOSSARY_FILE, GLOSSARY_LINE, LEGACY_GLOSSARY_SAMPLES, glossaryDuplicate, glossaryEntries, glossaryEntry } from './product/glossary.js';
+export { GLOSSARY_FILE, GLOSSARY_LINE, LEGACY_GLOSSARY_SAMPLES, glossaryDuplicate, glossaryEntries, glossaryEntry, glossaryNonEntryLines } from './product/glossary.js';
 export type { GlossaryEntry } from './product/glossary.js';
 export { CANDIDATES_FILE, CANDIDATE_LINE, candidateLines } from './product/candidates.js';
 export type { CandidateLine, CandidateProblem } from './product/candidates.js';

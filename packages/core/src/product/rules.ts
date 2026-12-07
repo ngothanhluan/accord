@@ -114,6 +114,67 @@ export function ruleLines(text: string): RuleLine[] {
 /** The live rule lines that carry an id, in line order: the index every delivery and every citation reads. */
 export const ruleIndex = (text: string): RuleLine[] => ruleLines(text).filter((l) => l.section === 'live' && l.kind === 'rule');
 
+/** An id with the shape of a real one, put in a line to see whether the line would read as a rule line; it is never written. */
+const PROBE_ID = '00000000-AB.r1';
+
+/**
+ * The live list lines of a business rules file that carry no id, split by whether an id alone would make them a rule line: `assignable` lines start `- ` and read `<domain>: <rule text>`
+ * after that (a lower-case domain, as the grammar fixes it), `unassignable` lines would still not parse, so no id can be put in without changing more than the id. A Rejected line is
+ * neither: `lint.product-rule-id` names it with its own fix. Both lists hold 1-based line numbers in line order; a legacy sample line is in neither.
+ */
+export function idlessRuleLines(text: string): { assignable: number[]; unassignable: number[] } {
+  const raw = splitKeepingEnds(text);
+  const assignable: number[] = [];
+  const unassignable: number[] = [];
+  for (const l of ruleLines(text)) {
+    if (l.section !== 'live' || l.kind !== 'other' || l.text.startsWith('- Rejected: ')) continue;
+    const written = raw.lines[l.line - 1];
+    const probe = l.text.startsWith('- ') && written !== undefined && withoutBom(written, l.line).startsWith('- ') ? classify(`- ${PROBE_ID} ${l.text.slice(2)}`, l.line, 'live') : undefined;
+    (probe !== undefined && probe.kind === 'rule' ? assignable : unassignable).push(l.line);
+  }
+  return { assignable, unassignable };
+}
+
+/** A line's text without the byte order mark that opens the file (only line 1 can hold it). */
+const withoutBom = (line: string, n: number): string => (n === 1 && BOM.test(line) ? line.replace(BOM, '') : line);
+
+/** The text cut into its lines and the ends that followed them, so joining them again gives the text back exactly. */
+function splitKeepingEnds(text: string): { lines: string[]; ends: string[] } {
+  const lines: string[] = [];
+  const ends: string[] = [];
+  const re = /\r\n|\r|\n/g;
+  let from = 0;
+  for (let m = re.exec(text); m !== null; m = re.exec(text)) {
+    lines.push(text.slice(from, m.index));
+    ends.push(m[0]);
+    from = m.index + m[0].length;
+  }
+  lines.push(text.slice(from));
+  ends.push('');
+  return { lines, ends };
+}
+
+/**
+ * Gives each id-less live rule line that an id alone makes a rule line the next id, `<prefix><n>` counting up from `start`, put straight after the `- ` that opens the line. Every other
+ * byte of the text stays as written: the other lines, the line ends (CRLF, CR or LF), a byte order mark and the rest of the changed line. `assigned` lists each id with its 1-based line.
+ * A line that no id alone would make a rule line is left unchanged and is not in `assigned`; `idlessRuleLines` names those.
+ */
+export function assignRuleIds(text: string, prefix: string, start: number): { text: string; assigned: { line: number; id: string }[] } {
+  const { assignable } = idlessRuleLines(text);
+  if (assignable.length === 0) return { text, assigned: [] };
+  const { lines, ends } = splitKeepingEnds(text);
+  const assigned: { line: number; id: string }[] = [];
+  let n = start;
+  for (const line of assignable) {
+    const id = `${prefix}${n++}`;
+    const held = lines[line - 1];
+    const bom = line === 1 && BOM.test(held) ? held.slice(0, 1) : '';
+    lines[line - 1] = `${bom}- ${id} ${held.slice(bom.length + 2)}`;
+    assigned.push({ line, id });
+  }
+  return { text: lines.map((l, i) => l + ends[i]).join(''), assigned };
+}
+
 /** A hash of a rule line that does not move with its id: 16 hex digits of FNV-1a over the line after the id, runs of whitespace collapsed and both ends trimmed. */
 export function ruleHash(line: string): string {
   const flat = line.replace(/\s+/g, ' ').trim();

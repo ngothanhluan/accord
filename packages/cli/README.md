@@ -321,6 +321,7 @@ Set each key with `accord config set <key> <value>`, or walk them area by area w
 | `pr` | Git and pull requests | how a ticket's pull request title and body are made: pr.template names the template file, and pr.command is a script the repository declares that builds them, which runs only after the person runs accord trust; pr.wait_minutes is how long a finished session waits on its pull request, 1 to 120 minutes, and the default is 120 |
 | `audit` | Hygiene and reminders | audit.command is a script the repository declares that adds the team's own checks to accord audit, and nothing runs until the person runs accord trust |
 | `slop` | Review and models | the slop check on a ticket's diff: slop.max_file_lines is the length past which a file that grew is a slop hit (default 500) |
+| `product` | Product knowledge | the size cap of the product text accord delivers to agents: product.max_bytes is the most bytes of conventions, glossary and business rules together, from 1024 to 1048576 (default 24576, 24 KiB); delivery never cuts the text and never fails on its size, and accord lint fails only a pull request that grows a total already over the cap, so a pull request that does not touch those files never turns red |
 
 <!-- config-keys:end -->
 

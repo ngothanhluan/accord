@@ -247,7 +247,10 @@ interface Run {
   code: number;
   out: string;
   err: string;
+  /** The invocations the stub recorded, with the `--base <sha>` of the lint call set aside so both copies of the script compare equal. */
   calls: string[];
+  /** The same invocations as the stub recorded them. */
+  rawCalls: string[];
 }
 
 /**
@@ -278,7 +281,8 @@ function prepare(
           'exec node "$ACCORD_CLI" "$@"\n'
       : '#!/bin/sh\n' +
           'printf \'%s\\n\' "$*" >> "$ACCORD_STUB_LOG"\n' +
-          'last=\nfor a in "$@"; do last=$a; done\n' +
+          '# the last argument names the invocation; the `--base <rev>` pair of the lint call is no part of its name\n' +
+          'last=\nskip=0\nfor a in "$@"; do if [ "$skip" = 1 ]; then skip=0; continue; fi; if [ "$a" = --base ]; then skip=1; continue; fi; last=$a; done\n' +
           'printf \'npx stub: %s\\n\' "$*"\n' +
           'for f in $ACCORD_STUB_FAIL; do if [ "$last" = "$f" ]; then printf \'npx stub failed: %s\\n\' "$*"; exit 1; fi; done\nexit 0\n',
   );
@@ -299,10 +303,25 @@ function prepare(
   return { cwd: repo, encoding: 'utf8' as const, env };
 }
 
-function callsOf(repo: string): string[] {
+function rawCallsOf(repo: string): string[] {
   return readFileSync(join(repo, 'calls.log'), 'utf8')
     .split('\n')
     .filter((l) => l !== '');
+}
+
+/** The lint call without its `--base <sha>` argument, the form every comparison between the two copies of the script reads. */
+const withoutBase = (call: string): string => call.replace(/ lint --base \S+$/, ' lint');
+
+/**
+ * What the run recorded. The script `accord init` writes passes `--base <the BASE it was given>` to every lint call it makes, and that is checked here for every run of it; this repository's
+ * committed copy runs a pinned older release and passes none until its pin moves, so both are compared with the argument set aside.
+ */
+function recorded(repo: string, base: string, script: string | undefined): { calls: string[]; rawCalls: string[] } {
+  const rawCalls = rawCallsOf(repo);
+  if ((script ?? SCRIPT) === SCRIPT) {
+    for (const call of rawCalls) if (/^--yes \S+ lint( |$)/.test(call)) expect(call.endsWith(` lint --base ${base}`), call).toBe(true);
+  }
+  return { calls: rawCalls.map(withoutBase), rawCalls };
 }
 
 function runScript(
@@ -321,7 +340,7 @@ function runScript(
     out = String(failure.stdout ?? '');
     err = String(failure.stderr ?? '');
   }
-  return { code, out, err, calls: callsOf(repo) };
+  return { code, out, err, ...recorded(repo, opts.base, opts.script) };
 }
 
 const execFileAsync = promisify(execFile);
@@ -344,7 +363,7 @@ async function runScriptAsync(
     out = String(failure.stdout ?? '');
     err = String(failure.stderr ?? '');
   }
-  return { code, out, err, calls: callsOf(repo) };
+  return { code, out, err, ...recorded(repo, opts.base, opts.script) };
 }
 
 // Guard the guard, OUTSIDE the skipped describe (T-07-35): on a POSIX host this case fails rather than
@@ -372,6 +391,25 @@ it("risk:resource the generated accord job and this repository's copy stop after
     expect(job(yml)['timeout-minutes'], what).toBe(15);
     expect(yml, what).toContain('    runs-on: ubuntu-latest\n    timeout-minutes: 15\n');
   }
+});
+
+// The release that ships the `--base` flags (`lint` here, `gate done` from a later plan). This repository's committed workflow runs the release it pins, so it carries the flag only once its pin reaches
+// this version, which is when `accord upgrade` refreshes its `lint and gate` step; the generated script carries it from the start.
+const BASE_FLAG_FROM = '0.32.0';
+const atLeast = (version: string, from: string): boolean => {
+  const [a, b] = [version, from].map((v) => v.split('.').map(Number));
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i];
+  return true;
+};
+
+it('risk:regression the generated script lints against the pull request base and the committed copy does once its pin reaches the release that ships the flag (D-14)', () => {
+  expect(SCRIPT).toContain('lint --base "$BASE" || code=1');
+  const own = ownScript();
+  const pinned = /@accord-dev\/accord@(\d+\.\d+\.\d+)/.exec(own)?.[1] ?? '';
+  expect(pinned, 'the committed script names the release it runs').not.toBe('');
+  const line = / lint( --base "\$BASE")? \|\| code=1/.exec(own);
+  expect(line, 'the committed script makes the lint call').not.toBeNull();
+  expect(line?.[1] !== undefined, `the committed copy at ${pinned}`).toBe(atLeast(pinned, BASE_FLAG_FROM));
 });
 
 // Each case spawns git twice and bash once; on Windows, under a full parallel `npm test`, that
@@ -699,7 +737,7 @@ describe.skipIf(noBash)('the emitted workflow script — executed', { timeout: 6
     expect(r.calls[0].endsWith(' lint')).toBe(true);
     expect(r.calls[1].endsWith(' gate done SIGNUP-1')).toBe(true);
     expect(r.calls[2].endsWith(' gate done SIGNUP-2')).toBe(true);
-    expect(r.out).toContain('npx stub failed: ' + r.calls[0]);
+    expect(r.out).toContain('npx stub failed: ' + r.rawCalls[0]);
     expect(r.out).toContain('npx stub failed: ' + r.calls[1]);
     expect(r.out).toContain('npx stub: ' + r.calls[2]);
     // runScript and runScriptAsync pass the same flags, so this probe shows the flags every case runs under.

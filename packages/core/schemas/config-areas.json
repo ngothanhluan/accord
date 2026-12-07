@@ -61,6 +61,13 @@
       ]
     },
     {
+      "id": "product",
+      "title": "Product knowledge",
+      "keys": [
+        { "key": "product", "text": "the size cap of the product text accord delivers to agents: product.max_bytes is the most bytes of conventions, glossary and business rules together, from 1024 to 1048576 (default 24576, 24 KiB); delivery never cuts the text and never fails on its size, and accord lint fails only a pull request that grows a total already over the cap, so a pull request that does not touch those files never turns red" }
+      ]
+    },
+    {
       "id": "hygiene",
       "title": "Hygiene and reminders",
       "keys": [

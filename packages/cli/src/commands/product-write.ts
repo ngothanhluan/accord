@@ -25,7 +25,7 @@ interface Plan {
 const PLANS: Readonly<Record<ProductKind, Plan>> = {
   rules: { file: BUSINESS_RULES_FILE, empty: templates['business-rules.md'], directory: 'rules', committed: 'the rules are' },
   glossary: { file: 'accord/product/glossary.md', empty: templates['glossary.md'], directory: 'glossary', committed: 'the glossary entries are' },
-  candidates: { file: CANDIDATES, empty: '# Candidates\n', directory: 'candidates', committed: 'the candidates are' },
+  candidates: { file: CANDIDATES, empty: templates['candidates.md'], directory: 'candidates', committed: 'the candidates are' },
 };
 
 export interface ProductWriteOptions {

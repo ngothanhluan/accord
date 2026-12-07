@@ -29,7 +29,7 @@ verified: []
 ## Intent
 <!-- Why, for whom, how success is measured, and explicit non-goals. About five lines.
 Describe observable behaviour in business language; never name tables, endpoints, libraries, or screens.
-Terms go in product/glossary.md; rules already decided go in product/business-rules.md.
+Terms go in product/glossary.md. A rule this ticket decides is proposed at verify (lane S: at the pull request step) and written with `accord rules write`; a rule already decided stays in product/business-rules.md and the ticket cites its id.
 If the story has a screen, set ui: true in the frontmatter. Ready then requires a design link in design:. -->
 
 ## Requirements

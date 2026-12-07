@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import type { Tags } from 'yaml';
-import { templates, validate } from '../src/index.js';
+import { glossaryEntries, productBytes, ruleLines, templates, validate } from '../src/index.js';
 import type { TemplateName } from '../src/index.js';
 
 const templatesDir = fileURLToPath(new URL('../templates/', import.meta.url));
@@ -97,8 +97,9 @@ describe('template structure', () => {
     for (const md of [build, maintain, epic]) expect(md).toContain(businessLanguage);
     for (const md of [build, maintain]) expect(md).toContain('Filled in at build. Leave it empty at intent.');
     // D-116: the rejected-alternatives convention has no schema behind it, so the template guidance line is
-    // the only place it is written down for someone who never reads the BA workflow.
-    expect(templates['business-rules.md']).toContain('`Rejected: <option> — <reason>`');
+    // the only place it is written down for someone who never reads the BA workflow. Phase 14 D-16: the line
+    // names the rule it belongs to, as the grammar `lint.product-rule-id` judges it.
+    expect(templates['business-rules.md']).toContain('`- Rejected: <rule id> <option> — <reason>`');
   });
 
   // Phase 08.8 D-09: the comments name the stage that fills a section in (intent, build, done), never a job title,
@@ -114,7 +115,8 @@ describe('template structure', () => {
       ['ticket-maintain.md', ['Why, for whom, how success is measured, and explicit non-goals', 'One EARS line per requirement', 'One fenced gherkin block; every scenario tagged @ac-n', 'Ready stays blocked while any is unchecked', 'A short plan only.']],
       ['epic.md', ['Why, for whom, how success is measured, and explicit non-goals', 'One EARS line per requirement', 'Ready stays blocked while any is unchecked']],
       ['glossary.md', ['One term per entry: the word the team actually uses and its business meaning']],
-      ['business-rules.md', ['one rule per bullet', 'the ticket cites it instead of restating it', '`Rejected: <option> — <reason>`']],
+      // the Rejected shape moved from `Rejected: <option> — <reason>` to `- Rejected: <rule id> <option> — <reason>`: the old shape is no longer a line lint accepts
+      ['business-rules.md', ['one rule per bullet', 'the ticket cites it instead of restating it', '`- Rejected: <rule id> <option> — <reason>`']],
       ['prototype-header.html', ['Derived from:', 'holds the design reference of this ticket']],
     ];
     for (const [name, phrases] of kept) for (const phrase of phrases) expect(templates[name as TemplateName], `${name}: ${phrase}`).toContain(phrase);
@@ -125,6 +127,44 @@ describe('template structure', () => {
       // the verification notes are filled in at done, one block per ticked scenario, and empty before
       expect(md).toContain('Filled in at done; leave it empty before. One "### @ac-n <scenario name>" block per ticked scenario');
     }
+  });
+
+  // Phase 14 D-16: the samples live in the comment, so a new repository delivers and counts none, and no list line outside a comment can fail lint.
+  it('risk:regression business-rules.md and glossary.md hold no live line, only an example inside the comment (D-16)', () => {
+    const commentOf = (name: TemplateName): string => /<!--([\s\S]*?)-->/.exec(templates[name])?.[1] ?? '';
+    for (const name of ['business-rules.md', 'glossary.md'] as const) {
+      expect(stripHtmlComments(templates[name]).split('\n').filter((l) => /^[-*+] /.test(l)), name).toEqual([]);
+      expect(commentOf(name).split('\n').filter((l) => l.includes('`- ')).length, name).toBeGreaterThanOrEqual(1);
+    }
+    expect(ruleLines(templates['business-rules.md'])).toEqual([]);
+    expect(glossaryEntries(templates['glossary.md'])).toEqual([]);
+    expect(productBytes({ 'accord/product/glossary.md': templates['glossary.md'], 'accord/product/business-rules.md': templates['business-rules.md'] })).toBeLessThan(40);
+    expect(commentOf('business-rules.md')).toContain('`- EXAMPLE-1.r1 billing: ');
+    expect(commentOf('business-rules.md')).toContain('accord rules write');
+    expect(commentOf('business-rules.md')).toContain('## Retired');
+    expect(commentOf('glossary.md')).toContain('`- **Invoice** — ');
+    expect(commentOf('glossary.md')).toContain('Code: Invoice, InvoiceLine — Not: statement');
+  });
+
+  it('risk:regression candidates.md is a heading and a comment that says no agent receives the file (D-04)', () => {
+    const text = templates['candidates.md'];
+    expect(frontmatter(text)).toBeNull();
+    expect(text.startsWith('# Candidates\n')).toBe(true);
+    expect(stripHtmlComments(text).split('\n').filter((l) => l.trim() !== '')).toEqual(['# Candidates']);
+    expect(text).toContain('No agent receives this file');
+    expect(text).toContain('may be a bug');
+    expect(text).toContain('/accord-audit');
+  });
+
+  // Phase 14 D-16, M13: a rule a ticket decides reaches business-rules.md through the proposal at verify and the writer, never by a story writing straight into the file.
+  it('risk:regression the three ticket templates send a decided rule through the proposal and the writer (D-16)', () => {
+    for (const [name, md] of [['ticket-build.md', build], ['ticket-maintain.md', maintain], ['epic.md', epic]] as const) {
+      expect(md, name).not.toMatch(/go(es)? in product\/business-rules\.md/);
+      expect(md, name).toContain('accord rules write');
+      expect(md, name).toContain('product/business-rules.md');
+      expect(md, name).toMatch(/proposed at (verify|that story's verify)/);
+    }
+    for (const md of [build, maintain]) expect(md).toContain('lane S: at the pull request step');
   });
 
   it('templates reflect the folder convention (FMT-01)', () => {

@@ -61,7 +61,7 @@ it('risk:data-loss a ticketless rule reaches origin on its own branch with a tic
   // one commit over main, whose file holds one live line with the ticketless id
   expect(gitRun(c.remote, 'rev-list', '--count', `main..${branch}`).trim()).toBe('1');
   const file = gitRun(c.remote, 'show', `${branch}:${RULES}`);
-  expect(file.split('\n').filter((l) => l.startsWith('- ') && !l.startsWith('- Sample'))).toEqual([`- ${date}-AB.r1 ${BODY}`]);
+  expect(file.replace(/<!--[\s\S]*?-->/g, '').split('\n').filter((l) => l.startsWith('- '))).toEqual([`- ${date}-AB.r1 ${BODY}`]);
   expect(gitRun(c.remote, 'diff', '--name-only', 'main', branch).trim()).toBe(RULES);
 
   // the checkout is untouched, and no throwaway folder or branch is left

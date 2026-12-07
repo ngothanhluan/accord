@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
+import { templates } from '@accord-dev/accord-core';
 import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
 import { cleanup, gitRun, run, writeFiles } from './helpers/repo.js';
 import { makeClone } from './helpers/worktree.js';
@@ -82,7 +83,8 @@ it('risk:parsing candidates write refuses a line with no evidence or seen date a
   expect(r.code, r.out + r.err).toBe(0);
   const m = branchOf('candidates').exec(r.out) as RegExpExecArray;
   expect(m, r.out).not.toBeNull();
-  expect(gitRun(c.remote, 'show', `${m[1]}:${CANDIDATES}`)).toBe('# Candidates\n\n- rounds half up — evidence: src/money.ts#round — seen: 2026-12-01\n');
+  // the file starts from the shipped template on first use (no init step creates it), and the line goes under its comment
+  expect(gitRun(c.remote, 'show', `${m[1]}:${CANDIDATES}`)).toBe(`${templates['candidates.md']}\n- rounds half up — evidence: src/money.ts#round — seen: 2026-12-01\n`);
   expect(gitRun(c.remote, 'log', '-1', '--format=%s', m[1]).trim()).toBe(`product: ${m[1]}`);
 });
 

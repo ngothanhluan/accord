@@ -113,7 +113,7 @@ describe('fixture valid-build: pinned lint values', () => {
     ]);
   });
 
-  it('files holds exactly the normalised prototype, tokens file and glossary (D-65)', () => {
+  it('files holds exactly the normalised prototype and tokens file (D-65)', () => {
     expect(snapshot.files).toEqual({
       'accord/assets/LOGIN-1/prototype.html': readFixture('valid-build').files['accord/assets/LOGIN-1/prototype.html'],
       'src/styles/tokens.css': ':root { --color-primary: #0055ff; --space-2: 0.5rem; }\n',

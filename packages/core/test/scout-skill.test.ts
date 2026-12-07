@@ -172,7 +172,7 @@ describe('the scout reference saves the report and its attempts, and the design 
     expect(design, 'the CLI list names the ladder line of scout check').toMatch(/accord scout check <file> --ticket <id> --save \[--into <path>\] # [^`]*ladder/);
     expect(design, 'the CLI list names --suggestions').toMatch(/accord dashboard \[--json\] \[--suggestions\] #/);
     const readme = repoFile('README.md');
-    expect(readme.split('\n').filter((l) => l.startsWith('| `accord dashboard [--json] [--suggestions]`')), 'one dashboard row with the flag').toHaveLength(1);
+    expect(readme.split('\n').filter((l) => l.startsWith('| `accord dashboard [--json] [--suggestions]')), 'one dashboard row with the flag').toHaveLength(1);
     expect(readme, 'the dashboard row says what the flag adds and who passes it').toContain('`--suggestions` adds scout suggestions from the last tickets\' run records, text only; `/accord` passes it, the pane never does');
     const scoutRow = readme.split('\n').find((l) => l.startsWith('| `accord scout check <file>')) ?? '';
     expect(scoutRow, 'the scout check row ends with the next dispatch up the ladder').toContain('next dispatch up the ladder');

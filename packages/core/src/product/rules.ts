@@ -8,7 +8,7 @@ import type { Finding } from '../model/finding.js';
 import type { RepoSnapshot } from '../model/snapshot.js';
 import { ENFORCED_BY_LINE, enforcedByTarget } from './enforced-by.js';
 import type { EnforcedByTarget } from './enforced-by.js';
-import { trimLineEnd, visibleLines } from './lines.js';
+import { lineProblem, trimLineEnd, visibleLines } from './lines.js';
 
 export const BUSINESS_RULES_FILE = 'accord/product/business-rules.md';
 /** The heading below which every line is a tombstone of a rule that left the live list. */
@@ -116,23 +116,38 @@ export const ruleIndex = (text: string): RuleLine[] => ruleLines(text).filter((l
 
 /** An id with the shape of a real one, put in a line to see whether the line would read as a rule line; it is never written. */
 const PROBE_ID = '00000000-AB.r1';
+/** The domain an id-less line with no lower-case domain of its own is given. */
+const GENERAL_DOMAIN = 'general';
 
 /**
- * The live list lines of a business rules file that carry no id, split by whether an id alone would make them a rule line: `assignable` lines start `- ` and read `<domain>: <rule text>`
- * after that (a lower-case domain, as the grammar fixes it), `unassignable` lines would still not parse, so no id can be put in without changing more than the id. A Rejected line is
- * neither: `lint.product-rule-id` names it with its own fix. Both lists hold 1-based line numbers in line order; a legacy sample line is in neither.
+ * The live list lines of a business rules file that carry no id, split by what an upgrade can do to them: `assignable` lines start `- ` and already read `<domain>: <rule text>` with a
+ * lower-case domain, so an id alone makes them a rule line; `general` lines start `- ` but have no such domain (`- Late fee is 5%`), so they need the id and the domain `general` after it;
+ * `unassignable` lines would still not be a rule line the delivery line check accepts (another bullet, a hidden character, a length over the cap with the id and domain added), so nothing is
+ * written to them. A Rejected line is in none of them: `lint.product-rule-id` names it with its own fix. The lists hold 1-based line numbers in line order; a legacy sample line is in none.
+ * The length is judged with an id of the shortest form, so a line that fits only up to `r9` may still be left by `assignRuleIds`, which judges it with its real id.
  */
-export function idlessRuleLines(text: string): { assignable: number[]; unassignable: number[] } {
+export function idlessRuleLines(text: string): { assignable: number[]; general: number[]; unassignable: number[] } {
   const raw = splitKeepingEnds(text);
   const assignable: number[] = [];
+  const general: number[] = [];
   const unassignable: number[] = [];
   for (const l of ruleLines(text)) {
     if (l.section !== 'live' || l.kind !== 'other' || l.text.startsWith('- Rejected: ')) continue;
     const written = raw.lines[l.line - 1];
-    const probe = l.text.startsWith('- ') && written !== undefined && withoutBom(written, l.line).startsWith('- ') ? classify(`- ${PROBE_ID} ${l.text.slice(2)}`, l.line, 'live') : undefined;
-    (probe !== undefined && probe.kind === 'rule' ? assignable : unassignable).push(l.line);
+    const opens = l.text.startsWith('- ') && written !== undefined && withoutBom(written, l.line).startsWith('- ');
+    const how = opens ? given(l.text, PROBE_ID, l.line) : undefined;
+    (how === undefined ? unassignable : how === 'general' ? general : assignable).push(l.line);
   }
-  return { assignable, unassignable };
+  return { assignable, general, unassignable };
+}
+
+/** How `id` makes the visible list line `shown` a rule line that may be delivered: with the id alone, with the id and the domain `general`, or not at all. */
+function given(shown: string, id: string, line: number): 'id' | 'general' | undefined {
+  const body = shown.slice(2);
+  for (const [how, written] of [['id', `- ${id} ${body}`], ['general', `- ${id} ${GENERAL_DOMAIN}: ${body}`]] as const) {
+    if (classify(written, line, 'live').kind === 'rule') return lineProblem(written) === undefined ? how : undefined;
+  }
+  return undefined;
 }
 
 /** A line's text without the byte order mark that opens the file (only line 1 can hold it). */
@@ -155,24 +170,39 @@ function splitKeepingEnds(text: string): { lines: string[]; ends: string[] } {
 }
 
 /**
- * Gives each id-less live rule line that an id alone makes a rule line the next id, `<prefix><n>` counting up from `start`, put straight after the `- ` that opens the line. Every other
- * byte of the text stays as written: the other lines, the line ends (CRLF, CR or LF), a byte order mark and the rest of the changed line. `assigned` lists each id with its 1-based line.
- * A line that no id alone would make a rule line is left unchanged and is not in `assigned`; `idlessRuleLines` names those.
+ * Gives each id-less live rule line that an id (and, when it has no lower-case domain, the domain `general`) makes a deliverable rule line the next id, `<prefix><n>` counting up from `start`
+ * in line order. The id goes straight after the `- ` that opens the line, followed by `general: ` when the line had no domain. Every other byte of the text stays as written: the other lines, the
+ * line ends (CRLF, CR or LF), a byte order mark, the text after the colon and a trailing enforced-by suffix. `assigned` lists each id with its 1-based line, and `domain: 'general'` when the
+ * domain was given. A line left unchanged is not in `assigned` and takes no number: `left` holds the lines `idlessRuleLines` called assignable that the real id and domain would make over
+ * the line cap; the lines it called `unassignable` are not in `left`, the caller lists both.
  */
-export function assignRuleIds(text: string, prefix: string, start: number): { text: string; assigned: { line: number; id: string }[] } {
-  const { assignable } = idlessRuleLines(text);
-  if (assignable.length === 0) return { text, assigned: [] };
+export function assignRuleIds(
+  text: string,
+  prefix: string,
+  start: number,
+): { text: string; assigned: { line: number; id: string; domain?: 'general' }[]; left: number[] } {
+  const found = idlessRuleLines(text);
+  const candidates = [...found.assignable, ...found.general].sort((a, b) => a - b);
+  if (candidates.length === 0) return { text, assigned: [], left: [] };
+  const shown = new Map(ruleLines(text).map((l) => [l.line, l.text]));
   const { lines, ends } = splitKeepingEnds(text);
-  const assigned: { line: number; id: string }[] = [];
+  const assigned: { line: number; id: string; domain?: 'general' }[] = [];
+  const left: number[] = [];
   let n = start;
-  for (const line of assignable) {
-    const id = `${prefix}${n++}`;
+  for (const line of candidates) {
+    const id = `${prefix}${n}`;
+    const how = given(shown.get(line) as string, id, line);
+    if (how === undefined) {
+      left.push(line);
+      continue;
+    }
+    n++;
     const held = lines[line - 1];
     const bom = line === 1 && BOM.test(held) ? held.slice(0, 1) : '';
-    lines[line - 1] = `${bom}- ${id} ${held.slice(bom.length + 2)}`;
-    assigned.push({ line, id });
+    lines[line - 1] = `${bom}- ${id} ${how === 'general' ? `${GENERAL_DOMAIN}: ` : ''}${held.slice(bom.length + 2)}`;
+    assigned.push(how === 'general' ? { line, id, domain: GENERAL_DOMAIN } : { line, id });
   }
-  return { text: lines.map((l, i) => l + ends[i]).join(''), assigned };
+  return { text: lines.map((l, i) => l + ends[i]).join(''), assigned, left };
 }
 
 /** A hash of a rule line that does not move with its id: 16 hex digits of FNV-1a over the line after the id, runs of whitespace collapsed and both ends trimmed. */

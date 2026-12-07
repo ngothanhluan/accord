@@ -138,12 +138,14 @@ export function upgrade(ctx: InitContext): number {
   const glossaryRead = readProductText(root, { from: 'default', ref }, GLOSSARY_FILE);
   const rulesRead = readProductText(root, { from: 'default', ref }, BUSINESS_RULES_FILE);
   const unsafe = [...unsafeLines(conventionsRead, CONVENTIONS_FILE), ...unsafeLines(glossaryRead, GLOSSARY_FILE), ...unsafeLines(rulesRead, BUSINESS_RULES_FILE)];
-  // A rule line with no id binds no agent and no gate, so the upgrade gives each one the id it can (the ticketless form, the runner's initials) and says which. A line that an id alone would not make
-  // a rule line (no domain, or a different bullet) is named and left as written: guessing words for it would change more than the id.
+  // A rule line with no id binds no agent and no gate, so the upgrade gives each one the id it can (the ticketless form, the runner's initials) and says which. A line with no lower-case domain
+  // gets the domain `general` after its id, and the note says so; the text after it stays as written. A line that even then would not be a rule line the delivery check accepts (another bullet, a
+  // hidden character, a length over the cap with the id and domain added) is named and left as written: guessing more words for it would change more than the id and the domain.
   const rulesText = defaultText(rulesRead);
   const idless = rulesText === undefined ? undefined : idlessRuleLines(rulesText);
   const ruleLines: string[] = [];
-  if (rulesText !== undefined && idless !== undefined && idless.assignable.length > 0) {
+  const leftAsWritten: number[] = [...(idless?.unassignable ?? [])];
+  if (rulesText !== undefined && idless !== undefined && idless.assignable.length + idless.general.length > 0) {
     const { email, initials } = initialsOfWriter(root, config.people);
     if (initials === undefined) {
       throw new UsageError(
@@ -154,11 +156,12 @@ export function upgrade(ctx: InitContext): number {
     }
     const prefix = `${utcDate().replaceAll('-', '')}-${initials}.r`;
     const given = assignRuleIds(rulesText, prefix, nextRuleNumber(prefix, [rulesText]));
-    writes.push({ path: BUSINESS_RULES_FILE, text: given.text });
-    ruleLines.push(...given.assigned.map((a) => `rule id: ${BUSINESS_RULES_FILE}:${a.line}: ${a.id}`));
+    if (given.assigned.length > 0) writes.push({ path: BUSINESS_RULES_FILE, text: given.text });
+    ruleLines.push(...given.assigned.map((a) => `rule id: ${BUSINESS_RULES_FILE}:${a.line}: ${a.id}${a.domain === undefined ? '' : ` - domain ${a.domain}`}`));
+    leftAsWritten.push(...given.left);
   }
-  for (const n of idless?.unassignable ?? []) {
-    ruleLines.push(`rule line: ${BUSINESS_RULES_FILE}:${n}: no id was given - fix: write it as - <id> <domain>: <rule text> with an id such as <YYYYMMDD>-<INITIALS>.r<n> and a lower-case domain, on the upgrade branch before merging`);
+  for (const n of leftAsWritten.sort((a, b) => a - b)) {
+    ruleLines.push(`rule line: ${BUSINESS_RULES_FILE}:${n}: no id was given - fix: write it as - <id> <domain>: <rule text> on one line of at most 300 characters, with an id such as <YYYYMMDD>-<INITIALS>.r<n> and a lower-case domain, on the upgrade branch before merging`);
   }
   // A glossary line that is no heading, comment, entry or sample is listed the same way and rewritten by no one: a tool cannot turn prose into a term and a meaning.
   const glossaryText = defaultText(glossaryRead);

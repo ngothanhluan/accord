@@ -225,7 +225,7 @@ it('risk:data-loss assignRuleIds puts the id after the bullet and changes no oth
   }
 });
 
-it('risk:data-loss assignRuleIds leaves a line no id would make a rule line, a Rejected line, a sample, a tombstone and a commented line as they are (D-16)', () => {
+it('risk:data-loss assignRuleIds leaves a different bullet, a Rejected line, a sample, a tombstone and a commented line as they are, and gives an id-less line with no domain the domain general (D-16, owner 2026-12-08)', () => {
   const original = file(
     '- Amounts are rounded',
     '* money: a star bullet',
@@ -238,7 +238,44 @@ it('risk:data-loss assignRuleIds leaves a line no id would make a rule line, a R
     '',
     '- ST-1.r1 retired by ST-2: gone',
   );
-  const found = idlessRuleLines(original);
-  expect(found).toEqual({ assignable: [], unassignable: [3, 4] });
-  expect(assignRuleIds(original, '20261207-AB.r', 1)).toEqual({ text: original, assigned: [] });
+  expect(idlessRuleLines(original)).toEqual({ assignable: [], general: [3], unassignable: [4] });
+  const { text, assigned, left } = assignRuleIds(original, '20261207-AB.r', 1);
+  expect(assigned).toEqual([{ line: 3, id: '20261207-AB.r1', domain: 'general' }]);
+  expect(left).toEqual([]);
+  expect(text).toBe(original.replace('- Amounts are rounded', '- 20261207-AB.r1 general: Amounts are rounded'));
+});
+
+it('risk:data-loss assignRuleIds numbers domained and domain-less lines in line order, keeps the enforced-by suffix and the text after the colon, and a second run changes nothing (owner 2026-12-08)', () => {
+  const original = file('- Late fee: 5%', '- billing: Rounded', '- Shipping over 100 is free — enforced by: lint:lint.x', '- fees - none');
+  expect(idlessRuleLines(original)).toEqual({ assignable: [4], general: [3, 5, 6], unassignable: [] });
+  const { text, assigned } = assignRuleIds(original, '20261207-AB.r', 1);
+  expect(assigned).toEqual([
+    { line: 3, id: '20261207-AB.r1', domain: 'general' },
+    { line: 4, id: '20261207-AB.r2' },
+    { line: 5, id: '20261207-AB.r3', domain: 'general' },
+    { line: 6, id: '20261207-AB.r4', domain: 'general' },
+  ]);
+  expect(text.replace(/- 20261207-AB\.r\d (general: )?/g, '- ')).toBe(original);
+  expect(ruleLines(text).map((l) => [l.kind, l.domain])).toEqual([['rule', 'general'], ['rule', 'billing'], ['rule', 'general'], ['rule', 'general']]);
+  expect(ruleLines(text)[2]).toMatchObject({ text: 'Shipping over 100 is free', target: 'lint:lint.x' });
+  expect(assignRuleIds(text, '20261207-AB.r', 5)).toEqual({ text, assigned: [], left: [] });
+});
+
+it('risk:resource assignRuleIds leaves a line that is over 300 characters with its id and domain, or holds a hidden character, unchanged and lists it (owner 2026-12-08)', () => {
+  const fits = '- ' + 'a'.repeat(274);
+  const over = '- ' + 'b'.repeat(275);
+  const domained = '- money: ' + 'c'.repeat(300 - 9 - 15); // 285 characters: 300 with the id of r1 to r9 (14 characters and a space), 301 with r10
+  const bidi = '- Late fee is 5%' + String.fromCodePoint(0x202e);
+  const original = file(fits, over, bidi);
+  expect(idlessRuleLines(original)).toEqual({ assignable: [], general: [3], unassignable: [4, 5] });
+  const first = assignRuleIds(original, '20261207-AB.r', 1);
+  expect(first.assigned).toEqual([{ line: 3, id: '20261207-AB.r1', domain: 'general' }]);
+  expect(first.left).toEqual([]);
+  expect(first.text.split('\n')[2]).toHaveLength(300);
+  expect(first.text.split('\n')[3]).toBe(over);
+  expect(first.text.split('\n')[4]).toBe(bidi);
+  // the real id is longer than the probe at r10 (15 characters): the line that fitted at r9 no longer fits
+  const edge = file(domained);
+  expect(assignRuleIds(edge, '20261207-AB.r', 9).assigned).toHaveLength(1);
+  expect(assignRuleIds(edge, '20261207-AB.r', 10)).toEqual({ text: edge, assigned: [], left: [3] });
 });

@@ -1,9 +1,9 @@
-// Phase 14 plan 04: `accord upgrade` is where the product files of a team written before rule ids existed get fixed. It gives each id-less rule line of business-rules.md a ticketless id and
-// names it by file and line, and it names the lines of glossary.md and business-rules.md that accord withholds or never delivers, never quoting any of them. Real git with a bare origin.
+// Phase 14 plan 04: `accord upgrade` is where the product files of a team written before rule ids existed get fixed. It gives each id-less rule line of business-rules.md a ticketless id (and, for
+// a line with no lower-case domain, the domain `general`, the owner's decision of 2026-12-08) and names it by file and line, and it names the lines of glossary.md and business-rules.md that accord withholds or never delivers, never quoting any of them. Real git with a bare origin.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
-import { ruleLines } from '@accord-dev/accord-core';
+import { assignRuleIds, idlessRuleLines, ruleLines } from '@accord-dev/accord-core';
 import pkg from '../package.json' with { type: 'json' };
 import { commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
 import { copyClone, makeTemplate } from './helpers/worktree.js';
@@ -55,6 +55,8 @@ function repo(files: Record<string, string>, people = true): Clone & { others: s
 
 const stamps = (): string[] => [new Date().toISOString().slice(0, 10).replaceAll('-', '')];
 const idOf = (out: string, line: number): string | undefined => new RegExp(`^rule id: ${RULES}:${line}: (\\d{8}-AB\\.r\\d+)$`, 'm').exec(out)?.[1];
+/** The id of a line the upgrade also gave the domain `general`, printed as `rule id: <file>:<n>: <id> - domain general`. */
+const generalOf = (out: string, line: number): string | undefined => new RegExp(`^rule id: ${RULES}:${line}: (\\d{8}-AB\\.r\\d+) - domain general$`, 'm').exec(out)?.[1];
 
 const BEFORE = [
   '# Business rules',
@@ -125,8 +127,9 @@ it('risk:regression a file whose rule lines already have ids gets no rule id lin
   expect(gitRun(c.remote, 'show', `upgrade/${v}:${RULES}`)).toBe(withIds);
 });
 
-it('risk:regression an id-less line that no id can make a rule line is named, left as written, and needs no people entry (D-16)', async () => {
-  const text = '# Business rules\n\n- Amounts are rounded half away from zero\n* shipping: Orders over 100 ship free\n';
+it('risk:regression a line no id and no domain can make a rule line is named, left as written, and needs no people entry (D-16)', async () => {
+  const bidi = String.fromCodePoint(0x202e);
+  const text = `# Business rules\n\n* shipping: Orders over 100 ship free\n- Amounts${bidi}are rounded\n`;
   const c = repo({ [RULES]: text }, false);
   const r = await run(['upgrade'], c.root);
   expect(r.code, r.err).toBe(0);
@@ -134,10 +137,94 @@ it('risk:regression an id-less line that no id can make a rule line is named, le
   expect(named).toHaveLength(2);
   expect(named[0]).toContain(`rule line: ${RULES}:3: `);
   expect(named[1]).toContain(`rule line: ${RULES}:4: `);
-  expect(r.out + r.err).not.toContain('Amounts are rounded');
   expect(r.out + r.err).not.toContain('Orders over 100');
+  expect(r.out + r.err).not.toContain('Amounts');
   expect(r.out).not.toContain('rule id:');
   expect(gitRun(c.remote, 'show', `upgrade/${v}:${RULES}`)).toBe(text);
+});
+
+const GENERAL = [
+  '# Business rules',
+  '',
+  '- Late fee is 5%',
+  '- billing: Amounts are rounded half away from zero',
+  '- Shipping: Orders over 100 ship free — enforced by: prose',
+  '- Amounts are rounded to two decimal places',
+  '- Rejected: not a rule — a flat fee — the owner said no',
+  '',
+].join('\n');
+
+it('risk:data-loss upgrade gives a line with no lower-case domain the id and the domain general, and a domained line only its id (owner 2026-12-08)', async () => {
+  const c = repo({ [RULES]: GENERAL });
+  const r = await run(['upgrade'], c.root);
+  expect(r.code, r.err).toBe(0);
+  const ids = [generalOf(r.out, 3), idOf(r.out, 4), generalOf(r.out, 5), generalOf(r.out, 6)] as string[];
+  expect(ids.every((i) => i !== undefined), r.out).toBe(true);
+  expect(ids.map((i) => Number(/\.r(\d+)$/.exec(i)?.[1]))).toEqual([1, 2, 3, 4]);
+  expect(r.out).toBe(
+    `${THREE}rule id: ${RULES}:3: ${ids[0]} - domain general\nrule id: ${RULES}:4: ${ids[1]}\nrule id: ${RULES}:5: ${ids[2]} - domain general\nrule id: ${RULES}:6: ${ids[3]} - domain general\n${NO_NOTES}`,
+  );
+  const after = gitRun(c.remote, 'show', `upgrade/${v}:${RULES}`);
+  expect(after).toBe(
+    GENERAL.replace('- Late fee', `- ${ids[0]} general: Late fee`)
+      .replace('- billing:', `- ${ids[1]} billing:`)
+      .replace('- Shipping:', `- ${ids[2]} general: Shipping:`)
+      .replace('- Amounts are', `- ${ids[3]} general: Amounts are`),
+  );
+  // the text after the colon, the suffix and the Rejected line are as written
+  expect(after).toContain(`- ${ids[2]} general: Shipping: Orders over 100 ship free — enforced by: prose\n`);
+  expect(ruleLines(after).filter((l) => l.kind === 'other')).toEqual([]);
+  expect(ruleLines(after).filter((l) => l.kind === 'rule').map((l) => l.domain)).toEqual(['general', 'billing', 'general', 'general']);
+  // running it over its own result changes nothing: no line is id-less and no id is given
+  expect(idlessRuleLines(after)).toEqual({ assignable: [], general: [], unassignable: [] });
+  expect(assignRuleIds(after, '20261208-AB.r', 1)).toEqual({ text: after, assigned: [], left: [] });
+});
+
+it('risk:data-loss upgrade keeps CRLF line ends and a BOM on a first line that gets the id and the domain general (owner 2026-12-08)', async () => {
+  const bom = String.fromCharCode(0xfeff);
+  const original = bom + '- Late fee is 5%\r\n- billing: Amounts are rounded\r\n- Refunds take 14 days — enforced by: prose\r\n';
+  const c = repo({ [RULES]: original });
+  const r = await run(['upgrade'], c.root);
+  expect(r.code, r.err).toBe(0);
+  const after = gitRun(c.remote, 'show', `upgrade/${v}:${RULES}`);
+  const first = generalOf(r.out, 1) as string;
+  const third = generalOf(r.out, 3) as string;
+  expect(first, r.out).toBeDefined();
+  expect(third, r.out).toBeDefined();
+  expect(after.startsWith(`${bom}- ${first} general: Late fee is 5%\r\n`)).toBe(true);
+  expect(after).toContain(`- ${third} general: Refunds take 14 days — enforced by: prose\r\n`);
+  expect(after.replace(/- \d{8}-AB\.r\d+ (general: )?/g, '- ')).toBe(original);
+});
+
+it('risk:security upgrade with only domain-less rule lines and no people entry is refused naming the fix, and pushes nothing (owner 2026-12-08)', async () => {
+  const c = repo({ [RULES]: '# Business rules\n\n- Late fee is 5%\n' }, false);
+  const r = await run(['upgrade'], c.root);
+  expect(r.code, r.out + r.err).toBe(2);
+  expect(r.err).toContain('fixture@example.invalid');
+  expect(r.err).toContain('nothing was created');
+  expect(r.out).toBe('');
+  expect(gitRun(c.remote, 'branch', '--list', 'upgrade/*').trim()).toBe('');
+});
+
+it('risk:resource a line over 300 characters once the id and the domain are added is left as written and listed; one at exactly 300 gets both, and a left line takes no number (owner 2026-12-08)', async () => {
+  const fits = '- ' + 'a'.repeat(274); // 276 characters; the id (14, a space) and `general: ` (9) make 300
+  const over = '- ' + 'b'.repeat(275); // 277 characters; 301 with both
+  const text = ['# Business rules', '', fits, over, '- Late fee is 5%', ''].join('\n');
+  const c = repo({ [RULES]: text });
+  const r = await run(['upgrade'], c.root);
+  expect(r.code, r.err).toBe(0);
+  const a = generalOf(r.out, 3) as string;
+  const b = generalOf(r.out, 5) as string;
+  expect(a, r.out).toMatch(/\.r1$/);
+  expect(b, r.out).toMatch(/\.r2$/);
+  const named = r.out.split('\n').filter((l) => l.startsWith('rule line:'));
+  expect(named).toHaveLength(1);
+  expect(named[0]).toContain(`rule line: ${RULES}:4: no id was given`);
+  expect(r.out + r.err).not.toContain('bbbbbbbb');
+  const after = gitRun(c.remote, 'show', `upgrade/${v}:${RULES}`);
+  expect(after).toBe(text.replace(fits, `- ${a} general: ${fits.slice(2)}`).replace('- Late fee', `- ${b} general: Late fee`));
+  expect(after.split('\n')[2]).toHaveLength(300);
+  expect(after.split('\n')[3]).toBe(over);
 });
 
 it('risk:security upgrade lists a hidden-character line of glossary.md and of business-rules.md as unsafe lines and never prints the line (D-16)', async () => {

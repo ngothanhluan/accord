@@ -34,7 +34,7 @@ function echoMessage(line: string): string {
 }
 
 describe('the deleted-ticket message names the branch accord drop pushes', () => {
-  it('guards the guard: the generated workflow entry exists', () => {
+  it('risk:regression the generated workflow entry exists, so the checks below read a real text (D-21)', () => {
     expect(generated).toBeDefined();
     expect(generatedText.length).toBeGreaterThan(0);
   });

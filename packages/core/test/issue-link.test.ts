@@ -1,4 +1,4 @@
-// The link to a ticket's tracker issue, built from the key the ticket stores and the config (D-17). Pure core: no file is read here.
+// The link to a ticket's tracker issue, built from the key the ticket stores and the config. Pure core: no file is read here.
 import { expect, it } from 'vitest';
 import { ISSUE_LINK_MAX, issueLink } from '../src/index.js';
 
@@ -7,13 +7,13 @@ const JIRA = { tracker: { adapter: 'jira' as const, url: 'https://acme.atlassian
 const LINEAR = { tracker: { adapter: 'linear' as const, url: 'https://linear.app/acme' } };
 const PRINTABLE = /^[\x20-\x7e]*$/;
 
-it('risk:regression issueLink builds the link of each adapter from the stored key (D-17)', () => {
+it('risk:regression issueLink builds the link of each adapter from the stored key', () => {
   expect(issueLink(GITHUB, { 'github-issues': '7' }, 'T-1')).toBe('https://github.com/o/r/issues/7');
   expect(issueLink(JIRA, { jira: 'ABC-1' }, 'T-1')).toBe('https://acme.atlassian.net/browse/ABC-1');
   expect(issueLink(LINEAR, { linear: 'ENG-123' }, 'T-1')).toBe('https://linear.app/acme/issue/ENG-123');
 });
 
-it('risk:regression a trailing slash of the url is not doubled, Linear without a url and the adapters none and script give no link (D-17)', () => {
+it('risk:regression a trailing slash of the url is not doubled, Linear without a url and the adapters none and script give no link', () => {
   expect(issueLink({ tracker: { adapter: 'jira', url: 'https://acme.atlassian.net/' } }, { jira: 'ABC-1' }, 'T-1')).toBe('https://acme.atlassian.net/browse/ABC-1');
   expect(issueLink({ tracker: { adapter: 'linear', url: 'https://linear.app/acme/' } }, { linear: 'ENG-1' }, 'T-1')).toBe('https://linear.app/acme/issue/ENG-1');
   expect(issueLink({ tracker: { adapter: 'linear' } }, { linear: 'ENG-123' }, 'T-1')).toBeUndefined();
@@ -26,7 +26,7 @@ it('risk:regression a trailing slash of the url is not doubled, Linear without a
   expect(issueLink(JIRA, { linear: 'ENG-1' }, 'T-1')).toBeUndefined();
 });
 
-it('risk:regression under ids.mode tracker the ticket id is the key, and a legacy id takes its stored value (D-17)', () => {
+it('risk:regression under ids.mode tracker the ticket id is the key, and a legacy id takes its stored value', () => {
   const mode = { ...JIRA, ids: { mode: 'tracker' as const } };
   expect(issueLink(mode, undefined, 'ABC-7')).toBe('https://acme.atlassian.net/browse/ABC-7');
   expect(issueLink(mode, { jira: 'ABC-1' }, 'ABC-7')).toBe('https://acme.atlassian.net/browse/ABC-7');
@@ -36,7 +36,7 @@ it('risk:regression under ids.mode tracker the ticket id is the key, and a legac
   expect(issueLink({ ...LINEAR, ids: { mode: 'tracker' as const } }, undefined, 'ENG-9')).toBe('https://linear.app/acme/issue/ENG-9');
 });
 
-it('risk:security a repository, number, key or url outside its allow-list gives no link (D-17, T-13-51)', () => {
+it('risk:security a repository, number, key or url outside its allow-list gives no link', () => {
   for (const repo of ['o/r\nx', 'o', 'o/r/x', 'o/r#1', '../..', 'o/..', './r', 'o r/x']) {
     expect(issueLink({ tracker: { adapter: 'github-issues', repo } }, { 'github-issues': '7' }, 'T-1'), JSON.stringify(repo)).toBeUndefined();
   }
@@ -52,7 +52,7 @@ it('risk:security a repository, number, key or url outside its allow-list gives 
   }
 });
 
-it('risk:security a link over ISSUE_LINK_MAX characters or holding a character outside printable ASCII gives no link (D-17)', () => {
+it('risk:security a link over ISSUE_LINK_MAX characters or holding a character outside printable ASCII gives no link', () => {
   expect(ISSUE_LINK_MAX).toBe(200);
   const suffix = '/browse/ABC-1';
   const exact = 'https://' + 'a'.repeat(ISSUE_LINK_MAX - 'https://'.length - suffix.length);

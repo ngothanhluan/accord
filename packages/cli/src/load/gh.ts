@@ -1,6 +1,6 @@
 // Phase 08.9.3 D-07, D-04, T-08.9.3-28: the one place `gh` is run for a repository that is not the one this checkout is. `gh` takes the repository from `GH_REPO` (`<owner>/<repo>`), so it needs no clone and no session
 // aims it at another folder; the value comes from `ghRepoOf` of a `remote:` accord/config.yml declared and its schema validated, never from typed text. The call is an argument array with no shell and no prompt.
-// Callers pass read verbs only (`accord repos status` reads a pull request and writes nothing, Phase 15 D-21).
+// `accord repos status` passes read verbs only; `accord pr wait` also passes `pr edit` (the base of a slice, and the body of the last slice once, see its closing check).
 import { execFileSync } from 'node:child_process';
 import { parseRepoUrl } from '@accord-dev/accord-core';
 

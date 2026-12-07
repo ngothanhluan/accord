@@ -10,7 +10,7 @@ import { gitClaimFacts } from '../load/claim-facts.js';
 import { isOff } from '../load/gitdir.js';
 import { readCleanFacts } from '../load/clean-facts.js';
 import type { CleanFacts, ResearchAnswers } from '../load/clean-facts.js';
-import { contentSinceOf, currentBranch, droppedOn, gitDefaultRef, gitFilesAt, gitUnpushedCommits, gitUserEmail, loadFromFs, loadWithBranch, snapshotAt, ticketOfBranch, UsageError } from '../load/fs.js';
+import { addedSubjects, contentSinceOf, currentBranch, droppedOn, gitDefaultRef, gitFilesAt, gitUnpushedCommits, gitUserEmail, loadFromFs, loadWithBranch, snapshotAt, ticketOfBranch, UsageError } from '../load/fs.js';
 import { doneOnDefaultBranch, doneRefusal } from '../load/done-on-default.js';
 import { sliceHomeOf } from '../load/slice-size.js';
 import { sliceStageOf } from '../load/slice-stage.js';
@@ -604,6 +604,27 @@ export function worktreeCheck(ctx: CommandContext): number {
   return 0;
 }
 
+/**
+ * What `name` (a remote-tracking ref) is when its tip commit is the queue or the drop commit of ticket `id`: `merged` when the default branch already holds that tip, `open` when it does
+ * not (a squash or a rebase merge leaves the tip behind), and undefined for any other branch. A branch of the claim's own name can be left behind by a merged draft; a new claim on that name
+ * branches off the default branch and moves it forward.
+ */
+function draftTip(ctx: CommandContext, id: string, name: string): 'merged' | 'open' | undefined {
+  const spec = name + '^{commit}';
+  if (!gitOk(ctx.root, ['rev-parse', '--verify', '-q', spec])) return undefined;
+  const tip = git(ctx.root, ['rev-parse', '--verify', '-q', spec]).trim();
+  if (!/^[0-9a-f]{40,64}$/i.test(tip) || !isSideBranchTip(git(ctx.root, ['-c', 'log.showSignature=false', 'log', '--no-show-signature', '-1', '--format=%s', tip]).trim(), id, ctx.snapshot.config)) return undefined;
+  const def = gitDefaultRef(ctx.root);
+  return def !== undefined && gitOk(ctx.root, ['merge-base', '--is-ancestor', tip, def]) ? 'merged' : 'open';
+}
+
+/** The refusal for a branch of the claim's name that origin still holds and that is no claim: the two commands that remove it, so the person is not left at a dead end. */
+function staleOrigin(claim: string): UsageError {
+  return new UsageError(
+    `${claim} already exists on origin - nothing was created; if that branch is stale, delete it with \`git push origin --delete ${claim}\` and \`git branch -dr origin/${claim}\`, then try again`,
+  );
+}
+
 export function worktreeOpen(ctx: CommandContext, id: string, opts: { continue?: boolean; change?: string } = {}): number {
   if (!ID.test(id)) throw new UsageError('not a valid ticket id: ' + id);
   // Issue #341 D-10, R-7: --change names a new claim; a continue never claims, and the word must be one the team lists, so both are refused before the fetch
@@ -628,7 +649,11 @@ export function worktreeOpen(ctx: CommandContext, id: string, opts: { continue?:
   const untyped = branch.includes('{type}');
   const held = untyped ? undefined : list.find((w) => w.branch === branch);
   const local = held !== undefined || (!untyped && gitOk(ctx.root, ['rev-parse', '--verify', '-q', 'refs/heads/' + branch]));
-  const remote = !untyped && gitOk(ctx.root, ['rev-parse', '--verify', '-q', 'refs/remotes/origin/' + branch]);
+  // a copy of origin's branch that is only a merged draft or drop of this ticket claims nothing: the new claim branches off the default branch and moves that name forward
+  const remoteDraft = untyped ? undefined : draftTip(ctx, id, 'refs/remotes/origin/' + branch);
+  const remote = !untyped && remoteDraft === undefined && gitOk(ctx.root, ['rev-parse', '--verify', '-q', 'refs/remotes/origin/' + branch]);
+  // a draft whose branch origin still holds and whose tip the default branch lacks (merged by a squash or a rebase) is no claim and cannot be taken over by a fast-forward
+  if (remoteDraft === 'open' && opts.continue !== true) throw staleOrigin(branch);
   // IN-04: --change names a new claim only; a found claim keeps its name (D-07), so the flag is refused rather than silently dropped
   if (opts.change !== undefined && (local || remote)) {
     throw new UsageError(`--change ${opts.change}: ${id} is already claimed on ${branch}, which keeps its name - run accord worktree open ${id} without --change; nothing was created`);
@@ -704,11 +729,11 @@ export function worktreeOpen(ctx: CommandContext, id: string, opts: { continue?:
   if (
     claim !== branch &&
     (list.some((w) => w.branch === claim) ||
-      gitOk(ctx.root, ['rev-parse', '--verify', '-q', 'refs/heads/' + claim]) ||
-      gitOk(ctx.root, ['rev-parse', '--verify', '-q', 'refs/remotes/origin/' + claim]))
+      gitOk(ctx.root, ['rev-parse', '--verify', '-q', 'refs/heads/' + claim]))
   ) {
     throw new UsageError(`${claim} already exists - nothing was created`);
   }
+  if (claim !== branch && gitOk(ctx.root, ['rev-parse', '--verify', '-q', 'refs/remotes/origin/' + claim]) && draftTip(ctx, id, 'refs/remotes/origin/' + claim) !== 'merged') throw staleOrigin(claim);
   const path = siblingOf(mainPath, id);
   if (all.some((w) => w.prunable !== undefined && norm(w.path) === norm(path))) refuseAt(id, path, 'nothing was created');
   git(ctx.root, ['worktree', 'add', '--no-track', '-b', claim, path, ref]);
@@ -1990,12 +2015,19 @@ function cleanBranches(ctx: CommandContext, ref: string, s: GuardState, merged: 
   // The one listing also holds the local branches a claim template names, with their tip subjects: such a branch is judged here only when its tip is the queue or the drop subject of an id its name carries.
   const named = templates.filter((t) => t !== DEFAULT_BRANCH_TEMPLATE && t.split('{id}').length === 2).map((t) => ({ template: t, glob: 'refs/heads/' + branchGlob(t) }));
   const listed = git(ctx.root, ['for-each-ref', '--format=%(objectname)%00%(refname)%00%(contents:subject)', ...CLEAN_PREFIXES, ...named.map((n) => n.glob)]).split('\n');
-  const names = listed.flatMap((row) => {
-    const [, refName = '', subject = ''] = row.split('\0');
-    const name = refName.slice('refs/heads/'.length).trim();
-    if (name === '') return [];
-    if (CLEAN_PREFIXES.some((p) => refName.startsWith(p))) return ticketOfBranch(name, templates, known, ctx.snapshot.config) !== undefined ? [] : [name];
-    return named.some((n) => branchIdCandidates(name, n.template).some((id) => isSideBranchTip(subject.trim(), id, ctx.snapshot.config))) ? [name] : [];
+  const rows = listed.map((row) => {
+    const [sha = '', refName = '', subject = ''] = row.split('\0');
+    return { sha: sha.trim(), refName, name: refName.slice('refs/heads/'.length).trim(), subject: subject.trim() };
+  });
+  const idsOf = (name: string): string[] => named.flatMap((n) => branchIdCandidates(name, n.template));
+  // a branch a claim template names is judged by its tip first; one more commit on a draft (a reviewer's change request answered) leaves the queue or the drop subject below the tip, so the commits it adds over `ref` are read too
+  const byTemplate = rows.filter((r) => r.name !== '' && !CLEAN_PREFIXES.some((p) => r.refName.startsWith(p)));
+  const unsure = byTemplate.filter((r) => !idsOf(r.name).some((id) => isSideBranchTip(r.subject, id, ctx.snapshot.config)));
+  const added = unsure.length === 0 ? new Map<string, string[]>() : addedSubjects(ctx.root, ref, unsure.map((r) => r.sha));
+  const names = rows.flatMap((r) => {
+    if (r.name === '') return [];
+    if (CLEAN_PREFIXES.some((p) => r.refName.startsWith(p))) return ticketOfBranch(r.name, templates, known, ctx.snapshot.config) !== undefined ? [] : [r.name];
+    return idsOf(r.name).some((id) => isSideBranchTip(r.subject, id, ctx.snapshot.config) || (added.get(r.sha) ?? []).some((s) => isSideBranchTip(s, id, ctx.snapshot.config))) ? [r.name] : [];
   });
   if (names.length === 0) return;
   const after = readList(ctx, s.seen);

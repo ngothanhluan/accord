@@ -62,7 +62,7 @@ const prefixesInSource = (): Map<string, string[]> => {
 const inSource = (needle: string): boolean => sources.some(({ code }) => code.some((line) => line.includes(needle)));
 
 describe('the conventions accord fixes', () => {
-  it('risk:regression docs/design.md holds a Conventions accord fixes paragraph and a table with the rows the sweep found (convention sweep, D-18)', () => {
+  it('risk:regression docs/design.md holds a Conventions accord fixes paragraph and a table with the rows the sweep found', () => {
     const intro = flat(paragraph('Conventions accord fixes'));
     expect(intro, 'docs/design.md has no **Conventions accord fixes.** paragraph').not.toBe('');
     const rows = tableRows();
@@ -90,7 +90,7 @@ describe('the conventions accord fixes', () => {
     expect(text, 'no row names the open: shape').not.toContain('open:');
   });
 
-  it('risk:regression the table says how the side branches follow the branch template and how a reader tells them from a claim (D-18)', () => {
+  it('risk:regression the table says how the side branches follow the branch template and how a reader tells them from a claim', () => {
     const rows = tableRows();
     for (const first of ['backlog/', 'drop/']) {
       const row = rows.find((r) => r[0]!.includes(first))?.join(' | ') ?? '';
@@ -110,7 +110,7 @@ describe('the conventions accord fixes', () => {
     expect(inSource('- task ${n} done ${sha}'), 'the ledger task line left the source').toBe(true);
   });
 
-  it('risk:regression the queue paragraph of section 7 names both shapes of a queued draft\'s branch (D-18)', () => {
+  it('risk:regression the queue paragraph of section 7 names both shapes of a queued draft\'s branch', () => {
     const start = design.indexOf('`accord new ticket --queue --title <title> --note <line>`');
     expect(start, 'the queue paragraph is gone').toBeGreaterThanOrEqual(0);
     const end = design.indexOf('\n\n', start);

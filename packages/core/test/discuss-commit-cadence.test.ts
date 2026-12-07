@@ -26,7 +26,7 @@ const commitInstructions = (step: string): string[] =>
     .filter((sentence) => /\b[Cc]ommit\b/.test(sentence.replace(/\b[Nn]ot commit\b/g, '')));
 
 describe('the discuss stage commits once', () => {
-  it('risk:regression steps 1, 2 and 4 of intent-discuss.md hold no instruction to commit, and step 8 holds the only one (999.96, R36)', () => {
+  it('risk:regression steps 1, 2 and 4 of intent-discuss.md hold no instruction to commit, and step 8 holds the only one', () => {
     const all = steps();
     for (const n of [1, 2, 3, 4, 5, 6, 7]) expect(commitInstructions(all.get(n) ?? ''), `step ${n}`).toEqual([]);
     const eight = commitInstructions(all.get(8) ?? '');
@@ -35,7 +35,7 @@ describe('the discuss stage commits once', () => {
     expect(all.get(8)).toContain('rulings only:');
   });
 
-  it('risk:regression step 8 commits the ticket, discuss.md and the research records before the push and the gate (999.96, R36)', () => {
+  it('risk:regression step 8 commits the ticket, discuss.md and the research records before the push and the gate', () => {
     const eight = steps().get(8) ?? '';
     const commit = eight.indexOf('accord subject intent <id> decisions D-');
     const push = eight.indexOf('accord worktree push <id>');
@@ -53,7 +53,7 @@ describe('the discuss stage commits once', () => {
     expect(all.get(4)).toMatch(/[Dd]o not commit yet/);
   });
 
-  it('risk:data-loss step 6 reads discuss.md and the ticket from the worktree as they are, committed or not (999.96, R37)', () => {
+  it('risk:data-loss step 6 reads discuss.md and the ticket from the worktree as they are, committed or not', () => {
     const six = steps().get(6) ?? '';
     expect(six).toContain('from the worktree as they are, committed or not');
     expect(six).toContain('the first line of discuss.md with neither a D-nn nor a Ruling is the next question');

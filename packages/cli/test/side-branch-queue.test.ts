@@ -1,6 +1,6 @@
 // A queued draft follows the team's `branch:` template when it names new claims, and the readers tell it from a claim by the subject of its tip commit.
 // Real git in tmp sandboxes with a bare origin; nothing here reaches the real origin.
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -40,7 +40,7 @@ function view(c: Clone) {
   return withQueued(c.root, loadSnapshot(loadFromFs(c.root)));
 }
 
-it('risk:regression a queued draft under {type}/{id}-{slug} is pushed as chore/<id>-<slug>, prints its id and is listed as a draft (D-18, D-20, R46)', async () => {
+it('risk:regression a queued draft under {type}/{id}-{slug} is pushed as chore/<id>-<slug>, prints its id and is listed as a draft', async () => {
   const c = copy();
   adopt(c, TYPED);
   const r = await queue(c, 'Q-1', 'Fix login');
@@ -59,7 +59,7 @@ it('risk:regression a queued draft under {type}/{id}-{slug} is pushed as chore/<
   expect(snap.tickets['Q-1']?.frontmatter?.status).toBe('draft');
 }, 180_000);
 
-it('risk:regression gitQueued and gitQueuedBatched give the same entries in the same order for template-named drafts (D-18)', async () => {
+it('risk:regression gitQueued and gitQueuedBatched give the same entries in the same order for template-named drafts', async () => {
   const c = copy();
   adopt(c, TYPED);
   for (const [id, title] of [
@@ -87,7 +87,7 @@ it('risk:regression gitQueued and gitQueuedBatched give the same entries in the 
 /** The date a queued draft's default branch name ends with, read from the queue's own output. */
 const dayOf = (out: string): string => /^branch: backlog\/q-\d+-(\d{4}-\d{2}-\d{2})$/m.exec(out)?.[1] ?? '';
 
-it("risk:security a teammate's claim branch of a new ticket stays a claim and is no draft, and the queued draft never reads as a claim, before and after its pull request merges (D-20)", async () => {
+it("risk:security a teammate's claim branch of a new ticket stays a claim and is no draft, and the queued draft never reads as a claim, before and after its pull request merges", async () => {
   const c = copy();
   adopt(c, TYPED);
   const drafted = await queue(c, 'Q-1', 'Fix login');
@@ -120,7 +120,34 @@ it("risk:security a teammate's claim branch of a new ticket stays a claim and is
   expect(after.claims?.['Q-2']).toBe('fixture@example.invalid');
 }, 240_000);
 
-it('risk:regression with no chore in branch_types the draft keeps backlog/<id>-<date> and one printable warning line says why (D-18)', async () => {
+it('risk:regression a second commit pushed to a template-named draft leaves it queued and unclaimed, in both scans and in the status view', async () => {
+  const c = copy();
+  adopt(c, TYPED);
+  const queued = await queue(c, 'Q-1', 'Fix login');
+  expect(queued.code, queued.err).toBe(0);
+  // a reviewer's change request on the draft's pull request is answered with a normal commit on top of the queue commit
+  const mate = c.otherClone();
+  gitRun(mate, 'fetch', '-q', 'origin');
+  gitRun(mate, 'switch', '-q', '-c', 'chore/Q-1-fix-login', 'origin/chore/Q-1-fix-login');
+  writeFiles(mate, { 'accord/tickets/Q-1.md': readFileSync(join(mate, 'accord/tickets/Q-1.md'), 'utf8') + '\nA line added on review.\n' });
+  commitMsg(mate, 'fix a typo in the intent');
+  gitRun(mate, 'push', '-q', 'origin', 'chore/Q-1-fix-login');
+  expect(gitRun(c.remote, 'log', '-1', '--format=%s', 'refs/heads/chore/Q-1-fix-login').trim()).toBe('fix a typo in the intent');
+
+  const snap = view(c);
+  expect(snap.queued).toEqual({ 'Q-1': { branch: 'chore/Q-1-fix-login' } });
+  expect(snap.tickets['Q-1']?.frontmatter?.status).toBe('draft');
+  expect(Object.keys(snap.claims ?? {})).not.toContain('Q-1');
+  const ref = gitDefaultRef(c.root) as string;
+  const known = (id: string): boolean => Object.hasOwn(loadSnapshot(loadFromFs(c.root)).tickets, id);
+  const side = { templates: snap.branchTemplates ?? ['t/{id}'], config: snap.config };
+  const oracle = gitQueued(c.root, ref, known, side);
+  expect(Object.keys(oracle)).toEqual(['Q-1']);
+  expect(gitQueuedBatched(c.root, ref, known, side)).toEqual(oracle);
+  expect(oracle['Q-1'].text).toContain('A line added on review.');
+}, 240_000);
+
+it('risk:regression with no chore in branch_types the draft keeps backlog/<id>-<date> and one printable warning line says why', async () => {
   const c = copy();
   adopt(c, TYPED + 'branch_types: [feat, fix]\n');
   const r = await queue(c, 'Q-3', 'Fix login');
@@ -136,7 +163,7 @@ it('risk:regression with no chore in branch_types the draft keeps backlog/<id>-<
   expect(warned[0]).toMatch(/^[\x20-\x7e]*$/);
 }, 180_000);
 
-it('risk:regression with no branch: or with the built-in t/{id} the draft keeps backlog/<id>-<date> and no warning is printed (D-19)', async () => {
+it('risk:regression with no branch: or with the built-in t/{id} the draft keeps backlog/<id>-<date> and no warning is printed', async () => {
   const none = copy();
   const first = await queue(none, 'Q-4', 'Fix login');
   expect(first.code, first.err).toBe(0);
@@ -153,7 +180,7 @@ it('risk:regression with no branch: or with the built-in t/{id} the draft keeps 
   expect(second.err).not.toContain('warning:');
 }, 240_000);
 
-it('risk:regression under {type}/{id}-{slug} the conventions draft keeps its branch conventions/<date> (D-18)', async () => {
+it('risk:regression under {type}/{id}-{slug} the conventions draft keeps its branch conventions/<date>', async () => {
   const c = copy();
   adopt(c, TYPED);
   const dir = mkdtempSync(join(tmpdir(), 'accord-accepted-'));

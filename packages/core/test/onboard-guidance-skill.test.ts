@@ -1,4 +1,4 @@
-// Phase 13 G4 (D-03, D-04; R34, R35, R43): the words the session says for the dashboard's setup items live in one shared reference, `/accord` passes its MCP servers to the dashboard,
+// The words the session says for the dashboard's setup items live in one shared reference, `/accord` passes its MCP servers to the dashboard,
 // `/accord-onboard` says the tracker steps once and offers a first ticket from a tracker issue, and the design record declares the MCP detection a Claude Code only behaviour.
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
@@ -33,29 +33,29 @@ const itemTexts = (): string[] => {
   return [...texts];
 };
 
-it('risk:regression /accord passes its MCP servers to the dashboard, says how the names are read, and loads the setup reference (D-04)', () => {
+it('risk:regression /accord passes its MCP servers to the dashboard, says how the names are read, and loads the setup reference', () => {
   expect(lacks(accord, ['`accord dashboard --suggestions` with `--mcp-servers <names>`','`mcp__`', '`none`', '`./setup.md`'])).toEqual([]);
   expect(loads(accord)).toContain('shared/setup.md');
   expect(loads(accord)).toEqual([...loads(accord)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
 });
 
-it('risk:regression every setup text the CLI prints appears verbatim in shared/setup.md (D-04)', () => {
+it('risk:regression every setup text the CLI prints appears verbatim in shared/setup.md', () => {
   const texts = itemTexts();
   expect(texts.length).toBeGreaterThanOrEqual(5);
   expect(texts.filter((t) => !setup.includes(`[${t}]`))).toEqual([]);
 });
 
-it('risk:security the setup reference has the person run accord trust, never the session, and again after an upgrade or a changed command (D-04, T-13-41)', () => {
+it('risk:security the setup reference has the person run accord trust, never the session, and again after an upgrade or a changed command', () => {
   const text = flat(setup);
   expect(lacks(text, ['Never run it', 'never allow a script for the person', 'runs `accord trust` again after an accord upgrade or when the script\'s command changes', 'command text'])).toEqual([]);
 });
 
-it('risk:regression the setup reference explains the people entry, the MCP server and the team settings item, and says nothing when no item is printed (D-04)', () => {
+it('risk:regression the setup reference explains the people entry, the MCP server and the team settings item, and says nothing when no item is printed', () => {
   const text = flat(setup);
   expect(lacks(text, ['The first ticket asks for initials', '`ids.md`','adds that tracker\'s MCP server to their coding agent', 'starts a new session', '`/accord-config`', 'say nothing about setup'])).toEqual([]);
 });
 
-it('risk:regression the once-only integration text names both Jira routes and says accord cannot check it (D-04, R35, T-13-42)', () => {
+it('risk:regression the once-only integration text names both Jira routes and says accord cannot check it', () => {
   const text = flat(setup);
   expect(
     lacks(text, [
@@ -76,16 +76,16 @@ it('risk:regression the once-only integration text names both Jira routes and sa
   expect(text).not.toMatch(/accord (has )?checked the integration/i);
 });
 
-it('risk:regression the design record declares the MCP detection a Claude Code only behaviour, before the hooks paragraph (D-04, R43, T-13-54)', () => {
-  const text = flat(paragraph('Tracker MCP detection (parity exception, Phase 13)'));
-  expect(text, 'docs/design.md has no **Tracker MCP detection (parity exception, Phase 13).** paragraph').not.toBe('');
+it('risk:regression the design record declares the MCP detection a Claude Code only behaviour, before the hooks paragraph', () => {
+  const text = flat(paragraph('Tracker MCP detection (parity exception)'));
+  expect(text, 'docs/design.md has no **Tracker MCP detection (parity exception).** paragraph').not.toBe('');
   expect(lacks(text, ['`--mcp-servers`', '`mcp__`', 'Claude Code', '`none`', 'Cursor', 'Codex', 'Copilot', 'spawns nothing'])).toEqual([]);
-  const at = design.indexOf('**Tracker MCP detection (parity exception, Phase 13).**');
+  const at = design.indexOf('**Tracker MCP detection (parity exception).**');
   expect(at).toBeGreaterThan(design.indexOf('**Agents.**'));
   expect(at).toBeLessThan(design.indexOf('**Hooks.**'));
 });
 
-it('risk:regression /accord-onboard loads the setup reference and says the tracker steps once when a tracker is set, writing nothing (D-04)', () => {
+it('risk:regression /accord-onboard loads the setup reference and says the tracker steps once when a tracker is set, writing nothing', () => {
   expect(loads(onboard)).toContain('shared/setup.md');
   expect(loads(onboard)).toEqual([...loads(onboard)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
   const step = flat(onboard.slice(onboard.indexOf('\n8. '), onboard.indexOf('\n9. ')));
@@ -94,7 +94,7 @@ it('risk:regression /accord-onboard loads the setup reference and says the track
   expect(onboard.indexOf('whether to run `accord audit` now')).toBeGreaterThan(onboard.indexOf('\n9. '));
 });
 
-it('risk:regression /accord-onboard ends by offering a first ticket from a tracker issue when a tracker is set, besides a request (D-03)', () => {
+it('risk:regression /accord-onboard ends by offering a first ticket from a tracker issue when a tracker is set, besides a request', () => {
   const last = flat(onboard.slice(onboard.lastIndexOf('\n9. ')));
   expect(lacks(last, ['`/accord <request>`', '`/accord <issue key or link>`', 'tracker is set', 'links the issue'])).toEqual([]);
 });

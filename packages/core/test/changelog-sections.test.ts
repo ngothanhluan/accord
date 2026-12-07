@@ -1,4 +1,6 @@
-// Phase 13 G2 (D-07, D-13): the changelog parser and the two renderers `accord upgrade` uses, pure text in and out.
+// The changelog parser and the two renderers `accord upgrade` uses, pure text in and out.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { changelogEntries, upgradeBody, upgradeNotes, UPGRADE_BODY_CAP } from '../src/index.js';
 
@@ -47,7 +49,7 @@ const TEXT = [
   '',
 ].join('\n');
 
-it('risk:parsing changelogEntries returns the structured 0.31.0 and the prose 0.30.0 and never Unreleased (D-13)', () => {
+it('risk:parsing changelogEntries returns the structured 0.31.0 and the prose 0.30.0 and never Unreleased', () => {
   const entries = changelogEntries(TEXT);
   expect(entries.map((e) => [e.version, e.date])).toEqual([
     ['0.31.0', '2026-12-20'],
@@ -59,7 +61,7 @@ it('risk:parsing changelogEntries returns the structured 0.31.0 and the prose 0.
   expect(JSON.stringify(entries)).not.toContain('UNRELEASED');
 });
 
-it('risk:parsing changelogEntries reads a text with a BOM and CRLF line ends and keeps a heading inside a fence in its entry (D-13)', () => {
+it('risk:parsing changelogEntries reads a text with a BOM and CRLF line ends and keeps a heading inside a fence in its entry', () => {
   const crlf = String.fromCharCode(0xfeff) + TEXT.replace(/\n/g, '\r\n');
   expect(changelogEntries(crlf)).toEqual(changelogEntries(TEXT));
   const fenced = ['## 0.2.0 — 2026-01-01', '', '```', '## 9.9.9 — 2030-01-01', '### New', '```', '', 'tail'].join('\n');
@@ -69,14 +71,14 @@ it('risk:parsing changelogEntries reads a text with a BOM and CRLF line ends and
   expect(entries[0]!.text).toContain('tail');
 });
 
-it('risk:parsing an entry holding only some of the three part headings stays prose, and a text with no entry gives none (D-13)', () => {
+it('risk:parsing an entry holding only some of the three part headings stays prose, and a text with no entry gives none', () => {
   const some = ['## 0.31.0 — 2026-12-20', '', '### New', '', '- only new'].join('\n');
   expect(changelogEntries(some)[0]!.parts).toBeUndefined();
   expect(changelogEntries('# Changelog\n\nnothing here\n')).toEqual([]);
   expect(changelogEntries('')).toEqual([]);
 });
 
-it('risk:regression upgradeNotes prints the changes line, then Changes to watch before New before Fixes, every line indented two spaces (D-07)', () => {
+it('risk:regression upgradeNotes prints the changes line, then Changes to watch before New before Fixes, every line indented two spaces', () => {
   const lines = upgradeNotes(changelogEntries(TEXT), '0.29.1', '0.31.0');
   expect(lines[0]).toBe('changes: accord 0.29.1 -> 0.31.0 (2 releases)');
   const rest = lines.slice(1);
@@ -92,12 +94,12 @@ it('risk:regression upgradeNotes prints the changes line, then Changes to watch 
   expect(lines.join('\n')).not.toContain('UNRELEASED');
 });
 
-it('risk:regression upgradeNotes says one release in the singular and prints nothing for no entry (D-07)', () => {
+it('risk:regression upgradeNotes says one release in the singular and prints nothing for no entry', () => {
   expect(upgradeNotes(changelogEntries(TEXT).slice(0, 1), '0.30.0', '0.31.0')[0]).toBe('changes: accord 0.30.0 -> 0.31.0 (1 release)');
   expect(upgradeNotes([], '0.30.0', '0.31.0')).toEqual([]);
 });
 
-it('risk:security upgradeNotes and upgradeBody replace every control character but the line break with a space (D-07)', () => {
+it('risk:security upgradeNotes and upgradeBody replace every control character but the line break with a space', () => {
   const bad = 'before\u001b[2J\rafter\u0085c1\u009bend\u0000nul\ttab';
   const hostile = ['## 0.31.0 — 2026-12-20', '', '### New', '', bad, '', '### Changes to watch', '', bad, '', '### Fixes', '', bad].join('\n');
   const entries = changelogEntries(hostile);
@@ -110,7 +112,7 @@ it('risk:security upgradeNotes and upgradeBody replace every control character b
   }
 });
 
-it('risk:regression upgradeBody starts with the fixed line, holds the Changes to watch and no New line, and links each release (D-13)', () => {
+it('risk:regression upgradeBody starts with the fixed line, holds the Changes to watch and no New line, and links each release', () => {
   const body = upgradeBody(changelogEntries(TEXT), URL);
   expect(body.startsWith(FIRST + '\n')).toBe(true);
   expect(body).toContain('WATCH-LINE of 0.31.0.');
@@ -125,7 +127,7 @@ it('risk:regression upgradeBody starts with the fixed line, holds the Changes to
   expect(body).not.toContain('Older releases');
 });
 
-it('risk:resource upgradeBody of 200 entries of 1,000 characters stays under the cap, cuts after a whole entry and links the full file (D-13)', () => {
+it('risk:resource upgradeBody of 200 entries of 1,000 characters stays under the cap, cuts after a whole entry and links the full file', () => {
   const entries = Array.from({ length: 200 }, (_, i) => {
     const version = `0.${300 - i}.0`;
     const watch = `- WATCH-${version} ` + 'x'.repeat(1000);
@@ -151,4 +153,52 @@ it('risk:resource upgradeBody of 200 entries of 1,000 characters stays under the
   expect(none.length).toBeLessThanOrEqual(500);
   expect(none).not.toContain('WATCH-');
   expect(none).toContain('Older releases');
+});
+
+/** The text with its fenced blocks and inline code spans cut out, which is all GitHub reads for references. */
+function outsideCode(text: string): string {
+  let fenced = false;
+  return text
+    .split('\n')
+    .filter((l) => {
+      if (/^ {0,3}(```|~~~)/.test(l)) fenced = !fenced;
+      return !fenced && !/^ {0,3}(```|~~~)/.test(l);
+    })
+    .join('\n')
+    .replace(/(`+)(?:[^`]|[^`][\s\S]*?[^`])\1(?!`)/g, '');
+}
+/** What GitHub would link, notify or close in a pull request body of another repository. */
+const BARE = /(?<![\w`])(?:[\w.-]+\/[\w.-]+)?#\d+|(?<![\w`@/])@[A-Za-z0-9]|\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)\b[: ]+(?:[\w.-]+\/[\w.-]+)?#?\d|github\.com\/[\w.-]+\/[\w.-]+\/(?:issues|pull)\/\d/i;
+
+it('risk:security upgradeBody wraps an issue number, a mention and an issue address of a Changes to watch text in a code span, and leaves code as it was', () => {
+  const watch = [
+    '- Closes #5 and fixes owner/repo#12, thanks @someone and @org/team.',
+    '- Resolves https://github.com/o/r/issues/7 and (see #9).',
+    '- Already `#6` and ``a `#8` b`` and `@kept` stay.',
+    '```',
+    'Fixes #4 @fenced',
+    '```',
+    '- Mail me@host.test, accord-dev/accord@0.30.0 and a2#3 stay words.',
+  ].join('\n');
+  const entries = changelogEntries(['## 0.31.0 — 2026-12-20', '', '### New', '', '- n', '', '### Changes to watch', '', watch, '', '### Fixes', '', '- f'].join('\n'));
+  const body = upgradeBody(entries, URL);
+  expect(body).toContain('Closes `#5` and fixes `owner/repo#12`, thanks `@someone` and `@org/team`.');
+  expect(body).toContain('Resolves `https://github.com/o/r/issues/7` and (see `#9`).');
+  expect(body).toContain('Already `#6` and ``a `#8` b`` and `@kept` stay.');
+  expect(body).toContain('```\nFixes #4 @fenced\n```');
+  expect(body).toContain('Mail me@host.test, accord-dev/accord@0.30.0 and a2#3 stay words.');
+  const head = body.slice(body.indexOf('### 0.31.0'), body.indexOf('Release notes:'));
+  expect(outsideCode(head).replace(/Mail me@host\.test, accord-dev\/accord@0\.30\.0 and a2#3 stay words\./, '')).not.toMatch(BARE);
+});
+
+it('risk:security the Changes to watch of every entry of CHANGELOG.md, and the body built from them, name no issue, mention or closing keyword outside code', () => {
+  const file = readFileSync(join(import.meta.dirname, '../../../CHANGELOG.md'), 'utf8').replace(/\r\n/g, '\n');
+  const entries = changelogEntries(file);
+  // `## Unreleased` is not an entry; its Changes to watch becomes one at the release, so it is read here as an entry of its own.
+  const unreleased = changelogEntries(file.replace('## Unreleased', '## 9.9.9 — 2099-01-01'))[0]!;
+  const withParts = [unreleased, ...entries].filter((e) => e.parts !== undefined);
+  expect(withParts.length).toBeGreaterThan(1);
+  for (const e of withParts) expect(outsideCode(e.parts!.watch), `Changes to watch of ${e.version}`).not.toMatch(BARE);
+  const body = upgradeBody(withParts, URL);
+  expect(outsideCode(body.replace(/Release notes: \S+|Older releases: \S+/g, ''))).not.toMatch(BARE);
 });

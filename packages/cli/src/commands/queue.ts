@@ -1,4 +1,4 @@
-// ST-LN-83 D-03, D-06 `accord new ticket --queue`: put the draft ticket on a new branch made from origin's default branch, in a temporary worktree, and
+// `accord new ticket --queue`: put the draft ticket on a new branch made from origin's default branch, in a temporary worktree, and
 // push it. The branch is named the way the team's `branch:` template names a claim, with chore as its type, when that template names new claims; else backlog/<id>-<date>. G-07-2 (A-1): when origin's default branch has a people mapping that does not list the
 // creator, the same commit holds one added people line in accord/config.yml. Nothing of the checkout the command runs in is written: HEAD's
 // config.yml is only read, to tell the session whether an uncommitted entry is left to remove, so it works from inside a ticket session:

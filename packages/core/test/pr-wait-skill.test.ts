@@ -173,8 +173,8 @@ it('risk:regression finish.md says who removes the worktree once and failure.md 
   expect(bad).toEqual([]);
 });
 
-// the closing lines of the last slice (D-11, D-15, R26): what each means to the session, and that accord never closes an issue itself
-it('risk:regression pr-wait.md names the closes and does-not-close lines and says accord never closes an issue, and slices.md says which slice carries Fixes and which Refs (D-11, D-15)', () => {
+// the closing lines of the last slice: what each means to the session, and that accord never closes an issue itself
+it('risk:regression pr-wait.md names the closes and does-not-close lines and says accord never closes an issue, and slices.md says which slice carries Fixes and which Refs', () => {
   const bad: string[] = [];
   for (const f of rendered('pr-wait.md')) {
     for (const p of lacks(f.text, [

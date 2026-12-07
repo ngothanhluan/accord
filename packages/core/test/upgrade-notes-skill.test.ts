@@ -1,4 +1,4 @@
-// Phase 13 G2 (D-07, D-13, R32): step 4 of the upgrade skill shows the release notes `accord upgrade` printed and opens the pull request with the body file it wrote.
+// Step 4 of the upgrade skill shows the release notes `accord upgrade` printed and opens the pull request with the body file it wrote.
 import { expect, it } from 'vitest';
 import { skills, skillTargets } from '../src/index.js';
 import type { AccordConfig, SkillKey } from '../src/index.js';
@@ -17,7 +17,7 @@ const step4 = (text: string): string => {
 
 const NOTE = 'Moves the version pin and regenerates the skill files.';
 
-it('risk:regression step 4 shows the changes block as printed and opens the pull request with the quoted body file, keeping the fixed body for an older accord (D-07, D-13, R32)', () => {
+it('risk:regression step 4 shows the changes block as printed and opens the pull request with the quoted body file, keeping the fixed body for an older accord', () => {
   const step = step4(skills['accord/upgrade.md' as SkillKey] ?? '');
   expect(step).toContain('`body-file:`');
   expect(step).toContain('`changes:` block');
@@ -33,7 +33,7 @@ it('risk:regression step 4 shows the changes block as printed and opens the pull
   expect(step).toContain('Nothing is merged here');
 });
 
-it('risk:regression the rendered upgrade reference of every runtime carries the same step 4 (D-13)', () => {
+it('risk:regression the rendered upgrade reference of every runtime carries the same step 4', () => {
   const config = (runtime: AccordConfig['runtimes'][number]): AccordConfig => ({
     accord: '0.1.0',
     profile: 'build',

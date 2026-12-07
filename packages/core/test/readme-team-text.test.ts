@@ -23,20 +23,22 @@ const missing = (body: string, phrases: string[]): string[] => phrases.filter((p
 
 const INSTALL = 'claude plugin install accord-setup --marketplace ngothanhluan/accord';
 
-it('risk:regression section 3 says a git-ignored accord/ is a trial mode in which stage tracking does not work and the two commands refuse with exit 2 (D-14)', () => {
+it('risk:regression section 3 says a git-ignored accord/ is a trial mode in which stage tracking does not work and the two commands refuse with exit 2', () => {
   const body = section('### 3. Commit what init wrote');
   expect(missing(body, ['trial mode', 'git-ignored', 'stage', '`accord task-done`', '`accord gate plan`', 'exit 2'])).toEqual([]);
   expect(text.split('trial mode').length - 1, 'the README names the trial mode').toBeGreaterThanOrEqual(1);
 });
 
-it('risk:regression section 2 shows the plugin install and /accord-setup:add-accord after the init command, for Claude Code, and says the plugin never upgrades (D-12, D-10)', () => {
+it('risk:regression section 2 shows the plugin install and /accord-setup:add-accord after the init command, for Claude Code, and says the plugin never upgrades', () => {
   const body = section('### 2. Initialise a repository');
   expect(missing(body, [INSTALL, '`/accord-setup:add-accord`', 'Claude Code', 'never upgrades'])).toEqual([]);
-  expect(body.indexOf(INSTALL), 'the plugin install comes after the init command').toBeGreaterThan(body.indexOf('@0.30.0 init'));
+  const init = /@\d+\.\d+\.\d+ init/.exec(body);
+  expect(init, 'section 2 shows no pinned `@<version> init` command').not.toBeNull();
+  expect(body.indexOf(INSTALL), 'the plugin install comes after the init command').toBeGreaterThan(init!.index);
   expect(text.split(INSTALL).length - 1, 'the install line appears once').toBe(1);
 });
 
-it('risk:regression the tracker paragraph says how the key reaches the tracker, that accord writes nothing to it and that the team switches on the tracker integration (D-01, D-02, D-11)', () => {
+it('risk:regression the tracker paragraph says how the key reaches the tracker, that accord writes nothing to it and that the team switches on the tracker integration', () => {
   const body = line('- Trackers, design tools');
   expect(
     missing(body, [
@@ -53,7 +55,7 @@ it('risk:regression the tracker paragraph says how the key reaches the tracker, 
   expect(body, 'the paragraph still calls tracker data display only').not.toContain('display only');
 });
 
-it('risk:regression the tracker paragraph tells a Jira team to use a branch template that does not start with t/ and says the schema refuses t/{id}-{slug} (D-16)', () => {
+it('risk:regression the tracker paragraph tells a Jira team to use a branch template that does not start with t/ and says the schema refuses t/{id}-{slug}', () => {
   const body = line('- Trackers, design tools');
   expect(
     missing(body, [
@@ -68,21 +70,21 @@ it('risk:regression the tracker paragraph tells a Jira team to use a branch temp
   ).toEqual([]);
 });
 
-it('risk:regression the README says accord status shows each linked issue\'s link and a Linear team sets tracker.url, and that queued-draft and drop branches follow branch: with chore as their type (D-17, D-18)', () => {
+it('risk:regression the README says accord status shows each linked issue\'s link and a Linear team sets tracker.url, and that queued-draft and drop branches follow branch: with chore as their type', () => {
   const tracker = line('- Trackers, design tools');
   expect(missing(tracker, ['`accord status`', "each linked issue's link", '`tracker.url: https://linear.app/<workspace>`'])).toEqual([]);
   const usage = section('### 5. Daily use in your coding agent');
   expect(missing(usage, ['`accord new ticket --queue`', '`accord drop`', '`chore`', '`backlog/<id>-<date>`', '`drop/<id>`', 'names new claims'])).toEqual([]);
 });
 
-it('risk:regression the command rows name --tracker <key> and --mcp-servers <names>, and section 8 says accord upgrade prints the notes since the pin and writes the pull request body (D-03, D-04, D-07)', () => {
+it('risk:regression the command rows name --tracker <key> and --mcp-servers <names>, and section 8 says accord upgrade prints the notes since the pin and writes the pull request body', () => {
   expect(line('| `accord new ticket')).toContain('[--tracker <key>]');
   expect(line('| `accord dashboard')).toContain('[--mcp-servers <names>]');
   const body = section('### 8. Version pin and upgrading');
   expect(missing(body, ['`accord upgrade`', 'the notes since the pin', '`changes:`', '`body-file:`', '`CHANGELOG.md`'])).toEqual([]);
 });
 
-it('risk:regression the new README lines hold no private planning id (D-13)', () => {
+it('risk:regression the new README lines hold no private planning id', () => {
   const parts = [
     section('### 2. Initialise a repository'),
     section('### 3. Commit what init wrote'),

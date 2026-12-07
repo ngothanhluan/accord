@@ -40,6 +40,7 @@ const rows = ['| Key | Area | What it controls |', '|---|---|---|'];
 for (const key of Object.keys(schema.properties)) {
   const at = placed.get(key);
   if (at === undefined) fail(`the schema key "${key}" is in no area of config-areas.json`);
+  if (typeof at.text !== 'string' || at.text.trim() === '') fail(`the schema key "${key}" has no text in config-areas.json`);
   rows.push(`| \`${key}\` | ${cell(at.title)} | ${cell(at.text)} |`);
 }
 

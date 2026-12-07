@@ -225,7 +225,7 @@ it('risk:regression no skill source carries a literal commit subject and every s
 // Everything below iterates the whole render output rather than a named role, so a definition added by a
 // later plan inherits these gates the moment it lands — no plan has to restate a criterion to be covered.
 // The six Agent Skills spec fields plus `argument-hint`, the slash-command hint two runtimes display and the
-// other two ignore without a warning (see the Ruling in CHANGELOG.md, Unreleased).
+// other two ignore without a warning (see CHANGELOG.md, Unreleased).
 const SPEC_FIELDS = ['name', 'description', 'license', 'compatibility', 'metadata', 'allowed-tools', 'argument-hint'];
 
 // D-129. The Agent Skills spec's own hard ceiling is 500 lines; this is the editorial one behind D-114's

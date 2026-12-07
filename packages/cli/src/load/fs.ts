@@ -222,6 +222,49 @@ function isAncestor(root: string, a: string, b: string): boolean {
   }
 }
 
+/**
+ * The subject of each commit that each of `tips` reaches and `ref` does not, from one `git log`: a tip that is on `ref` maps to none. A branch that accord pushed as a draft or a drop is
+ * told from a claim by one of these subjects, not by its tip alone, because a reviewer's change request on the draft's pull request is answered with a commit on top of it.
+ * Empty when `ref` is undefined, a tip is no object name, or git fails: the caller then judges by the tip's own subject.
+ */
+export function addedSubjects(root: string, ref: string | undefined, tips: readonly string[]): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  const shas = [...new Set(tips)];
+  if (ref === undefined || shas.length === 0 || shas.some((sha) => !/^[0-9a-f]{40,64}$/i.test(sha))) return out;
+  let raw: string;
+  try {
+    raw = execFileSync('git', ['-c', 'log.showSignature=false', 'log', '--no-show-signature', '--stdin', '--format=%H%x00%P%x00%s'], {
+      cwd: root,
+      encoding: 'utf8',
+      stdio: ['pipe', 'pipe', 'pipe'],
+      maxBuffer: 64 * 1024 * 1024,
+      input: shas.join('\n') + '\n^' + ref + '\n',
+      env: { ...process.env, GIT_NO_LAZY_FETCH: '1' },
+    });
+  } catch {
+    return out;
+  }
+  const commits = new Map<string, { parents: string[]; subject: string }>();
+  for (const line of raw.split('\n')) {
+    const [sha, parents, subject] = line.split('\0');
+    if (sha !== undefined && sha !== '') commits.set(sha, { parents: (parents ?? '').split(' ').filter((p) => p !== ''), subject: subject ?? '' });
+  }
+  for (const tip of shas) {
+    const subjects: string[] = [];
+    const seen = new Set<string>();
+    for (const todo = [tip.toLowerCase()]; todo.length > 0; ) {
+      const sha = todo.pop() as string;
+      const commit = commits.get(sha);
+      if (commit === undefined || seen.has(sha)) continue;
+      seen.add(sha);
+      subjects.push(commit.subject);
+      todo.push(...commit.parents);
+    }
+    out.set(tip, subjects);
+  }
+  return out;
+}
+
 /** Phase 15 D-15: where accord keeps the copy of origin's `refs/accord/<id>`, the progress ref; fetchOrigin writes it, nothing else does. */
 export const PROGRESS_PREFIX = 'refs/remotes/origin-accord/';
 
@@ -268,14 +311,21 @@ function gitClaims(
     throw new UsageError('git for-each-ref failed reading the claim branches' + (stderr === '' ? '' : '\n' + stderr));
   }
   // A Map, so an inherited key such as `constructor` never counts as an earlier winner.
+  const rows = out.split('\n').map((line) => line.split('\0'));
+  // The commits a branch adds over the default ref, read once and only when a branch under a team template has to be told from a queued draft or a drop by more than its tip: `t/` names are claims only.
+  let added: Map<string, string[]> | undefined;
+  const addsSideCommit = (name: string, sha: string | undefined, id: string): boolean => {
+    if (sha === undefined || name.startsWith('t/')) return false;
+    added ??= addedSubjects(root, defaultRefOf(root), rows.flatMap(([r, , , s]) => (r === undefined || s === undefined || r.startsWith(PROGRESS_PREFIX) || /^refs\/(?:heads|remotes\/[^/]+)\/t\//.test(r) ? [] : [s])));
+    return (added.get(sha) ?? []).some((subject) => isSideBranchTip(subject, id, config));
+  };
   const winners = new Map<string, { email: string; short: string; ref: string; pushed: boolean; when: number }>();
   const activity: Record<string, number> = {};
   const listed = new Map<string, string>();
   const progressWhen = new Map<string, number>();
   // D-31: per ticket, the newest slice branch: the highest number, a pushed copy over a local one, then the newest tip
   const slices = new Map<string, { n: number; ref: string; pushed: boolean; when: number }>();
-  for (const line of out.split('\n')) {
-    const [ref, email, whenText, sha, subject] = line.split('\0');
+  for (const [ref, email, whenText, sha, subject] of rows) {
     if (ref !== undefined && sha !== undefined) listed.set(ref, sha);
     if (ref?.startsWith(PROGRESS_PREFIX) === true) {
       progressWhen.set(ref, Number(whenText)); // D-15, T-15-23: a progress ref never claims a ticket and never decides who holds it
@@ -295,8 +345,8 @@ function gitClaims(
     }
     const id = claimOfBranch(m[2], templates, known, config);
     if (id === undefined) continue;
-    // a queued draft or a drop pushed under a claim template is no claim: its tip is the queue or the drop subject of the id its name carries
-    if (isSideBranchTip(subject ?? '', id, config)) continue;
+    // a queued draft or a drop pushed under a claim template is no claim: its tip, or a commit it adds over the default branch, is the queue or the drop subject of the id its name carries
+    if (isSideBranchTip(subject ?? '', id, config) || addsSideCommit(m[2], sha, id)) continue;
     const when = Number(whenText);
     // Local and remote-tracking tips both count towards activity.
     if (when > (activity[id] ?? 0)) activity[id] = when;
@@ -2342,6 +2392,31 @@ export const sidePatterns = (side: SideScan | undefined): string[] =>
 const sideIdsOf = (name: string, side: SideScan | undefined): string[] => (side?.templates ?? []).flatMap((t) => branchIdCandidates(name, t));
 
 /**
+ * The branches whose ticket file a draft scan reads, name to tip: the `backlog/*` ones and the ones under a claim template (`side`) that are a queued draft. The local one wins over origin's copy
+ * of a name. A branch under a claim template is a draft when its tip or any commit it adds over `ref` is the queue subject of an id its name carries, so a follow-up commit on the draft
+ * does not turn it into a claim.
+ */
+function queuedTips(root: string, ref: string, side: SideScan | undefined, run: (args: string[]) => string): Map<string, string> {
+  const rows: { where: string; name: string; sha: string; subject: string }[] = [];
+  for (const row of run(['for-each-ref', '--no-merged', ref, '--format=%(refname)%00%(objectname)%00%(contents:subject)', 'refs/heads/backlog', 'refs/remotes/origin/backlog', ...sidePatterns(side)]).split('\n')) {
+    const [refName, sha, subject] = row.split('\0');
+    const m = /^refs\/(heads|remotes\/origin)\/(.+)$/.exec(refName ?? '');
+    if (m === null || sha === undefined || sha === '') continue;
+    rows.push({ where: m[1], name: m[2], sha, subject: subject ?? '' });
+  }
+  const ids = (name: string): string[] => sideIdsOf(name, side);
+  const named = rows.filter((r) => !r.name.startsWith('backlog/') && !ids(r.name).some((id) => isSideBranchTip(r.subject, id, side?.config, 'queue')));
+  const added = named.length === 0 ? new Map<string, string[]>() : addedSubjects(root, ref, named.map((r) => r.sha));
+  const tips = new Map<string, string>();
+  for (const r of rows) {
+    if (named.includes(r) && !ids(r.name).some((id) => (added.get(r.sha) ?? []).some((s) => isSideBranchTip(s, id, side?.config, 'queue')))) continue;
+    if (r.where === 'heads' && tips.has(r.name)) continue;
+    tips.set(r.name, r.sha);
+  }
+  return tips;
+}
+
+/**
  * ST-LN-16 D-19: the ticket files that `backlog/*` branches add over `ref`, the default ref, whose ids `known` does not hold and the tree of `ref` does not either, each read
  * from the tip of the branch that adds it. The branches are the local ones and origin's that `ref` does not already hold; origin's copy of a name wins over the local one, and the
  * branches go in code-point order, so the first of two that queue one id is the answer. With `side`, a branch the team's claim template names is read the same way when its tip commit is the queue
@@ -2353,16 +2428,7 @@ export function gitQueued(root: string, ref: string, known: (id: string) => bool
   const run = (args: string[]): string => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024, env });
   const found: Record<string, { branch: string; text: string }> = {};
   try {
-    const tips = new Map<string, string>();
-    for (const row of run(['for-each-ref', '--no-merged', ref, '--format=%(refname)%00%(objectname)%00%(contents:subject)', 'refs/heads/backlog', 'refs/remotes/origin/backlog', ...sidePatterns(side)]).split('\n')) {
-      const [name, sha, subject] = row.split('\0');
-      const m = /^refs\/(heads|remotes\/origin)\/(.+)$/.exec(name ?? '');
-      if (m === null || sha === undefined || sha === '') continue;
-      // a name the claim template gives is a draft only by its tip: the queue subject of an id the name carries
-      if (!m[2].startsWith('backlog/') && !sideIdsOf(m[2], side).some((id) => isSideBranchTip(subject ?? '', id, side?.config, 'queue'))) continue;
-      if (m[1] === 'heads' && tips.has(m[2])) continue;
-      tips.set(m[2], sha);
-    }
+    const tips = queuedTips(root, ref, side, run);
     if (tips.size === 0) return found;
     const onDefault = new Set<string>();
     for (const f of run(['ls-tree', '-z', '--name-only', ref, '--', 'accord/tickets/']).split('\0')) {
@@ -2401,15 +2467,7 @@ export function gitQueuedBatched(root: string, ref: string, known: (id: string) 
     execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024, env, ...(input === undefined ? {} : { input }) });
   const found: Record<string, { branch: string; text: string }> = {};
   try {
-    const tips = new Map<string, string>();
-    for (const row of run(['for-each-ref', '--no-merged', ref, '--format=%(refname)%00%(objectname)%00%(contents:subject)', 'refs/heads/backlog', 'refs/remotes/origin/backlog', ...sidePatterns(side)]).split('\n')) {
-      const [name, sha, subject] = row.split('\0');
-      const m = /^refs\/(heads|remotes\/origin)\/(.+)$/.exec(name ?? '');
-      if (m === null || sha === undefined || sha === '') continue;
-      if (!m[2].startsWith('backlog/') && !sideIdsOf(m[2], side).some((id) => isSideBranchTip(subject ?? '', id, side?.config, 'queue'))) continue;
-      if (m[1] === 'heads' && tips.has(m[2])) continue;
-      tips.set(m[2], sha);
-    }
+    const tips = queuedTips(root, ref, side, run);
     if (tips.size === 0) return found;
     if ([...tips.values()].some((sha) => !/^[0-9a-f]{40,64}$/.test(sha))) return gitQueued(root, ref, known, side);
     const onDefault = new Set<string>();

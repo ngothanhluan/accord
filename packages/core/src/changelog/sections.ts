@@ -91,6 +91,37 @@ export function changelogEntries(text: string): ChangelogEntry[] {
 // eslint-disable-next-line no-control-regex -- matching control characters is the purpose
 const plain = (text: string): string => text.replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g, ' ');
 
+/** An inline code span: a run of backticks, text without that run, the same run; GitHub links nothing inside one. */
+const CODE_SPAN = /(`+)(?:[^`]|[^`][\s\S]*?[^`])\1(?!`)/g;
+/**
+ * What GitHub turns into a link, a notification or a close when it sits in a pull request body: `#12`, `owner/repo#12`, `@name`, `@org/team`, and the address of an issue or
+ * pull request. The first group is the form that may follow a closing keyword; the text is never given a link of its own.
+ */
+const REFERENCE = /(?<![\w`])(?:[\w.-]+\/[\w.-]+)?#\d+|(?<![\w`@/])@[A-Za-z0-9][\w-]*(?:\/[\w-]+)?|https?:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(?:issues|pull)\/\d+\S*/g;
+
+/**
+ * The text with every reference that GitHub would resolve in the repository the body lands in wrapped in a code span, so `Fixes #5` becomes ``Fixes `#5` `` and no longer
+ * links, mentions or closes anything there. Text that is already in a code span or a fenced block is left as it is.
+ */
+function defang(text: string): string {
+  let open: string | undefined;
+  return text
+    .split('\n')
+    .map((line) => {
+      const wasOpen = open !== undefined;
+      open = fenceStep(line, open);
+      if (wasOpen || open !== undefined) return line;
+      let out = '';
+      let at = 0;
+      for (const m of line.matchAll(CODE_SPAN)) {
+        out += line.slice(at, m.index).replace(REFERENCE, (r) => '`' + r + '`') + m[0];
+        at = m.index + m[0].length;
+      }
+      return out + line.slice(at).replace(REFERENCE, (r) => '`' + r + '`');
+    })
+    .join('\n');
+}
+
 const indent = (text: string): string[] => plain(text).split('\n').map((l) => (l === '' ? '' : '  ' + l));
 
 /**
@@ -118,7 +149,8 @@ export function upgradeNotes(entries: readonly ChangelogEntry[], pinned: string,
 
 /**
  * The body of the upgrade pull request: a fixed first line, then for each entry in the order given its version, the Changes to watch of an entry with parts, and a link to its
- * GitHub Release. Whole entries only: when the next entry would take the body past `cap` code units, the body ends with a link to the full changelog instead.
+ * GitHub Release. The text is written into a repository that is not accord's, so an issue number, a mention or an issue address in it is wrapped in a code span first (see
+ * `defang`). Whole entries only: when the next entry would take the body past `cap` code units, the body ends with a link to the full changelog instead.
  */
 export function upgradeBody(entries: readonly ChangelogEntry[], repositoryUrl: string, cap: number = UPGRADE_BODY_CAP): string {
   const url = plain(repositoryUrl);
@@ -127,7 +159,7 @@ export function upgradeBody(entries: readonly ChangelogEntry[], repositoryUrl: s
   let body = head;
   for (const [i, e] of entries.entries()) {
     const watch = e.parts?.watch ?? '';
-    const block = `\n### ${e.version}\n\n` + (watch === '' ? '' : plain(watch) + '\n\n') + `Release notes: ${url}/releases/tag/v${plain(e.version)}\n`;
+    const block = `\n### ${e.version}\n\n` + (watch === '' ? '' : defang(plain(watch)) + '\n\n') + `Release notes: ${url}/releases/tag/v${plain(e.version)}\n`;
     const last = i === entries.length - 1;
     if (body.length + block.length + (last ? 0 : tail.length) > cap) return body + tail;
     body += block;

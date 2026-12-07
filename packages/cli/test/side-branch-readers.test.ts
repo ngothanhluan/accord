@@ -50,7 +50,7 @@ function view(c: Clone) {
 
 const heads = (c: Clone): string[] => lines(gitRun(c.remote, 'for-each-ref', '--format=%(refname)', 'refs/heads')).filter((r) => r !== 'refs/heads/main');
 
-it('risk:regression accord drop under {type}/{id}-{slug} pushes chore/<id>-drop and the dropper claims nothing (D-18)', async () => {
+it('risk:regression accord drop under {type}/{id}-{slug} pushes chore/<id>-drop and the dropper claims nothing', async () => {
   const c = copy();
   adopt(c, TYPED);
   const r = await run(['drop', 'ST-9', '--reason', 'x'], c.root);
@@ -63,7 +63,7 @@ it('risk:regression accord drop under {type}/{id}-{slug} pushes chore/<id>-drop 
   expect(Object.keys(snap.claims ?? {})).not.toContain('ST-9');
 }, 180_000);
 
-it('risk:regression under {type}/{id} the drop keeps drop/<id>; with no branch: or t/{id} the output is byte for byte the old one (D-18, D-19)', async () => {
+it('risk:regression under {type}/{id} the drop keeps drop/<id>; with no branch: or t/{id} the output is byte for byte the old one', async () => {
   const typed = copy();
   adopt(typed, 'branch: "{type}/{id}"\n');
   const first = await run(['drop', 'ST-9', '--reason', 'x'], typed.root);
@@ -85,7 +85,7 @@ it('risk:regression under {type}/{id} the drop keeps drop/<id>; with no branch: 
   expect(third.err).toBe('');
 }, 240_000);
 
-it('risk:regression with no chore in branch_types the drop keeps drop/<id> and one printable warning line names chore (D-18)', async () => {
+it('risk:regression with no chore in branch_types the drop keeps drop/<id> and one printable warning line names chore', async () => {
   const c = copy();
   adopt(c, TYPED + 'branch_types: [feat, fix]\n');
   const r = await run(['drop', 'ST-9', '--reason', 'x'], c.root);
@@ -97,7 +97,7 @@ it('risk:regression with no chore in branch_types the drop keeps drop/<id> and o
   expect(warned[0]).toMatch(/^[\x20-\x7e]*$/);
 }, 180_000);
 
-it('risk:regression when origin already holds the branch the drop would push, the refusal and its delete hint name that branch (D-18)', async () => {
+it('risk:regression when origin already holds the branch the drop would push, the refusal and its delete hint name that branch', async () => {
   const c = copy();
   adopt(c, TYPED);
   let r = await run(['drop', 'ST-9', '--reason', 'x'], c.root);
@@ -109,7 +109,7 @@ it('risk:regression when origin already holds the branch the drop would push, th
   expect(r.err).not.toContain('drop/ST-9 ');
 }, 180_000);
 
-it('risk:regression a failed push names the branch the drop really uses (D-18)', async () => {
+it('risk:regression a failed push names the branch the drop really uses', async () => {
   const c = copy();
   adopt(c, TYPED);
   const hook = `${c.remote}/hooks/pre-receive`;
@@ -150,7 +150,7 @@ function templatedDrafts(count: number): string {
   return repo;
 }
 
-it('risk:resource accord audit reads the age and the creator of template-named drafts from the one for-each-ref, however many there are (D-18, R48)', async () => {
+it('risk:resource accord audit reads the age and the creator of template-named drafts from the one for-each-ref, however many there are', async () => {
   const audit = async (count: number): Promise<{ argv: string[][]; gaps: string[] }> => {
     const repo = templatedDrafts(count);
     spawnLog.calls = [];
@@ -199,7 +199,7 @@ function mergeOnOrigin(c: Clone, ...names: string[]): void {
   gitRun(mate, 'push', '-q', 'origin', 'main');
 }
 
-it('risk:data-loss accord worktree clean deletes a merged template-named draft branch as it deletes backlog/*, and keeps a claim branch of the same shape (D-18, D-20)', async () => {
+it('risk:data-loss accord worktree clean deletes a merged template-named draft branch as it deletes backlog/*, and keeps a claim branch of the same shape', async () => {
   const c = await queuedAndLocal();
   c.git('switch', '-q', '-c', 'chore/Q-2-fix-login', 'main');
   commitMsg(c.root, 'claim: Q-2', undefined, true);
@@ -218,7 +218,7 @@ it('risk:data-loss accord worktree clean deletes a merged template-named draft b
   expect(has(c.remote, 'refs/heads/chore/Q-1-fix-login')).toBe(true);
 }, 240_000);
 
-it('risk:data-loss accord worktree clean keeps an unmerged template-named draft branch and names why, as for backlog/* (D-18)', async () => {
+it('risk:data-loss accord worktree clean keeps an unmerged template-named draft branch and names why, as for backlog/*', async () => {
   const c = await queuedAndLocal();
   const r = await run(['worktree', 'clean'], c.root, {});
   expect(r.code, r.err).toBe(0);
@@ -226,7 +226,20 @@ it('risk:data-loss accord worktree clean keeps an unmerged template-named draft 
   expect(has(c.root, 'refs/heads/chore/Q-1-fix-login')).toBe(true);
 }, 240_000);
 
-it('risk:regression a claim of a ticket whose queued draft merged and whose branch stayed on origin is refused with the existing name and nothing is created (R47)', async () => {
+it('risk:regression accord worktree clean keeps a template-named draft that has a commit on top of the queue commit and names why', async () => {
+  const c = await queuedAndLocal();
+  c.git('switch', '-q', 'chore/Q-1-fix-login');
+  writeFiles(c.root, { 'note.txt': 'a change asked for on review\n' });
+  commitMsg(c.root, 'answer the review');
+  c.git('switch', '-q', 'main');
+  const r = await run(['worktree', 'clean'], c.root, {});
+  expect(r.code, r.err).toBe(0);
+  expect(lines(r.out)).toContain(withAction('kept chore/Q-1-fix-login: it has commits origin/main lacks'));
+  expect(has(c.root, 'refs/heads/chore/Q-1-fix-login')).toBe(true);
+}, 240_000);
+
+/** A clone whose queued draft Q-1 has merged on origin, with its branch left there and fetched. */
+async function mergedDraft(): Promise<Clone> {
   const c = copy();
   adopt(c, TYPED);
   const queued = await run(['new', 'ticket', 'Q-1', '--queue', '--lane', 'M', '--title', 'Fix login', '--no-dup-check'], c.root);
@@ -234,10 +247,44 @@ it('risk:regression a claim of a ticket whose queued draft merged and whose bran
   mergeOnOrigin(c, 'chore/Q-1-fix-login');
   c.git('fetch', '-q', 'origin');
   c.git('merge', '-q', '--ff-only', 'origin/main');
+  return c;
+}
+
+it('risk:regression a claim of a ticket whose queued draft merged and whose branch stayed on origin takes the same name off the default branch and moves it forward', async () => {
+  const c = await mergedDraft();
+  const draftTip = sha(c, 'refs/remotes/origin/chore/Q-1-fix-login');
+  const r = await run(['worktree', 'open', 'Q-1', '--change', 'chore'], c.root);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(has(c.root, 'refs/heads/chore/Q-1-fix-login')).toBe(true);
+  expect(sha(c, 'refs/heads/chore/Q-1-fix-login')).not.toBe(draftTip);
+  expect(c.git('log', '-1', '--format=%s', 'chore/Q-1-fix-login').trim()).toBe('claim: Q-1');
+  // the old draft tip is below the new claim commit, so the push is a fast-forward
+  expect(c.git('merge-base', '--is-ancestor', draftTip, 'chore/Q-1-fix-login')).toBeDefined();
+  c.git('push', '-q', 'origin', 'chore/Q-1-fix-login');
+  expect(gitRun(c.remote, 'log', '-1', '--format=%s', 'refs/heads/chore/Q-1-fix-login').trim()).toBe('claim: Q-1');
+  c.git('fetch', '-q', 'origin');
+  expect(view(c).claims?.['Q-1']).toBe('fixture@example.invalid');
+}, 240_000);
+
+it('risk:regression a claim of a ticket whose draft was squash merged is refused with the commands that remove the stale branch, and nothing is created', async () => {
+  const c = copy();
+  adopt(c, TYPED);
+  const queued = await run(['new', 'ticket', 'Q-1', '--queue', '--lane', 'M', '--title', 'Fix login', '--no-dup-check'], c.root);
+  expect(queued.code, queued.err).toBe(0);
+  // the pull request is squash merged: main holds the ticket by a new commit and the draft's own tip stays behind on origin
+  const mate = c.otherClone();
+  gitRun(mate, 'fetch', '-q', 'origin');
+  gitRun(mate, 'merge', '-q', '--squash', 'origin/chore/Q-1-fix-login');
+  commitMsg(mate, 'queue Q-1 (squash)');
+  gitRun(mate, 'push', '-q', 'origin', 'main');
+  c.git('fetch', '-q', 'origin');
+  c.git('merge', '-q', '--ff-only', 'origin/main');
   const before = lines(c.git('worktree', 'list', '--porcelain'));
   const r = await run(['worktree', 'open', 'Q-1', '--change', 'chore'], c.root);
   expect(r.code, r.out + r.err).toBe(2);
-  expect(r.err).toContain('chore/Q-1-fix-login already exists - nothing was created');
+  expect(r.err).toContain('chore/Q-1-fix-login already exists on origin - nothing was created');
+  expect(r.err).toContain('git push origin --delete chore/Q-1-fix-login');
+  expect(r.err).toContain('git branch -dr origin/chore/Q-1-fix-login');
   expect(lines(c.git('worktree', 'list', '--porcelain'))).toEqual(before);
   expect(has(c.root, 'refs/heads/chore/Q-1-fix-login')).toBe(false);
 }, 240_000);

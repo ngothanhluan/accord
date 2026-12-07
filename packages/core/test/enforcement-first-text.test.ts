@@ -128,7 +128,7 @@ it('risk:regression the reviewer test policy keeps every item and adds a stale t
   ).toEqual([]);
 });
 
-it('risk:regression CHANGELOG.md holds the 0.30.0 section above 0.29.1 that names the hint of accord round, the lane S grounds round, the executor and reviewer test lines and verify\'s enforcement order, and says no rule moves to a new cut-off (12-ac-12, D-06, D-07, D-08, D-10)', () => {
+it('risk:regression CHANGELOG.md holds the 0.30.0 section above 0.29.1 that names the hint of accord round, the lane S grounds round, the executor and reviewer test lines and verify\'s enforcement order, and says no rule moves to a new cut-off', () => {
   const releases = readFileSync(new URL('../../../CHANGELOG.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   // the section is `## 0.30.0 — <date>` once released and `## Unreleased` before the release pull request renames it
   let start = releases.indexOf('\n## 0.30.0 — ');

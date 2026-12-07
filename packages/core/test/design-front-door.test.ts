@@ -17,16 +17,16 @@ const paragraph = (name: string): string => {
   return design.slice(start, end < 0 ? undefined : end);
 };
 
-const NAME = 'Front door (parity exception, Phase 13)';
+const NAME = 'Front door (parity exception)';
 
-it('risk:regression the design record holds one front-door paragraph in the workflow layer section (D-10, D-12)', () => {
-  expect(design.match(/Front door \(parity exception, Phase 13\)/g) ?? []).toHaveLength(1);
+it('risk:regression the design record holds one front-door paragraph in the workflow layer section', () => {
+  expect(design.match(/Front door \(parity exception\)/g) ?? []).toHaveLength(1);
   const at = design.indexOf(`**${NAME}.**`);
   expect(at, 'docs/design.md has no front-door paragraph').toBeGreaterThan(design.indexOf('## 9. Workflow layer'));
   expect(at).toBeLessThan(design.indexOf('## 10. Decisions log'));
 });
 
-it('risk:regression the front-door paragraph names the marketplace, the plugin, the skill, the version source and the upgrade path (D-10, D-12)', () => {
+it('risk:regression the front-door paragraph names the marketplace, the plugin, the skill, the version source and the upgrade path', () => {
   const door = flat(paragraph(NAME));
   expect(door, 'docs/design.md has no front-door paragraph').not.toBe('');
   expect(
@@ -45,7 +45,7 @@ it('risk:regression the front-door paragraph names the marketplace, the plugin, 
   ).toEqual([]);
 });
 
-it('risk:regression the front-door paragraph says Claude Code only, that an installed copy keeps its version and that the plugin never upgrades accord (D-10, D-12)', () => {
+it('risk:regression the front-door paragraph says Claude Code only, that an installed copy keeps its version and that the plugin never upgrades accord', () => {
   const door = flat(paragraph(NAME));
   expect(door).toContain('Claude Code only');
   expect(door).toContain('does not update a third-party marketplace');

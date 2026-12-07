@@ -34,22 +34,22 @@ function echoMessage(line: string): string {
 }
 
 describe('the deleted-ticket message names the branch accord drop pushes', () => {
-  it('risk:regression the generated workflow entry exists, so the checks below read a real text (D-21)', () => {
+  it('risk:regression the generated workflow entry exists, so the checks below read a real text', () => {
     expect(generated).toBeDefined();
     expect(generatedText.length).toBeGreaterThan(0);
   });
 
-  it('risk:regression the generated workflow tells the person to merge the pull request of the branch accord drop pushes (D-21)', () => {
+  it('risk:regression the generated workflow tells the person to merge the pull request of the branch accord drop pushes', () => {
     expect(echoLine(generatedText)).toContain(NEW_CLAUSE);
     expect(generatedText).not.toContain('drop/$gone_id');
   });
 
-  it('risk:regression this repository copy of the workflow holds the same line byte for byte (D-21)', () => {
+  it('risk:regression this repository copy of the workflow holds the same line byte for byte', () => {
     expect(echoLine(ownCopy)).toBe(echoLine(generatedText));
     expect(ownCopy).not.toContain('drop/$gone_id');
   });
 
-  it('risk:security the line holds no backtick and no command substitution (D-21)', () => {
+  it('risk:security the line holds no backtick and no command substitution', () => {
     for (const text of [generatedText, ownCopy]) {
       const line = echoMessage(echoLine(text));
       expect(line).not.toContain('`');
@@ -57,7 +57,7 @@ describe('the deleted-ticket message names the branch accord drop pushes', () =>
     }
   });
 
-  it('risk:regression the verify skill shows the same clause and keeps its guard phrase (D-21)', () => {
+  it('risk:regression the verify skill shows the same clause and keeps its guard phrase', () => {
     const skill = flat(read('packages/core/skills/accord/verify-ci.md'));
     expect(skill).toContain(
       'run accord drop <t>, merge the pull request of the branch accord drop <t> pushes, merge the default branch into this branch and push',
@@ -66,7 +66,7 @@ describe('the deleted-ticket message names the branch accord drop pushes', () =>
     expect(skill).toContain('approved or done ticket cannot be deleted before it is dropped');
   });
 
-  it('risk:regression the verify skill message equals the CI message with the id read as <t> (D-21)', () => {
+  it('risk:regression the verify skill message equals the CI message with the id read as <t>', () => {
     const skill = flat(read('packages/core/skills/accord/verify-ci.md'));
     const start = skill.indexOf('<t>: an approved or done ticket');
     expect(start).toBeGreaterThanOrEqual(0);

@@ -39,7 +39,7 @@ const part = (name: string): string => {
 
 const missing = (body: string, phrases: string[]): string[] => phrases.filter((p) => !body.includes(p));
 
-it('risk:regression CHANGELOG.md opens with ## Unreleased directly above ## 0.30.0, holding New, Changes to watch and Fixes in that order and nothing before New (D-13)', () => {
+it('risk:regression CHANGELOG.md opens with ## Unreleased directly above ## 0.30.0, holding New, Changes to watch and Fixes in that order and nothing before New', () => {
   const h = headings();
   expect(h[0]).toBe('## Unreleased');
   expect(h[1]).toMatch(/^## 0\.30\.0 — \d{4}-\d{2}-\d{2}$/);
@@ -49,7 +49,7 @@ it('risk:regression CHANGELOG.md opens with ## Unreleased directly above ## 0.30
   expect(before.filter((l) => l.trim() !== ''), 'text sits between ## Unreleased and ### New').toEqual([]);
 });
 
-it('risk:regression Changes to watch names each change a team or a ticket in flight meets (D-13, D-14, D-02, D-11, D-15, D-18, D-21, D-06, D-07)', () => {
+it('risk:regression Changes to watch names each change a team or a ticket in flight meets', () => {
   const body = part('### Changes to watch');
   expect(
     missing(body, [
@@ -73,7 +73,7 @@ it('risk:regression Changes to watch names each change a team or a ticket in fli
   ).toEqual([]);
 });
 
-it('risk:regression Changes to watch says the key reaches the title only without {slug}, that the queued-draft and drop branches follow branch: only when it names new claims, and that the first upgrade keeps the old body (D-16, D-19, D-07)', () => {
+it('risk:regression Changes to watch says the key reaches the title only without {slug}, that the queued-draft and drop branches follow branch: only when it names new claims, and that the first upgrade keeps the old body', () => {
   const body = part('### Changes to watch');
   expect(body).toContain('title only');
   expect(body).toContain('`backlog/<id>-<date>`');
@@ -82,7 +82,7 @@ it('risk:regression Changes to watch says the key reaches the title only without
   expect(body).toContain('old fixed body');
 });
 
-it('risk:regression New names each thing a team can now do (D-13, D-17, D-03, D-04, D-07, D-10, D-12, D-09)', () => {
+it('risk:regression New names each thing a team can now do', () => {
   const body = part('### New');
   expect(
     missing(body, [
@@ -99,7 +99,7 @@ it('risk:regression New names each thing a team can now do (D-13, D-17, D-03, D-
   ).toEqual([]);
 });
 
-it('risk:regression the closing check is worded only as the recorded probe showed it, and accord is said never to close an issue (D-11, D-01)', () => {
+it('risk:regression the closing check is worded only as the recorded probe showed it, and accord is said never to close an issue', () => {
   const body = part('### New') + ' ' + part('### Changes to watch');
   expect(body).toContain('close it by hand');
   expect(body).toContain('never closes an issue');
@@ -107,7 +107,7 @@ it('risk:regression the closing check is worded only as the recorded probe showe
   expect(body).not.toMatch(/every (last )?slice (always )?closes/i);
 });
 
-it('risk:regression Fixes holds a bullet or - None. (D-13)', () => {
+it('risk:regression Fixes holds a bullet or - None.', () => {
   const lines = unreleased();
   const from = lines.indexOf('### Fixes');
   expect(from, 'no ### Fixes part').toBeGreaterThan(-1);
@@ -115,7 +115,7 @@ it('risk:regression Fixes holds a bullet or - None. (D-13)', () => {
   expect(bullets.length).toBeGreaterThanOrEqual(1);
 });
 
-it('risk:regression the section holds no private planning id and no draft wording (D-13)', () => {
+it('risk:regression the section holds no private planning id and no draft wording', () => {
   const body = unreleased().join('\n');
   expect(body.length, 'there is no Unreleased section to read').toBeGreaterThan(0);
   expect(body).not.toMatch(/\bD-\d+/);

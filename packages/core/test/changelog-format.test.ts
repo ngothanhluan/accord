@@ -1,41 +1,26 @@
-// Phase 13 G2 (D-13, R7): the heading grammar of CHANGELOG.md, the three parts of each entry from 0.30.0 on, and that the re-cut of the 0.30.0 entry kept every sentence.
-// The section reader is copied from the design tests, not imported; plan 12 adds the shared parser.
+// The heading grammar of CHANGELOG.md, the three parts of each entry from 0.30.0 on, that the re-cut of the 0.30.0 entry kept every sentence it did not rewrite,
+// and that the section of notes no release has shipped yet names no private planning id.
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, it } from 'vitest';
+import { changelogEntries } from '../src/index.js';
 
-const text = readFileSync(new URL('../../../CHANGELOG.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const text = readFileSync(join(import.meta.dirname, '../../../CHANGELOG.md'), 'utf8').replace(/\r\n/g, '\n');
 const PARTS = ['### New', '### Changes to watch', '### Fixes'];
 const HEADING = /^## (?:Unreleased|(\d+)\.(\d+)\.(\d+) — \d{4}-\d{2}-\d{2})$/;
+/** The version `## Unreleased` is read as, so the shared reader treats it as an entry; it is above every release. */
+const NEXT = '9999.0.0';
 
-interface Section {
-  heading: string;
-  version: number[] | undefined;
-  lines: string[];
-}
-
-/** The `## ` sections of the file, outside fenced code, each with its heading and the lines under it. */
-const sections = (): Section[] => {
-  const out: Section[] = [];
-  let fenced = false;
-  for (const line of text.split('\n')) {
-    if (/^```/.test(line)) fenced = !fenced;
-    if (!fenced && line.startsWith('## ')) {
-      const m = HEADING.exec(line);
-      out.push({ heading: line, version: m?.[1] === undefined ? undefined : [Number(m[1]), Number(m[2]), Number(m[3])], lines: [] });
-    } else out.at(-1)?.lines.push(line);
-  }
-  return out;
-};
+const asEntries = () => changelogEntries(text.replace(/^## Unreleased$/m, `## ${NEXT} — 2099-01-01`));
+const parseVersion = (v: string): number[] => v.split('.').map(Number);
 /** Negative when a is older than b. */
 const compare = (a: number[], b: number[]): number => a[0]! - b[0]! || a[1]! - b[1]! || a[2]! - b[2]!;
-/** Whether an entry has the three parts: `## Unreleased` and every release from 0.30.0 on. */
-const threePart = (s: Section): boolean => s.version === undefined || compare(s.version, [0, 30, 0]) >= 0;
-/** The `### ` lines of a section, outside fenced code. */
-const parts = (s: Section): string[] => {
+/** The lines of a text outside fenced code. */
+const outsideFence = (body: string): string[] => {
   let fenced = false;
-  return s.lines.filter((l) => {
+  return body.split('\n').filter((l) => {
     if (/^```/.test(l)) fenced = !fenced;
-    return !fenced && l.startsWith('### ');
+    return !fenced && !/^```/.test(l);
   });
 };
 /** The sentences of a text, bullet marks and `### ` lines dropped, whitespace collapsed, sorted so only the set matters. */
@@ -60,38 +45,71 @@ const OLD_ENTRY = `Release 0.30.0 is a minor release. It carries Phase 12, which
 - \`accord audit\` gains two groups. The first lists the longest tracked files (\`file-too-long\`), the files with the most slop hits (\`slop-hot-spot\`, inside a 10 second time box that says \`slop scan cut at <n> files\` when it is spent) and a conventions line whose path-shaped \`enforced by:\` target is no tracked file (\`enforced-by-missing\`), at most five of each with a count of the rest. A rule id the audit did not find in the rules it could read is only a fact (\`enforced-by-rules\`), never a gap, because a preset or an unquoted rule name is not read. The second lists a finding kind (\`finding-kind-repeated\`) that two or more done tickets claimed from 0.30.0 recorded, with the \`finding-kind-other\` fact beside it. Each fix is a draft ticket through \`/accord queue <idea>\`, and \`/accord-audit\` offers them one at a time.
 - \`accord lint\` gains \`lint.conventions-enforced-by\`, a warning on a conventions line whose \`enforced by:\` target is a path that no file of the repository holds. A rule id is left to the audit. What this accepts: the default is a warning, so a conventions line that names a missing check does not fail \`accord lint\` or CI until a team raises the rule with \`strictness.levels\`.`;
 
-it('risk:parsing every ## heading is Unreleased or a version and date, versions descend strictly and Unreleased comes first (D-13)', () => {
-  const all = sections();
-  expect(all.length, 'CHANGELOG.md holds no ## section').toBeGreaterThan(0);
-  expect(all.map((s) => s.heading).filter((h) => !HEADING.test(h)), 'a heading breaks `## <version> — <date>` or `## Unreleased`').toEqual([]);
-  expect(all.findIndex((s) => s.version === undefined), 'Unreleased is not the first section').toBeLessThanOrEqual(0);
-  const versions = all.flatMap((s) => (s.version === undefined ? [] : [s.version]));
+// The two edits of the re-cut that made the entry readable on its own: the intro no longer points at a group of a plan, and the first sentence of the kind bullet says what the rule is.
+const INTRO_OLD =
+  'The first group moves no rule to a new cut-off, so a ticket in flight gets each of its changes at once; the finding kind mark of a later group has the cut-off 0.30.0, named below, and a ticket claimed at 0.30.0 or later is held to it.';
+const INTRO_NEW =
+  'Apart from the finding kind mark, the release moves no rule to a new cut-off, so a ticket in flight gets each of its changes at once; the finding kind mark has the cut-off 0.30.0, and a ticket claimed at 0.30.0 or later is held to it.';
+const RULE_SENTENCE = 'From 0.30.0 `accord record` and `accord gate done` refuse a Must or Should finding of a review that has no kind or a kind off the list.';
+
+it('risk:parsing every ## heading is Unreleased or a version and date, versions descend strictly and Unreleased comes first', () => {
+  const headings = outsideFence(text).filter((l) => l.startsWith('## '));
+  expect(headings.length, 'CHANGELOG.md holds no ## section').toBeGreaterThan(0);
+  expect(headings.filter((h) => !HEADING.test(h)), 'a heading breaks `## <version> — <date>` or `## Unreleased`').toEqual([]);
+  expect(headings.findIndex((h) => h === '## Unreleased'), 'Unreleased is not the first section').toBeLessThanOrEqual(0);
+  const versions = headings.flatMap((h) => {
+    const m = HEADING.exec(h);
+    return m?.[1] === undefined ? [] : [[Number(m[1]), Number(m[2]), Number(m[3])]];
+  });
   for (let i = 1; i < versions.length; i++) expect(compare(versions[i - 1]!, versions[i]!), `${versions[i - 1]!.join('.')} is not above ${versions[i]!.join('.')}`).toBeGreaterThan(0);
+  // the shared reader sees every release heading the grammar accepts
+  expect(changelogEntries(text).map((e) => e.version)).toEqual(versions.map((v) => v.join('.')));
 });
 
-it('risk:parsing each entry from 0.30.0 on holds New, Changes to watch and Fixes in order with nothing before New, and each older entry holds no ### heading (D-13)', () => {
-  for (const s of sections()) {
-    if (!threePart(s)) {
-      expect(parts(s), `${s.heading} is an older entry and stays prose`).toEqual([]);
+it('risk:parsing each entry from 0.30.0 on holds New, Changes to watch and Fixes in order with nothing before New, and each older entry holds no ### heading', () => {
+  for (const e of asEntries()) {
+    const heads = outsideFence(e.text).filter((l) => l.startsWith('### '));
+    const label = e.version === NEXT ? 'Unreleased' : e.version;
+    if (compare(parseVersion(e.version), [0, 30, 0]) < 0) {
+      expect(heads, `${label} is an older entry and stays prose`).toEqual([]);
+      expect(e.parts, `${label} is an older entry and stays prose`).toBeUndefined();
       continue;
     }
-    expect(parts(s), `${s.heading} does not hold the three parts in order`).toEqual(PARTS);
-    const before = s.lines.slice(0, s.lines.indexOf(PARTS[0]!));
-    expect(before.filter((l) => l.trim() !== ''), `text sits between ${s.heading} and ### New`).toEqual([]);
+    expect(e.parts, `${label} does not hold the three parts`).toBeDefined();
+    expect(heads, `${label} does not hold the three parts in order`).toEqual(PARTS);
+    const before = e.text.slice(0, e.text.indexOf(PARTS[0]!));
+    expect(before.trim(), `text sits between the heading of ${label} and ### New`).toBe('');
   }
 });
 
-it('risk:parsing the file is titled Changelog and its intro names the three parts (D-13)', () => {
+it('risk:parsing the file is titled Changelog and its intro names the three parts', () => {
   expect(text.split('\n')[0]).toBe('# Changelog');
   const intro = text.slice(0, text.indexOf('\n## ')).replace(/\s+/g, ' ');
   expect(intro).toContain('three parts, New, Changes to watch and Fixes');
   expect(intro).toContain('earlier entries are prose');
 });
 
-it('risk:regression the 0.30.0 entry holds the same sentences after the re-cut as before it (R7)', () => {
-  const entry = sections().find((s) => s.heading.startsWith('## 0.30.0 — '));
+it('risk:regression the 0.30.0 entry holds the same sentences after the re-cut as before it, but for the two it rewrote to read on their own', () => {
+  const entry = changelogEntries(text).find((e) => e.version === '0.30.0');
   expect(entry, 'CHANGELOG.md has no 0.30.0 entry').toBeDefined();
-  const before = sentences(OLD_ENTRY);
+  expect(OLD_ENTRY).toContain(INTRO_OLD);
+  const before = sentences(OLD_ENTRY.replace(INTRO_OLD, INTRO_NEW));
   expect(before.length, 'the old entry holds no sentences').toBeGreaterThan(20);
-  expect(sentences(entry!.lines.join('\n'))).toEqual(before);
+  expect(sentences(entry!.text)).toEqual([...before, RULE_SENTENCE].sort());
+});
+
+it('risk:parsing no Changes to watch bullet starts with a pronoun that has nothing before it to point at, and no part names a group of a plan', () => {
+  const pronoun = /^- (?:It|Its|This|That|These|Those|They|Their|Such)\b/;
+  for (const e of asEntries()) {
+    if (e.parts === undefined) continue;
+    const label = e.version === NEXT ? 'Unreleased' : e.version;
+    for (const line of e.parts.watch.split('\n')) expect(line, `a Changes to watch bullet of ${label} starts with a pronoun`).not.toMatch(pronoun);
+    expect(e.parts.watch, `Changes to watch of ${label} points at a group of a plan`).not.toMatch(/\b(?:later|first|second|next) group\b|named below/);
+  }
+});
+
+it('risk:security the section of notes no release has shipped holds no private planning id, such as a decision, research or threat number, a phase or a plan', () => {
+  const unreleased = text.slice(text.indexOf('\n## Unreleased\n'), text.indexOf('\n## ', text.indexOf('\n## Unreleased\n') + 1));
+  expect(unreleased.length, 'CHANGELOG.md has no Unreleased section').toBeGreaterThan(100);
+  expect(unreleased).not.toMatch(/\b(?:D-\d+|R\d+|T-\d+-\d+|WR-\d+|CR-\d+|IN-\d+|ST-LN-\d+|BUG-LN-\d+)\b|\bPhase \d|\bplan \d+\b/);
 });

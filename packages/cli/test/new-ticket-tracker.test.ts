@@ -1,4 +1,4 @@
-// `accord new ticket --tracker <key>`: the ticket records the tracker issue it works on at creation, and its claim branch carries the key from the first push (D-02, D-03). Real git with a bare origin in tmp sandboxes.
+// `accord new ticket --tracker <key>`: the ticket records the tracker issue it works on at creation, and its claim branch carries the key from the first push. Real git with a bare origin in tmp sandboxes.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -35,7 +35,7 @@ const NEW = ['new', 'ticket', 'ST-9', '--lane', 'M', '--title', 'Fix login', '--
 const remoteHas = (c: Clone, ref: string): boolean => has(c.remote, ref);
 const ticketText = (dir: string): string => readFileSync(join(dir, 'accord', 'tickets', 'ST-9.md'), 'utf8');
 
-it('risk:regression a Linear key is written into the ticket and its claim branch carries it from the first push (D-03, D-02)', async () => {
+it('risk:regression a Linear key is written into the ticket and its claim branch carries it from the first push', async () => {
   const c = adopt(LINEAR + TYPED);
   const r = await run([...NEW, '--worktree', '--change', 'feat', '--tracker', 'ENG-123'], c.root);
   expect(r.code, r.out + r.err).toBe(0);
@@ -43,7 +43,7 @@ it('risk:regression a Linear key is written into the ticket and its claim branch
   expect(remoteHas(c, 'refs/heads/feat/ST-9-ENG-123-fix-login')).toBe(true);
 }, 120_000);
 
-it('risk:regression a GitHub Issues number is written on the plain path, and a ticket given no --tracker holds no tracker line (D-03)', async () => {
+it('risk:regression a GitHub Issues number is written on the plain path, and a ticket given no --tracker holds no tracker line', async () => {
   const c = adopt(GITHUB);
   const r = await run([...NEW, '--tracker', '42'], c.root);
   expect(r.code, r.out + r.err).toBe(0);
@@ -57,7 +57,7 @@ const JIRA = CONFIG.replace('  adapter: none', '  adapter: jira\n  url: https://
 const SCRIPT = CONFIG.replace('  adapter: none', '  adapter: script\n  command: "node tracker.js"');
 const TRACKER_MODE = LINEAR + 'ids:\n  mode: tracker\n  projects: [ENG]\n';
 
-it('risk:security --tracker is refused with exit 2 before anything is written or pushed (D-03, T-13-22)', async () => {
+it('risk:security --tracker is refused with exit 2 before anything is written or pushed', async () => {
   const cases: Array<[string, string, string[]]> = [
     ['adapter none', CONFIG, ['ENG-123']],
     ['adapter script', SCRIPT, ['ENG-123']],
@@ -79,7 +79,7 @@ it('risk:security --tracker is refused with exit 2 before anything is written or
   }
 }, 240_000);
 
-it('risk:security --tracker is refused under ids.mode tracker for Linear and Jira, and together with --split (D-03)', async () => {
+it('risk:security --tracker is refused under ids.mode tracker for Linear and Jira, and together with --split', async () => {
   const c = adopt(TRACKER_MODE);
   const r = await run(['new', 'ticket', 'ENG-5', '--lane', 'M', '--title', 'Fix login', '--no-dup-check', '--tracker', 'ENG-5'], c.root);
   expect(r.code, r.out + r.err).toBe(2);

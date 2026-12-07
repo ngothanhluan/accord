@@ -17,7 +17,7 @@ import type { BriefOptions } from './commands/brief.js';
 import { audit } from './commands/audit.js';
 import { commitCheck, commitMessage } from './commands/commit.js';
 import { conventionsWrite } from './commands/conventions.js';
-import { rulesWrite } from './commands/product-write.js';
+import { candidatesWrite, glossaryWrite, rulesWrite } from './commands/product-write.js';
 import { pr, prReady } from './commands/pr.js';
 import { prWait } from './commands/pr-wait.js';
 import { sliceOpen } from './commands/slice-tree.js';
@@ -456,7 +456,7 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
   // ST-LN-50 D-06: the subject of a commit accord writes, rendered from the team's template, so skills never carry a literal one.
   program
     .command('subject <name> <id> [tail...]')
-    .description('print the commit subject for a kind (claim, plan_ready, plan_round, approach_round, intent, ticket_understood, ticket_question, scout, drop, rebind, ruleset_backfill, queue, people, conventions) and a ticket id, from commits.subjects; for people the second argument is the email of the people entry, for conventions the UTC date of the conventions branch; a tail, such as a round count, follows after one space')
+    .description('print the commit subject for a kind (claim, plan_ready, plan_round, approach_round, intent, ticket_understood, ticket_question, scout, drop, rebind, ruleset_backfill, queue, people, conventions, product) and a ticket id, from commits.subjects; for people the second argument is the email of the people entry, for conventions the UTC date of the conventions branch, for product the whole branch name of a product write; a tail, such as a round count, follows after one space')
     .action((name: string, id: string, tail: string[]) => {
       setCode(subject(preflight(opts), name, id, tail));
     });
@@ -632,6 +632,24 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     .option('--ticket <id>', "write into this checkout's own accord/product/business-rules.md instead, with ids <id>.r<n> allocated above the highest of that ticket here and on the default branch; nothing is committed")
     .action((file: string, o: { ticket?: string }) => {
       setCode(rulesWrite(preflight(opts), file, opts.cwd, o));
+    });
+
+  // The glossary and the candidates file share the rules writer's two modes: a separate pull request by default, the checkout's own file with --ticket.
+  const glossary = program.command('glossary').description("the team's glossary, accord/product/glossary.md");
+  glossary
+    .command('write <file>')
+    .description('read the actions from <file>, one per line (add: **<term>** — <meaning>[ — Code: <identifier>, ...][ — Not: <synonym>, ...], change <term>: <entry>, retire <term>: <reason>), check each written line as accord checks the lines it delivers (a term already present, in any case, is refused), and apply them to accord/product/glossary.md as the default branch of origin has it, in a temporary worktree; the commit takes the product subject, the branch glossary/<YYYYMMDD>-<INITIALS> is pushed, and wrote:, branch:, base: and title: are printed; refused (exit 2) when an action cannot be applied, you have no people entry or origin already has that branch; the checkout is not touched and nothing is merged')
+    .option('--ticket <id>', "write into this checkout's own accord/product/glossary.md instead; nothing is committed")
+    .action((file: string, o: { ticket?: string }) => {
+      setCode(glossaryWrite(preflight(opts), file, opts.cwd, o));
+    });
+  const candidates = program.command('candidates').description("the behaviour the code shows and nobody has decided, accord/product/candidates.md");
+  candidates
+    .command('write <file>')
+    .description('read the actions from <file>, one per line (add: <observed behaviour> — evidence: <path>[#<symbol>] — seen: <YYYY-MM-DD>[ — test: <path>][ — source: <ticket> <D-nn>]; a line with no evidence or seen date is refused), and apply them to accord/product/candidates.md as the default branch of origin has it, in a temporary worktree; the commit takes the product subject, the branch candidates/<YYYYMMDD>-<INITIALS> is pushed, and wrote:, branch:, base: and title: are printed; refused (exit 2) when an action cannot be applied, you have no people entry or origin already has that branch; the checkout is not touched and nothing is merged')
+    .option('--ticket <id>', "write into this checkout's own accord/product/candidates.md instead; nothing is committed")
+    .action((file: string, o: { ticket?: string }) => {
+      setCode(candidatesWrite(preflight(opts), file, opts.cwd, o));
     });
 
   const worktree = program.command('worktree').description('work each ticket in its own git worktree');

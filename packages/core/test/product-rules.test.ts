@@ -199,3 +199,10 @@ it('risk:regression an id spelled in a tombstone above the heading no longer cou
   expect(productRuleDuplicate(snap(text))).toEqual([]);
   expect(productRuleId(snap(text)).map((d) => d.line)).toEqual([4]);
 });
+
+it('risk:parsing a tombstone names a ticket id or a ticketless run as what retired the rule, as well as a rule id (D-06)', () => {
+  const lines = ruleLines(file('## Retired', '', '- ST-LN-1.r1 retired by ST-LN-2: no longer sold', '- ST-LN-1.r2 retired by 20261207-LN: replaced', '- ST-LN-1.r3 retired by : no origin'));
+  expect(lines.map((l) => l.kind)).toEqual(['tombstone', 'tombstone', 'other']);
+  expect(lines[0]).toMatchObject({ id: 'ST-LN-1.r1', retiredBy: 'ST-LN-2', reason: 'no longer sold' });
+  expect(lines[1]).toMatchObject({ id: 'ST-LN-1.r2', retiredBy: '20261207-LN', reason: 'replaced' });
+});

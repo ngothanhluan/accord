@@ -31,8 +31,11 @@ export const RULE_LINE = new RegExp(`^- (${ID_SOURCE}) (${DOMAIN}): (\\S.*)$`, '
 export const REJECTED_RULE_LINE = new RegExp(`^- Rejected: (${ID_SOURCE}) (\\S.*?) — (\\S.*)$`, 'u');
 /** A proposal the owner refused that is no rule: `- Rejected: not a rule — <text> — <reason>`. Groups: text, reason. */
 export const REJECTED_NOT_A_RULE_LINE = /^- Rejected: not a rule — (\S.*?) — (\S.*)$/u;
-/** A retired rule, valid only below the Retired heading: `- <id> retired by <id>: <reason>`. Groups: id, the id that retired it, reason. */
-export const TOMBSTONE_LINE = new RegExp(`^- (${ID_SOURCE}) retired by (${ID_SOURCE}): (\\S.*)$`, 'u');
+/**
+ * A retired rule, valid only below the Retired heading: `- <id> retired by <origin>: <reason>`. The origin is what retired it: a ticket id, the `<YYYYMMDD>-<INITIALS>` of a ticketless run,
+ * or a rule id of either space. Groups: id, the origin, reason.
+ */
+export const TOMBSTONE_LINE = new RegExp(`^- (${ID_SOURCE}) retired by (${ID_SOURCE}|${TICKET_PART}): (\\S.*)$`, 'u');
 
 /** The two sample lines the template shipped before rule ids existed, copied as they stood; a file that still holds one is not asked for an id. */
 export const LEGACY_RULE_SAMPLES: readonly string[] = [

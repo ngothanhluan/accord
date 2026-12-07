@@ -17,6 +17,7 @@ import type { BriefOptions } from './commands/brief.js';
 import { audit } from './commands/audit.js';
 import { commitCheck, commitMessage } from './commands/commit.js';
 import { conventionsWrite } from './commands/conventions.js';
+import { rulesWrite } from './commands/product-write.js';
 import { pr, prReady } from './commands/pr.js';
 import { prWait } from './commands/pr-wait.js';
 import { sliceOpen } from './commands/slice-tree.js';
@@ -621,6 +622,16 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     .description('read the accepted lines from <file> (each "- <convention> — enforced by: <rule id or prose>", no comment marker, and passing the same line check accord uses when it delivers conventions.md: no hidden character, at most 300 characters, no line accord itself writes; a line already in the file is skipped and named), append them to accord/product/conventions.md as origin\'s default branch has it, in a temporary worktree, commit them with the conventions subject, push branch conventions/<date> and print branch:, base: and title:; refused (exit 2) when a line cannot be read or origin already has that branch; the checkout is not touched and nothing is merged')
     .action((file: string) => {
       setCode(conventionsWrite(preflight(opts), file, opts.cwd));
+    });
+
+  // The one writer of the business rules file: a separate pull request by default, the checkout's own file with --ticket.
+  const rules = program.command('rules').description("the team's business rules file, accord/product/business-rules.md");
+  rules
+    .command('write <file>')
+    .description('read the actions from <file>, one per line (add: <domain>: <rule text>[ — enforced by: <target>], change <rule id>: <line>, retire <rule id>: <reason>, reject <rule id>: <option> — <reason>, not a rule: <text> — <reason>, promote <candidates line>: <rule line>), check each written line as accord checks the lines it delivers, and apply them to accord/product/business-rules.md as the default branch of origin has it, in a temporary worktree; each new rule takes the id <YYYYMMDD>-<INITIALS>.r<n> (the initials of your people entry), the commit takes the product subject, the branch rules/<YYYYMMDD>-<INITIALS> is pushed, and wrote:, branch:, base: and title: are printed; refused (exit 2) when an action cannot be applied, the id is unknown or already retired, you have no people entry or origin already has that branch; the checkout is not touched and nothing is merged')
+    .option('--ticket <id>', "write into this checkout's own accord/product/business-rules.md instead, with ids <id>.r<n> allocated above the highest of that ticket here and on the default branch; nothing is committed")
+    .action((file: string, o: { ticket?: string }) => {
+      setCode(rulesWrite(preflight(opts), file, opts.cwd, o));
     });
 
   const worktree = program.command('worktree').description('work each ticket in its own git worktree');

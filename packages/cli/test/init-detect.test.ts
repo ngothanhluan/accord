@@ -197,6 +197,7 @@ const SUBJECTS_PROPOSED = {
   queue: 'chore(accord): queue {id}',
   people: 'chore(accord): people {id}',
   conventions: 'docs(accord): conventions {id}',
+  product: 'docs(accord): product {id}',
 };
 
 describe('accord init proposes the other conventions (ST-LN-50 t2-ac-8)', () => {

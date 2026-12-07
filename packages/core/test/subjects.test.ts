@@ -33,6 +33,7 @@ it('risk:complex-branching subject templates render and match exactly (ST-LN-50 
     queue: 'backlog: queue ST-1',
     people: 'people: ST-1', // Phase 8.1 W2: {id} holds the email of the people entry
     conventions: 'conventions: ST-1', // Phase 8.1 G3a: {id} holds the date of the conventions branch
+    product: 'product: ST-1', // {id} holds the whole branch name of a product write, such as rules/<date>-<initials>
   };
   expect([...SUBJECT_NAMES]).toEqual(Object.keys(today));
   for (const name of SUBJECT_NAMES) {
@@ -138,8 +139,8 @@ it('risk:complex-branching lint.subject-duplicate refuses two templates that ren
 });
 
 // Phase 8.1 D-06 (plan check W3a): lint.commit-rule judges the subjects accord commits on a ticket branch; drop and queue are committed on branches cut from origin's default branch.
-it('risk:regression only drop queue and conventions are committed off ticket branches (D-06)', () => {
-  expect([...OFF_TICKET_BRANCH]).toEqual(['drop', 'queue', 'conventions']);
+it('risk:regression only drop, queue, conventions and product are committed off ticket branches (D-06)', () => {
+  expect([...OFF_TICKET_BRANCH]).toEqual(['drop', 'queue', 'conventions', 'product']);
   for (const name of OFF_TICKET_BRANCH) expect((SUBJECT_NAMES as readonly string[]).includes(name), name).toBe(true);
 });
 
@@ -152,4 +153,16 @@ it('risk:regression the conventions subject is configurable and outside the tick
   const rows = lintSnapshot(loadSnapshot({ files: { 'accord/config.yml': pattern }, tree: [] })).findings.filter((f) => f.rule === 'lint.commit-rule');
   expect(rows.map((f) => f.pointer)).toContain('/commits/subjects/claim');
   expect(rows.map((f) => f.pointer)).not.toContain('/commits/subjects/conventions');
+});
+
+// Phase 14 D-06: a product write (rules, glossary or candidates) is committed on its own rules/, glossary/ or candidates/ branch cut from the default branch, never on a ticket branch.
+it('risk:regression the product subject renders the branch name, is configurable and is outside the ticket-branch commit rule (D-06)', () => {
+  expect(SUBJECT_NAMES[SUBJECT_NAMES.length - 1]).toBe('product');
+  expect(OFF_TICKET_BRANCH).toContain('product');
+  expect(renderSubject(undefined, 'product', 'rules/20260101-AB')).toBe('product: rules/20260101-AB');
+  expect(renderSubject(cfg({ subjects: { product: 'docs(accord): product {id}' } }), 'product', 'rules/20260101-AB')).toBe('docs(accord): product rules/20260101-AB');
+  expect(at({ subjects: { product: 'docs: product {id}' }, legacy_subjects: { product: ['product: {id}'] } })).toEqual([]);
+  const pattern = CONFIG + "commits:\n  message:\n    pattern: '^[A-Z]+-\\d+ '\n    example: 'ABC-12 fix cart'\n";
+  const rows = lintSnapshot(loadSnapshot({ files: { 'accord/config.yml': pattern }, tree: [] })).findings.filter((f) => f.rule === 'lint.commit-rule');
+  expect(rows.map((f) => f.pointer)).not.toContain('/commits/subjects/product');
 });

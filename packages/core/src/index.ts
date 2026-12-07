@@ -193,6 +193,8 @@ export { CANDIDATES_FILE, CANDIDATE_LINE, candidateLines } from './product/candi
 export type { CandidateLine, CandidateProblem } from './product/candidates.js';
 export { PRODUCT_CAP_DEFAULT, PRODUCT_CAP_FILES, PRODUCT_CAP_MAX, PRODUCT_CAP_MIN, capOf, productBytes, productCap, productSizes } from './product/cap.js';
 export type { CeilingDraft } from './product/cap.js';
+export { applyProductActions, nextRuleNumber, parseProductActions } from './product/write.js';
+export type { AppliedActions, ApplyOptions, ParsedActions, ProductAction, ProductKind, ProductOrigin, WrittenLine } from './product/write.js';
 export {
   AGENT_CHANNELS, BLOCK_ORDER, CHANGED_DUTY, CHANGED_HEADING, CHANGED_WITHHELD_LINE, CONVENTIONS_HEADING, EPIC_DUTY, FINDINGS_DUTY, FINDINGS_HEADING, JUDGE_DUTY, NO_DEFAULT_REF_LINE, REJECTED_DUTY,
   REJECTED_HEADING, RELATED_DUTY, ROLE_BLOCKS, TEST_ONLY_LINE, WRITER_DUTY, WRITER_ROLES, briefText, changedBlock, conventionsBlock, findingsBlock, otherRepositoryLine, productBlocks, subagentContext,

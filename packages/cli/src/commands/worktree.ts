@@ -613,7 +613,7 @@ function draftTip(ctx: CommandContext, id: string, name: string): 'merged' | 'op
   const spec = name + '^{commit}';
   if (!gitOk(ctx.root, ['rev-parse', '--verify', '-q', spec])) return undefined;
   const tip = git(ctx.root, ['rev-parse', '--verify', '-q', spec]).trim();
-  if (!/^[0-9a-f]{40,64}$/i.test(tip) || !isSideBranchTip(git(ctx.root, ['log', '-1', '--format=%s', tip]).trim(), id, ctx.snapshot.config)) return undefined;
+  if (!/^[0-9a-f]{40,64}$/i.test(tip) || !isSideBranchTip(git(ctx.root, ['-c', 'log.showSignature=false', 'log', '--no-show-signature', '-1', '--format=%s', tip]).trim(), id, ctx.snapshot.config)) return undefined;
   const def = gitDefaultRef(ctx.root);
   return def !== undefined && gitOk(ctx.root, ['merge-base', '--is-ancestor', tip, def]) ? 'merged' : 'open';
 }

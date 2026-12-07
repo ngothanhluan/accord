@@ -233,7 +233,7 @@ export function addedSubjects(root: string, ref: string | undefined, tips: reado
   if (ref === undefined || shas.length === 0 || shas.some((sha) => !/^[0-9a-f]{40,64}$/i.test(sha))) return out;
   let raw: string;
   try {
-    raw = execFileSync('git', ['log', '--stdin', '--format=%H%x00%P%x00%s'], {
+    raw = execFileSync('git', ['-c', 'log.showSignature=false', 'log', '--no-show-signature', '--stdin', '--format=%H%x00%P%x00%s'], {
       cwd: root,
       encoding: 'utf8',
       stdio: ['pipe', 'pipe', 'pipe'],

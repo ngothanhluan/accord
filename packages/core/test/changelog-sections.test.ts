@@ -1,4 +1,6 @@
 // Phase 13 G2 (D-07, D-13): the changelog parser and the two renderers `accord upgrade` uses, pure text in and out.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { changelogEntries, upgradeBody, upgradeNotes, UPGRADE_BODY_CAP } from '../src/index.js';
 
@@ -151,4 +153,52 @@ it('risk:resource upgradeBody of 200 entries of 1,000 characters stays under the
   expect(none.length).toBeLessThanOrEqual(500);
   expect(none).not.toContain('WATCH-');
   expect(none).toContain('Older releases');
+});
+
+/** The text with its fenced blocks and inline code spans cut out, which is all GitHub reads for references. */
+function outsideCode(text: string): string {
+  let fenced = false;
+  return text
+    .split('\n')
+    .filter((l) => {
+      if (/^ {0,3}(```|~~~)/.test(l)) fenced = !fenced;
+      return !fenced && !/^ {0,3}(```|~~~)/.test(l);
+    })
+    .join('\n')
+    .replace(/(`+)(?:[^`]|[^`][\s\S]*?[^`])\1(?!`)/g, '');
+}
+/** What GitHub would link, notify or close in a pull request body of another repository. */
+const BARE = /(?<![\w`])(?:[\w.-]+\/[\w.-]+)?#\d+|(?<![\w`@/])@[A-Za-z0-9]|\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)\b[: ]+(?:[\w.-]+\/[\w.-]+)?#?\d|github\.com\/[\w.-]+\/[\w.-]+\/(?:issues|pull)\/\d/i;
+
+it('risk:security upgradeBody wraps an issue number, a mention and an issue address of a Changes to watch text in a code span, and leaves code as it was', () => {
+  const watch = [
+    '- Closes #5 and fixes owner/repo#12, thanks @someone and @org/team.',
+    '- Resolves https://github.com/o/r/issues/7 and (see #9).',
+    '- Already `#6` and ``a `#8` b`` and `@kept` stay.',
+    '```',
+    'Fixes #4 @fenced',
+    '```',
+    '- Mail me@host.test, accord-dev/accord@0.30.0 and a2#3 stay words.',
+  ].join('\n');
+  const entries = changelogEntries(['## 0.31.0 — 2026-12-20', '', '### New', '', '- n', '', '### Changes to watch', '', watch, '', '### Fixes', '', '- f'].join('\n'));
+  const body = upgradeBody(entries, URL);
+  expect(body).toContain('Closes `#5` and fixes `owner/repo#12`, thanks `@someone` and `@org/team`.');
+  expect(body).toContain('Resolves `https://github.com/o/r/issues/7` and (see `#9`).');
+  expect(body).toContain('Already `#6` and ``a `#8` b`` and `@kept` stay.');
+  expect(body).toContain('```\nFixes #4 @fenced\n```');
+  expect(body).toContain('Mail me@host.test, accord-dev/accord@0.30.0 and a2#3 stay words.');
+  const head = body.slice(body.indexOf('### 0.31.0'), body.indexOf('Release notes:'));
+  expect(outsideCode(head).replace(/Mail me@host\.test, accord-dev\/accord@0\.30\.0 and a2#3 stay words\./, '')).not.toMatch(BARE);
+});
+
+it('risk:security the Changes to watch of every entry of CHANGELOG.md, and the body built from them, name no issue, mention or closing keyword outside code', () => {
+  const file = readFileSync(join(import.meta.dirname, '../../../CHANGELOG.md'), 'utf8').replace(/\r\n/g, '\n');
+  const entries = changelogEntries(file);
+  // `## Unreleased` is not an entry; its Changes to watch becomes one at the release, so it is read here as an entry of its own.
+  const unreleased = changelogEntries(file.replace('## Unreleased', '## 9.9.9 — 2099-01-01'))[0]!;
+  const withParts = [unreleased, ...entries].filter((e) => e.parts !== undefined);
+  expect(withParts.length).toBeGreaterThan(1);
+  for (const e of withParts) expect(outsideCode(e.parts!.watch), `Changes to watch of ${e.version}`).not.toMatch(BARE);
+  const body = upgradeBody(withParts, URL);
+  expect(outsideCode(body.replace(/Release notes: \S+|Older releases: \S+/g, ''))).not.toMatch(BARE);
 });

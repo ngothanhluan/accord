@@ -17,10 +17,14 @@ const headings = (): string[] => {
   return out;
 };
 
-/** The lines under `## Unreleased`, up to the next `## ` heading. */
+/** The heading of the onboarding release's section: `## 0.31.0 — <date>` once released, `## Unreleased` before; empty when neither is there. */
+const sectionHeading = (): string =>
+  headings().find((h) => /^## 0\.31\.0 — \d{4}-\d{2}-\d{2}$/.test(h)) ?? headings().find((h) => h === '## Unreleased') ?? '';
+
+/** The lines under that heading, up to the next `## ` heading. */
 const unreleased = (): string[] => {
   const lines = text.split('\n');
-  const start = lines.indexOf('## Unreleased');
+  const start = lines.indexOf(sectionHeading());
   if (start < 0) return [];
   const rest = lines.slice(start + 1);
   const end = rest.findIndex((l) => l.startsWith('## '));
@@ -39,10 +43,11 @@ const part = (name: string): string => {
 
 const missing = (body: string, phrases: string[]): string[] => phrases.filter((p) => !body.includes(p));
 
-it('risk:regression CHANGELOG.md opens with ## Unreleased directly above ## 0.30.0, holding New, Changes to watch and Fixes in that order and nothing before New', () => {
+it('risk:regression the onboarding release section (## Unreleased, or ## 0.31.0 once released) sits directly above ## 0.30.0, holding New, Changes to watch and Fixes in that order and nothing before New', () => {
   const h = headings();
-  expect(h[0]).toBe('## Unreleased');
-  expect(h[1]).toMatch(/^## 0\.30\.0 — \d{4}-\d{2}-\d{2}$/);
+  const at = h.indexOf(sectionHeading());
+  expect(at, 'CHANGELOG.md has neither ## Unreleased nor ## 0.31.0').toBeGreaterThan(-1);
+  expect(h[at + 1]).toMatch(/^## 0\.30\.0 — \d{4}-\d{2}-\d{2}$/);
   const lines = unreleased();
   expect(lines.filter((l) => l.startsWith('### ')), 'the Unreleased section does not hold the three parts in order').toEqual(PARTS);
   const before = lines.slice(0, lines.indexOf(PARTS[0]!));

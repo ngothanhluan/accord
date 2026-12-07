@@ -109,7 +109,9 @@ it('risk:parsing no Changes to watch bullet starts with a pronoun that has nothi
 });
 
 it('risk:security the section of notes no release has shipped holds no private planning id, such as a decision, research or threat number, a phase or a plan', () => {
-  const unreleased = text.slice(text.indexOf('\n## Unreleased\n'), text.indexOf('\n## ', text.indexOf('\n## Unreleased\n') + 1));
-  expect(unreleased.length, 'CHANGELOG.md has no Unreleased section').toBeGreaterThan(100);
+  // `## Unreleased` before the release pull request renames it, `## 0.31.0 — <date>` after
+  const from = Math.max(text.indexOf('\n## Unreleased\n'), text.search(/\n## 0\.31\.0 — \d{4}-\d{2}-\d{2}\n/));
+  const unreleased = text.slice(from, text.indexOf('\n## ', from + 1));
+  expect(unreleased.length, 'CHANGELOG.md has no Unreleased or 0.31.0 section').toBeGreaterThan(100);
   expect(unreleased).not.toMatch(/\b(?:D-\d+|R\d+|T-\d+-\d+|WR-\d+|CR-\d+|IN-\d+|ST-LN-\d+|BUG-LN-\d+)\b|\bPhase \d|\bplan \d+\b/);
 });

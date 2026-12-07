@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import type { Dirent } from 'node:fs';
 import { resolve } from 'node:path';
-import { branchFieldsOf, branchTypesOf, changeProblem, DEFAULT_BRANCH_TEMPLATE, firstMainSlice, forbiddenLines, isResearchPath, isSha, loadConfig, loadSnapshot, parseRepoUrl, pinBefore, pinOf, progressPushTarget, REPO_NAME, renderBranch, renderSubject, RULESET_FROM, rulesetOfTicket, SAFE_ID, setFrontmatterKey, shaEqual, statusRows, subjectsFor, trackerKeyOf, trailerReason, workOf } from '@accord-dev/accord-core';
+import { branchFieldsOf, branchGlob, branchIdCandidates, branchTypesOf, changeProblem, DEFAULT_BRANCH_TEMPLATE, firstMainSlice, forbiddenLines, isResearchPath, isSha, isSideBranchTip, loadConfig, loadSnapshot, parseRepoUrl, pinBefore, pinOf, progressPushTarget, REPO_NAME, renderBranch, renderSubject, RULESET_FROM, rulesetOfTicket, SAFE_ID, setFrontmatterKey, shaEqual, statusRows, subjectsFor, trackerKeyOf, trailerReason, workOf } from '@accord-dev/accord-core';
 import type { AccordConfig, RepoSnapshot } from '@accord-dev/accord-core';
 import type { ContentMemo } from '../load/fs.js';
 import { gitClaimFacts } from '../load/claim-facts.js';
@@ -1987,11 +1987,15 @@ function cleanBranches(ctx: CommandContext, ref: string, s: GuardState, merged: 
   const def = ref.replace('refs/remotes/', '');
   const templates = ctx.snapshot.branchTemplates ?? [DEFAULT_BRANCH_TEMPLATE];
   const known = (i: string) => Object.hasOwn(ctx.snapshot.tickets, i);
-  const listed = git(ctx.root, ['for-each-ref', '--format=%(objectname)%00%(refname)', ...CLEAN_PREFIXES]).split('\n');
+  // The one listing also holds the local branches a claim template names, with their tip subjects: such a branch is judged here only when its tip is the queue or the drop subject of an id its name carries.
+  const named = templates.filter((t) => t !== DEFAULT_BRANCH_TEMPLATE && t.split('{id}').length === 2).map((t) => ({ template: t, glob: 'refs/heads/' + branchGlob(t) }));
+  const listed = git(ctx.root, ['for-each-ref', '--format=%(objectname)%00%(refname)%00%(contents:subject)', ...CLEAN_PREFIXES, ...named.map((n) => n.glob)]).split('\n');
   const names = listed.flatMap((row) => {
-    const cut = row.indexOf('\0');
-    const name = cut < 0 ? '' : row.slice(cut + 1 + 'refs/heads/'.length).trim();
-    return name === '' || ticketOfBranch(name, templates, known, ctx.snapshot.config) !== undefined ? [] : [name];
+    const [, refName = '', subject = ''] = row.split('\0');
+    const name = refName.slice('refs/heads/'.length).trim();
+    if (name === '') return [];
+    if (CLEAN_PREFIXES.some((p) => refName.startsWith(p))) return ticketOfBranch(name, templates, known, ctx.snapshot.config) !== undefined ? [] : [name];
+    return named.some((n) => branchIdCandidates(name, n.template).some((id) => isSideBranchTip(subject.trim(), id, ctx.snapshot.config))) ? [name] : [];
   });
   if (names.length === 0) return;
   const after = readList(ctx, s.seen);

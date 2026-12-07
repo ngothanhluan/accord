@@ -1729,6 +1729,38 @@
       "where": "packages/core/skills/shared/walk.md",
       "text": "bound to the command text, so a changed command asks again; a change to a file the command runs is not noticed, so whoever allows a script reviews the pull requests that change its files",
       "plan": "12-06"
+    },
+    {
+      "file": "packages/core/skills/accord/verify-ci.md",
+      "rule": "2. Run `accord lint`. `<def>` is the first of `origin/HEAD`, `origin/main` and `origin/master` that `git rev-parse --verify -q` resolves. For every file `git diff --name-only --no-renames --diff-filter=D <def>...HEAD` lists as `accord/tickets/<t>.md` (a ticket renamed away is listed too), read its version at `<def>`. It is approved or done when its frontmatter has an `approved_hash` key; or a `verified` key whose value is not `[]`; or an `ac_hash` key with `lane: S`, with no `lane` key, or with a `lane` key whose value is not on its key line; a frontmatter it cannot read counts as approved. When it is approved or done and its `status` is not `dropped`, show \"<t>: an approved or done ticket cannot be deleted before it is dropped - restore the file if this is the ticket's own branch, run accord drop <t>, merge the pull request of the drop/<t> branch it pushes, merge the default branch into this branch and push\"; when it is approved or done, its `status` is `dropped` and its `## Dropped` section gives no reason it can read, show \"<t>: fix the `## Dropped` reason on the default branch\". Then: each such line is a failure: stop, nothing is pushed. When no `<def>` resolves, say the deletion check was not run. Run `accord gate done <t>` for every ticket file `git -c core.quotePath=false diff --name-only --diff-filter=d <def>...HEAD` lists as `accord/tickets/<t>.md`; when none resolves, run `accord gate done <id>` alone. For `<id>` on a slice before the last, run `accord gate done <id> --slice <n>`. Any failure: show it and stop; nothing is pushed.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/verify-ci.md",
+      "text": "merge the pull request of the branch accord drop <t> pushes",
+      "plan": "13-21"
+    },
+    {
+      "file": "packages/core/skills/accord/verify-deferred.md",
+      "rule": "3. For each item the owner says yes to, run the queue route as `/accord queue <idea>` does, one draft ticket per item: a short English title, then `accord new ticket --queue --type <story|bug> --lane M --title \"<title>\" --note \"<item>\"`, with the item's ledger line, without its list marker, as the note; judge the similar tickets it prints and open its pull request as that skill says. Then append ` → <new id>` to the end of that item's line in `accord/tickets/<id>/ledger.md`. Read the new id as the word of the queue's `title:` line that, lower-cased, equals the part of its `branch:` line between `backlog/` and the closing `-<YYYY-MM-DD>`; when the similar check ended on an existing ticket the owner chose instead, it is the id of the existing ticket the owner chose. When the new id is only digits, append ` → #<new id>` instead, since a bare number after the arrow is read as prose, not as a mark.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/verify-deferred.md",
+      "text": "Read the new id from the `id:` line the queue prints",
+      "plan": "13-20"
+    },
+    {
+      "file": "packages/core/skills/audit/SKILL.md",
+      "rule": "- `deferred-undecided`: the same route on every lane, lane S and R tickets included, whose finish asks nothing about deferred items, so they are decided here. Ask per item. On a yes to queue it, run `/accord queue <idea>`, then show the mark ` → <new id>`, the id being the word of the queue's `title:` line that, lower-cased, is the part of its `branch:` line between `backlog/` and `-<YYYY-MM-DD>`. On a yes to decline, show ` → declined`. Show each as the exact one-line edit of `accord/tickets/<id>/ledger.md`, the item's line and the text appended, for a pull request that changes only that ledger. When the new id is only digits, the mark is ` → #<new id>`, since a bare number after the arrow is prose, never a mark. An old ` → 42` line on a ticket that is already done is listed again: the ledger of a done ticket is not edited, so ask the owner how to record it; only an open ticket has its line rewritten as ` → #42`.",
+      "cover": "rule",
+      "where": "packages/core/skills/audit/SKILL.md",
+      "text": "the id being what the queue prints on its `id:` line",
+      "plan": "13-20"
+    },
+    {
+      "file": "packages/core/skills/accord/route.md",
+      "rule": "Follow `./queue.md` with the idea. It writes a draft ticket on its own `backlog/<topic>-<date>` branch cut from origin's default branch and never touches this session's ticket, so it runs in a ticket session too.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/route.md",
+      "text": "on its own branch, `backlog/<id>-<date>`, or the name the `branch:` template gives it with `chore` as its type",
+      "plan": "13-20"
     }
   ],
   "legacy": [

@@ -1,0 +1,122 @@
+// The design record lists every name and text shape accord writes on its own, with the config key that changes it or the reason it stays fixed; this file holds the list and the source to each other, both ways.
+// The helpers follow design-trust-text.test.ts (copied, not imported).
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+const root = fileURLToPath(new URL('../../../', import.meta.url));
+const read = (path: string): string => readFileSync(join(root, path), 'utf8').replace(/\r\n/g, '\n');
+const design = read('docs/design.md');
+const flat = (text: string): string => text.replace(/\s+/g, ' ');
+
+/** The paragraph that opens with the bold name, up to the next blank line; empty when there is none. */
+const paragraph = (name: string): string => {
+  const start = design.indexOf(`**${name}.**`);
+  if (start < 0) return '';
+  const end = design.indexOf('\n\n', start);
+  return design.slice(start, end < 0 ? undefined : end);
+};
+
+/** The table rows (each a list of cells) of the table that follows the `Conventions accord fixes` paragraph. */
+const tableRows = (): string[][] => {
+  const start = design.indexOf('**Conventions accord fixes.**');
+  if (start < 0) return [];
+  const after = design.indexOf('\n\n', start);
+  if (after < 0) return [];
+  const rows: string[][] = [];
+  for (const line of design.slice(after + 2).split('\n')) {
+    if (!line.startsWith('|')) break;
+    rows.push(line.split('|').slice(1, -1).map((cell) => cell.trim()));
+  }
+  return rows.slice(2); // the header and the rule under it
+};
+
+const WORDS = 'backlog|drop|conventions|slice|upgrade|release|fix|t';
+/** A quoted branch or ref prefix, as `'conventions/'`, `` `slice/${id}` `` or `'refs/heads/fix/'`. */
+const PREFIX = new RegExp('[\'"`](?:refs/heads/|origin/)?(' + WORDS + ')/(?:[\'"`$])', 'g');
+
+const sourceFiles = (dir: string): string[] =>
+  readdirSync(join(root, dir), { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile() && e.name.endsWith('.ts'))
+    .map((e) => join(e.parentPath, e.name).replaceAll('\\', '/'))
+    .filter((path) => !path.includes('/generated/'));
+
+/** The code of a source file: lines that are only a comment are dropped and a trailing `// ...` comment is cut. */
+const codeOf = (text: string): string[] =>
+  text.split('\n').filter((line) => !/^\s*(\/\/|\/\*|\*)/.test(line)).map((line) => line.replace(/\s\/\/\s.*$/, ''));
+
+const sources = [...sourceFiles('packages/cli/src'), ...sourceFiles('packages/core/src')].map((path) => ({ path, code: codeOf(readFileSync(path, 'utf8').replace(/\r\n/g, '\n')) }));
+
+/** Every branch-prefix word the source quotes in code, with the files that quote it. */
+const prefixesInSource = (): Map<string, string[]> => {
+  const found = new Map<string, string[]>();
+  for (const { path, code } of sources) {
+    for (const line of code) {
+      for (const m of line.matchAll(PREFIX)) found.set(m[1]!, [...new Set([...(found.get(m[1]!) ?? []), path])]);
+    }
+  }
+  return found;
+};
+
+const inSource = (needle: string): boolean => sources.some(({ code }) => code.some((line) => line.includes(needle)));
+
+describe('the conventions accord fixes', () => {
+  it('risk:regression docs/design.md holds a Conventions accord fixes paragraph and a table with the rows the sweep found (convention sweep, D-18)', () => {
+    const intro = flat(paragraph('Conventions accord fixes'));
+    expect(intro, 'docs/design.md has no **Conventions accord fixes.** paragraph').not.toBe('');
+    const rows = tableRows();
+    expect(rows.length, 'the table has no rows').toBeGreaterThan(8);
+    for (const row of rows) {
+      expect(row.length, row.join(' | ')).toBe(3);
+      for (const cell of row) expect(cell, row.join(' | ')).not.toBe('');
+    }
+    const text = rows.map((r) => r.join(' | ')).join('\n');
+    const rowOf = (first: string): string => rows.find((r) => r[0]!.includes(first))?.join(' | ') ?? '';
+    const lacks = (row: string, parts: readonly string[]): string[] => parts.filter((p) => !row.includes(p));
+    expect(lacks(rowOf('t/{id}'), ['`branch`', '`branch_types`', '`branch_slug_length`'])).toEqual([]);
+    expect(lacks(rowOf('<id>: <title>'), ['`pr.command`'])).toEqual([]);
+    expect(lacks(rowOf('pull request body'), ['`pr.template`', '`pr.command`'])).toEqual([]);
+    expect(lacks(rowOf('commit subjects'), ['commits.subjects'])).toEqual([]);
+    expect(lacks(rowOf('commit rule'), ['`commits.message`'])).toEqual([]);
+    expect(lacks(rowOf('backlog/'), ['`branch`', '`chore`'])).toEqual([]);
+    expect(lacks(rowOf('drop/'), ['`branch`', '`chore`', '{slug}'])).toEqual([]);
+    expect(rowOf('conventions/')).toContain('Fixed:');
+    expect(rowOf('conventions/')).toContain('no ticket id');
+    expect(rowOf('slice/')).toContain('Fixed:');
+    expect(rowOf('upgrade/')).toContain('Fixed:');
+    expect(rowOf('refs/accord/')).toContain('Fixed:');
+    expect(rowOf('- task <n> done <sha>')).toContain('Fixed:');
+    expect(text, 'no row names the open: shape').not.toContain('open:');
+  });
+
+  it('risk:regression the table says how the side branches follow the branch template and how a reader tells them from a claim (D-18)', () => {
+    const rows = tableRows();
+    for (const first of ['backlog/', 'drop/']) {
+      const row = rows.find((r) => r[0]!.includes(first))?.join(' | ') ?? '';
+      expect(row, first).toContain('tip commit');
+      expect(row, first).toContain('branch_types');
+    }
+    const drop = rows.find((r) => r[0]!.includes('drop/'))?.join(' | ') ?? '';
+    expect(drop).toContain('drop/<id>');
+  });
+
+  it('risk:regression every branch prefix the source quotes in code is a row of the table, and every prefix of the table is still quoted in the source (convention sweep)', () => {
+    const inCode = [...prefixesInSource().keys()].sort();
+    const listed = new Set<string>();
+    for (const row of tableRows()) for (const m of row[0]!.matchAll(new RegExp('`(' + WORDS + ')/', 'g'))) listed.add(m[1]!);
+    expect([...listed].sort(), 'prefixes the table lists, against prefixes the source quotes').toEqual(inCode);
+    expect(inSource('refs/accord/'), 'refs/accord/ left the source').toBe(true);
+    expect(inSource('- task ${n} done ${sha}'), 'the ledger task line left the source').toBe(true);
+  });
+
+  it('risk:regression the queue paragraph of section 7 names both shapes of a queued draft\'s branch (D-18)', () => {
+    const start = design.indexOf('`accord new ticket --queue --title <title> --note <line>`');
+    expect(start, 'the queue paragraph is gone').toBeGreaterThanOrEqual(0);
+    const end = design.indexOf('\n\n', start);
+    const queue = flat(design.slice(start, end < 0 ? undefined : end));
+    expect(queue).toContain('`backlog/<id in lower case>-<date>`');
+    expect(queue).toContain('`branch:`');
+    expect(queue).toContain('`chore`');
+  });
+});

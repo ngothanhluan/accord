@@ -438,7 +438,7 @@ describe.skipIf(noBash)('the emitted workflow script — executed', { timeout: 6
         'OLD-1: an approved or done ticket cannot be deleted before it is dropped',
         "restore the file if this is the ticket's own branch",
         'accord drop OLD-1',
-        'merge the pull request of the drop/OLD-1 branch it pushes',
+        'merge the pull request of the branch accord drop OLD-1 pushes',
         'merge the default branch into this branch and push',
       ])
         expect(result.out, part).toContain(part);

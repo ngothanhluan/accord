@@ -23,6 +23,8 @@ worktree before you stop or move into it: add the same entry to `<path>/accord/c
 When `accord/config.yml` sets `commits.message`, every commit made on a ticket branch passes it, the people subject above included:
 write the message to a file outside the worktree, run `accord commit check <file>`, which names the rule when the message breaks it, and commit with `git commit -F <file>`.
 
+At the intent, approach and plan stages a record-only change (a Ruling, a correction) joins the stage's next commit and is never a commit of its own; a commit a step asks for without naming its subject takes the `accord subject` kind of its stage (`intent`, `approach_round` or `plan_round`), followed by a tail naming what it records.
+
 This skill runs `accord worktree clean` itself only from `/accord` with no argument and from `/accord-upgrade`.
 In a tool that runs accord's session-start hook, every session start, resume or /clear runs the same clean, so a ticket merged since the last session loses its worktree,
 its branches and any folder left behind with nobody typing a command; the hook ends its clean lines with

@@ -9,6 +9,7 @@ import type { SliceScope } from '@accord-dev/accord-core';
 import { gitAfterReview, gitBranchCommits, gitContentSince, gitPlanHistory, gitRecordsSinceFor, gitRepoFacts, gitRepoHeads, gitReviewCommit, gitReviewFact, UsageError, withDefaultRef, withReturnFacts } from '../load/fs.js';
 import { gitBaseRecords } from '../load/base-records.js';
 import { doneOnDefaultBranch, doneRefusal } from '../load/done-on-default.js';
+import { refuseIgnoredAccord } from '../load/ignored.js';
 import { withClaimPins } from '../load/claim-facts.js';
 import { withLensFacts } from '../load/lens-facts.js';
 import { withPlaceFacts } from '../load/place-facts.js';
@@ -24,6 +25,7 @@ import { colourFindings } from '../render/color.js';
 import { currentSlice } from './anchor.js';
 import { branchFactFor, renderedFilesOf } from './branch-fact.js';
 import type { CommandContext } from '../run.js';
+import { ID } from './worktree.js';
 import { writeKey } from '../write/key.js';
 
 /** Phase 10 D-06: the slice whose review rounds the budget counts: the one `--slice` names, else the slice of this checkout (`currentSlice`); none for a slice of another repository. */
@@ -60,6 +62,9 @@ export function gate(
   id: string,
   options: { json?: boolean; slice?: string },
 ): number {
+  // The plan-ready commit follows this gate and is what the stage reader counts; with accord/ ignored by git that commit cannot exist, so `plan` refuses first, before anything is read or written.
+  // An id that is no plain file stem keeps the gate's own answer for an unknown ticket.
+  if (which === 'plan' && ID.test(id)) refuseIgnoredAccord(ctx.root, ['accord/tickets/' + id + '/plan.md'], 'accord gate plan');
   // Phase 15 D-31: `gate done --slice <n>`, checked before anything is loaded or written; a refusal here is exit 2.
   const scope = options.slice === undefined ? undefined : sliceOf(ctx, id, options.slice);
   // Phase 08.8.1 IN-04: with `CI` set (anything but empty, `0` or `false`) no log is written: nothing in CI reads the file and a read-only workspace printed a stderr line on every run.

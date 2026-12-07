@@ -182,7 +182,7 @@ jobs:
                 deletion_failed=1
                 code=1
               elif [ "$rc" -ne 0 ]; then
-                echo "$gone_id: an approved or done ticket cannot be deleted before it is dropped - restore the file if this is the ticket's own branch, run accord drop $gone_id, merge the pull request of the drop/$gone_id branch it pushes, merge the default branch into this branch and push"
+                echo "$gone_id: an approved or done ticket cannot be deleted before it is dropped - restore the file if this is the ticket's own branch, run accord drop $gone_id, merge the pull request of the branch accord drop $gone_id pushes, merge the default branch into this branch and push"
                 deletion_failed=1
                 code=1
               fi

@@ -11,7 +11,8 @@ import type { CommandContext } from '../run.js';
 import { NOT_CHECKED } from './audit-health.js';
 import { gitClaimFactsMany, onePathCommits } from './claim-facts.js';
 import type { ClaimFacts } from './claim-facts.js';
-import { doneRef, gitDefaultRef, gitFilesAt, loadClaimView, snapshotAt, withDefaultRef, withQueued } from './fs.js';
+import { doneRef, gitDefaultRef, gitFilesAt, loadClaimView, sidePatterns, snapshotAt, withDefaultRef, withQueued } from './fs.js';
+import type { SideScan } from './fs.js';
 import { whoFor } from './who.js';
 
 /** The fact that names the display mode: `email`, `initials`, or the unset-value form that says what git holds (Ruling "who setting"). */
@@ -149,10 +150,11 @@ type Tip = { committed?: number; email?: string };
  * Phase 08.9 D-02: the committer time and the author email of the tip of every backlog ref (local and origin-tracking) from one `git for-each-ref`, keyed by the full ref name.
  * `%(committerdate:unix)` and `%(authoremail)` without its brackets are what `log -1 --format=%ct` and `%ae` print. The command line holds no repository text. A failed read throws; the caller then
  * reads each tip with `tipAge` and `creatorOf` as before. Its result lives in the locals of one audit run (D-04).
+ * With `side`, the refs the team's claim templates name are listed in the same one `for-each-ref`, so a draft named by a template is read as a `backlog/` one is.
  */
-export function backlogTips(root: string): Map<string, Tip> {
+export function backlogTips(root: string, side?: SideScan): Map<string, Tip> {
   const tips = new Map<string, Tip>();
-  const text = git(root, ['for-each-ref', '--format=%(refname)%00%(committerdate:unix)%00%(authoremail)', 'refs/heads/backlog', 'refs/remotes/origin/backlog']);
+  const text = git(root, ['for-each-ref', '--format=%(refname)%00%(committerdate:unix)%00%(authoremail)', 'refs/heads/backlog', 'refs/remotes/origin/backlog', ...sidePatterns(side)]);
   for (const row of text.split(/\r?\n/)) {
     const [name, time, mail] = row.split('\0');
     if (name === undefined || name === '') continue;
@@ -753,12 +755,14 @@ export async function auditHygiene(ctx: CommandContext, deps: HygieneDeps): Prom
     // Phase 08.9 D-02: the tips of the queued drafts' backlog refs are read once, on the first draft that needs one (a failed read leaves the per-ref `tipAge` and `creatorOf`)
     const tips = new Lazy<Map<string, Tip> | undefined>(() => {
       try {
-        return backlogTips(ctx.root);
+        return backlogTips(ctx.root, { templates: view.branchTemplates ?? ['t/{id}'], config: view.config });
       } catch {
         return undefined;
       }
     });
-    const batched = (branch: string): Map<string, Tip> | undefined => (SAFE_BRANCH.test(branch) && branch.startsWith('backlog/') ? tips.get() : undefined);
+    // a queued draft's branch is read from the batch whatever its name: `backlog/*`, or the one a claim template gave it (its age is then the tip's committer time, the name holds no date)
+    const queuedBranches = new Set(Object.values(view.queued ?? {}).map((q) => q.branch));
+    const batched = (branch: string): Map<string, Tip> | undefined => (SAFE_BRANCH.test(branch) && (branch.startsWith('backlog/') || queuedBranches.has(branch)) ? tips.get() : undefined);
     const tipAgeOf = (branch: string): number | undefined => {
       const read = batched(branch);
       return read === undefined ? tipAge(ctx.root, branch, now) : tipAgeFrom(read, branch, now);

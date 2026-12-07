@@ -876,7 +876,7 @@ it('risk:data-loss the verify skill local check stops on a deleted approved tick
     'no `lane` key',
     "restore the file if this is the ticket's own branch",
     'accord drop <t>',
-    'merge the pull request of the drop/<t> branch it pushes',
+    'merge the pull request of the branch accord drop <t> pushes',
     'merge the default branch into this branch and push',
     '`## Dropped`',
     'each such line is a failure: stop, nothing is pushed',
@@ -1410,9 +1410,9 @@ it('risk:regression the stage skills run accord worktree push after each stage c
       if (p < 0 || p < c) bad.push(`${dir} ${stage}: ${PUSH} not after the commit`);
       if (go && (p < 0 || step.indexOf(GO) < p)) bad.push(`${dir} ${stage}: go-on clause not after the push`);
     }
-    // ST-LN-91 plan 03-04: the intent yes step is gone; the discuss stage pushes after each answer's commit instead.
+    // ST-LN-91 plan 03-04: the intent yes step is gone; the discuss stage pushes after its one commit, at step 8.
     const discuss = flat(stagePath('intent', 'discuss', dir));
-    const dc = discuss.indexOf('Commit both files');
+    const dc = discuss.indexOf('Commit the ticket, discuss.md and any research record of this stage in one commit');
     const dp = discuss.indexOf(PUSH, dc);
     if (dc < 0 || dp < 0 || discuss.indexOf(GO, dp) < 0) bad.push(`${dir} intent discuss.md: ${PUSH} not after the commit with a go-on clause`);
     if (flat(stagePath('review', undefined, dir)).includes('worktree push')) bad.push(`${dir} review: pushes`);
@@ -2790,8 +2790,7 @@ it("risk:regression verify records the owner's answer on each deferred item's le
     if (ref === '') bad.push(stagePath('verify', 'deferred', dir) + ' is not rendered');
     for (const phrase of [
       "append ` → <new id>` to the end of that item's line in `accord/tickets/<id>/ledger.md`",
-      "the word of the queue's `title:` line",
-      'the part of its `branch:` line between `backlog/` and the closing `-<YYYY-MM-DD>`',
+      'Read the new id from the `id:` line the queue prints',
       'the id of the existing ticket the owner chose',
       'Append ` → declined` to the end of the line of each listed item the owner did not choose',
       'every other item stays in the ledger as a record',

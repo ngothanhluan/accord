@@ -232,17 +232,17 @@ const SPEC_FIELDS = ['name', 'description', 'license', 'compatibility', 'metadat
 // "one page", and it exists because prose without a number behind it drifts.
 const MAX_SKILL_LINES = 120;
 
-/** The commands the CLI actually registers, longest path first so `gate ready` wins over a bare `gate`. */
+/** The CLI's registered verbs a skill may name, longest path first so `gate ready` wins over a bare `gate`. */
 const COMMAND =
-  /\baccord (repos status|repos set|repos baseline|pr ready|debug path|gate ready|gate done|gate plan|new ticket|skills sync|tests baseline|worktree task|worktree check|config areas|config get|config set|diff-package|review-package|task-done|approve|anchor|brief|dashboard|status|waves|next|lint|hook|audit)\b/g;
+  /\baccord (repos status|repos set|repos baseline|pr ready|pr wait|debug path|gate ready|gate done|gate plan|new ticket|skills sync|tests baseline|worktree task|worktree check|worktree|config areas|config get|config set|diff-package|review-package|review-rounds|task-done|approve|anchor|brief|dashboard|status|waves|next|lint|hook|audit|coverage|conventions|deferred|trust|drop|off|on)\b/g;
 
 /** Spec §2: each skill targets at most 6000 bytes. */
 const MAX_SKILL_BYTES = 6000;
 
-/** The first command a SKILL.md names: `/accord` opens on the dashboard, a stage re-anchors, designer gates. The command
+/** The first command a SKILL.md names: `/accord` opens on `accord worktree clean`, which is read as the bare `worktree` verb, and then the dashboard, a stage re-anchors, designer gates. The command
  *  skills open on what their moved rule names first: Upgrade on the dashboard line it reads the command from (ST-LN-83 7-ac-1). */
 const FIRST_COMMAND: Record<string, string> = {
-  accord: 'dashboard',
+  accord: 'worktree',
   'accord-designer': 'gate ready',
   'accord-upgrade': 'dashboard',
   'accord-audit': 'audit',

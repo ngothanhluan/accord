@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -161,6 +161,32 @@ describe('README settings table (D-09)', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('risk:regression a schema key whose area entry has no text stops the generator with a message that names the key, not a TypeError', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'accord-table-notext-'));
+    try {
+      const schema = join(dir, 'schema.json');
+      const areas = join(dir, 'areas.json');
+      const input = join(dir, 'in.md');
+      writeFileSync(schema, JSON.stringify({ properties: { alpha: {} } }), 'utf8');
+      writeFileSync(areas, JSON.stringify({ areas: [{ id: 'a', title: 'Area A', keys: [{ key: 'alpha' }] }] }), 'utf8');
+      writeFileSync(input, `before\n${START}\nstale\n${END}\nafter\n`, 'utf8');
+      const run = spawnSync(process.execPath, [tableScript, input, join(dir, 'out.md'), schema, areas], { encoding: 'utf8' });
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain('gen-config-table: the schema key "alpha" has no text in config-areas.json');
+      expect(run.stderr).not.toContain('TypeError');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('risk:regression no row of the settings table names a private planning id, and the tracker row says the key reaches the claim branch name only when the template has {slug}', () => {
+    const rows = between(normalise(readFileSync(source, 'utf8'))).filter((l) => l.startsWith('| `'));
+    expect(rows.length).toBeGreaterThanOrEqual(37);
+    for (const row of rows) expect(row, 'a settings row cites a decision or phase id').not.toMatch(/\b(?:D-\d+|R\d+|T-\d+-\d+|WR-\d+|ST-LN-\d+)\b|Phase \d/);
+    const tracker = rows.find((r) => r.startsWith('| `tracker` |')) ?? '';
+    expect(tracker).toContain('when the branch: template has {slug}, in the claim branch name');
   });
 
   it('risk:data-loss the generator rewrites only between its markers and refuses a README without them (T-13-28)', () => {

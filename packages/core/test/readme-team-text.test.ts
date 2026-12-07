@@ -32,7 +32,7 @@ it('risk:regression section 3 says a git-ignored accord/ is a trial mode in whic
 it('risk:regression section 2 shows the plugin install and /accord-setup:add-accord after the init command, for Claude Code, and says the plugin never upgrades (D-12, D-10)', () => {
   const body = section('### 2. Initialise a repository');
   expect(missing(body, [INSTALL, '`/accord-setup:add-accord`', 'Claude Code', 'never upgrades'])).toEqual([]);
-  const init = /@d+.d+.d+ init/.exec(body);
+  const init = /@\d+\.\d+\.\d+ init/.exec(body);
   expect(init, 'section 2 shows no pinned `@<version> init` command').not.toBeNull();
   expect(body.indexOf(INSTALL), 'the plugin install comes after the init command').toBeGreaterThan(init!.index);
   expect(text.split(INSTALL).length - 1, 'the install line appears once').toBe(1);

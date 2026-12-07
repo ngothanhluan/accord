@@ -40,7 +40,7 @@ export function lintSnapshot(snapshot: RepoSnapshot): LintResult {
   // The same stamp as the gates' (gate/index.ts): the table level, or the team's for an OVERRIDABLE rule; off drops the rule's findings.
   const linted = RULES.filter((r) => r.profiles.includes(profile)).flatMap((r) => {
     const level = effectiveLevel(r.id, r.level, strictness);
-    return level === 'off' ? [] : r.check(snapshot).map((d) => ({ ...d, rule: r.id, level }));
+    return level === 'off' ? [] : r.check(snapshot).map(({ ceiling, ...d }) => ({ ...d, rule: r.id, level: ceiling === 'warning' ? ('warning' as const) : level }));
   });
   // D-08: a rule of a stage the ticket's lane turned off leaves with the stage (the gates read their lint findings from here, so this is their drop too); a LOCKED rule has no stage.
   const staged = linted.filter((f) => {

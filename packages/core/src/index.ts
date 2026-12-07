@@ -187,6 +187,9 @@ export {
   ruleHash, ruleIdParts, ruleIndex, ruleLines,
 } from './product/rules.js';
 export type { RuleIdParts, RuleKind, RuleLine } from './product/rules.js';
+export { GLOSSARY_FILE, LEGACY_GLOSSARY_SAMPLES } from './product/glossary.js';
+export { PRODUCT_CAP_DEFAULT, PRODUCT_CAP_FILES, PRODUCT_CAP_MAX, PRODUCT_CAP_MIN, capOf, productBytes, productCap, productSizes } from './product/cap.js';
+export type { CeilingDraft } from './product/cap.js';
 export {
   AGENT_CHANNELS, BLOCK_ORDER, CHANGED_DUTY, CHANGED_HEADING, CHANGED_WITHHELD_LINE, CONVENTIONS_HEADING, EPIC_DUTY, FINDINGS_DUTY, FINDINGS_HEADING, JUDGE_DUTY, NO_DEFAULT_REF_LINE, REJECTED_DUTY,
   REJECTED_HEADING, RELATED_DUTY, ROLE_BLOCKS, TEST_ONLY_LINE, WRITER_DUTY, WRITER_ROLES, briefText, changedBlock, conventionsBlock, findingsBlock, otherRepositoryLine, productBlocks, subagentContext,

@@ -193,7 +193,8 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     .command('lint')
     .description('report every finding in the accord folder')
     .option('--json', 'print the LintResult object instead of text')
-    .action((options: { json?: boolean }) => {
+    .option('--base <rev>', "the revision the change merges into, for the size cap of the product text (default: the default branch's tip)")
+    .action((options: { json?: boolean; base?: string }) => {
       setCode(lint(preflight(opts), options));
     });
 

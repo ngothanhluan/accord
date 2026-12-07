@@ -19,6 +19,7 @@ import { parseRounds } from '../round/record.js';
 import { SECURITY_FILE } from '../security/spec.js';
 import { SLOP_FILE } from '../slop/spec.js';
 import { CONVENTIONS_FILE } from '../product/lines.js';
+import { GLOSSARY_FILE } from '../product/glossary.js';
 import { BUSINESS_RULES_FILE } from '../product/rules.js';
 import { isLensFile } from '../lens/spec.js';
 import { parseVerification } from './verification.js';
@@ -193,6 +194,8 @@ export function loadSnapshot(input: SnapshotInput, options: LoadOptions = {}): R
   if (Object.hasOwn(files, CONVENTIONS_FILE)) snapshotFiles[CONVENTIONS_FILE] = normaliseText(files[CONVENTIONS_FILE]);
   // The team's business rules, read by the three product rule lint checks; after the conventions file, so a repository without one keeps its goldens.
   if (Object.hasOwn(files, BUSINESS_RULES_FILE)) snapshotFiles[BUSINESS_RULES_FILE] = normaliseText(files[BUSINESS_RULES_FILE]);
+  // The team's glossary, read by the product size cap; after the business rules, so a repository without one keeps its goldens.
+  if (Object.hasOwn(files, GLOSSARY_FILE)) snapshotFiles[GLOSSARY_FILE] = normaliseText(files[GLOSSARY_FILE]);
   // Phase 11 D-05, 11-ac-5: the team's lens files (`<name>.md` directly under accord/lenses/), read by lint.lens-file; after the conventions file, so a repository without one keeps its goldens.
   for (const file of Object.keys(files).sort()) if (isLensFile(file)) snapshotFiles[file] = normaliseText(files[file]);
 

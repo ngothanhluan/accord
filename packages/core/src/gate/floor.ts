@@ -185,6 +185,7 @@ export const OVERRIDABLE: readonly string[] = [
   'lint.slop-file',
   'lint.conventions-enforced-by',
   'lint.product-rule-origin',
+  'lint.product-cap',
 ];
 
 const OVERRIDABLE_SET: ReadonlySet<string> = new Set(OVERRIDABLE);

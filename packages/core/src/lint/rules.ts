@@ -46,13 +46,14 @@ import { lensFile } from './lens.js';
 import { slopFile } from '../slop/spec.js';
 import { conventionsFile } from '../product/lines.js';
 import { conventionsEnforcedBy } from '../product/enforced-by.js';
+import { productCap } from '../product/cap.js';
 import { productRuleDuplicate, productRuleId, productRuleOrigin } from '../product/rules.js';
 import { researchReference } from './research.js';
 import { testUntraced } from './tests.js';
 import { prototypeDerivation, tokenHardcoded, tokensMissing } from './tokens.js';
 
 /** What a check returns; the engine adds `rule` and `level` from the table row. */
-export type Draft = Omit<Finding, 'level' | 'rule'>;
+export type Draft = Omit<Finding, 'level' | 'rule'> & { ceiling?: 'warning' }; // `ceiling: 'warning'` lowers one finding of an error row to a warning
 
 export interface Rule {
   id: `lint.${string}`; // D-59: mirrors the loader's `load.<name>` ids
@@ -124,6 +125,8 @@ export const RULES: readonly Rule[] = [
   { id: 'lint.product-rule-duplicate', level: 'error', profiles: ['build', 'maintain'], check: productRuleDuplicate },
   // Overridable (a team may lower it or turn it off): the id stays unique and citable without its ticket, and a team that deletes finished tickets or copies rules in has a reason. No claim cut-off: it reads the team's file.
   { id: 'lint.product-rule-origin', level: 'error', profiles: ['build', 'maintain'], check: productRuleOrigin },
+  // Overridable (a team may lower it or turn it off), and no claim cut-off: it reads the team's files, not a ticket. An error only for a change that grows a total already over the cap; otherwise a warning.
+  { id: 'lint.product-cap', level: 'error', profiles: ['build', 'maintain'], check: productCap },
   { id: 'lint.template-section', level: 'error', profiles: ['build', 'maintain'], check: templateSection },
   // Phase 11 D-05 (11-ac-5): a malformed lens file is an error, LOCKED (gate/floor.ts): a team that could lower it would lose a review check without a word. No claim cut-off: it reads the team's files, not a ticket.
   { id: 'lint.lens-file', level: 'error', profiles: ['build', 'maintain'], check: lensFile },

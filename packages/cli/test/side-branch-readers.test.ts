@@ -226,7 +226,20 @@ it('risk:data-loss accord worktree clean keeps an unmerged template-named draft 
   expect(has(c.root, 'refs/heads/chore/Q-1-fix-login')).toBe(true);
 }, 240_000);
 
-it('risk:regression a claim of a ticket whose queued draft merged and whose branch stayed on origin is refused with the existing name and nothing is created (R47)', async () => {
+it('risk:regression accord worktree clean keeps a template-named draft that has a commit on top of the queue commit and names why', async () => {
+  const c = await queuedAndLocal();
+  c.git('switch', '-q', 'chore/Q-1-fix-login');
+  writeFiles(c.root, { 'note.txt': 'a change asked for on review\n' });
+  commitMsg(c.root, 'answer the review');
+  c.git('switch', '-q', 'main');
+  const r = await run(['worktree', 'clean'], c.root, {});
+  expect(r.code, r.err).toBe(0);
+  expect(lines(r.out)).toContain(withAction('kept chore/Q-1-fix-login: it has commits origin/main lacks'));
+  expect(has(c.root, 'refs/heads/chore/Q-1-fix-login')).toBe(true);
+}, 240_000);
+
+/** A clone whose queued draft Q-1 has merged on origin, with its branch left there and fetched. */
+async function mergedDraft(): Promise<Clone> {
   const c = copy();
   adopt(c, TYPED);
   const queued = await run(['new', 'ticket', 'Q-1', '--queue', '--lane', 'M', '--title', 'Fix login', '--no-dup-check'], c.root);
@@ -234,10 +247,44 @@ it('risk:regression a claim of a ticket whose queued draft merged and whose bran
   mergeOnOrigin(c, 'chore/Q-1-fix-login');
   c.git('fetch', '-q', 'origin');
   c.git('merge', '-q', '--ff-only', 'origin/main');
+  return c;
+}
+
+it('risk:regression a claim of a ticket whose queued draft merged and whose branch stayed on origin takes the same name off the default branch and moves it forward', async () => {
+  const c = await mergedDraft();
+  const draftTip = sha(c, 'refs/remotes/origin/chore/Q-1-fix-login');
+  const r = await run(['worktree', 'open', 'Q-1', '--change', 'chore'], c.root);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(has(c.root, 'refs/heads/chore/Q-1-fix-login')).toBe(true);
+  expect(sha(c, 'refs/heads/chore/Q-1-fix-login')).not.toBe(draftTip);
+  expect(c.git('log', '-1', '--format=%s', 'chore/Q-1-fix-login').trim()).toBe('claim: Q-1');
+  // the old draft tip is below the new claim commit, so the push is a fast-forward
+  expect(c.git('merge-base', '--is-ancestor', draftTip, 'chore/Q-1-fix-login')).toBeDefined();
+  c.git('push', '-q', 'origin', 'chore/Q-1-fix-login');
+  expect(gitRun(c.remote, 'log', '-1', '--format=%s', 'refs/heads/chore/Q-1-fix-login').trim()).toBe('claim: Q-1');
+  c.git('fetch', '-q', 'origin');
+  expect(view(c).claims?.['Q-1']).toBe('fixture@example.invalid');
+}, 240_000);
+
+it('risk:regression a claim of a ticket whose draft was squash merged is refused with the commands that remove the stale branch, and nothing is created', async () => {
+  const c = copy();
+  adopt(c, TYPED);
+  const queued = await run(['new', 'ticket', 'Q-1', '--queue', '--lane', 'M', '--title', 'Fix login', '--no-dup-check'], c.root);
+  expect(queued.code, queued.err).toBe(0);
+  // the pull request is squash merged: main holds the ticket by a new commit and the draft's own tip stays behind on origin
+  const mate = c.otherClone();
+  gitRun(mate, 'fetch', '-q', 'origin');
+  gitRun(mate, 'merge', '-q', '--squash', 'origin/chore/Q-1-fix-login');
+  commitMsg(mate, 'queue Q-1 (squash)');
+  gitRun(mate, 'push', '-q', 'origin', 'main');
+  c.git('fetch', '-q', 'origin');
+  c.git('merge', '-q', '--ff-only', 'origin/main');
   const before = lines(c.git('worktree', 'list', '--porcelain'));
   const r = await run(['worktree', 'open', 'Q-1', '--change', 'chore'], c.root);
   expect(r.code, r.out + r.err).toBe(2);
-  expect(r.err).toContain('chore/Q-1-fix-login already exists - nothing was created');
+  expect(r.err).toContain('chore/Q-1-fix-login already exists on origin - nothing was created');
+  expect(r.err).toContain('git push origin --delete chore/Q-1-fix-login');
+  expect(r.err).toContain('git branch -dr origin/chore/Q-1-fix-login');
   expect(lines(c.git('worktree', 'list', '--porcelain'))).toEqual(before);
   expect(has(c.root, 'refs/heads/chore/Q-1-fix-login')).toBe(false);
 }, 240_000);

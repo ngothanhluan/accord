@@ -1,6 +1,6 @@
 // The branches accord pushes besides a claim: a queued draft and a dropped ticket. When the team's `branch:` names new claims, such a branch is named the way that
 // template names a claim, with `chore` as its type, so the team's branch rule holds for it too; with no such template it keeps its old name. A reader tells a side
-// branch from a claim by content, never by name alone: its tip commit carries the queue or the drop subject of the ticket the name holds. Pure: no I/O.
+// branch from a claim by content, never by name alone: its tip commit, or a commit it adds over the default branch, carries the queue or the drop subject of the ticket the name holds. Pure: no I/O.
 import { renderSubject } from '../commits/subjects.js';
 import type { AccordConfig } from '../model/snapshot.js';
 import { branchTypesOf, renderBranch } from './branch.js';
@@ -14,7 +14,7 @@ type SideConfig = Pick<AccordConfig, 'branch_types' | 'branch_slug_length' | 'co
 /** The word `{type}` takes in the name of a side branch. */
 const SIDE_TYPE = 'chore';
 
-/** The title a drop has in its branch name, so the name reads `chore/<id>-drop`. */
+/** The title a drop has in its branch name, so the name reads `chore/<id>-drop`; it is rendered outside the team's slug length. */
 const DROP_SLUG = 'drop';
 
 /** The name a side branch has when no template names it: `backlog/<id in lower case>-<date>` for a draft, `drop/<id>` for a drop. */
@@ -40,7 +40,9 @@ export function sideBranchName(
   if (claimTemplate.includes('{type}') && !branchTypesOf(config).includes(SIDE_TYPE)) {
     return { name: old, warning: `branch_types has no ${SIDE_TYPE}, so this ${kind === 'queue' ? 'draft' : 'drop'} keeps the branch name ${old}` };
   }
-  return { name: renderBranch(claimTemplate, { id: fields.id, title: kind === 'drop' ? DROP_SLUG : fields.title, change: SIDE_TYPE }, config) };
+  // the drop slug is a fixed word, so the team's `branch_slug_length` must not cut it
+  const cut = kind === 'drop' ? { ...config, branch_slug_length: String(DROP_SLUG.length) } : config;
+  return { name: renderBranch(claimTemplate, { id: fields.id, title: kind === 'drop' ? DROP_SLUG : fields.title, change: SIDE_TYPE }, cut) };
 }
 
 /** The subject of the one commit a side branch holds over the default branch: the queue subject or the drop subject of `id` under the team's templates. */

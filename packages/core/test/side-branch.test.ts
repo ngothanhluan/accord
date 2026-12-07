@@ -44,6 +44,12 @@ describe('sideBranchName', () => {
     expect(name).toMatch(/^chore\/Q-1-[a-z0-9-]+$/);
   });
 
+  it('risk:regression a drop keeps its whole drop slug whatever branch_slug_length cuts a title to', () => {
+    for (const branch_slug_length of ['1', '3', '6']) {
+      expect(sideBranchName('drop', { id: 'ST-9', date: DATE }, TYPED, { branch_slug_length })).toEqual({ name: 'chore/ST-9-drop' });
+    }
+  });
+
   it('risk:regression the slug is cut at branch_slug_length (D-18)', () => {
     const { name } = sideBranchName('queue', { id: 'Q-1', title: 'a very long title for a queued draft', date: DATE }, TYPED, { branch_slug_length: '6' });
     expect(name).toBe('chore/Q-1-a-very');

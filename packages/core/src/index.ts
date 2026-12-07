@@ -183,6 +183,11 @@ export type { LineProblem, LineProblemKind, LineVerdict, ProductLine } from './p
 export { ENFORCED_BY_LINE, conventionsEnforcedBy, enforcedByLines, looksLikePath, targetPresent } from './product/enforced-by.js';
 export type { EnforcedByLine } from './product/enforced-by.js';
 export {
+  BUSINESS_RULES_FILE, LEGACY_RULE_SAMPLES, REJECTED_NOT_A_RULE_LINE, REJECTED_RULE_LINE, RETIRED_HEADING, RULE_ID, RULE_LINE, TOMBSTONE_LINE, productRuleDuplicate, productRuleId, productRuleOrigin,
+  ruleHash, ruleIdParts, ruleIndex, ruleLines,
+} from './product/rules.js';
+export type { RuleIdParts, RuleKind, RuleLine } from './product/rules.js';
+export {
   AGENT_CHANNELS, BLOCK_ORDER, CHANGED_DUTY, CHANGED_HEADING, CHANGED_WITHHELD_LINE, CONVENTIONS_HEADING, EPIC_DUTY, FINDINGS_DUTY, FINDINGS_HEADING, JUDGE_DUTY, NO_DEFAULT_REF_LINE, REJECTED_DUTY,
   REJECTED_HEADING, RELATED_DUTY, ROLE_BLOCKS, TEST_ONLY_LINE, WRITER_DUTY, WRITER_ROLES, briefText, changedBlock, conventionsBlock, findingsBlock, otherRepositoryLine, productBlocks, subagentContext,
   unknownRepositoryLine,

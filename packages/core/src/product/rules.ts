@@ -1,0 +1,174 @@
+// The one definition of a rule line of accord/product/business-rules.md, of the two id spaces a rule id comes from, of the Retired section and of the lint checks that read them.
+// A live rule line reads `- <id> <domain>: <rule text>`, optionally closed by the ` — enforced by: <target>` suffix that enforced-by.ts defines for conventions, so one
+// suffix grammar serves both files. The id is `<ticket id>.r<n>` for a rule a ticket originates, or `<YYYYMMDD>-<INITIALS>.r<n>` for one no ticket originates; both are one id space,
+// and an id never changes when its rule is reworded. Lines below the `## Retired` heading are tombstones. `accord lint`, the rule writer and delivery all read lines through
+// `ruleLines`, so a line is judged the same way wherever it is read. Pure: no I/O and no `node:` import; a line is compared as a string and never opened or resolved.
+import { fnv1a64 } from '../gate/hash.js';
+import type { Finding } from '../model/finding.js';
+import type { RepoSnapshot } from '../model/snapshot.js';
+import { ENFORCED_BY_LINE } from './enforced-by.js';
+import { trimLineEnd, visibleLines } from './lines.js';
+
+export const BUSINESS_RULES_FILE = 'accord/product/business-rules.md';
+/** The heading below which every line is a tombstone of a rule that left the live list. */
+export const RETIRED_HEADING = '## Retired';
+
+// A ticket id part is the ticket schema's own charset, bounded so a long run of id characters costs one linear scan; a number starts at 1 and has no leading zero.
+const TICKET_PART = '[A-Za-z0-9][A-Za-z0-9._-]{0,99}';
+const NUMBER = '[1-9][0-9]{0,8}';
+const ID_SOURCE = `(?:[0-9]{8}-[A-Z]{2,4}|${TICKET_PART})\\.r${NUMBER}`;
+const DOMAIN = '[a-z][a-z0-9-]{0,39}';
+
+/**
+ * A rule id of either space. Groups: 1 and 2 are the date and the initials of a ticketless id, 3 is the ticket id of a ticket id, 4 is the number. A string such as
+ * `20261207-LN` also fits the ticket charset, so the ticketless reading is tried first and a ticket id of that exact shape is read as ticketless.
+ */
+export const RULE_ID = new RegExp(`^(?:([0-9]{8})-([A-Z]{2,4})|(${TICKET_PART}))\\.r(${NUMBER})$`, 'u');
+/** The shape of a live rule line once its enforced-by suffix is taken off: `- <id> <domain>: <rule text>`. Groups: id, domain, text. */
+export const RULE_LINE = new RegExp(`^- (${ID_SOURCE}) (${DOMAIN}): (\\S.*)$`, 'u');
+/** A refusal bound to a rule: `- Rejected: <id> <option> — <reason>`. Groups: id, option, reason. */
+export const REJECTED_RULE_LINE = new RegExp(`^- Rejected: (${ID_SOURCE}) (\\S.*?) — (\\S.*)$`, 'u');
+/** A proposal the owner refused that is no rule: `- Rejected: not a rule — <text> — <reason>`. Groups: text, reason. */
+export const REJECTED_NOT_A_RULE_LINE = /^- Rejected: not a rule — (\S.*?) — (\S.*)$/u;
+/** A retired rule, valid only below the Retired heading: `- <id> retired by <id>: <reason>`. Groups: id, the id that retired it, reason. */
+export const TOMBSTONE_LINE = new RegExp(`^- (${ID_SOURCE}) retired by (${ID_SOURCE}): (\\S.*)$`, 'u');
+
+/** The two sample lines the template shipped before rule ids existed, copied as they stood; a file that still holds one is not asked for an id. */
+export const LEGACY_RULE_SAMPLES: readonly string[] = [
+  '- Sample rule: amounts are rounded to two decimal places, half away from zero',
+  '- Sample rule: a request older than 30 days is treated as expired',
+];
+
+export type RuleIdParts = { kind: 'ticket'; ticket: string; n: number } | { kind: 'ticketless'; date: string; initials: string; n: number };
+
+/** The parts of a rule id, or undefined when `id` is no rule id. */
+export function ruleIdParts(id: string): RuleIdParts | undefined {
+  const m = RULE_ID.exec(id);
+  if (m === null) return undefined;
+  if (m[3] !== undefined) return { kind: 'ticket', ticket: m[3], n: Number(m[4]) };
+  return { kind: 'ticketless', date: m[1], initials: m[2], n: Number(m[4]) };
+}
+
+export type RuleKind = 'rule' | 'rejected' | 'tombstone' | 'other';
+
+/** One list line of the file, at its 1-based line number. `id` is the id the line itself carries (a rule or a tombstone); `text` is the rule text of a rule line and the line itself otherwise. */
+export interface RuleLine {
+  line: number;
+  section: 'live' | 'retired';
+  kind: RuleKind;
+  id?: string;
+  domain?: string;
+  text: string;
+  target?: string;
+}
+
+const BOM = new RegExp('^' + String.fromCharCode(0xfeff));
+const LIST_LINE = /^[-*+] /;
+
+function classify(shown: string, line: number, section: 'live' | 'retired'): RuleLine {
+  const other: RuleLine = { line, section, kind: 'other', text: shown };
+  if (shown.startsWith('- Rejected: ')) {
+    return REJECTED_RULE_LINE.test(shown) || REJECTED_NOT_A_RULE_LINE.test(shown) ? { ...other, kind: 'rejected' } : other;
+  }
+  const tomb = TOMBSTONE_LINE.exec(shown);
+  if (tomb !== null) return { line, section, kind: 'tombstone', id: tomb[1], text: shown };
+  const suffix = ENFORCED_BY_LINE.exec(shown);
+  const rule = RULE_LINE.exec(suffix === null ? shown : '- ' + suffix[1]);
+  if (rule === null) return other;
+  return { line, section, kind: 'rule', id: rule[1], domain: rule[2], text: rule[3], ...(suffix === null ? {} : { target: suffix[2] }) };
+}
+
+/**
+ * The list lines of a business rules file in line order. A BOM and CRLF ends are read away and a closed HTML comment hides what it covers; a `<!--` that never closes hides
+ * nothing below it. A line equal to a legacy sample is left out. A line is `live` above the Retired heading and `retired` below it.
+ */
+export function ruleLines(text: string): RuleLine[] {
+  const raw = text.replace(BOM, '').replace(/\r\n?/g, '\n').split('\n');
+  const out: RuleLine[] = [];
+  let section: 'live' | 'retired' = 'live';
+  visibleLines(raw).visible.forEach((visible, i) => {
+    const shown = trimLineEnd(visible);
+    if (shown === RETIRED_HEADING) section = 'retired';
+    else if (LIST_LINE.test(shown) && !LEGACY_RULE_SAMPLES.includes(shown)) out.push(classify(shown, i + 1, section));
+  });
+  return out;
+}
+
+/** The live rule lines that carry an id, in line order: the index every delivery and every citation reads. */
+export const ruleIndex = (text: string): RuleLine[] => ruleLines(text).filter((l) => l.section === 'live' && l.kind === 'rule');
+
+/** A hash of a rule line that does not move with its id: 16 hex digits of FNV-1a over the line after the id, runs of whitespace collapsed and both ends trimmed. */
+export function ruleHash(line: string): string {
+  const flat = line.replace(/\s+/g, ' ').trim();
+  const lead = new RegExp(`^- ${ID_SOURCE}(?: |$)`, 'u').exec(flat);
+  const after = lead === null ? flat : flat.slice(lead[0].length).trim();
+  return fnv1a64(after).slice('fnv1a64:'.length);
+}
+
+type Draft = Omit<Finding, 'level' | 'rule'>;
+
+const textOf = (snapshot: RepoSnapshot): string | undefined => (Object.hasOwn(snapshot.files, BUSINESS_RULES_FILE) ? snapshot.files[BUSINESS_RULES_FILE] : undefined);
+
+const RULE_FIX = 'give the line an id with accord rules write, or run accord upgrade';
+const REJECTED_FIX = 'write it as `- Rejected: <rule id> <option> — <reason>`, or as `- Rejected: not a rule — <text> — <reason>`';
+
+/**
+ * The lint check of `lint.product-rule-id`: one draft per live list line that is no rule line with an id, no Rejected line of either shape and no legacy sample, at that line.
+ * A tombstone above the Retired heading is such a line. The reason never quotes the line. An absent file has none.
+ */
+export function productRuleId(snapshot: RepoSnapshot): Draft[] {
+  const text = textOf(snapshot);
+  if (text === undefined) return [];
+  const out: Draft[] = [];
+  for (const l of ruleLines(text)) {
+    if (l.section !== 'live' || l.kind === 'rule' || l.kind === 'rejected') continue;
+    const reason = l.text.startsWith('- Rejected: ')
+      ? `the Rejected line names neither a rule id nor "not a rule" - fix: ${REJECTED_FIX}`
+      : `the rule line carries no id - fix: ${RULE_FIX}`;
+    out.push({ file: BUSINESS_RULES_FILE, line: l.line, reason });
+  }
+  return out;
+}
+
+/** The lint check of `lint.product-rule-duplicate`: one draft per id that an earlier line of either section already holds, at the later line, naming the earlier one. An absent file has none. */
+export function productRuleDuplicate(snapshot: RepoSnapshot): Draft[] {
+  const text = textOf(snapshot);
+  if (text === undefined) return [];
+  const first = new Map<string, number>();
+  const out: Draft[] = [];
+  for (const l of ruleLines(text)) {
+    if (l.id === undefined) continue;
+    const seen = first.get(l.id);
+    if (seen === undefined) {
+      first.set(l.id, l.line);
+      continue;
+    }
+    out.push({
+      file: BUSINESS_RULES_FILE,
+      line: l.line,
+      reason: `the rule id ${l.id} is already held by line ${seen} - fix: give this rule an id of its own; a retired rule keeps its id in the Retired section and the id is never reused`,
+    });
+  }
+  return out;
+}
+
+/**
+ * The lint check of `lint.product-rule-origin`: one draft per live rule line whose ticket-space id names a ticket that is in neither the working tree nor the default branch
+ * (a ticket renamed without its rule ids). A ticketless id has no ticket and is never reported; a tombstone is history and is not asked for its ticket. An absent file has none.
+ */
+export function productRuleOrigin(snapshot: RepoSnapshot): Draft[] {
+  const text = textOf(snapshot);
+  if (text === undefined) return [];
+  const known = (ticket: string): boolean => Object.hasOwn(snapshot.tickets, ticket) || (snapshot.defaultRef !== undefined && Object.hasOwn(snapshot.defaultRef.snapshot.tickets, ticket));
+  const out: Draft[] = [];
+  for (const l of ruleIndex(text)) {
+    const parts = ruleIdParts(l.id as string);
+    if (parts === undefined || parts.kind !== 'ticket' || known(parts.ticket)) continue;
+    out.push({
+      file: BUSINESS_RULES_FILE,
+      line: l.line,
+      reason: `the rule id names ticket ${parts.ticket}, which does not exist - fix: when a ticket id was renamed, rename its rule ids in the same commit`,
+    });
+  }
+  return out;
+}

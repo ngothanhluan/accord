@@ -88,6 +88,9 @@ const LOCKED_LIST = [
   // Phase 11 D-05: a malformed lens file is a review check silently lost
   'lint.lens-file',
   'lint.no-scenarios',
+  // A rule line with no id, or an id held twice, would bind no agent or leave every citation ambiguous
+  'lint.product-rule-duplicate',
+  'lint.product-rule-id',
   'lint.security-file',
   'lint.step-empty',
   'lint.subject-duplicate',

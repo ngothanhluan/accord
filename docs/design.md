@@ -161,7 +161,7 @@ accord record mark <id> <round>.<n> <answer...> [--plan | --approach] [--cycle <
 accord record verdict <id> converged | accepted-by-owner [<words>] [--plan | --approach]  # write the last line of a record, read back before it is written
 accord record close <id> <words> --plan | --approach  # write the `## Closed <words>` line that ends a plan or approach cycle, read back before it is written
 accord pr <id>              # write a ticket's pull request title and body file from the PR template, pr.command or today's body (`accord pr build <id>` is the same, the default of the `pr` group)
-accord pr wait <id>         # follow the ticket's pull request with gh, reads only, no model: ends on merged, closed, feedback, ci-failed or the limit pr.wait_minutes; the last line is `pr-wait: <word> ...`
+accord pr wait <id>         # follow the ticket's pull request with gh, no model, reads the pull request and moves the base of the next slice (and may send the last slice's body back once, when GitHub has not linked its closing line): ends on merged, closed, feedback, ci-failed or the limit pr.wait_minutes; the last line is `pr-wait: <word> ...`
 accord ci <id> [--commit <sha>] [--with-accord] [--required]  # wait with gh for the workflow runs on the ticket's commit (HEAD by default), reads only, no model: the last line is `ci: passed <sha>: <n> runs`, `ci: failed <sha>: <names>`, `ci: not checked: <reason>` (exit 0) or `ci: unavailable: <reason>` (exit 2); --required prints once whether the accord check is a merge gate
 accord show <id>            # one lane ticket in full: row facts, Intent, each criterion and its state; --json for the data; --approval prints the approved sections for the owner's yes, criteria compacted
 ```

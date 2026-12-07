@@ -1,5 +1,6 @@
 // Phase 15 D-22, D-21: `accord pr wait <id>` follows a ticket's pull request with `gh` and runs no model. It asks on a rhythm and ends on the first of: merged, closed,
-// new feedback from a collaborator, a failed check, or the time limit. It only reads: no ticket, record or ref is written (D-21), and nothing outlives the command (D-16).
+// new feedback from a collaborator, a failed check, or the time limit. It reads the pull request, moves the base of the next slice's pull request onto the default branch, and may send the last
+// slice's body back once (the closing check below); no ticket, record or ref is written (D-21), and nothing outlives the command (D-16).
 // The sentence at the top of pr.ts, "it never calls gh" (Phase 8.1 D-03), binds `accord pr build`, the body builder; this is a separate command and is the one place that asks `gh`.
 // Every line it prints is a row of the output grammar in 15-06-PLAN.md (P1 to P2 progress, F1 to F5 final with exit 0, U1 and U2 with exit 2): the last stdout line of a run is one final line.
 import { rmSync, writeFileSync } from 'node:fs';
@@ -135,7 +136,8 @@ function inlineOf(text: string): InlineComment[] {
 
 /**
  * Follow the pull request of ticket `id` until it ends. Exit 0 with one final line F1 to F5; exit 2 with U1 when `gh` is missing or not logged in, U2 when no pull request has the
- * ticket's branch as its head, and a usage error for an id that is not one. It reads the pull request and writes nothing (D-21).
+ * ticket's branch as its head, and a usage error for an id that is not one. It reads the pull request, moves the base of the next slice's pull request, and may resend the last slice's body
+ * once (see closingCheck); it writes no ticket, record or ref (D-21).
  */
 export function prWait(ctx: CommandContext, id: string): number {
   if (!ID.test(id)) throw new UsageError('not a valid ticket id: ' + id);
@@ -253,7 +255,8 @@ function closingCheck(ctx: CommandContext, pr: number, ghRepo: string | undefine
       ctx.stdout.write(closes(false));
       return;
     }
-    const body = (JSON.parse(gh(ctx, ['pr', 'view', String(pr), '--json', 'body'], ghRepo)) as { body?: unknown }).body;
+    const readBody = (): unknown => (JSON.parse(gh(ctx, ['pr', 'view', String(pr), '--json', 'body'], ghRepo)) as { body?: unknown }).body;
+    const body = readBody();
     if (typeof body !== 'string' || !body.split('\n').some((l) => l.trimEnd() === line)) {
       ctx.stdout.write(never);
       return;
@@ -267,8 +270,11 @@ function closingCheck(ctx: CommandContext, pr: number, ghRepo: string | undefine
     const without = place('without', withoutLine(body, line));
     const whole = place('whole', body);
     const send = (file: string): void => void gh(ctx, ['pr', 'edit', String(pr), '--body-file', file], ghRepo);
-    send(without);
+    // read the body again just before it is sent: a person or a bot may have edited it since the first read, and that edit must not be overwritten
+    if (readBody() !== body) throw new Error('its body changed while it was being read, so it was not touched');
+    // armed before the first send: a send can fail after GitHub applied it (a client timeout), and the original body is then put back
     restore = () => send(whole);
+    send(without);
     send(whole);
     restore = undefined;
     ctx.stdout.write(linked() ? closes(true) : never);

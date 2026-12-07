@@ -222,6 +222,65 @@ it('risk:data-loss when the second send fails the body is put back once more, an
   expect(bodyEdits).toBe(3);
 }, 120_000);
 
+it('risk:data-loss when the first send fails after GitHub applied it the body is put back, and the line says it could not check', async () => {
+  const repo = sandbox(TWO_SLICES);
+  fakeClock();
+  const { sent } = stack({ closing: [UNLINKED] });
+  const base = gh.answer;
+  let bodyEdits = 0;
+  gh.answer = (args) => {
+    if (args[1] === 'edit' && args.includes('--body-file')) {
+      bodyEdits += 1;
+      if (bodyEdits === 1) {
+        // the server took the edit, then the client call timed out
+        base(args);
+        return new Error('gh: timed out');
+      }
+    }
+    return base(args);
+  };
+  const r = await run(['pr', 'wait', 'T-1'], repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out.split('\n').filter((l) => l.includes('could not check'))).toEqual(['pr-wait: could not check whether #12 closes o/r#7: gh: timed out']);
+  expect(r.out).not.toContain('was left without its closing line');
+  expect(sent).toHaveLength(2);
+  expect(sent[0].text).not.toContain(LINE);
+  expect(sent[1].text).toBe(BODY);
+}, 120_000);
+
+it('risk:data-loss when the first send fails and the put-back fails too the body is said to be missing its line', async () => {
+  const repo = sandbox(TWO_SLICES);
+  fakeClock();
+  stack({ closing: [UNLINKED] });
+  const base = gh.answer;
+  gh.answer = (args) => (args[1] === 'edit' && args.includes('--body-file') ? new Error('gh: timed out') : base(args));
+  const r = await run(['pr', 'wait', 'T-1'], repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out).toContain('pr-wait: could not check whether #12 closes o/r#7: gh: timed out\n');
+  expect(r.out).toContain('pr-wait: the body of #12 was left without its closing line; put Fixes o/r#7 back by hand\n');
+}, 120_000);
+
+it('risk:data-loss a body that was edited between the first read and the first send is not sent over, and the line says it was not touched', async () => {
+  const repo = sandbox(TWO_SLICES);
+  fakeClock();
+  const { edits, sent } = stack({ closing: [UNLINKED] });
+  const base = gh.answer;
+  let reads = 0;
+  gh.answer = (args) => {
+    if (args[0] === 'pr' && args[1] === 'view' && args[args.indexOf('--json') + 1] === 'body') {
+      reads += 1;
+      return JSON.stringify({ body: reads === 1 ? BODY : BODY + '\nAdded by a person meanwhile.\n' });
+    }
+    return base(args);
+  };
+  const r = await run(['pr', 'wait', 'T-1'], repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(reads).toBe(2);
+  expect(r.out.split('\n').filter((l) => l.includes('could not check'))).toEqual(['pr-wait: could not check whether #12 closes o/r#7: its body changed while it was being read, so it was not touched']);
+  expect(sent).toEqual([]);
+  expect(edits.map((a) => a.join(' '))).toEqual(['pr edit 12 --base main']);
+}, 120_000);
+
 it('risk:regression a failing body read prints one could-not-check line and sends nothing (D-11)', async () => {
   const repo = sandbox(TWO_SLICES);
   fakeClock();

@@ -154,6 +154,12 @@ describe('the product storage record', () => {
     ]) expect(text, part).toContain(part);
   });
 
+  it('risk:regression the storage paragraph says an id-less line with no domain gets the id and the domain general, and that a domained line gets only its id (owner 2026-12-08)', () => {
+    const text = storage();
+    for (const part of ['the domain `general`', '`- <id> general: <the line as written>`', 'gets only its id', 'over 300 characters with the id and domain added']) expect(text, part).toContain(part);
+    expect(text).not.toContain('no id alone would make a rule line');
+  });
+
   it('risk:regression the stale lines of the design record are gone: epics are not folded into the rules file, the size cap exists, dropped is a status (D-13)', () => {
     expect(design).not.toMatch(/folded into .product\/business-rules\.md/);
     expect(design).not.toContain('There is no size cap yet');

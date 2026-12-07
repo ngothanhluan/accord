@@ -79,7 +79,7 @@ it('risk:security a version with no section, or not a version, exits 1 with one 
   const none = notes([]);
   expect(none.code).toBe(1);
   expect(none.out).toBe('');
-  const missing = notes(['Unreleased']);
+  const missing = notes(['Unreleased'], layout('# Changelog\n\n## 1.2.3 — 2026-01-01\n\nold\n'));
   expect(missing.code).toBe(1);
   expect(missing.err.trim().split('\n')).toHaveLength(1);
 });

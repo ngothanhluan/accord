@@ -47,6 +47,7 @@ import { slopFile } from '../slop/spec.js';
 import { conventionsFile } from '../product/lines.js';
 import { conventionsEnforcedBy } from '../product/enforced-by.js';
 import { productCap } from '../product/cap.js';
+import { glossaryDuplicate, glossaryEntry } from '../product/glossary.js';
 import { productRuleDuplicate, productRuleId, productRuleOrigin } from '../product/rules.js';
 import { researchReference } from './research.js';
 import { testUntraced } from './tests.js';
@@ -127,6 +128,10 @@ export const RULES: readonly Rule[] = [
   { id: 'lint.product-rule-origin', level: 'error', profiles: ['build', 'maintain'], check: productRuleOrigin },
   // Overridable (a team may lower it or turn it off), and no claim cut-off: it reads the team's files, not a ticket. An error only for a change that grows a total already over the cap; otherwise a warning.
   { id: 'lint.product-cap', level: 'error', profiles: ['build', 'maintain'], check: productCap },
+  // Overridable, and no claim cut-off: it reads the team's file, not a ticket. Two live entries naming one term leave a reader and an agent two meanings for it.
+  { id: 'lint.glossary-duplicate', level: 'error', profiles: ['build', 'maintain'], check: glossaryDuplicate },
+  // Overridable, and no claim cut-off: it reads the team's file, not a ticket. A line that is no entry reaches no agent; an error only for a line the change adds, a warning for one already on the base.
+  { id: 'lint.glossary-entry', level: 'error', profiles: ['build', 'maintain'], check: glossaryEntry },
   { id: 'lint.template-section', level: 'error', profiles: ['build', 'maintain'], check: templateSection },
   // Phase 11 D-05 (11-ac-5): a malformed lens file is an error, LOCKED (gate/floor.ts): a team that could lower it would lose a review check without a word. No claim cut-off: it reads the team's files, not a ticket.
   { id: 'lint.lens-file', level: 'error', profiles: ['build', 'maintain'], check: lensFile },

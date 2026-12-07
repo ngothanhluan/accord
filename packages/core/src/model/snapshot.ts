@@ -587,6 +587,6 @@ export interface RepoSnapshot {
   // Phase 08.9.3 Pitfall 9: host-supplied by `accord gate done` on a machine that has the clone of the other repository (plan 08.9.3-11): repository name -> slice number (as a string) -> the tip of that slice's branch there.
   // Absent in CI and wherever the host cannot read it: gate.repo-head-moved is silent without it.
   repoHeads?: Record<string, Record<string, string>>;
-  // Host-supplied by `accord lint`: the deliverable bytes of the three product files at the revision a pull request merges into (`--base`, else the default ref's tip), or why the host could not read them. Absent when the host supplies none.
-  productBase?: { bytes: number } | { error: string };
+  // Host-supplied by `accord lint`: the deliverable bytes of the three product files at the revision a pull request merges into (`--base`, else the default ref's tip) and the text of its glossary when it has one, or why the host could not read them. Absent when the host supplies none.
+  productBase?: { bytes: number; glossary?: string } | { error: string };
 }

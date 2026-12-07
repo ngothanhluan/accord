@@ -187,7 +187,10 @@ export {
   ruleHash, ruleIdParts, ruleIndex, ruleLines,
 } from './product/rules.js';
 export type { RuleIdParts, RuleKind, RuleLine } from './product/rules.js';
-export { GLOSSARY_FILE, LEGACY_GLOSSARY_SAMPLES } from './product/glossary.js';
+export { GLOSSARY_FILE, GLOSSARY_LINE, LEGACY_GLOSSARY_SAMPLES, glossaryDuplicate, glossaryEntries, glossaryEntry } from './product/glossary.js';
+export type { GlossaryEntry } from './product/glossary.js';
+export { CANDIDATES_FILE, CANDIDATE_LINE, candidateLines } from './product/candidates.js';
+export type { CandidateLine, CandidateProblem } from './product/candidates.js';
 export { PRODUCT_CAP_DEFAULT, PRODUCT_CAP_FILES, PRODUCT_CAP_MAX, PRODUCT_CAP_MIN, capOf, productBytes, productCap, productSizes } from './product/cap.js';
 export type { CeilingDraft } from './product/cap.js';
 export {

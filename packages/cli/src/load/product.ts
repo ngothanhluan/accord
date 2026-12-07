@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CONVENTIONS_FILE, PRODUCT_CAP_FILES, productBytes, rulesetText } from '@accord-dev/accord-core';
+import { CONVENTIONS_FILE, GLOSSARY_FILE, PRODUCT_CAP_FILES, productBytes, rulesetText } from '@accord-dev/accord-core';
 import type { ProductChange, ProductRead, RepoSnapshot } from '@accord-dev/accord-core';
 import pkg from '../../package.json' with { type: 'json' };
 import { UsageError } from './fs.js';
@@ -82,7 +82,7 @@ export function resolveCommit(root: string, rev: string): string | undefined {
 }
 
 /**
- * The deliverable bytes of conventions.md, glossary.md and business-rules.md as the tree of `commit` holds them: each is read only when git lists it as a regular file, so a link is never
+ * The deliverable bytes of conventions.md, glossary.md and business-rules.md, and the glossary's text when it has one, as the tree of `commit` holds them: each is read only when git lists it as a regular file, so a link is never
  * followed and counts as unreadable; a file that is absent counts for nothing. `{ error }` carries a fixed reason when git could not say or an entry is not a regular file.
  */
 export function productBaseBytes(root: string, commit: string): NonNullable<RepoSnapshot['productBase']> {
@@ -93,7 +93,7 @@ export function productBaseBytes(root: string, commit: string): NonNullable<Repo
     if (read.kind === 'not-regular') return { error: `${file} is a link or not a regular file at the base` };
     if (read.kind === 'text') files[file] = read.text;
   }
-  return { bytes: productBytes(files) };
+  return { bytes: productBytes(files), ...(Object.hasOwn(files, GLOSSARY_FILE) ? { glossary: files[GLOSSARY_FILE] } : {}) };
 }
 
 /** D-21: the ruleset with the invocation the SubagentStart hook prints, `npx --yes <package>@<version>` of the running CLI, so a brief and the hook carry one text. */

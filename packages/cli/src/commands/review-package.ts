@@ -5,17 +5,17 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
-import { changedTestLine, claimPinBefore, epicBlock, interfaceSigns, isSha, lensesFor, matchedHunks, outsideScope, parseLens, productBlocks, redFirstTasks, securityExemptRounds, securitySpec, securityTriggers, slopLine, SMELL_LENS, SMELL_LENS_FROM, stageOff, triggerText, UI_LENS, undeclaredFiles, workOf } from '@accord-dev/accord-core';
+import { BUSINESS_RULES_FILE, changedTestLine, claimPinBefore, CONVENTIONS_FILE, deliveredLines, deliveredRules, epicBlock, GLOSSARY_FILE, interfaceSigns, isSha, lensesFor, matchedHunks, outsideScope, parseLens, PRODUCT_RULES_FROM, productBlocks, redFirstTasks, securityExemptRounds, securitySpec, securityTriggers, slopLine, SMELL_LENS, SMELL_LENS_FROM, stageOff, triggerText, UI_LENS, undeclaredFiles, workOf } from '@accord-dev/accord-core';
 import type { LensFile, RepoSnapshot } from '@accord-dev/accord-core';
 import { withClaimPins } from '../load/claim-facts.js';
 import { currentBranch, defaultRefOf, gitTracked, UsageError } from '../load/fs.js';
 import { lensRoundPackages } from '../load/lens-facts.js';
 import { readLensFiles } from '../load/lens-files.js';
 import { packageDiff, REF, roundOneBase, why } from '../load/package-diff.js';
-import { cliRuleset, productChange, readProductText } from '../load/product.js';
+import { cliRuleset, productChange, readProductText, resolveCommit } from '../load/product.js';
 import { resolveRepo, toPosix } from '../load/repos.js';
 import { redTestsChanged } from '../load/red-tests.js';
-import { REPORT_DIR, writeAgentFile } from '../load/report.js';
+import { DELIVERED_FILE, REPORT_DIR, writeAgentFile, writeDeliveredFile } from '../load/report.js';
 import { exemptCopies, securityRoundRanges } from '../load/security-facts.js';
 import { shown as printable } from '../load/script-trust.js';
 import { branchRef, sliceHomeOf, sliceStart } from '../load/slice-size.js';
@@ -576,7 +576,8 @@ export function reviewPackage(ctx: CommandContext, id: string, options: { base?:
   const later = lastHead !== undefined || (old && options.base === undefined);
   // D-18 Ruling: the smell lens follows the claim pin, so a ticket claimed before the smell cut-off gets none (lane S has no dispatched reviewer and reads no claim)
   const laneOf = ticket.frontmatter?.lane;
-  const smell = (laneOf === 'M' || laneOf === 'L' || laneOf === 'P') && !claimPinBefore(withClaimPins(ctx.root, ctx.snapshot, id), id, SMELL_LENS_FROM);
+  const claimed = withClaimPins(ctx.root, ctx.snapshot, id);
+  const smell = (laneOf === 'M' || laneOf === 'L' || laneOf === 'P') && !claimPinBefore(claimed, id, SMELL_LENS_FROM);
   const lenses = lensSection(ctx, laneOf, def, changedFiles, others.repos, later, ticket.frontmatter?.ui === true, smell);
   if (lenses !== undefined) shown.push('## Team lenses', lenses);
   shown.push('## Slop', slopSection(ctx, s, id, def));
@@ -585,12 +586,28 @@ export function reviewPackage(ctx: CommandContext, id: string, options: { base?:
   if (changedTests !== undefined) shown.push('## Tests changed since the red-first task', changedTests);
   shown.push('## Rulings that name a file', rulingsSection(ctx, id));
   // D-03, D-05, D-07: the reviewer's product blocks, read from the default ref this function already read (no second lookup); a clone with no default ref gets the working copy and the one line saying so.
-  const product = productBlocks('reviewer', {
-    ruleset: cliRuleset(),
-    epic: epicBlock(epicSnapshot(ctx, id), id),
-    conventions: readProductText(ctx.root, { from: 'default', ref: def }),
-    changed: productChange(ctx.root, def, 'HEAD'),
-  });
+  // A ticket claimed at or after PRODUCT_RULES_FROM is reviewed against the default branch's glossary and business rules too, and sees the branch's change to all three files; an older claim keeps the package it always had.
+  const withRules = !claimPinBefore(claimed, id, PRODUCT_RULES_FROM);
+  const defaultCopy = (file: string) => readProductText(ctx.root, { from: 'default', ref: def }, file);
+  const rules = withRules ? defaultCopy(BUSINESS_RULES_FILE) : undefined;
+  const changed = productChange(ctx.root, def, 'HEAD', withRules ? [CONVENTIONS_FILE, GLOSSARY_FILE, BUSINESS_RULES_FILE] : CONVENTIONS_FILE);
+  const product = productBlocks(
+    'reviewer',
+    {
+      ruleset: cliRuleset(),
+      epic: epicBlock(epicSnapshot(ctx, id), id),
+      conventions: defaultCopy(CONVENTIONS_FILE),
+      ...(withRules ? { glossary: defaultCopy(GLOSSARY_FILE), rules } : {}),
+      changed,
+    },
+    { layout: withRules ? 'rules' : 'shared' },
+  );
+  // The rules this package delivered, and the commit it was built at, go to a file `accord record round` copies into the round: a finding may rest on a rule only when the record says it was delivered.
+  if (withRules) {
+    const built = resolveCommit(ctx.root, 'HEAD');
+    const delivered = deliveredRules(rules, changed);
+    if (built !== undefined) writeDeliveredFile(ctx.root, id, DELIVERED_FILE.review, built, deliveredLines(delivered.index, delivered.added));
+  }
   parts.splice(parts.indexOf('## Stat'), 0, ...shown, ...product);
   if (others.text !== '') parts.push(others.text);
   emit(ctx, id, parts.join('\n\n') + '\n', options.out, headLine);

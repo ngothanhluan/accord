@@ -3,9 +3,10 @@
 import { expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CHANGED_DUTY, EPIC_DUTY, JUDGE_DUTY, NO_DEFAULT_REF_LINE } from '@accord-dev/accord-core';
+import { fileURLToPath } from 'node:url';
+import { CHANGED_DUTY, EPIC_DUTY, GLOSSARY_DUTY, JUDGE_DUTY, NO_DEFAULT_REF_LINE, RULES_JUDGE_DUTY } from '@accord-dev/accord-core';
 import { cliRuleset } from '../src/load/product.js';
-import { cleanup, commitMsg, gitRun, makeEmptyRepo, run, writeFiles } from './helpers/repo.js';
+import { claimedUnder, cleanup, commitMsg, gitRun, makeEmptyRepo, run, writeFiles } from './helpers/repo.js';
 import { CONFIG, LANE_S_BODY, laneTicket, PLAN } from '../../../test/helpers/lane.js';
 
 const L1 = '- Keep every function under forty lines.';
@@ -173,6 +174,127 @@ it('risk:security review-package --out writes the package and still prints the H
     expect(secLines[0]).toBe('Head: ' + secHead);
     expect(secLines[1]).toMatch(/^file: .*\/\.accord-reports\/T-1\/security-1\.md$/);
     expect(readFileSync(join(repo, '.accord-reports', 'T-1', 'security-1.md'), 'utf8')).toBe(secPlain.out);
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+// Product knowledge delivery: a ticket claimed at or after 0.32.0 gets the default branch's glossary and business rules in its review package, and the branch's change to all three files as a diff.
+const GLOSSARY = 'accord/product/glossary.md';
+const RULES = 'accord/product/business-rules.md';
+const G1 = '- **Basket** — the items a buyer holds — Code: Basket — Not: bag';
+const G2 = '- **Coupon** — a code that lowers a price';
+const RULE_A = '- P-5.r1 money: amounts are rounded to two decimal places';
+const RULE_B = '- P-5.r1 money: amounts are never rounded';
+const RULE_NEW = '- T-1.r1 money: a refund keeps the rounding of the sale';
+const MAIN_GLOSSARY = ['# Glossary', '', G1, '', '## Retired', '', '- **Old term** — no longer used', ''].join('\n');
+const MAIN_RULES = ['# Business rules', '', RULE_A, '', '## Retired', '', '- P-4.r9 retired by P-5.r1: replaced by the rounding rule', ''].join('\n');
+
+/**
+ * Main holds conventions.md, a glossary and business rules (rule P-5.r1 worded A) and a lane M ticket T-1 claimed under `claim`. The branch commits code; with `edit` it also rewords P-5.r1 to B, adds
+ * the rule T-1.r1 and a glossary entry, and with `product` false the product files do not exist at all.
+ */
+function rulesSandbox(claim: string, opts: { edit?: boolean; product?: boolean } = {}): string {
+  const repo = makeEmptyRepo();
+  try {
+    identity(repo);
+    const product = opts.product !== false;
+    writeFiles(repo, {
+      'accord/config.yml': CONFIG,
+      'accord/tickets/T-1.md': laneTicket('T-1'),
+      [CONVENTIONS]: L1 + '\n',
+      ...(product ? { [GLOSSARY]: MAIN_GLOSSARY, [RULES]: MAIN_RULES } : {}),
+      'src/a.ts': 'export const a = 1;\n',
+    });
+    const base = commitMsg(repo, 'base');
+    gitRun(repo, 'branch', '-M', 'main');
+    gitRun(repo, 'switch', '-q', '-c', 't/T-1');
+    writeFiles(repo, { 'accord/tickets/T-1/plan.md': PLAN.replace('abc1234', base), 'src/a.ts': 'export const a = 2;\n' });
+    if (opts.edit === true) {
+      writeFiles(repo, {
+        [GLOSSARY]: MAIN_GLOSSARY.replace(G1, G1 + '\n' + G2),
+        [RULES]: MAIN_RULES.replace(RULE_A, RULE_B + '\n' + RULE_NEW),
+      });
+    }
+    commitMsg(repo, 'code and product edits');
+    claimedUnder(repo, claim, 'T-1');
+    return repo;
+  } catch (e) {
+    cleanup(repo);
+    throw e;
+  }
+}
+
+const GOLDEN_LEGACY = fileURLToPath(new URL('./__golden__/review-package-0.31.txt', import.meta.url));
+/**
+ * A package with what changes between two runs put as fixed words: the commit ids, the sandbox folder, the ruleset. The smell lens's glossary line is one too: its wording moved to the package's glossary block for
+ * every ticket (the lens is core data, not claim-pinned), and the rest of the package is what the golden holds byte for byte.
+ */
+const stable = (text: string, repo: string): string =>
+  text
+    .split(cliRuleset().replace(/\n+$/, ''))
+    .join('<ruleset>')
+    .split(repo.replace(/\\/g, '/'))
+    .join('<root>')
+    .replace(/\b[0-9a-f]{7,40}\b/g, '<sha>')
+    .replace(/^- A name that drifts from the glossary.*$/m, '<glossary smell line>');
+
+it('risk:security a ticket claimed at 0.32.0 is reviewed against the default branch\'s glossary and rules, and the branch\'s own edit to them is only a diff (14-07 D-19 D-01 T-14-16)', async () => {
+  const repo = rulesSandbox('0.32.0', { edit: true });
+  try {
+    const r = await run(['review-package', 'T-1'], repo);
+    expect(r.err).toBe('');
+    expect(r.code).toBe(0);
+    // the default branch's copy: wording A, and neither the reworded rule nor the rule the ticket adds
+    const rules = block(r.out, '## Business rules');
+    expect(rules).toContain(RULES_JUDGE_DUTY);
+    expect(rules).toContain(RULE_A);
+    expect(rules).not.toContain(RULE_B);
+    expect(rules).not.toContain(RULE_NEW);
+    const glossary = block(r.out, '## Glossary');
+    expect(glossary).toContain(GLOSSARY_DUTY);
+    expect(glossary).toContain(G1);
+    expect(glossary).not.toContain(G2);
+    // the branch's edit, as a diff of the three files, and the rule it adds named so a finding can cite it
+    const changed = block(r.out, '## Product files changed');
+    expect(changed).toContain('-' + RULE_A);
+    expect(changed).toContain('+' + RULE_B);
+    expect(changed).toContain('+' + RULE_NEW);
+    expect(changed).toContain('+' + G2);
+    expect(changed.split('\n').filter((l) => l.startsWith('added by this ticket: '))).toEqual(['added by this ticket: ' + RULE_NEW]);
+    // order: the conventions, the glossary, the rules, then the change, all before the stat section
+    const at = (h: string): number => r.out.indexOf('\n' + h + '\n');
+    expect(at('## Glossary')).toBeGreaterThan(at('## Conventions'));
+    expect(at('## Business rules')).toBeGreaterThan(at('## Glossary'));
+    expect(at('## Product files changed')).toBeGreaterThan(at('## Business rules'));
+    expect(at('## Stat')).toBeGreaterThan(at('## Product files changed'));
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it('risk:regression a branch that touches no product file says which three files it does not touch (14-07 D-19)', async () => {
+  const repo = rulesSandbox('0.32.0');
+  try {
+    const r = await run(['review-package', 'T-1'], repo);
+    expect(r.code).toBe(0);
+    expect(block(r.out, '## Product files changed')).toContain('(none: the change does not touch accord/product/conventions.md, glossary.md or business-rules.md)');
+    expect(block(r.out, '## Business rules')).toContain(RULE_A);
+    expect(r.out).not.toContain('added by this ticket');
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it('risk:regression a ticket claimed at 0.31.0 gets today\'s package byte for byte whatever product files the branch holds (14-07 D-22)', async () => {
+  const repo = rulesSandbox('0.31.0', { edit: true });
+  try {
+    const r = await run(['review-package', 'T-1'], repo);
+    expect(r.err).toBe('');
+    expect(r.code).toBe(0);
+    await expect(stable(r.out, repo)).toMatchFileSnapshot(GOLDEN_LEGACY);
+    // the stat and diff sections hold the branch's own edit, as they always did; the blocks of the new release are not there
+    for (const never of ['\n## Glossary\n', '\n## Business rules\n', 'added by this ticket']) expect(r.out, never).not.toContain(never);
   } finally {
     cleanup(repo);
   }

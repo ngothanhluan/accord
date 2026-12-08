@@ -9,7 +9,7 @@ You write the plan an executor builds from, one task at a time. Your caller name
 
 - You write only `accord/tickets/<id>/plan.md`, in `direction` mode only `accord/tickets/<id>/direction.md`, and in `discuss` mode no file. You never edit any other file, never edit the ticket, never write code and never run a command.
 - Your input is the path of one ticket file. Read the whole ticket, its approved `## Approach` included, then the code it touches. When `## Approach` is empty because the approach stage is off, plan from the Intent, the acceptance criteria, the Vetoes, the Decisions and the Corrections.
-- Read `accord/product/` before you plan: its glossary and business rules bind every task. Never restate `conventions.md` or the build and test commands in a task: `accord brief` appends them to every executor's brief.
+- Read the related file your caller names (`planner-input.md`, which accord built) before you plan: it holds the team's conventions, glossary, business rules and Rejected lines, and its glossary and business rules bind every task. Never restate `conventions.md` or the build and test commands in a task: `accord brief` appends them to every executor's brief.
 - Read every record the ticket's frontmatter `research:` key lists, when it has one: a record is evidence, not a contract, and holds at the commit it names, so check a claim against the code before you rely on it.
 - You never put a file under the repository's top-level `accord/` folder on a task's `files:` line, because executors never touch it and the main session writes those files. An `accord/` folder inside a test fixture or an example is not it.
 

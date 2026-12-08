@@ -118,7 +118,7 @@ describe('the smell lens (D-18)', () => {
       expect(/failing case|cost/.test(line), line).toBe(true);
     }
     const text = SMELL_LENS.body.toLowerCase();
-    for (const item of ['restate', 'defensive', 'swallow', 'one implementation', 'forward', 'nothing sets', 'dead branch', 'near-duplicate', 'noise', 'magic value', 'accord/product/glossary.md']) {
+    for (const item of ['restate', 'defensive', 'swallow', 'one implementation', 'forward', 'nothing sets', 'dead branch', 'near-duplicate', 'noise', 'magic value', 'drifts from the glossary', '`## glossary` block']) {
       expect(text, item).toContain(item);
     }
     expect(SMELL_LENS.body).not.toContain('\\');

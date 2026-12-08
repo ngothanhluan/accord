@@ -86,6 +86,7 @@ function unfinishedLines(snapshot: RepoSnapshot, id: string): string[] {
  * and come before the Unfinished lines, so the header reads in one order whoever prints it.
  * Phase 8.5 D-17: `product` is what the host read of the working branch's conventions.md (D-06; core reads nothing). A lane S ticket at `build` or `review`, the stages where its session writes code
  * with no brief, gets the conventions block of `productBlocks('lane-s-session')` last, after `## Rulings`, with its duty line and every line checked; any other ticket and stage, and a call without `product`, print today's text.
+ * When `product` also holds the glossary and the business rules (a ticket claimed at or after the release that delivers them), the block set is the lane S row's: the Rejected lines of both files, the conventions, the glossary and the rules.
  * Phase 15 D-07: `slice` is the slice the checkout is on (the host's `currentSlice`) with that slice's task numbers; at build the anchor then names only a task of that slice, and says the slice's tasks are done when none is left.
  * Without `slice`, which every unsliced ticket gives, the text is today's byte for byte.
  * Issue #464 OD-1: a plan held at plan only for want of its plan-ready commit gets a Stage line that names the subject to commit plan.md with (`planReadyDue`).
@@ -94,7 +95,7 @@ export function anchorText(
   snapshot: RepoSnapshot,
   id: string,
   header: readonly string[] = [],
-  product?: { conventions: ProductRead },
+  product?: { conventions: ProductRead; glossary?: ProductRead; rules?: ProductRead },
   slice?: AnchorSlice,
 ): string | undefined {
   if (!Object.hasOwn(snapshot.tickets, id)) return undefined;
@@ -160,6 +161,11 @@ export function anchorText(
   const printed = new Set(written.map((l) => RULING.exec(l)?.[1]));
   const rulings = [...written, ...(work?.ledger?.rulings ?? []).filter((r) => !printed.has(r))];
   out.push('', '## Rulings', ...(rulings.length === 0 ? ['(none)'] : rulings));
-  if (lane === 'S' && (progress.stage === 'build' || progress.stage === 'review') && product !== undefined) out.push('', ...productBlocks('lane-s-session', { conventions: product.conventions }));
+  if (lane === 'S' && (progress.stage === 'build' || progress.stage === 'review') && product !== undefined) {
+    // with the glossary or the rules read the session also gets them and the refusals of both files; with neither, the conventions block it always had
+    const { conventions, glossary, rules } = product;
+    // one blank line between the blocks, as every other file and brief holds them
+    out.push('', productBlocks('lane-s-session', { conventions, glossary, rules }, { layout: glossary === undefined && rules === undefined ? 'shared' : 'rules' }).join('\n\n'));
+  }
   return out.join('\n') + '\n';
 }

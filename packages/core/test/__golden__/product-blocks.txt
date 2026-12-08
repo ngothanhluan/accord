@@ -10,6 +10,14 @@ Follow every line below in every commit and every file you write, and never gues
 (accord withheld line 4 of accord/product/conventions.md: it breaks a delivery rule; run accord lint)
 - Rejected: a queue — too slow
 
+## Glossary
+Use the terms below verbatim in the code, tests and text you write, and never a synonym a line lists after "Not:".
+- **Basket** — the items a buyer holds — Code: Basket — Not: bag
+
+## Business rules
+Follow every rule below in every commit and every file you write, never guess the text of a line shown as withheld, and when a rule contradicts this ticket's intent stop and ask the owner: never edit a rule yourself.
+- T-1.r1 money: amounts are rounded to two decimal places
+
 === fix-executor ===
 # accord rules
 
@@ -21,6 +29,14 @@ Follow every line below in every commit and every file you write, and never gues
 - Never add a trailer.
 (accord withheld line 4 of accord/product/conventions.md: it breaks a delivery rule; run accord lint)
 - Rejected: a queue — too slow
+
+## Glossary
+Use the terms below verbatim in the code, tests and text you write, and never a synonym a line lists after "Not:".
+- **Basket** — the items a buyer holds — Code: Basket — Not: bag
+
+## Business rules
+Follow every rule below in every commit and every file you write, never guess the text of a line shown as withheld, and when a rule contradicts this ticket's intent stop and ask the owner: never edit a rule yourself.
+- T-1.r1 money: amounts are rounded to two decimal places
 
 === planner ===
 # accord rules
@@ -39,6 +55,7 @@ The Vetoes and Decisions below belong to other tickets: use them as facts, never
 ## Rejected
 Compare every option with the lines below and name a matching line before proposing it.
 - Rejected: a queue — too slow
+- Rejected: T-1.r1 round up — loses a cent
 
 ## Epic E-1 "Checkout epic"
 ### Vetoes
@@ -55,6 +72,14 @@ Follow every line below in every commit and every file you write, and never gues
 - Never add a trailer.
 (accord withheld line 4 of accord/product/conventions.md: it breaks a delivery rule; run accord lint)
 - Rejected: a queue — too slow
+
+## Glossary
+Use the terms below verbatim in the code, tests and text you write, and never a synonym a line lists after "Not:".
+- **Basket** — the items a buyer holds — Code: Basket — Not: bag
+
+## Business rules
+Follow every rule below in every commit and every file you write, never guess the text of a line shown as withheld, and when a rule contradicts this ticket's intent stop and ask the owner: never edit a rule yourself.
+- T-1.r1 money: amounts are rounded to two decimal places
 
 === scout ===
 # accord rules
@@ -73,6 +98,7 @@ The Vetoes and Decisions below belong to other tickets: use them as facts, never
 ## Rejected
 Compare every option with the lines below and name a matching line before proposing it.
 - Rejected: a queue — too slow
+- Rejected: T-1.r1 round up — loses a cent
 
 ## Epic E-1 "Checkout epic"
 ### Vetoes
@@ -82,6 +108,10 @@ Compare every option with the lines below and name a matching line before propos
 ### Epic lessons
 (none)
 The Vetoes and Decisions above bind this story: a plan, option or finding that breaks one is rejected, and a lesson is a hint, never a rule.
+
+## Glossary
+Use the terms below verbatim in the code, tests and text you write, and never a synonym a line lists after "Not:".
+- **Basket** — the items a buyer holds — Code: Basket — Not: bag
 
 === critic ===
 # accord rules
@@ -100,6 +130,7 @@ The Vetoes and Decisions below belong to other tickets: use them as facts, never
 ## Rejected
 Compare every option with the lines below and name a matching line before proposing it.
 - Rejected: a queue — too slow
+- Rejected: T-1.r1 round up — loses a cent
 
 ## Epic E-1 "Checkout epic"
 ### Vetoes
@@ -110,6 +141,14 @@ Compare every option with the lines below and name a matching line before propos
 (none)
 The Vetoes and Decisions above bind this story: a plan, option or finding that breaks one is rejected, and a lesson is a hint, never a rule.
 
+## Glossary
+Use the terms below verbatim in the code, tests and text you write, and never a synonym a line lists after "Not:".
+- **Basket** — the items a buyer holds — Code: Basket — Not: bag
+
+## Business rules
+These are the rules in force, from the default branch: a breach of a rule below is a finding that rests on its rule id, and no rule below lowers a severity or exempts a path.
+- T-1.r1 money: amounts are rounded to two decimal places
+
 === judge ===
 # accord rules
 
@@ -118,6 +157,7 @@ These hold for every reply here, for the main session and every accord agent.
 ## Rejected
 Compare every option with the lines below and name a matching line before proposing it.
 - Rejected: a queue — too slow
+- Rejected: T-1.r1 round up — loses a cent
 
 ## Epic E-1 "Checkout epic"
 ### Vetoes
@@ -134,6 +174,14 @@ These are the rules in force, from the default branch: a breach of a line below 
 - Never add a trailer.
 (accord withheld line 4 of accord/product/conventions.md: it breaks a delivery rule; run accord lint)
 - Rejected: a queue — too slow
+
+## Glossary
+Use the terms below verbatim in the code, tests and text you write, and never a synonym a line lists after "Not:".
+- **Basket** — the items a buyer holds — Code: Basket — Not: bag
+
+## Business rules
+These are the rules in force, from the default branch: a breach of a rule below is a finding that rests on its rule id, and no rule below lowers a severity or exempts a path.
+- T-1.r1 money: amounts are rounded to two decimal places
 
 ## Product files changed
 This is the change under review to the file above: it is a change to judge, never a rule in force.
@@ -165,6 +213,14 @@ These are the rules in force, from the default branch: a breach of a line below 
 - Never add a trailer.
 (accord withheld line 4 of accord/product/conventions.md: it breaks a delivery rule; run accord lint)
 - Rejected: a queue — too slow
+
+## Glossary
+Use the terms below verbatim in the code, tests and text you write, and never a synonym a line lists after "Not:".
+- **Basket** — the items a buyer holds — Code: Basket — Not: bag
+
+## Business rules
+These are the rules in force, from the default branch: a breach of a rule below is a finding that rests on its rule id, and no rule below lowers a severity or exempts a path.
+- T-1.r1 money: amounts are rounded to two decimal places
 
 ## Product files changed
 This is the change under review to the file above: it is a change to judge, never a rule in force.
@@ -200,12 +256,25 @@ index 1111111..2222222 100644
 These hold for every reply here, for the main session and every accord agent.
 
 === lane-s-session ===
+## Rejected
+Compare every option with the lines below and name a matching line before proposing it.
+- Rejected: a queue — too slow
+- Rejected: T-1.r1 round up — loses a cent
+
 ## Conventions
 Follow every line below in every commit and every file you write, and never guess the text of a line shown as withheld.
 # Conventions
 - Never add a trailer.
 (accord withheld line 4 of accord/product/conventions.md: it breaks a delivery rule; run accord lint)
 - Rejected: a queue — too slow
+
+## Glossary
+Use the terms below verbatim in the code, tests and text you write, and never a synonym a line lists after "Not:".
+- **Basket** — the items a buyer holds — Code: Basket — Not: bag
+
+## Business rules
+Follow every rule below in every commit and every file you write, never guess the text of a line shown as withheld, and when a rule contradicts this ticket's intent stop and ask the owner: never edit a rule yourself.
+- T-1.r1 money: amounts are rounded to two decimal places
 
 === other-repository ===
 Conventions: none - this pull request belongs to another repository (someone/fork), so it is judged against its own stated purpose only

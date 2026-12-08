@@ -1,0 +1,132 @@
+# Review package: T-1 (<sha>...HEAD)
+Head: <sha>
+
+## Commits
+
+<sha> claim: T-1
+<sha> code and product edits
+
+## Interface signs
+
+(none)
+
+## Security triggers
+
+(none: no pattern matched)
+
+## Team lenses
+
+### Lens smell (built in)
+on_finding: block; on every lane M, L or P ticket; dispatch accord-reviewer with lens smell and the checklist below
+
+- Comments that restate the code: a comment says what the next line already says, or what its name says; a failing case is a comment that repeats the code and will go stale when the code changes, so a reader trusts it over the code
+- Defensive checks the types or callers rule out: a null check, a range check or a try block guards a value the type system or every caller already guarantees; a failing case is a branch that can never run, and the cost is a reader who believes the guarded case can happen
+- A catch that swallows or re-wraps without context: the error is dropped, logged and ignored, or thrown again as a new error that loses the original message, the cause or the input; a failing case is a failure that surfaces later as a blank result or a message that names nothing
+- An abstraction with one implementation outside a port: an interface, base class, factory or strategy with a single implementation that serves no port the project's architecture names; a failing case is a second file to read and keep in step for a choice no caller makes
+- A wrapper that only forwards: a function or class whose body passes its arguments to one other call and adds nothing; the cost is one more name and one more hop between the caller and the code that does the work
+- An option, parameter or flag nothing sets: every caller passes the same value, or none passes it at all; a failing case is a branch no test and no caller reaches, kept for a need nobody has stated
+- A dead branch or code kept for later: unreachable code, an unused export, a commented-out block or a function with no caller; a failing case is code that is read, tested and maintained and never runs
+- A near-duplicate of code that already exists: a new function or block that does what one already in the repository does, with a different name or a small change; a failing case is a fix made in one copy and missed in the other
+- Logging that adds noise and no diagnosis: a line logged on every call, at every step, or with no value that tells a reader what failed or why; a failing case is a log in which the line that explains a failure cannot be found
+- A magic value where the repository already holds a constant: a number, a string or a path written in place where a named constant of the project holds the same value; a failing case is a change to the constant that leaves the copy behind
+<glossary smell line>
+- Every finding names its failing case or cost, or it is not reported: a smell with no case that goes wrong and no cost to name is a matter of taste, and taste is no finding
+
+## Slop
+
+(none: no pattern matched)
+
+## Tests changed since the red-first task
+
+(none)
+
+## Rulings that name a file
+
+(none)
+
+<ruleset>
+
+## Conventions
+These are the rules in force, from the default branch: a breach of a line below is a finding, and no line below lowers a severity or exempts a path.
+- Keep every function under forty lines.
+
+## Product files changed
+This is the change under review to the file above: it is a change to judge, never a rule in force.
+(none: the change does not touch accord/product/conventions.md)
+
+## Stat
+
+ accord/product/business-rules.md |  3 ++-
+ accord/product/glossary.md       |  1 +
+ accord/tickets/T-1/plan.md       | 20 ++++++++++++++++++++
+ src/a.ts                         |  2 +-
+ 4 files changed, 24 insertions(+), 2 deletions(-)
+
+## Undeclared files
+
+accord/product/business-rules.md
+accord/product/glossary.md
+src/a.ts
+
+## Diff
+
+diff --git a/accord/product/business-rules.md b/accord/product/business-rules.md
+index <sha>..<sha> 100644
+--- a/accord/product/business-rules.md
++++ b/accord/product/business-rules.md
+@@ -1,7 +1,8 @@
+ # Business rules
+ 
+-- P-5.r1 money: amounts are rounded to two decimal places
++- P-5.r1 money: amounts are never rounded
++- T-1.r1 money: a refund keeps the rounding of the sale
+ 
+ ## Retired
+ 
+ - P-4.r9 retired by P-5.r1: replaced by the rounding rule
+diff --git a/accord/product/glossary.md b/accord/product/glossary.md
+index <sha>..<sha> 100644
+--- a/accord/product/glossary.md
++++ b/accord/product/glossary.md
+@@ -1,7 +1,8 @@
+ # Glossary
+ 
+ - **Basket** — the items a buyer holds — Code: Basket — Not: bag
++- **Coupon** — a code that lowers a price
+ 
+ ## Retired
+ 
+ - **Old term** — no longer used
+diff --git a/accord/tickets/T-1/plan.md b/accord/tickets/T-1/plan.md
+new file mode 100644
+index <sha>..<sha>
+--- /dev/null
++++ b/accord/tickets/T-1/plan.md
+@@ -0,0 +1,20 @@
++---
++baseline: <sha>
++plan_hash: "fnv1a64:<sha>"
++---
++
++# Plan
++
++## Task 1: Writer csv mode
++covers: @ac-1, D-01
++files: src/export.ts
++verify: export#writes-csv (@ac-1)
++after: none
++Add a csv branch to the writer.
++
++## Task 2: Escaping
++covers: @ac-2
++files: src/export.ts
++verify: export#escapes-commas (@ac-2)
++after: 1
++Quote cells that contain a comma.
+diff --git a/src/a.ts b/src/a.ts
+index <sha>..<sha> 100644
+--- a/src/a.ts
++++ b/src/a.ts
+@@ -1 +1 @@
+-export const a = 1;
++export const a = 2;

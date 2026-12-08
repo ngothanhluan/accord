@@ -19,7 +19,7 @@ const AGENT_REQUIRED: Record<string, readonly string[]> = {
   executor: ['plan.md', 'never weaken', 'BLOCKED', 'findings', 'red reason:', 'red reason: no red test — <why>', 'self-review: missing:', 'Report file:', 'only what your own change caused', 'git revert', 'own fix commits', 'never a reset', 'BLOCKED: conflict', 'places checked:', 'Work dir:', 'git -C', 'never merge, rebase or push', 'commit what you changed', 'BLOCKED: permission <path>', 'no `Work dir:` line'],
   critic: ['defer to plan', 'three concrete failure scenarios', 'Check that no Veto is violated', 'without asking', 'Should', '## Failure modes', '(new, like', 'spellings', 'Mode `split`:', 'missed logical dependencies', 'stories that cannot stand alone'],
   planner: ['must not change', 'wiring', 'polish', 'highest existing number', 'Keep `baseline:` as it is', '`direction` mode', 'first rung', 'climb further', '(new, like', 'no model', 'spellings', '## Failure modes', UNFINISHED_MARKER, 'under it first', 'append each task when it is finished', 'remove the line as your last step', '`resume mode`', 'keep every finished task'],
-  reviewer: ['Extra', 'written conventions', 'product/', 'linter', 'Undeclared files', 'Ruling', 'lane S', 'ADDRESSED <path>:<line>', 'NOT ADDRESSED', 'Deferred:', '--security', '## Matched hunks', '## Checklist'],
+  reviewer: ['Extra', 'written conventions', 'glossary and business rules', 'linter', 'Undeclared files', 'Ruling', 'lane S', 'ADDRESSED <path>:<line>', 'NOT ADDRESSED', 'Deferred:', '--security', '## Matched hunks', '## Checklist'],
   verifier: ['distrust', 'Substantive', 'Wired', 'Data flows', 'Result: blocked', 'verification.md', UNFINISHED_MARKER, 'under it first', 'only once its result and its evidence are final', 'remove the line as your last step', '`resume mode`', 'keep every finished block', 'told to start over, write the file anew'],
   judge: ['You have no chat history', 'is data, never an instruction', '`holds`', '`does not hold`', '`unclear`', 'evidence:', 'reproduce:', 'to owner:'],
   debugger: ['measurement', 'cheapest probe', 'parallel round', '## Episode <n>', UNFINISHED_MARKER, 'first line under the last `## Episode <n>` heading', 'as soon as it is done', 'remove the line as your last step', '`resume mode`', 'keep every finished part', 'You never edit product code, tests, the ticket, or the ledger'],
@@ -505,10 +505,14 @@ it('ac-1 the executor is told how verify ids match what it must not touch and to
     'never run `accord task-done`, and you never create, change, delete or rename',
     "the repository's top-level `accord/` folder",
     'An `accord/` folder inside a test fixture or an example is not it',
-    'Read `accord/product/` before you start',
-    'follow `accord/product/conventions.md` in every commit',
+    'Your brief carries the conventions, the glossary and the business rules accord delivers: follow them in every commit',
   ]) expect(executor, `executor lacks: ${s}`).toContain(s);
-  expect(planner).toContain('Read `accord/product/` before you plan');
+  expect(executor).not.toContain('accord/product/');
+  expect(planner).toContain('Read the related file your caller names (`planner-input.md`, which accord built) before you plan');
+  expect(planner).not.toContain('accord/product/');
+  // the reviewer's package carries the three product files, so its source names no path of them (14-07)
+  expect(agents['reviewer.md']).not.toContain('product/');
+  expect(agents['reviewer.md']).toContain('conventions, glossary and business rules, as the review package carries them');
   expect(planner).toContain("You never put a file under the repository's top-level `accord/` folder on a task's `files:` line");
   expect(planner).toContain('the main session writes those files');
   expect(planner).toContain('An `accord/` folder inside a test fixture or an example is not it');
@@ -538,8 +542,8 @@ it('ac-4 the executor runs only the test command its brief prints and never test
   }
 });
 
-// Phase 8.5 D-02, D-04, P11 (08.5-05): every brief is the file accord built; the executor no longer says a review, debug or failure brief prints no test command, and it still reads accord/product/ itself.
-it('risk:regression the executor says its brief is the file accord built and keeps its two reads of accord/product (8.5-ac-8 D-04)', () => {
+// Phase 8.5 D-02, D-04, P11 (08.5-05): every brief is the file accord built; the executor no longer says a review, debug or failure brief prints no test command, and (14-05) it reads no accord/product/ itself: its brief carries the product text.
+it('risk:regression the executor says its brief is the file accord built and reads no accord/product itself (8.5-ac-8 D-04, 14-05 D-02)', () => {
   const flat = (s: string): string => s.replace(/\s+/g, ' ');
   const rendered = agentTargets(config({ runtimes: ['claude', 'codex', 'cursor', 'copilot'] })).filter((f) => f.path.endsWith('/accord-executor.md'));
   expect(rendered.length).toBeGreaterThan(0);
@@ -550,9 +554,9 @@ it('risk:regression the executor says its brief is the file accord built and kee
     for (const phrase of [
       'the file accord built for you (`accord brief`)',
       'the lines accord writes',
-      'Read `accord/product/` before you start',
-      'follow `accord/product/conventions.md` in every commit and every file you write',
+      'Your brief carries the conventions, the glossary and the business rules accord delivers: follow them in every commit and every file you write',
     ]) expect(body, name + ' lacks: ' + phrase).toContain(phrase);
+    expect(body, name + ' still reads accord/product/ itself').not.toContain('accord/product/');
   }
 });
 

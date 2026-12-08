@@ -3,7 +3,8 @@
 // ticket key and the validated task number only (T-04-12), never from report or plan text.
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { SAFE_ID } from '@accord-dev/accord-core';
+import { parseDelivered, SAFE_ID } from '@accord-dev/accord-core';
+import type { DeliveredRule } from '@accord-dev/accord-core';
 import { assertNoLink } from '../guard.js';
 import { UsageError } from './fs.js';
 import { shown } from './script-trust.js';
@@ -105,6 +106,36 @@ export function writeAgentFile(root: string, folder: string, name: string, text:
   if (!existsSync(join(root, ...ignore.split('/')))) writeFileSync(join(root, ...ignore.split('/')), '*\n');
   writeFileSync(join(root, ...rel.split('/')), text, 'utf8');
   return root.replace(/\\/g, '/').replace(/\/+$/, '') + '/' + rel;
+}
+
+/** The file that says which rules a package, or the critic's related file, delivered, one per record: its first line is `head: <sha>`, the commit it was built at, then the `Delivered:` lines. */
+export const DELIVERED_FILE = { review: 'delivered-review.txt', plan: 'delivered-plan.txt', approach: 'delivered-approach.txt' } as const;
+const DELIVERED_HEAD = /^head: ([0-9a-f]{40,64})$/;
+const MAX_DELIVERED_BYTES = 262144;
+
+/** Writes one delivered file through the one writer of agent files; `lines` are the `Delivered:` lines of core's `deliveredLines`, none when the package delivered no rule. */
+export function writeDeliveredFile(root: string, id: string, name: string, head: string, lines: readonly string[]): void {
+  writeAgentFile(root, id, name, `head: ${head}\n` + lines.map((l) => l + '\n').join(''));
+}
+
+/**
+ * The delivered file of a ticket, read back: the head it was built at and the rules its `Delivered:` lines name, each line parsed whole or not at all. Undefined when there is no such file, when it or a folder above it is
+ * a link or not a plain file, when it is over 256 KiB, or when its first line is not `head: <sha>`: a file that cannot be trusted is no record.
+ */
+export function readDeliveredFile(root: string, id: string, name: string): { head: string; rules: DeliveredRule[] } | undefined {
+  const rel = `${REPORT_DIR}/${id}/${name}`;
+  try {
+    assertNoLink(root, rel);
+  } catch (e) {
+    if (e instanceof UsageError) return undefined;
+    throw e;
+  }
+  const file = join(root, ...rel.split('/'));
+  const found = lstatSync(file, { throwIfNoEntry: false });
+  if (found === undefined || !found.isFile() || found.size > MAX_DELIVERED_BYTES) return undefined;
+  const [first, ...rest] = readFileSync(file, 'utf8').replace(/\r\n?/g, '\n').split('\n');
+  const head = DELIVERED_HEAD.exec(first);
+  return head === null ? undefined : { head: head[1], rules: parseDelivered(rest) };
 }
 
 /** The report's text and modification time; undefined when there is none, or when it or a folder above it is not a plain file or folder (a link reads as missing). */

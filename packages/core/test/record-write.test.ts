@@ -372,3 +372,22 @@ it('risk:security a line copied verbatim holds no comment that opens in it, and 
   expect(approach.text).not.toContain('slop:');
   expect(approach.proseSkipped).toBe(2);
 });
+
+it('risk:parsing a round whose findings rest on a rule and on a Rejected line is written and read back unchanged, in a critic and a review record (14-08 D-19 08.5 D-26)', () => {
+  const plan = ok(appendRound('plan', undefined, '1. Must — the step drops a header\n   rests on: rule T-1.r1\n2. Should — the step splits the file\n   rests on: Rejected "keep two decimal places"\n', OPTS));
+  expect(plan.text).toBe(
+    ['Round record: 1', '', '## Round 1 (whole)', '', '1. Must — the step drops a header — open', '   rests on: rule T-1.r1', '2. Should — the step splits the file — open', '   rests on: Rejected "keep two decimal places"', ''].join('\n'),
+  );
+  const read = parseRounds(FILE, plan.text, 'plan');
+  expect(read.unreadable).toEqual([]);
+  expect(read.cycles[0].rounds[0].findings.map((f) => f.restsOn)).toEqual([
+    { kind: 'rule', ref: 'T-1.r1' },
+    { kind: 'Rejected', ref: 'keep two decimal places' },
+  ]);
+  const review = ok(
+    appendRound('review', undefined, '1. Must — intent — the refund rounds up — src/a.ts:3\n   rests on: rule 20261207-LN.r2\n2. Should — intent — a split file — src/b.ts:1\n   rests on: Rejected "split the file into two"\n', { ...RV, security: undefined }),
+  );
+  expect(review.text).toContain('Must 1: the refund rounds up — src/a.ts:3 — open — rests on: rule 20261207-LN.r2');
+  expect(review.text).toContain('Should 2: a split file — src/b.ts:1 — open — rests on: Rejected "split the file into two"');
+  expect(parseRounds(RFILE, review.text, 'review').cycles[0].rounds[0].findings.map((f) => f.restsOn?.kind)).toEqual(['rule', 'Rejected']);
+});

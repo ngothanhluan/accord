@@ -32,9 +32,9 @@ it('risk:complex-branching the review package reads the default ref once for its
     }
     expect(r.code).toBe(0);
     expect(r.out).toContain('## Out-of-scope files');
-    // The loader reads it once; review-package reads it once and hands it to the branch fact.
+    // The loader reads it once; review-package reads it once and hands it to the branch fact. The claim pin read that decides which product files the package carries is a third, as it already was for a lane M ticket's smell lens.
     const reads = spawnLog.calls.filter((c) => c.includes('for-each-ref') && c.includes('refs/remotes/origin/HEAD'));
-    expect(reads.length).toBe(2);
+    expect(reads.length).toBe(3);
   } finally {
     cleanup(repo);
   }

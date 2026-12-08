@@ -213,6 +213,72 @@ export function ruleHash(line: string): string {
   return fnv1a64(after).slice('fnv1a64:'.length);
 }
 
+/** The hash a record keeps for a rule line: the line without its id and without its enforced-by suffix, so rewording the rule moves it and giving it a target does not. */
+export const ruleLineHash = (l: RuleLine): string => ruleHash(`- ${l.id} ${l.domain}: ${l.text}`);
+
+/** One rule a package delivered: its id, the hash of its line at that time, and `added` for a rule the ticket itself added. */
+export interface DeliveredRule {
+  id: string;
+  hash: string;
+  added?: true;
+}
+
+const DELIVERED_PREFIX = 'Delivered: ';
+/** The longest `Delivered:` line a record holds: more entries wrap to the next line. */
+export const DELIVERED_MAX_LINE = 300;
+const DELIVERED_ENTRY = /^(\S+) ([0-9a-f]{16})( \(added\))?$/;
+
+/** The `Delivered:` lines of a list of delivered rules, entries joined by `; `, each line at most DELIVERED_MAX_LINE characters. None for an empty list. */
+export function formatDelivered(rules: readonly DeliveredRule[]): string[] {
+  const out: string[] = [];
+  let line = '';
+  for (const r of rules) {
+    const entry = `${r.id} ${r.hash}${r.added === true ? ' (added)' : ''}`;
+    if (line !== '' && (line + '; ' + entry).length > DELIVERED_MAX_LINE) {
+      out.push(line);
+      line = '';
+    }
+    line = line === '' ? DELIVERED_PREFIX + entry : line + '; ' + entry;
+  }
+  if (line !== '') out.push(line);
+  return out;
+}
+
+/** The `Delivered:` lines for the rule lines a package delivered (`index`, the default branch's live rules) and the ones the ticket added (`added`), each with the hash of its line. */
+export const deliveredLines = (index: readonly RuleLine[], added: readonly RuleLine[] = []): string[] =>
+  formatDelivered([
+    ...index.map((l): DeliveredRule => ({ id: l.id as string, hash: ruleLineHash(l) })),
+    ...added.map((l): DeliveredRule => ({ id: l.id as string, hash: ruleLineHash(l), added: true })),
+  ]);
+
+/**
+ * The rules the `Delivered:` lines name. A line is read whole or not at all: a line over DELIVERED_MAX_LINE characters, one that does not start `Delivered: `, or one with an entry that is not
+ * `<rule id> <16 lower-case hex digits>[ (added)]` grants nothing, so a hand-edited or damaged line can never grant a rule it does not clearly name. An id named twice keeps its first entry.
+ */
+export function parseDelivered(lines: readonly string[]): DeliveredRule[] {
+  const out: DeliveredRule[] = [];
+  const seen = new Set<string>();
+  for (const raw of lines) {
+    const line = raw.replace(/^(?:[-*]\s+)/, '').trimEnd();
+    if (line.length > DELIVERED_MAX_LINE || !line.startsWith(DELIVERED_PREFIX)) continue;
+    const read: DeliveredRule[] = [];
+    for (const part of line.slice(DELIVERED_PREFIX.length).split('; ')) {
+      const m = DELIVERED_ENTRY.exec(part);
+      if (m === null || RULE_ID.exec(m[1]) === null) {
+        read.length = 0;
+        break;
+      }
+      read.push({ id: m[1], hash: m[2], ...(m[3] === undefined ? {} : { added: true as const }) });
+    }
+    for (const r of read) {
+      if (seen.has(r.id)) continue;
+      seen.add(r.id);
+      out.push(r);
+    }
+  }
+  return out;
+}
+
 type Draft = Omit<Finding, 'level' | 'rule'>;
 
 const textOf = (snapshot: RepoSnapshot): string | undefined => (Object.hasOwn(snapshot.files, BUSINESS_RULES_FILE) ? snapshot.files[BUSINESS_RULES_FILE] : undefined);

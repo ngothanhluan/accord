@@ -3,8 +3,8 @@
 // accord writes after them), an older one keeps today's brief (D-21, D-22); `--fix <findings file>` builds the brief of a fix executor in the shared layout for any ticket (D-02, D-31).
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { briefText, checkProductText, claimPinBefore, commentProblems, commitRuleLine, commitRuleOf, CONVENTIONS_FILE, FINDING_MAX_LINE, findingsBlock, FIX_REPORT_CONTRACT, judgeProblems, normaliseText, notReadLine, planFile, PRODUCT_TEXT_FROM, REPORT_CONTRACT, stageOff, TASK_REPORT_FROM, TEST_ONLY_LINE, UI_EXECUTOR, withheldLine, workOf } from '@accord-dev/accord-core';
-import type { PlanTask, RepoSnapshot } from '@accord-dev/accord-core';
+import { briefText, BUSINESS_RULES_FILE, checkProductText, claimPinBefore, commentProblems, commitRuleLine, commitRuleOf, CONVENTIONS_FILE, FINDING_MAX_LINE, findingsBlock, FIX_REPORT_CONTRACT, GLOSSARY_FILE, judgeProblems, normaliseText, notReadLine, planFile, PRODUCT_RULES_FROM, PRODUCT_TEXT_FROM, REPORT_CONTRACT, stageOff, TASK_REPORT_FROM, TEST_ONLY_LINE, UI_EXECUTOR, withheldLine, workOf } from '@accord-dev/accord-core';
+import type { PlanTask, ProductRead, RepoSnapshot } from '@accord-dev/accord-core';
 import { withClaimPins } from '../load/claim-facts.js';
 import { UsageError } from '../load/fs.js';
 import { cliRuleset, readFindings, readProductText } from '../load/product.js';
@@ -173,9 +173,21 @@ const linesOf = (block: string): string[] => block.split('\n').filter((l) => l !
  * The task brief of a ticket claimed at or after PRODUCT_TEXT_FROM (D-21): the ruleset, the ticket, the section (the plan's preamble and the task, or the plan-off line), the conventions of
  * the working branch (D-06), then only lines accord writes: Work dir, the report file and its contract, the test command, the commit rule. The legacy layout is `legacyBrief`.
  */
-function sharedBrief(ctx: CommandContext, ticket: string, section: string, cli: readonly string[]): string {
-  return briefText({ role: 'executor', ruleset: cliRuleset(), ticket, section, conventions: readProductText(ctx.root, { from: 'working' }), cli });
+function sharedBrief(ctx: CommandContext, ticket: string, section: string, cli: readonly string[], withRules: boolean): string {
+  return briefText({ role: 'executor', ruleset: cliRuleset(), ticket, section, conventions: readProductText(ctx.root, { from: 'working' }), ...productReads(ctx, withRules), cli });
 }
+
+/**
+ * The glossary and the business rules of the working branch, read the way the conventions are, for a ticket claimed at or after PRODUCT_RULES_FROM: they follow the conventions block in the brief.
+ * A ticket claimed under an older pin gets none, so its brief is the one it always had. The claim pin is read through claimPinBefore, never from the working-tree pin.
+ */
+function productReads(ctx: CommandContext, withRules: boolean): { glossary?: ProductRead; rules?: ProductRead } {
+  if (!withRules) return {};
+  return { glossary: readProductText(ctx.root, { from: 'working' }, GLOSSARY_FILE), rules: readProductText(ctx.root, { from: 'working' }, BUSINESS_RULES_FILE) };
+}
+
+/** True when the ticket was claimed at or after PRODUCT_RULES_FROM, so its executor is given the glossary and the rule index. */
+const withRulesOf = (claimed: RepoSnapshot, id: string): boolean => !claimPinBefore(claimed, id, PRODUCT_RULES_FROM);
 
 // ST-LN-50 D-08 Ruling: with the plan stage off the whole ticket is task 1, briefed from the ticket itself; no plan.md is read, whatever it holds.
 function briefTicket(ctx: CommandContext, claimed: RepoSnapshot, id: string, n: number, file: string, lane: string | undefined): string {
@@ -186,7 +198,7 @@ function briefTicket(ctx: CommandContext, claimed: RepoSnapshot, id: string, n: 
   const line = `The plan stage is off for lane ${lane}: build the whole ticket as task 1; every scenario that is not @ui needs one test that proves it.`;
   const report = reportBlock(ctx, claimed, id, n, briefWorkRoot(ctx.root, claimed, id, n));
   const legacy = claimPinBefore(claimed, id, PRODUCT_TEXT_FROM);
-  return legacy ? legacyPlanOffBrief(ctx, id, text, line, report) : sharedBrief(ctx, text, line, [...linesOf(report), ...linesOf(ticketTestBlock(ctx)), ...commitRuleLines(ctx, id)]);
+  return legacy ? legacyPlanOffBrief(ctx, id, text, line, report) : sharedBrief(ctx, text, line, [...linesOf(report), ...linesOf(ticketTestBlock(ctx)), ...commitRuleLines(ctx, id)], withRulesOf(claimed, id));
 }
 
 /** D-22: today's plan-off brief, byte for byte for a safe conventions file: the ticket, the plan-off line, the lines accord writes, the commit rule, the raw conventions (R-1). */
@@ -263,6 +275,7 @@ function fixTestLines(ctx: CommandContext, paths: readonly string[]): string[] {
  * findings after the line check, the conventions of the working branch, then only lines accord writes. It has one layout for any claim pin (D-31): no CLI-built fix brief existed before.
  * With no task the work dir is the ticket's own checkout and the fix report is the next `fix-<k>.md`; with a task its worktree and the task's files join the test command. Nothing is
  * written before the findings are read and the task is found.
+ * One thing follows the claim pin: a ticket claimed at or after PRODUCT_RULES_FROM gets the glossary and the rule index after the conventions, as its task brief does; an older claim gets the fix brief it always had.
  */
 function briefFix(ctx: CommandContext, id: string, n: number | undefined, ticketFile: string, lane: string | undefined, findingsArg: string, cwd: string, testOnly: boolean): string {
   const claimed = withClaimPins(ctx.root, ctx.snapshot, id);
@@ -304,7 +317,7 @@ function briefFix(ctx: CommandContext, id: string, n: number | undefined, ticket
     ...(testOnly ? [TEST_ONLY_LINE] : []),
   ];
   const ticket = normaliseText(readFileSync(join(ctx.root, ticketFile), 'utf8'));
-  return briefText({ role: 'fix-executor', ruleset: cliRuleset(), ticket, section: findingsBlock(findings), conventions: readProductText(ctx.root, { from: 'working' }), cli });
+  return briefText({ role: 'fix-executor', ruleset: cliRuleset(), ticket, section: findingsBlock(findings), conventions: readProductText(ctx.root, { from: 'working' }), ...productReads(ctx, withRulesOf(claimed, id)), cli });
 }
 
 export function brief(ctx: CommandContext, id: string, task: string | undefined, options: BriefOptions, cwd: string): number {
@@ -342,6 +355,6 @@ export function brief(ctx: CommandContext, id: string, task: string | undefined,
   const report = reportBlock(ctx, claimed, id, n, workDir ?? briefWorkRoot(ctx.root, claimed, id, n), repo);
   const legacy = repo === undefined && claimPinBefore(claimed, id, PRODUCT_TEXT_FROM);
   const tests = repo === undefined ? testBlock(ctx, t) : repoTestBlock(ctx, t, repo);
-  const body = legacy ? legacyBrief(ctx, id, text, rules, section, report, t) : sharedBrief(ctx, text, rules + section, [...linesOf(report), ...linesOf(tests), ...(repo === undefined ? commitRuleLines(ctx, id) : [])]);
+  const body = legacy ? legacyBrief(ctx, id, text, rules, section, report, t) : sharedBrief(ctx, text, rules + section, [...linesOf(report), ...linesOf(tests), ...(repo === undefined ? commitRuleLines(ctx, id) : [])], withRulesOf(claimed, id));
   return emit(ctx, id, body, options.out, agentOf(ctx, ticket));
 }

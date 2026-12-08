@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
-import { ACCEPTED_RISK_FROM, AMBIGUOUS_FROM, APPROACH_CAP_FROM, COMMIT_MESSAGE_FROM, CRITIC_ONCE_FROM, DEFERRED_MARK_FROM, DESIGN_FIRST_FROM, DISCUSS_FROM, DISCUSS_RULINGS_FROM, DOES_NOT_HOLD_FROM, FINDING_KIND_FROM, FIX_RECORD_FROM, JUDGE_FROM, LAST_PASS_FROM, LENSES_FROM, LENS_MARK_FROM, NO_NICE_FROM, PLAN_CAP_FROM, PLAN_FORMAT_FROM, PLAN_GROUNDS_FROM, PLAN_LARGE_FROM, PLAN_MODEL_FROM, PLAN_WAVES_FROM, PRODUCT_TEXT_FROM, RED_FIRST_FROM, REPOS_FROM, REVIEW_BUDGET_FROM, SECURITY_OFF_FROM, SECURITY_TRIGGER_FROM, SLICES_FROM, SLOP_FROM, SMELL_LENS_FROM, TASK_REPORT_FROM, TITLE_RULE_FROM, UI_EVIDENCE_FROM, gatePlan, gateReady, loadSnapshot, nextRound, roundText } from '../src/index.js';
+import { ACCEPTED_RISK_FROM, AMBIGUOUS_FROM, APPROACH_CAP_FROM, COMMIT_MESSAGE_FROM, CRITIC_ONCE_FROM, DEFERRED_MARK_FROM, DESIGN_FIRST_FROM, DISCUSS_FROM, DISCUSS_RULINGS_FROM, DOES_NOT_HOLD_FROM, FINDING_KIND_FROM, FIX_RECORD_FROM, JUDGE_FROM, LAST_PASS_FROM, LENSES_FROM, LENS_MARK_FROM, NO_NICE_FROM, PLAN_CAP_FROM, PLAN_FORMAT_FROM, PLAN_GROUNDS_FROM, PLAN_LARGE_FROM, PLAN_MODEL_FROM, PLAN_WAVES_FROM, PRODUCT_RULES_FROM, PRODUCT_TEXT_FROM, RED_FIRST_FROM, REPOS_FROM, REVIEW_BUDGET_FROM, SECURITY_OFF_FROM, SECURITY_TRIGGER_FROM, SLICES_FROM, SLOP_FROM, SMELL_LENS_FROM, TASK_REPORT_FROM, TITLE_RULE_FROM, UI_EVIDENCE_FROM, gatePlan, gateReady, loadSnapshot, nextRound, roundText } from '../src/index.js';
 import type { ClaimPin, RecordPin, RepoSnapshot } from '../src/index.js';
 import { building, CONFIG } from '../../../test/helpers/lane.js';
 
@@ -297,6 +297,9 @@ const PHASE10_1_1_CUT: string[] = Object.values(PHASE10_1_1);
 // Phase 12 D-13: the kind of each review finding is required only of a ticket claimed at or after the release that ships it (0.30.0); every Phase 12 cut-off added later joins this record.
 const PHASE12: Record<string, string> = { FINDING_KIND_FROM };
 const PHASE12_CUT: string[] = Object.values(PHASE12);
+// Phase 14 D-22: the glossary and the rule index of a brief, the related output and the review packages, and the gate rules that read the business rules apply only to a ticket claimed at or after the release that ships them (0.32.0); every Phase 14 cut-off added later joins this record.
+const PHASE14: Record<string, string> = { PRODUCT_RULES_FROM };
+const PHASE14_CUT: string[] = Object.values(PHASE14);
 
 it('risk:regression the 0.6.0 cut-off constants are one release (ST-LN-10 rel-ac-1)', () => {
   expect(PHASE4_CUT.length, 'the list names no constant').toBeGreaterThan(0);
@@ -309,9 +312,9 @@ const SRC_ROOTS = ['packages/core/src', 'packages/cli/src'];
 const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const PIN_FILE = 'packages/core/src/round/pin.ts';
 // ST-LN-36 rel-ac-1: every release a cut-off names. Phase 7's value is read from its constant, so the release PR that moves the constant moves this too.
-const RELEASES = [...new Set(['0.6.0', '0.7.0', ...PHASE7_CUT, ...PHASE8_1_CUT, ...PHASE8_2_CUT, ...PHASE8_5_CUT, ...PHASE8_8_CUT, ...PHASE15_CUT, ...PHASE8_9_3_CUT, ...PHASE11_CUT, ...PHASE10_CUT, ...PHASE10_1_1_CUT, ...PHASE12_CUT])].filter((v) => typeof v === 'string');
+const RELEASES = [...new Set(['0.6.0', '0.7.0', ...PHASE7_CUT, ...PHASE8_1_CUT, ...PHASE8_2_CUT, ...PHASE8_5_CUT, ...PHASE8_8_CUT, ...PHASE15_CUT, ...PHASE8_9_3_CUT, ...PHASE11_CUT, ...PHASE10_CUT, ...PHASE10_1_1_CUT, ...PHASE12_CUT, ...PHASE14_CUT])].filter((v) => typeof v === 'string');
 const LITERAL = new RegExp('([\'"`])(?:' + RELEASES.map((v) => v.replaceAll('.', '\\.')).join('|') + ')\\1', 'g');
-const PHASE_NAMES = [...Object.keys(PHASE4), ...Object.keys(PHASE5), ...Object.keys(PHASE7), ...Object.keys(PHASE8_1), ...Object.keys(PHASE8_2), ...Object.keys(PHASE8_5), ...Object.keys(PHASE8_8), ...Object.keys(PHASE15), ...Object.keys(PHASE8_9_3), ...Object.keys(PHASE11), ...Object.keys(PHASE10), ...Object.keys(PHASE10_1_1), ...Object.keys(PHASE12)];
+const PHASE_NAMES = [...Object.keys(PHASE4), ...Object.keys(PHASE5), ...Object.keys(PHASE7), ...Object.keys(PHASE8_1), ...Object.keys(PHASE8_2), ...Object.keys(PHASE8_5), ...Object.keys(PHASE8_8), ...Object.keys(PHASE15), ...Object.keys(PHASE8_9_3), ...Object.keys(PHASE11), ...Object.keys(PHASE10), ...Object.keys(PHASE10_1_1), ...Object.keys(PHASE12), ...Object.keys(PHASE14)];
 const isComment = (line: string): boolean => /^(\/\/|\*|\/\*)/.test(line.trim());
 
 /** True when index `at` of `line` sits between the parentheses of a `<fn>(` call on the same line. */
@@ -526,6 +529,16 @@ it('risk:regression the Phase 12 cut-off is 0.30.0 and is read only through clai
   expect(cutOffOffences("  if (claimPinBefore(snapshot, id, '0.30.0')) return [];", 'packages/core/src/x.ts')).toHaveLength(1);
 });
 
+// Phase 14 D-22: the glossary and the rule index reach an agent only for a ticket claimed at or after 0.32.0, the next minor after 0.31.0, and the constant is read only through claimPinBefore.
+it('risk:regression the Phase 14 cut-off is 0.32.0 and is read only through claimPinBefore (D-22)', () => {
+  expect(Object.keys(PHASE14), 'the record holds the product rules constant').toEqual(['PRODUCT_RULES_FROM']);
+  expect(PRODUCT_RULES_FROM).toBe('0.32.0');
+  expect(PHASE14_CUT).toEqual(['0.32.0']);
+  expect(cutOffOffences('  const rules = !claimPinBefore(claimed, id, PRODUCT_RULES_FROM);', 'packages/cli/src/x.ts')).toEqual([]);
+  expect(cutOffOffences('  if (pinBefore(PRODUCT_RULES_FROM, pin)) return [];', 'packages/cli/src/x.ts')).toHaveLength(1);
+  expect(cutOffOffences("  if (claimPinBefore(snapshot, id, '0.32.0')) return [];", 'packages/core/src/x.ts')).toHaveLength(1);
+});
+
 // Release 0.9.1 is a patch of Phase 8.1: the CLI is no longer 0.9.0, so the Phase 8.1 cut-offs stay at 0.9.0, and the 0.9.1 fixes (the commit-message length bound, the unscanned slop hits, the audit and conventions-write hardening) have no cut-off of their own.
 it('risk:regression release 0.9.1 adds no cut-off constant: the Phase 8.1 ones stay at 0.9.0 and none names 0.9.1', () => {
   const exported = [...readFileSync(join(REPO_ROOT, PIN_FILE), 'utf8').matchAll(/^export const (\w+_FROM) = '([^']+)';/gm)].map((m) => ({ name: m[1], value: m[2] }));
@@ -536,7 +549,7 @@ it('risk:regression release 0.9.1 adds no cut-off constant: the Phase 8.1 ones s
 // Release 0.8.1 ships Phase 8: the CLI is no longer 0.8.0, so a Phase 7 cut-off is compared with '0.8.0' only, and the 0.8.1 rules (the security-file refusals, D-07 and D-10) have no cut-off of their own.
 it('risk:regression release 0.8.1 adds no cut-off constant: pin.ts holds the Phase 4, 5 and 7 ones and the older ones, none at 0.8.1 (8-ac-13)', () => {
   const exported = [...readFileSync(join(REPO_ROOT, PIN_FILE), 'utf8').matchAll(/^export const (\w+_FROM) = '([^']+)';/gm)].map((m) => ({ name: m[1], value: m[2] }));
-  const known = [...Object.keys(PHASE4), ...Object.keys(PHASE5), ...Object.keys(PHASE7), ...Object.keys(PHASE8_1), ...Object.keys(PHASE8_2), ...Object.keys(PHASE8_5), ...Object.keys(PHASE8_8), ...Object.keys(PHASE15), ...Object.keys(PHASE8_9_3), ...Object.keys(PHASE11), ...Object.keys(PHASE10), ...Object.keys(PHASE10_1_1), ...Object.keys(PHASE12), 'RECORD_V2_FROM', 'PLAN_SIZE_FROM', 'GROUNDS_V2_FROM', 'DISCUSS_FROM', 'APPROACH_CAP_FROM', 'PLAN_FORMAT_FROM', 'PLAN_CAP_FROM', 'PLAN_GROUNDS_FROM', 'RULESET_FROM'];
+  const known = [...Object.keys(PHASE4), ...Object.keys(PHASE5), ...Object.keys(PHASE7), ...Object.keys(PHASE8_1), ...Object.keys(PHASE8_2), ...Object.keys(PHASE8_5), ...Object.keys(PHASE8_8), ...Object.keys(PHASE15), ...Object.keys(PHASE8_9_3), ...Object.keys(PHASE11), ...Object.keys(PHASE10), ...Object.keys(PHASE10_1_1), ...Object.keys(PHASE12), ...Object.keys(PHASE14), 'RECORD_V2_FROM', 'PLAN_SIZE_FROM', 'GROUNDS_V2_FROM', 'DISCUSS_FROM', 'APPROACH_CAP_FROM', 'PLAN_FORMAT_FROM', 'PLAN_CAP_FROM', 'PLAN_GROUNDS_FROM', 'RULESET_FROM'];
   expect(exported.map((e) => e.name).sort(), 'a new cut-off constant needs its own release test').toEqual([...known].sort());
   expect(exported.filter((e) => e.value === '0.8.1').map((e) => e.name), 'no cut-off names 0.8.1').toEqual([]);
 });
@@ -567,7 +580,7 @@ it('risk:regression every Phase 4 cut-off is read through claimPinBefore (rel-ac
     .split(/\r?\n/)
     .filter((line) => !isComment(line))
     .flatMap((line) => [...line.matchAll(LITERAL)]);
-  expect(pinLiterals).toHaveLength(PHASE4_CUT.length + PHASE5_CUT.length + PHASE7_CUT.length + PHASE8_1_CUT.length + PHASE8_2_CUT.length + PHASE8_5_CUT.length + PHASE8_8_CUT.length + PHASE15_CUT.length + PHASE8_9_3_CUT.length + PHASE11_CUT.length + PHASE10_CUT.length + PHASE10_1_1_CUT.length + PHASE12_CUT.length);
+  expect(pinLiterals).toHaveLength(PHASE4_CUT.length + PHASE5_CUT.length + PHASE7_CUT.length + PHASE8_1_CUT.length + PHASE8_2_CUT.length + PHASE8_5_CUT.length + PHASE8_8_CUT.length + PHASE15_CUT.length + PHASE8_9_3_CUT.length + PHASE11_CUT.length + PHASE10_CUT.length + PHASE10_1_1_CUT.length + PHASE12_CUT.length + PHASE14_CUT.length);
   // Every use of the cut-offs in source sits inside a claimPinBefore( call: at least one per constant, so the scan is not empty.
   const uses = files.flatMap((f) => readFileSync(join(REPO_ROOT, f), 'utf8').split(/\r?\n/).filter((line) => !isComment(line) && line.includes('claimPinBefore(')));
   for (const name of PHASE_NAMES) expect(uses.some((line) => new RegExp(`\\b${name}\\b`).test(line)), name).toBe(true);

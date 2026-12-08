@@ -1,12 +1,12 @@
 // Phase 10 D-14, 10-ac-22, 10-ac-20, 999.60, T-10-21, T-10-23: `accord record round <id> <reply> [--plan | --approach] [--final] [--lens <name>] [--append] [--head <sha>]` writes the next critic or review round of a record from an
 // agent's reply file. The text is built in core (appendRound) and written only when it parses back with no record problem; a reply the record grammar rejects, or one that tries to forge a heading, a verdict, a Ruling or a version line,
-// is refused with its line and nothing is written. A review round's heading, `Security:` line and `Lens: <name> ran` line are this command's own facts (HEAD or `--head`, the package's triggers, the lens the reply was recorded for), never
+// is refused with its line and nothing is written. A review round's heading, `Security:` line, `Lens: <name> ran` line and `Delivered:` lines are this command's own facts (HEAD or `--head`, the package's triggers, the lens the reply was recorded for, the rules the package delivered), never
 // typed. The verb commits nothing and touches no file but the one record. Two runs on one ticket's records never lose a write: each read-modify-write holds an exclusive lock under the git directory. Exit 0 wrote; 1 refused; 2 usage.
 import { execFileSync } from 'node:child_process';
 import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { ACCEPTED_RISK_FROM, AMBIGUOUS_FROM, appendClosed, appendRound, appendVerdict, BUILT_IN_LENS_NAMES, claimPinBefore, DOES_NOT_HOLD_FROM, isRunnableLens, JUDGE_FROM, LENS_MARK_FROM, LENSES_FROM, markFinding, NO_NICE_FROM, parseLens, parseRounds, pendingAddedCode, recordProblems, SECURITY_TRIGGER_FROM, securityExemptRounds, SMELL_LENS_FROM, stageOff } from '@accord-dev/accord-core';
-import type { Ledger, MarkAnswer, MarkFault, RepoSnapshot, RoundKind, RoundRecord } from '@accord-dev/accord-core';
+import type { DeliveredRule, Ledger, MarkAnswer, MarkFault, RepoSnapshot, RoundKind, RoundRecord } from '@accord-dev/accord-core';
 import { assertNoLink } from '../guard.js';
 import { withClaimPins } from '../load/claim-facts.js';
 import { readFixReportEntries } from '../load/fix-reports.js';
@@ -14,7 +14,8 @@ import { defaultRefOf, UsageError, withReturnFacts } from '../load/fs.js';
 import { readLensFiles } from '../load/lens-files.js';
 import { roundOneBase } from '../load/package-diff.js';
 import { placeExists, withPlaceFacts } from '../load/place-facts.js';
-import { REPORT_DIR } from '../load/report.js';
+import { resolveCommit } from '../load/product.js';
+import { DELIVERED_FILE, readDeliveredFile, REPORT_DIR } from '../load/report.js';
 import { withRecordPins, withRoundFacts } from '../load/round-facts.js';
 import { securityRoundRanges, triggersOfRange } from '../load/security-facts.js';
 import type { CommandContext } from '../run.js';
@@ -118,6 +119,26 @@ function securityOf(ctx: CommandContext, claimed: RepoSnapshot, id: string, head
 }
 
 /**
+ * The rules the round's package delivered, copied from the file the package or the critic's related file wrote: only when the file was built at the commit this round is recorded at, so a package built before a later
+ * commit never vouches for the text of the round. With another commit the round gets no `Delivered:` line and the note says why; with no file nothing was delivered and nothing is said.
+ */
+function deliveredOf(ctx: CommandContext, id: string, kind: RoundKind, roundHead: string | undefined): { rules: DeliveredRule[]; note?: string } {
+  const name = DELIVERED_FILE[kind];
+  const path = `${REPORT_DIR}/${id}/${name}`;
+  const again = kind === 'review' ? `accord review-package ${id} --out <file>` : `accord related ${id} --for critic --out <file>`;
+  const read = readDeliveredFile(ctx.root, id, name);
+  // No file means no package or related file was built with its delivered record (a ticket claimed before the rules were delivered, or a session that wrote none): nothing was delivered to vouch for, and nothing is said.
+  if (read === undefined) return { rules: [] };
+  if (roundHead === undefined || read.head !== roundHead) {
+    return {
+      rules: [],
+      note: `${path} was built at ${read.head.slice(0, 12)} and this round is at ${roundHead === undefined ? 'a commit git cannot name' : roundHead.slice(0, 12)} (head mismatch); no Delivered: line was written. Run ${again} at the head you record, then record the round again`,
+    };
+  }
+  return { rules: read.rules };
+}
+
+/**
  * Phase 10 D-14: the next critic round of the ticket's plan or approach record, or the next review round of its review record, written from the agent's reply; exit 0 wrote it, 1 refused it (nothing written), 2 a usage error.
  * No kind flag means the review record.
  */
@@ -146,6 +167,8 @@ export function recordRound(ctx: CommandContext, cwd: string, id: string, replyA
   const facts = review ? withRoundFacts(ctx.root, withReturnFacts(ctx.root, claimed, id), id) : claimed;
   const head = review && !append ? headOf(ctx.root, options.head) : undefined;
   const added = review && !append && options.final !== true && pendingAddedCode(facts, id);
+  // The round's `Delivered:` lines are a host fact like its head: a new round copies them from the package's file, an added reply to a round copies nothing.
+  const delivered = append ? { rules: [] as DeliveredRule[] } : deliveredOf(ctx, id, kind, review ? head : resolveCommit(ctx.root, 'HEAD')?.toLowerCase());
 
   const abs = resolve(ctx.root, record);
   return locked(ctx, id, () => {
@@ -161,6 +184,7 @@ export function recordRound(ctx: CommandContext, cwd: string, id: string, replyA
       ...(added ? { added: true } : {}),
       ...(lens.mark === undefined ? {} : { lensMark: lens.mark }),
       ...(lens.ran === undefined ? {} : { lensRan: lens.ran }),
+      ...(delivered.rules.length === 0 ? {} : { delivered: delivered.rules }),
     };
     let security: { line?: 'none'; note?: string } = {};
     let result = appendRound(kind, before, reply, { ...base, ...(options.lens === 'security' ? { security: 'ran' as const } : {}) });
@@ -179,6 +203,7 @@ export function recordRound(ctx: CommandContext, cwd: string, id: string, replyA
       `wrote ${record}: ${result.appended ? 'added to round' : 'round'} ${result.round}, ${result.findings === 0 ? 'no findings' : plural(result.findings, 'finding')}${extra.length === 0 ? '' : ` (${extra.join(', ')})`}\n`,
     );
     if (security.note !== undefined) ctx.stdout.write(`note: ${security.note}\n`);
+    if (delivered.note !== undefined) ctx.stdout.write(`note: ${delivered.note}\n`);
     return 0;
   });
 }

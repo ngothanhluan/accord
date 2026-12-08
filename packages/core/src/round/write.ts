@@ -1,7 +1,7 @@
 // Phase 10 D-14, 10-ac-22, 10-ac-20, 999.60, T-10-21: the writer of critic and review rounds. `appendRound` turns an agent's reply into the next round of a record (or adds a second reply to the last round) and returns the new
 // text only when it parses back with no fault, so no session matches the round grammar byte for byte and the verb never writes a file it could not read back. Pure string work, no git, no disk. The reply is untrusted model
-// output: it is normalised, its control characters are dropped, and it is scanned line by line in linear time. Only a finding line, a mark line under one, `No findings` and (review rounds) a `slop:`, `Confirmed wording-only:` or
-// `Not an interface:` line reach the record, each rebuilt from its parts with the CLI's own separators, state and numbers; a line that would read as a heading, a verdict, a Ruling or a version line is refused by name.
+// output: it is normalised, its control characters are dropped, and it is scanned line by line in linear time. Only a finding line, a mark line under one, `No findings` and (review rounds) a `slop:`, `Confirmed wording-only:`,
+// `Not an interface:` or `Proposed:` line reach the record, each rebuilt from its parts with the CLI's own separators, state and numbers; a line that would read as a heading, a verdict, a Ruling or a version line is refused by name.
 // The head, the `Security:` line, the `Lens: <name> ran` line and the `Delivered:` lines of a round are the host's facts (options), never typed by a reply.
 import { normaliseText } from '../load/frontmatter.js';
 import { headingKey, scan } from '../load/sections.js';
@@ -10,6 +10,8 @@ import { parseLedger, SLOP_OK } from '../load/work.js';
 import type { Ledger, RoundRecord } from '../model/snapshot.js';
 import { formatDelivered } from '../product/rules.js';
 import type { DeliveredRule } from '../product/rules.js';
+import { PROPOSED_PREFIX, parseProposed } from '../product/proposed.js';
+import { SECRET_FIX, secretProblem } from '../product/secret.js';
 import { riskSet } from './answers.js';
 import { kindListText, KIND_SYNTAX } from './kinds.js';
 import type { RoundKind } from './next.js';
@@ -72,7 +74,7 @@ interface Scan {
   findings: ReplyFinding[];
   /** The reply line that says `No findings`. */
   none: number | undefined;
-  /** Lines copied verbatim into a review round: `slop:`, `Confirmed wording-only:` and `Not an interface:`. */
+  /** Lines copied verbatim into a review round: `slop:`, `Confirmed wording-only:`, `Not an interface:` and `Proposed:`. */
   copied: { line: number; text: string }[];
   prose: number;
   faults: AppendFault[];
@@ -156,6 +158,16 @@ function scanReply(reply: string, review: boolean): Scan {
     }
     if (review) {
       const kept = trimmed.replace(/^[-*+]\s+/, '');
+      if (PROPOSED_PREFIX.test(kept)) {
+        // a proposal is a suggestion for a product file: it is recorded only when it holds no secret and reads as the product writer's own action (a reason never repeats the line)
+        const secret = secretProblem(kept);
+        const read = secret === undefined ? parseProposed(kept) : undefined;
+        if (secret !== undefined) fault(line, `a Proposed line ${secret.reason} - fix: ${SECRET_FIX}`);
+        else if (read !== undefined && !read.ok) fault(line, `a Proposed line is refused: ${read.reason}`);
+        else out.copied.push({ line, text: kept });
+        block = undefined;
+        return;
+      }
       if (CONFIRMED.test(kept) || NOT_INTERFACE.test(kept) || SLOP_OK.test(kept)) {
         out.copied.push({ line, text: kept });
         block = undefined;

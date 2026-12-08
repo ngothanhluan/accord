@@ -266,6 +266,19 @@ export interface Verification {
   blocks: EvidenceBlock[];
   repos?: RepoRecord[]; // Phase 08.9.3 D-07: the `## Repository <name>` sections in document order, the first of a name only; absent when the file has none
   unfinished?: number; // ST-LN-72 D-11: 1-based line of the `<!-- accord: unfinished -->` marker in the raw text; absent when the file does not carry it
+  proposed?: Proposal[]; // the `Proposed:` lines of the `## Proposed` section, the verifier's suggestions for the product files; absent when there are none
+  proposedRefused?: { line: number; reason: string }[]; // the lines of that section that open as a proposal and fail its checks
+}
+
+/** The kinds of product line a proposal is for: the three product files, the team's conventions and its security triggers. */
+export type ProposalKind = 'rules' | 'glossary' | 'candidates' | 'conventions' | 'security';
+
+/** One `Proposed: <kind> <action line>` line of a record: the action as the product writer reads it, the whole line as written, and its line in the file. */
+export interface Proposal {
+  kind: ProposalKind;
+  action: string;
+  text: string;
+  line: number;
 }
 
 export interface PlanTask {
@@ -343,6 +356,9 @@ export interface Ledger {
   // sha as written), and every other non-blank line of that section, comments stripped, as `securityUnread`; each absent when there is none
   securityReview?: { line: number; head: string };
   securityUnread?: { line: number; text: string }[];
+  // the owner's answers to proposals, from the `## Product` section: `- yes: <proposed line>` and `- no: <proposed line> — <reason>` (the line is cut at the last ` — `; a proposal's own ` — ` is rejoined when it is matched); absent when there are none
+  product?: { yes: string[]; no: { line: string; reason: string }[] };
+  conventions?: string[]; // the non-blank lines of the `## Conventions` section as written, comments and fences left out; absent when there are none
 }
 
 export interface Review {
@@ -353,6 +369,8 @@ export interface Review {
   confirmed?: string[]; // paths of 'Confirmed wording-only: <path>' lines in the last '## Round'; absent when none
   notInterface?: string[]; // paths of 'Not an interface: <path> — <reason>' lines in the last '## Round'; absent when none
   slopJustified?: { kind: string; path: string; line: number; reason: string }[]; // 'slop:<kind> <path>:<line> — <reason>' lines in the last '## Round' (Phase 8.1 D-17); absent when none
+  proposed?: Proposal[]; // the 'Proposed: <kind> <action line>' lines of the last '## Round' that pass the proposal checks; absent when none
+  proposedRefused?: { line: number; reason: string }[]; // the lines of that round that open as a proposal and fail them
 }
 
 export type Severity = 'Must' | 'Should' | 'Nice';

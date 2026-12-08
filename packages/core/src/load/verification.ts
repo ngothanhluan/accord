@@ -1,8 +1,9 @@
 // D-42 verification.md: one block per `## @ac-n <name>` heading, matched by tag.
 import type { LoadFinding } from '../model/finding.js';
 import type { EvidenceBlock, RepoRecord, Section, Verification, VerificationFrontmatter } from '../model/snapshot.js';
+import { proposalsOf } from '../product/proposed.js';
 import { loadFrontmatter } from './frontmatter.js';
-import { duplicateHeadings, scan, stripHtmlComments } from './sections.js';
+import { duplicateHeadings, headingKey, scan, stripHtmlComments } from './sections.js';
 import { unfinishedLine } from './unfinished.js';
 import { REPO_NAME } from './work.js';
 
@@ -154,6 +155,10 @@ export function parseVerification(
     repos.push(readRecord(name, section, fenced));
   }
 
+  // the verifier's `## Proposed` section: each `Proposed:` line outside fences and comments is checked as it was where a reply is recorded (this file has one writer, so nothing checked it on the way in)
+  const proposedSection = sections.find((s) => headingKey(s.heading) === 'proposed');
+  const { proposed, refused } = proposalsOf(stripHtmlComments((proposedSection?.lines ?? []).filter((l) => !fenced(l.line))));
+
   const unfinished = unfinishedLine(fm.body, fm.bodyOffset); // ST-LN-72 D-11: the body as split, comments kept, so no section reader's comment stripping hides it
   const verification: Verification = {
     ticket: id,
@@ -162,6 +167,8 @@ export function parseVerification(
     blocks,
     ...(repos.length === 0 ? {} : { repos }),
     ...(unfinished === undefined ? {} : { unfinished }),
+    ...(proposed.length === 0 ? {} : { proposed }),
+    ...(refused.length === 0 ? {} : { proposedRefused: refused }),
   };
   return { verification, findings };
 }

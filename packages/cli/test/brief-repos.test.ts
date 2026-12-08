@@ -4,7 +4,8 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { run } from './helpers/repo.js';
+import { GLOSSARY_DUTY, RULES_WRITER_DUTY } from '@accord-dev/accord-core';
+import { run, writeFiles } from './helpers/repo.js';
 import { builtInTools, ONE_TOOLS_TASK, plannedTools, slice, task, TOOLS_AFFECTED, toolsWt } from './helpers/repos-build.js';
 import { besides, reposCopy, useRepoSandboxes } from './helpers/repos.js';
 
@@ -94,4 +95,40 @@ it("risk:regression accord brief --fix for a task of tools works in the tools wo
   expect(own.code, own.out + own.err).toBe(0);
   expect(own.out).toContain('Commit rule:');
   expect(own.out).not.toContain('Repository: tools');
+}, 120_000);
+
+const GLOSSARY_LINE = '- **Basket** — the items a buyer holds before checkout';
+const RULE_LINE = '- ST-0.r1 money: amounts are rounded to two decimal places';
+const PRODUCT = { 'accord/product/glossary.md': `# Glossary\n\n${GLOSSARY_LINE}\n`, 'accord/product/business-rules.md': `# Business rules\n\n${RULE_LINE}\n` };
+const COMMIT_CONFIG = 'commits:\n  message:\n    preset: conventional\n';
+const BLOCKS = ['## Glossary', GLOSSARY_DUTY, GLOSSARY_LINE, '', '## Business rules', RULES_WRITER_DUTY, RULE_LINE, '', 'Repository: tools'].join('\n');
+
+it("risk:regression the brief of a task of tools carries this repository's glossary and rule index and still no commit rule; a ticket claimed at 0.31.0 gets neither (14-05 R1 D-19 D-22)", async () => {
+  const r = reposCopy();
+  await plannedTools(r, ONE_TOOLS_TASK, [TOOLS_AFFECTED], COMMIT_CONFIG);
+  expect((await run(['worktree', 'slice', 'ST-9', '1'], r.svc)).code).toBe(0);
+  writeFiles(r.svc, PRODUCT);
+  const res = await run(['brief', 'ST-9', '1'], r.svc);
+  expect(res.code, res.out + res.err).toBe(0);
+  // the product text of this repository, then the lines accord writes, the first of which names the other repository
+  expect(res.out).toContain(BLOCKS);
+  expect(res.out).not.toContain('Commit rule:');
+  // the same for the fix brief of that task
+  const findings = join(r.parent, 'findings.md');
+  writeFileSync(findings, '1. tools:src/Tools.cs:3 - the sum is off by one.\n');
+  const fix = await run(['brief', 'ST-9', '1', '--fix', findings], r.svc);
+  expect(fix.code, fix.out + fix.err).toBe(0);
+  expect(fix.out).toContain(BLOCKS);
+  expect(fix.out).not.toContain('Commit rule:');
+
+  // claimed under 0.31.0 (the ruleset the claim commit writes into the ticket): today's brief, no glossary and no rules
+  const old = reposCopy();
+  await plannedTools(old, ONE_TOOLS_TASK, [TOOLS_AFFECTED], COMMIT_CONFIG, '0.31.0');
+  expect((await run(['worktree', 'slice', 'ST-9', '1'], old.svc)).code).toBe(0);
+  writeFiles(old.svc, PRODUCT);
+  const before = await run(['brief', 'ST-9', '1'], old.svc);
+  expect(before.code, before.out + before.err).toBe(0);
+  expect(before.out).not.toContain('## Glossary');
+  expect(before.out).not.toContain('## Business rules');
+  expect(before.out).toContain('Repository: tools');
 }, 120_000);

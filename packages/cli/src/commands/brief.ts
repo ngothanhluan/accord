@@ -275,6 +275,7 @@ function fixTestLines(ctx: CommandContext, paths: readonly string[]): string[] {
  * findings after the line check, the conventions of the working branch, then only lines accord writes. It has one layout for any claim pin (D-31): no CLI-built fix brief existed before.
  * With no task the work dir is the ticket's own checkout and the fix report is the next `fix-<k>.md`; with a task its worktree and the task's files join the test command. Nothing is
  * written before the findings are read and the task is found.
+ * One thing follows the claim pin: a ticket claimed at or after PRODUCT_RULES_FROM gets the glossary and the rule index after the conventions, as its task brief does; an older claim gets the fix brief it always had.
  */
 function briefFix(ctx: CommandContext, id: string, n: number | undefined, ticketFile: string, lane: string | undefined, findingsArg: string, cwd: string, testOnly: boolean): string {
   const claimed = withClaimPins(ctx.root, ctx.snapshot, id);
@@ -316,7 +317,7 @@ function briefFix(ctx: CommandContext, id: string, n: number | undefined, ticket
     ...(testOnly ? [TEST_ONLY_LINE] : []),
   ];
   const ticket = normaliseText(readFileSync(join(ctx.root, ticketFile), 'utf8'));
-  return briefText({ role: 'fix-executor', ruleset: cliRuleset(), ticket, section: findingsBlock(findings), conventions: readProductText(ctx.root, { from: 'working' }), cli });
+  return briefText({ role: 'fix-executor', ruleset: cliRuleset(), ticket, section: findingsBlock(findings), conventions: readProductText(ctx.root, { from: 'working' }), ...productReads(ctx, withRulesOf(claimed, id)), cli });
 }
 
 export function brief(ctx: CommandContext, id: string, task: string | undefined, options: BriefOptions, cwd: string): number {

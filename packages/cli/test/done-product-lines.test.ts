@@ -1,9 +1,12 @@
 // What `accord gate done` says of a product line that lands after the last review: on real git and through the real command. A ticket claimed from the product release may add only a line
 // the owner accepted and may not edit or remove one (gate.product-after-review); a ticket claimed before it keeps the verdicts it always had.
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { run } from './helpers/repo.js';
-import { cleanupRepos, commitFiles, defaultBranchRepo } from './helpers/default-branch.js';
-import { CONFIG, laneTicket, pinned } from '../../../test/helpers/lane.js';
+import { cleanup, commitMsg, gitRun, makeEmptyRepo, run, writeFiles } from './helpers/repo.js';
+import { cleanupRepos, commitFiles, defaultBranchRepo, repos } from './helpers/default-branch.js';
+import { CONFIG, gateReadyIn, junit, LANE_S_BODY, laneTicket, P, pinned, REPORT } from '../../../test/helpers/lane.js';
 
 const T = 120_000;
 const CONV = 'accord/product/conventions.md';
@@ -60,4 +63,65 @@ describe.each([
     expect(found.every((f) => f.rule === 'gate.product-after-review' && f.file === CONV)).toBe(true);
     expect(found.some((f) => f.reason.includes('review round') && f.reason.includes('- Keep a commit to one change.'))).toBe(true);
   }, T);
+});
+
+// A lane S ticket claimed at the product release: the converged round proposed a rule, the owner answered yes in the ledger, `accord rules write --ticket` wrote it, and gate done passes the commit after review.
+describe('a rule written after the converged round of a lane S ticket', () => {
+  const PROPOSAL = 'Proposed: rules add: money: a refund keeps the rounding of the sale';
+  const RULES_FILE = 'accord/product/business-rules.md';
+  const S_FILES = (config: string): Record<string, string> => ({
+    'accord/config.yml': config,
+    'accord/tickets/S-1.md': laneTicket('S-1', { lane: 'S', body: LANE_S_BODY + '\n## Scope\nsrc/a.ts\n', frontmatter: ['approved_hash: "fnv1a64:0123456789abcdef"'] }),
+    'src/a.ts': 'a\n',
+    [REPORT]: junit({ 'a#b': 'passed' }),
+  });
+
+  /** A branch at the converged review of S-1, claimed under the product release, with the owner's yes in the ledger and the rule not written yet. */
+  function converged(): string {
+    const repo = makeEmptyRepo();
+    repos.push(repo);
+    for (const [k, v] of [['user.email', 'an@example.com'], ['user.name', 'an'], ['commit.gpgsign', 'false']]) gitRun(repo, 'config', k, v);
+    writeFiles(repo, S_FILES(pinned('0.32.0')));
+    commitMsg(repo, 'base');
+    gitRun(repo, 'switch', '-q', '-c', 't/S-1');
+    commitMsg(repo, 'claim: S-1', undefined, true);
+    const files = S_FILES(CONFIG);
+    gateReadyIn(files, 'S-1');
+    writeFiles(repo, { 'accord/config.yml': CONFIG, [P('S-1')]: files[P('S-1')] });
+    commitMsg(repo, 'ready: S-1');
+    writeFiles(repo, { 'src/a.ts': 'b\n' });
+    commitMsg(repo, 'change');
+    const head = gitRun(repo, 'rev-parse', 'HEAD').trim();
+    writeFiles(repo, { 'accord/tickets/S-1/review.md': `Round record: 2\n\n## Round 1 head ${head}\n\nNo findings\n\n${PROPOSAL}\n\nSecurity: no pattern matched\n\nverdict: converged\n` });
+    commitMsg(repo, 'review: S-1');
+    writeFiles(repo, { 'accord/tickets/S-1/ledger.md': `## Product\n\n- yes: ${PROPOSAL}\n` });
+    commitMsg(repo, 'ledger: S-1 answers');
+    return repo;
+  }
+  const productFindings = async (repo: string): Promise<Found[]> => {
+    const r = await run(['gate', 'done', 'S-1', '--json'], repo);
+    return (JSON.parse(r.out).findings as Found[]).filter((f) => ['gate.product-after-review', 'gate.commit-after-review', 'gate.review-commit-code'].includes(f.rule));
+  };
+
+  it('risk:regression the rule the writer wrote from the yes answer passes, and the same file written by hand with another id is refused (D-08, D-07)', async () => {
+    const repo = converged();
+    // the owner's yes is not written yet: the file is the template, so the answer is missing
+    expect((await productFindings(repo)).map((f) => f.rule)).toEqual(['gate.product-after-review']);
+    const folder = mkdtempSync(join(tmpdir(), 'accord-actions-'));
+    try {
+      const actions = join(folder, 'actions.txt');
+      writeFileSync(actions, 'add: money: a refund keeps the rounding of the sale\n');
+      const wrote = await run(['rules', 'write', actions, '--ticket', 'S-1'], repo);
+      expect(wrote.code, wrote.out + wrote.err).toBe(0);
+    } finally {
+      cleanup(folder);
+    }
+    commitMsg(repo, 'product: S-1 rule');
+    expect(await productFindings(repo)).toEqual([]);
+    const text = readFileSync(join(repo, RULES_FILE), 'utf8');
+    commitFiles(repo, { [RULES_FILE]: text.replace('S-1.r1', 'S-1.r7') }, 'product: another id');
+    const hand = await productFindings(repo);
+    expect(hand.map((f) => f.rule)).toEqual(['gate.product-after-review']);
+    expect(hand[0].reason).toContain('accord rules write --ticket S-1');
+  }, 240_000);
 });

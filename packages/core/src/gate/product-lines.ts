@@ -9,8 +9,11 @@ import { CANDIDATES_FILE } from '../product/candidates.js';
 import { GLOSSARY_FILE } from '../product/glossary.js';
 import { CONVENTIONS_FILE, lineProblem, printable } from '../product/lines.js';
 import { proposalAnswers } from '../product/proposed.js';
+import type { RecordedProposal } from '../product/proposed.js';
 import { BUSINESS_RULES_FILE } from '../product/rules.js';
 import { secretProblem } from '../product/secret.js';
+import { applyProductActions, parseProductActions } from '../product/write.js';
+import type { ProductAction, ProductKind } from '../product/write.js';
 import { claimPinBefore, PRODUCT_RULES_FROM } from '../round/pin.js';
 import { SECURITY_FILE } from '../security/spec.js';
 import { isSha, shaEqual } from './done.js';
@@ -35,7 +38,9 @@ const SHOWN = 5;
 
 const ticketOf = (snapshot: RepoSnapshot, id: string) => (Object.hasOwn(snapshot.tickets, id) ? snapshot.tickets[id] : undefined);
 const ticketFile = (id: string): string => 'accord/tickets/' + id + '.md';
+/** A line as a reason prints it: control characters made spaces, long lines cut, and a line that holds a secret not repeated at all. */
 const shown = (line: string): string => {
+  if (secretProblem(line) !== undefined) return '(a line that holds a secret)';
   const one = printable(line).trim();
   return one.length > 120 ? one.slice(0, 117) + '...' : one;
 };
@@ -45,12 +50,11 @@ interface Sides {
   after: string;
 }
 
-/** The texts of one file at the two sides, line endings normalised; undefined when the file is absent at both, which is no change. */
-function sidesOf(entry: Extract<ProductSince, { before: Record<string, string> }>, file: string): Sides | undefined {
+/** The texts of one file at the two sides, line endings normalised; a file absent at both sides is the text `accord init` writes on both, so an answer of the owner that nobody wrote into it is still seen. */
+function sidesOf(entry: Extract<ProductSince, { before: Record<string, string> }>, file: string): Sides {
   const before = Object.hasOwn(entry.before, file) ? entry.before[file] : undefined;
   const after = Object.hasOwn(entry.after, file) ? entry.after[file] : undefined;
-  if (before === undefined && after === undefined) return undefined;
-  return { before: normaliseText(before ?? EMPTY[file]), after: after === undefined ? '' : normaliseText(after) };
+  return { before: normaliseText(before ?? EMPTY[file]), after: after === undefined ? (before === undefined ? normaliseText(EMPTY[file]) : '') : normaliseText(after) };
 }
 
 interface NumberedLine {
@@ -122,6 +126,101 @@ function conventionsDrafts(snapshot: RepoSnapshot, id: string, s: Sides): GateDr
   return capped(CONVENTIONS_FILE, out);
 }
 
+/** The kind of product writer that owns a file, or undefined for the files it does not write. */
+const WRITER_KIND: Readonly<Record<string, ProductKind>> = { [BUSINESS_RULES_FILE]: 'rules', [GLOSSARY_FILE]: 'glossary', [CANDIDATES_FILE]: 'candidates' };
+
+interface Answered {
+  /** The actions the writer is asked to run per kind: the yes-answered proposals in the order of the ledger's answers, then, for the rules file, a `not a rule` action for each no. */
+  actions: Record<ProductKind, ProductAction[]>;
+  /** Answers that cannot be turned into an action, each with the reason. */
+  problems: string[];
+}
+
+/** The one action a proposal's action line holds, or why not. */
+function actionOf(kind: ProductKind, proposal: RecordedProposal): ProductAction | string {
+  const parsed = parseProductActions(kind, proposal.action);
+  return parsed.ok && parsed.actions.length === 1 ? parsed.actions[0] : `"${shown(proposal.text)}" is no action of the ${kind} writer`;
+}
+
+/** What the owner's answers ask the writers to do, read the way the writers read an input file. */
+function answeredActions(snapshot: RepoSnapshot, id: string): Answered {
+  const answers = proposalAnswers(snapshot, id);
+  const actions: Answered['actions'] = { rules: [], glossary: [], candidates: [] };
+  const problems: string[] = [];
+  const yes = new Set<string>();
+  // the ledger's order is the writer's order, so the rule ids come out the same however the answers were typed
+  for (const text of workOf(snapshot, id)?.ledger?.product?.yes ?? []) {
+    const proposal = answers.yes.find((p) => p.text === text.trim());
+    if (proposal === undefined || yes.has(proposal.text) || !(proposal.kind in actions)) continue;
+    yes.add(proposal.text);
+    const kind = proposal.kind as ProductKind;
+    const action = actionOf(kind, proposal);
+    if (typeof action === 'string') problems.push(action);
+    else actions[kind].push(action);
+  }
+  // a no to a rule or a glossary term is kept where the next proposer reads it: as a Rejected line of the rules file, with the owner's reason
+  for (const no of answers.no) {
+    if (no.kind !== 'rules' && no.kind !== 'glossary') continue;
+    const action = actionOf(no.kind, no);
+    if (typeof action === 'string') problems.push(action);
+    else if (action.type === 'add' || action.type === 'change') {
+      if (no.reason === '') problems.push(`the no to "${shown(no.text)}" gives no reason; write it as "no: <line> - <reason>" so the Rejected line can be written`);
+      else actions.rules.push({ type: 'not-a-rule', line: action.line, text: action.body, reason: no.reason });
+    }
+  }
+  return { actions, problems };
+}
+
+/** Where two texts first differ, by line: 1-based, with each side's line (undefined past the end of that side). */
+function firstDifference(expected: string, found: string): { line: number; expected?: string; found?: string } | undefined {
+  const e = expected.split('\n');
+  const f = found.split('\n');
+  for (let i = 0; i < Math.max(e.length, f.length); i++) if (e[i] !== f[i]) return { line: i + 1, expected: e[i], found: f[i] };
+  return undefined;
+}
+
+/** Rules, glossary and candidates after the review: the file at HEAD is the file at the recorded commit with the owner's answers written by the writer, and nothing else. */
+function answeredDrafts(snapshot: RepoSnapshot, id: string, file: string, s: Sides): GateDraft[] {
+  const kind = WRITER_KIND[file];
+  const out: GateDraft[] = [];
+  for (const l of lineChanges(s).added) {
+    const fault = lineFault(file, l.text);
+    if (fault !== undefined) out.push({ file, line: l.line, reason: `line ${l.line} of ${file} added after the review is refused: ${fault}` });
+  }
+  const { actions, problems } = answeredActions(snapshot, id);
+  const ledger = workOf(snapshot, id)?.ledger?.file ?? ticketFile(id);
+  for (const reason of problems) out.push({ file: ledger, reason: `an answer of the ledger cannot be written: ${reason}` });
+  let expected = s.before;
+  if (actions[kind].length > 0) {
+    const applied = applyProductActions(kind, s.before, actions[kind], { ticket: id });
+    if (!applied.ok) {
+      out.push({ file, reason: `the owner's answers cannot be written into ${file}: ${applied.reason}` });
+      return capped(file, out);
+    }
+    expected = normaliseText(applied.text);
+  }
+  const diff = firstDifference(expected, s.after);
+  if (diff === undefined) return capped(file, out);
+  const before = new Set(s.before.split('\n').map((l) => l.trimEnd()));
+  const hasExpected = diff.expected !== undefined && s.after.split('\n').some((l) => l.trimEnd() === diff.expected?.trimEnd());
+  const hasFound = diff.found !== undefined && expected.split('\n').some((l) => l.trimEnd() === diff.found?.trimEnd());
+  const wasThere = diff.expected !== undefined && before.has(diff.expected.trimEnd());
+  const why =
+    diff.expected !== undefined && !hasExpected
+      ? wasThere
+        ? `the line "${shown(diff.expected)}" was edited or removed after the review; an edit needs a review round`
+        : `the owner's answers make the line "${shown(diff.expected)}" and it is not written${diff.expected.startsWith('- Rejected: not a rule') ? ' (a no is written with a "not a rule:" action)' : ''}`
+      : diff.found !== undefined && !hasFound
+        ? `the line "${shown(diff.found)}" is not one the owner accepted`
+        : 'the lines are not in the order the writer writes them';
+  out.push({
+    file,
+    line: diff.line,
+    reason: `line ${diff.line} of ${file} differs from what the owner's answers make: ${why}; write the answers with accord ${kind} write --ticket ${id}, any other change needs a review round`,
+  });
+  return capped(file, out);
+}
+
 /** A file no accepted line may reach yet: any difference between the two sides is a change after the review. */
 function unchangedDrafts(file: string, s: Sides): GateDraft[] {
   if (s.before === s.after) return [];
@@ -131,15 +230,21 @@ function unchangedDrafts(file: string, s: Sides): GateDraft[] {
   return [{ file, ...(first === undefined ? {} : { line: first.line }), reason: `${file} changed after the review${where}; a change after the review needs a review round` }];
 }
 
+/** An answer of the ledger that names no proposal of the review or the verification: it would never be written, so the owner is told. */
+function unmatchedDrafts(snapshot: RepoSnapshot, id: string): GateDraft[] {
+  const file = workOf(snapshot, id)?.ledger?.file ?? ticketFile(id);
+  return proposalAnswers(snapshot, id).unmatched.map((text) => ({ file, reason: `the ledger answers "${shown(text)}", which no Proposed: line of the review or the verification holds; copy the proposed line whole after yes: or no:` }));
+}
+
 /** The drafts of one commit the ticks or review were made against. */
 function judge(snapshot: RepoSnapshot, id: string, entry: Extract<ProductSince, { before: Record<string, string> }>, pinned: boolean): GateDraft[] {
   const out: GateDraft[] = [];
   for (const file of FILES) {
     const sides = sidesOf(entry, file);
-    if (sides === undefined) continue;
     if (file === CONVENTIONS_FILE) {
       if (pinned && sides.before !== sides.after) out.push(...conventionsDrafts(snapshot, id, sides));
-    } else out.push(...unchangedDrafts(file, sides));
+    } else if (pinned && WRITER_KIND[file] !== undefined) out.push(...answeredDrafts(snapshot, id, file, sides));
+    else out.push(...unchangedDrafts(file, sides));
   }
   return out;
 }
@@ -187,19 +292,23 @@ export const productAfterReview: GateRule['check'] = (snapshot, id) => {
   const facts = snapshot.productSince;
   const factOf = (key: string): ProductSince | undefined => (facts !== undefined && Object.hasOwn(facts, key) ? facts[key] : undefined);
   const laneS = ticket.frontmatter?.lane === 'S';
-  // the commits to judge: a lane M ticket's recorded commits that are not HEAD, a lane S ticket's one entry (the host keys it by the commit of the last review round)
-  const keys = laneS ? Object.keys(facts ?? {}) : recordedOf(snapshot, id).filter((c) => !shaEqual(c, host));
-  const out: GateDraft[] = [];
+  // the commits to judge: a lane M ticket's recorded commits, a lane S ticket's one entry (the host keys it by the commit of the last review round)
+  const keys = laneS ? Object.keys(facts ?? {}) : recordedOf(snapshot, id);
+  const out: GateDraft[] = pinned ? unmatchedDrafts(snapshot, id) : [];
   if (laneS && keys.length === 0) out.push(...byPaths(snapshot, id, undefined, pinned, 'the host loaded no product files for the commit of the last review round'));
   for (const key of keys) {
     const entry = factOf(key);
-    if (entry === undefined) out.push(...byPaths(snapshot, id, key, pinned, 'the host loaded no product files for this commit'));
+    if (entry === undefined) {
+      // a recorded commit that is HEAD has nothing after it, and the host need not read it
+      if (!laneS && shaEqual(key, host)) continue;
+      out.push(...byPaths(snapshot, id, key, pinned, 'the host loaded no product files for this commit'));
+    }
     else if ('error' in entry) out.push({ file: ticketFile(id), reason: `the host could not read the product files at commit ${key.slice(0, 7)} (${shown(entry.error)}), so a product line written after the review cannot be checked` });
     else out.push(...judge(snapshot, id, entry, pinned));
   }
   const seen = new Set<string>();
   return out.filter((d) => {
-    const k = `${d.file} ${d.line ?? ''} ${d.reason}`;
+    const k = JSON.stringify([d.file, d.line ?? '', d.reason]);
     return seen.has(k) ? false : (seen.add(k), true);
   });
 };

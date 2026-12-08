@@ -5,8 +5,8 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CONVENTIONS_FILE, rulesetText } from '@accord-dev/accord-core';
-import type { ProductChange, ProductRead } from '@accord-dev/accord-core';
+import { CONVENTIONS_FILE, GLOSSARY_FILE, PRODUCT_CAP_FILES, productBytes, rulesetText } from '@accord-dev/accord-core';
+import type { ProductChange, ProductRead, RepoSnapshot } from '@accord-dev/accord-core';
 import pkg from '../../package.json' with { type: 'json' };
 import { UsageError } from './fs.js';
 import { shown } from './script-trust.js';
@@ -36,6 +36,28 @@ const ENTRY = /^(\d{6}) (\w+) ([0-9a-f]{40,64})\t/;
 /** Only a regular file of git's tree (a link is 120000, a submodule 160000, a folder 040000) is read. */
 const REGULAR_MODES = ['100644', '100755'];
 
+/** What one tree entry of a revision holds: its text, nothing at that path, a link or another kind of entry, or a git failure. */
+type TreeRead = { kind: 'text'; text: string } | { kind: 'absent' } | { kind: 'not-regular' } | { kind: 'failed' };
+
+/** `file` as the tree of `ref` holds it, read only when git lists it as a regular file, by the object id that listing gave. */
+function readAtRef(root: string, ref: string, file: string): TreeRead {
+  let listing: string;
+  try {
+    listing = git(root, ['--literal-pathspecs', 'ls-tree', '-z', ref, '--', file]);
+  } catch {
+    return { kind: 'failed' };
+  }
+  const entry = listing.split('\0').find((e) => e !== '');
+  if (entry === undefined) return { kind: 'absent' };
+  const m = ENTRY.exec(entry);
+  if (m === null || m[2] !== 'blob' || !REGULAR_MODES.includes(m[1])) return { kind: 'not-regular' };
+  try {
+    return { kind: 'text', text: git(root, ['cat-file', 'blob', m[3]]) };
+  } catch {
+    return { kind: 'failed' };
+  }
+}
+
 /**
  * D-01, D-07: `file` read from the working tree (`{ from: 'working' }`) or from the default ref's tree (`{ from: 'default', ref }`). With no default ref (`ref` undefined, a ref that starts with `-`,
  * or any git failure) the default read returns the working copy with note `no-default-ref` and never throws. The working copy of a branch is its own: it is not the default branch's.
@@ -44,21 +66,34 @@ export function readProductText(root: string, copy: { from: 'working' } | { from
   if (copy.from === 'working') return workingCopy(root, file);
   const fallback = (): ProductRead => ({ ...workingCopy(root, file), note: 'no-default-ref' });
   if (copy.ref === undefined || copy.ref.startsWith('-')) return fallback();
-  let listing: string;
+  const read = readAtRef(root, copy.ref, file);
+  if (read.kind === 'failed') return fallback();
+  if (read.kind === 'text') return { kind: 'text', copy: 'default', text: read.text };
+  return { kind: read.kind, copy: 'default' };
+}
+
+/** The commit `rev` names, as a full object id, or undefined when it names none. The value is passed after `--end-of-options`, so it is never read as a git option. */
+export function resolveCommit(root: string, rev: string): string | undefined {
   try {
-    listing = git(root, ['--literal-pathspecs', 'ls-tree', '-z', copy.ref, '--', file]);
+    return git(root, ['rev-parse', '--verify', '--end-of-options', `${rev}^{commit}`]).trim() || undefined;
   } catch {
-    return fallback();
+    return undefined;
   }
-  const entry = listing.split('\0').find((e) => e !== '');
-  if (entry === undefined) return { kind: 'absent', copy: 'default' };
-  const m = ENTRY.exec(entry);
-  if (m === null || m[2] !== 'blob' || !REGULAR_MODES.includes(m[1])) return { kind: 'not-regular', copy: 'default' };
-  try {
-    return { kind: 'text', copy: 'default', text: git(root, ['cat-file', 'blob', m[3]]) };
-  } catch {
-    return fallback();
+}
+
+/**
+ * The deliverable bytes of conventions.md, glossary.md and business-rules.md, and the glossary's text when it has one, as the tree of `commit` holds them: each is read only when git lists it as a regular file, so a link is never
+ * followed and counts as unreadable; a file that is absent counts for nothing. `{ error }` carries a fixed reason when git could not say or an entry is not a regular file.
+ */
+export function productBaseBytes(root: string, commit: string): NonNullable<RepoSnapshot['productBase']> {
+  const files: Record<string, string> = {};
+  for (const file of PRODUCT_CAP_FILES) {
+    const read = readAtRef(root, commit, file);
+    if (read.kind === 'failed') return { error: `git could not read ${file} at the base` };
+    if (read.kind === 'not-regular') return { error: `${file} is a link or not a regular file at the base` };
+    if (read.kind === 'text') files[file] = read.text;
   }
+  return { bytes: productBytes(files), ...(Object.hasOwn(files, GLOSSARY_FILE) ? { glossary: files[GLOSSARY_FILE] } : {}) };
 }
 
 /** D-21: the ruleset with the invocation the SubagentStart hook prints, `npx --yes <package>@<version>` of the running CLI, so a brief and the hook carry one text. */

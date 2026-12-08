@@ -120,3 +120,51 @@ describe('the conventions accord fixes', () => {
     expect(queue).toContain('`chore`');
   });
 });
+
+// Phase 14 D-13 to D-18: the design record says how product rules are stored, and no longer says what it said before ids, the writer and the cap existed.
+describe('the product storage record', () => {
+  const storage = (): string => flat(paragraph('Product storage'));
+
+  it('risk:regression the storage paragraph names both id forms, the lock on duplicates, the tombstone, the writer, the cap, the candidates file and the domain files (D-13 D-16 D-17)', () => {
+    const text = storage();
+    expect(text, 'docs/design.md has no **Product storage.** paragraph').not.toBe('');
+    for (const part of [
+      '`<ticket id>.r<n>`',
+      '`<date>-<initials>.r<n>`',
+      'one id space',
+      '`lint.product-rule-duplicate`',
+      'LOCKED',
+      'no union merge',
+      'edit/edit',
+      '`## Retired`',
+      '`- <id> retired by <origin>: <reason>`',
+      '`accord rules write <file>`',
+      '`--ticket`',
+      '`accord glossary write`',
+      ' — Code: <identifier>',
+      ' — Not: <synonym>',
+      '`accord/product/candidates.md`',
+      'no agent receives',
+      '`accord/product/rules/<domain>.md`',
+      '`product.max_bytes`',
+      'enforced by: <target>',
+      '`lint:<rule id>`',
+      '`path:<path>`',
+      '`test:<path>`',
+    ]) expect(text, part).toContain(part);
+  });
+
+  it('risk:regression the storage paragraph says an id-less line with no domain gets the id and the domain general, and that a domained line gets only its id (owner 2026-12-08)', () => {
+    const text = storage();
+    for (const part of ['the domain `general`', '`- <id> general: <the line as written>`', 'gets only its id', 'over 300 characters with the id and domain added']) expect(text, part).toContain(part);
+    expect(text).not.toContain('no id alone would make a rule line');
+  });
+
+  it('risk:regression the stale lines of the design record are gone: epics are not folded into the rules file, the size cap exists, dropped is a status (D-13)', () => {
+    expect(design).not.toMatch(/folded into .product\/business-rules\.md/);
+    expect(design).not.toContain('There is no size cap yet');
+    expect(design).toContain('`draft | open | archived | dropped`');
+    expect(flat(paragraph('Product text'))).toContain('`product.max_bytes`');
+    expect(flat(paragraph('Product text'))).toContain('`lint.product-cap`');
+  });
+});

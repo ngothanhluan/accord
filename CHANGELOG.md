@@ -2,6 +2,30 @@
 
 Each section lists what changes for tickets in flight and for repositories pinned to an older accord. A release pull request copies the `## Unreleased` section into its `release:` commit body and renames the section to the release version. From 0.30.0 each entry has three parts, New, Changes to watch and Fixes, and `accord upgrade` shows the Changes to watch first; earlier entries are prose.
 
+## Unreleased
+
+### New
+
+A team's business rules, glossary and observed behaviour now have a storage shape and one writer, so a rule can be cited by id, retired without being lost, and corrected on its own pull request.
+
+- A rule line of `accord/product/business-rules.md` reads `- <id> <domain>: <rule text>`, with ` — enforced by: <target>` after it when a check enforces it. The id is `<ticket id>.r<n>` for a rule a ticket decides and `<date>-<initials>.r<n>` (the date as `YYYYMMDD`) for one no ticket decides; both are one id space and an id never changes when the rule is reworded. A rule that stops holding moves under `## Retired` as a tombstone and is never deleted. The `enforced by:` target of a convention or a rule may now be typed, `lint:<rule id>`, `path:<path>` or `test:<path>`, and a target with no prefix reads as it did.
+- `accord rules write <file> [--ticket <id>]`, `accord glossary write <file>` and `accord candidates write <file>` apply a list of actions (`add`, `change`, `retire`, `reject`, `not a rule` and, for rules, `promote`). Without `--ticket` the lines go on a new branch `rules/<YYYYMMDD>-<INITIALS>`, `glossary/...` or `candidates/...` cut from origin's default branch, with ids of the second form, for a pull request the owner merges, and the checkout is untouched. With `--ticket` they go into the checkout's own file with ids of that ticket and nothing is committed. One refused action refuses the whole run, and nothing is pushed. The commit subject is `product: <branch>`, which `commits.subjects.product` changes.
+- A glossary entry may end with ` — Code: <identifier>, ...` and ` — Not: <synonym>, ...`. `lint.glossary-duplicate` refuses one term twice, whatever its case, and `lint.glossary-entry` reports a line that is no entry without quoting it.
+- `product.max_bytes` (1024 to 1048576, default 24576) caps the product text agents receive: the lines of `conventions.md`, `glossary.md` and `business-rules.md` above `## Retired`. `lint.product-cap` fails only a change that grows a total already over the cap, and `accord lint --base <rev>` names the base it compares with.
+- A new `accord/product/candidates.md` template holds behaviour observed in the code, with its evidence; no agent receives the file. `accord init` does not create it; `accord candidates write` starts it on first use.
+
+### Changes to watch
+
+- `accord upgrade` gives each rule line of the default branch's `business-rules.md` that carries no id an id of the form `<date>-<initials>.r<n>` in the upgrade commit, with the initials of the people entry for the git email, and prints one `rule id: <file>:<line>: <id>` line for each. A line with no lower-case domain before its colon (for example `- Late fee is 5%`) also gets the domain `general` after its id, becoming `- <id> general: Late fee is 5%`, and its printed line ends `- domain general`; the text after the colon and a closing `— enforced by:` suffix stay as written. It refuses before writing, naming the fix, when the runner has no people entry and a line needs one. A line that even then is no rule line accord delivers (it does not open with `- `, holds a hidden character, or would pass 300 characters with the id and domain added) is printed as `rule line: <file>:<line>:` and left as written, so the upgrade pull request fails lint on it until someone fixes it. It also prints `unsafe line:` for lines of `glossary.md` and `business-rules.md` that accord withholds, and one `glossary line:` for each glossary line that is no heading, comment or entry. None of these lines is quoted.
+- `lint.product-rule-id` (a rule line with no id) and `lint.product-rule-duplicate` (an id held twice) are LOCKED errors that no strictness key lowers; `lint.product-rule-origin` (an id naming a ticket that does not exist) is an error a team may lower. A repository whose `business-rules.md` holds id-less rule lines fails `accord lint` until `accord upgrade` or a hand edit gives them ids; the two old sample lines are ignored.
+- `lint.glossary-entry` is a warning for a glossary line that is already on the default branch and an error for a line a pull request adds, so an existing glossary is never turned red by the upgrade itself. `lint.product-cap` is a warning when the change adds nothing to a total over the cap, and when no base can be read.
+- The workflow a repository gets from `accord init` runs `accord lint --base` with the pull request's base sha, and `accord upgrade` refreshes the lint step of an existing workflow to the same line in the upgrade pull request.
+- The `business-rules.md` and `glossary.md` templates keep their example inside the HTML comment and no longer ship a sample line, and the three ticket templates say a rule a ticket decides is proposed at verify and written with `accord rules write`.
+
+### Fixes
+
+- None.
+
 ## 0.31.0 — 2026-12-07
 
 ### New

@@ -17,6 +17,7 @@ import type { BriefOptions } from './commands/brief.js';
 import { audit } from './commands/audit.js';
 import { commitCheck, commitMessage } from './commands/commit.js';
 import { conventionsWrite } from './commands/conventions.js';
+import { candidatesWrite, glossaryWrite, rulesWrite } from './commands/product-write.js';
 import { pr, prReady } from './commands/pr.js';
 import { prWait } from './commands/pr-wait.js';
 import { sliceOpen } from './commands/slice-tree.js';
@@ -193,7 +194,8 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     .command('lint')
     .description('report every finding in the accord folder')
     .option('--json', 'print the LintResult object instead of text')
-    .action((options: { json?: boolean }) => {
+    .option('--base <rev>', "the revision the change merges into, for the size cap of the product text (default: the default branch's tip)")
+    .action((options: { json?: boolean; base?: string }) => {
       setCode(lint(preflight(opts), options));
     });
 
@@ -454,7 +456,7 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
   // ST-LN-50 D-06: the subject of a commit accord writes, rendered from the team's template, so skills never carry a literal one.
   program
     .command('subject <name> <id> [tail...]')
-    .description('print the commit subject for a kind (claim, plan_ready, plan_round, approach_round, intent, ticket_understood, ticket_question, scout, drop, rebind, ruleset_backfill, queue, people, conventions) and a ticket id, from commits.subjects; for people the second argument is the email of the people entry, for conventions the UTC date of the conventions branch; a tail, such as a round count, follows after one space')
+    .description('print the commit subject for a kind (claim, plan_ready, plan_round, approach_round, intent, ticket_understood, ticket_question, scout, drop, rebind, ruleset_backfill, queue, people, conventions, product) and a ticket id, from commits.subjects; for people the second argument is the email of the people entry, for conventions the UTC date of the conventions branch, for product the whole branch name of a product write; a tail, such as a round count, follows after one space')
     .action((name: string, id: string, tail: string[]) => {
       setCode(subject(preflight(opts), name, id, tail));
     });
@@ -620,6 +622,34 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     .description('read the accepted lines from <file> (each "- <convention> — enforced by: <rule id or prose>", no comment marker, and passing the same line check accord uses when it delivers conventions.md: no hidden character, at most 300 characters, no line accord itself writes; a line already in the file is skipped and named), append them to accord/product/conventions.md as origin\'s default branch has it, in a temporary worktree, commit them with the conventions subject, push branch conventions/<date> and print branch:, base: and title:; refused (exit 2) when a line cannot be read or origin already has that branch; the checkout is not touched and nothing is merged')
     .action((file: string) => {
       setCode(conventionsWrite(preflight(opts), file, opts.cwd));
+    });
+
+  // The one writer of the business rules file: a separate pull request by default, the checkout's own file with --ticket.
+  const rules = program.command('rules').description("the team's business rules file, accord/product/business-rules.md");
+  rules
+    .command('write <file>')
+    .description('read the actions from <file>, one per line (add: <domain>: <rule text>[ — enforced by: <target>], change <rule id>: <line>, retire <rule id>: <reason>, reject <rule id>: <option> — <reason>, not a rule: <text> — <reason>, promote <candidates line>: <rule line>), check each written line as accord checks the lines it delivers, and apply them to accord/product/business-rules.md as the default branch of origin has it, in a temporary worktree; each new rule takes the id <YYYYMMDD>-<INITIALS>.r<n> (the initials of your people entry), the commit takes the product subject, the branch rules/<YYYYMMDD>-<INITIALS> is pushed, and wrote:, branch:, base: and title: are printed; refused (exit 2) when an action cannot be applied, the id is unknown or already retired, you have no people entry or origin already has that branch; the checkout is not touched and nothing is merged')
+    .option('--ticket <id>', "write into this checkout's own accord/product/business-rules.md instead, with ids <id>.r<n> allocated above the highest of that ticket here and on the default branch; nothing is committed")
+    .action((file: string, o: { ticket?: string }) => {
+      setCode(rulesWrite(preflight(opts), file, opts.cwd, o));
+    });
+
+  // The glossary and the candidates file share the rules writer's two modes: a separate pull request by default, the checkout's own file with --ticket.
+  const glossary = program.command('glossary').description("the team's glossary, accord/product/glossary.md");
+  glossary
+    .command('write <file>')
+    .description('read the actions from <file>, one per line (add: **<term>** — <meaning>[ — Code: <identifier>, ...][ — Not: <synonym>, ...], change <term>: <entry>, retire <term>: <reason>), check each written line as accord checks the lines it delivers (a term already present, in any case, is refused), and apply them to accord/product/glossary.md as the default branch of origin has it, in a temporary worktree; the commit takes the product subject, the branch glossary/<YYYYMMDD>-<INITIALS> is pushed, and wrote:, branch:, base: and title: are printed; refused (exit 2) when an action cannot be applied, you have no people entry or origin already has that branch; the checkout is not touched and nothing is merged')
+    .option('--ticket <id>', "write into this checkout's own accord/product/glossary.md instead; nothing is committed")
+    .action((file: string, o: { ticket?: string }) => {
+      setCode(glossaryWrite(preflight(opts), file, opts.cwd, o));
+    });
+  const candidates = program.command('candidates').description("the behaviour the code shows and nobody has decided, accord/product/candidates.md");
+  candidates
+    .command('write <file>')
+    .description('read the actions from <file>, one per line (add: <observed behaviour> — evidence: <path>[#<symbol>] — seen: <YYYY-MM-DD>[ — test: <path>][ — source: <ticket> <D-nn>]; a line with no evidence or seen date is refused), and apply them to accord/product/candidates.md as the default branch of origin has it, in a temporary worktree; the commit takes the product subject, the branch candidates/<YYYYMMDD>-<INITIALS> is pushed, and wrote:, branch:, base: and title: are printed; refused (exit 2) when an action cannot be applied, you have no people entry or origin already has that branch; the checkout is not touched and nothing is merged')
+    .option('--ticket <id>', "write into this checkout's own accord/product/candidates.md instead; nothing is committed")
+    .action((file: string, o: { ticket?: string }) => {
+      setCode(candidatesWrite(preflight(opts), file, opts.cwd, o));
     });
 
   const worktree = program.command('worktree').description('work each ticket in its own git worktree');

@@ -49,7 +49,7 @@ describe('config areas hold every top-level key once', () => {
   it('risk:regression the areas are data the skills never restate (D-13)', () => {
     const ids = areasFile.areas.map((a) => a.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ids).toEqual(['team', 'git', 'tests', 'review', 'integrations', 'hygiene', 'templates', 'managed']);
+    expect(ids).toEqual(['team', 'git', 'tests', 'review', 'integrations', 'product', 'hygiene', 'templates', 'managed']);
     for (const a of areasFile.areas as Area[]) {
       if (a.id === 'managed') expect(a.walk, 'managed is shown, never walked').toBe(false);
       else expect(a.walk === undefined || a.walk === true, a.id).toBe(true);

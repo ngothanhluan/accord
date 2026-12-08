@@ -8,13 +8,19 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
   agentTargets,
+  assignRuleIds,
+  BUSINESS_RULES_FILE,
   changelogEntries,
   conventionsProblems,
   CONVENTIONS_FILE,
+  GLOSSARY_FILE,
+  glossaryNonEntryLines,
+  idlessRuleLines,
   isIntactRender,
   lintSnapshot,
   loadConfig,
   loadSnapshot,
+  nextRuleNumber,
   pluginTargets,
   refreshLintStep,
   repinConfig,
@@ -31,6 +37,8 @@ import { gitDefaultRef, gitFilesAt, loadRefInput, UsageError } from '../load/fs.
 import { readProductText } from '../load/product.js';
 import { shown } from '../load/script-trust.js';
 import { newer } from './notice.js';
+import { initialsOfWriter } from './product-write.js';
+import { utcDate } from './queue.js';
 import { git, gitNoPrompt, gitOk } from './worktree.js';
 import { hooksPlanFor, SETTINGS } from './skills.js';
 import type { InitContext } from './init.js';
@@ -53,15 +61,18 @@ function gitIn(root: string, args: string[], extra: { env?: NodeJS.ProcessEnv; i
 // the field into the branch's own copy (backfillRuleset in worktree.ts), before a rebase or a team script can rewrite the claim commit.
 
 /**
- * Phase 8.5 D-11: one `unsafe line:` per refused line of the default branch's conventions.md in line order, or the one `unsafe file:` line when the entry is a link or not a regular
- * file (no line was read, so none is named). Core's fixed reasons and fixes name the file, the line and a code point, never the line, so nothing of the file is echoed.
+ * One `unsafe line:` per refused line of `file` as the default branch holds it (conventions.md, glossary.md or business-rules.md) in line order, or the one `unsafe file:` line when the
+ * entry is a link or not a regular file (no line was read, so none is named). Core's fixed reasons and fixes name the file, the line and a code point, never the line, so nothing of the file is echoed.
  */
-function unsafeLines(read: ProductRead): string[] {
+function unsafeLines(read: ProductRead, file: string): string[] {
   if (read.copy !== 'default') return []; // a git failure fell back to the working copy, which is not the default branch's file
-  if (read.kind === 'not-regular') return [shown(`unsafe file: ${CONVENTIONS_FILE}: is a link or not a regular file - fix: replace it with a regular file`)];
+  if (read.kind === 'not-regular') return [shown(`unsafe file: ${file}: is a link or not a regular file - fix: replace it with a regular file`)];
   if (read.kind !== 'text') return [];
-  return conventionsProblems(read.text).map((p) => shown(`unsafe line: ${CONVENTIONS_FILE}:${p.line}: ${p.reason} - fix: ${p.fix}`));
+  return conventionsProblems(read.text).map((p) => shown(`unsafe line: ${file}:${p.line}: ${p.reason} - fix: ${p.fix}`));
 }
+
+/** The text of `file` on the default branch when it is a regular file there; undefined when it is absent, not a regular file, or git fell back to the working copy. */
+const defaultText = (read: ProductRead): string | undefined => (read.copy === 'default' && read.kind === 'text' ? read.text : undefined);
 
 /** The web address of the repository from the package's `git+https://...git` form, the base of the links in the pull request body. */
 const repositoryUrl = (url: string): string => url.replace(/^git\+/, '').replace(/\.git$/, '');
@@ -123,7 +134,41 @@ export function upgrade(ctx: InitContext): number {
     );
   }
   // The lint guard above is not widened: loadRefInput still reads config and tickets only, so a conventions line never refuses the upgrade (P5); it is listed after `title:` instead.
-  const unsafe = unsafeLines(readProductText(root, { from: 'default', ref }));
+  const conventionsRead = readProductText(root, { from: 'default', ref });
+  const glossaryRead = readProductText(root, { from: 'default', ref }, GLOSSARY_FILE);
+  const rulesRead = readProductText(root, { from: 'default', ref }, BUSINESS_RULES_FILE);
+  const unsafe = [...unsafeLines(conventionsRead, CONVENTIONS_FILE), ...unsafeLines(glossaryRead, GLOSSARY_FILE), ...unsafeLines(rulesRead, BUSINESS_RULES_FILE)];
+  // A rule line with no id binds no agent and no gate, so the upgrade gives each one the id it can (the ticketless form, the runner's initials) and says which. A line with no lower-case domain
+  // gets the domain `general` after its id, and the note says so; the text after it stays as written. A line that even then would not be a rule line the delivery check accepts (another bullet, a
+  // hidden character, a length over the cap with the id and domain added) is named and left as written: guessing more words for it would change more than the id and the domain.
+  const rulesText = defaultText(rulesRead);
+  const idless = rulesText === undefined ? undefined : idlessRuleLines(rulesText);
+  const ruleLines: string[] = [];
+  const leftAsWritten: number[] = [...(idless?.unassignable ?? [])];
+  if (rulesText !== undefined && idless !== undefined && idless.assignable.length + idless.general.length > 0) {
+    const { email, initials } = initialsOfWriter(root, config.people);
+    if (initials === undefined) {
+      throw new UsageError(
+        email === ''
+          ? `git user.email is not set, so ${BUSINESS_RULES_FILE} has no initials to give its id-less rule lines ids with - fix: set it with git config user.email <you@example.com>, register it under people in ${CONFIG} on ${short}, then run accord upgrade again${NOTHING}`
+          : `${shown(email)} has no people entry, so the id-less rule lines of ${BUSINESS_RULES_FILE} cannot be given ids - fix: add "${shown(email)}": <INITIALS> (2 to 4 capital letters) under people in ${CONFIG} on ${short}, then run accord upgrade again${NOTHING}`,
+      );
+    }
+    const prefix = `${utcDate().replaceAll('-', '')}-${initials}.r`;
+    const given = assignRuleIds(rulesText, prefix, nextRuleNumber(prefix, [rulesText]));
+    if (given.assigned.length > 0) writes.push({ path: BUSINESS_RULES_FILE, text: given.text });
+    ruleLines.push(...given.assigned.map((a) => `rule id: ${BUSINESS_RULES_FILE}:${a.line}: ${a.id}${a.domain === undefined ? '' : ` - domain ${a.domain}`}`));
+    leftAsWritten.push(...given.left);
+  }
+  for (const n of leftAsWritten.sort((a, b) => a - b)) {
+    ruleLines.push(`rule line: ${BUSINESS_RULES_FILE}:${n}: no id was given - fix: write it as - <id> <domain>: <rule text> on one line of at most 300 characters, with an id such as <YYYYMMDD>-<INITIALS>.r<n> and a lower-case domain, on the upgrade branch before merging`);
+  }
+  // A glossary line that is no heading, comment, entry or sample is listed the same way and rewritten by no one: a tool cannot turn prose into a term and a meaning.
+  const glossaryText = defaultText(glossaryRead);
+  const glossaryLines = (glossaryText === undefined ? [] : glossaryNonEntryLines(glossaryText)).map(
+    (n) => `glossary line: ${GLOSSARY_FILE}:${n}: not a glossary entry - fix: rewrite it as - **<term>** — <meaning>, or move it into the comment`,
+  );
+  const listed = [...unsafe, ...[...ruleLines, ...glossaryLines].map((l) => shown(l))];
   writes.push(...skillTargets(config), ...agentTargets(config), ...pluginTargets(config, pkg));
 
   const folder = mkdtempSync(join(tmpdir(), 'accord-upgrade-'));
@@ -172,7 +217,7 @@ export function upgrade(ctx: InitContext): number {
     }
   }
   const notes = entries === undefined ? ['changes: this accord package holds no CHANGELOG.md'] : upgradeNotes(entries, pinned, v);
-  ctx.stdout.write(`branch: upgrade/${v}\nbase: ${short}\ntitle: upgrade: accord ${v}\n${bodyLine}${unsafe.map((l) => l + '\n').join('')}${notes.map((l) => l + '\n').join('')}`);
+  ctx.stdout.write(`branch: upgrade/${v}\nbase: ${short}\ntitle: upgrade: accord ${v}\n${bodyLine}${listed.map((l) => l + '\n').join('')}${notes.map((l) => l + '\n').join('')}`);
   if (warning !== undefined) ctx.stderr.write(warning + '\n');
   // D-16: an accord hook the owner edited was kept in the upgrade commit; one line each, on stderr beside the warning.
   ctx.stderr.write((hooks?.notes ?? []).map((n) => n + '\n').join(''));

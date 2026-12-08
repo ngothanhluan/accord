@@ -19,7 +19,7 @@ ui: false
 ## Intent
 <!-- Why, for whom, how success is measured, and explicit non-goals. About five lines.
 Describe observable behaviour in business language; never name tables, endpoints, libraries, or screens.
-Terms go in product/glossary.md; rules already decided go in product/business-rules.md.
+Terms go in product/glossary.md. A rule one of the stories decides is proposed at that story's verify and written with `accord rules write`; a rule already decided stays in product/business-rules.md and is cited by its id.
 An epic is never gated; design: may hold the epic-level design link for its child stories. -->
 
 ## Requirements

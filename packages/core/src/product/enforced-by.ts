@@ -28,6 +28,27 @@ export function enforcedByLines(text: string): EnforcedByLine[] {
   return out;
 }
 
+/** What a target names: a linter rule, a path, a test file, or only prose; `bare` is a target written without a prefix, read the way it was before prefixes existed. */
+export type EnforcedByKind = 'lint' | 'path' | 'test' | 'prose' | 'bare';
+
+export interface EnforcedByTarget {
+  kind: EnforcedByKind;
+  value: string;
+}
+
+const TYPED_TARGET = /^(lint|path|test):(.+)$/u;
+
+/**
+ * The one reading of the token after `enforced by:`. The prefixes `lint:`, `path:` and `test:` name a linter rule id, a repository path and a test file path; the word `prose` names no check.
+ * Any other token, including one with a colon of its own and a prefix with nothing after it, is `bare` with the token unchanged, so a line written before the prefixes existed reads as it did.
+ */
+export function enforcedByTarget(token: string): EnforcedByTarget {
+  if (token === 'prose') return { kind: 'prose', value: 'prose' };
+  const typed = TYPED_TARGET.exec(token);
+  if (typed !== null) return { kind: typed[1] as 'lint' | 'path' | 'test', value: typed[2] };
+  return { kind: 'bare', value: token };
+}
+
 /**
  * True when a target reads as a path: it starts `./`, ends `/`, or its last segment ends in a dot and one to five letters or digits. A target starting `@` is a scoped rule id.
  * A rule id such as `no-restricted-imports`, `import/no-cycle` or `E501` is not a path, and only a linter's own config text can say whether it names a rule.
@@ -58,11 +79,15 @@ export function conventionsEnforcedBy(snapshot: RepoSnapshot): Omit<Finding, 'le
   const paths = new Set(snapshot.tree);
   const out: Omit<Finding, 'level' | 'rule'>[] = [];
   for (const { line, target } of enforcedByLines(snapshot.files[CONVENTIONS_FILE])) {
-    if (!looksLikePath(target) || targetPresent(paths, target)) continue;
+    const named = enforcedByTarget(target);
+    // a rule id, a test file and prose are not judged here; an explicit path: target is a path whatever its shape, a bare target only when it reads as one
+    if (named.kind === 'lint' || named.kind === 'test' || named.kind === 'prose') continue;
+    if (named.kind === 'bare' && !looksLikePath(named.value)) continue;
+    if (targetPresent(paths, named.value)) continue;
     out.push({
       file: CONVENTIONS_FILE,
       line,
-      reason: `the line says it is enforced by "${target}", and no file of the repository holds that path - fix: add the check, or correct the path on the line`,
+      reason: `the line says it is enforced by "${named.value}", and no file of the repository holds that path - fix: add the check, or correct the path on the line`,
     });
   }
   return out;

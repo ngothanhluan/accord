@@ -174,6 +174,7 @@ describe('initFiles — the config it plans', () => {
 // rather than against a copied literal is what keeps a template edit from needing a test edit — and what
 // catches a rendering step being introduced here, which these two files must not have.
 describe('initFiles — the product documents it plans', () => {
+  const stripHtml = (text: string): string => text.replace(/<!--[\s\S]*?-->/g, '');
   const byPath = (path: string): string | undefined => output.find((f) => f.path === path)?.text;
 
   it('writes the shipped glossary template, byte for byte', () => {
@@ -182,6 +183,13 @@ describe('initFiles — the product documents it plans', () => {
 
   it('writes the shipped business-rules template, byte for byte', () => {
     expect(byPath('accord/product/business-rules.md')).toBe(templates['business-rules.md']);
+  });
+
+  // Phase 14 D-16, R2: a new team has observed no behaviour yet, so init writes no candidates file (the writer starts it from the template on first use) and no list line outside a comment.
+  it('risk:regression plans no candidates file and no live sample line in the rules and the glossary (D-16)', () => {
+    expect(output.map((f) => f.path)).not.toContain('accord/product/candidates.md');
+    expect(stripHtml(byPath('accord/product/business-rules.md') ?? '')).not.toMatch(/^- /m);
+    expect(stripHtml(byPath('accord/product/glossary.md') ?? '')).not.toMatch(/^- /m);
   });
 
   // The five templates deliberately left out: each carries a TICKET-ID placeholder, so a copy at a fixed

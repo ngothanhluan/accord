@@ -46,12 +46,15 @@ import { lensFile } from './lens.js';
 import { slopFile } from '../slop/spec.js';
 import { conventionsFile } from '../product/lines.js';
 import { conventionsEnforcedBy } from '../product/enforced-by.js';
+import { productCap } from '../product/cap.js';
+import { glossaryDuplicate, glossaryEntry } from '../product/glossary.js';
+import { productRuleDuplicate, productRuleId, productRuleOrigin } from '../product/rules.js';
 import { researchReference } from './research.js';
 import { testUntraced } from './tests.js';
 import { prototypeDerivation, tokenHardcoded, tokensMissing } from './tokens.js';
 
 /** What a check returns; the engine adds `rule` and `level` from the table row. */
-export type Draft = Omit<Finding, 'level' | 'rule'>;
+export type Draft = Omit<Finding, 'level' | 'rule'> & { ceiling?: 'warning' }; // `ceiling: 'warning'` lowers one finding of an error row to a warning
 
 export interface Rule {
   id: `lint.${string}`; // D-59: mirrors the loader's `load.<name>` ids
@@ -117,6 +120,18 @@ export const RULES: readonly Rule[] = [
   { id: 'lint.conventions-file', level: 'error', profiles: ['build', 'maintain'], check: conventionsFile },
   // Overridable (a team may raise it to an error), and no claim cut-off: it reads the team's file, not a ticket. Only a path-shaped target is judged; a rule id is the audit's to check against the linter config.
   { id: 'lint.conventions-enforced-by', level: 'warning', profiles: ['build', 'maintain'], check: conventionsEnforcedBy },
+  // LOCKED (gate/floor.ts): a rule line with no id binds no agent and no gate, and a team that could lower this check would lose that without a word. No claim cut-off: it reads the team's file, not a ticket.
+  { id: 'lint.product-rule-id', level: 'error', profiles: ['build', 'maintain'], check: productRuleId },
+  // LOCKED (gate/floor.ts): two rules sharing an id let a citation, a ground and a hash check each pick a different rule. No claim cut-off: it reads the team's file, not a ticket.
+  { id: 'lint.product-rule-duplicate', level: 'error', profiles: ['build', 'maintain'], check: productRuleDuplicate },
+  // Overridable (a team may lower it or turn it off): the id stays unique and citable without its ticket, and a team that deletes finished tickets or copies rules in has a reason. No claim cut-off: it reads the team's file.
+  { id: 'lint.product-rule-origin', level: 'error', profiles: ['build', 'maintain'], check: productRuleOrigin },
+  // Overridable (a team may lower it or turn it off), and no claim cut-off: it reads the team's files, not a ticket. An error only for a change that grows a total already over the cap; otherwise a warning.
+  { id: 'lint.product-cap', level: 'error', profiles: ['build', 'maintain'], check: productCap },
+  // Overridable, and no claim cut-off: it reads the team's file, not a ticket. Two live entries naming one term leave a reader and an agent two meanings for it.
+  { id: 'lint.glossary-duplicate', level: 'error', profiles: ['build', 'maintain'], check: glossaryDuplicate },
+  // Overridable, and no claim cut-off: it reads the team's file, not a ticket. A line that is no entry reaches no agent; an error only for a line the change adds, a warning for one already on the base.
+  { id: 'lint.glossary-entry', level: 'error', profiles: ['build', 'maintain'], check: glossaryEntry },
   { id: 'lint.template-section', level: 'error', profiles: ['build', 'maintain'], check: templateSection },
   // Phase 11 D-05 (11-ac-5): a malformed lens file is an error, LOCKED (gate/floor.ts): a team that could lower it would lose a review check without a word. No claim cut-off: it reads the team's files, not a ticket.
   { id: 'lint.lens-file', level: 'error', profiles: ['build', 'maintain'], check: lensFile },

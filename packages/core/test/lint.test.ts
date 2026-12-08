@@ -117,6 +117,7 @@ describe('fixture valid-build: pinned lint values', () => {
     expect(snapshot.files).toEqual({
       'accord/assets/LOGIN-1/prototype.html': readFixture('valid-build').files['accord/assets/LOGIN-1/prototype.html'],
       'src/styles/tokens.css': ':root { --color-primary: #0055ff; --space-2: 0.5rem; }\n',
+      'accord/product/glossary.md': readFixture('valid-build').files['accord/product/glossary.md'],
     });
   });
 

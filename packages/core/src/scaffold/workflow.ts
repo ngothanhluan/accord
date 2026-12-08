@@ -31,7 +31,11 @@
 // `gate done` is skipped for a ticket only when the diff changes nothing outside `accord/` and the ticket is
 // unapproved in both its HEAD and base versions (a lane S ticket: no `ac_hash` in either), or dropped in HEAD. Any read the script cannot settle counts
 // as approved, so a doubt gates. `.github/workflows/accord.yml` carries the same script and must be changed
-// with it; `cli/test/workflow-script.test.ts` fails when the two drift.
+// with it; `cli/test/workflow-script.test.ts` fails when the two drift. A flag a newer release adds reaches that committed copy with its pin bump, not before,
+// because the copy runs the pinned release; until then the test compares the two copies with that flag set aside.
+//
+// `lint --base "$BASE"` measures the product text against the pull request's base, so only a pull request that grows it past the cap fails. The flag exists from 0.32.0: a repository's
+// workflow gains it when `accord upgrade` refreshes the `lint and gate` step, and a repository pinned to an older release fails `lint` on the unknown option until its pin moves.
 //
 // A slice pull request is gated on its own slice (Phase 15 D-31): the step's `env:` carries the head branch name as `HEAD_REF`, and the
 // `gate done` call adds `--slice <n>` when the head is `slice/<id>/<n>` of the gated id, or `--slice auto` when it is any other branch whose plan.md at HEAD
@@ -121,7 +125,7 @@ jobs:
           set +e
           set -uo pipefail
           code=0
-          ${accord} lint || code=1
+          ${accord} lint --base "$BASE" || code=1
           # The tickets to gate are the ticket files this pull request changes and the tickets whose folder it changes
           # (D-23: a done ticket is not edited, and its folder goes with it). --diff-filter=d leaves deleted ticket
           # files out; the deletion check below decides whether a deletion may land. [^/]+ is one level: accord/tickets/<id>.md

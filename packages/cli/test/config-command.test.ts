@@ -423,10 +423,10 @@ describe('accord config areas', () => {
     expect(none.code).toBe(2);
     expect(none.err).toContain('nowhere');
     expect(none.err).toContain(CONFIG_AREAS.map((a) => a.id).join(', '));
-    // --json holds the same: 8 areas, 37 keys (branch_types and branch_slug_length joined the git area, hook_mode the team area, progress and repos the git area, agents the review area, ui the integrations area), a null for an unset key, walk false for managed
+    // --json holds the same: 9 areas, 38 keys (the product key joined the new product area, branch_types and branch_slug_length joined the git area, hook_mode the team area, progress and repos the git area, agents the review area, ui the integrations area), a null for an unset key, walk false for managed
     const json = JSON.parse((await run(['config', 'areas', '--json'], repo)).out) as { areas: { id: string; title: string; walk: boolean; keys: { key: string; text: string; value: unknown; proposals: unknown[] }[] }[] };
-    expect(json.areas).toHaveLength(8);
-    expect(json.areas.flatMap((a) => a.keys)).toHaveLength(37);
+    expect(json.areas).toHaveLength(9);
+    expect(json.areas.flatMap((a) => a.keys)).toHaveLength(38);
     expect(json.areas.map((a) => a.id)).toEqual(CONFIG_AREAS.map((a) => a.id));
     expect(json.areas.find((a) => a.id === 'managed')?.walk).toBe(false);
     expect(json.areas.find((a) => a.id === 'git')?.walk).toBe(true);
@@ -492,7 +492,7 @@ describe('accord config areas', () => {
     expect((await run(['config', 'areas', 'git', '--proposals', file], repo)).out).toContain(dropped[0]);
     // --json carries { areas, dropped }
     const json = JSON.parse((await run(['config', 'areas', '--json', '--proposals', file], repo)).out) as { areas: unknown[]; dropped: { key: string; reason: string }[] };
-    expect(json.areas).toHaveLength(8);
+    expect(json.areas).toHaveLength(9);
     expect(json.dropped[0]?.reason).toBe('accord init proposes git.merge');
     expect(json.dropped.map((d) => d.key)).toEqual(['git.merge', 'git']);
     // it writes nothing, and without --proposals the output is as before

@@ -180,8 +180,21 @@ export { DEFAULT_SLOP, parseSlop, SLOP_FILE, slopFile, slopSpec, STRUCTURAL_KIND
 export type { SlopPattern, SlopSpec } from './slop/spec.js';
 export { CONVENTIONS_FILE, FINDING_MAX_LINE, PRODUCT_MAX_LINE, RESERVED_HEADINGS, RESERVED_PREFIXES, checkProductText, commentProblems, conventionsFile, conventionsProblems, lineProblem, notReadLine, trimLineEnd, visibleLines, withheldFindingLine, withheldLine } from './product/lines.js';
 export type { LineProblem, LineProblemKind, LineVerdict, ProductLine } from './product/lines.js';
-export { ENFORCED_BY_LINE, conventionsEnforcedBy, enforcedByLines, looksLikePath, targetPresent } from './product/enforced-by.js';
-export type { EnforcedByLine } from './product/enforced-by.js';
+export { ENFORCED_BY_LINE, conventionsEnforcedBy, enforcedByLines, enforcedByTarget, looksLikePath, targetPresent } from './product/enforced-by.js';
+export type { EnforcedByKind, EnforcedByLine, EnforcedByTarget } from './product/enforced-by.js';
+export {
+  BUSINESS_RULES_FILE, LEGACY_RULE_SAMPLES, REJECTED_NOT_A_RULE_LINE, REJECTED_RULE_LINE, RETIRED_HEADING, RULE_ID, RULE_LINE, TOMBSTONE_LINE, productRuleDuplicate, productRuleId, productRuleOrigin,
+  assignRuleIds, idlessRuleLines, ruleHash, ruleIdParts, ruleIndex, ruleLines,
+} from './product/rules.js';
+export type { RuleIdParts, RuleKind, RuleLine } from './product/rules.js';
+export { GLOSSARY_FILE, GLOSSARY_LINE, LEGACY_GLOSSARY_SAMPLES, glossaryDuplicate, glossaryEntries, glossaryEntry, glossaryNonEntryLines } from './product/glossary.js';
+export type { GlossaryEntry } from './product/glossary.js';
+export { CANDIDATES_FILE, CANDIDATE_LINE, candidateLines } from './product/candidates.js';
+export type { CandidateLine, CandidateProblem } from './product/candidates.js';
+export { PRODUCT_CAP_DEFAULT, PRODUCT_CAP_FILES, PRODUCT_CAP_MAX, PRODUCT_CAP_MIN, capOf, productBytes, productCap, productSizes } from './product/cap.js';
+export type { CeilingDraft } from './product/cap.js';
+export { applyProductActions, nextRuleNumber, parseProductActions } from './product/write.js';
+export type { AppliedActions, ApplyOptions, ParsedActions, ProductAction, ProductKind, ProductOrigin, WrittenLine } from './product/write.js';
 export {
   AGENT_CHANNELS, BLOCK_ORDER, CHANGED_DUTY, CHANGED_HEADING, CHANGED_WITHHELD_LINE, CONVENTIONS_HEADING, EPIC_DUTY, FINDINGS_DUTY, FINDINGS_HEADING, JUDGE_DUTY, NO_DEFAULT_REF_LINE, REJECTED_DUTY,
   REJECTED_HEADING, RELATED_DUTY, ROLE_BLOCKS, TEST_ONLY_LINE, WRITER_DUTY, WRITER_ROLES, briefText, changedBlock, conventionsBlock, findingsBlock, otherRepositoryLine, productBlocks, subagentContext,

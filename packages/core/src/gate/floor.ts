@@ -51,6 +51,8 @@ const FLOOR: Record<string, readonly string[]> = {
     'gate.ruleset-changed', 'gate.ruleset-missing', 'gate.lane-r-plan', 'lint.subject-duplicate', 'lint.config-floor', 'lint.security-file', 'lint.template-section',
     // Phase 11 D-05: a malformed lens file is a review check silently lost, so no team can lower the rule that reports it
     'lint.lens-file',
+    // A rule line with no id binds no agent and no gate, and two rules with one id make every citation of it ambiguous, so no team can lower the rules that report them
+    'lint.product-rule-id', 'lint.product-rule-duplicate',
   ],
 };
 
@@ -182,6 +184,10 @@ export const OVERRIDABLE: readonly string[] = [
   'lint.branch-type-root',
   'lint.slop-file',
   'lint.conventions-enforced-by',
+  'lint.product-rule-origin',
+  'lint.product-cap',
+  'lint.glossary-duplicate',
+  'lint.glossary-entry',
 ];
 
 const OVERRIDABLE_SET: ReadonlySet<string> = new Set(OVERRIDABLE);

@@ -109,3 +109,52 @@ it('risk:regression verify-writer allows the verifier\'s Proposed section and le
     ),
   ).toEqual([]);
 });
+
+const eachLaneS = (check: (text: string) => string[]): string[] => eachFile((dir) => `${dir}/accord/lane-s.md`, (text) => check(text));
+const reviewerText = agents.get('.claude/agents/accord-reviewer.md') ?? '';
+const finalReviewerText = agents.get('.claude/agents/accord-final-reviewer.md') ?? '';
+
+it('risk:regression lane S records the converged round\'s proposals, asks once at the pull request step, writes through the writers and runs gate done again (D-07, D-05, D-08)', () => {
+  expect(
+    eachLaneS((text) =>
+      lacks(text, [
+        'and each `Proposed: <kind> <action line>` line of the round that reports no Must or Should, which `accord record round` writes into the round before the verdict',
+        'ask the owner once about the `Proposed:` lines of the converged round, as `./verify-product.md` steps 4 to 7 say',
+        'under `## Product` of `accord/tickets/<id>/ledger.md`, a file you create with that heading when the ticket has no ledger yet',
+        '`accord <rules|glossary|candidates> write <file> --ticket <id>`',
+        'run `accord gate done <id>` again',
+        'Run `accord gate done <id>` and fix what it prints.',
+      ]),
+    ),
+  ).toEqual([]);
+});
+
+it('risk:security the reviewer proposes only outside its numbered findings: a security line in the final round, any kind in a lane S round that reports no Must or Should, and existing behaviour as candidates (D-04, D-07)', () => {
+  for (const [name, text] of [['accord-reviewer', reviewerText], ['accord-final-reviewer', finalReviewerText]] as const) {
+    expect(text, name + ' is missing from the render').not.toBe('');
+    expect(
+      lacks(flat(text), [
+        'in the final review round of a lane M ticket any lens may write `Proposed: security add: <line>` for a risk class no security trigger matches',
+        'in a lane S round that reports no Must or Should, a `Proposed: <kind> <action line>` line of any kind',
+        'Behaviour the code shows that the ticket did not decide is only ever `Proposed: candidates add: <behaviour> — evidence: <path>#<symbol> — seen: <date>`',
+        'holds no secret, token or key',
+        'outside any numbered finding',
+      ]),
+      name,
+    ).toEqual([]);
+  }
+});
+
+it('risk:regression review-record names the Proposed grammar and that only accord record round writes it (D-07)', () => {
+  expect(
+    eachFile(
+      (dir) => stagePath('review', 'record', dir),
+      (text) =>
+        lacks(text, [
+          'A `Proposed: <kind> <action line>` line a reviewer reports',
+          'is copied the same way, outside any numbered finding, by `accord record round` alone',
+          'never one typed into `review.md` by hand',
+        ]),
+    ),
+  ).toEqual([]);
+});

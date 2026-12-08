@@ -1761,6 +1761,14 @@
       "where": "packages/core/skills/accord/route.md",
       "text": "on its own branch, `backlog/<id>-<date>`, or the name the `branch:` template gives it with `chore` as its type",
       "plan": "13-20"
+    },
+    {
+      "file": "packages/core/skills/accord/lane-s.md",
+      "rule": "6. **Pull request.** First write every line under the ledger's `## Conventions` into `accord/product/conventions.md` (nothing when it has none) and commit it with the ticket's records. When `tests.report` is set in `accord/config.yml` and `tests.affected` does not write it, run `tests.full` first so the gate finds a fresh report. Run `accord gate done <id>` and fix what it prints. Push the branch with `git push -u origin <branch>`, then run `accord pr <id>`; on exit 2 show its message and stop. Write each section a `remaining:` line names into the body file it printed, from what the ticket did and nothing more. When `gh` is available open the pull request with the `title:` and `body-file:` lines it printed: `gh pr create --title \"<title>\" --body-file \"<body-file>\"`, otherwise ask the owner to open it with that title and body. It waits for the owner's merge. Report the finish as `./finish.md` says.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/lane-s.md",
+      "text": "First write every line under the ledger's `## Conventions` into `accord/product/conventions.md` (nothing when it has none) and commit it with the ticket's records.",
+      "plan": "14-11"
     }
   ],
   "legacy": [
@@ -2053,6 +2061,14 @@
       "where": "packages/core/skills/accord/review-security.md",
       "quote": "decision was made. From accord 0.7.0:",
       "plan": "10-25"
+    },
+    {
+      "file": "packages/core/skills/accord/lane-s.md",
+      "text": "`Confirmed wording-only: <path>` line it reports. From ruleset 0.24.0 it writes no Nice; a ticket with an earlier `ruleset:` line, or none, has each Nice it reports written as a `Nice <n>` finding `deferred`, as before. Then commit",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/lane-s.md",
+      "quote": "From ruleset 0.24.0 it writes no Nice; a ticket with an earlier `ruleset:` line, or none, has each Nice it reports written as a `Nice <n>` finding `deferred`, as before.",
+      "plan": "14-11"
     }
   ]
 }

@@ -2,11 +2,11 @@
 
 Each section lists what changes for tickets in flight and for repositories pinned to an older accord. A release pull request copies the `## Unreleased` section into its `release:` commit body and renames the section to the release version. From 0.30.0 each entry has three parts, New, Changes to watch and Fixes, and `accord upgrade` shows the Changes to watch first; earlier entries are prose.
 
-## Unreleased
+## 0.32.1 — 2026-12-09
 
 ### New
 
-- None.
+Release 0.32.1 is a patch release of 0.32.0. It carries the fixes from the review of 0.32.0 and adds no command. A ticket that changes or retires a business rule it names now passes the rule-changed check; the ticketless rule ids `accord rules write` gives are even and the ones `accord upgrade` gives are odd, so the two cannot meet; and the secret check, the conventions writer and the symlink guard are tighter.
 
 ### Changes to watch
 

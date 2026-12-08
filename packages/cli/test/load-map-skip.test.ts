@@ -1,6 +1,10 @@
 // The system map folder (accord/map/): no command reads a file under it as accord text, and a commit after verify that changes only that folder does not stale the ticket's review.
 // The folder is skipped with its slash, so `accord/map.md` and `accord/mapx/` stay read like any other accord file.
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
+import { CONFIG_KEYS, MAP_TOOLS } from '@accord-dev/accord-core';
 import { cleanup, commitMsg, gitRun, makeRepo, run, writeFiles } from './helpers/repo.js';
 import { loadFromFs } from '../src/load/fs.js';
 import { cleanupRepos, commitFiles, defaultBranchRepo } from './helpers/default-branch.js';
@@ -75,3 +79,49 @@ describe('a map refresh after verify', () => {
   }, 240_000);
 });
 
+
+describe('the map.tool setting', () => {
+  const schemaPath = fileURLToPath(new URL('../../core/schemas/config.schema.json', import.meta.url));
+  /** The fixture repository with `extra` appended to its config. */
+  function withConfig(extra: string): string {
+    const repo = makeRepo();
+    sandboxes.push(repo);
+    const file = join(repo, 'accord', 'config.yml');
+    writeFileSync(file, readFileSync(file, 'utf8') + extra);
+    return repo;
+  }
+  const schemaErrors = (out: string): string[] => out.split('\n').filter((l) => /^accord\/config\.yml:\d+: error schema\./.test(l));
+
+  it('risk:regression a config with no map key and one with map.tool none are valid, and neither prints a word about a map (SM-03)', async () => {
+    for (const extra of ['', 'map:\n  tool: none\n']) {
+      const repo = withConfig(extra);
+      const lint = await run(['lint'], repo);
+      expect(schemaErrors(lint.out), extra).toEqual([]);
+      for (const argv of [['status'], ['lint'], ['audit']]) {
+        const r = await run(argv, repo);
+        // the one line allowed is the audit's list of keys a release added, which names every new key whether or not it is set
+        const text = (r.out + r.err).split('\n').filter((l) => !l.startsWith('fact: new-key:')).join('\n');
+        expect(text, argv.join(' ')).not.toMatch(/\bmap\b/i);
+      }
+    }
+  }, 120_000);
+
+  it('risk:security every tool name is refused until the owner has chosen one, the two candidates included (SM-03)', async () => {
+    for (const word of ['floorplan', 'archify', 'Floorplan', 'auto', 'true', '""']) {
+      const lint = await run(['lint'], withConfig(`map:\n  tool: ${word}\n`));
+      expect(lint.code, word).toBe(1);
+      expect(schemaErrors(lint.out).length, word).toBeGreaterThan(0);
+    }
+    const stray = await run(['lint'], withConfig('map:\n  folder: elsewhere\n'));
+    expect(schemaErrors(stray.out).length).toBeGreaterThan(0);
+  }, 180_000);
+
+  it('risk:regression MAP_TOOLS is the enum of map.tool in the schema, map is never required, and the key is listed with its release (SM-03)', () => {
+    const schema = JSON.parse(readFileSync(schemaPath, 'utf8')) as { required: string[]; properties: { map: { properties: { tool: { enum: string[] } } } } };
+    expect([...MAP_TOOLS]).toEqual(schema.properties.map.properties.tool.enum);
+    expect(schema.required).not.toContain('map');
+    const key = CONFIG_KEYS.find((k) => k.key === 'map.tool');
+    expect(key?.since).toBe('0.32.0');
+    expect(key?.default).toContain('no system map');
+  });
+});

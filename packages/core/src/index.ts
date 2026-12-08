@@ -203,7 +203,7 @@ export { applyProductActions, nextRuleNumber, parseProductActions } from './prod
 export type { AppliedActions, ApplyOptions, ParsedActions, ProductAction, ProductKind, ProductOrigin, WrittenLine } from './product/write.js';
 export { PRODUCT_KINDS, PROPOSED_LINE, checkProposed, parseProposed, proposalAnswers, proposalsOf } from './product/proposed.js';
 export type { ParsedProposal, ProposalAnswers, ProposalSource, ProposedResult, RecordedProposal } from './product/proposed.js';
-export { MAP_FOLDER, underMapFolder } from './product/map.js';
+export { MAP_FOLDER, MAP_TOOLS, underMapFolder } from './product/map.js';
 export { SECRET_FIX, secretProblem } from './product/secret.js';
 export type { SecretProblem } from './product/secret.js';
 export { PRODUCT_PR_HEADING, PRODUCT_PR_INTRO, productPrBlock } from './product/pr-block.js';

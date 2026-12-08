@@ -7,6 +7,7 @@
   { "key": "pr.command", "since": "0.9.0", "default": "no script: accord fills the template" },
   { "key": "audit.command", "since": "0.9.0", "default": "no team audit script runs" },
   { "key": "product.max_bytes", "since": "0.32.0", "default": "24576 (24 KiB): the most bytes of conventions, glossary and business rules the CLI delivers before accord lint warns" },
+  { "key": "map.tool", "since": "0.32.0", "default": "none: no system map; accord never builds, installs or runs a map tool and calls no model; a map tool is accepted only after it has been run and chosen" },
   { "key": "slop.max_file_lines", "since": "0.9.0", "default": "500 lines: a file grown past it is a slop hit" },
   { "key": "stale_draft_days", "since": "0.10.0", "default": "90: an unclaimed ticket untouched for more than 90 days is an old draft in accord audit" },
   { "key": "branch_types", "since": "0.19.0", "default": "feat, fix, refactor, perf, docs, test, build, ci, chore, revert, hotfix: the words {type} may take in a branch name" },

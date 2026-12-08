@@ -2,6 +2,20 @@
 
 Each section lists what changes for tickets in flight and for repositories pinned to an older accord. A release pull request copies the `## Unreleased` section into its `release:` commit body and renames the section to the release version. From 0.30.0 each entry has three parts, New, Changes to watch and Fixes, and `accord upgrade` shows the Changes to watch first; earlier entries are prose.
 
+## Unreleased
+
+### New
+
+- None.
+
+### Changes to watch
+
+- None.
+
+### Fixes
+
+- A ticket that changes or retires a business rule it names, through `accord rules write --ticket` after the owner said yes, no longer fails `gate.product-rule-changed` for its own change, in `accord gate done`, `accord status` and the after-merge audit. The line the owner accepted (or the tombstone the ticket wrote) reads as unchanged; any other text of that rule, and any change on the default branch, still fails. A review round now records a rule the branch itself rewrote at the hash of the branch's line, so a scoped review round clears the check.
+
 ## 0.32.0 — 2026-12-09
 
 ### New

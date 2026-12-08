@@ -14,10 +14,11 @@ const RETIRED = '# Business rules\n\n## Retired\n- T-9.r1 retired by T-8: no lon
 const hashOf = (line: string, n = 0): string => ruleLineHash(ruleIndex(text(line))[n]);
 
 /** A lane M ticket T-1 claimed at the product release: its plan names `names`, and its review recorded `delivered` (id, hash) when given. */
-function ticket(o: { names?: string; delivered?: [string, string][]; texts?: RuleTexts; slice?: boolean; pin?: string; tail?: string } = {}): RepoSnapshot {
+function ticket(o: { names?: string; delivered?: [string, string][]; texts?: RuleTexts; slice?: boolean; pin?: string; tail?: string; yes?: string[] } = {}): RepoSnapshot {
   const files: Record<string, string> = { 'accord/config.yml': CONFIG, [RULES]: text(V1, OTHER) };
   done(files, 'T-1');
   files['accord/tickets/T-1/plan.md'] = PLAN + (o.names === undefined ? '' : `Respects rule ${o.names}.\n`);
+  if (o.yes !== undefined) files['accord/tickets/T-1/ledger.md'] += `\n## Product\n\n${o.yes.map((y) => `- yes: ${y}`).join('\n')}\n`;
   if (o.delivered !== undefined) {
     const line = `Delivered: ${o.delivered.map(([id, hash]) => `${id} ${hash}`).join('; ')}`;
     files['accord/tickets/T-1/review.md'] = `Round record: 2\n\n## Round 1 head ${'a'.repeat(40)}\n\nNo findings\n\n${line}\n\nverdict: converged\n`;
@@ -112,4 +113,38 @@ it('risk:regression the after-merge list names a done ticket whose named rule ch
   // a ticket that is not done there is not listed
   const open = loadSnapshot({ files: { 'accord/config.yml': CONFIG, [RULES]: text(V1, OTHER), [P('T-1')]: laneTicket('T-1'), 'accord/tickets/T-1/review.md': `Round record: 2\n\n## Round 1 head ${'a'.repeat(40)}\n\nNo findings\n\nDelivered: T-9.r1 ${hashOf(V1)}\n` }, tree: [] });
   expect(afterMergeMismatches(open, text(V2, OTHER))).toEqual([]);
+});
+
+// A ticket that changes or retires a rule it names, through the product writer after the owner said yes, is not a change under it: its own line is what the owner accepted.
+const CHANGE = 'Proposed: rules change T-9.r1: money: a refund is rounded half up';
+const RETIRE = 'Proposed: rules retire T-9.r1: no longer holds';
+const OWN_RETIRED = `# Business rules\n\n${OTHER}\n\n## Retired\n- T-9.r1 retired by T-1: no longer holds\n`;
+const DOWN = '- T-9.r1 money: a refund is rounded down';
+
+it('risk:regression a rule the ticket changed itself through the writer passes at HEAD, and a change by anyone else does not (CR-01)', () => {
+  expect(both(ticket({ names: 'T-9.r1', delivered: RECORD, yes: [CHANGE], texts: { head: text(V2, OTHER) } }))).toEqual({ changed: [], notice: [] });
+  // the line at HEAD is not the text the owner accepted: someone edited it after the answer
+  expect(both(ticket({ names: 'T-9.r1', delivered: RECORD, yes: [CHANGE], texts: { head: text(DOWN, OTHER) } })).changed).toHaveLength(1);
+  // the default branch moved the rule on after the review: the ticket's own change does not hide that
+  const moved = both(ticket({ names: 'T-9.r1', delivered: RECORD, yes: [CHANGE], texts: { head: text(V2, OTHER), base: text(DOWN, OTHER) } }));
+  expect(moved.changed).toHaveLength(1);
+  expect(moved.changed[0].reason).toContain('the base of the pull request');
+  // a yes for another rule exempts nothing here
+  expect(both(ticket({ names: 'T-9.r1', delivered: RECORD, yes: ['Proposed: rules change T-9.r2: money: a fee is refunded once'], texts: { head: text(V2, OTHER) } })).changed).toHaveLength(1);
+});
+
+it('risk:regression a rule the ticket retired itself passes, and a tombstone of another origin does not (CR-01)', () => {
+  expect(both(ticket({ names: 'T-9.r1', delivered: RECORD, yes: [RETIRE], texts: { head: OWN_RETIRED } }))).toEqual({ changed: [], notice: [] });
+  expect(both(ticket({ names: 'T-9.r1', delivered: RECORD, yes: [RETIRE], texts: { head: RETIRED } })).changed).toHaveLength(1);
+  expect(both(ticket({ names: 'T-9.r1', delivered: RECORD, texts: { head: OWN_RETIRED } })).changed).toHaveLength(1);
+});
+
+it('risk:regression after merge the ticket\'s own change is no drift and a later change by someone else is (CR-01)', () => {
+  const s = ticket({ names: 'T-9.r1', delivered: RECORD, yes: [CHANGE] });
+  expect(afterMergeMismatches(s, text(V2, OTHER))).toEqual([]);
+  expect(afterMergeMismatches(s, text(V1, OTHER))).toEqual([]);
+  expect(afterMergeMismatches(s, text(DOWN, OTHER))).toEqual([{ id: 'T-1', rule: 'T-9.r1' }]);
+  const retired = ticket({ names: 'T-9.r1', delivered: RECORD, yes: [RETIRE] });
+  expect(afterMergeMismatches(retired, OWN_RETIRED)).toEqual([]);
+  expect(afterMergeMismatches(retired, RETIRED)).toEqual([{ id: 'T-1', rule: 'T-9.r1' }]);
 });

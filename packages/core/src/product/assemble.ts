@@ -5,7 +5,7 @@
 import { CONVENTIONS_FILE, FINDING_MAX_LINE, checkProductText, lineProblem, notReadLine, trimLineEnd, withheldFindingLine, withheldLine } from './lines.js';
 import { rejectedLines } from './rejected.js';
 import { GLOSSARY_FILE, glossaryEntries } from './glossary.js';
-import { BUSINESS_RULES_FILE, ruleIndex } from './rules.js';
+import { BUSINESS_RULES_FILE, ruleIndex, ruleLineHash, ruleLines } from './rules.js';
 import type { RuleLine } from './rules.js';
 
 /**
@@ -204,6 +204,8 @@ function addedRules(headRules: string | undefined, base: ProductRead | undefined
 /**
  * The rules a reviewer's package delivered, as the package printed them: the live rule lines of `rules`, the default branch's copy, that pass the line check (a withheld line was printed as a placeholder, so its id was not
  * delivered), and the rules this ticket adds, the ones `changedBlock` lists under the diff. The same conditions decide both, so what a record says was delivered is what the package showed.
+ * A rule the branch rewrote is delivered once, as one of `added`, at its line at the branch's head: the diff the reviewer read holds that line, so a later comparison is made against it and not against the
+ * default branch's older text. A rule the branch retired (a tombstone for it at the head) is not delivered at all; one that left the file with no tombstone keeps the hash the default branch gave it.
  */
 export function deliveredRules(rules: ProductRead | undefined, change?: ProductChange): { index: RuleLine[]; added: RuleLine[] } {
   const shown = (text: string, found: readonly RuleLine[]): RuleLine[] => {
@@ -212,8 +214,14 @@ export function deliveredRules(rules: ProductRead | undefined, change?: ProductC
   };
   const index = rules?.kind === 'text' ? shown(rules.text, ruleIndex(rules.text)) : [];
   if (rules === undefined || rules.kind === 'not-regular' || rules.note !== undefined || change?.kind !== 'diff' || change.headRules === undefined) return { index, added: [] };
-  const known = new Set(rules.kind === 'text' ? ruleIndex(rules.text).map((r) => r.id) : []);
-  return { index, added: shown(change.headRules, ruleIndex(change.headRules).filter((r) => !known.has(r.id))) };
+  const known = new Map<string, string>(rules.kind === 'text' ? ruleIndex(rules.text).map((r) => [r.id as string, ruleLineHash(r)] as const) : []);
+  const head = shown(change.headRules, ruleIndex(change.headRules));
+  const rewritten = new Set(head.filter((r) => known.has(r.id as string) && known.get(r.id as string) !== ruleLineHash(r)).map((r) => r.id as string));
+  const retired = new Set(ruleLines(change.headRules).filter((l) => l.kind === 'tombstone').map((l) => l.id as string));
+  return {
+    index: index.filter((r) => !rewritten.has(r.id as string) && !retired.has(r.id as string)),
+    added: head.filter((r) => !known.has(r.id as string) || rewritten.has(r.id as string)),
+  };
 }
 
 /**

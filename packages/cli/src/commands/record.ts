@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { ACCEPTED_RISK_FROM, AMBIGUOUS_FROM, appendClosed, appendRound, appendVerdict, BUILT_IN_LENS_NAMES, claimPinBefore, DOES_NOT_HOLD_FROM, isRunnableLens, JUDGE_FROM, LENS_MARK_FROM, LENSES_FROM, markFinding, NO_NICE_FROM, parseLens, parseRounds, pendingAddedCode, PRODUCT_RULES_FROM, recordProblems, SECURITY_TRIGGER_FROM, securityExemptRounds, SMELL_LENS_FROM, stageOff } from '@accord-dev/accord-core';
+import { ACCEPTED_RISK_FROM, AMBIGUOUS_FROM, appendClosed, appendRound, appendVerdict, BUILT_IN_LENS_NAMES, claimPinBefore, DOES_NOT_HOLD_FROM, isRunnableLens, JUDGE_FROM, LENS_MARK_FROM, LENSES_FROM, markFinding, NO_NICE_FROM, parseLens, parseRounds, pendingAddedCode, recordProblems, SECURITY_TRIGGER_FROM, securityExemptRounds, SMELL_LENS_FROM, stageOff } from '@accord-dev/accord-core';
 import type { DeliveredRule, Ledger, MarkAnswer, MarkFault, RepoSnapshot, RoundKind, RoundRecord } from '@accord-dev/accord-core';
 import { assertNoLink } from '../guard.js';
 import { withClaimPins } from '../load/claim-facts.js';
@@ -120,15 +120,15 @@ function securityOf(ctx: CommandContext, claimed: RepoSnapshot, id: string, head
 
 /**
  * The rules the round's package delivered, copied from the file the package or the critic's related file wrote: only when the file was built at the commit this round is recorded at, so a package built before a later
- * commit never vouches for the text of the round. With no file or another commit the round gets no `Delivered:` line and the note says why (nothing is said for a ticket claimed before the rules were delivered).
+ * commit never vouches for the text of the round. With another commit the round gets no `Delivered:` line and the note says why; with no file nothing was delivered and nothing is said.
  */
-function deliveredOf(ctx: CommandContext, claimed: RepoSnapshot, id: string, kind: RoundKind, roundHead: string | undefined): { rules: DeliveredRule[]; note?: string } {
+function deliveredOf(ctx: CommandContext, id: string, kind: RoundKind, roundHead: string | undefined): { rules: DeliveredRule[]; note?: string } {
   const name = DELIVERED_FILE[kind];
   const path = `${REPORT_DIR}/${id}/${name}`;
   const again = kind === 'review' ? `accord review-package ${id} --out <file>` : `accord related ${id} --for critic --out <file>`;
   const read = readDeliveredFile(ctx.root, id, name);
-  const newer = !claimPinBefore(claimed, id, PRODUCT_RULES_FROM);
-  if (read === undefined) return newer ? { rules: [], note: `${path} is missing or unreadable; no Delivered: line was written, so a finding resting on a rule holds no ground. Run ${again}, then record the round again` } : { rules: [] };
+  // No file means no package or related file was built with its delivered record (a ticket claimed before the rules were delivered, or a session that wrote none): nothing was delivered to vouch for, and nothing is said.
+  if (read === undefined) return { rules: [] };
   if (roundHead === undefined || read.head !== roundHead) {
     return {
       rules: [],
@@ -168,7 +168,7 @@ export function recordRound(ctx: CommandContext, cwd: string, id: string, replyA
   const head = review && !append ? headOf(ctx.root, options.head) : undefined;
   const added = review && !append && options.final !== true && pendingAddedCode(facts, id);
   // The round's `Delivered:` lines are a host fact like its head: a new round copies them from the package's file, an added reply to a round copies nothing.
-  const delivered = append ? { rules: [] as DeliveredRule[] } : deliveredOf(ctx, claimed, id, kind, review ? head : resolveCommit(ctx.root, 'HEAD')?.toLowerCase());
+  const delivered = append ? { rules: [] as DeliveredRule[] } : deliveredOf(ctx, id, kind, review ? head : resolveCommit(ctx.root, 'HEAD')?.toLowerCase());
 
   const abs = resolve(ctx.root, record);
   return locked(ctx, id, () => {

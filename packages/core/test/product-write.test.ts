@@ -1,6 +1,6 @@
 // The pure product writer: parse the action lines, apply add, change, retire, reject, not a rule and promote to the text of business-rules.md, glossary.md or candidates.md (14-03, D-06, D-17).
 import { expect, it } from 'vitest';
-import { applyProductActions, glossaryEntries, nextRuleNumber, parseProductActions, ruleLines } from '../src/index.js';
+import { applyProductActions, assignRuleIds, glossaryEntries, nextRuleNumber, parseProductActions, ruleLines, ticketlessNumber } from '../src/index.js';
 import type { ProductAction, ProductKind, ProductOrigin } from '../src/index.js';
 
 const ST: ProductOrigin = { ticket: 'ST-1' };
@@ -164,4 +164,22 @@ it('risk:parsing a candidates line needs its evidence and its seen date, and onl
   expect(apply('candidates', c, 'add: rounds half up — evidence: src/money.ts')).toMatchObject({ ok: false, line: 1 });
   expect(apply('candidates', c, 'add: rounds half up — evidence: src/money.ts — seen: 2026-02-31')).toMatchObject({ ok: false, line: 1 });
   expect(apply('candidates', c, 'add: x — evidence: a.ts — seen: 2026-12-01 <!-- hidden')).toMatchObject({ ok: false, line: 1 });
+});
+
+it('risk:data-loss the ticketless ids the writer gives are even and the ones accord upgrade gives are odd, so the two never give one id on one day (WR-03)', () => {
+  const prefix = '20261207-AB.r';
+  const idOf = (line: string): string => line.split(' ')[1];
+  expect(ok('rules', file(), 'add: money: first\nadd: money: second', FREE).written.map((w) => idOf(w.text))).toEqual([`${prefix}2`, `${prefix}4`]);
+  for (let highest = 0; highest <= 12; highest++) {
+    const held = file(...(highest === 0 ? [] : [`- ${prefix}${highest} money: held`]));
+    const writer = ok('rules', held, 'add: money: new one\nadd: money: another', FREE).written.map((w) => idOf(w.text));
+    const legacy = held.replace(/\n$/, '\n- money: legacy one\n- money: legacy two\n');
+    const upgrade = assignRuleIds(legacy, prefix, ticketlessNumber(nextRuleNumber(prefix, [legacy]), 'upgrade'), 2).assigned.map((a) => a.id);
+    expect(upgrade, `highest ${highest}`).toHaveLength(2);
+    expect(writer.filter((id) => upgrade.includes(id)), `highest ${highest}`).toEqual([]);
+    for (const id of upgrade) expect(Number(id.slice(prefix.length)) % 2).toBe(1);
+    for (const id of writer) expect(Number(id.slice(prefix.length)) % 2).toBe(0);
+  }
+  // an id of a ticket is not touched: it counts up by one from the highest, as before
+  expect(ok('rules', THREE, 'add: money: fourth', ST).written.map((w) => idOf(w.text))).toEqual(['ST-1.r4']);
 });

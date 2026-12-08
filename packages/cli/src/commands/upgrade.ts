@@ -27,6 +27,7 @@ import {
   repinWorkflow,
   RETIRED_FILES,
   skillTargets,
+  ticketlessNumber,
   upgradeBody,
   upgradeNotes,
 } from '@accord-dev/accord-core';
@@ -155,7 +156,8 @@ export function upgrade(ctx: InitContext): number {
       );
     }
     const prefix = `${utcDate().replaceAll('-', '')}-${initials}.r`;
-    const given = assignRuleIds(rulesText, prefix, nextRuleNumber(prefix, [rulesText]));
+    // the upgrade takes the odd numbers of the day's ids and `accord rules write` the even ones, so the two never give the same id from the same default branch
+    const given = assignRuleIds(rulesText, prefix, ticketlessNumber(nextRuleNumber(prefix, [rulesText]), 'upgrade'), 2);
     if (given.assigned.length > 0) writes.push({ path: BUSINESS_RULES_FILE, text: given.text });
     ruleLines.push(...given.assigned.map((a) => `rule id: ${BUSINESS_RULES_FILE}:${a.line}: ${a.id}${a.domain === undefined ? '' : ` - domain ${a.domain}`}`));
     leftAsWritten.push(...given.left);

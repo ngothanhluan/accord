@@ -43,6 +43,13 @@ export const LEGACY_RULE_SAMPLES: readonly string[] = [
   '- Sample rule: a request older than 30 days is treated as expired',
 ];
 
+/**
+ * The number a ticketless id may take, given the first number past the highest one its `<date>-<initials>.r` prefix holds. `accord rules write` and `accord upgrade` both give ticketless ids, from the
+ * default branch and on branches of their own, so on one day a person's two runs could pick the same number and the two pull requests would each lint clean and meet in a duplicate. The writer
+ * takes even numbers and the upgrade odd ones, so the two can never give the same id, whatever either has merged or not. The grammar is unchanged: every number is a number.
+ */
+export const ticketlessNumber = (next: number, source: 'writer' | 'upgrade'): number => (next % 2 === (source === 'writer' ? 0 : 1) ? next : next + 1);
+
 export type RuleIdParts = { kind: 'ticket'; ticket: string; n: number } | { kind: 'ticketless'; date: string; initials: string; n: number };
 
 /** The parts of a rule id, or undefined when `id` is no rule id. */
@@ -174,12 +181,13 @@ function splitKeepingEnds(text: string): { lines: string[]; ends: string[] } {
  * in line order. The id goes straight after the `- ` that opens the line, followed by `general: ` when the line had no domain. Every other byte of the text stays as written: the other lines, the
  * line ends (CRLF, CR or LF), a byte order mark, the text after the colon and a trailing enforced-by suffix. `assigned` lists each id with its 1-based line, and `domain: 'general'` when the
  * domain was given. A line left unchanged is not in `assigned` and takes no number: `left` holds the lines `idlessRuleLines` called assignable that the real id and domain would make over
- * the line cap; the lines it called `unassignable` are not in `left`, the caller lists both.
+ * the line cap; the lines it called `unassignable` are not in `left`, the caller lists both. `step` is the distance between two numbers (the upgrade takes every second one, see `ticketlessNumber`).
  */
 export function assignRuleIds(
   text: string,
   prefix: string,
   start: number,
+  step = 1,
 ): { text: string; assigned: { line: number; id: string; domain?: 'general' }[]; left: number[] } {
   const found = idlessRuleLines(text);
   const candidates = [...found.assignable, ...found.general].sort((a, b) => a - b);
@@ -196,7 +204,7 @@ export function assignRuleIds(
       left.push(line);
       continue;
     }
-    n++;
+    n += step;
     const held = lines[line - 1];
     const bom = line === 1 && BOM.test(held) ? held.slice(0, 1) : '';
     lines[line - 1] = `${bom}- ${id} ${how === 'general' ? `${GENERAL_DOMAIN}: ` : ''}${held.slice(bom.length + 2)}`;

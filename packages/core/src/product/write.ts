@@ -5,7 +5,7 @@
 import { candidateLines } from './candidates.js';
 import { glossaryEntries } from './glossary.js';
 import { lineProblem, trimLineEnd, visibleLines } from './lines.js';
-import { RETIRED_HEADING, RULE_ID, ruleLines } from './rules.js';
+import { RETIRED_HEADING, RULE_ID, ruleLines, ticketlessNumber } from './rules.js';
 import { SECRET_FIX, secretProblem } from './secret.js';
 
 export type ProductKind = 'rules' | 'glossary' | 'candidates';
@@ -165,7 +165,8 @@ export function applyProductActions(kind: ProductKind, current: string, actions:
 
   /** An unused id of this run's space, or a refusal reason. */
   const newId = (): string | undefined => {
-    const id = `${prefix}${nextRuleNumber(prefix, [textOf(doc), ...seen])}`;
+    const next = nextRuleNumber(prefix, [textOf(doc), ...seen]);
+    const id = `${prefix}${'ticketless' in origin ? ticketlessNumber(next, 'writer') : next}`;
     return RULE_ID.test(id) ? id : undefined;
   };
   const noId = `no rule id is left for ${originName(origin)}`;

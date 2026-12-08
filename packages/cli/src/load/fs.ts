@@ -3,7 +3,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { appendedBlocks, BUSINESS_RULES_FILE, branchGlob, branchIdCandidates, branchIdOf, branchTemplateOf, branchTypesOf, CALL_SIGN, CONVENTIONS_FILE, DEFAULT_BRANCH_TEMPLATE, expandBranchTypes, GLOSSARY_FILE, isIntactRender, isResearchPath, isResearchRecord, isSha, isSideBranchTip, loadConfig, loadSnapshot, normaliseText, ownRecordsOnly, peopleOf, pinOf, RETIRED_FILES, SAFE_ID, scopeLines, shaEqual, sliceBranchName, splitRepoPath, TESTS_BASELINE, workOf } from '@accord-dev/accord-core';
+import { appendedBlocks, BUSINESS_RULES_FILE, branchGlob, branchIdCandidates, branchIdOf, branchTemplateOf, branchTypesOf, CALL_SIGN, CONVENTIONS_FILE, DEFAULT_BRANCH_TEMPLATE, expandBranchTypes, GLOSSARY_FILE, isIntactRender, isResearchPath, isResearchRecord, isSha, isSideBranchTip, loadConfig, loadSnapshot, normaliseText, ownRecordsOnly, peopleOf, pinOf, RETIRED_FILES, SAFE_ID, scopeLines, shaEqual, sliceBranchName, splitRepoPath, TESTS_BASELINE, underMapFolder, workOf } from '@accord-dev/accord-core';
 import type { AccordConfig, BranchChange, BranchFact, ContentSince, RepoSnapshot, ResearchFact, SnapshotInput } from '@accord-dev/accord-core';
 import { gitStartFailure, runGitSync } from './git-spawn.js';
 import { resolveRepo } from './repos.js';
@@ -64,7 +64,10 @@ function accordFiles(root: string): Record<string, string> {
   for (const d of readdirSync(accordDir, { recursive: true, withFileTypes: true })) {
     if (!d.isFile()) continue;
     const abs = join(d.parentPath, d.name);
-    files[relative(root, abs).split(sep).join('/')] = readFileSync(abs, 'utf8');
+    const rel = relative(root, abs).split(sep).join('/');
+    // the committed system map is for the person: it is never read as accord text, however large
+    if (underMapFolder(rel)) continue;
+    files[rel] = readFileSync(abs, 'utf8');
   }
   return files;
 }
@@ -98,6 +101,7 @@ function accordListing(root: string): { files: Record<string, string>; ticketIds
       continue;
     }
     if (rel.startsWith('accord/tickets/')) continue;
+    if (underMapFolder(rel)) continue;
     files[rel] = readFileSync(abs, 'utf8');
   }
   return { files, ticketIds: ticketIds.sort(), records };

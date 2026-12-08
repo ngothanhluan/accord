@@ -13,6 +13,7 @@ import type { GateRule } from './rules.js';
 import { forbiddenLines, trailerReason } from './trailers.js';
 import { commitRuleNotInForce, commitRuleOf, commitRuleProblem, commitRuleRefusal } from '../commits/rule.js';
 import { claimPinBefore, COMMIT_MESSAGE_FROM, REPOS_FROM } from '../round/pin.js';
+import { underMapFolder } from '../product/map.js';
 
 const ticketFile = (id: string) => 'accord/tickets/' + id + '.md';
 const verificationFile = (id: string) => 'accord/tickets/' + id + '/verification.md';
@@ -257,9 +258,12 @@ const PRODUCT_PATHS: readonly string[] = [
   'accord/product/security.md',
 ];
 
-/** Every path is the ticket's own file, lies in its folder (spec §11), or is one of the product files the owner's accepted lines are written to. */
+/**
+ * Every path is the ticket's own file, lies in its folder (spec §11), is one of the product files the owner's accepted lines are written to, or lies in the map folder: a map changes no behaviour and is refreshed
+ * inside the ticket's own pull request, so a refresh after verify must not stale the review.
+ */
 export const ownRecordsOnly = (id: string, paths: readonly string[]): boolean =>
-  paths.every((p) => p === ticketFile(id) || PRODUCT_PATHS.includes(p) || p.startsWith('accord/tickets/' + id + '/'));
+  paths.every((p) => p === ticketFile(id) || PRODUCT_PATHS.includes(p) || underMapFolder(p) || p.startsWith('accord/tickets/' + id + '/'));
 
 /** A commit that changes a path outside the ticket's own records, or a merge whose own changes git could not show. */
 export const handMade = (id: string, c: AfterVerifyCommit): boolean => c.files === undefined || !ownRecordsOnly(id, c.files);

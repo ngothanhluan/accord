@@ -17,6 +17,9 @@ import {
   emptyProduct,
   GLOSSARY_FILE,
   glossaryCode,
+  MAP_FOLDER,
+  mapEnabled,
+  mapStale,
   missingCode,
   missingTerms,
   productBytes,
@@ -281,6 +284,35 @@ function afterMerge(read: RepoSnapshot, facts: AuditFact[], gaps: AuditGap[]): v
   }
 }
 
+/** One git call of the stale-map check, run in the main repository: the first line of its output, or the message when git failed. A failure is a value, never a thrown error. */
+function gitLine(root: string, args: readonly string[]): { line: string } | { error: string } {
+  const r = spawnSync('git', [...args], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: GREP_MAX_BUFFER, timeout: GREP_TIMEOUT_MS });
+  if (r.error !== undefined) return { error: r.error.message.split(/\r?\n/)[0].slice(0, 120) };
+  if (r.status !== 0) return { error: (r.stderr.split(/\r?\n/).find((l) => l.trim() !== '') ?? `git exited ${r.status}`).slice(0, 120) };
+  return { line: r.stdout.split(/\r?\n/)[0].trim() };
+}
+
+/**
+ * The stale-map warning of the main repository, read only when `tool` names a map tool: with none set no git process starts and nothing is said. Two git calls whatever the number of tickets and the size of
+ * the tree: the last commit that changed the map folder, then the count of commits since it that changed a path outside accord/. It is a warning a person reads and blocks nothing.
+ */
+export function staleMap(root: string, tool: string | undefined): { facts: AuditFact[]; gaps: AuditGap[] } {
+  const gaps: AuditGap[] = [];
+  if (!mapEnabled(tool)) return { facts: [], gaps };
+  const notChecked = (why: string): { facts: AuditFact[]; gaps: AuditGap[] } => ({ facts: [{ name: 'map-stale', value: `not checked (${shown(why)})` }], gaps });
+  const last = gitLine(root, ['-c', 'log.showSignature=false', 'log', '--no-show-signature', '-1', '--format=%H', '--', MAP_FOLDER]);
+  if ('error' in last) return notChecked(last.error);
+  let later = 0;
+  if (last.line !== '') {
+    const count = gitLine(root, ['rev-list', '--count', `${last.line}..HEAD`, '--', '.', ':(exclude)accord']);
+    if ('error' in count) return notChecked(count.error);
+    later = Number(count.line);
+  }
+  const draft = mapStale({ enabled: true, ...(last.line === '' ? {} : { lastMapCommit: last.line.slice(0, 7) }), laterCommits: Number.isFinite(later) ? later : 0 });
+  if (draft !== undefined) gaps.push({ id: 'map-stale', text: shown(draft.text), fix: draft.fix });
+  return { facts: [], gaps };
+}
+
 /**
  * Group 7. The default branch's snapshot is read in a guard: `accord audit` keeps its checkout preflight, so a failed read says `not checked` and never stops the other groups. With no default ref
  * the checks that compare with it have nothing to compare with and say so; the checks of the working tree run either way.
@@ -296,5 +328,8 @@ export function auditProduct(ctx: CommandContext): { facts: AuditFact[]; gaps: A
   if (read !== undefined) overCap(ctx, read, gaps);
   ruleTests(ctx, facts, gaps);
   candidates(ctx, facts, gaps);
+  const map = staleMap(ctx.root, ctx.snapshot.config?.map?.tool);
+  facts.push(...map.facts);
+  gaps.push(...map.gaps);
   return { facts, gaps };
 }

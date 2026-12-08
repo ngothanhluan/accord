@@ -15,6 +15,7 @@ import {
   exemptSection,
   fetchLine,
   isRunnableLens,
+  MAP_FOLDER,
   lensesSection,
   lensMatches,
   otherRepositoryLine,
@@ -36,6 +37,9 @@ import { shown } from '../load/script-trust.js';
 import type { CommandContext } from '../run.js';
 import { securitySections, securityText } from './review-package.js';
 
+/** The committed system map is for the person: a package of a reviewer neither shows a line of it nor counts it among the changes a reply must cover. */
+const NO_MAP = ':(exclude)' + MAP_FOLDER;
+
 /** The commit a ref names, as its full sha. A ref that starts with `-` is refused before any git call could read it as an option. */
 function commitOf(root: string, ref: string): string {
   if (ref.startsWith('-')) throw new UsageError('not a git ref: ' + ref);
@@ -52,7 +56,7 @@ function commitOf(root: string, ref: string): string {
 
 /** Lines added plus lines removed over `range`; a binary file's `-` counts 0. Renames are not followed, so a moved file counts as removed and added: the total never reads low. */
 function changedLines(root: string, range: string): number {
-  const out = execFileSync('git', ['diff', '--numstat', '--no-color', '--no-ext-diff', '--no-renames', range, '--'], {
+  const out = execFileSync('git', ['diff', '--numstat', '--no-color', '--no-ext-diff', '--no-renames', range, '--', NO_MAP], {
     cwd: root,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -75,12 +79,12 @@ function changedFiles(root: string, range: string): ChangedFile[] {
   const git = (args: string[]): string =>
     execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
   const binary = new Set<string>();
-  for (const entry of git(['diff', '--numstat', '-z', '--no-color', '--no-ext-diff', '--no-renames', range, '--']).split('\0')) {
+  for (const entry of git(['diff', '--numstat', '-z', '--no-color', '--no-ext-diff', '--no-renames', range, '--', NO_MAP]).split('\0')) {
     const first = entry.indexOf('\t');
     const second = first < 0 ? -1 : entry.indexOf('\t', first + 1);
     if (second >= 0 && entry.startsWith('-\t-\t')) binary.add(entry.slice(second + 1));
   }
-  const parts = git(['diff', '--raw', '-z', '--no-color', '--no-ext-diff', '--no-renames', '--no-abbrev', range, '--']).split('\0');
+  const parts = git(['diff', '--raw', '-z', '--no-color', '--no-ext-diff', '--no-renames', '--no-abbrev', range, '--', NO_MAP]).split('\0');
   const files: ChangedFile[] = [];
   for (let i = 0; i < parts.length; i++) {
     const meta = parts[i] as string;

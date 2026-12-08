@@ -4,7 +4,7 @@ description: Use when the owner asks for a repository audit. Reports what a mach
 license: MIT
 argument-hint: "[no arguments]"
 kind: skill
-loads: [audit/draft.md, shared/ask.md]
+loads: [audit/draft.md, audit/product.md, shared/ask.md]
 ---
 
 `/accord-audit` audits this repository. It is optional and runs only when the owner asks: no gate runs it, no gate points to it, and nothing here starts without the owner's word. The audit never edits code or linter configuration; it reports, and the owner decides.
@@ -27,6 +27,8 @@ loads: [audit/draft.md, shared/ask.md]
    - `enforced-by-missing`: a draft ticket that adds the check the conventions line names, or corrects the line.
    - `finding-kind-repeated`: a draft ticket that adds a line to `accord/product/conventions.md` written `- <convention> — enforced by: <rule id or path>`, together with the check that enforces it.
    - When a `slop-scan` fact says `slop scan cut at <n> files`, say the long files and hot spots are those of the files read before the cut, not of the whole tree.
+
+7. Give each product-knowledge gap its walk, one at a time and only on the owner's yes. `candidate-ready` and `candidate-stale`: follow `./product.md`. `product-empty`: offer the folder scan of one folder the owner names, which `./draft.md` writes into the candidates file; rules and glossary entries are the owner's own words through `accord rules write` and `accord glossary write`, never drafted here. `glossary-term-missing`, `glossary-code-missing`, `rule-test-missing`, `product-over-cap` and `rule-changed-after-merge`: show the fix and, on a yes, queue a draft ticket through `/accord queue <idea>`.
 
 ## Rules
 

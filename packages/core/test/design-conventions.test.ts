@@ -168,3 +168,14 @@ describe('the product storage record', () => {
     expect(flat(paragraph('Product text'))).toContain('`lint.product-cap`');
   });
 });
+
+// Phase 14 plan 13 (D-05, D-08, D-24): the design record states who proposes, whose yes binds, the after-review rule over the product files, the pull request block and the CODEOWNERS offer.
+describe('the design record of product proposals', () => {
+  it('risk:regression names the after-review rule, the Proposed: line, the pull request block and the CODEOWNERS offer (D-05, D-08)', () => {
+    const text = flat(paragraph('Product proposals'));
+    expect(text, 'the Product proposals paragraph').not.toBe('');
+    for (const phrase of ['gate.product-after-review', 'LOCKED', '`Proposed: <kind> <action line>`', 'CODEOWNERS', 'no named confirmer', 'last slice', 'which accord cannot check']) {
+      expect(text, phrase).toContain(phrase);
+    }
+  });
+});

@@ -158,3 +158,48 @@ it('risk:regression review-record names the Proposed grammar and that only accor
     ),
   ).toEqual([]);
 });
+
+const executorText = agents.get('.claude/agents/accord-executor.md') ?? '';
+
+it('risk:data-loss a delivered rule that contradicts the ticket stops the executor and the reviewer with BLOCKED: conflict naming the rule id, and only the owner, the writer or a verify proposal answered yes corrects it (D-06)', () => {
+  expect(
+    eachFile(
+      (dir) => stagePath('build', undefined, dir),
+      (text) =>
+        lacks(text, [
+          "`BLOCKED: conflict`: ask the owner, as for a veto. When it names a rule id, put the rule and the ticket's Intent line to the owner",
+          'the rule is corrected only by a `change` or `retire` proposal answered yes at verify (`./verify-product.md`) or by a ticketless `accord rules write` pull request, never by an executor, a reviewer or you',
+        ]),
+    ),
+  ).toEqual([]);
+  expect(executorText, 'accord-executor is missing from the render').not.toBe('');
+  expect(lacks(flat(executorText), ["A delivered business rule that contradicts the ticket's Intent returns `BLOCKED: conflict`, naming the rule id; you never edit a rule."])).toEqual([]);
+  for (const [name, text] of [['accord-reviewer', reviewerText], ['accord-final-reviewer', finalReviewerText]] as const) {
+    expect(lacks(flat(text), ["A delivered rule that contradicts the ticket's Intent is no finding: reply `BLOCKED: conflict`, naming the rule id, and report nothing else."]), name).toEqual([]);
+  }
+  expect(
+    eachFile(
+      (dir) => stagePath('review', 'record', dir),
+      (text) => lacks(text, ["A reviewer reply that is `BLOCKED: conflict` naming a rule id is not recorded: ask the owner as `./build.md` says for a conflict, and never edit the rule."]),
+    ),
+  ).toEqual([]);
+});
+
+it('risk:security no skill or agent tells a session or an agent to write the rules, glossary or candidates file by hand (T-14-28, D-06)', () => {
+  const FILE = String.raw`(?:accord/product/)?(?:business-rules|glossary|candidates)\.md`;
+  const VERB_FILE = new RegExp(String.raw`\b(?:write|writes|edit|edits|append|appends|add|adds|create|creates|type)\b[^.` + '`' + String.raw`]{0,40}` + '`?' + FILE, 'i');
+  const BY_HAND = new RegExp(FILE + String.raw`[^.]{0,80}by hand|by hand[^.]{0,80}` + FILE, 'i');
+  const hits: string[] = [];
+  for (const [path, text] of [...rendered, ...agents]) {
+    for (const sentence of flat(text).split(/(?<=[.;])\s+/)) {
+      if (!new RegExp(FILE).test(sentence)) continue;
+      if (VERB_FILE.test(sentence) || BY_HAND.test(sentence)) hits.push(path + ': ' + sentence.slice(0, 160));
+    }
+  }
+  expect(hits).toEqual([]);
+  // the guard sees a hand write when one is taught
+  expect(VERB_FILE.test('Then write the rule into `accord/product/business-rules.md`.')).toBe(true);
+  expect(VERB_FILE.test('Append a line to glossary.md.')).toBe(true);
+  expect(BY_HAND.test('Edit candidates.md by hand')).toBe(true);
+  expect(VERB_FILE.test('run `accord rules write <file> --ticket <id>`; the head comment of `accord/product/business-rules.md` says the shape')).toBe(false);
+});

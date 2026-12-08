@@ -1769,6 +1769,14 @@
       "where": "packages/core/skills/accord/lane-s.md",
       "text": "First write every line under the ledger's `## Conventions` into `accord/product/conventions.md` (nothing when it has none) and commit it with the ticket's records.",
       "plan": "14-11"
+    },
+    {
+      "file": "packages/core/agents/executor.md",
+      "rule": "Stop and return `BLOCKED` with a question when the work would change architecture or a public interface, or would cross a veto. A fix that would cross a Veto or a Decision of the ticket returns `BLOCKED: conflict`, naming that line, instead of a workaround.",
+      "cover": "rule",
+      "where": "packages/core/agents/executor.md",
+      "text": "A fix that would cross a Veto or a Decision of the ticket returns `BLOCKED: conflict`, naming that line, instead of a workaround.",
+      "plan": "14-11"
     }
   ],
   "legacy": [

@@ -205,6 +205,8 @@ export { PRODUCT_KINDS, PROPOSED_LINE, checkProposed, parseProposed, proposalAns
 export type { ParsedProposal, ProposalAnswers, ProposalSource, ProposedResult, RecordedProposal } from './product/proposed.js';
 export { SECRET_FIX, secretProblem } from './product/secret.js';
 export type { SecretProblem } from './product/secret.js';
+export { PRODUCT_PR_HEADING, PRODUCT_PR_INTRO, productPrBlock } from './product/pr-block.js';
+export type { ProductTexts } from './product/pr-block.js';
 export {
   ADDED_RULE_PREFIX, AGENT_CHANNELS, BLOCK_ORDER, CHANGED_DUTY, CHANGED_HEADING, CHANGED_WITHHELD_LINE, CONVENTIONS_HEADING, EPIC_DUTY, FINDINGS_DUTY, FINDINGS_HEADING, GLOSSARY_DUTY, GLOSSARY_HEADING, JUDGE_DUTY, NO_DEFAULT_REF_LINE, REJECTED_DUTY,
   REJECTED_HEADING, RELATED_DUTY, ROLE_BLOCKS, RULES_HEADING, RULES_INTENT_DUTY, RULES_JUDGE_DUTY, RULES_WRITER_DUTY, TEST_ONLY_LINE, WRITER_DUTY, WRITER_ROLES, briefText, changedBlock, changedWithheldLine, conventionsBlock, deliveredRules, findingsBlock, glossaryBlock,

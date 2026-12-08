@@ -11,6 +11,7 @@ Each section lists what changes for tickets in flight and for repositories pinne
 ### Changes to watch
 
 - The ticketless rule ids (`<YYYYMMDD>-<INITIALS>.r<n>`) that `accord rules write` gives are now even-numbered (`.r2`, `.r4`) and the ones `accord upgrade` gives to id-less rule lines are odd-numbered (`.r1`, `.r3`). Ids already in a file stay as they are, and a new id is the next even (or odd) number above the highest one the file holds for that date and initials.
+- Merge or close any open `upgrade/` or `rules/` pull request that 0.32.0 opened before you run `accord upgrade` or `accord rules write` with 0.32.1. 0.32.0 numbered ticketless ids densely, neither command can see an unmerged branch, and an id the 0.32.0 pull request holds can meet a new one of the same date and initials (both pull requests lint clean on their own). Ids already merged are safe.
 
 ### Fixes
 

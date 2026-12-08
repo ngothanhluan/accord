@@ -5,7 +5,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { claimedUnder, cleanup, commitMsg, gitRun, makeEmptyRepo, run, writeFiles } from './helpers/repo.js';
-import { CONFIG, laneTicket, PLAN } from '../../../test/helpers/lane.js';
+import { CONFIG, laneTicket, PLAN, pinned } from '../../../test/helpers/lane.js';
 
 const RULES = 'accord/product/business-rules.md';
 const RULE_A = '- P-5.r1 money: amounts are rounded to two decimal places';
@@ -26,7 +26,8 @@ function sandbox(claim = '0.32.0'): string {
   try {
     identity(repo);
     writeFiles(repo, {
-      'accord/config.yml': CONFIG,
+      // a claim below the running release needs a base at that release too: the claim pin may not sit under the merge base's pin
+      'accord/config.yml': pinned(claim),
       'accord/tickets/T-1.md': laneTicket('T-1'),
       'accord/product/conventions.md': '- Keep every function under forty lines.\n',
       [RULES]: ['# Business rules', '', RULE_A, '- Rejected: P-5.r1 round half to even — the finance team wants half away from zero', ''].join('\n'),
@@ -35,9 +36,11 @@ function sandbox(claim = '0.32.0'): string {
     const base = commitMsg(repo, 'claim: T-1');
     gitRun(repo, 'branch', '-M', 'main');
     gitRun(repo, 'switch', '-q', '-c', 't/T-1');
+    // the claim comes first on the branch, as in a real ticket: an empty claim commit at the tip would be no code commit for a round head to stand on
+    claimedUnder(repo, claim, 'T-1');
     writeFiles(repo, { 'accord/tickets/T-1/plan.md': PLAN.replace('abc1234', base), 'src/a.ts': 'export const a = 2;\n', [RULES]: ['# Business rules', '', RULE_A, RULE_NEW, ''].join('\n') });
     commitMsg(repo, 'code and a rule');
-    claimedUnder(repo, claim, 'T-1');
+    writeFiles(repo, { 'accord/config.yml': CONFIG }); // the working copy runs the current release, as after an upgrade
     return repo;
   } catch (e) {
     cleanup(repo);

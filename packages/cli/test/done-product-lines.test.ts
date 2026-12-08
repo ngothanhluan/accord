@@ -81,7 +81,7 @@ describe('a rule written after the converged round of a lane S ticket', () => {
     const files = S_FILES(CONFIG);
     gateReadyIn(files, 'S-1');
     writeFiles(repo, { 'accord/config.yml': CONFIG, [P('S-1')]: files[P('S-1')] });
-    commitMsg(repo, 'ready: S-1');
+    commitMsg(repo, 'ready: S-1', undefined, true); // allow-empty: the config and the ready ticket may equal the base at the running release
     writeFiles(repo, { 'src/a.ts': 'b\n' });
     commitMsg(repo, 'change');
     const head = gitRun(repo, 'rev-parse', 'HEAD').trim();

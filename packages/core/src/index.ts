@@ -251,6 +251,8 @@ export { isSideBranchTip, sideBranchName, sideBranchSubject } from './status/sid
 export type { SideKind } from './status/side-branch.js';
 export { auditLines, CONVENTIONS_THIN, conventionLines, conventionsEmpty } from './audit/conventions.js';
 export type { AuditFact, AuditGap } from './audit/conventions.js';
+export { CANDIDATE_STALE_DAYS, candidateStatus, decisionsOf, emptyProduct, glossaryCode, missingCode, missingTerms, testTargets } from './audit/product.js';
+export type { CandidateFacts, CandidateReady, CandidateState, CodeRef, ProductEmpty, TermFinding, TestTarget } from './audit/product.js';
 export { CONFIG_KEYS, newKeys, setKeysOf } from './audit/keys.js';
 export type { ConfigKeyRow } from './audit/keys.js';
 export { CONFIG_AREAS } from './audit/config-areas.js';

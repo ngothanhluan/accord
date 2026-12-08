@@ -26,6 +26,8 @@ const EXEMPT: Readonly<Record<string, string>> = {
   'accord/ids.md': '   `gh pr create --head <branch> --base <base> --title "<title>" --body "<reason>"` when `gh` is available,',
   // conventions-draft PR: fixed body, CONTEXT Ruling (plan check, 2026-11-20): a team template asks for testing or screenshot sections that do not apply to a conventions.md change
   'audit/draft.md': '7. Open the pull request when `gh` is available with `gh pr create --head <branch> --base <base> --title "<title>" --body "Convention lines the owner accepted in /accord-audit."`, using the lines it printed; otherwise show the `branch:` line and ask the owner to open it.',
+  // candidate-promotion PR: fixed body, as the conventions draft above: a team template asks for testing or screenshot sections that do not apply to a business rules change
+  'audit/product.md': '5. Open the pull request when `gh` is available with `gh pr create --head <branch> --base <base> --title "<title>" --body "Candidate promoted into the business rules in /accord-audit, on the owner\'s yes."`, using the lines it printed; otherwise show the `branch:` line and ask the owner to open it. Say the pull request waits for the owner. Do not merge it, with or without admin rights: once merged the rule reaches every executor brief.',
 };
 
 /** Every skill source with the lines that hold `gh pr create`, keyed by its posix path under packages/core/skills/. */

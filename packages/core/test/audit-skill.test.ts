@@ -258,3 +258,52 @@ it('risk:regression the audit, config and upgrade skills say each rule once and 
   gone('upgrade/SKILL.md', upgrade, ['Every other decision on a ticket is a Ruling']);
   expect(bad).toEqual([]);
 });
+
+// Phase 14 G4 (D-09a, D-04, decision 11): the audit skill walks the candidates the audit lists and runs the folder scan, each write on a pull request of its own and never inside a ticket.
+it('risk:regression the audit skill loads product.md, promotes a candidate only on a yes through the rules writer and carries no promotion in a ticket (D-09a)', () => {
+  const skill = flat(skills['audit/SKILL.md' as SkillKey] ?? '');
+  const product = flat(skills['audit/product.md' as SkillKey] ?? '');
+  expect(product, 'audit/product.md is not shipped').not.toBe('');
+  const raw = readFileSync(new URL('../skills/audit/SKILL.md', import.meta.url), 'utf8');
+  expect(raw.split('\n').find((l) => l.startsWith('loads:')) ?? '').toContain('audit/product.md');
+  for (const p of ['`candidate-ready`', '`candidate-stale`', '`./product.md`', '`./draft.md`', '`product-empty`'])
+    if (!skill.includes(p)) throw new Error('audit/SKILL.md lacks: ' + p);
+  const bad: string[] = [];
+  for (const p of [
+    '`candidate-ready`',
+    '`candidate-stale`',
+    'one at a time',
+    'as `./ask.md` says',
+    '`accord rules write <file>`',
+    '`promote <line>: <domain>: <rule text>`',
+    'on a pull request of its own',
+    'Never put the promotion into a ticket',
+    'A no leaves the line where it is',
+    'nothing is retired',
+    'Do not merge it, with or without admin rights',
+  ])
+    if (!product.includes(p)) bad.push('product.md lacks: ' + p);
+  expect(bad).toEqual([]);
+  expect(Buffer.byteLength(readFileSync(new URL('../skills/audit/SKILL.md', import.meta.url), 'utf8'), 'utf8')).toBeLessThanOrEqual(6000);
+});
+
+it('risk:security the folder scan writes observed lines to the candidates file, each no as a not-a-rule line, both on separate pull requests, and keeps the old no-trace sentence out (D-04, T-14-35)', () => {
+  const raw = skills['audit/draft.md' as SkillKey] ?? '';
+  const draft = flat(raw);
+  const bad: string[] = [];
+  for (const p of [
+    'Folder scan',
+    '`evidence: <path>#<symbol>`',
+    '`seen: <YYYY-MM-DD>`',
+    '`accord candidates write <file>`',
+    '`not a rule: <text> — <reason>`',
+    '`accord rules write <file>`',
+    'separate pull request',
+    'path and symbol only',
+    'Ask the owner one line at a time, as `./ask.md` says.',
+    'you never merge the pull request',
+  ])
+    if (!draft.includes(p)) bad.push('draft.md lacks: ' + p);
+  if (draft.includes('keeps no trace')) bad.push('draft.md still says a no keeps no trace');
+  expect(bad).toEqual([]);
+});

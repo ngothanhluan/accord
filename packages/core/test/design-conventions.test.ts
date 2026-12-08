@@ -179,3 +179,34 @@ describe('the design record of product proposals', () => {
     }
   });
 });
+
+// Phase 14 plan 15 (D-10, D-11, D-12): the design record states how the measurement is run, what it counts, the thresholds and what each outcome builds, and that its report holds counts only.
+describe('the design record of the product measurement', () => {
+  it('risk:regression names the script, the four metrics, the baseline, the thresholds and their three outcomes and the counts-only report (D-10, D-11, D-12)', () => {
+    const text = flat(paragraph('Product measurement'));
+    expect(text, 'the Product measurement paragraph').not.toBe('');
+    for (const phrase of [
+      'product-measure.mjs <repository path>',
+      'calls no model',
+      '15 rules or 10 glossary terms',
+      'the last five done tickets claimed before them',
+      '(a)',
+      '(b)',
+      '(c)',
+      '(d)',
+      '`--confirmed`',
+      '`--replay`',
+      'PASS is at least 2 of 5',
+      'growth of at most 20%',
+      'path scoping and an `accord rules confirm` command are not built',
+      'SWITCH is growth above 20% with no executor-side cite',
+      'No verdict reads review rounds or total tokens',
+      '`overview.md`',
+      'docs/benchmark/<date>-product.md',
+      'counts only',
+      'a path segment of one of its remotes',
+    ]) {
+      expect(text, phrase).toContain(phrase);
+    }
+  });
+});

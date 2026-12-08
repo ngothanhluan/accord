@@ -108,3 +108,24 @@ it('risk:regression every rule id and gap id G3 added appears in the Unreleased 
   const ids = ['lint.conventions-enforced-by', 'finding-kind-repeated', 'file-too-long', 'slop-hot-spot', 'enforced-by-missing'];
   expect(ids.filter((id) => !notes.includes(id))).toEqual([]);
 });
+
+/** The paragraph of `**Group 7.**` flattened, up to the next bold name; empty when the design record has none. */
+const group7 = (): string => {
+  const body = flat(design);
+  const at = body.indexOf('**Group 7.**');
+  if (at < 0) return '';
+  const next = body.indexOf(' **', at + 12);
+  return body.slice(at, next < 0 ? undefined : next);
+};
+
+// one case per gap id of group 7 (D-09a, D-14, D-15, D-18): the design record names it where the paragraph says what raises it
+for (const id of ['product-empty', 'glossary-term-missing', 'glossary-code-missing', 'product-over-cap', 'rule-test-missing', 'candidate-ready', 'candidate-stale', 'rule-changed-after-merge']) {
+  it(`risk:regression the design record names the group 7 gap \`${id}\``, () => {
+    expect(group7(), 'docs/design.md has no **Group 7.** paragraph').not.toBe('');
+    expect(group7()).toContain('`' + id + '`');
+  });
+}
+
+it('risk:regression the group 7 paragraph says how the identifiers are found, that nothing is a lint or gate finding, the stale age and the main repository scope (D-09a, D-15, D-18)', () => {
+  expect(lacks(group7(), ['one `git grep`', 'never a lint or gate finding', 'with no test report', '90 days', 'main repository', 'accord rules write', 'accord candidates write'])).toEqual([]);
+});

@@ -15,8 +15,11 @@ export type ProductRead =
   | { kind: 'text'; copy: 'working' | 'default'; text: string; note?: 'no-default-ref'; file?: string }
   | { kind: 'absent'; copy: 'working' | 'default'; note?: 'no-default-ref'; file?: string }
   | { kind: 'not-regular'; copy: 'working' | 'default'; note?: 'no-default-ref'; file?: string };
-/** The branch's own change to the product file (the merge-base diff), or why it could not be told. */
-export type ProductChange = { kind: 'diff'; text: string } | { kind: 'unknown'; why: string };
+/**
+ * The branch's own change to the product files (the merge-base diff), or why it could not be told. `files` are the repository paths the diff covers (the conventions alone when it is left out); `headRules` is the text
+ * of the business rules at the branch's head, given when that file is among them, from which the rules the ticket adds are told.
+ */
+export type ProductChange = { kind: 'diff'; text: string; files?: readonly string[]; headRules?: string } | { kind: 'unknown'; why: string };
 
 /** Every role a block set is built for (D-03, D-20, D-30). */
 export type ProductRole = 'executor' | 'fix-executor' | 'planner' | 'scout' | 'critic' | 'judge' | 'reviewer' | 'foreign-reviewer' | 'main-session' | 'lane-s-session';
@@ -28,6 +31,8 @@ export const BLOCK_ORDER: readonly BlockKind[] = ['ruleset', 'related', 'rejecte
  * D-03, D-30: which blocks each role gets. Only the planner, scout, critic, judge and reviewer (the roles of the `EPIC_ROLES` agents) get the epic block, and the executor never does.
  * The judging roles (judge, reviewer, foreign-reviewer, D-05) get `changed` and, beside it, `conventions` under JUDGE_DUTY. The foreign reviewer has no ticket and gets no ruleset here.
  * The glossary and the rules blocks are the ones of a ticket claimed at or after the release that delivers them (`layout: 'shared'` leaves them out). The scout gets the glossary and never the rules, so it reports what the code does without the rules to bend its reading; it still gets the Rejected lines of the business rules, as the planner and the critic do.
+ * The reviewer and the judge read the default branch's glossary and rules, with the branch's change to them under `changed`; the foreign reviewer has no ticket and is given neither, its change stays the conventions alone. The lane S session writes the code itself,
+ * so it gets what the other writers get, the Rejected lines included, and in the shared layout the conventions alone.
  */
 export const ROLE_BLOCKS: Readonly<Record<ProductRole, readonly BlockKind[]>> = {
   executor: ['ruleset', 'conventions', 'glossary', 'rules'],
@@ -35,18 +40,18 @@ export const ROLE_BLOCKS: Readonly<Record<ProductRole, readonly BlockKind[]>> = 
   planner: ['ruleset', 'related', 'rejected', 'epic', 'conventions', 'glossary', 'rules'],
   scout: ['ruleset', 'related', 'rejected', 'epic', 'glossary'],
   critic: ['ruleset', 'related', 'rejected', 'epic', 'glossary', 'rules'],
-  judge: ['ruleset', 'rejected', 'epic', 'conventions', 'changed'],
-  reviewer: ['ruleset', 'epic', 'conventions', 'changed'],
+  judge: ['ruleset', 'rejected', 'epic', 'conventions', 'glossary', 'rules', 'changed'],
+  reviewer: ['ruleset', 'epic', 'conventions', 'glossary', 'rules', 'changed'],
   'foreign-reviewer': ['conventions', 'changed'],
   'main-session': ['ruleset'],
-  'lane-s-session': ['conventions'],
+  'lane-s-session': ['rejected', 'conventions', 'glossary', 'rules'],
 };
 /**
  * Phase 8.5 D-04: the CLI channel of each accord agent, by the name it renders under: the command whose output (or file) gives that agent the ruleset, the epic block and, where its role's blocks
  * hold `conventions`, the team's conventions, the same on every tool. A test fails when an agent source names the product files while no channel with `conventions` covers it. The scout and critic
  * channels carry no whole conventions block (D-20: they get the Rejected lines of it), so they are listed for the ruleset, the related tickets and the epic block and never count as conventions
- * channels. The executor source no longer reads `accord/product/` by itself: its brief carries the conventions, the glossary and the business rules. The prose reads of `accord/product/` in the planner and
- * reviewer sources stay until their channels carry the same blocks.
+ * channels. No agent source reads `accord/product/` by itself any more: the brief, the related files and the review package carry the conventions, the glossary and the business rules
+ * each role's duty needs.
  */
 export const AGENT_CHANNELS: Readonly<Record<string, { command: string; role: ProductRole }>> = {
   'accord-executor': { command: 'accord brief', role: 'executor' },
@@ -63,7 +68,7 @@ export const AGENT_CHANNELS: Readonly<Record<string, { command: string; role: Pr
 /** The roles that write code or plans: they follow the conventions; every other role judges against them. */
 export const WRITER_ROLES: readonly ProductRole[] = ['executor', 'fix-executor', 'planner', 'lane-s-session'];
 /** The roles whose Rejected block holds the Rejected lines of business-rules.md after those of conventions.md, when the caller gives that read and the layout delivers the business rules. */
-export const RULES_REJECTED_ROLES: readonly ProductRole[] = ['planner', 'scout', 'critic'];
+export const RULES_REJECTED_ROLES: readonly ProductRole[] = ['planner', 'scout', 'critic', 'judge', 'lane-s-session'];
 
 /** D-24: one duty line per block, one sentence, said once; pinned by packages/core/test/__golden__/product-blocks.txt. The ruleset gets none: its own first sentence is its duty. */
 export const WRITER_DUTY = 'Follow every line below in every commit and every file you write, and never guess the text of a line shown as withheld.';
@@ -89,7 +94,10 @@ export const RULES_HEADING = '## Business rules';
 /** D-07: said right after the duty line when the default branch could not be read and the copy below is the working tree's. */
 export const NO_DEFAULT_REF_LINE = "(the default branch could not be read in this clone, so this is the working tree's copy)";
 /** D-08: what stands in the place of a changed line that breaks a delivery rule; it never quotes the line. */
-export const CHANGED_WITHHELD_LINE = `(accord withheld a changed line of ${CONVENTIONS_FILE}: it breaks a delivery rule; run accord lint)`;
+export const changedWithheldLine = (file: string): string => `(accord withheld a changed line of ${file}: it breaks a delivery rule; run accord lint)`;
+export const CHANGED_WITHHELD_LINE = changedWithheldLine(CONVENTIONS_FILE);
+/** What a rule the ticket adds is printed after, at the end of the changed block: one line per rule, so a finding can cite it. */
+export const ADDED_RULE_PREFIX = 'added by this ticket: ';
 
 /** The related tickets of one ticket: the lines `relatedParts` builds under `# Related tickets of <id>`. Ticket text, line-checked by `ticketLines` at TICKET_MAX_LINE inside `relatedParts` (R-12, Phase 08.8 D-05). */
 export interface RelatedParts {
@@ -175,37 +183,61 @@ export function rulesBlock(read: ProductRead, role: ProductRole): string {
 const GIT_HEADERS = ['diff --git ', 'index ', '--- ', '+++ ', 'new file mode', 'deleted file mode', 'old mode', 'new mode', 'similarity index', 'dissimilarity index', 'rename from', 'rename to', 'copy from', 'copy to', 'Binary files'];
 const HUNK_HEADER = /^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/;
 
+/** The files a change covers named in one phrase: a lone file by its path, several as `<first path>, <others by name> or <last by name>`; the others are named without the folder the first one sits in. */
+function filesPhrase(files: readonly string[]): string {
+  const [first, ...rest] = files;
+  if (rest.length === 0) return first;
+  const dir = first.slice(0, first.lastIndexOf('/') + 1);
+  const names = [first, ...rest.map((f) => (f.startsWith(dir) ? f.slice(dir.length) : f))];
+  return names.length === 2 ? names.join(' or ') : names.slice(0, -1).join(', ') + ' or ' + names[names.length - 1];
+}
+
+/** The rule lines at the branch's head whose id the default branch's copy of the business rules lacks, each through the line check: the rules this ticket adds. Nothing when the default copy cannot be compared. */
+function addedRules(headRules: string | undefined, base: ProductRead | undefined): string[] {
+  if (headRules === undefined || base === undefined || base.kind === 'not-regular' || base.note !== undefined) return [];
+  const known = new Set(base.kind === 'text' ? ruleIndex(base.text).map((r) => r.id) : []);
+  const added = new Set(ruleIndex(headRules).filter((r) => !known.has(r.id)).map((r) => r.line));
+  return deliveredLines(headRules, BUSINESS_RULES_FILE, added).map((l) => ADDED_RULE_PREFIX + l);
+}
+
 /**
- * The changed block (D-05, D-08): heading, CHANGED_DUTY, then the diff. The git header lines are printed as given, a hunk header is cut after its closing `@@` (the text after it is
+ * The changed block: heading, CHANGED_DUTY, then the diff of every file it covers. The git header lines are printed as given, a hunk header is cut after its closing `@@` (the text after it is
  * a line of the file), and every changed or context line passes the line check on the text after its first character: a refused one keeps its first character and the
- * placeholder, and a line that is no diff line at all is the placeholder alone. Trailing spaces, tabs and carriage returns are dropped, so a CRLF file is read like an LF one.
+ * placeholder naming the file whose diff it sits in, and a line that is no diff line at all is the placeholder alone. Trailing spaces, tabs and carriage returns are dropped, so a CRLF file is read like an LF one.
+ * After the diff come the rules the ticket adds, one `added by this ticket:` line each: a rule line at the head whose id `base`, the default branch's copy of the business rules, lacks.
  */
-export function changedBlock(change: ProductChange): string {
+export function changedBlock(change: ProductChange, base?: ProductRead): string {
   const out: string[] = [CHANGED_HEADING, CHANGED_DUTY];
   if (change.kind === 'unknown') return [...out, `(cannot tell: ${change.why})`].join('\n');
-  if (change.text.trim() === '') return [...out, `(none: the change does not touch ${CONVENTIONS_FILE})`].join('\n');
+  const files = change.files ?? [CONVENTIONS_FILE];
+  if (change.text.trim() === '') return [...out, `(none: the change does not touch ${filesPhrase(files)})`].join('\n');
   const diff = lines(change.text);
   if (diff[diff.length - 1] === '') diff.pop();
   let inHunk = false;
+  // the file a placeholder names: the one of the last `diff --git` header, when it is a file this change covers
+  let file = CONVENTIONS_FILE;
   for (const line of diff) {
     if (line.startsWith('diff --git ')) {
       inHunk = false;
+      const named = / b\/(.+)$/.exec(line)?.[1];
+      file = named !== undefined && files.includes(named) ? named : CONVENTIONS_FILE;
       out.push(line);
     } else if (line.startsWith('@@')) {
       const m = HUNK_HEADER.exec(line);
       inHunk = m !== null;
-      out.push(m === null ? CHANGED_WITHHELD_LINE : m[0]);
+      out.push(m === null ? changedWithheldLine(file) : m[0]);
     } else if (inHunk && (line.startsWith(' ') || line.startsWith('+') || line.startsWith('-'))) {
       const text = trimLineEnd(line.slice(1));
-      out.push(lineProblem(text) === undefined ? line.charAt(0) + text : line.charAt(0) + CHANGED_WITHHELD_LINE);
+      out.push(lineProblem(text) === undefined ? line.charAt(0) + text : line.charAt(0) + changedWithheldLine(file));
     } else if (inHunk && line === '') {
       out.push('');
     } else if (line === '\\ No newline at end of file' || (!inHunk && GIT_HEADERS.some((h) => line.startsWith(h)))) {
       out.push(line);
     } else {
-      out.push(CHANGED_WITHHELD_LINE);
+      out.push(changedWithheldLine(file));
     }
   }
+  out.push(...addedRules(change.headRules, base));
   return out.join('\n');
 }
 
@@ -232,13 +264,16 @@ function rejectedBlock(conventions: ProductRead, rules: ProductRead | undefined,
   return [REJECTED_HEADING, REJECTED_DUTY, ...(alone && conventions.note === 'no-default-ref' ? [NO_DEFAULT_REF_LINE] : []), ...(rejected.length === 0 ? ['(none)'] : rejected)].join('\n');
 }
 
+/** The blocks of the shared layout: the row without the glossary and the rules; the lane S session's was the conventions alone. */
+const sharedKinds = (role: ProductRole): readonly BlockKind[] => (role === 'lane-s-session' ? ['conventions'] : ROLE_BLOCKS[role].filter((k) => k !== 'glossary' && k !== 'rules'));
+
 /**
  * D-01: the blocks of `role`, in BLOCK_ORDER, each without a trailing newline: only the blocks `ROLE_BLOCKS[role]` lists whose input is given. The epic block is the caller's text followed
  * by EPIC_DUTY on its own line, so it stays one unbroken copy of `epicBlock`'s output.
  */
 export function productBlocks(role: ProductRole, inputs: ProductInputs, options: { layout?: 'shared' | 'rules' } = {}): string[] {
   // the shared layout is the one a ticket claimed before the glossary and the rules were delivered keeps: the same blocks without those two
-  const kinds = options.layout === 'shared' ? ROLE_BLOCKS[role].filter((k) => k !== 'glossary' && k !== 'rules') : ROLE_BLOCKS[role];
+  const kinds = options.layout === 'shared' ? sharedKinds(role) : ROLE_BLOCKS[role];
   const out: string[] = [];
   for (const kind of BLOCK_ORDER) {
     if (!kinds.includes(kind)) continue;
@@ -249,7 +284,7 @@ export function productBlocks(role: ProductRole, inputs: ProductInputs, options:
     else if (kind === 'conventions' && inputs.conventions !== undefined) out.push(conventionsBlock(inputs.conventions, role));
     else if (kind === 'glossary' && inputs.glossary !== undefined) out.push(glossaryBlock(inputs.glossary));
     else if (kind === 'rules' && inputs.rules !== undefined) out.push(rulesBlock(inputs.rules, role));
-    else if (kind === 'changed' && inputs.changed !== undefined) out.push(changedBlock(inputs.changed));
+    else if (kind === 'changed' && inputs.changed !== undefined) out.push(changedBlock(inputs.changed, kinds.includes('rules') ? inputs.rules : undefined));
   }
   return out;
 }

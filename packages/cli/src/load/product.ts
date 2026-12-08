@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CONVENTIONS_FILE, GLOSSARY_FILE, PRODUCT_CAP_FILES, productBytes, rulesetText } from '@accord-dev/accord-core';
+import { BUSINESS_RULES_FILE, CONVENTIONS_FILE, GLOSSARY_FILE, PRODUCT_CAP_FILES, productBytes, rulesetText } from '@accord-dev/accord-core';
 import type { ProductChange, ProductRead, RepoSnapshot } from '@accord-dev/accord-core';
 import pkg from '../../package.json' with { type: 'json' };
 import { UsageError } from './fs.js';
@@ -135,14 +135,18 @@ export function originUrl(root: string): string | undefined {
 const plain = (text: string): string => text.replace(/[\p{Cc}\p{Cf}]/gu, ' ').replace(/\\/g, '/');
 
 /**
- * D-05: the branch's own change to `file`: `git diff <base>...<head>`, the merge-base form, so a line the default branch gained after the branch left it is not shown as the branch's removal. `base` is
+ * D-05: the branch's own change to `files` (one path or several): `git diff <base>...<head>`, the merge-base form, so a line the default branch gained after the branch left it is not shown as the branch's removal. `base` is
  * the default ref; undefined (no default branch in this clone) or a git failure gives `unknown` with a reason, never a throw. A ref that starts with `-` is never passed to git.
+ * The result names the files it covers unless it is the conventions alone, and when the business rules are among them it also holds their text at `head`, from which core tells the rules the ticket adds.
  */
-export function productChange(root: string, base: string | undefined, head: string, file: string = CONVENTIONS_FILE): ProductChange {
+export function productChange(root: string, base: string | undefined, head: string, files: string | readonly string[] = CONVENTIONS_FILE): ProductChange {
   if (base === undefined) return { kind: 'unknown', why: 'no default branch in this clone' };
   if (base.startsWith('-') || head.startsWith('-')) return { kind: 'unknown', why: 'not a git ref' };
+  const list = typeof files === 'string' ? [files] : files;
   try {
-    return { kind: 'diff', text: git(root, ['--literal-pathspecs', '-c', 'core.quotePath=false', 'diff', '--no-color', '--no-ext-diff', '--no-textconv', '--text', `${base}...${head}`, '--', file]) };
+    const text = git(root, ['--literal-pathspecs', '-c', 'core.quotePath=false', 'diff', '--no-color', '--no-ext-diff', '--no-textconv', '--text', `${base}...${head}`, '--', ...list]);
+    const atHead = list.includes(BUSINESS_RULES_FILE) ? readAtRef(root, head, BUSINESS_RULES_FILE) : undefined;
+    return { kind: 'diff', text, ...(list.length === 1 && list[0] === CONVENTIONS_FILE ? {} : { files: list }), ...(atHead?.kind === 'text' ? { headRules: atHead.text } : {}) };
   } catch {
     return { kind: 'unknown', why: plain(`git could not diff ${base}...${head}`) };
   }

@@ -1,5 +1,5 @@
 // Phase 8.5 D-04, 8.5-ac-18: an agent told to read the product files on its own is outside the checked CLI delivery, so every agent source that names them needs a CLI channel that carries the
-// conventions, on every tool. The executor's prose read is gone (its brief carries the product files); the planner's and the reviewer's stay for now, and this test fails on any new one.
+// conventions, on every tool. No agent source reads the product files by itself any more (the brief, the related files and the review package carry them), and this test fails on any new one.
 import { describe, expect, it } from 'vitest';
 import { AGENT_CHANNELS, agents, EPIC_ROLES, ROLE_BLOCKS, skillTargets } from '../src/index.js';
 import type { AccordConfig, BlockKind, ProductRole } from '../src/index.js';
@@ -17,7 +17,7 @@ const RENDERED_FROM: Readonly<Record<string, readonly string[]>> = {
 };
 
 /** The blocks a role's duty needs from its channel: the roles that build code follow the glossary and the business rules as well as the conventions. */
-const needs = (role: ProductRole): BlockKind[] => (role === 'executor' || role === 'fix-executor' ? ['conventions', 'glossary', 'rules'] : ['conventions']);
+const needs = (role: ProductRole): BlockKind[] => (['executor', 'fix-executor', 'planner', 'reviewer', 'judge'].includes(role) ? ['conventions', 'glossary', 'rules'] : ['conventions']);
 
 /**
  * The rendered names (`accord-<key>`) of the sources that name the product files and have no CLI channel whose role's blocks hold every block that role's duty needs. A key may carry its `.md`, as the generated `agents`
@@ -77,11 +77,23 @@ describe('every agent that reads product files has a CLI channel (08.5-09)', () 
     for (const name of ['accord-executor', 'accord-executor-ui'])
       for (const kind of ['conventions', 'glossary', 'rules'] as const) expect(ROLE_BLOCKS[(AGENT_CHANNELS[name] as { role: keyof typeof ROLE_BLOCKS }).role], `${name}: ${kind}`).toContain(kind);
     expect(ROLE_BLOCKS['fix-executor']).toEqual(expect.arrayContaining(['conventions', 'glossary', 'rules']));
-    // the reviewer keeps its prose read until plan 07 gives its channel the same blocks
     // the planner source no longer reads the folder either: its related file carries the conventions, the glossary, the business rules and the Rejected lines
     expect(agents['planner.md']).not.toContain('accord/product/');
     expect(ROLE_BLOCKS.planner).toEqual(expect.arrayContaining(['conventions', 'glossary', 'rules', 'rejected']));
-    // the reviewer names the folder by its relative name
-    expect(agents['reviewer.md']).toContain('`product/`');
+  });
+
+  it('risk:regression no agent source names the product folder by any path and every agent whose duty needs product text has a channel carrying it (14-07 D-02)', () => {
+    // neither the absolute folder nor the relative name the reviewer used to hold
+    for (const [key, text] of Object.entries(agents)) {
+      expect(text, key).not.toContain('accord/product/');
+      expect(NAMES_PRODUCT.test(text), key).toBe(false);
+    }
+    // the reviewer's package and the judge's file carry the three files, so the reviewer's duty line points at the package
+    for (const name of ['accord-reviewer', 'accord-final-reviewer', 'accord-reviewer-ui', 'accord-judge'])
+      for (const kind of ['conventions', 'glossary', 'rules'] as const) expect(ROLE_BLOCKS[(AGENT_CHANNELS[name] as { role: keyof typeof ROLE_BLOCKS }).role], `${name}: ${kind}`).toContain(kind);
+    expect(ROLE_BLOCKS['lane-s-session']).toEqual(expect.arrayContaining(['conventions', 'glossary', 'rules', 'rejected']));
+    // the foreign reviewer has no ticket, so no glossary and no rules reach it (decision 7)
+    expect(ROLE_BLOCKS['foreign-reviewer']).toEqual(['conventions', 'changed']);
+    expect(agents['reviewer.md']).toContain('conventions, glossary and business rules');
   });
 });

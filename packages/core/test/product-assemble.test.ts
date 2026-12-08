@@ -68,11 +68,11 @@ describe('ROLE_BLOCKS', () => {
       planner: ['ruleset', 'related', 'rejected', 'epic', 'conventions', 'glossary', 'rules'],
       scout: ['ruleset', 'related', 'rejected', 'epic', 'glossary'],
       critic: ['ruleset', 'related', 'rejected', 'epic', 'glossary', 'rules'],
-      judge: ['ruleset', 'rejected', 'epic', 'conventions', 'changed'],
-      reviewer: ['ruleset', 'epic', 'conventions', 'changed'],
+      judge: ['ruleset', 'rejected', 'epic', 'conventions', 'glossary', 'rules', 'changed'],
+      reviewer: ['ruleset', 'epic', 'conventions', 'glossary', 'rules', 'changed'],
       'foreign-reviewer': ['conventions', 'changed'],
       'main-session': ['ruleset'],
-      'lane-s-session': ['conventions'],
+      'lane-s-session': ['rejected', 'conventions', 'glossary', 'rules'],
     });
     expect(BLOCK_ORDER).toEqual(['ruleset', 'related', 'rejected', 'epic', 'conventions', 'glossary', 'rules', 'changed']);
     for (const kinds of Object.values(ROLE_BLOCKS)) expect(kinds).toEqual(BLOCK_ORDER.filter((k) => kinds.includes(k)));
@@ -248,8 +248,14 @@ describe('productBlocks over the glossary and the rules', () => {
       expect(shared, role).toEqual(productBlocks(role, { ruleset: inputs.ruleset, conventions: inputs.conventions }));
     }
     // a role whose blocks do not list them never gets them, whatever the inputs hold
-    for (const role of ['judge', 'reviewer', 'foreign-reviewer', 'main-session', 'lane-s-session'] as const)
+    for (const role of ['foreign-reviewer', 'main-session'] as const)
       expect(productBlocks(role, { ...inputs, epic: EPIC_BLOCK, changed: { kind: 'diff', text: DIFF } }).join('\n'), role).not.toContain(GLOSSARY_HEADING);
+    // the judging roles and the lane S session hold them in the layout of the new release and not in the shared layout
+    for (const role of ['judge', 'reviewer', 'lane-s-session'] as const) {
+      const given = { ...inputs, epic: EPIC_BLOCK, changed: { kind: 'diff', text: DIFF } } satisfies ProductInputs;
+      expect(productBlocks(role, given).join('\n'), role).toContain(GLOSSARY_HEADING);
+      expect(productBlocks(role, given, { layout: 'shared' }).join('\n'), role).not.toContain(GLOSSARY_HEADING);
+    }
     // the planner's blocks hold both, and its shared layout is the layout it had before they were delivered
     const planner = productBlocks('planner', { ...inputs, epic: EPIC_BLOCK });
     expect(planner.map((b) => b.split('\n')[0])).toEqual(['rules', REJECTED_HEADING, EPIC_BLOCK.split('\n')[0], CONVENTIONS_HEADING, GLOSSARY_HEADING, RULES_HEADING]);
@@ -436,8 +442,10 @@ describe('the Rejected lines of several files (14-06 D-17 D-01)', () => {
     );
     // the shared layout is the layout of a ticket claimed before the business rules were delivered: conventions.md alone
     expect(rejected(productBlocks('planner', { ...inputs, rules }, { layout: 'shared' }))).toBe([REJECTED_HEADING, REJECTED_DUTY, '- Rejected: a queue — too slow'].join('\n'));
-    // the judge is not given the business rules' refusals here
-    expect(rejected(productBlocks('judge', { ...inputs, rules }))).toBe([REJECTED_HEADING, REJECTED_DUTY, '- Rejected: a queue — too slow'].join('\n'));
+    // the judge reads the refusals of both files from the release that delivers them, and conventions.md's alone in the shared layout; the reviewer has no Rejected block
+    expect(rejected(productBlocks('judge', { ...inputs, rules }))).toBe(rejected(productBlocks('planner', { ...inputs, rules })));
+    expect(rejected(productBlocks('judge', { ...inputs, rules }, { layout: 'shared' }))).toBe([REJECTED_HEADING, REJECTED_DUTY, '- Rejected: a queue — too slow'].join('\n'));
+    expect(rejected(productBlocks('reviewer', { ...inputs, rules }))).toBe('');
   });
 });
 
@@ -507,5 +515,83 @@ describe('the scout, critic and intent rows (14-06 D-19 R1 R2)', () => {
     const hostile = { kind: 'text', copy: 'working', text: '- Rejected: x ' + cp(0x202e) + ' y\n' } as ProductRead;
     expect(relatedText(snap, 'N-1', conventions, { rules: hostile })).toContain(withheldLine('accord/product/business-rules.md', 1));
     expect(relatedText(snap, 'NOPE', conventions, { glossary, rules })).toBeUndefined();
+  });
+});
+
+// Product knowledge delivery to the judging roles: the default branch's copy of the glossary and the rules, the branch's change over all three files, and the rules a ticket adds named so they can be cited.
+const THREE_FILES = [CONVENTIONS_FILE, GLOSSARY_PATH, RULES_PATH];
+const NONE_OF_THREE = '(none: the change does not touch accord/product/conventions.md, glossary.md or business-rules.md)';
+const hunk = (file: string, ...body: string[]): string => [`diff --git a/${file} b/${file}`, `--- a/${file}`, `+++ b/${file}`, '@@ -1 +1 @@', ...body, ''].join('\n');
+const withheldChanged = (file: string): string => `(accord withheld a changed line of ${file}: it breaks a delivery rule; run accord lint)`;
+const RULE_OLD = '- P-5.r1 money: amounts are rounded to two decimal places';
+const RULE_REWORDED = '- P-5.r1 money: amounts are never rounded';
+const RULE_ADDED = '- T-1.r1 money: a refund keeps the rounding of the sale';
+
+describe('the changed block over the glossary and the business rules (14-07)', () => {
+  it('risk:regression the empty-diff line names every file the change covers and a lone conventions file keeps today\'s line (14-07 D-19 D-22)', () => {
+    expect(changedBlock({ kind: 'diff', text: '', files: THREE_FILES })).toBe([CHANGED_HEADING, CHANGED_DUTY, NONE_OF_THREE].join('\n'));
+    expect(changedBlock({ kind: 'diff', text: '', files: [CONVENTIONS_FILE] })).toBe(changedBlock({ kind: 'diff', text: '' }));
+    expect(changedBlock({ kind: 'diff', text: '', files: [CONVENTIONS_FILE, RULES_PATH] })).toContain('(none: the change does not touch accord/product/conventions.md or business-rules.md)');
+  });
+
+  it('risk:security a changed line that breaks a delivery rule is withheld by the file whose diff it sits in (14-07 D-19 T-14-18)', () => {
+    const evil = 'x ' + cp(0x202e) + ' y';
+    const text = hunk(GLOSSARY_PATH, '+' + evil) + hunk(RULES_PATH, '-' + evil, '+- T-1.r1 money: fine') + hunk(CONVENTIONS_FILE, ' ' + evil);
+    const out = changedBlock({ kind: 'diff', text, files: THREE_FILES });
+    expect(out).not.toContain(cp(0x202e));
+    const lines = out.split('\n');
+    expect(lines).toContain('+' + withheldChanged(GLOSSARY_PATH));
+    expect(lines).toContain('-' + withheldChanged(RULES_PATH));
+    expect(lines).toContain(' ' + withheldChanged(CONVENTIONS_FILE));
+    expect(lines).toContain('+- T-1.r1 money: fine');
+    // a file the change does not list keeps the conventions placeholder, as before
+    expect(changedBlock({ kind: 'diff', text: hunk('other.md', '+' + evil), files: THREE_FILES })).toContain('+' + withheldChanged(CONVENTIONS_FILE));
+  });
+
+  it('risk:security every rule the ticket adds is listed after the diff on its own line, a reworded rule is not, and a refused line is withheld (14-07 D-19 T-14-16 T-14-18)', () => {
+    const base = textRead(['# Business rules', '', RULE_OLD, ''].join('\n'));
+    const head = ['# Business rules', '', RULE_REWORDED, RULE_ADDED, '- T-1.r2 money: ' + 'x ' + cp(0x202e) + ' y', '', '## Retired', '', '- T-1.r3 retired by T-1.r1: replaced', ''].join('\n');
+    const change: ProductChange = { kind: 'diff', text: hunk(RULES_PATH, '-' + RULE_OLD, '+' + RULE_REWORDED), files: THREE_FILES, headRules: head };
+    const lines = changedBlock(change, { ...base, copy: 'default' }).split('\n');
+    expect(lines.slice(-2)).toEqual(['added by this ticket: ' + RULE_ADDED, 'added by this ticket: ' + withheldLine(RULES_PATH, 5)]);
+    expect(lines.filter((l) => l.startsWith('added by this ticket: ')).length).toBe(2);
+    expect(lines.join('\n')).not.toContain(cp(0x202e));
+    // the added lines are inside the block: a following block still starts after a blank line
+    const blocks = productBlocks('reviewer', { rules: { ...base, copy: 'default' }, changed: change });
+    expect(blocks[blocks.length - 1]).toBe(changedBlock(change, { ...base, copy: 'default' }));
+  });
+
+  it('risk:regression no line is listed when the default copy cannot be compared, the diff is empty or the change is unknown (14-07 D-19)', () => {
+    const head = ['# Business rules', RULE_ADDED, ''].join('\n');
+    const diff = hunk(RULES_PATH, '+' + RULE_ADDED);
+    const lone = (change: ProductChange, base?: ProductRead): string => changedBlock(change, base);
+    // an absent default file: every live rule at HEAD is the ticket's own
+    expect(lone({ kind: 'diff', text: diff, headRules: head }, { kind: 'absent', copy: 'default' })).toContain('added by this ticket: ' + RULE_ADDED);
+    // a link, a working-tree fallback, no read at all, nothing at HEAD: nothing to compare
+    for (const base of [{ kind: 'not-regular', copy: 'default' }, { kind: 'text', copy: 'working', note: 'no-default-ref', text: '' }, undefined] as const) expect(lone({ kind: 'diff', text: diff, headRules: head }, base)).not.toContain('added by this ticket');
+    expect(lone({ kind: 'diff', text: diff }, { kind: 'absent', copy: 'default' })).not.toContain('added by this ticket');
+    expect(lone({ kind: 'diff', text: '', headRules: head }, { kind: 'absent', copy: 'default' })).not.toContain('added by this ticket');
+    expect(lone({ kind: 'unknown', why: 'x' })).not.toContain('added by this ticket');
+    // a rule the default copy holds already is never listed, whatever its wording at HEAD
+    expect(lone({ kind: 'diff', text: diff, headRules: head }, textRead(head))).not.toContain('added by this ticket');
+  });
+
+  it('risk:regression the shared layout leaves the added lines out with the rules block, and lane S and the judge take the rows of the new release (14-07 D-19 D-22)', () => {
+    const inputs: ProductInputs = { conventions: AC1, glossary: textRead('- **A** — b\n'), rules: { kind: 'text', copy: 'default', text: '- P-5.r1 money: m\n- Rejected: P-5.r1 round up — loses a cent\n' }, changed: { kind: 'diff', text: hunk(RULES_PATH, '+- T-1.r1 money: m'), files: THREE_FILES, headRules: '- T-1.r1 money: m\n' } };
+    const head = (blocks: string[]): string[] => blocks.map((b) => b.split('\n')[0]);
+    expect(head(productBlocks('judge', inputs))).toEqual([REJECTED_HEADING, CONVENTIONS_HEADING, GLOSSARY_HEADING, RULES_HEADING, CHANGED_HEADING]);
+    expect(head(productBlocks('judge', inputs, { layout: 'shared' }))).toEqual([REJECTED_HEADING, CONVENTIONS_HEADING, CHANGED_HEADING]);
+    // the judge's Rejected block holds the refusals of both files; the reviewer has none
+    expect(productBlocks('judge', inputs)[0]).toContain('- Rejected: P-5.r1 round up — loses a cent');
+    expect(productBlocks('reviewer', inputs).join('\n')).not.toContain('Rejected');
+    // the added lines follow the rules block in the rules layout only
+    expect(productBlocks('reviewer', inputs).join('\n')).toContain('added by this ticket: ');
+    expect(productBlocks('reviewer', inputs, { layout: 'shared' }).join('\n')).not.toContain('added by this ticket: ');
+    // lane S: the refusals first, then the conventions, glossary and rules; before the release, the conventions alone
+    expect(head(productBlocks('lane-s-session', inputs))).toEqual([REJECTED_HEADING, CONVENTIONS_HEADING, GLOSSARY_HEADING, RULES_HEADING]);
+    expect(head(productBlocks('lane-s-session', inputs, { layout: 'shared' }))).toEqual([CONVENTIONS_HEADING]);
+    // the foreign reviewer's row did not move: no glossary, no rules, a conventions-only change
+    expect(head(productBlocks('foreign-reviewer', inputs))).toEqual([CONVENTIONS_HEADING, CHANGED_HEADING]);
+    expect(productBlocks('foreign-reviewer', inputs).join('\n')).not.toContain('added by this ticket');
   });
 });

@@ -196,8 +196,8 @@ export type { CeilingDraft } from './product/cap.js';
 export { applyProductActions, nextRuleNumber, parseProductActions } from './product/write.js';
 export type { AppliedActions, ApplyOptions, ParsedActions, ProductAction, ProductKind, ProductOrigin, WrittenLine } from './product/write.js';
 export {
-  AGENT_CHANNELS, BLOCK_ORDER, CHANGED_DUTY, CHANGED_HEADING, CHANGED_WITHHELD_LINE, CONVENTIONS_HEADING, EPIC_DUTY, FINDINGS_DUTY, FINDINGS_HEADING, GLOSSARY_DUTY, GLOSSARY_HEADING, JUDGE_DUTY, NO_DEFAULT_REF_LINE, REJECTED_DUTY,
-  REJECTED_HEADING, RELATED_DUTY, ROLE_BLOCKS, RULES_HEADING, RULES_INTENT_DUTY, RULES_JUDGE_DUTY, RULES_WRITER_DUTY, TEST_ONLY_LINE, WRITER_DUTY, WRITER_ROLES, briefText, changedBlock, conventionsBlock, findingsBlock, glossaryBlock,
+  ADDED_RULE_PREFIX, AGENT_CHANNELS, BLOCK_ORDER, CHANGED_DUTY, CHANGED_HEADING, CHANGED_WITHHELD_LINE, CONVENTIONS_HEADING, EPIC_DUTY, FINDINGS_DUTY, FINDINGS_HEADING, GLOSSARY_DUTY, GLOSSARY_HEADING, JUDGE_DUTY, NO_DEFAULT_REF_LINE, REJECTED_DUTY,
+  REJECTED_HEADING, RELATED_DUTY, ROLE_BLOCKS, RULES_HEADING, RULES_INTENT_DUTY, RULES_JUDGE_DUTY, RULES_WRITER_DUTY, TEST_ONLY_LINE, WRITER_DUTY, WRITER_ROLES, briefText, changedBlock, changedWithheldLine, conventionsBlock, findingsBlock, glossaryBlock,
   otherRepositoryLine, productBlocks, rulesBlock, subagentContext,
   unknownRepositoryLine,
 } from './product/assemble.js';

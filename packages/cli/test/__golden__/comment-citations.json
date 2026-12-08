@@ -156,7 +156,7 @@
   "packages/core/src/pr/size.ts": 1,
   "packages/core/src/pr/template.ts": 12,
   "packages/core/src/pr/wait.ts": 2,
-  "packages/core/src/product/assemble.ts": 19,
+  "packages/core/src/product/assemble.ts": 18,
   "packages/core/src/product/lines.ts": 12,
   "packages/core/src/product/repo.ts": 8,
   "packages/core/src/review/marker.ts": 5,

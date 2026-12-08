@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
-import { changedTestLine, claimPinBefore, epicBlock, interfaceSigns, isSha, lensesFor, matchedHunks, outsideScope, parseLens, productBlocks, redFirstTasks, securityExemptRounds, securitySpec, securityTriggers, slopLine, SMELL_LENS, SMELL_LENS_FROM, stageOff, triggerText, UI_LENS, undeclaredFiles, workOf } from '@accord-dev/accord-core';
+import { BUSINESS_RULES_FILE, changedTestLine, claimPinBefore, CONVENTIONS_FILE, epicBlock, GLOSSARY_FILE, interfaceSigns, isSha, lensesFor, matchedHunks, outsideScope, parseLens, PRODUCT_RULES_FROM, productBlocks, redFirstTasks, securityExemptRounds, securitySpec, securityTriggers, slopLine, SMELL_LENS, SMELL_LENS_FROM, stageOff, triggerText, UI_LENS, undeclaredFiles, workOf } from '@accord-dev/accord-core';
 import type { LensFile, RepoSnapshot } from '@accord-dev/accord-core';
 import { withClaimPins } from '../load/claim-facts.js';
 import { currentBranch, defaultRefOf, gitTracked, UsageError } from '../load/fs.js';
@@ -576,7 +576,8 @@ export function reviewPackage(ctx: CommandContext, id: string, options: { base?:
   const later = lastHead !== undefined || (old && options.base === undefined);
   // D-18 Ruling: the smell lens follows the claim pin, so a ticket claimed before the smell cut-off gets none (lane S has no dispatched reviewer and reads no claim)
   const laneOf = ticket.frontmatter?.lane;
-  const smell = (laneOf === 'M' || laneOf === 'L' || laneOf === 'P') && !claimPinBefore(withClaimPins(ctx.root, ctx.snapshot, id), id, SMELL_LENS_FROM);
+  const claimed = withClaimPins(ctx.root, ctx.snapshot, id);
+  const smell = (laneOf === 'M' || laneOf === 'L' || laneOf === 'P') && !claimPinBefore(claimed, id, SMELL_LENS_FROM);
   const lenses = lensSection(ctx, laneOf, def, changedFiles, others.repos, later, ticket.frontmatter?.ui === true, smell);
   if (lenses !== undefined) shown.push('## Team lenses', lenses);
   shown.push('## Slop', slopSection(ctx, s, id, def));
@@ -585,12 +586,20 @@ export function reviewPackage(ctx: CommandContext, id: string, options: { base?:
   if (changedTests !== undefined) shown.push('## Tests changed since the red-first task', changedTests);
   shown.push('## Rulings that name a file', rulingsSection(ctx, id));
   // D-03, D-05, D-07: the reviewer's product blocks, read from the default ref this function already read (no second lookup); a clone with no default ref gets the working copy and the one line saying so.
-  const product = productBlocks('reviewer', {
-    ruleset: cliRuleset(),
-    epic: epicBlock(epicSnapshot(ctx, id), id),
-    conventions: readProductText(ctx.root, { from: 'default', ref: def }),
-    changed: productChange(ctx.root, def, 'HEAD'),
-  });
+  // A ticket claimed at or after PRODUCT_RULES_FROM is reviewed against the default branch's glossary and business rules too, and sees the branch's change to all three files; an older claim keeps the package it always had.
+  const withRules = !claimPinBefore(claimed, id, PRODUCT_RULES_FROM);
+  const defaultCopy = (file: string) => readProductText(ctx.root, { from: 'default', ref: def }, file);
+  const product = productBlocks(
+    'reviewer',
+    {
+      ruleset: cliRuleset(),
+      epic: epicBlock(epicSnapshot(ctx, id), id),
+      conventions: defaultCopy(CONVENTIONS_FILE),
+      ...(withRules ? { glossary: defaultCopy(GLOSSARY_FILE), rules: defaultCopy(BUSINESS_RULES_FILE) } : {}),
+      changed: productChange(ctx.root, def, 'HEAD', withRules ? [CONVENTIONS_FILE, GLOSSARY_FILE, BUSINESS_RULES_FILE] : CONVENTIONS_FILE),
+    },
+    { layout: withRules ? 'rules' : 'shared' },
+  );
   parts.splice(parts.indexOf('## Stat'), 0, ...shown, ...product);
   if (others.text !== '') parts.push(others.text);
   emit(ctx, id, parts.join('\n\n') + '\n', options.out, headLine);

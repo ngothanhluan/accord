@@ -49,7 +49,7 @@ describe('docs/design.md states the product-text channels (8.5-ac-20)', () => {
       'nothing refuses a session that skipped it',
       "when the pull request's repository differs from origin's",
       'about 2 KB',
-      'until 999.51 removes them',
+      'No agent source reads `accord/product/` by itself any more',
       'Cursor, Codex and Copilot',
       'through no channel',
     ])
@@ -61,6 +61,37 @@ describe('docs/design.md states the product-text channels (8.5-ac-20)', () => {
     const hooks = part('**Hooks.**', '## 10.');
     expect(hooks).toContain('`accord anchor` prints the same ruleset first on every tool but Claude Code');
     expect(hooks).toContain('the SubagentStart text is unchanged');
+  });
+
+  // Phase 14 D-02: the design states the delivery as built, the claim pin, the record of what was delivered and both grounds, and the parity exception of the in-session fallback; it no longer says the prose reads stay.
+  it('risk:regression the design states the product delivery as built, with the claim pin, the Delivered record, both grounds and the parity exception (14-08 D-02 D-19)', () => {
+    const text = part('**Product text.**', '**Agents.**');
+    expect(text).not.toContain('999.51 removes');
+    expect(text).not.toContain('stay in the executor, planner and reviewer agents');
+    const delivery = text.split('\n').find((l) => l.startsWith('**Product delivery.**'));
+    expect(delivery, 'the Product delivery paragraph is missing').toBeDefined();
+    for (const phrase of [
+      '`PRODUCT_RULES_FROM`',
+      '0.32.0',
+      '`Delivered: <id> <hash>[; <id> <hash>]...`',
+      '`rests on: rule <id>`',
+      '`rests on: Rejected "<quote>"`',
+      'delivered-review.txt',
+      'forged host line',
+      'a candidate, a retired line, a tombstone and a rules domain file reach no channel',
+    ])
+      expect(delivery, `the Product delivery paragraph lacks: ${phrase}`).toContain(phrase);
+    // the parity exception: another tool has no agent files, so the main session does the scout's or the verifier's work and the two rows hold on Claude Code only
+    expect(text).toContain("on a tool with no accord agent files the main session does the scout's or the verifier's work");
+    expect(text).toContain("the scout's row (the glossary and no rules) and the verifier's row (the ruleset alone) hold on Claude Code only");
+    // the rows of the table say what each agent gets since the delivery
+    const rows = text.split('\n').filter((l) => l.startsWith('|'));
+    const row = (name: string): string => rows.find((r) => r.startsWith(`| ${name} `)) ?? '';
+    expect(row('accord-executor')).toContain('the glossary and the rule index');
+    expect(row('accord-scout')).toContain('no rules');
+    expect(row('accord-critic')).toContain('the glossary and the rule index');
+    expect(row('accord-reviewer')).toContain("the branch's change to the three files");
+    expect(row('accord-foreign-reviewer')).toContain('no glossary and no rules');
   });
 
   // Phase 08.6 D-04, D-06: the design lists no auditor and says in one line what catches a criterion with two readings.

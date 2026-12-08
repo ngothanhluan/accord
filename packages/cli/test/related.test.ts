@@ -85,3 +85,18 @@ it('risk:parsing accord related ends with the Rejected lines of conventions.md r
   const alone = await run(['related', 'R-3'], repo);
   expect(alone.out).toBe('# Related tickets of R-3\n\n(none)\n\n## Rejected\n- Rejected: a queue table — too slow to read\n- Rejected: shared state — two branches race\n');
 });
+
+it('risk:regression a ticket with no claim fact is judged by the working-tree pin, so bare related at 0.31.0 holds no glossary and no rule whatever product files exist (14-06 R2 D-22)', async () => {
+  const repo = sandbox();
+  const before = await run(['related', 'N-1'], repo);
+  writeFiles(repo, {
+    'accord/product/conventions.md': '- Rejected: a queue table — too slow to read\n',
+    'accord/product/glossary.md': '# Glossary\n\n- **Basket** — the items a buyer holds\n',
+    'accord/product/business-rules.md': '# Business rules\n\n- P-5.r1 money: amounts are rounded to two decimal places\n- Rejected: P-5.r1 round up — loses a cent\n',
+  });
+  const after = await run(['related', 'N-1'], repo);
+  expect(after.code, after.err).toBe(0);
+  // today's text: the conventions' refusal only, no block and none of the business rules' lines
+  expect(after.out).toBe(before.out.replace('## Rejected\n(none)\n', '## Rejected\n- Rejected: a queue table — too slow to read\n'));
+  for (const never of ['## Glossary', '## Business rules', 'Basket', 'P-5.r1']) expect(after.out, never).not.toContain(never);
+}, 120_000);

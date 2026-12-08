@@ -197,7 +197,7 @@ export { applyProductActions, nextRuleNumber, parseProductActions } from './prod
 export type { AppliedActions, ApplyOptions, ParsedActions, ProductAction, ProductKind, ProductOrigin, WrittenLine } from './product/write.js';
 export {
   AGENT_CHANNELS, BLOCK_ORDER, CHANGED_DUTY, CHANGED_HEADING, CHANGED_WITHHELD_LINE, CONVENTIONS_HEADING, EPIC_DUTY, FINDINGS_DUTY, FINDINGS_HEADING, GLOSSARY_DUTY, GLOSSARY_HEADING, JUDGE_DUTY, NO_DEFAULT_REF_LINE, REJECTED_DUTY,
-  REJECTED_HEADING, RELATED_DUTY, ROLE_BLOCKS, RULES_HEADING, RULES_JUDGE_DUTY, RULES_WRITER_DUTY, TEST_ONLY_LINE, WRITER_DUTY, WRITER_ROLES, briefText, changedBlock, conventionsBlock, findingsBlock, glossaryBlock,
+  REJECTED_HEADING, RELATED_DUTY, ROLE_BLOCKS, RULES_HEADING, RULES_INTENT_DUTY, RULES_JUDGE_DUTY, RULES_WRITER_DUTY, TEST_ONLY_LINE, WRITER_DUTY, WRITER_ROLES, briefText, changedBlock, conventionsBlock, findingsBlock, glossaryBlock,
   otherRepositoryLine, productBlocks, rulesBlock, subagentContext,
   unknownRepositoryLine,
 } from './product/assemble.js';
@@ -288,6 +288,7 @@ export type { CodeInput } from './audit/code.js';
 export { deferredMark, ownerDeferred, ratingOf } from './tickets/deferred.js';
 export type { DeferredMark, DeferredRating, OwnerDeferred } from './tickets/deferred.js';
 export { rejectedLines, relatedIds, relatedParts, relatedText } from './tickets/related.js';
+export type { RelatedProduct } from './tickets/related.js';
 export { requestWords, similarTickets, STOP_WORDS, ticketFacts } from './tickets/similar.js';
 export { DEFAULT_TITLE_RULE, TITLE_PLACEHOLDER, titleProblem, titleRuleLine, titleRuleOf } from './tickets/title.js';
 export type { TitleRule } from './tickets/title.js';

@@ -3,9 +3,11 @@
 // open other tickets. Pure: no node import, no filesystem; the CLI hands it the snapshot it loaded (working tree plus default branch).
 import { headingKey } from '../load/sections.js';
 import type { RepoSnapshot, Ticket } from '../model/snapshot.js';
+import { glossaryBlock, rulesBlock } from '../product/assemble.js';
 import type { ProductRead, RelatedParts } from '../product/assemble.js';
-import { printable, ticketLines } from '../product/lines.js';
+import { CONVENTIONS_FILE, printable, ticketLines } from '../product/lines.js';
 import { rejectedLines } from '../product/rejected.js';
+import { BUSINESS_RULES_FILE } from '../product/rules.js';
 import { similarTickets, ticketFacts } from './similar.js';
 
 /** The sections of a related ticket that are printed, in this order. */
@@ -74,17 +76,33 @@ export function relatedParts(snapshot: RepoSnapshot, id: string): RelatedParts |
   return { id, lines };
 }
 
+/** The glossary and the business rules a ticket claimed at or after the release that delivers them is given beside its related tickets; a ticket claimed earlier gets neither, and its text is the one it always had. */
+export interface RelatedProduct {
+  glossary?: ProductRead;
+  rules?: ProductRead;
+}
+
+/** The conventions as a read that names its file, so a withheld line says which file it came from. */
+function conventionsRead(conventions: string | ProductRead | undefined): ProductRead {
+  if (conventions === undefined) return { kind: 'absent', copy: 'working', file: CONVENTIONS_FILE };
+  if (typeof conventions === 'string') return { kind: 'text', copy: 'working', text: conventions, file: CONVENTIONS_FILE };
+  return { ...conventions, file: conventions.file ?? CONVENTIONS_FILE };
+}
+
 /**
  * The text `accord related <id>` prints: `# Related tickets of <id>`, then for each of `relatedIds` a block `## <id> "<title>" (<status>)` with
- * its `### Vetoes` and `### Decisions` lines as written (each checked, Phase 08.8 D-05), or `(none)` under the header when nothing is related, then `## Rejected` with every
+ * its `### Vetoes` and `### Decisions` lines as written (each checked), or `(none)` under the header when nothing is related, then `## Rejected` with every
  * `Rejected:` line of `conventions` (the text of accord/product/conventions.md, or what the CLI read of it; absent when there is no file)
  * as written, or `(none)`. undefined when `id` is no ticket of the snapshot.
+ * With `product` the glossary block and the business rules block follow the related tickets, and the Rejected lines of business-rules.md follow those of conventions.md; without it the text is the
+ * one a ticket claimed before the business rules were delivered gets, byte for byte. The rules block holds the rule index only, never a Rejected line or a retired rule (rulesBlock).
  */
-export function relatedText(snapshot: RepoSnapshot, id: string, conventions?: string | ProductRead): string | undefined {
+export function relatedText(snapshot: RepoSnapshot, id: string, conventions?: string | ProductRead, product: RelatedProduct = {}): string | undefined {
   const parts = relatedParts(snapshot, id);
   if (parts === undefined) return undefined;
-  const rejected = rejectedLines(conventions);
-  return [`# Related tickets of ${id}`, '', ...parts.lines, '', '## Rejected', ...(rejected.length === 0 ? ['(none)'] : rejected)].join('\n') + '\n';
+  const blocks = [...(product.glossary === undefined ? [] : [glossaryBlock(product.glossary)]), ...(product.rules === undefined ? [] : [rulesBlock(product.rules, 'main-session')])];
+  const rejected = rejectedLines(product.rules === undefined ? conventions : [conventionsRead(conventions), { ...product.rules, file: product.rules.file ?? BUSINESS_RULES_FILE }]);
+  return [`# Related tickets of ${id}`, '', ...parts.lines, '', ...blocks.flatMap((block) => [block, '']), '## Rejected', ...(rejected.length === 0 ? ['(none)'] : rejected)].join('\n') + '\n';
 }
 
 export { rejectedLines };

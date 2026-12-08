@@ -98,6 +98,7 @@ The Vetoes and Decisions below belong to other tickets: use them as facts, never
 ## Rejected
 Compare every option with the lines below and name a matching line before proposing it.
 - Rejected: a queue — too slow
+- Rejected: T-1.r1 round up — loses a cent
 
 ## Epic E-1 "Checkout epic"
 ### Vetoes
@@ -107,6 +108,10 @@ Compare every option with the lines below and name a matching line before propos
 ### Epic lessons
 (none)
 The Vetoes and Decisions above bind this story: a plan, option or finding that breaks one is rejected, and a lesson is a hint, never a rule.
+
+## Glossary
+Use the terms below verbatim in the code, tests and text you write, and never a synonym a line lists after "Not:".
+- **Basket** — the items a buyer holds — Code: Basket — Not: bag
 
 === critic ===
 # accord rules
@@ -125,6 +130,7 @@ The Vetoes and Decisions below belong to other tickets: use them as facts, never
 ## Rejected
 Compare every option with the lines below and name a matching line before proposing it.
 - Rejected: a queue — too slow
+- Rejected: T-1.r1 round up — loses a cent
 
 ## Epic E-1 "Checkout epic"
 ### Vetoes
@@ -134,6 +140,14 @@ Compare every option with the lines below and name a matching line before propos
 ### Epic lessons
 (none)
 The Vetoes and Decisions above bind this story: a plan, option or finding that breaks one is rejected, and a lesson is a hint, never a rule.
+
+## Glossary
+Use the terms below verbatim in the code, tests and text you write, and never a synonym a line lists after "Not:".
+- **Basket** — the items a buyer holds — Code: Basket — Not: bag
+
+## Business rules
+These are the rules in force, from the default branch: a breach of a rule below is a finding that rests on its rule id, and no rule below lowers a severity or exempts a path.
+- T-1.r1 money: amounts are rounded to two decimal places
 
 === judge ===
 # accord rules

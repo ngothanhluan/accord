@@ -19,6 +19,7 @@ import {
   RELATED_DUTY,
   ROLE_BLOCKS,
   RULES_HEADING,
+  RULES_INTENT_DUTY,
   RULES_JUDGE_DUTY,
   RULES_WRITER_DUTY,
   WRITER_DUTY,
@@ -65,8 +66,8 @@ describe('ROLE_BLOCKS', () => {
       executor: ['ruleset', 'conventions', 'glossary', 'rules'],
       'fix-executor': ['ruleset', 'conventions', 'glossary', 'rules'],
       planner: ['ruleset', 'related', 'rejected', 'epic', 'conventions', 'glossary', 'rules'],
-      scout: ['ruleset', 'related', 'rejected', 'epic'],
-      critic: ['ruleset', 'related', 'rejected', 'epic'],
+      scout: ['ruleset', 'related', 'rejected', 'epic', 'glossary'],
+      critic: ['ruleset', 'related', 'rejected', 'epic', 'glossary', 'rules'],
       judge: ['ruleset', 'rejected', 'epic', 'conventions', 'changed'],
       reviewer: ['ruleset', 'epic', 'conventions', 'changed'],
       'foreign-reviewer': ['conventions', 'changed'],
@@ -247,7 +248,7 @@ describe('productBlocks over the glossary and the rules', () => {
       expect(shared, role).toEqual(productBlocks(role, { ruleset: inputs.ruleset, conventions: inputs.conventions }));
     }
     // a role whose blocks do not list them never gets them, whatever the inputs hold
-    for (const role of ['scout', 'critic', 'judge', 'reviewer', 'foreign-reviewer', 'main-session', 'lane-s-session'] as const)
+    for (const role of ['judge', 'reviewer', 'foreign-reviewer', 'main-session', 'lane-s-session'] as const)
       expect(productBlocks(role, { ...inputs, epic: EPIC_BLOCK, changed: { kind: 'diff', text: DIFF } }).join('\n'), role).not.toContain(GLOSSARY_HEADING);
     // the planner's blocks hold both, and its shared layout is the layout it had before they were delivered
     const planner = productBlocks('planner', { ...inputs, epic: EPIC_BLOCK });
@@ -437,5 +438,74 @@ describe('the Rejected lines of several files (14-06 D-17 D-01)', () => {
     expect(rejected(productBlocks('planner', { ...inputs, rules }, { layout: 'shared' }))).toBe([REJECTED_HEADING, REJECTED_DUTY, '- Rejected: a queue — too slow'].join('\n'));
     // the judge is not given the business rules' refusals here
     expect(rejected(productBlocks('judge', { ...inputs, rules }))).toBe([REJECTED_HEADING, REJECTED_DUTY, '- Rejected: a queue — too slow'].join('\n'));
+  });
+});
+
+describe('the scout, critic and intent rows (14-06 D-19 R1 R2)', () => {
+  const inputs = (): ProductInputs => ({ ...fixedInputs(), epic: EPIC_BLOCK });
+  const heads = (blocks: string[]): string[] => blocks.map((b) => b.split('\n')[0]);
+
+  it('risk:security the scout row holds the glossary and never the rules, though it still sees the refusals of the business rules (14-06 D-19 T-14-15)', () => {
+    expect(ROLE_BLOCKS.scout).toContain('glossary');
+    expect(ROLE_BLOCKS.scout).not.toContain('rules');
+    const scout = productBlocks('scout', inputs());
+    expect(heads(scout)).toEqual(['# accord rules', '# Related tickets of S-1', REJECTED_HEADING, EPIC_BLOCK.split('\n')[0], GLOSSARY_HEADING]);
+    const text = scout.join('\n');
+    // the rule's own text never reaches the scout; the id inside a refusal does, because a refusal names the rule it is bound to
+    expect(text).not.toContain('amounts are rounded to two decimal places');
+    expect(text).not.toContain(RULES_HEADING);
+    expect(text).toContain('- Rejected: T-1.r1 round up — loses a cent');
+  });
+
+  it('risk:regression the critic row holds the rules and the glossary beside the epic block, under the duty line of a judge (14-06 R1 D-19)', () => {
+    const critic = productBlocks('critic', inputs());
+    expect(heads(critic)).toEqual(['# accord rules', '# Related tickets of S-1', REJECTED_HEADING, EPIC_BLOCK.split('\n')[0], GLOSSARY_HEADING, RULES_HEADING]);
+    expect(critic[critic.length - 1]).toBe([RULES_HEADING, RULES_JUDGE_DUTY, '- T-1.r1 money: amounts are rounded to two decimal places'].join('\n'));
+    expect(critic.join('\n')).toContain('- Rejected: T-1.r1 round up — loses a cent');
+    // the shared layout of a ticket claimed before the business rules were delivered: the rows they had
+    const shared = productBlocks('critic', inputs(), { layout: 'shared' });
+    expect(heads(shared)).toEqual(['# accord rules', '# Related tickets of S-1', REJECTED_HEADING, EPIC_BLOCK.split('\n')[0]]);
+    expect(shared.join('\n')).not.toContain('T-1.r1');
+    expect(productBlocks('scout', inputs(), { layout: 'shared' })).toEqual(shared);
+  });
+
+  it('risk:security no role output holds a retired entry, a tombstone or a sample, whichever role it is built for (14-06 D-19 D-17)', () => {
+    for (const role of ROLES)
+      for (const layout of ['rules', 'shared'] as const) {
+        const text = productBlocks(role, inputs(), { layout }).join('\n');
+        for (const never of ['retired by', '**Old**', '## Retired', 'Sample']) expect(text, role + ' ' + layout + ' ' + never).not.toContain(never);
+      }
+  });
+
+  it('risk:regression the intent text gives the related tickets, then the glossary, the rule index and the Rejected lines of both files (14-06 R2 D-19 D-22)', () => {
+    const snap = loadSnapshot({ files: { 'accord/config.yml': CONFIG, 'accord/tickets/N-1.md': ['---', 'id: "N-1"', 'title: "Export reports to CSV"', 'type: story', 'status: open', 'lane: M', 'ui: false', '---', '', '## Intent', 'Owners export csv files.', ''].join(String.fromCharCode(10)) }, tree: [] });
+    const conventions = '- a rule\n- Rejected: a queue — too slow\n';
+    const glossary = fixedInputs().glossary as ProductRead;
+    const rules = fixedInputs().rules as ProductRead;
+    const legacy = relatedText(snap, 'N-1', conventions) as string;
+    // without the product reads the text is the one it always was
+    expect(relatedText(snap, 'N-1', conventions, {})).toBe(legacy);
+    const text = relatedText(snap, 'N-1', conventions, { glossary, rules }) as string;
+    expect(text).toBe(
+      [
+        '# Related tickets of N-1',
+        '',
+        '(none)',
+        '',
+        [GLOSSARY_HEADING, GLOSSARY_DUTY, '- **Basket** — the items a buyer holds — Code: Basket — Not: bag'].join('\n'),
+        '',
+        [RULES_HEADING, RULES_INTENT_DUTY, '- T-1.r1 money: amounts are rounded to two decimal places'].join('\n'),
+        '',
+        '## Rejected',
+        '- Rejected: a queue — too slow',
+        '- Rejected: T-1.r1 round up — loses a cent',
+        '',
+      ].join('\n'),
+    );
+    expect(text).not.toContain('retired by');
+    // a refused line of the rules file names that file
+    const hostile = { kind: 'text', copy: 'working', text: '- Rejected: x ' + cp(0x202e) + ' y\n' } as ProductRead;
+    expect(relatedText(snap, 'N-1', conventions, { rules: hostile })).toContain(withheldLine('accord/product/business-rules.md', 1));
+    expect(relatedText(snap, 'NOPE', conventions, { glossary, rules })).toBeUndefined();
   });
 });

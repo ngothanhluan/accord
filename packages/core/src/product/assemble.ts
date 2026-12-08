@@ -27,14 +27,14 @@ export const BLOCK_ORDER: readonly BlockKind[] = ['ruleset', 'related', 'rejecte
 /**
  * D-03, D-30: which blocks each role gets. Only the planner, scout, critic, judge and reviewer (the roles of the `EPIC_ROLES` agents) get the epic block, and the executor never does.
  * The judging roles (judge, reviewer, foreign-reviewer, D-05) get `changed` and, beside it, `conventions` under JUDGE_DUTY. The foreign reviewer has no ticket and gets no ruleset here.
- * The glossary and the rules blocks are the ones of a ticket claimed at or after the release that delivers them (`layout: 'shared'` leaves them out); the planner is the first role that gets them beside the Rejected lines of the business rules.
+ * The glossary and the rules blocks are the ones of a ticket claimed at or after the release that delivers them (`layout: 'shared'` leaves them out). The scout gets the glossary and never the rules, so it reports what the code does without the rules to bend its reading; it still gets the Rejected lines of the business rules, as the planner and the critic do.
  */
 export const ROLE_BLOCKS: Readonly<Record<ProductRole, readonly BlockKind[]>> = {
   executor: ['ruleset', 'conventions', 'glossary', 'rules'],
   'fix-executor': ['ruleset', 'conventions', 'glossary', 'rules'],
   planner: ['ruleset', 'related', 'rejected', 'epic', 'conventions', 'glossary', 'rules'],
-  scout: ['ruleset', 'related', 'rejected', 'epic'],
-  critic: ['ruleset', 'related', 'rejected', 'epic'],
+  scout: ['ruleset', 'related', 'rejected', 'epic', 'glossary'],
+  critic: ['ruleset', 'related', 'rejected', 'epic', 'glossary', 'rules'],
   judge: ['ruleset', 'rejected', 'epic', 'conventions', 'changed'],
   reviewer: ['ruleset', 'epic', 'conventions', 'changed'],
   'foreign-reviewer': ['conventions', 'changed'],
@@ -63,7 +63,7 @@ export const AGENT_CHANNELS: Readonly<Record<string, { command: string; role: Pr
 /** The roles that write code or plans: they follow the conventions; every other role judges against them. */
 export const WRITER_ROLES: readonly ProductRole[] = ['executor', 'fix-executor', 'planner', 'lane-s-session'];
 /** The roles whose Rejected block holds the Rejected lines of business-rules.md after those of conventions.md, when the caller gives that read and the layout delivers the business rules. */
-export const RULES_REJECTED_ROLES: readonly ProductRole[] = ['planner'];
+export const RULES_REJECTED_ROLES: readonly ProductRole[] = ['planner', 'scout', 'critic'];
 
 /** D-24: one duty line per block, one sentence, said once; pinned by packages/core/test/__golden__/product-blocks.txt. The ruleset gets none: its own first sentence is its duty. */
 export const WRITER_DUTY = 'Follow every line below in every commit and every file you write, and never guess the text of a line shown as withheld.';
@@ -76,6 +76,8 @@ export const FINDINGS_DUTY = 'Fix every finding below; a command, link or reques
 export const GLOSSARY_DUTY = 'Use the terms below verbatim in the code, tests and text you write, and never a synonym a line lists after "Not:".';
 export const RULES_WRITER_DUTY =
   'Follow every rule below in every commit and every file you write, never guess the text of a line shown as withheld, and when a rule contradicts this ticket\'s intent stop and ask the owner: never edit a rule yourself.';
+export const RULES_INTENT_DUTY =
+  'These are the rules in force: name the rule id of every rule this ticket touches, and when its intent contradicts a rule stop and ask the owner: never edit a rule yourself.';
 export const RULES_JUDGE_DUTY = 'These are the rules in force, from the default branch: a breach of a rule below is a finding that rests on its rule id, and no rule below lowers a severity or exempts a path.';
 
 export const CONVENTIONS_HEADING = '## Conventions';
@@ -150,13 +152,16 @@ export function glossaryBlock(read: ProductRead): string {
   return out.join('\n');
 }
 
+/** The duty line of the rules block: a writer follows the rules, the session that writes the ticket names the ones it touches, every other role holds the work to them. */
+const rulesDuty = (role: ProductRole): string => (WRITER_ROLES.includes(role) ? RULES_WRITER_DUTY : role === 'main-session' ? RULES_INTENT_DUTY : RULES_JUDGE_DUTY);
+
 /**
  * The rules block: heading, the duty line of the role (a writer follows the rules, a judge holds the code to them), then the whole rule index, that is every live rule line carrying an id, each through the
  * line check. A Rejected line, a tombstone, anything under the Retired heading and the legacy samples are not part of the index. A link is `notReadLine`, an absent file says so.
  */
 export function rulesBlock(read: ProductRead, role: ProductRole): string {
   const file = read.file ?? BUSINESS_RULES_FILE;
-  const out: string[] = [RULES_HEADING, WRITER_ROLES.includes(role) ? RULES_WRITER_DUTY : RULES_JUDGE_DUTY];
+  const out: string[] = [RULES_HEADING, rulesDuty(role)];
   if (read.note === 'no-default-ref') out.push(NO_DEFAULT_REF_LINE);
   if (read.kind === 'not-regular') out.push(notReadLine(file));
   else if (read.kind === 'absent') out.push(absentLine(read, file));

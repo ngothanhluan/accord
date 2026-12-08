@@ -4,7 +4,7 @@ import { afterEach, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { changedBlock, CHANGED_DUTY, EPIC_DUTY, GLOSSARY_DUTY, JUDGE_DUTY, REJECTED_DUTY, RELATED_DUTY, RULES_WRITER_DUTY, WRITER_DUTY, withheldLine } from '@accord-dev/accord-core';
+import { changedBlock, CHANGED_DUTY, EPIC_DUTY, GLOSSARY_DUTY, JUDGE_DUTY, REJECTED_DUTY, RELATED_DUTY, RULES_INTENT_DUTY, RULES_JUDGE_DUTY, RULES_WRITER_DUTY, WRITER_DUTY, withheldLine } from '@accord-dev/accord-core';
 import { defaultRefOf } from '../src/load/fs.js';
 import { cliRuleset, productChange } from '../src/load/product.js';
 import { claimedUnder, cleanup, commitMsg, gitRun, makeEmptyRepo, run, writeFiles } from './helpers/repo.js';
@@ -239,3 +239,69 @@ it('risk:security a refused Rejected line of business-rules.md prints the placeh
   const again = await fileFor(repo, 'planner');
   expect(block(again.text, '## Rejected')).toContain(withheldLine(CONVENTIONS, 2));
 }, 120_000);
+
+it('risk:security the scout file of a ticket claimed at 0.32.0 holds the glossary and the Rejected lines of both files and never a rule (14-06 D-19 T-14-15 D-17)', async () => {
+  const repo = sandbox({ claim: '0.32.0' });
+  const { text } = await fileFor(repo, 'scout');
+  // the default branch's copy: the entry, the rule and the refusal the branch added are not there yet
+  expect(block(text, '## Glossary')).toBe(['## Glossary', GLOSSARY_DUTY, G_MAIN].join('\n'));
+  expect(block(text, '## Rejected')).toBe(['## Rejected', REJECTED_DUTY, REJ1, RREJ_MAIN, RREJ_FREE].join('\n'));
+  // no rule block and no rule's text: the scout reports what the code does, blind to the rules
+  expect(text).not.toContain('## Business rules');
+  for (const never of [R_MAIN, R_BRANCH, G_BRANCH, RREJ_BRANCH, RETIRED_RULE, 'Old term', 'money:']) expect(text, never).not.toContain(never);
+  // the blocks come in the order the role map gives: the glossary last
+  const at = (h: string): number => text.indexOf('\n' + h + '\n');
+  expect(at('## Epic E-1')).toBeLessThan(at('## Glossary'));
+}, 120_000);
+
+it('risk:regression the critic file of a ticket claimed at 0.32.0 holds rules, Rejected lines and glossary beside the epic block, from the default branch (14-06 R1 D-19)', async () => {
+  const repo = sandbox({ claim: '0.32.0' });
+  const { text } = await fileFor(repo, 'critic');
+  expect(block(text, '## Glossary')).toBe(['## Glossary', GLOSSARY_DUTY, G_MAIN].join('\n'));
+  expect(block(text, '## Business rules')).toBe(['## Business rules', RULES_JUDGE_DUTY, R_MAIN].join('\n'));
+  expect(block(text, '## Rejected')).toBe(['## Rejected', REJECTED_DUTY, REJ1, RREJ_MAIN, RREJ_FREE].join('\n'));
+  expect(text).toContain(EPIC_BLOCK + '\n' + EPIC_DUTY);
+  const at = (h: string): number => text.indexOf('\n' + h + '\n');
+  expect(at('## Epic E-1')).toBeLessThan(at('## Glossary'));
+  expect(at('## Glossary')).toBeLessThan(at('## Business rules'));
+  for (const never of [R_BRANCH, G_BRANCH, RREJ_BRANCH, RETIRED_RULE, 'Old term']) expect(text, never).not.toContain(never);
+}, 120_000);
+
+it('risk:regression bare accord related at 0.32.0 prints the related tickets, the glossary, the rule index and the Rejected lines of both files from the working copy (14-06 R2 D-19 D-17)', async () => {
+  const repo = sandbox({ claim: '0.32.0' });
+  const r = await run(['related', 'S-1'], repo);
+  expect(r.err).toBe('');
+  expect(r.code).toBe(0);
+  expect(r.out).toBe(
+    [
+      '# Related tickets of S-1',
+      '',
+      '## R-2 "Csv quoting" (open)',
+      '### Vetoes',
+      '- No emoji.',
+      '### Decisions',
+      '- D-01 Quote every cell — "csv readers differ"',
+      '',
+      ['## Glossary', GLOSSARY_DUTY, G_MAIN, G_BRANCH].join('\n'),
+      '',
+      ['## Business rules', RULES_INTENT_DUTY, R_MAIN, R_BRANCH].join('\n'),
+      '',
+      '## Rejected',
+      REJ1,
+      REJ2,
+      RREJ_MAIN,
+      RREJ_FREE,
+      RREJ_BRANCH,
+      '',
+    ].join('\n'),
+  );
+});
+
+it('risk:security no file or text of accord related holds a candidates line, a retired line or a line of a rules domain file (14-06 D-19 D-17)', async () => {
+  const repo = sandbox({ claim: '0.32.0' });
+  writeFiles(repo, { 'accord/product/candidates.md': '- CANDIDATE-MARKER a proposal not yet answered\n', 'accord/product/rules/money.md': '- DOMAIN-MARKER the reasons behind a rule\n' });
+  commitMsg(repo, 'candidates and a domain file');
+  const texts: string[] = [(await run(['related', 'S-1'], repo)).out];
+  for (const role of ['planner', 'scout', 'critic']) texts.push((await fileFor(repo, role)).text);
+  for (const text of texts) for (const never of ['CANDIDATE-MARKER', 'DOMAIN-MARKER', 'retired by', 'Old term', '## Retired']) expect(text, never).not.toContain(never);
+}, 180_000);

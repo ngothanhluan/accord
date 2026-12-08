@@ -24,15 +24,16 @@ const SHAPES: readonly { name: string; pattern: RegExp }[] = [
 ];
 
 // `scheme://user:secret@host`: after `://` come a user (possibly empty, as in `redis://:secret@host`), a colon, a password and an at sign. A password with no slash is read to the at sign. One that holds a slash
-// (an unencoded `pa/ss`) is read up to 200 characters, so a long line costs linear time, and is kept as a capture: a run that is only digits, colons and closing brackets before its first slash is a port
-// (`host:8080/@me`, `[::1]:8080/@x`), not a password.
-const CREDENTIALED_URL = /:\/\/[^\s/@:]*:(?:[^\s/@]+@|([^\s@]{1,200})@)/g;
-const PORT_LIKE = /^[0-9\]:]*$/;
+// (an unencoded `pa/ss`) is read up to 200 characters, so a long line costs linear time, and is kept as a capture. That form is not a credential when what comes before its first slash is a port: a user that
+// opens a bracketed host (`[2001:db8::1]:8080/@x`), a run of digits (`host:8080/@me`) or a placeholder (`$PORT`, `${PORT}`, `<port>`, `{port}`).
+const CREDENTIALED_URL = /:\/\/([^\s/@:]*):(?:[^\s/@]+@|([^\s@]{1,200})@)/g;
+const PORT_ONLY = /^(?:[0-9]*|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|<[^<>\s]*>|\{[^{}\s]*\})$/;
 
 /** Whether `text` holds a URL with a user and a password before the host. */
 function credentialedUrl(text: string): boolean {
   for (const m of text.matchAll(CREDENTIALED_URL)) {
-    if (m[1] === undefined || !PORT_LIKE.test(m[1].slice(0, m[1].indexOf('/')))) return true;
+    if (m[2] === undefined) return true;
+    if (!m[1].startsWith('[') && !PORT_ONLY.test(m[2].slice(0, m[2].indexOf('/')))) return true;
   }
   return false;
 }

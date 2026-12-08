@@ -17,6 +17,8 @@ it('risk:security a credentialed URL is refused whatever the user is and whether
     url('https', 'user', 'pa/ss', 'host.example'),
     url('https', '', 'pa/ss/word', 'host.example'),
     url('ftp', 'user', 'a' + '/' + '1', 'host.example'),
+    url('https', 'user', 'pa:ss/word', 'host.example'),
+    url('https', 'user', 'deadbeef/1', 'host.example'),
   ];
   for (const sample of refused) {
     expect(secretProblem(sample)?.reason, sample.replace(/:[^:@]*@/, ':***@')).toContain('credentialed URL');
@@ -32,6 +34,12 @@ it('risk:security an ordinary URL or a line with no password is not a secret (WR
     'https://example.com:8080/@me',
     'https://registry.example.com:443/@scope/pkg',
     'http://[::1]:8080/@x',
+    'http://[2001:db8::1]:8080/@scope/pkg',
+    'http://[::ffff:10.0.0.1]:80/@x',
+    'http://host:$PORT/x@y',
+    'http://host:${PORT}/x@y',
+    'https://host:<port>/@me',
+    'https://host:{port}/@me',
     'redis://cache.internal:6379',
     'ssh://git@github.com/org/repo',
     'git@github.com:org/repo',
@@ -47,5 +55,7 @@ it('risk:resource a long line of repeated URL openings is read in bounded time (
   const started = Date.now();
   expect(secretProblem(`${SEP}:`.repeat(60_000))).toBeUndefined();
   expect(secretProblem(`${SEP}:` + '/'.repeat(120_000))).toBeUndefined();
+  expect(secretProblem(`${SEP}[:`.repeat(30_000))).toBeUndefined();
+  expect(secretProblem(`${SEP}a:`.repeat(30_000) + 'p/'.repeat(60_000))).toBeUndefined();
   expect(Date.now() - started).toBeLessThan(2000);
 });

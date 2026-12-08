@@ -369,3 +369,20 @@ it('risk:regression onboard step 7 points at accord/lenses and accord config are
   expect(Buffer.byteLength(source('onboard/SKILL.md'), 'utf8')).toBeLessThanOrEqual(6000);
   expect(body).toContain('`accord/lenses/<name>.md`');
 });
+
+// Phase 14 plan 13 (D-05): onboard offers one CODEOWNERS line for accord/product/, writes it only after a yes, never when a line for the path exists, and says once that the host decides.
+it('risk:security onboard proposes a CODEOWNERS line for accord/product/ and writes it only after a yes (D-05)', () => {
+  const main = flat(source('onboard/SKILL.md'));
+  expect(main).toContain('`./codeowners.md`');
+  expect(source('onboard/SKILL.md')).toMatch(/^loads: \[[^\]]*onboard\/codeowners\.md/m);
+  expect(Buffer.byteLength(source('onboard/SKILL.md'), 'utf8')).toBeLessThanOrEqual(6000);
+  expect(source('onboard/SKILL.md').split('\n').length).toBeLessThanOrEqual(120);
+  const ref = flat(source('onboard/codeowners.md'));
+  for (const phrase of ['`accord/product/ <owner or team handle>`', '`.github/CODEOWNERS`', 'Only after the owner\'s yes', 'propose nothing and write nothing', 'which accord cannot check']) {
+    expect(ref, phrase).toContain(phrase);
+  }
+  expect(ref.split('accord cannot check').length - 1, 'the host-setting limit is said once').toBe(1);
+  expect(ref).not.toMatch(/git (commit|add|push)/);
+  // the rendered copy beside the skill carries the same file
+  expect(at(ALL, '.claude/skills/accord-onboard/codeowners.md')).toContain('accord cannot check');
+});

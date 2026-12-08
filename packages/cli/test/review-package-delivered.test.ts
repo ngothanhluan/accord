@@ -88,51 +88,56 @@ it('risk:security a finding resting on a delivered rule holds and one resting on
   }
 }, 240_000);
 
-it('risk:security a reply that types its own Delivered line is refused and nothing is written (14-08 T-14-19)', async () => {
+it('risk:security a reply cannot type a Delivered line, a package built at another commit is never copied, and the critic file follows the same head rule (14-08 T-14-19 T-14-20 R2 M2)', async () => {
   const repo = sandbox();
   try {
     expect((await run(['review-package', 'T-1', '--out', 'package.md'], repo)).code).toBe(0);
+    // a reply that types its own line is refused by name and nothing is written
     reply(repo, FINDING('rule P-9.r9') + 'Delivered: P-9.r9 0123456789abcdef\n');
-    const r = await run(['record', 'round', 'T-1', 'reply.md'], repo);
-    expect(r.code).toBe(1);
-    expect(r.out).toMatch(/^refused: line 4 of reply\.md: a Delivered line/);
+    const forged = await run(['record', 'round', 'T-1', 'reply.md'], repo);
+    expect(forged.code).toBe(1);
+    expect(forged.out).toMatch(/^refused: line 4 of reply\.md: a Delivered line/);
     expect(existsSync(join(repo, REVIEW))).toBe(false);
-  } finally {
-    cleanup(repo);
-  }
-}, 120_000);
-
-it('risk:security a commit after the package leaves the round with no Delivered line and the note names the head mismatch (14-08 T-14-20 R2)', async () => {
-  const repo = sandbox();
-  try {
-    expect((await run(['review-package', 'T-1', '--out', 'package.md'], repo)).code).toBe(0);
+    // a commit after the package: the round has no Delivered line and the note names the head mismatch
     writeFiles(repo, { 'src/c.ts': 'export const c = 1;\n' });
     commitMsg(repo, 'a commit after the package');
     reply(repo, FINDING('ac-1'));
-    const r = await run(['record', 'round', 'T-1', 'reply.md'], repo);
-    expect(r.code).toBe(0);
-    expect(r.out).toContain('head mismatch');
-    expect(r.out).toContain('no Delivered: line was written');
+    const stale = await run(['record', 'round', 'T-1', 'reply.md'], repo);
+    expect(stale.code).toBe(0);
+    expect(stale.out).toContain('head mismatch');
+    expect(stale.out).toContain('no Delivered: line was written');
     expect(text(repo, REVIEW)).not.toContain('Delivered:');
-  } finally {
-    cleanup(repo);
-  }
-}, 120_000);
-
-it('risk:security a delivered file with a head it was not built at is never copied, whatever its lines say (14-08 T-14-20)', async () => {
-  const repo = sandbox();
-  try {
+    // a file whose head was edited to another commit is never copied, whatever its lines say
     expect((await run(['review-package', 'T-1', '--out', 'package.md'], repo)).code).toBe(0);
-    const file = join(repo, DELIVERED);
-    writeFileSync(file, text(repo, DELIVERED).replace(/^head: [0-9a-f]+/, 'head: ' + 'a'.repeat(40)) + 'Delivered: P-9.r9 0123456789abcdef\n');
-    reply(repo, FINDING('ac-1'));
-    const r = await run(['record', 'round', 'T-1', 'reply.md'], repo);
-    expect(r.code).toBe(0);
+    writeFileSync(join(repo, DELIVERED), text(repo, DELIVERED).replace(/^head: [0-9a-f]+/, 'head: ' + 'a'.repeat(40)) + 'Delivered: P-9.r9 0123456789abcdef\n');
+    const edited = await run(['record', 'round', 'T-1', 'reply.md'], repo);
+    expect(edited.code, edited.out).toBe(0);
     expect(text(repo, REVIEW)).not.toContain('Delivered:');
+    // the critic's related file writes the delivered files of the plan and approach records, and a plan round copies them
+    const rel = await run(['related', 'T-1', '--for', 'critic', '--out', 'critic.md'], repo);
+    expect(rel.err).toBe('');
+    expect(rel.code).toBe(0);
+    for (const name of ['plan', 'approach']) {
+      const lines = text(repo, `.accord-reports/T-1/delivered-${name}.txt`).split('\n');
+      expect(lines[0]).toBe(`head: ${head(repo)}`);
+      // the critic is given the default branch's rules: the one the ticket adds is not among them
+      expect(lines[1]).toMatch(/^Delivered: P-5\.r1 [0-9a-f]{16}$/);
+    }
+    reply(repo, FINDING('rule P-5.r1').replace(/^1\. Must — correctness — /, '1. Must — '));
+    const plan = await run(['record', 'round', 'T-1', 'reply.md', '--plan'], repo);
+    expect(plan.err).toBe('');
+    expect(plan.code).toBe(0);
+    expect(text(repo, PLAN_REVIEW)).toMatch(/\nDelivered: P-5\.r1 [0-9a-f]{16}\n/);
+    // a commit after the file: the next plan round gets no line and the note says why
+    writeFiles(repo, { 'src/d.ts': 'export const d = 1;\n' });
+    commitMsg(repo, 'later');
+    const later = await run(['record', 'round', 'T-1', 'reply.md', '--plan'], repo);
+    expect(later.code).toBe(0);
+    expect(later.out).toContain('head mismatch');
   } finally {
     cleanup(repo);
   }
-}, 120_000);
+}, 240_000);
 
 it('risk:regression a ticket claimed at 0.31.0 gets no delivered file and no Delivered line, and a finding resting on a rule holds nothing (14-08 R4 D-22)', async () => {
   const repo = sandbox('0.31.0');
@@ -148,31 +153,3 @@ it('risk:regression a ticket claimed at 0.31.0 gets no delivered file and no Del
     cleanup(repo);
   }
 }, 120_000);
-
-it('risk:security the critic\'s related file writes the delivered files of the plan and approach records, and a plan round copies them under the same head rule (14-08 M2)', async () => {
-  const repo = sandbox();
-  try {
-    const rel = await run(['related', 'T-1', '--for', 'critic', '--out', 'critic.md'], repo);
-    expect(rel.err).toBe('');
-    expect(rel.code).toBe(0);
-    for (const name of ['plan', 'approach']) {
-      const lines = text(repo, `.accord-reports/T-1/delivered-${name}.txt`).split('\n');
-      expect(lines[0]).toBe(`head: ${head(repo)}`);
-      // the critic is given the default branch's rules: the one the ticket adds is not among them
-      expect(lines[1]).toMatch(/^Delivered: P-5\.r1 [0-9a-f]{16}$/);
-    }
-    reply(repo, FINDING('rule P-5.r1').replace(/^1\. Must — correctness — /, '1. Must — '));
-    const r = await run(['record', 'round', 'T-1', 'reply.md', '--plan'], repo);
-    expect(r.err).toBe('');
-    expect(r.code).toBe(0);
-    expect(text(repo, PLAN_REVIEW)).toMatch(/\nDelivered: P-5\.r1 [0-9a-f]{16}\n/);
-    // a commit after the file: the next plan round gets no line and the note says why
-    writeFiles(repo, { 'src/d.ts': 'export const d = 1;\n' });
-    commitMsg(repo, 'later');
-    const stale = await run(['record', 'round', 'T-1', 'reply.md', '--plan'], repo);
-    expect(stale.code).toBe(0);
-    expect(stale.out).toContain('head mismatch');
-  } finally {
-    cleanup(repo);
-  }
-}, 240_000);

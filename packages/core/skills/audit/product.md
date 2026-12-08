@@ -2,7 +2,7 @@
 kind: reference
 ---
 
-# Product knowledge: `/accord-audit`
+# Promoting a candidate: `/accord-audit`
 
 A candidate is behaviour the code showed on the day its line was written. No person decided it, it may be a bug, and no agent receives the file. Only the owner's yes makes one a rule, and a rule is written on a pull request of its own, never inside a ticket.
 

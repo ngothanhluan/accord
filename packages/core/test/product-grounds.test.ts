@@ -168,3 +168,14 @@ it('risk:parsing appendRound writes the host\'s Delivered lines after the findin
   );
   expect(parseRounds('review.md', review.text, 'review').cycles[0].rounds[0].delivered).toHaveLength(2);
 });
+
+it('risk:regression a rule the branch retired itself still grounds a finding of a later round, a rule anyone else retired does not (CHECK-WR-02)', () => {
+  const retiredBy = (origin: string): string => ['# Business rules', '', RULE_2, '', '## Retired', '', `- T-1.r1 retired by ${origin}: the rounding is no longer a rule`, ''].join('\n');
+  // the round that ran after the branch retired the rule delivered the rest of the index, so the retired id is on no Delivered line
+  const lines = deliveredLines([], index.slice(1));
+  expect(parseDelivered(lines).map((r) => r.id)).toEqual(['20261207-LN.r2']);
+  expect(problems(snap([finding('rests on: rule T-1.r1')], { delivered: lines, extra: { [RULES]: retiredBy('T-1') } }))).toEqual([]);
+  expect(problems(snap([finding('rests on: rule T-1.r1')], { delivered: lines, extra: { [RULES]: retiredBy('T-9') } }))).toHaveLength(1);
+  // an id nobody retired and nobody delivered is still no ground
+  expect(problems(snap([finding('rests on: rule T-1.r1')], { delivered: lines, extra: { [RULES]: '# Business rules\n\n' + RULE_2 + '\n' } }))).toHaveLength(1);
+});

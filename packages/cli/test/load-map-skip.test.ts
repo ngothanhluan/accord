@@ -3,12 +3,16 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CONFIG_KEYS, MAP_TOOLS } from '@accord-dev/accord-core';
-import { cleanup, commitMsg, gitRun, makeRepo, run, writeFiles } from './helpers/repo.js';
+import { cleanup, commitMsg, gitRun, makeEmptyRepo, makeRepo, run, writeFiles } from './helpers/repo.js';
+import { spawnLog } from './helpers/git-spawns.js';
+import { staleMap } from '../src/load/audit-product.js';
 import { loadFromFs } from '../src/load/fs.js';
 import { cleanupRepos, commitFiles, defaultBranchRepo } from './helpers/default-branch.js';
 import { CONFIG, laneTicket, pinned } from '../../../test/helpers/lane.js';
+
+vi.mock('node:child_process', async (orig) => (await import('./helpers/git-spawns.js')).wrapChildProcess(await orig<typeof import('node:child_process')>()));
 
 const BIG = 'x'.repeat(5 * 1024 * 1024);
 const MAP_FILES = { 'accord/map/part-a.json': BIG, 'accord/map/sources.json': '{"parts":["a"]}\n' };
@@ -17,6 +21,8 @@ const sandboxes: string[] = [];
 afterEach(() => {
   while (sandboxes.length > 0) cleanup(sandboxes.pop() as string);
   cleanupRepos();
+  spawnLog.on = false;
+  spawnLog.calls = [];
 });
 
 /** A tracked copy of the valid fixture, with `extra` written and committed. */
@@ -124,4 +130,82 @@ describe('the map.tool setting', () => {
     expect(key?.since).toBe('0.32.0');
     expect(key?.default).toContain('no system map');
   });
+});
+
+describe('the stale-map check', () => {
+  /** A sandbox on main holding the config (with `extra`), one source file and, when `committed`, a map file; every file in its own commit with a fixed identity. */
+  function history(extra: string, committed: boolean): string {
+    const repo = makeEmptyRepo();
+    sandboxes.push(repo);
+    gitRun(repo, 'symbolic-ref', 'HEAD', 'refs/heads/main');
+    gitRun(repo, 'config', 'user.email', 'a@x.io');
+    gitRun(repo, 'config', 'user.name', 'a');
+    writeFiles(repo, { 'accord/config.yml': CONFIG + extra, 'src/a.ts': 'export const a = 1;\n' });
+    commitMsg(repo, 'base');
+    if (committed) {
+      writeFiles(repo, { 'accord/map/part-a.json': '{"parts":["a"]}\n' });
+      commitMsg(repo, 'map');
+    }
+    return repo;
+  }
+  const auditSpawns = async (repo: string): Promise<{ argv: string[][]; out: string }> => {
+    spawnLog.calls = [];
+    spawnLog.on = true;
+    try {
+      const r = await run(['audit'], repo);
+      expect(r.code, r.out + r.err).toBe(0);
+      return { argv: spawnLog.calls.map((c) => [...c]), out: r.out };
+    } finally {
+      spawnLog.on = false;
+    }
+  };
+
+  it('risk:resource with map.tool none or no key the audit holds no map-stale and starts the git processes it starts with no map folder at all (SM-05)', async () => {
+    const bare = await auditSpawns(history('', false));
+    for (const extra of ['', 'map:\n  tool: none\n']) {
+      const withMap = await auditSpawns(history(extra, true));
+      expect(withMap.out, extra).not.toContain('map-stale');
+      expect(withMap.argv.length, extra).toBe(bare.argv.length);
+      expect(withMap.argv.flat().some((a) => a.includes('accord/map')), extra).toBe(false);
+    }
+    expect(bare.out).not.toContain('map-stale');
+  }, 180_000);
+
+  it('risk:resource a set tool reads the map history with two git processes however many commits follow, and names them (SM-05)', () => {
+    const repo = history('', true);
+    for (let i = 0; i < 3; i++) {
+      writeFiles(repo, { 'src/a.ts': `export const a = ${i + 2};\n` });
+      commitMsg(repo, 'change ' + i);
+    }
+    writeFiles(repo, { 'accord/notes.md': 'a note\n' });
+    commitMsg(repo, 'a record');
+    spawnLog.calls = [];
+    spawnLog.on = true;
+    let found: { facts: { name: string }[]; gaps: { id: string; text: string }[] };
+    try {
+      found = staleMap(repo, 'a-tool');
+    } finally {
+      spawnLog.on = false;
+    }
+    expect(spawnLog.calls.length).toBe(2);
+    expect(found.gaps.map((g) => g.id)).toEqual(['map-stale']);
+    expect(found.gaps[0].text).toContain('3 commits');
+    expect(staleMap(repo, 'none')).toEqual({ facts: [], gaps: [] });
+    expect(staleMap(repo, undefined)).toEqual({ facts: [], gaps: [] });
+  }, 120_000);
+
+  it('risk:regression a set tool with no map committed says so with one git process, and a repository whose map is as new as its code says nothing (SM-05)', () => {
+    const none = history('', false);
+    spawnLog.calls = [];
+    spawnLog.on = true;
+    let found: { gaps: { id: string; text: string }[] };
+    try {
+      found = staleMap(none, 'a-tool');
+    } finally {
+      spawnLog.on = false;
+    }
+    expect(spawnLog.calls.length).toBe(1);
+    expect(found.gaps[0].text).toContain('no map is committed under accord/map/ yet');
+    expect(staleMap(history('', true), 'a-tool').gaps).toEqual([]);
+  }, 120_000);
 });

@@ -16,7 +16,11 @@ const RETIRED_TERM = 'RETTERMMARK9c3';
 const DOMAIN = 'DOMAINMARK4d4';
 const LIVE_TERM = 'LIVETERMMARK5e5';
 const LIVE_RULE = 'LIVERULEMARK6f6';
-const NEVER = [CANDIDATE, RETIRED_RULE, RETIRED_TERM, DOMAIN];
+// the system map folder is for the person: its files, committed at the base and refreshed on the ticket's branch, reach no channel
+const MAP_SOURCES = 'MAPSRCMARK2g7';
+const MAP_PART = 'MAPPARTMARK3h8';
+const MAP_REFRESH = 'MAPNEWMARK4j9';
+const NEVER = [CANDIDATE, RETIRED_RULE, RETIRED_TERM, DOMAIN, MAP_SOURCES, MAP_PART, MAP_REFRESH];
 
 const GLOSSARY = 'accord/product/glossary.md';
 const RULES = 'accord/product/business-rules.md';
@@ -44,6 +48,8 @@ function productFiles(live: boolean): Record<string, string> {
     ].join('\n'),
     'accord/product/candidates.md': `- ${CANDIDATE} a behaviour seen in the code and not yet answered\n`,
     'accord/product/rules/money.md': `${DOMAIN} the reasons behind the rounding rule\n`,
+    'accord/map/sources.json': `{"note":"${MAP_SOURCES}"}\n`,
+    'accord/map/part-a.json': `{"part":"${MAP_PART}"}\n`,
   };
 }
 
@@ -67,7 +73,11 @@ async function fixture(live: boolean): Promise<Fixture> {
   const base = commitMsg(repo, 'base');
   gitRun(repo, 'branch', '-M', 'main');
   gitRun(repo, 'switch', '-q', '-c', 't/T-1');
-  writeFiles(repo, { 'accord/tickets/T-1/plan.md': PLAN.replace('abc1234', base), 'src/export.ts': 'export const write = 2;\n' });
+  writeFiles(repo, {
+    'accord/tickets/T-1/plan.md': PLAN.replace('abc1234', base),
+    'src/export.ts': 'export const write = 2;\n',
+    'accord/map/part-a.json': `{"part":"${MAP_PART}","refreshed":"${MAP_REFRESH}"}\n`,
+  });
   commitMsg(repo, 'plan and code');
   claimedUnder(repo, '0.32.0', 'T-1');
 
@@ -134,7 +144,7 @@ describe('no channel delivers a candidate, a retired rule, a retired term or the
     // the channel ran and gave product text: a silent channel would pass for the wrong reason
     expect(text, channel.name).toContain(channel.carries);
     for (const never of NEVER) expect(text, never).not.toContain(never);
-    for (const never of ['## Retired', 'retired by', 'candidates.md', 'rules/money.md']) expect(text, never).not.toContain(never);
+    for (const never of ['## Retired', 'retired by', 'candidates.md', 'rules/money.md', 'accord/map/']) expect(text, never).not.toContain(never);
   }, 180_000);
 
   it('risk:security the test can fail: markers in live glossary and rule lines reach the brief and the planner\'s file (14-07 D-09a control)', async () => {

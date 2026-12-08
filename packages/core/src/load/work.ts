@@ -453,8 +453,8 @@ export function parseLedger(file: string, text: string): Ledger {
   return { file, done, rulings, rulingsSection: written, ...extra };
 }
 
-const ANSWER_YES = /^[-*+]s+yes:s+(S.*)$/;
-const ANSWER_NO = /^[-*+]s+no:s+(S.*)$/;
+const ANSWER_YES = /^[-*+]\s+yes:\s+(\S.*)$/;
+const ANSWER_NO = /^[-*+]\s+no:\s+(\S.*)$/;
 const ANSWER_SEPARATOR = ' — ';
 
 /** The non-blank lines of the first section whose heading key is `key`, outside fences, comments stripped, each as written with its end spaces trimmed. */

@@ -167,9 +167,16 @@ it('risk:data-loss a delivered rule that contradicts the ticket stops the execut
       (dir) => stagePath('build', undefined, dir),
       (text) =>
         lacks(text, [
-          "`BLOCKED: conflict`: ask the owner, as for a veto. When it names a rule id, put the rule and the ticket's Intent line to the owner",
-          'the rule is corrected only by a `change` or `retire` proposal answered yes at verify (`./verify-product.md`) or by a ticketless `accord rules write` pull request, never by an executor, a reviewer or you',
+          '`BLOCKED: conflict`: ask the owner, as for a veto; for a rule id see `./verify-product.md`.',
         ]),
+    ),
+  ).toEqual([]);
+  expect(
+    verifyProduct((text) =>
+      lacks(text, [
+        "stops with `BLOCKED: conflict`, naming the rule id (`./build.md` step 4). Put the rule and the ticket's Intent line to the owner.",
+        'The rule is corrected only by a `change` or `retire` proposal answered yes at verify, as step 6 says, or by a ticketless `accord rules write` pull request, never by an executor, a reviewer or you.',
+      ]),
     ),
   ).toEqual([]);
   expect(executorText, 'accord-executor is missing from the render').not.toBe('');
@@ -180,7 +187,7 @@ it('risk:data-loss a delivered rule that contradicts the ticket stops the execut
   expect(
     eachFile(
       (dir) => stagePath('review', 'record', dir),
-      (text) => lacks(text, ["A reviewer reply that is `BLOCKED: conflict` naming a rule id is not recorded: ask the owner as `./build.md` says for a conflict, and never edit the rule."]),
+      (text) => lacks(text, ["A reviewer reply that is `BLOCKED: conflict` naming a rule id is not recorded: ask the owner as `./verify-product.md` says for a contradicting rule, and never edit the rule."]),
     ),
   ).toEqual([]);
 });

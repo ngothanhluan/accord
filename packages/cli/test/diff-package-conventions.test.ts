@@ -249,3 +249,28 @@ it('risk:security diff-package --out writes into the ticketless folder and still
     cleanup(repo);
   }
 }, 120_000);
+
+it('risk:security the foreign reviewer gets no glossary block, no rules block and no diff of either file in its product change, though the branch edits both (14-07 D-19 decision 7 R2)', async () => {
+  const { repo } = sandbox();
+  try {
+    const NEW_RULE = '- T-1.r1 money: a refund keeps the rounding of the sale';
+    const NEW_TERM = '- **Coupon** — a code that lowers a price';
+    writeFiles(repo, { 'accord/product/business-rules.md': BIZ + '\n' + NEW_RULE + '\n', 'accord/product/glossary.md': GLOSSARY + '\n' + NEW_TERM + '\n' });
+    commitMsg(repo, 'the branch edits the glossary and the rules');
+    for (const args of [['main', 't/T-1'], ['main', 't/T-1', '--pr', THIS]]) {
+      const r = await run(['diff-package', ...args], repo);
+      expect(r.err).toBe('');
+      expect(r.code).toBe(0);
+      expect(r.out).not.toContain('\n## Glossary\n');
+      expect(r.out).not.toContain('\n## Business rules\n');
+      expect(r.out).not.toContain('added by this ticket');
+      // the change block is the conventions' alone: no header, hunk or line of the other two files
+      const changed = block(r.out, '## Product files changed');
+      expect(changed).toContain('-' + L2);
+      for (const never of ['glossary.md', 'business-rules.md', NEW_RULE, NEW_TERM, 'MARKER']) expect(changed, never).not.toContain(never);
+      expect(block(r.out, '## Conventions')).not.toContain('MARKER');
+    }
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);

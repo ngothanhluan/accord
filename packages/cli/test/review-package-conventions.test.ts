@@ -226,9 +226,18 @@ function rulesSandbox(claim: string, opts: { edit?: boolean; product?: boolean }
 }
 
 const GOLDEN_LEGACY = fileURLToPath(new URL('./__golden__/review-package-0.31.txt', import.meta.url));
-/** A package with what changes between two runs put as fixed words: the commit ids, the sandbox folder, the ruleset. */
+/**
+ * A package with what changes between two runs put as fixed words: the commit ids, the sandbox folder, the ruleset. The smell lens's glossary line is one too: its wording moved to the package's glossary block for
+ * every ticket (the lens is core data, not claim-pinned), and the rest of the package is what the golden holds byte for byte.
+ */
 const stable = (text: string, repo: string): string =>
-  text.split(cliRuleset().replace(/\n+$/, '')).join('<ruleset>').split(repo.replace(/\\/g, '/')).join('<root>').replace(/\b[0-9a-f]{7,40}\b/g, '<sha>');
+  text
+    .split(cliRuleset().replace(/\n+$/, ''))
+    .join('<ruleset>')
+    .split(repo.replace(/\\/g, '/'))
+    .join('<root>')
+    .replace(/\b[0-9a-f]{7,40}\b/g, '<sha>')
+    .replace(/^- A name that drifts from the glossary.*$/m, '<glossary smell line>');
 
 it('risk:security a ticket claimed at 0.32.0 is reviewed against the default branch\'s glossary and rules, and the branch\'s own edit to them is only a diff (14-07 D-19 D-01 T-14-16)', async () => {
   const repo = rulesSandbox('0.32.0', { edit: true });

@@ -1,11 +1,11 @@
 // Phase 8.5 (08.5-09): what `accord anchor` prints besides the anchor. Outside Claude Code the main session gets the ruleset first, with the hooks' exact text (D-16, D-25);
 // under Claude Code the hooks print it, so the command does not. A lane S session also gets the team's conventions at build and review (D-17).
-import { CONVENTIONS_FILE, WRITER_DUTY, rulesetText, withheldLine } from '@accord-dev/accord-core';
+import { CONVENTIONS_FILE, GLOSSARY_DUTY, REJECTED_DUTY, RULES_WRITER_DUTY, WRITER_DUTY, rulesetText, withheldLine } from '@accord-dev/accord-core';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import pkg from '../package.json' with { type: 'json' };
-import { cleanup, commitAll, gitRun, makeEmptyRepo, makeLaneRepo, run, writeFiles } from './helpers/repo.js';
+import { claimedUnder, cleanup, commitAll, gitRun, makeEmptyRepo, makeLaneRepo, run, writeFiles } from './helpers/repo.js';
 import { A, envOf } from './helpers/worktree.js';
 import { approve, CONFIG, discussFiles, laneTicket, LANE_S_BODY, P } from '../../../test/helpers/lane.js';
 import type { Files } from '../../../test/helpers/lane.js';
@@ -146,4 +146,73 @@ describe('accord anchor and the lane S conventions (08.5-09)', () => {
     const root = gitRun(repo, 'rev-parse', '--show-toplevel').trim();
     expect(r.out.endsWith(`stage file: ${root}/.claude/skills/accord/lane-s.md, next to the /accord skill's SKILL.md; read it and go on at the step the anchor names\n`)).toBe(true);
   });
+});
+
+// Product knowledge delivery: a lane S ticket claimed at or after 0.32.0 gets the glossary, the business rules and the refusals of both files with its conventions; an older claim keeps the conventions block alone.
+describe('accord anchor and the lane S glossary, rules and refusals (14-07 D-19)', () => {
+  const GLOSSARY = 'accord/product/glossary.md';
+  const RULES = 'accord/product/business-rules.md';
+  const TERM = '- **Basket** — the items a buyer holds — Code: Basket — Not: bag';
+  const RULE = '- P-5.r1 money: amounts are rounded to two decimal places';
+  const REFUSAL = '- Rejected: P-5.r1 round up — loses a cent';
+  const CONV_REFUSAL = '- Rejected: a queue — too slow';
+  const BRANCH_TERM = '- **Coupon** — a code that lowers a price';
+  const BRANCH_RULE = '- P-5.r2 money: a refund keeps the rounding of the sale';
+  const CLAUDE = envOf(A);
+  const CONVENTIONS_TEXT = ['- Name every test after its risk.', CONV_REFUSAL, ''].join('\n');
+  const tail = (...blocks: string[]): string => '## Rulings\n(none)\n\n' + blocks.join('\n\n') + '\n';
+  const conventions = ['## Conventions', WRITER_DUTY, '- Name every test after its risk.', CONV_REFUSAL].join('\n');
+
+  /** A lane S ticket T-1 at build on t/T-1, claimed under `claim`; main holds the three product files, the branch adds a term and a rule to the glossary and the rules (the working copy, which the lane S session writes against). */
+  async function laneSProduct(claim: string): Promise<string> {
+    const repo = makeEmptyRepo();
+    repos.push(repo);
+    writeFiles(repo, {
+      'accord/config.yml': CONFIG,
+      'accord/tickets/T-1.md': laneTicket('T-1', { lane: 'S', body: LANE_S_BODY }),
+      [CONVENTIONS_FILE]: CONVENTIONS_TEXT,
+      [GLOSSARY]: ['# Glossary', '', TERM, '', '## Retired', '', '- **Old term** — no longer used', ''].join('\n'),
+      [RULES]: ['# Business rules', '', RULE, REFUSAL, '', '## Retired', '', '- P-4.r9 retired by P-5.r1: replaced', ''].join('\n'),
+    });
+    commitAll(repo);
+    gitRun(repo, 'checkout', '-q', '-b', 't/T-1');
+    writeFiles(repo, {
+      [GLOSSARY]: ['# Glossary', '', TERM, BRANCH_TERM, '', '## Retired', '', '- **Old term** — no longer used', ''].join('\n'),
+      [RULES]: ['# Business rules', '', RULE, BRANCH_RULE, REFUSAL, '', '## Retired', '', '- P-4.r9 retired by P-5.r1: replaced', ''].join('\n'),
+    });
+    const ready = await run(['gate', 'ready', 'T-1'], repo);
+    expect(ready.code, ready.out + ready.err).toBe(0);
+    commitAll(repo, 'work');
+    claimedUnder(repo, claim, 'T-1');
+    return repo;
+  }
+
+  it('risk:regression a lane S ticket claimed at 0.32.0 gets the refusals, the conventions, the glossary and the rules last, from the working copy (14-07 D-19 D-17)', async () => {
+    const repo = await laneSProduct('0.32.0');
+    const r = await run(['anchor'], repo, CLAUDE);
+    expect(r.err).toBe('');
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('Stage: build');
+    const expected = tail(
+      ['## Rejected', REJECTED_DUTY, CONV_REFUSAL, REFUSAL].join('\n'),
+      conventions,
+      ['## Glossary', GLOSSARY_DUTY, TERM, BRANCH_TERM].join('\n'),
+      ['## Business rules', RULES_WRITER_DUTY, RULE, BRANCH_RULE].join('\n'),
+    );
+    expect(r.out.slice(-expected.length)).toBe(expected);
+    // nothing under the Retired heading and no tombstone
+    for (const never of ['Old term', 'P-4.r9', 'retired by']) expect(r.out, never).not.toContain(never);
+    // the session-resume hook prints the same blocks once
+    const hook = await run(['hook', 'session-resume'], repo, CLAUDE);
+    expect(hook.out.split('## Business rules').length - 1).toBe(1);
+    expect(hook.out).toContain('\n\n## Glossary\n');
+  }, 120_000);
+
+  it('risk:regression a lane S ticket claimed at 0.31.0 gets the conventions block alone whatever product files the branch holds (14-07 D-22)', async () => {
+    const repo = await laneSProduct('0.31.0');
+    const r = await run(['anchor'], repo, CLAUDE);
+    expect(r.code).toBe(0);
+    expect(r.out.slice(-tail(conventions).length)).toBe(tail(conventions));
+    for (const never of ['## Glossary', '## Business rules', '## Rejected', 'Basket', 'P-5.r1']) expect(r.out, never).not.toContain(never);
+  }, 120_000);
 });

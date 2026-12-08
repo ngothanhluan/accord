@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { changedBlock, CHANGED_DUTY, EPIC_DUTY, GLOSSARY_DUTY, JUDGE_DUTY, REJECTED_DUTY, RELATED_DUTY, RULES_INTENT_DUTY, RULES_JUDGE_DUTY, RULES_WRITER_DUTY, WRITER_DUTY, withheldLine } from '@accord-dev/accord-core';
 import { defaultRefOf } from '../src/load/fs.js';
-import { cliRuleset, productChange } from '../src/load/product.js';
+import { cliRuleset, productChange, readProductText } from '../src/load/product.js';
 import { claimedUnder, cleanup, commitMsg, gitRun, makeEmptyRepo, run, writeFiles } from './helpers/repo.js';
 import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
 
@@ -190,6 +190,9 @@ it('risk:regression a ticket with no parent gets no epic block and an unknown ro
   expect(existsSync(join(repo, '.accord-reports'))).toBe(false);
 });
 
+/** The business rules of the default branch as the judge's file reads them. */
+const defaultRules = (repo: string, def: string | undefined): ReturnType<typeof readProductText> => readProductText(repo, { from: 'default', ref: def }, RULES);
+
 const GOLDEN_LEGACY = fileURLToPath(new URL('./__golden__/related-0.31.txt', import.meta.url));
 
 /** The ruleset put as a fixed word: it has its own tests, and a golden holding it would change with every release. */
@@ -221,6 +224,30 @@ it('risk:regression the planner file of a ticket claimed at 0.32.0 holds the glo
   expect(at('## Conventions')).toBeLessThan(at('## Glossary'));
   expect(at('## Glossary')).toBeLessThan(at('## Business rules'));
   // nothing under the Retired heading and no tombstone is delivered
+  for (const never of ['Old term', 'P-4.r9', 'retired by']) expect(text, never).not.toContain(never);
+}, 120_000);
+
+it('risk:security the judge file of a ticket claimed at 0.32.0 holds the default branch\'s glossary, rules and refusals and the branch\'s change to all three files, the rule it adds named (14-07 D-19 D-01 T-14-16)', async () => {
+  const repo = sandbox({ claim: '0.32.0' });
+  const { text } = await fileFor(repo, 'judge');
+  // the default branch's copy under the judge's duty: not the entry, the rule or the refusal the branch added
+  expect(block(text, '## Glossary')).toBe(['## Glossary', GLOSSARY_DUTY, G_MAIN].join('\n'));
+  expect(block(text, '## Business rules')).toBe(['## Business rules', RULES_JUDGE_DUTY, R_MAIN].join('\n'));
+  expect(block(text, '## Rejected')).toBe(['## Rejected', REJECTED_DUTY, REJ1, RREJ_MAIN, RREJ_FREE].join('\n'));
+  const def = defaultRefOf(repo);
+  const three = [CONVENTIONS, GLOSSARY, RULES];
+  const changed = block(text, '## Product files changed');
+  expect(changed).toBe(changedBlock(productChange(repo, def, 'HEAD', three), defaultRules(repo, def)));
+  expect(changed).toContain('+' + R_BRANCH);
+  expect(changed).toContain('+' + G_BRANCH);
+  expect(changed).toContain('+' + L9);
+  expect(changed.split('\n').filter((l) => l.startsWith('added by this ticket: '))).toEqual(['added by this ticket: ' + R_BRANCH]);
+  // the blocks come in the role map's order
+  const at = (h: string): number => text.indexOf('\n' + h + '\n');
+  expect(at('## Rejected')).toBeLessThan(at('## Conventions'));
+  expect(at('## Conventions')).toBeLessThan(at('## Glossary'));
+  expect(at('## Glossary')).toBeLessThan(at('## Business rules'));
+  expect(at('## Business rules')).toBeLessThan(at('## Product files changed'));
   for (const never of ['Old term', 'P-4.r9', 'retired by']) expect(text, never).not.toContain(never);
 }, 120_000);
 

@@ -3,8 +3,9 @@
 // the active ticket is the current branch named by a template in force (t/{id} or config `branch`); on any other branch there is nothing to anchor.
 // Phase 8.5 D-16, D-25: outside Claude Code this command is also the main session's channel for the ruleset, which Claude Code's session hooks print themselves: it comes first, built by the shared
 // core assembly with the hooks' exact text, and only here, never in `anchorOf`, so the session-resume hook, which already prints it, never prints it twice.
-import { anchorText, commitRuleLine, commitRuleOf, DEFAULT_BRANCH_TEMPLATE, firstMainSlice, productBlocks, sliceInWork, stageFileOf, workOf } from '@accord-dev/accord-core';
-import type { AnchorSlice, RepoSnapshot } from '@accord-dev/accord-core';
+import { anchorText, BUSINESS_RULES_FILE, claimPinBefore, commitRuleLine, commitRuleOf, DEFAULT_BRANCH_TEMPLATE, firstMainSlice, GLOSSARY_FILE, PRODUCT_RULES_FROM, productBlocks, sliceInWork, stageFileOf, workOf } from '@accord-dev/accord-core';
+import type { AnchorSlice, ProductRead, RepoSnapshot } from '@accord-dev/accord-core';
+import { withClaimPins } from '../load/claim-facts.js';
 import { currentBranch, gitVerifySince, ticketOfBranch, withDefaultRef } from '../load/fs.js';
 import { cliRuleset, readProductText } from '../load/product.js';
 import { shown } from '../load/script-trust.js';
@@ -90,10 +91,21 @@ export const anchorOf = (ctx: CommandContext, id: string, find: Find = {}): stri
     { ...epicSnapshot(ctx, id), ...gitVerifySince(ctx.root, ctx.snapshot, id) },
     id,
     [...sliceLine(ctx, id, slice, find), ...stagesOffLines(ctx.snapshot.config, lane), ...commitRuleHeader(ctx)],
-    lane === 'S' ? { conventions: readProductText(ctx.root, { from: 'working' }) } : undefined,
+    lane === 'S' ? laneSProduct(ctx, id) : undefined,
     anchorSlice(ctx, id, slice),
   );
 };
+
+/**
+ * What a lane S session is given beside its anchor: the working branch's conventions and, for a ticket claimed at or after PRODUCT_RULES_FROM, its glossary and business rules too. The claim pin decides, never the working-tree pin;
+ * it is read only for a lane S ticket, the one lane whose session writes code with no brief.
+ */
+function laneSProduct(ctx: CommandContext, id: string): { conventions: ProductRead; glossary?: ProductRead; rules?: ProductRead } {
+  const working = { from: 'working' } as const;
+  const conventions = readProductText(ctx.root, working);
+  if (claimPinBefore(withClaimPins(ctx.root, ctx.snapshot, id), id, PRODUCT_RULES_FROM)) return { conventions };
+  return { conventions, glossary: readProductText(ctx.root, working, GLOSSARY_FILE), rules: readProductText(ctx.root, working, BUSINESS_RULES_FILE) };
+}
 
 /**
  * Issue #454: the slice the anchor routes by (`currentSlice`'s, when the plan gives it tasks) with its own stage (`sliceStageOf`, the reading `accord worktree sync` makes on the claim branch), given only for a plan

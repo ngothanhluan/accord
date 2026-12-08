@@ -2,7 +2,7 @@
 // its concrete failing case or cost, and a hit the package's `## Slop` already lists is not repeated; the review-lenses reference dispatches it as its package line says and keeps `## Slop`
 // for the pattern-matched hits. Asserted over the RENDERED text.
 import { expect, it } from 'vitest';
-import { agentTargets, skillDirs, skillTargets, withoutMarker } from '../src/index.js';
+import { agentTargets, skillDirs, SMELL_LENS, skillTargets, withoutMarker } from '../src/index.js';
 import type { AccordConfig } from '../src/index.js';
 import { besidePath } from './helpers/stage-files.js';
 
@@ -63,4 +63,12 @@ it('risk:regression the review-lenses reference sends the smell lens to accord-r
     }
   }
   expect(bad).toEqual([]);
+});
+
+it('risk:regression the smell lens reads the glossary from the package block and is skipped where the package holds none, never by a path (14-07 R1 D-02)', () => {
+  const line = flat(SMELL_LENS.body.split('\n').find((l) => l.startsWith('- A name that drifts from the glossary')) ?? '');
+  expect(line, 'no glossary line in the smell lens').not.toBe('');
+  expect(lacks(line, ['`## Glossary` block', 'skips this check', 'pull request review by the foreign reviewer'])).toEqual([]);
+  // no path of the product folder and no instruction to read the working tree or an exported head
+  for (const never of ['product/', 'working tree', 'exported head']) expect(line, never).not.toContain(never);
 });

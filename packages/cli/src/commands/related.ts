@@ -3,7 +3,8 @@
 // Phase 8.5 D-15, D-20, D-30, R-2: `--for <scout|planner|critic|judge>` writes the file that agent is given, built by core's `productBlocks` from what this command reads: the ruleset, the
 // related tickets, the Rejected lines, the epic block of a story and, by role, the conventions (the planner's: the working copy; the judge's: the default branch's, D-05) and, for the judge, the
 // branch's own change to them (`productChange`, the one git diff the review package uses too). `--out <file>` writes it into the report folder. This command spawns nothing itself.
-// A ticket claimed at or after PRODUCT_RULES_FROM is also given the glossary and the business rules by the planner, scout and critic files and by the bare text, the scout the glossary alone; the Rejected lines of business-rules.md join those of conventions.md.
+// A ticket claimed at or after PRODUCT_RULES_FROM is also given the glossary and the business rules by the planner, scout, critic and judge files and by the bare text, the scout the glossary alone; the Rejected lines of business-rules.md join those of conventions.md,
+// and the judge's change block covers the glossary and the business rules as well, with the rules the ticket adds named.
 import { BUSINESS_RULES_FILE, claimPinBefore, CONVENTIONS_FILE, epicBlock, GLOSSARY_FILE, PRODUCT_RULES_FROM, productBlocks, relatedParts, relatedText } from '@accord-dev/accord-core';
 import { withClaimPins } from '../load/claim-facts.js';
 import { defaultRefOf, UsageError } from '../load/fs.js';
@@ -40,8 +41,6 @@ export function related(ctx: CommandContext, id: string, options: { for?: string
   const def = role === 'planner' ? undefined : defaultRefOf(ctx.root);
   // The copy a role reads: the planner's is the working copy, every other role's the default branch's.
   const copy = (file: string) => (role === 'planner' ? readProductText(ctx.root, { from: 'working' }, file) : readProductText(ctx.root, { from: 'default', ref: def }, file));
-  // The judge's file takes the business rules with the review package, not here.
-  const product = withRules && role !== 'judge';
   const blocks = productBlocks(
     role,
     {
@@ -50,9 +49,9 @@ export function related(ctx: CommandContext, id: string, options: { for?: string
       related: role === 'judge' ? undefined : relatedParts(view, id),
       epic: epicBlock(epicSnapshot(ctx, id), id),
       conventions: copy(CONVENTIONS_FILE),
-      ...(product ? { glossary: copy(GLOSSARY_FILE), rules: copy(BUSINESS_RULES_FILE) } : {}),
+      ...(withRules ? { glossary: copy(GLOSSARY_FILE), rules: copy(BUSINESS_RULES_FILE) } : {}),
       // D-30: the judge's `## Product files changed` is the same loader call, with the same arguments, as the review package's
-      changed: role === 'judge' ? productChange(ctx.root, def, 'HEAD') : undefined,
+      changed: role === 'judge' ? productChange(ctx.root, def, 'HEAD', withRules ? [CONVENTIONS_FILE, GLOSSARY_FILE, BUSINESS_RULES_FILE] : CONVENTIONS_FILE) : undefined,
     },
     { layout: withRules ? 'rules' : 'shared' },
   );

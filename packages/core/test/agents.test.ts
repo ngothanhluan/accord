@@ -508,7 +508,8 @@ it('ac-1 the executor is told how verify ids match what it must not touch and to
     'Your brief carries the conventions, the glossary and the business rules accord delivers: follow them in every commit',
   ]) expect(executor, `executor lacks: ${s}`).toContain(s);
   expect(executor).not.toContain('accord/product/');
-  expect(planner).toContain('Read `accord/product/` before you plan');
+  expect(planner).toContain('Read the related file your caller names (`planner-input.md`, which accord built) before you plan');
+  expect(planner).not.toContain('accord/product/');
   expect(planner).toContain("You never put a file under the repository's top-level `accord/` folder on a task's `files:` line");
   expect(planner).toContain('the main session writes those files');
   expect(planner).toContain('An `accord/` folder inside a test fixture or an example is not it');

@@ -77,8 +77,10 @@ describe('every agent that reads product files has a CLI channel (08.5-09)', () 
     for (const name of ['accord-executor', 'accord-executor-ui'])
       for (const kind of ['conventions', 'glossary', 'rules'] as const) expect(ROLE_BLOCKS[(AGENT_CHANNELS[name] as { role: keyof typeof ROLE_BLOCKS }).role], `${name}: ${kind}`).toContain(kind);
     expect(ROLE_BLOCKS['fix-executor']).toEqual(expect.arrayContaining(['conventions', 'glossary', 'rules']));
-    // the planner and the reviewer keep their prose reads until plans 06 and 07 give their channels the same blocks
-    expect(agents['planner.md']).toContain('accord/product/');
+    // the reviewer keeps its prose read until plan 07 gives its channel the same blocks
+    // the planner source no longer reads the folder either: its related file carries the conventions, the glossary, the business rules and the Rejected lines
+    expect(agents['planner.md']).not.toContain('accord/product/');
+    expect(ROLE_BLOCKS.planner).toEqual(expect.arrayContaining(['conventions', 'glossary', 'rules', 'rejected']));
     // the reviewer names the folder by its relative name
     expect(agents['reviewer.md']).toContain('`product/`');
   });

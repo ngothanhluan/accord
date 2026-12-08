@@ -35,6 +35,7 @@ import {
 } from '../src/product/assemble.js';
 import type { ProductChange, ProductInputs, ProductRead, ProductRole } from '../src/product/assemble.js';
 import { CONVENTIONS_FILE, lineProblem, notReadLine, withheldFindingLine, withheldLine } from '../src/product/lines.js';
+import { rejectedLines } from '../src/product/rejected.js';
 import { loadSnapshot, relatedText, rulesetText } from '../src/index.js';
 import { CONFIG } from '../../../test/helpers/lane.js';
 
@@ -63,7 +64,7 @@ describe('ROLE_BLOCKS', () => {
     expect(ROLE_BLOCKS).toEqual({
       executor: ['ruleset', 'conventions', 'glossary', 'rules'],
       'fix-executor': ['ruleset', 'conventions', 'glossary', 'rules'],
-      planner: ['ruleset', 'related', 'rejected', 'epic', 'conventions'],
+      planner: ['ruleset', 'related', 'rejected', 'epic', 'conventions', 'glossary', 'rules'],
       scout: ['ruleset', 'related', 'rejected', 'epic'],
       critic: ['ruleset', 'related', 'rejected', 'epic'],
       judge: ['ruleset', 'rejected', 'epic', 'conventions', 'changed'],
@@ -246,8 +247,12 @@ describe('productBlocks over the glossary and the rules', () => {
       expect(shared, role).toEqual(productBlocks(role, { ruleset: inputs.ruleset, conventions: inputs.conventions }));
     }
     // a role whose blocks do not list them never gets them, whatever the inputs hold
-    for (const role of ['planner', 'scout', 'critic', 'judge', 'reviewer', 'foreign-reviewer', 'main-session', 'lane-s-session'] as const)
+    for (const role of ['scout', 'critic', 'judge', 'reviewer', 'foreign-reviewer', 'main-session', 'lane-s-session'] as const)
       expect(productBlocks(role, { ...inputs, epic: EPIC_BLOCK, changed: { kind: 'diff', text: DIFF } }).join('\n'), role).not.toContain(GLOSSARY_HEADING);
+    // the planner's blocks hold both, and its shared layout is the layout it had before they were delivered
+    const planner = productBlocks('planner', { ...inputs, epic: EPIC_BLOCK });
+    expect(planner.map((b) => b.split('\n')[0])).toEqual(['rules', REJECTED_HEADING, EPIC_BLOCK.split('\n')[0], CONVENTIONS_HEADING, GLOSSARY_HEADING, RULES_HEADING]);
+    expect(productBlocks('planner', { ...inputs, epic: EPIC_BLOCK }, { layout: 'shared' }).join('\n')).not.toContain(GLOSSARY_HEADING);
   });
 
   it('risk:regression briefText with no glossary and no rules is the brief it was, and with them prints both after the conventions block (14-05 D-19 D-22)', () => {
@@ -393,5 +398,44 @@ describe('subagentContext', () => {
     expect(joined).toBe(R + '\n\n' + EPIC_BLOCK);
     // three newlines before the block: the ruleset's own, then one blank line more than a single join would leave
     expect(joined.slice(joined.indexOf(EPIC_BLOCK) - 3, joined.indexOf(EPIC_BLOCK))).toBe('\n\n\n');
+  });
+});
+
+describe('the Rejected lines of several files (14-06 D-17 D-01)', () => {
+  const RULES_FILE = 'accord/product/business-rules.md';
+  const read = (text: string): ProductRead => ({ kind: 'text', copy: 'working', text });
+
+  it('risk:security a refused Rejected line names its own file and line, whichever file it came from (14-06 D-01 T-14-14)', () => {
+    const bad = '- Rejected: x ' + cp(0x202e) + ' y';
+    const lines = rejectedLines([{ ...read('- a rule\n- Rejected: ok one\n' + bad + '\n'), file: CONVENTIONS_FILE }, { ...read('# Rules\n' + bad + '\n- Rejected: not a rule — a tier — too early\n'), file: RULES_FILE }]);
+    expect(lines).toEqual(['- Rejected: ok one', withheldLine(CONVENTIONS_FILE, 3), withheldLine(RULES_FILE, 2), '- Rejected: not a rule — a tier — too early']);
+    // a bare string or one read keeps today's behaviour and names the conventions
+    expect(rejectedLines('- Rejected: a — b\n')).toEqual(['- Rejected: a — b']);
+    expect(rejectedLines(read(bad + '\n'))).toEqual([withheldLine(CONVENTIONS_FILE, 1)]);
+    expect(rejectedLines(read(bad + '\n') as ProductRead)).not.toContain(bad);
+  });
+
+  it('risk:regression a link prints its own not-read line, an absent file prints nothing, and the files keep the order they are given (14-06 D-17)', () => {
+    const lines = rejectedLines([
+      { kind: 'not-regular', copy: 'working', file: CONVENTIONS_FILE },
+      { kind: 'absent', copy: 'working', file: RULES_FILE },
+      { ...read('- T-1.r1 money: m\n- Rejected: T-1.r1 round up — loses a cent\n'), file: RULES_FILE },
+    ]);
+    expect(lines).toEqual([notReadLine(CONVENTIONS_FILE), '- Rejected: T-1.r1 round up — loses a cent']);
+    expect(rejectedLines([])).toEqual([]);
+    expect(rejectedLines(undefined)).toEqual([]);
+  });
+
+  it('risk:regression the planner Rejected block holds the lines of both files and the other roles keep the lines of conventions.md alone (14-06 D-19 D-22)', () => {
+    const inputs = fixedInputs();
+    const rules: ProductRead = { kind: 'text', copy: 'working', text: ['- T-1.r1 money: m', '- Rejected: T-1.r1 round up — loses a cent', '- Rejected: not a rule — a tier — too early', ''].join('\n') };
+    const rejected = (blocks: string[]): string => blocks.find((b) => b.startsWith(REJECTED_HEADING)) ?? '';
+    expect(rejected(productBlocks('planner', { ...inputs, rules }))).toBe(
+      [REJECTED_HEADING, REJECTED_DUTY, '- Rejected: a queue — too slow', '- Rejected: T-1.r1 round up — loses a cent', '- Rejected: not a rule — a tier — too early'].join('\n'),
+    );
+    // the shared layout is the layout of a ticket claimed before the business rules were delivered: conventions.md alone
+    expect(rejected(productBlocks('planner', { ...inputs, rules }, { layout: 'shared' }))).toBe([REJECTED_HEADING, REJECTED_DUTY, '- Rejected: a queue — too slow'].join('\n'));
+    // the judge is not given the business rules' refusals here
+    expect(rejected(productBlocks('judge', { ...inputs, rules }))).toBe([REJECTED_HEADING, REJECTED_DUTY, '- Rejected: a queue — too slow'].join('\n'));
   });
 });

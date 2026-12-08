@@ -3,7 +3,7 @@
 // (product.ts in the CLI's load folder) and passes text; core builds. The wrappers (headings, duty lines) sit outside `rulesetText` and `epicBlock`, whose text the SubagentStart hook
 // also prints, so the hook and a CLI-written file carry the same bodies (P6).
 import { CONVENTIONS_FILE, FINDING_MAX_LINE, checkProductText, lineProblem, notReadLine, trimLineEnd, withheldFindingLine, withheldLine } from './lines.js';
-import { rejectedLines } from '../tickets/related.js';
+import { rejectedLines } from './rejected.js';
 import { GLOSSARY_FILE, glossaryEntries } from './glossary.js';
 import { BUSINESS_RULES_FILE, ruleIndex } from './rules.js';
 
@@ -27,11 +27,12 @@ export const BLOCK_ORDER: readonly BlockKind[] = ['ruleset', 'related', 'rejecte
 /**
  * D-03, D-30: which blocks each role gets. Only the planner, scout, critic, judge and reviewer (the roles of the `EPIC_ROLES` agents) get the epic block, and the executor never does.
  * The judging roles (judge, reviewer, foreign-reviewer, D-05) get `changed` and, beside it, `conventions` under JUDGE_DUTY. The foreign reviewer has no ticket and gets no ruleset here.
+ * The glossary and the rules blocks are the ones of a ticket claimed at or after the release that delivers them (`layout: 'shared'` leaves them out); the planner is the first role that gets them beside the Rejected lines of the business rules.
  */
 export const ROLE_BLOCKS: Readonly<Record<ProductRole, readonly BlockKind[]>> = {
   executor: ['ruleset', 'conventions', 'glossary', 'rules'],
   'fix-executor': ['ruleset', 'conventions', 'glossary', 'rules'],
-  planner: ['ruleset', 'related', 'rejected', 'epic', 'conventions'],
+  planner: ['ruleset', 'related', 'rejected', 'epic', 'conventions', 'glossary', 'rules'],
   scout: ['ruleset', 'related', 'rejected', 'epic'],
   critic: ['ruleset', 'related', 'rejected', 'epic'],
   judge: ['ruleset', 'rejected', 'epic', 'conventions', 'changed'],
@@ -61,6 +62,8 @@ export const AGENT_CHANNELS: Readonly<Record<string, { command: string; role: Pr
 };
 /** The roles that write code or plans: they follow the conventions; every other role judges against them. */
 export const WRITER_ROLES: readonly ProductRole[] = ['executor', 'fix-executor', 'planner', 'lane-s-session'];
+/** The roles whose Rejected block holds the Rejected lines of business-rules.md after those of conventions.md, when the caller gives that read and the layout delivers the business rules. */
+export const RULES_REJECTED_ROLES: readonly ProductRole[] = ['planner'];
 
 /** D-24: one duty line per block, one sentence, said once; pinned by packages/core/test/__golden__/product-blocks.txt. The ruleset gets none: its own first sentence is its duty. */
 export const WRITER_DUTY = 'Follow every line below in every commit and every file you write, and never guess the text of a line shown as withheld.';
@@ -214,10 +217,14 @@ export const unknownRepositoryLine = (why: string): string =>
 /** The related block: `# Related tickets of <id>`, RELATED_DUTY, a blank line, then the parts' lines or `(none)`. */
 const relatedBlock = (related: RelatedParts): string => [`# Related tickets of ${related.id}`, RELATED_DUTY, '', ...(related.lines.length === 0 ? ['(none)'] : related.lines)].join('\n');
 
-/** The Rejected block, built from the same read as the conventions block (one text, never two). Without a conventions block in the role, the no-default-ref line is said here. */
-function rejectedBlock(read: ProductRead, alone: boolean): string {
-  const rejected = rejectedLines(read);
-  return [REJECTED_HEADING, REJECTED_DUTY, ...(alone && read.note === 'no-default-ref' ? [NO_DEFAULT_REF_LINE] : []), ...(rejected.length === 0 ? ['(none)'] : rejected)].join('\n');
+/**
+ * The Rejected block, built from the same reads as the conventions and rules blocks (one text, never two): the Rejected lines of conventions.md, then those of business-rules.md when the caller gave its read and the layout
+ * delivers the business rules. Without a conventions block in the role, the no-default-ref line is said here.
+ */
+function rejectedBlock(conventions: ProductRead, rules: ProductRead | undefined, alone: boolean): string {
+  const reads = [{ ...conventions, file: conventions.file ?? CONVENTIONS_FILE }, ...(rules === undefined ? [] : [{ ...rules, file: rules.file ?? BUSINESS_RULES_FILE }])];
+  const rejected = rejectedLines(reads);
+  return [REJECTED_HEADING, REJECTED_DUTY, ...(alone && conventions.note === 'no-default-ref' ? [NO_DEFAULT_REF_LINE] : []), ...(rejected.length === 0 ? ['(none)'] : rejected)].join('\n');
 }
 
 /**
@@ -232,7 +239,7 @@ export function productBlocks(role: ProductRole, inputs: ProductInputs, options:
     if (!kinds.includes(kind)) continue;
     if (kind === 'ruleset' && inputs.ruleset !== undefined) out.push(inputs.ruleset.replace(/\n+$/, ''));
     else if (kind === 'related' && inputs.related !== undefined) out.push(relatedBlock(inputs.related));
-    else if (kind === 'rejected' && inputs.conventions !== undefined) out.push(rejectedBlock(inputs.conventions, !kinds.includes('conventions')));
+    else if (kind === 'rejected' && inputs.conventions !== undefined) out.push(rejectedBlock(inputs.conventions, options.layout === 'shared' || !RULES_REJECTED_ROLES.includes(role) ? undefined : inputs.rules, !kinds.includes('conventions')));
     else if (kind === 'epic' && inputs.epic !== undefined) out.push(inputs.epic + '\n' + EPIC_DUTY);
     else if (kind === 'conventions' && inputs.conventions !== undefined) out.push(conventionsBlock(inputs.conventions, role));
     else if (kind === 'glossary' && inputs.glossary !== undefined) out.push(glossaryBlock(inputs.glossary));

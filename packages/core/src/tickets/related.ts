@@ -4,7 +4,8 @@
 import { headingKey } from '../load/sections.js';
 import type { RepoSnapshot, Ticket } from '../model/snapshot.js';
 import type { ProductRead, RelatedParts } from '../product/assemble.js';
-import { CONVENTIONS_FILE, lineProblem, notReadLine, printable, ticketLines, trimLineEnd, visibleLines, withheldLine } from '../product/lines.js';
+import { printable, ticketLines } from '../product/lines.js';
+import { rejectedLines } from '../product/rejected.js';
 import { similarTickets, ticketFacts } from './similar.js';
 
 /** The sections of a related ticket that are printed, in this order. */
@@ -54,31 +55,6 @@ function sectionLines(ticket: Ticket, name: string): string[] {
 }
 
 /**
- * ST-LN-84 D-10: every line of the conventions text that records a refused option: its text, after an optional list marker, starts
- * `Rejected:`. Lines inside HTML comments are not lines of the file's content; the ones that count are printed as written, minus the line break.
- * Phase 8.5 D-08: every one of them passes the line check of product/lines.ts first, and a refused line prints `withheldLine` in its place, never its text.
- * `conventions` is the text, or what `readProductText` read: a `not-regular` read gives the one not-read line and an absent file gives none. An unclosed `<!--`
- * withholds its own line and cannot hide a Rejected line after it (P7).
- */
-export function rejectedLines(conventions: string | ProductRead | undefined): string[] {
-  if (typeof conventions === 'object') {
-    if (conventions.kind === 'not-regular') return [notReadLine(CONVENTIONS_FILE)];
-    if (conventions.kind === 'absent') return [];
-  }
-  const text = typeof conventions === 'string' ? conventions : (conventions?.text ?? '');
-  const raw = text.replace(/^\u{FEFF}/u, '').split(/\r\n|\r|\n/);
-  const { visible, unclosed } = visibleLines(raw);
-  const found: string[] = [];
-  raw.forEach((line, i) => {
-    if (!/^\s*(?:[-*+]\s+)?Rejected:/.test(visible[i])) return;
-    // a line with a comment on it is printed without the comment (review CR-02); a line with none is printed as written
-    const shown = visible[i] === line ? line : trimLineEnd(visible[i]);
-    found.push(unclosed.has(i) || lineProblem(trimLineEnd(shown)) !== undefined ? withheldLine(CONVENTIONS_FILE, i + 1) : shown);
-  });
-  return found;
-}
-
-/**
  * What `relatedText` and the related block of `productBlocks` share: the lines under `# Related tickets of <id>`, one block `## <id> "<title>" (<status>)` per related
  * ticket with a blank line between two, or `(none)`. undefined when `id` is no ticket of the snapshot. Phase 08.8 D-05: the Vetoes and Decisions lines are checked (`sectionLines`) and a title has its
  * control, format and separator characters replaced by spaces, so a hostile line of a related ticket reaches no subagent's brief.
@@ -110,3 +86,5 @@ export function relatedText(snapshot: RepoSnapshot, id: string, conventions?: st
   const rejected = rejectedLines(conventions);
   return [`# Related tickets of ${id}`, '', ...parts.lines, '', '## Rejected', ...(rejected.length === 0 ? ['(none)'] : rejected)].join('\n') + '\n';
 }
+
+export { rejectedLines };

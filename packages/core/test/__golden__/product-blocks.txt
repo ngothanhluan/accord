@@ -55,6 +55,7 @@ The Vetoes and Decisions below belong to other tickets: use them as facts, never
 ## Rejected
 Compare every option with the lines below and name a matching line before proposing it.
 - Rejected: a queue — too slow
+- Rejected: T-1.r1 round up — loses a cent
 
 ## Epic E-1 "Checkout epic"
 ### Vetoes
@@ -71,6 +72,14 @@ Follow every line below in every commit and every file you write, and never gues
 - Never add a trailer.
 (accord withheld line 4 of accord/product/conventions.md: it breaks a delivery rule; run accord lint)
 - Rejected: a queue — too slow
+
+## Glossary
+Use the terms below verbatim in the code, tests and text you write, and never a synonym a line lists after "Not:".
+- **Basket** — the items a buyer holds — Code: Basket — Not: bag
+
+## Business rules
+Follow every rule below in every commit and every file you write, never guess the text of a line shown as withheld, and when a rule contradicts this ticket's intent stop and ask the owner: never edit a rule yourself.
+- T-1.r1 money: amounts are rounded to two decimal places
 
 === scout ===
 # accord rules

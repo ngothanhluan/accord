@@ -3,10 +3,11 @@
 import { afterEach, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { changedBlock, CHANGED_DUTY, EPIC_DUTY, JUDGE_DUTY, REJECTED_DUTY, RELATED_DUTY, WRITER_DUTY } from '@accord-dev/accord-core';
+import { fileURLToPath } from 'node:url';
+import { changedBlock, CHANGED_DUTY, EPIC_DUTY, GLOSSARY_DUTY, JUDGE_DUTY, REJECTED_DUTY, RELATED_DUTY, RULES_WRITER_DUTY, WRITER_DUTY, withheldLine } from '@accord-dev/accord-core';
 import { defaultRefOf } from '../src/load/fs.js';
 import { cliRuleset, productChange } from '../src/load/product.js';
-import { cleanup, commitMsg, gitRun, makeEmptyRepo, run, writeFiles } from './helpers/repo.js';
+import { claimedUnder, cleanup, commitMsg, gitRun, makeEmptyRepo, run, writeFiles } from './helpers/repo.js';
 import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
 
 const L1 = '- Keep every function under forty lines.';
@@ -26,11 +27,32 @@ const EPIC = laneTicket('E-1', { lane: 'L', body: EPIC_BODY }).replace('type: st
 const EPIC_BLOCK = ['## Epic E-1 "Checkout epic"', '### Vetoes', '- No new dependency.', '### Decisions', '- D-01 One cart — "one cart per user"', '### Epic lessons', '(none)'].join('\n');
 const RELATED_BODY = ['## Intent', 'Quote every cell of a csv export.', '', '## Vetoes', '- No emoji.', '', '## Decisions', '- D-01 Quote every cell — "csv readers differ"', ''].join('\n');
 
+/** What the product files hold on main, and what the story's branch adds on top (a rule, an entry, two refusals), so a test can tell the default branch's copy from the working copy. */
+const GLOSSARY = 'accord/product/glossary.md';
+const RULES = 'accord/product/business-rules.md';
+const G_MAIN = '- **Basket** — the items a buyer holds — Code: Basket — Not: bag';
+const G_BRANCH = '- **Coupon** — a code that lowers a price';
+const R_MAIN = '- P-5.r1 money: amounts are rounded to two decimal places';
+const R_BRANCH = '- P-5.r2 money: a refund keeps the rounding of the sale';
+const RREJ_MAIN = '- Rejected: P-5.r1 round up — loses a cent on every tie';
+const RREJ_FREE = '- Rejected: not a rule — a loyalty tier — too early for the shop';
+const RREJ_BRANCH = '- Rejected: P-5.r2 refund as credit — invites fraud';
+const RETIRED_RULE = '- P-4.r9 retired by P-5.r1: replaced by the rounding rule';
+const MAIN_PRODUCT = {
+  [GLOSSARY]: ['# Glossary', '', G_MAIN, '', '## Retired', '', '- **Old term** — no longer used', ''].join('\n'),
+  [RULES]: ['# Business rules', '', R_MAIN, RREJ_MAIN, RREJ_FREE, '', '## Retired', '', RETIRED_RULE, ''].join('\n'),
+};
+const BRANCH_PRODUCT = {
+  [GLOSSARY]: ['# Glossary', '', G_MAIN, G_BRANCH, '', '## Retired', '', '- **Old term** — no longer used', ''].join('\n'),
+  [RULES]: ['# Business rules', '', R_MAIN, R_BRANCH, RREJ_MAIN, RREJ_FREE, RREJ_BRANCH, '', '## Retired', '', RETIRED_RULE, ''].join('\n'),
+};
+
 /**
  * Main holds an epic E-1, a story S-1 (parent E-1, related R-2), a related ticket R-2 and conventions.md with L1 and one Rejected line; the story's branch adds L9 and a second Rejected line.
+ * With `product` main also holds a glossary and business rules, the branch adds an entry, a rule and a refusal, and the story is claimed under `claim`.
  * No origin: the default ref is the local main.
  */
-function sandbox(): string {
+function sandbox(product?: { claim: string }): string {
   const repo = makeEmptyRepo();
   repos.push(repo);
   gitRun(repo, 'config', 'user.email', 'an@example.com');
@@ -42,12 +64,14 @@ function sandbox(): string {
     'accord/tickets/S-1.md': laneTicket('S-1', { frontmatter: ['parent: "E-1"', 'related:', '  - "R-2"'] }),
     'accord/tickets/R-2.md': laneTicket('R-2', { body: RELATED_BODY }).replace('title: "Export"', 'title: "Csv quoting"'),
     [CONVENTIONS]: L1 + '\n' + REJ1 + '\n',
+    ...(product === undefined ? {} : MAIN_PRODUCT),
   });
   commitMsg(repo, 'base');
   gitRun(repo, 'branch', '-M', 'main');
   gitRun(repo, 'switch', '-q', '-c', 't/S-1');
-  writeFiles(repo, { [CONVENTIONS]: L1 + '\n' + L9 + '\n' + REJ1 + '\n' + REJ2 + '\n' });
+  writeFiles(repo, { [CONVENTIONS]: L1 + '\n' + L9 + '\n' + REJ1 + '\n' + REJ2 + '\n', ...(product === undefined ? {} : BRANCH_PRODUCT) });
   commitMsg(repo, 'the branch adds a rule and a refusal');
+  if (product !== undefined) claimedUnder(repo, product.claim, 'S-1');
   return repo;
 }
 
@@ -56,7 +80,7 @@ const block = (text: string, heading: string): string => {
   const at = text.startsWith(heading + '\n') ? 0 : text.indexOf('\n' + heading + '\n') + 1;
   if (at <= 0 && !text.startsWith(heading + '\n')) return '';
   const next = text.indexOf('\n\n## ', at + 1);
-  return text.slice(at, next < 0 ? undefined : next);
+  return text.slice(at, next < 0 ? undefined : next).replace(/\n+$/, '');
 };
 
 /** `accord related S-1 --for <role> --out <name>`: the file's text, and the one stdout line. */
@@ -165,3 +189,53 @@ it('risk:regression a ticket with no parent gets no epic block and an unknown ro
   expect(lone.code).toBe(2);
   expect(existsSync(join(repo, '.accord-reports'))).toBe(false);
 });
+
+const GOLDEN_LEGACY = fileURLToPath(new URL('./__golden__/related-0.31.txt', import.meta.url));
+
+/** The ruleset put as a fixed word: it has its own tests, and a golden holding it would change with every release. */
+const plain = (text: string): string => text.split(cliRuleset().replace(/\n+$/, '')).join('<ruleset>');
+
+it('risk:regression a ticket claimed at 0.31.0 gets today\'s files and bare text byte for byte whatever product files the branch holds (14-06 D-22)', async () => {
+  const repo = sandbox({ claim: '0.31.0' });
+  const parts: string[] = [];
+  for (const role of ['planner', 'scout', 'critic', 'judge']) parts.push('=== ' + role + ' ===\n' + plain((await fileFor(repo, role)).text));
+  const bare = await run(['related', 'S-1'], repo);
+  expect(bare.err).toBe('');
+  expect(bare.code).toBe(0);
+  parts.push('=== bare ===\n' + bare.out);
+  await expect(parts.join('\n')).toMatchFileSnapshot(GOLDEN_LEGACY);
+  // and none of the new blocks
+  for (const never of ['## Glossary', '## Business rules', 'P-5.r1', 'Basket']) expect(parts.join('\n'), never).not.toContain(never);
+}, 120_000);
+
+it('risk:regression the planner file of a ticket claimed at 0.32.0 holds the glossary the rule index and the Rejected lines of both files, from the working copy (14-06 D-19 D-17)', async () => {
+  const repo = sandbox({ claim: '0.32.0' });
+  const { text } = await fileFor(repo, 'planner');
+  expect(block(text, '## Glossary')).toBe(['## Glossary', GLOSSARY_DUTY, G_MAIN, G_BRANCH].join('\n'));
+  expect(block(text, '## Business rules')).toBe(['## Business rules', RULES_WRITER_DUTY, R_MAIN, R_BRANCH].join('\n'));
+  // conventions first, then business-rules.md: a rule-bound refusal shows its rule id and a refusal that is no rule is printed too
+  expect(block(text, '## Rejected')).toBe(['## Rejected', REJECTED_DUTY, REJ1, REJ2, RREJ_MAIN, RREJ_FREE, RREJ_BRANCH].join('\n'));
+  expect(block(text, '## Conventions')).toContain(WRITER_DUTY);
+  const at = (h: string): number => text.indexOf('\n' + h + '\n');
+  expect(at('## Epic E-1')).toBeLessThan(at('## Conventions'));
+  expect(at('## Conventions')).toBeLessThan(at('## Glossary'));
+  expect(at('## Glossary')).toBeLessThan(at('## Business rules'));
+  // nothing under the Retired heading and no tombstone is delivered
+  for (const never of ['Old term', 'P-4.r9', 'retired by']) expect(text, never).not.toContain(never);
+}, 120_000);
+
+it('risk:security a refused Rejected line of business-rules.md prints the placeholder naming that file and its line, never its text (14-06 D-01 T-14-14)', async () => {
+  const repo = sandbox({ claim: '0.32.0' });
+  const hostile = '- Rejected: P-5.r1 round ' + String.fromCodePoint(0x202e) + ' up — loses a cent';
+  const lines = ['# Business rules', '', R_MAIN, hostile, RREJ_FREE, ''];
+  writeFiles(repo, { 'accord/product/business-rules.md': lines.join('\n') });
+  commitMsg(repo, 'a hostile refusal');
+  const { text } = await fileFor(repo, 'planner');
+  expect(block(text, '## Rejected')).toBe(['## Rejected', REJECTED_DUTY, REJ1, REJ2, withheldLine('accord/product/business-rules.md', 4), RREJ_FREE].join('\n'));
+  expect(text).not.toContain(String.fromCodePoint(0x202e));
+  // the same refusal in conventions.md names conventions.md
+  writeFiles(repo, { [CONVENTIONS]: L1 + '\n- Rejected: a ' + String.fromCodePoint(0x202e) + ' b\n' });
+  commitMsg(repo, 'a hostile conventions refusal');
+  const again = await fileFor(repo, 'planner');
+  expect(block(again.text, '## Rejected')).toContain(withheldLine(CONVENTIONS, 2));
+}, 120_000);

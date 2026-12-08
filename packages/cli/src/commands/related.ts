@@ -3,7 +3,9 @@
 // Phase 8.5 D-15, D-20, D-30, R-2: `--for <scout|planner|critic|judge>` writes the file that agent is given, built by core's `productBlocks` from what this command reads: the ruleset, the
 // related tickets, the Rejected lines, the epic block of a story and, by role, the conventions (the planner's: the working copy; the judge's: the default branch's, D-05) and, for the judge, the
 // branch's own change to them (`productChange`, the one git diff the review package uses too). `--out <file>` writes it into the report folder. This command spawns nothing itself.
-import { epicBlock, productBlocks, relatedParts, relatedText } from '@accord-dev/accord-core';
+// A ticket claimed at or after PRODUCT_RULES_FROM is also given the glossary and the business rules by the planner file; the Rejected lines of business-rules.md join those of conventions.md.
+import { BUSINESS_RULES_FILE, claimPinBefore, CONVENTIONS_FILE, epicBlock, GLOSSARY_FILE, PRODUCT_RULES_FROM, productBlocks, relatedParts, relatedText } from '@accord-dev/accord-core';
+import { withClaimPins } from '../load/claim-facts.js';
 import { defaultRefOf, UsageError } from '../load/fs.js';
 import { cliRuleset, productChange, readProductText } from '../load/product.js';
 import { writeAgentFile } from '../load/report.js';
@@ -32,15 +34,25 @@ export function related(ctx: CommandContext, id: string, options: { for?: string
   // D-05, D-06 and Discretion (b): the planner writes against its own working copy; the scout, critic and judge read the default branch's, so a refusal or rule a branch added is not theirs yet.
   // The default ref is read once and shared by the conventions read and the judge's change.
   const def = role === 'planner' ? undefined : defaultRefOf(ctx.root);
-  const blocks = productBlocks(role, {
-    ruleset: cliRuleset(),
-    // R-12 (D-32): the related tickets and the epic block are ticket text, delivered as the ticket gates leave them; no line check is added to them.
-    related: role === 'judge' ? undefined : relatedParts(view, id),
-    epic: epicBlock(epicSnapshot(ctx, id), id),
-    conventions: role === 'planner' ? readProductText(ctx.root, { from: 'working' }) : readProductText(ctx.root, { from: 'default', ref: def }),
-    // D-30: the judge's `## Product files changed` is the same loader call, with the same arguments, as the review package's
-    changed: role === 'judge' ? productChange(ctx.root, def, 'HEAD') : undefined,
-  });
+  // A ticket claimed at or after PRODUCT_RULES_FROM is given the glossary, the business rules and the Rejected lines of both files; an older claim keeps the text it always had. The claim pin decides, never the working-tree pin.
+  const withRules = !claimPinBefore(withClaimPins(ctx.root, ctx.snapshot, id), id, PRODUCT_RULES_FROM);
+  // The copy a role reads: the planner's is the working copy, every other role's the default branch's.
+  const copy = (file: string) => (role === 'planner' ? readProductText(ctx.root, { from: 'working' }, file) : readProductText(ctx.root, { from: 'default', ref: def }, file));
+  const product = withRules && role === 'planner';
+  const blocks = productBlocks(
+    role,
+    {
+      ruleset: cliRuleset(),
+      // R-12 (D-32): the related tickets and the epic block are ticket text, delivered as the ticket gates leave them; no line check is added to them.
+      related: role === 'judge' ? undefined : relatedParts(view, id),
+      epic: epicBlock(epicSnapshot(ctx, id), id),
+      conventions: copy(CONVENTIONS_FILE),
+      ...(product ? { glossary: copy(GLOSSARY_FILE), rules: copy(BUSINESS_RULES_FILE) } : {}),
+      // D-30: the judge's `## Product files changed` is the same loader call, with the same arguments, as the review package's
+      changed: role === 'judge' ? productChange(ctx.root, def, 'HEAD') : undefined,
+    },
+    { layout: withRules ? 'rules' : 'shared' },
+  );
   const text = blocks.join('\n\n') + '\n';
   ctx.stdout.write(options.out === undefined ? text : 'file: ' + writeAgentFile(ctx.root, id, options.out, text) + '\n');
   return 0;

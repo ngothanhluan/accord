@@ -207,7 +207,7 @@
   "packages/core/src/status/stage.ts": 2,
   "packages/core/src/tar/entries.ts": 3,
   "packages/core/src/tickets/deferred.ts": 7,
-  "packages/core/src/tickets/related.ts": 4,
+  "packages/core/src/tickets/related.ts": 3,
   "packages/core/src/tickets/split.ts": 3,
   "packages/core/src/validate/ajv.ts": 3,
   "packages/core/src/validate/index.ts": 1,

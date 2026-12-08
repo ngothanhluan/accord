@@ -1035,17 +1035,20 @@ it('ac-5 the verify skill offers to promote a ruling or correction into the conv
   // ST-LN-84 07-17: the judge-and-ask sentences live in shared/ask.md; step 6 offers as ./verify-enforcement.md says, which reads ./ask.md, and writes the ledger's lines
   const phrases = [
     'offer each Correction or Ruling that holds across tickets or across its epic, as `./verify-enforcement.md` says',
-    "write every line under the ledger's `## Conventions` into `accord/product/conventions.md`.",
+    'then follow `./verify-product.md` for the proposed product lines',
   ];
   expect(phrases.filter((p) => !step.includes(p))).toEqual([]);
+  // the conventions clause moved into verify-product.md, step 1, with every point kept
+  const product = (files.find((f) => f.path === besidePath('verify', 'verify-product.md'))?.text ?? '').replace(/\s+/g, ' ');
+  expect(product).toContain("Write every line under the ledger's `## Conventions` into `accord/product/conventions.md`, each as a line of its own; nothing when it has none.");
   const a = step.indexOf('offer each Correction or Ruling');
-  const w = step.indexOf('write every line under');
+  const w = step.indexOf('then follow `./verify-product.md`');
   const c = step.indexOf('Then commit only');
   expect(a).toBeGreaterThan(-1);
   expect(w).toBeGreaterThan(a);
   expect(c).toBeGreaterThan(w);
   expect(step.slice(c)).toContain('accord/tickets/<id>/verification.md');
-  expect(step.slice(c)).toContain('accord/product/conventions.md');
+  expect(step.slice(c)).toContain('the files it wrote and the ledger');
   const ask = (files.find((f) => f.path === besidePath('verify', 'ask.md'))?.text ?? '').replace(/\s+/g, ' ');
   expect(ask).toContain('Without an explicit yes write nothing anywhere.');
 });
@@ -2707,7 +2710,9 @@ it('risk:regression every stage offers a rule or Rejected line and records it on
   const verify = flat(read(stagePath('verify')));
   const step6 = verify.slice(verify.indexOf('6. Run `accord gate done <id>`'), verify.indexOf('7. Report the finish'));
   expect(step6.length, 'verify step 6').toBeGreaterThan(0);
-  for (const phrase of ['./verify-enforcement.md', "ledger's `## Conventions`", 'accord/product/conventions.md']) expect(step6, 'verify step 6 names ' + phrase).toContain(phrase);
+  for (const phrase of ['./verify-enforcement.md', './verify-product.md']) expect(step6, 'verify step 6 names ' + phrase).toContain(phrase);
+  const product = read(besidePath('verify', 'verify-product.md'));
+  for (const phrase of ["ledger's `## Conventions`", 'accord/product/conventions.md']) expect(product, 'verify-product.md names ' + phrase).toContain(phrase);
   // the sentences that moved to ask.md are gone from step 6, so the rendered file shrank (it was 5975 bytes)
   expect(step6).not.toContain('Without the owner\'s yes');
   const bytes = Buffer.byteLength(read(stagePath('verify')), 'utf8');

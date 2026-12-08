@@ -8,7 +8,8 @@ Only a fresh `accord-verifier` subagent writes `accord/tickets/<id>/verification
 dispatched as step 3 says. Resume mode (`./resume.md`) is a fresh dispatch too:
 the verifier is dispatched again with the words `resume mode`, and it writes.
 The main session never writes or edits the file. It only commits it, and it
-removes it when `./resume.md` says to start the verifier over.
+removes it when `./resume.md` says to start the verifier over. The file's `## Proposed` section is the verifier's too: the session reads its lines
+as `./verify-product.md` says and records the owner's answers in the ledger, never in the file.
 
 ## Claude Code
 

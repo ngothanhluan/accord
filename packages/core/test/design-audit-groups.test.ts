@@ -56,10 +56,15 @@ it('risk:regression the rendered audit skill gives the fixes of the new gaps, ea
   expect(bad).toEqual([]);
 });
 
-it('risk:regression the design record states audit groups 4 and 5, the kind mark of the record from 0.30.0 and the lint rule (D-13, D-14)', () => {
+it('risk:regression the design record states audit groups 4, 5 and 7, the kind mark of the record from 0.30.0 and the lint rule (D-13, D-14, D-20)', () => {
   const body = flat(design);
   expect(
     lacks(body, [
+      '`rule-changed-after-merge`',
+      'audit` group 7',
+      'or a merge queue',
+      'There is no `accord rules confirm` and no `accord rules show`',
+      'the review budget of 3',
       '`file-too-long`',
       '`slop-hot-spot`',
       '`slop scan cut at <n> files`',

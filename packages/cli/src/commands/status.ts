@@ -8,6 +8,7 @@ import type { StatusRow } from '@accord-dev/accord-core';
 import { stagesOffLines } from '../render/stages-off.js';
 import { EMPTY_CELL, renderRows } from '../render/table.js';
 import { rowsForText } from '../render/who.js';
+import { AFTER_MERGE_LISTED, afterMergeLine, ruleChangedAfterMerge } from '../load/audit-product.js';
 import { whoFor } from '../load/who.js';
 import { adapterFor, issueKeyOf } from '../tracker/index.js';
 import { recordWarning, scriptRefusal } from '../load/script-trust.js';
@@ -86,11 +87,16 @@ export async function status(ctx: CommandContext, options: { json?: boolean; all
   const hiddenNote =
     hidden === 0 ? '' : plural(hidden, (onlyArchived ? '' : 'dropped or ') + 'archived ticket') + ' hidden (--all shows them)';
 
+  // a rule a done ticket names changed on the default branch after the ticket's review: one line per ticket and rule (the first few, then the count of the rest), a notice and never a verdict
+  const changed = ruleChangedAfterMerge(ctx.snapshot);
+  const merged = [...changed.slice(0, AFTER_MERGE_LISTED).map(afterMergeLine), ...(changed.length > AFTER_MERGE_LISTED ? [`rule changed after merge: and ${changed.length - AFTER_MERGE_LISTED} more`] : [])].map((l) => l + '\n').join('');
+
   if (options.json) {
     // D-98: one write, the bare array, no envelope and no wrapper key, so an empty repository yields
     // exactly `[]` and `jq '.[]'` works with no unwrapping.
     ctx.stdout.write(JSON.stringify(visible, null, 2) + '\n');
     if (hidden > 0) ctx.stderr.write(hiddenNote + '\n');
+    ctx.stderr.write(merged);
     return 0;
   }
 
@@ -104,9 +110,10 @@ export async function status(ctx: CommandContext, options: { json?: boolean; all
   const off = stagesOffLines(ctx.snapshot.config).map((l) => l + '\n').join('');
   ctx.stdout.write(
     visible.length === 0
-      ? 'no tickets to show' + (hidden === 0 ? ' in accord/tickets/' : '; ' + hiddenNote) + '\n' + off
+      ? 'no tickets to show' + (hidden === 0 ? ' in accord/tickets/' : '; ' + hiddenNote) + '\n' + off + merged
       : renderRows(rowsForText(visible, whoFor(ctx.root, ctx.snapshot.config).show), cells) +
           off +
+          merged +
           plural(visible.length, 'ticket') +
           ' shown, ' +
           (hiddenNote || '0 archived hidden') +

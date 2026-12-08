@@ -28,6 +28,8 @@ export type {
   Plan,
   Ledger,
   Review,
+  Proposal,
+  ProposalKind,
   TicketWork,
   Severity,
   RoundFinding,
@@ -39,6 +41,8 @@ export type {
   BranchFact,
   UntracedFacts,
   ContentSince,
+  ProductSince,
+  RuleTexts,
   BaseRecords,
   ResearchFact,
   RangeCommit,
@@ -120,6 +124,8 @@ export { sliceScope } from './gate/slice.js';
 export type { SliceScope } from './gate/slice.js';
 export { UI_TIERS, uiEvidenceMissing } from './gate/ui-evidence.js';
 export { changedTestLine, changedTestNote, isSha, ownRecordsOnly, repoRecordComplete, shaEqual } from './gate/done.js';
+export { PRODUCT_FILES, productAfterReview } from './gate/product-lines.js';
+export { afterMergeMismatches, citedRuleIds, productRuleChanged, productRuleNotice } from './gate/rule-hash.js';
 export type { ChangedTestRow } from './gate/done.js';
 export { approvedHash, laneRHash } from './gate/hash.js';
 export {
@@ -168,9 +174,9 @@ export { afterCycles, buildWaves, DEFAULT_PARALLEL, parallelOf, sequentialReason
 export { firstMainSlice, sliceBranchName, sliceHome, sliceInWork } from './plan/slice-home.js';
 export type { SliceHome } from './plan/slice-home.js';
 export { CALL_SIGN, interfaceSigns, matches, outsideScope, scopeLines } from './gate/scope.js';
-export { DEFAULT_SECURITY, parseSecurityFile, securityFile, securitySpec } from './security/spec.js';
+export { DEFAULT_SECURITY, parseSecurityFile, SECURITY_FILE, securityFile, securitySpec } from './security/spec.js';
 export type { SecurityCheck, SecurityPattern, SecuritySpec } from './security/spec.js';
-export { diffFiles, matchedHunks, pathEntryMatches, SCAN_LINE_LIMIT, securityTriggers, triggerText } from './security/match.js';
+export { diffFiles, matchedHunks, pathEntryMatches, patternHits, SCAN_LINE_LIMIT, scannedAddedLines, securityTriggers, triggerText } from './security/match.js';
 export { BUILT_IN_LENS_NAMES, LENS_DIR, SMELL_LENS, UI_LENS, isLensFile, isRunnableLens, lensMatches, lensesFor, parseLens } from './lens/spec.js';
 export type { LensFile, LensMode, LensProblem, OtherChange } from './lens/spec.js';
 export { LOCK_FILES, PR_LENS_IDS, PR_LENSES, checkCoverage, coverageOf, coverageSection, exemptSection, lensesSection, readCoverage } from './lens/pr.js';
@@ -195,6 +201,12 @@ export { PRODUCT_CAP_DEFAULT, PRODUCT_CAP_FILES, PRODUCT_CAP_MAX, PRODUCT_CAP_MI
 export type { CeilingDraft } from './product/cap.js';
 export { applyProductActions, nextRuleNumber, parseProductActions } from './product/write.js';
 export type { AppliedActions, ApplyOptions, ParsedActions, ProductAction, ProductKind, ProductOrigin, WrittenLine } from './product/write.js';
+export { PRODUCT_KINDS, PROPOSED_LINE, checkProposed, parseProposed, proposalAnswers, proposalsOf } from './product/proposed.js';
+export type { ParsedProposal, ProposalAnswers, ProposalSource, ProposedResult, RecordedProposal } from './product/proposed.js';
+export { SECRET_FIX, secretProblem } from './product/secret.js';
+export type { SecretProblem } from './product/secret.js';
+export { PRODUCT_PR_HEADING, PRODUCT_PR_INTRO, productPrBlock } from './product/pr-block.js';
+export type { ProductTexts } from './product/pr-block.js';
 export {
   ADDED_RULE_PREFIX, AGENT_CHANNELS, BLOCK_ORDER, CHANGED_DUTY, CHANGED_HEADING, CHANGED_WITHHELD_LINE, CONVENTIONS_HEADING, EPIC_DUTY, FINDINGS_DUTY, FINDINGS_HEADING, GLOSSARY_DUTY, GLOSSARY_HEADING, JUDGE_DUTY, NO_DEFAULT_REF_LINE, REJECTED_DUTY,
   REJECTED_HEADING, RELATED_DUTY, ROLE_BLOCKS, RULES_HEADING, RULES_INTENT_DUTY, RULES_JUDGE_DUTY, RULES_WRITER_DUTY, TEST_ONLY_LINE, WRITER_DUTY, WRITER_ROLES, briefText, changedBlock, changedWithheldLine, conventionsBlock, deliveredRules, findingsBlock, glossaryBlock,

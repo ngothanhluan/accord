@@ -38,6 +38,8 @@ const LOCKED_LIST = [
   'gate.note-pasted',
   'gate.note-unresolved',
   'gate.out-of-scope',
+  // a product line that lands after the last review is the owner's accepted line or a review round
+  'gate.product-after-review',
   'gate.ready-missing',
   // Phase 08.9.3 D-07, D-13, Pitfall 9: the other repository's part of a ticket is recorded and checked before Done, and a slice branch that moved past its recorded head fails where the clone is
   'gate.repo-head-moved',
@@ -138,6 +140,17 @@ describe('the classification', () => {
     expect(LOCKED).not.toContain('lint.slop-file');
     expect(LOCKED).toContain('lint.security-file');
     expect(effectiveLevel('lint.slop-file', 'error', strictOf({ 'lint.slop-file': 'warning' }))).toBe('warning');
+  });
+
+  it('risk:security the rule hash check is an error a team may lower, unlike the product line rule that stays on the floor (14-12 R3)', () => {
+    expect(TABLE_LEVEL.get('gate.product-rule-changed')).toBe('error');
+    expect(TABLE_LEVEL.get('gate.product-rule-notice')).toBe('warning');
+    for (const id of ['gate.product-rule-changed', 'gate.product-rule-notice']) {
+      expect(OVERRIDABLE).toContain(id);
+      expect(LOCKED).not.toContain(id);
+    }
+    expect(LOCKED).toContain('gate.product-after-review');
+    expect(effectiveLevel('gate.product-rule-changed', 'error', strictOf({ 'gate.product-rule-changed': 'warning' }))).toBe('warning');
   });
 });
 

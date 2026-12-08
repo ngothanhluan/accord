@@ -3,9 +3,9 @@
 // repository's PR template with every heading kept and what the ticket knows filled in; else it is today's fixed body. It reads the repository and writes files under .git: it never calls `gh` (D-03).
 import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { closingWord, deployOrderBlock, epicBody, fillTemplate, findTemplate, normaliseText, prFacts, prTitle, parseRepoUrl, prTitleProblem, SAFE_BRANCH, firstMainSlice, sliceBlock, sliceBudget, sliceFacts, sliceTitle, titleWithKey, todaysBody, trackerKeyOf, trackerLine, withTrackerLine, workOf } from '@accord-dev/accord-core';
+import { BUSINESS_RULES_FILE, GLOSSARY_FILE, closingWord, deployOrderBlock, epicBody, fillTemplate, findTemplate, normaliseText, prFacts, prTitle, productPrBlock, parseRepoUrl, prTitleProblem, SAFE_BRANCH, firstMainSlice, sliceBlock, sliceBudget, sliceFacts, sliceTitle, titleWithKey, todaysBody, trackerKeyOf, trackerLine, withTrackerLine, workOf } from '@accord-dev/accord-core';
 import type { PrFacts, SliceHome, SlicePart } from '@accord-dev/accord-core';
-import { gitBranchCommits, gitDefaultRef, gitFilesAt, gitTracked, UsageError, withQueued } from '../load/fs.js';
+import { gitBranchCommits, gitDefaultRef, gitFilesAt, gitTracked, mergeBaseOf, UsageError, withQueued } from '../load/fs.js';
 import { ghFirstLine, ghRepoOf, ghRepoOfDeclared, ghRun } from '../load/gh.js';
 import { originOf } from '../load/repos.js';
 import { scriptRefusal, shown } from '../load/script-trust.js';
@@ -157,6 +157,26 @@ function otherRepositoryPr(
 }
 
 /**
+ * The block of rule and glossary lines this branch adds, changes or retires against its merge base with the default ref, each line through the display filter, or an empty string when there is none.
+ * Both texts are read from commits (the base and HEAD), never from the working tree. No default ref means nothing to compare with and no block; a git failure is one warning and no block, so the
+ * pull request is still built.
+ */
+function productLinesBlock(ctx: CommandContext): string {
+  const def = gitDefaultRef(ctx.root);
+  if (def === undefined) return '';
+  try {
+    const paths = [BUSINESS_RULES_FILE, GLOSSARY_FILE];
+    const was = gitFilesAt(ctx.root, mergeBaseOf(ctx.root, def, 'HEAD'), paths);
+    const is = gitFilesAt(ctx.root, 'HEAD', paths);
+    const block = productPrBlock({ rules: was[BUSINESS_RULES_FILE], glossary: was[GLOSSARY_FILE] }, { rules: is[BUSINESS_RULES_FILE], glossary: is[GLOSSARY_FILE] });
+    return block === undefined ? '' : block.split('\n').map(shown).join('\n');
+  } catch (err) {
+    ctx.stderr.write(shown(`warning: the product lines of this branch could not be read, so the body lists none: ${(err as Error).message.split('\n')[0]}`) + '\n');
+    return '';
+  }
+}
+
+/**
  * Print `title:`, `body-file:`, then `template: <path>` (or `script: pr.command`, or `template: none`) and one `remaining:` line per section of the template nobody could fill, in that
  * order, and write the body to `<git-path>/accord-pr-<id>.md` (one per worktree, never tracked, overwritten on each run). Exit 2 for an id that is no ticket here or on a backlog branch,
  * for a title the quoted `gh` argument cannot carry, and for everything `pr.command` and `pr.template` can get wrong.
@@ -227,6 +247,8 @@ export function pr(ctx: CommandContext, id: string, options: { slice?: string } 
   }
   const problem = prTitleProblem(title);
   if (problem !== undefined) throw new UsageError(`ticket ${id}: ${problem}`);
+  // the product lines the branch changed stand next after the slice block: a sliced ticket shows them on its last slice only
+  if (slice === undefined || slice.n === slice.of) body = productLinesBlock(ctx) + body;
   // the slice block opens the body whatever made it (template, script or today's list): it is what says which slice this pull request is (D-06)
   if (slice !== undefined && part !== undefined) {
     const size = gitSliceSize(ctx.root, snapshot, id, slice.n, renderedFilesOf(config));

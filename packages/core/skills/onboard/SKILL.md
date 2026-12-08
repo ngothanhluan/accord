@@ -4,7 +4,7 @@ description: Use after accord init printed its proposals, or when the owner want
 license: MIT
 argument-hint: "[no arguments]"
 kind: skill
-loads: [onboard/scan.md, shared/ask.md, shared/setup.md, shared/walk.md]
+loads: [onboard/codeowners.md, onboard/scan.md, shared/ask.md, shared/setup.md, shared/walk.md]
 ---
 
 `/accord-onboard` follows an `accord init` run that printed its `proposals:` line (`proposal:` lines, or `proposals: 0`), or the owner's request to have accord propose settings for this
@@ -29,7 +29,7 @@ repository. `accord init` only proposes: it writes nothing to `accord/config.yml
    `accord config set hook_mode quiet` after the owner's yes. On no, write nothing: the repository stays full. Then go on to step 7.
 7. Say in one line that a team's own review checklist, for example the architecture rules a reviewer should check, goes in `accord/lenses/<name>.md`, that `accord config areas` lists accord's lenses and
    the repository's own, and that nothing is written here. Then go on to step 8.
-8. Run `accord config get tracker.adapter`. When it prints `linear`, `jira` or `github-issues`, say once, as `./setup.md` says, that the team switches on that tracker's own GitHub integration and its status automation, which accord cannot check; write nothing. Then go on to step 9.
+8. Run `accord config get tracker.adapter`. When it prints `linear`, `jira` or `github-issues`, say once, as `./setup.md` says, that the team switches on that tracker's own GitHub integration and its status automation, which accord cannot check; write nothing. Then offer a CODEOWNERS line for `accord/product/` as `./codeowners.md` says, and go on to step 9.
 9. Ask one question the same way: whether to run `accord audit` now. Say what it does: it reads
    the repository's files and reports what a machine can see about its conventions and its accord setup, each gap with
    its fix, and it changes nothing. On no, run nothing, and say that `/accord-audit` runs it any time. On yes, run

@@ -309,17 +309,20 @@ function rawCallsOf(repo: string): string[] {
     .filter((l) => l !== '');
 }
 
-/** The lint call without its `--base <sha>` argument, the form every comparison between the two copies of the script reads. */
-const withoutBase = (call: string): string => call.replace(/ lint --base \S+$/, ' lint');
+/** A lint or `gate done` call without its closing `--base <sha>` argument, the form every comparison between the two copies of the script reads. */
+const withoutBase = (call: string): string => call.replace(/ --base \S+$/, '');
 
 /**
- * What the run recorded. The script `accord init` writes passes `--base <the BASE it was given>` to every lint call it makes, and that is checked here for every run of it; this repository's
- * committed copy runs a pinned older release and passes none until its pin moves, so both are compared with the argument set aside.
+ * What the run recorded. The script `accord init` writes passes `--base <the BASE it was given>` to every lint call and every `gate done` call it makes, and that is checked here for every run of it;
+ * this repository's committed copy runs a pinned older release and passes none until its pin moves, so both are compared with the argument set aside.
  */
 function recorded(repo: string, base: string, script: string | undefined): { calls: string[]; rawCalls: string[] } {
   const rawCalls = rawCallsOf(repo);
   if ((script ?? SCRIPT) === SCRIPT) {
-    for (const call of rawCalls) if (/^--yes \S+ lint( |$)/.test(call)) expect(call.endsWith(` lint --base ${base}`), call).toBe(true);
+    for (const call of rawCalls) {
+      if (/^--yes \S+ lint( |$)/.test(call)) expect(call.endsWith(` lint --base ${base}`), call).toBe(true);
+      if (/^--yes \S+ gate done /.test(call)) expect(call.endsWith(` --base ${base}`), call).toBe(true);
+    }
   }
   return { calls: rawCalls.map(withoutBase), rawCalls };
 }
@@ -393,7 +396,7 @@ it("risk:resource the generated accord job and this repository's copy stop after
   }
 });
 
-// The release that ships the `--base` flags (`lint` here, `gate done` from a later plan). This repository's committed workflow runs the release it pins, so it carries the flag only once its pin reaches
+// The release that ships the `--base` flags (`lint` and `gate done`). This repository's committed workflow runs the release it pins, so it carries the flag only once its pin reaches
 // this version, which is when `accord upgrade` refreshes its `lint and gate` step; the generated script carries it from the start.
 const BASE_FLAG_FROM = '0.32.0';
 const atLeast = (version: string, from: string): boolean => {
@@ -410,6 +413,16 @@ it('risk:regression the generated script lints against the pull request base and
   const line = / lint( --base "\$BASE")? \|\| code=1/.exec(own);
   expect(line, 'the committed script makes the lint call').not.toBeNull();
   expect(line?.[1] !== undefined, `the committed copy at ${pinned}`).toBe(atLeast(pinned, BASE_FLAG_FROM));
+});
+
+it('risk:regression the generated script gates each ticket against the pull request base and the committed copy does once its pin reaches the release that ships the flag (D-20)', () => {
+  const gateLine = /gate done "\$id"[^\n]*$/m;
+  expect(gateLine.exec(SCRIPT)?.[0], 'the generated script makes the gate call').toContain(' --base "$BASE" || code=1');
+  const own = ownScript();
+  const pinned = /@accord-dev\/accord@(\d+\.\d+\.\d+)/.exec(own)?.[1] ?? '';
+  const line = gateLine.exec(own)?.[0];
+  expect(line, 'the committed script makes the gate call').toBeDefined();
+  expect(line?.includes(' --base "$BASE"'), `the committed copy at ${pinned}`).toBe(atLeast(pinned, BASE_FLAG_FROM));
 });
 
 // Each case spawns git twice and bash once; on Windows, under a full parallel `npm test`, that

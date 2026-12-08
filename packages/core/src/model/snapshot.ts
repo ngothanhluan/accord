@@ -27,6 +27,8 @@ export interface SnapshotInput {
   // Host-supplied by gate done for the gated ticket: a recorded verified_commit or verification commit that is not an ancestor of HEAD
   // (a rebase or a team script rewrote it), lower case -> what the contents of the ticket's files did since. Absent when the host supplies none.
   contentSince?: Record<string, ContentSince>;
+  // Host-supplied by gate done for the gated ticket: each commit its ticks and review were made against (lower case) -> the product files as they stood there and at HEAD. Absent when the host supplies none.
+  productSince?: Record<string, ProductSince>;
   // Claim branch templates in force ('t/{id}', 'feature/{id}'), each `{type}` already expanded to one template per word of branch_types (D-11). Absent when only the default applies.
   branchTemplates?: string[];
   // Ticket id -> short name of the winning claim ref ('feature/ST-AN-2'). Absent when no claim exists.
@@ -66,6 +68,19 @@ export interface SnapshotInput {
  */
 /** ST-LN-96 D-04: `changed` is the ticket's files whose contents differ between the recorded commit and HEAD (empty: none); `absent`: the commit is not in this clone. */
 export type ContentSince = { changed: string[] } | { absent: true };
+
+/**
+ * What the host read of the five product files for one commit a ticket's ticks or review were made against: their texts there (`before`) and at HEAD (`after`), keyed by repo path, a file absent at one side
+ * absent from that map. `added` holds the lines the ticket's branch adds to files a security content pattern reads and `paths` the paths it changes, read only when security.md differs between the two sides;
+ * `error` when git could not say.
+ */
+export type ProductSince = { before: Record<string, string>; after: Record<string, string>; added?: string[]; paths?: string[] } | { error: string };
+
+/**
+ * What the host read of the business rules file (accord/product/business-rules.md) for the gated ticket: its text at HEAD, at the revision `gate done --base` names (the pull request's base tip) and at the ticket's
+ * claim commit; a file absent at a revision that was read is the empty text, and a revision the host could not read has no key. `error` when git could not say.
+ */
+export type RuleTexts = { head?: string; base?: string; claim?: string } | { error: string };
 
 /**
  * Phase 15 D-23, D-25: what the host read of one ticket's records at the merge base of HEAD with the default branch (`base`, a commit) and at HEAD. `done` is whether the ticket is done at `base`;
@@ -266,6 +281,19 @@ export interface Verification {
   blocks: EvidenceBlock[];
   repos?: RepoRecord[]; // Phase 08.9.3 D-07: the `## Repository <name>` sections in document order, the first of a name only; absent when the file has none
   unfinished?: number; // ST-LN-72 D-11: 1-based line of the `<!-- accord: unfinished -->` marker in the raw text; absent when the file does not carry it
+  proposed?: Proposal[]; // the `Proposed:` lines of the `## Proposed` section, the verifier's suggestions for the product files; absent when there are none
+  proposedRefused?: { line: number; reason: string }[]; // the lines of that section that open as a proposal and fail its checks
+}
+
+/** The kinds of product line a proposal is for: the three product files, the team's conventions and its security triggers. */
+export type ProposalKind = 'rules' | 'glossary' | 'candidates' | 'conventions' | 'security';
+
+/** One `Proposed: <kind> <action line>` line of a record: the action as the product writer reads it, the whole line as written, and its line in the file. */
+export interface Proposal {
+  kind: ProposalKind;
+  action: string;
+  text: string;
+  line: number;
 }
 
 export interface PlanTask {
@@ -343,6 +371,9 @@ export interface Ledger {
   // sha as written), and every other non-blank line of that section, comments stripped, as `securityUnread`; each absent when there is none
   securityReview?: { line: number; head: string };
   securityUnread?: { line: number; text: string }[];
+  // the owner's answers to proposals, from the `## Product` section: `- yes: <proposed line>` and `- no: <proposed line> — <reason>` (the line is cut at the last ` — `; a proposal's own ` — ` is rejoined when it is matched); absent when there are none
+  product?: { yes: string[]; no: { line: string; reason: string }[] };
+  conventions?: string[]; // the non-blank lines of the `## Conventions` section as written, comments and fences left out; absent when there are none
 }
 
 export interface Review {
@@ -353,6 +384,8 @@ export interface Review {
   confirmed?: string[]; // paths of 'Confirmed wording-only: <path>' lines in the last '## Round'; absent when none
   notInterface?: string[]; // paths of 'Not an interface: <path> — <reason>' lines in the last '## Round'; absent when none
   slopJustified?: { kind: string; path: string; line: number; reason: string }[]; // 'slop:<kind> <path>:<line> — <reason>' lines in the last '## Round' (Phase 8.1 D-17); absent when none
+  proposed?: Proposal[]; // the 'Proposed: <kind> <action line>' lines of the last '## Round' that pass the proposal checks; absent when none
+  proposedRefused?: { line: number; reason: string }[]; // the lines of that round that open as a proposal and fail them
 }
 
 export type Severity = 'Must' | 'Should' | 'Nice';
@@ -529,6 +562,8 @@ export interface RepoSnapshot {
   baselineFiles?: Record<string, string[]>; // carried through from SnapshotInput
   recordsSince?: Record<string, string[]>; // carried through from SnapshotInput
   contentSince?: Record<string, ContentSince>; // carried through from SnapshotInput
+  productSince?: Record<string, ProductSince>; // carried through from SnapshotInput
+  ruleTexts?: Record<string, RuleTexts>; // ticket id -> the business rules text at HEAD, at the base and at the claim commit; host-supplied by gate done, absent when the host cannot say
   baseRecords?: Record<string, BaseRecords>; // Phase 15 D-25: ticket id -> its records at the merge base and at HEAD; host-supplied by gate done, absent when the host cannot say
   doneSlice?: Record<string, readonly string[]>; // Phase 15 D-31: ticket id -> the `ac-n` tags of the slice `gate done --slice n` judges (n below the last slice); set by gateDone, never loaded. Absent: the full set
   sliceSize?: Record<string, { n: number; code: number; test: number; docs: number; total: number }>; // Phase 15 D-06: ticket id -> the measured size of slice n (lines added plus deleted, split); host-supplied by `gate done --slice n`, absent when it was not asked or git could not say

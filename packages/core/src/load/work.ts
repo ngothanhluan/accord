@@ -5,6 +5,7 @@ import type { LoadFinding } from '../model/finding.js';
 import type { Debug, Discuss, DiscussArea, Ledger, Line, Plan, PlanSlice, PlanTask, Review, Section } from '../model/snapshot.js';
 import { fnv1a64 } from '../gate/hash.js';
 import { trimLineEnd, visibleLines } from '../product/lines.js';
+import { proposalsOf } from '../product/proposed.js';
 import { normaliseText, splitFrontmatter } from './frontmatter.js';
 import { unfinishedEpisode, unfinishedLine } from './unfinished.js';
 import { headingKey, LIST_MARKER, scan, stripHtmlComments, taskBlocks } from './sections.js';
@@ -436,7 +437,11 @@ export function parseLedger(file: string, text: string): Ledger {
   }
   const epicLessons = epicLessonLines(sections);
   const security = securityRecord(sections, fences);
+  const product = productAnswers(sections, fences);
+  const conventions = sectionLines(sections, fences, 'conventions');
   const extra = {
+    ...(product.yes.length > 0 || product.no.length > 0 ? { product } : {}),
+    ...(conventions.length > 0 ? { conventions } : {}),
     ...(wordingOnly.length > 0 ? { wordingOnly } : {}),
     ...(deferred.length > 0 ? { deferred } : {}),
     ...(epicLessons.length > 0 ? { epicLessons } : {}),
@@ -446,6 +451,32 @@ export function parseLedger(file: string, text: string): Ledger {
   if (section === undefined) return { file, done, rulings, ...extra };
   const written = stripHtmlComments(section.lines).map((l) => l.text).filter((t) => t.trim() !== '');
   return { file, done, rulings, rulingsSection: written, ...extra };
+}
+
+const ANSWER_YES = /^[-*+]\s+yes:\s+(\S.*)$/;
+const ANSWER_NO = /^[-*+]\s+no:\s+(\S.*)$/;
+const ANSWER_SEPARATOR = ' — ';
+
+/** The non-blank lines of the first section whose heading key is `key`, outside fences, comments stripped, each as written with its end spaces trimmed. */
+function sectionLines(sections: readonly Section[], fences: readonly { open: number; close: number }[], key: string): string[] {
+  const section = sections.find((s) => headingKey(s.heading) === key);
+  const unfenced = (section?.lines ?? []).filter((l) => !fences.some((f) => l.line >= f.open && l.line <= f.close));
+  return stripHtmlComments(unfenced).map((l) => trimLineEnd(l.text)).filter((t) => t.trim() !== '');
+}
+
+/** The owner's answers of the `## Product` section: `- yes: <line>` and `- no: <line>[ — <reason>]`, the reason being the text after the last ` — `. */
+function productAnswers(sections: readonly Section[], fences: readonly { open: number; close: number }[]): NonNullable<Ledger['product']> {
+  const yes: string[] = [];
+  const no: { line: string; reason: string }[] = [];
+  for (const text of sectionLines(sections, fences, 'product')) {
+    const y = ANSWER_YES.exec(text);
+    if (y !== null) yes.push(y[1].trim());
+    const n = ANSWER_NO.exec(text);
+    if (n === null) continue;
+    const at = n[1].lastIndexOf(ANSWER_SEPARATOR);
+    no.push(at < 0 ? { line: n[1].trim(), reason: '' } : { line: n[1].slice(0, at).trim(), reason: n[1].slice(at + ANSWER_SEPARATOR.length).trim() });
+  }
+  return { yes, no };
 }
 
 /**
@@ -495,7 +526,8 @@ export function parseReview(file: string, text: string): Review {
       if (m) review = { file, verdict: m[1], line: i + 1 };
       else if (review.verdict !== undefined && line.trim() !== '') review = { ...review, trailing: true };
     });
-  const rounds = scan(normal, 0).sections.filter((s) => headingKey(s.heading).startsWith('round '));
+  const { sections, fences } = scan(normal, 0);
+  const rounds = sections.filter((s) => headingKey(s.heading).startsWith('round '));
   const confirmed: string[] = [];
   const notInterface: string[] = [];
   const slopJustified: { kind: string; path: string; line: number; reason: string }[] = [];
@@ -511,6 +543,11 @@ export function parseReview(file: string, text: string): Review {
   if (confirmed.length > 0) review = { ...review, confirmed };
   if (notInterface.length > 0) review = { ...review, notInterface };
   if (slopJustified.length > 0) review = { ...review, slopJustified };
+  // the last round's proposals: outside fences and comments, each checked where it is read as it was where it was recorded
+  const unfenced = (rounds[rounds.length - 1]?.lines ?? []).filter((l) => !fences.some((f) => l.line >= f.open && l.line <= f.close));
+  const { proposed, refused } = proposalsOf(stripHtmlComments(unfenced));
+  if (proposed.length > 0) review = { ...review, proposed };
+  if (refused.length > 0) review = { ...review, proposedRefused: refused };
   return review;
 }
 

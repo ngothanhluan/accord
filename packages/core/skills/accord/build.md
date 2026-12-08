@@ -21,7 +21,7 @@ This stage builds the plan in waves of tasks; executors write the code. It is do
 4. **Blocked.**
    - `BLOCKED` on a test that seems wrong: a criterion test is the owner's, so ask the owner; any other test is a plan gap and goes back to `./plan.md`. Never edit the test yourself.
    - `BLOCKED` on an architecture change: go to step 6. `BLOCKED` after three failed attempts: ask the owner, with what was tried; never dispatch a fresh executor for more tries. A new package: ask the owner.
-   - `BLOCKED: conflict`: ask the owner, as for a veto.
+   - `BLOCKED: conflict`: ask the owner, as for a veto; for a rule id see `./verify-product.md`.
    - A story of an epic needs code another story of its epic builds and its `depends_on` does not name that story: follow `./epic-dependency.md`.
    - `BLOCKED: context`: dispatch a fresh executor with the same brief plus the diff and the ledger so far.
    - `NEEDS_CONTEXT`: answer, and dispatch again.

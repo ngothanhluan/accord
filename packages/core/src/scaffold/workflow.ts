@@ -37,6 +37,10 @@
 // `lint --base "$BASE"` measures the product text against the pull request's base, so only a pull request that grows it past the cap fails. The flag exists from 0.32.0: a repository's
 // workflow gains it when `accord upgrade` refreshes the `lint and gate` step, and a repository pinned to an older release fails `lint` on the unknown option until its pin moves.
 //
+// `gate done "$id" --base "$BASE"` also compares the business rules the ticket names with the pull request's base tip (not the merge base), so a rule changed on the base after the ticket's review fails the
+// ticket even when its branch never merged the base. The flag exists from 0.32.0 and follows the same path as `lint --base`: a repository's workflow gains it when `accord upgrade` refreshes the
+// `lint and gate` step, and this repository's committed copy gains it with its own pin bump, because that copy runs the pinned release, whose `gate done` does not know the option.
+//
 // A slice pull request is gated on its own slice (Phase 15 D-31): the step's `env:` carries the head branch name as `HEAD_REF`, and the
 // `gate done` call adds `--slice <n>` when the head is `slice/<id>/<n>` of the gated id, or `--slice auto` when it is any other branch whose plan.md at HEAD
 // holds a heading that starts `## Slice` (the CLI reads the plan: slice 1 of a plan of two or more slices, else no restriction, review C-WR-07); the slice branch of another ticket adds nothing. `gate done --slice` exists from 0.21.0: a repository pinned to an older release fails the accord job on a slice pull request until
@@ -307,7 +311,7 @@ jobs:
             elif plan_text=$(git show "HEAD:accord/tickets/$id/plan.md" 2> /dev/null) && grep -qiE '^##[[:space:]]+slice' <<< "$plan_text"; then
               slice_flag=(--slice auto)
             fi
-            ${accord} gate done "$id" \${slice_flag[@]+"\${slice_flag[@]}"} || code=1
+            ${accord} gate done "$id" \${slice_flag[@]+"\${slice_flag[@]}"} --base "$BASE" || code=1
           done <<< "$tickets"
           exit $code
 `;

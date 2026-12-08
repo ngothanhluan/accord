@@ -300,7 +300,7 @@ export function staleMap(root: string, tool: string | undefined): { facts: Audit
   const gaps: AuditGap[] = [];
   if (!mapEnabled(tool)) return { facts: [], gaps };
   const notChecked = (why: string): { facts: AuditFact[]; gaps: AuditGap[] } => ({ facts: [{ name: 'map-stale', value: `not checked (${shown(why)})` }], gaps });
-  const last = gitLine(root, ['log', '-1', '--format=%H', '--', MAP_FOLDER]);
+  const last = gitLine(root, ['-c', 'log.showSignature=false', 'log', '--no-show-signature', '-1', '--format=%H', '--', MAP_FOLDER]);
   if ('error' in last) return notChecked(last.error);
   let later = 0;
   if (last.line !== '') {

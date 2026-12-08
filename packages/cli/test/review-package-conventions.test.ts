@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { CHANGED_DUTY, EPIC_DUTY, GLOSSARY_DUTY, JUDGE_DUTY, NO_DEFAULT_REF_LINE, RULES_JUDGE_DUTY } from '@accord-dev/accord-core';
 import { cliRuleset } from '../src/load/product.js';
 import { claimedUnder, cleanup, commitMsg, gitRun, makeEmptyRepo, run, writeFiles } from './helpers/repo.js';
-import { CONFIG, LANE_S_BODY, laneTicket, PLAN } from '../../../test/helpers/lane.js';
+import { CONFIG, LANE_S_BODY, laneTicket, PLAN, pinned } from '../../../test/helpers/lane.js';
 
 const L1 = '- Keep every function under forty lines.';
 const L2 = '- Never log a customer email address.';
@@ -200,7 +200,8 @@ function rulesSandbox(claim: string, opts: { edit?: boolean; product?: boolean }
     identity(repo);
     const product = opts.product !== false;
     writeFiles(repo, {
-      'accord/config.yml': CONFIG,
+      // a claim below the running release needs a base at that release too: the claim pin may not sit under the merge base's pin
+      'accord/config.yml': pinned(claim),
       'accord/tickets/T-1.md': laneTicket('T-1'),
       [CONVENTIONS]: L1 + '\n',
       ...(product ? { [GLOSSARY]: MAIN_GLOSSARY, [RULES]: MAIN_RULES } : {}),
@@ -218,6 +219,7 @@ function rulesSandbox(claim: string, opts: { edit?: boolean; product?: boolean }
     }
     commitMsg(repo, 'code and product edits');
     claimedUnder(repo, claim, 'T-1');
+    writeFiles(repo, { 'accord/config.yml': CONFIG }); // the working copy runs the current release, as after an upgrade
     return repo;
   } catch (e) {
     cleanup(repo);

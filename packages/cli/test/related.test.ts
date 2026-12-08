@@ -1,8 +1,21 @@
 // ST-LN-22 D-09: `accord related <id>` prints the Vetoes and Decisions of the tickets related to <id>, for the scout at
 // intent and the critic at approach. Real files in a tmp sandbox; nothing here reaches the real origin.
 import { afterEach, expect, it } from 'vitest';
+import { GLOSSARY_DUTY, RULES_INTENT_DUTY } from '@accord-dev/accord-core';
 import { cleanup, makeEmptyRepo, run, writeFiles } from './helpers/repo.js';
 import { CONFIG } from '../../../test/helpers/lane.js';
+
+// From 0.32.0 the running release delivers the glossary and the rule index, so a repository with neither file prints both blocks with their placeholder.
+const NO_PRODUCT = [
+  '## Glossary',
+  GLOSSARY_DUTY,
+  '(none: there is no accord/product/glossary.md)',
+  '',
+  '## Business rules',
+  RULES_INTENT_DUTY,
+  '(none: there is no accord/product/business-rules.md)',
+  '',
+];
 
 const repos: string[] = [];
 afterEach(() => {
@@ -45,6 +58,7 @@ it('risk:parsing accord related prints the block for a lane ticket (ST-LN-22 7-a
       '### Decisions',
       '- D-01 Quote every cell',
       '',
+      ...NO_PRODUCT,
       '## Rejected',
       '(none)',
       '',
@@ -53,7 +67,7 @@ it('risk:parsing accord related prints the block for a lane ticket (ST-LN-22 7-a
   // a ticket with nothing related prints the header and none
   const alone = await run(['related', 'R-3'], repo);
   expect(alone.code, alone.err).toBe(0);
-  expect(alone.out).toBe('# Related tickets of R-3\n\n(none)\n\n## Rejected\n(none)\n');
+  expect(alone.out).toBe('# Related tickets of R-3\n\n(none)\n\n' + NO_PRODUCT.join('\n') + '\n## Rejected\n(none)\n');
 });
 
 it('risk:regression accord related refuses an id that is no ticket (ST-LN-22 7-ac-5)', async () => {
@@ -83,12 +97,11 @@ it('risk:parsing accord related ends with the Rejected lines of conventions.md r
   expect(r.out.split('\n').filter((l) => l === '## Rejected')).toHaveLength(1);
   // a ticket with nothing related still carries the section
   const alone = await run(['related', 'R-3'], repo);
-  expect(alone.out).toBe('# Related tickets of R-3\n\n(none)\n\n## Rejected\n- Rejected: a queue table — too slow to read\n- Rejected: shared state — two branches race\n');
+  expect(alone.out).toBe('# Related tickets of R-3\n\n(none)\n\n' + NO_PRODUCT.join('\n') + '\n## Rejected\n- Rejected: a queue table — too slow to read\n- Rejected: shared state — two branches race\n');
 });
 
-it('risk:regression a ticket with no claim fact is judged by the working-tree pin, so bare related at 0.31.0 holds no glossary and no rule whatever product files exist (14-06 R2 D-22)', async () => {
+it('risk:regression a ticket with no claim fact is judged by the working-tree pin, so bare related at 0.32.0 holds the glossary, the rule index and the refusals of both files (14-06 R2 D-22)', async () => {
   const repo = sandbox();
-  const before = await run(['related', 'N-1'], repo);
   writeFiles(repo, {
     'accord/product/conventions.md': '- Rejected: a queue table — too slow to read\n',
     'accord/product/glossary.md': '# Glossary\n\n- **Basket** — the items a buyer holds\n',
@@ -96,7 +109,7 @@ it('risk:regression a ticket with no claim fact is judged by the working-tree pi
   });
   const after = await run(['related', 'N-1'], repo);
   expect(after.code, after.err).toBe(0);
-  // today's text: the conventions' refusal only, no block and none of the business rules' lines
-  expect(after.out).toBe(before.out.replace('## Rejected\n(none)\n', '## Rejected\n- Rejected: a queue table — too slow to read\n'));
-  for (const never of ['## Glossary', '## Business rules', 'Basket', 'P-5.r1']) expect(after.out, never).not.toContain(never);
+  // the running release is the claim pin of a ticket with no claim fact, so the blocks and both files' refusals are there
+  for (const line of ['## Glossary', '## Business rules', '- **Basket** — the items a buyer holds', '- P-5.r1 money: amounts are rounded to two decimal places', '- Rejected: a queue table — too slow to read', '- Rejected: P-5.r1 round up — loses a cent']) expect(after.out, line).toContain(line);
+  expect(after.out).not.toContain('(none: there is no');
 }, 120_000);

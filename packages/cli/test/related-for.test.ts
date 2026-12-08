@@ -8,7 +8,7 @@ import { changedBlock, CHANGED_DUTY, EPIC_DUTY, GLOSSARY_DUTY, JUDGE_DUTY, REJEC
 import { defaultRefOf } from '../src/load/fs.js';
 import { cliRuleset, productChange, readProductText } from '../src/load/product.js';
 import { claimedUnder, cleanup, commitMsg, gitRun, makeEmptyRepo, run, writeFiles } from './helpers/repo.js';
-import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
+import { CONFIG, laneTicket, pinned } from '../../../test/helpers/lane.js';
 
 const L1 = '- Keep every function under forty lines.';
 const L9 = '- Never ship a feature flag without an owner.';
@@ -59,7 +59,8 @@ function sandbox(product?: { claim: string }): string {
   gitRun(repo, 'config', 'user.name', 'an');
   gitRun(repo, 'config', 'commit.gpgsign', 'false');
   writeFiles(repo, {
-    'accord/config.yml': CONFIG,
+    // a claim below the running release needs a base at that release too: the claim pin may not sit under the merge base's pin
+    'accord/config.yml': product === undefined ? CONFIG : pinned(product.claim),
     'accord/tickets/E-1.md': EPIC,
     'accord/tickets/S-1.md': laneTicket('S-1', { frontmatter: ['parent: "E-1"', 'related:', '  - "R-2"'] }),
     'accord/tickets/R-2.md': laneTicket('R-2', { body: RELATED_BODY }).replace('title: "Export"', 'title: "Csv quoting"'),
@@ -71,7 +72,10 @@ function sandbox(product?: { claim: string }): string {
   gitRun(repo, 'switch', '-q', '-c', 't/S-1');
   writeFiles(repo, { [CONVENTIONS]: L1 + '\n' + L9 + '\n' + REJ1 + '\n' + REJ2 + '\n', ...(product === undefined ? {} : BRANCH_PRODUCT) });
   commitMsg(repo, 'the branch adds a rule and a refusal');
-  if (product !== undefined) claimedUnder(repo, product.claim, 'S-1');
+  if (product !== undefined) {
+    claimedUnder(repo, product.claim, 'S-1');
+    writeFiles(repo, { 'accord/config.yml': CONFIG }); // the working copy runs the current release, as after an upgrade
+  }
   return repo;
 }
 
@@ -139,7 +143,9 @@ it('risk:regression the critic file holds the scout file\'s blocks and nothing o
   writeFiles(repo, { 'accord/tickets/S-1/direction.md': 'DIRECTION-MARKER the planner chose this way\n' });
   const scout = await fileFor(repo, 'scout');
   const critic = await fileFor(repo, 'critic');
-  expect(critic.text).toBe(scout.text);
+  // the critic holds the scout's blocks and, from the product release, the business rules the scout never gets
+  expect(critic.text.startsWith(scout.text)).toBe(true);
+  expect(critic.text.slice(scout.text.length).match(/^## .*$/gm)).toEqual(['## Business rules']);
   expect(scout.text).not.toContain('DIRECTION-MARKER');
   expect(critic.text).not.toContain('DIRECTION-MARKER');
 });

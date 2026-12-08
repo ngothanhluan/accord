@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import pkg from '../package.json' with { type: 'json' };
 import { claimedUnder, cleanup, commitAll, gitRun, makeEmptyRepo, makeLaneRepo, run, writeFiles } from './helpers/repo.js';
 import { A, envOf } from './helpers/worktree.js';
-import { approve, CONFIG, discussFiles, laneTicket, LANE_S_BODY, P } from '../../../test/helpers/lane.js';
+import { approve, CONFIG, discussFiles, laneTicket, LANE_S_BODY, P, pinned } from '../../../test/helpers/lane.js';
 import type { Files } from '../../../test/helpers/lane.js';
 
 /** The ruleset as the hooks print it before their anchor: the text, then the blank line `rules + '\n'` leaves. */
@@ -79,6 +79,10 @@ describe('accord anchor and the lane S conventions (08.5-09)', () => {
   const CLAUDE = envOf(A);
   const block = (...lines: string[]): string => ['## Conventions', WRITER_DUTY, ...lines].join('\n') + '\n';
   const DELIVERED = block('- Name every test after its risk.', '- Keep a commit to one change.', withheldLine(CONVENTIONS_FILE, 3), withheldLine(CONVENTIONS_FILE, 4), BRANCH_LINE);
+  // from 0.32.0 the running release also puts the refusals before the conventions and the glossary and the rule index after them, each with its placeholder when the file does not exist
+  const NO_REFUSALS = ['## Rejected', REJECTED_DUTY, '(none)'].join('\n');
+  const NO_GLOSSARY = ['## Glossary', GLOSSARY_DUTY, '(none: there is no accord/product/glossary.md)'].join('\n');
+  const NO_RULES = ['## Business rules', RULES_WRITER_DUTY, '(none: there is no accord/product/business-rules.md)'].join('\n');
 
   /** A lane S ticket T-1 on t/T-1 at `stage`; main's conventions.md holds MAIN_CONVENTIONS and the branch adds BRANCH_LINE (committed, so it is the branch's own change). */
   async function laneS(stage: 'intent' | 'build' | 'review' | 'done'): Promise<string> {
@@ -106,7 +110,7 @@ describe('accord anchor and the lane S conventions (08.5-09)', () => {
       expect(r.code, stage).toBe(0);
       expect(r.out, stage).toContain(`Stage: ${stage}`);
       // last, after the Rulings, with the duty line, the rule lines, and a placeholder for each refused line (3 and 4); the branch's own added line is there (D-06)
-      expect(r.out.endsWith('## Rulings\n(none)\n\n' + DELIVERED), stage).toBe(true);
+      expect(r.out.endsWith('## Rulings\n(none)\n\n' + [NO_REFUSALS, DELIVERED.replace(/\n$/, ''), NO_GLOSSARY, NO_RULES].join('\n\n') + '\n'), stage).toBe(true);
       expect(r.out.split('## Conventions').length - 1, stage).toBe(1);
       // a hidden character and a reserved prefix are never printed
       expect(r.out, stage).not.toContain(RLO);
@@ -168,7 +172,8 @@ describe('accord anchor and the lane S glossary, rules and refusals (14-07 D-19)
     const repo = makeEmptyRepo();
     repos.push(repo);
     writeFiles(repo, {
-      'accord/config.yml': CONFIG,
+      // a claim below the running release needs a base at that release too: the claim pin may not sit under the merge base's pin
+      'accord/config.yml': pinned(claim),
       'accord/tickets/T-1.md': laneTicket('T-1', { lane: 'S', body: LANE_S_BODY }),
       [CONVENTIONS_FILE]: CONVENTIONS_TEXT,
       [GLOSSARY]: ['# Glossary', '', TERM, '', '## Retired', '', '- **Old term** — no longer used', ''].join('\n'),
@@ -177,6 +182,7 @@ describe('accord anchor and the lane S glossary, rules and refusals (14-07 D-19)
     commitAll(repo);
     gitRun(repo, 'checkout', '-q', '-b', 't/T-1');
     writeFiles(repo, {
+      'accord/config.yml': CONFIG, // the branch runs the current release, as after an upgrade; the claim commit below keeps the older pin
       [GLOSSARY]: ['# Glossary', '', TERM, BRANCH_TERM, '', '## Retired', '', '- **Old term** — no longer used', ''].join('\n'),
       [RULES]: ['# Business rules', '', RULE, BRANCH_RULE, REFUSAL, '', '## Retired', '', '- P-4.r9 retired by P-5.r1: replaced', ''].join('\n'),
     });

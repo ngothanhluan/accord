@@ -105,14 +105,14 @@ export function landOnMain(repo: string, files: Record<string, string>, message:
 }
 
 /** Write `files`, stage only them and commit with `-F <file> --cleanup=verbatim`; the fixture's other uncommitted files (the wip test, the report) stay uncommitted. Returns the new HEAD. */
-export function commitFiles(repo: string, files: Record<string, string>, message: string): string {
+export function commitFiles(repo: string, files: Record<string, string>, message: string, empty = false): string {
   writeFiles(repo, files);
   const folder = mkdtempSync(join(tmpdir(), 'accord-msg-'));
   try {
     const msg = join(folder, 'msg.txt');
     writeFileSync(msg, message + '\n');
     gitRun(repo, 'add', '--', ...Object.keys(files));
-    gitRun(repo, 'commit', '-q', '-F', msg, '--cleanup=verbatim');
+    gitRun(repo, 'commit', '-q', ...(empty ? ['--allow-empty'] : []), '-F', msg, '--cleanup=verbatim');
     return gitRun(repo, 'rev-parse', 'HEAD').trim();
   } finally {
     cleanup(folder);

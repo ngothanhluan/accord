@@ -4,9 +4,11 @@
 
 Each section lists what changes for tickets in flight and for repositories pinned to an older accord. A release pull request copies the `## Unreleased` section into its `release:` commit body and renames the section to the release version. From 0.30.0 each entry has three parts, New, Changes to watch and Fixes, and `accord upgrade` shows the Changes to watch first; earlier entries are prose.
 
-## Unreleased
+## 0.32.0 — 2026-12-09
 
 ### New
+
+Release 0.32.0 is a minor release. It carries a storage shape and one writer for a team's business rules, glossary and observed behaviour; the delivery of the glossary and the rule index to each agent role; the product-line gates; the audit of the product files; and the place for a system map. The delivery and gate rules apply to tickets claimed at 0.32.0 or later, so a ticket in flight keeps its briefs and its verdicts, while the new commands, lints, audit group 7 and the `map.tool` key apply as soon as a repository runs `accord upgrade`.
 
 A team's business rules, glossary and observed behaviour now have a storage shape and one writer, so a rule can be cited by id, retired without being lost, and corrected on its own pull request.
 

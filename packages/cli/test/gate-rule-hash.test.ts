@@ -32,7 +32,7 @@ function reviewed(pin: string, names: boolean, o: { delivered?: boolean; sliced?
   const delivered = o.delivered ?? true;
   const { repo, base } = defaultBranchRepo({ config: pinned(pin), atBase: { [RULES]: text(V1) } });
   const hash = ruleLineHash(ruleIndex(text(V1))[0]);
-  const head = commitFiles(repo, { 'accord/config.yml': CONFIG, 'accord/tickets/T-1/plan.md': PLAN.replace('abc1234', base) + (names ? NAMING : '') + (o.sliced === true ? '\n' + SLICES : '') }, 'plan: T-1');
+  const head = commitFiles(repo, { 'accord/config.yml': CONFIG, 'accord/tickets/T-1/plan.md': PLAN.replace('abc1234', base) + (names ? NAMING : '') + (o.sliced === true ? '\n' + SLICES : '') }, 'plan: T-1', true); // allow-empty: at the running release the config and a plan with no extra lines are already at the base
   commitFiles(
     repo,
     { 'accord/tickets/T-1/review.md': `Round record: 2\n\n## Round 1 head ${head}\n\nNo findings\n\n${delivered ? `Delivered: R.r1 ${hash}\n\n` : ''}verdict: converged\n` },

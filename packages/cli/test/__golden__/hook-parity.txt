@@ -99,3 +99,11 @@ The Vetoes and Decisions above bind this story: a plan, option or finding that b
 ## Conventions
 Follow every line below in every commit and every file you write, and never guess the text of a line shown as withheld.
 (none: there is no accord/product/conventions.md)
+
+## Glossary
+Use the terms below verbatim in the code, tests and text you write, and never a synonym a line lists after "Not:".
+(none: there is no accord/product/glossary.md)
+
+## Business rules
+Follow every rule below in every commit and every file you write, never guess the text of a line shown as withheld, and when a rule contradicts this ticket's intent stop and ask the owner: never edit a rule yourself.
+(none: there is no accord/product/business-rules.md)

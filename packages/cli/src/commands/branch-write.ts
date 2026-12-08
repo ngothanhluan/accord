@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DEFAULT_SUBJECTS, prTitleProblem, renderSubject } from '@accord-dev/accord-core';
 import type { SubjectName } from '@accord-dev/accord-core';
+import { assertNoLink } from '../guard.js';
 import { gitDefaultRef, gitFilesAt, UsageError } from '../load/fs.js';
 import { shown } from '../load/script-trust.js';
 import type { CommandContext } from '../run.js';
@@ -81,6 +82,8 @@ export function writeOnNewBranch(ctx: CommandContext, job: BranchWrite): number 
   try {
     git(root, ['worktree', 'add', '--detach', wt, base]);
     for (const [path, body] of Object.entries(write)) {
+      // the worktree holds what the default branch holds, links included: a linked folder or file is refused before anything is written through it
+      assertNoLink(wt, path);
       const target = join(wt, ...path.split('/'));
       mkdirSync(dirname(target), { recursive: true });
       writeFileSync(target, body);

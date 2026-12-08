@@ -18,6 +18,7 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - The secret check of a product line, the one the rules, glossary and candidates writers, a proposal and `gate.product-after-review` share, now refuses a credentialed URL with an empty user (`redis://:password@host`) and one whose password holds a slash. An ordinary URL with a port or an `@` in its path is still not a secret.
 - `accord conventions write` refuses a line that holds a key shape or a credentialed URL, naming its line number and never quoting it, as the rules, glossary and candidates writers already did. Before this it pushed the line on a branch and put it in the pull request.
 - `accord upgrade` and `accord rules write` could give the same ticketless rule id on the same day from the default branch, and the two pull requests, each clean alone, then left two live rules with one id. The two now number from disjoint sets (odd for the upgrade, even for the writer), so they cannot meet.
+- `accord rules write`, `accord glossary write` and `accord candidates write` no longer write through a symlinked or junctioned `accord/product` folder, or a linked file in it, in a ticket or on a new branch: they refuse, exit 2, and write nothing where the link points. `accord conventions write` refuses a linked folder too.
 
 ## 0.32.0 — 2026-12-09
 

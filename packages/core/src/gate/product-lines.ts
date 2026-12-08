@@ -15,7 +15,8 @@ import { secretProblem } from '../product/secret.js';
 import { applyProductActions, parseProductActions } from '../product/write.js';
 import type { ProductAction, ProductKind } from '../product/write.js';
 import { claimPinBefore, PRODUCT_RULES_FROM } from '../round/pin.js';
-import { SECURITY_FILE } from '../security/spec.js';
+import { patternHits } from '../security/match.js';
+import { parseSecurityFile, SECURITY_FILE } from '../security/spec.js';
 import { isSha, shaEqual } from './done.js';
 import type { GateDraft, GateRule } from './rules.js';
 import { workOf } from './work.js';
@@ -221,6 +222,52 @@ function answeredDrafts(snapshot: RepoSnapshot, id: string, file: string, s: Sid
   return capped(file, out);
 }
 
+/** The lines of the yes-answered `Proposed: security add:` proposals: what the owner accepted for security.md. */
+function acceptedSecurity(snapshot: RepoSnapshot, id: string): Set<string> {
+  const accepted = new Set<string>();
+  for (const p of proposalAnswers(snapshot, id).yes) if (p.kind === 'security') accepted.add(p.action.replace(/^add:\s+/, '').trim());
+  return accepted;
+}
+
+/** What a pattern attempt looks like, so that a pattern that does not read is reported as one and not taken for a checklist line. */
+const PATTERN_ATTEMPT = /^- [^:\s]+: (?:path|line) /;
+
+/** Why an accepted security.md line may not be added: it does not read, or it is a pattern that matches nothing the ticket changed; undefined when it may. */
+function securityLineProblem(text: string, entry: Extract<ProductSince, { before: Record<string, string> }>): string | undefined {
+  const asPattern = parseSecurityFile('## Patterns\n\n' + text + '\n');
+  if (asPattern.patterns.length === 1 && asPattern.problems.length === 0) {
+    const pattern = asPattern.patterns[0];
+    if (entry.added === undefined && entry.paths === undefined) return `the host could not read what the ticket changed, so the pattern "${pattern.id}" cannot be tried on it`;
+    return patternHits(pattern, entry.added ?? [], entry.paths ?? []) ? undefined : `the pattern "${pattern.id}" matches no line the ticket added and no path it changed, so it would guard nothing`;
+  }
+  if (PATTERN_ATTEMPT.test(text)) return `the pattern does not read: ${asPattern.problems[0]?.reason ?? 'not a pattern'}`;
+  const asCheck = parseSecurityFile('## Checklist\n\n' + text + '\n');
+  if (asCheck.checklist.length === 1 && asCheck.problems.length === 0) return undefined;
+  return `the line does not read: ${asCheck.problems[0]?.reason ?? asPattern.problems[0]?.reason ?? 'not a pattern or a check'}`;
+}
+
+/**
+ * security.md after the review only gains lines: each is a yes-answered `Proposed: security add:` line that reads, and a pattern among them matches a line the ticket added or a path it changed. A change or a
+ * removal of a line, a `Removed:` line and every other added line need a review round, because the file is the trigger list the review of every later ticket runs on.
+ */
+function securityDrafts(snapshot: RepoSnapshot, id: string, entry: Extract<ProductSince, { before: Record<string, string> }>, s: Sides): GateDraft[] {
+  const accepted = acceptedSecurity(snapshot, id);
+  const { added, removed } = lineChanges(s);
+  const out: GateDraft[] = removed.map((l) => removedDraft(SECURITY_FILE, l));
+  const refused = (l: NumberedLine, why: string): GateDraft => ({ file: SECURITY_FILE, line: l.line, reason: `line ${l.line} of ${SECURITY_FILE} ("${shown(l.text)}") was added after the review and is refused: ${why}` });
+  for (const l of added) {
+    const fault = lineFault(SECURITY_FILE, l.text);
+    if (fault !== undefined) out.push(refused(l, fault));
+    else if (/^- Removed:/.test(l.text.trim())) out.push(refused(l, 'a removal loosens the trigger list, so it needs a review round'));
+    else if (!accepted.has(l.text.trim())) out.push(refused(l, 'the owner did not accept it; answer a Proposed: security add: line yes, or take it out'));
+    else {
+      const problem = securityLineProblem(l.text.trim(), entry);
+      if (problem !== undefined) out.push(refused(l, problem));
+    }
+  }
+  return capped(SECURITY_FILE, out);
+}
+
 /** A file no accepted line may reach yet: any difference between the two sides is a change after the review. */
 function unchangedDrafts(file: string, s: Sides): GateDraft[] {
   if (s.before === s.after) return [];
@@ -243,6 +290,8 @@ function judge(snapshot: RepoSnapshot, id: string, entry: Extract<ProductSince, 
     const sides = sidesOf(entry, file);
     if (file === CONVENTIONS_FILE) {
       if (pinned && sides.before !== sides.after) out.push(...conventionsDrafts(snapshot, id, sides));
+    } else if (pinned && file === SECURITY_FILE) {
+      if (sides.before !== sides.after) out.push(...securityDrafts(snapshot, id, entry, sides));
     } else if (pinned && WRITER_KIND[file] !== undefined) out.push(...answeredDrafts(snapshot, id, file, sides));
     else out.push(...unchangedDrafts(file, sides));
   }

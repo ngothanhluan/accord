@@ -172,9 +172,9 @@ export { afterCycles, buildWaves, DEFAULT_PARALLEL, parallelOf, sequentialReason
 export { firstMainSlice, sliceBranchName, sliceHome, sliceInWork } from './plan/slice-home.js';
 export type { SliceHome } from './plan/slice-home.js';
 export { CALL_SIGN, interfaceSigns, matches, outsideScope, scopeLines } from './gate/scope.js';
-export { DEFAULT_SECURITY, parseSecurityFile, securityFile, securitySpec } from './security/spec.js';
+export { DEFAULT_SECURITY, parseSecurityFile, SECURITY_FILE, securityFile, securitySpec } from './security/spec.js';
 export type { SecurityCheck, SecurityPattern, SecuritySpec } from './security/spec.js';
-export { diffFiles, matchedHunks, pathEntryMatches, SCAN_LINE_LIMIT, securityTriggers, triggerText } from './security/match.js';
+export { diffFiles, matchedHunks, pathEntryMatches, patternHits, SCAN_LINE_LIMIT, scannedAddedLines, securityTriggers, triggerText } from './security/match.js';
 export { BUILT_IN_LENS_NAMES, LENS_DIR, SMELL_LENS, UI_LENS, isLensFile, isRunnableLens, lensMatches, lensesFor, parseLens } from './lens/spec.js';
 export type { LensFile, LensMode, LensProblem, OtherChange } from './lens/spec.js';
 export { LOCK_FILES, PR_LENS_IDS, PR_LENSES, checkCoverage, coverageOf, coverageSection, exemptSection, lensesSection, readCoverage } from './lens/pr.js';

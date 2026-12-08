@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, commitMsg, gitRun, makeEmptyRepo, run, writeFiles } from './helpers/repo.js';
+import { templates } from '@accord-dev/accord-core';
 import { cleanupRepos, commitFiles, defaultBranchRepo, repos } from './helpers/default-branch.js';
 import { CONFIG, gateReadyIn, junit, LANE_S_BODY, laneTicket, P, pinned, REPORT } from '../../../test/helpers/lane.js';
 
-const T = 120_000;
 const CONV = 'accord/product/conventions.md';
 const BASE = '# Conventions\n\n- Keep a commit to one change.\n';
 const ACCEPTED = '- Name every test after its risk.';
@@ -25,44 +25,37 @@ async function after(repo: string): Promise<Found[]> {
 }
 
 /** A ticket branch whose T-1 is verified at the commit that holds the ledger, claimed under `pin`, with the conventions file and a ledger holding one accepted line. */
-function verified(pin: string): string {
-  const { repo } = defaultBranchRepo({ config: pinned(pin), atBase: { [CONV]: BASE } });
+function verified(pin: string, records: Record<string, string> = {}, atBase: Record<string, string> = {}): string {
+  const { repo } = defaultBranchRepo({ config: pinned(pin), atBase: { [CONV]: BASE, ...atBase } });
   // the working pin must be the running release, so the config is committed back before the commit the ticket is verified at
-  const at = commitFiles(repo, { 'accord/config.yml': CONFIG, 'accord/tickets/T-1/ledger.md': LEDGER }, 'ledger: T-1');
+  const at = commitFiles(repo, { 'accord/config.yml': CONFIG, 'accord/tickets/T-1/ledger.md': LEDGER, ...records }, 'ledger: T-1');
   commitFiles(repo, { 'accord/tickets/T-1.md': laneTicket('T-1', { frontmatter: [`verified_commit: "${at}"`] }) }, 'verify: T-1');
   return repo;
 }
 
-describe.each([
-  ['claimed at the product release', '0.32.0'],
-  ['claimed before it', '0.31.0'],
-])('a conventions line after verify, %s', (_name, pin) => {
-  const strict = pin === '0.32.0';
-
-  it(`risk:regression a line the ledger holds passes (D-08)`, async () => {
-    const repo = verified(pin);
+describe('a conventions line after verify', () => {
+  it('risk:regression a ticket claimed at the product release passes a line the ledger holds and refuses an unaccepted line and an edit (D-08)', async () => {
+    const repo = verified('0.32.0');
     commitFiles(repo, { [CONV]: BASE + ACCEPTED + '\n' }, 'add the accepted convention');
     expect(await after(repo)).toEqual([]);
-  }, T);
-
-  it(`risk:regression a line nobody accepted ${strict ? 'is refused naming the file and the line' : 'passes as it always did'} (D-08)`, async () => {
-    const repo = verified(pin);
-    commitFiles(repo, { [CONV]: BASE + '- Never use a semicolon.\n' }, 'add a convention');
-    const found = await after(repo);
-    if (!strict) return expect(found).toEqual([]);
-    expect(found.map((f) => f.rule)).toEqual(['gate.product-after-review']);
-    expect(found[0].file).toBe(CONV);
-    expect(found[0].reason).toContain('- Never use a semicolon.');
-  }, T);
-
-  it(`risk:regression an edit of an existing line ${strict ? 'is refused: it needs a review round' : 'passes as it always did'} (D-08)`, async () => {
-    const repo = verified(pin);
+    commitFiles(repo, { [CONV]: BASE + ACCEPTED + '\n- Never use a semicolon.\n' }, 'add a convention');
+    const added = await after(repo);
+    expect(added.map((f) => f.rule)).toEqual(['gate.product-after-review']);
+    expect(added[0].file).toBe(CONV);
+    expect(added[0].reason).toContain('- Never use a semicolon.');
     commitFiles(repo, { [CONV]: '# Conventions\n\n- Keep a commit to one small change.\n' }, 'edit a convention');
-    const found = await after(repo);
-    if (!strict) return expect(found).toEqual([]);
-    expect(found.every((f) => f.rule === 'gate.product-after-review' && f.file === CONV)).toBe(true);
-    expect(found.some((f) => f.reason.includes('review round') && f.reason.includes('- Keep a commit to one change.'))).toBe(true);
-  }, T);
+    const edited = await after(repo);
+    expect(edited.every((f) => f.rule === 'gate.product-after-review' && f.file === CONV)).toBe(true);
+    expect(edited.some((f) => f.reason.includes('review round') && f.reason.includes('- Keep a commit to one change.'))).toBe(true);
+  }, 240_000);
+
+  it('risk:regression a ticket claimed before the product release keeps the old verdicts: every change of the conventions passes (D-08)', async () => {
+    const repo = verified('0.31.0');
+    commitFiles(repo, { [CONV]: BASE + '- Never use a semicolon.\n' }, 'add a convention');
+    expect(await after(repo)).toEqual([]);
+    commitFiles(repo, { [CONV]: '# Conventions\n\n- Keep a commit to one small change.\n' }, 'edit a convention');
+    expect(await after(repo)).toEqual([]);
+  }, 240_000);
 });
 
 // A lane S ticket claimed at the product release: the converged round proposed a rule, the owner answered yes in the ledger, `accord rules write --ticket` wrote it, and gate done passes the commit after review.
@@ -125,3 +118,31 @@ describe('a rule written after the converged round of a lane S ticket', () => {
     expect(hand[0].reason).toContain('accord rules write --ticket S-1');
   }, 240_000);
 });
+
+// security.md after the review: a pattern the owner accepted is tried on the lines the ticket's own branch added (the host reads them from the package of the first review round).
+describe('a security pattern added after verify', () => {
+  const SECURITY = 'accord/product/security.md';
+  const proposal = (line: string): string => `Proposed: security add: ${line}`;
+  const records = (line: string): Record<string, string> => ({
+    'accord/tickets/T-1/verification.md': ['---', 'ticket: T-1', 'commit: abc1234', 'reviewed_on: 2026-12-08', '---', '', '## Proposed', '', proposal(line), ''].join('\n'),
+    'accord/tickets/T-1/ledger.md': `## Product\n\n- yes: ${proposal(line)}\n`,
+  });
+  const security = async (repo: string): Promise<Found[]> => (await after(repo)).filter((f) => f.file === SECURITY);
+
+  it('risk:security a yes-answered pattern that matches a line the ticket added passes, and one that matches nothing is refused (999.50)', async () => {
+    // the fixture's own commit changes src/a.ts to "export const a = 2;"
+    const hit = '- own-const: line /export const a/ — the constant the ticket changed';
+    const miss = '- no-such: line /never_written_anywhere/ — nothing in the ticket';
+    for (const [line, ok] of [[hit, true], [miss, false]] as const) {
+      const repo = verified('0.32.0', records(line), { [SECURITY]: templates['security.md'] });
+      commitFiles(repo, { [SECURITY]: templates['security.md'].trimEnd() + '\n' + line + '\n' }, 'add the accepted pattern');
+      const found = await security(repo);
+      if (ok) expect(found).toEqual([]);
+      else {
+        expect(found.map((f) => f.rule)).toEqual(['gate.product-after-review']);
+        expect(found[0].reason).toContain('no-such');
+      }
+    }
+  }, 240_000);
+});
+

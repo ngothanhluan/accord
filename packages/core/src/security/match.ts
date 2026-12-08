@@ -367,6 +367,35 @@ function scanPackage(spec: SecuritySpec, files: DiffFile[], changed: readonly st
   return { triggers, unread: unreadLines };
 }
 
+/**
+ * The lines a diff adds to the files a content pattern reads (the skips securityTriggers applies: binary files, Markdown and test files outside the agent folders, generated paths and exempt copies),
+ * each cut to SCAN_LINE_LIMIT characters and without repeats, in file order. What a new pattern is tried on, to see that it matches something the change holds.
+ */
+export function scannedAddedLines(diffText: string, options: { generated: readonly string[]; exempt?: readonly string[] }): string[] {
+  const out = new Set<string>();
+  for (const f of diffFiles(diffText)) {
+    if (f.binary || f.path === undefined || contentSkipped(f.path, options.generated, options.exempt ?? [])) continue;
+    for (const l of f.added) out.add(tooLong(l.text) ? l.text.slice(0, SCAN_LINE_LIMIT) : l.text);
+  }
+  return [...out];
+}
+
+/**
+ * True when `pattern` matches one of `lines` (a line pattern: the lines a change adds) or one of `paths` (a path pattern: the paths it changes), by the test securityTriggers runs. A line pattern
+ * with two overlapping repeats is read under the same cost budget as in a scan; a pattern that does not compile matches nothing.
+ */
+export function patternHits(pattern: SecurityPattern, lines: readonly string[], paths: readonly string[]): boolean {
+  if (pattern.kind === 'path') return (pattern.entries ?? []).some((e) => paths.some((p) => pathEntryMatches(e, p)));
+  const compiled = compileLines({ patterns: [pattern], checklist: [], removed: [], problems: [] });
+  if (compiled.length === 0) return false;
+  const allow = overlapMeter([compiled[0].re], SCAN_OVERLAP_BUDGET, DEFAULT_SECURITY.patterns);
+  for (const text of lines) {
+    const head = tooLong(text) ? text.slice(0, SCAN_LINE_LIMIT) : text;
+    if (allow(0, head.length) && compiled[0].re.test(head)) return true;
+  }
+  return false;
+}
+
 /** The line form of a trigger, as `accord review-package` prints it. */
 export function triggerText(t: Trigger): string {
   if (t.cannot === true && t.line !== undefined) return `${t.path}:${t.line}${t.removed === true ? ' (removed)' : ''}: (cannot tell: ${t.label})`;

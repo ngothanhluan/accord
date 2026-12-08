@@ -23,6 +23,9 @@ interface Case {
   answers?: string[];
   before?: Record<string, string>;
   after?: Record<string, string>;
+  /** The lines the ticket added and the paths it changed, as the host read them for a security pattern. */
+  added?: string[];
+  paths?: string[];
 }
 
 /** The findings of gate.product-after-review on a lane M ticket verified at REC, gated at HOST, with the product files as the host read them. */
@@ -37,7 +40,14 @@ function judge(c: Case): { rule: string; file: string; reason: string }[] {
     files,
     tree: Object.keys(files),
     git: { commit: HOST, authors: {} },
-    productSince: { [REC]: { before: { [BUSINESS_RULES_FILE]: RULES0, [GLOSSARY_FILE]: GLOSSARY0, ...c.before }, after: { [BUSINESS_RULES_FILE]: RULES0, [GLOSSARY_FILE]: GLOSSARY0, ...c.after } } },
+    productSince: {
+      [REC]: {
+        before: { [BUSINESS_RULES_FILE]: RULES0, [GLOSSARY_FILE]: GLOSSARY0, ...c.before },
+        after: { [BUSINESS_RULES_FILE]: RULES0, [GLOSSARY_FILE]: GLOSSARY0, ...c.after },
+        ...(c.added === undefined ? {} : { added: c.added }),
+        ...(c.paths === undefined ? {} : { paths: c.paths }),
+      },
+    },
   });
   return gateDone(snapshot, 'T-1').findings.filter((f) => f.rule === 'gate.product-after-review');
 }
@@ -115,5 +125,57 @@ describe('rules, glossary and candidates after the review (D-08, D-07)', () => {
     const found = judge({ proposed: [TERM], answers, after: { [GLOSSARY_FILE]: hand } });
     expect(found).toHaveLength(1);
     expect(found[0].reason).toContain('accord glossary write --ticket T-1');
+  });
+});
+
+// The security file is the trigger list the review of every later ticket runs on, so after the review it only grows, by lines the owner accepted, that work.
+describe('security.md after the review (999.50, R1)', () => {
+  const SECURITY = 'accord/product/security.md';
+  const SECURITY0 = templates['security.md'];
+  const NEW = String.raw`- no-eval: line /\beval\(/ — dynamic evaluation`;
+  const PROPOSAL = `Proposed: security add: ${NEW}`;
+  const grown = (...lines: string[]): string => SECURITY0.trimEnd() + '\n' + lines.join('\n') + '\n';
+  const withLine = (c: Case): { file: string; reason: string }[] => judge({ proposed: [PROPOSAL], answers: [`- yes: ${PROPOSAL}`], ...c, before: { [SECURITY]: SECURITY0 }, after: { [SECURITY]: grown(NEW) } });
+
+  it('risk:security a line equal to a yes-answered proposal whose pattern matches a line the ticket added passes (R1)', () => {
+    expect(withLine({ added: ['const out = eval(input);'] })).toEqual([]);
+  });
+
+  it('risk:security the same line whose pattern matches nothing the ticket added is refused naming the pattern (R1)', () => {
+    const found = withLine({ added: ['const out = parse(input);'], paths: ['src/a.ts'] });
+    expect(found).toHaveLength(1);
+    expect(found[0].reason).toContain('no-eval');
+    expect(found[0].reason).toContain('guard nothing');
+    const unread = withLine({});
+    expect(unread).toHaveLength(1);
+    expect(unread[0].reason).toContain('could not read what the ticket changed');
+  });
+
+  it('risk:security a pattern that does not read, and a line the owner did not accept, are refused (R1)', () => {
+    const broken = '- broken: line /(/ — a regex that does not compile';
+    const found = judge({ proposed: [`Proposed: security add: ${broken}`], answers: [`- yes: Proposed: security add: ${broken}`], added: ['x'], before: { [SECURITY]: SECURITY0 }, after: { [SECURITY]: grown(broken) } });
+    expect(found).toHaveLength(1);
+    expect(found[0].reason).toContain('does not read');
+    const unasked = judge({ added: ['eval(x)'], before: { [SECURITY]: SECURITY0 }, after: { [SECURITY]: grown(NEW) } });
+    expect(unasked).toHaveLength(1);
+    expect(unasked[0].reason).toContain('did not accept');
+  });
+
+  it('risk:security a changed or removed line, and a Removed line even when answered, are refused: they need a review round (R1)', () => {
+    const edited = SECURITY0.replace('process spawn', 'process creation');
+    const changed = judge({ before: { [SECURITY]: SECURITY0 }, after: { [SECURITY]: edited } });
+    expect(changed.length).toBeGreaterThan(0);
+    expect(changed.some((f) => f.reason.includes('review round') && f.reason.includes('- spawn: line'))).toBe(true);
+    const removal = '- Removed: spawn — the team spawns nothing';
+    const gone = judge({ proposed: [`Proposed: security add: ${removal}`], answers: [`- yes: Proposed: security add: ${removal}`], before: { [SECURITY]: SECURITY0 }, after: { [SECURITY]: grown(removal) } });
+    expect(gone).toHaveLength(1);
+    expect(gone[0].reason).toContain('loosens the trigger list');
+  });
+
+  it('risk:security before the product release any change of security.md after the review fails, as it did (R2)', () => {
+    expect(judge({ pin: '0.31.0' })).toEqual([]);
+    const found = judge({ pin: '0.31.0', proposed: [PROPOSAL], answers: [`- yes: ${PROPOSAL}`], added: ['eval(x)'], before: { [SECURITY]: SECURITY0 }, after: { [SECURITY]: grown(NEW) } });
+    expect(found.map((f) => f.file)).toEqual([SECURITY]);
+    expect(found[0].reason).toContain('needs a review round');
   });
 });

@@ -10,6 +10,7 @@ import { auditCode } from '../load/audit-code.js';
 import { auditHealth, NOT_CHECKED } from '../load/audit-health.js';
 import type { HealthDeps } from '../load/audit-health.js';
 import { auditHygiene } from '../load/audit-hygiene.js';
+import { auditProduct } from '../load/audit-product.js';
 import type { HygieneDeps } from '../load/audit-hygiene.js';
 import type { Found } from '../load/audit-facts.js';
 import { printable } from '../load/detect.js';
@@ -176,6 +177,11 @@ export async function audit(ctx: CommandContext): Promise<number> {
       gap('team-audit', text, fix);
     }
   }
+
+  // group 7: the product files; reads the default branch's snapshot in one batch, writes nothing, fetches nothing
+  const product = auditProduct(ctx);
+  for (const f of product.facts) fact(f.name, f.value);
+  for (const g of product.gaps) gap(g.id, g.text, g.fix);
 
   ctx.stdout.write(auditLines(facts, gaps));
   return 0;

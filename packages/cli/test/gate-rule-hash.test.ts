@@ -2,9 +2,10 @@
 // on it) whose hash is no longer the one its review recorded is an error; a changed rule it does not name is a notice. Claimed before the product release, nothing changes.
 import { afterEach, describe, expect, it } from 'vitest';
 import { ruleIndex, ruleLineHash } from '@accord-dev/accord-core';
-import { cleanupRepos, commitFiles, defaultBranchRepo, landOnMain } from './helpers/default-branch.js';
-import { gitRun, run } from './helpers/repo.js';
-import { CONFIG, PLAN, pinned } from '../../../test/helpers/lane.js';
+import { cleanupRepos, commitFiles, defaultBranchRepo, landOnMain, repos } from './helpers/default-branch.js';
+import { commitMsg, gitRun, makeEmptyRepo, run, writeFiles } from './helpers/repo.js';
+import { CONFIG, done, PLAN, pinned } from '../../../test/helpers/lane.js';
+import type { Files } from '../../../test/helpers/lane.js';
 
 const RULES = 'accord/product/business-rules.md';
 const V1 = '- R.r1 money: a refund keeps the rounding of the sale';
@@ -104,5 +105,44 @@ describe('a rule changed on the default branch after the ticket was reviewed', (
     const repo = reviewed('0.31.0', true);
     landOnMain(repo, { [RULES]: text(V2) }, 'main rewords R.r1');
     expect(await judged(repo)).toMatchObject({ changed: [], notice: [] });
+  }, 240_000);
+});
+
+// A ticket done on the default branch, then a rule it names changed there: a line of `accord status` and a gap of `accord audit`, never a gate error.
+describe('a rule changed after the ticket merged', () => {
+  /** One branch, main: T-1 finished with its review recording R.r1 as V1 (the plan names it), then a second commit that changes the rule to `after`. */
+  function merged(after: string): string {
+    const repo = makeEmptyRepo();
+    repos.push(repo);
+    gitRun(repo, 'symbolic-ref', 'HEAD', 'refs/heads/main');
+    for (const [k, v] of [['user.email', 'an@example.com'], ['user.name', 'an'], ['commit.gpgsign', 'false']]) gitRun(repo, 'config', k, v);
+    const files: Files = { 'accord/config.yml': CONFIG, [RULES]: text(V1) };
+    done(files, 'T-1');
+    files['accord/tickets/T-1/plan.md'] = PLAN + NAMING;
+    const hash = ruleLineHash(ruleIndex(text(V1))[0]);
+    files['accord/tickets/T-1/review.md'] = `Round record: 2\n\n## Round 1 head ${'a'.repeat(40)}\n\nNo findings\n\nDelivered: R.r1 ${hash}\n\nverdict: converged\n`;
+    writeFiles(repo, files);
+    commitMsg(repo, 'T-1 done', new Date(Date.now() - 3 * 24 * 3600 * 1000));
+    writeFiles(repo, { [RULES]: after });
+    commitMsg(repo, 'main rewords R.r1', undefined, true);
+    return repo;
+  }
+
+  it('risk:regression status prints one line, audit one warning, and gate done is not failed by it (D-20)', async () => {
+    const repo = merged(text(V2));
+    const status = await run(['status'], repo);
+    expect(status.out).toContain('rule changed after merge: T-1 names R.r1');
+    // the table of --json stays the bare array: the line goes to stderr
+    const json = await run(['status', '--json'], repo);
+    expect(Array.isArray(JSON.parse(json.out))).toBe(true);
+    expect(json.err).toContain('rule changed after merge: T-1 names R.r1');
+    const audit = await run(['audit'], repo);
+    expect(audit.out).toContain('gap: rule-changed-after-merge: T-1 names rule R.r1');
+    const gate = JSON.parse((await run(['gate', 'done', 'T-1', '--json'], repo)).out).findings as Found[];
+    expect(gate.filter((f) => f.rule.startsWith('gate.product-rule-'))).toEqual([]);
+    // the same repository with the rule untouched says nothing
+    const quiet = merged(text(V1));
+    expect((await run(['status'], quiet)).out).not.toContain('rule changed after merge');
+    expect((await run(['audit'], quiet)).out).not.toContain('rule-changed-after-merge');
   }, 240_000);
 });

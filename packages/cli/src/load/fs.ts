@@ -860,7 +860,7 @@ function commitPresent(root: string, sha: string): boolean {
 }
 
 /** Whether `git merge-base --is-ancestor sha ref` says yes (true), no (false) or cannot say (undefined). */
-function isAncestorOf(root: string, sha: string, ref: string): boolean | undefined {
+export function isAncestorOf(root: string, sha: string, ref: string): boolean | undefined {
   try {
     execFileSync('git', ['merge-base', '--is-ancestor', sha, ref], { cwd: root, stdio: 'ignore' });
     return true;

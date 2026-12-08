@@ -3,7 +3,7 @@
 import { execFileSync } from 'node:child_process';
 import { BUSINESS_RULES_FILE, claimPinBefore, isSha, normaliseText, PRODUCT_FILES, PRODUCT_RULES_FROM, scannedAddedLines, SECURITY_FILE } from '@accord-dev/accord-core';
 import type { ProductSince, RepoSnapshot, RuleTexts } from '@accord-dev/accord-core';
-import { catBatch, defaultRefOf, gitFilesAt } from './fs.js';
+import { catBatch, defaultRefOf, gitFilesAt, isAncestorOf } from './fs.js';
 import { packageDiff, roundOneBase } from './package-diff.js';
 import { resolveCommit } from './product.js';
 import { shown } from './script-trust.js';
@@ -93,13 +93,16 @@ function withChanged(root: string, snapshot: RepoSnapshot, id: string, entries: 
 /**
  * The business rules text the rule hash check compares with a ticket's record, read in one `git cat-file --batch`: at HEAD, at the commit `base` names (the pull request's base tip, never the merge base) and at
  * the ticket's claim commit, which the caller's claim fact names. A file absent at a revision that was read is the empty text. A `base` that names no commit is said once through `warn` and leaves the base out,
- * so it neither passes nor fails the ticket on its own. Nothing is read for a ticket claimed before the product release or when the snapshot has no HEAD; any git failure is an `error` entry. A link is never
+ * so it neither passes nor fails the ticket on its own. Nothing is read for a ticket claimed before the product release, for a HEAD already in the default branch's history or when the snapshot has no HEAD; any git failure is an `error` entry. A link is never
  * followed: git hands back the link's own text, which holds no rule.
  */
 export function gitRuleTexts(root: string, snapshot: RepoSnapshot, id: string, base: string | undefined, warn: (line: string) => void): { ruleTexts?: Record<string, RuleTexts> } {
   const host = snapshot.git?.commit;
   if (host === undefined || !isSha(host) || !Object.hasOwn(snapshot.tickets, id) || snapshot.tickets[id].frontmatter?.lane === undefined) return {};
   if (claimPinBefore(snapshot, id, PRODUCT_RULES_FROM)) return {};
+  // a checkout already inside the default branch's history is merged: a rule the ticket names that changed since is a line of status and a gap of audit, never a gate error
+  const def = defaultRefOf(root);
+  if (def !== undefined && isAncestorOf(root, host, def) === true) return {};
   const claimFact = Object.hasOwn(snapshot.claimPins ?? {}, id) ? snapshot.claimPins?.[id] : undefined;
   const claim = claimFact === undefined || 'error' in claimFact ? undefined : claimFact.sha;
   let baseSha: string | undefined;

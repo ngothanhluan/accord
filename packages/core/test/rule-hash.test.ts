@@ -14,11 +14,14 @@ const RETIRED = '# Business rules\n\n## Retired\n- T-9.r1 retired by T-8: no lon
 const hashOf = (line: string, n = 0): string => ruleLineHash(ruleIndex(text(line))[n]);
 
 /** A lane M ticket T-1 claimed at the product release: its plan names `names`, and its review recorded `delivered` (id, hash) when given. */
-function ticket(o: { names?: string; delivered?: [string, string][]; texts?: RuleTexts; slice?: boolean; pin?: string; tail?: string; yes?: string[] } = {}): RepoSnapshot {
+function ticket(o: { names?: string; delivered?: [string, string][]; texts?: RuleTexts; slice?: boolean; pin?: string; tail?: string; yes?: string[]; no?: string[] } = {}): RepoSnapshot {
   const files: Record<string, string> = { 'accord/config.yml': CONFIG, [RULES]: text(V1, OTHER) };
   done(files, 'T-1');
   files['accord/tickets/T-1/plan.md'] = PLAN + (o.names === undefined ? '' : `Respects rule ${o.names}.\n`);
-  if (o.yes !== undefined) files['accord/tickets/T-1/ledger.md'] += `\n## Product\n\n${o.yes.map((y) => `- yes: ${y}`).join('\n')}\n`;
+  if (o.yes !== undefined || o.no !== undefined) {
+    const answers = [...(o.yes ?? []).map((y) => `- yes: ${y}`), ...(o.no ?? []).map((n) => `- no: ${n}`)];
+    files['accord/tickets/T-1/ledger.md'] += `\n## Product\n\n${answers.join('\n')}\n`;
+  }
   if (o.delivered !== undefined) {
     const line = `Delivered: ${o.delivered.map(([id, hash]) => `${id} ${hash}`).join('; ')}`;
     files['accord/tickets/T-1/review.md'] = `Round record: 2\n\n## Round 1 head ${'a'.repeat(40)}\n\nNo findings\n\n${line}\n\nverdict: converged\n`;
@@ -147,4 +150,14 @@ it('risk:regression after merge the ticket\'s own change is no drift and a later
   const retired = ticket({ names: 'T-9.r1', delivered: RECORD, yes: [RETIRE] });
   expect(afterMergeMismatches(retired, OWN_RETIRED)).toEqual([]);
   expect(afterMergeMismatches(retired, RETIRED)).toEqual([{ id: 'T-1', rule: 'T-9.r1' }]);
+});
+
+it('risk:security a line the owner answered both ways is a no and exempts nothing, with or without a reason, at HEAD and after merge (CR-01)', () => {
+  for (const no of [CHANGE, `${CHANGE} — not what was decided`]) {
+    const s = ticket({ names: 'T-9.r1', delivered: RECORD, yes: [CHANGE], no: [no], texts: { head: text(V2, OTHER) } });
+    expect(both(s).changed, no).toHaveLength(1);
+    expect(afterMergeMismatches(s, text(V2, OTHER)), no).toEqual([{ id: 'T-1', rule: 'T-9.r1' }]);
+  }
+  // a no for another line leaves the yes as it was
+  expect(both(ticket({ names: 'T-9.r1', delivered: RECORD, yes: [CHANGE], no: [`${RETIRE} — kept`], texts: { head: text(V2, OTHER) } })).changed).toEqual([]);
 });

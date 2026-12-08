@@ -57,7 +57,15 @@ type Own = string | null;
  */
 function ownChanges(snapshot: RepoSnapshot, id: string): Map<string, Own> {
   const out = new Map<string, Own>();
-  for (const yes of workOf(snapshot, id)?.ledger?.product?.yes ?? []) {
+  const answers = workOf(snapshot, id)?.ledger?.product;
+  // a line answered both ways is a no, as every other reading of the ledger takes it; a no may carry a reason after ` — `
+  const refused = (line: string): boolean =>
+    (answers?.no ?? []).some((n) => {
+      const raw = n.reason === '' ? n.line : `${n.line} — ${n.reason}`;
+      return raw === line || raw.startsWith(`${line} — `);
+    });
+  for (const yes of answers?.yes ?? []) {
+    if (refused(yes.trim())) continue;
     const read = checkProposed(yes.trim());
     if (!read.ok || read.proposal.kind !== 'rules') continue;
     const parsed = parseProductActions('rules', read.proposal.action);

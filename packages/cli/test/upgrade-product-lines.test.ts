@@ -1,6 +1,7 @@
 // Phase 14 plan 04: `accord upgrade` is where the product files of a team written before rule ids existed get fixed. It gives each id-less rule line of business-rules.md a ticketless id (and, for
 // a line with no lower-case domain, the domain `general`, the owner's decision of 2026-12-08) and names it by file and line, and it names the lines of glossary.md and business-rules.md that accord withholds or never delivers, never quoting any of them. Real git with a bare origin.
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { assignRuleIds, idlessRuleLines, ruleLines } from '@accord-dev/accord-core';
@@ -80,7 +81,7 @@ it('risk:data-loss upgrade puts a ticketless id on each id-less rule line, print
   expect(second, r.out).toBeDefined();
   expect(r.out).toBe(`${THREE}rule id: ${RULES}:5: ${first}\nrule id: ${RULES}:7: ${second}\n${NO_NOTES}`);
   expect(first).toMatch(/\.r1$/);
-  expect(second).toMatch(/\.r2$/);
+  expect(second).toMatch(/\.r3$/);
   expect(stamps()).toContain((first as string).slice(0, 8));
 
   const after = gitRun(c.remote, 'show', `upgrade/${v}:${RULES}`);
@@ -160,7 +161,7 @@ it('risk:data-loss upgrade gives a line with no lower-case domain the id and the
   expect(r.code, r.err).toBe(0);
   const ids = [generalOf(r.out, 3), idOf(r.out, 4), generalOf(r.out, 5), generalOf(r.out, 6)] as string[];
   expect(ids.every((i) => i !== undefined), r.out).toBe(true);
-  expect(ids.map((i) => Number(/\.r(\d+)$/.exec(i)?.[1]))).toEqual([1, 2, 3, 4]);
+  expect(ids.map((i) => Number(/\.r(\d+)$/.exec(i)?.[1]))).toEqual([1, 3, 5, 7]);
   expect(r.out).toBe(
     `${THREE}rule id: ${RULES}:3: ${ids[0]} - domain general\nrule id: ${RULES}:4: ${ids[1]}\nrule id: ${RULES}:5: ${ids[2]} - domain general\nrule id: ${RULES}:6: ${ids[3]} - domain general\n${NO_NOTES}`,
   );
@@ -216,7 +217,7 @@ it('risk:resource a line over 300 characters once the id and the domain are adde
   const a = generalOf(r.out, 3) as string;
   const b = generalOf(r.out, 5) as string;
   expect(a, r.out).toMatch(/\.r1$/);
-  expect(b, r.out).toMatch(/\.r2$/);
+  expect(b, r.out).toMatch(/\.r3$/);
   const named = r.out.split('\n').filter((l) => l.startsWith('rule line:'));
   expect(named).toHaveLength(1);
   expect(named[0]).toContain(`rule line: ${RULES}:4: no id was given`);
@@ -253,4 +254,33 @@ it('risk:regression upgrade names a free-form glossary line by file and line, ne
   expect(r.out + r.err).not.toContain('refund');
   expect(gitRun(c.remote, 'show', `upgrade/${v}:${GLOSSARY}`)).toBe(glossary);
   expect(gitRun(c.remote, 'diff', '--name-only', 'main', `upgrade/${v}`, '--', GLOSSARY).trim()).toBe('');
+});
+
+it('risk:data-loss an upgrade and a rules write on one day from the same default branch never give the same id (WR-03)', async () => {
+  const c = repo({ [RULES]: BEFORE });
+  const up = await run(['upgrade'], c.root);
+  expect(up.code, up.err).toBe(0);
+  const dir = mkdtempSync(join(tmpdir(), 'accord-actions-'));
+  try {
+    const file = join(dir, 'actions.txt');
+    writeFileSync(file, 'add: money: a refund keeps the rounding of the sale\nadd: money: a fee is never refunded\n');
+    const wr = await run(['rules', 'write', file], c.root);
+    expect(wr.code, wr.out + wr.err).toBe(0);
+    const branch = /^branch: (rules\/\d{8}-AB)$/m.exec(wr.out)?.[1];
+    expect(branch, wr.out).toBeDefined();
+    const ids = (ref: string): string[] =>
+      ruleLines(gitRun(c.remote, 'show', `${ref}:${RULES}`))
+        .filter((l) => l.kind === 'rule')
+        .map((l) => l.id as string);
+    const upgraded = ids(`upgrade/${v}`);
+    const written = ids(branch as string).filter((id) => !ids('main').includes(id));
+    expect(upgraded).toHaveLength(2);
+    expect(written).toHaveLength(2);
+    expect(written.filter((id) => upgraded.includes(id))).toEqual([]);
+    // both pull requests merged: no id twice
+    const merged = [...new Set([...upgraded, ...written])];
+    expect(merged).toHaveLength(4);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

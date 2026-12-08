@@ -3,7 +3,7 @@
 // branch only after the owner reads them. Nothing of the checkout the command runs in is written: the branch, worktree and push are `writeOnNewBranch`'s (branch-write.ts).
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { ENFORCED_BY_LINE, lineProblem, templates } from '@accord-dev/accord-core';
+import { ENFORCED_BY_LINE, lineProblem, SECRET_FIX, secretProblem, templates } from '@accord-dev/accord-core';
 import { UsageError } from '../load/fs.js';
 import { shown } from '../load/script-trust.js';
 import type { CommandContext } from '../run.js';
@@ -25,6 +25,9 @@ function acceptedLines(text: string, name: string): { n: number; line: string }[
     const refuse = (why: string): never => {
       throw new UsageError(`${where} ${why} (${shown(line.slice(0, 80))}) - fix: ${FORMAT_FIX}${NOTHING}`);
     };
+    // a line that holds a secret is refused without being quoted, as the rules, glossary and candidates writers refuse it
+    const secret = secretProblem(line);
+    if (secret !== undefined) throw new UsageError(`${where} ${secret.reason} - fix: ${SECRET_FIX}${NOTHING}`);
     // D-12: the length, hidden-character and reserved-start refusals are the delivery check's, so the writer accepts exactly what delivery will deliver
     const verdict = lineProblem(line);
     if (verdict !== undefined) refuse(verdict.reason);

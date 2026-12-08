@@ -4,6 +4,26 @@
 
 Each section lists what changes for tickets in flight and for repositories pinned to an older accord. A release pull request copies the `## Unreleased` section into its `release:` commit body and renames the section to the release version. From 0.30.0 each entry has three parts, New, Changes to watch and Fixes, and `accord upgrade` shows the Changes to watch first; earlier entries are prose.
 
+## Unreleased
+
+### New
+
+- None.
+
+### Changes to watch
+
+- The ticketless rule ids (`<YYYYMMDD>-<INITIALS>.r<n>`) that `accord rules write` gives are now even-numbered (`.r2`, `.r4`) and the ones `accord upgrade` gives to id-less rule lines are odd-numbered (`.r1`, `.r3`). Ids already in a file stay as they are, and a new id is the next even (or odd) number above the highest one the file holds for that date and initials.
+- Merge or close any open `upgrade/` or `rules/` pull request that 0.32.0 opened before you run `accord upgrade` or `accord rules write` with 0.32.1. 0.32.0 numbered ticketless ids densely, neither command can see an unmerged branch, and an id the 0.32.0 pull request holds can meet a new one of the same date and initials (both pull requests lint clean on their own). Ids already merged are safe.
+
+### Fixes
+
+- A ticket that changes or retires a business rule it names, through `accord rules write --ticket` after the owner said yes, no longer fails `gate.product-rule-changed` for its own change, in `accord gate done`, `accord status` and the after-merge audit. The line the owner accepted (or the tombstone the ticket wrote) reads as unchanged; any other text of that rule, and any change on the default branch, still fails. A review round now records a rule the branch itself rewrote at the hash of the branch's line, so a scoped review round clears the check. A line the owner answered both yes and no is a no and exempts nothing.
+- A finding of a review round may rest on a rule the ticket's own branch retired (`rests on: rule <id>`): the retired id counts as delivered, as it was when the package showed it live.
+- The secret check of a product line, the one the rules, glossary and candidates writers, a proposal and `gate.product-after-review` share, now refuses a credentialed URL with an empty user (`redis://:password@host`) and one whose password holds a slash. An ordinary URL with a port or an `@` in its path is still not a secret: a bracketed IPv6 host (`http://[2001:db8::1]:8080/@scope/pkg`) and a port placeholder (`$PORT`, `<port>`, `{port}`) are read as ports.
+- `accord conventions write` refuses a line that holds a key shape or a credentialed URL, naming its line number and never quoting it, as the rules, glossary and candidates writers already did. Before this it pushed the line on a branch and put it in the pull request.
+- `accord upgrade` and `accord rules write` could give the same ticketless rule id on the same day from the default branch, and the two pull requests, each clean alone, then left two live rules with one id. The two now number from disjoint sets (odd for the upgrade, even for the writer), so they cannot meet.
+- `accord rules write`, `accord glossary write` and `accord candidates write` no longer write through a symlinked or junctioned `accord/product` folder, or a linked file in it, in a ticket or on a new branch: they refuse, exit 2, and write nothing where the link points. `accord conventions write` refuses a linked folder too.
+
 ## 0.32.0 — 2026-12-09
 
 ### New

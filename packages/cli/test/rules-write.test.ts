@@ -61,7 +61,7 @@ it('risk:data-loss a ticketless rule reaches origin on its own branch with a tic
   // one commit over main, whose file holds one live line with the ticketless id
   expect(gitRun(c.remote, 'rev-list', '--count', `main..${branch}`).trim()).toBe('1');
   const file = gitRun(c.remote, 'show', `${branch}:${RULES}`);
-  expect(file.replace(/<!--[\s\S]*?-->/g, '').split('\n').filter((l) => l.startsWith('- '))).toEqual([`- ${date}-AB.r1 ${BODY}`]);
+  expect(file.replace(/<!--[\s\S]*?-->/g, '').split('\n').filter((l) => l.startsWith('- '))).toEqual([`- ${date}-AB.r2 ${BODY}`]);
   expect(gitRun(c.remote, 'diff', '--name-only', 'main', branch).trim()).toBe(RULES);
 
   // the checkout is untouched, and no throwaway folder or branch is left
@@ -178,7 +178,7 @@ it('risk:data-loss rules write without a ticket retires and promotes on the sepa
   const r = await run(['rules', 'write', actions('retire 20261201-XY.r1: replaced\npromote 3: time: A request older than 30 days is expired\n')], c.root);
   expect(r.code, r.out + r.err).toBe(0);
   const m = BRANCH.exec(r.out) as RegExpExecArray;
-  expect(gitRun(c.remote, 'show', `${m[1]}:${RULES}`)).toBe(`# Business rules\n\n- ${m[2]}-AB.r1 time: A request older than 30 days is expired\n\n## Retired\n\n- 20261201-XY.r1 retired by ${m[2]}-AB: replaced\n`);
+  expect(gitRun(c.remote, 'show', `${m[1]}:${RULES}`)).toBe(`# Business rules\n\n- ${m[2]}-AB.r2 time: A request older than 30 days is expired\n\n## Retired\n\n- 20261201-XY.r1 retired by ${m[2]}-AB: replaced\n`);
   expect(gitRun(c.remote, 'show', `${m[1]}:accord/product/candidates.md`)).toBe('# Candidates\n\n');
   expect(gitRun(c.remote, 'diff', '--name-only', 'main', m[1]).trim().split('\n').sort()).toEqual(['accord/product/business-rules.md', 'accord/product/candidates.md']);
 });

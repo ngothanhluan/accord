@@ -23,8 +23,20 @@ const SHAPES: readonly { name: string; pattern: RegExp }[] = [
   { name: 'JSON web token', pattern: /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/ },
 ];
 
-// `scheme://user:secret@host`: the part after `://` is a user, a colon, a password and an at sign, none of them holding a slash, a space or another at sign.
-const CREDENTIALED_URL = /:\/\/[^\s/@:]+:[^\s/@]+@/;
+// `scheme://user:secret@host`: after `://` come a user (possibly empty, as in `redis://:secret@host`), a colon, a password and an at sign. A password with no slash is read to the at sign. One that holds a slash
+// (an unencoded `pa/ss`) is read up to 200 characters, so a long line costs linear time, and is kept as a capture. That form is not a credential when what comes before its first slash is a port: a user that
+// opens a bracketed host (`[2001:db8::1]:8080/@x`), a run of digits (`host:8080/@me`) or a placeholder (`$PORT`, `${PORT}`, `<port>`, `{port}`).
+const CREDENTIALED_URL = /:\/\/([^\s/@:]*):(?:[^\s/@]+@|([^\s@]{1,200})@)/g;
+const PORT_ONLY = /^(?:[0-9]*|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|<[^<>\s]*>|\{[^{}\s]*\})$/;
+
+/** Whether `text` holds a URL with a user and a password before the host. */
+function credentialedUrl(text: string): boolean {
+  for (const m of text.matchAll(CREDENTIALED_URL)) {
+    if (m[2] === undefined) return true;
+    if (!m[1].startsWith('[') && !PORT_ONLY.test(m[2].slice(0, m[2].indexOf('/')))) return true;
+  }
+  return false;
+}
 
 /**
  * Why `text` may not be recorded or written as product text, or undefined when it may. `text` is one line or several; the first shape found decides. The reason names the kind of shape and
@@ -34,7 +46,7 @@ export function secretProblem(text: string): SecretProblem | undefined {
   for (const shape of SHAPES) {
     if (shape.pattern.test(text)) return { reason: `holds a key shape (${shape.name})` };
   }
-  if (CREDENTIALED_URL.test(text)) return { reason: 'holds a credentialed URL (a user and a password before the host)' };
+  if (credentialedUrl(text)) return { reason: 'holds a credentialed URL (a user and a password before the host)' };
   return undefined;
 }
 

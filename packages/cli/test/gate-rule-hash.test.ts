@@ -108,10 +108,47 @@ describe('a rule changed on the default branch after the ticket was reviewed', (
   }, 240_000);
 });
 
+// A ticket that changes or retires a rule it names, through the product writer after the owner said yes, is not a change under its review.
+describe('a rule the ticket changed or retired itself', () => {
+  const LEDGER = 'accord/tickets/T-1/ledger.md';
+  const CHANGE = `Proposed: rules change R.r1: ${V2.slice('- R.r1 '.length)}`;
+  const RETIRE = 'Proposed: rules retire R.r1: the rounding is no longer a rule';
+  const answered = (proposal: string): string => `## Product\n\n- yes: ${proposal}\n`;
+  const OWN_RETIRED = '# Business rules\n\n## Retired\n- R.r1 retired by T-1: the rounding is no longer a rule\n';
+
+  it('risk:regression the ticket\'s own accepted change passes gate done, another person\'s change after the review still fails, and so does an edit that is not the accepted text (CR-01)', async () => {
+    const repo = reviewed('0.32.0', true);
+    commitFiles(repo, { [RULES]: text(V2), [LEDGER]: answered(CHANGE) }, 'T-1 rewords R.r1 as the owner accepted');
+    expect(await judged(repo)).toMatchObject({ changed: [], notice: [] });
+    // the default branch rewords the same rule after the review: the base shows it, the ticket's own line does not hide it
+    gitRun(repo, 'switch', '-q', 'main');
+    commitFiles(repo, { [RULES]: text('- R.r1 money: a refund is rounded down') }, 'main rewords R.r1');
+    gitRun(repo, 'switch', '-q', 't/T-1');
+    const onBase = await judged(repo, ['--base', 'main']);
+    expect(onBase.changed).toHaveLength(1);
+    expect(onBase.changed[0].reason).toContain('the base of the pull request');
+    // a line that is not the accepted text is a change
+    commitFiles(repo, { [RULES]: text('- R.r1 money: a refund is rounded up') }, 'someone edits R.r1');
+    const edited = await judged(repo);
+    expect(edited.changed).toHaveLength(1);
+    expect(edited.changed[0].reason).toContain('R.r1');
+  }, 240_000);
+
+  it('risk:regression a rule the ticket retired itself passes gate done and a tombstone of another origin fails (CR-01)', async () => {
+    const repo = reviewed('0.32.0', true);
+    commitFiles(repo, { [RULES]: OWN_RETIRED, [LEDGER]: answered(RETIRE) }, 'T-1 retires R.r1 as the owner accepted');
+    expect(await judged(repo)).toMatchObject({ changed: [], notice: [] });
+    commitFiles(repo, { [RULES]: RETIRED }, 'someone else retires R.r1');
+    const other = await judged(repo);
+    expect(other.changed).toHaveLength(1);
+    expect(other.changed[0].reason).toContain('retired');
+  }, 240_000);
+});
+
 // A ticket done on the default branch, then a rule it names changed there: a line of `accord status` and a gap of `accord audit`, never a gate error.
 describe('a rule changed after the ticket merged', () => {
   /** One branch, main: T-1 finished with its review recording R.r1 as V1 (the plan names it), then a second commit that changes the rule to `after`. */
-  function merged(after: string): string {
+  function merged(after: string, yes?: string): string {
     const repo = makeEmptyRepo();
     repos.push(repo);
     gitRun(repo, 'symbolic-ref', 'HEAD', 'refs/heads/main');
@@ -119,6 +156,7 @@ describe('a rule changed after the ticket merged', () => {
     const files: Files = { 'accord/config.yml': CONFIG, [RULES]: text(V1) };
     done(files, 'T-1');
     files['accord/tickets/T-1/plan.md'] = PLAN + NAMING;
+    if (yes !== undefined) files['accord/tickets/T-1/ledger.md'] += `\n## Product\n\n- yes: ${yes}\n`;
     const hash = ruleLineHash(ruleIndex(text(V1))[0]);
     files['accord/tickets/T-1/review.md'] = `Round record: 2\n\n## Round 1 head ${'a'.repeat(40)}\n\nNo findings\n\nDelivered: R.r1 ${hash}\n\nverdict: converged\n`;
     writeFiles(repo, files);
@@ -144,5 +182,14 @@ describe('a rule changed after the ticket merged', () => {
     const quiet = merged(text(V1));
     expect((await run(['status'], quiet)).out).not.toContain('rule changed after merge');
     expect((await run(['audit'], quiet)).out).not.toContain('rule-changed-after-merge');
+  }, 240_000);
+
+  it('risk:regression the ticket own accepted change is no drift after merge, and a later change by someone else is (CR-01)', async () => {
+    const change = `Proposed: rules change R.r1: ${V2.slice('- R.r1 '.length)}`;
+    const own = merged(text(V2), change);
+    expect((await run(['status'], own)).out).not.toContain('rule changed after merge');
+    expect((await run(['audit'], own)).out).not.toContain('rule-changed-after-merge');
+    const later = merged(text('- R.r1 money: a refund is rounded down'), change);
+    expect((await run(['status'], later)).out).toContain('rule changed after merge: T-1 names R.r1');
   }, 240_000);
 });

@@ -2,10 +2,11 @@
 // lines go on a new branch rules/<YYYYMMDD>-<INITIALS> cut from origin's default branch, as `accord conventions write` does (branch-write.ts), and each new rule takes the ticketless id
 // <YYYYMMDD>-<INITIALS>.r<n>; the pull request that carries it is the owner's to merge. The core applies the actions to the text (core's product/write.ts); this file reads the input, the git
 // identity and the default branch, and writes the result.
-import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { applyProductActions, BUSINESS_RULES_FILE, initialsOnRefs, parseProductActions, templates } from '@accord-dev/accord-core';
 import type { ProductAction, ProductKind } from '@accord-dev/accord-core';
+import { assertNoLink } from '../guard.js';
 import { gitDefaultRef, gitFilesAt, gitPeopleOnRefs, gitUserEmail, UsageError } from '../load/fs.js';
 import { shown } from '../load/script-trust.js';
 import type { CommandContext } from '../run.js';
@@ -94,7 +95,8 @@ function writeInTicket(ctx: CommandContext, kind: ProductKind, plan: Plan, file:
     throw new UsageError(`ticket ${shown(ticket)} is not approved - fix: product lines are written into a ticket that accord approve has recorded the owner's yes for${NOTHING}`);
   }
   const path = join(ctx.root, ...plan.file.split('/'));
-  if (existsSync(path) && !lstatSync(path).isFile()) throw new UsageError(`${plan.file} is a link or not a regular file - fix: replace it with a regular file${NOTHING}`);
+  // every component of the path, the folder as well as the file: lstat of the file alone follows a linked folder, and a dangling linked file reads as absent
+  assertNoLink(ctx.root, plan.file);
   const current = existsSync(path) ? readFileSync(path, 'utf8') : plan.empty;
   const ref = gitDefaultRef(ctx.root);
   const onDefault = ref === undefined ? undefined : gitFilesAt(ctx.root, ref, [plan.file])[plan.file];

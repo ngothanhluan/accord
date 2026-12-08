@@ -190,7 +190,7 @@ export { ENFORCED_BY_LINE, conventionsEnforcedBy, enforcedByLines, enforcedByTar
 export type { EnforcedByKind, EnforcedByLine, EnforcedByTarget } from './product/enforced-by.js';
 export {
   BUSINESS_RULES_FILE, LEGACY_RULE_SAMPLES, REJECTED_NOT_A_RULE_LINE, REJECTED_RULE_LINE, RETIRED_HEADING, RULE_ID, RULE_LINE, TOMBSTONE_LINE, productRuleDuplicate, productRuleId, productRuleOrigin,
-  assignRuleIds, deliveredLines, formatDelivered, idlessRuleLines, parseDelivered, ruleHash, ruleIdParts, ruleIndex, ruleLineHash, ruleLines, DELIVERED_MAX_LINE,
+  assignRuleIds, deliveredLines, formatDelivered, idlessRuleLines, parseDelivered, ruleHash, ruleIdParts, ruleIndex, ruleLineHash, ruleLines, ticketlessNumber, DELIVERED_MAX_LINE,
 } from './product/rules.js';
 export type { DeliveredRule, RuleIdParts, RuleKind, RuleLine } from './product/rules.js';
 export { GLOSSARY_FILE, GLOSSARY_LINE, LEGACY_GLOSSARY_SAMPLES, glossaryDuplicate, glossaryEntries, glossaryEntry, glossaryNonEntryLines } from './product/glossary.js';

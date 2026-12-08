@@ -12,7 +12,7 @@ import { LIST_MARKER, headingKey, stripHtmlComments } from '../load/sections.js'
 import type { RepoSnapshot, RoundFinding, RoundRecord, Ticket } from '../model/snapshot.js';
 import { CONVENTIONS_FILE } from '../product/lines.js';
 import { rejectedLines } from '../product/rejected.js';
-import { BUSINESS_RULES_FILE } from '../product/rules.js';
+import { BUSINESS_RULES_FILE, ruleLines } from '../product/rules.js';
 import { evidenceCount } from './evidence.js';
 import type { RoundKind } from './next.js';
 import { GROUNDS_V2_FROM, NO_NICE_FROM, PLAN_GROUNDS_FROM, PRODUCT_RULES_FROM, claimPinBefore, pinBefore } from './pin.js';
@@ -64,9 +64,15 @@ interface ProductGrounds {
   rejected: readonly string[];
 }
 
-/** The product grounds of one record: every rule id any of its rounds delivered, and the Rejected lines of the two product files as the snapshot holds them. */
-function productGrounds(snapshot: RepoSnapshot, rec: RoundRecord): ProductGrounds {
+/**
+ * The product grounds of one record: every rule id any of its rounds delivered, and the Rejected lines of the two product files as the snapshot holds them. A rule the ticket's own branch retired
+ * (a tombstone `retired by <this ticket>`) counts as delivered too: the package showed it live, and a round that ran after the retire no longer lists it on its `Delivered:` line.
+ */
+function productGrounds(snapshot: RepoSnapshot, rec: RoundRecord, id: string): ProductGrounds {
   const delivered = new Set(rec.cycles.flatMap((c) => c.rounds.flatMap((r) => (r.delivered ?? []).map((d) => d.id))));
+  if (Object.hasOwn(snapshot.files, BUSINESS_RULES_FILE)) {
+    for (const l of ruleLines(snapshot.files[BUSINESS_RULES_FILE])) if (l.kind === 'tombstone' && l.retiredBy === id && l.id !== undefined) delivered.add(l.id);
+  }
   const rejected = [CONVENTIONS_FILE, BUSINESS_RULES_FILE].flatMap((file) => (Object.hasOwn(snapshot.files, file) ? rejectedLines(snapshot.files[file]) : []));
   return { delivered, rejected };
 }
@@ -168,7 +174,7 @@ function verdictsOf(snapshot: RepoSnapshot, id: string, kind: RoundKind): Verdic
   const rec = kind === 'review' ? work?.rounds : kind === 'plan' ? work?.planRounds : work?.approachRounds;
   if (ticket === undefined || rec === undefined || !groundsOn(snapshot, id, kind)) return [];
   const out: Verdict[] = [];
-  const product = productGrounds(snapshot, rec);
+  const product = productGrounds(snapshot, rec, id);
   // D-12: a risk finding blocks in every round and is never deferred; a Must or Should that rests on nothing may be deferred with its failing case.
   const judge = (f: RoundFinding, cycle: number, round: number, asked: boolean): void => {
     if (f.risk !== undefined && f.state === 'deferred') {
@@ -215,7 +221,7 @@ export function groundsProblems(snapshot: RepoSnapshot, id: string, kind: RoundK
   const rec = kind === 'review' ? work?.rounds : kind === 'plan' ? work?.planRounds : work?.approachRounds;
   if (ticket === undefined || rec === undefined) return [];
   const v2 = groundsOn(snapshot, id, kind);
-  const product = productGrounds(snapshot, rec);
+  const product = productGrounds(snapshot, rec, id);
   const withProduct = !claimPinBefore(snapshot, id, PRODUCT_RULES_FROM);
   const out: { line?: number; reason: string }[] = [];
   if (kind !== 'review') {

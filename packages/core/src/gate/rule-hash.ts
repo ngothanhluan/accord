@@ -7,7 +7,9 @@ import { sliceTags } from './done.js';
 import { laneTicket, workOf } from './work.js';
 import type { RecordedRound, RepoSnapshot, RoundRecord } from '../model/snapshot.js';
 import { printable } from '../product/lines.js';
+import { checkProposed } from '../product/proposed.js';
 import { BUSINESS_RULES_FILE, RULE_ID, ruleLineHash, ruleLines } from '../product/rules.js';
+import { parseProductActions } from '../product/write.js';
 import { claimPinBefore, PRODUCT_RULES_FROM } from '../round/pin.js';
 import { isDone } from '../status/stage.js';
 
@@ -33,16 +35,49 @@ function recordedHashes(snapshot: RepoSnapshot, id: string): Map<string, string>
 /** Every id a rule file text holds, as a live rule line or as a tombstone. */
 const idsOf = (text: string | undefined): string[] => (text === undefined ? [] : ruleLines(text).flatMap((l) => (l.id === undefined ? [] : [l.id])));
 
-/** The live rule lines of a text by id, as the hash of each, and the ids of its tombstones. */
-function readText(text: string): { live: Map<string, string>; retired: Set<string> } {
+/** The live rule lines of a text by id, as the hash of each, and the ids of its tombstones with what retired each. */
+function readText(text: string): { live: Map<string, string>; retired: Map<string, string | undefined> } {
   const live = new Map<string, string>();
-  const retired = new Set<string>();
+  const retired = new Map<string, string | undefined>();
   for (const l of ruleLines(text)) {
     if (l.id === undefined) continue;
     if (l.section === 'live' && l.kind === 'rule') live.set(l.id, ruleLineHash(l));
-    else if (l.kind === 'tombstone') retired.add(l.id);
+    else if (l.kind === 'tombstone') retired.set(l.id, l.retiredBy);
   }
   return { live, retired };
+}
+
+/** What the ticket's own writer actions make of a rule: the hash of the line a `change` writes, or null for a `retire`. */
+type Own = string | null;
+
+/**
+ * The rules the ticket itself changed or retired through the product writer: the yes-answered `Proposed: rules change <id>:` and `retire <id>:` lines of its ledger, read the way the writer reads them. The
+ * line a change makes, or the tombstone `retired by <this ticket>` a retire makes, is what the owner accepted, so it is no change under the review; any other text of that rule still is. The last answer
+ * for an id wins, as it does when the writer applies them in order.
+ */
+function ownChanges(snapshot: RepoSnapshot, id: string): Map<string, Own> {
+  const out = new Map<string, Own>();
+  const answers = workOf(snapshot, id)?.ledger?.product;
+  // a line answered both ways is a no, as every other reading of the ledger takes it; a no may carry a reason after ` — `
+  const refused = (line: string): boolean =>
+    (answers?.no ?? []).some((n) => {
+      const raw = n.reason === '' ? n.line : `${n.line} — ${n.reason}`;
+      return raw === line || raw.startsWith(`${line} — `);
+    });
+  for (const yes of answers?.yes ?? []) {
+    if (refused(yes.trim())) continue;
+    const read = checkProposed(yes.trim());
+    if (!read.ok || read.proposal.kind !== 'rules') continue;
+    const parsed = parseProductActions('rules', read.proposal.action);
+    if (!parsed.ok || parsed.actions.length !== 1) continue;
+    const action = parsed.actions[0];
+    if (action.type === 'retire') out.set(action.key, null);
+    else if (action.type === 'change') {
+      const written = ruleLines(`- ${action.key} ${action.body}`)[0];
+      if (written?.kind === 'rule' && written.id === action.key) out.set(action.key, ruleLineHash(written));
+    }
+  }
+  return out;
 }
 
 /** An id is a token of its own: not inside a longer run of id characters, and not followed by a dot that goes on into more of one. */
@@ -99,11 +134,15 @@ interface Judgement {
   unreadable?: string;
 }
 
-/** How `now` reads the rule recorded as `hash`: unchanged (undefined), changed, retired (a tombstone) or gone. Only HEAD calls an id the file never held gone: the base may not hold a rule the branch itself added. */
-function howChanged(now: ReturnType<typeof readText>, rid: string, hash: string, atHead: boolean): How | undefined {
+/**
+ * How `now` reads the rule recorded as `hash`: unchanged (undefined), changed, retired (a tombstone) or gone. Only HEAD calls an id the file never held gone: the base may not hold a rule the branch itself
+ * added. The line the ticket's own `change` writes, and the tombstone its own `retire` writes (`mine` and `ticket`, from `ownChanges`), read as unchanged.
+ */
+function howChanged(now: ReturnType<typeof readText>, rid: string, hash: string, atHead: boolean, mine?: { own: Map<string, Own>; ticket: string }): How | undefined {
+  const own = mine?.own.get(rid);
   const current = now.live.get(rid);
-  if (current !== undefined) return current === hash ? undefined : 'changed';
-  if (now.retired.has(rid)) return 'retired';
+  if (current !== undefined) return current === hash || current === own ? undefined : 'changed';
+  if (now.retired.has(rid)) return own === null && now.retired.get(rid) === mine?.ticket ? undefined : 'retired';
   return atHead ? 'gone' : undefined;
 }
 
@@ -121,6 +160,7 @@ function judgement(snapshot: RepoSnapshot, id: string): Judgement | undefined {
   if (recorded.size === 0 && fact.claim !== undefined) recorded = new Map([...readText(fact.claim).live]);
   if (recorded.size === 0) return undefined;
   const named = new Set(citedRuleIds(snapshot, id));
+  const mine = { own: ownChanges(snapshot, id), ticket: id };
   const places = [
     ['HEAD', fact.head],
     ['the base of the pull request', fact.base],
@@ -130,7 +170,7 @@ function judgement(snapshot: RepoSnapshot, id: string): Judgement | undefined {
   for (const [rid, hash] of [...recorded].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
     for (const [where, now] of read) {
       if (now === undefined) continue;
-      const how = howChanged(now, rid, hash, where === 'HEAD');
+      const how = howChanged(now, rid, hash, where === 'HEAD', mine);
       if (how === undefined) continue;
       (named.has(rid) ? out.named : out.unnamed).push({ id: rid, where, how });
       break;
@@ -189,9 +229,10 @@ export function afterMergeMismatches(snapshot: RepoSnapshot, rulesText: string |
     if (status === 'archived' || status === 'dropped') continue;
     const recorded = recordedHashes(snapshot, id);
     if (recorded.size === 0 || !isDone(snapshot, id)) continue;
+    const own = ownChanges(snapshot, id);
     for (const rid of citedRuleIds(snapshot, id)) {
       const hash = recorded.get(rid);
-      if (hash !== undefined && howChanged(now, rid, hash, true) !== undefined) out.push({ id, rule: rid });
+      if (hash !== undefined && howChanged(now, rid, hash, true, { own, ticket: id }) !== undefined) out.push({ id, rule: rid });
     }
   }
   return out;

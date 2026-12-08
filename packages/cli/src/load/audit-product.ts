@@ -1,8 +1,30 @@
 // Group 7 of `accord audit`: the facts and gaps about the product files. It judges the files as the working tree holds them (a file with no live line, bold phrases of open tickets the glossary lacks)
 // and, from the snapshot of the default branch, a rule changed after merge: a ticket done there that names a business rule whose line is no longer the one its review recorded. The default branch's
 // files ride in the one batch that already reads its tickets, so no git process starts per ticket, and nothing here fails a gate: every result is a gap a person reads.
-import { afterMergeMismatches, BUSINESS_RULES_FILE, emptyProduct, GLOSSARY_FILE, missingTerms } from '@accord-dev/accord-core';
-import type { AuditFact, AuditGap, RepoSnapshot } from '@accord-dev/accord-core';
+import { spawnSync } from 'node:child_process';
+import { lstatSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  afterMergeMismatches,
+  BUSINESS_RULES_FILE,
+  CANDIDATE_STALE_DAYS,
+  CANDIDATES_FILE,
+  candidateLines,
+  candidateStatus,
+  capOf,
+  CONVENTIONS_FILE,
+  decisionsOf,
+  emptyProduct,
+  GLOSSARY_FILE,
+  glossaryCode,
+  missingCode,
+  missingTerms,
+  productBytes,
+  rejectedLines,
+  ruleIndex,
+  testTargets,
+} from '@accord-dev/accord-core';
+import type { AuditFact, AuditGap, CandidateReady, RepoSnapshot } from '@accord-dev/accord-core';
 import type { CommandContext } from '../run.js';
 import { withDefaultRef } from './fs.js';
 import { shown } from './script-trust.js';
@@ -65,6 +87,170 @@ function terms(ctx: CommandContext, facts: AuditFact[], gaps: AuditGap[]): void 
   }
 }
 
+/** The characters of `-e` arguments one `git grep` gets; far below the command line limit of Windows, so a long glossary is searched in a few processes and never fails on length. */
+const GREP_ARGS_CHARS = 16_000;
+/** One search may run this long and print this much; past either the identifiers are reported as not checked. */
+const GREP_TIMEOUT_MS = 30_000;
+const GREP_MAX_BUFFER = 64 * 1024 * 1024;
+
+/**
+ * The identifiers of `identifiers` that some tracked file outside `accord/` holds as a whole word, found with one `git grep` for all of them (more only when their arguments pass the length bound). Each is
+ * the value of its own `-e`, so one that starts with a dash is a pattern and never an option; the pattern is fixed text, case-sensitive; no shell is involved. A failure is the message, not a thrown error.
+ */
+export function gitGrepFound(root: string, identifiers: readonly string[]): { found: Set<string> } | { error: string } {
+  const found = new Set<string>();
+  const chunks: string[][] = [];
+  let current: string[] = [];
+  let chars = 0;
+  for (const id of identifiers) {
+    if (chars + id.length > GREP_ARGS_CHARS && current.length > 0) {
+      chunks.push(current);
+      current = [];
+      chars = 0;
+    }
+    current.push(id);
+    chars += id.length + 4;
+  }
+  if (current.length > 0) chunks.push(current);
+  for (const chunk of chunks) {
+    const r = spawnSync('git', ['grep', '-I', '-o', '-h', '-F', '-w', '--no-color', ...chunk.flatMap((id) => ['-e', id]), '--', '.', ':(exclude)accord'], {
+      cwd: root,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      maxBuffer: GREP_MAX_BUFFER,
+      timeout: GREP_TIMEOUT_MS,
+    });
+    if (r.error !== undefined) return { error: r.error.message.split(/\r?\n/)[0].slice(0, 120) };
+    // git grep exits 1 when nothing matched
+    if (r.status !== 0 && r.status !== 1) return { error: (r.stderr.split(/\r?\n/).find((l) => l.trim() !== '') ?? `git grep exited ${r.status}`).slice(0, 120) };
+    for (const line of r.stdout.split(/\r?\n/)) if (line !== '') found.add(line);
+  }
+  return { found };
+}
+
+/** Glossary `Code:` identifiers that no tracked file of this repository holds, from one batched search; the repositories a ticket spans besides this one are not searched. */
+function identifiers(ctx: CommandContext, facts: AuditFact[], gaps: AuditGap[]): void {
+  const { checked, skipped } = glossaryCode(textOf(ctx, GLOSSARY_FILE));
+  const note = skipped.length === 0 ? '' : `; ${skipped.length} skipped (a space or a control character)`;
+  if (checked.length === 0) {
+    facts.push({ name: 'glossary-code', value: `no live entry names a Code identifier to search${note}` });
+    return;
+  }
+  const unique = [...new Set(checked.map((c) => c.identifier))];
+  const result = gitGrepFound(ctx.root, unique);
+  if ('error' in result) {
+    facts.push({ name: 'glossary-code', value: shown(`not checked (${result.error})${note}`) });
+    return;
+  }
+  const missing = missingCode(checked, result.found);
+  facts.push({
+    name: 'glossary-code',
+    value: `${unique.length} ${unique.length === 1 ? 'identifier' : 'identifiers'} searched in one pass over the tracked files of this repository outside accord/; ${missing.length} not found${note}` + (missing.length > PRODUCT_LISTED ? `, ${missing.length - PRODUCT_LISTED} more not listed` : ''),
+  });
+  for (const m of missing.slice(0, PRODUCT_LISTED)) {
+    gaps.push({
+      id: 'glossary-code-missing',
+      text: shown(`the entry ${m.term} names Code: ${m.identifier}, which no tracked file of this repository outside accord/ holds`),
+      fix: shown(`correct or remove the identifier with accord glossary write <file>; a repository the ticket spans besides this one is not searched; nothing is blocked`),
+    });
+  }
+}
+
+/** The default branch's combined product text over the cap: one gap naming both numbers. */
+function overCap(ctx: CommandContext, read: RepoSnapshot, gaps: AuditGap[]): void {
+  const def = read.defaultRef?.snapshot;
+  if (def === undefined) return;
+  const bytes = productBytes(def.files);
+  const cap = capOf(def.config ?? ctx.snapshot.config);
+  if (bytes <= cap) return;
+  gaps.push({
+    id: 'product-over-cap',
+    text: shown(`the product text on ${read.defaultRef?.ref ?? 'the default branch'} is ${bytes} bytes, over the cap of ${cap}`),
+    fix: 'move rationale into accord/product/rules/<domain>.md, retire rules no longer in force, or raise product.max_bytes in accord/config.yml; nothing is blocked',
+  });
+}
+
+/** The rules enforced by a test file that the full report holds no case of; with no report the fact says so and nothing is listed. */
+function ruleTests(ctx: CommandContext, facts: AuditFact[], gaps: AuditGap[]): void {
+  const rules = textOf(ctx, BUSINESS_RULES_FILE);
+  const index = rules === undefined ? [] : ruleIndex(rules);
+  const named = index.filter((l) => l.enforced?.kind === 'test').length;
+  if (named === 0) {
+    facts.push({ name: 'rule-tests', value: 'no rule names a test file' });
+    return;
+  }
+  const noun = `${named} ${named === 1 ? 'rule names' : 'rules name'} a test file`;
+  const tests = ctx.snapshot.tests;
+  if (tests === undefined || Object.keys(tests).length === 0) {
+    facts.push({ name: 'rule-tests', value: `${noun}; not checked (no test report is read: set tests.report to the full run's report)` });
+    return;
+  }
+  const missing = testTargets(index, tests);
+  facts.push({ name: 'rule-tests', value: `${noun}; ${missing.length} with no testcase in the report` + (missing.length > PRODUCT_LISTED ? `, ${missing.length - PRODUCT_LISTED} more not listed` : '') });
+  for (const m of missing.slice(0, PRODUCT_LISTED)) {
+    gaps.push({
+      id: 'rule-test-missing',
+      text: shown(`rule ${m.rule} names the test file ${m.file}, which has no testcase in the test report`),
+      fix: 'run the full suite and read the report, or correct the test: target of the rule with accord rules write <file>; nothing is blocked',
+    });
+  }
+}
+
+/** The text of a regular file of the working tree, or undefined (absent, a link, unreadable). */
+function readText(root: string, path: string): string | undefined {
+  try {
+    const abs = join(root, ...path.split('/'));
+    return lstatSync(abs).isFile() ? readFileSync(abs, 'utf8') : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const READY_BECAUSE: Readonly<Record<CandidateReady, string>> = {
+  test: 'its test file exists',
+  rejected: 'a Rejected line holds three words of it',
+  source: 'its source ticket holds the decision it names',
+};
+
+/** Candidate lines that meet a promotion condition, and those older than the stale age; the first list is not repeated in the second. */
+function candidates(ctx: CommandContext, facts: AuditFact[], gaps: AuditGap[]): void {
+  const text = readText(ctx.root, CANDIDATES_FILE);
+  if (text === undefined) {
+    facts.push({ name: 'candidates', value: 'no file' });
+    return;
+  }
+  const { lines, problems } = candidateLines(text);
+  const conventions = textOf(ctx, CONVENTIONS_FILE);
+  const rules = textOf(ctx, BUSINESS_RULES_FILE);
+  const rejected = [
+    ...(conventions === undefined ? [] : rejectedLines(conventions)),
+    ...(rules === undefined ? [] : rejectedLines({ kind: 'text', copy: 'working', text: rules, file: BUSINESS_RULES_FILE })),
+  ];
+  const today = new Date().toISOString().slice(0, 10);
+  const states = candidateStatus(lines, { tree: new Set(ctx.snapshot.tree), rejected, decisions: decisionsOf(ctx.snapshot.tickets) }, today);
+  const ready = states.filter((s) => s.ready !== undefined);
+  const stale = states.filter((s) => s.ready === undefined && s.stale);
+  const more = (n: number): string => (n > PRODUCT_LISTED ? ` (${PRODUCT_LISTED} listed)` : '');
+  facts.push({
+    name: 'candidates',
+    value: `${lines.length} ${lines.length === 1 ? 'line' : 'lines'}; ${ready.length} ready to promote${more(ready.length)}; ${stale.length} older than ${CANDIDATE_STALE_DAYS} days${more(stale.length)}` + (problems.length === 0 ? '' : `; ${problems.length} not read as a candidate`),
+  });
+  for (const s of ready.slice(0, PRODUCT_LISTED)) {
+    gaps.push({
+      id: 'candidate-ready',
+      text: shown(`${CANDIDATES_FILE} line ${s.line} meets a promotion condition: ${READY_BECAUSE[s.ready as CandidateReady]}`),
+      fix: 'ask the owner in /accord-audit; on a yes accord rules write promotes it into business-rules.md on its own pull request; nothing is blocked',
+    });
+  }
+  for (const s of stale.slice(0, PRODUCT_LISTED)) {
+    gaps.push({
+      id: 'candidate-stale',
+      text: shown(`${CANDIDATES_FILE} line ${s.line} was seen ${s.days} days ago, more than ${CANDIDATE_STALE_DAYS} days`),
+      fix: 'ask the owner in /accord-audit whether it still holds; the line stays until the owner decides; nothing is blocked',
+    });
+  }
+}
+
 /** The default branch's snapshot, or undefined with the fact that says why not. */
 function defaultBranch(ctx: CommandContext, facts: AuditFact[]): RepoSnapshot | undefined {
   try {
@@ -106,5 +292,9 @@ export function auditProduct(ctx: CommandContext): { facts: AuditFact[]; gaps: A
   if (read !== undefined) afterMerge(read, facts, gaps);
   emptyFiles(ctx, facts, gaps);
   terms(ctx, facts, gaps);
+  identifiers(ctx, facts, gaps);
+  if (read !== undefined) overCap(ctx, read, gaps);
+  ruleTests(ctx, facts, gaps);
+  candidates(ctx, facts, gaps);
   return { facts, gaps };
 }

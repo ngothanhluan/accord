@@ -305,6 +305,14 @@ export const SMELL_LENS_FROM = '0.29.0';
  */
 export const FINDING_KIND_FROM = '0.30.0';
 
+/**
+ * The release from which the glossary and the whole rule index of a repository reach the agents that build, plan and judge: the executor's task brief and fix brief, the related output and the review packages, and from which the gate rules
+ * that read the business rules and the glossary apply (the rule-ground check of a record, the rule citations of a plan and the product proposal at verify). A ticket claimed under a pin below it keeps today's text byte for byte: no glossary
+ * block, no rules block and none of those gate rules. Read only through claimPinBefore. It is the next minor after 0.31.0, the newest released heading of CHANGELOG.md at planning; the release that ships these rules sets it to its own
+ * version if another release came first, and migration-pin.test.ts follows.
+ */
+export const PRODUCT_RULES_FROM = '0.32.0';
+
 /** True only when `pin` is a plain x.y.z below `from` and, when `basePin` is a plain x.y.z, not below `basePin`: the rules before `from` hold. */
 export function pinBefore(from: string, pin: string | undefined, basePin?: string): boolean {
   if (pin === undefined || !PLAIN.test(pin) || compare(pin, from) >= 0) return false;

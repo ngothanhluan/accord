@@ -486,7 +486,7 @@ it('risk:regression-of-a-real-bug a false-positive open finding can be withdrawn
   expect(planner).toContain('A finding you cannot fix without breaking a Veto, a Decision, a Correction or a criterion is reported as `unverified: <reason>` naming it, not applied.');
 });
 
-it('ac-1 the executor is told how verify ids match what it must not touch and to read the conventions', () => {
+it('ac-1 the executor is told how verify ids match what it must not touch and to follow the product text its brief carries', () => {
   const flat = (s: string): string => s.replace(/\s+/g, ' ');
   const agent = (path: string): string => flat(agentTargets(config()).find((f) => f.path === path)?.text ?? '');
   const executor = agent('.claude/agents/accord-executor.md');
@@ -505,9 +505,9 @@ it('ac-1 the executor is told how verify ids match what it must not touch and to
     'never run `accord task-done`, and you never create, change, delete or rename',
     "the repository's top-level `accord/` folder",
     'An `accord/` folder inside a test fixture or an example is not it',
-    'Read `accord/product/` before you start',
-    'follow `accord/product/conventions.md` in every commit',
+    'Your brief carries the conventions, the glossary and the business rules accord delivers: follow them in every commit',
   ]) expect(executor, `executor lacks: ${s}`).toContain(s);
+  expect(executor).not.toContain('accord/product/');
   expect(planner).toContain('Read `accord/product/` before you plan');
   expect(planner).toContain("You never put a file under the repository's top-level `accord/` folder on a task's `files:` line");
   expect(planner).toContain('the main session writes those files');
@@ -538,8 +538,8 @@ it('ac-4 the executor runs only the test command its brief prints and never test
   }
 });
 
-// Phase 8.5 D-02, D-04, P11 (08.5-05): every brief is the file accord built; the executor no longer says a review, debug or failure brief prints no test command, and it still reads accord/product/ itself.
-it('risk:regression the executor says its brief is the file accord built and keeps its two reads of accord/product (8.5-ac-8 D-04)', () => {
+// Phase 8.5 D-02, D-04, P11 (08.5-05): every brief is the file accord built; the executor no longer says a review, debug or failure brief prints no test command, and (14-05) it reads no accord/product/ itself: its brief carries the product text.
+it('risk:regression the executor says its brief is the file accord built and reads no accord/product itself (8.5-ac-8 D-04, 14-05 D-02)', () => {
   const flat = (s: string): string => s.replace(/\s+/g, ' ');
   const rendered = agentTargets(config({ runtimes: ['claude', 'codex', 'cursor', 'copilot'] })).filter((f) => f.path.endsWith('/accord-executor.md'));
   expect(rendered.length).toBeGreaterThan(0);
@@ -550,9 +550,9 @@ it('risk:regression the executor says its brief is the file accord built and kee
     for (const phrase of [
       'the file accord built for you (`accord brief`)',
       'the lines accord writes',
-      'Read `accord/product/` before you start',
-      'follow `accord/product/conventions.md` in every commit and every file you write',
+      'Your brief carries the conventions, the glossary and the business rules accord delivers: follow them in every commit and every file you write',
     ]) expect(body, name + ' lacks: ' + phrase).toContain(phrase);
+    expect(body, name + ' still reads accord/product/ itself').not.toContain('accord/product/');
   }
 });
 

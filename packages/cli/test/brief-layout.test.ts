@@ -4,8 +4,9 @@
 import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, expect, it, vi } from 'vitest';
-import { FINDINGS_DUTY, REPORT_CONTRACT, WRITER_DUTY, rulesetText } from '@accord-dev/accord-core';
+import { FINDINGS_DUTY, GLOSSARY_DUTY, REPORT_CONTRACT, RULES_WRITER_DUTY, WRITER_DUTY, rulesetText } from '@accord-dev/accord-core';
 import { LANE_BODY, PLAN, REPORT, laneTicket, pinned } from '../../../test/helpers/lane.js';
 import pkg from '../package.json' with { type: 'json' };
 import { claimedUnder, cleanup, commitAll, gitRun, makeLaneRepo, run, writeFiles } from './helpers/repo.js';
@@ -51,7 +52,7 @@ const ticketText = (repo: string, id = 'T-1'): string => readFileSync(join(repo,
 const conventionsBlock = ['## Conventions', WRITER_DUTY, L1, L2].join('\n');
 
 /** The brief the task path must print at or after the cut-off. */
-function newBrief(repo: string, dir: string, section: string, test: string[]): string {
+function newBrief(repo: string, dir: string, section: string, test: string[], product: string[] = []): string {
   const cli = [
     'Work dir: ' + dir,
     WORK_DIR_RULE,
@@ -60,7 +61,7 @@ function newBrief(repo: string, dir: string, section: string, test: string[]): s
     ...test,
     ...COMMIT_RULE,
   ];
-  return [ruleset(), ticketText(repo), section, conventionsBlock].join('\n\n') + '\n\n' + cli.join('\n') + '\n';
+  return [ruleset(), ticketText(repo), section, conventionsBlock, ...product].join('\n\n') + '\n\n' + cli.join('\n') + '\n';
 }
 
 it('risk:regression a ticket claimed at the cut-off gets the ruleset first and the lines accord writes last (8.5-ac-10 D-21)', async () => {
@@ -159,4 +160,69 @@ it('risk:regression the fix brief has one layout for any claim pin (8.5-ac-4 R-1
     expect(r.out.trimEnd().split('\n').pop(), claim).toBe(COMMIT_RULE[3]);
   }
   expect(texts[0]).toBe(texts[1]);
+}, 120_000);
+
+// the glossary and the business rules the executor of a ticket claimed at or after PRODUCT_RULES_FROM is given (14-05 D-19, D-22)
+const G1 = '- **Basket** — the items a buyer holds before checkout — Code: Basket, Cart — Not: bag';
+const G2 = '- **Coupon** — a code that lowers the price of a basket';
+const RULE_1 = '- T-0.r1 money: amounts are rounded to two decimal places';
+const RULE_2 = '- 20261208-AB.r1 export: a csv export has a header row — enforced by: test:export#writes-csv';
+const GLOSSARY_TEXT = ['# Glossary', '', '- **Sample term** — what the term means to the business, in one sentence', G1, G2, '', '## Retired', '', '- **Old term** — no longer used', ''].join('\n');
+const RULES_TEXT = [
+  '# Business rules',
+  '',
+  RULE_1,
+  '- Sample rule: a request older than 30 days is treated as expired',
+  RULE_2,
+  '- Rejected: T-0.r1 round half up — loses a cent on every tie',
+  '',
+  '## Retired',
+  '',
+  '- T-0.r2 retired by T-9.r1: replaced by the rounding rule',
+  '',
+].join('\n');
+const PRODUCT_FILES = { 'accord/product/glossary.md': GLOSSARY_TEXT, 'accord/product/business-rules.md': RULES_TEXT };
+const glossaryBlock = ['## Glossary', GLOSSARY_DUTY, G1, G2].join('\n');
+const rulesBlock = ['## Business rules', RULES_WRITER_DUTY, RULE_1, RULE_2].join('\n');
+const GOLDEN = fileURLToPath(new URL('./__golden__/brief-shared-0.31.txt', import.meta.url));
+
+/** The brief with the root of the sandbox and the ruleset (its own tests pin it) put as fixed words, so a golden holds the layout and nothing that changes with a release or a machine. */
+function normalised(out: string, repo: string): string {
+  const forms = new Set([repo, realpathSync.native(repo)].flatMap((p) => [p, p.replace(/\\/g, '/')]));
+  let text = out.startsWith(ruleset()) ? '<ruleset>' + out.slice(ruleset().length) : out;
+  for (const form of [...forms].sort((a, b) => b.length - a.length)) text = text.split(form).join('<root>');
+  return text;
+}
+
+it('risk:regression a ticket claimed at 0.32.0 gets the glossary and the rule index after the conventions and before the lines accord writes (14-05 D-19 D-01)', async () => {
+  const repo = sandbox('0.32.0', CONFIG_013, PRODUCT_FILES);
+  const r = await run(['brief', 'T-1', '1'], repo);
+  expect(r.code, r.err).toBe(0);
+  const dir = dirOf(r.out);
+  expect(r.out).toBe(newBrief(repo, dir, TASK_1, ['Test command: npx vitest run src/export.ts', ONLY], [glossaryBlock, rulesBlock]));
+  expect(r.out.indexOf('## Glossary')).toBeGreaterThan(r.out.indexOf('## Conventions'));
+  expect(r.out.indexOf('## Business rules')).toBeGreaterThan(r.out.indexOf('## Glossary'));
+  expect(r.out.indexOf('Work dir:')).toBeGreaterThan(r.out.indexOf('## Business rules'));
+  // no Rejected line, tombstone, retired entry, legacy sample or file of the rules folder reaches the brief
+  for (const never of ['Rejected: T-0.r1', 'retired by', 'Old term', 'Sample term', 'Sample rule']) expect(r.out, never).not.toContain(never);
+}, 120_000);
+
+it('risk:regression a ticket claimed at 0.31.0 gets the shared brief of today byte for byte whatever product files the branch holds (14-05 D-22)', async () => {
+  const repo = sandbox('0.31.0', CONFIG_013, PRODUCT_FILES);
+  const r = await run(['brief', 'T-1', '1'], repo);
+  expect(r.code, r.err).toBe(0);
+  expect(normalised(r.out, repo)).toBe(readFileSync(GOLDEN, 'utf8'));
+  expect(r.out).not.toContain('## Glossary');
+  expect(r.out).not.toContain('## Business rules');
+}, 120_000);
+
+it('risk:regression the plan-off brief of a ticket claimed at 0.32.0 carries both blocks and one claimed at 0.31.0 carries none (14-05 D-19 D-22)', async () => {
+  const fresh = sandbox('0.32.0', CONFIG_013 + OFF, PRODUCT_FILES);
+  const a = await run(['brief', 'T-1', '1'], fresh);
+  expect(a.code, a.err).toBe(0);
+  expect(a.out).toBe(newBrief(fresh, dirOf(a.out), PLAN_OFF_LINE, ['Test command: npx vitest run', ONLY, NO_FILES], [glossaryBlock, rulesBlock]));
+  const old = sandbox('0.31.0', CONFIG_013 + OFF, PRODUCT_FILES);
+  const b = await run(['brief', 'T-1', '1'], old);
+  expect(b.code, b.err).toBe(0);
+  expect(b.out).toBe(newBrief(old, dirOf(b.out), PLAN_OFF_LINE, ['Test command: npx vitest run', ONLY, NO_FILES]));
 }, 120_000);

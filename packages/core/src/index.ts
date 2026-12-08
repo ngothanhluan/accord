@@ -59,7 +59,7 @@ export { loadSnapshot } from './load/snapshot.js';
 export { debugHeadings, debugOpen, UNFINISHED_MARKER, unfinishedEpisode, unfinishedLine } from './load/unfinished.js';
 export { isResearchPath, isResearchRecord, recordHeaderFaults, RESEARCH_DIR } from './load/research.js';
 export { parseRounds, cycleOpen, ROUND_RECORD_LINE, ROUND_RECORD_LINE_2 } from './round/record.js';
-export { ACCEPTED_RISK_FROM, AMBIGUOUS_FROM, APPROACH_CAP_FROM, claimPinBefore, claimPinError, COMMIT_MESSAGE_FROM, CRITIC_ONCE_FROM, DEFERRED_MARK_FROM, DESIGN_FIRST_FROM, DISCUSS_FROM, DISCUSS_RULINGS_FROM, DOES_NOT_HOLD_FROM, FINDING_KIND_FROM, FIX_RECORD_FROM, GROUNDS_V2_FROM, JUDGE_FROM, LAST_PASS_FROM, LENSES_FROM, LENS_MARK_FROM, NO_NICE_FROM, PLAN_CAP_FROM, PLAN_FORMAT_FROM, PLAN_GROUNDS_FROM, PLAN_LARGE_FROM, PLAN_MODEL_FROM, PLAN_SIZE_FROM, PLAN_WAVES_FROM, PRODUCT_TEXT_FROM, RECORD_V2_FROM, RED_FIRST_FROM, REPOS_FROM, REVIEW_BUDGET_FROM, RULESET_FROM, SECURITY_OFF_FROM, SECURITY_TRIGGER_FROM, SLICES_FROM, SLOP_FROM, SMELL_LENS_FROM, TASK_REPORT_FROM, TITLE_RULE_FROM, UI_EVIDENCE_FROM, pinAllowsV1, pinBefore, pinOf, rulesetFrom, rulesetOfTicket } from './round/pin.js';
+export { ACCEPTED_RISK_FROM, AMBIGUOUS_FROM, APPROACH_CAP_FROM, claimPinBefore, claimPinError, COMMIT_MESSAGE_FROM, CRITIC_ONCE_FROM, DEFERRED_MARK_FROM, DESIGN_FIRST_FROM, DISCUSS_FROM, DISCUSS_RULINGS_FROM, DOES_NOT_HOLD_FROM, FINDING_KIND_FROM, FIX_RECORD_FROM, GROUNDS_V2_FROM, JUDGE_FROM, LAST_PASS_FROM, LENSES_FROM, LENS_MARK_FROM, NO_NICE_FROM, PLAN_CAP_FROM, PLAN_FORMAT_FROM, PLAN_GROUNDS_FROM, PLAN_LARGE_FROM, PLAN_MODEL_FROM, PLAN_SIZE_FROM, PLAN_WAVES_FROM, PRODUCT_RULES_FROM, PRODUCT_TEXT_FROM, RECORD_V2_FROM, RED_FIRST_FROM, REPOS_FROM, REVIEW_BUDGET_FROM, RULESET_FROM, SECURITY_OFF_FROM, SECURITY_TRIGGER_FROM, SLICES_FROM, SLOP_FROM, SMELL_LENS_FROM, TASK_REPORT_FROM, TITLE_RULE_FROM, UI_EVIDENCE_FROM, pinAllowsV1, pinBefore, pinOf, rulesetFrom, rulesetOfTicket } from './round/pin.js';
 export { parseDiscuss, REPO_NAME, SLOP_OK, splitRepoPath, taskRepos } from './load/work.js';
 export { FIX_REPORT_CONTRACT, REPORT_CONTRACT, reportReasons } from './gate/task-report.js';
 export { groundsDeferred, groundsFrom, groundsOn, groundsProblems, groundsV2 } from './round/grounds.js';
@@ -196,8 +196,9 @@ export type { CeilingDraft } from './product/cap.js';
 export { applyProductActions, nextRuleNumber, parseProductActions } from './product/write.js';
 export type { AppliedActions, ApplyOptions, ParsedActions, ProductAction, ProductKind, ProductOrigin, WrittenLine } from './product/write.js';
 export {
-  AGENT_CHANNELS, BLOCK_ORDER, CHANGED_DUTY, CHANGED_HEADING, CHANGED_WITHHELD_LINE, CONVENTIONS_HEADING, EPIC_DUTY, FINDINGS_DUTY, FINDINGS_HEADING, JUDGE_DUTY, NO_DEFAULT_REF_LINE, REJECTED_DUTY,
-  REJECTED_HEADING, RELATED_DUTY, ROLE_BLOCKS, TEST_ONLY_LINE, WRITER_DUTY, WRITER_ROLES, briefText, changedBlock, conventionsBlock, findingsBlock, otherRepositoryLine, productBlocks, subagentContext,
+  AGENT_CHANNELS, BLOCK_ORDER, CHANGED_DUTY, CHANGED_HEADING, CHANGED_WITHHELD_LINE, CONVENTIONS_HEADING, EPIC_DUTY, FINDINGS_DUTY, FINDINGS_HEADING, GLOSSARY_DUTY, GLOSSARY_HEADING, JUDGE_DUTY, NO_DEFAULT_REF_LINE, REJECTED_DUTY,
+  REJECTED_HEADING, RELATED_DUTY, ROLE_BLOCKS, RULES_HEADING, RULES_JUDGE_DUTY, RULES_WRITER_DUTY, TEST_ONLY_LINE, WRITER_DUTY, WRITER_ROLES, briefText, changedBlock, conventionsBlock, findingsBlock, glossaryBlock,
+  otherRepositoryLine, productBlocks, rulesBlock, subagentContext,
   unknownRepositoryLine,
 } from './product/assemble.js';
 export { NOT_A_PULL_LINK, ORIGIN_UNREADABLE, PROGRESS_REF_PROVEN, fetchLine, parseRepoUrl, progressPushTarget, pullRequestOf, repositoryOf, sameRepository } from './product/repo.js';

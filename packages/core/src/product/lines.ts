@@ -15,7 +15,7 @@ export const TICKET_MAX_LINE = FINDING_MAX_LINE;
 /** D-01 and R-3: the line starts the CLI itself writes in a brief, in the order D-01 then R-3 list them; matched case-insensitively after whitespace, blockquote and list markers. */
 export const RESERVED_PREFIXES = ['Work dir:', 'Report file:', 'Test command:', '---', 'Commit rule:', 'Example that passes:', 'Test only:'] as const;
 /** The fixed block headings accord writes, matched whole; a line reading one forges a block. */
-export const RESERVED_HEADINGS = ['# accord rules', '## Conventions', '## Product files changed', '## Rejected', '## Findings'] as const;
+export const RESERVED_HEADINGS = ['# accord rules', '## Conventions', '## Product files changed', '## Rejected', '## Findings', '## Glossary', '## Business rules'] as const;
 /** Heading starts with a variable tail: the related-ticket block and the epic block. The task heading `## Task <n>:` is matched by its own shape. */
 const HEADING_PREFIXES = ['# Related tickets of ', '## Epic '] as const;
 const TASK_HEADING = /^## task \d+:/;

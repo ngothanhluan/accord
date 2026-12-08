@@ -1,7 +1,7 @@
 // A business rule a ticket was built to may change on the default branch while the ticket is in flight. A review round records the hash of every rule its package delivered (a `Delivered:` line); this module
 // compares those hashes with the rule text the host read at HEAD, at the revision a pull request merges into and, for a ticket with no review record, at the claim commit. A rule the ticket names (its file, its
 // plan or a finding resting on it) that no longer reads as it did is an error, and a changed rule it does not name is a notice. After the ticket is done on the default branch the same comparison is a line of
-// `accord status` and a warning of `accord audit`, never a gate error. Pure: the host supplies every text; nothing is opened or resolved here.
+// `accord status` and a warning of the repository report, never a gate error. Pure: the host supplies every text; nothing is opened or resolved here.
 import type { GateDraft, GateRule } from './rules.js';
 import { sliceTags } from './done.js';
 import { laneTicket, workOf } from './work.js';

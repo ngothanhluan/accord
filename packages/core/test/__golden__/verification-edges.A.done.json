@@ -25,6 +25,12 @@
     {
       "file": "accord/tickets/A.md",
       "level": "error",
+      "reason": "the host loaded no product files for this commit, so a product line written after the review cannot be checked (commit abcdef0)",
+      "rule": "gate.product-after-review"
+    },
+    {
+      "file": "accord/tickets/A.md",
+      "level": "error",
       "line": 14,
       "reason": "scenarios lack @ac-3 @ac-4; evidence lacks nothing; verified lacks @ac-1 @ac-2 @ac-3 @ac-4",
       "rule": "gate.tags-differ"

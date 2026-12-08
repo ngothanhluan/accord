@@ -2,6 +2,12 @@
   "acHash": "fnv1a64:d195ee776986de2f",
   "findings": [
     {
+      "file": "accord/tickets/REVIEW.md",
+      "level": "error",
+      "reason": "the host loaded no product files for this commit, so a product line written after the review cannot be checked (commit 9999999)",
+      "rule": "gate.product-after-review"
+    },
+    {
       "file": "accord/tickets/REVIEW/verification.md",
       "level": "error",
       "pointer": "/commit",

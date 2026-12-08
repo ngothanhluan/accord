@@ -486,7 +486,7 @@ it('risk:regression-of-a-real-bug a false-positive open finding can be withdrawn
   expect(planner).toContain('A finding you cannot fix without breaking a Veto, a Decision, a Correction or a criterion is reported as `unverified: <reason>` naming it, not applied.');
 });
 
-it('ac-1 the executor is told how verify ids match what it must not touch and to follow the product text its brief carries', () => {
+it('ac-1 the executor is told how verify ids match what it must not touch and to read the conventions', () => {
   const flat = (s: string): string => s.replace(/\s+/g, ' ');
   const agent = (path: string): string => flat(agentTargets(config()).find((f) => f.path === path)?.text ?? '');
   const executor = agent('.claude/agents/accord-executor.md');

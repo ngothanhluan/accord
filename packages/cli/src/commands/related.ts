@@ -5,11 +5,11 @@
 // branch's own change to them (`productChange`, the one git diff the review package uses too). `--out <file>` writes it into the report folder. This command spawns nothing itself.
 // A ticket claimed at or after PRODUCT_RULES_FROM is also given the glossary and the business rules by the planner, scout, critic and judge files and by the bare text, the scout the glossary alone; the Rejected lines of business-rules.md join those of conventions.md,
 // and the judge's change block covers the glossary and the business rules as well, with the rules the ticket adds named.
-import { BUSINESS_RULES_FILE, claimPinBefore, CONVENTIONS_FILE, epicBlock, GLOSSARY_FILE, PRODUCT_RULES_FROM, productBlocks, relatedParts, relatedText } from '@accord-dev/accord-core';
+import { BUSINESS_RULES_FILE, claimPinBefore, CONVENTIONS_FILE, deliveredLines, deliveredRules, epicBlock, GLOSSARY_FILE, PRODUCT_RULES_FROM, productBlocks, relatedParts, relatedText } from '@accord-dev/accord-core';
 import { withClaimPins } from '../load/claim-facts.js';
 import { defaultRefOf, UsageError } from '../load/fs.js';
-import { cliRuleset, productChange, readProductText } from '../load/product.js';
-import { writeAgentFile } from '../load/report.js';
+import { cliRuleset, productChange, readProductText, resolveCommit } from '../load/product.js';
+import { DELIVERED_FILE, writeAgentFile, writeDeliveredFile } from '../load/report.js';
 import type { CommandContext } from '../run.js';
 import { epicSnapshot } from './anchor.js';
 import { requireTicket } from './lane-args.js';
@@ -41,6 +41,7 @@ export function related(ctx: CommandContext, id: string, options: { for?: string
   const def = role === 'planner' ? undefined : defaultRefOf(ctx.root);
   // The copy a role reads: the planner's is the working copy, every other role's the default branch's.
   const copy = (file: string) => (role === 'planner' ? readProductText(ctx.root, { from: 'working' }, file) : readProductText(ctx.root, { from: 'default', ref: def }, file));
+  const rules = withRules ? copy(BUSINESS_RULES_FILE) : undefined;
   const blocks = productBlocks(
     role,
     {
@@ -49,7 +50,7 @@ export function related(ctx: CommandContext, id: string, options: { for?: string
       related: role === 'judge' ? undefined : relatedParts(view, id),
       epic: epicBlock(epicSnapshot(ctx, id), id),
       conventions: copy(CONVENTIONS_FILE),
-      ...(withRules ? { glossary: copy(GLOSSARY_FILE), rules: copy(BUSINESS_RULES_FILE) } : {}),
+      ...(withRules ? { glossary: copy(GLOSSARY_FILE), rules } : {}),
       // D-30: the judge's `## Product files changed` is the same loader call, with the same arguments, as the review package's
       changed: role === 'judge' ? productChange(ctx.root, def, 'HEAD', withRules ? [CONVENTIONS_FILE, GLOSSARY_FILE, BUSINESS_RULES_FILE] : CONVENTIONS_FILE) : undefined,
     },
@@ -57,5 +58,12 @@ export function related(ctx: CommandContext, id: string, options: { for?: string
   );
   const text = blocks.join('\n\n') + '\n';
   ctx.stdout.write(options.out === undefined ? text : 'file: ' + writeAgentFile(ctx.root, id, options.out, text) + '\n');
+  // The critic's rule index is what a plan or approach round may rest a finding on: the rules it was given and the commit it was built at go to the files `accord record round --plan` and `--approach` copy from.
+  // The file is written for both records, because the same call serves either stage and each round checks the head it is recorded at.
+  const built = role === 'critic' && options.out !== undefined && withRules ? resolveCommit(ctx.root, 'HEAD') : undefined;
+  if (built !== undefined) {
+    const delivered = deliveredRules(rules);
+    for (const name of [DELIVERED_FILE.plan, DELIVERED_FILE.approach]) writeDeliveredFile(ctx.root, id, name, built, deliveredLines(delivered.index));
+  }
   return 0;
 }

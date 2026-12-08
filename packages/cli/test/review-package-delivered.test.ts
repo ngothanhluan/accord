@@ -1,5 +1,6 @@
 // Product delivery, the record of what was delivered: `accord review-package` writes the delivered rule ids with the hash of each and the commit it was built at to `.accord-reports/<id>/delivered-review.txt`, and
 // `accord record round` copies them into the round as `Delivered:` lines, a host fact a reply can never type. A finding may rest on `rule <id>` only when the ticket's own record says the rule was delivered.
+// `accord related --for critic --out` does the same for the plan and approach records.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
@@ -10,6 +11,7 @@ const RULES = 'accord/product/business-rules.md';
 const RULE_A = '- P-5.r1 money: amounts are rounded to two decimal places';
 const RULE_NEW = '- T-1.r1 money: a refund keeps the rounding of the sale';
 const REVIEW = 'accord/tickets/T-1/review.md';
+const PLAN_REVIEW = 'accord/tickets/T-1/plan-review.md';
 const DELIVERED = '.accord-reports/T-1/delivered-review.txt';
 
 function identity(repo: string): void {
@@ -146,3 +148,31 @@ it('risk:regression a ticket claimed at 0.31.0 gets no delivered file and no Del
     cleanup(repo);
   }
 }, 120_000);
+
+it('risk:security the critic\'s related file writes the delivered files of the plan and approach records, and a plan round copies them under the same head rule (14-08 M2)', async () => {
+  const repo = sandbox();
+  try {
+    const rel = await run(['related', 'T-1', '--for', 'critic', '--out', 'critic.md'], repo);
+    expect(rel.err).toBe('');
+    expect(rel.code).toBe(0);
+    for (const name of ['plan', 'approach']) {
+      const lines = text(repo, `.accord-reports/T-1/delivered-${name}.txt`).split('\n');
+      expect(lines[0]).toBe(`head: ${head(repo)}`);
+      // the critic is given the default branch's rules: the one the ticket adds is not among them
+      expect(lines[1]).toMatch(/^Delivered: P-5\.r1 [0-9a-f]{16}$/);
+    }
+    reply(repo, FINDING('rule P-5.r1').replace(/^1\. Must — correctness — /, '1. Must — '));
+    const r = await run(['record', 'round', 'T-1', 'reply.md', '--plan'], repo);
+    expect(r.err).toBe('');
+    expect(r.code).toBe(0);
+    expect(text(repo, PLAN_REVIEW)).toMatch(/\nDelivered: P-5\.r1 [0-9a-f]{16}\n/);
+    // a commit after the file: the next plan round gets no line and the note says why
+    writeFiles(repo, { 'src/d.ts': 'export const d = 1;\n' });
+    commitMsg(repo, 'later');
+    const stale = await run(['record', 'round', 'T-1', 'reply.md', '--plan'], repo);
+    expect(stale.code).toBe(0);
+    expect(stale.out).toContain('head mismatch');
+  } finally {
+    cleanup(repo);
+  }
+}, 240_000);

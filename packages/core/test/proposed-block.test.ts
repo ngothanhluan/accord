@@ -1,7 +1,7 @@
 // The proposal record: the `Proposed: <kind> <action line>` grammar, the verifier's `## Proposed` section, the owner's answers in the ledger's `## Product`, the ledger's `## Conventions` lines, and the
 // secret check that every proposed and every written product line passes (14-09, D-07, D-21).
 import { expect, it } from 'vitest';
-import { loadSnapshot, parseProposed, proposalAnswers, secretProblem } from '../src/index.js';
+import { applyProductActions, loadSnapshot, parseProductActions, parseProposed, proposalAnswers, secretProblem } from '../src/index.js';
 import type { RepoSnapshot } from '../src/index.js';
 import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
 
@@ -86,4 +86,22 @@ it('risk:security each key shape and a credentialed URL is found, an ordinary li
   // a very long line of one character costs one scan, not many
   expect(secretProblem('a'.repeat(200_000))).toBeUndefined();
   expect(secretProblem(':// '.repeat(50_000))).toBeUndefined();
+});
+
+it('risk:security the product writer refuses an action line with a secret naming the input line, before it reads any file (D-21)', () => {
+  const key = 'AKIA' + 'ABCDEFGH12345678';
+  for (const kind of ['rules', 'glossary', 'candidates'] as const) {
+    const input = `${kind === 'glossary' ? 'add: **Refund** — money back' : kind === 'rules' ? 'add: money: a plain rule' : 'add: x — evidence: src/a.ts — seen: 2026-12-01'}\nadd: money: call https://user:pw@example.com/x with ${key}\n`;
+    const parsed = parseProductActions(kind, input);
+    expect(parsed.ok).toBe(false);
+    if (!parsed.ok) {
+      expect(parsed.line).toBe(2);
+      expect(parsed.reason).toContain('holds a');
+      expect(parsed.reason).toContain('fix: remove the secret; evidence names a path and a symbol only');
+      expect(parsed.reason).not.toContain(key);
+    }
+  }
+  // a plain line still applies
+  const plain = parseProductActions('rules', 'add: money: a plain rule\n');
+  expect(plain.ok && applyProductActions('rules', '# Business rules\n', plain.actions, { ticket: 'T-1' }).ok).toBe(true);
 });

@@ -6,6 +6,7 @@ import { candidateLines } from './candidates.js';
 import { glossaryEntries } from './glossary.js';
 import { lineProblem, trimLineEnd, visibleLines } from './lines.js';
 import { RETIRED_HEADING, RULE_ID, ruleLines } from './rules.js';
+import { SECRET_FIX, secretProblem } from './secret.js';
 
 export type ProductKind = 'rules' | 'glossary' | 'candidates';
 
@@ -49,7 +50,8 @@ const refuse = (line: number, reason: string): { ok: false; line: number; reason
 
 /**
  * The actions of an input file in line order. A BOM and CRLF ends are read away and blank lines are skipped; a line that opens with no action word, or with one the kind does not take,
- * stops the read at that line. An action word with a part missing (no `: `, no ` — ` where one is needed) is refused the same way. An input with no action returns an empty list.
+ * stops the read at that line. An action word with a part missing (no `: `, no ` — ` where one is needed) is refused the same way. A line that holds a key shape or a credentialed URL is refused the same way,
+ * before any file is read. An input with no action returns an empty list.
  */
 export function parseProductActions(kind: ProductKind, text: string): ParsedActions {
   const actions: ProductAction[] = [];
@@ -58,6 +60,8 @@ export function parseProductActions(kind: ProductKind, text: string): ParsedActi
     const raw = lines[i].trimEnd();
     if (raw.trim() === '') continue;
     const line = i + 1;
+    const secret = secretProblem(raw);
+    if (secret !== undefined) return refuse(line, `the line ${secret.reason} - fix: ${SECRET_FIX}`);
     let action: ProductAction | undefined;
     let m: RegExpExecArray | null;
     if ((m = /^add: (\S.*)$/u.exec(raw)) !== null) action = { type: 'add', line, body: m[1] };

@@ -6,6 +6,7 @@ import { CONVENTIONS_FILE, FINDING_MAX_LINE, checkProductText, lineProblem, notR
 import { rejectedLines } from './rejected.js';
 import { GLOSSARY_FILE, glossaryEntries } from './glossary.js';
 import { BUSINESS_RULES_FILE, ruleIndex } from './rules.js';
+import type { RuleLine } from './rules.js';
 
 /**
  * What the CLI read of one product file: its text, nothing (absent), or a link or other non-regular file whose target is never read (D-01). `note` says the default-branch copy could not be read, so `copy` is the working tree's (D-07).
@@ -198,6 +199,21 @@ function addedRules(headRules: string | undefined, base: ProductRead | undefined
   const known = new Set(base.kind === 'text' ? ruleIndex(base.text).map((r) => r.id) : []);
   const added = new Set(ruleIndex(headRules).filter((r) => !known.has(r.id)).map((r) => r.line));
   return deliveredLines(headRules, BUSINESS_RULES_FILE, added).map((l) => ADDED_RULE_PREFIX + l);
+}
+
+/**
+ * The rules a reviewer's package delivered, as the package printed them: the live rule lines of `rules`, the default branch's copy, that pass the line check (a withheld line was printed as a placeholder, so its id was not
+ * delivered), and the rules this ticket adds, the ones `changedBlock` lists under the diff. The same conditions decide both, so what a record says was delivered is what the package showed.
+ */
+export function deliveredRules(rules: ProductRead | undefined, change?: ProductChange): { index: RuleLine[]; added: RuleLine[] } {
+  const shown = (text: string, found: readonly RuleLine[]): RuleLine[] => {
+    const printed = new Set(checkProductText(text).lines.filter((l) => !l.withheld).map((l) => l.line));
+    return found.filter((l) => printed.has(l.line));
+  };
+  const index = rules?.kind === 'text' ? shown(rules.text, ruleIndex(rules.text)) : [];
+  if (rules === undefined || rules.kind === 'not-regular' || rules.note !== undefined || change?.kind !== 'diff' || change.headRules === undefined) return { index, added: [] };
+  const known = new Set(rules.kind === 'text' ? ruleIndex(rules.text).map((r) => r.id) : []);
+  return { index, added: shown(change.headRules, ruleIndex(change.headRules).filter((r) => !known.has(r.id))) };
 }
 
 /**

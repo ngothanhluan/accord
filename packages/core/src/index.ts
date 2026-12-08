@@ -184,9 +184,9 @@ export { ENFORCED_BY_LINE, conventionsEnforcedBy, enforcedByLines, enforcedByTar
 export type { EnforcedByKind, EnforcedByLine, EnforcedByTarget } from './product/enforced-by.js';
 export {
   BUSINESS_RULES_FILE, LEGACY_RULE_SAMPLES, REJECTED_NOT_A_RULE_LINE, REJECTED_RULE_LINE, RETIRED_HEADING, RULE_ID, RULE_LINE, TOMBSTONE_LINE, productRuleDuplicate, productRuleId, productRuleOrigin,
-  assignRuleIds, idlessRuleLines, ruleHash, ruleIdParts, ruleIndex, ruleLines,
+  assignRuleIds, deliveredLines, formatDelivered, idlessRuleLines, parseDelivered, ruleHash, ruleIdParts, ruleIndex, ruleLineHash, ruleLines, DELIVERED_MAX_LINE,
 } from './product/rules.js';
-export type { RuleIdParts, RuleKind, RuleLine } from './product/rules.js';
+export type { DeliveredRule, RuleIdParts, RuleKind, RuleLine } from './product/rules.js';
 export { GLOSSARY_FILE, GLOSSARY_LINE, LEGACY_GLOSSARY_SAMPLES, glossaryDuplicate, glossaryEntries, glossaryEntry, glossaryNonEntryLines } from './product/glossary.js';
 export type { GlossaryEntry } from './product/glossary.js';
 export { CANDIDATES_FILE, CANDIDATE_LINE, candidateLines } from './product/candidates.js';
@@ -197,7 +197,7 @@ export { applyProductActions, nextRuleNumber, parseProductActions } from './prod
 export type { AppliedActions, ApplyOptions, ParsedActions, ProductAction, ProductKind, ProductOrigin, WrittenLine } from './product/write.js';
 export {
   ADDED_RULE_PREFIX, AGENT_CHANNELS, BLOCK_ORDER, CHANGED_DUTY, CHANGED_HEADING, CHANGED_WITHHELD_LINE, CONVENTIONS_HEADING, EPIC_DUTY, FINDINGS_DUTY, FINDINGS_HEADING, GLOSSARY_DUTY, GLOSSARY_HEADING, JUDGE_DUTY, NO_DEFAULT_REF_LINE, REJECTED_DUTY,
-  REJECTED_HEADING, RELATED_DUTY, ROLE_BLOCKS, RULES_HEADING, RULES_INTENT_DUTY, RULES_JUDGE_DUTY, RULES_WRITER_DUTY, TEST_ONLY_LINE, WRITER_DUTY, WRITER_ROLES, briefText, changedBlock, changedWithheldLine, conventionsBlock, findingsBlock, glossaryBlock,
+  REJECTED_HEADING, RELATED_DUTY, ROLE_BLOCKS, RULES_HEADING, RULES_INTENT_DUTY, RULES_JUDGE_DUTY, RULES_WRITER_DUTY, TEST_ONLY_LINE, WRITER_DUTY, WRITER_ROLES, briefText, changedBlock, changedWithheldLine, conventionsBlock, deliveredRules, findingsBlock, glossaryBlock,
   otherRepositoryLine, productBlocks, rulesBlock, subagentContext,
   unknownRepositoryLine,
 } from './product/assemble.js';

@@ -1,6 +1,7 @@
 // ST-LN-17: review.md and plan-review.md read as round records. Pure string work, no git.
 import { normaliseText } from '../load/frontmatter.js';
 import { headingKey, scan, stripHtmlComments } from '../load/sections.js';
+import { parseDelivered, RULE_ID } from '../product/rules.js';
 import type { Line, RecordedRound, RoundCycle, RoundFinding, RoundRecord, Severity } from '../model/snapshot.js';
 
 export const ROUND_RECORD_LINE = 'Round record: 1';
@@ -17,6 +18,8 @@ const SECURITY_LINE = /^(?:[-*]\s+)?security:(.*)$/i;
 // Phase 11 D-05: a version 2 review round's lens line, after at most one list marker: `Lens: <name> ran`, the name by the lens name rule; any other `Lens:` line is kept as unread.
 const LENS_LINE = /^(?:[-*]\s+)?lens:\s*(.*)$/i;
 const LENS_RAN = /^([a-z0-9][a-z0-9-]*) ran$/;
+// The rules a round's package delivered, a line the host writes (accord record round) after the findings: `Delivered: <rule id> <hash>[; ...]`, read by parseDelivered; only a plan or approach record or a version 2 review record holds it.
+const DELIVERED_LINE = /^(?:[-*]\s+)?Delivered:/;
 // ST-LN-57: the version 2 finding line, read from the end (see parseFindingV2).
 const FINDING_2 = /^(Must|Should|Nice) ([1-9][0-9]*)(?: \[(?:patch|plan-gap|intent-gap)\])?: (\S.*)$/i;
 const LOCATION = /^(?:`([^`]+)`|([^\s`](?:.*?[^\s`])?))(?::[1-9][0-9]*(?:-[1-9][0-9]*)?)?$/;
@@ -167,6 +170,9 @@ function readMark(seg: string, review = false, answers = false): Mark | undefine
   if ((m = /^rests on: (Veto|Correction|Intent|Understood|Done when) "(.*\S.*)"$/.exec(seg))) {
     return { restsOn: { kind: m[1] as 'Veto' | 'Correction' | 'Intent' | 'Understood' | 'Done when', ref: m[2] } };
   }
+  // A rule of the business rules the round's package delivered (the ground holds only against the record's own Delivered lines), and a refusal the team keeps in a Rejected line, quoted.
+  if ((m = /^rests on: rule (\S+)$/.exec(seg)) && RULE_ID.test(m[1])) return { restsOn: { kind: 'rule', ref: m[1] } };
+  if ((m = /^rests on: Rejected "(.*\S.*)"$/.exec(seg))) return { restsOn: { kind: 'Rejected', ref: m[1] } };
   return undefined;
 }
 
@@ -477,6 +483,13 @@ function readRounds(file: string, text: string, kind: 'review' | 'plan' | 'appro
     for (const l of section.lines) {
       const t = textOf(l.line);
       if (t === undefined) continue;
+      // The host's `Delivered:` lines are read first, for every record that holds them; a line that does not read whole names no rule.
+      if (target !== undefined && (kind !== 'review' || version2) && DELIVERED_LINE.test(t.trim())) {
+        for (const r of parseDelivered([t.trim()])) {
+          if (!(target.delivered ?? []).some((x) => x.id === r.id)) (target.delivered ??= []).push(r);
+        }
+        continue;
+      }
       // ST-LN-36 D-05 (3): a version 2 review round's `Security:` line is read before the prose return; version 1 and plan or approach records read it as prose.
       const sec = version2 && kind === 'review' && target !== undefined ? SECURITY_LINE.exec(t.trim()) : null;
       if (sec !== null) {

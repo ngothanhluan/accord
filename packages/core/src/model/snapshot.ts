@@ -375,7 +375,7 @@ export interface RoundFinding {
   risk?: 'data-loss' | 'security';
   test?: string;
   command?: string;
-  restsOn?: { kind: 'ac' | 'decision' | 'Veto' | 'Correction' | 'Intent' | 'Understood' | 'Done when'; ref: string }; // ref: ac-<n>, D-<nn>, or the quote without its quotes
+  restsOn?: { kind: 'ac' | 'decision' | 'Veto' | 'Correction' | 'Intent' | 'Understood' | 'Done when' | 'rule' | 'Rejected'; ref: string }; // ref: ac-<n>, D-<nn>, a rule id (kind rule), or the quote without its quotes
   restsOnAlso?: NonNullable<RoundFinding['restsOn']>[]; // ST-LN-91 round 7 CR-02: the further, different grounds the critic's block names after the first (never a record problem)
   // Version 2 review records only (ST-LN-56 D-08, D-10): the marks of a fixed finding.
   checked?: string[]; // `checked: <place>, <place>…`: each place `<path>` or `<path>:<line>`, at least one
@@ -397,6 +397,7 @@ export interface RecordedRound {
   securityUnread?: { line: number; text: string }[]; // version 2 review records only: a line starting `Security:` that is neither form
   lenses?: string[]; // version 2 review records only (Phase 11 D-05): the names of each `Lens: <name> ran` line, in line order, each once
   lensUnread?: { line: number; text: string }[]; // version 2 review records only: a line starting `Lens:` that is not `Lens: <name> ran` with a lens name
+  delivered?: { id: string; hash: string; added?: true }[]; // version 2 review, plan and approach records: the rules the host's `Delivered: <id> <hash>[; ...]` lines name, in line order, each id once
   markUnread?: { line: number; text: string; lazy?: true }[]; // `lazy`: a risk slot written as the next line, no deeper than the finding (BUG-LN-22 WR-02); version 1 plan and approach records (ST-LN-91 round 5): the mark slots of the round (a segment or a block line that starts with a mark key) whose value does not parse
 }
 export interface RoundVerdict { value: string; quoted: boolean; line: number } // quoted: accepted-by-owner followed by a "sentence"

@@ -2,12 +2,14 @@
 // text only when it parses back with no fault, so no session matches the round grammar byte for byte and the verb never writes a file it could not read back. Pure string work, no git, no disk. The reply is untrusted model
 // output: it is normalised, its control characters are dropped, and it is scanned line by line in linear time. Only a finding line, a mark line under one, `No findings` and (review rounds) a `slop:`, `Confirmed wording-only:` or
 // `Not an interface:` line reach the record, each rebuilt from its parts with the CLI's own separators, state and numbers; a line that would read as a heading, a verdict, a Ruling or a version line is refused by name.
-// The head, the `Security:` line and the `Lens: <name> ran` line of a review round are the host's facts (options), never typed by a reply.
+// The head, the `Security:` line, the `Lens: <name> ran` line and the `Delivered:` lines of a round are the host's facts (options), never typed by a reply.
 import { normaliseText } from '../load/frontmatter.js';
 import { headingKey, scan } from '../load/sections.js';
 import { BUILT_IN_LENS_NAMES } from '../lens/spec.js';
 import { parseLedger, SLOP_OK } from '../load/work.js';
 import type { Ledger, RoundRecord } from '../model/snapshot.js';
+import { formatDelivered } from '../product/rules.js';
+import type { DeliveredRule } from '../product/rules.js';
 import { riskSet } from './answers.js';
 import { kindListText, KIND_SYNTAX } from './kinds.js';
 import type { RoundKind } from './next.js';
@@ -39,6 +41,8 @@ export interface AppendOptions {
   lensRan?: string;
   /** Review rounds: the round's `Security:` line, `no pattern matched` or `lens security ran`; with `append`, `ran` replaces the no-trigger line and `none` adds a line only where the round has none. */
   security?: 'none' | 'ran';
+  /** A new round: the rules its package delivered, written as `Delivered:` lines after the findings; the host parsed them from the package's own file, so a reply can never name one. Ignored by `append`. */
+  delivered?: readonly DeliveredRule[];
   /** Add the reply's findings to the last round of the record instead of starting one, numbered after the round's own. */
   append?: boolean;
 }
@@ -76,7 +80,7 @@ interface Scan {
 
 // What may not reach a record from a reply: anything that would read as a heading of the record, a verdict, a Ruling, a record version line or a return from verify.
 const HEADING = /^#{1,6}(?:\s|$)/;
-const FORGED = /^(verdict|ruling|round record)\s*[*_`]*\s*:/i;
+const FORGED = /^(verdict|ruling|round record|delivered)\s*[*_`]*\s*:/i;
 const MARKUP_PREFIX = /^[\s>*_~`+-]*/;
 // Control characters, and the characters that hide or reorder text (zero-width and bidirectional marks), are dropped from every line. Scanned by code point, not a regexp (no-control-regex).
 const dropped = (cp: number): boolean =>
@@ -139,7 +143,8 @@ function scanReply(reply: string, review: boolean): Scan {
     }
     const forged = FORGED.exec(bare);
     if (forged !== null) {
-      const what = forged[1].toLowerCase() === 'verdict' ? 'a verdict' : forged[1].toLowerCase() === 'ruling' ? 'a Ruling' : 'a record version line';
+      const word = forged[1].toLowerCase();
+      const what = word === 'verdict' ? 'a verdict' : word === 'ruling' ? 'a Ruling' : word === 'delivered' ? 'a Delivered line' : 'a record version line';
       fault(line, `${what} ("${shown(trimmed)}") is the session's to write, never a reply's; remove it from the reply`);
       return;
     }
@@ -355,6 +360,7 @@ export function appendRound(kind: RoundKind, recordText: string | undefined, rep
     lines.push({ text: heading }, { text: '' }, ...findingLines);
     if (kept.length === 0) lines.push({ text: 'No findings', ...(scan.none === undefined ? {} : { reply: scan.none }) });
     lines.push(...copiedLines);
+    lines.push(...formatDelivered(opts.delivered ?? []).map((text) => ({ text })));
     if (review && security !== undefined) lines.push({ text: security });
     if (review && lensLine !== undefined) lines.push({ text: lensLine });
   } else {

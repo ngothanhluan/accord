@@ -9,10 +9,13 @@ import { factOf, isExempt } from '../gate/scope.js';
 import { laneTicket, workOf } from '../gate/work.js';
 import type { GateDraft, GateRule } from '../gate/rules.js';
 import { LIST_MARKER, headingKey, stripHtmlComments } from '../load/sections.js';
-import type { RepoSnapshot, RoundFinding, Ticket } from '../model/snapshot.js';
+import type { RepoSnapshot, RoundFinding, RoundRecord, Ticket } from '../model/snapshot.js';
+import { CONVENTIONS_FILE } from '../product/lines.js';
+import { rejectedLines } from '../product/rejected.js';
+import { BUSINESS_RULES_FILE } from '../product/rules.js';
 import { evidenceCount } from './evidence.js';
 import type { RoundKind } from './next.js';
-import { GROUNDS_V2_FROM, NO_NICE_FROM, PLAN_GROUNDS_FROM, claimPinBefore, pinBefore } from './pin.js';
+import { GROUNDS_V2_FROM, NO_NICE_FROM, PLAN_GROUNDS_FROM, PRODUCT_RULES_FROM, claimPinBefore, pinBefore } from './pin.js';
 import { factsOf, fixCommits, placedRounds, skipped } from './scope.js';
 import type { Placed } from './scope.js';
 
@@ -52,13 +55,32 @@ const quoted = (text: string, quote: string): boolean => {
   return q.split(' ').length >= 3 && text.includes(q);
 };
 
-/** The Ruling on `rests on`: the line a Should names exists in the ticket (lane S: only a quote of Understood or Done when). */
-export function restsOnHolds(ticket: Ticket, f: RoundFinding): boolean {
-  // ST-LN-91 round 7 CR-02: the critic's block may name several grounds; the finding rests on a ticket line when any of them holds.
-  return [f.restsOn, ...(f.restsOnAlso ?? [])].some((r) => r !== undefined && groundHolds(ticket, r));
+/**
+ * What the product grounds are checked against: the ids the record's own `Delivered:` lines name (a rule ground holds only against them, never against a file or a ref), and the Rejected lines of
+ * conventions.md and business-rules.md in the snapshot (a refusal ground holds when its quote stands in one of them).
+ */
+interface ProductGrounds {
+  delivered: ReadonlySet<string>;
+  rejected: readonly string[];
 }
 
-function groundHolds(ticket: Ticket, r: NonNullable<RoundFinding['restsOn']>): boolean {
+/** The product grounds of one record: every rule id any of its rounds delivered, and the Rejected lines of the two product files as the snapshot holds them. */
+function productGrounds(snapshot: RepoSnapshot, rec: RoundRecord): ProductGrounds {
+  const delivered = new Set(rec.cycles.flatMap((c) => c.rounds.flatMap((r) => (r.delivered ?? []).map((d) => d.id))));
+  const rejected = [CONVENTIONS_FILE, BUSINESS_RULES_FILE].flatMap((file) => (Object.hasOwn(snapshot.files, file) ? rejectedLines(snapshot.files[file]) : []));
+  return { delivered, rejected };
+}
+
+/** The Ruling on `rests on`: the line a Should names exists in the ticket (lane S: only a quote of Understood or Done when), or a product ground holds against the record's delivered rules and the Rejected lines. */
+export function restsOnHolds(ticket: Ticket, f: RoundFinding, product?: ProductGrounds): boolean {
+  // ST-LN-91 round 7 CR-02: the critic's block may name several grounds; the finding rests on a ticket line when any of them holds.
+  return [f.restsOn, ...(f.restsOnAlso ?? [])].some((r) => r !== undefined && groundHolds(ticket, r, product));
+}
+
+function groundHolds(ticket: Ticket, r: NonNullable<RoundFinding['restsOn']>, product?: ProductGrounds): boolean {
+  // The product grounds belong to no lane: a lane S review package carries the same delivered rules and refusals as any other.
+  if (r.kind === 'rule') return product?.delivered.has(r.ref) === true;
+  if (r.kind === 'Rejected') return product?.rejected.some((line) => quoted(collapse(line), r.ref)) === true;
   const laneS = ticket.frontmatter?.lane === 'S';
   if (laneS) {
     if (r.kind === 'Understood') return quoted(sectionText(ticket, 'understood'), r.ref);
@@ -114,14 +136,17 @@ export function needsGrounds(snapshot: RepoSnapshot, id: string, at: Placed, f: 
  * The reason of one ungrounded finding; the forms a ticket line takes depend on the lane, and a Correction counts from GROUNDS_V2_FROM. Phase 10 D-14, 10-ac-20: `noNice` (a ticket claimed at or after NO_NICE_FROM) never asks for a Nice, so the older
  * rule's reason tells the session to write the finding deferred with its ledger line, as the newer rule's does; a ticket claimed before it keeps the line it had at b4477211.
  */
-function reasonOf(ticket: Ticket, where: string, v2: boolean, kind: RoundKind, from = FROM_ROUND_V2, noNice = false): string {
+function reasonOf(ticket: Ticket, where: string, v2: boolean, kind: RoundKind, from = FROM_ROUND_V2, noNice = false, product = false): string {
   const lines =
     ticket.frontmatter?.lane === 'S'
       ? 'Understood "<quote>" or Done when "<quote>"'
       : v2
         ? 'ac-<n>, D-<nn>, Veto "<quote>", Correction "<quote>" or Intent "<quote>"'
         : 'ac-<n>, D-<nn>, Veto "<quote>" or Intent "<quote>"';
-  const ask = `a ticket line it rests on (rests on: ${lines}, a line the ticket holds, a quote of at least three words)`;
+  // A ticket claimed at or after PRODUCT_RULES_FROM may also rest a finding on a rule its record delivered or on a Rejected line; an older claim keeps the sentence it always had.
+  const named = product ? `${lines.replace(/ or ([^,]*)$/, ', $1')}, rule <id> or Rejected "<quote>"` : lines;
+  const held = product ? 'a line the ticket holds, a rule a Delivered: line of this record names, a quote of at least three words' : 'a line the ticket holds, a quote of at least three words';
+  const ask = `a ticket line it rests on (rests on: ${named}, ${held})`;
   const deferred = `otherwise write it deferred and add under ## Deferred in the ledger: - ${kind} <round>.<n>[ cycle <k>]: <finding> — failing case: <case>`;
   return v2
     ? `${where}: from round ${from} a Must or Should needs ${ask}, or test: or command:, or risk: data-loss or risk: security; ${deferred}`
@@ -143,13 +168,14 @@ function verdictsOf(snapshot: RepoSnapshot, id: string, kind: RoundKind): Verdic
   const rec = kind === 'review' ? work?.rounds : kind === 'plan' ? work?.planRounds : work?.approachRounds;
   if (ticket === undefined || rec === undefined || !groundsOn(snapshot, id, kind)) return [];
   const out: Verdict[] = [];
+  const product = productGrounds(snapshot, rec);
   // D-12: a risk finding blocks in every round and is never deferred; a Must or Should that rests on nothing may be deferred with its failing case.
   const judge = (f: RoundFinding, cycle: number, round: number, asked: boolean): void => {
     if (f.risk !== undefined && f.state === 'deferred') {
       out.push({ f, cycle, round, what: 'risk' });
       return;
     }
-    if (!asked || f.test !== undefined || f.command !== undefined || restsOnHolds(ticket, f)) return;
+    if (!asked || f.test !== undefined || f.command !== undefined || restsOnHolds(ticket, f, product)) return;
     out.push({ f, cycle, round, what: f.state === 'deferred' && hasFailingCase(snapshot, id, kind, round, f.n, cycle) ? 'excused' : 'ungrounded' });
   };
   if (kind !== 'review') {
@@ -189,6 +215,8 @@ export function groundsProblems(snapshot: RepoSnapshot, id: string, kind: RoundK
   const rec = kind === 'review' ? work?.rounds : kind === 'plan' ? work?.planRounds : work?.approachRounds;
   if (ticket === undefined || rec === undefined) return [];
   const v2 = groundsOn(snapshot, id, kind);
+  const product = productGrounds(snapshot, rec);
+  const withProduct = !claimPinBefore(snapshot, id, PRODUCT_RULES_FROM);
   const out: { line?: number; reason: string }[] = [];
   if (kind !== 'review') {
     if (!v2) return out;
@@ -201,7 +229,7 @@ export function groundsProblems(snapshot: RepoSnapshot, id: string, kind: RoundK
       if (what === 'risk') {
         out.push({ line: f.line, reason: `${where}: a finding tagged risk: ${f.risk} blocks in every round and is never deferred; fix it` });
       } else if (what === 'ungrounded') {
-        out.push({ line: f.line, reason: reasonOf(ticket, where, true, kind, groundsFrom(snapshot, id, kind)) });
+        out.push({ line: f.line, reason: reasonOf(ticket, where, true, kind, groundsFrom(snapshot, id, kind), false, withProduct) });
       }
     }
     return out;
@@ -209,8 +237,8 @@ export function groundsProblems(snapshot: RepoSnapshot, id: string, kind: RoundK
   for (const at of placedRounds(rec)) {
     for (const f of at.round.findings) {
       if (!needsGrounds(snapshot, id, at, f)) continue;
-      if (f.test !== undefined || f.command !== undefined || restsOnHolds(ticket, f)) continue;
-      out.push({ line: f.line, reason: reasonOf(ticket, `round ${at.p} of cycle ${at.cycle}, finding ${f.n}`, false, kind, FROM_ROUND_V2, !claimPinBefore(snapshot, id, NO_NICE_FROM)) });
+      if (f.test !== undefined || f.command !== undefined || restsOnHolds(ticket, f, product)) continue;
+      out.push({ line: f.line, reason: reasonOf(ticket, `round ${at.p} of cycle ${at.cycle}, finding ${f.n}`, false, kind, FROM_ROUND_V2, !claimPinBefore(snapshot, id, NO_NICE_FROM), withProduct) });
     }
   }
   return out;

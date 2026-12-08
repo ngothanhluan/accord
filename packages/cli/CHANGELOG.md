@@ -18,6 +18,7 @@ Each section lists what changes for tickets in flight and for repositories pinne
 
 - A ticket that changes or retires a business rule it names, through `accord rules write --ticket` after the owner said yes, no longer fails `gate.product-rule-changed` for its own change, in `accord gate done`, `accord status` and the after-merge audit. The line the owner accepted (or the tombstone the ticket wrote) reads as unchanged; any other text of that rule, and any change on the default branch, still fails. A review round now records a rule the branch itself rewrote at the hash of the branch's line, so a scoped review round clears the check.
 - The secret check of a product line, the one the rules, glossary and candidates writers, a proposal and `gate.product-after-review` share, now refuses a credentialed URL with an empty user (`redis://:password@host`) and one whose password holds a slash. An ordinary URL with a port or an `@` in its path is still not a secret.
+- `accord conventions write` refuses a line that holds a key shape or a credentialed URL, naming its line number and never quoting it, as the rules, glossary and candidates writers already did. Before this it pushed the line on a branch and put it in the pull request.
 
 ## 0.32.0 — 2026-12-09
 

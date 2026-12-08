@@ -103,6 +103,21 @@ it('risk:security accord conventions write refuses a line it cannot read and cha
   expect(gitRun(c.remote, 'branch', '--list', 'conventions/*').trim()).toBe('');
 });
 
+it('risk:security accord conventions write refuses a line holding a key shape or a credentialed URL, without quoting it, and changes nothing (WR-02)', async () => {
+  const c = clone();
+  const key = 'AK' + 'IA' + 'IOSFODNN7' + 'EXAMPLE';
+  const url = 'redis' + '://' + ':' + 'hunter2' + '@' + 'cache.internal';
+  for (const [what, line] of [['a cloud key id', `- rotate ${key} monthly — enforced by: prose`], ['a credentialed URL', `- cache lives at ${url} — enforced by: prose`]] as const) {
+    const r = await run(['conventions', 'write', accepted(`${A}\n${line}\n`)], c.root);
+    expect(r.code, `${what}: ${r.out}${r.err}`).toBe(2);
+    expect(r.err, what).toContain('line 2');
+    expect(r.err, what).toMatch(/key shape|credentialed URL/);
+    expect(r.err + r.out, what).not.toContain(key);
+    expect(r.err + r.out, what).not.toContain('hunter2');
+    expect(gitRun(c.remote, 'branch', '--list', 'conventions/*').trim(), what).toBe('');
+  }
+});
+
 it('risk:security accord conventions write accepts and refuses exactly the lines the delivery check does (8.5-ac-3 D-12)', async () => {
   const c = clone();
   const tail = ' — enforced by: prose';

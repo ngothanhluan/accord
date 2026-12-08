@@ -27,6 +27,8 @@ export interface SnapshotInput {
   // Host-supplied by gate done for the gated ticket: a recorded verified_commit or verification commit that is not an ancestor of HEAD
   // (a rebase or a team script rewrote it), lower case -> what the contents of the ticket's files did since. Absent when the host supplies none.
   contentSince?: Record<string, ContentSince>;
+  // Host-supplied by gate done for the gated ticket: each commit its ticks and review were made against (lower case) -> the product files as they stood there and at HEAD. Absent when the host supplies none.
+  productSince?: Record<string, ProductSince>;
   // Claim branch templates in force ('t/{id}', 'feature/{id}'), each `{type}` already expanded to one template per word of branch_types (D-11). Absent when only the default applies.
   branchTemplates?: string[];
   // Ticket id -> short name of the winning claim ref ('feature/ST-AN-2'). Absent when no claim exists.
@@ -66,6 +68,13 @@ export interface SnapshotInput {
  */
 /** ST-LN-96 D-04: `changed` is the ticket's files whose contents differ between the recorded commit and HEAD (empty: none); `absent`: the commit is not in this clone. */
 export type ContentSince = { changed: string[] } | { absent: true };
+
+/**
+ * What the host read of the five product files for one commit a ticket's ticks or review were made against: their texts there (`before`) and at HEAD (`after`), keyed by repo path, a file absent at one side
+ * absent from that map. `added` holds the lines the ticket's branch adds to files a security content pattern reads and `paths` the paths it changes, read only when security.md differs between the two sides;
+ * `error` when git could not say.
+ */
+export type ProductSince = { before: Record<string, string>; after: Record<string, string>; added?: string[]; paths?: string[] } | { error: string };
 
 /**
  * Phase 15 D-23, D-25: what the host read of one ticket's records at the merge base of HEAD with the default branch (`base`, a commit) and at HEAD. `done` is whether the ticket is done at `base`;
@@ -547,6 +556,7 @@ export interface RepoSnapshot {
   baselineFiles?: Record<string, string[]>; // carried through from SnapshotInput
   recordsSince?: Record<string, string[]>; // carried through from SnapshotInput
   contentSince?: Record<string, ContentSince>; // carried through from SnapshotInput
+  productSince?: Record<string, ProductSince>; // carried through from SnapshotInput
   baseRecords?: Record<string, BaseRecords>; // Phase 15 D-25: ticket id -> its records at the merge base and at HEAD; host-supplied by gate done, absent when the host cannot say
   doneSlice?: Record<string, readonly string[]>; // Phase 15 D-31: ticket id -> the `ac-n` tags of the slice `gate done --slice n` judges (n below the last slice); set by gateDone, never loaded. Absent: the full set
   sliceSize?: Record<string, { n: number; code: number; test: number; docs: number; total: number }>; // Phase 15 D-06: ticket id -> the measured size of slice n (lines added plus deleted, split); host-supplied by `gate done --slice n`, absent when it was not asked or git could not say

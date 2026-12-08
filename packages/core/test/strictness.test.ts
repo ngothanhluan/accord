@@ -38,6 +38,8 @@ const LOCKED_LIST = [
   'gate.note-pasted',
   'gate.note-unresolved',
   'gate.out-of-scope',
+  // a product line that lands after the last review is the owner's accepted line or a review round
+  'gate.product-after-review',
   'gate.ready-missing',
   // Phase 08.9.3 D-07, D-13, Pitfall 9: the other repository's part of a ticket is recorded and checked before Done, and a slice branch that moved past its recorded head fails where the clone is
   'gate.repo-head-moved',

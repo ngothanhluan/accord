@@ -1051,6 +1051,23 @@ it('risk:complex-branching a subsequent commit touching only its own records and
   expect(own('COMMIT', [conv])).toEqual([]);
   expect(own('COMMIT', [...mine('COMMIT'), conv, 'src/a.ts'])).toEqual(['gate.tick-stale-commit']);
   expect(own('REVIEW', [...mine('REVIEW'), conv, 'src/a.ts'])).toEqual(['gate.stale-review']);
-  expect(own('COMMIT', [conv, 'accord/product/glossary.md'])).toEqual(['gate.tick-stale-commit']);
+  // the product files are own records by path; whether a line of them is the owner's is the content rule's to say (gate.product-after-review)
+  for (const file of ['glossary.md', 'business-rules.md', 'candidates.md', 'security.md']) expect(own('COMMIT', [conv, 'accord/product/' + file])).toEqual([]);
   expect(own('COMMIT', ['accord/product/conventions.md.bak'])).toEqual(['gate.tick-stale-commit']);
+  expect(own('COMMIT', ['accord/product/notes.md'])).toEqual(['gate.tick-stale-commit']);
+});
+
+it('risk:security a glossary change after the commit the ticks were made at is judged by content, not by path (D-08)', () => {
+  const sha = '9999999';
+  const glossary = 'accord/product/glossary.md';
+  const judged = (productSince?: Record<string, { before: Record<string, string>; after: Record<string, string> }>) =>
+    gateDone(loadSnapshot({ ...input('gate-done', GIT), recordsSince: { [sha]: [glossary] }, ...(productSince === undefined ? {} : { productSince }) }), 'COMMIT').findings.filter(
+      (f) => f.rule === 'gate.tick-stale-commit' || f.rule === 'gate.product-after-review',
+    );
+  // the path rule no longer fires, and the content rule has a fact to read only when the host loaded it
+  expect(judged().map((f) => f.rule)).not.toContain('gate.tick-stale-commit');
+  const same = judged({ [sha]: { before: { [glossary]: '# Glossary\n' }, after: { [glossary]: '# Glossary\n' } } });
+  expect(same).toEqual([]);
+  const changed = judged({ [sha]: { before: { [glossary]: '# Glossary\n' }, after: { [glossary]: '# Glossary\n\n- **Order** - a purchase\n' } } });
+  expect(changed.map((f) => f.rule)).toEqual(['gate.product-after-review']);
 });

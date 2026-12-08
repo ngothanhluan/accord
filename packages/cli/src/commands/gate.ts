@@ -11,6 +11,7 @@ import { gitBaseRecords } from '../load/base-records.js';
 import { doneOnDefaultBranch, doneRefusal } from '../load/done-on-default.js';
 import { refuseIgnoredAccord } from '../load/ignored.js';
 import { withClaimPins } from '../load/claim-facts.js';
+import { gitProductSince } from '../load/product-facts.js';
 import { withLensFacts } from '../load/lens-facts.js';
 import { withPlaceFacts } from '../load/place-facts.js';
 import { redTestsChanged } from '../load/red-tests.js';
@@ -78,12 +79,14 @@ export function gate(
       : ctx.snapshot;
   // ST-LN-31: a lane S ticket's Done reads review.md's commit and the commits after it, loaded here from HEAD.
   const isS = which === 'done' && Object.hasOwn(ctx.snapshot.tickets, id) && ctx.snapshot.tickets[id].frontmatter?.lane === 'S';
+  let reviewSha: string | undefined; // a lane S ticket's last review round's commit, read once below and used for its product files too
   const forDone = !isS
     ? withCommits
     : (() => {
         const after = Object.fromEntries(Object.entries(ctx.snapshot.afterVerify ?? {}).filter(([k]) => k !== id));
         // ST-LN-63: the review commit is read once and both facts are taken from it.
         const commit = gitReviewCommit(ctx.root, id);
+        reviewSha = commit;
         const found = gitAfterReview(ctx.root, id, commit);
         if (found !== undefined) after[id] = found;
         return { ...withCommits, reviewFacts: { [id]: gitReviewFact(ctx.root, id, commit) }, afterVerify: after };
@@ -106,7 +109,7 @@ export function gate(
       : which === 'done'
         ? // Phase 15 D-23, D-25: Done also holds the ticket's records at the merge base with the default branch, for gate.done-ticket-edited.
           // ST-LN-96 D-02: Done holds the claim fact too, for gate.ruleset-changed and gate.ruleset-missing, in every lane.
-          withClaimPins(ctx.root, { ...forScope, ...gitRecordsSinceFor(ctx.root, ctx.snapshot, id), ...gitContentSince(ctx.root, ctx.snapshot, id), ...gitBaseRecords(ctx.root, ctx.snapshot, id, { env: ctx.env, warn: (line) => ctx.stderr.write(line + '\n') }) }, id)
+          withClaimPins(ctx.root, { ...forScope, ...gitRecordsSinceFor(ctx.root, ctx.snapshot, id), ...gitContentSince(ctx.root, ctx.snapshot, id), ...gitProductSince(ctx.root, ctx.snapshot, id, reviewSha), ...gitBaseRecords(ctx.root, ctx.snapshot, id, { env: ctx.env, warn: (line) => ctx.stderr.write(line + '\n') }) }, id)
         : ctx.snapshot;
   // ST-LN-17: Done confirms each ## Return from verify marker with git; an unversioned round record of a ticket
   // not done on the default branch needs that branch's snapshot.

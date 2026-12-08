@@ -34,6 +34,7 @@ import {
   verificationMissing,
   verificationUnfinished,
 } from './done.js';
+import { productAfterReview } from './product-lines.js';
 import {
   acUncovered,
   sliceAcMissing,
@@ -306,6 +307,12 @@ const BRANCH_UNKNOWN: GateRule = { id: 'gate.branch-unknown', level: 'error', pr
 /** ST-LN-62 D-04: a sign of a new interface in a path no sensitive entry matches, in every lane that carries `lane:`. */
 const INTERFACE_SIGN: GateRule = { id: 'gate.interface-sign', level: 'error', profiles: ['build', 'maintain'], check: interfaceSign };
 
+/**
+ * A product line written after the last review is exactly a line the owner accepted: an edit or a removal needs a review round, and a ticket claimed before the product release keeps its old verdicts. One row for the
+ * lane M and lane S Done tables. LOCKED: a line that reaches every later ticket's agents with no review and no yes is the hole gate.stale-review closes for code, so a team that could lower it would let one land without a word.
+ */
+const PRODUCT_AFTER_REVIEW: GateRule = { id: 'gate.product-after-review', level: 'error', profiles: ['build', 'maintain'], check: productAfterReview };
+
 /** GATE-02/GATE-03/GATE-11 (docs/design.md §5). Every row is an error on both profiles: Done is the
  * gate that must not be talked past, and GATE-06 forbids a level that depends on a flag. */
 export const DONE_RULES: readonly GateRule[] = [
@@ -330,6 +337,7 @@ export const DONE_RULES: readonly GateRule[] = [
   { id: 'gate.tick-stale-hash', level: 'error', profiles: ['build', 'maintain'], check: tickStaleHash },
   { id: 'gate.tick-stale-commit', level: 'error', profiles: ['build', 'maintain'], check: tickStaleCommit },
   { id: 'gate.stale-review', level: 'error', profiles: ['build', 'maintain'], check: staleReview },
+  PRODUCT_AFTER_REVIEW,
   // Phase 08.9.3 D-07, D-13, Pitfall 9: the other repository's part of the ticket, from the verifier's record in verification.md; each behind REPOS_FROM through claimPinBefore
   { id: 'gate.repo-record-missing', level: 'error', profiles: ['build', 'maintain'], check: repoRecordMissing },
   { id: 'gate.repo-record-incomplete', level: 'error', profiles: ['build', 'maintain'], check: repoRecordIncomplete },
@@ -431,6 +439,7 @@ export const DONE_S_RULES: readonly GateRule[] = [
   { id: 'gate.review-uncommitted', level: 'error', profiles: ['build', 'maintain'], check: reviewUncommitted },
   { id: 'gate.review-commit-code', level: 'error', profiles: ['build', 'maintain'], check: reviewCommitCode },
   { id: 'gate.commit-after-review', level: 'error', profiles: ['build', 'maintain'], check: commitAfterReview },
+  PRODUCT_AFTER_REVIEW,
   SUITE_NOT_PASSED,
   COMMIT_TRAILER,
   COMMIT_MESSAGE,

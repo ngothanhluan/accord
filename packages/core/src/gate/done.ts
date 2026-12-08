@@ -248,9 +248,18 @@ export const tickStaleHash: GateRule['check'] = (snapshot, id) => {
   ];
 };
 
-/** Every path is the ticket's own file, lies in its folder (spec §11), or is accord/product/conventions.md (ST-LN-8 D-08). */
+/** The product files a ticket may write after its review. A path says nothing of what was written: gate.product-after-review judges the content of each. */
+const PRODUCT_PATHS: readonly string[] = [
+  'accord/product/conventions.md',
+  'accord/product/glossary.md',
+  'accord/product/business-rules.md',
+  'accord/product/candidates.md',
+  'accord/product/security.md',
+];
+
+/** Every path is the ticket's own file, lies in its folder (spec §11), or is one of the product files the owner's accepted lines are written to. */
 export const ownRecordsOnly = (id: string, paths: readonly string[]): boolean =>
-  paths.every((p) => p === ticketFile(id) || p === 'accord/product/conventions.md' || p.startsWith('accord/tickets/' + id + '/'));
+  paths.every((p) => p === ticketFile(id) || PRODUCT_PATHS.includes(p) || p.startsWith('accord/tickets/' + id + '/'));
 
 /** A commit that changes a path outside the ticket's own records, or a merge whose own changes git could not show. */
 export const handMade = (id: string, c: AfterVerifyCommit): boolean => c.files === undefined || !ownRecordsOnly(id, c.files);

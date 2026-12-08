@@ -41,6 +41,7 @@ export type {
   BranchFact,
   UntracedFacts,
   ContentSince,
+  ProductSince,
   BaseRecords,
   ResearchFact,
   RangeCommit,
@@ -122,6 +123,7 @@ export { sliceScope } from './gate/slice.js';
 export type { SliceScope } from './gate/slice.js';
 export { UI_TIERS, uiEvidenceMissing } from './gate/ui-evidence.js';
 export { changedTestLine, changedTestNote, isSha, ownRecordsOnly, repoRecordComplete, shaEqual } from './gate/done.js';
+export { PRODUCT_FILES, productAfterReview } from './gate/product-lines.js';
 export type { ChangedTestRow } from './gate/done.js';
 export { approvedHash, laneRHash } from './gate/hash.js';
 export {

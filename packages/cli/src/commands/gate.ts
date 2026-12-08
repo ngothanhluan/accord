@@ -5,13 +5,13 @@
 // than instead of it (D-97). Under `--json` stdout carries the GateResult verbatim and every notice
 // goes to stderr, so `jq '.findings[]'` works with no unwrapping (D-98).
 import { capRulesOf, changedTestNote, claimPinBefore, firstMainSlice, gateDone, gatePlan, gateReady, renderText, REPOS_FROM, sliceScope, stageOff, workOf } from '@accord-dev/accord-core';
-import type { SliceScope } from '@accord-dev/accord-core';
+import type { RepoSnapshot, SliceScope } from '@accord-dev/accord-core';
 import { gitAfterReview, gitBranchCommits, gitContentSince, gitPlanHistory, gitRecordsSinceFor, gitRepoFacts, gitRepoHeads, gitReviewCommit, gitReviewFact, UsageError, withDefaultRef, withReturnFacts } from '../load/fs.js';
 import { gitBaseRecords } from '../load/base-records.js';
 import { doneOnDefaultBranch, doneRefusal } from '../load/done-on-default.js';
 import { refuseIgnoredAccord } from '../load/ignored.js';
 import { withClaimPins } from '../load/claim-facts.js';
-import { gitProductSince } from '../load/product-facts.js';
+import { gitProductSince, gitRuleTexts } from '../load/product-facts.js';
 import { withLensFacts } from '../load/lens-facts.js';
 import { withPlaceFacts } from '../load/place-facts.js';
 import { redTestsChanged } from '../load/red-tests.js';
@@ -57,11 +57,16 @@ function sliceOf(ctx: CommandContext, id: string, value: string): SliceScope | u
   return scope;
 }
 
+/** `snapshot` with the business rules texts the rule hash check compares (HEAD, the pull request's base tip when `--base` names one, the claim commit), read after the claim fact they need. */
+function withRuleTexts(ctx: CommandContext, snapshot: RepoSnapshot, id: string, base: string | undefined): RepoSnapshot {
+  return { ...snapshot, ...gitRuleTexts(ctx.root, snapshot, id, base, (line) => ctx.stderr.write('warning: ' + line + '\n')) };
+}
+
 export function gate(
   ctx: CommandContext,
   which: 'ready' | 'plan' | 'done',
   id: string,
-  options: { json?: boolean; slice?: string },
+  options: { json?: boolean; slice?: string; base?: string },
 ): number {
   // The plan-ready commit follows this gate and is what the stage reader counts; with accord/ ignored by git that commit cannot exist, so `plan` refuses first, before anything is read or written.
   // An id that is no plain file stem keeps the gate's own answer for an unknown ticket.
@@ -109,7 +114,7 @@ export function gate(
       : which === 'done'
         ? // Phase 15 D-23, D-25: Done also holds the ticket's records at the merge base with the default branch, for gate.done-ticket-edited.
           // ST-LN-96 D-02: Done holds the claim fact too, for gate.ruleset-changed and gate.ruleset-missing, in every lane.
-          withClaimPins(ctx.root, { ...forScope, ...gitRecordsSinceFor(ctx.root, ctx.snapshot, id), ...gitContentSince(ctx.root, ctx.snapshot, id), ...gitProductSince(ctx.root, ctx.snapshot, id, reviewSha), ...gitBaseRecords(ctx.root, ctx.snapshot, id, { env: ctx.env, warn: (line) => ctx.stderr.write(line + '\n') }) }, id)
+          withRuleTexts(ctx, withClaimPins(ctx.root, { ...forScope, ...gitRecordsSinceFor(ctx.root, ctx.snapshot, id), ...gitContentSince(ctx.root, ctx.snapshot, id), ...gitProductSince(ctx.root, ctx.snapshot, id, reviewSha), ...gitBaseRecords(ctx.root, ctx.snapshot, id, { env: ctx.env, warn: (line) => ctx.stderr.write(line + '\n') }) }, id), id, options.base)
         : ctx.snapshot;
   // ST-LN-17: Done confirms each ## Return from verify marker with git; an unversioned round record of a ticket
   // not done on the default branch needs that branch's snapshot.

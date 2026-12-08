@@ -77,6 +77,12 @@ export type ContentSince = { changed: string[] } | { absent: true };
 export type ProductSince = { before: Record<string, string>; after: Record<string, string>; added?: string[]; paths?: string[] } | { error: string };
 
 /**
+ * What the host read of the business rules file (accord/product/business-rules.md) for the gated ticket: its text at HEAD, at the revision `gate done --base` names (the pull request's base tip) and at the ticket's
+ * claim commit; a file absent at a revision that was read is the empty text, and a revision the host could not read has no key. `error` when git could not say.
+ */
+export type RuleTexts = { head?: string; base?: string; claim?: string } | { error: string };
+
+/**
  * Phase 15 D-23, D-25: what the host read of one ticket's records at the merge base of HEAD with the default branch (`base`, a commit) and at HEAD. `done` is whether the ticket is done at `base`;
  * `records` and `head` map each path of the ticket's file and folder to its text there, a path absent at one side is absent from that map.
  */
@@ -557,6 +563,7 @@ export interface RepoSnapshot {
   recordsSince?: Record<string, string[]>; // carried through from SnapshotInput
   contentSince?: Record<string, ContentSince>; // carried through from SnapshotInput
   productSince?: Record<string, ProductSince>; // carried through from SnapshotInput
+  ruleTexts?: Record<string, RuleTexts>; // ticket id -> the business rules text at HEAD, at the base and at the claim commit; host-supplied by gate done, absent when the host cannot say
   baseRecords?: Record<string, BaseRecords>; // Phase 15 D-25: ticket id -> its records at the merge base and at HEAD; host-supplied by gate done, absent when the host cannot say
   doneSlice?: Record<string, readonly string[]>; // Phase 15 D-31: ticket id -> the `ac-n` tags of the slice `gate done --slice n` judges (n below the last slice); set by gateDone, never loaded. Absent: the full set
   sliceSize?: Record<string, { n: number; code: number; test: number; docs: number; total: number }>; // Phase 15 D-06: ticket id -> the measured size of slice n (lines added plus deleted, split); host-supplied by `gate done --slice n`, absent when it was not asked or git could not say

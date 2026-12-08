@@ -1,10 +1,12 @@
 // What `accord gate done` reads of the product files for gate.product-after-review: their texts at each commit the ticket's ticks and review were made against and at HEAD, read for the gated ticket alone.
 // A file is read only when it is a regular file at both commits; any git failure is an `error` entry, which the rule reports (fail closed). Nothing here writes.
 import { execFileSync } from 'node:child_process';
-import { isSha, normaliseText, PRODUCT_FILES, scannedAddedLines, SECURITY_FILE } from '@accord-dev/accord-core';
-import type { ProductSince, RepoSnapshot } from '@accord-dev/accord-core';
-import { defaultRefOf, gitFilesAt } from './fs.js';
+import { BUSINESS_RULES_FILE, claimPinBefore, isSha, normaliseText, PRODUCT_FILES, PRODUCT_RULES_FROM, scannedAddedLines, SECURITY_FILE } from '@accord-dev/accord-core';
+import type { ProductSince, RepoSnapshot, RuleTexts } from '@accord-dev/accord-core';
+import { catBatch, defaultRefOf, gitFilesAt } from './fs.js';
 import { packageDiff, roundOneBase } from './package-diff.js';
+import { resolveCommit } from './product.js';
+import { shown } from './script-trust.js';
 
 const GIT = { encoding: 'utf8' as const, stdio: ['ignore', 'pipe', 'pipe'] as ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 };
 
@@ -86,4 +88,30 @@ function withChanged(root: string, snapshot: RepoSnapshot, id: string, entries: 
   if (changed === undefined) return entries;
   const { added, paths } = changed;
   return Object.fromEntries(Object.entries(entries).map(([sha, e]) => [sha, differs(e) ? { ...e, added, paths } : e]));
+}
+
+/**
+ * The business rules text the rule hash check compares with a ticket's record, read in one `git cat-file --batch`: at HEAD, at the commit `base` names (the pull request's base tip, never the merge base) and at
+ * the ticket's claim commit, which the caller's claim fact names. A file absent at a revision that was read is the empty text. A `base` that names no commit is said once through `warn` and leaves the base out,
+ * so it neither passes nor fails the ticket on its own. Nothing is read for a ticket claimed before the product release or when the snapshot has no HEAD; any git failure is an `error` entry. A link is never
+ * followed: git hands back the link's own text, which holds no rule.
+ */
+export function gitRuleTexts(root: string, snapshot: RepoSnapshot, id: string, base: string | undefined, warn: (line: string) => void): { ruleTexts?: Record<string, RuleTexts> } {
+  const host = snapshot.git?.commit;
+  if (host === undefined || !isSha(host) || !Object.hasOwn(snapshot.tickets, id) || snapshot.tickets[id].frontmatter?.lane === undefined) return {};
+  if (claimPinBefore(snapshot, id, PRODUCT_RULES_FROM)) return {};
+  const claimFact = Object.hasOwn(snapshot.claimPins ?? {}, id) ? snapshot.claimPins?.[id] : undefined;
+  const claim = claimFact === undefined || 'error' in claimFact ? undefined : claimFact.sha;
+  let baseSha: string | undefined;
+  if (base !== undefined) {
+    baseSha = resolveCommit(root, base);
+    if (baseSha === undefined) warn(`the base ${shown(base)} names no commit, so the business rules at the base were not compared`);
+  }
+  const revs = [['head', 'HEAD'], ...(baseSha === undefined ? [] : [['base', baseSha]]), ...(claim === undefined ? [] : [['claim', claim]])] as const;
+  try {
+    const texts = catBatch(root, revs.map(([, rev]) => rev + ':' + BUSINESS_RULES_FILE), 'the business rules');
+    return { ruleTexts: { [id]: Object.fromEntries(revs.map(([key], i) => [key, texts[i] ?? ''])) as RuleTexts } };
+  } catch (e) {
+    return { ruleTexts: { [id]: { error: e instanceof Error ? e.message.split('\n')[0] : 'git failed' } } };
+  }
 }

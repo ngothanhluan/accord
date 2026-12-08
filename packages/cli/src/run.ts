@@ -209,8 +209,10 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
       .option('--json', 'print the GateResult object instead of text');
     // Phase 15 D-31: only Done is slice-aware; Ready and Plan judge the whole ticket.
     if (which === 'done') command.option('--slice <n>', "judge only slice <n> of the plan's slices (its covers: criteria); the last slice judges them all, and so does any slice whose branch holds a later slice's task in the ledger; auto is slice 1 for a plan of two or more slices, else no restriction");
+    // `--base` also compares the rules a ticket names with the revision the pull request merges into: its tip, not the merge base.
+    if (which === 'done') command.option('--base <rev>', "also compare the business rules the ticket names with this revision, the tip of the branch the pull request merges into (not the merge base): a rule changed there after the ticket's review fails as it does at HEAD; a revision git cannot resolve is a warning and compares nothing");
     command
-      .action((id: string, options: { json?: boolean; slice?: string }) => {
+      .action((id: string, options: { json?: boolean; slice?: string; base?: string }) => {
         // Phase 08.9.2 Ruling-narrow: Ready and Plan read the ticket, its epic and its dependencies; every other ticket is known by file name only.
         // Phase 08.9.2 review CR-01: Done does not. `gate.test-untraced` holds each report case against the `@test:` tags of EVERY ticket, so a narrow Done named the cases another ticket traces as untraced; Done takes the full load.
         setCode(gate(preflight(opts, 'checkout', which === 'done' ? {} : { only: id }), which, id, options));

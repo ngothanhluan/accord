@@ -35,6 +35,7 @@ import {
   verificationUnfinished,
 } from './done.js';
 import { productAfterReview } from './product-lines.js';
+import { productRuleChanged, productRuleNotice } from './rule-hash.js';
 import {
   acUncovered,
   sliceAcMissing,
@@ -313,6 +314,15 @@ const INTERFACE_SIGN: GateRule = { id: 'gate.interface-sign', level: 'error', pr
  */
 const PRODUCT_AFTER_REVIEW: GateRule = { id: 'gate.product-after-review', level: 'error', profiles: ['build', 'maintain'], check: productAfterReview };
 
+/**
+ * A rule the ticket names that no longer reads as its review recorded it (changed, retired or gone at HEAD or at the base of the pull request) is an error whose fix is a scoped review round; a ticket claimed before the
+ * product release is not judged, and a slice below the last only warns. One row for the lane M and lane S Done tables. Overridable, not on the floor: the check depends on a host setting it cannot see (the pull request
+ * must be up to date with its base, or merge through a queue, for the base comparison to close the gap fully), so a team that cannot give that may lower it.
+ */
+const PRODUCT_RULE_CHANGED: GateRule = { id: 'gate.product-rule-changed', level: 'error', profiles: ['build', 'maintain'], check: productRuleChanged };
+/** The warnings of the same comparison, a second row because a level belongs to a rule id: the rules a slice below the last names, and the rules the review delivered that changed and the ticket does not name. Overridable. */
+const PRODUCT_RULE_NOTICE: GateRule = { id: 'gate.product-rule-notice', level: 'warning', profiles: ['build', 'maintain'], check: productRuleNotice };
+
 /** GATE-02/GATE-03/GATE-11 (docs/design.md §5). Every row is an error on both profiles: Done is the
  * gate that must not be talked past, and GATE-06 forbids a level that depends on a flag. */
 export const DONE_RULES: readonly GateRule[] = [
@@ -338,6 +348,8 @@ export const DONE_RULES: readonly GateRule[] = [
   { id: 'gate.tick-stale-commit', level: 'error', profiles: ['build', 'maintain'], check: tickStaleCommit },
   { id: 'gate.stale-review', level: 'error', profiles: ['build', 'maintain'], check: staleReview },
   PRODUCT_AFTER_REVIEW,
+  PRODUCT_RULE_CHANGED,
+  PRODUCT_RULE_NOTICE,
   // Phase 08.9.3 D-07, D-13, Pitfall 9: the other repository's part of the ticket, from the verifier's record in verification.md; each behind REPOS_FROM through claimPinBefore
   { id: 'gate.repo-record-missing', level: 'error', profiles: ['build', 'maintain'], check: repoRecordMissing },
   { id: 'gate.repo-record-incomplete', level: 'error', profiles: ['build', 'maintain'], check: repoRecordIncomplete },
@@ -440,6 +452,8 @@ export const DONE_S_RULES: readonly GateRule[] = [
   { id: 'gate.review-commit-code', level: 'error', profiles: ['build', 'maintain'], check: reviewCommitCode },
   { id: 'gate.commit-after-review', level: 'error', profiles: ['build', 'maintain'], check: commitAfterReview },
   PRODUCT_AFTER_REVIEW,
+  PRODUCT_RULE_CHANGED,
+  PRODUCT_RULE_NOTICE,
   SUITE_NOT_PASSED,
   COMMIT_TRAILER,
   COMMIT_MESSAGE,

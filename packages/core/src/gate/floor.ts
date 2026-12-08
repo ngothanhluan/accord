@@ -139,6 +139,8 @@ export const STAGE_OF: Readonly<Record<string, StageName>> = {
 /** The rules a team may set a level on: hygiene, design, dependency, author and token rules. */
 export const OVERRIDABLE: readonly string[] = [
   'gate.test-untraced-default', // #466 OQ-1: a warning a team may lower or turn off
+  'gate.product-rule-changed', // an error by default: a rule the ticket names changed after its review; a team that cannot hold its pull requests up to date with the base may lower it
+  'gate.product-rule-notice', // the warnings of the same comparison
   'gate.design-missing',
   'gate.approach-design-missing', // Phase 10.1.1 D-16: a warning a team may raise, lower or turn off (a repository with no layers). Not in STAGE_OF: a stage-owned rule takes no level
   'gate.depends-unmerged',

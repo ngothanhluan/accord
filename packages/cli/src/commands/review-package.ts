@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
-import { BUSINESS_RULES_FILE, changedTestLine, claimPinBefore, CONVENTIONS_FILE, deliveredLines, deliveredRules, epicBlock, GLOSSARY_FILE, interfaceSigns, isSha, lensesFor, MAP_LAYOUTS, mapLayoutOf, mapPathOf, matchedHunks, outsideScope, parseLens, PRODUCT_RULES_FROM, productBlocks, redFirstTasks, securityExemptRounds, securitySpec, securityTriggers, slopLine, SMELL_LENS, SMELL_LENS_FROM, stageOff, triggerText, UI_LENS, undeclaredFiles, workOf } from '@accord-dev/accord-core';
+import { BUSINESS_RULES_FILE, changedTestLine, claimPinBefore, CONVENTIONS_FILE, deliveredLines, deliveredRules, epicBlock, GLOSSARY_FILE, interfaceSigns, isSha, lensesFor, MAP_LAYOUTS, mapLayoutOf, mapPathOf, matchedHunks, outsideScope, parseLens, PACKAGE_RECORDS_FROM, PRODUCT_RULES_FROM, productBlocks, redFirstTasks, securityExemptRounds, securitySpec, securityTriggers, slopLine, SMELL_LENS, SMELL_LENS_FROM, stageOff, triggerText, UI_LENS, undeclaredFiles, workOf } from '@accord-dev/accord-core';
 import type { LensFile, RepoSnapshot } from '@accord-dev/accord-core';
 import { withClaimPins } from '../load/claim-facts.js';
 import { currentBranch, defaultRefOf, gitTracked, UsageError } from '../load/fs.js';
@@ -552,6 +552,9 @@ export function reviewPackage(ctx: CommandContext, id: string, options: { base?:
     throw new UsageError(headless ? 'the repository has no commit to review' : 'unknown base ref: ' + base);
   }
   const def = laneSDefault ?? defaultRefOf(ctx.root);
+  // the claim pin decides the lens, the product blocks and the records of ## Diff, never the working-tree pin
+  let claimedRead: RepoSnapshot | undefined;
+  const claimedOf = (): RepoSnapshot => (claimedRead ??= withClaimPins(ctx.root, ctx.snapshot, id));
   const f = branchFactFor(ctx, id, { defaultRef: def });
   const s = { ...ctx.snapshot, branchFacts: { [id]: f } };
   let parts: string[];
@@ -562,10 +565,10 @@ export function reviewPackage(ctx: CommandContext, id: string, options: { base?:
   let mapFiles: string[];
   try {
     // ST-LN-36: the package diff of a head is one function (the security record rule reads each round's head through it); ST-LN-26's exclusion of a merge from the default branch lives there.
-    // #522: the printed ## Diff leaves ticket records out through a second read; the security package prints no ## Diff, so it asks for none.
-    const pkg = packageDiff(ctx.root, { base, head: 'HEAD', def, allowPlainLog: old, parts: true, mapLayout: mapLayoutOf(ctx.snapshot), withoutRecords: options.security !== true });
+    // #522: for a ticket claimed at or after PACKAGE_RECORDS_FROM the printed ## Diff leaves ticket records out through a second read; the security package prints no ## Diff, so it asks for none.
+    const pkg = packageDiff(ctx.root, { base, head: 'HEAD', def, allowPlainLog: old, parts: true, mapLayout: mapLayoutOf(ctx.snapshot), withoutRecords: options.security !== true && !claimPinBefore(claimedOf(), id, PACKAGE_RECORDS_FROM) });
     const changed = pkg.changed;
-    const records = changed.filter(isRecordPath).length;
+    const records = pkg.shownDiff === undefined ? 0 : changed.filter(isRecordPath).length;
     const shownDiff = pkg.shownDiff === undefined ? pkg.diff : pkg.shownDiff !== '' ? pkg.shownDiff : pkg.diff !== '' ? RECORDS_ONLY : '';
     label = pkg.excluded ? `${base}..HEAD, without ${pkg.short}` : range;
     parts = [
@@ -628,7 +631,7 @@ export function reviewPackage(ctx: CommandContext, id: string, options: { base?:
   const later = lastHead !== undefined || (old && options.base === undefined);
   // D-18 Ruling: the smell lens follows the claim pin, so a ticket claimed before the smell cut-off gets none (lane S has no dispatched reviewer and reads no claim)
   const laneOf = ticket.frontmatter?.lane;
-  const claimed = withClaimPins(ctx.root, ctx.snapshot, id);
+  const claimed = claimedOf();
   const smell = (laneOf === 'M' || laneOf === 'L' || laneOf === 'P') && !claimPinBefore(claimed, id, SMELL_LENS_FROM);
   const lenses = lensSection(ctx, laneOf, def, changedFiles, others.repos, later, ticket.frontmatter?.ui === true, smell);
   if (lenses !== undefined) shown.push('## Team lenses', lenses);

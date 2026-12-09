@@ -313,6 +313,14 @@ export const FINDING_KIND_FROM = '0.30.0';
  */
 export const PRODUCT_RULES_FROM = '0.32.0';
 
+/**
+ * GitHub #522: the release from which the `## Diff` of a review package, and of a lens package, leaves out accord's own ticket records (the ticket file, plan, ledger, review, verification and the other record files of
+ * `accord/tickets/`, and the test baseline when the change of it is an exact marked append). A ticket claimed under a pin below it keeps today's package byte for byte, so a ticket in flight is not handed a
+ * different package between two rounds. Read only through claimPinBefore. It is the next release after 0.33.0, the newest released heading of CHANGELOG.md at planning; the release that ships it sets it to its own
+ * version if another release came first, and migration-pin.test.ts follows.
+ */
+export const PACKAGE_RECORDS_FROM = '0.33.1';
+
 /** True only when `pin` is a plain x.y.z below `from` and, when `basePin` is a plain x.y.z, not below `basePin`: the rules before `from` hold. */
 export function pinBefore(from: string, pin: string | undefined, basePin?: string): boolean {
   if (pin === undefined || !PLAIN.test(pin) || compare(pin, from) >= 0) return false;

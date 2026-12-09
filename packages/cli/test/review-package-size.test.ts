@@ -2,7 +2,8 @@
 import { expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cleanup, commitMsg, run, writeFiles } from './helpers/repo.js';
+import { PACKAGE_RECORDS_FROM } from '@accord-dev/accord-core';
+import { claimedUnder, cleanup, commitMsg, run, writeFiles } from './helpers/repo.js';
 import { packageFixture } from './helpers/review-package-fixtures.js';
 
 /** The text of the `heading` section of a package, up to the next line that starts a section; empty when it has none. */
@@ -19,6 +20,7 @@ const RECORDS_LINE = (n: number): string =>
 it('risk:regression the review package leaves ticket records and the test baseline out of ## Diff, counts them under ## Stat, and its security triggers still read the whole diff (#522)', async () => {
   const repo = packageFixture('lane-m');
   try {
+    claimedUnder(repo, PACKAGE_RECORDS_FROM);
     writeFiles(repo, {
       'accord/tickets/T-1/ledger.md': '# Ledger\n\n## Rulings\n(none)\n',
       'accord/tests-baseline.txt': 'legacy#kept\n',
@@ -40,6 +42,22 @@ it('risk:regression the review package leaves ticket records and the test baseli
     expect(stat).toContain(RECORDS_LINE(3));
     // only the fixture's two code triggers: no record file is named, and none is listed as a path the diff does not show
     expect(section(pkg.out, '## Security triggers')).toBe('## Security triggers\n\n.github/workflows/ci.yml: ci-workflow (CI workflow files)\nsrc/run.ts:4: spawn (process spawn)');
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it('risk:regression a ticket claimed before the package records release keeps the whole diff, records and baseline in it, and no records line (#522)', async () => {
+  const repo = packageFixture('lane-m');
+  try {
+    writeFiles(repo, { 'accord/tickets/T-1/ledger.md': '# Ledger\n', 'src/c.ts': 'export const c = 1;\n' });
+    commitMsg(repo, 'records and code');
+    const pkg = await run(['review-package', 'T-1'], repo);
+    expect(pkg.err).toBe('');
+    const diff = section(pkg.out, '## Diff');
+    expect(diff).toContain('diff --git a/accord/tickets/T-1/plan.md');
+    expect(diff).toContain('diff --git a/accord/tickets/T-1/ledger.md');
+    expect(pkg.out).not.toContain('Ticket records left out');
   } finally {
     cleanup(repo);
   }

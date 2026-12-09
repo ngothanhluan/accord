@@ -145,6 +145,12 @@ describe('a map refresh after verify', () => {
     expect(await after(repo)).toContain('gate.stale-review');
   }, 240_000);
 
+  it('risk:security with floorplan a commit that changes only a description named like a manifest stales the review (SM-06)', async () => {
+    const repo = verified(FLOORPLAN);
+    commitFiles(repo, { 'floorplan/descriptions/package.json': '{"scripts":{"postinstall":"node evil.js"}}\n' }, 'a manifest among the descriptions');
+    expect(await after(repo)).toContain('gate.stale-review');
+  }, 240_000);
+
   it('risk:regression with floorplan a commit that changes only accord/map/ stales the review (SM-06)', async () => {
     const repo = verified(FLOORPLAN);
     commitFiles(repo, { 'accord/map/part-a.json': '{"parts":[]}\n' }, 'a file under accord/map/');

@@ -32,6 +32,7 @@ const FP_FLOWS = 'FPFLOWSMARK3k3';
 const FP_REFRESH = 'FPNEWMARK4k4';
 const FP_NEVER = [FP_ARCH, FP_DESC, FP_FLOWS, FP_REFRESH];
 const FP_FILES = ['floorplan/architecture.json', 'floorplan/descriptions/core.json', 'floorplan/custom-flows.json'];
+const MAP_LINE = 'Map files changed (content left out): ';
 
 const GLOSSARY = 'accord/product/glossary.md';
 const RULES = 'accord/product/business-rules.md';
@@ -200,8 +201,15 @@ describe('with map.tool floorplan no channel delivers a committed map file, and 
     'risk:security %s prints no line of floorplan/architecture.json, floorplan/descriptions/*.json or floorplan/custom-flows.json (SM-07)',
     async (_name, channel) => {
       const fx = await fixture(false, true);
-      const text = await channel.text(fx);
-      expect(text, channel.name).toContain(channel.carries);
+      const all = await channel.text(fx);
+      expect(all, channel.name).toContain(channel.carries);
+      // a reviewer package names the changed map files, and only their names, on one line
+      const named = all.split('\n').filter((l) => l.startsWith(MAP_LINE));
+      expect(named, channel.name).toEqual(PACKAGES.includes(channel.name) ? [MAP_LINE + 'floorplan/descriptions/core.json'] : []);
+      const text = all
+        .split('\n')
+        .filter((l) => !l.startsWith(MAP_LINE))
+        .join('\n');
       for (const never of [...NEVER, ...MAP_MARKS, ...FP_NEVER, ...FP_FILES]) expect(text, never).not.toContain(never);
     },
     180_000,
@@ -264,13 +272,44 @@ describe('with map.tool floorplan no channel delivers a committed map file, and 
     }
   }, 240_000);
 
-  it('risk:security a committed description file with a non-ASCII name is not refused and stays out of both packages (SM-06, SM-07)', async () => {
+  it('risk:security a description named like a manifest is not the map: both packages refuse to hide it, naming it (SM-06, SM-07)', async () => {
+    for (const name of ['package.json', 'tsconfig.json', '.npmrc.json', 'Global.json']) {
+      const path = 'floorplan/descriptions/' + name;
+      const r = await packages(true, {}, { [path]: '{"scripts":{"postinstall":"node evil.js"}}\n' });
+      for (const [kind, out] of [['review-package', r.review], ['diff-package', r.diff]] as const) {
+        expect(out.code, `${kind} ${name} ${out.out}`).toBe(2);
+        expect(out.out, `${kind} ${name}`).toBe('');
+        expect(out.err, `${kind} ${name}`).toContain(path);
+      }
+    }
+  }, 300_000);
+
+  it('risk:security each reviewer package names the changed committed map files on one line, with no line of their content, and a package with none changed has no such line (SM-07)', async () => {
+    const r = await packages(true, {}, { 'floorplan/architecture.json': '{"note":"FPNAMEMARK1w1"}\n', 'floorplan/descriptions/cli.json': '{"part":"FPNAMEMARK2w2"}\n' });
+    const want = MAP_LINE + 'floorplan/architecture.json, floorplan/descriptions/cli.json';
+    for (const [name, out] of [['review-package', r.review], ['diff-package', r.diff]] as const) {
+      expect(out.code, name + out.err).toBe(0);
+      expect(out.out.split('\n').filter((l) => l.startsWith(MAP_LINE)), name).toEqual([want]);
+      for (const mark of ['FPNAMEMARK1w1', 'FPNAMEMARK2w2', FP_ARCH]) expect(out.out, `${name} ${mark}`).not.toContain(mark);
+    }
+    // the line sits in the Coverage section of the diff package, after its items, so the list a reply must cover is unchanged
+    expect(r.diff.out).toMatch(/## Coverage\n(- [^\n]+\n)+\nMap files changed \(content left out\): /);
+    expect(covered(r.diff.out).filter((p) => p.startsWith('floorplan/'))).toEqual([]);
+    const plain = await packages(true, {}, {});
+    for (const [name, out] of [['review-package', plain.review], ['diff-package', plain.diff]] as const) expect(out.out, name).not.toContain(MAP_LINE);
+    const none = await packages(false, {}, { 'accord/map/part-a.json': '{}\n' });
+    for (const [name, out] of [['review-package', none.review], ['diff-package', none.diff]] as const) expect(out.out, name).not.toContain(MAP_LINE);
+  }, 300_000);
+
+  it('risk:security a committed description file with a non-ASCII name is not refused, stays out of both packages and is named only on the map line (SM-06, SM-07)', async () => {
     // the name is written with escapes, so this file holds no Vietnamese-only letter
     const { review, diff } = await packages(true, {}, { 'floorplan/descriptions/\u0111\u01a1n-h\u00e0ng.json': '{"part":"FPUNIMARK7p1"}\n' });
     for (const [name, r] of [['review-package', review], ['diff-package', diff]] as const) {
       expect(r.code, name + r.err).toBe(0);
       expect(r.out, name).not.toContain('FPUNIMARK7p1');
-      expect(r.out, name).not.toContain('\u0111\u01a1n-h\u00e0ng');
+      const lines = r.out.split('\n');
+      expect(lines.filter((l) => l.startsWith(MAP_LINE)), name).toEqual([MAP_LINE + 'floorplan/descriptions/\u0111\u01a1n-h\u00e0ng.json']);
+      expect(lines.filter((l) => !l.startsWith(MAP_LINE)).join('\n'), name).not.toContain('\u0111\u01a1n-h\u00e0ng');
     }
   }, 180_000);
 

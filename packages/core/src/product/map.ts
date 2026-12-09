@@ -55,11 +55,18 @@ export function mapPathMatches(path: string, pattern: string): boolean {
   return !rest.includes('/') && rest.length >= suffix.length && rest.endsWith(suffix);
 }
 
-/** The matcher of the map: true exactly for a path that matches one of the layout's committed patterns. */
+/**
+ * File names a tool, a package manager or a runtime reads as its own settings wherever they sit, compared in lower case since a file system may not tell case apart: a manifest that runs scripts on
+ * install, a compiler or runtime config, or a dot name. A committed pattern with a star could take such a name, so a file named so is never the map and a reviewer reads it. A name ending in `rc.json`
+ * is refused only with its leading dot (`.eslintrc.json`), which is how tools read one; `src.json`, the description of a module named src, stays the map.
+ */
+const SETTINGS_NAME = /^(\..*|package\.json|package-lock\.json|composer\.json|deno\.json|tsconfig.*\.json|jsconfig.*\.json|appsettings.*\.json|launchsettings\.json|global\.json)$/;
+
+/** The matcher of the map: true exactly for a path that matches one of the layout's committed patterns and whose file name is not a settings name. */
 export const mapPathOf =
   (layout: MapLayout): ((path: string) => boolean) =>
   (path: string): boolean =>
-    layout.committed.some((pattern) => mapPathMatches(path, pattern));
+    !SETTINGS_NAME.test(path.slice(path.lastIndexOf('/') + 1).toLowerCase()) && layout.committed.some((pattern) => mapPathMatches(path, pattern));
 
 const SPECIAL = new Set(['*', '?', '[', ']']);
 /** A character meant literally in glob magic: a special one as its one-character class; never a backslash, which git for Windows reads as a path separator in a pathspec. */

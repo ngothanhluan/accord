@@ -53,7 +53,13 @@ export interface PackageDiffResult {
   /** with `parts`: the commit lines and the stat, trailing whitespace removed. */
   commits?: string;
   stat?: string;
+  /** the configured map's committed files the range changes, left out of the diff, the stat and the changed list, sorted; only their names are ever printed. */
+  mapFiles: string[];
 }
+
+/** The one line a package prints for the committed map files it left out: their names, never their content; undefined when the range changes none. */
+export const mapFilesLine = (paths: readonly string[]): string | undefined =>
+  paths.length === 0 ? undefined : 'Map files changed (content left out): ' + paths.map((p) => shown(p)).join(', ');
 
 /** A short reason for the one failure that explains itself, else git's own first stderr line. */
 export function why(e: unknown): string {
@@ -115,6 +121,7 @@ export function packageDiff(root: string, o: PackageDiffOptions): PackageDiffRes
   // git also selects every path under the plain text of a pathspec, so a path the map pathspecs select may be one the matcher does not accept as the map (a directory named like a map file's
   // pathspec text). Every path they select is listed over the package's own range and mode, NUL-separated so a name is compared as its exact text, and a package that would hide such a path from a
   // reviewer is refused, as is one whose listing fails. A layout whose committed patterns are all folders selects nothing beyond the matcher and runs no extra git call.
+  let mapFiles: string[] = [];
   if (o.mapLayout.committed.some((p) => !p.endsWith('/'))) {
     const isMap = mapPathOf(o.mapLayout);
     let listed: string[];
@@ -131,6 +138,7 @@ export function packageDiff(root: string, o: PackageDiffOptions): PackageDiffRes
     if (hidden.length > 0) {
       throw new UsageError(`git would leave out of the package a path that is not one of the system map's files: ${hidden.map((p) => shown(p)).join(', ')} - fix: rename each so a reviewer reads it; no package was made`);
     }
+    mapFiles = listed.sort();
   }
   // BUG-LN-19: oldest first without --reverse, since git 2.36 to 2.47 show a clean merge's changes wrong when --reverse meets
   // --remerge-diff (fixed in git 2.48). Each commit's text starts at its \x01 header line; no diff or stat line starts with \x01.
@@ -187,7 +195,7 @@ export function packageDiff(root: string, o: PackageDiffOptions): PackageDiffRes
     }
     return { diff: text.length === 0 ? diff : diff + '\n' + text.join('\n'), unread };
   };
-  const result: PackageDiffResult = { diff: '', changed: [], excluded, short };
+  const result: PackageDiffResult = { diff: '', changed: [], excluded, short, mapFiles };
   if (o.parts === true) {
     result.commits = (excluded
       ? gitLog(['--no-color', '--format=%h %s', base + '..' + head, '^' + def, '--'])

@@ -115,6 +115,31 @@ describe('the matcher of map paths', () => {
     for (const path of ['accord/map/a.json', 'accord/map/x/y.json', 'accord/map', 'accord/map.md', 'floorplan/architecture.json']) expect(none(path), path).toBe(false);
   });
 
+  it('risk:security a description named like a manifest or a dot file is not the map, whatever its case, so a reviewer reads it (SM-06, SM-07)', () => {
+    const isMap = mapPathOf(MAP_LAYOUTS.floorplan);
+    for (const name of [
+      'package.json',
+      'Package.JSON',
+      'package-lock.json',
+      'composer.json',
+      'deno.json',
+      'tsconfig.json',
+      'tsconfig.base.json',
+      'jsconfig.json',
+      'appsettings.json',
+      'appsettings.Development.json',
+      'launchSettings.json',
+      'global.json',
+      '.eslintrc.json',
+      '.babelrc.json',
+      '.json',
+    ])
+      expect(isMap('floorplan/descriptions/' + name), name).toBe(false);
+    for (const name of ['core.json', 'src.json', 'packages.json', 'my-package.json', 'cli.json', 'globals.json']) expect(isMap('floorplan/descriptions/' + name), name).toBe(true);
+    expect(isMap('floorplan/architecture.json')).toBe(true);
+    expect(isMap('floorplan/custom-flows.json')).toBe(true);
+  });
+
   it('risk:security the pathspecs write an exact path with its last character as a class, keep a star, and write every other special character as its class (SM-06)', () => {
     expect(mapPathspecs(MAP_LAYOUTS.floorplan)).toEqual([':(glob)floorplan/architecture.jso[n]', ':(glob)floorplan/descriptions/*.json', ':(glob)floorplan/custom-flows.jso[n]']);
     expect(mapExcludes(MAP_LAYOUTS.floorplan)).toEqual([':(exclude,glob)floorplan/architecture.jso[n]', ':(exclude,glob)floorplan/descriptions/*.json', ':(exclude,glob)floorplan/custom-flows.jso[n]']);

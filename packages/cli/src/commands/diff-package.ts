@@ -32,7 +32,7 @@ import { exportHead } from '../load/export-head.js';
 import type { HeadExport } from '../load/export-head.js';
 import { defaultRefOf, UsageError } from '../load/fs.js';
 import { readLensFiles } from '../load/lens-files.js';
-import { packageDiff, why } from '../load/package-diff.js';
+import { mapFilesLine, packageDiff, why } from '../load/package-diff.js';
 import { originUrl, productChange, readProductText } from '../load/product.js';
 import { assertAgentFile, DIFF_FOLDER, writeAgentFile } from '../load/report.js';
 import { shown } from '../load/script-trust.js';
@@ -175,7 +175,9 @@ export function diffPackage(ctx: CommandContext, base: string | undefined, head:
   const title = `# Diff package ${base}...${head}\nBase: ${baseSha}\nHead: ${headSha}\n${exported === undefined ? '' : `Export: ${exported.dir}\n`}Changed lines: ${lines}`;
   // D-03: the files a reply must cover and those it need not, from git, in full; right after the title, before any repository text
   const coverage = applyExport(coverageOf(changes), exported);
-  const covered = [`## Coverage\n${coverageSection(coverage.required)}`, `## Exempt from coverage\n${exemptSection(coverage.exempt)}`];
+  // the committed map files the package left out are named after the items, never listed as items: a reply need not cover them, and no line of them is shown
+  const mapLine = mapFilesLine(pkg.mapFiles);
+  const covered = [`## Coverage\n${coverageSection(coverage.required)}${mapLine === undefined ? '' : '\n\n' + mapLine}`, `## Exempt from coverage\n${exemptSection(coverage.exempt)}`];
   const notExported =
     exported === undefined
       ? []

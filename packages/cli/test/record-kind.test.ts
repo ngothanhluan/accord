@@ -26,13 +26,22 @@ it('risk:parsing accord record round refuses a Must with no kind or an unlisted 
     expect(missing.out).toContain('finding 1: no kind');
     expect(missing.out).toContain('quality:bypass');
     expect(missing.out).toContain('lens:<team lens name>');
+    // claimed at 0.30.0, the ticket may not use the five generic ids of 0.33.1, so the list a refusal prints leaves them out (#523)
+    expect(missing.out).not.toContain('quality:poison-item');
     expect(() => readFileSync(join(repo, REVIEW), 'utf8')).toThrow();
 
     reply(repo, ...FINDING, '   kind: quality:made-up');
     const unlisted = await run(['record', 'round', 'T-1', 'reply.md'], repo);
     expect(unlisted.code, unlisted.out + unlisted.err).toBe(1);
     expect(unlisted.out).toContain('kind quality:made-up is not on the list');
+    expect(unlisted.out).not.toContain('quality:one-not-many');
     expect(() => readFileSync(join(repo, REVIEW), 'utf8')).toThrow();
+
+    reply(repo, ...FINDING, '   kind: Quality Bypass');
+    const unreadable = await run(['record', 'round', 'T-1', 'reply.md'], repo);
+    expect(unreadable.code, unreadable.out + unreadable.err).toBe(1);
+    expect(unreadable.out).toContain('quality:bypass');
+    expect(unreadable.out).not.toContain('quality:stale-snapshot');
 
     reply(repo, ...FINDING, '   kind: quality:bypass');
     const written = await run(['record', 'round', 'T-1', 'reply.md'], repo);

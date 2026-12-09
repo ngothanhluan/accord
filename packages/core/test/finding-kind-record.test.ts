@@ -120,6 +120,24 @@ it('risk:regression the five generic kinds are refused for a ticket claimed from
   expect(kinds([finding('Nice', 1, 'kind: quality:one-not-many')], '0.33.0')).toEqual([]);
 });
 
+it('risk:regression the kind list a refusal prints leaves out the five generic ids for a ticket claimed before 0.33.1, in the record problem and the writer fault alike (#523)', () => {
+  const generic = ['quality:poison-item', 'quality:unbounded-expansion', 'quality:stale-snapshot', 'quality:partial-failure-replay', 'quality:one-not-many'];
+  for (const reason of [kinds([finding('Must', 1)], '0.33.0')[0].reason, kinds([finding('Must', 1, 'kind: quality:made-up')], '0.33.0')[0].reason, kindListText(true)]) {
+    expect(reason).toContain('quality:bypass');
+    for (const id of generic) expect(reason, id).not.toContain(id);
+  }
+  for (const reason of [kinds([finding('Must', 1)], '0.33.1')[0].reason, kinds([finding('Must', 1, 'kind: quality:made-up')], '0.33.1')[0].reason, kindListText()]) {
+    for (const id of generic) expect(reason, id).toContain(id);
+  }
+  const early = appendRound('review', undefined, reviewReply('kind: Quality Bypass'), { ...REVIEW_OPTS, earlierKinds: true });
+  const now = appendRound('review', undefined, reviewReply('kind: Quality Bypass'), REVIEW_OPTS);
+  if (!('faults' in early) || !('faults' in now)) throw new Error('a kind that is no id is refused');
+  for (const id of generic) {
+    expect(early.faults[0].reason, id).not.toContain(id);
+    expect(now.faults[0].reason, id).toContain(id);
+  }
+});
+
 it('risk:parsing a Must marked risk: data-loss with no kind is a problem like any other, and its risk mark is never read as a kind (12-ac-10, D-20)', () => {
   const bare = [finding('Must', 1, 'risk: data-loss')];
   expect(kinds(bare)).toHaveLength(1);

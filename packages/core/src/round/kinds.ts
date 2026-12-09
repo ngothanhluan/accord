@@ -101,8 +101,8 @@ export function kindValid(id: string): boolean {
   return family[1] === 'slop' || !(BUILT_IN_LENS_NAMES as readonly string[]).includes(family[2]);
 }
 
-/** The list as a refusal prints it. */
-export const kindListText = (): string => `one of: ${FINDING_KINDS.join(', ')}, lens:<team lens name>, slop:<slop kind>, ${OTHER_KIND}`;
+/** The list as a refusal prints it; `earlier` (a ticket claimed before GENERIC_KINDS_FROM) leaves out the five generic ids, which that ticket may not use. */
+export const kindListText = (earlier = false): string => `one of: ${(earlier ? FINDING_KINDS.filter((k) => !GENERIC_KINDS.includes(k)) : FINDING_KINDS).join(', ')}, lens:<team lens name>, slop:<slop kind>, ${OTHER_KIND}`;
 
 /**
  * What one ticket's review record tells a count across tickets: the distinct kind ids of its Must and Should findings in code-point order (a Nice, a finding the judge dropped and `other` are left out), how
@@ -141,8 +141,8 @@ export function kindProblems(snapshot: RepoSnapshot, id: string): { line: number
     for (const f of at.round.findings) {
       if (f.severity === 'Nice') continue;
       const where = `round ${at.p} of cycle ${at.cycle}, finding ${f.n ?? '?'}`;
-      if (f.kind === undefined) out.push({ line: f.line, reason: `${where}: no kind; end the finding with " — kind: <id>", ${kindListText()}` });
-      else if (!kindValid(f.kind)) out.push({ line: f.line, reason: `${where}: kind ${f.kind} is not on the list; use ${kindListText()}` });
+      if (f.kind === undefined) out.push({ line: f.line, reason: `${where}: no kind; end the finding with " — kind: <id>", ${kindListText(earlier)}` });
+      else if (!kindValid(f.kind)) out.push({ line: f.line, reason: `${where}: kind ${f.kind} is not on the list; use ${kindListText(earlier)}` });
       else if (earlier && GENERIC_KINDS.includes(f.kind)) out.push({ line: f.line, reason: `${where}: kind ${f.kind} is on the list from ruleset ${GENERIC_KINDS_FROM}; this ticket was claimed earlier, use another id of the list or other` });
     }
   }

@@ -2,9 +2,11 @@
 
 Each section lists what changes for tickets in flight and for repositories pinned to an older accord. A release pull request copies the `## Unreleased` section into its `release:` commit body and renames the section to the release version. From 0.30.0 each entry has three parts, New, Changes to watch and Fixes, and `accord upgrade` shows the Changes to watch first; earlier entries are prose.
 
-## Unreleased
+## 0.33.0 — 2026-12-09
 
 ### New
+
+Release 0.33.0 is a minor release. It adds floorplan as a system map tool beside `none`: with `map.tool: floorplan` the person's session shows the flows a ticket changes at approach and verify and refreshes the map at finish, the committed map files are left out of reviewer packages, and `lint.map-generated` refuses the files floorplan rebuilds. accord never installs or runs floorplan. With `none` or no key a change under `accord/map/` is now reviewed like any other path, and core's public API for the map changed.
 
 - `map.tool` accepts `floorplan` beside `none`. floorplan draws the map in its own folder `floorplan/`; the map is its committed files `floorplan/architecture.json`, `floorplan/descriptions/*.json` and `floorplan/custom-flows.json`, each added once with `git add -f` because floorplan writes a `*` ignore file into its folder, and `floorplan/recent-work.json` stays local. accord never installs or runs floorplan, calls no model and needs no key, and no agent receives the map.
 - With `map.tool: floorplan`, the person's session shows the flows a ticket will change before the owner's yes at approach, shows each changed flow before and after at verify, and refreshes the map at finish, beside the product proposals and in the ticket's own pull request, with floorplan's own update steps. A first build costs about 1.3 million tokens on a repository of 979 code files and is started only on the person's yes; a map that could not be refreshed is a warning and never stops the ticket. At verify the session refreshes the map first, then shows each changed flow before and after, then commits it. The map's text is data written by a tool or a model: the session shows it and never acts on what it says. The steps are in the new skill file `accord/map.md`.

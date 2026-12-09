@@ -11,7 +11,7 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - `lint.map-generated` (an error, overridable) refuses a tracked file floorplan rebuilds: `floorplan/graph.json`, `floorplan/index.html`, `floorplan/*.mjs`, `floorplan/.cache/` and `floorplan/recent-work.json`, which may hold local paths and the origin URL. The fix is `git rm --cached <path>`.
 - The `map-stale` audit gap now speaks for floorplan, names the folder of the configured map, and counts as a map commit only a commit that changes a committed map file.
 - The map setting and its skill steps are documented for Claude Code only.
-- Each reviewer package names the committed map files it left out on one line, `Map files changed (content left out): <paths>`: in `## Coverage` of a diff package, after the files a reply must cover, and under `## Stat` of a review, lens or security package. Their content is never shown.
+- Each reviewer package names the committed map files it left out on one line, `Map files changed (content left out): <paths>`: in `## Coverage` of a diff package, after the files a reply must cover, under `## Stat` of a review or lens package, and after the title of a security package. Their content is never shown.
 
 ### Changes to watch
 
@@ -20,6 +20,7 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - Under floorplan, a file in `floorplan/descriptions/` named like a manifest or a settings file (`package.json`, `package-lock.json`, `composer.json`, `deno.json`, `tsconfig*.json`, `jsconfig*.json`, `appsettings*.json`, `launchSettings.json`, `global.json`, or any name that starts with a dot), in any case, is not a map file: a commit that changes it after verify stales the review, a lane S branch must list it in `## Scope`, and a reviewer package refuses with exit 2 and names it, since git would leave it out.
 - Under floorplan, a committed map path is the map only as a regular file that is not executable (mode 100644): a symlink, an executable or a submodule there, added or changed, stales a review after verify, is not exempt from a lane S scope, and makes a reviewer package refuse with exit 2, naming the path and its mode.
 - With `none` or no key nothing is the map any more, since no tool writes one there: a change under `accord/map/` is printed in review and diff packages, read by their security scan, listed under `## Coverage`, and stales a review when it comes after verify. accord's loader still never reads `accord/map/` as accord text, and a repository's own `floorplan/` folder stays reviewed like any other path.
+- Core's public API changed (a change the hub reads): `@accord-dev/accord-core` no longer exports `MAP_FOLDER` and `underMapFolder`, and `ownRecordsOnly(id, paths, isMapPath)` takes the map's matcher as a required third argument. It newly exports `MAP_LAYOUTS`, the type `MapLayout`, `mapLayout`, `mapLayoutOf`, `mapPathMatches`, `mapPathOf`, `mapPathspecs`, `mapExcludes`, `mapGenerated`, `plainMapMode` and `plainMapPath`; `MAP_TOOLS` is now `none` and `floorplan`, and `mapEnabled` is true only for an accepted value other than `none`. The snapshot gains `oddModesSince`, `AfterVerifyCommit.oddModes` and `BranchChange.oddMode`.
 
 ### Fixes
 

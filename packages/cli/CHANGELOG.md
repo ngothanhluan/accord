@@ -4,9 +4,11 @@
 
 Each section lists what changes for tickets in flight and for repositories pinned to an older accord. A release pull request copies the `## Unreleased` section into its `release:` commit body and renames the section to the release version. From 0.30.0 each entry has three parts, New, Changes to watch and Fixes, and `accord upgrade` shows the Changes to watch first; earlier entries are prose.
 
-## Unreleased
+## 0.33.1 — 2026-12-09
 
 ### New
+
+Release 0.33.1 is a patch release from the open GitHub issues. `accord pr wait` no longer ends on the session's own thread replies, the review package leaves the ticket records accord writes out of its diff and reports its size, a decision that can lose user data goes to the owner instead of becoming a Ruling, reviewers test Rulings instead of trusting them, and the quality lens and the verifier look for five generic defect kinds and check the Intent with more than one item.
 
 - `accord review-package <id> --out <file>` prints after `file:` a `size:` line with the package's bytes and its three largest sections, and a `split:` line when the package is over 262144 bytes, which names the review by area the review stage already uses; nothing is split for you. The ruleset, epic, conventions, glossary and rules blocks the package carries count toward the size line's total but not toward the 262144 bytes or the list of largest sections, since splitting cannot remove them. (#522)
 - Five generic defect kinds for review findings, each asked for by a line of the quality lens: `quality:poison-item`, `quality:unbounded-expansion`, `quality:stale-snapshot`, `quality:partial-failure-replay` and `quality:one-not-many`. They are ids of the list for a ticket claimed at or after 0.33.1; a ticket claimed from 0.30.0 up to 0.33.0 has a review record that records one of them refused by the record check, and uses another id or `other`. (#523)

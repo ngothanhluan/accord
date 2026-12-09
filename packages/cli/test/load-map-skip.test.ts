@@ -236,8 +236,12 @@ describe('the map.tool setting', () => {
       expect(schemaErrors(lint.out), extra).toEqual([]);
       for (const argv of [['status'], ['lint'], ['audit']]) {
         const r = await run(argv, repo);
-        // the one line allowed is the audit's list of keys a release added, which names every new key whether or not it is set
-        const text = (r.out + r.err).split('\n').filter((l) => !l.startsWith('fact: new-key:')).join('\n');
+        // the lines allowed are the audit's list of keys a release added, which names every new key whether or not it is set, and its list of rendered skill files the fixture
+        // lacks, which names the skill file map.md whatever the setting
+        const text = (r.out + r.err)
+          .split('\n')
+          .filter((l) => !l.startsWith('fact: new-key:') && !l.startsWith('gap: render-missing:'))
+          .join('\n');
         expect(text, argv.join(' ')).not.toMatch(/\bmap\b/i);
       }
     }

@@ -1,7 +1,7 @@
 // What `accord gate done` reads of the product files for gate.product-after-review: their texts at each commit the ticket's ticks and review were made against and at HEAD, read for the gated ticket alone.
 // A file is read only when it is a regular file at both commits; any git failure is an `error` entry, which the rule reports (fail closed). Nothing here writes.
 import { execFileSync } from 'node:child_process';
-import { BUSINESS_RULES_FILE, claimPinBefore, isSha, normaliseText, PRODUCT_FILES, PRODUCT_RULES_FROM, scannedAddedLines, SECURITY_FILE } from '@accord-dev/accord-core';
+import { BUSINESS_RULES_FILE, claimPinBefore, isSha, mapLayoutOf, normaliseText, PRODUCT_FILES, PRODUCT_RULES_FROM, scannedAddedLines, SECURITY_FILE } from '@accord-dev/accord-core';
 import type { ProductSince, RepoSnapshot, RuleTexts } from '@accord-dev/accord-core';
 import { catBatch, defaultRefOf, gitFilesAt, isAncestorOf } from './fs.js';
 import { packageDiff, roundOneBase } from './package-diff.js';
@@ -79,7 +79,7 @@ function withChanged(root: string, snapshot: RepoSnapshot, id: string, entries: 
     const def = defaultRefOf(root);
     const base = roundOneBase(root, snapshot, id, { defaultRef: def });
     if (base !== undefined) {
-      const pkg = packageDiff(root, { base, head: 'HEAD', def, allowPlainLog: false });
+      const pkg = packageDiff(root, { base, head: 'HEAD', def, allowPlainLog: false, mapLayout: mapLayoutOf(snapshot) });
       changed = { added: scannedAddedLines(pkg.diff, { generated: snapshot.config?.generated ?? [] }), paths: pkg.changed };
     }
   } catch {

@@ -15,7 +15,8 @@ import {
   exemptSection,
   fetchLine,
   isRunnableLens,
-  MAP_FOLDER,
+  mapExcludes,
+  mapLayoutOf,
   lensesSection,
   lensMatches,
   otherRepositoryLine,
@@ -37,9 +38,6 @@ import { shown } from '../load/script-trust.js';
 import type { CommandContext } from '../run.js';
 import { securitySections, securityText } from './review-package.js';
 
-/** The committed system map is for the person: a package of a reviewer neither shows a line of it nor counts it among the changes a reply must cover. */
-const NO_MAP = ':(exclude)' + MAP_FOLDER;
-
 /** The commit a ref names, as its full sha. A ref that starts with `-` is refused before any git call could read it as an option. */
 function commitOf(root: string, ref: string): string {
   if (ref.startsWith('-')) throw new UsageError('not a git ref: ' + ref);
@@ -55,8 +53,8 @@ function commitOf(root: string, ref: string): string {
 }
 
 /** Lines added plus lines removed over `range`; a binary file's `-` counts 0. Renames are not followed, so a moved file counts as removed and added: the total never reads low. */
-function changedLines(root: string, range: string): number {
-  const out = execFileSync('git', ['diff', '--numstat', '--no-color', '--no-ext-diff', '--no-renames', range, '--', NO_MAP], {
+function changedLines(root: string, range: string, noMap: readonly string[]): number {
+  const out = execFileSync('git', ['diff', '--numstat', '--no-color', '--no-ext-diff', '--no-renames', range, '--', ...noMap], {
     cwd: root,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -75,16 +73,16 @@ function changedLines(root: string, range: string): number {
  * D-03: every change of `range` as git reports it, by full path: the modes and status from `git diff --raw -z`, and from `--numstat -z` whether the file is binary (`-` for both counts).
  * Renames are not followed, so a moved file is a deletion and an addition and both stay in the list. NUL-separated, so no name is quoted or cut.
  */
-function changedFiles(root: string, range: string): ChangedFile[] {
+function changedFiles(root: string, range: string, noMap: readonly string[]): ChangedFile[] {
   const git = (args: string[]): string =>
     execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
   const binary = new Set<string>();
-  for (const entry of git(['diff', '--numstat', '-z', '--no-color', '--no-ext-diff', '--no-renames', range, '--', NO_MAP]).split('\0')) {
+  for (const entry of git(['diff', '--numstat', '-z', '--no-color', '--no-ext-diff', '--no-renames', range, '--', ...noMap]).split('\0')) {
     const first = entry.indexOf('\t');
     const second = first < 0 ? -1 : entry.indexOf('\t', first + 1);
     if (second >= 0 && entry.startsWith('-\t-\t')) binary.add(entry.slice(second + 1));
   }
-  const parts = git(['diff', '--raw', '-z', '--no-color', '--no-ext-diff', '--no-renames', '--no-abbrev', range, '--', NO_MAP]).split('\0');
+  const parts = git(['diff', '--raw', '-z', '--no-color', '--no-ext-diff', '--no-renames', '--no-abbrev', range, '--', ...noMap]).split('\0');
   const files: ChangedFile[] = [];
   for (let i = 0; i < parts.length; i++) {
     const meta = parts[i] as string;
@@ -153,14 +151,17 @@ export function diffPackage(ctx: CommandContext, base: string | undefined, head:
   const baseSha = commitOf(ctx.root, base);
   const headSha = commitOf(ctx.root, head);
   const range = `${baseSha}...${headSha}`;
+  // the committed system map is for the person: a package of a reviewer neither shows a line of the configured tool's committed map files nor counts them among the changes a reply must cover
+  const mapLayout = mapLayoutOf(ctx.snapshot);
+  const noMap = mapExcludes(mapLayout);
   let pkg;
   let lines: number;
   let changes: ChangedFile[];
   try {
     // def undefined: no merge from a default branch is left out, since these two commits are the whole question
-    pkg = packageDiff(ctx.root, { base: baseSha, head: headSha, def: undefined, allowPlainLog: false, parts: true });
-    lines = changedLines(ctx.root, range);
-    changes = changedFiles(ctx.root, range);
+    pkg = packageDiff(ctx.root, { base: baseSha, head: headSha, def: undefined, allowPlainLog: false, parts: true, mapLayout });
+    lines = changedLines(ctx.root, range, noMap);
+    changes = changedFiles(ctx.root, range, noMap);
   } catch (e) {
     if (e instanceof UsageError) throw e;
     throw new UsageError(`cannot diff ${base}...${head}: ${why(e)}`);

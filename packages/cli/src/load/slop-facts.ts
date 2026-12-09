@@ -19,7 +19,7 @@ import {
   sortHits,
   TESTS_BASELINE,
 } from '@accord-dev/accord-core';
-import { claimPinBefore, reviewSkipped, SLOP_FROM, workOf } from '@accord-dev/accord-core';
+import { claimPinBefore, mapLayoutOf, reviewSkipped, SLOP_FROM, workOf } from '@accord-dev/accord-core';
 import type { RepoSnapshot, SkillFile, SlopFacts } from '@accord-dev/accord-core';
 import { defaultRefOf, gitFilesAt, UsageError } from './fs.js';
 import { packageDiff, roundOneBase, why } from './package-diff.js';
@@ -76,7 +76,7 @@ export function slopFacts(root: string, snapshot: RepoSnapshot, id: string, rend
     if (base === undefined) return { error: 'the ticket has no round-one base: the plan records no baseline' };
     let pkg;
     try {
-      pkg = packageDiff(root, { base, head: 'HEAD', def, allowPlainLog: false });
+      pkg = packageDiff(root, { base, head: 'HEAD', def, allowPlainLog: false, mapLayout: mapLayoutOf(snapshot) });
     } catch (e) {
       throw new Error(`git failed reading the ticket's diff: ${e instanceof UsageError ? e.message : why(e)}`, { cause: e });
     }

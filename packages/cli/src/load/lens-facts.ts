@@ -2,7 +2,7 @@
 // for `accord round` and, from plan 11-07, `accord gate done`; and the range each round's package read, which `accord review-package --lens <name> --round <k>` resolves through the same function
 // (lensRoundRanges), so the package, the rule and the dispatch the rule prints never disagree. A round's package printed lenses only for the first round of the record and each `(final review)` round (Ruling
 // R6 of plan 11-04). Every git failure is an `error` fact, which the rule reports (fail closed); nothing here writes.
-import { claimPinBefore, isRunnableLens, lensesFor, lensOn, parseLens, SMELL_LENS, SMELL_LENS_FROM, UI_LENS, workOf } from '@accord-dev/accord-core';
+import { claimPinBefore, isRunnableLens, lensesFor, lensOn, mapLayoutOf, parseLens, SMELL_LENS, SMELL_LENS_FROM, UI_LENS, workOf } from '@accord-dev/accord-core';
 import type { LensFacts, LensFile, LensMode, RepoSnapshot } from '@accord-dev/accord-core';
 import { currentBranch, defaultRefOf, UsageError } from './fs.js';
 import { readLensFiles } from './lens-files.js';
@@ -89,7 +89,7 @@ export function lensRoundPackages(root: string, snapshot: RepoSnapshot, id: stri
       if (!r.lenses) return { ...r, printed: [] };
       let pkg;
       try {
-        pkg = packageDiff(root, { base: r.base, head: r.head, def, allowPlainLog: false });
+        pkg = packageDiff(root, { base: r.base, head: r.head, def, allowPlainLog: false, mapLayout: mapLayoutOf(snapshot) });
       } catch (e) {
         throw new Error(`git failed reading the package of review round ${k + 1}: ${e instanceof UsageError ? e.message : why(e)}`, { cause: e });
       }

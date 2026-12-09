@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
-import { BUSINESS_RULES_FILE, changedTestLine, claimPinBefore, CONVENTIONS_FILE, deliveredLines, deliveredRules, epicBlock, GLOSSARY_FILE, interfaceSigns, isSha, lensesFor, matchedHunks, outsideScope, parseLens, PRODUCT_RULES_FROM, productBlocks, redFirstTasks, securityExemptRounds, securitySpec, securityTriggers, slopLine, SMELL_LENS, SMELL_LENS_FROM, stageOff, triggerText, UI_LENS, undeclaredFiles, workOf } from '@accord-dev/accord-core';
+import { BUSINESS_RULES_FILE, changedTestLine, claimPinBefore, CONVENTIONS_FILE, deliveredLines, deliveredRules, epicBlock, GLOSSARY_FILE, interfaceSigns, isSha, lensesFor, MAP_LAYOUTS, mapLayoutOf, matchedHunks, outsideScope, parseLens, PRODUCT_RULES_FROM, productBlocks, redFirstTasks, securityExemptRounds, securitySpec, securityTriggers, slopLine, SMELL_LENS, SMELL_LENS_FROM, stageOff, triggerText, UI_LENS, undeclaredFiles, workOf } from '@accord-dev/accord-core';
 import type { LensFile, RepoSnapshot } from '@accord-dev/accord-core';
 import { withClaimPins } from '../load/claim-facts.js';
 import { currentBranch, defaultRefOf, gitTracked, UsageError } from '../load/fs.js';
@@ -122,7 +122,7 @@ function securityRoundPackage(ctx: CommandContext, id: string, asked: string, ou
   const range = `${abbrev(at.base)}...${abbrev(at.head)}`;
   let pkg;
   try {
-    pkg = packageDiff(ctx.root, { base: at.base, head: at.head, def: defaultRefOf(ctx.root), allowPlainLog: false });
+    pkg = packageDiff(ctx.root, { base: at.base, head: at.head, def: defaultRefOf(ctx.root), allowPlainLog: false, mapLayout: mapLayoutOf(ctx.snapshot) });
   } catch (e) {
     if (e instanceof UsageError) throw e;
     throw new UsageError(`cannot diff round ${k} (${range}): ${why(e)}`);
@@ -207,7 +207,8 @@ export function repositorySections(ctx: CommandContext, id: string, options: { b
     }
     let pkg;
     try {
-      pkg = packageDiff(clone, { base, head: tip, def: defaultRefOf(clone), allowPlainLog: false, parts: true });
+      // the map covers the main repository only, and files accord was not told are that repository's map are never left out
+      pkg = packageDiff(clone, { base, head: tip, def: defaultRefOf(clone), allowPlainLog: false, parts: true, mapLayout: MAP_LAYOUTS.none });
     } catch (e) {
       if (e instanceof UsageError) throw e;
       throw new UsageError(`cannot diff ${name} ${abbrev(base)}...${abbrev(tip)}: ${why(e)}`);
@@ -373,7 +374,7 @@ function lensRoundPackage(ctx: CommandContext, id: string, name: string, asked: 
   const range = `${abbrev(at.base)}...${abbrev(at.head)}`;
   let pkg;
   try {
-    pkg = packageDiff(ctx.root, { base: at.base, head: at.head, def: defaultRefOf(ctx.root), allowPlainLog: false, parts: true });
+    pkg = packageDiff(ctx.root, { base: at.base, head: at.head, def: defaultRefOf(ctx.root), allowPlainLog: false, parts: true, mapLayout: mapLayoutOf(ctx.snapshot) });
   } catch (e) {
     if (e instanceof UsageError) throw e;
     throw new UsageError(`cannot diff round ${k} (${range}): ${why(e)}`);
@@ -514,7 +515,7 @@ export function reviewPackage(ctx: CommandContext, id: string, options: { base?:
   let unread: string[] | undefined;
   try {
     // ST-LN-36: the package diff of a head is one function (the security record rule reads each round's head through it); ST-LN-26's exclusion of a merge from the default branch lives there.
-    const pkg = packageDiff(ctx.root, { base, head: 'HEAD', def, allowPlainLog: old, parts: true });
+    const pkg = packageDiff(ctx.root, { base, head: 'HEAD', def, allowPlainLog: old, parts: true, mapLayout: mapLayoutOf(ctx.snapshot) });
     const changed = pkg.changed;
     label = pkg.excluded ? `${base}..HEAD, without ${pkg.short}` : range;
     parts = [

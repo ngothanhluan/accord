@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cleanup, commitMsg, gitRun, makeEmptyRepo, mergeMsg, run, writeFiles } from './helpers/repo.js';
 import { fixtureTicket, PACKAGE_FIXTURES, packageFixture } from './helpers/review-package-fixtures.js';
-import { DEFAULT_SECURITY, loadSnapshot, parseSecurityFile, securityTriggers, triggerText } from '@accord-dev/accord-core';
+import { DEFAULT_SECURITY, loadSnapshot, MAP_LAYOUTS, parseSecurityFile, securityTriggers, triggerText } from '@accord-dev/accord-core';
 import { defaultRefOf, loadFromFs } from '../src/load/fs.js';
 import { packageDiff, roundOneBase } from '../src/load/package-diff.js';
 import { CONFIG, LANE_S_BODY, laneTicket, PLAN } from '../../../test/helpers/lane.js';
@@ -119,7 +119,7 @@ it.each(PACKAGE_FIXTURES)(
       const printed = (await run(['review-package', id], repo)).out;
       const base = roundOneBase(repo, loadSnapshot(loadFromFs(repo)), id);
       expect(base).toBeDefined();
-      const pkg = packageDiff(repo, { base: base as string, head: 'HEAD', def: defaultRefOf(repo), allowPlainLog: false, parts: true });
+      const pkg = packageDiff(repo, { base: base as string, head: 'HEAD', def: defaultRefOf(repo), allowPlainLog: false, parts: true, mapLayout: MAP_LAYOUTS.none });
       expect(pkg.excluded).toBe(kind === 'excluded');
       expect(printed).toContain('## Diff\n\n' + pkg.diff);
       expect(printed).toContain('## Stat\n\n' + pkg.stat);
@@ -136,7 +136,7 @@ it('risk:regression packageDiff of an earlier head holds only the changes up to 
   const repo = packageFixture('lane-m');
   try {
     const base = roundOneBase(repo, loadSnapshot(loadFromFs(repo)), 'T-1') as string;
-    const at = (head: string) => packageDiff(repo, { base, head, def: defaultRefOf(repo), allowPlainLog: false });
+    const at = (head: string) => packageDiff(repo, { base, head, def: defaultRefOf(repo), allowPlainLog: false, mapLayout: MAP_LAYOUTS.none });
     expect(at('HEAD').changed).toEqual(['.github/workflows/ci.yml', 'accord/tickets/T-1/plan.md', 'docs/notes.md', 'src/a.ts', 'src/run.ts']);
     const earlier = at('HEAD~1');
     expect(earlier.changed).toEqual(['accord/tickets/T-1/plan.md', 'src/a.ts']);
@@ -400,7 +400,7 @@ it('risk:security a -diff file is scanned in a package that leaves out a merge f
     mergeMsg(repo, 'main', 'merge main');
     writeFiles(repo, { 'evil2.js': EVIL.replace('execSync', 'execFileSync') });
     commitMsg(repo, 'fix after the merge');
-    const pkg = packageDiff(repo, { base, head: 'HEAD', def: defaultRefOf(repo), allowPlainLog: false });
+    const pkg = packageDiff(repo, { base, head: 'HEAD', def: defaultRefOf(repo), allowPlainLog: false, mapLayout: MAP_LAYOUTS.none });
     expect(pkg.excluded).toBe(true);
     const found = securityTriggers(DEFAULT_SECURITY, pkg.diff, pkg.changed, { generated: [] }).map(triggerText);
     expect(found).toContain('evil.js:1: spawn (process spawn)');
@@ -434,7 +434,7 @@ it.each([
     mergeMsg(repo, 'main', 'merge main');
     writeFiles(repo, { 'src/run.ts': RUN_NEW + 'fork();\n' });
     commitMsg(repo, 'fix after the merge');
-    const pkg = packageDiff(repo, { base, head: 'HEAD', def: defaultRefOf(repo), allowPlainLog: false });
+    const pkg = packageDiff(repo, { base, head: 'HEAD', def: defaultRefOf(repo), allowPlainLog: false, mapLayout: MAP_LAYOUTS.none });
     expect(pkg.excluded).toBe(true);
     const found = securityTriggers(DEFAULT_SECURITY, pkg.diff, pkg.changed, { generated: [] }).map(triggerText);
     expect(found.filter((t) => t.includes('cannot tell'))).toEqual([]);
@@ -474,7 +474,7 @@ it('risk:resource a -diff file whose text is over the buffer is left as its bina
         mergeMsg(repo, 'main', 'merge main');
       }
       // a small text buffer stands for the 64 MiB one; the other git reads keep theirs
-      const pkg = packageDiff(repo, { base, head: 'HEAD', def: defaultRefOf(repo), allowPlainLog: false, textLimit: 2048 });
+      const pkg = packageDiff(repo, { base, head: 'HEAD', def: defaultRefOf(repo), allowPlainLog: false, textLimit: 2048, mapLayout: MAP_LAYOUTS.none });
       expect(pkg.excluded).toBe(excluded);
       expect(pkg.unread).toEqual(['big.js']);
       expect(pkg.diff).toMatch(/Binary files \/dev\/null and b\/big\.js differ/);
@@ -484,7 +484,7 @@ it('risk:resource a -diff file whose text is over the buffer is left as its bina
       expect(found.filter((t) => t.includes('big.js'))).toEqual(['(cannot tell: big.js: too large to read as text, so its lines were not scanned)']);
     }
     // with the real buffer nothing is unread
-    const whole = packageDiff(repo, { base: gitRun(repo, 'rev-parse', 'main~1').trim(), head: 'HEAD', def: defaultRefOf(repo), allowPlainLog: false });
+    const whole = packageDiff(repo, { base: gitRun(repo, 'rev-parse', 'main~1').trim(), head: 'HEAD', def: defaultRefOf(repo), allowPlainLog: false, mapLayout: MAP_LAYOUTS.none });
     expect(whole.unread).toBeUndefined();
   } finally {
     cleanup(repo);

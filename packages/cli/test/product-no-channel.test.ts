@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { MAP_LAYOUTS, mapPathOf, readCoverage } from '@accord-dev/accord-core';
 import { CONFIG, laneTicket, LANE_S_BODY, PLAN } from '../../../test/helpers/lane.js';
 import { A, envOf } from './helpers/worktree.js';
 import { claimedUnder, cleanup, commitAll, commitMsg, gitRun, makeEmptyRepo, makeLaneRepo, run, writeFiles } from './helpers/repo.js';
@@ -21,6 +22,14 @@ const MAP_SOURCES = 'MAPSRCMARK2g7';
 const MAP_PART = 'MAPPARTMARK3h8';
 const MAP_REFRESH = 'MAPNEWMARK4j9';
 const NEVER = [CANDIDATE, RETIRED_RULE, RETIRED_TERM, DOMAIN, MAP_SOURCES, MAP_PART, MAP_REFRESH];
+// with map.tool floorplan the map is floorplan's committed files: committed at the base and refreshed on the ticket's branch, they reach no channel either
+const FLOORPLAN = 'map:\n  tool: floorplan\n';
+const FP_ARCH = 'FPARCHMARK1k1';
+const FP_DESC = 'FPDESCMARK2k2';
+const FP_FLOWS = 'FPFLOWSMARK3k3';
+const FP_REFRESH = 'FPNEWMARK4k4';
+const FP_NEVER = [FP_ARCH, FP_DESC, FP_FLOWS, FP_REFRESH];
+const FP_FILES = ['floorplan/architecture.json', 'floorplan/descriptions/core.json', 'floorplan/custom-flows.json'];
 
 const GLOSSARY = 'accord/product/glossary.md';
 const RULES = 'accord/product/business-rules.md';
@@ -30,8 +39,19 @@ afterEach(() => {
   while (repos.length > 0) cleanup(repos.pop() as string);
 });
 
-/** The team's three files, the candidates, the rules domain file and the retired lines; `live` puts two markers into live lines instead of leaving those lines plain. */
-function productFiles(live: boolean): Record<string, string> {
+/**
+ * The team's three files, the candidates, the rules domain file and the retired lines; `live` puts two markers into live lines instead of leaving those lines plain. With `floorplan` the config sets
+ * map.tool to floorplan and floorplan's three committed map files take the place of accord/map/.
+ */
+function productFiles(live: boolean, floorplan = false): Record<string, string> {
+  const map: Record<string, string> = floorplan
+    ? {
+        'accord/config.yml': CONFIG + FLOORPLAN,
+        'floorplan/architecture.json': `{"note":"${FP_ARCH}"}\n`,
+        'floorplan/descriptions/core.json': `{"part":"${FP_DESC}"}\n`,
+        'floorplan/custom-flows.json': `{"flow":"${FP_FLOWS}"}\n`,
+      }
+    : { 'accord/map/sources.json': `{"note":"${MAP_SOURCES}"}\n`, 'accord/map/part-a.json': `{"part":"${MAP_PART}"}\n` };
   return {
     'accord/product/conventions.md': '- Keep every function under forty lines.\n- Rejected: a queue — too slow\n',
     [GLOSSARY]: ['# Glossary', '', `- **Basket** — the items a buyer holds ${live ? LIVE_TERM : ''} — Code: Basket — Not: bag`.replace('  ', ' '), '', '## Retired', '', `- **Old ${RETIRED_TERM}** — no longer used`, ''].join('\n'),
@@ -48,8 +68,7 @@ function productFiles(live: boolean): Record<string, string> {
     ].join('\n'),
     'accord/product/candidates.md': `- ${CANDIDATE} a behaviour seen in the code and not yet answered\n`,
     'accord/product/rules/money.md': `${DOMAIN} the reasons behind the rounding rule\n`,
-    'accord/map/sources.json': `{"note":"${MAP_SOURCES}"}\n`,
-    'accord/map/part-a.json': `{"part":"${MAP_PART}"}\n`,
+    ...map,
   };
 }
 
@@ -66,8 +85,8 @@ function identity(repo: string): void {
   gitRun(repo, 'config', 'commit.gpgsign', 'false');
 }
 
-async function fixture(live: boolean): Promise<Fixture> {
-  const repo = makeLaneRepo(productFiles(live));
+async function fixture(live: boolean, floorplan = false): Promise<Fixture> {
+  const repo = makeLaneRepo(productFiles(live, floorplan));
   repos.push(repo);
   identity(repo);
   const base = commitMsg(repo, 'base');
@@ -76,7 +95,9 @@ async function fixture(live: boolean): Promise<Fixture> {
   writeFiles(repo, {
     'accord/tickets/T-1/plan.md': PLAN.replace('abc1234', base),
     'src/export.ts': 'export const write = 2;\n',
-    'accord/map/part-a.json': `{"part":"${MAP_PART}","refreshed":"${MAP_REFRESH}"}\n`,
+    ...(floorplan
+      ? { 'floorplan/descriptions/core.json': `{"part":"${FP_DESC}","refreshed":"${FP_REFRESH}"}\n` }
+      : { 'accord/map/part-a.json': `{"part":"${MAP_PART}","refreshed":"${MAP_REFRESH}"}\n` }),
   });
   commitMsg(repo, 'plan and code');
   claimedUnder(repo, '0.32.0', 'T-1');
@@ -84,7 +105,7 @@ async function fixture(live: boolean): Promise<Fixture> {
   // a lane S ticket at build, whose session is given its product text by the anchor
   const laneS = makeEmptyRepo();
   repos.push(laneS);
-  writeFiles(laneS, { 'accord/config.yml': CONFIG, 'accord/tickets/T-1.md': laneTicket('T-1', { lane: 'S', body: LANE_S_BODY }), ...productFiles(live) });
+  writeFiles(laneS, { 'accord/config.yml': CONFIG, 'accord/tickets/T-1.md': laneTicket('T-1', { lane: 'S', body: LANE_S_BODY }), ...productFiles(live, floorplan) });
   commitAll(laneS);
   gitRun(laneS, 'checkout', '-q', '-b', 't/T-1');
   const ready = await run(['gate', 'ready', 'T-1'], laneS);
@@ -161,4 +182,110 @@ describe('no channel delivers a candidate, a retired rule, a retired term or the
     expect(await CHANNELS[5].text(fx)).toContain(LIVE_RULE);
     expect(await CHANNELS[7].text(fx)).toContain(LIVE_TERM);
   }, 240_000);
+});
+
+describe('with map.tool floorplan no channel delivers a committed map file, and every other path is shown to reviewers (T-14-47, T-14-48)', () => {
+  const PACKAGES = ['review-package', 'diff-package'];
+  it.each(CHANNELS.map((c) => [PACKAGES.includes(c.name) ? c.name : c.name + ' (control)', c] as const))(
+    'risk:security %s prints no line of floorplan/architecture.json, floorplan/descriptions/*.json or floorplan/custom-flows.json (SM-07)',
+    async (_name, channel) => {
+      const fx = await fixture(false, true);
+      const text = await channel.text(fx);
+      expect(text, channel.name).toContain(channel.carries);
+      for (const never of [...NEVER, ...FP_NEVER, ...FP_FILES]) expect(text, never).not.toContain(never);
+    },
+    180_000,
+  );
+
+  /** A lane M ticket T-1 on its branch over a base holding `base` (with the floorplan config when `floorplan`); the branch removes `remove` and writes `branch`. Both packages of T-1 as the CLI prints them. */
+  async function packages(floorplan: boolean, base: Record<string, string>, branch: Record<string, string>, remove: string[] = []): Promise<{ review: { code: number; out: string; err: string }; diff: { code: number; out: string; err: string } }> {
+    const repo = makeLaneRepo({ ...productFiles(false, floorplan), ...base });
+    repos.push(repo);
+    identity(repo);
+    const at = commitMsg(repo, 'base');
+    gitRun(repo, 'branch', '-M', 'main');
+    gitRun(repo, 'switch', '-q', '-c', 't/T-1');
+    if (remove.length > 0) gitRun(repo, 'rm', '-q', '--', ...remove);
+    writeFiles(repo, { 'accord/tickets/T-1/plan.md': PLAN.replace('abc1234', at), 'src/export.ts': 'export const write = 2;\n', ...branch });
+    commitMsg(repo, 'plan and code');
+    claimedUnder(repo, '0.32.0', 'T-1');
+    return { review: await run(['review-package', 'T-1'], repo), diff: await run(['diff-package', 'main', 't/T-1'], repo) };
+  }
+  const covered = (text: string): string[] => {
+    const c = readCoverage(text);
+    expect(typeof c, String(c)).toBe('object');
+    return (c as { required: string[] }).required;
+  };
+
+  it('risk:security git leaves out of both packages exactly the paths the matcher accepts as the map, a directory that replaces a map file included (SM-06, SM-07)', async () => {
+    const marks: Record<string, string> = {
+      'floorplan/descriptions/core.json': 'FPCHGMARK5m1',
+      'floorplan/descriptions/sub/x.json': 'FPSUBMARK5m2',
+      'floorplan/evil.mjs': 'FPEVILMARK5m3',
+      'floorplan/architecture.json/evil.mjs': 'FPDIRMARK5m4',
+      'floorplan/custom-flows.json/x.mjs': 'FPDIRMARK5m5',
+    };
+    const branch = Object.fromEntries(Object.entries(marks).map(([path, mark]) => [path, `// ${mark}\n`]));
+    const { review, diff } = await packages(true, {}, branch, ['floorplan/architecture.json', 'floorplan/custom-flows.json']);
+    const isMap = mapPathOf(MAP_LAYOUTS.floorplan);
+    const shownPaths = Object.keys(marks).filter((p) => !isMap(p));
+    expect(shownPaths.sort()).toEqual(['floorplan/architecture.json/evil.mjs', 'floorplan/custom-flows.json/x.mjs', 'floorplan/descriptions/sub/x.json', 'floorplan/evil.mjs']);
+    for (const [name, r] of [['review-package', review], ['diff-package', diff]] as const) {
+      expect(r.code, name + r.err).toBe(0);
+      for (const [path, mark] of Object.entries(marks)) expect(r.out.includes(mark), `${name} ${path}`).toBe(!isMap(path));
+      for (const never of FP_NEVER) expect(r.out, `${name} ${never}`).not.toContain(never);
+    }
+    expect(covered(diff.out).filter((p) => p.startsWith('floorplan/')).sort()).toEqual(shownPaths.sort());
+  }, 180_000);
+
+  it('risk:security a path the map pathspecs select that the matcher rejects refuses both packages, naming it; under none it is printed (SM-06, SM-07)', async () => {
+    const odd = 'floorplan/architecture.jso[n]/evil.mjs';
+    const refused = await packages(true, {}, { [odd]: '// FPODDMARK6n1\n' });
+    for (const [name, r] of [['review-package', refused.review], ['diff-package', refused.diff]] as const) {
+      expect(r.code, name + r.out).toBe(2);
+      expect(r.out, name).toBe('');
+      expect(r.err, name).toContain(odd);
+      expect(r.err, name).toContain('rename');
+    }
+    const none = await packages(false, {}, { [odd]: '// FPODDMARK6n1\n' });
+    for (const [name, r] of [['review-package', none.review], ['diff-package', none.diff]] as const) {
+      expect(r.code, name + r.err).toBe(0);
+      expect(r.out, name).toContain('FPODDMARK6n1');
+    }
+  }, 240_000);
+
+  it('risk:security a committed description file with a non-ASCII name is not refused and stays out of both packages (SM-06, SM-07)', async () => {
+    const { review, diff } = await packages(true, {}, { 'floorplan/descriptions/đơn-hàng.json': '{"part":"FPUNIMARK7p1"}\n' });
+    for (const [name, r] of [['review-package', review], ['diff-package', diff]] as const) {
+      expect(r.code, name + r.err).toBe(0);
+      expect(r.out, name).not.toContain('FPUNIMARK7p1');
+      expect(r.out, name).not.toContain('đơn-hàng');
+    }
+  }, 180_000);
+
+  it('risk:security control with floorplan a change to floorplan/evil.mjs is printed by both packages and listed under Coverage (SM-06, T-14-48)', async () => {
+    const { review, diff } = await packages(true, {}, { 'floorplan/evil.mjs': '// FPEVILMARK8q1\n' });
+    for (const [name, r] of [['review-package', review], ['diff-package', diff]] as const) {
+      expect(r.code, name + r.err).toBe(0);
+      expect(r.out, name).toContain('FPEVILMARK8q1');
+    }
+    expect(covered(diff.out)).toContain('floorplan/evil.mjs');
+  }, 180_000);
+
+  it('risk:security control with map.tool none a change to floorplan/notes.json is printed by both packages and listed under Coverage (SM-06, T-14-46)', async () => {
+    const { review, diff } = await packages(false, {}, { 'floorplan/notes.json': '{"n":"FPNONEMARK9r1"}\n' });
+    for (const [name, r] of [['review-package', review], ['diff-package', diff]] as const) {
+      expect(r.code, name + r.err).toBe(0);
+      expect(r.out, name).toContain('FPNONEMARK9r1');
+    }
+    expect(covered(diff.out)).toContain('floorplan/notes.json');
+  }, 180_000);
+
+  it('risk:security with floorplan a change under accord/map/ is printed by both packages (SM-06)', async () => {
+    const { review, diff } = await packages(true, {}, { 'accord/map/part-a.json': '{"part":"ACMAPMARK0s1"}\n' });
+    for (const [name, r] of [['review-package', review], ['diff-package', diff]] as const) {
+      expect(r.code, name + r.err).toBe(0);
+      expect(r.out, name).toContain('ACMAPMARK0s1');
+    }
+  }, 180_000);
 });

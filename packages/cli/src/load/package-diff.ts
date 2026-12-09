@@ -2,9 +2,10 @@
 // each recorded round names, so the package a reviewer read and the one the gate checks are built by the same git commands. git only, literal argument
 // arrays, no shell, and nothing here writes.
 import { execFileSync } from 'node:child_process';
-import { diffFiles, MAP_FOLDER, stageOff, workOf } from '@accord-dev/accord-core';
-import type { RepoSnapshot } from '@accord-dev/accord-core';
+import { diffFiles, mapExcludes, mapPathOf, mapPathspecs, stageOff, workOf } from '@accord-dev/accord-core';
+import type { MapLayout, RepoSnapshot } from '@accord-dev/accord-core';
 import { defaultRefOf, UsageError } from './fs.js';
+import { shown } from './script-trust.js';
 
 // No leading '-', so a ref can never be read as a git option; no spaces or shell metacharacters.
 // `~` and `^` after the first character admit HEAD~3 and main^.
@@ -34,6 +35,8 @@ export interface PackageDiffOptions {
   parts?: boolean;
   /** the buffer of the `--text` read of the files the diff reports as binary, in bytes (default 64 MiB, the cap of every git read here); a test passes a small one. */
   textLimit?: number;
+  /** the configured system map, whose committed files no package of a reviewer carries: the caller's snapshot's layout, or the none layout for another repository's clone. */
+  mapLayout: MapLayout;
 }
 
 export interface PackageDiffResult {
@@ -77,8 +80,9 @@ export function packageDiff(root: string, o: PackageDiffOptions): PackageDiffRes
   const NO_QUOTE = ['-c', 'core.quotePath=false'];
   // WR-01: the paths of a diff are read from its a/ and b/ prefixes, so every diff and log -p call pins them; diff.noprefix, diff.srcPrefix and diff.dstPrefix of the user's config change nothing.
   const PREFIXES = ['--src-prefix=a/', '--dst-prefix=b/'];
-  // the committed system map is for the person: no package of a reviewer carries a line of it, nor lists it among the files a reply must cover
-  const NO_MAP = ':(exclude)' + MAP_FOLDER;
+  // the committed system map is for the person: no package of a reviewer carries a line of it, nor lists it among the files a reply must cover. Only the configured tool's committed files are left out,
+  // so every other path in the tool's folder is shown as code.
+  const NO_MAP = mapExcludes(o.mapLayout);
   const gitLog = (args: string[], max?: number) => git([...NO_QUOTE, '-c', 'log.showSignature=false', 'log', '--no-show-signature', ...args], max);
   const range = base + '...' + head;
   // ST-LN-26: a fix made after a merge from the default branch is reviewed without what that merge brought in.
@@ -98,7 +102,7 @@ export function packageDiff(root: string, o: PackageDiffOptions): PackageDiffRes
   }
   // Each git log is tried with --remerge-diff first and once more without it (git < 2.36).
   const overBuffer = (e: unknown): boolean => (e as { code?: string }).code === 'ENOBUFS';
-  const log = (args: string[], paths: string[] = [NO_MAP], max?: number): string => {
+  const log = (args: string[], paths: string[] = NO_MAP, max?: number): string => {
     const full = (extra: string[]) => gitLog([...args, ...extra, base + '..' + head, '^' + def, '--', ...paths], max);
     try {
       return full(['--remerge-diff']);
@@ -108,6 +112,26 @@ export function packageDiff(root: string, o: PackageDiffOptions): PackageDiffRes
       return full([]);
     }
   };
+  // git also selects every path under the plain text of a pathspec, so a path the map pathspecs select may be one the matcher does not accept as the map (a directory named like a map file's
+  // pathspec text). Every path they select is listed over the package's own range and mode, NUL-separated so a name is compared as its exact text, and a package that would hide such a path from a
+  // reviewer is refused, as is one whose listing fails. A layout whose committed patterns are all folders selects nothing beyond the matcher and runs no extra git call.
+  if (o.mapLayout.committed.some((p) => !p.endsWith('/'))) {
+    const isMap = mapPathOf(o.mapLayout);
+    let listed: string[];
+    try {
+      const out = excluded
+        ? log(['--no-renames', '--name-only', '-z', '--format='], mapPathspecs(o.mapLayout))
+        : git(['diff', '--name-only', '-z', '--no-renames', range, '--', ...mapPathspecs(o.mapLayout)]);
+      listed = [...new Set(out.split('\0').map((p) => p.replace(/^\n+/, '')).filter((p) => p !== ''))];
+    } catch (e) {
+      if (e instanceof UsageError) throw e;
+      throw new UsageError(`cannot list the system map's files in ${range}: ${why(e)}; no package was made`);
+    }
+    const hidden = listed.filter((p) => !isMap(p)).sort();
+    if (hidden.length > 0) {
+      throw new UsageError(`git would leave out of the package a path that is not one of the system map's files: ${hidden.map((p) => shown(p)).join(', ')} - fix: rename each so a reviewer reads it; no package was made`);
+    }
+  }
   // BUG-LN-19: oldest first without --reverse, since git 2.36 to 2.47 show a clean merge's changes wrong when --reverse meets
   // --remerge-diff (fixed in git 2.48). Each commit's text starts at its \x01 header line; no diff or stat line starts with \x01.
   const oldestFirst = (args: string[]): string => {
@@ -171,15 +195,15 @@ export function packageDiff(root: string, o: PackageDiffOptions): PackageDiffRes
     ).trimEnd();
     result.stat = (excluded
       ? oldestFirst(['--no-color', '--no-ext-diff', '--stat'])
-      : git([...NO_QUOTE, 'diff', '--no-color', '--no-ext-diff', '--stat', range, '--', NO_MAP])
+      : git([...NO_QUOTE, 'diff', '--no-color', '--no-ext-diff', '--stat', range, '--', ...NO_MAP])
     ).trimEnd();
   }
-  result.diff = (excluded ? oldestFirst(['--no-color', '--no-ext-diff', ...PREFIXES, '-p', '-U10']) : git([...NO_QUOTE, 'diff', '--no-color', '--no-ext-diff', ...PREFIXES, '-U10', range, '--', NO_MAP])).trimEnd();
+  result.diff = (excluded ? oldestFirst(['--no-color', '--no-ext-diff', ...PREFIXES, '-p', '-U10']) : git([...NO_QUOTE, 'diff', '--no-color', '--no-ext-diff', ...PREFIXES, '-U10', range, '--', ...NO_MAP])).trimEnd();
   const withText = withBinaryText(result.diff);
   result.diff = withText.diff;
   if (withText.unread.length > 0) result.unread = withText.unread.sort();
   result.changed = excluded
     ? [...new Set(log(['--no-renames', '--name-only', '-z', '--format=']).split(/[\0\n]/).filter((p) => p !== ''))]
-    : git(['diff', '--name-only', '-z', '--no-renames', range, '--', NO_MAP]).split('\0').filter((p) => p !== '');
+    : git(['diff', '--name-only', '-z', '--no-renames', range, '--', ...NO_MAP]).split('\0').filter((p) => p !== '');
   return result;
 }

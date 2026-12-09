@@ -81,12 +81,12 @@ it("risk:regression discuss.md is one of the ticket's own records (ST-LN-91 91d-
   expect(ownRecordsOnly('T-1', ['accord/tickets/T-2/discuss.md'], NONE)).toBe(false);
 });
 
-it("risk:security only the configured map's committed files are exempt: floorplan/evil.mjs and accord/map/ under floorplan, floorplan/ under none, are not (SM-06)", () => {
+it("risk:security only the configured map's committed files are exempt: floorplan/evil.mjs and accord/map/ under floorplan, floorplan/ and accord/map/ under none, are not (SM-06)", () => {
   expect(ownRecordsOnly('T-1', ['floorplan/architecture.json'], FLOORPLAN)).toBe(true);
   expect(ownRecordsOnly('T-1', ['floorplan/architecture.json'], NONE)).toBe(false);
   expect(ownRecordsOnly('T-1', ['floorplan/evil.mjs'], FLOORPLAN)).toBe(false);
   expect(ownRecordsOnly('T-1', ['accord/map/a.json'], FLOORPLAN)).toBe(false);
-  expect(ownRecordsOnly('T-1', ['accord/map/a.json'], NONE)).toBe(true);
+  expect(ownRecordsOnly('T-1', ['accord/map/a.json'], NONE)).toBe(false);
 });
 
 it('risk:security a commit that adds code is the one that changes a path outside the configured map and the own records (SM-06)', () => {

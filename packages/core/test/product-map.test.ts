@@ -42,10 +42,9 @@ it('risk:regression control later commits outside accord/ are counted in the war
   expect(mapStale({ enabled: true, folder: 'floorplan/', lastMapCommit: 'abc1234', laterCommits: 0 })).toBeUndefined();
 });
 
-it('risk:parsing control the matcher of the none layout needs the slash, as the folder test did (SM-06)', () => {
+it('risk:security with none no path is the map: accord/map/ is only the folder the loader leaves unread, and nothing is left out of a package or keeps a review (SM-06)', () => {
   const isMap = mapPathOf(MAP_LAYOUTS.none);
-  expect(isMap(MAP_LAYOUTS.none.folder + 'part-a.json')).toBe(true);
-  for (const path of ['accord/map', 'accord/map.md', 'accord/mapx/a.md', 'src/accord/map/a.json', 'accord/tickets/accord/map/a']) expect(isMap(path), path).toBe(false);
+  for (const path of [MAP_LAYOUTS.none.folder + 'part-a.json', 'accord/map/x/y.json', 'accord/map', 'accord/map.md', 'floorplan/architecture.json', 'floorplan/descriptions/core.json']) expect(isMap(path), path).toBe(false);
 });
 
 describe('the accepted tools and their layouts', () => {
@@ -56,12 +55,12 @@ describe('the accepted tools and their layouts', () => {
     expect([...MAP_TOOLS]).toEqual(schema.properties.map.properties.tool.enum);
   });
 
-  it("risk:regression the floorplan layout is the note's Committed and Generated lines, and the none layout is everything under accord/map/ (SM-06)", () => {
+  it("risk:regression the floorplan layout is the note's Committed and Generated lines, and the none layout commits nothing (SM-06)", () => {
     expect(MAP_LAYOUTS.floorplan.folder).toBe('floorplan/');
     expect([...MAP_LAYOUTS.floorplan.committed]).toEqual(choice('Committed'));
     expect([...MAP_LAYOUTS.floorplan.generated]).toEqual(choice('Generated'));
     expect(choice('Chosen tool')).toEqual(['floorplan']);
-    expect(MAP_LAYOUTS.none).toEqual({ folder: 'accord/map/', committed: ['accord/map/'], generated: [] });
+    expect(MAP_LAYOUTS.none).toEqual({ folder: 'accord/map/', committed: [], generated: [] });
     for (const layout of Object.values(MAP_LAYOUTS) as MapLayout[]) {
       for (const pattern of [...layout.committed, ...layout.generated]) {
         expect(pattern.startsWith(layout.folder), pattern).toBe(true);
@@ -113,15 +112,14 @@ describe('the matcher of map paths', () => {
     ])
       expect(isMap(path), path).toBe(false);
     const none = mapPathOf(MAP_LAYOUTS.none);
-    for (const path of ['accord/map/a.json', 'accord/map/x/y.json']) expect(none(path), path).toBe(true);
-    for (const path of ['accord/map', 'accord/map.md', 'accord/mapx/a.md', 'src/accord/map/a.json', 'floorplan/architecture.json']) expect(none(path), path).toBe(false);
+    for (const path of ['accord/map/a.json', 'accord/map/x/y.json', 'accord/map', 'accord/map.md', 'floorplan/architecture.json']) expect(none(path), path).toBe(false);
   });
 
   it('risk:security the pathspecs write an exact path with its last character as a class, keep a star, and write every other special character as its class (SM-06)', () => {
     expect(mapPathspecs(MAP_LAYOUTS.floorplan)).toEqual([':(glob)floorplan/architecture.jso[n]', ':(glob)floorplan/descriptions/*.json', ':(glob)floorplan/custom-flows.jso[n]']);
     expect(mapExcludes(MAP_LAYOUTS.floorplan)).toEqual([':(exclude,glob)floorplan/architecture.jso[n]', ':(exclude,glob)floorplan/descriptions/*.json', ':(exclude,glob)floorplan/custom-flows.jso[n]']);
-    expect(mapPathspecs(MAP_LAYOUTS.none)).toEqual([':(glob)accord/map/**']);
-    expect(mapExcludes(MAP_LAYOUTS.none)).toEqual([':(exclude,glob)accord/map/**']);
+    expect(mapPathspecs(MAP_LAYOUTS.none)).toEqual([]);
+    expect(mapExcludes(MAP_LAYOUTS.none)).toEqual([]);
     const test: MapLayout = { folder: 'x/', committed: ['x/a?b.json', 'x/c]', 'x/*.j?'], generated: [] };
     expect(mapPathspecs(test)).toEqual([':(glob)x/a[?]b.jso[n]', ':(glob)x/c[]]', ':(glob)x/*.j[?]']);
   });

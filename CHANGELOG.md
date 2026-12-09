@@ -16,7 +16,7 @@ Each section lists what changes for tickets in flight and for repositories pinne
 
 - With `map.tool: floorplan`, only `floorplan/architecture.json`, `floorplan/descriptions/*.json` and `floorplan/custom-flows.json` are left out of every reviewer package, and a commit after verify keeps the review only when it changes nothing but them. Every other file under `floorplan/` is printed in review and diff packages and stales a review, and `accord/map/` stops being the map in that repository: its changes are reviewed and stale a review.
 - Under floorplan, a reviewer package refuses with exit 2 a branch holding a path that git would select with the committed map files but that is not one of them, such as a file under a folder named `floorplan/architecture.jso[n]/`; rename the path so a reviewer reads it.
-- With `none` or no key nothing changes: `accord/map/` is left out as before, and a repository's own `floorplan/` folder stays reviewed like any other path.
+- With `none` or no key nothing is the map any more, since no tool writes one there: a change under `accord/map/` is printed in review and diff packages, read by their security scan, listed under `## Coverage`, and stales a review when it comes after verify. accord's loader still never reads `accord/map/` as accord text, and a repository's own `floorplan/` folder stays reviewed like any other path.
 
 ### Fixes
 

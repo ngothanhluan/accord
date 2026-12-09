@@ -16,11 +16,11 @@ export interface MapLayout {
 const layout = (folder: string, committed: string[], generated: string[]): MapLayout => Object.freeze({ folder, committed: Object.freeze(committed), generated: Object.freeze(generated) });
 
 /**
- * Each accepted value of `map.tool` and its layout. With none the committed map is everything under accord/map/, as before a tool was chosen. The floorplan lists copy the Committed and Generated
- * lines of the chosen tool in docs/benchmark/phase-14-map-tools.md, which a test holds equal.
+ * Each accepted value of `map.tool` and its layout. With none no tool writes a map, so nothing is committed as one: no path is left out of a reviewer package or keeps a review, and accord/map/ is
+ * only the folder the loader leaves unread. The floorplan lists copy the Committed and Generated lines of the chosen tool in docs/benchmark/phase-14-map-tools.md, which a test holds equal.
  */
 export const MAP_LAYOUTS: Readonly<{ none: MapLayout; floorplan: MapLayout }> = Object.freeze({
-  none: layout('accord/map/', ['accord/map/'], []),
+  none: layout('accord/map/', [], []),
   floorplan: layout(
     'floorplan/',
     ['floorplan/architecture.json', 'floorplan/descriptions/*.json', 'floorplan/custom-flows.json'],

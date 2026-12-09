@@ -56,9 +56,10 @@ export function gitTracked(root: string): string[] {
 
 /**
  * The loader's skip of the system map. The walk runs before the config is read, so it keeps accord/map/ unread for every value of the map setting: no file under it is ever read as accord text,
- * however large. The folder of any other map tool lies outside accord/, which is all the walk reads. Leaving a file unread hides nothing from a reviewer or a gate: those follow the configured tool.
+ * however large. The folder of any other map tool lies outside accord/, which is all the walk reads. Leaving a file unread hides nothing from a reviewer or a gate: those follow the configured tool,
+ * and with none no path is the map, so a change under accord/map/ is reviewed and stales a review like code.
  */
-const unreadMap = mapPathOf(MAP_LAYOUTS.none);
+const unreadMap = (path: string): boolean => path.startsWith(MAP_LAYOUTS.none.folder);
 
 /** Every regular file under `accord/`, keyed by its posix path relative to the root (D-30). */
 function accordFiles(root: string): Record<string, string> {

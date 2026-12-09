@@ -17,11 +17,13 @@ const RETIRED_TERM = 'RETTERMMARK9c3';
 const DOMAIN = 'DOMAINMARK4d4';
 const LIVE_TERM = 'LIVETERMMARK5e5';
 const LIVE_RULE = 'LIVERULEMARK6f6';
-// the system map folder is for the person: its files, committed at the base and refreshed on the ticket's branch, reach no channel
+// with no map key accord/map/ is no map: its files, committed at the base and changed on the ticket's branch, are never read as accord text, so no agent channel carries them, and the
+// reviewer packages print their change like any other path's
 const MAP_SOURCES = 'MAPSRCMARK2g7';
 const MAP_PART = 'MAPPARTMARK3h8';
 const MAP_REFRESH = 'MAPNEWMARK4j9';
-const NEVER = [CANDIDATE, RETIRED_RULE, RETIRED_TERM, DOMAIN, MAP_SOURCES, MAP_PART, MAP_REFRESH];
+const MAP_MARKS = [MAP_SOURCES, MAP_PART, MAP_REFRESH];
+const NEVER = [CANDIDATE, RETIRED_RULE, RETIRED_TERM, DOMAIN];
 // with map.tool floorplan the map is floorplan's committed files: committed at the base and refreshed on the ticket's branch, they reach no channel either
 const FLOORPLAN = 'map:\n  tool: floorplan\n';
 const FP_ARCH = 'FPARCHMARK1k1';
@@ -165,7 +167,15 @@ describe('no channel delivers a candidate, a retired rule, a retired term or the
     // the channel ran and gave product text: a silent channel would pass for the wrong reason
     expect(text, channel.name).toContain(channel.carries);
     for (const never of NEVER) expect(text, never).not.toContain(never);
-    for (const never of ['## Retired', 'retired by', 'candidates.md', 'rules/money.md', 'accord/map/']) expect(text, never).not.toContain(never);
+    for (const never of ['## Retired', 'retired by', 'candidates.md', 'rules/money.md']) expect(text, never).not.toContain(never);
+    if (['review-package', 'diff-package'].includes(channel.name)) {
+      // the branch's change to accord/map/part-a.json is code to a reviewer; the unchanged sources.json is not in the range
+      expect(text, channel.name).toContain(MAP_REFRESH);
+      expect(text, channel.name).toContain('accord/map/part-a.json');
+      expect(text, channel.name).not.toContain(MAP_SOURCES);
+    } else {
+      for (const never of [...MAP_MARKS, 'accord/map/']) expect(text, never).not.toContain(never);
+    }
   }, 180_000);
 
   it('risk:security the test can fail: markers in live glossary and rule lines reach the brief and the planner\'s file (14-07 D-09a control)', async () => {
@@ -175,8 +185,8 @@ describe('no channel delivers a candidate, a retired rule, a retired term or the
     for (const [name, text] of [['brief', brief], ['planner file', planner]] as const) {
       expect(text, name + ' term').toContain(LIVE_TERM);
       expect(text, name + ' rule').toContain(LIVE_RULE);
-      // and still none of the four that no channel may hold
-      for (const never of NEVER) expect(text, name + ' ' + never).not.toContain(never);
+      // and still none of the four that no channel may hold, nor the accord/map/ files no agent channel reads
+      for (const never of [...NEVER, ...MAP_MARKS]) expect(text, name + ' ' + never).not.toContain(never);
     }
     // the judge and the review package read the default branch's live lines the same way
     expect(await CHANNELS[5].text(fx)).toContain(LIVE_RULE);
@@ -192,7 +202,7 @@ describe('with map.tool floorplan no channel delivers a committed map file, and 
       const fx = await fixture(false, true);
       const text = await channel.text(fx);
       expect(text, channel.name).toContain(channel.carries);
-      for (const never of [...NEVER, ...FP_NEVER, ...FP_FILES]) expect(text, never).not.toContain(never);
+      for (const never of [...NEVER, ...MAP_MARKS, ...FP_NEVER, ...FP_FILES]) expect(text, never).not.toContain(never);
     },
     180_000,
   );
@@ -281,6 +291,17 @@ describe('with map.tool floorplan no channel delivers a committed map file, and 
     }
     expect(covered(diff.out)).toContain('floorplan/notes.json');
   }, 180_000);
+
+  it('risk:security with no map key or map.tool none a change under accord/map/ is printed by both packages and listed under Coverage: no tool writes there, so nothing is left out (SM-06)', async () => {
+    for (const extra of ['', 'map:\n  tool: none\n']) {
+      const { review, diff } = await packages(false, extra === '' ? {} : { 'accord/config.yml': CONFIG + extra }, { 'accord/map/part-a.json': '{"part":"ACNONEMARK0t1"}\n' });
+      for (const [name, r] of [['review-package', review], ['diff-package', diff]] as const) {
+        expect(r.code, name + r.err).toBe(0);
+        expect(r.out, `${name} ${extra}`).toContain('ACNONEMARK0t1');
+      }
+      expect(covered(diff.out), extra).toContain('accord/map/part-a.json');
+    }
+  }, 240_000);
 
   it('risk:security with floorplan a change under accord/map/ is printed by both packages (SM-06)', async () => {
     const { review, diff } = await packages(true, {}, { 'accord/map/part-a.json': '{"part":"ACMAPMARK0s1"}\n' });

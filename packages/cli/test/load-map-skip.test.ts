@@ -1,5 +1,5 @@
-// The system map folder (accord/map/): no command reads a file under it as accord text, and a commit after verify that changes only that folder does not stale the ticket's review.
-// The folder is skipped with its slash, so `accord/map.md` and `accord/mapx/` stay read like any other accord file.
+// The system map: no command reads a file under accord/map/ as accord text, whatever the setting; with floorplan a commit after verify that changes only its committed map files does not stale the
+// ticket's review, and with none nothing is the map, so a commit under accord/map/ stales it like code. The folder is skipped with its slash, so `accord/map.md` and `accord/mapx/` stay read.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -112,14 +112,13 @@ describe('a map refresh after verify', () => {
     return stage(repo);
   }
 
-  it('risk:regression a commit that changes only files under accord/map/ leaves the review standing, and one that also changes code stales it as before (SM-06)', async () => {
-    const repo = verified();
-    expect(await after(repo)).toEqual([]);
-    commitFiles(repo, { 'accord/map/part-a.json': '{"parts":[]}\n' }, 'refresh the map');
-    expect(await after(repo)).toEqual([]);
-    commitFiles(repo, { 'accord/map/part-a.json': '{"parts":["a"]}\n', 'src/x.ts': 'export const x = 1;\n' }, 'refresh the map and change code');
-    const stale = await after(repo);
-    expect(stale.length).toBeGreaterThan(0);
+  it('risk:security with no map key or map.tool none a commit that changes only files under accord/map/ stales the review: no tool writes there, so it is code (SM-06)', async () => {
+    for (const extra of ['', 'map:\n  tool: none\n']) {
+      const repo = verified(extra);
+      expect(await after(repo), extra).toEqual([]);
+      commitFiles(repo, { 'accord/map/part-a.json': '{"parts":[]}\n' }, 'a file under accord/map/');
+      expect(await after(repo), extra).toContain('gate.stale-review');
+    }
   }, 240_000);
 
   it('risk:regression with floorplan a commit that changes only committed map files keeps the review and the stage, and one that also changes code stales it (SM-06)', async () => {

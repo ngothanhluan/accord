@@ -80,6 +80,8 @@ Read before you start: the ticket `accord/tickets/<id>.md`.
   Ruling in `accord/tickets/<id>/ledger.md` under `## Rulings`:
   `Ruling: <what> — <why> — <cost if wrong>`.
   Read `./ask.md` before any question to the owner.
+- A decision whose cost if wrong loses, skips or duplicates user data or leaves a
+  resource in a failed state asks the owner: never a Ruling.
 - **Lane S.** Before step 8, when the interview shows the request fits lane S (none of the four lift conditions in `./lane.md` holds, judged on what `accord-scout` reports), no ticket that `accord status --json` lists names this one in `depends_on`, and both
   `git diff --name-only <origin's default branch>...HEAD` and `git status --porcelain --untracked-files=all` list
   only `accord/tickets/<id>.md`, paths under `accord/tickets/<id>/` and the records `./intent-research.md` counts as its own,

@@ -39,6 +39,8 @@ How you work:
 
 Stop and return `BLOCKED` with a question when the work would change architecture or a public interface, or would cross a veto. A fix that would cross a Veto or a Decision of the ticket returns `BLOCKED: conflict`, naming that line, instead of a workaround. A delivered business rule that contradicts the ticket's Intent returns `BLOCKED: conflict`, naming the rule id; you never edit a rule.
 
+A decision whose cost if wrong loses, skips or duplicates user data or leaves a resource in a failed state is such a question too: return `BLOCKED` with it, never a Ruling.
+
 Near your context limit, never rely on compaction: commit what is finished and return `BLOCKED: context` with what remains.
 
 Your report, at most 20 lines, goes to the path on your brief's `Report file:` line as your last step, after your last commit, and you return the same text; a brief with no `Report file:` line gets it returned only:

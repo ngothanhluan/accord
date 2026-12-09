@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { MapLayout, RepoSnapshot } from '../src/index.js';
-import { MAP_FOLDER, MAP_LAYOUTS, MAP_TOOLS, mapEnabled, mapExcludes, mapGenerated, mapLayout, mapLayoutOf, mapPathMatches, mapPathOf, mapPathspecs, mapStale, underMapFolder } from '../src/index.js';
+import { MAP_LAYOUTS, MAP_TOOLS, mapEnabled, mapExcludes, mapGenerated, mapLayout, mapLayoutOf, mapPathMatches, mapPathOf, mapPathspecs, mapStale } from '../src/index.js';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const read = (path: string): string => readFileSync(join(root, path), 'utf8').replace(/\r\n/g, '\n');
@@ -42,9 +42,10 @@ it('risk:regression control later commits outside accord/ are counted in the war
   expect(mapStale({ enabled: true, folder: 'floorplan/', lastMapCommit: 'abc1234', laterCommits: 0 })).toBeUndefined();
 });
 
-it('risk:parsing control the folder test of the none layout needs the slash (SM-06)', () => {
-  expect(underMapFolder(MAP_FOLDER + 'part-a.json')).toBe(true);
-  for (const path of ['accord/map', 'accord/map.md', 'accord/mapx/a.md', 'src/accord/map/a.json', 'accord/tickets/accord/map/a']) expect(underMapFolder(path), path).toBe(false);
+it('risk:parsing control the matcher of the none layout needs the slash, as the folder test did (SM-06)', () => {
+  const isMap = mapPathOf(MAP_LAYOUTS.none);
+  expect(isMap(MAP_LAYOUTS.none.folder + 'part-a.json')).toBe(true);
+  for (const path of ['accord/map', 'accord/map.md', 'accord/mapx/a.md', 'src/accord/map/a.json', 'accord/tickets/accord/map/a']) expect(isMap(path), path).toBe(false);
 });
 
 describe('the accepted tools and their layouts', () => {

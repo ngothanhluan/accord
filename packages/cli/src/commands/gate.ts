@@ -4,7 +4,7 @@
 // stdout before the write is attempted, so a write failure is reported after the true verdict rather
 // than instead of it (D-97). Under `--json` stdout carries the GateResult verbatim and every notice
 // goes to stderr, so `jq '.findings[]'` works with no unwrapping (D-98).
-import { capRulesOf, changedTestNote, claimPinBefore, firstMainSlice, gateDone, gatePlan, gateReady, renderText, REPOS_FROM, sliceScope, stageOff, workOf } from '@accord-dev/accord-core';
+import { capRulesOf, changedTestNote, claimPinBefore, firstMainSlice, gateDone, gatePlan, gateReady, mapLayoutOf, mapPathOf, renderText, REPOS_FROM, sliceScope, stageOff, workOf } from '@accord-dev/accord-core';
 import type { RepoSnapshot, SliceScope } from '@accord-dev/accord-core';
 import { gitAfterReview, gitBranchCommits, gitContentSince, gitPlanHistory, gitRecordsSinceFor, gitRepoFacts, gitRepoHeads, gitReviewCommit, gitReviewFact, UsageError, withDefaultRef, withReturnFacts } from '../load/fs.js';
 import { gitBaseRecords } from '../load/base-records.js';
@@ -92,7 +92,7 @@ export function gate(
         // ST-LN-63: the review commit is read once and both facts are taken from it.
         const commit = gitReviewCommit(ctx.root, id);
         reviewSha = commit;
-        const found = gitAfterReview(ctx.root, id, commit);
+        const found = gitAfterReview(ctx.root, id, commit, mapPathOf(mapLayoutOf(ctx.snapshot)));
         if (found !== undefined) after[id] = found;
         return { ...withCommits, reviewFacts: { [id]: gitReviewFact(ctx.root, id, commit) }, afterVerify: after };
       })();

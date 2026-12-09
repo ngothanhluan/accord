@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import type { Dirent } from 'node:fs';
 import { resolve } from 'node:path';
-import { branchFieldsOf, branchGlob, branchIdCandidates, branchTypesOf, changeProblem, DEFAULT_BRANCH_TEMPLATE, firstMainSlice, forbiddenLines, isResearchPath, isSha, isSideBranchTip, loadConfig, loadSnapshot, parseRepoUrl, pinBefore, pinOf, progressPushTarget, REPO_NAME, renderBranch, renderSubject, RULESET_FROM, rulesetOfTicket, SAFE_ID, setFrontmatterKey, shaEqual, statusRows, subjectsFor, trackerKeyOf, trailerReason, workOf } from '@accord-dev/accord-core';
+import { branchFieldsOf, branchGlob, branchIdCandidates, branchTypesOf, changeProblem, DEFAULT_BRANCH_TEMPLATE, firstMainSlice, forbiddenLines, isResearchPath, isSha, isSideBranchTip, loadConfig, loadSnapshot, mapLayoutOf, mapPathOf, parseRepoUrl, pinBefore, pinOf, progressPushTarget, REPO_NAME, renderBranch, renderSubject, RULESET_FROM, rulesetOfTicket, SAFE_ID, setFrontmatterKey, shaEqual, statusRows, subjectsFor, trackerKeyOf, trailerReason, workOf } from '@accord-dev/accord-core';
 import type { AccordConfig, RepoSnapshot } from '@accord-dev/accord-core';
 import type { ContentMemo } from '../load/fs.js';
 import { gitClaimFacts } from '../load/claim-facts.js';
@@ -1355,7 +1355,7 @@ function rebindAfterRebase(ctx: CommandContext, id: string, root: string): void 
   const memo: ContentMemo = {};
   const refused: string[] = [];
   for (const sha of new Set(todo.map((t) => t.sha))) {
-    const verdict = contentSinceOf(root, id, sha, memo);
+    const verdict = contentSinceOf(root, id, sha, mapPathOf(mapLayoutOf(snap)), memo);
     const was = sha.slice(0, 12);
     if (verdict === undefined) refused.push(`verify again: ${id}'s files could not be compared with ${was}, so its verification was not re-bound`);
     else if ('absent' in verdict) refused.push(`verify again: ${id}'s verified commit ${was} is not in this clone`);

@@ -3,12 +3,6 @@
 // Pure: no I/O and no `node:` import.
 import type { RepoSnapshot } from '../model/snapshot.js';
 
-/** The fixed folder the committed map lives in. */
-export const MAP_FOLDER = 'accord/map/';
-
-/** True for a path inside the map folder: the folder with its slash, so `accord/map.md` and `accord/mapx/a.md` are not under it. */
-export const underMapFolder = (path: string): boolean => path.startsWith(MAP_FOLDER);
-
 /**
  * Where one tool keeps its map, as repository-relative patterns of three shapes: an exact path, a folder ending in `/` that holds everything under it, and a last segment `*<suffix>` whose star never
  * crosses a `/`. `committed` are the files a team commits and the map is made of; `generated` are the files the tool rebuilds, which may hold local paths and must not be committed.

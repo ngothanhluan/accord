@@ -4,6 +4,7 @@
 // claimed at PLAN_GROUNDS_FROM or later (groundsFrom, groundsOn); the reading of the marks and grounds is the same one.
 // Pure: the host supplies the round facts it read from git. No code runs at load but constants.
 import { ownRecordsOnly } from '../gate/done.js';
+import { mapLayoutOf, mapPathOf } from '../product/map.js';
 import { addedResearch } from '../gate/research.js';
 import { factOf, isExempt } from '../gate/scope.js';
 import { laneTicket, workOf } from '../gate/work.js';
@@ -135,7 +136,7 @@ export function needsGrounds(snapshot: RepoSnapshot, id: string, at: Placed, f: 
   const v2 = groundsV2(snapshot, id, 'review');
   const asked = v2 ? f.severity === 'Must' || f.severity === 'Should' : f.severity === 'Should';
   if (skipped(snapshot, id) || at.round.final || !asked || f.carried !== undefined || f.risk !== undefined) return false;
-  return evidenceCount(placedRounds(rec), facts.ranges, at, f.file, id) >= (v2 ? FROM_ROUND_V2 : FROM_ROUND);
+  return evidenceCount(placedRounds(rec), facts.ranges, at, f.file, id, mapPathOf(mapLayoutOf(snapshot))) >= (v2 ? FROM_ROUND_V2 : FROM_ROUND);
 }
 
 /**
@@ -287,11 +288,12 @@ export const fixFileUnexplained: GateRule['check'] = (snapshot, id) => {
   const wording = new Set((workOf(snapshot, id)?.ledger?.wordingOnly ?? []).map((w) => w.path));
   const own = addedResearch(snapshot, id);
   const out: GateDraft[] = [];
+  const isMap = mapPathOf(mapLayoutOf(snapshot));
   for (const at of placedRounds(rec)) {
     const located = new Set(at.round.findings.flatMap((f) => (f.file === undefined ? [] : [f.file])));
-    const fix = fixCommits(id, facts.ranges[at.j - 1] ?? []);
+    const fix = fixCommits(id, facts.ranges[at.j - 1] ?? [], isMap);
     const paths = [...new Set(fix.flatMap((c) => c.files))].filter(
-      (p) => !ownRecordsOnly(id, [p]) && (readable === undefined || !isExempt(id, readable, p, own)),
+      (p) => !ownRecordsOnly(id, [p], isMap) && (readable === undefined || !isExempt(id, readable, p, own)),
     );
     for (const path of paths) {
       if (located.has(path) || wording.has(path) || rulings.some((r) => mentionsPath(r, path))) continue;

@@ -4,13 +4,14 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CONFIG_KEYS, MAP_TOOLS } from '@accord-dev/accord-core';
+import { CONFIG_KEYS, MAP_TOOLS, setFrontmatterKey } from '@accord-dev/accord-core';
 import { cleanup, commitMsg, gitRun, makeEmptyRepo, makeRepo, run, writeFiles } from './helpers/repo.js';
 import { spawnLog } from './helpers/git-spawns.js';
 import { staleMap } from '../src/load/audit-product.js';
 import { loadFromFs } from '../src/load/fs.js';
 import { cleanupRepos, commitFiles, defaultBranchRepo } from './helpers/default-branch.js';
-import { CONFIG, laneTicket, pinned } from '../../../test/helpers/lane.js';
+import { building, CONFIG, discussFiles, done, laneTicket, P, pinned } from '../../../test/helpers/lane.js';
+import type { Files } from '../../../test/helpers/lane.js';
 
 vi.mock('node:child_process', async (orig) => (await import('./helpers/git-spawns.js')).wrapChildProcess(await orig<typeof import('node:child_process')>()));
 
@@ -51,6 +52,30 @@ describe('the loader and the map folder', () => {
     }
   }, 120_000);
 
+  it('risk:resource control with map.tool floorplan a 5 MB floorplan/descriptions/core.json is never read: the loaded files hold no key under floorplan/ and status and lint answer as without it (SM-06)', async () => {
+    const floorplan = 'map:\n  tool: floorplan\n';
+    const withTool = (extra: Record<string, string>): string => {
+      const repo = makeRepo();
+      sandboxes.push(repo);
+      const file = join(repo, 'accord', 'config.yml');
+      writeFileSync(file, readFileSync(file, 'utf8') + floorplan);
+      writeFiles(repo, extra);
+      gitRun(repo, 'config', 'user.email', 'an@example.com');
+      gitRun(repo, 'config', 'user.name', 'an');
+      commitMsg(repo, 'fixture');
+      return repo;
+    };
+    const plain = withTool({});
+    const mapped = withTool({ 'floorplan/descriptions/core.json': BIG });
+    expect(Object.keys(loadFromFs(mapped).files).filter((k) => k.startsWith('floorplan/'))).toEqual([]);
+    for (const argv of [['status', '--json'], ['lint', '--json']]) {
+      const a = await run(argv, plain);
+      const b = await run(argv, mapped);
+      expect(b.code, b.err).toBe(a.code);
+      expect(b.out.length).toBeLessThan(a.out.length + 200);
+    }
+  }, 120_000);
+
   it('risk:regression accord/map.md and accord/mapx/a.md are still read: the skip is the folder with its slash only (SM-06)', () => {
     const repo = tracked({ 'accord/map.md': 'map text\n', 'accord/mapx/a.md': 'mapx text\n', ...MAP_FILES });
     const keys = Object.keys(loadFromFs(repo).files);
@@ -61,17 +86,30 @@ describe('the loader and the map folder', () => {
 
 describe('a map refresh after verify', () => {
   const RULES = ['gate.tick-stale-commit', 'gate.stale-review', 'gate.product-after-review'];
+  const FLOORPLAN = 'map:\n  tool: floorplan\n';
   type Found = { rule: string; reason: string; file: string };
   async function after(repo: string): Promise<string[]> {
     const r = await run(['gate', 'done', 'T-1', '--json'], repo);
     return (JSON.parse(r.out).findings as Found[]).filter((f) => RULES.includes(f.rule)).map((f) => f.rule);
   }
-  /** A ticket branch whose T-1 is verified at the commit that holds its ledger. */
-  function verified(): string {
+  /** The stage `accord status --json` gives T-1. */
+  async function stage(repo: string): Promise<string | undefined> {
+    const rows = JSON.parse((await run(['status', '--json'], repo)).out) as { id: string; stage?: string }[];
+    return rows.find((r) => r.id === 'T-1')?.stage;
+  }
+  /** A ticket branch whose T-1 is verified, its ticks and its review written, at the commit that holds its ledger, its config ending with `extra`. */
+  function verified(extra = ''): string {
     const { repo } = defaultBranchRepo({ config: pinned('0.32.0') });
-    const at = commitFiles(repo, { 'accord/config.yml': CONFIG, 'accord/tickets/T-1/ledger.md': '## Conventions\n' }, 'ledger: T-1');
-    commitFiles(repo, { 'accord/tickets/T-1.md': laneTicket('T-1', { frontmatter: [`verified_commit: "${at}"`] }) }, 'verify: T-1');
+    const at = commitFiles(repo, { 'accord/config.yml': CONFIG + extra, 'accord/tickets/T-1/ledger.md': '## Conventions\n' }, 'ledger: T-1');
+    const review = `---\nticket: T-1\ncommit: ${at}\nreviewed_on: 2026-11-14\n---\n\n## @ac-1 Export works\n\nResult: pass\n\nEvidence: src/export.ts\n`;
+    commitFiles(repo, { 'accord/tickets/T-1.md': laneTicket('T-1', { frontmatter: [`verified_commit: "${at}"`] }), 'accord/tickets/T-1/verification.md': review }, 'verify: T-1');
     return repo;
+  }
+  /** The stage T-1 has after one commit changing `files`, in a fresh verified repository with the config ending with `extra`. */
+  async function stageAfter(extra: string, files: Record<string, string>): Promise<string | undefined> {
+    const repo = verified(extra);
+    commitFiles(repo, files, 'one change');
+    return stage(repo);
   }
 
   it('risk:regression a commit that changes only files under accord/map/ leaves the review standing, and one that also changes code stales it as before (SM-06)', async () => {
@@ -83,8 +121,101 @@ describe('a map refresh after verify', () => {
     const stale = await after(repo);
     expect(stale.length).toBeGreaterThan(0);
   }, 240_000);
+
+  it('risk:regression with floorplan a commit that changes only committed map files keeps the review and the stage, and one that also changes code stales it (SM-06)', async () => {
+    const repo = verified(FLOORPLAN);
+    expect(await after(repo)).toEqual([]);
+    const before = await stage(repo);
+    commitFiles(repo, { 'floorplan/architecture.json': '{"parts":[]}\n', 'floorplan/descriptions/core.json': '{"core":1}\n' }, 'refresh the map');
+    expect(await after(repo)).toEqual([]);
+    expect(await stage(repo)).toBe(before);
+    commitFiles(repo, { 'floorplan/architecture.json': '{"parts":["a"]}\n', 'src/x.ts': 'export const x = 1;\n' }, 'refresh the map and change code');
+    expect((await after(repo)).length).toBeGreaterThan(0);
+  }, 240_000);
+
+  it('risk:security control with floorplan a commit that changes only floorplan/evil.mjs stales the review and moves the stage as a code commit does (SM-06, T-14-48)', async () => {
+    const repo = verified(FLOORPLAN);
+    commitFiles(repo, { 'floorplan/evil.mjs': 'export const evil = 1;\n' }, 'code under the map folder');
+    expect(await after(repo)).toContain('gate.stale-review');
+    expect(await stage(repo)).toBe(await stageAfter(FLOORPLAN, { 'src/x.ts': 'export const x = 1;\n' }));
+  }, 240_000);
+
+  it('risk:security control with map.tool none a commit that changes only floorplan/architecture.json stales the review (SM-06, T-14-46)', async () => {
+    const repo = verified('map:\n  tool: none\n');
+    commitFiles(repo, { 'floorplan/architecture.json': '{"parts":[]}\n' }, 'an unrelated floorplan folder');
+    expect(await after(repo)).toContain('gate.stale-review');
+  }, 240_000);
+
+  it('risk:regression with floorplan a commit that changes only accord/map/ stales the review (SM-06)', async () => {
+    const repo = verified(FLOORPLAN);
+    commitFiles(repo, { 'accord/map/part-a.json': '{"parts":[]}\n' }, 'a file under accord/map/');
+    expect(await after(repo)).toContain('gate.stale-review');
+  }, 240_000);
 });
 
+describe('a map refresh after verify on a rewritten branch', () => {
+  const EXPORT = 'src/export.ts';
+  const UNRELATED = 'notes/unrelated.txt';
+  const VERIFICATION = 'accord/tickets/T-1/verification.md';
+  const review = (commit: string): string => `---\nticket: T-1\ncommit: ${commit}\nreviewed_on: 2026-11-14\n---\n\n## @ac-1 Export works\n\nResult: pass\n\nEvidence: ${EXPORT}\n`;
+  /** As done-content-bind.test.ts: main holds the ticket, t/T-1 the work and verify's commit; main moves and the branch is rebased onto it, so the verified commit is rewritten. The config sets floorplan. */
+  function rebased(): string {
+    const repo = makeEmptyRepo();
+    sandboxes.push(repo);
+    gitRun(repo, 'config', 'user.email', 'an@example.com');
+    gitRun(repo, 'config', 'user.name', 'an');
+    gitRun(repo, 'config', 'commit.gpgsign', 'false');
+    const files: Files = { 'accord/config.yml': CONFIG + 'map:\n  tool: floorplan\n', [EXPORT]: 'export const write = 1;\n', [UNRELATED]: 'one\n', ...discussFiles('T-1') };
+    building(files, 'T-1');
+    writeFiles(repo, files);
+    commitMsg(repo, 'base');
+    gitRun(repo, 'branch', '-M', 'main');
+    gitRun(repo, 'switch', '-q', '-c', 't/T-1');
+    writeFiles(repo, { [EXPORT]: 'export const write = 2;\n' });
+    const v = commitMsg(repo, 'T-1 work');
+    const ticked: Files = {};
+    done(ticked, 'T-1');
+    ticked[P('T-1')] = setFrontmatterKey(ticked[P('T-1')], 'verified_commit', v);
+    writeFiles(repo, { ...ticked, [VERIFICATION]: review(v) });
+    commitMsg(repo, 'verify: T-1');
+    gitRun(repo, 'switch', '-q', 'main');
+    writeFiles(repo, { [UNRELATED]: 'two\n' });
+    commitMsg(repo, 'main moves');
+    gitRun(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+    gitRun(repo, 'switch', '-q', 't/T-1');
+    gitRun(repo, 'rebase', '-q', 'main');
+    return repo;
+  }
+  type Found = { rule: string; reason: string };
+  async function stale(repo: string): Promise<Found[]> {
+    const gate = await run(['gate', 'done', 'T-1', '--json'], repo);
+    expect(gate.err).toBe('');
+    return (JSON.parse(gate.out).findings as Found[]).filter((f) => f.rule === 'gate.tick-stale-commit' || f.rule === 'gate.stale-review');
+  }
+  async function stage(repo: string): Promise<string | undefined> {
+    const rows = JSON.parse((await run(['status', '--json'], repo)).out) as { id: string; stage?: string }[];
+    return rows.find((r) => r.id === 'T-1')?.stage;
+  }
+
+  it('risk:regression with floorplan a commit after the rebase that changes only floorplan/architecture.json keeps the review and the stage (SM-06)', async () => {
+    const repo = rebased();
+    expect(await stale(repo)).toEqual([]);
+    const before = await stage(repo);
+    writeFiles(repo, { 'floorplan/architecture.json': '{"parts":[]}\n' });
+    commitMsg(repo, 'refresh the map');
+    expect(await stale(repo)).toEqual([]);
+    expect(await stage(repo)).toBe(before);
+  }, 120_000);
+
+  it('risk:security control with floorplan a commit after the rebase that changes only floorplan/evil.mjs is refused, naming it among the changed ticket files (SM-06, T-14-48)', async () => {
+    const repo = rebased();
+    writeFiles(repo, { 'floorplan/evil.mjs': 'export const evil = 1;\n' });
+    commitMsg(repo, 'code under the map folder');
+    const found = await stale(repo);
+    expect(found.map((f) => f.rule)).toContain('gate.stale-review');
+    for (const f of found) expect(f.reason).toMatch(/these ticket files changed since: .*floorplan\/evil\.mjs/);
+  }, 120_000);
+});
 
 describe('the map.tool setting', () => {
   const schemaPath = fileURLToPath(new URL('../../core/schemas/config.schema.json', import.meta.url));

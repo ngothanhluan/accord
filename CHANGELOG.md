@@ -2,6 +2,20 @@
 
 Each section lists what changes for tickets in flight and for repositories pinned to an older accord. A release pull request copies the `## Unreleased` section into its `release:` commit body and renames the section to the release version. From 0.30.0 each entry has three parts, New, Changes to watch and Fixes, and `accord upgrade` shows the Changes to watch first; earlier entries are prose.
 
+## Unreleased
+
+### New
+
+None.
+
+### Changes to watch
+
+- `accord pr wait` no longer ends on feedback written by the gh user running it or by the pull request's author (their reviews, comments and inline comments, thread replies or not); those items are not counted on the `ignored` line either. A person who reviews their own pull request on GitHub is no longer woken by it and says so in the session instead. (#519)
+
+### Fixes
+
+- A wait started again after the session posted its replies in review threads ended at once with `feedback`, because GitHub stores each such reply as a review by the replying account; the session's own replies no longer end the wait, so the three waits after a feedback line are no longer spent on them. (#519)
+
 ## 0.33.0 — 2026-12-09
 
 ### New

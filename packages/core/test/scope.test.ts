@@ -295,3 +295,13 @@ it("risk:security with map.tool floorplan a lane S branch may commit the committ
     expect(found(none, 'S-1', 'gate.out-of-scope'), config).toHaveLength(2);
   }
 });
+
+it('risk:security a committed map path a lane S branch made a symlink, an executable or a submodule is not exempt from its scope (SM-06)', () => {
+  const FLOORPLAN = CONFIG + 'map:\n  tool: floorplan\n';
+  const s = loadSnapshot({
+    files: { 'accord/config.yml': FLOORPLAN, 'accord/tickets/S-1.md': S1 },
+    tree: [],
+    branchFacts: { 'S-1': fact([ch('packages/core/src/status/dashboard.ts', 3), { ...ch('floorplan/architecture.json', 1, 'added'), oddMode: true }, ch('floorplan/descriptions/core.json', 2, 'added')]) },
+  });
+  expect(outsideScope(s, 'S-1')).toEqual({ paths: ['floorplan/architecture.json'] });
+});

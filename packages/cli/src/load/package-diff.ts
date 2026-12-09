@@ -2,7 +2,7 @@
 // each recorded round names, so the package a reviewer read and the one the gate checks are built by the same git commands. git only, literal argument
 // arrays, no shell, and nothing here writes.
 import { execFileSync } from 'node:child_process';
-import { diffFiles, mapExcludes, mapPathOf, mapPathspecs, stageOff, workOf } from '@accord-dev/accord-core';
+import { diffFiles, mapExcludes, mapPathOf, mapPathspecs, plainMapMode, stageOff, workOf } from '@accord-dev/accord-core';
 import type { MapLayout, RepoSnapshot } from '@accord-dev/accord-core';
 import { defaultRefOf, UsageError } from './fs.js';
 import { shown } from './script-trust.js';
@@ -119,26 +119,37 @@ export function packageDiff(root: string, o: PackageDiffOptions): PackageDiffRes
     }
   };
   // git also selects every path under the plain text of a pathspec, so a path the map pathspecs select may be one the matcher does not accept as the map (a directory named like a map file's
-  // pathspec text). Every path they select is listed over the package's own range and mode, NUL-separated so a name is compared as its exact text, and a package that would hide such a path from a
-  // reviewer is refused, as is one whose listing fails. A layout whose committed patterns are all folders selects nothing beyond the matcher and runs no extra git call.
+  // pathspec text, or a file named like a manifest); and git selects by name whatever object sits there, while a map file is only a regular non-executable file. Every path they select is listed
+  // with its modes over the package's own range and mode, NUL-separated so a name is compared as its exact text, and a package that would hide from a reviewer a path the matcher rejects, or a map
+  // path that is or was a symlink, an executable or a submodule, is refused, as is one whose listing fails. A layout with no committed pattern selects nothing and runs no extra git call.
   let mapFiles: string[] = [];
-  if (o.mapLayout.committed.some((p) => !p.endsWith('/'))) {
+  if (o.mapLayout.committed.length > 0) {
     const isMap = mapPathOf(o.mapLayout);
-    let listed: string[];
+    const listed: { path: string; odd: string[] }[] = [];
     try {
       const out = excluded
-        ? log(['--no-renames', '--name-only', '-z', '--format='], mapPathspecs(o.mapLayout))
-        : git(['diff', '--name-only', '-z', '--no-renames', range, '--', ...mapPathspecs(o.mapLayout)]);
-      listed = [...new Set(out.split('\0').map((p) => p.replace(/^\n+/, '')).filter((p) => p !== ''))];
+        ? log(['--no-renames', '--raw', '--no-abbrev', '-z', '--format='], mapPathspecs(o.mapLayout))
+        : git(['diff', '--raw', '--no-abbrev', '-z', '--no-renames', range, '--', ...mapPathspecs(o.mapLayout)]);
+      const tokens = out.split('\0');
+      for (let i = 0; i + 1 < tokens.length; i++) {
+        const meta = tokens[i].replace(/^\n+/, '');
+        if (!meta.startsWith(':')) continue;
+        const modes = meta.slice(1).split(' ').slice(0, 2);
+        listed.push({ path: tokens[++i], odd: modes.filter((m) => !plainMapMode(m)) });
+      }
     } catch (e) {
       if (e instanceof UsageError) throw e;
       throw new UsageError(`cannot list the system map's files in ${range}: ${why(e)}; no package was made`);
     }
-    const hidden = listed.filter((p) => !isMap(p)).sort();
+    const hidden = [...new Set(listed.filter((e) => !isMap(e.path)).map((e) => e.path))].sort();
     if (hidden.length > 0) {
       throw new UsageError(`git would leave out of the package a path that is not one of the system map's files: ${hidden.map((p) => shown(p)).join(', ')} - fix: rename each so a reviewer reads it; no package was made`);
     }
-    mapFiles = listed.sort();
+    const odd = [...new Set(listed.filter((e) => e.odd.length > 0).map((e) => `${shown(e.path)} (mode ${e.odd.join(', ')})`))].sort();
+    if (odd.length > 0) {
+      throw new UsageError(`git would leave out of the package a map file that is not a regular non-executable file: ${odd.join(', ')} - fix: commit it as a plain file (mode 100644) so it stays the map, or move it so a reviewer reads it; no package was made`);
+    }
+    mapFiles = [...new Set(listed.map((e) => e.path))].sort();
   }
   // BUG-LN-19: oldest first without --reverse, since git 2.36 to 2.47 show a clean merge's changes wrong when --reverse meets
   // --remerge-diff (fixed in git 2.48). Each commit's text starts at its \x01 header line; no diff or stat line starts with \x01.

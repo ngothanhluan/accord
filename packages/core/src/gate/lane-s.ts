@@ -3,7 +3,7 @@
 // after the review. Each check is silent unless the ticket exists with `lane: S`.
 import type { RepoSnapshot } from '../model/snapshot.js';
 import { handMade, ownRecordsOnly } from './done.js';
-import { mapLayoutOf, mapPathOf } from '../product/map.js';
+import { mapLayoutOf, mapPathOf, plainMapPath } from '../product/map.js';
 import { laneSHash } from './hash.js';
 import type { GateRule } from './rules.js';
 import { workOf } from './work.js';
@@ -94,7 +94,7 @@ export const commitAfterReview: GateRule['check'] = (snapshot, id) => {
     .map((c) => ({
       file: review.file,
       reason: `commit ${c.sha} after the review changes ${
-        c.files === undefined ? 'what git could not show' : c.files.filter((p) => !ownRecordsOnly(id, [p], isMap)).join(' ')
+        c.files === undefined ? 'what git could not show' : c.files.filter((p) => !ownRecordsOnly(id, [p], plainMapPath(isMap, c.oddModes))).join(' ')
       }; a change after review needs another round and a new review.md`,
     }));
 };

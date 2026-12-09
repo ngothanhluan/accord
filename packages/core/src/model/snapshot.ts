@@ -24,6 +24,9 @@ export interface SnapshotInput {
   // Host-supplied: a recorded verified_commit or verification commit, as written -> paths changed from it to HEAD.
   // Present only when the sha is an ancestor of HEAD.
   recordsSince?: Record<string, string[]>;
+  // Host-supplied with recordsSince, under the same keys: the paths of that list whose mode before or after is neither a regular non-executable file nor absent (a symlink, an executable,
+  // a submodule), so a committed map path holding one is not the map. A key is present only when its list is not empty.
+  oddModesSince?: Record<string, string[]>;
   // Host-supplied by gate done for the gated ticket: a recorded verified_commit or verification commit that is not an ancestor of HEAD
   // (a rebase or a team script rewrote it), lower case -> what the contents of the ticket's files did since. Absent when the host supplies none.
   contentSince?: Record<string, ContentSince>;
@@ -150,6 +153,7 @@ export interface AfterVerifyCommit {
   sha: string;
   parents: string[];
   files?: string[];
+  oddModes?: string[]; // the paths of `files` the commit gave a mode other than a regular non-executable file or none, on either side; present only when there is one
 }
 
 /** ST-LN-62: one path the branch changes from its merge base with the default branch to HEAD, renames split. */
@@ -159,6 +163,7 @@ export interface BranchChange {
   lines: number; // the larger of lines added and lines removed under -b --ignore-blank-lines --ignore-cr-at-eol; 0 when binary
   binary?: true;
   calls?: string[]; // added lines, under the same whitespace flags, that the call sign matches; present only when non-empty
+  oddMode?: true; // either mode is neither a regular non-executable file nor absent (a symlink, an executable, a submodule); present only then
   pkg?: { base?: string; head?: string }; // a file named package.json: its text at the merge base and at HEAD, each absent when the file is
 }
 
@@ -562,6 +567,7 @@ export interface RepoSnapshot {
   ancestors?: Record<string, boolean>; // carried through from SnapshotInput
   baselineFiles?: Record<string, string[]>; // carried through from SnapshotInput
   recordsSince?: Record<string, string[]>; // carried through from SnapshotInput
+  oddModesSince?: Record<string, string[]>; // carried through from SnapshotInput
   contentSince?: Record<string, ContentSince>; // carried through from SnapshotInput
   productSince?: Record<string, ProductSince>; // carried through from SnapshotInput
   ruleTexts?: Record<string, RuleTexts>; // ticket id -> the business rules text at HEAD, at the base and at the claim commit; host-supplied by gate done, absent when the host cannot say

@@ -7,8 +7,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CONFIG_KEYS, MAP_TOOLS, setFrontmatterKey } from '@accord-dev/accord-core';
 import { cleanup, commitMsg, gitRun, makeEmptyRepo, makeRepo, run, writeFiles } from './helpers/repo.js';
 import { spawnLog } from './helpers/git-spawns.js';
+import { commitModes } from './helpers/git-modes.js';
 import { staleMap } from '../src/load/audit-product.js';
-import { loadFromFs } from '../src/load/fs.js';
+import { loadFromFs, parseAfterRaw } from '../src/load/fs.js';
 import { cleanupRepos, commitFiles, defaultBranchRepo } from './helpers/default-branch.js';
 import { building, CONFIG, discussFiles, done, laneTicket, P, pinned } from '../../../test/helpers/lane.js';
 import type { Files } from '../../../test/helpers/lane.js';
@@ -151,6 +152,18 @@ describe('a map refresh after verify', () => {
     expect(await after(repo)).toContain('gate.stale-review');
   }, 240_000);
 
+  it('risk:security with floorplan a commit after verify that makes a committed map path a symlink or an executable stales the review (SM-06)', async () => {
+    for (const path of ['floorplan/architecture.json', 'floorplan/descriptions/core.json']) {
+      for (const mode of ['120000', '100755'] as const) {
+        const repo = verified(FLOORPLAN);
+        commitFiles(repo, { [path]: '{"parts":[]}\n' }, 'refresh the map');
+        expect(await after(repo), `${path} plain`).toEqual([]);
+        commitModes(repo, { [path]: mode }, 'the map file changes its mode');
+        expect(await after(repo), `${path} ${mode}`).toContain('gate.stale-review');
+      }
+    }
+  }, 600_000);
+
   it('risk:regression with floorplan a commit that changes only accord/map/ stales the review (SM-06)', async () => {
     const repo = verified(FLOORPLAN);
     commitFiles(repo, { 'accord/map/part-a.json': '{"parts":[]}\n' }, 'a file under accord/map/');
@@ -210,6 +223,17 @@ describe('a map refresh after verify on a rewritten branch', () => {
     commitMsg(repo, 'refresh the map');
     expect(await stale(repo)).toEqual([]);
     expect(await stage(repo)).toBe(before);
+  }, 120_000);
+
+  it('risk:security with floorplan a commit after the rebase that makes floorplan/architecture.json executable is refused, naming it among the changed ticket files (SM-06)', async () => {
+    const repo = rebased();
+    writeFiles(repo, { 'floorplan/architecture.json': '{"parts":[]}\n' });
+    commitMsg(repo, 'refresh the map');
+    expect(await stale(repo)).toEqual([]);
+    commitModes(repo, { 'floorplan/architecture.json': '100755' }, 'the map file becomes executable');
+    const found = await stale(repo);
+    expect(found.map((f) => f.rule)).toContain('gate.stale-review');
+    for (const f of found) expect(f.reason).toMatch(/these ticket files changed since: .*floorplan\/architecture\.json/);
   }, 120_000);
 
   it('risk:security control with floorplan a commit after the rebase that changes only floorplan/evil.mjs is refused, naming it among the changed ticket files (SM-06, T-14-48)', async () => {
@@ -413,4 +437,26 @@ describe('the rebuilt map files', () => {
       expect(found, extra).toEqual([]);
     }
   }, 120_000);
+});
+
+describe('the after-verify log read with modes', () => {
+  it('risk:security parseAfterRaw lists each commit\'s paths and keeps the ones a commit made a symlink or an executable in oddModes, with no entry for a plain change (SM-06)', () => {
+    const repo = makeEmptyRepo();
+    sandboxes.push(repo);
+    gitRun(repo, 'config', 'user.email', 'an@example.com');
+    gitRun(repo, 'config', 'user.name', 'an');
+    gitRun(repo, 'config', 'commit.gpgsign', 'false');
+    writeFiles(repo, { 'src/a.ts': 'a\n' });
+    const base = commitMsg(repo, 'base');
+    writeFiles(repo, { 'floorplan/architecture.json': '{}\n', 'floorplan/descriptions/core.json': '{}\n' });
+    const plain = commitMsg(repo, 'plain map');
+    const exec = commitModes(repo, { 'floorplan/architecture.json': '100755' }, 'executable');
+    const link = commitModes(repo, { 'floorplan/descriptions/core.json': '120000' }, 'symlink');
+    const raw = gitRun(repo, 'log', '-z', '--format=%x01%H%x00%P', '--raw', '--no-abbrev', '--no-renames', 'HEAD', '^' + base, '--');
+    const commits = parseAfterRaw(raw, true);
+    expect(commits.map((c) => c.sha)).toEqual([link, exec, plain]);
+    expect(commits[2]).toEqual({ sha: plain, parents: [base], files: ['floorplan/architecture.json', 'floorplan/descriptions/core.json'] });
+    expect(commits[1]).toEqual({ sha: exec, parents: [plain], files: ['floorplan/architecture.json'], oddModes: ['floorplan/architecture.json'] });
+    expect(commits[0]).toEqual({ sha: link, parents: [exec], files: ['floorplan/descriptions/core.json'], oddModes: ['floorplan/descriptions/core.json'] });
+  });
 });

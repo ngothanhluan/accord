@@ -68,7 +68,7 @@ export function outsideScope(s: RepoSnapshot, id: string): { paths: string[] } |
   const isMap = mapPathOf(mapLayoutOf(s));
   return {
     paths: fact.changes
-      .filter((c) => isCounted(c) && !isExempt(id, fact, c.path, own, isMap) && !paths.includes(c.path))
+      .filter((c) => isCounted(c) && !isExempt(id, fact, c.path, own, c.oddMode === true ? undefined : isMap) && !paths.includes(c.path))
       .map((c) => c.path)
       .sort(cmp),
   };
@@ -194,7 +194,7 @@ export function interfaceSigns(s: RepoSnapshot, id: string): { path: string; sig
           .forEach((k) => add(`a new key "${k}" in the ${map} map of package.json`));
       }
     }
-    callsOf(c, id, fact, isMap).forEach((name) => add(`an added line that calls .${name}(`));
+    callsOf(c, id, fact, c.oddMode === true ? () => false : isMap).forEach((name) => add(`an added line that calls .${name}(`));
   }
   return out.sort((a, b) => cmp(a.path, b.path) || cmp(a.sign, b.sign));
 }

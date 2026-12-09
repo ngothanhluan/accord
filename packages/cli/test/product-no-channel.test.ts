@@ -9,6 +9,7 @@ import { MAP_LAYOUTS, mapPathOf, readCoverage } from '@accord-dev/accord-core';
 import { CONFIG, laneTicket, LANE_S_BODY, PLAN } from '../../../test/helpers/lane.js';
 import { A, envOf } from './helpers/worktree.js';
 import { claimedUnder, cleanup, commitAll, commitMsg, gitRun, makeEmptyRepo, makeLaneRepo, run, writeFiles } from './helpers/repo.js';
+import { commitModes } from './helpers/git-modes.js';
 
 /** The words no agent's input may hold. */
 const CANDIDATE = 'CANDMARK7a1';
@@ -216,7 +217,13 @@ describe('with map.tool floorplan no channel delivers a committed map file, and 
   );
 
   /** A lane M ticket T-1 on its branch over a base holding `base` (with the floorplan config when `floorplan`); the branch removes `remove` and writes `branch`. Both packages of T-1 as the CLI prints them. */
-  async function packages(floorplan: boolean, base: Record<string, string>, branch: Record<string, string>, remove: string[] = []): Promise<{ review: { code: number; out: string; err: string }; diff: { code: number; out: string; err: string } }> {
+  async function packages(
+    floorplan: boolean,
+    base: Record<string, string>,
+    branch: Record<string, string>,
+    remove: string[] = [],
+    modes: Record<string, '100755' | '120000'> = {},
+  ): Promise<{ review: { code: number; out: string; err: string }; diff: { code: number; out: string; err: string } }> {
     const repo = makeLaneRepo({ ...productFiles(false, floorplan), ...base });
     repos.push(repo);
     identity(repo);
@@ -227,6 +234,7 @@ describe('with map.tool floorplan no channel delivers a committed map file, and 
     writeFiles(repo, { 'accord/tickets/T-1/plan.md': PLAN.replace('abc1234', at), 'src/export.ts': 'export const write = 2;\n', ...branch });
     commitMsg(repo, 'plan and code');
     claimedUnder(repo, '0.32.0', 'T-1');
+    if (Object.keys(modes).length > 0) commitModes(repo, modes, 'modes');
     return { review: await run(['review-package', 'T-1'], repo), diff: await run(['diff-package', 'main', 't/T-1'], repo) };
   }
   const covered = (text: string): string[] => {
@@ -283,6 +291,20 @@ describe('with map.tool floorplan no channel delivers a committed map file, and 
       }
     }
   }, 300_000);
+
+  it('risk:security a committed map path holding a symlink or an executable is not the map: both packages refuse to hide it, naming it and its mode (SM-06, SM-07)', async () => {
+    for (const path of ['floorplan/architecture.json', 'floorplan/descriptions/core.json']) {
+      for (const mode of ['120000', '100755'] as const) {
+        const r = await packages(true, {}, { [path]: '{"part":"FPMODEMARK1x1"}\n' }, [], { [path]: mode });
+        for (const [kind, out] of [['review-package', r.review], ['diff-package', r.diff]] as const) {
+          expect(out.code, `${kind} ${path} ${mode} ${out.out}`).toBe(2);
+          expect(out.out, `${kind} ${path} ${mode}`).toBe('');
+          expect(out.err, `${kind} ${path} ${mode}`).toContain(path);
+          expect(out.err, `${kind} ${path} ${mode}`).toContain(mode);
+        }
+      }
+    }
+  }, 600_000);
 
   it('risk:security each reviewer package names the changed committed map files on one line, with no line of their content, and a package with none changed has no such line (SM-07)', async () => {
     const r = await packages(true, {}, { 'floorplan/architecture.json': '{"note":"FPNAMEMARK1w1"}\n', 'floorplan/descriptions/cli.json': '{"part":"FPNAMEMARK2w2"}\n' });

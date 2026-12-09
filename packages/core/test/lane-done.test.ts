@@ -2,8 +2,9 @@
 import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
 import { describe, expect, it } from 'vitest';
-import { lintSnapshot, loadSnapshot, MAP_LAYOUTS, mapPathOf, ownRecordsOnly, setFrontmatterKey } from '../src/index.js';
+import { lintSnapshot, loadSnapshot, MAP_LAYOUTS, mapPathOf, ownRecordsOnly, plainMapMode, plainMapPath, setFrontmatterKey } from '../src/index.js';
 import { addedCode } from '../src/round/scope.js';
+import { handMade } from '../src/gate/done.js';
 import { gateDone } from '../src/gate/index.js';
 import type { GateResult } from '../src/gate/index.js';
 import { acHash } from '../src/gate/hash.js';
@@ -87,6 +88,16 @@ it("risk:security only the configured map's committed files are exempt: floorpla
   expect(ownRecordsOnly('T-1', ['floorplan/evil.mjs'], FLOORPLAN)).toBe(false);
   expect(ownRecordsOnly('T-1', ['accord/map/a.json'], FLOORPLAN)).toBe(false);
   expect(ownRecordsOnly('T-1', ['accord/map/a.json'], NONE)).toBe(false);
+});
+
+it('risk:security a commit that gives a committed map path a symlink, an executable or a submodule is hand-made, and the same commit with plain modes is not (SM-06)', () => {
+  const c = { sha: 'a'.repeat(40), parents: ['b'.repeat(40)], files: ['floorplan/architecture.json', 'floorplan/descriptions/core.json'] };
+  expect(handMade('T-1', c, FLOORPLAN)).toBe(false);
+  expect(handMade('T-1', { ...c, oddModes: ['floorplan/descriptions/core.json'] }, FLOORPLAN)).toBe(true);
+  expect(handMade('T-1', { ...c, oddModes: ['src/run.sh'] }, FLOORPLAN)).toBe(false);
+  expect(plainMapPath(FLOORPLAN, undefined)).toBe(FLOORPLAN);
+  for (const mode of ['100644', '000000']) expect(plainMapMode(mode), mode).toBe(true);
+  for (const mode of ['100755', '120000', '160000', '040000', '']) expect(plainMapMode(mode), mode).toBe(false);
 });
 
 it('risk:security a commit that adds code is the one that changes a path outside the configured map and the own records (SM-06)', () => {

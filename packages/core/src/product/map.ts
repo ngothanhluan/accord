@@ -68,6 +68,16 @@ export const mapPathOf =
   (path: string): boolean =>
     !SETTINGS_NAME.test(path.slice(path.lastIndexOf('/') + 1).toLowerCase()) && layout.committed.some((pattern) => mapPathMatches(path, pattern));
 
+/**
+ * A side of a change git reports by mode may leave a committed map path the map only as a regular file that is not executable (100644), or as no file (000000, the side of an add or a delete).
+ * A symlink (120000), an executable (100755) or a submodule (160000) at a map path is never the map, so a reviewer sees it and it stales a review.
+ */
+export const plainMapMode = (mode: string): boolean => mode === '100644' || mode === '000000';
+
+/** The matcher of the map less `odd`, the paths a change gave a mode `plainMapMode` refuses on either side; the matcher itself when there is none. */
+export const plainMapPath = (isMapPath: (path: string) => boolean, odd: readonly string[] | undefined): ((path: string) => boolean) =>
+  odd === undefined || odd.length === 0 ? isMapPath : (path: string): boolean => isMapPath(path) && !odd.includes(path);
+
 const SPECIAL = new Set(['*', '?', '[', ']']);
 /** A character meant literally in glob magic: a special one as its one-character class; never a backslash, which git for Windows reads as a path separator in a pathspec. */
 const literal = (text: string): string => [...text].map((c) => (SPECIAL.has(c) ? `[${c}]` : c)).join('');

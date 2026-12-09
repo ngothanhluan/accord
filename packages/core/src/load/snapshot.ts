@@ -260,6 +260,7 @@ export function loadSnapshot(input: SnapshotInput, options: LoadOptions = {}): R
     ...(input.ancestors === undefined ? {} : { ancestors: input.ancestors }),
     ...(input.baselineFiles === undefined ? {} : { baselineFiles: input.baselineFiles }),
     ...(input.recordsSince === undefined ? {} : { recordsSince: input.recordsSince }),
+    ...(input.oddModesSince === undefined ? {} : { oddModesSince: input.oddModesSince }),
     ...(input.contentSince === undefined ? {} : { contentSince: input.contentSince }),
     ...(input.productSince === undefined ? {} : { productSince: input.productSince }),
     ...(input.branchTemplates === undefined ? {} : { branchTemplates: input.branchTemplates }),

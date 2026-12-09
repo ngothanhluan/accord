@@ -13,7 +13,7 @@ import type { GateRule } from './rules.js';
 import { forbiddenLines, trailerReason } from './trailers.js';
 import { commitRuleNotInForce, commitRuleOf, commitRuleProblem, commitRuleRefusal } from '../commits/rule.js';
 import { claimPinBefore, COMMIT_MESSAGE_FROM, REPOS_FROM } from '../round/pin.js';
-import { mapLayoutOf, mapPathOf } from '../product/map.js';
+import { mapLayoutOf, mapPathOf, plainMapPath } from '../product/map.js';
 
 const ticketFile = (id: string) => 'accord/tickets/' + id + '.md';
 const verificationFile = (id: string) => 'accord/tickets/' + id + '/verification.md';
@@ -265,14 +265,15 @@ const PRODUCT_PATHS: readonly string[] = [
 export const ownRecordsOnly = (id: string, paths: readonly string[], isMapPath: (path: string) => boolean): boolean =>
   paths.every((p) => p === ticketFile(id) || PRODUCT_PATHS.includes(p) || isMapPath(p) || p.startsWith('accord/tickets/' + id + '/'));
 
-/** A commit that changes a path outside the ticket's own records, or a merge whose own changes git could not show. */
-export const handMade = (id: string, c: AfterVerifyCommit, isMapPath: (path: string) => boolean): boolean => c.files === undefined || !ownRecordsOnly(id, c.files, isMapPath);
+/** A commit that changes a path outside the ticket's own records, or a merge whose own changes git could not show. A map path the commit gave a symlink, an executable or a submodule is not the map. */
+export const handMade = (id: string, c: AfterVerifyCommit, isMapPath: (path: string) => boolean): boolean => c.files === undefined || !ownRecordsOnly(id, c.files, plainMapPath(isMapPath, c.oddModes));
 
 /** A later commit that changed only this ticket's own records (its file and folder) or accord/product/conventions.md is the same reviewed code. */
 const onlyOwnRecords = (snapshot: RepoSnapshot, id: string, recorded: string): boolean => {
   const since = snapshot.recordsSince;
   if (since === undefined || !Object.hasOwn(since, recorded)) return false;
-  return ownRecordsOnly(id, since[recorded], mapPathOf(mapLayoutOf(snapshot)));
+  const odd = snapshot.oddModesSince !== undefined && Object.hasOwn(snapshot.oddModesSince, recorded) ? snapshot.oddModesSince[recorded] : undefined;
+  return ownRecordsOnly(id, since[recorded], plainMapPath(mapPathOf(mapLayoutOf(snapshot)), odd));
 };
 
 /**

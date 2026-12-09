@@ -41,7 +41,7 @@ it('risk:regression the repository map comes first, its measured cost is said an
       'about 1.3 million tokens',
       '3.9 million',
       "start it only on the person's yes, asked as `./ask.md` says",
-      'On a no, the ticket goes on without a map, which is a warning',
+      'On a no, the ticket goes on without a map, and `accord audit` shows `map-stale`',
       "floorplan's model-free `scan.mjs` and `build.mjs`",
     ]),
   ).toEqual([]);
@@ -79,7 +79,6 @@ it('risk:security only the committed map files are added, each by name with git 
       'Never commit a rebuilt file',
       'may hold local paths and the origin URL',
       '`accord lint` refuses',
-      '`lint.map-generated`',
       '`recent-work.json` stays local',
     ]),
   ).toEqual([]);
@@ -100,11 +99,10 @@ it('risk:regression the map is refreshed at finish by floorplan\'s own steps, a 
   ).toEqual([]);
 });
 
-it('risk:regression a map that could not be refreshed is a warning that never stops the ticket, and a conflict takes the default branch file (SM-05)', () => {
+it('risk:regression a map that could not be refreshed never stops the ticket and shows in the audit, and a conflict takes the default branch file (SM-05)', () => {
   expect(
     lacks(map, [
-      'A map you could not refresh is a warning: say so once and go on',
-      'It never stops the ticket',
+      'A map you could not refresh never stops the ticket: say so once and go on',
       '`accord audit` then shows `map-stale`',
       "taking the default branch's file and refreshing, never by hand",
     ]),

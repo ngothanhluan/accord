@@ -4,6 +4,7 @@ import { configLists } from '../load/config.js';
 import { normaliseText, splitFrontmatter } from '../load/frontmatter.js';
 import { headingKey, scan, stripHtmlComments } from '../load/sections.js';
 import type { BranchChange, BranchFact, RepoSnapshot } from '../model/snapshot.js';
+import { mapLayoutOf, mapPathOf } from '../product/map.js';
 import type { GateRule } from './rules.js';
 import { addedResearch } from './research.js';
 import { ledgerFile, laneTicket, reviewFile, workOf } from './work.js';
@@ -31,10 +32,14 @@ export const factOf = (s: RepoSnapshot, id: string): BranchFact | undefined =>
 /** An entry matches a path when it ends in `/` and the path starts with it, or when the two are equal. No globs. */
 export const matches = (entry: string, path: string): boolean => (entry.endsWith('/') ? path.startsWith(entry) : entry === path);
 
-/** Ledger Ruling 9: the ticket's own files, the files `accord skills sync` writes, and the merge-base config's `generated:` paths. */
-export function isExempt(id: string, fact: BranchRead, path: string, own: readonly string[] = []): boolean {
+/**
+ * Ledger Ruling 9: the ticket's own files, the files `accord skills sync` writes, and the merge-base config's `generated:` paths; and the configured map's committed files, which `isMapPath` accepts
+ * (lane-s.md has the session commit a map refresh on the ticket's branch, and a map changes no behaviour).
+ */
+export function isExempt(id: string, fact: BranchRead, path: string, own: readonly string[] = [], isMapPath: (path: string) => boolean = () => false): boolean {
   if (path === ticketFile(id) || path.startsWith('accord/tickets/' + id + '/')) return true;
   if (own.includes(path)) return true;
+  if (isMapPath(path)) return true;
   if (fact.synced.includes(path)) return true;
   if (path === '.claude/settings.json') return false;
   return configLists(fact.baseConfig).generated.some((e) => matches(e, path));
@@ -60,9 +65,10 @@ export function outsideScope(s: RepoSnapshot, id: string): { paths: string[] } |
     };
   }
   const own = addedResearch(s, id);
+  const isMap = mapPathOf(mapLayoutOf(s));
   return {
     paths: fact.changes
-      .filter((c) => isCounted(c) && !isExempt(id, fact, c.path, own) && !paths.includes(c.path))
+      .filter((c) => isCounted(c) && !isExempt(id, fact, c.path, own, isMap) && !paths.includes(c.path))
       .map((c) => c.path)
       .sort(cmp),
   };
@@ -162,9 +168,9 @@ function keysOf(text: string | undefined, map: 'exports' | 'bin'): string[] {
 
 const isPackageJson = (path: string): boolean => path === 'package.json' || path.endsWith('/package.json');
 
-/** Ledger Ruling 20: a call sign is read only in a non-Markdown file the ticket's own exemptions do not cover. */
-const callsOf = (c: BranchChange, id: string, fact: BranchRead): string[] =>
-  c.calls === undefined || /\.(md|markdown)$/i.test(c.path) || isExempt(id, fact, c.path)
+/** Ledger Ruling 20: a call sign is read only in a non-Markdown file the ticket's own exemptions, the configured map's committed files included, do not cover. */
+const callsOf = (c: BranchChange, id: string, fact: BranchRead, isMapPath: (path: string) => boolean): string[] =>
+  c.calls === undefined || /\.(md|markdown)$/i.test(c.path) || isExempt(id, fact, c.path, [], isMapPath)
     ? []
     : [...new Set(c.calls.flatMap((l) => [...l.matchAll(new RegExp(CALL_SIGN.source, 'g'))].map((m) => m[1])))];
 
@@ -174,6 +180,7 @@ export function interfaceSigns(s: RepoSnapshot, id: string): { path: string; sig
   const fact = factOf(s, id);
   if (fact === undefined || 'error' in fact) return undefined;
   const entries = sensitiveEntries(s, fact);
+  const isMap = mapPathOf(mapLayoutOf(s));
   const out: { path: string; sign: string }[] = [];
   for (const c of fact.changes) {
     if (entries.some((e) => matches(e.path, c.path))) continue;
@@ -187,7 +194,7 @@ export function interfaceSigns(s: RepoSnapshot, id: string): { path: string; sig
           .forEach((k) => add(`a new key "${k}" in the ${map} map of package.json`));
       }
     }
-    callsOf(c, id, fact).forEach((name) => add(`an added line that calls .${name}(`));
+    callsOf(c, id, fact, isMap).forEach((name) => add(`an added line that calls .${name}(`));
   }
   return out.sort((a, b) => cmp(a.path, b.path) || cmp(a.sign, b.sign));
 }

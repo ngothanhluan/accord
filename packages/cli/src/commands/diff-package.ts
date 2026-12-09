@@ -15,6 +15,7 @@ import {
   exemptSection,
   fetchLine,
   isRunnableLens,
+  MAP_LAYOUTS,
   mapExcludes,
   mapLayoutOf,
   lensesSection,
@@ -151,8 +152,11 @@ export function diffPackage(ctx: CommandContext, base: string | undefined, head:
   const baseSha = commitOf(ctx.root, base);
   const headSha = commitOf(ctx.root, head);
   const range = `${baseSha}...${headSha}`;
-  // the committed system map is for the person: a package of a reviewer neither shows a line of the configured tool's committed map files nor counts them among the changes a reply must cover
-  const mapLayout = mapLayoutOf(ctx.snapshot);
+  // D-14: this repository's review (no link, or a link of this repository's own pull request), another repository's, or one accord cannot place; read from the link and origin's URL alone
+  const where = options.pr === undefined ? ({ kind: 'this' } as const) : repositoryOf(pullRequestOf(options.pr), originUrl(ctx.root));
+  // the committed system map is for the person: a package of a reviewer neither shows a line of the configured tool's committed map files nor counts them among the changes a reply must cover.
+  // This repository's setting says nothing of another repository's files, so a pull request that is not known to be this repository's leaves nothing out.
+  const mapLayout = where.kind === 'this' ? mapLayoutOf(ctx.snapshot) : MAP_LAYOUTS.none;
   const noMap = mapExcludes(mapLayout);
   let pkg;
   let lines: number;
@@ -184,8 +188,7 @@ export function diffPackage(ctx: CommandContext, base: string | undefined, head:
   };
   // 8.5-ac-19: the security package holds the checklist and what it matches, and no product text.
   if (options.security === true) return emit(securityText([title, ...covered, ...notExported].join('\n\n'), securitySections(ctx.snapshot, pkg.diff, pkg.changed, true, { root: ctx.root, head: headSha }, pkg.unread)));
-  // D-14: this repository's review (no link, or a link of this repository's own pull request) gets the default branch's conventions and the range's change; another repository's gets one line.
-  const where = options.pr === undefined ? ({ kind: 'this' } as const) : repositoryOf(pullRequestOf(options.pr), originUrl(ctx.root));
+  // D-14: this repository's review gets the default branch's conventions and the range's change; another repository's gets one line.
   const product =
     where.kind === 'this'
       ? productBlocks('foreign-reviewer', {

@@ -303,6 +303,28 @@ describe('with map.tool floorplan no channel delivers a committed map file, and 
     }
   }, 240_000);
 
+  it("risk:security diff-package --pr of another repository's pull request, or of a link accord cannot place, leaves no map file out; this repository's link leaves them out (SM-06, SM-07, R7)", async () => {
+    const repo = makeLaneRepo(productFiles(false, true));
+    repos.push(repo);
+    identity(repo);
+    const at = commitMsg(repo, 'base');
+    gitRun(repo, 'branch', '-M', 'main');
+    gitRun(repo, 'remote', 'add', 'origin', 'https://github.com/acme/widget.git');
+    gitRun(repo, 'update-ref', 'refs/remotes/origin/main', at);
+    gitRun(repo, 'switch', '-q', '-c', 't/T-1');
+    writeFiles(repo, { 'src/export.ts': 'export const write = 2;\n', 'floorplan/descriptions/core.json': '{"part":"FPOTHERMARK1u1"}\n' });
+    commitMsg(repo, 'code and a description');
+    const mine = await run(['diff-package', 'main', 't/T-1', '--pr', 'https://github.com/acme/widget/pull/7'], repo);
+    expect(mine.code, mine.err).toBe(0);
+    expect(mine.out).not.toContain('FPOTHERMARK1u1');
+    for (const link of ['https://github.com/someone/fork/pull/3', 'https://ghe.example.com/acme/widget/pull/7']) {
+      const other = await run(['diff-package', 'main', 't/T-1', '--pr', link], repo);
+      expect(other.code, link + other.err).toBe(0);
+      expect(other.out, link).toContain('FPOTHERMARK1u1');
+      expect(covered(other.out), link).toContain('floorplan/descriptions/core.json');
+    }
+  }, 180_000);
+
   it('risk:security with floorplan a change under accord/map/ is printed by both packages (SM-06)', async () => {
     const { review, diff } = await packages(true, {}, { 'accord/map/part-a.json': '{"part":"ACMAPMARK0s1"}\n' });
     for (const [name, r] of [['review-package', review], ['diff-package', diff]] as const) {

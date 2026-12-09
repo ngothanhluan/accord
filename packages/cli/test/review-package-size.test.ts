@@ -10,6 +10,13 @@ import { spawnLog } from './helpers/git-spawns.js';
 
 vi.mock('node:child_process', async (orig) => (await import('./helpers/git-spawns.js')).wrapChildProcess(await orig<typeof import('node:child_process')>()));
 
+// The package of a ticket claimed before PACKAGE_RECORDS_FROM is the default here: the CLI runs as 0.33.0, the release before the cut-off, so the fixture's config
+// pin (the running release) is a claim before it, and a test of the new package claims at PACKAGE_RECORDS_FROM with claimedUnder.
+vi.mock('../package.json', async (orig) => {
+  const m = await orig<{ default: Record<string, unknown> }>();
+  return { default: { ...m.default, version: '0.33.0' } };
+});
+
 /** The text of the `heading` section of a package, up to the next line that starts a section; empty when it has none. */
 const section = (text: string, heading: string): string => {
   const start = text.indexOf('\n' + heading + '\n');

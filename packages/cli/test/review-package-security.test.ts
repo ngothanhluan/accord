@@ -1,5 +1,5 @@
 // ST-LN-36 (05-04): `accord review-package` prints `## Security triggers`, in lane M and lane S, from the default patterns.
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +10,13 @@ import { DEFAULT_SECURITY, loadSnapshot, MAP_LAYOUTS, PACKAGE_RECORDS_FROM, pars
 import { defaultRefOf, loadFromFs } from '../src/load/fs.js';
 import { packageDiff, roundOneBase } from '../src/load/package-diff.js';
 import { CONFIG, LANE_S_BODY, laneTicket, PLAN } from '../../../test/helpers/lane.js';
+
+// The package of a ticket claimed before PACKAGE_RECORDS_FROM is the default here: the CLI runs as 0.33.0, the release before the cut-off, so the fixture's config
+// pin (the running release) is a claim before it, and a test of the new package claims at PACKAGE_RECORDS_FROM with claimedUnder.
+vi.mock('../package.json', async (orig) => {
+  const m = await orig<{ default: Record<string, unknown> }>();
+  return { default: { ...m.default, version: '0.33.0' } };
+});
 
 const RUN_BASE = 'export const one = 1;\nexport const two = 2;\nexport const three = 3;\n';
 const RUN_NEW = "export const one = 1;\nexport const two = 2;\nspawnSync('git', ['status']);\nexport const three = 3;\n";

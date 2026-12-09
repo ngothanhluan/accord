@@ -2037,6 +2037,24 @@ export function baselineAppendOnly(root: string, from: string, to: string): bool
 }
 
 /**
+ * #522 N1: whether every single-parent commit in `from..to` that touches accord/tests-baseline.txt makes an exact marked append of it (`dropBaselineAppends`, the per-commit check the tick rule uses), so a
+ * hand-added id after a marked block is not hidden by a net change that reads as one marked append. False when git cannot list the commits. A merge is not judged here: the net check covers its text.
+ */
+export function baselineAppendsEach(root: string, from: string, to: string): boolean {
+  try {
+    const raw = execFileSync(
+      'git',
+      ['-c', 'core.quotePath=false', '-c', 'log.showSignature=false', 'log', '--no-show-signature', '-z', '--full-history', '--format=%x01%H%x00%P', '--raw', '--no-abbrev', '--no-renames', from + '..' + to, '--', ':(literal)' + TESTS_BASELINE],
+      { cwd: root, ...GIT_QUIET, maxBuffer: 64 * 1024 * 1024 },
+    );
+    const commits = parseAfterRaw(raw, true);
+    return !dropBaselineAppends(root, commits).some((c) => c.parents.length === 1 && c.files?.includes(TESTS_BASELINE) === true);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * #466 R18, R14: `commits` with accord/tests-baseline.txt left out of the `files` of each single-parent commit whose change of it is an exact marked append. One
  * `cat-file --batch` reads every candidate's two texts; no git process starts when no commit lists the file. A merge, a commit with no `files`, and any commit on a read error stay as they are.
  */

@@ -4,7 +4,7 @@
 import { execFileSync } from 'node:child_process';
 import { diffFiles, mapExcludes, mapPathOf, mapPathspecs, plainMapMode, stageOff, TESTS_BASELINE, workOf } from '@accord-dev/accord-core';
 import type { MapLayout, RepoSnapshot } from '@accord-dev/accord-core';
-import { baselineAppendOnly, defaultRefOf, UsageError } from './fs.js';
+import { baselineAppendOnly, baselineAppendsEach, defaultRefOf, UsageError } from './fs.js';
 import { shown } from './script-trust.js';
 
 // No leading '-', so a ref can never be read as a git option; no spaces or shell metacharacters.
@@ -52,13 +52,14 @@ const BASELINE_PATHSPEC = ':(exclude,glob)' + TESTS_BASELINE;
 
 /**
  * Whether the test baseline's change from the merge base of `base` and `head` to `head` is an exact marked append (core's `appendedBlocks`: the lines `accord tests baseline --from-default-branch --yes` writes),
- * which a review package leaves out of `## Diff` like a ticket record (#522). False for any other change of it and when git cannot say, so the diff keeps it.
+ * and every single-parent commit of the range that touches it is one too (`baselineAppendsEach`), which a review package leaves out of `## Diff` like a ticket record (#522). False for any other change of it and
+ * when git cannot say, so the diff keeps it.
  */
 export function baselineAppended(root: string, base: string, head: string): boolean {
   if (!REF.test(base) || !REF.test(head)) return false;
   try {
     const from = execFileSync('git', ['merge-base', base, head], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-    return from !== '' && baselineAppendOnly(root, from, head);
+    return from !== '' && baselineAppendOnly(root, from, head) && baselineAppendsEach(root, from, head);
   } catch {
     return false;
   }

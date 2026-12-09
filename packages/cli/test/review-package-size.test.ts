@@ -147,6 +147,23 @@ it('risk:regression a change of the test baseline that is an exact marked append
   }
 }, 120_000);
 
+it('risk:regression a baseline id added by hand right after a marked block is shown in ## Diff although the net change reads as one marked append (#522)', async () => {
+  const repo = packageFixture('lane-m', { 'accord/tests-baseline.txt': 'legacy#kept\n' });
+  try {
+    claimedUnder(repo, PACKAGE_RECORDS_FROM);
+    writeFiles(repo, { 'accord/tests-baseline.txt': 'legacy#kept\n' + MARKER + '\nnew#id\n' });
+    commitMsg(repo, 'baseline append');
+    writeFiles(repo, { 'accord/tests-baseline.txt': 'legacy#kept\n' + MARKER + '\nnew#id\nhand#added\n' });
+    commitMsg(repo, 'baseline hand edit');
+    const pkg = await run(['review-package', 'T-1'], repo);
+    expect(pkg.err).toBe('');
+    expect(section(pkg.out, '## Diff')).toContain('+hand#added');
+    expect(section(pkg.out, '## Stat')).toContain(RECORDS_LINE(1));
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
 it('risk:regression a ticket claimed before the package records release keeps the whole diff, records and baseline in it, and no records line (#522)', async () => {
   const repo = packageFixture('lane-m');
   try {

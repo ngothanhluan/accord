@@ -152,7 +152,7 @@ export function diffPackage(ctx: CommandContext, base: string | undefined, head:
   const baseSha = commitOf(ctx.root, base);
   const headSha = commitOf(ctx.root, head);
   const range = `${baseSha}...${headSha}`;
-  // D-14: this repository's review (no link, or a link of this repository's own pull request), another repository's, or one accord cannot place; read from the link and origin's URL alone
+  // whose review this is: this repository's (no link, or a link of this repository's own pull request), another repository's, or one accord cannot place; read from the link and origin's URL alone
   const where = options.pr === undefined ? ({ kind: 'this' } as const) : repositoryOf(pullRequestOf(options.pr), originUrl(ctx.root));
   // the committed system map is for the person: a package of a reviewer neither shows a line of the configured tool's committed map files nor counts them among the changes a reply must cover.
   // This repository's setting says nothing of another repository's files, so a pull request that is not known to be this repository's leaves nothing out.

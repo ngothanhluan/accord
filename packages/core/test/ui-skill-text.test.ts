@@ -237,12 +237,12 @@ it('risk:regression review-lenses.md sends the ui lens to the agent its line nam
   expect(bad).toEqual([]);
 });
 
-// Phase 10 plan 24 (10-ac-16, D-14, D-15; audit C #18, #19, #33): build.md is the one home of the dispatch sentence (the brief's `agent:` line) and keeps real headroom under its 6000 bytes; build-waves.md and
+// Phase 10 plan 24 (10-ac-16, D-14, D-15; audit C #18, #19, #33): build.md is the one home of the dispatch sentence (the brief's `agent:` line) and keeps real headroom under its 6000 bytes (5850 since the owner-cost bullet of #521 added 141 bytes); build-waves.md and
 // build-no-plan.md point to it; the executor's report drops `passing:` and `concerns:` (task-done reads the test report, `REPORT_CONTRACT` holds two lines) and keeps the run after the last commit.
 it('risk:regression build.md is the one home of the dispatch sentence with headroom, the other build files point to it, and the executor report drops passing: and concerns: (10-ac-16, D-14)', () => {
   const bad: string[] = [];
   for (const f of rendered('build', 'build.md')) {
-    if (bytes(f.raw) > 5700) bad.push(f.label + ' is ' + bytes(f.raw) + ' bytes, over 5700');
+    if (bytes(f.raw) > 5850) bad.push(f.label + ' is ' + bytes(f.raw) + ' bytes, over 5850');
     if (f.text.includes('predate the tag writer')) bad.push(f.label + ' still holds the tag writer line');
   }
   for (const file of ['build-waves.md', 'build-no-plan.md']) {

@@ -103,7 +103,7 @@ function gh(ctx: CommandContext, args: string[], repo?: string): string {
   return ghRun(ctx.root, args, ctx.env, repo);
 }
 
-const VIEW_FIELDS = 'state,isDraft,mergedAt,closedAt,reviewDecision,comments,reviews,statusCheckRollup,commits,number,url,headRefName,baseRefName';
+const VIEW_FIELDS = 'state,isDraft,mergedAt,closedAt,reviewDecision,comments,reviews,statusCheckRollup,commits,number,url,headRefName,baseRefName,author';
 /** The inline review comments of a pull request, cut at the source to the fields the verdict reads: the text of a comment is never fetched. `{owner}` and `{repo}` are filled by `gh` from the repository it runs in. */
 const INLINE_JQ = '.[] | {user: {login: .user.login}, author_association: .author_association, created_at: .created_at, in_reply_to_id: .in_reply_to_id}';
 
@@ -149,7 +149,7 @@ export function prWait(ctx: CommandContext, id: string): number {
   const elsewhere = (workOf(ctx.snapshot, id)?.plan?.slices ?? []).some((s) => s.repo !== undefined);
   if (numbers.length >= 2 || (numbers.length === 1 && elsewhere)) return prWaitSliced(ctx, id, branch, numbers);
 
-  // start: who `gh` acts as (its own thread replies are not feedback), and the newest pull request of the branch; a failure of either is U1, since nothing can be followed
+  // start: who `gh` acts as (nothing it writes is feedback), and the newest pull request of the branch; a failure of either is U1, since nothing can be followed
   let self: string;
   let found: { number: number; url: string };
   try {

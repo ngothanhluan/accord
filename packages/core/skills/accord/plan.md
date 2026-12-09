@@ -75,3 +75,5 @@ This stage turns the approved approach into tasks an executor can finish one at 
 - Every other decision is a Ruling in `accord/tickets/<id>/ledger.md` under `## Rulings`:
   `Ruling: <what> — <why> — <cost if wrong>`.
   Read `./ask.md` before any question to the owner.
+- A decision whose cost if wrong loses, skips or duplicates user data or leaves a
+  resource in a failed state asks the owner: never a Ruling.

@@ -5,13 +5,14 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
-import { BUSINESS_RULES_FILE, changedTestLine, claimPinBefore, CONVENTIONS_FILE, deliveredLines, deliveredRules, epicBlock, GLOSSARY_FILE, interfaceSigns, isSha, lensesFor, MAP_LAYOUTS, mapLayoutOf, mapPathOf, matchedHunks, outsideScope, parseLens, PRODUCT_RULES_FROM, productBlocks, redFirstTasks, securityExemptRounds, securitySpec, securityTriggers, slopLine, SMELL_LENS, SMELL_LENS_FROM, stageOff, triggerText, UI_LENS, undeclaredFiles, workOf } from '@accord-dev/accord-core';
+import { BUSINESS_RULES_FILE, CHANGED_HEADING, changedTestLine, claimPinBefore, CONVENTIONS_FILE, deliveredLines, deliveredRules, epicBlock, GLOSSARY_FILE, interfaceSigns, isSha, lensesFor, MAP_LAYOUTS, mapLayoutOf, mapPathOf, matchedHunks, outsideScope, parseLens, PACKAGE_RECORDS_FROM, PRODUCT_RULES_FROM, productBlocks, redFirstTasks, securityExemptRounds, securitySpec, securityTriggers, slopLine, SMELL_LENS, SMELL_LENS_FROM, stageOff, TESTS_BASELINE, triggerText, UI_LENS, undeclaredFiles, workOf } from '@accord-dev/accord-core';
 import type { LensFile, RepoSnapshot } from '@accord-dev/accord-core';
 import { withClaimPins } from '../load/claim-facts.js';
 import { currentBranch, defaultRefOf, gitTracked, UsageError } from '../load/fs.js';
 import { lensRoundPackages } from '../load/lens-facts.js';
 import { readLensFiles } from '../load/lens-files.js';
-import { mapFilesLine, packageDiff, REF, roundOneBase, why } from '../load/package-diff.js';
+import { baselineAppended, isRecordPath, mapFilesLine, packageDiff, REF, roundOneBase, why } from '../load/package-diff.js';
+import type { PackageDiffResult } from '../load/package-diff.js';
 import { cliRuleset, productChange, readProductText, resolveCommit } from '../load/product.js';
 import { resolveRepo, toPosix } from '../load/repos.js';
 import { redTestsChanged } from '../load/red-tests.js';
@@ -30,6 +31,33 @@ import { readRecorded } from './worktree.js';
 
 const cannot = (why: string) => `(cannot tell: ${why})`;
 const NONE = '(none: no pattern matched)';
+
+/** The line under `## Stat` that counts the record files `## Diff` leaves out (#522). */
+const recordsLine = (n: number): string =>
+  `Ticket records left out of ## Diff: ${n === 1 ? '1 file' : `${n} files`} under accord/tickets/ or accord/tests-baseline.txt; read the ticket and its ledger from their files`;
+/** The `## Diff` body of a range that changes ticket records only (#522). */
+const RECORDS_ONLY = '(no changes outside the ticket records)';
+
+/** What a package's `## Diff` leaves out (#522): the ticket records, and the test baseline when its change is an exact marked append. Nothing for a ticket claimed before PACKAGE_RECORDS_FROM. */
+interface LeftOut {
+  records: boolean;
+  baseline: boolean;
+}
+
+function leftOutOf(root: string, claimed: RepoSnapshot, id: string, base: string, head: string): LeftOut {
+  if (claimPinBefore(claimed, id, PACKAGE_RECORDS_FROM)) return { records: false, baseline: false };
+  return { records: true, baseline: baselineAppended(root, base, head) };
+}
+
+/** The `packageDiff` options that ask for the diff without what `out` leaves out. */
+const leftOutOptions = (out: LeftOut | undefined): { withoutRecords: boolean; withoutBaseline: boolean } => ({ withoutRecords: out?.records === true, withoutBaseline: out?.baseline === true });
+
+/** The line to add under `## Stat` and the `## Diff` body of a package read with `leftOutOptions(out)`: the whole diff and no line when nothing was left out. */
+function diffBody(pkg: PackageDiffResult, out: LeftOut | undefined): { note: string; diff: string } {
+  if (pkg.shownDiff === undefined) return { note: '', diff: pkg.diff };
+  const n = pkg.changed.filter((p) => isRecordPath(p) || (out?.baseline === true && p === TESTS_BASELINE)).length;
+  return { note: n > 0 ? '\n\n' + recordsLine(n) : '', diff: pkg.shownDiff !== '' ? pkg.shownDiff : pkg.diff !== '' ? RECORDS_ONLY : '' };
+}
 
 interface SecuritySections {
   triggers: string;
@@ -87,16 +115,53 @@ export const securityText = (title: string, sec: SecuritySections): string =>
   [title, '## Checklist', sec.checklist, '## Security triggers', sec.triggers, '## Matched hunks', sec.hunks].join('\n\n') + '\n';
 
 /**
- * D-23, R-5: print the package, or with `--out` write it through the one writer of agent files (`.accord-reports/<id>/<name>`, UTF-8 with no byte order mark) and print what a skill reads:
- * the `Head:` line when the package has one, then `file: <path>`.
+ * The most bytes one reviewer reads well in a package (#522): about 65 thousand tokens at four bytes a token, a third of a 200 thousand token reviewer context, which leaves room for the
+ * ticket, the ledger, the files the reviewer opens and its reasoning; the review stage already splits by area over about 1500 changed lines, whose diff with ten lines of context is 100 to
+ * 200 KB, so the two point at the same size. A larger context only means an early warning that blocks nothing.
  */
-function emit(ctx: CommandContext, id: string, text: string, out: string | undefined, head: string | undefined): void {
+export const PACKAGE_BUDGET = 262_144;
+
+/**
+ * The `size:` line of a package written with `--out`, and a `split:` line when it is over PACKAGE_BUDGET, each ending in a newline (#522). `text` is the whole package, whose bytes `size:` prints;
+ * `counted` is the same package with the product blocks (the ruleset, the epic block, the conventions, the glossary and the rules) cut to the heading of each block (every reviewer of a split package is handed that text again, so
+ * splitting cannot remove it): the budget and the `largest:` list read it, so a heading inside that text is never ranked. Sections run from a line that starts `# ` or `## ` (after the title line) to the
+ * next one; the three largest by UTF-8 bytes are listed, ties in package order, each heading through printable() and cut to 60 characters.
+ */
+export function sizeLines(text: string, counted: string = text): string {
+  const total = Buffer.byteLength(text, 'utf8');
+  const budgeted = Buffer.byteLength(counted, 'utf8');
+  const sections: { heading: string; bytes: number }[] = [];
+  let open: { heading: string; bytes: number } | undefined;
+  const lines = counted.split('\n');
+  lines.forEach((line, i) => {
+    const bytes = Buffer.byteLength(line, 'utf8') + (i < lines.length - 1 ? 1 : 0);
+    if (i > 0 && (line.startsWith('# ') || line.startsWith('## '))) {
+      open = { heading: printable(line).slice(0, 60), bytes: 0 };
+      sections.push(open);
+    }
+    if (open !== undefined) open.bytes += bytes;
+  });
+  const top = sections
+    .map((x, order) => ({ ...x, order }))
+    .sort((a, b) => b.bytes - a.bytes || a.order - b.order)
+    .slice(0, 3);
+  const size = `size: ${total} bytes; largest: ${top.map((x) => `${x.heading} ${x.bytes}`).join(', ')}\n`;
+  return budgeted > PACKAGE_BUDGET
+    ? size + `split: ${budgeted} bytes of the package count toward the ${PACKAGE_BUDGET} bytes one reviewer reads well (the ruleset, epic, conventions, glossary and rules blocks do not); review it by area, one reviewer per area and lens plus one integration reviewer, as the review stage does over about 1500 changed lines\n`
+    : size;
+}
+
+/**
+ * D-23, R-5: print the package, or with `--out` write it through the one writer of agent files (`.accord-reports/<id>/<name>`, UTF-8 with no byte order mark) and print what a skill reads:
+ * the `Head:` line when the package has one, `file: <path>`, then the size lines (#522). Without `--out` the package is all that is printed.
+ */
+function emit(ctx: CommandContext, id: string, text: string, out: string | undefined, head: string | undefined, counted?: string): void {
   if (out === undefined) {
     ctx.stdout.write(text);
     return;
   }
   const file = writeAgentFile(ctx.root, id, out, text);
-  ctx.stdout.write((head === undefined ? '' : 'Head: ' + head + '\n') + 'file: ' + file + '\n');
+  ctx.stdout.write((head === undefined ? '' : 'Head: ' + head + '\n') + 'file: ' + file + '\n' + sizeLines(text, counted));
 }
 
 /** A full 40 or 64 digit sha as its first twelve digits; any other ref as typed. */
@@ -379,13 +444,16 @@ function lensRoundPackage(ctx: CommandContext, id: string, name: string, asked: 
   }
   const range = `${abbrev(at.base)}...${abbrev(at.head)}`;
   let pkg;
+  let left: LeftOut | undefined;
   try {
-    pkg = packageDiff(ctx.root, { base: at.base, head: at.head, def: defaultRefOf(ctx.root), allowPlainLog: false, parts: true, mapLayout: mapLayoutOf(ctx.snapshot) });
+    left = leftOutOf(ctx.root, claimed, id, at.base, at.head);
+    pkg = packageDiff(ctx.root, { base: at.base, head: at.head, def: defaultRefOf(ctx.root), allowPlainLog: false, parts: true, mapLayout: mapLayoutOf(ctx.snapshot), ...leftOutOptions(left) });
   } catch (e) {
     if (e instanceof UsageError) throw e;
     throw new UsageError(`cannot diff round ${k} (${range}): ${why(e)}`);
   }
   const note = read.note === 'no-default-ref' ? ['(read from this checkout: no default branch)'] : [];
+  const body = diffBody(pkg, left);
   const parts = [
     `# Lens package: ${id} (${pkg.excluded ? `${range}, without ${pkg.short}` : range})\nHead: ${abbrev(at.head)}`,
     '## Team lenses',
@@ -393,9 +461,9 @@ function lensRoundPackage(ctx: CommandContext, id: string, name: string, asked: 
     '## Commits',
     pkg.commits || '(none)',
     '## Stat',
-    withMapLine(pkg.stat || '(no changes)', pkg.mapFiles),
+    withMapLine(pkg.stat || '(no changes)', pkg.mapFiles) + body.note,
     '## Diff',
-    pkg.diff || '(no changes)',
+    body.diff || '(no changes)',
   ];
   emit(ctx, id, parts.join('\n\n') + '\n', out, abbrev(at.head));
   return 0;
@@ -512,6 +580,9 @@ export function reviewPackage(ctx: CommandContext, id: string, options: { base?:
     throw new UsageError(headless ? 'the repository has no commit to review' : 'unknown base ref: ' + base);
   }
   const def = laneSDefault ?? defaultRefOf(ctx.root);
+  // the claim pin decides the lens, the product blocks and the records of ## Diff, never the working-tree pin
+  let claimedRead: RepoSnapshot | undefined;
+  const claimedOf = (): RepoSnapshot => (claimedRead ??= withClaimPins(ctx.root, ctx.snapshot, id));
   const f = branchFactFor(ctx, id, { defaultRef: def });
   const s = { ...ctx.snapshot, branchFacts: { [id]: f } };
   let parts: string[];
@@ -522,17 +593,20 @@ export function reviewPackage(ctx: CommandContext, id: string, options: { base?:
   let mapFiles: string[];
   try {
     // ST-LN-36: the package diff of a head is one function (the security record rule reads each round's head through it); ST-LN-26's exclusion of a merge from the default branch lives there.
-    const pkg = packageDiff(ctx.root, { base, head: 'HEAD', def, allowPlainLog: old, parts: true, mapLayout: mapLayoutOf(ctx.snapshot) });
+    // #522: for a ticket claimed at or after PACKAGE_RECORDS_FROM the printed ## Diff leaves ticket records out through a second read; the security package prints no ## Diff, so it asks for none.
+    const out = options.security === true ? undefined : leftOutOf(ctx.root, claimedOf(), id, base, 'HEAD');
+    const pkg = packageDiff(ctx.root, { base, head: 'HEAD', def, allowPlainLog: old, parts: true, mapLayout: mapLayoutOf(ctx.snapshot), ...leftOutOptions(out) });
     const changed = pkg.changed;
+    const body = diffBody(pkg, out);
     label = pkg.excluded ? `${base}..HEAD, without ${pkg.short}` : range;
     parts = [
       `# Review package: ${id} (${label})`,
       '## Commits',
       pkg.commits || '(none)',
       '## Stat',
-      withMapLine(pkg.stat || '(no changes)', pkg.mapFiles),
+      withMapLine(pkg.stat || '(no changes)', pkg.mapFiles) + body.note,
       '## Diff',
-      pkg.diff || '(no changes)',
+      body.diff || '(no changes)',
     ];
     mapFiles = pkg.mapFiles;
     // ST-LN-36 D-05: the security triggers read the package's own diff text and changed list, so they run no git command of their own.
@@ -585,7 +659,7 @@ export function reviewPackage(ctx: CommandContext, id: string, options: { base?:
   const later = lastHead !== undefined || (old && options.base === undefined);
   // D-18 Ruling: the smell lens follows the claim pin, so a ticket claimed before the smell cut-off gets none (lane S has no dispatched reviewer and reads no claim)
   const laneOf = ticket.frontmatter?.lane;
-  const claimed = withClaimPins(ctx.root, ctx.snapshot, id);
+  const claimed = claimedOf();
   const smell = (laneOf === 'M' || laneOf === 'L' || laneOf === 'P') && !claimPinBefore(claimed, id, SMELL_LENS_FROM);
   const lenses = lensSection(ctx, laneOf, def, changedFiles, others.repos, later, ticket.frontmatter?.ui === true, smell);
   if (lenses !== undefined) shown.push('## Team lenses', lenses);
@@ -619,6 +693,9 @@ export function reviewPackage(ctx: CommandContext, id: string, options: { base?:
   }
   parts.splice(parts.indexOf('## Stat'), 0, ...shown, ...product);
   if (others.text !== '') parts.push(others.text);
-  emit(ctx, id, parts.join('\n\n') + '\n', options.out, headLine);
+  // #522: the ruleset, epic, conventions, glossary and rules blocks count for their heading line alone toward the size budget; the branch's change to the product files is part of the change and counts in full
+  const embedded = new Set(product.filter((block) => !block.startsWith(CHANGED_HEADING)));
+  const counted = parts.map((part) => (embedded.has(part) ? part.split('\n', 1)[0] : part)).join('\n\n') + '\n';
+  emit(ctx, id, parts.join('\n\n') + '\n', options.out, headLine, counted);
   return 0;
 }

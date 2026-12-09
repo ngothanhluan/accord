@@ -4,7 +4,7 @@ import { expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CHANGED_DUTY, EPIC_DUTY, GLOSSARY_DUTY, JUDGE_DUTY, NO_DEFAULT_REF_LINE, RULES_JUDGE_DUTY } from '@accord-dev/accord-core';
+import { CHANGED_DUTY, EPIC_DUTY, GLOSSARY_DUTY, JUDGE_DUTY, NO_DEFAULT_REF_LINE, PACKAGE_RECORDS_FROM, RULES_JUDGE_DUTY } from '@accord-dev/accord-core';
 import { cliRuleset } from '../src/load/product.js';
 import { claimedUnder, cleanup, commitMsg, gitRun, makeEmptyRepo, run, writeFiles } from './helpers/repo.js';
 import { CONFIG, LANE_S_BODY, laneTicket, PLAN, pinned } from '../../../test/helpers/lane.js';
@@ -152,10 +152,11 @@ it('risk:security review-package --out writes the package and still prints the H
     expect(wrote.err).toBe('');
     expect(wrote.code).toBe(0);
     const lines = wrote.out.split('\n');
-    expect(lines.length).toBe(3);
+    expect(lines.length).toBe(4);
     expect(lines[0]).toBe('Head: ' + head);
     expect(lines[1]).toMatch(/^file: .*\/\.accord-reports\/T-1\/package-1\.md$/);
-    expect(lines[2]).toBe('');
+    expect(lines[2]).toMatch(/^size: \d+ bytes; largest: /);
+    expect(lines[3]).toBe('');
     expect(lines[1]).not.toContain('\\');
     const file = join(repo, '.accord-reports', 'T-1', 'package-1.md');
     expect(existsSync(file)).toBe(true);
@@ -297,6 +298,24 @@ it('risk:regression a ticket claimed at 0.31.0 gets today\'s package byte for by
     await expect(stable(r.out, repo)).toMatchFileSnapshot(GOLDEN_LEGACY);
     // the stat and diff sections hold the branch's own edit, as they always did; the blocks of the new release are not there
     for (const never of ['\n## Glossary\n', '\n## Business rules\n', 'added by this ticket']) expect(r.out, never).not.toContain(never);
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it('risk:regression a ticket claimed at the package records release is printed ## Diff without its plan and keeps the product files in it (#522)', async () => {
+  const repo = rulesSandbox(PACKAGE_RECORDS_FROM, { edit: true });
+  try {
+    const r = await run(['review-package', 'T-1'], repo);
+    expect(r.err).toBe('');
+    expect(r.code).toBe(0);
+    const at = r.out.indexOf('\n## Diff\n');
+    expect(at).toBeGreaterThan(0);
+    const diff = r.out.slice(at);
+    expect(diff).toContain('diff --git a/src/a.ts');
+    expect(diff).toContain('diff --git a/accord/product/glossary.md');
+    expect(diff).not.toContain('diff --git a/accord/tickets/');
+    expect(r.out).toContain('Ticket records left out of ## Diff: 1 file under accord/tickets/');
   } finally {
     cleanup(repo);
   }

@@ -4,6 +4,26 @@
 
 Each section lists what changes for tickets in flight and for repositories pinned to an older accord. A release pull request copies the `## Unreleased` section into its `release:` commit body and renames the section to the release version. From 0.30.0 each entry has three parts, New, Changes to watch and Fixes, and `accord upgrade` shows the Changes to watch first; earlier entries are prose.
 
+## Unreleased
+
+### New
+
+- `accord review-package <id> --out <file>` prints after `file:` a `size:` line with the package's bytes and its three largest sections, and a `split:` line when the package is over 262144 bytes, which names the review by area the review stage already uses; nothing is split for you. The ruleset, epic, conventions, glossary and rules blocks the package carries count toward the size line's total but not toward the 262144 bytes or the list of largest sections, since splitting cannot remove them. (#522)
+- Five generic defect kinds for review findings, each asked for by a line of the quality lens: `quality:poison-item`, `quality:unbounded-expansion`, `quality:stale-snapshot`, `quality:partial-failure-replay` and `quality:one-not-many`. They are ids of the list for a ticket claimed at or after 0.33.1; a ticket claimed from 0.30.0 up to 0.33.0 has a review record that records one of them refused by the record check, and uses another id or `other`. (#523)
+- The verifier checks each sentence of the ticket's Intent after the criteria, with more than one item, peer or server where the sentence speaks of many, and writes a `## Intent` section of `Holds:` and `Gap:` lines in `verification.md`; the verify stage shows each gap to the owner. A gap changes no result and adds no criterion, and the verify report lists each one. On a slice below the last the verifier checks only the sentences that slice delivers and writes the others as `Later:` lines, which are no gap. (#523)
+
+### Changes to watch
+
+- For a ticket claimed at or after 0.33.1, the `## Diff` of a review package and of a lens package (`--lens <name> --round <k>`) leaves out the record files accord writes under `accord/tickets/` (the ticket file, and in a ticket's folder plan, plan-review, approach-review, discuss, ledger, review, verification, scout, direction and debug, the evidence screenshots and the scout's run files) and a change of `accord/tests-baseline.txt` that is an exact marked append; `## Stat` still lists them and one line under it counts them, and the security triggers, slop and undeclared files still read the whole diff. Any other file under `accord/tickets/`, code or script included, stays in `## Diff`, and a ticket claimed before 0.33.1 keeps today's package. A script that reads the stdout of `--out` now gets a `size:` line, and sometimes a `split:` line, after `file:`. (#522)
+- `accord pr wait` no longer ends on feedback written by the gh user running it (its reviews, comments and inline comments, thread replies or not); those items are not counted on the `ignored` line either. A pull request's author who is not that gh user still ends the wait, so in a team the person who opened the pull request is heard by another member's session. A person who reviews their own pull request on GitHub with the same account is no longer woken by it and says so in the session instead. (#519)
+- A decision whose cost if wrong loses, skips or duplicates user data, or leaves a resource in a failed state, now goes to the owner as a question and is no longer a Ruling: the accord rules, the intent, approach, plan, build, review, debug and verify skills, the `/accord` skill, the discuss stage, the planner and the executor say so, whatever the rarity of the case, and the build stage asks the owner when an executor returns `BLOCKED` on such a decision instead of answering it. (#521)
+- The reviewer, the UI reviewer and the final reviewer test every Ruling against the code and the threat model, a deliberate attacker included, instead of taking it as settled, and the plan critic's `security` lens tests a Ruling whose cost touches user data or leaves a resource in a failed state. (#521)
+- Reviewers report a test that returns early and passes on any condition of the environment (a missing database or service, an unset variable, a missing tool), not only on the operating system, and the executor makes such a test report a skip. The kind `quality:test-pinned-to-data` now means a test that asserts on live data; a test that returns early or skips silently on an environment condition is `quality:test-os-branch`. (#523)
+
+### Fixes
+
+- A wait started again after the session posted its replies in review threads ended at once with `feedback`, because GitHub stores each such reply as a review by the replying account; the session's own replies no longer end the wait, so the three waits after a feedback line are no longer spent on them. (#519)
+
 ## 0.33.0 — 2026-12-09
 
 ### New

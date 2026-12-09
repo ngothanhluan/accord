@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { ACCEPTED_RISK_FROM, AMBIGUOUS_FROM, appendClosed, appendRound, appendVerdict, BUILT_IN_LENS_NAMES, claimPinBefore, DOES_NOT_HOLD_FROM, isRunnableLens, JUDGE_FROM, LENS_MARK_FROM, LENSES_FROM, markFinding, NO_NICE_FROM, parseLens, parseRounds, pendingAddedCode, recordProblems, SECURITY_TRIGGER_FROM, securityExemptRounds, SMELL_LENS_FROM, stageOff } from '@accord-dev/accord-core';
+import { ACCEPTED_RISK_FROM, AMBIGUOUS_FROM, appendClosed, appendRound, appendVerdict, BUILT_IN_LENS_NAMES, claimPinBefore, DOES_NOT_HOLD_FROM, GENERIC_KINDS_FROM, isRunnableLens, JUDGE_FROM, LENS_MARK_FROM, LENSES_FROM, markFinding, NO_NICE_FROM, parseLens, parseRounds, pendingAddedCode, recordProblems, SECURITY_TRIGGER_FROM, securityExemptRounds, SMELL_LENS_FROM, stageOff } from '@accord-dev/accord-core';
 import type { DeliveredRule, Ledger, MarkAnswer, MarkFault, RepoSnapshot, RoundKind, RoundRecord } from '@accord-dev/accord-core';
 import { assertNoLink } from '../guard.js';
 import { withClaimPins } from '../load/claim-facts.js';
@@ -178,6 +178,7 @@ export function recordRound(ctx: CommandContext, cwd: string, id: string, replyA
       file: record,
       noNice,
       check,
+      ...(review && claimPinBefore(claimed, id, GENERIC_KINDS_FROM) ? { earlierKinds: true } : {}),
       ...(append ? { append: true } : {}),
       ...(head === undefined ? {} : { head: head.slice(0, 12) }),
       ...(options.final === true ? { final: true } : {}),

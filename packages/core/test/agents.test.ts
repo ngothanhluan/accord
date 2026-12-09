@@ -312,8 +312,8 @@ describe('rendered agents', () => {
     const files = agentTargets(config());
     // 15-19: the critic's `split` mode adds five lines (a blank line, its heading line and three checks) to the 60 it had, so its cap is 65; every other agent stays at 60
     // 15-20: the one-outcome check adds two lines (one in `approach` mode, one among the modes bullets for `plan` mode), so the critic's cap is 67
-    // the reviewer's Kinds block, the kind bullet and the kind line of its reply add nine lines to the 60 it had, so its cap is 70
-    for (const f of files) expect(bodyOf(f.text).split('\n').length, f.path).toBeLessThanOrEqual(f.path.endsWith('accord-critic.md') ? 67 : /accord-(final-)?reviewer(-ui)?\.md$/.test(f.path) ? 70 : 60);
+    // the reviewer's Kinds block, the kind bullet and the kind line of its reply add nine lines to the 60 it had, so its cap is 70; the Ruling-as-claim bullet and the many-items bullet of the quality lens (#521, #523) add two more, so it is 72
+    for (const f of files) expect(bodyOf(f.text).split('\n').length, f.path).toBeLessThanOrEqual(f.path.endsWith('accord-critic.md') ? 67 : /accord-(final-)?reviewer(-ui)?\.md$/.test(f.path) ? 72 : 60);
   });
 
   it('every agent renders a model and an effort line', () => {

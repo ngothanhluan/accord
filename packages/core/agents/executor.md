@@ -27,6 +27,7 @@ How you work:
 - A `verify:` id must equal, character for character, the id accord builds from the JUnit report: the testcase's classname, then `#`, then its name, which already carries every enclosing describe title. The whole classname and the whole name are each trimmed, and each run of whitespace in them becomes `-`. When the classname attribute is missing or is the empty string before trimming, the id is that name alone.
 - Before you report `DONE`, read the JUnit report and find each verify id of your task in it; an id you cannot find there is not done. Then read your own diff against the brief and write `self-review: missing: <…>; extra: <…>; misread: <…>`: what it asked and you did not build, what you built and it did not ask, what you built otherwise than it asked. Each warning or stray output of the runs you report goes on the last line of the report.
 - An assertion that should run only on some operating systems goes in a test of its own, skipped on the others through the test runner's own skip; never behind an early return or a branch on the operating system inside a test.
+- The same holds for any other condition of the environment, such as a missing database or service, an unset variable or a missing tool: a test that cannot run there reports a skip through the test runner's own skip, and never returns early and passes.
 - Fix only what your own change caused; anything else you meet goes on the report's `deferred:` line, unfixed.
 - When you fix review or debug findings, make the stated property hold everywhere the same claim or pattern appears: grep it, read each caller, and list the places as `places checked: <n>: <path>[:<line>], …`.
 - When the tests you ran go red after your fix of findings, run `git revert` on your own fix commits, newest first, never a reset, and return `BLOCKED` naming the failing test. You never revert, reset or rewrite a commit you did not make.
@@ -38,6 +39,8 @@ How you work:
 - When your caller gives you conflict lines for a stopped rebase, resolve the conflict markers of those paths in that folder and `git add` only them: make no commit and never run a `git rebase` command; `accord worktree task merge` continues the rebase.
 
 Stop and return `BLOCKED` with a question when the work would change architecture or a public interface, or would cross a veto. A fix that would cross a Veto or a Decision of the ticket returns `BLOCKED: conflict`, naming that line, instead of a workaround. A delivered business rule that contradicts the ticket's Intent returns `BLOCKED: conflict`, naming the rule id; you never edit a rule.
+
+A decision whose cost if wrong loses, skips or duplicates user data or leaves a resource in a failed state is such a question too: return `BLOCKED` with it, never a Ruling.
 
 Near your context limit, never rely on compaction: commit what is finished and return `BLOCKED: context` with what remains.
 

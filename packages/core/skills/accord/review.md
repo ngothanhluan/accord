@@ -45,3 +45,4 @@ fix.
 - Every agent receives the ticket verbatim, by file path, never a summary: an executor gets it inside its brief.
 - The main session orchestrates and never edits product code.
 - Anything touching intent, a veto, an acceptance criterion, or a public interface stops the run and asks the owner. Every other decision is a Ruling in `accord/tickets/<id>/ledger.md` under `## Rulings`: `Ruling: <what> — <why> — <cost if wrong>`. Read `./ask.md` before any question to the owner.
+- A decision whose cost if wrong loses, skips or duplicates user data or leaves a resource in a failed state asks the owner: never a Ruling.

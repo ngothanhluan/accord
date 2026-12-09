@@ -52,6 +52,8 @@ it('risk:regression the rendered reviewer, UI reviewer and final reviewer each h
     expect(new Set(ids).size, path + ' repeats an id').toBe(ids.length);
     expect(ids.length, path + ' id count').toBe(FINDING_KINDS.length);
     expect([...ids].sort(), path + ' ids').toEqual([...FINDING_KINDS].sort());
+    // the list promises "the order the reviewer's checklists name them", so the block names them in the list's order
+    expect(ids, path + ' id order').toEqual([...FINDING_KINDS]);
     // grouped by intent, quality, integration, ui and smell, one list item per group, in that order
     const items = block.split('\n').filter((l) => l.startsWith('- '));
     expect(items.map((l) => /`(\w+):/.exec(l)?.[1]), path + ' groups').toEqual(['intent', 'quality', 'integration', 'ui', 'smell']);

@@ -1777,6 +1777,27 @@
       "where": "packages/core/agents/executor.md",
       "text": "A fix that would cross a Veto or a Decision of the ticket returns `BLOCKED: conflict`, naming that line, instead of a workaround.",
       "plan": "14-11"
+    },
+    {
+      "file": "packages/core/templates/ruleset.md",
+      "rule": "1. Ask about intent, never guess it. A question that touches the intent, a veto, an acceptance criterion, or a public interface stops the work until the owner answers. Any other decision you take is a Ruling, `Ruling: <what> — <why> — <cost if wrong>`. The main session writes it to the ticket's ledger; an accord agent lists its Rulings in its report and never writes the ledger unless its own instructions say so.",
+      "cover": "rule",
+      "where": "packages/core/templates/ruleset.md",
+      "text": "Ask about intent, never guess it."
+    },
+    {
+      "file": "packages/core/skills/accord/verify.md",
+      "rule": "- Anything touching intent, a veto, an acceptance criterion, or a public interface stops the run and asks the owner. Every other decision is a Ruling in `accord/tickets/<id>/ledger.md` under `## Rulings`: `Ruling: <what> — <why> — <cost if wrong>`. Read `./ask.md` before any question to the owner.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/verify.md",
+      "text": "unless rule 1 makes it an owner question"
+    },
+    {
+      "file": "packages/core/skills/accord/SKILL.md",
+      "rule": "- Anything touching intent, a veto, an acceptance criterion, or a public interface stops the run and asks the owner. Every other decision on a ticket is a Ruling in `accord/tickets/<id>/ledger.md` under `## Rulings`. Read `./ask.md` before any question to the owner.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/SKILL.md",
+      "text": "unless rule 1 makes it an owner question"
     }
   ],
   "legacy": [

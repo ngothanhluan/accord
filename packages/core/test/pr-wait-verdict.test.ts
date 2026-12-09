@@ -66,13 +66,38 @@ it('risk:regression a standing CHANGES_REQUESTED decision is feedback only throu
   expect(prWaitVerdict(open({ reviewDecision: 'REVIEW_REQUIRED' }), none, gate).kind).toBe('pending');
 });
 
-it('risk:security an inline reply by the gh user is not feedback and one by another collaborator is (R4)', () => {
-  const mine: InlineComment = { user: { login: 'me' }, author_association: 'OWNER', created_at: AFTER, in_reply_to_id: 5 };
-  const theirs: InlineComment = { user: { login: 'bo' }, author_association: 'COLLABORATOR', created_at: AFTER, in_reply_to_id: 5 };
+it('risk:security an inline comment by the gh user is not feedback, a thread reply or an opening comment alike (#519), and one by another collaborator is (R4)', () => {
+  const mine: InlineComment = { user: { login: 'me' }, author_association: 'OWNER', created_at: AFTER };
+  const theirs: InlineComment = { user: { login: 'bo' }, author_association: 'COLLABORATOR', created_at: AFTER };
   expect(prWaitVerdict(open(), [mine], gate)).toEqual({ kind: 'pending', ignored: 0 });
   expect(prWaitVerdict(open(), [mine, theirs], gate)).toEqual({ kind: 'feedback', number: 7, comments: 0, reviews: 0, inline: 1, logins: ['bo'], ignored: 0 });
-  // the gh user's own opening comment of a thread (no reply) is a person's comment as any other
-  expect(prWaitVerdict(open(), [{ ...mine, in_reply_to_id: null }], gate).kind).toBe('feedback');
+});
+
+it('risk:security a review, a comment or an inline comment by the gh user is not feedback, and one by another collaborator still is (#519)', () => {
+  const view = open({
+    reviews: [
+      { author: { login: 'me' }, authorAssociation: 'OWNER', submittedAt: AFTER, state: 'COMMENTED' },
+      { author: { login: 'Me' }, authorAssociation: 'OWNER', submittedAt: AFTER, state: 'COMMENTED' },
+    ],
+    comments: [{ author: { login: 'me' }, authorAssociation: 'OWNER', createdAt: AFTER }],
+  });
+  const inline: InlineComment[] = [
+    { user: { login: 'me' }, author_association: 'OWNER', created_at: AFTER },
+    { user: { login: 'ME' }, author_association: 'OWNER', created_at: AFTER },
+  ];
+  // (a) nothing of the gh user ends the wait, and none of it is counted as ignored
+  expect(prWaitVerdict(view, inline, gate)).toEqual({ kind: 'pending', ignored: 0 });
+  // (b) another collaborator still ends it, and only that login is named
+  const withAna = { ...view, comments: [...(view.comments ?? []), { author: { login: 'ana' }, authorAssociation: 'COLLABORATOR', createdAt: AFTER }] };
+  expect(prWaitVerdict(withAna, inline, gate)).toEqual({ kind: 'feedback', number: 7, comments: 1, reviews: 0, inline: 0, logins: ['ana'], ignored: 0 });
+  // (c) an unknown login hides nobody: no self excludes nobody
+  const review = { author: { login: 'me' }, authorAssociation: 'OWNER', submittedAt: AFTER, state: 'COMMENTED' };
+  expect(prWaitVerdict(open({ reviews: [review] }), none, { since: HEAD, self: '' })).toEqual({ kind: 'feedback', number: 7, comments: 0, reviews: 1, inline: 0, logins: ['me'], ignored: 0 });
+});
+
+it('risk:security a pull request author who is not the gh user and requests changes after the head commit ends the wait (#519)', () => {
+  const view = { author: { login: 'writer' }, reviews: [{ author: { login: 'writer' }, authorAssociation: 'MEMBER', submittedAt: AFTER, state: 'CHANGES_REQUESTED' }], comments: [{ author: { login: 'writer' }, authorAssociation: 'MEMBER', createdAt: AFTER }] };
+  expect(prWaitVerdict(open(view), [{ user: { login: 'writer' }, author_association: 'MEMBER', created_at: AFTER }], gate)).toEqual({ kind: 'feedback', number: 7, comments: 1, reviews: 1, inline: 1, logins: ['writer'], ignored: 0 });
 });
 
 it('risk:security an item by an author who is not a collaborator is counted as ignored and starts nothing (R4, T-15-13)', () => {
@@ -83,7 +108,7 @@ it('risk:security an item by an author who is not a collaborator is counted as i
     ],
     reviews: [{ author: { login: 'bot' }, authorAssociation: 'FIRST_TIME_CONTRIBUTOR', submittedAt: AFTER, state: 'COMMENTED' }],
   });
-  expect(prWaitVerdict(view, [{ user: { login: 'x' }, author_association: 'NONE', created_at: AFTER, in_reply_to_id: null }], gate)).toEqual({ kind: 'pending', ignored: 4 });
+  expect(prWaitVerdict(view, [{ user: { login: 'x' }, author_association: 'NONE', created_at: AFTER }], gate)).toEqual({ kind: 'pending', ignored: 4 });
   // with a collaborator in the mix the feedback line names only the collaborator and still reports the ignored count
   const mixed = prWaitVerdict(open({ comments: [...(view.comments ?? []), { author: { login: 'lead' }, authorAssociation: 'MEMBER', createdAt: AFTER }] }), none, gate);
   expect(mixed).toEqual({ kind: 'feedback', number: 7, comments: 1, reviews: 0, inline: 0, logins: ['lead'], ignored: 2 });
@@ -97,7 +122,7 @@ it('risk:security the verdict never holds the body of a comment, a review or an 
     reviews: [{ author: { login: 'ana' }, authorAssociation: 'OWNER', submittedAt: AFTER, state: 'COMMENTED', body: marker }],
     statusCheckRollup: [{ name: 'lint', conclusion: 'FAILURE', body: marker }],
   } as unknown as PrView;
-  const inline = [{ user: { login: 'ana' }, author_association: 'OWNER', created_at: AFTER, in_reply_to_id: null, body: marker }] as unknown as InlineComment[];
+  const inline = [{ user: { login: 'ana' }, author_association: 'OWNER', created_at: AFTER, body: marker }] as unknown as InlineComment[];
   expect(JSON.stringify(prWaitVerdict(view, inline, gate))).not.toContain('UNIQUE-MARKER');
   expect(JSON.stringify(prWaitVerdict(open({ statusCheckRollup: view.statusCheckRollup }), none, gate))).not.toContain('UNIQUE-MARKER');
 });

@@ -24,10 +24,9 @@ export interface InlineComment {
   user?: Author;
   author_association?: string;
   created_at?: string;
-  in_reply_to_id?: number | null;
 }
 
-/** `since`: the committed date of the head commit, after which an item is new ('' counts every item as new); `self`: the login `gh` acts as, whose own thread replies are not feedback. */
+/** `since`: the committed date of the head commit, after which an item is new ('' counts every item as new); `self`: the login `gh` acts as, whose own items are not feedback. */
 export interface WaitGate {
   since: string;
   self: string;
@@ -117,14 +116,14 @@ export function prWaitVerdict(view: PrView, inline: readonly InlineComment[], ga
     ignored += 1;
     return false;
   };
-  for (const c of view.comments ?? []) if (isNew(c.createdAt) && count(c.authorAssociation, c.author?.login)) comments += 1;
+  // GitHub stores each thread reply as a review by the account that replied, so nothing the `gh` user writes may end the wait (#519). The pull request's author is no exception: in a team
+  // another member's session runs the wait, and the author's own review is feedback for it.
+  const self = gate.self.toLowerCase();
+  const isOwn = (login: string | undefined): boolean => self !== '' && login !== undefined && login.toLowerCase() === self;
+  for (const c of view.comments ?? []) if (isNew(c.createdAt) && !isOwn(c.author?.login) && count(c.authorAssociation, c.author?.login)) comments += 1;
   // an approval holds nothing to resolve; a review that asks for something is COMMENTED or CHANGES_REQUESTED, and its inline comments are counted below
-  for (const r of view.reviews ?? []) if (r.state !== 'APPROVED' && isNew(r.submittedAt) && count(r.authorAssociation, r.author?.login)) reviews += 1;
-  for (const c of inline) {
-    // the session acts as the `gh` user, and its own replies in a thread must not start the wait over
-    if (c.in_reply_to_id !== null && c.in_reply_to_id !== undefined && gate.self !== '' && c.user?.login === gate.self) continue;
-    if (isNew(c.created_at) && count(c.author_association, c.user?.login)) inlineCount += 1;
-  }
+  for (const r of view.reviews ?? []) if (r.state !== 'APPROVED' && isNew(r.submittedAt) && !isOwn(r.author?.login) && count(r.authorAssociation, r.author?.login)) reviews += 1;
+  for (const c of inline) if (isNew(c.created_at) && !isOwn(c.user?.login) && count(c.author_association, c.user?.login)) inlineCount += 1;
   // A-CR-01: GitHub keeps reviewDecision CHANGES_REQUESTED until the reviewer approves or the review is dismissed, so the decision alone is not news; a request for changes counts through the
   // `reviews` loop above, and only when it was submitted after the head commit, as a comment does.
   if (comments + reviews + inlineCount > 0) {

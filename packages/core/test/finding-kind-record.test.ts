@@ -1,7 +1,7 @@
 // The kind of a review finding (12-ac-10, D-13, D-19, D-20): from FINDING_KIND_FROM each Must and Should of a version 2 review record carries ` — kind: <id>`, an id of one fixed list in core. The reader reads the
 // mark, `kindProblems` refuses a missing or unlisted one for a ticket claimed from the cut-off, and the writer builds the mark from a reply's `kind:` line.
 import { expect, it } from 'vitest';
-import { appendRound, FINDING_KIND_FROM, FINDING_KINDS, kindListText, kindProblems, kindValid, KIND_SYNTAX, parseRounds, recordProblems } from '../src/index.js';
+import { appendRound, FINDING_KIND_FROM, FINDING_KINDS, GENERIC_KINDS_FROM, kindListText, kindProblems, kindValid, KIND_SYNTAX, parseRounds, recordProblems } from '../src/index.js';
 import type { RepoSnapshot } from '../src/index.js';
 import { claimedUnder, facts, scopeSnapshot, v2Review } from '../../../test/helpers/review-v2.js';
 
@@ -12,9 +12,9 @@ const finding = (severity: 'Must' | 'Should' | 'Nice', n: number, ...marks: stri
 const build = (lines: string[], pin: string): RepoSnapshot => claimedUnder(scopeSnapshot({ review: v2Review([[{ lines }]]), facts: facts([[]]) }), pin);
 const kinds = (lines: string[], pin = FINDING_KIND_FROM): { line: number; reason: string }[] => kindProblems(build(lines, pin), 'T-1');
 
-it('risk:regression the kind list is fixed in core: 58 distinct ids, each in a group and of the id syntax (12-ac-10, D-19)', () => {
-  expect(FINDING_KINDS).toHaveLength(58);
-  expect(new Set(FINDING_KINDS).size).toBe(58);
+it('risk:regression the kind list is fixed in core: 63 distinct ids, each in a group and of the id syntax (12-ac-10, D-19)', () => {
+  expect(FINDING_KINDS).toHaveLength(63);
+  expect(new Set(FINDING_KINDS).size).toBe(63);
   for (const id of FINDING_KINDS) {
     expect(KIND_SYNTAX.test(id), id).toBe(true);
     expect(['intent', 'quality', 'integration', 'ui', 'smell'], id).toContain(id.split(':')[0]);
@@ -103,6 +103,39 @@ it('risk:regression a ticket claimed under 0.29.1 is not held to a kind by kindP
   expect(held[0].reason).toMatch(/^line \d+: round 1 of cycle 1, finding 1: no kind/);
   // a version 1 record and a ticket with no record give nothing
   expect(kindProblems(claimedUnder(scopeSnapshot({ review: 'Round record: 1\n\n## Round 1 (whole)\n\n1. Must — x — open\n' }), '0.30.0'), 'T-1')).toEqual([]);
+});
+
+// GitHub #523: the five generic ids are on the list only for a ticket claimed at or after GENERIC_KINDS_FROM, as kinds.ts promises of a new id.
+it('risk:regression the five generic kinds are refused for a ticket claimed from 0.30.0 up to 0.33.0, accepted from 0.33.1, and no other id or older ticket is touched (#523)', () => {
+  expect(GENERIC_KINDS_FROM).toBe('0.33.1');
+  const generic = ['quality:poison-item', 'quality:unbounded-expansion', 'quality:stale-snapshot', 'quality:partial-failure-replay', 'quality:one-not-many'];
+  for (const id of generic) {
+    const early = kinds([finding('Must', 1, `kind: ${id}`)], '0.33.0');
+    expect(early, id).toHaveLength(1);
+    expect(early[0].reason, id).toContain(`finding 1: kind ${id} is on the list from ruleset 0.33.1`);
+    expect(kinds([finding('Must', 1, `kind: ${id}`)], '0.33.1'), id).toEqual([]);
+    expect(kinds([finding('Must', 1, `kind: ${id}`)], '0.29.1'), id).toEqual([]);
+  }
+  expect(kinds([finding('Must', 1, 'kind: quality:bypass')], '0.33.0')).toEqual([]);
+  expect(kinds([finding('Nice', 1, 'kind: quality:one-not-many')], '0.33.0')).toEqual([]);
+});
+
+it('risk:regression the kind list a refusal prints leaves out the five generic ids for a ticket claimed before 0.33.1, in the record problem and the writer fault alike (#523)', () => {
+  const generic = ['quality:poison-item', 'quality:unbounded-expansion', 'quality:stale-snapshot', 'quality:partial-failure-replay', 'quality:one-not-many'];
+  for (const reason of [kinds([finding('Must', 1)], '0.33.0')[0].reason, kinds([finding('Must', 1, 'kind: quality:made-up')], '0.33.0')[0].reason, kindListText(true)]) {
+    expect(reason).toContain('quality:bypass');
+    for (const id of generic) expect(reason, id).not.toContain(id);
+  }
+  for (const reason of [kinds([finding('Must', 1)], '0.33.1')[0].reason, kinds([finding('Must', 1, 'kind: quality:made-up')], '0.33.1')[0].reason, kindListText()]) {
+    for (const id of generic) expect(reason, id).toContain(id);
+  }
+  const early = appendRound('review', undefined, reviewReply('kind: Quality Bypass'), { ...REVIEW_OPTS, earlierKinds: true });
+  const now = appendRound('review', undefined, reviewReply('kind: Quality Bypass'), REVIEW_OPTS);
+  if (!('faults' in early) || !('faults' in now)) throw new Error('a kind that is no id is refused');
+  for (const id of generic) {
+    expect(early.faults[0].reason, id).not.toContain(id);
+    expect(now.faults[0].reason, id).toContain(id);
+  }
 });
 
 it('risk:parsing a Must marked risk: data-loss with no kind is a problem like any other, and its risk mark is never read as a kind (12-ac-10, D-20)', () => {

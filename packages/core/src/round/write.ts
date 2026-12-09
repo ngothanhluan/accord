@@ -37,6 +37,8 @@ export interface AppendOptions {
   final?: boolean;
   /** Review rounds: the heading ends ` (added code round 1)`. */
   added?: boolean;
+  /** Review rounds: the ticket was claimed before GENERIC_KINDS_FROM, so a refusal's kind list leaves out the five generic ids. */
+  earlierKinds?: boolean;
   /** Review rounds: the lens written as ` — lens: <name>` on each finding of this reply (the host passes it only where the ticket's rules read it). */
   lensMark?: string;
   /** Review rounds: a `Lens: <name> ran` line is written once in the round. */
@@ -125,7 +127,7 @@ const READ_AS = '<n>. <Must|Should|Nice> — <lens> — <finding> — <path>[:<l
  * not written; any other non-blank line is prose, skipped and counted. One pass, each line tested against fixed patterns, so the time is linear in the reply. `review` reads the version 2 form of a finding
  * (`<n>. <Severity> — <lens> — <finding> — <location>`, at most one mark of each kind) and the three verbatim line kinds; the critic's form has the finding's text only.
  */
-function scanReply(reply: string, review: boolean): Scan {
+function scanReply(reply: string, review: boolean, earlierKinds = false): Scan {
   const out: Scan = { findings: [], none: undefined, copied: [], prose: 0, faults: [] };
   const lines = normaliseText(reply).split('\n');
   let block: ReplyFinding | undefined;
@@ -229,7 +231,7 @@ function scanReply(reply: string, review: boolean): Scan {
         return;
       }
       if (key === 'kind' && !KIND_SYNTAX.test(value)) {
-        fault(line, `a kind accord cannot read ("${shown(trimmed)}"); write one id, ${kindListText()}`);
+        fault(line, `a kind accord cannot read ("${shown(trimmed)}"); write one id, ${kindListText(earlierKinds)}`);
         return;
       }
       const inner = /^(risk|test|command)\s*:\s*(\S.*)$/i.exec(value);
@@ -290,7 +292,7 @@ const SECURITY_LINE = /^(?:[-*+]\s+)?security:/i;
  */
 export function appendRound(kind: RoundKind, recordText: string | undefined, replyText: string, opts: AppendOptions): AppendResult {
   const review = kind === 'review';
-  const scan = scanReply(replyText, review);
+  const scan = scanReply(replyText, review, opts.earlierKinds === true);
   const base = recordText === undefined || recordText.trim() === '' ? '' : recordText.endsWith('\n') ? recordText : recordText + '\n';
   const before = base === '' ? undefined : parseRounds(opts.file, base, kind);
   const record = (line: number, reason: string): AppendResult => ({ faults: [{ line, of: 'record', reason }] });

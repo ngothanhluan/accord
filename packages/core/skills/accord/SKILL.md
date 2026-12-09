@@ -33,7 +33,7 @@ Done when the file named for the form has taken over, or one question has been a
 
 ## An idea to queue: `/accord queue <idea>`
 
-`/accord queue <idea>` follows `./queue.md` with the whole text after `queue`, when any text follows `queue`; at its step that titles the draft it follows `./similar.md`. With nothing after `queue`, ask the owner for the idea in one question and write nothing. The session check does not run for a queued idea.
+`/accord queue <idea>` follows `./queue.md` with the whole text after `queue`; at its step that titles the draft it follows `./similar.md`. With nothing after `queue`, ask the owner for the idea in one question and write nothing. The session check does not run for a queued idea.
 
 ## A ticket at a stage
 
@@ -52,11 +52,11 @@ Each stage file names the files it reads at the step that reads them: `./intent-
 
 ## A lane: `./continue.md` and the change route
 
-A lane proposal follows `./lane.md` and its scout reply is checked as `./scout.md` says. Lane S follows `./lane-s.md` and `./review-security.md`. At step 6 of `./lane-s.md`, report the finish as `./finish.md` says; after that report, wait on the pull request as `./pr-wait.md` says. Lane R follows `./lane-r.md`.
+A lane proposal follows `./lane.md` and its scout reply is checked as `./scout.md` says. Lane S follows `./lane-s.md` and `./review-security.md`. At step 6 of `./lane-s.md`, report the finish as `./finish.md` says; then wait on the pull request as `./pr-wait.md` says. Lane R follows `./lane-r.md`.
 
 ## Rules
 
 - A lane only rises, except that the intent interview may move a lane M ticket whose intent is not approved to lane S in place, as `./ids.md` says. Complexity found mid-task lifts the lane: stop, say so, and re-enter at the new lane's first incomplete stage. A lane never drops once its intent is approved.
 - A ticket without `lane:` follows the 0.1.0 contract. Offer to add `lane: M` and the lane headings; do it only on a yes.
 - In lane M the main session orchestrates and never edits product code.
-- Anything touching intent, a veto, an acceptance criterion, or a public interface stops the run and asks the owner. Every other decision on a ticket is a Ruling in `accord/tickets/<id>/ledger.md` under `## Rulings`. Read `./ask.md` before any question to the owner.
+- Anything touching intent, a veto, an acceptance criterion, or a public interface stops the run and asks the owner. Every other decision on a ticket is a Ruling in `accord/tickets/<id>/ledger.md` under `## Rulings`, unless rule 1 makes it an owner question. Read `./ask.md` before any question to the owner.

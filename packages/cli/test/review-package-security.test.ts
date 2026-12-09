@@ -3,9 +3,10 @@ import { expect, it } from 'vitest';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cleanup, commitMsg, gitRun, makeEmptyRepo, mergeMsg, run, writeFiles } from './helpers/repo.js';
+import { claimedUnder, cleanup, commitMsg, gitRun, makeEmptyRepo, mergeMsg, run, writeFiles } from './helpers/repo.js';
+import type { PackageFixture } from './helpers/review-package-fixtures.js';
 import { fixtureTicket, PACKAGE_FIXTURES, packageFixture } from './helpers/review-package-fixtures.js';
-import { DEFAULT_SECURITY, loadSnapshot, MAP_LAYOUTS, parseSecurityFile, securityTriggers, triggerText } from '@accord-dev/accord-core';
+import { DEFAULT_SECURITY, loadSnapshot, MAP_LAYOUTS, PACKAGE_RECORDS_FROM, parseSecurityFile, securityTriggers, triggerText } from '@accord-dev/accord-core';
 import { defaultRefOf, loadFromFs } from '../src/load/fs.js';
 import { packageDiff, roundOneBase } from '../src/load/package-diff.js';
 import { CONFIG, LANE_S_BODY, laneTicket, PLAN } from '../../../test/helpers/lane.js';
@@ -110,24 +111,45 @@ it.each(PACKAGE_FIXTURES)(
   120_000,
 );
 
+/** The package of HEAD of each fixture read through packageDiff, and the review-package text of it; `claim` is the pin the ticket was claimed under, else the fixture's own (0.33.0). */
+async function printedAndRead(kind: PackageFixture, claim?: string) {
+  const repo = packageFixture(kind);
+  try {
+    const id = fixtureTicket(kind);
+    if (claim !== undefined) claimedUnder(repo, claim, id);
+    const printed = (await run(['review-package', id], repo)).out;
+    const base = roundOneBase(repo, loadSnapshot(loadFromFs(repo)), id);
+    expect(base).toBeDefined();
+    const pkg = packageDiff(repo, { base: base as string, head: 'HEAD', def: defaultRefOf(repo), allowPlainLog: false, parts: true, withoutRecords: true, mapLayout: MAP_LAYOUTS.none });
+    return { printed, pkg };
+  } finally {
+    cleanup(repo);
+  }
+}
+
 it.each(PACKAGE_FIXTURES)(
   'risk:regression packageDiff reads the package of HEAD as review-package prints it, %s (ST-LN-36 36-ac-1)',
   async (kind) => {
-    const repo = packageFixture(kind);
-    try {
-      const id = fixtureTicket(kind);
-      const printed = (await run(['review-package', id], repo)).out;
-      const base = roundOneBase(repo, loadSnapshot(loadFromFs(repo)), id);
-      expect(base).toBeDefined();
-      const pkg = packageDiff(repo, { base: base as string, head: 'HEAD', def: defaultRefOf(repo), allowPlainLog: false, parts: true, mapLayout: MAP_LAYOUTS.none });
-      expect(pkg.excluded).toBe(kind === 'excluded');
-      expect(printed).toContain('## Diff\n\n' + pkg.diff);
-      expect(printed).toContain('## Stat\n\n' + pkg.stat);
-      expect(printed).toContain('## Commits\n\n' + pkg.commits);
-      for (const path of pkg.changed) expect(pkg.diff).toContain(path);
-    } finally {
-      cleanup(repo);
-    }
+    const { printed, pkg } = await printedAndRead(kind);
+    expect(pkg.excluded).toBe(kind === 'excluded');
+    // a ticket claimed before PACKAGE_RECORDS_FROM keeps the whole diff
+    expect(printed).toContain('## Diff\n\n' + pkg.diff);
+    expect(printed).toContain('## Stat\n\n' + pkg.stat);
+    expect(printed).toContain('## Commits\n\n' + pkg.commits);
+    for (const path of pkg.changed) expect(pkg.diff).toContain(path);
+  },
+  120_000,
+);
+
+it.each(PACKAGE_FIXTURES)(
+  'risk:regression a ticket claimed at the package records release is printed the diff without its ticket records, %s (#522)',
+  async (kind) => {
+    const { printed, pkg } = await printedAndRead(kind, PACKAGE_RECORDS_FROM);
+    expect(pkg.shownDiff).toBeDefined();
+    expect(pkg.shownDiff).not.toContain('accord/tickets/');
+    expect(printed).toContain('## Diff\n\n' + pkg.shownDiff);
+    expect(printed).toContain('## Stat\n\n' + pkg.stat);
+    for (const path of pkg.changed) expect(pkg.diff).toContain(path);
   },
   120_000,
 );

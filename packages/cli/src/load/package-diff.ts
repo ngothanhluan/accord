@@ -2,9 +2,9 @@
 // each recorded round names, so the package a reviewer read and the one the gate checks are built by the same git commands. git only, literal argument
 // arrays, no shell, and nothing here writes.
 import { execFileSync } from 'node:child_process';
-import { diffFiles, mapExcludes, mapPathOf, mapPathspecs, plainMapMode, stageOff, workOf } from '@accord-dev/accord-core';
+import { diffFiles, mapExcludes, mapPathOf, mapPathspecs, plainMapMode, stageOff, TESTS_BASELINE, workOf } from '@accord-dev/accord-core';
 import type { MapLayout, RepoSnapshot } from '@accord-dev/accord-core';
-import { defaultRefOf, UsageError } from './fs.js';
+import { baselineAppendOnly, baselineAppendsEach, defaultRefOf, UsageError } from './fs.js';
 import { shown } from './script-trust.js';
 
 // No leading '-', so a ref can never be read as a git option; no spaces or shell metacharacters.
@@ -23,6 +23,48 @@ export function roundOneBase(root: string, snapshot: RepoSnapshot, id: string, k
   return stageOff(snapshot, id, 'plan') ? defaultRef() : undefined;
 }
 
+/** The record files accord itself writes in a ticket's folder `accord/tickets/<id>/`, by name: the stage records and the verifier's, scout's and planner's files. Any other file there is code, a script or a note, and a reviewer reads it. */
+const RECORD_NAMES: readonly string[] = ['approach-review', 'debug', 'direction', 'discuss', 'ledger', 'plan-review', 'plan', 'review', 'scout', 'verification'];
+/** The screenshots the verifier writes under `accord/tickets/<id>/evidence/`. */
+const EVIDENCE_EXTENSIONS: readonly string[] = ['png', 'jpg', 'jpeg', 'webp'];
+
+/**
+ * accord's own ticket records: the ticket file `accord/tickets/<id>.md`, the record files `RECORD_NAMES` names, the evidence screenshots and the scout's run files (`scout-runs/*.json`) of a ticket's folder. A reviewer
+ * reads them from their files (the ticket, its ledger), never as diff hunks, so the printed `## Diff` of a review package leaves them out (#522). Git pathspecs, for the second read `shownDiff` makes; `isRecordPath` is
+ * the same list for a path already read. Every other file under `accord/tickets/` stays in the diff.
+ */
+export const RECORD_PATHSPECS: readonly string[] = [
+  ':(exclude,glob)accord/tickets/*.md',
+  ...RECORD_NAMES.map((n) => `:(exclude,glob)accord/tickets/*/${n}.md`),
+  ...EVIDENCE_EXTENSIONS.map((e) => `:(exclude,glob)accord/tickets/*/evidence/ac-*.${e}`),
+  ':(exclude,glob)accord/tickets/*/scout-runs/*.json',
+];
+
+const RECORD_PATH = new RegExp(
+  String.raw`^accord/tickets/(?:[^/]+\.md|[^/]+/(?:${RECORD_NAMES.join('|')})\.md|[^/]+/evidence/ac-[^/]*\.(?:${EVIDENCE_EXTENSIONS.join('|')})|[^/]+/scout-runs/[^/]+\.json)$`,
+);
+
+/** True for a path the review package leaves out of its printed `## Diff` (#522): one of the record files `RECORD_PATHSPECS` names. */
+export const isRecordPath = (path: string): boolean => RECORD_PATH.test(path);
+
+/** The pathspec that leaves the test baseline out of a read, added only when the range's change of it is an exact marked append. */
+const BASELINE_PATHSPEC = ':(exclude,glob)' + TESTS_BASELINE;
+
+/**
+ * Whether the test baseline's change from the merge base of `base` and `head` to `head` is an exact marked append (core's `appendedBlocks`: the lines `accord tests baseline --from-default-branch --yes` writes),
+ * and every single-parent commit of the range that touches it is one too (`baselineAppendsEach`), which a review package leaves out of `## Diff` like a ticket record (#522). False for any other change of it and
+ * when git cannot say, so the diff keeps it.
+ */
+export function baselineAppended(root: string, base: string, head: string): boolean {
+  if (!REF.test(base) || !REF.test(head)) return false;
+  try {
+    const from = execFileSync('git', ['merge-base', base, head], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    return from !== '' && baselineAppendOnly(root, from, head) && baselineAppendsEach(root, from, head);
+  } catch {
+    return false;
+  }
+}
+
 export interface PackageDiffOptions {
   base: string;
   /** a commit-ish: `HEAD` for the package of the branch, a recorded round's head for that round's package. */
@@ -37,11 +79,20 @@ export interface PackageDiffOptions {
   textLimit?: number;
   /** the configured system map, whose committed files no package of a reviewer carries: the caller's snapshot's layout, or the none layout for another repository's clone. */
   mapLayout: MapLayout;
+  /** also read `shownDiff`, the diff text without the ticket records (#522); only the review package and the lens package ask, so no other caller runs the second read. */
+  withoutRecords?: boolean;
+  /** with `withoutRecords`: the test baseline is left out of `shownDiff` too; the caller sets it only when `baselineAppended` says the change is an exact marked append. */
+  withoutBaseline?: boolean;
 }
 
 export interface PackageDiffResult {
   /** the diff text with ten lines of context, trailing whitespace removed; empty when there is none. */
   diff: string;
+  /**
+   * with `withoutRecords`: the diff text with the ticket records left out (and the test baseline, with `withoutBaseline`), read with the same range, mode and steps as `diff`. `diff`, `stat` and `changed` keep the
+   * records, so every scan reads what `accord gate done` reads (#522).
+   */
+  shownDiff?: string;
   /** the changed paths, read NUL-separated. */
   changed: string[];
   /** a merge from the default branch is left out of the package (ST-LN-26). */
@@ -242,12 +293,16 @@ export function packageDiff(root: string, o: PackageDiffOptions): PackageDiffRes
       excluded ? oldestFirst(['--no-color', '--no-ext-diff', '--stat'], paths) : git([...NO_QUOTE, 'diff', '--no-color', '--no-ext-diff', '--stat', range, '--', ...paths]);
     result.stat = withReread(stat(NO_MAP).trimEnd(), again(stat));
   }
-  const patch = (paths: string[]): string =>
-    excluded ? oldestFirst(['--no-color', '--no-ext-diff', ...PREFIXES, '-p', '-U10'], paths) : git([...NO_QUOTE, 'diff', '--no-color', '--no-ext-diff', ...PREFIXES, '-U10', range, '--', ...paths]);
-  result.diff = withReread(patch(NO_MAP).trimEnd(), again(patch));
-  const withText = withBinaryText(result.diff);
-  result.diff = withText.diff;
-  if (withText.unread.length > 0) result.unread = withText.unread.sort();
+  // `history`: the read leaves paths out, and git simplifies the history of a log that names pathspecs, so it can drop a commit the whole read lists; --full-history keeps every commit, as the --text read does.
+  const patch = (paths: string[], history = false): string =>
+    excluded ? oldestFirst(['--no-color', '--no-ext-diff', ...PREFIXES, ...(history ? ['--full-history'] : []), '-p', '-U10'], paths) : git([...NO_QUOTE, 'diff', '--no-color', '--no-ext-diff', ...PREFIXES, '-U10', range, '--', ...paths]);
+  // The diff text with `extra` exclude pathspecs added to every read: the patch, the map paths read again by their literal names, and the text of the files git reports as binary.
+  const diffOf = (extra: readonly string[]): { diff: string; unread: string[] } =>
+    withBinaryText(withReread(patch([...NO_MAP, ...extra], extra.length > 0).trimEnd(), again((batch) => patch([...batch, ...extra], extra.length > 0))));
+  const whole = diffOf([]);
+  result.diff = whole.diff;
+  if (whole.unread.length > 0) result.unread = whole.unread.sort();
+  if (o.withoutRecords === true) result.shownDiff = diffOf(o.withoutBaseline === true ? [...RECORD_PATHSPECS, BASELINE_PATHSPEC] : RECORD_PATHSPECS).diff;
   const names = (paths: string[]): string[] =>
     excluded
       ? log(['--no-renames', '--name-only', '-z', '--format='], paths).split(/[\0\n]/).filter((p) => p !== '')

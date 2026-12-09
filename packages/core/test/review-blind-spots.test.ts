@@ -1,6 +1,7 @@
 // The review blind spots of GitHub #523: generic defect kinds, the early-return finding on any condition of the environment, and the verifier's pass over each Intent sentence. Asserted over the RENDERED
 // agent and skill text, since that is what an agent follows; sources wrap lines, so the text is flattened before it is matched.
 import { expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { agentTargets, FINDING_KINDS, kindValid, skillTargets } from '../src/index.js';
 import { parseVerification } from '../src/load/verification.js';
 import type { AccordConfig } from '../src/index.js';
@@ -59,9 +60,43 @@ it('risk:regression the verifier checks each Intent sentence with more than one 
 it('risk:parsing a verification.md with an Intent section of Holds and Gap lines loads with no finding and the same criterion blocks (#523)', () => {
   const FILE = 'accord/tickets/T-1/verification.md';
   const head = ['---', 'ticket: "T-1"', `commit: "${'e'.repeat(40)}"`, 'reviewed_on: "2026-12-09"', '---', '', '## @ac-1 writes the file', 'Result: pass', 'Evidence: src/a.ts:3', ''];
-  const intent = ['## Intent', 'Holds: "the file is written" — @ac-1 above', 'Gap: "a slow server does not hold up other mailboxes" — two slow servers: the second waits for the first', ''];
+  const intent = ['## Intent', 'Holds: "the file is written" — @ac-1 above', 'Gap: "a slow server does not hold up other mailboxes" — two slow servers: the second waits for the first', 'Later: "a second file is written" — a later slice delivers it', ''];
   const without = parseVerification('T-1', FILE, head.join(String.fromCharCode(10)));
   const withIntent = parseVerification('T-1', FILE, [...head, ...intent].join(String.fromCharCode(10)));
   expect(withIntent.findings).toEqual([]);
   expect(withIntent.verification.blocks).toEqual(without.verification.blocks);
+});
+
+/** The gloss of `id` in a reviewer's Kinds block: from its opening parenthesis to the one that closes it. */
+const gloss = (text: string, id: string): string => {
+  const at = text.indexOf('`' + id + '` (');
+  if (at < 0) return '';
+  const from = at + id.length + 4;
+  return text.slice(from, text.indexOf('), `quality:', from));
+};
+
+it('risk:regression the glosses of the kinds that overlap say which kind wins, so one defect maps to one id (#523)', () => {
+  for (const path of REVIEWERS) {
+    const text = agentText(path);
+    expect(gloss(text, 'quality:test-pinned-to-data'), path).toBe('a test that asserts on live data');
+    const os = gloss(text, 'quality:test-os-branch');
+    expect(os, path).toContain('returns early or skips silently on the operating system or another condition of the environment');
+    const replay = gloss(text, 'quality:partial-failure-replay');
+    expect(replay, path).toContain('a marker written before its step succeeds is ordering, and a clean or delete that removes kept work is data-loss');
+  }
+});
+
+it('risk:regression the verify report shows each Gap line of the Intent section, and the verifier names the sentences a later slice delivers as later, not as gaps (#523)', () => {
+  const verify = skillText('.claude/skills/accord/verify.md');
+  const step4 = verify.slice(verify.indexOf('4. **Report.**'), verify.indexOf('5. **Owner.**'));
+  expect(step4).toContain('each `Gap:` line of `## Intent`, as a finding the owner decides');
+  const verifier = agentText('.claude/agents/accord-verifier.md');
+  const intent = verifier.slice(verifier.indexOf('After the criterion blocks, read the ticket'), verifier.indexOf('For each other repository'));
+  expect(intent).not.toBe('');
+  for (const part of ['On a slice below the last, where `accord anchor` prints `Slice: <n> of <m>` with `<n>` below `<m>`, check only the sentences this slice\'s criteria deliver','`Later: "<sentence>" — a later slice delivers it`', 'which is no gap']) expect(intent, part).toContain(part);
+});
+
+it('risk:regression docs/design.md says verification.md holds an Intent section after the criterion blocks (#523)', () => {
+  const design = readFileSync(new URL('../../../docs/design.md', import.meta.url), 'utf8').replace(/\s+/g, ' ');
+  expect(design).toContain('`## Intent` section of `Holds:` and `Gap:` lines');
 });

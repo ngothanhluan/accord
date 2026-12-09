@@ -1,10 +1,13 @@
 // #522: the review package leaves accord's own ticket records out of `## Diff`, and a package written with `--out` reports its size.
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PACKAGE_RECORDS_FROM } from '@accord-dev/accord-core';
 import { claimedUnder, cleanup, commitMsg, run, writeFiles } from './helpers/repo.js';
 import { packageFixture } from './helpers/review-package-fixtures.js';
+import { spawnLog } from './helpers/git-spawns.js';
+
+vi.mock('node:child_process', async (orig) => (await import('./helpers/git-spawns.js')).wrapChildProcess(await orig<typeof import('node:child_process')>()));
 
 /** The text of the `heading` section of a package, up to the next line that starts a section; empty when it has none. */
 const section = (text: string, heading: string): string => {
@@ -71,6 +74,25 @@ it('risk:regression only the files accord writes under accord/tickets/ are left 
     }
     expect(section(pkg.out, '## Stat')).toContain(RECORDS_LINE(5));
   } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it('risk:regression the log read of ## Diff without the ticket records passes --full-history, as the --text reread does, so history simplification drops no commit (#522)', async () => {
+  const repo = packageFixture('excluded');
+  try {
+    claimedUnder(repo, PACKAGE_RECORDS_FROM);
+    spawnLog.calls = [];
+    spawnLog.on = true;
+    const pkg = await run(['review-package', 'T-1'], repo);
+    spawnLog.on = false;
+    expect(pkg.err).toBe('');
+    expect(pkg.out).toContain('without main');
+    const reads = spawnLog.calls.filter((args) => args.includes('log') && args.some((a) => a.startsWith(':(exclude,glob)accord/tickets/')));
+    expect(reads.length).toBeGreaterThan(0);
+    for (const args of reads) expect(args).toContain('--full-history');
+  } finally {
+    spawnLog.on = false;
     cleanup(repo);
   }
 }, 120_000);

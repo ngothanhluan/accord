@@ -292,11 +292,12 @@ export function packageDiff(root: string, o: PackageDiffOptions): PackageDiffRes
       excluded ? oldestFirst(['--no-color', '--no-ext-diff', '--stat'], paths) : git([...NO_QUOTE, 'diff', '--no-color', '--no-ext-diff', '--stat', range, '--', ...paths]);
     result.stat = withReread(stat(NO_MAP).trimEnd(), again(stat));
   }
-  const patch = (paths: string[]): string =>
-    excluded ? oldestFirst(['--no-color', '--no-ext-diff', ...PREFIXES, '-p', '-U10'], paths) : git([...NO_QUOTE, 'diff', '--no-color', '--no-ext-diff', ...PREFIXES, '-U10', range, '--', ...paths]);
+  // `history`: the read leaves paths out, and git simplifies the history of a log that names pathspecs, so it can drop a commit the whole read lists; --full-history keeps every commit, as the --text read does.
+  const patch = (paths: string[], history = false): string =>
+    excluded ? oldestFirst(['--no-color', '--no-ext-diff', ...PREFIXES, ...(history ? ['--full-history'] : []), '-p', '-U10'], paths) : git([...NO_QUOTE, 'diff', '--no-color', '--no-ext-diff', ...PREFIXES, '-U10', range, '--', ...paths]);
   // The diff text with `extra` exclude pathspecs added to every read: the patch, the map paths read again by their literal names, and the text of the files git reports as binary.
   const diffOf = (extra: readonly string[]): { diff: string; unread: string[] } =>
-    withBinaryText(withReread(patch([...NO_MAP, ...extra]).trimEnd(), again((batch) => patch([...batch, ...extra]))));
+    withBinaryText(withReread(patch([...NO_MAP, ...extra], extra.length > 0).trimEnd(), again((batch) => patch([...batch, ...extra], extra.length > 0))));
   const whole = diffOf([]);
   result.diff = whole.diff;
   if (whole.unread.length > 0) result.unread = whole.unread.sort();

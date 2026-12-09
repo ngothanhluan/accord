@@ -165,7 +165,8 @@ it('risk:regression on a git version that gets --remerge-diff with --reverse wro
     };
     const listed = (text: string) => [...text.matchAll(/^[0-9a-f]{7,} (.+)$/gm)].map((m) => m[1]);
     expect(listed(section('## Stat'))).toEqual(subjects);
-    expect(listed(section('## Diff'))).toEqual(subjects);
+    // the tick changes only the ticket's records, which ## Diff leaves out for a ticket claimed at the running release (#522)
+    expect(listed(section('## Diff'))).toEqual(subjects.filter((s) => s !== 'tick'));
     expect(pkg.out).not.toContain('src/main.ts');
   } finally {
     c.cleanupAll();

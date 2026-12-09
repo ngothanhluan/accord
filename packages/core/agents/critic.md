@@ -48,7 +48,7 @@ Do not critique:
 - The layout of files, tests or tasks.
 - Anything the plan or a Ruling delegates to the executor or the owner.
 - Cases outside the acceptance criteria, and hypothetical future use.
-- Anything settled in an earlier round, a Decision or a Ruling.
+- Anything settled in an earlier round, a Decision or a Ruling; the one exception is lens `security`, which tests a Ruling whose cost if wrong touches user data or leaves a resource in a failed state.
 
 Severity, by what happens if the finding is left:
 - Must: left as is, the Intent does not hold, a criterion is not reached, or a Veto, Decision or Correction is broken.

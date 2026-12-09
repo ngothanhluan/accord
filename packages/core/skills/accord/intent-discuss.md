@@ -11,7 +11,7 @@ Read before you start: `accord/tickets/<id>.md` and `accord/tickets/<id>/scout.m
 Run `accord anchor <id>` first. When it prints `stages off for lane <L>:` naming discuss, do not run this stage:
 tell the owner so in one line, write no discuss.md, and go to the stage `accord anchor` names next.
 
-A gray area passes the test when two reasonable readings give the owner different observable results, nothing on record settles it, the criterion's data can reach the case, and its answer changes the Intent, a criterion, a Veto, a public interface or data loss or security. A fact the code answers is no gray area but an assumption you state for the owner to correct; implementation detail and a rare or unreachable case are Rulings with their reason.
+A gray area passes the test when two reasonable readings give the owner different observable results, nothing on record settles it, the criterion's data can reach the case, and its answer changes the Intent, a criterion, a Veto, a public interface or data loss or security; so does a decision whose cost if wrong loses, skips or duplicates user data or leaves a resource in a failed state, however rare the case. A fact the code answers is no gray area but an assumption you state for the owner to correct; implementation detail and a rare or unreachable case with no such cost are Rulings with their reason.
 
 1. Dispatch `accord-planner` in its `discuss` mode with the paths of `accord/tickets/<id>.md` and
    `accord/tickets/<id>/scout.md`, and the path `accord related <id> --for planner --out planner-input.md` printed. It replies with the gray areas by group,

@@ -103,9 +103,9 @@ function gh(ctx: CommandContext, args: string[], repo?: string): string {
   return ghRun(ctx.root, args, ctx.env, repo);
 }
 
-const VIEW_FIELDS = 'state,isDraft,mergedAt,closedAt,reviewDecision,comments,reviews,statusCheckRollup,commits,number,url,headRefName,baseRefName,author';
+const VIEW_FIELDS = 'state,isDraft,mergedAt,closedAt,reviewDecision,comments,reviews,statusCheckRollup,commits,number,url,headRefName,baseRefName';
 /** The inline review comments of a pull request, cut at the source to the fields the verdict reads: the text of a comment is never fetched. `{owner}` and `{repo}` are filled by `gh` from the repository it runs in. */
-const INLINE_JQ = '.[] | {user: {login: .user.login}, author_association: .author_association, created_at: .created_at, in_reply_to_id: .in_reply_to_id}';
+const INLINE_JQ = '.[] | {user: {login: .user.login}, author_association: .author_association, created_at: .created_at}';
 
 /** The login `gh api user --jq .login` printed: one line of letters, digits and -._[] only; anything else is a failed read. */
 function loginOnly(text: string): string {

@@ -519,7 +519,7 @@ export function reviewPackage(ctx: CommandContext, id: string, options: { base?:
   let diffText: string;
   let changedFiles: string[];
   let unread: string[] | undefined;
-  let mapFiles: string[] = [];
+  let mapFiles: string[];
   try {
     // ST-LN-36: the package diff of a head is one function (the security record rule reads each round's head through it); ST-LN-26's exclusion of a merge from the default branch lives there.
     const pkg = packageDiff(ctx.root, { base, head: 'HEAD', def, allowPlainLog: old, parts: true, mapLayout: mapLayoutOf(ctx.snapshot) });

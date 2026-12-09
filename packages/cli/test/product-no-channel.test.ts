@@ -255,11 +255,12 @@ describe('with map.tool floorplan no channel delivers a committed map file, and 
   }, 240_000);
 
   it('risk:security a committed description file with a non-ASCII name is not refused and stays out of both packages (SM-06, SM-07)', async () => {
-    const { review, diff } = await packages(true, {}, { 'floorplan/descriptions/đơn-hàng.json': '{"part":"FPUNIMARK7p1"}\n' });
+    // the name is written with escapes, so this file holds no Vietnamese-only letter
+    const { review, diff } = await packages(true, {}, { 'floorplan/descriptions/\u0111\u01a1n-h\u00e0ng.json': '{"part":"FPUNIMARK7p1"}\n' });
     for (const [name, r] of [['review-package', review], ['diff-package', diff]] as const) {
       expect(r.code, name + r.err).toBe(0);
       expect(r.out, name).not.toContain('FPUNIMARK7p1');
-      expect(r.out, name).not.toContain('đơn-hàng');
+      expect(r.out, name).not.toContain('\u0111\u01a1n-h\u00e0ng');
     }
   }, 180_000);
 

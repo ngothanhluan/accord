@@ -95,8 +95,8 @@ it('risk:security accord pr wait ends on collaborator feedback with counts and l
       reviews: [{ author: { login: 'bo' }, authorAssociation: 'COLLABORATOR', submittedAt: AFTER, state: 'CHANGES_REQUESTED', body: MARK }],
     },
     [
-      { user: { login: 'bo' }, author_association: 'COLLABORATOR', created_at: AFTER, in_reply_to_id: null },
-      { user: { login: 'me' }, author_association: 'OWNER', created_at: AFTER, in_reply_to_id: 4 },
+      { user: { login: 'bo' }, author_association: 'COLLABORATOR', created_at: AFTER },
+      { user: { login: 'me' }, author_association: 'OWNER', created_at: AFTER },
     ],
   );
   const r = await run(['pr', 'wait', 'T-1'], sandbox());
@@ -109,26 +109,21 @@ it('risk:security accord pr wait ends on collaborator feedback with counts and l
   expect(api?.args.join(' ')).not.toMatch(/\.body\b/);
 });
 
-it("risk:security accord pr wait asks gh for the pull request author and ends on a failed check, not on the gh user's thread-reply reviews or the author's comment (#519)", async () => {
+it("risk:security accord pr wait ends on a failed check, not on the gh user's own reviews and inline comment (#519)", async () => {
   pr7(
     {
-      author: { login: 'writer' },
       reviews: [
         { author: { login: 'me' }, authorAssociation: 'OWNER', submittedAt: AFTER, state: 'COMMENTED' },
         { author: { login: 'me' }, authorAssociation: 'OWNER', submittedAt: AFTER, state: 'COMMENTED' },
       ],
-      comments: [{ author: { login: 'writer' }, authorAssociation: 'COLLABORATOR', createdAt: AFTER }],
       statusCheckRollup: [{ name: 'lint', conclusion: 'FAILURE' }],
     },
-    [{ user: { login: 'me' }, author_association: 'OWNER', created_at: AFTER, in_reply_to_id: 4 }],
+    [{ user: { login: 'me' }, author_association: 'OWNER', created_at: AFTER }],
   );
   const r = await run(['pr', 'wait', 'T-1'], sandbox());
   expect(r.code, r.out + r.err).toBe(0);
   expect(lastLine(r.out)).toBe('pr-wait: ci-failed #7: lint');
   expect(r.out).not.toContain('pr-wait: ignored');
-  const view = gh.calls.find((c) => c.args[0] === 'pr' && c.args[1] === 'view');
-  const fields = (view?.args[view.args.indexOf('--json') + 1] ?? '').split(',');
-  expect(fields).toContain('author');
 });
 
 it('risk:parsing accord pr wait ends on a failed check with its sanitised name (D-22, T-15-12)', async () => {

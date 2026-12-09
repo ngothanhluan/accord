@@ -34,14 +34,42 @@ it('risk:regression the review package leaves ticket records and the test baseli
     expect(diff).toContain('diff --git a/src/c.ts');
     expect(diff).toContain('diff --git a/src/run.ts');
     expect(diff).not.toContain('diff --git a/accord/tickets/');
-    expect(diff).not.toContain('diff --git a/accord/tests-baseline.txt');
+    // the baseline is no ticket record: a change of it stays in the diff unless it is an exact marked append
+    expect(diff).toContain('diff --git a/accord/tests-baseline.txt');
     const stat = section(pkg.out, '## Stat');
     expect(stat).toContain('accord/tickets/T-1/ledger.md');
     expect(stat).toContain('accord/tickets/T-1/plan.md');
     expect(stat).toContain('accord/tests-baseline.txt');
-    expect(stat).toContain(RECORDS_LINE(3));
+    expect(stat).toContain(RECORDS_LINE(2));
     // only the fixture's two code triggers: no record file is named, and none is listed as a path the diff does not show
     expect(section(pkg.out, '## Security triggers')).toBe('## Security triggers\n\n.github/workflows/ci.yml: ci-workflow (CI workflow files)\nsrc/run.ts:4: spawn (process spawn)');
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it('risk:regression only the files accord writes under accord/tickets/ are left out of ## Diff: a code file in a ticket folder stays in it (#522)', async () => {
+  const repo = packageFixture('lane-m');
+  try {
+    claimedUnder(repo, PACKAGE_RECORDS_FROM);
+    writeFiles(repo, {
+      'accord/tickets/T-1/impl.mjs': 'export const logic = 1;\n',
+      'accord/tickets/T-2/other.ts': 'export const other = 2;\n',
+      'accord/tickets/T-1/sub/plan.md': 'nested\n',
+      'accord/tickets/T-2.md': 'a ticket\n',
+      'accord/tickets/T-1/plan-review.md': 'rounds\n',
+      'accord/tickets/T-1/evidence/ac-1-after.png': 'png\n',
+      'accord/tickets/T-1/scout-runs/001-abcd1234.json': '{}\n',
+    });
+    commitMsg(repo, 'records and code in the ticket folders');
+    const pkg = await run(['review-package', 'T-1'], repo);
+    expect(pkg.err).toBe('');
+    const diff = section(pkg.out, '## Diff');
+    for (const code of ['accord/tickets/T-1/impl.mjs', 'accord/tickets/T-2/other.ts', 'accord/tickets/T-1/sub/plan.md']) expect(diff, code).toContain('diff --git a/' + code);
+    for (const record of ['accord/tickets/T-1/plan.md', 'accord/tickets/T-2.md', 'accord/tickets/T-1/plan-review.md', 'accord/tickets/T-1/evidence/ac-1-after.png', 'accord/tickets/T-1/scout-runs/001-abcd1234.json']) {
+      expect(diff, record).not.toContain('diff --git a/' + record);
+    }
+    expect(section(pkg.out, '## Stat')).toContain(RECORDS_LINE(5));
   } finally {
     cleanup(repo);
   }

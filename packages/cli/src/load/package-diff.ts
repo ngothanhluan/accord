@@ -2,7 +2,7 @@
 // each recorded round names, so the package a reviewer read and the one the gate checks are built by the same git commands. git only, literal argument
 // arrays, no shell, and nothing here writes.
 import { execFileSync } from 'node:child_process';
-import { diffFiles, mapExcludes, mapPathOf, mapPathspecs, plainMapMode, stageOff, TESTS_BASELINE, workOf } from '@accord-dev/accord-core';
+import { diffFiles, mapExcludes, mapPathOf, mapPathspecs, plainMapMode, stageOff, workOf } from '@accord-dev/accord-core';
 import type { MapLayout, RepoSnapshot } from '@accord-dev/accord-core';
 import { defaultRefOf, UsageError } from './fs.js';
 import { shown } from './script-trust.js';
@@ -23,14 +23,29 @@ export function roundOneBase(root: string, snapshot: RepoSnapshot, id: string, k
   return stageOff(snapshot, id, 'plan') ? defaultRef() : undefined;
 }
 
-/**
- * accord's own ticket records and the test baseline: a reviewer reads them from their files (the ticket, its ledger), never as diff hunks, so the printed `## Diff` of a review package
- * leaves them out (#522). Git pathspecs, for the second read `shownDiff` makes.
- */
-export const RECORD_PATHSPECS: readonly string[] = [':(exclude,glob)accord/tickets/**', ':(exclude,glob)' + TESTS_BASELINE];
+/** The record files accord itself writes in a ticket's folder `accord/tickets/<id>/`, by name: the stage records and the verifier's, scout's and planner's files. Any other file there is code, a script or a note, and a reviewer reads it. */
+const RECORD_NAMES: readonly string[] = ['approach-review', 'debug', 'direction', 'discuss', 'ledger', 'plan-review', 'plan', 'review', 'scout', 'verification'];
+/** The screenshots the verifier writes under `accord/tickets/<id>/evidence/`. */
+const EVIDENCE_EXTENSIONS: readonly string[] = ['png', 'jpg', 'jpeg', 'webp'];
 
-/** True for a path the review package leaves out of its printed `## Diff`: under `accord/tickets/`, or the test baseline (#522). */
-export const isRecordPath = (path: string): boolean => path.startsWith('accord/tickets/') || path === TESTS_BASELINE;
+/**
+ * accord's own ticket records: the ticket file `accord/tickets/<id>.md`, the record files `RECORD_NAMES` names, the evidence screenshots and the scout's run files (`scout-runs/*.json`) of a ticket's folder. A reviewer
+ * reads them from their files (the ticket, its ledger), never as diff hunks, so the printed `## Diff` of a review package leaves them out (#522). Git pathspecs, for the second read `shownDiff` makes; `isRecordPath` is
+ * the same list for a path already read. Every other file under `accord/tickets/` stays in the diff.
+ */
+export const RECORD_PATHSPECS: readonly string[] = [
+  ':(exclude,glob)accord/tickets/*.md',
+  ...RECORD_NAMES.map((n) => `:(exclude,glob)accord/tickets/*/${n}.md`),
+  ...EVIDENCE_EXTENSIONS.map((e) => `:(exclude,glob)accord/tickets/*/evidence/ac-*.${e}`),
+  ':(exclude,glob)accord/tickets/*/scout-runs/*.json',
+];
+
+const RECORD_PATH = new RegExp(
+  String.raw`^accord/tickets/(?:[^/]+\.md|[^/]+/(?:${RECORD_NAMES.join('|')})\.md|[^/]+/evidence/ac-[^/]*\.(?:${EVIDENCE_EXTENSIONS.join('|')})|[^/]+/scout-runs/[^/]+\.json)$`,
+);
+
+/** True for a path the review package leaves out of its printed `## Diff` (#522): one of the record files `RECORD_PATHSPECS` names. */
+export const isRecordPath = (path: string): boolean => RECORD_PATH.test(path);
 
 export interface PackageDiffOptions {
   base: string;

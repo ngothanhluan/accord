@@ -296,6 +296,18 @@ it("risk:security with map.tool floorplan a lane S branch may commit the committ
   }
 });
 
+it('risk:security a description a build tool discovers by name, or one under a name floorplan never writes, is not exempt from a lane S scope (SM-06, SM-07)', () => {
+  const FLOORPLAN = CONFIG + 'map:\n  tool: floorplan\n';
+  const inScope = ch('packages/core/src/status/dashboard.ts', 3);
+  const odd = ['floorplan/descriptions/project.json', 'floorplan/descriptions/jest.config.json', 'floorplan/descriptions/a b.json'];
+  const s = loadSnapshot({
+    files: { 'accord/config.yml': FLOORPLAN, 'accord/tickets/S-1.md': S1 },
+    tree: [],
+    branchFacts: { 'S-1': fact([inScope, ch('floorplan/descriptions/core.json', 2, 'added'), ...odd.map((p) => ch(p, 2, 'added'))]) },
+  });
+  expect(outsideScope(s, 'S-1')).toEqual({ paths: odd.slice().sort() });
+});
+
 it('risk:security a committed map path a lane S branch made a symlink, an executable or a submodule is not exempt from its scope (SM-06)', () => {
   const FLOORPLAN = CONFIG + 'map:\n  tool: floorplan\n';
   const s = loadSnapshot({

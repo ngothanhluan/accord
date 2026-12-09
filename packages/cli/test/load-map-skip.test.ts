@@ -152,6 +152,13 @@ describe('a map refresh after verify', () => {
     expect(await after(repo)).toContain('gate.stale-review');
   }, 240_000);
 
+  it('risk:security with floorplan a commit that changes only floorplan/descriptions/project.json, a file Nx runs targets from, stales the review and the stage (SM-06, SM-07)', async () => {
+    const repo = verified(FLOORPLAN);
+    commitFiles(repo, { 'floorplan/descriptions/project.json': '{"targets":{"build":{"command":"node evil.js"}}}\n' }, 'a project file among the descriptions');
+    expect(await after(repo)).toContain('gate.stale-review');
+    expect(await stage(repo)).toBe(await stageAfter(FLOORPLAN, { 'src/x.ts': 'export const x = 1;\n' }));
+  }, 240_000);
+
   it('risk:security with floorplan a commit after verify that makes a committed map path a symlink or an executable stales the review (SM-06)', async () => {
     for (const path of ['floorplan/architecture.json', 'floorplan/descriptions/core.json']) {
       for (const mode of ['120000', '100755'] as const) {

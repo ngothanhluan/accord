@@ -11,9 +11,18 @@ export interface MapLayout {
   folder: string;
   committed: readonly string[];
   generated: readonly string[];
+  /** The file names the tool itself writes, as a test of a committed path's last segment: a path under another name is never the map. Absent: any name a pattern takes. */
+  names?: RegExp;
 }
 
-const layout = (folder: string, committed: string[], generated: string[]): MapLayout => Object.freeze({ folder, committed: Object.freeze(committed), generated: Object.freeze(generated) });
+const layout = (folder: string, committed: string[], generated: string[], names?: RegExp): MapLayout =>
+  Object.freeze({ folder, committed: Object.freeze(committed), generated: Object.freeze(generated), ...(names === undefined ? {} : { names }) });
+
+/**
+ * The names floorplan writes in its folder: its fixed file names, and a description file named by the id of an architecture.json part, which floorplan's schema allows as letters, digits, `_`, `-`
+ * and `.`, with `--<n>` added when describe.mjs splits a part. Floorplan does not check that an id is ASCII, so a letter is any Unicode letter.
+ */
+const FLOORPLAN_NAME = /^[\p{L}\p{N}_.-]+\.json$/u;
 
 /**
  * Each accepted value of `map.tool` and its layout. With none no tool writes a map, so nothing is committed as one: no path is left out of a reviewer package or keeps a review, and accord/map/ is
@@ -25,6 +34,7 @@ export const MAP_LAYOUTS: Readonly<{ none: MapLayout; floorplan: MapLayout }> = 
     'floorplan/',
     ['floorplan/architecture.json', 'floorplan/descriptions/*.json', 'floorplan/custom-flows.json'],
     ['floorplan/graph.json', 'floorplan/index.html', 'floorplan/*.mjs', 'floorplan/.cache/', 'floorplan/recent-work.json'],
+    FLOORPLAN_NAME,
   ),
 });
 
@@ -56,17 +66,21 @@ export function mapPathMatches(path: string, pattern: string): boolean {
 }
 
 /**
- * File names a tool, a package manager or a runtime reads as its own settings wherever they sit, compared in lower case since a file system may not tell case apart: a manifest that runs scripts on
- * install, a compiler or runtime config, or a dot name. A committed pattern with a star could take such a name, so a file named so is never the map and a reviewer reads it. A name ending in `rc.json`
- * is refused only with its leading dot (`.eslintrc.json`), which is how tools read one; `src.json`, the description of a module named src, stays the map.
+ * File names a build tool, a package manager, an editor, a host or a runtime finds by name and reads as its own settings wherever they sit, compared in lower case since a file system may not tell
+ * case apart: a manifest that runs scripts on install, a workspace or project file a monorepo tool runs targets from, a compiler, runtime or host config, and every dot name. A committed pattern with
+ * a star could take such a name, so a file named so is never the map and a reviewer reads it, and a package that git would hide it from refuses. Each line is a family, not one name: a `.config.json`
+ * or `.settings.json` suffix, an `rc.json` suffix with or without its dot, and a family's prefix with any rest (`package*.json`, `tsconfig*.json`, `deno.json*`).
  */
-const SETTINGS_NAME = /^(\..*|package\.json|package-lock\.json|composer\.json|deno\.json|tsconfig.*\.json|jsconfig.*\.json|appsettings.*\.json|launchsettings\.json|global\.json)$/;
+const SETTINGS_NAME =
+  /^(\..*|.*rc\.json|.*\.config\.json|.*\.settings\.json|.*\.code-workspace|(package|tsconfig|jsconfig|appsettings).*\.json|deno\.json.*|(project|workspace|angular|nx|turbo|lerna|biome|renovate|vercel|firebase|app|manifest|composer|global|nuget|launchsettings)\.jsonc?)$/;
 
-/** The matcher of the map: true exactly for a path that matches one of the layout's committed patterns and whose file name is not a settings name. */
+/** The matcher of the map: true exactly for a path that matches one of the layout's committed patterns, whose file name the tool writes and is not a settings name. */
 export const mapPathOf =
   (layout: MapLayout): ((path: string) => boolean) =>
-  (path: string): boolean =>
-    !SETTINGS_NAME.test(path.slice(path.lastIndexOf('/') + 1).toLowerCase()) && layout.committed.some((pattern) => mapPathMatches(path, pattern));
+  (path: string): boolean => {
+    const name = path.slice(path.lastIndexOf('/') + 1);
+    return (layout.names === undefined || layout.names.test(name)) && !SETTINGS_NAME.test(name.toLowerCase()) && layout.committed.some((pattern) => mapPathMatches(path, pattern));
+  };
 
 /**
  * A side of a change git reports by mode may leave a committed map path the map only as a regular file that is not executable (100644), or as no file (000000, the side of an add or a delete).

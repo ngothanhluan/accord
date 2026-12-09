@@ -135,9 +135,57 @@ describe('the matcher of map paths', () => {
       '.json',
     ])
       expect(isMap('floorplan/descriptions/' + name), name).toBe(false);
-    for (const name of ['core.json', 'src.json', 'packages.json', 'my-package.json', 'cli.json', 'globals.json']) expect(isMap('floorplan/descriptions/' + name), name).toBe(true);
+    for (const name of ['core.json', 'my-package.json', 'cli.json', 'globals.json']) expect(isMap('floorplan/descriptions/' + name), name).toBe(true);
     expect(isMap('floorplan/architecture.json')).toBe(true);
     expect(isMap('floorplan/custom-flows.json')).toBe(true);
+  });
+
+  it('risk:security a description named like a file a build tool, an editor or a host discovers by name is not the map, whatever its case (SM-06, SM-07)', () => {
+    const isMap = mapPathOf(MAP_LAYOUTS.floorplan);
+    for (const name of [
+      'project.json',
+      'Project.json',
+      'workspace.json',
+      'angular.json',
+      'nx.json',
+      'turbo.json',
+      'lerna.json',
+      'biome.json',
+      'renovate.json',
+      'vercel.json',
+      'firebase.json',
+      'app.json',
+      'manifest.json',
+      'jest.config.json',
+      'vite.config.json',
+      'app.settings.json',
+      'nuget.json',
+      'package.web.json',
+      'packages.json',
+      'tsconfigx.json',
+      'deno.jsonc',
+      'biome.jsonc',
+      'my.code-workspace',
+      'tsconfig.app.json',
+      'jsconfig.base.json',
+      'src.json',
+      'babelrc.json',
+      'deno.json',
+      'composer.json',
+      'global.json',
+      'launchSettings.json',
+      'appsettings.Production.json',
+    ])
+      expect(isMap('floorplan/descriptions/' + name), name).toBe(false);
+    for (const name of ['projects.json', 'my-project.json', 'web.app-shell.json', 'config.json', 'settings.json', 'nx-cloud-docs.json']) expect(isMap('floorplan/descriptions/' + name), name).toBe(true);
+  });
+
+  it('risk:security a description is the map only under a name floorplan writes: a part id of letters, digits, _, - and ., with an optional --N part suffix (SM-06, SM-07)', () => {
+    const isMap = mapPathOf(MAP_LAYOUTS.floorplan);
+    for (const name of ['web.json', 'web.pages.json', 'api.routes--2.json', 'shop_api.json', 'v2.json', '\u0111\u01a1n-h\u00e0ng.json'])
+      expect(isMap('floorplan/descriptions/' + name), name).toBe(true);
+    for (const name of ['a b.json', 'x@y.json', 'a+b.json', '(x).json', 'a~1.json', "it's.json", 'a$b.json', 'a,b.json'])
+      expect(isMap('floorplan/descriptions/' + name), name).toBe(false);
   });
 
   it('risk:security the pathspecs write an exact path with its last character as a class, keep a star, and write every other special character as its class (SM-06)', () => {

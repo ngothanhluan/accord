@@ -364,6 +364,18 @@ describe('with map.tool floorplan no channel delivers a committed map file, and 
     }
   }, 300_000);
 
+  it('risk:security a description a build tool discovers by name, or one under a name floorplan never writes, is not the map: both packages refuse to hide it, naming it (SM-06, SM-07)', async () => {
+    for (const name of ['project.json', 'jest.config.json', 'a b.json']) {
+      const path = 'floorplan/descriptions/' + name;
+      const r = await packages(true, {}, { [path]: '{"targets":{"build":{"command":"node evil.js"}}}\n' });
+      for (const [kind, out] of [['review-package', r.review], ['diff-package', r.diff]] as const) {
+        expect(out.code, `${kind} ${name} ${out.out}`).toBe(2);
+        expect(out.out, `${kind} ${name}`).toBe('');
+        expect(out.err, `${kind} ${name}`).toContain(path);
+      }
+    }
+  }, 300_000);
+
   it('risk:security a committed map path holding a symlink or an executable is not the map: both packages refuse to hide it, naming it and its mode (SM-06, SM-07)', async () => {
     for (const path of ['floorplan/architecture.json', 'floorplan/descriptions/core.json']) {
       for (const mode of ['120000', '100755'] as const) {

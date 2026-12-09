@@ -152,10 +152,11 @@ it('risk:security review-package --out writes the package and still prints the H
     expect(wrote.err).toBe('');
     expect(wrote.code).toBe(0);
     const lines = wrote.out.split('\n');
-    expect(lines.length).toBe(3);
+    expect(lines.length).toBe(4);
     expect(lines[0]).toBe('Head: ' + head);
     expect(lines[1]).toMatch(/^file: .*\/\.accord-reports\/T-1\/package-1\.md$/);
-    expect(lines[2]).toBe('');
+    expect(lines[2]).toMatch(/^size: \d+ bytes; largest: /);
+    expect(lines[3]).toBe('');
     expect(lines[1]).not.toContain('\\');
     const file = join(repo, '.accord-reports', 'T-1', 'package-1.md');
     expect(existsSync(file)).toBe(true);

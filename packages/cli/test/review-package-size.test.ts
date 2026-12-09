@@ -1,5 +1,7 @@
 // #522: the review package leaves accord's own ticket records out of `## Diff`, and a package written with `--out` reports its size.
 import { expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { cleanup, commitMsg, run, writeFiles } from './helpers/repo.js';
 import { packageFixture } from './helpers/review-package-fixtures.js';
 
@@ -38,6 +40,65 @@ it('risk:regression the review package leaves ticket records and the test baseli
     expect(stat).toContain(RECORDS_LINE(3));
     // only the fixture's two code triggers: no record file is named, and none is listed as a path the diff does not show
     expect(section(pkg.out, '## Security triggers')).toBe('## Security triggers\n\n.github/workflows/ci.yml: ci-workflow (CI workflow files)\nsrc/run.ts:4: spawn (process spawn)');
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+const SIZE = /^size: (\d+) bytes; largest: (.+)$/;
+const SPLIT = (total: number): string =>
+  `split: the package is ${total} bytes, over the 262144 bytes one reviewer reads well; review it by area, one reviewer per area and lens plus one integration reviewer, as the review stage does over about 1500 changed lines`;
+
+/** The `<heading> <bytes>` entries of a size line's `largest:` list. */
+const largest = (list: string): { heading: string; bytes: number }[] =>
+  list.split(', ').map((e) => {
+    const m = /^(.*) (\d+)$/.exec(e);
+    return { heading: m?.[1] ?? e, bytes: Number(m?.[2]) };
+  });
+
+it('risk:regression review-package --out prints the package size and its three largest sections after the file line (#522)', async () => {
+  const repo = packageFixture('lane-m');
+  try {
+    const out = await run(['review-package', 'T-1', '--out', 'package-1.md'], repo);
+    expect(out.err).toBe('');
+    expect(out.code).toBe(0);
+    const lines = out.out.split('\n');
+    expect(lines).toHaveLength(4);
+    expect(lines[0]).toMatch(/^Head: /);
+    expect(lines[1]).toMatch(/^file: /);
+    expect(lines[3]).toBe('');
+    const written = readFileSync(join(repo, '.accord-reports', 'T-1', 'package-1.md'), 'utf8');
+    const m = SIZE.exec(lines[2]);
+    expect(m).not.toBeNull();
+    expect(Number(m?.[1])).toBe(Buffer.byteLength(written, 'utf8'));
+    const entries = largest(m?.[2] ?? '');
+    expect(entries).toHaveLength(3);
+    const headings = written.split('\n').filter((l) => l.startsWith('# ') || l.startsWith('## '));
+    for (const e of entries) expect(headings, e.heading).toContain(e.heading);
+    for (let i = 1; i < entries.length; i++) expect(entries[i].bytes).toBeLessThanOrEqual(entries[i - 1].bytes);
+    expect(out.out).not.toContain('split:');
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it('risk:resource a package over the 262144-byte budget prints a split line that names the per-area review (#522)', async () => {
+  const repo = packageFixture('lane-m');
+  try {
+    writeFiles(repo, { 'src/big.ts': 'export const x = 1;\n'.repeat(15000) });
+    commitMsg(repo, 'a big file');
+    const out = await run(['review-package', 'T-1', '--out', 'package-1.md'], repo);
+    expect(out.err).toBe('');
+    expect(out.code).toBe(0);
+    const lines = out.out.split('\n');
+    expect(lines).toHaveLength(5);
+    const total = Buffer.byteLength(readFileSync(join(repo, '.accord-reports', 'T-1', 'package-1.md'), 'utf8'), 'utf8');
+    expect(total).toBeGreaterThan(262_144);
+    const m = SIZE.exec(lines[2]);
+    expect(m).not.toBeNull();
+    expect(largest(m?.[2] ?? '')[0].heading).toBe('## Diff');
+    expect(lines[3]).toBe(SPLIT(total));
+    expect(lines[4]).toBe('');
   } finally {
     cleanup(repo);
   }

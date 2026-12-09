@@ -2,6 +2,26 @@
 
 Each section lists what changes for tickets in flight and for repositories pinned to an older accord. A release pull request copies the `## Unreleased` section into its `release:` commit body and renames the section to the release version. From 0.30.0 each entry has three parts, New, Changes to watch and Fixes, and `accord upgrade` shows the Changes to watch first; earlier entries are prose.
 
+## Unreleased
+
+### New
+
+- `map.tool` accepts `floorplan` beside `none`. floorplan draws the map in its own folder `floorplan/`; the map is its committed files `floorplan/architecture.json`, `floorplan/descriptions/*.json` and `floorplan/custom-flows.json`, each added once with `git add -f` because floorplan writes a `*` ignore file into its folder, and `floorplan/recent-work.json` stays local. accord never installs or runs floorplan, calls no model and needs no key, and no agent receives the map.
+- With `map.tool: floorplan`, the person's session shows the flows a ticket will change before the owner's yes at approach, shows each changed flow before and after at verify, and refreshes the map at finish, beside the product proposals and in the ticket's own pull request, with floorplan's own update steps. A first build costs about 1.3 million tokens on a repository of 979 code files and is started only on the person's yes; a map that could not be refreshed is a warning and never stops the ticket. The steps are in the new skill file `accord/map.md`.
+- `lint.map-generated` (an error, overridable) refuses a tracked file floorplan rebuilds: `floorplan/graph.json`, `floorplan/index.html`, `floorplan/*.mjs`, `floorplan/.cache/` and `floorplan/recent-work.json`, which may hold local paths and the origin URL. The fix is `git rm --cached <path>`.
+- The `map-stale` audit gap now speaks for floorplan, names the folder of the configured map, and counts as a map commit only a commit that changes a committed map file.
+- The map setting and its skill steps are documented for Claude Code only.
+
+### Changes to watch
+
+- With `map.tool: floorplan`, only `floorplan/architecture.json`, `floorplan/descriptions/*.json` and `floorplan/custom-flows.json` are left out of every reviewer package, and a commit after verify keeps the review only when it changes nothing but them. Every other file under `floorplan/` is printed in review and diff packages and stales a review, and `accord/map/` stops being the map in that repository: its changes are reviewed and stale a review.
+- Under floorplan, a reviewer package refuses with exit 2 a branch holding a path that git would select with the committed map files but that is not one of them, such as a file under a folder named `floorplan/architecture.jso[n]/`; rename the path so a reviewer reads it.
+- With `none` or no key nothing changes: `accord/map/` is left out as before, and a repository's own `floorplan/` folder stays reviewed like any other path.
+
+### Fixes
+
+None.
+
 ## 0.32.1 — 2026-12-09
 
 ### New

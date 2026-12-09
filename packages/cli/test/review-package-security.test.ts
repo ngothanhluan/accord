@@ -82,6 +82,7 @@ const shas = (text: string): string => text.replace(/\b[0-9a-f]{7,40}\b/g, '<sha
 // Phase 10 D-14 (10-ac-26): `## Rulings that name a file` follows `## Slop` and is left out as well; package-sections.test.ts proves it.
 // Phase 10 10-ac-7r (release 0.24.0): `## Tests changed since the red-first task` follows `## Interface signs` for a lane M ticket claimed at or after 0.24.0 and is left out as well; its own test file proves it.
 // Phase 10.1.1 D-18 (release 0.29.0): `## Team lenses` holding the built-in smell lens joins a lane M ticket claimed at or after 0.29.0 and is left out as well; smell-lens-text.test.ts and smell-lens-round.test.ts prove it.
+// #522: `## Diff` leaves out the ticket records (accord/tickets/ and the test baseline) and `## Stat` counts them in one line, so the lane M and excluded files hold no plan.md hunk and gain that line.
 const withoutSecurity = (text: string): string =>
   text
     .replace(/## Team lenses\n\n### Lens smell \(built in\)[\s\S]*?\n\n(?=## |# accord rules)/, '')
@@ -119,9 +120,11 @@ it.each(PACKAGE_FIXTURES)(
       const printed = (await run(['review-package', id], repo)).out;
       const base = roundOneBase(repo, loadSnapshot(loadFromFs(repo)), id);
       expect(base).toBeDefined();
-      const pkg = packageDiff(repo, { base: base as string, head: 'HEAD', def: defaultRefOf(repo), allowPlainLog: false, parts: true, mapLayout: MAP_LAYOUTS.none });
+      const pkg = packageDiff(repo, { base: base as string, head: 'HEAD', def: defaultRefOf(repo), allowPlainLog: false, parts: true, withoutRecords: true, mapLayout: MAP_LAYOUTS.none });
       expect(pkg.excluded).toBe(kind === 'excluded');
-      expect(printed).toContain('## Diff\n\n' + pkg.diff);
+      expect(pkg.shownDiff).toBeDefined();
+      expect(pkg.shownDiff).not.toContain('accord/tickets/');
+      expect(printed).toContain('## Diff\n\n' + pkg.shownDiff);
       expect(printed).toContain('## Stat\n\n' + pkg.stat);
       expect(printed).toContain('## Commits\n\n' + pkg.commits);
       for (const path of pkg.changed) expect(pkg.diff).toContain(path);

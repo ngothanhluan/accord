@@ -2,7 +2,7 @@
 // each recorded round names, so the package a reviewer read and the one the gate checks are built by the same git commands. git only, literal argument
 // arrays, no shell, and nothing here writes.
 import { execFileSync } from 'node:child_process';
-import { diffFiles, mapExcludes, mapPathOf, mapPathspecs, plainMapMode, stageOff, workOf } from '@accord-dev/accord-core';
+import { diffFiles, mapExcludes, mapPathOf, mapPathspecs, plainMapMode, stageOff, TESTS_BASELINE, workOf } from '@accord-dev/accord-core';
 import type { MapLayout, RepoSnapshot } from '@accord-dev/accord-core';
 import { defaultRefOf, UsageError } from './fs.js';
 import { shown } from './script-trust.js';
@@ -23,6 +23,15 @@ export function roundOneBase(root: string, snapshot: RepoSnapshot, id: string, k
   return stageOff(snapshot, id, 'plan') ? defaultRef() : undefined;
 }
 
+/**
+ * accord's own ticket records and the test baseline: a reviewer reads them from their files (the ticket, its ledger), never as diff hunks, so the printed `## Diff` of a review package
+ * leaves them out (#522). Git pathspecs, for the second read `shownDiff` makes.
+ */
+export const RECORD_PATHSPECS: readonly string[] = [':(exclude,glob)accord/tickets/**', ':(exclude,glob)' + TESTS_BASELINE];
+
+/** True for a path the review package leaves out of its printed `## Diff`: under `accord/tickets/`, or the test baseline (#522). */
+export const isRecordPath = (path: string): boolean => path.startsWith('accord/tickets/') || path === TESTS_BASELINE;
+
 export interface PackageDiffOptions {
   base: string;
   /** a commit-ish: `HEAD` for the package of the branch, a recorded round's head for that round's package. */
@@ -37,11 +46,18 @@ export interface PackageDiffOptions {
   textLimit?: number;
   /** the configured system map, whose committed files no package of a reviewer carries: the caller's snapshot's layout, or the none layout for another repository's clone. */
   mapLayout: MapLayout;
+  /** also read `shownDiff`, the diff text without the ticket records and the test baseline (#522); only the main review package asks, so no other caller runs the second read. */
+  withoutRecords?: boolean;
 }
 
 export interface PackageDiffResult {
   /** the diff text with ten lines of context, trailing whitespace removed; empty when there is none. */
   diff: string;
+  /**
+   * with `withoutRecords`: the diff text with the ticket records and the test baseline left out, read with the same range, mode and steps as `diff`. `diff`, `stat` and `changed` keep the
+   * records, so every scan reads what `accord gate done` reads (#522).
+   */
+  shownDiff?: string;
   /** the changed paths, read NUL-separated. */
   changed: string[];
   /** a merge from the default branch is left out of the package (ST-LN-26). */
@@ -244,10 +260,13 @@ export function packageDiff(root: string, o: PackageDiffOptions): PackageDiffRes
   }
   const patch = (paths: string[]): string =>
     excluded ? oldestFirst(['--no-color', '--no-ext-diff', ...PREFIXES, '-p', '-U10'], paths) : git([...NO_QUOTE, 'diff', '--no-color', '--no-ext-diff', ...PREFIXES, '-U10', range, '--', ...paths]);
-  result.diff = withReread(patch(NO_MAP).trimEnd(), again(patch));
-  const withText = withBinaryText(result.diff);
-  result.diff = withText.diff;
-  if (withText.unread.length > 0) result.unread = withText.unread.sort();
+  // The diff text with `extra` exclude pathspecs added to every read: the patch, the map paths read again by their literal names, and the text of the files git reports as binary.
+  const diffOf = (extra: readonly string[]): { diff: string; unread: string[] } =>
+    withBinaryText(withReread(patch([...NO_MAP, ...extra]).trimEnd(), again((batch) => patch([...batch, ...extra]))));
+  const whole = diffOf([]);
+  result.diff = whole.diff;
+  if (whole.unread.length > 0) result.unread = whole.unread.sort();
+  if (o.withoutRecords === true) result.shownDiff = diffOf(RECORD_PATHSPECS).diff;
   const names = (paths: string[]): string[] =>
     excluded
       ? log(['--no-renames', '--name-only', '-z', '--format='], paths).split(/[\0\n]/).filter((p) => p !== '')

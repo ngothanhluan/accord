@@ -11,7 +11,7 @@ import { withClaimPins } from '../load/claim-facts.js';
 import { currentBranch, defaultRefOf, gitTracked, UsageError } from '../load/fs.js';
 import { lensRoundPackages } from '../load/lens-facts.js';
 import { readLensFiles } from '../load/lens-files.js';
-import { mapFilesLine, packageDiff, REF, roundOneBase, why } from '../load/package-diff.js';
+import { isRecordPath, mapFilesLine, packageDiff, REF, roundOneBase, why } from '../load/package-diff.js';
 import { cliRuleset, productChange, readProductText, resolveCommit } from '../load/product.js';
 import { resolveRepo, toPosix } from '../load/repos.js';
 import { redTestsChanged } from '../load/red-tests.js';
@@ -30,6 +30,12 @@ import { readRecorded } from './worktree.js';
 
 const cannot = (why: string) => `(cannot tell: ${why})`;
 const NONE = '(none: no pattern matched)';
+
+/** The line under `## Stat` that counts the record files `## Diff` leaves out (#522). */
+const recordsLine = (n: number): string =>
+  `Ticket records left out of ## Diff: ${n === 1 ? '1 file' : `${n} files`} under accord/tickets/ or accord/tests-baseline.txt; read the ticket and its ledger from their files`;
+/** The `## Diff` body of a range that changes ticket records only (#522). */
+const RECORDS_ONLY = '(no changes outside the ticket records)';
 
 interface SecuritySections {
   triggers: string;
@@ -522,17 +528,20 @@ export function reviewPackage(ctx: CommandContext, id: string, options: { base?:
   let mapFiles: string[];
   try {
     // ST-LN-36: the package diff of a head is one function (the security record rule reads each round's head through it); ST-LN-26's exclusion of a merge from the default branch lives there.
-    const pkg = packageDiff(ctx.root, { base, head: 'HEAD', def, allowPlainLog: old, parts: true, mapLayout: mapLayoutOf(ctx.snapshot) });
+    // #522: the printed ## Diff leaves ticket records out through a second read; the security package prints no ## Diff, so it asks for none.
+    const pkg = packageDiff(ctx.root, { base, head: 'HEAD', def, allowPlainLog: old, parts: true, mapLayout: mapLayoutOf(ctx.snapshot), withoutRecords: options.security !== true });
     const changed = pkg.changed;
+    const records = changed.filter(isRecordPath).length;
+    const shownDiff = pkg.shownDiff === undefined ? pkg.diff : pkg.shownDiff !== '' ? pkg.shownDiff : pkg.diff !== '' ? RECORDS_ONLY : '';
     label = pkg.excluded ? `${base}..HEAD, without ${pkg.short}` : range;
     parts = [
       `# Review package: ${id} (${label})`,
       '## Commits',
       pkg.commits || '(none)',
       '## Stat',
-      withMapLine(pkg.stat || '(no changes)', pkg.mapFiles),
+      withMapLine(pkg.stat || '(no changes)', pkg.mapFiles) + (records > 0 ? '\n\n' + recordsLine(records) : ''),
       '## Diff',
-      pkg.diff || '(no changes)',
+      shownDiff || '(no changes)',
     ];
     mapFiles = pkg.mapFiles;
     // ST-LN-36 D-05: the security triggers read the package's own diff text and changed list, so they run no git command of their own.

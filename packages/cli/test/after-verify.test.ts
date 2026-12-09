@@ -147,6 +147,11 @@ it('risk:regression on a git version that gets --remerge-diff with --reverse wro
     const G = commit(c.root, 'fix two');
     // --reverse without --remerge-diff is right on every git, so the oldest-first subjects come from it.
     const subjects = c.git('log', '--reverse', '--format=%s', B0 + '..HEAD', '^origin/main', '--').trim().split('\n');
+    // #522: ## Diff leaves the ticket records out, so a commit that changes nothing else is not listed there; ## Stat still lists every commit.
+    const diffSubjects = c
+      .git('log', '--reverse', '--format=%s', B0 + '..HEAD', '^origin/main', '--', ':(exclude,glob)accord/tickets/**', ':(exclude,glob)accord/tests-baseline.txt')
+      .trim()
+      .split('\n');
     spawnLog.fail = (args) => args.includes('--remerge-diff') && args.includes('--reverse');
     spawnLog.on = true;
     const read = async () => ({ state: loadFromFs(c.root).afterVerify?.['ST-9'], pkg: await run(['review-package', 'ST-9', '--base', B0], c.root) });
@@ -165,7 +170,7 @@ it('risk:regression on a git version that gets --remerge-diff with --reverse wro
     };
     const listed = (text: string) => [...text.matchAll(/^[0-9a-f]{7,} (.+)$/gm)].map((m) => m[1]);
     expect(listed(section('## Stat'))).toEqual(subjects);
-    expect(listed(section('## Diff'))).toEqual(subjects);
+    expect(listed(section('## Diff'))).toEqual(diffSubjects);
     expect(pkg.out).not.toContain('src/main.ts');
   } finally {
     c.cleanupAll();

@@ -36,7 +36,8 @@ it('risk:regression the review package leaves ticket records and the test baseli
     expect(stat).toContain('accord/tickets/T-1/plan.md');
     expect(stat).toContain('accord/tests-baseline.txt');
     expect(stat).toContain(RECORDS_LINE(3));
-    expect(section(pkg.out, '## Security triggers')).toBe('## Security triggers\n\nsrc/run.ts:3: spawn (process spawn)');
+    // only the fixture's two code triggers: no record file is named, and none is listed as a path the diff does not show
+    expect(section(pkg.out, '## Security triggers')).toBe('## Security triggers\n\n.github/workflows/ci.yml: ci-workflow (CI workflow files)\nsrc/run.ts:4: spawn (process spawn)');
   } finally {
     cleanup(repo);
   }

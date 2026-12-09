@@ -19,6 +19,8 @@ Head: <sha>
  src/run.ts                 |  1 +
  5 files changed, 24 insertions(+)
 
+Ticket records left out of ## Diff: 1 file under accord/tickets/ or accord/tests-baseline.txt; read the ticket and its ledger from their files
+
 ## Undeclared files
 
 .github/workflows/ci.yml
@@ -35,32 +37,6 @@ index <sha>..<sha>
 +++ b/.github/workflows/ci.yml
 @@ -0,0 +1 @@
 +name: ci
-diff --git a/accord/tickets/T-1/plan.md b/accord/tickets/T-1/plan.md
-new file mode 100644
-index <sha>..<sha>
---- /dev/null
-+++ b/accord/tickets/T-1/plan.md
-@@ -0,0 +1,20 @@
-+---
-+baseline: <sha>
-+plan_hash: "fnv1a64:<sha>"
-+---
-+
-+# Plan
-+
-+## Task 1: Writer csv mode
-+covers: @ac-1, D-01
-+files: src/export.ts
-+verify: export#writes-csv (@ac-1)
-+after: none
-+Add a csv branch to the writer.
-+
-+## Task 2: Escaping
-+covers: @ac-2
-+files: src/export.ts
-+verify: export#escapes-commas (@ac-2)
-+after: 1
-+Quote cells that contain a comma.
 diff --git a/docs/notes.md b/docs/notes.md
 index <sha>..<sha> 100644
 --- a/docs/notes.md

@@ -5,13 +5,13 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
-import { BUSINESS_RULES_FILE, changedTestLine, claimPinBefore, CONVENTIONS_FILE, deliveredLines, deliveredRules, epicBlock, GLOSSARY_FILE, interfaceSigns, isSha, lensesFor, matchedHunks, outsideScope, parseLens, PRODUCT_RULES_FROM, productBlocks, redFirstTasks, securityExemptRounds, securitySpec, securityTriggers, slopLine, SMELL_LENS, SMELL_LENS_FROM, stageOff, triggerText, UI_LENS, undeclaredFiles, workOf } from '@accord-dev/accord-core';
+import { BUSINESS_RULES_FILE, changedTestLine, claimPinBefore, CONVENTIONS_FILE, deliveredLines, deliveredRules, epicBlock, GLOSSARY_FILE, interfaceSigns, isSha, lensesFor, MAP_LAYOUTS, mapLayoutOf, mapPathOf, matchedHunks, outsideScope, parseLens, PRODUCT_RULES_FROM, productBlocks, redFirstTasks, securityExemptRounds, securitySpec, securityTriggers, slopLine, SMELL_LENS, SMELL_LENS_FROM, stageOff, triggerText, UI_LENS, undeclaredFiles, workOf } from '@accord-dev/accord-core';
 import type { LensFile, RepoSnapshot } from '@accord-dev/accord-core';
 import { withClaimPins } from '../load/claim-facts.js';
 import { currentBranch, defaultRefOf, gitTracked, UsageError } from '../load/fs.js';
 import { lensRoundPackages } from '../load/lens-facts.js';
 import { readLensFiles } from '../load/lens-files.js';
-import { packageDiff, REF, roundOneBase, why } from '../load/package-diff.js';
+import { mapFilesLine, packageDiff, REF, roundOneBase, why } from '../load/package-diff.js';
 import { cliRuleset, productChange, readProductText, resolveCommit } from '../load/product.js';
 import { resolveRepo, toPosix } from '../load/repos.js';
 import { redTestsChanged } from '../load/red-tests.js';
@@ -122,14 +122,20 @@ function securityRoundPackage(ctx: CommandContext, id: string, asked: string, ou
   const range = `${abbrev(at.base)}...${abbrev(at.head)}`;
   let pkg;
   try {
-    pkg = packageDiff(ctx.root, { base: at.base, head: at.head, def: defaultRefOf(ctx.root), allowPlainLog: false });
+    pkg = packageDiff(ctx.root, { base: at.base, head: at.head, def: defaultRefOf(ctx.root), allowPlainLog: false, mapLayout: mapLayoutOf(ctx.snapshot) });
   } catch (e) {
     if (e instanceof UsageError) throw e;
     throw new UsageError(`cannot diff round ${k} (${range}): ${why(e)}`);
   }
-  emit(ctx, id, securityText(`# Security package: ${id} (${range})\nHead: ${abbrev(at.head)}`, securitySections(ctx.snapshot, pkg.diff, pkg.changed, true, { root: ctx.root, head: at.head }, pkg.unread)), out, abbrev(at.head));
+  emit(ctx, id, securityText(withMapLine(`# Security package: ${id} (${range})\nHead: ${abbrev(at.head)}`, pkg.mapFiles), securitySections(ctx.snapshot, pkg.diff, pkg.changed, true, { root: ctx.root, head: at.head }, pkg.unread)), out, abbrev(at.head));
   return 0;
 }
+
+/** `text` with the line naming the committed map files the package left out after it, when there are any: names only, never their content. */
+const withMapLine = (text: string, mapFiles: readonly string[]): string => {
+  const line = mapFilesLine(mapFiles);
+  return line === undefined ? text : text + '\n\n' + line;
+};
 
 const gitIn = (dir: string, args: string[]): string =>
   execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
@@ -207,7 +213,8 @@ export function repositorySections(ctx: CommandContext, id: string, options: { b
     }
     let pkg;
     try {
-      pkg = packageDiff(clone, { base, head: tip, def: defaultRefOf(clone), allowPlainLog: false, parts: true });
+      // the map covers the main repository only, and files accord was not told are that repository's map are never left out
+      pkg = packageDiff(clone, { base, head: tip, def: defaultRefOf(clone), allowPlainLog: false, parts: true, mapLayout: MAP_LAYOUTS.none });
     } catch (e) {
       if (e instanceof UsageError) throw e;
       throw new UsageError(`cannot diff ${name} ${abbrev(base)}...${abbrev(tip)}: ${why(e)}`);
@@ -373,7 +380,7 @@ function lensRoundPackage(ctx: CommandContext, id: string, name: string, asked: 
   const range = `${abbrev(at.base)}...${abbrev(at.head)}`;
   let pkg;
   try {
-    pkg = packageDiff(ctx.root, { base: at.base, head: at.head, def: defaultRefOf(ctx.root), allowPlainLog: false, parts: true });
+    pkg = packageDiff(ctx.root, { base: at.base, head: at.head, def: defaultRefOf(ctx.root), allowPlainLog: false, parts: true, mapLayout: mapLayoutOf(ctx.snapshot) });
   } catch (e) {
     if (e instanceof UsageError) throw e;
     throw new UsageError(`cannot diff round ${k} (${range}): ${why(e)}`);
@@ -386,7 +393,7 @@ function lensRoundPackage(ctx: CommandContext, id: string, name: string, asked: 
     '## Commits',
     pkg.commits || '(none)',
     '## Stat',
-    pkg.stat || '(no changes)',
+    withMapLine(pkg.stat || '(no changes)', pkg.mapFiles),
     '## Diff',
     pkg.diff || '(no changes)',
   ];
@@ -512,9 +519,10 @@ export function reviewPackage(ctx: CommandContext, id: string, options: { base?:
   let diffText: string;
   let changedFiles: string[];
   let unread: string[] | undefined;
+  let mapFiles: string[];
   try {
     // ST-LN-36: the package diff of a head is one function (the security record rule reads each round's head through it); ST-LN-26's exclusion of a merge from the default branch lives there.
-    const pkg = packageDiff(ctx.root, { base, head: 'HEAD', def, allowPlainLog: old, parts: true });
+    const pkg = packageDiff(ctx.root, { base, head: 'HEAD', def, allowPlainLog: old, parts: true, mapLayout: mapLayoutOf(ctx.snapshot) });
     const changed = pkg.changed;
     label = pkg.excluded ? `${base}..HEAD, without ${pkg.short}` : range;
     parts = [
@@ -522,10 +530,11 @@ export function reviewPackage(ctx: CommandContext, id: string, options: { base?:
       '## Commits',
       pkg.commits || '(none)',
       '## Stat',
-      pkg.stat || '(no changes)',
+      withMapLine(pkg.stat || '(no changes)', pkg.mapFiles),
       '## Diff',
       pkg.diff || '(no changes)',
     ];
+    mapFiles = pkg.mapFiles;
     // ST-LN-36 D-05: the security triggers read the package's own diff text and changed list, so they run no git command of their own.
     diffText = pkg.diff;
     changedFiles = changed;
@@ -546,7 +555,7 @@ export function reviewPackage(ctx: CommandContext, id: string, options: { base?:
   if (!old) {
     const walk = readWalk(ctx.root, { laneS, def, baseline });
     const commit = ctx.snapshot.git?.commit;
-    const head = 'error' in walk ? '(cannot tell: ' + walk.error + ')' : commit === undefined ? '(cannot tell: no commit)' : nearestCode(walk, commit, id);
+    const head = 'error' in walk ? '(cannot tell: ' + walk.error + ')' : commit === undefined ? '(cannot tell: no commit)' : nearestCode(walk, commit, id, mapPathOf(mapLayoutOf(ctx.snapshot)));
     headLine = head;
     parts[0] += '\nHead: ' + head;
   }
@@ -568,7 +577,7 @@ export function reviewPackage(ctx: CommandContext, id: string, options: { base?:
   if (options.security === true) {
     // The security package: the same range and diff, but only the checklist, the triggers and the hunks they match.
     const at = parts[0].indexOf('\nHead: ');
-    emit(ctx, id, securityText(`# Security package: ${id} (${label})${at < 0 ? '' : parts[0].slice(at)}`, securitySections(s, diffText, changedFiles, true, { root: ctx.root, head: 'HEAD' }, unread, others.repos)), options.out, headLine);
+    emit(ctx, id, securityText(withMapLine(`# Security package: ${id} (${label})${at < 0 ? '' : parts[0].slice(at)}`, mapFiles), securitySections(s, diffText, changedFiles, true, { root: ctx.root, head: 'HEAD' }, unread, others.repos)), options.out, headLine);
     return 0;
   }
   shown.push('## Security triggers', securitySections(s, diffText, changedFiles, false, { root: ctx.root, head: 'HEAD' }, unread, others.repos).triggers);

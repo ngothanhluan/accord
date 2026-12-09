@@ -213,17 +213,22 @@ describe('the design record of the product measurement', () => {
 
 // Phase 14 plan 18 (SM-01, SM-03, SM-05, SM-07): the design record names the map folder and the setting, and that the tool-generated map replaces the overview file.
 describe('the design record of the system map', () => {
-  it('risk:regression names accord/map/, map.tool with its only accepted value, the stale warning, no agent channel and the parity exception (SM-01 SM-03 SM-05 SM-07)', () => {
+  it('risk:regression names both map folders, map.tool with its two accepted values, the forced add, the rebuilt-file lint, the committed files left out, the stale warning, no agent channel and the parity exception (SM-01 SM-03 SM-05 SM-06 SM-07)', () => {
     const text = flat(paragraph('System map (parity exception)'));
     expect(text, 'the System map paragraph').not.toBe('');
     for (const phrase of [
       '`accord/map/`',
+      '`floorplan/`',
       '`map.tool`',
-      'accepts only `none`',
+      'accepts `none` and `floorplan`',
+      '`git add -f`',
+      '`lint.map-generated`',
       'replaces `overview.md`, which is not built',
       'never read as accord text',
       'no agent receives it',
+      'only the committed map files',
       'keeps the review',
+      'reviewed like any other path',
       '`map-stale`',
       'never a lint or gate finding',
       'docs/benchmark/phase-14-map-tools.md',
@@ -231,5 +236,6 @@ describe('the design record of the system map', () => {
     ]) {
       expect(text, phrase).toContain(phrase);
     }
+    expect(text).not.toContain('accepts only `none`');
   });
 });

@@ -17,8 +17,10 @@ import {
   emptyProduct,
   GLOSSARY_FILE,
   glossaryCode,
-  MAP_FOLDER,
   mapEnabled,
+  mapExcludes,
+  mapLayout,
+  mapPathspecs,
   mapStale,
   missingCode,
   missingTerms,
@@ -294,21 +296,23 @@ function gitLine(root: string, args: readonly string[]): { line: string } | { er
 
 /**
  * The stale-map warning of the main repository, read only when `tool` names a map tool: with none set no git process starts and nothing is said. Two git calls whatever the number of tickets and the size of
- * the tree: the last commit that changed the map folder, then the count of commits since it that changed a path outside accord/. It is a warning a person reads and blocks nothing.
+ * the tree: the last commit that changed a committed file of the configured tool's map, then the count of commits since it that changed a path outside accord/ and outside those files, so a commit to any
+ * other path in the tool's folder counts as code. It is a warning a person reads and blocks nothing.
  */
 export function staleMap(root: string, tool: string | undefined): { facts: AuditFact[]; gaps: AuditGap[] } {
   const gaps: AuditGap[] = [];
   if (!mapEnabled(tool)) return { facts: [], gaps };
   const notChecked = (why: string): { facts: AuditFact[]; gaps: AuditGap[] } => ({ facts: [{ name: 'map-stale', value: `not checked (${shown(why)})` }], gaps });
-  const last = gitLine(root, ['-c', 'log.showSignature=false', 'log', '--no-show-signature', '-1', '--format=%H', '--', MAP_FOLDER]);
+  const layout = mapLayout(tool);
+  const last = gitLine(root, ['-c', 'log.showSignature=false', 'log', '--no-show-signature', '-1', '--format=%H', '--', ...mapPathspecs(layout)]);
   if ('error' in last) return notChecked(last.error);
   let later = 0;
   if (last.line !== '') {
-    const count = gitLine(root, ['rev-list', '--count', `${last.line}..HEAD`, '--', '.', ':(exclude)accord']);
+    const count = gitLine(root, ['rev-list', '--count', `${last.line}..HEAD`, '--', '.', ':(exclude)accord', ...mapExcludes(layout)]);
     if ('error' in count) return notChecked(count.error);
     later = Number(count.line);
   }
-  const draft = mapStale({ enabled: true, ...(last.line === '' ? {} : { lastMapCommit: last.line.slice(0, 7) }), laterCommits: Number.isFinite(later) ? later : 0 });
+  const draft = mapStale({ enabled: true, folder: layout.folder, ...(last.line === '' ? {} : { lastMapCommit: last.line.slice(0, 7) }), laterCommits: Number.isFinite(later) ? later : 0 });
   if (draft !== undefined) gaps.push({ id: 'map-stale', text: shown(draft.text), fix: draft.fix });
   return { facts: [], gaps };
 }

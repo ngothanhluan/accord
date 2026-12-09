@@ -3,7 +3,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { appendedBlocks, BUSINESS_RULES_FILE, branchGlob, branchIdCandidates, branchIdOf, branchTemplateOf, branchTypesOf, CALL_SIGN, CONVENTIONS_FILE, DEFAULT_BRANCH_TEMPLATE, expandBranchTypes, GLOSSARY_FILE, isIntactRender, isResearchPath, isResearchRecord, isSha, isSideBranchTip, loadConfig, loadSnapshot, normaliseText, ownRecordsOnly, peopleOf, pinOf, RETIRED_FILES, SAFE_ID, scopeLines, shaEqual, sliceBranchName, splitRepoPath, TESTS_BASELINE, underMapFolder, workOf } from '@accord-dev/accord-core';
+import { appendedBlocks, BUSINESS_RULES_FILE, branchGlob, branchIdCandidates, branchIdOf, branchTemplateOf, branchTypesOf, CALL_SIGN, CONVENTIONS_FILE, DEFAULT_BRANCH_TEMPLATE, expandBranchTypes, GLOSSARY_FILE, isIntactRender, isResearchPath, isResearchRecord, isSha, isSideBranchTip, loadConfig, loadSnapshot, MAP_LAYOUTS, mapLayout, mapLayoutOf, mapPathOf, normaliseText, ownRecordsOnly, peopleOf, plainMapMode, pinOf, RETIRED_FILES, SAFE_ID, scopeLines, shaEqual, sliceBranchName, splitRepoPath, TESTS_BASELINE, workOf } from '@accord-dev/accord-core';
 import type { AccordConfig, BranchChange, BranchFact, ContentSince, RepoSnapshot, ResearchFact, SnapshotInput } from '@accord-dev/accord-core';
 import { gitStartFailure, runGitSync } from './git-spawn.js';
 import { resolveRepo } from './repos.js';
@@ -54,6 +54,13 @@ export function gitTracked(root: string): string[] {
   return out.split('\0').filter((p) => p !== '').sort();
 }
 
+/**
+ * The loader's skip of the system map. The walk runs before the config is read, so it keeps accord/map/ unread for every value of the map setting: no file under it is ever read as accord text,
+ * however large. The folder of any other map tool lies outside accord/, which is all the walk reads. Leaving a file unread hides nothing from a reviewer or a gate: those follow the configured tool,
+ * and with none no path is the map, so a change under accord/map/ is reviewed and stales a review like code.
+ */
+const unreadMap = (path: string): boolean => path.startsWith(MAP_LAYOUTS.none.folder);
+
 /** Every regular file under `accord/`, keyed by its posix path relative to the root (D-30). */
 function accordFiles(root: string): Record<string, string> {
   const accordDir = join(root, 'accord');
@@ -66,7 +73,7 @@ function accordFiles(root: string): Record<string, string> {
     const abs = join(d.parentPath, d.name);
     const rel = relative(root, abs).split(sep).join('/');
     // the committed system map is for the person: it is never read as accord text, however large
-    if (underMapFolder(rel)) continue;
+    if (unreadMap(rel)) continue;
     files[rel] = readFileSync(abs, 'utf8');
   }
   return files;
@@ -101,7 +108,7 @@ function accordListing(root: string): { files: Record<string, string>; ticketIds
       continue;
     }
     if (rel.startsWith('accord/tickets/')) continue;
-    if (underMapFolder(rel)) continue;
+    if (unreadMap(rel)) continue;
     files[rel] = readFileSync(abs, 'utf8');
   }
   return { files, ticketIds: ticketIds.sort(), records };
@@ -447,19 +454,23 @@ function gitBaselineFiles(root: string, wanted: Record<string, string[]>, ancest
  * `isSha`-guarded so a value cannot read as an option; a non-ancestor is left out, and any other git failure is an
  * environment error naming the sha.
  */
-function gitRecordsSince(root: string, shas: string[]): Record<string, string[]> {
+function gitRecordsSince(root: string, shas: string[]): { recordsSince: Record<string, string[]>; oddModesSince: Record<string, string[]> } {
   const ancestors = gitAncestors(root, shas);
   const out: Record<string, string[]> = {};
+  const odd: Record<string, string[]> = {};
   for (const sha of shas) {
     if (!ancestors[sha]) continue;
     try {
-      const raw = execFileSync('git', ['diff', '--name-only', '-z', '--no-renames', sha, 'HEAD', '--'], {
+      const raw = execFileSync('git', ['diff', '--raw', '-z', '--no-renames', '--no-abbrev', sha, 'HEAD', '--'], {
         cwd: root,
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'pipe'],
         maxBuffer: 64 * 1024 * 1024,
       });
-      out[sha] = raw.split('\0').filter((p) => p !== '');
+      const entries = rawEntries(raw);
+      out[sha] = entries.map((e) => e.path);
+      const notPlain = entries.filter((e) => e.odd).map((e) => e.path);
+      if (notPlain.length > 0) odd[sha] = notPlain;
       // #466 R18: an exact marked append to the tests baseline is not a change the tick must be made again for.
       if (out[sha].includes(TESTS_BASELINE) && baselineAppendOnly(root, sha, 'HEAD')) out[sha] = out[sha].filter((p) => p !== TESTS_BASELINE);
     } catch (err) {
@@ -467,8 +478,35 @@ function gitRecordsSince(root: string, shas: string[]): Record<string, string[]>
       throw new UsageError(`git diff failed from recorded commit ${sha}` + (stderr === '' ? '' : '\n' + stderr));
     }
   }
-  return out;
+  return { recordsSince: out, oddModesSince: odd };
 }
+
+/** One entry of `git diff --raw` or `git log --raw`: its path, and whether either of its modes is one no committed map file may have (`plainMapMode`). */
+export interface RawEntry {
+  path: string;
+  odd: boolean;
+}
+
+/**
+ * The entries of `--raw -z` output read from `tokens` at `from`: each is a `:<mode> <mode> <sha> <sha> <status>` token, after any newlines git puts before a commit's first entry, then the path
+ * token. Reading stops at a `\x01` commit header; `next` is the index after the last token read.
+ */
+export function rawEntriesAt(tokens: readonly string[], from: number): { entries: RawEntry[]; next: number } {
+  const entries: RawEntry[] = [];
+  let i = from;
+  while (i < tokens.length && !tokens[i].startsWith('\x01')) {
+    const meta = tokens[i].replace(/^\n+/, '');
+    if (meta.startsWith(':') && i + 1 < tokens.length) {
+      const [before = '', after = ''] = meta.slice(1).split(' ');
+      entries.push({ path: tokens[i + 1], odd: !plainMapMode(before) || !plainMapMode(after) });
+      i += 2;
+    } else i += 1;
+  }
+  return { entries, next: i };
+}
+
+/** The entries of a whole `--raw -z` output that holds no commit header. */
+export const rawEntries = (raw: string): RawEntry[] => rawEntriesAt(raw.split('\0'), 0).entries;
 
 /**
  * ST-LN-63: the history `gate plan` reads for the gated ticket alone, never for every ticket at load: whether its plan's
@@ -641,7 +679,7 @@ function gitPlanPins(root: string, sha: string): { pin?: string; basePin?: strin
  * ST-LN-63: the paths changed from each commit the gated ticket's ticks and review were made against to HEAD, read for
  * `gate done` and the gated ticket alone. A recorded sha equal to HEAD is included: its diff is empty and the rule never reads it.
  */
-export function gitRecordsSinceFor(root: string, snapshot: RepoSnapshot, id: string): { recordsSince?: Record<string, string[]> } {
+export function gitRecordsSinceFor(root: string, snapshot: RepoSnapshot, id: string): { recordsSince?: Record<string, string[]>; oddModesSince?: Record<string, string[]> } {
   const recorded = [
     ...new Set(
       [
@@ -651,8 +689,8 @@ export function gitRecordsSinceFor(root: string, snapshot: RepoSnapshot, id: str
     ),
   ];
   if (recorded.length === 0) return {};
-  const recordsSince = gitRecordsSince(root, recorded);
-  return Object.keys(recordsSince).length === 0 ? {} : { recordsSince };
+  const { recordsSince, oddModesSince } = gitRecordsSince(root, recorded);
+  return Object.keys(recordsSince).length === 0 ? {} : { recordsSince, ...(Object.keys(oddModesSince).length === 0 ? {} : { oddModesSince }) };
 }
 
 /**
@@ -666,7 +704,7 @@ export function gitVerifySince(root: string, snapshot: RepoSnapshot, id: string)
   if (v?.unfinished === undefined || written === undefined || !isSha(written)) return {};
   if (snapshot.git !== undefined && shaEqual(written, snapshot.git.commit)) return {};
   try {
-    const recordsSince = gitRecordsSince(root, [written]);
+    const { recordsSince } = gitRecordsSince(root, [written]);
     return Object.keys(recordsSince).length === 0 ? {} : { recordsSince };
   } catch {
     return {};
@@ -701,15 +739,27 @@ function branchPaths(root: string, def: string, tip: string): string[] {
  * ST-LN-96 D-04, D-16 Option A: the ticket's files whose contents differ between the commit `sha` and `tip`, sorted by code point. The ticket's files are `own`
  * (the paths its branch changes at `tip`) together with the paths it changed at `sha` (from that commit's merge base), less the ticket's own records. Only
  * those paths are compared, so a change main brought to an unrelated file is never counted. An empty path set is no change: no pathspec would mean every path.
- * One code for gate done (`gitContentSince`) and the stage trace (`rewrittenAfter`), so the two cannot disagree.
+ * One code for gate done (`gitContentSince`) and the stage trace (`rewrittenAfter`), so the two cannot disagree. `odd` holds the changed map paths a side gives a mode that is not a regular
+ * non-executable file, which the stage trace hands on as the commit's `oddModes` so its reading of the map is the gate's.
  */
-function changedSince(root: string, id: string, def: string, tip: string, sha: string, own: string[]): string[] {
-  const paths = [...new Set([...own, ...branchPaths(root, def, sha)])].filter((p) => !ownRecordsOnly(id, [p]));
+function changedSince(root: string, id: string, def: string, tip: string, sha: string, own: string[], isMapPath: (path: string) => boolean): { changed: string[]; odd: string[] } {
+  // the map paths are compared too, by mode: one that stayed a regular non-executable file is the map and is dropped below, one that became a symlink, an executable or a submodule is not
+  const paths = [...new Set([...own, ...branchPaths(root, def, sha)])].filter((p) => isMapPath(p) || !ownRecordsOnly(id, [p], isMapPath));
   const changed = new Set<string>();
+  const odd = new Set<string>();
   for (let i = 0; i < paths.length; i += CONTENT_BATCH) {
-    for (const p of diffNames(root, [sha, tip, '--', ...paths.slice(i, i + CONTENT_BATCH).map((q) => ':(literal)' + q)])) changed.add(p);
+    const raw = execFileSync('git', ['diff', '--raw', '-z', '--no-renames', '--no-abbrev', sha, tip, '--', ...paths.slice(i, i + CONTENT_BATCH).map((q) => ':(literal)' + q)], {
+      cwd: root,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    for (const e of rawEntries(raw)) {
+      if (e.odd || !isMapPath(e.path)) changed.add(e.path);
+      if (e.odd && isMapPath(e.path)) odd.add(e.path);
+    }
   }
-  return [...changed].sort(byCodePoint);
+  return { changed: [...changed].sort(byCodePoint), odd: [...odd].sort(byCodePoint) };
 }
 
 /**
@@ -737,7 +787,7 @@ export function gitContentSince(root: string, snapshot: RepoSnapshot, id: string
   const out: Record<string, ContentSince> = {};
   const memo: ContentMemo = recorded.length === 0 ? {} : { def: defaultRefOf(root), defRead: true };
   for (const sha of recorded) {
-    const verdict = contentSinceOf(root, id, sha, memo);
+    const verdict = contentSinceOf(root, id, sha, mapPathOf(mapLayoutOf(snapshot)), memo);
     if (verdict !== undefined) out[sha] = verdict;
   }
   return Object.keys(out).length === 0 ? {} : { contentSince: out };
@@ -756,7 +806,7 @@ export interface ContentMemo {
  * when there is no default ref, and on any git failure. `accord worktree sync` asks it after its own rebase, with the pre-rebase sha, before it re-binds a verification.
  * `memo` carries the default ref and the ticket's own paths between calls of one run.
  */
-export function contentSinceOf(root: string, id: string, sha: string, memo: ContentMemo = {}): ContentSince | undefined {
+export function contentSinceOf(root: string, id: string, sha: string, isMapPath: (path: string) => boolean, memo: ContentMemo = {}): ContentSince | undefined {
   try {
     try {
       execFileSync('git', ['merge-base', '--is-ancestor', sha, 'HEAD'], { cwd: root, stdio: 'ignore' });
@@ -778,7 +828,7 @@ export function contentSinceOf(root: string, id: string, sha: string, memo: Cont
     }
     if (memo.def === undefined) return undefined;
     memo.own ??= branchPaths(root, memo.def, 'HEAD');
-    return { changed: changedSince(root, id, memo.def, 'HEAD', sha, memo.own) };
+    return { changed: changedSince(root, id, memo.def, 'HEAD', sha, memo.own, isMapPath).changed };
   } catch {
     // Any git failure leaves no verdict: the sha comparison and its reason stand, which refuses.
     return undefined;
@@ -848,6 +898,27 @@ export function parseAfterLog(raw: string, remerged: boolean): AfterVerify {
   return commits;
 }
 
+/** What `log -z --format=%x01%H%x00%P --raw` printed: as `parseAfterLog` reads the `--name-only` form, with each commit's paths read from its raw entries and those whose mode no committed map file may have kept in `oddModes`. */
+export function parseAfterRaw(raw: string, remerged: boolean): AfterVerify {
+  const tokens = raw.split('\0');
+  const commits: AfterVerify = [];
+  let i = 0;
+  while (i < tokens.length) {
+    if (!tokens[i].startsWith('\x01')) {
+      i += 1;
+      continue;
+    }
+    const sha = tokens[i].slice(1);
+    const parents = (tokens[i + 1] ?? '').split(' ').filter((p) => p !== '');
+    const { entries, next } = rawEntriesAt(tokens, i + 2);
+    i = next;
+    const files = entries.map((e) => e.path);
+    const odd = entries.filter((e) => e.odd).map((e) => e.path);
+    commits.push({ sha, parents, ...(parents.length > 1 && !remerged ? {} : { files, ...(odd.length === 0 ? {} : { oddModes: odd }) }) });
+  }
+  return commits;
+}
+
 /** Whether the object `sha` names a commit in this clone. `cat-file -e` exits 1 or 128 for one that is not there; any other failure counts as present. */
 function commitPresent(root: string, sha: string): boolean {
   try {
@@ -873,11 +944,11 @@ export function isAncestorOf(root: string, sha: string, ref: string): boolean | 
  * ST-LN-96 D-04, D-16 Option A, t1-ac-4: what the after-verify readers give a ticket whose start commit (the commit its ticks or its verification
  * were made against) is in no tip's history, because a rebase or a team script rewrote it. The stage trace answers as gate done does (`gitContentSince`),
  * from the same path set and batched diff (`changedSince`): `[]` when no ticket file changed; one entry `{ sha: <tip commit>, parents: [], files: <changed> }` when
- * some did, which `progressOf` reads as a hand-made commit with no parent, so verify again with no review base; the same entry with no `files` when the start
+ * some did, with `oddModes` naming the changed map paths that are not a regular non-executable file, which `progressOf` reads as a hand-made commit with no parent, so verify again with no review base; the same entry with no `files` when the start
  * is not in this clone or git cannot compare. `undefined` when the rule does not apply and today's reading stands: the start is an ancestor of a tip (a merge of
  * main after verify still asks again), it is an ancestor of the default ref (the work is already there), or git cannot say. A git failure after that reads as verify.
  */
-function rewrittenAfter(root: string, id: string, start: string, tips: string[], def: string | undefined): AfterVerify | undefined {
+function rewrittenAfter(root: string, id: string, start: string, tips: string[], def: string | undefined, isMapPath: (path: string) => boolean): AfterVerify | undefined {
   if (!isSha(start) || tips.length === 0) return undefined;
   const sha = start.toLowerCase();
   let present = true;
@@ -900,8 +971,8 @@ function rewrittenAfter(root: string, id: string, start: string, tips: string[],
   const unknown: AfterVerify = [{ sha: head, parents: [] }];
   if (!present || def === undefined) return unknown;
   try {
-    const changed = changedSince(root, id, def, tips[0] as string, sha, branchPaths(root, def, tips[0] as string));
-    return changed.length === 0 ? [] : [{ sha: head, parents: [], files: changed }];
+    const { changed, odd } = changedSince(root, id, def, tips[0] as string, sha, branchPaths(root, def, tips[0] as string), isMapPath);
+    return changed.length === 0 ? [] : [{ sha: head, parents: [], files: changed, ...(odd.length === 0 ? {} : { oddModes: odd }) }];
   } catch {
     return unknown;
   }
@@ -912,14 +983,14 @@ function rewrittenAfter(root: string, id: string, start: string, tips: string[],
  * graph order, with the paths each changes. ST-LN-63: the body of the former per-ticket loop, one log with `--remerge-diff`
  * and once more without it when that fails; undefined when both fail.
  */
-function ownAfterVerify(root: string, id: string, def: string | undefined, want: { commit: string; tips: string[] }): AfterVerify | undefined {
-  const rewritten = rewrittenAfter(root, id, want.commit, want.tips, def);
+function ownAfterVerify(root: string, id: string, def: string | undefined, want: { commit: string; tips: string[] }, isMapPath: (path: string) => boolean): AfterVerify | undefined {
+  const rewritten = rewrittenAfter(root, id, want.commit, want.tips, def, isMapPath);
   if (rewritten !== undefined) return rewritten;
   const opts = { cwd: root, ...GIT_QUIET, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, GIT_NO_LAZY_FETCH: '1' } };
   // BUG-LN-19: no --reverse, since git 2.36 to 2.47 list a clean merge's files wrong when it meets --remerge-diff (fixed in git
   // 2.48); the list is put oldest first below instead, which is all --reverse does.
   const args = (remerge: boolean) => [
-    '-c', 'core.quotePath=false', '-c', 'log.showSignature=false', 'log', '--no-show-signature', '-z', '--topo-order', '--format=%x01%H%x00%P', '--name-only', '--no-renames',
+    '-c', 'core.quotePath=false', '-c', 'log.showSignature=false', 'log', '--no-show-signature', '-z', '--topo-order', '--format=%x01%H%x00%P', '--raw', '--no-abbrev', '--no-renames',
     ...(remerge ? ['--remerge-diff'] : []), ...want.tips, '^' + want.commit, ...(def === undefined ? [] : ['^' + def]), '--',
   ];
   let raw: string;
@@ -934,14 +1005,14 @@ function ownAfterVerify(root: string, id: string, def: string | undefined, want:
       return undefined;
     }
   }
-  return dropBaselineAppends(root, parseAfterLog(raw, remerged)).reverse(); // #466 R18
+  return dropBaselineAppends(root, parseAfterRaw(raw, remerged)).reverse(); // #466 R18
 }
 
 /**
  * ST-LN-26: per ticket, the commits reachable from its tips and not from its start commit nor the default ref, oldest
  * first in graph order, with the paths each changes. A git failure drops the entry; it is never an environment error.
  */
-function gitAfterVerify(root: string, wanted: Record<string, { commit: string; tips: string[]; id?: string }>): Record<string, AfterVerify> {
+function gitAfterVerify(root: string, wanted: Record<string, { commit: string; tips: string[]; id?: string }>, isMapPath: (path: string) => boolean): Record<string, AfterVerify> {
   const out: Record<string, AfterVerify> = {};
   let entries = Object.entries(wanted);
   if (entries.length === 0) return out;
@@ -962,18 +1033,18 @@ function gitAfterVerify(root: string, wanted: Record<string, { commit: string; t
     // A start commit rev-list drops may be missing from this clone, a rewrite the stage trace reads; one on the default ref stays dropped.
     for (const [key, w] of unlisted) {
       const id = w.id ?? key;
-      const lost = rewrittenAfter(root, id, w.commit, w.tips, def);
+      const lost = rewrittenAfter(root, id, w.commit, w.tips, def, isMapPath);
       if (lost !== undefined) out[key] = lost;
     }
   }
   for (const [key, w] of entries) {
-    const commits = ownAfterVerify(root, w.id ?? key, def, w);
+    const commits = ownAfterVerify(root, w.id ?? key, def, w, isMapPath);
     if (commits !== undefined) out[key] = commits;
   }
   return out;
 }
 
-type WalkCommit = { parents: string[]; files: string[]; subject: string };
+type WalkCommit = { parents: string[]; files: string[]; subject: string; oddModes?: string[] };
 type Walk = Map<string, WalkCommit>;
 
 /** ST-LN-96: the positives `walkOver` found missing from this repository for a walk it had to retry; never set for a walk that went through the first time. */
@@ -1012,7 +1083,7 @@ function gitWalk(root: string, def: string | undefined, positives: string[]): Wa
   try {
     raw = execFileSync(
       'git',
-      ['-c', 'core.quotePath=false', '-c', 'log.showSignature=false', 'log', '--no-show-signature', '--stdin', '--ignore-missing', '-z', '--format=%x01%H%x00%P%x00%s', '--name-only', '--no-renames', '--'],
+      ['-c', 'core.quotePath=false', '-c', 'log.showSignature=false', 'log', '--no-show-signature', '--stdin', '--ignore-missing', '-z', '--format=%x01%H%x00%P%x00%s', '--raw', '--no-abbrev', '--no-renames', '--'],
       {
         cwd: root,
         encoding: 'utf8',
@@ -1027,18 +1098,19 @@ function gitWalk(root: string, def: string | undefined, positives: string[]): Wa
   }
   const walk: Walk = new Map();
   const tokens = raw.split('\0');
-  for (let i = 0; i < tokens.length; i++) {
-    if (!tokens[i].startsWith('\x01')) continue;
+  let i = 0;
+  while (i < tokens.length) {
+    if (!tokens[i].startsWith('\x01')) {
+      i += 1;
+      continue;
+    }
     const sha = tokens[i].slice(1).toLowerCase();
     const parents = (tokens[i + 1] ?? '').split(' ').filter((p) => p !== '').map((p) => p.toLowerCase());
     const subject = tokens[i + 2] ?? '';
-    const files: string[] = [];
-    i += 3;
-    if ((tokens[i] ?? '').startsWith('\n')) {
-      files.push(tokens[i].slice(1));
-      while (i + 1 < tokens.length && tokens[i + 1] !== '' && !tokens[i + 1].startsWith('\x01')) files.push(tokens[++i]);
-    } else i -= 1;
-    walk.set(sha, { parents, files: parents.length > 1 ? [] : files, subject });
+    const { entries, next } = rawEntriesAt(tokens, i + 3);
+    i = next;
+    const odd = entries.filter((e) => e.odd).map((e) => e.path);
+    walk.set(sha, { parents, files: parents.length > 1 ? [] : entries.map((e) => e.path), subject, ...(parents.length > 1 || odd.length === 0 ? {} : { oddModes: odd }) });
   }
   return walk;
 }
@@ -1070,7 +1142,7 @@ function walkAfter(walk: Walk, start: string, tips: string[]): AfterVerify | 'dr
     if (!inside.every((t) => met.has(t))) continue;
     return chain.reverse().map((sha) => {
       const c = walk.get(sha) as WalkCommit;
-      return { sha, parents: [...c.parents], files: [...c.files] };
+      return { sha, parents: [...c.parents], files: [...c.files], ...(c.oddModes === undefined ? {} : { oddModes: [...c.oddModes] }) };
     });
   }
   return 'own';
@@ -1139,9 +1211,9 @@ export function gitReviewFact(root: string, id: string, sha: string | undefined)
 }
 
 /** ST-LN-31: the commits on HEAD after the ticket's review commit `commit` (read once by the caller); undefined when there is none, so the gate fails closed. */
-export function gitAfterReview(root: string, id: string, commit: string | undefined): AfterVerify | undefined {
+export function gitAfterReview(root: string, id: string, commit: string | undefined, isMapPath: (path: string) => boolean): AfterVerify | undefined {
   if (commit === undefined) return undefined;
-  const r = gitAfterVerify(root, { [id]: { commit, tips: ['HEAD'] } });
+  const r = gitAfterVerify(root, { [id]: { commit, tips: ['HEAD'] } }, isMapPath);
   return Object.hasOwn(r, id) ? r[id] : undefined;
 }
 
@@ -1245,7 +1317,7 @@ function walkOver(root: string, positives: readonly string[]): { walk: Walk | un
  * an unresolvable start, a tip git named no sha for, or when the walk failed (D-08, D-10). Entries of one id with the same
  * start and tips are read once. The result is aligned with `entries`; undefined where the ticket has none.
  */
-function resolveAfter(root: string, entries: readonly AfterEntry[], walk: Walk | undefined, def: string | undefined): (AfterVerify | undefined)[] {
+function resolveAfter(root: string, entries: readonly AfterEntry[], walk: Walk | undefined, def: string | undefined, isMapPath: (path: string) => boolean): (AfterVerify | undefined)[] {
   const unique: AfterEntry[] = [];
   const seen = new Map<string, number>();
   const slot = entries.map((e) => {
@@ -1285,10 +1357,10 @@ function resolveAfter(root: string, entries: readonly AfterEntry[], walk: Walk |
       if (MISSING_STARTS.get(walk)?.has(commit) === true) resolved.set(i, [{ sha: (e.shas[0] as string).toLowerCase(), parents: [] }]);
       return;
     }
-    const list = after === 'own' ? ownAfterVerify(root, e.id, def, { commit, tips: e.tips }) : after;
+    const list = after === 'own' ? ownAfterVerify(root, e.id, def, { commit, tips: e.tips }, isMapPath) : after;
     if (list !== undefined) resolved.set(i, list);
   });
-  const fromGit = gitAfterVerify(root, viaGit);
+  const fromGit = gitAfterVerify(root, viaGit, isMapPath);
   return slot.map((i) => resolved.get(i) ?? (Object.hasOwn(fromGit, String(i)) ? fromGit[String(i)] : undefined));
 }
 
@@ -1512,7 +1584,7 @@ function loadParts(root: string, stage = false, light = false, defer = false, fr
   const afterVerify: Record<string, AfterVerify> = {};
   if (!defer) {
     const { walk, def } = walkOver(root, claimPositives(claimRefs, claimBranches, listed, headCommit, entries));
-    const lists = resolveAfter(root, entries, walk, def);
+    const lists = resolveAfter(root, entries, walk, def, mapPathOf(mapLayoutOf(first)));
     entries.forEach((e, i) => {
       if (lists[i] !== undefined) afterVerify[e.id] = lists[i] as AfterVerify;
     });
@@ -1660,6 +1732,9 @@ export function loadClaimView(
   /** Narrow only: a ticket outside the neighbourhood the load reached (its own id included, even when the checkout holds no file of it) has no copy to overlay. */
   const inSet = (id: string): boolean => parts.narrowed === undefined || parts.narrowed.reach.has(id);
   const { input: bare, claimRefs, listed, statusOf } = parts;
+  // the configured map's committed files, from the config text already in memory: a parse, no file read and no git process
+  const mapConfig = bare.files['accord/config.yml'] === undefined ? undefined : loadConfig('accord/config.yml', bare.files['accord/config.yml']).config;
+  const isMapPath = mapPathOf(mapLayout(mapConfig?.map?.tool));
   const branch = parts.branch as NonNullable<typeof parts.branch>;
   const { entries: checkoutEntries, headCommit, own } = parts.deferred as NonNullable<typeof parts.deferred>;
   const env = { ...process.env, GIT_NO_LAZY_FETCH: '1' };
@@ -1709,7 +1784,7 @@ export function loadClaimView(
   const candidates = Object.entries(claimRefs).filter(([id, ref]) => inSet(id) && id !== own && !merged.has(ref) && !terminal(id));
   if (candidates.length === 0 && (picture === undefined || (picture.ids.size === 0 && mergedIds.length === 0))) {
     const { walk, def, refs } = walked(checkoutEntries);
-    const afterVerify = withAfter(checkoutEntries, resolveAfter(root, checkoutEntries, walk, def));
+    const afterVerify = withAfter(checkoutEntries, resolveAfter(root, checkoutEntries, walk, def, isMapPath));
     const checkout: SnapshotInput = { ...bare, ...(Object.keys(afterVerify).length === 0 ? {} : { afterVerify }) };
     return { checkout, view: checkout, branch, claimRefs, ...(refs === undefined ? {} : { refs }), ...narrowed };
   }
@@ -1819,7 +1894,7 @@ export function loadClaimView(
   }
   const all = [...checkoutEntries, ...candidateEntries];
   const { walk, def, refs } = walked(all);
-  const lists = resolveAfter(root, all, walk, def);
+  const lists = resolveAfter(root, all, walk, def, isMapPath);
   const fromCheckout = lists.slice(0, checkoutEntries.length);
   const checkoutAfter = withAfter(checkoutEntries, fromCheckout);
   const checkout: SnapshotInput = { ...bare, ...(Object.keys(checkoutAfter).length === 0 ? {} : { afterVerify: checkoutAfter }) };
@@ -2160,7 +2235,7 @@ export function gitBranchFact(
       const status = meta[4] ?? '';
       const kind: BranchChange['kind'] =
         status === 'A' ? 'added' : status === 'D' ? 'deleted' : status === 'M' ? (meta[0] === meta[1] ? 'modified' : 'mode') : 'type';
-      changes.push({ path: raw[i + 1], kind, lines: 0 });
+      changes.push({ path: raw[i + 1], kind, lines: 0, ...(plainMapMode(meta[0] ?? '') && plainMapMode(meta[1] ?? '') ? {} : { oddMode: true as const }) });
     }
     const counts = git('diff', [
       'diff', '--numstat', '-z', '--no-renames', '--no-ext-diff', '-b', '--ignore-blank-lines', '--ignore-cr-at-eol', base, 'HEAD', '--',

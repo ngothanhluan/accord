@@ -13,7 +13,7 @@ import type { GateRule } from './rules.js';
 import { forbiddenLines, trailerReason } from './trailers.js';
 import { commitRuleNotInForce, commitRuleOf, commitRuleProblem, commitRuleRefusal } from '../commits/rule.js';
 import { claimPinBefore, COMMIT_MESSAGE_FROM, REPOS_FROM } from '../round/pin.js';
-import { underMapFolder } from '../product/map.js';
+import { mapLayoutOf, mapPathOf, plainMapPath } from '../product/map.js';
 
 const ticketFile = (id: string) => 'accord/tickets/' + id + '.md';
 const verificationFile = (id: string) => 'accord/tickets/' + id + '/verification.md';
@@ -259,20 +259,21 @@ const PRODUCT_PATHS: readonly string[] = [
 ];
 
 /**
- * Every path is the ticket's own file, lies in its folder (spec §11), is one of the product files the owner's accepted lines are written to, or lies in the map folder: a map changes no behaviour and is refreshed
- * inside the ticket's own pull request, so a refresh after verify must not stale the review.
+ * Every path is the ticket's own file, lies in its folder (spec §11), is one of the product files the owner's accepted lines are written to, or is one of the configured tool's committed map files, which
+ * `isMapPath` accepts: a map changes no behaviour and is refreshed inside the ticket's own pull request, so a refresh after verify must not stale the review. Any other path in the tool's folder is code.
  */
-export const ownRecordsOnly = (id: string, paths: readonly string[]): boolean =>
-  paths.every((p) => p === ticketFile(id) || PRODUCT_PATHS.includes(p) || underMapFolder(p) || p.startsWith('accord/tickets/' + id + '/'));
+export const ownRecordsOnly = (id: string, paths: readonly string[], isMapPath: (path: string) => boolean): boolean =>
+  paths.every((p) => p === ticketFile(id) || PRODUCT_PATHS.includes(p) || isMapPath(p) || p.startsWith('accord/tickets/' + id + '/'));
 
-/** A commit that changes a path outside the ticket's own records, or a merge whose own changes git could not show. */
-export const handMade = (id: string, c: AfterVerifyCommit): boolean => c.files === undefined || !ownRecordsOnly(id, c.files);
+/** A commit that changes a path outside the ticket's own records, or a merge whose own changes git could not show. A map path the commit gave a symlink, an executable or a submodule is not the map. */
+export const handMade = (id: string, c: AfterVerifyCommit, isMapPath: (path: string) => boolean): boolean => c.files === undefined || !ownRecordsOnly(id, c.files, plainMapPath(isMapPath, c.oddModes));
 
 /** A later commit that changed only this ticket's own records (its file and folder) or accord/product/conventions.md is the same reviewed code. */
 const onlyOwnRecords = (snapshot: RepoSnapshot, id: string, recorded: string): boolean => {
   const since = snapshot.recordsSince;
   if (since === undefined || !Object.hasOwn(since, recorded)) return false;
-  return ownRecordsOnly(id, since[recorded]);
+  const odd = snapshot.oddModesSince !== undefined && Object.hasOwn(snapshot.oddModesSince, recorded) ? snapshot.oddModesSince[recorded] : undefined;
+  return ownRecordsOnly(id, since[recorded], plainMapPath(mapPathOf(mapLayoutOf(snapshot)), odd));
 };
 
 /**

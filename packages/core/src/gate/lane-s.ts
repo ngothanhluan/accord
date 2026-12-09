@@ -3,6 +3,7 @@
 // after the review. Each check is silent unless the ticket exists with `lane: S`.
 import type { RepoSnapshot } from '../model/snapshot.js';
 import { handMade, ownRecordsOnly } from './done.js';
+import { mapLayoutOf, mapPathOf, plainMapPath } from '../product/map.js';
 import { laneSHash } from './hash.js';
 import type { GateRule } from './rules.js';
 import { workOf } from './work.js';
@@ -69,8 +70,9 @@ export const reviewUncommitted: GateRule['check'] = (snapshot, id) => {
 export const reviewCommitCode: GateRule['check'] = (snapshot, id) => {
   const review = reviewOf(snapshot, id);
   const files = factOf(snapshot, id)?.files;
-  if (review === undefined || files === undefined || ownRecordsOnly(id, files)) return [];
-  const out = files.filter((p) => !ownRecordsOnly(id, [p])).slice(0, 5);
+  const isMap = mapPathOf(mapLayoutOf(snapshot));
+  if (review === undefined || files === undefined || ownRecordsOnly(id, files, isMap)) return [];
+  const out = files.filter((p) => !ownRecordsOnly(id, [p], isMap)).slice(0, 5);
   return [
     {
       file: review.file,
@@ -86,12 +88,13 @@ export const commitAfterReview: GateRule['check'] = (snapshot, id) => {
   if (after === undefined) {
     return [{ file: review.file, reason: 'the host could not list the commits after review.md, so a change after review cannot be ruled out' }];
   }
+  const isMap = mapPathOf(mapLayoutOf(snapshot));
   return after
-    .filter((c) => handMade(id, c))
+    .filter((c) => handMade(id, c, isMap))
     .map((c) => ({
       file: review.file,
       reason: `commit ${c.sha} after the review changes ${
-        c.files === undefined ? 'what git could not show' : c.files.filter((p) => !ownRecordsOnly(id, [p])).join(' ')
+        c.files === undefined ? 'what git could not show' : c.files.filter((p) => !ownRecordsOnly(id, [p], plainMapPath(isMap, c.oddModes))).join(' ')
       }; a change after review needs another round and a new review.md`,
     }));
 };

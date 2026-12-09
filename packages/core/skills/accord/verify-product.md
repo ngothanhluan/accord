@@ -20,6 +20,8 @@ kind: reference
 
 7. **Commit and re-run.** Commit every file written with the ledger, then run `accord gate done <id>` again (with `--slice <n>` as step 6 of `./verify.md` says) and work from what it prints: a refusal that names a product file is fixed through its writer or the ledger, never by editing the file. Then commit the ticket's records as step 6 of `./verify.md` says.
 
+8. **Map.** When `map.tool` is `floorplan`, refresh the map, then show each changed flow before and after, then commit the map, as `./map.md` says.
+
 ## A contradicting rule
 
 An executor or a reviewer that finds a delivered rule contradicting the ticket's Intent stops with `BLOCKED: conflict`, naming the rule id (`./build.md` step 4). Put the rule and the ticket's Intent line to the owner. The rule is corrected only by a `change` or `retire` proposal answered yes at verify, as step 6 says, or by a ticketless `accord rules write` pull request, never by an executor, a reviewer or you.

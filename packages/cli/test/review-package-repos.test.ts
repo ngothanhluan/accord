@@ -186,3 +186,18 @@ it('risk:security text of the tools repository is data: a commit subject that re
   const own = (text: string): string => text.slice(0, text.indexOf('\n## Repository tools\n'));
   expect(own(after.out)).toBe(own(before.out));
 }, 120_000);
+
+it("risk:security another repository's section applies no map: its floorplan/ and accord/map/ files are printed even when this repository sets map.tool floorplan (SM-06, R7)", async () => {
+  const r = reposCopy();
+  await plannedTools(r, ONE_TOOLS_TASK, undefined, 'map:\n  tool: floorplan\n');
+  await builtInTools(r, { message: 'tools task one' });
+  writeFiles(toolsWt(r), { 'floorplan/architecture.json': '{"m":"TLFPMARK1v1"}\n', 'floorplan/descriptions/core.json': '{"m":"TLFPMARK2v2"}\n', 'accord/map/x.json': '{"m":"TLACMARK3v3"}\n' });
+  commitAll(toolsWt(r), 'tools map files');
+  const res = await run(['review-package', 'ST-9'], r.svc);
+  expect(res.code, res.out + res.err).toBe(0);
+  const at = res.out.indexOf('\n## Repository tools\n');
+  expect(at).toBeGreaterThan(-1);
+  const tools = res.out.slice(at);
+  for (const mark of ['TLFPMARK1v1', 'TLFPMARK2v2', 'TLACMARK3v3']) expect(tools, mark).toContain(mark);
+  expect(sectionOf(tools, '### Stat')).toContain('floorplan/architecture.json');
+}, 120_000);

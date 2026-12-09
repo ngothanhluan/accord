@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { expect, it, vi } from 'vitest';
-import { loadSnapshot } from '@accord-dev/accord-core';
+import { loadSnapshot, MAP_LAYOUTS, mapPathOf } from '@accord-dev/accord-core';
 import type { RoundFacts } from '@accord-dev/accord-core';
 import { loadFromFs } from '../src/load/fs.js';
 import { roundFactsFor } from '../src/load/round-facts.js';
@@ -15,6 +15,8 @@ import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
 
 vi.mock('node:child_process', async (orig) => (await import('./helpers/git-spawns.js')).wrapChildProcess(await orig()));
 
+/** The matcher of the none layout: these cases hold no map file. */
+const NONE_MAP = mapPathOf(MAP_LAYOUTS.none);
 const REVIEW = 'accord/tickets/T-1/review.md';
 const DEBUG = 'accord/tickets/T-1/debug.md';
 const config = CONFIG.replace(/^accord: .*$/m, 'accord: "0.3.0"');
@@ -116,7 +118,7 @@ it('risk:complex-branching the nearest code commit is not past a clean merge tha
 
     const walk = readWalk(repo, { laneS: false, def: 'refs/heads/main', baseline: undefined });
     if ('error' in walk) throw new Error(walk.error);
-    expect(nearestCode(walk, rec, 'T-1')).toBe(mg);
+    expect(nearestCode(walk, rec, 'T-1', NONE_MAP)).toBe(mg);
 
     // a merge of main alone, whose second parent lies outside the walk, is still skipped
     gitRun(repo, 'switch', '-q', 'main');
@@ -126,7 +128,7 @@ it('risk:complex-branching the nearest code commit is not past a clean merge tha
     const mg2 = mergeMsg(repo, 'main', 'merge main');
     const walk2 = readWalk(repo, { laneS: false, def: 'refs/heads/main', baseline: undefined });
     if ('error' in walk2) throw new Error(walk2.error);
-    expect(nearestCode(walk2, mg2, 'T-1')).toBe(mg);
+    expect(nearestCode(walk2, mg2, 'T-1', NONE_MAP)).toBe(mg);
   } finally {
     cleanup(repo);
   }

@@ -1,7 +1,7 @@
 // ST-LN-57: the facts the review gate reads from git: each round's head bound or not, its range with the commit kinds,
 // the pin at the first round. Every git error fails closed (ledger Rulings 18, 23, 25).
 import { execFileSync } from 'node:child_process';
-import { pinAllowsV1, pinOf } from '@accord-dev/accord-core';
+import { mapLayoutOf, mapPathOf, pinAllowsV1, pinOf } from '@accord-dev/accord-core';
 import type { HeadFact, RangeCommit, RecordPin, RepoSnapshot, RoundFacts } from '@accord-dev/accord-core';
 import { catBatch, defaultRefOf } from './fs.js';
 import { readHistory } from './record-history.js';
@@ -96,7 +96,7 @@ function read(root: string, snapshot: RepoSnapshot, id: string): RoundFacts | un
     const head = snapshot.git!.commit.toLowerCase();
     return typed.map((_, j) => {
       const record = history.rounds[j];
-      return nearestCode(walk, record === undefined ? head : firstParent(root, walk, record), id);
+      return nearestCode(walk, record === undefined ? head : firstParent(root, walk, record), id, mapPathOf(mapLayoutOf(snapshot)));
     });
   };
 

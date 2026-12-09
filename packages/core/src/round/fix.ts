@@ -5,6 +5,7 @@
 import { laneTicket, workOf } from '../gate/work.js';
 import type { GateRule } from '../gate/rules.js';
 import type { FixReport, RepoSnapshot, RoundFinding } from '../model/snapshot.js';
+import { mapLayoutOf, mapPathOf } from '../product/map.js';
 import { hasLine, reReviewedFixFiles } from './evidence.js';
 import { FIX_RECORD_FROM, claimPinBefore, claimPinError } from './pin.js';
 import { factsOf, placedRounds, skipped } from './scope.js';
@@ -38,7 +39,7 @@ function outsideOf(snapshot: RepoSnapshot, id: string, at: Placed, f: RoundFindi
   const rec = workOf(snapshot, id)?.rounds;
   if (rec === undefined) return false;
   // the fix diff the round re-reviews: an (added code round 1) round in between reviews merged code and does not replace it
-  return f.file === undefined || !reReviewedFixFiles(id, placedRounds(rec), facts.ranges, at.j).has(f.file);
+  return f.file === undefined || !reReviewedFixFiles(id, placedRounds(rec), facts.ranges, at.j, mapPathOf(mapLayoutOf(snapshot))).has(f.file);
 }
 
 /** True when the outside-diff finding `f` of round `at` is written deferred with its `- review <r>.<n>[ cycle <k>]` line under ## Deferred in the ledger. */

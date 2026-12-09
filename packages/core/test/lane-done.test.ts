@@ -2,7 +2,9 @@
 import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
 import { describe, expect, it } from 'vitest';
-import { lintSnapshot, loadSnapshot, ownRecordsOnly, setFrontmatterKey } from '../src/index.js';
+import { lintSnapshot, loadSnapshot, MAP_LAYOUTS, mapPathOf, ownRecordsOnly, plainMapMode, plainMapPath, setFrontmatterKey } from '../src/index.js';
+import { addedCode } from '../src/round/scope.js';
+import { handMade } from '../src/gate/done.js';
 import { gateDone } from '../src/gate/index.js';
 import type { GateResult } from '../src/gate/index.js';
 import { acHash } from '../src/gate/hash.js';
@@ -67,14 +69,42 @@ const snap = (files: Record<string, string>) =>
 const done = (files: Record<string, string>) => gateDone(snap(files), 'T-1');
 const errors = (r: GateResult) => r.findings.filter((f) => f.level === 'error').map((f) => f.rule);
 
+const NONE = mapPathOf(MAP_LAYOUTS.none);
+const FLOORPLAN = mapPathOf(MAP_LAYOUTS.floorplan);
+
 it("risk:regression direction.md is one of the ticket's own records (ST-LN-91 ac-4)", () => {
-  expect(ownRecordsOnly('T-1', ['accord/tickets/T-1/direction.md'])).toBe(true);
-  expect(ownRecordsOnly('T-1', ['accord/tickets/T-2/direction.md'])).toBe(false);
+  expect(ownRecordsOnly('T-1', ['accord/tickets/T-1/direction.md'], NONE)).toBe(true);
+  expect(ownRecordsOnly('T-1', ['accord/tickets/T-2/direction.md'], NONE)).toBe(false);
 });
 
 it("risk:regression discuss.md is one of the ticket's own records (ST-LN-91 91d-ac-1)", () => {
-  expect(ownRecordsOnly('T-1', ['accord/tickets/T-1/discuss.md'])).toBe(true);
-  expect(ownRecordsOnly('T-1', ['accord/tickets/T-2/discuss.md'])).toBe(false);
+  expect(ownRecordsOnly('T-1', ['accord/tickets/T-1/discuss.md'], NONE)).toBe(true);
+  expect(ownRecordsOnly('T-1', ['accord/tickets/T-2/discuss.md'], NONE)).toBe(false);
+});
+
+it("risk:security only the configured map's committed files are exempt: floorplan/evil.mjs and accord/map/ under floorplan, floorplan/ and accord/map/ under none, are not (SM-06)", () => {
+  expect(ownRecordsOnly('T-1', ['floorplan/architecture.json'], FLOORPLAN)).toBe(true);
+  expect(ownRecordsOnly('T-1', ['floorplan/architecture.json'], NONE)).toBe(false);
+  expect(ownRecordsOnly('T-1', ['floorplan/evil.mjs'], FLOORPLAN)).toBe(false);
+  expect(ownRecordsOnly('T-1', ['accord/map/a.json'], FLOORPLAN)).toBe(false);
+  expect(ownRecordsOnly('T-1', ['accord/map/a.json'], NONE)).toBe(false);
+});
+
+it('risk:security a commit that gives a committed map path a symlink, an executable or a submodule is hand-made, and the same commit with plain modes is not (SM-06)', () => {
+  const c = { sha: 'a'.repeat(40), parents: ['b'.repeat(40)], files: ['floorplan/architecture.json', 'floorplan/descriptions/core.json'] };
+  expect(handMade('T-1', c, FLOORPLAN)).toBe(false);
+  expect(handMade('T-1', { ...c, oddModes: ['floorplan/descriptions/core.json'] }, FLOORPLAN)).toBe(true);
+  expect(handMade('T-1', { ...c, oddModes: ['src/run.sh'] }, FLOORPLAN)).toBe(false);
+  expect(plainMapPath(FLOORPLAN, undefined)).toBe(FLOORPLAN);
+  for (const mode of ['100644', '000000']) expect(plainMapMode(mode), mode).toBe(true);
+  for (const mode of ['100755', '120000', '160000', '040000', '']) expect(plainMapMode(mode), mode).toBe(false);
+});
+
+it('risk:security a commit that adds code is the one that changes a path outside the configured map and the own records (SM-06)', () => {
+  const only = (file: string) => [{ sha: 'a'.repeat(40), kind: 'merge' as const, files: [file] }];
+  expect(addedCode('T-1', only('floorplan/architecture.json'), FLOORPLAN)).toEqual([]);
+  expect(addedCode('T-1', only('floorplan/architecture.json'), NONE)).toHaveLength(1);
+  expect(addedCode('T-1', only('floorplan/evil.mjs'), FLOORPLAN)).toHaveLength(1);
 });
 
 describe('Done for lane tickets', () => {

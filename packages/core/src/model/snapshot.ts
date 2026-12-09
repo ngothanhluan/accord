@@ -24,6 +24,9 @@ export interface SnapshotInput {
   // Host-supplied: a recorded verified_commit or verification commit, as written -> paths changed from it to HEAD.
   // Present only when the sha is an ancestor of HEAD.
   recordsSince?: Record<string, string[]>;
+  // Host-supplied with recordsSince, under the same keys: the paths of that list whose mode before or after is neither a regular non-executable file nor absent (a symlink, an executable,
+  // a submodule), so a committed map path holding one is not the map. A key is present only when its list is not empty.
+  oddModesSince?: Record<string, string[]>;
   // Host-supplied by gate done for the gated ticket: a recorded verified_commit or verification commit that is not an ancestor of HEAD
   // (a rebase or a team script rewrote it), lower case -> what the contents of the ticket's files did since. Absent when the host supplies none.
   contentSince?: Record<string, ContentSince>;
@@ -150,6 +153,7 @@ export interface AfterVerifyCommit {
   sha: string;
   parents: string[];
   files?: string[];
+  oddModes?: string[]; // the paths of `files` the commit gave a mode other than a regular non-executable file or none, on either side; present only when there is one
 }
 
 /** ST-LN-62: one path the branch changes from its merge base with the default branch to HEAD, renames split. */
@@ -159,6 +163,7 @@ export interface BranchChange {
   lines: number; // the larger of lines added and lines removed under -b --ignore-blank-lines --ignore-cr-at-eol; 0 when binary
   binary?: true;
   calls?: string[]; // added lines, under the same whitespace flags, that the call sign matches; present only when non-empty
+  oddMode?: true; // either mode is neither a regular non-executable file nor absent (a symlink, an executable, a submodule); present only then
   pkg?: { base?: string; head?: string }; // a file named package.json: its text at the merge base and at HEAD, each absent when the file is
 }
 
@@ -538,7 +543,7 @@ export interface AccordConfig {
   titles?: { rule?: string; max_length?: string; language?: 'english' | 'any' }; // ST-LN-22 D-08b: the rule a ticket's title follows (tickets/title.ts), each key falling back on its own: rule is one line of guidance, max_length digits ('1'..'999', absent means 80, YAML numerics stay strings), language english (the default, refusing a letter outside A-Z) or any
   pr?: { template?: string; command?: string; wait_minutes?: string }; // Phase 15 D-22: wait_minutes is the limit of `accord pr wait`, a numeric string '1'..'120', absent means '120'; // Phase 8.1 D-01: template names one tracked pull request template (a repository-relative path) when the folder holds several; command is the team script that builds the title and body instead of the template, run behind accord trust
   product?: { max_bytes?: string }; // the most bytes of conventions, glossary and business rules that `accord lint` accepts before it warns (1024 to 1048576, a digit string like every numeric key); absent means 24576
-  map?: { tool?: string }; // the tool that draws the committed system map; absent or none means no map, and no tool name is accepted yet (product/map.ts)
+  map?: { tool?: string }; // the tool that draws the system map, none or floorplan; absent or none means no map, and the map's committed files follow the value (product/map.ts)
   slop?: { max_file_lines?: string }; // Phase 8.1 D-14: the line bound of the file-growth slop kind, a digit string of one to six digits that does not start with zero (YAML numerics stay strings); absent means 500
   audit?: { command?: string }; // Phase 8.1 D-19: the team's own audit script, run by `accord audit` behind accord trust; its first output line is a team-audit gap when it exits non-zero
   strictness?: { rounds?: Partial<Record<'approach' | 'plan' | 'review', string>>; levels?: Record<string, 'error' | 'warning' | 'off'>; stages?: Partial<Record<'M' | 'L' | 'P' | 'S' | 'R', Partial<Record<string, 'on' | 'off'>>>> }; // ST-LN-50 D-07: the round cap of each critic record, '1'..'99'; YAML numerics stay strings. D-08: levels maps a rule id to its level; only an overridable rule takes one (gate/floor.ts). D-08: stages maps a lane to the stages a team turned off (`off`); only a stage that is not on the floor, of lane M, L or P, takes effect (gate/floor.ts). All three are read through resolveStrictness
@@ -562,6 +567,7 @@ export interface RepoSnapshot {
   ancestors?: Record<string, boolean>; // carried through from SnapshotInput
   baselineFiles?: Record<string, string[]>; // carried through from SnapshotInput
   recordsSince?: Record<string, string[]>; // carried through from SnapshotInput
+  oddModesSince?: Record<string, string[]>; // carried through from SnapshotInput
   contentSince?: Record<string, ContentSince>; // carried through from SnapshotInput
   productSince?: Record<string, ProductSince>; // carried through from SnapshotInput
   ruleTexts?: Record<string, RuleTexts>; // ticket id -> the business rules text at HEAD, at the base and at the claim commit; host-supplied by gate done, absent when the host cannot say

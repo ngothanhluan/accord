@@ -277,3 +277,43 @@ it('risk:complex-branching a listed research record the branch adds is in scope 
   const plain = snap({ 'accord/tickets/S-1.md': S1 }, { 'S-1': fact(changes) });
   expect(outsideScope(plain, 'S-1')).toEqual({ paths: [OLD, NEW, UNLISTED, TS, 'src/notes.md'] });
 });
+
+it("risk:security with map.tool floorplan a lane S branch may commit the committed map files lane-s.md names outside its scope; any other path still fails, and with none accord/map/ is not exempt (SM-06)", () => {
+  const FLOORPLAN = CONFIG + 'map:\n  tool: floorplan\n';
+  const inScope = ch('packages/core/src/status/dashboard.ts', 3);
+  const map = [ch('floorplan/architecture.json', 40, 'added'), { ...ch('floorplan/descriptions/core.json', 12, 'added'), calls: ['it registers each command with program.command(name)'] }];
+  const withMap = (config: string, changes: BranchChange[]) => loadSnapshot({ files: { 'accord/config.yml': config, 'accord/tickets/S-1.md': S1 }, tree: [], branchFacts: { 'S-1': fact(changes) } });
+  const s = withMap(FLOORPLAN, [inScope, ...map]);
+  expect(outsideScope(s, 'S-1')).toEqual({ paths: [] });
+  expect(found(s, 'S-1', 'gate.out-of-scope')).toEqual([]);
+  expect(found(s, 'S-1', 'gate.interface-sign')).toEqual([]);
+  const code = withMap(FLOORPLAN, [inScope, ...map, ch('floorplan/evil.mjs', 2, 'added'), ch('src/b.ts', 2)]);
+  expect(outsideScope(code, 'S-1')).toEqual({ paths: ['floorplan/evil.mjs', 'src/b.ts'] });
+  for (const config of [CONFIG, CONFIG + 'map:\n  tool: none\n']) {
+    const none = withMap(config, [inScope, ch('accord/map/x.json', 3, 'added'), ch('floorplan/architecture.json', 3, 'added')]);
+    expect(outsideScope(none, 'S-1'), config).toEqual({ paths: ['accord/map/x.json', 'floorplan/architecture.json'] });
+    expect(found(none, 'S-1', 'gate.out-of-scope'), config).toHaveLength(2);
+  }
+});
+
+it('risk:security a description a build tool discovers by name, or one under a name floorplan never writes, is not exempt from a lane S scope (SM-06, SM-07)', () => {
+  const FLOORPLAN = CONFIG + 'map:\n  tool: floorplan\n';
+  const inScope = ch('packages/core/src/status/dashboard.ts', 3);
+  const odd = ['floorplan/descriptions/project.json', 'floorplan/descriptions/jest.config.json', 'floorplan/descriptions/a b.json'];
+  const s = loadSnapshot({
+    files: { 'accord/config.yml': FLOORPLAN, 'accord/tickets/S-1.md': S1 },
+    tree: [],
+    branchFacts: { 'S-1': fact([inScope, ch('floorplan/descriptions/core.json', 2, 'added'), ...odd.map((p) => ch(p, 2, 'added'))]) },
+  });
+  expect(outsideScope(s, 'S-1')).toEqual({ paths: odd.slice().sort() });
+});
+
+it('risk:security a committed map path a lane S branch made a symlink, an executable or a submodule is not exempt from its scope (SM-06)', () => {
+  const FLOORPLAN = CONFIG + 'map:\n  tool: floorplan\n';
+  const s = loadSnapshot({
+    files: { 'accord/config.yml': FLOORPLAN, 'accord/tickets/S-1.md': S1 },
+    tree: [],
+    branchFacts: { 'S-1': fact([ch('packages/core/src/status/dashboard.ts', 3), { ...ch('floorplan/architecture.json', 1, 'added'), oddMode: true }, ch('floorplan/descriptions/core.json', 2, 'added')]) },
+  });
+  expect(outsideScope(s, 'S-1')).toEqual({ paths: ['floorplan/architecture.json'] });
+});

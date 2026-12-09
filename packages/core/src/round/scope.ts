@@ -2,6 +2,7 @@
 // and the D-10 skip. Pure: the host supplies the round facts it read from git. No code runs at load but constants.
 import { laneTicket, workOf } from '../gate/work.js';
 import { ownRecordsOnly } from '../gate/done.js';
+import { mapLayoutOf, mapPathOf } from '../product/map.js';
 import { isDone } from '../status/stage.js';
 import type { GateDraft, GateRule } from '../gate/rules.js';
 import type { RangeCommit, RecordedRound, RepoSnapshot, RoundFacts, RoundRecord } from '../model/snapshot.js';
@@ -18,14 +19,14 @@ export function placedRounds(rec: RoundRecord): Placed[] {
   return out;
 }
 
-/** The commits of a range that add code: a debug episode's or a merge's that change a path outside the ticket's own records. */
-export function addedCode(id: string, commits: RangeCommit[]): RangeCommit[] {
-  return commits.filter((c) => c.kind !== 'commit' && !ownRecordsOnly(id, c.files));
+/** The commits of a range that add code: a debug episode's or a merge's that change a path outside the ticket's own records and the configured map's committed files, which `isMapPath` accepts. */
+export function addedCode(id: string, commits: RangeCommit[], isMapPath: (path: string) => boolean): RangeCommit[] {
+  return commits.filter((c) => c.kind !== 'commit' && !ownRecordsOnly(id, c.files, isMapPath));
 }
 
-/** The commits of a range a round's fix made: plain commits that change more than the ticket's own records. */
-export function fixCommits(id: string, commits: RangeCommit[]): RangeCommit[] {
-  return commits.filter((c) => c.kind === 'commit' && !ownRecordsOnly(id, c.files));
+/** The commits of a range a round's fix made: plain commits that change more than the ticket's own records and the configured map's committed files. */
+export function fixCommits(id: string, commits: RangeCommit[], isMapPath: (path: string) => boolean): RangeCommit[] {
+  return commits.filter((c) => c.kind === 'commit' && !ownRecordsOnly(id, c.files, isMapPath));
 }
 
 /**
@@ -130,6 +131,7 @@ export function scopeProblems(snapshot: RepoSnapshot, id: string): { line?: numb
   }
 
   // Marks: (added code round 1) stands where a debug episode or a merge added code, and nowhere else.
+  const isMap = mapPathOf(mapLayoutOf(snapshot));
   for (const p of placed) {
     if (p.round.final) continue;
     const span = spanOf(placed, facts.ranges, p.j);
@@ -139,7 +141,7 @@ export function scopeProblems(snapshot: RepoSnapshot, id: string): { line?: numb
         add(p.round.line, `${toldAt(p)} is headed (added code round 1), but no debug episode or merge comes since the round before it; remove the mark`);
       }
     } else if (!firstOfCycle) {
-      const added = addedCode(id, span);
+      const added = addedCode(id, span, isMap);
       if (added.length > 0) {
         add(p.round.line, `${toldAt(p)} reviews code a debug episode or a merge added (${added.map((c) => short(c.sha)).join(', ')}) and its heading needs (added code round 1)`);
       }
@@ -170,16 +172,16 @@ export function scopeProblems(snapshot: RepoSnapshot, id: string): { line?: numb
 export function pendingAddedCode(snapshot: RepoSnapshot, id: string): boolean {
   const s = subject(snapshot, id);
   if (s === undefined || s.rec.version !== 2 || 'error' in s.facts || skipped(snapshot, id)) return false;
-  return pendingOf(s.rec, s.facts, id).length > 0;
+  return pendingOf(s.rec, s.facts, id, mapPathOf(mapLayoutOf(snapshot))).length > 0;
 }
 
-function pendingOf(rec: RoundRecord, facts: Ready, id: string): RangeCommit[] {
+function pendingOf(rec: RoundRecord, facts: Ready, id: string, isMapPath: (path: string) => boolean): RangeCommit[] {
   const placed = placedRounds(rec);
   if (placed.length === 0) return [];
   const last = rec.cycles.length;
   const mine = placed.filter((p) => p.cycle === last && !p.round.final);
   const from = placed[placed.length - 1].round.final || mine.length === 0 ? placed.length : mine[mine.length - 1].j;
-  return addedCode(id, facts.ranges.slice(from - 1).flat());
+  return addedCode(id, facts.ranges.slice(from - 1).flat(), isMapPath);
 }
 
 /** The record against git: heads, marks, the final review, and added code no round has reviewed. */
@@ -189,7 +191,7 @@ export const reviewScope: GateRule['check'] = (snapshot, id) => {
   const out: GateDraft[] = scopeProblems(snapshot, id).map((p) => ({ file: s.rec.file, ...(p.line === undefined ? {} : { line: p.line }), reason: p.reason }));
   if (s.rec.version === 2 && !('error' in s.facts) && !skipped(snapshot, id)) {
     const placed = placedRounds(s.rec);
-    const lastRange = addedCode(id, s.facts.ranges[placed.length - 1] ?? []);
+    const lastRange = addedCode(id, s.facts.ranges[placed.length - 1] ?? [], mapPathOf(mapLayoutOf(snapshot)));
     const tail = placed[placed.length - 1];
     if (tail !== undefined && lastRange.length > 0) {
       out.push({

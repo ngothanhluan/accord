@@ -15,7 +15,9 @@ import {
   exemptSection,
   fetchLine,
   isRunnableLens,
-  MAP_FOLDER,
+  MAP_LAYOUTS,
+  mapExcludes,
+  mapLayoutOf,
   lensesSection,
   lensMatches,
   otherRepositoryLine,
@@ -30,15 +32,12 @@ import { exportHead } from '../load/export-head.js';
 import type { HeadExport } from '../load/export-head.js';
 import { defaultRefOf, UsageError } from '../load/fs.js';
 import { readLensFiles } from '../load/lens-files.js';
-import { packageDiff, why } from '../load/package-diff.js';
+import { mapFilesLine, packageDiff, rereadBatches, why } from '../load/package-diff.js';
 import { originUrl, productChange, readProductText } from '../load/product.js';
 import { assertAgentFile, DIFF_FOLDER, writeAgentFile } from '../load/report.js';
 import { shown } from '../load/script-trust.js';
 import type { CommandContext } from '../run.js';
 import { securitySections, securityText } from './review-package.js';
-
-/** The committed system map is for the person: a package of a reviewer neither shows a line of it nor counts it among the changes a reply must cover. */
-const NO_MAP = ':(exclude)' + MAP_FOLDER;
 
 /** The commit a ref names, as its full sha. A ref that starts with `-` is refused before any git call could read it as an option. */
 function commitOf(root: string, ref: string): string {
@@ -55,8 +54,8 @@ function commitOf(root: string, ref: string): string {
 }
 
 /** Lines added plus lines removed over `range`; a binary file's `-` counts 0. Renames are not followed, so a moved file counts as removed and added: the total never reads low. */
-function changedLines(root: string, range: string): number {
-  const out = execFileSync('git', ['diff', '--numstat', '--no-color', '--no-ext-diff', '--no-renames', range, '--', NO_MAP], {
+function changedLines(root: string, range: string, paths: readonly string[]): number {
+  const out = execFileSync('git', ['diff', '--numstat', '--no-color', '--no-ext-diff', '--no-renames', range, '--', ...paths], {
     cwd: root,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -75,16 +74,16 @@ function changedLines(root: string, range: string): number {
  * D-03: every change of `range` as git reports it, by full path: the modes and status from `git diff --raw -z`, and from `--numstat -z` whether the file is binary (`-` for both counts).
  * Renames are not followed, so a moved file is a deletion and an addition and both stay in the list. NUL-separated, so no name is quoted or cut.
  */
-function changedFiles(root: string, range: string): ChangedFile[] {
+function changedFiles(root: string, range: string, paths: readonly string[]): ChangedFile[] {
   const git = (args: string[]): string =>
     execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
   const binary = new Set<string>();
-  for (const entry of git(['diff', '--numstat', '-z', '--no-color', '--no-ext-diff', '--no-renames', range, '--', NO_MAP]).split('\0')) {
+  for (const entry of git(['diff', '--numstat', '-z', '--no-color', '--no-ext-diff', '--no-renames', range, '--', ...paths]).split('\0')) {
     const first = entry.indexOf('\t');
     const second = first < 0 ? -1 : entry.indexOf('\t', first + 1);
     if (second >= 0 && entry.startsWith('-\t-\t')) binary.add(entry.slice(second + 1));
   }
-  const parts = git(['diff', '--raw', '-z', '--no-color', '--no-ext-diff', '--no-renames', '--no-abbrev', range, '--', NO_MAP]).split('\0');
+  const parts = git(['diff', '--raw', '-z', '--no-color', '--no-ext-diff', '--no-renames', '--no-abbrev', range, '--', ...paths]).split('\0');
   const files: ChangedFile[] = [];
   for (let i = 0; i < parts.length; i++) {
     const meta = parts[i] as string;
@@ -153,14 +152,22 @@ export function diffPackage(ctx: CommandContext, base: string | undefined, head:
   const baseSha = commitOf(ctx.root, base);
   const headSha = commitOf(ctx.root, head);
   const range = `${baseSha}...${headSha}`;
+  // whose review this is: this repository's (no link, or a link of this repository's own pull request), another repository's, or one accord cannot place; read from the link and origin's URL alone
+  const where = options.pr === undefined ? ({ kind: 'this' } as const) : repositoryOf(pullRequestOf(options.pr), originUrl(ctx.root));
+  // the committed system map is for the person: a package of a reviewer neither shows a line of the configured tool's committed map files nor counts them among the changes a reply must cover.
+  // This repository's setting says nothing of another repository's files, so a pull request that is not known to be this repository's leaves nothing out.
+  const mapLayout = where.kind === 'this' ? mapLayoutOf(ctx.snapshot) : MAP_LAYOUTS.none;
+  const noMap = mapExcludes(mapLayout);
   let pkg;
   let lines: number;
   let changes: ChangedFile[];
   try {
     // def undefined: no merge from a default branch is left out, since these two commits are the whole question
-    pkg = packageDiff(ctx.root, { base: baseSha, head: headSha, def: undefined, allowPlainLog: false, parts: true });
-    lines = changedLines(ctx.root, range);
-    changes = changedFiles(ctx.root, range);
+    pkg = packageDiff(ctx.root, { base: baseSha, head: headSha, def: undefined, allowPlainLog: false, parts: true, mapLayout });
+    // a path the package reads again by its literal name is shown, so its lines count and a reply covers it
+    const again = rereadBatches(pkg.reread);
+    lines = changedLines(ctx.root, range, noMap) + again.reduce((n, batch) => n + changedLines(ctx.root, range, batch), 0);
+    changes = [...changedFiles(ctx.root, range, noMap), ...again.flatMap((batch) => changedFiles(ctx.root, range, batch))];
   } catch (e) {
     if (e instanceof UsageError) throw e;
     throw new UsageError(`cannot diff ${base}...${head}: ${why(e)}`);
@@ -170,7 +177,9 @@ export function diffPackage(ctx: CommandContext, base: string | undefined, head:
   const title = `# Diff package ${base}...${head}\nBase: ${baseSha}\nHead: ${headSha}\n${exported === undefined ? '' : `Export: ${exported.dir}\n`}Changed lines: ${lines}`;
   // D-03: the files a reply must cover and those it need not, from git, in full; right after the title, before any repository text
   const coverage = applyExport(coverageOf(changes), exported);
-  const covered = [`## Coverage\n${coverageSection(coverage.required)}`, `## Exempt from coverage\n${exemptSection(coverage.exempt)}`];
+  // the committed map files the package left out are named after the items, never listed as items: a reply need not cover them, and no line of them is shown
+  const mapLine = mapFilesLine(pkg.mapFiles);
+  const covered = [`## Coverage\n${coverageSection(coverage.required)}${mapLine === undefined ? '' : '\n\n' + mapLine}`, `## Exempt from coverage\n${exemptSection(coverage.exempt)}`];
   const notExported =
     exported === undefined
       ? []
@@ -183,8 +192,7 @@ export function diffPackage(ctx: CommandContext, base: string | undefined, head:
   };
   // 8.5-ac-19: the security package holds the checklist and what it matches, and no product text.
   if (options.security === true) return emit(securityText([title, ...covered, ...notExported].join('\n\n'), securitySections(ctx.snapshot, pkg.diff, pkg.changed, true, { root: ctx.root, head: headSha }, pkg.unread)));
-  // D-14: this repository's review (no link, or a link of this repository's own pull request) gets the default branch's conventions and the range's change; another repository's gets one line.
-  const where = options.pr === undefined ? ({ kind: 'this' } as const) : repositoryOf(pullRequestOf(options.pr), originUrl(ctx.root));
+  // D-14: this repository's review gets the default branch's conventions and the range's change; another repository's gets one line.
   const product =
     where.kind === 'this'
       ? productBlocks('foreign-reviewer', {

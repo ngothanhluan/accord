@@ -28,6 +28,7 @@ shortens what the yes covers; it never narrows it. This step is done when
    is fixed (step 4). A risk named only in prose is not read and does not block;
    an open Must or Should that names one is listed under the risks, and an open
    Nice is not listed.
+   When `map.tool` is `floorplan`, show the flows the ticket will change before the yes is asked, as `./map.md` says.
 
 3. The question names the text above it and `accord/tickets/<id>.md`, and
    says that the yes approves the ticket's Intent, acceptance criteria, Vetoes,

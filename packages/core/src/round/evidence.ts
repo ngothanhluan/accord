@@ -2,6 +2,7 @@
 // added by a debug episode or a merge starts its own count (ac-2, ac-3, D-03, D-05, D-13). Pure: the host supplies the
 // round facts it read from git. No code runs at load but constants.
 import { ownRecordsOnly } from '../gate/done.js';
+import { mapLayoutOf, mapPathOf } from '../product/map.js';
 import { laneTicket, workOf } from '../gate/work.js';
 import type { GateDraft, GateRule } from '../gate/rules.js';
 import type { RangeCommit, RepoSnapshot, RoundFinding, RoundRecord } from '../model/snapshot.js';
@@ -24,25 +25,25 @@ function ctxOf(snapshot: RepoSnapshot, id: string): Ctx | undefined {
 }
 
 /** The Terms' evidence count: the rounds of the cycle up to `at` not headed (final review), counted from the latest added-code round whose span added `file`. */
-export function evidenceCount(placed: Placed[], ranges: RangeCommit[][], at: Placed, file: string | undefined, id: string): number {
+export function evidenceCount(placed: Placed[], ranges: RangeCommit[][], at: Placed, file: string | undefined, id: string, isMapPath: (path: string) => boolean): number {
   const cycle = placed.filter((q) => q.cycle === at.cycle && q.p <= at.p);
   const from = (a: number): number => cycle.filter((q) => q.p >= a && !q.round.final).length;
   if (file !== undefined) {
     for (let i = cycle.length - 1; i >= 0; i--) {
       const a = cycle[i];
       if (a.round.added !== true) continue;
-      if (addedCode(id, spanOf(placed, ranges, a.j)).some((c) => c.files.includes(file))) return from(a.p);
+      if (addedCode(id, spanOf(placed, ranges, a.j), isMapPath).some((c) => c.files.includes(file))) return from(a.p);
     }
   }
   return from(1);
 }
 
 /** The Terms' last fix files of the round at record index `j`: the paths of range j-1's fix commits, the ticket's own records left out. */
-export function lastFixFiles(id: string, ranges: RangeCommit[][], j: number): Set<string> {
+export function lastFixFiles(id: string, ranges: RangeCommit[][], j: number, isMapPath: (path: string) => boolean): Set<string> {
   return new Set(
-    fixCommits(id, ranges[j - 2] ?? [])
+    fixCommits(id, ranges[j - 2] ?? [], isMapPath)
       .flatMap((c) => c.files)
-      .filter((p) => !ownRecordsOnly(id, [p])),
+      .filter((p) => !ownRecordsOnly(id, [p], isMapPath)),
   );
 }
 
@@ -51,19 +52,20 @@ export function lastFixFiles(id: string, ranges: RangeCommit[][], j: number): Se
  * and of every added-code round after that one, the ticket's own records left out. An added-code round reviews merged code, so the fix it sits after is still the one `j` answers.
  * With no added-code round in between it is lastFixFiles.
  */
-export function reReviewedFixFiles(id: string, placed: Placed[], ranges: RangeCommit[][], j: number): Set<string> {
+export function reReviewedFixFiles(id: string, placed: Placed[], ranges: RangeCommit[][], j: number, isMapPath: (path: string) => boolean): Set<string> {
   let k = j - 1;
   while (k > 1 && placed[k - 1].round.added === true && placed[k - 2].cycle === placed[j - 1].cycle) k--;
   const out = new Set<string>();
-  for (let r = k; r <= j - 1; r++) for (const p of lastFixFiles(id, ranges, r + 1)) out.add(p);
+  for (let r = k; r <= j - 1; r++) for (const p of lastFixFiles(id, ranges, r + 1, isMapPath)) out.add(p);
   return out;
 }
 
 function needs(snapshot: RepoSnapshot, ctx: Ctx, id: string, at: Placed, f: RoundFinding): boolean {
   if (at.round.final || f.severity === 'Nice' || f.carried !== undefined || f.risk !== undefined) return false;
-  if (evidenceCount(ctx.placed, ctx.ranges, at, f.file, id) < FROM_ROUND) return false;
+  const isMap = mapPathOf(mapLayoutOf(snapshot));
+  if (evidenceCount(ctx.placed, ctx.ranges, at, f.file, id, isMap) < FROM_ROUND) return false;
   // from FIX_RECORD_FROM the fix diff is the one the round re-reviews (an added-code round in between does not replace it), as the outside-diff rule reads it
-  const fixed = fixOn(snapshot, id) ? reReviewedFixFiles(id, ctx.placed, ctx.ranges, at.j) : lastFixFiles(id, ctx.ranges, at.j);
+  const fixed = fixOn(snapshot, id) ? reReviewedFixFiles(id, ctx.placed, ctx.ranges, at.j, isMap) : lastFixFiles(id, ctx.ranges, at.j, isMap);
   if (f.file !== undefined && fixed.has(f.file)) return false;
   // ST-LN-56 D-10: from FIX_RECORD_FROM a finding outside the fix diff goes to Deferred under gate.fix-outside-open; this rule does not also report it (one reason per finding).
   return !fixOutside(snapshot, id, at, f);

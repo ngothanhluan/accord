@@ -27,7 +27,8 @@ afterAll(() => {
 
 const isAncestor = (a: string[]) => a[0] === 'merge-base' && a.includes('--is-ancestor');
 const isLsTree = (a: string[]) => a.includes('ls-tree');
-const isRecordsDiff = (a: string[]) => a[0] === 'diff' && ['--name-only', '-z', '--no-renames', 'HEAD'].every((f) => a.includes(f));
+// the records diff reads modes too (--raw), so a map path that became a symlink or an executable is not the map; it ends at `--`, with no pathspec
+const isRecordsDiff = (a: string[]) => a[0] === 'diff' && ['--raw', '-z', '--no-renames', '--no-abbrev', 'HEAD'].every((f) => a.includes(f)) && a[a.length - 1] === '--';
 const history = (a: string[]) => isAncestor(a) || isLsTree(a) || isRecordsDiff(a);
 
 type Finding = { rule: string; reason: string };

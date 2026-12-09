@@ -481,7 +481,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "tool": { "enum": ["none"] }
+        "tool": { "enum": ["none", "floorplan"] }
       }
     }
   }

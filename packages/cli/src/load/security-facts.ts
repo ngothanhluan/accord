@@ -3,7 +3,7 @@
 // order across cycles, so a round that fixed something is asked only when its fix matches a pattern. The triggers of a package come from packageDiff, the function review-package prints from.
 // Every git failure is an `error` fact, which the rule reports (fail closed); nothing here writes.
 import { execFileSync } from 'node:child_process';
-import { claimPinBefore, normaliseText, reviewSkipped, SECURITY_OFF_FROM, SECURITY_TRIGGER_FROM, securityExemptRounds, securitySpec, securityTriggers, stageOff, triggerText, workOf } from '@accord-dev/accord-core';
+import { claimPinBefore, mapLayoutOf, normaliseText, reviewSkipped, SECURITY_OFF_FROM, SECURITY_TRIGGER_FROM, securityExemptRounds, securitySpec, securityTriggers, stageOff, triggerText, workOf } from '@accord-dev/accord-core';
 import type { RepoSnapshot, SecurityFacts, SkillFile } from '@accord-dev/accord-core';
 import { defaultRefOf, gitFilesAt, UsageError } from './fs.js';
 import { packageDiff, roundOneBase, why } from './package-diff.js';
@@ -86,7 +86,7 @@ export function exemptCopies(root: string, head: string, changed: readonly strin
 export function triggersOfRange(root: string, snapshot: RepoSnapshot, range: { base: string; head: string }, rendered: () => readonly SkillFile[]): string[] {
   let pkg;
   try {
-    pkg = packageDiff(root, { base: range.base, head: range.head, def: defaultRefOf(root), allowPlainLog: false });
+    pkg = packageDiff(root, { base: range.base, head: range.head, def: defaultRefOf(root), allowPlainLog: false, mapLayout: mapLayoutOf(snapshot) });
   } catch (e) {
     throw new Error(`git failed reading the package of the round: ${e instanceof UsageError ? e.message : why(e)}`, { cause: e });
   }
@@ -108,7 +108,7 @@ function factsFor(root: string, snapshot: RepoSnapshot, id: string, rendered: ()
       if (exemptRounds.has(k + 1)) return { head: r.head, triggers: [] }; // D-10: a final review that follows a round of its stretch is exempt; a lone one is read like any round
       let pkg;
       try {
-        pkg = packageDiff(root, { base: r.base, head: r.head, def, allowPlainLog: false });
+        pkg = packageDiff(root, { base: r.base, head: r.head, def, allowPlainLog: false, mapLayout: mapLayoutOf(snapshot) });
       } catch (e) {
         throw new Error(`git failed reading the package of review round ${k + 1}: ${e instanceof UsageError ? e.message : why(e)}`, { cause: e });
       }
@@ -152,7 +152,7 @@ export function reviewOffFacts(root: string, snapshot: RepoSnapshot, id: string,
     const triggersFrom = (from: string): string[] => {
       let pkg;
       try {
-        pkg = packageDiff(root, { base: from, head: 'HEAD', def, allowPlainLog: false });
+        pkg = packageDiff(root, { base: from, head: 'HEAD', def, allowPlainLog: false, mapLayout: mapLayoutOf(snapshot) });
       } catch (e) {
         throw new Error(`git failed reading the ticket's diff from ${from}: ${e instanceof UsageError ? e.message : why(e)}`, { cause: e });
       }

@@ -256,8 +256,11 @@ it('risk:parsing gate done reads added call lines and package json maps from the
     // change, a type change, and an added line that starts with `++ ` inside a hunk (patch line `+++ x...`).
     expect(at('src/gone.ts')).toEqual({ path: 'src/gone.ts', kind: 'deleted', lines: 3 });
     expect(at('bin/blob.dat')).toEqual({ path: 'bin/blob.dat', kind: 'modified', lines: 0, binary: true });
-    expect(at('src/run.sh')).toEqual({ path: 'src/run.sh', kind: 'mode', lines: 0 });
+    // a mode no committed map file may have, on either side, is marked, so such a change at a map path is never the map (14 review F3)
+    expect(at('src/run.sh')).toEqual({ path: 'src/run.sh', kind: 'mode', lines: 0, oddMode: true });
     expect(at('src/lnk.ts')?.kind).toBe('type');
+    expect(at('src/lnk.ts')?.oddMode).toBe(true);
+    expect(at('src/gone.ts')?.oddMode).toBeUndefined();
     expect(at('src/plus.ts')).toEqual({ path: 'src/plus.ts', kind: 'modified', lines: 1, calls: ["++ x.option('--y')"] });
 
     const d = await run(['gate', 'done', 'T-1', '--json'], repo);

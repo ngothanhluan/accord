@@ -8,6 +8,7 @@ import { VERDICTS, workOf } from '../gate/work.js';
 import { headingKey, stripHtmlComments } from '../load/sections.js';
 import { cycleOpen } from '../round/record.js';
 import { matchesSubject } from '../commits/subjects.js';
+import { mapLayoutOf, mapPathOf } from '../product/map.js';
 import type { AfterVerifyCommit, RepoSnapshot, Ticket } from '../model/snapshot.js';
 
 // ST-LN-94 D-10: 'research' is lane R's own stage, between Ready and its record.
@@ -99,8 +100,9 @@ function reviewBase(snapshot: RepoSnapshot, id: string, after: AfterVerifyCommit
   const recorded = snapshot.verifications[id]?.frontmatter?.commit;
   const at = recorded === undefined ? -1 : after.findIndex((c) => shaEqual(c.sha, recorded));
   let first: AfterVerifyCommit | undefined;
+  const isMap = mapPathOf(mapLayoutOf(snapshot));
   for (const c of after.slice(at + 1)) {
-    if (handMade(id, c)) first ??= c;
+    if (handMade(id, c, isMap)) first ??= c;
     if (work?.review?.trailing !== true && c.files?.includes(`accord/tickets/${id}/review.md`)) first = undefined;
   }
   return first?.parents[0];
@@ -122,7 +124,7 @@ function laneSStage(snapshot: RepoSnapshot, ticket: Ticket): LaneSStage {
   const review = workOf(snapshot, ticket.id)?.review;
   if (review === undefined) return 'build';
   const after = snapshot.afterVerify !== undefined && Object.hasOwn(snapshot.afterVerify, ticket.id) ? snapshot.afterVerify[ticket.id] : [];
-  const closed = VERDICTS.includes(review.verdict ?? '') && review.trailing !== true && !after.some((c) => handMade(ticket.id, c));
+  const closed = VERDICTS.includes(review.verdict ?? '') && review.trailing !== true && !after.some((c) => handMade(ticket.id, c, mapPathOf(mapLayoutOf(snapshot))));
   return closed ? 'done' : 'review';
 }
 
@@ -169,7 +171,7 @@ export function progressOf(snapshot: RepoSnapshot, ticket: Ticket): Progress | u
   // ST-LN-17: a versioned record that ends in an open cycle is at review, whatever the after-verify window reads.
   const midCycle = !reviewOff && work?.rounds?.versioned === true && cycleOpen(work.rounds.cycles[work.rounds.cycles.length - 1]);
   const after = snapshot.afterVerify !== undefined && Object.hasOwn(snapshot.afterVerify, ticket.id) ? snapshot.afterVerify[ticket.id] : undefined;
-  if (after !== undefined && after.some((c) => c.parents.length > 1 || handMade(ticket.id, c))) {
+  if (after !== undefined && after.some((c) => c.parents.length > 1 || handMade(ticket.id, c, mapPathOf(mapLayoutOf(snapshot))))) {
     const base = reviewOff ? undefined : reviewBase(snapshot, ticket.id, after);
     return base === undefined ? { stage: midCycle ? 'review' : 'verify', ...counts } : { stage: 'review', ...counts, base };
   }
@@ -210,7 +212,7 @@ export function sliceStage(
   // PR #460 review: a hand-made commit after the last change to review.md sends the slice back to review, as `reviewBase` does for the whole ticket; with no such fact from the host the stage is not known
   const after = slice.after;
   if (after === undefined) return undefined;
-  if (after.some((c) => c.parents.length > 1 || handMade(id, c)) && reviewBase(snapshot, id, [...after]) !== undefined) return 'review';
+  if (after.some((c) => c.parents.length > 1 || handMade(id, c, mapPathOf(mapLayoutOf(snapshot)))) && reviewBase(snapshot, id, [...after]) !== undefined) return 'review';
   return 'verify';
 }
 

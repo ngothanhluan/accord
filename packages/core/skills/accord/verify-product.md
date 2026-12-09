@@ -20,7 +20,7 @@ kind: reference
 
 7. **Commit and re-run.** Commit every file written with the ledger, then run `accord gate done <id>` again (with `--slice <n>` as step 6 of `./verify.md` says) and work from what it prints: a refusal that names a product file is fixed through its writer or the ledger, never by editing the file. Then commit the ticket's records as step 6 of `./verify.md` says.
 
-8. **Map.** When `map.tool` is `floorplan`, show each changed flow before and after, then refresh and commit the map, as `./map.md` says.
+8. **Map.** When `map.tool` is `floorplan`, refresh the map, then show each changed flow before and after, then commit the map, as `./map.md` says.
 
 ## A contradicting rule
 

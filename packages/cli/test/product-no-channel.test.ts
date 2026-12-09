@@ -1,7 +1,7 @@
 // Product knowledge delivery: no channel hands an agent a candidate, a retired rule, a retired glossary entry or the reasons a domain file records. Those files exist for the team and for the audit; a line of
 // them in an agent's input would be a proposal or a retired rule read as if it were in force. One fixture holds a unique marker word in each of them; every channel that gives an agent product text runs
 // against it and none may print a marker. The control case moves the markers into live glossary and rule lines and proves the test can fail: the brief and the planner's file carry live text.
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -263,6 +263,78 @@ describe('with map.tool floorplan no channel delivers a committed map file, and 
     }
     expect(covered(diff.out).filter((p) => p.startsWith('floorplan/')).sort()).toEqual(shownPaths.sort());
   }, 180_000);
+
+  /** A floorplan lane M ticket T-1 whose branch merged main after main moved, so its review package leaves that merge out (the listing reads the log); then one commit writing `branch`. */
+  function merged(branch: Record<string, string>): string {
+    const repo = makeLaneRepo(productFiles(false, true));
+    repos.push(repo);
+    identity(repo);
+    const at = commitMsg(repo, 'base');
+    gitRun(repo, 'branch', '-M', 'main');
+    gitRun(repo, 'switch', '-q', '-c', 't/T-1');
+    writeFiles(repo, { 'accord/tickets/T-1/plan.md': PLAN.replace('abc1234', at), 'src/export.ts': 'export const write = 2;\n' });
+    commitMsg(repo, 'plan and code');
+    gitRun(repo, 'switch', '-q', 'main');
+    writeFiles(repo, { 'notes/main.txt': 'main moves\n' });
+    commitMsg(repo, 'main moves');
+    gitRun(repo, 'switch', '-q', 't/T-1');
+    gitRun(repo, 'merge', '-q', '--no-edit', 'main');
+    claimedUnder(repo, '0.32.0', 'T-1');
+    writeFiles(repo, branch);
+    commitMsg(repo, 'after the merge');
+    return repo;
+  }
+
+  it('risk:security with a merge from main left out, the listing reads the log: a path the matcher rejects refuses the review package and a description change stays hidden (SM-06, SM-07)', async () => {
+    const odd = 'floorplan/architecture.jso[n]/evil.mjs';
+    const refused = await run(['review-package', 'T-1'], merged({ [odd]: '// FPMERGEMARK1y1\n' }));
+    expect(refused.code, refused.out).toBe(2);
+    expect(refused.out).toBe('');
+    expect(refused.err).toContain(odd);
+    // added in one commit and removed in the next: the range's net diff holds no such path, but the log the package prints would hide the commit that added it
+    const gone = merged({ [odd]: '// FPMERGEMARK1y1\n' });
+    gitRun(gone, 'rm', '-q', '--', ':(literal)' + odd);
+    commitMsg(gone, 'remove it again');
+    const back = await run(['review-package', 'T-1'], gone);
+    expect(back.code, back.out).toBe(2);
+    expect(back.err).toContain(odd);
+    const hidden = await run(['review-package', 'T-1'], merged({ 'floorplan/descriptions/core.json': '{"part":"FPMERGEMARK2y2"}\n' }));
+    expect(hidden.code, hidden.err).toBe(0);
+    expect(hidden.out).toMatch(/^# Review package: T-1 \([^)]*, without main\)/);
+    expect(hidden.out).not.toContain('FPMERGEMARK2y2');
+    expect(hidden.out).not.toContain('notes/main.txt');
+    expect(hidden.out.split('\n').filter((l) => l.startsWith(MAP_LINE))).toEqual([MAP_LINE + 'floorplan/descriptions/core.json']);
+  }, 240_000);
+
+  it('risk:security a listing git cannot read refuses the package and prints nothing: a missing tree object, with and without a merge from main left out (SM-06, SM-07)', async () => {
+    // without the merge: diff-package of the branch read from main, whose own checkout needs none of the branch's trees, so the listing is the first read that meets the missing object
+    const plain = makeLaneRepo(productFiles(false, true));
+    repos.push(plain);
+    identity(plain);
+    commitMsg(plain, 'base');
+    gitRun(plain, 'branch', '-M', 'main');
+    gitRun(plain, 'switch', '-q', '-c', 't/T-1');
+    writeFiles(plain, { 'floorplan/descriptions/core.json': '{"part":"FPGONEMARK1z1"}\n', 'src/export.ts': 'export const write = 2;\n' });
+    commitMsg(plain, 'a description and code');
+    gitRun(plain, 'switch', '-q', 'main');
+    const drop = (repo: string, ref: string): void => {
+      const tree = gitRun(repo, 'rev-parse', `${ref}:floorplan/descriptions`).trim();
+      rmSync(join(repo, '.git', 'objects', tree.slice(0, 2), tree.slice(2)));
+    };
+    drop(plain, 't/T-1');
+    const diff = await run(['diff-package', 'main', 't/T-1'], plain);
+    expect(diff.code, diff.out).toBe(2);
+    expect(diff.out).toBe('');
+    expect(diff.err).toContain("cannot list the system map's files");
+    // with the merge: the review package's listing reads the log, and its failure refuses as well
+    const repo = merged({ 'floorplan/descriptions/core.json': '{"part":"FPGONEMARK2z2"}\n' });
+    drop(repo, 'HEAD');
+    const review = await run(['review-package', 'T-1'], repo);
+    expect(review.code, review.out).toBe(2);
+    expect(review.out).toBe('');
+    // the log helper words any failed remerge read as git's age, so only the refusal is held here, not the listing's own words (deferred-items.md)
+    expect(review.err).toContain('cannot diff');
+  }, 240_000);
 
   it('risk:security a path the map pathspecs select that the matcher rejects refuses both packages, naming it; under none it is printed (SM-06, SM-07)', async () => {
     const odd = 'floorplan/architecture.jso[n]/evil.mjs';

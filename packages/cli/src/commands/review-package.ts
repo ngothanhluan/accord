@@ -93,8 +93,42 @@ export const securityText = (title: string, sec: SecuritySections): string =>
   [title, '## Checklist', sec.checklist, '## Security triggers', sec.triggers, '## Matched hunks', sec.hunks].join('\n\n') + '\n';
 
 /**
+ * The most bytes one reviewer reads well in a package (#522): about 65 thousand tokens at four bytes a token, a third of a 200 thousand token reviewer context, which leaves room for the
+ * ticket, the ledger, the files the reviewer opens and its reasoning; the review stage already splits by area over about 1500 changed lines, whose diff with ten lines of context is 100 to
+ * 200 KB, so the two point at the same size. A larger context only means an early warning that blocks nothing.
+ */
+export const PACKAGE_BUDGET = 262_144;
+
+/**
+ * The `size:` line of a package written with `--out`, and a `split:` line when it is over PACKAGE_BUDGET, each ending in a newline (#522). Sections run from a line that starts `# ` or `## `
+ * (after the title line) to the next one; the three largest by UTF-8 bytes are listed, ties in package order, each heading through printable() and cut to 60 characters.
+ */
+export function sizeLines(text: string): string {
+  const total = Buffer.byteLength(text, 'utf8');
+  const sections: { heading: string; bytes: number }[] = [];
+  let open: { heading: string; bytes: number } | undefined;
+  const lines = text.split('\n');
+  lines.forEach((line, i) => {
+    const bytes = Buffer.byteLength(line, 'utf8') + (i < lines.length - 1 ? 1 : 0);
+    if (i > 0 && (line.startsWith('# ') || line.startsWith('## '))) {
+      open = { heading: printable(line).slice(0, 60), bytes: 0 };
+      sections.push(open);
+    }
+    if (open !== undefined) open.bytes += bytes;
+  });
+  const top = sections
+    .map((x, order) => ({ ...x, order }))
+    .sort((a, b) => b.bytes - a.bytes || a.order - b.order)
+    .slice(0, 3);
+  const size = `size: ${total} bytes; largest: ${top.map((x) => `${x.heading} ${x.bytes}`).join(', ')}\n`;
+  return total > PACKAGE_BUDGET
+    ? size + `split: the package is ${total} bytes, over the ${PACKAGE_BUDGET} bytes one reviewer reads well; review it by area, one reviewer per area and lens plus one integration reviewer, as the review stage does over about 1500 changed lines\n`
+    : size;
+}
+
+/**
  * D-23, R-5: print the package, or with `--out` write it through the one writer of agent files (`.accord-reports/<id>/<name>`, UTF-8 with no byte order mark) and print what a skill reads:
- * the `Head:` line when the package has one, then `file: <path>`.
+ * the `Head:` line when the package has one, `file: <path>`, then the size lines (#522). Without `--out` the package is all that is printed.
  */
 function emit(ctx: CommandContext, id: string, text: string, out: string | undefined, head: string | undefined): void {
   if (out === undefined) {
@@ -102,7 +136,7 @@ function emit(ctx: CommandContext, id: string, text: string, out: string | undef
     return;
   }
   const file = writeAgentFile(ctx.root, id, out, text);
-  ctx.stdout.write((head === undefined ? '' : 'Head: ' + head + '\n') + 'file: ' + file + '\n');
+  ctx.stdout.write((head === undefined ? '' : 'Head: ' + head + '\n') + 'file: ' + file + '\n' + sizeLines(text));
 }
 
 /** A full 40 or 64 digit sha as its first twelve digits; any other ref as typed. */

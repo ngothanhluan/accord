@@ -739,12 +739,14 @@ function branchPaths(root: string, def: string, tip: string): string[] {
  * ST-LN-96 D-04, D-16 Option A: the ticket's files whose contents differ between the commit `sha` and `tip`, sorted by code point. The ticket's files are `own`
  * (the paths its branch changes at `tip`) together with the paths it changed at `sha` (from that commit's merge base), less the ticket's own records. Only
  * those paths are compared, so a change main brought to an unrelated file is never counted. An empty path set is no change: no pathspec would mean every path.
- * One code for gate done (`gitContentSince`) and the stage trace (`rewrittenAfter`), so the two cannot disagree.
+ * One code for gate done (`gitContentSince`) and the stage trace (`rewrittenAfter`), so the two cannot disagree. `odd` holds the changed map paths a side gives a mode that is not a regular
+ * non-executable file, which the stage trace hands on as the commit's `oddModes` so its reading of the map is the gate's.
  */
-function changedSince(root: string, id: string, def: string, tip: string, sha: string, own: string[], isMapPath: (path: string) => boolean): string[] {
+function changedSince(root: string, id: string, def: string, tip: string, sha: string, own: string[], isMapPath: (path: string) => boolean): { changed: string[]; odd: string[] } {
   // the map paths are compared too, by mode: one that stayed a regular non-executable file is the map and is dropped below, one that became a symlink, an executable or a submodule is not
   const paths = [...new Set([...own, ...branchPaths(root, def, sha)])].filter((p) => isMapPath(p) || !ownRecordsOnly(id, [p], isMapPath));
   const changed = new Set<string>();
+  const odd = new Set<string>();
   for (let i = 0; i < paths.length; i += CONTENT_BATCH) {
     const raw = execFileSync('git', ['diff', '--raw', '-z', '--no-renames', '--no-abbrev', sha, tip, '--', ...paths.slice(i, i + CONTENT_BATCH).map((q) => ':(literal)' + q)], {
       cwd: root,
@@ -752,9 +754,12 @@ function changedSince(root: string, id: string, def: string, tip: string, sha: s
       stdio: ['ignore', 'pipe', 'pipe'],
       maxBuffer: 64 * 1024 * 1024,
     });
-    for (const e of rawEntries(raw)) if (e.odd || !isMapPath(e.path)) changed.add(e.path);
+    for (const e of rawEntries(raw)) {
+      if (e.odd || !isMapPath(e.path)) changed.add(e.path);
+      if (e.odd && isMapPath(e.path)) odd.add(e.path);
+    }
   }
-  return [...changed].sort(byCodePoint);
+  return { changed: [...changed].sort(byCodePoint), odd: [...odd].sort(byCodePoint) };
 }
 
 /**
@@ -823,7 +828,7 @@ export function contentSinceOf(root: string, id: string, sha: string, isMapPath:
     }
     if (memo.def === undefined) return undefined;
     memo.own ??= branchPaths(root, memo.def, 'HEAD');
-    return { changed: changedSince(root, id, memo.def, 'HEAD', sha, memo.own, isMapPath) };
+    return { changed: changedSince(root, id, memo.def, 'HEAD', sha, memo.own, isMapPath).changed };
   } catch {
     // Any git failure leaves no verdict: the sha comparison and its reason stand, which refuses.
     return undefined;
@@ -939,7 +944,7 @@ export function isAncestorOf(root: string, sha: string, ref: string): boolean | 
  * ST-LN-96 D-04, D-16 Option A, t1-ac-4: what the after-verify readers give a ticket whose start commit (the commit its ticks or its verification
  * were made against) is in no tip's history, because a rebase or a team script rewrote it. The stage trace answers as gate done does (`gitContentSince`),
  * from the same path set and batched diff (`changedSince`): `[]` when no ticket file changed; one entry `{ sha: <tip commit>, parents: [], files: <changed> }` when
- * some did, which `progressOf` reads as a hand-made commit with no parent, so verify again with no review base; the same entry with no `files` when the start
+ * some did, with `oddModes` naming the changed map paths that are not a regular non-executable file, which `progressOf` reads as a hand-made commit with no parent, so verify again with no review base; the same entry with no `files` when the start
  * is not in this clone or git cannot compare. `undefined` when the rule does not apply and today's reading stands: the start is an ancestor of a tip (a merge of
  * main after verify still asks again), it is an ancestor of the default ref (the work is already there), or git cannot say. A git failure after that reads as verify.
  */
@@ -966,8 +971,8 @@ function rewrittenAfter(root: string, id: string, start: string, tips: string[],
   const unknown: AfterVerify = [{ sha: head, parents: [] }];
   if (!present || def === undefined) return unknown;
   try {
-    const changed = changedSince(root, id, def, tips[0] as string, sha, branchPaths(root, def, tips[0] as string), isMapPath);
-    return changed.length === 0 ? [] : [{ sha: head, parents: [], files: changed }];
+    const { changed, odd } = changedSince(root, id, def, tips[0] as string, sha, branchPaths(root, def, tips[0] as string), isMapPath);
+    return changed.length === 0 ? [] : [{ sha: head, parents: [], files: changed, ...(odd.length === 0 ? {} : { oddModes: odd }) }];
   } catch {
     return unknown;
   }

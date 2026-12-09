@@ -243,6 +243,20 @@ describe('a map refresh after verify on a rewritten branch', () => {
     for (const f of found) expect(f.reason).toMatch(/these ticket files changed since: .*floorplan\/architecture\.json/);
   }, 120_000);
 
+  it('risk:regression with floorplan a commit after the rebase that only makes floorplan/architecture.json executable moves the stage as a code commit does, so status and gate done agree (SM-06)', async () => {
+    const code = rebased();
+    writeFiles(code, { [EXPORT]: 'export const write = 3;\n' });
+    commitMsg(code, 'hand-made code');
+    const repo = rebased();
+    writeFiles(repo, { 'floorplan/architecture.json': '{"parts":[]}\n' });
+    commitMsg(repo, 'refresh the map');
+    const before = await stage(repo);
+    expect(await stage(code)).not.toBe(before);
+    commitModes(repo, { 'floorplan/architecture.json': '100755' }, 'the map file becomes executable');
+    expect((await stale(repo)).map((f) => f.rule)).toContain('gate.stale-review');
+    expect(await stage(repo)).toBe(await stage(code));
+  }, 180_000);
+
   it('risk:security control with floorplan a commit after the rebase that changes only floorplan/evil.mjs is refused, naming it among the changed ticket files (SM-06, T-14-48)', async () => {
     const repo = rebased();
     writeFiles(repo, { 'floorplan/evil.mjs': 'export const evil = 1;\n' });

@@ -203,8 +203,8 @@ export { applyProductActions, nextRuleNumber, parseProductActions } from './prod
 export type { AppliedActions, ApplyOptions, ParsedActions, ProductAction, ProductKind, ProductOrigin, WrittenLine } from './product/write.js';
 export { PRODUCT_KINDS, PROPOSED_LINE, checkProposed, parseProposed, proposalAnswers, proposalsOf } from './product/proposed.js';
 export type { ParsedProposal, ProposalAnswers, ProposalSource, ProposedResult, RecordedProposal } from './product/proposed.js';
-export { MAP_FOLDER, MAP_TOOLS, mapEnabled, mapStale, underMapFolder } from './product/map.js';
-export type { MapStaleDraft, MapStaleInput } from './product/map.js';
+export { MAP_FOLDER, MAP_LAYOUTS, MAP_TOOLS, mapEnabled, mapExcludes, mapGenerated, mapLayout, mapLayoutOf, mapPathMatches, mapPathOf, mapPathspecs, mapStale, underMapFolder } from './product/map.js';
+export type { MapLayout, MapStaleDraft, MapStaleInput } from './product/map.js';
 export { SECRET_FIX, secretProblem } from './product/secret.js';
 export type { SecretProblem } from './product/secret.js';
 export { PRODUCT_PR_HEADING, PRODUCT_PR_INTRO, productPrBlock } from './product/pr-block.js';

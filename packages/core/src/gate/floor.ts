@@ -192,6 +192,7 @@ export const OVERRIDABLE: readonly string[] = [
   'lint.product-cap',
   'lint.glossary-duplicate',
   'lint.glossary-entry',
+  'lint.map-generated',
 ];
 
 const OVERRIDABLE_SET: ReadonlySet<string> = new Set(OVERRIDABLE);

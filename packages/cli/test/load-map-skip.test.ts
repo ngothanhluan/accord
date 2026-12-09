@@ -112,8 +112,10 @@ describe('the map.tool setting', () => {
     }
   }, 120_000);
 
-  it('risk:security every tool name is refused until the owner has chosen one, the two candidates included (SM-03)', async () => {
-    for (const word of ['floorplan', 'archify', 'Floorplan', 'auto', 'true', '""']) {
+  it('risk:security map.tool floorplan is accepted, and every other word is refused, the other candidate and a path included (SM-03)', async () => {
+    const ok = await run(['lint'], withConfig('map:\n  tool: floorplan\n'));
+    expect(schemaErrors(ok.out), ok.out).toEqual([]);
+    for (const word of ['archify', 'Floorplan', 'auto', 'true', '""', 'accord/map']) {
       const lint = await run(['lint'], withConfig(`map:\n  tool: ${word}\n`));
       expect(lint.code, word).toBe(1);
       expect(schemaErrors(lint.out).length, word).toBeGreaterThan(0);
@@ -133,8 +135,9 @@ describe('the map.tool setting', () => {
 });
 
 describe('the stale-map check', () => {
-  /** A sandbox on main holding the config (with `extra`), one source file and, when `committed`, a map file; every file in its own commit with a fixed identity. */
-  function history(extra: string, committed: boolean): string {
+  const FLOORPLAN = 'map:\n  tool: floorplan\n';
+  /** A sandbox on main whose base commit holds the config (with `extra`) and `src/a.ts`, then one commit per entry of `commits`, each with a fixed identity. */
+  function history(extra: string, commits: Record<string, string>[]): string {
     const repo = makeEmptyRepo();
     sandboxes.push(repo);
     gitRun(repo, 'symbolic-ref', 'HEAD', 'refs/heads/main');
@@ -142,10 +145,10 @@ describe('the stale-map check', () => {
     gitRun(repo, 'config', 'user.name', 'a');
     writeFiles(repo, { 'accord/config.yml': CONFIG + extra, 'src/a.ts': 'export const a = 1;\n' });
     commitMsg(repo, 'base');
-    if (committed) {
-      writeFiles(repo, { 'accord/map/part-a.json': '{"parts":["a"]}\n' });
-      commitMsg(repo, 'map');
-    }
+    commits.forEach((files, i) => {
+      writeFiles(repo, files);
+      commitMsg(repo, 'commit ' + i);
+    });
     return repo;
   }
   const auditSpawns = async (repo: string): Promise<{ argv: string[][]; out: string }> => {
@@ -159,31 +162,45 @@ describe('the stale-map check', () => {
       spawnLog.on = false;
     }
   };
+  const staleLines = (out: string): string[] => out.split('\n').filter((l) => l.startsWith('gap: map-stale:'));
+  const MAP_COMMIT = { 'floorplan/architecture.json': '{"parts":["a"]}\n' };
+  const REST: Record<string, string>[] = [{ 'src/a.ts': 'export const a = 2;\n' }, { 'accord/notes.md': 'a note\n' }];
 
-  it('risk:resource with map.tool none or no key the audit holds no map-stale and starts the git processes it starts with no map folder at all (SM-05)', async () => {
-    const bare = await auditSpawns(history('', false));
+  it('risk:resource control with map.tool none or no key the audit holds no map-stale and starts the git processes it starts with no map at all, floorplan/ files tracked (SM-05)', async () => {
+    const bare = await auditSpawns(history('', []));
     for (const extra of ['', 'map:\n  tool: none\n']) {
-      const withMap = await auditSpawns(history(extra, true));
+      const withMap = await auditSpawns(history(extra, [{ 'accord/map/part-a.json': '{"parts":["a"]}\n' }, MAP_COMMIT, { 'floorplan/graph.json': '{}\n', 'floorplan/serve.mjs': 'x\n' }, ...REST]));
       expect(withMap.out, extra).not.toContain('map-stale');
       expect(withMap.argv.length, extra).toBe(bare.argv.length);
-      expect(withMap.argv.flat().some((a) => a.includes('accord/map')), extra).toBe(false);
+      expect(withMap.argv.flat().some((a) => a.includes('accord/map') || a.includes('floorplan')), extra).toBe(false);
     }
     expect(bare.out).not.toContain('map-stale');
   }, 180_000);
 
-  it('risk:resource a set tool reads the map history with two git processes however many commits follow, and names them (SM-05)', () => {
-    const repo = history('', true);
-    for (let i = 0; i < 3; i++) {
-      writeFiles(repo, { 'src/a.ts': `export const a = ${i + 2};\n` });
-      commitMsg(repo, 'change ' + i);
-    }
-    writeFiles(repo, { 'accord/notes.md': 'a note\n' });
-    commitMsg(repo, 'a record');
+  it('risk:security with floorplan only a commit to a committed map file is a map commit: a description refresh clears the warning and a commit to floorplan/evil.mjs brings it back (SM-05)', async () => {
+    const repo = history(FLOORPLAN, [MAP_COMMIT, ...REST]);
+    const first = await auditSpawns(repo);
+    expect(staleLines(first.out)).toHaveLength(1);
+    expect(staleLines(first.out)[0]).toContain('1 commit has');
+    const none = await auditSpawns(history('map:\n  tool: none\n', [MAP_COMMIT, ...REST]));
+    expect(first.argv.length).toBe(none.argv.length + 2);
+    writeFiles(repo, { 'floorplan/descriptions/core.json': '{"core":1}\n' });
+    commitMsg(repo, 'refresh a description');
+    expect(staleLines((await auditSpawns(repo)).out)).toEqual([]);
+    writeFiles(repo, { 'floorplan/evil.mjs': 'export const evil = 1;\n' });
+    commitMsg(repo, 'code under the map folder');
+    const back = staleLines((await auditSpawns(repo)).out);
+    expect(back).toHaveLength(1);
+    expect(back[0]).toContain('1 commit has');
+  }, 240_000);
+
+  it('risk:resource with floorplan the map history is read with two git processes however many commits follow, and names them (SM-05)', () => {
+    const repo = history('', [MAP_COMMIT, { 'src/a.ts': 'export const a = 2;\n' }, { 'src/a.ts': 'export const a = 3;\n' }, { 'src/a.ts': 'export const a = 4;\n' }, { 'accord/notes.md': 'a note\n' }]);
     spawnLog.calls = [];
     spawnLog.on = true;
     let found: { facts: { name: string }[]; gaps: { id: string; text: string }[] };
     try {
-      found = staleMap(repo, 'a-tool');
+      found = staleMap(repo, 'floorplan');
     } finally {
       spawnLog.on = false;
     }
@@ -192,20 +209,68 @@ describe('the stale-map check', () => {
     expect(found.gaps[0].text).toContain('3 commits');
     expect(staleMap(repo, 'none')).toEqual({ facts: [], gaps: [] });
     expect(staleMap(repo, undefined)).toEqual({ facts: [], gaps: [] });
+    expect(staleMap(repo, 'Floorplan')).toEqual({ facts: [], gaps: [] });
   }, 120_000);
 
-  it('risk:regression a set tool with no map committed says so with one git process, and a repository whose map is as new as its code says nothing (SM-05)', () => {
-    const none = history('', false);
+  it('risk:security with floorplan and no committed map file tracked, floorplan/evil.mjs included, the check says no map is committed under floorplan/ yet with one git process (SM-05)', () => {
+    const repo = history('', [{ 'floorplan/evil.mjs': 'export const evil = 1;\n' }]);
     spawnLog.calls = [];
     spawnLog.on = true;
     let found: { gaps: { id: string; text: string }[] };
     try {
-      found = staleMap(none, 'a-tool');
+      found = staleMap(repo, 'floorplan');
     } finally {
       spawnLog.on = false;
     }
     expect(spawnLog.calls.length).toBe(1);
-    expect(found.gaps[0].text).toContain('no map is committed under accord/map/ yet');
-    expect(staleMap(history('', true), 'a-tool').gaps).toEqual([]);
+    expect(found.gaps.map((g) => g.id)).toEqual(['map-stale']);
+    expect(found.gaps[0].text).toContain('no map is committed under floorplan/ yet');
+    expect(staleMap(history('', [MAP_COMMIT]), 'floorplan').gaps).toEqual([]);
+  }, 120_000);
+});
+
+describe('the rebuilt map files', () => {
+  type Found = { rule: string; reason: string; file: string; level: string };
+  const REBUILT = ['floorplan/.cache/scan.json', 'floorplan/graph.json', 'floorplan/index.html', 'floorplan/recent-work.json', 'floorplan/serve.mjs'];
+  const KEPT = ['floorplan/.gitignore', 'floorplan/architecture.json', 'floorplan/custom-flows.json', 'floorplan/descriptions/core.json', 'src/floorplan/graph.json'];
+  /** A tracked fixture whose config ends with `extra` and which holds each of `paths`. */
+  function trackedWith(extra: string, paths: string[]): string {
+    const repo = makeRepo();
+    sandboxes.push(repo);
+    const file = join(repo, 'accord', 'config.yml');
+    writeFileSync(file, readFileSync(file, 'utf8') + extra);
+    writeFiles(repo, Object.fromEntries(paths.map((p) => [p, p.endsWith('.gitignore') ? '*\n' : '{}\n'])));
+    gitRun(repo, 'config', 'user.email', 'an@example.com');
+    gitRun(repo, 'config', 'user.name', 'an');
+    gitRun(repo, 'add', '-f', '--', ...paths);
+    commitMsg(repo, 'fixture');
+    return repo;
+  }
+  const mapFindings = async (repo: string): Promise<{ code: number; found: Found[] }> => {
+    const r = await run(['lint', '--json'], repo);
+    return { code: r.code, found: (JSON.parse(r.out).findings as Found[]).filter((f) => f.rule === 'lint.map-generated') };
+  };
+
+  it('risk:security with floorplan each tracked rebuilt file is one lint.map-generated error naming it and git rm --cached (SM-06)', async () => {
+    const { code, found } = await mapFindings(trackedWith('map:\n  tool: floorplan\n', REBUILT));
+    expect(code).toBe(1);
+    expect(found.map((f) => f.file).sort()).toEqual(REBUILT);
+    for (const f of found) {
+      expect(f.level).toBe('error');
+      expect(f.reason).toContain(f.file);
+      expect(f.reason).toContain(`git rm --cached ${f.file}`);
+    }
+  }, 120_000);
+
+  it('risk:regression control with floorplan the committed map files, floorplan/.gitignore and src/floorplan/graph.json get no lint.map-generated finding (SM-06)', async () => {
+    const { found } = await mapFindings(trackedWith('map:\n  tool: floorplan\n', KEPT));
+    expect(found).toEqual([]);
+  }, 120_000);
+
+  it('risk:regression control with map.tool none or no key the rebuilt files get no lint.map-generated finding (SM-06)', async () => {
+    for (const extra of ['', 'map:\n  tool: none\n']) {
+      const { found } = await mapFindings(trackedWith(extra, REBUILT));
+      expect(found, extra).toEqual([]);
+    }
   }, 120_000);
 });

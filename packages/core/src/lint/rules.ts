@@ -48,6 +48,7 @@ import { conventionsFile } from '../product/lines.js';
 import { conventionsEnforcedBy } from '../product/enforced-by.js';
 import { productCap } from '../product/cap.js';
 import { glossaryDuplicate, glossaryEntry } from '../product/glossary.js';
+import { mapGenerated } from '../product/map.js';
 import { productRuleDuplicate, productRuleId, productRuleOrigin } from '../product/rules.js';
 import { researchReference } from './research.js';
 import { testUntraced } from './tests.js';
@@ -135,4 +136,6 @@ export const RULES: readonly Rule[] = [
   { id: 'lint.template-section', level: 'error', profiles: ['build', 'maintain'], check: templateSection },
   // Phase 11 D-05 (11-ac-5): a malformed lens file is an error, LOCKED (gate/floor.ts): a team that could lower it would lose a review check without a word. No claim cut-off: it reads the team's files, not a ticket.
   { id: 'lint.lens-file', level: 'error', profiles: ['build', 'maintain'], check: lensFile },
+  // Overridable (a team may lower it), and no claim cut-off: it reads the team's tree, not a ticket. A rebuilt map file may hold local paths and the origin URL.
+  { id: 'lint.map-generated', level: 'error', profiles: ['build', 'maintain'], check: mapGenerated },
 ];

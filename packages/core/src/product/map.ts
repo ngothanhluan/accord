@@ -1,5 +1,7 @@
-// The system map: a picture of the repository for the person, written by a tool in the person's own session and committed under one fixed folder. Accord never reads that folder as accord text, never
-// hands any of it to an agent, and never lets a refresh of it stale a ticket's review. Pure: no I/O and no `node:` import.
+// The system map: a picture of the repository for the person, written by a tool in the person's own session. The map is the configured tool's committed files and nothing else: accord never reads
+// them as accord text, never hands any of them to an agent, and never lets a refresh of them stale a ticket's review, while every other path in the tool's folder is ordinary code to reviewers.
+// Pure: no I/O and no `node:` import.
+import type { RepoSnapshot } from '../model/snapshot.js';
 
 /** The fixed folder the committed map lives in. */
 export const MAP_FOLDER = 'accord/map/';
@@ -7,15 +9,105 @@ export const MAP_FOLDER = 'accord/map/';
 /** True for a path inside the map folder: the folder with its slash, so `accord/map.md` and `accord/mapx/a.md` are not under it. */
 export const underMapFolder = (path: string): boolean => path.startsWith(MAP_FOLDER);
 
-/** The tools `map.tool` accepts. Only `none` (no system map) is accepted until a tool has been run on real repositories and chosen; the schema enum is this list. */
-export const MAP_TOOLS: readonly string[] = ['none'];
+/**
+ * Where one tool keeps its map, as repository-relative patterns of three shapes: an exact path, a folder ending in `/` that holds everything under it, and a last segment `*<suffix>` whose star never
+ * crosses a `/`. `committed` are the files a team commits and the map is made of; `generated` are the files the tool rebuilds, which may hold local paths and must not be committed.
+ */
+export interface MapLayout {
+  folder: string;
+  committed: readonly string[];
+  generated: readonly string[];
+}
 
-/** True when a tool is set: the key holds a word other than `none`. With none set, no map text, warning or step appears anywhere. */
-export const mapEnabled = (tool: string | undefined): boolean => tool !== undefined && tool !== '' && tool !== 'none';
+const layout = (folder: string, committed: string[], generated: string[]): MapLayout => Object.freeze({ folder, committed: Object.freeze(committed), generated: Object.freeze(generated) });
 
-/** What the repository's history says of the map: `enabled` is true only when a tool is set, `lastMapCommit` the last commit that changed the map folder, `laterCommits` the commits since then that changed a path outside accord/. */
+/**
+ * Each accepted value of `map.tool` and its layout. With none the committed map is everything under accord/map/, as before a tool was chosen. The floorplan lists copy the Committed and Generated
+ * lines of the chosen tool in docs/benchmark/phase-14-map-tools.md, which a test holds equal.
+ */
+export const MAP_LAYOUTS: Readonly<{ none: MapLayout; floorplan: MapLayout }> = Object.freeze({
+  none: layout('accord/map/', ['accord/map/'], []),
+  floorplan: layout(
+    'floorplan/',
+    ['floorplan/architecture.json', 'floorplan/descriptions/*.json', 'floorplan/custom-flows.json'],
+    ['floorplan/graph.json', 'floorplan/index.html', 'floorplan/*.mjs', 'floorplan/.cache/', 'floorplan/recent-work.json'],
+  ),
+});
+
+/** The tools `map.tool` accepts: the keys of the layouts. The schema enum is this list. */
+export const MAP_TOOLS: readonly string[] = Object.freeze(Object.keys(MAP_LAYOUTS));
+
+const accepted = (tool: string | undefined): tool is keyof typeof MAP_LAYOUTS => typeof tool === 'string' && Object.hasOwn(MAP_LAYOUTS, tool);
+
+/** The layout of a configured value: its own entry for an accepted value, and the none layout for no value and for every value that is not accepted, so an invalid word never names a path outside accord/. */
+export const mapLayout = (tool: string | undefined): MapLayout => (accepted(tool) ? MAP_LAYOUTS[tool] : MAP_LAYOUTS.none);
+
+/** The layout the snapshot's config names. */
+export const mapLayoutOf = (snapshot: RepoSnapshot): MapLayout => mapLayout(snapshot.config?.map?.tool);
+
+/** True when a tool is set: an accepted value other than `none`. With none set, no map text, warning or step appears anywhere. */
+export const mapEnabled = (tool: string | undefined): boolean => accepted(tool) && tool !== 'none';
+
+/** True when the path matches the pattern, in the three shapes a layout uses; no glob library, so a shape nobody wrote is never accepted. */
+export function mapPathMatches(path: string, pattern: string): boolean {
+  if (pattern.endsWith('/')) return path.startsWith(pattern);
+  const cut = pattern.lastIndexOf('/') + 1;
+  const last = pattern.slice(cut);
+  if (!last.startsWith('*')) return path === pattern;
+  const dir = pattern.slice(0, cut);
+  const suffix = last.slice(1);
+  if (!path.startsWith(dir)) return false;
+  const rest = path.slice(dir.length);
+  return !rest.includes('/') && rest.length >= suffix.length && rest.endsWith(suffix);
+}
+
+/** The matcher of the map: true exactly for a path that matches one of the layout's committed patterns. */
+export const mapPathOf =
+  (layout: MapLayout): ((path: string) => boolean) =>
+  (path: string): boolean =>
+    layout.committed.some((pattern) => mapPathMatches(path, pattern));
+
+const SPECIAL = new Set(['*', '?', '[', ']']);
+/** A character meant literally in glob magic: a special one as its one-character class; never a backslash, which git for Windows reads as a path separator in a pathspec. */
+const literal = (text: string): string => [...text].map((c) => (SPECIAL.has(c) ? `[${c}]` : c)).join('');
+
+/**
+ * One committed pattern as glob-magic text that selects the same paths the matcher accepts. A folder gets `**` added. A star pattern keeps its leading star, which never crosses a `/` in glob magic.
+ * An exact path has its last character written as a one-character class, because git also selects every path under the plain text of a pathspec, and a branch can replace a map file with a directory
+ * of that name; a last character that is special is already its class.
+ */
+function globOf(pattern: string): string {
+  if (pattern.endsWith('/')) return literal(pattern) + '**';
+  const cut = pattern.lastIndexOf('/') + 1;
+  const last = pattern.slice(cut);
+  if (last.startsWith('*')) return literal(pattern.slice(0, cut)) + '*' + literal(last.slice(1));
+  const head = pattern.slice(0, -1);
+  const end = pattern.slice(-1);
+  return literal(head) + (SPECIAL.has(end) ? literal(end) : `[${end}]`);
+}
+
+/** The git pathspecs that select the layout's committed map paths. */
+export const mapPathspecs = (layout: MapLayout): string[] => layout.committed.map((p) => ':(glob)' + globOf(p));
+
+/** The git pathspecs that leave the layout's committed map paths out of a diff, a log or a count. */
+export const mapExcludes = (layout: MapLayout): string[] => layout.committed.map((p) => ':(exclude,glob)' + globOf(p));
+
+/** The lint check of a rebuilt map file: one draft per path of the tree that matches a generated pattern of the configured layout. With none, or no key, there is none. */
+export function mapGenerated(snapshot: RepoSnapshot): { file: string; reason: string }[] {
+  const { generated } = mapLayoutOf(snapshot);
+  if (generated.length === 0) return [];
+  return snapshot.tree
+    .filter((path) => generated.some((pattern) => mapPathMatches(path, pattern)))
+    .map((path) => ({
+      file: path,
+      reason: `the map file ${path} is rebuilt by the map tool and may hold local paths and the origin URL - fix: git rm --cached ${path}, and commit only the files the map setting lists`,
+    }));
+}
+
+/** What the repository's history says of the map: `enabled` is true only when a tool is set, `folder` the configured tool's folder, `lastMapCommit` the last commit that changed a committed map file, `laterCommits` the commits since then that changed a path outside accord/ and outside the committed map files. */
 export interface MapStaleInput {
   enabled: boolean;
+  folder: string;
   lastMapCommit?: string;
   laterCommits: number;
 }
@@ -26,13 +118,15 @@ export interface MapStaleDraft {
   fix: string;
 }
 
-const FIX = 'refresh the map with the configured map tool in your own session and commit accord/map/ in the pull request of a ticket; nothing is blocked';
+const fixOf = (folder: string): string =>
+  `refresh the map with the tool's own update steps in your own session and commit the files the map setting lists under ${folder} in the pull request of a ticket; nothing is blocked`;
 
 /** The stale-map warning, or undefined when no tool is set or the map is as new as the code. The main repository only: a ticket's changes in another repository are not counted. */
 export function mapStale(input: MapStaleInput): MapStaleDraft | undefined {
   if (!input.enabled) return undefined;
-  if (input.lastMapCommit === undefined) return { text: 'no map is committed under ' + MAP_FOLDER + ' yet', fix: FIX };
+  const fix = fixOf(input.folder);
+  if (input.lastMapCommit === undefined) return { text: 'no map is committed under ' + input.folder + ' yet', fix };
   if (input.laterCommits <= 0) return undefined;
   const n = input.laterCommits;
-  return { text: `the map was last committed at ${input.lastMapCommit} and ${n} ${n === 1 ? 'commit has' : 'commits have'} changed the repository outside accord/ since`, fix: FIX };
+  return { text: `the map was last committed at ${input.lastMapCommit} and ${n} ${n === 1 ? 'commit has' : 'commits have'} changed the repository outside accord/ since`, fix };
 }

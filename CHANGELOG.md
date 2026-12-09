@@ -6,10 +6,11 @@ Each section lists what changes for tickets in flight and for repositories pinne
 
 ### New
 
-None.
+- `accord review-package <id> --out <file>` prints after `file:` a `size:` line with the package's bytes and its three largest sections, and a `split:` line when the package is over 262144 bytes, which names the review by area the review stage already uses; nothing is split for you. (#522)
 
 ### Changes to watch
 
+- The `## Diff` of a review package leaves out accord's ticket records (`accord/tickets/**`) and `accord/tests-baseline.txt`; `## Stat` still lists them and one line under it counts them, and the security triggers, slop and undeclared files still read the whole diff. A script that reads the stdout of `--out` now gets a `size:` line, and sometimes a `split:` line, after `file:`. (#522)
 - `accord pr wait` no longer ends on feedback written by the gh user running it or by the pull request's author (their reviews, comments and inline comments, thread replies or not); those items are not counted on the `ignored` line either. A person who reviews their own pull request on GitHub is no longer woken by it and says so in the session instead. (#519)
 
 ### Fixes

@@ -32,7 +32,7 @@ import { exportHead } from '../load/export-head.js';
 import type { HeadExport } from '../load/export-head.js';
 import { defaultRefOf, UsageError } from '../load/fs.js';
 import { readLensFiles } from '../load/lens-files.js';
-import { mapFilesLine, packageDiff, repairedBatches, why } from '../load/package-diff.js';
+import { mapFilesLine, packageDiff, rereadBatches, why } from '../load/package-diff.js';
 import { originUrl, productChange, readProductText } from '../load/product.js';
 import { assertAgentFile, DIFF_FOLDER, writeAgentFile } from '../load/report.js';
 import { shown } from '../load/script-trust.js';
@@ -164,8 +164,8 @@ export function diffPackage(ctx: CommandContext, base: string | undefined, head:
   try {
     // def undefined: no merge from a default branch is left out, since these two commits are the whole question
     pkg = packageDiff(ctx.root, { base: baseSha, head: headSha, def: undefined, allowPlainLog: false, parts: true, mapLayout });
-    // a map path the range repairs is shown, so its lines count and a reply covers it
-    const again = repairedBatches(pkg.repaired);
+    // a path the package reads again by its literal name is shown, so its lines count and a reply covers it
+    const again = rereadBatches(pkg.reread);
     lines = changedLines(ctx.root, range, noMap) + again.reduce((n, batch) => n + changedLines(ctx.root, range, batch), 0);
     changes = [...changedFiles(ctx.root, range, noMap), ...again.flatMap((batch) => changedFiles(ctx.root, range, batch))];
   } catch (e) {

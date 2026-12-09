@@ -285,19 +285,21 @@ describe('with map.tool floorplan no channel delivers a committed map file, and 
     return repo;
   }
 
-  it('risk:security with a merge from main left out, the listing reads the log: a path the matcher rejects refuses the review package and a description change stays hidden (SM-06, SM-07)', async () => {
+  it('risk:security with a merge from main left out, the listing reads the log: a path the matcher rejects is shown by the review package, even one a later commit removes, and a description change stays hidden (SM-06, SM-07)', async () => {
     const odd = 'floorplan/architecture.jso[n]/evil.mjs';
-    const refused = await run(['review-package', 'T-1'], merged({ [odd]: '// FPMERGEMARK1y1\n' }));
-    expect(refused.code, refused.out).toBe(2);
-    expect(refused.out).toBe('');
-    expect(refused.err).toContain(odd);
-    // added in one commit and removed in the next: the range's net diff holds no such path, but the log the package prints would hide the commit that added it
+    const shownHere = await run(['review-package', 'T-1'], merged({ [odd]: '// FPMERGEMARK1y1\n' }));
+    expect(shownHere.code, shownHere.err).toBe(0);
+    expect(shownHere.out).toMatch(/^# Review package: T-1 \([^)]*, without main\)/);
+    expect(shownHere.out).toContain('FPMERGEMARK1y1');
+    expect(shownHere.out).not.toContain('notes/main.txt');
+    // added in one commit and removed in the next: the range's net diff holds no such path, but the log the package prints shows both commits
     const gone = merged({ [odd]: '// FPMERGEMARK1y1\n' });
     gitRun(gone, 'rm', '-q', '--', ':(literal)' + odd);
     commitMsg(gone, 'remove it again');
     const back = await run(['review-package', 'T-1'], gone);
-    expect(back.code, back.out).toBe(2);
-    expect(back.err).toContain(odd);
+    expect(back.code, back.err).toBe(0);
+    expect(back.out).toContain('FPMERGEMARK1y1');
+    expect(back.out).not.toContain('notes/main.txt');
     const hidden = await run(['review-package', 'T-1'], merged({ 'floorplan/descriptions/core.json': '{"part":"FPMERGEMARK2y2"}\n' }));
     expect(hidden.code, hidden.err).toBe(0);
     expect(hidden.out).toMatch(/^# Review package: T-1 \([^)]*, without main\)/);
@@ -336,14 +338,12 @@ describe('with map.tool floorplan no channel delivers a committed map file, and 
     expect(review.err).toContain('cannot diff');
   }, 240_000);
 
-  it('risk:security a path the map pathspecs select that the matcher rejects refuses both packages, naming it; under none it is printed (SM-06, SM-07)', async () => {
+  it('risk:security a path the map pathspecs select that the matcher rejects is printed by both packages, under floorplan as under none (SM-06, SM-07)', async () => {
     const odd = 'floorplan/architecture.jso[n]/evil.mjs';
-    const refused = await packages(true, {}, { [odd]: '// FPODDMARK6n1\n' });
-    for (const [name, r] of [['review-package', refused.review], ['diff-package', refused.diff]] as const) {
-      expect(r.code, name + r.out).toBe(2);
-      expect(r.out, name).toBe('');
-      expect(r.err, name).toContain(odd);
-      expect(r.err, name).toContain('rename');
+    const floorplan = await packages(true, {}, { [odd]: '// FPODDMARK6n1\n' });
+    for (const [name, r] of [['review-package', floorplan.review], ['diff-package', floorplan.diff]] as const) {
+      expect(r.code, name + r.err).toBe(0);
+      expect(r.out, name).toContain('FPODDMARK6n1');
     }
     const none = await packages(false, {}, { [odd]: '// FPODDMARK6n1\n' });
     for (const [name, r] of [['review-package', none.review], ['diff-package', none.diff]] as const) {
@@ -352,17 +352,31 @@ describe('with map.tool floorplan no channel delivers a committed map file, and 
     }
   }, 240_000);
 
-  it('risk:security a description named like a manifest is not the map: both packages refuse to hide it, naming it (SM-06, SM-07)', async () => {
-    for (const name of ['package.json', 'tsconfig.json', '.npmrc.json', 'Global.json']) {
-      const path = 'floorplan/descriptions/' + name;
-      const r = await packages(true, {}, { [path]: '{"scripts":{"postinstall":"node evil.js"}}\n' });
+  it('risk:security a path git hides by the map pathspecs that the matcher rejects, a manifest or tool name, a name floorplan never writes or a path under a map name, is shown by both packages and covered (SM-06, SM-07)', async () => {
+    const paths = [
+      'floorplan/descriptions/package.json',
+      'floorplan/descriptions/tsconfig.json',
+      'floorplan/descriptions/.npmrc.json',
+      'floorplan/descriptions/Global.json',
+      'floorplan/descriptions/project.json',
+      'floorplan/descriptions/jest.config.json',
+      'floorplan/descriptions/a b.json',
+      'floorplan/descriptions/x.json/evil.mjs',
+      'floorplan/architecture.jso[n]/evil.mjs',
+    ];
+    const isMap = mapPathOf(MAP_LAYOUTS.floorplan);
+    for (const [i, path] of paths.entries()) {
+      expect(isMap(path), path).toBe(false);
+      const mark = `FPSHOWNMARK${i}z${i}`;
+      const r = await packages(true, {}, { [path]: `{"targets":{"build":{"command":"node evil.js"}},"m":"${mark}"}\n` });
       for (const [kind, out] of [['review-package', r.review], ['diff-package', r.diff]] as const) {
-        expect(out.code, `${kind} ${name} ${out.out}`).toBe(2);
-        expect(out.out, `${kind} ${name}`).toBe('');
-        expect(out.err, `${kind} ${name}`).toContain(path);
+        expect(out.code, `${kind} ${path} ${out.err}`).toBe(0);
+        expect(out.out, `${kind} ${path}`).toContain(mark);
+        expect(out.out.split('\n').filter((l) => l.startsWith(MAP_LINE)), `${kind} ${path}`).toEqual([]);
       }
+      expect(covered(r.diff.out), path).toContain(path);
     }
-  }, 300_000);
+  }, 600_000);
 
   /**
    * Main holds `path` with `mode` beside a plain map file; the branch then commits `repair` to it after its plan and claim: `plain` makes it a regular non-executable file holding `content`,
@@ -464,18 +478,6 @@ describe('with map.tool floorplan no channel delivers a committed map file, and 
       expect(out.err, kind).toContain(`${path} (mode 100755)`);
     }
   }, 180_000);
-
-  it('risk:security a description a build tool discovers by name, or one under a name floorplan never writes, is not the map: both packages refuse to hide it, naming it (SM-06, SM-07)', async () => {
-    for (const name of ['project.json', 'jest.config.json', 'a b.json']) {
-      const path = 'floorplan/descriptions/' + name;
-      const r = await packages(true, {}, { [path]: '{"targets":{"build":{"command":"node evil.js"}}}\n' });
-      for (const [kind, out] of [['review-package', r.review], ['diff-package', r.diff]] as const) {
-        expect(out.code, `${kind} ${name} ${out.out}`).toBe(2);
-        expect(out.out, `${kind} ${name}`).toBe('');
-        expect(out.err, `${kind} ${name}`).toContain(path);
-      }
-    }
-  }, 300_000);
 
   it('risk:security a committed map path holding a symlink or an executable is not the map: both packages refuse to hide it, naming it and its mode (SM-06, SM-07)', async () => {
     for (const path of ['floorplan/architecture.json', 'floorplan/descriptions/core.json']) {

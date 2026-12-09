@@ -50,9 +50,13 @@ it('risk:regression the build stage routes an executor BLOCKED on a decision tha
 });
 
 it('risk:regression the discuss stage and the planner keep a rare case that can lose, skip or duplicate user data an ask, not a Ruling (#521)', () => {
-  for (const [path, text] of [['intent-discuss.md', skill('.claude/skills/accord/intent-discuss.md')], ['accord-planner.md', agent('.claude/agents/accord-planner.md')]] as const) {
+  const pins = [
+    ['intent-discuss.md', skill('.claude/skills/accord/intent-discuss.md'), 'except a decision whose ' + CORE + ', which is asked however rare the case'],
+    ['accord-planner.md', agent('.claude/agents/accord-planner.md'), 'A decision whose ' + CORE + ' is an `ask`, however rare the case'],
+  ] as const;
+  for (const [path, text, pin] of pins) {
     expect(text, path).not.toBe('');
-    expect(text, path).toContain('a decision whose ' + CORE + ', however rare the case');
+    expect(text, path).toContain(pin);
   }
 });
 

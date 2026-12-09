@@ -12,9 +12,9 @@ const finding = (severity: 'Must' | 'Should' | 'Nice', n: number, ...marks: stri
 const build = (lines: string[], pin: string): RepoSnapshot => claimedUnder(scopeSnapshot({ review: v2Review([[{ lines }]]), facts: facts([[]]) }), pin);
 const kinds = (lines: string[], pin = FINDING_KIND_FROM): { line: number; reason: string }[] => kindProblems(build(lines, pin), 'T-1');
 
-it('risk:regression the kind list is fixed in core: 58 distinct ids, each in a group and of the id syntax (12-ac-10, D-19)', () => {
-  expect(FINDING_KINDS).toHaveLength(58);
-  expect(new Set(FINDING_KINDS).size).toBe(58);
+it('risk:regression the kind list is fixed in core: 63 distinct ids, each in a group and of the id syntax (12-ac-10, D-19)', () => {
+  expect(FINDING_KINDS).toHaveLength(63);
+  expect(new Set(FINDING_KINDS).size).toBe(63);
   for (const id of FINDING_KINDS) {
     expect(KIND_SYNTAX.test(id), id).toBe(true);
     expect(['intent', 'quality', 'integration', 'ui', 'smell'], id).toContain(id.split(':')[0]);

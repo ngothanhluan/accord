@@ -123,7 +123,7 @@ export const PACKAGE_BUDGET = 262_144;
 
 /**
  * The `size:` line of a package written with `--out`, and a `split:` line when it is over PACKAGE_BUDGET, each ending in a newline (#522). `text` is the whole package, whose bytes `size:` prints;
- * `counted` is the same package with the text of the repository's conventions, glossary and rules cut to the heading of each block (every reviewer of a split package is handed that text again, so
+ * `counted` is the same package with the product blocks (the ruleset, the epic block, the conventions, the glossary and the rules) cut to the heading of each block (every reviewer of a split package is handed that text again, so
  * splitting cannot remove it): the budget and the `largest:` list read it, so a heading inside that text is never ranked. Sections run from a line that starts `# ` or `## ` (after the title line) to the
  * next one; the three largest by UTF-8 bytes are listed, ties in package order, each heading through printable() and cut to 60 characters.
  */
@@ -147,7 +147,7 @@ export function sizeLines(text: string, counted: string = text): string {
     .slice(0, 3);
   const size = `size: ${total} bytes; largest: ${top.map((x) => `${x.heading} ${x.bytes}`).join(', ')}\n`;
   return budgeted > PACKAGE_BUDGET
-    ? size + `split: ${budgeted} bytes of the package count toward the ${PACKAGE_BUDGET} bytes one reviewer reads well (the conventions, glossary and rules text does not); review it by area, one reviewer per area and lens plus one integration reviewer, as the review stage does over about 1500 changed lines\n`
+    ? size + `split: ${budgeted} bytes of the package count toward the ${PACKAGE_BUDGET} bytes one reviewer reads well (the ruleset, epic, conventions, glossary and rules blocks do not); review it by area, one reviewer per area and lens plus one integration reviewer, as the review stage does over about 1500 changed lines\n`
     : size;
 }
 
@@ -693,7 +693,7 @@ export function reviewPackage(ctx: CommandContext, id: string, options: { base?:
   }
   parts.splice(parts.indexOf('## Stat'), 0, ...shown, ...product);
   if (others.text !== '') parts.push(others.text);
-  // #522: the blocks that carry the repository's own conventions, glossary and rules text count for their heading line alone toward the size budget; the branch's change to those files is part of the change and counts in full
+  // #522: the ruleset, epic, conventions, glossary and rules blocks count for their heading line alone toward the size budget; the branch's change to the product files is part of the change and counts in full
   const embedded = new Set(product.filter((block) => !block.startsWith(CHANGED_HEADING)));
   const counted = parts.map((part) => (embedded.has(part) ? part.split('\n', 1)[0] : part)).join('\n\n') + '\n';
   emit(ctx, id, parts.join('\n\n') + '\n', options.out, headLine, counted);

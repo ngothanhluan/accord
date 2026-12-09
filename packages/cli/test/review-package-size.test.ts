@@ -181,7 +181,7 @@ it('risk:regression a ticket claimed before the package records release keeps th
 }, 120_000);
 
 const SIZE = /^size: (\d+) bytes; largest: (.+)$/;
-const SPLIT = /^split: (\d+) bytes of the package count toward the 262144 bytes one reviewer reads well \(the conventions, glossary and rules text does not\); review it by area, one reviewer per area and lens plus one integration reviewer, as the review stage does over about 1500 changed lines$/;
+const SPLIT = /^split: (\d+) bytes of the package count toward the 262144 bytes one reviewer reads well \(the ruleset, epic, conventions, glossary and rules blocks do not\); review it by area, one reviewer per area and lens plus one integration reviewer, as the review stage does over about 1500 changed lines$/;
 
 /** The `<heading> <bytes>` entries of a size line's `largest:` list. */
 const largest = (list: string): { heading: string; bytes: number }[] =>
@@ -242,9 +242,9 @@ it('risk:resource a package over the 262144-byte budget prints a split line that
 }, 120_000);
 
 const OVER = (counted: number): string =>
-  `split: ${counted} bytes of the package count toward the 262144 bytes one reviewer reads well (the conventions, glossary and rules text does not); review it by area, one reviewer per area and lens plus one integration reviewer, as the review stage does over about 1500 changed lines`;
+  `split: ${counted} bytes of the package count toward the 262144 bytes one reviewer reads well (the ruleset, epic, conventions, glossary and rules blocks do not); review it by area, one reviewer per area and lens plus one integration reviewer, as the review stage does over about 1500 changed lines`;
 
-it('risk:resource the budget counts the package without the conventions, glossary and rules text: a large conventions file prints no split line, and its bytes stay in the size (#522)', async () => {
+it('risk:resource the budget counts the package without the ruleset, epic, conventions, glossary and rules blocks: a large conventions file prints no split line, and its bytes stay in the size (#522)', async () => {
   const rules = Array.from({ length: 4000 }, (_, i) => `- Rule number ${i} says the code under review keeps its names short and plain`).join('\n') + '\n';
   const repo = packageFixture('lane-m', { 'accord/product/conventions.md': rules });
   try {

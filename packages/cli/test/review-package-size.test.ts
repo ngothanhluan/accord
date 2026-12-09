@@ -75,6 +75,37 @@ it('risk:regression only the files accord writes under accord/tickets/ are left 
   }
 }, 120_000);
 
+const MARKER = '# from the default branch at ' + 'a'.repeat(40) + ': accord tests baseline --from-default-branch';
+
+it('risk:regression a change of the test baseline that is an exact marked append is left out of ## Diff and counted, and any other change of it stays in the diff (#522)', async () => {
+  const appended = packageFixture('lane-m', { 'accord/tests-baseline.txt': 'legacy#kept\n' });
+  try {
+    claimedUnder(appended, PACKAGE_RECORDS_FROM);
+    writeFiles(appended, { 'accord/tests-baseline.txt': 'legacy#kept\n' + MARKER + '\nnew#id\n' });
+    commitMsg(appended, 'baseline append');
+    const pkg = await run(['review-package', 'T-1'], appended);
+    expect(pkg.err).toBe('');
+    expect(section(pkg.out, '## Diff')).not.toContain('accord/tests-baseline.txt');
+    expect(section(pkg.out, '## Stat')).toContain('accord/tests-baseline.txt');
+    expect(section(pkg.out, '## Stat')).toContain(RECORDS_LINE(2));
+  } finally {
+    cleanup(appended);
+  }
+  const edited = packageFixture('lane-m', { 'accord/tests-baseline.txt': 'legacy#kept' + '\n' });
+  try {
+    claimedUnder(edited, PACKAGE_RECORDS_FROM);
+    // an unmarked id added by hand is a change the reviewer reads
+    writeFiles(edited, { 'accord/tests-baseline.txt': 'legacy#kept\nhand#added\n' });
+    commitMsg(edited, 'baseline hand edit');
+    const pkg = await run(['review-package', 'T-1'], edited);
+    expect(pkg.err).toBe('');
+    expect(section(pkg.out, '## Diff')).toContain('+hand#added');
+    expect(section(pkg.out, '## Stat')).toContain(RECORDS_LINE(1));
+  } finally {
+    cleanup(edited);
+  }
+}, 120_000);
+
 it('risk:regression a ticket claimed before the package records release keeps the whole diff, records and baseline in it, and no records line (#522)', async () => {
   const repo = packageFixture('lane-m');
   try {

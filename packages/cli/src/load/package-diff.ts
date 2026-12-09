@@ -2,9 +2,9 @@
 // each recorded round names, so the package a reviewer read and the one the gate checks are built by the same git commands. git only, literal argument
 // arrays, no shell, and nothing here writes.
 import { execFileSync } from 'node:child_process';
-import { diffFiles, mapExcludes, mapPathOf, mapPathspecs, plainMapMode, stageOff, workOf } from '@accord-dev/accord-core';
+import { diffFiles, mapExcludes, mapPathOf, mapPathspecs, plainMapMode, stageOff, TESTS_BASELINE, workOf } from '@accord-dev/accord-core';
 import type { MapLayout, RepoSnapshot } from '@accord-dev/accord-core';
-import { defaultRefOf, UsageError } from './fs.js';
+import { baselineAppendOnly, defaultRefOf, UsageError } from './fs.js';
 import { shown } from './script-trust.js';
 
 // No leading '-', so a ref can never be read as a git option; no spaces or shell metacharacters.
@@ -47,6 +47,23 @@ const RECORD_PATH = new RegExp(
 /** True for a path the review package leaves out of its printed `## Diff` (#522): one of the record files `RECORD_PATHSPECS` names. */
 export const isRecordPath = (path: string): boolean => RECORD_PATH.test(path);
 
+/** The pathspec that leaves the test baseline out of a read, added only when the range's change of it is an exact marked append. */
+const BASELINE_PATHSPEC = ':(exclude,glob)' + TESTS_BASELINE;
+
+/**
+ * Whether the test baseline's change from the merge base of `base` and `head` to `head` is an exact marked append (core's `appendedBlocks`: the lines `accord tests baseline --from-default-branch --yes` writes),
+ * which a review package leaves out of `## Diff` like a ticket record (#522). False for any other change of it and when git cannot say, so the diff keeps it.
+ */
+export function baselineAppended(root: string, base: string, head: string): boolean {
+  if (!REF.test(base) || !REF.test(head)) return false;
+  try {
+    const from = execFileSync('git', ['merge-base', base, head], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    return from !== '' && baselineAppendOnly(root, from, head);
+  } catch {
+    return false;
+  }
+}
+
 export interface PackageDiffOptions {
   base: string;
   /** a commit-ish: `HEAD` for the package of the branch, a recorded round's head for that round's package. */
@@ -61,15 +78,17 @@ export interface PackageDiffOptions {
   textLimit?: number;
   /** the configured system map, whose committed files no package of a reviewer carries: the caller's snapshot's layout, or the none layout for another repository's clone. */
   mapLayout: MapLayout;
-  /** also read `shownDiff`, the diff text without the ticket records and the test baseline (#522); only the main review package asks, so no other caller runs the second read. */
+  /** also read `shownDiff`, the diff text without the ticket records (#522); only the review package and the lens package ask, so no other caller runs the second read. */
   withoutRecords?: boolean;
+  /** with `withoutRecords`: the test baseline is left out of `shownDiff` too; the caller sets it only when `baselineAppended` says the change is an exact marked append. */
+  withoutBaseline?: boolean;
 }
 
 export interface PackageDiffResult {
   /** the diff text with ten lines of context, trailing whitespace removed; empty when there is none. */
   diff: string;
   /**
-   * with `withoutRecords`: the diff text with the ticket records and the test baseline left out, read with the same range, mode and steps as `diff`. `diff`, `stat` and `changed` keep the
+   * with `withoutRecords`: the diff text with the ticket records left out (and the test baseline, with `withoutBaseline`), read with the same range, mode and steps as `diff`. `diff`, `stat` and `changed` keep the
    * records, so every scan reads what `accord gate done` reads (#522).
    */
   shownDiff?: string;
@@ -281,7 +300,7 @@ export function packageDiff(root: string, o: PackageDiffOptions): PackageDiffRes
   const whole = diffOf([]);
   result.diff = whole.diff;
   if (whole.unread.length > 0) result.unread = whole.unread.sort();
-  if (o.withoutRecords === true) result.shownDiff = diffOf(RECORD_PATHSPECS).diff;
+  if (o.withoutRecords === true) result.shownDiff = diffOf(o.withoutBaseline === true ? [...RECORD_PATHSPECS, BASELINE_PATHSPEC] : RECORD_PATHSPECS).diff;
   const names = (paths: string[]): string[] =>
     excluded
       ? log(['--no-renames', '--name-only', '-z', '--format='], paths).split(/[\0\n]/).filter((p) => p !== '')

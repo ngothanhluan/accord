@@ -5,13 +5,14 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
-import { BUSINESS_RULES_FILE, changedTestLine, claimPinBefore, CONVENTIONS_FILE, deliveredLines, deliveredRules, epicBlock, GLOSSARY_FILE, interfaceSigns, isSha, lensesFor, MAP_LAYOUTS, mapLayoutOf, mapPathOf, matchedHunks, outsideScope, parseLens, PACKAGE_RECORDS_FROM, PRODUCT_RULES_FROM, productBlocks, redFirstTasks, securityExemptRounds, securitySpec, securityTriggers, slopLine, SMELL_LENS, SMELL_LENS_FROM, stageOff, triggerText, UI_LENS, undeclaredFiles, workOf } from '@accord-dev/accord-core';
+import { BUSINESS_RULES_FILE, changedTestLine, claimPinBefore, CONVENTIONS_FILE, deliveredLines, deliveredRules, epicBlock, GLOSSARY_FILE, interfaceSigns, isSha, lensesFor, MAP_LAYOUTS, mapLayoutOf, mapPathOf, matchedHunks, outsideScope, parseLens, PACKAGE_RECORDS_FROM, PRODUCT_RULES_FROM, productBlocks, redFirstTasks, securityExemptRounds, securitySpec, securityTriggers, slopLine, SMELL_LENS, SMELL_LENS_FROM, stageOff, TESTS_BASELINE, triggerText, UI_LENS, undeclaredFiles, workOf } from '@accord-dev/accord-core';
 import type { LensFile, RepoSnapshot } from '@accord-dev/accord-core';
 import { withClaimPins } from '../load/claim-facts.js';
 import { currentBranch, defaultRefOf, gitTracked, UsageError } from '../load/fs.js';
 import { lensRoundPackages } from '../load/lens-facts.js';
 import { readLensFiles } from '../load/lens-files.js';
-import { isRecordPath, mapFilesLine, packageDiff, REF, roundOneBase, why } from '../load/package-diff.js';
+import { baselineAppended, isRecordPath, mapFilesLine, packageDiff, REF, roundOneBase, why } from '../load/package-diff.js';
+import type { PackageDiffResult } from '../load/package-diff.js';
 import { cliRuleset, productChange, readProductText, resolveCommit } from '../load/product.js';
 import { resolveRepo, toPosix } from '../load/repos.js';
 import { redTestsChanged } from '../load/red-tests.js';
@@ -36,6 +37,27 @@ const recordsLine = (n: number): string =>
   `Ticket records left out of ## Diff: ${n === 1 ? '1 file' : `${n} files`} under accord/tickets/ or accord/tests-baseline.txt; read the ticket and its ledger from their files`;
 /** The `## Diff` body of a range that changes ticket records only (#522). */
 const RECORDS_ONLY = '(no changes outside the ticket records)';
+
+/** What a package's `## Diff` leaves out (#522): the ticket records, and the test baseline when its change is an exact marked append. Nothing for a ticket claimed before PACKAGE_RECORDS_FROM. */
+interface LeftOut {
+  records: boolean;
+  baseline: boolean;
+}
+
+function leftOutOf(root: string, claimed: RepoSnapshot, id: string, base: string, head: string): LeftOut {
+  if (claimPinBefore(claimed, id, PACKAGE_RECORDS_FROM)) return { records: false, baseline: false };
+  return { records: true, baseline: baselineAppended(root, base, head) };
+}
+
+/** The `packageDiff` options that ask for the diff without what `out` leaves out. */
+const leftOutOptions = (out: LeftOut | undefined): { withoutRecords: boolean; withoutBaseline: boolean } => ({ withoutRecords: out?.records === true, withoutBaseline: out?.baseline === true });
+
+/** The line to add under `## Stat` and the `## Diff` body of a package read with `leftOutOptions(out)`: the whole diff and no line when nothing was left out. */
+function diffBody(pkg: PackageDiffResult, out: LeftOut | undefined): { note: string; diff: string } {
+  if (pkg.shownDiff === undefined) return { note: '', diff: pkg.diff };
+  const n = pkg.changed.filter((p) => isRecordPath(p) || (out?.baseline === true && p === TESTS_BASELINE)).length;
+  return { note: n > 0 ? '\n\n' + recordsLine(n) : '', diff: pkg.shownDiff !== '' ? pkg.shownDiff : pkg.diff !== '' ? RECORDS_ONLY : '' };
+}
 
 interface SecuritySections {
   triggers: string;
@@ -419,13 +441,16 @@ function lensRoundPackage(ctx: CommandContext, id: string, name: string, asked: 
   }
   const range = `${abbrev(at.base)}...${abbrev(at.head)}`;
   let pkg;
+  let left: LeftOut | undefined;
   try {
-    pkg = packageDiff(ctx.root, { base: at.base, head: at.head, def: defaultRefOf(ctx.root), allowPlainLog: false, parts: true, mapLayout: mapLayoutOf(ctx.snapshot) });
+    left = leftOutOf(ctx.root, claimed, id, at.base, at.head);
+    pkg = packageDiff(ctx.root, { base: at.base, head: at.head, def: defaultRefOf(ctx.root), allowPlainLog: false, parts: true, mapLayout: mapLayoutOf(ctx.snapshot), ...leftOutOptions(left) });
   } catch (e) {
     if (e instanceof UsageError) throw e;
     throw new UsageError(`cannot diff round ${k} (${range}): ${why(e)}`);
   }
   const note = read.note === 'no-default-ref' ? ['(read from this checkout: no default branch)'] : [];
+  const body = diffBody(pkg, left);
   const parts = [
     `# Lens package: ${id} (${pkg.excluded ? `${range}, without ${pkg.short}` : range})\nHead: ${abbrev(at.head)}`,
     '## Team lenses',
@@ -433,9 +458,9 @@ function lensRoundPackage(ctx: CommandContext, id: string, name: string, asked: 
     '## Commits',
     pkg.commits || '(none)',
     '## Stat',
-    withMapLine(pkg.stat || '(no changes)', pkg.mapFiles),
+    withMapLine(pkg.stat || '(no changes)', pkg.mapFiles) + body.note,
     '## Diff',
-    pkg.diff || '(no changes)',
+    body.diff || '(no changes)',
   ];
   emit(ctx, id, parts.join('\n\n') + '\n', out, abbrev(at.head));
   return 0;
@@ -566,19 +591,19 @@ export function reviewPackage(ctx: CommandContext, id: string, options: { base?:
   try {
     // ST-LN-36: the package diff of a head is one function (the security record rule reads each round's head through it); ST-LN-26's exclusion of a merge from the default branch lives there.
     // #522: for a ticket claimed at or after PACKAGE_RECORDS_FROM the printed ## Diff leaves ticket records out through a second read; the security package prints no ## Diff, so it asks for none.
-    const pkg = packageDiff(ctx.root, { base, head: 'HEAD', def, allowPlainLog: old, parts: true, mapLayout: mapLayoutOf(ctx.snapshot), withoutRecords: options.security !== true && !claimPinBefore(claimedOf(), id, PACKAGE_RECORDS_FROM) });
+    const out = options.security === true ? undefined : leftOutOf(ctx.root, claimedOf(), id, base, 'HEAD');
+    const pkg = packageDiff(ctx.root, { base, head: 'HEAD', def, allowPlainLog: old, parts: true, mapLayout: mapLayoutOf(ctx.snapshot), ...leftOutOptions(out) });
     const changed = pkg.changed;
-    const records = pkg.shownDiff === undefined ? 0 : changed.filter(isRecordPath).length;
-    const shownDiff = pkg.shownDiff === undefined ? pkg.diff : pkg.shownDiff !== '' ? pkg.shownDiff : pkg.diff !== '' ? RECORDS_ONLY : '';
+    const body = diffBody(pkg, out);
     label = pkg.excluded ? `${base}..HEAD, without ${pkg.short}` : range;
     parts = [
       `# Review package: ${id} (${label})`,
       '## Commits',
       pkg.commits || '(none)',
       '## Stat',
-      withMapLine(pkg.stat || '(no changes)', pkg.mapFiles) + (records > 0 ? '\n\n' + recordsLine(records) : ''),
+      withMapLine(pkg.stat || '(no changes)', pkg.mapFiles) + body.note,
       '## Diff',
-      shownDiff || '(no changes)',
+      body.diff || '(no changes)',
     ];
     mapFiles = pkg.mapFiles;
     // ST-LN-36 D-05: the security triggers read the package's own diff text and changed list, so they run no git command of their own.

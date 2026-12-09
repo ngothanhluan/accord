@@ -11,8 +11,8 @@ export const fixtureTicket = (kind: PackageFixture): string => (kind === 'lane-s
 
 const RUN_BASE = 'export const one = 1;\nexport const two = 2;\nexport const three = 3;\n';
 
-/** Build the repository of `kind` with the branch checked out; the caller cleans it up. */
-export function packageFixture(kind: PackageFixture): string {
+/** Build the repository of `kind` with the branch checked out; the caller cleans it up. `baseFiles` are also committed in the base commit. */
+export function packageFixture(kind: PackageFixture, baseFiles: Record<string, string> = {}): string {
   const repo = makeEmptyRepo();
   try {
     gitRun(repo, 'config', 'user.email', 'an@example.com');
@@ -24,6 +24,7 @@ export function packageFixture(kind: PackageFixture): string {
       'accord/tickets/S-1.md': laneTicket('S-1', { lane: 'S', body: LANE_S_BODY }),
       'src/run.ts': RUN_BASE,
       'docs/notes.md': 'notes\n',
+      ...baseFiles,
     });
     const base = commitMsg(repo, 'base');
     gitRun(repo, 'branch', '-M', 'main');

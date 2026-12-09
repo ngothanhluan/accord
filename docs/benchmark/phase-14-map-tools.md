@@ -44,10 +44,10 @@ Neither tool found a business flow by itself, on either repository. floorplan's 
 
 ## Choice
 
-Chosen tool: none
-Committed: none
-Generated: none
-Refresh: none yet
-Flows: none
+Chosen tool: floorplan
+Committed: floorplan/architecture.json, floorplan/descriptions/*.json, floorplan/custom-flows.json
+Generated: floorplan/graph.json, floorplan/index.html, floorplan/*.mjs, floorplan/.cache/, floorplan/recent-work.json
+Refresh: the tool's own update steps in the person's session (`refresh.mjs`, the model rewrites each flagged entry, `build.mjs`, then `build.mjs --check`)
+Flows: floorplan/architecture.json and floorplan/custom-flows.json
 
-Candidate: floorplan. Its refresh names most entries a change made stale, its map splits into one file per part, and it reads C# routes and their sign-in checks, which archify does not. Before `map.tool` can accept floorplan, these gaps need an answer: floorplan's fixed `floorplan/` folder with its `*` ignore file against accord's committed `accord/map/`; `recent-work.json`, which conflicts on every pair of branches that refresh; a first build of 3.9 million tokens on the C# repository, paid again by each person who builds without the kept files; a C# method change that no refresh flags; and the stale chunk copy that hid an edit with no warning.
+Why floorplan: its refresh names most entries a change made stale, its map splits into one file per part, and it reads C# routes and their sign-in checks, which archify does not; a fresh clone holding only the committed files rebuilds the page with no model call. The map lives in the tool's own folder `floorplan/`, because only one of its scripts can write elsewhere. The tool writes a `*` ignore file into that folder, so the committed files are added once with `git add -f` and then tracked as usual; `recent-work.json` stays local, because it is rewritten whole on every update and would conflict on every pair of branches. What the run found and the tool has not fixed is reported upstream (issues #220 to #223 and comments on #174 and #193 of the floorplan repository): a C# method change that no refresh flags, the stale chunk copy that hid an edit with no warning, the C# links it does not see, and the workspace imports that stop at a barrel file. A first build costs about 1.3 million tokens on this repository and 3.9 million on the C# repository, paid once per repository when the committed files are shared.

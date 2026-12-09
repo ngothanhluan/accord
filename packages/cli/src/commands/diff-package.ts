@@ -32,7 +32,7 @@ import { exportHead } from '../load/export-head.js';
 import type { HeadExport } from '../load/export-head.js';
 import { defaultRefOf, UsageError } from '../load/fs.js';
 import { readLensFiles } from '../load/lens-files.js';
-import { mapFilesLine, packageDiff, why } from '../load/package-diff.js';
+import { mapFilesLine, packageDiff, repairedBatches, why } from '../load/package-diff.js';
 import { originUrl, productChange, readProductText } from '../load/product.js';
 import { assertAgentFile, DIFF_FOLDER, writeAgentFile } from '../load/report.js';
 import { shown } from '../load/script-trust.js';
@@ -54,8 +54,8 @@ function commitOf(root: string, ref: string): string {
 }
 
 /** Lines added plus lines removed over `range`; a binary file's `-` counts 0. Renames are not followed, so a moved file counts as removed and added: the total never reads low. */
-function changedLines(root: string, range: string, noMap: readonly string[]): number {
-  const out = execFileSync('git', ['diff', '--numstat', '--no-color', '--no-ext-diff', '--no-renames', range, '--', ...noMap], {
+function changedLines(root: string, range: string, paths: readonly string[]): number {
+  const out = execFileSync('git', ['diff', '--numstat', '--no-color', '--no-ext-diff', '--no-renames', range, '--', ...paths], {
     cwd: root,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -74,16 +74,16 @@ function changedLines(root: string, range: string, noMap: readonly string[]): nu
  * D-03: every change of `range` as git reports it, by full path: the modes and status from `git diff --raw -z`, and from `--numstat -z` whether the file is binary (`-` for both counts).
  * Renames are not followed, so a moved file is a deletion and an addition and both stay in the list. NUL-separated, so no name is quoted or cut.
  */
-function changedFiles(root: string, range: string, noMap: readonly string[]): ChangedFile[] {
+function changedFiles(root: string, range: string, paths: readonly string[]): ChangedFile[] {
   const git = (args: string[]): string =>
     execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
   const binary = new Set<string>();
-  for (const entry of git(['diff', '--numstat', '-z', '--no-color', '--no-ext-diff', '--no-renames', range, '--', ...noMap]).split('\0')) {
+  for (const entry of git(['diff', '--numstat', '-z', '--no-color', '--no-ext-diff', '--no-renames', range, '--', ...paths]).split('\0')) {
     const first = entry.indexOf('\t');
     const second = first < 0 ? -1 : entry.indexOf('\t', first + 1);
     if (second >= 0 && entry.startsWith('-\t-\t')) binary.add(entry.slice(second + 1));
   }
-  const parts = git(['diff', '--raw', '-z', '--no-color', '--no-ext-diff', '--no-renames', '--no-abbrev', range, '--', ...noMap]).split('\0');
+  const parts = git(['diff', '--raw', '-z', '--no-color', '--no-ext-diff', '--no-renames', '--no-abbrev', range, '--', ...paths]).split('\0');
   const files: ChangedFile[] = [];
   for (let i = 0; i < parts.length; i++) {
     const meta = parts[i] as string;
@@ -164,8 +164,10 @@ export function diffPackage(ctx: CommandContext, base: string | undefined, head:
   try {
     // def undefined: no merge from a default branch is left out, since these two commits are the whole question
     pkg = packageDiff(ctx.root, { base: baseSha, head: headSha, def: undefined, allowPlainLog: false, parts: true, mapLayout });
-    lines = changedLines(ctx.root, range, noMap);
-    changes = changedFiles(ctx.root, range, noMap);
+    // a map path the range repairs is shown, so its lines count and a reply covers it
+    const again = repairedBatches(pkg.repaired);
+    lines = changedLines(ctx.root, range, noMap) + again.reduce((n, batch) => n + changedLines(ctx.root, range, batch), 0);
+    changes = [...changedFiles(ctx.root, range, noMap), ...again.flatMap((batch) => changedFiles(ctx.root, range, batch))];
   } catch (e) {
     if (e instanceof UsageError) throw e;
     throw new UsageError(`cannot diff ${base}...${head}: ${why(e)}`);

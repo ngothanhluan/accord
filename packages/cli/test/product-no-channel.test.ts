@@ -364,6 +364,107 @@ describe('with map.tool floorplan no channel delivers a committed map file, and 
     }
   }, 300_000);
 
+  /**
+   * Main holds `path` with `mode` beside a plain map file; the branch then commits `repair` to it after its plan and claim: `plain` makes it a regular non-executable file holding `content`,
+   * `delete` removes it, and `exec` makes it an executable holding `content`. Each mode is written to the index and committed alone, so every host reads the same objects; the work tree is reset
+   * only on main, since the claim leaves the running pin in the work tree.
+   */
+  async function repaired(
+    path: string,
+    mode: '100755' | '120000',
+    repair: 'plain' | 'delete' | 'exec',
+    content: string,
+  ): Promise<{ review: { code: number; out: string; err: string }; diff: { code: number; out: string; err: string } }> {
+    const repo = makeLaneRepo({ ...productFiles(false, true), [path]: '{"parts":[]}\n' });
+    repos.push(repo);
+    identity(repo);
+    commitMsg(repo, 'base');
+    gitRun(repo, 'branch', '-M', 'main');
+    commitModes(repo, { [path]: mode }, 'main holds a map path that is not a plain file');
+    gitRun(repo, 'reset', '-q', '--hard');
+    const at = gitRun(repo, 'rev-parse', 'HEAD').trim();
+    gitRun(repo, 'switch', '-q', '-c', 't/T-1');
+    writeFiles(repo, { 'accord/tickets/T-1/plan.md': PLAN.replace('abc1234', at), 'src/export.ts': 'export const write = 2;\n', 'floorplan/descriptions/core.json': '{"part":"FPMAPMARK3r1"}\n' });
+    commitMsg(repo, 'plan, code and a map refresh');
+    claimedUnder(repo, '0.32.0', 'T-1');
+    if (repair === 'delete') gitRun(repo, 'rm', '-q', '--cached', '--', path);
+    else {
+      const file = join(repo, '.git', 'accord-repair');
+      writeFileSync(file, content);
+      const blob = gitRun(repo, 'hash-object', '-w', '--', file).trim();
+      gitRun(repo, 'update-index', '--cacheinfo', `${repair === 'exec' ? '100755' : '100644'},${blob},${path}`);
+    }
+    gitRun(repo, '-c', 'commit.gpgsign=false', 'commit', '-q', '--no-verify', '-m', 'repair the map path');
+    return { review: await run(['review-package', 'T-1'], repo), diff: await run(['diff-package', 'main', 't/T-1'], repo) };
+  }
+
+  it('risk:security a branch that repairs a map path main holds as a symlink or an executable gets both packages, which show that path to the reviewer and still leave the plain map files out (SM-06, SM-07)', async () => {
+    const path = 'floorplan/architecture.json';
+    const cases = [
+      { mode: '120000', repair: 'plain' },
+      { mode: '100755', repair: 'plain' },
+      { mode: '120000', repair: 'delete' },
+      { mode: '100755', repair: 'delete' },
+    ] as const;
+    for (const { mode, repair } of cases) {
+      const label = `${mode} ${repair}`;
+      const r = await repaired(path, mode, repair, '{"part":"FPFIXMARK2q1"}\n');
+      for (const [kind, out] of [['review-package', r.review], ['diff-package', r.diff]] as const) {
+        expect(out.code, `${kind} ${label} ${out.err}`).toBe(0);
+        expect(out.out, `${kind} ${label}`).toContain(`diff --git a/${path} b/${path}`);
+        if (repair === 'plain') expect(out.out, `${kind} ${label}`).toContain('FPFIXMARK2q1');
+        expect(out.out, `${kind} ${label}`).not.toContain('FPMAPMARK3r1');
+        expect(out.out.split('\n').filter((l) => l.startsWith(MAP_LINE)), `${kind} ${label}`).toEqual([MAP_LINE + 'floorplan/descriptions/core.json']);
+      }
+      // a deleted file is listed, as every deletion is, among the files a reply need not cover
+      const c = readCoverage(r.diff.out) as { required: string[]; exempt: { path: string }[] };
+      expect(repair === 'delete' ? c.exempt.map((e) => e.path) : c.required, label).toContain(path);
+      expect([...c.required, ...c.exempt.map((e) => e.path)], label).not.toContain('floorplan/descriptions/core.json');
+    }
+  }, 600_000);
+
+  it('risk:security with a merge from main left out, a branch that repairs a map path main holds as an executable gets the review package, which shows that path read from the log (SM-06, SM-07)', async () => {
+    const path = 'floorplan/architecture.json';
+    const repo = makeLaneRepo(productFiles(false, true));
+    repos.push(repo);
+    identity(repo);
+    commitMsg(repo, 'base');
+    gitRun(repo, 'branch', '-M', 'main');
+    const at = commitModes(repo, { [path]: '100755' }, 'main holds an executable map path');
+    gitRun(repo, 'reset', '-q', '--hard');
+    gitRun(repo, 'switch', '-q', '-c', 't/T-1');
+    writeFiles(repo, { 'accord/tickets/T-1/plan.md': PLAN.replace('abc1234', at), 'src/export.ts': 'export const write = 2;\n' });
+    commitMsg(repo, 'plan and code');
+    gitRun(repo, 'switch', '-q', 'main');
+    writeFiles(repo, { 'notes/main.txt': 'main moves\n' });
+    commitMsg(repo, 'main moves');
+    gitRun(repo, 'switch', '-q', 't/T-1');
+    gitRun(repo, 'merge', '-q', '--no-edit', 'main');
+    claimedUnder(repo, '0.32.0', 'T-1');
+    const file = join(repo, '.git', 'accord-repair');
+    writeFileSync(file, '{"part":"FPMERGEFIX3y3"}\n');
+    const blob = gitRun(repo, 'hash-object', '-w', '--', file).trim();
+    gitRun(repo, 'update-index', '--cacheinfo', `100644,${blob},${path}`);
+    gitRun(repo, '-c', 'commit.gpgsign=false', 'commit', '-q', '--no-verify', '-m', 'repair the map path');
+    const r = await run(['review-package', 'T-1'], repo);
+    expect(r.code, r.err).toBe(0);
+    expect(r.out).toMatch(/^# Review package: T-1 \([^)]*, without main\)/);
+    expect(r.out).toContain(`diff --git a/${path} b/${path}`);
+    expect(r.out).toContain('FPMERGEFIX3y3');
+    expect(r.out).not.toContain('notes/main.txt');
+    expect(r.out.split('\n').filter((l) => l.startsWith(MAP_LINE))).toEqual([]);
+  }, 180_000);
+
+  it('risk:security a branch that turns a map path main holds as a symlink into an executable still gets no package from either command, which name it and its new mode (SM-06, SM-07)', async () => {
+    const path = 'floorplan/architecture.json';
+    const r = await repaired(path, '120000', 'exec', '{"part":"FPBADMARK4s1"}\n');
+    for (const [kind, out] of [['review-package', r.review], ['diff-package', r.diff]] as const) {
+      expect(out.code, `${kind} ${out.out}`).toBe(2);
+      expect(out.out, kind).toBe('');
+      expect(out.err, kind).toContain(`${path} (mode 100755)`);
+    }
+  }, 180_000);
+
   it('risk:security a description a build tool discovers by name, or one under a name floorplan never writes, is not the map: both packages refuse to hide it, naming it (SM-06, SM-07)', async () => {
     for (const name of ['project.json', 'jest.config.json', 'a b.json']) {
       const path = 'floorplan/descriptions/' + name;

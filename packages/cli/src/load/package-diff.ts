@@ -55,11 +55,31 @@ export interface PackageDiffResult {
   stat?: string;
   /** the configured map's committed files the range changes, left out of the diff, the stat and the changed list, sorted; only their names are ever printed. */
   mapFiles: string[];
+  /** the map paths the range repairs, a symlink, an executable or a submodule at the base made a regular non-executable file or deleted: shown in the diff, the stat and the changed list, sorted. */
+  repaired: string[];
 }
 
 /** The one line a package prints for the committed map files it left out: their names, never their content; undefined when the range changes none. */
 export const mapFilesLine = (paths: readonly string[]): string | undefined =>
   paths.length === 0 ? undefined : 'Map files changed (content left out): ' + paths.map((p) => shown(p)).join(', ');
+
+/** Pathspecs in batches of under 16,000 characters, so a change with many paths never puts an unbounded list on one command line (conventions.md); none for none. */
+export function pathBatches(specs: readonly string[]): string[][] {
+  const out: string[][] = [];
+  for (let i = 0; i < specs.length; ) {
+    let size = 0;
+    const batch: string[] = [];
+    while (i < specs.length && (batch.length === 0 || size + (specs[i] as string).length < 16_000)) {
+      size += (specs[i] as string).length + 1;
+      batch.push(specs[i++] as string);
+    }
+    out.push(batch);
+  }
+  return out;
+}
+
+/** The literal pathspecs of the repaired map paths a package shows although the map's pathspecs leave them out, in batches: each read a package makes with those pathspecs is made once more with these. */
+export const repairedBatches = (repaired: readonly string[]): string[][] => pathBatches(repaired.map((p) => ':(literal)' + p));
 
 /** A short reason for the one failure that explains itself, else git's own first stderr line. */
 export function why(e: unknown): string {
@@ -120,12 +140,16 @@ export function packageDiff(root: string, o: PackageDiffOptions): PackageDiffRes
   };
   // git also selects every path under the plain text of a pathspec, so a path the map pathspecs select may be one the matcher does not accept as the map (a directory named like a map file's
   // pathspec text, or a file named like a manifest); and git selects by name whatever object sits there, while a map file is only a regular non-executable file. Every path they select is listed
-  // with its modes over the package's own range and mode, NUL-separated so a name is compared as its exact text, and a package that would hide from a reviewer a path the matcher rejects, or a map
-  // path that is or was a symlink, an executable or a submodule, is refused, as is one whose listing fails. A layout with no committed pattern selects nothing and runs no extra git call.
-  let mapFiles: string[] = [];
-  if (o.mapLayout.committed.length > 0) {
+  // with its modes over the package's own range and mode, NUL-separated so a name is compared as its exact text. A package that would hide from a reviewer a path the matcher rejects, or a map path
+  // a change leaves a symlink, an executable or a submodule, is refused, as is one whose listing fails. A map path only the base side holds so, which the range makes a regular non-executable file
+  // or deletes, is a repair: git still leaves it out by its name, so it is read again by its literal name below and shown to the reviewer as code. A layout with no committed pattern selects
+  // nothing and runs no extra git call.
+  let mapFiles: string[];
+  let repaired: string[] = [];
+  if (o.mapLayout.committed.length === 0) mapFiles = [];
+  else {
     const isMap = mapPathOf(o.mapLayout);
-    const listed: { path: string; odd: string[] }[] = [];
+    const listed: { path: string; before: string; after: string }[] = [];
     try {
       const out = excluded
         ? log(['--no-renames', '--raw', '--no-abbrev', '-z', '--format='], mapPathspecs(o.mapLayout))
@@ -134,8 +158,8 @@ export function packageDiff(root: string, o: PackageDiffOptions): PackageDiffRes
       for (let i = 0; i + 1 < tokens.length; i++) {
         const meta = tokens[i].replace(/^\n+/, '');
         if (!meta.startsWith(':')) continue;
-        const modes = meta.slice(1).split(' ').slice(0, 2);
-        listed.push({ path: tokens[++i], odd: modes.filter((m) => !plainMapMode(m)) });
+        const [before = '', after = ''] = meta.slice(1).split(' ');
+        listed.push({ path: tokens[++i], before, after });
       }
     } catch (e) {
       if (e instanceof UsageError) throw e;
@@ -145,16 +169,17 @@ export function packageDiff(root: string, o: PackageDiffOptions): PackageDiffRes
     if (hidden.length > 0) {
       throw new UsageError(`git would leave out of the package a path that is not one of the system map's files: ${hidden.map((p) => shown(p)).join(', ')} - fix: rename each so a reviewer reads it; no package was made`);
     }
-    const odd = [...new Set(listed.filter((e) => e.odd.length > 0).map((e) => `${shown(e.path)} (mode ${e.odd.join(', ')})`))].sort();
+    const odd = [...new Set(listed.filter((e) => !plainMapMode(e.after)).map((e) => `${shown(e.path)} (mode ${e.after})`))].sort();
     if (odd.length > 0) {
       throw new UsageError(`git would leave out of the package a map file that is not a regular non-executable file: ${odd.join(', ')} - fix: commit it as a plain file (mode 100644) so it stays the map, or move it so a reviewer reads it; no package was made`);
     }
-    mapFiles = [...new Set(listed.map((e) => e.path))].sort();
+    repaired = [...new Set(listed.filter((e) => !plainMapMode(e.before)).map((e) => e.path))].sort();
+    mapFiles = [...new Set(listed.map((e) => e.path))].filter((p) => !repaired.includes(p)).sort();
   }
   // BUG-LN-19: oldest first without --reverse, since git 2.36 to 2.47 show a clean merge's changes wrong when --reverse meets
   // --remerge-diff (fixed in git 2.48). Each commit's text starts at its \x01 header line; no diff or stat line starts with \x01.
-  const oldestFirst = (args: string[]): string => {
-    const text = log([...args, '--format=%x01%h %s']);
+  const oldestFirst = (args: string[], paths: string[] = NO_MAP): string => {
+    const text = log([...args, '--format=%x01%h %s'], paths);
     if (!text.startsWith('\x01')) return text;
     const commits = text.slice(1).split('\n\x01');
     return commits
@@ -162,6 +187,14 @@ export function packageDiff(root: string, o: PackageDiffOptions): PackageDiffRes
       .reverse()
       .join('');
   };
+  // The repaired map paths, read by their literal names with the same range and mode as the package; nothing when there are none.
+  const again = (read: (batch: string[]) => string): string =>
+    repairedBatches(repaired)
+      .map(read)
+      .map((t) => t.trimEnd())
+      .filter((t) => t !== '')
+      .join('\n');
+  const withRepaired = (text: string, more: string): string => (more === '' ? text : text === '' ? more : text + '\n' + more);
   // CR-01: git prints "Binary files differ" for a path a .gitattributes rule marks `-diff` or `binary`, whatever the file holds, and the content scan skips a binary file.
   // So for the files the diff reports as binary, one more diff with --text (the same range and mode, the paths as literal pathspecs) is read; a file whose changed lines hold
   // no NUL byte is text, and its section is added to the end of the diff so the scan and the reviewer read its lines. A file with a NUL in a changed line is binary, and stays
@@ -189,14 +222,7 @@ export function packageDiff(root: string, o: PackageDiffOptions): PackageDiffRes
         return '';
       }
     };
-    // batches, so a change with many binary files never puts an unbounded list on one command line (conventions.md)
-    for (let i = 0; i < specs.length; ) {
-      let size = 0;
-      const batch: string[] = [];
-      while (i < specs.length && (batch.length === 0 || size + specs[i].length < 16_000)) {
-        size += specs[i].length + 1;
-        batch.push(specs[i++]);
-      }
+    for (const batch of pathBatches(specs)) {
       const out = read(batch);
       for (const section of out.split(/^(?=diff --git )/m)) {
         if (!section.startsWith('diff --git ')) continue;
@@ -206,23 +232,26 @@ export function packageDiff(root: string, o: PackageDiffOptions): PackageDiffRes
     }
     return { diff: text.length === 0 ? diff : diff + '\n' + text.join('\n'), unread };
   };
-  const result: PackageDiffResult = { diff: '', changed: [], excluded, short, mapFiles };
+  const result: PackageDiffResult = { diff: '', changed: [], excluded, short, mapFiles, repaired };
   if (o.parts === true) {
     result.commits = (excluded
       ? gitLog(['--no-color', '--format=%h %s', base + '..' + head, '^' + def, '--'])
       : gitLog(['--no-color', '--format=%h %s', base + '..' + head, '--'])
     ).trimEnd();
-    result.stat = (excluded
-      ? oldestFirst(['--no-color', '--no-ext-diff', '--stat'])
-      : git([...NO_QUOTE, 'diff', '--no-color', '--no-ext-diff', '--stat', range, '--', ...NO_MAP])
-    ).trimEnd();
+    const stat = (paths: string[]): string =>
+      excluded ? oldestFirst(['--no-color', '--no-ext-diff', '--stat'], paths) : git([...NO_QUOTE, 'diff', '--no-color', '--no-ext-diff', '--stat', range, '--', ...paths]);
+    result.stat = withRepaired(stat(NO_MAP).trimEnd(), again(stat));
   }
-  result.diff = (excluded ? oldestFirst(['--no-color', '--no-ext-diff', ...PREFIXES, '-p', '-U10']) : git([...NO_QUOTE, 'diff', '--no-color', '--no-ext-diff', ...PREFIXES, '-U10', range, '--', ...NO_MAP])).trimEnd();
+  const patch = (paths: string[]): string =>
+    excluded ? oldestFirst(['--no-color', '--no-ext-diff', ...PREFIXES, '-p', '-U10'], paths) : git([...NO_QUOTE, 'diff', '--no-color', '--no-ext-diff', ...PREFIXES, '-U10', range, '--', ...paths]);
+  result.diff = withRepaired(patch(NO_MAP).trimEnd(), again(patch));
   const withText = withBinaryText(result.diff);
   result.diff = withText.diff;
   if (withText.unread.length > 0) result.unread = withText.unread.sort();
-  result.changed = excluded
-    ? [...new Set(log(['--no-renames', '--name-only', '-z', '--format=']).split(/[\0\n]/).filter((p) => p !== ''))]
-    : git(['diff', '--name-only', '-z', '--no-renames', range, '--', ...NO_MAP]).split('\0').filter((p) => p !== '');
+  const names = (paths: string[]): string[] =>
+    excluded
+      ? log(['--no-renames', '--name-only', '-z', '--format='], paths).split(/[\0\n]/).filter((p) => p !== '')
+      : git(['diff', '--name-only', '-z', '--no-renames', range, '--', ...paths]).split('\0').filter((p) => p !== '');
+  result.changed = [...new Set([...names(NO_MAP), ...repairedBatches(repaired).flatMap(names)])];
   return result;
 }

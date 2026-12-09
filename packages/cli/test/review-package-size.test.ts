@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PACKAGE_RECORDS_FROM } from '@accord-dev/accord-core';
 import { claimedUnder, cleanup, commitMsg, run, writeFiles } from './helpers/repo.js';
+import { PACKAGE_BUDGET, sizeLines } from '../src/commands/review-package.js';
 import { packageFixture } from './helpers/review-package-fixtures.js';
 import { spawnLog } from './helpers/git-spawns.js';
 
@@ -97,6 +98,24 @@ it('risk:regression the log read of ## Diff without the ticket records passes --
   }
 }, 120_000);
 
+it('risk:regression a range that changes only ticket records prints that in ## Diff and still lists them under ## Stat (#522)', async () => {
+  const repo = packageFixture('lane-m');
+  try {
+    claimedUnder(repo, PACKAGE_RECORDS_FROM);
+    commitMsg(repo, 'the config at the running release');
+    writeFiles(repo, { 'accord/tickets/T-1/ledger.md': '# Ledger\n' });
+    commitMsg(repo, 'a ledger and nothing else');
+    const pkg = await run(['review-package', 'T-1', '--base', 'HEAD~1'], repo);
+    expect(pkg.err).toBe('');
+    expect(pkg.code).toBe(0);
+    expect(section(pkg.out, '## Diff')).toBe('## Diff\n\n(no changes outside the ticket records)');
+    expect(section(pkg.out, '## Stat')).toContain('accord/tickets/T-1/ledger.md');
+    expect(section(pkg.out, '## Stat')).toContain(RECORDS_LINE(1));
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
 const MARKER = '# from the default branch at ' + 'a'.repeat(40) + ': accord tests baseline --from-default-branch';
 
 it('risk:regression a change of the test baseline that is an exact marked append is left out of ## Diff and counted, and any other change of it stays in the diff (#522)', async () => {
@@ -145,8 +164,7 @@ it('risk:regression a ticket claimed before the package records release keeps th
 }, 120_000);
 
 const SIZE = /^size: (\d+) bytes; largest: (.+)$/;
-const SPLIT = (total: number): string =>
-  `split: the package is ${total} bytes, over the 262144 bytes one reviewer reads well; review it by area, one reviewer per area and lens plus one integration reviewer, as the review stage does over about 1500 changed lines`;
+const SPLIT = /^split: (\d+) bytes of the package count toward the 262144 bytes one reviewer reads well \(the conventions, glossary and rules text does not\); review it by area, one reviewer per area and lens plus one integration reviewer, as the review stage does over about 1500 changed lines$/;
 
 /** The `<heading> <bytes>` entries of a size line's `largest:` list. */
 const largest = (list: string): { heading: string; bytes: number }[] =>
@@ -196,9 +214,55 @@ it('risk:resource a package over the 262144-byte budget prints a split line that
     const m = SIZE.exec(lines[2]);
     expect(m).not.toBeNull();
     expect(largest(m?.[2] ?? '')[0].heading).toBe('## Diff');
-    expect(lines[3]).toBe(SPLIT(total));
+    const split = SPLIT.exec(lines[3]);
+    expect(split, lines[3]).not.toBeNull();
+    expect(Number(split?.[1])).toBeGreaterThan(262_144);
+    expect(Number(split?.[1])).toBeLessThanOrEqual(total);
     expect(lines[4]).toBe('');
   } finally {
     cleanup(repo);
   }
 }, 120_000);
+
+const OVER = (counted: number): string =>
+  `split: ${counted} bytes of the package count toward the 262144 bytes one reviewer reads well (the conventions, glossary and rules text does not); review it by area, one reviewer per area and lens plus one integration reviewer, as the review stage does over about 1500 changed lines`;
+
+it('risk:resource the budget counts the package without the conventions, glossary and rules text: a large conventions file prints no split line, and its bytes stay in the size (#522)', async () => {
+  const rules = Array.from({ length: 4000 }, (_, i) => `- Rule number ${i} says the code under review keeps its names short and plain`).join('\n') + '\n';
+  const repo = packageFixture('lane-m', { 'accord/product/conventions.md': rules });
+  try {
+    claimedUnder(repo, PACKAGE_RECORDS_FROM);
+    const out = await run(['review-package', 'T-1', '--out', 'package-1.md'], repo);
+    expect(out.err).toBe('');
+    expect(out.code).toBe(0);
+    const written = readFileSync(join(repo, '.accord-reports', 'T-1', 'package-1.md'), 'utf8');
+    const total = Buffer.byteLength(written, 'utf8');
+    expect(total).toBeGreaterThan(262_144);
+    const m = SIZE.exec(out.out.split('\n')[2]);
+    expect(m).not.toBeNull();
+    expect(Number(m?.[1])).toBe(total);
+    for (const e of largest(m?.[2] ?? '')) if (e.heading === '## Conventions') expect(e.bytes).toBeLessThan(1000);
+    expect(out.out).not.toContain('split:');
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it('risk:regression sizeLines counts only the sections it is given toward the budget, ranks no heading inside the embedded text, and warns above exactly 262144 counted bytes (#522)', () => {
+  const header = '# Review package: T-1 (a...b)\n\n## Diff\n\n';
+  const embedded = '## Conventions\n\n# Inner title\n\n## Inner heading\n' + 'x'.repeat(400) + '\n';
+  const full = header + embedded;
+  const counted = header + '## Conventions\n';
+  const lines = sizeLines(full, counted).split('\n');
+  expect(lines[0]).toBe(`size: ${Buffer.byteLength(full, 'utf8')} bytes; largest: ## Conventions ${Buffer.byteLength('## Conventions\n', 'utf8')}, ## Diff ${Buffer.byteLength('## Diff\n\n', 'utf8')}`);
+  expect(lines[1]).toBe('');
+  expect(lines.some((l) => l.includes('Inner'))).toBe(false);
+  // the budget boundary: a package of exactly the budget has no split line, one byte more has
+  const body = (n: number): string => '# t\n\n## Diff\n\n' + 'y'.repeat(n - Buffer.byteLength('# t\n\n## Diff\n\n', 'utf8'));
+  expect(Buffer.byteLength(body(PACKAGE_BUDGET), 'utf8')).toBe(PACKAGE_BUDGET);
+  expect(sizeLines(body(PACKAGE_BUDGET))).not.toContain('split:');
+  expect(sizeLines(body(PACKAGE_BUDGET + 1)).split('\n')[1]).toBe(OVER(PACKAGE_BUDGET + 1));
+  // a large embedded text with a small counted part never splits, and the whole text is still the printed size
+  expect(sizeLines(body(PACKAGE_BUDGET + 1), header)).not.toContain('split:');
+  expect(sizeLines(body(PACKAGE_BUDGET + 1), header)).toContain(`size: ${PACKAGE_BUDGET + 1} bytes;`);
+});

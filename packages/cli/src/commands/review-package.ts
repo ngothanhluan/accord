@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
-import { BUSINESS_RULES_FILE, changedTestLine, claimPinBefore, CONVENTIONS_FILE, deliveredLines, deliveredRules, epicBlock, GLOSSARY_FILE, interfaceSigns, isSha, lensesFor, MAP_LAYOUTS, mapLayoutOf, mapPathOf, matchedHunks, outsideScope, parseLens, PACKAGE_RECORDS_FROM, PRODUCT_RULES_FROM, productBlocks, redFirstTasks, securityExemptRounds, securitySpec, securityTriggers, slopLine, SMELL_LENS, SMELL_LENS_FROM, stageOff, TESTS_BASELINE, triggerText, UI_LENS, undeclaredFiles, workOf } from '@accord-dev/accord-core';
+import { BUSINESS_RULES_FILE, CHANGED_HEADING, changedTestLine, claimPinBefore, CONVENTIONS_FILE, deliveredLines, deliveredRules, epicBlock, GLOSSARY_FILE, interfaceSigns, isSha, lensesFor, MAP_LAYOUTS, mapLayoutOf, mapPathOf, matchedHunks, outsideScope, parseLens, PACKAGE_RECORDS_FROM, PRODUCT_RULES_FROM, productBlocks, redFirstTasks, securityExemptRounds, securitySpec, securityTriggers, slopLine, SMELL_LENS, SMELL_LENS_FROM, stageOff, TESTS_BASELINE, triggerText, UI_LENS, undeclaredFiles, workOf } from '@accord-dev/accord-core';
 import type { LensFile, RepoSnapshot } from '@accord-dev/accord-core';
 import { withClaimPins } from '../load/claim-facts.js';
 import { currentBranch, defaultRefOf, gitTracked, UsageError } from '../load/fs.js';
@@ -122,14 +122,17 @@ export const securityText = (title: string, sec: SecuritySections): string =>
 export const PACKAGE_BUDGET = 262_144;
 
 /**
- * The `size:` line of a package written with `--out`, and a `split:` line when it is over PACKAGE_BUDGET, each ending in a newline (#522). Sections run from a line that starts `# ` or `## `
- * (after the title line) to the next one; the three largest by UTF-8 bytes are listed, ties in package order, each heading through printable() and cut to 60 characters.
+ * The `size:` line of a package written with `--out`, and a `split:` line when it is over PACKAGE_BUDGET, each ending in a newline (#522). `text` is the whole package, whose bytes `size:` prints;
+ * `counted` is the same package with the text of the repository's conventions, glossary and rules cut to the heading of each block (every reviewer of a split package is handed that text again, so
+ * splitting cannot remove it): the budget and the `largest:` list read it, so a heading inside that text is never ranked. Sections run from a line that starts `# ` or `## ` (after the title line) to the
+ * next one; the three largest by UTF-8 bytes are listed, ties in package order, each heading through printable() and cut to 60 characters.
  */
-export function sizeLines(text: string): string {
+export function sizeLines(text: string, counted: string = text): string {
   const total = Buffer.byteLength(text, 'utf8');
+  const budgeted = Buffer.byteLength(counted, 'utf8');
   const sections: { heading: string; bytes: number }[] = [];
   let open: { heading: string; bytes: number } | undefined;
-  const lines = text.split('\n');
+  const lines = counted.split('\n');
   lines.forEach((line, i) => {
     const bytes = Buffer.byteLength(line, 'utf8') + (i < lines.length - 1 ? 1 : 0);
     if (i > 0 && (line.startsWith('# ') || line.startsWith('## '))) {
@@ -143,8 +146,8 @@ export function sizeLines(text: string): string {
     .sort((a, b) => b.bytes - a.bytes || a.order - b.order)
     .slice(0, 3);
   const size = `size: ${total} bytes; largest: ${top.map((x) => `${x.heading} ${x.bytes}`).join(', ')}\n`;
-  return total > PACKAGE_BUDGET
-    ? size + `split: the package is ${total} bytes, over the ${PACKAGE_BUDGET} bytes one reviewer reads well; review it by area, one reviewer per area and lens plus one integration reviewer, as the review stage does over about 1500 changed lines\n`
+  return budgeted > PACKAGE_BUDGET
+    ? size + `split: ${budgeted} bytes of the package count toward the ${PACKAGE_BUDGET} bytes one reviewer reads well (the conventions, glossary and rules text does not); review it by area, one reviewer per area and lens plus one integration reviewer, as the review stage does over about 1500 changed lines\n`
     : size;
 }
 
@@ -152,13 +155,13 @@ export function sizeLines(text: string): string {
  * D-23, R-5: print the package, or with `--out` write it through the one writer of agent files (`.accord-reports/<id>/<name>`, UTF-8 with no byte order mark) and print what a skill reads:
  * the `Head:` line when the package has one, `file: <path>`, then the size lines (#522). Without `--out` the package is all that is printed.
  */
-function emit(ctx: CommandContext, id: string, text: string, out: string | undefined, head: string | undefined): void {
+function emit(ctx: CommandContext, id: string, text: string, out: string | undefined, head: string | undefined, counted?: string): void {
   if (out === undefined) {
     ctx.stdout.write(text);
     return;
   }
   const file = writeAgentFile(ctx.root, id, out, text);
-  ctx.stdout.write((head === undefined ? '' : 'Head: ' + head + '\n') + 'file: ' + file + '\n' + sizeLines(text));
+  ctx.stdout.write((head === undefined ? '' : 'Head: ' + head + '\n') + 'file: ' + file + '\n' + sizeLines(text, counted));
 }
 
 /** A full 40 or 64 digit sha as its first twelve digits; any other ref as typed. */
@@ -690,6 +693,9 @@ export function reviewPackage(ctx: CommandContext, id: string, options: { base?:
   }
   parts.splice(parts.indexOf('## Stat'), 0, ...shown, ...product);
   if (others.text !== '') parts.push(others.text);
-  emit(ctx, id, parts.join('\n\n') + '\n', options.out, headLine);
+  // #522: the blocks that carry the repository's own conventions, glossary and rules text count for their heading line alone toward the size budget; the branch's change to those files is part of the change and counts in full
+  const embedded = new Set(product.filter((block) => !block.startsWith(CHANGED_HEADING)));
+  const counted = parts.map((part) => (embedded.has(part) ? part.split('\n', 1)[0] : part)).join('\n\n') + '\n';
+  emit(ctx, id, parts.join('\n\n') + '\n', options.out, headLine, counted);
   return 0;
 }

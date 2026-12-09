@@ -66,7 +66,9 @@ Read before you start: `./lane.md` (the scope and the lift conditions), `./revie
 6. **Pull request.** First write every line under the ledger's `## Conventions` into `accord/product/conventions.md`
    (nothing when it has none) and commit it with the ticket's records. When `tests.report` is set in `accord/config.yml` and
    `tests.affected` does not write it, run
-   `tests.full` first so the gate finds a fresh report. Run `accord gate done <id>` and fix what it prints. Then ask the owner once about the `Proposed:` lines of the converged round, as `./verify-product.md` steps 4 to 7 say: record the answers under `## Product` of `accord/tickets/<id>/ledger.md`, a file you create with that heading when the ticket has no ledger yet, write each yes with `accord <rules|glossary|candidates> write <file> --ticket <id>`, commit what was written with the ledger and run `accord gate done <id>` again. Push the branch with
+   `tests.full` first so the gate finds a fresh report. Run `accord gate done <id>` and fix what it prints. Then ask the owner once about the `Proposed:` lines of the converged round, as `./verify-product.md` steps 4 to 7 say: record the answers under `## Product` of `accord/tickets/<id>/ledger.md`, a file you create with that heading when the ticket has no ledger yet, write each yes with `accord <rules|glossary|candidates> write <file> --ticket <id>`, commit what was written with the ledger and run `accord gate done <id>` again.
+   When `map.tool` is `floorplan`, refresh and commit the map as `./map.md` says.
+   Push the branch with
    `git push -u origin <branch>`, then run `accord pr <id>`; on exit 2 show its message and stop. Write each section a
    `remaining:` line names into the body file it printed, from what the ticket did and nothing more. When `gh` is available open the
    pull request with the `title:` and `body-file:` lines it printed:

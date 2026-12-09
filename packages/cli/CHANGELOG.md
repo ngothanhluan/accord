@@ -9,11 +9,16 @@ Each section lists what changes for tickets in flight and for repositories pinne
 ### New
 
 - `accord review-package <id> --out <file>` prints after `file:` a `size:` line with the package's bytes and its three largest sections, and a `split:` line when the package is over 262144 bytes, which names the review by area the review stage already uses; nothing is split for you. (#522)
+- Five generic defect kinds for review findings, each asked for by a line of the quality lens: `quality:poison-item`, `quality:unbounded-expansion`, `quality:stale-snapshot`, `quality:partial-failure-replay` and `quality:one-not-many`. (#523)
+- The verifier checks each sentence of the ticket's Intent after the criteria, with more than one item, peer or server where the sentence speaks of many, and writes a `## Intent` section of `Holds:` and `Gap:` lines in `verification.md`; the verify stage shows each gap to the owner. A gap changes no result and adds no criterion. (#523)
 
 ### Changes to watch
 
 - The `## Diff` of a review package leaves out accord's ticket records (`accord/tickets/**`) and `accord/tests-baseline.txt`; `## Stat` still lists them and one line under it counts them, and the security triggers, slop and undeclared files still read the whole diff. A script that reads the stdout of `--out` now gets a `size:` line, and sometimes a `split:` line, after `file:`. (#522)
 - `accord pr wait` no longer ends on feedback written by the gh user running it or by the pull request's author (their reviews, comments and inline comments, thread replies or not); those items are not counted on the `ignored` line either. A person who reviews their own pull request on GitHub is no longer woken by it and says so in the session instead. (#519)
+- A decision whose cost if wrong loses, skips or duplicates user data, or leaves a resource in a failed state, now goes to the owner as a question and is no longer a Ruling: the accord rules, the intent, approach, plan, build, review and debug skills and the executor say so. (#521)
+- The reviewer, the UI reviewer and the final reviewer test every Ruling against the code and the threat model, a deliberate attacker included, instead of taking it as settled. (#521)
+- Reviewers report a test that returns early and passes on any condition of the environment (a missing database or service, an unset variable, a missing tool), not only on the operating system, and the executor makes such a test report a skip. (#523)
 
 ### Fixes
 

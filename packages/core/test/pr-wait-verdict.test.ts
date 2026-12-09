@@ -71,8 +71,36 @@ it('risk:security an inline reply by the gh user is not feedback and one by anot
   const theirs: InlineComment = { user: { login: 'bo' }, author_association: 'COLLABORATOR', created_at: AFTER, in_reply_to_id: 5 };
   expect(prWaitVerdict(open(), [mine], gate)).toEqual({ kind: 'pending', ignored: 0 });
   expect(prWaitVerdict(open(), [mine, theirs], gate)).toEqual({ kind: 'feedback', number: 7, comments: 0, reviews: 0, inline: 1, logins: ['bo'], ignored: 0 });
-  // the gh user's own opening comment of a thread (no reply) is a person's comment as any other
-  expect(prWaitVerdict(open(), [{ ...mine, in_reply_to_id: null }], gate).kind).toBe('feedback');
+  // nothing the gh user writes is feedback, an opening comment of a thread included (#519)
+  expect(prWaitVerdict(open(), [{ ...mine, in_reply_to_id: null }], gate)).toEqual({ kind: 'pending', ignored: 0 });
+});
+
+it('risk:security a review, a comment or an inline comment by the gh user or by the pull request author is not feedback, and one by another collaborator still is (#519)', () => {
+  const view = open({
+    author: { login: 'writer' },
+    reviews: [
+      { author: { login: 'me' }, authorAssociation: 'OWNER', submittedAt: AFTER, state: 'COMMENTED' },
+      { author: { login: 'me' }, authorAssociation: 'OWNER', submittedAt: AFTER, state: 'COMMENTED' },
+      { author: { login: 'writer' }, authorAssociation: 'COLLABORATOR', submittedAt: AFTER, state: 'COMMENTED' },
+    ],
+    comments: [
+      { author: { login: 'me' }, authorAssociation: 'OWNER', createdAt: AFTER },
+      { author: { login: 'writer' }, authorAssociation: 'NONE', createdAt: AFTER },
+    ],
+  });
+  const inline: InlineComment[] = [
+    { user: { login: 'me' }, author_association: 'OWNER', created_at: AFTER, in_reply_to_id: 5 },
+    { user: { login: 'ME' }, author_association: 'OWNER', created_at: AFTER, in_reply_to_id: null },
+    { user: { login: 'Writer' }, author_association: 'COLLABORATOR', created_at: AFTER, in_reply_to_id: null },
+  ];
+  // (a) nothing of the two own logins ends the wait, and none of it is counted as ignored
+  expect(prWaitVerdict(view, inline, gate)).toEqual({ kind: 'pending', ignored: 0 });
+  // (b) another collaborator still ends it, and only that login is named
+  const withAna = { ...view, comments: [...(view.comments ?? []), { author: { login: 'ana' }, authorAssociation: 'COLLABORATOR', createdAt: AFTER }] };
+  expect(prWaitVerdict(withAna, inline, gate)).toEqual({ kind: 'feedback', number: 7, comments: 1, reviews: 0, inline: 0, logins: ['ana'], ignored: 0 });
+  // (c) an unknown login hides nothing: no self and no author excludes nobody
+  const review = { author: { login: 'me' }, authorAssociation: 'OWNER', submittedAt: AFTER, state: 'COMMENTED' };
+  expect(prWaitVerdict(open({ reviews: [review] }), none, { since: HEAD, self: '' })).toEqual({ kind: 'feedback', number: 7, comments: 0, reviews: 1, inline: 0, logins: ['me'], ignored: 0 });
 });
 
 it('risk:security an item by an author who is not a collaborator is counted as ignored and starts nothing (R4, T-15-13)', () => {

@@ -681,3 +681,32 @@ it('risk:regression the reviewer template asks for no violates line and keeps th
   }
   expect(bad).toEqual([]);
 });
+
+// Phase 17 D-05, D-06 (17-03): the nested reviewer keys reach no agent file; one accord-reviewer.md and one accord-final-reviewer.md stay.
+it('risk:regression a config with lens, lane and trigger keys under the reviewer routes renders the same agent files as one without them (17-ac-3)', () => {
+  const plain = config({ models: { reviewer: { model: 'sonnet', effort: 'medium' }, 'reviewer.final': { model: 'opus', effort: 'medium' } } });
+  const nested = config({
+    models: {
+      reviewer: {
+        model: 'sonnet',
+        effort: 'medium',
+        lens: { security: { model: 'opus', effort: 'high' }, adversarial: { model: 'opus' } },
+        lane: { L: { model: 'opus', effort: 'high' }, M: { model: 'haiku' } },
+        trigger: { security: { model: 'opus', effort: 'max' }, sensitive: { model: 'opus' } },
+      },
+      'reviewer.final': { model: 'opus', effort: 'medium', lane: { P: { model: 'opus', effort: 'max' } }, trigger: { sensitive: { model: 'opus', effort: 'high' } } },
+    },
+  });
+  const files = (c: AccordConfig): Record<string, string> => Object.fromEntries(agentTargets(c).map((f) => [f.path, f.text]));
+  expect(files(nested)).toEqual(files(plain));
+  expect(Object.keys(files(nested)).filter((p) => /accord-(final-)?reviewer\.md$/.test(p))).toEqual(['.claude/agents/accord-final-reviewer.md', '.claude/agents/accord-reviewer.md']);
+});
+
+it('risk:regression a reviewer route holding only nested keys renders the default model and effort, and a model-only entry keeps the default effort', () => {
+  const only = config({ models: { reviewer: { lens: { security: { model: 'opus' } } }, 'reviewer.final': { lane: { M: { model: 'sonnet' } } } } });
+  const text = (c: AccordConfig, name: string): string => agentTargets(c).find((f) => f.path === `.claude/agents/${name}.md`)?.text ?? '';
+  expect(frontmatter(text(only, 'accord-reviewer'))).toMatchObject({ model: 'sonnet', effort: 'medium' });
+  expect(frontmatter(text(only, 'accord-final-reviewer'))).toMatchObject({ model: 'opus', effort: 'medium' });
+  const modelOnly = config({ models: { reviewer: { model: 'opus', lane: { L: { model: 'haiku' } } } } });
+  expect(frontmatter(text(modelOnly, 'accord-reviewer'))).toMatchObject({ model: 'opus', effort: 'medium' });
+});

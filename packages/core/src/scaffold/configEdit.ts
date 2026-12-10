@@ -35,7 +35,15 @@ function walk(node: Schema, segs: string[]): string[] | undefined {
   const [head, ...rest] = segs;
   if (schema.properties !== undefined && Object.hasOwn(schema.properties, head)) {
     const sub = walk(schema.properties[head], rest);
-    return sub === undefined ? undefined : [head, ...sub];
+    if (sub !== undefined) return [head, ...sub];
+    // a property whose name holds a dot (`models.reviewer.final`, the final reviewer's route key): the longest run of segments that is a property, tried after the single segment fails
+    for (let k = segs.length; k >= 2; k--) {
+      const key = segs.slice(0, k).join('.');
+      if (!Object.hasOwn(schema.properties, key)) continue;
+      const long = walk(schema.properties[key], segs.slice(k));
+      if (long !== undefined) return [key, ...long];
+    }
+    return undefined;
   }
   if (schema.patternProperties !== undefined) {
     // the longest run of segments that is a valid key: `reviewer.final` is one key, `executor` then `effort` two

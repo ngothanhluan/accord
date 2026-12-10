@@ -117,7 +117,7 @@ export type { Strictness } from './config/strictness.js';
 export { FLOOR_STAGES, LOCKED, NO_OFF, OVERRIDABLE, STAGE_OF, SWITCHABLE_STAGES, effectiveLevel, floorProblems, levelRefusal, stageOff } from './gate/floor.js';
 export type { ConfigStage, RuleLevel, StageName } from './gate/floor.js';
 export { checkFixDispatch } from './round/dispatch.js';
-export { LENS_DEFAULTS, reviewerDispatchLine, reviewerRoute } from './round/reviewer-route.js';
+export { LENS_DEFAULTS, packageTriggers, reviewerDispatchLine, reviewerRoute, triggerKeys } from './round/reviewer-route.js';
 export type { ReviewerAt, ReviewerPick, ReviewerTrigger } from './round/reviewer-route.js';
 export { ownerDecisionFor, ownerDecisionLine } from './round/owner.js';
 export type { OwnerDecision, OwnerDecisionAt } from './round/owner.js';

@@ -1,5 +1,6 @@
 // which model and effort a reviewer dispatch gets. One pure function, read by the printed dispatch lines,
 // `accord config explain` and (17-07) the hook guard, so no caller adds lens, lane or trigger fields beside the route lookup.
+import { matches } from '../gate/scope.js';
 import { AGENT_DEFAULTS } from '../skills/agents.js';
 import type { AccordConfig, Effort, ReviewerLeaf, ReviewerRouteConfig, RouteKey } from '../model/snapshot.js';
 
@@ -97,3 +98,15 @@ const NAMEABLE = ['haiku', 'sonnet', 'opus'];
 export function reviewerDispatchLine(agent: string, pick: { model: string; effort: Effort }): string {
   return NAMEABLE.includes(pick.model) ? `dispatch ${agent} model=${pick.model} effort=${pick.effort}` : `dispatch ${agent} as configured, since its model cannot be named in a dispatch`;
 }
+
+/**
+ * the triggers one reviewer package carries: `security` as the caller read it (the package's `## Security triggers` names a trigger), and `sensitive` when a changed path of the package matches an entry of
+ * `sensitive:` in accord/config.yml, by the matcher gate.sensitive-touched uses. Pure, so the printed package line, the lens fact and the refusals of `accord round` and `accord gate done` all read one answer.
+ */
+export function packageTriggers(config: Pick<AccordConfig, 'sensitive'> | undefined, changed: readonly string[], security: boolean): { security: boolean; sensitive: boolean } {
+  const entries = Object.values(config?.sensitive ?? {}).flat();
+  return { security, sensitive: entries.length > 0 && changed.some((p) => entries.some((e) => matches(e, p))) };
+}
+
+/** The `ReviewerAt.triggers` list of a package's triggers, `security` first as the resolver consults it. */
+export const triggerKeys = (t: { security: boolean; sensitive: boolean }): ReviewerTrigger[] => [...(t.security ? (['security'] as const) : []), ...(t.sensitive ? (['sensitive'] as const) : [])];

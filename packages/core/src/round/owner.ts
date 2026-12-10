@@ -13,6 +13,14 @@ export interface OwnerDecisionAt {
 
 export type OwnerDecision = NonNullable<Ledger['ownerDecisions']>[number];
 
+/**
+ * The line a refusal prints for the session to write under `## Owner decisions` once the owner has said it in words: `- accepts <kind> <r>.<n>[ cycle <k>]: "<the owner's words>" — <what stays open>`, the cycle
+ * only from cycle 2. It carries no `Ruling:` prefix: a Ruling is the builder's framing and fix-scope authority, an accept is the owner's. The two placeholders are replaced by text, never left in the ledger.
+ */
+export function ownerDecisionLine(at: OwnerDecisionAt): string {
+  return `- accepts ${at.kind} ${at.round}.${at.n}${at.cycle >= 2 ? ` cycle ${at.cycle}` : ''}: "<the owner's words>" — <what stays open>`;
+}
+
 /** The owner's accept written for the finding `at` in the ledger of `id`, or undefined; the first matching line wins. Nothing but the `## Owner decisions` section is read, never a round record. */
 export function ownerDecisionFor(snapshot: RepoSnapshot, id: string, at: OwnerDecisionAt): OwnerDecision | undefined {
   return workOf(snapshot, id)?.ledger?.ownerDecisions?.find((d) => d.kind === at.kind && d.round === at.round && d.n === at.n && d.cycle === at.cycle);

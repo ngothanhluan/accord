@@ -329,6 +329,36 @@ export const PACKAGE_RECORDS_FROM = '0.33.1';
  */
 export const GENERIC_KINDS_FROM = '0.33.1';
 
+/**
+ * GitHub #520, Phase 17 D-01 to D-04, D-13 and D-15: the release from which the built-in `adversarial` lens runs in the final review of a lane M, L or P ticket, its `Lens: adversarial ran` line is required, its ask findings are answered per finding, and the owner decisions that accept one are printed in the pull request body. A ticket claimed under a pin below it keeps the rules it was claimed under. Read only through claimPinBefore. It is the next minor after 0.33.1, the newest released heading of CHANGELOG.md at planning; the release pull request sets it to the shipped version if another release ships first, and PHASE17 in migration-pin.test.ts follows.
+ */
+export const ADVERSARIAL_LENS_FROM = '0.34.0';
+
+/**
+ * GitHub #520, Phase 17 D-05 and D-06: the release from which a reviewer dispatch line prints `model=<m> effort=<e>` and the PreToolUse reviewer guard checks the dispatch against it. A ticket claimed under a pin below it keeps the rules it was claimed under. Read only through claimPinBefore. It is the next minor after 0.33.1, the newest released heading of CHANGELOG.md at planning; the release pull request sets it to the shipped version if another release ships first, and PHASE17 in migration-pin.test.ts follows.
+ */
+export const REVIEWER_ROUTE_FROM = '0.34.0';
+
+/**
+ * GitHub #523, Phase 17 D-07 to D-09: the release from which round 1 of each slice records a `Safe alone:` line, a review package names `## Earlier slices touched` and warns of a later slice's change to an earlier open one, the `slice-integration` lens runs, and `gate done --slice` widens its scope. A ticket claimed under a pin below it keeps the rules it was claimed under. Read only through claimPinBefore. It is the next minor after 0.33.1, the newest released heading of CHANGELOG.md at planning; the release pull request sets it to the shipped version if another release ships first, and PHASE17 in migration-pin.test.ts follows.
+ */
+export const SLICE_CHECKS_FROM = '0.34.0';
+
+/**
+ * GitHub #523, Phase 17 D-08: the release from which `accord pr thread-fix` records a thread's fixed answer in the ledger only when the fix commit is on the thread's pull request branch, and refuses otherwise. A ticket claimed under a pin below it keeps the rules it was claimed under. Read only through claimPinBefore. It is the next minor after 0.33.1, the newest released heading of CHANGELOG.md at planning; the release pull request sets it to the shipped version if another release ships first, and PHASE17 in migration-pin.test.ts follows.
+ */
+export const THREAD_FIX_FROM = '0.34.0';
+
+/**
+ * GitHub #523, Phase 17 D-10 to D-12 and D-16: the release from which the pull request body holds accord's marked block, lists its `Outside the criteria` section and refuses while a listed file has no Ruling, and `accord pr` withholds `title:` and `body-file:` until the body's claim check is recorded. A ticket claimed under a pin below it keeps the rules it was claimed under. Read only through claimPinBefore. It is the next minor after 0.33.1, the newest released heading of CHANGELOG.md at planning; the release pull request sets it to the shipped version if another release ships first, and PHASE17 in migration-pin.test.ts follows.
+ */
+export const PR_BODY_BLOCK_FROM = '0.34.0';
+
+/**
+ * GitHub #521, Phase 17 D-14: the release from which the owner's accept line of each open approach finding is required at approval and the `Approach risk` answers are required at review round 1. A ticket claimed under a pin below it keeps the rules it was claimed under. Read only through claimPinBefore. It is the next minor after 0.33.1, the newest released heading of CHANGELOG.md at planning; the release pull request sets it to the shipped version if another release ships first, and PHASE17 in migration-pin.test.ts follows.
+ */
+export const APPROACH_ACCEPT_FROM = '0.34.0';
+
 /** True only when `pin` is a plain x.y.z below `from` and, when `basePin` is a plain x.y.z, not below `basePin`: the rules before `from` hold. */
 export function pinBefore(from: string, pin: string | undefined, basePin?: string): boolean {
   if (pin === undefined || !PLAIN.test(pin) || compare(pin, from) >= 0) return false;

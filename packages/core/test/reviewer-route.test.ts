@@ -155,11 +155,11 @@ describe('risk:regression C-4: no models key keeps today\'s routes', () => {
 });
 
 describe('reviewerDispatchLine', () => {
-  it('names a model the dispatch can take', () => {
+  it('risk:regression names a model the dispatch can take', () => {
     expect(reviewerDispatchLine('accord-reviewer', { model: 'opus', effort: 'high' })).toBe('dispatch accord-reviewer model=opus effort=high');
     expect(reviewerDispatchLine('accord-final-reviewer', { model: 'haiku', effort: 'low' })).toBe('dispatch accord-final-reviewer model=haiku effort=low');
   });
-  it('prints "as configured" for inherit and a claude id', () => {
+  it('risk:regression prints "as configured" for inherit and a claude id', () => {
     for (const model of ['inherit', 'claude-opus-4-5']) {
       expect(reviewerDispatchLine('accord-reviewer', { model, effort: 'medium' })).toBe('dispatch accord-reviewer as configured, since its model cannot be named in a dispatch');
     }

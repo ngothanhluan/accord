@@ -1820,6 +1820,13 @@
       "cover": "rule",
       "where": "packages/core/skills/accord/SKILL.md",
       "text": "unless rule 1 makes it an owner question"
+    },
+    {
+      "file": "packages/core/skills/accord/slices.md",
+      "rule": "A change to slice k after its review is committed on that slice's branch (`accord worktree slice <id> <k>` switches to it). Then take it into each later slice branch, in order: run `accord worktree slice <id> <j>` to switch to that branch (`accord worktree slice <id> 1` goes back to slice 1, the claim branch, from any slice), `accord worktree sync <id>` to merge the branch before it, and `accord worktree push <id> --branch`; go back to the slice in work last. Nothing is rebased and nothing is pushed with force: a branch with commits others hold only takes merges. Slices merge in order, and `accord pr wait` moves the next slice's base to the default branch after each merge.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/slices.md",
+      "text": "`accord worktree push <id> --branch`, then `accord pr --update <id> --slice <j>` when that slice's pull request is open"
     }
   ],
   "legacy": [

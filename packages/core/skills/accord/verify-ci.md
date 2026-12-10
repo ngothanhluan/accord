@@ -28,7 +28,7 @@ change no setting. Only GitHub Actions on a GitHub pull request is read; anythin
    with the `title:` and `body-file:` lines it printed. For a slice, run
    `accord pr <id> --slice <n>` and add `--base <the previous slice's branch>` to
    that command, with no `--base` for slice 1, as `./slices.md` says. A pull
-   request already open is left as it is. A slice of another repository is opened with
+   request already open is left as it is, except for accord's block: after the push run `accord pr --update <id>` (with `--slice <n>` for a slice), which makes only the block between the accord markers current, and follow its `check:` line as for a new pull request, with `accord pr --update <id> --checked <reply>` in place of `accord pr <id> --checked <reply>`. A slice of another repository is opened with
    `gh pr create --repo <repository> --head <head> --base <base> --draft --title "<title>" --body-file "<body-file>"`, as `./repos.md` says. Never merge it: merging waits
    for the owner.
 

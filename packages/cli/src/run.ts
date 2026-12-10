@@ -543,7 +543,7 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
       setCode(configCheck(preflight(opts), o));
     });
 
-  // Phase 17 D-05: read-only; which model and effort a dispatch gets, and from which level of the precedence.
+  // read-only; which model and effort a dispatch gets, and from which level of the precedence.
   config
     .command('explain <route>')
     .description(

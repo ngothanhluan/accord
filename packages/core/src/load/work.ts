@@ -44,7 +44,7 @@ const MANUAL = /^manual:(.*)$/;
 // ST-LN-57, ST-LN-91 D-12: `- <review|plan|approach> <round>.<n>[ cycle <k>]: <text>[ — failing case: <case>]` under the ledger's first `## Deferred` section.
 const DEFERRED = /^\s*[-*+]\s+(review|plan|approach) ([1-9][0-9]*)\.([1-9][0-9]*)(?: cycle ([1-9][0-9]*))?:\s*\S/;
 const FAILING_CASE = / — failing case:\s*\S/;
-// Phase 17 D-03, D-14: `- accepts <review|approach> <round>.<n>[ cycle <k>]: "<the owner's words>"[ — <what stays open>]` under the ledger's first `## Owner decisions` section. The words sit between the first
+// `- accepts <review|approach> <round>.<n>[ cycle <k>]: "<the owner's words>"[ — <what stays open>]` under the ledger's first `## Owner decisions` section. The words sit between the first
 // pair of quotes (no quote inside them; the reader also refuses words that are only spaces); the open part follows the closing quote after a ` — `. The reader trims the line end first and both ends are anchored, so
 // no quantifier overlaps its neighbour and no input backtracks.
 // Deliberately not a `Ruling:` line: RULING reads every `Ruling:` line as the builder's framing and as fix-scope authority, and an accept is the owner's.
@@ -508,7 +508,7 @@ function securityRecord(sections: readonly Section[], fences: readonly { open: n
 }
 
 /**
- * Phase 17 D-03, D-14: the first `## Owner decisions` section, read as `OWNER_DECISION` lines, fenced lines and comments left out as for `## Deferred`. Every other non-blank line of the section
+ * the first `## Owner decisions` section, read as `OWNER_DECISION` lines, fenced lines and comments left out as for `## Deferred`. Every other non-blank line of the section
  * (no quoted words, a bad id, an unknown kind, a `Ruling:` line) is kept as unread with its file line, so the refusals that need an accept can name it instead of ignoring it.
  */
 function ownerDecisionRecord(sections: readonly Section[], fences: readonly { open: number; close: number }[]): { decisions: NonNullable<Ledger['ownerDecisions']>; unread: { line: number; text: string }[] } {

@@ -1,4 +1,4 @@
-// Phase 17 D-05, D-06: which model and effort a reviewer dispatch gets. One pure function, read by the printed dispatch lines,
+// which model and effort a reviewer dispatch gets. One pure function, read by the printed dispatch lines,
 // `accord config explain` and (17-07) the hook guard, so no caller adds lens, lane or trigger fields beside the route lookup.
 import { AGENT_DEFAULTS } from '../skills/agents.js';
 import type { AccordConfig, Effort, ReviewerLeaf, ReviewerRouteConfig, RouteKey } from '../model/snapshot.js';
@@ -6,7 +6,7 @@ import type { AccordConfig, Effort, ReviewerLeaf, ReviewerRouteConfig, RouteKey 
 export type { ReviewerRouteKey } from '../model/snapshot.js';
 
 /**
- * D-04: the model and effort a built-in lens is dispatched with, at the lens level of the precedence: above the lane keys, `models.reviewer` and the
+ * the model and effort a built-in lens is dispatched with, at the lens level of the precedence: above the lane keys, `models.reviewer` and the
  * reviewer default, below a team's own `models.reviewer.lens.<name>` field. The adversarial lens is the critic's stance applied to a diff, so it starts at the
  * critic's own route (opus, high); lowered only after a benchmark shows a lower arm holds quality.
  */
@@ -66,7 +66,7 @@ function levelsOf(config: Pick<AccordConfig, 'models'> | undefined, at: Reviewer
 }
 
 /**
- * D-05: the model and the effort of one dispatch, each resolved separately by the fixed precedence trigger > lens > lane > `models.<route>` > the default,
+ * the model and the effort of one dispatch, each resolved separately by the fixed precedence trigger > lens > lane > `models.<route>` > the default,
  * a level that leaves a field unset falling through to the next. With both triggers set `trigger.security` is consulted before `trigger.sensitive`;
  * a lens takes its team key before the built-in default. `why` names, per field, the level and the key path that decided it.
  */
@@ -91,7 +91,7 @@ export function reviewerRoute(config: Pick<AccordConfig, 'models'> | undefined, 
 const NAMEABLE = ['haiku', 'sonnet', 'opus'];
 
 /**
- * D-06: the dispatch line printed for a reviewer agent. A model the dispatch cannot name (`inherit`, a `claude-*` id) is not printed: the agent file's own
+ * the dispatch line printed for a reviewer agent. A model the dispatch cannot name (`inherit`, a `claude-*` id) is not printed: the agent file's own
  * model holds, as in the scout ladder.
  */
 export function reviewerDispatchLine(agent: string, pick: { model: string; effort: Effort }): string {

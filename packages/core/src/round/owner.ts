@@ -1,4 +1,4 @@
-// Phase 17 D-03, D-13, D-14: the owner's per-finding accepts. The one reader of the ledger's `## Owner decisions` section (Ledger.ownerDecisions, read by parseLedger); the adversarial lens, the pull request
+// the owner's per-finding accepts. The one reader of the ledger's `## Owner decisions` section (Ledger.ownerDecisions, read by parseLedger); the adversarial lens, the pull request
 // body and the approach risks all ask here. Pure: no node imports, no I/O.
 import { workOf } from '../gate/work.js';
 import type { Ledger, RepoSnapshot } from '../model/snapshot.js';

@@ -407,7 +407,7 @@ export function configCheck(ctx: CommandContext, options: { json?: boolean }): n
 }
 
 /**
- * Phase 17 Pitfall 6: a `models.reviewer.lens.<name>` that names no lens is never used, and a misspelling would silently route nothing. Each such key is a warning that names it, never a finding:
+ * a `models.reviewer.lens.<name>` that names no lens is never used, and a misspelling would silently route nothing. Each such key is a warning that names it, never a finding:
  * the exit code does not change. A lens is built in (or has a built-in default model), or has a file at the default branch; a lens read that fails prints no warning, since the read says nothing about the key.
  * Only a config that holds no finding is looked at, so a broken file is reported by its own findings first.
  */
@@ -442,7 +442,7 @@ function agentOf(ctx: CommandContext, route: string, lens: string | undefined): 
 }
 
 /**
- * Phase 17 D-05, D-06: `accord config explain <route> [--lens <name>] [--lane <M|L|P>] [--trigger <security|sensitive>]...`: the model and effort a dispatch for `route` gets, each field's level picked by the fixed
+ * `accord config explain <route> [--lens <name>] [--lane <M|L|P>] [--trigger <security|sensitive>]...`: the model and effort a dispatch for `route` gets, each field's level picked by the fixed
  * precedence trigger > lens > lane > models.<route> > default, the higher levels it passed over, and the dispatch line. Read-only. `--lens` is for the reviewer route only, `--lane` and `--trigger` for the two
  * reviewer routes; a refusal exits 2. Every value printed passes `shown()`.
  */

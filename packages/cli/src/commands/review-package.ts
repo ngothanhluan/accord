@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
-import { ADVERSARIAL_LENS, ADVERSARIAL_LENS_FROM, approachRisksListed, BUSINESS_RULES_FILE, CHANGED_HEADING, changedTestLine, claimPinBefore, CONVENTIONS_FILE, deliveredLines, deliveredRules, epicBlock, GLOSSARY_FILE, interfaceSigns, isSha, lensesFor, MAP_LAYOUTS, mapLayoutOf, mapPathOf, matchedHunks, outsideScope, packageTriggers, parseLens, PACKAGE_RECORDS_FROM, PRODUCT_RULES_FROM, productBlocks, redFirstTasks, reviewerDispatchLine, REVIEWER_ROUTE_FROM, reviewerRoute, safeAloneAsked, securityExemptRounds, securitySpec, securityTriggers, SLICE_CHECKS_FROM, SLICE_INTEGRATION_LENS, slopLine, SMELL_LENS, SMELL_LENS_FROM, stageOff, TESTS_BASELINE, triggerKeys, triggerText, UI_LENS, undeclaredFiles, workOf } from '@accord-dev/accord-core';
+import { ADVERSARIAL_LENS, ADVERSARIAL_LENS_FROM, approachRisksListed, BUSINESS_RULES_FILE, CHANGED_HEADING, changedTestLine, claimPinBefore, CONVENTIONS_FILE, deliveredLines, deliveredRules, epicBlock, GLOSSARY_FILE, interfaceSigns, isSha, lensesFor, MAP_LAYOUTS, mapLayoutOf, mapPathOf, matchedHunks, outsideScope, packageTriggers, parseLens, PACKAGE_RECORDS_FROM, PRODUCT_RULES_FROM, productBlocks, redFirstTasks, reviewerDispatchLine, rulingTokens, REVIEWER_ROUTE_FROM, reviewerRoute, safeAloneAsked, securityExemptRounds, securitySpec, securityTriggers, SLICE_CHECKS_FROM, SLICE_INTEGRATION_LENS, slopLine, SMELL_LENS, SMELL_LENS_FROM, stageOff, TESTS_BASELINE, triggerKeys, triggerText, UI_LENS, undeclaredFiles, workOf } from '@accord-dev/accord-core';
 import type { LensFile, RepoSnapshot } from '@accord-dev/accord-core';
 import { withClaimPins } from '../load/claim-facts.js';
 import { currentBranch, defaultRefOf, gitTracked, UsageError } from '../load/fs.js';
@@ -478,12 +478,6 @@ function changedTestsSection(ctx: CommandContext, id: string, lane: string | und
   if (redFirstTasks(claimed, id).length === 0) return undefined;
   const rows = redTestsChanged(ctx.root, claimed, id);
   return rows.length === 0 ? '(none)' : rows.map((r) => printable(changedTestLine(r))).join('\n');
-}
-
-/** The tokens of a Ruling that can name a file: each backticked span whole, then each bare word; trailing punctuation, a `:<line>` (or `:<line>-<line>`) suffix and a leading `./` dropped. */
-function rulingTokens(text: string): string[] {
-  const words = [...[...text.matchAll(/`([^`]+)`/g)].map((m) => m[1]), ...text.replace(/`[^`]*`/g, ' ').split(/\s+/)];
-  return words.map((w) => w.trim().replace(/^[("'<[]+/, '').replace(/[)"'>\],.;:]+$/, '').replace(/:\d+(?:-\d+)?$/, '').replace(/^\.\//, '')).filter((w) => w !== '');
 }
 
 /**

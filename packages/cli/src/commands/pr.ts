@@ -3,13 +3,14 @@
 // repository's PR template with every heading kept and what the ticket knows filled in; else it is today's fixed body. It reads the repository and writes files under .git: it never calls `gh` (D-03).
 import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { BUSINESS_RULES_FILE, GLOSSARY_FILE, closingWord, deployOrderBlock, epicBody, fillTemplate, findTemplate, normaliseText, prFacts, prTitle, productPrBlock, parseRepoUrl, prTitleProblem, SAFE_BRANCH, firstMainSlice, sliceBlock, sliceBudget, sliceFacts, sliceTitle, titleWithKey, todaysBody, trackerKeyOf, trackerLine, withTrackerLine, workOf } from '@accord-dev/accord-core';
+import { BUSINESS_RULES_FILE, GLOSSARY_FILE, claimPinBefore, closingWord, deployOrderBlock, epicBody, fillTemplate, findTemplate, normaliseText, prFacts, prTitle, productPrBlock, parseRepoUrl, prTitleProblem, SAFE_BRANCH, firstMainSlice, isCiFile, outsideCriteria, PR_BODY_BLOCK_FROM, renderBlock, sliceBlock, sliceBudget, sliceFacts, sliceTitle, titleWithKey, todaysBody, trackerKeyOf, trackerLine, undeclaredFiles, withTrackerLine, workOf } from '@accord-dev/accord-core';
 import type { PrFacts, SliceHome, SlicePart } from '@accord-dev/accord-core';
 import { gitBranchCommits, gitDefaultRef, gitFilesAt, gitTracked, mergeBaseOf, UsageError, withQueued } from '../load/fs.js';
 import { ghFirstLine, ghRepoOf, ghRepoOfDeclared, ghRun } from '../load/gh.js';
 import { originOf } from '../load/repos.js';
 import { scriptRefusal, shown } from '../load/script-trust.js';
-import { gitSliceSize, sliceHomeOf } from '../load/slice-size.js';
+import { withClaimPins } from '../load/claim-facts.js';
+import { gitSliceSize, sliceHomeOf, sliceRange } from '../load/slice-size.js';
 import { runTeamCommand } from '../load/team-run.js';
 import type { CommandContext } from '../run.js';
 import { renderedFilesOf } from './branch-fact.js';
@@ -177,6 +178,51 @@ function productLinesBlock(ctx: CommandContext): string {
 }
 
 /**
+ * GitHub #523: the lane (M, L, P or S) of a ticket whose pull request body carries accord's marked block, or undefined: an epic, a queued draft, a lane R or lane-less ticket and a ticket claimed before PR_BODY_BLOCK_FROM
+ * keep today's body (claimPinBefore: the claim pin decides, never the working-tree pin of a ticket already claimed).
+ */
+function blockedLane(ctx: CommandContext, snapshot: CommandContext['snapshot'], id: string, queued: boolean): 'M' | 'L' | 'P' | 'S' | undefined {
+  const frontmatter = snapshot.tickets[id].frontmatter;
+  const lane = frontmatter?.lane;
+  if (queued || frontmatter?.type === 'epic' || (lane !== 'M' && lane !== 'L' && lane !== 'P' && lane !== 'S')) return undefined;
+  return claimPinBefore(withClaimPins(ctx.root, snapshot, id), id, PR_BODY_BLOCK_FROM) ? undefined : lane;
+}
+
+/** The paths this pull request changes: slice `n`'s range when given, else the merge base with the default ref to HEAD. Undefined when git cannot say, with one warning. */
+function changedPaths(ctx: CommandContext, snapshot: CommandContext['snapshot'], id: string, n: number | undefined): string[] | undefined {
+  try {
+    let range: { base: string; tip: string } | undefined;
+    if (n !== undefined) range = sliceRange(ctx.root, snapshot, id, n);
+    else {
+      const def = gitDefaultRef(ctx.root);
+      range = def === undefined ? undefined : { base: mergeBaseOf(ctx.root, def, 'HEAD'), tip: 'HEAD' };
+    }
+    if (range === undefined) throw new Error('no default branch or slice range to compare with');
+    return git(ctx.root, ['diff', '--name-only', '--no-renames', '-z', `${range.base}...${range.tip}`, '--']).split('\0').filter((p) => p !== '');
+  } catch (err) {
+    ctx.stderr.write(shown(`warning: the files of this pull request could not be read, so the body lists no Outside the criteria section: ${(err as Error).message.split('\n')[0]}`) + '\n');
+    return undefined;
+  }
+}
+
+/** The `Outside the criteria` lines of a lane M, L or P pull request (its undeclared files and every changed CI file, each with its Ruling) and the files that have none; undefined when the changed files are unknown. */
+function outsideSection(ctx: CommandContext, snapshot: CommandContext['snapshot'], id: string, n: number | undefined): ReturnType<typeof outsideCriteria> | undefined {
+  const changed = changedPaths(ctx, snapshot, id, n);
+  if (changed === undefined) return undefined;
+  const extra = ctx.snapshot.config?.pr?.ci_paths ?? [];
+  return outsideCriteria({ undeclared: undeclaredFiles(snapshot, id, changed) ?? [], ci: changed.filter((p) => isCiFile(p, extra)), rulings: workOf(snapshot, id)?.ledger?.rulings ?? [] });
+}
+
+/** One `refused:` line per listed file with no Ruling, with the line to add, exit 1: no `title:`, no `body-file:`, no file written. */
+function refuseOutside(ctx: CommandContext, id: string, missing: readonly { path: string; ci: boolean }[]): number {
+  for (const m of missing) {
+    const what = m.ci ? 'is a CI file' : 'is outside the criteria';
+    ctx.stdout.write(shown(`refused: ${m.path} ${what} and no Ruling in accord/tickets/${id}/ledger.md names it; add under ## Rulings: Ruling: \`${m.path}\` <what changed> — <why> — <cost if wrong>`) + '\n');
+  }
+  return 1;
+}
+
+/**
  * Print `title:`, `body-file:`, then `template: <path>` (or `script: pr.command`, or `template: none`) and one `remaining:` line per section of the template nobody could fill, in that
  * order, and write the body to `<git-path>/accord-pr-<id>.md` (one per worktree, never tracked, overwritten on each run). Exit 2 for an id that is no ticket here or on a backlog branch,
  * for a title the quoted `gh` argument cannot carry, and for everything `pr.command` and `pr.template` can get wrong.
@@ -247,15 +293,28 @@ export function pr(ctx: CommandContext, id: string, options: { slice?: string } 
   }
   const problem = prTitleProblem(title);
   if (problem !== undefined) throw new UsageError(`ticket ${id}: ${problem}`);
-  // the product lines the branch changed stand next after the slice block: a sliced ticket shows them on its last slice only
-  if (slice === undefined || slice.n === slice.of) body = productLinesBlock(ctx) + body;
-  // the slice block opens the body whatever made it (template, script or today's list): it is what says which slice this pull request is (D-06)
+  const queued = snapshot.queued !== undefined && Object.hasOwn(snapshot.queued, id);
+  // GitHub #523: for a lane M, L, P or S ticket claimed at or after PR_BODY_BLOCK_FROM accord's part of the body is one marked block that carries the head it was made from
+  const marked = blockedLane(ctx, snapshot, id, queued);
+  const productLines = slice === undefined || slice.n === slice.of ? productLinesBlock(ctx) : '';
+  let slicePart = '';
   if (slice !== undefined && part !== undefined) {
     const size = gitSliceSize(ctx.root, snapshot, id, slice.n, renderedFilesOf(config));
-    body = sliceBlock(part, facts.criteria, size, sliceBudget(snapshot)) + order + body;
+    slicePart = sliceBlock(part, facts.criteria, size, sliceBudget(snapshot));
+  }
+  if (marked !== undefined) {
+    const outside = marked === 'S' ? undefined : outsideSection(ctx, snapshot, id, slice?.n);
+    if (outside !== undefined && outside.missing.length > 0) return refuseOutside(ctx, id, outside.missing);
+    const head = git(ctx.root, ['rev-parse', 'HEAD']).trim();
+    body = renderBlock(head, [slicePart, order, productLines, (outside?.lines ?? []).join('\n')]) + '\n\n' + body;
+  } else {
+    // the product lines the branch changed stand next after the slice block: a sliced ticket shows them on its last slice only
+    body = productLines + body;
+    // the slice block opens the body whatever made it (template, script or today's list): it is what says which slice this pull request is (D-06)
+    body = slicePart + order + body;
   }
   // the closing line is the last line of the body whatever built it; the pull request of an epic or of a queued draft refers to the issue and never closes it
-  const word = closingWord(part, { epic: ticket.frontmatter.type === 'epic', queued: snapshot.queued !== undefined && Object.hasOwn(snapshot.queued, id) });
+  const word = closingWord(part, { epic: ticket.frontmatter.type === 'epic', queued });
   const closing = trackerLine(config, ticket.frontmatter.tracker, word);
   if (closing !== undefined && 'line' in closing) body = withTrackerLine(body, closing.line);
   else if (closing !== undefined) ctx.stderr.write(shown(`warning: tracker: ${closing.problem} - no closing line was added`) + '\n');

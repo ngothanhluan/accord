@@ -112,7 +112,7 @@ const slotOf = (heading: string): Slot | undefined => {
  * A line of ticket text that would read as a heading or open a fence in the body would change the template's own headings (or swallow them), so its first mark is escaped with a
  * backslash: it shows as the text it was.
  */
-const plain = (line: string): string => line.replace(/^( {0,3})(#{1,6}[ \t]|`{3,}|~{3,})/, (_m, indent: string, mark: string) => `${indent}\\${mark}`);
+export const plain = (line: string): string => line.replace(/^( {0,3})(#{1,6}[ \t]|`{3,}|~{3,})/, (_m, indent: string, mark: string) => `${indent}\\${mark}`);
 
 // A GitHub login (letters, digits, single hyphens) or an organisation team (`@org/team`), not preceded by a letter or digit, so an e-mail address is no mention; `_` may precede it,
 // since `_@name_` is emphasis around a mention (Phase 08.8 review WR-07).
@@ -167,7 +167,7 @@ function codeSpans(text: string): { span: boolean; text: string }[] {
  * Ticket text with every `@name` outside a code span put into one, so the body notifies nobody (Phase 08.8 D-16, IN-06; review WR-07). A name right beside a code span is set
  * apart from it by a space, since two touching backtick runs would read as one.
  */
-const quoteMentions = (text: string): string => {
+export const quoteMentions = (text: string): string => {
   const parts = codeSpans(text);
   return parts
     .map((p, k) => {

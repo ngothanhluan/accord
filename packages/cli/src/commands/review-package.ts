@@ -604,6 +604,8 @@ function lensRoundPackage(ctx: CommandContext, id: string, name: string, asked: 
   if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) throw new UsageError(`--lens takes a lens name, lower-case letters, digits and dashes: ${printable(name)}`);
   if (!/^[1-9][0-9]*$/.test(asked)) throw new UsageError(`--round takes a round number, 1 or more: ${asked}`);
   const k = Number(asked);
+  // GitHub #523 (item 3): the slice-integration lens is a built-in lens of a slice, never of a lens file, so it has its own range and refusals
+  if (name === SLICE_INTEGRATION_LENS.name) return sliceIntegrationRoundPackage(ctx, id, k, out);
   // D-18: the built-in smell lens follows the claim pin, which lensRoundPackages reads from the snapshot it is given
   const claimed = withClaimPins(ctx.root, ctx.snapshot, id);
   const read = lensRoundPackages(ctx.root, claimed, id);
@@ -629,24 +631,32 @@ function lensRoundPackage(ctx: CommandContext, id: string, name: string, asked: 
     throw new UsageError(`--round ${k}: the package of that round did not name lens ${name} (it named: ${at.printed.join(', ') || 'none'})`);
   }
   if (name === ADVERSARIAL_LENS.name) return adversarialPackage(ctx, id, claimed, { base: at.base, head: at.head, printedBase: at.base }, out);
-  const range = `${abbrev(at.base)}...${abbrev(at.head)}`;
+  return lensRangePackage(ctx, id, claimed, { k, base: at.base, head: at.head }, lens, name, read.note === 'no-default-ref' ? ['(read from this checkout: no default branch)'] : [], [], out);
+}
+
+/**
+ * The package of one recorded round over `round.base...round.head` with only `lens`'s block: the lens block, the commits, the stat and the diff. `note` lines follow the block; `extra` is more heading and text items
+ * after the `## Team lenses` section (the slice-integration lens's touched slices and their criteria).
+ */
+function lensRangePackage(ctx: CommandContext, id: string, claimed: RepoSnapshot, round: { k: number; base: string; head: string }, lens: LensFile, name: string, note: string[], extra: string[], out: string | undefined): number {
+  const range = `${abbrev(round.base)}...${abbrev(round.head)}`;
   let pkg;
   let left: LeftOut | undefined;
   try {
-    left = leftOutOf(ctx.root, claimed, id, at.base, at.head);
-    pkg = packageDiff(ctx.root, { base: at.base, head: at.head, def: defaultRefOf(ctx.root), allowPlainLog: false, parts: true, mapLayout: mapLayoutOf(ctx.snapshot), ...leftOutOptions(left) });
+    left = leftOutOf(ctx.root, claimed, id, round.base, round.head);
+    pkg = packageDiff(ctx.root, { base: round.base, head: round.head, def: defaultRefOf(ctx.root), allowPlainLog: false, parts: true, mapLayout: mapLayoutOf(ctx.snapshot), ...leftOutOptions(left) });
   } catch (e) {
     if (e instanceof UsageError) throw e;
-    throw new UsageError(`cannot diff round ${k} (${range}): ${why(e)}`);
+    throw new UsageError(`cannot diff round ${round.k} (${range}): ${why(e)}`);
   }
-  const note = read.note === 'no-default-ref' ? ['(read from this checkout: no default branch)'] : [];
   const body = diffBody(pkg, left);
   const diffPkg = pkg;
-  const routing = routingOf(ctx, id, claimed, () => triggersOfRange(ctx, diffPkg.diff, diffPkg.changed, { root: ctx.root, head: at.head }, diffPkg.unread));
+  const routing = routingOf(ctx, id, claimed, () => triggersOfRange(ctx, diffPkg.diff, diffPkg.changed, { root: ctx.root, head: round.head }, diffPkg.unread));
   const parts = [
-    `# Lens package: ${id} (${pkg.excluded ? `${range}, without ${pkg.short}` : range})\nHead: ${abbrev(at.head)}`,
+    `# Lens package: ${id} (${pkg.excluded ? `${range}, without ${pkg.short}` : range})\nHead: ${abbrev(round.head)}`,
     '## Team lenses',
     [lensBlock(lens, uiReviewMapped(ctx), undefined, routing?.routed.dispatch), ...note].join('\n\n'),
+    ...extra,
     '## Commits',
     pkg.commits || '(none)',
     '## Stat',
@@ -654,8 +664,43 @@ function lensRoundPackage(ctx: CommandContext, id: string, name: string, asked: 
     '## Diff',
     body.diff || '(no changes)',
   ];
-  emit(ctx, id, parts.join('\n\n') + '\n', out, abbrev(at.head), undefined, reviewerLineOf(ctx, routing, name === UI_LENS.name && uiReviewMapped(ctx) ? 'accord-reviewer-ui' : 'accord-reviewer', name));
+  emit(ctx, id, parts.join('\n\n') + '\n', out, abbrev(round.head), undefined, reviewerLineOf(ctx, routing, name === UI_LENS.name && uiReviewMapped(ctx) ? 'accord-reviewer-ui' : 'accord-reviewer', name));
   return 0;
+}
+
+/**
+ * GitHub #523 (item 3): `--lens slice-integration --round <k>`: the package of round k over the range the lens record rule reads (lensRoundRanges), with the slice-integration lens block, the earlier slices this slice
+ * changed the files of and their criteria. Round k must be round 1 of the slice in work (the round `accord round` asks the lens of). Refused: a ticket that is not lane M, L or P or was claimed before SLICE_CHECKS_FROM,
+ * a checkout that works no slice 2 or later of this repository, a slice that changes no file of an earlier slice, a touched fact git cannot read, a round out of range and a round that is not round 1 of the slice.
+ */
+function sliceIntegrationRoundPackage(ctx: CommandContext, id: string, k: number, out: string | undefined): number {
+  const name = SLICE_INTEGRATION_LENS.name;
+  const lane = ctx.snapshot.tickets[id]?.frontmatter?.lane;
+  if (lane !== 'M' && lane !== 'L' && lane !== 'P') throw new UsageError(`--lens ${name}: ${id} is not a lane M, L or P ticket, so it has no built-in ${name} lens`);
+  const claimed = withClaimPins(ctx.root, ctx.snapshot, id);
+  if (claimPinBefore(claimed, id, SLICE_CHECKS_FROM)) throw new UsageError(`--lens ${name}: ${id} was claimed before ${SLICE_CHECKS_FROM}, so it has no built-in ${name} lens`);
+  const slice = currentSlice(ctx, id);
+  if (slice === undefined || slice.repo !== undefined || slice.n < 2) {
+    throw new UsageError(`--lens ${name}: this checkout works no slice 2 or later of ${id} in this repository; check out the slice branch (slice/${id}/<n>)`);
+  }
+  const fact = withSliceTouched(ctx.root, claimed, id, slice.n).sliceTouched?.[id];
+  if (fact !== undefined && 'error' in fact) throw new UsageError(`--lens ${name}: git cannot say which earlier slices slice ${slice.n} changed the files of (${printable(fact.error)}); fix that and ask again`);
+  if (fact === undefined || fact.touched.length === 0) {
+    throw new UsageError(`--lens ${name}: no earlier slice's delivered file is changed by slice ${slice.n} of ${id}, so the lens does not apply`);
+  }
+  const ranges = lensRoundRanges(ctx.root, claimed, id);
+  if ('error' in ranges) throw new UsageError(`cannot read the rounds of ${id}: ${ranges.error}`);
+  const at = ranges.rounds[k - 1];
+  if (at === undefined) {
+    const n = ranges.rounds.length;
+    throw new UsageError(n === 0 ? `--round ${k}: review.md of ${id} records no round` : `--round ${k}: review.md of ${id} records ${n} ${n === 1 ? 'round' : 'rounds'}`);
+  }
+  const rounds = withSliceRounds(ctx.root, claimed, id, slice.n).sliceRounds?.[id];
+  if (rounds !== undefined && !('error' in rounds) && rounds.before + 1 !== k) {
+    throw new UsageError(`--round ${k}: that round is not round 1 of slice ${slice.n}, which is round ${rounds.before + 1} of review.md; the lens runs on round 1 of the slice`);
+  }
+  const section = earlierSlicesSection(claimed, id, fact) as string;
+  return lensRangePackage(ctx, id, claimed, { k, base: at.base, head: at.head }, SLICE_INTEGRATION_LENS, name, [], [EARLIER_TOUCHED_HEADING, section], out);
 }
 
 /** The lines of the ticket's `## <name>` section as the adversarial package prints them: HTML comments dropped, every line through printable(), a line that would read as a heading shown indented, no blank line at either end. */

@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { ACCEPTED_RISK_FROM, ADVERSARIAL_LENS_FROM, AMBIGUOUS_FROM, appendClosed, appendRound, appendVerdict, BUILT_IN_LENS_NAMES, claimPinBefore, DOES_NOT_HOLD_FROM, GENERIC_KINDS_FROM, isRunnableLens, JUDGE_FROM, LENS_MARK_FROM, LENSES_FROM, markFinding, NO_NICE_FROM, parseLens, parseRounds, pendingAddedCode, recordProblems, SECURITY_TRIGGER_FROM, securityExemptRounds, SMELL_LENS_FROM, stageOff } from '@accord-dev/accord-core';
+import { ACCEPTED_RISK_FROM, ADVERSARIAL_LENS_FROM, AMBIGUOUS_FROM, appendClosed, appendRound, appendVerdict, BUILT_IN_LENS_NAMES, claimPinBefore, DOES_NOT_HOLD_FROM, GENERIC_KINDS_FROM, isRunnableLens, JUDGE_FROM, LENS_MARK_FROM, LENSES_FROM, markFinding, NO_NICE_FROM, parseLens, parseRounds, pendingAddedCode, recordProblems, SECURITY_TRIGGER_FROM, securityExemptRounds, SLICE_CHECKS_FROM, SMELL_LENS_FROM, stageOff } from '@accord-dev/accord-core';
 import type { DeliveredRule, Ledger, MarkAnswer, MarkFault, RepoSnapshot, RoundKind, RoundRecord } from '@accord-dev/accord-core';
 import { assertNoLink } from '../guard.js';
 import { withClaimPins } from '../load/claim-facts.js';
@@ -81,6 +81,8 @@ function lensOf(ctx: CommandContext, claimed: RepoSnapshot, id: string, name: st
     if (name === 'smell' && !claimPinBefore(claimed, id, SMELL_LENS_FROM)) return { mark: name, ran: name };
     // GitHub #520: the adversarial lens is run through this command too, so a ticket claimed at or after its cut-off writes the mark and the round's `Lens: adversarial ran` line.
     if (name === 'adversarial' && !claimPinBefore(claimed, id, ADVERSARIAL_LENS_FROM)) return { mark: name, ran: name };
+    // GitHub #523 (item 3): the slice-integration lens is run through this command too, so a ticket claimed at or after SLICE_CHECKS_FROM writes the mark and the round's `Lens: slice-integration ran` line.
+    if (name === 'slice-integration' && !claimPinBefore(claimed, id, SLICE_CHECKS_FROM)) return { mark: name, ran: name };
     // Backlog 999.60, 10-ac-11: a ticket claimed at or after LENS_MARK_FROM records the built-in lens of each finding; one claimed before it keeps 0.23.1, where no mark is written.
     return claimPinBefore(claimed, id, LENS_MARK_FROM) ? {} : { mark: name };
   }

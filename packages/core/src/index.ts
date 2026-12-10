@@ -121,7 +121,7 @@ export { checkReviewerDispatch, LENS_DEFAULTS, packageTriggers, reviewerDispatch
 export type { ReviewerAt, ReviewerPick, ReviewerTrigger } from './round/reviewer-route.js';
 export { approachUnaccepted, ownerDecisionFor, ownerDecisionLine } from './round/owner.js';
 export { approachRiskProblems, approachRiskUnanswered, approachRisksListed } from './round/approach-risk.js';
-export { safeAloneProblems } from './round/slice-checks.js';
+export { safeAloneAsked, safeAloneMissing, safeAloneProblems } from './round/slice-checks.js';
 export type { OwnerDecision, OwnerDecisionAt } from './round/owner.js';
 export { configPin, loadConfig } from './load/config.js';
 export { lintSnapshot } from './lint/index.js';

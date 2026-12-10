@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
-import { ADVERSARIAL_LENS, ADVERSARIAL_LENS_FROM, approachRisksListed, BUSINESS_RULES_FILE, CHANGED_HEADING, changedTestLine, claimPinBefore, CONVENTIONS_FILE, deliveredLines, deliveredRules, epicBlock, GLOSSARY_FILE, interfaceSigns, isSha, lensesFor, MAP_LAYOUTS, mapLayoutOf, mapPathOf, matchedHunks, outsideScope, packageTriggers, parseLens, PACKAGE_RECORDS_FROM, PRODUCT_RULES_FROM, productBlocks, redFirstTasks, reviewerDispatchLine, REVIEWER_ROUTE_FROM, reviewerRoute, securityExemptRounds, securitySpec, securityTriggers, slopLine, SMELL_LENS, SMELL_LENS_FROM, stageOff, TESTS_BASELINE, triggerKeys, triggerText, UI_LENS, undeclaredFiles, workOf } from '@accord-dev/accord-core';
+import { ADVERSARIAL_LENS, ADVERSARIAL_LENS_FROM, approachRisksListed, BUSINESS_RULES_FILE, CHANGED_HEADING, changedTestLine, claimPinBefore, CONVENTIONS_FILE, deliveredLines, deliveredRules, epicBlock, GLOSSARY_FILE, interfaceSigns, isSha, lensesFor, MAP_LAYOUTS, mapLayoutOf, mapPathOf, matchedHunks, outsideScope, packageTriggers, parseLens, PACKAGE_RECORDS_FROM, PRODUCT_RULES_FROM, productBlocks, redFirstTasks, reviewerDispatchLine, REVIEWER_ROUTE_FROM, reviewerRoute, safeAloneAsked, securityExemptRounds, securitySpec, securityTriggers, slopLine, SMELL_LENS, SMELL_LENS_FROM, stageOff, TESTS_BASELINE, triggerKeys, triggerText, UI_LENS, undeclaredFiles, workOf } from '@accord-dev/accord-core';
 import type { LensFile, RepoSnapshot } from '@accord-dev/accord-core';
 import { withClaimPins } from '../load/claim-facts.js';
 import { currentBranch, defaultRefOf, gitTracked, UsageError } from '../load/fs.js';
@@ -19,6 +19,7 @@ import { redTestsChanged } from '../load/red-tests.js';
 import { DELIVERED_FILE, REPORT_DIR, writeAgentFile, writeDeliveredFile } from '../load/report.js';
 import { exemptCopies, securityRoundRanges } from '../load/security-facts.js';
 import { shown as printable } from '../load/script-trust.js';
+import { withSliceRounds } from '../load/slice-rounds.js';
 import { branchRef, sliceHomeOf, sliceStart } from '../load/slice-size.js';
 import { sliceOfBranch } from '../load/slices.js';
 import { slopFacts } from '../load/slop-facts.js';
@@ -506,6 +507,29 @@ function approachRisksSection(claimed: RepoSnapshot, id: string): string | undef
   ].join('\n');
 }
 
+const SAFE_ALONE_HEADING = '## Safe alone';
+
+/**
+ * GitHub #523 (item 2): the package of round 1 of a slice asks each reviewer whether the slice is safe to merge and switch on alone, for a lane M, L or P ticket claimed at or after SLICE_CHECKS_FROM whose plan has two or more
+ * slices. It is round 1 of the slice in work when the recorded rounds are exactly the ones lying before that slice's start (the `before` count `accord round` and `accord gate done` read, through the same `withSliceRounds`):
+ * slice 1 on the claim branch before any round, slice n on its own branch once slice n-1's rounds are recorded. A slice that git cannot place is asked too (more asked, never fewer). Undefined for every other package, a slice of
+ * another repository and a ticket that is not asked.
+ */
+function safeAloneSection(ctx: CommandContext, claimed: RepoSnapshot, id: string): string | undefined {
+  if (!safeAloneAsked(claimed, id)) return undefined;
+  const slice = currentSlice(ctx, id);
+  if (slice === undefined || slice.repo !== undefined) return undefined;
+  const recorded = (workOf(claimed, id)?.rounds?.cycles ?? []).reduce((n, c) => n + c.rounds.length, 0);
+  const fact = withSliceRounds(ctx.root, claimed, id, slice.n).sliceRounds?.[id];
+  if (fact !== undefined && !('error' in fact) && fact.before !== recorded) return undefined;
+  if (fact === undefined && recorded !== 0) return undefined;
+  return [
+    `This is round 1 of slice ${slice.n} of ${slice.of}. End your reply with one line: Safe alone: yes — <reason> or Safe alone: no — <reason>.`,
+    'The question: with this slice and the slices before it merged and no later slice, does the default branch keep working, and can this slice be switched on alone, with no feature flag? Judge it on the diff of this slice with the slices before it.',
+    'A no is also a Must: report why the slice cannot ship alone as a finding of this round.',
+  ].join('\n');
+}
+
 /**
  * Phase 11 D-05, Ruling R9: `--lens <name> --round <k>`: the package of the k-th `## Round` section of review.md over the range the lens record rule reads (lensRoundRanges, through lensRoundPackages: the one
  * range function), with only that lens's `### Lens <name>` section, so a session refused for a skipped lens can run exactly that review. Refused: a name outside the lens name rule or with no lens file at the
@@ -868,6 +892,11 @@ export function reviewPackage(ctx: CommandContext, id: string, options: { base?:
   if (options.base === undefined && roundless) {
     const risks = approachRisksSection(claimed, id);
     if (risks !== undefined) shown.push(APPROACH_RISKS_HEADING, risks);
+  }
+  // GitHub #523 (item 2): round 1 of each slice of a sliced ticket is asked whether the slice is safe to merge and switch on alone
+  if (options.base === undefined) {
+    const alone = safeAloneSection(ctx, claimed, id);
+    if (alone !== undefined) shown.push(SAFE_ALONE_HEADING, alone);
   }
   // D-03, D-05, D-07: the reviewer's product blocks, read from the default ref this function already read (no second lookup); a clone with no default ref gets the working copy and the one line saying so.
   // A ticket claimed at or after PRODUCT_RULES_FROM is reviewed against the default branch's glossary and business rules too, and sees the branch's change to all three files; an older claim keeps the package it always had.

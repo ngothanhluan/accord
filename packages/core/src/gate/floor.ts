@@ -132,6 +132,8 @@ export const STAGE_OF: Readonly<Record<string, StageName>> = {
   'gate.lens-unreviewed': 'review',
   // GitHub #521: with the review stage off no round 1 exists to answer an approach risk in
   'gate.approach-risk-unanswered': 'review',
+  // GitHub #523: with the review stage off no round 1 of a slice exists to carry the safe-alone line
+  'gate.safe-alone-missing': 'review',
   'gate.review-trailing': 'review',
   'gate.review-uncommitted': 'review',
   'gate.review-commit-code': 'review',

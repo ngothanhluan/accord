@@ -141,3 +141,21 @@ describe('ownerDecisionLine', () => {
     }
   });
 });
+
+describe('the printed accept line is not an accept', () => {
+  it("risk:fail-open the line ownerDecisionLine prints, pasted unchanged or with one placeholder left, is unread and answers no finding, for review and approach alike", () => {
+    const printed = (kind: 'review' | 'approach') => ownerDecisionLine({ kind, round: 1, n: 2, cycle: 1 });
+    const l = read(
+      ledger(
+        printed('approach'),
+        printed('review'),
+        "- accepts approach 2.1: \"<the owner's words>\" — the retry stays open",
+        '- accepts review 2.2: "yes, the header is unreachable" — <what stays open>',
+        '- accepts review 2.3: "  <  >  "',
+        '- accepts approach 3.1: "yes, de-duplicated by the receiver" — nothing',
+      ),
+    );
+    expect(l.ownerDecisions).toEqual([{ kind: 'approach', round: 3, n: 1, cycle: 1, words: 'yes, de-duplicated by the receiver', open: 'nothing', line: 7 }]);
+    expect((l.ownerDecisionsUnread ?? []).map((u) => u.line)).toEqual([2, 3, 4, 5, 6]);
+  });
+});

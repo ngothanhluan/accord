@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
-import { BUSINESS_RULES_FILE, CHANGED_HEADING, changedTestLine, claimPinBefore, CONVENTIONS_FILE, deliveredLines, deliveredRules, epicBlock, GLOSSARY_FILE, interfaceSigns, isSha, lensesFor, MAP_LAYOUTS, mapLayoutOf, mapPathOf, matchedHunks, outsideScope, parseLens, PACKAGE_RECORDS_FROM, PRODUCT_RULES_FROM, productBlocks, redFirstTasks, securityExemptRounds, securitySpec, securityTriggers, slopLine, SMELL_LENS, SMELL_LENS_FROM, stageOff, TESTS_BASELINE, triggerText, UI_LENS, undeclaredFiles, workOf } from '@accord-dev/accord-core';
+import { ADVERSARIAL_LENS, ADVERSARIAL_LENS_FROM, BUSINESS_RULES_FILE, CHANGED_HEADING, changedTestLine, claimPinBefore, CONVENTIONS_FILE, deliveredLines, deliveredRules, epicBlock, GLOSSARY_FILE, interfaceSigns, isSha, lensesFor, MAP_LAYOUTS, mapLayoutOf, mapPathOf, matchedHunks, outsideScope, parseLens, PACKAGE_RECORDS_FROM, PRODUCT_RULES_FROM, productBlocks, redFirstTasks, reviewerDispatchLine, reviewerRoute, securityExemptRounds, securitySpec, securityTriggers, slopLine, SMELL_LENS, SMELL_LENS_FROM, stageOff, TESTS_BASELINE, triggerText, UI_LENS, undeclaredFiles, workOf } from '@accord-dev/accord-core';
 import type { LensFile, RepoSnapshot } from '@accord-dev/accord-core';
 import { withClaimPins } from '../load/claim-facts.js';
 import { currentBranch, defaultRefOf, gitTracked, UsageError } from '../load/fs.js';
@@ -328,11 +328,27 @@ const LATER_ROUNDS = '(none: later rounds re-check the fixes of the lenses round
 const lensLine = (text: string): string => printable(text).replace(/\\/g, '/');
 
 /**
+ * GitHub #520: the first line of the adversarial lens's block. The dispatch names `accord-reviewer` with the model and effort `reviewerRoute` resolves for the lens and lane (opus at high effort with no team key), and the
+ * command that writes the package it reads; the builder's framing is not in that package, so the line tells the dispatcher to give the reviewer no other file.
+ */
+function adversarialLine(ctx: CommandContext, id: string, lane: string | undefined, base: string): string {
+  const pick = reviewerRoute(ctx.snapshot.config, { route: 'reviewer', lens: ADVERSARIAL_LENS.name, lane });
+  return `on_finding: ${ADVERSARIAL_LENS.mode}; once, in the final review of every lane M, L or P ticket; ${reviewerDispatchLine('accord-reviewer', pick)} with lens adversarial on the package that accord review-package ${id} --lens adversarial --base ${base} --out lens-adversarial.md writes, and give it no other file`;
+}
+
+/**
  * One lens as the package prints it: its `### Lens <name>` heading, its mode and paths and the dispatch to run, then its checklist. The built-in `ui` lens (Phase 11 D-07, D-08) says it is built in and runs on every
  * `ui: true` ticket; with `ui.review` set (`mapped`) it is dispatched to `accord-reviewer-ui`, whose review skill takes the craft judgement while the checklist stays its contract. Roles are named, never the skill.
- * The built-in `smell` lens (D-18) says it runs on every lane M, L or P ticket and is dispatched to `accord-reviewer`.
+ * The built-in `smell` lens (D-18) says it runs on every lane M, L or P ticket and is dispatched to `accord-reviewer`. The built-in `adversarial` lens prints the line it is given (`adversarialLine`)
+ * in place of its mode line: the model and effort of its dispatch and the command that writes the one package it is given.
  */
-function lensBlock(l: LensFile, mapped: boolean): string {
+function lensBlock(l: LensFile, mapped: boolean, adversarial?: string): string {
+  if (l === ADVERSARIAL_LENS && adversarial !== undefined) {
+    return `### Lens adversarial (built in)
+${adversarial}
+
+${l.body.trim()}`;
+  }
   if (l === SMELL_LENS) {
     // D-18: the smell lens is a built-in lens of every lane M, L or P ticket claimed at or after the smell cut-off; it always goes to the plain reviewer
     return `### Lens smell (built in)
@@ -356,21 +372,22 @@ ${l.body.trim()}`;
  * repository's), by git, files and config alone. `later` is a package after a recorded round: it names none. Undefined when the repository holds no lens file at all (the package is then byte for byte
  * what it was before lenses existed, unless the ticket is `ui: true` or holds the built-in smell lens: `smell`, true for a ticket claimed at or after the smell cut-off) and for lane S, which has no dispatched reviewer.
  */
-function lensSection(ctx: CommandContext, lane: string | undefined, def: string | undefined, changed: string[], others: OtherDiff[], later: boolean, ui: boolean, smell: boolean): string | undefined {
+function lensSection(ctx: CommandContext, lane: string | undefined, def: string | undefined, changed: string[], others: OtherDiff[], later: boolean, ui: boolean, smell: boolean, adversarial?: { id: string; base: string }): string | undefined {
   if (lane !== 'M' && lane !== 'L' && lane !== 'P') return undefined;
   const read = readLensFiles(ctx.root, def);
   // WR-01: a package that prints fewer lenses than the default branch holds would be the silent loss the rule exists to stop
   if (read.error !== undefined) throw new UsageError(`cannot read the team lenses: ${read.error}`);
   // D-08: a ui: true ticket always has the built-in ui lens, so its package has the section with no lens file at all
   // D-18: a ticket claimed at or after the smell cut-off always has the built-in smell lens as well
-  if (read.lenses.length === 0 && read.branchOnly.length === 0 && !ui && !smell) return undefined;
+  // the built-in adversarial lens is printed in the final review of a ticket claimed at or after its cut-off, so that package has the section as well
+  if (read.lenses.length === 0 && read.branchOnly.length === 0 && !ui && !smell && adversarial === undefined) return undefined;
   const mapped = uiReviewMapped(ctx);
-  const picked = later ? [] : lensesFor(read.lenses.map((l) => parseLens(l.path, l.text)), { lane, changed, others: others.map((o) => ({ name: o.name, changed: o.changed })), ui, smell });
+  const picked = later ? [] : lensesFor(read.lenses.map((l) => parseLens(l.path, l.text)), { lane, changed, others: others.map((o) => ({ name: o.name, changed: o.changed })), ui, smell, adversarial: adversarial !== undefined });
   const lines: string[] = [];
   if (later) lines.push(LATER_ROUNDS);
   else if (picked.length === 0) lines.push('(none)');
   else {
-    for (const l of picked) lines.push(lensBlock(l, mapped));
+    for (const l of picked) lines.push(lensBlock(l, mapped, adversarial === undefined ? undefined : adversarialLine(ctx, adversarial.id, lane, adversarial.base)));
   }
   if (read.note === 'no-default-ref') lines.push('(read from this checkout: no default branch)');
   for (const name of read.branchOnly) lines.push(`branch only, applies after merge: ${lensLine(name)}`);
@@ -430,6 +447,9 @@ function lensRoundPackage(ctx: CommandContext, id: string, name: string, asked: 
   if (lens === undefined && name === SMELL_LENS.name) {
     throw new UsageError(claimPinBefore(claimed, id, SMELL_LENS_FROM) ? `--lens smell: ${id} was claimed before ${SMELL_LENS_FROM}, so it has no built-in smell lens` : `--lens smell: ${id} is not a lane M, L or P ticket, so it has no built-in smell lens`);
   }
+  if (lens === undefined && name === ADVERSARIAL_LENS.name) {
+    throw new UsageError(claimPinBefore(claimed, id, ADVERSARIAL_LENS_FROM) ? `--lens adversarial: ${id} was claimed before ${ADVERSARIAL_LENS_FROM}, so it has no built-in adversarial lens` : `--lens adversarial: ${id} is not a lane M, L or P ticket, so it has no built-in adversarial lens`);
+  }
   if (lens === undefined) {
     throw new UsageError(`--lens ${name}: no lens file accord/lenses/${name}.md at the default branch; the lens files there are: ${read.lenses.map((l) => l.name).join(', ') || '(none)'}`);
   }
@@ -442,6 +462,7 @@ function lensRoundPackage(ctx: CommandContext, id: string, name: string, asked: 
   if (!at.printed.includes(name)) {
     throw new UsageError(`--round ${k}: the package of that round did not name lens ${name} (it named: ${at.printed.join(', ') || 'none'})`);
   }
+  if (name === ADVERSARIAL_LENS.name) return adversarialPackage(ctx, id, claimed, { base: at.base, head: at.head, printedBase: at.base }, out);
   const range = `${abbrev(at.base)}...${abbrev(at.head)}`;
   let pkg;
   let left: LeftOut | undefined;
@@ -469,6 +490,103 @@ function lensRoundPackage(ctx: CommandContext, id: string, name: string, asked: 
   return 0;
 }
 
+/** The lines of the ticket's `## <name>` section as the adversarial package prints them: HTML comments dropped, every line through printable(), a line that would read as a heading shown indented, no blank line at either end. */
+function ticketSection(ctx: CommandContext, id: string, name: string): string {
+  const section = ctx.snapshot.tickets[id]?.sections.find((x) => x.heading.trim().toLowerCase() === name.toLowerCase());
+  if (section === undefined) return '(none)';
+  const lines = section.lines
+    .map((l) => l.text)
+    .join('\n')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .split('\n')
+    .map((l) => (/^\s*#/.test(l) ? '    ' + printable(l) : printable(l)));
+  while (lines.length > 0 && lines[0].trim() === '') lines.shift();
+  while (lines.length > 0 && lines[lines.length - 1].trim() === '') lines.pop();
+  return lines.join('\n') || '(none)';
+}
+
+/**
+ * GitHub #520: the adversarial lens's package over `base...head`: the ticket's Intent and acceptance criteria, the lens's own block, the stat and the diff, and nothing the builder wrote to explain the change: no `## Commits`,
+ * no ledger Ruling, no `## Approach`, and no ticket record in the diff (a ticket claimed at or after PACKAGE_RECORDS_FROM leaves them out of `## Diff`, and every ticket the lens runs on is). `printedBase` is the base the
+ * block's command names, so the command it prints is the one that wrote this package.
+ */
+function adversarialPackage(ctx: CommandContext, id: string, claimed: RepoSnapshot, at: { base: string; head: string; printedBase: string }, out: string | undefined): number {
+  const lane = ctx.snapshot.tickets[id]?.frontmatter?.lane;
+  const range = `${abbrev(at.base)}...${abbrev(at.head)}`;
+  let pkg;
+  let left: LeftOut | undefined;
+  try {
+    left = leftOutOf(ctx.root, claimed, id, at.base, at.head);
+    pkg = packageDiff(ctx.root, { base: at.base, head: at.head, def: defaultRefOf(ctx.root), allowPlainLog: false, parts: true, mapLayout: mapLayoutOf(ctx.snapshot), ...leftOutOptions(left) });
+  } catch (e) {
+    if (e instanceof UsageError) throw e;
+    throw new UsageError(`cannot diff ${range}: ${why(e)}`);
+  }
+  const body = diffBody(pkg, left);
+  const parts = [
+    `# Lens package: ${id} (${pkg.excluded ? `${range}, without ${pkg.short}` : range})\nHead: ${abbrev(at.head)}`,
+    '## Intent',
+    ticketSection(ctx, id, 'Intent'),
+    '## Acceptance criteria',
+    ticketSection(ctx, id, 'Acceptance criteria'),
+    '## Team lenses',
+    lensBlock(ADVERSARIAL_LENS, uiReviewMapped(ctx), adversarialLine(ctx, id, lane, at.printedBase)),
+    '## Stat',
+    withMapLine(pkg.stat || '(no changes)', pkg.mapFiles) + body.note,
+    '## Diff',
+    body.diff || '(no changes)',
+  ];
+  emit(ctx, id, parts.join('\n\n') + '\n', out, abbrev(at.head));
+  return 0;
+}
+
+/** The start of every refusal of `--base` on a version 2 record. */
+const LOOP_BASE = "in a version 2 review record every loop round is built from the last round's head; ";
+
+/**
+ * Why `given` is no base for the final review of a version 2 record, or undefined when it is one: the plan's baseline, or, with the plan stage off, the default branch (or where this branch left it). The one check
+ * `accord review-package --base` and `--lens adversarial --base` share, so the lens package and the final package read the same range.
+ */
+function finalBaseProblem(root: string, given: string, baseline: string | undefined, planOffDefault: string | undefined): string | undefined {
+  const sha = shaIn(root, given);
+  if (planOffDefault !== undefined) {
+    let mergeBase: string | undefined;
+    try {
+      mergeBase = gitIn(root, ['merge-base', planOffDefault, 'HEAD']).trim();
+    } catch {
+      mergeBase = undefined;
+    }
+    return sha !== undefined && (sha === shaIn(root, planOffDefault) || sha === mergeBase) ? undefined : '--base is accepted only for the final review, as the default branch (the plan stage is off): ' + planOffDefault;
+  }
+  return baseline !== undefined && sha !== undefined && sha === shaIn(root, baseline) ? undefined : "--base is accepted only for the final review, as the plan's baseline: " + (baseline ?? '(none)');
+}
+
+/**
+ * GitHub #520: `--lens adversarial --base <base>`: the adversarial package of the final review, written before the final round is recorded (after it, `--lens adversarial --round <k>` writes the same package). Refused for a
+ * ticket that is no lane M, L or P ticket, one claimed before ADVERSARIAL_LENS_FROM, a record with no round, one whose final review is already recorded (the lens runs once per ticket), and a base the final review would refuse.
+ */
+function adversarialBasePackage(ctx: CommandContext, id: string, given: string, out: string | undefined): number {
+  const lane = ctx.snapshot.tickets[id]?.frontmatter?.lane;
+  if (lane !== 'M' && lane !== 'L' && lane !== 'P') throw new UsageError(`--lens adversarial: ${id} is not a lane M, L or P ticket, so it has no built-in adversarial lens`);
+  const claimed = withClaimPins(ctx.root, ctx.snapshot, id);
+  if (claimPinBefore(claimed, id, ADVERSARIAL_LENS_FROM)) throw new UsageError(`--lens adversarial: ${id} was claimed before ${ADVERSARIAL_LENS_FROM}, so it has no built-in adversarial lens`);
+  const rec = workOf(ctx.snapshot, id)?.rounds;
+  if (rec === undefined || rec.version !== 2 || !rec.cycles.some((c) => c.rounds.length > 0)) {
+    throw new UsageError(`--lens adversarial --base: the lens runs in the final review, which follows a recorded round; review.md of ${id} is no version 2 record with a round`);
+  }
+  const recorded = rec.cycles.flatMap((c) => c.rounds);
+  const finalAt = recorded.findIndex((r) => r.final === true);
+  if (finalAt >= 0) throw new UsageError(`--lens adversarial --base: review.md of ${id} already records its (final review) round, round ${finalAt + 1}, and the lens runs once per ticket; name the recorded round: --lens adversarial --round ${finalAt + 1}`);
+  const baseline = workOf(ctx.snapshot, id)?.plan?.baseline;
+  const planOffDefault = baseline === undefined && stageOff(ctx.snapshot, id, 'plan') ? defaultRefOf(ctx.root) : undefined;
+  const problem = finalBaseProblem(ctx.root, given, baseline, planOffDefault);
+  if (problem !== undefined) throw new UsageError(LOOP_BASE + problem);
+  if (!REF.test(given)) throw new UsageError('not a git ref: ' + given);
+  const head = shaIn(ctx.root, 'HEAD');
+  if (head === undefined) throw new UsageError('the repository has no commit to review');
+  return adversarialPackage(ctx, id, claimed, { base: shaIn(ctx.root, given) ?? given, head, printedBase: given }, out);
+}
+
 /** The start of the slice this checkout is on when it is on `slice/<id>/<n>` of this ticket; undefined on any other branch, and when git cannot say. */
 function sliceBase(ctx: CommandContext, id: string): string | undefined {
   const name = ctx.branch === undefined ? currentBranch(ctx.root) : ctx.branch.name;
@@ -482,7 +600,9 @@ export function reviewPackage(ctx: CommandContext, id: string, options: { base?:
   if (options.lens !== undefined) {
     // Phase 11 D-05: the lens package of a recorded round; the lens, the round and the security package never mix
     if (options.security === true) throw new UsageError('--lens and --security are two different packages: give one of them');
-    if (options.round === undefined) throw new UsageError('--lens takes the recorded round to review: give --round <k>');
+    // GitHub #520: the adversarial lens alone takes --base, for the final review's package before that round is recorded
+    if (options.lens === ADVERSARIAL_LENS.name && options.base !== undefined && options.round === undefined) return adversarialBasePackage(ctx, id, options.base, options.out);
+    if (options.round === undefined) throw new UsageError('--lens takes the recorded round to review: give --round <k>' + (options.lens === ADVERSARIAL_LENS.name ? ', or --base <the plan baseline> for the final review before it is recorded' : ''));
     if (options.base !== undefined) throw new UsageError('--round takes the range of the recorded round; give no --base');
     return lensRoundPackage(ctx, id, options.lens, options.round, options.out);
   }
@@ -515,26 +635,12 @@ export function reviewPackage(ctx: CommandContext, id: string, options: { base?:
   const baseline = work?.plan?.baseline;
   // ST-LN-50 D-08: with the plan stage off a ticket has no plan baseline, so its work is read from the default branch, as lane S's is (and as readWalk and the round facts read it).
   const planOffDefault = !laneS && baseline === undefined && stageOff(ctx.snapshot, id, 'plan') ? defaultRefOf(ctx.root) : undefined;
-  const loopBase = "in a version 2 review record every loop round is built from the last round's head; ";
   let lastHead: string | undefined;
   if (v2) {
     if (options.base !== undefined) {
-      if (laneS) throw new UsageError(loopBase + 'lane S takes no --base');
-      const given = commitOf(options.base);
-      if (planOffDefault !== undefined) {
-        // the final review's base with no plan: the default branch, or where this branch left it
-        let mergeBase: string | undefined;
-        try {
-          mergeBase = git(['merge-base', planOffDefault, 'HEAD']).trim();
-        } catch {
-          mergeBase = undefined;
-        }
-        if (given === undefined || (given !== commitOf(planOffDefault) && given !== mergeBase)) {
-          throw new UsageError(loopBase + '--base is accepted only for the final review, as the default branch (the plan stage is off): ' + planOffDefault);
-        }
-      } else if (baseline === undefined || given === undefined || given !== commitOf(baseline)) {
-        throw new UsageError(loopBase + "--base is accepted only for the final review, as the plan's baseline: " + (baseline ?? '(none)'));
-      }
+      if (laneS) throw new UsageError(LOOP_BASE + 'lane S takes no --base');
+      const problem = finalBaseProblem(ctx.root, options.base, baseline, planOffDefault);
+      if (problem !== undefined) throw new UsageError(LOOP_BASE + problem);
     } else {
       let k = rec!.cycles.length - 1;
       while (k >= 0 && rec!.cycles[k].rounds.length === 0) k--;
@@ -661,7 +767,13 @@ export function reviewPackage(ctx: CommandContext, id: string, options: { base?:
   const laneOf = ticket.frontmatter?.lane;
   const claimed = claimedOf();
   const smell = (laneOf === 'M' || laneOf === 'L' || laneOf === 'P') && !claimPinBefore(claimed, id, SMELL_LENS_FROM);
-  const lenses = lensSection(ctx, laneOf, def, changedFiles, others.repos, later, ticket.frontmatter?.ui === true, smell);
+  // GitHub #520: the adversarial lens is in the final review (--base on a version 2 record that holds a round) of a lane M, L or P ticket claimed at or after its cut-off, once per ticket: not when a final review is already recorded
+  const finalRecorded = rec?.cycles.some((c) => c.rounds.some((r) => r.final === true)) === true;
+  const adversarial =
+    v2 && options.base !== undefined && rec!.cycles.some((c) => c.rounds.length > 0) && !finalRecorded && (laneOf === 'M' || laneOf === 'L' || laneOf === 'P') && !claimPinBefore(claimed, id, ADVERSARIAL_LENS_FROM)
+      ? { id, base: options.base }
+      : undefined;
+  const lenses = lensSection(ctx, laneOf, def, changedFiles, others.repos, later, ticket.frontmatter?.ui === true, smell, adversarial);
   if (lenses !== undefined) shown.push('## Team lenses', lenses);
   shown.push('## Slop', slopSection(ctx, s, id, def));
   // Phase 10 D-13, D-14: the tests a later commit changed after the red-first task wrote them, and the Rulings that name a file, read from git and the ledger alone

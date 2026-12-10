@@ -1,7 +1,7 @@
 // Phase 10 D-06, D-15: sandboxes for the review budget tests. A lane M ticket T-1 on its claim branch `t/T-1` with a `claim: T-1` commit that pins a chosen release, one code commit per
 // review round (the head that round names), and a version 2 review.md written from the rounds. Every round's finding sits in `src/a.ts`, which each code commit changes, so no finding is
 // outside the fix diff (ST-LN-56 D-10); every round carries `Security: no pattern matched`, as a round whose package has no trigger does.
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { commitMsg, gitRun, makeEmptyRepo, writeFiles } from './repo.js';
 import { CONFIG, PLAN, laneTicket, pinned } from '../../../../test/helpers/lane.js';
@@ -102,4 +102,44 @@ export function slicedReviewed(claimPin: string, first: Round[], second: Round[]
   writeFiles(repo, { [REVIEW]: reviewText([...fill(first, one), ...fill(second, two)], o.tail, claimPin >= '0.29.0') });
   commitMsg(repo, 'T-1 review of slice 2');
   return repo;
+}
+
+/** The ledger Ruling and the commit subject of the final-review sandbox: builder framing the adversarial package must not carry. */
+export const FRAMING_RULING = '- Ruling: `src/a.ts` keeps the old parser — the plan allowed it — the old files still need it';
+export const FRAMING_SUBJECT = 'keep the old parser because the builder says so';
+
+/** A claimed ticket read through its first round and the fix after it: the plan's baseline and the heads of round 1 and of the fix. */
+export interface FinalReviewBox {
+  repo: string;
+  baseline: string;
+  first: string;
+  fix: string;
+}
+
+const roundOneLines = (first: string): string[] => ['Round record: 2', '', `## Round 1 head ${first}`, '', 'No findings', '', 'Security: no pattern matched', 'Lens: smell ran', ''];
+
+/** The text of a version 2 review.md of round 1 alone, with no findings; it records `Lens: smell ran`, as a ticket claimed at 0.29.0 or later must. */
+export const roundOneText = (first: string): string => roundOneLines(first).join('\n');
+
+/**
+ * A lane `lane` ticket claimed under `claimPin`, `extra` files on main: one code commit, a review.md of round 1 with no findings (committed), then a fix commit that adds `src/b.ts` and the ledger with a Ruling that names
+ * `src/a.ts`; the ticket's `## Approach` holds a sentence (LANE_BODY's). `finalReviewText` gives the text with the final round, so a test chooses what that round records. The commit subject of the fix is builder framing too.
+ */
+export function finalReviewRepo(claimPin: string, lane = 'M', extra: Record<string, string> = {}): FinalReviewBox {
+  const repo = claimedRepo(claimPin, { 'accord/tickets/T-1.md': laneTicket('T-1', { lane }), ...extra });
+  const baseline = /baseline: (\S+)/.exec(readFileSync(join(repo, 'accord/tickets/T-1/plan.md'), 'utf8'))?.[1] ?? '';
+  const first = codeCommit(repo, 'one');
+  writeFiles(repo, { [REVIEW]: roundOneText(first) });
+  commitMsg(repo, 'T-1 review round 1');
+  writeFiles(repo, { 'src/b.ts': 'export const b = 2;\n', 'accord/tickets/T-1/ledger.md': `## Tasks\n- task 1 done ${first.slice(0, 7)}\n\n## Rulings\n${FRAMING_RULING}\n` });
+  const fix = commitMsg(repo, FRAMING_SUBJECT);
+  return { repo, baseline, first, fix };
+}
+
+/**
+ * The text of a version 2 review.md: round 1 with no findings, then the `(final review)` round at the fix, which also records `Lens: smell ran`; `final` are the lines that follow the final round's own, `tail` follows the
+ * record (a `## Return from verify` and a second cycle, say).
+ */
+export function finalReviewText(box: Pick<FinalReviewBox, 'first' | 'fix'>, o: { final?: string[]; tail?: string } = {}): string {
+  return [...roundOneLines(box.first), `## Round 2 head ${box.fix} (final review)`, '', 'No findings', '', 'Security: no pattern matched', 'Lens: smell ran', ...(o.final ?? []), ''].join('\n') + (o.tail ?? '');
 }

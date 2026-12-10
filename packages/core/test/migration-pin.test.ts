@@ -623,7 +623,7 @@ it('risk:regression every Phase 4 cut-off is read through claimPinBefore (rel-ac
   // Every use of the cut-offs in source sits inside a claimPinBefore( call: at least one per constant, so the scan is not empty.
   const uses = files.flatMap((f) => readFileSync(join(REPO_ROOT, f), 'utf8').split(/\r?\n/).filter((line) => !isComment(line) && line.includes('claimPinBefore(')));
   // Phase 17 plan 17-01 only defines the six constants; each later Phase 17 plan reads its own through claimPinBefore and removes its name here. The list is empty, and this exemption goes, when the last one is read.
-  const PHASE17_NOT_READ_YET = new Set(Object.keys(PHASE17));
+  const PHASE17_NOT_READ_YET = new Set(Object.keys(PHASE17).filter((n) => n !== 'ADVERSARIAL_LENS_FROM'));
   for (const name of PHASE_NAMES.filter((n) => !PHASE17_NOT_READ_YET.has(n))) expect(uses.some((line) => new RegExp(`\\b${name}\\b`).test(line)), name).toBe(true);
 });
 

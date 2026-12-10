@@ -89,13 +89,16 @@ function check(snapshot: RepoSnapshot, id: string, kind: RoundKind): GateDraft[]
         );
       }
     }
-    // GitHub #520: a finding of the adversarial lens is answered one by one, whatever the cycle's verdict: a fix, the judge dropping it, or the owner's accept line in the ledger. A deferral and accepted-by-owner answer nothing.
-    for (const a of adversarialAsks(snapshot, id, k - 1)) {
-      const line = ownerDecisionLine({ kind: 'review', round: a.p, n: a.f.n!, cycle: k });
-      add(
-        a.f.line,
-        `round ${a.p} of cycle ${k}, finding ${a.f.n}: lens adversarial asks the owner and the finding has no answer; Done needs it fixed (fixed in <sha>) or accepted with this line under ## Owner decisions in ${ledgerFile(id)}: ${line}; a deferral and verdict: accepted-by-owner do not answer it`,
-      );
+    // GitHub #520: a finding of the adversarial lens is answered one by one, whatever the cycle's verdict: a fix, the judge dropping it, or the owner's accept line in the ledger. A deferral and accepted-by-owner
+    // answer nothing. Every cycle is read, not only the last: the lens prints only in the record's first final review, so a later cycle (after a Return from verify) holds none and would forget it.
+    for (let c = 0; c < k; c++) {
+      for (const a of adversarialAsks(snapshot, id, c)) {
+        const line = ownerDecisionLine({ kind: 'review', round: a.p, n: a.f.n!, cycle: c + 1 });
+        add(
+          a.f.line,
+          `round ${a.p} of cycle ${c + 1}, finding ${a.f.n}: lens adversarial asks the owner and the finding has no answer; Done needs it fixed (fixed in <sha>) or accepted with this line under ## Owner decisions in ${ledgerFile(id)}: ${line}; a deferral and verdict: accepted-by-owner do not answer it`,
+        );
+      }
     }
     if (ticket.frontmatter?.lane !== 'S' && k >= 2 && cycleOpen(last)) {
       add(

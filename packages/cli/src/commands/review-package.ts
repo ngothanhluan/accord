@@ -413,9 +413,9 @@ ${adversarial}
 ${l.body.trim()}`;
   }
   if (l === SLICE_INTEGRATION_LENS) {
-    // GitHub #523 (item 3): round 1 of a slice that changed a file an earlier slice delivered; it goes to the plain reviewer, which checks the criteria `## Earlier slices touched` names
+    // GitHub #523 (item 3): the round of a slice whose range first changes a file an earlier slice delivered; it goes to the plain reviewer, which checks the criteria `## Earlier slices touched` names
     return `### Lens slice-integration (built in)
-on_finding: ${l.mode}; in round 1 of every slice that changes a file an earlier slice delivered; ${dispatch('accord-reviewer', 'slice-integration')} with lens slice-integration on this package, against the criteria of ## Earlier slices touched
+on_finding: ${l.mode}; in the round of a slice whose range first changes a file an earlier slice delivered; ${dispatch('accord-reviewer', 'slice-integration')} with lens slice-integration on this package, against the criteria of ## Earlier slices touched
 
 ${l.body.trim()}`;
   }
@@ -555,7 +555,7 @@ function earlierSlicesSection(claimed: RepoSnapshot, id: string, fact: TouchedFa
   return [
     ...fact.touched.map((t) => `slice ${t.slice} (${t.merged ? 'merged' : 'not merged yet'}): ${t.files.map(printable).join(', ')}${criteriaOf(claimed, id, t.slice)}`),
     '',
-    "A change to a file an earlier slice delivered is a warning only. While that slice's pull request is open the change belongs on its branch, merged forward. Round 1 of this slice runs the slice-integration lens, and this slice's verify judges those slices' criteria again.",
+    "A change to a file an earlier slice delivered is a warning only. While that slice's pull request is open the change belongs on its branch, merged forward. The round whose range first holds such a change runs the slice-integration lens, and this slice's verify judges those slices' criteria again.",
   ].join('\n');
 }
 
@@ -589,11 +589,11 @@ function safeAloneSection(ctx: CommandContext, claimed: RepoSnapshot, id: string
 }
 
 /**
- * GitHub #523 (item 3): true when the package is round 1 of slice 2 or later and that slice changes a file an earlier slice delivered: it prints the built-in slice-integration lens. A touched fact that cannot be read prints
- * `(cannot tell: ...)` in its section and no lens; `accord round` says what to fix.
+ * GitHub #523 (item 3): true when the package is the next round of slice 2 or later and its range newly changes a file an earlier slice delivered: some touched slice has no `round`, so no recorded round of the slice has read the
+ * change yet. It prints the built-in slice-integration lens, in round 1 of the slice or in the later round whose fix first touches an earlier slice. A touched fact that cannot be read prints `(cannot tell: ...)` in its section and
+ * no lens; `accord round` says what to fix.
  */
-const sliceIntegrationRuns = (ctx: CommandContext, claimed: RepoSnapshot, id: string, fact: TouchedFact | undefined): boolean =>
-  fact !== undefined && !('error' in fact) && fact.touched.length > 0 && roundOneOfSlice(ctx, claimed, id) !== undefined;
+const sliceIntegrationRuns = (fact: TouchedFact | undefined): boolean => fact !== undefined && !('error' in fact) && fact.touched.some((t) => t.round === undefined);
 
 /**
  * Phase 11 D-05, Ruling R9: `--lens <name> --round <k>`: the package of the k-th `## Round` section of review.md over the range the lens record rule reads (lensRoundRanges, through lensRoundPackages: the one
@@ -670,8 +670,8 @@ function lensRangePackage(ctx: CommandContext, id: string, claimed: RepoSnapshot
 
 /**
  * GitHub #523 (item 3): `--lens slice-integration --round <k>`: the package of round k over the range the lens record rule reads (lensRoundRanges), with the slice-integration lens block, the earlier slices this slice
- * changed the files of and their criteria. Round k must be round 1 of the slice in work (the round `accord round` asks the lens of). Refused: a ticket that is not lane M, L or P or was claimed before SLICE_CHECKS_FROM,
- * a checkout that works no slice 2 or later of this repository, a slice that changes no file of an earlier slice, a touched fact git cannot read, a round out of range and a round that is not round 1 of the slice.
+ * changed the files of and their criteria. Round k must be the round `accord round` asks the lens of: the first round whose range holds the change. Refused: a ticket that is not lane M, L or P or was claimed before SLICE_CHECKS_FROM,
+ * a checkout that works no slice 2 or later of this repository, a slice that changes no file of an earlier slice, a touched fact git cannot read, a round out of range and a round whose range does not first change a file of an earlier slice (the fact's `round`).
  */
 function sliceIntegrationRoundPackage(ctx: CommandContext, id: string, k: number, out: string | undefined): number {
   const name = SLICE_INTEGRATION_LENS.name;
@@ -695,11 +695,18 @@ function sliceIntegrationRoundPackage(ctx: CommandContext, id: string, k: number
     const n = ranges.rounds.length;
     throw new UsageError(n === 0 ? `--round ${k}: review.md of ${id} records no round` : `--round ${k}: review.md of ${id} records ${n} ${n === 1 ? 'round' : 'rounds'}`);
   }
+  // the lens runs on the round whose range first holds the change to an earlier slice's file (`round` of the fact), which is round 1 of the slice when the slice changed such a file by then
+  const asked = fact.touched.filter((t) => t.round === k);
   const rounds = withSliceRounds(ctx.root, claimed, id, slice.n).sliceRounds?.[id];
-  if (rounds !== undefined && !('error' in rounds) && rounds.before + 1 !== k) {
-    throw new UsageError(`--round ${k}: that round is not round 1 of slice ${slice.n}, which is round ${rounds.before + 1} of review.md; the lens runs on round 1 of the slice`);
+  if (rounds !== undefined && !('error' in rounds) && k <= rounds.before) {
+    throw new UsageError(`--round ${k}: that round is not a round of slice ${slice.n}; round ${k} of review.md belongs to an earlier slice, and the lens runs on the round of slice ${slice.n} whose range first changes a file of an earlier slice`);
   }
-  const section = earlierSlicesSection(claimed, id, fact) as string;
+  if (asked.length === 0) {
+    const first = [...new Set(fact.touched.flatMap((t) => (t.round === undefined ? [] : [t.round])))].sort((x, y) => x - y);
+    const where = first.length === 0 ? 'no recorded round yet reads such a change, so the package of the next round carries the lens' : `the round${first.length === 1 ? '' : 's'} whose range first holds such a change ${first.length === 1 ? 'is' : 'are'} round ${first.join(', ')}`;
+    throw new UsageError(`--round ${k}: that round's range does not first change a file of an earlier slice; ${where}`);
+  }
+  const section = earlierSlicesSection(claimed, id, { n: fact.n, touched: asked }) as string;
   return lensRangePackage(ctx, id, claimed, { k, base: at.base, head: at.head }, SLICE_INTEGRATION_LENS, name, [], [EARLIER_TOUCHED_HEADING, section], out);
 }
 
@@ -993,7 +1000,7 @@ export function reviewPackage(ctx: CommandContext, id: string, options: { base?:
       : undefined;
   // GitHub #523 (item 3): the earlier slices this slice's diff changes the files of, read once for the lens and for the section below
   const touchedFact = touchedFactOf(ctx, claimed, id);
-  const integration = options.base === undefined && sliceIntegrationRuns(ctx, claimed, id, touchedFact);
+  const integration = options.base === undefined && sliceIntegrationRuns(touchedFact);
   const lenses = lensSection(ctx, laneOf, def, changedFiles, others.repos, later, ticket.frontmatter?.ui === true, smell, adversarial, routing?.routed, integration);
   if (lenses !== undefined) shown.push('## Team lenses', lenses);
   shown.push('## Slop', slopSection(ctx, s, id, def));

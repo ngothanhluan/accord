@@ -484,10 +484,12 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
   const prGroup = program.command('pr').description("a ticket's pull request: build writes its title and body file (the default: accord pr <id>), wait follows it until it merged, closed, got feedback or a failed check, or the limit passed, ready marks a slice's pull request ready once the earlier slices of other repositories merged, thread-fix records a review thread's fixed answer in the ledger once its commit is on the pull request's branch");
   prGroup
     .command('build <id>', { isDefault: true })
-    .description("write the body file of a ticket's pull request from the repository's PR template with every heading kept and the ticket's id, title, Intent, criteria and test evidence filled in, and print title: <title>, body-file: <path>, template: <path>, and one remaining: <heading> line per section left for you to write; the skill then runs gh pr create --title <title> --body-file <path>")
+    .description("write the body file of a ticket's pull request from the repository's PR template with every heading kept and the ticket's id, title, Intent, criteria and test evidence filled in, and print title: <title>, body-file: <path>, template: <path>, and one remaining: <heading> line per section left for you to write; when such a section is left, title: and body-file: wait until a judge checked the sentences you wrote there (--check, then --checked) and a check: line says so; the skill then runs gh pr create --title <title> --body-file <path>")
     .option('--slice <n>', "the pull request of slice <n> of the plan's slices: the title ends (slice <n> of <m>) and the body opens with Slice <n> of <m>, the criteria that slice delivers and its measured size")
-    .action((id: string, o: { slice?: string }) => {
-      setCode(pr(preflight(opts), id, o));
+    .option('--check', "read the body file as you edited it and write the claims file: the sentences you wrote under the remaining headings, numbered, for one fresh accord-judge to check against the code; prints claims: <path> and hash: <hash>; never rewrites the body file")
+    .option('--checked <reply>', "the judge's reply file: when the body's claims are the ones --check wrote and every claim holds with a path:line, record the check and print title: and body-file:; otherwise print one refused: line per claim to fix or remove, exit 1")
+    .action((id: string, o: { slice?: string; check?: boolean; checked?: string }) => {
+      setCode(pr(preflight(opts), id, o, opts.cwd));
     });
   prGroup
     .command('ready <id>')

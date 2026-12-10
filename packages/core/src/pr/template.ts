@@ -93,6 +93,9 @@ function scan(lines: string[]): { visible: string[]; sections: TemplateSection[]
 /** Every ATX heading outside a fenced block and outside an HTML comment, with its body range. A line inside a fence or a comment is never a heading; the heading text is what a reader sees. */
 export const templateSections = (text: string): TemplateSection[] => scan(linesOf(text)).sections;
 
+/** The lines of a body as a reader sees them (an HTML comment removed, a fenced line as written) and its headings: the pass the template fill makes, read by the claim reader. */
+export const readBody = (text: string): { visible: string[]; sections: TemplateSection[] } => scan(linesOf(text));
+
 /** The slot a heading names: lower case, punctuation dropped, whitespace collapsed (Ruling "fill"). */
 const SLOTS = {
   intent: new Set(['summary', 'description', 'what', 'why', 'motivation', 'intent', 'context', 'overview']),

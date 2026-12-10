@@ -1,9 +1,9 @@
 // Phase 8.1 D-01, D-03: `accord pr <id>` builds the title and the body file of a ticket's pull request and prints them; the skills at the pull request sites only pass them to
 // `gh pr create --title <title> --body-file <file>`. The body comes from the team's script (`pr.command`, only after `accord trust`), which replaces the template entirely; else from the
 // repository's PR template with every heading kept and what the ticket knows filled in; else it is today's fixed body. It reads the repository and writes files under .git: it never calls `gh` (D-03).
-import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { ADVERSARIAL_LENS, BUSINESS_RULES_FILE, GLOSSARY_FILE, claimPinBefore, closingWord, deployOrderBlock, earlierSlicesSection, epicBody, fillTemplate, findTemplate, normaliseText, prFacts, prTitle, productPrBlock, parseRepoUrl, prTitleProblem, SAFE_BRANCH, firstMainSlice, isCiFile, outsideCriteria, ownerAcceptsSection, ownerDecisionFor, PR_BODY_BLOCK_FROM, renderBlock, reviewFinding, sliceBlock, sliceBudget, sliceFacts, sliceScope, sliceTitle, titleWithKey, todaysBody, trackerKeyOf, trackerLine, undeclaredFiles, withTrackerLine, workOf } from '@accord-dev/accord-core';
+import { ADVERSARIAL_LENS, BUSINESS_RULES_FILE, GLOSSARY_FILE, claimPinBefore, claimsFileHash, claimsHash, claimsOf, claimsText, closingWord, deployOrderBlock, earlierSlicesSection, epicBody, fillTemplate, findTemplate, normaliseText, prFacts, prTitle, productPrBlock, parseRepoUrl, prTitleProblem, SAFE_BRANCH, firstMainSlice, isCiFile, outsideCriteria, ownerAcceptsSection, ownerDecisionFor, PR_BODY_BLOCK_FROM, readClaimsReply, renderBlock, reviewFinding, sliceBlock, sliceBudget, sliceFacts, sliceScope, sliceTitle, titleWithKey, todaysBody, trackerKeyOf, trackerLine, undeclaredFiles, withTrackerLine, workOf } from '@accord-dev/accord-core';
 import type { PrFacts, SliceHome, SlicePart } from '@accord-dev/accord-core';
 import { gitBranchCommits, gitDefaultRef, gitFilesAt, gitTracked, mergeBaseOf, UsageError, withQueued } from '../load/fs.js';
 import { ghFirstLine, ghRepoOf, ghRepoOfDeclared, ghRun } from '../load/gh.js';
@@ -238,6 +238,93 @@ function earlierSlices(ctx: CommandContext, snapshot: CommandContext['snapshot']
   return earlierSlicesSection('error' in fact ? fact : fact.touched.map((t) => ({ slice: t.slice, files: t.files, merged: t.merged }))).join('\n');
 }
 
+/** The repository's pull request template filled with the ticket's facts, or undefined when it has none; a `pr.template` that git does not track is a usage error. */
+function filledTemplate(ctx: CommandContext, facts: PrFacts): { found: NonNullable<ReturnType<typeof findTemplate>>; filled: ReturnType<typeof fillTemplate> } | undefined {
+  const configured = ctx.snapshot.config?.pr?.template;
+  const tracked = gitTracked(ctx.root);
+  if (configured !== undefined && !tracked.includes(configured)) {
+    throw new UsageError(`pr.template ${shown(configured)} is not a file git tracks in this repository - fix: name a tracked file (git ls-files lists them), or remove the key with accord config unset pr.template`);
+  }
+  const found = findTemplate(tracked, configured);
+  return found === undefined ? undefined : { found, filled: fillTemplate(readTemplate(ctx.root, found.path), facts) };
+}
+
+/** A file of this worktree's git directory, `accord-pr-<id>.<suffix>`: never tracked, one per worktree. */
+const gitFileOf = (ctx: CommandContext, id: string, suffix: string): string => resolve(ctx.root, git(ctx.root, ['rev-parse', '--git-path', `accord-pr-${id}.${suffix}`]).trim());
+
+/** Record that the claims of hash `hash` were checked at HEAD, in `<git-path>/accord-pr-<id>.check`; the line printed says so. */
+function recordCheck(ctx: CommandContext, id: string, hash: string): void {
+  const head = git(ctx.root, ['rev-parse', 'HEAD']).trim();
+  writeFileSync(gitFileOf(ctx, id, 'check'), JSON.stringify({ hash, head }) + '\n');
+  ctx.stdout.write(`check: recorded ${hash} at ${head}\n`);
+}
+
+/**
+ * GitHub #523 (item 3): `accord pr <id> --check` reads the body file as the session edited it (and never rewrites it), writes `<git-path>/accord-pr-<id>.claims.md` (the numbered sentences the session wrote under the
+ * `remaining` headings, their hash, the files this pull request changes) and prints `claims:` and `hash:` for one fresh `accord-judge` to read; `--checked <reply>` reads that judge's reply and, only when the body's claims
+ * hash is still the claims file's and every claim holds with a `path:line`, records the check and prints `title:` and `body-file:`. Otherwise it prints one `refused:` line per claim to fix or remove, exit 1. A body with no sentence
+ * to check is recorded at once. A ticket the check does not apply to (an epic, a queued draft, lane R, one claimed before the cut-off, a `pr.command` body) prints `title:` and `body-file:` from `accord pr <id>`, as before.
+ */
+function claimCheck(
+  ctx: CommandContext,
+  snapshot: CommandContext['snapshot'],
+  id: string,
+  at: { facts: PrFacts; part: SlicePart | undefined; marked: boolean; title: string; where: string; check: boolean; reply?: string; cwd?: string },
+): number {
+  const say = (line: string): void => void ctx.stdout.write(line + '\n');
+  const sliceFlag = at.part === undefined ? '' : ` --slice ${at.part.n}`;
+  const config = ctx.snapshot.config;
+  if (!at.marked || config?.pr?.command !== undefined) {
+    say(`check: none needed for ${id}: its body holds no sentence the session writes, so run accord pr ${id}${sliceFlag} for the title and the body file`);
+    return 0;
+  }
+  if (!existsSync(at.where)) throw new UsageError(`no body file for ${id} in this checkout - run accord pr ${id}${sliceFlag} first`);
+  const problem = prTitleProblem(at.title);
+  if (problem !== undefined) throw new UsageError(`ticket ${id}: ${problem}`);
+  const closing = trackerLine(config, snapshot.tickets[id].frontmatter?.tracker, closingWord(at.part, { epic: false, queued: false }));
+  const claims = claimsOf(readFileSync(at.where, 'utf8'), filledTemplate(ctx, at.facts)?.filled.remaining ?? [], closing !== undefined && 'line' in closing ? [closing.line] : []);
+  const hash = claimsHash(claims);
+  const claimsPath = gitFileOf(ctx, id, 'claims.md');
+  const opening = (): void => {
+    say(`title: ${at.title}`);
+    say(`body-file: ${at.where.replaceAll('\\', '/')}`);
+  };
+  if (at.check) {
+    const slice = at.part === undefined ? undefined : at.part.n;
+    writeFileSync(claimsPath, claimsText(claims, hash, changedPaths(ctx, snapshot, id, slice)));
+    say(`claims: ${claimsPath.replaceAll('\\', '/')}`);
+    say(`hash: ${hash}`);
+    if (claims.length === 0) {
+      // nothing the session wrote is left to judge
+      recordCheck(ctx, id, hash);
+      opening();
+    }
+    return 0;
+  }
+  const stale = (): void => rmSync(gitFileOf(ctx, id, 'check'), { force: true });
+  if (!existsSync(claimsPath)) throw new UsageError(`no claims file for ${id} in this checkout - run accord pr ${id}${sliceFlag} --check first`);
+  if (claimsFileHash(readFileSync(claimsPath, 'utf8')) !== hash) {
+    stale();
+    say(`refused: the body changed since accord pr ${id}${sliceFlag} --check: run it again`);
+    return 1;
+  }
+  let reply: string;
+  try {
+    reply = readFileSync(resolve(at.cwd ?? ctx.root, at.reply as string), 'utf8');
+  } catch {
+    throw new UsageError(`the judge's reply file ${shown(at.reply as string)} cannot be read - give the path of the file the reply of accord-judge was written to`);
+  }
+  const bad = readClaimsReply(reply, claims.length).filter((v) => v.verdict !== 'holds');
+  if (bad.length > 0) {
+    stale();
+    for (const v of bad) say(shown(`refused: claim ${v.n} "${claims[v.n - 1].text}" is ${v.verdict}: fix or remove the sentence in ${at.where.replaceAll('\\', '/')}, then run accord pr ${id}${sliceFlag} --check again`));
+    return 1;
+  }
+  recordCheck(ctx, id, hash);
+  opening();
+  return 0;
+}
+
 /** One `refused:` line per listed file with no Ruling, with the line to add, exit 1: no `title:`, no `body-file:`, no file written. */
 function refuseOutside(ctx: CommandContext, id: string, missing: readonly { path: string; ci: boolean }[]): number {
   for (const m of missing) {
@@ -257,7 +344,7 @@ function refuseOutside(ctx: CommandContext, id: string, missing: readonly { path
  * GitHub #523: in the marked block, a slice from the second on that changes a file an earlier slice delivered gets `Earlier slices touched`; a branch that already carries a later slice's work is one pull request for the
  * stack, so it gets neither the slice title suffix nor the slice block.
  */
-export function pr(ctx: CommandContext, id: string, options: { slice?: string } = {}): number {
+export function pr(ctx: CommandContext, id: string, options: { slice?: string; check?: boolean; checked?: string } = {}, cwd?: string): number {
   if (!ID.test(id)) throw new UsageError('not a valid ticket id: ' + id);
   // an epic opens its pull request from a backlog branch, so its ticket is only on that branch: read it as the dashboard does
   const snapshot = Object.hasOwn(ctx.snapshot.tickets, id) ? ctx.snapshot : withQueued(ctx.root, ctx.snapshot);
@@ -284,6 +371,10 @@ export function pr(ctx: CommandContext, id: string, options: { slice?: string } 
   const collapsed = marked !== undefined && slice !== undefined && sliceScope(snapshot, id, slice.n)?.widened === true;
   const named = collapsed ? undefined : part;
   let title = prTitle(id, facts.title, named, key);
+  if (options.check === true && options.checked !== undefined) throw new UsageError('--check and --checked are two steps: run --check, have the judge read the claims file, then run --checked <reply>');
+  if (options.check === true || options.checked !== undefined) {
+    return claimCheck(ctx, snapshot, id, { facts, part, marked: marked !== undefined, title, where, check: options.check === true, ...(options.checked === undefined ? {} : { reply: options.checked }), ...(cwd === undefined ? {} : { cwd }) });
+  }
   if (slice !== undefined && part !== undefined && home?.repo !== undefined) {
     return otherRepositoryPr(ctx, snapshot, id, { slice, part, facts, home: { ...home, repo: home.repo }, title, where, order });
   }
@@ -307,14 +398,9 @@ export function pr(ctx: CommandContext, id: string, options: { slice?: string } 
     body = built.body;
     source = 'script: pr.command';
   } else {
-    const configured = config?.pr?.template;
-    const tracked = gitTracked(ctx.root);
-    if (configured !== undefined && !tracked.includes(configured)) {
-      throw new UsageError(`pr.template ${shown(configured)} is not a file git tracks in this repository - fix: name a tracked file (git ls-files lists them), or remove the key with accord config unset pr.template`);
-    }
-    const found = findTemplate(tracked, configured);
-    if (found !== undefined) {
-      const filled = fillTemplate(readTemplate(ctx.root, found.path), facts);
+    const used = filledTemplate(ctx, facts);
+    if (used !== undefined) {
+      const { found, filled } = used;
       body = filled.body;
       remaining = filled.remaining;
       source = `template: ${shown(found.path)}${found.count !== undefined && found.count > 1 ? ` (first of ${found.count}; set pr.template to choose)` : ''}`;
@@ -351,10 +437,21 @@ export function pr(ctx: CommandContext, id: string, options: { slice?: string } 
   if (closing !== undefined && 'line' in closing) body = withTrackerLine(body, closing.line);
   else if (closing !== undefined) ctx.stderr.write(shown(`warning: tracker: ${closing.problem} - no closing line was added`) + '\n');
   writeFileSync(where, body);
-  ctx.stdout.write(`title: ${title}\n`);
-  ctx.stdout.write(`body-file: ${where.replaceAll('\\', '/')}\n`);
+  // GitHub #523 (item 3): for a ticket whose body carries the block, the sections left to the session hold sentences no judge has checked, so the opening lines wait for `--check` and `--checked`; with no such section
+  // there is nothing to check, and the check is recorded at once. A body written again drops the record of the one before.
+  const claimed = marked !== undefined && remaining.length > 0;
+  if (marked !== undefined) {
+    rmSync(gitFileOf(ctx, id, 'claims.md'), { force: true });
+    rmSync(gitFileOf(ctx, id, 'check'), { force: true });
+  }
+  if (marked !== undefined && !claimed) writeFileSync(gitFileOf(ctx, id, 'check'), JSON.stringify({ hash: claimsHash([]), head: git(ctx.root, ['rev-parse', 'HEAD']).trim() }) + '\n');
+  if (!claimed) {
+    ctx.stdout.write(`title: ${title}\n`);
+    ctx.stdout.write(`body-file: ${where.replaceAll('\\', '/')}\n`);
+  }
   ctx.stdout.write(source + '\n');
   for (const heading of remaining) ctx.stdout.write(`remaining: ${shown(heading)}\n`);
+  if (claimed) ctx.stdout.write(`check: write the remaining sections, then run accord pr ${id}${slice === undefined ? '' : ` --slice ${slice.n}`} --check\n`);
   return 0;
 }
 

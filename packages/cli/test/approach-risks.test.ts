@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { APPROACH_ACCEPT_FROM } from '@accord-dev/accord-core';
 import { cleanup, commitAll, commitMsg, makeLaneRepo, run, writeFiles } from './helpers/repo.js';
+import { claimedRepo, codeCommit } from './helpers/review-budget.js';
 import { CONFIG } from '../../../test/helpers/lane.js';
 
 vi.mock('../package.json', async (orig) => {
@@ -133,4 +134,32 @@ it('risk:regression a ticket claimed before APPROACH_ACCEPT_FROM approves with a
   const approved = await run(['approve', 'T-1'], repo);
   expect(approved.code, approved.out + approved.err).toBe(0);
   expect(readFileSync(join(repo, TICKET), 'utf8')).toContain('approved_hash');
+}, 120_000);
+
+// GitHub #521 (last item, part 2): the round-1 review package lists the approach findings the owner accepted, so each is answered against the built code.
+const RISKS = '## Approach risks left open';
+const AT = 'accord/tickets/T-1/approach-review.md';
+const WORDS = 'yes, the retry can double-send';
+
+/** A lane M ticket claimed under `claimPin` whose approach record holds an open Should and a fixed Must, and whose ledger holds the owner's accept of the Should; then one build commit. */
+function builtWithAccept(claimPin: string): string {
+  const repo = claimedRepo(claimPin, { [AT]: rec(r(1, 'whole', '1. Must — the cache has no bound — fixed', SHOULD)), 'accord/tickets/T-1/ledger.md': accept(WORDS) });
+  dirs.push(repo);
+  codeCommit(repo, 'built');
+  return repo;
+}
+
+it('risk:regression the round-1 package lists an approach risk the owner accepted, with his words and the form each reviewer answers in (#521)', async () => {
+  const repo = builtWithAccept('0.34.0');
+  const pkg = await run(['review-package', 'T-1', '--out', 'p.md'], repo);
+  expect(pkg.code, pkg.out + pkg.err).toBe(0);
+  const text = readFileSync(join(repo, '.accord-reports', 'T-1', 'p.md'), 'utf8');
+  const at = text.indexOf(RISKS);
+  expect(at).toBeGreaterThan(-1);
+  const section = text.slice(at, text.indexOf('\n## ', at + 1) < 0 ? undefined : text.indexOf('\n## ', at + 1));
+  expect(section).toContain(`1.2: the retry can double-send — accepted by the owner: "${WORDS}"`);
+  expect(section).not.toContain('the cache has no bound');
+  expect(section).toContain('Answer each one in your reply on its own line: Approach risk <r>.<n>: holds — <path>:<line>');
+  expect(section).toContain('Approach risk <r>.<n>: does not hold — <path>:<line>');
+  expect(text.indexOf('## Rulings that name a file')).toBeLessThan(at);
 }, 120_000);

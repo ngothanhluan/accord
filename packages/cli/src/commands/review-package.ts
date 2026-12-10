@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
-import { ADVERSARIAL_LENS, ADVERSARIAL_LENS_FROM, BUSINESS_RULES_FILE, CHANGED_HEADING, changedTestLine, claimPinBefore, CONVENTIONS_FILE, deliveredLines, deliveredRules, epicBlock, GLOSSARY_FILE, interfaceSigns, isSha, lensesFor, MAP_LAYOUTS, mapLayoutOf, mapPathOf, matchedHunks, outsideScope, packageTriggers, parseLens, PACKAGE_RECORDS_FROM, PRODUCT_RULES_FROM, productBlocks, redFirstTasks, reviewerDispatchLine, REVIEWER_ROUTE_FROM, reviewerRoute, securityExemptRounds, securitySpec, securityTriggers, slopLine, SMELL_LENS, SMELL_LENS_FROM, stageOff, TESTS_BASELINE, triggerKeys, triggerText, UI_LENS, undeclaredFiles, workOf } from '@accord-dev/accord-core';
+import { ADVERSARIAL_LENS, ADVERSARIAL_LENS_FROM, approachRisksListed, BUSINESS_RULES_FILE, CHANGED_HEADING, changedTestLine, claimPinBefore, CONVENTIONS_FILE, deliveredLines, deliveredRules, epicBlock, GLOSSARY_FILE, interfaceSigns, isSha, lensesFor, MAP_LAYOUTS, mapLayoutOf, mapPathOf, matchedHunks, outsideScope, packageTriggers, parseLens, PACKAGE_RECORDS_FROM, PRODUCT_RULES_FROM, productBlocks, redFirstTasks, reviewerDispatchLine, REVIEWER_ROUTE_FROM, reviewerRoute, securityExemptRounds, securitySpec, securityTriggers, slopLine, SMELL_LENS, SMELL_LENS_FROM, stageOff, TESTS_BASELINE, triggerKeys, triggerText, UI_LENS, undeclaredFiles, workOf } from '@accord-dev/accord-core';
 import type { LensFile, RepoSnapshot } from '@accord-dev/accord-core';
 import { withClaimPins } from '../load/claim-facts.js';
 import { currentBranch, defaultRefOf, gitTracked, UsageError } from '../load/fs.js';
@@ -490,6 +490,22 @@ function rulingsSection(ctx: CommandContext, id: string): string {
   return named.length === 0 ? '(none)' : named.map(printable).join('\n');
 }
 
+const APPROACH_RISKS_HEADING = '## Approach risks left open';
+
+/**
+ * GitHub #521: the round-1 package's list of the approach risks the owner accepted, one line each (`<r>.<n>[ cycle <k>]: <the critic's text> — accepted by the owner: "<words>"`) and the line each reviewer answers
+ * them in; undefined when there is none. Built from the critic's finding text and the owner's words alone, through the filter every repository text of the package passes.
+ */
+function approachRisksSection(claimed: RepoSnapshot, id: string): string | undefined {
+  const risks = approachRisksListed(claimed, id);
+  if (risks.length === 0) return undefined;
+  return [
+    ...risks.map((x) => printable(`${x.round}.${x.n}${x.cycle >= 2 ? ` cycle ${x.cycle}` : ''}: ${x.text} — accepted by the owner: "${x.words}"`)),
+    '',
+    'Answer each one in your reply on its own line: Approach risk <r>.<n>: holds — <path>:<line> (the risk is real in the code, and you report it as a finding that names approach <r>.<n>) or Approach risk <r>.<n>: does not hold — <path>:<line> (the code that shows it does not happen)',
+  ].join('\n');
+}
+
 /**
  * Phase 11 D-05, Ruling R9: `--lens <name> --round <k>`: the package of the k-th `## Round` section of review.md over the range the lens record rule reads (lensRoundRanges, through lensRoundPackages: the one
  * range function), with only that lens's `### Lens <name>` section, so a session refused for a skipped lens can run exactly that review. Refused: a name outside the lens name rule or with no lens file at the
@@ -848,6 +864,11 @@ export function reviewPackage(ctx: CommandContext, id: string, options: { base?:
   const changedTests = changedTestsSection(ctx, id, ticket.frontmatter?.lane);
   if (changedTests !== undefined) shown.push('## Tests changed since the red-first task', changedTests);
   shown.push('## Rulings that name a file', rulingsSection(ctx, id));
+  // GitHub #521: round 1 alone (no recorded round, no --base) answers each approach risk the owner accepted against the built code
+  if (options.base === undefined && roundless) {
+    const risks = approachRisksSection(claimed, id);
+    if (risks !== undefined) shown.push(APPROACH_RISKS_HEADING, risks);
+  }
   // D-03, D-05, D-07: the reviewer's product blocks, read from the default ref this function already read (no second lookup); a clone with no default ref gets the working copy and the one line saying so.
   // A ticket claimed at or after PRODUCT_RULES_FROM is reviewed against the default branch's glossary and business rules too, and sees the branch's change to all three files; an older claim keeps the package it always had.
   const withRules = !claimPinBefore(claimed, id, PRODUCT_RULES_FROM);

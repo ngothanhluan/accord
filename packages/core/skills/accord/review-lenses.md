@@ -13,7 +13,7 @@ branch added: do not run it.
 
 ## Steps, in round 1 and in the final review
 
-1. **Dispatch.** For each `### Lens <name>` the package prints, dispatch one `accord-reviewer` with lens `<name>`, in parallel with the
+1. **Dispatch.** For each `### Lens <name>` the package prints, dispatch one `accord-reviewer` with lens `<name>`, with the model and effort its line names, in parallel with the
    reviewers `./review.md` step 3 chose; the `ui` lens goes to the agent its `### Lens ui` line names, and the built-in `smell` lens goes to `accord-reviewer` with lens `smell`, as its `### Lens smell (built in)` line says. Give it the path of the ticket file, the path of the review package and the path of
    `accord/tickets/<id>/ledger.md`; its checklist is that lens's section of the package.
 2. **Record.** Once the round is written, record each lens's reply with `accord record round <id> <reply file> --lens <name> --append`, as `./review-record.md` says: it writes the findings it made each ending ` — lens: <name>`, so each finding carries the lens it came from, and gives the round one `Lens: <name> ran` line per lens. Never record a lens that has not run.

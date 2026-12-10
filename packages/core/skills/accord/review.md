@@ -10,7 +10,7 @@ fix.
 
 1. Run `accord anchor`. When it prints `stages off for lane <L>:` naming review, do not run this stage: tell the owner so in one line and read the file its `Stage file:` line names.
 
-2. **Package.** Run `accord review-package <id> --out package-<n>.md`; it prints `Head: <sha>` for the round's head and `file: <path>`, the reviewers' package. After a round with a head in `review.md`, it holds the commits, the stat and the diff after that head; before round 1, from the plan's `baseline:` (plan stage off: from the default branch). It lists under `## Undeclared files` every changed file no task's `files:` line names, and under `## Interface signs` each sign of a new interface the branch adds. Another repository: `./repos.md`.
+2. **Package.** Run `accord review-package <id> --out package-<n>.md`; it prints `Head: <sha>` (the round's head), `file: <path>`, the reviewers' package and a `reviewer:` line (`final reviewer:` in step 7): dispatch each reviewer with the model and effort its line names. After a round with a head in `review.md`, it holds the commits, stat and diff after that head; before round 1, from the plan's `baseline:` (plan stage off: the default branch). It lists every changed file no task's `files:` line names under `## Undeclared files`, and each new-interface sign the branch adds under `## Interface signs`. Another repository: `./repos.md`.
 
 3. **Reviewers.** Choose by the unit's diff size and risk:
    - up to about 500 changed lines: one `accord-reviewer`, lens `both`;
@@ -32,9 +32,9 @@ fix.
 
 5. **Converged** means no Must or Should is open, every fixed finding is answered `addressed:` (a NOT ADDRESSED one is reopened), and that command passes; a deferred finding does not block it.
 
-6. **Cap.** Run `accord round <id>` before each round and the verdict, and follow what it prints: the round, `Fix executor model: <model>`, the final review's own round, `Re-review:` first. On `stop: report to owner` or `refused:`, act as `./review-record.md` says and read out its `Intent:` line with the open findings; never report the work finished. Past the cap a round needs the owner's Ruling. State no round count.
+6. **Cap.** Run `accord round <id>` before each round and the verdict, and follow what it prints: the round, the model lines, the final review's own round, `Re-review:` first. On `stop: report to owner` or `refused:`, act as `./review-record.md` says and read out its `Intent:` line with the open findings; never report the work finished. Past the cap a round needs the owner's Ruling. State no round count.
 
-7. **Final review.** After convergence, one fresh `accord-final-reviewer` reads the whole ticket once, from `accord review-package <id> --base <the plan's baseline:> --out final-package.md` (when the plan stage is off, `--base <the default branch>`), its round headed `(final review)` (over about 1500 changed lines, dispatch it with lens `integration`) beside the lenses its package prints (`./review-lenses.md`). If it finds a Must or a Should: one fix and one scoped re-review, as in step 4, in the rounds `accord round` prints. Its brief: `accord brief <id> --fix`. If a Must or a Should is still open after that (a NOT ADDRESSED one is), stop and ask the owner.
+7. **Final review.** After convergence, one fresh `accord-final-reviewer` reads the whole ticket once, from `accord review-package <id> --base <the plan's baseline:> --out final-package.md` (plan stage off: `--base <the default branch>`), its round headed `(final review)` (over about 1500 changed lines, dispatch it with lens `integration`) beside the lenses its package prints (`./review-lenses.md`). If it finds a Must or a Should: one fix and one scoped re-review, as in step 4, in the rounds `accord round` prints. Its brief: `accord brief <id> --fix`. If a Must or a Should is still open after that (a NOT ADDRESSED one is), stop and ask the owner.
 
 8. **Record.** Write each round and the verdict with `accord record round` and `verdict`; commit it.
 

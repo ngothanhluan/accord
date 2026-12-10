@@ -23,7 +23,7 @@ and removes a default only with a `- Removed: <id> — <reason>` line written on
    pattern; on a no write nothing.
 
 3. **A trigger.** Any trigger, a `(cannot tell: …)` line included, means: run `accord review-package <id> --security --out security-<n>.md`,
-   and dispatch one more fresh `accord-reviewer`, lens `security`, beside the
+   and dispatch one more fresh `accord-reviewer`, lens `security`, with the model and effort the `reviewer:` line it printed names, beside the
    round's other reviewers. Give it the paths of the ticket file, the `file:` path it printed and `accord/tickets/<id>/ledger.md`. It
    checks every hunk under `## Matched hunks` against every item under `## Checklist`. Record its reply with
    `accord record round <id> <reply file> --lens security --append`, which writes `Security: lens security ran` in the round's section.
@@ -46,7 +46,7 @@ The security review is on the floor: a lane M, L or P ticket with the review sta
 
 1. Run `accord review-package <id> --security --out security-off.md`. When its `## Security triggers` section says
    `(none: no pattern matched)`, write nothing and go to `./verify.md`.
-2. Any trigger, a `(cannot tell: …)` line included: dispatch one fresh `accord-reviewer`, lens `security`, with the paths of the
+2. Any trigger, a `(cannot tell: …)` line included: dispatch one fresh `accord-reviewer`, lens `security`, with the model and effort the `reviewer:` line it printed names and the paths of the
    ticket file, the `file:` path it printed and `accord/tickets/<id>/ledger.md`, as step 3 above does.
 3. Write its Must and Should findings, numbered, to a findings file outside the working tree, run
    `accord brief <id> --fix <findings file> --out security-fix-brief.md`, dispatch a fresh `accord-executor` with the path it

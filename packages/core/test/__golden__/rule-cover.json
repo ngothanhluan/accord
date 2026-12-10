@@ -224,7 +224,7 @@
       "rule": "6. **Cap.** Run `accord round <id>` before each round and before the verdict. Exit 0 prints `Round: <n> of <cap>` and `Fix executor model: <model>`. It counts at most five rounds, after verify counted from the first round after it, and tiers up from `escalation.fix_round_tier_up`. On `stop: report to owner` (a Should or a Must from round 3, or the cap) or `refused:`, act as `./review-record.md` says; never report the work finished. On `Re-review:`, re-review first; past the cap, on the owner's Ruling.",
       "cover": "rule",
       "where": "packages/core/skills/accord/review.md",
-      "text": "follow what it prints: the round, `Fix executor model: <model>`, the final review's own round, `Re-review:` first."
+      "text": "follow what it prints: the round, the model lines, the final review's own round, `Re-review:` first."
     },
     {
       "file": "packages/core/skills/accord/review.md",

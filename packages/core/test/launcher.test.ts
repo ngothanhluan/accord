@@ -386,7 +386,7 @@ it('risk:security the launcher passes a dispatch of every executor agent core li
 });
 
 // GitHub #520: the launcher keeps its own copy of REVIEWER_AGENTS too, so a reviewer dispatch reaches the CLI's guard, while the judge and the foreign reviewer are still answered with `{}` at once.
-it('the launcher passes a dispatch of every reviewer agent core lists to the bundle and answers the judge and the foreign reviewer at once (#520)', () => {
+it('risk:security the launcher passes a dispatch of every reviewer agent core lists to the bundle and answers the judge and the foreign reviewer at once (#520)', () => {
   expect([...REVIEWER_AGENTS]).toEqual(['accord-reviewer', 'accord-reviewer-ui', 'accord-final-reviewer']);
   const launcherText = readFileSync(fileURLToPath(new URL('../launcher/accord.mjs', import.meta.url)), 'utf8');
   for (const agent of REVIEWER_AGENTS) expect(launcherText, agent).toContain(`'${agent}'`);

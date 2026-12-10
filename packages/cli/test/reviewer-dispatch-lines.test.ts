@@ -44,7 +44,7 @@ function roundOne(pin: string, lane: string, extra: string, files: Record<string
   return repo;
 }
 
-it('a lane L ticket claimed at 0.34.0 prints the reviewer line after file: and size:, and the smell block names the same pair (D-06)', async () => {
+it('risk:calculation a lane L ticket claimed at 0.34.0 prints the reviewer line after file: and size:, and the smell block names the same pair (D-06)', async () => {
   const repo = roundOne('0.34.0', 'L', LANE_L);
   const r = await run(['review-package', 'T-1', '--out', 'p.md'], repo);
   expect(r.err).toBe('');
@@ -57,7 +57,7 @@ it('a lane L ticket claimed at 0.34.0 prints the reviewer line after file: and s
   expect(read(repo, 'p.md')).toContain('on_finding: block; on every lane M, L or P ticket; dispatch accord-reviewer model=opus effort=medium with lens smell and the checklist below');
 }, 180_000);
 
-it('the final package prints final reviewer: with models.reviewer.final.lane.L and keeps the adversarial pair', async () => {
+it('risk:calculation the final package prints final reviewer: with models.reviewer.final.lane.L and keeps the adversarial pair', async () => {
   const b = finalReviewRepo('0.34.0', 'L');
   dirs.push(b.repo);
   configure(b.repo, LANE_L);
@@ -70,7 +70,7 @@ it('the final package prints final reviewer: with models.reviewer.final.lane.L a
   expect(text).toContain('dispatch accord-reviewer model=opus effort=high with lens adversarial');
 }, 240_000);
 
-it('a sensitive trigger key wins over the lane key when a changed path is under sensitive:, and does nothing when none is', async () => {
+it('risk:calculation a sensitive trigger key wins over the lane key when a changed path is under sensitive:, and does nothing when none is', async () => {
   const extra = 'sensitive:\n  auth: [src/auth/]\nmodels:\n  reviewer:\n    lane:\n      L: { model: haiku }\n    trigger:\n      sensitive: { model: opus, effort: high }\n';
   const hit = roundOne('0.34.0', 'L', extra, { 'src/auth/login.ts': 'export const login = 1;\n' });
   const r = await run(['review-package', 'T-1', '--out', 'p.md'], hit);
@@ -83,7 +83,7 @@ it('a sensitive trigger key wins over the lane key when a changed path is under 
   expect(tail(m.out)).toEqual(['reviewer: dispatch accord-reviewer model=haiku effort=medium']);
 }, 240_000);
 
-it('a security trigger in the package applies the trigger.security key, in the loop package and in the security package', async () => {
+it('risk:calculation a security trigger in the package applies the trigger.security key, in the loop package and in the security package', async () => {
   const extra = 'models:\n  reviewer:\n    lane:\n      L: { model: haiku }\n    trigger:\n      security: { model: opus, effort: max }\n';
   const repo = roundOne('0.34.0', 'L', extra, { 'src/run.ts': "import { execFileSync } from 'node:child_process';\nexport const list = () => execFileSync('ls');\n" });
   const loop = await run(['review-package', 'T-1', '--out', 'p.md'], repo);
@@ -101,7 +101,7 @@ it('a security trigger in the package applies the trigger.security key, in the l
   expect(tail(q.out)).toEqual(['reviewer: dispatch accord-reviewer model=haiku effort=medium']);
 }, 240_000);
 
-it('a lens package names its lens and prints its own reviewer line; a lens key for that lens applies', async () => {
+it('risk:calculation a lens package names its lens and prints its own reviewer line; a lens key for that lens applies', async () => {
   const extra = 'models:\n  reviewer:\n    lane:\n      L: { model: haiku }\n    lens:\n      smell: { model: opus, effort: low }\n';
   const repo = roundOne('0.34.0', 'L', extra);
   const first = (await run(['review-package', 'T-1'], repo)).out;
@@ -117,7 +117,7 @@ it('a lens package names its lens and prints its own reviewer line; a lens key f
   expect(read(repo, 'lens-smell.md')).toContain('dispatch accord-reviewer model=opus effort=low with lens smell');
 }, 240_000);
 
-it('a model the dispatch cannot name prints the as-configured sentence in the line and in the lens block', async () => {
+it('risk:calculation a model the dispatch cannot name prints the as-configured sentence in the line and in the lens block', async () => {
   const repo = roundOne('0.34.0', 'L', 'models:\n  reviewer:\n    lane:\n      L: { model: claude-opus-4-5 }\n');
   const r = await run(['review-package', 'T-1', '--out', 'p.md'], repo);
   expect(tail(r.out)).toEqual(['reviewer: dispatch accord-reviewer as configured, since its model cannot be named in a dispatch']);
@@ -133,13 +133,13 @@ it('risk:regression a ticket claimed at 0.33.1 prints no reviewer line and today
   expect(read(repo, 'p.md')).not.toContain('model=');
 }, 180_000);
 
-it('a lane M ticket with no key prints the reviewer default pair', async () => {
+it('risk:calculation a lane M ticket with no key prints the reviewer default pair', async () => {
   const m = roundOne('0.34.0', 'M', '');
   const r = await run(['review-package', 'T-1', '--out', 'p.md'], m);
   expect(tail(r.out)).toEqual(['reviewer: dispatch accord-reviewer model=sonnet effort=medium']);
 }, 180_000);
 
-it('the refusal of accord round for a lens the round did not record names the pair the package line named for that round (sensitive path)', async () => {
+it('risk:calculation the refusal of accord round for a lens the round did not record names the pair the package line named for that round (sensitive path)', async () => {
   const extra = 'sensitive:\n  auth: [src/auth/]\nmodels:\n  reviewer:\n    lane:\n      L: { model: haiku }\n    trigger:\n      sensitive: { model: opus, effort: high }\n';
   const repo = roundOne('0.34.0', 'L', extra, { 'src/auth/login.ts': 'export const login = 1;\n' });
   // round 1's package, then the round recorded without the lens its package printed

@@ -109,7 +109,7 @@ export function show(ctx: CommandContext, id: string, options: { json?: boolean;
       // CR-01: a record accord cannot read is listed there too, as `record problem:` lines: the approval waits for it.
       const note = facts.error !== undefined && (facts.blocking.length > 0 || facts.problems.length > 0) ? claimNote(facts.error) : undefined;
       // ST-LN-50 D-08: the owner's report names the stages off for the ticket's lane, in plain text after the view (the colour map reads headings only).
-      ctx.stdout.write(colourApproval(approvalShort(ticket, show(facts.risks), show(facts.blocking), note, facts.problems).split('\n').map(clean).join('\n'), ctx.stdout) + offLines(ctx, ticket.frontmatter?.lane, true));
+      ctx.stdout.write(colourApproval(approvalShort(ticket, show(facts.risks), show(facts.blocking), note, facts.problems, facts.unaccepted).split('\n').map(clean).join('\n'), ctx.stdout) + offLines(ctx, ticket.frontmatter?.lane, true));
       return 0;
     }
     ctx.stdout.write(colourApproval(approvalView(ticket).split('\n').map(clean).join('\n'), ctx.stdout) + offLines(ctx, ticket.frontmatter?.lane, false));

@@ -4,6 +4,7 @@ import { APPROVED_SECTIONS } from '../gate/hash.js';
 import { leadSteps } from '../load/gherkin.js';
 import { headingKey, LIST_MARKER, scan, stripHtmlComments } from '../load/sections.js';
 import type { Ticket } from '../model/snapshot.js';
+import { ownerDecisionLine } from '../round/owner.js';
 
 const TITLES = ['Intent', 'Acceptance criteria', 'Vetoes', 'Decisions', 'Corrections', 'Approach'];
 
@@ -86,14 +87,25 @@ function plain(ticket: Ticket, key: string): string[] {
  * data-loss and security findings; with any, a `## Blocking findings` part follows the risks, and with none the view is as before. `note` (one line)
  * is printed in that part: the git error that made the capped rules apply when the claim pin could not be read. CR-01: `problems` are the lines of the
  * approach record accord cannot read; with any, the same part holds them as `record problem:` items, and the approval waits until the record is fixed.
+ * `unaccepted` are the open findings whose accept the ledger does not yet hold: with any, a `## Owner accept needed` part follows the risks with each finding and the line to write
+ * under `## Owner decisions`, and with none the view is as before.
  */
-export function approvalShort(ticket: Ticket, risks: string[], blocking: string[] = [], note?: string, problems: string[] = []): string {
+export function approvalShort(ticket: Ticket, risks: string[], blocking: string[] = [], note?: string, problems: string[] = [], unaccepted: { round: number; n: number; cycle: number; text: string }[] = []): string {
   const criteria = ticket.scenarios.map((s) => `- ${s.acTag === undefined ? '' : s.acTag + ' '}${s.name}`);
   const out = [
     '## Intent', '', ...plain(ticket, 'intent'), '',
     '## Criteria', '', ...(criteria.length === 0 ? ['none'] : criteria), '',
     '## Decisions', '', ...plain(ticket, 'decisions'), '',
     '## Risks', '', ...(risks.length === 0 ? ['none'] : risks.map((r) => `- ${r}`)), '',
+    ...(unaccepted.length === 0
+      ? []
+      : [
+          '## Owner accept needed',
+          '',
+          `accord approve refuses until each has its line under ## Owner decisions in ${ticket.file.replace(/\.md$/, '')}/ledger.md, written with the owner's words.`,
+          ...unaccepted.flatMap((u) => [`- round ${u.round}: ${u.text}`, `  ${ownerDecisionLine({ kind: 'approach', round: u.round, n: u.n, cycle: u.cycle })}`]),
+          '',
+        ]),
     ...(blocking.length === 0 && problems.length === 0
       ? []
       : [

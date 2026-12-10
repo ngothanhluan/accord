@@ -60,3 +60,77 @@ it('risk:regression accord approve refuses an open approach Should the owner has
   expect(approved.code).toBe(0);
   expect(readFileSync(join(repo, TICKET), 'utf8')).toContain('approved_hash');
 }, 120_000);
+
+const SHORT = ['show', 'T-1', '--approval', '--short'];
+const accepting = (out: string): boolean => out.includes('## Owner accept needed');
+
+it('risk:regression accord show --approval --short lists the findings that need an accept after the risks, with the line to write, and is today\'s view once each has its line (#521)', async () => {
+  const record = rec(r(1, 'whole', SHOULD));
+  const repo = claimed(APPROACH_ACCEPT_FROM, record);
+  const shown = await run(SHORT, repo);
+  expect(shown.code, shown.err).toBe(0);
+  const part = shown.out.slice(shown.out.indexOf('## Owner accept needed'));
+  expect(shown.out.indexOf('## Risks')).toBeGreaterThan(-1);
+  expect(shown.out.indexOf('## Owner accept needed')).toBeGreaterThan(shown.out.indexOf('## Risks'));
+  expect(part).toContain('accord approve refuses until each has its line under ## Owner decisions in accord/tickets/T-1/ledger.md');
+  expect(part).toContain(`- round 1: ${SHOULD}`);
+  expect(part).toContain(SHOULD_LINE);
+
+  // the same record on a ticket claimed before the cut-off: the view the owner always had
+  const older = claimed('0.33.1', record);
+  const today = await run(SHORT, older);
+  expect(accepting(today.out)).toBe(false);
+
+  writeFiles(repo, { [LEDGER]: accept() });
+  commitAll(repo, 'the owner accepts 1.2');
+  const after = await run(SHORT, repo);
+  expect(accepting(after.out)).toBe(false);
+  expect(after.out).toBe(today.out);
+}, 120_000);
+
+it('risk:regression an unverified Must needs an accept; a Nice, a fixed or withdrawn Should and an open risk Must need none, and the risk Must still blocks as before (#521)', async () => {
+  const repo = claimed(
+    APPROACH_ACCEPT_FROM,
+    rec(r(1, 'whole', '1. Must — the lock is never released — unverified: no code was read', '2. Nice — a shorter name — open', '3. Should — the log line is long — fixed', '4. Should — the batch size is guessed — withdrawn: it is a config value')),
+  );
+  const refused = await run(['approve', 'T-1'], repo);
+  expect(refused.code).toBe(1);
+  expect(refused.out).toContain('Owner accept needed:');
+  expect(refused.out).toContain('1. Must — the lock is never released');
+  expect(refused.out).toContain(`- accepts approach 1.1: "<the owner's words>"`);
+  for (const none of ['a shorter name', 'the log line is long', 'the batch size is guessed']) expect(refused.out, none).not.toContain(none);
+  expect(refused.out.match(/- accepts approach/g)).toHaveLength(1);
+
+  writeFiles(repo, { [APPROACH]: rec(r(1, 'whole', '1. Must — the export overwrites the old file — open — risk: data-loss', SHOULD)) });
+  commitAll(repo, 'a risk finding');
+  const blocked = await run(['approve', 'T-1'], repo);
+  expect(blocked.code).toBe(1);
+  expect(blocked.out).toContain('blocks the approval');
+  expect(blocked.out).not.toContain('Owner accept needed:');
+  const shown = await run(SHORT, repo);
+  expect(shown.out).toContain('## Blocking findings');
+  expect(shown.out).toContain('- round 1: 2. Should');
+  expect(shown.out.match(/- accepts approach 1\.2/g)).toHaveLength(1);
+  expect(shown.out).not.toContain('accepts approach 1.1');
+}, 120_000);
+
+it('risk:regression the accept of the second approach cycle names its cycle, and an accept for cycle 1 does not answer it (#521)', async () => {
+  const closed = "## Closed option B: the owner's no\n\n";
+  const repo = claimed(APPROACH_ACCEPT_FROM, rec(r(1, 'whole', SHOULD)) + closed + r(1, 'whole', SHOULD), accept());
+  const refused = await run(['approve', 'T-1'], repo);
+  expect(refused.code).toBe(1);
+  expect(refused.out).toContain(`- accepts approach 1.2 cycle 2: "<the owner's words>"`);
+  writeFiles(repo, { [LEDGER]: accept('yes, in the second cycle too', '1.2 cycle 2') });
+  commitAll(repo, 'the owner accepts 1.2 of cycle 2');
+  expect((await run(['approve', 'T-1'], repo)).code).toBe(0);
+}, 120_000);
+
+it('risk:regression a ticket claimed before APPROACH_ACCEPT_FROM approves with an open Should and no line, and its short view is today\'s (#521)', async () => {
+  const repo = claimed('0.33.1', rec(r(1, 'whole', SHOULD)));
+  const shown = await run(SHORT, repo);
+  expect(shown.out).toContain(`- round 1: ${SHOULD}`);
+  expect(accepting(shown.out)).toBe(false);
+  const approved = await run(['approve', 'T-1'], repo);
+  expect(approved.code, approved.out + approved.err).toBe(0);
+  expect(readFileSync(join(repo, TICKET), 'utf8')).toContain('approved_hash');
+}, 120_000);

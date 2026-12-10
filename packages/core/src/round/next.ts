@@ -412,25 +412,6 @@ export function approvalFindings(snapshot: RepoSnapshot, id: string): { risks: {
 }
 
 /**
- * The Must and Should findings of the last approach cycle that carry no risk mark and read `open` or `unverified` (the record reads both as open) and that no answer closes: what the approach critic left open when its
- * rounds ended. Each is given as its round, number, the cycle's 1-based number and its line as `accord round` prints it. The owner's per-finding accept of these is asked by `approachUnaccepted` (round/owner.ts), which also
- * decides which tickets it applies to; this function reads the record only. A finding with no number cannot be named in a ledger line and is left out (the record problems already name it).
- */
-export function approachOpenFindings(snapshot: RepoSnapshot, id: string): { round: number; n: number; cycle: number; text: string }[] {
-  const rec = workOf(snapshot, id)?.approachRounds;
-  if (rec === undefined) return [];
-  const cycle = rec.cycles[rec.cycles.length - 1];
-  const classes = classify(cycle, answersClosed(snapshot, id, 'approach', rec.cycles.length - 1));
-  const out: { round: number; n: number; cycle: number; text: string }[] = [];
-  cycle.rounds.forEach((round, i) => {
-    for (const f of round.findings) {
-      if (classes.get(f) === 'open' && (f.state === undefined || f.state === 'open') && f.n !== undefined) out.push({ round: i + 1, n: f.n, cycle: rec.cycles.length, text: f.text });
-    }
-  });
-  return out;
-}
-
-/**
  * Phase 10 D-14, T-10-08: the `<round>.<n>` of each finding of the last approach cycle that the planner answered `does not hold` and that is marked data-loss or security: it blocks the approval and waits for the owner, whose
  * `owner: "<words>"` closes it. Empty for a ticket on the older approval rules, which block nothing.
  */
@@ -971,4 +952,23 @@ export function roundText(answer: RoundAnswer): string {
     out.push(`Fix executor model for round ${answer.modelFor}'s findings, if the owner allows more rounds: ${answer.model}`);
   }
   return out.join('\n') + '\n';
+}
+
+/**
+ * The Must and Should findings of the last approach cycle that carry no risk mark and read `open` or `unverified` (the record reads both as open) and that no answer closes: what the approach critic left open when its
+ * rounds ended. Each is given as its round, number, the cycle's 1-based number and its line as `accord round` prints it. The owner's per-finding accept of these is asked by `approachUnaccepted` (round/owner.ts), which also
+ * decides which tickets it applies to; this function reads the record only. A finding with no number cannot be named in a ledger line and is left out (the record problems already name it).
+ */
+export function approachOpenFindings(snapshot: RepoSnapshot, id: string): { round: number; n: number; cycle: number; text: string }[] {
+  const rec = workOf(snapshot, id)?.approachRounds;
+  if (rec === undefined) return [];
+  const cycle = rec.cycles[rec.cycles.length - 1];
+  const classes = classify(cycle, answersClosed(snapshot, id, 'approach', rec.cycles.length - 1));
+  const out: { round: number; n: number; cycle: number; text: string }[] = [];
+  cycle.rounds.forEach((round, i) => {
+    for (const f of round.findings) {
+      if (classes.get(f) === 'open' && (f.state === undefined || f.state === 'open') && f.n !== undefined) out.push({ round: i + 1, n: f.n, cycle: rec.cycles.length, text: f.text });
+    }
+  });
+  return out;
 }

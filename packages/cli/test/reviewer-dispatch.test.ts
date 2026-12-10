@@ -170,3 +170,11 @@ it('the early path (stdin alone) leaves every reviewer agent to the CLI and stil
   for (const agent of REVIEWER_AGENTS) expect(early(agent), agent).toEqual({ code: undefined, out: '' });
   for (const agent of ['accord-judge', 'accord-foreign-reviewer']) expect(early(agent), agent).toEqual({ code: 0, out: '{}\n' });
 });
+
+it('with models.reviewer.trigger.security set, the pair of a package that names the trigger and the pair of one that does not are both allowed (the hook does not depend on which trigger a round read)', () => {
+  const repo = atReview('0.34.0', 'M', 'models:\n  reviewer:\n    trigger:\n      security: { model: opus, effort: max }\n');
+  const snap = snapshotOf(repo);
+  expect(checkReviewerDispatch(snap, 'T-1', 'accord-reviewer', 'opus', 'max', true)).toBeUndefined();
+  expect(checkReviewerDispatch(snap, 'T-1', 'accord-reviewer', 'sonnet', 'medium', true)).toBeUndefined();
+  expect(checkReviewerDispatch(snap, 'T-1', 'accord-reviewer', 'haiku', 'medium', true)).toContain('model=opus effort=max (no lens, trigger security)');
+}, 240_000);

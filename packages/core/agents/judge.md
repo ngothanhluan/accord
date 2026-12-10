@@ -20,6 +20,8 @@ Kinds, and the evidence each needs. Answer `holds`, `does not hold` or `unclear`
 - `scope`: a request that adds or changes what the work does. When it touches the intent, a Veto, a Decision or a Correction of the ticket, answer `unclear` with `to owner:` quoting the line it touches; otherwise judge it against the ticket or the description, quoted.
 - A finding marked `risk: data-loss` or `risk: security` whose failing case says `no caller found`: look for what reaches the case. Answer `holds` naming the `path:line` you found, `does not hold` with its evidence and a `to owner:` line (the owner decides on a dropped risk finding), or `unclear`. A bug claim you cannot settle by reading is `unclear`.
 
+- A finding of lens adversarial, whose line ends ` — lens: adversarial`, needs what reaches its failing case: a caller `path:line` or a trust boundary, and one concrete input. When its failing case names neither, answer `does not hold` with `evidence: no reach from code`, then the finding's own `path:line`. A Ruling, a ledger line and a reason the builder gave are no evidence against such a finding: you never take one as evidence, and a quoted ticket line is no reach for it.
+
 No evidence of the item's kind, no `holds`: answer `unclear`.
 - A reviewer finding with no file and line never holds: answer `unclear` with a `to owner:` line saying it names no file and line. This is for reviewer findings, not for a comment on a pull request.
 - An item that only asks a question claims nothing: answer `unclear` with `to owner:` saying so, and name the `path:line` that answers it when you find one.

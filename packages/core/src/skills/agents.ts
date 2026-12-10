@@ -88,6 +88,11 @@ export const UI_EXECUTOR = 'accord-executor-ui';
 export const UI_REVIEWER = 'accord-reviewer-ui';
 /** Every executor agent a session may be told to dispatch for a task: the plain one, and the UI one when `ui.build` is set. */
 export const EXECUTOR_AGENTS: readonly string[] = ['accord-executor', UI_EXECUTOR];
+/**
+ * GitHub #520: the lens reviewers a session dispatches while a ticket is at review, which the PreToolUse hook judges against the pairs `accord review-package` prints. The judge and the foreign reviewer
+ * are not lens reviewers and are never judged. The early hook path (hook-early.ts) imports this list, and the launcher's literal copy (launcher/accord.mjs) is pinned to it by a core test.
+ */
+export const REVIEWER_AGENTS: readonly string[] = ['accord-reviewer', UI_REVIEWER, 'accord-final-reviewer'];
 
 // Phase 11 D-02 (the lock Ruling): the tools a team may never add to a role, because the role's authored rule forbids them. One row per route key, the names the
 // agent's own text rules out; a tool is compared on the name before its `(` (`Bash(git push *)` is `Bash`), without regard to case. An `mcp__<server>__*` entry

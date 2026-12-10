@@ -19,6 +19,7 @@ import { commitCheck, commitMessage } from './commands/commit.js';
 import { conventionsWrite } from './commands/conventions.js';
 import { candidatesWrite, glossaryWrite, rulesWrite } from './commands/product-write.js';
 import { pr, prReady } from './commands/pr.js';
+import { prThreadFix } from './commands/pr-thread.js';
 import { prWait } from './commands/pr-wait.js';
 import { sliceOpen } from './commands/slice-tree.js';
 import { taskClean, taskMerge, taskOpen } from './commands/task-tree.js';
@@ -500,6 +501,15 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     .description("follow a ticket's pull request with gh, asking every 45 seconds and running no model, and end on the first of: merged, closed, new feedback from a collaborator, a failed check, or the limit (pr.wait_minutes); the last line printed is pr-wait: <merged|closed|feedback|ci-failed|limit> ...; reads only, writes nothing; exit 2 when gh is missing or not logged in or no pull request has the ticket's branch")
     .action((id: string) => {
       setCode(prWait(preflight(opts), id));
+    });
+  prGroup
+    .command('thread-fix <id>')
+    .description("record a review thread's fixed answer in the ticket's ledger (a '- thread #<n> <ref>: fixed in <sha12> on <branch>' line under '## Thread answers') only when the fix commit is on the branch of the pull request that carries the thread: it reads the pull request with gh, writes nothing to GitHub, and exits 1 with the steps that move the fix when the commit is not on that branch")
+    .requiredOption('--pr <n>', 'the pull request that carries the thread')
+    .requiredOption('--thread <link or ref>', "the comment's link https://github.com/<owner>/<repo>/pull/<n>#<ref>, or its ref: discussion_r<digits>, issuecomment-<digits> or pullrequestreview-<digits>")
+    .requiredOption('--commit <sha>', 'the commit that fixes the thread')
+    .action((id: string, o: { pr: string; thread: string; commit: string }) => {
+      setCode(prThreadFix(preflight(opts), id, o));
     });
 
   // ST-LN-50 D-11: the deterministic way to change accord/config.yml; every subcommand reads the repository, so each goes

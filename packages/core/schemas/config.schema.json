@@ -18,6 +18,59 @@
       ]
     },
     "onOff": { "type": "string", "enum": ["on", "off"] },
+    "reviewerLeaf": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model"],
+      "properties": {
+        "model": { "type": "string", "pattern": "^(haiku|sonnet|opus|inherit|claude-[a-z0-9-]+)$" },
+        "effort": { "type": "string", "enum": ["low", "medium", "high", "xhigh", "max"] }
+      }
+    },
+    "reviewerLanes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "M": { "$ref": "#/$defs/reviewerLeaf" },
+        "L": { "$ref": "#/$defs/reviewerLeaf" },
+        "P": { "$ref": "#/$defs/reviewerLeaf" }
+      }
+    },
+    "reviewerTriggers": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "security": { "$ref": "#/$defs/reviewerLeaf" },
+        "sensitive": { "$ref": "#/$defs/reviewerLeaf" }
+      }
+    },
+    "reviewerFinalRoute": {
+      "type": "object",
+      "additionalProperties": false,
+      "anyOf": [{ "required": ["model"] }, { "required": ["lane"] }, { "required": ["trigger"] }],
+      "properties": {
+        "model": { "type": "string", "pattern": "^(haiku|sonnet|opus|inherit|claude-[a-z0-9-]+)$" },
+        "effort": { "type": "string", "enum": ["low", "medium", "high", "xhigh", "max"] },
+        "lane": { "$ref": "#/$defs/reviewerLanes" },
+        "trigger": { "$ref": "#/$defs/reviewerTriggers" }
+      }
+    },
+    "reviewerRoute": {
+      "type": "object",
+      "additionalProperties": false,
+      "anyOf": [{ "required": ["model"] }, { "required": ["lens"] }, { "required": ["lane"] }, { "required": ["trigger"] }],
+      "properties": {
+        "model": { "type": "string", "pattern": "^(haiku|sonnet|opus|inherit|claude-[a-z0-9-]+)$" },
+        "effort": { "type": "string", "enum": ["low", "medium", "high", "xhigh", "max"] },
+        "lens": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": { "^[a-z0-9][a-z0-9-]*$": { "$ref": "#/$defs/reviewerLeaf" } }
+        },
+        "lane": { "$ref": "#/$defs/reviewerLanes" },
+        "trigger": { "$ref": "#/$defs/reviewerTriggers" }
+      }
+    },
     "stageSwitches": {
       "type": "object",
       "additionalProperties": false,
@@ -112,8 +165,12 @@
     "models": {
       "type": "object",
       "additionalProperties": false,
+      "properties": {
+        "reviewer": { "$ref": "#/$defs/reviewerRoute" },
+        "reviewer.final": { "$ref": "#/$defs/reviewerFinalRoute" }
+      },
       "patternProperties": {
-        "^(scout|auditor|architect|critic|planner|executor|reviewer|reviewer\\.final|verifier|debugger|researcher|judge)$": {
+        "^(scout|auditor|architect|critic|planner|executor|verifier|debugger|researcher|judge)$": {
           "type": "object",
           "additionalProperties": false,
           "required": ["model"],

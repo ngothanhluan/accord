@@ -491,6 +491,16 @@ export type RouteKey =
 // Phase 10 D-11: the judge's route key is a key of `models:` only; `agents:` takes every other route key (AgentRole), never the judge (Phase 11 Security Ruling).
 export type AgentRole = Exclude<RouteKey, 'judge'>;
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+// Phase 17 D-05: the two reviewer routes. `model` and `effort` are the route's own level; `lens`, `lane` and `trigger` each hold a leaf per name (lane M, L or P; trigger security or sensitive). A nested-only route has no `model`.
+export type ReviewerRouteKey = 'reviewer' | 'reviewer.final';
+export type ReviewerLeaf = { model: string; effort?: Effort };
+export interface ReviewerRouteConfig {
+  model?: string;
+  effort?: Effort;
+  lens?: Record<string, ReviewerLeaf>;
+  lane?: Partial<Record<'M' | 'L' | 'P', ReviewerLeaf>>;
+  trigger?: Partial<Record<'security' | 'sensitive', ReviewerLeaf>>;
+}
 
 // Phase 11 D-01, D-17: what a team adds to one agent. An MCP entry is a server name the session already knows, or an inline definition: one key, the server name,
 // holding its type and its url (http, sse, ws) or command (stdio). The schema allows no env, headers or credential, so a committed config never carries a secret.
@@ -517,7 +527,7 @@ export interface AccordConfig {
   tests?: { report: string; affected?: string; full?: string; baseline?: 'flexible' | 'strict'; architecture?: string }; // Phase 10.1.1 D-19 amended: architecture is the one-line command that checks layer rules; `accord brief` prints it, the executor runs it when its task touches a layer, verify runs it after tests.full; never written into a plan's `verify:` line // #466 R17: baseline is the tests.baseline setting, absent means flexible // D-72: repo-relative path of the test report; commands the skills run
   build?: { parallel?: string; regenerate?: string }; // ST-LN-92 D-05: parallel, the executors that run at once, '1'..'99', absent means 3; YAML numerics stay strings. D-06: regenerate, the command the build skill runs on a conflict only in generated files; the CLI never runs it
   review?: { mode: 'human' | 'outcome'; post?: 'draft'; post_floor?: 'must' | 'should' | 'nice'; slice_lines?: string; judge?: 'on' | 'off' }; // Phase 10.1.1 D-07: post_floor is the lowest severity /accord-review-pr posts after the owner's yes and sends to a judge; absent means should // Phase 10 D-11: judge is the one switch of the judge step for the whole review stage, no setting per round; absent means on. Phase 15 D-32: post is how far a reply to pull request feedback goes without the owner: draft (the only level, and the default) holds every reply for the owner's yes; // spec §7: absent means 'human', the 0.1.0 behaviour
-  models?: Partial<Record<RouteKey | 'architect' | 'auditor', { model: string; effort?: Effort }>>; // absent entries use the default routing; architect and auditor are still accepted and have no effect (ST-LN-80, Phase 08.6 D-05)
+  models?: Partial<Record<Exclude<RouteKey, ReviewerRouteKey> | 'architect' | 'auditor', { model: string; effort?: Effort }>> & { reviewer?: ReviewerRouteConfig; 'reviewer.final'?: ReviewerRouteConfig }; // Phase 17 D-05: the two reviewer routes also take lens (reviewer only), lane and trigger keys, and may hold only those; // absent entries use the default routing; architect and auditor are still accepted and have no effect (ST-LN-80, Phase 08.6 D-05)
   agents?: Partial<Record<AgentRole, AgentAdditions>>; // Phase 11 D-01, D-17: per role, MCP servers, skills and tools added to that agent's file by `skills sync`; keyed by the route keys of models (reviewer.final is the final reviewer), and the judge and the foreign reviewer take none (Security Ruling)
   ui?: { direction?: string; build?: string; review?: string; screenshots?: string }; // Phase 11 D-07: the skill of each UI role (a name of [a-z0-9:_-], the bare or the plugin form, rendered verbatim) and the one-line command that takes screenshots (may hold {dir}); build and review each render one extra agent file (accord-executor-ui, accord-reviewer-ui) that `accord brief` and the review dispatch name for UI work
   escalation?: { fix_round_tier_up: string }; // '1'..'5'; YAML numerics stay strings

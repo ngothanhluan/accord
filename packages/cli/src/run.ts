@@ -26,7 +26,7 @@ import { waves } from './commands/waves.js';
 import { budget } from './commands/budget.js';
 import { ci } from './commands/ci.js';
 import { debugPath } from './commands/debug.js';
-import { configAreas, configCheck, configGet, configSet, configUnset } from './commands/config.js';
+import { configAreas, configCheck, configExplain, configGet, configSet, configUnset } from './commands/config.js';
 import { gate } from './commands/gate.js';
 import { hook, HOOK_EVENTS, wake } from './commands/hook.js';
 import { hookEarly, isWake } from './commands/hook-early.js';
@@ -541,6 +541,19 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     .option('--json', 'print { findings } instead of text')
     .action((o: { json?: boolean }) => {
       setCode(configCheck(preflight(opts), o));
+    });
+
+  // Phase 17 D-05: read-only; which model and effort a dispatch gets, and from which level of the precedence.
+  config
+    .command('explain <route>')
+    .description(
+      'print the model and effort a dispatch for a route gets, each field resolved by trigger > lens > lane > models.<route> > default, the level that decided it and the dispatch line; writes nothing',
+    )
+    .option('--lens <name>', 'the reviewer route only: the lens the dispatch runs')
+    .option('--lane <lane>', 'the reviewer routes only: M, L or P')
+    .option('--trigger <kind>', 'the reviewer routes only: security or sensitive; repeat the option for both', (kind: string, previous: string[]) => [...previous, kind], [] as string[])
+    .action((route: string, o: { lens?: string; lane?: string; trigger?: string[] }) => {
+      setCode(configExplain(preflight(opts), route, o));
     });
 
   // Phase 8.3 D-06: the state file of /accord-debug outside any ticket, in a private folder of the system temp directory; created here and nowhere else.

@@ -1,0 +1,179 @@
+// GitHub #523 (item 3): `accord pr wait` makes accord's marked block of the pull request body current when it sees a head newer than the block's, only when this checkout is at that head, once per head, and never
+// outside the block. `gh` is intercepted as in pr-wait-closing.test.ts (a recorded argv array, never a spawn); git stays real in tmp sandboxes. The running release is mocked as 0.34.0, the cut-off of the block.
+import { readFileSync } from 'node:fs';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { branch as branchOf, fakePull, headOf, liveBody, OLD, recordCheck } from './helpers/pr-body.js';
+import type { Pull } from './helpers/pr-body.js';
+import { cleanup, gitRun, commitMsg, run, writeFiles } from './helpers/repo.js';
+import { claimedRepo, codeCommit, SLICES } from './helpers/review-budget.js';
+
+vi.mock('../package.json', async (orig) => {
+  const m = await orig<{ default: Record<string, unknown> }>();
+  return { default: { ...m.default, version: '0.34.0' } };
+});
+
+const gh = vi.hoisted(() => ({
+  calls: [] as string[][],
+  answer: (() => '') as (args: string[]) => string | Error,
+}));
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:child_process')>();
+  return {
+    ...actual,
+    execFileSync: (file: string, args: string[], opts: unknown) => {
+      if (file !== 'gh') return (actual.execFileSync as unknown as (...a: unknown[]) => unknown)(file, args, opts);
+      gh.calls.push(args);
+      const out = gh.answer(args);
+      if (out instanceof Error) throw out;
+      return out;
+    },
+  };
+});
+
+const dirs: string[] = [];
+const branch = (): string => branchOf(dirs);
+beforeEach(() => {
+  gh.calls.length = 0;
+  gh.answer = () => '';
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  while (dirs.length > 0) cleanup(dirs.pop() as string);
+});
+
+const MERGED = { state: 'MERGED', mergedAt: '2026-11-25T14:40:16Z' };
+const lastLine = (out: string): string => out.trimEnd().split('\n').at(-1) ?? '';
+const lines = (out: string, start: string): string[] => out.split('\n').filter((l) => l.startsWith(start));
+
+function fakeClock(): void {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.spyOn(Atomics, 'wait').mockImplementation((_a, _i, _v, ms) => {
+    vi.setSystemTime(Date.now() + Number(ms));
+    return 'timed-out';
+  });
+}
+
+/** Install a fake `gh` for the pull requests and give back what it saw. */
+function pulls(p: Pull | Pull[]): ReturnType<typeof fakePull> {
+  const fake = fakePull(p);
+  gh.answer = fake.answer;
+  return fake;
+}
+
+it('risk:regression a newer head at this checkout regenerates only the block once, prints the progress line and leaves the final line of the wait unchanged', async () => {
+  fakeClock();
+  const repo = branch();
+  const live = await liveBody(repo);
+  const head = headOf(repo);
+  const fake = pulls({ head, bodies: [live], views: [{}, {}, MERGED] });
+  const r = await run(['pr', 'wait', 'T-1'], repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(fake.edits()).toHaveLength(1);
+  expect(fake.sent).toEqual([live.replace(OLD, head)]);
+  expect(lines(r.out, 'pr-wait: body block')).toEqual([`pr-wait: body block regenerated at ${head.slice(0, 12)}; the prose was last checked at never: run accord pr --update T-1 to check it again`]);
+  expect(lastLine(r.out)).toBe('pr-wait: merged #7');
+}, 240_000);
+
+it('risk:regression the progress line names the head the prose was last checked at', async () => {
+  fakeClock();
+  const repo = branch();
+  const live = await liveBody(repo);
+  const head = headOf(repo);
+  recordCheck(repo, live, 'c'.repeat(40));
+  pulls({ head, bodies: [live], views: [{}, MERGED] });
+  const r = await run(['pr', 'wait', 'T-1'], repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(lines(r.out, 'pr-wait: body block')).toEqual([`pr-wait: body block regenerated at ${head.slice(0, 12)}; the prose was last checked at ${'c'.repeat(12)}: run accord pr --update T-1 to check it again`]);
+}, 240_000);
+
+it('risk:data-loss a pull request at another head than this checkout is not regenerated: the line is said once for that head and no edit is made', async () => {
+  fakeClock();
+  const repo = branch();
+  const live = await liveBody(repo);
+  const head = headOf(repo);
+  const fake = pulls({ head: 'b'.repeat(40), bodies: [live], views: [{}, {}, {}, MERGED] });
+  const r = await run(['pr', 'wait', 'T-1'], repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(lines(r.out, 'pr-wait: body block')).toEqual([`pr-wait: body block not regenerated: this checkout is at ${head.slice(0, 12)}, the pull request at ${'b'.repeat(12)}`]);
+  expect(fake.edits()).toHaveLength(0);
+  expect(lastLine(r.out)).toBe('pr-wait: merged #7');
+}, 240_000);
+
+it('risk:data-loss a body whose markers are doubled or missing is not touched: one reason line and no edit', async () => {
+  fakeClock();
+  const repo = branch();
+  const live = await liveBody(repo);
+  const head = headOf(repo);
+  const doubled = live.replace('## Rollout notes', `<!-- accord:begin head=${OLD} -->\n## Rollout notes`);
+  const first = pulls({ head, bodies: [doubled], views: [{}, MERGED] });
+  const a = await run(['pr', 'wait', 'T-1'], repo);
+  expect(lines(a.out, 'pr-wait: body block')).toEqual(['pr-wait: body block not regenerated: the body holds more than one accord begin line']);
+  expect(first.edits()).toHaveLength(0);
+
+  const bare = live.slice(live.indexOf('<!-- accord:end -->') + '<!-- accord:end -->'.length);
+  const second = pulls({ head, bodies: [bare], views: [{}, MERGED] });
+  const b = await run(['pr', 'wait', 'T-1'], repo);
+  expect(lines(b.out, 'pr-wait: body block')).toEqual(['pr-wait: body block not regenerated: the body holds no accord block']);
+  expect(second.edits()).toHaveLength(0);
+}, 300_000);
+
+it('risk:regression a ticket claimed before the block gets no body line and no edit from the wait', async () => {
+  fakeClock();
+  const repo = claimedRepo('0.33.1', {}, '');
+  dirs.push(repo);
+  const head = headOf(repo);
+  const fake = pulls({ head, bodies: ['A person wrote this body.\n'], views: [{}, MERGED] });
+  const r = await run(['pr', 'wait', 'T-1'], repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(lines(r.out, 'pr-wait: body block')).toEqual([]);
+  expect(fake.edits()).toHaveLength(0);
+  expect(lastLine(r.out)).toBe('pr-wait: merged #7');
+}, 240_000);
+
+const RULINGS = ['# Ledger', '', '## Rulings', '- Ruling: `src/two.ts` holds slice two — the plan did not foresee it — a second copy', ''].join('\n');
+const DEFAULT = 'refs/remotes/origin/main';
+const END = '<!-- accord:end -->';
+
+/** Two slices of T-1: slice 1 on `t/T-1`, `slice/T-1/2` cut at its tip; the checkout is left on slice 2; the default branch `origin/main` is the base commit. */
+function stacked(): string {
+  const repo = claimedRepo('0.34.0', {}, SLICES);
+  dirs.push(repo);
+  gitRun(repo, 'update-ref', DEFAULT, gitRun(repo, 'rev-parse', 'main').trim());
+  codeCommit(repo, 'one');
+  gitRun(repo, 'switch', '-q', '-c', 'slice/T-1/2');
+  writeFiles(repo, { 'src/two.ts': 'export const two = 2;\n', 'accord/tickets/T-1/ledger.md': RULINGS });
+  commitMsg(repo, 'feat: slice two');
+  return repo;
+}
+
+it('risk:regression a slice pull request on the default branch while slice 1 is not merged holds no Slice n of m block once regenerated, and keeps it once slice 1 is merged', async () => {
+  fakeClock();
+  const repo = stacked();
+  const made = await run(['pr', 'T-1', '--slice', '2'], repo);
+  expect(made.code, made.out + made.err).toBe(0);
+  const live = readFileSync(`${repo}/.git/accord-pr-T-1.md`, 'utf8').replace(/head=[0-9a-f]{40}/, `head=${OLD}`) + '\nA reviewer wrote this.\n';
+  expect(live).toContain('Slice 2 of 2');
+  const head = headOf(repo);
+  const tip1 = gitRun(repo, 'rev-parse', 't/T-1').trim();
+  const stack = (merged: boolean): Pull[] => [
+    { number: 11, branch: 't/T-1', head: tip1, bodies: [`<!-- accord:begin head=${tip1} -->\nslice one\n${END}\n`], views: merged ? [MERGED] : [{}, MERGED] },
+    { number: 12, branch: 'slice/T-1/2', head, base: 'main', bodies: [live], views: [{}, MERGED] },
+  ];
+
+  const open = pulls(stack(false));
+  const a = await run(['pr', 'wait', 'T-1'], repo);
+  expect(a.code, a.out + a.err).toBe(0);
+  expect(open.sent).toHaveLength(1);
+  expect(open.sent[0]).not.toContain('Slice 2 of 2');
+  expect(open.sent[0].slice(open.sent[0].indexOf(END))).toBe(live.slice(live.indexOf(END)));
+  expect(open.sent[0]).toContain(`head=${head}`);
+  expect(lines(a.out, "pr-wait: body block"), a.out).toHaveLength(1);
+
+  gitRun(repo, 'update-ref', DEFAULT, tip1);
+  const merged = pulls(stack(true));
+  const b = await run(['pr', 'wait', 'T-1'], repo);
+  expect(b.code, b.out + b.err).toBe(0);
+  expect(merged.sent).toHaveLength(1);
+  expect(merged.sent[0]).toContain('Slice 2 of 2');
+}, 400_000);

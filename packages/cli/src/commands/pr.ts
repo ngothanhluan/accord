@@ -1,6 +1,6 @@
 // Phase 8.1 D-01, D-03: `accord pr <id>` builds the title and the body file of a ticket's pull request and prints them; the skills at the pull request sites only pass them to
 // `gh pr create --title <title> --body-file <file>`. The body comes from the team's script (`pr.command`, only after `accord trust`), which replaces the template entirely; else from the
-// repository's PR template with every heading kept and what the ticket knows filled in; else it is today's fixed body. It reads the repository and writes files under .git: it never calls `gh` (D-03).
+// repository's PR template with every heading kept and what the ticket knows filled in; else it is today's fixed body. It reads the repository and writes files under .git: it never calls `gh` (D-03); only `--update` (`prUpdate`), which reads an open pull request and writes its body, and `ready` do.
 import { existsSync, lstatSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ADVERSARIAL_LENS, BUSINESS_RULES_FILE, GLOSSARY_FILE, claimPinBefore, claimsFileHash, claimsHash, claimsOf, claimsText, closingWord, deployOrderBlock, earlierSlicesSection, epicBody, fillTemplate, findTemplate, normaliseText, prFacts, prTitle, productPrBlock, parseRepoUrl, prTitleProblem, SAFE_BRANCH, firstMainSlice, isCiFile, outsideCriteria, ownerAcceptsSection, ownerDecisionFor, PR_BODY_BLOCK_FROM, readClaimsReply, renderBlock, replaceBlock, reviewFinding, sliceBlock, sliceBudget, sliceFacts, sliceScope, sliceTitle, titleWithKey, todaysBody, trackerKeyOf, trackerLine, undeclaredFiles, withTrackerLine, workOf } from '@accord-dev/accord-core';
@@ -388,6 +388,15 @@ interface Live {
   base: string | undefined;
 }
 
+/** The lane whose pull request body carries accord's block, for the pull request of slice `n` (or the whole ticket) of ticket `id` of this checkout: undefined for any ticket, claim or slice that keeps today's body. */
+export function blockLane(ctx: CommandContext, id: string, n: number | undefined): 'M' | 'L' | 'P' | 'S' | undefined {
+  const snapshot = ctx.snapshot;
+  if (!Object.hasOwn(snapshot.tickets, id) || snapshot.tickets[id].frontmatter === undefined) return undefined;
+  const home = n === undefined ? undefined : sliceHomeOf(snapshot, id, n);
+  if (n !== undefined && (home === undefined || home.repo !== undefined)) return undefined;
+  return blockedLane(ctx, snapshot, id, false);
+}
+
 /**
  * GitHub #523 (item 3): the body of an open pull request of ticket `id` (slice `n`, or the whole ticket) with accord's block made again from `live.head` (this checkout's HEAD, the caller checked it is the pull request's head) and
  * every other byte kept (`replaceBlock`), or `{ refused }` with the reason: the ticket's pull request carries no marked block (a ticket the block does not apply to is `{ none }`, said by nobody), the body's markers are missing,
@@ -400,10 +409,7 @@ export function blockedBody(
   live: Live,
 ): { body: string; facts: PrFacts; part: SlicePart | undefined } | { refused: string } | { none: true } {
   const snapshot = ctx.snapshot;
-  if (!Object.hasOwn(snapshot.tickets, id) || snapshot.tickets[id].frontmatter === undefined) return { none: true };
-  const home = n === undefined ? undefined : sliceHomeOf(snapshot, id, n);
-  if (n !== undefined && (home === undefined || home.repo !== undefined)) return { none: true };
-  const marked = blockedLane(ctx, snapshot, id, false);
+  const marked = blockLane(ctx, id, n);
   if (marked === undefined) return { none: true };
   const whole: PrFacts = prFacts(snapshot.tickets[id], snapshot.verifications[id]);
   const slice = n === undefined ? undefined : sliceOf(snapshot, id, String(n));

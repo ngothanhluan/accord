@@ -51,11 +51,13 @@ export interface Pull {
   bodies: string[];
   /** The `pr edit --body-file` calls that fail before the one that works. */
   failures?: number;
+  /** Fields laid over the answer of each full `gh pr view` in turn (`{ state: 'MERGED' }`); the last one stays. */
+  views?: Record<string, unknown>[];
 }
 
 /** A fake `gh` for open pull requests: `answer` is what the test hands its interception, `sent` the file text of every `pr edit --body-file` (read when the call was made), `calls` every argv `answer` saw. */
 export function fakePull(p: Pull | Pull[]): { answer: (args: string[]) => string | Error; sent: string[]; calls: string[][]; edits: () => string[][] } {
-  const list = (Array.isArray(p) ? p : [p]).map((x) => ({ ...x, bodies: [...x.bodies], failures: x.failures ?? 0, number: x.number ?? 7, branch: x.branch ?? 't/T-1' }));
+  const list = (Array.isArray(p) ? p : [p]).map((x) => ({ ...x, bodies: [...x.bodies], failures: x.failures ?? 0, views: [...(x.views ?? [{}])], number: x.number ?? 7, branch: x.branch ?? 't/T-1' }));
   const sent: string[] = [];
   const calls: string[][] = [];
   const answer = (args: string[]): string | Error => {
@@ -71,6 +73,7 @@ export function fakePull(p: Pull | Pull[]): { answer: (args: string[]) => string
     const mine = list.find((x) => String(x.number) === args[2]);
     if (args[0] === 'pr' && args[1] === 'view' && mine !== undefined) {
       if (args[args.indexOf('--json') + 1] === 'body') return JSON.stringify({ body: mine.bodies.length > 1 ? mine.bodies.shift() : mine.bodies[0] });
+      const over = mine.views.length > 1 ? (mine.views.shift() as Record<string, unknown>) : mine.views[0];
       return JSON.stringify({
         number: mine.number,
         state: mine.state ?? 'OPEN',
@@ -81,6 +84,7 @@ export function fakePull(p: Pull | Pull[]): { answer: (args: string[]) => string
         body: mine.bodies[0],
         baseRefName: mine.base ?? 'main',
         headRefName: mine.branch,
+        ...over,
       });
     }
     if (args[0] === 'pr' && args[1] === 'edit' && mine !== undefined) {

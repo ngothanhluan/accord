@@ -50,7 +50,7 @@ it("risk:regression a slice that changes a file slice 1 delivered prints `## Ear
   expect(r.code, r.out + r.err).toBe(0);
   const text = section(r.out);
   expect(text, r.out).toBeDefined();
-  expect(text?.split('\n')[2]).toBe('slice 1 (not merged yet): src/a.ts');
+  expect(text?.split('\n')[2]).toBe('slice 1 (not merged yet): src/a.ts — criteria: `@ac-1` export writes a csv');
   expect(text).toContain('a warning only');
   expect(text).toContain('belongs on its branch, merged forward');
   expect(text).toContain("this slice's verify judges those slices' criteria again");
@@ -78,7 +78,7 @@ it("risk:regression slice 1's tip already in the default branch reads `slice 1 (
   });
   const r = await run(['review-package', 'T-1'], repo);
   expect(r.code, r.out + r.err).toBe(0);
-  expect(section(r.out)?.split('\n')[2], r.out).toBe('slice 1 (merged): src/a.ts');
+  expect(section(r.out)?.split('\n')[2], r.out).toBe('slice 1 (merged): src/a.ts — criteria: `@ac-1` export writes a csv');
 }, 300_000);
 
 it("risk:regression a ticket record and a generated path both slices change are not files slice 1 delivered, so the package has no section (#523 item 3)", async () => {

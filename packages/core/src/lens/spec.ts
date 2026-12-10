@@ -12,7 +12,7 @@ export const LENS_DIR = 'accord/lenses/';
 export const isLensFile = (path: string): boolean => path.startsWith(LENS_DIR) && /^[^/]+[.]md$/.test(path.slice(LENS_DIR.length));
 
 /** The lenses accord's own review roles run; a team lens may not take one of these names. */
-export const BUILT_IN_LENS_NAMES = ['intent', 'quality', 'security', 'integration', 'both', 'ui', 'smell', 'adversarial'] as const;
+export const BUILT_IN_LENS_NAMES = ['intent', 'quality', 'security', 'integration', 'both', 'ui', 'smell', 'adversarial', 'slice-integration'] as const;
 
 /** What a finding of the lens does (D-06): `block` stops the round, `ask` puts the finding to the owner, `warn` records it. */
 export type LensMode = 'block' | 'ask' | 'warn';
@@ -173,13 +173,21 @@ export const SMELL_LENS: LensFile = { ...parseLens(`${LENS_DIR}lens-smell.md`, t
 export const ADVERSARIAL_LENS: LensFile = { ...parseLens(`${LENS_DIR}lens-adversarial.md`, templates['lens-adversarial.md']), name: 'adversarial' };
 
 /**
- * D-04, Ruling R5: the lenses a package of a ticket in `lane` names: those of `lenses` that match, in name order; none for lane S (it has no dispatched reviewer), lane R or a ticket with no lane. D-08, Ruling R18:
- * with `ui` true the built-in UI_LENS comes first, and D-18: with `smell` true the built-in SMELL_LENS follows it; with `adversarial` true the built-in ADVERSARIAL_LENS follows those, before the team lenses. A file of
- * `lenses` named `ui`, `smell` or `adversarial` (a lint error) is never run, so no repository text replaces or weakens a built-in checklist.
+ * GitHub #523 (item 3): the built-in `slice-integration` lens, the checklist of `templates/lens-slice-integration.md` (core data, never a scaffolded repository file). It runs in round 1 of slice 2 or later of a sliced lane M, L
+ * or P ticket claimed at or after SLICE_CHECKS_FROM (the host decides that through claimPinBefore; this file holds no pin) when that slice changed a file an earlier slice delivered, and its findings block as any built-in finding does
+ * (`on_finding: block`). Read through the same parser as a team lens under the stem `lens-slice-integration`, because the name `slice-integration` is a built-in one that `parseLens` refuses for a file; the lens is then named
+ * `slice-integration`. No `paths`, and no problem: it is shipped text.
  */
-export function lensesFor(lenses: LensFile[], at: { lane: string | undefined; changed: string[]; others: OtherChange[]; ui?: boolean; smell?: boolean; adversarial?: boolean }): LensFile[] {
+export const SLICE_INTEGRATION_LENS: LensFile = { ...parseLens(`${LENS_DIR}lens-slice-integration.md`, templates['lens-slice-integration.md']), name: 'slice-integration' };
+
+/**
+ * D-04, Ruling R5: the lenses a package of a ticket in `lane` names: those of `lenses` that match, in name order; none for lane S (it has no dispatched reviewer), lane R or a ticket with no lane. D-08, Ruling R18:
+ * with `ui` true the built-in UI_LENS comes first, and D-18: with `smell` true the built-in SMELL_LENS follows it; with `adversarial` true the built-in ADVERSARIAL_LENS follows those, and with `sliceIntegration` true the built-in SLICE_INTEGRATION_LENS follows it, before the team lenses. A file of
+ * `lenses` named `ui`, `smell`, `adversarial` or `slice-integration` (a lint error) is never run, so no repository text replaces or weakens a built-in checklist.
+ */
+export function lensesFor(lenses: LensFile[], at: { lane: string | undefined; changed: string[]; others: OtherChange[]; ui?: boolean; smell?: boolean; adversarial?: boolean; sliceIntegration?: boolean }): LensFile[] {
   if (at.lane !== 'M' && at.lane !== 'L' && at.lane !== 'P') return [];
-  const builtIn = [UI_LENS.name, SMELL_LENS.name, ADVERSARIAL_LENS.name];
+  const builtIn = [UI_LENS.name, SMELL_LENS.name, ADVERSARIAL_LENS.name, SLICE_INTEGRATION_LENS.name];
   const team = lenses.filter((l) => !builtIn.includes(l.name) && isRunnableLens(l) && lensMatches(l, at.changed, at.others)).sort(byName);
-  return [...(at.ui === true ? [UI_LENS] : []), ...(at.smell === true ? [SMELL_LENS] : []), ...(at.adversarial === true ? [ADVERSARIAL_LENS] : []), ...team];
+  return [...(at.ui === true ? [UI_LENS] : []), ...(at.smell === true ? [SMELL_LENS] : []), ...(at.adversarial === true ? [ADVERSARIAL_LENS] : []), ...(at.sliceIntegration === true ? [SLICE_INTEGRATION_LENS] : []), ...team];
 }

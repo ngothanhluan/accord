@@ -5,11 +5,11 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
-import { ADVERSARIAL_LENS, ADVERSARIAL_LENS_FROM, approachRisksListed, BUSINESS_RULES_FILE, CHANGED_HEADING, changedTestLine, claimPinBefore, CONVENTIONS_FILE, deliveredLines, deliveredRules, epicBlock, GLOSSARY_FILE, interfaceSigns, isSha, lensesFor, MAP_LAYOUTS, mapLayoutOf, mapPathOf, matchedHunks, outsideScope, packageTriggers, parseLens, PACKAGE_RECORDS_FROM, PRODUCT_RULES_FROM, productBlocks, redFirstTasks, reviewerDispatchLine, REVIEWER_ROUTE_FROM, reviewerRoute, safeAloneAsked, securityExemptRounds, securitySpec, securityTriggers, slopLine, SMELL_LENS, SMELL_LENS_FROM, stageOff, TESTS_BASELINE, triggerKeys, triggerText, UI_LENS, undeclaredFiles, workOf } from '@accord-dev/accord-core';
+import { ADVERSARIAL_LENS, ADVERSARIAL_LENS_FROM, approachRisksListed, BUSINESS_RULES_FILE, CHANGED_HEADING, changedTestLine, claimPinBefore, CONVENTIONS_FILE, deliveredLines, deliveredRules, epicBlock, GLOSSARY_FILE, interfaceSigns, isSha, lensesFor, MAP_LAYOUTS, mapLayoutOf, mapPathOf, matchedHunks, outsideScope, packageTriggers, parseLens, PACKAGE_RECORDS_FROM, PRODUCT_RULES_FROM, productBlocks, redFirstTasks, reviewerDispatchLine, REVIEWER_ROUTE_FROM, reviewerRoute, safeAloneAsked, securityExemptRounds, securitySpec, securityTriggers, SLICE_CHECKS_FROM, SLICE_INTEGRATION_LENS, slopLine, SMELL_LENS, SMELL_LENS_FROM, stageOff, TESTS_BASELINE, triggerKeys, triggerText, UI_LENS, undeclaredFiles, workOf } from '@accord-dev/accord-core';
 import type { LensFile, RepoSnapshot } from '@accord-dev/accord-core';
 import { withClaimPins } from '../load/claim-facts.js';
 import { currentBranch, defaultRefOf, gitTracked, UsageError } from '../load/fs.js';
-import { lensRoundPackages } from '../load/lens-facts.js';
+import { lensRoundPackages, lensRoundRanges } from '../load/lens-facts.js';
 import { readLensFiles } from '../load/lens-files.js';
 import { baselineAppended, isRecordPath, mapFilesLine, packageDiff, REF, roundOneBase, why } from '../load/package-diff.js';
 import type { PackageDiffResult } from '../load/package-diff.js';
@@ -412,6 +412,13 @@ ${adversarial}
 
 ${l.body.trim()}`;
   }
+  if (l === SLICE_INTEGRATION_LENS) {
+    // GitHub #523 (item 3): round 1 of a slice that changed a file an earlier slice delivered; it goes to the plain reviewer, which checks the criteria `## Earlier slices touched` names
+    return `### Lens slice-integration (built in)
+on_finding: ${l.mode}; in round 1 of every slice that changes a file an earlier slice delivered; ${dispatch('accord-reviewer', 'slice-integration')} with lens slice-integration on this package, against the criteria of ## Earlier slices touched
+
+${l.body.trim()}`;
+  }
   if (l === SMELL_LENS) {
     // D-18: the smell lens is a built-in lens of every lane M, L or P ticket claimed at or after the smell cut-off; it always goes to the plain reviewer
     return `### Lens smell (built in)
@@ -435,7 +442,7 @@ ${l.body.trim()}`;
  * repository's), by git, files and config alone. `later` is a package after a recorded round: it names none. Undefined when the repository holds no lens file at all (the package is then byte for byte
  * what it was before lenses existed, unless the ticket is `ui: true` or holds the built-in smell lens: `smell`, true for a ticket claimed at or after the smell cut-off) and for lane S, which has no dispatched reviewer.
  */
-function lensSection(ctx: CommandContext, lane: string | undefined, def: string | undefined, changed: string[], others: OtherDiff[], later: boolean, ui: boolean, smell: boolean, adversarial?: { id: string; base: string }, routed: Routed = UNROUTED): string | undefined {
+function lensSection(ctx: CommandContext, lane: string | undefined, def: string | undefined, changed: string[], others: OtherDiff[], later: boolean, ui: boolean, smell: boolean, adversarial?: { id: string; base: string }, routed: Routed = UNROUTED, integration = false): string | undefined {
   if (lane !== 'M' && lane !== 'L' && lane !== 'P') return undefined;
   const read = readLensFiles(ctx.root, def);
   // WR-01: a package that prints fewer lenses than the default branch holds would be the silent loss the rule exists to stop
@@ -443,11 +450,15 @@ function lensSection(ctx: CommandContext, lane: string | undefined, def: string 
   // D-08: a ui: true ticket always has the built-in ui lens, so its package has the section with no lens file at all
   // D-18: a ticket claimed at or after the smell cut-off always has the built-in smell lens as well
   // the built-in adversarial lens is printed in the final review of a ticket claimed at or after its cut-off, so that package has the section as well
-  if (read.lenses.length === 0 && read.branchOnly.length === 0 && !ui && !smell && adversarial === undefined) return undefined;
+  // the built-in slice-integration lens is printed in round 1 of a slice that changed a file an earlier slice delivered, so that package has the section as well
+  if (read.lenses.length === 0 && read.branchOnly.length === 0 && !ui && !smell && adversarial === undefined && !integration) return undefined;
   const mapped = uiReviewMapped(ctx);
-  const picked = later ? [] : lensesFor(read.lenses.map((l) => parseLens(l.path, l.text)), { lane, changed, others: others.map((o) => ({ name: o.name, changed: o.changed })), ui, smell, adversarial: adversarial !== undefined });
+  // a package after a recorded round re-checks fixes and names no lens, except round 1 of a later slice, which names only the slice-integration lens: the lenses of round 1 of slice 1 are not run again on a later slice
+  const picked = later
+    ? integration ? [SLICE_INTEGRATION_LENS] : []
+    : lensesFor(read.lenses.map((l) => parseLens(l.path, l.text)), { lane, changed, others: others.map((o) => ({ name: o.name, changed: o.changed })), ui, smell, adversarial: adversarial !== undefined, sliceIntegration: integration });
   const lines: string[] = [];
-  if (later) lines.push(LATER_ROUNDS);
+  if (later && !integration) lines.push(LATER_ROUNDS);
   else if (picked.length === 0) lines.push('(none)');
   else {
     for (const l of picked) lines.push(lensBlock(l, mapped, adversarial === undefined ? undefined : adversarialLine(ctx, adversarial.id, lane, adversarial.base, routed.triggers), routed.dispatch));
@@ -510,20 +521,39 @@ function approachRisksSection(claimed: RepoSnapshot, id: string): string | undef
 
 const EARLIER_TOUCHED_HEADING = '## Earlier slices touched';
 
-/**
- * GitHub #523 (item 3): on `slice/<id>/<n>` (n of 2 or more) of a sliced lane M, L or P ticket claimed at or after SLICE_CHECKS_FROM, the earlier slices whose delivered files this slice's diff changes, one line each
- * (`slice <k> (not merged yet|merged): <files>`), then what the person does about it. Absent when this slice changes no file of an earlier slice, and for any other checkout or ticket; a range git cannot read is
- * `(cannot tell: <why>)`, never an empty section. Read only, and git alone: no `gh`.
- */
-function earlierSlicesSection(ctx: CommandContext, claimed: RepoSnapshot, id: string): string | undefined {
+const AC_TOKEN = /^@(ac-[1-9][0-9]*)$/;
+
+/** The criteria slice `k` covers, as ` — criteria: `@ac-<n>` <scenario name>; ...`, from the plan's `covers:` tokens and the ticket's scenarios; empty when the slice covers no criterion. Scenario names pass the filter every repository text of the package passes. */
+function criteriaOf(claimed: RepoSnapshot, id: string, k: number): string {
+  const slice = (workOf(claimed, id)?.plan?.slices ?? []).find((s) => s.n === k);
+  const tags = [...new Set((slice?.covers ?? []).flatMap((c) => AC_TOKEN.exec(c)?.[1] ?? []))];
+  if (tags.length === 0) return '';
+  const scenarios = claimed.tickets[id]?.scenarios ?? [];
+  return ' — criteria: ' + tags.map((tag) => '`@' + tag + '`' + printableName(scenarios.find((s) => s.acTag === tag)?.name)).join('; ');
+}
+
+/** A scenario name as ` <name>` through the package's filter, or nothing when there is none. */
+const printableName = (name: string | undefined): string => (name === undefined ? '' : ' ' + printable(name));
+
+/** The `sliceTouched` fact of the slice in work, read for a package: slice 2 or later of this repository; undefined on any other checkout or ticket and when the fact does not apply (withSliceTouched). */
+type TouchedFact = NonNullable<RepoSnapshot['sliceTouched']>[string];
+function touchedFactOf(ctx: CommandContext, claimed: RepoSnapshot, id: string): TouchedFact | undefined {
   const slice = currentSlice(ctx, id);
   if (slice === undefined || slice.repo !== undefined || slice.n < 2) return undefined;
-  const fact = withSliceTouched(ctx.root, claimed, id, slice.n).sliceTouched?.[id];
+  return withSliceTouched(ctx.root, claimed, id, slice.n).sliceTouched?.[id];
+}
+
+/**
+ * GitHub #523 (item 3): on `slice/<id>/<n>` (n of 2 or more) of a sliced lane M, L or P ticket claimed at or after SLICE_CHECKS_FROM, the earlier slices whose delivered files this slice's diff changes (`fact`, from
+ * touchedFactOf), one line each (`slice <k> (not merged yet|merged): <files> — criteria: `@ac-<n>` <scenario name>`), then what the person does about it. Absent when this slice changes no file of an earlier slice, and
+ * for any other checkout or ticket; a range git cannot read is `(cannot tell: <why>)`, never an empty section. Read only, and git alone: no `gh`.
+ */
+function earlierSlicesSection(claimed: RepoSnapshot, id: string, fact: TouchedFact | undefined): string | undefined {
   if (fact === undefined) return undefined;
   if ('error' in fact) return `(cannot tell: ${printable(fact.error)})`;
   if (fact.touched.length === 0) return undefined;
   return [
-    ...fact.touched.map((t) => `slice ${t.slice} (${t.merged ? 'merged' : 'not merged yet'}): ${t.files.map(printable).join(', ')}`),
+    ...fact.touched.map((t) => `slice ${t.slice} (${t.merged ? 'merged' : 'not merged yet'}): ${t.files.map(printable).join(', ')}${criteriaOf(claimed, id, t.slice)}`),
     '',
     "A change to a file an earlier slice delivered is a warning only. While that slice's pull request is open the change belongs on its branch, merged forward. Round 1 of this slice runs the slice-integration lens, and this slice's verify judges those slices' criteria again.",
   ].join('\n');
@@ -532,12 +562,11 @@ function earlierSlicesSection(ctx: CommandContext, claimed: RepoSnapshot, id: st
 const SAFE_ALONE_HEADING = '## Safe alone';
 
 /**
- * GitHub #523 (item 2): the package of round 1 of a slice asks each reviewer whether the slice is safe to merge and switch on alone, for a lane M, L or P ticket claimed at or after SLICE_CHECKS_FROM whose plan has two or more
- * slices. It is round 1 of the slice in work when the recorded rounds are exactly the ones lying before that slice's start (the `before` count `accord round` and `accord gate done` read, through the same `withSliceRounds`):
- * slice 1 on the claim branch before any round, slice n on its own branch once slice n-1's rounds are recorded. A slice that git cannot place is asked too (more asked, never fewer). Undefined for every other package, a slice of
- * another repository and a ticket that is not asked.
+ * Whether the package is round 1 of the slice in work, for a lane M, L or P ticket claimed at or after SLICE_CHECKS_FROM whose plan has two or more slices (the safe-alone rule's own test, safeAloneAsked): the recorded
+ * rounds are exactly the ones lying before that slice's start (the `before` count `accord round` and `accord gate done` read, through the same `withSliceRounds`): slice 1 on the claim branch before any round, slice n
+ * on its own branch once slice n-1's rounds are recorded. A slice that git cannot place counts (more asked, never fewer). Undefined for every other package, a slice of another repository and a ticket that is not asked.
  */
-function safeAloneSection(ctx: CommandContext, claimed: RepoSnapshot, id: string): string | undefined {
+function roundOneOfSlice(ctx: CommandContext, claimed: RepoSnapshot, id: string): { n: number; of: number } | undefined {
   if (!safeAloneAsked(claimed, id)) return undefined;
   const slice = currentSlice(ctx, id);
   if (slice === undefined || slice.repo !== undefined) return undefined;
@@ -545,12 +574,26 @@ function safeAloneSection(ctx: CommandContext, claimed: RepoSnapshot, id: string
   const fact = withSliceRounds(ctx.root, claimed, id, slice.n).sliceRounds?.[id];
   if (fact !== undefined && !('error' in fact) && fact.before !== recorded) return undefined;
   if (fact === undefined && recorded !== 0) return undefined;
+  return { n: slice.n, of: slice.of };
+}
+
+/** GitHub #523 (item 2): the package of round 1 of a slice asks each reviewer whether the slice is safe to merge and switch on alone; undefined for every other package (roundOneOfSlice). */
+function safeAloneSection(ctx: CommandContext, claimed: RepoSnapshot, id: string): string | undefined {
+  const slice = roundOneOfSlice(ctx, claimed, id);
+  if (slice === undefined) return undefined;
   return [
     `This is round 1 of slice ${slice.n} of ${slice.of}. End your reply with one line: Safe alone: yes — <reason> or Safe alone: no — <reason>.`,
     'The question: with this slice and the slices before it merged and no later slice, does the default branch keep working, and can this slice be switched on alone, with no feature flag? Judge it on the diff of this slice with the slices before it.',
     'A no is also a Must: report why the slice cannot ship alone as a finding of this round.',
   ].join('\n');
 }
+
+/**
+ * GitHub #523 (item 3): true when the package is round 1 of slice 2 or later and that slice changes a file an earlier slice delivered: it prints the built-in slice-integration lens. A touched fact that cannot be read prints
+ * `(cannot tell: ...)` in its section and no lens; `accord round` says what to fix.
+ */
+const sliceIntegrationRuns = (ctx: CommandContext, claimed: RepoSnapshot, id: string, fact: TouchedFact | undefined): boolean =>
+  fact !== undefined && !('error' in fact) && fact.touched.length > 0 && roundOneOfSlice(ctx, claimed, id) !== undefined;
 
 /**
  * Phase 11 D-05, Ruling R9: `--lens <name> --round <k>`: the package of the k-th `## Round` section of review.md over the range the lens record rule reads (lensRoundRanges, through lensRoundPackages: the one
@@ -903,7 +946,10 @@ export function reviewPackage(ctx: CommandContext, id: string, options: { base?:
     v2 && options.base !== undefined && rec!.cycles.some((c) => c.rounds.length > 0) && !finalRecorded && (laneOf === 'M' || laneOf === 'L' || laneOf === 'P') && !claimPinBefore(claimed, id, ADVERSARIAL_LENS_FROM)
       ? { id, base: options.base }
       : undefined;
-  const lenses = lensSection(ctx, laneOf, def, changedFiles, others.repos, later, ticket.frontmatter?.ui === true, smell, adversarial, routing?.routed);
+  // GitHub #523 (item 3): the earlier slices this slice's diff changes the files of, read once for the lens and for the section below
+  const touchedFact = touchedFactOf(ctx, claimed, id);
+  const integration = options.base === undefined && sliceIntegrationRuns(ctx, claimed, id, touchedFact);
+  const lenses = lensSection(ctx, laneOf, def, changedFiles, others.repos, later, ticket.frontmatter?.ui === true, smell, adversarial, routing?.routed, integration);
   if (lenses !== undefined) shown.push('## Team lenses', lenses);
   shown.push('## Slop', slopSection(ctx, s, id, def));
   // Phase 10 D-13, D-14: the tests a later commit changed after the red-first task wrote them, and the Rulings that name a file, read from git and the ledger alone
@@ -911,7 +957,7 @@ export function reviewPackage(ctx: CommandContext, id: string, options: { base?:
   if (changedTests !== undefined) shown.push('## Tests changed since the red-first task', changedTests);
   shown.push('## Rulings that name a file', rulingsSection(ctx, id));
   // GitHub #523 (item 3): a later slice that changes what an earlier slice delivered is named, on every package of the slice
-  const touchedEarlier = earlierSlicesSection(ctx, claimed, id);
+  const touchedEarlier = earlierSlicesSection(claimed, id, touchedFact);
   if (touchedEarlier !== undefined) shown.push(EARLIER_TOUCHED_HEADING, touchedEarlier);
   // GitHub #521: round 1 alone (no recorded round, no --base) answers each approach risk the owner accepted against the built code
   if (options.base === undefined && roundless) {

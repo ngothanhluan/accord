@@ -18,10 +18,11 @@ afterEach(() => {
 
 const HEADING = '## Earlier slices touched';
 
-/** The text of the section up to the next `## ` heading; undefined when the package has none. */
+/** The text of the section up to the next `## ` heading; undefined when the package has none. The heading is a line of its own: the slice-integration lens's text names it in a sentence. */
 const section = (out: string): string | undefined => {
-  const at = out.indexOf(HEADING);
-  if (at < 0) return undefined;
+  const found = out.indexOf('\n' + HEADING + '\n');
+  if (found < 0) return undefined;
+  const at = found + 1;
   const next = out.indexOf('\n## ', at + 1);
   return out.slice(at, next < 0 ? undefined : next).trimEnd();
 };
@@ -55,7 +56,7 @@ it("risk:regression a slice that changes a file slice 1 delivered prints `## Ear
   expect(text).toContain('belongs on its branch, merged forward');
   expect(text).toContain("this slice's verify judges those slices' criteria again");
   // the section follows the Rulings section
-  expect(r.out.indexOf(HEADING)).toBeGreaterThan(r.out.indexOf('## Rulings that name a file'));
+  expect(r.out.indexOf('\n' + HEADING + '\n')).toBeGreaterThan(r.out.indexOf('## Rulings that name a file'));
 }, 300_000);
 
 it('risk:regression a slice that changes no file of slice 1 has no `## Earlier slices touched` section, and neither has slice 1 itself (#523 item 3)', async () => {

@@ -18,7 +18,7 @@ import { audit } from './commands/audit.js';
 import { commitCheck, commitMessage } from './commands/commit.js';
 import { conventionsWrite } from './commands/conventions.js';
 import { candidatesWrite, glossaryWrite, rulesWrite } from './commands/product-write.js';
-import { pr, prReady } from './commands/pr.js';
+import { pr, prReady, prUpdate } from './commands/pr.js';
 import { prThreadFix } from './commands/pr-thread.js';
 import { prWait } from './commands/pr-wait.js';
 import { sliceOpen } from './commands/slice-tree.js';
@@ -488,7 +488,13 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     .option('--slice <n>', "the pull request of slice <n> of the plan's slices: the title ends (slice <n> of <m>) and the body opens with Slice <n> of <m>, the criteria that slice delivers and its measured size")
     .option('--check', "read the body file as you edited it and write the claims file: the sentences you wrote under the remaining headings, numbered, for one fresh accord-judge to check against the code; prints claims: <path> and hash: <hash>; never rewrites the body file")
     .option('--checked <reply>', "the judge's reply file: when the body's claims are the ones --check wrote and every claim holds with a path:line, record the check and print title: and body-file:; otherwise print one refused: line per claim to fix or remove, exit 1")
-    .action((id: string, o: { slice?: string; check?: boolean; checked?: string }) => {
+    .option('--update', "instead of building a body: read the open pull request of the ticket's branch (the slice's with --slice) with gh, make accord's marked block current and send only that span back with gh pr edit; needs this checkout at the pull request's head (else refused: ... push first, exit 1); the sentences you wrote in the body need a recorded check at this head (else claims: and check: are printed and nothing is sent, then --update --checked <reply> sends); prints updated: #<n> block at <sha>")
+    .action((id: string, o: { slice?: string; check?: boolean; checked?: string; update?: boolean }) => {
+      if (o.update === true) {
+        if (o.check === true) throw new UsageError('--update does not take --check: it writes the claims file itself when the sentences on the pull request need a check; then run it again with --checked <reply>');
+        setCode(prUpdate(preflight(opts), id, { ...(o.slice === undefined ? {} : { slice: o.slice }), ...(o.checked === undefined ? {} : { checked: o.checked }) }, opts.cwd));
+        return;
+      }
       setCode(pr(preflight(opts), id, o, opts.cwd));
     });
   prGroup

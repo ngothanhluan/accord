@@ -1,4 +1,4 @@
-// GitHub #523 (item 3): the sentences of a pull request body that a session wrote in prose (the template sections accord could not fill) are claims about the code, and a fresh judge checks each one before the title and
+// GitHub #523 (item 3): the sentences of a pull request body that a session wrote in prose (every line that accord did not generate) are claims about the code, and a fresh judge checks each one before the title and
 // body-file lines are printed. Everything else in the body is a verified fact: accord's marked block, the template's own text, the slots accord filled, a `pr.command` script's body and today's commit list. Pure: no file, no git.
 import { fnv1a64 } from '../gate/hash.js';
 import { replaceBlock } from './block.js';
@@ -15,31 +15,33 @@ const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 /** A line on one line: control characters and runs of white space become one space, the ends are trimmed. */
 const flat = (line: string): string => line.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, ' ').replace(/\s+/g, ' ').trim();
 
+/** The lines of `text` a reader sees outside accord's marked block (an HTML comment removed), one per line. A body whose markers are malformed is read whole: its marker lines are comments and drop out like any comment. */
+function proseOf(text: string): string[] {
+  const plain = (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text).replace(/\r\n/g, '\n');
+  const stripped = replaceBlock(plain, '');
+  return readBody('refused' in stripped ? plain : stripped.body).visible;
+}
+
 /**
- * The claims of `body`: the non-blank lines under each heading named in `remaining` (the sections accord left to the session), up to the next heading of the same or a higher level, outside accord's marked block. A heading line, an
- * HTML comment and a fence line are no claim, and neither is a line of `facts` (a verified line that falls under the last section, such as the closing tracker line). A body whose markers are malformed is read whole: its
- * comment lines drop out like any comment. CRLF and LF bodies give the same claims.
+ * The claims of `body`: every sentence a session wrote, that is every non-blank line outside accord's marked block that `generated` (the body accord wrote: its template text, the slots it filled, today's commit list) does
+ * not hold. The comparison is by line, with each line of `generated` standing for one line of `body` (a sentence added under a heading accord filled, before the first heading or under a new heading is a claim; so is an
+ * edited line of what accord filled). A fence line and an HTML comment are no claim, and neither is a line of `facts` (a verified line that falls under the last section, such as the closing tracker line). CRLF and LF bodies
+ * give the same claims. A body whose markers moved is not read here: `blockChange` says so first.
  */
-export function claimsOf(body: string, remaining: readonly string[], facts: readonly string[] = []): Claim[] {
-  const text = (body.charCodeAt(0) === 0xfeff ? body.slice(1) : body).replace(/\r\n/g, '\n');
-  const stripped = replaceBlock(text, '');
-  const { visible, sections } = readBody('refused' in stripped ? text : stripped.body);
-  const open = new Map<string, number>();
-  for (const heading of remaining) open.set(heading, (open.get(heading) ?? 0) + 1);
+export function claimsOf(body: string, generated: string, facts: readonly string[] = []): Claim[] {
   const known = new Set(facts.map(flat));
-  const headingLines = new Set(sections.map((s) => s.line));
+  const written = new Map<string, number>();
+  for (const line of proseOf(generated)) {
+    const text = flat(line);
+    if (text !== '') written.set(text, (written.get(text) ?? 0) + 1);
+  }
   const claims: Claim[] = [];
-  for (const section of sections) {
-    const left = open.get(section.heading) ?? 0;
-    if (left === 0) continue;
-    open.set(section.heading, left - 1);
-    const next = sections.find((s) => s.line > section.line && s.level <= section.level);
-    const end = next === undefined ? visible.length : next.line;
-    for (let i = section.bodyStart; i < end; i += 1) {
-      const line = flat(visible[i]);
-      if (line === '' || headingLines.has(i) || FENCE.test(visible[i]) || known.has(line)) continue;
-      claims.push({ n: claims.length + 1, text: line });
-    }
+  for (const line of proseOf(body)) {
+    const text = flat(line);
+    if (text === '' || FENCE.test(line) || known.has(text)) continue;
+    const left = written.get(text) ?? 0;
+    if (left > 0) written.set(text, left - 1);
+    else claims.push({ n: claims.length + 1, text });
   }
   return claims;
 }

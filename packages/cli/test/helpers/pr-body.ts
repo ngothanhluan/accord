@@ -36,7 +36,7 @@ export async function liveBody(repo: string): Promise<string> {
 
 /** The check record of the prose of `body` at `head`, as `accord pr --checked` leaves it. */
 export function recordCheck(repo: string, body: string, head: string): void {
-  writeFileSync(checkFile(repo), JSON.stringify({ hash: claimsHash(claimsOf(body, ['Rollout notes'], [])), head }) + '\n');
+  writeFileSync(checkFile(repo), JSON.stringify({ hash: claimsHash(claimsOf(body, readFileSync(join(repo, '.git', 'accord-pr-T-1.generated.md'), 'utf8'), [])), head }) + '\n');
 }
 
 export interface Pull {

@@ -1,9 +1,10 @@
-// GitHub #523 (item 3): the claims of a pull request body are the sentences a session wrote under the headings accord left to it; a judge's reply decides each one. Pure: no file, no git.
+// GitHub #523 (item 3): the claims of a pull request body are the sentences a session wrote, that is every line the body holds that the body accord wrote did not; a judge's reply decides each one. Pure: no file, no git.
 import { describe, expect, it } from 'vitest';
-import { claimsFileHash, claimsHash, claimsOf, claimsText, readClaimsReply, renderBlock } from '../src/index.js';
+import { blockChange, claimsFileHash, claimsHash, claimsOf, claimsText, readClaimsReply, renderBlock } from '../src/index.js';
 
 const HEAD = 'a'.repeat(40);
-const BODY = [
+// the body accord wrote: the template with its slots filled, and the sections left to the session empty
+const GENERATED = [
   '**T-1: Export**',
   '',
   'Intent:',
@@ -15,63 +16,91 @@ const BODY = [
   '## Rollout notes',
   '<!-- say how this ships -->',
   '',
-  'The writer quotes commas.',
-  '',
   '### Detail',
-  'Quoting follows RFC 4180.',
   '',
   '## Testing',
   'Run the suite.',
   '',
 ].join('\n');
+// the same body once the session has written under its two headings
+const BODY = GENERATED.replace('<!-- say how this ships -->\n', '<!-- say how this ships -->\n\nThe writer quotes commas.\n').replace('### Detail\n', '### Detail\nQuoting follows RFC 4180.\n');
 
 describe('claimsOf', () => {
-  it('risk:parsing only the lines under a remaining heading, down to a heading of the same level, are claims; a sub-heading, a blank line and an HTML comment are not', () => {
-    const claims = claimsOf(BODY, ['Rollout notes']);
+  it('risk:parsing only the lines the body accord wrote does not hold are claims; a blank line and an HTML comment are not', () => {
+    const claims = claimsOf(BODY, GENERATED);
     expect(claims).toEqual([
       { n: 1, text: 'The writer quotes commas.' },
       { n: 2, text: 'Quoting follows RFC 4180.' },
     ]);
+    expect(claimsOf(GENERATED, GENERATED)).toEqual([]);
   });
 
-  it('risk:parsing a line inside the accord block and a template line outside every remaining heading are not claims', () => {
+  it('risk:parsing a line inside the accord block is not a claim, whatever the block says', () => {
     const block = renderBlock(HEAD, ['Slice 1 of 2\n\nDelivers:\n- `@ac-1` writes a header']);
-    const claims = claimsOf(`${block}\n\n${BODY}`, ['Rollout notes']);
+    const claims = claimsOf(`${block}\n\n${BODY}`, `${block}\n\n${GENERATED}`);
     expect(claims.map((c) => c.text)).toEqual(['The writer quotes commas.', 'Quoting follows RFC 4180.']);
-    expect(claimsOf(`${block}\n\n${BODY}`, [])).toEqual([]);
+    expect(claimsOf(`${block}\n\n${GENERATED}`, `${block}\n\n${GENERATED}`)).toEqual([]);
   });
 
-  it('risk:parsing a verified line that falls under the last remaining section, such as the closing tracker line, is no claim', () => {
+  it('risk:parsing a verified line that falls under the last section, such as the closing tracker line, is no claim', () => {
     const body = ['## Rollout notes', 'It ships behind no flag.', '', 'Fixes o/r#7', ''].join('\n');
-    expect(claimsOf(body, ['Rollout notes'], ['Fixes o/r#7']).map((c) => c.text)).toEqual(['It ships behind no flag.']);
+    expect(claimsOf(body, '## Rollout notes\n\n', ['Fixes o/r#7']).map((c) => c.text)).toEqual(['It ships behind no flag.']);
   });
 
   it('risk:parsing a fence line is no claim but the text inside the fence is, and a CRLF body gives the same claims and hash as its LF form', () => {
     const lf = ['## Rollout notes', '```', 'run it twice', '```', ''].join('\n');
-    expect(claimsOf(lf, ['Rollout notes']).map((c) => c.text)).toEqual(['run it twice']);
-    const a = claimsOf(BODY, ['Rollout notes']);
-    const b = claimsOf(BODY.replaceAll('\n', '\r\n'), ['Rollout notes']);
+    expect(claimsOf(lf, '## Rollout notes\n').map((c) => c.text)).toEqual(['run it twice']);
+    const a = claimsOf(BODY, GENERATED);
+    const b = claimsOf(BODY.replaceAll('\n', '\r\n'), GENERATED.replaceAll('\n', '\r\n'));
     expect(b).toEqual(a);
     expect(claimsHash(b)).toBe(claimsHash(a));
   });
 
   it('risk:parsing control characters and runs of white space are flattened into one line, so a claim cannot span lines in the claims file', () => {
     const body = ['## Rollout notes', 'one\u001b[2K  two\tthree', ''].join('\n');
-    expect(claimsOf(body, ['Rollout notes'])[0].text).toBe('one [2K two three');
+    expect(claimsOf(body, '## Rollout notes\n')[0].text).toBe('one [2K two three');
+  });
+});
+
+describe('claimsOf covers everything accord did not write', () => {
+  const block = renderBlock(HEAD, ['Slice 1 of 2']);
+  const prose = ['**T-1: Export**', '', '## Summary', 'Teams export their tickets as CSV.', '', '## Notes', ''].join('\n');
+  const generated = `${block}\n\n${prose}`;
+
+  it('risk:fail-open a sentence added under a heading accord filled, before the first heading or under a new heading is a claim', () => {
+    const under = generated.replace('as CSV.\n', 'as CSV.\nThe cache is invalidated on every write.\n');
+    expect(claimsOf(under, generated).map((c) => c.text)).toEqual(['The cache is invalidated on every write.']);
+    expect(claimsOf(`Nothing else changes.\n${generated}`, generated).map((c) => c.text)).toEqual(['Nothing else changes.']);
+    const heading = `${generated}\n## Impact\nOne query less per request.\n`;
+    expect(claimsOf(heading, generated).map((c) => c.text)).toEqual(['## Impact', 'One query less per request.']);
+  });
+
+  it('risk:fail-open an edited line of what accord filled is a claim, and so is a second copy of a line accord wrote once', () => {
+    expect(claimsOf(generated.replace('as CSV.', 'as CSV and JSON.'), generated).map((c) => c.text)).toEqual(['Teams export their tickets as CSV and JSON.']);
+    expect(claimsOf(generated.replace('as CSV.\n', 'as CSV.\nTeams export their tickets as CSV.\n'), generated).map((c) => c.text)).toEqual(['Teams export their tickets as CSV.']);
+  });
+
+  it('risk:fail-open prose inside the marker span (the end marker moved to the bottom) is refused by blockChange, never read as accord text', () => {
+    const moved = `${block.replace('\n<!-- accord:end -->', '')}\n\n${prose}The cache is invalidated on every write.\n<!-- accord:end -->\n`;
+    expect(blockChange(moved, generated)).toContain('not the one accord wrote');
+    expect(blockChange(generated, generated)).toBeUndefined();
+    expect(blockChange(generated.replace('Slice 1 of 2', 'Slice 1 of 9'), generated)).toContain('not the one accord wrote');
+    expect(blockChange(generated.replace('<!-- accord:end -->', ''), generated)).toContain('begin line and no end line');
+    expect(blockChange(generated.replaceAll('\n', '\r\n'), generated)).toBeUndefined();
   });
 });
 
 describe('claimsHash', () => {
   it('risk:parsing is 16 hex characters, equal for equal sentences and different once a sentence changes or is added', () => {
-    const one = claimsOf(BODY, ['Rollout notes']);
+    const one = claimsOf(BODY, GENERATED);
     expect(claimsHash(one)).toMatch(/^[0-9a-f]{16}$/);
-    expect(claimsHash(claimsOf(BODY.replace('commas', 'commas and quotes'), ['Rollout notes']))).not.toBe(claimsHash(one));
-    expect(claimsHash(claimsOf(BODY + '\n', ['Rollout notes']))).toBe(claimsHash(one));
+    expect(claimsHash(claimsOf(BODY.replace('commas', 'commas and quotes'), GENERATED))).not.toBe(claimsHash(one));
+    expect(claimsHash(claimsOf(BODY + '\n', GENERATED))).toBe(claimsHash(one));
     expect(claimsHash(one.slice(0, 1))).not.toBe(claimsHash(one));
   });
 
   it('risk:parsing the claims file states the hash, numbers the claims and lists the changed files, and the hash is read back from it', () => {
-    const claims = claimsOf(BODY, ['Rollout notes']);
+    const claims = claimsOf(BODY, GENERATED);
     const hash = claimsHash(claims);
     const text = claimsText(claims, hash, ['src/a.ts']);
     expect(text).toContain('1. The writer quotes commas.\n2. Quoting follows RFC 4180.\n');

@@ -71,6 +71,23 @@ export function replaceBlock(body: string, block: string): { body: string } | { 
   return { body: [...lines.slice(0, pair.begin), ...text, ...lines.slice(pair.end + 1)].join('\n') };
 }
 
+/**
+ * Why the accord block of `body` is not the block of `generated` (the body accord wrote earlier), or undefined when the two spans, begin line to end line, are the same text. A body whose markers are missing, doubled or
+ * reversed, a marker moved so that text a person wrote sits inside the span, and an edited line of the block all give a reason: none of that text was written by accord, and the span is read as accord's own.
+ */
+export function blockChange(body: string, generated: string): string | undefined {
+  const spanOf = (text: string): { span: string } | { refused: string } => {
+    const lines = text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').split('\n');
+    const pair = pairOf(lines);
+    return 'refused' in pair ? pair : { span: lines.slice(pair.begin, pair.end + 1).join('\n') };
+  };
+  const now = spanOf(body);
+  if ('refused' in now) return now.refused;
+  const was = spanOf(generated);
+  if ('refused' in was) return 'the body accord wrote holds no accord block';
+  return now.span === was.span ? undefined : 'the accord block of the body is not the one accord wrote (a marker moved, or a line of the block was edited)';
+}
+
 /** The head the block was made from, read only from a well-formed pair; undefined for a body with none (a forged `head=` in prose is no marker line). */
 export function blockHead(body: string): string | undefined {
   const pair = pairOf(body.split('\n'));

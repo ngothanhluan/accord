@@ -4,7 +4,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { bodyFile, branch as branchOf, checkFile, claimsFile, fakePull, headOf, liveBody, OLD, recordCheck } from './helpers/pr-body.js';
+import { bodyFile, branch as branchOf, checkFile, claimsFile, fakePull, headOf, liveBody, OLD, PROSE, recordCheck } from './helpers/pr-body.js';
 import type { Pull } from './helpers/pr-body.js';
 import { cleanup, commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
 
@@ -186,4 +186,17 @@ it('risk:fail-open accord pr --update does not replace a block that has an Outsi
   expect(r.code, r.out + r.err).toBe(1);
   expect(r.out).toMatch(/^refused: the body block was not regenerated: the files this pull request changes could not be read/m);
   expect(fake.edits()).toHaveLength(0);
+}, 240_000);
+
+it('risk:fail-open a sentence a person added under a heading accord filled is judged by --update: the claims file lists it and nothing is sent', async () => {
+  const repo = branch();
+  const live = (await liveBody(repo)).replace(PROSE, '').replace('## Description\n', '## Description\nThe cache is invalidated on every write.\n');
+  const head = headOf(repo);
+  const fake = pull({ head, bodies: [live] });
+  const r = await run(['pr', '--update', 'T-1'], repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out).toMatch(/^claims: /m);
+  expect(r.out).not.toContain('updated:');
+  expect(fake.edits()).toHaveLength(0);
+  expect(readFileSync(claimsFile(repo), 'utf8')).toContain('1. The cache is invalidated on every write.');
 }, 240_000);

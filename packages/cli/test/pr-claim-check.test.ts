@@ -211,3 +211,37 @@ it('risk:regression lane S gets the check line for a template section, while lan
   expect(o.out).toContain('remaining: Rollout notes\n');
   expect(o.out).not.toContain('check:');
 }, 300_000);
+
+it('risk:fail-open a sentence the session adds under a heading accord filled is a claim: --check lists it and does not record the check', async () => {
+  const repo = branch(['## Summary', '', '## Rollout notes', ''].join('\n'));
+  expect((await run(['pr', 'T-1'], repo)).code).toBe(0);
+  // the session leaves Rollout notes empty and writes under the Summary accord filled
+  writeFileSync(bodyFile(repo), body(repo).replace('## Summary\n', '## Summary\nThe cache is invalidated on every write.\n'));
+  const r = await run(['pr', 'T-1', '--check'], repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(readFileSync(claimsFile(repo), 'utf8')).toContain('1. The cache is invalidated on every write.');
+  expect(r.out).not.toContain('check: recorded');
+  expect(r.out).not.toContain('title:');
+  expect(r.out).not.toContain('body-file:');
+}, 180_000);
+
+it('risk:fail-open prose before the first heading, under a new heading or inside a moved marker span is refused or judged, never recorded as checked with no claim', async () => {
+  const before = branch();
+  expect((await run(['pr', 'T-1'], before)).code).toBe(0);
+  writeFileSync(bodyFile(before), 'Nothing else changes.\n' + body(before));
+  expect(readFileSync(bodyFile(before), 'utf8')).toContain('Nothing else changes.');
+  const a = await run(['pr', 'T-1', '--check'], before);
+  expect(a.out).not.toContain('title:');
+  expect(readFileSync(claimsFile(before), 'utf8')).toContain('Nothing else changes.');
+
+  const moved = branch();
+  expect((await run(['pr', 'T-1'], moved)).code).toBe(0);
+  const text = body(moved);
+  const end = '<!-- accord:end -->\n';
+  writeFileSync(bodyFile(moved), text.replace(end, '') + 'The cache is invalidated on every write.\n' + end);
+  const b = await run(['pr', 'T-1', '--check'], moved);
+  expect(b.code, b.out + b.err).toBe(1);
+  expect(b.out).toContain('refused: ');
+  expect(b.out).not.toContain('check: recorded');
+  expect(b.out).not.toContain('title:');
+}, 240_000);

@@ -4,8 +4,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { APPROACH_ACCEPT_FROM } from '@accord-dev/accord-core';
-import { cleanup, commitAll, commitMsg, makeLaneRepo, run, writeFiles } from './helpers/repo.js';
-import { claimedRepo, codeCommit, finalReviewRepo } from './helpers/review-budget.js';
+import { cleanup, commitAll, commitMsg, gitRun, makeLaneRepo, run, writeFiles } from './helpers/repo.js';
+import { REVIEW, claimedRepo, codeCommit, finalReviewRepo, reviewText } from './helpers/review-budget.js';
 import { CONFIG } from '../../../test/helpers/lane.js';
 
 vi.mock('../package.json', async (orig) => {
@@ -222,4 +222,27 @@ it('risk:regression the round-1 package of the same sandbox, before any round, l
   const repo = builtWithAccept('0.34.0');
   expect(await packageOf(repo)).toContain(RISKS);
   expect(await packageOf(repo, '--base', baselineOf(repo))).not.toContain(RISKS);
+}, 300_000);
+
+// GitHub #521 (last item, part 2): `accord round` refuses the next round while round 1 of the review record holds no answer for an approach risk its package listed.
+/** Writes and commits round 1 of the sandbox's review.md: its head is the repository's HEAD, its lines are `lines`, and it records the security and smell lines a round of a 0.34.0 claim needs. */
+function recordRound1(repo: string, ...lines: string[]): void {
+  const head = gitRun(repo, 'rev-parse', 'HEAD').trim();
+  writeFiles(repo, { [REVIEW]: reviewText([{ head, lines }], '', true) });
+  commitMsg(repo, 'T-1 round 1');
+}
+
+it('risk:regression accord round refuses round 1 recorded with no answer for the listed approach risk, names it and the two answer forms, and goes on once it is answered (#521)', async () => {
+  const repo = builtWithAccept('0.34.0');
+  recordRound1(repo, 'No findings');
+  const refused = await run(['round', 'T-1'], repo);
+  expect(refused.out).toContain('refused:');
+  expect(refused.out).toContain('round 1 of cycle 1: its package listed approach risk 1.2, and no reviewer answered it');
+  expect(refused.out).toContain('Approach risk 1.2: holds — <path>:<line>');
+  expect(refused.out).toContain('Approach risk 1.2: does not hold — <path>:<line>');
+
+  recordRound1(repo, 'No findings', 'Approach risk 1.2: does not hold — src/a.ts:1');
+  const after = await run(['round', 'T-1'], repo);
+  expect(after.out).not.toContain('approach risk');
+  expect(after.out).not.toContain('Approach risk');
 }, 300_000);

@@ -10,6 +10,7 @@ import { fixScopeProblems } from './fixscope.js';
 import { groundsDeferred, groundsOn, groundsProblems } from './grounds.js';
 import { judgeBlocking, judgeDropped, judgeProblems, judgeWaitingReason } from './judge.js';
 import { kindProblems } from './kinds.js';
+import { approachRiskProblems } from './approach-risk.js';
 import { adversarialAsks, lensAsks, lensDeferred, lensMarkProblems, lensProblems, lensWarns } from './lens.js';
 import { ownerDecisionLine } from './owner.js';
 import { ACCEPTED_RISK_FROM, APPROACH_CAP_FROM, CRITIC_ONCE_FROM, PLAN_CAP_FROM, REVIEW_BUDGET_FROM, claimPinBefore, claimPinError, claimPinNote } from './pin.js';
@@ -672,6 +673,10 @@ function nextRoundOf(snapshot: RepoSnapshot, id: string, kind: RoundKind): Round
   // Phase 11 D-05: a round whose package printed a team lens needs `Lens: <name> ran` before the next round is asked for: the one rule (lensProblems) `accord gate done` reads from plan 11-07.
   const lenses = kind === 'review' ? lensProblems(snapshot, id) : [];
   if (lenses.length > 0) return refuse(...lenses.map(scopeReason));
+  // GitHub #521 (last item): a round 1 whose package listed an approach risk the owner accepted needs an answer for it, and a `holds` answer needs a finding that names it, before the next round is asked for: the one
+  // rule (approachRiskProblems) `accord gate done` reads.
+  const approachRisks = kind === 'review' ? approachRiskProblems(snapshot, id) : [];
+  if (approachRisks.length > 0) return refuse(...approachRisks.map(scopeReason));
   // Phase 10 D-11, 10-ac-15: a new Must or Should with no verdict, and a dropped finding whose place does not exist, are refused by name before the next round is asked for: the one rule (judgeProblems) `accord brief --fix` and `accord gate done` read.
   const judged = kind === 'review' ? judgeProblems(snapshot, id) : [];
   if (judged.length > 0) return refuse(...judged.map((p) => p.reason));

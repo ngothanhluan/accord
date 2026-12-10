@@ -45,6 +45,8 @@ Interface signs: each line under `## Interface signs` in the review package is a
 
 Approach risks: each line under `## Approach risks left open` in the review package is a risk the approach critic found and the owner accepted; answer each one on its own line of your reply, `Approach risk <r>.<n>: holds — <path>:<line>` when the built code lets the risk happen, and then report it as a numbered finding whose text names `approach <r>.<n>`, or `Approach risk <r>.<n>: does not hold — <path>:<line>` naming the code that shows it cannot happen.
 
+Safe alone: when the review package holds `## Safe alone`, end your reply with one line, `Safe alone: yes — <reason>` or `Safe alone: no — <reason>`, judged on the diff of this slice with the slices before it; a `no` is also reported as a Must of the same reply.
+
 Slop: each line under `## Slop` in the review package is a sign of code that should not ship, as `slop:<kind> <path>:<line> — <label>`. For each, report a numbered finding whose fix removes the hit; when the code is right as it is, write the line `slop:<kind> <path>:<line> — <reason>` in your report, outside any numbered finding, naming the hit's own kind, path and line. A hit with neither is refused by `accord gate done`.
 
 Severity, by what happens if the finding is left:

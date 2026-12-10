@@ -3,13 +3,14 @@
 // repository's PR template with every heading kept and what the ticket knows filled in; else it is today's fixed body. It reads the repository and writes files under .git: it never calls `gh` (D-03).
 import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { ADVERSARIAL_LENS, BUSINESS_RULES_FILE, GLOSSARY_FILE, claimPinBefore, closingWord, deployOrderBlock, epicBody, fillTemplate, findTemplate, normaliseText, prFacts, prTitle, productPrBlock, parseRepoUrl, prTitleProblem, SAFE_BRANCH, firstMainSlice, isCiFile, outsideCriteria, ownerAcceptsSection, ownerDecisionFor, PR_BODY_BLOCK_FROM, renderBlock, reviewFinding, sliceBlock, sliceBudget, sliceFacts, sliceTitle, titleWithKey, todaysBody, trackerKeyOf, trackerLine, undeclaredFiles, withTrackerLine, workOf } from '@accord-dev/accord-core';
+import { ADVERSARIAL_LENS, BUSINESS_RULES_FILE, GLOSSARY_FILE, claimPinBefore, closingWord, deployOrderBlock, earlierSlicesSection, epicBody, fillTemplate, findTemplate, normaliseText, prFacts, prTitle, productPrBlock, parseRepoUrl, prTitleProblem, SAFE_BRANCH, firstMainSlice, isCiFile, outsideCriteria, ownerAcceptsSection, ownerDecisionFor, PR_BODY_BLOCK_FROM, renderBlock, reviewFinding, sliceBlock, sliceBudget, sliceFacts, sliceScope, sliceTitle, titleWithKey, todaysBody, trackerKeyOf, trackerLine, undeclaredFiles, withTrackerLine, workOf } from '@accord-dev/accord-core';
 import type { PrFacts, SliceHome, SlicePart } from '@accord-dev/accord-core';
 import { gitBranchCommits, gitDefaultRef, gitFilesAt, gitTracked, mergeBaseOf, UsageError, withQueued } from '../load/fs.js';
 import { ghFirstLine, ghRepoOf, ghRepoOfDeclared, ghRun } from '../load/gh.js';
 import { originOf } from '../load/repos.js';
 import { scriptRefusal, shown } from '../load/script-trust.js';
 import { withClaimPins } from '../load/claim-facts.js';
+import { withSliceTouched } from '../load/slice-touched.js';
 import { gitSliceSize, sliceHomeOf, sliceRange } from '../load/slice-size.js';
 import { runTeamCommand } from '../load/team-run.js';
 import type { CommandContext } from '../run.js';
@@ -226,6 +227,17 @@ function acceptedByOwner(snapshot: CommandContext['snapshot'], id: string): stri
   return ownerAcceptsSection(decisions, (round, n, cycle) => reviewFinding(snapshot, id, { round, n, cycle })?.text);
 }
 
+/**
+ * GitHub #523 (item 3): the `Earlier slices touched` text of slice `n` (2 or more) of a lane M, L or P ticket claimed at or after SLICE_CHECKS_FROM: the earlier slices of this repository whose delivered files this slice
+ * changes, read through `withSliceTouched` (git alone, no `gh`). Empty for slice 1, a whole-ticket pull request and every ticket or slice the fact does not apply to; a range git cannot read is a `(cannot tell: ...)` line and never a refusal.
+ */
+function earlierSlices(ctx: CommandContext, snapshot: CommandContext['snapshot'], id: string, n: number | undefined): string {
+  if (n === undefined || n < 2) return '';
+  const fact = withSliceTouched(ctx.root, withClaimPins(ctx.root, snapshot, id), id, n).sliceTouched?.[id];
+  if (fact === undefined) return '';
+  return earlierSlicesSection('error' in fact ? fact : fact.touched.map((t) => ({ slice: t.slice, files: t.files, merged: t.merged }))).join('\n');
+}
+
 /** One `refused:` line per listed file with no Ruling, with the line to add, exit 1: no `title:`, no `body-file:`, no file written. */
 function refuseOutside(ctx: CommandContext, id: string, missing: readonly { path: string; ci: boolean }[]): number {
   for (const m of missing) {
@@ -242,6 +254,8 @@ function refuseOutside(ctx: CommandContext, id: string, missing: readonly { path
  * Phase 15 D-06, SC-2: with `--slice <n>` the pull request is slice n's: the title ends `(slice <n> of <m>)`, the body opens with `Slice <n> of <m>`, the criteria that slice delivers and its measured size,
  * and a template's criteria and evidence sections list only that slice's criteria; a plan with no `## Slice` section, or a number it has no slice for, is exit 2. Without the flag nothing changes.
  * Phase 08.9.3: when the plan names another repository the block is followed by the deploy order (D-08), and a slice built in the other repository gets `otherRepositoryPr` (D-03).
+ * GitHub #523: in the marked block, a slice from the second on that changes a file an earlier slice delivered gets `Earlier slices touched`; a branch that already carries a later slice's work is one pull request for the
+ * stack, so it gets neither the slice title suffix nor the slice block.
  */
 export function pr(ctx: CommandContext, id: string, options: { slice?: string } = {}): number {
   if (!ID.test(id)) throw new UsageError('not a valid ticket id: ' + id);
@@ -264,7 +278,12 @@ export function pr(ctx: CommandContext, id: string, options: { slice?: string } 
   const order = slice === undefined ? '' : deployOrderBlock(workOf(snapshot, id)?.plan?.slices ?? []);
   const home = slice === undefined ? undefined : sliceHomeOf(snapshot, id, slice.n);
   const key = trackerKeyOf(config, ticket.frontmatter.tracker, id);
-  let title = prTitle(id, facts.title, part, key);
+  // GitHub #523: a branch that carries a later slice's work (sliceScope widened) is one pull request for the stack, so it names no slice; the closing word and a slice built in another repository still read the slice
+  const queued = snapshot.queued !== undefined && Object.hasOwn(snapshot.queued, id);
+  const marked = home?.repo === undefined ? blockedLane(ctx, snapshot, id, queued) : undefined;
+  const collapsed = marked !== undefined && slice !== undefined && sliceScope(snapshot, id, slice.n)?.widened === true;
+  const named = collapsed ? undefined : part;
+  let title = prTitle(id, facts.title, named, key);
   if (slice !== undefined && part !== undefined && home?.repo !== undefined) {
     return otherRepositoryPr(ctx, snapshot, id, { slice, part, facts, home: { ...home, repo: home.repo }, title, where, order });
   }
@@ -283,8 +302,8 @@ export function pr(ctx: CommandContext, id: string, options: { slice?: string } 
       }
     }
     const built = runScript(ctx, config.pr.command, id, ticketFile.replaceAll('\\', '/'));
-    const named = titleWithKey(built.title, key);
-    title = part === undefined ? named : sliceTitle(named, part);
+    const keyed = titleWithKey(built.title, key);
+    title = named === undefined ? keyed : sliceTitle(keyed, named);
     body = built.body;
     source = 'script: pr.command';
   } else {
@@ -306,22 +325,20 @@ export function pr(ctx: CommandContext, id: string, options: { slice?: string } 
   }
   const problem = prTitleProblem(title);
   if (problem !== undefined) throw new UsageError(`ticket ${id}: ${problem}`);
-  const queued = snapshot.queued !== undefined && Object.hasOwn(snapshot.queued, id);
-  // GitHub #523: for a lane M, L, P or S ticket claimed at or after PR_BODY_BLOCK_FROM accord's part of the body is one marked block that carries the head it was made from
-  const marked = blockedLane(ctx, snapshot, id, queued);
   const productLines = slice === undefined || slice.n === slice.of ? productLinesBlock(ctx) : '';
   let slicePart = '';
-  if (slice !== undefined && part !== undefined) {
+  if (slice !== undefined && part !== undefined && !collapsed) {
     const size = gitSliceSize(ctx.root, snapshot, id, slice.n, renderedFilesOf(config));
     slicePart = sliceBlock(part, facts.criteria, size, sliceBudget(snapshot));
   }
+  // GitHub #523: for a lane M, L, P or S ticket claimed at or after PR_BODY_BLOCK_FROM (`marked`) accord's part of the body is one marked block that carries the head it was made from
   if (marked !== undefined) {
     const outside = marked === 'S' ? undefined : outsideSection(ctx, snapshot, id, slice?.n);
     if (outside !== undefined && outside.missing.length > 0) return refuseOutside(ctx, id, outside.missing);
     const head = git(ctx.root, ['rev-parse', 'HEAD']).trim();
-    // the accepts are the final review's: the body of the whole ticket and of the last slice carry them, a slice below the last does not
-    const accepts = slice === undefined || slice.n === slice.of ? acceptedByOwner(snapshot, id) : [];
-    body = renderBlock(head, [slicePart, order, productLines, (outside?.lines ?? []).join('\n'), accepts.join('\n')]) + '\n\n' + body;
+    // the accepts are the final review's: the body of the whole ticket and of the last slice carry them, a slice below the last that carries no later work does not
+    const accepts = slice === undefined || slice.n === slice.of || collapsed ? acceptedByOwner(snapshot, id) : [];
+    body = renderBlock(head, [slicePart, earlierSlices(ctx, snapshot, id, slice?.n), order, productLines, (outside?.lines ?? []).join('\n'), accepts.join('\n')]) + '\n\n' + body;
   } else {
     // the product lines the branch changed stand next after the slice block: a sliced ticket shows them on its last slice only
     body = productLines + body;

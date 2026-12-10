@@ -159,3 +159,30 @@ export function reviewFinding(snapshot: RepoSnapshot, id: string, at: { round: n
   const f = rec.cycles[at.cycle - 1]?.rounds[at.round - 1]?.findings.find((x) => x.n === at.n);
   return f === undefined ? undefined : { text: claimOf(f), ...(f.lens === undefined ? {} : { lens: f.lens }) };
 }
+
+/** The earlier slices a later slice changes the files of, as the host read them: one entry per earlier slice with the files, and whether its branch is already on the default branch; or `{ error }` when git could not say. */
+export type TouchedSlices = { error: string } | readonly { slice: number; files: readonly string[]; merged: boolean }[];
+
+/**
+ * GitHub #523 (item 3): the `Earlier slices touched` section of a slice's pull request body. One line per earlier slice, `slice <k> (not merged yet|merged): <files in code spans>`; when an earlier slice is not merged yet, the
+ * sentence that the change is a warning only and belongs on that slice's branch while its pull request is open. A fact that is an error is `(cannot tell: <why>)` and refuses nothing. Empty (no section) when no file is touched.
+ * Every printed text passes `lineOf` or `span`.
+ */
+export function earlierSlicesSection(touched: TouchedSlices): string[] {
+  const heading = ['Earlier slices touched', ''];
+  if (!Array.isArray(touched)) return [...heading, `(cannot tell: ${lineOf((touched as { error: string }).error)})`];
+  const rows = touched as readonly { slice: number; files: readonly string[]; merged: boolean }[];
+  if (rows.length === 0) return [];
+  const open = rows.filter((t) => !t.merged).map((t) => t.slice);
+  const named = open.length > 1 ? `${open.slice(0, -1).join(', ')} and ${open[open.length - 1]}` : String(open[0]);
+  const warning =
+    open.length === 0
+      ? []
+      : [
+          '',
+          open.length === 1
+            ? `A change to a file an earlier slice delivered is a warning only. While slice ${named}'s pull request is open, the change belongs on that slice's branch, merged forward.`
+            : `A change to a file an earlier slice delivered is a warning only. While the pull requests of slices ${named} are open, the change belongs on those slices' branches, merged forward.`,
+        ];
+  return [...heading, ...rows.map((t) => `slice ${t.slice} (${t.merged ? 'merged' : 'not merged yet'}): ${t.files.map(span).join(', ')}`), ...warning];
+}

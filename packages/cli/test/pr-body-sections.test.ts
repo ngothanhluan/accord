@@ -3,10 +3,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { ownerAcceptsSection } from '@accord-dev/accord-core';
+import { earlierSlicesSection, ownerAcceptsSection } from '@accord-dev/accord-core';
 import { CONFIG } from '../../../test/helpers/lane.js';
 import { cleanup, commitAll, commitMsg, gitRun, makeLaneRepo, run, writeFiles } from './helpers/repo.js';
-import { REVIEW } from './helpers/review-budget.js';
+import { claimedRepo, codeCommit, REVIEW, SLICES } from './helpers/review-budget.js';
 
 vi.mock('../package.json', async (orig) => {
   const m = await orig<{ default: Record<string, unknown> }>();
@@ -126,3 +126,101 @@ it('risk:security ownerAcceptsSection escapes an accord marker, markup and a con
   expect(line).toBe('- review 1.1 (adversarial): \\<!-- accord:begin head=' + 'a'.repeat(40) + ' --> text — "x \\<!-- accord:end -->  y"');
   expect(line).not.toMatch(/^<!--/m);
 });
+
+const SLICES3 = [SLICES, '## Slice 3: Polish', 'tasks: 3', 'covers: @ac-1', ''].join('\n');
+const DEFAULT = 'refs/remotes/origin/main';
+const RULINGS = ['# Ledger', '', '## Rulings', '- Ruling: `src/two.ts` holds slice two — the plan did not foresee it — a second copy', '- Ruling: `src/a.ts` fixed on slice two — the plan did not foresee it — a second copy', ''].join('\n');
+
+/**
+ * Two slices of T-1 (a third in the plan): slice 1 on `t/T-1` changes `src/a.ts`, `slice/T-1/2` is cut at its tip and changes `src/two.ts` and, when `touch`, `src/a.ts` again. The ledger holds the Rulings for both
+ * files, plus `ledger` lines. The checkout is left on slice 2; the default branch `origin/main` is the base commit.
+ */
+function stacked(o: { touch: boolean; ledger?: string; slices?: string }): string {
+  const repo = claimedRepo('0.34.0', {}, o.slices ?? SLICES3);
+  dirs.push(repo);
+  gitRun(repo, 'update-ref', DEFAULT, gitRun(repo, 'rev-parse', 'main').trim());
+  codeCommit(repo, 'one');
+  gitRun(repo, 'switch', '-q', '-c', 'slice/T-1/2');
+  writeFiles(repo, { 'src/two.ts': 'export const two = 2;\n', ...(o.touch ? { 'src/a.ts': 'export const a = "fixed in slice two";\n' } : {}), [LEDGER]: RULINGS + (o.ledger ?? '') });
+  commitMsg(repo, 'feat: slice two');
+  return repo;
+}
+
+it('risk:regression a slice that changes a file slice 1 delivered gets Earlier slices touched with the file in a code span and the warning that the change belongs on slice 1 (#523 item 3)', async () => {
+  const repo = stacked({ touch: true });
+  const r = await run(['pr', 'T-1', '--slice', '2'], repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  const text = block(repo);
+  expect(text).toContain('Earlier slices touched\n\nslice 1 (not merged yet): `src/a.ts`\n');
+  expect(text).toContain("A change to a file an earlier slice delivered is a warning only. While slice 1's pull request is open, the change belongs on that slice's branch, merged forward.");
+  // the earlier slices section follows the slice block
+  expect(text.indexOf('Slice 2 of 3')).toBeLessThan(text.indexOf('Earlier slices touched'));
+}, 300_000);
+
+it('risk:regression an earlier slice already on the default branch is named merged and carries no warning sentence', async () => {
+  const repo = stacked({ touch: true });
+  gitRun(repo, 'update-ref', DEFAULT, gitRun(repo, 'rev-parse', 't/T-1').trim());
+  const r = await run(['pr', 'T-1', '--slice', '2'], repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  const text = block(repo);
+  expect(text).toContain('slice 1 (merged): `src/a.ts`');
+  expect(text).not.toContain('is a warning only');
+}, 300_000);
+
+it('risk:regression a slice that touches no file of an earlier slice has no Earlier slices touched section', async () => {
+  const repo = stacked({ touch: false });
+  const r = await run(['pr', 'T-1', '--slice', '2'], repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(body(repo)).not.toContain('Earlier slices touched');
+}, 300_000);
+
+it('risk:regression a ticket claimed before 0.34.0 gets no Earlier slices touched section and no block', async () => {
+  const repo = claimedRepo('0.33.1', {}, SLICES3);
+  dirs.push(repo);
+  gitRun(repo, 'update-ref', DEFAULT, gitRun(repo, 'rev-parse', 'main').trim());
+  codeCommit(repo, 'one');
+  gitRun(repo, 'switch', '-q', '-c', 'slice/T-1/2');
+  writeFiles(repo, { 'src/a.ts': 'export const a = "fixed in slice two";\n' });
+  commitMsg(repo, 'feat: slice two');
+  const r = await run(['pr', 'T-1', '--slice', '2'], repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(body(repo)).not.toContain('Earlier slices touched');
+  expect(body(repo)).not.toContain('accord:');
+}, 300_000);
+
+it('risk:regression earlierSlicesSection says cannot tell for a fact with an error, prints nothing for none, and escapes a file name that holds backticks or markup', () => {
+  expect(earlierSlicesSection([])).toEqual([]);
+  expect(earlierSlicesSection({ error: 'git has no branch for slice 1 <x> @someone' })).toEqual(['Earlier slices touched', '', '(cannot tell: git has no branch for slice 1 \\<x> `@someone`)']);
+  expect(earlierSlicesSection([{ slice: 1, files: ['src/we`ird.ts', 'b.ts'], merged: false }])[2]).toBe('slice 1 (not merged yet): ``src/we`ird.ts``, `b.ts`');
+});
+
+it('risk:regression the slice pull request of a stack one branch carries drops the Slice n of m block and the title suffix, and the same ticket without the later task keeps both', async () => {
+  const repo = stacked({ touch: false, ledger: '\n## Tasks\n- task 3 done abc1234\n' });
+  const widened = await run(['pr', 'T-1', '--slice', '2'], repo);
+  expect(widened.code, widened.out + widened.err).toBe(0);
+  expect(widened.out).toContain('title: T-1: Export\n');
+  expect(widened.out).not.toContain('(slice 2 of 3)');
+  expect(body(repo)).not.toContain('Slice 2 of 3');
+  expect(body(repo).split('\n')[0]).toMatch(/^<!-- accord:begin head=[0-9a-f]{40} -->$/);
+
+  writeFiles(repo, { [LEDGER]: RULINGS });
+  commitMsg(repo, 'the later task is not built here');
+  const alone = await run(['pr', 'T-1', '--slice', '2'], repo);
+  expect(alone.code, alone.out + alone.err).toBe(0);
+  expect(alone.out).toContain('title: T-1: Export (slice 2 of 3)\n');
+  expect(body(repo)).toContain('Slice 2 of 3');
+}, 300_000);
+
+it('risk:regression a slice pull request that carries the stack holds the Accepted by the owner section, and a slice below the last that does not carry it holds none', async () => {
+  const repo = stacked({ touch: false, ledger: '\n## Owner decisions\n' + ACCEPT + '\n' });
+  writeFiles(repo, { [REVIEW]: reviewOf(FINDING) });
+  commitMsg(repo, 'review record');
+  const alone = await run(['pr', 'T-1', '--slice', '2'], repo);
+  expect(alone.code, alone.out + alone.err).toBe(0);
+  expect(body(repo)).not.toContain('Accepted by the owner');
+  writeFiles(repo, { [LEDGER]: RULINGS + '\n## Tasks\n- task 3 done abc1234\n\n## Owner decisions\n' + ACCEPT + '\n' });
+  commitMsg(repo, 'the later task is built here');
+  const stackedRun = await run(['pr', 'T-1', '--slice', '2'], repo);
+  expect(stackedRun.code, stackedRun.out + stackedRun.err).toBe(0);
+  expect(block(repo)).toContain('- review 3.1 (adversarial): a 5 MB header stalls the queue');
+}, 300_000);

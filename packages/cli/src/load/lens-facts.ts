@@ -2,7 +2,7 @@
 // for `accord round` and, from plan 11-07, `accord gate done`; and the range each round's package read, which `accord review-package --lens <name> --round <k>` resolves through the same function
 // (lensRoundRanges), so the package, the rule and the dispatch the rule prints never disagree. A round's package printed lenses only for the first round of the record and each `(final review)` round (Ruling
 // R6 of plan 11-04). Every git failure is an `error` fact, which the rule reports (fail closed); nothing here writes.
-import { ADVERSARIAL_LENS, ADVERSARIAL_LENS_FROM, claimPinBefore, isRunnableLens, lensesFor, lensOn, mapLayoutOf, parseLens, SMELL_LENS, SMELL_LENS_FROM, UI_LENS, workOf } from '@accord-dev/accord-core';
+import { ADVERSARIAL_LENS, ADVERSARIAL_LENS_FROM, claimPinBefore, isRunnableLens, lensesFor, lensOn, mapLayoutOf, packageTriggers, parseLens, SMELL_LENS, SMELL_LENS_FROM, UI_LENS, workOf } from '@accord-dev/accord-core';
 import type { LensFacts, LensFile, LensMode, RepoSnapshot } from '@accord-dev/accord-core';
 import { currentBranch, defaultRefOf, UsageError } from './fs.js';
 import { readLensFiles } from './lens-files.js';
@@ -54,6 +54,8 @@ export function lensRoundRanges(root: string, snapshot: RepoSnapshot, id: string
 /** One recorded round's range and the lenses its package printed: `printed` is empty for a round whose package names none (`lenses` false) and for a repository with no lens file. */
 export interface LensPackage extends LensRange {
   printed: string[];
+  /** A changed path of this round's package is under `sensitive:` (packageTriggers); set only for a round whose package printed lenses. */
+  sensitive?: true;
 }
 
 /** What the lens reading of a ticket's rounds holds: each round's package, the lens files as parsed (name order of the default branch's tree) and the note the package prints when it read the checkout. */
@@ -98,7 +100,8 @@ export function lensRoundPackages(root: string, snapshot: RepoSnapshot, id: stri
       } catch (e) {
         throw new Error(`git failed reading the package of review round ${k + 1}: ${e instanceof UsageError ? e.message : why(e)}`, { cause: e });
       }
-      return { ...r, printed: lensesFor(parsed, { lane, changed: pkg.changed, others: [], ui, smell, adversarial: adversarial && k === firstFinal }).map((l) => l.name) };
+      const sensitive = packageTriggers(snapshot.config, pkg.changed, false).sensitive;
+      return { ...r, printed: lensesFor(parsed, { lane, changed: pkg.changed, others: [], ui, smell, adversarial: adversarial && k === firstFinal }).map((l) => l.name), ...(sensitive ? { sensitive: true as const } : {}) };
     });
     return { rounds, lenses: parsed, ...(read.note === undefined ? {} : { note: read.note }) };
   } catch (e) {
@@ -112,7 +115,7 @@ function factsFor(root: string, snapshot: RepoSnapshot, id: string): LensFacts |
   if (read.lenses.length === 0) return undefined; // no lens file at the default branch (or none in the checkout): no package printed a lens, and nothing is asked
   const modes: Record<string, LensMode> = {};
   for (const l of read.lenses) modes[l.name] = l.mode;
-  return { rounds: read.rounds.map((r) => ({ head: r.head, lenses: r.printed })), modes, ...(read.note === undefined ? {} : { note: read.note }) };
+  return { rounds: read.rounds.map((r) => ({ head: r.head, lenses: r.printed, ...(r.sensitive === true ? { sensitive: true as const } : {}) })), modes, ...(read.note === undefined ? {} : { note: read.note }) };
 }
 
 /**

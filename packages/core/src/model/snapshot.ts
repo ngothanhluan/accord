@@ -120,10 +120,12 @@ export type RoundFacts =
  */
 export type SecurityFacts =
   | { error: string }
-  | { rounds: { head: string; triggers: string[] }[] }
+  // `sensitive`: a changed path of that round's package is under `sensitive:` in accord/config.yml, which the reviewer dispatch of its refusal reads as the sensitive trigger
+  | { rounds: { head: string; triggers: string[]; sensitive?: true }[] }
   // Phase 08.8 D-03: with the review stage off there are no rounds; `triggers` are those of the ticket's cumulative diff (round-one base to HEAD) and `sinceReview` those of the diff from the commit the
   // ledger records its security review at to HEAD, absent when the ledger names no commit
-  | { ticket: { triggers: string[]; sinceReview?: string[] } };
+  // `sensitive`: a changed path of the ticket's whole diff is under `sensitive:` in accord/config.yml
+  | { ticket: { triggers: string[]; sinceReview?: string[]; sensitive?: true } };
 /**
  * Phase 11 D-05, Ruling R9: the team lenses each recorded review round's own package printed, as the host recomputed them from git and the lens files at the default branch: one entry per `## Round` of
  * review.md in record order (cycles flattened), `head` the round's typed head and `lenses` the names its package printed (empty for a round whose package names none: every round but the first of the
@@ -131,7 +133,8 @@ export type SecurityFacts =
  */
 export type LensFacts =
   | { error: string }
-  | { rounds: { head: string; lenses: string[] }[]; modes: Record<string, LensMode>; note?: 'no-default-ref' };
+  // `sensitive`: a changed path of that round's package is under `sensitive:` in accord/config.yml, which the reviewer dispatch of its refusal reads as the sensitive trigger
+  | { rounds: { head: string; lenses: string[]; sensitive?: true }[]; modes: Record<string, LensMode>; note?: 'no-default-ref' };
 /**
  * Phase 8.5 D-19: one executor fix report (`.accord-reports/<id>/fix-<k>.md`) as the host read it: its file name and each `places checked: <n>: <place>, <place>…` line, `n` the finding's
  * number (`<n>` or `<round>.<n>`) and `places` the listed places as written, trimmed.

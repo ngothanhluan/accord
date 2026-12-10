@@ -7,7 +7,8 @@ import { laneTicket, ledgerFile, workOf } from '../gate/work.js';
 import type { GateRule } from '../gate/rules.js';
 import type { RepoSnapshot } from '../model/snapshot.js';
 import { SECURITY_FILE, securitySpec } from '../security/spec.js';
-import { SECURITY_OFF_FROM, SECURITY_TRIGGER_FROM, claimPinBefore } from './pin.js';
+import { REVIEWER_ROUTE_FROM, SECURITY_OFF_FROM, SECURITY_TRIGGER_FROM, claimPinBefore } from './pin.js';
+import { reviewerDispatchLine, reviewerRoute, triggerKeys } from './reviewer-route.js';
 import { allowancesOf } from './next.js';
 import { cmp } from '../slop/match.js';
 import { placedRounds, skipped, stretchOf } from './scope.js';
@@ -78,17 +79,19 @@ export function securityProblems(snapshot: RepoSnapshot, id: string): SecurityPr
     return [{ line: 1, reason: `the security review cannot be checked: the host read the triggers of ${fact.rounds.length} rounds and review.md records ${placed.length}` }];
   }
   const out: SecurityProblem[] = [];
+  const dispatch = securityDispatch(snapshot, id);
   const exempt = securityExemptRounds(snapshot, id);
   for (const at of placed) {
     if (exempt.has(at.j)) continue; // D-10
     const where = `round ${at.p} of cycle ${at.cycle}`;
     const triggers = fact.rounds[at.j - 1].triggers;
     if (triggers.length > 0 && at.round.security !== 'ran') {
+      const agent = dispatch(fact.rounds[at.j - 1].sensitive === true);
       out.push({
         line: at.round.line,
         reason:
           `${where}: its review package had security triggers (${listed(triggers)}), and the round records no security review; ` +
-          `dispatch accord-reviewer with lens security on accord review-package ${id} --security --round ${at.j} and write "Security: lens security ran" in the round`,
+          `${agent} with lens security on accord review-package ${id} --security --round ${at.j} and write "Security: lens security ran" in the round`,
       });
     }
     for (const u of at.round.securityUnread ?? []) out.push({ line: u.line, reason: `${where}: "${u.text}" is not read; ${LINES}` });
@@ -97,6 +100,16 @@ export function securityProblems(snapshot: RepoSnapshot, id: string): SecurityPr
     }
   }
   return out.sort((a, b) => a.line - b.line);
+}
+
+/**
+ * The dispatch text of a security refusal: for a lane M, L or P ticket claimed at or after REVIEWER_ROUTE_FROM, `dispatch accord-reviewer` with the model and effort the route resolves for lens security, the security trigger (the refusal
+ * exists because the package has one) and, as `sensitive` says, the sensitive trigger, the pair the `reviewer:` line of the security package names; otherwise (lane S, an older claim) `dispatch accord-reviewer` alone, as before.
+ */
+function securityDispatch(snapshot: RepoSnapshot, id: string): (sensitive: boolean) => string {
+  const lane = laneTicket(snapshot, id)?.frontmatter?.lane;
+  const routed = (lane === 'M' || lane === 'L' || lane === 'P') && !claimPinBefore(snapshot, id, REVIEWER_ROUTE_FROM);
+  return (sensitive) => (routed ? reviewerDispatchLine('accord-reviewer', reviewerRoute(snapshot.config, { route: 'reviewer', lens: 'security', lane, triggers: triggerKeys({ security: true, sensitive }) })) : 'dispatch accord-reviewer');
 }
 
 /** A file name that reaches the terminal as is: no control or format character (an escape or a bidi mark). */
@@ -139,13 +152,14 @@ export function securityOffProblems(snapshot: RepoSnapshot, id: string): Securit
   const ledger = workOf(snapshot, id)?.ledger;
   const out: SecurityProblem[] = [];
   const { triggers, sinceReview } = fact.ticket;
+  const agent = securityDispatch(snapshot, id)(fact.ticket.sensitive === true);
   if (triggers.length === 0) return []; // no trigger in the ticket's diff: nothing to review, and no line to read
   if (ledger?.securityReview === undefined) {
     out.push({
       line: 1,
       reason:
         `the ticket's changes have security triggers (${listed(triggers)}), the review stage is off, and the ledger records no security review; ` +
-        `run accord review-package ${id} --security, dispatch accord-reviewer with lens security on it, fix what it finds, ` +
+        `run accord review-package ${id} --security, ${agent} with lens security on it, fix what it finds, ` +
         `write "${RECORD}" under "## Security" in ${ledger?.file ?? ledgerFile(id)} and commit`,
     });
   }

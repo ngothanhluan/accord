@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
-import { cleanup, commitMsg, run, writeFiles } from './helpers/repo.js';
+import { cleanup, commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
 import { claimedRepo, codeCommit, finalReviewRepo } from './helpers/review-budget.js';
 
 vi.mock('../package.json', async (orig) => {
@@ -138,3 +138,17 @@ it('a lane M ticket with no key prints the reviewer default pair', async () => {
   const r = await run(['review-package', 'T-1', '--out', 'p.md'], m);
   expect(tail(r.out)).toEqual(['reviewer: dispatch accord-reviewer model=sonnet effort=medium']);
 }, 180_000);
+
+it('the refusal of accord round for a lens the round did not record names the pair the package line named for that round (sensitive path)', async () => {
+  const extra = 'sensitive:\n  auth: [src/auth/]\nmodels:\n  reviewer:\n    lane:\n      L: { model: haiku }\n    trigger:\n      sensitive: { model: opus, effort: high }\n';
+  const repo = roundOne('0.34.0', 'L', extra, { 'src/auth/login.ts': 'export const login = 1;\n' });
+  // round 1's package, then the round recorded without the lens its package printed
+  const pkg = await run(['review-package', 'T-1', '--out', 'p.md'], repo);
+  expect(tail(pkg.out)).toEqual(['reviewer: dispatch accord-reviewer model=opus effort=high']);
+  const head = gitRun(repo, 'rev-parse', 'HEAD').trim();
+  writeFiles(repo, { 'accord/tickets/T-1/review.md': `Round record: 2\n\n## Round 1 head ${head}\n\nNo findings\n\nSecurity: no pattern matched\n` });
+  commitMsg(repo, 'T-1 review round 1');
+  const refused = await run(['round', 'T-1'], repo);
+  expect(refused.err).toBe('');
+  expect(refused.out).toContain('dispatch accord-reviewer model=opus effort=high with lens smell on the package the command at the end of this line writes');
+}, 240_000);

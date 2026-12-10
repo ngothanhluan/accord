@@ -139,3 +139,33 @@ it('risk:regression the adversarial finding is no team ask: lensAsks keeps team 
   expect(lensAsks(snap, 'T-1', 0)).toEqual([]);
   expect(adversarialAsks(snap, 'T-1', 0)).toHaveLength(1);
 });
+
+/** Two cycles: cycle 1 as `build` makes it (the final review at round 3 prints the lens) and ends converged, `## Return from verify` opens cycle 2, whose one fix-and-re-check round prints no lens. */
+function buildTwoCycles(o: { last: string[]; ledger?: string; tail?: string; cycle2?: string[] }): RepoSnapshot {
+  const cycles: RoundSpec[][] = [rounds(...o.last)[0], [{ lines: o.cycle2 ?? ['No findings'] }]];
+  const snap = scopeSnapshot({ review: v2Review(cycles, o.tail), facts: facts(Array.from({ length: 4 }, () => [])), ...(o.ledger === undefined ? {} : { ledger: o.ledger }) });
+  const fact: LensFacts = { rounds: Array.from({ length: 4 }, (_, j) => ({ head: H(j + 1), lenses: j === 2 ? ['adversarial'] : [] })), modes: { adversarial: 'ask' } };
+  return { ...claimedUnder(snap, ADVERSARIAL_LENS_FROM), lensFacts: { 'T-1': fact } } as RepoSnapshot;
+}
+
+it('risk:fail-open an adversarial finding of an earlier cycle stays an ask at Done and at accord round until answered (17-ac-2, D-03)', () => {
+  const snap = buildTwoCycles({ last: [finding(1)], tail: converged });
+  expect(adversarialAsks(snap, 'T-1', 0)).toHaveLength(1);
+  // Done: the last cycle printed no adversarial finding, and finding 3.1 of cycle 1 is still refused with its cycle in the line
+  const done = adversarialDone(snap);
+  expect(done).toHaveLength(1);
+  expect(done[0].reason).toContain('round 3 of cycle 1, finding 1');
+  expect(done[0].reason).toContain('- accepts review 3.1: "<the owner\'s words>" — <what stays open>');
+  // accord round: cycle 2 has a round and no finding, yet the owner is asked about cycle 1's finding
+  const answer = answerOf(buildTwoCycles({ last: [finding(1)] }));
+  expect(answer.kind).toBe('stop');
+  expect(answer.ask).toEqual(['3.1 lens adversarial']);
+  expect(answer.reasons.join('\n')).toContain('- accepts review 3.1: "<the owner\'s words>"');
+  // the accept line for cycle 1 (no `cycle` suffix) answers it at both
+  const answered = buildTwoCycles({ last: [finding(1)], ledger: OWNER(), tail: converged });
+  expect(adversarialAsks(answered, 'T-1', 0)).toEqual([]);
+  expect(adversarialDone(answered)).toEqual([]);
+  expect(answerOf(buildTwoCycles({ last: [finding(1)], ledger: OWNER() }))).not.toHaveProperty('ask');
+  // an accept naming cycle 2 answers nothing for cycle 1's finding
+  expect(adversarialDone(buildTwoCycles({ last: [finding(1)], ledger: '\n## Owner decisions\n- accepts review 3.1 cycle 2: "x"\n', tail: converged }))).toHaveLength(1);
+});

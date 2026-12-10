@@ -20,6 +20,9 @@ const LENS_LINE = /^(?:[-*]\s+)?lens:\s*(.*)$/i;
 // GitHub #521: a version 2 review round's answer on an approach risk the owner accepted, after at most one list marker; any other line that starts `Approach risk` is kept as unread. Case does not matter, as for the Security line.
 const APPROACH_RISK_START = /^(?:[-*]\s+)?approach risk\b/i;
 const APPROACH_RISK_LINE = /^(?:[-*]\s+)?approach risk ([1-9][0-9]*)\.([1-9][0-9]*)(?: cycle ([1-9][0-9]*))?: (holds|does not hold) — (\S+:[1-9][0-9]*)$/i;
+// GitHub #523: a version 2 review round's answer on whether the slice is safe to merge alone, read as the approach-risk line is; any other line that starts `Safe alone:` is kept as unread.
+const SAFE_ALONE_START = /^(?:[-*]\s+)?safe alone:/i;
+const SAFE_ALONE_LINE = /^(?:[-*]\s+)?safe alone: (yes|no) — (\S.*)$/i;
 const LENS_RAN = /^([a-z0-9][a-z0-9-]*) ran$/;
 // The rules a round's package delivered, a line the host writes (accord record round) after the findings: `Delivered: <rule id> <hash>[; ...]`, read by parseDelivered; only a plan or approach record or a version 2 review record holds it.
 const DELIVERED_LINE = /^(?:[-*]\s+)?Delivered:/;
@@ -516,6 +519,13 @@ function readRounds(file: string, text: string, kind: 'review' | 'plan' | 'appro
         const risk = APPROACH_RISK_LINE.exec(t.trim());
         if (risk !== null) (target.approachRisks ??= []).push({ line: l.line, round: Number(risk[1]), n: Number(risk[2]), cycle: risk[3] === undefined ? 1 : Number(risk[3]), holds: risk[4].toLowerCase() === 'holds', place: risk[5] });
         else (target.approachRiskUnread ??= []).push({ line: l.line, text: t.trim().length > 160 ? t.trim().slice(0, 157) + '...' : t.trim() });
+        continue;
+      }
+      // GitHub #523: the safe-alone answer, read in the same place and for the same records as the approach-risk line.
+      if (version2 && kind === 'review' && target !== undefined && SAFE_ALONE_START.test(t.trim())) {
+        const alone = SAFE_ALONE_LINE.exec(t.trim());
+        if (alone !== null) (target.safeAlone ??= []).push({ line: l.line, value: alone[1].toLowerCase() === 'yes' ? 'yes' : 'no', reason: alone[2].trim() });
+        else (target.safeAloneUnread ??= []).push({ line: l.line, text: t.trim().length > 160 ? t.trim().slice(0, 157) + '...' : t.trim() });
         continue;
       }
       const r = readLine(t);

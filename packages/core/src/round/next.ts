@@ -11,6 +11,7 @@ import { groundsDeferred, groundsOn, groundsProblems } from './grounds.js';
 import { judgeBlocking, judgeDropped, judgeProblems, judgeWaitingReason } from './judge.js';
 import { kindProblems } from './kinds.js';
 import { approachRiskProblems } from './approach-risk.js';
+import { safeAloneProblems } from './slice-checks.js';
 import { adversarialAsks, lensAsks, lensDeferred, lensMarkProblems, lensProblems, lensWarns } from './lens.js';
 import { ownerDecisionLine } from './owner.js';
 import { ACCEPTED_RISK_FROM, APPROACH_CAP_FROM, CRITIC_ONCE_FROM, PLAN_CAP_FROM, REVIEW_BUDGET_FROM, claimPinBefore, claimPinError, claimPinNote } from './pin.js';
@@ -677,6 +678,9 @@ function nextRoundOf(snapshot: RepoSnapshot, id: string, kind: RoundKind): Round
   // rule (approachRiskProblems) `accord gate done` reads.
   const approachRisks = kind === 'review' ? approachRiskProblems(snapshot, id) : [];
   if (approachRisks.length > 0) return refuse(...approachRisks.map(scopeReason));
+  // GitHub #523: round 1 of each slice of a sliced ticket answers `Safe alone: yes|no — <reason>`, and a no needs a Must of the same round, before the next round is asked for: the one rule (safeAloneProblems).
+  const safeAlone = kind === 'review' ? safeAloneProblems(snapshot, id) : [];
+  if (safeAlone.length > 0) return refuse(...safeAlone.map(scopeReason));
   // Phase 10 D-11, 10-ac-15: a new Must or Should with no verdict, and a dropped finding whose place does not exist, are refused by name before the next round is asked for: the one rule (judgeProblems) `accord brief --fix` and `accord gate done` read.
   const judged = kind === 'review' ? judgeProblems(snapshot, id) : [];
   if (judged.length > 0) return refuse(...judged.map((p) => p.reason));

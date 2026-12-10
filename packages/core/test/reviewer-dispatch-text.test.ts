@@ -28,7 +28,7 @@ const securityReason = (snap: RepoSnapshot): string => securityProblems(snap, 'T
 const TRIGGER = 'src/run.ts:3: spawn (process spawn)';
 const LENS_TAIL = 'on the package the command at the end of this line writes';
 
-it('the cut-off of the dispatch lines is the reviewer route cut-off, 0.34.0', () => {
+it('risk:regression the cut-off of the dispatch lines is the reviewer route cut-off, 0.34.0', () => {
   expect(REVIEWER_ROUTE_FROM).toBe('0.34.0');
 });
 

@@ -51,11 +51,11 @@ const dispatch = async (repo: string, toolInput: Record<string, unknown>, tool =
 const reasonOf = (out: Awaited<ReturnType<typeof dispatch>>): string | undefined => (out.hookSpecificOutput?.permissionDecision === 'deny' ? out.hookSpecificOutput.permissionDecisionReason : undefined);
 const reviewer = (o: Record<string, unknown>) => ({ subagent_type: 'accord-reviewer', ...o });
 
-it('the probe says Claude Code sends effort, so the hook compares model and effort', () => {
+it('risk:regression the probe says Claude Code sends effort, so the hook compares model and effort', () => {
   expect(REVIEWER_EFFORT_CHECKED).toBe(true);
 });
 
-it('a reviewer dispatched at a pair accord prints for no reviewer is refused with the right pairs listed; a printed pair is allowed', async () => {
+it('risk:security a reviewer dispatched at a pair accord prints for no reviewer is refused with the right pairs listed; a printed pair is allowed', async () => {
   const repo = atReview();
   const refused = reasonOf(await dispatch(repo, reviewer({ model: 'haiku' })));
   expect(refused).toContain('accord: accord-reviewer for T-1 was dispatched with model=haiku effort=medium, a pair accord prints for no reviewer of this ticket');
@@ -73,7 +73,7 @@ it('a reviewer dispatched at a pair accord prints for no reviewer is refused wit
   expect(reasonOf(await dispatch(repo, reviewer({ model: 'haiku' }), 'Task'))).toContain('model=haiku');
 }, 240_000);
 
-it('models.reviewer.lane.M.model opus: a dispatch with no model (the agent file keeps sonnet) is refused and the reason names opus', async () => {
+it('risk:calculation models.reviewer.lane.M.model opus: a dispatch with no model (the agent file keeps sonnet) is refused and the reason names opus', async () => {
   const repo = atReview('0.34.0', 'M', 'models:\n  reviewer:\n    lane:\n      M: { model: opus }\n');
   const reason = reasonOf(await dispatch(repo, reviewer({})));
   expect(reason).toContain('was dispatched with model=sonnet effort=medium');
@@ -81,7 +81,7 @@ it('models.reviewer.lane.M.model opus: a dispatch with no model (the agent file 
   expect(await dispatch(repo, reviewer({ model: 'opus', effort: 'medium' }))).toEqual({});
 }, 240_000);
 
-it('accord-final-reviewer prints opus: sonnet is refused, opus allowed', async () => {
+it('risk:security accord-final-reviewer prints opus: sonnet is refused, opus allowed', async () => {
   const repo = atReview();
   const reason = reasonOf(await dispatch(repo, { subagent_type: 'accord-final-reviewer', model: 'sonnet', effort: 'medium' }));
   expect(reason).toContain('accord-final-reviewer for T-1 was dispatched with model=sonnet effort=medium');
@@ -90,12 +90,12 @@ it('accord-final-reviewer prints opus: sonnet is refused, opus allowed', async (
   expect(await dispatch(repo, { subagent_type: 'accord-final-reviewer' })).toEqual({});
 }, 240_000);
 
-it('the hook cannot see the lens: an adversarial dispatch at the reviewer default passes (the accepted residual)', async () => {
+it('risk:security the hook cannot see the lens: an adversarial dispatch at the reviewer default passes (the accepted residual)', async () => {
   const repo = atReview();
   expect(await dispatch(repo, { ...reviewer({ model: 'sonnet', effort: 'medium' }), prompt: 'run lens adversarial on lens-adversarial.md' })).toEqual({});
 }, 240_000);
 
-it('allowed without a check: the judge, the foreign reviewer, other tools, a ticket claimed at 0.33.1, a lane S ticket, unparsable stdin', async () => {
+it('risk:regression allowed without a check: the judge, the foreign reviewer, other tools, a ticket claimed at 0.33.1, a lane S ticket, unparsable stdin', async () => {
   const repo = atReview();
   for (const agent of ['accord-judge', 'accord-foreign-reviewer', 'general-purpose']) expect(await dispatch(repo, { subagent_type: agent, model: 'haiku' })).toEqual({});
   expect(await run(['hook', 'pre-tool-use'], repo, {}, 'not json')).toMatchObject({ code: 0, out: '{}\n' });
@@ -105,7 +105,7 @@ it('allowed without a check: the judge, the foreign reviewer, other tools, a tic
   expect(await dispatch(small, reviewer({ model: 'haiku' }))).toEqual({});
 }, 360_000);
 
-it('a ticket still at build is allowed any reviewer dispatch', async () => {
+it('risk:regression a ticket still at build is allowed any reviewer dispatch', async () => {
   const repo = claimedRepo('0.34.0', { 'accord/tickets/T-1.md': laneTicket('T-1', { lane: 'M' }) });
   dirs.push(repo);
   codeCommit(repo, 'one');
@@ -117,7 +117,7 @@ function snapshotOf(repo: string): RepoSnapshot {
   return withClaimPins(repo, { ...loadSnapshot(loadFromFs(repo)), git: { commit: 'HEAD', authors: {} } }, 'T-1');
 }
 
-it('the pure check compares the effort only when asked: an effort that is no printed pair is refused with the check on and allowed with it off', () => {
+it('risk:calculation the pure check compares the effort only when asked: an effort that is no printed pair is refused with the check on and allowed with it off', () => {
   const repo = atReview();
   const snap = snapshotOf(repo);
   expect(checkReviewerDispatch(snap, 'T-1', 'accord-reviewer', 'sonnet', 'low', true)).toContain('model=sonnet effort=low');
@@ -133,7 +133,7 @@ it('the pure check compares the effort only when asked: an effort that is no pri
   expect(checkReviewerDispatch(snap, 'T-1', 'accord-judge', 'haiku', 'low', true)).toBeUndefined();
 }, 240_000);
 
-it('every pair accord review-package prints for the ticket is allowed by the check (the printed pairs invariant)', async () => {
+it('risk:regression every pair accord review-package prints for the ticket is allowed by the check (the printed pairs invariant)', async () => {
   const keys =
     'sensitive:\n  auth: [src/auth/]\nmodels:\n  reviewer:\n    lane:\n      L: { model: opus }\n    lens:\n      security: { model: sonnet, effort: high }\n    trigger:\n      sensitive: { effort: high }\n';
   const repo = atReview('0.34.0', 'L', keys);
@@ -160,7 +160,7 @@ it('every pair accord review-package prints for the ticket is allowed by the che
   expect(printed.some((p) => p.model === 'opus' && p.effort === 'high')).toBe(true);
 }, 360_000);
 
-it('the early path (stdin alone) leaves every reviewer agent to the CLI and still answers the judge and the foreign reviewer at once', () => {
+it('risk:regression the early path (stdin alone) leaves every reviewer agent to the CLI and still answers the judge and the foreign reviewer at once', () => {
   const early = (agent: string): { code: number | undefined; out: string } => {
     let out = '';
     const sink = { write: (t: string): boolean => ((out += t), true) } as unknown as NodeJS.WritableStream;
@@ -171,7 +171,7 @@ it('the early path (stdin alone) leaves every reviewer agent to the CLI and stil
   for (const agent of ['accord-judge', 'accord-foreign-reviewer']) expect(early(agent), agent).toEqual({ code: 0, out: '{}\n' });
 });
 
-it('with models.reviewer.trigger.security set, the pair of a package that names the trigger and the pair of one that does not are both allowed (the hook does not depend on which trigger a round read)', () => {
+it('risk:security with models.reviewer.trigger.security set, the pair of a package that names the trigger and the pair of one that does not are both allowed (the hook does not depend on which trigger a round read)', () => {
   const repo = atReview('0.34.0', 'M', 'models:\n  reviewer:\n    trigger:\n      security: { model: opus, effort: max }\n');
   const snap = snapshotOf(repo);
   expect(checkReviewerDispatch(snap, 'T-1', 'accord-reviewer', 'opus', 'max', true)).toBeUndefined();

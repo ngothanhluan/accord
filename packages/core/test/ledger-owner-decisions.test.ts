@@ -8,7 +8,7 @@ import { scopeSnapshot, v2Review } from '../../../test/helpers/review-v2.js';
 const withLedger = (ledger: string) => scopeSnapshot({ review: v2Review([[{ lines: ['No findings'] }]]), ledger });
 
 describe('ownerDecisionFor', () => {
-  it('finds the line written for its finding through the loader, and nothing for another finding (17-ac-2)', () => {
+  it('risk:regression finds the line written for its finding through the loader, and nothing for another finding (17-ac-2)', () => {
     const snap = withLedger('## Owner decisions\n- accepts review 3.2: "ship it; the header is not reachable" — the oversize path stays unguarded\n');
     // scopeSnapshot's own three lines come first: the heading is line 4, the accept line is line 5
     expect(ownerDecisionFor(snap, 'T-1', { kind: 'review', round: 3, n: 2, cycle: 1 })).toEqual({
@@ -87,7 +87,7 @@ describe('the Owner decisions grammar', () => {
     expect(l.ownerDecisionsUnread).toBeUndefined();
   });
 
-  it('keeps the section out of the result when it holds nothing, and a quote in the open part', () => {
+  it('risk:parsing keeps the section out of the result when it holds nothing, and a quote in the open part', () => {
     expect('ownerDecisions' in read('## Rulings\n- Ruling: x\n')).toBe(false);
     expect('ownerDecisionsUnread' in read('## Owner decisions\n<!-- none yet -->\n\n')).toBe(false);
     expect(read(ledger('- accepts review 2.1: "ship it" — the "oversize" path stays open')).ownerDecisions).toEqual([
@@ -121,7 +121,7 @@ describe('the Owner decisions grammar', () => {
 describe('ownerDecisionLine', () => {
   const SHAPE = /^- accepts (review|approach) 3\.2( cycle 2)?: "<the owner's words>" — <what stays open>$/;
 
-  it('prints the line a refusal asks the session to write: the cycle only for cycle 2 and later (17-ac-2)', () => {
+  it('risk:regression prints the line a refusal asks the session to write: the cycle only for cycle 2 and later (17-ac-2)', () => {
     expect(ownerDecisionLine({ kind: 'review', round: 3, n: 2, cycle: 1 })).toBe('- accepts review 3.2: "<the owner\'s words>" — <what stays open>');
     expect(ownerDecisionLine({ kind: 'approach', round: 3, n: 2, cycle: 1 })).toBe('- accepts approach 3.2: "<the owner\'s words>" — <what stays open>');
     expect(ownerDecisionLine({ kind: 'review', round: 3, n: 2, cycle: 2 })).toBe('- accepts review 3.2 cycle 2: "<the owner\'s words>" — <what stays open>');
@@ -129,7 +129,7 @@ describe('ownerDecisionLine', () => {
     for (const kind of ['review', 'approach'] as const) for (const cycle of [1, 2]) expect(ownerDecisionLine({ kind, round: 3, n: 2, cycle })).toMatch(SHAPE);
   });
 
-  it('never carries a Ruling prefix, and parses back once the two placeholders are text (D-03, D-14)', () => {
+  it('risk:parsing never carries a Ruling prefix, and parses back once the two placeholders are text (D-03, D-14)', () => {
     for (const kind of ['review', 'approach'] as const) {
       for (const cycle of [1, 2]) {
         const printed = ownerDecisionLine({ kind, round: 3, n: 2, cycle });

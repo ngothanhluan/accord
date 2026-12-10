@@ -25,7 +25,7 @@ const box = (...args: Parameters<typeof finalReviewRepo>): FinalReviewBox => {
   return b;
 };
 
-const SMELL_BLOCK = `### Lens smell (built in)\non_finding: block; on every lane M, L or P ticket; dispatch accord-reviewer with lens smell and the checklist below\n\n${SMELL_LENS.body.trim()}`;
+const SMELL_BLOCK = `### Lens smell (built in)\non_finding: block; on every lane M, L or P ticket; dispatch accord-reviewer model=sonnet effort=medium with lens smell and the checklist below\n\n${SMELL_LENS.body.trim()}`;
 const advBlock = (base: string): string =>
   `### Lens adversarial (built in)\non_finding: ask; once, in the final review of every lane M, L or P ticket; dispatch accord-reviewer model=opus effort=high with lens adversarial on the package that accord review-package T-1 --lens adversarial --base ${base} --out lens-adversarial.md writes, and give it no other file\n\n${ADVERSARIAL_LENS.body.trim()}`;
 

@@ -205,7 +205,7 @@ it('risk:regression a <name>:<path> entry matches the ## Repository <name> diff 
   expect(res.out).toContain('## Repository tools');
   const text = section(res.out) as string;
   expect(text).toContain('### Lens plain-docs');
-  expect(text).toContain('### Lens tools-src\non_finding: ask; paths: tools:src/; dispatch accord-reviewer with lens tools-src');
+  expect(text).toContain('### Lens tools-src\non_finding: ask; paths: tools:src/; dispatch accord-reviewer model=sonnet effort=medium with lens tools-src');
   expect(text).not.toContain('### Lens tools-docs');
   expect(text).not.toContain('### Lens plain-src');
   expect(text.indexOf('### Lens plain-docs')).toBeLessThan(text.indexOf('### Lens tools-src'));

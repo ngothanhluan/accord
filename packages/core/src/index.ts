@@ -114,6 +114,8 @@ export type { Strictness } from './config/strictness.js';
 export { FLOOR_STAGES, LOCKED, NO_OFF, OVERRIDABLE, STAGE_OF, SWITCHABLE_STAGES, effectiveLevel, floorProblems, levelRefusal, stageOff } from './gate/floor.js';
 export type { ConfigStage, RuleLevel, StageName } from './gate/floor.js';
 export { checkFixDispatch } from './round/dispatch.js';
+export { ownerDecisionFor } from './round/owner.js';
+export type { OwnerDecision, OwnerDecisionAt } from './round/owner.js';
 export { configPin, loadConfig } from './load/config.js';
 export { lintSnapshot } from './lint/index.js';
 export { agentsConfig } from './lint/agents.js';

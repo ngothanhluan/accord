@@ -369,6 +369,11 @@ export interface Ledger {
   wordingOnly?: { path: string; reason: string }[]; // every 'Wording-only: <path> — <reason>' line; absent when none
   // '- <review|plan|approach> <r>.<n>[ cycle <k>]: …' lines of the first '## Deferred' section; failingCase: the line holds ' — failing case: <case>' (ST-LN-91 D-12); absent when none
   deferred?: { kind: 'review' | 'plan' | 'approach'; round: number; n: number; cycle: number; failingCase?: true }[];
+  // Phase 17 D-03, D-14: the owner's per-finding accepts, from the first '## Owner decisions' section: `- accepts <review|approach> <r>.<n>[ cycle <k>]: "<the owner's words>"[ — <what stays open>]`; cycle is 1
+  // when absent, line is the file line; never a Ruling; absent when there are none
+  ownerDecisions?: { kind: 'review' | 'approach'; round: number; n: number; cycle: number; words: string; open?: string; line: number }[];
+  // every other non-blank line of that section (no quoted words, a bad id, an unknown kind, a `Ruling:` line), comments and fences left out, cut at 160 characters, so a refusal can name it; absent when there are none
+  ownerDecisionsUnread?: { line: number; text: string }[];
   // the '## Epic lessons' section's non-blank lines with their file line numbers, closed comments removed; a line that opens a comment that never closes is kept as written, so the reader withholds it
   // (ST-LN-28 D-15, Phase 08.8 D-05); absent when there are none
   epicLessons?: Line[];

@@ -194,3 +194,16 @@ it('risk:security the schema refuses pr.ci_paths entries that climb out of the r
   expect(ok.code, ok.out + ok.err).toBe(0);
   expect(readFileSync(join(repo, 'accord', 'config.yml'), 'utf8')).toMatch(/ci_paths:\s*\n?\s*(- ci\/|\[ci\/\])/);
 }, 180_000);
+
+it('risk:fail-open accord pr refuses, naming the git error and the fix, when the files of the pull request cannot be read, instead of building a body with no Outside the criteria section', async () => {
+  const repo = branch({ '.github/workflows/deploy.yml': 'name: deploy\n' }, undefined, { '.github/pull_request_template.md': ['## Description', '', '## Rollout notes', ''].join('\n') });
+  // a clone whose default branch is neither origin/HEAD, origin/main nor origin/master: the range cannot be built
+  gitRun(repo, 'update-ref', '-d', 'refs/remotes/origin/main');
+  const r = await run(['pr', 'T-1'], repo);
+  expect(r.code, r.out + r.err).toBe(1);
+  expect(r.out).toMatch(/^refused: the files this pull request changes could not be read \(no default branch or slice range to compare with\)/m);
+  expect(r.out).toContain('git remote set-head origin');
+  expect(r.out).not.toContain('title:');
+  expect(r.out).not.toContain('body-file:');
+  expect(existsSync(bodyFile(repo))).toBe(false);
+}, 120_000);

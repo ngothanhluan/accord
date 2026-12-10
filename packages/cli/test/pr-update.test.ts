@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { bodyFile, branch as branchOf, checkFile, claimsFile, fakePull, headOf, liveBody, OLD, recordCheck } from './helpers/pr-body.js';
 import type { Pull } from './helpers/pr-body.js';
-import { cleanup, run } from './helpers/repo.js';
+import { cleanup, commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
 
 vi.mock('../package.json', async (orig) => {
   const m = await orig<{ default: Record<string, unknown> }>();
@@ -168,3 +168,22 @@ it('risk:data-loss a body whose markers are doubled or missing is not touched: -
   expect(b.out).toContain('refused: the body block was not regenerated: the body holds no accord block\n');
   expect(bare.edits()).toHaveLength(0);
 }, 300_000);
+
+it('risk:fail-open accord pr --update does not replace a block that has an Outside the criteria section with one missing it when the changed files cannot be read: nothing is sent', async () => {
+  const repo = branch();
+  writeFiles(repo, {
+    'src/shared.ts': 'export type T = 1;\n',
+    'accord/tickets/T-1/ledger.md': '# Ledger\n\n## Rulings\n- Ruling: `src/shared.ts` holds the shared type — the plan did not foresee it — a second copy\n',
+  });
+  commitMsg(repo, 'feat: the shared type');
+  const live = await liveBody(repo);
+  expect(live).toContain('Outside the criteria');
+  const head = headOf(repo);
+  recordCheck(repo, live, head);
+  gitRun(repo, 'update-ref', '-d', 'refs/remotes/origin/main');
+  const fake = pull({ head, bodies: [live] });
+  const r = await run(['pr', '--update', 'T-1'], repo);
+  expect(r.code, r.out + r.err).toBe(1);
+  expect(r.out).toMatch(/^refused: the body block was not regenerated: the files this pull request changes could not be read/m);
+  expect(fake.edits()).toHaveLength(0);
+}, 240_000);

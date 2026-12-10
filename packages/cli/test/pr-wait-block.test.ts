@@ -118,6 +118,26 @@ it('risk:data-loss a body whose markers are doubled or missing is not touched: o
   expect(second.edits()).toHaveLength(0);
 }, 300_000);
 
+it('risk:fail-open a block with an Outside the criteria section is not replaced by one without it when the changed files cannot be read: one reason line and no edit', async () => {
+  fakeClock();
+  const repo = branch();
+  writeFiles(repo, {
+    'src/shared.ts': 'export type T = 1;\n',
+    'accord/tickets/T-1/ledger.md': ['# Ledger', '', '## Rulings', '- Ruling: `src/shared.ts` holds the shared type — the plan did not foresee it — a second copy', ''].join('\n'),
+  });
+  commitMsg(repo, 'feat: the shared type');
+  const live = await liveBody(repo);
+  expect(live).toContain('Outside the criteria');
+  const head = headOf(repo);
+  gitRun(repo, 'update-ref', '-d', 'refs/remotes/origin/main');
+  const fake = pulls({ head, bodies: [live], views: [{}, MERGED] });
+  const r = await run(['pr', 'wait', 'T-1'], repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(lines(r.out, 'pr-wait: body block')).toHaveLength(1);
+  expect(lines(r.out, 'pr-wait: body block')[0]).toContain('not regenerated: the files this pull request changes could not be read');
+  expect(fake.edits()).toHaveLength(0);
+}, 240_000);
+
 it('risk:regression a ticket claimed before the block gets no body line and no edit from the wait', async () => {
   fakeClock();
   const repo = claimedRepo('0.33.1', {}, '');

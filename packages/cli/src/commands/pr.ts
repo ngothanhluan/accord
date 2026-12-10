@@ -190,8 +190,8 @@ function blockedLane(ctx: CommandContext, snapshot: CommandContext['snapshot'], 
   return claimPinBefore(withClaimPins(ctx.root, snapshot, id), id, PR_BODY_BLOCK_FROM) ? undefined : lane;
 }
 
-/** The paths this pull request changes: slice `n`'s range when given, else the merge base with the default ref to HEAD. Undefined when git cannot say, with one warning. */
-function changedPaths(ctx: CommandContext, snapshot: CommandContext['snapshot'], id: string, n: number | undefined): string[] | undefined {
+/** The paths this pull request changes: slice `n`'s range when given, else the merge base with the default ref to HEAD; `{ error }` (git's first error line) when git cannot say. */
+function readChanged(ctx: CommandContext, snapshot: CommandContext['snapshot'], id: string, n: number | undefined): { paths: string[] } | { error: string } {
   try {
     let range: { base: string; tip: string } | undefined;
     if (n !== undefined) range = sliceRange(ctx.root, snapshot, id, n);
@@ -200,17 +200,30 @@ function changedPaths(ctx: CommandContext, snapshot: CommandContext['snapshot'],
       range = def === undefined ? undefined : { base: mergeBaseOf(ctx.root, def, 'HEAD'), tip: 'HEAD' };
     }
     if (range === undefined) throw new Error('no default branch or slice range to compare with');
-    return git(ctx.root, ['diff', '--name-only', '--no-renames', '-z', `${range.base}...${range.tip}`, '--']).split('\0').filter((p) => p !== '');
+    return { paths: git(ctx.root, ['diff', '--name-only', '--no-renames', '-z', `${range.base}...${range.tip}`, '--']).split('\0').filter((p) => p !== '') };
   } catch (err) {
-    ctx.stderr.write(shown(`warning: the files of this pull request could not be read, so the body lists no Outside the criteria section: ${(err as Error).message.split('\n')[0]}`) + '\n');
-    return undefined;
+    return { error: (err as Error).message.split('\n')[0] };
   }
 }
 
-/** The `Outside the criteria` lines of a lane M, L or P pull request (its undeclared files and every changed CI file, each with its Ruling) and the files that have none; undefined when the changed files are unknown. */
-function outsideSection(ctx: CommandContext, snapshot: CommandContext['snapshot'], id: string, n: number | undefined): ReturnType<typeof outsideCriteria> | undefined {
-  const changed = changedPaths(ctx, snapshot, id, n);
-  if (changed === undefined) return undefined;
+/** The paths this pull request changes, or undefined with one warning when git cannot say: the claims file then lists no files. */
+function changedPaths(ctx: CommandContext, snapshot: CommandContext['snapshot'], id: string, n: number | undefined): string[] | undefined {
+  const read = readChanged(ctx, snapshot, id, n);
+  if ('error' in read) {
+    ctx.stderr.write(shown(`warning: the files of this pull request could not be read, so the claims file lists none: ${read.error}`) + '\n');
+    return undefined;
+  }
+  return read.paths;
+}
+
+/**
+ * The `Outside the criteria` lines of a lane M, L or P pull request (its undeclared files and every changed CI file, each with its Ruling) and the files that have none; `{ unreadable }` (git's error) when the changed files
+ * cannot be read, since a pull request whose files are unknown cannot be shown to have none outside the criteria.
+ */
+function outsideSection(ctx: CommandContext, snapshot: CommandContext['snapshot'], id: string, n: number | undefined): ReturnType<typeof outsideCriteria> | { unreadable: string } {
+  const read = readChanged(ctx, snapshot, id, n);
+  if ('error' in read) return { unreadable: read.error };
+  const changed = read.paths;
   const extra = ctx.snapshot.config?.pr?.ci_paths ?? [];
   return outsideCriteria({ undeclared: undeclaredFiles(snapshot, id, changed) ?? [], ci: changed.filter((p) => isCiFile(p, extra)), rulings: workOf(snapshot, id)?.ledger?.rulings ?? [] });
 }
@@ -345,16 +358,17 @@ function blockParts(
 
 /**
  * GitHub #523: accord's marked block of a pull request body made from `head`: the slice block, the earlier slices touched, the deploy order, the product lines, `Outside the criteria` and what the owner accepted. A file outside the
- * criteria or a CI file with no Ruling makes it `{ missing }` and nothing is built. `accord pr` and the commands that keep the block current (`--update`, `pr wait`) build it here, so they cannot differ.
+ * criteria or a CI file with no Ruling makes it `{ missing }`, and changed files git cannot read make it `{ unreadable }`; nothing is built in either case. `accord pr` and the commands that keep the block current (`--update`, `pr wait`) build it here, so they cannot differ.
  */
 function markedBlock(
   ctx: CommandContext,
   snapshot: CommandContext['snapshot'],
   id: string,
   at: { marked: 'M' | 'L' | 'P' | 'S'; slice: { n: number; of: number } | undefined; collapsed: boolean; head: string; slicePart: string; productLines: string; order: string },
-): { block: string } | { missing: { path: string; ci: boolean }[] } {
+): { block: string } | { missing: { path: string; ci: boolean }[] } | { unreadable: string } {
   const { slice } = at;
   const outside = at.marked === 'S' ? undefined : outsideSection(ctx, snapshot, id, slice?.n);
+  if (outside !== undefined && 'unreadable' in outside) return outside;
   if (outside !== undefined && outside.missing.length > 0) return { missing: outside.missing };
   // the accepts are the final review's: the body of the whole ticket and of the last slice carry them, a slice below the last that carries no later work does not
   const accepts = slice === undefined || slice.n === slice.of || at.collapsed ? acceptedByOwner(snapshot, id) : [];
@@ -419,6 +433,7 @@ export function blockedBody(
   const { productLines, slicePart } = blockParts(ctx, snapshot, id, { slice, part, facts, collapsed });
   const order = slice === undefined ? '' : deployOrderBlock(workOf(snapshot, id)?.plan?.slices ?? []);
   const made = markedBlock(ctx, snapshot, id, { marked, slice, collapsed, head: live.head, slicePart, productLines, order });
+  if ('unreadable' in made) return { refused: unreadableWhy(made.unreadable) };
   if ('missing' in made) return { refused: missingWhy(id, made.missing) };
   const replaced = replaceBlock(live.body, made.block);
   return 'refused' in replaced ? replaced : { body: replaced.body, facts, part };
@@ -443,6 +458,10 @@ function checkedFor(ctx: CommandContext, id: string, hash: string, head: string)
     return false;
   }
 }
+
+/** What `refused:` says when the changed files cannot be read: the git error and the fix (the default branch must be known to git). */
+const unreadableWhy = (error: string): string =>
+  shown(`the files this pull request changes could not be read (${error}), so the Outside the criteria section cannot be built - fix: make the default branch known (git remote set-head origin <branch>, or git remote set-head origin -a) and run git fetch origin`);
 
 /** One `refused:` line per listed file with no Ruling, with the line to add, exit 1: no `title:`, no `body-file:`, no file written. */
 function refuseOutside(ctx: CommandContext, id: string, missing: readonly { path: string; ci: boolean }[]): number {
@@ -534,6 +553,10 @@ export function pr(ctx: CommandContext, id: string, options: { slice?: string; c
   // GitHub #523: for a lane M, L, P or S ticket claimed at or after PR_BODY_BLOCK_FROM (`marked`) accord's part of the body is one marked block that carries the head it was made from
   if (marked !== undefined) {
     const made = markedBlock(ctx, snapshot, id, { marked, slice, collapsed, head: git(ctx.root, ['rev-parse', 'HEAD']).trim(), slicePart, productLines, order });
+    if ('unreadable' in made) {
+      ctx.stdout.write(`refused: ${unreadableWhy(made.unreadable)}, then run accord pr ${id}${slice === undefined ? '' : ` --slice ${slice.n}`} again\n`);
+      return 1;
+    }
     if ('missing' in made) return refuseOutside(ctx, id, made.missing);
     body = made.block + '\n\n' + body;
   } else {

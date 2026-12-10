@@ -21,6 +21,7 @@ import { exemptCopies, securityRoundRanges } from '../load/security-facts.js';
 import { shown as printable } from '../load/script-trust.js';
 import { withSliceRounds } from '../load/slice-rounds.js';
 import { branchRef, sliceHomeOf, sliceStart } from '../load/slice-size.js';
+import { withSliceTouched } from '../load/slice-touched.js';
 import { sliceOfBranch } from '../load/slices.js';
 import { slopFacts } from '../load/slop-facts.js';
 import { nearestCode, readWalk } from '../load/walk.js';
@@ -507,6 +508,27 @@ function approachRisksSection(claimed: RepoSnapshot, id: string): string | undef
   ].join('\n');
 }
 
+const EARLIER_TOUCHED_HEADING = '## Earlier slices touched';
+
+/**
+ * GitHub #523 (item 3): on `slice/<id>/<n>` (n of 2 or more) of a sliced lane M, L or P ticket claimed at or after SLICE_CHECKS_FROM, the earlier slices whose delivered files this slice's diff changes, one line each
+ * (`slice <k> (not merged yet|merged): <files>`), then what the person does about it. Absent when this slice changes no file of an earlier slice, and for any other checkout or ticket; a range git cannot read is
+ * `(cannot tell: <why>)`, never an empty section. Read only, and git alone: no `gh`.
+ */
+function earlierSlicesSection(ctx: CommandContext, claimed: RepoSnapshot, id: string): string | undefined {
+  const slice = currentSlice(ctx, id);
+  if (slice === undefined || slice.repo !== undefined || slice.n < 2) return undefined;
+  const fact = withSliceTouched(ctx.root, claimed, id, slice.n).sliceTouched?.[id];
+  if (fact === undefined) return undefined;
+  if ('error' in fact) return `(cannot tell: ${printable(fact.error)})`;
+  if (fact.touched.length === 0) return undefined;
+  return [
+    ...fact.touched.map((t) => `slice ${t.slice} (${t.merged ? 'merged' : 'not merged yet'}): ${t.files.map(printable).join(', ')}`),
+    '',
+    "A change to a file an earlier slice delivered is a warning only. While that slice's pull request is open the change belongs on its branch, merged forward. Round 1 of this slice runs the slice-integration lens, and this slice's verify judges those slices' criteria again.",
+  ].join('\n');
+}
+
 const SAFE_ALONE_HEADING = '## Safe alone';
 
 /**
@@ -888,6 +910,9 @@ export function reviewPackage(ctx: CommandContext, id: string, options: { base?:
   const changedTests = changedTestsSection(ctx, id, ticket.frontmatter?.lane);
   if (changedTests !== undefined) shown.push('## Tests changed since the red-first task', changedTests);
   shown.push('## Rulings that name a file', rulingsSection(ctx, id));
+  // GitHub #523 (item 3): a later slice that changes what an earlier slice delivered is named, on every package of the slice
+  const touchedEarlier = earlierSlicesSection(ctx, claimed, id);
+  if (touchedEarlier !== undefined) shown.push(EARLIER_TOUCHED_HEADING, touchedEarlier);
   // GitHub #521: round 1 alone (no recorded round, no --base) answers each approach risk the owner accepted against the built code
   if (options.base === undefined && roundless) {
     const risks = approachRisksSection(claimed, id);

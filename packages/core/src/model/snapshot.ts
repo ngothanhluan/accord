@@ -632,6 +632,10 @@ export interface RepoSnapshot {
   // order, every cycle) at or before the start of the slice in work, so the budget counts only the rounds after them; `error` when git could not say where the slice starts, and then every round of the cycle counts (fail closed). Absent when the
   // host supplies none (no slices, no version 2 record, a ticket claimed earlier, a slice of another repository).
   sliceRounds?: Record<string, { before: number } | { error: string }>;
+  // GitHub #523 (item 3), from SLICE_CHECKS_FROM: host-supplied by `accord review-package` on a slice branch and by `accord gate done` for slice `n` (2 or more) of a sliced lane M, L or P ticket: for each earlier slice of this repository whose
+  // delivered files slice `n`'s own diff changes, the slice number, those files (ticket records and the config's `generated:` paths left out) and whether that slice's tip is already an ancestor of the default ref (`merged`, a git proxy). `n` is
+  // the slice the fact was read for. `error` when git could not read a slice range, and then every earlier slice counts as touched (fail closed). Absent when the host supplies none (no slices, a claim before the cut-off, a slice of another repository).
+  sliceTouched?: Record<string, { n: number; touched: { slice: number; files: string[]; merged: boolean }[] } | { error: string }>;
   // Phase 10 D-14, T-10-07: host-supplied by `accord round --approach` and `--plan` for a ticket claimed at or after DOES_NOT_HOLD_FROM: for each `<path>:<line>` a finding of its plan or approach record answers `does not hold`, whether the place exists in
   // the working tree (a relative path inside it, no `..`, no link, a regular file with at least that many lines). A place with no entry is not known to exist. Absent when the host supplies none.
   places?: Record<string, Record<string, boolean>>;

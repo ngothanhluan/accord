@@ -10,7 +10,8 @@ import { fixScopeProblems } from './fixscope.js';
 import { groundsDeferred, groundsOn, groundsProblems } from './grounds.js';
 import { judgeBlocking, judgeDropped, judgeProblems, judgeWaitingReason } from './judge.js';
 import { kindProblems } from './kinds.js';
-import { lensAsks, lensDeferred, lensMarkProblems, lensProblems, lensWarns } from './lens.js';
+import { adversarialAsks, lensAsks, lensDeferred, lensMarkProblems, lensProblems, lensWarns } from './lens.js';
+import { ownerDecisionLine } from './owner.js';
 import { ACCEPTED_RISK_FROM, APPROACH_CAP_FROM, CRITIC_ONCE_FROM, PLAN_CAP_FROM, REVIEW_BUDGET_FROM, claimPinBefore, claimPinError, claimPinNote } from './pin.js';
 import { pendingAddedCode, scopeProblems } from './scope.js';
 import { securityHints, securityProblems } from './security.js';
@@ -793,14 +794,23 @@ function nextRoundOf(snapshot: RepoSnapshot, id: string, kind: RoundKind): Round
   // Phase 11 D-06, Ruling R13: the open Must and Should findings of the cycle are only those of an `ask` team lens, no fix waits for its re-review: the end of the review loop. No executor is sent for them;
   // each is put to the owner, who fixes it, defers it with a `## Deferred` line or accepts it (the forms Done reads). Any other open Must or Should goes on as before, and so does a risk finding.
   if (kind === 'review' && awaiting.length === 0) {
-    const asks = lensAsks(snapshot, id, k - 1);
+    const adversarial = adversarialAsks(snapshot, id, k - 1);
+    const asks = [...lensAsks(snapshot, id, k - 1), ...adversarial].sort((a, b) => a.p - b.p || (a.f.n ?? 0) - (b.f.n ?? 0));
     const leave = deferredFor(snapshot, id, kind, k - 1);
     const others = cyc.rounds.some((r) => r.findings.some((f) => f.severity !== 'Nice' && (f.state === undefined || f.state === 'open') && !leave.has(f)));
     if (asks.length > 0 && !others) {
       const names = [...new Set(asks.map((a) => a.lens))];
       const rounds = [...new Set(asks.map((a) => a.p))].map((round) => ({ round, lines: asks.filter((a) => a.p === round).map((a) => a.f.text) }));
+      // GitHub #520: an adversarial finding is answered by a fix or by the owner's accept line in the ledger, and by nothing else, so the reason names that line.
+      const first = adversarial[0];
+      const reasons = [`the open findings of this cycle are lens ${names.join(', ')}'s, which asks the owner (on_finding: ask): put each to the owner`];
+      if (first !== undefined) {
+        reasons.push(
+          `a finding of lens adversarial is answered by a fix (fixed in <sha>) or by the owner's accept, written under ## Owner decisions in accord/tickets/${id}/ledger.md as: ${ownerDecisionLine({ kind: 'review', round: first.p, n: first.f.n!, cycle: first.cycle })}; a deferral and verdict: accepted-by-owner do not answer it`,
+        );
+      }
       return stop(
-        [`the open findings of this cycle are lens ${names.join(', ')}'s, which asks the owner (on_finding: ask): put each to the owner`],
+        reasons,
         L,
         { findings: rounds, ask: asks.map((a) => `${a.p}.${a.f.n} lens ${a.lens}`) },
       );
@@ -865,7 +875,11 @@ function nextRoundOf(snapshot: RepoSnapshot, id: string, kind: RoundKind): Round
 const lensLines = (answer: RoundAnswer): string[] => [
   ...(answer.accepted ?? []).map((a) => `accepted: ${a}\n`),
   ...(answer.warn ?? []).map((w) => `warn: ${w}: listed in the verify report, never blocks\n`),
-  ...(answer.ask ?? []).map((a) => `ask: ${a}: the owner decides: fix, defer with a ## Deferred line, or accept with verdict: accepted-by-owner\n`),
+  ...(answer.ask ?? []).map((a) =>
+    a.endsWith(' lens adversarial')
+      ? `ask: ${a}: the owner decides: fix, or accept with a line under ## Owner decisions in the ledger; a deferral and verdict: accepted-by-owner do not answer it\n`
+      : `ask: ${a}: the owner decides: fix, defer with a ## Deferred line, or accept with verdict: accepted-by-owner\n`,
+  ),
   ...(answer.securityHint ?? []).map((h) => `${h}\n`),
 ];
 

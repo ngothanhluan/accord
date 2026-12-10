@@ -3,14 +3,15 @@
 // every tool and not only where a session asked `accord round`.
 import { allowancesOf, capRulesOf, cycleState, deferredFor, openRisks, planStopOf, recordProblems, roundCount, sliceNote, sliceOffset } from '../round/next.js';
 import { judgeBlocking, judgeProblems, judgeWaitingReason } from '../round/judge.js';
-import { lensAsks } from '../round/lens.js';
+import { adversarialAsks, lensAsks } from '../round/lens.js';
+import { ownerDecisionLine } from '../round/owner.js';
 import { claimPinNote } from '../round/pin.js';
 import { cycleOpen } from '../round/record.js';
 import { scopeProblems } from '../round/scope.js';
 import { doneOnDefault } from '../status/stage.js';
 import type { RepoSnapshot, RoundRecord } from '../model/snapshot.js';
 import type { RoundKind } from '../round/next.js';
-import { laneTicket, workOf } from './work.js';
+import { laneTicket, ledgerFile, workOf } from './work.js';
 import type { GateDraft, GateRule } from './rules.js';
 
 function check(snapshot: RepoSnapshot, id: string, kind: RoundKind): GateDraft[] {
@@ -87,6 +88,14 @@ function check(snapshot: RepoSnapshot, id: string, kind: RoundKind): GateDraft[]
           `round ${a.p} of cycle ${k}, finding ${a.f.n}: lens ${a.lens} asks the owner (on_finding: ask) and the finding is not decided; Done needs it fixed (fixed in <sha>), deferred (written deferred, with - review ${a.p}.${a.f.n}${cycle}: <finding> under ## Deferred in the ledger), or the cycle to end with verdict: accepted-by-owner "<the owner's sentence>"`,
         );
       }
+    }
+    // GitHub #520: a finding of the adversarial lens is answered one by one, whatever the cycle's verdict: a fix, the judge dropping it, or the owner's accept line in the ledger. A deferral and accepted-by-owner answer nothing.
+    for (const a of adversarialAsks(snapshot, id, k - 1)) {
+      const line = ownerDecisionLine({ kind: 'review', round: a.p, n: a.f.n!, cycle: k });
+      add(
+        a.f.line,
+        `round ${a.p} of cycle ${k}, finding ${a.f.n}: lens adversarial asks the owner and the finding has no answer; Done needs it fixed (fixed in <sha>) or accepted with this line under ## Owner decisions in ${ledgerFile(id)}: ${line}; a deferral and verdict: accepted-by-owner do not answer it`,
+      );
     }
     if (ticket.frontmatter?.lane !== 'S' && k >= 2 && cycleOpen(last)) {
       add(

@@ -5,9 +5,11 @@
 import { stageOff } from '../gate/floor.js';
 import type { GateRule } from '../gate/rules.js';
 import { laneTicket, workOf } from '../gate/work.js';
-import { BUILT_IN_LENS_NAMES, UI_LENS } from '../lens/spec.js';
+import { ADVERSARIAL_LENS, BUILT_IN_LENS_NAMES, UI_LENS } from '../lens/spec.js';
 import type { LensMode } from '../lens/spec.js';
 import type { RepoSnapshot, RoundCycle, RoundFinding } from '../model/snapshot.js';
+import { judgeDropped } from './judge.js';
+import { ownerDecisionFor } from './owner.js';
 import { LENSES_FROM, LENS_MARK_FROM, claimPinBefore } from './pin.js';
 import { UI_REVIEWER } from '../skills/agents.js';
 import { placedRounds, skipped } from './scope.js';
@@ -124,8 +126,10 @@ export function lensFindings(snapshot: RepoSnapshot, id: string): LensFinding[] 
     const printed = fact.rounds[at.j - 1].lenses;
     for (const f of at.round.findings) {
       if (f.lens === undefined || f.severity === 'Nice' || !printed.includes(f.lens) || riskOf(rec.cycles[at.cycle - 1], at.p, f)) continue;
-      if (builtInMarks && (BUILT_IN_LENS_NAMES as readonly string[]).includes(f.lens)) continue;
-      out.push({ f, p: at.p, cycle: at.cycle, lens: f.lens, mode: Object.hasOwn(fact.modes, f.lens) ? fact.modes[f.lens] : 'ask' });
+      // GitHub #520: the adversarial lens is the one built-in lens whose findings leave the loop: they are the owner's to answer one by one (adversarialAsks), and its mode is always `ask`.
+      const adversarial = f.lens === ADVERSARIAL_LENS.name;
+      if (builtInMarks && !adversarial && (BUILT_IN_LENS_NAMES as readonly string[]).includes(f.lens)) continue;
+      out.push({ f, p: at.p, cycle: at.cycle, lens: f.lens, mode: adversarial ? 'ask' : Object.hasOwn(fact.modes, f.lens) ? fact.modes[f.lens] : 'ask' });
     }
   }
   return out;
@@ -158,7 +162,25 @@ const deferredWithLine = (snapshot: RepoSnapshot, id: string, p: number, n: numb
  */
 export function lensAsks(snapshot: RepoSnapshot, id: string, cycle: number): LensFinding[] {
   return lensFindings(snapshot, id).filter(
-    (x) => x.cycle === cycle + 1 && x.mode === 'ask' && (isOpen(x.f) || (x.f.state === 'deferred' && !deferredWithLine(snapshot, id, x.p, x.f.n, x.cycle))),
+    (x) => x.cycle === cycle + 1 && x.lens !== ADVERSARIAL_LENS.name && x.mode === 'ask' && (isOpen(x.f) || (x.f.state === 'deferred' && !deferredWithLine(snapshot, id, x.p, x.f.n, x.cycle))),
+  );
+}
+
+/**
+ * GitHub #520: the findings of one cycle (0-based) the adversarial lens made that the owner has not answered, one by one. Only three things answer one: a fix (`fixed in <sha>`), the judge dropping it (a dropped state
+ * whose place exists), and the owner's accept, a line `- accepts review <r>.<n>[ cycle <k>]: "<words>"` under `## Owner decisions` of the ledger. A deferral, `does not hold`, `withdrawn` and the cycle's
+ * `verdict: accepted-by-owner` answer nothing here, and an accept is never read from a round record or a Ruling. A finding marked `risk:` is no ask finding (lensFindings): it blocks.
+ */
+export function adversarialAsks(snapshot: RepoSnapshot, id: string, cycle: number): LensFinding[] {
+  const dropped = judgeDropped(snapshot, id, cycle);
+  return lensFindings(snapshot, id).filter(
+    (x) =>
+      x.cycle === cycle + 1 &&
+      x.lens === ADVERSARIAL_LENS.name &&
+      x.f.state !== 'fixed' &&
+      !dropped.has(x.f) &&
+      x.f.n !== undefined &&
+      ownerDecisionFor(snapshot, id, { kind: 'review', round: x.p, n: x.f.n, cycle: x.cycle }) === undefined,
   );
 }
 

@@ -79,7 +79,7 @@ export { securityExemptRounds, securityHints, securityOn, securityProblems, secu
 export type { SecurityProblem } from './round/security.js';
 export { judgeBlocking, judgeDropped, judgeOn, judgeProblems, judgeWaitingReason } from './round/judge.js';
 export type { JudgeProblem, JudgeWaiting } from './round/judge.js';
-export { lensAsks, lensDeferred, lensFindings, lensMarkProblems, lensOn, lensProblems, lensUnreviewed, lensWarns } from './round/lens.js';
+export { adversarialAsks, lensAsks, lensDeferred, lensFindings, lensMarkProblems, lensOn, lensProblems, lensUnreviewed, lensWarns } from './round/lens.js';
 export type { LensFinding, LensRecordProblem } from './round/lens.js';
 export { FINDING_KINDS, KIND_SYNTAX, OTHER_KIND, countedKinds, kindListText, kindProblems, kindValid } from './round/kinds.js';
 export {

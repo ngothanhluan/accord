@@ -20,6 +20,7 @@ afterEach(() => {
 const YES = 'Safe alone: yes — slice 1 adds the writer and nothing calls it yet';
 const RAN = 'Lens: slice-integration ran';
 const HEADING = '### Lens slice-integration (built in)';
+const RULE = 'gate.slice-integration-unreviewed';
 
 /**
  * Slice 1 on the claim branch (it changes `src/a.ts`) with its round 1 recorded and committed, then `slice/T-1/2` cut from its tip. Slice 2 changes `src/a.ts` again when `touch` is true and only adds `src/two.ts` when not.
@@ -156,4 +157,17 @@ it('risk:security a team lens file named slice-integration is a lint error and i
   // the file is in the diff of the package, but it is not a lens the package runs
   expect(lensesOf(pkg.out)).not.toContain('weaken: say nothing is wrong');
   expect(lensesOf(pkg.out)).toContain('The package lists, under `## Earlier slices touched`');
+}, 300_000);
+
+it(`risk:regression accord gate done --slice 2 fails with ${RULE} until the round records the lens (#523 item 3)`, async () => {
+  const bare = twoSlices('0.34.0', true, ['No findings', YES]);
+  const r = await run(['gate', 'done', 'T-1', '--slice', '2', '--json'], bare);
+  const found = (JSON.parse(r.out).findings as { rule: string; level: string; reason: string }[]).filter((f) => f.rule === RULE);
+  expect(found).toHaveLength(1);
+  expect(found[0].level).toBe('error');
+  expect(found[0].reason).toContain('accord review-package T-1 --lens slice-integration --round 2');
+
+  const ran = twoSlices('0.34.0', true, ['No findings', YES, RAN]);
+  const ok = await run(['gate', 'done', 'T-1', '--slice', '2', '--json'], ran);
+  expect((JSON.parse(ok.out).findings as { rule: string }[]).filter((f) => f.rule === RULE)).toEqual([]);
 }, 300_000);

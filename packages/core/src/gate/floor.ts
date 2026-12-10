@@ -134,6 +134,7 @@ export const STAGE_OF: Readonly<Record<string, StageName>> = {
   'gate.approach-risk-unanswered': 'review',
   // GitHub #523: with the review stage off no round 1 of a slice exists to carry the safe-alone line
   'gate.safe-alone-missing': 'review',
+  'gate.slice-integration-unreviewed': 'review',
   'gate.review-trailing': 'review',
   'gate.review-uncommitted': 'review',
   'gate.review-commit-code': 'review',

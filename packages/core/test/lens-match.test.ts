@@ -63,8 +63,8 @@ describe('parseLens', () => {
     expect(bad.mode).toBe('ask');
   });
 
-  it('risk:parsing the built-in lens names are the role lenses, ui and smell (D-04, D-18)', () => {
-    expect([...BUILT_IN_LENS_NAMES]).toEqual(['intent', 'quality', 'security', 'integration', 'both', 'ui', 'smell', 'adversarial']);
+  it('risk:parsing the built-in lens names are the role lenses, ui, smell, adversarial and slice-integration (D-04, D-18)', () => {
+    expect([...BUILT_IN_LENS_NAMES]).toEqual(['intent', 'quality', 'security', 'integration', 'both', 'ui', 'smell', 'adversarial', 'slice-integration']);
   });
 
   it('risk:security a team file accord/lenses/smell.md has a problem naming the built-in lenses, so lint.lens-file reports it (D-18, T-10.1.1-08)', () => {

@@ -76,7 +76,7 @@ interface Scan {
   findings: ReplyFinding[];
   /** The reply line that says `No findings`. */
   none: number | undefined;
-  /** Lines copied verbatim into a review round: `slop:`, `Confirmed wording-only:`, `Not an interface:` and `Proposed:`. */
+  /** Lines copied verbatim into a review round: `slop:`, `Confirmed wording-only:`, `Not an interface:`, `Approach risk <r>.<n>: holds|does not hold — <place>` and `Proposed:`. */
   copied: { line: number; text: string }[];
   prose: number;
   faults: AppendFault[];
@@ -106,6 +106,8 @@ const RISK_NEUTRAL = /^(?:none|low)$/i;
 // The three line kinds a reviewer reports outside a numbered finding, as the gates read them (load/work.ts); copied verbatim.
 const CONFIRMED = /^Confirmed wording-only:\s+\S.*$/;
 const NOT_INTERFACE = /^Not an interface:\s+\S.*?\s+—\s+.*\S$/;
+// GitHub #521: a reviewer's answer on an approach risk the owner accepted; anchored, one place token of a path with no space, a colon and a line from 1. Read back by the record reader through the same shape.
+const APPROACH_RISK = /^Approach risk [1-9][0-9]*\.[1-9][0-9]*(?: cycle [1-9][0-9]*)?: (?:holds|does not hold) — \S+:[1-9][0-9]*$/i;
 const SEVERITY: Record<string, Severity> = { must: 'Must', should: 'Should', nice: 'Nice' };
 
 const SHOWN = 120;
@@ -170,7 +172,7 @@ function scanReply(reply: string, review: boolean, earlierKinds = false): Scan {
         block = undefined;
         return;
       }
-      if (CONFIRMED.test(kept) || NOT_INTERFACE.test(kept) || SLOP_OK.test(kept)) {
+      if (CONFIRMED.test(kept) || NOT_INTERFACE.test(kept) || APPROACH_RISK.test(kept) || SLOP_OK.test(kept)) {
         out.copied.push({ line, text: kept });
         block = undefined;
         return;

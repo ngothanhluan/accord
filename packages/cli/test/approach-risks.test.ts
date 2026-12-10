@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { APPROACH_ACCEPT_FROM } from '@accord-dev/accord-core';
 import { cleanup, commitAll, commitMsg, makeLaneRepo, run, writeFiles } from './helpers/repo.js';
-import { claimedRepo, codeCommit } from './helpers/review-budget.js';
+import { claimedRepo, codeCommit, finalReviewRepo } from './helpers/review-budget.js';
 import { CONFIG } from '../../../test/helpers/lane.js';
 
 vi.mock('../package.json', async (orig) => {
@@ -163,3 +163,63 @@ it('risk:regression the round-1 package lists an approach risk the owner accepte
   expect(section).toContain('Approach risk <r>.<n>: does not hold — <path>:<line>');
   expect(text.indexOf('## Rulings that name a file')).toBeLessThan(at);
 }, 120_000);
+
+const packageOf = async (repo: string, ...args: string[]): Promise<string> => {
+  const pkg = await run(['review-package', 'T-1', ...args], repo);
+  expect(pkg.code, pkg.out + pkg.err).toBe(0);
+  return pkg.out;
+};
+const baselineOf = (repo: string): string => /baseline: (\S+)/.exec(readFileSync(join(repo, 'accord/tickets/T-1/plan.md'), 'utf8'))?.[1] as string;
+
+it('risk:regression no accepted approach finding, a ticket claimed before APPROACH_ACCEPT_FROM, and an accept of a finding that was not left open give the round-1 package without the section (#521)', async () => {
+  const none = claimedRepo('0.34.0', { [AT]: rec(r(1, 'whole', SHOULD)) });
+  dirs.push(none);
+  codeCommit(none, 'built');
+  expect(await packageOf(none)).not.toContain(RISKS);
+
+  const older = claimedRepo('0.33.1', { [AT]: rec(r(1, 'whole', SHOULD)), 'accord/tickets/T-1/ledger.md': accept(WORDS) });
+  dirs.push(older);
+  codeCommit(older, 'built');
+  expect(await packageOf(older)).not.toContain(RISKS);
+
+  const fixed = claimedRepo('0.34.0', { [AT]: rec(r(1, 'whole', '2. Should — the retry can double-send — fixed')), 'accord/tickets/T-1/ledger.md': accept(WORDS) });
+  dirs.push(fixed);
+  codeCommit(fixed, 'built');
+  expect(await packageOf(fixed)).not.toContain(RISKS);
+}, 300_000);
+
+it('risk:regression the section names the cycle from the second approach cycle and prints only the last cycle\'s accepted findings, from the critic\'s text and the owner\'s words alone (#521)', async () => {
+  const closed = "## Closed option B: the owner's no\n\n";
+  const record = rec(r(1, 'whole', SHOULD)) + closed + r(1, 'whole', '2. Should — the retry can double-send — open — rests on: ac-1');
+  const repo = claimedRepo('0.34.0', { [AT]: record, 'accord/tickets/T-1/ledger.md': accept('yes, in the first cycle') + '- accepts approach 1.2 cycle 2: "yes, in the second cycle too"\n', 'accord/tickets/T-1/direction.md': 'the planner chose the retry because of a secret reason\n' });
+  dirs.push(repo);
+  codeCommit(repo, 'built');
+  const text = await packageOf(repo);
+  const at = text.indexOf(RISKS);
+  expect(at).toBeGreaterThan(-1);
+  const section = text.slice(at, text.indexOf('\n## ', at + 1));
+  expect(section).toContain('1.2 cycle 2: the retry can double-send — accepted by the owner: "yes, in the second cycle too"');
+  expect(section).not.toContain('first cycle');
+  expect(section).not.toContain('secret reason');
+  expect(section).not.toContain('rests on');
+}, 120_000);
+
+it('risk:regression the adversarial package, a later round\'s package and the final review package print no approach risks section (#521)', async () => {
+  const b = finalReviewRepo('0.34.0', 'M', { [AT]: rec(r(1, 'whole', SHOULD)) });
+  dirs.push(b.repo);
+  const ledger = 'accord/tickets/T-1/ledger.md';
+  writeFiles(b.repo, { [ledger]: readFileSync(join(b.repo, ledger), 'utf8') + '\n' + accept(WORDS) });
+  commitMsg(b.repo, 'the owner accepts 1.2');
+  // later round: round 1 is recorded, so the package re-checks fixes
+  expect(await packageOf(b.repo)).not.toContain(RISKS);
+  // the final review package and the adversarial package built before it is recorded
+  expect(await packageOf(b.repo, '--base', b.baseline)).not.toContain(RISKS);
+  expect(await packageOf(b.repo, '--lens', 'adversarial', '--base', b.baseline)).not.toContain(RISKS);
+  expect(await packageOf(b.repo, '--lens', 'adversarial', '--base', b.baseline)).not.toContain('accepted by the owner');
+}, 300_000);
+
+it('risk:regression the round-1 package of the same sandbox, before any round, lists the risk and the --base package of it does not (#521)', async () => {
+  const repo = builtWithAccept('0.34.0');
+  expect(await packageOf(repo)).toContain(RISKS);
+  expect(await packageOf(repo, '--base', baselineOf(repo))).not.toContain(RISKS);
+}, 300_000);

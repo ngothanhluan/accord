@@ -1,9 +1,10 @@
 // Phase 08.9.2 D-01: the launcher's fill, driven through launch(io) with an in-memory fs, a spawn stub, an injected clock and an injected sleep.
 // The launcher source is plain JavaScript shipped as text, so it is imported by file URL and no real cache, npm or wall clock is touched.
+import { readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { expect, it } from 'vitest';
-import { EXECUTOR_AGENTS } from '../src/index.js';
+import { EXECUTOR_AGENTS, REVIEWER_AGENTS } from '../src/index.js';
 
 const PKG = 'ACCORD_PACKAGE_NAME'; // the token the source launcher carries before the render fills it
 const V = '1.2.3';
@@ -382,6 +383,30 @@ it('risk:security the launcher passes a dispatch of every executor agent core li
       expect(w.bundleRuns(), stdin).toHaveLength(1);
       expect(w.spawned[0]?.opts.input, stdin).toBe(stdin);
     }
+});
+
+// GitHub #520: the launcher keeps its own copy of REVIEWER_AGENTS too, so a reviewer dispatch reaches the CLI's guard, while the judge and the foreign reviewer are still answered with `{}` at once.
+it('the launcher passes a dispatch of every reviewer agent core lists to the bundle and answers the judge and the foreign reviewer at once (#520)', () => {
+  expect([...REVIEWER_AGENTS]).toEqual(['accord-reviewer', 'accord-reviewer-ui', 'accord-final-reviewer']);
+  const launcherText = readFileSync(fileURLToPath(new URL('../launcher/accord.mjs', import.meta.url)), 'utf8');
+  for (const agent of REVIEWER_AGENTS) expect(launcherText, agent).toContain(`'${agent}'`);
+  for (const agent of REVIEWER_AGENTS)
+    for (const tool of ['Agent', 'Task']) {
+      const stdin = pre({ tool_name: tool, tool_input: { subagent_type: agent } });
+      const w = world();
+      w.m.file(bundleOf(V));
+      expect(launch(w.io([V, 'hook', 'pre-tool-use'], { readStdin: () => stdin })), stdin).toBe(0);
+      expect(w.out, stdin).toEqual([]);
+      expect(w.bundleRuns(), stdin).toHaveLength(1);
+    }
+  for (const agent of ['accord-judge', 'accord-foreign-reviewer']) {
+    const stdin = pre({ tool_name: 'Agent', tool_input: { subagent_type: agent } });
+    const w = world();
+    w.m.file(bundleOf(V));
+    expect(launch(w.io([V, 'hook', 'pre-tool-use'], { readStdin: () => stdin })), stdin).toBe(0);
+    expect(w.out, stdin).toEqual(['{}\n']);
+    expect(w.bundleRuns(), stdin).toHaveLength(0);
+  }
 });
 
 // Phase 08.9.2 D-01 (the D-04 line `node .claude/accord.mjs off`): a command word first takes its version from accord/config.yml beside the launcher's folder.

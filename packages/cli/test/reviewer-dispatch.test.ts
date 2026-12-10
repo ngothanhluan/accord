@@ -2,12 +2,14 @@
 // at review, and lists the pairs that are printed. Claude Code 2.1.339 sends `tool_input.effort`, so the hook compares model and effort (REVIEWER_EFFORT_CHECKED); the pure function is also checked with the effort
 // comparison off, the owner's fallback for a host that sends none. The last case is the invariant: every pair `accord review-package` prints is allowed. Real git in temporary sandboxes, the release mocked to 0.34.0.
 import { readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { checkReviewerDispatch, loadSnapshot } from '@accord-dev/accord-core';
+import { checkReviewerDispatch, loadSnapshot, REVIEWER_AGENTS } from '@accord-dev/accord-core';
 import type { RepoSnapshot } from '@accord-dev/accord-core';
 import { building, CONFIG, laneTicket, P } from '../../../test/helpers/lane.js';
 import { REVIEWER_EFFORT_CHECKED } from '../src/commands/hook.js';
+import { hookEarly } from '../src/commands/hook-early.js';
 import { loadFromFs } from '../src/load/fs.js';
 import { withClaimPins } from '../src/load/claim-facts.js';
 import { cleanup, commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
@@ -157,3 +159,14 @@ it('every pair accord review-package prints for the ticket is allowed by the che
   // the pair that model and effort of the lane L key and the sensitive trigger give is among them
   expect(printed.some((p) => p.model === 'opus' && p.effort === 'high')).toBe(true);
 }, 360_000);
+
+it('the early path (stdin alone) leaves every reviewer agent to the CLI and still answers the judge and the foreign reviewer at once', () => {
+  const early = (agent: string): { code: number | undefined; out: string } => {
+    let out = '';
+    const sink = { write: (t: string): boolean => ((out += t), true) } as unknown as NodeJS.WritableStream;
+    const stdin = JSON.stringify({ tool_name: 'Agent', tool_input: { subagent_type: agent, model: 'haiku' } });
+    return { code: hookEarly({ cwd: tmpdir(), stdout: sink, stderr: sink, stdin }, 'pre-tool-use'), out };
+  };
+  for (const agent of REVIEWER_AGENTS) expect(early(agent), agent).toEqual({ code: undefined, out: '' });
+  for (const agent of ['accord-judge', 'accord-foreign-reviewer']) expect(early(agent), agent).toEqual({ code: 0, out: '{}\n' });
+});

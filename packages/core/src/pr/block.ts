@@ -1,5 +1,7 @@
 // GitHub #523: accord's part of a pull request body is one marked block, so a later run can replace it without touching what a person wrote around it. The block carries the head it was made from;
 // `accord pr` writes it, and the commands that keep it current read the head back and replace only the span between the markers. Pure: no file, no git.
+import { workOf } from '../gate/work.js';
+import type { RepoSnapshot, RoundFinding } from '../model/snapshot.js';
 import { plain, quoteMentions } from './template.js';
 
 /** The first line of the block. The sha after `head=` is the commit the block was made from. These two lines are written into every pull request body accord opens, so they never change. */
@@ -115,4 +117,45 @@ export function outsideCriteria(input: { undeclared: readonly string[]; ci: read
     return `- ${span(p)}${ci.has(p) ? ' (CI)' : ''} — ${ruling === undefined ? 'no Ruling' : lineOf(ruling)}`;
   });
   return { lines: ['Outside the criteria', '', ...lines], missing };
+}
+
+/** The words of a ledger `accepts review` decision as the body prints them, one line: the owner's words, quoted, through `lineOf`. */
+type Accept = { kind: 'review' | 'approach'; round: number; n: number; cycle: number; words: string; open?: string };
+
+/**
+ * GitHub #520: the `Accepted by the owner` section of the body. One line per review-kind decision of the ledger's `## Owner decisions` (an approach accept is not printed), in ledger order:
+ * `- review <r>.<n>[ cycle <k>] (adversarial): <the finding's text> — "<the owner's words>"[ — still open: <what stays open>]`, the cycle only from cycle 2. `findingText(round, n, cycle)` gives the finding's text from review.md;
+ * `(finding not found in review.md)` stands when it gives none. Every printed text passes `lineOf`, so the owner's words and the finding text notify nobody and open nothing. Empty (no section) when there is no such decision.
+ */
+export function ownerAcceptsSection(decisions: readonly Accept[], findingText: (round: number, n: number, cycle: number) => string | undefined): string[] {
+  const lines = decisions
+    .filter((d) => d.kind === 'review')
+    .map((d) => {
+      const text = findingText(d.round, d.n, d.cycle);
+      return `- review ${d.round}.${d.n}${d.cycle >= 2 ? ` cycle ${d.cycle}` : ''} (adversarial): ${text === undefined ? '(finding not found in review.md)' : lineOf(text)} — "${lineOf(d.words)}"${d.open === undefined ? '' : ` — still open: ${lineOf(d.open)}`}`;
+    });
+  return lines.length === 0 ? [] : ['Accepted by the owner', '', ...lines];
+}
+
+// A version 2 finding line: `<Severity> <n>[ [class]]: <text> — <location> — <state>[ — <mark>]…`; the text is what stands before the location segment.
+const FINDING_LINE = /^(?:Must|Should|Nice) [1-9][0-9]*(?: \[[a-z-]+\])?: (\S.*)$/i;
+const withoutDeepLink = (place: string): string => place.replace(/^`([^`]+)`$/, '$1').replace(/:[1-9][0-9]*(?:-[1-9][0-9]*)?$/, '');
+
+/** The text of a recorded review finding: what its line says before the place (`file` as the record read it, or none). The whole line after the severity when no segment reads as the place. */
+function claimOf(f: RoundFinding): string {
+  const rest = FINDING_LINE.exec(f.text)?.[1] ?? f.text;
+  const segs = rest.split(' — ');
+  const where = f.file ?? 'none';
+  for (let i = segs.length - 1; i >= 1; i--) {
+    if (withoutDeepLink(segs[i].trim()) === where) return segs.slice(0, i).join(' — ').trim();
+  }
+  return rest.trim();
+}
+
+/** Round `round` (1-based, in its cycle), finding `n` of cycle `cycle` (1-based) of the ticket's review record: its text and lens mark, or undefined when the record holds none. */
+export function reviewFinding(snapshot: RepoSnapshot, id: string, at: { round: number; n: number; cycle: number }): { text: string; lens?: string } | undefined {
+  const rec = workOf(snapshot, id)?.rounds;
+  if (rec === undefined || rec.kind !== 'review') return undefined;
+  const f = rec.cycles[at.cycle - 1]?.rounds[at.round - 1]?.findings.find((x) => x.n === at.n);
+  return f === undefined ? undefined : { text: claimOf(f), ...(f.lens === undefined ? {} : { lens: f.lens }) };
 }

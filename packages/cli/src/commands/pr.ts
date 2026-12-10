@@ -3,7 +3,7 @@
 // repository's PR template with every heading kept and what the ticket knows filled in; else it is today's fixed body. It reads the repository and writes files under .git: it never calls `gh` (D-03).
 import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { BUSINESS_RULES_FILE, GLOSSARY_FILE, claimPinBefore, closingWord, deployOrderBlock, epicBody, fillTemplate, findTemplate, normaliseText, prFacts, prTitle, productPrBlock, parseRepoUrl, prTitleProblem, SAFE_BRANCH, firstMainSlice, isCiFile, outsideCriteria, PR_BODY_BLOCK_FROM, renderBlock, sliceBlock, sliceBudget, sliceFacts, sliceTitle, titleWithKey, todaysBody, trackerKeyOf, trackerLine, undeclaredFiles, withTrackerLine, workOf } from '@accord-dev/accord-core';
+import { ADVERSARIAL_LENS, BUSINESS_RULES_FILE, GLOSSARY_FILE, claimPinBefore, closingWord, deployOrderBlock, epicBody, fillTemplate, findTemplate, normaliseText, prFacts, prTitle, productPrBlock, parseRepoUrl, prTitleProblem, SAFE_BRANCH, firstMainSlice, isCiFile, outsideCriteria, ownerAcceptsSection, ownerDecisionFor, PR_BODY_BLOCK_FROM, renderBlock, reviewFinding, sliceBlock, sliceBudget, sliceFacts, sliceTitle, titleWithKey, todaysBody, trackerKeyOf, trackerLine, undeclaredFiles, withTrackerLine, workOf } from '@accord-dev/accord-core';
 import type { PrFacts, SliceHome, SlicePart } from '@accord-dev/accord-core';
 import { gitBranchCommits, gitDefaultRef, gitFilesAt, gitTracked, mergeBaseOf, UsageError, withQueued } from '../load/fs.js';
 import { ghFirstLine, ghRepoOf, ghRepoOfDeclared, ghRun } from '../load/gh.js';
@@ -213,6 +213,19 @@ function outsideSection(ctx: CommandContext, snapshot: CommandContext['snapshot'
   return outsideCriteria({ undeclared: undeclaredFiles(snapshot, id, changed) ?? [], ci: changed.filter((p) => isCiFile(p, extra)), rulings: workOf(snapshot, id)?.ledger?.rulings ?? [] });
 }
 
+/**
+ * GitHub #520: the `Accepted by the owner` lines of the body: the review accepts of the ledger's `## Owner decisions` (the first accept of a finding is the one that counts) whose finding review.md holds as a
+ * finding of the adversarial lens, or does not hold at all; an accept of another lens's finding answers nothing and is not printed. Empty when there is none.
+ */
+function acceptedByOwner(snapshot: CommandContext['snapshot'], id: string): string[] {
+  const decisions = (workOf(snapshot, id)?.ledger?.ownerDecisions ?? []).filter((d) => {
+    if (d.kind !== 'review' || ownerDecisionFor(snapshot, id, d) !== d) return false;
+    const found = reviewFinding(snapshot, id, d);
+    return found === undefined || found.lens === ADVERSARIAL_LENS.name;
+  });
+  return ownerAcceptsSection(decisions, (round, n, cycle) => reviewFinding(snapshot, id, { round, n, cycle })?.text);
+}
+
 /** One `refused:` line per listed file with no Ruling, with the line to add, exit 1: no `title:`, no `body-file:`, no file written. */
 function refuseOutside(ctx: CommandContext, id: string, missing: readonly { path: string; ci: boolean }[]): number {
   for (const m of missing) {
@@ -306,7 +319,9 @@ export function pr(ctx: CommandContext, id: string, options: { slice?: string } 
     const outside = marked === 'S' ? undefined : outsideSection(ctx, snapshot, id, slice?.n);
     if (outside !== undefined && outside.missing.length > 0) return refuseOutside(ctx, id, outside.missing);
     const head = git(ctx.root, ['rev-parse', 'HEAD']).trim();
-    body = renderBlock(head, [slicePart, order, productLines, (outside?.lines ?? []).join('\n')]) + '\n\n' + body;
+    // the accepts are the final review's: the body of the whole ticket and of the last slice carry them, a slice below the last does not
+    const accepts = slice === undefined || slice.n === slice.of ? acceptedByOwner(snapshot, id) : [];
+    body = renderBlock(head, [slicePart, order, productLines, (outside?.lines ?? []).join('\n'), accepts.join('\n')]) + '\n\n' + body;
   } else {
     // the product lines the branch changed stand next after the slice block: a sliced ticket shows them on its last slice only
     body = productLines + body;

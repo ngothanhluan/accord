@@ -28,6 +28,14 @@ The files the command names are the description file and the package the finding
 - A finding that holds is shown with its evidence. One that does not hold is dropped, and its reason is shown. One that is `unclear` is marked needs a manual check, with its `reproduce:` or `to owner:` line for the owner.
 - A finding with no file and line is marked needs a manual check, whatever the verdict: it is never shown as holding, and never dropped for lacking a file.
 
+## In the pull request body check
+
+The sentences a session wrote into a pull request body (the sections `accord pr <id>` lists as `remaining:`) are claims about the code. `accord pr <id> --check` writes them to a claims file, one numbered line each; it prints `claims: <path>` and `hash: <hash>`.
+
+- Dispatch one fresh `accord-judge` for the whole claims file, given that file and `none` as the conventions file, and write its reply to a file outside the working tree. Each claim is kind `code`: it holds only with a `path:line` that shows it.
+- Keep a sentence that holds. Fix or remove one that does not hold or is unclear, in the body file `accord pr <id>` wrote, never by running `accord pr <id>` again, which writes that file anew; then run `accord pr <id> --check` again and dispatch a fresh judge again.
+- When every claim holds, run `accord pr <id> --checked <the reply file>` and use the `title:` and `body-file:` lines it prints. Until then `accord pr <id>` prints neither, and no pull request is opened.
+
 ## In `/accord-resolve-pr`
 
 The file the command names is the ticket file `accord/tickets/<id>.md`, whose Intent, Vetoes, Decisions and Corrections decide a scope item. Route each comment by its verdict:

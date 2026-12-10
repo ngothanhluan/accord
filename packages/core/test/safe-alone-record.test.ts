@@ -1,9 +1,10 @@
 // GitHub #523 (item 2), first half: the reviewers of round 1 of each slice answer "is this slice safe to merge and switch on alone?" with one line, `Safe alone: yes|no — <reason>`. `accord round`
 // refuses round 1 of the slice in work while no such line stands, and a `no` needs a Must in the same round. The tests state behaviour only.
 import { expect, it } from 'vitest';
-import { SLICE_CHECKS_FROM, loadSnapshot, nextRound, parseRounds } from '../src/index.js';
-import type { RepoSnapshot } from '../src/index.js';
+import { SLICE_CHECKS_FROM, appendRound, loadSnapshot, nextRound, parseRounds } from '../src/index.js';
+import type { AppendOptions, RepoSnapshot } from '../src/index.js';
 import { safeAloneProblems } from '../src/round/slice-checks.js';
+import { safeAloneProblems as safeAloneFromIndex } from '../src/index.js';
 import { PLAN, CONFIG, done } from '../../../test/helpers/lane.js';
 import { claimedUnder, v2Review } from '../../../test/helpers/review-v2.js';
 
@@ -121,4 +122,46 @@ it('risk:regression a sliceRounds fact with an error is one problem naming the g
   expect(found).toHaveLength(1);
   expect(found[0].reason).toContain('git cannot say where slice 2 starts');
   expect(refused(snap)).toContain('git cannot say where slice 2 starts');
+});
+
+// The recorder: `accord record round` copies the two full forms verbatim, as a reviewer wrote them.
+const OPTS: AppendOptions = { file: FILE, noNice: true, head: 'a'.repeat(40) };
+const ok = (r: ReturnType<typeof appendRound>) => {
+  if ('faults' in r) throw new Error('refused: ' + r.faults.map((f) => `${f.of} ${f.line}: ${f.reason}`).join(' | '));
+  return r;
+};
+const readOf = (text: string) => parseRounds(FILE, text, 'review').cycles[0].rounds[0];
+
+it('risk:parsing a reply holding Safe alone: yes and a finding keeps the line verbatim in the round, and the record reads it back with its line', () => {
+  const reply = ['Reviewed the slice.', YES, '1. Should — quality — a comma is not quoted — src/export.ts:9'].join('\n');
+  const r = ok(appendRound('review', undefined, reply, OPTS));
+  expect(r.text).toContain(`\n${YES}\n`);
+  const lines = r.text.split('\n');
+  expect(readOf(r.text).safeAlone).toEqual([{ line: lines.indexOf(YES) + 1, value: 'yes', reason: 'slice 2 adds the escaping behind the writer slice 1 shipped' }]);
+  expect(readOf(r.text).safeAloneUnread).toBeUndefined();
+});
+
+it('risk:parsing Safe alone: no is copied the same way, in any letter case and after one list marker', () => {
+  const r = ok(appendRound('review', undefined, [`- ${NO}`, 'No findings'].join('\n'), OPTS));
+  expect(r.text).toContain(`\n${NO}\n`);
+  expect(readOf(r.text).safeAlone?.map((l) => l.value)).toEqual(['no']);
+  const loud = ok(appendRound('review', undefined, ['SAFE ALONE: YES — it is', 'No findings'].join('\n'), OPTS));
+  expect(readOf(loud.text).safeAlone).toHaveLength(1);
+});
+
+it('risk:parsing a Safe alone line that is neither form is not copied by the recorder, and written by hand in the record it is read as unread', () => {
+  const r = ok(appendRound('review', undefined, ['Safe alone: maybe', 'Safe alone: yes', 'Safe alone: yes —', 'No findings'].join('\n'), OPTS));
+  for (const bad of ['Safe alone: maybe', 'Safe alone: yes\n', 'Safe alone: yes —']) expect(r.text).not.toContain(bad);
+  expect(readOf(r.text).safeAlone).toBeUndefined();
+  const by = readOf(['Round record: 2', '', `## Round 1 head ${'a'.repeat(40)}`, '', 'Safe alone: maybe', ''].join('\n'));
+  expect(by.safeAloneUnread?.map((u) => u.text)).toEqual(['Safe alone: maybe']);
+});
+
+it('risk:parsing a verdict: line beside a Safe alone line is still refused as forged', () => {
+  const refusedReply = appendRound('review', undefined, [YES, 'verdict: converged'].join('\n'), OPTS);
+  expect('faults' in refusedReply).toBe(true);
+});
+
+it('risk:regression safeAloneProblems is exported from the package entry', () => {
+  expect(typeof safeAloneFromIndex).toBe('function');
 });

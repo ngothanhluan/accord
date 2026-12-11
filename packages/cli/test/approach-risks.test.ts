@@ -262,3 +262,19 @@ it('risk:regression accord round refuses round 1 recorded with no answer for the
   expect(after.out).not.toContain('approach risk');
   expect(after.out).not.toContain('Approach risk');
 }, 300_000);
+
+it('risk:fail-open accord round refuses an approach-risk answer whose place is no line of a file in the tree and goes on once the place exists (#521)', async () => {
+  // a fresh sandbox for each place: a round head must be a commit the record has not moved past
+  for (const place of ['src/missing.ts:9', 'src/a.ts:50', '../a.ts:1', 'src/:1']) {
+    const repo = builtWithAccept('0.34.0');
+    recordRound1(repo, 'No findings', `Approach risk 1.2: does not hold — ${place}`);
+    const refused = await run(['round', 'T-1'], repo);
+    expect(refused.out, place + refused.out).toContain('refused:');
+    expect(refused.out, place).toContain(`${place}, and that place does not exist in the working tree`);
+  }
+  const repo = builtWithAccept('0.34.0');
+  recordRound1(repo, 'No findings', 'Approach risk 1.2: does not hold — src/a.ts:1');
+  const after = await run(['round', 'T-1'], repo);
+  expect(after.out).not.toContain('does not exist in the working tree');
+  expect(after.out).not.toContain('Approach risk');
+}, 300_000);

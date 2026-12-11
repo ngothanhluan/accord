@@ -176,3 +176,19 @@ it('risk:regression only round 1 answers: an answer written in a later round doe
   expect(found[0].reason).toContain('no reviewer answered it');
   expect(problems(build({ lines: ['No findings', NOT_HOLDS_AT], later: ['No findings'] }))).toEqual([]);
 });
+
+it('risk:fail-open an answer whose place the host found missing from the tree is a problem naming the place, and a place it found, or no fact at all, is not', () => {
+  const snap = build({ lines: ['No findings', NOT_HOLDS_AT] });
+  const withFact = (found: boolean): RepoSnapshot => ({ ...snap, places: { 'T-1': { 'src/x.ts:3': found } } });
+  const missing = problems(withFact(false));
+  expect(missing).toHaveLength(1);
+  expect(missing[0].line).toBe(6);
+  expect(missing[0].reason).toContain('Approach risk 1.2: does not hold');
+  expect(missing[0].reason).toContain('src/x.ts:3, and that place does not exist in the working tree');
+  expect(finding(withFact(false))).toHaveLength(1);
+  expect(problems(withFact(true))).toEqual([]);
+  expect(problems(snap)).toEqual([]);
+  // a `holds` answer cites a place too
+  const holds = build({ lines: [MUST, HOLDS_AT] });
+  expect(problems({ ...holds, places: { 'T-1': { 'src/x.ts:3': false } } })).toHaveLength(1);
+});

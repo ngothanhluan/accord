@@ -3,7 +3,7 @@
 // ends at a regular file with at least that many lines, exists. Reading stops after the cited line (and after PLACE_READ_CAP bytes), so a large file costs one line's worth of bytes. No git is spawned and nothing is written.
 import { closeSync, fstatSync, lstatSync, openSync, readSync } from 'node:fs';
 import { join } from 'node:path';
-import { DOES_NOT_HOLD_FROM, JUDGE_FROM, claimPinBefore, placeKey, workOf } from '@accord-dev/accord-core';
+import { APPROACH_ACCEPT_FROM, DOES_NOT_HOLD_FROM, JUDGE_FROM, claimPinBefore, placeKey, workOf } from '@accord-dev/accord-core';
 import type { RepoSnapshot } from '@accord-dev/accord-core';
 
 /** The most bytes read to find a cited line; a file whose cited line lies further in is a place that does not exist. */
@@ -64,15 +64,16 @@ export function placeExists(root: string, file: string, line: number): boolean {
 }
 
 /**
- * `snapshot` with `places[id]` set for every place the approach and plan records of ticket `id` cite in a `does not hold` answer (Phase 10 D-14) and the review record cites in a `dropped by judge:` state (D-11), each `<path>:<line>`
- * mapped to whether it exists in the working tree at `root`; or `snapshot` itself for a ticket claimed before both cut-offs (it reads the segment as an open finding, or as a line it cannot read, and needs no fact) and for a ticket
- * whose records cite no place. Core reads the fact in round/answers.ts and round/judge.ts.
+ * `snapshot` with `places[id]` set for every place the approach and plan records of ticket `id` cite in a `does not hold` answer (Phase 10 D-14), the review record cites in a `dropped by judge:` state (D-11) and in an `Approach risk <r>.<n>:` answer (GitHub #521), each `<path>:<line>`
+ * mapped to whether it exists in the working tree at `root`; or `snapshot` itself for a ticket claimed before all three cut-offs (it reads the segment as an open finding, or as a line it cannot read, and needs no fact) and for a ticket
+ * whose records cite no place. Core reads the fact in round/answers.ts, round/judge.ts and round/approach-risk.ts.
  */
 export function withPlaceFacts(root: string, snapshot: RepoSnapshot, id: string): RepoSnapshot {
   if (!Object.hasOwn(snapshot.tickets, id)) return snapshot;
   const notHeldOn = !claimPinBefore(snapshot, id, DOES_NOT_HOLD_FROM);
   const droppedOn = !claimPinBefore(snapshot, id, JUDGE_FROM);
-  if (!notHeldOn && !droppedOn) return snapshot;
+  const approachOn = !claimPinBefore(snapshot, id, APPROACH_ACCEPT_FROM);
+  if (!notHeldOn && !droppedOn && !approachOn) return snapshot;
   const work = workOf(snapshot, id);
   const facts = new Map<string, boolean>();
   const cite = (file: string, line: number): void => {
@@ -92,6 +93,16 @@ export function withPlaceFacts(root: string, snapshot: RepoSnapshot, id: string)
     for (const cycle of work?.rounds?.cycles ?? []) {
       for (const round of cycle.rounds) {
         for (const f of round.findings) if (f.state === 'dropped' && f.dropped !== undefined) cite(f.dropped.file, f.dropped.line);
+      }
+    }
+  }
+  if (approachOn) {
+    for (const cycle of work?.rounds?.cycles ?? []) {
+      for (const round of cycle.rounds) {
+        for (const a of round.approachRisks ?? []) {
+          const at = a.place.lastIndexOf(':');
+          cite(a.place.slice(0, at), Number(a.place.slice(at + 1)));
+        }
       }
     }
   }

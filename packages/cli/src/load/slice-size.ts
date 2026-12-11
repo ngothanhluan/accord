@@ -8,7 +8,6 @@ import { DEFAULT_BRANCH_TEMPLATE, isSha, renderBranch, sliceHome, sliceSizeOf, t
 import type { NumstatLine, RepoSnapshot, SkillFile, SliceHome, SliceSize } from '@accord-dev/accord-core';
 import { defaultRefOf } from './fs.js';
 import { resolveRepo } from './repos.js';
-import { readSlices } from './slices.js';
 
 /** The lockfiles of the usual package managers, by file name at any depth: never a reviewer's reading. */
 const LOCKFILES: ReadonlySet<string> = new Set([
@@ -86,7 +85,7 @@ function otherStart(root: string, snapshot: RepoSnapshot, id: string, home: Slic
 
 /**
  * The commit slice `n` of ticket `id` starts at, as a full sha, or undefined when git cannot say (no such branch, no common history, no baseline, no clone). The first slice of this repository (the claim
- * branch's): the plan's `baseline:`. A later slice of this repository: the merge base of HEAD with the previous slice's branch of this repository, a local branch first and then origin's copy of it, and the start `accord worktree slice` recorded for it when neither copy is left. A slice of
+ * branch's): the plan's `baseline:`. A later slice of this repository: the merge base of HEAD with the previous slice's branch of this repository, a local branch first and then origin's copy of it, and, when neither copy is left (its pull request merged and the branch deleted), the merge base of HEAD with the default branch. A slice of
  * another repository is read in that repository's clone (`otherStart`); `find` says how that clone is looked for (a hook passes `{ scan: false, store: false }`).
  */
 export function sliceStart(root: string, snapshot: RepoSnapshot, id: string, n: number, find: Find = {}): string | undefined {
@@ -103,9 +102,12 @@ export function sliceStart(root: string, snapshot: RepoSnapshot, id: string, n: 
       const base = git(root, ['merge-base', 'HEAD', ref]).trim();
       if (base !== '') return base;
     }
-    // neither copy of the previous slice's branch is left (its pull request merged and the branch was deleted): the start accord recorded when it cut this slice
-    const recorded = readSlices(root).find((r) => r.id === id && r.n === n && r.repo === undefined)?.start;
-    return recorded === undefined ? undefined : commitOf(root, recorded);
+    // neither copy of the previous slice's branch is left (its pull request merged and the branch was deleted): the default branch holds what that slice delivered, so this slice starts where its own history leaves the default branch
+    // (a fact every clone has, unlike a record kept in one clone's git folder); with no default branch, or no start of the previous slice on it and in this history, git cannot say
+    const def = defaultRefOf(root);
+    const prior = def === undefined ? undefined : sliceStart(root, snapshot, id, home.previous.n, find);
+    if (def === undefined || prior === undefined || !isAncestor(root, prior, def) || !isAncestor(root, prior, 'HEAD')) return undefined;
+    return git(root, ['merge-base', 'HEAD', def]).trim() || undefined;
   } catch {
     return undefined;
   }

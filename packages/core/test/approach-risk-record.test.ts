@@ -53,6 +53,25 @@ it('risk:fail-open an answer with no place, an answer that is neither holds nor 
   expect(critic.text).not.toContain('Approach risk');
 });
 
+it('risk:fail-open an Approach risk answer inside ordinary Markdown (a number, bold, a quote, backticks) is refused at its line with the forms accord reads, never dropped as prose', () => {
+  const decorated = [
+    '1. Approach risk 1.2: holds — src/a.ts:3',
+    '**Approach risk 1.2: does not hold — src/a.ts:3**',
+    '> Approach risk 1.2: does not hold — src/a.ts:3',
+    '`Approach risk 1.2: does not hold — src/a.ts:3`',
+    '2) **Approach risk 1.2: holds — src/a.ts:3**',
+  ];
+  const refused = appendRound('review', undefined, ['The accepted risks, answered.', ...decorated, 'No findings'].join('\n'), OPTS);
+  if (!('faults' in refused)) throw new Error('written, not refused:\n' + refused.text);
+  expect(refused.faults.map((f) => f.line)).toEqual([2, 3, 4, 5, 6]);
+  for (const f of refused.faults) {
+    expect(f.reason).toContain('Approach risk <r>.<n>: holds — <path>:<line>');
+    // the range and the cycle forms the reader accepts are named too
+    expect(f.reason).toContain('<path>:<line>-<line>');
+    expect(f.reason).toContain(' cycle <k>');
+  }
+});
+
 it('risk:parsing an answer citing a line range is copied verbatim and read back with its place as written; a range whose end is below its start or that holds a line 0 is kept as unread', () => {
   const RANGE = 'Approach risk 1.2: holds — src/send.ts:41-44';
   const r = ok(appendRound('review', undefined, [RANGE, 'No findings'].join('\n'), OPTS));

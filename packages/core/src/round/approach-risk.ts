@@ -94,7 +94,7 @@ export function approachRiskProblems(snapshot: RepoSnapshot, id: string): Approa
         line: first.round.line,
         reason:
           `${where}: its package listed approach risk ${name}, and no reviewer answered it; each reviewer of round 1 answers it on its own line: ` +
-          `Approach risk ${name}: holds — <path>:<line> or Approach risk ${name}: does not hold — <path>:<line>`,
+          `Approach risk ${name}: holds — <path>:<line> or Approach risk ${name}: does not hold — <path>:<line> (the place may be a line range, <path>:<line>-<line>)`,
       });
       continue;
     }
@@ -125,7 +125,7 @@ export function approachRiskProblems(snapshot: RepoSnapshot, id: string): Approa
   }
   for (const at of placed) {
     for (const u of at.round.approachRiskUnread ?? []) {
-      out.push({ line: u.line, reason: `round ${at.p} of cycle ${at.cycle}: "${u.text}" is not read; write "Approach risk <r>.<n>: holds — <path>:<line>" or "Approach risk <r>.<n>: does not hold — <path>:<line>"` });
+      out.push({ line: u.line, reason: `round ${at.p} of cycle ${at.cycle}: "${u.text}" is not read; write "Approach risk <r>.<n>: holds — <path>:<line>" or "Approach risk <r>.<n>: does not hold — <path>:<line>" (the place may be a line range, <path>:<line>-<line>, and from cycle 2 the risk is named <r>.<n> cycle <k>)` });
     }
   }
   return out.sort((a, b) => a.line - b.line);

@@ -110,6 +110,8 @@ const NOT_INTERFACE = /^Not an interface:\s+\S.*?\s+—\s+.*\S$/;
 // reader through the same shape.
 const APPROACH_RISK = /^Approach risk [1-9][0-9]*\.[1-9][0-9]*(?: cycle [1-9][0-9]*)?: (?:holds|does not hold) — (\S+:[1-9][0-9]*(?:-[1-9][0-9]*)?)$/i;
 const APPROACH_FORMS = 'Approach risk <r>.<n>: holds — <path>:<line>" or "Approach risk <r>.<n>: does not hold — <path>:<line>';
+// the other forms the reader takes: a line range, and the cycle a risk of cycle 2 or later is named with
+const APPROACH_MORE = ' (the place may be a line range, <path>:<line>-<line>, and from cycle 2 the risk is named <r>.<n> cycle <k>)';
 const approachRiskAnswer = (line: string): boolean => {
   const m = APPROACH_RISK.exec(line);
   return m !== null && approachRiskPlace(m[1]) !== undefined;
@@ -185,9 +187,10 @@ function scanReply(reply: string, review: boolean, earlierKinds = false): Scan {
         block = undefined;
         return;
       }
-      // GitHub #521: a line that starts `Approach risk` and is not the answer form is a reviewer's answer accord cannot read; it is refused here, by its line, never skipped as prose (the reader refuses it at accord round too)
-      if (APPROACH_RISK_START.test(kept)) {
-        fault(line, `a line that starts Approach risk accord cannot read ("${shown(kept)}"); write "${APPROACH_FORMS}"`);
+      // GitHub #521: a line that starts `Approach risk` and is not the answer form is a reviewer's answer accord cannot read; it is refused here, by its line, never skipped as prose (the reader refuses it at accord round too).
+      // The start is read past a list number and the Markdown a reply wraps a line in (bold, a quote, backticks), so a decorated answer is refused for its form, not dropped as prose
+      if (APPROACH_RISK_START.test(kept) || APPROACH_RISK_START.test(bare.replace(/^\d+[.)]\s+/, '').replace(MARKUP_PREFIX, ''))) {
+        fault(line, `a line that starts Approach risk accord cannot read ("${shown(kept)}"); write "${APPROACH_FORMS}"${APPROACH_MORE}`);
         block = undefined;
         return;
       }

@@ -51,7 +51,8 @@ const world = { main: '', one: '', commented: '' };
 const headIs = (head: string, oid: string): void => {
   gh.answer = (args) => {
     if (args[0] === 'pr' && args[1] === 'view') return JSON.stringify({ headRefName: head, headRefOid: oid, baseRefName: head === 'slice/T-1/2' ? 't/T-1' : 'main', baseRefOid: head === 'slice/T-1/2' ? world.one : world.main });
-    if (args[0] === 'api') return JSON.stringify({ commit_id: world.commented, original_commit_id: world.commented });
+    // GitHub moves a review comment's commit_id to the newest pushed commit while its lines are unchanged; original_commit_id stays on the commit it was made on
+    if (args[0] === 'api') return JSON.stringify({ commit_id: oid, original_commit_id: world.commented });
     return '';
   };
 };
@@ -309,4 +310,14 @@ it('risk:data-loss a git-ignored ledger path is refused before gh is called or a
   expect(r.code, r.out + r.err).toBe(2);
   expect(r.out + r.err).toContain('ignored by git');
   expect(gh.calls).toEqual([]);
+}, 300_000);
+
+it('risk:fail-open a comment whose commit was rewritten away by a force-push prints a note and compares nothing with it, instead of asking for a fetch that cannot succeed (#523 item 2)', async () => {
+  const { repo, onOne } = twoSlices('t/T-1');
+  world.commented = 'a'.repeat(40);
+  headIs('t/T-1', onOne);
+  const r = await fix(repo, onOne);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out).toContain('thread-fix: note: the commit the comment was made on (aaaaaaaaaaaa) is not in this clone');
+  expect(r.out).toContain('thread-fix: recorded');
 }, 300_000);

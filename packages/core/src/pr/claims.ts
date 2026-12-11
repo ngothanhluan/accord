@@ -1,5 +1,7 @@
-// GitHub #523 (item 3): the sentences of a pull request body that a session wrote in prose (every line that accord did not generate) are claims about the code, and a fresh judge checks each one before the title and
-// body-file lines are printed. Everything else in the body is a verified fact: accord's marked block, the template's own text, the slots accord filled, a `pr.command` script's body and today's commit list. Pure: no file, no git.
+// GitHub #523 (item 3): the sentences of a pull request body that a session wrote in prose are claims about the code, and a fresh judge checks each one before the title and body-file lines are printed. In the body file
+// `accord pr` wrote that is every line accord did not generate; in the live body `accord pr --update` reads, which teammates and bots edit too, it is only the lines under the template sections the session writes, so a
+// note someone adds around the block is kept and never judged. Everything else in the body is a verified fact: accord's marked block, the template's own text, the slots accord filled, a `pr.command` script's body and
+// today's commit list. Pure: no file, no git.
 import { fnv1a64 } from '../gate/hash.js';
 import { replaceBlock } from './block.js';
 import { readBody } from './template.js';
@@ -15,20 +17,46 @@ const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 /** A line on one line: control characters and runs of white space become one space, the ends are trimmed. */
 const flat = (line: string): string => line.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, ' ').replace(/\s+/g, ' ').trim();
 
-/** The lines of `text` a reader sees outside accord's marked block (an HTML comment removed), one per line. A body whose markers are malformed is read whole: its marker lines are comments and drop out like any comment. */
-function proseOf(text: string): string[] {
+/** `text` as a reader sees it outside accord's marked block (an HTML comment removed), one entry per line, with its headings. A body whose markers are malformed is read whole: its marker lines are comments and drop out like any comment. */
+function readProse(text: string): ReturnType<typeof readBody> {
   const plain = (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text).replace(/\r\n/g, '\n');
   const stripped = replaceBlock(plain, '');
-  return readBody('refused' in stripped ? plain : stripped.body).visible;
+  return readBody('refused' in stripped ? plain : stripped.body);
+}
+
+/** The lines of `text` outside accord's marked block, or with `within` only the lines under a heading it names (each name opens at most as many sections as it is listed), up to the next heading of the same or a higher level, heading lines dropped. */
+function proseOf(text: string, within?: readonly string[]): string[] {
+  const { visible, sections } = readProse(text);
+  if (within === undefined) return visible;
+  const open = new Map<string, number>();
+  for (const heading of within) open.set(heading, (open.get(heading) ?? 0) + 1);
+  const headingLines = new Set(sections.map((s) => s.line));
+  const out: string[] = [];
+  for (const section of sections) {
+    const left = open.get(section.heading) ?? 0;
+    if (left === 0) continue;
+    open.set(section.heading, left - 1);
+    const next = sections.find((s) => s.line > section.line && s.level <= section.level);
+    const end = next === undefined ? visible.length : next.line;
+    for (let i = section.bodyStart; i < end; i += 1) if (!headingLines.has(i)) out.push(visible[i]);
+  }
+  return out;
 }
 
 /**
- * The claims of `body`: every sentence a session wrote, that is every non-blank line outside accord's marked block that `generated` (the body accord wrote: its template text, the slots it filled, today's commit list) does
- * not hold. The comparison is by line, with each line of `generated` standing for one line of `body` (a sentence added under a heading accord filled, before the first heading or under a new heading is a claim; so is an
- * edited line of what accord filled). A fence line and an HTML comment are no claim, and neither is a line of `facts` (a verified line that falls under the last section, such as the closing tracker line). CRLF and LF bodies
+ * The claims of `body`, by one of two rules.
+ *
+ * Without `within` (the body file `accord pr` wrote, read at `--check`): every sentence a session wrote, that is every non-blank line outside accord's marked block that `generated` (the body accord wrote: its template text,
+ * the slots it filled, today's commit list) does not hold. The comparison is by line, with each line of `generated` standing for one line of `body` (a sentence added under a heading accord filled, before the first heading or
+ * under a new heading is a claim; so is an edited line of what accord filled).
+ *
+ * With `within` (the live body `accord pr --update` reads, which others edit too): only the lines under a heading `within` names (the template sections the session writes), each up to the next heading of the same or a higher
+ * level, that `generated` does not hold; a line above or below the block, under a heading accord filled or under a heading of someone's own is no claim. `within: []` gives none.
+ *
+ * Under both rules a heading line, a fence line and an HTML comment are no claim, and neither is a line of `facts` (a verified line that falls under the last section, such as the closing tracker line). CRLF and LF bodies
  * give the same claims. A body whose markers moved is not read here: `blockChange` says so first.
  */
-export function claimsOf(body: string, generated: string, facts: readonly string[] = []): Claim[] {
+export function claimsOf(body: string, generated: string, facts: readonly string[] = [], within?: readonly string[]): Claim[] {
   const known = new Set(facts.map(flat));
   const written = new Map<string, number>();
   for (const line of proseOf(generated)) {
@@ -36,7 +64,7 @@ export function claimsOf(body: string, generated: string, facts: readonly string
     if (text !== '') written.set(text, (written.get(text) ?? 0) + 1);
   }
   const claims: Claim[] = [];
-  for (const line of proseOf(body)) {
+  for (const line of proseOf(body, within)) {
     const text = flat(line);
     if (text === '' || FENCE.test(line) || known.has(text)) continue;
     const left = written.get(text) ?? 0;

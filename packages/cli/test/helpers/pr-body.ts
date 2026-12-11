@@ -43,9 +43,9 @@ export function judgeReply(repo: string, lines: string[], name = 'judge-reply.md
   return file;
 }
 
-/** The check record of the prose of `body` at `head`, as `accord pr --checked` leaves it. */
+/** The check record of the session's prose of `body` at `head` as `accord pr --update` reads it (the lines under `## Rollout notes`, the one section the template leaves to the session), as a passed check leaves it. */
 export function recordCheck(repo: string, body: string, head: string): void {
-  writeFileSync(checkFile(repo), JSON.stringify({ hash: claimsHash(claimsOf(body, readFileSync(join(repo, '.git', 'accord-pr-T-1.generated.md'), 'utf8'), [])), head }) + '\n');
+  writeFileSync(checkFile(repo), JSON.stringify({ hash: claimsHash(claimsOf(body, readFileSync(join(repo, '.git', 'accord-pr-T-1.generated.md'), 'utf8'), [], ['Rollout notes'])), head }) + '\n');
 }
 
 export interface Pull {

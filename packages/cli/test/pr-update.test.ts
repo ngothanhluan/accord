@@ -66,6 +66,24 @@ it('risk:regression accord pr --update replaces only the marked block of the ope
   expect(after).toContain("A reviewer's added line.");
 }, 240_000);
 
+it("risk:data-loss a teammate's notes above the block, below it and under a heading of their own are kept byte for byte by --update and never judged: one edit is sent and no claims file is written", async () => {
+  const repo = branch();
+  const session = await liveBody(repo);
+  const noted = `Reviewer note ABOVE the block.\n${session.replace('<!-- accord:end -->\n', '<!-- accord:end -->\nReviewer note BELOW the block.\n')}\n## Review notes\ncc the data team\n`;
+  const head = headOf(repo);
+  // the check the session's own prose passed, before anyone added a note
+  recordCheck(repo, session, head);
+  const fake = pull({ head, bodies: [noted] });
+  const r = await run(['pr', '--update', 'T-1'], repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out).toContain(`updated: #7 block at ${head.slice(0, 7)}\n`);
+  expect(r.out).not.toContain('claims:');
+  expect(fake.edits()).toHaveLength(1);
+  expect(fake.sent).toEqual([noted.replace(OLD, head)]);
+  for (const note of ['Reviewer note ABOVE the block.\n', 'Reviewer note BELOW the block.\n', 'cc the data team\n']) expect(fake.sent[0]).toContain(note);
+  expect(existsSync(claimsFile(repo))).toBe(false);
+}, 240_000);
+
 it('risk:data-loss a body edited while it was being read is not overwritten: nothing is sent and the line says the body changed', async () => {
   const repo = branch();
   const live = await liveBody(repo);

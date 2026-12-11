@@ -263,17 +263,19 @@ function filledTemplate(ctx: CommandContext, facts: PrFacts): { found: NonNullab
   return found === undefined ? undefined : { found, filled: fillTemplate(readTemplate(ctx.root, found.path), facts) };
 }
 
-/** The body text accord generates outside its block for a ticket with `facts`: the filled template, or today's commit list when the repository has no template. The live body of `--update` has no record of it, so it is made again. */
-function generatedProse(ctx: CommandContext, facts: PrFacts): string {
+/**
+ * GitHub #523 (item 3): the claims of a live pull request body `accord pr --update` and `accord pr wait` read: only the lines under the template sections the session writes (the headings `accord pr` lists as `remaining:`),
+ * less the template fill's own text and the closing tracker line. A pull request body is shared, so a note a person or a bot adds above or below the block, under a heading accord filled or under a heading of their own is
+ * kept and never judged. None with `pr.command` (the script's body holds no sentence the session wrote) or with no template (there is no section the session writes).
+ */
+export function sessionClaims(ctx: CommandContext, body: string, facts: PrFacts, part: SlicePart | undefined): ReturnType<typeof claimsOf> {
+  const config = ctx.snapshot.config;
+  if (config?.pr?.command !== undefined) return [];
   const used = filledTemplate(ctx, facts);
-  if (used !== undefined) return used.filled.body;
-  try {
-    return todaysBody(branchSubjects(ctx.root));
-  } catch (err) {
-    // no commit list to compare with: every line of the live body is then judged, never taken as accord's
-    if (err instanceof UsageError) return '';
-    throw err;
-  }
+  if (used === undefined) return [];
+  const ticket = Object.hasOwn(ctx.snapshot.tickets, facts.id) ? ctx.snapshot.tickets[facts.id] : undefined;
+  const closing = trackerLine(config, ticket?.frontmatter?.tracker, closingWord(part, { epic: false, queued: false }));
+  return claimsOf(body, used.filled.body, closing !== undefined && 'line' in closing ? [closing.line] : [], used.filled.remaining);
 }
 
 /** A file of this worktree's git directory, `accord-pr-<id>.<suffix>`: never tracked, one per worktree. */
@@ -691,10 +693,8 @@ export function prUpdate(ctx: CommandContext, id: string, options: { slice?: str
       // a ticket the cut-off keeps on today's body has nothing to update: the skill runs this after every push, so it is told so and is not failed
       if ('none' in fresh) return done([`update: none needed for ${id}: no accord block applies to it (an epic, a lane R ticket, one claimed before the block, or a slice of another repository)`], 0);
       if ('refused' in fresh) return done([`refused: the body block was not regenerated: ${fresh.refused}`], 1);
-      const config = snapshot.config;
-      const closing = trackerLine(config, snapshot.tickets[id].frontmatter?.tracker, closingWord(fresh.part, { epic: false, queued: false }));
-      // a `pr.command` body holds no sentence the session wrote (the Ruling of the claim check): nothing to check
-      const claims = config?.pr?.command !== undefined ? [] : claimsOf(fresh.body, generatedProse(ctx, fresh.facts), closing !== undefined && 'line' in closing ? [closing.line] : []);
+      // only the sections the session writes are judged: a note someone else added around the block is kept and never a reason to refuse
+      const claims = sessionClaims(ctx, fresh.body, fresh.facts, fresh.part);
       const hash = claimsHash(claims);
       const claimsPath = gitFileOf(ctx, id, 'claims.md');
       if (claims.length === 0 || checkedFor(ctx, id, hash, head)) return { body: fresh.body };

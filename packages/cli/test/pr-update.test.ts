@@ -150,12 +150,12 @@ it('risk:fail-open a reply with no hash line, or the hash of other claims, is re
   writeFileSync(bare, holds.join('\n') + '\n');
   const a = await run(['pr', '--update', 'T-1', '--checked', bare], repo);
   expect(a.code, a.out + a.err).toBe(1);
-  expect(a.out).toContain('refused: the reply of the judge is for other claims');
+  expect(a.out).toContain('refused: the reply of the judge has no hash line');
   const other = join(repo, '.git', 'other-reply.md');
   writeFileSync(other, ['hash: ' + '0'.repeat(16), ...holds, ''].join('\n'));
   const b = await run(['pr', '--update', 'T-1', '--checked', other], repo);
   expect(b.code, b.out + b.err).toBe(1);
-  expect(b.out).toContain('refused: the reply of the judge is for other claims');
+  expect(b.out).toContain('refused: the reply of the judge names hash');
   expect(existsSync(checkFile(repo))).toBe(false);
   expect(fake.edits()).toHaveLength(0);
 }, 300_000);

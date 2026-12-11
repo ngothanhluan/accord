@@ -74,8 +74,9 @@ export function claimsText(claims: readonly Claim[], hash: string, changed: read
 /** The hash a claims file states, or undefined when it holds none. */
 export const claimsFileHash = (text: string): string | undefined => /^hash: ([0-9a-f]{16})$/m.exec(text.replace(/\r\n/g, '\n'))?.[1];
 
-/** The hash a reply of the judge names on a line of its own, `hash: <16 hex>`, or undefined when it names none: the claims file asks the judge to repeat it, so a reply is tied to the claims it judged. */
-export const claimsReplyHash = (reply: string): string | undefined => /^hash: ([0-9a-f]{16})\s*$/m.exec(reply.replace(/\r\n/g, '\n'))?.[1];
+/** The hash a reply of the judge names on a line of its own, `hash: <16 hex>` (a bullet, backticks, bold, any letter case and a byte order mark are read as the item lines are), or undefined when it names none: the claims file asks the judge to repeat it, so a reply is tied to the claims it judged. */
+export const claimsReplyHash = (reply: string): string | undefined =>
+  /^[ \t]*(?:[-*][ \t]+)?[`*_]*hash[`*_]*:[`*_ \t]*([0-9a-f]{16})[`*_ \t]*$/im.exec(reply.replace(/^﻿/, '').replace(/\r\n/g, '\n'))?.[1];
 
 /** What the judge answered for one claim: `missing` when its reply holds no block for it. */
 export interface ClaimVerdict {

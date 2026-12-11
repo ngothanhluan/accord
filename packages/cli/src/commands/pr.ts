@@ -279,8 +279,12 @@ function generatedProse(ctx: CommandContext, facts: PrFacts): string {
 /** A file of this worktree's git directory, `accord-pr-<id>.<suffix>`: never tracked, one per worktree. */
 const gitFileOf = (ctx: CommandContext, id: string, suffix: string): string => resolve(ctx.root, git(ctx.root, ['rev-parse', '--git-path', `accord-pr-${id}.${suffix}`]).trim());
 
-/** Why a reply of the judge is not taken: it does not begin with the hash line of the claims file it was asked about, so it may answer claims that have since been replaced. */
-const otherClaims = (hash: string): string => `the reply of the judge is for other claims (it names no \`hash: ${hash}\` line)`;
+/** Why a reply of the judge is not taken: it names no hash line, or another hash than the claims file it was asked about, so it may answer claims that have since been replaced; undefined when it names the hash. */
+function replyRefusal(reply: string, hash: string): string | undefined {
+  const named = claimsReplyHash(reply);
+  if (named === undefined) return `the reply of the judge has no hash line: it must begin with hash: ${hash}`;
+  return named === hash ? undefined : `the reply of the judge names hash ${named}, the claims file ${hash}: it answers other claims`;
+}
 
 /** Record that the claims of hash `hash` were checked at HEAD, in `<git-path>/accord-pr-<id>.check`; the line printed says so. */
 function recordCheck(ctx: CommandContext, id: string, hash: string): void {
@@ -355,9 +359,10 @@ function claimCheck(
   } catch {
     throw new UsageError(`the judge's reply file ${shown(at.reply as string)} cannot be read - give the path of the file the reply of accord-judge was written to`);
   }
-  if (claimsReplyHash(reply) !== hash) {
+  const unbound = replyRefusal(reply, hash);
+  if (unbound !== undefined) {
     stale();
-    say(`refused: ${otherClaims(hash)}: have a fresh accord-judge read the claims file, then run accord pr ${id}${sliceFlag} --checked <reply> again`);
+    say(`refused: ${unbound}: have a fresh accord-judge read the claims file, then run accord pr ${id}${sliceFlag} --checked <reply> again`);
     return 1;
   }
   const bad = readClaimsReply(reply, claims.length).filter((v) => v.verdict !== 'holds');
@@ -686,7 +691,8 @@ export function prUpdate(ctx: CommandContext, id: string, options: { slice?: str
       } catch {
         throw new UsageError(`the judge's reply file ${shown(options.checked)} cannot be read - give the path of the file the reply of accord-judge was written to`);
       }
-      if (claimsReplyHash(reply) !== hash) return done([`refused: ${otherClaims(hash)}: have a fresh accord-judge read the claims file, then run accord pr --update ${id}${sliceFlag} --checked <reply> again`], 1);
+      const unbound = replyRefusal(reply, hash);
+      if (unbound !== undefined) return done([`refused: ${unbound}: have a fresh accord-judge read the claims file, then run accord pr --update ${id}${sliceFlag} --checked <reply> again`], 1);
       const bad = readClaimsReply(reply, claims.length).filter((v) => v.verdict !== 'holds');
       if (bad.length > 0) {
         return done(bad.map((v) => shown(`refused: claim ${v.n} "${claims[v.n - 1].text}" is ${v.verdict}: fix or remove the sentence on the pull request, then run accord pr --update ${id}${sliceFlag} again`)), 1);

@@ -138,14 +138,14 @@ it('risk:fail-open a reply is bound to the claims it judged: an old reply that s
   expect(hashOf(repo)).not.toBe(first);
   const stale = await run(['pr', 'T-1', '--checked', old], repo);
   expect(stale.code, stale.out + stale.err).toBe(1);
-  expect(stale.out).toContain('refused: the reply of the judge is for other claims');
+  expect(stale.out).toContain('refused: the reply of the judge names hash');
   expect(stale.out).not.toContain('title:');
   expect(existsSync(checkFile(repo))).toBe(false);
 
   const bare = reply(repo, ['item 1: code — holds — it does — evidence: src/a.ts:3', 'item 2: code — holds — it does — evidence: src/b.ts:4', ''].join('\n'), null, 'bare-reply.md');
   const none = await run(['pr', 'T-1', '--checked', bare], repo);
   expect(none.code, none.out + none.err).toBe(1);
-  expect(none.out).toContain('refused: the reply of the judge is for other claims');
+  expect(none.out).toContain('refused: the reply of the judge has no hash line');
   expect(existsSync(checkFile(repo))).toBe(false);
 
   const own = reply(repo, ['item 1: code — holds — it does — evidence: src/a.ts:3', 'item 2: code — holds — it does — evidence: src/b.ts:4', ''].join('\n'), undefined, 'own-reply.md');

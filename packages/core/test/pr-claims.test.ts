@@ -150,4 +150,16 @@ describe('claimsReplyHash', () => {
     expect(claimsReplyHash(`the claims (hash: ${hash}) hold`)).toBeUndefined();
     expect(claimsReplyHash(`hash: ${hash}0`)).toBeUndefined();
   });
+
+  it('risk:compat the hash line is read as the item lines are: in backticks, in bold, after a bullet, in any letter case and after a byte order mark', () => {
+    const hash = claimsHash(claimsOf(BODY, GENERATED));
+    for (const line of [`\`hash: ${hash}\``, `**hash:** ${hash}`, `- hash: ${hash}`, `* \`hash: ${hash}\``, `Hash: ${hash}`, `  hash:   ${hash}  `, `﻿hash: ${hash}`]) {
+      expect(claimsReplyHash(`${line}\nitem 1: code — holds — it does — evidence: src/a.ts:3\n`), line).toBe(hash);
+    }
+    // the first hash line stands, and a long run of blank lines is read in linear time
+    expect(claimsReplyHash(`hash: ${hash}\nhash: ${'0'.repeat(16)}\n`)).toBe(hash);
+    const began = Date.now();
+    expect(claimsReplyHash('\n'.repeat(60_000) + 'x')).toBeUndefined();
+    expect(Date.now() - began).toBeLessThan(2_000);
+  });
 });

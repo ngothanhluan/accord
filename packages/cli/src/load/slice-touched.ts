@@ -77,7 +77,8 @@ export function sliceTouched(root: string, snapshot: RepoSnapshot, id: string, n
     const out: Touched[] = [];
     for (const { n: k } of earlier) {
       const home = sliceHomeOf(snapshot, id, k);
-      const tip = home === undefined ? undefined : branchRef(root, home.branch);
+      // a branch merged and deleted is read as the commit the next slice was cut at (the start accord recorded for it), which is where this one ended
+      const tip = home === undefined ? undefined : (branchRef(root, home.branch) ?? sliceStart(root, snapshot, id, k + 1, NO_FIND));
       if (home === undefined || tip === undefined) return { error: `git has no branch for slice ${k}${home === undefined ? '' : ` (${home.branch})`}` };
       const startK = sliceStart(root, snapshot, id, k, NO_FIND);
       if (startK === undefined) return { error: `git cannot say where slice ${k} starts` };

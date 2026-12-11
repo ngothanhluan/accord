@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
+import { recordSlice } from '../src/load/slices.js';
 import { cleanup, commitMsg, gitRun, mergeMsg, run, writeFiles } from './helpers/repo.js';
 import { claimedRepo, codeCommit, SLICES } from './helpers/review-budget.js';
 
@@ -136,4 +137,19 @@ it("risk:fail-open a file the default branch changed and both slices merged in i
   const r = await run(['review-package', 'T-1'], repo);
   expect(r.code, r.out + r.err).toBe(0);
   expect(section(r.out), r.out).toBeUndefined();
+}, 300_000);
+
+it("risk:fail-open slice 1's pull request merged and its branch deleted, here and on origin, still reads `slice 1 (merged)` from the start accord recorded for slice 2, not `cannot tell` (#523 item 3)", async () => {
+  const repo = twoSlices('0.34.0', (r) => {
+    writeFiles(r, { 'src/a.ts': 'export const a = "fixed in slice two";\n' });
+    commitMsg(r, 'fix: slice one code, on slice two');
+  });
+  const oneTip = gitRun(repo, 'rev-parse', 't/T-1').trim();
+  // accord worktree slice recorded where slice 2 starts; then slice 1's pull request merged into the default branch and its branch was deleted
+  recordSlice(repo, 'T-1', 2, oneTip);
+  gitRun(repo, 'update-ref', 'refs/heads/main', oneTip);
+  gitRun(repo, 'branch', '-D', 't/T-1');
+  const r = await run(['review-package', 'T-1'], repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(section(r.out)?.split('\n')[2], r.out).toBe('slice 1 (merged): src/a.ts — criteria: `@ac-1` export writes a csv');
 }, 300_000);

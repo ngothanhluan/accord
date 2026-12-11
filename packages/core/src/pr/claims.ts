@@ -1,6 +1,7 @@
 // GitHub #523 (item 3): the sentences of a pull request body that a session wrote in prose are claims about the code, and a fresh judge checks each one before the title and body-file lines are printed. In the body file
 // `accord pr` wrote that is every line accord did not generate; in the live body `accord pr --update` reads, which teammates and bots edit too, it is only the lines in the template sections the session writes, so a
-// note someone adds above the block or under a heading accord filled is kept and never judged. Everything else in the body is a verified fact: accord's marked block, the template's own text, the slots accord filled, a `pr.command` script's body and
+// note someone adds above the block or under a heading accord filled is kept and never judged, and when those sections cannot be placed for certain it is every line accord did not generate, as in the body file.
+// Everything else in the body is a verified fact: accord's marked block, the template's own text, the slots accord filled, a `pr.command` script's body and
 // today's commit list. Pure: no file, no git.
 import { fnv1a64 } from '../gate/hash.js';
 import { ACCORD_END, replaceBlock } from './block.js';
@@ -60,32 +61,41 @@ function sessionSections(generated: Read, within: readonly string[]): Section[] 
   return out;
 }
 
-/**
- * Which lines of `tail` (the body after the block) are in a section the session writes. The headings of `generated` are found in `tail` in order, by level and text; a session section runs from its heading to the next
- * template heading of the same or a higher level, or to the end, so a heading someone adds inside it does not end it. When a session heading is not found, or `tail` holds another number of headings with its level and
- * text than `generated` does (renamed, deleted or doubled), there is no telling where the session's text is, and every line is taken.
- */
-function sessionLines(tail: Read, generated: Read, within: readonly string[]): boolean[] {
-  const mine = sessionSections(generated, within);
-  const found = new Map<Section, Section>();
-  let from = 0;
-  for (const g of generated.sections) {
-    const at = tail.sections.findIndex((t, i) => i >= from && keyOf(t) === keyOf(g));
-    if (at < 0) continue;
-    found.set(g, tail.sections[at]);
-    from = at + 1;
-  }
-  const count = (list: readonly Section[], key: string): number => list.filter((s) => keyOf(s) === key).length;
-  const lost = mine === undefined || mine.some((g) => !found.has(g) || count(tail.sections, keyOf(g)) !== count(generated.sections, keyOf(g)));
-  const inside = new Array<boolean>(tail.visible.length).fill(lost);
-  if (lost) return inside;
-  const template = [...found.values()];
-  for (const g of mine) {
-    const t = found.get(g) as Section;
-    const end = Math.min(tail.visible.length, ...template.filter((s) => s.line > t.line && s.level <= t.level).map((s) => s.line));
-    for (let i = t.line + 1; i < end; i += 1) inside[i] = true;
+/** The flat non-blank lines of `read`, each with the number of times it stands there. */
+function linesOf(read: Read, take: (i: number) => boolean = () => true): Map<string, number> {
+  const out = new Map<string, number>();
+  read.visible.forEach((line, i) => {
+    const text = flat(line);
+    if (text !== '' && take(i)) out.set(text, (out.get(text) ?? 0) + 1);
+  });
+  return out;
+}
+
+/** Which lines of `read` are in one of `sections` (template headings of `read`): each runs from its heading to the next of `template` with the same or a higher level, or to the end. */
+function spans(read: Read, sections: readonly Section[], template: readonly Section[]): boolean[] {
+  const inside = new Array<boolean>(read.visible.length).fill(false);
+  for (const s of sections) {
+    const end = Math.min(read.visible.length, ...template.filter((t) => t.line > s.line && t.level <= s.level).map((t) => t.line));
+    for (let i = s.line + 1; i < end; i += 1) inside[i] = true;
   }
   return inside;
+}
+
+/**
+ * Where the session's text is in `tail` (the body after the block), or undefined when that cannot be told for certain. It can only when the headings of `tail` that have the level and text of a heading of `generated`
+ * are, in order, exactly the headings of `generated`: none renamed, deleted, doubled or moved above the block, and none of them added inside a session section, where it would end the section early. Then each session
+ * section runs from its heading to the next template heading of the same or a higher level, or to the end, so a heading of another name added inside it does not end it. `inside` marks its lines and `own` holds the
+ * lines accord itself wrote in those sections (the template's text there), the only lines of them that are no claim.
+ */
+function sessionLines(tail: Read, generated: Read, within: readonly string[]): { inside: boolean[]; own: Map<string, number> } | undefined {
+  const mine = sessionSections(generated, within);
+  if (mine === undefined) return undefined;
+  const keys = new Set(generated.sections.map(keyOf));
+  const template = tail.sections.filter((s) => keys.has(keyOf(s)));
+  if (template.length !== generated.sections.length || template.some((s, k) => keyOf(s) !== keyOf(generated.sections[k]))) return undefined;
+  const mineAt = (list: readonly Section[]): Section[] => mine.map((g) => list[generated.sections.indexOf(g)]);
+  const own = spans(generated, mine, generated.sections);
+  return { inside: spans(tail, mineAt(template), template), own: linesOf(generated, (i) => own[i]) };
 }
 
 /**
@@ -95,10 +105,11 @@ function sessionLines(tail: Read, generated: Read, within: readonly string[]): b
  * the slots it filled, today's commit list) does not hold. The comparison is by line, in body order, with each line of `generated` standing for one line of `body` (a sentence added under a heading accord filled, before the
  * first heading or under a new heading is a claim, the new heading line too; so is an edited line of what accord filled, and a second copy of a line accord wrote once).
  *
- * With `within` (the live body `accord pr --update` reads, which others edit too): the same comparison over the body after the block, keeping only the lines in a section the session writes (the template sections `within`
- * names, found by place, each up to the next template heading of the same or a higher level); a line above the block, under a heading accord filled or under a heading of someone's own after another template heading
- * is no claim. A heading line inside a session section that the template does not hold is a claim. When a session section cannot be found (its heading renamed, deleted or doubled), every line after the block that
- * `generated` does not hold is a claim. `within: []` gives none.
+ * With `within` (the live body `accord pr --update` reads, which others edit too): only the lines after the block in a section the session writes (the template sections `within` names, found by place, each up to the
+ * next template heading of the same or a higher level), less the template's own text in those sections; a line above the block, under a heading accord filled or under a heading of someone's own after another template
+ * heading is no claim. A heading line inside a session section that the template does not hold is a claim, and so is a line there that copies a line accord wrote in another section. When the session's sections cannot
+ * be placed for certain (the template's headings after the block are not, in order, the headings `generated` holds: one renamed, deleted, doubled, added inside a session section or moved above the block, or the block
+ * moved below them), the creation rule above is used over the whole body. `within: []` gives none.
  *
  * Under both rules a fence line, an HTML comment and a line of `facts` (a verified line, such as the closing tracker line) are no claim. CRLF and LF bodies give the same claims. A body whose markers moved is not read
  * here: `blockChange` says so first.
@@ -107,21 +118,20 @@ export function claimsOf(body: string, generated: string, facts: readonly string
   if (within !== undefined && within.length === 0) return [];
   const known = new Set(facts.map(flat));
   const accord = readProse(generated);
-  const written = new Map<string, number>();
-  for (const line of accord.visible) {
-    const text = flat(line);
-    if (text !== '') written.set(text, (written.get(text) ?? 0) + 1);
-  }
-  const read = within === undefined ? readProse(body) : readTail(body);
-  const inside = within === undefined ? undefined : sessionLines(read, accord, within);
+  const tail = within === undefined ? undefined : readTail(body);
+  const placed = tail === undefined || within === undefined ? undefined : sessionLines(tail, accord, within);
+  // the update rule where the session's sections are found for certain; else the creation rule over the whole body
+  const read = placed === undefined ? readProse(body) : (tail as Read);
+  const written = placed === undefined ? linesOf(accord) : placed.own;
   const claims: Claim[] = [];
   read.visible.forEach((line, i) => {
     const text = flat(line);
     if (text === '' || FENCE.test(line) || known.has(text)) return;
-    // every line uses up a line accord wrote, in body order, so a copy in a session section of a line accord wrote elsewhere is still a claim
+    if (placed !== undefined && !placed.inside[i]) return;
+    // each line uses up one line accord wrote, in body order; under the update rule only accord's own text in the session's sections counts, so a copy there of a line accord wrote elsewhere is a claim
     const left = written.get(text) ?? 0;
     if (left > 0) written.set(text, left - 1);
-    else if (inside === undefined || inside[i]) claims.push({ n: claims.length + 1, text });
+    else claims.push({ n: claims.length + 1, text });
   });
   return claims;
 }

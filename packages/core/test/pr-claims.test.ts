@@ -190,6 +190,33 @@ describe('claimsOf under the update rule finds the session sections by place, an
     const appended = `${last.live((b) => b.replace('## Notes\n', '## Notes\nA.\n'))}\n## Review notes\ncc the data team\n`;
     expect(texts(claimsOf(appended, last.generated, [], last.remaining))).toEqual(['A.', '## Review notes', 'cc the data team']);
   });
+
+  it("risk:fail-open a heading the session adds inside its section that equals a later template heading cannot end the section: every line accord did not write is judged", () => {
+    const t = made('## Description\n\n## Rollout notes\n\n## Checklist\n- [ ] Tests added\n');
+    const body = t.live((b) => b.replace('## Rollout notes\n', '## Rollout notes\nRolled out behind a flag.\n\n## Checklist\nNothing else can break: every caller is covered.\n'));
+    const claims = texts(claimsOf(body, t.generated, [], t.remaining));
+    expect(claims).toContain('Nothing else can break: every caller is covered.');
+    expect(claims).toEqual(texts(claimsOf(body, `${block}\n\n${t.generated}`)));
+  });
+
+  it('risk:fail-open a session line that repeats a line accord writes later in the body (the intent, an evidence line) is a claim', () => {
+    const later = made('## Rollout notes\n\n## Description\n');
+    expect(texts(claimsOf(later.live((b) => b.replace('## Rollout notes\n', '## Rollout notes\nThe export writes every row.\n')), later.generated, [], later.remaining))).toEqual(['The export writes every row.']);
+    const testing = made('## Rollout notes\n\n## Testing\n');
+    expect(texts(claimsOf(testing.live((b) => b.replace('## Rollout notes\n', '## Rollout notes\n- `@ac-1` writes: (not recorded)\n')), testing.generated, [], testing.remaining))).toEqual(['- `@ac-1` writes: (not recorded)']);
+  });
+
+  it('risk:fail-open when the session section is not after the block (the block moved down, or the section moved above it), every line of the body accord did not write is judged', () => {
+    const t = made('## Description\n\n## Rollout notes\n');
+    const written = t.generated.replace('## Rollout notes\n', '## Rollout notes\nNothing else can break: every caller is covered.\n');
+    const moved = `${written}\n${block}\n`;
+    const above = `## Rollout notes\nNothing else can break: every caller is covered.\n\n${block}\n\n${t.generated.replace('## Rollout notes\n', '')}`;
+    for (const body of [moved, above]) {
+      const claims = texts(claimsOf(body, t.generated, [], t.remaining));
+      expect(claims).toContain('Nothing else can break: every caller is covered.');
+      expect(claims).toEqual(texts(claimsOf(body, `${block}\n\n${t.generated}`)));
+    }
+  });
 });
 
 describe('claimsHash', () => {

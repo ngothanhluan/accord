@@ -267,7 +267,8 @@ function filledTemplate(ctx: CommandContext, facts: PrFacts): { found: NonNullab
  * GitHub #523 (item 3): the claims of a live pull request body `accord pr --update` and `accord pr wait` read: only the lines in the template sections the session writes (the sections `accord pr` lists as `remaining:`,
  * found by place, each up to the next template heading), less the template fill's own text and the closing tracker line. A pull request body is shared, so a note a person or a bot adds above the block, under a heading
  * accord filled or under a heading of their own placed before a later template heading is kept and never judged; a line added inside a session section, at the end of the body under the session's last section included,
- * is read as the session's and judged, and so is every line accord did not write when a session section's heading was renamed, deleted or doubled. None with `pr.command` (the script's body holds no sentence the session
+ * is read as the session's and judged, and so is a line there that copies a line accord wrote elsewhere. When the session's sections cannot be placed for certain (a template heading after the block renamed, deleted,
+ * doubled, added inside a session section or moved above the block, or the block moved below them), every line of the body accord did not write is judged. None with `pr.command` (the script's body holds no sentence the session
  * wrote) or with no template (there is no section the session writes). Throws `UsageError` for a `pr.template` git does not track.
  */
 export function sessionClaims(ctx: CommandContext, body: string, facts: PrFacts, part: SlicePart | undefined): ReturnType<typeof claimsOf> {

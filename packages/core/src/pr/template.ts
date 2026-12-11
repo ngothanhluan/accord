@@ -173,14 +173,15 @@ function codeSpans(text: string): { span: boolean; text: string }[] {
 export const quoteMentions = (text: string): string => quoteMatches(text, MENTION);
 
 /** `text` with every match of `pattern` outside a code span put into one, set apart by a space from a code span it touches. */
-function quoteMatches(text: string, pattern: RegExp, leave: (match: string) => boolean = () => false): string {
+function quoteMatches(text: string, pattern: RegExp, leave: (match: string, before: string) => boolean = () => false): string {
   const parts = codeSpans(text);
   return parts
     .map((p, k) => {
       if (p.span) return p.text;
       return p.text.replace(pattern, (m: string, ...rest: unknown[]) => {
-        if (leave(m)) return m;
         const at = rest.find((x) => typeof x === 'number') as number;
+        // the character before the match: '' at the start of the text, a backtick right after a code span
+        if (leave(m, at > 0 ? p.text[at - 1] : k > 0 ? '`' : '')) return m;
         const before = at === 0 && k > 0 ? ' ' : '';
         const after = at + m.length === p.text.length && k + 1 < parts.length ? ' ' : '';
         return `${before}\`${m}\`${after}`;
@@ -194,8 +195,11 @@ function quoteMatches(text: string, pattern: RegExp, leave: (match: string) => b
 // odd run of backslashes (already escaped) is no reference. Backslashes before a match belong to it, so the quote never follows a backslash that would escape its opening backtick.
 const REFERENCE = /(?<!\\)\\*(?:https?:\/\/[^\s<>`]+|(?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#\d+|(?<!\w)(?<!(?<!\\)\\(?:\\\\)*)(?:(?<!&)#\d+|(?<=&)#\d+(?![\d;]))|(?<![\p{L}\p{N}])GH-\d+)/giu;
 
-/** A link that is no issue or pull request address: it goes through as written, with its path and its `#fragment` (a reference pattern inside it would cut the link in two). */
-const isPlainLink = (match: string): boolean => /^\\*https?:/i.test(match) && !/\/(?:issues|pull)\/\d+/.test(match);
+/**
+ * A link that is no issue or pull request address and that GitHub autolinks: it goes through as written, with its path and its `#fragment` (a reference pattern inside it would cut the link in two). GitHub links a
+ * URL only at the start of a line, after white space or after `*`, `_`, `~` or `(`; after a quote, an equals sign or a letter it is plain text, and a reference inside it is read, so the whole text is quoted.
+ */
+const isPlainLink = (match: string, before: string): boolean => /^https?:/i.test(match) && !/\/(?:issues|pull)\/\d+/i.test(match) && (before === '' || /[\s*_~(]/.test(before));
 
 /**
  * Text from a branch with no live reference: every issue or pull request reference outside a code span goes into one (the words stay, and a keyword such as `closes` no longer touches a reference GitHub reads), and a `[` or

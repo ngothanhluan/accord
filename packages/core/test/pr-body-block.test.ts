@@ -200,3 +200,15 @@ it('risk:security a reference after an even run of backslashes, or after an ampe
   ownerAcceptsSection([{ kind: 'review', round: 1, n: 1, cycle: 1, words: '\\'.repeat(40_000) + '#5' }], () => '\\'.repeat(40_001) + '#5');
   expect(Date.now() - began).toBeLessThan(2_000);
 }, 60_000);
+
+it('risk:security a link GitHub does not autolink (after a quote, an equals sign or a letter) is no shelter: the reference inside it is made inert with the whole text', () => {
+  const texts = ['see "https://a.b/(#5)"', 'see "https://a.b/(octo/repo#5)"', 'see xhttps://a/(#5)', 'key=https://a.b/,#5'];
+  for (const text of texts) {
+    const line = ownerAcceptsSection([{ kind: 'review', round: 1, n: 1, cycle: 1, words: text }], () => 'x').join('\n');
+    expect(live(line), text).not.toMatch(/#\d/);
+  }
+  // a link GitHub does autolink (at the start, after white space or one of * _ ~ and an opening bracket) still comes through as written
+  for (const text of ['https://example.com/a#4 at the start', 'see *https://example.com/a#4*', 'see ~https://example.com/a#4~ and (https://example.com/b#c)']) {
+    expect(ownerAcceptsSection([{ kind: 'review', round: 1, n: 1, cycle: 1, words: text }], () => 'x').join('\n'), text).toContain(`"${text}"`);
+  }
+});

@@ -170,19 +170,45 @@ function codeSpans(text: string): { span: boolean; text: string }[] {
  * Ticket text with every `@name` outside a code span put into one, so the body notifies nobody (Phase 08.8 D-16, IN-06; review WR-07). A name right beside a code span is set
  * apart from it by a space, since two touching backtick runs would read as one.
  */
-export const quoteMentions = (text: string): string => {
+export const quoteMentions = (text: string): string => quoteMatches(text, MENTION);
+
+/** `text` with every match of `pattern` outside a code span put into one, set apart by a space from a code span it touches. */
+function quoteMatches(text: string, pattern: RegExp, leave: (match: string, before: string) => boolean = () => false): string {
   const parts = codeSpans(text);
   return parts
     .map((p, k) => {
       if (p.span) return p.text;
-      return p.text.replace(MENTION, (m: string, name: string, at: number) => {
+      return p.text.replace(pattern, (m: string, ...rest: unknown[]) => {
+        const at = rest.find((x) => typeof x === 'number') as number;
+        // the character before the match: '' at the start of the text, a backtick right after a code span
+        if (leave(m, at > 0 ? p.text[at - 1] : k > 0 ? '`' : '')) return m;
         const before = at === 0 && k > 0 ? ' ' : '';
         const after = at + m.length === p.text.length && k + 1 < parts.length ? ' ' : '';
-        return `${before}\`@${name}\`${after}`;
+        return `${before}\`${m}\`${after}`;
       });
     })
     .join('');
-};
+}
+
+// What GitHub reads in a pull request body as a reference to an issue or pull request: `#<n>`, `<owner>/<repo>#<n>`, `GH-<n>` and the address of an issue or pull request. A closing keyword before one closes
+// the issue when the pull request merges into the default branch. A link is matched whole (`isPlainLink` leaves the ones that are no issue or pull request address); a `#n` after a complete HTML entity opener `&` that a `;` closes, after a word character or after an
+// odd run of backslashes (already escaped) is no reference. Backslashes before a match belong to it, so the quote never follows a backslash that would escape its opening backtick.
+const REFERENCE = /(?<!\\)\\*(?:https?:\/\/[^\s<>`]+|(?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#\d+|(?<!\w)(?<!(?<!\\)\\(?:\\\\)*)(?:(?<!&)#\d+|(?<=&)#\d+(?![\d;]))|(?<![\p{L}\p{N}])GH-\d+)/giu;
+
+/**
+ * A link that is no issue or pull request address and that GitHub autolinks: it goes through as written, with its path and its `#fragment` (a reference pattern inside it would cut the link in two). GitHub links a
+ * URL only at the start of a line, after white space or after `*`, `_`, `~` or `(`; after a quote, an equals sign or a letter it is plain text, and a reference inside it is read, so the whole text is quoted.
+ */
+const isPlainLink = (match: string, before: string): boolean => /^https?:/i.test(match) && !/\/(?:issues|pull)\/\d+/i.test(match) && (before === '' || /[\s*_~(]/.test(before));
+
+/**
+ * Text from a branch with no live reference: every issue or pull request reference outside a code span goes into one (the words stay, and a keyword such as `closes` no longer touches a reference GitHub reads), and a `[` or
+ * `]` outside a code span is escaped with a backslash so the text opens no link or image; an escape already there is kept as written.
+ */
+export const quoteReferences = (text: string): string =>
+  codeSpans(quoteMatches(text, REFERENCE, isPlainLink))
+    .map((p) => (p.span ? p.text : p.text.replace(/\\.|[[\]]/g, (m) => (m.length === 2 ? m : `\\${m}`))))
+    .join('');
 
 /**
  * The template with the ticket's facts in it, and the headings of the sections nobody filled.

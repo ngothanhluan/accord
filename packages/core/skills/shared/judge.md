@@ -32,7 +32,7 @@ The files the command names are the description file and the package the finding
 
 The sentences a session wrote into a pull request body (the sections `accord pr <id>` lists as `remaining:`) are claims about the code. `accord pr <id> --check` writes them to a claims file, one numbered line each; it prints `claims: <path>` and `hash: <hash>`.
 
-- Dispatch one fresh `accord-judge` for the whole claims file, given that file and `none` as the conventions file, and write its reply to a file outside the working tree. Each claim is kind `code`: it holds only with a `path:line` that shows it.
+- Dispatch one fresh `accord-judge` for the whole claims file, given that file and `none` as the conventions file, and write its reply to a file outside the working tree; the reply begins with the claims file's `hash:` and `head:` lines, and `accord pr` refuses a reply that does not name the hash of the claims and the commit it is run against. Each claim is kind `code`: it holds only with a `path:line` that shows it.
 - Keep a sentence that holds. Fix or remove one that does not hold or is unclear, in the body file `accord pr <id>` wrote, never by running `accord pr <id>` again, which writes that file anew; then run `accord pr <id> --check` again and dispatch a fresh judge again.
 - When every claim holds, run `accord pr <id> --checked <the reply file>` and use the `title:` and `body-file:` lines it prints. Until then `accord pr <id>` prints neither, and no pull request is opened.
 

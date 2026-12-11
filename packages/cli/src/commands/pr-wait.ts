@@ -5,10 +5,12 @@
 // Every line it prints is a row of the output grammar in 15-06-PLAN.md (P1 to P2 progress, F1 to F5 final with exit 0, U1 and U2 with exit 2): the last stdout line of a run is one final line.
 import { rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { baseMovable, blockHead, headCommitDate, newestPr, prWaitVerdict, SAFE_BRANCH, trackerLine, workOf } from '@accord-dev/accord-core';
+import { baseMovable, blockHead, headCommitDate, loadSnapshot, newestPr, prWaitVerdict, SAFE_BRANCH, trackerLine, workOf } from '@accord-dev/accord-core';
 import type { InlineComment, PrRef, PrView, WaitVerdict } from '@accord-dev/accord-core';
-import { gitDefaultRef, UsageError } from '../load/fs.js';
+import pkg from '../../package.json' with { type: 'json' };
+import { gitDefaultRef, loadFromFs, UsageError } from '../load/fs.js';
 import { ghFirstLine, ghRepoOfDeclared, ghRun } from '../load/gh.js';
+import { pinMessage, versionOnDisk } from '../pin.js';
 import { resolveRepo } from '../load/repos.js';
 import { shown } from '../load/script-trust.js';
 import { sliceHomeOf } from '../load/slice-size.js';
@@ -172,10 +174,11 @@ export function prWait(ctx: CommandContext, id: string): number {
   ctx.stdout.write(`pr-wait: watching #${found.number} ${found.url}, limit ${limitMs / 60_000} minutes\n`);
   const told = new Map<string, number>();
   const regenerated = new Map<number, string>();
+  const noticed = new Map<number, string>();
   const poll = (): WaitVerdict => {
     const view = viewOf(ctx, found.number);
     const verdict = judgeView(ctx, view, self, told);
-    keepBlock(ctx, id, undefined, view, regenerated);
+    keepBlock(ctx, id, undefined, view, regenerated, noticed);
     return verdict;
   };
   const end = waitLoop({ poll, now: Date.now, sleep: sleepSync, everyMs: PR_WAIT_EVERY_MS, limitMs });
@@ -209,23 +212,40 @@ function judgeView(ctx: CommandContext, view: Seen, self: string, told: Map<stri
 /**
  * GitHub #523 (item 3, no git hook): when the pull request of ticket `id` (slice `n`, or the whole ticket) is open and its head is not the head its body block was made from, make the block current: only when this checkout is
  * at the pull request's head, only the span between the markers (`blockedBody`), sent through `syncBody` (read again before sending, an edit made meanwhile is never overwritten). It is tried at most once per head (`done`
- * holds the last head tried for each pull request), prints only progress lines and never ends the wait or fails a poll. A ticket the block does not apply to is said nothing of. The prose is not checked here: the line says at which
+ * holds the last head tried for each pull request; a head this checkout is not at is not tried, and `told` keeps it from being said at every poll), prints only progress lines and never ends the wait or fails a poll. A ticket the block does not apply to is said nothing of. The prose is not checked here: the line says at which
  * head it last was, and `accord pr --update` checks it again.
  */
-function keepBlock(ctx: CommandContext, id: string, n: number | undefined, view: Seen, done: Map<number, string>): void {
+function keepBlock(ctx: CommandContext, id: string, n: number | undefined, view: Seen, done: Map<number, string>, told: Map<number, string>): void {
   const number = view.number as number;
   const head = view.headRefOid;
   if (view.state !== 'OPEN' || typeof head !== 'string' || !/^[0-9a-f]{40,64}$/.test(head) || typeof view.body !== 'string' || done.get(number) === head) return;
   if (blockHead(view.body) === head) return;
-  done.set(number, head);
   const say = (why: string): void => void ctx.stdout.write(`pr-wait: body block not regenerated: ${shown(why)}
 `);
   try {
-    if (blockLane(ctx, id, n) === undefined) return;
+    if (blockLane(ctx, id, n) === undefined) {
+      done.set(number, head);
+      return;
+    }
     const local = git(ctx.root, ['rev-parse', 'HEAD']).trim();
-    if (local !== head) return say(`this checkout is at ${local.slice(0, 12)}, the pull request at ${head.slice(0, 12)}`);
+    // said once for this head and this reason, and not counted as tried: this checkout may catch up with the pull request, or be cleaned, at a later poll
+    const sayOnce = (why: string): void => {
+      if (told.get(number) === `${head} ${why}`) return;
+      told.set(number, `${head} ${why}`);
+      say(why);
+    };
+    if (local !== head) return sayOnce(`this checkout is at ${local.slice(0, 12)}, the pull request at ${head.slice(0, 12)}`);
+    // the block is read from the files of the accord folder: a change no commit holds is not what the head being stamped says, and a stamped head is never made again
+    if (git(ctx.root, ['status', '--porcelain', '--', 'accord']).trim() !== '') return sayOnce(`accord/ has uncommitted changes, so a block made now would not be the one of ${head.slice(0, 12)}`);
+    done.set(number, head);
+    // the wait started long before this head: the ledger, plan and slices the block is made from are read again here, at this head, not taken from the snapshot of the start
+    const now: CommandContext = { ...ctx, snapshot: loadSnapshot(loadFromFs(ctx.root), ctx.memo === undefined ? {} : { memo: ctx.memo }) };
+    // and under the same rule as every command that reads the repository: a pin this build does not match, or a config it cannot read (so its `pr` keys are unknown), makes no block
+    if (now.snapshot.config === undefined) return say('accord/config.yml cannot be read by this build at this head');
+    const pin = pinMessage(now.snapshot.config.accord, pkg.version, versionOnDisk());
+    if (pin !== undefined) return say(pin);
     const out = syncBody(ctx, number, undefined, (live) => {
-      const fresh = blockedBody(ctx, id, n, { body: live, head, base: view.baseRefName });
+      const fresh = blockedBody(now, id, n, { body: live, head, base: view.baseRefName });
       return 'body' in fresh ? { body: fresh.body } : { refused: 'refused' in fresh ? fresh.refused : 'no accord block applies' };
     });
     if (out.kind === 'refused' || out.kind === 'failed') return say(out.why);
@@ -424,6 +444,7 @@ function prWaitSliced(ctx: CommandContext, id: string, claimBranch: string, numb
   ctx.stdout.write(`pr-wait: watching #${(first.pr as PrRef).number} (slice ${first.k} of ${count}) ${linkOf(first, first.pr as PrRef)}, limit ${limitMs / 60_000} minutes\n`);
   const told = new Map<string, number>();
   const regenerated = new Map<number, string>();
+  const noticed = new Map<number, string>();
   const moved = new Set<number>(); // the slices whose pull request had its base move tried: once each, so a refusal is not repeated every 45 seconds (Ruling R14)
   const pending: WaitVerdict = { kind: 'pending', ignored: 0 };
   /** Set when the wait cannot go on and is not one of the verdicts: the next slice has no pull request (row U2, exit 2), or a held slice is released (R18, exit 0). Printed after the loop. */
@@ -449,7 +470,7 @@ function prWaitSliced(ctx: CommandContext, id: string, claimBranch: string, numb
       seen.set(w, { view, verdict: judgeView(ctx, view, self, told, w.ghRepo) });
     }
     // GitHub #523 (item 3): the block of each open pull request of this repository follows its head
-    for (const [w, s] of seen) if (w.repo === undefined) keepBlock(ctx, id, w.k, s.view, regenerated);
+    for (const [w, s] of seen) if (w.repo === undefined) keepBlock(ctx, id, w.k, s.view, regenerated, noticed);
     for (const [w, s] of seen) {
       if (s.verdict.kind !== 'merged') continue;
       w.merged = true;

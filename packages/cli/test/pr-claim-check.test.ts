@@ -1,6 +1,6 @@
 // GitHub #523 (item 3): `accord pr <id>` withholds the title and body-file lines while the body holds sentences the session wrote that no judge has checked against the code. `--check` writes the claims file,
 // `--checked <reply>` records the check against the claims hash. Real git in tmp sandboxes; `gh` is never spawned. The running release is mocked as 0.34.0, the cut-off of the check.
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { CONFIG, LANE_S_BODY, laneTicket } from '../../../test/helpers/lane.js';
@@ -42,10 +42,16 @@ function write(repo: string, text: string): string {
   return edited;
 }
 
-/** A judge reply file in the repository's git directory; its path. */
-function reply(repo: string, text: string): string {
-  const file = join(repo, '.git', 'judge-reply.md');
-  writeFileSync(file, text);
+/** The hash line the claims file of the repository states, or undefined when there is no claims file yet. */
+const hashOf = (repo: string): string | undefined => (existsSync(claimsFile(repo)) ? /^hash: [0-9a-f]{16}$/m.exec(readFileSync(claimsFile(repo), 'utf8'))?.[0] : undefined);
+/** The head line the claims file states (the commit its claims are judged at), or undefined. */
+const headLineOf = (repo: string): string | undefined => (existsSync(claimsFile(repo)) ? /^head: [0-9a-f]{40,64}$/m.exec(readFileSync(claimsFile(repo), 'utf8'))?.[0] : undefined);
+
+/** A judge reply file in the repository's git directory; its path. As the claims file asks, the reply begins with the claims file's hash line (`hash` null: it does not). */
+function reply(repo: string, text: string, hash: string | null | undefined = hashOf(repo), name = 'judge-reply.md'): string {
+  const file = join(repo, '.git', name);
+  const head = hash === null ? undefined : headLineOf(repo);
+  writeFileSync(file, (hash === null || hash === undefined ? '' : hash + '\n') + (head === undefined ? '' : head + '\n') + text);
   return file;
 }
 
@@ -123,6 +129,77 @@ it('risk:regression a reply that answers one claim and leaves another out, or sa
   expect(r.out).toContain('refused: claim 1 "The writer quotes commas." is unclear');
   expect(r.out).toContain('refused: claim 2 "It also trims spaces." is missing');
 }, 180_000);
+
+it('risk:fail-open a reply is bound to the claims it judged: an old reply that says holds is refused once a claim was replaced and --check run again, and so is a reply with no hash line', async () => {
+  const repo = await checked('The writer quotes commas.\nNobody calls the writer.');
+  const old = reply(repo, ['item 1: code — holds — it does — evidence: src/a.ts:3', 'item 2: code — holds — it does — evidence: src/b.ts:4', ''].join('\n'), undefined, 'old-reply.md');
+  const first = hashOf(repo);
+  // the session replaces claim 2 by another sentence and runs --check again: a new claims file with a new hash
+  const edited = body(repo).replace('Nobody calls the writer.', 'The writer is safe to call from two threads.');
+  writeFileSync(bodyFile(repo), edited);
+  expect((await run(['pr', 'T-1', '--check'], repo)).code).toBe(0);
+  expect(hashOf(repo)).not.toBe(first);
+  const stale = await run(['pr', 'T-1', '--checked', old], repo);
+  expect(stale.code, stale.out + stale.err).toBe(1);
+  expect(stale.out).toContain('refused: the reply of the judge names hash');
+  expect(stale.out).not.toContain('title:');
+  expect(existsSync(checkFile(repo))).toBe(false);
+
+  const bare = reply(repo, ['item 1: code — holds — it does — evidence: src/a.ts:3', 'item 2: code — holds — it does — evidence: src/b.ts:4', ''].join('\n'), null, 'bare-reply.md');
+  const none = await run(['pr', 'T-1', '--checked', bare], repo);
+  expect(none.code, none.out + none.err).toBe(1);
+  expect(none.out).toContain('refused: the reply of the judge has no hash line');
+  expect(existsSync(checkFile(repo))).toBe(false);
+
+  const own = reply(repo, ['item 1: code — holds — it does — evidence: src/a.ts:3', 'item 2: code — holds — it does — evidence: src/b.ts:4', ''].join('\n'), undefined, 'own-reply.md');
+  const done = await run(['pr', 'T-1', '--checked', own], repo);
+  expect(done.code, done.out + done.err).toBe(0);
+  expect(existsSync(checkFile(repo))).toBe(true);
+}, 240_000);
+
+it('risk:fail-open a reply is bound to the commit it was judged at: a reply that held at one head is refused once a commit was added and --check run again, though the sentences did not change', async () => {
+  const repo = await checked('The writer quotes commas.');
+  const holds = 'item 1: code — holds — it does — evidence: src/a.ts:3\n';
+  const old = reply(repo, holds, undefined, 'first-head-reply.md');
+  // the code moves on and the sentence stays: the claims file of the new head has the same hash
+  commitMsg(repo, 'feat: the writer no longer quotes commas', undefined, true);
+  expect((await run(['pr', 'T-1', '--check'], repo)).code).toBe(0);
+  const stale = await run(['pr', 'T-1', '--checked', old], repo);
+  expect(stale.code, stale.out + stale.err).toBe(1);
+  expect(stale.out).toContain('refused: the reply of the judge names head');
+  expect(stale.out).not.toContain('title:');
+  expect(existsSync(checkFile(repo))).toBe(false);
+  const own = reply(repo, holds, undefined, 'second-head-reply.md');
+  const done = await run(['pr', 'T-1', '--checked', own], repo);
+  expect(done.code, done.out + done.err).toBe(0);
+  expect(existsSync(checkFile(repo))).toBe(true);
+}, 240_000);
+
+it('risk:fail-open the claims are not judged, and a reply is not recorded, while code outside accord/ has uncommitted changes: the judge would read code the head does not hold', async () => {
+  const repo = await checked('The writer quotes commas.');
+  const holds = 'item 1: code — holds — it does — evidence: src/export.ts:1\n';
+  const good = reply(repo, holds, undefined, 'clean-reply.md');
+  // the session fixed the code after a verdict and has not committed it
+  writeFileSync(join(repo, 'src', 'export.ts'), 'export const write = 3; // the quoting, not committed\n');
+  const dirty = await run(['pr', 'T-1', '--checked', good], repo);
+  expect(dirty.code, dirty.out + dirty.err).toBe(1);
+  expect(dirty.out).toContain('refused: the working tree has uncommitted changes outside accord/');
+  expect(dirty.out).not.toContain('title:');
+  expect(existsSync(checkFile(repo))).toBe(false);
+  const again = await run(['pr', 'T-1', '--check'], repo);
+  expect(again.code, again.out + again.err).toBe(1);
+  expect(again.out).toContain('refused: the working tree has uncommitted changes outside accord/');
+  // a file git does not track yet counts too
+  gitRun(repo, 'checkout', '--', 'src/export.ts');
+  writeFileSync(join(repo, 'src', 'extra.ts'), 'export const extra = 1;\n');
+  const untracked = await run(['pr', 'T-1', '--checked', good], repo);
+  expect(untracked.code, untracked.out + untracked.err).toBe(1);
+  expect(existsSync(checkFile(repo))).toBe(false);
+  rmSync(join(repo, 'src', 'extra.ts'));
+  const done = await run(['pr', 'T-1', '--checked', good], repo);
+  expect(done.code, done.out + done.err).toBe(0);
+  expect(existsSync(checkFile(repo))).toBe(true);
+}, 300_000);
 
 it('risk:regression --checked with no --check before it, and --check with no body file, are usage errors that name the command to run first', async () => {
   const repo = branch();

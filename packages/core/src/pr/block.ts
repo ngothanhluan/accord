@@ -2,7 +2,7 @@
 // `accord pr` writes it, and the commands that keep it current read the head back and replace only the span between the markers. Pure: no file, no git.
 import { workOf } from '../gate/work.js';
 import type { RepoSnapshot, RoundFinding } from '../model/snapshot.js';
-import { plain, quoteMentions } from './template.js';
+import { plain, quoteMentions, quoteReferences } from './template.js';
 
 /** The first line of the block. The sha after `head=` is the commit the block was made from. These two lines are written into every pull request body accord opens, so they never change. */
 export const ACCORD_BEGIN = '<!-- accord:begin head=';
@@ -97,18 +97,31 @@ export function blockHead(body: string): string | undefined {
 /** The tokens of a Ruling that can name a file: each backticked span whole, then each bare word; trailing punctuation, a `:<line>` (or `:<line>-<line>`) suffix and a leading `./` dropped. */
 export function rulingTokens(text: string): string[] {
   const words = [...[...text.matchAll(/`([^`]+)`/g)].map((m) => m[1]), ...text.replace(/`[^`]*`/g, ' ').split(/\s+/)];
-  return words.map((w) => w.trim().replace(/^[("'<[]+/, '').replace(/[)"'>\],.;:]+$/, '').replace(/:\d+(?:-\d+)?$/, '').replace(/^\.\//, '')).filter((w) => w !== '');
+  return words.map((w) => withoutTrailingMarks(w.trim().replace(/^[("'<[]+/, '')).replace(/:\d+(?:-\d+)?$/, '').replace(/^\.\//, '')).filter((w) => w !== '');
+}
+
+/** `w` without the punctuation that ends a word in a sentence. A scan from the end: the pattern `[...]+$` tries every start in a long run of marks and is quadratic on a Ruling line a branch can make as long as it likes. */
+function withoutTrailingMarks(w: string): string {
+  let end = w.length;
+  while (end > 0 && ')"\'>],.;:'.includes(w[end - 1])) end -= 1;
+  return w.slice(0, end);
 }
 
 /** The first of `rulings` (the ledger's `Ruling:` lines) that holds a token equal to `path`, or undefined. */
 export const rulingFor = (rulings: readonly string[], path: string): string | undefined => rulings.find((r) => rulingTokens(r).includes(path));
 
+/** `rulingFor` for many paths: each Ruling is read into its tokens once, not once per path. */
+function rulingFinder(rulings: readonly string[]): (path: string) => string | undefined {
+  const read = rulings.map((r) => ({ r, tokens: new Set(rulingTokens(r)) }));
+  return (path) => read.find((x) => x.tokens.has(path))?.r;
+}
+
 /** True for a changed path that is CI configuration: under `.github/workflows/`, or equal to or (for an entry ending in `/`) under an entry of `extra` (the `pr.ci_paths` of the team). */
 export const isCiFile = (path: string, extra: readonly string[] = []): boolean =>
   path.startsWith('.github/workflows/') || extra.some((e) => (e.endsWith('/') ? path.startsWith(e) : path === e));
 
-/** Text from a branch as one line of the body: control, invisible and line-separator characters turned into a space, a `<` escaped so no HTML comment or tag opens, then the mention and heading escapes of the template. */
-const lineOf = (text: string): string => plain(quoteMentions(text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').replace(/</g, '\\<')));
+/** Text from a branch as one line of the body: control, invisible and line-separator characters turned into a space, a `<` escaped so no HTML comment or tag opens, then the mention and heading escapes of the template, and every issue reference and link bracket made inert (`quoteReferences`) so a closing keyword in a finding or the owner's words closes nothing. */
+const lineOf = (text: string): string => plain(quoteReferences(quoteMentions(text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').replace(/</g, '\\<'))));
 
 /** A path as a code span, with a fence longer than any backtick run in it so no name closes the span early. */
 function span(path: string): string {
@@ -128,10 +141,15 @@ export function outsideCriteria(input: { undeclared: readonly string[]; ci: read
   const paths = [...new Set([...input.undeclared, ...input.ci])].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   if (paths.length === 0) return { lines: [], missing: [] };
   const missing: { path: string; ci: boolean }[] = [];
+  const rulingOf = rulingFinder(input.rulings);
+  const madeLine = new Map<string, string>();
   const lines = paths.map((p) => {
-    const ruling = rulingFor(input.rulings, p);
+    const ruling = rulingOf(p);
     if (ruling === undefined) missing.push({ path: p, ci: ci.has(p) });
-    return `- ${span(p)}${ci.has(p) ? ' (CI)' : ''} — ${ruling === undefined ? 'no Ruling' : lineOf(ruling)}`;
+    // one Ruling can name many files: its line is made once, not once per file
+    let shown = ruling === undefined ? undefined : madeLine.get(ruling);
+    if (ruling !== undefined && shown === undefined) madeLine.set(ruling, (shown = lineOf(ruling)));
+    return `- ${span(p)}${ci.has(p) ? ' (CI)' : ''} — ${ruling === undefined ? 'no Ruling' : shown}`;
   });
   return { lines: ['Outside the criteria', '', ...lines], missing };
 }

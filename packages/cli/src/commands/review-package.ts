@@ -63,7 +63,7 @@ function diffBody(pkg: PackageDiffResult, out: LeftOut | undefined): { note: str
 
 interface SecuritySections {
   triggers: string;
-  /** True when `triggers` names at least one trigger (this repository's or another's); false for none and for a reading that could not tell. */
+  /** True when `triggers` names at least one trigger (this repository's or another's) or says `(cannot tell: ...)`, which the skill dispatches as a trigger; false only for a reading that found none. */
   triggered: boolean;
   checklist: string;
   hunks: string;
@@ -100,7 +100,7 @@ export function securitySections(s: RepoSnapshot, diffText: string, changed: str
     };
   } catch (e) {
     const unread = cannot(e instanceof Error ? e.message : String(e));
-    return { triggers: unread, triggered: false, checklist: unread, hunks: unread };
+    return { triggers: unread, triggered: true, checklist: unread, hunks: unread };
   }
 }
 

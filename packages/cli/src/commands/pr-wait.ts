@@ -172,10 +172,11 @@ export function prWait(ctx: CommandContext, id: string): number {
   ctx.stdout.write(`pr-wait: watching #${found.number} ${found.url}, limit ${limitMs / 60_000} minutes\n`);
   const told = new Map<string, number>();
   const regenerated = new Map<number, string>();
+  const noticed = new Map<number, string>();
   const poll = (): WaitVerdict => {
     const view = viewOf(ctx, found.number);
     const verdict = judgeView(ctx, view, self, told);
-    keepBlock(ctx, id, undefined, view, regenerated);
+    keepBlock(ctx, id, undefined, view, regenerated, noticed);
     return verdict;
   };
   const end = waitLoop({ poll, now: Date.now, sleep: sleepSync, everyMs: PR_WAIT_EVERY_MS, limitMs });
@@ -209,21 +210,31 @@ function judgeView(ctx: CommandContext, view: Seen, self: string, told: Map<stri
 /**
  * GitHub #523 (item 3, no git hook): when the pull request of ticket `id` (slice `n`, or the whole ticket) is open and its head is not the head its body block was made from, make the block current: only when this checkout is
  * at the pull request's head, only the span between the markers (`blockedBody`), sent through `syncBody` (read again before sending, an edit made meanwhile is never overwritten). It is tried at most once per head (`done`
- * holds the last head tried for each pull request), prints only progress lines and never ends the wait or fails a poll. A ticket the block does not apply to is said nothing of. The prose is not checked here: the line says at which
+ * holds the last head tried for each pull request; a head this checkout is not at is not tried, and `told` keeps it from being said at every poll), prints only progress lines and never ends the wait or fails a poll. A ticket the block does not apply to is said nothing of. The prose is not checked here: the line says at which
  * head it last was, and `accord pr --update` checks it again.
  */
-function keepBlock(ctx: CommandContext, id: string, n: number | undefined, view: Seen, done: Map<number, string>): void {
+function keepBlock(ctx: CommandContext, id: string, n: number | undefined, view: Seen, done: Map<number, string>, told: Map<number, string>): void {
   const number = view.number as number;
   const head = view.headRefOid;
   if (view.state !== 'OPEN' || typeof head !== 'string' || !/^[0-9a-f]{40,64}$/.test(head) || typeof view.body !== 'string' || done.get(number) === head) return;
   if (blockHead(view.body) === head) return;
-  done.set(number, head);
   const say = (why: string): void => void ctx.stdout.write(`pr-wait: body block not regenerated: ${shown(why)}
 `);
   try {
-    if (blockLane(ctx, id, n) === undefined) return;
+    if (blockLane(ctx, id, n) === undefined) {
+      done.set(number, head);
+      return;
+    }
     const local = git(ctx.root, ['rev-parse', 'HEAD']).trim();
-    if (local !== head) return say(`this checkout is at ${local.slice(0, 12)}, the pull request at ${head.slice(0, 12)}`);
+    if (local !== head) {
+      // said once for this head, and not counted as tried: this checkout may catch up with the pull request at a later poll
+      if (told.get(number) !== head) {
+        told.set(number, head);
+        say(`this checkout is at ${local.slice(0, 12)}, the pull request at ${head.slice(0, 12)}`);
+      }
+      return;
+    }
+    done.set(number, head);
     const out = syncBody(ctx, number, undefined, (live) => {
       const fresh = blockedBody(ctx, id, n, { body: live, head, base: view.baseRefName });
       return 'body' in fresh ? { body: fresh.body } : { refused: 'refused' in fresh ? fresh.refused : 'no accord block applies' };
@@ -424,6 +435,7 @@ function prWaitSliced(ctx: CommandContext, id: string, claimBranch: string, numb
   ctx.stdout.write(`pr-wait: watching #${(first.pr as PrRef).number} (slice ${first.k} of ${count}) ${linkOf(first, first.pr as PrRef)}, limit ${limitMs / 60_000} minutes\n`);
   const told = new Map<string, number>();
   const regenerated = new Map<number, string>();
+  const noticed = new Map<number, string>();
   const moved = new Set<number>(); // the slices whose pull request had its base move tried: once each, so a refusal is not repeated every 45 seconds (Ruling R14)
   const pending: WaitVerdict = { kind: 'pending', ignored: 0 };
   /** Set when the wait cannot go on and is not one of the verdicts: the next slice has no pull request (row U2, exit 2), or a held slice is released (R18, exit 0). Printed after the loop. */
@@ -449,7 +461,7 @@ function prWaitSliced(ctx: CommandContext, id: string, claimBranch: string, numb
       seen.set(w, { view, verdict: judgeView(ctx, view, self, told, w.ghRepo) });
     }
     // GitHub #523 (item 3): the block of each open pull request of this repository follows its head
-    for (const [w, s] of seen) if (w.repo === undefined) keepBlock(ctx, id, w.k, s.view, regenerated);
+    for (const [w, s] of seen) if (w.repo === undefined) keepBlock(ctx, id, w.k, s.view, regenerated, noticed);
     for (const [w, s] of seen) {
       if (s.verdict.kind !== 'merged') continue;
       w.merged = true;

@@ -197,3 +197,32 @@ it('risk:regression a slice pull request on the default branch while slice 1 is 
   expect(merged.sent).toHaveLength(1);
   expect(merged.sent[0]).toContain('Slice 2 of 2');
 }, 400_000);
+
+/** True for the `gh pr view` that asks for the whole pull request (the poll), not for its body alone. */
+const isPoll = (args: string[]): boolean => args[0] === 'pr' && args[1] === 'view' && !String(args[args.indexOf('--json') + 1]).startsWith('body');
+
+it('risk:regression a checkout that catches up with the pull request after the heads differed is regenerated at a later poll, and the difference is said once', async () => {
+  fakeClock();
+  const repo = branch();
+  const live = await liveBody(repo);
+  const first = headOf(repo);
+  gitRun(repo, 'switch', '-q', '-c', 'ahead');
+  gitRun(repo, 'commit', '-q', '--allow-empty', '-m', 'feat: more');
+  const ahead = headOf(repo);
+  gitRun(repo, 'switch', '-q', 't/T-1');
+  const fake = pulls({ head: ahead, bodies: [live], views: [{}, {}, MERGED] });
+  const answer = gh.answer;
+  let looks = 0;
+  gh.answer = (args) => {
+    // the person pulls the pull request's head into this checkout between the first poll and the second
+    if (isPoll(args) && (looks += 1) === 2) gitRun(repo, 'merge', '-q', '--ff-only', 'ahead');
+    return answer(args);
+  };
+  const r = await run(['pr', 'wait', 'T-1'], repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(lines(r.out, 'pr-wait: body block')).toEqual([
+    `pr-wait: body block not regenerated: this checkout is at ${first.slice(0, 12)}, the pull request at ${ahead.slice(0, 12)}`,
+    `pr-wait: body block regenerated at ${ahead.slice(0, 12)}; the prose was last checked at never: run accord pr --update T-1 to check it again`,
+  ]);
+  expect(fake.sent).toEqual([live.replace(OLD, ahead)]);
+}, 240_000);

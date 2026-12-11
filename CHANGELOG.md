@@ -2,9 +2,11 @@
 
 Each section lists what changes for tickets in flight and for repositories pinned to an older accord. A release pull request copies the `## Unreleased` section into its `release:` commit body and renames the section to the release version. From 0.30.0 each entry has three parts, New, Changes to watch and Fixes, and `accord upgrade` shows the Changes to watch first; earlier entries are prose.
 
-## Unreleased
+## 0.34.0 — 2026-12-11
 
 ### New
+
+Release 0.34.0 is review robustness (Phase 17): a built-in adversarial lens and configurable reviewer model and effort (#520), the owner's accept of open approach risks (#521), and slice, thread and pull request body checks (#523).
 
 - A built-in `adversarial` lens, run once in the first final review of a lane M, L or P ticket, on a package of its own that holds the Intent, the criteria, the stat and the diff and none of the builder's Rulings, Approach or commit messages. Its reviewer reads only that package, each finding names a reach from code and a concrete input, and the judge drops a finding with no reach. Each finding that holds goes to the owner as fix or accept; an accept is a `- accepts review <r>.<n>` line under `## Owner decisions` in the ledger, and `accord round` and `accord gate done` refuse a ticket with an unanswered one. It runs at opus and high by default. (#520)
 - Nested keys under the two reviewer routes in `accord/config.yml`: `models.reviewer.lane.<M|L|P>`, `models.reviewer.trigger.<security|sensitive>` and `models.reviewer.lens.<name>`, and `lane` and `trigger` under `models.reviewer.final`, each a `{ model, effort? }` leaf. Each field resolves by one precedence, trigger, then lens, then lane, then `models.<route>`, then the default, and `accord config explain <route> [--lens <name>] [--lane <M|L|P>] [--trigger <security|sensitive>]` shows which key decided each field. (#520, #288)

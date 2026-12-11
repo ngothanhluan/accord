@@ -2,10 +2,16 @@
 // (template, script or today's list); on a sliced ticket it rides the last slice's pull request after the slice block. Real git in tmp sandboxes; `gh` is never spawned.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { productPrBlock, PRODUCT_PR_HEADING } from '@accord-dev/accord-core';
 import { CONFIG, LANE_BODY, laneTicket, PLAN } from '../../../test/helpers/lane.js';
 import { cleanup, commitAll, commitMsg, gitRun, makeLaneRepo, run, trustAllow, writeFiles } from './helpers/repo.js';
+
+// The release PR runs the CLI at 0.34.0, which these tests predate: they judge a ticket claimed before the Phase 17 cut-offs, so the running release is pinned to the one before.
+vi.mock('../package.json', async (orig) => {
+  const m = await orig<{ default: Record<string, unknown> }>();
+  return { default: { ...m.default, version: '0.33.1' } };
+});
 
 const dirs: string[] = [];
 afterEach(() => {

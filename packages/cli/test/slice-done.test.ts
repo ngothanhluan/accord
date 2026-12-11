@@ -4,9 +4,15 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { recordTaskDone, setFrontmatterKey, SLICES_FROM } from '@accord-dev/accord-core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { approve, CONFIG, discussFiles, discussPath, done, gateReadyIn, junit, laneTicket, LANE_BODY, P, PLAN, pinned, REPORT, type Files } from '../../../test/helpers/lane.js';
 import { claimedUnder, cleanup, commitAll, commitMsg, gitRun, makeEmptyRepo, makeLaneRepo, run, writeFiles } from './helpers/repo.js';
+
+// The release PR runs the CLI at 0.34.0, which these tests predate: they judge a ticket claimed before the Phase 17 cut-offs, so the running release is pinned to the one before.
+vi.mock('../package.json', async (orig) => {
+  const m = await orig<{ default: Record<string, unknown> }>();
+  return { default: { ...m.default, version: '0.33.1' } };
+});
 
 interface Found { rule: string; level: string; file: string; reason: string }
 

@@ -70,12 +70,14 @@ export function placeExists(root: string, file: string, line: number): boolean {
  */
 export function placeExistsAtHead(root: string, head: string, file: string, line: number): boolean | undefined {
   if (!isSha(head) || !plainPath(file) || !Number.isSafeInteger(line) || line < 1) return isSha(head) ? false : undefined;
-  const git = (args: string[]): string => execFileSync('git', ['-c', 'core.quotePath=false', ...args], { cwd: root, encoding: 'latin1', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: PLACE_READ_CAP });
+  const git = (args: string[]): string => execFileSync('git', ['-c', 'core.quotePath=false', ...args], { cwd: root, encoding: 'latin1', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: PLACE_READ_CAP + 1024 });
   try {
     git(['cat-file', '-e', `${head}^{commit}`]);
     const entry = git(['ls-tree', '-z', head, '--', file]).split('\0')[0];
     const found = /^(100644|100755) blob ([0-9a-f]{40,64})\t/.exec(entry);
     if (found === null) return false;
+    // a blob over the read cap is read no further: the place is refused, as a line past the cap was in the working tree, not passed as unread
+    if (Number(git(['cat-file', '-s', found[2]]).trim()) > PLACE_READ_CAP) return false;
     const text = git(['cat-file', 'blob', found[2]]);
     const breaks = text.split('\n').length - 1;
     return text.length > 0 && (breaks >= line || (!text.endsWith('\n') && breaks + 1 >= line));

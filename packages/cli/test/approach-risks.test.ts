@@ -323,3 +323,12 @@ it('risk:fail-open an accept written after round 1 was recorded is not asked of 
   const asked = await run(['round', 'T-1'], before);
   expect(asked.out).toContain('its package listed approach risk 1.2, and no reviewer answered it');
 }, 300_000);
+
+it('risk:fail-open an approach-risk answer citing a line of a file over 16 MiB is refused, as the working-tree check refused it, not passed as unread (#521)', async () => {
+  const repo = builtWithAccept('0.34.0');
+  writeFiles(repo, { 'src/huge.txt': 'x\n'.repeat(9 * 1024 * 1024) });
+  commitMsg(repo, 'code: a file over the read cap');
+  recordRound1(repo, 'No findings', 'Approach risk 1.2: does not hold — src/huge.txt:2');
+  const refused = await run(['round', 'T-1'], repo);
+  expect(refused.out).toContain('src/huge.txt:2, and that place does not exist in the tree of the head round 1 recorded');
+}, 300_000);

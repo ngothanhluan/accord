@@ -117,7 +117,7 @@ export function approachRiskProblems(snapshot: RepoSnapshot, id: string): Approa
         line: a.line,
         reason:
           `${where}: Approach risk ${riskName(a)}: ${a.holds ? 'holds' : 'does not hold'} cites ${a.place}, and that place does not exist in the tree of the head round 1 recorded ` +
-          `(a relative path inside it with no .., no link, a regular file with at least ${a.place.slice(at + 1)} lines); cite the line of the code that shows it`,
+          `(a relative path inside it with no .., no link, a regular file of at most 16 MiB with at least ${a.place.slice(at + 1)} lines); cite the line of the code that shows it`,
       });
     }
   }

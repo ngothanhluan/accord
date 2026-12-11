@@ -2,7 +2,7 @@
 
 Each section lists what changes for tickets in flight and for repositories pinned to an older accord. A release pull request copies the `## Unreleased` section into its `release:` commit body and renames the section to the release version. From 0.30.0 each entry has three parts, New, Changes to watch and Fixes, and `accord upgrade` shows the Changes to watch first; earlier entries are prose.
 
-## Unreleased
+## 0.34.1 — 2026-12-11
 
 ### New
 
@@ -10,7 +10,7 @@ Each section lists what changes for tickets in flight and for repositories pinne
 
 ### Changes to watch
 
-- `accord record round` refuses a review reply that holds a line starting `Approach risk` in a form accord cannot read, naming the line, where it used to skip that line as prose and `accord round` refused the round later; a reviewer's sentence of prose that opens with those two words is refused as well, so reword it or leave it out of the reply. (#521)
+- `accord record round` refuses a review reply that holds a line starting `Approach risk` in a form accord cannot read, naming the line, where it used to skip that line as prose and `accord round` refused the round later; a reviewer's sentence of prose that opens with those two words is refused as well, so reword it or leave it out of the reply.
 
 ### Fixes
 

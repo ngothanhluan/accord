@@ -1,4 +1,4 @@
-accord: "0.34.0"
+accord: "0.34.1"
 profile: build
 tracker:
   adapter: none

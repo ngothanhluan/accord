@@ -3,7 +3,7 @@
 import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { branch as branchOf, fakePull, headOf, liveBody, OLD, recordCheck } from './helpers/pr-body.js';
+import { branch as branchOf, fakePull, headOf, liveBody, noTemplate, OLD, recordCheck } from './helpers/pr-body.js';
 import type { Pull } from './helpers/pr-body.js';
 import { cleanup, gitRun, commitMsg, run, writeFiles } from './helpers/repo.js';
 import { pinned } from '../../../test/helpers/lane.js';
@@ -87,6 +87,18 @@ it('risk:regression the progress line names the head the prose was last checked 
   const r = await run(['pr', 'wait', 'T-1'], repo);
   expect(r.code, r.out + r.err).toBe(0);
   expect(lines(r.out, 'pr-wait: body block')).toEqual([`pr-wait: body block regenerated at ${head.slice(0, 12)}; the prose was last checked at ${'c'.repeat(12)}: run accord pr --update T-1 to check it again`]);
+}, 240_000);
+
+it('risk:regression with no pull request template the body holds no prose of the session, so the progress line says the block was regenerated and nothing of prose', async () => {
+  fakeClock();
+  const repo = noTemplate(dirs);
+  const live = await liveBody(repo);
+  const head = headOf(repo);
+  const fake = pulls({ head, bodies: [live], views: [{}, MERGED] });
+  const r = await run(['pr', 'wait', 'T-1'], repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(fake.edits()).toHaveLength(1);
+  expect(lines(r.out, 'pr-wait: body block')).toEqual([`pr-wait: body block regenerated at ${head.slice(0, 12)}`]);
 }, 240_000);
 
 it('risk:data-loss a pull request at another head than this checkout is not regenerated: the line is said once for that head and no edit is made', async () => {

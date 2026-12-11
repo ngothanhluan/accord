@@ -4,7 +4,7 @@
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { bodyFile, branch as branchOf, checkFile, claimsFile, fakePull, headOf, judgeReply, liveBody, OLD, PROSE, recordCheck, TEMPLATE } from './helpers/pr-body.js';
+import { bodyFile, branch as branchOf, checkFile, claimsFile, fakePull, headOf, judgeReply, liveBody, noTemplate as noTemplateOf, OLD, PROSE, recordCheck } from './helpers/pr-body.js';
 import type { Pull } from './helpers/pr-body.js';
 import { cleanup, commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
 import { claimedRepo } from './helpers/review-budget.js';
@@ -298,14 +298,7 @@ it('risk:regression a line added on GitHub under the section the session writes 
   expect(readFileSync(claimsFile(repo), 'utf8')).toContain('3. The export streams rows one at a time.');
 }, 240_000);
 
-/** A lane M ticket on a branch whose repository has no pull request template: the body `accord pr` writes is today's commit list, so no section is the session's. */
-function noTemplate(): string {
-  const repo = branch();
-  gitRun(repo, 'rm', '-q', TEMPLATE);
-  writeFiles(repo, { 'accord/tickets/T-1/ledger.md': `# Ledger\n\n## Rulings\n- Ruling: \`${TEMPLATE}\` removed — the sandbox has no template — none, a test fixture\n` });
-  commitMsg(repo, 'chore: no pull request template');
-  return repo;
-}
+const noTemplate = (): string => noTemplateOf(dirs);
 
 /** The bytes of `body` outside accord's marker span. */
 const outside = (body: string): string => body.slice(0, body.indexOf('<!-- accord:begin')) + body.slice(body.indexOf('<!-- accord:end -->'));

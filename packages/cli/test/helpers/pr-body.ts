@@ -27,6 +27,15 @@ export function branch(dirs: string[], extra: Record<string, string> = {}): stri
   return repo;
 }
 
+/** `branch` in a repository with no pull request template: the body `accord pr` writes is today's commit list, so no section of it is the session's. The template's removal is ruled in the ledger. */
+export function noTemplate(dirs: string[]): string {
+  const repo = branch(dirs);
+  gitRun(repo, 'rm', '-q', TEMPLATE);
+  writeFiles(repo, { 'accord/tickets/T-1/ledger.md': `# Ledger\n\n## Rulings\n- Ruling: \`${TEMPLATE}\` removed — the sandbox has no template — none, a test fixture\n` });
+  commitMsg(repo, 'chore: no pull request template');
+  return repo;
+}
+
 /** The body an open pull request holds: the body `accord pr T-1` wrote, its block made from `OLD`, the session's prose under `## Rollout notes` and a reviewer's own line below it. */
 export async function liveBody(repo: string): Promise<string> {
   const first = await run(['pr', 'T-1'], repo);

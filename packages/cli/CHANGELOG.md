@@ -4,6 +4,12 @@
 
 Each section lists what changes for tickets in flight and for repositories pinned to an older accord. A release pull request copies the `## Unreleased` section into its `release:` commit body and renames the section to the release version. From 0.30.0 each entry has three parts, New, Changes to watch and Fixes, and `accord upgrade` shows the Changes to watch first; earlier entries are prose.
 
+## Unreleased
+
+### Fixes
+
+- `accord pr --update` judges only the sentences under the template sections the session writes, and keeps a teammate's note around accord's block, under a heading accord filled or under a heading of their own without judging it; a body with no template holds no claim, and `accord pr wait` says nothing of prose when the body holds none. (#523)
+
 ## 0.34.0 — 2026-12-11
 
 ### New

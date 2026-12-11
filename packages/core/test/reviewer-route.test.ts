@@ -1,7 +1,7 @@
 // Phase 17 D-05, D-06 (17-03): the nested reviewer keys validate, and one pure function resolves model and effort per field by
 // trigger > lens > lane > models.<route> > default.
 import { describe, expect, it } from 'vitest';
-import { AGENT_DEFAULTS, LENS_DEFAULTS, loadConfig, reviewerDispatchLine, reviewerRoute } from '../src/index.js';
+import { AGENT_DEFAULTS, LENS_DEFAULTS, loadConfig, packageTriggers, reviewerDispatchLine, reviewerRoute } from '../src/index.js';
 import type { AccordConfig, ReviewerAt } from '../src/index.js';
 
 const BASE = ['accord: "1.0.0"', 'profile: maintain', 'tracker:', '  adapter: none', 'design:', '  tokens: ""', 'roles: [ba, dev]', 'runtimes: [claude]', ''].join('\n');
@@ -154,6 +154,21 @@ describe('risk:regression C-4: no models key keeps today\'s routes', () => {
   });
 });
 
+describe('packageTriggers', () => {
+  const BASE_CONFIG = 'accord: "0.34.0"\nsensitive:\n  auth: [src/auth/]\n';
+  it('risk:fail-open a branch that drops a sensitive entry from its own config.yml still carries the trigger of the base config', () => {
+    const branch = { sensitive: {} };
+    expect(packageTriggers(branch, ['src/auth/login.ts'], false)).toEqual({ security: false, sensitive: false });
+    expect(packageTriggers(branch, ['src/auth/login.ts'], false, BASE_CONFIG)).toEqual({ security: false, sensitive: true });
+  });
+  it('risk:regression the base entries add to the branch entries and a path under neither is not sensitive', () => {
+    const branch = { sensitive: { pay: ['src/pay/'] } };
+    expect(packageTriggers(branch, ['src/pay/a.ts'], false, BASE_CONFIG).sensitive).toBe(true);
+    expect(packageTriggers(branch, ['src/other/a.ts'], false, BASE_CONFIG).sensitive).toBe(false);
+    expect(packageTriggers(undefined, ['src/auth/a.ts'], false, 'not: [a mapping').sensitive).toBe(false);
+  });
+});
+
 describe('reviewerDispatchLine', () => {
   it('risk:regression names a model the dispatch can take', () => {
     expect(reviewerDispatchLine('accord-reviewer', { model: 'opus', effort: 'high' })).toBe('dispatch accord-reviewer model=opus effort=high');
@@ -163,5 +178,46 @@ describe('reviewerDispatchLine', () => {
     for (const model of ['inherit', 'claude-opus-4-5']) {
       expect(reviewerDispatchLine('accord-reviewer', { model, effort: 'medium' })).toBe('dispatch accord-reviewer as configured, since its model cannot be named in a dispatch');
     }
+  });
+
+  const LINE = (config: Pick<AccordConfig, 'models'>, at: ReviewerAt): string => reviewerDispatchLine('accord-reviewer', reviewerRoute(config, at));
+  it('risk:regression a lens, lane or trigger model written as a claude id is dispatched by its family, with its effort, since the agent file holds only the route model', () => {
+    const lens = cfgOf({ reviewer: { lens: { adversarial: { model: 'claude-opus-4-8', effort: 'xhigh' } } } });
+    expect(LINE(lens, { route: 'reviewer', lens: 'adversarial', lane: 'M' })).toBe('dispatch accord-reviewer model=opus effort=xhigh');
+    const lane = cfgOf({ reviewer: { lane: { L: { model: 'claude-opus-4-5' } } } });
+    expect(LINE(lane, { route: 'reviewer', lane: 'L' })).toBe('dispatch accord-reviewer model=opus effort=medium');
+    const trigger = cfgOf({ reviewer: { trigger: { security: { model: 'claude-sonnet-4-5', effort: 'max' } } } });
+    expect(LINE(trigger, { route: 'reviewer', lane: 'M', triggers: ['security'] })).toBe('dispatch accord-reviewer model=sonnet effort=max');
+  });
+  it('risk:regression a nested model of inherit resolves to the route model when nothing lies between, and keeps its effort', () => {
+    const config = cfgOf({ reviewer: { model: 'opus', lens: { smell: { model: 'inherit', effort: 'xhigh' } } } });
+    const pick = reviewerRoute(config, { route: 'reviewer', lens: 'smell', lane: 'M' });
+    expect(pick.model).toBe('opus');
+    expect(pick.effort).toBe('xhigh');
+    expect(LINE(config, { route: 'reviewer', lens: 'smell', lane: 'M' })).toBe('dispatch accord-reviewer model=opus effort=xhigh');
+  });
+  it('risk:regression a nested inherit leaves the model to the level below, so the documented example holds when the effort-only trigger is written as the schema accepts it', () => {
+    const config = cfgOf({ reviewer: { lane: { L: { model: 'opus' } }, trigger: { sensitive: { model: 'inherit', effort: 'high' } } } });
+    const pick = reviewerRoute(config, { route: 'reviewer', lane: 'L', triggers: ['sensitive'] });
+    expect(pick.model).toBe('opus');
+    expect(pick.effort).toBe('high');
+    expect(pick.why).toEqual(['model: lane models.reviewer.lane.L.model = opus', 'effort: trigger models.reviewer.trigger.sensitive.effort = high']);
+    expect(pick.skipped.model).toEqual(['trigger models.reviewer.trigger.sensitive.model = inherit: the level below decides']);
+    // a lens that inherits falls to the built-in lens default, then the lane, then the route
+    const lens = cfgOf({ reviewer: { model: 'sonnet', lens: { adversarial: { model: 'inherit', effort: 'low' } }, lane: { M: { model: 'haiku' } } } });
+    const adversarial = reviewerRoute(lens, { route: 'reviewer', lens: 'adversarial', lane: 'M' });
+    expect([adversarial.model, adversarial.effort]).toEqual(['opus', 'low']);
+    const smell = reviewerRoute(cfgOf({ reviewer: { model: 'sonnet', lens: { smell: { model: 'inherit', effort: 'low' } }, lane: { M: { model: 'haiku' } } } }), { route: 'reviewer', lens: 'smell', lane: 'M' });
+    expect([smell.model, smell.effort]).toEqual(['haiku', 'low']);
+    // with nothing below, the route and then the default decide
+    const bare = reviewerRoute(cfgOf({ reviewer: { lens: { smell: { model: 'inherit' } } } }), { route: 'reviewer', lens: 'smell', lane: 'M' });
+    expect(bare.model).toBe(AGENT_DEFAULTS.reviewer.model);
+    expect(bare.why[0]).toContain('default AGENT_DEFAULTS.reviewer');
+  });
+  it('risk:regression a route model the dispatch cannot name still prints its effort when a nested level sets one', () => {
+    const config = cfgOf({ reviewer: { model: 'claude-opus-4-5', lane: { L: { model: 'inherit', effort: 'high' } } } });
+    expect(LINE(config, { route: 'reviewer', lane: 'L' })).toBe('dispatch accord-reviewer effort=high as configured, since its model cannot be named in a dispatch');
+    // a route-level pair alone is the agent file's own, so nothing is added
+    expect(LINE(cfgOf({ reviewer: { model: 'claude-opus-4-5' } }), { route: 'reviewer', lane: 'L' })).toBe('dispatch accord-reviewer as configured, since its model cannot be named in a dispatch');
   });
 });

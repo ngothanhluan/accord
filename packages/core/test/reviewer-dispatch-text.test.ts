@@ -63,8 +63,38 @@ it('risk:regression the refusal line and the package line of one round are one r
   const pick = reviewerRoute(snap.config, { route: 'reviewer', lens: 'smell', lane: 'L', triggers: triggerKeys(packageTriggers({ sensitive: { auth: ['src/auth/'] } }, ['src/auth/login.ts'], false)) });
   expect(lensReason(snap)).toContain(reviewerDispatchLine('accord-reviewer', pick) + ' with lens smell');
   // a model the dispatch cannot name reads the same sentence as the package line
-  const odd = build({ lane: 'L', config: MODELS('    lane:\n      L: { model: claude-opus-4-5 }\n'), lens: 'smell' });
+  const odd = build({ lane: 'L', config: MODELS('    model: claude-opus-4-5\n'), lens: 'smell' });
   expect(lensReason(odd)).toContain('dispatch accord-reviewer as configured, since its model cannot be named in a dispatch with lens smell');
+});
+
+it('risk:fail-open a security fact the host could not read counts as a trigger in the lens refusal, as it does in the package line', () => {
+  const read = build({ lane: 'L', config: SECURITY_MAX, lens: 'smell', triggers: [TRIGGER] });
+  const broken = { ...read, securityFacts: { 'T-1': { error: 'git cat-file failed' } } } as RepoSnapshot;
+  expect(lensReason(broken)).toContain('dispatch accord-reviewer model=opus effort=max with lens smell');
+  // no fact at all (nothing was read) is still no trigger
+  const absent = { ...read, securityFacts: undefined } as RepoSnapshot;
+  expect(lensReason(absent)).toContain('dispatch accord-reviewer model=haiku effort=medium with lens smell');
+});
+
+/** Two recorded rounds, both printing lens smell, under `config`; `security` is the host's security fact. */
+function twoRounds(config: string, security: SecurityFacts): RepoSnapshot {
+  const snap = scopeSnapshot({ review: v2Review([[{ lines: ['No findings'] }, { lines: ['No findings'] }]]), facts: facts([[], []]), config: CONFIG + config });
+  const laned = { ...snap, tickets: { ...snap.tickets, 'T-1': { ...snap.tickets['T-1'], frontmatter: { ...snap.tickets['T-1'].frontmatter, lane: 'L' } } } } as RepoSnapshot;
+  const lensFact: LensFacts = { rounds: [{ head: H(1), lenses: ['smell'] }, { head: H(2), lenses: ['smell'] }], modes: { smell: 'block' } };
+  return { ...claimedUnder(laned, REVIEWER_ROUTE_FROM), lensFacts: { 'T-1': lensFact }, securityFacts: { 'T-1': security } } as RepoSnapshot;
+}
+
+it('risk:fail-open a security read that failed in one round is a trigger for that round only: the other round keeps its own pair, and the security rule refuses the failed round', () => {
+  const security: SecurityFacts = { rounds: [{ head: H(1), triggers: [] }, { head: H(2), triggers: [], error: 'git failed reading the package of review round 2' }] };
+  const snap = twoRounds(SECURITY_MAX, security);
+  const reasons = lensProblems(snap, 'T-1').map((p) => p.reason);
+  const of = (n: number): string => reasons.find((r) => r.startsWith(`round ${n} of cycle 1`)) ?? '';
+  expect(of(1)).toContain('dispatch accord-reviewer model=haiku effort=medium with lens smell');
+  expect(of(2)).toContain('dispatch accord-reviewer model=opus effort=max with lens smell');
+  // the security rule cannot judge the failed round and says so; the readable round is judged as before
+  const sec = securityProblems(snap, 'T-1').map((p) => p.reason);
+  expect(sec.some((r) => r.includes('round 2 of cycle 1') && r.includes('cannot be checked') && r.includes('git failed reading the package of review round 2'))).toBe(true);
+  expect(sec.some((r) => r.startsWith('round 1 of cycle 1: records no Security: line') || r.includes('round 1 of cycle 1 records no Security: line'))).toBe(true);
 });
 
 it('risk:regression a ticket claimed before REVIEWER_ROUTE_FROM keeps both refusal lines byte for byte, whatever the keys say', () => {

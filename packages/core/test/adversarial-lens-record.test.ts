@@ -169,3 +169,23 @@ it('risk:fail-open an adversarial finding of an earlier cycle stays an ask at Do
   // an accept naming cycle 2 answers nothing for cycle 1's finding
   expect(adversarialDone(buildTwoCycles({ last: [finding(1)], ledger: '\n## Owner decisions\n- accepts review 3.1 cycle 2: "x"\n', tail: converged }))).toHaveLength(1);
 });
+
+it('risk:regression a malformed accept line under ## Owner decisions is named in the refusal it failed to answer, and a well-formed one adds no such note', () => {
+  const bad = adversarialDone(build({ last: [finding(1)], ledger: '\n## Owner decisions\n- accepts review 3.1: yes, ship it\n', tail: converged }));
+  expect(bad).toHaveLength(1);
+  expect(bad[0].reason).toMatch(/accord\/tickets\/T-1\/ledger\.md:\d+ under ## Owner decisions is not read: "- accepts review 3\.1: yes, ship it"/);
+  // two unanswered findings and one unread line: the note appears once, in the first refusal, and in the accord round stop
+  const two = build({ last: [finding(1), finding(2)], ledger: '\n## Owner decisions\n- accepts review 3.1: yes, ship it\n', tail: converged });
+  expect(adversarialDone(two)).toHaveLength(2);
+  expect(adversarialDone(two).filter((f) => f.reason.includes('is not read'))).toHaveLength(1);
+  expect(adversarialDone(two)[0].reason).toContain('is not read');
+  const stop = answerOf(build({ last: [finding(1), finding(2)], ledger: '\n## Owner decisions\n- accepts review 3.1: yes, ship it\n' }));
+  expect(stop.kind).toBe('stop');
+  expect(stop.reasons.filter((x) => x.includes('is not read'))).toHaveLength(1);
+  expect(stop.reasons.join('\n')).toMatch(/ledger\.md:\d+ under ## Owner decisions is not read: "- accepts review 3\.1: yes, ship it"/);
+  expect(answerOf(build({ last: [finding(1)] })).reasons.join('\n')).not.toContain('is not read');
+  // no unread line, no note
+  expect(adversarialDone(build({ last: [finding(1)], tail: converged }))[0].reason).not.toContain('is not read');
+  // an unread line beside a good accept for this finding changes nothing: the finding is answered
+  expect(adversarialDone(build({ last: [finding(1)], ledger: OWNER() + '- accepts review 3.9: no quotes\n', tail: converged }))).toEqual([]);
+});

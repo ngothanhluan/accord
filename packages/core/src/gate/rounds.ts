@@ -4,7 +4,7 @@
 import { allowancesOf, capRulesOf, cycleState, deferredFor, openRisks, planStopOf, recordProblems, roundCount, sliceNote, sliceOffset } from '../round/next.js';
 import { judgeBlocking, judgeProblems, judgeWaitingReason } from '../round/judge.js';
 import { adversarialAsks, lensAsks } from '../round/lens.js';
-import { ownerDecisionLine } from '../round/owner.js';
+import { ownerDecisionLine, ownerUnreadNote } from '../round/owner.js';
 import { claimPinNote } from '../round/pin.js';
 import { cycleOpen } from '../round/record.js';
 import { scopeProblems } from '../round/scope.js';
@@ -91,13 +91,17 @@ function check(snapshot: RepoSnapshot, id: string, kind: RoundKind): GateDraft[]
     }
     // GitHub #520: a finding of the adversarial lens is answered one by one, whatever the cycle's verdict: a fix, the judge dropping it, or the owner's accept line in the ledger. A deferral and accepted-by-owner
     // answer nothing. Every cycle is read, not only the last: the lens prints only in the record's first final review, so a later cycle (after a Return from verify) holds none and would forget it.
+    // A line under `## Owner decisions` that no reader took is named beside the refusal it was meant to answer, so a session that wrote it wrongly sees why it counts for nothing.
+    // It is said once, on the first refusal, not on every finding.
+    let unreadNote = ownerUnreadNote(snapshot, id);
     for (let c = 0; c < k; c++) {
       for (const a of adversarialAsks(snapshot, id, c)) {
         const line = ownerDecisionLine({ kind: 'review', round: a.p, n: a.f.n!, cycle: c + 1 });
         add(
           a.f.line,
-          `round ${a.p} of cycle ${c + 1}, finding ${a.f.n}: lens adversarial asks the owner and the finding has no answer; Done needs it fixed (fixed in <sha>) or accepted with this line under ## Owner decisions in ${ledgerFile(id)}: ${line}; a deferral and verdict: accepted-by-owner do not answer it`,
+          `round ${a.p} of cycle ${c + 1}, finding ${a.f.n}: lens adversarial asks the owner and the finding has no answer; Done needs it fixed (fixed in <sha>) or accepted with this line under ## Owner decisions in ${ledgerFile(id)}: ${line}; a deferral and verdict: accepted-by-owner do not answer it${unreadNote === '' ? '' : `; ${unreadNote}`}`,
         );
+        unreadNote = '';
       }
     }
     if (ticket.frontmatter?.lane !== 'S' && k >= 2 && cycleOpen(last)) {

@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
+import { CONFIG, laneTicket, pinned } from '../../../test/helpers/lane.js';
 import { cleanup, commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
 import { claimedRepo, codeCommit, finalReviewRepo } from './helpers/review-budget.js';
 
@@ -83,6 +83,19 @@ it('risk:calculation a sensitive trigger key wins over the lane key when a chang
   expect(tail(m.out)).toEqual(['reviewer: dispatch accord-reviewer model=haiku effort=medium']);
 }, 240_000);
 
+it('risk:fail-open a branch that deletes a sensitive entry from its config.yml still gets the sensitive trigger key for a path the base config listed', async () => {
+  const keys = 'models:\n  reviewer:\n    lane:\n      L: { model: haiku }\n    trigger:\n      sensitive: { model: opus, effort: high }\n';
+  const repo = claimedRepo('0.34.0', { 'accord/tickets/T-1.md': laneTicket('T-1', { lane: 'L' }), 'accord/config.yml': pinned('0.34.0') + 'sensitive:\n  auth: [src/auth/]\n' });
+  dirs.push(repo);
+  codeCommit(repo, 'one');
+  writeFiles(repo, { 'src/auth/login.ts': 'export const login = 1;\n' });
+  commitMsg(repo, 'more code');
+  configure(repo, keys); // the working config lists no sensitive entry at all
+  const r = await run(['review-package', 'T-1', '--out', 'p.md'], repo);
+  expect(r.code, r.err).toBe(0);
+  expect(tail(r.out)).toEqual(['reviewer: dispatch accord-reviewer model=opus effort=high']);
+}, 240_000);
+
 it('risk:calculation a security trigger in the package applies the trigger.security key, in the loop package and in the security package', async () => {
   const extra = 'models:\n  reviewer:\n    lane:\n      L: { model: haiku }\n    trigger:\n      security: { model: opus, effort: max }\n';
   const repo = roundOne('0.34.0', 'L', extra, { 'src/run.ts': "import { execFileSync } from 'node:child_process';\nexport const list = () => execFileSync('ls');\n" });
@@ -118,7 +131,7 @@ it('risk:calculation a lens package names its lens and prints its own reviewer l
 }, 240_000);
 
 it('risk:calculation a model the dispatch cannot name prints the as-configured sentence in the line and in the lens block', async () => {
-  const repo = roundOne('0.34.0', 'L', 'models:\n  reviewer:\n    lane:\n      L: { model: claude-opus-4-5 }\n');
+  const repo = roundOne('0.34.0', 'L', 'models:\n  reviewer: { model: claude-opus-4-5 }\n');
   const r = await run(['review-package', 'T-1', '--out', 'p.md'], repo);
   expect(tail(r.out)).toEqual(['reviewer: dispatch accord-reviewer as configured, since its model cannot be named in a dispatch']);
   expect(read(repo, 'p.md')).toContain('dispatch accord-reviewer as configured, since its model cannot be named in a dispatch with lens smell');

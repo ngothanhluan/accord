@@ -4,7 +4,7 @@
 // R6 of plan 11-04). Every git failure is an `error` fact, which the rule reports (fail closed); nothing here writes.
 import { ADVERSARIAL_LENS, ADVERSARIAL_LENS_FROM, claimPinBefore, isRunnableLens, lensesFor, lensOn, mapLayoutOf, packageTriggers, parseLens, SLICE_INTEGRATION_LENS, SMELL_LENS, SMELL_LENS_FROM, UI_LENS, workOf } from '@accord-dev/accord-core';
 import type { LensFacts, LensFile, LensMode, RepoSnapshot } from '@accord-dev/accord-core';
-import { currentBranch, defaultRefOf, UsageError } from './fs.js';
+import { baseConfigOf, currentBranch, defaultRefOf, UsageError } from './fs.js';
 import { readLensFiles } from './lens-files.js';
 import { packageDiff, why } from './package-diff.js';
 import { securityRoundRanges } from './security-facts.js';
@@ -92,6 +92,7 @@ export function lensRoundPackages(root: string, snapshot: RepoSnapshot, id: stri
     const ranges = lensRoundRanges(root, snapshot, id);
     if ('error' in ranges) return ranges;
     const firstFinal = ranges.rounds.findIndex((r) => r.final);
+    const baseConfig = baseConfigOf(root);
     const rounds = ranges.rounds.map((r, k): LensPackage => {
       if (!r.lenses) return { ...r, printed: [] };
       let pkg;
@@ -100,7 +101,7 @@ export function lensRoundPackages(root: string, snapshot: RepoSnapshot, id: stri
       } catch (e) {
         throw new Error(`git failed reading the package of review round ${k + 1}: ${e instanceof UsageError ? e.message : why(e)}`, { cause: e });
       }
-      const sensitive = packageTriggers(snapshot.config, pkg.changed, false).sensitive;
+      const sensitive = packageTriggers(snapshot.config, pkg.changed, false, baseConfig).sensitive;
       return { ...r, printed: lensesFor(parsed, { lane, changed: pkg.changed, others: [], ui, smell, adversarial: adversarial && k === firstFinal }).map((l) => l.name), ...(sensitive ? { sensitive: true as const } : {}) };
     });
     return { rounds, lenses: parsed, ...(read.note === undefined ? {} : { note: read.note }) };

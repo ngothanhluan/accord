@@ -119,7 +119,7 @@ export type { ConfigStage, RuleLevel, StageName } from './gate/floor.js';
 export { checkFixDispatch } from './round/dispatch.js';
 export { checkReviewerDispatch, LENS_DEFAULTS, packageTriggers, reviewerDispatchLine, reviewerRoute, triggerKeys } from './round/reviewer-route.js';
 export type { ReviewerAt, ReviewerPick, ReviewerTrigger } from './round/reviewer-route.js';
-export { approachUnaccepted, ownerDecisionFor, ownerDecisionLine } from './round/owner.js';
+export { approachUnaccepted, ownerDecisionFor, ownerDecisionLine, ownerUnreadNote } from './round/owner.js';
 export { approachRiskProblems, approachRiskUnanswered, approachRisksListed } from './round/approach-risk.js';
 export { safeAloneAsked, safeAloneMissing, safeAloneProblems, sliceIntegrationProblems, sliceIntegrationUnreviewed } from './round/slice-checks.js';
 export type { OwnerDecision, OwnerDecisionAt } from './round/owner.js';

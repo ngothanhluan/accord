@@ -90,6 +90,42 @@ describe('claimsOf covers everything accord did not write', () => {
   });
 });
 
+describe('claimsOf with the sections the session writes (the update rule)', () => {
+  const block = renderBlock(HEAD, ['Slice 1 of 2']);
+  const within = ['Rollout notes'];
+  // a live body: notes above and below the block, under a heading accord filled and under a heading of someone's own, the closing tracker line last
+  const live = [
+    'Note above the block.',
+    block,
+    'Note below the block.',
+    '',
+    BODY.replace('Filled by accord.\n', 'Filled by accord.\nA reviewer asks whether CSV is enough.\n').replace(/\n$/, ''),
+    '## Screenshots',
+    'See the image a bot attached.',
+    '',
+    'Fixes o/r#7',
+    '',
+  ].join('\n');
+
+  it('risk:parsing only the lines under a named section and its sub-headings are claims; notes around the block, under a filled heading, under a heading of their own and the closing line are not', () => {
+    expect(claimsOf(live, `${block}\n\n${GENERATED}`, ['Fixes o/r#7'], within).map((c) => c.text)).toEqual(['The writer quotes commas.', 'Quoting follows RFC 4180.']);
+  });
+
+  it('risk:parsing a template text line under a named section that the generated fill holds is no claim, and an empty list of sections gives none', () => {
+    const generated = '## Rollout notes\nShip it after the migration.\n\n## Testing\n';
+    const body = '## Rollout notes\nShip it after the migration.\nIt ships behind no flag.\n\n## Testing\nA note.\n';
+    expect(claimsOf(body, generated, [], within).map((c) => c.text)).toEqual(['It ships behind no flag.']);
+    expect(claimsOf(live, GENERATED, ['Fixes o/r#7'], [])).toEqual([]);
+  });
+
+  it('risk:parsing a CRLF body gives the same claims and hash under the update rule as its LF form', () => {
+    const a = claimsOf(live, GENERATED, ['Fixes o/r#7'], within);
+    const b = claimsOf(live.replaceAll('\n', '\r\n'), GENERATED.replaceAll('\n', '\r\n'), ['Fixes o/r#7'], within);
+    expect(b).toEqual(a);
+    expect(claimsHash(b)).toBe(claimsHash(a));
+  });
+});
+
 describe('claimsHash', () => {
   it('risk:parsing is 16 hex characters, equal for equal sentences and different once a sentence changes or is added', () => {
     const one = claimsOf(BODY, GENERATED);

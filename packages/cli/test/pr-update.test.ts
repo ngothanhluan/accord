@@ -1,10 +1,10 @@
 // GitHub #523 (item 3): `accord pr --update <id>` reads the open pull request with `gh`, rebuilds accord's marked block and replaces only that span, keeping every other byte of the body, and sends it with
 // `gh pr edit --body-file` after reading the body again just before sending. `gh` is intercepted as in pr-wait-closing.test.ts (a recorded argv array, never a spawn); git stays real in tmp sandboxes. The running release
 // is mocked as 0.34.0, the cut-off of the block and of the claim check.
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { bodyFile, branch as branchOf, checkFile, claimsFile, fakePull, headOf, judgeReply, liveBody, OLD, PROSE, recordCheck } from './helpers/pr-body.js';
+import { bodyFile, branch as branchOf, checkFile, claimsFile, fakePull, headOf, judgeReply, liveBody, OLD, PROSE, recordCheck, TEMPLATE } from './helpers/pr-body.js';
 import type { Pull } from './helpers/pr-body.js';
 import { cleanup, commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
 import { claimedRepo } from './helpers/review-budget.js';
@@ -269,18 +269,78 @@ it('risk:fail-open accord pr --update does not replace a block that has an Outsi
   expect(fake.edits()).toHaveLength(0);
 }, 240_000);
 
-it('risk:fail-open a sentence a person added under a heading accord filled is judged by --update: the claims file lists it and nothing is sent', async () => {
+it('risk:data-loss a sentence a person added under a heading accord filled is kept and not judged by --update: the update is sent with it and no claims file is written', async () => {
   const repo = branch();
   const live = (await liveBody(repo)).replace(PROSE, '').replace('## Description\n', '## Description\nThe cache is invalidated on every write.\n');
   const head = headOf(repo);
   const fake = pull({ head, bodies: [live] });
   const r = await run(['pr', '--update', 'T-1'], repo);
   expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out).toContain(`updated: #7 block at ${head.slice(0, 7)}\n`);
+  expect(r.out).not.toContain('claims:');
+  expect(fake.sent).toEqual([live.replace(OLD, head)]);
+  expect(fake.sent[0]).toContain('## Description\nThe cache is invalidated on every write.\n');
+  expect(existsSync(claimsFile(repo))).toBe(false);
+}, 240_000);
+
+it('risk:regression a line added on GitHub under the section the session writes is read as the session\'s: --update lists it as a claim and sends nothing', async () => {
+  const repo = branch();
+  const session = await liveBody(repo);
+  const head = headOf(repo);
+  recordCheck(repo, session, head);
+  const live = session.replace("A reviewer's added line.\n", "A reviewer's added line.\nThe export streams rows one at a time.\n");
+  const fake = pull({ head, bodies: [live] });
+  const r = await run(['pr', '--update', 'T-1'], repo);
+  expect(r.code, r.out + r.err).toBe(0);
   expect(r.out).toMatch(/^claims: /m);
   expect(r.out).not.toContain('updated:');
   expect(fake.edits()).toHaveLength(0);
-  expect(readFileSync(claimsFile(repo), 'utf8')).toContain('1. The cache is invalidated on every write.');
+  expect(readFileSync(claimsFile(repo), 'utf8')).toContain('3. The export streams rows one at a time.');
 }, 240_000);
+
+/** A lane M ticket on a branch whose repository has no pull request template: the body `accord pr` writes is today's commit list, so no section is the session's. */
+function noTemplate(): string {
+  const repo = branch();
+  gitRun(repo, 'rm', '-q', TEMPLATE);
+  writeFiles(repo, { 'accord/tickets/T-1/ledger.md': `# Ledger\n\n## Rulings\n- Ruling: \`${TEMPLATE}\` removed — the sandbox has no template — none, a test fixture\n` });
+  commitMsg(repo, 'chore: no pull request template');
+  return repo;
+}
+
+/** The bytes of `body` outside accord's marker span. */
+const outside = (body: string): string => body.slice(0, body.indexOf('<!-- accord:begin')) + body.slice(body.indexOf('<!-- accord:end -->'));
+
+it('risk:data-loss with no pull request template, text written on GitHub above and below the block is sent back by --update with no claims file and no check record needed', async () => {
+  const repo = noTemplate();
+  const live = `Written on GitHub above the block.\n${await liveBody(repo)}\nWritten on GitHub below the block.\n`;
+  const head = headOf(repo);
+  // the record `accord pr` left is not what lets the update through
+  rmSync(checkFile(repo), { force: true });
+  const fake = pull({ head, bodies: [live] });
+  const r = await run(['pr', '--update', 'T-1'], repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out).toContain(`updated: #7 block at ${head.slice(0, 7)}\n`);
+  expect(fake.sent).toEqual([live.replace(OLD, head)]);
+  expect(existsSync(claimsFile(repo))).toBe(false);
+  expect(existsSync(checkFile(repo))).toBe(false);
+}, 240_000);
+
+it('risk:data-loss three --update runs at three new heads, each fed the body the run before sent, keep every byte outside the marker span, a trailing blank line included', async () => {
+  const repo = noTemplate();
+  const first = `A note on top.\n${await liveBody(repo)}\nA closing note with a blank line after it.\n\n`;
+  let body = first;
+  for (const step of [1, 2, 3]) {
+    commitMsg(repo, `feat: step ${step}`, undefined, true);
+    const head = headOf(repo);
+    const fake = pull({ head, bodies: [body] });
+    const r = await run(['pr', '--update', 'T-1'], repo);
+    expect(r.code, r.out + r.err).toBe(0);
+    expect(fake.sent).toHaveLength(1);
+    body = fake.sent[0];
+    expect(body).toContain(`head=${head}`);
+    expect(outside(body)).toBe(outside(first));
+  }
+}, 300_000);
 
 it('risk:regression accord pr --update on a ticket the block does not apply to (claimed before the cut-off) says none is needed and exits 0, so a skill that runs it after every push does not read a failure', async () => {
   const repo = claimedRepo('0.33.1', {}, '');

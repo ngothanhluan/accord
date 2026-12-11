@@ -3,7 +3,8 @@
 import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { branch as branchOf, fakePull, headOf, liveBody, noTemplate, OLD, recordCheck } from './helpers/pr-body.js';
+import { branch as branchOf, fakePull, headOf, liveBody, OLD, recordCheck } from './helpers/pr-body.js';
+import { noTemplate } from './helpers/pr-body.js';
 import type { Pull } from './helpers/pr-body.js';
 import { cleanup, gitRun, commitMsg, run, writeFiles } from './helpers/repo.js';
 import { pinned } from '../../../test/helpers/lane.js';

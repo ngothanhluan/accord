@@ -10,6 +10,7 @@ import { withPlanFix } from '../load/plan-diff.js';
 import { withRecordPins, withRoundFacts } from '../load/round-facts.js';
 import { withSecurityFacts } from '../load/security-facts.js';
 import { withSliceRounds } from '../load/slice-rounds.js';
+import { withSliceTouched } from '../load/slice-touched.js';
 import type { CommandContext } from '../run.js';
 import { currentSlice } from './anchor.js';
 import { renderedFilesOf } from './branch-fact.js';
@@ -57,23 +58,29 @@ export function round(ctx: CommandContext, id: string, options: { plan?: boolean
         // Phase 11 D-05: the lens record rule reads the same claim fact and the default branch's lens files, so the loader reads nothing for a ticket claimed before its cut-off.
         // Phase 10 D-06 (per slice): the budget counts the rounds of the slice in work, which the review rounds before its start (read from git) leave out; no slices, or a claim before REVIEW_BUDGET_FROM, reads nothing.
         // Phase 10 D-11, T-10-12: a review finding the judge dropped is closed only when its place exists in the working tree, read here for a ticket claimed at or after JUDGE_FROM.
+        // GitHub #523 (item 3): from slice 2 on, the same round reads which earlier slices this slice's diff changes the files of, for the slice-integration lens line of round 1 of the slice; a claim before SLICE_CHECKS_FROM reads nothing.
         withPlaceFacts(
           ctx.root,
-          withSliceRounds(
+          withSliceTouched(
             ctx.root,
-            withFixReports(
+            withSliceRounds(
               ctx.root,
-              withLensFacts(
+              withFixReports(
                 ctx.root,
-                withSecurityFacts(
+                withLensFacts(
                   ctx.root,
-                  withRoundFacts(ctx.root, withReturnFacts(ctx.root, withClaimPins(ctx.root, ctx.snapshot, id), id), id),
+                  withSecurityFacts(
+                    ctx.root,
+                    withRoundFacts(ctx.root, withReturnFacts(ctx.root, withClaimPins(ctx.root, ctx.snapshot, id), id), id),
+                    id,
+                    renderedFilesOf(ctx.snapshot.config),
+                  ),
                   id,
-                  renderedFilesOf(ctx.snapshot.config),
                 ),
                 id,
               ),
               id,
+              sliceInWork(ctx, id),
             ),
             id,
             sliceInWork(ctx, id),

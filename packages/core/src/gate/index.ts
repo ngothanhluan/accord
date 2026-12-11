@@ -135,7 +135,8 @@ export function gateDone(snapshot: RepoSnapshot, id: string, options: { slice?: 
       ? snapshot
       : {
           ...snapshot,
-          doneSlice: { ...snapshot.doneSlice, [id]: scope.tags },
+          // GitHub #523 (item 3): the criteria of the earlier slices this slice's diff changes the files of are judged again with the slice's own
+          doneSlice: { ...snapshot.doneSlice, [id]: [...scope.tags, ...(scope.earlier ?? [])] },
           doneSliceTasks: { ...snapshot.doneSliceTasks, [id]: scope.tasks },
           // Phase 08.9.3 D-13: the slice a run is for, so the record rules ask each repository's group for what its deploy order has merged by then
           doneSliceN: { ...snapshot.doneSliceN, [id]: scope.n },

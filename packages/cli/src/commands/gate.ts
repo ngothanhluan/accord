@@ -18,6 +18,7 @@ import { redTestsChanged } from '../load/red-tests.js';
 import { withRecordPins, withRoundFacts } from '../load/round-facts.js';
 import { withSecurityFacts } from '../load/security-facts.js';
 import { withSliceRounds } from '../load/slice-rounds.js';
+import { withSliceTouched } from '../load/slice-touched.js';
 import { gitSliceSize } from '../load/slice-size.js';
 import { withSlopFacts } from '../load/slop-facts.js';
 import { withUntracedFacts } from '../load/untraced-facts.js';
@@ -142,11 +143,18 @@ export function gate(
   const sized = measured === undefined ? withFacts : { ...withFacts, sliceSize: { ...withFacts.sliceSize, [id]: measured } };
   // Phase 08.9.3 Pitfall 9, D-07, Decision 9: `gate done` on a machine whose stored clone of the other repository verifies also reads the tip of each of its slice branches, for gate.repo-head-moved. With `CI` set no git process
   // starts there (CI trusts the record), a ticket claimed before REPOS_FROM is not asked, and the parent folder is never searched: a repository with no stored clone is one stderr note and no fact.
-  const forGate = which === 'done' && !inCi && !claimPinBefore(sized, id, REPOS_FROM) ? { ...sized, ...gitRepoHeads(ctx.root, sized, id, (line) => ctx.stderr.write(line + '\n')) } : sized;
+  const repoHeads = which === 'done' && !inCi && !claimPinBefore(sized, id, REPOS_FROM) ? { ...sized, ...gitRepoHeads(ctx.root, sized, id, (line) => ctx.stderr.write(line + '\n')) } : sized;
+  // GitHub #523 (item 3): from slice 2 on, Done also reads which earlier slices this slice's diff changes the files of, so a fix of slice 1's code made on slice 2 is judged against slice 1's criteria again: `--slice <n>` below the last
+  // widens its scope by them, and the run with no flag judges the whole ticket as before. A git-only fact, read after the claim facts it needs.
+  const forGate = which === 'done' ? withSliceTouched(ctx.root, repoHeads, id, sliceInWorkOf(ctx, id, scope)) : repoHeads;
   const result =
     which === 'ready' ? gateReady(withDefaultRef(ctx.root, withClaimPins(ctx.root, ctx.snapshot, id), undefined, undefined, undefined, ctx.ids), id) : which === 'plan' ? gatePlan(forGate, id) : gateDone(forGate, id, scope === undefined ? {} : { slice: scope.n });
   // D-31: a slice run says which slice it judged; under --json that line goes to stderr so stdout stays the GateResult alone.
-  if (scope !== undefined) (options.json ? ctx.stderr : ctx.stdout).write(`slice ${scope.n} of ${scope.of}: ${scope.criteria} criteria judged${scope.widened === true ? ' (the ledger records a task of a later slice, so the whole ticket is judged)' : ''}\n`);
+  if (scope !== undefined) {
+    const judged = sliceScope(forGate, id, scope.n) ?? scope; // with the earlier slices this slice's diff changes counted
+    const again = judged.earlier === undefined ? '' : ` (${judged.earlier.map((t) => '@' + t).join(' ')} judged again: this slice changes files an earlier slice delivered)`;
+    (options.json ? ctx.stderr : ctx.stdout).write(`slice ${scope.n} of ${scope.of}: ${judged.criteria} criteria judged${scope.widened === true ? ' (the ledger records a task of a later slice, so the whole ticket is judged)' : ''}${again}\n`);
+  }
   ctx.stdout.write(
     options.json ? JSON.stringify(result, null, 2) + '\n' : colourFindings(renderText(result), ctx.stdout),
   );

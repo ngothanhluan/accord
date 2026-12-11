@@ -94,7 +94,8 @@ it('risk:regression the critic in approach mode checks the three lines and repor
   const mode = flat(between(text, 'Mode `approach`:', 'Mode `plan`:'));
   const bad = lacks(mode, [...BARE_LABELS, 'missing or empty', 'does not exist', 'one-implementation abstraction', 'concrete defect', 'never alone', 'Should']);
   expect(bad).toEqual([]);
-  expect(lineCount(bodyOf(text)), 'critic body lines').toBeLessThanOrEqual(67);
+  // #523: the slice question adds one bullet line, so the cap is 68
+  expect(lineCount(bodyOf(text)), 'critic body lines').toBeLessThanOrEqual(68);
 });
 
 it('risk:regression the audit conventions draft also proposes layer and port lines and which-pattern-for-what lines with counted evidence, and ships no catalogue (D-17)', () => {

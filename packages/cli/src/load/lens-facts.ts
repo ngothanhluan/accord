@@ -2,7 +2,7 @@
 // for `accord round` and, from plan 11-07, `accord gate done`; and the range each round's package read, which `accord review-package --lens <name> --round <k>` resolves through the same function
 // (lensRoundRanges), so the package, the rule and the dispatch the rule prints never disagree. A round's package printed lenses only for the first round of the record and each `(final review)` round (Ruling
 // R6 of plan 11-04). Every git failure is an `error` fact, which the rule reports (fail closed); nothing here writes.
-import { ADVERSARIAL_LENS, ADVERSARIAL_LENS_FROM, claimPinBefore, isRunnableLens, lensesFor, lensOn, mapLayoutOf, packageTriggers, parseLens, SMELL_LENS, SMELL_LENS_FROM, UI_LENS, workOf } from '@accord-dev/accord-core';
+import { ADVERSARIAL_LENS, ADVERSARIAL_LENS_FROM, claimPinBefore, isRunnableLens, lensesFor, lensOn, mapLayoutOf, packageTriggers, parseLens, SLICE_INTEGRATION_LENS, SMELL_LENS, SMELL_LENS_FROM, UI_LENS, workOf } from '@accord-dev/accord-core';
 import type { LensFacts, LensFile, LensMode, RepoSnapshot } from '@accord-dev/accord-core';
 import { currentBranch, defaultRefOf, UsageError } from './fs.js';
 import { readLensFiles } from './lens-files.js';
@@ -75,7 +75,7 @@ export function lensRoundPackages(root: string, snapshot: RepoSnapshot, id: stri
     const read = readLensFiles(root, def);
     if (read.error !== undefined) return { error: read.error }; // WR-01: fail closed; the lenses of a read that failed are never judged as if they were all of them
     const lane = snapshot.tickets[id]?.frontmatter?.lane;
-    // D-08, Ruling R18: the built-in ui lens is core data, so a ui: true ticket reads it with no lens file, and a repository file named ui (or smell) is never read as one (a lint error)
+    // D-08, Ruling R18: the built-in ui lens is core data, so a ui: true ticket reads it with no lens file, and a repository file named ui, smell, adversarial or slice-integration is never read as one (a lint error)
     const ui = snapshot.tickets[id]?.frontmatter?.ui === true && (lane === 'M' || lane === 'L' || lane === 'P');
     // D-18, Ruling (ruleset): the built-in smell lens is core data too, for a lane M, L or P ticket claimed at or after the smell cut-off; the claim fact is the one on the snapshot, and a failed read is false in claimPinBefore (fail closed)
     const smell = (lane === 'M' || lane === 'L' || lane === 'P') && !claimPinBefore(snapshot, id, SMELL_LENS_FROM);
@@ -83,7 +83,7 @@ export function lensRoundPackages(root: string, snapshot: RepoSnapshot, id: stri
     const adversarial = (lane === 'M' || lane === 'L' || lane === 'P') && !claimPinBefore(snapshot, id, ADVERSARIAL_LENS_FROM);
     // WR-02: a lens file whose name breaks the name rule can never be recorded or dispatched, so it is neither printed nor required (lint.lens-file reports it)
     const parsed = [
-      ...read.lenses.map((l) => parseLens(l.path, l.text)).filter((l) => l.name !== UI_LENS.name && l.name !== SMELL_LENS.name && l.name !== ADVERSARIAL_LENS.name && isRunnableLens(l)),
+      ...read.lenses.map((l) => parseLens(l.path, l.text)).filter((l) => l.name !== UI_LENS.name && l.name !== SMELL_LENS.name && l.name !== ADVERSARIAL_LENS.name && l.name !== SLICE_INTEGRATION_LENS.name && isRunnableLens(l)),
       ...(ui ? [UI_LENS] : []),
       ...(smell ? [SMELL_LENS] : []),
       ...(adversarial ? [ADVERSARIAL_LENS] : []),

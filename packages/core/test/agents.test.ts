@@ -314,7 +314,9 @@ describe('rendered agents', () => {
     // 15-20: the one-outcome check adds two lines (one in `approach` mode, one among the modes bullets for `plan` mode), so the critic's cap is 67
     // the reviewer's Kinds block, the kind bullet and the kind line of its reply add nine lines to the 60 it had, so its cap is 70; the Ruling-as-claim bullet and the many-items bullet of the quality lens (#521, #523) add two more, so it is 72; the adversarial lens bullet (#520) adds one line, so it is 73
     // the approach-risk answer paragraph (#521) adds one line and its blank line, so it is 75
-    for (const f of files) expect(bodyOf(f.text).split('\n').length, f.path).toBeLessThanOrEqual(f.path.endsWith('accord-critic.md') ? 67 : /accord-(final-)?reviewer(-ui)?\.md$/.test(f.path) ? 75 : 60);
+    // #523: the slice question adds one critic line, so the critic's cap is 68; the Safe alone paragraph adds one reviewer line and its blank line, so the reviewer's cap is 77
+    // #523: the slice-integration lens bullet adds one line, so the reviewer's cap is 78
+    for (const f of files) expect(bodyOf(f.text).split('\n').length, f.path).toBeLessThanOrEqual(f.path.endsWith('accord-critic.md') ? 68 : /accord-(final-)?reviewer(-ui)?\.md$/.test(f.path) ? 78 : 60);
   });
 
   it('every agent renders a model and an effort line', () => {

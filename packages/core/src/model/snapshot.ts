@@ -445,6 +445,8 @@ export interface RecordedRound {
   lensUnread?: { line: number; text: string }[]; // version 2 review records only: a line starting `Lens:` that is not `Lens: <name> ran` with a lens name
   approachRisks?: { line: number; round: number; n: number; cycle: number; holds: boolean; place: string }[]; // version 2 review records only (GitHub #521): each `Approach risk <r>.<n>[ cycle <k>]: holds|does not hold — <path>:<line>` line, in line order; `place` is `<path>:<line>`, `holds` false for `does not hold`
   approachRiskUnread?: { line: number; text: string }[]; // version 2 review records only: a line starting `Approach risk` that is not that form
+  safeAlone?: { line: number; value: 'yes' | 'no'; reason: string }[]; // version 2 review records only (GitHub #523): each `Safe alone: yes|no — <reason>` line, in line order
+  safeAloneUnread?: { line: number; text: string }[]; // version 2 review records only: a line starting `Safe alone:` that is not that form
   delivered?: { id: string; hash: string; added?: true }[]; // version 2 review, plan and approach records: the rules the host's `Delivered: <id> <hash>[; ...]` lines name, in line order, each id once
   markUnread?: { line: number; text: string; lazy?: true }[]; // `lazy`: a risk slot written as the next line, no deeper than the finding (BUG-LN-22 WR-02); version 1 plan and approach records (ST-LN-91 round 5): the mark slots of the round (a segment or a block line that starts with a mark key) whose value does not parse
 }
@@ -630,6 +632,11 @@ export interface RepoSnapshot {
   // order, every cycle) at or before the start of the slice in work, so the budget counts only the rounds after them; `error` when git could not say where the slice starts, and then every round of the cycle counts (fail closed). Absent when the
   // host supplies none (no slices, no version 2 record, a ticket claimed earlier, a slice of another repository).
   sliceRounds?: Record<string, { before: number } | { error: string }>;
+  // GitHub #523 (item 3), from SLICE_CHECKS_FROM: host-supplied by `accord review-package` on a slice branch and by `accord gate done` for slice `n` (2 or more) of a sliced lane M, L or P ticket: for each earlier slice of this repository whose
+  // delivered files slice `n`'s own diff changes, the slice number, those files (ticket records and the config's `generated:` paths left out) and whether that slice's tip is already an ancestor of the default ref (`merged`, a git proxy). `n` is
+  // the slice the fact was read for. `round` is the record index (1-based, every cycle) of the first round of that slice whose recorded head already changes those files, so the slice-integration lens is asked of the round whose range holds the change;
+  // absent when only commits after the last recorded round change them. `error` when git could not read a slice range, and then every earlier slice counts as touched (fail closed). Absent when the host supplies none (no slices, a claim before the cut-off, a slice of another repository).
+  sliceTouched?: Record<string, { n: number; touched: { slice: number; files: string[]; merged: boolean; round?: number }[] } | { error: string }>;
   // Phase 10 D-14, T-10-07: host-supplied by `accord round --approach` and `--plan` for a ticket claimed at or after DOES_NOT_HOLD_FROM: for each `<path>:<line>` a finding of its plan or approach record answers `does not hold`, whether the place exists in
   // the working tree (a relative path inside it, no `..`, no link, a regular file with at least that many lines). A place with no entry is not known to exist. Absent when the host supplies none.
   places?: Record<string, Record<string, boolean>>;

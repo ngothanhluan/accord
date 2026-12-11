@@ -507,3 +507,84 @@ describe('gate done --slice measures the slice', () => {
     }
   }, 240_000);
 });
+
+// GitHub #523 (item 3): `gate done --slice <n>` below the last slice also judges the criteria of the earlier slices whose delivered files slice n's diff changes, so their `@test` results are read again; with no such file, and
+// for a ticket claimed before SLICE_CHECKS_FROM (0.34.0), only the slice's own criteria are judged.
+describe('gate done --slice judges the earlier slices the slice touches', () => {
+  const THREE = ['## Slice 1: Writer', 'tasks: 1', 'covers: @ac-1', '', '## Slice 2: Escaping', 'tasks: 2', 'covers: @ac-2', '', '## Slice 3: Third', 'tasks: 2', 'covers: @ac-3', ''].join('\n');
+  // slice 1's test failed in the report; slice 2's passed
+  const REPORT_BAD = { 'export#writes-csv': 'failed', 'export#escapes-commas': 'passed' } as const;
+  const notPassed = (found: Found[]): string[] => found.filter((f) => f.rule === 'gate.test-not-passed').map((f) => f.reason);
+
+  /** T-1 of three slices with slice 1 on the claim branch, and `slice/T-1/2` cut at its tip with a commit that adds src/two.ts and, with `touch`, also changes src/export.ts (slice 1's file); the checkout is left on slice/T-1/2. */
+  function threeSlices(touch: boolean, claim = '0.34.0'): string {
+    const repo = build({ slices: THREE, done: [1], report: REPORT_BAD, claim });
+    gitRun(repo, 'switch', '-q', '-c', 'slice/T-1/2');
+    const files: Record<string, string> = { 'src/two.ts': 'export const two = 2;\n', ...(touch ? { 'src/export.ts': readFileSync(join(repo, 'src', 'export.ts'), 'utf8') + '// fixed on slice 2\n' } : {}) };
+    writeFiles(repo, files);
+    for (const rel of Object.keys(files)) gitRun(repo, 'add', rel);
+    gitRun(repo, 'commit', '-q', '--no-verify', '-m', 'slice 2 code');
+    return repo;
+  }
+
+  it("risk:regression slice 2 of 3 that changes slice 1's file judges @ac-1 as well, so slice 1's failing test fails it (#523 item 3)", async () => {
+    const repo = threeSlices(true);
+    try {
+      const r = await gateDone(repo, '--slice', '2');
+      expect(r.err).toContain('slice 2 of 3: 2 criteria judged (@ac-1 judged again');
+      expect(notPassed(r.found).join(' ')).toContain('export#writes-csv');
+      expect(r.code).toBe(1);
+    } finally {
+      cleanup(repo);
+    }
+  }, 240_000);
+
+  it("risk:regression slice 2 of 3 that changes no file of slice 1 judges only its own criterion, so slice 1's failing test is not read (#523 item 3)", async () => {
+    const repo = threeSlices(false);
+    try {
+      const r = await gateDone(repo, '--slice', '2');
+      expect(r.err).toContain('slice 2 of 3: 1 criteria judged\n');
+      expect(notPassed(r.found)).toEqual([]);
+    } finally {
+      cleanup(repo);
+    }
+  }, 240_000);
+
+  it('risk:data-loss a touched fact git could not read judges every earlier slice, so slice 1 is judged again (#523 item 3)', async () => {
+    const repo = threeSlices(false);
+    try {
+      // slice 2 starts at the merge base with the claim branch; with that branch renamed git cannot say where it starts
+      gitRun(repo, 'branch', '-m', 't/T-1', 'work');
+      const r = await gateDone(repo, '--slice', '2');
+      expect(r.code, r.err).not.toBe(2);
+      expect(r.err).toContain('slice 2 of 3: 2 criteria judged (@ac-1 judged again');
+      expect(notPassed(r.found).join(' ')).toContain('export#writes-csv');
+    } finally {
+      cleanup(repo);
+    }
+  }, 240_000);
+
+  it("risk:compat a ticket claimed before SLICE_CHECKS_FROM is judged as today, though slice 2 changes slice 1's file (#523 item 3)", async () => {
+    const repo = threeSlices(true, '0.33.1');
+    try {
+      const r = await gateDone(repo, '--slice', '2');
+      expect(r.err).toContain('slice 2 of 3: 1 criteria judged\n');
+      expect(notPassed(r.found)).toEqual([]);
+    } finally {
+      cleanup(repo);
+    }
+  }, 240_000);
+
+  it('risk:regression the last slice and slice 1 are judged as before whatever the fact says: no earlier slice is added (#523 item 3)', async () => {
+    const repo = threeSlices(true);
+    try {
+      gitRun(repo, 'switch', '-q', 't/T-1');
+      const first = await gateDone(repo, '--slice', '1');
+      expect(first.err).toContain('slice 1 of 3: 1 criteria judged\n');
+      const whole = await gateDone(repo, '--slice', '3');
+      expect(whole.err).toContain('slice 3 of 3: 3 criteria judged\n');
+    } finally {
+      cleanup(repo);
+    }
+  }, 240_000);
+});

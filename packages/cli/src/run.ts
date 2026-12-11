@@ -19,6 +19,7 @@ import { commitCheck, commitMessage } from './commands/commit.js';
 import { conventionsWrite } from './commands/conventions.js';
 import { candidatesWrite, glossaryWrite, rulesWrite } from './commands/product-write.js';
 import { pr, prReady } from './commands/pr.js';
+import { prThreadFix } from './commands/pr-thread.js';
 import { prWait } from './commands/pr-wait.js';
 import { sliceOpen } from './commands/slice-tree.js';
 import { taskClean, taskMerge, taskOpen } from './commands/task-tree.js';
@@ -480,7 +481,7 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
 
   // Phase 8.1 D-01, D-03: the title and the body file of a ticket's pull request, from the team's template and what the ticket knows; `gh pr create` itself stays in the skills.
   // Phase 15 D-22: `pr` is a group so `pr wait <id>` can sit beside the body builder; `accord pr <id>` still means `accord pr build <id>`.
-  const prGroup = program.command('pr').description("a ticket's pull request: build writes its title and body file (the default: accord pr <id>), wait follows it until it merged, closed, got feedback or a failed check, or the limit passed, ready marks a slice's pull request ready once the earlier slices of other repositories merged");
+  const prGroup = program.command('pr').description("a ticket's pull request: build writes its title and body file (the default: accord pr <id>), wait follows it until it merged, closed, got feedback or a failed check, or the limit passed, ready marks a slice's pull request ready once the earlier slices of other repositories merged, thread-fix records a review thread's fixed answer in the ledger once its commit is on the pull request's branch");
   prGroup
     .command('build <id>', { isDefault: true })
     .description("write the body file of a ticket's pull request from the repository's PR template with every heading kept and the ticket's id, title, Intent, criteria and test evidence filled in, and print title: <title>, body-file: <path>, template: <path>, and one remaining: <heading> line per section left for you to write; the skill then runs gh pr create --title <title> --body-file <path>")
@@ -500,6 +501,15 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     .description("follow a ticket's pull request with gh, asking every 45 seconds and running no model, and end on the first of: merged, closed, new feedback from a collaborator, a failed check, or the limit (pr.wait_minutes); the last line printed is pr-wait: <merged|closed|feedback|ci-failed|limit> ...; reads only, writes nothing; exit 2 when gh is missing or not logged in or no pull request has the ticket's branch")
     .action((id: string) => {
       setCode(prWait(preflight(opts), id));
+    });
+  prGroup
+    .command('thread-fix <id>')
+    .description("record a review thread's fixed answer in the ticket's ledger (a '- thread #<n> <ref>: fixed in <sha12> on <branch>' line under '## Thread answers') only when the fix commit is on the branch of the pull request that carries the thread: it reads the pull request with gh, writes nothing to GitHub, and exits 1 with the steps that move the fix when the commit is not on that branch")
+    .requiredOption('--pr <n>', 'the pull request that carries the thread')
+    .requiredOption('--thread <link or ref>', "the comment's link https://github.com/<owner>/<repo>/pull/<n>#<ref>, or its ref: discussion_r<digits>, issuecomment-<digits> or pullrequestreview-<digits>")
+    .requiredOption('--commit <sha>', 'the commit that fixes the thread')
+    .action((id: string, o: { pr: string; thread: string; commit: string }) => {
+      setCode(prThreadFix(preflight(opts), id, o));
     });
 
   // ST-LN-50 D-11: the deterministic way to change accord/config.yml; every subcommand reads the repository, so each goes

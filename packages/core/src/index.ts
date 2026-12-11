@@ -121,6 +121,7 @@ export { checkReviewerDispatch, LENS_DEFAULTS, packageTriggers, reviewerDispatch
 export type { ReviewerAt, ReviewerPick, ReviewerTrigger } from './round/reviewer-route.js';
 export { approachUnaccepted, ownerDecisionFor, ownerDecisionLine } from './round/owner.js';
 export { approachRiskProblems, approachRiskUnanswered, approachRisksListed } from './round/approach-risk.js';
+export { safeAloneAsked, safeAloneMissing, safeAloneProblems, sliceIntegrationProblems, sliceIntegrationUnreviewed } from './round/slice-checks.js';
 export type { OwnerDecision, OwnerDecisionAt } from './round/owner.js';
 export { configPin, loadConfig } from './load/config.js';
 export { lintSnapshot } from './lint/index.js';
@@ -185,7 +186,7 @@ export { CALL_SIGN, interfaceSigns, matches, outsideScope, scopeLines } from './
 export { DEFAULT_SECURITY, parseSecurityFile, SECURITY_FILE, securityFile, securitySpec } from './security/spec.js';
 export type { SecurityCheck, SecurityPattern, SecuritySpec } from './security/spec.js';
 export { diffFiles, matchedHunks, pathEntryMatches, patternHits, SCAN_LINE_LIMIT, scannedAddedLines, securityTriggers, triggerText } from './security/match.js';
-export { ADVERSARIAL_LENS, BUILT_IN_LENS_NAMES, LENS_DIR, SMELL_LENS, UI_LENS, isLensFile, isRunnableLens, lensMatches, lensesFor, parseLens } from './lens/spec.js';
+export { ADVERSARIAL_LENS, BUILT_IN_LENS_NAMES, LENS_DIR, SLICE_INTEGRATION_LENS, SMELL_LENS, UI_LENS, isLensFile, isRunnableLens, lensMatches, lensesFor, parseLens } from './lens/spec.js';
 export type { LensFile, LensMode, LensProblem, OtherChange } from './lens/spec.js';
 export { LOCK_FILES, PR_LENS_IDS, PR_LENSES, checkCoverage, coverageOf, coverageSection, exemptSection, lensesSection, readCoverage } from './lens/pr.js';
 export type { ChangedFile, ExemptFile, PrLensId } from './lens/pr.js';
@@ -285,6 +286,8 @@ export { sizeKind, sliceSizeOf, sliceSplit } from './pr/size.js';
 export type { NumstatLine, SizeKind, SliceSize } from './pr/size.js';
 export { baseMovable, checkName, headCommitDate, newestPr, prWaitVerdict } from './pr/wait.js';
 export type { InlineComment, PrRef, PrView, WaitGate, WaitVerdict } from './pr/wait.js';
+export { recordThreadAnswer, THREAD_ANSWER, THREAD_REF, threadAnswerLine, threadAnswers } from './pr/thread.js';
+export type { ReadThreadAnswer, ThreadAnswer } from './pr/thread.js';
 // Phase 10 D-14, 10-ac-23: the verdict of accord ci and the line of accord ci --required.
 export { accordJobOf, ciVerdict, requiredLine, usableBranch, workflowNameOf } from './pr/ci.js';
 export type { CiOptions, CiRun, CiVerdict, Read, RequiredReads } from './pr/ci.js';

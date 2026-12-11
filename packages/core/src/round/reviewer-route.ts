@@ -43,6 +43,8 @@ export interface ReviewerPick {
   effort: Effort;
   /** One line per field: `<field>: <level> <key path> = <value>`. */
   why: string[];
+  /** Per field, whether a trigger, lens or lane level decided it. The agent file is rendered from the route's own model and effort, so only these two levels need the dispatch to carry the value. */
+  nested: { model: boolean; effort: boolean };
   /** Per field, the higher levels consulted first and found unset: `<level> <key path>: not set`. */
   skipped: { model: string[]; effort: string[] };
 }
@@ -64,6 +66,8 @@ function levelsOf(config: Pick<AccordConfig, 'models'> | undefined, at: Reviewer
       out.push({ name: 'built-in lens default', path: `LENS_DEFAULTS.${at.lens}`, leaf: own(LENS_DEFAULTS, at.lens) });
     }
     if (at.lane !== undefined) out.push({ name: 'lane', path: `models.${at.route}.lane.${at.lane}`, leaf: own<ReviewerLeaf>(nested?.lane, at.lane) });
+    // `inherit` below the route says "the level below decides the model", so it leaves the model unset and keeps the effort
+    for (const l of out) if (l.leaf?.model === 'inherit') l.leaf = l.leaf.effort === undefined ? undefined : { effort: l.leaf.effort };
   }
   out.push({ name: 'route', path: `models.${at.route}`, leaf: cfg });
   out.push({ name: 'default', path: `AGENT_DEFAULTS.${at.route}`, whole: true, leaf: AGENT_DEFAULTS[at.route] });
@@ -77,12 +81,12 @@ function levelsOf(config: Pick<AccordConfig, 'models'> | undefined, at: Reviewer
  */
 export function reviewerRoute(config: Pick<AccordConfig, 'models'> | undefined, at: ReviewerAt): ReviewerPick {
   const levels = levelsOf(config, at);
-  const pick = <F extends Field>(field: F): { value: NonNullable<PartialLeaf[F]>; why: string; skipped: string[] } => {
+  const pick = <F extends Field>(field: F): { value: NonNullable<PartialLeaf[F]>; why: string; skipped: string[]; nested: boolean } => {
     const skipped: string[] = [];
     for (const l of levels) {
       const value = l.leaf?.[field];
       const at2 = l.whole === true ? l.path : `${l.path}.${field}`;
-      if (value !== undefined) return { value: value as NonNullable<PartialLeaf[F]>, why: `${field}: ${l.name} ${at2} = ${value}`, skipped };
+      if (value !== undefined) return { value: value as NonNullable<PartialLeaf[F]>, why: `${field}: ${l.name} ${at2} = ${value}`, skipped, nested: !['route', 'default'].includes(l.name) };
       skipped.push(`${l.name} ${at2}: not set`);
     }
     // unreachable: the last level is AGENT_DEFAULTS, which holds both fields for every route
@@ -90,17 +94,21 @@ export function reviewerRoute(config: Pick<AccordConfig, 'models'> | undefined, 
   };
   const model = pick('model');
   const effort = pick('effort');
-  return { model: model.value, effort: effort.value, why: [model.why, effort.why], skipped: { model: model.skipped, effort: effort.skipped } };
+  return { model: model.value, effort: effort.value, why: [model.why, effort.why], nested: { model: model.nested, effort: effort.nested }, skipped: { model: model.skipped, effort: effort.skipped } };
 }
 
 const NAMEABLE = ['haiku', 'sonnet', 'opus'];
 
 /**
- * the dispatch line printed for a reviewer agent. A model the dispatch cannot name (`inherit`, a `claude-*` id) is not printed: the agent file's own
- * model holds, as in the scout ladder.
+ * the dispatch line printed for a reviewer agent. A dispatch takes an alias only (`haiku`, `sonnet`, `opus`). A model that is not an alias but is decided by a trigger, lens or lane level is dispatched by its family,
+ * since the agent file holds the route's model only; one decided by the route itself (`inherit`, a `claude-*` id) is not printed, the agent file's own model holds, as in the scout ladder. An effort decided
+ * by a trigger, lens or lane level is printed in either case, for the same reason. `pick.nested` comes from `reviewerRoute`; a pick without it is read as decided by the route.
  */
-export function reviewerDispatchLine(agent: string, pick: { model: string; effort: Effort }): string {
-  return NAMEABLE.includes(pick.model) ? `dispatch ${agent} model=${pick.model} effort=${pick.effort}` : `dispatch ${agent} as configured, since its model cannot be named in a dispatch`;
+export function reviewerDispatchLine(agent: string, pick: { model: string; effort: Effort; nested?: { model: boolean; effort: boolean } }): string {
+  if (NAMEABLE.includes(pick.model)) return `dispatch ${agent} model=${pick.model} effort=${pick.effort}`;
+  const family = pick.nested?.model === true ? modelFamily(pick.model) : undefined;
+  if (family !== undefined) return `dispatch ${agent} model=${family} effort=${pick.effort}`;
+  return `dispatch ${agent}${pick.nested?.effort === true ? ` effort=${pick.effort}` : ''} as configured, since its model cannot be named in a dispatch`;
 }
 
 /**

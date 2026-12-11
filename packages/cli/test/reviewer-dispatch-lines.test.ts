@@ -118,7 +118,7 @@ it('risk:calculation a lens package names its lens and prints its own reviewer l
 }, 240_000);
 
 it('risk:calculation a model the dispatch cannot name prints the as-configured sentence in the line and in the lens block', async () => {
-  const repo = roundOne('0.34.0', 'L', 'models:\n  reviewer:\n    lane:\n      L: { model: claude-opus-4-5 }\n');
+  const repo = roundOne('0.34.0', 'L', 'models:\n  reviewer: { model: claude-opus-4-5 }\n');
   const r = await run(['review-package', 'T-1', '--out', 'p.md'], repo);
   expect(tail(r.out)).toEqual(['reviewer: dispatch accord-reviewer as configured, since its model cannot be named in a dispatch']);
   expect(read(repo, 'p.md')).toContain('dispatch accord-reviewer as configured, since its model cannot be named in a dispatch with lens smell');

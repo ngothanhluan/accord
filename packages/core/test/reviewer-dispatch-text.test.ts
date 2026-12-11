@@ -63,7 +63,7 @@ it('risk:regression the refusal line and the package line of one round are one r
   const pick = reviewerRoute(snap.config, { route: 'reviewer', lens: 'smell', lane: 'L', triggers: triggerKeys(packageTriggers({ sensitive: { auth: ['src/auth/'] } }, ['src/auth/login.ts'], false)) });
   expect(lensReason(snap)).toContain(reviewerDispatchLine('accord-reviewer', pick) + ' with lens smell');
   // a model the dispatch cannot name reads the same sentence as the package line
-  const odd = build({ lane: 'L', config: MODELS('    lane:\n      L: { model: claude-opus-4-5 }\n'), lens: 'smell' });
+  const odd = build({ lane: 'L', config: MODELS('    model: claude-opus-4-5\n'), lens: 'smell' });
   expect(lensReason(odd)).toContain('dispatch accord-reviewer as configured, since its model cannot be named in a dispatch with lens smell');
 });
 

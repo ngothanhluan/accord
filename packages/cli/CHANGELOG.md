@@ -6,6 +6,14 @@ Each section lists what changes for tickets in flight and for repositories pinne
 
 ## Unreleased
 
+### New
+
+- None.
+
+### Changes to watch
+
+- `accord record round` refuses a review reply that holds a line starting `Approach risk` in a form accord cannot read, naming the line, where it used to skip that line as prose and `accord round` refused the round later; a reviewer's sentence of prose that opens with those two words is refused as well, so reword it or leave it out of the reply. (#521)
+
 ### Fixes
 
 - `accord pr --update` judges only the sentences under the template sections the session writes, and keeps a teammate's note around accord's block, under a heading accord filled or under a heading of their own without judging it; a body with no template holds no claim, and `accord pr wait` says nothing of prose when the body holds none. (#523)

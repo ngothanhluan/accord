@@ -190,7 +190,7 @@ function quoteMatches(text: string, pattern: RegExp): string {
 
 // What GitHub reads in a pull request body as a reference to an issue or pull request: `#<n>`, `<owner>/<repo>#<n>`, `GH-<n>` and the address of an issue or pull request. A closing keyword before one closes
 // the issue when the pull request merges into the default branch. Backslashes before one belong to the match, so the quote never follows a backslash that would escape its opening backtick.
-const REFERENCE = /\\*(?:https?:\/\/[^\s<>`]*\/(?:issues|pull)\/\d+[^\s<>`]*|[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#\d+|#\d+|(?<![\p{L}\p{N}])GH-\d+)/giu;
+const REFERENCE = /\\*(?:https?:\/\/[^\s<>`]*\/(?:issues|pull)\/\d+[^\s<>`]*|(?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#\d+|#\d+|(?<![\p{L}\p{N}])GH-\d+)/giu;
 
 /**
  * Text from a branch with no live reference: every issue or pull request reference outside a code span goes into one (the words stay, and a keyword such as `closes` no longer touches a reference GitHub reads), and a `[` or

@@ -142,10 +142,14 @@ export function outsideCriteria(input: { undeclared: readonly string[]; ci: read
   if (paths.length === 0) return { lines: [], missing: [] };
   const missing: { path: string; ci: boolean }[] = [];
   const rulingOf = rulingFinder(input.rulings);
+  const madeLine = new Map<string, string>();
   const lines = paths.map((p) => {
     const ruling = rulingOf(p);
     if (ruling === undefined) missing.push({ path: p, ci: ci.has(p) });
-    return `- ${span(p)}${ci.has(p) ? ' (CI)' : ''} — ${ruling === undefined ? 'no Ruling' : lineOf(ruling)}`;
+    // one Ruling can name many files: its line is made once, not once per file
+    let shown = ruling === undefined ? undefined : madeLine.get(ruling);
+    if (ruling !== undefined && shown === undefined) madeLine.set(ruling, (shown = lineOf(ruling)));
+    return `- ${span(p)}${ci.has(p) ? ' (CI)' : ''} — ${ruling === undefined ? 'no Ruling' : shown}`;
   });
   return { lines: ['Outside the criteria', '', ...lines], missing };
 }

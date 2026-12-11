@@ -120,7 +120,20 @@ it('risk:dos a long run of punctuation inside a Ruling line is read in linear ti
   const out = outsideCriteria({ undeclared: paths, ci: [], rulings: [ruling] });
   expect(out.missing).toHaveLength(39);
   expect(Date.now() - began).toBeLessThan(2_000);
-}, 120_000);
+
+  // one Ruling that names every file (a group of generated files) is shown once per file: the text of the line is made once, whatever it holds
+  const shared = 'Ruling: ' + paths.map((p) => '`' + p + '`').join(' ') + ' hold it — ' + 'x' + '.'.repeat(8_000) + 'x ' + 'a/'.repeat(4_000) + 'b';
+  const began2 = Date.now();
+  expect(outsideCriteria({ undeclared: paths, ci: [], rulings: [shared] }).missing).toEqual([]);
+  expect(Date.now() - began2).toBeLessThan(2_000);
+
+  // the finding text and the owner's words pass the same display filter: long runs of word characters, dots and `a/` repeats stay linear
+  const began3 = Date.now();
+  for (const long of ['x'.repeat(40_000), '.'.repeat(40_000), 'a/'.repeat(20_000), 'a-'.repeat(20_000) + '#']) {
+    ownerAcceptsSection([{ kind: 'review', round: 1, n: 1, cycle: 1, words: long, open: long }], () => long);
+  }
+  expect(Date.now() - began3).toBeLessThan(2_000);
+}, 180_000);
 
 it('risk:parse a Ruling token keeps what the older trim kept: trailing punctuation, a :line suffix and a leading ./ come off', () => {
   expect(rulingTokens('see (src/a.ts), then "b.ts:12-14"; ./c.ts: and `d/e.ts:3`.')).toEqual(expect.arrayContaining(['src/a.ts', 'b.ts', 'c.ts', 'd/e.ts']));

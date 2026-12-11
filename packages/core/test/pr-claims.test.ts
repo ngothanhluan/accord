@@ -157,6 +157,8 @@ describe('claimsReplyHash', () => {
     const head = 'a'.repeat(40);
     const text = claimsText(claims, hash, undefined, head);
     expect(text).toMatch(/^head: a{40}$/m);
+    expect(text).toContain('against the code at the head stated below');
+    expect(claimsText(claims, hash, undefined)).toContain('against the working tree');
     expect(text).toMatch(/begin the reply with the lines `hash: <hash>` and `head: <head>`/i);
     // a claims file with no head (the older shape) still asks for the hash only
     expect(claimsText(claims, hash, undefined)).not.toMatch(/^head:/m);

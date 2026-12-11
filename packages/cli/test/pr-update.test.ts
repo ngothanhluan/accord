@@ -182,6 +182,27 @@ it('risk:fail-open a reply judged at one head is refused by --update at the next
   expect(fake.edits()).toHaveLength(1);
 }, 300_000);
 
+it('risk:fail-open --update writes no claims file and records no check while code outside accord/ has uncommitted changes, and sends nothing', async () => {
+  const repo = branch();
+  const live = await liveBody(repo);
+  const fake = pull({ head: headOf(repo), bodies: [live] });
+  expect((await run(['pr', '--update', 'T-1'], repo)).code).toBe(0);
+  const reply = judgeReply(repo, ['item 1: code — holds — it does — evidence: src/a.ts:3', 'item 2: code — holds — it does — evidence: src/b.ts:4']);
+  writeFileSync(join(repo, 'src', 'export.ts'), 'export const write = 3; // not committed\n');
+  const checked = await run(['pr', '--update', 'T-1', '--checked', reply], repo);
+  expect(checked.code, checked.out + checked.err).toBe(1);
+  expect(checked.out).toContain('refused: the working tree has uncommitted changes outside accord/');
+  const again = await run(['pr', '--update', 'T-1'], repo);
+  expect(again.code, again.out + again.err).toBe(1);
+  expect(again.out).toContain('refused: the working tree has uncommitted changes outside accord/');
+  expect(existsSync(checkFile(repo))).toBe(false);
+  expect(fake.edits()).toHaveLength(0);
+  gitRun(repo, 'checkout', '--', 'src/export.ts');
+  const done = await run(['pr', '--update', 'T-1', '--checked', reply], repo);
+  expect(done.code, done.out + done.err).toBe(0);
+  expect(fake.edits()).toHaveLength(1);
+}, 300_000);
+
 it('risk:data-loss a pull request at another head than this checkout is refused with push first and nothing is sent', async () => {
   const repo = branch();
   const live = await liveBody(repo);

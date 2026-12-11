@@ -279,6 +279,17 @@ function generatedProse(ctx: CommandContext, facts: PrFacts): string {
 /** A file of this worktree's git directory, `accord-pr-<id>.<suffix>`: never tracked, one per worktree. */
 const gitFileOf = (ctx: CommandContext, id: string, suffix: string): string => resolve(ctx.root, git(ctx.root, ['rev-parse', '--git-path', `accord-pr-${id}.${suffix}`]).trim());
 
+/**
+ * Why no claim can be judged now: a path outside accord/ has an uncommitted change (modified, staged, deleted or not tracked yet). The judge reads the working tree, and a reply is recorded for the commit, so
+ * a claim that holds only in code no commit holds would be recorded as checked at that commit. Undefined when the tree is clean there.
+ */
+function dirtyOutsideAccord(ctx: CommandContext, head: string): string | undefined {
+  const line = git(ctx.root, ['status', '--porcelain', '--untracked-files=all', '--', '.', ':(exclude)accord']).split('\n').find((l) => l.trim() !== '');
+  if (line === undefined) return undefined;
+  const path = /^\s*\S+\s+(.*)$/.exec(line)?.[1] ?? line;
+  return `the working tree has uncommitted changes outside accord/ (${shown(path)}), so the judge would read code that ${head.slice(0, 12)} does not hold: commit or stash them`;
+}
+
 /** Why a reply of the judge is not taken: it names no hash line or another hash than the claims file it was asked about (so it may answer claims that have since been replaced), or no head line or another head than this checkout's (so it may judge code that has since changed); undefined when it names both. */
 function replyRefusal(reply: string, hash: string, head: string): string | undefined {
   const named = claimsReplyHash(reply);
@@ -335,6 +346,11 @@ function claimCheck(
   const claims = claimsOf(text, generated, closing !== undefined && 'line' in closing ? [closing.line] : []);
   const hash = claimsHash(claims);
   const claimsPath = gitFileOf(ctx, id, 'claims.md');
+  const uncommitted = claims.length === 0 ? undefined : dirtyOutsideAccord(ctx, git(ctx.root, ['rev-parse', 'HEAD']).trim());
+  if (uncommitted !== undefined) {
+    say(`refused: ${uncommitted}, then run accord pr ${id}${sliceFlag} --check again`);
+    return 1;
+  }
   const opening = (): void => {
     say(`title: ${at.title}`);
     say(`body-file: ${at.where.replaceAll('\\', '/')}`);
@@ -682,6 +698,8 @@ export function prUpdate(ctx: CommandContext, id: string, options: { slice?: str
       const hash = claimsHash(claims);
       const claimsPath = gitFileOf(ctx, id, 'claims.md');
       if (claims.length === 0 || checkedFor(ctx, id, hash, head)) return { body: fresh.body };
+      const uncommitted = dirtyOutsideAccord(ctx, head);
+      if (uncommitted !== undefined) return done([`refused: ${uncommitted}, then run accord pr --update ${id}${sliceFlag} again`], 1);
       if (options.checked === undefined) {
         writeFileSync(where, fresh.body);
         writeFileSync(claimsPath, claimsText(claims, hash, changedPaths(ctx, snapshot, id, slice?.n), head));

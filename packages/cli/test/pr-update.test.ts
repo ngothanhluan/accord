@@ -66,10 +66,11 @@ it('risk:regression accord pr --update replaces only the marked block of the ope
   expect(after).toContain("A reviewer's added line.");
 }, 240_000);
 
-it("risk:data-loss a teammate's notes above the block, below it and under a heading of their own are kept byte for byte by --update and never judged: one edit is sent and no claims file is written", async () => {
+it("risk:data-loss a teammate's notes above the block, below it and under a heading of their own before the session's section are kept byte for byte by --update and never judged: one edit is sent and no claims file is written", async () => {
   const repo = branch();
   const session = await liveBody(repo);
-  const noted = `Reviewer note ABOVE the block.\n${session.replace('<!-- accord:end -->\n', '<!-- accord:end -->\nReviewer note BELOW the block.\n')}\n## Review notes\ncc the data team\n`;
+  // the own heading stands before the next template heading: one added after the session's last section falls inside that section and is judged
+  const noted = `Reviewer note ABOVE the block.\n${session.replace('<!-- accord:end -->\n', '<!-- accord:end -->\nReviewer note BELOW the block.\n').replace('## Rollout notes\n', '## Review notes\ncc the data team\n\n## Rollout notes\n')}`;
   const head = headOf(repo);
   // the check the session's own prose passed, before anyone added a note
   recordCheck(repo, session, head);

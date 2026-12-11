@@ -264,9 +264,11 @@ function filledTemplate(ctx: CommandContext, facts: PrFacts): { found: NonNullab
 }
 
 /**
- * GitHub #523 (item 3): the claims of a live pull request body `accord pr --update` and `accord pr wait` read: only the lines under the template sections the session writes (the headings `accord pr` lists as `remaining:`),
- * less the template fill's own text and the closing tracker line. A pull request body is shared, so a note a person or a bot adds above or below the block, under a heading accord filled or under a heading of their own is
- * kept and never judged. None with `pr.command` (the script's body holds no sentence the session wrote) or with no template (there is no section the session writes).
+ * GitHub #523 (item 3): the claims of a live pull request body `accord pr --update` and `accord pr wait` read: only the lines in the template sections the session writes (the sections `accord pr` lists as `remaining:`,
+ * found by place, each up to the next template heading), less the template fill's own text and the closing tracker line. A pull request body is shared, so a note a person or a bot adds above the block, under a heading
+ * accord filled or under a heading of their own placed before a later template heading is kept and never judged; a line added inside a session section, at the end of the body under the session's last section included,
+ * is read as the session's and judged, and so is every line accord did not write when a session section's heading was renamed, deleted or doubled. None with `pr.command` (the script's body holds no sentence the session
+ * wrote) or with no template (there is no section the session writes). Throws `UsageError` for a `pr.template` git does not track.
  */
 export function sessionClaims(ctx: CommandContext, body: string, facts: PrFacts, part: SlicePart | undefined): ReturnType<typeof claimsOf> {
   const config = ctx.snapshot.config;
@@ -693,7 +695,7 @@ export function prUpdate(ctx: CommandContext, id: string, options: { slice?: str
       // a ticket the cut-off keeps on today's body has nothing to update: the skill runs this after every push, so it is told so and is not failed
       if ('none' in fresh) return done([`update: none needed for ${id}: no accord block applies to it (an epic, a lane R ticket, one claimed before the block, or a slice of another repository)`], 0);
       if ('refused' in fresh) return done([`refused: the body block was not regenerated: ${fresh.refused}`], 1);
-      // only the sections the session writes are judged: a note someone else added around the block is kept and never a reason to refuse
+      // only the sections the session writes are judged: a note someone else added above the block or under a heading accord filled is kept and never a reason to refuse
       const claims = sessionClaims(ctx, fresh.body, fresh.facts, fresh.part);
       const hash = claimsHash(claims);
       const claimsPath = gitFileOf(ctx, id, 'claims.md');

@@ -806,8 +806,9 @@ function nextRoundOf(snapshot: RepoSnapshot, id: string, kind: RoundKind): Round
   // Phase 11 D-06, Ruling R13: the open Must and Should findings of the cycle are only those of an `ask` team lens, no fix waits for its re-review: the end of the review loop. No executor is sent for them;
   // each is put to the owner, who fixes it, defers it with a `## Deferred` line or accepts it (the forms Done reads). Any other open Must or Should goes on as before, and so does a risk finding.
   if (kind === 'review' && awaiting.length === 0) {
-    const adversarial = adversarialAsks(snapshot, id, k - 1);
-    const asks = [...lensAsks(snapshot, id, k - 1), ...adversarial].sort((a, b) => a.p - b.p || (a.f.n ?? 0) - (b.f.n ?? 0));
+    // An adversarial finding of ANY cycle stays an ask: the lens prints only in the first final review, so the cycle after a Return from verify holds none.
+    const adversarial = rec.cycles.flatMap((_, c) => adversarialAsks(snapshot, id, c));
+    const asks = [...lensAsks(snapshot, id, k - 1), ...adversarial].sort((a, b) => a.cycle - b.cycle || a.p - b.p || (a.f.n ?? 0) - (b.f.n ?? 0));
     const leave = deferredFor(snapshot, id, kind, k - 1);
     const others = cyc.rounds.some((r) => r.findings.some((f) => f.severity !== 'Nice' && (f.state === undefined || f.state === 'open') && !leave.has(f)));
     if (asks.length > 0 && !others) {
@@ -820,6 +821,8 @@ function nextRoundOf(snapshot: RepoSnapshot, id: string, kind: RoundKind): Round
         reasons.push(
           `a finding of lens adversarial is answered by a fix (fixed in <sha>) or by the owner's accept, written under ## Owner decisions in accord/tickets/${id}/ledger.md as: ${ownerDecisionLine({ kind: 'review', round: first.p, n: first.f.n!, cycle: first.cycle })}; a deferral and verdict: accepted-by-owner do not answer it`,
         );
+        const earlier = adversarial.filter((a) => a.cycle !== k).map((a) => `${a.p}.${a.f.n} of cycle ${a.cycle}`);
+        if (earlier.length > 0) reasons.push(`the adversarial finding ${earlier.join(', ')} is from an earlier cycle: it stays an ask until answered`);
       }
       return stop(
         reasons,

@@ -3,7 +3,7 @@
 // order across cycles, so a round that fixed something is asked only when its fix matches a pattern. The triggers of a package come from packageDiff, the function review-package prints from.
 // Every git failure is an `error` fact, which the rule reports (fail closed); nothing here writes.
 import { execFileSync } from 'node:child_process';
-import { claimPinBefore, mapLayoutOf, normaliseText, reviewSkipped, SECURITY_OFF_FROM, SECURITY_TRIGGER_FROM, securityExemptRounds, securitySpec, securityTriggers, stageOff, triggerText, workOf } from '@accord-dev/accord-core';
+import { claimPinBefore, mapLayoutOf, normaliseText, packageTriggers, reviewSkipped, SECURITY_OFF_FROM, SECURITY_TRIGGER_FROM, securityExemptRounds, securitySpec, securityTriggers, stageOff, triggerText, workOf } from '@accord-dev/accord-core';
 import type { RepoSnapshot, SecurityFacts, SkillFile } from '@accord-dev/accord-core';
 import { defaultRefOf, gitFilesAt, UsageError } from './fs.js';
 import { packageDiff, roundOneBase, why } from './package-diff.js';
@@ -113,7 +113,8 @@ function factsFor(root: string, snapshot: RepoSnapshot, id: string, rendered: ()
         throw new Error(`git failed reading the package of review round ${k + 1}: ${e instanceof UsageError ? e.message : why(e)}`, { cause: e });
       }
       const exempt = exemptCopies(root, r.head, pkg.changed, once);
-      return { head: r.head, triggers: securityTriggers(spec, pkg.diff, pkg.changed, { generated, unreadable: pkg.unread, exempt }).map(triggerText) };
+      const sensitive = packageTriggers(snapshot.config, pkg.changed, false).sensitive;
+      return { head: r.head, triggers: securityTriggers(spec, pkg.diff, pkg.changed, { generated, unreadable: pkg.unread, exempt }).map(triggerText), ...(sensitive ? { sensitive: true as const } : {}) };
     });
     return { rounds };
   } catch (e) {
@@ -149,6 +150,7 @@ export function reviewOffFacts(root: string, snapshot: RepoSnapshot, id: string,
     const generated = snapshot.config?.generated ?? [];
     let list: readonly SkillFile[] | undefined;
     const once = (): readonly SkillFile[] => (list ??= rendered()); // at most one render per command
+    let sensitive = false;
     const triggersFrom = (from: string): string[] => {
       let pkg;
       try {
@@ -156,17 +158,19 @@ export function reviewOffFacts(root: string, snapshot: RepoSnapshot, id: string,
       } catch (e) {
         throw new Error(`git failed reading the ticket's diff from ${from}: ${e instanceof UsageError ? e.message : why(e)}`, { cause: e });
       }
+      if (from === base) sensitive = packageTriggers(snapshot.config, pkg.changed, false).sensitive;
       const exempt = exemptCopies(root, 'HEAD', pkg.changed, once);
       return securityTriggers(spec, pkg.diff, pkg.changed, { generated, unreadable: pkg.unread, exempt }).map(triggerText);
     };
     const triggers = triggersFrom(base);
+    const sensitiveMark = sensitive ? { sensitive: true as const } : {};
     const named = workOf(snapshot, id)?.ledger?.securityReview?.head;
-    if (named === undefined) return { ticket: { triggers } };
+    if (named === undefined) return { ticket: { triggers, ...sensitiveMark } };
     const resolved = resolveHeads(root, [named.toLowerCase()]);
     if ('error' in resolved) return resolved;
     const sha = resolved.shas[0];
     if (!isAncestor(root, sha, 'HEAD')) return { error: `the security review is recorded at ${named}, which is not an ancestor of HEAD` };
-    return { ticket: { triggers, sinceReview: triggersFrom(sha) } };
+    return { ticket: { triggers, sinceReview: triggersFrom(sha), ...sensitiveMark } };
   } catch (e) {
     return { error: e instanceof Error ? e.message : 'git failed reading the security triggers: ' + whyGit(e) };
   }

@@ -2,7 +2,7 @@
 // Nothing here fails a session over the anchor: a git problem is one stderr line and the session line.
 import { readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
-import { checkFixDispatch, DEFAULT_BRANCH_TEMPLATE, debugOpen, EPIC_ROLES, epicBlock, EXECUTOR_AGENTS, loadSnapshot, sessionLine, skillDirs, statusRows, subagentContext, UI_EXECUTOR } from '@accord-dev/accord-core';
+import { checkFixDispatch, checkReviewerDispatch, DEFAULT_BRANCH_TEMPLATE, debugOpen, EPIC_ROLES, epicBlock, EXECUTOR_AGENTS, loadSnapshot, REVIEWER_AGENTS, sessionLine, skillDirs, statusRows, subagentContext, UI_EXECUTOR } from '@accord-dev/accord-core';
 import type { AccordConfig } from '@accord-dev/accord-core';
 import pkg from '../../package.json' with { type: 'json' };
 import { currentBranch, loadFromFs, ticketOfBranch } from '../load/fs.js';
@@ -444,6 +444,13 @@ export function preToolUseWrite(io: { stdin?: string; stdout: NodeJS.WritableStr
 }
 
 /**
+ * Whether the hook compares a reviewer dispatch's effort as well as its model. Claude Code 2.1.339 passes `tool_input.effort` to a PreToolUse hook (probe 2026-12-10: "A1: effort-present", the
+ * `tool_input` keys were description, prompt, subagent_type, model, effort and run_in_background); the top-level `effort` object of the payload is the session's own and is not read. Flipping this to false
+ * makes the hook refuse on the model only, with every refusal still printing `effort=<e>` for each pair, which is the owner's fallback for a Claude Code that sends no effort.
+ */
+export const REVIEWER_EFFORT_CHECKED = true;
+
+/**
  * ST-LN-17 D-03: refuse an executor dispatched on a model other than the one accord computes while the ticket is at review. Phase 11 D-07: refuse the plain executor for a `ui: true` ticket while `ui.build` is set,
  * and the UI executor for any other ticket, while a ticket is active. Fails open on any error.
  */
@@ -469,8 +476,16 @@ function preToolUse(ctx: CommandContext): number {
     if (input.tool_name !== 'Agent' && input.tool_name !== 'Task') return allow();
     const toolInput = input.tool_input;
     if (typeof toolInput !== 'object' || toolInput === null || Array.isArray(toolInput)) return allow();
-    const { subagent_type: agent, model } = toolInput as Record<string, unknown>;
-    if (typeof agent !== 'string' || !EXECUTOR_AGENTS.includes(agent)) return allow();
+    const { subagent_type: agent, model, effort } = toolInput as Record<string, unknown>;
+    if (typeof agent !== 'string') return allow();
+    if (REVIEWER_AGENTS.includes(agent)) {
+      // GitHub #520: a reviewer dispatched at a pair accord prints for no reviewer of this ticket is refused. The hook reads no git, runs no package and parses no prompt, so it allows every pair the CLI can print for the ticket's review.
+      const reviewing = activeTicket(ctx.root, ctx.snapshot);
+      if (reviewing === undefined) return allow();
+      const refusal = checkReviewerDispatch(withClaimPins(ctx.root, ctx.snapshot, reviewing), reviewing, agent, typeof model === 'string' ? model : undefined, typeof effort === 'string' ? effort : undefined, REVIEWER_EFFORT_CHECKED);
+      return refusal === undefined ? allow() : deny(refusal);
+    }
+    if (!EXECUTOR_AGENTS.includes(agent)) return allow();
     const id = activeTicket(ctx.root, ctx.snapshot);
     if (id === undefined) return allow();
     // Phase 11 D-07 (11-ac-8): the session builds with the executor `accord brief` names (brief.ts `agentOf`: a `ui: true` ticket while `ui.build` is set gets accord-executor-ui, every other ticket accord-executor)

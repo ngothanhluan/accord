@@ -79,7 +79,7 @@ export { securityExemptRounds, securityHints, securityOn, securityProblems, secu
 export type { SecurityProblem } from './round/security.js';
 export { judgeBlocking, judgeDropped, judgeOn, judgeProblems, judgeWaitingReason } from './round/judge.js';
 export type { JudgeProblem, JudgeWaiting } from './round/judge.js';
-export { lensAsks, lensDeferred, lensFindings, lensMarkProblems, lensOn, lensProblems, lensUnreviewed, lensWarns } from './round/lens.js';
+export { adversarialAsks, lensAsks, lensDeferred, lensFindings, lensMarkProblems, lensOn, lensProblems, lensUnreviewed, lensWarns } from './round/lens.js';
 export type { LensFinding, LensRecordProblem } from './round/lens.js';
 export { FINDING_KINDS, KIND_SYNTAX, OTHER_KIND, countedKinds, kindListText, kindProblems, kindValid } from './round/kinds.js';
 export {
@@ -117,7 +117,7 @@ export type { Strictness } from './config/strictness.js';
 export { FLOOR_STAGES, LOCKED, NO_OFF, OVERRIDABLE, STAGE_OF, SWITCHABLE_STAGES, effectiveLevel, floorProblems, levelRefusal, stageOff } from './gate/floor.js';
 export type { ConfigStage, RuleLevel, StageName } from './gate/floor.js';
 export { checkFixDispatch } from './round/dispatch.js';
-export { LENS_DEFAULTS, reviewerDispatchLine, reviewerRoute } from './round/reviewer-route.js';
+export { checkReviewerDispatch, LENS_DEFAULTS, packageTriggers, reviewerDispatchLine, reviewerRoute, triggerKeys } from './round/reviewer-route.js';
 export type { ReviewerAt, ReviewerPick, ReviewerTrigger } from './round/reviewer-route.js';
 export { ownerDecisionFor, ownerDecisionLine } from './round/owner.js';
 export type { OwnerDecision, OwnerDecisionAt } from './round/owner.js';
@@ -184,7 +184,7 @@ export { CALL_SIGN, interfaceSigns, matches, outsideScope, scopeLines } from './
 export { DEFAULT_SECURITY, parseSecurityFile, SECURITY_FILE, securityFile, securitySpec } from './security/spec.js';
 export type { SecurityCheck, SecurityPattern, SecuritySpec } from './security/spec.js';
 export { diffFiles, matchedHunks, pathEntryMatches, patternHits, SCAN_LINE_LIMIT, scannedAddedLines, securityTriggers, triggerText } from './security/match.js';
-export { BUILT_IN_LENS_NAMES, LENS_DIR, SMELL_LENS, UI_LENS, isLensFile, isRunnableLens, lensMatches, lensesFor, parseLens } from './lens/spec.js';
+export { ADVERSARIAL_LENS, BUILT_IN_LENS_NAMES, LENS_DIR, SMELL_LENS, UI_LENS, isLensFile, isRunnableLens, lensMatches, lensesFor, parseLens } from './lens/spec.js';
 export type { LensFile, LensMode, LensProblem, OtherChange } from './lens/spec.js';
 export { LOCK_FILES, PR_LENS_IDS, PR_LENSES, checkCoverage, coverageOf, coverageSection, exemptSection, lensesSection, readCoverage } from './lens/pr.js';
 export type { ChangedFile, ExemptFile, PrLensId } from './lens/pr.js';
@@ -333,7 +333,7 @@ export { markDropped } from './write/dropped.js';
 export type { FrontmatterValue } from './write/frontmatter.js';
 export { contentHash, markerHash, renderSkill, withoutMarker } from './skills/render.js';
 export { pluginDir, pluginTargets } from './skills/plugin.js';
-export { AGENT_DEFAULTS, AGENT_LOCKS, agentDir, agentFields, agentsProblems, agentsRefusal, agentTargets, EXECUTOR_AGENTS, isIntactRender, NO_ADDITIONS, renderAgent, RETIRED_FILES, RETIRED_SKILL_FOLDERS, UI_EXECUTOR, UI_REVIEWER } from './skills/agents.js';
+export { AGENT_DEFAULTS, AGENT_LOCKS, agentDir, agentFields, agentsProblems, agentsRefusal, agentTargets, EXECUTOR_AGENTS, isIntactRender, NO_ADDITIONS, renderAgent, RETIRED_FILES, RETIRED_SKILL_FOLDERS, REVIEWER_AGENTS, UI_EXECUTOR, UI_REVIEWER } from './skills/agents.js';
 export type { AgentExtra, AgentProblem } from './skills/agents.js';
 export { allSkillDirs, installedName, REVIEW_OFF_FILE, skillDirs, skillTargets, STAGE_FILES, stageFile, STAGES } from './skills/targets.js';
 export type { StageFileFacts } from './skills/targets.js';

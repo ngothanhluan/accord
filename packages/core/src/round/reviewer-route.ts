@@ -1,7 +1,12 @@
 // which model and effort a reviewer dispatch gets. One pure function, read by the printed dispatch lines,
-// `accord config explain` and (17-07) the hook guard, so no caller adds lens, lane or trigger fields beside the route lookup.
-import { AGENT_DEFAULTS } from '../skills/agents.js';
-import type { AccordConfig, Effort, ReviewerLeaf, ReviewerRouteConfig, RouteKey } from '../model/snapshot.js';
+// `accord config explain` and the hook guard (checkReviewerDispatch), so no caller adds lens, lane or trigger fields beside the route lookup.
+import { matches } from '../gate/scope.js';
+import { laneTicket } from '../gate/work.js';
+import { AGENT_DEFAULTS, REVIEWER_AGENTS, UI_REVIEWER } from '../skills/agents.js';
+import { progressOf } from '../status/stage.js';
+import { modelFamily } from './next.js';
+import { claimPinBefore, REVIEWER_ROUTE_FROM } from './pin.js';
+import type { AccordConfig, Effort, RepoSnapshot, ReviewerLeaf, ReviewerRouteConfig, RouteKey } from '../model/snapshot.js';
 
 export type { ReviewerRouteKey } from '../model/snapshot.js';
 
@@ -96,4 +101,82 @@ const NAMEABLE = ['haiku', 'sonnet', 'opus'];
  */
 export function reviewerDispatchLine(agent: string, pick: { model: string; effort: Effort }): string {
   return NAMEABLE.includes(pick.model) ? `dispatch ${agent} model=${pick.model} effort=${pick.effort}` : `dispatch ${agent} as configured, since its model cannot be named in a dispatch`;
+}
+
+/**
+ * the triggers one reviewer package carries: `security` as the caller read it (the package's `## Security triggers` names a trigger), and `sensitive` when a changed path of the package matches an entry of
+ * `sensitive:` in accord/config.yml, by the matcher gate.sensitive-touched uses. Pure, so the printed package line, the lens fact and the refusals of `accord round` and `accord gate done` all read one answer.
+ */
+export function packageTriggers(config: Pick<AccordConfig, 'sensitive'> | undefined, changed: readonly string[], security: boolean): { security: boolean; sensitive: boolean } {
+  const entries = Object.values(config?.sensitive ?? {}).flat();
+  return { security, sensitive: entries.length > 0 && changed.some((p) => entries.some((e) => matches(e, p))) };
+}
+
+/** The `ReviewerAt.triggers` list of a package's triggers, `security` first as the resolver consults it. */
+export const triggerKeys = (t: { security: boolean; sensitive: boolean }): ReviewerTrigger[] => [...(t.security ? (['security'] as const) : []), ...(t.sensitive ? (['sensitive'] as const) : [])];
+
+const EFFORTS: readonly string[] = ['low', 'medium', 'high', 'xhigh', 'max'];
+const TRIGGER_STATES: readonly (readonly ReviewerTrigger[])[] = [[], ['security'], ['sensitive'], ['security', 'sensitive']];
+
+/** One pair a reviewer dispatch may carry, and the first lens and trigger combination that gives it. */
+interface Allowed {
+  family: string;
+  effort: Effort;
+  label: string;
+}
+
+/** The lens names whose own entry can change a pair: the built-in defaults and every `models.reviewer.lens` key. Every other lens resolves as no lens does. */
+const lensNames = (config: Pick<AccordConfig, 'models'> | undefined): string[] => [...new Set([...Object.keys(LENS_DEFAULTS), ...Object.keys(config?.models?.reviewer?.lens ?? {})])];
+
+/**
+ * Every pair `accord review-package` can print for a dispatch of `agent` on a ticket of lane `lane`, each listed once with the first lens and trigger combination that gives it. The hook sees neither the lens nor the
+ * package's triggers (it reads no git and no prompt), so it allows the whole set: lens none and each lens that has an entry, over the four trigger states. A pair whose model names no family is left out.
+ */
+function allowedPairs(config: Pick<AccordConfig, 'models'> | undefined, agent: string, lane: string): Allowed[] {
+  const final = agent === 'accord-final-reviewer';
+  const lenses: (string | undefined)[] = final ? [undefined] : agent === UI_REVIEWER ? [undefined, 'ui'] : [undefined, ...lensNames(config)];
+  const out: Allowed[] = [];
+  for (const lens of lenses) {
+    for (const triggers of TRIGGER_STATES) {
+      const pick = reviewerRoute(config, { route: final ? 'reviewer.final' : 'reviewer', ...(lens === undefined ? {} : { lens }), lane, triggers });
+      const family = modelFamily(pick.model);
+      if (family === undefined || out.some((a) => a.family === family && a.effort === pick.effort)) continue;
+      const parts = [lens === undefined ? 'no lens' : `lens ${lens}`, triggers.length === 0 ? 'no trigger' : `trigger ${triggers.join(' and ')}`];
+      out.push({ family, effort: pick.effort, label: parts.join(', ') });
+    }
+  }
+  return out;
+}
+
+/**
+ * the reason to refuse a reviewer dispatched with `model` and `effort` (undefined when none is given) while `id` is at review; undefined to allow. Only a lane M, L or P ticket claimed at or after REVIEWER_ROUTE_FROM
+ * is judged, and only the agents of REVIEWER_AGENTS. A dispatch is allowed when its model family (and, when `checkEffort` is set, its effort) is one of the pairs `allowedPairs` lists; the model or effort of the agent file stands
+ * in for one not given. A dispatch whose model names no family, or a ticket with no pair that names one, is allowed: there is nothing to compare. `snapshot` carries the claim pins (withClaimPins).
+ */
+export function checkReviewerDispatch(snapshot: RepoSnapshot, id: string, agent: string, model?: string, effort?: string, checkEffort = false): string | undefined {
+  if (!REVIEWER_AGENTS.includes(agent)) return undefined;
+  const ticket = laneTicket(snapshot, id);
+  const lane = ticket?.frontmatter?.lane;
+  if (ticket === undefined || (lane !== 'M' && lane !== 'L' && lane !== 'P')) return undefined;
+  if (progressOf(snapshot, ticket)?.stage !== 'review') return undefined;
+  if (claimPinBefore(snapshot, id, REVIEWER_ROUTE_FROM)) return undefined;
+  const route: RouteKey = agent === 'accord-final-reviewer' ? 'reviewer.final' : 'reviewer';
+  const entry = snapshot.config?.models?.[route] as { model?: string; effort?: Effort } | undefined;
+  const fileModel = entry?.model ?? AGENT_DEFAULTS[route].model;
+  const fileEffort = entry?.effort ?? AGENT_DEFAULTS[route].effort;
+  const dispatchedModel = model === undefined || model === '' ? fileModel : model;
+  const family = modelFamily(dispatchedModel);
+  if (family === undefined) return undefined;
+  const allowed = allowedPairs(snapshot.config, agent, lane);
+  if (allowed.length === 0) return undefined;
+  const given = effort !== undefined && EFFORTS.includes(effort) ? (effort as Effort) : undefined;
+  const dispatchedEffort = checkEffort ? (given ?? (effort === undefined || effort === '' ? fileEffort : undefined)) : undefined;
+  // an effort that names no level cannot be compared, as a model that names no family cannot
+  if (checkEffort && dispatchedEffort === undefined) return undefined;
+  if (allowed.some((a) => a.family === family && (!checkEffort || a.effort === dispatchedEffort))) return undefined;
+  const pairs = allowed.map((a) => `model=${a.family} effort=${a.effort} (${a.label})`).join(', ');
+  return (
+    `accord: ${agent} for ${id} was dispatched with model=${dispatchedModel}${checkEffort ? ` effort=${dispatchedEffort}` : ''}, a pair accord prints for no reviewer of this ticket; ` +
+    `dispatch it again with one of: ${pairs}; the reviewer: line of accord review-package names the one for this review`
+  );
 }

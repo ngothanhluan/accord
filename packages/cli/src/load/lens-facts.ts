@@ -2,7 +2,7 @@
 // for `accord round` and, from plan 11-07, `accord gate done`; and the range each round's package read, which `accord review-package --lens <name> --round <k>` resolves through the same function
 // (lensRoundRanges), so the package, the rule and the dispatch the rule prints never disagree. A round's package printed lenses only for the first round of the record and each `(final review)` round (Ruling
 // R6 of plan 11-04). Every git failure is an `error` fact, which the rule reports (fail closed); nothing here writes.
-import { claimPinBefore, isRunnableLens, lensesFor, lensOn, mapLayoutOf, parseLens, SMELL_LENS, SMELL_LENS_FROM, UI_LENS, workOf } from '@accord-dev/accord-core';
+import { ADVERSARIAL_LENS, ADVERSARIAL_LENS_FROM, claimPinBefore, isRunnableLens, lensesFor, lensOn, mapLayoutOf, packageTriggers, parseLens, SMELL_LENS, SMELL_LENS_FROM, UI_LENS, workOf } from '@accord-dev/accord-core';
 import type { LensFacts, LensFile, LensMode, RepoSnapshot } from '@accord-dev/accord-core';
 import { currentBranch, defaultRefOf, UsageError } from './fs.js';
 import { readLensFiles } from './lens-files.js';
@@ -12,11 +12,12 @@ import { sliceStart } from './slice-size.js';
 import { sliceOfBranch } from './slices.js';
 import { whyGit } from './round-facts.js';
 
-/** One recorded round's lens range: `base` and `head` as the round's package read them (a full sha for the head), and whether that package printed team lenses at all. */
+/** One recorded round's lens range: `base` and `head` as the round's package read them (a full sha for the head), whether that package printed team lenses at all, and whether the round is a `(final review)`. */
 export interface LensRange {
   base: string;
   head: string;
   lenses: boolean;
+  final: boolean;
 }
 
 /**
@@ -43,9 +44,9 @@ export function lensRoundRanges(root: string, snapshot: RepoSnapshot, id: string
   const slice = ranges.rounds[0].final ? undefined : sliceAt(root, snapshot, id);
   return {
     rounds: ranges.rounds.map((r, k) => {
-      if (r.final) return { base: first, head: r.head, lenses: true };
-      if (k === 0) return { base: slice ?? first, head: r.head, lenses: true };
-      return { base: r.base, head: r.head, lenses: false };
+      if (r.final) return { base: first, head: r.head, lenses: true, final: true };
+      if (k === 0) return { base: slice ?? first, head: r.head, lenses: true, final: false };
+      return { base: r.base, head: r.head, lenses: false, final: false };
     }),
   };
 }
@@ -53,6 +54,8 @@ export function lensRoundRanges(root: string, snapshot: RepoSnapshot, id: string
 /** One recorded round's range and the lenses its package printed: `printed` is empty for a round whose package names none (`lenses` false) and for a repository with no lens file. */
 export interface LensPackage extends LensRange {
   printed: string[];
+  /** A changed path of this round's package is under `sensitive:` (packageTriggers); set only for a round whose package printed lenses. */
+  sensitive?: true;
 }
 
 /** What the lens reading of a ticket's rounds holds: each round's package, the lens files as parsed (name order of the default branch's tree) and the note the package prints when it read the checkout. */
@@ -76,15 +79,19 @@ export function lensRoundPackages(root: string, snapshot: RepoSnapshot, id: stri
     const ui = snapshot.tickets[id]?.frontmatter?.ui === true && (lane === 'M' || lane === 'L' || lane === 'P');
     // D-18, Ruling (ruleset): the built-in smell lens is core data too, for a lane M, L or P ticket claimed at or after the smell cut-off; the claim fact is the one on the snapshot, and a failed read is false in claimPinBefore (fail closed)
     const smell = (lane === 'M' || lane === 'L' || lane === 'P') && !claimPinBefore(snapshot, id, SMELL_LENS_FROM);
+    // GitHub #520: the built-in adversarial lens is core data as well, for a lane M, L or P ticket claimed at or after its cut-off; only the first `(final review)` round of the record prints it (once per ticket)
+    const adversarial = (lane === 'M' || lane === 'L' || lane === 'P') && !claimPinBefore(snapshot, id, ADVERSARIAL_LENS_FROM);
     // WR-02: a lens file whose name breaks the name rule can never be recorded or dispatched, so it is neither printed nor required (lint.lens-file reports it)
     const parsed = [
-      ...read.lenses.map((l) => parseLens(l.path, l.text)).filter((l) => l.name !== UI_LENS.name && l.name !== SMELL_LENS.name && isRunnableLens(l)),
+      ...read.lenses.map((l) => parseLens(l.path, l.text)).filter((l) => l.name !== UI_LENS.name && l.name !== SMELL_LENS.name && l.name !== ADVERSARIAL_LENS.name && isRunnableLens(l)),
       ...(ui ? [UI_LENS] : []),
       ...(smell ? [SMELL_LENS] : []),
+      ...(adversarial ? [ADVERSARIAL_LENS] : []),
     ];
     if (parsed.length === 0) return { rounds: [], lenses: [], ...(read.note === undefined ? {} : { note: read.note }) }; // no lens file: nothing was printed, and no range or git read is needed
     const ranges = lensRoundRanges(root, snapshot, id);
     if ('error' in ranges) return ranges;
+    const firstFinal = ranges.rounds.findIndex((r) => r.final);
     const rounds = ranges.rounds.map((r, k): LensPackage => {
       if (!r.lenses) return { ...r, printed: [] };
       let pkg;
@@ -93,7 +100,8 @@ export function lensRoundPackages(root: string, snapshot: RepoSnapshot, id: stri
       } catch (e) {
         throw new Error(`git failed reading the package of review round ${k + 1}: ${e instanceof UsageError ? e.message : why(e)}`, { cause: e });
       }
-      return { ...r, printed: lensesFor(parsed, { lane, changed: pkg.changed, others: [], ui, smell }).map((l) => l.name) };
+      const sensitive = packageTriggers(snapshot.config, pkg.changed, false).sensitive;
+      return { ...r, printed: lensesFor(parsed, { lane, changed: pkg.changed, others: [], ui, smell, adversarial: adversarial && k === firstFinal }).map((l) => l.name), ...(sensitive ? { sensitive: true as const } : {}) };
     });
     return { rounds, lenses: parsed, ...(read.note === undefined ? {} : { note: read.note }) };
   } catch (e) {
@@ -107,7 +115,7 @@ function factsFor(root: string, snapshot: RepoSnapshot, id: string): LensFacts |
   if (read.lenses.length === 0) return undefined; // no lens file at the default branch (or none in the checkout): no package printed a lens, and nothing is asked
   const modes: Record<string, LensMode> = {};
   for (const l of read.lenses) modes[l.name] = l.mode;
-  return { rounds: read.rounds.map((r) => ({ head: r.head, lenses: r.printed })), modes, ...(read.note === undefined ? {} : { note: read.note }) };
+  return { rounds: read.rounds.map((r) => ({ head: r.head, lenses: r.printed, ...(r.sensitive === true ? { sensitive: true as const } : {}) })), modes, ...(read.note === undefined ? {} : { note: read.note }) };
 }
 
 /**

@@ -8,15 +8,20 @@ Each section lists what changes for tickets in flight and for repositories pinne
 
 ### New
 
-None yet. Phase 17 (review robustness, #520, #521, #523) fills this section; its rules apply to a ticket claimed at or after the release that ships them.
+- A built-in `adversarial` lens, run once in the first final review of a lane M, L or P ticket, on a package of its own that holds the Intent, the criteria, the stat and the diff and none of the builder's Rulings, Approach or commit messages. Its reviewer reads only that package, each finding names a reach from code and a concrete input, and the judge drops a finding with no reach. Each finding that holds goes to the owner as fix or accept; an accept is a `- accepts review <r>.<n>` line under `## Owner decisions` in the ledger, and `accord round` and `accord gate done` refuse a ticket with an unanswered one. It runs at opus and high by default. (#520)
+- Nested keys under the two reviewer routes in `accord/config.yml`: `models.reviewer.lane.<M|L|P>`, `models.reviewer.trigger.<security|sensitive>` and `models.reviewer.lens.<name>`, and `lane` and `trigger` under `models.reviewer.final`, each a `{ model, effort? }` leaf. Each field resolves by one precedence, trigger, then lens, then lane, then `models.<route>`, then the default, and `accord config explain <route> [--lens <name>] [--lane <M|L|P>] [--trigger <security|sensitive>]` shows which key decided each field. (#520, #288)
+- `accord review-package` prints a `reviewer:` line (`final reviewer:` for the final package) with the model and effort to dispatch, `model=<m> effort=<e>` appears in every lens line, and the lens and security refusals of `accord round` and `accord gate done` name the same pair. The review stage dispatches each reviewer with the pair its line names. (#520)
+- The PreToolUse hook refuses a dispatch of `accord-reviewer`, `accord-reviewer-ui` or `accord-final-reviewer` at a model and effort accord prints for no reviewer of the ticket, and the refusal lists the pairs that are. It is a Claude Code feature. The hook cannot see the lens, so it allows every pair the review can print for the ticket; an adversarial dispatch at the reviewer default passes it, and the record line `Lens: adversarial ran` and the owner's answers stay the gates. (#520)
 
 ### Changes to watch
 
-None yet.
+- A team file `accord/lenses/adversarial.md` is now a `lint.lens-file` error and is never run, because `adversarial` is a built-in lens name; rename the file.
+- Reviewer dispatches now pass through the PreToolUse hook, once `accord upgrade` has rewritten the launcher; a repository with an older launcher runs no guard. A ticket claimed before this release is judged by none of the new rules and gets the review text it had.
+- The final review of a lane M, L or P ticket claimed at or after this release gets one more reviewer, the adversarial one, so it costs one more dispatch and its findings go to the owner before the ticket can be done. With the review stage off no final review runs, so no adversarial lens runs either.
 
 ### Fixes
 
-None yet.
+- None.
 
 ## 0.33.1 — 2026-12-09
 

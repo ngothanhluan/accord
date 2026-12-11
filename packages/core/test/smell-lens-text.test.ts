@@ -40,7 +40,7 @@ it('risk:regression accord-reviewer names lens smell, makes the package checklis
   expect(lacks(line, ['`### Lens smell (built in)`', 'your contract', 'concrete failing case or cost', '`## Slop`', 'not repeated', '0.29.0'])).toEqual([]);
   // the lens list of the opening line still names every other lens
   expect(lacks(flat(text), ['Lens `ui`', 'Lens `intent`', 'Lens `quality`'])).toEqual([]);
-  expect(body.split('\n').length, 'reviewer body lines').toBeLessThanOrEqual(72);
+  expect(body.split('\n').length, 'reviewer body lines').toBeLessThanOrEqual(73);
 });
 
 it('risk:regression the review-lenses reference sends the smell lens to accord-reviewer as its line says and keeps ## Slop for the pattern-matched hits (D-18)', () => {

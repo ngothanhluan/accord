@@ -208,3 +208,43 @@ it('risk:complex-branching idConsequences lists exactly the ids that break the n
     idConsequences(undefined, cfg('ids:\n  pattern: "FEAT-{n}"\n'), [{ id: 'b-1' }, { id: 'B-2' }, { id: 'ST-LN-10' }, { id: 'ST-LN-2' }, { id: 'a b' }, { id: '.hidden' }, { id: '' }]),
   ).toEqual(['B-2', 'ST-LN-10', 'ST-LN-2', 'b-1']);
 });
+
+// Phase 17 D-05 (17-03): the key paths of the nested reviewer keys.
+it('risk:parsing the nested reviewer key paths resolve, and the final reviewer stays one literal route key', () => {
+  expect(resolveKeyPath('models.reviewer.lens.security.model')).toEqual(['models', 'reviewer', 'lens', 'security', 'model']);
+  expect(resolveKeyPath('models.reviewer.lens.adversarial.effort')).toEqual(['models', 'reviewer', 'lens', 'adversarial', 'effort']);
+  expect(resolveKeyPath('models.reviewer.lane.L.effort')).toEqual(['models', 'reviewer', 'lane', 'L', 'effort']);
+  expect(resolveKeyPath('models.reviewer.trigger.sensitive.model')).toEqual(['models', 'reviewer', 'trigger', 'sensitive', 'model']);
+  expect(resolveKeyPath('models.reviewer.model')).toEqual(['models', 'reviewer', 'model']);
+  expect(resolveKeyPath('models.reviewer.final.model')).toEqual(['models', 'reviewer.final', 'model']);
+  expect(resolveKeyPath('models.reviewer.final.lane.M.model')).toEqual(['models', 'reviewer.final', 'lane', 'M', 'model']);
+  expect(resolveKeyPath('models.reviewer.final.trigger.security.effort')).toEqual(['models', 'reviewer.final', 'trigger', 'security', 'effort']);
+  // a lens named final is a lens, not the final reviewer
+  expect(resolveKeyPath('models.reviewer.lens.final.model')).toEqual(['models', 'reviewer', 'lens', 'final', 'model']);
+  // lane S has no dispatched reviewer; the final route takes no lens; a trigger is security or sensitive
+  expect(resolveKeyPath('models.reviewer.lane.S.model')).toBeUndefined();
+  expect(resolveKeyPath('models.reviewer.final.lens.security.model')).toBeUndefined();
+  expect(resolveKeyPath('models.reviewer.trigger.other.model')).toBeUndefined();
+  expect(resolveKeyPath('models.reviewer.lens.Security.model')).toBeUndefined();
+  expect(resolveKeyPath('models.reviewer.final.nope')).toBeUndefined();
+});
+
+it('risk:data-loss accord config set writes a nested reviewer key as a nested map and the result validates', () => {
+  let text: string | undefined = SMALL;
+  for (const [key, value] of [
+    ['models.reviewer.lens.security.model', 'opus'],
+    ['models.reviewer.lane.L.effort', 'high'],
+    ['models.reviewer.lane.L.model', 'opus'],
+    ['models.reviewer.trigger.sensitive.model', 'opus'],
+    ['models.reviewer.final.lane.M.model', 'sonnet'],
+  ] as const) {
+    const path = resolveKeyPath(key) as string[];
+    text = setConfigValue(text as string, path, value);
+    expect(text, key).toBeDefined();
+  }
+  const { config, findings } = loadConfig('accord/config.yml', text as string);
+  expect(findings).toEqual([]);
+  expect(config?.models?.reviewer?.lens?.security?.model).toBe('opus');
+  expect(config?.models?.reviewer?.lane?.L).toEqual({ effort: 'high', model: 'opus' });
+  expect(config?.models?.['reviewer.final']?.lane?.M?.model).toBe('sonnet');
+});

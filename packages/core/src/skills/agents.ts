@@ -297,7 +297,12 @@ export function renderAgent(key: AgentKey, route: { model: string; effort: Effor
 /** Every agent file this configuration installs, sorted by path; empty unless the claude runtime is declared. */
 export function agentTargets(config: AccordConfig): SkillFile[] {
   if (!config.runtimes.includes('claude')) return [];
-  const route = (key: RouteKey): { model: string; effort: Effort } => ({ ...AGENT_DEFAULTS[key], ...config.models?.[key] });
+  // an agent file is rendered from the route's own `model` and `effort` only. The reviewer routes also take `lens`, `lane` and `trigger` keys (the dispatch line and `accord config explain` read those through reviewerRoute); spreading
+  // the whole entry would carry them into the file, and a nested-only route keeps the default model.
+  const route = (key: RouteKey): { model: string; effort: Effort } => {
+    const set = config.models?.[key] as { model?: string; effort?: Effort } | undefined;
+    return { model: set?.model ?? AGENT_DEFAULTS[key].model, effort: set?.effort ?? AGENT_DEFAULTS[key].effort };
+  };
   const out: SkillFile[] = [];
   for (const key of Object.keys(agents) as AgentKey[]) {
     const { yaml } = source(key);

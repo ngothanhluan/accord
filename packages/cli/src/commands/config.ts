@@ -4,8 +4,8 @@
 // committed or pushed here: the onboarding skill does that.
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { appendConfigList, BUILT_IN_LENS_NAMES, CONFIG_AREAS, citationFailures, DEFAULT_SUBJECTS, floorProblems, flowValue, getConfigValue, idConsequences, loadConfig, mergeProposals, parseLens, parseValue, PR_LENS_IDS, resolveKeyPath, setConfigValue, SUBJECT_NAMES, unsetConfigValue } from '@accord-dev/accord-core';
-import type { ConfigProposal, LoadFinding } from '@accord-dev/accord-core';
+import { AGENT_DEFAULTS, appendConfigList, BUILT_IN_LENS_NAMES, CONFIG_AREAS, citationFailures, DEFAULT_SUBJECTS, floorProblems, flowValue, getConfigValue, idConsequences, LENS_DEFAULTS, loadConfig, mergeProposals, parseLens, parseValue, PR_LENS_IDS, resolveKeyPath, reviewerDispatchLine, reviewerRoute, setConfigValue, SUBJECT_NAMES, unsetConfigValue } from '@accord-dev/accord-core';
+import type { ConfigProposal, LoadFinding, ReviewerTrigger, RouteKey } from '@accord-dev/accord-core';
 import { CONFIG_FILE, describeFinding as describe, editRefusal } from '../load/config-edit.js';
 import { detectProposals, detectSuggestions, refusal } from '../load/detect.js';
 import { defaultRefOf, gitTicketIdsInHistory, UsageError } from '../load/fs.js';
@@ -397,12 +397,77 @@ export function configCheck(ctx: CommandContext, options: { json?: boolean }): n
     reason: p.reason,
   }));
   const findings = [...loaded.findings, ...floor];
+  const warnings = lensKeyWarnings(ctx, loaded.config, findings.length === 0);
   ctx.stdout.write(
     options.json === true
-      ? JSON.stringify({ findings }, null, 2) + '\n'
-      : findings.length === 0
-        ? `${FILE}: valid\n`
-        : findings.map((f) => `${f.file}:${f.line ?? 1} ${describe(f)}\n`).join(''),
+      ? JSON.stringify(warnings.length === 0 ? { findings } : { findings, warnings }, null, 2) + '\n'
+      : (findings.length === 0 ? `${FILE}: valid\n` : findings.map((f) => `${f.file}:${f.line ?? 1} ${describe(f)}\n`).join('')) + warnings.map((w) => w + '\n').join(''),
   );
   return floor.length > 0 ? 2 : findings.length === 0 ? 0 : 1;
+}
+
+/**
+ * a `models.reviewer.lens.<name>` that names no lens is never used, and a misspelling would silently route nothing. Each such key is a warning that names it, never a finding:
+ * the exit code does not change. A lens is built in (or has a built-in default model), or has a file at the default branch; a lens read that fails prints no warning, since the read says nothing about the key.
+ * Only a config that holds no finding is looked at, so a broken file is reported by its own findings first.
+ */
+function lensKeyWarnings(ctx: CommandContext, config: { models?: { reviewer?: { lens?: Record<string, unknown> } } } | undefined, clean: boolean): string[] {
+  const keys = Object.keys(config?.models?.reviewer?.lens ?? {});
+  if (!clean || keys.length === 0) return [];
+  const known = new Set<string>([...BUILT_IN_LENS_NAMES, ...Object.keys(LENS_DEFAULTS)]);
+  const missing = keys.filter((k) => !known.has(k));
+  if (missing.length === 0) return [];
+  let files: Set<string>;
+  try {
+    const read = readLensFiles(ctx.root, defaultRefOf(ctx.root));
+    if (read.error !== undefined) return [];
+    files = new Set(read.lenses.map((l) => l.path.slice(l.path.lastIndexOf('/') + 1).replace(/\.md$/, '')));
+  } catch {
+    return [];
+  }
+  return missing
+    .filter((k) => !files.has(k))
+    .map((k) => `warning: models.reviewer.lens.${shown(k)} names no lens: no built-in lens and no accord/lenses/${shown(k)}.md at the default branch; it is never used`);
+}
+
+const LANES = ['M', 'L', 'P'];
+const TRIGGERS = ['security', 'sensitive'];
+const LENS_NAME = /^[a-z0-9][a-z0-9-]*$/;
+
+/** The agent a dispatch for `route` names: the two reviewer routes have their own files, the UI reviewer renders under `ui.review`. */
+function agentOf(ctx: CommandContext, route: string, lens: string | undefined): string {
+  if (route === 'reviewer.final') return 'accord-final-reviewer';
+  if (route === 'reviewer') return lens === 'ui' && ctx.snapshot.config?.ui?.review !== undefined ? 'accord-reviewer-ui' : 'accord-reviewer';
+  return 'accord-' + route;
+}
+
+/**
+ * `accord config explain <route> [--lens <name>] [--lane <M|L|P>] [--trigger <security|sensitive>]...`: the model and effort a dispatch for `route` gets, each field's level picked by the fixed
+ * precedence trigger > lens > lane > models.<route> > default, the higher levels it passed over, and the dispatch line. Read-only. `--lens` is for the reviewer route only, `--lane` and `--trigger` for the two
+ * reviewer routes; a refusal exits 2. Every value printed passes `shown()`.
+ */
+export function configExplain(ctx: CommandContext, route: string, options: { lens?: string; lane?: string; trigger?: string[] }): number {
+  if (!Object.hasOwn(AGENT_DEFAULTS, route)) throw new UsageError(`no route ${shown(route)} - the routes are ${Object.keys(AGENT_DEFAULTS).join(', ')}`);
+  const reviewer = route === 'reviewer' || route === 'reviewer.final';
+  const triggers = options.trigger ?? [];
+  if (options.lens !== undefined) {
+    if (route !== 'reviewer') throw new UsageError(`--lens is for the reviewer route only, not ${route}`);
+    if (!LENS_NAME.test(options.lens)) throw new UsageError(`--lens ${shown(options.lens)} is not a lens name (lower-case letters, digits and hyphens)`);
+  }
+  if (options.lane !== undefined) {
+    if (!reviewer) throw new UsageError(`--lane is for the reviewer routes only, not ${route}`);
+    if (!LANES.includes(options.lane)) throw new UsageError(`--lane ${shown(options.lane)} is not a lane with a reviewer: ${LANES.join(', ')}`);
+  }
+  if (triggers.length > 0 && !reviewer) throw new UsageError(`--trigger is for the reviewer routes only, not ${route}`);
+  for (const t of triggers) if (!TRIGGERS.includes(t)) throw new UsageError(`--trigger ${shown(t)} is not a trigger: ${TRIGGERS.join(', ')}`);
+  const pick = reviewerRoute(ctx.snapshot.config, { route: route as RouteKey, lens: options.lens, lane: options.lane, triggers: triggers as ReviewerTrigger[] });
+  const qualifiers = [options.lens === undefined ? '' : ` lens ${options.lens}`, options.lane === undefined ? '' : ` lane ${options.lane}`, triggers.length === 0 ? '' : ` trigger ${[...new Set(triggers)].join(',')}`].join('');
+  const out = [`${route}${qualifiers}: model=${shown(pick.model)} effort=${pick.effort}`];
+  for (const field of ['model', 'effort'] as const) {
+    out.push(shown(pick.why[field === 'model' ? 0 : 1]));
+    if (pick.skipped[field].length > 0) out.push(`  passed over: ${pick.skipped[field].map((s) => shown(s)).join('; ')}`);
+  }
+  out.push(reviewerDispatchLine(agentOf(ctx, route, options.lens), pick));
+  ctx.stdout.write(out.join('\n') + '\n');
+  return 0;
 }

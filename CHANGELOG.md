@@ -2,6 +2,20 @@
 
 Each section lists what changes for tickets in flight and for repositories pinned to an older accord. A release pull request copies the `## Unreleased` section into its `release:` commit body and renames the section to the release version. From 0.30.0 each entry has three parts, New, Changes to watch and Fixes, and `accord upgrade` shows the Changes to watch first; earlier entries are prose.
 
+## Unreleased
+
+### New
+
+None yet. Phase 17 (review robustness, #520, #521, #523) fills this section; its rules apply to a ticket claimed at or after the release that ships them.
+
+### Changes to watch
+
+None yet.
+
+### Fixes
+
+None yet.
+
 ## 0.33.1 — 2026-12-09
 
 ### New

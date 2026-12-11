@@ -27,5 +27,8 @@
   { "key": "tests.baseline", "since": "0.27.0", "default": "flexible: a line of accord/tests-baseline.txt counts at gate done wherever it was written, and accord tests baseline --from-default-branch --yes appends on this branch; strict counts only lines already on the default branch and pushes new lines on a branch of it" },
   { "key": "tests.architecture", "since": "0.29.0", "default": "unset: no architecture command; a task brief prints none and verify runs none" },
   { "key": "review.post_floor", "since": "0.29.0", "default": "should: /accord-review-pr judges and, after the owner's yes, posts Must and Should findings; a Nice finding is listed once for the owner, not judged and not posted" },
-  { "key": "repos.<name>.architecture", "since": "0.29.0", "default": "unset: a task of that repository prints no architecture command, and verify runs none there" }
+  { "key": "repos.<name>.architecture", "since": "0.29.0", "default": "unset: a task of that repository prints no architecture command, and verify runs none there" },
+  { "key": "models.reviewer.lens", "since": "0.34.0", "default": "none: a lens takes the reviewer route's model and effort, and the adversarial lens opus, high; models.reviewer.lens.<name>.model and .effort set one lens, the most specific key winning field by field (trigger, then lens, then lane, then models.reviewer)" },
+  { "key": "models.reviewer.lane", "since": "0.34.0", "default": "none: a lane takes the reviewer route's model and effort; models.reviewer.lane.M, .L and .P each take a model and an effort, and models.reviewer.final.lane the same for the final reviewer" },
+  { "key": "models.reviewer.trigger", "since": "0.34.0", "default": "none: a trigger takes no model of its own; models.reviewer.trigger.security and .sensitive each take a model and an effort for a dispatch that carries the trigger, and models.reviewer.final.trigger the same for the final reviewer" }
 ]

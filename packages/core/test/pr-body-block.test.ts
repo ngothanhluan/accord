@@ -108,3 +108,20 @@ it('risk:security a file name and a Ruling text from a branch cannot notify anyo
   expect(text).not.toContain('\ny.ts');
   expect(out.lines.slice(2).every((l) => l.startsWith('- '))).toBe(true);
 });
+
+it('risk:dos a long run of punctuation inside a Ruling line is read in linear time, once per Ruling and not once per changed file', () => {
+  const start = Date.now();
+  expect(rulingTokens('x' + '.'.repeat(40_000) + 'x')).toEqual(['x' + '.'.repeat(40_000) + 'x']);
+  expect(Date.now() - start).toBeLessThan(2_000);
+
+  const paths = Array.from({ length: 40 }, (_, i) => `src/file${i}.ts`);
+  const ruling = 'Ruling: `src/file0.ts` holds it — ' + 'x' + '.'.repeat(8_000) + 'x';
+  const began = Date.now();
+  const out = outsideCriteria({ undeclared: paths, ci: [], rulings: [ruling] });
+  expect(out.missing).toHaveLength(39);
+  expect(Date.now() - began).toBeLessThan(2_000);
+}, 120_000);
+
+it('risk:parse a Ruling token keeps what the older trim kept: trailing punctuation, a :line suffix and a leading ./ come off', () => {
+  expect(rulingTokens('see (src/a.ts), then "b.ts:12-14"; ./c.ts: and `d/e.ts:3`.')).toEqual(expect.arrayContaining(['src/a.ts', 'b.ts', 'c.ts', 'd/e.ts']));
+});

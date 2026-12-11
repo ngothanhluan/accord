@@ -232,3 +232,19 @@ it('risk:regression accord pr --update on a ticket the block does not apply to (
   expect(r.out).not.toContain('refused:');
   expect(fake.edits()).toHaveLength(0);
 }, 240_000);
+
+it('risk:fail-open a reply file that cannot be read, and a --checked with no claims file, are usage errors with exit 2, not a refusal with exit 1 that a skill reads as claims that do not hold', async () => {
+  const repo = branch();
+  const live = await liveBody(repo);
+  const head = headOf(repo);
+  const fake = pull({ head, bodies: [live] });
+  const early = await run(['pr', '--update', 'T-1', '--checked', join(repo, '.git', 'none.md')], repo);
+  expect(early.code, early.out + early.err).toBe(2);
+  expect(early.err).toContain('no claims file for T-1');
+  expect((await run(['pr', '--update', 'T-1'], repo)).code).toBe(0);
+  const missing = await run(['pr', '--update', 'T-1', '--checked', join(repo, '.git', 'missing-reply.md')], repo);
+  expect(missing.code, missing.out + missing.err).toBe(2);
+  expect(missing.err).toContain('cannot be read');
+  expect(missing.out).not.toContain('refused:');
+  expect(fake.edits()).toHaveLength(0);
+}, 300_000);

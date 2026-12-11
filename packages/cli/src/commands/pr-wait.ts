@@ -244,12 +244,18 @@ function keepBlock(ctx: CommandContext, id: string, n: number | undefined, view:
     if (now.snapshot.config === undefined) return say('accord/config.yml cannot be read by this build at this head');
     const pin = pinMessage(now.snapshot.config.accord, pkg.version, versionOnDisk());
     if (pin !== undefined) return say(pin);
-    // whether the new body holds sentences under the sections the session writes: with none there is no prose to check again, and the line says nothing of it
+    // whether the new body holds sentences under the sections the session writes: with none there is no prose to check again, and the line says nothing of it; a template that cannot be read at this head
+    // (a pr.template git no longer tracks) leaves that unknown, which never stops the block from being kept current, and the line then asks for the check
     let prose = false;
     const out = syncBody(ctx, number, undefined, (live) => {
       const fresh = blockedBody(now, id, n, { body: live, head, base: view.baseRefName });
       if (!('body' in fresh)) return { refused: 'refused' in fresh ? fresh.refused : 'no accord block applies' };
-      prose = sessionClaims(now, fresh.body, fresh.facts, fresh.part).length > 0;
+      try {
+        prose = sessionClaims(now, fresh.body, fresh.facts, fresh.part).length > 0;
+      } catch (err) {
+        if (!(err instanceof UsageError)) throw err;
+        prose = true;
+      }
       return { body: fresh.body };
     });
     if (out.kind === 'refused' || out.kind === 'failed') return say(out.why);

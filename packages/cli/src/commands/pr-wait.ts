@@ -5,9 +5,9 @@
 // Every line it prints is a row of the output grammar in 15-06-PLAN.md (P1 to P2 progress, F1 to F5 final with exit 0, U1 and U2 with exit 2): the last stdout line of a run is one final line.
 import { rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { baseMovable, blockHead, headCommitDate, newestPr, prWaitVerdict, SAFE_BRANCH, trackerLine, workOf } from '@accord-dev/accord-core';
+import { baseMovable, blockHead, headCommitDate, loadSnapshot, newestPr, prWaitVerdict, SAFE_BRANCH, trackerLine, workOf } from '@accord-dev/accord-core';
 import type { InlineComment, PrRef, PrView, WaitVerdict } from '@accord-dev/accord-core';
-import { gitDefaultRef, UsageError } from '../load/fs.js';
+import { gitDefaultRef, loadFromFs, UsageError } from '../load/fs.js';
 import { ghFirstLine, ghRepoOfDeclared, ghRun } from '../load/gh.js';
 import { resolveRepo } from '../load/repos.js';
 import { shown } from '../load/script-trust.js';
@@ -235,8 +235,10 @@ function keepBlock(ctx: CommandContext, id: string, n: number | undefined, view:
       return;
     }
     done.set(number, head);
+    // the wait started long before this head: the ledger, plan and slices the block is made from are read again here, at this head, not taken from the snapshot of the start
+    const now: CommandContext = { ...ctx, snapshot: loadSnapshot(loadFromFs(ctx.root), ctx.memo === undefined ? {} : { memo: ctx.memo }) };
     const out = syncBody(ctx, number, undefined, (live) => {
-      const fresh = blockedBody(ctx, id, n, { body: live, head, base: view.baseRefName });
+      const fresh = blockedBody(now, id, n, { body: live, head, base: view.baseRefName });
       return 'body' in fresh ? { body: fresh.body } : { refused: 'refused' in fresh ? fresh.refused : 'no accord block applies' };
     });
     if (out.kind === 'refused' || out.kind === 'failed') return say(out.why);

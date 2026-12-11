@@ -226,3 +226,33 @@ it('risk:regression a checkout that catches up with the pull request after the h
   ]);
   expect(fake.sent).toEqual([live.replace(OLD, ahead)]);
 }, 240_000);
+
+it('risk:regression the block made after the head moved during the wait is made from the ledger at that head, not from the one read when the wait started', async () => {
+  fakeClock();
+  const repo = branch();
+  const ruling = (text: string): string => ['# Ledger', '', '## Rulings', `- Ruling: \`src/shared.ts\` holds the shared type — the plan did not foresee it — ${text}`, ''].join('\n');
+  writeFiles(repo, { 'src/shared.ts': 'export type T = 1;\n', 'accord/tickets/T-1/ledger.md': ruling('a second copy') });
+  commitMsg(repo, 'feat: the shared type');
+  const live = await liveBody(repo);
+  expect(live).toContain('a second copy');
+  const fake = pulls({ head: 'b'.repeat(40), bodies: [live], views: [{}, MERGED] });
+  const answer = gh.answer;
+  let moved: string | undefined;
+  gh.answer = (args) => {
+    const out = answer(args);
+    if (!isPoll(args) || typeof out !== 'string') return out;
+    if (moved === undefined) {
+      // the agent rewrites the Ruling and pushes a new head while the wait runs: the snapshot of the wait is older than this head
+      writeFiles(repo, { 'accord/tickets/T-1/ledger.md': ruling('settled now as one shared copy') });
+      commitMsg(repo, 'docs: the ruling is settled');
+      moved = headOf(repo);
+    }
+    return JSON.stringify({ ...(JSON.parse(out) as object), headRefOid: moved });
+  };
+  const r = await run(['pr', 'wait', 'T-1'], repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(fake.sent).toHaveLength(1);
+  expect(fake.sent[0]).toContain('settled now as one shared copy');
+  expect(fake.sent[0]).not.toContain('a second copy');
+  expect(fake.sent[0]).toContain(`head=${moved}`);
+}, 240_000);

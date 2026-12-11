@@ -1,6 +1,6 @@
 // GitHub #523 (item 3): accord's part of a pull request body is one marked block that carries the head it was made from. The pure parts: the markers, replacing the span between them, the Outside the criteria section.
 import { expect, it } from 'vitest';
-import { ACCORD_BEGIN, ACCORD_END, blockHead, isCiFile, outsideCriteria, renderBlock, replaceBlock, rulingFor, rulingTokens } from '../src/index.js';
+import { ACCORD_BEGIN, ACCORD_END, blockHead, isCiFile, outsideCriteria, ownerAcceptsSection, renderBlock, replaceBlock, rulingFor, rulingTokens } from '../src/index.js';
 
 const A = 'a'.repeat(40);
 const B = 'b'.repeat(40);
@@ -124,4 +124,33 @@ it('risk:dos a long run of punctuation inside a Ruling line is read in linear ti
 
 it('risk:parse a Ruling token keeps what the older trim kept: trailing punctuation, a :line suffix and a leading ./ come off', () => {
   expect(rulingTokens('see (src/a.ts), then "b.ts:12-14"; ./c.ts: and `d/e.ts:3`.')).toEqual(expect.arrayContaining(['src/a.ts', 'b.ts', 'c.ts', 'd/e.ts']));
+});
+
+/** The text with its code spans taken out and the backslash escapes undone: what GitHub reads as live text. */
+const live = (text: string): string => text.replace(/(`+)[^`]*?\1/g, ' ').replace(/\\(.)/g, 'x');
+const CLOSES = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\W{0,3}(?:#\d|[\w.-]+\/[\w.-]+#\d|GH-\d|https?:)/i;
+
+it('risk:security a closing keyword, an issue reference or a link in a finding text, the owner words or a Ruling is no live reference in the body, and its words stay', () => {
+  const texts = [
+    'does not resolve #520',
+    'Closes ngothanhluan/accord#512 on merge',
+    'fixes: GH-77',
+    'resolved https://github.com/o/r/issues/5.',
+    'see [the issue](https://github.com/o/r/pull/9) and ![x](https://e.example/i.png)',
+    'a path with [brackets] and an already escaped \\[ one, then closes #7',
+  ];
+  for (const text of texts) {
+    const accepts = ownerAcceptsSection([{ kind: 'review', round: 1, n: 1, cycle: 1, words: text, open: text }], () => text).join('\n');
+    expect(live(accepts), text).not.toMatch(CLOSES);
+    expect(live(accepts), text).not.toMatch(/\[/);
+    expect(live(accepts), text).not.toMatch(/#\d/);
+    // the words are the same: dropping the code span marks and the escapes gives the text back
+    const words = accepts.split('\n').at(-1) as string;
+    expect(words.replace(/`/g, '').replace(/\\(.)/g, '$1'), text).toContain(text.replace(/\\(.)/g, '$1'));
+    const ruling = outsideCriteria({ undeclared: ['src/a.ts'], ci: [], rulings: ['Ruling: `src/a.ts` ' + text] }).lines.join('\n');
+    expect(live(ruling), text).not.toMatch(CLOSES);
+    expect(live(ruling), text).not.toMatch(/#\d/);
+  }
+  // a reference already in a code span is left as it is
+  expect(ownerAcceptsSection([{ kind: 'review', round: 1, n: 1, cycle: 1, words: 'see `#5` and #6' }], () => 'x').join('\n')).toContain('"see `#5` and `#6`"');
 });

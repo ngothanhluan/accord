@@ -2,7 +2,7 @@
 // `accord pr` writes it, and the commands that keep it current read the head back and replace only the span between the markers. Pure: no file, no git.
 import { workOf } from '../gate/work.js';
 import type { RepoSnapshot, RoundFinding } from '../model/snapshot.js';
-import { plain, quoteMentions } from './template.js';
+import { plain, quoteMentions, quoteReferences } from './template.js';
 
 /** The first line of the block. The sha after `head=` is the commit the block was made from. These two lines are written into every pull request body accord opens, so they never change. */
 export const ACCORD_BEGIN = '<!-- accord:begin head=';
@@ -120,8 +120,8 @@ function rulingFinder(rulings: readonly string[]): (path: string) => string | un
 export const isCiFile = (path: string, extra: readonly string[] = []): boolean =>
   path.startsWith('.github/workflows/') || extra.some((e) => (e.endsWith('/') ? path.startsWith(e) : path === e));
 
-/** Text from a branch as one line of the body: control, invisible and line-separator characters turned into a space, a `<` escaped so no HTML comment or tag opens, then the mention and heading escapes of the template. */
-const lineOf = (text: string): string => plain(quoteMentions(text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').replace(/</g, '\\<')));
+/** Text from a branch as one line of the body: control, invisible and line-separator characters turned into a space, a `<` escaped so no HTML comment or tag opens, then the mention and heading escapes of the template, and every issue reference and link bracket made inert (`quoteReferences`) so a closing keyword in a finding or the owner's words closes nothing. */
+const lineOf = (text: string): string => plain(quoteReferences(quoteMentions(text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').replace(/</g, '\\<'))));
 
 /** A path as a code span, with a fence longer than any backtick run in it so no name closes the span early. */
 function span(path: string): string {

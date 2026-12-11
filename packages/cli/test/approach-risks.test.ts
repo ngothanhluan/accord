@@ -263,6 +263,24 @@ it('risk:regression accord round refuses round 1 recorded with no answer for the
   expect(after.out).not.toContain('Approach risk');
 }, 300_000);
 
+it('risk:regression an approach-risk answer is read in the tree of the head round 1 recorded: a later fix that shrinks the file does not refuse it, and a file that only exists later is no place (#521)', async () => {
+  const repo = builtWithAccept('0.34.0');
+  writeFiles(repo, { 'src/big.ts': 'one\ntwo\nthree\nfour\nfive\n' });
+  commitMsg(repo, 'code: a longer file');
+  recordRound1(repo, 'No findings', 'Approach risk 1.2: does not hold — src/big.ts:5');
+  // the fix a holds answer asks for shrinks the cited file, and a new file appears
+  writeFiles(repo, { 'src/big.ts': 'one\n', 'src/later.ts': 'x\n' });
+  commitMsg(repo, 'fix: shrink');
+  const after = await run(['round', 'T-1'], repo);
+  expect(after.out).not.toContain('does not exist');
+  const repo2 = builtWithAccept('0.34.0');
+  recordRound1(repo2, 'No findings', 'Approach risk 1.2: does not hold — src/later.ts:1');
+  writeFiles(repo2, { 'src/later.ts': 'x\n' });
+  commitMsg(repo2, 'code: the file appears after round 1');
+  const refused = await run(['round', 'T-1'], repo2);
+  expect(refused.out).toContain('src/later.ts:1, and that place does not exist');
+}, 300_000);
+
 it('risk:fail-open accord round refuses an approach-risk answer whose place is no line of a file in the tree and goes on once the place exists (#521)', async () => {
   // a fresh sandbox for each place: a round head must be a commit the record has not moved past
   for (const place of ['src/missing.ts:9', 'src/a.ts:50', '../a.ts:1', 'src/:1']) {
@@ -270,7 +288,7 @@ it('risk:fail-open accord round refuses an approach-risk answer whose place is n
     recordRound1(repo, 'No findings', `Approach risk 1.2: does not hold — ${place}`);
     const refused = await run(['round', 'T-1'], repo);
     expect(refused.out, place + refused.out).toContain('refused:');
-    expect(refused.out, place).toContain(`${place}, and that place does not exist in the working tree`);
+    expect(refused.out, place).toContain(`${place}, and that place does not exist in the tree of the head round 1 recorded`);
   }
   const repo = builtWithAccept('0.34.0');
   recordRound1(repo, 'No findings', 'Approach risk 1.2: does not hold — src/a.ts:1');

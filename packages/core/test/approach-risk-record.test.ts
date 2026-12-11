@@ -1,11 +1,11 @@
 // GitHub #521 (last item, part 2): a reviewer answers each approach risk the owner accepted with one line, `Approach risk <r>.<n>[ cycle <k>]: holds|does not hold — <path>:<line>`. `appendRound` copies exactly that
 // grammar into a version 2 review round, and `parseRounds` reads it back; any other line that starts `Approach risk` is kept as unread. The tests state behaviour only.
 import { expect, it } from 'vitest';
-import { APPROACH_ACCEPT_FROM, STAGE_OF, appendRound, approachRiskProblems, gateDone, loadSnapshot, parseRounds } from '../src/index.js';
+import { APPROACH_ACCEPT_FROM, STAGE_OF, appendRound, approachRiskProblems, gateDone, loadSnapshot, parseRounds, placeKeyAt } from '../src/index.js';
 import type { AppendOptions, RepoSnapshot } from '../src/index.js';
 import { DONE_RULES, DONE_S_RULES } from '../src/gate/rules.js';
 import { CONFIG, P, done, laneTicket } from '../../../test/helpers/lane.js';
-import { claimedUnder, v2Review } from '../../../test/helpers/review-v2.js';
+import { H, claimedUnder, v2Review } from '../../../test/helpers/review-v2.js';
 
 const FILE = 'accord/tickets/T-1/review.md';
 const HEAD = 'a'.repeat(40);
@@ -179,16 +179,19 @@ it('risk:regression only round 1 answers: an answer written in a later round doe
 
 it('risk:fail-open an answer whose place the host found missing from the tree is a problem naming the place, and a place it found, or no fact at all, is not', () => {
   const snap = build({ lines: ['No findings', NOT_HOLDS_AT] });
-  const withFact = (found: boolean): RepoSnapshot => ({ ...snap, places: { 'T-1': { 'src/x.ts:3': found } } });
+  // the place is read in the tree of the head round 1 recorded (the first head of the record), not the files as they are now
+  const withFact = (found: boolean): RepoSnapshot => ({ ...snap, places: { 'T-1': { [placeKeyAt(H(1), 'src/x.ts', 3)]: found } } });
   const missing = problems(withFact(false));
   expect(missing).toHaveLength(1);
   expect(missing[0].line).toBe(6);
   expect(missing[0].reason).toContain('Approach risk 1.2: does not hold');
-  expect(missing[0].reason).toContain('src/x.ts:3, and that place does not exist in the working tree');
+  expect(missing[0].reason).toContain('src/x.ts:3, and that place does not exist in the tree of the head round 1 recorded');
   expect(finding(withFact(false))).toHaveLength(1);
   expect(problems(withFact(true))).toEqual([]);
   expect(problems(snap)).toEqual([]);
   // a `holds` answer cites a place too
   const holds = build({ lines: [MUST, HOLDS_AT] });
-  expect(problems({ ...holds, places: { 'T-1': { 'src/x.ts:3': false } } })).toHaveLength(1);
+  expect(problems({ ...holds, places: { 'T-1': { [placeKeyAt(H(1), 'src/x.ts', 3)]: false } } })).toHaveLength(1);
+  // a fact about the working tree (or another head) is no fact about round 1's head
+  expect(problems({ ...snap, places: { 'T-1': { 'src/x.ts:3': false, [placeKeyAt(H(2), 'src/x.ts', 3)]: false } } })).toEqual([]);
 });

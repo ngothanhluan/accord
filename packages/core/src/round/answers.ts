@@ -15,6 +15,8 @@ export interface AnswerProblem {
 
 /** The key of the host's `places` fact: `<path>:<line>`, as the record writes the place. */
 export const placeKey = (file: string, line: number): string => `${file}:${line}`;
+/** The key of a place read in the tree of commit `head` (an approach-risk answer is read in the tree of the round that recorded it), kept apart from the working-tree keys. */
+export const placeKeyAt = (head: string, file: string, line: number): string => `${head}@${placeKey(file, line)}`;
 
 /**
  * ST-LN-91 D-22, RR-CR-01: the findings of the cycle that are marked `risk: data-loss` or `risk: security`: the finding's own mark, a `carried from` / `repeats` finding whose source is risk-marked, and a finding a risk-marked
@@ -50,6 +52,13 @@ const recordOf = (snapshot: RepoSnapshot, id: string, kind: RoundKind): RoundRec
 export function placeExists(snapshot: RepoSnapshot, id: string, file: string, line: number): boolean | undefined {
   const facts = Object.hasOwn(snapshot.places ?? {}, id) ? snapshot.places![id] : undefined;
   const key = placeKey(file, line);
+  return facts !== undefined && Object.hasOwn(facts, key) ? facts[key] : undefined;
+}
+
+/** True when the place `file:line` is known to exist in the tree of commit `head`, from the host's place fact; a place with no entry is not known to. */
+export function placeExistsAt(snapshot: RepoSnapshot, id: string, head: string, file: string, line: number): boolean | undefined {
+  const facts = Object.hasOwn(snapshot.places ?? {}, id) ? snapshot.places![id] : undefined;
+  const key = placeKeyAt(head, file, line);
   return facts !== undefined && Object.hasOwn(facts, key) ? facts[key] : undefined;
 }
 

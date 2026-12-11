@@ -3,7 +3,7 @@ import { stageOff } from '../gate/floor.js';
 import type { GateRule } from '../gate/rules.js';
 import type { RepoSnapshot } from '../model/snapshot.js';
 import { laneTicket, workOf } from '../gate/work.js';
-import { placeExists } from './answers.js';
+import { placeExistsAt } from './answers.js';
 import { approachOpenFindings } from './next.js';
 import { ownerDecisionFor } from './owner.js';
 import { APPROACH_ACCEPT_FROM, claimPinBefore } from './pin.js';
@@ -70,7 +70,7 @@ function applies(snapshot: RepoSnapshot, id: string): boolean {
 /**
  * The approach-risk problems of the review record, in line order: a listed risk round 1 does not answer, a `holds` answer whose round holds no Must or Should naming `approach <r>.<n>` (a risk found real is a
  * finding; two answers for one risk that differ read as `holds`), an answer to a risk the package did not list, and each line that starts `Approach risk` and is not the answer form. None when the rule does not
- * apply. `accord round` and `accord gate done` read this one function. A listed risk's answer whose place the host found missing from the working tree (its `places` fact, as for a `does not hold` answer of the plan and approach
+ * apply. `accord round` and `accord gate done` read this one function. A listed risk's answer whose place the host found missing from the tree of round 1's head (its `places` fact, as for a `does not hold` answer of the plan and approach
  * records) is a problem too; a place the host did not read is not.
  */
 export function approachRiskProblems(snapshot: RepoSnapshot, id: string): ApproachRiskProblem[] {
@@ -108,13 +108,13 @@ export function approachRiskProblems(snapshot: RepoSnapshot, id: string): Approa
       out.push({ line: a.line, reason: `${where}: "Approach risk ${riskName(a)}" answers a risk its package did not list; answer only the approach risks the package lists` });
       continue;
     }
-    // the place is the code that shows the answer: the host says whether it is a line of a regular file inside the working tree (the check a does-not-hold answer of the approach and plan records has)
+    // the place is the code that shows the answer: the host says whether it is a line of a regular file in the tree of the head round 1 recorded, so a later fix that changes the file leaves the record as it was
     const at = a.place.lastIndexOf(':');
-    if (placeExists(snapshot, id, a.place.slice(0, at), Number(a.place.slice(at + 1))) === false) {
+    if (first.round.head !== undefined && placeExistsAt(snapshot, id, first.round.head, a.place.slice(0, at), Number(a.place.slice(at + 1))) === false) {
       out.push({
         line: a.line,
         reason:
-          `${where}: Approach risk ${riskName(a)}: ${a.holds ? 'holds' : 'does not hold'} cites ${a.place}, and that place does not exist in the working tree ` +
+          `${where}: Approach risk ${riskName(a)}: ${a.holds ? 'holds' : 'does not hold'} cites ${a.place}, and that place does not exist in the tree of the head round 1 recorded ` +
           `(a relative path inside it with no .., no link, a regular file with at least ${a.place.slice(at + 1)} lines); cite the line of the code that shows it`,
       });
     }

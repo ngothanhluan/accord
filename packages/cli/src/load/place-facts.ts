@@ -1,9 +1,10 @@
 // Phase 10 D-14, 10-ac-21, T-10-07: whether each place a plan or approach finding answers `does not hold: <path>:<line>` exists in the working tree. The place comes from a record the planner writes, so it is read as untrusted: only
 // a relative `/` path with no empty, `.` or `..` segment, no backslash and no control character, with no link on the way (every part is checked with `lstat`, so a link to a file or to a folder is neither a file nor a folder), that
 // ends at a regular file with at least that many lines, exists. Reading stops after the cited line (and after PLACE_READ_CAP bytes), so a large file costs one line's worth of bytes. No git is spawned and nothing is written.
+import { execFileSync } from 'node:child_process';
 import { closeSync, fstatSync, lstatSync, openSync, readSync } from 'node:fs';
 import { join } from 'node:path';
-import { APPROACH_ACCEPT_FROM, DOES_NOT_HOLD_FROM, JUDGE_FROM, claimPinBefore, placeKey, workOf } from '@accord-dev/accord-core';
+import { APPROACH_ACCEPT_FROM, DOES_NOT_HOLD_FROM, JUDGE_FROM, claimPinBefore, isSha, placeKey, placeKeyAt, workOf } from '@accord-dev/accord-core';
 import type { RepoSnapshot } from '@accord-dev/accord-core';
 
 /** The most bytes read to find a cited line; a file whose cited line lies further in is a place that does not exist. */
@@ -64,6 +65,26 @@ export function placeExists(root: string, file: string, line: number): boolean {
 }
 
 /**
+ * True when `file:line` names a line of a regular file in the tree of commit `head`, by a plain path (git does not follow a link inside a tree path, and a link at the end is no regular file); false when it does not; undefined when
+ * git cannot say (the commit is not in this clone, a shallow clone), so nothing is refused for a tree nobody could read. Reads no further than the file's size cap and writes nothing.
+ */
+export function placeExistsAtHead(root: string, head: string, file: string, line: number): boolean | undefined {
+  if (!isSha(head) || !plainPath(file) || !Number.isSafeInteger(line) || line < 1) return isSha(head) ? false : undefined;
+  const git = (args: string[]): string => execFileSync('git', ['-c', 'core.quotePath=false', ...args], { cwd: root, encoding: 'latin1', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: PLACE_READ_CAP });
+  try {
+    git(['cat-file', '-e', `${head}^{commit}`]);
+    const entry = git(['ls-tree', '-z', head, '--', file]).split('\0')[0];
+    const found = /^(100644|100755) blob ([0-9a-f]{40,64})\t/.exec(entry);
+    if (found === null) return false;
+    const text = git(['cat-file', 'blob', found[2]]);
+    const breaks = text.split('\n').length - 1;
+    return text.length > 0 && (breaks >= line || (!text.endsWith('\n') && breaks + 1 >= line));
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * `snapshot` with `places[id]` set for every place the approach and plan records of ticket `id` cite in a `does not hold` answer (Phase 10 D-14), the review record cites in a `dropped by judge:` state (D-11) and in an `Approach risk <r>.<n>:` answer (GitHub #521), each `<path>:<line>`
  * mapped to whether it exists in the working tree at `root`; or `snapshot` itself for a ticket claimed before all three cut-offs (it reads the segment as an open finding, or as a line it cannot read, and needs no fact) and for a ticket
  * whose records cite no place. Core reads the fact in round/answers.ts, round/judge.ts and round/approach-risk.ts.
@@ -97,11 +118,17 @@ export function withPlaceFacts(root: string, snapshot: RepoSnapshot, id: string)
     }
   }
   if (approachOn) {
+    // an approach-risk answer is read in the tree of the head of the round that recorded it, so a later fix that changes the file does not unwrite what the reviewer cited
     for (const cycle of work?.rounds?.cycles ?? []) {
       for (const round of cycle.rounds) {
         for (const a of round.approachRisks ?? []) {
+          if (round.head === undefined) continue;
           const at = a.place.lastIndexOf(':');
-          cite(a.place.slice(0, at), Number(a.place.slice(at + 1)));
+          const file = a.place.slice(0, at);
+          const line = Number(a.place.slice(at + 1));
+          const key = placeKeyAt(round.head, file, line);
+          const found = facts.has(key) ? undefined : placeExistsAtHead(root, round.head, file, line);
+          if (found !== undefined) facts.set(key, found);
         }
       }
     }

@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
+import { cleanup, commitMsg, gitRun, mergeMsg, run, writeFiles } from './helpers/repo.js';
 import { claimedRepo, codeCommit, SLICES } from './helpers/review-budget.js';
 
 vi.mock('../package.json', async (orig) => {
@@ -109,6 +109,30 @@ it('risk:compat a ticket claimed before SLICE_CHECKS_FROM gets no `## Earlier sl
     writeFiles(r, { 'src/a.ts': 'export const a = "fixed in slice two";\n' });
     commitMsg(r, 'fix: slice one code, on slice two');
   });
+  const r = await run(['review-package', 'T-1'], repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(section(r.out), r.out).toBeUndefined();
+}, 300_000);
+
+it("risk:fail-open a file the default branch changed and both slices merged in is not a file slice 2 changed of slice 1's: no section, though a tree diff of each holds it (#523 item 3)", async () => {
+  const repo = claimedRepo('0.34.0', {}, SLICES);
+  dirs.push(repo);
+  codeCommit(repo, 'one');
+  // the default branch changes src/util.ts and slice 1 takes it in with a merge, as `accord worktree sync` does
+  gitRun(repo, 'switch', '-q', 'main');
+  writeFiles(repo, { 'src/util.ts': 'export const u = 1;\n' });
+  commitMsg(repo, 'main: util one');
+  gitRun(repo, 'switch', '-q', 't/T-1');
+  mergeMsg(repo, 'main', 'sync main into slice one');
+  gitRun(repo, 'switch', '-q', '-c', 'slice/T-1/2');
+  writeFiles(repo, { 'src/two.ts': 'export const two = 2;\n' });
+  commitMsg(repo, 'feat: slice two');
+  // the default branch changes it again and slice 2 takes that in the same way
+  gitRun(repo, 'switch', '-q', 'main');
+  writeFiles(repo, { 'src/util.ts': 'export const u = 2;\n' });
+  commitMsg(repo, 'main: util two');
+  gitRun(repo, 'switch', '-q', 'slice/T-1/2');
+  mergeMsg(repo, 'main', 'sync main into slice two');
   const r = await run(['review-package', 'T-1'], repo);
   expect(r.code, r.out + r.err).toBe(0);
   expect(section(r.out), r.out).toBeUndefined();

@@ -1,5 +1,5 @@
 // GitHub #523 (item 3): which earlier slices a later slice changes. A fix for slice 1's code that lands on slice 2 leaves slice 1's pull request unchanged and nothing re-checks slice 1, so the host reads, for slice n of a sliced ticket,
-// the files slice n's own diff changes (from its start to HEAD) and, for each earlier slice k of this repository, the files k delivered (from k's start to k's tip), and keeps the intersection. A path that is a ticket record or one of
+// the files slice n's own commits change (from its start to HEAD) and, for each earlier slice k of this repository, the files k's own commits delivered (from k's start to k's tip), and keeps the intersection; a merge (the default branch taken in, an earlier slice merged forward) adds nothing to either side. A path that is a ticket record or one of
 // the config's `generated:` paths is not a file k delivered. `merged` says whether k's tip is already an ancestor of the default ref (a git proxy: a squash merge leaves it false). Every failure is `{ error }`, and the readers then
 // treat every earlier slice as touched (fail closed). The fact costs one diff per earlier slice and is read only by `accord review-package` on a slice branch and by `accord gate done` for slice n of 2 or more; nothing here writes and no
 // `gh` runs.
@@ -25,10 +25,13 @@ export interface Touched {
 /** A hook or a display never searches the parent folder or writes the stored paths; a slice of another repository is not read here at all. */
 const NO_FIND = { scan: false, store: false } as const;
 
-/** The changed paths of `git diff --name-only <range>`, NUL-separated and unrenamed, so a name with a newline or a space is one path. */
+/**
+ * The paths the slice's own commits change over `range` (`<start>..<tip>`): the commits on the first-parent line that are not merges, so what a merge brought in (the default branch taken in by `accord worktree sync`, or
+ * an earlier slice merged forward) is not counted as this slice's work. NUL-separated and unrenamed, so a name with a newline or a space is one path.
+ */
 function changedPaths(root: string, range: string): string[] {
-  const text = execFileSync('git', ['diff', '--name-only', '--no-renames', '-z', range, '--'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
-  return text.split('\0').filter((p) => p !== '');
+  const text = execFileSync('git', ['log', '--first-parent', '--no-merges', '--name-only', '--no-renames', '-z', '--format=', range, '--'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
+  return [...new Set(text.split('\0').filter((p) => p !== ''))];
 }
 
 /** True when `ancestor` is `of` or an ancestor of it; only exit 0 of `git merge-base --is-ancestor` means yes. */
@@ -55,7 +58,7 @@ export function sliceTouched(root: string, snapshot: RepoSnapshot, id: string, n
     const keep = (path: string): boolean => !isRecordPath(path) && !generated.some((entry) => matches(entry, path));
     const startN = sliceStart(root, snapshot, id, n, NO_FIND);
     if (startN === undefined) return { error: `git cannot say where slice ${n} starts` };
-    const mine = new Set(changedPaths(root, `${startN}...HEAD`).filter(keep));
+    const mine = new Set(changedPaths(root, `${startN}..HEAD`).filter(keep));
     // the heads of the recorded rounds of this slice (the rounds after the `before` ones of earlier slices), each with the files the slice has changed up to it; read lazily and once
     const rec = workOf(snapshot, id)?.rounds;
     const before = withSliceRounds(root, snapshot, id, n).sliceRounds?.[id];
@@ -65,7 +68,7 @@ export function sliceTouched(root: string, snapshot: RepoSnapshot, id: string, n
       let got = upTo.get(r.j);
       if (got === undefined) {
         if (r.head === undefined || !isSha(r.head)) throw new Error(`round ${r.j} of review.md has no head git can read`);
-        got = new Set(changedPaths(root, `${startN}...${r.head}`).filter(keep));
+        got = new Set(changedPaths(root, `${startN}..${r.head}`).filter(keep));
         upTo.set(r.j, got);
       }
       return got;
@@ -78,7 +81,7 @@ export function sliceTouched(root: string, snapshot: RepoSnapshot, id: string, n
       if (home === undefined || tip === undefined) return { error: `git has no branch for slice ${k}${home === undefined ? '' : ` (${home.branch})`}` };
       const startK = sliceStart(root, snapshot, id, k, NO_FIND);
       if (startK === undefined) return { error: `git cannot say where slice ${k} starts` };
-      const delivered = new Set(changedPaths(root, `${startK}...${tip}`).filter(keep));
+      const delivered = new Set(changedPaths(root, `${startK}..${tip}`).filter(keep));
       const files = [...delivered].filter((p) => mine.has(p)).sort();
       if (files.length === 0) continue;
       const first = heads.find((r) => [...mineAt(r)].some((p) => delivered.has(p)));

@@ -30,7 +30,7 @@ const NO_FIND = { scan: false, store: false } as const;
  * an earlier slice merged forward) is not counted as this slice's work. NUL-separated and unrenamed, so a name with a newline or a space is one path.
  */
 function changedPaths(root: string, range: string): string[] {
-  const text = execFileSync('git', ['log', '--first-parent', '--no-merges', '--name-only', '--no-renames', '-z', '--format=', range, '--'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
+  const text = execFileSync('git', ['-c', 'log.showSignature=false', 'log', '--no-show-signature', '--first-parent', '--no-merges', '--name-only', '--no-renames', '-z', '--format=', range, '--'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
   return [...new Set(text.split('\0').filter((p) => p !== ''))];
 }
 

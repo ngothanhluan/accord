@@ -160,7 +160,7 @@ describe('claimsReplyHash', () => {
     expect(text).toMatch(/begin the reply with the lines `hash: <hash>` and `head: <head>`/i);
     // a claims file with no head (the older shape) still asks for the hash only
     expect(claimsText(claims, hash, undefined)).not.toMatch(/^head:/m);
-    for (const line of [`head: ${head}`, `\`head: ${head}\``, `**head:** ${head}`, `- Head: ${head}`, `﻿head: ${head}`]) {
+    for (const line of [`head: ${head}`, `\`head: ${head}\``, `**head:** ${head}`, `- Head: ${head}`, `\uFEFFhead: ${head}`]) {
       expect(claimsReplyHead(`${line}\nhash: ${hash}\n`), line).toBe(head);
     }
     expect(claimsReplyHead(`hash: ${hash}\nitem 1: code`)).toBeUndefined();
@@ -169,7 +169,7 @@ describe('claimsReplyHash', () => {
 
   it('risk:compat the hash line is read as the item lines are: in backticks, in bold, after a bullet, in any letter case and after a byte order mark', () => {
     const hash = claimsHash(claimsOf(BODY, GENERATED));
-    for (const line of [`\`hash: ${hash}\``, `**hash:** ${hash}`, `- hash: ${hash}`, `* \`hash: ${hash}\``, `Hash: ${hash}`, `  hash:   ${hash}  `, `﻿hash: ${hash}`]) {
+    for (const line of [`\`hash: ${hash}\``, `**hash:** ${hash}`, `- hash: ${hash}`, `* \`hash: ${hash}\``, `Hash: ${hash}`, `  hash:   ${hash}  `, `\uFEFFhash: ${hash}`]) {
       expect(claimsReplyHash(`${line}\nitem 1: code — holds — it does — evidence: src/a.ts:3\n`), line).toBe(hash);
     }
     // the first hash line stands, and a long run of blank lines is read in linear time

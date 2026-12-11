@@ -85,6 +85,11 @@ export function securityProblems(snapshot: RepoSnapshot, id: string): SecurityPr
     if (exempt.has(at.j)) continue; // D-10
     const where = `round ${at.p} of cycle ${at.cycle}`;
     const triggers = fact.rounds[at.j - 1].triggers;
+    const unreadRound = fact.rounds[at.j - 1].error;
+    if (unreadRound !== undefined) {
+      out.push({ line: at.round.line, reason: `${where}: the security review cannot be checked: ${unreadRound}` });
+      continue;
+    }
     if (triggers.length > 0 && at.round.security !== 'ran') {
       const agent = dispatch(fact.rounds[at.j - 1].sensitive === true);
       out.push({

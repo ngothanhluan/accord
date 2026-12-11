@@ -13,7 +13,7 @@ import { kindProblems } from './kinds.js';
 import { approachRiskProblems } from './approach-risk.js';
 import { safeAloneProblems, sliceIntegrationProblems } from './slice-checks.js';
 import { adversarialAsks, lensAsks, lensDeferred, lensMarkProblems, lensProblems, lensWarns } from './lens.js';
-import { ownerDecisionLine } from './owner.js';
+import { ownerDecisionLine, ownerUnreadNote } from './owner.js';
 import { ACCEPTED_RISK_FROM, APPROACH_CAP_FROM, CRITIC_ONCE_FROM, PLAN_CAP_FROM, REVIEW_BUDGET_FROM, claimPinBefore, claimPinError, claimPinNote } from './pin.js';
 import { pendingAddedCode, scopeProblems } from './scope.js';
 import { securityHints, securityProblems } from './security.js';
@@ -821,6 +821,8 @@ function nextRoundOf(snapshot: RepoSnapshot, id: string, kind: RoundKind): Round
         reasons.push(
           `a finding of lens adversarial is answered by a fix (fixed in <sha>) or by the owner's accept, written under ## Owner decisions in accord/tickets/${id}/ledger.md as: ${ownerDecisionLine({ kind: 'review', round: first.p, n: first.f.n!, cycle: first.cycle })}; a deferral and verdict: accepted-by-owner do not answer it`,
         );
+        const unread = ownerUnreadNote(snapshot, id);
+        if (unread !== '') reasons.push(unread);
         const earlier = adversarial.filter((a) => a.cycle !== k).map((a) => `${a.p}.${a.f.n} of cycle ${a.cycle}`);
         if (earlier.length > 0) reasons.push(`the adversarial finding ${earlier.join(', ')} is from an earlier cycle: it stays an ask until answered`);
       }

@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { ADVERSARIAL_LENS, ADVERSARIAL_LENS_FROM, approachRisksListed, BUSINESS_RULES_FILE, CHANGED_HEADING, changedTestLine, claimPinBefore, CONVENTIONS_FILE, deliveredLines, deliveredRules, epicBlock, GLOSSARY_FILE, interfaceSigns, isSha, lensesFor, MAP_LAYOUTS, mapLayoutOf, mapPathOf, matchedHunks, outsideScope, packageTriggers, parseLens, PACKAGE_RECORDS_FROM, PRODUCT_RULES_FROM, productBlocks, redFirstTasks, reviewerDispatchLine, rulingTokens, REVIEWER_ROUTE_FROM, reviewerRoute, safeAloneAsked, securityExemptRounds, securitySpec, securityTriggers, SLICE_CHECKS_FROM, SLICE_INTEGRATION_LENS, slopLine, SMELL_LENS, SMELL_LENS_FROM, stageOff, TESTS_BASELINE, triggerKeys, triggerText, UI_LENS, undeclaredFiles, workOf } from '@accord-dev/accord-core';
 import type { LensFile, RepoSnapshot } from '@accord-dev/accord-core';
 import { withClaimPins } from '../load/claim-facts.js';
-import { currentBranch, defaultRefOf, gitTracked, UsageError } from '../load/fs.js';
+import { baseConfigOf, currentBranch, defaultRefOf, gitTracked, UsageError } from '../load/fs.js';
 import { lensRoundPackages, lensRoundRanges } from '../load/lens-facts.js';
 import { readLensFiles } from '../load/lens-files.js';
 import { baselineAppended, isRecordPath, mapFilesLine, packageDiff, REF, roundOneBase, why } from '../load/package-diff.js';
@@ -63,7 +63,7 @@ function diffBody(pkg: PackageDiffResult, out: LeftOut | undefined): { note: str
 
 interface SecuritySections {
   triggers: string;
-  /** True when `triggers` names at least one trigger (this repository's or another's); false for none and for a reading that could not tell. */
+  /** True when `triggers` names at least one trigger (this repository's or another's) or says `(cannot tell: ...)`, which the skill dispatches as a trigger; false only for a reading that found none. */
   triggered: boolean;
   checklist: string;
   hunks: string;
@@ -100,7 +100,7 @@ export function securitySections(s: RepoSnapshot, diffText: string, changed: str
     };
   } catch (e) {
     const unread = cannot(e instanceof Error ? e.message : String(e));
-    return { triggers: unread, triggered: false, checklist: unread, hunks: unread };
+    return { triggers: unread, triggered: true, checklist: unread, hunks: unread };
   }
 }
 
@@ -221,7 +221,7 @@ const dispatchFor = (ctx: CommandContext, lane: string, triggers: Triggers, agen
 
 /** The triggers of a package from its own diff text and changed list, for the lens packages, which print no `## Security triggers` section of their own; read only for a routed ticket. */
 const triggersOfRange = (ctx: CommandContext, diffText: string, changed: string[], at: { root: string; head: string }, unread?: string[]): Triggers =>
-  packageTriggers(ctx.snapshot.config, changed, securitySections(ctx.snapshot, diffText, changed, false, at, unread).triggered);
+  packageTriggers(ctx.snapshot.config, changed, securitySections(ctx.snapshot, diffText, changed, false, at, unread).triggered, baseConfigOf(ctx.root));
 
 /** A full 40 or 64 digit sha as its first twelve digits; any other ref as typed. */
 const abbrev = (ref: string): string => (/^[0-9a-f]{40,64}$/.test(ref) ? ref.slice(0, 12) : ref);
@@ -253,7 +253,7 @@ function securityRoundPackage(ctx: CommandContext, id: string, asked: string, ou
   }
   const sec = securitySections(ctx.snapshot, pkg.diff, pkg.changed, true, { root: ctx.root, head: at.head }, pkg.unread);
   const done = pkg;
-  const routing = routingOf(ctx, id, withClaimPins(ctx.root, ctx.snapshot, id), () => packageTriggers(ctx.snapshot.config, done.changed, sec.triggered));
+  const routing = routingOf(ctx, id, withClaimPins(ctx.root, ctx.snapshot, id), () => packageTriggers(ctx.snapshot.config, done.changed, sec.triggered, baseConfigOf(ctx.root)));
   emit(ctx, id, securityText(withMapLine(`# Security package: ${id} (${range})\nHead: ${abbrev(at.head)}`, pkg.mapFiles), sec), out, abbrev(at.head), undefined, reviewerLineOf(ctx, routing, 'accord-reviewer', 'security'));
   return 0;
 }
@@ -972,7 +972,7 @@ export function reviewPackage(ctx: CommandContext, id: string, options: { base?:
   const others = repositorySections(ctx, id, options);
   const sec = securitySections(s, diffText, changedFiles, options.security === true, { root: ctx.root, head: 'HEAD' }, unread, others.repos);
   // the package's triggers (its `## Security triggers` names one; a changed path is under `sensitive:`) decide the pair its reviewer lines name; read only for a ticket claimed at or after REVIEWER_ROUTE_FROM
-  const routing = routingOf(ctx, id, claimedOf(), () => packageTriggers(ctx.snapshot.config, changedFiles, sec.triggered));
+  const routing = routingOf(ctx, id, claimedOf(), () => packageTriggers(ctx.snapshot.config, changedFiles, sec.triggered, baseConfigOf(ctx.root)));
   if (options.security === true) {
     // The security package: the same range and diff, but only the checklist, the triggers and the hunks they match.
     const at = parts[0].indexOf('\nHead: ');

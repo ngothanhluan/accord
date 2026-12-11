@@ -121,7 +121,8 @@ export type RoundFacts =
 export type SecurityFacts =
   | { error: string }
   // `sensitive`: a changed path of that round's package is under `sensitive:` in accord/config.yml, which the reviewer dispatch of its refusal reads as the sensitive trigger
-  | { rounds: { head: string; triggers: string[]; sensitive?: true }[] }
+  // `error`: git could not read that round's package (its `triggers` are empty and mean nothing); the security rule refuses that round, and a lens refusal reads it as a trigger
+  | { rounds: { head: string; triggers: string[]; sensitive?: true; error?: string }[] }
   // Phase 08.8 D-03: with the review stage off there are no rounds; `triggers` are those of the ticket's cumulative diff (round-one base to HEAD) and `sinceReview` those of the diff from the commit the
   // ledger records its security review at to HEAD, absent when the ledger names no commit
   // `sensitive`: a changed path of the ticket's whole diff is under `sensitive:` in accord/config.yml

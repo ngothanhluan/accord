@@ -142,6 +142,15 @@ ${printed}
   expect(readFileSync(join(repo, TICKET), 'utf8')).not.toContain('approved_hash');
 }, 120_000);
 
+it('risk:regression an accept line the ledger holds in a form nobody reads is named once in the approve refusal, not once per finding (#521)', async () => {
+  const repo = claimed(APPROACH_ACCEPT_FROM, rec(r(1, 'whole', SHOULD, '3. Should — the cache never expires — open')), '## Owner decisions\n- accepts approach 1.2: yes, fine\n');
+  const refused = await run(['approve', 'T-1'], repo);
+  expect(refused.code).toBe(1);
+  expect(refused.out.match(/is not read/g)).toHaveLength(1);
+  expect(refused.out).toMatch(/accord\/tickets\/T-1\/ledger\.md:\d+ under ## Owner decisions is not read: "- accepts approach 1\.2: yes, fine"/);
+  expect(refused.out).toContain('1.3');
+}, 120_000);
+
 it('risk:regression a ticket claimed before APPROACH_ACCEPT_FROM approves with an open Should and no line, and its short view is today\'s (#521)', async () => {
   const repo = claimed('0.33.1', rec(r(1, 'whole', SHOULD)));
   const shown = await run(SHORT, repo);

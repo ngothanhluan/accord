@@ -1,6 +1,7 @@
 // which model and effort a reviewer dispatch gets. One pure function, read by the printed dispatch lines,
 // `accord config explain` and the hook guard (checkReviewerDispatch), so no caller adds lens, lane or trigger fields beside the route lookup.
 import { matches } from '../gate/scope.js';
+import { configLists } from '../load/config.js';
 import { laneTicket } from '../gate/work.js';
 import { AGENT_DEFAULTS, REVIEWER_AGENTS, UI_REVIEWER } from '../skills/agents.js';
 import { progressOf } from '../status/stage.js';
@@ -43,6 +44,8 @@ export interface ReviewerPick {
   effort: Effort;
   /** One line per field: `<field>: <level> <key path> = <value>`. */
   why: string[];
+  /** Per field, whether a trigger, lens or lane level decided it. The agent file is rendered from the route's own model and effort, so only these two levels need the dispatch to carry the value. */
+  nested: { model: boolean; effort: boolean };
   /** Per field, the higher levels consulted first and found unset: `<level> <key path>: not set`. */
   skipped: { model: string[]; effort: string[] };
 }
@@ -73,16 +76,22 @@ function levelsOf(config: Pick<AccordConfig, 'models'> | undefined, at: Reviewer
 /**
  * the model and the effort of one dispatch, each resolved separately by the fixed precedence trigger > lens > lane > `models.<route>` > the default,
  * a level that leaves a field unset falling through to the next. With both triggers set `trigger.security` is consulted before `trigger.sensitive`;
- * a lens takes its team key before the built-in default. `why` names, per field, the level and the key path that decided it.
+ * a lens takes its team key before the built-in default. A trigger, lens or lane key whose model is `inherit` leaves the model to the level below (the schema requires a model in every leaf, so this is how a key sets an effort alone)
+ * and keeps its own effort. `why` names, per field, the level and the key path that decided it.
  */
 export function reviewerRoute(config: Pick<AccordConfig, 'models'> | undefined, at: ReviewerAt): ReviewerPick {
   const levels = levelsOf(config, at);
-  const pick = <F extends Field>(field: F): { value: NonNullable<PartialLeaf[F]>; why: string; skipped: string[] } => {
+  const pick = <F extends Field>(field: F): { value: NonNullable<PartialLeaf[F]>; why: string; skipped: string[]; nested: boolean } => {
     const skipped: string[] = [];
     for (const l of levels) {
+      const nestedLevel = !['route', 'default'].includes(l.name);
       const value = l.leaf?.[field];
       const at2 = l.whole === true ? l.path : `${l.path}.${field}`;
-      if (value !== undefined) return { value: value as NonNullable<PartialLeaf[F]>, why: `${field}: ${l.name} ${at2} = ${value}`, skipped };
+      if (field === 'model' && value === 'inherit' && nestedLevel) {
+        skipped.push(`${l.name} ${at2} = inherit: the level below decides`);
+        continue;
+      }
+      if (value !== undefined) return { value: value as NonNullable<PartialLeaf[F]>, why: `${field}: ${l.name} ${at2} = ${value}`, skipped, nested: !['route', 'default'].includes(l.name) };
       skipped.push(`${l.name} ${at2}: not set`);
     }
     // unreachable: the last level is AGENT_DEFAULTS, which holds both fields for every route
@@ -90,25 +99,31 @@ export function reviewerRoute(config: Pick<AccordConfig, 'models'> | undefined, 
   };
   const model = pick('model');
   const effort = pick('effort');
-  return { model: model.value, effort: effort.value, why: [model.why, effort.why], skipped: { model: model.skipped, effort: effort.skipped } };
+  return { model: model.value, effort: effort.value, why: [model.why, effort.why], nested: { model: model.nested, effort: effort.nested }, skipped: { model: model.skipped, effort: effort.skipped } };
 }
 
 const NAMEABLE = ['haiku', 'sonnet', 'opus'];
 
 /**
- * the dispatch line printed for a reviewer agent. A model the dispatch cannot name (`inherit`, a `claude-*` id) is not printed: the agent file's own
- * model holds, as in the scout ladder.
+ * the dispatch line printed for a reviewer agent. A dispatch takes an alias only (`haiku`, `sonnet`, `opus`). A model that is not an alias but is decided by a trigger, lens or lane level is dispatched by its family,
+ * since the agent file holds the route's model only; one decided by the route itself (`inherit`, a `claude-*` id) is not printed, the agent file's own model holds, as in the scout ladder. An effort decided
+ * by a trigger, lens or lane level is printed in either case, for the same reason. `pick.nested` comes from `reviewerRoute`; a pick without it is read as decided by the route.
  */
-export function reviewerDispatchLine(agent: string, pick: { model: string; effort: Effort }): string {
-  return NAMEABLE.includes(pick.model) ? `dispatch ${agent} model=${pick.model} effort=${pick.effort}` : `dispatch ${agent} as configured, since its model cannot be named in a dispatch`;
+export function reviewerDispatchLine(agent: string, pick: { model: string; effort: Effort; nested?: { model: boolean; effort: boolean } }): string {
+  if (NAMEABLE.includes(pick.model)) return `dispatch ${agent} model=${pick.model} effort=${pick.effort}`;
+  const family = pick.nested?.model === true ? modelFamily(pick.model) : undefined;
+  if (family !== undefined) return `dispatch ${agent} model=${family} effort=${pick.effort}`;
+  return `dispatch ${agent}${pick.nested?.effort === true ? ` effort=${pick.effort}` : ''} as configured, since its model cannot be named in a dispatch`;
 }
 
 /**
  * the triggers one reviewer package carries: `security` as the caller read it (the package's `## Security triggers` names a trigger), and `sensitive` when a changed path of the package matches an entry of
- * `sensitive:` in accord/config.yml, by the matcher gate.sensitive-touched uses. Pure, so the printed package line, the lens fact and the refusals of `accord round` and `accord gate done` all read one answer.
+ * `sensitive:` in accord/config.yml, by the matcher gate.sensitive-touched uses. `baseConfig` is the text of accord/config.yml where the branch left the default branch: its entries count with the
+ * checked-out ones, as they do for that gate, so a branch cannot lift the trigger from its own diff by deleting an entry. Pure, so the printed package line, the lens fact and the refusals of
+ * `accord round` and `accord gate done` all read one answer.
  */
-export function packageTriggers(config: Pick<AccordConfig, 'sensitive'> | undefined, changed: readonly string[], security: boolean): { security: boolean; sensitive: boolean } {
-  const entries = Object.values(config?.sensitive ?? {}).flat();
+export function packageTriggers(config: Pick<AccordConfig, 'sensitive'> | undefined, changed: readonly string[], security: boolean, baseConfig?: string): { security: boolean; sensitive: boolean } {
+  const entries = [...Object.values(config?.sensitive ?? {}).flat(), ...configLists(baseConfig).sensitive.map((e) => e.path)];
   return { security, sensitive: entries.length > 0 && changed.some((p) => entries.some((e) => matches(e, p))) };
 }
 
@@ -134,12 +149,15 @@ const lensNames = (config: Pick<AccordConfig, 'models'> | undefined): string[] =
  */
 function allowedPairs(config: Pick<AccordConfig, 'models'> | undefined, agent: string, lane: string): Allowed[] {
   const final = agent === 'accord-final-reviewer';
+  // a pick whose model a trigger, lens or lane key decided and no dispatch can name is printed without a model, so it is dispatched as the agent file's own model: that family
+  const file = config?.models?.[final ? 'reviewer.final' : 'reviewer'] as { model?: string } | undefined;
+  const fileFamily = modelFamily(file?.model ?? AGENT_DEFAULTS[final ? 'reviewer.final' : 'reviewer'].model);
   const lenses: (string | undefined)[] = final ? [undefined] : agent === UI_REVIEWER ? [undefined, 'ui'] : [undefined, ...lensNames(config)];
   const out: Allowed[] = [];
   for (const lens of lenses) {
     for (const triggers of TRIGGER_STATES) {
       const pick = reviewerRoute(config, { route: final ? 'reviewer.final' : 'reviewer', ...(lens === undefined ? {} : { lens }), lane, triggers });
-      const family = modelFamily(pick.model);
+      const family = modelFamily(pick.model) ?? (pick.nested.model ? fileFamily : undefined);
       if (family === undefined || out.some((a) => a.family === family && a.effort === pick.effort)) continue;
       const parts = [lens === undefined ? 'no lens' : `lens ${lens}`, triggers.length === 0 ? 'no trigger' : `trigger ${triggers.join(' and ')}`];
       out.push({ family, effort: pick.effort, label: parts.join(', ') });

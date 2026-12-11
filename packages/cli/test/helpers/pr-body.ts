@@ -34,6 +34,15 @@ export async function liveBody(repo: string): Promise<string> {
   return readFileSync(bodyFile(repo), 'utf8').replace(/head=[0-9a-f]{40}/, `head=${OLD}`).replace('## Rollout notes\n', `## Rollout notes\n${PROSE}`);
 }
 
+/** A judge's reply file in the git directory of `repo`: it begins with the hash and head lines of the claims file the judge read, as that file asks, then `lines`. Its path. */
+export function judgeReply(repo: string, lines: string[], name = 'judge-reply.md'): string {
+  const claims = readFileSync(claimsFile(repo), 'utf8');
+  const named = [/^hash: [0-9a-f]{16}$/m, /^head: [0-9a-f]{40,64}$/m].map((r) => r.exec(claims)?.[0]).filter((l): l is string => l !== undefined);
+  const file = join(repo, '.git', name);
+  writeFileSync(file, [...named, ...lines, ''].join('\n'));
+  return file;
+}
+
 /** The check record of the prose of `body` at `head`, as `accord pr --checked` leaves it. */
 export function recordCheck(repo: string, body: string, head: string): void {
   writeFileSync(checkFile(repo), JSON.stringify({ hash: claimsHash(claimsOf(body, readFileSync(join(repo, '.git', 'accord-pr-T-1.generated.md'), 'utf8'), [])), head }) + '\n');

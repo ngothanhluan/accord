@@ -1,6 +1,6 @@
 // GitHub #523 (item 3): the claims of a pull request body are the sentences a session wrote, that is every line the body holds that the body accord wrote did not; a judge's reply decides each one. Pure: no file, no git.
 import { describe, expect, it } from 'vitest';
-import { blockChange, claimsFileHash, claimsHash, claimsOf, claimsText, readClaimsReply, renderBlock } from '../src/index.js';
+import { blockChange, claimsFileHash, claimsHash, claimsOf, claimsReplyHash, claimsReplyHead, claimsText, readClaimsReply, renderBlock } from '../src/index.js';
 
 const HEAD = 'a'.repeat(40);
 // the body accord wrote: the template with its slots filled, and the sections left to the session empty
@@ -134,5 +134,50 @@ describe('readClaimsReply', () => {
     expect(readClaimsReply('', 2).map((v) => v.verdict)).toEqual(['missing', 'missing']);
     expect(readClaimsReply('all of it holds', 1).map((v) => v.verdict)).toEqual(['missing']);
     expect(readClaimsReply('', 0)).toEqual([]);
+  });
+});
+
+describe('claimsReplyHash', () => {
+  it('risk:fail-open a reply is tied to the claims it judged: the hash line of the reply is read back, and a reply with none or another stays unbound', () => {
+    const claims = claimsOf(BODY, GENERATED);
+    const hash = claimsHash(claims);
+    // the claims file tells the judge to repeat the hash, so the reply says which claims it answers
+    expect(claimsText(claims, hash, undefined)).toMatch(/begin the reply with the line `hash: <hash>`/i);
+    expect(claimsReplyHash(`hash: ${hash}\nitem 1: code — holds — it does — evidence: src/a.ts:3\n`)).toBe(hash);
+    expect(claimsReplyHash(`hash: ${hash}\r\nitem 1: code`)).toBe(hash);
+    expect(claimsReplyHash('item 1: code — holds — it does — evidence: src/a.ts:3\n')).toBeUndefined();
+    // a hash inside a sentence, or a longer one, is no hash line
+    expect(claimsReplyHash(`the claims (hash: ${hash}) hold`)).toBeUndefined();
+    expect(claimsReplyHash(`hash: ${hash}0`)).toBeUndefined();
+  });
+
+  it('risk:fail-open a reply is tied to the commit it was judged at: the claims file states the head, the reply repeats it, and it is read back as the hash line is', () => {
+    const claims = claimsOf(BODY, GENERATED);
+    const hash = claimsHash(claims);
+    const head = 'a'.repeat(40);
+    const text = claimsText(claims, hash, undefined, head);
+    expect(text).toMatch(/^head: a{40}$/m);
+    expect(text).toContain('against the code at the head stated below');
+    expect(claimsText(claims, hash, undefined)).toContain('against the working tree');
+    expect(text).toMatch(/begin the reply with the lines `hash: <hash>` and `head: <head>`/i);
+    // a claims file with no head (the older shape) still asks for the hash only
+    expect(claimsText(claims, hash, undefined)).not.toMatch(/^head:/m);
+    for (const line of [`head: ${head}`, `\`head: ${head}\``, `**head:** ${head}`, `- Head: ${head}`, `\uFEFFhead: ${head}`]) {
+      expect(claimsReplyHead(`${line}\nhash: ${hash}\n`), line).toBe(head);
+    }
+    expect(claimsReplyHead(`hash: ${hash}\nitem 1: code`)).toBeUndefined();
+    expect(claimsReplyHead(`the head: ${head} is old`)).toBeUndefined();
+  });
+
+  it('risk:compat the hash line is read as the item lines are: in backticks, in bold, after a bullet, in any letter case and after a byte order mark', () => {
+    const hash = claimsHash(claimsOf(BODY, GENERATED));
+    for (const line of [`\`hash: ${hash}\``, `**hash:** ${hash}`, `- hash: ${hash}`, `* \`hash: ${hash}\``, `Hash: ${hash}`, `  hash:   ${hash}  `, `\uFEFFhash: ${hash}`]) {
+      expect(claimsReplyHash(`${line}\nitem 1: code — holds — it does — evidence: src/a.ts:3\n`), line).toBe(hash);
+    }
+    // the first hash line stands, and a long run of blank lines is read in linear time
+    expect(claimsReplyHash(`hash: ${hash}\nhash: ${'0'.repeat(16)}\n`)).toBe(hash);
+    const began = Date.now();
+    expect(claimsReplyHash('\n'.repeat(60_000) + 'x')).toBeUndefined();
+    expect(Date.now() - began).toBeLessThan(8_000);
   });
 });

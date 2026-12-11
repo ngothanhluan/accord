@@ -49,3 +49,25 @@ it('risk:regression the rule is the approach stage\'s, in the lane M, L and P pl
   expect(PLAN_RULES.map((r) => r.id)).toContain(RULE);
   expect(DONE_S_RULES.map((r) => r.id)).not.toContain(RULE);
 });
+
+it('risk:fail-open a ticket whose accept is first asked at done, with the plan stage off and round 1 long past, can be walked to Done: writing the accept leaves no refusal that only round 1 could answer', () => {
+  const off = CONFIG + 'strictness:\n  stages:\n    M:\n      plan: off\n';
+  const files: Record<string, string> = { 'accord/config.yml': off };
+  done(files, 'T-1');
+  const ledger = (text: string): void => {
+    files['accord/tickets/T-1/ledger.md'] = '## Rulings\n- task 1 done abc1234\n- task 2 done abc1234\n\n' + text;
+  };
+  files['accord/tickets/T-1/approach-review.md'] = APPROACH;
+  files['accord/tickets/T-1/review.md'] = v2Review([[{ lines: ['No findings'] }]]);
+  const walk = (text: string, roundOne: string[] | undefined): RepoSnapshot => {
+    ledger(text);
+    const snap = claimedUnder(loadSnapshot({ files, tree: Object.keys(files) }), APPROACH_ACCEPT_FROM);
+    return roundOne === undefined ? snap : { ...snap, roundOneAccepts: { 'T-1': roundOne } };
+  };
+  const refusals = (snap: RepoSnapshot) => gateDone(snap, 'T-1').findings.filter((f) => f.rule === RULE || f.rule === 'gate.approach-risk-unanswered');
+  // 1. done asks the accept the plan gate never did; the reply names the line to write
+  const asked = refusals(walk('', []));
+  expect(asked.map((f) => f.rule)).toEqual([RULE]);
+  // 2. the owner's accept is written, after round 1: nothing is left to refuse
+  expect(refusals(walk(ACCEPT, []))).toEqual([]);
+});

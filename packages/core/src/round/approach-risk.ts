@@ -32,8 +32,10 @@ export function approachRisksListed(snapshot: RepoSnapshot, id: string): { round
   if ((lane !== 'M' && lane !== 'L' && lane !== 'P') || claimPinBefore(snapshot, id, APPROACH_ACCEPT_FROM)) return [];
   const out: { round: number; n: number; cycle: number; text: string; words: string }[] = [];
   const open = approachOpenFindings(snapshot, id);
+  const atRoundOne = Object.hasOwn(snapshot.roundOneAccepts ?? {}, id) ? snapshot.roundOneAccepts![id] : undefined;
   for (const d of workOf(snapshot, id)?.ledger?.ownerDecisions ?? []) {
     if (d.kind !== 'approach' || ownerDecisionFor(snapshot, id, d) !== d) continue; // the first accept of a finding is the one that counts
+    if (atRoundOne !== undefined && !atRoundOne.includes(`${d.round}.${d.n}.${d.cycle}`)) continue; // written after round 1 was recorded: its package could not list it, and only round 1 answers
     const f = open.find((o) => o.round === d.round && o.n === d.n && o.cycle === d.cycle);
     if (f !== undefined) out.push({ round: f.round, n: f.n, cycle: f.cycle, text: claimOf(f.text), words: d.words });
   }

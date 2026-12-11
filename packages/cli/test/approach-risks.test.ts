@@ -296,3 +296,21 @@ it('risk:fail-open accord round refuses an approach-risk answer whose place is n
   expect(after.out).not.toContain('does not exist in the working tree');
   expect(after.out).not.toContain('Approach risk');
 }, 300_000);
+
+it('risk:fail-open an accept written after round 1 was recorded is not asked of round 1, so a ticket first asked its accept at Done can be walked on; an accept round 1 held still is (#521)', async () => {
+  const repo = claimedRepo('0.34.0', { [AT]: rec(r(1, 'whole', '1. Must — the cache has no bound — fixed', SHOULD)) });
+  dirs.push(repo);
+  codeCommit(repo, 'built');
+  recordRound1(repo, 'No findings');
+  // the owner's accept is written and committed only now, after the round was recorded
+  writeFiles(repo, { [LEDGER]: accept(WORDS) });
+  commitMsg(repo, 'ledger: the owner accepts approach 1.2');
+  const late = await run(['round', 'T-1'], repo);
+  expect(late.out).not.toContain('no reviewer answered it');
+  expect(late.out).not.toContain('approach risk');
+  // the same accept written before round 1 is asked of it
+  const before = builtWithAccept('0.34.0');
+  recordRound1(before, 'No findings');
+  const asked = await run(['round', 'T-1'], before);
+  expect(asked.out).toContain('its package listed approach risk 1.2, and no reviewer answered it');
+}, 300_000);

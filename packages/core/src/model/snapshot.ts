@@ -640,6 +640,9 @@ export interface RepoSnapshot {
   // Phase 10 D-14, T-10-07: host-supplied by `accord round --approach` and `--plan` for a ticket claimed at or after DOES_NOT_HOLD_FROM: for each `<path>:<line>` a finding of its plan or approach record answers `does not hold`, whether the place exists in
   // the working tree (a relative path inside it, no `..`, no link, a regular file with at least that many lines). A place with no entry is not known to exist. Absent when the host supplies none.
   places?: Record<string, Record<string, boolean>>;
+  // GitHub #521 (last item): host-supplied by `accord round` and `accord gate done` for a ticket claimed at or after APPROACH_ACCEPT_FROM whose review record holds a round 1: the owner's approach accepts (`<round>.<n>.<cycle>`) the ledger held at the head round 1
+  // recorded. An accept written after that is not one the round 1 package could list, so round 1 is not asked to answer it. A ticket with no entry has every accept asked of round 1.
+  roundOneAccepts?: Record<string, string[]>;
   // ST-LN-91 D-11: host-supplied by accord round for the ticket it counts: the pin at the first round of its plan-review.md or
   // approach-review.md, else HEAD's, and at that commit's merge base with the default ref. A record with no entry keeps the older grounds rule.
   recordPins?: Record<string, { plan?: RecordPin; approach?: RecordPin }>;

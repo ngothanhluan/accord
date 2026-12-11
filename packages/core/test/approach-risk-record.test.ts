@@ -195,3 +195,15 @@ it('risk:fail-open an answer whose place the host found missing from the tree is
   // a fact about the working tree (or another head) is no fact about round 1's head
   expect(problems({ ...snap, places: { 'T-1': { 'src/x.ts:3': false, [placeKeyAt(H(2), 'src/x.ts', 3)]: false } } })).toEqual([]);
 });
+
+it('risk:fail-open an accept the ledger gained after round 1 was recorded is not asked of round 1, which only round 1 could answer; one it held then still is', () => {
+  const snap = build({ lines: ['No findings'] });
+  expect(problems(snap)).toHaveLength(1);
+  // the host read the ledger at round 1's head: it held no accept then
+  expect(problems({ ...snap, roundOneAccepts: { 'T-1': [] } })).toEqual([]);
+  expect(finding({ ...snap, roundOneAccepts: { 'T-1': [] } })).toEqual([]);
+  // it held this one then
+  expect(problems({ ...snap, roundOneAccepts: { 'T-1': ['1.2.1'] } })).toHaveLength(1);
+  // a fact about another ticket says nothing about this one
+  expect(problems({ ...snap, roundOneAccepts: { 'T-2': [] } })).toHaveLength(1);
+});

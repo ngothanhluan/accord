@@ -4,7 +4,7 @@
 import { execFileSync } from 'node:child_process';
 import { closeSync, fstatSync, lstatSync, openSync, readSync } from 'node:fs';
 import { join } from 'node:path';
-import { APPROACH_ACCEPT_FROM, DOES_NOT_HOLD_FROM, JUDGE_FROM, claimPinBefore, isSha, placeKey, placeKeyAt, workOf } from '@accord-dev/accord-core';
+import { APPROACH_ACCEPT_FROM, DOES_NOT_HOLD_FROM, JUDGE_FROM, claimPinBefore, isSha, parseLedger, placeKey, placeKeyAt, workOf } from '@accord-dev/accord-core';
 import type { RepoSnapshot } from '@accord-dev/accord-core';
 
 /** The most bytes read to find a cited line; a file whose cited line lies further in is a place that does not exist. */
@@ -89,7 +89,7 @@ export function placeExistsAtHead(root: string, head: string, file: string, line
  * mapped to whether it exists in the working tree at `root`; or `snapshot` itself for a ticket claimed before all three cut-offs (it reads the segment as an open finding, or as a line it cannot read, and needs no fact) and for a ticket
  * whose records cite no place. Core reads the fact in round/answers.ts, round/judge.ts and round/approach-risk.ts.
  */
-export function withPlaceFacts(root: string, snapshot: RepoSnapshot, id: string): RepoSnapshot {
+function placeFactsOf(root: string, snapshot: RepoSnapshot, id: string): RepoSnapshot {
   if (!Object.hasOwn(snapshot.tickets, id)) return snapshot;
   const notHeldOn = !claimPinBefore(snapshot, id, DOES_NOT_HOLD_FROM);
   const droppedOn = !claimPinBefore(snapshot, id, JUDGE_FROM);
@@ -135,4 +135,30 @@ export function withPlaceFacts(root: string, snapshot: RepoSnapshot, id: string)
   }
   if (facts.size === 0) return snapshot;
   return { ...snapshot, places: { ...snapshot.places, [id]: Object.fromEntries(facts) } };
+}
+
+/**
+ * `snapshot` with `roundOneAccepts[id]` set to the owner's approach accepts the ledger held at the head of the first review round of ticket `id` (read with `git cat-file` at that commit), for a ticket claimed at or after
+ * APPROACH_ACCEPT_FROM whose review record holds a round with a head; or `snapshot` itself, where every accept is asked of round 1. An accept the owner wrote after round 1 was recorded (the plan gate that asks it can be off, so
+ * the first ask is at Done) is not one round 1's package could list, so the round-1 answer rule leaves it out and the ticket can pass. A head git cannot read is no fact.
+ */
+export function withRoundOneAccepts(root: string, snapshot: RepoSnapshot, id: string): RepoSnapshot {
+  if (!Object.hasOwn(snapshot.tickets, id) || claimPinBefore(snapshot, id, APPROACH_ACCEPT_FROM)) return snapshot;
+  const head = workOf(snapshot, id)?.rounds?.cycles[0]?.rounds[0]?.head;
+  if (head === undefined || !isSha(head)) return snapshot;
+  const path = `accord/tickets/${id}/ledger.md`;
+  const git = (args: string[]): string => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: PLACE_READ_CAP });
+  try {
+    git(['cat-file', '-e', `${head}^{commit}`]);
+    const text = git(['ls-tree', '-z', head, '--', path]) === '' ? '' : git(['cat-file', 'blob', `${head}:${path}`]);
+    const keys = (parseLedger(path, text).ownerDecisions ?? []).filter((d) => d.kind === 'approach').map((d) => `${d.round}.${d.n}.${d.cycle}`);
+    return { ...snapshot, roundOneAccepts: { ...snapshot.roundOneAccepts, [id]: keys } };
+  } catch {
+    return snapshot;
+  }
+}
+
+/** `placeFactsOf` and `withRoundOneAccepts`: the facts about places and about when the owner's accepts were written, as `accord round` and `accord gate done` read them. */
+export function withPlaceFacts(root: string, snapshot: RepoSnapshot, id: string): RepoSnapshot {
+  return withRoundOneAccepts(root, placeFactsOf(root, snapshot, id), id);
 }

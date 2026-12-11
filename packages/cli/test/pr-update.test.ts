@@ -167,7 +167,7 @@ it('risk:fail-open a reply judged at one head is refused by --update at the next
   pull({ head: headOf(repo), bodies: [live] });
   expect((await run(['pr', '--update', 'T-1'], repo)).code).toBe(0);
   const old = judgeReply(repo, holds, 'first-head-reply.md');
-  gitRun(repo, 'commit', '-q', '--allow-empty', '-m', 'feat: the code moves on');
+  commitMsg(repo, 'feat: the code moves on', undefined, true);
   const head = headOf(repo);
   const fake = pull({ head, bodies: [live] });
   expect((await run(['pr', '--update', 'T-1'], repo)).code).toBe(0);

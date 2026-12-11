@@ -162,7 +162,7 @@ it('risk:fail-open a reply is bound to the commit it was judged at: a reply that
   const holds = 'item 1: code — holds — it does — evidence: src/a.ts:3\n';
   const old = reply(repo, holds, undefined, 'first-head-reply.md');
   // the code moves on and the sentence stays: the claims file of the new head has the same hash
-  gitRun(repo, 'commit', '-q', '--allow-empty', '-m', 'feat: the writer no longer quotes commas');
+  commitMsg(repo, 'feat: the writer no longer quotes commas', undefined, true);
   expect((await run(['pr', 'T-1', '--check'], repo)).code).toBe(0);
   const stale = await run(['pr', 'T-1', '--checked', old], repo);
   expect(stale.code, stale.out + stale.err).toBe(1);

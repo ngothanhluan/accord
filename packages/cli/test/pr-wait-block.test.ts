@@ -209,7 +209,7 @@ it('risk:regression a checkout that catches up with the pull request after the h
   const live = await liveBody(repo);
   const first = headOf(repo);
   gitRun(repo, 'switch', '-q', '-c', 'ahead');
-  gitRun(repo, 'commit', '-q', '--allow-empty', '-m', 'feat: more');
+  commitMsg(repo, 'feat: more', undefined, true);
   const ahead = headOf(repo);
   gitRun(repo, 'switch', '-q', 't/T-1');
   const fake = pulls({ head: ahead, bodies: [live], views: [{}, {}, MERGED] });

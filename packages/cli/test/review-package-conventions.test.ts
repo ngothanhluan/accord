@@ -1,6 +1,6 @@
 // Phase 8.5 (08.5-06 Task 1): `accord review-package` carries the reviewer's product blocks: the ruleset, the epic block, the default branch's `## Conventions` and the branch's own
 // `## Product files changed`, so a branch cannot loosen a rule for its own reviewer (D-05), and `--out` writes the package for a session to read (D-23).
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +8,12 @@ import { CHANGED_DUTY, EPIC_DUTY, GLOSSARY_DUTY, JUDGE_DUTY, NO_DEFAULT_REF_LINE
 import { cliRuleset } from '../src/load/product.js';
 import { claimedUnder, cleanup, commitMsg, gitRun, makeEmptyRepo, run, writeFiles } from './helpers/repo.js';
 import { CONFIG, LANE_S_BODY, laneTicket, PLAN, pinned } from '../../../test/helpers/lane.js';
+
+// The release PR runs the CLI at 0.34.0, which these tests predate: they judge a ticket claimed before the Phase 17 cut-offs, so the running release is pinned to the one before.
+vi.mock('../package.json', async (orig) => {
+  const m = await orig<{ default: Record<string, unknown> }>();
+  return { default: { ...m.default, version: '0.33.1' } };
+});
 
 const L1 = '- Keep every function under forty lines.';
 const L2 = '- Never log a customer email address.';

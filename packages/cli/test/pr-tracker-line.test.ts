@@ -8,6 +8,12 @@ import { CONFIG, laneTicket, PLAN } from '../../../test/helpers/lane.js';
 import { claimedUnder, cleanup, commitAll, commitMsg, gitRun, makeLaneRepo, run, trustAllow, writeFiles } from './helpers/repo.js';
 import { REPOS_CONFIG, reposCopy, useRepoSandboxes, type Repos } from './helpers/repos.js';
 
+// The release PR runs the CLI at 0.34.0, which these tests predate: they judge a ticket claimed before the Phase 17 cut-offs, so the running release is pinned to the one before.
+vi.mock('../package.json', async (orig) => {
+  const m = await orig<{ default: Record<string, unknown> }>();
+  return { default: { ...m.default, version: '0.33.1' } };
+});
+
 const gh = vi.hoisted(() => ({ calls: [] as string[][] }));
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>();

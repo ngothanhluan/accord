@@ -11,6 +11,12 @@ import { commitMsg, gitRun } from './helpers/repo.js';
 import { isUnsafe } from '../src/render/dashboard.js';
 import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
 
+// The release PR runs the CLI at 0.34.0, which these tests predate: they judge a ticket claimed before the Phase 17 cut-offs, so the running release is pinned to the one before.
+vi.mock('../package.json', async (orig) => {
+  const m = await orig<{ default: Record<string, unknown> }>();
+  return { default: { ...m.default, version: '0.33.1' } };
+});
+
 // The unsafe-character map `accord show` applies (show.ts:10).
 const clean = (s: string): string => [...s].map((ch) => (isUnsafe(ch.codePointAt(0) ?? 0) ? ' ' : ch)).join('');
 const ESC = String.fromCharCode(27);

@@ -116,12 +116,10 @@ it('risk:regression a review stage that is off is asked for nothing', () => {
   expect(safeAloneProblems(off, 'T-1')).toEqual([]);
 });
 
-it('risk:regression a sliceRounds fact with an error is one problem naming the git error, and the round is refused', () => {
+it('risk:fail-open a sliceRounds fact with an error counts every recorded round, as the review budget does, and refuses nothing nobody can fix', () => {
   const snap = build({ fact: { error: 'git cannot say where slice 2 starts' } });
-  const found = safeAloneProblems(snap, 'T-1');
-  expect(found).toHaveLength(1);
-  expect(found[0].reason).toContain('git cannot say where slice 2 starts');
-  expect(refused(snap)).toContain('git cannot say where slice 2 starts');
+  expect(safeAloneProblems(snap, 'T-1')).toEqual(safeAloneProblems(build({ fact: { before: 0 } }), 'T-1'));
+  expect(refused(snap)).not.toContain('git cannot say where slice 2 starts');
 });
 
 // The recorder: `accord record round` copies the two full forms verbatim, as a reviewer wrote them.

@@ -85,7 +85,7 @@ function otherStart(root: string, snapshot: RepoSnapshot, id: string, home: Slic
 
 /**
  * The commit slice `n` of ticket `id` starts at, as a full sha, or undefined when git cannot say (no such branch, no common history, no baseline, no clone). The first slice of this repository (the claim
- * branch's): the plan's `baseline:`. A later slice of this repository: the merge base of HEAD with the previous slice's branch of this repository, a local branch first and then origin's copy of it, and, when neither copy is left (its pull request merged and the branch deleted), the merge base of HEAD with the default branch. A slice of
+ * branch's): the plan's `baseline:`. A later slice of this repository: the merge base of HEAD with the previous slice's branch of this repository, a local branch first and then origin's copy of it, and, when neither copy is left (its pull request merged and the branch deleted), the merge base of HEAD with the default branch; with none of those, no start. A slice of
  * another repository is read in that repository's clone (`otherStart`); `find` says how that clone is looked for (a hook passes `{ scan: false, store: false }`).
  */
 export function sliceStart(root: string, snapshot: RepoSnapshot, id: string, n: number, find: Find = {}): string | undefined {
@@ -106,8 +106,12 @@ export function sliceStart(root: string, snapshot: RepoSnapshot, id: string, n: 
     // (a fact every clone has, unlike a record kept in one clone's git folder); with no default branch, or no start of the previous slice on it and in this history, git cannot say
     const def = defaultRefOf(root);
     const prior = def === undefined ? undefined : sliceStart(root, snapshot, id, home.previous.n, find);
-    if (def === undefined || prior === undefined || !isAncestor(root, prior, def) || !isAncestor(root, prior, 'HEAD')) return undefined;
-    return git(root, ['merge-base', 'HEAD', def]).trim() || undefined;
+    if (def !== undefined && prior !== undefined && isAncestor(root, prior, def) && isAncestor(root, prior, 'HEAD')) {
+      const anchor = git(root, ['merge-base', 'HEAD', def]).trim();
+      if (anchor !== '') return anchor;
+    }
+    // a squash or a rebase merge wrote new commits, so the default branch holds no commit of the previous slice and nothing says where it ended: no start (the readers count every round, ask the lens of the first one and judge every earlier slice)
+    return undefined;
   } catch {
     return undefined;
   }

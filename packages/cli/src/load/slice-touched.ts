@@ -38,13 +38,18 @@ function changedPaths(root: string, range: string, only: { def?: string; firstPa
   return [...new Set(text.split('\0').filter((p) => p !== ''))];
 }
 
-/** The merge base of two commits, or an empty string when git has none or fails. */
-function mergeBase(root: string, a: string, b: string): string {
-  try {
-    return execFileSync('git', ['merge-base', a, b], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-  } catch {
-    return '';
+/**
+ * The paths of slice k's own commits (`start..tip`), for a tip the default ref `def` already holds. The earliest commit on the default branch's first-parent line that holds the tip is where the slice came in: a merge commit
+ * that took the tip as its second parent (GitHub's merge button, `git merge --no-ff`) brings in exactly the commits the line did not hold before it, so those are the slice's, a teammate's pull merge on its branch included and
+ * what the default branch brought into the slice before it merged left out; any other way in (a fast-forward) left the slice's commits on the line itself, which is walked along its first parent.
+ */
+function mergedPaths(root: string, start: string, tip: string, def: string): string[] {
+  const line = execFileSync('git', ['rev-list', '--first-parent', '--ancestry-path', '--reverse', `${tip}..${def}`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }).split(String.fromCharCode(10))[0];
+  if (line !== undefined && line !== '') {
+    const parents = execFileSync('git', ['rev-list', '--parents', '-n', '1', line], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim().split(' ');
+    if (parents.length >= 3 && isAncestor(root, tip, parents[2])) return changedPaths(root, `${start}..${tip}`, { def: parents[1] });
   }
+  return changedPaths(root, `${start}..${tip}`, { firstParent: true });
 }
 
 /** True when `ancestor` is `of` or an ancestor of it; only exit 0 of `git merge-base --is-ancestor` means yes. */
@@ -91,14 +96,14 @@ export function sliceTouched(root: string, snapshot: RepoSnapshot, id: string, n
     for (const { n: k } of earlier) {
       const home = sliceHomeOf(snapshot, id, k);
       const startK = sliceStart(root, snapshot, id, k, NO_FIND);
-      // a branch that is gone (its pull request merged and it was deleted) ended where the default branch and this slice's history part: the merge base of HEAD with the default branch, when slice k started on that branch
-      const gone = home === undefined || def === undefined || startK === undefined || !isAncestor(root, startK, def) ? undefined : mergeBase(root, 'HEAD', def);
-      const tip = home === undefined ? undefined : (branchRef(root, home.branch) ?? (gone === '' ? undefined : gone));
-      if (home === undefined || tip === undefined) return { error: `git has no branch for slice ${k}${home === undefined ? '' : ` (${home.branch})`}` };
-      if (startK === undefined) return { error: `git cannot say where slice ${k} starts` };
-      // a slice the default branch already holds is read along its first-parent line: its commits are all on the default branch, with what the default branch brought into it
+      // a branch that is gone (its pull request merged and it was deleted) leaves no tip to read, and nothing a clone keeps can place it again (a squash or a rebase merge writes new commits, a merge since synced into this slice moves
+      // the merge base): git cannot say, so every earlier slice counts as touched and is judged again, never as delivering nothing
+      const tip = home === undefined ? undefined : branchRef(root, home.branch);
+      if (home === undefined || tip === undefined) return { error: `git has no branch for slice ${k}${home === undefined ? '' : ` (${home.branch}; merged and deleted, or not fetched)`}, so every earlier slice is judged again` };
+      if (startK === undefined) return { error: `git cannot say where slice ${k} starts, so every earlier slice is judged again` };
+      // a slice the default branch already holds is read as what its merge brought in; any other (a squash or rebase merge leaves the branch's own commits off the default branch) as the commits the default branch does not hold
       const merged = def !== undefined && isAncestor(root, tip, def);
-      const delivered = new Set(changedPaths(root, `${startK}..${tip}`, merged ? { firstParent: true } : { def }).filter(keep));
+      const delivered = new Set((merged ? mergedPaths(root, startK, tip, def as string) : changedPaths(root, `${startK}..${tip}`, { def })).filter(keep));
       const files = [...delivered].filter((p) => mine.has(p)).sort();
       if (files.length === 0) continue;
       const first = heads.find((r) => [...mineAt(r)].some((p) => delivered.has(p)));

@@ -138,33 +138,96 @@ it("risk:fail-open a file the default branch changed and both slices merged in i
   expect(section(r.out), r.out).toBeUndefined();
 }, 300_000);
 
-it("risk:fail-open slice 1's pull request merged and its branch deleted, here and on origin, still reads `slice 1 (merged)` in a clone that holds no record of the cut, not `cannot tell` (#523 item 3)", async () => {
+/** The text of the plan's `baseline:` line: the commit a slice-1 package reads from. */
+const baselineOf = (repo: string): string => /baseline: ([0-9a-f]+)/.exec(readFileSync(join(repo, 'accord', 'tickets', 'T-1', 'plan.md'), 'utf8'))?.[1] ?? '';
+const CANNOT = /^\(cannot tell: git (has no branch for slice 1|cannot say where slice 2 starts)/;
+
+it("risk:fail-open slice 1 merged by a real merge commit and its branch deleted, with slice 2 having synced the default branch since, is judged again (`cannot tell`), never read as delivering nothing (#523 item 3)", async () => {
   const repo = twoSlices('0.34.0', (r) => {
     writeFiles(r, { 'src/a.ts': 'export const a = "fixed in slice two";\n' });
     commitMsg(r, 'fix: slice one code, on slice two');
   });
-  // slice 1's pull request merged into the default branch and its branch was deleted; nothing but git's history says where it ended
-  gitRun(repo, 'update-ref', 'refs/heads/main', gitRun(repo, 'rev-parse', 't/T-1').trim());
+  gitRun(repo, 'switch', '-q', 'main');
+  mergeMsg(repo, 't/T-1', 'Merge pull request: slice one');
+  writeFiles(repo, { 'src/other.ts': 'export const other = 1;\n' });
+  commitMsg(repo, 'main: another team lands work');
+  gitRun(repo, 'switch', '-q', 'slice/T-1/2');
+  mergeMsg(repo, 'main', 'sync main into slice two');
   gitRun(repo, 'branch', '-D', 't/T-1');
   const r = await run(['review-package', 'T-1'], repo);
   expect(r.code, r.out + r.err).toBe(0);
-  expect(section(r.out)?.split('\n')[2], r.out).toBe('slice 1 (merged): src/a.ts — criteria: `@ac-1` export writes a csv');
+  expect(section(r.out)?.split('\n')[2], r.out).toMatch(CANNOT);
+  expect(section(r.out)).toContain('every earlier slice is judged again');
 }, 300_000);
 
-it("risk:fail-open a fix made on slice 1 after slice 2 was cut and merged forward is still a file slice 1 delivered once slice 1's branch is gone (#523 item 3)", async () => {
+it("risk:fail-open a slice 1 branch that git cannot place (renamed away) is judged again, and the package is read from the plan baseline, not refused (#523 item 3)", async () => {
   const repo = twoSlices('0.34.0');
-  gitRun(repo, 'switch', '-q', 't/T-1');
-  writeFiles(repo, { 'src/b.ts': 'export const b = 1;\n' });
-  commitMsg(repo, 'fix: slice one, after slice two was cut');
-  gitRun(repo, 'switch', '-q', 'slice/T-1/2');
-  mergeMsg(repo, 't/T-1', 'merge the fix of slice one forward');
-  writeFiles(repo, { 'src/b.ts': 'export const b = 2;\n' });
-  commitMsg(repo, 'feat: slice two edits the fix');
-  gitRun(repo, 'update-ref', 'refs/heads/main', gitRun(repo, 'rev-parse', 't/T-1').trim());
-  gitRun(repo, 'branch', '-D', 't/T-1');
+  gitRun(repo, 'branch', '-m', 't/T-1', 'work');
   const r = await run(['review-package', 'T-1'], repo);
   expect(r.code, r.out + r.err).toBe(0);
-  expect(section(r.out)?.split('\n')[2], r.out).toBe('slice 1 (merged): src/b.ts — criteria: `@ac-1` export writes a csv');
+  expect(r.out).toContain(`(${baselineOf(repo)}...HEAD`);
+  expect(section(r.out)?.split('\n')[2], r.out).toMatch(CANNOT);
+}, 300_000);
+
+it("risk:fail-open a squash merge of slice 1 with its branch deleted leaves the package read from the plan baseline and every earlier slice judged again, and a rebase merge does the same (#523 item 3)", async () => {
+  for (const how of ['squash', 'rebase'] as const) {
+    const repo = twoSlices('0.34.0', (r) => {
+      writeFiles(r, { 'src/a.ts': 'export const a = "fixed in slice two";\n' });
+      commitMsg(r, 'fix: slice one code, on slice two');
+    });
+    const code = gitRun(repo, 'rev-list', '-n1', '--grep=code one', 't/T-1').trim();
+    gitRun(repo, 'switch', '-q', 'main');
+    if (how === 'squash') {
+      gitRun(repo, 'merge', '--squash', 't/T-1');
+      commitMsg(repo, 'squash: slice one (#1)');
+    } else {
+      gitRun(repo, 'cherry-pick', code);
+    }
+    gitRun(repo, 'switch', '-q', 'slice/T-1/2');
+    gitRun(repo, 'branch', '-D', 't/T-1');
+    const r = await run(['review-package', 'T-1'], repo);
+    expect(r.code, how + r.out + r.err).toBe(0);
+    expect(r.out, how).toContain(`(${baselineOf(repo)}...HEAD`);
+    expect(section(r.out)?.split('\n')[2], how + r.out).toMatch(CANNOT);
+  }
+}, 600_000);
+
+it("risk:fail-open a squash-merged slice 1 whose branch is still here is read from its own commits, so slice 2's edit of its file is found (#523 item 3)", async () => {
+  const repo = twoSlices('0.34.0', (r) => {
+    writeFiles(r, { 'src/a.ts': 'export const a = "fixed in slice two";\n' });
+    commitMsg(r, 'fix: slice one code, on slice two');
+  });
+  gitRun(repo, 'switch', '-q', 'main');
+  gitRun(repo, 'merge', '--squash', 't/T-1');
+  commitMsg(repo, 'squash: slice one (#1)');
+  gitRun(repo, 'switch', '-q', 'slice/T-1/2');
+  const r = await run(['review-package', 'T-1'], repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(section(r.out)?.split('\n')[2], r.out).toBe('slice 1 (not merged yet): src/a.ts — criteria: `@ac-1` export writes a csv');
+}, 300_000);
+
+it("risk:fail-open a teammate's commit pulled into slice 1's own branch by a merge is slice 1's work once slice 1 is merged by a real merge commit (#523 item 3)", async () => {
+  const repo = claimedRepo('0.34.0', {}, SLICES);
+  dirs.push(repo);
+  codeCommit(repo, 'one');
+  gitRun(repo, 'switch', '-q', '-c', 'teammate');
+  writeFiles(repo, { 'src/c.ts': 'export const c = 1;\n' });
+  commitMsg(repo, 'feat: teammate adds c');
+  gitRun(repo, 'switch', '-q', 't/T-1');
+  writeFiles(repo, { 'src/y.ts': 'export const y = 1;\n' });
+  commitMsg(repo, 'feat: local commit');
+  mergeMsg(repo, 'teammate', 'pull the teammate');
+  gitRun(repo, 'switch', '-q', '-c', 'slice/T-1/2');
+  writeFiles(repo, { 'src/two.ts': 'export const two = 2;\n' });
+  commitMsg(repo, 'feat: slice two');
+  writeFiles(repo, { 'src/c.ts': 'export const c = 2;\n' });
+  commitMsg(repo, 'feat: slice two edits the teammate file');
+  gitRun(repo, 'switch', '-q', 'main');
+  mergeMsg(repo, 't/T-1', 'Merge pull request: slice one');
+  gitRun(repo, 'switch', '-q', 'slice/T-1/2');
+  const r = await run(['review-package', 'T-1'], repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(section(r.out)?.split('\n')[2], r.out).toBe('slice 1 (merged): src/c.ts — criteria: `@ac-1` export writes a csv');
 }, 300_000);
 
 it("risk:fail-open a hand edit made inside the merge of slice 1 into slice 2 (a conflict resolved) is slice 2's change to a file slice 1 delivered (#523 item 3)", async () => {

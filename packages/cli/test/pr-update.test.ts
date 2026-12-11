@@ -1,7 +1,7 @@
 // GitHub #523 (item 3): `accord pr --update <id>` reads the open pull request with `gh`, rebuilds accord's marked block and replaces only that span, keeping every other byte of the body, and sends it with
 // `gh pr edit --body-file` after reading the body again just before sending. `gh` is intercepted as in pr-wait-closing.test.ts (a recorded argv array, never a spawn); git stays real in tmp sandboxes. The running release
 // is mocked as 0.34.0, the cut-off of the block and of the claim check.
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { bodyFile, branch as branchOf, checkFile, claimsFile, fakePull, headOf, judgeReply, liveBody, OLD, PROSE, recordCheck } from './helpers/pr-body.js';
@@ -91,7 +91,7 @@ it('risk:data-loss a failed send puts the body that was read back and prints one
   expect(lines).toHaveLength(1);
   expect(lines[0]).toContain('HTTP 502: bad gateway');
   expect(lines[0]).not.toContain('second line');
-  expect(existsSync(join(repo, '.git', 'accord-body-7-was.md'))).toBe(false);
+  expect(readdirSync(join(repo, '.git')).filter((f) => f.startsWith('accord-body-'))).toEqual([]);
 }, 240_000);
 
 
@@ -248,3 +248,19 @@ it('risk:fail-open a reply file that cannot be read, and a --checked with no cla
   expect(missing.out).not.toContain('refused:');
   expect(fake.edits()).toHaveLength(0);
 }, 300_000);
+
+it('risk:data-loss a failed send does not put the body read over an edit someone made after it: the edit is left and the line says so, and the temp files carry the process id', async () => {
+  const repo = branch();
+  const live = await liveBody(repo);
+  const head = headOf(repo);
+  recordCheck(repo, live, head);
+  const edited = live + '\nA reviewer edited this while the send was failing.\n';
+  const fake = pull({ head, bodies: [live, live, edited], failures: 1 });
+  const r = await run(['pr', '--update', 'T-1'], repo);
+  expect(r.code, r.out + r.err).toBe(1);
+  expect(fake.sent).toEqual([live.replace(OLD, head)]);
+  expect(r.out).toContain('was not sent back');
+  const sentFrom = fake.edits()[0][fake.edits()[0].indexOf('--body-file') + 1];
+  expect(sentFrom).toContain(`-${process.pid}-`);
+  expect(readdirSync(join(repo, '.git')).filter((f) => f.startsWith('accord-body-'))).toEqual([]);
+}, 240_000);

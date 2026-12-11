@@ -2087,6 +2087,19 @@ export function gitFilesAt(root: string, ref: string, paths: readonly string[], 
   return files;
 }
 
+/**
+ * The text of accord/config.yml at the merge base of HEAD with the default ref, which is where the gates read the base `sensitive:` list; undefined when there is no default ref, no merge base or no such file at it.
+ * Callers that only use the text to widen a check (a trigger) read this as "the base lists nothing more".
+ */
+export function baseConfigOf(root: string): string | undefined {
+  try {
+    const def = defaultRefOf(root);
+    return def === undefined ? undefined : gitFilesAt(root, mergeBaseOf(root, def, 'HEAD'), ['accord/config.yml'])['accord/config.yml'];
+  } catch {
+    return undefined;
+  }
+}
+
 /** ST-LN-81: every blob of `commit` with its size, from one `git ls-tree -r -z -l`; a submodule is skipped. */
 export function gitTreeAt(root: string, commit: string): { path: string; sha: string; size: number }[] {
   let out: string;

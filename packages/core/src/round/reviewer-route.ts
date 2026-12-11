@@ -1,6 +1,7 @@
 // which model and effort a reviewer dispatch gets. One pure function, read by the printed dispatch lines,
 // `accord config explain` and the hook guard (checkReviewerDispatch), so no caller adds lens, lane or trigger fields beside the route lookup.
 import { matches } from '../gate/scope.js';
+import { configLists } from '../load/config.js';
 import { laneTicket } from '../gate/work.js';
 import { AGENT_DEFAULTS, REVIEWER_AGENTS, UI_REVIEWER } from '../skills/agents.js';
 import { progressOf } from '../status/stage.js';
@@ -113,10 +114,12 @@ export function reviewerDispatchLine(agent: string, pick: { model: string; effor
 
 /**
  * the triggers one reviewer package carries: `security` as the caller read it (the package's `## Security triggers` names a trigger), and `sensitive` when a changed path of the package matches an entry of
- * `sensitive:` in accord/config.yml, by the matcher gate.sensitive-touched uses. Pure, so the printed package line, the lens fact and the refusals of `accord round` and `accord gate done` all read one answer.
+ * `sensitive:` in accord/config.yml, by the matcher gate.sensitive-touched uses. `baseConfig` is the text of accord/config.yml where the branch left the default branch: its entries count with the
+ * checked-out ones, as they do for that gate, so a branch cannot lift the trigger from its own diff by deleting an entry. Pure, so the printed package line, the lens fact and the refusals of
+ * `accord round` and `accord gate done` all read one answer.
  */
-export function packageTriggers(config: Pick<AccordConfig, 'sensitive'> | undefined, changed: readonly string[], security: boolean): { security: boolean; sensitive: boolean } {
-  const entries = Object.values(config?.sensitive ?? {}).flat();
+export function packageTriggers(config: Pick<AccordConfig, 'sensitive'> | undefined, changed: readonly string[], security: boolean, baseConfig?: string): { security: boolean; sensitive: boolean } {
+  const entries = [...Object.values(config?.sensitive ?? {}).flat(), ...configLists(baseConfig).sensitive.map((e) => e.path)];
   return { security, sensitive: entries.length > 0 && changed.some((p) => entries.some((e) => matches(e, p))) };
 }
 

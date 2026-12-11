@@ -1,7 +1,7 @@
 // Phase 17 D-05, D-06 (17-03): the nested reviewer keys validate, and one pure function resolves model and effort per field by
 // trigger > lens > lane > models.<route> > default.
 import { describe, expect, it } from 'vitest';
-import { AGENT_DEFAULTS, LENS_DEFAULTS, loadConfig, reviewerDispatchLine, reviewerRoute } from '../src/index.js';
+import { AGENT_DEFAULTS, LENS_DEFAULTS, loadConfig, packageTriggers, reviewerDispatchLine, reviewerRoute } from '../src/index.js';
 import type { AccordConfig, ReviewerAt } from '../src/index.js';
 
 const BASE = ['accord: "1.0.0"', 'profile: maintain', 'tracker:', '  adapter: none', 'design:', '  tokens: ""', 'roles: [ba, dev]', 'runtimes: [claude]', ''].join('\n');
@@ -151,6 +151,21 @@ describe('risk:regression C-4: no models key keeps today\'s routes', () => {
     expect(reviewerRoute(undefined, { route: 'reviewer' })).toMatchObject({ model: 'sonnet', effort: 'medium' });
     expect(reviewerRoute(undefined, { route: 'reviewer.final' })).toMatchObject({ model: 'opus', effort: 'medium' });
     expect(reviewerRoute({}, { route: 'reviewer', lane: 'M' })).toMatchObject({ model: 'sonnet', effort: 'medium' });
+  });
+});
+
+describe('packageTriggers', () => {
+  const BASE_CONFIG = 'accord: "0.34.0"\nsensitive:\n  auth: [src/auth/]\n';
+  it('risk:fail-open a branch that drops a sensitive entry from its own config.yml still carries the trigger of the base config', () => {
+    const branch = { sensitive: {} };
+    expect(packageTriggers(branch, ['src/auth/login.ts'], false)).toEqual({ security: false, sensitive: false });
+    expect(packageTriggers(branch, ['src/auth/login.ts'], false, BASE_CONFIG)).toEqual({ security: false, sensitive: true });
+  });
+  it('risk:regression the base entries add to the branch entries and a path under neither is not sensitive', () => {
+    const branch = { sensitive: { pay: ['src/pay/'] } };
+    expect(packageTriggers(branch, ['src/pay/a.ts'], false, BASE_CONFIG).sensitive).toBe(true);
+    expect(packageTriggers(branch, ['src/other/a.ts'], false, BASE_CONFIG).sensitive).toBe(false);
+    expect(packageTriggers(undefined, ['src/auth/a.ts'], false, 'not: [a mapping').sensitive).toBe(false);
   });
 });
 

@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { claimPinBefore, mapLayoutOf, normaliseText, packageTriggers, reviewSkipped, SECURITY_OFF_FROM, SECURITY_TRIGGER_FROM, securityExemptRounds, securitySpec, securityTriggers, stageOff, triggerText, workOf } from '@accord-dev/accord-core';
 import type { RepoSnapshot, SecurityFacts, SkillFile } from '@accord-dev/accord-core';
-import { defaultRefOf, gitFilesAt, UsageError } from './fs.js';
+import { baseConfigOf, defaultRefOf, gitFilesAt, UsageError } from './fs.js';
 import { packageDiff, roundOneBase, why } from './package-diff.js';
 import { whyGit } from './round-facts.js';
 
@@ -102,6 +102,7 @@ function factsFor(root: string, snapshot: RepoSnapshot, id: string, rendered: ()
     const generated = snapshot.config?.generated ?? [];
     const def = defaultRefOf(root);
     const exemptRounds = securityExemptRounds(snapshot, id);
+    const baseConfig = baseConfigOf(root);
     let list: readonly SkillFile[] | undefined;
     const once = (): readonly SkillFile[] => (list ??= rendered()); // at most one render per command
     const rounds = ranges.rounds.map((r, k) => {
@@ -113,7 +114,7 @@ function factsFor(root: string, snapshot: RepoSnapshot, id: string, rendered: ()
         throw new Error(`git failed reading the package of review round ${k + 1}: ${e instanceof UsageError ? e.message : why(e)}`, { cause: e });
       }
       const exempt = exemptCopies(root, r.head, pkg.changed, once);
-      const sensitive = packageTriggers(snapshot.config, pkg.changed, false).sensitive;
+      const sensitive = packageTriggers(snapshot.config, pkg.changed, false, baseConfig).sensitive;
       return { head: r.head, triggers: securityTriggers(spec, pkg.diff, pkg.changed, { generated, unreadable: pkg.unread, exempt }).map(triggerText), ...(sensitive ? { sensitive: true as const } : {}) };
     });
     return { rounds };
@@ -150,6 +151,7 @@ export function reviewOffFacts(root: string, snapshot: RepoSnapshot, id: string,
     const generated = snapshot.config?.generated ?? [];
     let list: readonly SkillFile[] | undefined;
     const once = (): readonly SkillFile[] => (list ??= rendered()); // at most one render per command
+    const baseConfig = baseConfigOf(root);
     let sensitive = false;
     const triggersFrom = (from: string): string[] => {
       let pkg;
@@ -158,7 +160,7 @@ export function reviewOffFacts(root: string, snapshot: RepoSnapshot, id: string,
       } catch (e) {
         throw new Error(`git failed reading the ticket's diff from ${from}: ${e instanceof UsageError ? e.message : why(e)}`, { cause: e });
       }
-      if (from === base) sensitive = packageTriggers(snapshot.config, pkg.changed, false).sensitive;
+      if (from === base) sensitive = packageTriggers(snapshot.config, pkg.changed, false, baseConfig).sensitive;
       const exempt = exemptCopies(root, 'HEAD', pkg.changed, once);
       return securityTriggers(spec, pkg.diff, pkg.changed, { generated, unreadable: pkg.unread, exempt }).map(triggerText);
     };

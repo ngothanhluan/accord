@@ -18,7 +18,7 @@ const SECURITY_LINE = /^(?:[-*]\s+)?security:(.*)$/i;
 // Phase 11 D-05: a version 2 review round's lens line, after at most one list marker: `Lens: <name> ran`, the name by the lens name rule; any other `Lens:` line is kept as unread.
 const LENS_LINE = /^(?:[-*]\s+)?lens:\s*(.*)$/i;
 // GitHub #521: a version 2 review round's answer on an approach risk the owner accepted, after at most one list marker; any other line that starts `Approach risk` is kept as unread. Case does not matter, as for the Security line.
-const APPROACH_RISK_START = /^(?:[-*]\s+)?approach risk\b/i;
+export const APPROACH_RISK_START = /^(?:[-*]\s+)?approach risk\b/i;
 // The place is `<path>:<line>` or a line range `<path>:<a>-<b>`; the answer is kept only when approachRiskPlace reads it (b not below a).
 const APPROACH_RISK_LINE = /^(?:[-*]\s+)?approach risk ([1-9][0-9]*)\.([1-9][0-9]*)(?: cycle ([1-9][0-9]*))?: (holds|does not hold) — (\S+:[1-9][0-9]*(?:-[1-9][0-9]*)?)$/i;
 const APPROACH_RISK_PLACE = /^(\S+):([1-9][0-9]*)(?:-([1-9][0-9]*))?$/;

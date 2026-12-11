@@ -1,7 +1,7 @@
 // GitHub #521 (last item, part 2): a reviewer answers each approach risk the owner accepted with one line, `Approach risk <r>.<n>[ cycle <k>]: holds|does not hold — <path>:<line>`. `appendRound` copies exactly that
 // grammar into a version 2 review round, and `parseRounds` reads it back; any other line that starts `Approach risk` is kept as unread. The tests state behaviour only.
 import { expect, it } from 'vitest';
-import { APPROACH_ACCEPT_FROM, STAGE_OF, appendRound, approachRiskProblems, gateDone, loadSnapshot, parseRounds, placeKeyAt } from '../src/index.js';
+import { APPROACH_ACCEPT_FROM, STAGE_OF, appendRound, approachRiskPlace, approachRiskProblems, gateDone, loadSnapshot, parseRounds, placeKeyAt } from '../src/index.js';
 import type { AppendOptions, RepoSnapshot } from '../src/index.js';
 import { DONE_RULES, DONE_S_RULES } from '../src/gate/rules.js';
 import { CONFIG, P, done, laneTicket } from '../../../test/helpers/lane.js';
@@ -31,16 +31,40 @@ it('risk:parsing the two answer lines of a reply are copied verbatim into the ro
   expect(read(r.text).approachRiskUnread).toBeUndefined();
 });
 
-it('risk:parsing an answer with no place, an answer that is neither holds nor does not hold, and a round or number of 0 are kept as unread, and a reply cannot write them into the record', () => {
+it('risk:fail-open an answer with no place, an answer that is neither holds nor does not hold, and a round or number of 0 are kept as unread by the record, and a review reply holding one is refused at its line, naming the two answer forms, writing nothing', () => {
   const bad = ['Approach risk 1.2: holds', 'Approach risk 1.2: maybe — a.ts:1', 'Approach risk 0.2: holds — a.ts:1', 'Approach risk 1.2: holds — a.ts:0'];
   const text = round(...bad);
   expect(read(text).approachRisks).toBeUndefined();
   expect(read(text).approachRiskUnread?.map((u) => u.text)).toEqual(bad);
   expect(read(text).approachRiskUnread?.map((u) => u.line)).toEqual([5, 6, 7, 8]);
-  const r = ok(appendRound('review', undefined, [...bad, 'No findings'].join('\n'), OPTS));
-  for (const b of bad) expect(r.text).not.toContain(b);
-  expect(read(r.text).approachRisks).toBeUndefined();
-  expect(read(r.text).approachRiskUnread).toBeUndefined();
+  const reply = ['The accepted risks, answered.', ...bad, '- Approach risk 1.2: does not hold — a.ts:5-3', 'No findings'];
+  const refused = appendRound('review', undefined, reply.join('\n'), OPTS);
+  if (!('faults' in refused)) throw new Error('written, not refused:\n' + refused.text);
+  expect(refused.faults.map((f) => f.line)).toEqual([2, 3, 4, 5, 6]);
+  for (const f of refused.faults) {
+    expect(f.of).toBe('reply');
+    expect(f.reason).toContain('Approach risk <r>.<n>: holds — <path>:<line>');
+    expect(f.reason).toContain('Approach risk <r>.<n>: does not hold — <path>:<line>');
+  }
+  expect(refused.faults[1].reason).toContain('Approach risk 1.2: maybe — a.ts:1');
+  // a plan or approach reply keeps such a line as prose, as before
+  const critic = ok(appendRound('approach', undefined, ['Approach risk 1.2: maybe — a.ts:1', '1. Should — the impact list misses the export caller'].join('\n'), { file: 'accord/tickets/T-1/approach-review.md', noNice: true }));
+  expect(critic.proseSkipped).toBe(1);
+  expect(critic.text).not.toContain('Approach risk');
+});
+
+it('risk:parsing an answer citing a line range is copied verbatim and read back with its place as written; a range whose end is below its start or that holds a line 0 is kept as unread', () => {
+  const RANGE = 'Approach risk 1.2: holds — src/send.ts:41-44';
+  const r = ok(appendRound('review', undefined, [RANGE, 'No findings'].join('\n'), OPTS));
+  expect(r.text).toContain(`\n${RANGE}\n`);
+  expect(read(r.text).approachRisks).toEqual([{ line: r.text.split('\n').indexOf(RANGE) + 1, round: 1, n: 2, cycle: 1, holds: true, place: 'src/send.ts:41-44' }]);
+  expect(approachRiskPlace('src/send.ts:41-44')).toEqual({ file: 'src/send.ts', line: 44 });
+  expect(approachRiskPlace('src/send.ts:41')).toEqual({ file: 'src/send.ts', line: 41 });
+  expect(approachRiskPlace('src/send.ts:7-7')).toEqual({ file: 'src/send.ts', line: 7 });
+  for (const place of ['a.ts:5-3', 'a.ts:0-3', 'a.ts:3-0', 'a.ts:0', 'a.ts']) expect(approachRiskPlace(place), place).toBeUndefined();
+  const odd = ['Approach risk 1.2: holds — a.ts:5-3', 'Approach risk 1.2: holds — a.ts:0-3', 'Approach risk 1.2: holds — a.ts:3-0'];
+  expect(read(round(...odd)).approachRisks).toBeUndefined();
+  expect(read(round(...odd)).approachRiskUnread?.map((u) => u.text)).toEqual(odd);
 });
 
 it('risk:parsing the line is read the way the Security line is: after one list marker, in any letter case', () => {
@@ -194,6 +218,20 @@ it('risk:fail-open an answer whose place the host found missing from the tree is
   expect(problems({ ...holds, places: { 'T-1': { [placeKeyAt(H(1), 'src/x.ts', 3)]: false } } })).toHaveLength(1);
   // a fact about the working tree (or another head) is no fact about round 1's head
   expect(problems({ ...snap, places: { 'T-1': { 'src/x.ts:3': false, [placeKeyAt(H(2), 'src/x.ts', 3)]: false } } })).toEqual([]);
+});
+
+it('risk:fail-open an answer citing a line range is checked at its last line: a fact keyed there that says the line is missing is a problem naming the range, and one that says it exists is not', () => {
+  const RANGE_AT = 'Approach risk 1.2: does not hold — src/x.ts:3-7';
+  const snap = build({ lines: ['No findings', RANGE_AT] });
+  const at = (line: number, found: boolean): RepoSnapshot => ({ ...snap, places: { 'T-1': { [placeKeyAt(H(1), 'src/x.ts', line)]: found } } });
+  const missing = problems(at(7, false));
+  expect(missing).toHaveLength(1);
+  expect(missing[0].line).toBe(6);
+  expect(missing[0].reason).toContain('src/x.ts:3-7, and that place does not exist in the tree of the head round 1 recorded');
+  expect(missing[0].reason).toContain('with at least 7 lines');
+  expect(problems(at(7, true))).toEqual([]);
+  // a fact about the first line of the range says nothing about the range
+  expect(problems(at(3, false))).toEqual([]);
 });
 
 it('risk:fail-open an accept the ledger gained after round 1 was recorded is not asked of round 1, which only round 1 could answer; one it held then still is', () => {

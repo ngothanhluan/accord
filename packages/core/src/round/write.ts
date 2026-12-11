@@ -15,7 +15,7 @@ import { SECRET_FIX, secretProblem } from '../product/secret.js';
 import { riskSet } from './answers.js';
 import { kindListText, KIND_SYNTAX } from './kinds.js';
 import type { RoundKind } from './next.js';
-import { approachRiskPlace, cutFinding, cycleOpen, parseRounds, readPlaces } from './record.js';
+import { APPROACH_RISK_START, approachRiskPlace, cutFinding, cycleOpen, parseRounds, readPlaces } from './record.js';
 
 /** One reason a reply or the record cannot be written: the line (of the reply, or of the record as it would read) and what to do. */
 export interface AppendFault {
@@ -109,6 +109,7 @@ const NOT_INTERFACE = /^Not an interface:\s+\S.*?\s+—\s+.*\S$/;
 // GitHub #521: a reviewer's answer on an approach risk the owner accepted; anchored, one place token of a path with no space, a colon and a line from 1 or a line range (approachRiskPlace reads it). Read back by the record
 // reader through the same shape.
 const APPROACH_RISK = /^Approach risk [1-9][0-9]*\.[1-9][0-9]*(?: cycle [1-9][0-9]*)?: (?:holds|does not hold) — (\S+:[1-9][0-9]*(?:-[1-9][0-9]*)?)$/i;
+const APPROACH_FORMS = 'Approach risk <r>.<n>: holds — <path>:<line>" or "Approach risk <r>.<n>: does not hold — <path>:<line>';
 const approachRiskAnswer = (line: string): boolean => {
   const m = APPROACH_RISK.exec(line);
   return m !== null && approachRiskPlace(m[1]) !== undefined;
@@ -181,6 +182,12 @@ function scanReply(reply: string, review: boolean, earlierKinds = false): Scan {
       }
       if (CONFIRMED.test(kept) || NOT_INTERFACE.test(kept) || approachRiskAnswer(kept) || SAFE_ALONE.test(kept) || SLOP_OK.test(kept)) {
         out.copied.push({ line, text: kept });
+        block = undefined;
+        return;
+      }
+      // GitHub #521: a line that starts `Approach risk` and is not the answer form is a reviewer's answer accord cannot read; it is refused here, by its line, never skipped as prose (the reader refuses it at accord round too)
+      if (APPROACH_RISK_START.test(kept)) {
+        fault(line, `a line that starts Approach risk accord cannot read ("${shown(kept)}"); write "${APPROACH_FORMS}"`);
         block = undefined;
         return;
       }
@@ -406,7 +413,9 @@ export function appendRound(kind: RoundKind, recordText: string | undefined, rep
         insertAt = (tail ?? at - 1) + 1;
       }
     }
-    lines.splice(insertAt, 0, ...findingLines, ...copiedLines.filter((c) => !lines.some((l) => l.text === c.text)));
+    // a copied line and the lens line are searched in the last round only: the gates read them from the round they belong to, so a line an earlier round holds does not stand for this one
+    const inRound = (text: string): boolean => section().some((i) => lines[i].text.trim() === text);
+    lines.splice(insertAt, 0, ...findingLines, ...copiedLines.filter((c) => !inRound(c.text)));
     if (review && security !== undefined) {
       const existing = section().find((i) => SECURITY_LINE.test(lines[i].text.trim()));
       if (existing !== undefined) {
@@ -415,7 +424,7 @@ export function appendRound(kind: RoundKind, recordText: string | undefined, rep
         lines.splice(((section().filter((i) => lines[i].text.trim() !== '').pop() ?? at - 1) + 1), 0, { text: security });
       }
     }
-    if (review && lensLine !== undefined && !(lastRound!.lenses ?? []).includes(opts.lensRan!) && !lines.some((l) => l.text.trim() === lensLine)) {
+    if (review && lensLine !== undefined && !(lastRound!.lenses ?? []).includes(opts.lensRan!) && !inRound(lensLine)) {
       lines.splice(((section().filter((i) => lines[i].text.trim() !== '').pop() ?? at - 1) + 1), 0, { text: lensLine });
     }
   }

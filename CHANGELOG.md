@@ -7,6 +7,8 @@ Each section lists what changes for tickets in flight and for repositories pinne
 ### Fixes
 
 - `accord pr --update` judges only the sentences under the template sections the session writes, and keeps a teammate's note around accord's block, under a heading accord filled or under a heading of their own without judging it; a body with no template holds no claim, and `accord pr wait` says nothing of prose when the body holds none. (#523)
+- `accord record round --lens <name> --append` writes `Lens: <name> ran` into the last round when an earlier round already holds that line, so a final review round after a round 1 that ran the smell lens records its own lens line; an appended copied line (`Confirmed wording-only:`, `Not an interface:`, `slop:`, `Proposed:`, `Approach risk`, `Safe alone:`) is written into the last round though an earlier round holds it. (#521)
+- An approach risk answer may cite a line range, `Approach risk <r>.<n>: does not hold — <path>:<line>-<line>`, whose last line must exist in the tree of the head round 1 recorded; a reply line that starts `Approach risk` in a form accord cannot read is refused by `accord record round` with its line, instead of being skipped as prose. (#521)
 
 ## 0.34.0 — 2026-12-11
 

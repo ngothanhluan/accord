@@ -28,9 +28,10 @@ export function approve(ctx: CommandContext, id: string): number {
     }
   }
   // ST-LN-91 D-22: an open data-loss or security approach finding is no risk to approve with; CR-01: nor is an approach record accord cannot read.
-  const { blocking, problems, error, waiting } = approachFacts(ctx, id);
-  if (blocking.length > 0 || problems.length > 0) {
-    ctx.stdout.write(blockedApproval(id, blocking, error, problems, waiting));
+  // Each Must or Should the approach critic left open needs the owner's accept in the ledger first (a ticket claimed before APPROACH_ACCEPT_FROM is asked none).
+  const { blocking, problems, error, waiting, unaccepted } = approachFacts(ctx, id);
+  if (blocking.length > 0 || problems.length > 0 || unaccepted.length > 0) {
+    ctx.stdout.write(blockedApproval(id, blocking, error, problems, waiting, unaccepted));
     return 1;
   }
   const hash = approvedHash(ticket);

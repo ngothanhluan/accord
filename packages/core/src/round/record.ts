@@ -17,6 +17,9 @@ const SHA = /^[0-9a-f]{7,40}$/i;
 const SECURITY_LINE = /^(?:[-*]\s+)?security:(.*)$/i;
 // Phase 11 D-05: a version 2 review round's lens line, after at most one list marker: `Lens: <name> ran`, the name by the lens name rule; any other `Lens:` line is kept as unread.
 const LENS_LINE = /^(?:[-*]\s+)?lens:\s*(.*)$/i;
+// GitHub #521: a version 2 review round's answer on an approach risk the owner accepted, after at most one list marker; any other line that starts `Approach risk` is kept as unread. Case does not matter, as for the Security line.
+const APPROACH_RISK_START = /^(?:[-*]\s+)?approach risk\b/i;
+const APPROACH_RISK_LINE = /^(?:[-*]\s+)?approach risk ([1-9][0-9]*)\.([1-9][0-9]*)(?: cycle ([1-9][0-9]*))?: (holds|does not hold) — (\S+:[1-9][0-9]*)$/i;
 const LENS_RAN = /^([a-z0-9][a-z0-9-]*) ran$/;
 // The rules a round's package delivered, a line the host writes (accord record round) after the findings: `Delivered: <rule id> <hash>[; ...]`, read by parseDelivered; only a plan or approach record or a version 2 review record holds it.
 const DELIVERED_LINE = /^(?:[-*]\s+)?Delivered:/;
@@ -506,6 +509,13 @@ function readRounds(file: string, text: string, kind: 'review' | 'plan' | 'appro
         if (named !== null) {
           if (!(target!.lenses ?? []).includes(named[1])) (target!.lenses ??= []).push(named[1]);
         } else (target!.lensUnread ??= []).push({ line: l.line, text: t.trim().length > 160 ? t.trim().slice(0, 157) + '...' : t.trim() });
+        continue;
+      }
+      // GitHub #521: the approach-risk answer, read in the same place and for the same records as the lens line.
+      if (version2 && kind === 'review' && target !== undefined && APPROACH_RISK_START.test(t.trim())) {
+        const risk = APPROACH_RISK_LINE.exec(t.trim());
+        if (risk !== null) (target.approachRisks ??= []).push({ line: l.line, round: Number(risk[1]), n: Number(risk[2]), cycle: risk[3] === undefined ? 1 : Number(risk[3]), holds: risk[4].toLowerCase() === 'holds', place: risk[5] });
+        else (target.approachRiskUnread ??= []).push({ line: l.line, text: t.trim().length > 160 ? t.trim().slice(0, 157) + '...' : t.trim() });
         continue;
       }
       const r = readLine(t);

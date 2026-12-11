@@ -19,7 +19,15 @@ shortens what the yes covers; it never narrows it. This step is done when
    view lists are the Must and Should approach findings still open, never a
    Nice, and the risk findings the owner dropped and, on a ticket claimed before 0.4.1,
    every open risk-marked finding, a Nice included; the owner accepts them
-   with the yes. When the view has a `## Blocking findings` part, an open
+   with the yes. When the view has an `## Owner accept needed` part, put each
+   finding listed there to the owner in plain words before the yes, one question
+   per finding as `./ask.md` says. For each yes, write the line the view prints,
+   with the owner's own words, under `## Owner decisions` in
+   `accord/tickets/<id>/ledger.md` (add the heading when it is absent) and commit
+   it before `accord approve` runs; it is never a Ruling and never goes into the
+   ticket's `## Decisions`. A no to a finding is a no to the approval: go to
+   step 5 with the owner's words as the Correction.
+   When the view has a `## Blocking findings` part, an open
    `risk: data-loss` or `risk: security` finding, the owner cannot say yes:
    `accord approve` refuses while one is open. Show the part, say so, and ask
    for the no and its Correction (step 5) instead of the yes. A `record problem:`
@@ -35,7 +43,9 @@ shortens what the yes covers; it never narrows it. This step is done when
    Decisions, Corrections and Approach as written there, which the view
    shortens and the file holds in full.
 
-4. On yes, run `accord approve <id>`. When it exits 1 and prints `Blocking findings:`,
+4. On yes, run `accord approve <id>`. When it exits 1 and prints `Owner accept needed:`,
+   write the lines it lists as step 2 says, from the owner's words, and run it again.
+   When it exits 1 and prints `Blocking findings:`,
    the approval is refused: never edit the findings or the ticket to get past it;
    go to step 5 as for a no. When it prints `Record problems:`, correct only how a line is
    written, as `accord record round` writes it: rewrite a mark accord cannot read

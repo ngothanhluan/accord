@@ -193,6 +193,9 @@ it('risk:regression the pull request of a slice built in another repository ends
   expect(other.endsWith('\n\nRefs o/r#7\n')).toBe(true);
   expect(closingLines(other)).toEqual(['Refs o/r#7']);
 
+  // the fixture's ticket is read under the new rules (claimed under 0.22.0 on a default branch pinned higher): its one outside file carries a Ruling (#523)
+  writeFiles(r.svc, { 'accord/tickets/ST-9/ledger.md': ['## Rulings', '- Ruling: `accord/config.yml` the fixture pin — fixture — none', ''].join('\n') });
+  commitAll(r.svc);
   const here = await run(['pr', 'ST-9', '--slice', '2'], r.svc);
   expect(here.code, here.out + here.err).toBe(0);
   const last = readFileSync(join(r.svc, '.git', 'accord-pr-ST-9.md'), 'utf8');

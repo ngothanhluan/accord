@@ -1,11 +1,11 @@
 // Phase 15 D-22, D-21: `accord pr wait <id>` follows a ticket's pull request with `gh` and runs no model. It asks on a rhythm and ends on the first of: merged, closed,
 // new feedback from a collaborator, a failed check, or the time limit. It reads the pull request, moves the base of the next slice's pull request onto the default branch, and may send the last
-// slice's body back once (the closing check below); no ticket, record or ref is written, and nothing outlives the command.
-// The sentence at the top of pr.ts, "it never calls gh" (Phase 8.1 D-03), binds `accord pr build`, the body builder; this is a separate command and is the one place that asks `gh`.
+// slice's body back once (the closing check below), and makes accord's marked block of the body current when it sees a newer head (keepBlock); no ticket, record or ref is written, and nothing outlives the command.
+// The sentence at the top of pr.ts, "it never calls gh" (Phase 8.1 D-03), binds `accord pr build`, the body builder (its `--update` is the one option that calls `gh`); this is a separate command and is the one place that asks `gh`.
 // Every line it prints is a row of the output grammar in 15-06-PLAN.md (P1 to P2 progress, F1 to F5 final with exit 0, U1 and U2 with exit 2): the last stdout line of a run is one final line.
 import { rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { baseMovable, headCommitDate, newestPr, prWaitVerdict, SAFE_BRANCH, trackerLine, workOf } from '@accord-dev/accord-core';
+import { baseMovable, blockHead, headCommitDate, newestPr, prWaitVerdict, SAFE_BRANCH, trackerLine, workOf } from '@accord-dev/accord-core';
 import type { InlineComment, PrRef, PrView, WaitVerdict } from '@accord-dev/accord-core';
 import { gitDefaultRef, UsageError } from '../load/fs.js';
 import { ghFirstLine, ghRepoOfDeclared, ghRun } from '../load/gh.js';
@@ -13,6 +13,8 @@ import { resolveRepo } from '../load/repos.js';
 import { shown } from '../load/script-trust.js';
 import { sliceHomeOf } from '../load/slice-size.js';
 import type { CommandContext } from '../run.js';
+import { syncBody } from './pr-body-sync.js';
+import { blockedBody, blockLane, checkedAt } from './pr.js';
 import { branchOf, git, ID } from './worktree.js';
 
 /** `gh` is asked this often: 120 minutes is 160 calls, far under the hourly limit of the API (Phase 15 research 3.3). */
@@ -103,7 +105,7 @@ function gh(ctx: CommandContext, args: string[], repo?: string): string {
   return ghRun(ctx.root, args, ctx.env, repo);
 }
 
-const VIEW_FIELDS = 'state,isDraft,mergedAt,closedAt,reviewDecision,comments,reviews,statusCheckRollup,commits,number,url,headRefName,baseRefName';
+const VIEW_FIELDS = 'state,isDraft,mergedAt,closedAt,reviewDecision,comments,reviews,statusCheckRollup,commits,number,url,headRefName,baseRefName,headRefOid,body';
 /** The inline review comments of a pull request, cut at the source to the fields the verdict reads: the text of a comment is never fetched. `{owner}` and `{repo}` are filled by `gh` from the repository it runs in. */
 const INLINE_JQ = '.[] | {user: {login: .user.login}, author_association: .author_association, created_at: .created_at}';
 
@@ -136,8 +138,8 @@ function inlineOf(text: string): InlineComment[] {
 
 /**
  * Follow the pull request of ticket `id` until it ends. Exit 0 with one final line F1 to F5; exit 2 with U1 when `gh` is missing or not logged in, U2 when no pull request has the
- * ticket's branch as its head, and a usage error for an id that is not one. It reads the pull request, moves the base of the next slice's pull request, and may resend the last slice's body
- * once (see closingCheck); it writes no ticket, record or ref.
+ * ticket's branch as its head, and a usage error for an id that is not one. It reads the pull request, moves the base of the next slice's pull request, may resend the last slice's body
+ * once (see closingCheck) and makes accord's block of the body current on a newer head (see keepBlock); it writes no ticket, record or ref.
  */
 export function prWait(ctx: CommandContext, id: string): number {
   if (!ID.test(id)) throw new UsageError('not a valid ticket id: ' + id);
@@ -169,25 +171,23 @@ export function prWait(ctx: CommandContext, id: string): number {
   const limitMs = limitOf(ctx);
   ctx.stdout.write(`pr-wait: watching #${found.number} ${found.url}, limit ${limitMs / 60_000} minutes\n`);
   const told = new Map<string, number>();
-  const poll = (): WaitVerdict => judgePr(ctx, found.number, self, told);
+  const regenerated = new Map<number, string>();
+  const poll = (): WaitVerdict => {
+    const view = viewOf(ctx, found.number);
+    const verdict = judgeView(ctx, view, self, told);
+    keepBlock(ctx, id, undefined, view, regenerated);
+    return verdict;
+  };
   const end = waitLoop({ poll, now: Date.now, sleep: sleepSync, everyMs: PR_WAIT_EVERY_MS, limitMs });
   ctx.stdout.write(finalLine(end, found.number) + '\n');
   return end.kind === 'unreadable' ? 2 : 0;
 }
 
 /**
- * One look at pull request `n`: `gh pr view`, then the inline comments while it is open, then the verdict. `told` holds, for each pull request, how many non-collaborator items were already named
- * on an `ignored` line, so a count is printed when it grows and never twice.
- */
-function judgePr(ctx: CommandContext, n: number, self: string, told: Map<string, number>): WaitVerdict {
-  return judgeView(ctx, viewOf(ctx, n), self, told);
-}
-
-/**
  * What `gh pr view --json` says of pull request `n`, with the number set: the part the verdict reads, and the base and head names the base move is judged by. `repo` is the `<owner>/<repo>` of another
  * repository (Phase 08.9.3 R17); the draft flag is what the released end of a held slice reads (R18).
  */
-type Seen = PrView & { baseRefName?: string; headRefName?: string; isDraft?: boolean };
+type Seen = PrView & { baseRefName?: string; headRefName?: string; isDraft?: boolean; headRefOid?: string; body?: string };
 function viewOf(ctx: CommandContext, n: number, repo?: string): Seen {
   return { ...(JSON.parse(gh(ctx, ['pr', 'view', String(n), '--json', VIEW_FIELDS], repo)) as Seen), number: n };
 }
@@ -204,6 +204,36 @@ function judgeView(ctx: CommandContext, view: Seen, self: string, told: Map<stri
     ctx.stdout.write(`pr-wait: ignored ${verdict.ignored} from non-collaborators\n`);
   }
   return verdict;
+}
+
+/**
+ * GitHub #523 (item 3, no git hook): when the pull request of ticket `id` (slice `n`, or the whole ticket) is open and its head is not the head its body block was made from, make the block current: only when this checkout is
+ * at the pull request's head, only the span between the markers (`blockedBody`), sent through `syncBody` (read again before sending, an edit made meanwhile is never overwritten). It is tried at most once per head (`done`
+ * holds the last head tried for each pull request), prints only progress lines and never ends the wait or fails a poll. A ticket the block does not apply to is said nothing of. The prose is not checked here: the line says at which
+ * head it last was, and `accord pr --update` checks it again.
+ */
+function keepBlock(ctx: CommandContext, id: string, n: number | undefined, view: Seen, done: Map<number, string>): void {
+  const number = view.number as number;
+  const head = view.headRefOid;
+  if (view.state !== 'OPEN' || typeof head !== 'string' || !/^[0-9a-f]{40,64}$/.test(head) || typeof view.body !== 'string' || done.get(number) === head) return;
+  if (blockHead(view.body) === head) return;
+  done.set(number, head);
+  const say = (why: string): void => void ctx.stdout.write(`pr-wait: body block not regenerated: ${shown(why)}
+`);
+  try {
+    if (blockLane(ctx, id, n) === undefined) return;
+    const local = git(ctx.root, ['rev-parse', 'HEAD']).trim();
+    if (local !== head) return say(`this checkout is at ${local.slice(0, 12)}, the pull request at ${head.slice(0, 12)}`);
+    const out = syncBody(ctx, number, undefined, (live) => {
+      const fresh = blockedBody(ctx, id, n, { body: live, head, base: view.baseRefName });
+      return 'body' in fresh ? { body: fresh.body } : { refused: 'refused' in fresh ? fresh.refused : 'no accord block applies' };
+    });
+    if (out.kind === 'refused' || out.kind === 'failed') return say(out.why);
+    if (out.kind === 'sent') ctx.stdout.write(`pr-wait: body block regenerated at ${head.slice(0, 12)}; the prose was last checked at ${checkedAt(ctx, id)?.slice(0, 12) ?? 'never'}: run accord pr --update ${id}${n === undefined ? '' : ` --slice ${n}`} to check it again
+`);
+  } catch (err) {
+    say(ghFirstLine(err));
+  }
 }
 
 /** How often, and how far apart, GitHub is asked whether a pull request closes its issue before the answer is taken to be no. */
@@ -348,7 +378,7 @@ export function defaultBranch(ctx: CommandContext, repo?: string): string | unde
  * slice of this repository, `slice/<id>/<k>` for the others); a slice of another repository is read with `gh` aimed at it by `GH_REPO` (Ruling R17). The wait follows the lowest slice whose pull request is not merged;
  * when that one merges, the base of the next slice of the SAME repository, stacked on it, is moved to that repository's default branch (never across repositories, T-08.9.3-31), and the wait goes on with it. It ends
  * `merged` when every slice's pull request merged, and `released` (Ruling R18) when every slice below a held slice merged and the held slice is in another repository than the one before it with its pull request
- * missing or draft: the verify skill then writes the held slice's block. One clock, the one limit, covers the whole wait. The one write this command makes is the base move (D-21 read otherwise): it never merges, closes or comments.
+ * missing or draft: the verify skill then writes the held slice's block. One clock, the one limit, covers the whole wait. Its writes are the base move (D-21 read otherwise) and accord's block of a body (keepBlock): it never merges, closes or comments.
  */
 function prWaitSliced(ctx: CommandContext, id: string, claimBranch: string, numbers: number[]): number {
   const watches: SliceWatch[] = [];
@@ -393,6 +423,7 @@ function prWaitSliced(ctx: CommandContext, id: string, claimBranch: string, numb
   const first = current();
   ctx.stdout.write(`pr-wait: watching #${(first.pr as PrRef).number} (slice ${first.k} of ${count}) ${linkOf(first, first.pr as PrRef)}, limit ${limitMs / 60_000} minutes\n`);
   const told = new Map<string, number>();
+  const regenerated = new Map<number, string>();
   const moved = new Set<number>(); // the slices whose pull request had its base move tried: once each, so a refusal is not repeated every 45 seconds (Ruling R14)
   const pending: WaitVerdict = { kind: 'pending', ignored: 0 };
   /** Set when the wait cannot go on and is not one of the verdicts: the next slice has no pull request (row U2, exit 2), or a held slice is released (R18, exit 0). Printed after the loop. */
@@ -417,6 +448,8 @@ function prWaitSliced(ctx: CommandContext, id: string, claimBranch: string, numb
       const view = viewOf(ctx, (w.pr as PrRef).number, w.ghRepo);
       seen.set(w, { view, verdict: judgeView(ctx, view, self, told, w.ghRepo) });
     }
+    // GitHub #523 (item 3): the block of each open pull request of this repository follows its head
+    for (const [w, s] of seen) if (w.repo === undefined) keepBlock(ctx, id, w.k, s.view, regenerated);
     for (const [w, s] of seen) {
       if (s.verdict.kind !== 'merged') continue;
       w.merged = true;

@@ -79,6 +79,8 @@ it('risk:regression deployOrderBlock numbers the slices in order and names the r
 it('risk:regression accord pr ST-9 --slice 2 opens with the slice block, then the deploy order, then the body it wrote before (D-08)', async () => {
   const r = reposCopy();
   writeFiles(r.svc, { '.github/pull_request_template.md': TEMPLATE });
+  // the fixture's ticket was claimed under 0.22.0 on a default branch pinned higher, so it is read under the new rules: each file outside its plan carries a Ruling (#523)
+  writeFiles(r.svc, { 'accord/tickets/ST-9/ledger.md': ['## Rulings', '- Ruling: `.github/pull_request_template.md` the team template — fixture — none', '- Ruling: `accord/config.yml` the fixture pin — fixture — none', ''].join('\n') });
   commitAll(r.svc);
   await planned(r, TOOLS_THEN_HERE);
   const res = await run(['pr', 'ST-9', '--slice', '2'], r.svc);
@@ -88,7 +90,9 @@ it('risk:regression accord pr ST-9 --slice 2 opens with the slice block, then th
   expect(res.out).not.toContain('repository:');
   const body = bodyOf(r);
   const order = 'Deploy order:\n1. tools (slice 1)\n2. this repository (slice 2)\n\n';
-  expect(body.startsWith('Slice 2 of 2\n')).toBe(true);
+  // accord's block opens the body, and the slice block and the order are its first parts
+  expect(body.startsWith('<!-- accord:begin head=')).toBe(true);
+  expect(body.split('\n')[1]).toBe('Slice 2 of 2');
   const at = body.indexOf(order);
   expect(at).toBeGreaterThan(body.indexOf('Size:'));
   // the filled template follows the order block, as it followed the slice block before

@@ -1,0 +1,110 @@
+// GitHub #523 (item 3): accord's part of a pull request body is one marked block that carries the head it was made from. The pure parts: the markers, replacing the span between them, the Outside the criteria section.
+import { expect, it } from 'vitest';
+import { ACCORD_BEGIN, ACCORD_END, blockHead, isCiFile, outsideCriteria, renderBlock, replaceBlock, rulingFor, rulingTokens } from '../src/index.js';
+
+const A = 'a'.repeat(40);
+const B = 'b'.repeat(40);
+const begin = (head: string): string => `${ACCORD_BEGIN}${head} -->`;
+const body = (head: string, inside: string, eol = '\n'): string => ['intro', begin(head), inside, ACCORD_END, 'prose by a person', ''].join(eol);
+
+it('risk:parse replaceBlock swaps the marked span and keeps the intro and the prose after it byte for byte', () => {
+  const out = replaceBlock(body(A, 'old'), renderBlock(B, ['new part']));
+  expect(out).toEqual({ body: `intro\n${begin(B)}\nnew part\n${ACCORD_END}\nprose by a person\n` });
+});
+
+it('risk:parse a body with CRLF line ends keeps them outside the block and in the new block', () => {
+  const crlf = body(A, 'old', '\r\n');
+  const out = replaceBlock(crlf, renderBlock(B, ['new part', 'second']));
+  expect(out).toEqual({ body: `intro\r\n${begin(B)}\r\nnew part\r\n\r\nsecond\r\n${ACCORD_END}\r\nprose by a person\r\n` });
+  expect(blockHead(crlf)).toBe(A);
+});
+
+it('risk:data-loss a body with no marker, two begin lines, two end lines, an end before its begin or a lone marker is refused and nothing is replaced', () => {
+  const block = renderBlock(B, ['x']);
+  const cases: Record<string, string> = {
+    none: 'just prose\n',
+    'two begins': `${begin(A)}\n${begin(A)}\nx\n${ACCORD_END}\n`,
+    nested: `${begin(A)}\nx\n${begin(B)}\ny\n${ACCORD_END}\n${ACCORD_END}\n`,
+    'end before begin': `${ACCORD_END}\nx\n${begin(A)}\n`,
+    'begin only': `${begin(A)}\nx\n`,
+    'end only': `x\n${ACCORD_END}\n`,
+  };
+  for (const [name, text] of Object.entries(cases)) {
+    const out = replaceBlock(text, block);
+    expect('refused' in out, name).toBe(true);
+    expect(blockHead(text), name).toBeUndefined();
+  }
+});
+
+it('risk:security a begin line with no valid head is refused: not hex, upper case, too short, too long, empty, no closing arrow', () => {
+  const block = renderBlock(B, ['x']);
+  for (const head of ['xyz', 'A'.repeat(40), 'a'.repeat(39), 'a'.repeat(65), '']) {
+    const text = body(head, 'old');
+    expect(replaceBlock(text, block), head).toHaveProperty('refused');
+    expect(blockHead(text), head).toBeUndefined();
+  }
+  expect(replaceBlock(`${ACCORD_BEGIN}${A}\nold\n${ACCORD_END}\n`, block)).toHaveProperty('refused');
+  expect(blockHead(body('c'.repeat(64), 'old'))).toBe('c'.repeat(64));
+});
+
+it('risk:security blockHead reads a head only from a marker line, never from the same words inside a sentence', () => {
+  const forged = `A person wrote ${ACCORD_BEGIN}${B} --> in a sentence\n${body(A, 'x')}`;
+  expect(blockHead(forged)).toBe(A);
+  expect(blockHead(`see ${ACCORD_BEGIN}${B} -->\n`)).toBeUndefined();
+  expect(blockHead(` ${begin(B)}\nx\n${ACCORD_END}\n`)).toBeUndefined();
+});
+
+it('risk:security renderBlock refuses a head that is no sha and escapes a part line that reads as a marker, so a part cannot close the block or start a second one', () => {
+  expect(() => renderBlock('not-a-sha', [])).toThrow(/not a commit sha/);
+  const text = renderBlock(A, [`before\n${ACCORD_END}\nafter\n${begin(B)}`, '', 'second']);
+  expect(text.split('\n').filter((l) => l === ACCORD_END)).toHaveLength(1);
+  expect(text.split('\n').filter((l) => l.startsWith(ACCORD_BEGIN))).toHaveLength(1);
+  expect(replaceBlock(text, renderBlock(B, ['n']))).toEqual({ body: renderBlock(B, ['n']) });
+  expect(renderBlock(A, [])).toBe(`${begin(A)}\n${ACCORD_END}`);
+});
+
+it('risk:parse a Ruling names a file by a backticked span or a whole word, a :line suffix dropped, never by a longer word', () => {
+  expect(rulingTokens('Ruling: `src/a.ts:12` holds it, ./b.ts, and c.ts.')).toEqual(expect.arrayContaining(['src/a.ts', 'b.ts', 'c.ts']));
+  const rulings = ['Ruling: `src/extra.ts` holds the shared type — x — y', 'Ruling: src/other.ts.bak was renamed — x — y'];
+  expect(rulingFor(rulings, 'src/extra.ts')).toBe(rulings[0]);
+  expect(rulingFor(rulings, 'src/other.ts')).toBeUndefined();
+  expect(rulingFor(rulings, 'extra.ts')).toBeUndefined();
+});
+
+it('risk:regression a CI file is one under .github/workflows/ or one a team declares: a file, or a folder ending in a slash', () => {
+  expect(isCiFile('.github/workflows/ci.yml')).toBe(true);
+  expect(isCiFile('ci/deploy.sh')).toBe(false);
+  expect(isCiFile('ci/deploy.sh', ['ci/'])).toBe(true);
+  expect(isCiFile('Jenkinsfile', ['Jenkinsfile'])).toBe(true);
+  expect(isCiFile('Jenkinsfile2', ['Jenkinsfile'])).toBe(false);
+  expect(isCiFile('cix/a', ['ci/'])).toBe(false);
+});
+
+it('risk:regression outsideCriteria lists each file once with its Ruling, marks a CI file, reports the files with no Ruling, and has no section for no file', () => {
+  expect(outsideCriteria({ undeclared: [], ci: [], rulings: [] })).toEqual({ lines: [], missing: [] });
+  const rulings = ['Ruling: `src/extra.ts` holds the shared type — x — y', 'Ruling: `.github/workflows/ci.yml` adds the Linux job — x — y'];
+  const out = outsideCriteria({ undeclared: ['src/extra.ts', 'src/lost.ts'], ci: ['.github/workflows/ci.yml', 'src/extra.ts'], rulings });
+  expect(out.lines.slice(0, 2)).toEqual(['Outside the criteria', '']);
+  expect(out.lines.slice(2)).toEqual([
+    '- `.github/workflows/ci.yml` (CI) — Ruling: `.github/workflows/ci.yml` adds the Linux job — x — y',
+    '- `src/extra.ts` (CI) — Ruling: `src/extra.ts` holds the shared type — x — y',
+    '- `src/lost.ts` — no Ruling',
+  ]);
+  expect(out.missing).toEqual([{ path: 'src/lost.ts', ci: false }]);
+});
+
+it('risk:security a file name and a Ruling text from a branch cannot notify anyone, open a heading, a tag or a comment, or close the span of a name', () => {
+  const out = outsideCriteria({
+    undeclared: ['src/@someone.ts', 'src/a`b.ts', 'src/x\ny.ts'],
+    ci: [],
+    rulings: ['Ruling: `src/@someone.ts` thanks @someone — <!-- accord:end --> <b>x</b> — y', 'Ruling: `src/a`b.ts` ok — x — y'],
+  });
+  const text = out.lines.join('\n');
+  expect(text).toContain('- `src/@someone.ts` — Ruling:');
+  expect(text).toContain('thanks `@someone`');
+  expect(text).not.toMatch(/(^|[^\\])<[!/a-z]/);
+  expect(text.split('\n').every((l) => !l.startsWith(ACCORD_END))).toBe(true);
+  expect(text).toContain('``src/a`b.ts``');
+  expect(text).not.toContain('\ny.ts');
+  expect(out.lines.slice(2).every((l) => l.startsWith('- '))).toBe(true);
+});

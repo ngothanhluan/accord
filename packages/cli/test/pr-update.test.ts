@@ -1,0 +1,202 @@
+// GitHub #523 (item 3): `accord pr --update <id>` reads the open pull request with `gh`, rebuilds accord's marked block and replaces only that span, keeping every other byte of the body, and sends it with
+// `gh pr edit --body-file` after reading the body again just before sending. `gh` is intercepted as in pr-wait-closing.test.ts (a recorded argv array, never a spawn); git stays real in tmp sandboxes. The running release
+// is mocked as 0.34.0, the cut-off of the block and of the claim check.
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { bodyFile, branch as branchOf, checkFile, claimsFile, fakePull, headOf, liveBody, OLD, PROSE, recordCheck } from './helpers/pr-body.js';
+import type { Pull } from './helpers/pr-body.js';
+import { cleanup, commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
+
+vi.mock('../package.json', async (orig) => {
+  const m = await orig<{ default: Record<string, unknown> }>();
+  return { default: { ...m.default, version: '0.34.0' } };
+});
+
+const gh = vi.hoisted(() => ({
+  calls: [] as string[][],
+  answer: (() => '') as (args: string[]) => string | Error,
+}));
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:child_process')>();
+  return {
+    ...actual,
+    execFileSync: (file: string, args: string[], opts: unknown) => {
+      if (file !== 'gh') return (actual.execFileSync as unknown as (...a: unknown[]) => unknown)(file, args, opts);
+      gh.calls.push(args);
+      const out = gh.answer(args);
+      if (out instanceof Error) throw out;
+      return out;
+    },
+  };
+});
+
+const dirs: string[] = [];
+const branch = (): string => branchOf(dirs);
+/** Install a fake `gh` for the pull request and give back what it saw. */
+function pull(p: Pull): ReturnType<typeof fakePull> {
+  const fake = fakePull(p);
+  gh.answer = fake.answer;
+  return fake;
+}
+
+beforeEach(() => {
+  gh.calls.length = 0;
+  gh.answer = () => '';
+});
+afterEach(() => {
+  while (dirs.length > 0) cleanup(dirs.pop() as string);
+});
+
+it('risk:regression accord pr --update replaces only the marked block of the open pull request body, keeps every other byte and prints the updated line', async () => {
+  const repo = branch();
+  const live = await liveBody(repo);
+  const head = headOf(repo);
+  recordCheck(repo, live, head);
+  const fake = pull({ head, bodies: [live] });
+  const r = await run(['pr', '--update', 'T-1'], repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out).toContain(`updated: #7 block at ${head.slice(0, 7)}\n`);
+  expect(fake.edits()).toHaveLength(1);
+  expect(fake.edits()[0].slice(0, 3)).toEqual(['pr', 'edit', '7']);
+  expect(fake.sent).toEqual([live.replace(OLD, head)]);
+  const after = fake.sent[0];
+  expect(after.slice(after.indexOf('<!-- accord:end -->'))).toBe(live.slice(live.indexOf('<!-- accord:end -->')));
+  expect(after).toContain("A reviewer's added line.");
+}, 240_000);
+
+it('risk:data-loss a body edited while it was being read is not overwritten: nothing is sent and the line says the body changed', async () => {
+  const repo = branch();
+  const live = await liveBody(repo);
+  const head = headOf(repo);
+  recordCheck(repo, live, head);
+  const fake = pull({ head, bodies: [live, live + '\nAn edit made meanwhile.\n'] });
+  const r = await run(['pr', '--update', 'T-1'], repo);
+  expect(r.code, r.out + r.err).toBe(1);
+  expect(r.out).toContain('refused: the body of #7 was not updated: its body changed while it was being read, so it was not touched');
+  expect(fake.edits()).toHaveLength(0);
+}, 240_000);
+
+it('risk:data-loss a failed send puts the body that was read back and prints one line without the second line of the error', async () => {
+  const repo = branch();
+  const live = await liveBody(repo);
+  const head = headOf(repo);
+  recordCheck(repo, live, head);
+  const fake = pull({ head, bodies: [live], failures: 1 });
+  const r = await run(['pr', '--update', 'T-1'], repo);
+  expect(r.code, r.out + r.err).toBe(1);
+  expect(fake.sent).toEqual([live.replace(OLD, head), live]);
+  const lines = r.out.split('\n').filter((l) => l.startsWith('refused:'));
+  expect(lines).toHaveLength(1);
+  expect(lines[0]).toContain('HTTP 502: bad gateway');
+  expect(lines[0]).not.toContain('second line');
+  expect(existsSync(join(repo, '.git', 'accord-body-7-was.md'))).toBe(false);
+}, 240_000);
+
+
+it('risk:regression without a recorded check of the prose --update writes the body and claims files, prints claims and check and sends nothing, then --checked sends once every claim holds', async () => {
+  const repo = branch();
+  const live = await liveBody(repo);
+  const head = headOf(repo);
+  const fake = pull({ head, bodies: [live] });
+  const first = await run(['pr', '--update', 'T-1'], repo);
+  expect(first.code, first.out + first.err).toBe(0);
+  expect(first.out).toMatch(/^claims: .*\/\.git\/accord-pr-T-1\.claims\.md$/m);
+  expect(first.out).toMatch(/^hash: [0-9a-f]{16}$/m);
+  expect(first.out).toContain('check: have a fresh accord-judge read the claims file, then run accord pr --update T-1 --checked <reply>\n');
+  expect(first.out).not.toContain('updated:');
+  expect(fake.edits()).toHaveLength(0);
+  expect(readFileSync(claimsFile(repo), 'utf8')).toContain("1. The writer quotes commas.\n2. A reviewer's added line.");
+  expect(readFileSync(bodyFile(repo), 'utf8')).toBe(live.replace(OLD, head));
+
+  const reply = join(repo, '.git', 'judge-reply.md');
+  writeFileSync(reply, ['item 1: code — holds — it does — evidence: src/a.ts:3', 'item 2: code — holds — it does — evidence: src/b.ts:4', ''].join('\n'));
+  const done = await run(['pr', '--update', 'T-1', '--checked', reply], repo);
+  expect(done.code, done.out + done.err).toBe(0);
+  expect(done.out).toMatch(/^check: recorded [0-9a-f]{16} at [0-9a-f]{40}$/m);
+  expect(done.out).toContain(`updated: #7 block at ${head.slice(0, 7)}\n`);
+  expect(fake.sent).toEqual([live.replace(OLD, head)]);
+  expect(existsSync(checkFile(repo))).toBe(true);
+}, 300_000);
+
+it('risk:regression a claim the judge says does not hold, or a prose that changed since the claims file, sends nothing', async () => {
+  const repo = branch();
+  const live = await liveBody(repo);
+  const head = headOf(repo);
+  const fake = pull({ head, bodies: [live] });
+  expect((await run(['pr', '--update', 'T-1'], repo)).code).toBe(0);
+  const reply = join(repo, '.git', 'judge-reply.md');
+  writeFileSync(reply, ['item 1: code — holds — it does — evidence: src/a.ts:3', 'item 2: code — does not hold — src/b.ts:4 says otherwise', ''].join('\n'));
+  const bad = await run(['pr', '--update', 'T-1', '--checked', reply], repo);
+  expect(bad.code, bad.out + bad.err).toBe(1);
+  expect(bad.out).toContain('refused: claim 2 "A reviewer\'s added line." is does not hold: fix or remove the sentence on the pull request, then run accord pr --update T-1 again');
+  expect(existsSync(checkFile(repo))).toBe(false);
+  expect(fake.edits()).toHaveLength(0);
+
+  const edited = pull({ head, bodies: [live.replace('quotes commas', 'quotes commas and newlines')] });
+  const changed = await run(['pr', '--update', 'T-1', '--checked', reply], repo);
+  expect(changed.code, changed.out + changed.err).toBe(1);
+  expect(changed.out).toContain('refused: the body changed since accord pr --update T-1: run it again');
+  expect(edited.edits()).toHaveLength(0);
+}, 300_000);
+
+it('risk:data-loss a pull request at another head than this checkout is refused with push first and nothing is sent', async () => {
+  const repo = branch();
+  const live = await liveBody(repo);
+  const head = headOf(repo);
+  recordCheck(repo, live, head);
+  const fake = pull({ head: 'b'.repeat(40), bodies: [live] });
+  const r = await run(['pr', '--update', 'T-1'], repo);
+  expect(r.code, r.out + r.err).toBe(1);
+  expect(r.out).toContain(`refused: the pull request is at ${'b'.repeat(7)} and this checkout at ${head.slice(0, 7)}: push first\n`);
+  expect(fake.edits()).toHaveLength(0);
+}, 240_000);
+
+it('risk:data-loss a body whose markers are doubled or missing is not touched: --update exits 1 with the reason and sends nothing', async () => {
+  const repo = branch();
+  const live = await liveBody(repo);
+  const head = headOf(repo);
+  recordCheck(repo, live, head);
+  const doubled = pull({ head, bodies: [live.replace('## Rollout notes', `<!-- accord:begin head=${OLD} -->\n## Rollout notes`)] });
+  const a = await run(['pr', '--update', 'T-1'], repo);
+  expect(a.code, a.out + a.err).toBe(1);
+  expect(a.out).toContain('refused: the body block was not regenerated: the body holds more than one accord begin line\n');
+  expect(doubled.edits()).toHaveLength(0);
+  const bare = pull({ head, bodies: ['A person wrote this body.\n'] });
+  const b = await run(['pr', '--update', 'T-1'], repo);
+  expect(b.code, b.out + b.err).toBe(1);
+  expect(b.out).toContain('refused: the body block was not regenerated: the body holds no accord block\n');
+  expect(bare.edits()).toHaveLength(0);
+}, 300_000);
+
+it('risk:fail-open accord pr --update does not replace a block that has an Outside the criteria section with one missing it when the changed files cannot be read: nothing is sent', async () => {
+  const repo = branch();
+  writeFiles(repo, {
+    'src/shared.ts': 'export type T = 1;\n',
+    'accord/tickets/T-1/ledger.md': '# Ledger\n\n## Rulings\n- Ruling: `src/shared.ts` holds the shared type — the plan did not foresee it — a second copy\n',
+  });
+  commitMsg(repo, 'feat: the shared type');
+  const live = await liveBody(repo);
+  expect(live).toContain('Outside the criteria');
+  const head = headOf(repo);
+  recordCheck(repo, live, head);
+  gitRun(repo, 'update-ref', '-d', 'refs/remotes/origin/main');
+  const fake = pull({ head, bodies: [live] });
+  const r = await run(['pr', '--update', 'T-1'], repo);
+  expect(r.code, r.out + r.err).toBe(1);
+  expect(r.out).toMatch(/^refused: the body block was not regenerated: the files this pull request changes could not be read/m);
+  expect(fake.edits()).toHaveLength(0);
+}, 240_000);
+
+it('risk:fail-open a sentence a person added under a heading accord filled is judged by --update: the claims file lists it and nothing is sent', async () => {
+  const repo = branch();
+  const live = (await liveBody(repo)).replace(PROSE, '').replace('## Description\n', '## Description\nThe cache is invalidated on every write.\n');
+  const head = headOf(repo);
+  const fake = pull({ head, bodies: [live] });
+  const r = await run(['pr', '--update', 'T-1'], repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out).toMatch(/^claims: /m);
+  expect(r.out).not.toContain('updated:');
+  expect(fake.edits()).toHaveLength(0);
+  expect(readFileSync(claimsFile(repo), 'utf8')).toContain('1. The cache is invalidated on every write.');
+}, 240_000);

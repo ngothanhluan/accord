@@ -138,3 +138,22 @@ it("risk:security resolve-pr leaves the judge routing and the re-check question 
   expect(step2).toContain('Before fixing any comment, dispatch a fresh `accord-judge`');
   expect(step6).toContain('Post no reply, comment or review to the pull request before that yes');
 });
+
+// GitHub #523 (item 3): `accord pr` withholds `title:` and `body-file:` until a judge checked the sentences the session wrote. The two steps that open a pull request from its lines send the session to judge.md's pull request
+// body check first, `gh pr create` stays the next step, and the accord skill loads judge.md so the reference resolves.
+it('risk:regression the verify-ci and lane-s pull request steps follow the check: line through the pull request body check of judge.md before gh pr create (#523)', () => {
+  const flat = (text: string): string => text.replace(/\s+/g, ' ');
+  const read = (path: string): string => flat(readFileSync(join(skillsDir, path), 'utf8'));
+  for (const path of ['accord/verify-ci.md', 'accord/lane-s.md']) {
+    const text = read(path);
+    const at = text.indexOf('When `accord pr` prints a `check:` line in place of `title:` and `body-file:`, follow `./judge.md` (pull request body check) before the pull request is opened');
+    expect(at, `${path} sends the session through the pull request body check`).toBeGreaterThan(-1);
+    // the line that opens the pull request is a gh pr create line the scan above locks; the check stands before it
+    expect(at, `${path}: the check comes before gh pr create`).toBeLessThan(text.indexOf('`gh pr create'));
+  }
+  const judge = read('shared/judge.md');
+  const check = judge.slice(judge.indexOf('## In the pull request body check'), judge.indexOf('## In `/accord-resolve-pr`'));
+  for (const p of ['`accord pr <id> --check`', 'one fresh `accord-judge` for the whole claims file', '`accord pr <id> --checked <the reply file>`', 'the `title:` and `body-file:` lines it prints']) expect(check, p).toContain(p);
+  expect(read('accord/SKILL.md')).toContain('shared/judge.md');
+  expect(read('../agents/judge.md')).toContain('a claims file from `accord pr <id> --check`');
+});

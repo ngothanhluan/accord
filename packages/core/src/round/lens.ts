@@ -63,7 +63,8 @@ export function lensProblems(snapshot: RepoSnapshot, id: string): LensRecordProb
       const mode = Object.hasOwn(fact.modes, name) ? fact.modes[name] : 'ask';
       // D-07: the built-in ui lens goes to accord-reviewer-ui when ui.review is set, as its package line says
       const reviewer = name === UI_LENS.name && snapshot.config?.ui?.review !== undefined ? UI_REVIEWER : 'accord-reviewer';
-      const triggers = { security: secured !== undefined && 'rounds' in secured && (secured.rounds[at.j - 1]?.triggers.length ?? 0) > 0, sensitive: fact.rounds[at.j - 1].sensitive === true };
+      // a security fact the host could not read is a trigger here, as `(cannot tell: ...)` is one in the package, so the package line and this refusal name one pair
+      const triggers = { security: secured !== undefined && ('error' in secured || ('rounds' in secured && (secured.rounds[at.j - 1]?.triggers.length ?? 0) > 0)), sensitive: fact.rounds[at.j - 1].sensitive === true };
       const dispatch = routed ? reviewerDispatchLine(reviewer, reviewerRoute(snapshot.config, { route: 'reviewer', lens: name, lane, triggers: triggerKeys(triggers) })) : `dispatch ${reviewer}`;
       out.push({
         line: at.round.line,

@@ -67,6 +67,15 @@ it('risk:regression the refusal line and the package line of one round are one r
   expect(lensReason(odd)).toContain('dispatch accord-reviewer as configured, since its model cannot be named in a dispatch with lens smell');
 });
 
+it('risk:fail-open a security fact the host could not read counts as a trigger in the lens refusal, as it does in the package line', () => {
+  const read = build({ lane: 'L', config: SECURITY_MAX, lens: 'smell', triggers: [TRIGGER] });
+  const broken = { ...read, securityFacts: { 'T-1': { error: 'git cat-file failed' } } } as RepoSnapshot;
+  expect(lensReason(broken)).toContain('dispatch accord-reviewer model=opus effort=max with lens smell');
+  // no fact at all (nothing was read) is still no trigger
+  const absent = { ...read, securityFacts: undefined } as RepoSnapshot;
+  expect(lensReason(absent)).toContain('dispatch accord-reviewer model=haiku effort=medium with lens smell');
+});
+
 it('risk:regression a ticket claimed before REVIEWER_ROUTE_FROM keeps both refusal lines byte for byte, whatever the keys say', () => {
   const plain = lensReason(build({ lane: 'L', pin: OLDER, config: LANE_L_OPUS, lens: 'smell' }));
   expect(plain).toContain('to run it, dispatch accord-reviewer with lens smell on the package the command at the end of this line writes');

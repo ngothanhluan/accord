@@ -1,6 +1,7 @@
 // GitHub #523 (item 3): `accord pr wait` makes accord's marked block of the pull request body current when it sees a head newer than the block's, only when this checkout is at that head, once per head, and never
 // outside the block. `gh` is intercepted as in pr-wait-closing.test.ts (a recorded argv array, never a spawn); git stays real in tmp sandboxes. The running release is mocked as 0.34.0, the cut-off of the block.
-import { readFileSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { branch as branchOf, fakePull, headOf, liveBody, OLD, recordCheck } from './helpers/pr-body.js';
 import type { Pull } from './helpers/pr-body.js';
@@ -196,7 +197,7 @@ it('risk:regression a slice pull request on the default branch while slice 1 is 
   expect(b.code, b.out + b.err).toBe(0);
   expect(merged.sent).toHaveLength(1);
   expect(merged.sent[0]).toContain('Slice 2 of 2');
-}, 400_000);
+}, 240_000);
 
 /** True for the `gh pr view` that asks for the whole pull request (the poll), not for its body alone. */
 const isPoll = (args: string[]): boolean => args[0] === 'pr' && args[1] === 'view' && !String(args[args.indexOf('--json') + 1]).startsWith('body');
@@ -255,4 +256,27 @@ it('risk:regression the block made after the head moved during the wait is made 
   expect(fake.sent[0]).toContain('settled now as one shared copy');
   expect(fake.sent[0]).not.toContain('a second copy');
   expect(fake.sent[0]).toContain(`head=${moved}`);
+}, 240_000);
+
+it('risk:fail-open a block is not made from an accord folder with uncommitted changes: it is said once, nothing is sent, and the block is made at a later poll once the folder is clean', async () => {
+  fakeClock();
+  const repo = branch();
+  const live = await liveBody(repo);
+  const head = headOf(repo);
+  // a Ruling or an edit that no commit holds is not what the head being stamped says
+  writeFiles(repo, { 'accord/notes.md': 'an uncommitted note\n' });
+  const fake = pulls({ head, bodies: [live], views: [{}, {}, {}, MERGED] });
+  const answer = gh.answer;
+  let looks = 0;
+  gh.answer = (args) => {
+    if (isPoll(args) && (looks += 1) === 3) rmSync(join(repo, 'accord', 'notes.md'));
+    return answer(args);
+  };
+  const r = await run(['pr', 'wait', 'T-1'], repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(lines(r.out, 'pr-wait: body block')).toEqual([
+    `pr-wait: body block not regenerated: accord/ has uncommitted changes, so a block made now would not be the one of ${head.slice(0, 12)}`,
+    `pr-wait: body block regenerated at ${head.slice(0, 12)}; the prose was last checked at never: run accord pr --update T-1 to check it again`,
+  ]);
+  expect(fake.sent).toEqual([live.replace(OLD, head)]);
 }, 240_000);

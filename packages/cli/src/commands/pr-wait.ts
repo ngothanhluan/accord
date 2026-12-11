@@ -226,14 +226,15 @@ function keepBlock(ctx: CommandContext, id: string, n: number | undefined, view:
       return;
     }
     const local = git(ctx.root, ['rev-parse', 'HEAD']).trim();
-    if (local !== head) {
-      // said once for this head, and not counted as tried: this checkout may catch up with the pull request at a later poll
-      if (told.get(number) !== head) {
-        told.set(number, head);
-        say(`this checkout is at ${local.slice(0, 12)}, the pull request at ${head.slice(0, 12)}`);
-      }
-      return;
-    }
+    // said once for this head and this reason, and not counted as tried: this checkout may catch up with the pull request, or be cleaned, at a later poll
+    const sayOnce = (why: string): void => {
+      if (told.get(number) === `${head} ${why}`) return;
+      told.set(number, `${head} ${why}`);
+      say(why);
+    };
+    if (local !== head) return sayOnce(`this checkout is at ${local.slice(0, 12)}, the pull request at ${head.slice(0, 12)}`);
+    // the block is read from the files of the accord folder: a change no commit holds is not what the head being stamped says, and a stamped head is never made again
+    if (git(ctx.root, ['status', '--porcelain', '--', 'accord']).trim() !== '') return sayOnce(`accord/ has uncommitted changes, so a block made now would not be the one of ${head.slice(0, 12)}`);
     done.set(number, head);
     // the wait started long before this head: the ledger, plan and slices the block is made from are read again here, at this head, not taken from the snapshot of the start
     const now: CommandContext = { ...ctx, snapshot: loadSnapshot(loadFromFs(ctx.root), ctx.memo === undefined ? {} : { memo: ctx.memo }) };

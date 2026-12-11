@@ -60,6 +60,14 @@ describe('risk:calculation accord config explain prints the pick, the level and 
     expect(r.out).toContain('model: trigger models.reviewer.trigger.security.model = opus');
   });
 
+  it('a nested model of inherit is shown as inherit and the route decides', async () => {
+    const r = await explain(sandbox('  reviewer:\n    model: sonnet\n    lens:\n      adversarial: { model: inherit, effort: low }\n'), 'reviewer', '--lens', 'adversarial');
+    expect(r.code).toBe(0);
+    expect(r.out.split('\n')[0]).toBe('reviewer lens adversarial: model=sonnet effort=low');
+    expect(r.out).toContain('model: route models.reviewer.model = sonnet');
+    expect(r.out).toContain('passed over: lens models.reviewer.lens.adversarial.model = inherit: the route decides');
+  });
+
   it('a model a dispatch cannot name prints the as-configured sentence', async () => {
     const r = await explain(sandbox('  reviewer: { model: claude-opus-4-5 }\n'), 'reviewer');
     expect(r.code).toBe(0);

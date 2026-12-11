@@ -196,6 +196,18 @@ describe('reviewerDispatchLine', () => {
     expect(pick.effort).toBe('xhigh');
     expect(LINE(config, { route: 'reviewer', lens: 'smell', lane: 'M' })).toBe('dispatch accord-reviewer model=opus effort=xhigh');
   });
+  it('risk:regression a nested inherit takes the route model, not the built-in lens default or a lower key, and the explain lists it as passed over', () => {
+    const config = cfgOf({ reviewer: { model: 'sonnet', lens: { adversarial: { model: 'inherit', effort: 'low' } }, lane: { M: { model: 'haiku' } } } });
+    const pick = reviewerRoute(config, { route: 'reviewer', lens: 'adversarial', lane: 'M' });
+    expect(pick.model).toBe('sonnet');
+    expect(pick.effort).toBe('low');
+    expect(pick.why).toEqual(['model: route models.reviewer.model = sonnet', 'effort: lens models.reviewer.lens.adversarial.effort = low']);
+    expect(pick.skipped.model).toEqual(['lens models.reviewer.lens.adversarial.model = inherit: the route decides']);
+    // with no route model the default decides
+    const bare = reviewerRoute(cfgOf({ reviewer: { lens: { adversarial: { model: 'inherit' } } } }), { route: 'reviewer', lens: 'adversarial', lane: 'M' });
+    expect(bare.model).toBe(AGENT_DEFAULTS.reviewer.model);
+    expect(bare.why[0]).toContain('default AGENT_DEFAULTS.reviewer');
+  });
   it('risk:regression a route model the dispatch cannot name still prints its effort when a nested level sets one', () => {
     const config = cfgOf({ reviewer: { model: 'claude-opus-4-5', lane: { L: { model: 'inherit', effort: 'high' } } } });
     expect(LINE(config, { route: 'reviewer', lane: 'L' })).toBe('dispatch accord-reviewer effort=high as configured, since its model cannot be named in a dispatch');

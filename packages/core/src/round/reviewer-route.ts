@@ -67,8 +67,6 @@ function levelsOf(config: Pick<AccordConfig, 'models'> | undefined, at: Reviewer
       out.push({ name: 'built-in lens default', path: `LENS_DEFAULTS.${at.lens}`, leaf: own(LENS_DEFAULTS, at.lens) });
     }
     if (at.lane !== undefined) out.push({ name: 'lane', path: `models.${at.route}.lane.${at.lane}`, leaf: own<ReviewerLeaf>(nested?.lane, at.lane) });
-    // `inherit` below the route says "the level below decides the model", so it leaves the model unset and keeps the effort
-    for (const l of out) if (l.leaf?.model === 'inherit') l.leaf = l.leaf.effort === undefined ? undefined : { effort: l.leaf.effort };
   }
   out.push({ name: 'route', path: `models.${at.route}`, leaf: cfg });
   out.push({ name: 'default', path: `AGENT_DEFAULTS.${at.route}`, whole: true, leaf: AGENT_DEFAULTS[at.route] });
@@ -78,15 +76,24 @@ function levelsOf(config: Pick<AccordConfig, 'models'> | undefined, at: Reviewer
 /**
  * the model and the effort of one dispatch, each resolved separately by the fixed precedence trigger > lens > lane > `models.<route>` > the default,
  * a level that leaves a field unset falling through to the next. With both triggers set `trigger.security` is consulted before `trigger.sensitive`;
- * a lens takes its team key before the built-in default. `why` names, per field, the level and the key path that decided it.
+ * a lens takes its team key before the built-in default. A trigger, lens or lane key whose model is `inherit` takes the model of the route (`models.<route>.model`, else the default), skipping the
+ * built-in lens default as well, and keeps its own effort. `why` names, per field, the level and the key path that decided it.
  */
 export function reviewerRoute(config: Pick<AccordConfig, 'models'> | undefined, at: ReviewerAt): ReviewerPick {
   const levels = levelsOf(config, at);
   const pick = <F extends Field>(field: F): { value: NonNullable<PartialLeaf[F]>; why: string; skipped: string[]; nested: boolean } => {
     const skipped: string[] = [];
+    let toRoute = false; // a nested `inherit` was met: only the route and the default are left to decide the model
     for (const l of levels) {
+      const nestedLevel = !['route', 'default'].includes(l.name);
+      if (toRoute && nestedLevel) continue;
       const value = l.leaf?.[field];
       const at2 = l.whole === true ? l.path : `${l.path}.${field}`;
+      if (field === 'model' && value === 'inherit' && nestedLevel) {
+        skipped.push(`${l.name} ${at2} = inherit: the route decides`);
+        toRoute = true;
+        continue;
+      }
       if (value !== undefined) return { value: value as NonNullable<PartialLeaf[F]>, why: `${field}: ${l.name} ${at2} = ${value}`, skipped, nested: !['route', 'default'].includes(l.name) };
       skipped.push(`${l.name} ${at2}: not set`);
     }

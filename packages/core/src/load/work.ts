@@ -507,9 +507,14 @@ function securityRecord(sections: readonly Section[], fences: readonly { open: n
   return { ...(review === undefined ? {} : { review }), unread };
 }
 
+/** Whether `text` is still a template placeholder (`<the owner's words>`, `<what stays open>`): wholly one angle-bracketed span. The line a refusal prints is not an accept until the owner's own text replaces it. */
+function ownerPlaceholder(text: string): boolean {
+  return /^<[^<>]*>$/.test(text.trim());
+}
+
 /**
  * the first `## Owner decisions` section, read as `OWNER_DECISION` lines, fenced lines and comments left out as for `## Deferred`. Every other non-blank line of the section
- * (no quoted words, a bad id, an unknown kind, a `Ruling:` line) is kept as unread with its file line, so the refusals that need an accept can name it instead of ignoring it.
+ * (no quoted words, a bad id, an unknown kind, a `Ruling:` line, or words or an open part still the printed `<…>` placeholder) is kept as unread with its file line, so the refusals that need an accept can name it instead of ignoring it.
  */
 function ownerDecisionRecord(sections: readonly Section[], fences: readonly { open: number; close: number }[]): { decisions: NonNullable<Ledger['ownerDecisions']>; unread: { line: number; text: string }[] } {
   const decisions: NonNullable<Ledger['ownerDecisions']> = [];
@@ -521,7 +526,7 @@ function ownerDecisionRecord(sections: readonly Section[], fences: readonly { op
     const text = l.text.trim();
     if (text === '') continue;
     const d = OWNER_DECISION.exec(l.text.trimEnd());
-    if (d === null || d[5].trim() === '') {
+    if (d === null || d[5].trim() === '' || ownerPlaceholder(d[5]) || (d[6] !== undefined && ownerPlaceholder(d[6]))) {
       unread.push({ line: l.line, text: text.length > 160 ? text.slice(0, 157) + '...' : text });
       continue;
     }

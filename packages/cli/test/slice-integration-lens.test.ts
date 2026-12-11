@@ -122,7 +122,7 @@ it('risk:regression accord review-package --lens slice-integration --round <k> w
   expect(r.out).toContain('## Diff');
   const wrong = await run(['review-package', 'T-1', '--lens', 'slice-integration', '--round', '1'], repo);
   expect(wrong.code).toBe(2);
-  expect(wrong.err).toContain('round 1 of slice');
+  expect(wrong.err).toContain('not a round of slice 2');
 
   const untouched = twoSlices('0.34.0', false, ['No findings', YES]);
   const none = await run(['review-package', 'T-1', '--lens', 'slice-integration', '--round', '2'], untouched);
@@ -168,6 +168,52 @@ it(`risk:regression accord gate done --slice 2 fails with ${RULE} until the roun
   expect(found[0].reason).toContain('accord review-package T-1 --lens slice-integration --round 2');
 
   const ran = twoSlices('0.34.0', true, ['No findings', YES, RAN]);
+  const ok = await run(['gate', 'done', 'T-1', '--slice', '2', '--json'], ran);
+  expect((JSON.parse(ok.out).findings as { rule: string }[]).filter((f) => f.rule === RULE)).toEqual([]);
+}, 300_000);
+
+/**
+ * Slice 1 recorded, then slice 2 with round 1 recorded over a diff that adds only `src/two.ts`, then a fix commit that edits slice 1's `src/a.ts`, whose round (record round 3, round 2 of slice 2) is recorded with the fix as its head.
+ * `later` are the lines of that round. The checkout is left on slice/T-1/2.
+ */
+function fixTouchesLater(later: string[]): string {
+  const repo = claimedRepo('0.34.0', {}, SLICES);
+  dirs.push(repo);
+  const headOne = codeCommit(repo, 'one');
+  writeFileSync(join(repo, REVIEW), reviewText([{ lines: ['No findings', YES], head: headOne }], '', true));
+  commitMsg(repo, 'T-1 review of slice 1');
+  gitRun(repo, 'switch', '-q', '-c', 'slice/T-1/2');
+  writeFiles(repo, { 'src/two.ts': 'export const two = 2;\n' });
+  const headTwo = commitMsg(repo, 'feat: slice two');
+  writeFiles(repo, { 'src/a.ts': 'export const a = "fixed in slice two";\n' });
+  const headFix = commitMsg(repo, 'fix: slice two review finding');
+  writeFileSync(join(repo, REVIEW), reviewText([{ lines: ['No findings', YES], head: headOne }, { lines: ['No findings', YES], head: headTwo }, { lines: later, head: headFix }], '', true));
+  commitMsg(repo, 'T-1 review of slice 2');
+  return repo;
+}
+
+it('risk:regression a fix that first touches slice 1\'s file in round 2 of slice 2 is asked the lens in that round, over the range that holds the fix, and gate done agrees (#523 item 3)', async () => {
+  const bare = fixTouchesLater(['No findings']);
+  const refused = await roundOut(bare);
+  // round 1 of slice 2 changed no file of slice 1, so it is not asked for the lens; the round that holds the fix is
+  expect(refused.out).not.toContain('--round 2 --out lens-slice-integration');
+  expect(refused.out).toContain('accord review-package T-1 --lens slice-integration --round 3 --out lens-slice-integration-3.md');
+
+  const gate = await run(['gate', 'done', 'T-1', '--slice', '2', '--json'], bare);
+  const found = (JSON.parse(gate.out).findings as { rule: string; reason: string }[]).filter((f) => f.rule === RULE);
+  expect(found).toHaveLength(1);
+  expect(found[0].reason).toContain('--round 3');
+
+  // the remedy the refusal prints reads the range that holds the fix, and round 2 (round 1 of slice 2) is not a round the lens runs on
+  const pkg = await run(['review-package', 'T-1', '--lens', 'slice-integration', '--round', '3'], bare);
+  expect(pkg.code, pkg.out + pkg.err).toBe(0);
+  expect(pkg.out).toContain('fixed in slice two');
+  const first = await run(['review-package', 'T-1', '--lens', 'slice-integration', '--round', '2'], bare);
+  expect(first.code).toBe(2);
+  expect(first.err).toContain('first change');
+
+  const ran = fixTouchesLater(['No findings', RAN]);
+  expect((await roundOut(ran)).out).not.toContain('slice-integration');
   const ok = await run(['gate', 'done', 'T-1', '--slice', '2', '--json'], ran);
   expect((JSON.parse(ok.out).findings as { rule: string }[]).filter((f) => f.rule === RULE)).toEqual([]);
 }, 300_000);

@@ -15,7 +15,9 @@ const slice = (n: number, tasks: string): string => `\n## Slice ${n}: Part ${n}\
 const SLICED = PLAN + slice(1, '1') + slice(2, '2');
 
 type Touched = NonNullable<RepoSnapshot['sliceTouched']>[string];
-const TOUCHED: Touched = { n: 2, touched: [{ slice: 1, files: ['src/a.ts'], merged: false }] };
+/** `round` is the record round whose head first touches the earlier slice's file: round 3 of the record is round 1 of slice 2 (the host's `before: 2`). */
+const touchedAt = (round: number | undefined): Touched => ({ n: 2, touched: [{ slice: 1, files: ['src/a.ts'], merged: false, ...(round === undefined ? {} : { round }) }] });
+const TOUCHED: Touched = touchedAt(3);
 
 interface Opts {
   plan?: string;
@@ -23,6 +25,7 @@ interface Opts {
   touched?: Touched | null; // the host's sliceTouched fact: null leaves it out
   rounds?: { before: number } | { error: string }; // the host's sliceRounds fact
   slice2?: string[]; // the lines of round 3 (round 1 of slice 2)
+  later?: string[]; // the lines of round 4 (round 2 of slice 2), when the record has one
 }
 /** A lane M ticket with a version 2 review record: rounds 1 and 2 are slice 1's, round 3 is round 1 of slice 2 (the host's fact `before: 2`). */
 function build(o: Opts = {}): RepoSnapshot {
@@ -30,7 +33,7 @@ function build(o: Opts = {}): RepoSnapshot {
   done(files, 'T-1');
   files['accord/tickets/T-1/plan.md'] = o.plan ?? SLICED;
   files['accord/tickets/T-1/ledger.md'] = '## Rulings\n- task 1 done abc1234\n- task 2 done abc1234\n';
-  files[FILE] = v2Review([[{ lines: [] }, { lines: [] }, { lines: o.slice2 ?? ['No findings', YES] }]]);
+  files[FILE] = v2Review([[{ lines: [] }, { lines: [] }, { lines: o.slice2 ?? ['No findings', YES] }, ...(o.later === undefined ? [] : [{ lines: o.later }])]]);
   const snap = loadSnapshot({ files, tree: Object.keys(files) });
   const touched = o.touched === undefined ? TOUCHED : o.touched;
   return { ...claimedUnder(snap, o.pin ?? SLICE_CHECKS_FROM), sliceRounds: { 'T-1': o.rounds ?? { before: 2 } }, ...(touched === null ? {} : { sliceTouched: { 'T-1': touched } }) };
@@ -85,7 +88,7 @@ it('risk:compat a slice that changed no earlier slice file, an absent fact, a on
 });
 
 it('risk:regression the round that is round 1 of the slice is the one the host fact places: with before 0 round 1 of the record is it', () => {
-  const first = sliceIntegrationProblems(build({ rounds: { before: 0 }, slice2: ['No findings', YES, RAN] }), 'T-1');
+  const first = sliceIntegrationProblems(build({ rounds: { before: 0 }, touched: touchedAt(1), slice2: ['No findings', YES, RAN] }), 'T-1');
   expect(first).toHaveLength(1);
   expect(first[0].reason).toContain('round 1 of cycle 1');
 });
@@ -101,4 +104,30 @@ it('risk:regression the gate check maps each problem to review.md at its line', 
 it('risk:regression the reader puts a Lens: slice-integration ran line in the round lenses', () => {
   const text = ['Round record: 2', '', `## Round 1 head ${'a'.repeat(40)}`, '', 'No findings', RAN, ''].join('\n');
   expect(parseRounds(FILE, text, 'review').cycles[0].rounds[0].lenses).toEqual(['slice-integration']);
+});
+
+it('risk:regression a fix that first touches an earlier slice in round 2 needs the lens in round 2, not in round 1, and the printed command reads round 2 (the range that holds the fix)', () => {
+  // round 1 of slice 2 (record round 3) changed only new files; the fix of its Must (record round 4) edits slice 1's file
+  const snap = build({ touched: touchedAt(4), later: ['No findings'] });
+  const found = sliceIntegrationProblems(snap, 'T-1');
+  expect(found).toHaveLength(1);
+  expect(found[0].reason).toContain('round 4 of cycle 1');
+  expect(found[0].reason).toContain('accord review-package T-1 --lens slice-integration --round 4 --out lens-slice-integration-4.md');
+  expect(found[0].reason).not.toContain('round 3 of cycle 1');
+  expect(sliceIntegrationProblems(build({ touched: touchedAt(4), later: ['No findings', RAN] }), 'T-1')).toEqual([]);
+  // the line sits on round 1 of slice 2: it did not read the later fix, so round 2 still lacks it
+  expect(sliceIntegrationProblems(build({ touched: touchedAt(4), slice2: ['No findings', YES, RAN], later: ['No findings'] }), 'T-1')).toHaveLength(1);
+});
+
+it('risk:regression a change that touches an earlier slice only after the last recorded round asks nothing of a recorded round: the package of the next round carries the lens', () => {
+  expect(sliceIntegrationProblems(build({ touched: touchedAt(undefined) }), 'T-1')).toEqual([]);
+});
+
+it('risk:regression two earlier slices first touched in different rounds each need the lens in their own round', () => {
+  const two: Touched = { n: 3, touched: [{ slice: 1, files: ['src/a.ts'], merged: false, round: 3 }, { slice: 2, files: ['src/b.ts'], merged: false, round: 4 }] };
+  const found = sliceIntegrationProblems(build({ touched: two, slice2: ['No findings', YES, RAN], later: ['No findings'] }), 'T-1');
+  expect(found).toHaveLength(1);
+  expect(found[0].reason).toContain('round 4 of cycle 1');
+  expect(found[0].reason).toContain('slice 2');
+  expect(found[0].reason).not.toContain('slice 1');
 });

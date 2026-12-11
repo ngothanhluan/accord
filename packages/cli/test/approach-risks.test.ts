@@ -126,6 +126,22 @@ it('risk:regression the accept of the second approach cycle names its cycle, and
   expect((await run(['approve', 'T-1'], repo)).code).toBe(0);
 }, 120_000);
 
+it("risk:fail-open the accept line the refusal prints, pasted into the ledger unchanged, is no accept and approve still refuses (#521)", async () => {
+  const repo = claimed(APPROACH_ACCEPT_FROM, rec(r(1, 'whole', SHOULD)));
+  const refused = await run(['approve', 'T-1'], repo);
+  expect(refused.code).toBe(1);
+  const printed = /^\s*(- accepts approach 1\.2: .*)$/m.exec(refused.out)?.[1];
+  expect(printed).toContain("<the owner's words>");
+  writeFiles(repo, { [LEDGER]: `## Owner decisions
+${printed}
+` });
+  commitAll(repo, 'the unedited line pasted');
+  const again = await run(['approve', 'T-1'], repo);
+  expect(again.code, again.out + again.err).toBe(1);
+  expect(again.out).toContain('Owner accept needed:');
+  expect(readFileSync(join(repo, TICKET), 'utf8')).not.toContain('approved_hash');
+}, 120_000);
+
 it('risk:regression a ticket claimed before APPROACH_ACCEPT_FROM approves with an open Should and no line, and its short view is today\'s (#521)', async () => {
   const repo = claimed('0.33.1', rec(r(1, 'whole', SHOULD)));
   const shown = await run(SHORT, repo);

@@ -184,3 +184,19 @@ it('risk:regression text that GitHub reads as no reference comes through unchang
   const mixed = ownerAcceptsSection([{ kind: 'review', round: 1, n: 1, cycle: 1, words: 'closes #7, see https://example.com/spec#3 and closes o/r#8' }], () => 'x').join('\n');
   expect(mixed).toContain('closes `#7`, see https://example.com/spec#3 and closes `o/r#8`');
 });
+
+it('risk:security a reference after an even run of backslashes, or after an ampersand with no closing semicolon, is still made inert: only an odd run or a complete entity is left', () => {
+  const texts = [String.raw`closes \\#5`, String.raw`closes \\\\#5`, 'closes &#5 now', 'closes &#12', String.raw`closes \\\#5 and \\#6`];
+  for (const text of texts) {
+    const line = ownerAcceptsSection([{ kind: 'review', round: 1, n: 1, cycle: 1, words: text }], () => 'x').join('\n');
+    expect(live(line), text).not.toMatch(/#\d/);
+  }
+  // an escaped reference and a complete entity stay as written
+  for (const text of [String.raw`fix \#5 stays`, String.raw`fix \\\#5 stays`, 'use &#39; and &#x27; here']) {
+    expect(ownerAcceptsSection([{ kind: 'review', round: 1, n: 1, cycle: 1, words: text }], () => 'x').join('\n'), text).toContain(`"${text}"`);
+  }
+  // a long run of backslashes before a reference is read in linear time
+  const began = Date.now();
+  ownerAcceptsSection([{ kind: 'review', round: 1, n: 1, cycle: 1, words: '\\'.repeat(40_000) + '#5' }], () => '\\'.repeat(40_001) + '#5');
+  expect(Date.now() - began).toBeLessThan(2_000);
+}, 60_000);

@@ -190,9 +190,9 @@ function quoteMatches(text: string, pattern: RegExp, leave: (match: string) => b
 }
 
 // What GitHub reads in a pull request body as a reference to an issue or pull request: `#<n>`, `<owner>/<repo>#<n>`, `GH-<n>` and the address of an issue or pull request. A closing keyword before one closes
-// the issue when the pull request merges into the default branch. A link is matched whole (`isPlainLink` leaves the ones that are no issue or pull request address); a `#n` after `&` (an HTML entity), a word character or a
-// backslash (already escaped) is no reference. Backslashes before a match belong to it, so the quote never follows a backslash that would escape its opening backtick.
-const REFERENCE = /(?<!\\)\\*(?:https?:\/\/[^\s<>`]+|(?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#\d+|(?<![&\w\\])#\d+|(?<![\p{L}\p{N}])GH-\d+)/giu;
+// the issue when the pull request merges into the default branch. A link is matched whole (`isPlainLink` leaves the ones that are no issue or pull request address); a `#n` after a complete HTML entity opener `&` that a `;` closes, after a word character or after an
+// odd run of backslashes (already escaped) is no reference. Backslashes before a match belong to it, so the quote never follows a backslash that would escape its opening backtick.
+const REFERENCE = /(?<!\\)\\*(?:https?:\/\/[^\s<>`]+|(?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#\d+|(?<!\w)(?<!(?<!\\)\\(?:\\\\)*)(?:(?<!&)#\d+|(?<=&)#\d+(?![\d;]))|(?<![\p{L}\p{N}])GH-\d+)/giu;
 
 /** A link that is no issue or pull request address: it goes through as written, with its path and its `#fragment` (a reference pattern inside it would cut the link in two). */
 const isPlainLink = (match: string): boolean => /^\\*https?:/i.test(match) && !/\/(?:issues|pull)\/\d+/.test(match);

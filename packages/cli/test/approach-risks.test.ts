@@ -271,3 +271,64 @@ it('risk:regression accord round refuses round 1 recorded with no answer for the
   expect(after.out).not.toContain('approach risk');
   expect(after.out).not.toContain('Approach risk');
 }, 300_000);
+
+it('risk:regression an approach-risk answer is read in the tree of the head round 1 recorded: a later fix that shrinks the file does not refuse it, and a file that only exists later is no place (#521)', async () => {
+  const repo = builtWithAccept('0.34.0');
+  writeFiles(repo, { 'src/big.ts': 'one\ntwo\nthree\nfour\nfive\n' });
+  commitMsg(repo, 'code: a longer file');
+  recordRound1(repo, 'No findings', 'Approach risk 1.2: does not hold — src/big.ts:5');
+  // the fix a holds answer asks for shrinks the cited file, and a new file appears
+  writeFiles(repo, { 'src/big.ts': 'one\n', 'src/later.ts': 'x\n' });
+  commitMsg(repo, 'fix: shrink');
+  const after = await run(['round', 'T-1'], repo);
+  expect(after.out).not.toContain('does not exist');
+  const repo2 = builtWithAccept('0.34.0');
+  recordRound1(repo2, 'No findings', 'Approach risk 1.2: does not hold — src/later.ts:1');
+  writeFiles(repo2, { 'src/later.ts': 'x\n' });
+  commitMsg(repo2, 'code: the file appears after round 1');
+  const refused = await run(['round', 'T-1'], repo2);
+  expect(refused.out).toContain('src/later.ts:1, and that place does not exist');
+}, 300_000);
+
+it('risk:fail-open accord round refuses an approach-risk answer whose place is no line of a file in the tree and goes on once the place exists (#521)', async () => {
+  // a fresh sandbox for each place: a round head must be a commit the record has not moved past
+  for (const place of ['src/missing.ts:9', 'src/a.ts:50', '../a.ts:1', 'src/:1']) {
+    const repo = builtWithAccept('0.34.0');
+    recordRound1(repo, 'No findings', `Approach risk 1.2: does not hold — ${place}`);
+    const refused = await run(['round', 'T-1'], repo);
+    expect(refused.out, place + refused.out).toContain('refused:');
+    expect(refused.out, place).toContain(`${place}, and that place does not exist in the tree of the head round 1 recorded`);
+  }
+  const repo = builtWithAccept('0.34.0');
+  recordRound1(repo, 'No findings', 'Approach risk 1.2: does not hold — src/a.ts:1');
+  const after = await run(['round', 'T-1'], repo);
+  expect(after.out).not.toContain('does not exist in the working tree');
+  expect(after.out).not.toContain('Approach risk');
+}, 300_000);
+
+it('risk:fail-open an accept written after round 1 was recorded is not asked of round 1, so a ticket first asked its accept at Done can be walked on; an accept round 1 held still is (#521)', async () => {
+  const repo = claimedRepo('0.34.0', { [AT]: rec(r(1, 'whole', '1. Must — the cache has no bound — fixed', SHOULD)) });
+  dirs.push(repo);
+  codeCommit(repo, 'built');
+  recordRound1(repo, 'No findings');
+  // the owner's accept is written and committed only now, after the round was recorded
+  writeFiles(repo, { [LEDGER]: accept(WORDS) });
+  commitMsg(repo, 'ledger: the owner accepts approach 1.2');
+  const late = await run(['round', 'T-1'], repo);
+  expect(late.out).not.toContain('no reviewer answered it');
+  expect(late.out).not.toContain('approach risk');
+  // the same accept written before round 1 is asked of it
+  const before = builtWithAccept('0.34.0');
+  recordRound1(before, 'No findings');
+  const asked = await run(['round', 'T-1'], before);
+  expect(asked.out).toContain('its package listed approach risk 1.2, and no reviewer answered it');
+}, 300_000);
+
+it('risk:fail-open an approach-risk answer citing a line of a file over 16 MiB is refused, as the working-tree check refused it, not passed as unread (#521)', async () => {
+  const repo = builtWithAccept('0.34.0');
+  writeFiles(repo, { 'src/huge.txt': 'x\n'.repeat(9 * 1024 * 1024) });
+  commitMsg(repo, 'code: a file over the read cap');
+  recordRound1(repo, 'No findings', 'Approach risk 1.2: does not hold — src/huge.txt:2');
+  const refused = await run(['round', 'T-1'], repo);
+  expect(refused.out).toContain('src/huge.txt:2, and that place does not exist in the tree of the head round 1 recorded');
+}, 300_000);

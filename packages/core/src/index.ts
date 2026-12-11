@@ -109,7 +109,7 @@ export {
   roundText,
 } from './round/next.js';
 export type { Allowance, CapRules, RoundAnswer, RoundKind } from './round/next.js';
-export { placeKey } from './round/answers.js';
+export { placeKey, placeKeyAt } from './round/answers.js';
 export { appendClosed, appendLedger, appendRound, appendVerdict, markFinding } from './round/write.js';
 export type { AppendFault, AppendOptions, AppendResult, LedgerAdd, LineResult, MarkAnswer, MarkFault, MarkOptions, MarkResult } from './round/write.js';
 export { PRESETS, resolveStrictness } from './config/strictness.js';
@@ -235,7 +235,7 @@ export { compilePattern, DEFAULT_PATTERN, ID_PREFIX, initialsHolder, initialsOf,
 export type { CompiledPattern, IdsConfig } from './lint/ids.js';
 export { namedTestIds, removableBaseline, untracedTests } from './lint/tests.js';
 export { appendedBlocks, baselineMarker, isBaselineMarker, markedIds, markedLines, TESTS_BASELINE } from './lint/baseline-blocks.js';
-export { parseBaseline } from './load/work.js';
+export { parseBaseline, parseLedger } from './load/work.js';
 export { caseFile, splitUntraced } from './gate/untraced.js';
 export type { RemovableWhy } from './lint/tests.js';
 export type { TaskVerdict } from './gate/task.js';

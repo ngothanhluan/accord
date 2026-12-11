@@ -99,14 +99,17 @@ it('risk:regression slices.md runs build, review, verify, push, pull request and
   expect(bad).toEqual([]);
 });
 
-it('risk:regression each slice is reviewed on its own diff and the last slice reads the whole ticket once from the plan baseline (D-10)', () => {
+it('risk:regression a slice before the last gives its review rounds no --base, as the code answers, and the final review of every slice reads from the plan baseline, so a later slice reads the earlier ones again (D-10)', () => {
   const bad: string[] = [];
   for (const f of rendered('slices.md')) {
+    // a version 2 review record refuses --base unless it is the plan's baseline, so the text must not tell a slice before the last to pass its start
+    if (f.text.includes("in place of the plan's `baseline:`") || f.text.includes('prints after `from`')) bad.push(f.label + ' tells a slice before the last to pass its start as --base');
+    if (f.text.includes('reads the whole ticket once') || f.text.includes('the one integration review')) bad.push(f.label + ' says the final review reads the whole ticket once, but every slice runs it from the plan baseline');
     for (const p of lacks(f.text, [
-      'the sha the `Slice:` line of `accord anchor` prints after `from`',
-      "in place of the plan's `baseline:`",
-      "At the last slice it reads from the plan's `baseline:`",
-      'the one integration review',
+      'A slice before the last gives its review rounds no `--base`',
+      "refuses a `--base` that is not the plan's `baseline:`",
+      "The final review of step 7 of `./review.md` reads from the plan's `baseline:` as written",
+      "so a later slice's final review reads the earlier slices again",
       'A slice before the last ticks only the criteria its `covers:` line names',
     ])) {
       bad.push(f.label + ' lacks: ' + p);

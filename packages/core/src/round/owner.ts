@@ -1,5 +1,6 @@
 // the owner's per-finding accepts. The one reader of the ledger's `## Owner decisions` section (Ledger.ownerDecisions, read by parseLedger); the adversarial lens, the pull request
 // body and the approach risks all ask here. Pure: no node imports, no I/O.
+import type { GateRule } from '../gate/rules.js';
 import { laneTicket, ledgerFile, workOf } from '../gate/work.js';
 import type { Ledger, RepoSnapshot } from '../model/snapshot.js';
 import { approachOpenFindings } from './next.js';
@@ -48,3 +49,19 @@ export function approachUnaccepted(snapshot: RepoSnapshot, id: string): { id: st
     .filter((f) => ownerDecisionFor(snapshot, id, { kind: 'approach', round: f.round, n: f.n, cycle: f.cycle }) === undefined)
     .map((f) => ({ id: `${f.round}.${f.n}`, ...f }));
 }
+
+/**
+ * gate.approach-accept-missing: each approach finding `approachUnaccepted` lists (the function `accord approve` reads), at the round of the approach record it was left open in. `accord approve` asks the accept only for a ticket
+ * whose pin at approval time was at or after APPROACH_ACCEPT_FROM, so a ticket approved under an older release and claimed under this one is asked here, at the plan and the done gate. The approach stage's rule; lane S has no row.
+ */
+export const approachAcceptMissing: GateRule['check'] = (snapshot, id) => {
+  const rec = workOf(snapshot, id)?.approachRounds;
+  if (rec === undefined) return [];
+  return approachUnaccepted(snapshot, id).map((u) => ({
+    file: rec.file,
+    line: rec.cycles[u.cycle - 1]?.rounds[u.round - 1]?.line ?? 1,
+    reason:
+      `approach finding ${u.id}${u.cycle > 1 ? ` cycle ${u.cycle}` : ''} was left open by the critic and the owner has not accepted it: ${u.text}; ` +
+      `ask the owner, and write their words under ## Owner decisions in accord/tickets/${id}/ledger.md: ${ownerDecisionLine({ kind: 'approach', round: u.round, n: u.n, cycle: u.cycle })}`,
+  }));
+};

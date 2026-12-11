@@ -41,10 +41,23 @@ afterEach(() => {
 const LEDGER = 'accord/tickets/T-1/ledger.md';
 const HEADING = '## Thread answers';
 
-/** `gh pr view <n> --json headRefName` answers with `head` as the pull request's head branch. */
-const headIs = (head: string): void => {
-  gh.answer = (args) => (args[0] === 'pr' && args[1] === 'view' ? JSON.stringify({ headRefName: head }) : '');
+/** What the sandbox's pull requests stand on: the default branch's tip, slice 1's tip and the commit a reviewer's comment is anchored to (the default branch's tip unless a test says otherwise). */
+const world = { main: '', one: '', commented: '' };
+
+/**
+ * `gh pr view <n> --json headRefName,headRefOid,baseRefOid with `head` as the pull request's head branch and `oid` as the commit GitHub holds at its tip; the base is the default branch for slice 1's pull request and
+ * slice 1's tip for slice 2's. `gh api` answers with the commit the comment was made on.
+ */
+const headIs = (head: string, oid: string): void => {
+  gh.answer = (args) => {
+    if (args[0] === 'pr' && args[1] === 'view') return JSON.stringify({ headRefName: head, headRefOid: oid, baseRefName: head === 'slice/T-1/2' ? 't/T-1' : 'main', baseRefOid: head === 'slice/T-1/2' ? world.one : world.main });
+    // GitHub moves a review comment's commit_id to the newest pushed commit while its lines are unchanged; original_commit_id stays on the commit it was made on
+    if (args[0] === 'api') return JSON.stringify({ commit_id: oid, original_commit_id: world.commented });
+    return '';
+  };
 };
+const VIEW = ['pr', 'view', '7', '--json', 'headRefName,headRefOid,baseRefName,baseRefOid'];
+const LINK = 'https://github.com/o/r/pull/7#discussion_r101';
 
 const read = (repo: string): string => readFileSync(join(repo, LEDGER), 'utf8');
 const sha12 = (sha: string): string => sha.slice(0, 12);
@@ -63,14 +76,17 @@ function twoSlices(onBranch: string, pin = '0.34.0'): { repo: string; onOne: str
   writeFiles(repo, { 'src/two.ts': 'export const two = 2;\n' });
   const onTwo = commitMsg(repo, 'feat: slice two');
   gitRun(repo, 'switch', '-q', onBranch);
+  world.main = gitRun(repo, 'rev-parse', 'main').trim();
+  world.one = onOne;
+  world.commented = world.main;
   return { repo, onOne, onTwo };
 }
 
-const fix = (repo: string, commit: string, more: string[] = []) => run(['pr', 'thread-fix', 'T-1', '--pr', '7', '--thread', 'discussion_r101', '--commit', commit, ...more], repo);
+const fix = (repo: string, commit: string, more: string[] = []) => run(['pr', 'thread-fix', 'T-1', '--pr', '7', '--thread', LINK, '--commit', commit, ...more], repo);
 
 it('risk:regression a fix commit that sits only on slice 2 is refused for a pull request on slice 1: the steps are named, exit 1, and the ledger is byte for byte as it was (#523 item 2)', async () => {
-  const { repo, onTwo } = twoSlices('t/T-1');
-  headIs('t/T-1');
+  const { repo, onOne, onTwo } = twoSlices('t/T-1');
+  headIs('t/T-1', onOne);
   const before = read(repo);
   const r = await fix(repo, onTwo);
   expect(r.code, r.out + r.err).toBe(1);
@@ -79,12 +95,12 @@ it('risk:regression a fix commit that sits only on slice 2 is refused for a pull
   expect(r.out).toContain('accord worktree slice T-1 1');
   expect(r.out).toContain('nothing was recorded');
   expect(read(repo)).toBe(before);
-  expect(gh.calls).toEqual([['pr', 'view', '7', '--json', 'headRefName']]);
+  expect(gh.calls).toEqual([VIEW]);
 }, 300_000);
 
 it('risk:regression a fix commit on the pull request\'s branch is recorded as one line under `## Thread answers` and printed back (#523 item 2)', async () => {
   const { repo, onOne } = twoSlices('t/T-1');
-  headIs('t/T-1');
+  headIs('t/T-1', onOne);
   const r = await fix(repo, onOne);
   expect(r.code, r.out + r.err).toBe(0);
   expect(r.out).toContain(`thread-fix: recorded #7 discussion_r101: fixed in ${sha12(onOne)} on t/T-1`);
@@ -95,20 +111,41 @@ it('risk:regression a fix commit on the pull request\'s branch is recorded as on
   expect(text.startsWith('# Ledger\n\n## Tasks\n- task 1 done abc1234abc12\n')).toBe(true);
 }, 300_000);
 
-it("risk:regression a pull request on slice 2 with the checkout on slice 2 records a commit that reached it through the forward merge, naming slice/T-1/2 (#523 item 2)", async () => {
-  const { repo, onOne } = twoSlices('slice/T-1/2');
-  headIs('slice/T-1/2');
-  const r = await fix(repo, onOne);
+it("risk:regression a pull request on slice 2 with the checkout on slice 2 records slice 2's own commit, naming slice/T-1/2 (#523 item 2)", async () => {
+  const { repo, onTwo } = twoSlices('slice/T-1/2');
+  headIs('slice/T-1/2', onTwo);
+  const r = await fix(repo, onTwo);
   expect(r.code, r.out + r.err).toBe(0);
-  expect(r.out).toContain(`thread-fix: recorded #7 discussion_r101: fixed in ${sha12(onOne)} on slice/T-1/2`);
-  expect(read(repo)).toContain(`- thread #7 discussion_r101: fixed in ${sha12(onOne)} on slice/T-1/2\n`);
+  expect(r.out).toContain(`thread-fix: recorded #7 discussion_r101: fixed in ${sha12(onTwo)} on slice/T-1/2`);
+  expect(read(repo)).toContain(`- thread #7 discussion_r101: fixed in ${sha12(onTwo)} on slice/T-1/2\n`);
 }, 300_000);
 
-it('risk:regression a slice branch present only on origin is read through origin\'s ref (#523 item 2)', async () => {
+it("risk:fail-open a commit of slice 1, which is already on slice 2's base branch, is refused on slice 2's pull request, and so is the commit the comment was made on (#523 item 2)", async () => {
+  const { repo, onOne, onTwo } = twoSlices('slice/T-1/2');
+  headIs('slice/T-1/2', onTwo);
+  const before = read(repo);
+  const stacked = await fix(repo, onOne);
+  expect(stacked.code, stacked.out + stacked.err).toBe(1);
+  expect(stacked.out).toContain('thread-fix: refused:');
+  expect(stacked.out).toContain('already on t/T-1');
+  // the reviewer commented on slice 2's own first commit: that commit is what the thread is about, not its fix
+  world.commented = onTwo;
+  const commented = await fix(repo, onTwo);
+  expect(commented.code, commented.out + commented.err).toBe(1);
+  expect(commented.out).toContain('the commit the comment was made on');
+  expect(read(repo)).toBe(before);
+  // a commit made after the commented one is the fix
+  const later = (writeFiles(repo, { 'src/two.ts': 'export const two = 3;\n' }), commitMsg(repo, 'fix: slice two'));
+  headIs('slice/T-1/2', later);
+  const fixed = await fix(repo, later);
+  expect(fixed.code, fixed.out + fixed.err).toBe(0);
+}, 300_000);
+
+it('risk:regression a pull request whose branch is only on origin here is read through the commit GitHub holds at its tip (#523 item 2)', async () => {
   const { repo, onTwo } = twoSlices('t/T-1');
   gitRun(repo, 'update-ref', 'refs/remotes/origin/slice/T-1/2', onTwo);
   gitRun(repo, 'branch', '-D', 'slice/T-1/2');
-  headIs('slice/T-1/2');
+  headIs('slice/T-1/2', onTwo);
   const r = await fix(repo, onTwo);
   expect(r.code, r.out + r.err).toBe(0);
   expect(r.out).toContain(`thread-fix: recorded #7 discussion_r101: fixed in ${sha12(onTwo)} on slice/T-1/2`);
@@ -116,7 +153,7 @@ it('risk:regression a slice branch present only on origin is read through origin
 
 it('risk:regression a second identical run prints `already recorded` and leaves the ledger byte for byte as it was; another commit for the thread adds a second line (#523 item 2)', async () => {
   const { repo, onOne } = twoSlices('t/T-1');
-  headIs('t/T-1');
+  headIs('t/T-1', onOne);
   expect((await fix(repo, onOne)).code).toBe(0);
   const once = read(repo);
   const again = await fix(repo, onOne);
@@ -125,6 +162,7 @@ it('risk:regression a second identical run prints `already recorded` and leaves 
   expect(again.out).not.toContain('wrote ');
   expect(read(repo)).toBe(once);
   const second = codeCommit(repo, 'two');
+  headIs('t/T-1', second);
   expect((await fix(repo, second)).code).toBe(0);
   expect(read(repo).split('\n').filter((l) => l.startsWith('- thread #7 discussion_r101'))).toHaveLength(2);
 }, 300_000);
@@ -133,7 +171,7 @@ it('risk:security a pull request whose head is another ticket\'s branch, or any 
   const { repo, onOne } = twoSlices('t/T-1');
   const before = read(repo);
   for (const head of ['t/T-9', 'slice/T-1/3', 'slice/T-9/2', 'main', '--upload-pack=x']) {
-    headIs(head);
+    headIs(head, onOne);
     const r = await fix(repo, onOne);
     expect(r.code, head + r.out + r.err).toBe(2);
     expect(r.out + r.err, head).not.toContain('recorded');
@@ -143,7 +181,7 @@ it('risk:security a pull request whose head is another ticket\'s branch, or any 
 
 it('risk:security a bad sha, a sha git does not know, a bad number, a bad ref and a link of another pull request exit 2 with one line and call no gh (#523 item 2)', async () => {
   const { repo, onOne } = twoSlices('t/T-1');
-  headIs('t/T-1');
+  headIs('t/T-1', onOne);
   const before = read(repo);
   const cases: string[][] = [
     ['--pr', '7', '--thread', 'discussion_r101', '--commit', 'zzz'],
@@ -151,6 +189,7 @@ it('risk:security a bad sha, a sha git does not know, a bad number, a bad ref an
     ['--pr', '07', '--thread', 'discussion_r101', '--commit', onOne],
     ['--pr', 'x', '--thread', 'discussion_r101', '--commit', onOne],
     ['--pr', '7', '--thread', 'foo', '--commit', onOne],
+    ['--pr', '7', '--thread', 'discussion_r101', '--commit', onOne],
     ['--pr', '7', '--thread', 'discussion_r0', '--commit', onOne],
     ['--pr', '7', '--thread', 'https://github.com/o/r/pull/8#discussion_r101', '--commit', onOne],
     ['--pr', '7', '--thread', 'https://github.com/o/r/pull/7#foo', '--commit', onOne],
@@ -167,7 +206,7 @@ it('risk:security a bad sha, a sha git does not know, a bad number, a bad ref an
 
 it('risk:regression a comment link of the same pull request records only its ref (#523 item 2)', async () => {
   const { repo, onOne } = twoSlices('t/T-1');
-  headIs('t/T-1');
+  headIs('t/T-1', onOne);
   const r = await run(['pr', 'thread-fix', 'T-1', '--pr', '7', '--thread', 'https://github.com/o/r/pull/7#issuecomment-55', '--commit', onOne.slice(0, 9)], repo);
   expect(r.code, r.out + r.err).toBe(0);
   expect(r.out).toContain(`thread-fix: recorded #7 issuecomment-55: fixed in ${sha12(onOne)} on t/T-1`);
@@ -189,9 +228,61 @@ it('risk:regression a gh that cannot answer prints `thread-fix: unavailable:` wi
   expect(read(repo)).toBe(before);
 }, 300_000);
 
+it('risk:fail-open a bare --thread ref is refused with exit 2 and no gh call, because only a comment link ties the thread to the pull request: a thread of slice 1\'s pull request cannot be recorded against slice 2\'s (#523 item 2)', async () => {
+  const { repo, onTwo } = twoSlices('slice/T-1/2');
+  headIs('slice/T-1/2', onTwo);
+  const before = read(repo);
+  const r = await run(['pr', 'thread-fix', 'T-1', '--pr', '2', '--thread', 'discussion_r123', '--commit', onTwo], repo);
+  expect(r.code, r.out + r.err).toBe(2);
+  expect(r.out + r.err).toContain('comment link');
+  expect(gh.calls).toEqual([]);
+  expect(read(repo)).toBe(before);
+}, 300_000);
+
+it('risk:fail-open a commit that is already on the default branch is no fix of a thread: refused with exit 1 and the ledger as it was (#523 item 2)', async () => {
+  const { repo, onOne } = twoSlices('t/T-1');
+  headIs('t/T-1', onOne);
+  const onMain = gitRun(repo, 'rev-parse', 'main').trim();
+  const before = read(repo);
+  const r = await fix(repo, onMain);
+  expect(r.code, r.out + r.err).toBe(1);
+  expect(r.out).toContain('thread-fix: refused:');
+  expect(r.out).toContain('already on the default branch');
+  expect(read(repo)).toBe(before);
+}, 300_000);
+
+it('risk:fail-open a fix committed here but not on the commit GitHub holds at the pull request\'s tip (an unpushed commit) is refused, though the local branch has it (#523 item 2)', async () => {
+  const { repo, onOne } = twoSlices('t/T-1');
+  headIs('t/T-1', onOne);
+  const local = codeCommit(repo, 'unpushed');
+  const before = read(repo);
+  const r = await fix(repo, local);
+  expect(r.code, r.out + r.err).toBe(1);
+  expect(r.out).toContain('thread-fix: refused:');
+  expect(r.out).toContain('push');
+  expect(read(repo)).toBe(before);
+  headIs('t/T-1', local);
+  const after = await fix(repo, local);
+  expect(after.code, after.out + after.err).toBe(0);
+}, 300_000);
+
+it('risk:fail-open a pull request answer with no head commit, or one this clone does not hold, exits 2 and writes nothing (#523 item 2)', async () => {
+  const { repo, onOne } = twoSlices('t/T-1');
+  const before = read(repo);
+  gh.answer = () => JSON.stringify({ headRefName: 't/T-1' });
+  const none = await fix(repo, onOne);
+  expect(none.code, none.out + none.err).toBe(2);
+  expect(none.out).toContain('thread-fix: unavailable:');
+  headIs('t/T-1', 'a'.repeat(40));
+  const unknown = await fix(repo, onOne);
+  expect(unknown.code, unknown.out + unknown.err).toBe(2);
+  expect(unknown.out + unknown.err).toContain('fetch');
+  expect(read(repo)).toBe(before);
+}, 300_000);
+
 it('risk:compat a ticket claimed before 0.34.0 prints `not checked`, exits 0, calls no gh and leaves the ledger as it was (#523 item 2)', async () => {
   const { repo, onOne } = twoSlices('t/T-1', '0.33.1');
-  headIs('t/T-1');
+  headIs('t/T-1', onOne);
   const before = read(repo);
   const r = await fix(repo, onOne);
   expect(r.code, r.out + r.err).toBe(0);
@@ -202,7 +293,7 @@ it('risk:compat a ticket claimed before 0.34.0 prints `not checked`, exits 0, ca
 
 it('risk:regression a checkout on no branch of the ticket exits 2 naming `accord worktree slice` and calls no gh (#523 item 2)', async () => {
   const { repo, onOne } = twoSlices('main');
-  headIs('t/T-1');
+  headIs('t/T-1', onOne);
   const r = await fix(repo, onOne);
   expect(r.code, r.out + r.err).toBe(2);
   expect(r.out + r.err).toContain('accord worktree slice T-1');
@@ -214,9 +305,19 @@ it('risk:data-loss a git-ignored ledger path is refused before gh is called or a
   dirs.push(repo);
   const onOne = codeCommit(repo, 'one');
   writeFiles(repo, { '.gitignore': 'accord/tickets/T-1/ledger.md\n' });
-  headIs('t/T-1');
+  headIs('t/T-1', onOne);
   const r = await fix(repo, onOne);
   expect(r.code, r.out + r.err).toBe(2);
   expect(r.out + r.err).toContain('ignored by git');
   expect(gh.calls).toEqual([]);
+}, 300_000);
+
+it('risk:fail-open a comment whose commit was rewritten away by a force-push prints a note and compares nothing with it, instead of asking for a fetch that cannot succeed (#523 item 2)', async () => {
+  const { repo, onOne } = twoSlices('t/T-1');
+  world.commented = 'a'.repeat(40);
+  headIs('t/T-1', onOne);
+  const r = await fix(repo, onOne);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out).toContain('thread-fix: note: the commit the comment was made on (aaaaaaaaaaaa) is not in this clone');
+  expect(r.out).toContain('thread-fix: recorded');
 }, 300_000);

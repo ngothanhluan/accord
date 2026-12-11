@@ -99,7 +99,7 @@ it('risk:regression slices.md runs build, review, verify, push, pull request and
   expect(bad).toEqual([]);
 });
 
-it('risk:regression a slice before the last gives its review rounds no --base, as the code answers, and every slice's final review reads from the plan baseline, so a later slice reads the earlier ones again (D-10)', () => {
+it('risk:regression a slice before the last gives its review rounds no --base, as the code answers, and the final review of every slice reads from the plan baseline, so a later slice reads the earlier ones again (D-10)', () => {
   const bad: string[] = [];
   for (const f of rendered('slices.md')) {
     // a version 2 review record refuses --base unless it is the plan's baseline, so the text must not tell a slice before the last to pass its start

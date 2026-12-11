@@ -129,7 +129,7 @@ it('risk:dos a long run of punctuation inside a Ruling line is read in linear ti
 
   // the finding text and the owner's words pass the same display filter: long runs of word characters, dots and `a/` repeats stay linear
   const began3 = Date.now();
-  for (const long of ['x'.repeat(40_000), '.'.repeat(40_000), 'a/'.repeat(20_000), 'a-'.repeat(20_000) + '#']) {
+  for (const long of ['x'.repeat(40_000), '.'.repeat(40_000), 'a/'.repeat(20_000), 'a-'.repeat(20_000) + '#', '\\'.repeat(40_000) + 'x', 'https://a'.repeat(10_000)]) {
     ownerAcceptsSection([{ kind: 'review', round: 1, n: 1, cycle: 1, words: long, open: long }], () => long);
   }
   expect(Date.now() - began3).toBeLessThan(2_000);
@@ -166,4 +166,21 @@ it('risk:security a closing keyword, an issue reference or a link in a finding t
   }
   // a reference already in a code span is left as it is
   expect(ownerAcceptsSection([{ kind: 'review', round: 1, n: 1, cycle: 1, words: 'see `#5` and #6' }], () => 'x').join('\n')).toContain('"see `#5` and `#6`"');
+});
+
+it('risk:regression text that GitHub reads as no reference comes through unchanged: a link with a path or a fragment, an HTML entity and an escaped reference', () => {
+  const texts = [
+    'as https://stackoverflow.com/questions/1234/some-title/5678#5678 shows',
+    'see https://example.com/spec#3 and (https://example.com/a/b#c)',
+    "use &#39; entity and &#x27; too",
+    'fix \\#5 stays inert',
+    'a/b#c is no number',
+  ];
+  for (const text of texts) {
+    const line = ownerAcceptsSection([{ kind: 'review', round: 1, n: 1, cycle: 1, words: text }], () => 'x').join('\n');
+    expect(line, text).toContain(`"${text}"`);
+  }
+  // a reference to an issue is still made inert, next to such a link
+  const mixed = ownerAcceptsSection([{ kind: 'review', round: 1, n: 1, cycle: 1, words: 'closes #7, see https://example.com/spec#3 and closes o/r#8' }], () => 'x').join('\n');
+  expect(mixed).toContain('closes `#7`, see https://example.com/spec#3 and closes `o/r#8`');
 });

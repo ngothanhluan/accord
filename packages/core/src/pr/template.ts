@@ -173,12 +173,13 @@ function codeSpans(text: string): { span: boolean; text: string }[] {
 export const quoteMentions = (text: string): string => quoteMatches(text, MENTION);
 
 /** `text` with every match of `pattern` outside a code span put into one, set apart by a space from a code span it touches. */
-function quoteMatches(text: string, pattern: RegExp): string {
+function quoteMatches(text: string, pattern: RegExp, leave: (match: string) => boolean = () => false): string {
   const parts = codeSpans(text);
   return parts
     .map((p, k) => {
       if (p.span) return p.text;
       return p.text.replace(pattern, (m: string, ...rest: unknown[]) => {
+        if (leave(m)) return m;
         const at = rest.find((x) => typeof x === 'number') as number;
         const before = at === 0 && k > 0 ? ' ' : '';
         const after = at + m.length === p.text.length && k + 1 < parts.length ? ' ' : '';
@@ -189,15 +190,19 @@ function quoteMatches(text: string, pattern: RegExp): string {
 }
 
 // What GitHub reads in a pull request body as a reference to an issue or pull request: `#<n>`, `<owner>/<repo>#<n>`, `GH-<n>` and the address of an issue or pull request. A closing keyword before one closes
-// the issue when the pull request merges into the default branch. Backslashes before one belong to the match, so the quote never follows a backslash that would escape its opening backtick.
-const REFERENCE = /\\*(?:https?:\/\/[^\s<>`]*\/(?:issues|pull)\/\d+[^\s<>`]*|(?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#\d+|#\d+|(?<![\p{L}\p{N}])GH-\d+)/giu;
+// the issue when the pull request merges into the default branch. A link is matched whole (`isPlainLink` leaves the ones that are no issue or pull request address); a `#n` after `&` (an HTML entity), a word character or a
+// backslash (already escaped) is no reference. Backslashes before a match belong to it, so the quote never follows a backslash that would escape its opening backtick.
+const REFERENCE = /(?<!\\)\\*(?:https?:\/\/[^\s<>`]+|(?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#\d+|(?<![&\w\\])#\d+|(?<![\p{L}\p{N}])GH-\d+)/giu;
+
+/** A link that is no issue or pull request address: it goes through as written, with its path and its `#fragment` (a reference pattern inside it would cut the link in two). */
+const isPlainLink = (match: string): boolean => /^\\*https?:/i.test(match) && !/\/(?:issues|pull)\/\d+/.test(match);
 
 /**
  * Text from a branch with no live reference: every issue or pull request reference outside a code span goes into one (the words stay, and a keyword such as `closes` no longer touches a reference GitHub reads), and a `[` or
  * `]` outside a code span is escaped with a backslash so the text opens no link or image; an escape already there is kept as written.
  */
 export const quoteReferences = (text: string): string =>
-  codeSpans(quoteMatches(text, REFERENCE))
+  codeSpans(quoteMatches(text, REFERENCE, isPlainLink))
     .map((p) => (p.span ? p.text : p.text.replace(/\\.|[[\]]/g, (m) => (m.length === 2 ? m : `\\${m}`))))
     .join('');
 

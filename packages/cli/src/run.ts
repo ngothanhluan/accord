@@ -512,9 +512,9 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     });
   prGroup
     .command('thread-fix <id>')
-    .description("record a review thread's fixed answer in the ticket's ledger (a '- thread #<n> <ref>: fixed in <sha12> on <branch>' line under '## Thread answers') only when the fix commit is on the branch of the pull request that carries the thread: it reads the pull request with gh, writes nothing to GitHub, and exits 1 with the steps that move the fix when the commit is not on that branch")
+    .description("record a review thread's fixed answer in the ticket's ledger (a '- thread #<n> <ref>: fixed in <sha12> on <branch>' line under '## Thread answers') only when the fix commit is on the pull request that carries the thread (an ancestor of the commit GitHub holds at its tip, and not already on the default branch): it reads the pull request with gh, writes nothing to GitHub, and exits 1 with the steps that move the fix when the commit is not on that branch")
     .requiredOption('--pr <n>', 'the pull request that carries the thread')
-    .requiredOption('--thread <link or ref>', "the comment's link https://github.com/<owner>/<repo>/pull/<n>#<ref>, or its ref: discussion_r<digits>, issuecomment-<digits> or pullrequestreview-<digits>")
+    .requiredOption('--thread <link>', "the comment's link https://github.com/<owner>/<repo>/pull/<n>#<ref>, whose pull request is --pr and whose ref is discussion_r<digits>, issuecomment-<digits> or pullrequestreview-<digits>")
     .requiredOption('--commit <sha>', 'the commit that fixes the thread')
     .action((id: string, o: { pr: string; thread: string; commit: string }) => {
       setCode(prThreadFix(preflight(opts), id, o));

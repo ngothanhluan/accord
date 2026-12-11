@@ -1,6 +1,8 @@
-// GitHub #523 (item 2): `accord pr thread-fix <id> --pr <n> --thread <comment link or ref> --commit <sha>` records a review thread's fixed answer in the ticket's ledger, and only when the fix commit is on the
-// branch of the pull request that carries the thread. It reads the pull request with `gh pr view <n> --json headRefName` (the `accord pr` subcommands `wait`, `ready` and `thread-fix` may call gh; the plain
-// `accord pr <id>` never does) and writes nothing to GitHub: no push, no commit, no reply. Its one write is the `## Thread answers` line of accord/tickets/<id>/ledger.md, after `git merge-base --is-ancestor` holds.
+// GitHub #523 (item 2): `accord pr thread-fix <id> --pr <n> --thread <comment link> --commit <sha>` records a review thread's fixed answer in the ticket's ledger, and only when the fix commit is on the
+// pull request that carries the thread. The thread is named by its comment link, whose pull request number must be the `--pr` one: a bare comment ref says nothing about which pull request it belongs to. It reads the
+// pull request with `gh pr view <n> --json headRefName,headRefOid` (the `accord pr` subcommands `wait`, `ready` and `thread-fix` may call gh; the plain `accord pr <id>` never does) and writes nothing to GitHub: no push,
+// no commit, no reply. The commit must be an ancestor of the commit GitHub holds at the pull request's tip (`headRefOid`, so a commit made here and not pushed is not on the pull request) and must not already be on the default
+// branch (a commit the default branch holds fixes nothing in this pull request). Its one write is the `## Thread answers` line of accord/tickets/<id>/ledger.md, after both hold.
 // A fix that sits on another slice's branch is refused with the steps that move it, and the ledger stays byte for byte as it was.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -8,15 +10,14 @@ import { join } from 'node:path';
 import { claimPinBefore, recordThreadAnswer, SAFE_BRANCH, THREAD_FIX_FROM, THREAD_REF, workOf } from '@accord-dev/accord-core';
 import { assertNoLink } from '../guard.js';
 import { withClaimPins } from '../load/claim-facts.js';
-import { currentBranch, UsageError } from '../load/fs.js';
+import { currentBranch, defaultRefOf, UsageError } from '../load/fs.js';
 import { ghFirstLine, ghRun } from '../load/gh.js';
 import { refuseIgnoredAccord } from '../load/ignored.js';
 import { shown } from '../load/script-trust.js';
-import { branchRef } from '../load/slice-size.js';
 import { sliceOfBranch } from '../load/slices.js';
 import type { CommandContext } from '../run.js';
 import { requireLaneTicket } from './lane-args.js';
-import { branchOf, git, ID } from './worktree.js';
+import { branchOf, git, gitOk, ID } from './worktree.js';
 
 const PR_NUMBER = /^[1-9][0-9]{0,8}$/;
 const SHA = /^[0-9a-f]{7,64}$/;
@@ -29,16 +30,13 @@ export interface ThreadFixOptions {
   commit: string;
 }
 
-/** The ref of `--thread`: a bare ref, or the fragment of a link of pull request `pr`; a usage error for anything else. */
+/** The ref of `--thread`: the fragment of a comment link of pull request `pr`; a usage error for anything else, a bare ref included (it names no pull request, so it could be recorded against any `--pr`). */
 function threadRef(thread: string, pr: string): string {
   const link = LINK.exec(thread);
-  if (link !== null) {
-    if (link[1] !== pr) throw new UsageError(`--thread names pull request #${link[1]}, not #${pr}`);
-    if (!THREAD_REF.test(link[2])) throw new UsageError('--thread: the link ends in no comment ref (discussion_r<digits>, issuecomment-<digits> or pullrequestreview-<digits>)');
-    return link[2];
-  }
-  if (!THREAD_REF.test(thread)) throw new UsageError('--thread takes a comment link https://github.com/<owner>/<repo>/pull/<n>#<ref> or its ref: discussion_r<digits>, issuecomment-<digits> or pullrequestreview-<digits>');
-  return thread;
+  if (link === null) throw new UsageError('--thread takes the comment link https://github.com/<owner>/<repo>/pull/<n>#<ref> (the comment link of the pull request, whose ref is discussion_r<digits>, issuecomment-<digits> or pullrequestreview-<digits>); a bare ref names no pull request');
+  if (link[1] !== pr) throw new UsageError(`--thread names pull request #${link[1]}, not #${pr}`);
+  if (!THREAD_REF.test(link[2])) throw new UsageError('--thread: the link ends in no comment ref (discussion_r<digits>, issuecomment-<digits> or pullrequestreview-<digits>)');
+  return link[2];
 }
 
 /** `commit` as the full sha of a commit of this repository; a usage error when git does not know it. */
@@ -98,10 +96,13 @@ export function prThreadFix(ctx: CommandContext, id: string, options: ThreadFixO
   }
 
   let head: string;
+  let tip: string;
   try {
-    const view = JSON.parse(ghRun(ctx.root, ['pr', 'view', options.pr, '--json', 'headRefName'], ctx.env)) as { headRefName?: unknown };
+    const view = JSON.parse(ghRun(ctx.root, ['pr', 'view', options.pr, '--json', 'headRefName,headRefOid'], ctx.env)) as { headRefName?: unknown; headRefOid?: unknown };
     if (typeof view.headRefName !== 'string' || view.headRefName === '') throw new Error('gh printed no head branch');
+    if (typeof view.headRefOid !== 'string' || !/^[0-9a-f]{40,64}$/.test(view.headRefOid)) throw new Error('gh printed no head commit');
     head = view.headRefName;
+    tip = view.headRefOid;
   } catch (err) {
     say(`thread-fix: unavailable: ${shown(ghFirstLine(err))}`);
     return 2;
@@ -109,15 +110,20 @@ export function prThreadFix(ctx: CommandContext, id: string, options: ThreadFixO
   if (!SAFE_BRANCH.test(head) || head.startsWith('-')) throw new UsageError(`pull request #${options.pr} has a head branch this command does not pass to git: ${shown(head.slice(0, 80))}`);
   const slice = sliceOf(head);
   if (slice === undefined) throw new UsageError(`pull request #${options.pr} is on ${head}, which is no branch of ${id} (the claim branch ${shown(claim)} or slice/${id}/<k> of a slice of its plan)`);
-  const at = branchRef(ctx.root, head);
-  if (at === undefined) throw new UsageError(`${head}, the branch of pull request #${options.pr}, is neither a branch here nor on origin: fetch it, then run this again`);
+  // the commit GitHub holds at the pull request's tip, not a local or remote-tracking branch of that name: a fix committed here and never pushed is not on the pull request
+  if (!gitOk(ctx.root, ['cat-file', '-e', `${tip}^{commit}`])) throw new UsageError(`${tip.slice(0, 12)}, the tip of pull request #${options.pr} on ${head}, is not in this clone: fetch ${head}, then run this again`);
 
   const short = sha.slice(0, 12);
-  if (!onBranch(ctx.root, sha, at)) {
+  if (!onBranch(ctx.root, sha, tip)) {
     say(
-      `thread-fix: refused: ${short} is not on ${head}, the branch of pull request #${options.pr}, which carries the thread; commit the fix on ${head} (accord worktree slice ${id} ${slice}, slice 1 being the claim branch), ` +
+      `thread-fix: refused: ${short} is not on ${head}, the branch of pull request #${options.pr}, which carries the thread, as GitHub holds it (${tip.slice(0, 12)}); commit the fix on ${head} (accord worktree slice ${id} ${slice}, slice 1 being the claim branch), push it (accord worktree push ${id} --branch), ` +
         `then take it into each later slice (accord worktree slice ${id} <j>, accord worktree sync ${id}, accord worktree push ${id} --branch), merge commits only, and run this again; nothing was recorded`,
     );
+    return 1;
+  }
+  const def = defaultRefOf(ctx.root);
+  if (def !== undefined && onBranch(ctx.root, sha, def)) {
+    say(`thread-fix: refused: ${short} is already on the default branch (${def.replace(/^refs\/(?:remotes\/origin|heads)\//, '')}), so it is no fix made for this thread: commit the fix on ${head} (accord worktree slice ${id} ${slice}), push it and run this again; nothing was recorded`);
     return 1;
   }
   const file = join(ctx.root, 'accord', 'tickets', id, 'ledger.md');

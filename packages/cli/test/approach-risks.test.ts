@@ -324,6 +324,38 @@ it('risk:fail-open an accept written after round 1 was recorded is not asked of 
   expect(asked.out).toContain('its package listed approach risk 1.2, and no reviewer answered it');
 }, 300_000);
 
+/** Records round 1 of the sandbox's review.md through `accord record round` from a reply holding `lines`, adds the smell lens's empty reply a 0.34.0 claim needs, and commits the record. */
+async function recordReply(repo: string, ...lines: string[]): Promise<{ code: number; out: string; err: string }> {
+  writeFiles(repo, { 'reply.md': lines.join('\n') + '\n', 'smell.md': 'No findings\n' });
+  const recorded = await run(['record', 'round', 'T-1', 'reply.md'], repo);
+  if (recorded.code !== 0) return recorded;
+  const smell = await run(['record', 'round', 'T-1', 'smell.md', '--lens', 'smell', '--append'], repo);
+  expect(smell.code, smell.out + smell.err).toBe(0);
+  commitMsg(repo, 'T-1 round 1');
+  return recorded;
+}
+
+it('risk:regression an approach-risk answer citing a line range is recorded by accord record round and accepted by accord round; a range past the end of the file is refused (#521)', async () => {
+  const repo = builtWithAccept('0.34.0');
+  writeFiles(repo, { 'src/a.ts': 'export const a = 1;\nexport const b = 2;\nexport const c = 3;\n' });
+  commitMsg(repo, 'code: three lines');
+  const recorded = await recordReply(repo, 'Approach risk 1.2: does not hold — src/a.ts:1-3', 'No findings');
+  expect(recorded.code, recorded.out + recorded.err).toBe(0);
+  expect(recorded.out).not.toContain('prose');
+  expect(readFileSync(join(repo, REVIEW), 'utf8')).toContain('\nApproach risk 1.2: does not hold — src/a.ts:1-3\n');
+  const after = await run(['round', 'T-1'], repo);
+  expect(after.out).not.toContain('Approach risk');
+  expect(after.out).not.toContain('approach risk');
+
+  const past = builtWithAccept('0.34.0');
+  writeFiles(past, { 'src/a.ts': 'export const a = 1;\nexport const b = 2;\nexport const c = 3;\n' });
+  commitMsg(past, 'code: three lines');
+  expect((await recordReply(past, 'Approach risk 1.2: does not hold — src/a.ts:2-9', 'No findings')).code).toBe(0);
+  const refused = await run(['round', 'T-1'], past);
+  expect(refused.out).toContain('refused:');
+  expect(refused.out).toContain('src/a.ts:2-9, and that place does not exist in the tree of the head round 1 recorded');
+}, 300_000);
+
 it('risk:fail-open an approach-risk answer citing a line of a file over 16 MiB is refused, as the working-tree check refused it, not passed as unread (#521)', async () => {
   const repo = builtWithAccept('0.34.0');
   writeFiles(repo, { 'src/huge.txt': 'x\n'.repeat(9 * 1024 * 1024) });

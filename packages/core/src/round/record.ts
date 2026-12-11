@@ -19,7 +19,21 @@ const SECURITY_LINE = /^(?:[-*]\s+)?security:(.*)$/i;
 const LENS_LINE = /^(?:[-*]\s+)?lens:\s*(.*)$/i;
 // GitHub #521: a version 2 review round's answer on an approach risk the owner accepted, after at most one list marker; any other line that starts `Approach risk` is kept as unread. Case does not matter, as for the Security line.
 const APPROACH_RISK_START = /^(?:[-*]\s+)?approach risk\b/i;
-const APPROACH_RISK_LINE = /^(?:[-*]\s+)?approach risk ([1-9][0-9]*)\.([1-9][0-9]*)(?: cycle ([1-9][0-9]*))?: (holds|does not hold) — (\S+:[1-9][0-9]*)$/i;
+// The place is `<path>:<line>` or a line range `<path>:<a>-<b>`; the answer is kept only when approachRiskPlace reads it (b not below a).
+const APPROACH_RISK_LINE = /^(?:[-*]\s+)?approach risk ([1-9][0-9]*)\.([1-9][0-9]*)(?: cycle ([1-9][0-9]*))?: (holds|does not hold) — (\S+:[1-9][0-9]*(?:-[1-9][0-9]*)?)$/i;
+const APPROACH_RISK_PLACE = /^(\S+):([1-9][0-9]*)(?:-([1-9][0-9]*))?$/;
+
+/**
+ * GitHub #521: the file and line an approach-risk answer's place cites, as the place check reads it: `<path>:<a>` gives line a, a range `<path>:<a>-<b>` with b not below a gives its last line b, so the whole range must lie
+ * inside the file. Anything else (a line 0, b below a, no line) gives undefined. The rule (approachRiskProblems) and the host's place fact both key the place through this one function.
+ */
+export function approachRiskPlace(place: string): { file: string; line: number } | undefined {
+  const m = APPROACH_RISK_PLACE.exec(place);
+  if (m === null) return undefined;
+  const first = Number(m[2]);
+  const last = m[3] === undefined ? first : Number(m[3]);
+  return last < first ? undefined : { file: m[1], line: last };
+}
 // GitHub #523: a version 2 review round's answer on whether the slice is safe to merge alone, read as the approach-risk line is; any other line that starts `Safe alone:` is kept as unread.
 const SAFE_ALONE_START = /^(?:[-*]\s+)?safe alone:/i;
 const SAFE_ALONE_LINE = /^(?:[-*]\s+)?safe alone: (yes|no) — (\S.*)$/i;
@@ -517,7 +531,7 @@ function readRounds(file: string, text: string, kind: 'review' | 'plan' | 'appro
       // GitHub #521: the approach-risk answer, read in the same place and for the same records as the lens line.
       if (version2 && kind === 'review' && target !== undefined && APPROACH_RISK_START.test(t.trim())) {
         const risk = APPROACH_RISK_LINE.exec(t.trim());
-        if (risk !== null) (target.approachRisks ??= []).push({ line: l.line, round: Number(risk[1]), n: Number(risk[2]), cycle: risk[3] === undefined ? 1 : Number(risk[3]), holds: risk[4].toLowerCase() === 'holds', place: risk[5] });
+        if (risk !== null && approachRiskPlace(risk[5]) !== undefined) (target.approachRisks ??= []).push({ line: l.line, round: Number(risk[1]), n: Number(risk[2]), cycle: risk[3] === undefined ? 1 : Number(risk[3]), holds: risk[4].toLowerCase() === 'holds', place: risk[5] });
         else (target.approachRiskUnread ??= []).push({ line: l.line, text: t.trim().length > 160 ? t.trim().slice(0, 157) + '...' : t.trim() });
         continue;
       }

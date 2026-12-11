@@ -68,6 +68,8 @@ export const STAGE_OF: Readonly<Record<string, StageName>> = {
   'gate.discuss-missing': 'discuss',
   'gate.discuss-unmapped': 'discuss',
   'gate.approach-empty': 'approach',
+  // GitHub #521: with the approach stage off no critic leaves a finding open for the owner to accept
+  'gate.approach-accept-missing': 'approach',
   // the plan gate and the plan record: every row of PLAN_RULES that is not on the floor, the plan-size rules among them, and the lint rules about the plan
   'gate.plan-unfinished': 'plan',
   'gate.plan-missing': 'plan',

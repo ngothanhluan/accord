@@ -126,6 +126,7 @@ import { fixNotAddressed, fixOutsideOpen, fixPlacesMissing } from '../round/fix.
 import { findingGrounds, fixFileUnexplained } from '../round/grounds.js';
 import { reviewScope, reviewScopeSkipped } from '../round/scope.js';
 import { approachRiskUnanswered } from '../round/approach-risk.js';
+import { approachAcceptMissing } from '../round/owner.js';
 import { safeAloneMissing, sliceIntegrationUnreviewed } from '../round/slice-checks.js';
 import { lensUnreviewed } from '../round/lens.js';
 import { securityUnreviewed } from '../round/security.js';
@@ -185,6 +186,9 @@ const APPROVAL_STALE: GateRule = {
   check: approvalStale,
 };
 
+/** GitHub #521 (last item), from APPROACH_ACCEPT_FROM: each approach finding the critic left open at Must or Should has the owner's own accept in the ledger (the same function `accord approve` reads), asked again at the plan and done gates for a ticket approved under an older release and claimed under this one; the approach stage's, in the lane M, L and P plan and done tables only. */
+const APPROACH_ACCEPT_MISSING: GateRule = { id: 'gate.approach-accept-missing', level: 'error', profiles: ['build', 'maintain'], check: approachAcceptMissing };
+
 export const SECTION_EMPTY: GateRule = {
   id: 'gate.section-empty',
   level: 'error',
@@ -230,6 +234,7 @@ export const PLAN_RULES: readonly GateRule[] = [
   { id: 'gate.lane-missing', level: 'error', profiles: ['build', 'maintain'], check: laneMissing },
   APPROVAL_MISSING,
   APPROVAL_STALE,
+  APPROACH_ACCEPT_MISSING,
   { id: 'gate.plan-unfinished', level: 'error', profiles: ['build', 'maintain'], check: planUnfinished },
   { id: 'gate.plan-missing', level: 'error', profiles: ['build', 'maintain'], check: planMissing },
   { id: 'gate.plan-empty', level: 'error', profiles: ['build', 'maintain'], check: planEmpty },
@@ -378,6 +383,7 @@ export const DONE_RULES: readonly GateRule[] = [
   { id: 'gate.test-not-passed', level: 'error', profiles: ['build', 'maintain'], check: testNotPassed },
   APPROVAL_MISSING,
   APPROVAL_STALE,
+  APPROACH_ACCEPT_MISSING,
   { id: 'gate.task-incomplete', level: 'error', profiles: ['build', 'maintain'], check: tasksIncomplete },
   REVIEW_MISSING,
   REVIEW_UNCONVERGED,

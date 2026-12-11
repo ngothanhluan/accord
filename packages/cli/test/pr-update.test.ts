@@ -160,6 +160,28 @@ it('risk:fail-open a reply with no hash line, or the hash of other claims, is re
   expect(fake.edits()).toHaveLength(0);
 }, 300_000);
 
+it('risk:fail-open a reply judged at one head is refused by --update at the next head, though the sentences did not change, and nothing is sent', async () => {
+  const repo = branch();
+  const live = await liveBody(repo);
+  const holds = ['item 1: code — holds — it does — evidence: src/a.ts:3', 'item 2: code — holds — it does — evidence: src/b.ts:4'];
+  pull({ head: headOf(repo), bodies: [live] });
+  expect((await run(['pr', '--update', 'T-1'], repo)).code).toBe(0);
+  const old = judgeReply(repo, holds, 'first-head-reply.md');
+  gitRun(repo, 'commit', '-q', '--allow-empty', '-m', 'feat: the code moves on');
+  const head = headOf(repo);
+  const fake = pull({ head, bodies: [live] });
+  expect((await run(['pr', '--update', 'T-1'], repo)).code).toBe(0);
+  const stale = await run(['pr', '--update', 'T-1', '--checked', old], repo);
+  expect(stale.code, stale.out + stale.err).toBe(1);
+  expect(stale.out).toContain('refused: the reply of the judge names head');
+  expect(existsSync(checkFile(repo))).toBe(false);
+  expect(fake.edits()).toHaveLength(0);
+  const own = judgeReply(repo, holds, 'second-head-reply.md');
+  const done = await run(['pr', '--update', 'T-1', '--checked', own], repo);
+  expect(done.code, done.out + done.err).toBe(0);
+  expect(fake.edits()).toHaveLength(1);
+}, 300_000);
+
 it('risk:data-loss a pull request at another head than this checkout is refused with push first and nothing is sent', async () => {
   const repo = branch();
   const live = await liveBody(repo);

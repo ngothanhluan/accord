@@ -1,6 +1,6 @@
 // GitHub #523 (item 3): the claims of a pull request body are the sentences a session wrote, that is every line the body holds that the body accord wrote did not; a judge's reply decides each one. Pure: no file, no git.
 import { describe, expect, it } from 'vitest';
-import { blockChange, claimsFileHash, claimsHash, claimsOf, claimsReplyHash, claimsText, readClaimsReply, renderBlock } from '../src/index.js';
+import { blockChange, claimsFileHash, claimsHash, claimsOf, claimsReplyHash, claimsReplyHead, claimsText, readClaimsReply, renderBlock } from '../src/index.js';
 
 const HEAD = 'a'.repeat(40);
 // the body accord wrote: the template with its slots filled, and the sections left to the session empty
@@ -149,6 +149,22 @@ describe('claimsReplyHash', () => {
     // a hash inside a sentence, or a longer one, is no hash line
     expect(claimsReplyHash(`the claims (hash: ${hash}) hold`)).toBeUndefined();
     expect(claimsReplyHash(`hash: ${hash}0`)).toBeUndefined();
+  });
+
+  it('risk:fail-open a reply is tied to the commit it was judged at: the claims file states the head, the reply repeats it, and it is read back as the hash line is', () => {
+    const claims = claimsOf(BODY, GENERATED);
+    const hash = claimsHash(claims);
+    const head = 'a'.repeat(40);
+    const text = claimsText(claims, hash, undefined, head);
+    expect(text).toMatch(/^head: a{40}$/m);
+    expect(text).toMatch(/begin the reply with the lines `hash: <hash>` and `head: <head>`/i);
+    // a claims file with no head (the older shape) still asks for the hash only
+    expect(claimsText(claims, hash, undefined)).not.toMatch(/^head:/m);
+    for (const line of [`head: ${head}`, `\`head: ${head}\``, `**head:** ${head}`, `- Head: ${head}`, `﻿head: ${head}`]) {
+      expect(claimsReplyHead(`${line}\nhash: ${hash}\n`), line).toBe(head);
+    }
+    expect(claimsReplyHead(`hash: ${hash}\nitem 1: code`)).toBeUndefined();
+    expect(claimsReplyHead(`the head: ${head} is old`)).toBeUndefined();
   });
 
   it('risk:compat the hash line is read as the item lines are: in backticks, in bold, after a bullet, in any letter case and after a byte order mark', () => {

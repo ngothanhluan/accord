@@ -3,7 +3,7 @@
 // repository's PR template with every heading kept and what the ticket knows filled in; else it is today's fixed body. It reads the repository and writes files under .git: it never calls `gh` (D-03); only `--update` (`prUpdate`), which reads an open pull request and writes its body, and `ready` do.
 import { existsSync, lstatSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { ADVERSARIAL_LENS, BUSINESS_RULES_FILE, GLOSSARY_FILE, blockChange, claimPinBefore, claimsFileHash, claimsHash, claimsOf, claimsReplyHash, claimsText, closingWord, deployOrderBlock, earlierSlicesSection, epicBody, fillTemplate, findTemplate, normaliseText, prFacts, prTitle, productPrBlock, parseRepoUrl, prTitleProblem, SAFE_BRANCH, firstMainSlice, isCiFile, outsideCriteria, ownerAcceptsSection, ownerDecisionFor, PR_BODY_BLOCK_FROM, readClaimsReply, renderBlock, replaceBlock, reviewFinding, sliceBlock, sliceBudget, sliceFacts, sliceScope, sliceTitle, titleWithKey, todaysBody, trackerKeyOf, trackerLine, undeclaredFiles, withTrackerLine, workOf } from '@accord-dev/accord-core';
+import { ADVERSARIAL_LENS, BUSINESS_RULES_FILE, GLOSSARY_FILE, blockChange, claimPinBefore, claimsFileHash, claimsHash, claimsOf, claimsReplyHash, claimsReplyHead, claimsText, closingWord, deployOrderBlock, earlierSlicesSection, epicBody, fillTemplate, findTemplate, normaliseText, prFacts, prTitle, productPrBlock, parseRepoUrl, prTitleProblem, SAFE_BRANCH, firstMainSlice, isCiFile, outsideCriteria, ownerAcceptsSection, ownerDecisionFor, PR_BODY_BLOCK_FROM, readClaimsReply, renderBlock, replaceBlock, reviewFinding, sliceBlock, sliceBudget, sliceFacts, sliceScope, sliceTitle, titleWithKey, todaysBody, trackerKeyOf, trackerLine, undeclaredFiles, withTrackerLine, workOf } from '@accord-dev/accord-core';
 import type { PrFacts, SliceHome, SlicePart } from '@accord-dev/accord-core';
 import { gitBranchCommits, gitDefaultRef, gitFilesAt, gitTracked, mergeBaseOf, UsageError, withQueued } from '../load/fs.js';
 import { ghFirstLine, ghRepoOf, ghRepoOfDeclared, ghRun } from '../load/gh.js';
@@ -279,11 +279,15 @@ function generatedProse(ctx: CommandContext, facts: PrFacts): string {
 /** A file of this worktree's git directory, `accord-pr-<id>.<suffix>`: never tracked, one per worktree. */
 const gitFileOf = (ctx: CommandContext, id: string, suffix: string): string => resolve(ctx.root, git(ctx.root, ['rev-parse', '--git-path', `accord-pr-${id}.${suffix}`]).trim());
 
-/** Why a reply of the judge is not taken: it names no hash line, or another hash than the claims file it was asked about, so it may answer claims that have since been replaced; undefined when it names the hash. */
-function replyRefusal(reply: string, hash: string): string | undefined {
+/** Why a reply of the judge is not taken: it names no hash line or another hash than the claims file it was asked about (so it may answer claims that have since been replaced), or no head line or another head than this checkout's (so it may judge code that has since changed); undefined when it names both. */
+function replyRefusal(reply: string, hash: string, head: string): string | undefined {
   const named = claimsReplyHash(reply);
   if (named === undefined) return `the reply of the judge has no hash line: it must begin with hash: ${hash}`;
-  return named === hash ? undefined : `the reply of the judge names hash ${named}, the claims file ${hash}: it answers other claims`;
+  if (named !== hash) return `the reply of the judge names hash ${named}, the claims file ${hash}: it answers other claims`;
+  // the same sentences can be false at a later commit: a reply is good for the commit it was judged at
+  const at = claimsReplyHead(reply);
+  if (at === undefined) return `the reply of the judge has no head line: it must name head: ${head}`;
+  return at === head ? undefined : `the reply of the judge names head ${at.slice(0, 12)}, this checkout is at ${head.slice(0, 12)}: the code changed since the claims were judged`;
 }
 
 /** Record that the claims of hash `hash` were checked at HEAD, in `<git-path>/accord-pr-<id>.check`; the line printed says so. */
@@ -337,7 +341,7 @@ function claimCheck(
   };
   if (at.check) {
     const slice = at.part === undefined ? undefined : at.part.n;
-    writeFileSync(claimsPath, claimsText(claims, hash, changedPaths(ctx, snapshot, id, slice)));
+    writeFileSync(claimsPath, claimsText(claims, hash, changedPaths(ctx, snapshot, id, slice), git(ctx.root, ['rev-parse', 'HEAD']).trim()));
     say(`claims: ${claimsPath.replaceAll('\\', '/')}`);
     say(`hash: ${hash}`);
     if (claims.length === 0) {
@@ -359,7 +363,7 @@ function claimCheck(
   } catch {
     throw new UsageError(`the judge's reply file ${shown(at.reply as string)} cannot be read - give the path of the file the reply of accord-judge was written to`);
   }
-  const unbound = replyRefusal(reply, hash);
+  const unbound = replyRefusal(reply, hash, git(ctx.root, ['rev-parse', 'HEAD']).trim());
   if (unbound !== undefined) {
     stale();
     say(`refused: ${unbound}: have a fresh accord-judge read the claims file, then run accord pr ${id}${sliceFlag} --checked <reply> again`);
@@ -680,7 +684,7 @@ export function prUpdate(ctx: CommandContext, id: string, options: { slice?: str
       if (claims.length === 0 || checkedFor(ctx, id, hash, head)) return { body: fresh.body };
       if (options.checked === undefined) {
         writeFileSync(where, fresh.body);
-        writeFileSync(claimsPath, claimsText(claims, hash, changedPaths(ctx, snapshot, id, slice?.n)));
+        writeFileSync(claimsPath, claimsText(claims, hash, changedPaths(ctx, snapshot, id, slice?.n), head));
         return done([`claims: ${claimsPath.replaceAll('\\', '/')}`, `hash: ${hash}`, `check: have a fresh accord-judge read the claims file, then run accord pr --update ${id}${sliceFlag} --checked <reply>`], 0);
       }
       if (!existsSync(claimsPath)) throw new UsageError(`no claims file for ${id} in this checkout - run accord pr --update ${id}${sliceFlag} first`);
@@ -691,7 +695,7 @@ export function prUpdate(ctx: CommandContext, id: string, options: { slice?: str
       } catch {
         throw new UsageError(`the judge's reply file ${shown(options.checked)} cannot be read - give the path of the file the reply of accord-judge was written to`);
       }
-      const unbound = replyRefusal(reply, hash);
+      const unbound = replyRefusal(reply, hash, head);
       if (unbound !== undefined) return done([`refused: ${unbound}: have a fresh accord-judge read the claims file, then run accord pr --update ${id}${sliceFlag} --checked <reply> again`], 1);
       const bad = readClaimsReply(reply, claims.length).filter((v) => v.verdict !== 'holds');
       if (bad.length > 0) {

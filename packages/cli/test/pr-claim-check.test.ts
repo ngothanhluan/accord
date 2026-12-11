@@ -44,11 +44,14 @@ function write(repo: string, text: string): string {
 
 /** The hash line the claims file of the repository states, or undefined when there is no claims file yet. */
 const hashOf = (repo: string): string | undefined => (existsSync(claimsFile(repo)) ? /^hash: [0-9a-f]{16}$/m.exec(readFileSync(claimsFile(repo), 'utf8'))?.[0] : undefined);
+/** The head line the claims file states (the commit its claims are judged at), or undefined. */
+const headLineOf = (repo: string): string | undefined => (existsSync(claimsFile(repo)) ? /^head: [0-9a-f]{40,64}$/m.exec(readFileSync(claimsFile(repo), 'utf8'))?.[0] : undefined);
 
 /** A judge reply file in the repository's git directory; its path. As the claims file asks, the reply begins with the claims file's hash line (`hash` null: it does not). */
 function reply(repo: string, text: string, hash: string | null | undefined = hashOf(repo), name = 'judge-reply.md'): string {
   const file = join(repo, '.git', name);
-  writeFileSync(file, (hash === null || hash === undefined ? '' : hash + '\n') + text);
+  const head = hash === null ? undefined : headLineOf(repo);
+  writeFileSync(file, (hash === null || hash === undefined ? '' : hash + '\n') + (head === undefined ? '' : head + '\n') + text);
   return file;
 }
 
@@ -149,6 +152,24 @@ it('risk:fail-open a reply is bound to the claims it judged: an old reply that s
   expect(existsSync(checkFile(repo))).toBe(false);
 
   const own = reply(repo, ['item 1: code — holds — it does — evidence: src/a.ts:3', 'item 2: code — holds — it does — evidence: src/b.ts:4', ''].join('\n'), undefined, 'own-reply.md');
+  const done = await run(['pr', 'T-1', '--checked', own], repo);
+  expect(done.code, done.out + done.err).toBe(0);
+  expect(existsSync(checkFile(repo))).toBe(true);
+}, 240_000);
+
+it('risk:fail-open a reply is bound to the commit it was judged at: a reply that held at one head is refused once a commit was added and --check run again, though the sentences did not change', async () => {
+  const repo = await checked('The writer quotes commas.');
+  const holds = 'item 1: code — holds — it does — evidence: src/a.ts:3\n';
+  const old = reply(repo, holds, undefined, 'first-head-reply.md');
+  // the code moves on and the sentence stays: the claims file of the new head has the same hash
+  gitRun(repo, 'commit', '-q', '--allow-empty', '-m', 'feat: the writer no longer quotes commas');
+  expect((await run(['pr', 'T-1', '--check'], repo)).code).toBe(0);
+  const stale = await run(['pr', 'T-1', '--checked', old], repo);
+  expect(stale.code, stale.out + stale.err).toBe(1);
+  expect(stale.out).toContain('refused: the reply of the judge names head');
+  expect(stale.out).not.toContain('title:');
+  expect(existsSync(checkFile(repo))).toBe(false);
+  const own = reply(repo, holds, undefined, 'second-head-reply.md');
   const done = await run(['pr', 'T-1', '--checked', own], repo);
   expect(done.code, done.out + done.err).toBe(0);
   expect(existsSync(checkFile(repo))).toBe(true);

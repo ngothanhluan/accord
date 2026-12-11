@@ -279,7 +279,7 @@ export type { CommitRule, CommitRuleOf } from './commits/rule.js';
 // Phase 8.1 D-01, D-03: the pull request body from the team's template, every heading kept.
 export { ACCORD_BEGIN, ACCORD_END, blockChange, blockHead, earlierSlicesSection, isCiFile, outsideCriteria, ownerAcceptsSection, renderBlock, replaceBlock, reviewFinding, rulingFor, rulingTokens } from './pr/block.js';
 export type { TouchedSlices } from './pr/block.js';
-export { claimsFileHash, claimsHash, claimsOf, claimsReplyHash, claimsText, readClaimsReply } from './pr/claims.js';
+export { claimsFileHash, claimsHash, claimsOf, claimsReplyHash, claimsReplyHead, claimsText, readClaimsReply } from './pr/claims.js';
 export type { Claim, ClaimVerdict } from './pr/claims.js';
 export { deployOrderBlock, epicBody, fillTemplate, findTemplate, prFacts, prTitle, prTitleProblem, sliceBlock, sliceFacts, sliceTitle, templateSections, titleWithKey, todaysBody } from './pr/template.js';
 export type { PrFacts, SlicePart, TemplateSection } from './pr/template.js';

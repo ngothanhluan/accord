@@ -42,10 +42,13 @@ function write(repo: string, text: string): string {
   return edited;
 }
 
-/** A judge reply file in the repository's git directory; its path. */
-function reply(repo: string, text: string): string {
-  const file = join(repo, '.git', 'judge-reply.md');
-  writeFileSync(file, text);
+/** The hash line the claims file of the repository states, or undefined when there is no claims file yet. */
+const hashOf = (repo: string): string | undefined => (existsSync(claimsFile(repo)) ? /^hash: [0-9a-f]{16}$/m.exec(readFileSync(claimsFile(repo), 'utf8'))?.[0] : undefined);
+
+/** A judge reply file in the repository's git directory; its path. As the claims file asks, the reply begins with the claims file's hash line (`hash` null: it does not). */
+function reply(repo: string, text: string, hash: string | null | undefined = hashOf(repo), name = 'judge-reply.md'): string {
+  const file = join(repo, '.git', name);
+  writeFileSync(file, (hash === null || hash === undefined ? '' : hash + '\n') + text);
   return file;
 }
 
@@ -123,6 +126,33 @@ it('risk:regression a reply that answers one claim and leaves another out, or sa
   expect(r.out).toContain('refused: claim 1 "The writer quotes commas." is unclear');
   expect(r.out).toContain('refused: claim 2 "It also trims spaces." is missing');
 }, 180_000);
+
+it('risk:fail-open a reply is bound to the claims it judged: an old reply that says holds is refused once a claim was replaced and --check run again, and so is a reply with no hash line', async () => {
+  const repo = await checked('The writer quotes commas.\nNobody calls the writer.');
+  const old = reply(repo, ['item 1: code — holds — it does — evidence: src/a.ts:3', 'item 2: code — holds — it does — evidence: src/b.ts:4', ''].join('\n'), undefined, 'old-reply.md');
+  const first = hashOf(repo);
+  // the session replaces claim 2 by another sentence and runs --check again: a new claims file with a new hash
+  const edited = body(repo).replace('Nobody calls the writer.', 'The writer is safe to call from two threads.');
+  writeFileSync(bodyFile(repo), edited);
+  expect((await run(['pr', 'T-1', '--check'], repo)).code).toBe(0);
+  expect(hashOf(repo)).not.toBe(first);
+  const stale = await run(['pr', 'T-1', '--checked', old], repo);
+  expect(stale.code, stale.out + stale.err).toBe(1);
+  expect(stale.out).toContain('refused: the reply of the judge is for other claims');
+  expect(stale.out).not.toContain('title:');
+  expect(existsSync(checkFile(repo))).toBe(false);
+
+  const bare = reply(repo, ['item 1: code — holds — it does — evidence: src/a.ts:3', 'item 2: code — holds — it does — evidence: src/b.ts:4', ''].join('\n'), null, 'bare-reply.md');
+  const none = await run(['pr', 'T-1', '--checked', bare], repo);
+  expect(none.code, none.out + none.err).toBe(1);
+  expect(none.out).toContain('refused: the reply of the judge is for other claims');
+  expect(existsSync(checkFile(repo))).toBe(false);
+
+  const own = reply(repo, ['item 1: code — holds — it does — evidence: src/a.ts:3', 'item 2: code — holds — it does — evidence: src/b.ts:4', ''].join('\n'), undefined, 'own-reply.md');
+  const done = await run(['pr', 'T-1', '--checked', own], repo);
+  expect(done.code, done.out + done.err).toBe(0);
+  expect(existsSync(checkFile(repo))).toBe(true);
+}, 240_000);
 
 it('risk:regression --checked with no --check before it, and --check with no body file, are usage errors that name the command to run first', async () => {
   const repo = branch();

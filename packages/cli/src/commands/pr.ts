@@ -3,7 +3,7 @@
 // repository's PR template with every heading kept and what the ticket knows filled in; else it is today's fixed body. It reads the repository and writes files under .git: it never calls `gh` (D-03); only `--update` (`prUpdate`), which reads an open pull request and writes its body, and `ready` do.
 import { existsSync, lstatSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { ADVERSARIAL_LENS, BUSINESS_RULES_FILE, GLOSSARY_FILE, blockChange, claimPinBefore, claimsFileHash, claimsHash, claimsOf, claimsText, closingWord, deployOrderBlock, earlierSlicesSection, epicBody, fillTemplate, findTemplate, normaliseText, prFacts, prTitle, productPrBlock, parseRepoUrl, prTitleProblem, SAFE_BRANCH, firstMainSlice, isCiFile, outsideCriteria, ownerAcceptsSection, ownerDecisionFor, PR_BODY_BLOCK_FROM, readClaimsReply, renderBlock, replaceBlock, reviewFinding, sliceBlock, sliceBudget, sliceFacts, sliceScope, sliceTitle, titleWithKey, todaysBody, trackerKeyOf, trackerLine, undeclaredFiles, withTrackerLine, workOf } from '@accord-dev/accord-core';
+import { ADVERSARIAL_LENS, BUSINESS_RULES_FILE, GLOSSARY_FILE, blockChange, claimPinBefore, claimsFileHash, claimsHash, claimsOf, claimsReplyHash, claimsText, closingWord, deployOrderBlock, earlierSlicesSection, epicBody, fillTemplate, findTemplate, normaliseText, prFacts, prTitle, productPrBlock, parseRepoUrl, prTitleProblem, SAFE_BRANCH, firstMainSlice, isCiFile, outsideCriteria, ownerAcceptsSection, ownerDecisionFor, PR_BODY_BLOCK_FROM, readClaimsReply, renderBlock, replaceBlock, reviewFinding, sliceBlock, sliceBudget, sliceFacts, sliceScope, sliceTitle, titleWithKey, todaysBody, trackerKeyOf, trackerLine, undeclaredFiles, withTrackerLine, workOf } from '@accord-dev/accord-core';
 import type { PrFacts, SliceHome, SlicePart } from '@accord-dev/accord-core';
 import { gitBranchCommits, gitDefaultRef, gitFilesAt, gitTracked, mergeBaseOf, UsageError, withQueued } from '../load/fs.js';
 import { ghFirstLine, ghRepoOf, ghRepoOfDeclared, ghRun } from '../load/gh.js';
@@ -279,6 +279,9 @@ function generatedProse(ctx: CommandContext, facts: PrFacts): string {
 /** A file of this worktree's git directory, `accord-pr-<id>.<suffix>`: never tracked, one per worktree. */
 const gitFileOf = (ctx: CommandContext, id: string, suffix: string): string => resolve(ctx.root, git(ctx.root, ['rev-parse', '--git-path', `accord-pr-${id}.${suffix}`]).trim());
 
+/** Why a reply of the judge is not taken: it does not begin with the hash line of the claims file it was asked about, so it may answer claims that have since been replaced. */
+const otherClaims = (hash: string): string => `the reply of the judge is for other claims (it names no \`hash: ${hash}\` line)`;
+
 /** Record that the claims of hash `hash` were checked at HEAD, in `<git-path>/accord-pr-<id>.check`; the line printed says so. */
 function recordCheck(ctx: CommandContext, id: string, hash: string): void {
   const head = git(ctx.root, ['rev-parse', 'HEAD']).trim();
@@ -351,6 +354,11 @@ function claimCheck(
     reply = readFileSync(resolve(at.cwd ?? ctx.root, at.reply as string), 'utf8');
   } catch {
     throw new UsageError(`the judge's reply file ${shown(at.reply as string)} cannot be read - give the path of the file the reply of accord-judge was written to`);
+  }
+  if (claimsReplyHash(reply) !== hash) {
+    stale();
+    say(`refused: ${otherClaims(hash)}: have a fresh accord-judge read the claims file, then run accord pr ${id}${sliceFlag} --checked <reply> again`);
+    return 1;
   }
   const bad = readClaimsReply(reply, claims.length).filter((v) => v.verdict !== 'holds');
   if (bad.length > 0) {
@@ -677,6 +685,7 @@ export function prUpdate(ctx: CommandContext, id: string, options: { slice?: str
       } catch {
         throw new UsageError(`the judge's reply file ${shown(options.checked)} cannot be read - give the path of the file the reply of accord-judge was written to`);
       }
+      if (claimsReplyHash(reply) !== hash) return done([`refused: ${otherClaims(hash)}: have a fresh accord-judge read the claims file, then run accord pr --update ${id}${sliceFlag} --checked <reply> again`], 1);
       const bad = readClaimsReply(reply, claims.length).filter((v) => v.verdict !== 'holds');
       if (bad.length > 0) {
         return done(bad.map((v) => shown(`refused: claim ${v.n} "${claims[v.n - 1].text}" is ${v.verdict}: fix or remove the sentence on the pull request, then run accord pr --update ${id}${sliceFlag} again`)), 1);

@@ -4,7 +4,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { bodyFile, branch as branchOf, checkFile, claimsFile, fakePull, headOf, liveBody, OLD, PROSE, recordCheck } from './helpers/pr-body.js';
+import { bodyFile, branch as branchOf, checkFile, claimsFile, fakePull, headOf, judgeReply, liveBody, OLD, PROSE, recordCheck } from './helpers/pr-body.js';
 import type { Pull } from './helpers/pr-body.js';
 import { cleanup, commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
 
@@ -109,8 +109,7 @@ it('risk:regression without a recorded check of the prose --update writes the bo
   expect(readFileSync(claimsFile(repo), 'utf8')).toContain("1. The writer quotes commas.\n2. A reviewer's added line.");
   expect(readFileSync(bodyFile(repo), 'utf8')).toBe(live.replace(OLD, head));
 
-  const reply = join(repo, '.git', 'judge-reply.md');
-  writeFileSync(reply, ['item 1: code — holds — it does — evidence: src/a.ts:3', 'item 2: code — holds — it does — evidence: src/b.ts:4', ''].join('\n'));
+  const reply = judgeReply(repo, ['item 1: code — holds — it does — evidence: src/a.ts:3', 'item 2: code — holds — it does — evidence: src/b.ts:4']);
   const done = await run(['pr', '--update', 'T-1', '--checked', reply], repo);
   expect(done.code, done.out + done.err).toBe(0);
   expect(done.out).toMatch(/^check: recorded [0-9a-f]{16} at [0-9a-f]{40}$/m);
@@ -125,8 +124,7 @@ it('risk:regression a claim the judge says does not hold, or a prose that change
   const head = headOf(repo);
   const fake = pull({ head, bodies: [live] });
   expect((await run(['pr', '--update', 'T-1'], repo)).code).toBe(0);
-  const reply = join(repo, '.git', 'judge-reply.md');
-  writeFileSync(reply, ['item 1: code — holds — it does — evidence: src/a.ts:3', 'item 2: code — does not hold — src/b.ts:4 says otherwise', ''].join('\n'));
+  const reply = judgeReply(repo, ['item 1: code — holds — it does — evidence: src/a.ts:3', 'item 2: code — does not hold — src/b.ts:4 says otherwise']);
   const bad = await run(['pr', '--update', 'T-1', '--checked', reply], repo);
   expect(bad.code, bad.out + bad.err).toBe(1);
   expect(bad.out).toContain('refused: claim 2 "A reviewer\'s added line." is does not hold: fix or remove the sentence on the pull request, then run accord pr --update T-1 again');
@@ -138,6 +136,27 @@ it('risk:regression a claim the judge says does not hold, or a prose that change
   expect(changed.code, changed.out + changed.err).toBe(1);
   expect(changed.out).toContain('refused: the body changed since accord pr --update T-1: run it again');
   expect(edited.edits()).toHaveLength(0);
+}, 300_000);
+
+it('risk:fail-open a reply with no hash line, or the hash of other claims, is refused by --update and nothing is sent', async () => {
+  const repo = branch();
+  const live = await liveBody(repo);
+  const head = headOf(repo);
+  const fake = pull({ head, bodies: [live] });
+  expect((await run(['pr', '--update', 'T-1'], repo)).code).toBe(0);
+  const holds = ['item 1: code — holds — it does — evidence: src/a.ts:3', 'item 2: code — holds — it does — evidence: src/b.ts:4'];
+  const bare = join(repo, '.git', 'bare-reply.md');
+  writeFileSync(bare, holds.join('\n') + '\n');
+  const a = await run(['pr', '--update', 'T-1', '--checked', bare], repo);
+  expect(a.code, a.out + a.err).toBe(1);
+  expect(a.out).toContain('refused: the reply of the judge is for other claims');
+  const other = join(repo, '.git', 'other-reply.md');
+  writeFileSync(other, ['hash: ' + '0'.repeat(16), ...holds, ''].join('\n'));
+  const b = await run(['pr', '--update', 'T-1', '--checked', other], repo);
+  expect(b.code, b.out + b.err).toBe(1);
+  expect(b.out).toContain('refused: the reply of the judge is for other claims');
+  expect(existsSync(checkFile(repo))).toBe(false);
+  expect(fake.edits()).toHaveLength(0);
 }, 300_000);
 
 it('risk:data-loss a pull request at another head than this checkout is refused with push first and nothing is sent', async () => {

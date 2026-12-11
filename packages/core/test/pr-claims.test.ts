@@ -1,6 +1,6 @@
 // GitHub #523 (item 3): the claims of a pull request body are the sentences a session wrote, that is every line the body holds that the body accord wrote did not; a judge's reply decides each one. Pure: no file, no git.
 import { describe, expect, it } from 'vitest';
-import { blockChange, claimsFileHash, claimsHash, claimsOf, claimsText, readClaimsReply, renderBlock } from '../src/index.js';
+import { blockChange, claimsFileHash, claimsHash, claimsOf, claimsReplyHash, claimsText, readClaimsReply, renderBlock } from '../src/index.js';
 
 const HEAD = 'a'.repeat(40);
 // the body accord wrote: the template with its slots filled, and the sections left to the session empty
@@ -134,5 +134,20 @@ describe('readClaimsReply', () => {
     expect(readClaimsReply('', 2).map((v) => v.verdict)).toEqual(['missing', 'missing']);
     expect(readClaimsReply('all of it holds', 1).map((v) => v.verdict)).toEqual(['missing']);
     expect(readClaimsReply('', 0)).toEqual([]);
+  });
+});
+
+describe('claimsReplyHash', () => {
+  it('risk:fail-open a reply is tied to the claims it judged: the hash line of the reply is read back, and a reply with none or another stays unbound', () => {
+    const claims = claimsOf(BODY, GENERATED);
+    const hash = claimsHash(claims);
+    // the claims file tells the judge to repeat the hash, so the reply says which claims it answers
+    expect(claimsText(claims, hash, undefined)).toMatch(/begin the reply with the line `hash: <hash>`/i);
+    expect(claimsReplyHash(`hash: ${hash}\nitem 1: code — holds — it does — evidence: src/a.ts:3\n`)).toBe(hash);
+    expect(claimsReplyHash(`hash: ${hash}\r\nitem 1: code`)).toBe(hash);
+    expect(claimsReplyHash('item 1: code — holds — it does — evidence: src/a.ts:3\n')).toBeUndefined();
+    // a hash inside a sentence, or a longer one, is no hash line
+    expect(claimsReplyHash(`the claims (hash: ${hash}) hold`)).toBeUndefined();
+    expect(claimsReplyHash(`hash: ${hash}0`)).toBeUndefined();
   });
 });

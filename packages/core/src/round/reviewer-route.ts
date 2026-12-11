@@ -145,12 +145,15 @@ const lensNames = (config: Pick<AccordConfig, 'models'> | undefined): string[] =
  */
 function allowedPairs(config: Pick<AccordConfig, 'models'> | undefined, agent: string, lane: string): Allowed[] {
   const final = agent === 'accord-final-reviewer';
+  // a pick whose model a trigger, lens or lane key decided and no dispatch can name is printed without a model, so it is dispatched as the agent file's own model: that family
+  const file = config?.models?.[final ? 'reviewer.final' : 'reviewer'] as { model?: string } | undefined;
+  const fileFamily = modelFamily(file?.model ?? AGENT_DEFAULTS[final ? 'reviewer.final' : 'reviewer'].model);
   const lenses: (string | undefined)[] = final ? [undefined] : agent === UI_REVIEWER ? [undefined, 'ui'] : [undefined, ...lensNames(config)];
   const out: Allowed[] = [];
   for (const lens of lenses) {
     for (const triggers of TRIGGER_STATES) {
       const pick = reviewerRoute(config, { route: final ? 'reviewer.final' : 'reviewer', ...(lens === undefined ? {} : { lens }), lane, triggers });
-      const family = modelFamily(pick.model);
+      const family = modelFamily(pick.model) ?? (pick.nested.model ? fileFamily : undefined);
       if (family === undefined || out.some((a) => a.family === family && a.effort === pick.effort)) continue;
       const parts = [lens === undefined ? 'no lens' : `lens ${lens}`, triggers.length === 0 ? 'no trigger' : `trigger ${triggers.join(' and ')}`];
       out.push({ family, effort: pick.effort, label: parts.join(', ') });

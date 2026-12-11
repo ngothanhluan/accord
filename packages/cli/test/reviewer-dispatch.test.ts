@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { checkReviewerDispatch, loadSnapshot, REVIEWER_AGENTS } from '@accord-dev/accord-core';
+import { checkReviewerDispatch, loadSnapshot, REVIEWER_AGENTS, reviewerDispatchLine, reviewerRoute } from '@accord-dev/accord-core';
 import type { RepoSnapshot } from '@accord-dev/accord-core';
 import { building, CONFIG, laneTicket, P } from '../../../test/helpers/lane.js';
 import { REVIEWER_EFFORT_CHECKED } from '../src/commands/hook.js';
@@ -159,6 +159,37 @@ it('risk:regression every pair accord review-package prints for the ticket is al
   // the pair that model and effort of the lane L key and the sensitive trigger give is among them
   expect(printed.some((p) => p.model === 'opus' && p.effort === 'high')).toBe(true);
 }, 360_000);
+
+it('risk:regression every dispatch line accord prints for a model it cannot name, with or without an effort, is allowed by the check', () => {
+  const repo = atReview('0.34.0', 'M');
+  const snap = snapshotOf(repo);
+  const configs: Record<string, unknown>[] = [
+    { reviewer: { lens: { adversarial: { model: 'claude-fable-5' } } } },
+    { reviewer: { lane: { M: { model: 'claude-fable-5', effort: 'low' } } } },
+    { reviewer: { trigger: { sensitive: { model: 'claude-fable-5', effort: 'max' } } }, 'reviewer.final': { lane: { M: { model: 'claude-fable-5', effort: 'xhigh' } } } },
+    { reviewer: { model: 'claude-fable-5', lens: { security: { model: 'inherit', effort: 'xhigh' } } } },
+    { reviewer: { model: 'claude-opus-4-5', lane: { M: { model: 'claude-fable-5', effort: 'high' } } } },
+  ];
+  const states = [[], ['security'], ['sensitive'], ['security', 'sensitive']] as const;
+  let lines = 0;
+  for (const models of configs) {
+    const config = { ...snap.config, models } as RepoSnapshot['config'];
+    const judged = { ...snap, config } as RepoSnapshot;
+    for (const agent of ['accord-reviewer', 'accord-final-reviewer']) {
+      for (const lens of agent === 'accord-reviewer' ? [undefined, 'adversarial', 'smell', 'security'] : [undefined]) {
+        for (const triggers of states) {
+          const final = agent === 'accord-final-reviewer';
+          const line = reviewerDispatchLine(agent, reviewerRoute(config, { route: final ? 'reviewer.final' : 'reviewer', ...(lens === undefined ? {} : { lens }), lane: 'M', triggers: [...triggers] }));
+          const model = /model=(\w+)/.exec(line)?.[1];
+          const effort = /effort=(\w+)/.exec(line)?.[1];
+          lines += 1;
+          expect(checkReviewerDispatch(judged, 'T-1', agent, model, effort, true), `${JSON.stringify(models)} ${agent} ${lens} ${triggers.join('+')}: ${line}`).toBeUndefined();
+        }
+      }
+    }
+  }
+  expect(lines).toBe(configs.length * 20);
+}, 240_000);
 
 it('risk:regression the early path (stdin alone) leaves every reviewer agent to the CLI and still answers the judge and the foreign reviewer at once', () => {
   const early = (agent: string): { code: number | undefined; out: string } => {

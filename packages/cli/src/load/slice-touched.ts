@@ -1,5 +1,5 @@
 // GitHub #523 (item 3): which earlier slices a later slice changes. A fix for slice 1's code that lands on slice 2 leaves slice 1's pull request unchanged and nothing re-checks slice 1, so the host reads, for slice n of a sliced ticket,
-// the files slice n's own commits change (from its start to HEAD) and, for each earlier slice k of this repository, the files k's own commits delivered (from k's start to k's tip), and keeps the intersection; a merge (the default branch taken in, an earlier slice merged forward) adds nothing to either side. A path that is a ticket record or one of
+// the files slice n's own diff changes (from its start to HEAD) and, for each earlier slice k of this repository, the files k delivered (from k's start to k's tip), and keeps the intersection. A path that is a ticket record or one of
 // the config's `generated:` paths is not a file k delivered. `merged` says whether k's tip is already an ancestor of the default ref (a git proxy: a squash merge leaves it false). Every failure is `{ error }`, and the readers then
 // treat every earlier slice as touched (fail closed). The fact costs one diff per earlier slice and is read only by `accord review-package` on a slice branch and by `accord gate done` for slice n of 2 or more; nothing here writes and no
 // `gh` runs.
@@ -25,31 +25,10 @@ export interface Touched {
 /** A hook or a display never searches the parent folder or writes the stored paths; a slice of another repository is not read here at all. */
 const NO_FIND = { scan: false, store: false } as const;
 
-/**
- * The paths the commits of `range` (`<start>..<tip>`) change, as `git log --cc` lists them: a commit by its own changes, a merge only by what it changed against all its parents (a conflict resolved by hand, a hand edit),
- * so a merge adds no path just by bringing a branch in. With `def` (the default ref) the commits it holds are left out, so what the default branch brought in through `accord worktree sync` is no slice's work whatever
- * route it took; with `firstParent` only the first-parent line is walked, for a slice the default branch already holds (its own commits are all on it, so `def` cannot be used). NUL-separated and unrenamed, so a name with
- * a newline or a space is one path.
- */
-function changedPaths(root: string, range: string, only: { def?: string; firstParent?: boolean } = {}): string[] {
-  const args = ['-c', 'log.showSignature=false', 'log', '--no-show-signature', '--cc', '--name-only', '--no-renames', '-z', '--format=', ...(only.firstParent === true ? ['--first-parent'] : []), range];
-  if (only.def !== undefined && only.firstParent !== true) args.push('--not', only.def);
-  const text = execFileSync('git', [...args, '--'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
-  return [...new Set(text.split('\0').filter((p) => p !== ''))];
-}
-
-/**
- * The paths of slice k's own commits (`start..tip`), for a tip the default ref `def` already holds. The earliest commit on the default branch's first-parent line that holds the tip is where the slice came in: a merge commit
- * that took the tip as its second parent (GitHub's merge button, `git merge --no-ff`) brings in exactly the commits the line did not hold before it, so those are the slice's, a teammate's pull merge on its branch included and
- * what the default branch brought into the slice before it merged left out; any other way in (a fast-forward) left the slice's commits on the line itself, which is walked along its first parent.
- */
-function mergedPaths(root: string, start: string, tip: string, def: string): string[] {
-  const line = execFileSync('git', ['rev-list', '--first-parent', '--ancestry-path', '--reverse', `${tip}..${def}`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }).split(String.fromCharCode(10))[0];
-  if (line !== undefined && line !== '') {
-    const parents = execFileSync('git', ['rev-list', '--parents', '-n', '1', line], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim().split(' ');
-    if (parents.length >= 3 && isAncestor(root, tip, parents[2])) return changedPaths(root, `${start}..${tip}`, { def: parents[1] });
-  }
-  return changedPaths(root, `${start}..${tip}`, { firstParent: true });
+/** The changed paths of `git diff --name-only <range>`, NUL-separated and unrenamed, so a name with a newline or a space is one path. */
+function changedPaths(root: string, range: string): string[] {
+  const text = execFileSync('git', ['diff', '--name-only', '--no-renames', '-z', range, '--'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
+  return text.split('\0').filter((p) => p !== '');
 }
 
 /** True when `ancestor` is `of` or an ancestor of it; only exit 0 of `git merge-base --is-ancestor` means yes. */
@@ -76,8 +55,7 @@ export function sliceTouched(root: string, snapshot: RepoSnapshot, id: string, n
     const keep = (path: string): boolean => !isRecordPath(path) && !generated.some((entry) => matches(entry, path));
     const startN = sliceStart(root, snapshot, id, n, NO_FIND);
     if (startN === undefined) return { error: `git cannot say where slice ${n} starts` };
-    const def = defaultRefOf(root);
-    const mine = new Set(changedPaths(root, `${startN}..HEAD`, { def }).filter(keep));
+    const mine = new Set(changedPaths(root, `${startN}...HEAD`).filter(keep));
     // the heads of the recorded rounds of this slice (the rounds after the `before` ones of earlier slices), each with the files the slice has changed up to it; read lazily and once
     const rec = workOf(snapshot, id)?.rounds;
     const before = withSliceRounds(root, snapshot, id, n).sliceRounds?.[id];
@@ -87,27 +65,24 @@ export function sliceTouched(root: string, snapshot: RepoSnapshot, id: string, n
       let got = upTo.get(r.j);
       if (got === undefined) {
         if (r.head === undefined || !isSha(r.head)) throw new Error(`round ${r.j} of review.md has no head git can read`);
-        got = new Set(changedPaths(root, `${startN}..${r.head}`, { def }).filter(keep));
+        got = new Set(changedPaths(root, `${startN}...${r.head}`).filter(keep));
         upTo.set(r.j, got);
       }
       return got;
     };
+    const def = defaultRefOf(root);
     const out: Touched[] = [];
     for (const { n: k } of earlier) {
       const home = sliceHomeOf(snapshot, id, k);
-      const startK = sliceStart(root, snapshot, id, k, NO_FIND);
-      // a branch that is gone (its pull request merged and it was deleted) leaves no tip to read, and nothing a clone keeps can place it again (a squash or a rebase merge writes new commits, a merge since synced into this slice moves
-      // the merge base): git cannot say, so every earlier slice counts as touched and is judged again, never as delivering nothing
       const tip = home === undefined ? undefined : branchRef(root, home.branch);
-      if (home === undefined || tip === undefined) return { error: `git has no branch for slice ${k}${home === undefined ? '' : ` (${home.branch}; merged and deleted, or not fetched)`}, so every earlier slice is judged again` };
-      if (startK === undefined) return { error: `git cannot say where slice ${k} starts, so every earlier slice is judged again` };
-      // a slice the default branch already holds is read as what its merge brought in; any other (a squash or rebase merge leaves the branch's own commits off the default branch) as the commits the default branch does not hold
-      const merged = def !== undefined && isAncestor(root, tip, def);
-      const delivered = new Set((merged ? mergedPaths(root, startK, tip, def as string) : changedPaths(root, `${startK}..${tip}`, { def })).filter(keep));
+      if (home === undefined || tip === undefined) return { error: `git has no branch for slice ${k}${home === undefined ? '' : ` (${home.branch})`}` };
+      const startK = sliceStart(root, snapshot, id, k, NO_FIND);
+      if (startK === undefined) return { error: `git cannot say where slice ${k} starts` };
+      const delivered = new Set(changedPaths(root, `${startK}...${tip}`).filter(keep));
       const files = [...delivered].filter((p) => mine.has(p)).sort();
       if (files.length === 0) continue;
       const first = heads.find((r) => [...mineAt(r)].some((p) => delivered.has(p)));
-      out.push({ slice: k, files, merged, ...(first === undefined ? {} : { round: first.j }) });
+      out.push({ slice: k, files, merged: def !== undefined && isAncestor(root, tip, def), ...(first === undefined ? {} : { round: first.j }) });
     }
     return out;
   } catch (e) {

@@ -38,7 +38,7 @@ export function safeAloneAsked(snapshot: RepoSnapshot, id: string): boolean {
 /**
  * The safe-alone problems of the review record, in line order. The round that is round 1 of the slice in work is the placed round after the `before` rounds the host's `sliceRounds` fact counts (never round 1
  * of the record: an earlier slice's rounds come first). It needs at least one `Safe alone: yes|no — <reason>` line; a `no` is a Must, so a round whose lines differ reads as `no` and needs a Must of that round
- * (any state). A line that starts `Safe alone:` and is neither form is a problem in any round. A host fact that carries an error counts every recorded round (round 1 of the record is asked for the line), so a start git cannot place never refuses. None when the rule does not apply
+ * (any state). A line that starts `Safe alone:` and is neither form is a problem in any round. A host fact that carries an error is one problem naming it (fail closed). None when the rule does not apply
  * or the host gave no fact. `accord round` and `accord gate done` read this one function.
  */
 export function safeAloneProblems(snapshot: RepoSnapshot, id: string): SafeAloneProblem[] {
@@ -53,8 +53,11 @@ export function safeAloneProblems(snapshot: RepoSnapshot, id: string): SafeAlone
       out.push({ line: u.line, reason: `round ${at.p} of cycle ${at.cycle}: "${u.text}" is not read; write ${FORMS}` });
     }
   }
-  // a start git cannot place counts every recorded round of the cycle, as the review budget does: round 1 of the record is asked for the line, and nothing is refused for a start nobody can fix
-  const at = placed['error' in fact ? 0 : fact.before];
+  if ('error' in fact) {
+    out.push({ line: placed[0]?.round.line ?? 1, reason: `git cannot say which round is round 1 of the slice in work (${fact.error}), so its Safe alone line cannot be checked; fix that and ask again` });
+    return out.sort((a, b) => a.line - b.line);
+  }
+  const at = placed[fact.before];
   if (at === undefined) return out;
   const where = `round ${at.p} of cycle ${at.cycle} is round 1 of the slice in work`;
   const lines = at.round.safeAlone ?? [];
@@ -87,7 +90,7 @@ export interface SliceIntegrationProblem {
  * record index `round` of the first round of the slice in work (after the `before` rounds its `sliceRounds` fact counts) whose recorded head already touches that slice's files, so the round the lens is asked of is the round whose
  * range (`accord review-package <id> --lens slice-integration --round <j>`) holds the change, and the gate and the printed remedy read the same range. A round that first touches several earlier slices needs the line once. That round needs
  * `Lens: slice-integration ran` (on_finding block). A touched slice with no `round` was changed only after the last recorded round: the package of the next round prints the lens, and nothing recorded is missing. A touched fact that
- * carries an error counts every earlier slice as changed and one that cannot place the slice's start counts every recorded round (fail closed, and never a refusal nobody can act on: the first round of the slice in work runs the lens). None when the rule does not apply (applies: the safe-alone rule's own test), the host gave no touched
+ * carries an error, or a `sliceRounds` fact that does, is one problem naming it (fail closed: the lens cannot be shown not needed). None when the rule does not apply (applies: the safe-alone rule's own test), the host gave no touched
  * fact (slice 1, a claim before the cut-off, a slice of another repository), or the fact lists no touched slice. `accord round` and `accord gate done` read this one function.
  */
 export function sliceIntegrationProblems(snapshot: RepoSnapshot, id: string): SliceIntegrationProblem[] {
@@ -97,19 +100,22 @@ export function sliceIntegrationProblems(snapshot: RepoSnapshot, id: string): Sl
   if (touched === undefined) return [];
   const placed = placedRounds(rec);
   if (placed.length === 0) return []; // no round is recorded yet: the first round's package prints the lens, and nothing can be missing
-  if (!('error' in touched) && touched.touched.length === 0) return [];
+  if ('error' in touched) {
+    return [{ line: placed[0].round.line, reason: `git cannot say which earlier slices this slice changed the files of (${touched.error}), so whether the slice needs the slice-integration lens cannot be checked; fix that and ask again` }];
+  }
+  if (touched.touched.length === 0) return [];
   const fact = Object.hasOwn(snapshot.sliceRounds ?? {}, id) ? snapshot.sliceRounds![id] : undefined;
   if (fact === undefined) return [];
-  // a start git cannot place counts every recorded round (before = 0), as the review budget does
-  const before = 'error' in fact ? 0 : fact.before;
+  if ('error' in fact) {
+    return [{ line: placed[0].round.line, reason: `git cannot say which round is round 1 of the slice in work (${fact.error}), so its slice-integration lens line cannot be checked; fix that and ask again` }];
+  }
   const out: SliceIntegrationProblem[] = [];
-  // git could not say which earlier slices this slice changed (a branch that is gone, a squash or rebase merge that left no trace): every earlier slice is treated as changed, so the first round of the slice in work runs the lens
-  const rounds = 'error' in touched ? [before + 1] : [...new Set(touched.touched.flatMap((t) => (t.round === undefined ? [] : [t.round])))].sort((a, b) => a - b);
+  const rounds = [...new Set(touched.touched.flatMap((t) => (t.round === undefined ? [] : [t.round])))].sort((a, b) => a - b);
   for (const j of rounds) {
     const at = placed[j - 1];
-    if (at === undefined || j <= before || (at.round.lenses ?? []).includes(SLICE_INTEGRATION_LENS.name)) continue;
-    const names = 'error' in touched ? `every earlier slice (git could not say which this slice changed: ${touched.error})` : touched.touched.filter((t) => t.round === j).map((t) => `slice ${t.slice}`).join(', ');
-    const which = j === before + 1 ? 'is round 1 of the slice in work' : `is round ${j - before} of the slice in work`;
+    if (at === undefined || j <= fact.before || (at.round.lenses ?? []).includes(SLICE_INTEGRATION_LENS.name)) continue;
+    const names = touched.touched.filter((t) => t.round === j).map((t) => `slice ${t.slice}`).join(', ');
+    const which = j === fact.before + 1 ? 'is round 1 of the slice in work' : `is round ${j - fact.before} of the slice in work`;
     out.push({
       line: at.round.line,
       reason:

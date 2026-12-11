@@ -69,24 +69,14 @@ it('risk:regression the Lens: slice-integration ran line in that round is not re
   expect(sliceIntegrationProblems(elsewhere, 'T-1')).toHaveLength(1);
 });
 
-it('risk:fail-open a sliceTouched fact with an error counts every earlier slice as changed, and a sliceRounds fact with one counts every recorded round: the lens is asked of the first round of the slice in work with the command that writes its package, and nothing is refused that nobody can fix', () => {
+it('risk:data-loss a sliceTouched fact with an error, and a sliceRounds fact with one, are each one problem naming the git error, never a silent pass', () => {
   const touched = sliceIntegrationProblems(build({ touched: { error: 'git has no branch for slice 1 (t/T-1)' } }), 'T-1');
   expect(touched).toHaveLength(1);
-  expect(touched[0].reason).toContain('every earlier slice');
   expect(touched[0].reason).toContain('git has no branch for slice 1 (t/T-1)');
-  expect(touched[0].reason).toContain('round 3 of cycle 1 is round 1 of the slice in work');
-  expect(touched[0].reason).toContain('accord review-package T-1 --lens slice-integration --round 3 --out lens-slice-integration-3.md');
-  expect(touched[0].reason).not.toContain('fix that and ask again');
-  // the lens line is what clears it: the ticket can always be passed
-  expect(sliceIntegrationProblems(build({ touched: { error: 'git has no branch for slice 1 (t/T-1)' }, slice2: ['No findings', YES, RAN] }), 'T-1')).toEqual([]);
-  // a start nobody can place: every recorded round counts, so the touched round 3 is still asked, and the reason names no git error to fix
+  expect(touched[0].reason).toContain('slice-integration');
   const rounds = sliceIntegrationProblems(build({ rounds: { error: 'git cannot say where slice 2 starts' } }), 'T-1');
   expect(rounds).toHaveLength(1);
-  expect(rounds[0].reason).not.toContain('fix that and ask again');
-  expect(sliceIntegrationProblems(build({ rounds: { error: 'git cannot say where slice 2 starts' }, slice2: ['No findings', YES, RAN] }), 'T-1')).toEqual([]);
-  // both unreadable: round 1 of the record is asked, and the lens line there clears it
-  const both = build({ touched: { error: 'x' }, rounds: { error: 'y' } });
-  expect(sliceIntegrationProblems(both, 'T-1')).toHaveLength(1);
+  expect(rounds[0].reason).toContain('git cannot say where slice 2 starts');
 });
 
 it('risk:compat a slice that changed no earlier slice file, an absent fact, a one-slice plan and a ticket claimed before SLICE_CHECKS_FROM are asked for nothing', () => {

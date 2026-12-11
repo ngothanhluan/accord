@@ -41,11 +41,21 @@ afterEach(() => {
 const LEDGER = 'accord/tickets/T-1/ledger.md';
 const HEADING = '## Thread answers';
 
-/** `gh pr view <n> --json headRefName,headRefOid` answers with `head` as the pull request's head branch and `oid` as the commit GitHub holds at its tip. */
+/** What the sandbox's pull requests stand on: the default branch's tip, slice 1's tip and the commit a reviewer's comment is anchored to (the default branch's tip unless a test says otherwise). */
+const world = { main: '', one: '', commented: '' };
+
+/**
+ * `gh pr view <n> --json headRefName,headRefOid,baseRefOid with `head` as the pull request's head branch and `oid` as the commit GitHub holds at its tip; the base is the default branch for slice 1's pull request and
+ * slice 1's tip for slice 2's. `gh api` answers with the commit the comment was made on.
+ */
 const headIs = (head: string, oid: string): void => {
-  gh.answer = (args) => (args[0] === 'pr' && args[1] === 'view' ? JSON.stringify({ headRefName: head, headRefOid: oid }) : '');
+  gh.answer = (args) => {
+    if (args[0] === 'pr' && args[1] === 'view') return JSON.stringify({ headRefName: head, headRefOid: oid, baseRefName: head === 'slice/T-1/2' ? 't/T-1' : 'main', baseRefOid: head === 'slice/T-1/2' ? world.one : world.main });
+    if (args[0] === 'api') return JSON.stringify({ commit_id: world.commented, original_commit_id: world.commented });
+    return '';
+  };
 };
-const VIEW = ['pr', 'view', '7', '--json', 'headRefName,headRefOid'];
+const VIEW = ['pr', 'view', '7', '--json', 'headRefName,headRefOid,baseRefName,baseRefOid'];
 const LINK = 'https://github.com/o/r/pull/7#discussion_r101';
 
 const read = (repo: string): string => readFileSync(join(repo, LEDGER), 'utf8');
@@ -65,6 +75,9 @@ function twoSlices(onBranch: string, pin = '0.34.0'): { repo: string; onOne: str
   writeFiles(repo, { 'src/two.ts': 'export const two = 2;\n' });
   const onTwo = commitMsg(repo, 'feat: slice two');
   gitRun(repo, 'switch', '-q', onBranch);
+  world.main = gitRun(repo, 'rev-parse', 'main').trim();
+  world.one = onOne;
+  world.commented = world.main;
   return { repo, onOne, onTwo };
 }
 
@@ -97,13 +110,34 @@ it('risk:regression a fix commit on the pull request\'s branch is recorded as on
   expect(text.startsWith('# Ledger\n\n## Tasks\n- task 1 done abc1234abc12\n')).toBe(true);
 }, 300_000);
 
-it("risk:regression a pull request on slice 2 with the checkout on slice 2 records a commit that reached it through the forward merge, naming slice/T-1/2 (#523 item 2)", async () => {
+it("risk:regression a pull request on slice 2 with the checkout on slice 2 records slice 2's own commit, naming slice/T-1/2 (#523 item 2)", async () => {
+  const { repo, onTwo } = twoSlices('slice/T-1/2');
+  headIs('slice/T-1/2', onTwo);
+  const r = await fix(repo, onTwo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out).toContain(`thread-fix: recorded #7 discussion_r101: fixed in ${sha12(onTwo)} on slice/T-1/2`);
+  expect(read(repo)).toContain(`- thread #7 discussion_r101: fixed in ${sha12(onTwo)} on slice/T-1/2\n`);
+}, 300_000);
+
+it("risk:fail-open a commit of slice 1, which is already on slice 2's base branch, is refused on slice 2's pull request, and so is the commit the comment was made on (#523 item 2)", async () => {
   const { repo, onOne, onTwo } = twoSlices('slice/T-1/2');
   headIs('slice/T-1/2', onTwo);
-  const r = await fix(repo, onOne);
-  expect(r.code, r.out + r.err).toBe(0);
-  expect(r.out).toContain(`thread-fix: recorded #7 discussion_r101: fixed in ${sha12(onOne)} on slice/T-1/2`);
-  expect(read(repo)).toContain(`- thread #7 discussion_r101: fixed in ${sha12(onOne)} on slice/T-1/2\n`);
+  const before = read(repo);
+  const stacked = await fix(repo, onOne);
+  expect(stacked.code, stacked.out + stacked.err).toBe(1);
+  expect(stacked.out).toContain('thread-fix: refused:');
+  expect(stacked.out).toContain('already on t/T-1');
+  // the reviewer commented on slice 2's own first commit: that commit is what the thread is about, not its fix
+  world.commented = onTwo;
+  const commented = await fix(repo, onTwo);
+  expect(commented.code, commented.out + commented.err).toBe(1);
+  expect(commented.out).toContain('the commit the comment was made on');
+  expect(read(repo)).toBe(before);
+  // a commit made after the commented one is the fix
+  const later = (writeFiles(repo, { 'src/two.ts': 'export const two = 3;\n' }), commitMsg(repo, 'fix: slice two'));
+  headIs('slice/T-1/2', later);
+  const fixed = await fix(repo, later);
+  expect(fixed.code, fixed.out + fixed.err).toBe(0);
 }, 300_000);
 
 it('risk:regression a pull request whose branch is only on origin here is read through the commit GitHub holds at its tip (#523 item 2)', async () => {

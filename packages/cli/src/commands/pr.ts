@@ -445,7 +445,7 @@ export function blockLane(ctx: CommandContext, id: string, n: number | undefined
 
 /**
  * GitHub #523 (item 3): the body of an open pull request of ticket `id` (slice `n`, or the whole ticket) with accord's block made again from `live.head` (this checkout's HEAD, the caller checked it is the pull request's head) and
- * every other byte kept (`replaceBlock`), or `{ refused }` with the reason: the ticket's pull request carries no marked block (a ticket the block does not apply to is `{ none }`, said by nobody), the body's markers are missing,
+ * every other byte kept (`replaceBlock`), or `{ refused }` with the reason: the ticket's pull request carries no marked block (a ticket the block does not apply to is `{ none }`: `pr wait` says nothing of it and `--update` says `update: none needed`), the body's markers are missing,
  * doubled or malformed, or a file outside the criteria has no Ruling. `facts` and `part` are what the claims of the new body are read with. Reads the repository; calls no `gh`.
  */
 export function blockedBody(
@@ -628,7 +628,7 @@ export function pr(ctx: CommandContext, id: string, options: { slice?: string; c
  * It reads the pull request with `gh`, needs this checkout's HEAD to be the pull request's head (else `refused: ... push first`, exit 1), replaces only the span between the markers (every other byte is kept; a body whose
  * markers are missing, doubled or malformed is refused, exit 1) and sends through `syncBody`, which reads the body again just before sending and sends nothing when it changed. The sentences the session wrote in the body
  * (its claims) must have a recorded check for their hash and this HEAD: else it writes the new body file and the claims file, prints `claims:` and `check:` and sends nothing, and `--checked <reply>` sends once every claim holds.
- * Prints `updated: #<n> block at <sha>`. Exit 2 for an id that is no ticket, a pull request that is not open or not there, and a `gh` that cannot answer.
+ * Prints `updated: #<n> block at <sha>`, or `update: none needed for <id>` (exit 0) for a ticket the block does not apply to. Exit 2 for an id that is no ticket, a pull request that is not open or not there, and a `gh` that cannot answer.
  */
 export function prUpdate(ctx: CommandContext, id: string, options: { slice?: string; checked?: string } = {}, cwd?: string): number {
   if (!ID.test(id)) throw new UsageError('not a valid ticket id: ' + id);
@@ -663,7 +663,8 @@ export function prUpdate(ctx: CommandContext, id: string, options: { slice?: str
     const where = resolve(ctx.root, git(ctx.root, ['rev-parse', '--git-path', `accord-pr-${id}.md`]).trim());
     const outcome = syncBody(ctx, found.number, undefined, (body) => {
       const fresh = blockedBody(ctx, id, slice?.n, { body, head, base });
-      if ('none' in fresh) return done([`refused: the body block was not regenerated: no accord block applies to ${id} (an epic, a lane R ticket, one claimed before the block, or a slice of another repository)`], 1);
+      // a ticket the cut-off keeps on today's body has nothing to update: the skill runs this after every push, so it is told so and is not failed
+      if ('none' in fresh) return done([`update: none needed for ${id}: no accord block applies to it (an epic, a lane R ticket, one claimed before the block, or a slice of another repository)`], 0);
       if ('refused' in fresh) return done([`refused: the body block was not regenerated: ${fresh.refused}`], 1);
       const config = snapshot.config;
       const closing = trackerLine(config, snapshot.tickets[id].frontmatter?.tracker, closingWord(fresh.part, { epic: false, queued: false }));

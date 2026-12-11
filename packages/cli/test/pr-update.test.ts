@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { bodyFile, branch as branchOf, checkFile, claimsFile, fakePull, headOf, judgeReply, liveBody, OLD, PROSE, recordCheck } from './helpers/pr-body.js';
 import type { Pull } from './helpers/pr-body.js';
 import { cleanup, commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
+import { claimedRepo } from './helpers/review-budget.js';
 
 vi.mock('../package.json', async (orig) => {
   const m = await orig<{ default: Record<string, unknown> }>();
@@ -218,4 +219,16 @@ it('risk:fail-open a sentence a person added under a heading accord filled is ju
   expect(r.out).not.toContain('updated:');
   expect(fake.edits()).toHaveLength(0);
   expect(readFileSync(claimsFile(repo), 'utf8')).toContain('1. The cache is invalidated on every write.');
+}, 240_000);
+
+it('risk:regression accord pr --update on a ticket the block does not apply to (claimed before the cut-off) says none is needed and exits 0, so a skill that runs it after every push does not read a failure', async () => {
+  const repo = claimedRepo('0.33.1', {}, '');
+  dirs.push(repo);
+  const head = headOf(repo);
+  const fake = pull({ head, bodies: ['A person wrote this body.\n'] });
+  const r = await run(['pr', '--update', 'T-1'], repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out).toContain('update: none needed for T-1: no accord block applies to it');
+  expect(r.out).not.toContain('refused:');
+  expect(fake.edits()).toHaveLength(0);
 }, 240_000);

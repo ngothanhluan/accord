@@ -104,18 +104,32 @@ function factsFor(root: string, snapshot: RepoSnapshot, id: string, rendered: ()
     const exemptRounds = securityExemptRounds(snapshot, id);
     const baseConfig = baseConfigOf(root);
     let list: readonly SkillFile[] | undefined;
-    const once = (): readonly SkillFile[] => (list ??= rendered()); // at most one render per command
+    let renderFailure: unknown; // a getter that throws is the host's failure, not one round's: it stays an error fact for the whole ticket
+    const once = (): readonly SkillFile[] => {
+      try {
+        return (list ??= rendered()); // at most one render per command
+      } catch (e) {
+        renderFailure = e;
+        throw e;
+      }
+    };
     const rounds = ranges.rounds.map((r, k) => {
       if (exemptRounds.has(k + 1)) return { head: r.head, triggers: [] }; // D-10: a final review that follows a round of its stretch is exempt; a lone one is read like any round
-      let pkg;
+      // a git failure in one round's package is that round's error, so the lens refusal of another round, whose own package read fine, keeps its own pair
       try {
-        pkg = packageDiff(root, { base: r.base, head: r.head, def, allowPlainLog: false, mapLayout: mapLayoutOf(snapshot) });
+        let pkg;
+        try {
+          pkg = packageDiff(root, { base: r.base, head: r.head, def, allowPlainLog: false, mapLayout: mapLayoutOf(snapshot) });
+        } catch (e) {
+          throw new Error(`git failed reading the package of review round ${k + 1}: ${e instanceof UsageError ? e.message : why(e)}`, { cause: e });
+        }
+        const exempt = exemptCopies(root, r.head, pkg.changed, once);
+        const sensitive = packageTriggers(snapshot.config, pkg.changed, false, baseConfig).sensitive;
+        return { head: r.head, triggers: securityTriggers(spec, pkg.diff, pkg.changed, { generated, unreadable: pkg.unread, exempt }).map(triggerText), ...(sensitive ? { sensitive: true as const } : {}) };
       } catch (e) {
-        throw new Error(`git failed reading the package of review round ${k + 1}: ${e instanceof UsageError ? e.message : why(e)}`, { cause: e });
+        if (renderFailure !== undefined && e === renderFailure) throw e;
+        return { head: r.head, triggers: [], error: e instanceof Error ? e.message : 'git failed reading the security triggers: ' + whyGit(e) };
       }
-      const exempt = exemptCopies(root, r.head, pkg.changed, once);
-      const sensitive = packageTriggers(snapshot.config, pkg.changed, false, baseConfig).sensitive;
-      return { head: r.head, triggers: securityTriggers(spec, pkg.diff, pkg.changed, { generated, unreadable: pkg.unread, exempt }).map(triggerText), ...(sensitive ? { sensitive: true as const } : {}) };
     });
     return { rounds };
   } catch (e) {

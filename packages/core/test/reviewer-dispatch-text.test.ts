@@ -76,6 +76,27 @@ it('risk:fail-open a security fact the host could not read counts as a trigger i
   expect(lensReason(absent)).toContain('dispatch accord-reviewer model=haiku effort=medium with lens smell');
 });
 
+/** Two recorded rounds, both printing lens smell, under `config`; `security` is the host's security fact. */
+function twoRounds(config: string, security: SecurityFacts): RepoSnapshot {
+  const snap = scopeSnapshot({ review: v2Review([[{ lines: ['No findings'] }, { lines: ['No findings'] }]]), facts: facts([[], []]), config: CONFIG + config });
+  const laned = { ...snap, tickets: { ...snap.tickets, 'T-1': { ...snap.tickets['T-1'], frontmatter: { ...snap.tickets['T-1'].frontmatter, lane: 'L' } } } } as RepoSnapshot;
+  const lensFact: LensFacts = { rounds: [{ head: H(1), lenses: ['smell'] }, { head: H(2), lenses: ['smell'] }], modes: { smell: 'block' } };
+  return { ...claimedUnder(laned, REVIEWER_ROUTE_FROM), lensFacts: { 'T-1': lensFact }, securityFacts: { 'T-1': security } } as RepoSnapshot;
+}
+
+it('risk:fail-open a security read that failed in one round is a trigger for that round only: the other round keeps its own pair, and the security rule refuses the failed round', () => {
+  const security: SecurityFacts = { rounds: [{ head: H(1), triggers: [] }, { head: H(2), triggers: [], error: 'git failed reading the package of review round 2' }] };
+  const snap = twoRounds(SECURITY_MAX, security);
+  const reasons = lensProblems(snap, 'T-1').map((p) => p.reason);
+  const of = (n: number): string => reasons.find((r) => r.startsWith(`round ${n} of cycle 1`)) ?? '';
+  expect(of(1)).toContain('dispatch accord-reviewer model=haiku effort=medium with lens smell');
+  expect(of(2)).toContain('dispatch accord-reviewer model=opus effort=max with lens smell');
+  // the security rule cannot judge the failed round and says so; the readable round is judged as before
+  const sec = securityProblems(snap, 'T-1').map((p) => p.reason);
+  expect(sec.some((r) => r.includes('round 2 of cycle 1') && r.includes('cannot be checked') && r.includes('git failed reading the package of review round 2'))).toBe(true);
+  expect(sec.some((r) => r.startsWith('round 1 of cycle 1: records no Security: line') || r.includes('round 1 of cycle 1 records no Security: line'))).toBe(true);
+});
+
 it('risk:regression a ticket claimed before REVIEWER_ROUTE_FROM keeps both refusal lines byte for byte, whatever the keys say', () => {
   const plain = lensReason(build({ lane: 'L', pin: OLDER, config: LANE_L_OPUS, lens: 'smell' }));
   expect(plain).toContain('to run it, dispatch accord-reviewer with lens smell on the package the command at the end of this line writes');

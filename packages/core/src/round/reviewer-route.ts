@@ -76,22 +76,19 @@ function levelsOf(config: Pick<AccordConfig, 'models'> | undefined, at: Reviewer
 /**
  * the model and the effort of one dispatch, each resolved separately by the fixed precedence trigger > lens > lane > `models.<route>` > the default,
  * a level that leaves a field unset falling through to the next. With both triggers set `trigger.security` is consulted before `trigger.sensitive`;
- * a lens takes its team key before the built-in default. A trigger, lens or lane key whose model is `inherit` takes the model of the route (`models.<route>.model`, else the default), skipping the
- * built-in lens default as well, and keeps its own effort. `why` names, per field, the level and the key path that decided it.
+ * a lens takes its team key before the built-in default. A trigger, lens or lane key whose model is `inherit` leaves the model to the level below (the schema requires a model in every leaf, so this is how a key sets an effort alone)
+ * and keeps its own effort. `why` names, per field, the level and the key path that decided it.
  */
 export function reviewerRoute(config: Pick<AccordConfig, 'models'> | undefined, at: ReviewerAt): ReviewerPick {
   const levels = levelsOf(config, at);
   const pick = <F extends Field>(field: F): { value: NonNullable<PartialLeaf[F]>; why: string; skipped: string[]; nested: boolean } => {
     const skipped: string[] = [];
-    let toRoute = false; // a nested `inherit` was met: only the route and the default are left to decide the model
     for (const l of levels) {
       const nestedLevel = !['route', 'default'].includes(l.name);
-      if (toRoute && nestedLevel) continue;
       const value = l.leaf?.[field];
       const at2 = l.whole === true ? l.path : `${l.path}.${field}`;
       if (field === 'model' && value === 'inherit' && nestedLevel) {
-        skipped.push(`${l.name} ${at2} = inherit: the route decides`);
-        toRoute = true;
+        skipped.push(`${l.name} ${at2} = inherit: the level below decides`);
         continue;
       }
       if (value !== undefined) return { value: value as NonNullable<PartialLeaf[F]>, why: `${field}: ${l.name} ${at2} = ${value}`, skipped, nested: !['route', 'default'].includes(l.name) };

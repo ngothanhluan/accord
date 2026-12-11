@@ -189,22 +189,28 @@ describe('reviewerDispatchLine', () => {
     const trigger = cfgOf({ reviewer: { trigger: { security: { model: 'claude-sonnet-4-5', effort: 'max' } } } });
     expect(LINE(trigger, { route: 'reviewer', lane: 'M', triggers: ['security'] })).toBe('dispatch accord-reviewer model=sonnet effort=max');
   });
-  it('risk:regression a nested model of inherit leaves the model to the level below and keeps its effort', () => {
+  it('risk:regression a nested model of inherit resolves to the route model when nothing lies between, and keeps its effort', () => {
     const config = cfgOf({ reviewer: { model: 'opus', lens: { smell: { model: 'inherit', effort: 'xhigh' } } } });
     const pick = reviewerRoute(config, { route: 'reviewer', lens: 'smell', lane: 'M' });
     expect(pick.model).toBe('opus');
     expect(pick.effort).toBe('xhigh');
     expect(LINE(config, { route: 'reviewer', lens: 'smell', lane: 'M' })).toBe('dispatch accord-reviewer model=opus effort=xhigh');
   });
-  it('risk:regression a nested inherit takes the route model, not the built-in lens default or a lower key, and the explain lists it as passed over', () => {
-    const config = cfgOf({ reviewer: { model: 'sonnet', lens: { adversarial: { model: 'inherit', effort: 'low' } }, lane: { M: { model: 'haiku' } } } });
-    const pick = reviewerRoute(config, { route: 'reviewer', lens: 'adversarial', lane: 'M' });
-    expect(pick.model).toBe('sonnet');
-    expect(pick.effort).toBe('low');
-    expect(pick.why).toEqual(['model: route models.reviewer.model = sonnet', 'effort: lens models.reviewer.lens.adversarial.effort = low']);
-    expect(pick.skipped.model).toEqual(['lens models.reviewer.lens.adversarial.model = inherit: the route decides']);
-    // with no route model the default decides
-    const bare = reviewerRoute(cfgOf({ reviewer: { lens: { adversarial: { model: 'inherit' } } } }), { route: 'reviewer', lens: 'adversarial', lane: 'M' });
+  it('risk:regression a nested inherit leaves the model to the level below, so the documented example holds when the effort-only trigger is written as the schema accepts it', () => {
+    const config = cfgOf({ reviewer: { lane: { L: { model: 'opus' } }, trigger: { sensitive: { model: 'inherit', effort: 'high' } } } });
+    const pick = reviewerRoute(config, { route: 'reviewer', lane: 'L', triggers: ['sensitive'] });
+    expect(pick.model).toBe('opus');
+    expect(pick.effort).toBe('high');
+    expect(pick.why).toEqual(['model: lane models.reviewer.lane.L.model = opus', 'effort: trigger models.reviewer.trigger.sensitive.effort = high']);
+    expect(pick.skipped.model).toEqual(['trigger models.reviewer.trigger.sensitive.model = inherit: the level below decides']);
+    // a lens that inherits falls to the built-in lens default, then the lane, then the route
+    const lens = cfgOf({ reviewer: { model: 'sonnet', lens: { adversarial: { model: 'inherit', effort: 'low' } }, lane: { M: { model: 'haiku' } } } });
+    const adversarial = reviewerRoute(lens, { route: 'reviewer', lens: 'adversarial', lane: 'M' });
+    expect([adversarial.model, adversarial.effort]).toEqual(['opus', 'low']);
+    const smell = reviewerRoute(cfgOf({ reviewer: { model: 'sonnet', lens: { smell: { model: 'inherit', effort: 'low' } }, lane: { M: { model: 'haiku' } } } }), { route: 'reviewer', lens: 'smell', lane: 'M' });
+    expect([smell.model, smell.effort]).toEqual(['haiku', 'low']);
+    // with nothing below, the route and then the default decide
+    const bare = reviewerRoute(cfgOf({ reviewer: { lens: { smell: { model: 'inherit' } } } }), { route: 'reviewer', lens: 'smell', lane: 'M' });
     expect(bare.model).toBe(AGENT_DEFAULTS.reviewer.model);
     expect(bare.why[0]).toContain('default AGENT_DEFAULTS.reviewer');
   });

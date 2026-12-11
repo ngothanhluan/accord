@@ -346,6 +346,32 @@ it('risk:parsing --append of a team lens adds one Lens line, once, and a reply o
   expect(parseRounds(RFILE, a.text, 'review').cycles[0].rounds[0].lenses).toEqual(['db']);
 });
 
+// Seen live on 0.34.0: in a final review round the smell reply appended with --lens smell --append wrote no `Lens: smell ran`, because round 1 already held that line.
+const LENS_FINAL = ['Round record: 2', '', `## Round 1 head ${HEAD}`, '', 'No findings', 'Confirmed wording-only: docs/a.md', 'Security: no pattern matched', 'Lens: smell ran', '', '## Round 2 head fedcba987654 (final review)', '', 'No findings', 'Security: no pattern matched', ''].join('\n');
+
+it('risk:regression --lens smell --append writes Lens: smell ran into a final review round though round 1 holds that line, and appending the same reply again changes nothing', () => {
+  const smell = { ...RV, append: true, lensMark: 'smell', lensRan: 'smell', security: undefined };
+  const a = ok(appendRound('review', LENS_FINAL, 'No findings\n', smell));
+  expect(a).toMatchObject({ round: 2 });
+  expect(a.text).toBe(LENS_FINAL + 'Lens: smell ran\n');
+  const rounds = parseRounds(RFILE, a.text, 'review').cycles[0].rounds;
+  expect(rounds[1].lenses).toContain('smell');
+  expect(rounds[0].lenses).toEqual(['smell']);
+  const again = ok(appendRound('review', a.text, 'No findings\n', smell));
+  expect(again.text).toBe(a.text);
+});
+
+it('risk:regression a Confirmed wording-only line appended to round 2 is written there though round 1 holds the same line, and appending that reply again adds nothing', () => {
+  const reply = 'Confirmed wording-only: docs/a.md\nNo findings\n';
+  const opts = { ...RV, append: true, security: undefined };
+  const a = ok(appendRound('review', LENS_FINAL, reply, opts));
+  const second = a.text.slice(a.text.indexOf('## Round 2'));
+  expect(second).toContain('\nConfirmed wording-only: docs/a.md\n');
+  expect(a.text.split('Confirmed wording-only: docs/a.md')).toHaveLength(3);
+  const again = ok(appendRound('review', a.text, reply, opts));
+  expect(again.text).toBe(a.text);
+});
+
 it('risk:parsing --append to a round that said No findings takes that line out, and a round with a verdict after it, or no round, cannot be added to (10-ac-22, D-14)', () => {
   const none = ok(appendRound('review', undefined, 'No findings\n', RV)).text;
   const joined = ok(appendRound('review', none, '1. Should — quality — a gap — src/a.ts:1\n   rests on: ac-1\n', { ...RV, append: true, security: undefined }));

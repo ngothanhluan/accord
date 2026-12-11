@@ -4,7 +4,7 @@
 import { execFileSync } from 'node:child_process';
 import { closeSync, fstatSync, lstatSync, openSync, readSync } from 'node:fs';
 import { join } from 'node:path';
-import { APPROACH_ACCEPT_FROM, DOES_NOT_HOLD_FROM, JUDGE_FROM, claimPinBefore, isSha, parseLedger, placeKey, placeKeyAt, workOf } from '@accord-dev/accord-core';
+import { APPROACH_ACCEPT_FROM, DOES_NOT_HOLD_FROM, approachRiskPlace, JUDGE_FROM, claimPinBefore, isSha, parseLedger, placeKey, placeKeyAt, workOf } from '@accord-dev/accord-core';
 import type { RepoSnapshot } from '@accord-dev/accord-core';
 
 /** The most bytes read to find a cited line; a file whose cited line lies further in is a place that does not exist. */
@@ -124,10 +124,10 @@ function placeFactsOf(root: string, snapshot: RepoSnapshot, id: string): RepoSna
     for (const cycle of work?.rounds?.cycles ?? []) {
       for (const round of cycle.rounds) {
         for (const a of round.approachRisks ?? []) {
-          if (round.head === undefined) continue;
-          const at = a.place.lastIndexOf(':');
-          const file = a.place.slice(0, at);
-          const line = Number(a.place.slice(at + 1));
+          // keyed by the place the rule checks (approachRiskPlace: the last line of a range)
+          const cited = approachRiskPlace(a.place);
+          if (round.head === undefined || cited === undefined) continue;
+          const { file, line } = cited;
           const key = placeKeyAt(round.head, file, line);
           const found = facts.has(key) ? undefined : placeExistsAtHead(root, round.head, file, line);
           if (found !== undefined) facts.set(key, found);

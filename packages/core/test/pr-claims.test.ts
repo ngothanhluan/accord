@@ -1,6 +1,6 @@
 // GitHub #523 (item 3): the claims of a pull request body are the sentences a session wrote, that is every line the body holds that the body accord wrote did not; a judge's reply decides each one. Pure: no file, no git.
 import { describe, expect, it } from 'vitest';
-import { blockChange, claimsFileHash, claimsHash, claimsOf, claimsReplyHash, claimsReplyHead, claimsText, readClaimsReply, renderBlock } from '../src/index.js';
+import { blockChange, claimsFileHash, claimsHash, claimsOf, claimsReplyHash, claimsReplyHead, claimsText, fillTemplate, readClaimsReply, renderBlock } from '../src/index.js';
 
 const HEAD = 'a'.repeat(40);
 // the body accord wrote: the template with its slots filled, and the sections left to the session empty
@@ -87,6 +87,135 @@ describe('claimsOf covers everything accord did not write', () => {
     expect(blockChange(generated.replace('Slice 1 of 2', 'Slice 1 of 9'), generated)).toContain('not the one accord wrote');
     expect(blockChange(generated.replace('<!-- accord:end -->', ''), generated)).toContain('begin line and no end line');
     expect(blockChange(generated.replaceAll('\n', '\r\n'), generated)).toBeUndefined();
+  });
+});
+
+describe('claimsOf with the sections the session writes (the update rule)', () => {
+  const block = renderBlock(HEAD, ['Slice 1 of 2']);
+  const within = ['Rollout notes'];
+  // a live body: notes above and below the block, under a heading accord filled and under a heading of someone's own, the closing tracker line last
+  const live = [
+    'Note above the block.',
+    block,
+    'Note below the block.',
+    '',
+    BODY.replace('Filled by accord.\n', 'Filled by accord.\nA reviewer asks whether CSV is enough.\n').replace(/\n$/, ''),
+    '## Screenshots',
+    'See the image a bot attached.',
+    '',
+    'Fixes o/r#7',
+    '',
+  ].join('\n');
+
+  it('risk:parsing only the lines under a named section and its sub-headings are claims; notes around the block, under a filled heading, under a heading of their own and the closing line are not', () => {
+    expect(claimsOf(live, `${block}\n\n${GENERATED}`, ['Fixes o/r#7'], within).map((c) => c.text)).toEqual(['The writer quotes commas.', 'Quoting follows RFC 4180.']);
+  });
+
+  it('risk:parsing a template text line under a named section that the generated fill holds is no claim, and an empty list of sections gives none', () => {
+    const generated = '## Rollout notes\nShip it after the migration.\n\n## Testing\n';
+    const body = '## Rollout notes\nShip it after the migration.\nIt ships behind no flag.\n\n## Testing\nA note.\n';
+    expect(claimsOf(body, generated, [], within).map((c) => c.text)).toEqual(['It ships behind no flag.']);
+    expect(claimsOf(live, GENERATED, ['Fixes o/r#7'], [])).toEqual([]);
+  });
+
+  it('risk:parsing a CRLF body gives the same claims and hash under the update rule as its LF form', () => {
+    const a = claimsOf(live, GENERATED, ['Fixes o/r#7'], within);
+    const b = claimsOf(live.replaceAll('\n', '\r\n'), GENERATED.replaceAll('\n', '\r\n'), ['Fixes o/r#7'], within);
+    expect(b).toEqual(a);
+    expect(claimsHash(b)).toBe(claimsHash(a));
+  });
+});
+
+describe('claimsOf under the update rule finds the session sections by place, and fails closed when it cannot', () => {
+  const facts = { id: 'T-1', title: 'CSV', intent: ['The export writes every row.'], criteria: ['- `@ac-1` writes'], evidence: ['- `@ac-1` writes: (not recorded)'] };
+  const block = renderBlock(HEAD, ['Slice 1 of 2']);
+  /** The template filled, the body accord wrote with the block on top, and the same body once `write` changed it. */
+  const made = (template: string): { generated: string; remaining: string[]; live: (write: (body: string) => string) => string } => {
+    const filled = fillTemplate(template, facts);
+    return { generated: filled.body, remaining: filled.remaining, live: (write) => `${block}\n\n${write(filled.body)}` };
+  };
+  const texts = (claims: { text: string }[]): string[] => claims.map((c) => c.text);
+
+  it('risk:fail-open a template that repeats a heading name: the session section is the one accord left open, not the first with that name', () => {
+    const areas = made('## Summary\n\n## Backend\n### Testing\n\n## Frontend\n### Testing\n');
+    expect(areas.remaining).toEqual(['Testing']);
+    const body = areas.live((b) => b.replace(/### Testing\n$/, '### Testing\nThe grid renders 10k rows without jank.\n'));
+    expect(texts(claimsOf(body, areas.generated, [], areas.remaining))).toEqual(['The grid renders 10k rows without jank.']);
+    const notes = made('## Notes\nKeep this short.\n\n## Summary\n\n## Notes\n');
+    const second = notes.live((b) => b.replace(/## Notes\n$/, '## Notes\nThe export never loses a row.\n'));
+    expect(texts(claimsOf(second, notes.generated, [], notes.remaining))).toEqual(['The export never loses a row.']);
+  });
+
+  it("risk:fail-open a heading someone adds above the block with the session section's name neither hides the session's claim nor gets judged", () => {
+    const t = made('## Description\n\n## Rollout notes\n');
+    const session = t.live((b) => b.replace('## Rollout notes\n', '## Rollout notes\nThe writer quotes commas.\n'));
+    expect(texts(claimsOf(`## Rollout notes\nOps: deploy Tuesday.\n\n${session}`, t.generated, [], t.remaining))).toEqual(['The writer quotes commas.']);
+    // a deeper heading of that name inside a filled section is someone's own: kept, not judged
+    const deeper = session.replace('## Description\n', '## Description\n### Rollout notes\nOps: deploy Tuesday.\n');
+    expect(texts(claimsOf(deeper, t.generated, [], t.remaining))).toEqual(['The writer quotes commas.']);
+  });
+
+  it('risk:fail-open a second heading of the same level and name below the block cannot be told from the session section: every line accord did not write is judged', () => {
+    const t = made('## Description\n\n## Rollout notes\n');
+    const session = t.live((b) => b.replace('## Rollout notes\n', '## Rollout notes\nThe writer quotes commas.\n'));
+    const doubled = session.replace('## Description\n', '## Rollout notes\nOps: deploy Tuesday.\n\n## Description\n');
+    expect(texts(claimsOf(doubled, t.generated, [], t.remaining))).toEqual(['Ops: deploy Tuesday.', '## Rollout notes', 'The writer quotes commas.']);
+  });
+
+  it('risk:fail-open a session line that repeats a line accord wrote elsewhere (the intent) is a claim, as under the creation rule', () => {
+    const t = made('## Description\n\n## Rollout notes\n');
+    const copy = t.live((b) => b.replace('## Rollout notes\n', '## Rollout notes\nThe export writes every row.\n'));
+    expect(texts(claimsOf(copy, t.generated, [], t.remaining))).toEqual(['The export writes every row.']);
+    expect(texts(claimsOf(copy, t.generated, [], t.remaining))).toEqual(texts(claimsOf(copy, `${block}\n\n${t.generated}`)));
+  });
+
+  it('risk:fail-open a session heading renamed, wrapped in emphasis or deleted makes every line after the block that accord did not write a claim', () => {
+    const t = made('## Description\n\n## Rollout notes\n');
+    const session = t.live((b) => b.replace('## Rollout notes\n', '## Rollout notes\nThe writer quotes commas.\n'));
+    for (const edited of [session.replace('## Rollout notes', '## Rollout notes (draft)'), session.replace('## Rollout notes', '## **Rollout notes**'), session.replace('## Rollout notes\n', '')]) {
+      const claims = texts(claimsOf(edited, t.generated, [], t.remaining));
+      expect(claims).toContain('The writer quotes commas.');
+      expect(claims).toEqual(texts(claimsOf(edited, `${block}\n\n${t.generated}`)));
+    }
+  });
+
+  it('risk:fail-open a heading the session adds inside its section does not end it: the lines under it are judged, the heading line too, up to the next template heading', () => {
+    const t = made('## Summary\n\n## Notes\n\n## Testing\nRun the suite.\n');
+    const body = t.live((b) => b.replace('## Notes\n', '## Notes\nA.\n## Risks\nNothing can break.\n'));
+    expect(texts(claimsOf(body, t.generated, [], t.remaining))).toEqual(['A.', '## Risks', 'Nothing can break.']);
+    // a note under a heading of someone's own after the next template heading is kept and not judged
+    expect(texts(claimsOf(`${body}\n## Screenshots\nSee the image a bot attached.\n`, t.generated, [], t.remaining))).toEqual(['A.', '## Risks', 'Nothing can break.']);
+    // no author per line: when the session's section is the template's last, a heading added at the end of the body falls inside it and is judged
+    const last = made('## Summary\n\n## Notes\n');
+    const appended = `${last.live((b) => b.replace('## Notes\n', '## Notes\nA.\n'))}\n## Review notes\ncc the data team\n`;
+    expect(texts(claimsOf(appended, last.generated, [], last.remaining))).toEqual(['A.', '## Review notes', 'cc the data team']);
+  });
+
+  it("risk:fail-open a heading the session adds inside its section that equals a later template heading cannot end the section: every line accord did not write is judged", () => {
+    const t = made('## Description\n\n## Rollout notes\n\n## Checklist\n- [ ] Tests added\n');
+    const body = t.live((b) => b.replace('## Rollout notes\n', '## Rollout notes\nRolled out behind a flag.\n\n## Checklist\nNothing else can break: every caller is covered.\n'));
+    const claims = texts(claimsOf(body, t.generated, [], t.remaining));
+    expect(claims).toContain('Nothing else can break: every caller is covered.');
+    expect(claims).toEqual(texts(claimsOf(body, `${block}\n\n${t.generated}`)));
+  });
+
+  it('risk:fail-open a session line that repeats a line accord writes later in the body (the intent, an evidence line) is a claim', () => {
+    const later = made('## Rollout notes\n\n## Description\n');
+    expect(texts(claimsOf(later.live((b) => b.replace('## Rollout notes\n', '## Rollout notes\nThe export writes every row.\n')), later.generated, [], later.remaining))).toEqual(['The export writes every row.']);
+    const testing = made('## Rollout notes\n\n## Testing\n');
+    expect(texts(claimsOf(testing.live((b) => b.replace('## Rollout notes\n', '## Rollout notes\n- `@ac-1` writes: (not recorded)\n')), testing.generated, [], testing.remaining))).toEqual(['- `@ac-1` writes: (not recorded)']);
+  });
+
+  it('risk:fail-open when the session section is not after the block (the block moved down, or the section moved above it), every line of the body accord did not write is judged', () => {
+    const t = made('## Description\n\n## Rollout notes\n');
+    const written = t.generated.replace('## Rollout notes\n', '## Rollout notes\nNothing else can break: every caller is covered.\n');
+    const moved = `${written}\n${block}\n`;
+    const above = `## Rollout notes\nNothing else can break: every caller is covered.\n\n${block}\n\n${t.generated.replace('## Rollout notes\n', '')}`;
+    for (const body of [moved, above]) {
+      const claims = texts(claimsOf(body, t.generated, [], t.remaining));
+      expect(claims).toContain('Nothing else can break: every caller is covered.');
+      expect(claims).toEqual(texts(claimsOf(body, `${block}\n\n${t.generated}`)));
+    }
   });
 });
 

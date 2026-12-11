@@ -8,6 +8,7 @@ import { approachOpenFindings } from './next.js';
 import { ownerDecisionFor } from './owner.js';
 import { APPROACH_ACCEPT_FROM, claimPinBefore } from './pin.js';
 import { placedRounds, skipped } from './scope.js';
+import { approachRiskPlace } from './record.js';
 
 // The segments of an approach finding line, after its text, that name a state or a mark: the claim ends where the first of them begins.
 const AFTER_CLAIM = /^(?:open|unverified|fixed|deferred|withdrawn|repeated|owner|does not hold|accepted risk|ambiguous|dropped|risks?\b|rests on)/i;
@@ -93,7 +94,7 @@ export function approachRiskProblems(snapshot: RepoSnapshot, id: string): Approa
         line: first.round.line,
         reason:
           `${where}: its package listed approach risk ${name}, and no reviewer answered it; each reviewer of round 1 answers it on its own line: ` +
-          `Approach risk ${name}: holds — <path>:<line> or Approach risk ${name}: does not hold — <path>:<line>`,
+          `Approach risk ${name}: holds — <path>:<line> or Approach risk ${name}: does not hold — <path>:<line> (the place may be a line range, <path>:<line>-<line>)`,
       });
       continue;
     }
@@ -111,19 +112,20 @@ export function approachRiskProblems(snapshot: RepoSnapshot, id: string): Approa
       continue;
     }
     // the place is the code that shows the answer: the host says whether it is a line of a regular file in the tree of the head round 1 recorded, so a later fix that changes the file leaves the record as it was
-    const at = a.place.lastIndexOf(':');
-    if (first.round.head !== undefined && placeExistsAt(snapshot, id, first.round.head, a.place.slice(0, at), Number(a.place.slice(at + 1))) === false) {
+    // a line range is checked by its last line (approachRiskPlace), so the whole range lies inside the file; the host's fact is keyed the same way
+    const cited = approachRiskPlace(a.place);
+    if (cited !== undefined && first.round.head !== undefined && placeExistsAt(snapshot, id, first.round.head, cited.file, cited.line) === false) {
       out.push({
         line: a.line,
         reason:
           `${where}: Approach risk ${riskName(a)}: ${a.holds ? 'holds' : 'does not hold'} cites ${a.place}, and that place does not exist in the tree of the head round 1 recorded ` +
-          `(a relative path inside it with no .., no link, a regular file of at most 16 MiB with at least ${a.place.slice(at + 1)} lines); cite the line of the code that shows it`,
+          `(a relative path inside it with no .., no link, a regular file of at most 16 MiB with at least ${cited.line} lines); cite the line of the code that shows it`,
       });
     }
   }
   for (const at of placed) {
     for (const u of at.round.approachRiskUnread ?? []) {
-      out.push({ line: u.line, reason: `round ${at.p} of cycle ${at.cycle}: "${u.text}" is not read; write "Approach risk <r>.<n>: holds — <path>:<line>" or "Approach risk <r>.<n>: does not hold — <path>:<line>"` });
+      out.push({ line: u.line, reason: `round ${at.p} of cycle ${at.cycle}: "${u.text}" is not read; write "Approach risk <r>.<n>: holds — <path>:<line>" or "Approach risk <r>.<n>: does not hold — <path>:<line>" (the place may be a line range, <path>:<line>-<line>, and from cycle 2 the risk is named <r>.<n> cycle <k>)` });
     }
   }
   return out.sort((a, b) => a.line - b.line);

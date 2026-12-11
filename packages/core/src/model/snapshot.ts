@@ -444,7 +444,7 @@ export interface RecordedRound {
   securityUnread?: { line: number; text: string }[]; // version 2 review records only: a line starting `Security:` that is neither form
   lenses?: string[]; // version 2 review records only (Phase 11 D-05): the names of each `Lens: <name> ran` line, in line order, each once
   lensUnread?: { line: number; text: string }[]; // version 2 review records only: a line starting `Lens:` that is not `Lens: <name> ran` with a lens name
-  approachRisks?: { line: number; round: number; n: number; cycle: number; holds: boolean; place: string }[]; // version 2 review records only (GitHub #521): each `Approach risk <r>.<n>[ cycle <k>]: holds|does not hold — <path>:<line>` line, in line order; `place` is `<path>:<line>`, `holds` false for `does not hold`
+  approachRisks?: { line: number; round: number; n: number; cycle: number; holds: boolean; place: string }[]; // version 2 review records only (GitHub #521): each `Approach risk <r>.<n>[ cycle <k>]: holds|does not hold — <path>:<line>` line (or a line range `<path>:<a>-<b>`), in line order; `place` is the place as written, `holds` false for `does not hold`
   approachRiskUnread?: { line: number; text: string }[]; // version 2 review records only: a line starting `Approach risk` that is not that form
   safeAlone?: { line: number; value: 'yes' | 'no'; reason: string }[]; // version 2 review records only (GitHub #523): each `Safe alone: yes|no — <reason>` line, in line order
   safeAloneUnread?: { line: number; text: string }[]; // version 2 review records only: a line starting `Safe alone:` that is not that form

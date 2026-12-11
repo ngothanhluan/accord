@@ -16,7 +16,7 @@ import { shown } from '../load/script-trust.js';
 import { sliceHomeOf } from '../load/slice-size.js';
 import type { CommandContext } from '../run.js';
 import { syncBody } from './pr-body-sync.js';
-import { blockedBody, blockLane, checkedAt } from './pr.js';
+import { blockedBody, blockLane, checkedAt, sessionClaims } from './pr.js';
 import { branchOf, git, ID } from './worktree.js';
 
 /** `gh` is asked this often: 120 minutes is 160 calls, far under the hourly limit of the API (Phase 15 research 3.3). */
@@ -212,8 +212,8 @@ function judgeView(ctx: CommandContext, view: Seen, self: string, told: Map<stri
 /**
  * GitHub #523 (item 3, no git hook): when the pull request of ticket `id` (slice `n`, or the whole ticket) is open and its head is not the head its body block was made from, make the block current: only when this checkout is
  * at the pull request's head, only the span between the markers (`blockedBody`), sent through `syncBody` (read again before sending, an edit made meanwhile is never overwritten). It is tried at most once per head (`done`
- * holds the last head tried for each pull request; a head this checkout is not at is not tried, and `told` keeps it from being said at every poll), prints only progress lines and never ends the wait or fails a poll. A ticket the block does not apply to is said nothing of. The prose is not checked here: the line says at which
- * head it last was, and `accord pr --update` checks it again.
+ * holds the last head tried for each pull request; a head this checkout is not at is not tried, and `told` keeps it from being said at every poll), prints only progress lines and never ends the wait or fails a poll. A ticket the block does not apply to is said nothing of. The prose is not checked here: when the body holds sentences under the
+ * sections the session writes, the line says at which head they last were checked and `accord pr --update` checks them again; a body with none (no template, `pr.command`) gets the line without that part.
  */
 function keepBlock(ctx: CommandContext, id: string, n: number | undefined, view: Seen, done: Map<number, string>, told: Map<number, string>): void {
   const number = view.number as number;
@@ -244,13 +244,25 @@ function keepBlock(ctx: CommandContext, id: string, n: number | undefined, view:
     if (now.snapshot.config === undefined) return say('accord/config.yml cannot be read by this build at this head');
     const pin = pinMessage(now.snapshot.config.accord, pkg.version, versionOnDisk());
     if (pin !== undefined) return say(pin);
+    // whether the new body holds sentences under the sections the session writes: with none there is no prose to check again, and the line says nothing of it; a template that cannot be read at this head
+    // (a pr.template git no longer tracks) leaves that unknown, which never stops the block from being kept current, and the line then asks for the check
+    let prose = false;
     const out = syncBody(ctx, number, undefined, (live) => {
       const fresh = blockedBody(now, id, n, { body: live, head, base: view.baseRefName });
-      return 'body' in fresh ? { body: fresh.body } : { refused: 'refused' in fresh ? fresh.refused : 'no accord block applies' };
+      if (!('body' in fresh)) return { refused: 'refused' in fresh ? fresh.refused : 'no accord block applies' };
+      try {
+        prose = sessionClaims(now, fresh.body, fresh.facts, fresh.part).length > 0;
+      } catch (err) {
+        if (!(err instanceof UsageError)) throw err;
+        prose = true;
+      }
+      return { body: fresh.body };
     });
     if (out.kind === 'refused' || out.kind === 'failed') return say(out.why);
-    if (out.kind === 'sent') ctx.stdout.write(`pr-wait: body block regenerated at ${head.slice(0, 12)}; the prose was last checked at ${checkedAt(ctx, id)?.slice(0, 12) ?? 'never'}: run accord pr --update ${id}${n === undefined ? '' : ` --slice ${n}`} to check it again
-`);
+    if (out.kind === 'sent') {
+      const again = prose ? `; the prose was last checked at ${checkedAt(ctx, id)?.slice(0, 12) ?? 'never'}: run accord pr --update ${id}${n === undefined ? '' : ` --slice ${n}`} to check it again` : '';
+      ctx.stdout.write(`pr-wait: body block regenerated at ${head.slice(0, 12)}${again}\n`);
+    }
   } catch (err) {
     say(ghFirstLine(err));
   }

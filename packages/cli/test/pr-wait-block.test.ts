@@ -4,9 +4,10 @@ import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { branch as branchOf, fakePull, headOf, liveBody, OLD, recordCheck } from './helpers/pr-body.js';
+import { noTemplate } from './helpers/pr-body.js';
 import type { Pull } from './helpers/pr-body.js';
 import { cleanup, gitRun, commitMsg, run, writeFiles } from './helpers/repo.js';
-import { pinned } from '../../../test/helpers/lane.js';
+import { CONFIG, pinned } from '../../../test/helpers/lane.js';
 import { claimedRepo, codeCommit, SLICES } from './helpers/review-budget.js';
 
 vi.mock('../package.json', async (orig) => {
@@ -87,6 +88,34 @@ it('risk:regression the progress line names the head the prose was last checked 
   const r = await run(['pr', 'wait', 'T-1'], repo);
   expect(r.code, r.out + r.err).toBe(0);
   expect(lines(r.out, 'pr-wait: body block')).toEqual([`pr-wait: body block regenerated at ${head.slice(0, 12)}; the prose was last checked at ${'c'.repeat(12)}: run accord pr --update T-1 to check it again`]);
+}, 240_000);
+
+it('risk:regression with no pull request template the body holds no prose of the session, so the progress line says the block was regenerated and nothing of prose', async () => {
+  fakeClock();
+  const repo = noTemplate(dirs);
+  const live = await liveBody(repo);
+  const head = headOf(repo);
+  const fake = pulls({ head, bodies: [live], views: [{}, MERGED] });
+  const r = await run(['pr', 'wait', 'T-1'], repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(fake.edits()).toHaveLength(1);
+  expect(lines(r.out, 'pr-wait: body block')).toEqual([`pr-wait: body block regenerated at ${head.slice(0, 12)}`]);
+}, 240_000);
+
+it('risk:regression a pr.template that git no longer tracks at this head does not stop the block from being regenerated: the line asks for accord pr --update, since the prose cannot be read', async () => {
+  fakeClock();
+  const old = '.github/pull_request_template.md';
+  const repo = branchOf(dirs, { 'accord/config.yml': `${CONFIG}pr:\n  template: ${old}\n` });
+  const live = await liveBody(repo);
+  gitRun(repo, 'rm', '-q', old);
+  writeFiles(repo, { 'docs/pull_request_template.md': '## Description\n\n## Rollout notes\n', 'accord/tickets/T-1/ledger.md': `# Ledger\n\n## Rulings\n- Ruling: \`${old}\` moved — the sandbox moves its template — none, a test fixture\n- Ruling: \`docs/pull_request_template.md\` moved — the sandbox moves its template — none, a test fixture\n` });
+  commitMsg(repo, 'chore: move the pull request template');
+  const head = headOf(repo);
+  const fake = pulls({ head, bodies: [live], views: [{}, MERGED] });
+  const r = await run(['pr', 'wait', 'T-1'], repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(fake.edits()).toHaveLength(1);
+  expect(lines(r.out, 'pr-wait: body block')).toEqual([`pr-wait: body block regenerated at ${head.slice(0, 12)}; the prose was last checked at never: run accord pr --update T-1 to check it again`]);
 }, 240_000);
 
 it('risk:data-loss a pull request at another head than this checkout is not regenerated: the line is said once for that head and no edit is made', async () => {

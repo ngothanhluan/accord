@@ -4,6 +4,23 @@
 
 Each section lists what changes for tickets in flight and for repositories pinned to an older accord. A release pull request copies the `## Unreleased` section into its `release:` commit body and renames the section to the release version. From 0.30.0 each entry has three parts, New, Changes to watch and Fixes, and `accord upgrade` shows the Changes to watch first; earlier entries are prose.
 
+## Unreleased
+
+### New
+
+- None.
+
+### Changes to watch
+
+- `accord record round` refuses a review reply that holds a line starting `Approach risk` in a form accord cannot read, naming the line, where it used to skip that line as prose and `accord round` refused the round later; a reviewer's sentence of prose that opens with those two words is refused as well, so reword it or leave it out of the reply. (#521)
+
+### Fixes
+
+- `accord pr --update` judges only the sentences in the template sections the session writes, found by place after accord's block, and keeps a teammate's note above the block, under a heading accord filled or under a heading of their own before a later template heading without judging it; a heading of another name added inside the session's section does not end it, and a line there that copies a line accord wrote elsewhere is judged. When the session's sections cannot be placed for certain (a template heading after the block renamed, deleted, doubled, added inside a session section or moved above the block, or the block moved below them), every line of the body that accord did not write is judged, as at creation. A body with no template holds no claim, and `accord pr wait` says nothing of prose when the body holds none. (#523)
+- `accord record round --lens <name> --append` writes `Lens: <name> ran` into the last round when an earlier round already holds that line, so a final review round after a round 1 that ran the smell lens records its own lens line; an appended copied line (`Confirmed wording-only:`, `Not an interface:`, `slop:`, `Proposed:`, `Approach risk`, `Safe alone:`) is written into the last round though an earlier round holds it. (#521)
+- An approach risk answer may cite a line range, `Approach risk <r>.<n>: does not hold — <path>:<line>-<line>`, whose last line must exist in the tree of the head round 1 recorded; a reply line that starts `Approach risk` in a form accord cannot read is refused by `accord record round` with its line, instead of being skipped as prose. (#521)
+- The review agents (`accord-reviewer`, `accord-final-reviewer`, `accord-reviewer-ui` and `accord-foreign-reviewer`) now say that a `path:line` names a line of the file at the reviewed head, never a line number of the review package; repositories get the new agent text with `accord upgrade`. (#521)
+
 ## 0.34.0 — 2026-12-11
 
 ### New

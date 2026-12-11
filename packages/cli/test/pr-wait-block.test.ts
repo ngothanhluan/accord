@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { branch as branchOf, fakePull, headOf, liveBody, OLD, recordCheck } from './helpers/pr-body.js';
 import type { Pull } from './helpers/pr-body.js';
 import { cleanup, gitRun, commitMsg, run, writeFiles } from './helpers/repo.js';
+import { pinned } from '../../../test/helpers/lane.js';
 import { claimedRepo, codeCommit, SLICES } from './helpers/review-budget.js';
 
 vi.mock('../package.json', async (orig) => {
@@ -279,4 +280,57 @@ it('risk:fail-open a block is not made from an accord folder with uncommitted ch
     `pr-wait: body block regenerated at ${head.slice(0, 12)}; the prose was last checked at never: run accord pr --update T-1 to check it again`,
   ]);
   expect(fake.sent).toEqual([live.replace(OLD, head)]);
+}, 240_000);
+
+/** The Ruling that names the config file, so a change of it is a ruled change and only the pin and the config themselves can stop the block. */
+const CONFIG_RULING = ['# Ledger', '', '## Rulings', '- Ruling: `accord/config.yml` is merged from the default branch — the plan did not foresee it — nothing else', ''].join('\n');
+
+it('risk:fail-open a block is not made under a pin or a config this build does not match: the head that moved the pin is said once and nothing is sent', async () => {
+  fakeClock();
+  const repo = branch();
+  const live = await liveBody(repo);
+  const fake = pulls({ head: 'b'.repeat(40), bodies: [live], views: [{}, {}, MERGED] });
+  const answer = gh.answer;
+  let moved: string | undefined;
+  gh.answer = (args) => {
+    const out = answer(args);
+    if (!isPoll(args) || typeof out !== 'string') return out;
+    if (moved === undefined) {
+      // the branch merges the default branch, which pins a newer accord, and is pushed from this checkout while the wait runs
+      writeFiles(repo, { 'accord/config.yml': pinned('9.9.9'), 'accord/tickets/T-1/ledger.md': CONFIG_RULING });
+      commitMsg(repo, 'merge: the default branch');
+      moved = headOf(repo);
+    }
+    return JSON.stringify({ ...(JSON.parse(out) as object), headRefOid: moved });
+  };
+  const r = await run(['pr', 'wait', 'T-1'], repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  const said = lines(r.out, 'pr-wait: body block');
+  expect(said, r.out).toHaveLength(1);
+  expect(said[0]).toContain('not regenerated: config.yml pins accord 9.9.9');
+  expect(fake.edits()).toHaveLength(0);
+}, 240_000);
+
+it('risk:fail-open a block is not made from a config this build cannot read: there is no pin to compare, so the head is said once and nothing is sent', async () => {
+  fakeClock();
+  const repo = branch();
+  const live = await liveBody(repo);
+  const broken = pulls({ head: 'b'.repeat(40), bodies: [live], views: [{}, {}, MERGED] });
+  const again = gh.answer;
+  let second: string | undefined;
+  gh.answer = (args) => {
+    const out = again(args);
+    if (!isPoll(args) || typeof out !== 'string') return out;
+    if (second === undefined) {
+      writeFiles(repo, { 'accord/config.yml': 'accord: [\n', 'accord/tickets/T-1/ledger.md': CONFIG_RULING });
+      commitMsg(repo, 'feat: a config this build cannot read');
+      second = headOf(repo);
+    }
+    return JSON.stringify({ ...(JSON.parse(out) as object), headRefOid: second });
+  };
+  const b = await run(['pr', 'wait', 'T-1'], repo);
+  expect(b.code, b.out + b.err).toBe(0);
+  expect(lines(b.out, 'pr-wait: body block')).toHaveLength(1);
+  expect(lines(b.out, 'pr-wait: body block')[0]).toContain('not regenerated: accord/config.yml cannot be read');
+  expect(broken.edits()).toHaveLength(0);
 }, 240_000);

@@ -7,8 +7,10 @@ import { rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { baseMovable, blockHead, headCommitDate, loadSnapshot, newestPr, prWaitVerdict, SAFE_BRANCH, trackerLine, workOf } from '@accord-dev/accord-core';
 import type { InlineComment, PrRef, PrView, WaitVerdict } from '@accord-dev/accord-core';
+import pkg from '../../package.json' with { type: 'json' };
 import { gitDefaultRef, loadFromFs, UsageError } from '../load/fs.js';
 import { ghFirstLine, ghRepoOfDeclared, ghRun } from '../load/gh.js';
+import { pinMessage, versionOnDisk } from '../pin.js';
 import { resolveRepo } from '../load/repos.js';
 import { shown } from '../load/script-trust.js';
 import { sliceHomeOf } from '../load/slice-size.js';
@@ -238,6 +240,10 @@ function keepBlock(ctx: CommandContext, id: string, n: number | undefined, view:
     done.set(number, head);
     // the wait started long before this head: the ledger, plan and slices the block is made from are read again here, at this head, not taken from the snapshot of the start
     const now: CommandContext = { ...ctx, snapshot: loadSnapshot(loadFromFs(ctx.root), ctx.memo === undefined ? {} : { memo: ctx.memo }) };
+    // and under the same rule as every command that reads the repository: a pin this build does not match, or a config it cannot read (so its `pr` keys are unknown), makes no block
+    if (now.snapshot.config === undefined) return say('accord/config.yml cannot be read by this build at this head');
+    const pin = pinMessage(now.snapshot.config.accord, pkg.version, versionOnDisk());
+    if (pin !== undefined) return say(pin);
     const out = syncBody(ctx, number, undefined, (live) => {
       const fresh = blockedBody(now, id, n, { body: live, head, base: view.baseRefName });
       return 'body' in fresh ? { body: fresh.body } : { refused: 'refused' in fresh ? fresh.refused : 'no accord block applies' };

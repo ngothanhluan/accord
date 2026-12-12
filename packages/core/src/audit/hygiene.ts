@@ -1,6 +1,11 @@
 // Phase 8.2 group 3 (work hygiene, D-01..D-06, D-10): the gaps `accord audit` prints about claimed tickets that went quiet, drafts nobody touched, and deferred items nobody decided. Pure: no node import, no
 // filesystem, no git; the CLI hands it rows and ages it already read, and the function that shows a person (D-08).
+import { unfinishedChildren } from '../cycle/report.js';
+import { byStart } from '../cycle/spec.js';
+import type { CycleFile } from '../cycle/spec.js';
 import { LEGACY_ID } from '../lint/ids.js';
+import { printable } from '../product/lines.js';
+import { isTerminalStatus } from '../status/closed.js';
 import { cmpId } from '../status/dashboard.js';
 import type { RepoSnapshot } from '../model/snapshot.js';
 import type { StatusRow } from '../status/rows.js';
@@ -110,6 +115,37 @@ export function archiveDueGaps(due: readonly { id: string; days: number }[], arc
       fix: "run accord archive --dry-run, then accord archive on the owner's yes",
     },
   ];
+}
+
+/** The most unfinished ticket ids a `cycle-carried` line names before it says how many more there are. */
+const CARRIED_SHOWN = 10;
+
+/**
+ * The reminder between cycle closes for a goal that keeps slipping: one `cycle-carried` gap per live goal epic that two or more closed cycles list in `goals` and whose status is neither closed nor
+ * dropped, in ticket-number order. It names the cycles by first day and the unfinished tickets under the goal (the rule the close report uses), and its fix is fixed text: answer for the goal at
+ * the next cycle close, or drop it. An id a command line would read gets no command, and a title from a ticket file is printed on one line. It only reminds: nothing here edits a ticket or a cycle.
+ */
+export function cycleCarriedGaps(cycles: readonly CycleFile[], snapshot: RepoSnapshot): AuditGap[] {
+  const closed = cycles.filter((c) => c.closed).sort(byStart);
+  const goals = [...new Set(closed.flatMap((c) => c.goals))].sort(cmpId);
+  const gaps: AuditGap[] = [];
+  for (const id of goals) {
+    const fm = Object.hasOwn(snapshot.tickets, id) ? snapshot.tickets[id].frontmatter : undefined;
+    if (fm === undefined || fm.type !== 'epic' || isTerminalStatus(fm.status)) continue;
+    const names = closed.filter((c) => c.goals.includes(id)).map((c) => printable(c.name));
+    if (names.length < 2) continue;
+    const open = unfinishedChildren(snapshot, id).map((c) => c.id);
+    const shown = open.filter((child) => SAFE_ID.test(child)).slice(0, CARRIED_SHOWN);
+    const more = open.length - shown.length;
+    const unfinished = open.length === 0 ? 'none' : shown.length === 0 ? `${more} with an id that is not printed` : more > 0 ? `${shown.join(', ')} and ${more} more` : shown.join(', ');
+    const title = typeof fm.title === 'string' && fm.title !== '' ? ` "${printable(fm.title)}"` : '';
+    gaps.push({
+      id: 'cycle-carried',
+      text: `${printable(id)}${title} has been carried through ${names.length} cycles (${names.join(', ')}); unfinished: ${unfinished}`,
+      fix: SAFE_ID.test(id) ? `answer done, carry or drop for ${id} at the next cycle close, or accord drop ${id} --reason "<why>"` : NO_COMMAND,
+    });
+  }
+  return gaps;
 }
 
 /** What a G2 fix says for a branch name a command line would read (Ruling "branch checks"). */

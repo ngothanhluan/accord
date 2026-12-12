@@ -330,7 +330,8 @@
             "people": { "$ref": "#/$defs/subject" },
             "conventions": { "$ref": "#/$defs/subject" },
             "product": { "$ref": "#/$defs/subject" },
-            "archive": { "$ref": "#/$defs/subject" }
+            "archive": { "$ref": "#/$defs/subject" },
+            "cycle": { "$ref": "#/$defs/subject" }
           }
         },
         "legacy_subjects": {
@@ -352,7 +353,8 @@
             "people": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/subject" } },
             "conventions": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/subject" } },
             "product": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/subject" } },
-            "archive": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/subject" } }
+            "archive": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/subject" } },
+            "cycle": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/subject" } }
           }
         }
       }

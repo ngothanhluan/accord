@@ -35,6 +35,7 @@ it('risk:complex-branching subject templates render and match exactly (ST-LN-50 
     conventions: 'conventions: ST-1', // Phase 8.1 G3a: {id} holds the date of the conventions branch
     product: 'product: ST-1', // {id} holds the whole branch name of a product write, such as rules/<date>-<initials>
     archive: 'archive: ST-1', // {id} holds the whole branch name of the archive move, such as archive/<date>-<initials>
+    cycle: 'cycle: ST-1', // {id} holds the whole branch name of a cycle write, such as cycle/<name>-close
   };
   expect([...SUBJECT_NAMES]).toEqual(Object.keys(today));
   for (const name of SUBJECT_NAMES) {
@@ -140,8 +141,8 @@ it('risk:complex-branching lint.subject-duplicate refuses two templates that ren
 });
 
 // Phase 8.1 D-06 (plan check W3a): lint.commit-rule judges the subjects accord commits on a ticket branch; drop and queue are committed on branches cut from origin's default branch.
-it('risk:regression only drop, queue, conventions, product and archive are committed off ticket branches (D-06)', () => {
-  expect([...OFF_TICKET_BRANCH]).toEqual(['drop', 'queue', 'conventions', 'product', 'archive']);
+it('risk:regression only drop, queue, conventions, product, archive and cycle are committed off ticket branches (D-06)', () => {
+  expect([...OFF_TICKET_BRANCH]).toEqual(['drop', 'queue', 'conventions', 'product', 'archive', 'cycle']);
   for (const name of OFF_TICKET_BRANCH) expect((SUBJECT_NAMES as readonly string[]).includes(name), name).toBe(true);
 });
 
@@ -170,7 +171,7 @@ it('risk:regression the product subject renders the branch name, is configurable
 
 // A finished-ticket move is committed on its own archive/<date> branch cut from the default branch, never on a ticket branch.
 it('risk:regression the archive subject renders the branch name, is configurable and is outside the ticket-branch commit rule', () => {
-  expect(SUBJECT_NAMES[SUBJECT_NAMES.length - 1]).toBe('archive');
+  expect(SUBJECT_NAMES).toContain('archive');
   expect(OFF_TICKET_BRANCH).toContain('archive');
   expect(renderSubject(undefined, 'archive', 'archive/20261212-LN')).toBe('archive: archive/20261212-LN');
   expect(renderSubject(cfg({ subjects: { archive: 'chore: archive {id}' } }), 'archive', 'archive/20261212')).toBe('chore: archive archive/20261212');
@@ -178,4 +179,16 @@ it('risk:regression the archive subject renders the branch name, is configurable
   const pattern = CONFIG + "commits:\n  message:\n    pattern: '^[A-Z]+-\\d+ '\n    example: 'ABC-12 fix cart'\n";
   const rows = lintSnapshot(loadSnapshot({ files: { 'accord/config.yml': pattern }, tree: [] })).findings.filter((f) => f.rule === 'lint.commit-rule');
   expect(rows.map((f) => f.pointer)).not.toContain('/commits/subjects/archive');
+});
+
+// A cycle close is committed on its own cycle/<name>-close branch cut from the default branch, never on a ticket branch.
+it('risk:regression the cycle subject renders the branch name, is configurable and is outside the ticket-branch commit rule', () => {
+  expect(SUBJECT_NAMES[SUBJECT_NAMES.length - 1]).toBe('cycle');
+  expect(OFF_TICKET_BRANCH).toContain('cycle');
+  expect(renderSubject(undefined, 'cycle', 'cycle/w50-close')).toBe('cycle: cycle/w50-close');
+  expect(renderSubject(cfg({ subjects: { cycle: 'chore: cycle {id}' } }), 'cycle', 'cycle/w50-close')).toBe('chore: cycle cycle/w50-close');
+  expect(at({ subjects: { cycle: 'chore: cycle {id}' }, legacy_subjects: { cycle: ['cycle: {id}'] } })).toEqual([]);
+  const pattern = CONFIG + "commits:\n  message:\n    pattern: '^[A-Z]+-\\d+ '\n    example: 'ABC-12 fix cart'\n";
+  const rows = lintSnapshot(loadSnapshot({ files: { 'accord/config.yml': pattern }, tree: [] })).findings.filter((f) => f.rule === 'lint.commit-rule');
+  expect(rows.map((f) => f.pointer)).not.toContain('/commits/subjects/cycle');
 });

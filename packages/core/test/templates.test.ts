@@ -71,7 +71,7 @@ describe('template structure', () => {
     const story = ['## Intent', '## Requirements', '## Acceptance criteria', '## Open questions', '## Plan', '## Verification notes'];
     expect(headings(build)).toEqual(story);
     expect(headings(maintain)).toEqual(story);
-    expect(headings(epic)).toEqual(['## Intent', '## Requirements', '## Open questions']);
+    expect(headings(epic)).toEqual(['## Intent', '## Done when', '## Requirements', '## Open questions']);
   });
 
   it('build and maintain differ only inside body HTML comments', () => {
@@ -244,7 +244,7 @@ describe('lane templates (spec §4)', () => {
       '## Intent', '## Acceptance criteria', '## Vetoes', '## Decisions', '## Corrections', '## Open questions', '## Approach',
     ]);
     expect(headings(templates['epic-lane.md'])).toEqual([
-      '## Intent', '## Vetoes', '## Decisions', '## Corrections', '## Open questions', '## Approach',
+      '## Intent', '## Done when', '## Vetoes', '## Decisions', '## Corrections', '## Open questions', '## Approach',
     ]);
     expect(headings(templates['ticket-lane-s.md'])).toEqual(['## Understood', '## Done when', '## Scope']);
   });

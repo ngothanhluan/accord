@@ -3,7 +3,7 @@
 // D-92). Archived tickets are hidden unless `--all`, and the hidden count is named on every output
 // mode so the omission is never silent (D-93): in the stdout summary line in text mode, and on stderr
 // under `--json`, because D-98 reserves stdout there for the core array verbatim.
-import { statusRows } from '@accord-dev/accord-core';
+import { cycleView, inWork, statusRows } from '@accord-dev/accord-core';
 import type { StatusRow } from '@accord-dev/accord-core';
 import { stagesOffLines } from '../render/stages-off.js';
 import { EMPTY_CELL, renderRows } from '../render/table.js';
@@ -77,7 +77,8 @@ async function trackerCells(ctx: CommandContext, rows: StatusRow[]): Promise<Rec
 }
 
 export async function status(ctx: CommandContext, options: { json?: boolean; all?: boolean }): Promise<number> {
-  const rows = statusRows(ctx.snapshot, Math.floor(Date.now() / 1000), ctx.plain);
+  const now = Math.floor(Date.now() / 1000);
+  const rows = statusRows(ctx.snapshot, now, ctx.plain);
   // The filter runs before both writes, so the table and the JSON can never disagree.
   const visible = options.all ? rows : rows.filter((r) => r.status !== 'archived' && r.status !== 'dropped');
   const hidden = rows.length - visible.length;
@@ -108,11 +109,15 @@ export async function status(ctx: CommandContext, options: { json?: boolean; all
   // reason there is nothing to show is that everything was archived (D-93).
   // ST-LN-50 D-08: the stages a team turned off, one line per lane, after the table and before the summary line; none when nothing is off.
   const off = stagesOffLines(ctx.snapshot.config).map((l) => l + '\n').join('');
+  // The current cycle in one line, text only: unplanned work is counted here and never warned about, and the --json array above stays as it was.
+  const cycle = cycleView(ctx.snapshot, now, ctx.plain ?? ctx.snapshot, inWork(ctx.snapshot, rows));
+  const cycleLine = cycle === undefined ? '' : `cycle ${cycle.name} (${cycle.start} to ${cycle.end}): ${plural(cycle.goals.length, 'goal')}, ${plural(cycle.unplanned.length, 'unplanned ticket')} in work\n`;
   ctx.stdout.write(
     visible.length === 0
-      ? 'no tickets to show' + (hidden === 0 ? ' in accord/tickets/' : '; ' + hiddenNote) + '\n' + off + merged
+      ? 'no tickets to show' + (hidden === 0 ? ' in accord/tickets/' : '; ' + hiddenNote) + '\n' + off + cycleLine + merged
       : renderRows(rowsForText(visible, whoFor(ctx.root, ctx.snapshot.config).show), cells) +
           off +
+          cycleLine +
           merged +
           plural(visible.length, 'ticket') +
           ' shown, ' +

@@ -473,10 +473,24 @@
     },
     {
       "file": "packages/core/skills/accord/new-epic.md",
+      "rule": "1. Interview the owner about the whole epic, one question at a time as `./ask.md` says: why this work is wanted, for whom, what the owner forbids (the Vetoes), and what the owner has already settled for every story (the Decisions). These four are open questions; ask each only when the request did not already answer it. An answer that settles a choice for every story is a Decision, never a line of Intent: keep it with the owner's own sentence.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/new-epic.md",
+      "text": "An epic the owner wants created without stories"
+    },
+    {
+      "file": "packages/core/skills/accord/new-epic.md",
       "rule": "3. Propose the split: two to ten stories. Each has a title in business language, one to five lines of Intent, the earlier stories it waits for (its `depends_on`), and the files and folders it is likely to touch (its `touches`, a folder ends in `/`), taken from the checked reply and the new files. Stories that touch the same file, or where one story's folder holds the other's file or folder, wait for each other with `after`: the later story lists the earlier one, directly or through another story; the command refuses the split when they do not. When most of the code the epic needs does not exist yet, story 1 is a foundation story that fixes the interfaces (the types, signatures, data shapes and file layout the others use) and every other story waits for it.",
       "cover": "rule",
       "where": "packages/core/skills/accord/new-epic.md",
       "text": "Stories that touch the same path wait for each other with `after`"
+    },
+    {
+      "file": "packages/core/skills/accord/new-epic.md",
+      "rule": "6. Show the owner the epic title, its Intent lines, its Vetoes, its Decisions and the stories in order, each with the stories it waits for and what it touches, in plain words, with the critic's findings, and ask for approval as `./ask.md` says. Change the split file as the owner asks and show it again, without another critic pass. Never add a point the owner did not make.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/new-epic.md",
+      "text": "its Intent lines, its Done when lines, its Vetoes"
     },
     {
       "file": "packages/core/skills/accord/new-epic.md",
@@ -491,6 +505,13 @@
       "cover": "rule",
       "where": "packages/core/skills/accord/new-epic.md",
       "text": "Run `accord pr <the epic's id>`, which reads the epic from the backlog branch"
+    },
+    {
+      "file": "packages/core/skills/accord/new-epic.md",
+      "rule": "- The epic itself gets no approach and no plan critique: the one split pass of step 5 is its only critic, the owner's yes to the split is its approval; each story its usual critique when it is picked up, and its scout, planner and reviewers read the epic's Vetoes and Decisions by themselves.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/new-epic.md",
+      "text": "The epic itself gets no approach and no plan critique"
     },
     {
       "file": "packages/core/skills/accord/new-epic.md",

@@ -198,7 +198,7 @@
   "packages/core/src/status/anchor.ts": 7,
   "packages/core/src/status/approval.ts": 2,
   "packages/core/src/status/branch.ts": 14,
-  "packages/core/src/status/dashboard.ts": 6,
+  "packages/core/src/status/dashboard.ts": 5,
   "packages/core/src/status/epic.ts": 5,
   "packages/core/src/status/review.ts": 1,
   "packages/core/src/status/rows.ts": 5,
@@ -209,7 +209,7 @@
   "packages/core/src/tickets/deferred.ts": 7,
   "packages/core/src/tickets/related.ts": 2,
   "packages/core/src/tickets/split.ts": 3,
-  "packages/core/src/validate/ajv.ts": 3,
+  "packages/core/src/validate/ajv.ts": 2,
   "packages/core/src/validate/index.ts": 1,
   "packages/core/src/write/frontmatter.ts": 4
 }

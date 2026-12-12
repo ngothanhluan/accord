@@ -55,6 +55,8 @@ import { testsBaseline } from './commands/tests-baseline.js';
 import { testsSkipped } from './commands/tests-skipped.js';
 import { drop } from './commands/drop.js';
 import { archive } from './commands/archive.js';
+import { cycleClose, cycleStart } from './commands/cycle.js';
+import type { CycleCloseOptions, CycleStartOptions } from './commands/cycle.js';
 import { upgrade } from './commands/upgrade.js';
 import { worktreeCheck, worktreeClean, worktreeOpen, worktreePush, worktreeSync } from './commands/worktree.js';
 import { loadClaimView, loadLight, loadNarrow, loadWithBranch, UsageError, withDefaultRef } from './load/fs.js';
@@ -465,10 +467,34 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
       setCode(archive(preflight(opts), o));
     });
 
+  const cycleGroup = program.command('cycle').description('start or close a cycle of accord/cycles/ (a team-chosen window of goal epics) as one reviewable pull request');
+  cycleGroup
+    .command('start <name>')
+    .description("start the cycle <name> on a new branch cycle/<name> cut from origin's default branch and push it: one commit that adds accord/cycles/<name>.md with the name, the days and the goal epics, after the file as it would read is linted; prints cycle:, branch:, base: and title: lines")
+    .option('--start <date>', 'the first day of the cycle, YYYY-MM-DD')
+    .option('--end <date>', 'the last day of the cycle, YYYY-MM-DD')
+    .option('--goal <id>', 'a goal epic of the cycle; once per goal', (value: string, previous: string[]) => [...previous, value], [])
+    .action((name: string, o: CycleStartOptions) => {
+      setCode(cycleStart(preflight(opts), name, o));
+    });
+  cycleGroup
+    .command('close <name>')
+    .description("close the cycle <name> on a new branch cycle/<name>-close cut from origin's default branch and push it, with one answer for every goal (--done, --carry or --drop <id>=<reason>): a goal done gets status: closed, a goal dropped is marked dropped, a goal carried is added to the next cycle's file, the cycle's file gets its ## Report, and the finished tickets (the closed and dropped goals with their finished children) move to accord/archive/ as renames only in a second commit; prints closed:, carried:, dropped:, unfinished under dropped, next cycle:, moved:, held:, report:, branch:, base: and title: lines")
+    .option('--done <ids...>', 'the goal epics of the cycle that are done')
+    .option('--carry <ids...>', 'the goal epics that go on in the next cycle (needs --next); no ticket is edited or moved')
+    .option('--drop <id=reason>', 'a goal epic that is dropped, with its one-line reason; once per goal', (value: string, previous: string[]) => [...previous, value], [])
+    .option('--next <name>', 'the cycle the carried goals are added to (a new one needs --next-start and --next-end)')
+    .option('--next-start <date>', 'the first day of a new next cycle, YYYY-MM-DD')
+    .option('--next-end <date>', 'the last day of a new next cycle, YYYY-MM-DD')
+    .option('--dry-run', 'print every line a real close prints and the report it would write, and write and push nothing')
+    .action((name: string, o: CycleCloseOptions) => {
+      setCode(cycleClose(preflight(opts), name, o));
+    });
+
   // ST-LN-50 D-06: the subject of a commit accord writes, rendered from the team's template, so skills never carry a literal one.
   program
     .command('subject <name> <id> [tail...]')
-    .description('print the commit subject for a kind (claim, plan_ready, plan_round, approach_round, intent, ticket_understood, ticket_question, scout, drop, rebind, ruleset_backfill, queue, people, conventions, product, archive) and a ticket id, from commits.subjects; for people the second argument is the email of the people entry, for conventions the UTC date of the conventions branch, for product the whole branch name of a product write, for archive the whole branch name of an archive move; a tail, such as a round count, follows after one space')
+    .description('print the commit subject for a kind (claim, plan_ready, plan_round, approach_round, intent, ticket_understood, ticket_question, scout, drop, rebind, ruleset_backfill, queue, people, conventions, product, archive, cycle) and a ticket id, from commits.subjects; for people the second argument is the email of the people entry, for conventions the UTC date of the conventions branch, for product the whole branch name of a product write, for archive the whole branch name of an archive move, for cycle the whole branch name of a cycle write (cycle/<name> or cycle/<name>-close); a tail, such as a round count, follows after one space')
     .action((name: string, id: string, tail: string[]) => {
       setCode(subject(preflight(opts), name, id, tail));
     });

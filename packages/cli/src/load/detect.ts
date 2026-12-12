@@ -211,6 +211,7 @@ const CONVENTIONAL_SUBJECTS: Readonly<Record<SubjectName, string>> = {
   conventions: 'docs(accord): conventions {id}',
   product: 'docs(accord): product {id}',
   archive: 'chore(accord): archive {id}',
+  cycle: 'chore(accord): cycle {id}',
 };
 
 /**

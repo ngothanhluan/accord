@@ -22,6 +22,9 @@ Describe observable behaviour in business language; never name tables, endpoints
 Terms go in product/glossary.md. A rule one of the stories decides is proposed at that story's verify and written with `accord rules write`; a rule already decided stays in product/business-rules.md and is cited by its id.
 An epic is never gated; design: may hold the epic-level design link for its child stories. -->
 
+## Done when
+<!-- A goal of a cycle: one to three lines saying what makes this epic done, in business language. Optional for any other epic. -->
+
 ## Requirements
 <!-- One EARS line per requirement: WHEN <trigger> the system SHALL <response>, and its siblings. 5 to 15 lines.
 Ordering of child stories, when needed, is prose here in v0.1 (ticket dependencies are deferred). -->

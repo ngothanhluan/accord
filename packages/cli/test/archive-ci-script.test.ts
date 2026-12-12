@@ -9,14 +9,14 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { initFiles } from '@accord-dev/accord-core';
+import { initFiles, setFrontmatterKey } from '@accord-dev/accord-core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import pkg from '../package.json' with { type: 'json' };
+import { CONFIG, LANE_S_BODY, laneTicket } from '../../../test/helpers/lane.js';
 import { cleanup, commitAll, gitRun, makeEmptyRepo, run as runAccord, writeDoneFolder, writeFiles } from './helpers/repo.js';
 import { doneTicket as finishedTicket, makeClone } from './helpers/worktree.js';
 import type { Clone } from './helpers/worktree.js';
-import { LANE_S_BODY, laneTicket } from '../../../test/helpers/lane.js';
 
 interface Step {
   name?: string;
@@ -112,22 +112,54 @@ interface Run {
   code: number;
   out: string;
   err: string;
+  /** The `archive --finished` questions the script put to the CLI, with their arguments. */
+  checks: string[];
   /** The invocations the stub recorded, the `--base <sha>` of each set aside so both copies compare equal. */
   calls: string[];
 }
 
-function runScript(repo: string, opts: { base: string; script: string }): Run {
+/** What the stubbed CLI answers to `archive --finished=<id>`: the ids it calls finished, `*` for every id, `!error` for a CLI that cannot answer; `cli` runs the built CLI instead. */
+interface Answer {
+  finished?: string;
+  cli?: boolean;
+}
+
+const CLI_BIN = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
+
+function runScript(repo: string, opts: { base: string; script: string } & Answer): Run {
   const bin = join(repo, 'bin');
   mkdirSync(bin, { recursive: true });
   writeFileSync(join(repo, 'script.sh'), opts.script);
   writeFileSync(
     join(bin, 'npx'),
-    '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$ACCORD_STUB_LOG"\nprintf \'npx stub: %s\\n\' "$*"\nexit 0\n',
+    [
+      '#!/bin/sh',
+      'if [ "$3" = archive ]; then',
+      '  printf \'%s\\n\' "$*" >> "$ACCORD_STUB_CHECKS"',
+      '  if [ -n "$ACCORD_STUB_CLI" ]; then shift 3; exec node "$ACCORD_STUB_CLI" archive "$@"; fi',
+      '  if [ "$ACCORD_STUB_FINISHED" = "!error" ]; then echo "stub: cannot answer" >&2; exit 2; fi',
+      '  case " $ACCORD_STUB_FINISHED " in *" * "*|*" ${4#--finished=} "*) exit 0;; esac',
+      '  exit 1',
+      'fi',
+      'printf \'%s\\n\' "$*" >> "$ACCORD_STUB_LOG"',
+      'printf \'npx stub: %s\\n\' "$*"',
+      'exit 0',
+      '',
+    ].join('\n'),
   );
   chmodSync(join(bin, 'npx'), 0o755);
   writeFileSync(join(repo, 'calls.log'), '');
+  writeFileSync(join(repo, 'checks.log'), '');
   // PATH is built into this call's env and process.env is never mutated, so a parallel file cannot inherit the stub.
-  const env = { ...process.env, PATH: bin + delimiter + (process.env.PATH ?? ''), BASE: opts.base, ACCORD_STUB_LOG: 'calls.log' };
+  const env = {
+    ...process.env,
+    PATH: bin + delimiter + (process.env.PATH ?? ''),
+    BASE: opts.base,
+    ACCORD_STUB_LOG: 'calls.log',
+    ACCORD_STUB_CHECKS: 'checks.log',
+    ACCORD_STUB_FINISHED: opts.finished ?? '*',
+    ACCORD_STUB_CLI: opts.cli === true ? CLI_BIN : '',
+  };
   let code = 0;
   let out: string;
   let err = '';
@@ -143,14 +175,17 @@ function runScript(repo: string, opts: { base: string; script: string }): Run {
     .split('\n')
     .filter((l) => l !== '')
     .map((call) => call.replace(/ --base \S+$/, ''));
-  return { code, out, err, calls };
+  const checks = readFileSync(join(repo, 'checks.log'), 'utf8')
+    .split('\n')
+    .filter((l) => l !== '');
+  return { code, out, err, checks, calls };
 }
 
 /** Run a freshly built branch through both copies of the script. */
-function eachScript(build: () => { repo: string; base: string }, check: (r: Run, what: string, repo: string) => void): void {
+function eachScript(build: () => { repo: string; base: string }, check: (r: Run, what: string, repo: string) => void, answer: Answer = {}): void {
   for (const [what, script] of SCRIPTS) {
     const { repo, base } = build();
-    check(runScript(repo, { base, script }), what, repo);
+    check(runScript(repo, { base, script, ...answer }), what, repo);
   }
 }
 
@@ -390,4 +425,107 @@ describe.skipIf(noBash)('the archive move through the real lint and gate script 
       expectLintOnlyPass(runScript(dir, { base, script }), what);
     }
   }, 120_000);
+
+  // The CI exception is for finished work: the script asks the CLI whether the ticket at the base was finished and fails closed on any answer but yes.
+  const UNFINISHED: Entry[] = [
+    ['accord/tickets/OPEN-1.md', '---\nid: OPEN-1\nstatus: open\napproved_hash: "fnv1a64:0000000000000000"\nverified: []\n---\n\n## Intent\nnot done\n'],
+    ['src/a.js', 'ok();\n'],
+  ];
+  const evil = (repo: string): void => put(repo, 'src/a.js', 'evil();\n');
+
+  it('risk:security a byte-identical move of an approved ticket that is not finished fails with the deletion refusal and the code is never gated away', () => {
+    eachScript(
+      () => branch(UNFINISHED, move(UNFINISHED.slice(0, 1)), evil),
+      (r, what) => {
+        expectRefused(r, what, 'OPEN-1');
+        expect(r.checks.length, what).toBe(1);
+        expect(r.checks[0], what).toContain('archive --finished=OPEN-1');
+      },
+      { finished: '' },
+    );
+  });
+
+  it('risk:security a move of an approved ticket fails closed when the CLI cannot say whether it is finished', () => {
+    const files = doneFiles('OLD-1');
+    eachScript(() => branch(files, move(files)), (r, what) => expectRefused(r, what, 'OLD-1'), { finished: '!error' });
+  });
+
+  it('risk:security the finished question names the ticket at the base, and an unprotected ticket is never asked about', () => {
+    const files = doneFiles('OLD-1');
+    eachScript(
+      () => branch(files, move(files)),
+      (r, what) => {
+        expectLintOnlyPass(r, what);
+        expect(r.checks.length, what).toBe(1);
+        expect(r.checks[0], what).toMatch(/archive --finished=OLD-1 --base [0-9a-f]{40}$/);
+      },
+    );
+    eachScript(
+      () => branch(DROPPED_DRAFT, move(DROPPED_DRAFT)),
+      (r, what) => {
+        expectLintOnlyPass(r, what);
+        expect(r.checks, what).toEqual([]);
+      },
+    );
+  });
+
+  // The two tickets are real ones in a real repository and the stub hands the question to the built CLI, so the script and the verb meet.
+  const realBranch = (moved: string): { repo: string; base: string } => {
+    const repo = makeEmptyRepo();
+    repos.push(repo);
+    put(repo, 'accord/config.yml', CONFIG);
+    writeDoneFolder(repo, 'A-1', (id) => finishedTicket(id, 'abc1234'));
+    put(repo, 'accord/tickets/B-1.md', setFrontmatterKey(laneTicket('B-1'), 'approved_hash', 'fnv1a64:0000000000000000'));
+    const base = commitAll(repo, 'base');
+    const files = gitRun(repo, 'ls-files', '-z', '--', `accord/tickets/${moved}.md`, `accord/tickets/${moved}`).split('\0').filter((f) => f !== '');
+    for (const f of files) {
+      mkdirSync(dirname(join(repo, ...archived(f).split('/'))), { recursive: true });
+      gitRun(repo, 'mv', f, archived(f));
+    }
+    commitAll(repo, 'move');
+    return { repo, base };
+  };
+
+  // each run starts the built CLI, so the two cases are two tests with a wider bound than the stubbed ones
+  it('risk:security with the built CLI a finished ticket moves out of accord/tickets/ through both scripts', () => {
+    eachScript(() => realBranch('A-1'), expectLintOnlyPass, { cli: true });
+  }, 120_000);
+
+  it('risk:security with the built CLI an approved ticket that never finished does not move through either script', () => {
+    eachScript(() => realBranch('B-1'), (r, what) => expectRefused(r, what, 'B-1'), { cli: true });
+  }, 120_000);
+
+  it('risk:security files added to accord/archive/ that no moved ticket explains fail naming each path', () => {
+    const frozen: Entry[] = [
+      ['accord/archive/OLD-2.md', doneTicket('OLD-2')],
+      ['accord/archive/OLD-2/verification.md', 'v\n'],
+    ];
+    const ADDED = (path: string): string => `${path}: a file added to accord/archive/ is not a ticket this pull request moves from accord/tickets/ - remove it`;
+    eachScript(
+      () =>
+        branch(frozen, (repo) => {
+          put(repo, 'accord/archive/OLD-2/review.md', 'new\n');
+          put(repo, 'accord/archive/FAKE-9.md', doneTicket('FAKE-9'));
+          put(repo, 'accord/archive/notes.txt', 'stray\n');
+          put(repo, 'src/a.js', 'evil();\n');
+        }),
+      (r, what) => {
+        const detail = `${what}: ${r.out}${r.err}`;
+        expect(r.code, detail).toBe(1);
+        for (const path of ['accord/archive/OLD-2/review.md', 'accord/archive/FAKE-9.md', 'accord/archive/notes.txt']) expect(r.out, detail).toContain(ADDED(path));
+        expect(r.out, detail).not.toContain(NOTHING_TO_GATE);
+      },
+    );
+  });
+
+  it('risk:security an archive copy of a ticket that is still in accord/tickets/ fails as an added file', () => {
+    const live: Entry[] = [['accord/tickets/OLD-4.md', '---\nid: OLD-4\nstatus: open\n---\n\n## Intent\nx\n']];
+    eachScript(
+      () => branch(live, (repo) => put(repo, 'accord/archive/OLD-4.md', 'copy\n')),
+      (r, what) => {
+        expect(r.code, what).toBe(1);
+        expect(r.out, what).toContain('accord/archive/OLD-4.md: a file added to accord/archive/ is not a ticket this pull request moves');
+      },
+    );
+  });
 });

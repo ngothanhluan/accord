@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DEFAULT_SUBJECTS, lintSnapshot, loadSnapshot, prTitleProblem, renderSubject, SAFE_ID, selectArchive } from '@accord-dev/accord-core';
+import { DEFAULT_SUBJECTS, finishedWhy, lintSnapshot, loadSnapshot, prTitleProblem, renderSubject, SAFE_ID, selectArchive } from '@accord-dev/accord-core';
 import type { ArchiveHeld } from '@accord-dev/accord-core';
 import { defaultTicketsWithRecords } from '../load/archive-facts.js';
 import { gitDefaultRef, loadRefInput, UsageError } from '../load/fs.js';
@@ -94,11 +94,63 @@ export function archiveCommit(root: string, parentSha: string, ids: readonly str
 
 const UNSAFE = 'not a safe ticket id; rename the file to a ticket id';
 
+/** The CI check lists a ticket folder through git's quoted output, which writes these characters as an escape, so a folder file named with one never matches its archived copy. */
+const oddName = (name: string): boolean => [...name].some((ch) => ch === '"' || ch === '\\' || ch < ' ' || ch === '\x7f');
+
+/**
+ * The tickets of `ref` whose folder holds a file named with a quote, a backslash or a control character, each with the line that says why the ticket is held: the pull request check reads
+ * such a name as another path and would refuse the move for good, so the ticket stays until the file is renamed. A caller passes this to `selectArchive` as its `stay` map.
+ */
+export function oddFolderNames(root: string, ref: string): Map<string, string> {
+  const held = new Map<string, string>();
+  for (const e of entriesUnder(root, ref, TICKETS)) {
+    const id = ticketOf(e.path);
+    const inFolder = e.path.slice(TICKETS.length).includes('/');
+    if (id === undefined || !inFolder || !oddName(e.path.slice(TICKETS.length))) continue;
+    held.set(id, `a file name under ${TICKETS}${id}/ holds a quote, a backslash or a control character, which the CI check reads as another path; rename the file`);
+  }
+  return held;
+}
+
+/** The archived ticket names of `ref` as accord/archive/<id>.md, so a live ticket that depends on an earlier archived ticket still reads a known one. */
+function archivedNames(root: string, ref: string): string[] {
+  return entriesUnder(root, ref, ARCHIVE)
+    .map((e) => Buffer.from(e.path, 'latin1').toString('utf8'))
+    .filter((path) => /^[^/]+\.md$/.test(path.slice(ARCHIVE.length)));
+}
+
 export interface ArchiveOptions {
   dryRun?: boolean;
+  /** `--finished <id>`: say whether that ticket is finished at `base`, and do nothing else. */
+  finished?: string;
+  base?: string;
+}
+
+/**
+ * `accord archive --finished=<id> --base <rev>`: whether ticket `id` was finished at `rev`, by the rule that picks the tickets to archive. It reads and writes nothing else, and no remote. The pull request check asks
+ * it before it lets a protected ticket leave accord/tickets/, so an approved ticket that was never finished cannot be moved out of the gate. Exit 0 finished, 1 not, 2 an id or revision it cannot read.
+ */
+function archiveFinished(ctx: CommandContext, id: string, base: string | undefined): number {
+  if (!SAFE_ID.test(id)) throw new UsageError('not a safe ticket id: ' + plain(id));
+  if (base === undefined) throw new UsageError('--finished needs --base <revision>: the revision the ticket is judged at');
+  if (base === '' || base.startsWith('-')) throw new UsageError('not a revision: ' + plain(base));
+  let sha: string;
+  try {
+    sha = git(ctx.root, ['rev-parse', '--verify', '--quiet', base + '^{commit}']).trim();
+  } catch {
+    throw new UsageError('not a revision git can read: ' + plain(base));
+  }
+  const why = finishedWhy(defaultTicketsWithRecords(ctx.root, sha), id);
+  if (why === undefined) {
+    ctx.stdout.write(`not finished: ${id}\n`);
+    return 1;
+  }
+  ctx.stdout.write(`finished: ${id} (${why})\n`);
+  return 0;
 }
 
 export function archive(ctx: CommandContext, opts: ArchiveOptions = {}): number {
+  if (opts.finished !== undefined) return archiveFinished(ctx, opts.finished, opts.base);
   const root = ctx.root;
   const { initials } = initialsOfWriter(root, ctx.snapshot.config?.people);
   const branch = `archive/${utcDate().replaceAll('-', '')}${initials === undefined ? '' : '-' + initials}`;
@@ -141,7 +193,7 @@ export function archive(ctx: CommandContext, opts: ArchiveOptions = {}): number 
     .filter((id) => !SAFE_ID.test(id))
     .map((id) => ({ id: Buffer.from(id, 'latin1').toString('utf8'), reason: UNSAFE }))
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  const picked = selectArchive(defaultTicketsWithRecords(root, base));
+  const picked = selectArchive(defaultTicketsWithRecords(root, base), oddFolderNames(root, base));
   const move = picked.move;
   const held = [...picked.held, ...unsafe];
   // said only once the run is certain: a refusal or a failed push never leaves a `moved:` line behind
@@ -159,7 +211,7 @@ export function archive(ctx: CommandContext, opts: ArchiveOptions = {}): number 
   };
   const input = loadRefInput(root, ref, safeName);
   for (const path of gone) delete input.files[path];
-  input.tree = [...input.tree.filter((p) => !gone.has(p)), ...move.map((m) => ARCHIVE + m.id + '.md')];
+  input.tree = [...new Set([...input.tree.filter((p) => !gone.has(p)), ...archivedNames(root, base), ...move.map((m) => ARCHIVE + m.id + '.md')])];
   const errors = lintSnapshot(loadSnapshot(input)).findings.filter((f) => f.level === 'error');
   if (errors.length > 0) {
     throw new UsageError(

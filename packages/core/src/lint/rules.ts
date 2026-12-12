@@ -43,6 +43,7 @@ import {
 } from './ticket.js';
 import { securityFile } from '../security/spec.js';
 import { lensFile } from './lens.js';
+import { cycleFile } from './cycle.js';
 import { slopFile } from '../slop/spec.js';
 import { conventionsFile } from '../product/lines.js';
 import { conventionsEnforcedBy } from '../product/enforced-by.js';
@@ -136,6 +137,8 @@ export const RULES: readonly Rule[] = [
   { id: 'lint.template-section', level: 'error', profiles: ['build', 'maintain'], check: templateSection },
   // Phase 11 D-05 (11-ac-5): a malformed lens file is an error, LOCKED (gate/floor.ts): a team that could lower it would lose a review check without a word. No claim cut-off: it reads the team's files, not a ticket.
   { id: 'lint.lens-file', level: 'error', profiles: ['build', 'maintain'], check: lensFile },
+  // Overridable (a team may lower it or turn it off), and no claim cut-off: it reads the team's files, not a ticket. A cycle file read wrongly sends a view or a close to the wrong days or goals.
+  { id: 'lint.cycle-file', level: 'error', profiles: ['build', 'maintain'], check: cycleFile },
   // Overridable (a team may lower it), and no claim cut-off: it reads the team's tree, not a ticket. A rebuilt map file may hold local paths and the origin URL.
   { id: 'lint.map-generated', level: 'error', profiles: ['build', 'maintain'], check: mapGenerated },
 ];

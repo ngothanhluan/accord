@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://accord.dev/schemas/cycle.schema.json",
+  "title": "accord cycle frontmatter (accord/cycles/<name>.md)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "start", "end", "goals"],
+  "properties": {
+    "name": { "type": "string", "minLength": 1 },
+    "start": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+    "end": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+    "goals": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
+    }
+  }
+}

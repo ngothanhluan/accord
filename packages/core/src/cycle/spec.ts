@@ -37,6 +37,9 @@ const KEYS_FIX = 'a cycle file holds only name, start, end (YYYY-MM-DD) and goal
 /** The cycle name rule: lower-case letters, digits and dashes, starting with a letter or a digit. The name becomes part of a branch name, so nothing else is allowed. */
 const NAME = /^[a-z0-9][a-z0-9-]*$/;
 
+/** The cycle name rule as a pattern, for a command that builds a branch name from a name typed on its command line. */
+export const CYCLE_NAME = NAME;
+
 const NEWLINE = /\n/;
 
 /** A value as it is printed in a reason: quoted, with any control character escaped, because a team wrote it and a terminal reads it. */

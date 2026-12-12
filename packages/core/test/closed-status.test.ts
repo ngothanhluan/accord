@@ -179,6 +179,13 @@ describe('closed status: the ticket templates name the five values', () => {
   it('risk:regression a ticket written from the build template carries the five-value status comment', () => {
     expect(statusLine('ticket-build.md')).toContain(COMMENT);
   });
+
+  for (const name of ['epic.md', 'epic-lane.md', 'ticket-build.md', 'ticket-lane.md', 'ticket-lane-r.md', 'ticket-lane-s.md', 'ticket-maintain.md'] as const) {
+    it(`risk:regression ${name} status line holds the five-value comment and not the old four-value list`, () => {
+      expect(statusLine(name)).toContain(COMMENT);
+      expect(statusLine(name)).not.toContain('draft | open | archived | dropped');
+    });
+  }
 });
 
 function closedOnly(): Files {

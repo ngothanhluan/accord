@@ -2,7 +2,7 @@
 id: "TICKET-ID"                            # equals the file name: tickets/<id>.md
 title: "Short title in business language"
 type: story                                # story | bug
-status: draft                              # draft | open | archived | dropped. Document lifecycle only; work status stays in the tracker
+status: draft                              # draft | open | closed | dropped (archived, an older value, is read as closed). Document lifecycle only; work status stays in the tracker
 lane: R                                    # R: a question answered by a research record, with a timebox and a token budget
 # Tickets that must reach done before this one can start.
 # depends_on: ["OTHER-ID"]

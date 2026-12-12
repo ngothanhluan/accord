@@ -1,6 +1,7 @@
 // cycleCarriedGaps: the one gap per live goal epic that two or more closed cycles list, which `accord audit` prints between cycle closes. It only reminds.
 import { describe, expect, it } from 'vitest';
-import { cycleCarriedGaps, cyclesOf, loadSnapshot } from '../src/index.js';
+import { cycleCarriedGaps, cyclesOf, loadSnapshot, skillTargets } from '../src/index.js';
+import type { AccordConfig } from '../src/index.js';
 import { CONFIG, laneTicket, P } from '../../../test/helpers/lane.js';
 import type { Files } from '../../../test/helpers/lane.js';
 
@@ -102,5 +103,27 @@ describe('cycleCarriedGaps branches', () => {
 
   it('risk:complex-branching a repository with no cycle file gives no gap', () => {
     expect(gapsOf({ [P('E-2')]: epic('E-2') })).toEqual([]);
+  });
+});
+
+// The audit skill's step 5 leads the gap to the next cycle close or to the drop the fix names, and runs nothing without the owner's yes.
+describe('the cycle-carried line of the audit skill', () => {
+  const DIRS: Record<AccordConfig['runtimes'][number], string> = { claude: '.claude/skills', cursor: '.agents/skills', codex: '.agents/skills', copilot: '.agents/skills' };
+  const config = (runtime: AccordConfig['runtimes'][number]): AccordConfig => ({ accord: '0.1.0', profile: 'build', tracker: { adapter: 'none' }, design: { tokens: '' }, roles: ['ba', 'dev'], runtimes: [runtime] });
+  const lineOf = (runtime: AccordConfig['runtimes'][number]): string => {
+    const raw = skillTargets(config(runtime)).find((t) => t.path === `${DIRS[runtime]}/accord-audit/SKILL.md`)?.text ?? '';
+    return raw.split('\n').find((l) => l.startsWith('   - `cycle-carried`: ')) ?? '';
+  };
+
+  it('risk:regression every runtime has the same cycle-carried line: answer at the next cycle close through /accord or offer the drop, nothing run without a yes', () => {
+    const lines = (['claude', 'cursor', 'codex', 'copilot'] as const).map(lineOf);
+    for (const line of lines) {
+      expect(line).not.toBe('');
+      expect(line).toContain('next cycle close');
+      expect(line).toContain('`/accord close the cycle`');
+      expect(line).toContain('`accord drop <id> --reason "<why>"`');
+      expect(line).toContain("owner's yes");
+    }
+    expect(new Set(lines).size).toBe(1);
   });
 });

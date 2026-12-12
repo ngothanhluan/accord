@@ -3,7 +3,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { appendedBlocks, BUSINESS_RULES_FILE, branchGlob, branchIdCandidates, branchIdOf, branchTemplateOf, branchTypesOf, CALL_SIGN, CONVENTIONS_FILE, DEFAULT_BRANCH_TEMPLATE, expandBranchTypes, GLOSSARY_FILE, isIntactRender, isResearchPath, isResearchRecord, isSha, isSideBranchTip, loadConfig, loadSnapshot, MAP_LAYOUTS, mapLayout, mapLayoutOf, mapPathOf, normaliseText, ownRecordsOnly, peopleOf, plainMapMode, pinOf, RETIRED_FILES, SAFE_ID, scopeLines, shaEqual, sliceBranchName, splitRepoPath, TESTS_BASELINE, workOf } from '@accord-dev/accord-core';
+import { appendedBlocks, BUSINESS_RULES_FILE, branchGlob, branchIdCandidates, branchIdOf, branchTemplateOf, branchTypesOf, CALL_SIGN, CONVENTIONS_FILE, DEFAULT_BRANCH_TEMPLATE, expandBranchTypes, GLOSSARY_FILE, isIntactRender, isResearchPath, isResearchRecord, isSha, isSideBranchTip, isTerminalStatus, loadConfig, loadSnapshot, MAP_LAYOUTS, mapLayout, mapLayoutOf, mapPathOf, normaliseText, ownRecordsOnly, peopleOf, plainMapMode, pinOf, RETIRED_FILES, SAFE_ID, scopeLines, shaEqual, sliceBranchName, splitRepoPath, TESTS_BASELINE, workOf } from '@accord-dev/accord-core';
 import type { AccordConfig, BranchChange, BranchFact, ContentSince, RepoSnapshot, ResearchFact, SnapshotInput } from '@accord-dev/accord-core';
 import { gitStartFailure, runGitSync } from './git-spawn.js';
 import { resolveRepo } from './repos.js';
@@ -1780,7 +1780,7 @@ export function loadClaimView(
     }
   }
   // A squash or rebase merge leaves the claim tip unmerged: a terminal checkout copy is never superseded.
-  const terminal = (id: string) => ['archived', 'dropped'].includes(statusOf(id) ?? '');
+  const terminal = (id: string) => isTerminalStatus(statusOf(id));
   const candidates = Object.entries(claimRefs).filter(([id, ref]) => inSet(id) && id !== own && !merged.has(ref) && !terminal(id));
   if (candidates.length === 0 && (picture === undefined || (picture.ids.size === 0 && mergedIds.length === 0))) {
     const { walk, def, refs } = walked(checkoutEntries);

@@ -37,6 +37,7 @@ export interface Dashboard {
   summary: DashboardSummary;
 }
 
+// A row saying `closed` is not read here on purpose: a closed ticket is done by its records and counts under done once the default ref holds it done, and until then it is still the owner's open work.
 const closed = (r: StatusRow) => r.status === 'archived' || r.status === 'dropped';
 const isWork = (r: StatusRow) => r.lane !== undefined && r.type !== 'epic';
 const blocked = (r: StatusRow) => (r.blockedBy ?? []).length > 0;
@@ -84,7 +85,7 @@ function effectivePriorities(snapshot: RepoSnapshot, plain: RepoSnapshot): Map<s
     for (const dep of t.frontmatter?.depends_on ?? []) dependents.set(dep, [...(dependents.get(dep) ?? []), id]);
   const lifts = (id: string) => {
     const fm = snapshot.tickets[id]?.frontmatter;
-    return fm?.status !== 'archived' && fm?.status !== 'dropped' && !doneOnDefault(snapshot, id, plain);
+    return !isTerminalStatus(fm?.status) && !doneOnDefault(snapshot, id, plain);
   };
   const out = new Map<string, number>();
   for (const id of Object.keys(snapshot.tickets)) {

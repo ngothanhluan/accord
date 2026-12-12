@@ -1,0 +1,20 @@
+[
+  {
+    "branch": "t/C-1",
+    "errors": 0,
+    "id": "C-1",
+    "lane": "M",
+    "ready": "none",
+    "stage": "done",
+    "status": "closed",
+    "tasksDone": 2,
+    "tasksTotal": 2,
+    "ticksBinding": "bound",
+    "ticksTagged": 2,
+    "ticksVerified": 2,
+    "title": "Export",
+    "type": "story",
+    "ui": false,
+    "warnings": 0
+  }
+]

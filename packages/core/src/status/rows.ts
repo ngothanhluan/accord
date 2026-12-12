@@ -6,6 +6,7 @@ import { scoped } from '../gate/index.js';
 import { acHash, readyHash } from '../gate/hash.js';
 import { resolveStrictness } from '../config/strictness.js';
 import { issueLink, trackerKeyOf } from '../pr/tracker-line.js';
+import { isTerminalStatus } from './closed.js';
 import { DEFAULT_BRANCH_TEMPLATE, renderBranch } from './branch.js';
 import { doneOnDefault, nextStep, progressOf } from './stage.js';
 import type { Stage } from './stage.js';
@@ -89,7 +90,7 @@ export function statusRows(snapshot: RepoSnapshot, now?: number, plain?: RepoSna
       const claims = snapshot.claims;
       const last = snapshot.lastActivity?.[ticket.id];
       const idle = now === undefined || last === undefined ? undefined : Math.floor((now - last) / 86400);
-      const open = fm?.status !== 'dropped' && fm?.status !== 'archived' && progress?.stage !== 'done';
+      const open = !isTerminalStatus(fm?.status) && progress?.stage !== 'done';
       const link = issueLink(snapshot.config, fm?.tracker, ticket.id);
       return {
         id: ticket.id,
@@ -152,7 +153,6 @@ export function nextRows(rows: StatusRow[]): StatusRow[] {
       r.ready === 'ok' &&
       (r.blockedBy ?? []).length === 0 &&
       r.claimedBy === undefined &&
-      r.status !== 'archived' &&
-      r.status !== 'dropped',
+      !isTerminalStatus(r.status),
   );
 }

@@ -1,6 +1,8 @@
 // ST-LN-2 `accord dashboard`: the sections and the rank, computed once so every runtime and the
 // panel show the same thing (D-02, D-06). Pure: reads the snapshot, returns data, no display text.
 import type { Lane, RepoSnapshot } from '../model/snapshot.js';
+import { cycleView } from '../cycle/view.js';
+import type { CycleView } from '../cycle/view.js';
 import { isTerminalStatus } from './closed.js';
 import { nextRows, statusRows } from './rows.js';
 import type { StatusRow } from './rows.js';
@@ -35,6 +37,8 @@ export interface Dashboard {
   mergedWaiting: DashboardSection; // Phase 15 D-29: code merged into the default ref, not done there; the next step is verify, and it is never ready, a pick-up or yours or the team's
   epics: { rows: EpicRow[]; more: number };
   summary: DashboardSummary;
+  // The current cycle's goals and the claimed work that serves none; absent when no cycle file is current, so a repository without cycles keeps the shape it had.
+  cycle?: CycleView;
 }
 
 // A row saying `closed` is not read here on purpose: a closed ticket is done by its records and counts under done once the default ref holds it done, and until then it is still the owner's open work.
@@ -52,6 +56,19 @@ const finishedIn = (snapshot: RepoSnapshot) => (r: StatusRow) => (snapshot.defau
 export function isOpenWork(snapshot: RepoSnapshot): (r: StatusRow) => boolean {
   const finished = finishedIn(snapshot);
   return (r) => isWork(r) && !closed(r) && !finished(r);
+}
+
+/** Whether a row's code merged and its verify is still to do: the host's `mergedClaims` and a stage of review or verify. A merged slice of a plan still being built stays at its own stage. */
+const awaitsVerifyIn = (snapshot: RepoSnapshot): ((r: StatusRow) => boolean) => {
+  const merged = new Set(snapshot.mergedClaims ?? []);
+  return (r) => merged.has(r.id) && (r.stage === 'review' || r.stage === 'verify');
+};
+
+/** The claimed open work of `rows` that waits for no verify: what the dashboard lists under YOURS and TEAM and counts as in progress. `accord status` reads it for its cycle line. */
+export function inWork(snapshot: RepoSnapshot, rows: StatusRow[]): StatusRow[] {
+  const isOpen = isOpenWork(snapshot);
+  const awaits = awaitsVerifyIn(snapshot);
+  return rows.filter((r) => isOpen(r) && !awaits(r) && r.claimedBy !== undefined);
 }
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -112,15 +129,18 @@ function section(rows: StatusRow[], prio: Map<string, number>): DashboardSection
   return { rows: [...rows].sort(rank), more: 0 };
 }
 
-// D-03: children by frontmatter `parent`, dropped children left out of both counts; unfinished epics first.
+/** The one counting rule for an epic's progress: children by frontmatter `parent`, dropped children left out of both counts, done as the default ref says. The EPICS block and a cycle's goals both use it. */
+export function epicProgress(snapshot: RepoSnapshot, plain: RepoSnapshot, id: string): { done: number; total: number } {
+  const kids = Object.entries(snapshot.tickets).filter(([, k]) => k.frontmatter?.parent === id && k.frontmatter.status !== 'dropped');
+  return { done: kids.filter(([k]) => doneOnDefault(snapshot, k, plain)).length, total: kids.length };
+}
+
+// Unfinished epics first.
 function epicsSection(snapshot: RepoSnapshot, plain: RepoSnapshot): Dashboard['epics'] {
   const tickets = Object.entries(snapshot.tickets);
   const rows: EpicRow[] = tickets
     .filter(([, t]) => t.frontmatter?.type === 'epic' && !isTerminalStatus(t.frontmatter.status))
-    .map(([id, t]) => {
-      const kids = tickets.filter(([, k]) => k.frontmatter?.parent === id && k.frontmatter.status !== 'dropped');
-      return { id, ...(t.frontmatter?.lane === undefined ? {} : { lane: t.frontmatter.lane }), title: t.frontmatter?.title ?? '', done: kids.filter(([k]) => doneOnDefault(snapshot, k, plain)).length, total: kids.length };
-    })
+    .map(([id, t]) => ({ id, ...(t.frontmatter?.lane === undefined ? {} : { lane: t.frontmatter.lane }), title: t.frontmatter?.title ?? '', ...epicProgress(snapshot, plain, id) }))
     .sort((a, b) => Number(a.total > 0 && a.done === a.total) - Number(b.total > 0 && b.done === b.total) || cmpId(a.id, b.id));
   return { rows, more: 0 };
 }
@@ -139,9 +159,8 @@ export function dashboard(snapshot: RepoSnapshot, viewer: string, now?: number, 
   // Phase 15 D-29: a ticket whose code merged (the host's `mergedClaims`) and that is not done on the default ref waits for verify; it leaves every other group and the pick-up suggestion.
   // A-WR-01, C-WR-01: only when its stage is review or verify. The plan's tasks cover every slice, so a ticket whose claim branch (slice 1, or the newest slice cut so far) merged while later slices
   // are not built is still at plan or build and stays in its own group: "merged" there means one pull request merged, not that the work is.
-  const merged = new Set(snapshot.mergedClaims ?? []);
   const openAll = all.filter(isOpen);
-  const awaitsVerify = (r: StatusRow): boolean => merged.has(r.id) && (r.stage === 'review' || r.stage === 'verify');
+  const awaitsVerify = awaitsVerifyIn(snapshot);
   const open = openAll.filter((r) => !awaitsVerify(r));
   const waiting = openAll
     .filter(awaitsVerify)
@@ -155,6 +174,7 @@ export function dashboard(snapshot: RepoSnapshot, viewer: string, now?: number, 
   // D-03, D-04: always present; every ready ticket is READY's, so UP NEXT is the backlog and the blocked.
   const rest = section(unclaimed.filter((r) => !readyAll.includes(r)), prio).rows;
   const first = rest.find((r) => !blocked(r) && r.stage !== 'done');
+  const cycle = now === undefined ? undefined : cycleView(snapshot, now, plain, claimed);
   return {
     yours,
     team: section(claimed.filter((r) => !mine(r)), prio),
@@ -172,5 +192,6 @@ export function dashboard(snapshot: RepoSnapshot, viewer: string, now?: number, 
       withSchemaErrors: all.filter((r) => r.type === undefined).length,
       mergedWaiting: waiting.length,
     },
+    ...(cycle === undefined ? {} : { cycle }),
   };
 }

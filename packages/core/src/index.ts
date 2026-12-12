@@ -191,6 +191,8 @@ export { ADVERSARIAL_LENS, BUILT_IN_LENS_NAMES, LENS_DIR, SLICE_INTEGRATION_LENS
 export type { LensFile, LensMode, LensProblem, OtherChange } from './lens/spec.js';
 export { CYCLE_DIR, cyclesOf, isCycleFile, parseCycle } from './cycle/spec.js';
 export type { CycleFile, CycleProblem } from './cycle/spec.js';
+export { currentCycle, cycleView } from './cycle/view.js';
+export type { ArchivedGoal, CycleView, GoalRow, LiveGoal } from './cycle/view.js';
 export { LOCK_FILES, PR_LENS_IDS, PR_LENSES, checkCoverage, coverageOf, coverageSection, exemptSection, lensesSection, readCoverage } from './lens/pr.js';
 export type { ChangedFile, ExemptFile, PrLensId } from './lens/pr.js';
 export type { DiffFile, DiffHunk, Trigger } from './security/match.js';
@@ -309,7 +311,7 @@ export { reviewSummary } from './status/review.js';
 export type { FindingTally, ReviewRoundSummary, ReviewSummary } from './status/review.js';
 export { rulesetText, sessionLine } from './status/session.js';
 export { nextRows, statusRows, waitingAge } from './status/rows.js';
-export { dashboard, isOpenWork } from './status/dashboard.js';
+export { dashboard, inWork, isOpenWork } from './status/dashboard.js';
 export { CLOSED_STATUSES, isClosedStatus, isTerminalStatus } from './status/closed.js';
 export { ARCHIVE_DIR, archivedIds, archivedTicket, isArchivedId, isArchivePath, knownTicketId } from './archive/lookup.js';
 export { selectArchive } from './archive/select.js';

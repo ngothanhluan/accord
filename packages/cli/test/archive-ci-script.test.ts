@@ -177,7 +177,11 @@ describe('the archive move through the real lint and gate script', () => {
   it('is a multi-line script lifted from each copy, and bash resolved', () => {
     for (const [what, script] of SCRIPTS) expect(script.split('\n').length, what).toBeGreaterThan(1);
     expect(NOTHING_TO_GATE.length, 'no echoed line found in the script').toBeGreaterThan(0);
-    if (process.platform !== 'win32') expect(noBash, `${BASH} did not run on a POSIX host; set ACCORD_BASH`).toBe(false);
+  });
+
+  // A POSIX host always has bash, so the executed cases below can never be skipped there unnoticed; the check is its own test, which the runner skips on Windows.
+  it.runIf(process.platform !== 'win32')('risk:regression bash resolved on a POSIX host', () => {
+    expect(noBash, `${BASH} did not run on a POSIX host; set ACCORD_BASH`).toBe(false);
   });
 });
 
@@ -304,28 +308,30 @@ describe.skipIf(noBash)('the archive move through the real lint and gate script 
     );
   });
 
-  it('risk:security turning a file that is in accord/archive/ at the base into a symlink fails naming the file', () => {
+  // A file turned into a symlink keeps its path but not its content. Where symlinks are not made, git reads a file holding the target as the link,
+  // so the two ways of making the link are two tests and the runner skips the one that does not fit the host.
+  const symlinkFails = (turn: (repo: string, path: string) => void): void => {
     const frozen: Entry[] = [['accord/archive/OLD-2.md', doneTicket('OLD-2')]];
     const failsFor = (r: Run, what: string, path: string): void => {
       const detail = `${what}: ${r.out}${r.err}`;
       expect(r.code, detail).toBe(1);
       expect(r.out, detail).toContain(FROZEN(path));
     };
-    // A file turned into a symlink keeps its path but not its content. Where symlinks are not made, git reads a file holding the target as the link.
-    eachScript(
-      () =>
-        branch(frozen, (repo) => {
-          const path = 'accord/archive/OLD-2.md';
-          if (process.platform === 'win32') {
-            put(repo, path, 'docs/readme.md');
-            gitRun(repo, 'update-index', '--cacheinfo', `120000,${gitRun(repo, 'hash-object', '-w', path).trim()},${path}`);
-          } else {
-            drop(repo, path);
-            symlinkSync('../../docs/readme.md', join(repo, ...path.split('/')));
-          }
-        }),
-      (r, what) => failsFor(r, what, 'accord/archive/OLD-2.md'),
-    );
+    eachScript(() => branch(frozen, (repo) => turn(repo, 'accord/archive/OLD-2.md')), (r, what) => failsFor(r, what, 'accord/archive/OLD-2.md'));
+  };
+
+  it.runIf(process.platform === 'win32')('risk:security turning a file that is in accord/archive/ at the base into a symlink entry fails naming the file', () => {
+    symlinkFails((repo, path) => {
+      put(repo, path, 'docs/readme.md');
+      gitRun(repo, 'update-index', '--cacheinfo', `120000,${gitRun(repo, 'hash-object', '-w', path).trim()},${path}`);
+    });
+  });
+
+  it.skipIf(process.platform === 'win32')('risk:security turning a file that is in accord/archive/ at the base into a symlink fails naming the file', () => {
+    symlinkFails((repo, path) => {
+      drop(repo, path);
+      symlinkSync('../../docs/readme.md', join(repo, ...path.split('/')));
+    });
   });
 
   it('risk:regression adding a dropped draft to accord/archive/ beside a file already there passes', () => {

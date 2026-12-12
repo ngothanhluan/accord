@@ -198,7 +198,7 @@
   "packages/core/src/status/anchor.ts": 7,
   "packages/core/src/status/approval.ts": 2,
   "packages/core/src/status/branch.ts": 14,
-  "packages/core/src/status/dashboard.ts": 6,
+  "packages/core/src/status/dashboard.ts": 5,
   "packages/core/src/status/epic.ts": 5,
   "packages/core/src/status/review.ts": 1,
   "packages/core/src/status/rows.ts": 5,

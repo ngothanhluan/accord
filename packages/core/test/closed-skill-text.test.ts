@@ -96,3 +96,54 @@ it('risk:regression a slice below the last writes no status line: the verify tha
   }
   expect(bad).toEqual([]);
 });
+
+/** Step 6 of a lane file, from its `6. **Pull request.**` line to the `## Rules` heading. */
+const laneStep6 = (text: string): string => {
+  const start = text.indexOf('6. **Pull request.**');
+  const end = text.indexOf('## Rules', start + 1);
+  return start < 0 || end < 0 ? '' : text.slice(start, end);
+};
+
+it('risk:regression lane S step 6 sets status: closed in the ticket file and commits it with the records before gate done and the push, inside the ticket own pull request (OD-3)', () => {
+  const bad: string[] = [];
+  for (const f of rendered('lane-s.md')) {
+    const step6 = laneStep6(f.text);
+    if (step6 === '') bad.push(f.label + ' has no step 6');
+    for (const p of lacks(step6, [
+      "Set `status: closed` in `accord/tickets/<id>.md` and commit it with the ticket's records, before `accord gate done <id>` and the push, so it travels in this ticket's own pull request; it is in no hash, so the converged review stays current.",
+    ])) {
+      bad.push(f.label + ' lacks: ' + p);
+    }
+    if (step6.indexOf('Set `status: closed`') > step6.indexOf('Run `accord gate done <id>`')) bad.push(f.label + ' writes the status after gate done');
+  }
+  expect(rendered('lane-s.md').length).toBeGreaterThan(0);
+  expect(bad).toEqual([]);
+});
+
+it('risk:regression lane R step 6 sets status: closed in the ticket file and commits it with the records before gate done and the push, inside the ticket own pull request (OD-3)', () => {
+  const bad: string[] = [];
+  for (const f of rendered('lane-r.md')) {
+    const step6 = laneStep6(f.text);
+    if (step6 === '') bad.push(f.label + ' has no step 6');
+    for (const p of lacks(step6, [
+      "Set `status: closed` in `accord/tickets/<id>.md` and commit it with the ticket's records, before `accord gate done <id>` and the push, so it travels in this ticket's own pull request; it is in no hash, so nothing goes stale. Run `accord gate done <id>` and fix what it prints.",
+    ])) {
+      bad.push(f.label + ' lacks: ' + p);
+    }
+  }
+  expect(rendered('lane-r.md').length).toBeGreaterThan(0);
+  expect(bad).toEqual([]);
+});
+
+it('risk:regression the claude, codex, cursor and copilot renderings of verify, lane S and lane R carry the same status sentences', () => {
+  const bad: string[] = [];
+  for (const file of ['verify.md', 'lane-s.md', 'lane-r.md']) {
+    const sentences = (text: string): string[] => text.split(/(?<=[.;])\s/).filter((s) => s.includes('status: closed'));
+    const all = rendered(file);
+    const first = sentences(all[0]?.text ?? '');
+    if (first.length === 0) bad.push(file + ' names status: closed nowhere');
+    for (const f of all) if (JSON.stringify(sentences(f.text)) !== JSON.stringify(first)) bad.push(f.label + ' carries other status sentences than ' + all[0]?.label);
+    if (new Set(all.map((f) => f.label.split(':')[0])).size !== RUNTIMES.length) bad.push(file + ' is not rendered for every runtime');
+  }
+  expect(bad).toEqual([]);
+});

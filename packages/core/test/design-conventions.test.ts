@@ -163,7 +163,10 @@ describe('the product storage record', () => {
   it('risk:regression the stale lines of the design record are gone: epics are not folded into the rules file, the size cap exists, dropped is a status (D-13)', () => {
     expect(design).not.toMatch(/folded into .product\/business-rules\.md/);
     expect(design).not.toContain('There is no size cap yet');
-    expect(design).toContain('`draft | open | archived | dropped`');
+    expect(design).toContain('`draft | open | closed | dropped`');
+    expect(design).not.toContain('`draft | open | archived | dropped`');
+    const status = flat(design.split('\n').find((line) => line.startsWith('Every ticket has YAML frontmatter')) ?? '');
+    for (const part of ['`archived` is a value from before 0.35.0', 'still accepted and read as `closed`', 'nothing writes it', 'a ticket in `accord/archive/` keeps the status it ended with', 'archived is a location']) expect(status, part).toContain(part);
     expect(flat(paragraph('Product text'))).toContain('`product.max_bytes`');
     expect(flat(paragraph('Product text'))).toContain('`lint.product-cap`');
   });

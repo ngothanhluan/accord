@@ -3,7 +3,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { appendedBlocks, BUSINESS_RULES_FILE, branchGlob, branchIdCandidates, branchIdOf, branchTemplateOf, branchTypesOf, CALL_SIGN, CONVENTIONS_FILE, DEFAULT_BRANCH_TEMPLATE, expandBranchTypes, GLOSSARY_FILE, isIntactRender, isResearchPath, isResearchRecord, isSha, isSideBranchTip, isTerminalStatus, loadConfig, loadSnapshot, MAP_LAYOUTS, mapLayout, mapLayoutOf, mapPathOf, normaliseText, ownRecordsOnly, peopleOf, plainMapMode, pinOf, RETIRED_FILES, SAFE_ID, scopeLines, shaEqual, sliceBranchName, splitRepoPath, TESTS_BASELINE, workOf } from '@accord-dev/accord-core';
+import { appendedBlocks, ARCHIVE_DIR, BUSINESS_RULES_FILE, branchGlob, branchIdCandidates, branchIdOf, branchTemplateOf, branchTypesOf, CALL_SIGN, CONVENTIONS_FILE, DEFAULT_BRANCH_TEMPLATE, expandBranchTypes, GLOSSARY_FILE, isIntactRender, isResearchPath, isResearchRecord, isSha, isSideBranchTip, isTerminalStatus, loadConfig, loadSnapshot, MAP_LAYOUTS, mapLayout, mapLayoutOf, mapPathOf, normaliseText, ownRecordsOnly, peopleOf, plainMapMode, pinOf, RETIRED_FILES, SAFE_ID, scopeLines, shaEqual, sliceBranchName, splitRepoPath, TESTS_BASELINE, workOf } from '@accord-dev/accord-core';
 import type { AccordConfig, BranchChange, BranchFact, ContentSince, RepoSnapshot, ResearchFact, SnapshotInput } from '@accord-dev/accord-core';
 import { gitStartFailure, runGitSync } from './git-spawn.js';
 import { resolveRepo } from './repos.js';
@@ -61,6 +61,13 @@ export function gitTracked(root: string): string[] {
  */
 const unreadMap = (path: string): boolean => path.startsWith(MAP_LAYOUTS.none.folder);
 
+/**
+ * The loader's skip of the archive. A finished ticket moved to accord/archive/ is read only by the readers that name it, and those ask for it by id when they need it: no walk opens a file under the folder, however large or
+ * however broken, so every other command pays nothing for it and answers as without it. Git's tree still names each path, which is all the shared id lookup reads. The slash is part of the prefix, so a sibling such as
+ * `accord/archived/` stays read.
+ */
+const unreadArchive = (path: string): boolean => path.startsWith(ARCHIVE_DIR);
+
 /** Every regular file under `accord/`, keyed by its posix path relative to the root (D-30). */
 function accordFiles(root: string): Record<string, string> {
   const accordDir = join(root, 'accord');
@@ -74,6 +81,7 @@ function accordFiles(root: string): Record<string, string> {
     const rel = relative(root, abs).split(sep).join('/');
     // the committed system map is for the person: it is never read as accord text, however large
     if (unreadMap(rel)) continue;
+    if (unreadArchive(rel)) continue;
     files[rel] = readFileSync(abs, 'utf8');
   }
   return files;
@@ -109,6 +117,7 @@ function accordListing(root: string): { files: Record<string, string>; ticketIds
     }
     if (rel.startsWith('accord/tickets/')) continue;
     if (unreadMap(rel)) continue;
+    if (unreadArchive(rel)) continue;
     files[rel] = readFileSync(abs, 'utf8');
   }
   return { files, ticketIds: ticketIds.sort(), records };

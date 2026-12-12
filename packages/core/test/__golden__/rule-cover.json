@@ -1840,7 +1840,14 @@
       "rule": "- Under `review: human` the 0.1.0 human layer stays: a person ticks `verified:` by hand, with the same two values, and writes `## Verification notes`. You never write any of them.",
       "cover": "rule",
       "where": "packages/core/skills/accord/verify.md",
-      "text": "a person ticks `verified:` by hand, with the same two values and `status: closed`"
+      "text": "a person ticks `verified:` by hand with the same values and `status: closed`"
+    },
+    {
+      "file": "packages/core/skills/accord/slices.md",
+      "rule": "3. Verify the slice as `./verify.md` says. Its step 6 runs `accord gate done <id> --slice <n>`, and the last slice runs it without `--slice`. A slice before the last ticks only the criteria its `covers:` line names; the last slice ticks the rest.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/slices.md",
+      "text": "the last slice ticks the rest and, in the same tick, writes `status: closed`"
     },
     {
       "file": "packages/core/skills/accord/lane-r.md",
@@ -2154,7 +2161,7 @@
       "text": "- Under `review: human` the 0.1.0 human layer stays: a person ticks `verified:` by hand, with the same two values,",
       "cover": "rule",
       "where": "packages/core/skills/accord/verify.md",
-      "quote": "Under `review: human` the 0.1.0 human layer stays: a person ticks `verified:` by hand, with the same two values and `status: closed`",
+      "quote": "Under `review: human` the 0.1.0 human layer stays: a person ticks `verified:` by hand with the same values and `status: closed`",
       "plan": "16-03"
     }
   ]

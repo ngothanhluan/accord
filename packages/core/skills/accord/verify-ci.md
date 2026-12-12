@@ -62,6 +62,8 @@ or accord init says".
 
 ## Finish: step 6, after the tick is committed
 
+The tick commit of step 6 carries `status: closed` with the ticks (`review: human`: the person sets it): the same commit, made before the ticket's own branch is pushed, so it travels in the ticket's own pull request and nothing is written after the merge. `status: closed` marks the ticket finished once that pull request merges; it is in no hash, so nothing goes stale. A sliced ticket gets it once, as `./slices.md` says.
+
 1. When `debug.md` still has an open episode, append `## Resolved`
    with one line, "the owner's decision: ticked with CI not checked",
    and commit `debug.md` alone.

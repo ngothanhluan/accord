@@ -42,6 +42,9 @@ export const CYCLE_NAME = NAME;
 
 const NEWLINE = /\n/;
 
+/** The text of a new cycle file: its name, days and goals as frontmatter, in that order, and no body. The caller has judged every value against its rule, so none needs quoting. */
+export const newCycleText = (name: string, start: string, end: string, goals: readonly string[]): string => `---\nname: ${name}\nstart: ${start}\nend: ${end}\ngoals: [${goals.join(', ')}]\n---\n`;
+
 /** A value as it is printed in a reason: quoted, with any control character escaped, because a team wrote it and a terminal reads it. */
 export const shown = (value: string): string => JSON.stringify(value);
 

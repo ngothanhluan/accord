@@ -55,8 +55,8 @@ import { testsBaseline } from './commands/tests-baseline.js';
 import { testsSkipped } from './commands/tests-skipped.js';
 import { drop } from './commands/drop.js';
 import { archive } from './commands/archive.js';
-import { cycleClose } from './commands/cycle.js';
-import type { CycleCloseOptions } from './commands/cycle.js';
+import { cycleClose, cycleStart } from './commands/cycle.js';
+import type { CycleCloseOptions, CycleStartOptions } from './commands/cycle.js';
 import { upgrade } from './commands/upgrade.js';
 import { worktreeCheck, worktreeClean, worktreeOpen, worktreePush, worktreeSync } from './commands/worktree.js';
 import { loadClaimView, loadLight, loadNarrow, loadWithBranch, UsageError, withDefaultRef } from './load/fs.js';
@@ -467,7 +467,16 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
       setCode(archive(preflight(opts), o));
     });
 
-  const cycleGroup = program.command('cycle').description('close a cycle of accord/cycles/ (a team-chosen window of goal epics) as one reviewable pull request');
+  const cycleGroup = program.command('cycle').description('start or close a cycle of accord/cycles/ (a team-chosen window of goal epics) as one reviewable pull request');
+  cycleGroup
+    .command('start <name>')
+    .description("start the cycle <name> on a new branch cycle/<name> cut from origin's default branch and push it: one commit that adds accord/cycles/<name>.md with the name, the days and the goal epics, after the file as it would read is linted; prints cycle:, branch:, base: and title: lines")
+    .option('--start <date>', 'the first day of the cycle, YYYY-MM-DD')
+    .option('--end <date>', 'the last day of the cycle, YYYY-MM-DD')
+    .option('--goal <id>', 'a goal epic of the cycle; once per goal', (value: string, previous: string[]) => [...previous, value], [])
+    .action((name: string, o: CycleStartOptions) => {
+      setCode(cycleStart(preflight(opts), name, o));
+    });
   cycleGroup
     .command('close <name>')
     .description("close the cycle <name> on a new branch cycle/<name>-close cut from origin's default branch and push it, with one answer for every goal (--done, --carry or --drop <id>=<reason>): a goal done gets status: closed, a goal dropped is marked dropped, a goal carried is added to the next cycle's file, the cycle's file gets its ## Report, and the finished tickets (the closed and dropped goals with their finished children) move to accord/archive/ as renames only in a second commit; prints closed:, carried:, dropped:, unfinished under dropped, next cycle:, moved:, held:, report:, branch:, base: and title: lines")

@@ -10,7 +10,7 @@ import { markDropped } from '../write/dropped.js';
 import { setFrontmatterKey } from '../write/frontmatter.js';
 import { carriedThrough, workLine } from './report.js';
 import type { ClaimedWork } from './report.js';
-import { CYCLE_DIR, CYCLE_NAME, parseCycle, shown } from './spec.js';
+import { CYCLE_DIR, CYCLE_NAME, newCycleText, parseCycle, shown } from './spec.js';
 import type { CycleFile } from './spec.js';
 
 export { unfinishedChildren } from './report.js';
@@ -76,9 +76,6 @@ function nextProblems(next: NonNullable<CloseAnswers['next']>, cycle: CycleFile)
   if (problems.length > 0) return problems;
   return parseCycle(path, newCycleText(next.name, next.start, next.end, [])).problems.map((p) => p.reason);
 }
-
-/** The text of a new cycle file: its name, days and goals as frontmatter, in that order, and no body. Every value has passed its rule, so none needs quoting. */
-const newCycleText = (name: string, start: string, end: string, goals: readonly string[]): string => `---\nname: ${name}\nstart: ${start}\nend: ${end}\ngoals: [${goals.join(', ')}]\n---\n`;
 
 /** Every reason the answers cannot be applied to this cycle, each naming the goal and the fix; none when closeEdits may run. */
 export function closeProblems(def: RepoSnapshot, cycle: CycleFile, answers: CloseAnswers): string[] {

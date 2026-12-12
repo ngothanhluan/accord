@@ -189,7 +189,7 @@ export type { SecurityCheck, SecurityPattern, SecuritySpec } from './security/sp
 export { diffFiles, matchedHunks, pathEntryMatches, patternHits, SCAN_LINE_LIMIT, scannedAddedLines, securityTriggers, triggerText } from './security/match.js';
 export { ADVERSARIAL_LENS, BUILT_IN_LENS_NAMES, LENS_DIR, SLICE_INTEGRATION_LENS, SMELL_LENS, UI_LENS, isLensFile, isRunnableLens, lensMatches, lensesFor, parseLens } from './lens/spec.js';
 export type { LensFile, LensMode, LensProblem, OtherChange } from './lens/spec.js';
-export { CYCLE_DIR, CYCLE_NAME, cyclesOf, isCycleFile, parseCycle } from './cycle/spec.js';
+export { CYCLE_DIR, CYCLE_NAME, cyclesOf, isCycleFile, newCycleText, parseCycle } from './cycle/spec.js';
 export { closeEdits, closeProblems, leftAtClose, unfinishedChildren } from './cycle/close.js';
 export { carriedThrough, claimedWithin, workLine } from './cycle/report.js';
 export type { ClaimedWork } from './cycle/report.js';

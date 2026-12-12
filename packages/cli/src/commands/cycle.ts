@@ -1,6 +1,6 @@
-// `accord cycle close <name>`: close a cycle on a branch of its own, cycle/<name>-close, cut from origin's default branch with no checkout touched, and push it. Commit 1 holds the edits of the
-// close (the goal epics answered done, the report in the cycle's file); when finished tickets move, commit 2 holds those renames only, built by the archive command's builder over commit 1.
-// The skill opens the pull request; nothing here runs on its own.
+// The cycle commands. `accord cycle start <name>` puts the one new cycle file on a branch of its own, cycle/<name>. `accord cycle close <name>` closes a cycle on a branch of its own, cycle/<name>-close,
+// cut from origin's default branch with no checkout touched, and pushes it: commit 1 holds the edits of the close (the goal epics answered done, the report in the cycle's file); when finished tickets
+// move, commit 2 holds those renames only, built by the archive command's builder over commit 1. The skill opens the pull request; nothing here runs on its own.
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,6 +19,7 @@ import {
   leftAtClose,
   lintSnapshot,
   loadSnapshot,
+  newCycleText,
   parseCycle,
   prTitleProblem,
   renderSubject,
@@ -160,17 +161,13 @@ function dropAnswers(values: readonly string[]): { drop: Record<string, string>;
   return { drop, twice };
 }
 
-export function cycleClose(ctx: CommandContext, name: string, opts: CycleCloseOptions = {}): number {
+/**
+ * What both cycle commands settle before they read or write anything: the subject their commits carry must be fit for a quoted `gh pr create --title`, origin must be there and fetched, the default
+ * branch must be known, and `branch` must be a valid branch name that exists neither on origin nor in this clone. Returns the default branch's short name, its commit and the subject; a refusal says
+ * that nothing was written or pushed.
+ */
+function prepareBranch(ctx: CommandContext, command: string, branch: string): { short: string; base: string; subject: string } {
   const root = ctx.root;
-  // the name, the next name and every id become part of a path or a branch name: they are judged before any is built
-  if (!CYCLE_NAME.test(name)) throw new UsageError(`not a cycle name: ${plain(name)} - a cycle name is lower-case letters, digits and dashes, starting with a letter or a digit${NOTHING}`);
-  const done = opts.done ?? [];
-  const carry = opts.carry ?? [];
-  for (const id of [...done, ...carry]) if (!SAFE_ID.test(id)) throw new UsageError(`not a safe ticket id: ${plain(id)} - name a goal of the cycle by its id${NOTHING}`);
-  const { drop, twice } = dropAnswers(opts.drop ?? []);
-  if (opts.next !== undefined && !CYCLE_NAME.test(opts.next)) throw new UsageError(`not a cycle name: ${plain(opts.next)} - a cycle name is lower-case letters, digits and dashes, starting with a letter or a digit${NOTHING}`);
-  if (opts.next === undefined && (opts.nextStart !== undefined || opts.nextEnd !== undefined)) throw new UsageError(`--next-start and --next-end belong to --next: name the next cycle with --next${NOTHING}`);
-  const branch = `cycle/${name}-close`;
   // the skill passes this title to a quoted `gh pr create --title`, so it is judged as `accord pr` judges a title, before anything is fetched or written
   const subject = renderSubject(ctx.snapshot.config, 'cycle', branch);
   const unfit = prTitleProblem(subject);
@@ -179,7 +176,7 @@ export function cycleClose(ctx: CommandContext, name: string, opts: CycleCloseOp
       `${unfit.split(' - fix:')[0]} (commits.subjects.cycle renders ${shown(subject)}) - fix: change commits.subjects.cycle in accord/config.yml to a template without it (accord config set commits.subjects.cycle '${DEFAULT_SUBJECTS.cycle}')${NOTHING}`,
     );
   }
-  if (!gitOk(root, ['remote', 'get-url', 'origin'])) throw new UsageError('no origin remote - accord cycle close pushes its branch there' + NOTHING);
+  if (!gitOk(root, ['remote', 'get-url', 'origin'])) throw new UsageError(`no origin remote - ${command} pushes its branch there` + NOTHING);
   try {
     gitNoPrompt(root, ['fetch', '--no-prune', 'origin'], undefined, ctx.ssh);
   } catch (err) {
@@ -201,6 +198,21 @@ export function cycleClose(ctx: CommandContext, name: string, opts: CycleCloseOp
   }
   const here = existingBranchRefusal(root, branch, NOTHING);
   if (here !== undefined) throw new UsageError(here);
+  return { short, base, subject };
+}
+
+export function cycleClose(ctx: CommandContext, name: string, opts: CycleCloseOptions = {}): number {
+  const root = ctx.root;
+  // the name, the next name and every id become part of a path or a branch name: they are judged before any is built
+  if (!CYCLE_NAME.test(name)) throw new UsageError(`not a cycle name: ${plain(name)} - a cycle name is lower-case letters, digits and dashes, starting with a letter or a digit${NOTHING}`);
+  const done = opts.done ?? [];
+  const carry = opts.carry ?? [];
+  for (const id of [...done, ...carry]) if (!SAFE_ID.test(id)) throw new UsageError(`not a safe ticket id: ${plain(id)} - name a goal of the cycle by its id${NOTHING}`);
+  const { drop, twice } = dropAnswers(opts.drop ?? []);
+  if (opts.next !== undefined && !CYCLE_NAME.test(opts.next)) throw new UsageError(`not a cycle name: ${plain(opts.next)} - a cycle name is lower-case letters, digits and dashes, starting with a letter or a digit${NOTHING}`);
+  if (opts.next === undefined && (opts.nextStart !== undefined || opts.nextEnd !== undefined)) throw new UsageError(`--next-start and --next-end belong to --next: name the next cycle with --next${NOTHING}`);
+  const branch = `cycle/${name}-close`;
+  const { short, base, subject } = prepareBranch(ctx, 'accord cycle close', branch);
 
   const path = CYCLE_DIR + name + '.md';
   const input = branchInput(root, base);
@@ -286,5 +298,55 @@ export function cycleClose(ctx: CommandContext, name: string, opts: CycleCloseOp
   }
   // said only once the push succeeded: a refusal or a failed push never leaves a `closed:` or `moved:` line behind
   ctx.stdout.write(said);
+  return 0;
+}
+
+export interface CycleStartOptions {
+  /** The first and the last day of the cycle, each `YYYY-MM-DD`. */
+  start?: string;
+  end?: string;
+  /** The goal epic ids, in the order given. */
+  goal?: string[];
+}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Start a cycle: one commit over origin's default branch that adds `accord/cycles/<name>.md` (name, start, end and goals, no body), pushed as the branch `cycle/<name>` with no checkout touched.
+ * The name, the days and each goal id are judged before any path or branch is built, and the file as it would read on the default branch is linted before anything is written: every finding about
+ * it is a refusal, so a cycle file that would not read is never pushed. The skill opens the pull request.
+ */
+export function cycleStart(ctx: CommandContext, name: string, opts: CycleStartOptions = {}): number {
+  const root = ctx.root;
+  if (!CYCLE_NAME.test(name)) throw new UsageError(`not a cycle name: ${plain(name)} - a cycle name is lower-case letters, digits and dashes, starting with a letter or a digit${NOTHING}`);
+  const goals = opts.goal ?? [];
+  for (const id of goals) if (!SAFE_ID.test(id)) throw new UsageError(`not a safe ticket id: ${plain(id)} - name a goal of the cycle by its id${NOTHING}`);
+  for (const key of ['start', 'end'] as const) {
+    const day = opts[key];
+    if (day === undefined) throw new UsageError(`--${key} is missing: give the ${key === 'start' ? 'first' : 'last'} day of the cycle as YYYY-MM-DD${NOTHING}`);
+    // only two values of the YYYY-MM-DD shape are put into the file that is read back, so no other text can reach it
+    if (!DAY.test(day)) throw new UsageError(`--${key} ${plain(day)} must be a day written YYYY-MM-DD, for example 2026-12-07${NOTHING}`);
+  }
+  const branch = `cycle/${name}`;
+  const { short, base, subject } = prepareBranch(ctx, 'accord cycle start', branch);
+
+  const path = CYCLE_DIR + name + '.md';
+  const input = branchInput(root, base);
+  if (input.files[path] !== undefined) throw new UsageError(`${path} already exists on ${short} - pick another name, or edit that file in a pull request${NOTHING}`);
+  const text = newCycleText(name, opts.start as string, opts.end as string, goals);
+  const would: SnapshotInput = { ...input, files: { ...input.files, [path]: text }, tree: [...input.tree, path] };
+  // every finding the lint rule would print for the new file (a goal that is no epic or has no done-when line, days shared with another cycle, a day that is no day) is a refusal
+  const unread = cycleFile(loadSnapshot(would)).filter((d) => d.file === path);
+  if (unread.length > 0) {
+    throw new UsageError(`the cycle file ${path} would not read:\n` + unread.map((d) => plain(`${path}${d.line === undefined ? '' : ':' + d.line}: lint.cycle-file: ${d.reason}`)).join('\n') + NOTHING);
+  }
+  const tip = editCommit(root, base, { [path]: text }, subject);
+  try {
+    gitNoPrompt(root, ['push', 'origin', tip + ':refs/heads/' + branch], undefined, ctx.ssh);
+  } catch (err) {
+    throw new UsageError(`the cycle commit was made (it is ${tip}) but the push failed: ${firstLine(err)} - push it with git push origin ${tip}:refs/heads/${branch}`);
+  }
+  // said only once the push succeeded
+  ctx.stdout.write(`cycle: ${path}\nbranch: ${branch}\nbase: ${short}\ntitle: ${subject}\n`);
   return 0;
 }

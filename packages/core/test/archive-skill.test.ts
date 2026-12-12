@@ -96,3 +96,20 @@ it('risk:regression the rendered accord SKILL.md names ./archive.md in the route
   for (const f of rendered('accord/queue.md')) expect(flat(f.raw), f.label).toContain('it does not run the session check');
   for (const f of rendered('accord/route.md')) expect(flat(f.raw), f.label).toContain('runs only on the change, research and existing-ticket routes');
 });
+
+it('risk:regression the audit skill step 5 has an archive-due line that follows the archive steps of /accord and moves nothing without the owner\'s yes (every runtime, identical)', () => {
+  const bad: string[] = [];
+  const files = rendered('accord-audit/SKILL.md');
+  for (const f of files) {
+    const line = f.raw.split('\n').find((l) => l.startsWith('   - `archive-due`: ')) ?? '';
+    if (line === '') bad.push(f.label + ' has no archive-due line under step 5');
+    for (const p of lacks(flat(line), ['follow the archive steps of `/accord`', '`accord archive --dry-run`', 'move nothing without the owner\'s yes'])) bad.push(f.label + ' archive-due line lacks: ' + p);
+    const text = f.raw;
+    if (text.indexOf('`archive-due`') < text.indexOf('5. Give each work-hygiene gap') || text.indexOf('`archive-due`') > text.indexOf('6. Give each code-quality')) bad.push(f.label + ' archive-due line is not inside step 5');
+    const bytes = Buffer.byteLength(text, 'utf8');
+    if (bytes > 6000) bad.push(`${f.label} is ${bytes} bytes, over the 6000 cap`);
+    if (text.split('\n').length > 120) bad.push(f.label + ' is over 120 lines');
+  }
+  expect(files.length).toBe(RUNTIMES.length);
+  expect(bad).toEqual([]);
+});

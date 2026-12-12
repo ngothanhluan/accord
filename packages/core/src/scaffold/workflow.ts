@@ -306,6 +306,21 @@ jobs:
               fi
             done <<< "$gone"
           fi
+          # Nothing that is under accord/archive/ at the base is changed or deleted: a done ticket is finished work, and in the archive nothing else gates it. The filter is M, D and T,
+          # so a path this pull request adds there (the archive move, however many commits built it) is not refused here; the deletion check above judges the accord/tickets/ file it
+          # replaces, which lets an epic that was never approved, verified or ac-hashed be edited and moved in one pull request and keeps a protected one from it. A failing diff fails the check.
+          if ! frozen=$(git -c core.quotePath=false diff --name-only --no-renames --diff-filter=MDT "$BASE"...HEAD -- accord/archive/); then
+            echo "could not list the changes under accord/archive/ - the check fails rather than let a finished ticket go unchecked"
+            deletion_failed=1
+            code=1
+          else
+            while IFS= read -r changed_path; do
+              [ -n "$changed_path" ] || continue
+              echo "$changed_path: a file in accord/archive/ is finished work and is not changed - restore it"
+              deletion_failed=1
+              code=1
+            done <<< "$frozen"
+          fi
           if [ -z "$tickets" ]; then
             if [ "$deletion_failed" -eq 0 ]; then
               echo "no ticket file changed in this pull request - nothing to gate"

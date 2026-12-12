@@ -6,7 +6,7 @@
 // The harness is copied, not imported: workflow-script.test.ts exports none of it. `runScript` takes any repository
 // directory and a base sha, so a case can run the script over a branch another command pushed.
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { initFiles } from '@accord-dev/accord-core';
@@ -142,10 +142,10 @@ function runScript(repo: string, opts: { base: string; script: string }): Run {
 }
 
 /** Run a freshly built branch through both copies of the script. */
-function eachScript(build: () => { repo: string; base: string }, check: (r: Run, what: string) => void): void {
+function eachScript(build: () => { repo: string; base: string }, check: (r: Run, what: string, repo: string) => void): void {
   for (const [what, script] of SCRIPTS) {
     const { repo, base } = build();
-    check(runScript(repo, { base, script }), what);
+    check(runScript(repo, { base, script }), what, repo);
   }
 }
 
@@ -189,5 +189,172 @@ describe.skipIf(noBash)('the archive move through the real lint and gate script 
     const { repo } = branch(files, move(files));
     expect(existsSync(join(repo, 'accord', 'tickets', 'OLD-1.md'))).toBe(false);
     expect(gitRun(repo, 'ls-tree', '-r', '--name-only', 'HEAD', '--', 'accord/archive/').trim().split('\n').length).toBe(3);
+  });
+
+  const OLD = doneFiles('OLD-1');
+  const FROZEN = (path: string): string => `${path}: a file in accord/archive/ is finished work and is not changed - restore it`;
+  const DROPPED_DRAFT: Entry[] = [
+    ['accord/tickets/OLD-3.md', '---\nid: OLD-3\nstatus: dropped\n---\n\n## Intent\nx\n\n## Dropped\nsuperseded\n'],
+  ];
+
+  it('risk:security moving the ticket file with one byte changed fails with the deletion refusal', () => {
+    eachScript(
+      () => branch(OLD, move(OLD, (path, data) => (path.endsWith('OLD-1.md') ? String(data) + 'x' : data))),
+      (r, what) => expectRefused(r, what, 'OLD-1'),
+    );
+  });
+
+  it('risk:security moving the ticket file intact but editing a folder record fails with the deletion refusal', () => {
+    eachScript(
+      () => branch(OLD, move(OLD, (path, data) => (path.endsWith('verification.md') ? String(data) + 'forged\n' : data))),
+      (r, what) => expectRefused(r, what, 'OLD-1'),
+    );
+  });
+
+  it('risk:security moving the ticket file intact but editing an evidence binary fails with the deletion refusal', () => {
+    eachScript(
+      () => branch(OLD, move(OLD, (path, data) => (path.endsWith('shot.bin') ? Buffer.concat([data as Buffer, Buffer.from([7])]) : data))),
+      (r, what) => expectRefused(r, what, 'OLD-1'),
+    );
+  });
+
+  it('risk:security leaving a folder file behind in accord/tickets/ fails with the deletion refusal', () => {
+    eachScript(
+      () => branch(OLD, move(OLD.filter(([path]) => !path.endsWith('verification.md')))),
+      (r, what) => expectRefused(r, what, 'OLD-1'),
+    );
+  });
+
+  it('risk:security adding a file to the archived folder fails with the deletion refusal', () => {
+    eachScript(
+      () => branch(OLD, move(OLD), (repo) => put(repo, 'accord/archive/OLD-1/extra.md', 'added\n')),
+      (r, what) => expectRefused(r, what, 'OLD-1'),
+    );
+  });
+
+  it('risk:security a file created in accord/tickets/<id>/ after the move fails with the deletion refusal', () => {
+    eachScript(
+      () => branch(OLD, move(OLD), (repo) => put(repo, 'accord/tickets/OLD-1/extra.md', 'left\n')),
+      (r, what) => expectRefused(r, what, 'OLD-1'),
+    );
+  });
+
+  it('risk:security an archive copy of a folder file that differs in file mode only fails', () => {
+    eachScript(
+      () =>
+        branch(OLD, move(OLD), (repo) => {
+          const path = 'accord/archive/OLD-1/verification.md';
+          // Where the file system keeps the mode bit, the index follows it; where it does not, the index entry is changed directly.
+          chmodSync(join(repo, ...path.split('/')), 0o755);
+          gitRun(repo, 'update-index', '--cacheinfo', `100755,${gitRun(repo, 'rev-parse', `HEAD:${path}`).trim()},${path}`);
+        }),
+      (r, what) => expectRefused(r, what, 'OLD-1'),
+    );
+  });
+
+  it('risk:regression deleting the ticket with no archive copy fails exactly as before', () => {
+    eachScript(
+      () => branch(OLD, (repo) => drop(repo, 'accord/tickets/OLD-1.md')),
+      (r, what) => expectRefused(r, what, 'OLD-1'),
+    );
+  });
+
+  it('risk:regression a dropped, unapproved draft moved to accord/archive/ passes', () => {
+    eachScript(() => branch(DROPPED_DRAFT, move(DROPPED_DRAFT)), expectLintOnlyPass);
+  });
+
+  // One test per name: each runs four branches through two scripts, and a slow host should not read the sum as a stall.
+  for (const id of ['ÉTÉ 1', 'X $(touch pwned) 1']) {
+    it(`risk:security the name ${JSON.stringify(id)} is one id, moved intact and never evaluated`, () => {
+      const files = doneFiles(id);
+      eachScript(
+        () => branch(files, move(files)),
+        (r, what, repo) => {
+          expectLintOnlyPass(r, what);
+          expect(existsSync(join(repo, 'pwned')), what).toBe(false);
+        },
+      );
+      eachScript(
+        () => branch(files, move(files, (path, data) => (path.endsWith('verification.md') ? String(data) + 'x' : data))),
+        (r, what) => expectRefused(r, what, id),
+      );
+    });
+  }
+
+  it('risk:security editing or deleting a file that is in accord/archive/ at the base fails naming the file, adding a new one passes', () => {
+    const frozen: Entry[] = [['accord/archive/OLD-2.md', doneTicket('OLD-2')]];
+    const failsFor = (r: Run, what: string, path: string): void => {
+      const detail = `${what}: ${r.out}${r.err}`;
+      expect(r.code, detail).toBe(1);
+      expect(r.out, detail).toContain(FROZEN(path));
+      expect(r.calls.length, detail).toBe(1);
+      expect(r.out, detail).not.toContain(NOTHING_TO_GATE);
+    };
+    eachScript(
+      () => branch(frozen, (repo) => put(repo, 'accord/archive/OLD-2.md', doneTicket('OLD-2') + 'edited\n')),
+      (r, what) => failsFor(r, what, 'accord/archive/OLD-2.md'),
+    );
+    eachScript(
+      () => branch(frozen, (repo) => drop(repo, 'accord/archive/OLD-2.md')),
+      (r, what) => failsFor(r, what, 'accord/archive/OLD-2.md'),
+    );
+    eachScript(
+      () => branch([...frozen, ['accord/archive/OLD-2/verification.md', 'v\n']], (repo) => put(repo, 'accord/archive/OLD-2/verification.md', 'forged\n')),
+      (r, what) => failsFor(r, what, 'accord/archive/OLD-2/verification.md'),
+    );
+  });
+
+  it('risk:security turning a file that is in accord/archive/ at the base into a symlink fails naming the file', () => {
+    const frozen: Entry[] = [['accord/archive/OLD-2.md', doneTicket('OLD-2')]];
+    const failsFor = (r: Run, what: string, path: string): void => {
+      const detail = `${what}: ${r.out}${r.err}`;
+      expect(r.code, detail).toBe(1);
+      expect(r.out, detail).toContain(FROZEN(path));
+    };
+    // A file turned into a symlink keeps its path but not its content. Where symlinks are not made, git reads a file holding the target as the link.
+    eachScript(
+      () =>
+        branch(frozen, (repo) => {
+          const path = 'accord/archive/OLD-2.md';
+          if (process.platform === 'win32') {
+            put(repo, path, 'docs/readme.md');
+            gitRun(repo, 'update-index', '--cacheinfo', `120000,${gitRun(repo, 'hash-object', '-w', path).trim()},${path}`);
+          } else {
+            drop(repo, path);
+            symlinkSync('../../docs/readme.md', join(repo, ...path.split('/')));
+          }
+        }),
+      (r, what) => failsFor(r, what, 'accord/archive/OLD-2.md'),
+    );
+  });
+
+  it('risk:regression adding a dropped draft to accord/archive/ beside a file already there passes', () => {
+    const frozen: Entry[] = [['accord/archive/OLD-2.md', doneTicket('OLD-2')]];
+    eachScript(() => branch([...frozen, ...DROPPED_DRAFT], move(DROPPED_DRAFT)), expectLintOnlyPass);
+  });
+
+  // An epic goal that was never approved, verified or ac-hashed may be edited and moved in one pull request; one that carries approved_hash may not.
+  const epic = (extra: string, status: string): string => `---\nid: E-1\ntype: epic\nstatus: ${status}\n${extra}---\n\n## Intent\ngoal\n`;
+  const CHILD = doneFiles('S-1');
+  const cycleClose = (extra: string) => () =>
+    branch(
+      [['accord/tickets/E-1.md', epic(extra, 'draft')], ...CHILD],
+      (repo) => put(repo, 'accord/tickets/E-1.md', epic(extra, 'closed')),
+      (repo) => {
+        put(repo, 'accord/archive/E-1.md', readFileSync(join(repo, 'accord', 'tickets', 'E-1.md')));
+        drop(repo, 'accord/tickets/E-1.md');
+        move(CHILD)(repo);
+      },
+    );
+
+  it('risk:security an unprotected goal epic edited to closed in one commit and moved with its done children in the next passes with lint only', () => {
+    eachScript(cycleClose(''), expectLintOnlyPass);
+  });
+
+  it('risk:security the same two-commit branch fails for an epic that carries approved_hash at the base', () => {
+    eachScript(cycleClose('approved_hash: "fnv1a64:0000000000000000"\n'), (r, what) => {
+      expectRefused(r, what, 'E-1');
+      expect(r.out, what).not.toContain('S-1: an approved or done ticket');
+    });
   });
 });

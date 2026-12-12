@@ -28,6 +28,9 @@
 // not edited with its folder, and the core rule `gate.done-ticket-edited` decides; the script only collects ids, a
 // folder-derived id only when `accord/tickets/<id>.md` is in HEAD). A pull request that only moves tests a done ticket names
 // or deletes a file its verification cites changes neither, so it gates nothing (D-24).
+// A done ticket moved byte-identically with its folder into accord/archive/ is the archive move and passes the deletion check; any difference in the ticket file or
+// in a folder file, an added or missing folder file, or a part of the folder left behind keeps today's refusal. A file already under accord/archive/ at the base is not
+// changed or deleted by a pull request, and a path the pull request adds there is the move itself, judged through the accord/tickets/ file it replaces.
 // `gate done` is skipped for a ticket only when the diff changes nothing outside `accord/` and the ticket is
 // unapproved in both its HEAD and base versions (a lane S ticket: no `ac_hash` in either), or dropped in HEAD. Any read the script cannot settle counts
 // as approved, so a doubt gates. `.github/workflows/accord.yml` carries the same script and must be changed
@@ -203,6 +206,35 @@ jobs:
             grep -Eq "^\${qc}?lane\${qc}?[[:space:]]*:" <<< "$fm" || return 0
             grep -Eq "^\${qc}?lane\${qc}?[[:space:]]*:[[:space:]]*\${qc}?[SR]\${qc}?[[:space:]]*(#.*)?$" <<< "$fm"
           }
+          # Entries under directory $2 (trailing slash) at revision $1, one per line as "<mode> <blob> <path under the directory>". ls-tree quotes a path that holds a
+          # control character, a quote or a backslash onto one line, and that quoted form keeps its directory, so it never compares equal across two directories. A failing read fails the call.
+          tree_under() {
+            local listing line mode rest blob
+            if ! listing=$(git -c core.quotePath=false ls-tree -r "$1" -- "$2"); then return 1; fi
+            while IFS= read -r line; do
+              [ -n "$line" ] || continue
+              mode=\${line%% *}
+              rest=\${line#* }
+              rest=\${rest#* }
+              blob=\${rest%%[[:space:]]*}
+              rest=\${rest#*[[:space:]]}
+              echo "$mode $blob \${rest#"$2"}"
+            done <<< "$listing"
+          }
+          # The archive move of ticket $2 relative to revision $1: its file at HEAD under accord/archive/ is the same blob as at $1 under accord/tickets/, every path under
+          # accord/tickets/<id>/ at $1 is at HEAD under accord/archive/<id>/ with the same mode and blob and no other path is there, and HEAD holds nothing under accord/tickets/<id>/.
+          # Relative paths are cut with parameter expansion and every expansion is quoted, never an id-built pattern. A read that fails is not intact.
+          moved_intact() {
+            local mid="$2" was now before after left
+            if ! was=$(git rev-parse -q --verify "$1:accord/tickets/$mid.md"); then return 1; fi
+            if ! now=$(git rev-parse -q --verify "HEAD:accord/archive/$mid.md"); then return 1; fi
+            if [ -z "$was" ] || [ "$was" != "$now" ]; then return 1; fi
+            if ! before=$(tree_under "$1" "accord/tickets/$mid/"); then return 1; fi
+            if ! after=$(tree_under HEAD "accord/archive/$mid/"); then return 1; fi
+            if [ "$before" != "$after" ]; then return 1; fi
+            if ! left=$(git -c core.quotePath=false ls-tree -r --name-only HEAD -- "accord/tickets/$mid/"); then return 1; fi
+            [ -z "$left" ]
+          }
           # Dropped needs status: dropped and a reason under ## Dropped, as lint reads it. Where this reading
           # cannot match lint (a comment spanning lines, a stray fence) the answer is not dropped: fail closed.
           is_dropped() {
@@ -260,6 +292,7 @@ jobs:
               protected_at "$BASE" "$old" || continue
               gone_id=\${old#accord/tickets/}
               gone_id=\${gone_id%.md}
+              if moved_intact "$BASE" "$gone_id"; then continue; fi
               rc=0
               is_dropped "$BASE" "$old" || rc=$?
               if [ "$rc" -eq 2 ]; then
@@ -272,6 +305,21 @@ jobs:
                 code=1
               fi
             done <<< "$gone"
+          fi
+          # Nothing that is under accord/archive/ at the base is changed or deleted: a done ticket is finished work, and in the archive nothing else gates it. The filter is M, D and T,
+          # so a path this pull request adds there (the archive move, however many commits built it) is not refused here; the deletion check above judges the accord/tickets/ file it
+          # replaces, which lets an epic that was never approved, verified or ac-hashed be edited and moved in one pull request and keeps a protected one from it. A failing diff fails the check.
+          if ! frozen=$(git -c core.quotePath=false diff --name-only --no-renames --diff-filter=MDT "$BASE"...HEAD -- accord/archive/); then
+            echo "could not list the changes under accord/archive/ - the check fails rather than let a finished ticket go unchecked"
+            deletion_failed=1
+            code=1
+          else
+            while IFS= read -r changed_path; do
+              [ -n "$changed_path" ] || continue
+              echo "$changed_path: a file in accord/archive/ is finished work and is not changed - restore it"
+              deletion_failed=1
+              code=1
+            done <<< "$frozen"
           fi
           if [ -z "$tickets" ]; then
             if [ "$deletion_failed" -eq 0 ]; then

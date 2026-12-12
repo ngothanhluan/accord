@@ -3,8 +3,9 @@
 // the active ticket is the current branch named by a template in force (t/{id} or config `branch`); on any other branch there is nothing to anchor.
 // Phase 8.5 D-16, D-25: outside Claude Code this command is also the main session's channel for the ruleset, which Claude Code's session hooks print themselves: it comes first, built by the shared
 // core assembly with the hooks' exact text, and only here, never in `anchorOf`, so the session-resume hook, which already prints it, never prints it twice.
-import { anchorText, BUSINESS_RULES_FILE, claimPinBefore, commitRuleLine, commitRuleOf, DEFAULT_BRANCH_TEMPLATE, firstMainSlice, GLOSSARY_FILE, PRODUCT_RULES_FROM, productBlocks, sliceInWork, stageFileOf, workOf } from '@accord-dev/accord-core';
+import { anchorText, BUSINESS_RULES_FILE, claimPinBefore, commitRuleLine, commitRuleOf, DEFAULT_BRANCH_TEMPLATE, firstMainSlice, GLOSSARY_FILE, isArchivedId, PRODUCT_RULES_FROM, productBlocks, sliceInWork, stageFileOf, withArchive, workOf } from '@accord-dev/accord-core';
 import type { AnchorSlice, ProductRead, RepoSnapshot } from '@accord-dev/accord-core';
+import { readArchived } from '../load/archive-facts.js';
 import { withClaimPins } from '../load/claim-facts.js';
 import { currentBranch, gitVerifySince, ticketOfBranch, withDefaultRef } from '../load/fs.js';
 import { cliRuleset, readProductText } from '../load/product.js';
@@ -134,7 +135,13 @@ export function stageFileFor(ctx: CommandContext, id: string): string | undefine
 export function epicSnapshot(ctx: CommandContext, id: string): RepoSnapshot {
   const parent = Object.hasOwn(ctx.snapshot.tickets, id) ? ctx.snapshot.tickets[id].frontmatter?.parent : undefined;
   // Phase 08.9.2 Ruling-narrow: a narrow load holds the story and its epic only, so the default branch's copies are read for every id of accord/tickets/ (`ctx.ids`), where the epic's siblings are.
-  return parent === undefined || ctx.snapshot.defaultRef !== undefined ? ctx.snapshot : withDefaultRef(ctx.root, ctx.snapshot, undefined, undefined, undefined, ctx.ids);
+  const base = parent === undefined || ctx.snapshot.defaultRef !== undefined ? ctx.snapshot : withDefaultRef(ctx.root, ctx.snapshot, undefined, undefined, undefined, ctx.ids);
+  if (parent === undefined || !isArchivedId(base, parent)) return base;
+  // An epic that moved to the archive is the story's parent still: its one file is read here, and only when neither the working tree nor the default branch holds a live copy of it.
+  const onDefault = base.defaultRef?.snapshot.tickets;
+  if (onDefault !== undefined && Object.hasOwn(onDefault, parent) && onDefault[parent].frontmatter !== undefined) return base;
+  const archive = readArchived(ctx.root, [parent]);
+  return Object.keys(archive).length === 0 ? base : withArchive(base, archive);
 }
 
 export function anchor(ctx: CommandContext, id: string | undefined): number {

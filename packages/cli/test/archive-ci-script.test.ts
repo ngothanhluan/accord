@@ -1,0 +1,366 @@
+// The archive move through the real `lint and gate` script. The unit tests of the archive commands never run the CI job,
+// so a pull request that moves a done ticket into accord/archive/ could be red on its first push and nothing here would
+// say so. This file EXECUTES the script, as workflow-script.test.ts does, over a branch built the way the commands build
+// it, for both copies of it: the one `accord init` writes and this repository's committed workflow.
+//
+// The harness is copied, not imported: workflow-script.test.ts exports none of it. `runScript` takes any repository
+// directory and a base sha, so a case can run the script over a branch another command pushed.
+import { execFileSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { delimiter, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { initFiles } from '@accord-dev/accord-core';
+import { afterEach, describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
+import pkg from '../package.json' with { type: 'json' };
+import { cleanup, commitAll, gitRun, makeEmptyRepo } from './helpers/repo.js';
+
+interface Step {
+  name?: string;
+  run?: string;
+}
+interface Workflow {
+  jobs: { accord: { steps: Step[] } };
+}
+
+/** The `run:` body of the step named `lint and gate`, taken from the document rather than re-typed. */
+function scriptOf(yml: string): string {
+  const steps = (parse(yml) as unknown as Workflow).jobs.accord.steps.filter((s) => s.name === 'lint and gate');
+  expect(steps.length, 'exactly one step is named lint and gate').toBe(1);
+  return steps[0].run as string;
+}
+
+const GENERATED = scriptOf(
+  initFiles({ name: pkg.name, version: pkg.version }).find((f) => f.path === '.github/workflows/accord.yml')?.text ?? '',
+);
+const OWN = scriptOf(readFileSync(fileURLToPath(new URL('../../../.github/workflows/accord.yml', import.meta.url)), 'utf8'));
+const SCRIPTS: Array<[string, string]> = [
+  ['generated', GENERATED],
+  ['this repository', OWN],
+];
+
+// Read out of the script, never re-typed.
+const NOTHING_TO_GATE = (/echo "([^"]*nothing to gate)"/.exec(GENERATED) ?? [])[1] ?? '';
+
+// One environment knob: a Windows host whose PATH resolves `bash` to the WSL shim sees another filesystem.
+const BASH = process.env.ACCORD_BASH ?? 'bash';
+let noBash = false;
+try {
+  execFileSync(BASH, ['-c', 'exit 0'], { stdio: 'ignore' });
+} catch {
+  noBash = true;
+}
+
+const repos: string[] = [];
+afterEach(() => {
+  for (const repo of repos.splice(0)) cleanup(repo);
+});
+
+type Data = string | Buffer;
+type Entry = [path: string, data: Data];
+
+function put(repo: string, path: string, data: Data): void {
+  const file = join(repo, ...path.split('/'));
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, data);
+}
+function drop(repo: string, path: string): void {
+  rmSync(join(repo, ...path.split('/')));
+}
+
+const EVIDENCE = Buffer.from([0, 1, 2, 255, 254, 0, 13, 10, 128]);
+const doneTicket = (id: string, extra = ''): string =>
+  `---\nid: ${id}\nstatus: done\napproved_hash: "fnv1a64:0000000000000000"\nverified: [AC-1]\n${extra}---\n\n## Intent\nold\n`;
+/** An approved and verified done ticket with a record and an evidence binary in its folder. */
+const doneFiles = (id: string): Entry[] => [
+  [`accord/tickets/${id}.md`, doneTicket(id)],
+  [`accord/tickets/${id}/verification.md`, `# Verification\n${id} ok\n`],
+  [`accord/tickets/${id}/evidence/shot.bin`, EVIDENCE],
+];
+const archived = (path: string): string => path.replace('accord/tickets/', 'accord/archive/');
+
+/** The base commit holds `seed`; each step is one more commit on the branch. */
+function branch(seed: Entry[], ...steps: Array<(repo: string) => void>): { repo: string; base: string } {
+  const repo = makeEmptyRepo();
+  repos.push(repo);
+  put(repo, 'docs/readme.md', 'base\n');
+  for (const [path, data] of seed) put(repo, path, data);
+  const base = commitAll(repo, 'base');
+  for (const step of steps) {
+    step(repo);
+    commitAll(repo, 'step');
+  }
+  return { repo, base };
+}
+
+/** Move entries to accord/archive/ and delete them from accord/tickets/; `edit` may change the content that arrives. */
+function move(entries: Entry[], edit: (path: string, data: Data) => Data = (_p, d) => d): (repo: string) => void {
+  return (repo) => {
+    for (const [path, data] of entries) {
+      put(repo, archived(path), edit(path, data));
+      drop(repo, path);
+    }
+  };
+}
+
+interface Run {
+  code: number;
+  out: string;
+  err: string;
+  /** The invocations the stub recorded, the `--base <sha>` of each set aside so both copies compare equal. */
+  calls: string[];
+}
+
+function runScript(repo: string, opts: { base: string; script: string }): Run {
+  const bin = join(repo, 'bin');
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(repo, 'script.sh'), opts.script);
+  writeFileSync(
+    join(bin, 'npx'),
+    '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$ACCORD_STUB_LOG"\nprintf \'npx stub: %s\\n\' "$*"\nexit 0\n',
+  );
+  chmodSync(join(bin, 'npx'), 0o755);
+  writeFileSync(join(repo, 'calls.log'), '');
+  // PATH is built into this call's env and process.env is never mutated, so a parallel file cannot inherit the stub.
+  const env = { ...process.env, PATH: bin + delimiter + (process.env.PATH ?? ''), BASE: opts.base, ACCORD_STUB_LOG: 'calls.log' };
+  let code = 0;
+  let out: string;
+  let err = '';
+  try {
+    out = execFileSync(BASH, ['--noprofile', '--norc', '-eo', 'pipefail', 'script.sh'], { cwd: repo, encoding: 'utf8', env });
+  } catch (e) {
+    const failure = e as { status?: number; stdout?: string; stderr?: string };
+    code = failure.status ?? -1;
+    out = String(failure.stdout ?? '');
+    err = String(failure.stderr ?? '');
+  }
+  const calls = readFileSync(join(repo, 'calls.log'), 'utf8')
+    .split('\n')
+    .filter((l) => l !== '')
+    .map((call) => call.replace(/ --base \S+$/, ''));
+  return { code, out, err, calls };
+}
+
+/** Run a freshly built branch through both copies of the script. */
+function eachScript(build: () => { repo: string; base: string }, check: (r: Run, what: string, repo: string) => void): void {
+  for (const [what, script] of SCRIPTS) {
+    const { repo, base } = build();
+    check(runScript(repo, { base, script }), what, repo);
+  }
+}
+
+const REFUSAL = (id: string): string =>
+  `${id}: an approved or done ticket cannot be deleted before it is dropped - restore the file if this is the ticket's own branch, run accord drop ${id}, merge the pull request of the branch accord drop ${id} pushes, merge the default branch into this branch and push`;
+
+/** The run failed on the deletion check alone: lint ran, nothing was gated, and the refusal for `id` is printed. */
+function expectRefused(r: Run, what: string, id: string): void {
+  const detail = `${what}: ${r.out}${r.err}`;
+  expect(r.code, detail).toBe(1);
+  expect(r.out, detail).toContain(REFUSAL(id));
+  expect(r.calls.length, detail).toBe(1);
+  expect(r.calls[0].endsWith(' lint'), detail).toBe(true);
+  expect(r.out, detail).not.toContain(NOTHING_TO_GATE);
+}
+
+/** The run passed with lint alone and said there was nothing to gate. */
+function expectLintOnlyPass(r: Run, what: string): void {
+  const detail = `${what}: ${r.out}${r.err}`;
+  expect(r.code, detail).toBe(0);
+  expect(r.calls.length, detail).toBe(1);
+  expect(r.calls[0].endsWith(' lint'), detail).toBe(true);
+  expect(r.out, detail).toContain(NOTHING_TO_GATE);
+  expect(r.out, detail).not.toContain('cannot be deleted');
+  expect(r.out, detail).not.toContain('finished work and is not changed');
+}
+
+describe('the archive move through the real lint and gate script', () => {
+  it('is a multi-line script lifted from each copy, and bash resolved', () => {
+    for (const [what, script] of SCRIPTS) expect(script.split('\n').length, what).toBeGreaterThan(1);
+    expect(NOTHING_TO_GATE.length, 'no echoed line found in the script').toBeGreaterThan(0);
+  });
+
+  // A POSIX host always has bash, so the executed cases below can never be skipped there unnoticed; the check is its own test, which the runner skips on Windows.
+  it.runIf(process.platform !== 'win32')('risk:regression bash resolved on a POSIX host', () => {
+    expect(noBash, `${BASH} did not run on a POSIX host; set ACCORD_BASH`).toBe(false);
+  });
+});
+
+describe.skipIf(noBash)('the archive move through the real lint and gate script - executed', { timeout: 60_000 }, () => {
+  it('risk:security a byte-identical move of an approved and verified ticket and its folder to accord/archive/ passes with lint only', () => {
+    const files = doneFiles('OLD-1');
+    eachScript(() => branch(files, move(files)), expectLintOnlyPass);
+    // The branch really holds the move: nothing left under tickets, the three files under archive.
+    const { repo } = branch(files, move(files));
+    expect(existsSync(join(repo, 'accord', 'tickets', 'OLD-1.md'))).toBe(false);
+    expect(gitRun(repo, 'ls-tree', '-r', '--name-only', 'HEAD', '--', 'accord/archive/').trim().split('\n').length).toBe(3);
+  });
+
+  const OLD = doneFiles('OLD-1');
+  const FROZEN = (path: string): string => `${path}: a file in accord/archive/ is finished work and is not changed - restore it`;
+  const DROPPED_DRAFT: Entry[] = [
+    ['accord/tickets/OLD-3.md', '---\nid: OLD-3\nstatus: dropped\n---\n\n## Intent\nx\n\n## Dropped\nsuperseded\n'],
+  ];
+
+  it('risk:security moving the ticket file with one byte changed fails with the deletion refusal', () => {
+    eachScript(
+      () => branch(OLD, move(OLD, (path, data) => (path.endsWith('OLD-1.md') ? String(data) + 'x' : data))),
+      (r, what) => expectRefused(r, what, 'OLD-1'),
+    );
+  });
+
+  it('risk:security moving the ticket file intact but editing a folder record fails with the deletion refusal', () => {
+    eachScript(
+      () => branch(OLD, move(OLD, (path, data) => (path.endsWith('verification.md') ? String(data) + 'forged\n' : data))),
+      (r, what) => expectRefused(r, what, 'OLD-1'),
+    );
+  });
+
+  it('risk:security moving the ticket file intact but editing an evidence binary fails with the deletion refusal', () => {
+    eachScript(
+      () => branch(OLD, move(OLD, (path, data) => (path.endsWith('shot.bin') ? Buffer.concat([data as Buffer, Buffer.from([7])]) : data))),
+      (r, what) => expectRefused(r, what, 'OLD-1'),
+    );
+  });
+
+  it('risk:security leaving a folder file behind in accord/tickets/ fails with the deletion refusal', () => {
+    eachScript(
+      () => branch(OLD, move(OLD.filter(([path]) => !path.endsWith('verification.md')))),
+      (r, what) => expectRefused(r, what, 'OLD-1'),
+    );
+  });
+
+  it('risk:security adding a file to the archived folder fails with the deletion refusal', () => {
+    eachScript(
+      () => branch(OLD, move(OLD), (repo) => put(repo, 'accord/archive/OLD-1/extra.md', 'added\n')),
+      (r, what) => expectRefused(r, what, 'OLD-1'),
+    );
+  });
+
+  it('risk:security a file created in accord/tickets/<id>/ after the move fails with the deletion refusal', () => {
+    eachScript(
+      () => branch(OLD, move(OLD), (repo) => put(repo, 'accord/tickets/OLD-1/extra.md', 'left\n')),
+      (r, what) => expectRefused(r, what, 'OLD-1'),
+    );
+  });
+
+  it('risk:security an archive copy of a folder file that differs in file mode only fails', () => {
+    eachScript(
+      () =>
+        branch(OLD, move(OLD), (repo) => {
+          const path = 'accord/archive/OLD-1/verification.md';
+          // Where the file system keeps the mode bit, the index follows it; where it does not, the index entry is changed directly.
+          chmodSync(join(repo, ...path.split('/')), 0o755);
+          gitRun(repo, 'update-index', '--cacheinfo', `100755,${gitRun(repo, 'rev-parse', `HEAD:${path}`).trim()},${path}`);
+        }),
+      (r, what) => expectRefused(r, what, 'OLD-1'),
+    );
+  });
+
+  it('risk:regression deleting the ticket with no archive copy fails exactly as before', () => {
+    eachScript(
+      () => branch(OLD, (repo) => drop(repo, 'accord/tickets/OLD-1.md')),
+      (r, what) => expectRefused(r, what, 'OLD-1'),
+    );
+  });
+
+  it('risk:regression a dropped, unapproved draft moved to accord/archive/ passes', () => {
+    eachScript(() => branch(DROPPED_DRAFT, move(DROPPED_DRAFT)), expectLintOnlyPass);
+  });
+
+  // One test per name: each runs four branches through two scripts, and a slow host should not read the sum as a stall.
+  for (const id of ['ÉTÉ 1', 'X $(touch pwned) 1']) {
+    it(`risk:security the name ${JSON.stringify(id)} is one id, moved intact and never evaluated`, () => {
+      const files = doneFiles(id);
+      eachScript(
+        () => branch(files, move(files)),
+        (r, what, repo) => {
+          expectLintOnlyPass(r, what);
+          expect(existsSync(join(repo, 'pwned')), what).toBe(false);
+        },
+      );
+      eachScript(
+        () => branch(files, move(files, (path, data) => (path.endsWith('verification.md') ? String(data) + 'x' : data))),
+        (r, what) => expectRefused(r, what, id),
+      );
+    });
+  }
+
+  it('risk:security editing or deleting a file that is in accord/archive/ at the base fails naming the file, adding a new one passes', () => {
+    const frozen: Entry[] = [['accord/archive/OLD-2.md', doneTicket('OLD-2')]];
+    const failsFor = (r: Run, what: string, path: string): void => {
+      const detail = `${what}: ${r.out}${r.err}`;
+      expect(r.code, detail).toBe(1);
+      expect(r.out, detail).toContain(FROZEN(path));
+      expect(r.calls.length, detail).toBe(1);
+      expect(r.out, detail).not.toContain(NOTHING_TO_GATE);
+    };
+    eachScript(
+      () => branch(frozen, (repo) => put(repo, 'accord/archive/OLD-2.md', doneTicket('OLD-2') + 'edited\n')),
+      (r, what) => failsFor(r, what, 'accord/archive/OLD-2.md'),
+    );
+    eachScript(
+      () => branch(frozen, (repo) => drop(repo, 'accord/archive/OLD-2.md')),
+      (r, what) => failsFor(r, what, 'accord/archive/OLD-2.md'),
+    );
+    eachScript(
+      () => branch([...frozen, ['accord/archive/OLD-2/verification.md', 'v\n']], (repo) => put(repo, 'accord/archive/OLD-2/verification.md', 'forged\n')),
+      (r, what) => failsFor(r, what, 'accord/archive/OLD-2/verification.md'),
+    );
+  });
+
+  // A file turned into a symlink keeps its path but not its content. Where symlinks are not made, git reads a file holding the target as the link,
+  // so the two ways of making the link are two tests and the runner skips the one that does not fit the host.
+  const symlinkFails = (turn: (repo: string, path: string) => void): void => {
+    const frozen: Entry[] = [['accord/archive/OLD-2.md', doneTicket('OLD-2')]];
+    const failsFor = (r: Run, what: string, path: string): void => {
+      const detail = `${what}: ${r.out}${r.err}`;
+      expect(r.code, detail).toBe(1);
+      expect(r.out, detail).toContain(FROZEN(path));
+    };
+    eachScript(() => branch(frozen, (repo) => turn(repo, 'accord/archive/OLD-2.md')), (r, what) => failsFor(r, what, 'accord/archive/OLD-2.md'));
+  };
+
+  it.runIf(process.platform === 'win32')('risk:security turning a file that is in accord/archive/ at the base into a symlink entry fails naming the file', () => {
+    symlinkFails((repo, path) => {
+      put(repo, path, 'docs/readme.md');
+      gitRun(repo, 'update-index', '--cacheinfo', `120000,${gitRun(repo, 'hash-object', '-w', path).trim()},${path}`);
+    });
+  });
+
+  it.skipIf(process.platform === 'win32')('risk:security turning a file that is in accord/archive/ at the base into a symlink fails naming the file', () => {
+    symlinkFails((repo, path) => {
+      drop(repo, path);
+      symlinkSync('../../docs/readme.md', join(repo, ...path.split('/')));
+    });
+  });
+
+  it('risk:regression adding a dropped draft to accord/archive/ beside a file already there passes', () => {
+    const frozen: Entry[] = [['accord/archive/OLD-2.md', doneTicket('OLD-2')]];
+    eachScript(() => branch([...frozen, ...DROPPED_DRAFT], move(DROPPED_DRAFT)), expectLintOnlyPass);
+  });
+
+  // An epic goal that was never approved, verified or ac-hashed may be edited and moved in one pull request; one that carries approved_hash may not.
+  const epic = (extra: string, status: string): string => `---\nid: E-1\ntype: epic\nstatus: ${status}\n${extra}---\n\n## Intent\ngoal\n`;
+  const CHILD = doneFiles('S-1');
+  const cycleClose = (extra: string) => () =>
+    branch(
+      [['accord/tickets/E-1.md', epic(extra, 'draft')], ...CHILD],
+      (repo) => put(repo, 'accord/tickets/E-1.md', epic(extra, 'closed')),
+      (repo) => {
+        put(repo, 'accord/archive/E-1.md', readFileSync(join(repo, 'accord', 'tickets', 'E-1.md')));
+        drop(repo, 'accord/tickets/E-1.md');
+        move(CHILD)(repo);
+      },
+    );
+
+  it('risk:security an unprotected goal epic edited to closed in one commit and moved with its done children in the next passes with lint only', () => {
+    eachScript(cycleClose(''), expectLintOnlyPass);
+  });
+
+  it('risk:security the same two-commit branch fails for an epic that carries approved_hash at the base', () => {
+    eachScript(cycleClose('approved_hash: "fnv1a64:0000000000000000"\n'), (r, what) => {
+      expectRefused(r, what, 'E-1');
+      expect(r.out, what).not.toContain('S-1: an approved or done ticket');
+    });
+  });
+});

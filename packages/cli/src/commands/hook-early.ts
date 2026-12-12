@@ -141,9 +141,12 @@ export function isWake(opts: RunOptions): boolean {
   }
 }
 
-/** True when `branch` is a claim branch of a ticket that has a file in `<root>/accord/tickets/`, under the checkout's own `branch` and `branch_types` (RESEARCH Open Question 4). */
+/** True when `branch` is a claim branch of a ticket that has a file in `<root>/accord/tickets/` or a name in `<root>/accord/archive/`, under the checkout's own `branch` and `branch_types` (RESEARCH Open Question 4). */
 function opensOnTicket(root: string, branch: string, configText: string): boolean {
-  const ids = new Set(readdirSync(join(root, 'accord', 'tickets')).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -'.md'.length)));
+  const namesIn = (dir: string): string[] => readdirSync(dir).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -'.md'.length));
+  // the names in accord/archive/ count as ticket ids too: the branch of a ticket archived while its claim branch lives on still wakes the session; names only, no file is opened, and a missing folder is empty
+  const archived = existsSync(join(root, 'accord', 'archive')) ? namesIn(join(root, 'accord', 'archive')) : [];
+  const ids = new Set([...namesIn(join(root, 'accord', 'tickets')), ...archived]);
   const config = loadConfig('accord/config.yml', configText).config;
   const templates = expandBranchTypes([...new Set([DEFAULT_BRANCH_TEMPLATE, config?.branch].filter((t): t is string => t !== undefined))], branchTypesOf(config));
   const id = ticketOfBranch(branch, templates, (i) => ids.has(i), config);

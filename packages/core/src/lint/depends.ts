@@ -1,4 +1,5 @@
 // Spec §5: depends_on names tickets in this snapshot and never forms a cycle. Levels live in rules.ts.
+import { isArchivedId } from '../archive/lookup.js';
 import type { RepoSnapshot } from '../model/snapshot.js';
 import type { Draft, Rule } from './rules.js';
 
@@ -6,12 +7,12 @@ import type { Draft, Rule } from './rules.js';
 const known = (snapshot: RepoSnapshot, id: string): string[] =>
   (snapshot.tickets[id].frontmatter?.depends_on ?? []).filter((d) => Object.hasOwn(snapshot.tickets, d));
 
-/** One finding per id that names no ticket, at its array pointer. */
+/** One finding per id that names no ticket, live or archived, at its array pointer. */
 export const dependsUnknown: Rule['check'] = (snapshot) =>
   Object.values(snapshot.tickets).flatMap((t) =>
     (t.frontmatter?.depends_on ?? [])
       .map((d, i) => ({ d, i }))
-      .filter(({ d }) => !Object.hasOwn(snapshot.tickets, d))
+      .filter(({ d }) => !Object.hasOwn(snapshot.tickets, d) && !isArchivedId(snapshot, d))
       .map(({ d, i }) => ({
         file: t.file,
         pointer: `/depends_on/${i}`,

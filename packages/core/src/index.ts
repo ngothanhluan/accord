@@ -62,7 +62,7 @@ export type {
   PlanFix,
   PlanHunk,
 } from './model/snapshot.js';
-export { loadSnapshot } from './load/snapshot.js';
+export { loadSnapshot, withArchive } from './load/snapshot.js';
 export { debugHeadings, debugOpen, UNFINISHED_MARKER, unfinishedEpisode, unfinishedLine } from './load/unfinished.js';
 export { isResearchPath, isResearchRecord, recordHeaderFaults, RESEARCH_DIR } from './load/research.js';
 export { parseRounds, approachRiskPlace, cycleOpen, ROUND_RECORD_LINE, ROUND_RECORD_LINE_2 } from './round/record.js';
@@ -307,11 +307,15 @@ export type { FindingTally, ReviewRoundSummary, ReviewSummary } from './status/r
 export { rulesetText, sessionLine } from './status/session.js';
 export { nextRows, statusRows, waitingAge } from './status/rows.js';
 export { dashboard, isOpenWork } from './status/dashboard.js';
+export { CLOSED_STATUSES, isClosedStatus, isTerminalStatus } from './status/closed.js';
+export { ARCHIVE_DIR, archivedIds, archivedTicket, isArchivedId, isArchivePath, knownTicketId } from './archive/lookup.js';
+export { selectArchive } from './archive/select.js';
+export type { ArchiveHeld, ArchiveMove, ArchiveWhy } from './archive/select.js';
 export { setupSteps, trackerMcpMissing } from './status/setup.js';
 export type { SetupFacts } from './status/setup.js';
 export { changelogEntries, upgradeBody, upgradeNotes, UPGRADE_BODY_CAP } from './changelog/sections.js';
 export type { ChangelogEntry, ChangelogParts } from './changelog/sections.js';
-export { BASELINE_LISTED, baselineGap, branchGaps, deferredGaps, draftAge, draftStaleGaps, leftoverGaps, NO_COMMAND_BRANCH, SAFE_BRANCH, SAFE_ID, ticketIdleGaps } from './audit/hygiene.js';
+export { archiveDueGaps, BASELINE_LISTED, baselineGap, branchGaps, deferredGaps, draftAge, draftStaleGaps, leftoverGaps, NO_COMMAND_BRANCH, SAFE_BRANCH, SAFE_ID, ticketIdleGaps } from './audit/hygiene.js';
 export type { ClaimRefFact, OldDraft } from './audit/hygiene.js';
 export { KIND_IDS_SHOWN, kindGaps, repeatedKinds } from './audit/repeated-kinds.js';
 export { CODE_LISTED, codeGaps, worstFiles } from './audit/code.js';
@@ -320,7 +324,7 @@ export { deferredMark, ownerDeferred, ratingOf } from './tickets/deferred.js';
 export type { DeferredMark, DeferredRating, OwnerDeferred } from './tickets/deferred.js';
 export { rejectedLines, relatedIds, relatedParts, relatedText } from './tickets/related.js';
 export type { RelatedProduct } from './tickets/related.js';
-export { requestWords, similarTickets, STOP_WORDS, ticketFacts } from './tickets/similar.js';
+export { requestWords, similarTickets, STOP_WORDS, ticketFacts, ticketRequest } from './tickets/similar.js';
 export { DEFAULT_TITLE_RULE, TITLE_PLACEHOLDER, titleProblem, titleRuleLine, titleRuleOf } from './tickets/title.js';
 export type { TitleRule } from './tickets/title.js';
 export { parseSplit } from './tickets/split.js';

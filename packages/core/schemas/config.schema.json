@@ -254,6 +254,7 @@
     "stale_days": { "type": "string", "pattern": "^[1-9][0-9]{0,3}$" },
     "hook_mode": { "type": "string", "enum": ["full", "quiet"] },
     "stale_draft_days": { "type": "string", "pattern": "^[1-9][0-9]{0,3}$" },
+    "archive_after_days": { "type": "string", "pattern": "^[1-9][0-9]{0,3}$" },
     "people": {
       "type": "object",
       "propertyNames": { "pattern": "^[^@\\s]+@[^@\\s]+$" },
@@ -328,7 +329,8 @@
             "queue": { "$ref": "#/$defs/subject" },
             "people": { "$ref": "#/$defs/subject" },
             "conventions": { "$ref": "#/$defs/subject" },
-            "product": { "$ref": "#/$defs/subject" }
+            "product": { "$ref": "#/$defs/subject" },
+            "archive": { "$ref": "#/$defs/subject" }
           }
         },
         "legacy_subjects": {
@@ -349,7 +351,8 @@
             "queue": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/subject" } },
             "people": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/subject" } },
             "conventions": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/subject" } },
-            "product": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/subject" } }
+            "product": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/subject" } },
+            "archive": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/subject" } }
           }
         }
       }

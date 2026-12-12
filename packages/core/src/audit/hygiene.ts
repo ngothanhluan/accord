@@ -1,6 +1,7 @@
 // Phase 8.2 group 3 (work hygiene, D-01..D-06, D-10): the gaps `accord audit` prints about claimed tickets that went quiet, drafts nobody touched, and deferred items nobody decided. Pure: no node import, no
 // filesystem, no git; the CLI hands it rows and ages it already read, and the function that shows a person (D-08).
 import { LEGACY_ID } from '../lint/ids.js';
+import { cmpId } from '../status/dashboard.js';
 import type { RepoSnapshot } from '../model/snapshot.js';
 import type { StatusRow } from '../status/rows.js';
 import type { OwnerDeferred } from '../tickets/deferred.js';
@@ -85,6 +86,30 @@ export function draftStaleGaps(drafts: readonly OldDraft[], staleDraftDays: stri
         fix: !SAFE_ID.test(d.id) ? NO_COMMAND : !SAFE_BRANCH.test(d.queued) ? NO_COMMAND_BRANCH : `the owner merges the pull request of ${d.queued} first, then ask to pick up ${d.id} or accord drop ${d.id} --reason "<why>"`,
       };
     });
+}
+
+/** How many ids one `archive-due` line prints before it says how many more there are. */
+const ARCHIVE_DUE_SHOWN = 5;
+
+/**
+ * One `archive-due` gap when finished tickets that `accord archive` would move have had no activity for more than `archiveAfterDays` (strictly), else none. A done ticket is
+ * immutable, so the age the caller hands in counts from the ticket's last activity, which is the merge that finished it, never from a separately computed close time. The line
+ * holds the count and the first five ids in ticket-number order; an id a command line would read is counted and never printed. It only reminds: nothing here moves a ticket.
+ */
+export function archiveDueGaps(due: readonly { id: string; days: number }[], archiveAfterDays: string): AuditGap[] {
+  const past = due.filter((d) => d.days > Number(archiveAfterDays)).sort((a, b) => cmpId(a.id, b.id));
+  if (past.length === 0) return [];
+  const shown = past.filter((d) => SAFE_ID.test(d.id)).slice(0, ARCHIVE_DUE_SHOWN).map((d) => d.id);
+  const more = past.length - shown.length;
+  const named = shown.length === 0 ? `${more} with an id that is not printed` : more > 0 ? `${shown.join(', ')} and ${more} more` : shown.join(', ');
+  const count = past.length === 1 ? '1 finished ticket has' : `${past.length} finished tickets have`;
+  return [
+    {
+      id: 'archive-due',
+      text: `${count} stayed in accord/tickets/ over ${archiveAfterDays} days (archive_after_days ${archiveAfterDays}): ${named}`,
+      fix: "run accord archive --dry-run, then accord archive on the owner's yes",
+    },
+  ];
 }
 
 /** What a G2 fix says for a branch name a command line would read (Ruling "branch checks"). */

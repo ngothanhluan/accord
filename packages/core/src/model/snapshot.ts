@@ -60,6 +60,8 @@ export interface SnapshotInput {
   researchFacts?: Record<string, ResearchFact>;
   // Phase 15 D-29: ids of tickets whose code merged into the default ref, host-supplied by the dashboard's claim view. Absent when the host supplies none.
   mergedClaims?: string[];
+  // Host-supplied texts of named archived tickets and, for show, their folders, keyed by their accord/archive/ path. Absent when no reader asked; a file outside accord/archive/ is ignored.
+  archive?: Record<string, string>;
 }
 
 /**
@@ -215,7 +217,7 @@ export interface TicketFrontmatter {
   id: string; // 'LOGIN-1', kept verbatim (D-34)
   title: string;
   type: 'epic' | 'story' | 'bug';
-  status: 'draft' | 'open' | 'archived' | 'dropped';
+  status: 'draft' | 'open' | 'closed' | 'archived' | 'dropped';
   parent?: string; // 'EPIC-1'
   tracker?: Record<string, string>; // { shortcut: '1234' } — values are always strings
   ui: boolean; // defaults to false in the loader, not the schema (D-21)
@@ -542,6 +544,7 @@ export interface AccordConfig {
   stale_days?: string; // digits; YAML numerics stay strings
   hook_mode?: 'full' | 'quiet'; // Phase 08.9.2 D-02: quiet makes a session start print one line until /accord or a ticket's branch wakes accord; absent means full
   stale_draft_days?: string; // digits, default '90': an unclaimed ticket untouched longer is an old draft in accord audit
+  archive_after_days?: string; // digits, default '30': a finished ticket with no activity longer is named by accord audit as due for accord archive
   people?: Record<string, string>; // email -> 2 to 4 capital letters (IDS-1)
   legacy_ids?: string[]; // ticket ids exempt from the id convention (IDS-1)
   branch?: string; // claim branch template with exactly one {id} and at most one {type} and one {slug}; absent means 't/{id}'
@@ -663,4 +666,6 @@ export interface RepoSnapshot {
   repoHeads?: Record<string, Record<string, string>>;
   // Host-supplied by `accord lint`: the deliverable bytes of the three product files at the revision a pull request merges into (`--base`, else the default ref's tip) and the text of its glossary when it has one, or why the host could not read them. Absent when the host supplies none.
   productBase?: { bytes: number; glossary?: string } | { error: string };
+  // The files of SnapshotInput.archive parsed like a repository's own, every `file` still under accord/archive/. Archived tickets live only here, never in `tickets`, so no reader of the live tickets sees one; read it through archivedTicket. Absent when the host supplied none.
+  archive?: RepoSnapshot;
 }

@@ -2,6 +2,27 @@
 
 Each section lists what changes for tickets in flight and for repositories pinned to an older accord. A release pull request copies the `## Unreleased` section into its `release:` commit body and renames the section to the release version. From 0.30.0 each entry has three parts, New, Changes to watch and Fixes, and `accord upgrade` shows the Changes to watch first; earlier entries are prose.
 
+## Unreleased
+
+### New
+
+- `accord archive [--dry-run]` moves every finished ticket of origin's default branch, with its folder, into `accord/archive/`: each `accord/tickets/<id>.md` becomes `accord/archive/<id>.md` and each `accord/tickets/<id>/` becomes `accord/archive/<id>/`, as renames only, in one commit on a branch of its own named `archive/<date>[-<initials>]` that is pushed with a pull request for the owner to merge. A ticket is selected when its status is `closed`, `dropped` or the older `archived`, or when its records say it is done; an epic is selected by its status alone. A finished ticket is held back, with a `held:` line that says why, when a `Proposed:` line of its review or verification record is unanswered, when its parent epic is not closed or dropped, or when it is a dropped ticket a live ticket still depends on; a closed or dropped epic moves in the same commit as its finished children. The branch the move would leave is linted first, and `--dry-run` prints the plan and pushes nothing.
+- `status: closed` is a ticket status: verify and the lane S and lane R finish write it inside the ticket's own pull request, and `accord lint` accepts it. A ticket in `accord/archive/` keeps the status it ended with, because archived is a place, not a status; `archived` stays readable and is read as `closed`.
+- `accord show`, `accord related`, the duplicate check, the `depends_on` lookup and the claim-branch readers (the session hook, `accord worktree open`, `accord worktree clean`, `accord new ticket` and the `branch-orphan` check of `accord audit`) find a ticket that is only in `accord/archive/`. Nothing else reads the folder: a status list, the dashboard and every gate skip it unread.
+- `accord audit` prints one `archive-due` gap when finished tickets that `accord archive` would move have had no activity for more than `archive_after_days` days, with the count, the first five ids and the fix `run accord archive --dry-run, then accord archive on the owner's yes`. The age counts from the ticket's last activity, which for a finished ticket is the merge that finished it. The audit only reminds: nothing archives on its own.
+- Two keys in `accord/config.yml`: `archive_after_days` (a string of digits, default `'30'`) and `commits.subjects.archive` (default `archive: {id}`, where `{id}` is the whole branch name of the move, such as `archive/20261212-ln`); `accord subject archive <branch>` prints the subject.
+
+### Changes to watch
+
+- Run `accord upgrade` before the first archive pull request: the CI workflow it rewrites passes a pull request that holds only a byte-identical move of a done ticket and its folder into `accord/archive/`, and refuses any later edit to a file there. With the old workflow the same pull request fails its deletion check.
+- A repository pinned to an older accord refuses `status: closed`, `archive_after_days` and `commits.subjects.archive` in its schema, so write them only after the pin has moved.
+- Tickets in `accord/archive/` are no longer listed by `accord status` or the dashboard, and a gate does not read them. A ticket still in `accord/tickets/` is listed as before, so archive only the tickets the owner has decided are finished.
+- A ticket whose file reads `archived` is read as `closed` and nothing writes the old value; a ticket moved to `accord/archive/` is not edited, so its status is the one it ended with.
+
+### Fixes
+
+- None.
+
 ## 0.34.1 — 2026-12-11
 
 ### New

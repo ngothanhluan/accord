@@ -54,6 +54,7 @@ import { trust } from './commands/trust.js';
 import { testsBaseline } from './commands/tests-baseline.js';
 import { testsSkipped } from './commands/tests-skipped.js';
 import { drop } from './commands/drop.js';
+import { archive } from './commands/archive.js';
 import { upgrade } from './commands/upgrade.js';
 import { worktreeCheck, worktreeClean, worktreeOpen, worktreePush, worktreeSync } from './commands/worktree.js';
 import { loadClaimView, loadLight, loadNarrow, loadWithBranch, UsageError, withDefaultRef } from './load/fs.js';
@@ -456,10 +457,18 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
       setCode(drop(preflight(opts), id, o));
     });
 
+  program
+    .command('archive')
+    .description("move every finished ticket of origin's default branch, with its folder, into accord/archive/ on a new branch archive/<YYYYMMDD> (with -<initials> for a person with a people entry) and push it as renames only, printing each ticket moved or held and the branch to open a pull request from")
+    .option('--dry-run', 'print what would move and what is held, and write and push nothing')
+    .action((o: { dryRun?: boolean }) => {
+      setCode(archive(preflight(opts), o));
+    });
+
   // ST-LN-50 D-06: the subject of a commit accord writes, rendered from the team's template, so skills never carry a literal one.
   program
     .command('subject <name> <id> [tail...]')
-    .description('print the commit subject for a kind (claim, plan_ready, plan_round, approach_round, intent, ticket_understood, ticket_question, scout, drop, rebind, ruleset_backfill, queue, people, conventions, product) and a ticket id, from commits.subjects; for people the second argument is the email of the people entry, for conventions the UTC date of the conventions branch, for product the whole branch name of a product write; a tail, such as a round count, follows after one space')
+    .description('print the commit subject for a kind (claim, plan_ready, plan_round, approach_round, intent, ticket_understood, ticket_question, scout, drop, rebind, ruleset_backfill, queue, people, conventions, product, archive) and a ticket id, from commits.subjects; for people the second argument is the email of the people entry, for conventions the UTC date of the conventions branch, for product the whole branch name of a product write, for archive the whole branch name of an archive move; a tail, such as a round count, follows after one space')
     .action((name: string, id: string, tail: string[]) => {
       setCode(subject(preflight(opts), name, id, tail));
     });

@@ -3,7 +3,8 @@
 // out of new-ticket.ts unchanged so split.ts can use them without importing new-ticket.ts, which imports split.ts.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DEFAULT_PATTERN, initialsHolder, initialsOnRefs, loadSnapshot, SAFE_ID, similarTickets, ticketFacts } from '@accord-dev/accord-core';
+import { DEFAULT_PATTERN, initialsHolder, initialsOnRefs, isArchivedId, loadSnapshot, requestWords, SAFE_ID, similarTickets, ticketFacts } from '@accord-dev/accord-core';
+import { archiveMatches, withArchivedTickets } from '../load/archive-facts.js';
 import { doneRef, gitIsShallow, gitPeopleOnRefs, gitTicketIdsInHistory, gitUserEmail, loadRefInput, UsageError } from '../load/fs.js';
 import type { CommandContext } from '../run.js';
 
@@ -130,9 +131,9 @@ export function parseRelated(value: string | undefined): string[] | undefined {
   return ids;
 }
 
-/** ST-LN-22 T-07-16: every linked id names a ticket of the working tree or of the default branch. */
+/** ST-LN-22 T-07-16: every linked id names a ticket of the working tree, of the default branch or of accord/archive/ (a finished ticket is still one a new request may build on). */
 export function refuseUnknown(ids: readonly string[], view: Snapshot): void {
-  const known = (id: string): boolean => Object.hasOwn(view.tickets, id) || Object.hasOwn(view.defaultRef?.snapshot.tickets ?? {}, id);
+  const known = (id: string): boolean => Object.hasOwn(view.tickets, id) || Object.hasOwn(view.defaultRef?.snapshot.tickets ?? {}, id) || isArchivedId(view, id);
   const unknown = ids.filter((id) => !known(id));
   if (unknown.length > 0) {
     throw new UsageError('--related names ' + unknown.join(', ') + ', which is no ticket in this clone or on its default branch - nothing was written');
@@ -143,9 +144,10 @@ export function refuseUnknown(ids: readonly string[], view: Snapshot): void {
  * ST-LN-22 D-08: prints up to five `similar:` lines, or `similar: none`. With candidates and no `--related` it then refuses, so the
  * session judges them and runs the command again; with `--related` the lines stay in the output as the record of what was judged.
  * The refusal also prints the title rule line (ST-LN-22 D-08b), so the model reads the rule before it writes the title the second run is given.
+ * The finished tickets in accord/archive/ count too, as `archived`: one search of the archive for the request's words, then the few files it names are read, never the whole archive.
  */
-export function checkSimilar(view: Snapshot, request: string, out: CommandContext['stdout'], judged: boolean, ruleLine: string): void {
-  const found = similarTickets(request, ticketFacts(view));
+export function checkSimilar(view: Snapshot, request: string, out: CommandContext['stdout'], judged: boolean, ruleLine: string, root: string): void {
+  const found = similarTickets(request, ticketFacts(withArchivedTickets(view, root, archiveMatches(root, requestWords(request)))));
   if (found.length === 0) {
     out.write('similar: none\n');
     return;

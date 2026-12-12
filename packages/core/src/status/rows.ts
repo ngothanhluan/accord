@@ -2,10 +2,12 @@
 // A row is a trace of what is written in the files, never a verdict — a verdict comes from `gate ready`.
 import type { Lane, RepoSnapshot } from '../model/snapshot.js';
 import { lintSnapshot } from '../lint/index.js';
+import { isArchivedId } from '../archive/lookup.js';
 import { scoped } from '../gate/index.js';
 import { acHash, readyHash } from '../gate/hash.js';
 import { resolveStrictness } from '../config/strictness.js';
 import { issueLink, trackerKeyOf } from '../pr/tracker-line.js';
+import { isTerminalStatus } from './closed.js';
 import { DEFAULT_BRANCH_TEMPLATE, renderBranch } from './branch.js';
 import { doneOnDefault, nextStep, progressOf } from './stage.js';
 import type { Stage } from './stage.js';
@@ -13,7 +15,7 @@ import type { Stage } from './stage.js';
 export interface StatusRow {
   id: string; // file stem: 'LOGIN-1'
   type?: 'epic' | 'story' | 'bug'; // absent when the frontmatter failed the schema
-  status?: 'draft' | 'open' | 'archived' | 'dropped'; // absent when the frontmatter failed the schema; 'archived' and 'dropped' are the D-93 filter
+  status?: 'draft' | 'open' | 'closed' | 'archived' | 'dropped'; // absent when the frontmatter failed the schema; 'archived' and 'dropped' are the D-93 filter, and 'closed' is a finished ticket still listed
   parent?: string; // the D-92 grouping axis
   ui: boolean; // D-21: the loader defaults it to false
   errors: number; // ticket-scoped error findings from the one repo-wide lint
@@ -33,7 +35,7 @@ export interface StatusRow {
   tasksDone?: number;
   tasksTotal?: number;
   dependsOn?: string[]; // spec §5, as written
-  blockedBy?: string[]; // dependsOn entries whose ticket is not done; an unknown id blocks
+  blockedBy?: string[]; // dependsOn entries whose ticket is not done; an id neither done nor archived blocks, an archived id never does (location means finished)
   claimedBy?: string; // host-supplied author of the claim branch
   branch?: string; // the claim branch, or the name a new claim would use
   idleDays?: number; // whole days since the newest activity, present only when greater than stale_days
@@ -89,7 +91,7 @@ export function statusRows(snapshot: RepoSnapshot, now?: number, plain?: RepoSna
       const claims = snapshot.claims;
       const last = snapshot.lastActivity?.[ticket.id];
       const idle = now === undefined || last === undefined ? undefined : Math.floor((now - last) / 86400);
-      const open = fm?.status !== 'dropped' && fm?.status !== 'archived' && progress?.stage !== 'done';
+      const open = !isTerminalStatus(fm?.status) && progress?.stage !== 'done';
       const link = issueLink(snapshot.config, fm?.tracker, ticket.id);
       return {
         id: ticket.id,
@@ -120,7 +122,7 @@ export function statusRows(snapshot: RepoSnapshot, now?: number, plain?: RepoSna
                 : {}),
               tasksDone: progress.tasksDone,
               tasksTotal: progress.tasksTotal,
-              ...(deps === undefined ? {} : { dependsOn: deps, blockedBy: deps.filter((d) => !doneOnDefault(snapshot, d, plain ?? snapshot)) }),
+              ...(deps === undefined ? {} : { dependsOn: deps, blockedBy: deps.filter((d) => !isArchivedId(snapshot, d) && !doneOnDefault(snapshot, d, plain ?? snapshot)) }),
               ...(claims !== undefined && Object.hasOwn(claims, ticket.id) && !(snapshot.queued !== undefined && Object.hasOwn(snapshot.queued, ticket.id)) ? { claimedBy: claims[ticket.id] } : {}),
               branch:
                 snapshot.claimBranches !== undefined && Object.hasOwn(snapshot.claimBranches, ticket.id)
@@ -152,7 +154,6 @@ export function nextRows(rows: StatusRow[]): StatusRow[] {
       r.ready === 'ok' &&
       (r.blockedBy ?? []).length === 0 &&
       r.claimedBy === undefined &&
-      r.status !== 'archived' &&
-      r.status !== 'dropped',
+      !isTerminalStatus(r.status),
   );
 }

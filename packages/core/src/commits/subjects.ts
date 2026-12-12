@@ -19,16 +19,17 @@ export const SUBJECT_NAMES = [
   'people',
   'conventions',
   'product',
+  'archive',
 ] as const;
 export type SubjectName = (typeof SUBJECT_NAMES)[number];
 
 /**
  * Phase 8.1 D-06 (plan check W3a): the subjects accord commits on a branch that is not a ticket branch, so the commit rule (`commits.message`, judged by task-done and gate done on a ticket
- * branch alone) never reads them and `lint.commit-rule` does not judge them: `drop` on `drop/<id>` (commands/drop.ts), `queue` on `backlog/<id>-<date>` (commands/queue.ts) and `conventions` on `conventions/<date>` (commands/conventions.ts) and `product` on `rules/<date>-<initials>`, `glossary/<date>-<initials>` or `candidates/<date>-<initials>` (commands/product-write.ts), all cut from
+ * branch alone) never reads them and `lint.commit-rule` does not judge them: `drop` on `drop/<id>` (commands/drop.ts), `queue` on `backlog/<id>-<date>` (commands/queue.ts) and `conventions` on `conventions/<date>` (commands/conventions.ts) and `product` on `rules/<date>-<initials>`, `glossary/<date>-<initials>` or `candidates/<date>-<initials>` (commands/product-write.ts) and `archive` on `archive/<date>` or `archive/<date>-<initials>` (commands/archive.ts), all cut from
  * origin's default branch. Every other name is committed on the ticket branch and judged; a name added later is judged unless it is listed here on purpose. Like the `upgrade: accord <version>`
  * commit of a pin PR (an `upgrade/<version>` branch, no subject name), these are outside the rule.
  */
-export const OFF_TICKET_BRANCH: readonly SubjectName[] = ['drop', 'queue', 'conventions', 'product'];
+export const OFF_TICKET_BRANCH: readonly SubjectName[] = ['drop', 'queue', 'conventions', 'product', 'archive'];
 
 /** Today's text for each kind, so with no `commits.subjects` every subject is unchanged byte for byte. */
 export const DEFAULT_SUBJECTS: Readonly<Record<SubjectName, string>> = {
@@ -47,6 +48,7 @@ export const DEFAULT_SUBJECTS: Readonly<Record<SubjectName, string>> = {
   people: 'people: {id}', // Phase 8.1 W2: {id} holds the email of the people entry the worktree skill commits to the ticket branch, as `conventions` holds a date
   conventions: 'conventions: {id}', // Phase 8.1 G3a: {id} holds the UTC date of the conventions/<date> branch the conventions draft is committed on
   product: 'product: {id}', // {id} holds the whole branch name of a product write, such as rules/<date>-<initials>, as `conventions` holds a date
+  archive: 'archive: {id}', // {id} holds the whole branch name of the archive move, such as archive/<date>-<initials>, as `product` does
 };
 
 type WithCommits = Pick<AccordConfig, 'commits'> | undefined;

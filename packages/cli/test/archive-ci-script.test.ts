@@ -179,7 +179,7 @@ function expectLintOnlyPass(r: Run, what: string): void {
 }
 
 describe('the archive move through the real lint and gate script', () => {
-  it('is a multi-line script lifted from each copy, and bash resolved', () => {
+  it('risk:regression the CI script is a multi-line script lifted from each copy, and bash resolved', () => {
     for (const [what, script] of SCRIPTS) expect(script.split('\n').length, what).toBeGreaterThan(1);
     expect(NOTHING_TO_GATE.length, 'no echoed line found in the script').toBeGreaterThan(0);
   });

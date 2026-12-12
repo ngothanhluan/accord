@@ -1,6 +1,7 @@
 // ST-LN-2 `accord dashboard`: the sections and the rank, computed once so every runtime and the
 // panel show the same thing (D-02, D-06). Pure: reads the snapshot, returns data, no display text.
 import type { Lane, RepoSnapshot } from '../model/snapshot.js';
+import { isTerminalStatus } from './closed.js';
 import { nextRows, statusRows } from './rows.js';
 import type { StatusRow } from './rows.js';
 import { doneOnDefault, isDone, nextStep } from './stage.js';
@@ -114,7 +115,7 @@ function section(rows: StatusRow[], prio: Map<string, number>): DashboardSection
 function epicsSection(snapshot: RepoSnapshot, plain: RepoSnapshot): Dashboard['epics'] {
   const tickets = Object.entries(snapshot.tickets);
   const rows: EpicRow[] = tickets
-    .filter(([, t]) => t.frontmatter?.type === 'epic' && t.frontmatter.status !== 'archived' && t.frontmatter.status !== 'dropped')
+    .filter(([, t]) => t.frontmatter?.type === 'epic' && !isTerminalStatus(t.frontmatter.status))
     .map(([id, t]) => {
       const kids = tickets.filter(([, k]) => k.frontmatter?.parent === id && k.frontmatter.status !== 'dropped');
       return { id, ...(t.frontmatter?.lane === undefined ? {} : { lane: t.frontmatter.lane }), title: t.frontmatter?.title ?? '', done: kids.filter(([k]) => doneOnDefault(snapshot, k, plain)).length, total: kids.length };

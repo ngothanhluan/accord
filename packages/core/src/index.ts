@@ -307,6 +307,7 @@ export type { FindingTally, ReviewRoundSummary, ReviewSummary } from './status/r
 export { rulesetText, sessionLine } from './status/session.js';
 export { nextRows, statusRows, waitingAge } from './status/rows.js';
 export { dashboard, isOpenWork } from './status/dashboard.js';
+export { CLOSED_STATUSES, isClosedStatus, isTerminalStatus } from './status/closed.js';
 export { setupSteps, trackerMcpMissing } from './status/setup.js';
 export type { SetupFacts } from './status/setup.js';
 export { changelogEntries, upgradeBody, upgradeNotes, UPGRADE_BODY_CAP } from './changelog/sections.js';

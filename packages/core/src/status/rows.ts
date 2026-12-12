@@ -13,7 +13,7 @@ import type { Stage } from './stage.js';
 export interface StatusRow {
   id: string; // file stem: 'LOGIN-1'
   type?: 'epic' | 'story' | 'bug'; // absent when the frontmatter failed the schema
-  status?: 'draft' | 'open' | 'archived' | 'dropped'; // absent when the frontmatter failed the schema; 'archived' and 'dropped' are the D-93 filter
+  status?: 'draft' | 'open' | 'closed' | 'archived' | 'dropped'; // absent when the frontmatter failed the schema; 'archived' and 'dropped' are the D-93 filter, and 'closed' is a finished ticket still listed
   parent?: string; // the D-92 grouping axis
   ui: boolean; // D-21: the loader defaults it to false
   errors: number; // ticket-scoped error findings from the one repo-wide lint

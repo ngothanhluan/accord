@@ -34,7 +34,7 @@ import { claimTimesAt } from '../load/cycle-facts.js';
 import { gitDefaultRef, gitFilesAt, loadRefInput, UsageError } from '../load/fs.js';
 import { shown } from '../load/script-trust.js';
 import type { CommandContext } from '../run.js';
-import { archiveCommit } from './archive.js';
+import { archiveCommit, oddFolderNames } from './archive.js';
 import { NOTHING } from './branch-write.js';
 import { existingBranchRefusal, utcDate } from './queue.js';
 import { git, gitNoPrompt, gitOk } from './worktree.js';
@@ -241,7 +241,7 @@ export function cycleClose(ctx: CommandContext, name: string, opts: CycleCloseOp
   // The selection reads the state after this command's own edits: a goal epic closed or dropped here moves with its finished children in the same pull request.
   const edited = Object.fromEntries(Object.entries(result.files).filter(([file]) => file.startsWith(TICKETS)));
   const after = defaultTicketsWithRecords(root, base, edited);
-  const picked = selectArchive(after);
+  const picked = selectArchive(after, oddFolderNames(root, base));
   // A goal epic that carries approved_hash, verified or ac_hash on the default branch stays in accord/tickets/ with its finished children: the check that guards such a ticket in CI compares its text
   // before and after, so its edit and its move in one pull request would be refused. Its status edit still lands in commit 1; the next accord archive moves it unedited.
   const left = leftAtClose(
@@ -284,7 +284,7 @@ export function cycleClose(ctx: CommandContext, name: string, opts: CycleCloseOp
   if (opts.dryRun === true) {
     // the same lines as a real run, then the report the cycle's file would gain: no branch, object or temporary folder is made
     const own = result.files[path];
-    const report = own.slice(own.lastIndexOf('## Report')).split(/\r?\n/).map((l) => '  ' + l);
+    const report = own.slice(own.lastIndexOf('## Report')).split(/\r?\n/).map((l) => '  ' + plain(l));
     ctx.stdout.write(said + 'dry run: nothing was created, written or pushed\n' + report.join('\n').trimEnd() + '\n');
     return 0;
   }

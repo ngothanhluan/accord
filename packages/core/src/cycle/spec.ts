@@ -45,8 +45,15 @@ const NEWLINE = /\n/;
 /** The text of a new cycle file: its name, days and goals as frontmatter, in that order, and no body. The caller has judged every value against its rule, so none needs quoting. */
 export const newCycleText = (name: string, start: string, end: string, goals: readonly string[]): string => `---\nname: ${name}\nstart: ${start}\nend: ${end}\ngoals: [${goals.join(', ')}]\n---\n`;
 
-/** A value as it is printed in a reason: quoted, with any control character escaped, because a team wrote it and a terminal reads it. */
-export const shown = (value: string): string => JSON.stringify(value);
+// The characters that must reach neither a terminal nor a committed line: control (C0, DEL, C1), format (bidi overrides, zero-width marks) and the line and paragraph separators.
+const UNSAFE = '[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]';
+
+/** True when `text` holds a character a close may not print or commit as it is; the reason check and `shown` read the same class. */
+export const hasUnsafeChar = (text: string): boolean => new RegExp(UNSAFE, 'u').test(text);
+
+/** A value as it is printed in a reason or written in a report: quoted, with the control characters JSON escapes left escaped and every other unsafe character written as `<U+XXXX>`, because a team wrote it and a terminal reads it. */
+export const shown = (value: string): string =>
+  JSON.stringify(value).replace(new RegExp(UNSAFE, 'gu'), (ch) => '<U+' + (ch.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0') + '>');
 
 const stemOf = (path: string): string => {
   const file = path.slice(path.lastIndexOf('/') + 1);

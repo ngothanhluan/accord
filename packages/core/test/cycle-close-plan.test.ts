@@ -79,6 +79,12 @@ describe('closeProblems', () => {
     expect(closeProblems(def, cycle, fine({ drop: { 'E-3': 'the owner moved the date: see #12' } }))).toEqual([]);
   });
 
+  it('risk:security a reason that holds a bidi override, a zero-width mark, a soft hyphen or a C1 control character is refused', () => {
+    for (const reason of ['fine \u202Esdrawkcab', 'zero\u200Bwidth', 'soft\u00ADhyphen', 'isolate \u2066x', 'next\u0085line', 'tag \u{E0041}']) {
+      expect(has(closeProblems(def, cycle, fine({ drop: { 'E-3': reason } })), 'E-3', 'reason'), JSON.stringify(reason)).toBe(true);
+    }
+  });
+
   it('risk:complex-branching a done or carry answer for a goal already dropped, and a drop for a goal already closed, are refused', () => {
     const { def: held } = repo({ [P('E-1')]: epic('E-1', 'dropped'), [P('E-2')]: epic('E-2', 'closed'), [P('E-3')]: epic('E-3') }, goals);
     expect(has(closeProblems(held, cycle, fine({ done: ['E-1'], carry: ['E-2'] })), 'E-1', 'already dropped')).toBe(true);
@@ -163,6 +169,16 @@ describe('closeEdits', () => {
     const out = closeEdits(def, parseCycle(CYCLE, files[CYCLE]), answers({ done: ['E-1'], texts }), '2026-12-18').files[CYCLE];
     expect(out.replace(/\r\n/g, '')).not.toContain('\n');
     expect(out).toContain('- Goals done: E-1 "Say \\"hi\\"\\u0007"\r\n');
+  });
+
+  it('risk:security a goal title with a bidi override, a line separator or a C1 control character is written escaped, so the report holds none of them', () => {
+    const odd = laneTicket('E-1', { lane: 'S', frontmatter: ['status: open'], body: '## Done when\nx\n' }).replace('type: story', 'type: epic').replace('title: "Export"', 'title: "Ship \\u202Esdrawkcab \\u2028 \\u009B \\u200B"');
+    const files: Files = { [P('E-1')]: odd, [CYCLE]: cycleText('w50', ['E-1']) };
+    const { def, texts } = repo(files, ['E-1']);
+    expect(def.tickets['E-1'].frontmatter?.title).toContain('\u202E');
+    const out = closeEdits(def, parseCycle(CYCLE, files[CYCLE]), answers({ done: ['E-1'], texts }), '2026-12-18').files[CYCLE];
+    expect(out).not.toMatch(/[\u202E\u2028\u009B\u200B]/);
+    expect(out).toContain('- Goals done: E-1 "Ship <U+202E>sdrawkcab <U+2028> <U+009B> <U+200B>"\n');
   });
 
   it('risk:regression a close never writes a cycle key and never edits a ticket that is not a goal', () => {

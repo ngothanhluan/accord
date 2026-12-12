@@ -2,7 +2,8 @@
 // ticket here, passes the texts as SnapshotInput.archive, and core parses them into snapshot.archive, never into the live tickets.
 import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ARCHIVE_DIR, SAFE_ID } from '@accord-dev/accord-core';
+import { ARCHIVE_DIR, SAFE_ID, withArchive } from '@accord-dev/accord-core';
+import type { RepoSnapshot } from '@accord-dev/accord-core';
 import { gitFilesAt, UsageError } from './fs.js';
 import { runGitSync } from './git-spawn.js';
 
@@ -68,4 +69,24 @@ export function readArchived(root: string, ids: readonly string[], options: Read
     if (text !== undefined && !isBinary(text)) files[path] = text;
   }
   return files;
+}
+
+/**
+ * `snapshot` with the archived tickets, verifications and work records of `texts` (readArchived's answer) laid over its live ones, for a reader that shows an archived ticket as it shows a live
+ * one. Everything else (config, claims, git facts, tree) stays the live snapshot's; the load findings are the archive's own, each already naming its accord/archive/ path, so a finding about a live
+ * file never reaches an archived ticket's view. A live id keeps its live copy only when the archive holds no file for it.
+ */
+export function archivedView(snapshot: RepoSnapshot, texts: Record<string, string>): RepoSnapshot {
+  const archive = withArchive(snapshot, texts).archive;
+  if (archive === undefined) return snapshot;
+  // A snapshot that already carries an archive is shown without it: the overlay is the one view.
+  const live: RepoSnapshot = { ...snapshot };
+  delete live.archive;
+  return {
+    ...live,
+    tickets: Object.assign(Object.create(null), live.tickets, archive.tickets),
+    verifications: Object.assign(Object.create(null), live.verifications, archive.verifications),
+    ...(archive.work === undefined && live.work === undefined ? {} : { work: Object.assign(Object.create(null), live.work, archive.work) }),
+    errors: archive.errors,
+  };
 }

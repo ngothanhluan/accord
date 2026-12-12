@@ -10,7 +10,7 @@ import { stagesOffLines } from '../render/stages-off.js';
 import type { CommandContext } from '../run.js';
 import { withClaimPins } from '../load/claim-facts.js';
 import { approachFacts, claimNote } from './approval-blockers.js';
-import { requireLaneTicket, requireTicket } from './lane-args.js';
+import { requireLaneTicket, requireTicketOrArchived } from './lane-args.js';
 
 // Control, bidi and line-separator code points become one space each; nothing is cut or collapsed.
 const clean = (s: string): string => [...s].map((ch) => (isUnsafe(ch.codePointAt(0) ?? 0) ? ' ' : ch)).join('');
@@ -55,8 +55,15 @@ function offLines(ctx: CommandContext, lane: string | undefined, short: boolean)
   return off.length === 0 ? '' : (short ? '\n' : '\n\n') + off.join('\n') + '\n';
 }
 
+/** The context a reader of ticket `id` runs over: the given one, or for an id that is only in accord/archive/ one whose snapshot holds the archived ticket (a UsageError when it is in neither folder). */
+function archiveAware(ctx: CommandContext, id: string): CommandContext {
+  const found = requireTicketOrArchived(ctx, id);
+  return found.archived ? { ...ctx, snapshot: found.snapshot, plain: undefined } : ctx;
+}
+
 /** The detail of the lane ticket `id` as the claim view and the checkout read it; refuses a ticket with no lane (UsageError), as `show` does. */
-function laneDetail(ctx: CommandContext, id: string): TicketDetail {
+function laneDetail(given: CommandContext, id: string): TicketDetail {
+  const ctx = archiveAware(given, id);
   requireLaneTicket(ctx, id);
   const d = ticketDetail(ctx.snapshot, id, ctx.plain);
   if (d === undefined) throw new Error('no detail for ' + id); // unreachable after requireLaneTicket
@@ -91,9 +98,11 @@ export function show(ctx: CommandContext, id: string, options: { json?: boolean;
   if (options.short === true && options.approval !== true) throw new UsageError('--short goes with --approval');
   if (options.approval === true) {
     // The checkout, as `accord approve` reads it; no lane needed.
-    const ticket = requireTicket(ctx.plain ?? ctx.snapshot, id);
+    // An id that is only in accord/archive/ is read from there, over a snapshot that holds it.
+    const { ticket, snapshot: seen, archived } = requireTicketOrArchived({ ...ctx, snapshot: ctx.plain ?? ctx.snapshot }, id);
+    const view = archived ? { ...ctx, snapshot: seen, plain: seen } : ctx;
     // A load finding (a gherkin parse error) would print `none` and be approved: refuse instead.
-    const found = (ctx.plain ?? ctx.snapshot).errors.filter((f) => f.file === ticket.file);
+    const found = seen.errors.filter((f) => f.file === ticket.file);
     if (found.length > 0) {
       for (const f of found) ctx.stderr.write(f.file + (f.line === undefined ? '' : ':' + f.line) + ': ' + f.rule + ' ' + f.reason + '\n');
       ctx.stderr.write(ticket.file + ' has load findings; run accord lint\n');
@@ -104,15 +113,15 @@ export function show(ctx: CommandContext, id: string, options: { json?: boolean;
       // dropped, and on a ticket claimed under an older accord the open risk findings too, which block nothing there (D-02, D-22, RR-WR-01).
       // An open data-loss or security finding on the capped rules is listed apart: it blocks the approval, so it is no risk to accept.
       // `ctx.plain` is the whole checkout snapshot, so it holds the work records; without it the claims snapshot is read.
-      const facts = approachFacts(ctx, id);
+      const facts = approachFacts(view, id);
       const show = (rounds: { round: number; lines: string[] }[]): string[] => rounds.flatMap((r) => r.lines.map((l) => `round ${r.round}: ${l}`));
       // CR-01: a record accord cannot read is listed there too, as `record problem:` lines: the approval waits for it.
       const note = facts.error !== undefined && (facts.blocking.length > 0 || facts.problems.length > 0) ? claimNote(facts.error) : undefined;
       // ST-LN-50 D-08: the owner's report names the stages off for the ticket's lane, in plain text after the view (the colour map reads headings only).
-      ctx.stdout.write(colourApproval(approvalShort(ticket, show(facts.risks), show(facts.blocking), note, facts.problems, facts.unaccepted).split('\n').map(clean).join('\n'), ctx.stdout) + offLines(ctx, ticket.frontmatter?.lane, true));
+      ctx.stdout.write(colourApproval(approvalShort(ticket, show(facts.risks), show(facts.blocking), note, facts.problems, facts.unaccepted).split('\n').map(clean).join('\n'), ctx.stdout) + offLines(view, ticket.frontmatter?.lane, true));
       return 0;
     }
-    ctx.stdout.write(colourApproval(approvalView(ticket).split('\n').map(clean).join('\n'), ctx.stdout) + offLines(ctx, ticket.frontmatter?.lane, false));
+    ctx.stdout.write(colourApproval(approvalView(ticket).split('\n').map(clean).join('\n'), ctx.stdout) + offLines(view, ticket.frontmatter?.lane, false));
     return 0;
   }
   if (options.json === true) {

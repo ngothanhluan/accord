@@ -4,8 +4,9 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { readArchived } from '../src/load/archive-facts.js';
-import { cleanup, commitMsg, gitRun, makeRepo, run, writeFiles } from './helpers/repo.js';
-import { laneTicket, P } from '../../../test/helpers/lane.js';
+import { cleanup, commitAll, commitMsg, gitRun, makeLaneRepo, makeRepo, run, writeFiles } from './helpers/repo.js';
+import { done, laneTicket, P } from '../../../test/helpers/lane.js';
+import type { Files } from '../../../test/helpers/lane.js';
 
 const sandboxes: string[] = [];
 afterEach(() => {
@@ -146,3 +147,62 @@ describe('readArchived', () => {
   });
 });
 
+/** The files of a done lane M ticket `id`, every key moved from accord/tickets/ to accord/archive/ (byte copies of the done fixture). */
+function archivedDone(id: string, title = 'Export'): Files {
+  const files: Files = {};
+  done(files, id);
+  files[P(id)] = files[P(id)].replace('title: "Export"', 'title: "' + title + '"');
+  return Object.fromEntries(Object.entries(files).map(([path, text]) => [path.replace('accord/tickets/', 'accord/archive/'), text]));
+}
+
+describe('accord show of an archived ticket', () => {
+  /** A committed repository whose only A-1 is archived (T-1 stays live). */
+  function withArchivedShow(title?: string): string {
+    const repo = makeLaneRepo(archivedDone('A-1', title));
+    sandboxes.push(repo);
+    commitAll(repo);
+    return repo;
+  }
+
+  it('risk:regression accord show A-1 prints the archived ticket and every path it prints is under accord/archive/', async () => {
+    const r = await run(['show', 'A-1'], withArchivedShow());
+    expect(r.code, r.out + r.err).toBe(0);
+    expect(r.out).toContain('A-1 Export');
+    expect(r.out).toContain('Lane: M');
+    expect(r.out).toContain('Stage: done');
+    expect(r.out).not.toContain('accord/tickets/A-1');
+    expect(r.out).not.toContain('\\');
+    for (const m of r.out.matchAll(/accord\/[a-z]+\/[^\s]*/g)) expect(m[0].startsWith('accord/archive/'), m[0]).toBe(true);
+  }, 120_000);
+
+  it('risk:regression accord show A-1 --json gives the same fields as JSON', async () => {
+    const repo = withArchivedShow();
+    const json = JSON.parse((await run(['show', 'A-1', '--json'], repo)).out);
+    expect(json).toMatchObject({ id: 'A-1', title: 'Export', lane: 'M', stage: 'done' });
+    expect(json.criteria.map((c: { id: string }) => c.id)).toEqual(['ac-1', 'ac-2']);
+    const text = await run(['show', 'A-1'], repo);
+    expect(text.out.split('\n')[0]).toBe('A-1 ' + json.title);
+  }, 120_000);
+
+  it('risk:regression accord show A-1 --approval prints the archived ticket\'s approval view', async () => {
+    const repo = withArchivedShow();
+    for (const args of [['show', 'A-1', '--approval'], ['show', 'A-1', '--approval', '--short']]) {
+      const r = await run(args, repo);
+      expect(r.code, r.out + r.err).toBe(0);
+      expect(r.out, args.join(' ')).toContain('export writes a csv');
+      expect(r.out).not.toContain('accord/tickets/A-1');
+    }
+  }, 120_000);
+
+  it('risk:regression accord show NOPE-1 exits 2 and names both folders', async () => {
+    const r = await run(['show', 'NOPE-1'], withArchivedShow());
+    expect(r.code).toBe(2);
+    expect(r.err).toContain('no ticket NOPE-1 in accord/tickets/ or accord/archive/');
+  }, 120_000);
+
+  it('risk:security an archived title with a control character prints it as a space', async () => {
+    const r = await run(['show', 'A-1'], withArchivedShow('Bad\u001b[31m x\u202ey'));
+    expect(r.code, r.out + r.err).toBe(0);
+    expect(r.out.split('\n')[0]).toBe('A-1 Bad [31m x y');
+  }, 120_000);
+});

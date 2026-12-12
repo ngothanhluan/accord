@@ -4,8 +4,9 @@
 // for. The command creates no worktree and claims no story: each story is picked up later in its own worktree.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { insertTeamSections, nextTicketId, parseSplit, setFrontmatterKey, similarTickets, templates, ticketFacts, titleProblem, titleRuleLine, TRACKER_KEY, trackerKeyOk } from '@accord-dev/accord-core';
+import { insertTeamSections, nextTicketId, parseSplit, setFrontmatterKey, requestWords, similarTickets, templates, ticketFacts, titleProblem, titleRuleLine, TRACKER_KEY, trackerKeyOk } from '@accord-dev/accord-core';
 import type { Lane, Split } from '@accord-dev/accord-core';
+import { archiveMatches, withArchivedTickets } from '../load/archive-facts.js';
 import { UsageError } from '../load/fs.js';
 import type { CommandContext } from '../run.js';
 import { creatorEntry, ID, parseRelated, PLACEHOLDER, printable, refuseBadConfig, refuseUnknown, usedIds, withDefaultBranch } from './ticket-shared.js';
@@ -93,7 +94,10 @@ export function writeSplit(ctx: CommandContext, split: Split, options: { queue?:
   const facts = ticketFacts(view);
   const shown: string[] = [];
   for (const item of [{ title: split.title, intent: split.intent }, ...split.stories]) {
-    for (const t of similarTickets([item.title, ...item.intent].join('\n'), facts)) {
+    const request = [item.title, ...item.intent].join('\n');
+    // The finished tickets of accord/archive/ that share a word with this item are found as the live ones are, each with its own search of the archive.
+    const hits = archiveMatches(ctx.root, requestWords(request));
+    for (const t of similarTickets(request, hits.length === 0 ? facts : ticketFacts(withArchivedTickets(view, ctx.root, hits)))) {
       const line = 'similar: ' + t.id + ' "' + printable(t.title) + '" (' + t.status + ')';
       if (!shown.includes(line)) shown.push(line);
     }

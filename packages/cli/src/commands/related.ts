@@ -5,14 +5,15 @@
 // branch's own change to them (`productChange`, the one git diff the review package uses too). `--out <file>` writes it into the report folder. This command spawns nothing itself.
 // A ticket claimed at or after PRODUCT_RULES_FROM is also given the glossary and the business rules by the planner, scout, critic and judge files and by the bare text, the scout the glossary alone; the Rejected lines of business-rules.md join those of conventions.md,
 // and the judge's change block covers the glossary and the business rules as well, with the rules the ticket adds named.
-import { BUSINESS_RULES_FILE, claimPinBefore, CONVENTIONS_FILE, deliveredLines, deliveredRules, epicBlock, GLOSSARY_FILE, PRODUCT_RULES_FROM, productBlocks, relatedParts, relatedText } from '@accord-dev/accord-core';
+import { BUSINESS_RULES_FILE, claimPinBefore, CONVENTIONS_FILE, deliveredLines, deliveredRules, epicBlock, GLOSSARY_FILE, PRODUCT_RULES_FROM, productBlocks, relatedParts, relatedText, requestWords, ticketRequest } from '@accord-dev/accord-core';
+import { archiveMatches, withArchivedTickets } from '../load/archive-facts.js';
 import { withClaimPins } from '../load/claim-facts.js';
 import { defaultRefOf, UsageError } from '../load/fs.js';
 import { cliRuleset, productChange, readProductText, resolveCommit } from '../load/product.js';
 import { DELIVERED_FILE, writeAgentFile, writeDeliveredFile } from '../load/report.js';
 import type { CommandContext } from '../run.js';
 import { epicSnapshot } from './anchor.js';
-import { requireTicket } from './lane-args.js';
+import { requireTicketOrArchived } from './lane-args.js';
 import { withDefaultBranch } from './ticket-shared.js';
 
 /** The agents `--for` writes a file for (D-20, R-2). */
@@ -23,10 +24,16 @@ export function related(ctx: CommandContext, id: string, options: { for?: string
   const role = RELATED_ROLES.find((r) => r === options.for);
   if (options.for !== undefined && role === undefined) throw new UsageError(`--for takes one of ${RELATED_ROLES.join(', ')}`);
   if (role === undefined && options.out !== undefined) throw new UsageError(`--out goes with --for <${RELATED_ROLES.join('|')}>: it writes the file that agent is given`);
-  requireTicket(ctx.snapshot, id);
+  // A finished ticket moved to accord/archive/ is accepted by id as well.
+  const found = requireTicketOrArchived(ctx, id);
   // The default branch's tickets count as well as the working tree's (a finished ticket may not be in a clone's checkout yet); the
   // whole ref is read, not only the ids the working tree holds, so a similar ticket that exists only there is found.
-  const view = ctx.snapshot.defaultRef === undefined ? withDefaultBranch(ctx) : ctx.snapshot;
+  const base = ctx.snapshot.defaultRef === undefined ? withDefaultBranch(ctx) : ctx.snapshot;
+  // The archived tickets that share a word with this ticket's title and Intent are found with one search and only those files are read, so their Vetoes and Decisions still reach the scout and the critic;
+  // an archived ticket named by id is mounted too, as the ticket the suggestions start from.
+  const asked = found.archived ? [id] : [];
+  const hits = archiveMatches(ctx.root, requestWords(ticketRequest(found.ticket)));
+  const view = withArchivedTickets(base, ctx.root, [...new Set([...asked, ...hits])]);
   // A ticket claimed at or after PRODUCT_RULES_FROM is given the glossary, the business rules and the Rejected lines of both files; an older claim keeps the text it always had. The claim pin decides, never the working-tree pin.
   const withRules = !claimPinBefore(withClaimPins(ctx.root, ctx.snapshot, id), id, PRODUCT_RULES_FROM);
   if (role === undefined) {
@@ -48,7 +55,7 @@ export function related(ctx: CommandContext, id: string, options: { for?: string
       ruleset: cliRuleset(),
       // R-12 (D-32): the related tickets and the epic block are ticket text, delivered as the ticket gates leave them; no line check is added to them.
       related: role === 'judge' ? undefined : relatedParts(view, id),
-      epic: epicBlock(epicSnapshot(ctx, id), id),
+      epic: epicBlock(epicSnapshot(found.archived ? { ...ctx, snapshot: found.snapshot } : ctx, id), id),
       conventions: copy(CONVENTIONS_FILE),
       ...(withRules ? { glossary: copy(GLOSSARY_FILE), rules } : {}),
       // D-30: the judge's `## Product files changed` is the same loader call, with the same arguments, as the review package's

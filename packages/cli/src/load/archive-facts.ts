@@ -90,3 +90,42 @@ export function archivedView(snapshot: RepoSnapshot, texts: Record<string, strin
     errors: archive.errors,
   };
 }
+
+/** How many archived files a duplicate check or a related search reads at most: the archive may hold thousands, a search aid never reads them all. */
+export const ARCHIVE_SIMILAR_CAP = 20;
+
+// A search word is what core's requestWords keeps; anything else is dropped before git sees it, so no word can be read as an option or a pathspec.
+const SEARCH_WORD = /^[a-z0-9]+$/;
+const ARCHIVED_FILE = new RegExp('^' + ARCHIVE_DIR + '([^/]+)\\.md$');
+
+/**
+ * The ids of the archived tickets whose file holds at least one of `words` as a whole word, in any case, from one `git grep` over accord/archive/ (the working tree, files git does not
+ * track yet included), at most `cap` of them, in name order. No searchable word means no spawn. Only `accord/archive/<id>.md` with a safe id counts: a record in a ticket's folder does not.
+ * A search aid never fails a command, so any git failure (and git's own exit 1 for no match) gives none.
+ */
+export function archiveMatches(root: string, words: Iterable<string>, cap = ARCHIVE_SIMILAR_CAP): string[] {
+  const searchable = [...new Set(words)].filter((w) => SEARCH_WORD.test(w));
+  if (searchable.length === 0) return [];
+  let listed: string;
+  try {
+    listed = runGitSync(['--literal-pathspecs', 'grep', '-l', '-z', '-i', '-F', '-w', '-I', '--untracked', ...searchable.flatMap((w) => ['-e', w]), '--', 'accord/archive'], {
+      cwd: root,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      maxBuffer: 64 * 1024 * 1024,
+    });
+  } catch {
+    return [];
+  }
+  const ids = new Set<string>();
+  for (const path of listed.split('\0')) {
+    const id = ARCHIVED_FILE.exec(path)?.[1];
+    if (id !== undefined && SAFE_ID.test(id)) ids.add(id);
+  }
+  return [...ids].sort().slice(0, Math.max(0, cap));
+}
+
+/** `snapshot` with the ticket files of the archived `ids` mounted as snapshot.archive (frontmatter and Intent are all a search reads), or `snapshot` itself when there are none. */
+export function withArchivedTickets(snapshot: RepoSnapshot, root: string, ids: readonly string[]): RepoSnapshot {
+  return ids.length === 0 ? snapshot : withArchive(snapshot, readArchived(root, ids));
+}

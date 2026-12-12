@@ -1,6 +1,7 @@
 // ST-LN-22 D-09: what the scout at intent and the critic at approach are given about the tickets related to one ticket: the
 // Vetoes and Decisions those tickets hold. Built here, by the CLI's `accord related <id>`, so no skill sends an agent to
 // open other tickets. Pure: no node import, no filesystem; the CLI hands it the snapshot it loaded (working tree plus default branch).
+import { archivedTicket } from '../archive/lookup.js';
 import { headingKey } from '../load/sections.js';
 import type { RepoSnapshot, Ticket } from '../model/snapshot.js';
 import { glossaryBlock, rulesBlock } from '../product/assemble.js';
@@ -15,17 +16,17 @@ const SECTIONS = ['Vetoes', 'Decisions'];
 
 /**
  * The ticket as the working tree holds it, else as the default branch does (the choice `ticketFacts` makes: a copy that fails the schema
- * gives way to one that passes). A ticket that fails the schema everywhere is still returned, so the caller can tell it from no ticket.
+ * gives way to one that passes), else the archived one the host handed over. A ticket that fails the schema everywhere is still returned, so the caller can tell it from no ticket.
  */
 function copyOf(snapshot: RepoSnapshot, id: string): Ticket | undefined {
   const onDefault = snapshot.defaultRef?.snapshot.tickets;
   const copies = [snapshot.tickets, onDefault ?? {}].filter((tickets) => Object.hasOwn(tickets, id)).map((tickets) => tickets[id]);
-  return copies.find((t) => t.frontmatter !== undefined) ?? copies[0];
+  return copies.find((t) => t.frontmatter !== undefined) ?? copies[0] ?? archivedTicket(snapshot, id);
 }
 
 /**
- * The ids of the tickets related to `id`, at most `limit`: first the ids its `related:` list names that are tickets of the working tree or
- * the default branch, in the order written, then the tickets the similarity search finds for its title and Intent, best first, with the
+ * The ids of the tickets related to `id`, at most `limit`: first the ids its `related:` list names that are tickets of the working tree, the
+ * default branch or the archive, in the order written, then the tickets the similarity search finds for its title and Intent, best first, with the
  * ticket itself and the ids already listed left out. A ticket that fails the schema has no status to print and is never listed. An id that
  * is no ticket gives an empty list.
  */
@@ -70,7 +71,9 @@ export function relatedParts(snapshot: RepoSnapshot, id: string): RelatedParts |
     const ticket = copyOf(snapshot, rid) as Ticket;
     const fm = ticket.frontmatter as NonNullable<Ticket['frontmatter']>;
     if (k > 0) lines.push('');
-    lines.push(`## ${rid} "${printable(fm.title)}" (${fm.status})`);
+    // Location in the archive means finished, so an archived ticket prints `archived` whatever status its file says.
+    const status = ticket === archivedTicket(snapshot, rid) ? 'archived' : fm.status;
+    lines.push(`## ${rid} "${printable(fm.title)}" (${status})`);
     for (const name of SECTIONS) lines.push(`### ${name}`, ...sectionLines(ticket, name));
   });
   return { id, lines };

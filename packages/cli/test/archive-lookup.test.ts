@@ -1,12 +1,25 @@
 // A live ticket that depends on an archived one: location in accord/archive/ means finished, so every reader that asks "is this id a ticket" resolves it.
 // The table holds one row per id-resolving reader; a reader added later without the shared lookup fails its row.
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
-import { readArchived } from '../src/load/archive-facts.js';
-import { cleanup, commitAll, commitMsg, gitRun, makeLaneRepo, makeRepo, run, writeFiles } from './helpers/repo.js';
-import { done, laneTicket, P } from '../../../test/helpers/lane.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ARCHIVE_SIMILAR_CAP, archiveMatches, readArchived } from '../src/load/archive-facts.js';
+import { cleanup, commitAll, commitMsg, gitRun, makeEmptyRepo, makeLaneRepo, makeRepo, run, writeFiles } from './helpers/repo.js';
+import { CONFIG, done, laneTicket, P } from '../../../test/helpers/lane.js';
 import type { Files } from '../../../test/helpers/lane.js';
+
+// Counts the git spawns that search the archive, so "no searchable word, no search" is a measured fact.
+const greps = vi.hoisted(() => ({ n: 0 }));
+vi.mock('../src/load/git-spawn.js', async (original) => {
+  const real = await original<typeof import('../src/load/git-spawn.js')>();
+  return {
+    ...real,
+    runGitSync: (...args: Parameters<typeof real.runGitSync>) => {
+      if (args[0].includes('grep')) greps.n++;
+      return real.runGitSync(...args);
+    },
+  };
+});
 
 const sandboxes: string[] = [];
 afterEach(() => {
@@ -204,5 +217,143 @@ describe('accord show of an archived ticket', () => {
     const r = await run(['show', 'A-1'], withArchivedShow('Bad\u001b[31m x\u202ey'));
     expect(r.code, r.out + r.err).toBe(0);
     expect(r.out.split('\n')[0]).toBe('A-1 Bad [31m x y');
+  }, 120_000);
+});
+
+// The related suggestions and the duplicate check look into the archive: one git grep for the request's words, then at most ARCHIVE_SIMILAR_CAP files read.
+const titled = (id: string, title: string, o: { vetoes?: string[]; decisions?: string[]; intent?: string } = {}): string =>
+  laneTicket(id, {
+    body: ['## Intent', o.intent ?? 'Owners can export their invoices as CSV.', '', '## Vetoes', ...(o.vetoes ?? []), '', '## Decisions', ...(o.decisions ?? []), '', '## Corrections', ''].join('\n'),
+  }).replace('title: "Export"', 'title: "' + title + '"');
+
+/** A committed repository holding the archived A-1 and the live B-2, plus the people entry a split needs. */
+function searchable(a1 = titled('A-1', 'Export invoices to CSV', { vetoes: ['- No semicolons.'], decisions: ['- D-01 Comma delimiter - "commas only"'] }), extra: Record<string, string> = {}): string {
+  const repo = makeEmptyRepo();
+  sandboxes.push(repo);
+  writeFiles(repo, { 'accord/config.yml': CONFIG + 'people:\n  "an@example.com": AN\n', 'accord/archive/A-1.md': a1, [P('B-2')]: titled('B-2', 'Export invoices as CSV'), ...extra });
+  commitAll(repo);
+  gitRun(repo, 'config', 'user.email', 'an@example.com');
+  return repo;
+}
+
+describe('archiveMatches', () => {
+  it('risk:regression no searchable word spawns no git grep, and a word spawns exactly one', () => {
+    const repo = searchable();
+    greps.n = 0;
+    expect(archiveMatches(repo, [])).toEqual([]);
+    expect(greps.n).toBe(0);
+    expect(archiveMatches(repo, ['invoices'])).toEqual(['A-1']);
+    expect(greps.n).toBe(1);
+  });
+
+  it('risk:security only accord/archive/<id>.md with a safe id is returned: a folder file, a dashed name and a word that is no option are inert', () => {
+    const repo = searchable(undefined, {
+      'accord/archive/A-1/notes.md': 'invoices in a note\n',
+      'accord/archive/-x.md': 'invoices\n',
+      'accord/archive/C-1.txt': 'invoices\n',
+      'accord/tickets/D-1.md': 'invoices\n',
+    });
+    expect(archiveMatches(repo, ['invoices'])).toEqual(['A-1']);
+    // a word that looks like an option or a path is passed as a pattern after -e and matches nothing
+    expect(archiveMatches(repo, ['--version', '../x', ':(top)', 'a b'])).toEqual([]);
+  });
+
+  it('risk:regression the answer is the first ARCHIVE_SIMILAR_CAP ids in order, found whether or not the file is committed, and a failing git gives none', () => {
+    const repo = searchable();
+    const many: Record<string, string> = {};
+    for (let i = 1; i <= ARCHIVE_SIMILAR_CAP + 5; i++) many[`accord/archive/M-${String(i).padStart(2, '0')}.md`] = 'zebra\n';
+    writeFiles(repo, many);
+    const ids = archiveMatches(repo, ['zebra']);
+    expect(ids).toHaveLength(ARCHIVE_SIMILAR_CAP);
+    expect(ids).toEqual([...ids].sort());
+    expect(archiveMatches(repo, ['zebra'], 3)).toHaveLength(3);
+    expect(archiveMatches(join(repo, 'no-such-folder'), ['zebra'])).toEqual([]);
+  });
+});
+
+describe('the duplicate check and an archived ticket', () => {
+  // accord assigns the id: the fixture's config has a people entry.
+  const NEW = ['new', 'ticket', '--lane', 'M', '--title', 'Export invoices as CSV'];
+
+  it('risk:regression new ticket prints the archived similar ticket as archived and refuses, writing nothing', async () => {
+    const repo = searchable();
+    const before = readdirSync(join(repo, 'accord', 'tickets')).sort();
+    const r = await run(NEW, repo);
+    expect(r.code, r.out + r.err).toBe(2);
+    expect(r.out).toContain('similar: A-1 "Export invoices to CSV" (archived)');
+    expect(r.err).toContain('--related');
+    expect(readdirSync(join(repo, 'accord', 'tickets')).sort()).toEqual(before);
+  }, 120_000);
+
+  it('risk:regression --related lets the creation through and the archived line stays as the record', async () => {
+    const repo = searchable();
+    const r = await run([...NEW, '--related', 'A-1'], repo);
+    expect(r.code, r.out + r.err).toBe(0);
+    expect(r.out).toContain('similar: A-1 "Export invoices to CSV" (archived)');
+  }, 120_000);
+
+  it('risk:regression a title with no searchable word runs no archive search and finds no archived ticket', async () => {
+    const repo = searchable();
+    greps.n = 0;
+    const r = await run(['new', 'ticket', '--lane', 'M', '--title', 'The and of'], repo);
+    expect(r.out).toContain('similar: none');
+    expect(greps.n).toBe(0);
+  }, 120_000);
+
+  it('risk:regression a split story that resembles an archived ticket is listed and the split waits for --related', async () => {
+    const repo = searchable();
+    writeFileSync(join(repo, 'split.yml'), ['title: Billing', 'intent:', '  - Money moves.', 'stories:', '  - title: Export invoices as CSV', '    intent: [Owners export invoices.]', '  - title: Zebra crossing paint', '    intent: [Paint the crossing.]', ''].join('\n'));
+    const r = await run(['new', 'ticket', '--type', 'epic', '--lane', 'L', '--split', 'split.yml'], repo);
+    expect(r.code, r.out + r.err).toBe(2);
+    expect(r.out, r.err).toContain('similar: A-1 "Export invoices to CSV" (archived)');
+    expect(r.err).toContain('--related');
+  }, 120_000);
+});
+
+describe('accord related and an archived ticket', () => {
+  it('risk:regression accord related B-2 lists the archived A-1 with its Vetoes and Decisions', async () => {
+    const r = await run(['related', 'B-2'], searchable());
+    expect(r.code, r.out + r.err).toBe(0);
+    expect(r.out).toContain(['## A-1 "Export invoices to CSV" (archived)', '### Vetoes', '- No semicolons.', '### Decisions', '- D-01 Comma delimiter - "commas only"'].join('\n'));
+  }, 120_000);
+
+  it('risk:regression accord related B-2 --for scout carries the same block into the scout file', async () => {
+    const r = await run(['related', 'B-2', '--for', 'scout'], searchable());
+    expect(r.code, r.out + r.err).toBe(0);
+    expect(r.out).toContain('## A-1 "Export invoices to CSV" (archived)');
+    expect(r.out).toContain('- No semicolons.');
+  }, 120_000);
+
+  it('risk:regression accord related A-1 and --for critic accept an archived id and print its related tickets', async () => {
+    const repo = searchable();
+    for (const args of [['related', 'A-1'], ['related', 'A-1', '--for', 'critic']]) {
+      const r = await run(args, repo);
+      expect(r.code, args.join(' ') + r.out + r.err).toBe(0);
+      expect(r.out).toContain('## B-2 "Export invoices as CSV" (open)');
+    }
+  }, 120_000);
+
+  it('risk:regression accord related NOPE-1 exits 2 and names both folders', async () => {
+    const r = await run(['related', 'NOPE-1'], searchable());
+    expect(r.code).toBe(2);
+    expect(r.err).toContain('no ticket NOPE-1 in accord/tickets/ or accord/archive/');
+  }, 120_000);
+
+  it('risk:security a hostile archived line is withheld naming the archive path and its title control character prints as a space', async () => {
+    const hostile = titled('A-1', 'Export invoices to\u001b[31m CSV', { vetoes: ['- hidden \u202e text'] });
+    const r = await run(['related', 'B-2'], searchable(hostile));
+    expect(r.code, r.out + r.err).toBe(0);
+    expect(r.out).toContain('accord/archive/A-1.md');
+    expect(r.out).not.toContain('hidden');
+    expect(r.out).toContain('## A-1 "Export invoices to [31m CSV" (archived)');
+  }, 120_000);
+
+  it('risk:regression a request with no searchable word reads no archived file', async () => {
+    const repo = searchable(undefined, { [P('B-2')]: titled('B-2', 'The and of', { intent: 'It is so.' }) });
+    greps.n = 0;
+    const r = await run(['related', 'B-2'], repo);
+    expect(r.code, r.out + r.err).toBe(0);
+    expect(greps.n).toBe(0);
+    expect(r.out).not.toContain('A-1');
   }, 120_000);
 });

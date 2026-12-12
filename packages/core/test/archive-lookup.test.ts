@@ -2,7 +2,7 @@
 // never reads as unknown and never blocks a dependant, and its content is never part of snapshot.tickets.
 import { describe, expect, it } from 'vitest';
 import { withheldTicketLine } from '../src/product/lines.js';
-import { archivedIds, archivedTicket, ARCHIVE_DIR, epicBlock, isArchivedId, isArchivePath, knownTicketId, lintSnapshot, loadSnapshot, statusRows } from '../src/index.js';
+import { archivedIds, archivedTicket, ARCHIVE_DIR, epicBlock, isArchivedId, isArchivePath, knownTicketId, lintSnapshot, loadSnapshot, relatedIds, relatedParts, relatedText, similarTickets, statusRows, ticketFacts } from '../src/index.js';
 import type { SnapshotInput } from '../src/index.js';
 import { CONFIG, laneTicket, P, PLAN } from '../../../test/helpers/lane.js';
 import type { Files } from '../../../test/helpers/lane.js';
@@ -137,3 +137,51 @@ describe('the archive mount keeps every record\'s path', () => {
   });
 });
 
+// Finished tickets still guard new work: the duplicate check and the related suggestions read the archived tickets the host handed over as snapshot.archive.
+const titled = (id: string, title: string, o: { vetoes?: string[]; decisions?: string[]; intent?: string } = {}): string =>
+  laneTicket(id, {
+    body: ['## Intent', o.intent ?? 'Owners can export their invoices as CSV.', '', '## Vetoes', ...(o.vetoes ?? []), '', '## Decisions', ...(o.decisions ?? []), '', '## Corrections', ''].join('\n'),
+  }).replace('title: "Export"', 'title: "' + title + '"');
+
+describe('archived tickets in the duplicate check and the related suggestions', () => {
+  const archived = (id: string, text: string) => ({ archive: { [A(id)]: text }, tree: [A(id)] });
+
+  it('risk:regression ticketFacts lists an archived ticket as archived, and a live ticket of the same id wins', () => {
+    const files = { [P('B-2')]: titled('B-2', 'Live two') };
+    const only = loadSnapshot({ files: { 'accord/config.yml': CONFIG, ...files }, ...archived('A-1', titled('A-1', 'Export invoices to CSV')) });
+    expect(ticketFacts(only).map((f) => [f.id, f.status])).toEqual([['A-1', 'archived'], ['B-2', 'open']]);
+    const both = loadSnapshot({ files: { 'accord/config.yml': CONFIG, ...files, [P('A-1')]: titled('A-1', 'Live copy') }, archive: { [A('A-1')]: titled('A-1', 'Archived copy') }, tree: [A('A-1'), P('A-1')] });
+    expect(ticketFacts(both).find((f) => f.id === 'A-1')).toMatchObject({ title: 'Live copy', status: 'open' });
+  });
+
+  it('risk:regression the duplicate check finds an archived ticket that shares words with the request', () => {
+    const snapshot = loadSnapshot({ files: { 'accord/config.yml': CONFIG }, ...archived('A-1', titled('A-1', 'Export invoices to CSV')) });
+    expect(similarTickets('Export invoices as CSV', ticketFacts(snapshot)).map((t) => [t.id, t.status])).toEqual([['A-1', 'archived']]);
+  });
+
+  it('risk:regression relatedIds of a live ticket lists an archived ticket with shared words, and relatedText prints its Vetoes and Decisions as archived', () => {
+    const files = { [P('B-2')]: titled('B-2', 'Export invoices as CSV') };
+    const text = titled('A-1', 'Export invoices to CSV', { vetoes: ['- No semicolons.'], decisions: ['- D-01 Comma delimiter - "commas only"'] });
+    const snapshot = loadSnapshot({ files: { 'accord/config.yml': CONFIG, ...files }, ...archived('A-1', text), tree: [A('A-1'), P('B-2')] });
+    expect(relatedIds(snapshot, 'B-2')).toEqual(['A-1']);
+    const printed = relatedText(snapshot, 'B-2') ?? '';
+    expect(printed).toContain(['## A-1 "Export invoices to CSV" (archived)', '### Vetoes', '- No semicolons.', '### Decisions', '- D-01 Comma delimiter - "commas only"'].join('\n'));
+  });
+
+  it('risk:regression an archived id is a ticket of relatedParts and its own related list is built', () => {
+    const files = { [P('B-2')]: titled('B-2', 'Export invoices as CSV') };
+    const snapshot = loadSnapshot({ files: { 'accord/config.yml': CONFIG, ...files }, ...archived('A-1', titled('A-1', 'Export invoices to CSV')), tree: [A('A-1'), P('B-2')] });
+    expect(relatedParts(snapshot, 'A-1')?.lines.join('\n')).toContain('## B-2 "Export invoices as CSV" (open)');
+    expect(relatedParts(snapshot, 'NOPE')).toBeUndefined();
+  });
+
+  it('risk:security a hostile line of an archived ticket is withheld naming the archive path, and a control character in its title prints as a space', () => {
+    const text = titled('A-1', 'Export invoices to\u001b[31m CSV', { vetoes: ['- hidden \u202e text'] });
+    const files = { [P('B-2')]: titled('B-2', 'Export invoices as CSV') };
+    const snapshot = loadSnapshot({ files: { 'accord/config.yml': CONFIG, ...files }, ...archived('A-1', text), tree: [A('A-1'), P('B-2')] });
+    const printed = relatedText(snapshot, 'B-2') ?? '';
+    expect(printed).toContain('accord/archive/A-1.md');
+    expect(printed).not.toContain('hidden');
+    expect(printed).toContain('## A-1 "Export invoices to [31m CSV" (archived)');
+  });
+});

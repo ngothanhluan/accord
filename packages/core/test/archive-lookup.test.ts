@@ -1,9 +1,10 @@
 // The one lookup for "is this id a ticket": live in accord/tickets/ or archived as a name accord/archive/<id>.md in the tree. Location in the archive means finished, so an archived id
 // never reads as unknown and never blocks a dependant, and its content is never part of snapshot.tickets.
 import { describe, expect, it } from 'vitest';
+import { withheldTicketLine } from '../src/product/lines.js';
 import { archivedIds, archivedTicket, ARCHIVE_DIR, epicBlock, isArchivedId, isArchivePath, knownTicketId, lintSnapshot, loadSnapshot, statusRows } from '../src/index.js';
 import type { SnapshotInput } from '../src/index.js';
-import { CONFIG, laneTicket, P } from '../../../test/helpers/lane.js';
+import { CONFIG, laneTicket, P, PLAN } from '../../../test/helpers/lane.js';
 import type { Files } from '../../../test/helpers/lane.js';
 
 const A = (id: string): string => ARCHIVE_DIR + id + '.md';
@@ -88,3 +89,51 @@ describe('an archived parent epic', () => {
     );
   });
 });
+
+describe('the archive mount keeps every record\'s path', () => {
+  const VERIFICATION = ['---', 'ticket: "E-1"', 'commit: "abcdef1"', 'reviewed_on: "2026-12-01"', '---', '', '## @ac-1 cart', 'Result: pass', 'Evidence: ran it', ''].join('\n');
+  const LEDGER = '## Tasks\n- task 1 done abcdef1\n';
+
+  it('risk:parsing the verification and the work record of an archived ticket keep their accord/archive/ path and no key of the live maps names it', () => {
+    const archive = { [A('E-1')]: epicText('E-1'), [ARCHIVE_DIR + 'E-1/verification.md']: VERIFICATION, [ARCHIVE_DIR + 'E-1/ledger.md']: LEDGER, [ARCHIVE_DIR + 'E-1/plan.md']: PLAN };
+    const snapshot = withArchive({}, archive, Object.keys(archive));
+    expect(snapshot.archive?.verifications['E-1']?.file).toBe(ARCHIVE_DIR + 'E-1/verification.md');
+    expect(snapshot.archive?.work?.['E-1']?.ledger?.file).toBe(ARCHIVE_DIR + 'E-1/ledger.md');
+    expect(snapshot.archive?.work?.['E-1']?.plan?.file).toBe(ARCHIVE_DIR + 'E-1/plan.md');
+    expect(snapshot.archive?.tree.every((p) => p.startsWith(ARCHIVE_DIR))).toBe(true);
+    for (const live of [snapshot.files, snapshot.tickets, snapshot.verifications, snapshot.work ?? {}]) {
+      expect(Object.keys(live).filter((k) => k.startsWith(ARCHIVE_DIR) || k.includes('E-1'))).toEqual([]);
+    }
+    expect(snapshot.errors).toEqual([]);
+  });
+
+  it('risk:parsing a finding about an archived file names the archive path, never accord/tickets/', () => {
+    const archive = { [A('B-1')]: 'no frontmatter at all\n', [ARCHIVE_DIR + 'B-2/verification.md']: VERIFICATION };
+    const found = withArchive({}, archive, Object.keys(archive)).archive?.errors ?? [];
+    expect(found.length).toBeGreaterThan(0);
+    for (const f of found) {
+      expect(f.file.startsWith(ARCHIVE_DIR), f.file).toBe(true);
+      expect(f.reason).not.toContain('accord/tickets/');
+    }
+    // no file outside accord/archive/ is read
+    expect(withArchive({}, { 'accord/tickets/X-1.md': epicText('X-1') }, []).archive?.tickets).toEqual({});
+  });
+
+  it('risk:regression epicBlock over an archived parent withholds a line the line check refuses, naming the archive path', () => {
+    const text = epicText('E-1', { vetoes: ['- No new dependency.'], decisions: ['- D-01 One cart \u202e hidden'] });
+    const line = text.split('\n').findIndex((l) => l.includes('\u202e')) + 1;
+    const snapshot = withArchive({ [P('S-3')]: story('S-3', 'E-1') }, { [A('E-1')]: text }, [A('E-1'), P('S-3')]);
+    const block = epicBlock(snapshot, 'S-3') ?? '';
+    expect(block).toContain(withheldTicketLine(A('E-1'), line));
+    expect(block).toContain('accord/archive/E-1.md');
+    expect(block).not.toContain('hidden');
+  });
+
+  it('risk:regression a live copy of the parent wins over the archived one', () => {
+    const files = { [P('S-3')]: story('S-3', 'E-1'), [P('E-1')]: epicText('E-1', { vetoes: ['- Live veto.'] }) };
+    const snapshot = withArchive(files, { [A('E-1')]: epicText('E-1', { vetoes: ['- Archived veto.'] }) }, [P('E-1'), P('S-3')]);
+    expect(epicBlock(snapshot, 'S-3')).toContain('- Live veto.');
+    expect(epicBlock(snapshot, 'S-3')).not.toContain('Archived veto');
+  });
+});
+

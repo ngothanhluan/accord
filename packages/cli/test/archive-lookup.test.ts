@@ -1,6 +1,9 @@
 // A live ticket that depends on an archived one: location in accord/archive/ means finished, so every reader that asks "is this id a ticket" resolves it.
 // The table holds one row per id-resolving reader; a reader added later without the shared lookup fails its row.
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { readArchived } from '../src/load/archive-facts.js';
 import { cleanup, commitMsg, gitRun, makeRepo, run, writeFiles } from './helpers/repo.js';
 import { laneTicket, P } from '../../../test/helpers/lane.js';
 
@@ -79,3 +82,67 @@ describe('a story whose parent epic is archived', () => {
     expect(r.out).not.toContain('is not an epic in this clone');
   }, 120_000);
 });
+
+describe('a parent that is no ticket anywhere', () => {
+  it('risk:regression accord related S-3 --for scout still prints the not-an-epic line when the parent is neither live nor archived', async () => {
+    const r = await run(['related', 'S-3', '--for', 'scout'], withParent('X-9'));
+    expect(r.code, r.out + r.err).toBe(0);
+    expect(r.out).toContain('parent X-9 is not an epic in this clone');
+    expect(r.out).not.toContain('## Epic X-9');
+  }, 120_000);
+});
+
+describe('readArchived', () => {
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+
+  /** A committed repository holding the archived A-1 with a text record, a note and a binary evidence file in its folder, and B-2 (a sibling whose name starts like A-1's folder is not needed). */
+  function archived(): string {
+    const repo = makeRepo();
+    sandboxes.push(repo);
+    writeFiles(repo, {
+      'accord/archive/A-1.md': laneTicket('A-1'),
+      'accord/archive/A-1/verification.md': 'verification text\n',
+      'accord/archive/A-1/notes/why.md': 'a note\n',
+      'accord/archive/A-10.md': laneTicket('A-10'),
+      'accord/archive/A-10/other.md': 'belongs to A-10\n',
+    });
+    mkdirSync(join(repo, 'accord/archive/A-1/evidence'), { recursive: true });
+    writeFileSync(join(repo, 'accord/archive/A-1/evidence/shot.png'), PNG);
+    gitRun(repo, 'config', 'user.email', 'an@example.com');
+    gitRun(repo, 'config', 'user.name', 'an');
+    commitMsg(repo, 'fixture');
+    return repo;
+  }
+
+  it('risk:regression the ticket file only, by default: no folder, no neighbour whose id starts the same', () => {
+    expect(Object.keys(readArchived(archived(), ['A-1']))).toEqual(['accord/archive/A-1.md']);
+    expect(Object.keys(readArchived(archived(), ['A-1', 'A-10', 'NOPE-1'])).sort()).toEqual(['accord/archive/A-1.md', 'accord/archive/A-10.md']);
+  });
+
+  it('risk:regression folders adds the text files git lists under the id\'s folder and leaves a binary evidence file out', () => {
+    const files = readArchived(archived(), ['A-1'], { folders: true });
+    expect(Object.keys(files).sort()).toEqual(['accord/archive/A-1.md', 'accord/archive/A-1/notes/why.md', 'accord/archive/A-1/verification.md']);
+    expect(files['accord/archive/A-1/verification.md']).toBe('verification text\n');
+  });
+
+  it('risk:regression at reads the ref, not the working tree, for the file and for the folder', () => {
+    const repo = archived();
+    writeFileSync(join(repo, 'accord/archive/A-1/verification.md'), 'edited after the commit\n');
+    writeFileSync(join(repo, 'accord/archive/A-1.md'), 'edited too\n');
+    const files = readArchived(repo, ['A-1'], { at: 'HEAD', folders: true });
+    expect(files['accord/archive/A-1/verification.md']).toBe('verification text\n');
+    expect(files['accord/archive/A-1.md']).toBe(laneTicket('A-1'));
+    expect(Object.keys(files).some((k) => k.endsWith('shot.png'))).toBe(false);
+    expect(readArchived(repo, ['A-1'], { folders: true })['accord/archive/A-1/verification.md']).toBe('edited after the commit\n');
+    expect(() => readArchived(repo, ['A-1'], { at: '--output=x' })).toThrow();
+  });
+
+  it('risk:security an id that fails SAFE_ID returns nothing and builds no path', () => {
+    const repo = archived();
+    // `accord/archive/../x.md` would be accord/x.md: a file there must stay unread
+    writeFiles(repo, { 'accord/x.md': 'outside the archive\n' });
+    for (const bad of ['../x', '..', 'a/b', '', '-x', 'A-1/../../x']) expect(readArchived(repo, [bad], { folders: true }), bad).toEqual({});
+    expect(readArchived(repo, ['../x'], { at: 'HEAD' })).toEqual({});
+  });
+});
+

@@ -322,7 +322,7 @@ function loadArchive(archive: Record<string, string>, configText?: string): Repo
   const errors = loaded.errors
     .filter((e) => e.file !== CONFIG)
     .map((e) => ({ ...e, file: toArchive(e.file), reason: e.reason.replaceAll(LIVE_DIR, ARCHIVE_DIR) }));
-  return { ...loaded, tickets, verifications, tree: loaded.tree.map(toArchive).sort(), errors, ...(work === undefined ? {} : { work }) };
+  return { ...loaded, tickets, verifications, tree: loaded.tree.filter((path) => path !== CONFIG).map(toArchive).sort(), errors, ...(work === undefined ? {} : { work }) };
 }
 
 /** `snapshot` with the archived files of `archive` (accord/archive/ path -> text) mounted as snapshot.archive; a snapshot that already has one is replaced. */

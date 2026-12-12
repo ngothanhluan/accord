@@ -3,6 +3,22 @@
 import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ARCHIVE_DIR, SAFE_ID } from '@accord-dev/accord-core';
+import { gitFilesAt, UsageError } from './fs.js';
+import { runGitSync } from './git-spawn.js';
+
+/** Which copy to read and how much of it. */
+export interface ReadArchivedOptions {
+  /** A git revision to read from; absent reads the working tree. */
+  at?: string;
+  /** Also read the text files under `accord/archive/<id>/` that git lists, a binary one left out. */
+  folders?: boolean;
+}
+
+// A command line is capped near 32 767 characters on Windows: the folder pathspecs go to git in batches.
+const BATCH = 100;
+
+/** True when the text holds a NUL byte, the sign git itself reads a file as binary by. */
+const isBinary = (text: string): boolean => text.includes('\0');
 
 /** The text of a regular file, or undefined when it is absent, a link or not a file: the walkers read regular files only, and so does this. */
 function regularText(path: string): string | undefined {
@@ -11,16 +27,45 @@ function regularText(path: string): string | undefined {
 }
 
 /**
- * The texts of `accord/archive/<id>.md` for each of `ids`, keyed by that repo-relative posix path; an id that is not archived has no key. An id that does not pass SAFE_ID is
- * skipped before any path is built, so a `parent:` or `depends_on:` value read from a hostile file can never name a file outside the archive.
+ * The paths git lists under `accord/archive/<id>/` for each of `ids` (already SAFE_ID): from the tree of `at`, or without it the index plus untracked files git does not ignore,
+ * the same set the loader's own listing is made from. A path comes from git NUL-separated and is kept only when it really sits in that folder.
  */
-export function readArchived(root: string, ids: readonly string[]): Record<string, string> {
+function folderPaths(root: string, ids: readonly string[], at: string | undefined): string[] {
+  const out: string[] = [];
+  for (let from = 0; from < ids.length; from += BATCH) {
+    const folders = ids.slice(from, from + BATCH).map((id) => ARCHIVE_DIR + id + '/');
+    const args = at === undefined ? ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...folders.map((f) => ':(literal)' + f)] : ['ls-tree', '-r', '-z', '--name-only', at, '--', ...folders];
+    let listed: string;
+    try {
+      listed = runGitSync(args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
+    } catch {
+      throw new UsageError('git could not list ' + ARCHIVE_DIR + ' in ' + (at ?? 'the working tree'));
+    }
+    for (const path of listed.split('\0')) if (folders.some((f) => path.startsWith(f))) out.push(path);
+  }
+  return [...new Set(out)];
+}
+
+/**
+ * The one reader of the archive: the texts of `accord/archive/<id>.md` for each of `ids`, keyed by that repo-relative posix path; an id that is not archived has no key.
+ * With `folders` it adds the text files git lists under `accord/archive/<id>/` (a binary file is left out); with `at` every file is read from that revision through one git
+ * batch instead of the working tree. An id that does not pass SAFE_ID is skipped before any path is built, so a `parent:` or `depends_on:` value read from a hostile file can never
+ * name a file outside the archive. Its callers are the readers that name an archived ticket: show and related, claim branches, the cycle report and find.
+ */
+export function readArchived(root: string, ids: readonly string[], options: ReadArchivedOptions = {}): Record<string, string> {
+  const { at, folders = false } = options;
+  // A revision that starts with a dash would be read by git as an option.
+  if (at !== undefined && (at === '' || at.startsWith('-'))) throw new UsageError('not a revision: ' + at);
+  const safe = [...new Set(ids.filter((id) => SAFE_ID.test(id)))];
+  const wanted = [...safe.map((id) => ARCHIVE_DIR + id + '.md'), ...(folders && safe.length > 0 ? folderPaths(root, safe, at) : [])];
   const files: Record<string, string> = {};
-  for (const id of ids) {
-    if (!SAFE_ID.test(id)) continue;
-    const path = ARCHIVE_DIR + id + '.md';
+  if (at !== undefined) {
+    for (const [path, text] of Object.entries(gitFilesAt(root, at, wanted))) if (!isBinary(text)) files[path] = text;
+    return files;
+  }
+  for (const path of wanted) {
     const text = regularText(join(root, path));
-    if (text !== undefined) files[path] = text;
+    if (text !== undefined && !isBinary(text)) files[path] = text;
   }
   return files;
 }

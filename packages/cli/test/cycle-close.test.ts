@@ -1,4 +1,5 @@
 // accord cycle close: one pushed branch holds the goal epic edits, the report and, in a second commit, the archive renames, with no checkout touched.
+import { execFileSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { afterEach, expect, it } from 'vitest';
@@ -351,4 +352,43 @@ it('risk:regression the report counts the work claimed within the cycle days fro
   expect(report).toContain('\n- Work claimed from 2026-12-07 to 2026-12-18: 4 tickets, 2 under goals (50%), 2 unplanned (Q-1, U-1)\n');
   // E-2 was a goal of the closed cycle w48 and is carried again: it has gone through two cycles
   expect(report.trimEnd().endsWith('- Carried through two or more cycles: E-2 (w48, w50) with no unfinished tickets')).toBe(true);
+}, 240_000);
+
+it('risk:security the dry run prints the report with a hostile goal title escaped, and a real run commits it escaped', async () => {
+  const c = cloneWith((root) => {
+    const hostile = goalEpic('E-1').replace('title: "Export"', 'title: "Ship \\u202Esdrawkcab \\u2028 \\u009B"');
+    writeFiles(root, { 'accord/cycles/w50.md': cycleFile('w50', ['E-1']), 'accord/tickets/E-1.md': hostile });
+  });
+  const raw = /[\u202E\u2028\u009B]/;
+  const dry = await run(['cycle', 'close', 'w50', '--done', 'E-1', '--dry-run'], c.root);
+  expect(dry.code, dry.out + dry.err).toBe(0);
+  expect(dry.out + dry.err).not.toMatch(raw);
+  expect(dry.out).toContain('- Goals done: E-1 "Ship <U+202E>sdrawkcab <U+2028> <U+009B>"');
+  const real = await run(['cycle', 'close', 'w50', '--done', 'E-1'], c.root);
+  expect(real.code, real.out + real.err).toBe(0);
+  const committed = gitRun(c.remote, 'show', 'cycle/w50-close~1:accord/cycles/w50.md');
+  expect(committed).not.toMatch(raw);
+  expect(committed).toContain('- Goals done: E-1 "Ship <U+202E>sdrawkcab <U+2028> <U+009B>"');
+}, 240_000);
+
+it('risk:regression a finished ticket whose folder holds a file name with a DEL character stays at the close, held with the line that says to rename it', async () => {
+  const c = cloneWith((root) => {
+    writeFiles(root, { 'accord/cycles/w50.md': cycleFile('w50', ['E-1']), 'accord/tickets/E-1.md': goalEpic('E-1') });
+    writeDoneFolder(root, 'S-1', doneText, { parent: 'E-1' });
+    writeDoneFolder(root, 'U-1', doneText);
+  });
+  // the name goes in with git's plumbing, since a checkout could not hold some of these names
+  const blob = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: c.root, input: 'evidence\n', encoding: 'utf8' }).trim();
+  execFileSync('git', ['update-index', '--add', '-z', '--index-info'], { cwd: c.root, input: `100644 ${blob}\taccord/tickets/U-1/evidence/a\x7fb.png\0` });
+  c.git('commit', '-q', '-m', 'a folder file with an odd name');
+  c.git('push', '-q', 'origin', 'main');
+  const r = await run(['cycle', 'close', 'w50', '--done', 'E-1'], c.root);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(lines(r.out).filter((l) => l.startsWith('moved: ') || l.startsWith('held: '))).toEqual([
+    'moved: E-1 (closed)',
+    'moved: S-1 (done)',
+    'held: U-1 - a file name under accord/tickets/U-1/ holds a quote, a backslash or a control character, which the CI check reads as another path; rename the file',
+  ]);
+  const second = gitRun(c.remote, 'rev-parse', 'cycle/w50-close').trim();
+  expect(gitRun(c.remote, 'ls-tree', '--name-only', second, 'accord/tickets/U-1.md').trim()).toBe('accord/tickets/U-1.md');
 }, 240_000);

@@ -10,7 +10,7 @@ import { markDropped } from '../write/dropped.js';
 import { setFrontmatterKey } from '../write/frontmatter.js';
 import { carriedThrough, workLine } from './report.js';
 import type { ClaimedWork } from './report.js';
-import { CYCLE_DIR, CYCLE_NAME, newCycleText, parseCycle, shown } from './spec.js';
+import { CYCLE_DIR, CYCLE_NAME, hasUnsafeChar, newCycleText, parseCycle, shown } from './spec.js';
 import type { CycleFile } from './spec.js';
 
 export { unfinishedChildren } from './report.js';
@@ -105,7 +105,7 @@ export function closeProblems(def: RepoSnapshot, cycle: CycleFile, answers: Clos
     if (!goals.has(id) || !SAFE_ID.test(id)) continue;
     const reason = reasonOf(answers, id);
     // a reason is written as one line under the epic's `## Dropped` heading, so it may not break the line, hold a control character or open a heading of its own
-    if (reason.trim() === '' || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(reason) || reason.trim().startsWith('#')) {
+    if (reason.trim() === '' || hasUnsafeChar(reason) || reason.trim().startsWith('#')) {
       problems.push(`the reason for dropping ${id} must be one line of plain text that does not start with #: ${shown(reason)}`);
     }
     if (!live(id)) problems.push(`${id} has no ticket on the default branch, so it cannot be dropped`);

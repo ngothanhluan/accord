@@ -21,7 +21,7 @@ Each section lists what changes for tickets in flight and for repositories pinne
 
 ### Changes to watch
 
-- Run `accord upgrade` before the first archive pull request: the CI workflow it rewrites passes a pull request that holds only a byte-identical move of a done ticket and its folder into `accord/archive/`, and refuses any later edit to a file there. With the old workflow the same pull request fails its deletion check.
+- Run `accord upgrade` before the first archive pull request: the CI workflow it rewrites passes a pull request that holds only a byte-identical move of a finished ticket and its folder into `accord/archive/` (it asks `accord archive --finished=<id> --base <rev>` and fails closed, so an approved ticket that never finished cannot be moved out of the gate), and refuses any later edit to a file there and any file added there that no moved ticket explains. With the old workflow the same pull request fails its deletion check.
 - A repository pinned to an older accord refuses `status: closed`, `archive_after_days` and `commits.subjects.archive` in its schema, so write them only after the pin has moved.
 - A repository pinned to an older accord refuses `commits.subjects.cycle` in its schema and ignores `accord/cycles/`, so start a cycle only after the pin has moved.
 - Tickets in `accord/archive/` are no longer listed by `accord status` or the dashboard, and a gate does not read them. A ticket still in `accord/tickets/` is listed as before, so archive only the tickets the owner has decided are finished.

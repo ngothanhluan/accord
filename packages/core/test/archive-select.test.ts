@@ -1,6 +1,6 @@
 // selectArchive: which tickets of the default branch's snapshot move to accord/archive/. Location means finished, so a ticket is a candidate by a finished status or by its records.
 import { describe, expect, it } from 'vitest';
-import { loadSnapshot, selectArchive } from '../src/index.js';
+import { finishedWhy, loadSnapshot, selectArchive } from '../src/index.js';
 import { CONFIG, done, laneTicket, P } from '../../../test/helpers/lane.js';
 import type { Files } from '../../../test/helpers/lane.js';
 
@@ -189,5 +189,28 @@ describe('selectArchive: the remaining holds', () => {
     expect(first.held.map((h) => h.id)).toEqual(['T-2', 'T-9', 'T-10']);
     expect(selectArchive(def)).toEqual(first);
     expect(selectArchive(snap(files))).toEqual(first);
+  });
+});
+
+describe('finishedWhy and the stay map', () => {
+  it('risk:security finishedWhy names a finished status or done records and says nothing for an approved open ticket, an unknown id or a ticket whose frontmatter failed', () => {
+    const files: Files = {
+      [P('O-1')]: laneTicket('O-1', { frontmatter: ['status: open', 'approved_hash: "fnv1a64:0000000000000000"', 'verified: []'] }),
+      [P('B-1')]: '---\nid: "B-1"\nbogus: yes\n---\n\n## Intent\nx\n',
+      [P('E-1')]: epic('E-1', 'open'),
+    };
+    done(files, 'D-1', { frontmatter: ['status: open'] });
+    files[P('C-1')] = plain('C-1', 'closed');
+    const def = snap(files);
+    expect(finishedWhy(def, 'D-1')).toBe('done');
+    expect(finishedWhy(def, 'C-1')).toBe('closed');
+    for (const id of ['O-1', 'B-1', 'E-1', 'Z-9', '__proto__']) expect(finishedWhy(def, id), id).toBeUndefined();
+  });
+
+  it('risk:regression a finished ticket named in the stay map is held with the reason it was given, and its neighbours still move', () => {
+    const def = snap({ [P('A-1')]: plain('A-1', 'closed'), [P('A-2')]: plain('A-2', 'closed') });
+    const picked = selectArchive(def, new Map([['A-1', 'a file name in its folder holds a quote']]));
+    expect(picked.move).toEqual([{ id: 'A-2', why: 'closed' }]);
+    expect(picked.held).toEqual([{ id: 'A-1', reason: 'a file name in its folder holds a quote' }]);
   });
 });

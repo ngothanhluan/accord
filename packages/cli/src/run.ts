@@ -461,7 +461,9 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     .command('archive')
     .description("move every finished ticket of origin's default branch, with its folder, into accord/archive/ on a new branch archive/<YYYYMMDD> (with -<initials> for a person with a people entry) and push it as renames only, printing each ticket moved or held and the branch to open a pull request from")
     .option('--dry-run', 'print what would move and what is held, and write and push nothing')
-    .action((o: { dryRun?: boolean }) => {
+    .option('--finished <id>', 'only say whether that ticket was finished at --base, by the rule that picks the tickets to archive (exit 0 finished, 1 not, 2 unreadable), and write and push nothing')
+    .option('--base <rev>', 'the revision --finished judges the ticket at')
+    .action((o: { dryRun?: boolean; finished?: string; base?: string }) => {
       setCode(archive(preflight(opts), o));
     });
 

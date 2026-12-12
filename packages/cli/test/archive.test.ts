@@ -7,7 +7,7 @@ import { doneTicket, makeClone } from './helpers/worktree.js';
 import type { Clone } from './helpers/worktree.js';
 import { archiveFixture, commitAll, gitRun, run, writeDoneFolder, writeFiles } from './helpers/repo.js';
 import { LANE_BODY, laneTicket } from '../../../test/helpers/lane.js';
-import { selectArchive } from '@accord-dev/accord-core';
+import { selectArchive, setFrontmatterKey } from '@accord-dev/accord-core';
 import { defaultTicketsWithRecords } from '../src/load/archive-facts.js';
 
 const clones: Clone[] = [];
@@ -267,4 +267,74 @@ it('risk:regression defaultTicketsWithRecords applies overrides before loading, 
   ]);
   // the ref itself is untouched
   expect(selectArchive(defaultTicketsWithRecords(c.root, 'origin/main')).held.map((h) => h.id)).toEqual(['E-2', 'E-3']);
+}, 120_000);
+
+it('risk:regression a live ticket that depends on a ticket archived in an earlier run does not stop the next archive', async () => {
+  const c = cloneWith((root) => {
+    writeDoneFolder(root, 'A-2', doneText);
+    writeFiles(root, {
+      'accord/archive/A-1.md': doneText('A-1'),
+      'accord/tickets/B-2.md': laneTicket('B-2', { frontmatter: ['depends_on: [A-1]'] }),
+    });
+  });
+  const r = await run(['archive'], c.root);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out).toContain('moved: A-2 (done)');
+  expect(remoteBranches(c)).toContain(`archive/${today}`);
+}, 120_000);
+
+/** A file named `name` inside the folder of ticket `id` on the default branch, put there with git's plumbing, since a checkout could not hold some of these names. */
+function addFolderFileNamed(c: Clone, id: string, name: string): void {
+  const blob = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: c.root, input: 'evidence\n', encoding: 'utf8' }).trim();
+  // protectNTFS is off for this one call: on Windows git refuses to index a name with a quote, a backslash or a tab, and the name is what the case is about
+  execFileSync('git', ['-c', 'core.protectNTFS=false', 'update-index', '--add', '-z', '--index-info'], { cwd: c.root, input: `100644 ${blob}\taccord/tickets/${id}/evidence/${name}\0` });
+  c.git('commit', '-q', '-m', 'a folder file with an odd name');
+  c.git('push', '-q', 'origin', 'main');
+}
+
+// A Windows host cannot hold a name with a quote, a backslash or a tab, so those three run elsewhere; a DEL character is a valid name everywhere and is quoted by git all the same.
+for (const [label, name, everywhere] of [['a quote', 'a"b.png', false], ['a backslash', 'a\\b.png', false], ['a tab', 'a\tb.png', false], ['a DEL character', 'a\x7fb.png', true]] as Array<[string, string, boolean]>) {
+  it.runIf(everywhere || process.platform !== 'win32')(`risk:regression a done ticket whose folder holds a file name with ${label} is held with a line that says to rename it, and the done ticket beside it moves`, async () => {
+    const c = cloneWith((root) => {
+      writeDoneFolder(root, 'A-1', doneText);
+      writeDoneFolder(root, 'A-2', doneText);
+    });
+    addFolderFileNamed(c, 'A-1', name);
+    const here = refs(c.remote);
+    const r = await run(['archive'], c.root);
+    expect(r.code, r.out + r.err).toBe(0);
+    expect(r.out.split('\n').filter((l) => l.startsWith('moved: ') || l.startsWith('held: '))).toEqual([
+      'moved: A-2 (done)',
+      'held: A-1 - a file name under accord/tickets/A-1/ holds a quote, a backslash or a control character, which the CI check reads as another path; rename the file',
+    ]);
+    const diff = gitRun(c.remote, 'diff', '-M', '--name-status', 'main', `archive/${today}`).split('\n').filter((l) => l !== '');
+    expect(diff.every((l) => l.startsWith('R100\taccord/tickets/A-2')), diff.join('\n')).toBe(true);
+    expect(refs(c.remote)).not.toBe(here);
+  }, 120_000);
+}
+
+it('risk:security accord archive --finished names a done ticket finished and an approved ticket that never finished not finished, and writes nothing', async () => {
+  const c = cloneWith((root) => {
+    writeDoneFolder(root, 'A-1', doneText);
+    writeFiles(root, { 'accord/tickets/B-1.md': setFrontmatterKey(laneTicket('B-1'), 'approved_hash', 'fnv1a64:0000000000000000') });
+  });
+  const here = [refs(c.root), objects(c.root), refs(c.remote)];
+  const done = await run(['archive', '--finished=A-1', '--base', 'origin/main'], c.root);
+  expect(done.code, done.out + done.err).toBe(0);
+  expect(done.out).toBe('finished: A-1 (done)\n');
+  const open = await run(['archive', '--finished=B-1', '--base', 'origin/main'], c.root);
+  expect(open.code, open.out + open.err).toBe(1);
+  expect(open.out).toBe('not finished: B-1\n');
+  const missing = await run(['archive', '--finished=Z-9', '--base', 'origin/main'], c.root);
+  expect(missing.code).toBe(1);
+  expect([refs(c.root), objects(c.root), refs(c.remote)]).toEqual(here);
+}, 120_000);
+
+it('risk:security accord archive --finished refuses an unsafe id, a missing --base and a revision that is an option, with exit 2', async () => {
+  const c = cloneWith((root) => writeDoneFolder(root, 'A-1', doneText));
+  for (const args of [['--finished=../x', '--base', 'origin/main'], ['--finished=A-1'], ['--finished=A-1', '--base', '--all'], ['--finished=A-1', '--base', 'no-such-rev']]) {
+    const r = await run(['archive', ...args], c.root);
+    expect(r.code, args.join(' ') + r.out + r.err).toBe(2);
+    expect(r.out).toBe('');
+  }
 }, 120_000);

@@ -20,33 +20,44 @@ export interface ArchiveHeld {
 }
 
 /**
+ * Whether ticket `id` of `def` is finished, and what says so: the status its file carries (dropped, the legacy archived, closed), or `done` when its records say so under an
+ * open or draft status. An epic is never done by records. A ticket whose frontmatter did not load is not finished. `selectArchive` and the CI check of an archive move both ask it,
+ * so a move is judged by the rule that chose it.
+ */
+export function finishedWhy(def: RepoSnapshot, id: string): ArchiveWhy | undefined {
+  if (!Object.hasOwn(def.tickets, id)) return undefined;
+  const fm = def.tickets[id].frontmatter;
+  if (fm === undefined) return undefined;
+  const status = fm.status;
+  return status === 'dropped' ? 'dropped'
+    : status === 'archived' ? 'archived'
+    : isClosedStatus(status) ? 'closed'
+    : fm.type !== 'epic' && isDone(def, id) ? 'done'
+    : undefined;
+}
+
+/**
  * The tickets of `def` (the default branch as the host read it) that move, each with the reason, and the tickets held back with theirs, both in ticket-number order.
  * Location means finished: a draft or open ticket done by its records moves with the status its file says and no line is edited. An epic is never done by records, so
  * only its status selects it. A ticket is held, the first of these reasons naming it:
  * - its frontmatter did not load (`run accord lint`), or its archive file already exists in the tree (an archived ticket is never overwritten);
+ * - the caller listed it in `stay` with a reason, for a fact only the host can read (a file name in its folder that the pull request check would read as another path);
  * - a proposal in its records is unanswered in the ledger, so knowledge is answered before it leaves the live folders (a ticket finished before proposals existed holds none and passes);
  * - it has a live parent epic that is not yet closed, archived or dropped: an epic and its finished children leave in the same commit, and an unfinished child stays and is not listed;
  * - it is dropped and an unfinished live ticket still names it in depends_on, because location means finished and moving it would silently unblock that ticket.
  * The unfinished ticket is one that is no candidate at all: a candidate that stays held is finished and no longer waits on anything. When the cycle-close pull request selects
  * from the state after its own edits, a goal epic it closed or dropped reads as closed or dropped here and moves with its finished children.
  */
-export function selectArchive(def: RepoSnapshot): { move: ArchiveMove[]; held: ArchiveHeld[] } {
+export function selectArchive(def: RepoSnapshot, stay: ReadonlyMap<string, string> = new Map()): { move: ArchiveMove[]; held: ArchiveHeld[] } {
   const ids = Object.keys(def.tickets).sort(cmpId);
   const held: ArchiveHeld[] = [];
   const candidates = new Map<string, ArchiveWhy>();
   for (const id of ids) {
-    const fm = def.tickets[id].frontmatter;
-    if (fm === undefined) {
+    if (def.tickets[id].frontmatter === undefined) {
       held.push({ id, reason: 'run accord lint' });
       continue;
     }
-    const status = fm.status;
-    const why: ArchiveWhy | undefined =
-      status === 'dropped' ? 'dropped'
-      : status === 'archived' ? 'archived'
-      : isClosedStatus(status) ? 'closed'
-      : fm.type !== 'epic' && isDone(def, id) ? 'done'
-      : undefined;
+    const why = finishedWhy(def, id);
     if (why !== undefined) candidates.set(id, why);
   }
   const inArchive = new Set(def.tree);
@@ -57,6 +68,8 @@ export function selectArchive(def: RepoSnapshot): { move: ArchiveMove[]; held: A
     const fm = def.tickets[id].frontmatter;
     const reason = ((): string | undefined => {
       if (inArchive.has(ARCHIVE_DIR + id + '.md')) return `${ARCHIVE_DIR}${id}.md already exists`;
+      const stays = stay.get(id);
+      if (stays !== undefined) return stays;
       const open = proposalAnswers(def, id).open[0];
       if (open !== undefined) return `accord/tickets/${id}/${open.from === 'verification' ? 'verification' : 'review'}.md: unanswered "${open.text}"`;
       const parent = fm?.parent;

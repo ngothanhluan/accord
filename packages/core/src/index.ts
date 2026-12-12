@@ -190,7 +190,7 @@ export { diffFiles, matchedHunks, pathEntryMatches, patternHits, SCAN_LINE_LIMIT
 export { ADVERSARIAL_LENS, BUILT_IN_LENS_NAMES, LENS_DIR, SLICE_INTEGRATION_LENS, SMELL_LENS, UI_LENS, isLensFile, isRunnableLens, lensMatches, lensesFor, parseLens } from './lens/spec.js';
 export type { LensFile, LensMode, LensProblem, OtherChange } from './lens/spec.js';
 export { CYCLE_DIR, CYCLE_NAME, cyclesOf, isCycleFile, parseCycle } from './cycle/spec.js';
-export { closeEdits, closeProblems } from './cycle/close.js';
+export { closeEdits, closeProblems, leftAtClose, unfinishedChildren } from './cycle/close.js';
 export type { CloseAnswers, CloseResult } from './cycle/close.js';
 export type { CycleFile, CycleProblem } from './cycle/spec.js';
 export { currentCycle, cycleView } from './cycle/view.js';

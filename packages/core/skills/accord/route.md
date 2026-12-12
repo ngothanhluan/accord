@@ -53,6 +53,10 @@ Load `accord-review-pr` with the request (a pull request number or link, or a br
 
 A request to archive finished tickets, or an `archive-due` gap of `/accord-audit`: follow `./archive.md`. It moves nothing before the owner has seen the moves and said yes, and it does not run the session check.
 
+## A cycle: start or close
+
+A request to plan a cycle, start a sprint, or close one: follow `./cycle.md`. It runs nothing before the owner has seen what it would do and said yes, and it does not run the session check.
+
 ## Where the session check runs
 
 The session check of `./worktree.md` runs only on the change, research and existing-ticket routes, and at Pick up and Continue, typed or routed.

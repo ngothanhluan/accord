@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Writable } from 'node:stream';
-import { baselineGap, branchGaps, branchIdOf, claimPinBefore, countedKinds, deferredGaps, DEFERRED_MARK_FROM, draftAge, draftStaleGaps, FINDING_KIND_FROM, isOpenWork, kindGaps, leftoverGaps, loadSnapshot, normaliseKey, ownerDeferred, removableBaseline, repeatedKinds, SAFE_BRANCH, SAFE_ID, statusRows, ticketIdleGaps, workOf } from '@accord-dev/accord-core';
+import { baselineGap, branchGaps, branchIdOf, claimPinBefore, countedKinds, deferredGaps, DEFERRED_MARK_FROM, draftAge, draftStaleGaps, FINDING_KIND_FROM, isOpenWork, kindGaps, knownTicketId, leftoverGaps, loadSnapshot, normaliseKey, ownerDeferred, removableBaseline, repeatedKinds, SAFE_BRANCH, SAFE_ID, statusRows, ticketIdleGaps, workOf } from '@accord-dev/accord-core';
 import type { AuditFact, AuditGap, ClaimPin, ClaimRefFact, OldDraft, OwnerDeferred, RepoSnapshot } from '@accord-dev/accord-core';
 import type { CommandContext } from '../run.js';
 import { NOT_CHECKED } from './audit-health.js';
@@ -389,7 +389,8 @@ function leftovers(ctx: CommandContext, lines: string[], who: (email: string) =>
 function claimRefs(ctx: CommandContext, def: string | undefined, origin: boolean): ClaimRefFact[] {
   const root = ctx.root;
   const templates = ctx.snapshot.branchTemplates ?? ['t/{id}'];
-  const known = (id: string): boolean => Object.hasOwn(ctx.snapshot.tickets, id);
+  // an archived ticket is a ticket (location means finished), so its leftover claim branch is no orphan
+  const known = (id: string): boolean => knownTicketId(ctx.snapshot, id);
   // Phase 15 D-15: the progress refs come in the same listing; a claim whose tip is on one is pushed, as far as `claim-unpushed` is concerned
   const out = git(root, ['for-each-ref', '--format=%(refname)%00%(authoremail)%00%(committerdate:unix)%00%(objectname)', 'refs/heads', 'refs/remotes/origin', 'refs/remotes/origin-accord']);
   const merged = new Set<string>();

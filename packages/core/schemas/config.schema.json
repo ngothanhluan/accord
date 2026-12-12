@@ -254,6 +254,7 @@
     "stale_days": { "type": "string", "pattern": "^[1-9][0-9]{0,3}$" },
     "hook_mode": { "type": "string", "enum": ["full", "quiet"] },
     "stale_draft_days": { "type": "string", "pattern": "^[1-9][0-9]{0,3}$" },
+    "archive_after_days": { "type": "string", "pattern": "^[1-9][0-9]{0,3}$" },
     "people": {
       "type": "object",
       "propertyNames": { "pattern": "^[^@\\s]+@[^@\\s]+$" },

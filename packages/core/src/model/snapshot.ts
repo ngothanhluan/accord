@@ -544,6 +544,7 @@ export interface AccordConfig {
   stale_days?: string; // digits; YAML numerics stay strings
   hook_mode?: 'full' | 'quiet'; // Phase 08.9.2 D-02: quiet makes a session start print one line until /accord or a ticket's branch wakes accord; absent means full
   stale_draft_days?: string; // digits, default '90': an unclaimed ticket untouched longer is an old draft in accord audit
+  archive_after_days?: string; // digits, default '30': a finished ticket with no activity longer is named by accord audit as due for accord archive
   people?: Record<string, string>; // email -> 2 to 4 capital letters (IDS-1)
   legacy_ids?: string[]; // ticket ids exempt from the id convention (IDS-1)
   branch?: string; // claim branch template with exactly one {id} and at most one {type} and one {slug}; absent means 't/{id}'

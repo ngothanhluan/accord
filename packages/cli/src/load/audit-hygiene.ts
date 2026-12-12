@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Writable } from 'node:stream';
-import { baselineGap, branchGaps, branchIdOf, claimPinBefore, countedKinds, deferredGaps, DEFERRED_MARK_FROM, draftAge, draftStaleGaps, FINDING_KIND_FROM, isOpenWork, kindGaps, knownTicketId, leftoverGaps, loadSnapshot, normaliseKey, ownerDeferred, removableBaseline, repeatedKinds, SAFE_BRANCH, SAFE_ID, statusRows, ticketIdleGaps, workOf } from '@accord-dev/accord-core';
+import { archiveDueGaps, baselineGap, branchGaps, branchIdOf, claimPinBefore, countedKinds, deferredGaps, DEFERRED_MARK_FROM, draftAge, draftStaleGaps, FINDING_KIND_FROM, isOpenWork, kindGaps, knownTicketId, leftoverGaps, loadSnapshot, normaliseKey, ownerDeferred, removableBaseline, repeatedKinds, SAFE_BRANCH, SAFE_ID, selectArchive, statusRows, ticketIdleGaps, workOf } from '@accord-dev/accord-core';
 import type { AuditFact, AuditGap, ClaimPin, ClaimRefFact, OldDraft, OwnerDeferred, RepoSnapshot } from '@accord-dev/accord-core';
 import type { CommandContext } from '../run.js';
 import { NOT_CHECKED } from './audit-health.js';
@@ -739,6 +739,7 @@ export async function auditHygiene(ctx: CommandContext, deps: HygieneDeps): Prom
   }
   const staleDays = config.stale_days ?? '14';
   const staleDraftDays = config.stale_draft_days ?? '90';
+  const archiveAfterDays = config.archive_after_days ?? '30';
   try {
     const now = Math.floor(Date.now() / 1000);
     const parts = loadClaimView(ctx.root);
@@ -788,6 +789,12 @@ export async function auditHygiene(ctx: CommandContext, deps: HygieneDeps): Prom
       ...(branch === undefined ? {} : { queued: branch }),
     }));
     gaps.push(...draftStaleGaps(old, staleDraftDays, who.show));
+    // a finished ticket is immutable, so its last activity is the merge that finished it: the age counts from there, as for a draft, and the audit only reminds
+    const waiting = selectArchive(view).move.flatMap(({ id }) => {
+      const days = draftAge(view, id, now);
+      return days === undefined ? [] : [{ id, days }];
+    });
+    gaps.push(...archiveDueGaps(waiting, archiveAfterDays));
   } catch (err) {
     facts.push({ name: 'work-ages', value: `not checked (the claim branches could not be read: ${firstLine(err)})` });
     gaps.length = 0; // a failed read leaves no half result: no gap is printed for a check that did not finish

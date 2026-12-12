@@ -1975,7 +1975,7 @@ export function gitIsShallow(root: string): boolean {
 }
 
 /**
- * IDS-1 D-10/D-11: every ticket id that ever appeared under accord/tickets in any ref already in the clone.
+ * IDS-1 D-10/D-11: every ticket id that ever appeared under accord/tickets or accord/archive in any ref already in the clone (an archived ticket keeps its id).
  * No fetch. --full-history keeps a side branch that added and deleted a ticket visible after a --no-ff merge.
  * Known limit: a treeless clone lacks the trees --name-only needs, so this throws.
  */
@@ -1984,14 +1984,14 @@ export function gitTicketIdsInHistory(root: string): string[] {
   if (execFileSync('git', ['for-each-ref', '--count=1', '--format=%(refname)'], opts).trim() === '') return [];
   let raw: string;
   try {
-    raw = execFileSync('git', ['-c', 'log.showSignature=false', 'log', '--no-show-signature', '--all', '--full-history', '--no-renames', '--format=', '--name-only', '--', 'accord/tickets'], opts);
+    raw = execFileSync('git', ['-c', 'log.showSignature=false', 'log', '--no-show-signature', '--all', '--full-history', '--no-renames', '--format=', '--name-only', '--', 'accord/tickets', 'accord/archive'], opts);
   } catch (err) {
     const stderr = String((err as { stderr?: string }).stderr ?? '').trim();
     throw new UsageError('git log failed reading ticket ids' + (stderr === '' ? '' : '\n' + stderr));
   }
   const ids = new Set<string>();
   for (const line of raw.split('\n')) {
-    const id = /^accord\/tickets\/([^/]+?)(?:\.md$|\/)/.exec(line.trim())?.[1];
+    const id = /^accord\/(?:tickets|archive)\/([^/]+?)(?:\.md$|\/)/.exec(line.trim())?.[1];
     if (id !== undefined) ids.add(id);
   }
   return [...ids];

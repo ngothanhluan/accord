@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import type { Dirent } from 'node:fs';
 import { resolve } from 'node:path';
-import { branchFieldsOf, branchGlob, branchIdCandidates, branchTypesOf, changeProblem, DEFAULT_BRANCH_TEMPLATE, firstMainSlice, forbiddenLines, isResearchPath, isSha, isSideBranchTip, loadConfig, loadSnapshot, mapLayoutOf, mapPathOf, parseRepoUrl, pinBefore, pinOf, progressPushTarget, REPO_NAME, renderBranch, renderSubject, RULESET_FROM, rulesetOfTicket, SAFE_ID, setFrontmatterKey, shaEqual, statusRows, subjectsFor, trackerKeyOf, trailerReason, workOf } from '@accord-dev/accord-core';
+import { branchFieldsOf, branchGlob, branchIdCandidates, branchTypesOf, changeProblem, DEFAULT_BRANCH_TEMPLATE, firstMainSlice, forbiddenLines, isArchivedId, isResearchPath, isSha, isSideBranchTip, knownTicketId, loadConfig, loadSnapshot, mapLayoutOf, mapPathOf, parseRepoUrl, pinBefore, pinOf, progressPushTarget, REPO_NAME, renderBranch, renderSubject, RULESET_FROM, rulesetOfTicket, SAFE_ID, setFrontmatterKey, shaEqual, statusRows, subjectsFor, trackerKeyOf, trailerReason, workOf } from '@accord-dev/accord-core';
 import type { AccordConfig, RepoSnapshot } from '@accord-dev/accord-core';
 import type { ContentMemo } from '../load/fs.js';
 import { gitClaimFacts } from '../load/claim-facts.js';
@@ -14,6 +14,7 @@ import { addedSubjects, contentSinceOf, currentBranch, droppedOn, gitDefaultRef,
 import { doneOnDefaultBranch, doneRefusal } from '../load/done-on-default.js';
 import { sliceHomeOf } from '../load/slice-size.js';
 import { sliceStageOf } from '../load/slice-stage.js';
+import { archivedOn } from '../load/archive-facts.js';
 import { readRepoPaths, resolveRepo, samePath } from '../load/repos.js';
 import { dropSlices, readSlices, sliceBranch, sliceOfBranch } from '../load/slices.js';
 import type { SliceRecord } from '../load/slices.js';
@@ -701,6 +702,8 @@ export function worktreeOpen(ctx: CommandContext, id: string, opts: { continue?:
     return 0;
   }
   const isTicket = Object.hasOwn(ctx.snapshot.tickets, id);
+  // an archived ticket is finished work: it has no claim branch here (checked above), and a new worktree for it would reopen it
+  if (!isTicket && isArchivedId(ctx.snapshot, id)) throw new UsageError(`${id} is archived (accord/archive/${id}.md): finished work is not opened in a worktree - nothing was created`);
   if (opts.continue === true) {
     throw new UsageError(
       isTicket
@@ -2561,7 +2564,7 @@ function dropSliceLine(ctx: CommandContext, id: string, b: string): void {
 
 /** ST-LN-25 D-08: for each ticket branch whose ticket is done on `ref`, remove the worktree and delete the local branch when nothing beyond main is lost. */
 function cleanDone(ctx: CommandContext, ref: string, templates: readonly string[], s: GuardState, fetchFailed: boolean, merged: ReadonlySet<string>, skip?: string): void {
-  const known = (i: string) => Object.hasOwn(ctx.snapshot.tickets, i);
+  const known = (i: string) => knownTicketId(ctx.snapshot, i);
   const def = ref.replace('refs/remotes/', '');
   const tips = new Map<string, string | undefined>();
   const origin = new Map<string, string>();
@@ -2589,10 +2592,13 @@ function cleanDone(ctx: CommandContext, ref: string, templates: readonly string[
   const orphans = strandedProgress(progress, new Set(ids.values()), skip);
   if (ids.size === 0 && orphans.length === 0) return;
   const snap = snapshotAt(ctx.root, ref, [...new Set([...ids.values(), ...orphans])]);
-  const done = new Set(statusRows(snap).filter((r) => r.stage === 'done' && r.status !== 'dropped').map((r) => r.id));
+  // a ticket archived on the ref is finished by location, and its verified commit is read from the archived copy; every guard below judges its branch as it judges a done ticket's
+  const archived = archivedOn(snap, ctx.root, ref, [...ids.values(), ...orphans]);
+  const done = new Set([...statusRows(snap).filter((r) => r.stage === 'done' && r.status !== 'dropped').map((r) => r.id), ...archived.keys()]);
+  const verifiedOf = (id: string): unknown => (snap.tickets[id] ?? archived.get(id))?.frontmatter?.verified_commit;
   const after = readList(ctx, s.seen);
   // Phase 08.9 D-08: on the offline dry path the commits the full-length verified commits of the done branches name come from one batch-check; a short one or a failed batch is read per branch below
-  const verified = s.facts?.commitsOf([...ids.keys()].filter((n) => done.has(ids.get(n)!)).flatMap((n) => [snap.tickets[ids.get(n)!]?.frontmatter?.verified_commit]).filter((v): v is string => typeof v === 'string'));
+  const verified = s.facts?.commitsOf([...ids.keys()].filter((n) => done.has(ids.get(n)!)).flatMap((n) => [verifiedOf(ids.get(n)!)]).filter((v): v is string => typeof v === 'string'));
   for (const b of [...ids.keys()].filter((n) => done.has(ids.get(n)!)).sort()) {
     const id = ids.get(b)!;
     try {
@@ -2608,7 +2614,7 @@ function cleanDone(ctx: CommandContext, ref: string, templates: readonly string[
         cleanSay(ctx, `kept ${b}: checked out in ${W.path}`);
         continue;
       }
-      const raw = snap.tickets[id]?.frontmatter?.verified_commit;
+      const raw = verifiedOf(id);
       const vcArgs = ['rev-parse', '--verify', '-q', String(raw) + '^{commit}'];
       const batched = typeof raw === 'string' ? verified?.get(raw) : undefined;
       const vc = batched !== undefined ? (batched ?? undefined) : typeof raw === 'string' && isSha(raw) && gitOk(ctx.root, vcArgs) ? git(ctx.root, vcArgs).trim() : undefined;
@@ -2685,7 +2691,7 @@ function cleanDone(ctx: CommandContext, ref: string, templates: readonly string[
     try {
       if (spent(ctx, s)) return;
       const P = progress.get(id)!;
-      const raw = snap.tickets[id]?.frontmatter?.verified_commit;
+      const raw = verifiedOf(id);
       const vcArgs = ['rev-parse', '--verify', '-q', String(raw) + '^{commit}'];
       const vc = typeof raw === 'string' && isSha(raw) && gitOk(ctx.root, vcArgs) ? git(ctx.root, vcArgs).trim() : undefined;
       const v = safeTip(ctx.root, P, vc, ref, merged, s.facts);

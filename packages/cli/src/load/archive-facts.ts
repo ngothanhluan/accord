@@ -3,7 +3,7 @@
 import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ARCHIVE_DIR, SAFE_ID, withArchive } from '@accord-dev/accord-core';
-import type { RepoSnapshot } from '@accord-dev/accord-core';
+import type { RepoSnapshot, Ticket } from '@accord-dev/accord-core';
 import { gitFilesAt, UsageError } from './fs.js';
 import { runGitSync } from './git-spawn.js';
 
@@ -128,4 +128,30 @@ export function archiveMatches(root: string, words: Iterable<string>, cap = ARCH
 /** `snapshot` with the ticket files of the archived `ids` mounted as snapshot.archive (frontmatter and Intent are all a search reads), or `snapshot` itself when there are none. */
 export function withArchivedTickets(snapshot: RepoSnapshot, root: string, ids: readonly string[]): RepoSnapshot {
   return ids.length === 0 ? snapshot : withArchive(snapshot, readArchived(root, ids));
+}
+
+/**
+ * The tickets of `ids` that are archived on the revision `at` and have no live copy in `snapshot` (the snapshot read at that same revision), parsed from `accord/archive/<id>.md` there, by id.
+ * One `git ls-tree` names the archive folder's files and only those ids are read; no id left to look up means no spawn. A read that fails gives none: the caller then judges the branch as it
+ * would one whose ticket is unknown, which keeps it.
+ */
+export function archivedOn(snapshot: RepoSnapshot, root: string, at: string, ids: readonly string[]): Map<string, Ticket> {
+  const out = new Map<string, Ticket>();
+  const lacking = [...new Set(ids)].filter((id) => SAFE_ID.test(id) && !Object.hasOwn(snapshot.tickets, id));
+  if (lacking.length === 0 || at === '' || at.startsWith('-')) return out;
+  let listed: string;
+  try {
+    listed = runGitSync(['ls-tree', '-z', '--name-only', at, '--', ARCHIVE_DIR], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
+  } catch {
+    return out;
+  }
+  const named = new Set(listed.split('\0').flatMap((path) => ARCHIVED_FILE.exec(path)?.[1] ?? []));
+  const present = lacking.filter((id) => named.has(id));
+  if (present.length === 0) return out;
+  const archive = withArchive(snapshot, readArchived(root, present, { at })).archive;
+  for (const id of present) {
+    const ticket = archive?.tickets[id];
+    if (ticket !== undefined) out.set(id, ticket);
+  }
+  return out;
 }

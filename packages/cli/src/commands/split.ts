@@ -158,16 +158,20 @@ export function writeSplit(ctx: CommandContext, split: Split, options: { queue?:
   epic = setFrontmatterKey(epic, 'title', split.title);
   if (related !== undefined && related.length > 0) epic = setFrontmatterKey(epic, 'related', related);
   epic = fillSection(fillSection(epic, 'Intent', split.intent), 'Vetoes', split.vetoes.map((v) => '- ' + v));
+  if (split.doneWhen !== undefined) epic = fillSection(epic, 'Done when', split.doneWhen.map((d) => '- ' + d));
   if (split.decisions.length > 0) epic = fillSection(epic, 'Decisions', split.decisions.map((d, i) => '- D-' + String(i + 1).padStart(2, '0') + ' ' + d));
-  epic = fillSection(
-    epic,
-    'Approach',
-    // 15-19 D-02: what the scout found each story likely to edit sits beside the stories it waits for
-    split.stories.map(
-      (s, i) =>
-        '- ' + storyIds[i] + ' ' + s.title + (s.after.length > 0 ? ' — after ' + s.after.map((n) => storyIds[n - 1]).join(', ') : '') + (s.touches === undefined ? '' : ' — touches ' + s.touches.join(', ')),
-    ),
-  );
+  // a goal epic with no stories yet keeps the template's own Approach comment: there is no split to list
+  if (split.stories.length > 0) {
+    epic = fillSection(
+      epic,
+      'Approach',
+      // 15-19 D-02: what the scout found each story likely to edit sits beside the stories it waits for
+      split.stories.map(
+        (s, i) =>
+          '- ' + storyIds[i] + ' ' + s.title + (s.after.length > 0 ? ' — after ' + s.after.map((n) => storyIds[n - 1]).join(', ') : '') + (s.touches === undefined ? '' : ' — touches ' + s.touches.join(', ')),
+      ),
+    );
+  }
   files['accord/tickets/' + epicId + '.md'] = epic;
   split.stories.forEach((s, i) => {
     let text = setFrontmatterKey(templates['ticket-lane.md'].replaceAll(PLACEHOLDER, storyIds[i]), 'type', 'story');

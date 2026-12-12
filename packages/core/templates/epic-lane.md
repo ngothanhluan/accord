@@ -18,6 +18,9 @@ ui: false
 ## Intent
 <!-- At most five lines: why, for whom, how success is measured, and what this does not do. -->
 
+## Done when
+<!-- A goal of a cycle: one to three lines saying what makes this epic done, in business language. Optional for any other epic. -->
+
 ## Vetoes
 <!-- What the owner forbids, in the owner's own words, one item per line. They bind every story of the epic. -->
 

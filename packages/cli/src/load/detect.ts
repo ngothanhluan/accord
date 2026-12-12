@@ -210,6 +210,7 @@ const CONVENTIONAL_SUBJECTS: Readonly<Record<SubjectName, string>> = {
   people: 'chore(accord): people {id}',
   conventions: 'docs(accord): conventions {id}',
   product: 'docs(accord): product {id}',
+  archive: 'chore(accord): archive {id}',
 };
 
 /**

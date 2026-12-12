@@ -1,0 +1,148 @@
+// `accord archive`: move every finished ticket of origin's default branch, with its folder, into accord/archive/ on a branch of its own and push it, with no checkout touched.
+// The commit is built in a temporary index from the default branch's tree: each moved path is removed and added again under its archive name with the same blob and mode, so
+// no file is read as text, nothing is re-hashed and the change is renames only. The skill opens the pull request; nothing here runs on its own.
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DEFAULT_SUBJECTS, prTitleProblem, renderSubject, SAFE_ID, selectArchive } from '@accord-dev/accord-core';
+import { gitDefaultRef, snapshotAt, UsageError } from '../load/fs.js';
+import { shown } from '../load/script-trust.js';
+import type { CommandContext } from '../run.js';
+import { NOTHING } from './branch-write.js';
+import { initialsOfWriter } from './product-write.js';
+import { existingBranchRefusal, utcDate } from './queue.js';
+import { git, gitNoPrompt, gitOk } from './worktree.js';
+
+const TICKETS = 'accord/tickets/';
+const ARCHIVE = 'accord/archive/';
+const firstLine = (err: unknown): string => String((err as { stderr?: string }).stderr ?? err).trim().split('\n')[0];
+
+/** A name from the default branch on one line with no control or invisible character and no backslash, so it cannot rewrite the terminal or look like a Windows path. */
+const plain = (text: string): string => shown(text.replace(/\\/g, '/'));
+
+/** git's bytes out, or a refusal that names the command (never an id: the ids travel on stdin) and says nothing was created. */
+function gitRaw(root: string, args: string[], extra: { env?: NodeJS.ProcessEnv; input?: Buffer } = {}): Buffer {
+  try {
+    return execFileSync('git', args, { cwd: root, stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024, ...extra });
+  } catch (err) {
+    throw new UsageError('git ' + args.join(' ') + ' failed\n' + String((err as { stderr?: Buffer | string }).stderr ?? '').trim() + NOTHING);
+  }
+}
+
+interface Entry {
+  mode: string;
+  sha: string;
+  /** The path as latin1 text, so any byte of a file name survives the round trip through git's NUL-separated output and back into the index lines. */
+  path: string;
+}
+
+/** Every blob of `commit` under `prefix`, from one `ls-tree -r -z`; a name is never put on a command line. */
+function entriesUnder(root: string, commit: string, prefix: string): Entry[] {
+  const out = gitRaw(root, ['ls-tree', '-r', '-z', commit, '--', prefix.replace(/\/$/, '')]).toString('latin1');
+  const entries: Entry[] = [];
+  for (const record of out.split('\0')) {
+    const tab = record.indexOf('\t');
+    if (tab < 0) continue;
+    const [mode, , sha] = record.slice(0, tab).split(' ');
+    entries.push({ mode, sha, path: record.slice(tab + 1) });
+  }
+  return entries;
+}
+
+/** The id a path under accord/tickets/ belongs to: the file name of `<id>.md`, or the folder `<id>/` that holds the path. */
+function ticketOf(path: string): string | undefined {
+  if (!path.startsWith(TICKETS)) return undefined;
+  const parts = path.slice(TICKETS.length).split('/');
+  if (parts.length === 1) return parts[0].endsWith('.md') ? parts[0].slice(0, -3) : undefined;
+  return parts[0];
+}
+
+/**
+ * One commit over `parentSha` that renames every ticket file `accord/tickets/<id>.md` and every path under `accord/tickets/<id>/` of `ids` to `accord/archive/<id>...`, and returns its
+ * sha. Every blob and mode is read from `parentSha`, never from another commit, so a caller that edited a ticket in an earlier commit moves that edit and no other. An id that fails
+ * SAFE_ID, and a destination that already exists in `parentSha`, are refused before anything is written.
+ */
+export function archiveCommit(root: string, parentSha: string, ids: readonly string[], subject: string): string {
+  if (!/^[0-9a-f]{40,64}$/.test(parentSha)) throw new UsageError('not a commit hash: ' + plain(parentSha) + NOTHING);
+  for (const id of ids) if (!SAFE_ID.test(id)) throw new UsageError('not a safe ticket id: ' + plain(id) + NOTHING);
+  const wanted = new Set(ids);
+  const moves = entriesUnder(root, parentSha, TICKETS).filter((e) => {
+    const id = ticketOf(e.path);
+    return id !== undefined && wanted.has(id);
+  });
+  const there = new Set(entriesUnder(root, parentSha, ARCHIVE).map((e) => e.path));
+  for (const e of moves) {
+    const to = ARCHIVE + e.path.slice(TICKETS.length);
+    if (there.has(to)) throw new UsageError(`${plain(Buffer.from(to, 'latin1').toString('utf8'))} already exists - the archive is never overwritten${NOTHING}`);
+  }
+  const folder = mkdtempSync(join(tmpdir(), 'accord-archive-'));
+  try {
+    const env = { ...process.env, GIT_INDEX_FILE: join(folder, 'index') };
+    gitRaw(root, ['read-tree', parentSha], { env });
+    // one line per entry for `update-index -z --index-info`: mode 0 and the null hash remove a path, any other mode and hash add it
+    const lines = moves.flatMap((e) => [`0 ${'0'.repeat(e.sha.length)}\t${e.path}\0`, `${e.mode} ${e.sha}\t${ARCHIVE}${e.path.slice(TICKETS.length)}\0`]);
+    gitRaw(root, ['update-index', '-z', '--index-info'], { env, input: Buffer.from(lines.join(''), 'latin1') });
+    const tree = gitRaw(root, ['write-tree'], { env }).toString('utf8').trim();
+    return gitRaw(root, ['commit-tree', tree, '-p', parentSha], { input: Buffer.from(subject + '\n', 'utf8') }).toString('utf8').trim();
+  } finally {
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+  }
+}
+
+export function archive(ctx: CommandContext): number {
+  const root = ctx.root;
+  const { initials } = initialsOfWriter(root, ctx.snapshot.config?.people);
+  const branch = `archive/${utcDate().replaceAll('-', '')}${initials === undefined ? '' : '-' + initials}`;
+  // the skill passes this title to a quoted `gh pr create --title`, so it is judged as `accord pr` judges a title, before anything is fetched or written
+  const subject = renderSubject(ctx.snapshot.config, 'archive', branch);
+  const unfit = prTitleProblem(subject);
+  if (unfit !== undefined) {
+    throw new UsageError(
+      `${unfit.split(' - fix:')[0]} (commits.subjects.archive renders ${shown(subject)}) - fix: change commits.subjects.archive in accord/config.yml to a template without it (accord config set commits.subjects.archive '${DEFAULT_SUBJECTS.archive}')${NOTHING}`,
+    );
+  }
+  if (!gitOk(root, ['remote', 'get-url', 'origin'])) throw new UsageError('no origin remote - accord archive pushes its branch there' + NOTHING);
+  try {
+    gitNoPrompt(root, ['fetch', '--no-prune', 'origin'], undefined, ctx.ssh);
+  } catch (err) {
+    throw new UsageError('fetch from origin failed: ' + firstLine(err) + NOTHING);
+  }
+  const ref = gitDefaultRef(root);
+  if (ref === undefined) throw new UsageError('no origin/main in this clone - run git fetch origin, then try again' + NOTHING);
+  const short = ref.replace('refs/remotes/origin/', '');
+  const base = git(root, ['rev-parse', ref]).trim();
+  if (!gitOk(root, ['check-ref-format', '--branch', branch])) throw new UsageError(`${branch} is not a valid branch name` + NOTHING);
+  let onOrigin: string;
+  try {
+    onOrigin = gitNoPrompt(root, ['ls-remote', 'origin', 'refs/heads/' + branch], undefined, ctx.ssh).trim();
+  } catch (err) {
+    throw new UsageError('could not read the branches of origin: ' + firstLine(err) + NOTHING);
+  }
+  if (onOrigin !== '') {
+    throw new UsageError(`${branch} already exists on origin - merge or close that pull request first, or delete the branch with git push origin --delete ${branch}, then try again` + NOTHING);
+  }
+  const here = existingBranchRefusal(root, branch, NOTHING);
+  if (here !== undefined) throw new UsageError(here);
+
+  const ids = entriesUnder(root, base, TICKETS)
+    .map((e) => /^accord\/tickets\/([^/]+)\.md$/.exec(e.path)?.[1])
+    .filter((id): id is string => id !== undefined)
+    .filter((id) => SAFE_ID.test(id));
+  const { move, held } = selectArchive(snapshotAt(root, base, ids));
+  for (const m of move) ctx.stdout.write(`moved: ${plain(m.id)} (${m.why})\n`);
+  for (const h of held) ctx.stdout.write(`held: ${plain(h.id)} - ${plain(h.reason)}\n`);
+  if (move.length === 0) {
+    ctx.stdout.write('nothing to archive\n');
+    return 0;
+  }
+
+  const sha = archiveCommit(root, base, move.map((m) => m.id), subject);
+  try {
+    gitNoPrompt(root, ['push', 'origin', sha + ':refs/heads/' + branch], undefined, ctx.ssh);
+  } catch (err) {
+    throw new UsageError(`the archive commit ${sha} was made but the push failed: ${firstLine(err)} - push it with git push origin ${sha}:refs/heads/${branch}`);
+  }
+  ctx.stdout.write(`branch: ${branch}\nbase: ${short}\ntitle: ${subject}\n`);
+  return 0;
+}

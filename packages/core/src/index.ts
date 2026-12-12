@@ -204,7 +204,7 @@ export type { ChangedFile, ExemptFile, PrLensId } from './lens/pr.js';
 export type { DiffFile, DiffHunk, Trigger } from './security/match.js';
 export { DEFAULT_SLOP, parseSlop, SLOP_FILE, slopFile, slopSpec, STRUCTURAL_KINDS } from './slop/spec.js';
 export type { SlopPattern, SlopSpec } from './slop/spec.js';
-export { CONVENTIONS_FILE, FINDING_MAX_LINE, PRODUCT_MAX_LINE, RESERVED_HEADINGS, RESERVED_PREFIXES, checkProductText, commentProblems, conventionsFile, conventionsProblems, lineProblem, notReadLine, printable, trimLineEnd, visibleLines, withheldFindingLine, withheldLine } from './product/lines.js';
+export { CONVENTIONS_FILE, FINDING_MAX_LINE, PRODUCT_MAX_LINE, RESERVED_HEADINGS, RESERVED_PREFIXES, checkProductText, commentProblems, conventionsFile, conventionsProblems, lineProblem, notReadLine, printable, trimLineEnd, visibleLines, withheldFindingLine, withheldLine, withheldTicketLine } from './product/lines.js';
 export type { LineProblem, LineProblemKind, LineVerdict, ProductLine } from './product/lines.js';
 export { ENFORCED_BY_LINE, conventionsEnforcedBy, enforcedByLines, enforcedByTarget, looksLikePath, targetPresent } from './product/enforced-by.js';
 export type { EnforcedByKind, EnforcedByLine, EnforcedByTarget } from './product/enforced-by.js';

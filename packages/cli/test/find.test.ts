@@ -1,8 +1,10 @@
 // `accord find <text>`: one text search over the tickets and their records, the archive, the cycles, the product text an agent may see and research. No model, no index. These cases run the whole
 // command in a sandbox: what it prints for each source, in what order, how many lines, and that nothing hostile or hidden reaches the output.
+import { readdirSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
+import { withheldTicketLine } from '@accord-dev/accord-core';
 import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
-import { cleanup, makeEmptyRepo, run, writeFiles } from './helpers/repo.js';
+import { cleanup, gitRun, makeEmptyRepo, run, writeFiles } from './helpers/repo.js';
 
 const sandboxes: string[] = [];
 afterEach(() => {
@@ -120,5 +122,61 @@ describe('accord find searches every source in a fixed order, with a cap and a g
     expect(unknown.code).toBe(2);
     expect(unknown.out).toBe('');
     expect(unknown.err).toContain('Z-9');
+  }, 120_000);
+});
+
+describe('accord find prints nothing hostile, secret or over-long, refuses bad input before git runs, and writes nothing', () => {
+  const NOTES = 'accord/tickets/S-1/notes.md';
+  const withheld = (n: number): string => withheldTicketLine(NOTES, n);
+
+  it('risk:security a matching line with a bidi override, one of 5000 characters and one holding an AWS-style key each print the withheld sentence for that path and line', async () => {
+    const repo = sandbox({
+      'accord/tickets/S-1.md': ticket('S-1', 'Export orders', [], '## Intent\nx\n'),
+      [NOTES]: ['needle \u202eevil', 'needle ' + 'x'.repeat(5000), 'needle AKIAIOSFODNN7EXAMPLE', 'needle is fine'].join('\n') + '\n',
+    });
+    const r = await run(['find', 'needle'], repo);
+    expect(r.code).toBe(0);
+    const prefix = `S-1 [open] goal - "Export orders" ${NOTES}:`;
+    expect(r.out.trimEnd().split('\n')).toEqual([`${prefix}1: ${withheld(1)}`, `${prefix}2: ${withheld(2)}`, `${prefix}3: ${withheld(3)}`, `${prefix}4: needle is fine`]);
+    expect(r.out).not.toContain('AKIA');
+    expect(r.out).not.toContain('\u202e');
+  }, 120_000);
+
+  it('risk:security a title holding a control character prints with a space in its place and no printed line holds a backslash', async () => {
+    const repo = sandbox({
+      'accord/tickets/S-1.md': ticket('S-1', 'Ex\\x07port', [], '## Intent\nthe needle line\n'),
+      'accord/cycles/c1.md': CYCLE([]),
+    });
+    const r = await run(['find', 'needle'], repo);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('S-1 [open] goal - "Ex port" accord/tickets/S-1.md:');
+    expect(r.out).not.toContain('\\');
+    expect(r.out).not.toMatch(/[\u0000-\u0008\u000b-\u001f]/);
+  }, 120_000);
+
+  it('risk:security empty text, text with a line break and an unsafe goal id exit 2 with nothing printed, and a text that looks like an option is searched literally after --', async () => {
+    const repo = sandbox({ 'accord/tickets/S-1.md': ticket('S-1', 'Export', [], '## Intent\nrun it with --all here\nanother line\n') });
+    for (const args of [[''], ['a\nb'], ['a\r\nb'], ['x', '--goal', '../x'], ['x', '--goal', '']]) {
+      const r = await run(['find', ...args], repo);
+      expect(r.code, JSON.stringify(args)).toBe(2);
+      expect(r.out, JSON.stringify(args)).toBe('');
+      expect(r.err, JSON.stringify(args)).not.toBe('');
+    }
+    const literal = await run(['find', '--', '--all'], repo);
+    expect(literal.code, literal.err).toBe(0);
+    expect(literal.out.trimEnd().split('\n')).toHaveLength(1);
+    expect(literal.out).toContain(': run it with --all here');
+  }, 120_000);
+
+  it('risk:security a search leaves the working tree and .git as they were: no index file and no cache', async () => {
+    const repo = sandbox({ 'accord/tickets/S-1.md': ticket('S-1', 'Export', [], '## Intent\nthe needle line\n') });
+    const status = (): string => gitRun(repo, 'status', '--porcelain', '--ignored');
+    const listing = (): string[] => readdirSync(repo, { recursive: true, encoding: 'utf8' }).map((p) => p.split('\\').join('/')).sort();
+    const statusBefore = status();
+    const before = listing();
+    const r = await run(['find', 'needle'], repo);
+    expect(r.code).toBe(0);
+    expect(listing()).toEqual(before);
+    expect(status()).toBe(statusBefore);
   }, 120_000);
 });

@@ -6,7 +6,7 @@ import { setFrontmatterKey } from '@accord-dev/accord-core';
 import { doneTicket, makeClone } from './helpers/worktree.js';
 import type { Clone } from './helpers/worktree.js';
 import { commitAll, gitRun, run, writeDoneFolder, writeFiles } from './helpers/repo.js';
-import { LANE_S_BODY, laneTicket } from '../../../test/helpers/lane.js';
+import { LANE_BODY, LANE_S_BODY, laneTicket } from '../../../test/helpers/lane.js';
 
 const clones: Clone[] = [];
 afterEach(() => {
@@ -177,3 +177,143 @@ it('risk:regression a three-answer close is pushed in order, names the unfinishe
   expect(leftovers()).toEqual(before);
   expect(r.out + r.err).not.toContain('\\');
 }, 120_000);
+
+const noBranch = (c: Clone): string => c.git('branch', '--list', 'cycle/*').trim();
+
+it('risk:regression a goal epic that carries approved_hash is edited in commit 1 and left in accord/tickets/ with its finished child, and both are named', async () => {
+  const c = cloneWith((root) => {
+    const epic = laneTicket('E-5', { frontmatter: ['status: draft', 'approved_hash: "fnv1a64:0000000000000000"'], body: LANE_BODY + '\n## Done when\nPressing export saves report.csv.\n' }).replace('type: story', 'type: epic');
+    writeFiles(root, { 'accord/cycles/w50.md': cycleFile('w50', ['E-5']), 'accord/tickets/E-5.md': epic });
+    writeDoneFolder(root, 'S-9', doneText, { parent: 'E-5' });
+  });
+  const r = await run(['cycle', 'close', 'w50', '--done', 'E-5'], c.root);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(lines(r.out)).toEqual([
+    'closed: E-5',
+    'held: E-5 - carries approved_hash, which the CI check protects; it moves with its children at the next accord archive',
+    'held: S-9 - its epic E-5 moves at the next accord archive',
+    'report: accord/cycles/w50.md',
+    'branch: cycle/w50-close',
+    'base: main',
+    'title: cycle: cycle/w50-close',
+  ]);
+  // one commit: the status edit and the report, no rename
+  expect(lines(gitRun(c.remote, 'log', '--format=%s', 'main..cycle/w50-close'))).toHaveLength(1);
+  expect(lines(gitRun(c.remote, 'diff', '--name-status', 'main', 'cycle/w50-close')).sort()).toEqual(['M\taccord/cycles/w50.md', 'M\taccord/tickets/E-5.md']);
+  expect(gitRun(c.remote, 'show', 'cycle/w50-close:accord/tickets/E-5.md')).toMatch(/^status: "?closed"?$/m);
+  expect(gitRun(c.remote, 'ls-tree', '--name-only', 'cycle/w50-close', 'accord/tickets/S-9.md').trim()).toBe('accord/tickets/S-9.md');
+}, 120_000);
+
+it('risk:regression every refusal of the answers exits 2 with its reason and leaves no branch and nothing pushed', async () => {
+  const c = cloneWith((root) => {
+    writeFiles(root, {
+      'accord/cycles/w50.md': cycleFile('w50', ['E-1', 'E-2']),
+      'accord/cycles/w49.md': cycleFile('w49', ['E-1']).replace('start: 2026-12-07', 'start: 2026-11-23').replace('end: 2026-12-18', 'end: 2026-12-04') + '\n## Report\n\nClosed.\n',
+      'accord/cycles/w48.md': cycleFile('w48', ['E-1']).replace('start: 2026-12-07', 'start: 2026-11-09').replace('end: 2026-12-18', 'end: 2026-11-20').replace('goals:', 'colour: red\ngoals:'),
+      'accord/tickets/E-1.md': goalEpic('E-1'),
+      'accord/tickets/E-2.md': goalEpic('E-2'),
+    });
+  });
+  const here = [remoteRefs(c), leftovers()];
+  const refused = async (args: string[], reason: string): Promise<void> => {
+    const r = await run(['cycle', 'close', ...args], c.root);
+    expect(r.code, args.join(' ') + '\n' + r.out + r.err).toBe(2);
+    expect(r.err, args.join(' ')).toContain(reason);
+    expect(r.err, args.join(' ')).toContain('nothing was written or pushed');
+    expect(r.out, args.join(' ')).toBe('');
+    expect([remoteRefs(c), leftovers(), noBranch(c)], args.join(' ')).toEqual([...here, '']);
+  };
+  await refused(['w50', '--done', 'E-1'], 'E-2 has no answer');
+  await refused(['w50', '--done', 'E-1', 'E-2', '--drop', 'E-2=not needed'], 'E-2 is answered twice');
+  await refused(['w50', '--done', 'E-1', '--drop', 'E-2=a', '--drop', 'E-2=b'], 'E-2 is answered twice');
+  await refused(['w50', '--done', 'E-1', 'E-2', 'E-9'], 'E-9 is no goal of the cycle');
+  await refused(['w50', '--done', 'E-1', '--carry', 'E-2'], 'carried but no next cycle is named');
+  await refused(['w50', '--done', 'E-1', '--carry', 'E-2', '--next', 'w50', '--next-start', '2026-12-21', '--next-end', '2027-01-08'], 'the cycle being closed');
+  await refused(['w50', '--done', 'E-1', '--carry', 'E-2', '--next', 'w52'], 'needs --next-start and --next-end');
+  await refused(['w50', '--done', 'E-1', '--carry', 'E-2', '--next-start', '2026-12-21'], '--next-start and --next-end belong to --next');
+  await refused(['w50', '--done', 'E-1', '--drop', 'E-2='], 'must be one line of plain text');
+  await refused(['w49', '--done', 'E-1'], 'is already closed');
+  await refused(['w48', '--done', 'E-1'], 'does not read');
+  await refused(['w48', '--done', 'E-1'], 'lint.cycle-file');
+  await refused(['w48', '--done', 'E-1'], 'colour');
+}, 240_000);
+
+it('risk:regression a second close while its branch is on origin is refused naming how to delete the branch', async () => {
+  const c = cloneWith((root) => {
+    writeFiles(root, { 'accord/cycles/w50.md': cycleFile('w50', ['E-1', 'E-2']), 'accord/tickets/E-1.md': goalEpic('E-1'), 'accord/tickets/E-2.md': goalEpic('E-2') });
+  });
+  const first = await run(['cycle', 'close', 'w50', '--done', 'E-1', 'E-2'], c.root);
+  expect(first.code, first.out + first.err).toBe(0);
+  const here = remoteRefs(c);
+  const second = await run(['cycle', 'close', 'w50', '--done', 'E-1', 'E-2'], c.root);
+  expect(second.code).toBe(2);
+  expect(second.err).toContain('git push origin --delete cycle/w50-close');
+  expect(second.err).toContain('nothing was written or pushed');
+  expect(remoteRefs(c)).toBe(here);
+}, 240_000);
+
+it('risk:regression a would-be next cycle that overlaps another cycle is refused through the lint of the would-be default branch', async () => {
+  const c = cloneWith((root) => {
+    writeFiles(root, {
+      'accord/cycles/w50.md': cycleFile('w50', ['E-1', 'E-2']),
+      'accord/cycles/w51.md': cycleFile('w51', ['E-2']).replace('start: 2026-12-07', 'start: 2026-12-21').replace('end: 2026-12-18', 'end: 2027-01-01'),
+      'accord/tickets/E-1.md': goalEpic('E-1'),
+      'accord/tickets/E-2.md': goalEpic('E-2'),
+    });
+  });
+  const here = [remoteRefs(c), leftovers()];
+  const r = await run(['cycle', 'close', 'w50', '--done', 'E-1', '--carry', 'E-2', '--next', 'w52', '--next-start', '2026-12-28', '--next-end', '2027-01-08'], c.root);
+  expect(r.code, r.out + r.err).toBe(2);
+  expect(r.err).toContain('would fail lint after the close');
+  expect(r.err).toContain('lint.cycle-file');
+  expect(r.err).toContain('accord/cycles/w52.md');
+  expect(r.err).toContain('nothing was written or pushed');
+  expect([remoteRefs(c), leftovers(), noBranch(c)]).toEqual([...here, '']);
+  // the same close with days that touch no other cycle goes through
+  const fine = await run(['cycle', 'close', 'w50', '--done', 'E-1', '--carry', 'E-2', '--next', 'w52', '--next-start', '2027-01-04', '--next-end', '2027-01-15'], c.root);
+  expect(fine.code, fine.out + fine.err).toBe(0);
+}, 240_000);
+
+it('risk:regression --dry-run prints the lines a real run prints, then the report, and creates no branch, object or temporary folder', async () => {
+  const c = threeGoals();
+  const answers = ['--done', 'E-1', '--carry', 'E-2', '--drop', 'E-3=no longer needed', ...NEXT];
+  const objects = c.git('count-objects', '-v');
+  const before = [remoteRefs(c), leftovers(), c.git('rev-parse', 'HEAD'), c.git('status', '--porcelain')];
+  const dry = await run(['cycle', 'close', 'w50', ...answers, '--dry-run'], c.root);
+  expect(dry.code, dry.out + dry.err).toBe(0);
+  expect([remoteRefs(c), leftovers(), c.git('rev-parse', 'HEAD'), c.git('status', '--porcelain')]).toEqual(before);
+  expect(noBranch(c)).toBe('');
+  expect(c.git('count-objects', '-v')).toBe(objects);
+  expect(dry.out).toContain('unfinished under dropped E-3: S-7 (open, claimed)');
+  expect(dry.out).toContain('moved: E-3 (dropped)');
+  expect(dry.out).toContain('held: S-6 - ');
+  expect(dry.out).toContain('dry run: nothing was created, written or pushed');
+  expect(dry.out).toContain('- Goals dropped: E-3 "Export" (no longer needed)');
+  const real = await run(['cycle', 'close', 'w50', ...answers], c.root);
+  expect(real.code, real.out + real.err).toBe(0);
+  expect(dry.out.startsWith(real.out)).toBe(true);
+  expect(dry.out + dry.err).not.toContain('\\');
+}, 240_000);
+
+it('risk:security an id or a name with .., a slash or a space, and an answer with no =, is refused before any path is built', async () => {
+  const c = cloneWith((root) => {
+    writeFiles(root, { 'accord/cycles/w50.md': cycleFile('w50', ['E-1']), 'accord/tickets/E-1.md': goalEpic('E-1') });
+  });
+  const here = [remoteRefs(c), leftovers()];
+  for (const [args, reason] of [
+    [['w50', '--done', 'E 1'], 'not a safe ticket id'],
+    [['w50', '--done', 'a/b'], 'not a safe ticket id'],
+    [['w50', '--carry', '../E-1', '--next', 'w52'], 'not a safe ticket id'],
+    [['w50', '--drop', '../E-1=x'], 'not a safe ticket id'],
+    [['w50', '--drop', 'E-1'], 'not an answer'],
+    [['w50', '--done', 'E-1', '--next', '../w52'], 'not a cycle name'],
+    [['w50', '--done', 'E-1', '--next', 'w 52'], 'not a cycle name'],
+    [['w/50', '--done', 'E-1'], 'not a cycle name'],
+  ] as Array<[string[], string]>) {
+    const r = await run(['cycle', 'close', ...args], c.root);
+    expect(r.code, args.join(' ') + r.out + r.err).toBe(2);
+    expect(r.err, args.join(' ')).toContain(reason);
+    expect(r.out + r.err).not.toContain('\\');
+  }
+  expect([remoteRefs(c), leftovers()]).toEqual(here);
+}, 240_000);

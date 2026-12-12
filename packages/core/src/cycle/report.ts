@@ -57,3 +57,26 @@ export function unfinishedChildren(def: RepoSnapshot, goal: string): { id: strin
     .sort(cmpId)
     .map((id) => ({ id, status: def.tickets[id].frontmatter?.status as string }));
 }
+
+/** Code point order of the first day, then of the name, so the order is the same on every runtime; a cycle with no readable days comes last. */
+const byStart = (a: CycleFile, b: CycleFile): number => {
+  const x = a.start ?? '￿';
+  const y = b.start ?? '￿';
+  return x < y ? -1 : x > y ? 1 : a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+};
+
+/**
+ * The report line for the goals carried at this close that have already gone through an earlier cycle. `cycles` holds the cycles to look in: the earlier closed ones and the one being closed.
+ * A goal is named when two or more of them list it, with their names by first day and the live tickets still unfinished under it; a goal carried for the first time is not named. With no such
+ * goal the line says `none`. Several goals are separated by a semicolon, since each holds commas of its own.
+ */
+export function carriedThrough(cycles: readonly CycleFile[], def: RepoSnapshot, carried: readonly string[]): string {
+  const ordered = [...cycles].sort(byStart);
+  const rows = carried.flatMap((goal) => {
+    const names = ordered.filter((c) => c.goals.includes(goal)).map((c) => c.name);
+    if (names.length < 2) return [];
+    const open = unfinishedChildren(def, goal).map((c) => c.id);
+    return [`${goal} (${names.join(', ')}) with ${open.length === 0 ? 'no unfinished tickets' : `${listed(open)} unfinished`}`];
+  });
+  return `- Carried through two or more cycles: ${rows.length === 0 ? 'none' : rows.join('; ')}`;
+}

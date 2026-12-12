@@ -8,7 +8,7 @@ import { isClosedStatus } from '../status/closed.js';
 import { cmpId } from '../status/dashboard.js';
 import { markDropped } from '../write/dropped.js';
 import { setFrontmatterKey } from '../write/frontmatter.js';
-import { workLine } from './report.js';
+import { carriedThrough, workLine } from './report.js';
 import type { ClaimedWork } from './report.js';
 import { CYCLE_DIR, CYCLE_NAME, parseCycle, shown } from './spec.js';
 import type { CycleFile } from './spec.js';
@@ -142,7 +142,7 @@ function appended(text: string, section: string): string {
  * The edits that close `cycle` once `closeProblems` names none, `date` being the UTC close day as `YYYY-MM-DD`. A goal answered done gets `status: closed` through setFrontmatterKey and a goal
  * answered drop goes through markDropped with its one-line reason; a goal already closed or dropped on the default branch is left as it is. A carry edits no ticket: the carried ids join `goals`
  * of the next cycle's file (an existing file gains each id once, a new file holds name, start, end and the carried goals). The cycle's own file gets its `## Report` at its end. The children of a
- * goal are never in `files`. A goal epic's default-branch text comes from `answers.texts`. `facts` adds the report's lines that git answers: with `facts.claims` the work claimed within the cycle's days.
+ * goal are never in `files`. A goal epic's default-branch text comes from `answers.texts`. `facts` adds the report's lines that git answers: with `facts.claims` the work claimed within the cycle's days, with `facts.cycles` the goals carried through two or more cycles.
  */
 export function closeEdits(def: RepoSnapshot, cycle: CycleFile, answers: CloseAnswers, date: string, facts?: CloseFacts): CloseResult {
   const problems = closeProblems(def, cycle, answers);
@@ -186,6 +186,11 @@ export function closeEdits(def: RepoSnapshot, cycle: CycleFile, answers: CloseAn
   const to = answers.next?.name ?? '';
   // the work line needs the cycle's days; a cycle whose days did not read has none to count within
   const more: string[] = facts?.claims !== undefined && cycle.start !== undefined && cycle.end !== undefined ? [workLine(cycle, facts.claims)] : [];
+  if (facts?.cycles !== undefined) {
+    // the cycles to look in: this one and the closed ones that began before it, so a later cycle or a different open one never makes a goal look carried
+    const earlier = facts.cycles.filter((c) => c.closed && c.name !== cycle.name && c.start !== undefined && cycle.start !== undefined && c.start < cycle.start);
+    more.push(carriedThrough([...earlier, cycle], def, carried));
+  }
   files[cyclePath(cycle)] = appended(
     own,
     reportOf(def, date, [

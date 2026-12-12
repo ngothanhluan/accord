@@ -1,6 +1,6 @@
 // The report of a closed cycle: how much of the work claimed within its days served its goals, and the goals carried through two or more cycles.
 import { describe, expect, it } from 'vitest';
-import { closeEdits, loadSnapshot, parseCycle, workLine } from '../src/index.js';
+import { carriedThrough, closeEdits, loadSnapshot, parseCycle, workLine } from '../src/index.js';
 import type { ClaimedWork } from '../src/index.js';
 import { CONFIG, laneTicket, P } from '../../../test/helpers/lane.js';
 import type { Files } from '../../../test/helpers/lane.js';
@@ -85,5 +85,64 @@ describe('closeEdits report', () => {
       '- Goals dropped: none',
       '- Work claimed from 2026-12-07 to 2026-12-18: 1 tickets, 1 under goals (100%), 0 unplanned',
     ]);
+  });
+});
+
+describe('carriedThrough', () => {
+  const epic = (id: string): string => laneTicket(id, { lane: 'S', frontmatter: ['status: open'], body: '## Understood\nExport.\n\n## Done when\nThe team ships it.\n' }).replace('type: story', 'type: epic');
+  const child = (id: string, status: string, parent: string): string => laneTicket(id, { frontmatter: [`status: ${status}`, `parent: "${parent}"`] });
+  const named = (name: string, goals: string[], start: string, end: string, closed = true) => parseCycle(`accord/cycles/${name}.md`, cycleText(name, goals, start, end) + (closed ? '\n## Report\n\nClosed.\n' : ''));
+  const w48 = named('w48', ['E-2', 'E-3'], '2026-11-23', '2026-12-04');
+  const w50 = named('w50', ['E-2', 'E-4'], '2026-12-07', '2026-12-18');
+  const w52 = named('w52', ['E-2', 'E-3'], '2026-12-21', '2027-01-01', false);
+  const files: Files = {
+    'accord/config.yml': CONFIG,
+    [P('E-2')]: epic('E-2'),
+    [P('E-3')]: epic('E-3'),
+    [P('S-4')]: child('S-4', 'open', 'E-2'),
+    [P('S-5')]: child('S-5', 'draft', 'E-2'),
+    [P('S-6')]: child('S-6', 'closed', 'E-2'),
+    [P('S-7')]: child('S-7', 'dropped', 'E-2'),
+  };
+  const def = loadSnapshot({ files, tree: Object.keys(files) });
+
+  it('risk:complex-branching a goal listed by two earlier closed cycles and carried again is named with the cycles by first day and its unfinished children', () => {
+    expect(carriedThrough([w52, w48, w50], def, ['E-2'])).toBe('- Carried through two or more cycles: E-2 (w48, w50, w52) with S-4, S-5 unfinished');
+  });
+
+  it('risk:complex-branching a goal carried for the first time is not named, a goal carried through two cycles is, and with none the line says none', () => {
+    expect(carriedThrough([w48, w50, w52], def, ['E-3'])).toBe('- Carried through two or more cycles: E-3 (w48, w52) with no unfinished tickets');
+    expect(carriedThrough([w50, w52], def, ['E-4'])).toBe('- Carried through two or more cycles: none');
+    expect(carriedThrough([w52], def, ['E-2'])).toBe('- Carried through two or more cycles: none');
+    expect(carriedThrough([w48, w50, w52], def, [])).toBe('- Carried through two or more cycles: none');
+  });
+
+  it('risk:complex-branching a child that is done, closed or dropped is not listed, and several goals are separated by a semicolon', () => {
+    const line = carriedThrough([w48, w50, w52], def, ['E-2', 'E-3']);
+    expect(line).toBe('- Carried through two or more cycles: E-2 (w48, w50, w52) with S-4, S-5 unfinished; E-3 (w48, w52) with no unfinished tickets');
+    expect(line).not.toContain('S-6');
+    expect(line).not.toContain('S-7');
+  });
+
+  it('risk:regression the report order is goals done, carried, dropped, work claimed, carried through two or more cycles', () => {
+    const closing = named('w52', ['E-2', 'E-3'], '2026-12-21', '2027-01-01', false);
+    const all: Files = { ...files, 'accord/cycles/w52.md': cycleText('w52', ['E-2', 'E-3'], '2026-12-21', '2027-01-01') };
+    const snap = loadSnapshot({ files: all, tree: Object.keys(all) });
+    const answers = { done: ['E-3'], carry: ['E-2'], drop: {}, next: { name: 'w54', start: '2027-01-04', end: '2027-01-15' }, texts: all };
+    const facts = { claims: { 'S-1': { time: at('2026-12-22T09:00:00Z'), parent: 'E-3' } }, cycles: [w48, w50, closing] };
+    const lines = closeEdits(snap, closing, answers, '2027-01-01', facts).files['accord/cycles/w52.md'].split('\n').filter((l) => l.startsWith('- '));
+    expect(lines.map((l) => l.slice(0, l.indexOf(':')))).toEqual(['- Goals done', '- Goals carried', '- Goals dropped', '- Work claimed from 2026-12-21 to 2027-01-01', '- Carried through two or more cycles']);
+    expect(lines[4]).toBe('- Carried through two or more cycles: E-2 (w48, w50, w52) with S-4, S-5 unfinished');
+  });
+
+  it('risk:regression only earlier closed cycles count: a later closed cycle that lists the goal, and an open cycle other than the one closing, are left out', () => {
+    const closing = named('w50', ['E-2'], '2026-12-07', '2026-12-18', false);
+    const all: Files = { ...files, 'accord/cycles/w50.md': cycleText('w50', ['E-2']) };
+    const snap = loadSnapshot({ files: all, tree: Object.keys(all) });
+    const answers = { done: [], carry: ['E-2'], drop: {}, next: { name: 'w54', start: '2027-01-04', end: '2027-01-15' }, texts: all };
+    const later = named('w60', ['E-2'], '2027-02-01', '2027-02-12');
+    const open = named('w51', ['E-2'], '2026-12-21', '2027-01-01', false);
+    const lines = closeEdits(snap, closing, answers, '2026-12-18', { cycles: [w48, closing, later, open] }).files['accord/cycles/w50.md'].split('\n').filter((l) => l.startsWith('- Carried'));
+    expect(lines).toEqual(['- Carried through two or more cycles: E-2 (w48, w50) with S-4, S-5 unfinished']);
   });
 });

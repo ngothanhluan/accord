@@ -323,11 +323,13 @@ const claimAt = (c: Clone, id: string, iso: string): void => {
   commitMsg(c.root, `claim: ${id}`, new Date(iso), true);
 };
 
-it('risk:regression the report counts the work claimed within the cycle days from the claim commits of the default branch, archived and squash-merged tickets included', async () => {
+it('risk:regression the report counts the work claimed within the cycle days from the claim commits of the default branch, archived and squash-merged tickets included, and names a goal carried through two cycles', async () => {
   const c = cloneWith((root) => {
     writeFiles(root, {
-      'accord/cycles/w50.md': cycleFile('w50', ['E-1']),
+      'accord/cycles/w50.md': cycleFile('w50', ['E-1', 'E-2']),
+      'accord/cycles/w48.md': cycleFile('w48', ['E-2']).replace('start: 2026-12-07', 'start: 2026-11-23').replace('end: 2026-12-18', 'end: 2026-12-04') + '\n## Report\n\nClosed.\n',
       'accord/tickets/E-1.md': goalEpic('E-1'),
+      'accord/tickets/E-2.md': goalEpic('E-2'),
       'accord/archive/A-1.md': setFrontmatterKey(doneText('A-1'), 'parent', 'E-1'),
     });
     writeDoneFolder(root, 'S-1', doneText, { parent: 'E-1' });
@@ -343,8 +345,10 @@ it('risk:regression the report counts the work claimed within the cycle days fro
   writeDoneFolder(c.root, 'Q-1', doneText);
   commitMsg(c.root, 'Q-1 squash', new Date('2026-12-10T12:00:00Z'));
   c.git('push', '-q', 'origin', 'main');
-  const r = await run(['cycle', 'close', 'w50', '--done', 'E-1'], c.root);
+  const r = await run(['cycle', 'close', 'w50', '--done', 'E-1', '--carry', 'E-2', ...NEXT], c.root);
   expect(r.code, r.out + r.err).toBe(0);
   const report = gitRun(c.remote, 'show', 'cycle/w50-close~1:accord/cycles/w50.md');
   expect(report).toContain('\n- Work claimed from 2026-12-07 to 2026-12-18: 4 tickets, 2 under goals (50%), 2 unplanned (Q-1, U-1)\n');
+  // E-2 was a goal of the closed cycle w48 and is carried again: it has gone through two cycles
+  expect(report.trimEnd().endsWith('- Carried through two or more cycles: E-2 (w48, w50) with no unfinished tickets')).toBe(true);
 }, 240_000);

@@ -151,7 +151,7 @@ describe('accord find prints nothing hostile, secret or over-long, refuses bad i
     expect(r.code).toBe(0);
     expect(r.out).toContain('S-1 [open] goal - "Ex port" accord/tickets/S-1.md:');
     expect(r.out).not.toContain('\\');
-    expect(r.out).not.toMatch(/[\u0000-\u0008\u000b-\u001f]/);
+    expect(r.out.replaceAll('\n', '')).not.toMatch(/\p{Cc}/u);
   }, 120_000);
 
   it('risk:security empty text, text with a line break and an unsafe goal id exit 2 with nothing printed, and a text that looks like an option is searched literally after --', async () => {

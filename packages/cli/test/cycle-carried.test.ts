@@ -51,3 +51,38 @@ it('risk:regression a live goal listed by closed cycles w48 and w50 prints exact
     'gap: cycle-carried: E-2 "Export" has been carried through 2 cycles (w48, w50); unfinished: S-4 - fix: answer done, carry or drop for E-2 at the next cycle close, or accord drop E-2 --reason "<why>"',
   );
 });
+
+it('risk:regression with no cycle file the audit prints no cycle-carried line, and cycle files that carry no goal twice leave its other output unchanged', async () => {
+  const files: Files = { [P('E-2')]: goalEpic('E-2'), [P('S-4')]: laneTicket('S-4', { frontmatter: ['parent: E-2'] }) };
+  const none = await audit(sandbox(files));
+  expect(none.code, none.out).toBe(0);
+  expect(carriedLines(none.lines), none.out).toEqual([]);
+
+  const once = await audit(sandbox({ ...files, 'accord/cycles/w48.md': cycleText('w48', ['E-2'], '2026-11-23', true), 'accord/cycles/w50.md': cycleText('w50', ['E-2'], '2026-12-07', false) }));
+  expect(once.code, once.out).toBe(0);
+  expect(once.out).toBe(none.out);
+});
+
+it('risk:regression a closed or dropped goal is not named, and the gap count counts the line', async () => {
+  const cycles = { 'accord/cycles/w48.md': cycleText('w48', ['E-2'], '2026-11-23', true), 'accord/cycles/w50.md': cycleText('w50', ['E-2'], '2026-12-07', true) };
+  const live = await audit(sandbox({ ...cycles, [P('E-2')]: goalEpic('E-2') }));
+  const dropped = await audit(sandbox({ ...cycles, [P('E-2')]: goalEpic('E-2', 'dropped') }));
+  const closed = await audit(sandbox({ ...cycles, [P('E-2')]: goalEpic('E-2', 'closed') }));
+  expect(carriedLines(live.lines), live.out).toHaveLength(1);
+  expect(carriedLines(dropped.lines), dropped.out).toEqual([]);
+  expect(carriedLines(closed.lines), closed.out).toEqual([]);
+  const count = (lines: string[]): number => Number(lines.find((l) => l.startsWith('gaps:'))?.slice(6));
+  expect(count(live.lines)).toBe(count(dropped.lines) + 1);
+});
+
+it('risk:regression the audit only reminds: the repository is unchanged', async () => {
+  const repo = sandbox({
+    'accord/cycles/w48.md': cycleText('w48', ['E-2'], '2026-11-23', true),
+    'accord/cycles/w50.md': cycleText('w50', ['E-2'], '2026-12-07', true),
+    [P('E-2')]: goalEpic('E-2'),
+  });
+  const before = gitRun(repo, 'status', '--porcelain') + gitRun(repo, 'rev-parse', 'HEAD') + gitRun(repo, 'branch', '--list');
+  const r = await audit(repo);
+  expect(carriedLines(r.lines), r.out).toHaveLength(1);
+  expect(gitRun(repo, 'status', '--porcelain') + gitRun(repo, 'rev-parse', 'HEAD') + gitRun(repo, 'branch', '--list')).toBe(before);
+});

@@ -324,7 +324,7 @@ export { setupSteps, trackerMcpMissing } from './status/setup.js';
 export type { SetupFacts } from './status/setup.js';
 export { changelogEntries, upgradeBody, upgradeNotes, UPGRADE_BODY_CAP } from './changelog/sections.js';
 export type { ChangelogEntry, ChangelogParts } from './changelog/sections.js';
-export { archiveDueGaps, BASELINE_LISTED, baselineGap, branchGaps, deferredGaps, draftAge, draftStaleGaps, leftoverGaps, NO_COMMAND_BRANCH, SAFE_BRANCH, SAFE_ID, ticketIdleGaps } from './audit/hygiene.js';
+export { archiveDueGaps, BASELINE_LISTED, baselineGap, branchGaps, cycleCarriedGaps, deferredGaps, draftAge, draftStaleGaps, leftoverGaps, NO_COMMAND_BRANCH, SAFE_BRANCH, SAFE_ID, ticketIdleGaps } from './audit/hygiene.js';
 export type { ClaimRefFact, OldDraft } from './audit/hygiene.js';
 export { KIND_IDS_SHOWN, kindGaps, repeatedKinds } from './audit/repeated-kinds.js';
 export { CODE_LISTED, codeGaps, worstFiles } from './audit/code.js';

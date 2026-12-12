@@ -1,0 +1,53 @@
+// accord audit names a goal epic that two or more closed cycle files list and that is still live. It reads files, writes nothing and runs no drop.
+import { afterEach, expect, it } from 'vitest';
+import { CONFIG, laneTicket, LANE_S_BODY, P } from '../../../test/helpers/lane.js';
+import type { Files } from '../../../test/helpers/lane.js';
+import { cleanup, commitMsg, gitRun, makeEmptyRepo, run, writeFiles } from './helpers/repo.js';
+
+const dirs: string[] = [];
+afterEach(() => {
+  while (dirs.length > 0) cleanup(dirs.pop() as string);
+});
+
+const CONVENTIONS = '# Conventions\n\n<!-- One rule per line. -->\n';
+
+/** A cycle file; a closed one holds a `## Report` section. */
+const cycleText = (name: string, goals: string[], start: string, closed: boolean): string =>
+  ['---', `name: ${name}`, `start: ${start}`, `end: ${start.slice(0, 8)}28`, `goals: [${goals.join(', ')}]`, '---', '', 'Ship the export.', '', ...(closed ? ['## Report', '', '- Goals carried: none', ''] : [])].join('\n');
+
+/** A goal epic with a `## Done when` line. */
+const goalEpic = (id: string, status = 'draft'): string => laneTicket(id, { lane: 'S', frontmatter: [`status: ${status}`], body: LANE_S_BODY }).replace('type: story', 'type: epic');
+
+/** A sandbox on branch main holding `files` beside the config, committed. */
+function sandbox(files: Files): string {
+  const repo = makeEmptyRepo();
+  dirs.push(repo);
+  gitRun(repo, 'symbolic-ref', 'HEAD', 'refs/heads/main');
+  gitRun(repo, 'config', 'user.email', 'a@x.io');
+  gitRun(repo, 'config', 'user.name', 'a');
+  writeFiles(repo, { 'accord/config.yml': CONFIG, 'accord/product/conventions.md': CONVENTIONS, ...files });
+  commitMsg(repo, 'add files');
+  return repo;
+}
+
+const audit = async (repo: string): Promise<{ lines: string[]; out: string; code: number }> => {
+  const r = await run(['audit'], repo);
+  return { lines: r.out.split('\n').filter((l) => l !== ''), out: r.out + r.err, code: r.code };
+};
+const carriedLines = (lines: string[]): string[] => lines.filter((l) => l.startsWith('gap: cycle-carried:'));
+
+it('risk:regression a live goal listed by closed cycles w48 and w50 prints exactly one cycle-carried line with its fix', async () => {
+  const repo = sandbox({
+    'accord/cycles/w48.md': cycleText('w48', ['E-2'], '2026-11-23', true),
+    'accord/cycles/w50.md': cycleText('w50', ['E-2'], '2026-12-07', true),
+    [P('E-2')]: goalEpic('E-2'),
+    [P('S-4')]: laneTicket('S-4', { frontmatter: ['parent: E-2'] }),
+  });
+  const r = await audit(repo);
+  expect(r.code, r.out).toBe(0);
+  const lines = carriedLines(r.lines);
+  expect(lines, r.out).toHaveLength(1);
+  expect(lines[0]).toBe(
+    'gap: cycle-carried: E-2 "Export" has been carried through 2 cycles (w48, w50); unfinished: S-4 - fix: answer done, carry or drop for E-2 at the next cycle close, or accord drop E-2 --reason "<why>"',
+  );
+});

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { afterMergeMismatches, dashboard, isClosedStatus, isOpenWork, isTerminalStatus, lintSnapshot, loadSnapshot, nextRows, ruleIndex, ruleLineHash, sessionLine, statusRows } from '../src/index.js';
 import type { SnapshotInput } from '../src/index.js';
 import { CONFIG, done, laneTicket, LANE_BODY, P, PLAN, ready } from '../../../test/helpers/lane.js';
+import { templates } from '../src/generated/templates.js';
 import { stableJson } from './helpers/fixture.js';
 import type { Files } from '../../../test/helpers/lane.js';
 
@@ -168,6 +169,15 @@ describe('closed status: the status rows golden', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ id: 'C-1', status: 'closed', stage: 'done' });
     await expect(stableJson(rows)).toMatchFileSnapshot('./__golden__/closed.status.json');
+  });
+});
+
+describe('closed status: the ticket templates name the five values', () => {
+  const COMMENT = '# draft | open | closed | dropped (archived, an older value, is read as closed). Document lifecycle only; work status stays in the tracker';
+  const statusLine = (name: keyof typeof templates): string => templates[name].split('\n').find((l) => l.startsWith('status:')) ?? '';
+
+  it('risk:regression a ticket written from the build template carries the five-value status comment', () => {
+    expect(statusLine('ticket-build.md')).toContain(COMMENT);
   });
 });
 

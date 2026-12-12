@@ -61,6 +61,7 @@ const RULE = 'Proposed: rules add: money: a refund keeps the rounding of the sal
 const RULE_2 = 'Proposed: rules add: money: a refund over the limit needs the owner';
 const verification = (id: string, ...lines: string[]): string => ['---', `ticket: ${id}`, 'commit: abc1234', 'reviewed_on: 2026-12-08', '---', '', '## Proposed', '', ...lines, ''].join('\n');
 const record = (id: string, file: string): string => `accord/tickets/${id}/${file}`;
+const withTree = (files: Files, more: string[]) => loadSnapshot({ files: { 'accord/config.yml': CONFIG, ...files }, tree: [...Object.keys(files), ...more] });
 
 describe('selectArchive: knowledge is answered first', () => {
   it('risk:complex-branching a done ticket with an unanswered Proposed line in verification.md is held, naming the file and the line', () => {
@@ -93,5 +94,100 @@ describe('selectArchive: knowledge is answered first', () => {
     const plainDone: Files = {};
     done(plainDone, 'A-2');
     expect(selectArchive(snap(plainDone)).move).toEqual([{ id: 'A-2', why: 'done' }]);
+  });
+});
+
+describe('selectArchive: an epic and its children', () => {
+  it('risk:complex-branching a done child of a draft or open epic is held; of an epic that is neither closed nor dropped', () => {
+    for (const status of ['draft', 'open']) {
+      const files: Files = { [P('E-1')]: epic('E-1', status) };
+      done(files, 'E-2', { frontmatter: ['parent: "E-1"'] });
+      const picked = selectArchive(snap(files));
+      expect(picked.move).toEqual([]);
+      expect(picked.held).toEqual([{ id: 'E-2', reason: 'its epic E-1 is not closed or dropped' }]);
+    }
+  });
+
+  it('risk:complex-branching a closed epic moves with its two done children; the unfinished third child stays and is not listed at all', () => {
+    const files: Files = { [P('E-1')]: epic('E-1', 'closed'), [P('E-4')]: plain('E-4', 'open').replace('status: open', 'status: open\nparent: "E-1"') };
+    done(files, 'E-2', { frontmatter: ['parent: "E-1"'] });
+    done(files, 'E-3', { frontmatter: ['parent: "E-1"'] });
+    const picked = selectArchive(snap(files));
+    expect(picked.move).toEqual([
+      { id: 'E-1', why: 'closed' },
+      { id: 'E-2', why: 'done' },
+      { id: 'E-3', why: 'done' },
+    ]);
+    expect(picked.held).toEqual([]);
+  });
+
+  it('risk:complex-branching a dropped epic moves with its done children, and an open epic is never selected', () => {
+    const files: Files = { [P('E-1')]: epic('E-1', 'dropped'), [P('E-5')]: epic('E-5', 'open') };
+    done(files, 'E-2', { frontmatter: ['parent: "E-1"'] });
+    expect(selectArchive(snap(files)).move).toEqual([
+      { id: 'E-1', why: 'dropped' },
+      { id: 'E-2', why: 'done' },
+    ]);
+  });
+
+  it('risk:complex-branching a done child whose epic is already archived (no live copy) moves', () => {
+    const files: Files = {};
+    done(files, 'E-2', { frontmatter: ['parent: "E-1"'] });
+    expect(selectArchive(withTree(files, ['accord/archive/E-1.md'])).move).toEqual([{ id: 'E-2', why: 'done' }]);
+  });
+});
+
+describe('selectArchive: a dropped dependency stays while live work depends on it', () => {
+  it('risk:complex-branching a dropped ticket that an unfinished live ticket depends on is held with the re-plan reason', () => {
+    const files: Files = { [P('D-1')]: plain('D-1', 'dropped'), [P('B-2')]: laneTicket('B-2', { frontmatter: ['depends_on: ["D-1"]'] }) };
+    const picked = selectArchive(snap(files));
+    expect(picked.move).toEqual([]);
+    expect(picked.held).toEqual([{ id: 'D-1', reason: 'D-1: dropped, and B-2 still depends on it - re-plan B-2 first' }]);
+  });
+
+  it('risk:complex-branching a dropped ticket named only by finished tickets moves, and a closed one named by a live ticket moves', () => {
+    const files: Files = { [P('D-1')]: plain('D-1', 'dropped'), [P('C-1')]: plain('C-1', 'closed'), [P('B-2')]: laneTicket('B-2', { frontmatter: ['depends_on: ["C-1"]'] }) };
+    done(files, 'F-1', { frontmatter: ['depends_on: ["D-1"]'] });
+    expect(selectArchive(snap(files)).move).toEqual([
+      { id: 'C-1', why: 'closed' },
+      { id: 'D-1', why: 'dropped' },
+      { id: 'F-1', why: 'done' },
+    ]);
+  });
+
+  it('risk:complex-branching a dropped ticket whose only dependant is itself finished-by-status (dropped) moves', () => {
+    const files: Files = { [P('D-1')]: plain('D-1', 'dropped'), [P('D-2')]: laneTicket('D-2', { frontmatter: ['status: dropped', 'depends_on: ["D-1"]'] }) };
+    expect(selectArchive(snap(files)).held).toEqual([]);
+  });
+});
+
+describe('selectArchive: the remaining holds', () => {
+  it('risk:parsing a ticket whose frontmatter fails the schema is held with run accord lint', () => {
+    const picked = selectArchive(snap({ [P('B-1')]: '---\nid: "B-1"\nbogus: yes\n---\n\n## Intent\nx\n', [P('A-1')]: plain('A-1', 'closed') }));
+    expect(picked.move).toEqual([{ id: 'A-1', why: 'closed' }]);
+    expect(picked.held).toEqual([{ id: 'B-1', reason: 'run accord lint' }]);
+  });
+
+  it('risk:data-loss an id already present under accord/archive/ is held and never overwritten', () => {
+    const files: Files = { [P('A-1')]: plain('A-1', 'closed'), [P('A-2')]: plain('A-2', 'closed') };
+    const picked = selectArchive(withTree(files, ['accord/archive/A-1.md']));
+    expect(picked.move).toEqual([{ id: 'A-2', why: 'closed' }]);
+    expect(picked.held).toEqual([{ id: 'A-1', reason: 'accord/archive/A-1.md already exists' }]);
+  });
+
+  it('risk:regression the move and held lists are in ticket-number order and the same input always gives the same output', () => {
+    const files: Files = {};
+    for (const id of ['T-10', 'T-9', 'T-2']) {
+      done(files, id);
+      files[record(id, 'verification.md')] = verification(id, RULE);
+    }
+    files[P('C-10')] = plain('C-10', 'closed');
+    files[P('C-9')] = plain('C-9', 'closed');
+    const def = snap(files);
+    const first = selectArchive(def);
+    expect(first.move.map((m) => m.id)).toEqual(['C-9', 'C-10']);
+    expect(first.held.map((h) => h.id)).toEqual(['T-2', 'T-9', 'T-10']);
+    expect(selectArchive(def)).toEqual(first);
+    expect(selectArchive(snap(files))).toEqual(first);
   });
 });

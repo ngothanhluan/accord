@@ -6,7 +6,9 @@ import { afterEach, expect, it } from 'vitest';
 import { doneTicket, makeClone } from './helpers/worktree.js';
 import type { Clone } from './helpers/worktree.js';
 import { archiveFixture, commitAll, gitRun, run, writeDoneFolder, writeFiles } from './helpers/repo.js';
-import { laneTicket } from '../../../test/helpers/lane.js';
+import { LANE_BODY, laneTicket } from '../../../test/helpers/lane.js';
+import { selectArchive } from '@accord-dev/accord-core';
+import { defaultTicketsWithRecords } from '../src/load/archive-facts.js';
 
 const clones: Clone[] = [];
 afterEach(() => {
@@ -204,4 +206,65 @@ it('risk:regression a done ticket whose verification.md holds an unanswered prop
   expect(diff.length).toBeGreaterThan(0);
   expect(diff.every((l) => l.startsWith('R100\taccord/tickets/A-2')), diff.join('\n')).toBe(true);
   expect(gitRun(c.remote, 'ls-tree', '--name-only', `archive/${today}`, 'accord/tickets/A-1.md').trim()).toBe('accord/tickets/A-1.md');
+}, 120_000);
+
+const epicText = (id: string, status: string): string => laneTicket(id, { lane: '', frontmatter: [`status: ${status}`] }).replace('type: story', 'type: epic');
+
+it('risk:regression a done child of an epic that is not closed or dropped is held with its reason, and the done ticket beside it moves', async () => {
+  const c = cloneWith((root) => {
+    writeDoneFolder(root, 'A-1', doneText);
+    writeDoneFolder(root, 'E-2', doneText, { parent: 'E-1' });
+    writeFiles(root, { 'accord/tickets/E-1.md': laneTicket('E-1', { lane: '', body: LANE_BODY + '\n## Requirements\n\nThe system shall export.\n' }).replace('type: story', 'type: epic') });
+  });
+  const r = await run(['archive'], c.root);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out.split('\n').filter((l) => l.startsWith('moved: ') || l.startsWith('held: '))).toEqual(['moved: A-1 (done)', 'held: E-2 - its epic E-1 is not closed or dropped']);
+  const diff = gitRun(c.remote, 'diff', '-M', '--name-status', 'main', `archive/${today}`)
+    .split('\n')
+    .filter((l) => l !== '');
+  expect(diff.every((l) => l.startsWith('R100\taccord/tickets/A-1')), diff.join('\n')).toBe(true);
+}, 120_000);
+
+it('risk:regression a dropped ticket a live ticket depends on stays, so the would-be default branch still fails lint on the live ticket and nothing is pushed', async () => {
+  const c = cloneWith((root) => {
+    writeDoneFolder(root, 'A-1', doneText);
+    writeFiles(root, {
+      'accord/tickets/D-1.md': laneTicket('D-1', { frontmatter: ['status: dropped'], body: LANE_BODY + '\n## Dropped\nNot needed any more.\n' }),
+      'accord/tickets/B-2.md': laneTicket('B-2', { frontmatter: ['depends_on: [D-1]'] }),
+    });
+  });
+  const here = refs(c.remote);
+  const r = await run(['archive', '--dry-run'], c.root);
+  expect(r.code).toBe(2);
+  expect(r.err).toContain('accord/tickets/B-2.md: lint.depends-dropped');
+  expect(r.err).not.toContain('accord/tickets/D-1.md');
+  expect(refs(c.remote)).toBe(here);
+}, 120_000);
+
+it('risk:regression an archive file already on the default branch holds its ticket, and the run overwrites nothing', async () => {
+  const c = cloneWith((root) => {
+    writeDoneFolder(root, 'A-1', doneText);
+    writeDoneFolder(root, 'A-2', doneText);
+    writeFiles(root, { 'accord/archive/A-1.md': doneText('A-1') });
+  });
+  const r = await run(['archive'], c.root);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out.split('\n').filter((l) => l.startsWith('moved: ') || l.startsWith('held: '))).toEqual(['moved: A-2 (done)', 'held: A-1 - accord/archive/A-1.md already exists']);
+}, 120_000);
+
+it('risk:regression defaultTicketsWithRecords applies overrides before loading, so a goal epic closed in the override moves with its done children', () => {
+  const c = cloneWith((root) => {
+    writeFiles(root, { 'accord/tickets/E-1.md': epicText('E-1', 'draft') });
+    writeDoneFolder(root, 'E-2', doneText, { parent: 'E-1' });
+    writeDoneFolder(root, 'E-3', doneText, { parent: 'E-1' });
+  });
+  expect(selectArchive(defaultTicketsWithRecords(c.root, 'origin/main')).move).toEqual([]);
+  const over = defaultTicketsWithRecords(c.root, 'origin/main', { 'accord/tickets/E-1.md': epicText('E-1', 'closed'), ['__proto__']: 'x', 'accord/tickets/../x.md': 'x' });
+  expect(selectArchive(over).move).toEqual([
+    { id: 'E-1', why: 'closed' },
+    { id: 'E-2', why: 'done' },
+    { id: 'E-3', why: 'done' },
+  ]);
+  // the ref itself is untouched
+  expect(selectArchive(defaultTicketsWithRecords(c.root, 'origin/main')).held.map((h) => h.id)).toEqual(['E-2', 'E-3']);
 }, 120_000);

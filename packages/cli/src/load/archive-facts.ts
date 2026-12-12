@@ -168,8 +168,10 @@ function ticketIdOfPath(path: string): string | undefined {
  * The tickets of `ref` (origin's default branch) with every record the archive selection reads: each ticket file and its plan, ledger, review and verification, with the config, the product
  * files and the ref's own `accord/` listing as the tree, so selectArchive sees proposals, answers and which archive names already exist. One listing and one cat-file batch; no checkout is touched.
  * A name under accord/tickets/ that fails SAFE_ID is left out of the reads and of the tree, so it can never reach a path or a finding.
+ * `overrides` maps a repo-relative path under accord/ to the text that replaces the ref's file (or adds it) before anything is loaded: the cycle-close pull request passes the goal epics it
+ * edited, so its selection reads the state after those edits and a goal epic it closed or dropped moves with its finished children. No other caller passes overrides.
  */
-export function defaultTicketsWithRecords(root: string, ref: string): RepoSnapshot {
+export function defaultTicketsWithRecords(root: string, ref: string, overrides: Record<string, string> = {}): RepoSnapshot {
   if (ref === '' || ref.startsWith('-')) throw new UsageError('not a revision: ' + ref);
   let listed: string;
   try {
@@ -177,11 +179,14 @@ export function defaultTicketsWithRecords(root: string, ref: string): RepoSnapsh
   } catch {
     throw new UsageError('git ls-tree failed reading ' + ref);
   }
-  const tree = listed.split('\0').filter((path) => {
+  const kept = (path: string): boolean => {
     if (path === '') return false;
     const id = ticketIdOfPath(path);
     return id === undefined || SAFE_ID.test(id);
-  });
+  };
+  // an override is a path under accord/ with a safe ticket name, so a key such as `__proto__` or `../x` is dropped and never assigned
+  const edits = Object.entries(overrides).filter(([path]) => path.startsWith('accord/') && !path.includes('..') && kept(path));
+  const tree = [...new Set([...listed.split('\0').filter(kept), ...edits.map(([path]) => path)])];
   const ids = tree.flatMap((path) => (/^accord\/tickets\/[^/]+\.md$/.test(path) ? [ticketIdOfPath(path) as string] : []));
   const paths = [
     'accord/config.yml',
@@ -191,6 +196,7 @@ export function defaultTicketsWithRecords(root: string, ref: string): RepoSnapsh
     ...ids.flatMap((id) => ['accord/tickets/' + id + '.md', ...['plan', 'ledger', 'review', 'verification'].map((name) => 'accord/tickets/' + id + '/' + name + '.md')]),
   ];
   const files = gitFilesAt(root, ref, paths);
+  for (const [path, text] of edits) files[path] = text;
   const first = loadSnapshot({ files, tree });
   // a lane R ticket reads done from the research records it lists and their fact at the ref, as snapshotAt reads them
   const records = [...new Set(Object.values(first.tickets).filter((t) => t.frontmatter?.lane === 'R').flatMap((t) => (t.frontmatter?.research ?? []).filter(isResearchRecord)))];

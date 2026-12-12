@@ -110,7 +110,7 @@ describe('the release notes of cycles', () => {
     for (const needed of ['older accord', '`commits.subjects.cycle`', 'schema', '`accord/cycles/`']) expect(text, needed).toContain(needed);
   });
 
-  it('risk:security the Unreleased section names no decision number, Phase number or private planning id', () => {
+  it('risk:security the Unreleased section still names no decision number, Phase number or private planning id after the cycle lines', () => {
     const text = unreleased();
     expect(text.length, 'no Unreleased section').toBeGreaterThan(100);
     expect(text).not.toMatch(/\bD-\d+/);

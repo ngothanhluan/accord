@@ -5,10 +5,27 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { closeEdits, closeProblems, CYCLE_DIR, CYCLE_NAME, DEFAULT_SUBJECTS, parseCycle, prTitleProblem, renderSubject, SAFE_ID, selectArchive } from '@accord-dev/accord-core';
-import type { CloseAnswers } from '@accord-dev/accord-core';
+import {
+  closeEdits,
+  closeProblems,
+  cycleFile,
+  CYCLE_DIR,
+  CYCLE_NAME,
+  DEFAULT_SUBJECTS,
+  isCycleFile,
+  leftAtClose,
+  lintSnapshot,
+  loadSnapshot,
+  parseCycle,
+  prTitleProblem,
+  renderSubject,
+  SAFE_ID,
+  selectArchive,
+  unfinishedChildren,
+} from '@accord-dev/accord-core';
+import type { CloseAnswers, SnapshotInput } from '@accord-dev/accord-core';
 import { defaultTicketsWithRecords } from '../load/archive-facts.js';
-import { gitDefaultRef, gitFilesAt, UsageError } from '../load/fs.js';
+import { gitDefaultRef, gitFilesAt, loadRefInput, UsageError } from '../load/fs.js';
 import { shown } from '../load/script-trust.js';
 import type { CommandContext } from '../run.js';
 import { archiveCommit } from './archive.js';
@@ -57,14 +74,67 @@ function editCommit(root: string, base: string, files: Record<string, string>, s
 export interface CycleCloseOptions {
   /** The goal ids answered done. */
   done?: string[];
+  /** The goal ids carried to the next cycle. */
+  carry?: string[];
+  /** One `<id>=<reason>` per goal dropped, as typed. */
+  drop?: string[];
+  /** The cycle the carried goals go to, and the days it gets when it is a new one. */
+  next?: string;
+  nextStart?: string;
+  nextEnd?: string;
+  /** Print what would be written and pushed, and write and push nothing. */
+  dryRun?: boolean;
+}
+
+const ARCHIVE = 'accord/archive/';
+const TICKET_FILE = /^accord\/tickets\/([^/]+)\.md$/;
+
+/** The default branch as the lint reads it: config, ticket files, every cycle file with its text and the names of the archived tickets, so a goal archived earlier reads as a known ticket. */
+function branchInput(root: string, ref: string): SnapshotInput {
+  const input = loadRefInput(root, ref, (path) => {
+    const id = TICKET_FILE.exec(path)?.[1];
+    return id === undefined || SAFE_ID.test(id);
+  });
+  const listed = gitRaw(root, ['ls-tree', '-r', '-z', '--name-only', ref, '--', 'accord/cycles', 'accord/archive']).split('\0').filter((p) => p !== '');
+  Object.assign(input.files, gitFilesAt(root, ref, listed.filter(isCycleFile)));
+  const named = listed.filter((p) => !p.startsWith(ARCHIVE) || /^accord\/archive\/[^/]+\.md$/.test(p));
+  return { ...input, tree: [...new Set([...input.tree, ...named])] };
+}
+
+/** `input` as the default branch would be once the close is merged: the edited files in place, and each moved ticket file gone from accord/tickets/ and named in accord/archive/. */
+function mergedInput(input: SnapshotInput, files: Record<string, string>, moved: readonly string[]): SnapshotInput {
+  const gone = new Set(moved.map((id) => TICKETS + id + '.md'));
+  const kept = { ...input.files, ...files };
+  for (const path of gone) delete kept[path];
+  const tree = [...new Set([...input.tree, ...Object.keys(files)])].filter((p) => !gone.has(p));
+  return { ...input, files: kept, tree: [...tree, ...moved.map((id) => ARCHIVE + id + '.md')] };
+}
+
+/** Each `<id>=<reason>` split at its first `=`, with the ids given more than once; a value with no `=` or no id, or an id that is unsafe, is refused. */
+function dropAnswers(values: readonly string[]): { drop: Record<string, string>; twice: string[] } {
+  const drop = Object.create(null) as Record<string, string>;
+  const twice: string[] = [];
+  for (const value of values) {
+    const at = value.indexOf('=');
+    if (at <= 0) throw new UsageError(`not an answer: --drop ${plain(value)} - write it as --drop <id>="<one-line reason>"${NOTHING}`);
+    const id = value.slice(0, at);
+    if (!SAFE_ID.test(id)) throw new UsageError(`not a safe ticket id: ${plain(id)} - name a goal of the cycle by its id${NOTHING}`);
+    if (Object.hasOwn(drop, id)) twice.push(id);
+    drop[id] = value.slice(at + 1);
+  }
+  return { drop, twice };
 }
 
 export function cycleClose(ctx: CommandContext, name: string, opts: CycleCloseOptions = {}): number {
   const root = ctx.root;
-  // the name and every id become part of a path or a branch name: they are judged before any is built
+  // the name, the next name and every id become part of a path or a branch name: they are judged before any is built
   if (!CYCLE_NAME.test(name)) throw new UsageError(`not a cycle name: ${plain(name)} - a cycle name is lower-case letters, digits and dashes, starting with a letter or a digit${NOTHING}`);
   const done = opts.done ?? [];
-  for (const id of done) if (!SAFE_ID.test(id)) throw new UsageError(`not a safe ticket id: ${plain(id)} - name a goal of the cycle by its id${NOTHING}`);
+  const carry = opts.carry ?? [];
+  for (const id of [...done, ...carry]) if (!SAFE_ID.test(id)) throw new UsageError(`not a safe ticket id: ${plain(id)} - name a goal of the cycle by its id${NOTHING}`);
+  const { drop, twice } = dropAnswers(opts.drop ?? []);
+  if (opts.next !== undefined && !CYCLE_NAME.test(opts.next)) throw new UsageError(`not a cycle name: ${plain(opts.next)} - a cycle name is lower-case letters, digits and dashes, starting with a letter or a digit${NOTHING}`);
+  if (opts.next === undefined && (opts.nextStart !== undefined || opts.nextEnd !== undefined)) throw new UsageError(`--next-start and --next-end belong to --next: name the next cycle with --next${NOTHING}`);
   const branch = `cycle/${name}-close`;
   // the skill passes this title to a quoted `gh pr create --title`, so it is judged as `accord pr` judges a title, before anything is fetched or written
   const subject = renderSubject(ctx.snapshot.config, 'cycle', branch);
@@ -98,41 +168,87 @@ export function cycleClose(ctx: CommandContext, name: string, opts: CycleCloseOp
   if (here !== undefined) throw new UsageError(here);
 
   const path = CYCLE_DIR + name + '.md';
-  const text = gitFilesAt(root, base, [path])[path];
+  const input = branchInput(root, base);
+  const text = input.files[path];
   if (text === undefined) throw new UsageError(`no ${path} on ${short} - nothing to close${NOTHING}`);
   const cycle = parseCycle(path, text);
-  if (cycle.problems.length > 0) {
-    throw new UsageError(`${path} does not read:\n` + cycle.problems.map((p) => plain(p.reason)).join('\n') + `\nfix it on ${short} first` + NOTHING);
+  // every finding the lint rule would print for this cycle file (a key it does not know, a goal that is no epic, an overlap with another cycle) is a refusal, so a close is never built over a file that does not read
+  const unread = cycleFile(loadSnapshot(input)).filter((d) => d.file === path);
+  if (unread.length > 0) {
+    throw new UsageError(`${path} does not read:\n` + unread.map((d) => plain(`${path}${d.line === undefined ? '' : ':' + d.line}: lint.cycle-file: ${d.reason}`)).join('\n') + `\nfix it on ${short} first` + NOTHING);
   }
+  const nextPath = opts.next === undefined ? undefined : CYCLE_DIR + opts.next + '.md';
+  const nextText = nextPath === undefined ? undefined : input.files[nextPath];
+  const next: CloseAnswers['next'] =
+    opts.next === undefined
+      ? undefined
+      : { name: opts.next, ...(opts.nextStart === undefined ? {} : { start: opts.nextStart }), ...(opts.nextEnd === undefined ? {} : { end: opts.nextEnd }), ...(nextText === undefined ? {} : { text: nextText }) };
   const def = defaultTicketsWithRecords(root, base);
-  const answers: CloseAnswers = { done, carry: [], drop: {} };
-  const problems = closeProblems(def, cycle, answers);
+  const answers: CloseAnswers = { done, carry, drop, ...(next === undefined ? {} : { next }) };
+  const problems = [...twice.map((id) => `${id} is answered twice; answer each goal once`), ...closeProblems(def, cycle, answers)];
   if (problems.length > 0) throw new UsageError(problems.map(plain).join('\n') + NOTHING);
-  const texts = gitFilesAt(root, base, [path, ...done.map((id) => TICKETS + id + '.md')]);
+  const texts = gitFilesAt(root, base, [path, ...done.map((id) => TICKETS + id + '.md'), ...Object.keys(drop).map((id) => TICKETS + id + '.md')]);
   const result = closeEdits(def, cycle, { ...answers, texts }, utcDate());
 
-  const first = editCommit(root, base, result.files, subject);
-  // The selection reads the state after this command's own edits: a goal epic closed here has no approved_hash, verified or ac_hash, so the check that guards protected tickets in CI
-  // does not hold its edit and its move apart, and the epic leaves accord/tickets/ in this same pull request together with its finished children.
+  // The selection reads the state after this command's own edits: a goal epic closed or dropped here moves with its finished children in the same pull request.
   const edited = Object.fromEntries(Object.entries(result.files).filter(([file]) => file.startsWith(TICKETS)));
-  const picked = selectArchive(defaultTicketsWithRecords(root, base, edited));
-  const tip = picked.move.length === 0 ? first : archiveCommit(root, first, picked.move.map((m) => m.id), subject);
+  const after = defaultTicketsWithRecords(root, base, edited);
+  const picked = selectArchive(after);
+  // A goal epic that carries approved_hash, verified or ac_hash on the default branch stays in accord/tickets/ with its finished children: the check that guards such a ticket in CI compares its text
+  // before and after, so its edit and its move in one pull request would be refused. Its status edit still lands in commit 1; the next accord archive moves it unedited.
+  const left = leftAtClose(
+    def,
+    Object.keys(edited).map((file) => file.slice(TICKETS.length, -'.md'.length)),
+  );
+  const leftIds = new Set(left.map((l) => l.id));
+  const parentOf = (id: string): string | undefined => (Object.hasOwn(after.tickets, id) ? after.tickets[id].frontmatter?.parent : undefined);
+  const moves = picked.move.filter((m) => !leftIds.has(m.id) && !leftIds.has(parentOf(m.id) ?? ''));
+  const heldBack = left.flatMap((l) => [
+    { id: l.id, reason: `carries ${l.key}, which the CI check protects; it moves with its children at the next accord archive` },
+    ...picked.move.filter((m) => parentOf(m.id) === l.id).map((m) => ({ id: m.id, reason: `its epic ${l.id} moves at the next accord archive` })),
+  ]);
+
+  // The work of a dropped goal that is not finished is not edited: each such child keeps its status, stays in accord/tickets/ and belongs to no goal of the next cycle, so the owner is told which
+  // of them are still in flight and which a teammate has claimed.
+  const claimed = ctx.snapshot.claims ?? {};
+  const unfinished = result.dropped.flatMap((goal) =>
+    unfinishedChildren(def, goal).map((c) => `unfinished under dropped ${plain(goal)}: ${plain(c.id)} (${plain(c.status)}, ${Object.hasOwn(claimed, c.id) ? 'claimed' : 'not claimed'})\n`),
+  );
+
+  // the would-be default branch, base plus both commits, is linted before anything is written: an error here would be an error on the default branch once the pull request is merged
+  const errors = lintSnapshot(loadSnapshot(mergedInput(input, result.files, moves.map((m) => m.id)))).findings.filter((f) => f.level === 'error');
+  if (errors.length > 0) {
+    throw new UsageError(`the default branch would fail lint after the close:\n` + errors.map((f) => plain(`${f.file}: ${f.rule}: ${f.reason}`)).join('\n') + `\nfix these on ${short} first` + NOTHING);
+  }
+  const said = [
+    ...result.closed.map((id) => `closed: ${plain(id)}\n`),
+    ...result.carried.map((id) => `carried: ${plain(id)} (to ${plain(opts.next ?? '')})\n`),
+    ...result.dropped.map((id) => `dropped: ${plain(id)}\n`),
+    ...unfinished,
+    ...(result.next === undefined ? [] : [`next cycle: ${result.next.path} (${result.next.isNew ? 'new' : 'updated'})\n`]),
+    ...moves.map((m) => `moved: ${plain(m.id)} (${m.why})\n`),
+    ...[...picked.held, ...heldBack].map((h) => `held: ${plain(h.id)} - ${plain(h.reason)}\n`),
+    `report: ${path}\n`,
+    `branch: ${branch}\n`,
+    `base: ${short}\n`,
+    `title: ${subject}\n`,
+  ].join('');
+  if (opts.dryRun === true) {
+    // the same lines as a real run, then the report the cycle's file would gain: no branch, object or temporary folder is made
+    const own = result.files[path];
+    const report = own.slice(own.lastIndexOf('## Report')).split(/\r?\n/).map((l) => '  ' + l);
+    ctx.stdout.write(said + 'dry run: nothing was created, written or pushed\n' + report.join('\n').trimEnd() + '\n');
+    return 0;
+  }
+
+  const first = editCommit(root, base, result.files, subject);
+  const tip = moves.length === 0 ? first : archiveCommit(root, first, moves.map((m) => m.id), subject);
   try {
     gitNoPrompt(root, ['push', 'origin', tip + ':refs/heads/' + branch], undefined, ctx.ssh);
   } catch (err) {
     throw new UsageError(`the close commits were made (the tip is ${tip}) but the push failed: ${firstLine(err)} - push them with git push origin ${tip}:refs/heads/${branch}`);
   }
   // said only once the push succeeded: a refusal or a failed push never leaves a `closed:` or `moved:` line behind
-  ctx.stdout.write(
-    [
-      ...result.closed.map((id) => `closed: ${plain(id)}\n`),
-      ...picked.move.map((m) => `moved: ${plain(m.id)} (${m.why})\n`),
-      ...picked.held.map((h) => `held: ${plain(h.id)} - ${plain(h.reason)}\n`),
-      `report: ${path}\n`,
-      `branch: ${branch}\n`,
-      `base: ${short}\n`,
-      `title: ${subject}\n`,
-    ].join(''),
-  );
+  ctx.stdout.write(said);
   return 0;
 }

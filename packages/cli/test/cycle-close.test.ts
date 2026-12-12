@@ -109,3 +109,71 @@ it('risk:security a goal with no answer, an unsafe id and an unsafe cycle name a
   expect(missing.err).toContain('no accord/cycles/w99.md');
   expect([remoteRefs(c), leftovers()]).toEqual(here);
 }, 120_000);
+
+/** A ticket under a goal: a lane S story with its `## Done when`, `status` as given and `parent` the goal. */
+const child = (id: string, parent: string, status: string): string => laneTicket(id, { lane: 'S', frontmatter: [`status: ${status}`, `parent: ${parent}`], body: LANE_S_BODY });
+
+const NEXT = ['--next', 'w52', '--next-start', '2026-12-21', '--next-end', '2027-01-08'];
+
+/** Three goals: E-1 done with a done child, E-2 carried with a done child, E-3 dropped with a done child and two unfinished ones (S-7 claimed on origin, S-8 not). */
+function threeGoals(): Clone {
+  const c = makeClone({ tickets: [] });
+  clones.push(c);
+  writeFiles(c.root, {
+    'accord/cycles/w50.md': cycleFile('w50', ['E-1', 'E-2', 'E-3']),
+    'accord/tickets/E-1.md': goalEpic('E-1'),
+    'accord/tickets/E-2.md': goalEpic('E-2'),
+    'accord/tickets/E-3.md': goalEpic('E-3'),
+    'accord/tickets/S-7.md': child('S-7', 'E-3', 'open'),
+    'accord/tickets/S-8.md': child('S-8', 'E-3', 'draft'),
+  });
+  writeDoneFolder(c.root, 'S-1', doneText, { parent: 'E-1' });
+  writeDoneFolder(c.root, 'S-3', doneText, { parent: 'E-3' });
+  writeDoneFolder(c.root, 'S-6', doneText, { parent: 'E-2' });
+  commitAll(c.root, 'cycle fixture');
+  c.git('push', '-q', 'origin', 'main');
+  // the claim branch of S-7: a teammate pushed it, so this checkout reads it as claimed
+  c.git('push', '-q', 'origin', 'main:refs/heads/t/S-7');
+  c.git('fetch', '-q', 'origin');
+  return c;
+}
+
+it('risk:regression a three-answer close is pushed in order, names the unfinished children of the dropped goal and leaves them and the carried goal alone', async () => {
+  const c = threeGoals();
+  const head = c.git('rev-parse', 'HEAD');
+  const before = leftovers();
+  const r = await run(['cycle', 'close', 'w50', '--done', 'E-1', '--carry', 'E-2', '--drop', 'E-3=no longer needed', ...NEXT], c.root);
+  expect(r.code, r.out + r.err).toBe(0);
+  const out = lines(r.out);
+  expect(out.slice(0, 6)).toEqual([
+    'closed: E-1',
+    'carried: E-2 (to w52)',
+    'dropped: E-3',
+    'unfinished under dropped E-3: S-7 (open, claimed)',
+    'unfinished under dropped E-3: S-8 (draft, not claimed)',
+    'next cycle: accord/cycles/w52.md (new)',
+  ]);
+  expect(out.slice(-4)).toEqual(['report: accord/cycles/w50.md', 'branch: cycle/w50-close', 'base: main', 'title: cycle: cycle/w50-close']);
+  const moved = out.filter((l) => l.startsWith('moved: ')).map((l) => l.split(' ')[1]);
+  expect(moved).toEqual(['E-1', 'E-3', 'S-1', 'S-3']);
+  // the lines of the archive come after the next cycle line and before the report line
+  expect(out.indexOf('next cycle: accord/cycles/w52.md (new)')).toBeLessThan(out.findIndex((l) => l.startsWith('moved: ')));
+
+  const first = gitRun(c.remote, 'rev-parse', 'cycle/w50-close~1').trim();
+  const second = gitRun(c.remote, 'rev-parse', 'cycle/w50-close').trim();
+  // commit 1: the two goal epics, the closed cycle's file and the new next cycle's file, and nothing else
+  expect(lines(gitRun(c.remote, 'diff', '--name-status', 'main', first)).sort()).toEqual(['A\taccord/cycles/w52.md', 'M\taccord/cycles/w50.md', 'M\taccord/tickets/E-1.md', 'M\taccord/tickets/E-3.md']);
+  expect(gitRun(c.remote, 'show', `${first}:accord/cycles/w52.md`)).toBe('---\nname: w52\nstart: 2026-12-21\nend: 2027-01-08\ngoals: [E-2]\n---\n');
+  const dropped = gitRun(c.remote, 'show', `${first}:accord/tickets/E-3.md`);
+  expect(dropped).toMatch(/^status: "?dropped"?$/m);
+  expect(dropped).toContain('## Dropped\nno longer needed');
+  // commit 2 moves E-1, E-3 and their finished children; the carried goal, its child and the unfinished children are in no commit of the branch
+  const touched = lines(gitRun(c.remote, 'diff', '--name-only', 'main', second));
+  for (const id of ['E-2', 'S-6', 'S-7', 'S-8']) expect(touched.filter((p) => p.includes(`/${id}.md`) || p.includes(`/${id}/`)), id).toEqual([]);
+  for (const id of ['S-7', 'S-8']) expect(gitRun(c.remote, 'show', `${second}:accord/tickets/${id}.md`)).toBe(gitRun(c.remote, 'show', `main:accord/tickets/${id}.md`));
+  expect(gitRun(c.remote, 'diff', '-M', '--name-status', first, second).split('\n').filter((l) => l !== '').every((l) => l.startsWith('R100\t'))).toBe(true);
+  expect(c.git('rev-parse', 'HEAD')).toBe(head);
+  expect(c.git('status', '--porcelain')).toBe('');
+  expect(leftovers()).toEqual(before);
+  expect(r.out + r.err).not.toContain('\\');
+}, 120_000);

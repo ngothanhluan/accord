@@ -461,8 +461,8 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     .command('archive')
     .description("move every finished ticket of origin's default branch, with its folder, into accord/archive/ on a new branch archive/<YYYYMMDD> (with -<initials> for a person with a people entry) and push it as renames only, printing each ticket moved or held and the branch to open a pull request from")
     .option('--dry-run', 'print what would move and what is held, and write and push nothing')
-    .action(() => {
-      setCode(archive(preflight(opts)));
+    .action((o: { dryRun?: boolean }) => {
+      setCode(archive(preflight(opts), o));
     });
 
   // ST-LN-50 D-06: the subject of a commit accord writes, rendered from the team's template, so skills never carry a literal one.

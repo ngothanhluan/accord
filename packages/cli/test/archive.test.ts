@@ -1,10 +1,12 @@
 // accord archive: finished tickets and their folders move into accord/archive/ on a pushed branch of their own, as pure renames, with no checkout touched.
+import { execFileSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { afterEach, expect, it } from 'vitest';
 import { doneTicket, makeClone } from './helpers/worktree.js';
 import type { Clone } from './helpers/worktree.js';
-import { archiveFixture, commitAll, gitRun, run, writeDoneFolder } from './helpers/repo.js';
+import { archiveFixture, commitAll, gitRun, run, writeDoneFolder, writeFiles } from './helpers/repo.js';
+import { laneTicket } from '../../../test/helpers/lane.js';
 
 const clones: Clone[] = [];
 afterEach(() => {
@@ -101,4 +103,82 @@ it('risk:regression a repository with epics, children and a legacy archived tick
   expect(diff.every((l) => l.startsWith('R100\t')), diff.join('\n')).toBe(true);
   // the open child of the moved epic stays where it was
   expect(gitRun(c.remote, 'ls-tree', '--name-only', `archive/${today}`, 'accord/tickets/E-4.md').trim()).toBe('accord/tickets/E-4.md');
+}, 120_000);
+
+/** A file named `name` under accord/tickets/ on the default branch, put there with git's plumbing, since a checkout could not hold some of these names. */
+function addTicketNamed(c: Clone, name: string): void {
+  const blob = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: c.root, input: laneTicket('X-1'), encoding: 'utf8' }).trim();
+  execFileSync('git', ['update-index', '--add', '-z', '--index-info'], { cwd: c.root, input: `100644 ${blob}\taccord/tickets/${name}.md\0` });
+  c.git('commit', '-q', '-m', 'a ticket file with an unsafe name');
+  c.git('push', '-q', 'origin', 'main');
+}
+const refs = (dir: string): string => gitRun(dir, 'for-each-ref', '--format=%(refname) %(objectname)');
+const objects = (dir: string): string => gitRun(dir, 'count-objects', '-v');
+
+it('risk:regression --dry-run prints the moved lines and creates no branch, locally or on origin, and no object', async () => {
+  const c = cloneWith((root) => writeDoneFolder(root, 'A-1', doneText));
+  const here = [refs(c.root), objects(c.root), refs(c.remote), objects(c.remote)];
+  const r = await run(['archive', '--dry-run'], c.root);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out).toContain('moved: A-1 (done)');
+  expect(r.out).not.toContain('branch:');
+  expect([refs(c.root), objects(c.root), refs(c.remote), objects(c.remote)]).toEqual(here);
+}, 120_000);
+
+it('risk:regression a would-be default branch that fails lint exits 2 naming the finding, and creates and pushes nothing', async () => {
+  const c = cloneWith((root) => {
+    writeDoneFolder(root, 'A-1', doneText);
+    writeFiles(root, { 'accord/tickets/B-1.md': laneTicket('B-1', { frontmatter: ['bogus: yes'] }) });
+  });
+  const here = [refs(c.remote), leftovers()];
+  const r = await run(['archive'], c.root);
+  expect(r.code).toBe(2);
+  expect(r.err).toContain('accord/tickets/B-1.md');
+  expect(r.err).toContain('nothing was written or pushed');
+  expect([refs(c.remote), leftovers()]).toEqual(here);
+  expect((await run(['archive', '--dry-run'], c.root)).code).toBe(2);
+}, 120_000);
+
+it('risk:regression a live ticket whose depends_on names a moved ticket is not an error: the archived dependency is known', async () => {
+  const c = cloneWith((root) => {
+    writeDoneFolder(root, 'A-1', doneText);
+    writeFiles(root, { 'accord/tickets/B-2.md': laneTicket('B-2', { frontmatter: ['depends_on: [A-1]'] }) });
+  });
+  const r = await run(['archive'], c.root);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out).toContain('moved: A-1 (done)');
+  expect(remoteBranches(c)).toContain(`archive/${today}`);
+}, 120_000);
+
+it('risk:regression with nothing finished the command prints nothing to archive, exits 0 and pushes nothing', async () => {
+  const c = cloneWith((root) => writeFiles(root, { 'accord/tickets/B-1.md': laneTicket('B-1') }));
+  const here = refs(c.remote);
+  const r = await run(['archive'], c.root);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out).toBe('nothing to archive\n');
+  expect(refs(c.remote)).toBe(here);
+}, 120_000);
+
+it('risk:security an id that fails SAFE_ID is held with its characters escaped, reaches no path or index line, and with nothing else the run ends with nothing to archive', async () => {
+  const c = cloneWith((root) => writeFiles(root, { 'accord/tickets/B-1.md': laneTicket('B-1') }));
+  addTicketNamed(c, 'x\u202Ey z'); // a bidi override and a space: a name every platform's git accepts, which a terminal must not render as written
+  const here = refs(c.remote);
+  const r = await run(['archive'], c.root);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out).toBe('held: x<U+202E>y z - not a safe ticket id; rename the file to a ticket id\nnothing to archive\n');
+  expect(r.out + r.err).not.toContain('\\');
+  expect(refs(c.remote)).toBe(here);
+}, 120_000);
+
+it('risk:security an unsafe name beside a done ticket stays where it was while the done ticket moves', async () => {
+  const c = cloneWith((root) => writeDoneFolder(root, 'A-1', doneText));
+  addTicketNamed(c, '-x');
+  const r = await run(['archive'], c.root);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out.split('\n').slice(0, 2)).toEqual(['moved: A-1 (done)', 'held: -x - not a safe ticket id; rename the file to a ticket id']);
+  const diff = gitRun(c.remote, 'diff', '-M', '--name-status', 'main', `archive/${today}`)
+    .split('\n')
+    .filter((l) => l !== '');
+  expect(diff.every((l) => l.startsWith('R100\taccord/tickets/A-1')), diff.join('\n')).toBe(true);
+  expect(gitRun(c.remote, 'ls-tree', '--name-only', `archive/${today}`, 'accord/tickets/-x.md').trim()).toBe('accord/tickets/-x.md');
 }, 120_000);

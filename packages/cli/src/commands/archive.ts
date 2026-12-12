@@ -5,8 +5,9 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DEFAULT_SUBJECTS, prTitleProblem, renderSubject, SAFE_ID, selectArchive } from '@accord-dev/accord-core';
-import { gitDefaultRef, snapshotAt, UsageError } from '../load/fs.js';
+import { DEFAULT_SUBJECTS, lintSnapshot, loadSnapshot, prTitleProblem, renderSubject, SAFE_ID, selectArchive } from '@accord-dev/accord-core';
+import type { ArchiveHeld } from '@accord-dev/accord-core';
+import { gitDefaultRef, loadRefInput, snapshotAt, UsageError } from '../load/fs.js';
 import { shown } from '../load/script-trust.js';
 import type { CommandContext } from '../run.js';
 import { NOTHING } from './branch-write.js';
@@ -90,7 +91,13 @@ export function archiveCommit(root: string, parentSha: string, ids: readonly str
   }
 }
 
-export function archive(ctx: CommandContext): number {
+const UNSAFE = 'not a safe ticket id; rename the file to a ticket id';
+
+export interface ArchiveOptions {
+  dryRun?: boolean;
+}
+
+export function archive(ctx: CommandContext, opts: ArchiveOptions = {}): number {
   const root = ctx.root;
   const { initials } = initialsOfWriter(root, ctx.snapshot.config?.people);
   const branch = `archive/${utcDate().replaceAll('-', '')}${initials === undefined ? '' : '-' + initials}`;
@@ -125,15 +132,42 @@ export function archive(ctx: CommandContext): number {
   const here = existingBranchRefusal(root, branch, NOTHING);
   if (here !== undefined) throw new UsageError(here);
 
-  const ids = entriesUnder(root, base, TICKETS)
+  // the names of the ticket files on the default branch: only a name that passes SAFE_ID is ever read, put in a path or put in an index line, and any other is held
+  const names = entriesUnder(root, base, TICKETS)
     .map((e) => /^accord\/tickets\/([^/]+)\.md$/.exec(e.path)?.[1])
-    .filter((id): id is string => id !== undefined)
-    .filter((id) => SAFE_ID.test(id));
-  const { move, held } = selectArchive(snapshotAt(root, base, ids));
-  for (const m of move) ctx.stdout.write(`moved: ${plain(m.id)} (${m.why})\n`);
-  for (const h of held) ctx.stdout.write(`held: ${plain(h.id)} - ${plain(h.reason)}\n`);
+    .filter((id): id is string => id !== undefined);
+  const ids = names.filter((id) => SAFE_ID.test(id));
+  const unsafe: ArchiveHeld[] = names
+    .filter((id) => !SAFE_ID.test(id))
+    .map((id) => ({ id: Buffer.from(id, 'latin1').toString('utf8'), reason: UNSAFE }))
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const picked = selectArchive(snapshotAt(root, base, ids));
+  const move = picked.move;
+  const held = [...picked.held, ...unsafe];
+  // said only once the run is certain: a refusal or a failed push never leaves a `moved:` line behind
+  const said = [...move.map((m) => `moved: ${plain(m.id)} (${m.why})\n`), ...held.map((h) => `held: ${plain(h.id)} - ${plain(h.reason)}\n`)].join('');
   if (move.length === 0) {
-    ctx.stdout.write('nothing to archive\n');
+    ctx.stdout.write(said + 'nothing to archive\n');
+    return 0;
+  }
+
+  // the default branch as it would be once the move is merged: each moved ticket file gone from accord/tickets/ and named in accord/archive/, so an archived dependency reads as known
+  const gone = new Set(move.map((m) => TICKETS + m.id + '.md'));
+  const safeName = (path: string): boolean => {
+    const id = /^accord\/tickets\/([^/]+)\.md$/.exec(path)?.[1];
+    return id === undefined || SAFE_ID.test(id);
+  };
+  const input = loadRefInput(root, ref, safeName);
+  for (const path of gone) delete input.files[path];
+  input.tree = [...input.tree.filter((p) => !gone.has(p)), ...move.map((m) => ARCHIVE + m.id + '.md')];
+  const errors = lintSnapshot(loadSnapshot(input)).findings.filter((f) => f.level === 'error');
+  if (errors.length > 0) {
+    throw new UsageError(
+      `the default branch would fail lint after the move:\n` + errors.map((f) => plain(`${f.file}: ${f.rule}: ${f.reason}`)).join('\n') + `\nfix these on ${short} first` + NOTHING,
+    );
+  }
+  if (opts.dryRun === true) {
+    ctx.stdout.write(said + 'dry run: nothing was created, written or pushed\n');
     return 0;
   }
 
@@ -143,6 +177,6 @@ export function archive(ctx: CommandContext): number {
   } catch (err) {
     throw new UsageError(`the archive commit ${sha} was made but the push failed: ${firstLine(err)} - push it with git push origin ${sha}:refs/heads/${branch}`);
   }
-  ctx.stdout.write(`branch: ${branch}\nbase: ${short}\ntitle: ${subject}\n`);
+  ctx.stdout.write(said + `branch: ${branch}\nbase: ${short}\ntitle: ${subject}\n`);
   return 0;
 }

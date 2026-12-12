@@ -2395,8 +2395,8 @@ export function gitBranchFact(
   }
 }
 
-/** A SnapshotInput of `ref`'s config and tickets, read from the git tree with no checkout. */
-export function loadRefInput(root: string, ref: string): SnapshotInput {
+/** A SnapshotInput of `ref`'s config and tickets, read from the git tree with no checkout; `keep` leaves a ticket path out before any file is read, so a name the caller refuses is never handed to git. */
+export function loadRefInput(root: string, ref: string, keep?: (path: string) => boolean): SnapshotInput {
   let listed: string;
   try {
     listed = execFileSync('git', ['ls-tree', '-r', '-z', '--name-only', ref, '--', 'accord/config.yml', 'accord/tickets'], {
@@ -2408,7 +2408,7 @@ export function loadRefInput(root: string, ref: string): SnapshotInput {
   } catch {
     throw new UsageError('git ls-tree failed reading ' + ref);
   }
-  const kept = listed.split('\0').filter((p) => p === 'accord/config.yml' || /^accord\/tickets\/[^/]+\.md$/.test(p));
+  const kept = listed.split('\0').filter((p) => (p === 'accord/config.yml' || /^accord\/tickets\/[^/]+\.md$/.test(p)) && (keep === undefined || keep(p)));
   const files = gitFilesAt(root, ref, kept);
   // ST-LN-13: lint reads the text of each research record a ticket lists, so they are read from the same ref.
   const records = researchListed(files, kept);

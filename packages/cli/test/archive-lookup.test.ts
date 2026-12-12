@@ -53,3 +53,29 @@ describe('an archived id resolves in every reader of ids', () => {
     }, 120_000);
   }
 });
+
+const epicFile = (id: string, vetoes: string[], decisions: string[]): string =>
+  laneTicket(id, { lane: 'L', body: ['## Intent', 'Group the checkout stories.', '', '## Vetoes', ...vetoes, '', '## Decisions', ...decisions, '', '## Corrections', ''].join('\n') })
+    .replace('type: story', 'type: epic')
+    .replace('title: "Export"', 'title: "Checkout epic"');
+
+/** A tracked repository holding the live story S-3 under `parent` and, when `epic` is given, that epic's file at `epicAt`. */
+function withParent(parent: string, epic?: { at: string; text: string }): string {
+  const repo = makeRepo();
+  sandboxes.push(repo);
+  writeFiles(repo, { [P('S-3')]: laneTicket('S-3', { frontmatter: [`parent: "${parent}"`] }), ...(epic === undefined ? {} : { [epic.at]: epic.text }) });
+  gitRun(repo, 'config', 'user.email', 'an@example.com');
+  gitRun(repo, 'config', 'user.name', 'an');
+  commitMsg(repo, 'fixture');
+  return repo;
+}
+
+describe('a story whose parent epic is archived', () => {
+  it('risk:regression accord related S-3 --for scout prints the epic block built from the archived epic', async () => {
+    const repo = withParent('E-1', { at: 'accord/archive/E-1.md', text: epicFile('E-1', ['- No new dependency.'], ['- D-01 One cart — "one cart per user"']) });
+    const r = await run(['related', 'S-3', '--for', 'scout'], repo);
+    expect(r.code, r.out + r.err).toBe(0);
+    expect(r.out).toContain(['## Epic E-1 "Checkout epic"', '### Vetoes', '- No new dependency.', '### Decisions', '- D-01 One cart — "one cart per user"'].join('\n'));
+    expect(r.out).not.toContain('is not an epic in this clone');
+  }, 120_000);
+});

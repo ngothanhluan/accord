@@ -60,6 +60,8 @@ export interface SnapshotInput {
   researchFacts?: Record<string, ResearchFact>;
   // Phase 15 D-29: ids of tickets whose code merged into the default ref, host-supplied by the dashboard's claim view. Absent when the host supplies none.
   mergedClaims?: string[];
+  // Host-supplied texts of named archived tickets and, for show, their folders, keyed by their accord/archive/ path. Absent when no reader asked; a file outside accord/archive/ is ignored.
+  archive?: Record<string, string>;
 }
 
 /**
@@ -663,4 +665,6 @@ export interface RepoSnapshot {
   repoHeads?: Record<string, Record<string, string>>;
   // Host-supplied by `accord lint`: the deliverable bytes of the three product files at the revision a pull request merges into (`--base`, else the default ref's tip) and the text of its glossary when it has one, or why the host could not read them. Absent when the host supplies none.
   productBase?: { bytes: number; glossary?: string } | { error: string };
+  // The files of SnapshotInput.archive parsed like a repository's own, every `file` still under accord/archive/. Archived tickets live only here, never in `tickets`, so no reader of the live tickets sees one; read it through archivedTicket. Absent when the host supplied none.
+  archive?: RepoSnapshot;
 }

@@ -62,7 +62,7 @@ export type {
   PlanFix,
   PlanHunk,
 } from './model/snapshot.js';
-export { loadSnapshot } from './load/snapshot.js';
+export { loadSnapshot, withArchive } from './load/snapshot.js';
 export { debugHeadings, debugOpen, UNFINISHED_MARKER, unfinishedEpisode, unfinishedLine } from './load/unfinished.js';
 export { isResearchPath, isResearchRecord, recordHeaderFaults, RESEARCH_DIR } from './load/research.js';
 export { parseRounds, approachRiskPlace, cycleOpen, ROUND_RECORD_LINE, ROUND_RECORD_LINE_2 } from './round/record.js';
@@ -308,7 +308,7 @@ export { rulesetText, sessionLine } from './status/session.js';
 export { nextRows, statusRows, waitingAge } from './status/rows.js';
 export { dashboard, isOpenWork } from './status/dashboard.js';
 export { CLOSED_STATUSES, isClosedStatus, isTerminalStatus } from './status/closed.js';
-export { ARCHIVE_DIR, archivedIds, isArchivedId, isArchivePath, knownTicketId } from './archive/lookup.js';
+export { ARCHIVE_DIR, archivedIds, archivedTicket, isArchivedId, isArchivePath, knownTicketId } from './archive/lookup.js';
 export { setupSteps, trackerMcpMissing } from './status/setup.js';
 export type { SetupFacts } from './status/setup.js';
 export { changelogEntries, upgradeBody, upgradeNotes, UPGRADE_BODY_CAP } from './changelog/sections.js';

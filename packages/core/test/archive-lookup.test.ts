@@ -1,7 +1,7 @@
 // The one lookup for "is this id a ticket": live in accord/tickets/ or archived as a name accord/archive/<id>.md in the tree. Location in the archive means finished, so an archived id
 // never reads as unknown and never blocks a dependant, and its content is never part of snapshot.tickets.
 import { describe, expect, it } from 'vitest';
-import { archivedIds, ARCHIVE_DIR, isArchivedId, isArchivePath, knownTicketId, lintSnapshot, loadSnapshot, statusRows } from '../src/index.js';
+import { archivedIds, archivedTicket, ARCHIVE_DIR, epicBlock, isArchivedId, isArchivePath, knownTicketId, lintSnapshot, loadSnapshot, statusRows } from '../src/index.js';
 import type { SnapshotInput } from '../src/index.js';
 import { CONFIG, laneTicket, P } from '../../../test/helpers/lane.js';
 import type { Files } from '../../../test/helpers/lane.js';
@@ -59,5 +59,32 @@ describe('depends_on and an archived id', () => {
   it('risk:regression a live ticket that is not done still blocks, and an archived status never decides: location does', () => {
     const files: Files = { ...dependent(['L-1']), [P('L-1')]: laneTicket('L-1') };
     expect(statusRows(snap(files, [])).find((r) => r.id === 'B-2')?.blockedBy).toEqual(['L-1']);
+  });
+});
+
+// A story whose parent epic is archived: the epic's text reaches core only through input.archive, mounted as snapshot.archive and never as a ticket.
+const epicText = (id: string, o: { vetoes?: string[]; decisions?: string[] } = {}): string => {
+  const body = ['## Intent', 'Group the checkout stories.', '', '## Vetoes', ...(o.vetoes ?? []), '', '## Decisions', ...(o.decisions ?? []), '', '## Corrections', ''].join('\n');
+  return laneTicket(id, { lane: 'L', body }).replace('type: story', 'type: epic').replace('title: "Export"', 'title: "Checkout epic"');
+};
+const story = (id: string, parent: string): string => laneTicket(id, { frontmatter: [`parent: "${parent}"`] });
+const withArchive = (files: Files, archive: Record<string, string>, tree: string[]) => loadSnapshot({ files: { 'accord/config.yml': CONFIG, ...files }, tree, archive } satisfies SnapshotInput);
+
+describe('an archived parent epic', () => {
+  it('risk:parsing loadSnapshot mounts input.archive as snapshot.archive with the archive path and adds no ticket', () => {
+    const snapshot = withArchive({}, { [A('E-1')]: epicText('E-1') }, [A('E-1')]);
+    expect(snapshot.archive?.tickets['E-1']?.file).toBe(A('E-1'));
+    expect(archivedTicket(snapshot, 'E-1')?.frontmatter?.type).toBe('epic');
+    expect(Object.keys(snapshot.tickets)).toEqual([]);
+    expect(archivedTicket(snapshot, 'NOPE')).toBeUndefined();
+    expect(archivedTicket(snap({}, [A('E-1')]), 'E-1')).toBeUndefined();
+  });
+
+  it('risk:regression epicBlock for a story whose parent is only archived prints the epic block built from the archived file', () => {
+    const files = { [P('S-3')]: story('S-3', 'E-1') };
+    const snapshot = withArchive(files, { [A('E-1')]: epicText('E-1', { vetoes: ['- No new dependency.'], decisions: ['- D-01 One cart — "one cart per user"'] }) }, [A('E-1'), P('S-3')]);
+    expect(epicBlock(snapshot, 'S-3')).toBe(
+      ['## Epic E-1 "Checkout epic"', '### Vetoes', '- No new dependency.', '### Decisions', '- D-01 One cart — "one cart per user"', '### Epic lessons', '(none)'].join('\n'),
+    );
   });
 });

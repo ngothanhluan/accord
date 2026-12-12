@@ -9,6 +9,7 @@ import type {
   TicketWork,
   Verification,
 } from '../model/snapshot.js';
+import { ARCHIVE_DIR } from '../archive/lookup.js';
 import { loadConfig } from './config.js';
 import { loadFrontmatter, normaliseText } from './frontmatter.js';
 import { extractScenarios } from './gherkin.js';
@@ -275,5 +276,56 @@ export function loadSnapshot(input: SnapshotInput, options: LoadOptions = {}): R
     ...(input.roundFacts === undefined ? {} : { roundFacts: input.roundFacts }),
     ...(input.researchFacts === undefined ? {} : { researchFacts: input.researchFacts }),
     ...(input.mergedClaims === undefined ? {} : { mergedClaims: input.mergedClaims }),
+    // Last, so a repository that asks for no archived file keeps its goldens.
+    ...(input.archive === undefined ? {} : { archive: loadArchive(input.archive, files[CONFIG]) }),
   };
+}
+
+const LIVE_DIR = 'accord/tickets/';
+const toArchive = (path: string): string => (path.startsWith(LIVE_DIR) ? ARCHIVE_DIR + path.slice(LIVE_DIR.length) : path);
+const withFile = <T extends { file: string }>(value: T | undefined): T | undefined => (value === undefined ? undefined : { ...value, file: toArchive(value.file) });
+
+/**
+ * The files of an archive input parsed like a repository's own: each `accord/archive/<path>` is read as `accord/tickets/<path>` by the one loader above, so the archived ticket,
+ * verification and work-record parsers are the live ones, and every `file` is then put back under accord/archive/. Nothing is merged into the live snapshot, which is why
+ * only the readers that name an archived ticket ever see one. A file outside accord/archive/ is ignored. The config is passed only so the loader does not report it missing; its own findings are the live snapshot's to report, so any finding about it is dropped.
+ */
+function loadArchive(archive: Record<string, string>, configText?: string): RepoSnapshot {
+  const files: Record<string, string> = {};
+  for (const key of Object.keys(archive).sort()) {
+    const path = normaliseKey(key);
+    if (path.startsWith(ARCHIVE_DIR)) files[LIVE_DIR + path.slice(ARCHIVE_DIR.length)] = archive[key];
+  }
+  if (configText !== undefined) files[CONFIG] = configText;
+  const loaded = loadSnapshot({ files, tree: Object.keys(files) });
+  const tickets: Record<string, Ticket> = Object.create(null);
+  for (const id of Object.keys(loaded.tickets)) tickets[id] = withFile(loaded.tickets[id]) as Ticket;
+  const verifications: Record<string, Verification> = Object.create(null);
+  for (const id of Object.keys(loaded.verifications)) verifications[id] = withFile(loaded.verifications[id]) as Verification;
+  let work: Record<string, TicketWork> | undefined;
+  if (loaded.work !== undefined) {
+    work = Object.create(null) as Record<string, TicketWork>;
+    for (const id of Object.keys(loaded.work)) {
+      const w = loaded.work[id];
+      work[id] = {
+        ...(w.discuss === undefined ? {} : { discuss: withFile(w.discuss) }),
+        ...(w.plan === undefined ? {} : { plan: withFile(w.plan) }),
+        ...(w.debug === undefined ? {} : { debug: withFile(w.debug) }),
+        ...(w.ledger === undefined ? {} : { ledger: withFile(w.ledger) }),
+        ...(w.review === undefined ? {} : { review: withFile(w.review) }),
+        ...(w.rounds === undefined ? {} : { rounds: withFile(w.rounds) }),
+        ...(w.planRounds === undefined ? {} : { planRounds: withFile(w.planRounds) }),
+        ...(w.approachRounds === undefined ? {} : { approachRounds: withFile(w.approachRounds) }),
+      };
+    }
+  }
+  const errors = loaded.errors
+    .filter((e) => e.file !== CONFIG)
+    .map((e) => ({ ...e, file: toArchive(e.file), reason: e.reason.replaceAll(LIVE_DIR, ARCHIVE_DIR) }));
+  return { ...loaded, tickets, verifications, tree: loaded.tree.map(toArchive).sort(), errors, ...(work === undefined ? {} : { work }) };
+}
+
+/** `snapshot` with the archived files of `archive` (accord/archive/ path -> text) mounted as snapshot.archive; a snapshot that already has one is replaced. */
+export function withArchive(snapshot: RepoSnapshot, archive: Record<string, string>): RepoSnapshot {
+  return { ...snapshot, archive: loadArchive(archive) };
 }

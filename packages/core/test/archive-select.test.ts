@@ -56,3 +56,42 @@ describe('selectArchive: the candidate rule', () => {
     expect(selectArchive(snap({ [P('B-1')]: '---\nid: "B-1"\nbogus: yes\n---\n\n## Intent\nx\n' })).move).toEqual([]);
   });
 });
+
+const RULE = 'Proposed: rules add: money: a refund keeps the rounding of the sale';
+const RULE_2 = 'Proposed: rules add: money: a refund over the limit needs the owner';
+const verification = (id: string, ...lines: string[]): string => ['---', `ticket: ${id}`, 'commit: abc1234', 'reviewed_on: 2026-12-08', '---', '', '## Proposed', '', ...lines, ''].join('\n');
+const record = (id: string, file: string): string => `accord/tickets/${id}/${file}`;
+
+describe('selectArchive: knowledge is answered first', () => {
+  it('risk:complex-branching a done ticket with an unanswered Proposed line in verification.md is held, naming the file and the line', () => {
+    const files: Files = {};
+    done(files, 'A-1');
+    files[record('A-1', 'verification.md')] = verification('A-1', RULE);
+    const picked = selectArchive(snap(files));
+    expect(picked.move).toEqual([]);
+    expect(picked.held).toEqual([{ id: 'A-1', reason: `accord/tickets/A-1/verification.md: unanswered "${RULE}"` }]);
+  });
+
+  it('risk:complex-branching the first unanswered line is named while an answered one before it is not', () => {
+    const files: Files = {};
+    done(files, 'A-1');
+    files[record('A-1', 'verification.md')] = verification('A-1', RULE, RULE_2);
+    files[record('A-1', 'ledger.md')] = ['## Tasks', '- task 1 done abc1234', '- task 2 done abc1234', '', '## Product', '', `- yes: ${RULE}`, ''].join('\n');
+    expect(selectArchive(snap(files)).held).toEqual([{ id: 'A-1', reason: `accord/tickets/A-1/verification.md: unanswered "${RULE_2}"` }]);
+  });
+
+  it('risk:complex-branching the same ticket moves once the line is answered yes or no in the ledger, and a ticket with no proposals moves', () => {
+    for (const answer of [`- yes: ${RULE}`, `- no: ${RULE} — not our term`]) {
+      const files: Files = {};
+      done(files, 'A-1');
+      files[record('A-1', 'verification.md')] = verification('A-1', RULE);
+      files[record('A-1', 'ledger.md')] = ['## Tasks', '- task 1 done abc1234', '- task 2 done abc1234', '', '## Product', '', answer, ''].join('\n');
+      const picked = selectArchive(snap(files));
+      expect(picked.move).toEqual([{ id: 'A-1', why: 'done' }]);
+      expect(picked.held).toEqual([]);
+    }
+    const plainDone: Files = {};
+    done(plainDone, 'A-2');
+    expect(selectArchive(snap(plainDone)).move).toEqual([{ id: 'A-2', why: 'done' }]);
+  });
+});

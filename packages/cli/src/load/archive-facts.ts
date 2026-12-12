@@ -2,10 +2,11 @@
 // ticket here, passes the texts as SnapshotInput.archive, and core parses them into snapshot.archive, never into the live tickets.
 import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ARCHIVE_DIR, SAFE_ID, withArchive } from '@accord-dev/accord-core';
+import { ARCHIVE_DIR, BUSINESS_RULES_FILE, CONVENTIONS_FILE, GLOSSARY_FILE, isResearchRecord, loadSnapshot, SAFE_ID, withArchive } from '@accord-dev/accord-core';
 import type { RepoSnapshot, Ticket } from '@accord-dev/accord-core';
 import { gitFilesAt, UsageError } from './fs.js';
 import { runGitSync } from './git-spawn.js';
+import { researchFactsFor } from './research-facts.js';
 
 /** Which copy to read and how much of it. */
 export interface ReadArchivedOptions {
@@ -154,4 +155,46 @@ export function archivedOn(snapshot: RepoSnapshot, root: string, at: string, ids
     if (ticket !== undefined) out.set(id, ticket);
   }
   return out;
+}
+
+/** The ticket id a path under accord/tickets/ belongs to (the file `<id>.md` or the folder `<id>/`), or undefined for any other path. */
+function ticketIdOfPath(path: string): string | undefined {
+  if (!path.startsWith('accord/tickets/')) return undefined;
+  const parts = path.slice('accord/tickets/'.length).split('/');
+  return parts.length === 1 ? (parts[0].endsWith('.md') ? parts[0].slice(0, -3) : undefined) : parts[0];
+}
+
+/**
+ * The tickets of `ref` (origin's default branch) with every record the archive selection reads: each ticket file and its plan, ledger, review and verification, with the config, the product
+ * files and the ref's own `accord/` listing as the tree, so selectArchive sees proposals, answers and which archive names already exist. One listing and one cat-file batch; no checkout is touched.
+ * A name under accord/tickets/ that fails SAFE_ID is left out of the reads and of the tree, so it can never reach a path or a finding.
+ */
+export function defaultTicketsWithRecords(root: string, ref: string): RepoSnapshot {
+  if (ref === '' || ref.startsWith('-')) throw new UsageError('not a revision: ' + ref);
+  let listed: string;
+  try {
+    listed = runGitSync(['ls-tree', '-r', '-z', '--name-only', ref, '--', 'accord'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
+  } catch {
+    throw new UsageError('git ls-tree failed reading ' + ref);
+  }
+  const tree = listed.split('\0').filter((path) => {
+    if (path === '') return false;
+    const id = ticketIdOfPath(path);
+    return id === undefined || SAFE_ID.test(id);
+  });
+  const ids = tree.flatMap((path) => (/^accord\/tickets\/[^/]+\.md$/.test(path) ? [ticketIdOfPath(path) as string] : []));
+  const paths = [
+    'accord/config.yml',
+    BUSINESS_RULES_FILE,
+    GLOSSARY_FILE,
+    CONVENTIONS_FILE,
+    ...ids.flatMap((id) => ['accord/tickets/' + id + '.md', ...['plan', 'ledger', 'review', 'verification'].map((name) => 'accord/tickets/' + id + '/' + name + '.md')]),
+  ];
+  const files = gitFilesAt(root, ref, paths);
+  const first = loadSnapshot({ files, tree });
+  // a lane R ticket reads done from the research records it lists and their fact at the ref, as snapshotAt reads them
+  const records = [...new Set(Object.values(first.tickets).filter((t) => t.frontmatter?.lane === 'R').flatMap((t) => (t.frontmatter?.research ?? []).filter(isResearchRecord)))];
+  if (records.length === 0) return first;
+  const researchFacts = researchFactsFor(root, first.tickets, { ref, rev: ref, ...(first.config === undefined ? {} : { config: first.config }) });
+  return loadSnapshot({ files: { ...files, ...gitFilesAt(root, ref, records) }, tree, ...(researchFacts === undefined ? {} : { researchFacts }) });
 }

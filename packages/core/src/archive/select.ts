@@ -2,6 +2,7 @@
 import { isDone } from '../status/stage.js';
 import { cmpId } from '../status/dashboard.js';
 import { isClosedStatus } from '../status/closed.js';
+import { proposalAnswers } from '../product/proposed.js';
 import type { RepoSnapshot } from '../model/snapshot.js';
 
 /** What made a ticket a candidate: the finished status its file says, or `done` when its records say so under an open or draft status. */
@@ -24,6 +25,7 @@ export interface ArchiveHeld {
  */
 export function selectArchive(def: RepoSnapshot): { move: ArchiveMove[]; held: ArchiveHeld[] } {
   const move: ArchiveMove[] = [];
+  const held: ArchiveHeld[] = [];
   for (const id of Object.keys(def.tickets).sort(cmpId)) {
     const fm = def.tickets[id].frontmatter;
     if (fm === undefined) continue;
@@ -34,7 +36,15 @@ export function selectArchive(def: RepoSnapshot): { move: ArchiveMove[]; held: A
       : isClosedStatus(status) ? 'closed'
       : fm.type !== 'epic' && isDone(def, id) ? 'done'
       : undefined;
-    if (why !== undefined) move.push({ id, why });
+    if (why === undefined) continue;
+    // knowledge is answered before it leaves the live folders: a proposal in the ticket's records that the ledger answers neither yes nor no holds the ticket. Tickets finished before
+    // proposals existed hold none and pass.
+    const open = proposalAnswers(def, id).open[0];
+    if (open !== undefined) {
+      held.push({ id, reason: `accord/tickets/${id}/${open.from === 'verification' ? 'verification' : 'review'}.md: unanswered "${open.text}"` });
+      continue;
+    }
+    move.push({ id, why });
   }
-  return { move, held: [] };
+  return { move, held };
 }

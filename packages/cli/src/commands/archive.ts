@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DEFAULT_SUBJECTS, lintSnapshot, loadSnapshot, prTitleProblem, renderSubject, SAFE_ID, selectArchive } from '@accord-dev/accord-core';
 import type { ArchiveHeld } from '@accord-dev/accord-core';
-import { gitDefaultRef, loadRefInput, snapshotAt, UsageError } from '../load/fs.js';
+import { defaultTicketsWithRecords } from '../load/archive-facts.js';
+import { gitDefaultRef, loadRefInput, UsageError } from '../load/fs.js';
 import { shown } from '../load/script-trust.js';
 import type { CommandContext } from '../run.js';
 import { NOTHING } from './branch-write.js';
@@ -136,12 +137,11 @@ export function archive(ctx: CommandContext, opts: ArchiveOptions = {}): number 
   const names = entriesUnder(root, base, TICKETS)
     .map((e) => /^accord\/tickets\/([^/]+)\.md$/.exec(e.path)?.[1])
     .filter((id): id is string => id !== undefined);
-  const ids = names.filter((id) => SAFE_ID.test(id));
   const unsafe: ArchiveHeld[] = names
     .filter((id) => !SAFE_ID.test(id))
     .map((id) => ({ id: Buffer.from(id, 'latin1').toString('utf8'), reason: UNSAFE }))
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  const picked = selectArchive(snapshotAt(root, base, ids));
+  const picked = selectArchive(defaultTicketsWithRecords(root, base));
   const move = picked.move;
   const held = [...picked.held, ...unsafe];
   // said only once the run is certain: a refusal or a failed push never leaves a `moved:` line behind

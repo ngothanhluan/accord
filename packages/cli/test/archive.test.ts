@@ -182,3 +182,26 @@ it('risk:security an unsafe name beside a done ticket stays where it was while t
   expect(diff.every((l) => l.startsWith('R100\taccord/tickets/A-1')), diff.join('\n')).toBe(true);
   expect(gitRun(c.remote, 'ls-tree', '--name-only', `archive/${today}`, 'accord/tickets/-x.md').trim()).toBe('accord/tickets/-x.md');
 }, 120_000);
+
+const PROPOSED = 'Proposed: rules add: money: a refund keeps the rounding of the sale';
+const verificationWith = (id: string, ...lines: string[]): string => ['---', `ticket: ${id}`, 'commit: abc1234', 'reviewed_on: 2026-12-08', '---', '', '## Proposed', '', ...lines, ''].join('\n');
+
+it('risk:regression a done ticket whose verification.md holds an unanswered proposal is held and named, and the one with none moves', async () => {
+  const c = cloneWith((root) => {
+    writeDoneFolder(root, 'A-1', doneText);
+    writeDoneFolder(root, 'A-2', doneText);
+    writeFiles(root, { 'accord/tickets/A-1/verification.md': verificationWith('A-1', PROPOSED) });
+  });
+  const r = await run(['archive'], c.root);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out.split('\n').filter((l) => l.startsWith('moved: ') || l.startsWith('held: '))).toEqual([
+    'moved: A-2 (done)',
+    `held: A-1 - accord/tickets/A-1/verification.md: unanswered "${PROPOSED}"`,
+  ]);
+  const diff = gitRun(c.remote, 'diff', '-M', '--name-status', 'main', `archive/${today}`)
+    .split('\n')
+    .filter((l) => l !== '');
+  expect(diff.length).toBeGreaterThan(0);
+  expect(diff.every((l) => l.startsWith('R100\taccord/tickets/A-2')), diff.join('\n')).toBe(true);
+  expect(gitRun(c.remote, 'ls-tree', '--name-only', `archive/${today}`, 'accord/tickets/A-1.md').trim()).toBe('accord/tickets/A-1.md');
+}, 120_000);

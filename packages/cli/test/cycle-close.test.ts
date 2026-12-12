@@ -5,7 +5,7 @@ import { afterEach, expect, it } from 'vitest';
 import { setFrontmatterKey } from '@accord-dev/accord-core';
 import { doneTicket, makeClone } from './helpers/worktree.js';
 import type { Clone } from './helpers/worktree.js';
-import { commitAll, gitRun, run, writeDoneFolder, writeFiles } from './helpers/repo.js';
+import { commitAll, commitMsg, gitRun, run, writeDoneFolder, writeFiles } from './helpers/repo.js';
 import { LANE_BODY, LANE_S_BODY, laneTicket } from '../../../test/helpers/lane.js';
 
 const clones: Clone[] = [];
@@ -316,4 +316,35 @@ it('risk:security an id or a name with .., a slash or a space, and an answer wit
     expect(r.out + r.err).not.toContain('\\');
   }
   expect([remoteRefs(c), leftovers()]).toEqual(here);
+}, 240_000);
+
+/** An empty claim commit authored at `iso` (UTC), as a ticket's claim leaves on the default branch. */
+const claimAt = (c: Clone, id: string, iso: string): void => {
+  commitMsg(c.root, `claim: ${id}`, new Date(iso), true);
+};
+
+it('risk:regression the report counts the work claimed within the cycle days from the claim commits of the default branch, archived and squash-merged tickets included', async () => {
+  const c = cloneWith((root) => {
+    writeFiles(root, {
+      'accord/cycles/w50.md': cycleFile('w50', ['E-1']),
+      'accord/tickets/E-1.md': goalEpic('E-1'),
+      'accord/archive/A-1.md': setFrontmatterKey(doneText('A-1'), 'parent', 'E-1'),
+    });
+    writeDoneFolder(root, 'S-1', doneText, { parent: 'E-1' });
+    writeDoneFolder(root, 'U-1', doneText);
+    writeDoneFolder(root, 'X-1', doneText);
+  });
+  claimAt(c, 'E-1', '2026-12-07T00:00:00Z');
+  claimAt(c, 'S-1', '2026-12-08T09:00:00Z');
+  claimAt(c, 'A-1', '2026-12-09T09:00:00Z');
+  claimAt(c, 'U-1', '2026-12-18T23:00:00Z');
+  claimAt(c, 'X-1', '2026-12-19T00:00:00Z');
+  // Q-1 has no claim commit on the default branch (its branch was squash-merged): the day its folder first appeared counts
+  writeDoneFolder(c.root, 'Q-1', doneText);
+  commitMsg(c.root, 'Q-1 squash', new Date('2026-12-10T12:00:00Z'));
+  c.git('push', '-q', 'origin', 'main');
+  const r = await run(['cycle', 'close', 'w50', '--done', 'E-1'], c.root);
+  expect(r.code, r.out + r.err).toBe(0);
+  const report = gitRun(c.remote, 'show', 'cycle/w50-close~1:accord/cycles/w50.md');
+  expect(report).toContain('\n- Work claimed from 2026-12-07 to 2026-12-18: 4 tickets, 2 under goals (50%), 2 unplanned (Q-1, U-1)\n');
 }, 240_000);

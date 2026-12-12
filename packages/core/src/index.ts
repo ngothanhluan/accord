@@ -191,7 +191,9 @@ export { ADVERSARIAL_LENS, BUILT_IN_LENS_NAMES, LENS_DIR, SLICE_INTEGRATION_LENS
 export type { LensFile, LensMode, LensProblem, OtherChange } from './lens/spec.js';
 export { CYCLE_DIR, CYCLE_NAME, cyclesOf, isCycleFile, parseCycle } from './cycle/spec.js';
 export { closeEdits, closeProblems, leftAtClose, unfinishedChildren } from './cycle/close.js';
-export type { CloseAnswers, CloseResult } from './cycle/close.js';
+export { claimedWithin, workLine } from './cycle/report.js';
+export type { ClaimedWork } from './cycle/report.js';
+export type { CloseAnswers, CloseFacts, CloseResult } from './cycle/close.js';
 export type { CycleFile, CycleProblem } from './cycle/spec.js';
 export { currentCycle, cycleView } from './cycle/view.js';
 export type { ArchivedGoal, CycleView, GoalRow, LiveGoal } from './cycle/view.js';

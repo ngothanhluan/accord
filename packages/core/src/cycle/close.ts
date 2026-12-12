@@ -4,13 +4,16 @@
 import { SAFE_ID } from '../audit/hygiene.js';
 import { isArchivedId } from '../archive/lookup.js';
 import type { RepoSnapshot } from '../model/snapshot.js';
-import { isClosedStatus, isTerminalStatus } from '../status/closed.js';
+import { isClosedStatus } from '../status/closed.js';
 import { cmpId } from '../status/dashboard.js';
-import { isDone } from '../status/stage.js';
 import { markDropped } from '../write/dropped.js';
 import { setFrontmatterKey } from '../write/frontmatter.js';
+import { workLine } from './report.js';
+import type { ClaimedWork } from './report.js';
 import { CYCLE_DIR, CYCLE_NAME, parseCycle, shown } from './spec.js';
 import type { CycleFile } from './spec.js';
+
+export { unfinishedChildren } from './report.js';
 
 const TICKETS = 'accord/tickets/';
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -27,6 +30,12 @@ export interface CloseAnswers {
   next?: { name: string; start?: string; end?: string; text?: string };
   /** The text on the default branch of each file an edit changes, keyed by repo-relative path: a goal epic and, when it is not in the snapshot, the cycle file. */
   texts?: Record<string, string>;
+}
+
+/** What the host read from git for the report: the claims of the tickets, and the cycle files of the default branch. Either absent leaves its line out of the report. */
+export interface CloseFacts {
+  claims?: Record<string, ClaimedWork>;
+  cycles?: readonly CycleFile[];
 }
 
 export interface CloseResult {
@@ -116,9 +125,9 @@ const named = (def: RepoSnapshot, id: string): string => {
   return title === undefined || title === '' ? id : `${id} ${shown(title)}`;
 };
 
-/** The report section appended to the closed cycle's file: the day, then each answer group on one line, `none` when a group is empty. */
-function reportOf(def: RepoSnapshot, date: string, groups: { label: string; ids: string[]; note: (id: string) => string }[]): string {
-  const rows = groups.map(({ label, ids, note }) => `- ${label}: ${ids.length === 0 ? 'none' : ids.map((id) => named(def, id) + note(id)).join(', ')}`);
+/** The report section appended to the closed cycle's file: the day, then each answer group on one line, `none` when a group is empty, then the lines `more` that the facts of git add. */
+function reportOf(def: RepoSnapshot, date: string, groups: { label: string; ids: string[]; note: (id: string) => string }[], more: readonly string[]): string {
+  const rows = [...groups.map(({ label, ids, note }) => `- ${label}: ${ids.length === 0 ? 'none' : ids.map((id) => named(def, id) + note(id)).join(', ')}`), ...more];
   return ['## Report', '', `Closed on ${date} by accord cycle close.`, '', ...rows, ''].join('\n');
 }
 
@@ -133,9 +142,9 @@ function appended(text: string, section: string): string {
  * The edits that close `cycle` once `closeProblems` names none, `date` being the UTC close day as `YYYY-MM-DD`. A goal answered done gets `status: closed` through setFrontmatterKey and a goal
  * answered drop goes through markDropped with its one-line reason; a goal already closed or dropped on the default branch is left as it is. A carry edits no ticket: the carried ids join `goals`
  * of the next cycle's file (an existing file gains each id once, a new file holds name, start, end and the carried goals). The cycle's own file gets its `## Report` at its end. The children of a
- * goal are never in `files`. A goal epic's default-branch text comes from `answers.texts`.
+ * goal are never in `files`. A goal epic's default-branch text comes from `answers.texts`. `facts` adds the report's lines that git answers: with `facts.claims` the work claimed within the cycle's days.
  */
-export function closeEdits(def: RepoSnapshot, cycle: CycleFile, answers: CloseAnswers, date: string): CloseResult {
+export function closeEdits(def: RepoSnapshot, cycle: CycleFile, answers: CloseAnswers, date: string, facts?: CloseFacts): CloseResult {
   const problems = closeProblems(def, cycle, answers);
   if (problems.length > 0) throw new Error('closeEdits: ' + problems.join('; '));
   const files: Record<string, string> = {};
@@ -175,30 +184,17 @@ export function closeEdits(def: RepoSnapshot, cycle: CycleFile, answers: CloseAn
   const own = answers.texts?.[cyclePath(cycle)] ?? def.files[cyclePath(cycle)];
   if (own === undefined) throw new Error(`closeEdits: no text of ${cyclePath(cycle)} was given`);
   const to = answers.next?.name ?? '';
+  // the work line needs the cycle's days; a cycle whose days did not read has none to count within
+  const more: string[] = facts?.claims !== undefined && cycle.start !== undefined && cycle.end !== undefined ? [workLine(cycle, facts.claims)] : [];
   files[cyclePath(cycle)] = appended(
     own,
     reportOf(def, date, [
       { label: 'Goals done', ids: done, note: () => '' },
       { label: 'Goals carried', ids: carried, note: () => ` (to ${to})` },
       { label: 'Goals dropped', ids: dropped, note: (id) => ` (${reasonOf(answers, id).trim()})` },
-    ]),
+    ], more),
   );
   return { files, closed, carried, dropped, ...(next === undefined ? {} : { next }) };
-}
-
-/**
- * The live children of `goal` (tickets whose `parent:` names it) that are neither done by their records nor of a finished status (closed, the older archived, dropped), each with its status, in
- * ticket-number order. Dropping a goal at close edits none of them: each keeps its status, stays in accord/tickets/ and belongs to no goal of the next cycle, so a command that closes a cycle
- * prints them to keep work still in flight visible.
- */
-export function unfinishedChildren(def: RepoSnapshot, goal: string): { id: string; status: string }[] {
-  return Object.keys(def.tickets)
-    .filter((id) => {
-      const fm = def.tickets[id].frontmatter;
-      return fm !== undefined && fm.parent === goal && id !== goal && !isTerminalStatus(fm.status) && !isDone(def, id);
-    })
-    .sort(cmpId)
-    .map((id) => ({ id, status: def.tickets[id].frontmatter?.status as string }));
 }
 
 /** The keys of a goal epic that the deletion check of the pull request guards: a ticket carrying one may not be removed from accord/tickets/ together with a change to its text. */

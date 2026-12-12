@@ -6,11 +6,14 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  archivedIds,
+  claimedWithin,
   closeEdits,
   closeProblems,
   cycleFile,
   CYCLE_DIR,
   CYCLE_NAME,
+  cyclesOf,
   DEFAULT_SUBJECTS,
   isCycleFile,
   leftAtClose,
@@ -22,9 +25,11 @@ import {
   SAFE_ID,
   selectArchive,
   unfinishedChildren,
+  withArchive,
 } from '@accord-dev/accord-core';
-import type { CloseAnswers, SnapshotInput } from '@accord-dev/accord-core';
-import { defaultTicketsWithRecords } from '../load/archive-facts.js';
+import type { ClaimedWork, CloseAnswers, RepoSnapshot, SnapshotInput } from '@accord-dev/accord-core';
+import { defaultTicketsWithRecords, readArchived } from '../load/archive-facts.js';
+import { claimTimesAt } from '../load/cycle-facts.js';
 import { gitDefaultRef, gitFilesAt, loadRefInput, UsageError } from '../load/fs.js';
 import { shown } from '../load/script-trust.js';
 import type { CommandContext } from '../run.js';
@@ -110,6 +115,36 @@ function mergedInput(input: SnapshotInput, files: Record<string, string>, moved:
   return { ...input, files: kept, tree: [...tree, ...moved.map((id) => ARCHIVE + id + '.md')] };
 }
 
+/**
+ * The work claimed on the default branch, for the report: every live ticket and every archived id with its claim time from git, and the `parent:` and `type:` of each one claimed within the cycle's
+ * days, a live ticket's from the default branch's tickets and an archived one's from its archived text at that revision. The counts read the branch as it is before the close's own commits.
+ */
+function claimedWork(root: string, base: string, def: RepoSnapshot, cycle: ReturnType<typeof parseCycle>): Record<string, ClaimedWork> {
+  const live = Object.keys(def.tickets);
+  const archived = [...archivedIds(def)];
+  const times = claimTimesAt(root, base, [...live, ...archived], def.config);
+  const claims: Record<string, ClaimedWork> = Object.create(null);
+  const within = (id: string): number | undefined => {
+    const time = times.get(id);
+    return time !== undefined && claimedWithin(cycle, time) ? time : undefined;
+  };
+  for (const id of live) {
+    const time = within(id);
+    if (time === undefined) continue;
+    const fm = def.tickets[id].frontmatter;
+    claims[id] = { time, ...(fm?.parent === undefined ? {} : { parent: fm.parent }), ...(fm?.type === undefined ? {} : { type: fm.type }) };
+  }
+  const old = archived.filter((id) => within(id) !== undefined);
+  if (old.length > 0) {
+    const tickets = withArchive(def, readArchived(root, old, { at: base })).archive?.tickets ?? {};
+    for (const id of old) {
+      const fm = Object.hasOwn(tickets, id) ? tickets[id].frontmatter : undefined;
+      claims[id] = { time: within(id) as number, ...(fm?.parent === undefined ? {} : { parent: fm.parent }), ...(fm?.type === undefined ? {} : { type: fm.type }) };
+    }
+  }
+  return claims;
+}
+
 /** Each `<id>=<reason>` split at its first `=`, with the ids given more than once; a value with no `=` or no id, or an id that is unsafe, is refused. */
 function dropAnswers(values: readonly string[]): { drop: Record<string, string>; twice: string[] } {
   const drop = Object.create(null) as Record<string, string>;
@@ -173,7 +208,8 @@ export function cycleClose(ctx: CommandContext, name: string, opts: CycleCloseOp
   if (text === undefined) throw new UsageError(`no ${path} on ${short} - nothing to close${NOTHING}`);
   const cycle = parseCycle(path, text);
   // every finding the lint rule would print for this cycle file (a key it does not know, a goal that is no epic, an overlap with another cycle) is a refusal, so a close is never built over a file that does not read
-  const unread = cycleFile(loadSnapshot(input)).filter((d) => d.file === path);
+  const read = loadSnapshot(input);
+  const unread = cycleFile(read).filter((d) => d.file === path);
   if (unread.length > 0) {
     throw new UsageError(`${path} does not read:\n` + unread.map((d) => plain(`${path}${d.line === undefined ? '' : ':' + d.line}: lint.cycle-file: ${d.reason}`)).join('\n') + `\nfix it on ${short} first` + NOTHING);
   }
@@ -188,7 +224,7 @@ export function cycleClose(ctx: CommandContext, name: string, opts: CycleCloseOp
   const problems = [...twice.map((id) => `${id} is answered twice; answer each goal once`), ...closeProblems(def, cycle, answers)];
   if (problems.length > 0) throw new UsageError(problems.map(plain).join('\n') + NOTHING);
   const texts = gitFilesAt(root, base, [path, ...done.map((id) => TICKETS + id + '.md'), ...Object.keys(drop).map((id) => TICKETS + id + '.md')]);
-  const result = closeEdits(def, cycle, { ...answers, texts }, utcDate());
+  const result = closeEdits(def, cycle, { ...answers, texts }, utcDate(), { claims: claimedWork(root, base, def, cycle), cycles: cyclesOf(read) });
 
   // The selection reads the state after this command's own edits: a goal epic closed or dropped here moves with its finished children in the same pull request.
   const edited = Object.fromEntries(Object.entries(result.files).filter(([file]) => file.startsWith(TICKETS)));

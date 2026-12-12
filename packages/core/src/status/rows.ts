@@ -2,6 +2,7 @@
 // A row is a trace of what is written in the files, never a verdict — a verdict comes from `gate ready`.
 import type { Lane, RepoSnapshot } from '../model/snapshot.js';
 import { lintSnapshot } from '../lint/index.js';
+import { isArchivedId } from '../archive/lookup.js';
 import { scoped } from '../gate/index.js';
 import { acHash, readyHash } from '../gate/hash.js';
 import { resolveStrictness } from '../config/strictness.js';
@@ -34,7 +35,7 @@ export interface StatusRow {
   tasksDone?: number;
   tasksTotal?: number;
   dependsOn?: string[]; // spec §5, as written
-  blockedBy?: string[]; // dependsOn entries whose ticket is not done; an unknown id blocks
+  blockedBy?: string[]; // dependsOn entries whose ticket is not done; an id neither done nor archived blocks, an archived id never does (location means finished)
   claimedBy?: string; // host-supplied author of the claim branch
   branch?: string; // the claim branch, or the name a new claim would use
   idleDays?: number; // whole days since the newest activity, present only when greater than stale_days
@@ -121,7 +122,7 @@ export function statusRows(snapshot: RepoSnapshot, now?: number, plain?: RepoSna
                 : {}),
               tasksDone: progress.tasksDone,
               tasksTotal: progress.tasksTotal,
-              ...(deps === undefined ? {} : { dependsOn: deps, blockedBy: deps.filter((d) => !doneOnDefault(snapshot, d, plain ?? snapshot)) }),
+              ...(deps === undefined ? {} : { dependsOn: deps, blockedBy: deps.filter((d) => !isArchivedId(snapshot, d) && !doneOnDefault(snapshot, d, plain ?? snapshot)) }),
               ...(claims !== undefined && Object.hasOwn(claims, ticket.id) && !(snapshot.queued !== undefined && Object.hasOwn(snapshot.queued, ticket.id)) ? { claimedBy: claims[ticket.id] } : {}),
               branch:
                 snapshot.claimBranches !== undefined && Object.hasOwn(snapshot.claimBranches, ticket.id)

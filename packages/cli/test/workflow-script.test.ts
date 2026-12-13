@@ -1258,7 +1258,7 @@ describe.skipIf(noBash)('the workflow script — slice pull requests (D-31)', { 
     }
   });
 
-  it('risk:security a head branch name that is not exactly a slice branch passes no flag and runs nothing (T-15-34)', () => {
+  it('risk:security a head branch name that is not exactly a slice branch passes no flag and runs nothing (T-15-34)', async () => {
     const heads = [
       'slice/T-1/2;touch pwned',
       'slice/T-1/2$(touch pwned)',
@@ -1279,15 +1279,21 @@ describe.skipIf(noBash)('the workflow script — slice pull requests (D-31)', { 
       'slice/ T-1/2',
       '--slice 9',
     ];
-    for (const [what, script] of SCRIPTS) {
-      for (const head of heads) {
+    // each script has its own sandbox and runs its heads one after the other there (a run rewrites script.sh and calls.log in its sandbox); the two scripts run at the same time
+    // the script reads git only and `prepare` rewrites script.sh, the npx stub and calls.log on every run, so the only file a broken script could leave is `pwned`
+    const settled = await Promise.allSettled(
+      SCRIPTS.map(async ([what, script]) => {
         const { repo, base } = gated(UNSLICED);
-        const r = runScript(repo, { base, script, headRef: head });
-        expect(existsSync(join(repo, 'pwned')), `${what}: ${JSON.stringify(head)} created a file`).toBe(false);
-        expect(r.code, `${what}: ${JSON.stringify(head)}: ${r.out}${r.err}`).toBe(0);
-        expect(gateCalls(r.calls), `${what}: ${JSON.stringify(head)}`).toEqual(['gate done T-1']);
-      }
-    }
+        for (const head of heads) {
+          expect(existsSync(join(repo, 'pwned')), `${what}: a file is left in the shared sandbox before ${JSON.stringify(head)} ran`).toBe(false);
+          const r = await runScriptAsync(repo, { base, script, headRef: head });
+          expect(existsSync(join(repo, 'pwned')), `${what}: ${JSON.stringify(head)} created a file`).toBe(false);
+          expect(r.code, `${what}: ${JSON.stringify(head)}: ${r.out}${r.err}`).toBe(0);
+          expect(gateCalls(r.calls), `${what}: ${JSON.stringify(head)}`).toEqual(['gate done T-1']);
+        }
+      }),
+    );
+    for (const s of settled) if (s.status === 'rejected') throw s.reason;
   });
 
   it('risk:security a head name that is no slice branch falls back to the plan on the claim branch, never to the name (D-31)', () => {

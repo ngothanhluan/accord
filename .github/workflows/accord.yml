@@ -4,9 +4,14 @@ on:
 permissions:
   contents: read
   actions: read
+# A new push to a pull request cancels the accord run still going on its previous push.
+concurrency:
+  group: accord-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   accord:
     name: lint and gate the tickets this pull request touches
+    # 30 minutes because the report step waits up to 24 minutes for the ci test job of the same commit.
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

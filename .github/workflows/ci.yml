@@ -26,9 +26,10 @@ jobs:
       - run: npm run typecheck
   test:
     name: test (${{ matrix.target.os }}, ${{ matrix.node }}, ${{ matrix.target.shard }}/${{ matrix.target.of }})
-    # Pull requests and pushes to main run every test file here, on Ubuntu with both Node versions, whole, in about
-    # 3 minutes. Windows runs the same suite in windows.yml on a push to main and nightly, never on a pull request
-    # (Phase 08.9.1 D-01), split into 5 shards there because one Windows runner takes 25 to 30 minutes.
+    # Pull requests and pushes to main run every test file here, on Ubuntu with both Node versions, whole:
+    # 13 to 21 minutes per job on a pull request (measured December 2026). Windows runs the same suite in windows.yml
+    # on a push to main and nightly, never on a pull request (Phase 08.9.1 D-01), split into 5 shards there because
+    # one Windows runner takes 25 to 30 minutes.
     strategy:
       fail-fast: false
       matrix:

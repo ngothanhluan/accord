@@ -35,6 +35,7 @@ interface Job {
 }
 interface Workflow {
   permissions?: Record<string, string>;
+  concurrency?: { group?: string; 'cancel-in-progress'?: boolean };
   jobs: Record<string, Job>;
 }
 
@@ -109,6 +110,10 @@ describe('the accord job reads the ci test job report (D-01, M1)', () => {
     const ghTimeout = Number(env.GH_TIMEOUT);
     expect(ghTimeout).toBeGreaterThan(0);
     expect(wait + 1 + ghTimeout + poll + 120).toBeLessThanOrEqual(limit);
+  });
+
+  it('risk:resource a new push to a pull request cancels the accord run of its previous push (edge CI-01 concurrency)', () => {
+    expect(accord.concurrency).toEqual({ group: 'accord-${{ github.workflow }}-${{ github.ref }}', 'cancel-in-progress': true });
   });
 });
 

@@ -229,7 +229,7 @@ export function precheck(findings, known) {
 // ---- the leak scan ----
 // `ABS` and `fold` are local copies of the two one-line definitions in round.mjs (file-local at 24585a7f); plan 01 owns round.mjs this wave.
 const ABS = /(?<![A-Za-z0-9_])[A-Za-z]:[\\/][^\s`'"<>|,;)]*/g;
-const GITBASH = /(?<![A-Za-z0-9_./\\-])\/([A-Za-z])(\/[^\s`'"<>|,;)]*)/g;
+const GITBASH = /(?<![A-Za-z0-9_.:/\\-])\/([A-Za-z])(\/[^\s`'"<>|,;)]*)/g;
 const POSIX = /(?<![A-Za-z0-9_.:/\\~-])\/[A-Za-z0-9_.@+-][^\s`'"<>|,;)]*/g;
 // Absolute paths every shell command may name without leaking a sample's answer.
 const SYSTEM = /^\/(?:dev|proc|sys|usr|bin|sbin|lib|lib64|etc|nix)(?:\/|$)/;

@@ -18,9 +18,10 @@ const cyclesPassage = (): string => {
   return flat(design.slice(start, end < 0 ? undefined : end));
 };
 
-/** The `## Unreleased` section; empty when there is none. */
+/** The `## 0.35.0 — <date>` section of CHANGELOG.md, or `## Unreleased` before the release; empty when there is none. */
 const unreleased = (): string => {
-  const start = changelog.indexOf('\n## Unreleased\n');
+  let start = changelog.indexOf('\n## 0.35.0 — ');
+  if (start < 0) start = changelog.indexOf('\n## Unreleased\n');
   if (start < 0) return '';
   const end = changelog.indexOf('\n## ', start + 1);
   return changelog.slice(start + 1, end < 0 ? undefined : end);

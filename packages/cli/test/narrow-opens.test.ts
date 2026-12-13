@@ -3,9 +3,9 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, expect, it, vi } from 'vitest';
 import { countedOpens } from './helpers/fs-opens.js';
-import { cleanup, gitRun, run } from './helpers/repo.js';
+import { cleanup, copyRepo, gitRun, run } from './helpers/repo.js';
 import { narrowFixture, STORY } from './helpers/narrow-fixture.js';
 
 vi.mock('node:fs', async (orig) => (await import('./helpers/fs-opens.js')).wrapFs(await orig()));
@@ -17,6 +17,22 @@ afterEach(() => {
   for (const r of repos.splice(0)) cleanup(r);
 });
 
+// One fixture per size for the whole file, built the first time a measurement needs it: building one runs about sixty git processes, and every measurement below only needs an untouched copy of it.
+// A template is never a run's cwd and never gets a worktree, so it stays as built; the fixture holds no path of its own (no remote, no worktree, no absolute path under .git), so a directory copy is the same repository.
+const templates = new Map<number, string>();
+const templateOf = (size: number): string => {
+  let tpl = templates.get(size);
+  if (tpl === undefined) {
+    tpl = narrowFixture(size);
+    templates.set(size, tpl);
+  }
+  return tpl;
+};
+afterAll(() => {
+  for (const t of templates.values()) cleanup(t);
+  templates.clear();
+});
+
 /** The ticket files, record files and folders a run read, as paths under accord/tickets/. */
 const ticketOpens = (paths: readonly string[]): string[] => paths.filter((p) => p.includes('/accord/tickets/'));
 
@@ -24,7 +40,7 @@ const ticketOpens = (paths: readonly string[]): string[] => paths.filter((p) => 
 type Where = 'repository' | 'story worktree';
 
 async function opensOf(extra: number, argv: string[], where: Where = 'repository', stdin?: (cwd: string) => string): Promise<{ count: number; paths: string[]; code: number }> {
-  const repo = narrowFixture(extra);
+  const repo = copyRepo(templateOf(extra)); // every measurement starts from an untouched repository
   repos.push(repo);
   let cwd = repo;
   if (where === 'story worktree') {

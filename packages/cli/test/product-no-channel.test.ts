@@ -194,6 +194,22 @@ describe('no channel delivers a candidate, a retired rule, a retired term or the
     expect(await CHANNELS[5].text(fx)).toContain(LIVE_RULE);
     expect(await CHANNELS[7].text(fx)).toContain(LIVE_TERM);
   }, 240_000);
+
+  it('risk:security accord find prints no candidate, no retired line, no domain line and no map file, and finds the live glossary entry and rule (control)', async () => {
+    const hidden = await fixture(false);
+    for (const never of [...NEVER, ...MAP_MARKS]) {
+      const r = await run(['find', never], hidden.repo);
+      expect(r.code, never + r.err).toBe(0);
+      expect(r.out, never).toBe(`nothing found for "${never}"\n`);
+    }
+    const live = await fixture(true);
+    const term = await run(['find', LIVE_TERM], live.repo);
+    expect(term.out, 'live term').toContain(`${GLOSSARY}:3: - **Basket** — the items a buyer holds ${LIVE_TERM}`);
+    const rule = await run(['find', LIVE_RULE], live.repo);
+    expect(rule.out, 'live rule').toContain(`${RULES}:3: - P-5.r1 money: ${LIVE_RULE} amounts are rounded to two decimal places`);
+    // and the control still hides the four lines no channel may hold, and the map files
+    for (const never of [...NEVER, ...MAP_MARKS]) expect((await run(['find', never], live.repo)).out, never).toBe(`nothing found for "${never}"\n`);
+  }, 240_000);
 });
 
 describe('with map.tool floorplan no channel delivers a committed map file, and every other path is shown to reviewers (T-14-47, T-14-48)', () => {

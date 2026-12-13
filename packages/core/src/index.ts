@@ -189,6 +189,8 @@ export type { SecurityCheck, SecurityPattern, SecuritySpec } from './security/sp
 export { diffFiles, matchedHunks, pathEntryMatches, patternHits, SCAN_LINE_LIMIT, scannedAddedLines, securityTriggers, triggerText } from './security/match.js';
 export { ADVERSARIAL_LENS, BUILT_IN_LENS_NAMES, LENS_DIR, SLICE_INTEGRATION_LENS, SMELL_LENS, UI_LENS, isLensFile, isRunnableLens, lensMatches, lensesFor, parseLens } from './lens/spec.js';
 export type { LensFile, LensMode, LensProblem, OtherChange } from './lens/spec.js';
+export { FIND_CAP, capHits, findFacts, hitLine, orderHits, safeLine, safePath } from './find/format.js';
+export type { FindFacts, FindHit, FindSource } from './find/format.js';
 export { CYCLE_DIR, CYCLE_NAME, cyclesOf, isCycleFile, newCycleText, parseCycle } from './cycle/spec.js';
 export { closeEdits, closeProblems, leftAtClose, unfinishedChildren } from './cycle/close.js';
 export { carriedThrough, claimedWithin, workLine } from './cycle/report.js';
@@ -202,7 +204,7 @@ export type { ChangedFile, ExemptFile, PrLensId } from './lens/pr.js';
 export type { DiffFile, DiffHunk, Trigger } from './security/match.js';
 export { DEFAULT_SLOP, parseSlop, SLOP_FILE, slopFile, slopSpec, STRUCTURAL_KINDS } from './slop/spec.js';
 export type { SlopPattern, SlopSpec } from './slop/spec.js';
-export { CONVENTIONS_FILE, FINDING_MAX_LINE, PRODUCT_MAX_LINE, RESERVED_HEADINGS, RESERVED_PREFIXES, checkProductText, commentProblems, conventionsFile, conventionsProblems, lineProblem, notReadLine, trimLineEnd, visibleLines, withheldFindingLine, withheldLine } from './product/lines.js';
+export { CONVENTIONS_FILE, FINDING_MAX_LINE, PRODUCT_MAX_LINE, RESERVED_HEADINGS, RESERVED_PREFIXES, checkProductText, commentProblems, conventionsFile, conventionsProblems, lineProblem, notReadLine, printable, trimLineEnd, visibleLines, withheldFindingLine, withheldLine, withheldTicketLine } from './product/lines.js';
 export type { LineProblem, LineProblemKind, LineVerdict, ProductLine } from './product/lines.js';
 export { ENFORCED_BY_LINE, conventionsEnforcedBy, enforcedByLines, enforcedByTarget, looksLikePath, targetPresent } from './product/enforced-by.js';
 export type { EnforcedByKind, EnforcedByLine, EnforcedByTarget } from './product/enforced-by.js';

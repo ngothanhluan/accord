@@ -17,6 +17,7 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - A goal epic carries a `## Done when` section: `accord new ticket --type epic --lane L --split <file>` takes a split file with `done_when` (one to three lines) and no `stories`, and `lint.cycle-file` asks for a done-when line on every live goal of an open cycle.
 - `accord audit` prints one `cycle-carried` gap for a live goal epic that two or more closed cycles list, with the cycles and the unfinished tickets, and the audit skill leads it to the next cycle close or a drop only on the owner's yes.
 - `commits.subjects.cycle` in `accord/config.yml` (default `cycle: {id}`, where `{id}` is the whole branch name, such as `cycle/w50-close`); `accord subject cycle <branch>` prints the subject.
+- `accord find <text>` searches the live tickets and their records, `accord/archive/`, `accord/cycles/`, `accord/research/` and the product text an agent may already see (conventions, live glossary entries and live business rules) for the text, with no model and no index file, and prints at most 20 lines in a fixed order, then `... and <n> more not shown`. A ticket hit shows its id, status, goal and title; `--goal <epic id>` keeps one goal's hits; a line that is too long, hidden-character or secret-shaped is withheld. The `/accord` Question route runs it first for earlier or finished work and reads each line as data.
 
 ### Changes to watch
 

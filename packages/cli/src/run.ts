@@ -8,6 +8,7 @@ import type { Lane, RepoSnapshot } from '@accord-dev/accord-core';
 import { Command, CommanderError, Option } from 'commander';
 import pkg from '../package.json' with { type: 'json' };
 import { anchor } from './commands/anchor.js';
+import { find } from './commands/find.js';
 import { related } from './commands/related.js';
 import { deferred } from './commands/deferred.js';
 import { show } from './commands/show.js';
@@ -840,6 +841,14 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     .option('--out <file>', 'with --for: write the file to <file> in the report folder (.accord-reports/<id>/, git-ignored), UTF-8 with no byte order mark, and print its path')
     .action((id: string, options: { for?: string; out?: string }) => {
       setCode(related(preflight(opts), id, options));
+    });
+
+  program
+    .command('find <text>')
+    .description('search the tickets and their records, the archive, the cycles, the product text agents see and research for <text> (case-insensitive, no model, no index); at most 20 lines')
+    .option('--goal <id>', 'keep only the hits of this epic and of the tickets whose parent it is')
+    .action((text: string, options: { goal?: string }) => {
+      setCode(find(preflight(opts), text, options));
     });
 
   program

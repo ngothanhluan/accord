@@ -29,10 +29,89 @@ jobs:
       - run: npm run build
       # npm ci links bins before dist/cli.js exists, so it skips accord's; rebuild links it now.
       - run: npm rebuild
-      # gate done reads the report tests.full writes (accord/config.yml). A failing suite still writes it,
-      # and the gate then reports gate.suite-not-passed with everything else, so this step does not stop.
-      - name: full suite (tests.full)
-        run: npx vitest run --reporter=default --reporter=junit --outputFile.junit=node_modules/.cache/accord/junit.xml || true
+      # This job runs no suite. The ci workflow's Node 24 test job runs it for this same head commit and uploads
+      # its junit report; this step waits for that job, downloads the report to tests.report (accord/config.yml)
+      # and gate done reads it. A failing suite still uploads its report, and the gate then reports
+      # gate.suite-not-passed with everything else. The step never writes a report itself and always exits 0: when it
+      # fetched nothing it says so, and gate done reports the report missing.
+      - name: report of the ci test job (tests.report)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CI_JOB: 'test (ubuntu-latest, 24, 1/1)'
+          ARTIFACT: junit-node24
+          REPORT: node_modules/.cache/accord/junit.xml
+          # WAIT_SECONDS + POLL_SECONDS + 300 must stay at most the job limit (timeout-minutes x 60): the 300 s is
+          # the allowance for the rest of the job, setup before this step (about 45 s) and download, lint and gate after.
+          WAIT_SECONDS: 1440
+          POLL_SECONDS: 30
+        run: |
+          set +e
+          set -u
+          rm -f "$REPORT"
+          dir=$(dirname "$REPORT")
+          mkdir -p "$dir"
+          deadline=$((SECONDS + WAIT_SECONDS))
+          failures=0
+          run_id=""
+          reason=""
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            if ! listed=$(gh run list --repo "$REPO" --workflow ci.yml --commit "$HEAD_SHA" --event pull_request --limit 20 --json databaseId,headSha,createdAt); then
+              failures=$((failures + 1))
+              echo "gh run list failed ($failures in a row)"
+              if [ "$failures" -ge 5 ]; then reason="gh failed 5 times in a row"; break; fi
+              sleep "$POLL_SECONDS"
+              continue
+            fi
+            failures=0
+            # The newest ci run whose head commit is exactly the one gated here: never a run of another commit.
+            run_id=$(printf '%s' "$listed" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const r=JSON.parse(s).filter(x=>x.headSha===process.env.HEAD_SHA).sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt))[0];if(r)console.log(r.databaseId)}catch{}})')
+            if [ -z "$run_id" ]; then
+              sleep "$POLL_SECONDS"
+              continue
+            fi
+            if ! jobs=$(gh run view "$run_id" --repo "$REPO" --json jobs); then
+              failures=$((failures + 1))
+              echo "gh run view failed ($failures in a row)"
+              if [ "$failures" -ge 5 ]; then reason="gh failed 5 times in a row"; break; fi
+              sleep "$POLL_SECONDS"
+              continue
+            fi
+            failures=0
+            state=$(printf '%s' "$jobs" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s).jobs.find(x=>x.name===process.env.CI_JOB);console.log(j?(j.status||"unknown")+" "+(j.conclusion||"none"):"missing none")}catch{console.log("missing none")}})')
+            status=${state%% *}
+            conclusion=${state#* }
+            if [ "$status" = completed ]; then
+              if [ "$conclusion" = success ] || [ "$conclusion" = failure ]; then
+                if gh run download "$run_id" --repo "$REPO" --name "$ARTIFACT" --dir "$dir"; then
+                  if [ ! -f "$REPORT" ]; then reason="artifact held no report"; fi
+                else
+                  rm -f "$REPORT"
+                  reason="download failed"
+                fi
+              else
+                reason="ci test job $conclusion"
+              fi
+              break
+            fi
+            sleep "$POLL_SECONDS"
+          done
+          if [ -f "$REPORT" ]; then
+            cases=$(grep -o '<testcase[ />]' "$REPORT" | wc -l | tr -d ' ')
+            echo "tests.report: $cases test cases from ci run $run_id ($HEAD_SHA)"
+          else
+            if [ -z "$reason" ]; then
+              if [ -z "$run_id" ]; then
+                reason="no ci run for $HEAD_SHA after $WAIT_SECONDS s"
+              else
+                reason="ci test job not completed after $WAIT_SECONDS s"
+              fi
+            fi
+            echo "tests.report: not fetched ($reason); gate done reports the report missing"
+          fi
+          exit 0
       - name: lint and gate
         shell: bash
         env:

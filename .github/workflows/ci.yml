@@ -38,6 +38,11 @@ jobs:
     runs-on: ${{ matrix.target.os }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The head commit of the pull request, not the synthetic merge commit: the accord workflow gates the head
+          # commit and reads the report written here, so the report must be of that commit. A push to main has no
+          # pull request and takes github.sha.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
@@ -46,7 +51,22 @@ jobs:
       - run: npm run build
       # Two forks on the 4-CPU runners (the default, half the CPUs): four forks finished the light shards faster but
       # doubled the heaviest file (worktree-clean.test.ts, 223 s to 453 s), which sets the length of a shard.
-      - run: npm test -- --shard=${{ matrix.target.shard }}/${{ matrix.target.of }}
+      # The junit flags write the report the next step uploads; both Node versions write it, only Node 24 uploads.
+      - env:
+          SHARD: ${{ matrix.target.shard }}/${{ matrix.target.of }}
+        run: npm test -- --shard="$SHARD" --reporter=default --reporter=junit --outputFile.junit=node_modules/.cache/accord/junit.xml
+      # The accord workflow reads this report instead of running the suite again. It is uploaded when the tests failed
+      # too (the gate then reports the failing suite) and not when the run was cancelled.
+      - name: junit report for the accord job
+        if: ${{ !cancelled() && matrix.node == 24 && github.event_name == 'pull_request' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: junit-node24
+          path: node_modules/.cache/accord/junit.xml
+          # .cache is a hidden folder, and the upload action skips hidden files unless told otherwise.
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 7
   examples:
     name: run the generated workflow's commands against the examples
     # No matrix. This job demonstrates that the two commands `accord init` writes into a user's

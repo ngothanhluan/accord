@@ -105,6 +105,66 @@ describe('the accord job reads the ci test job report (D-01, M1)', () => {
   });
 });
 
+const ci = load('.github/workflows/ci.yml');
+const ciTestJob = ci.jobs.test;
+const ciSteps = ciTestJob.steps;
+const ciRunStep = ciSteps.find((s) => (s.run ?? '').startsWith('npm test')) ?? { run: '' };
+const ciUpload = ciSteps.at(-1) ?? { run: '' };
+
+/** The name template of ci's test job, rendered for Node 24 and its one matrix target. */
+function renderedJobName(): string {
+  const template = ciTestJob.name ?? '';
+  const matrix = (ciTestJob as unknown as { strategy: { matrix: { node: number[]; target: Array<Record<string, unknown>> } } }).strategy.matrix;
+  expect(matrix.target, 'one target, so the rendered name is one name').toHaveLength(1);
+  const values: Record<string, unknown> = { node: 24, ...Object.fromEntries(Object.entries(matrix.target[0]).map(([k, v]) => [`target.${k}`, v])) };
+  return template.replace(/\$\{\{\s*matrix\.([a-z.]+)\s*\}\}/g, (_all, key: string) => String(values[key]));
+}
+
+describe('ci uploads the Node 24 report the accord job downloads (D-01, F4, F6)', () => {
+  it('risk:regression ci tests the head commit, writes the junit report and uploads it for Node 24 on pull requests, also when tests fail', () => {
+    expect(ciSteps[0].uses).toBe('actions/checkout@v7');
+    expect(ciSteps[0].with).toEqual({ ref: '${{ github.event.pull_request.head.sha || github.sha }}' });
+    expect(ciRunStep.env).toEqual({ SHARD: '${{ matrix.target.shard }}/${{ matrix.target.of }}' });
+    expect(ciRunStep.run).toBe(
+      `npm test -- --shard="$SHARD" --reporter=default --reporter=junit --outputFile.junit=${config.tests.report}`,
+    );
+    expect(ciSteps.at(-2)).toBe(ciRunStep);
+    expect(ciUpload.uses).toBe('actions/upload-artifact@v7');
+    const condition = ciUpload.if ?? '';
+    expect(condition).toContain('!cancelled()');
+    expect(condition).toContain('matrix.node == 24');
+    expect(condition).toContain("github.event_name == 'pull_request'");
+    expect(condition, 'always() would upload a partial report from a cancelled run').not.toContain('always()');
+    expect(ciUpload.with).toEqual({
+      name: 'junit-node24',
+      path: config.tests.report,
+      'include-hidden-files': true,
+      'if-no-files-found': 'warn',
+      'retention-days': 7,
+    });
+  });
+
+  it('risk:security the accord token is contents read and actions read only, and no run body of accord.yml or of ci test job holds an expression', () => {
+    expect(accord.permissions).toEqual({ contents: 'read', actions: 'read' });
+    for (const job of Object.values(accord.jobs)) expect(job.permissions).toBeUndefined();
+    for (const step of accordSteps) {
+      expect(step.run ?? '', `accord step ${step.name ?? step.run}`).not.toMatch(/vitest|npm test|\$\{\{/);
+    }
+    for (const step of ciSteps) expect(step.run ?? '', `ci test step ${step.name ?? step.run}`).not.toContain('${{');
+    const checkout = accordSteps.find((s) => (s.uses ?? '').startsWith('actions/checkout@'));
+    expect(checkout?.with).toMatchObject({ 'fetch-depth': 0, ref: '${{ github.event.pull_request.head.sha }}' });
+  });
+
+  it('risk:regression the report step and the ci test job agree on the job name, the artifact name and the report path', () => {
+    const env = REPORT_STEP.env ?? {};
+    expect(env.CI_JOB).toBe(renderedJobName());
+    expect(env.ARTIFACT).toBe((ciUpload.with as Record<string, unknown>).name);
+    expect(env.REPORT).toBe((ciUpload.with as Record<string, unknown>).path);
+    expect(ciRunStep.run).toContain(`--outputFile.junit=${String(env.REPORT)}`);
+    expect(env.REPORT).toBe(config.tests.report);
+  });
+});
+
 // A-25: one environment knob, because a Windows host whose PATH resolves `bash` to the WSL shim sees a
 // different filesystem and would fail for a reason that has nothing to do with the script.
 const BASH = process.env.ACCORD_BASH ?? 'bash';
@@ -206,7 +266,7 @@ function runStep(files: Record<string, string>, env: Record<string, string> = {}
     err = String(failure.stderr ?? '');
   }
   const ms = Date.now() - started;
-  const reportPath = String(options.env.REPORT);
+  const reportPath = String(stepEnv.REPORT);
   return {
     code,
     out,

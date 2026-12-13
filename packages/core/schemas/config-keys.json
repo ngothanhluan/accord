@@ -4,6 +4,7 @@
   { "key": "commits.subjects.conventions", "since": "0.9.0", "default": "conventions: {id}, the UTC date in place of {id}" },
   { "key": "commits.subjects.product", "since": "0.32.0", "default": "product: {id}, the whole branch name of the write (such as rules/<date>-<initials>) in place of {id}" },
   { "key": "commits.subjects.archive", "since": "0.35.0", "default": "archive: {id}, the whole branch name of the archive move (such as archive/<date>-<initials>) in place of {id}" },
+  { "key": "commits.subjects.cycle", "since": "0.35.0", "default": "cycle: {id}, the whole branch name (cycle/<name> to start a cycle, cycle/<name>-close to close it) in place of {id}" },
   { "key": "pr.template", "since": "0.9.0", "default": "the first pull request template GitHub would use, else today's body" },
   { "key": "pr.command", "since": "0.9.0", "default": "no script: accord fills the template" },
   { "key": "audit.command", "since": "0.9.0", "default": "no team audit script runs" },

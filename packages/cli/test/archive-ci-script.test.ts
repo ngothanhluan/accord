@@ -13,9 +13,10 @@ import { initFiles, setFrontmatterKey } from '@accord-dev/accord-core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import pkg from '../package.json' with { type: 'json' };
-import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
-import { cleanup, commitAll, gitRun, makeEmptyRepo, writeDoneFolder } from './helpers/repo.js';
-import { doneTicket as verifiedTicket } from './helpers/worktree.js';
+import { CONFIG, LANE_S_BODY, laneTicket } from '../../../test/helpers/lane.js';
+import { cleanup, commitAll, gitRun, makeEmptyRepo, run as runAccord, writeDoneFolder, writeFiles } from './helpers/repo.js';
+import { doneTicket as finishedTicket, makeClone } from './helpers/worktree.js';
+import type { Clone } from './helpers/worktree.js';
 
 interface Step {
   name?: string;
@@ -54,8 +55,10 @@ try {
 }
 
 const repos: string[] = [];
+const clones: Clone[] = [];
 afterEach(() => {
   for (const repo of repos.splice(0)) cleanup(repo);
+  for (const c of clones.splice(0)) c.cleanupAll();
 });
 
 type Data = string | Buffer;
@@ -400,6 +403,29 @@ describe.skipIf(noBash)('the archive move through the real lint and gate script 
       expect(r.out, what).not.toContain('S-1: an approved or done ticket');
     });
   });
+
+  it('risk:security the branch accord cycle close really pushes passes both copies of the script with lint only', async () => {
+    const c = makeClone({ tickets: [] });
+    clones.push(c);
+    const goal = laneTicket('E-1', { lane: 'S', frontmatter: ['status: draft'], body: LANE_S_BODY }).replace('type: story', 'type: epic');
+    writeFiles(c.root, {
+      'accord/cycles/w50.md': '---\nname: w50\nstart: 2026-12-07\nend: 2026-12-18\ngoals: [E-1]\n---\n\nShip the export.\n',
+      'accord/tickets/E-1.md': goal,
+    });
+    writeDoneFolder(c.root, 'S-1', (id) => finishedTicket(id, 'abc1234'), { parent: 'E-1' });
+    commitAll(c.root, 'cycle fixture');
+    c.git('push', '-q', 'origin', 'main');
+    const base = c.git('rev-parse', 'origin/main').trim();
+    const closed = await runAccord(['cycle', 'close', 'w50', '--done', 'E-1'], c.root);
+    expect(closed.code, closed.out + closed.err).toBe(0);
+    for (const [what, script] of SCRIPTS) {
+      const dir = c.otherClone();
+      gitRun(dir, 'checkout', '-q', 'cycle/w50-close');
+      expect(gitRun(dir, 'rev-parse', 'origin/main').trim(), what).toBe(base);
+      expectLintOnlyPass(runScript(dir, { base, script }), what);
+    }
+  }, 120_000);
+
   // The CI exception is for finished work: the script asks the CLI whether the ticket at the base was finished and fails closed on any answer but yes.
   const UNFINISHED: Entry[] = [
     ['accord/tickets/OPEN-1.md', '---\nid: OPEN-1\nstatus: open\napproved_hash: "fnv1a64:0000000000000000"\nverified: []\n---\n\n## Intent\nnot done\n'],
@@ -448,7 +474,7 @@ describe.skipIf(noBash)('the archive move through the real lint and gate script 
     const repo = makeEmptyRepo();
     repos.push(repo);
     put(repo, 'accord/config.yml', CONFIG);
-    writeDoneFolder(repo, 'A-1', (id) => verifiedTicket(id, 'abc1234'));
+    writeDoneFolder(repo, 'A-1', (id) => finishedTicket(id, 'abc1234'));
     put(repo, 'accord/tickets/B-1.md', setFrontmatterKey(laneTicket('B-1'), 'approved_hash', 'fnv1a64:0000000000000000'));
     const base = commitAll(repo, 'base');
     const files = gitRun(repo, 'ls-files', '-z', '--', `accord/tickets/${moved}.md`, `accord/tickets/${moved}`).split('\0').filter((f) => f !== '');

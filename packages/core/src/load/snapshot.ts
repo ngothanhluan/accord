@@ -23,6 +23,7 @@ import { CONVENTIONS_FILE } from '../product/lines.js';
 import { GLOSSARY_FILE } from '../product/glossary.js';
 import { BUSINESS_RULES_FILE } from '../product/rules.js';
 import { isLensFile } from '../lens/spec.js';
+import { isCycleFile } from '../cycle/spec.js';
 import { parseVerification } from './verification.js';
 import { parseBaseline, parseDebug, parseDiscuss, parseLedger, parsePlan, parseReview } from './work.js';
 
@@ -199,6 +200,8 @@ export function loadSnapshot(input: SnapshotInput, options: LoadOptions = {}): R
   if (Object.hasOwn(files, GLOSSARY_FILE)) snapshotFiles[GLOSSARY_FILE] = normaliseText(files[GLOSSARY_FILE]);
   // Phase 11 D-05, 11-ac-5: the team's lens files (`<name>.md` directly under accord/lenses/), read by lint.lens-file; after the conventions file, so a repository without one keeps its goldens.
   for (const file of Object.keys(files).sort()) if (isLensFile(file)) snapshotFiles[file] = normaliseText(files[file]);
+  // The team's cycle files (`<name>.md` directly under accord/cycles/), read by lint.cycle-file and the cycle readers; after the lens files, so a repository without one keeps its goldens.
+  for (const file of Object.keys(files).sort()) if (isCycleFile(file)) snapshotFiles[file] = normaliseText(files[file]);
 
   for (const id of Object.keys(verifications)) {
     if (Object.hasOwn(tickets, id)) continue;

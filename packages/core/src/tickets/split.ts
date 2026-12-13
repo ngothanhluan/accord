@@ -23,7 +23,9 @@ export interface Split {
   vetoes: string[];
   /** the epic's Decisions, each "<decision> — \"<the owner's sentence>\"", without a D- number: the CLI numbers them D-01, D-02 in order */
   decisions: string[];
-  /** two to ten stories, in the order they are written and printed */
+  /** one to three lines saying what makes a goal epic done; absent for an epic that has no done-when line */
+  doneWhen?: string[];
+  /** two to ten stories in the order they are written and printed, or none for a goal epic created before its tickets exist */
   stories: SplitStory[];
   /** the epic's ticket id, only in a repository where accord assigns none */
   id?: string;
@@ -32,7 +34,8 @@ export interface Split {
 const MIN_STORIES = 2;
 const MAX_STORIES = 10;
 const MAX_INTENT = 5;
-const EPIC_KEYS = ['id', 'title', 'intent', 'vetoes', 'decisions', 'stories'];
+const MAX_DONE_WHEN = 3;
+const EPIC_KEYS = ['id', 'title', 'intent', 'vetoes', 'decisions', 'done_when', 'stories'];
 const MAX_TOUCHES = 30;
 const STORY_KEYS = ['id', 'title', 'intent', 'after', 'touches'];
 
@@ -174,7 +177,7 @@ function unknownKeys(map: Record<string, unknown>, known: readonly string[], wha
 }
 
 /**
- * Read a split file: the epic's `title`, `intent` (one to five lines) and `vetoes`, and two to ten `stories`, each with a `title`,
+ * Read a split file: the epic's `title`, `intent` (one to five lines) and `vetoes`, an optional `done_when` (one to three lines; a split with no stories needs it), and two to ten `stories`, each with a `title`,
  * an `intent` and an optional `after` of earlier story numbers and an optional `touches` (the files and folders the scout found it likely to edit; two stories that share one are chained by `after` or refused). An optional `decisions` list holds the epic's Decisions, one line each and
  * without a D- number. Returns the split when nothing is wrong, else only the problems,
  * one per fault, each naming the epic or the story. Nothing here touches a file; a story that names itself or a later story in
@@ -206,8 +209,21 @@ export function parseSplit(text: string): { split?: Split; problems: string[] } 
   const numbered = decisions?.findIndex((d) => /^D-[0-9]/.test(d)) ?? -1;
   if (numbered >= 0) problems.push('epic decision ' + (numbered + 1) + ' starts with a D- number: write it without one, the command numbers the decisions D-01, D-02 in order');
 
+  let doneWhen: string[] | undefined;
+  if (root.done_when !== undefined) {
+    doneWhen = lineList(root.done_when, 'epic done_when', problems);
+    if (doneWhen !== undefined && (doneWhen.length < 1 || doneWhen.length > MAX_DONE_WHEN)) {
+      problems.push('epic done_when is ' + doneWhen.length + ' lines: one to at most three lines');
+      doneWhen = undefined;
+    }
+  }
+
   const stories: SplitStory[] = [];
-  if (!Array.isArray(root.stories)) problems.push('stories must be a list of ' + MIN_STORIES + ' to ' + MAX_STORIES + ' stories');
+  const noStories = root.stories === undefined || root.stories === null || (Array.isArray(root.stories) && root.stories.length === 0);
+  if (noStories) {
+    // an epic without stories is a goal epic: it needs its done-when line, and a bad done_when has already reported itself
+    if (root.done_when === undefined) problems.push('stories must be a list of ' + MIN_STORIES + ' to ' + MAX_STORIES + ' stories, or give done_when for a goal epic with no stories yet');
+  } else if (!Array.isArray(root.stories)) problems.push('stories must be a list of ' + MIN_STORIES + ' to ' + MAX_STORIES + ' stories');
   else if (root.stories.length < MIN_STORIES || root.stories.length > MAX_STORIES) {
     problems.push('the split holds ' + root.stories.length + ' stories: it needs two to ten stories');
   } else {
@@ -243,5 +259,5 @@ export function parseSplit(text: string): { split?: Split; problems: string[] } 
   }
 
   if (problems.length > 0 || typeof title !== 'string' || intent === undefined || vetoes === undefined || decisions === undefined) return { problems };
-  return { split: { title, intent, vetoes, decisions, stories, ...(id === undefined ? {} : { id }) }, problems };
+  return { split: { title, intent, vetoes, decisions, stories, ...(doneWhen === undefined ? {} : { doneWhen }), ...(id === undefined ? {} : { id }) }, problems };
 }

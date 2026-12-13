@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Writable } from 'node:stream';
-import { archiveDueGaps, baselineGap, branchGaps, branchIdOf, claimPinBefore, countedKinds, deferredGaps, DEFERRED_MARK_FROM, draftAge, draftStaleGaps, FINDING_KIND_FROM, isOpenWork, kindGaps, knownTicketId, leftoverGaps, loadSnapshot, normaliseKey, ownerDeferred, removableBaseline, repeatedKinds, SAFE_BRANCH, SAFE_ID, selectArchive, statusRows, ticketIdleGaps, workOf } from '@accord-dev/accord-core';
+import { archiveDueGaps, baselineGap, branchGaps, branchIdOf, claimPinBefore, countedKinds, cycleCarriedGaps, cyclesOf, deferredGaps, DEFERRED_MARK_FROM, draftAge, draftStaleGaps, FINDING_KIND_FROM, isOpenWork, kindGaps, knownTicketId, leftoverGaps, loadSnapshot, normaliseKey, ownerDeferred, removableBaseline, repeatedKinds, SAFE_BRANCH, SAFE_ID, selectArchive, statusRows, ticketIdleGaps, workOf } from '@accord-dev/accord-core';
 import type { AuditFact, AuditGap, ClaimPin, ClaimRefFact, OldDraft, OwnerDeferred, RepoSnapshot } from '@accord-dev/accord-core';
 import type { CommandContext } from '../run.js';
 import { NOT_CHECKED } from './audit-health.js';
@@ -795,6 +795,8 @@ export async function auditHygiene(ctx: CommandContext, deps: HygieneDeps): Prom
       return days === undefined ? [] : [{ id, days }];
     });
     gaps.push(...archiveDueGaps(waiting, archiveAfterDays));
+    // a goal that two or more closed cycles list and that is still live is named here too, between cycle closes
+    gaps.push(...cycleCarriedGaps(cyclesOf(view), view));
   } catch (err) {
     facts.push({ name: 'work-ages', value: `not checked (the claim branches could not be read: ${firstLine(err)})` });
     gaps.length = 0; // a failed read leaves no half result: no gap is printed for a check that did not finish

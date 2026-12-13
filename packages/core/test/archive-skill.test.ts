@@ -84,7 +84,7 @@ it('risk:regression the rendered accord SKILL.md names ./archive.md in the route
   const bad: string[] = [];
   for (const f of rendered('accord/SKILL.md')) {
     const text = flat(f.raw);
-    if (!text.includes('`./route.md` says where the check runs for any other text; its routes include `./archive.md`.')) bad.push(f.label + ' lacks the route sentence naming ./archive.md');
+    if (!text.includes('`./route.md` says where the check runs for any other text; its routes include `./archive.md` and `./cycle.md`.')) bad.push(f.label + ' lacks the route sentence naming ./archive.md');
     if (text.includes('queued idea')) bad.push(f.label + ' still holds the queue section closing sentence');
     if (!text.includes('`/accord queue <idea>` follows `./queue.md`')) bad.push(f.label + ' lost the queue route');
     const bytes = Buffer.byteLength(f.raw, 'utf8');

@@ -1,7 +1,7 @@
 // ST-LN-2 text view of `Dashboard`: a heading per section, a header line, one line per row, `+N more`,
 // one summary line. ASCII cells go through `sanitise`; the title keeps Unicode but loses control and bidi code points.
 import { waitingAge } from '@accord-dev/accord-core';
-import type { Dashboard, DashboardSection, StatusRow } from '@accord-dev/accord-core';
+import type { CycleView, Dashboard, DashboardSection, StatusRow } from '@accord-dev/accord-core';
 import { EMPTY_CELL, fit, sanitise } from './table.js';
 
 const TITLE_MAX = 60;
@@ -46,6 +46,19 @@ function epicBlock(e: Dashboard['epics']): string[] {
   return out;
 }
 
+/** The current cycle: one row per goal, then the claimed work that serves no goal. Every team-written cell goes through titleCell or sanitise, so a control or bidi character never reaches the terminal. */
+function cycleBlock(c: CycleView): string[] {
+  const head = `CYCLE ${sanitise(c.name)} (${sanitise(c.start)} to ${sanitise(c.end)})`;
+  const unplanned = `  unplanned in work: ${c.unplanned.length === 0 ? 'none' : c.unplanned.map(sanitise).join(', ')}`;
+  if (c.goals.length === 0) return [head, unplanned];
+  const table = [
+    ['id', 'title', 'done when', 'progress'],
+    ...c.goals.map((g) => ('archived' in g ? [sanitise(g.id), EMPTY_CELL, EMPTY_CELL, 'archived'] : [sanitise(g.id), titleCell(g.title), titleCell(g.doneWhen), `${g.done}/${g.total} done`])),
+  ];
+  const widths = [0, 1, 2, 3].map((i) => Math.max(...table.map((row) => [...row[i]].length)));
+  return [head, ...table.map((row) => '  ' + row.map((v, i) => v + ' '.repeat(widths[i] - [...v].length)).join('  ').trimEnd()), unplanned];
+}
+
 function block(name: string, s: DashboardSection, now: number): string[] {
   const out = [name];
   if (s.rows.length === 0) out.push('  none');
@@ -67,7 +80,7 @@ export function renderDashboard(d: Dashboard, now: number = Date.now(), setup: r
     `${m.inProgress} in progress, ${m.ready} ready, ${m.blocked} blocked, ${m.backlog} backlog, ${m.done} done` +
     (m.withoutLane > 0 ? `, ${m.withoutLane} without lane` : '') +
     (m.withSchemaErrors > 0 ? `, ${m.withSchemaErrors} with schema errors, run accord lint` : '');
-  const sections = [block('YOURS', d.yours, now), block('TEAM', d.team, now), block('READY', d.ready, now), block('UP NEXT', d.upNext, now), ...(d.mergedWaiting.rows.length ? [block('MERGED, WAITING FOR VERIFY', d.mergedWaiting, now)] : []), ...(d.epics.rows.length ? [epicBlock(d.epics)] : [])];
+  const sections = [block('YOURS', d.yours, now), block('TEAM', d.team, now), block('READY', d.ready, now), block('UP NEXT', d.upNext, now), ...(d.mergedWaiting.rows.length ? [block('MERGED, WAITING FOR VERIFY', d.mergedWaiting, now)] : []), ...(d.epics.rows.length ? [epicBlock(d.epics)] : []), ...(d.cycle === undefined ? [] : [cycleBlock(d.cycle)])];
   const pick = d.ready.rows[0]?.id ?? d.upNext.suggest?.id;
   // D-29: a merged ticket's next step is verify, reached through continue; it never gets a pick-up (core keeps it out of `suggest`).
   const resume = d.yours.rows[0] ?? d.mergedWaiting.rows[0];

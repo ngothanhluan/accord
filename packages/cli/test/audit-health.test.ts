@@ -180,7 +180,7 @@ it('risk:regression accord audit checks the workflow rendered files and the secu
   writeFileSync(at(repo, workflow), original.replaceAll(`@${RUNNING}`, `@${raised('patch')}`));
   expect(line((await audit(repo)).lines, 'gap: workflow-pin:')).toContain(raised('patch'));
   writeFileSync(at(repo, workflow), original.replace(/^ +timeout-minutes: .*\n/m, ''));
-  expect(line((await audit(repo)).lines, 'gap: workflow-timeout:')).toContain('timeout-minutes: 15');
+  expect(line((await audit(repo)).lines, 'gap: workflow-timeout:')).toContain('timeout-minutes: 30');
   writeFileSync(at(repo, workflow), original);
 
   // rendered files: one missing, an accord folder the render does not produce, an accord hook twice

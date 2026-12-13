@@ -92,7 +92,7 @@ export function newTicket(
   else if (title !== undefined || related !== undefined) {
     const view = withDefaultBranch(ctx);
     if (related !== undefined) refuseUnknown(related, view);
-    if (title !== undefined) checkSimilar(view, [title, ...notes].join('\n'), ctx.stdout, related !== undefined, titleRuleLine(ctx.snapshot.config));
+    if (title !== undefined) checkSimilar(view, [title, ...notes].join('\n'), ctx.stdout, related !== undefined, titleRuleLine(ctx.snapshot.config), ctx.root);
   }
   const people = ctx.snapshot.config?.people;
   const ids = ctx.snapshot.config?.ids;

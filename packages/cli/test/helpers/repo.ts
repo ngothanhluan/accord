@@ -11,6 +11,7 @@ import { dirname, join, resolve } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { runCli } from '../../src/run.js';
+import { setFrontmatterKey } from '@accord-dev/accord-core';
 import { CONFIG, junit, laneTicket, PLAN, REPORT } from '../../../../test/helpers/lane.js';
 
 const fixtures = fileURLToPath(new URL('../../../core/test/fixtures/', import.meta.url));
@@ -247,3 +248,38 @@ function seedScoutReports(repo: string, extra: Record<string, string>): void {
   }
   writeFiles(repo, seeded);
 }
+
+/** A PNG signature followed by a NUL and 0xFF: bytes that are not valid UTF-8, so a move that decodes or re-encodes the file changes its blob. */
+export const BINARY_SHOT = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff]);
+
+/** A finished lane M ticket `id`: its plan, ledger and review records, a verification.md and a binary evidence file under its folder, so its records read done and `accord archive` has a folder to move. */
+export function writeDoneFolder(repo: string, id: string, doneText: (id: string) => string, extra: { parent?: string } = {}): void {
+  const text = extra.parent === undefined ? doneText(id) : setFrontmatterKey(doneText(id), 'parent', extra.parent);
+  writeFiles(repo, {
+    [`accord/tickets/${id}.md`]: text,
+    [`accord/tickets/${id}/plan.md`]: PLAN,
+    [`accord/tickets/${id}/ledger.md`]: '## Tasks\n- task 1 done abc1234\n- task 2 done abc1234\n',
+    [`accord/tickets/${id}/review.md`]: 'verdict: converged\n',
+    [`accord/tickets/${id}/verification.md`]: `# Verification ${id}\n`,
+  });
+  const shot = join(repo, 'accord', 'tickets', id, 'evidence', 'shot.png');
+  mkdirSync(dirname(shot), { recursive: true });
+  writeFileSync(shot, BINARY_SHOT);
+}
+
+/**
+ * The tickets `accord archive` is run against, written (not committed) into `repo`: the done lane M ticket A-1 with its folder and a binary evidence file, a legacy `status: archived` ticket L-1,
+ * an epic E-1 with `status: closed` and two done children E-2 and E-3 under it, and an open child E-4. It takes a path and a function, not a clone, so this file imports nothing from worktree.ts:
+ * the caller passes `(id) => doneTicket(id, v)`, the text of a ticket as verify leaves it.
+ */
+export function archiveFixture(repo: string, doneText: (id: string) => string): void {
+  writeDoneFolder(repo, 'A-1', doneText);
+  writeDoneFolder(repo, 'E-2', doneText, { parent: 'E-1' });
+  writeDoneFolder(repo, 'E-3', doneText, { parent: 'E-1' });
+  writeFiles(repo, {
+    'accord/tickets/L-1.md': laneTicket('L-1', { frontmatter: ['status: archived'] }),
+    'accord/tickets/E-1.md': laneTicket('E-1', { lane: '', frontmatter: ['status: closed'] }).replace('type: story', 'type: epic'),
+    'accord/tickets/E-4.md': laneTicket('E-4', { frontmatter: ['parent: "E-1"'] }),
+  });
+}
+

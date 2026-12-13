@@ -1827,6 +1827,34 @@
       "cover": "rule",
       "where": "packages/core/skills/accord/slices.md",
       "text": "`accord worktree push <id> --branch`, then `accord pr --update <id> --slice <j>` when that slice's pull request is open"
+    },
+    {
+      "file": "packages/core/skills/accord/verify.md",
+      "rule": "- Under `review: outcome`, after the report, ask the owner one question with two choices, approve or not yet. The question names the criteria to tick, the commit verified, and the three values you will write. Only on an explicit approve, write `verified:` with those criteria, `verified_hash:` set to the current `ac_hash:`, and `verified_commit:` to the commit verified. Silence, an unclear answer, or a yes given before the report is not an approve: ask again. `## Verification notes` is not required.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/verify.md",
+      "text": "Only on an explicit approve, write `verified:` with those criteria"
+    },
+    {
+      "file": "packages/core/skills/accord/verify.md",
+      "rule": "- Under `review: human` the 0.1.0 human layer stays: a person ticks `verified:` by hand, with the same two values, and writes `## Verification notes`. You never write any of them.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/verify.md",
+      "text": "a person ticks `verified:` by hand with the same values and `status: closed`"
+    },
+    {
+      "file": "packages/core/skills/accord/slices.md",
+      "rule": "3. Verify the slice as `./verify.md` says. Its step 6 runs `accord gate done <id> --slice <n>`, and the last slice runs it without `--slice`. A slice before the last ticks only the criteria its `covers:` line names; the last slice ticks the rest.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/slices.md",
+      "text": "the last slice ticks the rest and, in the same tick, writes `status: closed`"
+    },
+    {
+      "file": "packages/core/skills/accord/lane-r.md",
+      "rule": "6. **Pull request.** Run `accord gate done <id>` and fix what it prints. Push the branch with `git push -u origin <branch>`, then run `accord pr <id>`; on exit 2 show its message and stop. Write each section a `remaining:` line names into the body file it printed, from the record and nothing more. When `gh` is available open the pull request with the `title:` and `body-file:` lines it printed: `gh pr create --title \"<title>\" --body-file \"<body-file>\"`, otherwise ask the owner to open it with that title and body. It waits for the owner's merge; the ticket is done once the record merges, by a merge commit, a squash or a rebase. Report the finish as `./finish.md` says.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/lane-r.md",
+      "text": "Run `accord gate done <id>` and fix what it prints."
     }
   ],
   "legacy": [
@@ -2127,6 +2155,14 @@
       "where": "packages/core/skills/accord/lane-s.md",
       "quote": "From ruleset 0.24.0 it writes no Nice; a ticket with an earlier `ruleset:` line, or none, has each Nice it reports written as a `Nice <n>` finding `deferred`, as before.",
       "plan": "14-11"
+    },
+    {
+      "file": "packages/core/skills/accord/verify.md",
+      "text": "- Under `review: human` the 0.1.0 human layer stays: a person ticks `verified:` by hand, with the same two values,",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/verify.md",
+      "quote": "Under `review: human` the 0.1.0 human layer stays: a person ticks `verified:` by hand with the same values and `status: closed`",
+      "plan": "16-03"
     }
   ]
 }

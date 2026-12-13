@@ -3,6 +3,7 @@
 import { headingKey } from '../load/sections.js';
 import type { RepoSnapshot } from '../model/snapshot.js';
 import { printable, ticketLines } from '../product/lines.js';
+import { archivedTicket } from '../archive/lookup.js';
 import { cmpId } from './dashboard.js';
 
 /** The heading of the epic block's third part: what the epic's other stories learned, taken from their ledgers on the default branch (D-15). */
@@ -17,7 +18,7 @@ export const EPIC_ROLES: readonly string[] = ['accord-scout', 'accord-planner', 
 /**
  * ST-LN-28 D-13: for a story whose frontmatter `parent:` names an epic, `## Epic <id> "<title>"` with the epic's `### Vetoes` and `### Decisions` lines as written
  * (`(none)` when a section is empty) and `### Epic lessons`. The epic is the default branch's copy when that holds one (a Decision added to the epic after the
- * story branched binds now), else the working tree's. A `parent:` that names no ticket, or a ticket that is not an epic, gives the one line
+ * story branched binds now), else the working tree's, else the archived copy the host mounted as snapshot.archive. A `parent:` that names no ticket, or a ticket that is not an epic, gives the one line
  * `parent <id> is not an epic in this clone`. undefined for a story without `parent:` (and for an id that is no ticket).
  * ST-LN-28 D-15: `### Epic lessons` holds `- <sibling id>: <line>` for every `## Epic lessons` line in the ledger of each other story of the epic (same `parent:`), read
  * from the default branch only, siblings in the dashboard's id order and lines in ledger order; a lesson not yet on the default branch is not shown. No shared file is read.
@@ -30,7 +31,8 @@ export function epicBlock(snapshot: RepoSnapshot, id: string): string | undefine
   if (parent === undefined) return undefined;
   const onDefault = snapshot.defaultRef?.snapshot.tickets;
   const found = onDefault !== undefined && Object.hasOwn(onDefault, parent) && onDefault[parent].frontmatter !== undefined ? onDefault[parent] : undefined;
-  const epic = found ?? (Object.hasOwn(snapshot.tickets, parent) ? snapshot.tickets[parent] : undefined);
+  // An epic that moved to the archive is still the parent: the host reads that one file when the story's snapshot is built, and a live copy of it, on the default branch or here, wins.
+  const epic = found ?? (Object.hasOwn(snapshot.tickets, parent) ? snapshot.tickets[parent] : archivedTicket(snapshot, parent));
   if (epic?.frontmatter?.type !== 'epic') return `parent ${parent} is not an epic in this clone`;
   const part = (name: string): string[] => {
     const section = epic.sections.find((s) => headingKey(s.heading) === headingKey(name));

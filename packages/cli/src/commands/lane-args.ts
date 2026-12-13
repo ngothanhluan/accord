@@ -1,7 +1,8 @@
 // The argument checks every workflow-layer command shares, so each refuses a bad task number or a
 // non-lane ticket with the same words and exit 2.
-import { SAFE_ID } from '@accord-dev/accord-core';
+import { isArchivedId, SAFE_ID } from '@accord-dev/accord-core';
 import type { RepoSnapshot, Ticket } from '@accord-dev/accord-core';
+import { archivedView, readArchived } from '../load/archive-facts.js';
 import { UsageError } from '../load/fs.js';
 import type { CommandContext } from '../run.js';
 
@@ -18,6 +19,28 @@ export function requireTicket(snapshot: RepoSnapshot, id: string): Ticket {
   // `Object.hasOwn`, never `in`: the id is caller-supplied.
   if (!Object.hasOwn(snapshot.tickets, id)) throw new UsageError('no ticket ' + id + ' in accord/tickets/');
   return snapshot.tickets[id];
+}
+
+/** A ticket found live or archived, and the snapshot a reader of that ticket reads it from. */
+export interface FoundTicket {
+  ticket: Ticket;
+  /** The context's own snapshot for a live ticket; for an archived one that snapshot with the ticket and its records laid over it. */
+  snapshot: RepoSnapshot;
+  archived: boolean;
+}
+
+/**
+ * The ticket `id` from the live tickets, else from accord/archive/ (its file and its folder, read once through readArchived); a UsageError naming both folders otherwise. Only the readers that name an
+ * archived ticket call this; every other command keeps requireTicket and never opens the archive. An id that fails SAFE_ID is never turned into a path.
+ */
+export function requireTicketOrArchived(ctx: CommandContext, id: string): FoundTicket {
+  if (Object.hasOwn(ctx.snapshot.tickets, id)) return { ticket: ctx.snapshot.tickets[id], snapshot: ctx.snapshot, archived: false };
+  if (SAFE_ID.test(id) && isArchivedId(ctx.snapshot, id)) {
+    const snapshot = archivedView(ctx.snapshot, readArchived(ctx.root, [id], { folders: true }));
+    // The id has no live ticket, so the ticket the overlay holds under it is the archived one.
+    if (Object.hasOwn(snapshot.tickets, id)) return { ticket: snapshot.tickets[id], snapshot, archived: true };
+  }
+  throw new UsageError('no ticket ' + id + ' in accord/tickets/ or accord/archive/');
 }
 
 /**

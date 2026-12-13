@@ -74,6 +74,7 @@
       "keys": [
         { "key": "stale_days", "text": "how many days a claimed ticket may sit with no activity before accord audit names it as idle (default 14)" },
         { "key": "stale_draft_days", "text": "how many days an unclaimed draft ticket may sit untouched before accord audit names it as an old draft (default 90)" },
+        { "key": "archive_after_days", "text": "how many days a finished ticket may sit in accord/tickets/ with no activity before accord audit reminds you to run accord archive (default 30); nothing is archived on its own" },
         { "key": "audit", "text": "audit.command is a script the repository declares that adds the team's own checks to accord audit, and nothing runs until the person runs accord trust" }
       ]
     },

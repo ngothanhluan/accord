@@ -423,10 +423,10 @@ describe('accord config areas', () => {
     expect(none.code).toBe(2);
     expect(none.err).toContain('nowhere');
     expect(none.err).toContain(CONFIG_AREAS.map((a) => a.id).join(', '));
-    // --json holds the same: 9 areas, 39 keys (the map key joined the product area, the product key joined the new product area, branch_types and branch_slug_length joined the git area, hook_mode the team area, progress and repos the git area, agents the review area, ui the integrations area), a null for an unset key, walk false for managed
+    // --json holds the same: 9 areas, 40 keys (archive_after_days joined the hygiene area, the map key joined the product area, the product key joined the new product area, branch_types and branch_slug_length joined the git area, hook_mode the team area, progress and repos the git area, agents the review area, ui the integrations area), a null for an unset key, walk false for managed
     const json = JSON.parse((await run(['config', 'areas', '--json'], repo)).out) as { areas: { id: string; title: string; walk: boolean; keys: { key: string; text: string; value: unknown; proposals: unknown[] }[] }[] };
     expect(json.areas).toHaveLength(9);
-    expect(json.areas.flatMap((a) => a.keys)).toHaveLength(39);
+    expect(json.areas.flatMap((a) => a.keys)).toHaveLength(40);
     expect(json.areas.map((a) => a.id)).toEqual(CONFIG_AREAS.map((a) => a.id));
     expect(json.areas.find((a) => a.id === 'managed')?.walk).toBe(false);
     expect(json.areas.find((a) => a.id === 'git')?.walk).toBe(true);

@@ -3,7 +3,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { appendedBlocks, BUSINESS_RULES_FILE, branchGlob, branchIdCandidates, branchIdOf, branchTemplateOf, branchTypesOf, CALL_SIGN, CONVENTIONS_FILE, DEFAULT_BRANCH_TEMPLATE, expandBranchTypes, GLOSSARY_FILE, isIntactRender, isResearchPath, isResearchRecord, isSha, isSideBranchTip, loadConfig, loadSnapshot, MAP_LAYOUTS, mapLayout, mapLayoutOf, mapPathOf, normaliseText, ownRecordsOnly, peopleOf, plainMapMode, pinOf, RETIRED_FILES, SAFE_ID, scopeLines, shaEqual, sliceBranchName, splitRepoPath, TESTS_BASELINE, workOf } from '@accord-dev/accord-core';
+import { appendedBlocks, ARCHIVE_DIR, BUSINESS_RULES_FILE, branchGlob, branchIdCandidates, branchIdOf, branchTemplateOf, branchTypesOf, CALL_SIGN, CONVENTIONS_FILE, DEFAULT_BRANCH_TEMPLATE, expandBranchTypes, GLOSSARY_FILE, isIntactRender, isResearchPath, isResearchRecord, isSha, isSideBranchTip, isTerminalStatus, loadConfig, loadSnapshot, MAP_LAYOUTS, mapLayout, mapLayoutOf, mapPathOf, normaliseText, ownRecordsOnly, peopleOf, plainMapMode, pinOf, RETIRED_FILES, SAFE_ID, scopeLines, shaEqual, sliceBranchName, splitRepoPath, TESTS_BASELINE, workOf } from '@accord-dev/accord-core';
 import type { AccordConfig, BranchChange, BranchFact, ContentSince, RepoSnapshot, ResearchFact, SnapshotInput } from '@accord-dev/accord-core';
 import { gitStartFailure, runGitSync } from './git-spawn.js';
 import { resolveRepo } from './repos.js';
@@ -61,6 +61,13 @@ export function gitTracked(root: string): string[] {
  */
 const unreadMap = (path: string): boolean => path.startsWith(MAP_LAYOUTS.none.folder);
 
+/**
+ * The loader's skip of the archive. A finished ticket moved to accord/archive/ is read only by the readers that name it, and those ask for it by id when they need it: no walk opens a file under the folder, however large or
+ * however broken, so every other command pays nothing for it and answers as without it. Git's tree still names each path, which is all the shared id lookup reads. The slash is part of the prefix, so a sibling such as
+ * `accord/archived/` stays read.
+ */
+const unreadArchive = (path: string): boolean => path.startsWith(ARCHIVE_DIR);
+
 /** Every regular file under `accord/`, keyed by its posix path relative to the root (D-30). */
 function accordFiles(root: string): Record<string, string> {
   const accordDir = join(root, 'accord');
@@ -74,6 +81,7 @@ function accordFiles(root: string): Record<string, string> {
     const rel = relative(root, abs).split(sep).join('/');
     // the committed system map is for the person: it is never read as accord text, however large
     if (unreadMap(rel)) continue;
+    if (unreadArchive(rel)) continue;
     files[rel] = readFileSync(abs, 'utf8');
   }
   return files;
@@ -109,6 +117,7 @@ function accordListing(root: string): { files: Record<string, string>; ticketIds
     }
     if (rel.startsWith('accord/tickets/')) continue;
     if (unreadMap(rel)) continue;
+    if (unreadArchive(rel)) continue;
     files[rel] = readFileSync(abs, 'utf8');
   }
   return { files, ticketIds: ticketIds.sort(), records };
@@ -1780,7 +1789,7 @@ export function loadClaimView(
     }
   }
   // A squash or rebase merge leaves the claim tip unmerged: a terminal checkout copy is never superseded.
-  const terminal = (id: string) => ['archived', 'dropped'].includes(statusOf(id) ?? '');
+  const terminal = (id: string) => isTerminalStatus(statusOf(id));
   const candidates = Object.entries(claimRefs).filter(([id, ref]) => inSet(id) && id !== own && !merged.has(ref) && !terminal(id));
   if (candidates.length === 0 && (picture === undefined || (picture.ids.size === 0 && mergedIds.length === 0))) {
     const { walk, def, refs } = walked(checkoutEntries);
@@ -1966,7 +1975,7 @@ export function gitIsShallow(root: string): boolean {
 }
 
 /**
- * IDS-1 D-10/D-11: every ticket id that ever appeared under accord/tickets in any ref already in the clone.
+ * IDS-1 D-10/D-11: every ticket id that ever appeared under accord/tickets or accord/archive in any ref already in the clone (an archived ticket keeps its id).
  * No fetch. --full-history keeps a side branch that added and deleted a ticket visible after a --no-ff merge.
  * Known limit: a treeless clone lacks the trees --name-only needs, so this throws.
  */
@@ -1975,14 +1984,14 @@ export function gitTicketIdsInHistory(root: string): string[] {
   if (execFileSync('git', ['for-each-ref', '--count=1', '--format=%(refname)'], opts).trim() === '') return [];
   let raw: string;
   try {
-    raw = execFileSync('git', ['-c', 'log.showSignature=false', 'log', '--no-show-signature', '--all', '--full-history', '--no-renames', '--format=', '--name-only', '--', 'accord/tickets'], opts);
+    raw = execFileSync('git', ['-c', 'log.showSignature=false', 'log', '--no-show-signature', '--all', '--full-history', '--no-renames', '--format=', '--name-only', '--', 'accord/tickets', 'accord/archive'], opts);
   } catch (err) {
     const stderr = String((err as { stderr?: string }).stderr ?? '').trim();
     throw new UsageError('git log failed reading ticket ids' + (stderr === '' ? '' : '\n' + stderr));
   }
   const ids = new Set<string>();
   for (const line of raw.split('\n')) {
-    const id = /^accord\/tickets\/([^/]+?)(?:\.md$|\/)/.exec(line.trim())?.[1];
+    const id = /^accord\/(?:tickets|archive)\/([^/]+?)(?:\.md$|\/)/.exec(line.trim())?.[1];
     if (id !== undefined) ids.add(id);
   }
   return [...ids];
@@ -2386,8 +2395,8 @@ export function gitBranchFact(
   }
 }
 
-/** A SnapshotInput of `ref`'s config and tickets, read from the git tree with no checkout. */
-export function loadRefInput(root: string, ref: string): SnapshotInput {
+/** A SnapshotInput of `ref`'s config and tickets, read from the git tree with no checkout; `keep` leaves a ticket path out before any file is read, so a name the caller refuses is never handed to git. */
+export function loadRefInput(root: string, ref: string, keep?: (path: string) => boolean): SnapshotInput {
   let listed: string;
   try {
     listed = execFileSync('git', ['ls-tree', '-r', '-z', '--name-only', ref, '--', 'accord/config.yml', 'accord/tickets'], {
@@ -2399,7 +2408,7 @@ export function loadRefInput(root: string, ref: string): SnapshotInput {
   } catch {
     throw new UsageError('git ls-tree failed reading ' + ref);
   }
-  const kept = listed.split('\0').filter((p) => p === 'accord/config.yml' || /^accord\/tickets\/[^/]+\.md$/.test(p));
+  const kept = listed.split('\0').filter((p) => (p === 'accord/config.yml' || /^accord\/tickets\/[^/]+\.md$/.test(p)) && (keep === undefined || keep(p)));
   const files = gitFilesAt(root, ref, kept);
   // ST-LN-13: lint reads the text of each research record a ticket lists, so they are read from the same ref.
   const records = researchListed(files, kept);

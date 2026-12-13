@@ -62,10 +62,16 @@ function purposeLines(t: Ticket): string[] {
   return [];
 }
 
+/** What a search for tickets like `ticket` is asked: its title and the lines of its purpose section, as the duplicate check reads a request; empty when it has no frontmatter. */
+export function ticketRequest(ticket: Ticket): string {
+  return ticket.frontmatter === undefined ? '' : [ticket.frontmatter.title, ...purposeLines(ticket)].join('\n');
+}
+
 /**
  * The facts of every ticket of `snapshot` and of its default branch (`snapshot.defaultRef`), whatever its status, in the
  * dashboard's id order. A ticket on both is read once, from the working tree. A ticket that fails the schema has no
- * status to print and is left out.
+ * status to print and is left out. The archived tickets the host handed over (`snapshot.archive`) are listed with the status `archived`, whatever
+ * their file says, since location in the archive means finished; an id that has a live copy keeps the live one.
  */
 export function ticketFacts(snapshot: RepoSnapshot): SimilarFact[] {
   const byId = new Map<string, SimilarFact>();
@@ -74,6 +80,10 @@ export function ticketFacts(snapshot: RepoSnapshot): SimilarFact[] {
       if (t.frontmatter === undefined) continue;
       byId.set(t.id, { id: t.id, title: t.frontmatter.title, status: t.frontmatter.status, text: purposeLines(t) });
     }
+  }
+  for (const t of Object.values(snapshot.archive?.tickets ?? {})) {
+    if (t.frontmatter === undefined || byId.has(t.id)) continue;
+    byId.set(t.id, { id: t.id, title: t.frontmatter.title, status: 'archived', text: purposeLines(t) });
   }
   return [...byId.values()].sort((a, b) => cmpId(a.id, b.id));
 }

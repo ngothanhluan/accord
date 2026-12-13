@@ -49,6 +49,10 @@ A request about accord itself names its command: upgrading accord is `/accord-up
 
 Load `accord-review-pr` with the request (a pull request number or link, or a branch), without the session check.
 
+## Archive finished tickets
+
+A request to archive finished tickets, or an `archive-due` gap of `/accord-audit`: follow `./archive.md`. It moves nothing before the owner has seen the moves and said yes, and it does not run the session check.
+
 ## Where the session check runs
 
 The session check of `./worktree.md` runs only on the change, research and existing-ticket routes, and at Pick up and Continue, typed or routed.

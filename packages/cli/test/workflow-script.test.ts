@@ -167,7 +167,8 @@ const DELETED_APPROVED: Case[] = [
   {
     change: (r) => {
       rmOld(r);
-      write(r, 'accord/archive/OLD-1.md', APPROVED_TICKET);
+      // an edited copy is not the archive move (an identical one is, and passes)
+      write(r, 'accord/archive/OLD-1.md', APPROVED_TICKET + 'edited\n');
     },
   },
 ];

@@ -2,7 +2,7 @@
 // the audit, so it starts no git process, and it never follows a link.
 import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { codeGaps, isTestFile, maxFileLines, normaliseText, slopHitsOfText, slopSkipped, slopSpec, UNSCANNED } from '@accord-dev/accord-core';
+import { codeGaps, isArchivePath, isTestFile, maxFileLines, normaliseText, slopHitsOfText, slopSkipped, slopSpec, UNSCANNED } from '@accord-dev/accord-core';
 import type { AuditFact, AuditGap, SkillFile } from '@accord-dev/accord-core';
 import type { CommandContext } from '../run.js';
 
@@ -63,7 +63,8 @@ export function auditCode(ctx: CommandContext, tracked: readonly string[], deps:
   const config = ctx.snapshot.config;
   const bound = maxFileLines(config);
   const exempt = exactCopies(ctx.root, tracked, deps.rendered());
-  const candidates = tracked.filter((p) => !notSource(p) && !slopSkipped(p, config?.generated ?? [], exempt));
+  // a finished ticket's files under the archive are never opened here, however large: the audit answers as without them
+  const candidates = tracked.filter((p) => !isArchivePath(p) && !notSource(p) && !slopSkipped(p, config?.generated ?? [], exempt));
   const spec = slopSpec(ctx.snapshot);
   const long: { path: string; n: number }[] = [];
   const hot: { path: string; n: number; kinds: string[] }[] = [];

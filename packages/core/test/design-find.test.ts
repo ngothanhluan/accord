@@ -64,7 +64,7 @@ describe('the Question route leads to accord find', () => {
       if (f.raw === '') bad.push(f.label + ' is not rendered');
       const text = questionSection(f.raw);
       for (const p of [
-        '`accord find <words>`',
+        '`accord find "<words>"`',
         'earlier or finished work',
         'first',
         'tickets, the archive, cycles, product text and research',

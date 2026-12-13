@@ -48,18 +48,21 @@ jobs:
           # the allowance for the rest of the job, setup before this step (about 45 s) and download, lint and gate after.
           WAIT_SECONDS: 1440
           POLL_SECONDS: 30
+          # One gh call may take this long: a call that hangs (a run on this job once waited 4 minutes on a failed connection) counts as a failure.
+          GH_TIMEOUT: 90
         run: |
           set +e
           set -u
           rm -f "$REPORT"
           dir=$(dirname "$REPORT")
           mkdir -p "$dir"
-          deadline=$((SECONDS + WAIT_SECONDS))
+          # SECONDS counts whole seconds, so the extra 1 keeps the wait at least WAIT_SECONDS of real time.
+          deadline=$((SECONDS + WAIT_SECONDS + 1))
           failures=0
           run_id=""
           reason=""
           while [ "$SECONDS" -lt "$deadline" ]; do
-            if ! listed=$(gh run list --repo "$REPO" --workflow ci.yml --commit "$HEAD_SHA" --event pull_request --limit 20 --json databaseId,headSha,createdAt); then
+            if ! listed=$(timeout "$GH_TIMEOUT" gh run list --repo "$REPO" --workflow ci.yml --commit "$HEAD_SHA" --event pull_request --limit 20 --json databaseId,headSha,createdAt); then
               failures=$((failures + 1))
               echo "gh run list failed ($failures in a row)"
               if [ "$failures" -ge 5 ]; then reason="gh failed 5 times in a row"; break; fi
@@ -73,7 +76,7 @@ jobs:
               sleep "$POLL_SECONDS"
               continue
             fi
-            if ! jobs=$(gh run view "$run_id" --repo "$REPO" --json jobs); then
+            if ! jobs=$(timeout "$GH_TIMEOUT" gh run view "$run_id" --repo "$REPO" --json jobs); then
               failures=$((failures + 1))
               echo "gh run view failed ($failures in a row)"
               if [ "$failures" -ge 5 ]; then reason="gh failed 5 times in a row"; break; fi
@@ -86,7 +89,7 @@ jobs:
             conclusion=${state#* }
             if [ "$status" = completed ]; then
               if [ "$conclusion" = success ] || [ "$conclusion" = failure ]; then
-                if gh run download "$run_id" --repo "$REPO" --name "$ARTIFACT" --dir "$dir"; then
+                if timeout "$GH_TIMEOUT" gh run download "$run_id" --repo "$REPO" --name "$ARTIFACT" --dir "$dir"; then
                   if [ ! -f "$REPORT" ]; then reason="artifact held no report"; fi
                 else
                   rm -f "$REPORT"

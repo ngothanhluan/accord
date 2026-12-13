@@ -88,6 +88,7 @@ describe('the accord job reads the ci test job report (D-01, M1)', () => {
       REPORT: config.tests.report,
       WAIT_SECONDS: expect.anything(),
       POLL_SECONDS: expect.anything(),
+      GH_TIMEOUT: expect.anything(),
     });
     expect(config.tests.report).toBe('node_modules/.cache/accord/junit.xml');
   });
@@ -102,6 +103,12 @@ describe('the accord job reads the ci test job report (D-01, M1)', () => {
     // 300 s: checkout, setup-node, npm ci, build and rebuild before the step (about 45 s measured), then the
     // download, lint and gate after it. The sum bounds the whole job, not only this step.
     expect(wait + poll + 300).toBeLessThanOrEqual(limit);
+    // A gh call that hangs is cut at GH_TIMEOUT. The last call can start just before the deadline and be cut, then
+    // one poll sleep follows: the wait can overshoot by that much, and setup (45 s measured) and the download, lint
+    // and gate after it still fit.
+    const ghTimeout = Number(env.GH_TIMEOUT);
+    expect(ghTimeout).toBeGreaterThan(0);
+    expect(wait + 1 + ghTimeout + poll + 120).toBeLessThanOrEqual(limit);
   });
 });
 
@@ -189,6 +196,8 @@ const GH_STUB = [
   '    fi',
   '    exit "$rc";;',
   '  *)',
+  '    # exec: the timeout kills this very process, so no orphan sleep keeps the output pipe open',
+  '    [ -f "gh-$sub.sleep" ] && exec sleep "$(cat "gh-$sub.sleep")"',
   '    [ -f "gh-$sub.out" ] && cat "gh-$sub.out"',
   '    rc=0; [ -f "gh-$sub.rc" ] && rc=$(cat "gh-$sub.rc")',
   '    exit "$rc";;',
@@ -365,6 +374,15 @@ describe.skipIf(noBash)('the report step, executed against a gh stub (D-01, T-18
     expect(r.ms).toBeGreaterThanOrEqual(2800);
     expect(r.ms).toBeLessThan(30_000);
     expect(r.calls.filter((c) => c.startsWith('run download'))).toEqual([]);
+    expect(existsSync(r.report)).toBe(false);
+  });
+
+  it('risk:resource a gh call that hangs is cut at GH_TIMEOUT and counts as a failure, so five hung calls end the wait in seconds', () => {
+    const r = runStep({ 'gh-list.sleep': '60' }, { WAIT_SECONDS: '120', POLL_SECONDS: '1', GH_TIMEOUT: '1' });
+    expect(r.code, r.out + r.err).toBe(0);
+    expect(r.calls.filter((c) => c.startsWith('run list'))).toHaveLength(5);
+    expect(r.last).toBe('tests.report: not fetched (gh failed 5 times in a row); gate done reports the report missing');
+    expect(r.ms).toBeLessThan(40_000);
     expect(existsSync(r.report)).toBe(false);
   });
 

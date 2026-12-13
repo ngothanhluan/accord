@@ -45,3 +45,24 @@ it('risk:regression the documented tag command keeps every line of the notes, an
 it('risk:regression the design record holds exactly one Releasing paragraph', () => {
   expect(design.split('\n').filter((line) => line.startsWith('**Releasing.**'))).toHaveLength(1);
 });
+
+// CI-03 / D-06 (Phase 18): the windows CI run is read once, before a phase close or a release, and never waited on or made a gate.
+const WINDOWS_READ = 'gh run list --workflow windows.yml --branch main --status completed --limit 1';
+
+it('risk:regression the Releasing paragraph opens with the windows CI read, without waiting for a run in progress', () => {
+  const releasing = flat(paragraph('Releasing'));
+  expect(releasing).toContain(WINDOWS_READ);
+  expect(releasing).toContain('without waiting for a run in progress');
+  expect(releasing.indexOf('windows.yml')).toBeGreaterThanOrEqual(0);
+  expect(releasing.indexOf('windows.yml')).toBeLessThan(releasing.indexOf('CHANGELOG.md'));
+});
+
+it('risk:regression CLAUDE.md and AGENTS.md each hold exactly one convention line that reads the windows CI run before a phase close or a release and keeps it out of the pull-request gate', () => {
+  for (const file of ['CLAUDE.md', 'AGENTS.md']) {
+    const text = readFileSync(new URL(`../../../${file}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+    const lines = text.split('\n').filter((line) => line.startsWith('- ') && line.includes(WINDOWS_READ));
+    expect(lines, `${file} holds one bullet with the windows CI read`).toHaveLength(1);
+    const line = flat(lines[0] ?? '');
+    for (const part of ['do not wait for a run in progress', 'phase', 'release', 'pull-request gate']) expect(line, `${file}: ${part}`).toContain(part);
+  }
+});

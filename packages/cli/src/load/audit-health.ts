@@ -107,7 +107,7 @@ export async function auditHealth(ctx: CommandContext, deps: HealthDeps): Promis
       gap('workflow-pin', `${WORKFLOW} runs accord ${others.join(', ')}, and config.yml pins ${pinned}`, `set the version in the workflow's npx --yes ${pkg.name}@<version> lines to ${pinned}`);
     }
     if (!/^[ \t]*timeout-minutes:/m.test(workflow.text)) {
-      gap('workflow-timeout', `${WORKFLOW} sets no timeout-minutes, so a stuck run holds the required check for GitHub's default six hours`, "add timeout-minutes: 15 under the accord job's runs-on:");
+      gap('workflow-timeout', `${WORKFLOW} sets no timeout-minutes, so a stuck run holds the required check for GitHub's default six hours`, "add timeout-minutes: 30 under the accord job's runs-on:");
     }
   }
 

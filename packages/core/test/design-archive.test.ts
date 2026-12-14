@@ -86,8 +86,9 @@ describe('the design record of the archive', () => {
 });
 
 describe('the release notes of the archive', () => {
-  it('risk:regression CHANGELOG.md has an Unreleased section with New, Changes to watch and Fixes in that order', () => {
-    expect(changelog.match(/^## (Unreleased|0\.35\.0 — .*)$/gm)?.length).toBe(1);
+  it('risk:regression CHANGELOG.md has the 0.35.0 release section (the Unreleased section before the release) with New, Changes to watch and Fixes in that order', () => {
+    // 0.35.0 is released: count its heading alone, since a later `## Unreleased` section sits above it
+    expect(changelog.match(/^## 0\.35\.0 — .*$/gm)?.length).toBe(1);
     const heads = unreleased()
       .split('\n')
       .filter((l) => l.startsWith('### '));

@@ -45,6 +45,9 @@ const ci = load('ci.yml');
 /** The shard expression of ci.yml, read as the one windows.yml writes: the only difference allowed between the two test steps. */
 const CI_SHARD = '${{ matrix.target.shard }}/${{ matrix.target.of }}';
 const WINDOWS_SHARD = '${{ matrix.shard }}/5';
+/** What ci.yml's test step adds for the accord job (Phase 18 D-01) and its checkout ref: the other differences allowed between the two jobs. */
+const REPORT_FLAGS = ' --reporter=default --reporter=junit --outputFile.junit=node_modules/.cache/accord/junit.xml';
+const HEAD_REF = '${{ github.event.pull_request.head.sha || github.sha }}';
 
 describe('windows.yml and ci.yml (D-01, D-02)', () => {
   it('risk:regression windows.yml runs on push to main, nightly and on dispatch, never on a pull request (D-01)', () => {
@@ -91,8 +94,20 @@ describe('windows.yml and ci.yml (D-01, D-02)', () => {
     expect(winSteps[0].run).toContain('TMP=$env:RUNNER_TEMP');
     expect(winSteps[0].run).toContain('>> $env:GITHUB_ENV');
 
-    // Checkout, setup-node, npm ci and the build are the same steps in both files.
-    expect(winSteps.slice(1, -1)).toEqual(ciSteps.slice(0, -1));
+    // ci.yml's test job ends with the test step and then the upload of the junit report that the accord job reads
+    // (Phase 18 D-01); Windows has neither the report flags nor the upload. Everything else must be the same.
+    const ciUpload = ciSteps.at(-1) as Step;
+    const ciTest = ciSteps.at(-2) as Step;
+    expect(ciUpload.uses).toMatch(/^actions\/upload-artifact@/);
+    const ciBefore = ciSteps.slice(0, -2);
+
+    // Checkout, setup-node, npm ci and the build are the same steps in both files, except that ci's checkout
+    // names the head commit of the pull request (the report must be of the commit the accord job gates), so its
+    // `with` is compared on its own and Windows' checkout has none.
+    expect(ciBefore[0].with).toEqual({ ref: HEAD_REF });
+    expect(winSteps[1]).not.toHaveProperty('with');
+    expect({ ...ciBefore[0], with: undefined }).toEqual(winSteps[1]);
+    expect(winSteps.slice(2, -1)).toEqual(ciBefore.slice(1));
     expect(winSteps.slice(1, -1).map((s) => s.run ?? s.uses)).toEqual([
       'actions/checkout@v7',
       'actions/setup-node@v7',
@@ -101,12 +116,14 @@ describe('windows.yml and ci.yml (D-01, D-02)', () => {
     ]);
     expect(winSteps[2].with).toEqual({ 'node-version': '${{ matrix.node }}', cache: 'npm' });
 
-    // The test step: the two shard expressions are asserted on their own, then every other key must match.
-    const ciTest = ciSteps.at(-1) as Step;
+    // The test step: the shard expression and the report flags are asserted on their own, then every other key
+    // must match once ci's expression is swapped for the Windows one and the three report flags are removed.
     const winTest = winSteps.at(-1) as Step;
-    expect(ciTest.run).toBe(`npm test -- --shard=${CI_SHARD}`);
+    expect(ciTest.env).toEqual({ SHARD: CI_SHARD });
+    expect(ciTest.run).toBe(`npm test -- --shard="$SHARD"${REPORT_FLAGS}`);
     expect(winTest.run).toBe(`npm test -- --shard=${WINDOWS_SHARD}`);
-    expect({ ...ciTest, run: ciTest.run?.replace(CI_SHARD, WINDOWS_SHARD) }).toEqual(winTest);
+    const ciRun = (ciTest.run as string).replace('"$SHARD"', CI_SHARD).replace(CI_SHARD, WINDOWS_SHARD).replace(REPORT_FLAGS, '');
+    expect({ ...ciTest, env: undefined, run: ciRun }).toEqual(winTest);
   });
 
   it('risk:regression ci.yml keeps its Ubuntu matrix, concurrency rule and ci-ok (D-01, D-02)', () => {

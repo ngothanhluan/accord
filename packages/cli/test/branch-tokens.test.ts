@@ -255,13 +255,15 @@ it("risk:data-loss with no id convention a teammate's live {slug} claim is no or
 });
 
 // WR-06: a {type} template matches every conventional branch on every remote, so the claim listing can pass git's 1 MiB default output; it reads up to 64 MiB.
-it('risk:regression status reads a claim listing over 1 MiB (10 000 fix/ refs on origin) (WR-06)', async () => {
+// The size is what the product reads, so the listing here is measured in the product's own five fields (packages/cli/src/load/fs.ts), subject included: 300 refs at one commit with a 4 KB subject pass 1 MiB
+// where 10 000 refs with no subject were needed before, and the product has 300 rows to process instead of 10 000.
+it('risk:regression status reads a claim listing over 1 MiB (300 fix/ refs on origin, each with a 4 KB subject) (WR-06)', async () => {
   const c = copy();
   writeFileSync(`${c.root}/accord/config.yml`, readFileSync(`${c.root}/accord/config.yml`, 'utf8') + TYPED);
-  const sha = c.git('rev-parse', 'HEAD').trim();
-  const lines = Array.from({ length: 10000 }, (_, i) => `${sha} refs/remotes/origin/fix/ST-${i + 100}-a-long-enough-slug-to-fill-the-listing`);
+  const tip = c.git('-c', 'user.email=fixture@example.invalid', '-c', 'user.name=fixture', '-c', 'commit.gpgsign=false', 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'x'.repeat(4096)).trim();
+  const lines = Array.from({ length: 300 }, (_, i) => `${tip} refs/remotes/origin/fix/ST-${i + 100}-a-long-enough-slug-to-fill-the-listing`);
   writeFileSync(`${c.root}/.git/packed-refs`, '# pack-refs with: peeled fully-peeled sorted\n' + lines.sort().join('\n') + '\n');
-  const listing = execFileSync('git', ['for-each-ref', '--format=%(refname)%00%(authoremail)%00%(committerdate:unix)%00%(objectname)', 'refs/remotes/*/fix/*-*'], { cwd: c.root, maxBuffer: 64 * 1024 * 1024 });
+  const listing = execFileSync('git', ['for-each-ref', '--format=%(refname)%00%(authoremail)%00%(committerdate:unix)%00%(objectname)%00%(contents:subject)', 'refs/remotes/*/fix/*-*'], { cwd: c.root, maxBuffer: 64 * 1024 * 1024 });
   expect(listing.length).toBeGreaterThan(1024 * 1024);
   const r = await run(['status', '--json'], c.root);
   expect(r.code, r.err).toBe(0);

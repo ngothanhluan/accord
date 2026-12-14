@@ -30,15 +30,33 @@ function made(root: string, snapshot: RepoSnapshot, branch: { name: string | und
   return { ctx, out: () => String(stdout.read() ?? ''), err: () => String(stderr.read() ?? '') };
 }
 
+/**
+ * Phase 18 D-04: one real load per (kind, root, target, stage). The raw result of the load function (plain data: files, tree, facts, a memo of parses) is kept here, and every use gets a `structuredClone` of it, so no two
+ * command runs share a snapshot or a memo (`loadSnapshot(..., { memo: new Map() })` and `made(...)` still run per use). `reload` makes the same load again for the control in afterAll.
+ */
+const loads = new Map<string, { value: unknown; reload: () => unknown }>();
+/** Off while beforeAll settles the fixture (it writes files), on after it: the cache starts empty. */
+let caching = false;
+function cachedLoad<T>(key: unknown[], load: () => T): T {
+  if (!caching) return load();
+  const id = JSON.stringify(key);
+  let hit = loads.get(id);
+  if (hit === undefined) {
+    hit = { value: load(), reload: load };
+    loads.set(id, hit);
+  }
+  return structuredClone(hit.value) as T;
+}
+
 /** The full load: what `preflight` did before the narrow load existed. `stage` is the anchor's mode. */
 function fullContext(root: string, stage = false): Made {
-  const { input, branch } = loadWithBranch(root, { stage });
+  const { input, branch } = cachedLoad(['full', root, stage], () => loadWithBranch(root, { stage }));
   return made(root, loadSnapshot(input, { memo: new Map() }), branch);
 }
 
 /** The narrow load of `target`, the way `preflight` builds it. */
 function narrowContext(root: string, target: NarrowTarget, stage = false): Made {
-  const n = loadNarrow(root, target, { stage });
+  const n = cachedLoad(['narrow', root, target, stage], () => loadNarrow(root, target, { stage }));
   return made(root, loadSnapshot(n.input, { memo: new Map() }), n.branch, n.ids);
 }
 
@@ -46,7 +64,7 @@ let repo = '';
 let ids: string[] = [];
 beforeAll(() => {
   repo = narrowFixture();
-  // every ticket of the fixture, an id the fixture does not hold, and a dependency id nobody holds
+  // every ticket of the fixture, an id the fixture does not hold, and a dependency id nobody holds; read by an uncached load
   ids = [...Object.keys(fullContext(repo).ctx.snapshot.tickets), 'NOPE-9', 'NOPE-1'].sort();
   // a passing Ready writes ac_hash into the ticket; it is written once here, so neither load of the compare meets a file the other one changed
   const settle = fullContext(repo);
@@ -54,11 +72,27 @@ beforeAll(() => {
   // the same for the plan hash a passing Plan writes
   const settled = fullContext(repo);
   for (const id of ids) gate(made(repo, settled.ctx.snapshot, settled.ctx.branch).ctx, 'plan', id, { json: true });
+  caching = true;
 });
 afterAll(() => {
-  for (const w of worktrees.splice(0)) rmSync(w, { recursive: true, force: true, maxRetries: 5 });
-  if (repo !== '') cleanup(repo);
-});
+  // The control (Phase 18 edge CI-02 ordering): every cached load is made once more, fresh, and must equal the cached one, arrays in the same order. A command that wrote into the fixture, or a load that
+  // is not repeatable, fails the file here. It runs before the worktrees and the fixture go.
+  caching = false;
+  try {
+    const differing: string[] = [];
+    for (const [key, { value, reload }] of loads) {
+      try {
+        expect(reload()).toEqual(value);
+      } catch {
+        differing.push(key);
+      }
+    }
+    expect(differing, 'cached loads that a fresh load of the same key no longer equals').toEqual([]);
+  } finally {
+    for (const w of worktrees.splice(0)) rmSync(w, { recursive: true, force: true, maxRetries: 5 });
+    if (repo !== '') cleanup(repo);
+  }
+}, 600_000);
 
 const worktrees: string[] = [];
 
@@ -80,6 +114,8 @@ const byArgs = new Map<string, string>();
 
 // Phase 08.9.2 Ruling-oracle (L-04): the verdict and the findings of Ready do not move when the other tickets are not read.
 it('risk:regression gate ready on the narrow load prints what it prints on the full load (Ruling-oracle)', async () => {
+  // the oracle compares more than the two ids the fixture does not hold (the whole list of the fixture, 21 ids before and after Phase 18)
+  expect(ids.length, 'ids holds the fixture tickets as well as the two unknown ids').toBeGreaterThan(2);
   const reference = fullContext(repo);
   const verdicts = new Set<string>();
   const mismatches: string[] = [];
@@ -191,7 +227,8 @@ it('risk:regression gate plan gate done and anchor on the narrow load print what
 
 /** The context `preflight('claims')` builds: the claim view (narrow with `only`), the checkout read beside it, and the default ref's records on the snapshot. */
 function claimContext(root: string, only?: string): Made {
-  const parts = loadClaimView(root, only === undefined ? undefined : { only });
+  // the whole result is cloned in one call, so `checkout === view` holds in the copy exactly when it held in the load
+  const parts = cachedLoad(['claim', root, only ?? null], () => loadClaimView(root, only === undefined ? undefined : { only }));
   const memo = parts.memo ?? new Map<string, unknown>();
   const loaded = loadSnapshot(parts.view, { memo });
   const plain = parts.checkout === parts.view ? loaded : loadSnapshot(parts.checkout, { memo });

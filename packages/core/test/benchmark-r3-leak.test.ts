@@ -186,6 +186,42 @@ describe('round r3 contamination scan (10.1-ac-5, T-10.1-04)', () => {
     expect(contaminated({ reads: [{ path: '/home/bench/replays/reviewer-1/../../../me/x' }] }, posix)).toHaveLength(1);
   });
 
+  // CI-03 (18-01): the GitHub Windows runner's temp root is `D:/a/_temp/...`; the `/a/_temp/...` after the drive colon is not a Git Bash path.
+  it('risk:parsing a replay root whose first folder is one letter (D:/a/_temp/...) is not read as a Git Bash path, in the root, below it and empty', async () => {
+    const { contaminated } = await score();
+    const runnerRoot = 'D:/a/_temp/r3p-x/accord-bench';
+    const opts = { root: runnerRoot, allowed: [] as string[], later: [] as string[] };
+    expect(contaminated({ commands: [{ command: 'ls D:/a/_temp/r3p-x/accord-bench/r3/scout-1' }] }, opts)).toEqual([]);
+    expect(contaminated({ commands: [{ command: 'ls D:/a/_temp/r3p-x/accord-bench' }] }, opts)).toEqual([]);
+    expect(contaminated({ commands: [{ command: '' }] }, opts)).toEqual([]);
+  });
+
+  it('risk:parsing on a runner-style root the Git Bash spelling of the root is clean, another drive folder and a space-preceded /a/_temp/x are listed', async () => {
+    const { contaminated } = await score();
+    const opts = { root: 'D:/a/_temp/r3p-x/accord-bench', allowed: [] as string[], later: [] as string[] };
+    expect(contaminated({ commands: [{ command: 'ls /d/a/_temp/r3p-x/accord-bench/r3' }] }, opts)).toEqual([]);
+    const other = contaminated({ commands: [{ command: 'ls /d/Work/other' }] }, opts);
+    expect(other).toHaveLength(1);
+    expect(other[0]).toContain('/d/Work/other');
+    const afterSpace = contaminated({ commands: [{ command: 'cat /a/_temp/x' }] }, opts);
+    expect(afterSpace).toHaveLength(1);
+    expect(afterSpace[0]).toContain('/a/_temp/x');
+    // At the start of a command the path is a Git Bash path too.
+    const atStart = contaminated({ commands: [{ command: '/a/_temp/x' }] }, opts);
+    expect(atStart).toHaveLength(1);
+    expect(atStart[0]).toContain('/a/_temp/x');
+  });
+
+  it('risk:parsing one command naming a path inside a runner-style replay and a Git Bash path outside it lists one reason, for the outside path, in either order', async () => {
+    const { contaminated } = await score();
+    const opts = { root: 'D:/a/_temp/r3p-x/accord-bench', allowed: [] as string[], later: [] as string[] };
+    for (const command of ['cp D:/a/_temp/r3p-x/accord-bench/r3 /d/Work/other', 'cp /d/Work/other D:/a/_temp/r3p-x/accord-bench/r3']) {
+      const got = contaminated({ commands: [{ command }] }, opts);
+      expect(got).toHaveLength(1);
+      expect(got[0]).toContain('names /d/Work/other outside the replay');
+    }
+  });
+
   it('risk:parsing a run with no record gives no reasons', async () => {
     const { contaminated } = await score();
     expect(contaminated({}, { root, allowed, later: [] })).toEqual([]);

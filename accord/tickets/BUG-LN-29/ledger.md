@@ -18,6 +18,7 @@
 - Ruling: an outline parameter is `<` followed by a non-space character up to `>`, so `a < b and c > d` stays prose and a parameter written with a leading space reads as prose too — cost if wrong: a parameter written that odd way keeps a warning it could turn off.
 - Ruling: the rendered verify.md was 5971 bytes against its 5975 cap, so step 3 was shortened by dropping the clause ", as step 2 may move HEAD" and rewording "in a fresh context" and "which nothing else writes" without losing their meaning, instead of stopping as blocked; the cap stays — the plan allowed shortening before moving a bound — cost if wrong: the reason for running accord anchor again at step 3 is no longer written there.
 - Ruling: the new item 4 of verify-ui points to "the last section below" instead of naming its heading — the GitHub 549 test finds that section by the heading text and a named heading placed too early would confuse it — cost if wrong: the pointer is less exact for a reader.
+- Ruling: the fix commit 055eb523 changes only a comment in packages/core/src/gate/ui-evidence.ts, the file of review finding 1.1, closed by the owner's answer A; it is not marked fixed because the finding is closed, not open, and no separate re-review round is run for a comment-only change — the final review reads the whole ticket once — cost if wrong: the comment is read only once, at the final review.
 
 ## Owner decisions
 

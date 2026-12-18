@@ -55,6 +55,8 @@ const FLOOR: Record<string, readonly string[]> = {
     'lint.lens-file',
     // A rule line with no id binds no agent and no gate, and two rules with one id make every citation of it ambiguous, so no team can lower the rules that report them
     'lint.product-rule-id', 'lint.product-rule-duplicate',
+    // a ticket that names a screen repository nobody declared would reach the build and be refused only at done, so no team can lower the ready refusal
+    'gate.ui-repo-unknown',
   ],
 };
 

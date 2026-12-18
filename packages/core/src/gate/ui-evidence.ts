@@ -31,6 +31,25 @@ const uiTags = (snapshot: RepoSnapshot, id: string): Set<string> =>
   );
 
 /**
+ * GitHub #549: a `ui_repo` name that `repos:` in accord/config.yml does not declare. The one check behind gate ready's `gate.ui-repo-unknown` (every lane, no claim cut-off, since `ui_repo` exists only from 0.36.0)
+ * and the undeclared-name refusal of gate done's `gate.ui-evidence-missing`. The reason prints every name JSON-escaped, so a control character in the config or the ticket never reaches the terminal.
+ */
+export const uiRepoUnknown: GateRule['check'] = (snapshot, id) => {
+  const uiRepo = Object.hasOwn(snapshot.tickets, id) ? snapshot.tickets[id].frontmatter?.ui_repo : undefined;
+  const repos = snapshot.config?.repos ?? {};
+  if (typeof uiRepo !== 'string' || Object.hasOwn(repos, uiRepo)) return [];
+  const names = Object.keys(repos).sort();
+  const declared = names.length === 0 ? 'repos: declares no repository' : `repos: declares ${names.map((n) => JSON.stringify(n)).join(', ')}`;
+  return [
+    {
+      file: ticketFile(id),
+      pointer: '/ui_repo',
+      reason: `ui_repo ${JSON.stringify(uiRepo)} is not declared under repos: in accord/config.yml (${declared}); declare it there with its remote, or name a repository that is declared`,
+    },
+  ];
+};
+
+/**
  * Phase 11 D-10, D-11, D-16: on a `ui: true` lane M, L or P ticket claimed at or after UI_EVIDENCE_FROM (claimPinBefore: a failed claim read applies the rule), each `Result: pass` block of a `@ui` scenario in the run's
  * slice must name one of the four tiers; a screenshot tier needs a file in the ticket's evidence folder and `Evidence commit:` equal to the verified commit; `owner check` needs a quoted `Owner:` line and a cited
  * repository path. One finding per missing thing, each naming the scenario.
@@ -46,13 +65,7 @@ export const uiEvidenceMissing: GateRule['check'] = (snapshot, id) => {
   const verified = v.frontmatter?.commit;
   const folder = 'accord/tickets/' + id + '/evidence/';
   const out: GateDraft[] = [];
-  if (uiRepo !== undefined && !Object.hasOwn(snapshot.config?.repos ?? {}, uiRepo)) {
-    out.push({
-      file: ticketFile(id),
-      pointer: '/ui_repo',
-      reason: `ui_repo ${JSON.stringify(uiRepo)} is not declared under repos: in accord/config.yml; declare it there with its remote, or name a repository that is declared`,
-    });
-  }
+  out.push(...uiRepoUnknown(snapshot, id));
   for (const b of v.blocks) {
     if (b.result !== 'pass' || !tags.has(b.acTag)) continue;
     const here = `@ui scenario "@${b.acTag}" is recorded Result: pass`;

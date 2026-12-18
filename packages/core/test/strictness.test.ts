@@ -75,6 +75,8 @@ const LOCKED_LIST = [
   'gate.ticket-unknown',
   // Phase 11 D-10: a @ui pass holds its tier's evidence (independent verification before done)
   'gate.ui-evidence-missing',
+  // GitHub #549: a ticket naming a screen repository nobody declared would reach the build and be refused only at done
+  'gate.ui-repo-unknown',
   'gate.verification-missing',
   'gate.verification-unfinished',
   'lint.ac-tag-duplicate',

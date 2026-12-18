@@ -93,8 +93,17 @@ Feature: BUG-LN-29
 <!-- `- [ ]` items; Ready stays blocked while any is unchecked. -->
 
 ## Approach
-<!-- About fifteen lines: the chosen option and why, rejected options and why, affected areas, risks, and which criterion is tested at which layer.
-Design first, three labelled lines, each a value or `none — <reason>`:
-- Layers and ports: the layers and ports the change touches.
-- Follows: the existing file or class whose pattern it follows.
-- New pattern: each new pattern or abstraction, with the criterion, constraint or defect that needs it. -->
+- Chosen: fix each defect where it lives, as a 0.36.1 patch (D-01). It meets ac-1 to ac-5 with the least change; no snapshot golden moves.
+- ac-1, `packages/core/src/gate/screen.ts` only: before matching an outcome step, cut the trailing `"""..."""` doc string and the trailing `| ... |` rows of the flattened step, then strip `"..."`, backtick spans and outline `<placeholder>`s. A screen word that touches `_`, or is joined by a dot to a letter or digit, no longer counts; a hyphen, a slash and single quotes stay prose. Step strings and `ac_hash` stay byte for byte.
+- ac-2: a new ready rule `gate.ui-repo-unknown`, an error no team setting lowers (LOCKED in `gate/floor.ts`, listed in `READY_RULES` only), for every lane with no claim cut-off. It reuses the done check of `gate/ui-evidence.ts` and names the unknown repository and the declared ones. Done keeps its finding inside `gate.ui-evidence-missing`.
+- ac-4: the loader keeps an unreadable `UI repository:` line as an optional `uiRepoUnread` line number on the evidence block; `gate/ui-evidence.ts` then adds no "no line" refusal, so `load.ui-repository-invalid` is the only finding.
+- ac-5: the fix text gains "and drop its `@test:` tag" (`screen.ts`); the audit text in `packages/cli/src/commands/audit.ts` drops "or leave it".
+- ac-3 (D-03), text only: `packages/core/skills/accord/verify.md` step 3 and `skills/shared/resume.md` give the verifier the `worktree:` folder that `accord repos status <id>` prints when the plan has a slice in the `ui_repo` repository, otherwise the clone folder; `agents/verifier.md` says that with no folder given the `@ui` block is `blocked`. Then `npm run gen`, build and `skills sync` for the generated copies.
+- Affected: the files above; tests `screen-unmarked`, `ui-repo-evidence`, `verification-ui-repo`, `gate`, `strictness`, `ui-skill-text`, `stage-skills`, `ui-sibling-hint`; `CHANGELOG.md` and `packages/cli/CHANGELOG.md` (`## Unreleased`); `docs/design.md` UI tickets paragraph.
+- Rejected: keep each step's prose apart from its doc string and table — it regenerates 14 snapshot goldens and changes the snapshot shape to fix a rare `|` in prose.
+- Rejected: the CLI prints a `ui-dir:` line — it changes the output of a command teams script against, to print folders `accord repos status` already prints.
+- Layers and ports: core gate rules and tables (`gate/screen.ts`, `gate/ui-evidence.ts`, `gate/rules.ts`, `gate/floor.ts`); the core load parser and model (`load/verification.ts`, `model/snapshot.ts`); CLI text (`commands/audit.ts`); skill and agent text with its generated copies. No port is added or changed.
+- Follows: the undeclared-name check in `gate/ui-evidence.ts`, the `READY_RULES` row shape, the `unread` field of `RepoRecordSlice`, and `QUOTED` in `screen.ts`.
+- New pattern: none — each change extends an existing rule, table row, model field or text.
+- Risks: a step whose prose holds a `|` and also carries a table loses the prose after the pipe; the rendered `verify.md` may cross its 5975-byte bound (shorten the phrase first).
+- Test strategy: ac-1, ac-2, ac-4 at the core gate and loader layer through `gateReady` and `gateDone`; ac-3 at the rendered skill and agent text; ac-5 at the CLI with one sandbox run of `gate ready` and `audit`.

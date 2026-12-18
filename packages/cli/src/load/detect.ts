@@ -409,10 +409,14 @@ export function repoTestProposals(root: string, config: Pick<AccordConfig, 'repo
  * tracked package.json, or one that is not a JSON object, lists nothing: no proposal and no suggestion follow from it.
  */
 function packageNames(root: string): Set<string> {
-  const names = new Set<string>();
-  if (!trackedFiles(root, ['package.json']).includes('package.json')) return names;
+  if (!trackedFiles(root, ['package.json']).includes('package.json')) return new Set<string>();
   const text = readBounded(root, 'package.json');
-  if (text === undefined) return names;
+  return text === undefined ? new Set<string>() : dependencyNames(text);
+}
+
+/** The names a package.json text lists under `dependencies` and `devDependencies`; text that is not a JSON object lists nothing, and this never throws. Pure: no file is read here. */
+function dependencyNames(text: string): Set<string> {
+  const names = new Set<string>();
   try {
     const parsed = JSON.parse(text) as unknown;
     if (typeof parsed !== 'object' || parsed === null) return names;
@@ -479,6 +483,41 @@ const NO_INSTALL = "accord installs nothing without the owner's yes";
 const MANUAL_TIER = "verify then uses a person's screenshots (tier manual) or the owner's check";
 
 /**
+ * GitHub #549: the screens of some tickets may live in a sibling repository that `repos:` declares. This returns one line of advice when exactly three things hold: `ui.screenshots` is not set,
+ * this repository lists no web marker of its own, and a declared repository, taken in sorted order, has a clone on this machine whose package.json at the clone's default ref lists a web marker.
+ * Nothing else silences it. Only the committed blob at that ref is read, never the clone's working tree, so a dependency not yet committed there gives no hint. Read-only: the clone is found
+ * without storing its path, no process other than git is started, and with no `repos:` key no process is started at all. `listed` is this repository's package names when the caller has them.
+ */
+export function siblingUiSuggestion(root: string, config: Pick<AccordConfig, 'repos' | 'ui'> | undefined, listed?: Set<string>): Suggestion | undefined {
+  if (config?.repos === undefined || Object.keys(config.repos).length === 0 || config.ui?.screenshots !== undefined) return undefined;
+  const own = listed ?? packageNames(root);
+  if (WEB_MARKERS.some((m) => own.has(m))) return undefined;
+  for (const name of Object.keys(config.repos).sort()) {
+    if (!/^[a-z][a-z0-9-]+$/.test(name)) continue;
+    const clone = resolveRepo(root, config, name, { store: false });
+    if ('refused' in clone) continue;
+    const ref = defaultRefOf(clone.path);
+    if (ref === undefined || ref.startsWith('-')) continue;
+    let text: string;
+    try {
+      text = execFileSync('git', ['cat-file', 'blob', `${ref}:package.json`], { cwd: clone.path, ...GIT, maxBuffer: MAX_FILE_BYTES });
+    } catch {
+      continue;
+    }
+    const theirs = dependencyNames(text);
+    const marker = WEB_MARKERS.find((m) => theirs.has(m));
+    if (marker === undefined) continue;
+    const shownName = printable(name);
+    return {
+      key: 'ui',
+      evidence: `${shownName} package.json lists ${printable(marker)}`,
+      text: `the screens of some tickets here may live in ${shownName}, a web project: such a ticket sets ui_repo: ${shownName}, and the one ui.screenshots command takes that screen's screenshots too, so it has to find the ${shownName} clone and start the stack itself; with no ui.screenshots command, ${MANUAL_TIER}`,
+    };
+  }
+  return undefined;
+}
+
+/**
  * Phase 11 D-12 (11-ac-12), Rulings R29 and the plan 11-17 rulings: the UI evidence a project could get, by what a tracked package.json lists. Text only: nothing is installed, no file is written and no process
  * is started. With `ui.screenshots` set, or a tier (a) proposal (a browser test tool and its command), there is nothing to suggest. Otherwise an Electron app gets the desktop tool with its warning (Electron wins
  * over a web marker: a CLI browser tool cannot drive an Electron window), a web project that lists no browser test tool gets the browser tools of the CLI kind, and either gets the line that verify then falls
@@ -489,11 +528,14 @@ export function detectSuggestions(root: string): Suggestion[] {
   const config = configText === undefined ? undefined : loadConfig('accord/config.yml', configText).config;
   if (config?.ui?.screenshots !== undefined) return [];
   const listed = packageNames(root);
-  if (uiScreenshotsProposal(root, listed) !== undefined) return [];
+  // GitHub #549: the sibling line comes last on every path below, whatever this repository's own lines are
+  const sibling = siblingUiSuggestion(root, config, listed);
+  const withSibling = (list: Suggestion[]): Suggestion[] => (sibling === undefined ? list : [...list, sibling]);
+  if (uiScreenshotsProposal(root, listed) !== undefined) return withSibling([]);
   const desktop = DESKTOP_MARKERS.find((m) => listed.has(m));
   const web = WEB_MARKERS.find((m) => listed.has(m));
   const marker = desktop ?? web;
-  if (marker === undefined) return [];
+  if (marker === undefined) return withSibling([]);
   const evidence = `package.json lists ${printable(marker)}`;
   const toolListed = BROWSER_TEST_TOOLS.some((t) => t.packages.some((p) => listed.has(p)));
   const out: Suggestion[] = [];
@@ -503,7 +545,7 @@ export function detectSuggestions(root: string): Suggestion[] {
     out.push({ key: 'ui', evidence, text: `a browser tool of the CLI kind (${BROWSER_CLI_CANDIDATES.join(' or ')}, until the owner picks one) would let the verifier and ui.build and ui.review work drive and screenshot the running app through the shell, because a CLI tool needs no MCP setup; ${NO_INSTALL}` });
   }
   out.push({ key: 'ui', evidence, text: `with no command that takes screenshots here, ${MANUAL_TIER}` });
-  return out;
+  return withSibling(out);
 }
 
 /**

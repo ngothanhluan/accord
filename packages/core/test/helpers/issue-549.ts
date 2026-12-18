@@ -5,11 +5,11 @@ import { CONFIG, LANE_BODY, laneTicket } from '../../../../test/helpers/lane.js'
 /** The lane CONFIG plus a `repos:` block that declares the sibling repository `web` (no `ui.screenshots`). */
 export const ISSUE_549_CONFIG = CONFIG + ['repos:', '  web:', '    remote: https://github.com/acme/web.git', ''].join('\n');
 
-const SCREEN_TAGS = ['ac-2', 'ac-3', 'ac-4'] as const;
-const TEST_TAG: Record<(typeof SCREEN_TAGS)[number], string> = { 'ac-2': '@test:notice#leaves-reply', 'ac-3': '@test:notice#no-reply-yet', 'ac-4': '@test:notice#running' };
+type ScreenTag = 'ac-2' | 'ac-3' | 'ac-4';
+const TEST_TAG: Record<ScreenTag, string> = { 'ac-2': '@test:notice#leaves-reply', 'ac-3': '@test:notice#no-reply-yet', 'ac-4': '@test:notice#running' };
 
 const fence = (marked: boolean, untagged: readonly string[]): string => {
-  const tag = (ac: (typeof SCREEN_TAGS)[number]): string => `@${ac} ${marked && !untagged.includes(ac) ? '@ui' : TEST_TAG[ac]}`;
+  const tag = (ac: ScreenTag): string => `@${ac} ${marked && !untagged.includes(ac) ? '@ui' : TEST_TAG[ac]}`;
   return [
     '```gherkin',
     'Feature: Chat notices',

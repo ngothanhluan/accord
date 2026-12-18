@@ -41,6 +41,20 @@ describe('ticket schema', () => {
     expect(validate('ticket', full)).toEqual([]);
   });
 
+  it('risk:regression ui_repo is an optional repository name (GitHub #549, D-04)', () => {
+    const at = (value: unknown) => validate('ticket', { ...minimal.ticket, ui_repo: value });
+    expect(validate('ticket', minimal.ticket)).toEqual([]);
+    expect(at('web')).toEqual([]);
+    expect(validate('ticket', { ...minimal.ticket, ui: false, ui_repo: 'web-app2' })).toEqual([]);
+    for (const bad of ['Web', '-web', 'w', '../web', 'web app']) {
+      const findings = at(bad);
+      expect(findings.some((f) => f.pointer === '/ui_repo' && f.rule === 'schema.pattern'), bad).toBe(true);
+    }
+    for (const bad of [3, true]) {
+      expect(at(bad).some((f) => f.pointer === '/ui_repo' && f.rule === 'schema.type'), String(bad)).toBe(true);
+    }
+  });
+
   it('an invalid ticket produces findings naming the path', async () => {
     const bad = {
       owner: 'x',

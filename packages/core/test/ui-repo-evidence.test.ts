@@ -1,7 +1,7 @@
 // GitHub #549: gate.ui-evidence-missing also judges a ticket whose screen lives in another repository (`ui_repo: <name>`, `ui: false`). Each `Result: pass` block of a `@ui` scenario needs what a `ui: true`
 // ticket needs, plus a `UI repository: <name> <sha>` line. Real loader, real gate, in-memory files: only this rule is asserted.
 import { describe, expect, it } from 'vitest';
-import { gateDone, loadSnapshot, UI_EVIDENCE_FROM } from '../src/index.js';
+import { gateDone, gateReady, loadSnapshot, UI_EVIDENCE_FROM } from '../src/index.js';
 import type { GateResult, RepoSnapshot } from '../src/index.js';
 import { approved } from './helpers/approve.js';
 import { CONFIG } from '../../../test/helpers/lane.js';
@@ -129,5 +129,20 @@ describe('the label is required at every tier, for both markers, and only for th
       expect(f.reason).not.toContain('\u001b');
       expect(f.reason).toContain('\\u001b');
     }
+  });
+});
+
+describe('a ticket marked only with ui_repo is asked for no design at gate ready', () => {
+  const ready = (ticket: string) => {
+    const files: Record<string, string> = approved({ 'accord/config.yml': ISSUE_549_CONFIG, 'accord/tickets/T-1.md': ticket }, 'T-1');
+    return gateReady(loadSnapshot({ files, tree: Object.keys(files).sort() }), 'T-1').findings.filter((f) => f.rule === 'gate.design-missing');
+  };
+
+  it('risk:regression ui: false with ui_repo and no design link or prototype raises no design finding, while ui: true with no design still does (GitHub #549, D-04)', () => {
+    const marked = issue549({ marked: true });
+    expect(marked).toContain('ui_repo: web');
+    expect(marked).not.toContain('design:');
+    expect(ready(marked)).toEqual([]);
+    expect(ready(marked.replace('ui: false', 'ui: true')).length).toBeGreaterThan(0);
   });
 });

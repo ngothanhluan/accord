@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { gateDone, loadSnapshot, UI_EVIDENCE_FROM } from '../src/index.js';
 import type { GateResult, RepoSnapshot } from '../src/index.js';
 import { approved } from './helpers/approve.js';
+import { CONFIG } from '../../../test/helpers/lane.js';
 import { ISSUE_549_CONFIG, issue549 } from './helpers/issue-549.js';
 
 const RULE = 'gate.ui-evidence-missing';
@@ -25,13 +26,15 @@ interface Opts {
   config?: string;
   claim?: { pin: string } | null;
   slice?: string[];
+  mutate?: (snapshot: RepoSnapshot) => void;
 }
-const done = ({ verification = text(...FULL), ticket = issue549({ marked: true }), tree = TREE, config = ISSUE_549_CONFIG, claim = { pin: UI_EVIDENCE_FROM }, slice }: Opts = {}): GateResult => {
+const done = ({ verification = text(...FULL), ticket = issue549({ marked: true }), tree = TREE, config = ISSUE_549_CONFIG, claim = { pin: UI_EVIDENCE_FROM }, slice, mutate }: Opts = {}): GateResult => {
   const files: Record<string, string> = approved(
     { 'accord/config.yml': config, 'accord/tickets/T-1.md': ticket, 'src/export.ts': 'export const w = 1;\n', ...(verification === null ? {} : { [FILE]: verification }) },
     'T-1',
   );
   const snapshot = loadSnapshot({ files, tree: [...Object.keys(files), ...tree].sort() });
+  mutate?.(snapshot);
   const extra: Partial<RepoSnapshot> = { ...(claim === null ? {} : { claimPins: { 'T-1': claim } }), ...(slice === undefined ? {} : { doneSlice: { 'T-1': slice } }) };
   return gateDone({ ...snapshot, ...extra }, 'T-1');
 };
@@ -53,5 +56,78 @@ describe('a ticket whose screen lives in another repository needs its UI evidenc
   it('risk:regression a plain ui: false ticket with no ui_repo gets no ui evidence finding, even with no evidence at all (GitHub #549, UIX-01)', () => {
     expect(ui(done({ ticket: issue549({ marked: false }), verification: null, tree: [] }))).toEqual([]);
     expect(ui(done({ ticket: issue549({ marked: false }), verification: text(['## @ac-2 leaves reply', 'Result: pass', 'Evidence: src/export.ts', '']), tree: [] }))).toEqual([]);
+  });
+});
+
+describe('the UI repository line names the ticket\'s own ui_repo, and ui_repo names a declared repository', () => {
+  it('risk:regression a label that names another repository than the ticket\'s ui_repo is refused once, naming both names (GitHub #549, UIX-02)', () => {
+    const r = ui(done({ verification: text(block(2, 'leaves reply', `UI repository: api ${UI_SHA}`), block(3, 'no reply yet', LABEL), block(4, 'running', LABEL)) }));
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({ file: FILE, line: 7 });
+    expect(r[0].reason).toContain('"api"');
+    expect(r[0].reason).toContain('"web"');
+    expect(r[0].reason).not.toContain('\\');
+  });
+
+  it('risk:regression a ui_repo that repos: does not declare, or a repository with no repos: key, is one refusal at the ticket file with pointer /ui_repo (GitHub #549, UIX-01)', () => {
+    const mobile = issue549({ marked: true }).replace('ui_repo: web', 'ui_repo: mobile');
+    const labelled = text(...FULL.map((b) => b.map((l) => l.replace('UI repository: web', 'UI repository: mobile'))));
+    for (const r of [ui(done({ ticket: mobile, verification: labelled })), ui(done({ config: CONFIG }))]) {
+      expect(r).toHaveLength(1);
+      expect(r[0]).toMatchObject({ file: 'accord/tickets/T-1.md', pointer: '/ui_repo', level: 'error' });
+      expect(r[0].reason).toContain('repos:');
+      expect(r[0].reason).not.toContain('\\');
+    }
+    expect(ui(done({ ticket: mobile, verification: labelled }))[0].reason).toContain('"mobile"');
+    expect(ui(done({ config: CONFIG }))[0].reason).toContain('"web"');
+  });
+});
+
+describe('the label is required at every tier, for both markers, and only for the slice the run judges', () => {
+  const tierBlock = (tier: string, withLabel: boolean): string[] => [
+    '## @ac-2 leaves reply',
+    'Result: pass',
+    `Tier: ${tier}`,
+    ...(tier === 'owner check' ? ['Owner: "it held on my phone"'] : [`Evidence commit: ${SHA.slice(0, 7)}`]),
+    ...(withLabel ? [LABEL] : []),
+    `Evidence: src/export.ts${tier === 'owner check' ? ':1' : ''}`,
+    '',
+  ];
+
+  it('risk:regression the label is refused once without it and silent with it at every tier: command, verifier, manual and owner check (GitHub #549, UIX-02)', () => {
+    for (const tier of ['command', 'verifier', 'manual', 'owner check']) {
+      const without = ui(done({ verification: text(tierBlock(tier, false), block(3, 'no reply yet', LABEL), block(4, 'running', LABEL)) }));
+      expect(without, tier).toHaveLength(1);
+      expect(without[0].reason, tier).toContain('UI repository: web');
+      expect(ui(done({ verification: text(tierBlock(tier, true), block(3, 'no reply yet', LABEL), block(4, 'running', LABEL)) })), tier).toEqual([]);
+    }
+  });
+
+  it('risk:regression ui: true with ui_repo needs the label, and ui: true alone does not (GitHub #549, UIX-01)', () => {
+    const both = issue549({ marked: true }).replace('ui: false', 'ui: true');
+    const bare = both.replace('ui_repo: web\n', '');
+    expect(bare).not.toContain('ui_repo');
+    const noLabels = text(block(2, 'leaves reply'), block(3, 'no reply yet'), block(4, 'running'));
+    expect(ui(done({ ticket: both, verification: noLabels }))).toHaveLength(3);
+    expect(ui(done({ ticket: bare, verification: noLabels }))).toEqual([]);
+    expect(ui(done({ ticket: both }))).toEqual([]);
+  });
+
+  it('risk:regression with a done slice holding only ac-2, a missing label on the ac-3 block raises nothing (GitHub #549, UIX-01)', () => {
+    const verification = text(block(2, 'leaves reply', LABEL), block(3, 'no reply yet'), block(4, 'running'));
+    expect(ui(done({ verification, slice: ['ac-2'] }))).toEqual([]);
+    expect(ui(done({ verification }))).toHaveLength(2);
+  });
+
+  it('risk:security no finding of this rule holds a backslash, and a ui_repo value with a control character is printed escaped (GitHub #549, UIX-01)', () => {
+    const noLabels = text(block(2, 'leaves reply'), block(3, 'no reply yet'), block(4, 'running'));
+    for (const f of ui(done({ verification: noLabels }))) expect(f.reason).not.toContain('\\');
+    const hostile = 'we\u001b[31mb';
+    const r = ui(done({ verification: noLabels, mutate: (s) => void (s.tickets['T-1'].frontmatter!.ui_repo = hostile) }));
+    expect(r.length).toBeGreaterThan(1);
+    for (const f of r) {
+      expect(f.reason).not.toContain('\u001b');
+      expect(f.reason).toContain('\\u001b');
+    }
   });
 });

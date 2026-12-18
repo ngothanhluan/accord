@@ -125,8 +125,19 @@ export function parseVerification(
     const ownerLine = lines.find((l) => /^Owner:/.test(l.text));
     const ownerWords = ownerLine === undefined ? undefined : /^Owner:\s*"([^"]*)"\s*$/.exec(ownerLine.text)?.[1].trim();
     const owner = ownerWords === undefined || ownerWords === '' ? undefined : ownerWords;
-    const uiRepoLine = lines.find((l) => /^UI repository:/.test(l.text));
-    const uiRepo = uiRepoLine === undefined ? undefined : uiRepoOf(uiRepoLine.text);
+    const uiRepoLines = lines.filter((l) => /^UI repository:/.test(l.text));
+    const uiRepo = uiRepoLines.length === 0 ? undefined : uiRepoOf(uiRepoLines[0].text);
+    if (uiRepoLines.length > 0 && uiRepo === undefined) {
+      findings.push({
+        file,
+        line: uiRepoLines[0].line,
+        rule: 'load.ui-repository-invalid',
+        reason: 'UI repository must be a repository name (lower-case letters, digits and hyphens) and a commit of 7 to 40 hexadecimal characters',
+      });
+    }
+    for (const again of uiRepoLines.slice(1)) {
+      findings.push({ file, line: again.line, rule: 'load.ui-repository-invalid', reason: `a second UI repository: line in "@${m[1]}"; the first is used` });
+    }
 
     const at = lines.findIndex((l) => /^Evidence:/.test(l.text));
     let evidence = '';

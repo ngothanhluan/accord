@@ -1,6 +1,6 @@
 ---
 baseline: 1a00c87246d983e020fc9226dc7203266b860346
-plan_hash: "fnv1a64:3e56b4927ae9a070"
+plan_hash: "fnv1a64:71f8d31cc2780325"
 ---
 
 Review mode `outcome`: one branch and no slice section. The whole plan is about 150 lines of code and skill text, 350
@@ -70,15 +70,15 @@ Tests, written first:
   reason holding `"mobile"` and `"web"`; it is the only error finding of that result.
 - `ac-3 every verifier dispatch gives the folder of the ui_repo screen and the verifier never reads this repository
   head for it`. Over every runtime the file renders, collect every miss, then `expect(bad).toEqual([])`:
-  - each rendered `verify.md`: its step 3, from `3. **Verifier.**` to `4. **Report.**`, holds `` `ui_repo` `` and
-    `folder`; the raw file is under 5975 bytes.
+  - each rendered `verify.md`: its step 3, from `3. **Verifier.**` to `4. **Report.**`, holds `` `ui_repo` ``,
+    `folder` and `clone`; the raw file is under 5975 bytes.
   - each rendered `verify-ui.md`: the section `## A screen in another repository` holds
-    `` `accord repos status <id>` `` and `` `worktree:` ``; in `## The owner check`, item 3 is, flattened, the text of
-    `packages/core/test/__golden__/rule-lines-base.txt:413` after its `packages/core/skills/accord/verify-ui.md: `
-    prefix, and the line right after item 3 starts `4. ` and holds `` `ui_repo` `` and `folder`; the raw file is at
-    most 6000 bytes.
+    `` `accord repos status <id>` ``, `` `worktree:` `` and `` `worktree: none` ``; in `## The owner check`, item 3
+    is, flattened, the text of `packages/core/test/__golden__/rule-lines-base.txt:413` after its
+    `packages/core/skills/accord/verify-ui.md: ` prefix, and the line right after item 3 starts `4. ` and holds
+    `` `ui_repo` ``, `folder` and `clone`; the raw file is at most 6000 bytes.
   - each rendered `resume.md` beside the verify stage: its `**Verify.**` paragraph, up to `**Debug.**`, holds
-    `` `ui_repo` `` and `folder`.
+    `` `ui_repo` ``, `folder` and `clone`.
   - each rendered `accord-verifier`: holds `` `owner check mode` keeps it `` and `again in the folder your caller gives
     you`, and one sentence of it holds `no folder`, `` `Result: blocked` ``, `never` and `HEAD`.
 - `ac-4 a malformed ui repository line is one load finding and gate done adds no missing-line refusal`. The file's
@@ -242,19 +242,25 @@ after: 1
 
 Text only (D-03): every dispatch of `accord-verifier` for a ticket with `ui_repo` hands it the folder the screen ran
 from: the `worktree:` folder `accord repos status <id>` prints when the plan has a slice in the `ui_repo` repository
-(`packages/cli/src/commands/repos.ts:148-158`), otherwise the clone folder `accord repos status` prints for it
-(`repos.ts:62-80`). The test written first is Task 1's ac-3 test; its fragments are the contract. State the folder
-rule in full once, in the last bullet of `## A screen in another repository` of `verify-ui.md`, and have each
-dispatch point to it, with no pointer that leads back to its own place.
-- `verify.md` step 3: for a ticket with `ui_repo`, the dispatch also gives that folder. Use the shortest phrase that
-  holds `` `ui_repo` `` and `folder`, a pointer to `./verify-ui.md` (ledger Ruling).
-- `verify-ui.md`, last bullet: it names the `worktree:` line of `accord repos status <id>` and keeps the phrases
-  `ui-skill-text.test.ts:279-288` asserts. `## The owner check`: item 3 stays byte for byte (it is base rule line
+(`packages/cli/src/commands/repos.ts:148-158`); otherwise the clone: when the plan has no slice there, the clone
+folder `accord repos status` prints for it (`repos.ts:62-80`), and when that `worktree:` line says `none` (no
+worktree recorded on this machine, `repos.ts:151-158`), the clone its `clone:` line prints (`repos.ts:149`), the
+only folder the screen can have run from here (main session Ruling on plan finding 1.1). The test written first is
+Task 1's ac-3 test; its fragments are the contract. State the folder rule in full once, in the last bullet of
+`## A screen in another repository` of `verify-ui.md`, and have each dispatch point to it, with no pointer that leads
+back to its own place.
+- `verify.md` step 3: for a ticket with `ui_repo`, the dispatch also gives that folder, the worktree or else the
+  clone. Use the shortest phrase that holds `` `ui_repo` ``, `folder` and `clone`, a pointer to `./verify-ui.md`
+  (ledger Ruling).
+- `verify-ui.md`, last bullet: it names the `worktree:` line of `accord repos status <id>`, says that a line
+  `` `worktree: none` `` means the clone, and keeps the phrases `ui-skill-text.test.ts:279-288` asserts.
+  `## The owner check`: item 3 stays byte for byte (it is base rule line
   `packages/core/test/__golden__/rule-lines-base.txt:413`); a new item 4 right after it says that for a `ui_repo`
-  ticket the `owner check mode` dispatch of item 3 also gets that folder (critic finding 1.1, ledger Ruling).
-- `resume.md`, `**Verify.**`: the resumed or restarted verifier gets that folder too. This source renders into both
-  `accord` and `accord-debug`, so it points to no `./` file the `accord-debug` folder lacks; it can name step 3 of
-  the verify stage.
+  ticket the `owner check mode` dispatch of item 3 also gets that folder, the clone when there is no worktree
+  (critic finding 1.1, ledger Ruling).
+- `resume.md`, `**Verify.**`: the resumed or restarted verifier gets that folder too, the clone when there is no
+  worktree. This source renders into both `accord` and `accord-debug`, so it points to no `./` file the
+  `accord-debug` folder lacks; it can name step 3 of the verify stage.
 - `verifier.md`, the `UI repository:` paragraph (`:47`): keeps `` `owner check mode` keeps it ``, adds that this mode
   reads `<sha>` again in the folder your caller gives you, and that with no folder given, in either mode, the block
   is `Result: blocked` and you never read this repository's HEAD for `<sha>` (ledger Rulings).

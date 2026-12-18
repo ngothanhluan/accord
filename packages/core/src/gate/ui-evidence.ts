@@ -32,7 +32,7 @@ const uiTags = (snapshot: RepoSnapshot, id: string): Set<string> =>
 
 /**
  * GitHub #549: a `ui_repo` name that `repos:` in accord/config.yml does not declare. The one check behind gate ready's `gate.ui-repo-unknown` (every lane, no claim cut-off, since `ui_repo` exists only from 0.36.0)
- * and the undeclared-name refusal of gate done's `gate.ui-evidence-missing`. The reason prints every name JSON-escaped, so a control character in the config or the ticket never reaches the terminal.
+ * and the undeclared-name refusal of gate done's `gate.ui-evidence-missing`. The reason prints every name through JSON.stringify, which only quotes it. What keeps a control character out is the schema: a `repos:` key and a ticket `ui_repo` must match `^[a-z][a-z0-9-]+$`, and a config or frontmatter that fails its schema loads as undefined, so this rule never sees such a name.
  */
 export const uiRepoUnknown: GateRule['check'] = (snapshot, id) => {
   const uiRepo = Object.hasOwn(snapshot.tickets, id) ? snapshot.tickets[id].frontmatter?.ui_repo : undefined;

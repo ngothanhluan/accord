@@ -2,6 +2,24 @@
 
 Each section lists what changes for tickets in flight and for repositories pinned to an older accord. A release pull request copies the `## Unreleased` section into its `release:` commit body and renames the section to the release version. From 0.30.0 each entry has three parts, New, Changes to watch and Fixes, and `accord upgrade` shows the Changes to watch first; earlier entries are prose.
 
+## Unreleased
+
+### New
+
+- None.
+
+### Changes to watch
+
+- `accord gate ready` refuses, with the error `gate.ui-repo-unknown` that no `strictness.levels` setting lowers, a ticket whose `ui_repo` names a repository that `repos:` does not declare, on every lane and whatever accord the ticket was claimed with, and it names the declared names. A ticket in flight with such a name now stops at ready instead of at `accord gate done`.
+- The verifier writes the `@ui` block of a `ui_repo` ticket as `Result: blocked` when its dispatch gives no folder for the other repository's screen.
+
+### Fixes
+
+- `gate.screen-unmarked` no longer reads an identifier such as `display_name`, a quoted value, a doc string, a data-table row or an outline parameter as a claim about the screen (GitHub #549).
+- A malformed `UI repository:` line is reported once, by `load.ui-repository-invalid`, with no second refusal from `accord gate done` saying the line is missing.
+- The verify stage, the owner check and a resumed verifier hand the verifier the folder of the other repository's screen: the slice's worktree when the plan has a slice there, else the clone.
+- The fix of `gate.screen-unmarked` says to drop the `@test:` tag of a scenario tagged `@ui`, and the `ui-screenshots-sibling` gap of `accord audit` no longer offers to leave `ui.screenshots` unset.
+
 ## 0.36.0 — 2026-12-18
 
 ### New

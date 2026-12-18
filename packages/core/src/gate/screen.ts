@@ -79,8 +79,8 @@ export const screenUnmarked: GateRule['check'] = (snapshot: RepoSnapshot, id) =>
     if (word === undefined) continue;
     const fix =
       markers.length === 0
-        ? 'the ticket names no screen: tag the scenario @ui, and set ui: true for a screen in this repository or ui_repo: <a repos: name> for a screen in another repository'
-        : `tag the scenario @ui so verify takes its evidence; the ticket already sets ${markers.join(' and ')}`;
+        ? 'the ticket names no screen: tag the scenario @ui and drop its @test: tag, and set ui: true for a screen in this repository or ui_repo: <a repos: name> for a screen in another repository'
+        : `tag the scenario @ui and drop its @test: tag so verify takes its evidence; the ticket already sets ${markers.join(' and ')}`;
     drafts.push({ file: ticketFile(id), line: s.line, reason: `scenario ${JSON.stringify(s.name)} says what a user sees (${JSON.stringify(word)}) but carries no @ui tag: ${fix} (GitHub #549)` });
   }
   return drafts;

@@ -122,7 +122,7 @@ export async function audit(ctx: CommandContext): Promise<number> {
   // GitHub #549: a declared web sibling with no screenshot command is a setup gap, from the same detector init and config areas use
   const sibling = siblingUiSuggestion(ctx.root, config);
   if (sibling !== undefined) {
-    gap('ui-screenshots-sibling', `${sibling.text} (evidence: ${sibling.evidence})`, "set one with accord config set ui.screenshots <command>, a command that finds the clone and starts the stack, or leave it and verify uses a person's screenshots or the owner's check; the audit changes nothing");
+    gap('ui-screenshots-sibling', `${sibling.text} (evidence: ${sibling.evidence})`, "set one with accord config set ui.screenshots <command>, a command that finds the clone and starts the stack; until one is set verify uses a person's screenshots or the owner's check; the audit changes nothing");
   }
 
   // group 3: work hygiene; reads git and files, writes nothing, fetches nothing

@@ -5,7 +5,7 @@ import { gateDone, gateReady, lintSnapshot, loadSnapshot } from '../src/index.js
 import { UI_WORDING_FROM } from '../src/round/pin.js';
 import type { GateResult, RepoSnapshot } from '../src/index.js';
 import { approved } from './helpers/approve.js';
-import { discussFor } from '../../../test/helpers/lane.js';
+import { discussFor, LANE_BODY, laneTicket } from '../../../test/helpers/lane.js';
 import { ISSUE_549_CONFIG, issue549 } from './helpers/issue-549.js';
 
 const RULE = 'gate.screen-unmarked';
@@ -16,10 +16,12 @@ interface Opts {
   config?: string;
   claim?: { pin: string } | { error: string } | null;
   slice?: string[];
+  mutate?: (snapshot: RepoSnapshot) => void;
 }
-const build = ({ ticket = issue549({ marked: false }), config = ISSUE_549_CONFIG, claim = { pin: UI_WORDING_FROM }, slice }: Opts = {}): RepoSnapshot => {
+const build = ({ ticket = issue549({ marked: false }), config = ISSUE_549_CONFIG, claim = { pin: UI_WORDING_FROM }, slice, mutate }: Opts = {}): RepoSnapshot => {
   const files: Record<string, string> = approved({ 'accord/config.yml': config, [FILE]: ticket, 'accord/tickets/T-1/discuss.md': discussFor('T-1') }, 'T-1');
   const snapshot = loadSnapshot({ files, tree: Object.keys(files).sort() });
+  mutate?.(snapshot);
   return { ...snapshot, ...(claim === null ? {} : { claimPins: { 'T-1': claim } }), ...(slice === undefined ? {} : { doneSlice: { 'T-1': slice } }) };
 };
 const ready = (o: Opts = {}): GateResult => gateReady(build(o), 'T-1');
@@ -92,5 +94,173 @@ describe('the screen-unmarked warning at gate ready (GitHub #549, UIX-01)', () =
   });
 });
 
-// Task 2 extends this file below.
-void [done, lintSnapshot];
+
+const ESC = '\u001b';
+const pinCfg = (v: string): string => ISSUE_549_CONFIG.replace(/accord: "[^"]*"/, `accord: "${v}"`);
+/** LANE_BODY with only its gherkin fence replaced. */
+const withGherkin = (lines: string[]): string => LANE_BODY.replace(/```gherkin[\s\S]*?```/, ['```gherkin', 'Feature: Screens', '', ...lines, '```'].join('\n'));
+/** One scenario: `@ac-n` plus `tag`, its name and its steps. A scenario not tagged `@ui` keeps a `@test:` tag. */
+const scenario = (n: number, name: string, steps: string[], tag = '@test:screens#case-' + n): string[] => [`  @ac-${n} ${tag}`, `  Scenario: ${name}`, ...steps.map((x) => '    ' + x), ''];
+/** The findings of an unmarked lane ticket holding one scenario with these steps. */
+const wording = (...steps: string[]): number => screen(ready({ ticket: laneTicket('T-1', { body: withGherkin(scenario(1, 'a case', steps)) }) })).length;
+
+describe('the screen-unmarked warning at gate done, under the team switch and the cut-off (GitHub #549, UIX-01)', () => {
+  it('risk:regression gate done gives the same two warnings, and with --slice ac-3 only the ac-3 finding remains (GitHub #549, UIX-01)', () => {
+    const ticket = issue549({ marked: false });
+    expect(screen(done({ ticket })).map((f) => f.line)).toEqual(screen(ready({ ticket })).map((f) => f.line));
+    expect(screen(done({ ticket })).map((f) => f.level)).toEqual(['warning', 'warning']);
+    const sliced = screen(done({ ticket, slice: ['ac-3'] }));
+    expect(sliced).toHaveLength(1);
+    expect(sliced[0].line).toBe(lineOf(ticket, 'Scenario: the chat shows that'));
+  });
+
+  it('risk:regression strictness.levels error makes both findings errors and fails gate ready, warning keeps them, and lint reports no config-floor problem for error or off (GitHub #549, UIX-01)', () => {
+    const raised = ready({ config: level('error') });
+    expect(screen(raised).map((f) => f.level)).toEqual(['error', 'error']);
+    expect(raised.verdict).toBe('fail');
+    expect(screen(done({ config: level('error') })).map((f) => f.level)).toEqual(['error', 'error']);
+    expect(screen(ready({ config: level('warning') })).map((f) => f.level)).toEqual(['warning', 'warning']);
+    for (const v of ['off', 'error']) {
+      const problems = lintSnapshot(build({ config: level(v) })).findings.filter((f) => f.rule === 'lint.config-floor');
+      expect(problems, v).toEqual([]);
+    }
+  });
+
+  it('risk:regression a claim pin 0.35.0 gives no finding, the working-tree pin decides with no claim fact, and a failed claim read applies the rule (GitHub #549, UIX-01)', () => {
+    expect(screen(ready({ claim: { pin: '0.35.0' } }))).toEqual([]);
+    expect(screen(ready({ claim: null, config: pinCfg('0.35.0') }))).toEqual([]);
+    expect(screen(ready({ claim: null, config: pinCfg(UI_WORDING_FROM) }))).toHaveLength(2);
+    expect(screen(ready({ claim: { error: 'git failed' } }))).toHaveLength(2);
+  });
+
+  it('risk:regression lanes L and P get the warning; lane S, lane R and no lane line get none, also for a @ui scenario with no marker (GitHub #549, UIX-01)', () => {
+    const plain = issue549({ marked: false });
+    for (const lane of ['L', 'P']) expect(screen(ready({ ticket: plain.replace('lane: M', 'lane: ' + lane) })), lane).toHaveLength(2);
+    const tagged = unmarked549();
+    for (const t of [plain, tagged]) {
+      for (const lane of ['S', 'R']) expect(screen(ready({ ticket: t.replace('lane: M', 'lane: ' + lane) })), lane).toEqual([]);
+      expect(screen(ready({ ticket: t.replace('lane: M\n', '') })), 'no lane').toEqual([]);
+    }
+  });
+
+  it('risk:regression on an unmarked ticket a @ui screen scenario beside an untagged one gives the marker finding at the @ui scenario and the wording finding at the untagged one (GitHub #549, UIX-01)', () => {
+    const ticket = issue549({ marked: false }).replace('@ac-2 @test:notice#leaves-reply', '@ac-2 @ui');
+    const f = screen(ready({ ticket }));
+    expect(f).toHaveLength(2);
+    const marker = f.find((x) => x.line === lineOf(ticket, 'Scenario: the chat leaves only'))!;
+    const wordingFinding = f.find((x) => x.line === lineOf(ticket, 'Scenario: the chat shows that'))!;
+    expect(marker.reason).toContain('ui_repo: ');
+    expect(marker.reason).toContain('ui: true');
+    expect(marker.reason).toContain('1 tagged @ui');
+    expect(wordingFinding.reason).toContain('carries no @ui tag');
+  });
+
+  it('risk:regression the marker case is one finding at gate done, an error under strictness error, gone under off or a 0.35.0 claim, and gone when the slice holds no @ui scenario (GitHub #549, UIX-01)', () => {
+    const ticket = unmarked549();
+    const line = lineOf(ticket, 'Scenario: the chat leaves only');
+    expect(screen(done({ ticket })).map((f) => [f.level, f.line])).toEqual([['warning', line]]);
+    const raised = ready({ ticket, config: level('error') });
+    expect(screen(raised).map((f) => f.level)).toEqual(['error']);
+    expect(raised.verdict).toBe('fail');
+    expect(screen(done({ ticket, config: level('error') })).map((f) => f.level)).toEqual(['error']);
+    expect(screen(ready({ ticket, config: level('off') }))).toEqual([]);
+    expect(screen(ready({ ticket, claim: { pin: '0.35.0' } }))).toEqual([]);
+    expect(screen(done({ ticket, claim: { pin: '0.35.0' } }))).toEqual([]);
+    expect(screen(done({ ticket, slice: ['ac-1'] }))).toEqual([]);
+    expect(screen(done({ ticket, slice: ['ac-3'] }))).toHaveLength(1);
+  });
+
+  it('risk:regression the marker case is silent when ui: true or ui_repo is set, and when the ticket has no @ui scenario and no screen word (GitHub #549, UIX-01)', () => {
+    expect(screen(ready({ ticket: unmarked549().replace('ui: false', 'ui: true') }))).toEqual([]);
+    expect(screen(ready({ ticket: issue549({ marked: true }) }))).toEqual([]);
+    expect(screen(ready({ ticket: laneTicket('T-1') }))).toEqual([]);
+  });
+
+  it('risk:regression a marked ticket (ui: true, or ui_repo web) with an untagged screen scenario gets one finding naming @ui and the marker it sets; tagged or with no screen word it gets none (GitHub #549, UIX-01)', () => {
+    const untagged = withGherkin(scenario(1, 'rows', ['Given rows', 'When it loads', 'Then the list shows three rows']));
+    const tagged = withGherkin(scenario(1, 'rows', ['Given rows', 'When it loads', 'Then the list shows three rows'], '@ui'));
+    const cases: { name: string; make: (body: string) => string; set: string }[] = [
+      { name: 'ui: true', make: (body) => laneTicket('T-1', { body }).replace('ui: false', 'ui: true'), set: 'ui: true' },
+      { name: 'ui_repo', make: (body) => laneTicket('T-1', { body, frontmatter: ['ui_repo: web'] }), set: 'ui_repo: "web"' },
+    ];
+    for (const c of cases) {
+      const f = screen(ready({ ticket: c.make(untagged) }));
+      expect(f, c.name).toHaveLength(1);
+      expect(f[0].reason, c.name).toContain('@ui');
+      expect(f[0].reason, c.name).toContain(c.set);
+      expect(screen(ready({ ticket: c.make(tagged) })), c.name).toEqual([]);
+      expect(screen(ready({ ticket: c.make(LANE_BODY) })), c.name).toEqual([]);
+    }
+  });
+
+  it('risk:security a ui_repo value holding an ESC character is printed escaped in the marked-ticket reason (GitHub #549, UIX-01)', () => {
+    const hostile = 'we' + ESC + '[31mb';
+    const f = screen(ready({ ticket: issue549({ marked: true, untagged: ['ac-3'] }), mutate: (snapshot) => void (snapshot.tickets['T-1'].frontmatter!.ui_repo = hostile) }));
+    expect(f).toHaveLength(1);
+    expect(f[0].reason).not.toContain(ESC);
+    expect(f[0].reason).toContain('\\u001b');
+  });
+
+  it('risk:parsing a word counts only between non-letters: showcase, disappears, displayer and an accented letter before shows do not match; Shows, appears. and two spaces in leaves only do (GitHub #549, UIX-01)', () => {
+    for (const step of ['Then the showcase opens', 'Then the error disappears', 'Then the displayer is set', 'Then the éshows field is set']) expect(wording(step), step).toBe(0);
+    for (const step of ['Then the list Shows three rows', 'Then the badge appears.', 'Then the chat leaves  only the reply']) expect(wording(step), step).toBe(1);
+  });
+
+  it('risk:parsing no scenario, no Then step, words in Given, When, Background, the Examples step and quotes or backticks give no finding (GitHub #549, UIX-01)', () => {
+    expect(screen(ready({ ticket: laneTicket('T-1', { body: withGherkin([]) }) }))).toEqual([]);
+    expect(wording('Given the page shows a list', 'When it appears')).toBe(0);
+    const background = withGherkin(['  Background:', '    Given the dashboard shows totals', '', ...scenario(1, 'totals', ['When it loads', 'Then a total is stored'])]);
+    expect(screen(ready({ ticket: laneTicket('T-1', { body: background }) }))).toEqual([]);
+    const outline = withGherkin([
+      '  @ac-1 @test:screens#outline',
+      '  Scenario Outline: totals',
+      '    Given a row',
+      '    Then a total is stored',
+      '',
+      '    Examples:',
+      '      | note |',
+      '      | shows |',
+      '',
+    ]);
+    expect(screen(ready({ ticket: laneTicket('T-1', { body: outline }) }))).toEqual([]);
+    expect(wording('Then the body is "shows"')).toBe(0);
+    expect(wording('Then the log holds `displayed`')).toBe(0);
+  });
+
+  it('risk:parsing an And after Then is an outcome step and an And after When is not, the first word in step order is named, and findings come in ticket order (GitHub #549, UIX-01)', () => {
+    expect(wording('Then a row is stored', 'And the list shows it')).toBe(1);
+    expect(wording('Then a row is stored', 'When the page reloads', 'And the list shows it')).toBe(0);
+    const ticket = laneTicket('T-1', {
+      body: withGherkin([
+        ...scenario(1, 'first', ['Then the badge appears', 'And the list shows it']),
+        ...scenario(2, 'second', ['Then the panel is displayed']),
+        ...scenario(3, 'third', ['Then a row is stored', 'But the chat leaves only the reply']),
+      ]),
+    });
+    const f = screen(ready({ ticket }));
+    expect(f).toHaveLength(3);
+    expect(f.map((x) => x.line)).toEqual([...f.map((x) => x.line)].sort((a, b) => a - b));
+    expect(f[0].reason).toContain('"first"');
+    expect(f[0].reason).toContain('"appears"');
+    expect(f[0].reason).not.toContain('"shows"');
+    expect(f[1].reason).toContain('"second"');
+    expect(f[2].reason).toContain('"third"');
+    expect(f[2].reason).toContain('"leaves only"');
+  });
+
+  it('risk:security a step holding an ESC character gives a reason with no ESC and no step text, and a scenario name holding an ESC is printed escaped in the wording and the marker reason (GitHub #549, UIX-01)', () => {
+    const step = `Then the list shows ${ESC}[31msecret${ESC}[0m rows`;
+    const f = screen(ready({ ticket: laneTicket('T-1', { body: withGherkin(scenario(1, 'a case', [step])) }) }));
+    expect(f).toHaveLength(1);
+    expect(f[0].reason).not.toContain(ESC);
+    expect(f[0].reason).not.toContain('secret');
+
+    const named = laneTicket('T-1', { body: withGherkin([...scenario(1, `bad ${ESC}[31mname`, ['Then the list shows rows']), ...scenario(2, `tagged ${ESC}[32mname`, ['Then a row is stored'], '@ui')]) });
+    const both = screen(ready({ ticket: named }));
+    expect(both).toHaveLength(2);
+    for (const x of both) {
+      expect(x.reason).not.toContain(ESC);
+      expect(x.reason).toContain('\\u001b');
+    }
+  });
+});

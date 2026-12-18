@@ -1,6 +1,6 @@
 // GitHub #549: the intent stage asks, when the scenarios are written, which of them describe what a user sees and whether that screen is in this repository or in another one that
 // `repos:` names. A scenario a user sees is tagged `@ui`; a screen here sets `ui: true`, a screen elsewhere sets `ui_repo: <name>` and keeps `ui: false`, so a ticket whose screen is in
-// another repository never enters the UI build path. Asserted over the RENDERED text of every tool a runtime loads.
+// another repository never enters the UI build path. The type-change copy list of ids.md names `ui_repo` right after `ui`. Asserted over the RENDERED text of every tool a runtime loads.
 import { expect, it } from 'vitest';
 import { skillDirs, skillTargets } from '../src/index.js';
 import type { AccordConfig } from '../src/index.js';
@@ -34,6 +34,15 @@ function renderedIntent(): Rendered[] {
       return { label: `${runtime}: ${path}`, text: targets.find((t) => t.path === path)?.text ?? '' };
     });
   });
+}
+
+/** Every rendered ids.md of every runtime: one per skill directory that carries it. */
+function renderedIds(): Rendered[] {
+  return RUNTIMES.flatMap((runtime) =>
+    skillTargets(config(runtime))
+      .filter((t) => t.path.endsWith('/ids.md'))
+      .map((t) => ({ label: `${runtime}: ${t.path}`, text: t.text })),
+  );
 }
 
 it('risk:regression every runtime renders the intent question about where a user sees a screen, inside step 6, with the step 5 and 6 headings unchanged (GitHub #549)', () => {
@@ -73,5 +82,13 @@ it('risk:regression the rendered intent text names no rule id, no warning and no
     if (/\bwarnings?\b/i.test(f.text)) bad.push(`${f.label}: names a warning`);
     if (/\b(?:Ready|Done)\b(?! when\b)/.test(f.text)) bad.push(`${f.label}: names a gate verdict`);
   }
+  expect(bad).toEqual([]);
+});
+
+it('risk:regression every rendered ids.md lists ui_repo in the type-change copy list right after ui (GitHub #549, D-04)', () => {
+  const files = renderedIds();
+  // accord, accord-debug, accord-resolve-pr and accord-upgrade carry one ids.md each, in every runtime that loads skills.
+  expect(files.length).toBeGreaterThanOrEqual(4);
+  const bad = files.filter((f) => !flat(f.text).includes('`title`, `ui`, `ui_repo`, `design`,')).map((f) => f.label);
   expect(bad).toEqual([]);
 });

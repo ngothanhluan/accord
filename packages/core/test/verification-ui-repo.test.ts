@@ -51,3 +51,36 @@ describe('the UI repository label', () => {
     expect(verification.blocks[0]).toEqual({ acTag: 'ac-1', name: 'one', line: 7, result: 'pass', evidence: 'src/a.ts' });
   });
 });
+
+it('risk:parsing an unreadable first ui repository line is kept as its line and a readable or absent one is not', () => {
+  const one = (...block: string[]) => read(...block).verification.blocks[0];
+  // line 9 is the first line after `Result: pass`
+  for (const good of ['UI repository: web abc1234', 'UI repository: web ' + 'A'.repeat(40), 'UI repository: web  abc1234']) {
+    const b = one(good, 'Evidence: src/a.ts');
+    expect(b, good).toHaveProperty('uiRepo');
+    expect(b, good).not.toHaveProperty('uiRepoUnread');
+  }
+  for (const placed of [
+    ['UI repository: web abc1234', 'Evidence: src/a.ts', 'src/b.ts'],
+    ['Evidence: src/a.ts', 'UI repository: web abc1234', 'src/b.ts'],
+    ['Evidence: src/a.ts', 'src/b.ts', 'UI repository: web abc1234'],
+  ]) {
+    const b = one(...placed);
+    expect(b, placed.join('|')).toHaveProperty('uiRepo');
+    expect(b, placed.join('|')).not.toHaveProperty('uiRepoUnread');
+  }
+  for (const bad of ['UI repository:', 'UI repository: web', 'UI repository: abc1234', 'UI repository: Web abc1234', 'UI repository: web xyz1234', 'UI repository: web abc1234 extra', 'UI repository: web abc12']) {
+    const b = one(bad, 'Evidence: src/a.ts');
+    expect(b, bad).toHaveProperty('uiRepoUnread', 9);
+    expect(b, bad).not.toHaveProperty('uiRepo');
+  }
+  const goodThenBad = one('UI repository: web abc1234', 'UI repository: Web abc1234', 'Evidence: src/a.ts');
+  expect(goodThenBad).toHaveProperty('uiRepo');
+  expect(goodThenBad).not.toHaveProperty('uiRepoUnread');
+  const badThenGood = one('UI repository: Web abc1234', 'UI repository: web abc1234', 'Evidence: src/a.ts');
+  expect(badThenGood).toHaveProperty('uiRepoUnread', 9);
+  expect(badThenGood).not.toHaveProperty('uiRepo');
+  const none = one('Evidence: src/a.ts');
+  expect(none).not.toHaveProperty('uiRepo');
+  expect(none).not.toHaveProperty('uiRepoUnread');
+});

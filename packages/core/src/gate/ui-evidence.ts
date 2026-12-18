@@ -89,7 +89,8 @@ export const uiEvidenceMissing: GateRule['check'] = (snapshot, id) => {
     if (uiRepo !== undefined && b.uiRepo !== undefined && b.uiRepo.name !== uiRepo) {
       refuse(`with a UI repository: line naming ${JSON.stringify(b.uiRepo.name)}, but the ticket's ui_repo is ${JSON.stringify(uiRepo)}; the line must name the ticket's own ui_repo`);
     }
-    if (uiRepo !== undefined && b.uiRepo === undefined) {
+    // an unreadable line is already the loader's load.ui-repository-invalid, so it is not also reported as missing
+    if (uiRepo !== undefined && b.uiRepo === undefined && b.uiRepoUnread === undefined) {
       const name = REPO_NAME.test(uiRepo) ? uiRepo : JSON.stringify(uiRepo);
       refuse(`with no UI repository: line; the ticket's ui_repo is ${JSON.stringify(uiRepo)}, so record UI repository: ${name} <the commit of that repository the screen ran at>`);
     }

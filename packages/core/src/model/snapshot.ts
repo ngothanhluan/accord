@@ -264,6 +264,7 @@ export interface EvidenceBlock {
   evidenceCommit?: string; // Phase 11 D-11: the `Evidence commit:` line, 7 to 40 hexadecimal characters; undefined when absent or invalid (finding load.evidence-commit-invalid)
   owner?: string; // Phase 11 D-16: the words inside the quotes of the `Owner: "<words>"` line; undefined when absent, unquoted or empty
   uiRepo?: { name: string; sha: string }; // GitHub #549: the `UI repository: <name> <sha>` line of a block whose screen lives in another repository; undefined when absent or unreadable (finding load.ui-repository-invalid)
+  uiRepoUnread?: number; // BUG-LN-29: Markdown line of the first `UI repository:` line when it does not read as <name> <sha>; absent when the block has no such line or its first one reads, never set with uiRepo
 }
 
 /**

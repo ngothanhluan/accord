@@ -99,6 +99,7 @@ import {
   ticketUnknown,
 } from './ready.js';
 import { uiEvidenceMissing } from './ui-evidence.js';
+import { screenUnmarked } from './screen.js';
 import {
   commitAfterReview,
   readyMissing,
@@ -205,6 +206,9 @@ const RESEARCH_BUDGET_UNANSWERED: GateRule = {
   check: researchBudgetUnanswered,
 };
 
+/** GitHub #549: one row for both gates. A scenario that says what a user sees without a `@ui` tag, on a marked or an unmarked ticket, and a `@ui` scenario on a ticket that sets neither `ui: true` nor `ui_repo`. A warning a team may raise. */
+const SCREEN_UNMARKED: GateRule = { id: 'gate.screen-unmarked', level: 'warning', profiles: ['build', 'maintain'], check: screenUnmarked };
+
 export const READY_RULES: readonly GateRule[] = [
   TICKET_UNKNOWN,
   RULESET_CHANGED,
@@ -216,6 +220,7 @@ export const READY_RULES: readonly GateRule[] = [
   { id: 'gate.ears-missing', level: 'error', profiles: ['build', 'maintain'], check: earsMissing },
   { id: 'gate.approach-empty', level: 'error', profiles: ['build', 'maintain'], check: approachEmpty },
   { id: 'gate.approach-design-missing', level: 'warning', profiles: ['build', 'maintain'], check: approachDesignMissing },
+  SCREEN_UNMARKED,
   { id: 'gate.discuss-missing', level: 'error', profiles: ['build', 'maintain'], check: discussMissing },
   { id: 'gate.discuss-unmapped', level: 'error', profiles: ['build', 'maintain'], check: discussUnmapped },
   SECTION_EMPTY,
@@ -352,6 +357,7 @@ export const DONE_RULES: readonly GateRule[] = [
   { id: 'gate.result-not-pass', level: 'error', profiles: ['build', 'maintain'], check: resultNotPass },
   // Phase 11 D-10, D-11, D-16: a `@ui` pass names its tier and holds that tier's evidence; behind UI_EVIDENCE_FROM through claimPinBefore. Lane S and lane R Done tables hold no verification.md, so no row there
   { id: 'gate.ui-evidence-missing', level: 'error', profiles: ['build', 'maintain'], check: uiEvidenceMissing },
+  SCREEN_UNMARKED,
   { id: 'gate.commit-missing', level: 'error', profiles: ['build', 'maintain'], check: commitMissing },
   { id: 'gate.sha-too-short', level: 'error', profiles: ['build', 'maintain'], check: shaTooShort },
   { id: 'gate.ac-hash-missing', level: 'error', profiles: ['build', 'maintain'], check: acHashMissing },

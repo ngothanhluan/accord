@@ -27,6 +27,8 @@ ui: false
 # verified_hash:
 # verified_commit:
 ruleset: "0.36.0"
+approved_hash: "fnv1a64:e96adcf11a4b7b81"
+ac_hash: "fnv1a64:1bc2d72b817d4ac5"
 ---
 
 ## Intent

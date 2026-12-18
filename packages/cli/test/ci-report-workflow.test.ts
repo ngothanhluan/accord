@@ -9,7 +9,7 @@
 //      "which runs were asked about, which artifact was downloaded" become assertions.
 // Every expression of the workflow reaches the script through the step's `env:`; the executed cases
 // replace only those values (token, repository, head sha) with test values, as a runner would supply them.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
@@ -210,6 +210,25 @@ const GH_STUB = [
   '',
 ].join('\n');
 
+// The step calls `timeout`, a GNU coreutils command the ubuntu runner has and macOS does not. Where the host lacks
+// it, a minimal stand-in goes first on PATH: it runs the command, kills it after the given seconds, and exits with
+// the command's status (or 143 when it killed it; the step only tests for non-zero). Where the host has the real
+// one, nothing is added, so ubuntu keeps exercising the real command. The watcher's output goes to /dev/null so a
+// `$(...)` capture ends with the command, not with the watcher's sleep.
+const HOST_HAS_TIMEOUT = !noBash && spawnSync(BASH, ['-c', 'command -v timeout'], { stdio: 'ignore' }).status === 0;
+const TIMEOUT_SHIM = [
+  '#!/bin/sh',
+  'secs=$1; shift',
+  '"$@" &',
+  'pid=$!',
+  '( sleep "$secs"; kill "$pid" ) >/dev/null 2>&1 &',
+  'watcher=$!',
+  'wait "$pid"; rc=$?',
+  'kill "$watcher" >/dev/null 2>&1',
+  'exit "$rc"',
+  '',
+].join('\n');
+
 const TEST_VALUES: Record<string, string> = { GH_TOKEN: 'test-token', REPO: 'owner/repo', HEAD_SHA: SHA };
 
 const folders: string[] = [];
@@ -240,6 +259,10 @@ function runStep(files: Record<string, string>, env: Record<string, string> = {}
   mkdirSync(bin, { recursive: true });
   writeFileSync(join(bin, 'gh'), GH_STUB);
   chmodSync(join(bin, 'gh'), 0o755);
+  if (!HOST_HAS_TIMEOUT) {
+    writeFileSync(join(bin, 'timeout'), TIMEOUT_SHIM);
+    chmodSync(join(bin, 'timeout'), 0o755);
+  }
   writeFileSync(join(dir, 'script.sh'), REPORT_STEP.run ?? '');
   writeFileSync(join(dir, 'calls.log'), '');
   for (const [name, text] of Object.entries(files)) {

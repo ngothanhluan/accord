@@ -30,26 +30,59 @@ ruleset: "0.36.0"
 ---
 
 ## Intent
-<!-- At most five lines: why, for whom, how success is measured, and what this does not do. -->
+Why: the review of accord 0.36.0 found that the new screen warning fires on API data and a ticket can name a screen repository that does not exist until the build is over.
+For whom: teams that pin 0.36.0 and keep backend tickets next to a screen in another repository.
+Success: an API-only ticket gets no screen warning, a wrong `ui_repo` name stops at ready, and the verifier is told which folder holds the other repository's screen; shipped as 0.36.1.
+Not in scope: a new rule that proves which repository a recorded commit came from, and the cut-off version of the warning, which stays 0.36.0.
+Expected size: 6 tasks
 
 ## Acceptance criteria
-<!-- One fenced gherkin block; every scenario tagged @ac-n with a unique n; 2 to 5 scenarios.
-A scenario that is not @ui also carries one @test:<id> tag naming the one test that proves it; `accord task-done` writes it from the plan's `(@ac-n)` marker, not by hand; it is outside the AC hash. -->
 ```gherkin
 Feature: BUG-LN-29
 
   @ac-1
-  Scenario: <observable outcome>
-    Given ...
-    When ...
-    Then ...
+  Scenario: Data in a step is not read as a claim about the screen
+    Given a lane M ticket claimed at 0.36.0 or later whose scenario has no @ui tag
+    And its outcome steps carry the words show, shown or display only inside an identifier such as display_name, inside a quoted or triple-quoted value, or in a data-table row
+    When gate ready and gate done run
+    Then neither reports gate.screen-unmarked for that scenario
+    And a scenario whose outcome names, in plain prose, what a user sees on a screen still reports it
+
+  @ac-2
+  Scenario: A ui_repo name that repos does not declare stops at ready
+    Given a ticket whose ui_repo names a repository that repos: in config.yml does not declare
+    When gate ready runs
+    Then it refuses with an error that names the unknown repository and the declared names
+    And the same ticket no longer reaches the build before the refusal
+
+  @ac-3
+  Scenario: The verifier is handed the folder of the other repository's screen
+    Given a ticket whose ui_repo names a declared repository
+    When the verify stage dispatches the verifier
+    Then the dispatch text gives the verifier the clone folder that accord repos status prints for that repository
+    And the verifier records the commit read from that folder, never the commit of this repository
+
+  @ac-4
+  Scenario: A malformed UI repository line is reported once
+    Given a verification record with a UI repository line that has no valid name and commit
+    When accord loads it and gate done runs
+    Then the problem is reported by one finding that names the line
+    And gate done adds no second refusal saying the line is missing
+
+  @ac-5
+  Scenario: The warning texts say what to do and nothing false
+    Given the gate.screen-unmarked fix text and the ui-screenshots-sibling audit text
+    When a person reads them
+    Then the fix text says that tagging a scenario @ui means dropping its @test tag
+    And the audit text does not offer to leave the gap while a command is unset
 ```
 
 ## Vetoes
-<!-- What the owner forbids, in the owner's own words, one item per line. -->
+<!-- None stated. -->
 
 ## Decisions
-<!-- Settled answers, one per line: - D-01 <decision> — "<the owner's sentence>" -->
+- D-01 Fix the three warnings and the three info items of the 0.36.0 review now, as a patch release 0.36.1, and do not queue them in the backlog — "Follow the proposal" (the proposal: fix them now in 0.36.1)
+- D-02 This is a lane M ticket — "A and M" (answering the lane proposal, M)
 
 ## Corrections
 <!-- Every correction the owner makes, verbatim, appended and never edited. -->

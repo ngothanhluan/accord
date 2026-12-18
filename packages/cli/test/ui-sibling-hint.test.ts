@@ -18,7 +18,8 @@ vi.mock('node:child_process', async (orig) => {
   const logged =
     <F extends (...a: never[]) => unknown>(fn: F) =>
     (...args: Parameters<F>): ReturnType<F> => {
-      spawned.push([String(args[0]), ...(Array.isArray(args[1]) ? args[1].map(String) : [])].join(' '));
+      const rest: unknown = args[1];
+      spawned.push([String(args[0]), ...(Array.isArray(rest) ? rest.map(String) : [])].join(' '));
       return fn(...args) as ReturnType<F>;
     };
   return { ...actual, execFileSync: logged(actual.execFileSync), execSync: logged(actual.execSync), spawnSync: logged(actual.spawnSync), spawn: logged(actual.spawn), execFile: logged(actual.execFile), exec: logged(actual.exec) };

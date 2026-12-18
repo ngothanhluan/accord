@@ -60,6 +60,8 @@ Read before you start: the ticket `accord/tickets/<id>.md`.
 
    Before you rewrite a queued Intent, follow `./intent-research.md`. When the `branch` of `accord/config.yml` holds `{type}`, check the ticket's `change:` against the work the interview settled; when another of the words `branch_types` lists in `accord/config.yml` fits better (`accord config areas` prints the default list when the key is absent), propose it and write it on the owner's yes. The claim branch keeps its name.
 
+   Before you write the scenarios, ask the owner which of them describe what a user sees, and whether that screen is in this repository or in another one that `repos:` in `accord/config.yml` names. Ask it on every ticket, backend work included, as `./ask.md` says. Tag each scenario a user sees `@ui`, with no `@test:` tag. For a screen in this repository set `ui: true`. For a screen in another repository set `ui_repo: <name>` with that `repos:` name and keep `ui: false`; verify then takes that scenario's evidence against the running screen of that repository.
+
 7. **Write back** your understanding. Separate what the owner said from what
    you assumed, and invite correction. From ruleset 0.24.0 the assumptions
    include the parts, the smallest version and the expected size of step 3. Then commit `accord/tickets/<id>.md`,

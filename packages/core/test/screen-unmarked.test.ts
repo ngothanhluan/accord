@@ -293,3 +293,58 @@ it('ac-1 data in an outcome step raises no screen warning at ready or done while
     expect(screen(r).map((f) => f.line), name).toEqual([line]);
   }
 });
+
+/** The findings of an unmarked lane ticket holding the given gherkin lines, opened with a four-backtick fence so a three-backtick doc string fits inside. */
+const wordingFenced = (lines: string[]): number => {
+  const body = LANE_BODY.replace(/```gherkin[\s\S]*?```/, ['````gherkin', 'Feature: Screens', '', ...lines, '````'].join('\n'));
+  return screen(ready({ ticket: laneTicket('T-1', { body }) })).length;
+};
+/** One outline scenario: the given steps, then an Examples table. */
+const outline = (steps: string[]): string[] => [
+  '  @ac-1 @test:screens#case-1',
+  '  Scenario Outline: a case',
+  ...steps.map((x) => '    ' + x),
+  '',
+  '    Examples:',
+  '      | field |',
+  '      | name  |',
+  '',
+];
+
+it('risk:parsing doc strings table rows identifiers and outline parameters are values while hyphens slashes single quotes and a final dot stay prose', () => {
+  const docStrings: string[][] = [
+    ['Then the body is', '  """', '  the list shows rows', '  """'],
+    ['Then the body is', '  """json', '  {"label": "shown"}', '  """'],
+    ['Then the body is', '  """', '  say "hi" and it shows', '  """'],
+    ['Then the body is', '  """', '  first line', '  the list shows rows', '  and it appears', '  """'],
+    ['Then the body is', '  """', '  the list shows a |', '  """'],
+    ['Then the body is', '  """', '  """'],
+  ];
+  for (const steps of docStrings) expect(wording(...steps), steps.join(' / ')).toBe(0);
+  const backtickDoc = ['Then the body is', '  ```', '  the list shows rows', '  ```'];
+  expect(wordingFenced(scenario(1, 'a case', backtickDoc)), 'three-backtick delimiter').toBe(0);
+  const tripleInside = ['Then the body is', '  ```', '  a """ list shows rows', '  ```'];
+  expect(wordingFenced(scenario(1, 'a case', tripleInside)), 'content holding three quotes').toBe(0);
+
+  const tables: string[][] = [
+    ['Then the rows are', '  | state |', '  | shown |'],
+    ['Then the rows are', '  | state | note |', '  | a | displayed |', '  | b | appears |'],
+    ['Then the rows are', '  | shown | note |', '  | a | b |'],
+    ['Then the rows are', '  | state | note |', '  | shown | |'],
+    ['Then the rows are', '  | state |', '  | a\\|shows |'],
+  ];
+  for (const steps of tables) expect(wording(...steps), steps.join(' / ')).toBe(0);
+
+  for (const id of ['display_name', 'show_archived', 'is_shown', '_displayed', 'user.display', 'display.name', 'item2.shows', 'shows.2']) {
+    expect(wording(`Then the field ${id} is set`), id).toBe(0);
+  }
+
+  for (const steps of [['Then the field <display> is set'], ['Then the value <shown value> is kept']]) {
+    expect(screen(ready({ ticket: laneTicket('T-1', { body: withGherkin(outline(steps)) }) })), steps[0]).toEqual([]);
+  }
+  expect(screen(ready({ ticket: laneTicket('T-1', { body: withGherkin(outline(['Then the <field> is shown'])) }) }))).toHaveLength(1);
+
+  for (const step of ['Then the list has show-more', 'Then the list has show/hide', "Then the list holds 'shows'", 'Then the badge appears.', 'Then the list Shows rows', 'Then the list shows a | b']) {
+    expect(wording(step), step).toBe(1);
+  }
+});

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { gateDone, gateReady, loadSnapshot, UI_EVIDENCE_FROM } from '../src/index.js';
 import type { GateResult, RepoSnapshot } from '../src/index.js';
 import { approved } from './helpers/approve.js';
-import { CONFIG } from '../../../test/helpers/lane.js';
+import { CONFIG, discussFor } from '../../../test/helpers/lane.js';
 import { ISSUE_549_CONFIG, issue549 } from './helpers/issue-549.js';
 
 const RULE = 'gate.ui-evidence-missing';
@@ -145,4 +145,36 @@ describe('a ticket marked only with ui_repo is asked for no design at gate ready
     expect(ready(marked)).toEqual([]);
     expect(ready(marked.replace('ui: false', 'ui: true')).length).toBeGreaterThan(0);
   });
+});
+
+it('ac-2 gate ready refuses a ui_repo that repos does not declare naming it and the declared names', () => {
+  const ready = (ticket: string): GateResult => {
+    const files: Record<string, string> = approved({ 'accord/config.yml': ISSUE_549_CONFIG, 'accord/tickets/T-1.md': ticket, 'accord/tickets/T-1/discuss.md': discussFor('T-1') }, 'T-1');
+    const snapshot = loadSnapshot({ files, tree: Object.keys(files).sort() });
+    return gateReady({ ...snapshot, claimPins: { 'T-1': { pin: UI_EVIDENCE_FROM } } }, 'T-1');
+  };
+  const declared = ready(issue549({ marked: true }));
+  expect(declared.findings.filter((f) => f.level === 'error'), 'a declared ui_repo is ready').toEqual([]);
+
+  const marked = issue549({ marked: true });
+  const mobile = marked.replace('ui_repo: web', 'ui_repo: mobile');
+  expect(mobile).not.toBe(marked);
+  const r = ready(mobile);
+  expect(r.verdict).toBe('fail');
+  const errors = r.findings.filter((f) => f.level === 'error');
+  expect(errors.map((f) => f.rule)).toEqual(['gate.ui-repo-unknown']);
+  expect(errors[0]).toMatchObject({ level: 'error', file: 'accord/tickets/T-1.md', pointer: '/ui_repo' });
+  expect(errors[0].reason).toContain('"mobile"');
+  expect(errors[0].reason).toContain('"web"');
+});
+
+it('ac-4 a malformed ui repository line is one load finding and gate done adds no missing-line refusal', () => {
+  const rules = ['load.ui-repository-invalid', RULE];
+  const found = (r: GateResult) => r.findings.filter((f) => rules.includes(f.rule));
+  expect(found(done()), 'a full record gives neither').toEqual([]);
+
+  const r = done({ verification: text(block(2, 'leaves reply', 'UI repository: Web abc1234'), block(3, 'no reply yet', LABEL), block(4, 'running', LABEL)) });
+  const hit = found(r);
+  expect(hit.map((f) => f.rule)).toEqual(['load.ui-repository-invalid']);
+  expect(hit[0]).toMatchObject({ file: FILE, line: 11 });
 });

@@ -264,3 +264,32 @@ describe('the screen-unmarked warning at gate done, under the team switch and th
     }
   });
 });
+
+it('ac-1 data in an outcome step raises no screen warning at ready or done while plain prose still does', () => {
+  const scenarios = [
+    scenario(1, 'identifier display_name', ['Then the response holds display_name']),
+    scenario(2, 'identifier show_archived', ['Then the filter show_archived is off']),
+    scenario(3, 'dotted identifier', ['Then the field user.display is set']),
+    scenario(4, 'quoted value', ['Then the reply is "shown"']),
+    scenario(5, 'doc string', ['Then the body is', '  """', '  the list shows rows', '  """']),
+    scenario(6, 'data table', ['Then the rows are', '  | state |', '  | shown |']),
+    [
+      '  @ac-7 @test:screens#case-7',
+      '  Scenario Outline: placeholder',
+      '    Given a record',
+      '    Then the field <display> is set',
+      '',
+      '    Examples:',
+      '      | display |',
+      '      | name |',
+      '',
+    ],
+    scenario(8, 'plain prose', ['Then the list shows three rows']),
+  ];
+  const ticket = laneTicket('T-1', { body: withGherkin(scenarios.flat()) });
+  const line = lineOf(ticket, 'Scenario: plain prose');
+  expect(line, 'the plain scenario is in the ticket').toBeGreaterThan(0);
+  for (const [name, r] of [['ready', ready({ ticket })], ['done', done({ ticket })]] as const) {
+    expect(screen(r).map((f) => f.line), name).toEqual([line]);
+  }
+});

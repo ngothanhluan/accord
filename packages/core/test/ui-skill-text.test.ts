@@ -314,3 +314,21 @@ it('risk:regression every rendered verifier writes UI repository: <name> <sha> i
   }
   expect(bad).toEqual([]);
 });
+
+it('risk:regression every rendered repos.md keeps its rule and states the verifier\'s one read of a screen\'s commit as the exception, in one sentence before the other-clone section (GitHub #549, D-12)', () => {
+  const bad: string[] = [];
+  const files = rendered('verify', 'repos.md');
+  if (files.length === 0) bad.push('repos.md is not rendered');
+  for (const f of files) {
+    for (const p of lacks(f.text, ['Every fact about the other repository comes from an accord command.', 'This session runs no git there', 'runs no git in another folder', 'the one exception'])) {
+      bad.push(f.label + ' lacks: ' + p);
+    }
+    const top = between(f.text, '# A ticket across repositories', '## The other clone');
+    const sentences = top.split(/(?<=\.) /).filter((s) => s.includes('exception'));
+    if (sentences.length !== 1) bad.push(f.label + ' holds ' + sentences.length + ' sentences with the word exception before the other-clone section');
+    else for (const p of lacks(sentences[0] ?? '', ['`ui_repo`', 'the verifier', '`git rev-parse HEAD`', 'changes nothing there', '`./verify-ui.md`'])) bad.push(f.label + ' exception sentence lacks: ' + p);
+    if (/git\s+-C/.test(f.raw)) bad.push(f.label + ' holds the -C flag after git');
+    if (bytes(f.raw) > 6000) bad.push(f.label + ' is ' + bytes(f.raw) + ' bytes, over 6000');
+  }
+  expect(bad).toEqual([]);
+});

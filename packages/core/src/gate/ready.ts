@@ -28,8 +28,7 @@ export const ticketUnknown: GateRule['check'] = (snapshot, id) =>
 
 /**
  * docs/design.md §5: `ui: false` is silent on both profiles. On `maintain` the prototype must exist;
- * on `build` either the prototype or a non-empty `design:` URL satisfies it.
- * A ticket marked only with `ui_repo` (its screen lives in another repository, GitHub #549) is not asked for a design.
+ * on `build` either the prototype or a non-empty `design:` URL satisfies it. A ticket marked only with `ui_repo` (its screen lives in another repository, GitHub #549) is not asked for a design.
  */
 export const designMissing: GateRule['check'] = (snapshot, id) => {
   const frontmatter = ticketOf(snapshot, id)?.frontmatter;

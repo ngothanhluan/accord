@@ -239,7 +239,7 @@ describe('the screen-unmarked warning at gate done, under the team switch and th
     });
     const f = screen(ready({ ticket }));
     expect(f).toHaveLength(3);
-    expect(f.map((x) => x.line)).toEqual([...f.map((x) => x.line)].sort((a, b) => a - b));
+    expect(f.map((x) => x.line)).toEqual([...f.map((x) => x.line)].sort((a, b) => (a ?? 0) - (b ?? 0)));
     expect(f[0].reason).toContain('"first"');
     expect(f[0].reason).toContain('"appears"');
     expect(f[0].reason).not.toContain('"shows"');

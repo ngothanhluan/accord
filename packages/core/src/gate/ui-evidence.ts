@@ -2,17 +2,19 @@
 // tiers: at least one file `accord/tickets/<id>/evidence/ac-<n>-<state>.<png|jpg|jpeg|webp>` for the scenario, and `Evidence commit:` equal (by prefix) to verification.md's `commit:`. `owner check` needs the owner's
 // words (`Owner: "<words>"`) and an Evidence that cites a repository path the check exercised. The rule reads `snapshot.tree` and the parsed blocks only: no file is opened, no file name is joined into a path, and
 // it never asks which tool made a file or when (the gate checks that the files exist, by name). A `blocked` or `fail` block is gate.result-not-pass's. Levels live in rules.ts.
+import { REPO_NAME } from '../load/work.js';
 import type { RepoSnapshot } from '../model/snapshot.js';
 import { claimPinBefore, UI_EVIDENCE_FROM } from '../round/pin.js';
 import { shaEqual, stageLaneTicket, verificationOf, inSlice } from './done.js';
 import { candidates, resolves } from './refs.js';
-import type { GateRule } from './rules.js';
+import type { GateDraft, GateRule } from './rules.js';
 
 /** The four tiers a `@ui` pass names, in the order of D-10 (a, b, c) and D-16. */
 export const UI_TIERS = ['command', 'verifier', 'manual', 'owner check'] as const;
 const SCREENSHOT_TIERS: readonly string[] = ['command', 'verifier', 'manual'];
 const EXTENSIONS = 'png|jpg|jpeg|webp';
 const verificationFile = (id: string) => 'accord/tickets/' + id + '/verification.md';
+const ticketFile = (id: string) => 'accord/tickets/' + id + '.md';
 
 /** True when a tree path is an evidence file of the scenario `tag` (`ac-2`) of ticket `id`: directly in the ticket's evidence folder, `<tag>-<state>.<ext>` with a lower-case state of letters, digits and hyphens. */
 export const isEvidenceFile = (path: string, id: string, tag: string): boolean => {
@@ -32,15 +34,25 @@ const uiTags = (snapshot: RepoSnapshot, id: string): Set<string> =>
  * Phase 11 D-10, D-11, D-16: on a `ui: true` lane M, L or P ticket claimed at or after UI_EVIDENCE_FROM (claimPinBefore: a failed claim read applies the rule), each `Result: pass` block of a `@ui` scenario in the run's
  * slice must name one of the four tiers; a screenshot tier needs a file in the ticket's evidence folder and `Evidence commit:` equal to the verified commit; `owner check` needs a quoted `Owner:` line and a cited
  * repository path. One finding per missing thing, each naming the scenario.
+ * The rule also judges a ticket whose screen lives in another repository (`ui_repo`, GitHub #549): each such pass also records the `UI repository:` line.
  */
 export const uiEvidenceMissing: GateRule['check'] = (snapshot, id) => {
   const ticket = stageLaneTicket(snapshot, id);
   const v = verificationOf(snapshot, id);
-  if (ticket === undefined || ticket.frontmatter?.ui !== true || v === undefined || claimPinBefore(snapshot, id, UI_EVIDENCE_FROM)) return [];
+  const fm = ticket?.frontmatter;
+  const uiRepo = typeof fm?.ui_repo === 'string' ? fm.ui_repo : undefined;
+  if (ticket === undefined || (fm?.ui !== true && uiRepo === undefined) || v === undefined || claimPinBefore(snapshot, id, UI_EVIDENCE_FROM)) return [];
   const tags = uiTags(snapshot, id);
   const verified = v.frontmatter?.commit;
   const folder = 'accord/tickets/' + id + '/evidence/';
-  const out: { file: string; line: number; reason: string }[] = [];
+  const out: GateDraft[] = [];
+  if (uiRepo !== undefined && !Object.hasOwn(snapshot.config?.repos ?? {}, uiRepo)) {
+    out.push({
+      file: ticketFile(id),
+      pointer: '/ui_repo',
+      reason: `ui_repo ${JSON.stringify(uiRepo)} is not declared under repos: in accord/config.yml; declare it there with its remote, or name a repository that is declared`,
+    });
+  }
   for (const b of v.blocks) {
     if (b.result !== 'pass' || !tags.has(b.acTag)) continue;
     const here = `@ui scenario "@${b.acTag}" is recorded Result: pass`;
@@ -60,6 +72,13 @@ export const uiEvidenceMissing: GateRule['check'] = (snapshot, id) => {
         ...(candidates(b.evidence, snapshot).some((c) => resolves(c, snapshot) && !Object.hasOwn(snapshot.tests ?? {}, c)) ? [] : ['an Evidence that cites a repository path the check exercised']),
       ];
       if (missing.length > 0) refuse(`at Tier: owner check, which needs ${missing.join(' and ')}`);
+    }
+    if (uiRepo !== undefined && b.uiRepo !== undefined && b.uiRepo.name !== uiRepo) {
+      refuse(`with a UI repository: line naming ${JSON.stringify(b.uiRepo.name)}, but the ticket's ui_repo is ${JSON.stringify(uiRepo)}; the line must name the ticket's own ui_repo`);
+    }
+    if (uiRepo !== undefined && b.uiRepo === undefined) {
+      const name = REPO_NAME.test(uiRepo) ? uiRepo : JSON.stringify(uiRepo);
+      refuse(`with no UI repository: line; the ticket's ui_repo is ${JSON.stringify(uiRepo)}, so record UI repository: ${name} <the commit of that repository the screen ran at>`);
     }
   }
   return out;

@@ -41,3 +41,13 @@ check exercised. One that did not hold is `Result: fail`, and step 5 of `./verif
 - The evidence files are committed with `verification.md` at step 6 of `./verify.md`, so the files the record cites are in the commit
   the owner approves.
 - A screenshot committed to a public repository is public. Take it from test data, never from a real person's or customer's.
+
+## A screen in another repository
+
+A ticket whose frontmatter sets `ui_repo: <name>` changes no screen here: its `@ui` scenarios describe a screen of the repository that `repos:` in `accord/config.yml` names `<name>`. Each needs the evidence above, taken against the running stack: this repository at the commit verified, and the screen of `<name>` from its clone on this machine.
+
+- `accord repos status` prints where that clone is.
+- With `Tier: command`, this repository's `ui.screenshots` is the command: it finds that clone and starts the stack itself, and accord never tells it where the clone is.
+- With `Tier: verifier` or `Tier: manual`, the verifier or a person opens that screen; with the owner check, the owner does.
+- `Evidence commit:` stays the commit of this repository that the verifier checked.
+- Each `@ui` pass block also records `UI repository: <name> <sha>`, at every tier: `<name>` as `ui_repo` gives it, `<sha>` the commit of that clone the screen ran at. Give the verifier the folder that screen ran from, the clone `accord repos status` prints or, when the plan holds a slice in that repository, the slice's worktree; the verifier reads that commit there with one git call that changes nothing.

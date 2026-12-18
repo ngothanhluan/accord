@@ -39,10 +39,12 @@ Result: pass
 
 Tier: command | verifier | manual | owner check
 Evidence commit: <the commit you verified>
+UI repository: <name> <sha>
 Evidence: <what you ran or inspected, and what you saw>
 ```
 
 `Tier:` and `Evidence commit:` belong to a `@ui` block only, and `Evidence commit:` to a screenshot tier only. In `owner check mode` the block carries `Owner: "<the owner's words>"` after them.
+`UI repository: <name> <sha>` belongs to a `@ui` block of a ticket whose frontmatter sets `ui_repo`, at every tier: `<name>` as that key gives it, `<sha>` read with `git -C <folder> rev-parse HEAD` in the folder your caller gives you, your one git call in another folder; `owner check mode` keeps it.
 
 One `## @ac-n <scenario name>` block per scenario, in tag order; matching is by tag. The result is `pass`, `fail`, or `blocked`. Each label begins its line: never a list item, never indented. The evidence names the command, the path, or the output, for each of the four levels. Cite a file by its path from the repository root, with `:n` or `:n-m` after it for a line or a range of lines. "Looks correct" is not evidence.
 

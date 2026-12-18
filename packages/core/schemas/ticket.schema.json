@@ -17,6 +17,7 @@
       "additionalProperties": false
     },
     "ui": { "type": "boolean" },
+    "ui_repo": { "type": "string", "pattern": "^[a-z][a-z0-9-]+$" },
     "design": { "type": "string", "pattern": "^https://" },
     "assumptions": {
       "type": "array",

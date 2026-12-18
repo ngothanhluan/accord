@@ -359,6 +359,11 @@ export const PR_BODY_BLOCK_FROM = '0.34.0';
  */
 export const APPROACH_ACCEPT_FROM = '0.34.0';
 
+/**
+ * GitHub #549: the release from which `gate ready` and `gate done` warn of a scenario that says what a user sees but carries no `@ui` tag, and of a `@ui` scenario on a ticket that sets neither `ui: true` nor `ui_repo`. A ticket claimed under a pin below it gets no new warning. Read only through claimPinBefore. It is the next minor after 0.35.0, the newest released heading of CHANGELOG.md at planning; the release pull request sets it to the shipped version if another release ships first, and PHASE19 in migration-pin.test.ts follows.
+ */
+export const UI_WORDING_FROM = '0.36.0';
+
 /** True only when `pin` is a plain x.y.z below `from` and, when `basePin` is a plain x.y.z, not below `basePin`: the rules before `from` hold. */
 export function pinBefore(from: string, pin: string | undefined, basePin?: string): boolean {
   if (pin === undefined || !PLAIN.test(pin) || compare(pin, from) >= 0) return false;

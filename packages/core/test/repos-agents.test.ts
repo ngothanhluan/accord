@@ -39,10 +39,15 @@ it('risk:regression the verifier writes Suite: passed or Suite: failed from the 
   ).toEqual([]);
 });
 
-it('risk:security no verifier line names git in another folder or a clone, and its read-only git rule stays (D-04)', () => {
-  const bad = rendered('verifier').flatMap((f) =>
-    ['git -C', 'git clone'].filter((p) => f.text.includes(p)).map((p) => f.label + ' holds ' + p),
-  );
+it("risk:security no verifier line names git in another folder or a clone, and its read-only git rule stays, except the verifier's one read of a screen's repository commit (GitHub #549) (D-04)", () => {
+  const files = rendered('verifier');
+  expect(files.length).toBeGreaterThan(0);
+  const count = (needle: string, text: string): number => text.split(needle).length - 1;
+  // The one exception: `git -C` exactly once, and only as the read of the commit a screen ran at.
+  const bad = files.flatMap((f) => [
+    ...(count('git -C', f.text) === 1 && count('git -C <folder> rev-parse HEAD', f.text) === 1 ? [] : [f.label + ' holds `git -C` other than once as `git -C <folder> rev-parse HEAD`']),
+    ...(f.text.includes('git clone') ? [f.label + ' holds git clone'] : []),
+  ]);
   expect(bad).toEqual([]);
   expect(lacking('verifier', ['run `git` only to read'])).toEqual([]);
 });
@@ -80,14 +85,15 @@ it('risk:regression the reviewer judges the ## Repository <name> sections of its
   expect(lacking('reviewer', ['`## Repository <name>` sections', 'part of the change'])).toEqual([]);
 });
 
-// D-04, T-08.9.3-37: no agent runs git outside its Work dir. The executor's Work-dir sentence is the one `git -C` of the agent files, and none says `git clone`.
-it('risk:security across every rendered agent file `git -C` occurs once, in the executor, and `git clone` never (D-04)', () => {
+// D-04, T-08.9.3-37: no agent runs git outside its Work dir. The executor's Work-dir sentence is one `git -C` of the agent files; the verifier's `git -C <folder> rev-parse HEAD` is the other, the one exception approved for GitHub #549. None says `git clone`.
+it("risk:security across every rendered agent file `git -C` occurs once in the executor and once in the verifier, except the verifier's one read of a screen's repository commit (GitHub #549), and `git clone` never (D-04)", () => {
   const files = RUNTIMES.flatMap((runtime) => agentTargets(config(runtime)).map((f) => ({ runtime, path: f.path, text: f.text })));
   expect(files.length).toBeGreaterThan(0);
   const count = (needle: string, text: string): number => text.split(needle).length - 1;
   for (const runtime of RUNTIMES) {
     const own = files.filter((f) => f.runtime === runtime);
-    expect(own.filter((f) => count('git -C', f.text) > 0).map((f) => roleOf(f.path) + ':' + count('git -C', f.text))).toEqual(own.length === 0 ? [] : ['executor:1']);
+    const held = own.filter((f) => count('git -C', f.text) > 0).map((f) => roleOf(f.path) + ':' + count('git -C', f.text));
+    expect(held.sort()).toEqual(own.length === 0 ? [] : ['executor:1', 'verifier:1']);
     expect(own.filter((f) => f.text.includes('git clone')).map((f) => f.path)).toEqual([]);
   }
 });

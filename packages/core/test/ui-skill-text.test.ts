@@ -262,3 +262,73 @@ it('risk:regression build.md is the one home of the dispatch sentence with headr
   }
   expect(bad).toEqual([]);
 });
+
+// GitHub #549 (UIX-02): a ticket whose screen is in another repository. verify-ui.md says how to take and record its evidence; the verifier writes `UI repository: <name> <sha>` and reads the commit with one git call.
+it('risk:regression every rendered verify-ui holds the section for a screen in another repository, with the label at every tier, and stays under its byte cap (GitHub #549, UIX-02)', () => {
+  const bad: string[] = [];
+  const files = rendered('verify', 'verify-ui.md');
+  if (files.length === 0) bad.push('verify-ui.md is not rendered');
+  for (const f of files) {
+    const at = f.text.indexOf('## A screen in another repository');
+    if (at < 0) {
+      bad.push(f.label + ' lacks the section');
+      continue;
+    }
+    if (at < f.text.indexOf('## In the report and in git')) bad.push(f.label + ' puts the section before the report section');
+    const section = f.text.slice(at);
+    for (const p of lacks(section, [
+      '`ui_repo: <name>`',
+      '`accord repos status`',
+      'finds that clone and starts the stack itself',
+      'never tells it where the clone is',
+      '`UI repository: <name> <sha>`',
+      'at every tier',
+      'Give the verifier the folder that screen ran from',
+      '`Evidence commit:` stays the commit of this repository that the verifier checked',
+    ])) {
+      bad.push(f.label + ' lacks: ' + p);
+    }
+    if (bytes(f.raw) > 6000) bad.push(f.label + ' is ' + bytes(f.raw) + ' bytes, over 6000');
+  }
+  expect(bad).toEqual([]);
+});
+
+it('risk:regression every rendered verifier writes UI repository: <name> <sha> in its format block, reads the sha with its one git call, and keeps its read-only git line (GitHub #549, UIX-02)', () => {
+  const bad: string[] = [];
+  const files = agentsNamed('accord-verifier');
+  if (files.length === 0) bad.push('no accord-verifier is rendered');
+  for (const f of files) {
+    const block = between(f.raw, 'Evidence commit: <the commit you verified>', 'Evidence: <what you ran');
+    if (!block.includes('UI repository: <name> <sha>')) bad.push(f.label + ' lacks the label between Evidence commit and Evidence in its format block');
+    for (const p of lacks(f.text, [
+      '`ui_repo`',
+      'at every tier',
+      '`git -C <folder> rev-parse HEAD`',
+      'your one git call in another folder',
+      '`owner check mode` keeps it',
+      'run `git` only to read',
+    ])) {
+      bad.push(f.label + ' lacks: ' + p);
+    }
+    if (!/^tools: "?Read, Grep, Glob, Bash, Write, Edit"?$/m.test(f.raw)) bad.push(f.label + ' changed the verifier tools line');
+  }
+  expect(bad).toEqual([]);
+});
+
+it('risk:regression every rendered repos.md keeps its rule and states the verifier\'s one read of a screen\'s commit as the exception, in one sentence before the other-clone section (GitHub #549, D-12)', () => {
+  const bad: string[] = [];
+  const files = rendered('verify', 'repos.md');
+  if (files.length === 0) bad.push('repos.md is not rendered');
+  for (const f of files) {
+    for (const p of lacks(f.text, ['Every fact about the other repository comes from an accord command.', 'This session runs no git there', 'runs no git in another folder', 'the one exception'])) {
+      bad.push(f.label + ' lacks: ' + p);
+    }
+    const top = between(f.text, '# A ticket across repositories', '## The other clone');
+    const sentences = top.split(/(?<=\.) /).filter((s) => s.includes('exception'));
+    if (sentences.length !== 1) bad.push(f.label + ' holds ' + sentences.length + ' sentences with the word exception before the other-clone section');
+    else for (const p of lacks(sentences[0] ?? '', ['`ui_repo`', 'the verifier', '`git rev-parse HEAD`', 'changes nothing there', '`./verify-ui.md`'])) bad.push(f.label + ' exception sentence lacks: ' + p);
+    if (/git\s+-C/.test(f.raw)) bad.push(f.label + ' holds the -C flag after git');
+    if (bytes(f.raw) > 6000) bad.push(f.label + ' is ' + bytes(f.raw) + ' bytes, over 6000');
+  }
+  expect(bad).toEqual([]);
+});

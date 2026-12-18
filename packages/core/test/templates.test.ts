@@ -239,6 +239,22 @@ describe('lane templates (spec §4)', () => {
     expect(hash(line)).toBe(hash(type));
   });
 
+  // GitHub #549, D-04: a ticket whose screen is in another repository names it with `ui_repo`; the lane template carries the key as a comment right after `ui: false`.
+  it('risk:regression ticket-lane.md carries the commented ui_repo line right after ui: false, and the line validates once uncommented (GitHub #549, D-04)', () => {
+    const lines = normalise(templates['ticket-lane.md']).split('\n');
+    const ui = lines.indexOf('ui: false');
+    const key = lines.indexOf('# ui_repo: "repo-name"');
+    expect(ui).toBeGreaterThan(-1);
+    expect(key).toBeGreaterThan(ui);
+    // only comment lines sit between the two: the key is the next one after `ui: false`
+    expect(lines.slice(ui + 1, key).every((l) => l.startsWith('#'))).toBe(true);
+    expect(lines.slice(ui + 1, key).some((l) => l.startsWith('# Optional design reference'))).toBe(false);
+    const uncommented = lines.map((l) => (l === '# ui_repo: "repo-name"' ? 'ui_repo: "repo-name"' : l)).join('\n');
+    const fm = frontmatter(uncommented);
+    expect(fm).toMatchObject({ ui: false, ui_repo: 'repo-name' });
+    expect(validate('ticket', fm)).toEqual([]);
+  });
+
   it('lane headings are in spec order', () => {
     expect(headings(templates['ticket-lane.md'])).toEqual([
       '## Intent', '## Acceptance criteria', '## Vetoes', '## Decisions', '## Corrections', '## Open questions', '## Approach',

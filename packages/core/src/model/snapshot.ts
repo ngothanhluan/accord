@@ -221,6 +221,7 @@ export interface TicketFrontmatter {
   parent?: string; // 'EPIC-1'
   tracker?: Record<string, string>; // { shortcut: '1234' } — values are always strings
   ui: boolean; // defaults to false in the loader, not the schema (D-21)
+  ui_repo?: string; // the `repos:` name of the repository that holds this ticket's screen when it is not this one (GitHub #549); no loader default
   design?: string; // 'https://www.figma.com/file/abc'
   assumptions?: { text: string; confirmed: boolean }[];
   lane?: Lane; // spec §3: present opts the ticket into the workflow-layer contract
@@ -262,6 +263,7 @@ export interface EvidenceBlock {
   tier?: 'command' | 'verifier' | 'manual' | 'owner check'; // Phase 11 D-10, D-16: the `Tier:` line; undefined when absent or invalid (finding load.tier-invalid)
   evidenceCommit?: string; // Phase 11 D-11: the `Evidence commit:` line, 7 to 40 hexadecimal characters; undefined when absent or invalid (finding load.evidence-commit-invalid)
   owner?: string; // Phase 11 D-16: the words inside the quotes of the `Owner: "<words>"` line; undefined when absent, unquoted or empty
+  uiRepo?: { name: string; sha: string }; // GitHub #549: the `UI repository: <name> <sha>` line of a block whose screen lives in another repository; undefined when absent or unreadable (finding load.ui-repository-invalid)
 }
 
 /**

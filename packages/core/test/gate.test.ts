@@ -530,9 +530,10 @@ const GATE01: Record<string, string[]> = {
   'the ticket keeps the ruleset its claim wrote, unedited by hand (ST-LN-96)': ['gate.ruleset-changed', 'gate.ruleset-missing'],
   'every prerequisite done on the default branch': ['gate.depends-unmerged'],
   'a lane M or P ticket claimed from accord 0.29.0: its approach names layers and ports, what it follows and any new pattern, a warning only (GitHub #465)': ['gate.approach-design-missing'],
+  'a lane M, L or P ticket claimed from the screen-wording cut-off: a scenario whose outcome says what a user sees is tagged @ui, on a marked or unmarked ticket, and a ticket with a @ui scenario sets ui: true or ui_repo, a warning only (GitHub #549)': ['gate.screen-unmarked'],
 };
 // The Ready rows that are warnings, never an error: the verdict stays pass (Phase 10.1.1 D-16).
-const READY_WARNINGS = ['gate.approach-design-missing'];
+const READY_WARNINGS = ['gate.approach-design-missing', 'gate.screen-unmarked'];
 
 describe('GATE-01: every clause is enforced by a rule the Ready path evaluates', () => {
   it('the gate.* ids the clauses name are exactly READY_RULES, every row at level error but the named warnings', () => {

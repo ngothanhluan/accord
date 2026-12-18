@@ -13,7 +13,7 @@ import { auditHygiene } from '../load/audit-hygiene.js';
 import { auditProduct } from '../load/audit-product.js';
 import type { HygieneDeps } from '../load/audit-hygiene.js';
 import type { Found } from '../load/audit-facts.js';
-import { printable } from '../load/detect.js';
+import { printable, siblingUiSuggestion } from '../load/detect.js';
 import { scriptRefusal, shown } from '../load/script-trust.js';
 import { runTeamCommand } from '../load/team-run.js';
 import type { CommandContext } from '../run.js';
@@ -119,6 +119,11 @@ export async function audit(ctx: CommandContext): Promise<number> {
   const health = await auditHealth(ctx, HEALTH);
   for (const f of health.facts) fact(f.name, f.value);
   for (const g of health.gaps) gap(g.id, g.text, g.fix);
+  // GitHub #549: a declared web sibling with no screenshot command is a setup gap, from the same detector init and config areas use
+  const sibling = siblingUiSuggestion(ctx.root, config);
+  if (sibling !== undefined) {
+    gap('ui-screenshots-sibling', `${sibling.text} (evidence: ${sibling.evidence})`, "set one with accord config set ui.screenshots <command>, a command that finds the clone and starts the stack, or leave it and verify uses a person's screenshots or the owner's check; the audit changes nothing");
+  }
 
   // group 3: work hygiene; reads git and files, writes nothing, fetches nothing
   const hygiene = await auditHygiene(ctx, HYGIENE);

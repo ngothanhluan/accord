@@ -13,6 +13,8 @@ lane: M                                    # M: one feature, also a story of an 
 # Ids in the tracker, a map keyed by adapter name; values are strings.
 # tracker: { github-issues: "1234" }
 ui: false
+# The repos: name in accord/config.yml of the repository that holds this ticket's screen, when it is not this one.
+# ui_repo: "repo-name"
 # Optional design reference URL.
 # design: "https://example.com/design/..."
 # Written by `accord approve` after the owner says yes; never edit by hand.

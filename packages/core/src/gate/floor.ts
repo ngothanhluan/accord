@@ -150,6 +150,7 @@ export const OVERRIDABLE: readonly string[] = [
   'gate.product-rule-notice', // the warnings of the same comparison
   'gate.design-missing',
   'gate.approach-design-missing', // Phase 10.1.1 D-16: a warning a team may raise, lower or turn off (a repository with no layers). Not in STAGE_OF: a stage-owned rule takes no level
+  'gate.screen-unmarked', // GitHub #549: a warning a team may raise to an error or turn off; not in STAGE_OF
   'gate.depends-unmerged',
   'gate.commit-trailer',
   'gate.commit-message',

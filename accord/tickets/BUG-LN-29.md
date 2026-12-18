@@ -42,7 +42,7 @@ Expected size: 6 tasks
 ```gherkin
 Feature: BUG-LN-29
 
-  @ac-1
+  @ac-1 @test:packages/core/test/screen-unmarked.test.ts#ac-1-data-in-an-outcome-step-raises-no-screen-warning-at-ready-or-done-while-plain-prose-still-does
   Scenario: Data in a step is not read as a claim about the screen
     Given a lane M ticket claimed at 0.36.0 or later whose scenario has no @ui tag
     And its outcome steps carry the words show, shown or display only inside an identifier such as display_name, inside a quoted or triple-quoted value, or in a data-table row
@@ -50,28 +50,28 @@ Feature: BUG-LN-29
     Then neither reports gate.screen-unmarked for that scenario
     And a scenario whose outcome names, in plain prose, what a user sees on a screen still reports it
 
-  @ac-2
+  @ac-2 @test:packages/core/test/ui-repo-evidence.test.ts#ac-2-gate-ready-refuses-a-ui_repo-that-repos-does-not-declare-naming-it-and-the-declared-names
   Scenario: A ui_repo name that repos does not declare stops at ready
     Given a ticket whose ui_repo names a repository that repos: in config.yml does not declare
     When gate ready runs
     Then it refuses with an error that names the unknown repository and the declared names
     And the same ticket no longer reaches the build before the refusal
 
-  @ac-3
+  @ac-3 @test:packages/core/test/ui-skill-text.test.ts#ac-3-every-verifier-dispatch-gives-the-folder-of-the-ui_repo-screen-and-the-verifier-never-reads-this-repository-head-for-it
   Scenario: The verifier is handed the folder of the other repository's screen
     Given a ticket whose ui_repo names a declared repository
     When the verify stage dispatches the verifier
     Then the dispatch text gives the verifier the folder of the plan's slice in that repository when the plan has one, and otherwise the clone folder that accord repos status prints for it
     And the verifier records the commit read from that folder, never the commit of this repository
 
-  @ac-4
+  @ac-4 @test:packages/core/test/ui-repo-evidence.test.ts#ac-4-a-malformed-ui-repository-line-is-one-load-finding-and-gate-done-adds-no-missing-line-refusal
   Scenario: A malformed UI repository line is reported once
     Given a verification record with a UI repository line that has no valid name and commit
     When accord loads it and gate done runs
     Then the problem is reported by one finding that names the line
     And gate done adds no second refusal saying the line is missing
 
-  @ac-5
+  @ac-5 @test:packages/cli/test/ui-sibling-hint.test.ts#ac-5-the-screen-warning-fix-says-to-drop-the-test-tag-and-the-sibling-audit-gap-does-not-offer-to-leave-it
   Scenario: The warning texts say what to do and nothing false
     Given the gate.screen-unmarked fix text and the ui-screenshots-sibling audit text
     When a person reads them

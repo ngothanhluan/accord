@@ -16,4 +16,7 @@
 
 ## Owner decisions
 
-- accepts approach 1.1: "Yes, nhận rủi ro" — the fix for the owner-check dispatch folder was not re-read by a critic, because the approach critique ends after one round; the build tests must prove it
+- accepts approach 1.1: "Yes, I accept the risk" — the fix for the owner-check dispatch folder was not re-read by a critic, because the approach critique ends after one round; the build tests must prove it
+
+## Tasks
+- task 1 done cbd99f25a13f

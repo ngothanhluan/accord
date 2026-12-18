@@ -132,7 +132,7 @@ jobs:
           set +e
           set -uo pipefail
           code=0
-          npx --yes @accord-dev/accord@0.35.0 lint --base "$BASE" || code=1
+          npx --yes @accord-dev/accord@0.36.0 lint --base "$BASE" || code=1
           # The tickets to gate are the ticket files this pull request changes and the tickets whose folder it changes
           # (D-23: a done ticket is not edited, and its folder goes with it). --diff-filter=d leaves deleted ticket
           # files out; the deletion check below decides whether a deletion may land. [^/]+ is one level: accord/tickets/<id>.md
@@ -239,7 +239,7 @@ jobs:
           # into accord/archive/ takes it out of every gate and lint, and location there means finished, so an approved ticket that never finished must not leave this way. Any other
           # answer is not finished: an error, a pin that has no such flag, a ticket that cannot be read.
           finished_at() {
-            npx --yes @accord-dev/accord@0.35.0 archive --finished="$2" --base "$1" < /dev/null > /dev/null 2>&1
+            npx --yes @accord-dev/accord@0.36.0 archive --finished="$2" --base "$1" < /dev/null > /dev/null 2>&1
           }
           # A path added under accord/archive/ belongs to a ticket this pull request moves: accord/archive/<id>.md or a file in accord/archive/<id>/ names an id whose ticket file is at the base
           # under accord/tickets/ and is gone at HEAD. Nothing else is added there, so no archived ticket gains a file and no archive name appears that no ticket left behind.
@@ -390,6 +390,6 @@ jobs:
             elif plan_text=$(git show "HEAD:accord/tickets/$id/plan.md" 2> /dev/null) && grep -qiE '^##[[:space:]]+slice' <<< "$plan_text"; then
               slice_flag=(--slice auto)
             fi
-            npx --yes @accord-dev/accord@0.35.0 gate done "$id" ${slice_flag[@]+"${slice_flag[@]}"} --base "$BASE" || code=1
+            npx --yes @accord-dev/accord@0.36.0 gate done "$id" ${slice_flag[@]+"${slice_flag[@]}"} --base "$BASE" || code=1
           done <<< "$tickets"
           exit $code

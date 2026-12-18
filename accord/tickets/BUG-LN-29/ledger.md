@@ -16,6 +16,8 @@
 - Ruling: the declared names in the `gate.ui-repo-unknown` reason are sorted with the default string order, not strict code-point order — the two differ only for non-BMP repository names — cost if wrong: such a name is listed in another order.
 - Ruling: in the screen warning a table step is cut at its first pipe, so prose after a `|` in a step that also carries a table is not read — the Approach lists this risk — cost if wrong: a missed warning on a rare step shape.
 - Ruling: an outline parameter is `<` followed by a non-space character up to `>`, so `a < b and c > d` stays prose and a parameter written with a leading space reads as prose too — cost if wrong: a parameter written that odd way keeps a warning it could turn off.
+- Ruling: the rendered verify.md was 5971 bytes against its 5975 cap, so step 3 was shortened by dropping the clause ", as step 2 may move HEAD" and rewording "in a fresh context" and "which nothing else writes" without losing their meaning, instead of stopping as blocked; the cap stays — the plan allowed shortening before moving a bound — cost if wrong: the reason for running accord anchor again at step 3 is no longer written there.
+- Ruling: the new item 4 of verify-ui points to "the last section below" instead of naming its heading — the GitHub 549 test finds that section by the heading text and a named heading placed too early would confuse it — cost if wrong: the pointer is less exact for a reader.
 
 ## Owner decisions
 
@@ -25,3 +27,4 @@
 - task 1 done cbd99f25a13f
 - task 2 done 44dc5e93de00
 - task 4 done e36c11b99538
+- task 5 done 99443f5d60b9

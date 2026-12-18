@@ -36,7 +36,9 @@ const uiTags = (snapshot: RepoSnapshot, id: string): Set<string> =>
  */
 export const uiRepoUnknown: GateRule['check'] = (snapshot, id) => {
   const uiRepo = Object.hasOwn(snapshot.tickets, id) ? snapshot.tickets[id].frontmatter?.ui_repo : undefined;
-  const repos = snapshot.config?.repos ?? {};
+  // Silent when the config is unreadable: its own findings say so, and a declared name must not look undeclared.
+  if (snapshot.config === undefined) return [];
+  const repos = snapshot.config.repos ?? {};
   if (typeof uiRepo !== 'string' || Object.hasOwn(repos, uiRepo)) return [];
   const names = Object.keys(repos).sort();
   const declared = names.length === 0 ? 'repos: declares no repository' : `repos: declares ${names.map((n) => JSON.stringify(n)).join(', ')}`;

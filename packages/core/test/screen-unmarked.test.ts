@@ -335,7 +335,7 @@ it('risk:parsing doc strings table rows identifiers and outline parameters are v
   ];
   for (const steps of tables) expect(wording(...steps), steps.join(' / ')).toBe(0);
 
-  for (const id of ['display_name', 'show_archived', 'is_shown', '_displayed', 'user.display', 'display.name', 'item2.shows', 'shows.2']) {
+  for (const id of ['display_name', 'show_archived', 'is_shown', '_displayed', 'user.display', 'display.name', 'item2.shows', 'shows.2', 'display2', 'show2fa', 'show2', '2display']) {
     expect(wording(`Then the field ${id} is set`), id).toBe(0);
   }
 
@@ -346,5 +346,13 @@ it('risk:parsing doc strings table rows identifiers and outline parameters are v
 
   for (const step of ['Then the list has show-more', 'Then the list has show/hide', "Then the list holds 'shows'", 'Then the badge appears.', 'Then the list Shows rows', 'Then the list shows a | b']) {
     expect(wording(step), step).toBe(1);
+  }
+});
+
+it('risk:parsing comparison signs in prose do not hide a screen word while name-shaped outline parameters are still values', () => {
+  const swallowed = ['Then items with qty <10 appear in red, those with qty >= 10 do not', 'Then rows with qty <10 are shown, others >= 10 are hidden'];
+  for (const step of swallowed) expect(wording(step), step).toBe(1);
+  for (const step of ['Then the field <display> is set', 'Then the value <shown value> is kept', 'Then the field <_display2> is set']) {
+    expect(screen(ready({ ticket: laneTicket('T-1', { body: withGherkin(outline([step])) }) })), step).toEqual([]);
   }
 });

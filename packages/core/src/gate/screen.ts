@@ -9,11 +9,11 @@ import type { GateRule } from './rules.js';
 const ticketFile = (id: string) => 'accord/tickets/' + id + '.md';
 
 // Words that say what a user sees. English only, which favours precision; a word counts only between non-letters, so `showcase`, `disappears` and `displayer` do not match. A word that touches an underscore
-// or is joined by a dot to a letter or a digit is part of an identifier such as `display_name` or `user.display`, so it does not count; a hyphen, a slash and single quotes stay prose.
+// or a digit, or is joined by a dot to a letter or a digit, is part of an identifier such as `display_name`, `display2` or `user.display`, so it does not count; a hyphen, a slash and single quotes stay prose.
 const SCREEN_WORDS =
-  /(?<![\p{L}_])(?<![\p{L}\p{N}]\.)(show(?:s|n|ing)?|display(?:s|ed|ing)?|appear(?:s|ed|ing)?|leaves\s+only)(?![\p{L}_])(?!\.[\p{L}\p{N}])/iu;
-// Text inside double quotes or backticks is a value, not a claim about the screen; so is an outline parameter such as `<display>`.
-const QUOTED = /"[^"]*"|`[^`]*`|<[^\s<>][^<>]*>/g;
+  /(?<![\p{L}\p{N}_])(?<![\p{L}\p{N}]\.)(show(?:s|n|ing)?|display(?:s|ed|ing)?|appear(?:s|ed|ing)?|leaves\s+only)(?![\p{L}\p{N}_])(?!\.[\p{L}\p{N}])/iu;
+// Text inside double quotes or backticks is a value, not a claim about the screen; so is an outline parameter such as `<display>`, a name-shaped span only, so a comparison such as `qty <10 appear >= 10` stays prose.
+const QUOTED = /"[^"]*"|`[^`]*`|<[\p{L}_][\p{L}\p{N}_ ]*>/gu;
 
 /**
  * The prose of a flattened outcome step. A step that ends in `"""` carries a doc string, which is a value from its first `"""` on; one that ends in ` |` carries a data table, a value from its first `|` on.

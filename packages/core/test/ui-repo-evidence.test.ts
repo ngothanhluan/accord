@@ -223,3 +223,12 @@ it('risk:security the ready refusal escapes a control character and no team leve
     expect(lintSnapshot(loadSnapshot({ files, tree: Object.keys(files).sort() })).findings.some((f) => f.rule === 'lint.config-floor'), v).toBe(true);
   }
 });
+
+it('risk:regression an unrelated config error does not make a declared ui_repo look undeclared at ready or at done', () => {
+  const config = ISSUE_549_CONFIG + 'profile: buidl\n';
+  const ticket = issue549({ marked: true });
+  const files: Record<string, string> = approved({ 'accord/config.yml': config, 'accord/tickets/T-1.md': ticket }, 'T-1');
+  expect(loadSnapshot({ files, tree: Object.keys(files).sort() }).config, 'the config fails its schema and loads as undefined').toBeUndefined();
+  expect(unknown(readyOf(ticket, config)), 'ready').toEqual([]);
+  expect(ui(done({ config })).filter((f) => f.reason.includes('is not declared')), 'done').toEqual([]);
+});

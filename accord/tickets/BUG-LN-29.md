@@ -59,7 +59,7 @@ Feature: BUG-LN-29
   Scenario: The verifier is handed the folder of the other repository's screen
     Given a ticket whose ui_repo names a declared repository
     When the verify stage dispatches the verifier
-    Then the dispatch text gives the verifier the clone folder that accord repos status prints for that repository
+    Then the dispatch text gives the verifier the folder of the plan's slice in that repository when the plan has one, and otherwise the clone folder that accord repos status prints for it
     And the verifier records the commit read from that folder, never the commit of this repository
 
   @ac-4
@@ -83,9 +83,11 @@ Feature: BUG-LN-29
 ## Decisions
 - D-01 Fix the three warnings and the three info items of the 0.36.0 review now, as a patch release 0.36.1, and do not queue them in the backlog — "Follow the proposal" (the proposal: fix them now in 0.36.1)
 - D-02 This is a lane M ticket — "A and M" (answering the lane proposal, M)
+- D-03 When the plan has a slice in the ui_repo repository, the verifier is handed that slice's worktree; otherwise the clone — "A" (option A: the slice's worktree when a slice exists, else the clone, with criterion ac-3 reworded to say so)
 
 ## Corrections
 <!-- Every correction the owner makes, verbatim, appended and never edited. -->
+- "A" (answer to the question which folder the verifier is handed when the plan has a slice in the ui_repo repository; A = that slice's worktree when one exists, otherwise the clone; it rewords ac-3)
 
 ## Open questions
 <!-- `- [ ]` items; Ready stays blocked while any is unchecked. -->

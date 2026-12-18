@@ -11,3 +11,7 @@
 - Ruling: the 0.36.1 version bump and pin are made by the release and pin pull requests after this ticket merges; this ticket writes `## Unreleased` in both changelogs — a pin ahead of the published CLI refuses every command — cost if wrong: the verifier records "shipped as 0.36.1" as a Gap until the release.
 - Ruling: the owner-check folder goes in a new item 4 after the owner-check dispatch step, not inside that step — that step is a locked base rule line — cost if wrong: one extra short line in the rendered verify-ui text.
 - Ruling: in owner check mode with no folder given the block stays `blocked` rather than becoming a pass with no `UI repository:` line — the done gate refuses that pass anyway — cost if wrong: one more owner-check dispatch.
+
+## Owner decisions
+
+- accepts approach 1.1: "Yes, nhận rủi ro" (yes, I accept the risk) — the fix for the owner-check dispatch folder was not re-read by a critic, because the approach critique ends after one round; the build tests must prove it

@@ -13,6 +13,7 @@
 - Ruling: in owner check mode with no folder given the block stays `blocked` rather than becoming a pass with no `UI repository:` line — the done gate refuses that pass anyway — cost if wrong: one more owner-check dispatch.
 - Ruling: when `accord repos status <id>` prints `worktree: none` for the `ui_repo` repository, the verifier dispatch gives the clone folder, as when the plan has no slice there — D-03 says otherwise the clone, and with no worktree recorded on this machine the clone is the only folder the screen can have run from — cost if wrong: the verifier records the clone's HEAD, a commit the screen may not have run at.
 - Ruling: the plan-stage baseline read is the ci run on the default branch at 2acc55c6 (conclusion success), not a local `tests.full` — the branch holds no change outside `accord/` since that commit, and the owner wants CI rather than a 30-minute local full run — cost if wrong: a failing case that only the host shows is found at build instead of here.
+- Ruling: the declared names in the `gate.ui-repo-unknown` reason are sorted with the default string order, not strict code-point order — the two differ only for non-BMP repository names — cost if wrong: such a name is listed in another order.
 
 ## Owner decisions
 
@@ -20,3 +21,4 @@
 
 ## Tasks
 - task 1 done cbd99f25a13f
+- task 2 done 44dc5e93de00

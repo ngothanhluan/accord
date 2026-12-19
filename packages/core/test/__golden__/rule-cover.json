@@ -1897,6 +1897,13 @@
       "cover": "rule",
       "where": "packages/core/skills/accord/review-classify.md",
       "text": "An intent gap stops the run and asks the owner."
+    },
+    {
+      "file": "packages/core/skills/accord/verify.md",
+      "rule": "- the Must and Should items `accord deferred <id>` prints, then follow `./verify-deferred.md` after the owner's step-5 answer;",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/verify-report.md",
+      "text": "the Must and Should items `accord deferred <id>` prints, then follow `./verify-deferred.md` after the owner's step-5 answer;"
     }
   ],
   "legacy": [

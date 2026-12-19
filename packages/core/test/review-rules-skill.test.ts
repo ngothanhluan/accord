@@ -282,10 +282,13 @@ const section = (text: string, from: string, to: string): string => {
 
 it('risk:regression verify reports the five Rulings with the highest cost if wrong, every accepted and warn line accord round prints, and names accord ci for CI (10-ac-26, 10-ac-23, D-14, D-15)', () => {
   expect(
-    eachSkill('verify', undefined, (text) => [
-      ...lacks(text, [
+    // D-08: the two bullets moved from step 4 into verify-report.md, so the stage is read together with that sibling.
+    eachSkill('verify', undefined, (text, path) => [
+      ...lacks(flat(stageWithSibling('verify.md', 'verify-report.md', path.replace(/\/accord\/verify\.md$/, ''))), [
         'the five Rulings of `## Rulings` with the highest cost if wrong, and the count of the rest;',
         'every `accepted:` and `warn:` line `accord round <id>` prints;',
+      ]),
+      ...lacks(text, [
         'Start `accord ci <id>` as `./verify-ci.md` says',
         "Read `accord ci`'s last line as `./verify-ci.md` says first",
       ]),

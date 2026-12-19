@@ -67,3 +67,35 @@ it('risk:regression the review classify routing lives in the review-classify sib
     expect(stage, `review.md still holds: ${moved}`).not.toContain(moved);
   }
 });
+
+it('risk:regression the rendered accord/verify.md stays at most 5700 bytes, so the next verify sentence fits under the cap (D-08)', () => {
+  const text = rendered('verify.md');
+  expect(text, 'accord/verify.md is not rendered').not.toBe('');
+  expect(bytes(text)).toBeLessThanOrEqual(HEADROOM_BYTES);
+});
+
+it('risk:regression the owner report bullets live in the verify-report sibling, loaded and named from accord/SKILL.md, and are gone from verify.md (D-08)', () => {
+  const stage = rendered('verify.md');
+  const skill = rendered('SKILL.md');
+  const sibling = rendered('verify-report.md');
+  expect(sibling, 'verify-report.md is not rendered').not.toBe('');
+  expect(source('verify-report.md').startsWith('---\nkind: reference\n---\n')).toBe(true);
+  expect(source('SKILL.md')).toMatch(/^loads: \[.*accord\/verify-report\.md.*\]$/m);
+  expect(skill).toContain('./verify-report.md');
+  expect(stage).toContain('./verify-report.md');
+  expect(bytes(skill)).toBeLessThanOrEqual(HEADROOM_BYTES);
+  for (const moved of [
+    '- one line per criterion: pass or fail, with its evidence (the test and its output; `@ui`: tier, `./verify-ui.md`);',
+    '- each `Gap:` line of `## Intent`;',
+    "- CI: each check's result, or CI not checked and why;",
+    '- three to five two-minute "try this" steps;',
+    '- the five Rulings of `## Rulings` with the highest cost if wrong, and the count of the rest;',
+    "- the Must and Should items `accord deferred <id>` prints, then follow `./verify-deferred.md` after the owner's step-5 answer;",
+    '- every `accepted:` and `warn:` line `accord round <id>` prints;',
+    '- what was not checked, including every criterion the verifier recorded as `blocked`, every check CI did not check, and every test `accord tests skipped` printed, by name, with the operating system it names;',
+    '- slow tests: the slowest cases, with times.',
+  ]) {
+    expect(sibling, `verify-report.md lacks: ${moved}`).toContain(moved);
+    expect(stage, `verify.md still holds: ${moved}`).not.toContain(moved);
+  }
+});

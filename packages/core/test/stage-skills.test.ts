@@ -233,7 +233,8 @@ describe('stage skills name what the spec requires', () => {
       expect(skill.length, stage + '/SKILL.md is missing from the render output').toBeGreaterThan(0);
       // ST-LN-91 plan 03-05: the owner's yes of the approach stage lives in its approval.md, so its phrases are read there too.
       // D-08: the review stage's plan-gap bullet, and its './plan.md', moved into review-classify.md, so its phrases are read there too.
-      const text = stage === 'approach' ? skill + (files.find((f) => f.path === stagePath('approach', 'approval'))?.text ?? '') : stage === 'review' ? stageWithSibling('review.md', 'review-classify.md') : skill;
+      // D-08: the verify stage's report bullets, and its 'try this' and './verify-deferred.md', moved into verify-report.md, so its phrases are read there too.
+      const text = stage === 'approach' ? skill + (files.find((f) => f.path === stagePath('approach', 'approval'))?.text ?? '') : stage === 'review' ? stageWithSibling('review.md', 'review-classify.md') : stage === 'verify' ? stageWithSibling('verify.md', 'verify-report.md') : skill;
       expect(phrases.filter((p) => !text.includes(p))).toEqual([]);
     });
   }
@@ -973,7 +974,8 @@ const verifySteps = () => {
   return {
     v,
     s2: v.slice(v.indexOf('2. **Sync and suite.**'), v.indexOf('3. **Verifier.**')),
-    s4: v.slice(v.indexOf('4. **Report.**'), v.indexOf('5. **Owner.**')),
+    // D-08: step 4's report bullets live in verify-report.md, so the step is read together with that sibling.
+    s4: v.slice(v.indexOf('4. **Report.**'), v.indexOf('5. **Owner.**')) + ' ' + flatText(besidePath('verify', 'verify-report.md')),
   };
 };
 
@@ -2756,7 +2758,8 @@ it('risk:regression verify asks which deferred items go to the backlog through t
   const all = similarRender();
   for (const dir of ['.claude/skills', '.agents/skills']) {
     const getAt = (p: string) => all.find((f) => f.path === p)?.text ?? '';
-    const verify = getAt(stagePath('verify', undefined, dir));
+    // D-08: the two names moved from step 4 into verify-report.md, so verify is read together with that sibling.
+    const verify = stageWithSibling('verify.md', 'verify-report.md', dir);
     expect(verify, dir + ' verify names the lister').toContain('`accord deferred <id>`');
     expect(verify, dir + ' verify follows the reference').toContain('`./verify-deferred.md`');
     const ref = getAt(stagePath('verify', 'deferred', dir));

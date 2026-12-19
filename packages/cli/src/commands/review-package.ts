@@ -29,6 +29,7 @@ import type { CommandContext } from '../run.js';
 import { currentSlice, epicSnapshot } from './anchor.js';
 import { branchFactFor, renderedFilesOf } from './branch-fact.js';
 import { refuseLaneR, requireLaneTicket } from './lane-args.js';
+import { printable as plainLine } from './ticket-shared.js';
 import { readRecorded } from './worktree.js';
 
 const cannot = (why: string) => `(cannot tell: ${why})`;
@@ -389,8 +390,23 @@ const LATER_ROUNDS = '(none: later rounds re-check the fixes of the lenses round
 /** The line under a team lens that names another repository's paths: what accord does not check about it. */
 const OTHER_REPO_NOTE = "note: accord round and accord gate done do not check that this lens ran on another repository's changes";
 
-/** One line of a lens file as the package prints it: no control character and no backslash (a lens file that holds one is a lint problem, and a reviewer never reads it as a path). */
+/** One line of a lens file's name or paths as the package prints it: the package itself writes each control character as `<U+XXXX>` and turns a backslash into a slash, so a reviewer never reads either as a path. Lint does not check this. */
 const lensLine = (text: string): string => printable(text).replace(/\\/g, '/');
+
+/** The most characters of one lens checklist the package prints; the cap of a review body in the threads file. */
+const LENS_BODY_MAX = 20_000;
+
+/**
+ * A lens checklist as the package prints it: trimmed, a tab as four spaces, every other control character but newline replaced by a space, and cut at `LENS_BODY_MAX` characters with one last line that says how many
+ * characters were left out, so a long checklist is never dropped without a word.
+ */
+function lensBody(text: string): string {
+  const clean = text.trim().replace(/\r\n/g, '\n').split('\n').map((line) => plainLine(line.replace(/\t/g, '    '))).join('\n');
+  if (clean.length <= LENS_BODY_MAX) return clean;
+  // a cut between the two halves of a surrogate pair would leave a lone half
+  const at = /[\ud800-\udbff]/.test(clean[LENS_BODY_MAX - 1] as string) ? LENS_BODY_MAX - 1 : LENS_BODY_MAX;
+  return `${clean.slice(0, at)}\n(cut: a lens checklist is capped at ${LENS_BODY_MAX} characters; the last ${clean.length - at} characters of this one are left out)`;
+}
 
 /**
  * GitHub #520: the first line of the adversarial lens's block. The dispatch names `accord-reviewer` with the model and effort `reviewerRoute` resolves for the lens and lane (opus at high effort with no team key), and the
@@ -415,32 +431,32 @@ function lensBlock(l: LensFile, mapped: boolean, adversarial?: string, dispatch:
     return `### Lens adversarial (built in)
 ${adversarial}
 
-${l.body.trim()}`;
+${lensBody(l.body)}`;
   }
   if (l === SLICE_INTEGRATION_LENS) {
     // GitHub #523 (item 3): the round of a slice whose range first changes a file an earlier slice delivered; it goes to the plain reviewer, which checks the criteria `## Earlier slices touched` names
     return `### Lens slice-integration (built in)
 on_finding: ${l.mode}; in the round of a slice whose range first changes a file an earlier slice delivered; ${dispatch('accord-reviewer', 'slice-integration')} with lens slice-integration on this package, against the criteria of ## Earlier slices touched
 
-${l.body.trim()}`;
+${lensBody(l.body)}`;
   }
   if (l === SMELL_LENS) {
     // D-18: the smell lens is a built-in lens of every lane M, L or P ticket claimed at or after the smell cut-off; it always goes to the plain reviewer
     return `### Lens smell (built in)
 on_finding: ${l.mode}; on every lane M, L or P ticket; ${dispatch('accord-reviewer', 'smell')} with lens smell and the checklist below
 
-${l.body.trim()}`;
+${lensBody(l.body)}`;
   }
   if (l === UI_LENS) {
     const run = mapped ? `${dispatch('accord-reviewer-ui', 'ui')} with lens ui: its review skill judges the craft, and the checklist below stays its contract` : `${dispatch('accord-reviewer', 'ui')} with lens ui and the checklist below`;
     return `### Lens ui (built in)
 on_finding: ${l.mode}; on every ui: true ticket; ${run}
 
-${l.body.trim()}`;
+${lensBody(l.body)}`;
   }
   const paths = l.paths === undefined ? 'every lane M ticket' : l.paths.map(lensLine).join(', ');
   const note = l.paths?.some(isRepoEntry) === true ? `\n${OTHER_REPO_NOTE}` : '';
-  return `### Lens ${lensLine(l.name)}\non_finding: ${l.mode}; paths: ${paths}; ${dispatch('accord-reviewer', l.name)} with lens ${lensLine(l.name)}${note}\n\n${l.body.trim()}`;
+  return `### Lens ${lensLine(l.name)}\non_finding: ${l.mode}; paths: ${paths}; ${dispatch('accord-reviewer', l.name)} with lens ${lensLine(l.name)}${note}\n\n${lensBody(l.body)}`;
 }
 
 /**

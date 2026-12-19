@@ -139,9 +139,11 @@ const READ_AS = '<n>. <Must|Should|Nice> — <lens> — <finding> — <path>[:<l
 /**
  * The reply, line by line (T-10-21): a forged heading, verdict, Ruling or version line is a fault at its line; a finding line starts a block whose mark lines follow; `failing case:` and `violates:` lines are read and
  * not written; any other non-blank line is prose, skipped and counted. One pass, each line tested against fixed patterns, so the time is linear in the reply. `review` reads the version 2 form of a finding
- * (`<n>. <Severity> — <lens> — <finding> — <location>`, at most one mark of each kind) and the three verbatim line kinds; the critic's form has the finding's text only.
+ * (`<n>. <Severity> — <lens> — <finding> — <location>`, at most one mark of each kind) and the three verbatim line kinds; the critic's form has the finding's text only. `ownMark` is the lens the reply is recorded with, when the
+ * host writes that lens's heading: a numbered finding line that ends ` — lens: <ownMark>` is read as if the reviewer had left that mark out, because accord writes the mark itself and a reviewer's copy would take the place of the location.
+ * The mark is kept when dropping it would leave a line this reader refuses, so the drop adds no refusal.
  */
-function scanReply(reply: string, review: boolean, earlierKinds = false): Scan {
+function scanReply(reply: string, review: boolean, earlierKinds = false, ownMark?: string): Scan {
   const out: Scan = { findings: [], none: undefined, copied: [], prose: 0, faults: [] };
   const lines = normaliseText(reply).split('\n');
   let block: ReplyFinding | undefined;
@@ -224,8 +226,10 @@ function scanReply(reply: string, review: boolean, earlierKinds = false): Scan {
         if (!review) {
           block = { line, severity, text: segmentText(body), marks: [] };
         } else {
-          const parts = body.split(' — ').map((p) => p.trim());
-          if (parts.length < 3 || !LENS_SEGMENT.test(parts[0]) || parts[parts.length - 1] === '' || parts.slice(1, -1).join('').trim() === '') {
+          const readable = (p: string[]): boolean => p.length >= 3 && LENS_SEGMENT.test(p[0]) && p[p.length - 1] !== '' && p.slice(1, -1).join('').trim() !== '';
+          let parts = body.split(' — ').map((p) => p.trim());
+          if (ownMark !== undefined && numbered && parts[parts.length - 1] === `lens: ${ownMark}` && readable(parts.slice(0, -1))) parts = parts.slice(0, -1);
+          if (!readable(parts)) {
             fault(line, `a review finding reads ${READ_AS}: "${shown(trimmed)}"`);
             block = undefined;
             return;
@@ -313,7 +317,7 @@ const SECURITY_LINE = /^(?:[-*+]\s+)?security:/i;
  */
 export function appendRound(kind: RoundKind, recordText: string | undefined, replyText: string, opts: AppendOptions): AppendResult {
   const review = kind === 'review';
-  const scan = scanReply(replyText, review, opts.earlierKinds === true);
+  const scan = scanReply(replyText, review, opts.earlierKinds === true, review && opts.lensSection === true ? opts.lensMark : undefined);
   const base = recordText === undefined || recordText.trim() === '' ? '' : recordText.endsWith('\n') ? recordText : recordText + '\n';
   const before = base === '' ? undefined : parseRounds(opts.file, base, kind);
   const record = (line: number, reason: string): AppendResult => ({ faults: [{ line, of: 'record', reason }] });

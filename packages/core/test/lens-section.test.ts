@@ -136,3 +136,25 @@ it('risk:parsing the heading name is compared exactly, and a heading inside a fe
   expect(covered(snap)).toBe(0);
   expect(doneRounds(build({ cycles: stopped(['### Lens db2', db('Must', 1)]), lenses: STOPPED_LENSES }))).toHaveLength(1);
 });
+
+it('risk:parsing a reply finding that ends with the mark of its own lens is written with one mark and the reviewer\'s location, from the cut-off only (RVT-05)', () => {
+  const marked = '1. Must — db — the query is built from user text — src/db/q.ts:3 — lens: db';
+  const plain = '1. Must — db — the query is built from user text — src/db/q.ts:3';
+  const sectioned = { ...opts, lensMark: 'db', lensRan: 'db', lensSection: true };
+  expect(ok(appendRound('review', undefined, reply(marked), sectioned))).toBe(ok(appendRound('review', undefined, reply(plain), sectioned)));
+  expect(ok(appendRound('review', undefined, reply(marked), sectioned))).toContain('src/db/q.ts:3 — open — kind: lens:db — lens: db\n');
+  // another lens's mark at the end is left as the reviewer wrote it
+  const other = ok(appendRound('review', undefined, reply('1. Must — db — the query is built from user text — src/db/q.ts:3 — lens: api'), sectioned));
+  expect(other).toContain('— lens: api — open');
+});
+
+it('risk:regression without lensSection a reply keeps its trailing mark as before, and with it a mark that is the only location is no new refusal (RVT-05)', () => {
+  const marked = '1. Must — db — the query is built from user text — src/db/q.ts:3 — lens: db';
+  const sectioned = { ...opts, lensMark: 'db', lensRan: 'db', lensSection: true };
+  // a ticket claimed earlier: the line is written as before, the doubled mark and the replaced location included
+  const old = ok(appendRound('review', undefined, reply(marked), { ...opts, lensMark: 'db', lensRan: 'db' }));
+  expect(old).toContain('the query is built from user text - src/db/q.ts:3 — lens: db — open — kind: lens:db — lens: db');
+  // no new refusal: a mark that is the finding's only location still reads as it did
+  const only = ok(appendRound('review', undefined, reply('1. Must — db — the query is built from user text — lens: db'), sectioned));
+  expect(only).toContain('— lens: db — open');
+});

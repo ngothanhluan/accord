@@ -1,6 +1,7 @@
 // Phase 8.3 D-03, D-04: the render path of a folded name. Every one of the ten names is a file of the accord folder (`accord/<name>.md`, children `accord/<name>-<child>.md`);
 // 08.3-21 dropped the pre-fold branch, so a stale caller fails loudly. Test-only, pure apart from reading the generated module.
-import { skills, STAGES } from '../../src/index.js';
+import { skills, skillTargets, STAGES } from '../../src/index.js';
+import type { AccordConfig } from '../../src/index.js';
 
 /** The ten names that folded into the accord folder. */
 const FOLDED_NAMES = ['queue', 'continue', 'pickup', 'new', 'intent', 'approach', 'plan', 'build', 'review', 'verify'] as const;
@@ -42,4 +43,17 @@ export function besidePath(name: string, file: string, dir = '.claude/skills'): 
 /** Whether a rendered path is a file of one of the named stages: `accord/<name>.md` or `accord/<name>-*.md`. */
 export function ofStage(path: string, names: readonly string[]): boolean {
   return names.some((name) => ['.claude/skills', '.agents/skills'].some((dir) => path.startsWith(stagePath(name, undefined, dir).slice(0, -'.md'.length))));
+}
+
+const ALL_RUNTIMES = { accord: '0.1.0', profile: 'build', tracker: { adapter: 'none' }, design: { tokens: '' }, roles: ['ba', 'dev'], runtimes: ['claude', 'codex', 'cursor', 'copilot'] } as AccordConfig;
+let renderedFiles: ReadonlyMap<string, string> | undefined;
+
+/**
+ * The rendered text of a stage file and of a sibling loaded beside it, joined by a newline, for a pin on a sentence that moved from the stage into the sibling (`stageWithSibling('review.md', 'review-classify.md')`).
+ * `stage` is the stage's own file name; an unrendered file contributes an empty text, so a missing one fails the pin that reads it.
+ */
+export function stageWithSibling(stage: string, sibling: string, dir = '.claude/skills'): string {
+  renderedFiles ??= new Map(skillTargets(ALL_RUNTIMES).map((f) => [f.path, f.text]));
+  const name = stage.replace(/\.md$/, '');
+  return (renderedFiles.get(stagePath(name, undefined, dir)) ?? '') + '\n' + (renderedFiles.get(besidePath(name, sibling, dir)) ?? '');
 }

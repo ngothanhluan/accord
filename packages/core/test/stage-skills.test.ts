@@ -11,7 +11,7 @@ import { RULES } from '../src/lint/rules.js';
 import { parseLedger, parseReview } from '../src/load/work.js';
 import { approve, CONFIG, laneTicket, P } from '../../../test/helpers/lane.js';
 import type { Files } from '../../../test/helpers/lane.js';
-import { besidePath, ofStage, stagePath, stagePathIn } from './helpers/stage-files.js';
+import { besidePath, ofStage, stagePath, stagePathIn, stageWithSibling } from './helpers/stage-files.js';
 
 // Phase 8.3 D-04: a stage loop also visits the names that never fold (accord, upgrade, audit, debug); those keep their own folder.
 const FOLDED = new Set(['queue', 'continue', 'pickup', 'new', 'intent', 'approach', 'plan', 'build', 'review', 'verify']);
@@ -232,7 +232,8 @@ describe('stage skills name what the spec requires', () => {
       const skill = files.find((f) => f.path === stageFile(stage))?.text ?? '';
       expect(skill.length, stage + '/SKILL.md is missing from the render output').toBeGreaterThan(0);
       // ST-LN-91 plan 03-05: the owner's yes of the approach stage lives in its approval.md, so its phrases are read there too.
-      const text = stage === 'approach' ? skill + (files.find((f) => f.path === stagePath('approach', 'approval'))?.text ?? '') : skill;
+      // D-08: the review stage's plan-gap bullet, and its './plan.md', moved into review-classify.md, so its phrases are read there too.
+      const text = stage === 'approach' ? skill + (files.find((f) => f.path === stagePath('approach', 'approval'))?.text ?? '') : stage === 'review' ? stageWithSibling('review.md', 'review-classify.md') : skill;
       expect(phrases.filter((p) => !text.includes(p))).toEqual([]);
     });
   }

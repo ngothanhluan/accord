@@ -41,3 +41,29 @@ it('risk:regression the lane routes live in the lane-routes sibling, loaded and 
   expect(skill).not.toContain('A ticket without `lane:` follows the 0.1.0 contract');
   for (const name of ['lane-routes', 'lane', 'scout', 'finish', 'pr-wait']) expect(skill, `SKILL.md does not name ./${name}.md`).toContain(`./${name}.md`);
 });
+
+it('risk:regression the rendered accord/review.md stays at most 5700 bytes, so the next review sentence fits under the cap (D-08)', () => {
+  const text = rendered('review.md');
+  expect(text, 'accord/review.md is not rendered').not.toBe('');
+  expect(bytes(text)).toBeLessThanOrEqual(HEADROOM_BYTES);
+});
+
+it('risk:regression the review classify routing lives in the review-classify sibling, loaded and named from accord/SKILL.md, and is gone from review.md (D-08)', () => {
+  const stage = rendered('review.md');
+  const skill = rendered('SKILL.md');
+  const sibling = rendered('review-classify.md');
+  expect(sibling, 'review-classify.md is not rendered').not.toBe('');
+  expect(source('review-classify.md').startsWith('---\nkind: reference\n---\n')).toBe(true);
+  expect(source('SKILL.md')).toMatch(/^loads: \[.*accord\/review-classify\.md.*\]$/m);
+  expect(skill).toContain('./review-classify.md');
+  expect(stage).toContain('./review-classify.md');
+  for (const moved of [
+    'Copy every Ruling in its report',
+    'A plan gap goes back to `./plan.md` as a re-plan, where the critic runs again; with the plan stage off, stop and ask the owner.',
+    'An intent gap stops the run and asks the owner.',
+    'From ruleset 0.24.0 no Nice goes to the ledger; an earlier `ruleset:` line, or none, keeps it under `## Deferred`, not fixed.',
+  ]) {
+    expect(sibling, `review-classify.md lacks: ${moved}`).toContain(moved);
+    expect(stage, `review.md still holds: ${moved}`).not.toContain(moved);
+  }
+});

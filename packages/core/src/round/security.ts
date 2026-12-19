@@ -123,7 +123,8 @@ const printable = (file: string): boolean => !/[\p{Cc}\p{Cf}]/u.test(file);
 /**
  * The `hint:` lines of a review answer: the last recorded round of the last cycle says `Security: no pattern matched` and still holds a finding marked `risk: security`, so a reviewer saw a risk the
  * team's pattern list missed. One line per distinct file, in code-point order, naming the file and the list to extend. It reads no claim pin, counts nothing and narrows no pattern; a finding with no
- * file, or with a file holding a control or format character, makes no line.
+ * file, or with a file holding a control or format character, makes no line. A finding the judge dropped makes no line either, since it was shown false and there is no risk to ask about; a fixed
+ * finding still makes one, so its fix is checked again.
  */
 export function securityHints(snapshot: RepoSnapshot, id: string): string[] {
   const cycles = workOf(snapshot, id)?.rounds?.cycles ?? [];
@@ -131,7 +132,7 @@ export function securityHints(snapshot: RepoSnapshot, id: string): string[] {
   const last = rounds.length === 0 ? undefined : rounds[rounds.length - 1];
   if (last === undefined || last.security !== 'none') return [];
   const files = new Set<string>();
-  for (const f of last.findings) if (f.risk === 'security' && f.file !== undefined && f.file !== '' && printable(f.file)) files.add(f.file);
+  for (const f of last.findings) if (f.risk === 'security' && f.state !== 'dropped' && f.file !== undefined && f.file !== '' && printable(f.file)) files.add(f.file);
   return [...files]
     .sort(cmp)
     .map((file) => `hint: round ${rounds.length} recorded a risk: security finding on ${file} and no security pattern matched it; ask the owner whether to add a trigger pattern for it to ${SECURITY_FILE}`);

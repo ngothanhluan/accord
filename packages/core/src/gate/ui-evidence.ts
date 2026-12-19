@@ -110,3 +110,19 @@ export const ownerAnswersInside: GateRule['check'] = (snapshot, id) => {
     reason: `@ui scenario "@${entry.acTag}" records Answers: ${entry.path}, which lies inside the repository; owner answers stay out of it, so write them under ${facts.tmp} and record that path`,
   }));
 };
+
+/**
+ * A warning for each evidence screenshot of ticket `id` that the host found empty or not an image (PNG, JPEG or WebP), naming the file, so a zero-byte file or a text file named `.png` is not passed over in silence. Only
+ * where the screenshot rule judges the ticket. It reads the host fact `evidenceBytes` alone, never refuses and takes no cut-off: it adds no error. The accepted file names are the ones isEvidenceFile accepts.
+ */
+export const uiEvidenceBytes: GateRule['check'] = (snapshot, id) => {
+  if (snapshot.evidenceBytes === undefined || !uiRuleApplies(snapshot, id)) return [];
+  const folder = 'accord/tickets/' + id + '/evidence/';
+  return Object.keys(snapshot.evidenceBytes)
+    .sort()
+    .flatMap((path) => {
+      const judged = snapshot.evidenceBytes?.[path];
+      if (!path.startsWith(folder) || judged === undefined || judged === 'ok') return [];
+      return [{ file: path, reason: `${path} is ${judged === 'empty' ? 'empty' : 'not a PNG, JPEG or WebP image'}; take the screenshot again` }];
+    });
+};

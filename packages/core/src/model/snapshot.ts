@@ -630,6 +630,8 @@ export interface RepoSnapshot {
   fixReports?: Record<string, readonly FixReport[]>;
   // Host-supplied by `accord gate done` only, for a ticket the screenshot rule judges that was claimed at or after the answers-path cut-off: each owner-check `Answers:` path that lies inside the repository, and the operating system's temporary folder (forward slashes) to write it under instead. Only paths are judged, never files.
   answersFacts?: Record<string, { tmp: string; inside: { acTag: string; line: number; path: string }[] }>;
+  // Host-supplied by `accord gate done` only, for a ticket the screenshot rule judges: the first bytes of each evidence screenshot (a tree path) judged ok, empty, or unknown-type (not a PNG, JPEG or WebP image); a file that could not be read is left out.
+  evidenceBytes?: Record<string, 'ok' | 'empty' | 'unknown-type'>;
   slopFacts?: Record<string, SlopFacts>; // Phase 8.1 D-17: host-supplied by gate done after load; absent when the host supplies none (no review record with a round, no git, review skipped, a ticket claimed before the slop gate's cut-off)
   researchFacts?: Record<string, ResearchFact>; // carried through from SnapshotInput
   // BUG-LN-13 D-01: host-supplied after load: the default ref as git names it ('refs/remotes/origin/main', or

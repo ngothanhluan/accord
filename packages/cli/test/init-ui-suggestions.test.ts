@@ -36,7 +36,7 @@ function repoWith(files: Record<string, string>): string {
 const pkg = (deps: Record<string, string>, kind: 'devDependencies' | 'dependencies' = 'devDependencies'): string => JSON.stringify({ name: 'fixture', [kind]: deps }) + '\n';
 const lines = (out: string, prefix: string): string[] => out.split('\n').filter((l) => l.startsWith(prefix));
 
-const PLAYWRIGHT = 'proposal: ui.screenshots = "ACCORD_EVIDENCE={dir} npx playwright test --grep @ui"  (evidence: package.json lists @playwright/test)';
+const PLAYWRIGHT = 'proposal: ui.screenshots = "npx playwright test --grep @ui --output {dir}"  (evidence: package.json lists @playwright/test)';
 
 describe('accord init proposes ui.screenshots from a browser test tool', () => {
   it('risk:regression init proposes ui.screenshots where @playwright/test is listed and writes nothing (11-ac-12, D-12)', async () => {
@@ -66,11 +66,11 @@ describe('accord init proposes ui.screenshots from a browser test tool', () => {
   it('risk:regression cypress and webdriverio each propose their own command (11-ac-12, D-12)', async () => {
     const cypress = repoWith({ 'package.json': pkg({ cypress: '13.0.0' }) });
     const c = await run(['init'], cypress);
-    expect(lines(c.out, 'proposal: ui.screenshots')).toEqual(['proposal: ui.screenshots = "ACCORD_EVIDENCE={dir} npx cypress run"  (evidence: package.json lists cypress)']);
+    expect(lines(c.out, 'proposal: ui.screenshots')).toEqual(['proposal: ui.screenshots = "npx cypress run --config screenshotsFolder={dir}"  (evidence: package.json lists cypress)']);
 
     const wdio = repoWith({ 'package.json': pkg({ '@wdio/cli': '9.0.0' }), 'wdio.conf.ts': 'export const config = {};\n' });
     const w = await run(['init'], wdio);
-    expect(lines(w.out, 'proposal: ui.screenshots')).toEqual(['proposal: ui.screenshots = "ACCORD_EVIDENCE={dir} npx wdio run ./wdio.conf.ts"  (evidence: package.json lists @wdio/cli)']);
+    expect(lines(w.out, 'proposal: ui.screenshots')).toEqual(['proposal: ui.screenshots = "ACCORD_EVIDENCE={dir} npx wdio run ./wdio.conf.ts"  (evidence: package.json lists @wdio/cli; the command sets ACCORD_EVIDENCE the POSIX way, so on Windows run it in Git Bash)']);
 
     const bare = repoWith({ 'package.json': pkg({ webdriverio: '9.0.0' }) });
     const b = await run(['init'], bare);

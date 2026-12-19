@@ -12,7 +12,7 @@ import { judgeDropped } from './judge.js';
 import { ownerDecisionFor } from './owner.js';
 import { LENSES_FROM, LENS_BLOCK_FROM, LENS_MARK_FROM, LENS_SECTION_FROM, REVIEWER_ROUTE_FROM, claimPinBefore } from './pin.js';
 import { reviewerDispatchLine, reviewerRoute, triggerKeys } from './reviewer-route.js';
-import { UI_REVIEWER } from '../skills/agents.js';
+import { UI_FINAL_REVIEWER, UI_REVIEWER } from '../skills/agents.js';
 import { placedRounds, skipped } from './scope.js';
 
 /** One way the lens record is wrong: the line it is about and what to do. */
@@ -69,12 +69,14 @@ export function lensProblems(snapshot: RepoSnapshot, id: string): LensRecordProb
     for (const name of fact.rounds[at.j - 1].lenses) {
       if ((at.round.lenses ?? []).includes(name)) continue;
       const mode = Object.hasOwn(fact.modes, name) ? fact.modes[name] : 'ask';
-      // D-07: the built-in ui lens goes to accord-reviewer-ui when ui.review is set, as its package line says
-      const reviewer = name === UI_LENS.name && snapshot.config?.ui?.review !== undefined ? UI_REVIEWER : 'accord-reviewer';
+      // the built-in ui lens goes to accord-reviewer-ui when ui.review is set, and in a (final review) round to accord-final-reviewer-ui at the final route's pair, as its package line says
+      const mappedUi = name === UI_LENS.name && snapshot.config?.ui?.review !== undefined;
+      const finalUi = mappedUi && at.round.final === true;
+      const reviewer = finalUi ? UI_FINAL_REVIEWER : mappedUi ? UI_REVIEWER : 'accord-reviewer';
       // a security read that failed is a trigger here, as `(cannot tell: ...)` is one in the package; the failure counts for the round it happened in (or for the whole ticket when the host could not read any), so this refusal and that round's package line name one pair
       const read = secured !== undefined && 'rounds' in secured ? secured.rounds[at.j - 1] : undefined;
       const triggers = { security: secured !== undefined && ('error' in secured || (read !== undefined && (read.error !== undefined || read.triggers.length > 0))), sensitive: fact.rounds[at.j - 1].sensitive === true };
-      const dispatch = routed ? reviewerDispatchLine(reviewer, reviewerRoute(snapshot.config, { route: 'reviewer', lens: name, lane, triggers: triggerKeys(triggers) })) : `dispatch ${reviewer}`;
+      const dispatch = routed ? reviewerDispatchLine(reviewer, reviewerRoute(snapshot.config, { route: finalUi ? 'reviewer.final' : 'reviewer', lens: name, lane, triggers: triggerKeys(triggers) })) : `dispatch ${reviewer}`;
       out.push({
         line: at.round.line,
         reason:

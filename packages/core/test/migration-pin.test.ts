@@ -665,9 +665,7 @@ it('risk:regression every Phase 4 cut-off is read through claimPinBefore (rel-ac
   const uses = files.flatMap((f) => readFileSync(join(REPO_ROOT, f), 'utf8').split(/\r?\n/).filter((line) => !isComment(line) && line.includes('claimPinBefore(')));
   // Phase 17 plan 17-01 only defines the six constants; each later Phase 17 plan reads its own through claimPinBefore and removes its name here. The list is empty, and this exemption goes, when the last one is read.
   const PHASE17_NOT_READ_YET = new Set(Object.keys(PHASE17).filter((n) => n !== 'ADVERSARIAL_LENS_FROM' && n !== 'REVIEWER_ROUTE_FROM' && n !== 'APPROACH_ACCEPT_FROM' && n !== 'SLICE_CHECKS_FROM' && n !== 'THREAD_FIX_FROM' && n !== 'PR_BODY_BLOCK_FROM'));
-  // Phase 21 plan 21-04 only defines the five constants; each reader plan reads its own through claimPinBefore, and 21-19 deletes this set once the last one is read.
-  const PHASE21_NOT_READ_YET = new Set<string>(['FIX_REPORT_KEY_FROM', 'JUDGE_PLACE_FROM', 'LENS_BLOCK_FROM', 'ANSWERS_PATH_FROM', 'SCREENSHOTS_TRUST_FROM']);
-  for (const name of PHASE_NAMES.filter((n) => !PHASE17_NOT_READ_YET.has(n) && !PHASE21_NOT_READ_YET.has(n))) expect(uses.some((line) => new RegExp(`\\b${name}\\b`).test(line)), name).toBe(true);
+  for (const name of PHASE_NAMES.filter((n) => !PHASE17_NOT_READ_YET.has(n))) expect(uses.some((line) => new RegExp(`\\b${name}\\b`).test(line)), name).toBe(true);
 });
 
 it('risk:regression the 0.7.0 cut-off constants are one release and read only through claimPinBefore (ST-LN-36 rel-ac-1)', () => {

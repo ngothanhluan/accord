@@ -1,8 +1,10 @@
 // How a fix report is matched to the finding it fixed when `accord record mark <id> <r>.<n> fixed` takes the commit and the places from it: with no word, or with the word `none` the usage message promises. The tests run on real git, with the report where the executor writes it.
 // A later plan extends this file with the round and cycle a fix report names a finding by.
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
+import { FIX_REPORT_CONTRACT } from '@accord-dev/accord-core';
 import { readFixReportEntries } from '../src/load/fix-reports.js';
 import { cleanup, commitMsg, run, writeFiles } from './helpers/repo.js';
 import { claimedRepo, codeCommit, judged, REVIEW, reviewed, should } from './helpers/review-budget.js';
@@ -143,3 +145,24 @@ it('risk:regression the report reader reads the cycle of a places line: 1.2 cycl
     cleanup(repo);
   }
 });
+
+it('risk:regression accord brief --fix prints the report line with its cycle from cycle 2 for a ticket claimed at the cut-off, and FIX_REPORT_CONTRACT for one claimed at 0.36.1 (D-14)', async () => {
+  const keyed = cycleTwo('0.37.0');
+  const older = cycleTwo('0.36.1');
+  const dir = mkdtempSync(join(tmpdir(), 'accord-findings-'));
+  try {
+    const file = join(dir, 'findings.md');
+    writeFileSync(file, '1. src/a.ts:1 - the comma is not quoted.\n');
+    const now = await run(['brief', 'T-1', '--fix', file], keyed.repo);
+    expect(now, now.out + now.err).toMatchObject({ code: 0 });
+    expect(now.out).toContain('places checked: <r>.<n> cycle 2: <path>[:<line>], ...');
+    expect(now.out).not.toContain('places checked: <n>:');
+    const before = await run(['brief', 'T-1', '--fix', file], older.repo);
+    expect(before, before.out + before.err).toMatchObject({ code: 0 });
+    for (const line of FIX_REPORT_CONTRACT.split('\n').filter((l) => l !== '')) expect(before.out).toContain(line);
+  } finally {
+    cleanup(keyed.repo);
+    cleanup(older.repo);
+    cleanup(dir);
+  }
+}, 120_000);

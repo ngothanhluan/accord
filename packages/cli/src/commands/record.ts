@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { ACCEPTED_RISK_FROM, ADVERSARIAL_LENS_FROM, AMBIGUOUS_FROM, appendClosed, appendRound, appendVerdict, BUILT_IN_LENS_NAMES, claimPinBefore, DOES_NOT_HOLD_FROM, GENERIC_KINDS_FROM, isRunnableLens, JUDGE_FROM, LENS_MARK_FROM, LENS_SECTION_FROM, LENSES_FROM, markFinding, NO_NICE_FROM, parseLens, parseRounds, pendingAddedCode, recordProblems, SECURITY_TRIGGER_FROM, securityExemptRounds, SLICE_CHECKS_FROM, SMELL_LENS_FROM, stageOff } from '@accord-dev/accord-core';
+import { ACCEPTED_RISK_FROM, ADVERSARIAL_LENS_FROM, AMBIGUOUS_FROM, appendClosed, appendRound, appendVerdict, BUILT_IN_LENS_NAMES, claimPinBefore, DOES_NOT_HOLD_FROM, FIX_REPORT_KEY_FROM, GENERIC_KINDS_FROM, isRunnableLens, JUDGE_FROM, LENS_MARK_FROM, LENS_SECTION_FROM, LENSES_FROM, markFinding, NO_NICE_FROM, parseLens, parseRounds, pendingAddedCode, recordProblems, SECURITY_TRIGGER_FROM, securityExemptRounds, SLICE_CHECKS_FROM, SMELL_LENS_FROM, stageOff } from '@accord-dev/accord-core';
 import type { DeliveredRule, Ledger, MarkAnswer, MarkFault, RepoSnapshot, RoundKind, RoundRecord } from '@accord-dev/accord-core';
 import { assertNoLink } from '../guard.js';
 import { withClaimPins } from '../load/claim-facts.js';
@@ -424,19 +424,31 @@ function commitOf(root: string, sha: string): string | undefined {
   }
 }
 
+/** The line a fix report writes for finding `p.n` of `cycle`: the round and number, and from cycle 2 the cycle (D-14). */
+const reportLine = (p: number, n: number, cycle: number): string => `places checked: ${p}.${n}${cycle >= 2 ? ` cycle ${cycle}` : ''}: <place>, ...`;
+
 /**
  * `fixed` for a review finding (audit C #1): the commit and the places come from the newest fix report under `.accord-reports/<id>/` that lists the finding (its newest commit, and its `places checked:` line for the finding), or from the
- * session: the sha given, and `--checked <places>`. A string is the refusal.
+ * session: the sha given, and `--checked <places>`. A string is the refusal. D-14: for a ticket claimed at or after FIX_REPORT_KEY_FROM a line lists the finding only by its round, cycle and number (`<p>.<n>`, with ` cycle <c>` from cycle 2;
+ * a line with no cycle is cycle 1), so an old report of another cycle supplies neither commit nor places, and a line that names the finding by a bare number is refused with the form to write; an earlier ticket keeps the bare-number match.
+ * `cycle` is the cycle the mark lands in.
  */
-function resolveFix(ctx: CommandContext, id: string, p: number, n: number, given: { sha?: string; checked?: string }): { sha: string; checked: string[] } | string {
+function resolveFix(ctx: CommandContext, claimed: RepoSnapshot, id: string, p: number, n: number, cycle: number, given: { sha?: string; checked?: string }): { sha: string; checked: string[] } | string {
   const entries = readFixReportEntries(ctx.root, id);
-  const lists = (l: { n: string }): boolean => l.n === String(n) || l.n === `${p}.${n}`;
+  const keyed = !claimPinBefore(claimed, id, FIX_REPORT_KEY_FROM);
+  const lists = (l: { n: string; cycle?: number }): boolean => (keyed ? l.n === `${p}.${n}` && (l.cycle ?? 1) === cycle : l.n === String(n) || l.n === `${p}.${n}`);
   const entry = entries.find((e) => e.places.some(lists));
   const line = entry?.places.find(lists);
   const checked = given.checked === undefined ? line?.places : given.checked.split(',').map((x) => x.trim()).filter((x) => x !== '');
   const path = `${REPORT_DIR}/${id}/${entries[0]?.file ?? 'fix-<k>.md'}`;
   if (checked === undefined) {
-    return `refused: no fix report lists finding ${p}.${n}: ${path} holds no "places checked: ${p}.${n}: <place>, ..." line; build the fix with accord brief ${id} --fix <findings file> so an executor writes that report, or give the commit and the places yourself: accord record mark ${id} ${p}.${n} fixed <sha> --checked <places>\n`;
+    const form = reportLine(p, n, keyed ? cycle : 1);
+    const manual = `accord record mark ${id} ${p}.${n} fixed <sha> --checked <places>`;
+    const bare = keyed ? entries.find((e) => e.places.some((l) => l.n === String(n))) : undefined;
+    if (bare !== undefined) {
+      return `refused: ${REPORT_DIR}/${id}/${bare.file} names finding ${n} without its round and cycle: write "${form}" (the round and number as ## Findings gives them${cycle >= 2 ? ', and the cycle' : ''}), or give the commit and the places yourself: ${manual}\n`;
+    }
+    return `refused: no fix report lists finding ${p}.${n}: ${path} holds no "${form}" line; build the fix with accord brief ${id} --fix <findings file> so an executor writes that report, or give the commit and the places yourself: ${manual}\n`;
   }
   const sha = given.sha ?? entry?.commits[entry.commits.length - 1];
   if (sha === undefined) {
@@ -476,7 +488,7 @@ export function recordMark(ctx: CommandContext, id: string, ref: string, words: 
   }
   let answer: MarkAnswer = parsed;
   if (parsed.answer === 'fixed' && t.review) {
-    const fix = resolveFix(ctx, id, p, n, { ...(parsed.sha === undefined ? {} : { sha: parsed.sha }), ...(options.checked === undefined ? {} : { checked: options.checked }) });
+    const fix = resolveFix(ctx, claimed, id, p, n, cycle ?? Math.max(1, parseRounds(t.record, textOf(ctx.root, t.record) ?? '', 'review').cycles.length), { ...(parsed.sha === undefined ? {} : { sha: parsed.sha }), ...(options.checked === undefined ? {} : { checked: options.checked }) });
     if (typeof fix === 'string') {
       ctx.stdout.write(fix);
       return 1;

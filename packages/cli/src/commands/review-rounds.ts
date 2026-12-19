@@ -60,14 +60,167 @@ function isShallow(root: string): boolean {
   }
 }
 
-/** Whether this clone holds the commit `head` names. Only a string that passed the marker's hex pattern reaches it. */
-function inClone(root: string, head: string): boolean {
+/**
+ * What this clone says about the commit `head` names: `held` when git finds it, `absent` when git answers that no such commit is here (exit 1), `failed` for any other
+ * answer, so a git that broke is never reported as a commit that is missing. Only a string that passed the marker's hex pattern reaches it.
+ */
+function headState(root: string, head: string): 'held' | 'absent' | 'failed' {
   try {
-    execFileSync('git', ['cat-file', '-e', `${head}^{commit}`], { cwd: root, stdio: ['ignore', 'ignore', 'ignore'] });
-    return true;
-  } catch {
-    return false;
+    execFileSync('git', ['rev-parse', '--verify', '--quiet', `${head}^{commit}`], { cwd: root, stdio: ['ignore', 'ignore', 'ignore'] });
+    return 'held';
+  } catch (thrown) {
+    return (thrown as { status?: unknown }).status === 1 ? 'absent' : 'failed';
   }
+}
+
+const JSON_SPACE = new Set([' ', '\t', '\n', '\r']);
+const isDigit = (c: string | undefined): boolean => c !== undefined && c >= '0' && c <= '9';
+const isHex = (c: string | undefined): boolean => c !== undefined && /^[0-9a-fA-F]$/.test(c);
+
+/**
+ * The offset of the first character the JSON grammar cannot accept in `text`, or the text's length when the text ends first (and when it is valid JSON). A pure scan that only
+ * locates: `JSON.parse` stays the parser. It exists because the parser's own message may quote the file's text instead of naming a position, and the message of a bad reviews
+ * file names a position and never a character, so a control character or a token in the file cannot reach the terminal.
+ */
+export function jsonStopOffset(text: string): number {
+  const n = text.length;
+  let i = 0;
+  const skipSpace = (): void => {
+    while (i < n && JSON_SPACE.has(text[i]!)) i++;
+  };
+  // each reader moves `i` past what it took and returns false, with `i` at the offending character, when the grammar stops it
+  const readString = (): boolean => {
+    i++;
+    while (i < n) {
+      const c = text[i]!;
+      if (c === '"') {
+        i++;
+        return true;
+      }
+      if (c.charCodeAt(0) < 32) return false;
+      if (c !== '\\') {
+        i++;
+        continue;
+      }
+      const e = text[i + 1];
+      if (e !== undefined && '"\\/bfnrt'.includes(e)) {
+        i += 2;
+      } else if (e === 'u') {
+        for (let k = 0; k < 4; k++) {
+          if (!isHex(text[i + 2 + k])) {
+            i = Math.min(i + 2 + k, n);
+            return false;
+          }
+        }
+        i += 6;
+      } else {
+        i = Math.min(i + 1, n);
+        return false;
+      }
+    }
+    return false;
+  };
+  const readNumber = (): boolean => {
+    if (text[i] === '-') i++;
+    if (text[i] === '0') i++;
+    else if (isDigit(text[i])) while (isDigit(text[i])) i++;
+    else return false;
+    if (text[i] === '.') {
+      i++;
+      if (!isDigit(text[i])) return false;
+      while (isDigit(text[i])) i++;
+    }
+    if (text[i] === 'e' || text[i] === 'E') {
+      i++;
+      if (text[i] === '+' || text[i] === '-') i++;
+      if (!isDigit(text[i])) return false;
+      while (isDigit(text[i])) i++;
+    }
+    return true;
+  };
+  const readWord = (): boolean => {
+    const word = text[i] === 't' ? 'true' : text[i] === 'f' ? 'false' : 'null';
+    for (let k = 0; k < word.length; k++) {
+      if (text[i + k] !== word[k]) {
+        i = Math.min(i + k, n);
+        return false;
+      }
+    }
+    i += word.length;
+    return true;
+  };
+  const open: string[] = []; // the containers not yet closed, each as its opening character
+  let state: 'value' | 'valueOrEnd' | 'keyOrEnd' | 'key' | 'after' = 'value';
+  for (;;) {
+    skipSpace();
+    if (i >= n) return n;
+    const c = text[i]!;
+    if (state === 'after') {
+      const top = open[open.length - 1];
+      if (top === undefined) return i; // nothing may follow the value but whitespace
+      if (c === ',') {
+        i++;
+        state = top === '[' ? 'value' : 'key';
+      } else if ((top === '[' && c === ']') || (top === '{' && c === '}')) {
+        i++;
+        open.pop();
+      } else {
+        return i;
+      }
+      continue;
+    }
+    if (state === 'valueOrEnd' && c === ']') {
+      i++;
+      open.pop();
+      state = 'after';
+      continue;
+    }
+    if (state === 'keyOrEnd' && c === '}') {
+      i++;
+      open.pop();
+      state = 'after';
+      continue;
+    }
+    if (state === 'key' || state === 'keyOrEnd') {
+      if (c !== '"' || !readString()) return i;
+      skipSpace();
+      if (i >= n || text[i] !== ':') return Math.min(i, n);
+      i++;
+      state = 'value';
+      continue;
+    }
+    if (c === '{' || c === '[') {
+      i++;
+      open.push(c);
+      state = c === '{' ? 'keyOrEnd' : 'valueOrEnd';
+    } else if (c === '"') {
+      if (!readString()) return i;
+      state = 'after';
+    } else if (c === '-' || isDigit(c)) {
+      if (!readNumber()) return i;
+      state = 'after';
+    } else if (c === 't' || c === 'f' || c === 'n') {
+      if (!readWord()) return i;
+      state = 'after';
+    } else {
+      return i;
+    }
+  }
+}
+
+/**
+ * What a bad reviews file prints after its name: only a position, or a fixed sentence. The parser's message is read for a trailing `(line L column C)` and for the exact words of
+ * an input that ended early, and is never printed; when it names no position (its `Unexpected token` form quotes the file's text), `jsonStopOffset` finds the line and column.
+ */
+function parseStop(thrown: unknown, text: string): string {
+  const said = thrown instanceof Error ? thrown.message : '';
+  if (said === 'Unexpected end of JSON input') return 'the text ends before the JSON does';
+  const named = / \(line (\d+) column (\d+)\)$/.exec(said);
+  if (named !== null) return `the parser stopped at line ${named[1]} column ${named[2]}`;
+  const stop = jsonStopOffset(text);
+  const before = text.slice(0, stop);
+  const line = before.split('\n').length;
+  return `the parser stopped at line ${line} column ${stop - (before.lastIndexOf('\n') + 1) + 1}`;
 }
 
 /** The reviews value from the file: a regular file of at most 8 MiB holding JSON, else a UsageError (exit 2). */
@@ -84,10 +237,11 @@ function readReviews(cwd: string, file: string): unknown {
     if (err instanceof UsageError) throw err;
     throw new UsageError(shown(`cannot read ${file}: ${err instanceof Error ? err.message : String(err)}`.replace(/\\/g, '/')));
   }
+  const json = text.replace(/^\uFEFF/, '');
   try {
-    return JSON.parse(text.replace(/^\uFEFF/, '')) as unknown;
-  } catch (err) {
-    throw new UsageError(`not JSON: ${name}: ${err instanceof Error ? err.message : String(err)}`);
+    return JSON.parse(json) as unknown;
+  } catch (thrown) {
+    throw new UsageError(`not JSON: ${name}: ${parseStop(thrown, json)}`);
   }
 }
 
@@ -167,18 +321,25 @@ export function reviewRoundsCommand(ctx: CommandContext, file: string, cwd: stri
   };
   const result = reviewRounds(reviews, { ancestor });
   // a counted review whose marker names a commit this clone does not hold still counts; the note on its line is how the owner sees it
-  const held = new Map<string, boolean>();
-  const missing = (head: string): boolean => {
-    if (!held.has(head)) held.set(head, inClone(ctx.root, head));
-    return !held.get(head);
+  const held = new Map<string, 'held' | 'absent' | 'failed'>();
+  const stateOf = (head: string): 'held' | 'absent' | 'failed' => {
+    if (!held.has(head)) held.set(head, headState(ctx.root, head));
+    return held.get(head)!;
   };
   const say = (line: string): void => {
     ctx.stdout.write(line + '\n');
   };
   say(`round: ${result.next}`);
   for (const c of result.counted) {
-    const differs = c.head !== undefined && c.head !== c.commitId;
-    const note = differs && shallow ? ' (head not checked: shallow clone)' : c.head !== undefined && missing(c.head) ? ' (head not in this clone)' : '';
+    let note = '';
+    if (c.head !== undefined) {
+      if (shallow && c.head !== c.commitId) note = ' (head not checked: shallow clone)';
+      else {
+        const state = stateOf(c.head);
+        if (state === 'absent') note = ' (head not in this clone)';
+        else if (state === 'failed') note = ' (head not checked: git failed)';
+      }
+    }
     say(`counted: round ${c.round} by ${shown(c.login)} at ${shown(c.submittedAt)} on ${c.commitId} head ${c.head ?? 'none'}${note}`);
   }
   for (const reason of result.skipped) say(`skipped: ${shown(reason)}`);

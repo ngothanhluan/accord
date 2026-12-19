@@ -200,6 +200,8 @@ export function adversarialAsks(snapshot: RepoSnapshot, id: string, cycle: numbe
  * mark), a lens that has no file at the default branch, a round whose package printed no lens (a later fix round), and a lens that round's package did not print. Applies only when the lens record rule does
  * (lensOn): a ticket claimed before LENSES_FROM reads the mark as before. The last three need the host's lens fact; with none (no lens file, no git) or a fact that failed (lensProblems says so) there is no
  * problem here and the mark is simply not honoured, so the finding blocks, the safe side. A finding that is risk-marked is no exception: its mark is checked like any other, and it blocks either way.
+ * A lens whose paths all name another repository (the fact's otherRepoOnly) is printed for that repository's changes, which this repository's round cannot see, so its mark is taken as written and the two
+ * checks of what the round printed are skipped for it; the check that the lens file exists still applies.
  */
 export function lensMarkProblems(snapshot: RepoSnapshot, id: string): LensRecordProblem[] {
   const rec = workOf(snapshot, id)?.rounds;
@@ -221,6 +223,8 @@ export function lensMarkProblems(snapshot: RepoSnapshot, id: string): LensRecord
         continue;
       } else if (!Object.hasOwn(readable.modes, name)) {
         add(`no lens ${name} exists at the default branch (accord/lenses/${name}.md); remove " — lens: ${name}" or name a lens this round ran`);
+      } else if ((readable.otherRepoOnly ?? []).includes(name)) {
+        continue;
       } else {
         const printed = readable.rounds[at.j - 1].lenses;
         if (printed.length === 0) add(`round ${at.p} printed no team lens (only the first round and a (final review) round do), so its findings carry no lens mark; remove " — lens: ${name}"`);

@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { ACCEPTED_RISK_FROM, ADVERSARIAL_LENS_FROM, AMBIGUOUS_FROM, appendClosed, appendRound, appendVerdict, BUILT_IN_LENS_NAMES, claimPinBefore, DOES_NOT_HOLD_FROM, FIX_REPORT_KEY_FROM, GENERIC_KINDS_FROM, isRunnableLens, JUDGE_FROM, LENS_MARK_FROM, LENS_SECTION_FROM, LENSES_FROM, markFinding, NO_NICE_FROM, parseLens, parseRounds, pendingAddedCode, recordProblems, SECURITY_TRIGGER_FROM, securityExemptRounds, SLICE_CHECKS_FROM, SMELL_LENS_FROM, stageOff } from '@accord-dev/accord-core';
+import { ACCEPTED_RISK_FROM, ADVERSARIAL_LENS_FROM, AMBIGUOUS_FROM, appendClosed, appendRound, appendVerdict, BUILT_IN_LENS_NAMES, claimPinBefore, DOES_NOT_HOLD_FROM, FIX_REPORT_KEY_FROM, GENERIC_KINDS_FROM, isRunnableLens, JUDGE_FROM, JUDGE_PLACE_FROM, LENS_MARK_FROM, LENS_SECTION_FROM, LENSES_FROM, markFinding, NO_NICE_FROM, parseLens, parseRounds, pendingAddedCode, recordProblems, SECURITY_TRIGGER_FROM, securityExemptRounds, SLICE_CHECKS_FROM, SMELL_LENS_FROM, stageOff } from '@accord-dev/accord-core';
 import type { DeliveredRule, Ledger, MarkAnswer, MarkFault, RepoSnapshot, RoundKind, RoundRecord } from '@accord-dev/accord-core';
 import { assertNoLink } from '../guard.js';
 import { withClaimPins } from '../load/claim-facts.js';
@@ -14,7 +14,7 @@ import { defaultRefOf, UsageError, withReturnFacts } from '../load/fs.js';
 import { readLensFiles } from '../load/lens-files.js';
 import { takeLock } from '../load/lock.js';
 import { roundOneBase } from '../load/package-diff.js';
-import { placeExists, withPlaceFacts } from '../load/place-facts.js';
+import { placeExists, trackedPlaces, withPlaceFacts } from '../load/place-facts.js';
 import { resolveCommit } from '../load/product.js';
 import { DELIVERED_FILE, readDeliveredFile, REPORT_DIR } from '../load/report.js';
 import { withRecordPins, withRoundFacts } from '../load/round-facts.js';
@@ -479,6 +479,11 @@ export function recordMark(ctx: CommandContext, id: string, ref: string, words: 
   // an answer that names a place closes nothing unless the working tree holds it: `accord round` would refuse the record, so the verb does first
   if (parsed.answer === 'does-not-hold' || parsed.answer === 'judge-drop') {
     const place = placeParts(parsed.place);
+    // D-02: from JUDGE_PLACE_FROM the place must be a tracked file outside .git/: a path under .git/, an untracked or an ignored file holds no evidence a reviewer can read (a tracked file that is not the finding's own is still accepted)
+    if (place !== undefined && !claimPinBefore(claimed, id, JUDGE_PLACE_FROM) && (place.file.split('/')[0].toLowerCase() === '.git' || !trackedPlaces(ctx.root, [place.file]).has(place.file))) {
+      ctx.stdout.write(`refused: ${parsed.place} is not a tracked file of this repository (a path under .git/, an untracked or an ignored file holds no evidence); cite a line of a tracked file\n`);
+      return 1;
+    }
     if (place !== undefined && !placeExists(ctx.root, place.file, place.line)) {
       ctx.stdout.write(
         `refused: ${parsed.place} does not exist in the working tree (a relative path inside it with no .., no link, a regular file with at least ${place.line} lines), so ${parsed.answer === 'judge-drop' ? 'it cannot drop a finding' : 'does not hold would close nothing'}\n`,

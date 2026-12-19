@@ -1,10 +1,10 @@
 // Phase 10 D-14, 10-ac-21, T-10-07: whether each place a plan or approach finding answers `does not hold: <path>:<line>` exists in the working tree. The place comes from a record the planner writes, so it is read as untrusted: only
 // a relative `/` path with no empty, `.` or `..` segment, no backslash and no control character, with no link on the way (every part is checked with `lstat`, so a link to a file or to a folder is neither a file nor a folder), that
-// ends at a regular file with at least that many lines, exists. Reading stops after the cited line (and after PLACE_READ_CAP bytes), so a large file costs one line's worth of bytes. No git is spawned and nothing is written.
+// ends at a regular file with at least that many lines, exists. Reading stops after the cited line (and after PLACE_READ_CAP bytes), so a large file costs one line's worth of bytes. Nothing is written. From JUDGE_PLACE_FROM a judge or does-not-hold place must also be a file git tracks outside `.git/` (D-02): the one `git ls-files` that asks it is the only git spawned here.
 import { execFileSync } from 'node:child_process';
 import { closeSync, fstatSync, lstatSync, openSync, readSync } from 'node:fs';
 import { join } from 'node:path';
-import { APPROACH_ACCEPT_FROM, DOES_NOT_HOLD_FROM, approachRiskPlace, JUDGE_FROM, claimPinBefore, isSha, parseLedger, placeKey, placeKeyAt, workOf } from '@accord-dev/accord-core';
+import { APPROACH_ACCEPT_FROM, DOES_NOT_HOLD_FROM, approachRiskPlace, JUDGE_FROM, JUDGE_PLACE_FROM, claimPinBefore, isSha, parseLedger, placeKey, placeKeyAt, workOf } from '@accord-dev/accord-core';
 import type { RepoSnapshot } from '@accord-dev/accord-core';
 
 /** The most bytes read to find a cited line; a file whose cited line lies further in is a place that does not exist. */
@@ -48,9 +48,34 @@ function hasLine(path: string, line: number): boolean {
   }
 }
 
-/** True when `file:line` names a line of a regular file inside the working tree at `root`, by a plain path with no link on the way. */
-export function placeExists(root: string, file: string, line: number): boolean {
+const LITERAL = ':(literal)';
+const TRACKED_BATCH = 100;
+
+/**
+ * D-02, T-21-08: the paths of `files` that git tracks (`git ls-files`, so an ignored or untracked file is not among them), as the repository's own path spelling. A cited path reaches git only after `plainPath`, as an argument array element
+ * with the `:(literal)` pathspec prefix after `--`, never as an option or a glob. No file asks nothing; a git that cannot answer (no repository, a failed spawn) returns the empty set, so every place reads as not tracked and is refused, the fail-closed side.
+ */
+export function trackedPlaces(root: string, files: readonly string[]): Set<string> {
+  const asked = [...new Set(files.filter(plainPath))];
+  const tracked = new Set<string>();
+  for (let i = 0; i < asked.length; i += TRACKED_BATCH) {
+    try {
+      const out = execFileSync('git', ['-c', 'core.quotePath=false', 'ls-files', '-z', '--full-name', '--', ...asked.slice(i, i + TRACKED_BATCH).map((f) => LITERAL + f)], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+      for (const path of out.split('\0')) if (path !== '') tracked.add(path);
+    } catch {
+      return new Set();
+    }
+  }
+  return tracked;
+}
+
+/**
+ * True when `file:line` names a line of a regular file inside the working tree at `root`, by a plain path with no link on the way. With `tracked` (D-02, from JUDGE_PLACE_FROM) the file must also be one git tracks and not under `.git/` (any case):
+ * a place under `.git/`, an untracked or an ignored file holds no evidence a reviewer can read. A tracked file other than the finding's own stays valid evidence.
+ */
+export function placeExists(root: string, file: string, line: number, tracked?: ReadonlySet<string>): boolean {
   if (!plainPath(file) || !Number.isSafeInteger(line) || line < 1) return false;
+  if (tracked !== undefined && (file.split('/')[0].toLowerCase() === '.git' || !tracked.has(file))) return false;
   const parts = file.split('/');
   for (let i = 0; i < parts.length; i++) {
     let found;
@@ -99,15 +124,14 @@ function placeFactsOf(root: string, snapshot: RepoSnapshot, id: string): RepoSna
   if (!notHeldOn && !droppedOn && !approachOn) return snapshot;
   const work = workOf(snapshot, id);
   const facts = new Map<string, boolean>();
-  const cite = (file: string, line: number): void => {
-    const key = placeKey(file, line);
-    if (!facts.has(key)) facts.set(key, placeExists(root, file, line));
-  };
+  // D-02: a ticket claimed at or after JUDGE_PLACE_FROM has a notHeld or dropped place read as evidence only when git tracks it and it is not under .git/; the approach-risk citations keep the plain check
+  const strict = !claimPinBefore(snapshot, id, JUDGE_PLACE_FROM);
+  const cited: { file: string; line: number }[] = [];
   if (notHeldOn) {
     for (const rec of [work?.approachRounds, work?.planRounds]) {
       for (const cycle of rec?.cycles ?? []) {
         for (const round of cycle.rounds) {
-          for (const f of round.findings) if (f.state === 'notHeld' && f.notHeld !== undefined) cite(f.notHeld.file, f.notHeld.line);
+          for (const f of round.findings) if (f.state === 'notHeld' && f.notHeld !== undefined) cited.push({ file: f.notHeld.file, line: f.notHeld.line });
         }
       }
     }
@@ -115,9 +139,14 @@ function placeFactsOf(root: string, snapshot: RepoSnapshot, id: string): RepoSna
   if (droppedOn) {
     for (const cycle of work?.rounds?.cycles ?? []) {
       for (const round of cycle.rounds) {
-        for (const f of round.findings) if (f.state === 'dropped' && f.dropped !== undefined) cite(f.dropped.file, f.dropped.line);
+        for (const f of round.findings) if (f.state === 'dropped' && f.dropped !== undefined) cited.push({ file: f.dropped.file, line: f.dropped.line });
       }
     }
+  }
+  const tracked = strict && cited.length > 0 ? trackedPlaces(root, cited.map((c) => c.file)) : undefined;
+  for (const { file, line } of cited) {
+    const key = placeKey(file, line);
+    if (!facts.has(key)) facts.set(key, placeExists(root, file, line, tracked));
   }
   if (approachOn) {
     // an approach-risk answer is read in the tree of the head of the round that recorded it, so a later fix that changes the file does not unwrite what the reviewer cited

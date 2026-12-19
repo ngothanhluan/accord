@@ -16,7 +16,7 @@ const placesOf = (repo: string, head: string): { folder: string; tar: string; lo
 };
 
 it('risk:data-loss a second export of a head refuses while a live run holds its lock and leaves the first export untouched (IN-08 d)', async () => {
-  const { repo, base: _base, head } = makeExportRepo();
+  const { repo, head } = makeExportRepo();
   const holder = spawn(process.execPath, ['-e', 'process.stdin.resume()'], { stdio: ['pipe', 'ignore', 'ignore'] });
   try {
     expect(holder.pid).toBeDefined();

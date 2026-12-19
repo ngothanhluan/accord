@@ -6,11 +6,11 @@ import { stageOff } from '../gate/floor.js';
 import type { GateRule } from '../gate/rules.js';
 import { laneTicket, workOf } from '../gate/work.js';
 import { ADVERSARIAL_LENS, BUILT_IN_LENS_NAMES, UI_LENS } from '../lens/spec.js';
-import type { LensMode } from '../lens/spec.js';
+import type { LensFile, LensMode } from '../lens/spec.js';
 import type { RepoSnapshot, RoundCycle, RoundFinding } from '../model/snapshot.js';
 import { judgeDropped } from './judge.js';
 import { ownerDecisionFor } from './owner.js';
-import { LENSES_FROM, LENS_MARK_FROM, LENS_SECTION_FROM, REVIEWER_ROUTE_FROM, claimPinBefore } from './pin.js';
+import { LENSES_FROM, LENS_BLOCK_FROM, LENS_MARK_FROM, LENS_SECTION_FROM, REVIEWER_ROUTE_FROM, claimPinBefore } from './pin.js';
 import { reviewerDispatchLine, reviewerRoute, triggerKeys } from './reviewer-route.js';
 import { UI_REVIEWER } from '../skills/agents.js';
 import { placedRounds, skipped } from './scope.js';
@@ -30,6 +30,14 @@ export function lensOn(snapshot: RepoSnapshot, id: string): boolean {
   const rec = workOf(snapshot, id)?.rounds;
   if ((lane !== 'M' && lane !== 'L' && lane !== 'P') || rec === undefined || rec.version !== 2 || skipped(snapshot, id) || stageOff(snapshot, id, 'review')) return false;
   return !claimPinBefore(snapshot, id, LENSES_FROM);
+}
+
+/**
+ * The mode a lens runs under for ticket `id`: its own, except that a mode recovered from an unreadable frontmatter (parseLens sets modeRecovered) counts only for a ticket claimed at or after the recovery's release,
+ * so a ticket in flight keeps the `ask` it was judged under when its lens file did not read. A failed claim read is not before it (fail closed), so the recovered mode applies.
+ */
+export function lensModeFor(snapshot: RepoSnapshot, id: string, lens: LensFile): LensMode {
+  return lens.modeRecovered === true && claimPinBefore(snapshot, id, LENS_BLOCK_FROM) ? 'ask' : lens.mode;
 }
 
 const cannot = (why: string): LensRecordProblem[] => [{ line: 1, reason: `the team lenses cannot be checked: ${why}` }];

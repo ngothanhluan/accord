@@ -2,7 +2,7 @@
 // for `accord round` and, from plan 11-07, `accord gate done`; and the range each round's package read, which `accord review-package --lens <name> --round <k>` resolves through the same function
 // (lensRoundRanges), so the package, the rule and the dispatch the rule prints never disagree. A round's package printed lenses only for the first round of the record and each `(final review)` round (Ruling
 // R6 of plan 11-04). Every git failure is an `error` fact, which the rule reports (fail closed); nothing here writes.
-import { ADVERSARIAL_LENS, ADVERSARIAL_LENS_FROM, claimPinBefore, isRepoEntry, isRunnableLens, lensesFor, lensOn, mapLayoutOf, packageTriggers, parseLens, SLICE_INTEGRATION_LENS, SMELL_LENS, SMELL_LENS_FROM, UI_LENS, workOf } from '@accord-dev/accord-core';
+import { ADVERSARIAL_LENS, ADVERSARIAL_LENS_FROM, claimPinBefore, isRepoEntry, isRunnableLens, lensesFor, lensModeFor, lensOn, mapLayoutOf, packageTriggers, parseLens, SLICE_INTEGRATION_LENS, SMELL_LENS, SMELL_LENS_FROM, UI_LENS, workOf } from '@accord-dev/accord-core';
 import type { LensFacts, LensFile, LensMode, RepoSnapshot } from '@accord-dev/accord-core';
 import { baseConfigOf, currentBranch, defaultRefOf, UsageError } from './fs.js';
 import { readLensFiles } from './lens-files.js';
@@ -115,7 +115,7 @@ function factsFor(root: string, snapshot: RepoSnapshot, id: string): LensFacts |
   if ('error' in read) return read;
   if (read.lenses.length === 0) return undefined; // no lens file at the default branch (or none in the checkout): no package printed a lens, and nothing is asked
   const modes: Record<string, LensMode> = {};
-  for (const l of read.lenses) modes[l.name] = l.mode;
+  for (const l of read.lenses) modes[l.name] = lensModeFor(snapshot, id, l);
   // a lens with no paths, or with an empty list, runs on every package of this repository, so it is never other-repository-only
   const otherRepoOnly = read.lenses.filter((l) => l.paths !== undefined && l.paths.length > 0 && l.paths.every(isRepoEntry)).map((l) => l.name);
   return {

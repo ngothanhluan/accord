@@ -10,6 +10,7 @@ import { normaliseKey } from '../load/snapshot.js';
 import type { RepoSnapshot, Ticket, Verification } from '../model/snapshot.js';
 import { inSlice } from './done.js';
 import type { GateRule } from './rules.js';
+import { uiRuleApplies, uiTags } from './ui-scope.js';
 
 // D-74 discretion. One place, so extending it is one edit; a miss is preferred over a false positive,
 // and a real path is usually caught by the `/` arm regardless of its extension.
@@ -174,12 +175,16 @@ const cites = (text: string, snapshot: RepoSnapshot): boolean =>
  * GATE-04 (D-83): the unit is the whole `## @ac-n` block, never a single line — a line of context
  * followed by the citation is the most natural way a human writes evidence. An empty block cites
  * nothing and fails the same way.
+ * One block is left to gate.ui-evidence-missing: a `Result: pass` block of a `@ui` scenario at Tier: owner check on a ticket that rule judges. That rule names the missing
+ * citation for it, so the same missing citation is not reported twice. Every other block is judged here.
  */
 export const evidenceUnresolved: GateRule['check'] = (snapshot, id) => {
   const v = verificationOf(snapshot, id);
   if (v === undefined) return [];
+  const uiJudged = uiRuleApplies(snapshot, id) ? uiTags(snapshot, id) : new Set<string>();
   return v.blocks
     .filter((b) => inSlice(snapshot, id, b.acTag))
+    .filter((b) => !(b.result === 'pass' && b.tier === 'owner check' && uiJudged.has(b.acTag)))
     .filter((b) => !cites(b.evidence, snapshot))
     .map((b) => ({
       file: v.file,

@@ -3,11 +3,10 @@
 // words (`Owner: "<words>"`) and an Evidence that cites a repository path the check exercised. The rule reads `snapshot.tree` and the parsed blocks only: no file is opened, no file name is joined into a path, and
 // it never asks which tool made a file or when (the gate checks that the files exist, by name). A `blocked` or `fail` block is gate.result-not-pass's. Levels live in rules.ts.
 import { REPO_NAME } from '../load/work.js';
-import type { RepoSnapshot } from '../model/snapshot.js';
-import { claimPinBefore, UI_EVIDENCE_FROM } from '../round/pin.js';
-import { shaEqual, stageLaneTicket, verificationOf, inSlice } from './done.js';
+import { shaEqual, stageLaneTicket, verificationOf } from './done.js';
 import { candidates, resolves } from './refs.js';
 import type { GateDraft, GateRule } from './rules.js';
+import { uiRuleApplies, uiTags } from './ui-scope.js';
 
 /** The four tiers a `@ui` pass names, in the order of D-10 (a, b, c) and D-16. */
 export const UI_TIERS = ['command', 'verifier', 'manual', 'owner check'] as const;
@@ -21,14 +20,6 @@ export const isEvidenceFile = (path: string, id: string, tag: string): boolean =
   const folder = 'accord/tickets/' + id + '/evidence/';
   return path.startsWith(folder) && new RegExp(`^${tag}-[a-z0-9][a-z0-9-]*\\.(?:${EXTENSIONS})$`).test(path.slice(folder.length));
 };
-
-/** The `ac-n` tags of the `@ui` scenarios of ticket `id` this run judges. */
-const uiTags = (snapshot: RepoSnapshot, id: string): Set<string> =>
-  new Set(
-    (Object.hasOwn(snapshot.tickets, id) ? snapshot.tickets[id].scenarios : []).flatMap((s) =>
-      s.tags.includes('@ui') && s.acTag !== undefined && inSlice(snapshot, id, s.acTag) ? [s.acTag] : [],
-    ),
-  );
 
 /**
  * GitHub #549: a `ui_repo` name that `repos:` in accord/config.yml does not declare. The one check behind gate ready's `gate.ui-repo-unknown` (every lane, no claim cut-off, since `ui_repo` exists only from 0.36.0)
@@ -58,11 +49,10 @@ export const uiRepoUnknown: GateRule['check'] = (snapshot, id) => {
  * The rule also judges a ticket whose screen lives in another repository (`ui_repo`, GitHub #549): each such pass also records the `UI repository:` line.
  */
 export const uiEvidenceMissing: GateRule['check'] = (snapshot, id) => {
-  const ticket = stageLaneTicket(snapshot, id);
   const v = verificationOf(snapshot, id);
-  const fm = ticket?.frontmatter;
+  const fm = stageLaneTicket(snapshot, id)?.frontmatter;
   const uiRepo = typeof fm?.ui_repo === 'string' ? fm.ui_repo : undefined;
-  if (ticket === undefined || (fm?.ui !== true && uiRepo === undefined) || v === undefined || claimPinBefore(snapshot, id, UI_EVIDENCE_FROM)) return [];
+  if (v === undefined || !uiRuleApplies(snapshot, id)) return [];
   const tags = uiTags(snapshot, id);
   const verified = v.frontmatter?.commit;
   const folder = 'accord/tickets/' + id + '/evidence/';

@@ -347,7 +347,7 @@ function parseAnswer(words: string[], o: RecordMarkOptions): MarkAnswer {
   switch (head) {
     case 'fixed':
       if (rest.length > 1) throw new UsageError('fixed takes the commit sha, or none to take it from the fix report');
-      return { answer: 'fixed', ...(rest.length === 1 ? { sha: rest[0] } : {}) };
+      return { answer: 'fixed', ...(rest.length === 1 && rest[0] !== 'none' ? { sha: rest[0] } : {}) };
     case 'deferred':
       if (rest.length > 0) throw new UsageError('deferred takes no words: the case that fails goes in --failing-case <case>');
       return { answer: 'deferred', ...(o.failingCase === undefined ? {} : { failingCase: o.failingCase }) };

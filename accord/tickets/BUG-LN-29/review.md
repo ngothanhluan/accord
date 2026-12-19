@@ -21,3 +21,5 @@ Lens: adversarial ran
 
 No findings
 Security: no pattern matched
+
+verdict: converged

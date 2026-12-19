@@ -328,7 +328,7 @@ export { changelogEntries, upgradeBody, upgradeNotes, UPGRADE_BODY_CAP } from '.
 export type { ChangelogEntry, ChangelogParts } from './changelog/sections.js';
 export { archiveDueGaps, BASELINE_LISTED, baselineGap, branchGaps, cycleCarriedGaps, deferredGaps, draftAge, draftStaleGaps, leftoverGaps, NO_COMMAND_BRANCH, SAFE_BRANCH, SAFE_ID, ticketIdleGaps } from './audit/hygiene.js';
 export type { ClaimRefFact, OldDraft } from './audit/hygiene.js';
-export { KIND_IDS_SHOWN, kindGaps, repeatedKinds } from './audit/repeated-kinds.js';
+export { existingKinds, KIND_IDS_SHOWN, kindGaps, repeatedKinds } from './audit/repeated-kinds.js';
 export { CODE_LISTED, codeGaps, worstFiles } from './audit/code.js';
 export type { CodeInput } from './audit/code.js';
 export { deferredMark, ownerDeferred, ratingOf } from './tickets/deferred.js';

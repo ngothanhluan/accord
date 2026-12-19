@@ -5,13 +5,14 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Writable } from 'node:stream';
-import { archiveDueGaps, baselineGap, branchGaps, branchIdOf, claimPinBefore, countedKinds, cycleCarriedGaps, cyclesOf, deferredGaps, DEFERRED_MARK_FROM, draftAge, draftStaleGaps, FINDING_KIND_FROM, isOpenWork, kindGaps, knownTicketId, leftoverGaps, loadSnapshot, normaliseKey, ownerDeferred, removableBaseline, repeatedKinds, SAFE_BRANCH, SAFE_ID, selectArchive, statusRows, ticketIdleGaps, workOf } from '@accord-dev/accord-core';
+import { archiveDueGaps, baselineGap, branchGaps, branchIdOf, claimPinBefore, countedKinds, cycleCarriedGaps, cyclesOf, deferredGaps, DEFERRED_MARK_FROM, draftAge, draftStaleGaps, existingKinds, FINDING_KIND_FROM, isOpenWork, KIND_IDS_SHOWN, kindGaps, LENS_DIR, knownTicketId, leftoverGaps, loadSnapshot, normaliseKey, ownerDeferred, removableBaseline, repeatedKinds, SAFE_BRANCH, SAFE_ID, selectArchive, statusRows, ticketIdleGaps, workOf } from '@accord-dev/accord-core';
 import type { AuditFact, AuditGap, ClaimPin, ClaimRefFact, OldDraft, OwnerDeferred, RepoSnapshot } from '@accord-dev/accord-core';
 import type { CommandContext } from '../run.js';
 import { NOT_CHECKED } from './audit-health.js';
 import { gitClaimFactsMany, onePathCommits } from './claim-facts.js';
 import type { ClaimFacts } from './claim-facts.js';
 import { doneRef, gitDefaultRef, gitFilesAt, loadClaimView, sidePatterns, snapshotAt, withDefaultRef, withQueued } from './fs.js';
+import { readLensFiles } from './lens-files.js';
 import type { SideScan } from './fs.js';
 import { whoFor } from './who.js';
 
@@ -584,12 +585,44 @@ function deferredPass(onRef: RepoSnapshot, itemsOf: Map<string, OwnerDeferred[]>
   }
 }
 
+/** What a recorded `lens:` or `slop:` kind may name, each family read from the default ref only when a counted kind asks and then once for the whole run, so the reads never grow with the tickets. */
+interface KindNames {
+  exists: (family: 'lens' | 'slop', name: string) => boolean;
+  /** The first line of why the lens files could not be read, once a lens kind asked and the read failed. */
+  lensError: () => string | undefined;
+}
+
+function kindNames(root: string, ref: string): KindNames {
+  let lenses: Set<string> | undefined;
+  let lensError: string | undefined;
+  return {
+    exists: (family, name) => {
+      if (family === 'slop') return true;
+      if (lenses === undefined) {
+        const read = readLensFiles(root, ref);
+        lensError = read.error === undefined ? undefined : firstLine(read.error);
+        lenses = new Set(read.error === undefined ? read.lenses.map((l) => l.path.slice(LENS_DIR.length, -'.md'.length)) : []);
+      }
+      return lenses.has(name);
+    },
+    lensError: () => lensError,
+  };
+}
+
+/** The fact that says which recorded kinds the count left out, and why no lens: kind was counted when the lens files could not be read. */
+function skippedFact(skipped: readonly { kind: string; ids: readonly string[] }[], lensError: string | undefined): AuditFact {
+  const rest = skipped.length - KIND_IDS_SHOWN;
+  const shown = skipped.slice(0, KIND_IDS_SHOWN).map((s) => `${s.kind} (${s.ids.length} tickets)`).join(', ');
+  const why = lensError === undefined ? '' : `; the lens files could not be read (${lensError}), so no lens: kind is counted`;
+  return { name: 'finding-kinds-skipped', value: `${skipped.length} recorded kinds name no lens file and no slop pattern, so they are not counted: ${shown}${rest > 0 ? ` and ${rest} more` : ''}${why}` };
+}
+
 /**
  * The finding kinds of the done tickets that hold a review record, claimed at or after FINDING_KIND_FROM: a kind that two or more of them recorded is one gap, and the facts say how many tickets were
  * counted, how many were claimed before kinds were recorded, how many were skipped for a claim release that cannot be read, and how many of the counted findings fell back to `other`. The claim facts are the
  * batched read the deferred pass shares, so no git process is started per ticket.
  */
-function kindPass(onRef: RepoSnapshot, reviewed: readonly string[], claimFacts: Map<string, ClaimFacts | undefined>, facts: AuditFact[], gaps: AuditGap[]): void {
+function kindPass(onRef: RepoSnapshot, reviewed: readonly string[], claimFacts: Map<string, ClaimFacts | undefined>, names: KindNames, facts: AuditFact[], gaps: AuditGap[]): void {
   try {
     let before = 0;
     let findings = 0;
@@ -616,7 +649,9 @@ function kindPass(onRef: RepoSnapshot, reviewed: readonly string[], claimFacts: 
       value: `of ${reviewed.length} done tickets with a review record, ${counted.length} counted, ${before} claimed before finding kinds were recorded (${FINDING_KIND_FROM}), ${unreadable.length} skipped because their claim release cannot be read${skippedIds(unreadable)}`,
     });
     facts.push({ name: 'finding-kind-other', value: `${other} of ${findings} counted Must and Should findings are kind other` });
-    gaps.push(...kindGaps(repeatedKinds(counted)));
+    const named = existingKinds(counted, names.exists);
+    if (named.skipped.length > 0) facts.push(skippedFact(named.skipped, names.lensError()));
+    gaps.push(...kindGaps(repeatedKinds(named.tickets)));
   } catch (err) {
     facts.push({ name: 'finding-kinds', value: `not checked (the review records could not be read: ${firstLine(err)})` });
   }
@@ -654,7 +689,7 @@ function auditDone(ctx: CommandContext, facts: AuditFact[], gaps: AuditGap[]): v
     const reviewed = finished.filter((id) => hasKindedFindings(onRef, id));
     const claimFacts = gitClaimFactsMany(ctx.root, [...new Set([...itemsOf.keys(), ...reviewed])], ctx.snapshot.config);
     deferredPass(onRef, itemsOf, claimFacts, facts, gaps);
-    kindPass(onRef, reviewed, claimFacts, facts, gaps);
+    kindPass(onRef, reviewed, claimFacts, kindNames(ctx.root, ref), facts, gaps);
   } catch (err) {
     facts.push({ name: 'deferred-marks', value: `not checked (the ledgers could not be read: ${firstLine(err)})` });
     facts.push({ name: 'finding-kinds', value: `not checked (the ledgers could not be read: ${firstLine(err)})` });

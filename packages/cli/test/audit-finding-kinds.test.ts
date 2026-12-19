@@ -133,3 +133,37 @@ it('risk:resource accord audit starts as many git processes for twelve done tick
   const many = await spawns(reviewedRepo(12));
   expect(many.length, `${many.length} git processes with 12 tickets, ${few.length} with 2`).toBe(few.length);
 }, 120_000);
+
+it('risk:regression two done tickets that both record a lens: kind no lens file names give no repeated-kind gap, and the audit says it left that kind out (RVT-04)', async () => {
+  const files: Files = {};
+  doneWith(files, 'D-1', FINDING_KIND_FROM, [finding('Must', 1, 'lens:invented')]);
+  doneWith(files, 'D-2', FINDING_KIND_FROM, [finding('Must', 1, 'lens:invented')]);
+  const r = await audit(sandbox(files));
+  expect(r.code, r.out).toBe(0);
+  expect(repeated(r.lines), r.out).toEqual([]);
+  const skipped = r.lines.filter((l) => l.startsWith('fact: finding-kinds-skipped:'));
+  expect(skipped, r.out).toHaveLength(1);
+  expect(skipped[0], r.out).toContain('lens:invented (2 tickets)');
+});
+
+it('risk:regression two done tickets that both record lens:db are one gap when accord/lenses/db.md is on the default branch, and nothing is left out (RVT-04)', async () => {
+  const files: Files = { 'accord/lenses/db.md': '# Lens db\n\nLook at every query.\n' };
+  doneWith(files, 'D-1', FINDING_KIND_FROM, [finding('Must', 1, 'lens:db')]);
+  doneWith(files, 'D-2', FINDING_KIND_FROM, [finding('Must', 1, 'lens:db')]);
+  const r = await audit(sandbox(files));
+  expect(r.code, r.out).toBe(0);
+  const gaps = repeated(r.lines);
+  expect(gaps, r.out).toHaveLength(1);
+  expect(gaps[0], r.out).toContain('lens:db was reported in 2 done tickets: D-1, D-2');
+  expect(r.lines.filter((l) => l.startsWith('fact: finding-kinds-skipped:')), r.out).toEqual([]);
+});
+
+it('risk:regression lens names are compared exactly: lens:db is not counted for accord/lenses/db2.md (RVT-04)', async () => {
+  const files: Files = { 'accord/lenses/db2.md': '# Lens db2\n' };
+  doneWith(files, 'D-1', FINDING_KIND_FROM, [finding('Must', 1, 'lens:db')]);
+  doneWith(files, 'D-2', FINDING_KIND_FROM, [finding('Must', 1, 'lens:db')]);
+  const r = await audit(sandbox(files));
+  expect(r.code, r.out).toBe(0);
+  expect(repeated(r.lines), r.out).toEqual([]);
+  expect(r.lines.filter((l) => l.startsWith('fact: finding-kinds-skipped:')).join('\n'), r.out).toContain('lens:db (2 tickets)');
+});

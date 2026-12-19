@@ -6,6 +6,7 @@
 //                              | --score <pr> | --report          options: --bench <dir> (default accord-bench/pr-replay beside the repository), --repo <owner/name> (default: the GitHub origin remote), --cli <absolute path of a built cli.js>
 import fs from 'node:fs';
 import path from 'node:path';
+import readline from 'node:readline';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { leakCheck } from './r3-replay.mjs';
@@ -207,14 +208,47 @@ function prepareMode(pr, { bench, cliArg, repoArg }) {
 }
 
 // ---- --approve ------------------------------------------------------------------------------------------------------------------------
-function approveMode(words, prsArg, { bench }) {
-  if (typeof words !== 'string' || words.trim() === '') throw new Problem('--approve needs the owner\'s words, in English (marked "(translated from Vietnamese)" when translated)');
-  const prs = prListOf(prsArg);
-  const state = readState(bench);
-  state.approved = { at: new Date().toISOString(), words: words.trim(), prs };
-  saveState(bench, state);
-  process.stdout.write(`approved: pull requests ${state.approved.prs.map((p) => `#${p}`).join(', ')}\n`);
-  return 0;
+// The total the estimate prints and --approve checks: one expression, so the figure shown and the figure checked cannot drift.
+export function estimateTotalMtok(prs) {
+  return prs.length * TOKENS_EACH;
+}
+// Whether what the person typed is the total in millions: the number, with the trailing M the estimate line prints allowed.
+export function retypeMatches(typed, mtok) {
+  const bare = String(typed ?? '').trim().replace(/[Mm]$/, '');
+  return /^[0-9]+(\.[0-9]+)?$/.test(bare) && Number(bare) === mtok;
+}
+const nextLine = (input) => new Promise((resolve) => {
+  const rl = readline.createInterface({ input });
+  let got = false;
+  rl.once('line', (line) => { got = true; rl.close(); resolve(line); });
+  rl.once('close', () => { if (!got) resolve(''); });
+});
+// An approval stands for the owner's money, so only a person at a terminal gives one: the total estimated tokens, in millions, is retyped. A refusal here is a failed check (1), not a usage error (2).
+export async function approveMode(words, prsArg, { bench, input = process.stdin }) {
+  try {
+    if (input.isTTY !== true) {
+      process.stderr.write('--approve needs a person at a terminal: run it yourself in a terminal and retype the total estimated tokens, in millions, that --estimate printed\n');
+      return 1;
+    }
+    if (typeof words !== 'string' || words.trim() === '') throw new Problem('--approve needs the owner\'s words, in English (marked "(translated from Vietnamese)" when translated)');
+    const prs = prListOf(prsArg);
+    const total = estimateTotalMtok(prs);
+    process.stdout.write(`total: ${prs.length} pull requests, about ${total}M tokens; type that number of millions to approve: `);
+    const typed = await nextLine(input);
+    process.stdout.write('\n');
+    if (!retypeMatches(typed, total)) {
+      process.stderr.write(`not approved: the total is ${total} (million tokens) and ${JSON.stringify(String(typed).trim().slice(0, 40))} is not that number; nothing was written\n`);
+      return 1;
+    }
+    const state = readState(bench);
+    state.approved = { at: new Date().toISOString(), words: words.trim(), prs };
+    saveState(bench, state);
+    process.stdout.write(`approved: pull requests ${prs.map((p) => `#${p}`).join(', ')}\n`);
+    return 0;
+  } catch (e) {
+    process.stderr.write(msgOf(e) + '\n');
+    return 2;
+  }
 }
 
 // A paid dispatch needs the owner's yes: nothing is planned for a pull request the state holds no approval for (T-10.1.1-33).
@@ -501,7 +535,7 @@ function estimateMode(prs) {
       out.push(`#${pr} (${spec.ticket}): ${n} rounds, at least ${n * 5 + (n - 1)} rows (five lenses a round and threads from round 2; areas, integration and security add more), about ${TOKENS_EACH}M tokens (D-21)`);
     } catch (e) { out.push(`#${pr}: rounds not resolved (${msgOf(e)}), about ${TOKENS_EACH}M tokens (D-21)`); }
   }
-  out.push(`total: ${prs.length} pull requests, about ${prs.length * TOKENS_EACH}M tokens; nothing is planned until the owner approves (--approve "<words>" --prs <list>)`);
+  out.push(`total: ${prs.length} pull requests, about ${estimateTotalMtok(prs)}M tokens; nothing is planned until the owner approves (--approve "<words>" --prs <list>)`);
   process.stdout.write(out.join('\n') + '\n');
   return 0;
 }
@@ -544,6 +578,7 @@ function reportMode({ bench }) {
 }
 
 // ---- main ----------------------------------------------------------------------------------------------------------------------------
+// The exit code; --approve waits for a person, so it answers with a promise of one.
 export function main(argv) {
   let opts;
   try { opts = parseArgs(argv); } catch (e) { process.stderr.write(msgOf(e) + '\n'); return 2; }
@@ -567,4 +602,4 @@ export function main(argv) {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) process.exitCode = main(process.argv.slice(2));
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) Promise.resolve(main(process.argv.slice(2))).then((code) => { process.exitCode = code; });

@@ -1,7 +1,11 @@
 // A lens file whose `paths` are all `<repo>:` entries is printed for another repository's changes, which a round of this repository cannot see: `accord round` takes its `— lens:` mark as written (P20 WR-02),
 // on real git. The CLI here runs as the cut-off release (0.23.0), so a ticket claimed under it is judged.
 import { afterEach, expect, it, vi } from 'vitest';
+import { loadSnapshot } from '@accord-dev/accord-core';
 import { laneTicket, PLAN, pinned } from '../../../test/helpers/lane.js';
+import { withClaimPins } from '../src/load/claim-facts.js';
+import { loadFromFs } from '../src/load/fs.js';
+import { withLensFacts } from '../src/load/lens-facts.js';
 import { cleanup, commitMsg, gitRun, makeEmptyRepo, run, writeFiles } from './helpers/repo.js';
 
 vi.mock('../package.json', async (orig) => {
@@ -62,3 +66,12 @@ it('risk:regression the same mark on a lens with a local entry keeps its record 
   const missing = await run(['round', 'T-1'], gone);
   expect(missing.out).toContain('no lens perf exists at the default branch');
 }, 240_000);
+
+it('risk:regression the lens facts name a lens as other-repository-only only when its paths are non-empty and all <repository>: entries; a lens with a local entry or no paths is local (P20 WR-02, edge RVT-12 empty)', () => {
+  const lenses = { 'api-check': API, mixed: '---\npaths: [api:src/, docs/]\n---\n\n- A check.\n', plain: '- A check with no frontmatter.\n', blank: '---\npaths: []\n---\n\n- A check.\n' };
+  const repo = claimed(lenses, (h) => record(h, 'api-check'));
+  const snapshot = withClaimPins(repo, loadSnapshot(loadFromFs(repo)), 'T-1');
+  const fact = withLensFacts(repo, snapshot, 'T-1').lensFacts?.['T-1'];
+  expect(fact).toBeDefined();
+  expect(fact).toHaveProperty('otherRepoOnly', ['api-check']);
+}, 120_000);

@@ -3,6 +3,7 @@
 // words (`Owner: "<words>"`) and an Evidence that cites a repository path the check exercised. The rule reads `snapshot.tree` and the parsed blocks only: no file is opened, no file name is joined into a path, and
 // it never asks which tool made a file or when (the gate checks that the files exist, by name). A `blocked` or `fail` block is gate.result-not-pass's. Levels live in rules.ts.
 import { REPO_NAME } from '../load/work.js';
+import { ANSWERS_PATH_FROM, claimPinBefore } from '../round/pin.js';
 import { shaEqual, stageLaneTicket, verificationOf } from './done.js';
 import { candidates, resolves } from './refs.js';
 import type { GateDraft, GateRule } from './rules.js';
@@ -92,4 +93,20 @@ export const uiEvidenceMissing: GateRule['check'] = (snapshot, id) => {
     }
   }
   return out;
+};
+
+/**
+ * The owner's answers stay out of the repository. For a ticket claimed at or after ANSWERS_PATH_FROM (claimPinBefore: a failed claim read applies the rule), each owner-check block whose `Answers:` path lies inside
+ * the repository is an error naming the scenario, the path and the operating system's temporary folder to use instead. The host decides "inside" by the path alone and supplies it as `answersFacts`; this rule never
+ * opens a file and never prints one.
+ */
+export const ownerAnswersInside: GateRule['check'] = (snapshot, id) => {
+  if (claimPinBefore(snapshot, id, ANSWERS_PATH_FROM)) return [];
+  const facts = snapshot.answersFacts !== undefined && Object.hasOwn(snapshot.answersFacts, id) ? snapshot.answersFacts[id] : undefined;
+  if (facts === undefined) return [];
+  return facts.inside.map((entry) => ({
+    file: verificationFile(id),
+    line: entry.line,
+    reason: `@ui scenario "@${entry.acTag}" records Answers: ${entry.path}, which lies inside the repository; owner answers stay out of it, so write them under ${facts.tmp} and record that path`,
+  }));
 };

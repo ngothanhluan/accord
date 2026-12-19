@@ -10,7 +10,7 @@ import { REPO_NAME } from './work.js';
 const BLOCK = /^@(ac-[1-9][0-9]*)\b\s*(.*)$/;
 /** Phase 11 D-10, D-16: the four tiers a `@ui` pass names; core/gate/ui-evidence.ts holds the same list as UI_TIERS. */
 const TIERS = ['command', 'verifier', 'manual', 'owner check'] as const;
-const LABELS = /^(?:Tier|Evidence commit|Owner|UI repository):/;
+const LABELS = /^(?:Tier|Evidence commit|Owner|UI repository|Answers):/;
 const tagOf = (s: Section): string | undefined => BLOCK.exec(s.heading)?.[1];
 const UI_REPOSITORY = /^UI repository:\s*(\S+)\s+(\S+)\s*$/;
 
@@ -127,6 +127,10 @@ export function parseVerification(
     const owner = ownerWords === undefined || ownerWords === '' ? undefined : ownerWords;
     // an Owner: line that gives no owner (words with a double quote inside them, no quotes, or no words) is named by the gate, with its line, instead of being taken for a missing line
     const ownerLineUnread = ownerLine !== undefined && owner === undefined ? ownerLine.line : undefined;
+    // the first Answers: line with a value: the path of the file the owner's answers were written to; a bare `Answers:` reads as no answers path
+    const answersLine = lines.find((l) => /^Answers:/.test(l.text));
+    const answersValue = answersLine === undefined ? undefined : /^Answers:\s*(.*)$/.exec(answersLine.text)?.[1].trim().replace(/^(["'`])(.*)\1$/, '$2').trim();
+    const answers = answersLine === undefined || answersValue === undefined || answersValue === '' ? undefined : { path: answersValue, line: answersLine.line };
     const uiRepoLines = lines.filter((l) => /^UI repository:/.test(l.text));
     const uiRepo = uiRepoLines.length === 0 ? undefined : uiRepoOf(uiRepoLines[0].text);
     if (uiRepoLines.length > 0 && uiRepo === undefined) {
@@ -168,6 +172,7 @@ export function parseVerification(
       ...(evidenceCommit === undefined ? {} : { evidenceCommit }),
       ...(owner === undefined ? {} : { owner }),
       ...(ownerLineUnread === undefined ? {} : { ownerLineUnread }),
+      ...(answers === undefined ? {} : { answers }),
       ...(uiRepo === undefined ? {} : { uiRepo }),
       ...(uiRepoLines.length > 0 && uiRepo === undefined ? { uiRepoUnread: uiRepoLines[0].line } : {}),
     });

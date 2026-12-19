@@ -3,7 +3,7 @@
 import { matches } from '../gate/scope.js';
 import { configLists } from '../load/config.js';
 import { laneTicket } from '../gate/work.js';
-import { AGENT_DEFAULTS, REVIEWER_AGENTS, UI_REVIEWER } from '../skills/agents.js';
+import { AGENT_DEFAULTS, REVIEWER_AGENTS, UI_FINAL_REVIEWER, UI_REVIEWER } from '../skills/agents.js';
 import { progressOf } from '../status/stage.js';
 import { modelFamily } from './next.js';
 import { claimPinBefore, REVIEWER_ROUTE_FROM } from './pin.js';
@@ -148,11 +148,11 @@ const lensNames = (config: Pick<AccordConfig, 'models'> | undefined): string[] =
  * package's triggers (it reads no git and no prompt), so it allows the whole set: lens none and each lens that has an entry, over the four trigger states. A pair whose model names no family is left out.
  */
 function allowedPairs(config: Pick<AccordConfig, 'models'> | undefined, agent: string, lane: string): Allowed[] {
-  const final = agent === 'accord-final-reviewer';
+  const final = agent === 'accord-final-reviewer' || agent === UI_FINAL_REVIEWER;
   // a pick whose model a trigger, lens or lane key decided and no dispatch can name is printed without a model, so it is dispatched as the agent file's own model: that family
   const file = config?.models?.[final ? 'reviewer.final' : 'reviewer'] as { model?: string } | undefined;
   const fileFamily = modelFamily(file?.model ?? AGENT_DEFAULTS[final ? 'reviewer.final' : 'reviewer'].model);
-  const lenses: (string | undefined)[] = final ? [undefined] : agent === UI_REVIEWER ? [undefined, 'ui'] : [undefined, ...lensNames(config)];
+  const lenses: (string | undefined)[] = agent === UI_FINAL_REVIEWER || agent === UI_REVIEWER ? [undefined, 'ui'] : final ? [undefined] : [undefined, ...lensNames(config)];
   const out: Allowed[] = [];
   for (const lens of lenses) {
     for (const triggers of TRIGGER_STATES) {
@@ -178,7 +178,7 @@ export function checkReviewerDispatch(snapshot: RepoSnapshot, id: string, agent:
   if (ticket === undefined || (lane !== 'M' && lane !== 'L' && lane !== 'P')) return undefined;
   if (progressOf(snapshot, ticket)?.stage !== 'review') return undefined;
   if (claimPinBefore(snapshot, id, REVIEWER_ROUTE_FROM)) return undefined;
-  const route: RouteKey = agent === 'accord-final-reviewer' ? 'reviewer.final' : 'reviewer';
+  const route: RouteKey = agent === 'accord-final-reviewer' || agent === UI_FINAL_REVIEWER ? 'reviewer.final' : 'reviewer';
   const entry = snapshot.config?.models?.[route] as { model?: string; effort?: Effort } | undefined;
   const fileModel = entry?.model ?? AGENT_DEFAULTS[route].model;
   const fileEffort = entry?.effort ?? AGENT_DEFAULTS[route].effort;

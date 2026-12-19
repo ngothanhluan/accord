@@ -86,13 +86,16 @@ export const NO_ADDITIONS: readonly AgentKey[] = ['judge.md', 'foreign-reviewer.
 // names the reviewer copy for the `ui` lens. The plain agents never carry the skill, and the judge and the foreign reviewer are never copied (NO_ADDITIONS).
 export const UI_EXECUTOR = 'accord-executor-ui';
 export const UI_REVIEWER = 'accord-reviewer-ui';
+// The final review's `ui` lens runs on the final reviewer's model, so it needs its own copy of the UI reviewer: the per-round copy runs on the cheaper reviewer model, and a ticket's closing UI judgement would
+// otherwise be the one final check on that model. It replaces the single UI reviewer the final review used before, and renders only when `ui.review` is set.
+export const UI_FINAL_REVIEWER = 'accord-final-reviewer-ui';
 /** Every executor agent a session may be told to dispatch for a task: the plain one, and the UI one when `ui.build` is set. */
 export const EXECUTOR_AGENTS: readonly string[] = ['accord-executor', UI_EXECUTOR];
 /**
  * GitHub #520: the lens reviewers a session dispatches while a ticket is at review, which the PreToolUse hook judges against the pairs `accord review-package` prints. The judge and the foreign reviewer
  * are not lens reviewers and are never judged. The early hook path (hook-early.ts) imports this list, and the launcher's literal copy (launcher/accord.mjs) is pinned to it by a core test.
  */
-export const REVIEWER_AGENTS: readonly string[] = ['accord-reviewer', UI_REVIEWER, 'accord-final-reviewer'];
+export const REVIEWER_AGENTS: readonly string[] = ['accord-reviewer', UI_REVIEWER, 'accord-final-reviewer', UI_FINAL_REVIEWER];
 
 // Phase 11 D-02 (the lock Ruling): the tools a team may never add to a role, because the role's authored rule forbids them. One row per route key, the names the
 // agent's own text rules out; a tool is compared on the name before its `(` (`Bash(git push *)` is `Bash`), without regard to case. An `mcp__<server>__*` entry
@@ -350,6 +353,13 @@ export function agentTargets(config: AccordConfig): SkillFile[] {
         path: agentDir + '/accord-final-reviewer.md',
         text: renderAgent(key, route('reviewer.final'), 'accord-final-reviewer', extra('reviewer.final')),
       });
+      // The final reviewer's UI copy: the same definition at the final reviewer's route, the `ui.review` skill first, and only the additions of `agents.reviewer.final`. With no `ui.review` there is no UI skill to vary, so no file.
+      if (config.ui?.review !== undefined) {
+        out.push({
+          path: agentDir + '/' + UI_FINAL_REVIEWER + '.md',
+          text: renderAgent(key, route('reviewer.final'), UI_FINAL_REVIEWER, withSkillFirst(extra('reviewer.final'), config.ui.review)),
+        });
+      }
     }
   }
   return out.sort((a, b) => cmp(a.path, b.path));

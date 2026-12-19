@@ -3,7 +3,7 @@
 // is refused with its line and nothing is written. A review round's heading, `Security:` line, `Lens: <name> ran` line and `Delivered:` lines are this command's own facts (HEAD or `--head`, the package's triggers, the lens the reply was recorded for, the rules the package delivered), never
 // typed. The verb commits nothing and touches no file but the one record. Two runs on one ticket's records never lose a write: each read-modify-write holds an exclusive lock under the git directory. Exit 0 wrote; 1 refused; 2 usage.
 import { execFileSync } from 'node:child_process';
-import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { ACCEPTED_RISK_FROM, ADVERSARIAL_LENS_FROM, AMBIGUOUS_FROM, appendClosed, appendRound, appendVerdict, BUILT_IN_LENS_NAMES, claimPinBefore, DOES_NOT_HOLD_FROM, GENERIC_KINDS_FROM, isRunnableLens, JUDGE_FROM, LENS_MARK_FROM, LENS_SECTION_FROM, LENSES_FROM, markFinding, NO_NICE_FROM, parseLens, parseRounds, pendingAddedCode, recordProblems, SECURITY_TRIGGER_FROM, securityExemptRounds, SLICE_CHECKS_FROM, SMELL_LENS_FROM, stageOff } from '@accord-dev/accord-core';
 import type { DeliveredRule, Ledger, MarkAnswer, MarkFault, RepoSnapshot, RoundKind, RoundRecord } from '@accord-dev/accord-core';
@@ -12,6 +12,7 @@ import { withClaimPins } from '../load/claim-facts.js';
 import { readFixReportEntries } from '../load/fix-reports.js';
 import { defaultRefOf, UsageError, withReturnFacts } from '../load/fs.js';
 import { readLensFiles } from '../load/lens-files.js';
+import { takeLock } from '../load/lock.js';
 import { roundOneBase } from '../load/package-diff.js';
 import { placeExists, withPlaceFacts } from '../load/place-facts.js';
 import { resolveCommit } from '../load/product.js';
@@ -214,22 +215,26 @@ export function recordRound(ctx: CommandContext, cwd: string, id: string, replyA
   });
 }
 
-/** The lock of a ticket's records held for one read-modify-write: a run that finds it held refuses, names it and returns 1; the lock is removed after `body`, however it ends. */
+/** The refusal a run prints when another run holds the lock of the records: the lock path with forward slashes on every OS, so a person can copy it into a shell. */
+export function lockRefusal(lock: string): string {
+  return `refused: another accord record run holds the lock ${lock.replaceAll('\\', '/')}; wait for it, or remove the file when no run is left\n`;
+}
+
+/** A record lock whose run is gone, or that is older than this, is removed by the next run: a record verb holds it for well under a second. */
+const RECORD_LOCK_STALE_MS = 120_000;
+
+/** The lock of a ticket's records held for one read-modify-write: a run that finds it held by a live, young run refuses, names it and returns 1; a lock left by a run that is gone is cleared; the lock is removed after `body`, however it ends. */
 function locked(ctx: CommandContext, id: string, body: () => number): number {
   const lock = lockPathOf(ctx.root, id);
-  let held: number;
-  try {
-    held = openSync(lock, 'wx');
-  } catch (e) {
-    if ((e as { code?: string }).code !== 'EEXIST') throw e;
-    ctx.stdout.write(`refused: another accord record run holds the lock ${lock}; wait for it, or remove the file when no run is left\n`);
+  const taken = takeLock(lock, RECORD_LOCK_STALE_MS);
+  if ('held' in taken) {
+    ctx.stdout.write(lockRefusal(lock));
     return 1;
   }
   try {
     return body();
   } finally {
-    closeSync(held);
-    rmSync(lock, { force: true });
+    taken.release();
   }
 }
 

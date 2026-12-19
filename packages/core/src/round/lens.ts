@@ -10,7 +10,7 @@ import type { LensMode } from '../lens/spec.js';
 import type { RepoSnapshot, RoundCycle, RoundFinding } from '../model/snapshot.js';
 import { judgeDropped } from './judge.js';
 import { ownerDecisionFor } from './owner.js';
-import { LENSES_FROM, LENS_MARK_FROM, REVIEWER_ROUTE_FROM, claimPinBefore } from './pin.js';
+import { LENSES_FROM, LENS_MARK_FROM, LENS_SECTION_FROM, REVIEWER_ROUTE_FROM, claimPinBefore } from './pin.js';
 import { reviewerDispatchLine, reviewerRoute, triggerKeys } from './reviewer-route.js';
 import { UI_REVIEWER } from '../skills/agents.js';
 import { placedRounds, skipped } from './scope.js';
@@ -119,7 +119,7 @@ function riskOf(cycle: RoundCycle, p: number, f: RoundFinding): boolean {
 /**
  * Ruling R12 (finding to lens): the Must and Should findings of review.md whose `lens:` mark is honoured, in record order. A mark is honoured only when the lens record rule applies (lensOn), the host's lens
  * fact reads (no `error`, as many rounds as the record has), the finding's own round printed that lens, and the finding is no risk (`risk:` mark, own or carried): everything else reads as a built-in
- * finding, which blocks, the safe side. The fact says which lens each round printed, so the mark of a reviewer, or of a forged line, never decides it (T-11-18).
+ * finding, which blocks, the safe side. The fact says which lens each round printed, so the mark of a reviewer, or of a forged line, never decides it (T-11-18). From LENS_SECTION_FROM the mark counts only under its own lens's heading, which only `accord record round` writes, so a mark typed anywhere else reads as a built-in finding and blocks.
  */
 export function lensFindings(snapshot: RepoSnapshot, id: string): LensFinding[] {
   const rec = workOf(snapshot, id)?.rounds;
@@ -130,6 +130,7 @@ export function lensFindings(snapshot: RepoSnapshot, id: string): LensFinding[] 
   if (fact.rounds.length !== placed.length) return [];
   // Backlog 999.60: from LENS_MARK_FROM a finding carries the lens it came from, a built-in lens included, and that mark is no on_finding mode: the finding blocks as any built-in finding does, even for the built-in ui lens a round printed.
   const builtInMarks = !claimPinBefore(snapshot, id, LENS_MARK_FROM);
+  const sectioned = !claimPinBefore(snapshot, id, LENS_SECTION_FROM);
   const out: LensFinding[] = [];
   for (const at of placed) {
     const printed = fact.rounds[at.j - 1].lenses;
@@ -138,6 +139,7 @@ export function lensFindings(snapshot: RepoSnapshot, id: string): LensFinding[] 
       // GitHub #520: the adversarial lens is the one built-in lens whose findings leave the loop: they are the owner's to answer one by one (adversarialAsks), and its mode is always `ask`.
       const adversarial = f.lens === ADVERSARIAL_LENS.name;
       if (builtInMarks && !adversarial && (BUILT_IN_LENS_NAMES as readonly string[]).includes(f.lens)) continue;
+      if (sectioned && f.lensSection !== f.lens) continue;
       out.push({ f, p: at.p, cycle: at.cycle, lens: f.lens, mode: adversarial ? 'ask' : Object.hasOwn(fact.modes, f.lens) ? fact.modes[f.lens] : 'ask' });
     }
   }

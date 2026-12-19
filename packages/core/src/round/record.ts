@@ -17,6 +17,9 @@ const SHA = /^[0-9a-f]{7,40}$/i;
 const SECURITY_LINE = /^(?:[-*]\s+)?security:(.*)$/i;
 // Phase 11 D-05: a version 2 review round's lens line, after at most one list marker: `Lens: <name> ran`, the name by the lens name rule; any other `Lens:` line is kept as unread.
 const LENS_LINE = /^(?:[-*]\s+)?lens:\s*(.*)$/i;
+// A `### Lens <name>` heading inside a round, the line `accord record round --lens` writes above the findings of that lens; any other heading of three to six `#` ends the stretch it covers.
+const LENS_HEADING = /^### Lens ([a-z0-9][a-z0-9-]*)$/;
+const ANY_HEADING = /^#{3,6} /;
 // GitHub #521: a version 2 review round's answer on an approach risk the owner accepted, after at most one list marker; any other line that starts `Approach risk` is kept as unread. Case does not matter, as for the Security line.
 export const APPROACH_RISK_START = /^(?:[-*]\s+)?approach risk\b/i;
 // The place is `<path>:<line>` or a line range `<path>:<a>-<b>`; the answer is kept only when approachRiskPlace reads it (b not below a).
@@ -495,6 +498,7 @@ function readRounds(file: string, text: string, kind: 'review' | 'plan' | 'appro
     // note that starts `Risk:` included, is prose, read as nothing. A line that is no deeper than the finding and comes with no blank line after it (a lazy continuation of the finding in
     // Markdown) is prose too, unless it is a risk slot: then it is a record problem, never silently ignored (WR-02), because the rendered record shows it on the finding.
     const strict = kind !== 'review' && !version2;
+    let lensSection: string | undefined;
     let block: { f: RoundFinding; indent: number } | undefined;
     let lazy = false;
     const unread = (line: number, text: string, lazyLine = false) => {
@@ -503,6 +507,15 @@ function readRounds(file: string, text: string, kind: 'review' | 'plan' | 'appro
     for (const l of section.lines) {
       const t = textOf(l.line);
       if (t === undefined) continue;
+      // The `### Lens <name>` heading a version 2 review round holds: the finding lines after it stand under it, until another heading of three to six `#`.
+      if (version2 && kind === 'review' && target !== undefined) {
+        const heading = LENS_HEADING.exec(t.trim());
+        if (heading !== null) {
+          lensSection = heading[1];
+          continue;
+        }
+        if (ANY_HEADING.test(t.trim())) lensSection = undefined;
+      }
       // The host's `Delivered:` lines are read first, for every record that holds them; a line that does not read whole names no rule.
       if (target !== undefined && (kind !== 'review' || version2) && DELIVERED_LINE.test(t.trim())) {
         for (const r of parseDelivered([t.trim()])) {
@@ -591,7 +604,7 @@ function readRounds(file: string, text: string, kind: 'review' | 'plan' | 'appro
           } else if (target.findings.some((x) => x.n === f.n)) {
             bad(l.line, `line ${l.line}: finding number ${f.n} is used twice in round ${positions.get(target)}: "${shown}"`);
           } else {
-            target.findings.push({ ...f, line: l.line, text: t.trim() });
+            target.findings.push({ ...f, line: l.line, text: t.trim(), ...(lensSection === undefined ? {} : { lensSection }) });
           }
         }
       }

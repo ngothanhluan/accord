@@ -47,6 +47,19 @@ function ancestorState(root: string, head: string, commit: string): boolean | un
   }
 }
 
+/**
+ * Whether the clone's history is cut short (a checkout with `fetch-depth: 1`, the default of GitHub Actions). In such a clone `git merge-base --is-ancestor` answers "no" for a real
+ * ancestor whose link to the commit was cut away, so the ancestry probe gives up there and every such answer counts as unknown. A git that cannot answer is read as not shallow,
+ * which is what the command did before it asked.
+ */
+function isShallow(root: string): boolean {
+  try {
+    return execFileSync('git', ['rev-parse', '--is-shallow-repository'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() === 'true';
+  } catch {
+    return false;
+  }
+}
+
 /** Whether this clone holds the commit `head` names. Only a string that passed the marker's hex pattern reaches it. */
 function inClone(root: string, head: string): boolean {
   try {
@@ -144,8 +157,10 @@ export function reviewRoundsCommand(ctx: CommandContext, file: string, cwd: stri
   const reviews = readReviews(cwd, file);
   // a gh error body ({"message": ...}) is not a list of reviews: reading it as "no reviews" would silently restart the count at round 1
   if (!Array.isArray(reviews)) throw new UsageError(`not a list of reviews: ${shown(file.replace(/\\/g, '/'))} (gh api ... --paginate --slurp writes an array of pages)`);
+  const shallow = isShallow(ctx.root);
   const answers = new Map<string, boolean | undefined>();
   const ancestor: AncestorProbe = (head, commit) => {
+    if (shallow) return undefined; // a shallow clone cannot tell: unknown counts
     const key = `${head} ${commit}`;
     if (!answers.has(key)) answers.set(key, ancestorState(ctx.root, head, commit));
     return answers.get(key);
@@ -162,7 +177,8 @@ export function reviewRoundsCommand(ctx: CommandContext, file: string, cwd: stri
   };
   say(`round: ${result.next}`);
   for (const c of result.counted) {
-    const note = c.head !== undefined && missing(c.head) ? ' (head not in this clone)' : '';
+    const differs = c.head !== undefined && c.head !== c.commitId;
+    const note = differs && shallow ? ' (head not checked: shallow clone)' : c.head !== undefined && missing(c.head) ? ' (head not in this clone)' : '';
     say(`counted: round ${c.round} by ${shown(c.login)} at ${shown(c.submittedAt)} on ${c.commitId} head ${c.head ?? 'none'}${note}`);
   }
   for (const reason of result.skipped) say(`skipped: ${shown(reason)}`);

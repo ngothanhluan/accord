@@ -92,6 +92,21 @@ it('risk:parsing the package readers give its lenses in printed order, its requi
     .toEqual(['.github/', 'README.md', 'docs/', 'packages/README.md', 'packages/cli/', 'packages/core/']);
 });
 
+it('risk:regression a team lens labelled team:<name> keeps its label through packageLenses, rowTag and parseReplay, apart from the core lens (RVT-03)', async () => {
+  const { packageLenses } = await pkgMod();
+  const { rowTag, parseReplay } = await tools();
+  const pkg = [
+    '## Lenses',
+    '### Lens tests (core)', 'dispatch accord-foreign-reviewer with lens tests', '', '- a core check', '',
+    '### Lens team:tests (team)', 'on_finding: ask, kept on each finding; paths: every change; dispatch accord-foreign-reviewer with lens team:tests', '', '- a team check', '',
+  ].join('\n');
+  expect(packageLenses(pkg)).toEqual([{ name: 'tests', kind: 'core' }, { name: 'team:tests', kind: 'team' }]);
+  expect(rowTag({ k: 1, lens: 'team:tests' })).toBe('r1 team:tests');
+  expect(rowTag({ k: 1, lens: 'team:tests' })).not.toBe(rowTag({ k: 1, lens: 'tests' }));
+  const reply = parseReplay('Coverage:\n- src/a.ts\n\n1. Must — team:tests — the case is not covered — src/a.ts:3\n');
+  expect(reply.findings.map((f) => [f.lens, f.path, f.line])).toEqual([['team:tests', 'src/a.ts', 3]]);
+});
+
 it('risk:parsing securityTriggered is true for anything but the "(none: no pattern matched)" line, a "cannot tell" line included (D-21)', async () => {
   const { securityTriggered } = await pkgMod();
   const doc = (line: string) => `# Diff package\n\n## Security triggers\n\n${line}\n\n## Matched hunks\n\n${line}\n`;

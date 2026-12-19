@@ -82,8 +82,9 @@ it("risk:security a team lens of the default branch is printed when its paths ma
       '### Lens docs (core)',
       '### Lens design (core)',
       '### Lens db (team)',
-      '### Lens tests (team)',
+      '### Lens team:tests (team)',
     ]);
+    expect(res.out).toContain('dispatch accord-foreign-reviewer with lens team:tests');
     expect(res.out).toContain('- Every query is parameterised.');
     expect(res.out).not.toContain('branch-only (team)');
   } finally {

@@ -28,12 +28,14 @@ const edge = (text: string): string => text.replace(/^\n+|\n+$/g, '');
 /**
  * D-02: the blocks of `## Lenses`, without the heading. Each core lens as `### Lens <id> (core)`, a line naming the agent and the lens to dispatch it with, a blank line and the checklist; then each team lens, in
  * the order given, as `### Lens <name> (team)`, a line with its `on_finding` (kept on each finding), its paths and the same dispatch, a blank line and its checklist untouched. A blank line between blocks.
+ * A team lens named like a core lens is printed as `team:<name>`, so its reviewer, its replay row and its owner-facing lines stay apart from the core lens.
  */
 export function lensesSection(team: LensFile[]): string {
   const core = PR_LENSES.map((l) => `### Lens ${l.name} (core)\ndispatch accord-foreign-reviewer with lens ${l.name}\n\n${edge(l.body)}`);
   const own = team.map((l) => {
     const paths = l.paths === undefined || l.paths.length === 0 ? 'every change' : l.paths.join(', ');
-    return `### Lens ${l.name} (team)\non_finding: ${l.mode}, kept on each finding; paths: ${paths}; dispatch accord-foreign-reviewer with lens ${l.name}\n\n${edge(l.body)}`;
+    const label = (PR_LENS_IDS as readonly string[]).includes(l.name) ? `team:${l.name}` : l.name;
+    return `### Lens ${label} (team)\non_finding: ${l.mode}, kept on each finding; paths: ${paths}; dispatch accord-foreign-reviewer with lens ${label}\n\n${edge(l.body)}`;
   });
   return [...core, ...own].join('\n\n');
 }

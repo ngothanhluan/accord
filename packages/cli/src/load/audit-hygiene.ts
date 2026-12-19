@@ -692,7 +692,7 @@ function auditDone(ctx: CommandContext, facts: AuditFact[], gaps: AuditGap[]): v
     const itemsOf = new Map<string, OwnerDeferred[]>();
     for (const id of finished) {
       const text = ledgers[`accord/tickets/${id}/ledger.md`];
-      const items = text === undefined ? [] : ownerDeferred(text, (mark) => Object.hasOwn(onRef.tickets, mark));
+      const items = text === undefined ? [] : ownerDeferred(text, (mark) => Object.hasOwn(onRef.tickets, mark), { bareDigits: true });
       if (items.length > 0) itemsOf.set(id, items);
     }
     const reviewed = finished.filter((id) => hasKindedFindings(onRef, id));

@@ -169,3 +169,33 @@ it('risk:parsing a deferred mark counts for a known ticket id, a bare number onl
   const ledger = ['## Deferred', '- (Must) hidden → #42', '- (Must) moved 0.9 → 0.10', ''].join('\n');
   expect(ownerDeferred(ledger, known)).toEqual([{ rating: 'Must', text: '(Must) moved 0.9 → 0.10' }]);
 });
+
+// A done ticket's ledger is not edited, so the audit reads an old bare-number mark as the owner's mark when the ticket exists; everywhere else a bare number stays prose.
+it('risk:regression deferredMark reads a bare number as a mark only with bareDigits and only when the ticket exists (RVT-07)', () => {
+  const known = knows('42', 'ST-LN-9');
+  const opt = { bareDigits: true };
+  expect(deferredMark('- (Must) x → 42', known, opt)).toEqual({ kind: 'queued', id: '42' });
+  expect(deferredMark('- (Must) x → 43', known, opt)).toBeUndefined();
+  // without the option a bare number is prose, known or not
+  expect(deferredMark('- (Must) x → 42', known)).toBeUndefined();
+  expect(deferredMark('- (Must) x → 42', known, {})).toBeUndefined();
+  expect(deferredMark('- (Must) x → 42', known, { bareDigits: false })).toBeUndefined();
+  // the other readings are the same with and without the option
+  for (const o of [undefined, opt]) {
+    expect(deferredMark('- (Must) x → #42', known, o)).toEqual({ kind: 'queued', id: '42' });
+    expect(deferredMark('- (Must) x → #43', known, o)).toBeUndefined();
+    expect(deferredMark('- (Must) x → declined', knows(), o)).toEqual({ kind: 'declined' });
+    expect(deferredMark('- (Must) x → ST-LN-9', known, o)).toEqual({ kind: 'queued', id: 'ST-LN-9' });
+    expect(deferredMark('- (Must) x -> 42', known, o)).toBeUndefined();
+  }
+});
+
+it('risk:regression ownerDeferred with bareDigits leaves out an item ending in a bare number that names a ticket and keeps one that names none (RVT-07)', () => {
+  const known = knows('42');
+  const ledger = ['## Deferred', '- (Must) a → 42', '- (Must) b → 43', ''].join('\n');
+  expect(ownerDeferred(ledger, known, { bareDigits: true })).toEqual([{ rating: 'Must', text: '(Must) b → 43' }]);
+  expect(ownerDeferred(ledger, known)).toEqual([
+    { rating: 'Must', text: '(Must) a → 42' },
+    { rating: 'Must', text: '(Must) b → 43' },
+  ]);
+});

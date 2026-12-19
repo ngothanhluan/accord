@@ -4,7 +4,7 @@ import { laneTicket, workOf } from '../gate/work.js';
 import { headingKey, stripHtmlComments } from '../load/sections.js';
 import { resolveStrictness } from '../config/strictness.js';
 import { AGENT_DEFAULTS } from '../skills/agents.js';
-import { acceptedLines, ambiguousWarns, answerProblems, answersClosed, notHeldWaiting, riskSet } from './answers.js';
+import { acceptedLines, ambiguousWarns, answerProblems, answersClosed, notHeldWaiting, riskSet, sentenceRiskWarns, warnTail } from './answers.js';
 import { fixDeferred, fixProblems } from './fix.js';
 import { fixScopeProblems } from './fixscope.js';
 import { groundsDeferred, groundsOn, groundsProblems } from './grounds.js';
@@ -594,7 +594,7 @@ const scopeReason = (p: { line?: number; reason: string }): string => (p.line ==
 export function nextRound(snapshot: RepoSnapshot, id: string, kind: RoundKind): RoundAnswer {
   const answer = nextRoundOf(snapshot, id, kind);
   const rec = kind === 'review' ? workOf(snapshot, id)?.rounds : undefined;
-  const warn = rec === undefined ? [] : [...lensWarns(snapshot, id, rec.cycles.length - 1), ...ambiguousWarns(snapshot, id, rec.cycles.length - 1)];
+  const warn = [...(rec === undefined ? [] : [...lensWarns(snapshot, id, rec.cycles.length - 1), ...ambiguousWarns(snapshot, id, rec.cycles.length - 1)]), ...sentenceRiskWarns(snapshot, id, kind)];
   // every answer lists the accepted risks of the ticket's three records, so the verify report can name them even once the loop has ended.
   const accepted = acceptedLines(snapshot, id);
   const securityHint = kind === 'review' ? securityHints(snapshot, id) : [];
@@ -891,7 +891,7 @@ function nextRoundOf(snapshot: RepoSnapshot, id: string, kind: RoundKind): Round
 /** The `warn:` lines of an answer, each ending in a newline. */
 const lensLines = (answer: RoundAnswer): string[] => [
   ...(answer.accepted ?? []).map((a) => `accepted: ${a}\n`),
-  ...(answer.warn ?? []).map((w) => `warn: ${w}: listed in the verify report, never blocks\n`),
+  ...(answer.warn ?? []).map((w) => `warn: ${w}: ${warnTail(w)}\n`),
   ...(answer.ask ?? []).map((a) =>
     a.endsWith(' lens adversarial')
       ? `ask: ${a}: the owner decides: fix, or accept with a line under ## Owner decisions in the ledger; a deferral and verdict: accepted-by-owner do not answer it\n`

@@ -1,8 +1,10 @@
 // Phase 08.7 D-04: one ticket's review rounds counted for the flightdeck pane, so the pane counts nothing. The count is per round and per severity, and, from Phase 10 (999.60, plan 10-09's lens mark), per lens as well:
-// a finding with no lens mark counts under `(none)`, and a finding the judge dropped counts as `dropped` and never as open (10-ac-15). Only names of lenses (the lens name rule: lower case letters, digits and hyphens),
+// a finding with no lens mark counts under `(none)`, and a finding the judge dropped counts as `dropped`, except one marked data-loss or security that has no owner words on its line: the judge's verdict alone never closes it,
+// so it counts open until the owner answers, as `accord round` and Done read it. Only names of lenses (the lens name rule: lower case letters, digits and hyphens),
 // numbers and closed values leave this file: no finding text reaches the JSON (T-08.7-23, T-10-27).
 import { VERDICTS, workOf } from '../gate/work.js';
 import type { RepoSnapshot, Severity } from '../model/snapshot.js';
+import { judgeBlocking } from '../round/judge.js';
 import { capRulesOf } from '../round/next.js';
 
 export interface FindingTally { open: number; fixed: number; deferred: number; dropped: number }
@@ -32,13 +34,15 @@ export function reviewSummary(snapshot: RepoSnapshot, id: string): ReviewSummary
   const record = workOf(snapshot, id)?.rounds;
   if (record === undefined || !record.cycles.some((c) => c.rounds.length > 0)) return undefined;
   const last = record.cycles[record.cycles.length - 1];
+  // judgeBlocking returns nothing when the judge rule does not apply to the ticket
+  const waiting = new Set(judgeBlocking(snapshot, id, record.cycles.length - 1).map((w) => w.f));
   const rounds = last.rounds.map((r, i): ReviewRoundSummary => {
     const findings = Object.fromEntries(SEVERITIES.map((s) => [s, tally()])) as Record<Severity, FindingTally>;
     // a Map, so a lens named like an inherited property (`constructor`) is a key of its own
     const byLens = new Map<string, FindingTally>();
     for (const f of r.findings) {
       // a version 1 record writes no state, and an unknown state counts open; a finding the judge dropped is counted dropped (10-ac-15)
-      const state = f.state === 'fixed' || f.state === 'deferred' || f.state === 'dropped' ? f.state : 'open';
+      const state = waiting.has(f) ? 'open' : f.state === 'fixed' || f.state === 'deferred' || f.state === 'dropped' ? f.state : 'open';
       findings[f.severity][state]++;
       const lens = f.lens ?? NO_LENS;
       const own = byLens.get(lens) ?? tally();

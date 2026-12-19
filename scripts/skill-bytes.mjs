@@ -7,10 +7,12 @@
 // working tree now (a file gone now has after `deleted`, a file new now has before `new`; both count in the total row), sorted by code point.
 // There is no floor: the table only reports, and the exit code is 0 whatever the change. `--paths` limits the rows (and the Must-stay items) to
 // those files. `--must-stay` adds a `## Must stay` list (item, file, present) from the JSON and exits 1 only when an item is missing.
-// Exit 2: a usage or git error. Node built-ins only; git runs through execFileSync.
+// Paths are read from the top level of the repository, whatever folder the script runs in, and printed relative to it. Exit 2: a usage or git error, or a crash inside the script; exit 1 is only
+// `a Must-stay item is missing`. Node built-ins only; git runs through execFileSync.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 
 const DIRS = ['packages/core/skills', 'packages/core/agents'];
 const MAX_BUFFER = 64 * 1024 * 1024;
@@ -36,7 +38,16 @@ function parseArgs(argv) {
   return out;
 }
 
-const git = (args) => execFileSync('git', ['-c', 'core.quotepath=off', '-c', 'log.showSignature=false', ...args], { encoding: 'utf8', maxBuffer: MAX_BUFFER, stdio: ['ignore', 'pipe', 'pipe'] });
+/** The top level of the repository the script runs in; every git call and every path below starts there. */
+const top = (() => {
+  try {
+    return execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  } catch {
+    return fail('not inside a git repository');
+  }
+})();
+
+const git = (args) => execFileSync('git', ['-c', 'core.quotepath=off', '-c', 'log.showSignature=false', ...args], { cwd: top, encoding: 'utf8', maxBuffer: MAX_BUFFER, stdio: ['ignore', 'pipe', 'pipe'] });
 
 /** path -> bytes of every file under DIRS at the base commit. */
 function baseSizes(base) {
@@ -61,59 +72,63 @@ function baseSizes(base) {
 function nowSizes() {
   const sizes = new Map();
   const walk = (dir) => {
-    for (const name of readdirSync(dir)) {
+    for (const name of readdirSync(join(top, dir))) {
       const path = `${dir}/${name}`;
-      if (statSync(path).isDirectory()) walk(path);
-      else sizes.set(path, statSync(path).size);
+      if (statSync(join(top, path)).isDirectory()) walk(path);
+      else sizes.set(path, statSync(join(top, path)).size);
     }
   };
-  for (const dir of DIRS) if (existsSync(dir)) walk(dir);
+  for (const dir of DIRS) if (existsSync(join(top, dir))) walk(dir);
   return sizes;
 }
 
 const percent = (before, after) => (before === 0 ? 'n/a' : `${after >= before ? '+' : ''}${(((after - before) / before) * 100).toFixed(1)}%`);
 
 const args = parseArgs(process.argv.slice(2));
-const before = baseSizes(args.base);
-const after = nowSizes();
-const keep = args.paths === undefined ? undefined : new Set(args.paths);
-const paths = [...new Set([...before.keys(), ...after.keys()])].filter((p) => keep === undefined || keep.has(p)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+try {
+  const before = baseSizes(args.base);
+  const after = nowSizes();
+  const keep = args.paths === undefined ? undefined : new Set(args.paths);
+  const paths = [...new Set([...before.keys(), ...after.keys()])].filter((p) => keep === undefined || keep.has(p)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 
-const lines = ['| file | before | after | change |', '| --- | ---: | ---: | ---: |'];
-let totalBefore = 0;
-let totalAfter = 0;
-for (const path of paths) {
-  const b = before.get(path);
-  const a = after.get(path);
-  totalBefore += b ?? 0;
-  totalAfter += a ?? 0;
-  if (b === undefined) lines.push(`| ${path} | new | ${a} | n/a |`);
-  else if (a === undefined) lines.push(`| ${path} | ${b} | deleted | n/a |`);
-  else lines.push(`| ${path} | ${b} | ${a} | ${percent(b, a)} |`);
-}
-lines.push(`| total | ${totalBefore} | ${totalAfter} | ${percent(totalBefore, totalAfter)} |`);
-
-let missing = 0;
-if (args.mustStay !== undefined) {
-  let items;
-  try {
-    items = JSON.parse(readFileSync(args.mustStay, 'utf8'));
-  } catch (error) {
-    fail(`cannot read ${args.mustStay}: ${error.message}`);
+  const lines = ['| file | before | after | change |', '| --- | ---: | ---: | ---: |'];
+  let totalBefore = 0;
+  let totalAfter = 0;
+  for (const path of paths) {
+    const b = before.get(path);
+    const a = after.get(path);
+    totalBefore += b ?? 0;
+    totalAfter += a ?? 0;
+    if (b === undefined) lines.push(`| ${path} | new | ${a} | n/a |`);
+    else if (a === undefined) lines.push(`| ${path} | ${b} | deleted | n/a |`);
+    else lines.push(`| ${path} | ${b} | ${a} | ${percent(b, a)} |`);
   }
-  if (!Array.isArray(items)) fail(`${args.mustStay} is not a list`);
-  lines.push('', '## Must stay', '', '| item | file | present |', '| --- | --- | --- |');
-  for (const { item, file, phrase, sha256 } of items) {
-    if (keep !== undefined && !keep.has(file)) continue;
-    let present = false;
-    if (existsSync(file) && statSync(file).isFile()) {
-      const text = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
-      if (typeof sha256 === 'string') present = createHash('sha256').update(text).digest('hex') === sha256;
-      else if (typeof phrase === 'string' && phrase !== '') present = text.replace(/\s+/g, ' ').includes(phrase.replace(/\s+/g, ' '));
+  lines.push(`| total | ${totalBefore} | ${totalAfter} | ${percent(totalBefore, totalAfter)} |`);
+
+  let missing = 0;
+  if (args.mustStay !== undefined) {
+    let items;
+    try {
+      items = JSON.parse(readFileSync(args.mustStay, 'utf8'));
+    } catch (error) {
+      fail(`cannot read ${args.mustStay}: ${error.message}`);
     }
-    if (!present) missing++;
-    lines.push(`| ${item} | ${file} | ${present ? 'yes' : 'MISSING'} |`);
+    if (!Array.isArray(items)) fail(`${args.mustStay} is not a list`);
+    lines.push('', '## Must stay', '', '| item | file | present |', '| --- | --- | --- |');
+    for (const { item, file, phrase, sha256 } of items) {
+      if (keep !== undefined && !keep.has(file)) continue;
+      let present = false;
+      if (existsSync(join(top, file)) && statSync(join(top, file)).isFile()) {
+        const text = readFileSync(join(top, file), 'utf8').replace(/\r\n/g, '\n');
+        if (typeof sha256 === 'string') present = createHash('sha256').update(text).digest('hex') === sha256;
+        else if (typeof phrase === 'string' && phrase !== '') present = text.replace(/\s+/g, ' ').includes(phrase.replace(/\s+/g, ' '));
+      }
+      if (!present) missing++;
+      lines.push(`| ${item} | ${file} | ${present ? 'yes' : 'MISSING'} |`);
+    }
   }
+  process.stdout.write(`${lines.join('\n')}\n`);
+  process.exit(missing > 0 ? 1 : 0);
+} catch (error) {
+  fail(error instanceof Error ? error.message : String(error));
 }
-process.stdout.write(`${lines.join('\n')}\n`);
-process.exit(missing > 0 ? 1 : 0);

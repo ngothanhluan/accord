@@ -468,6 +468,8 @@ export interface RoundRecord {
   unreadable: { line: number; reason: string }[];
   // Phase 10 D-15, D-11, 10-ac-11: a version 2 review record that holds an `accepted risk:`, `ambiguous ac-<n>:` or `dropped by judge:` state, or a `judge:` or `owner:` mark: what `unreadable` was before those were read, for a ticket claimed before their cut-off. Absent when the record holds neither.
   legacyUnreadable?: { line: number; reason: string }[];
+  // A plan or approach record only, and only when it has one: the lines whose `risk:` value starts with a security or data-loss kind and goes on as a sentence, which the reader takes as prose (no risk mark). `accord round` and `accord lint` warn about them.
+  sentenceRisks?: { line: number; value: string }[];
 }
 
 /** ST-LN-91 D-04: one gray area of discuss.md: its group, its text, and the `D-nn` ids its answer became. */

@@ -15,7 +15,7 @@ import { SECRET_FIX, secretProblem } from '../product/secret.js';
 import { riskSet } from './answers.js';
 import { kindListText, KIND_SYNTAX } from './kinds.js';
 import type { RoundKind } from './next.js';
-import { APPROACH_RISK_START, approachRiskPlace, cutFinding, cycleOpen, parseRounds, readPlaces } from './record.js';
+import { APPROACH_RISK_START, approachRiskPlace, cutFinding, cycleOpen, LENS_HEADING, parseRounds, readPlaces } from './record.js';
 
 /** One reason a reply or the record cannot be written: the line (of the reply, or of the record as it would read) and what to do. */
 export interface AppendFault {
@@ -289,6 +289,23 @@ interface Entry {
   rec?: number;
 }
 
+/**
+ * The byte order mark and the line ending a record came in with. Every writer works on LF text without a mark and gives the file back in this form, so a CRLF checkout is never turned into mixed line endings; a file
+ * with any CRLF is written all CRLF (the rule `appendLedger` follows), and a file with no mark gets none.
+ */
+interface FileShape {
+  bom: string;
+  eol: string;
+}
+
+function shapeOf(raw: string | undefined): FileShape {
+  const text = raw ?? '';
+  return { bom: text.startsWith('\uFEFF') ? '\uFEFF' : '', eol: text.includes('\r\n') ? '\r\n' : '\n' };
+}
+
+/** `lf` (LF text with its trailing newline) in the form `shape` names. */
+const inShape = (shape: FileShape, lf: string): string => shape.bom + (shape.eol === '\n' ? lf : lf.replace(/\n/g, shape.eol));
+
 const bare = (line: string): string => line.replace(/^line \d+: /, '');
 const markText = (m: ReplyMark): string => (m.kind === 'restsOn' ? `rests on: ${m.value}` : `${m.kind}: ${m.value}`);
 
@@ -305,8 +322,9 @@ function blockLines(marks: ReplyMark[]): Entry[] {
   return out;
 }
 
-const FINDING_LINE_2 = /^(?:Must|Should|Nice) [1-9][0-9]*/;
-const FINDING_LINE_1 = /^[1-9][0-9]*\. (?:Must|Should|Nice) /;
+// A finding line may carry one list marker, as the reader's cutFinding accepts it; without that an appended reply would land after the round's Security and Lens lines.
+const FINDING_LINE_2 = /^(?:[-*+]\s+)?(?:Must|Should|Nice) [1-9][0-9]*/;
+const FINDING_LINE_1 = /^(?:[-*+]\s+)?[1-9][0-9]*\. (?:Must|Should|Nice) /;
 const SECURITY_LINE = /^(?:[-*+]\s+)?security:/i;
 
 /**
@@ -318,7 +336,9 @@ const SECURITY_LINE = /^(?:[-*+]\s+)?security:/i;
 export function appendRound(kind: RoundKind, recordText: string | undefined, replyText: string, opts: AppendOptions): AppendResult {
   const review = kind === 'review';
   const scan = scanReply(replyText, review, opts.earlierKinds === true, review && opts.lensSection === true ? opts.lensMark : undefined);
-  const base = recordText === undefined || recordText.trim() === '' ? '' : recordText.endsWith('\n') ? recordText : recordText + '\n';
+  const shape = shapeOf(recordText);
+  const lfText = recordText === undefined ? undefined : normaliseText(recordText);
+  const base = lfText === undefined || lfText.trim() === '' ? '' : lfText.endsWith('\n') ? lfText : lfText + '\n';
   const before = base === '' ? undefined : parseRounds(opts.file, base, kind);
   const record = (line: number, reason: string): AppendResult => ({ faults: [{ line, of: 'record', reason }] });
   if (before !== undefined) {
@@ -428,7 +448,7 @@ export function appendRound(kind: RoundKind, recordText: string | undefined, rep
     // a copied line and the lens line are searched in the last round only: the gates read them from the round they belong to, so a line an earlier round holds does not stand for this one
     const inRound = (text: string): boolean => section().some((i) => lines[i].text.trim() === text);
     // the heading is not repeated when the last `### Lens` line above the insertion point already names this lens
-    const lastHeading = lines.slice(at, insertAt).map((l) => /^### Lens ([a-z0-9][a-z0-9-]*)$/.exec(l.text.trim())?.[1]).filter((n) => n !== undefined).pop();
+    const lastHeading = lines.slice(at, insertAt).map((l) => LENS_HEADING.exec(l.text.trim())?.[1]).filter((n) => n !== undefined).pop();
     lines.splice(insertAt, 0, ...(lastHeading === sectionName ? [] : sectionLine), ...findingLines, ...copiedLines.filter((c) => !inRound(c.text)));
     if (review && security !== undefined) {
       const existing = section().find((i) => SECURITY_LINE.test(lines[i].text.trim()));
@@ -462,7 +482,7 @@ export function appendRound(kind: RoundKind, recordText: string | undefined, rep
     found.push({ line: first?.line ?? scan.none ?? 1, of: 'reply', reason: 'the round does not read back from the record as the reply was written' });
   }
   if (found.length > 0) return { faults: dedupe(found) };
-  return { text, round, appended: append, findings: kept.length, niceNotWritten: nice, proseSkipped: scan.prose };
+  return { text: inShape(shape, text), round, appended: append, findings: kept.length, niceNotWritten: nice, proseSkipped: scan.prose };
 }
 
 /** The faults once each, record faults first, then reply faults, each in line order. */
@@ -547,7 +567,7 @@ function placeOf(place: string): string | undefined {
 
 /**
  * `ledgerText` with `line` added under the first `## <heading>` section, after the section's last non-blank line, every other line kept (same line endings and byte order mark); with no such section the heading and the line close the
- * file. The text comes back only when the ledger's own reader reads the line (`read`), so a heading inside a comment or a fence is refused, not trusted.
+ * file. A CRLF checkout is kept CRLF with its byte order mark: the ledger must not become mixed line endings. The text comes back only when the ledger's own reader reads the line (`read`), so a heading inside a comment or a fence is refused, not trusted.
  */
 export function appendLedger(ledgerText: string | undefined, heading: 'Deferred' | 'Rulings', line: string, read: (text: string) => boolean): { text: string } | { reason: string } {
   const raw = ledgerText ?? '';
@@ -587,6 +607,7 @@ export function markFinding(kind: RoundKind, recordText: string | undefined, ref
     return refuse(`${answer.answer} is no answer of ${review ? 'a review' : kind === 'plan' ? 'a plan' : 'an approach'} record`);
   }
   if (recordText === undefined) return refuse(`${opts.file} does not exist: nothing to mark`, 'record');
+  const shape = shapeOf(recordText);
   const text = normaliseText(recordText);
   const old = parseRounds(opts.file, text, kind);
   if (!old.versioned || (review && old.version !== 2)) {
@@ -808,7 +829,7 @@ export function markFinding(kind: RoundKind, recordText: string | undefined, ref
   const known = new Set(problems(old, opts.ledgerText === undefined ? undefined : parseLedger(opts.ledgerFile, opts.ledgerText)).map(key));
   const fresh = problems(rec, ledgerNow === undefined ? undefined : parseLedger(opts.ledgerFile, ledgerNow)).filter((x) => !known.has(key(x)));
   if (fresh.length > 0) return { faults: fresh.map((x) => ({ of: 'record' as const, line: x.line, reason: bare(x.reason) })) };
-  return { text: after, ...(added === undefined ? {} : { ledger: added }), summary };
+  return { text: inShape(shape, after), ...(added === undefined ? {} : { ledger: added }), summary };
 }
 
 /** The faults of an appended line: those the record did not have before (`before`) and has now (`rec`). */
@@ -831,6 +852,7 @@ export function appendVerdict(
 ): LineResult {
   const refuse = (reason: string, line?: number): LineResult => ({ faults: [{ of: line === undefined ? 'answer' : 'record', reason, ...(line === undefined ? {} : { line }) }] });
   if (recordText === undefined) return refuse(`${opts.file} does not exist: nothing to end with a verdict`);
+  const shape = shapeOf(recordText);
   const text = normaliseText(recordText);
   const old = parseRounds(opts.file, text, kind);
   if (!old.versioned || (kind === 'review' && old.version !== 2)) return refuse('the record is no round record of the version this command writes', 1);
@@ -856,7 +878,7 @@ export function appendVerdict(
     return refuse('the verdict does not read back from the record as it was written', lines.length + 2);
   }
   const fresh = newProblems(old, rec, opts.check);
-  return fresh.length > 0 ? { faults: fresh } : { text: after, summary: said };
+  return fresh.length > 0 ? { faults: fresh } : { text: inShape(shape, after), summary: said };
 }
 
 /**
@@ -874,6 +896,7 @@ export function appendClosed(
   if (recordText === undefined) return refuse(`${opts.file} does not exist: nothing to close`);
   const w = segment(words);
   if (w === '') return refuse('the words after ## Closed are empty');
+  const shape = shapeOf(recordText);
   const text = normaliseText(recordText);
   const old = parseRounds(opts.file, text, kind);
   if (!old.versioned) return refuse('the record has no "Round record: 1" line above its first heading, so it is no round record this command can close', 1);
@@ -887,5 +910,5 @@ export function appendClosed(
   const rec = parseRounds(opts.file, after, kind);
   if (rec.cycles.length !== old.cycles.length + 1 || rec.cycles[old.cycles.length - 1].closed === undefined) return refuse('the ## Closed line does not read back from the record as it was written', lines.length + 2);
   const fresh = newProblems(old, rec, opts.check);
-  return fresh.length > 0 ? { faults: fresh } : { text: after, summary: heading };
+  return fresh.length > 0 ? { faults: fresh } : { text: inShape(shape, after), summary: heading };
 }

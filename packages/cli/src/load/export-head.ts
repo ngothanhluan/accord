@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { tarEntries, unsafeEntryReason } from '@accord-dev/accord-core';
 import { assertNoLink } from '../guard.js';
 import { UsageError } from './fs.js';
+import { takeLock } from './lock.js';
 import { DIFF_FOLDER, REPORT_DIR } from './report.js';
 import { shown } from './script-trust.js';
 
@@ -21,6 +22,8 @@ import { shown } from './script-trust.js';
 export const EXPORT_MAX_BYTES = 512 * 1024 * 1024;
 /** The completion marker, written last: the full sha, then one `<path>\t<why>` line per entry left out. */
 export const EXPORT_MARKER = '.accord-export';
+/** A head's export lock older than this many milliseconds is left over from a run that stopped, whatever its pid says. */
+export const EXPORT_LOCK_STALE_MS = 600_000;
 
 export interface HeadExport {
   /** The export folder, absolute, forward slashes. */
@@ -142,6 +145,30 @@ export function exportHead(root: string, sha: string, options: { maxBytes?: numb
   mkdirSync(join(root, REPORT_DIR, DIFF_FOLDER), { recursive: true });
   if (!existsSync(join(root, ...ignore.split('/')))) writeFileSync(join(root, ...ignore.split('/')), '*\n');
 
+  // two exports of one head share this folder, and the second one's restart below deletes what the first is writing or a reader is reading
+  const lockFile = folder + '.accord-export.lock';
+  assertNoLink(root, rel + '.accord-export.lock');
+  const lock = takeLock(lockFile, EXPORT_LOCK_STALE_MS);
+  if ('held' in lock) {
+    throw new UsageError(
+      `another export of ${sha.slice(0, 12)} is running (${dir}.accord-export.lock${lock.pid === undefined ? '' : ', pid ' + lock.pid}); wait for it, or remove that file if no accord command is running`,
+    );
+  }
+  try {
+    return exportUnderLock(root, sha, options, { folder, tar, marker, dir, windows });
+  } finally {
+    lock.release();
+  }
+}
+
+/** The export itself, run only by the one run that holds the head's lock. */
+function exportUnderLock(
+  root: string,
+  sha: string,
+  options: { maxBytes?: number },
+  where: { folder: string; tar: string; marker: string; dir: string; windows: boolean },
+): HeadExport {
+  const { folder, tar, marker, dir, windows } = where;
   const earlier = readMarker(marker, sha);
   if (earlier !== undefined) return { dir, notExported: earlier, reused: true };
 

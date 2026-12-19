@@ -115,7 +115,16 @@ export const approachEmpty: GateRule['check'] = (snapshot, id) => {
 
 /** The three labelled lines of a design-first approach (Phase 10.1.1 D-15). */
 const DESIGN_LABELS = ['Layers and ports', 'Follows', 'New pattern'] as const;
-const labelLine = (label: string): RegExp => new RegExp('^\\s*(?:[-*+]\\s+)?' + label + '\\s*:\\s*\\S', 'i');
+/**
+ * True when `text` is a line of the design label `label`. The line may start with a list marker (`-`, `*`, `+`, `1.` or `1)`), the label may be bold (`**` or `__`) with the colon inside or outside the markers, and the
+ * value may touch the colon. The label counts only with a value: a value that is empty, or is a single angle-bracket group such as `<the file it follows>`, is a placeholder, the template's own words left unwritten.
+ */
+const labelHolds = (label: string, text: string): boolean => {
+  const form = new RegExp('^\\s*(?:(?:[-*+]|\\d+[.)])\\s+)?(?:(\\*\\*|__)\\s*' + label + '(?:\\s*:\\s*\\1|\\s*\\1\\s*:)|' + label + '\\s*:)(.*)$', 'i').exec(text);
+  if (form === null) return false;
+  const value = form[2].replace(/\*\*|__/g, '').trim();
+  return value !== '' && !/^<[^<>]*>$/.test(value);
+};
 
 /**
  * GitHub #465, Phase 10.1.1 D-15 and D-16: a lane M or P ticket claimed at DESIGN_FIRST_FROM or later keeps three labelled lines in its `## Approach`: the layers and ports it touches, the file it follows, and
@@ -130,7 +139,7 @@ export const approachDesignMissing: GateRule['check'] = (snapshot, id) => {
   if (s === undefined) return [];
   const lines = stripHtmlComments(s.lines).filter((l) => l.text.trim() !== '');
   if (lines.length === 0) return []; // gate.approach-empty owns the empty approach
-  const missing = DESIGN_LABELS.filter((label) => !lines.some((l) => labelLine(label).test(l.text)));
+  const missing = DESIGN_LABELS.filter((label) => !lines.some((l) => labelHolds(label, l.text)));
   if (missing.length === 0) return [];
   return [
     {

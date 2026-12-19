@@ -2,6 +2,20 @@
 
 Each section lists what changes for tickets in flight and for repositories pinned to an older accord. A release pull request copies the `## Unreleased` section into its `release:` commit body and renames the section to the release version. From 0.30.0 each entry has three parts, New, Changes to watch and Fixes, and `accord upgrade` shows the Changes to watch first; earlier entries are prose.
 
+## Unreleased
+
+### New
+
+- None.
+
+### Changes to watch
+
+- `accord record round --lens <name>` writes a `### Lens <name>` heading above the findings of a team lens and of the adversarial lens, and `accord round` and `accord gate done` count a finding's ` — lens: <name>` mark only under its own lens's heading, so a mark written anywhere else no longer lowers a Must or Should and the finding blocks like any other. A ticket claimed before this release keeps the old reading. Nothing new is refused: a mark in the wrong place is ignored.
+
+### Fixes
+
+- None.
+
 ## 0.36.1 — 2026-12-19
 
 ### New

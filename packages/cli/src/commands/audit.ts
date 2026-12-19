@@ -140,8 +140,8 @@ export async function audit(ctx: CommandContext): Promise<number> {
   const named = text === undefined ? [] : enforcedByLines(text);
   const paths = new Set(tracked);
   const rules = new Set(m.rules);
-  const missing = named.filter((n) => looksLikePath(n.target) && !targetPresent(paths, n.target));
-  const unseen = named.filter((n) => !looksLikePath(n.target) && !targetPresent(paths, n.target) && !rules.has(n.target));
+  const missing = named.filter((n) => looksLikePath(n.target, paths) && !targetPresent(paths, n.target));
+  const unseen = named.filter((n) => !looksLikePath(n.target, paths) && !targetPresent(paths, n.target) && !rules.has(n.target));
   fact(
     'enforced-by',
     named.length === 0

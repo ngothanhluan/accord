@@ -11,8 +11,8 @@ const snap = (text: string | undefined, tree: string[] = []) => loadSnapshot({ f
 const found = (text: string | undefined, tree: string[] = []) => conventionsEnforcedBy(snap(text, tree));
 
 it('risk:regression looksLikePath reads a file path and a folder, and no rule id (12-ac-11, D-14, D-22)', () => {
-  for (const t of ['scripts/check.mjs', './tools/lint.sh', 'test/policies/', 'packages/cli/test/comment-ratchet.test.ts']) expect(looksLikePath(t), t).toBe(true);
-  for (const t of ['no-restricted-imports', '@typescript-eslint/no-explicit-any', 'import/no-cycle', 'E501', 'prose', '@scope/pkg.js']) expect(looksLikePath(t), t).toBe(false);
+  for (const t of ['scripts/check.mjs', './tools/lint.sh', 'test/policies/', 'packages/cli/test/comment-ratchet.test.ts']) expect(looksLikePath(t, new Set()), t).toBe(true);
+  for (const t of ['no-restricted-imports', '@typescript-eslint/no-explicit-any', 'import/no-cycle', 'E501', 'prose', '@scope/pkg.js']) expect(looksLikePath(t, new Set()), t).toBe(false);
 });
 
 it('risk:regression enforcedByLines reads CRLF and a BOM, skips prose, other shapes and commented lines, and keeps line numbers (12-ac-11, D-14)', () => {

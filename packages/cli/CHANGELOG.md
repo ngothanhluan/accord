@@ -10,6 +10,7 @@ Each section lists what changes for tickets in flight and for repositories pinne
 
 - `accord diff-package` opens `## Exempt from coverage` with a count of the exempt files per reason, for example `exempt: 2 binary, 1 lock file`, so the reviewer and the owner see how much of a change nobody reads as text. Nothing is refused.
 - With `ui.review` set, `accord skills sync` and `accord upgrade` write one more agent file, `.claude/agents/accord-final-reviewer-ui.md`, at the final reviewer's model and effort, and the final review's `ui` lens runs on it: `accord review-package <id> --base <baseline>`, the package of a recorded `(final review)` round (`--lens ui --round <k>`), the refusal of `accord round` that asks for `Lens: ui ran`, `accord config explain reviewer.final --lens ui`, the epic block and the product files all name `accord-final-reviewer-ui`. The dispatch hook accepts it at the final reviewer's pair and still accepts `accord-reviewer-ui` at the per-round reviewer's pair. Every other round keeps `accord-reviewer-ui`, and without `ui.review` the final `ui` lens goes to `accord-final-reviewer`.
+- `accord screenshots <id>` prints the command that takes a ticket's screenshots, `ui.screenshots` with `{dir}` filled in as the ticket's evidence folder, and runs nothing; the verify stage runs exactly the line it prints. It prints `screenshots refused:` and how to allow the command when `accord trust` has not allowed it, and `screenshots: none` when `ui.screenshots` is not set.
 
 ### Changes to watch
 
@@ -30,6 +31,12 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - An inline MCP server `url` whose path has a segment of 32 or more letters, digits, `-` and `_` that holds a letter and a digit is now an error in `accord lint` (`lint.agents-config`) and is refused by `accord skills sync`, `accord init` and `accord upgrade`, with no cut-off: a hash, a UUID or a token in the path looks like a secret in a file the team commits. A team config that holds such a url fails after this release; move the value out of the url, or fix the url, as the message says. The refusal never reaches a ticket's gates.
 - A session that runs an older copy of the launcher (`.claude/accord.mjs` or the plugin's) lists three reviewer names and does not judge a dispatch of the new `accord-final-reviewer-ui` agent until `accord upgrade` writes the new copy; the same lag follows every launcher change.
 - A lens file whose frontmatter does not read but holds a plain `on_finding: block` line now blocks, for a ticket claimed at or after this release; a ticket claimed before keeps `ask`. The lens still runs on every package and `accord lint` still reports the unreadable frontmatter.
+- `ui.screenshots` is now a script that `accord trust` allows, like `git.sync` and `audit.command`, so a team that set it runs `accord trust` once after upgrading and allows `ui.screenshots@<digest>`; until then `accord screenshots <id>` refuses and the verifier falls to the next way of getting the evidence and tells the person to run `accord trust`. A ticket claimed before this release is not asked and keeps the command as it was.
+- An owner check of a `@ui` scenario names the file that holds the owner's answers on an `Answers: <path>` line, and `accord gate done` refuses an answers file inside the repository, for a ticket claimed at or after this release, with a message that names the operating system's temporary folder as a place outside. A team that keeps such files in a private repository lowers or turns off `gate.owner-answers-inside` in `strictness.levels`.
+- `gate.ui-evidence-bytes` is a new warning of `accord gate done`: a screenshot in a ticket's evidence folder that is empty or is not a PNG, JPEG or WebP image. It never changes the verdict, and a GIF is still not accepted.
+- Each `ui.screenshots` command that `accord init` proposes for Playwright, Cypress or WebdriverIO now carries a note that it sets `ACCORD_EVIDENCE` the POSIX way, so on Windows it runs in Git Bash. The command itself is unchanged.
+- A bold or numbered label in an approach record, such as `- **Follows:** ...` or `1. Follows: ...`, counts for the Ready gate's design lines; an empty or placeholder value still fails, so a ticket whose approach used such labels no longer gets a missing-line warning.
+- A ticket claimed before this release keeps the earlier rules for every refusal above.
 
 ### Fixes
 
@@ -50,6 +57,16 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - `accord config set agents.<role>.tools` and `agents.<role>.mcp` refuse, with the reason `accord lint` gives and exit 2, a value that lint would refuse, and leave `accord/config.yml` as it was; an `agents:` entry already in the file under another key no longer stops the edit.
 - The tool lock reads a bracketed specifier as part of its tool: `Read(a, Write)` is one `Read` entry, as the host reads `Agent(worker, researcher)`, so a reviewer with `Read(x, Edit(y))` is accepted and `Read(a, b), Write)` is refused.
 - A lens checklist reaches the review package with every control character but the newline replaced by a space (a tab by four spaces) and cut at 20000 characters, with one last line that says how many characters were left out.
+- A bold or numbered design label in an approach record, such as `- **Follows:**` or `1. Follows:`, now passes the Ready gate as the label it names, where it was reported as a missing line.
+- An `Owner:` line that is not one quoted string is named as such by the Done gate, with its line number, instead of the owner's words being reported missing.
+- A `@ui` scenario whose owner-check block cites nothing gets one error where it got two: one `@ui` block gets one error.
+- A screenshot whose bytes are not an image gets a warning, so an empty file or a renamed text file no longer passes as evidence without a word.
+- On a ticket with a `design:` link the approach stage no longer offers visual options: a ticket with a design link skips the visual options.
+- `accord audit` never reads a file through a folder linked outside the repository, by a symlink or a junction.
+- A security finding the judge dropped makes no `hint:` line, so a dropped security finding asks for no pattern; a fixed one still does.
+- A conventions line `— enforced by: <target>` whose target has no `/` is read as a path only when git tracks it; otherwise it is a rule id. A dotted rule id such as `ruff.E501` therefore gets no path warning, and an untracked file with no `/` in its name is reported as a rule id that names no rule.
+- The `fact: finding-kinds:` line of `accord audit` names what its count counts: `of N done tickets with a version 2 review record holding a Must or Should finding`. The count itself is unchanged.
+- The audit skill says when a bare number is prose: on an open ticket a bare number after the arrow is prose, never a mark, so the sentence no longer reads as contradicting the one about a done ticket.
 
 ## 0.36.1 — 2026-12-19
 

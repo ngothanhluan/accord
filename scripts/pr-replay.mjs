@@ -2,8 +2,8 @@
 // Runner of the pull request review replay (Phase 10.1.1 plan 12, D-21): the free tooling that lets a merged pull request of this repository be reviewed again by the new lenses, round by round, and measured against
 // the rounds of its ticket's own review.md. accord calls no model here: `--plan` prints the dispatch table, the session dispatches the rows, `--collect` reads the transcripts back, `--pending` lists what still has to run.
 // Nothing is posted and no pull request is touched: the only gh call is `gh pr view --json title,body`. Exit codes: 0 done, 1 a check failed (printed), 2 usage or environment (stderr).
-//   node scripts/pr-replay.mjs --candidates | --rounds <pr> | --prepare <pr> | --estimate | --approve "<words>" --prs <list> | --plan <pr> --round <k> | --collect <pr> --round <k> | --pending <pr> [--round <k>]
-//                              | --score <pr> | --report          options: --bench <dir> (default C:/Work/accord-bench/pr-replay), --cli <absolute path of a built cli.js>
+//   node scripts/pr-replay.mjs --candidates | --rounds <pr> | --prepare <pr> | --estimate --prs <list> | --approve "<words>" --prs <list> | --plan <pr> --round <k> | --collect <pr> --round <k> | --pending <pr> [--round <k>]
+//                              | --score <pr> | --report          options: --bench <dir> (default accord-bench/pr-replay beside the repository), --repo <owner/name> (default: the GitHub origin remote), --cli <absolute path of a built cli.js>
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -17,8 +17,8 @@ import { areasOf, isCommitList, mergeFindings, packageCoverage, packageLenses, p
 import { describe, dispatchTable, matchNamed } from './round.mjs';
 
 const REPO_ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url))).replace(/\\/g, '/');
-const DEFAULT_BENCH = 'C:/Work/accord-bench/pr-replay';
-const GITHUB_REPO = 'ngothanhluan/accord';
+const BENCH_BESIDE = ['accord-bench', 'pr-replay']; // the default bench: this folder beside the repository's own
+const REPO_NAME = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
 const AGENT = 'accord-foreign-reviewer';
 const SPLIT_LINES = 1500; // review-pr/lenses.md: over about 1500 changed lines the five core lenses run per area
 const SPEC = { pr: /^\d+$/, round: /^[1-9]\d*$/ };
@@ -27,21 +27,21 @@ const OPTS = { exec: { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['
 const USAGE = 'usage: node scripts/pr-replay.mjs --candidates\n'
   + '       node scripts/pr-replay.mjs --rounds <pr>\n'
   + '       node scripts/pr-replay.mjs --prepare <pr> [--cli <absolute path of a built cli.js>]\n'
-  + '       node scripts/pr-replay.mjs --estimate\n'
+  + '       node scripts/pr-replay.mjs --estimate --prs <pr,pr,...>\n'
   + '       node scripts/pr-replay.mjs --approve "<the owner\'s words>" --prs <pr,pr,...>\n'
   + '       node scripts/pr-replay.mjs --plan <pr> --round <k> [--cli <absolute path of a built cli.js>]\n'
   + '       node scripts/pr-replay.mjs --collect <pr> --round <k> [--cli <absolute path of a built cli.js>]\n'
   + '       node scripts/pr-replay.mjs --pending <pr> [--round <k>]\n'
   + '       node scripts/pr-replay.mjs --score <pr>\n'
   + '       node scripts/pr-replay.mjs --report\n'
-  + '       --bench <dir>: the bench root (default C:/Work/accord-bench/pr-replay); --transcripts <dir,dir>: transcript folders to read in place of this repository\'s own\n';
+  + '       --bench <dir>: the bench root (default accord-bench/pr-replay beside the repository); --repo <owner/name>: the GitHub repository --prepare reads pull requests from (default: the GitHub origin remote); --transcripts <dir,dir>: transcript folders to read in place of this repository\'s own\n';
 
 class Problem extends Error {}
 const slashed = (p) => String(p).replace(/\\/g, '/');
 const msgOf = (e) => (e instanceof Problem ? e.message : String(e?.message ?? e).split('\n').slice(0, 3).join(' '));
 
 // ---- arguments ---------------------------------------------------------------------------------------------------------------
-const VALUE_FLAGS = ['--bench', '--cli', '--round', '--prs', '--approve', '--transcripts', '--rounds', '--prepare', '--plan', '--collect', '--pending', '--score'];
+const VALUE_FLAGS = ['--bench', '--repo', '--cli', '--round', '--prs', '--approve', '--transcripts', '--rounds', '--prepare', '--plan', '--collect', '--pending', '--score'];
 const BOOL_FLAGS = ['--estimate', '--report', '--candidates'];
 function parseArgs(argv) {
   const opts = {};
@@ -59,6 +59,29 @@ function parseArgs(argv) {
 function prOf(v, flag) {
   if (typeof v !== 'string' || !SPEC.pr.test(v)) throw new Problem(`${flag} takes a pull request number, digits only: ${JSON.stringify(v)}`);
   return Number(v);
+}
+// The pull request numbers of a comma-separated --prs value, in the order given, a repeat dropped.
+export function prListOf(arg) {
+  const parts = String(arg ?? '').split(',').map((x) => x.trim());
+  if (typeof arg !== 'string' || !parts.every((x) => SPEC.pr.test(x))) throw new Problem(`--prs takes pull request numbers separated by commas: ${JSON.stringify(arg)}`);
+  return [...new Set(parts.map(Number))];
+}
+// owner/name of a GitHub remote url in its https, scp-like and ssh spellings; undefined for any other host or text.
+export function repoOfRemote(url) {
+  const m = /^(?:https?:\/\/(?:[^@/\s]+@)?|ssh:\/\/git@|git@)github\.com[/:]([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+?)(?:\.git)?\/?$/.exec(String(url ?? '').trim());
+  return m ? `${m[1]}/${m[2]}` : undefined;
+}
+// The repository `gh` reads pull requests from: --repo, else the GitHub origin remote of this checkout.
+function githubRepo(arg) {
+  if (arg !== undefined) {
+    if (!REPO_NAME.test(arg)) throw new Problem(`--repo takes owner/name: ${JSON.stringify(arg)}`);
+    return arg;
+  }
+  let url = '';
+  try { url = execFileSync('git', ['-C', REPO_ROOT, 'remote', 'get-url', 'origin'], OPTS.exec); } catch { /* no origin: named below */ }
+  const named = repoOfRemote(url);
+  if (named === undefined) throw new Problem('the GitHub repository is not known: pass --repo <owner/name>, or give this checkout a GitHub remote named origin');
+  return named;
 }
 function roundOf(v) {
   if (typeof v !== 'string' || !SPEC.round.test(v)) throw new Problem(`--round takes a round number from 1: ${JSON.stringify(v)}`);
@@ -145,16 +168,17 @@ function descriptionOf(purpose, described) {
   return out.join('\n');
 }
 
-function prepareMode(pr, { bench, cliArg }) {
+function prepareMode(pr, { bench, cliArg, repoArg }) {
   const state = readState(bench);
   if (state.prs[pr]) throw new Problem(`pull request #${pr} is already prepared under ${bench}/${pr}; remove that folder and its state entry to prepare it again`);
+  const repoName = githubRepo(repoArg);
   const cli = cliPath(cliArg);
   const version = cliVersion(cli);
   const spec = roundHeads(REPO_ROOT, pr);
   const original = parseOriginal(reviewText(REPO_ROOT, spec));
   let described;
   try {
-    described = JSON.parse(execFileSync('gh', ['pr', 'view', String(pr), '--repo', GITHUB_REPO, '--json', 'title,body'], OPTS.exec));
+    described = JSON.parse(execFileSync('gh', ['pr', 'view', String(pr), '--repo', repoName, '--json', 'title,body'], OPTS.exec));
   } catch (e) { throw new Problem(`gh pr view ${pr} failed: ${String(e.stderr || e.message).trim().split('\n').slice(-1)[0]}`, { cause: e }); }
   const root = `${bench}/${pr}`;
   const dir = `${root}/repo`;
@@ -185,10 +209,9 @@ function prepareMode(pr, { bench, cliArg }) {
 // ---- --approve ------------------------------------------------------------------------------------------------------------------------
 function approveMode(words, prsArg, { bench }) {
   if (typeof words !== 'string' || words.trim() === '') throw new Problem('--approve needs the owner\'s words, in English (marked "(translated from Vietnamese)" when translated)');
-  const prs = String(prsArg ?? '').split(',').map((s) => s.trim()).filter(Boolean);
-  if (!prs.length || !prs.every((p) => SPEC.pr.test(p))) throw new Problem(`--prs takes pull request numbers separated by commas: ${JSON.stringify(prsArg)}`);
+  const prs = prListOf(prsArg);
   const state = readState(bench);
-  state.approved = { at: new Date().toISOString(), words: words.trim(), prs: [...new Set(prs.map(Number))] };
+  state.approved = { at: new Date().toISOString(), words: words.trim(), prs };
   saveState(bench, state);
   process.stdout.write(`approved: pull requests ${state.approved.prs.map((p) => `#${p}`).join(', ')}\n`);
   return 0;
@@ -466,20 +489,19 @@ function pendingMode(pr, k, { bench, transcripts }) {
 }
 
 // ---- --estimate, --score, --report -----------------------------------------------------------------------------------------------
-const REPLAY_PRS = [132, 29, 55]; // D-21: the multi-round pull requests of this repository, one per size row of D-01
 const TOKENS_EACH = 1; // millions: D-21's accepted figure, about 1M tokens a pull request
 
 // The dry run: what the replay would dispatch and cost, from git alone. Nothing is dispatched.
-function estimateMode() {
+function estimateMode(prs) {
   const out = [];
-  for (const pr of REPLAY_PRS) {
+  for (const pr of prs) {
     try {
       const spec = roundHeads(REPO_ROOT, pr);
       const n = spec.rounds.length;
       out.push(`#${pr} (${spec.ticket}): ${n} rounds, at least ${n * 5 + (n - 1)} rows (five lenses a round and threads from round 2; areas, integration and security add more), about ${TOKENS_EACH}M tokens (D-21)`);
     } catch (e) { out.push(`#${pr}: rounds not resolved (${msgOf(e)}), about ${TOKENS_EACH}M tokens (D-21)`); }
   }
-  out.push(`total: ${REPLAY_PRS.length} pull requests, about ${REPLAY_PRS.length * TOKENS_EACH}M tokens; nothing is planned until the owner approves (--approve "<words>" --prs <list>)`);
+  out.push(`total: ${prs.length} pull requests, about ${prs.length * TOKENS_EACH}M tokens; nothing is planned until the owner approves (--approve "<words>" --prs <list>)`);
   process.stdout.write(out.join('\n') + '\n');
   return 0;
 }
@@ -525,15 +547,15 @@ function reportMode({ bench }) {
 export function main(argv) {
   let opts;
   try { opts = parseArgs(argv); } catch (e) { process.stderr.write(msgOf(e) + '\n'); return 2; }
-  const bench = slashed(path.resolve(opts.bench ?? DEFAULT_BENCH));
+  const bench = slashed(path.resolve(opts.bench ?? path.resolve(REPO_ROOT, '..', ...BENCH_BESIDE)));
   try {
     if (opts.candidates) return candidatesMode();
     if (opts.rounds !== undefined) return roundsMode(prOf(opts.rounds, '--rounds'));
-    if (opts.prepare !== undefined) return prepareMode(prOf(opts.prepare, '--prepare'), { bench, cliArg: opts.cli });
+    if (opts.prepare !== undefined) return prepareMode(prOf(opts.prepare, '--prepare'), { bench, cliArg: opts.cli, repoArg: opts.repo });
     if (opts.approve !== undefined) return approveMode(opts.approve, opts.prs, { bench });
     if (opts.plan !== undefined) return planMode(prOf(opts.plan, '--plan'), roundOf(opts.round), { bench, cliArg: opts.cli });
     if (opts.collect !== undefined) return collectMode(prOf(opts.collect, '--collect'), roundOf(opts.round), { bench, cliArg: opts.cli, transcripts: opts.transcripts });
-    if (opts.estimate) return estimateMode();
+    if (opts.estimate) return estimateMode(prListOf(opts.prs));
     if (opts.score !== undefined) return scoreMode(prOf(opts.score, '--score'), { bench });
     if (opts.report) return reportMode({ bench });
     if (opts.pending !== undefined) return pendingMode(prOf(opts.pending, '--pending'), opts.round === undefined ? undefined : roundOf(opts.round), { bench, transcripts: opts.transcripts });

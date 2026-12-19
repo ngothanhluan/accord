@@ -12,7 +12,7 @@ const SHA = 'e'.repeat(40);
 const BODY = laneTicket('T-1').replace('@ac-1 @test:export#writes-csv', '@ac-1 @ui').replace('ui: false', 'ui: true');
 const text = (...blocks: string[][]): string => ['---', 'ticket: "T-1"', `commit: "${SHA}"`, 'reviewed_on: "2026-11-28"', '---', '', ...blocks.flat()].join('\n');
 const ac1 = (...lines: string[]): string[] => ['## @ac-1 export writes a csv', ...lines, ''];
-const ac2 = (...lines: string[]): string[] => ['## @ac-2 commas', 'Result: pass', 'Evidence: src/export.ts', ''];
+const ac2 = (): string[] => ['## @ac-2 commas', 'Result: pass', 'Evidence: src/export.ts', ''];
 const OWNER = ['Result: pass', 'Tier: owner check', 'Owner: "looks right"', 'Evidence: src/export.ts'];
 const TMP = 'C:/Users/me/AppData/Local/Temp';
 const inside = (path: string) => ({ acTag: 'ac-1', line: 9, path });

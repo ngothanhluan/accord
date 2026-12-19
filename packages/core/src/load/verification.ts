@@ -125,6 +125,8 @@ export function parseVerification(
     const ownerLine = lines.find((l) => /^Owner:/.test(l.text));
     const ownerWords = ownerLine === undefined ? undefined : /^Owner:\s*"([^"]*)"\s*$/.exec(ownerLine.text)?.[1].trim();
     const owner = ownerWords === undefined || ownerWords === '' ? undefined : ownerWords;
+    // an Owner: line that gives no owner (words with a double quote inside them, no quotes, or no words) is named by the gate, with its line, instead of being taken for a missing line
+    const ownerLineUnread = ownerLine !== undefined && owner === undefined ? ownerLine.line : undefined;
     const uiRepoLines = lines.filter((l) => /^UI repository:/.test(l.text));
     const uiRepo = uiRepoLines.length === 0 ? undefined : uiRepoOf(uiRepoLines[0].text);
     if (uiRepoLines.length > 0 && uiRepo === undefined) {
@@ -141,13 +143,18 @@ export function parseVerification(
 
     const at = lines.findIndex((l) => /^Evidence:/.test(l.text));
     let evidence = '';
+    let evidenceWithLabels = '';
     if (at >= 0) {
       const first = /^Evidence:\s*(.*)$/.exec(lines[at].text)?.[1] ?? '';
-      // the three labels above are not evidence text: the owner's words must never stand for a cited path
-      evidence = [first, ...lines.slice(at + 1).filter((l) => !LABELS.test(l.text)).map((l) => l.text)]
-        .map((t) => t.trimEnd())
-        .join('\n')
-        .trim();
+      const joined = (rest: { text: string }[]): string =>
+        [first, ...rest.map((l) => l.text)]
+          .map((t) => t.trimEnd())
+          .join('\n')
+          .trim();
+      // the label lines are not evidence text: the owner's words must never stand for a cited path
+      evidence = joined(lines.slice(at + 1).filter((l) => !LABELS.test(l.text)));
+      // a ticket claimed before the labels were set aside reads them as evidence, as that release did
+      evidenceWithLabels = joined(lines.slice(at + 1));
     }
 
     blocks.push({
@@ -156,9 +163,11 @@ export function parseVerification(
       line: section.line,
       ...(valid ? { result } : {}),
       evidence,
+      evidenceWithLabels,
       ...(tier === undefined ? {} : { tier }),
       ...(evidenceCommit === undefined ? {} : { evidenceCommit }),
       ...(owner === undefined ? {} : { owner }),
+      ...(ownerLineUnread === undefined ? {} : { ownerLineUnread }),
       ...(uiRepo === undefined ? {} : { uiRepo }),
       ...(uiRepoLines.length > 0 && uiRepo === undefined ? { uiRepoUnread: uiRepoLines[0].line } : {}),
     });

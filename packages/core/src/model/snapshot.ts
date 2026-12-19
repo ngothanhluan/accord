@@ -261,9 +261,11 @@ export interface EvidenceBlock {
   line: number; // Markdown line of the block heading
   result?: 'pass' | 'fail' | 'blocked'; // undefined when missing or invalid (finding load.result-invalid)
   evidence: string; // text after 'Evidence:' to the end of the block, trimmed; may be ''
+  evidenceWithLabels: string; // the same text with the Tier, Evidence commit, Owner and UI repository lines kept: what a ticket claimed before those labels were set aside reads as evidence; may be ''
   tier?: 'command' | 'verifier' | 'manual' | 'owner check'; // Phase 11 D-10, D-16: the `Tier:` line; undefined when absent or invalid (finding load.tier-invalid)
   evidenceCommit?: string; // Phase 11 D-11: the `Evidence commit:` line, 7 to 40 hexadecimal characters; undefined when absent or invalid (finding load.evidence-commit-invalid)
   owner?: string; // Phase 11 D-16: the words inside the quotes of the `Owner: "<words>"` line; undefined when absent, unquoted or empty
+  ownerLineUnread?: number; // Markdown line of the `Owner:` line when it gives no owner (a double quote inside the words, no quotes, or no words); absent when the block has no such line or it reads, never set with owner
   uiRepo?: { name: string; sha: string }; // GitHub #549: the `UI repository: <name> <sha>` line of a block whose screen lives in another repository; undefined when absent or unreadable (finding load.ui-repository-invalid)
   uiRepoUnread?: number; // BUG-LN-29: Markdown line of the first `UI repository:` line when it does not read as <name> <sha>; absent when the block has no such line or its first one reads, never set with uiRepo
 }

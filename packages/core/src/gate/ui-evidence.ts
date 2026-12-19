@@ -72,8 +72,12 @@ export const uiEvidenceMissing: GateRule['check'] = (snapshot, id) => {
         refuse(`at Tier: ${b.tier}, but its Evidence commit is ${b.evidenceCommit ?? 'not recorded'} and the verified commit is ${verified ?? 'not recorded'}; the screenshots must be taken at the verified commit`);
       }
     } else {
+      const ownerNeeded =
+        b.ownerLineUnread === undefined
+          ? 'an Owner: "<the owner\'s words>" line with the words in quotes'
+          : `an Owner: line whose words stand between two double quotes, with no double quote inside them (line ${b.ownerLineUnread} does not read that way; if the words hold a double quote, write it as a single quote)`;
       const missing = [
-        ...(b.owner === undefined ? ['an Owner: "<the owner\'s words>" line with the words in quotes'] : []),
+        ...(b.owner === undefined ? [ownerNeeded] : []),
         ...(candidates(b.evidence, snapshot).some((c) => resolves(c, snapshot) && !Object.hasOwn(snapshot.tests ?? {}, c)) ? [] : ['an Evidence that cites a repository path the check exercised']),
       ];
       if (missing.length > 0) refuse(`at Tier: owner check, which needs ${missing.join(' and ')}`);

@@ -25,25 +25,26 @@ describe('Result and Evidence edges on one record (D-42)', () => {
       line: 7,
       result: 'pass',
       evidence: 'line one\nline two\nline three',
+      evidenceWithLabels: 'line one\nline two\nline three',
     });
   });
 
   it('a block without Result: is load.result-invalid at the heading line; evidence is still kept', () => {
     const block = snap.verifications.A.blocks[1];
-    expect(block).toEqual({ acTag: 'ac-2', name: 'Two', line: 16, evidence: 'run npm test' });
+    expect(block).toEqual({ acTag: 'ac-2', name: 'Two', line: 16, evidence: 'run npm test', evidenceWithLabels: 'run npm test' });
     expect(block).not.toHaveProperty('result');
     expect(where(snap.errors, A, 'load.result-invalid').map((e) => e.line)).toContain(16);
   });
 
   it('Result: PASS (wrong case) is load.result-invalid at the Result: line; result is absent', () => {
     const block = snap.verifications.A.blocks[2];
-    expect(block).toEqual({ acTag: 'ac-3', name: 'Three', line: 20, evidence: '' });
+    expect(block).toEqual({ acTag: 'ac-3', name: 'Three', line: 20, evidence: '', evidenceWithLabels: '' });
     expect(block).not.toHaveProperty('result');
     expect(where(snap.errors, A, 'load.result-invalid').map((e) => e.line)).toEqual([16, 22]);
   });
 
   it('Result: blocked with no Evidence: label gives evidence "" and no finding', () => {
-    expect(snap.verifications.A.blocks[3]).toEqual({ acTag: 'ac-4', name: 'Four', line: 24, result: 'blocked', evidence: '' });
+    expect(snap.verifications.A.blocks[3]).toEqual({ acTag: 'ac-4', name: 'Four', line: 24, result: 'blocked', evidence: '', evidenceWithLabels: '' });
   });
 
   it('a non-tag heading is no block; a duplicated tag is load.heading-duplicate at the second heading (D-40)', () => {
@@ -77,7 +78,7 @@ describe('parseVerification on inline records (flagged assumptions)', () => {
   it('Result: after Evidence: still counts as the result; the evidence text runs to the block end', () => {
     const r = parseVerification('X', 'accord/tickets/X/verification.md', head + '## @ac-1 X\n\nEvidence: a\nResult: pass\n');
     expect(r.findings).toEqual([]);
-    expect(r.verification.blocks[0]).toEqual({ acTag: 'ac-1', name: 'X', line: 7, result: 'pass', evidence: 'a\nResult: pass' });
+    expect(r.verification.blocks[0]).toEqual({ acTag: 'ac-1', name: 'X', line: 7, result: 'pass', evidence: 'a\nResult: pass', evidenceWithLabels: 'a\nResult: pass' });
   });
 });
 

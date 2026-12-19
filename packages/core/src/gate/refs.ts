@@ -7,7 +7,8 @@
 // Pure string work over the snapshot: no Node built-in, no filesystem, no path join.
 import { headingKey, stripHtmlComments } from '../load/sections.js';
 import { normaliseKey } from '../load/snapshot.js';
-import type { RepoSnapshot, Ticket, Verification } from '../model/snapshot.js';
+import type { EvidenceBlock, RepoSnapshot, Ticket, Verification } from '../model/snapshot.js';
+import { claimPinBefore, UI_EVIDENCE_FROM } from '../round/pin.js';
 import { inSlice } from './done.js';
 import type { GateRule } from './rules.js';
 import { uiRuleApplies, uiTags } from './ui-scope.js';
@@ -172,6 +173,14 @@ const cites = (text: string, snapshot: RepoSnapshot): boolean =>
   candidates(text, snapshot).some((c) => resolves(c, snapshot));
 
 /**
+ * The text of a block that is searched for citations. A ticket claimed before UI_EVIDENCE_FROM reads the label lines after `Evidence:` (Tier, Evidence commit, Owner, UI repository) as part of it, as
+ * the release that added them did; a ticket claimed at or after it reads the evidence without them, so the owner's words never stand for a cited path. The cut-off sits here, where the blocks are consumed,
+ * because the parser is pure over text and holds no claim pin.
+ */
+const evidenceText = (snapshot: RepoSnapshot, id: string, b: EvidenceBlock): string =>
+  claimPinBefore(snapshot, id, UI_EVIDENCE_FROM) ? b.evidenceWithLabels : b.evidence;
+
+/**
  * GATE-04 (D-83): the unit is the whole `## @ac-n` block, never a single line — a line of context
  * followed by the citation is the most natural way a human writes evidence. An empty block cites
  * nothing and fails the same way.
@@ -185,7 +194,7 @@ export const evidenceUnresolved: GateRule['check'] = (snapshot, id) => {
   return v.blocks
     .filter((b) => inSlice(snapshot, id, b.acTag))
     .filter((b) => !(b.result === 'pass' && b.tier === 'owner check' && uiJudged.has(b.acTag)))
-    .filter((b) => !cites(b.evidence, snapshot))
+    .filter((b) => !cites(evidenceText(snapshot, id, b), snapshot))
     .map((b) => ({
       file: v.file,
       line: b.line,
@@ -199,7 +208,7 @@ export const referenceUnknown: GateRule['check'] = (snapshot, id) => {
   const v = verificationOf(snapshot, id);
   if (v === undefined) return [];
   return v.blocks.filter((b) => inSlice(snapshot, id, b.acTag)).flatMap((b) =>
-    unresolvedRefs(b.evidence, snapshot).map((t) => ({
+    unresolvedRefs(evidenceText(snapshot, id, b), snapshot).map((t) => ({
       file: v.file,
       line: b.line,
       reason: `evidence block "@${b.acTag}" names "${t}", which is not in the snapshot`,

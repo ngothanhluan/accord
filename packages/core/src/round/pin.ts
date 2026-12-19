@@ -369,6 +369,31 @@ export const UI_WORDING_FROM = '0.36.0';
  */
 export const LENS_SECTION_FROM = '0.37.0';
 
+/**
+ * The release from which a fix report names a finding with its round and, from the second cycle, its cycle (`1.2`, then `1.2 cycle 2`); a bare number matches no finding and is refused with the form that does. A ticket claimed under a pin below it keeps the matching it was claimed under. Read only through claimPinBefore. It equals LENS_SECTION_FROM while the CLI is below that release; the release pull request sets it to the shipped version if another release ships first.
+ */
+export const FIX_REPORT_KEY_FROM = '0.37.0';
+
+/**
+ * The release from which the place a judge drop or a does-not-hold answer names must be a tracked file outside `.git/`. A ticket claimed under a pin below it keeps the place check it was claimed under. Read only through claimPinBefore. It equals LENS_SECTION_FROM while the CLI is below that release; the release pull request sets it to the shipped version if another release ships first.
+ */
+export const JUDGE_PLACE_FROM = '0.37.0';
+
+/**
+ * The release from which a team lens whose frontmatter does not read keeps the `block` it declares. A ticket claimed under a pin below it keeps the reading it was claimed under. Read only through claimPinBefore. It equals LENS_SECTION_FROM while the CLI is below that release; the release pull request sets it to the shipped version if another release ships first.
+ */
+export const LENS_BLOCK_FROM = '0.37.0';
+
+/**
+ * The release from which `accord gate done` refuses an owner-check answers file recorded inside the repository. A ticket claimed under a pin below it keeps the acceptance it was claimed under. Read only through claimPinBefore. It equals LENS_SECTION_FROM while the CLI is below that release; the release pull request sets it to the shipped version if another release ships first.
+ */
+export const ANSWERS_PATH_FROM = '0.37.0';
+
+/**
+ * The release from which the `ui.screenshots` command runs only after `accord trust` allowed it. A ticket claimed under a pin below it gets the configured command as the session read it before. Read only through claimPinBefore. It equals LENS_SECTION_FROM while the CLI is below that release; the release pull request sets it to the shipped version if another release ships first.
+ */
+export const SCREENSHOTS_TRUST_FROM = '0.37.0';
+
 /** True only when `pin` is a plain x.y.z below `from` and, when `basePin` is a plain x.y.z, not below `basePin`: the rules before `from` hold. */
 export function pinBefore(from: string, pin: string | undefined, basePin?: string): boolean {
   if (pin === undefined || !PLAIN.test(pin) || compare(pin, from) >= 0) return false;

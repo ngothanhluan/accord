@@ -6,15 +6,24 @@ Each section lists what changes for tickets in flight and for repositories pinne
 
 ### New
 
-- None.
+- `accord diff-package` opens `## Exempt from coverage` with a count of the exempt files per reason, for example `exempt: 2 binary, 1 lock file`, so the reviewer and the owner see how much of a change nobody reads as text. Nothing is refused.
 
 ### Changes to watch
 
 - `accord record round --lens <name>` writes a `### Lens <name>` heading above the findings of a team lens and of the adversarial lens, and `accord round` and `accord gate done` count a finding's ` — lens: <name>` mark only under its own lens's heading, so a mark written anywhere else no longer lowers a Must or Should and the finding blocks like any other. A ticket claimed before this release keeps the old reading. Nothing new is refused: a mark in the wrong place is ignored.
+- A team lens named `failure-paths`, `tests`, `docs` or `design` is printed and dispatched in the pull request review package as `team:<name>`, next to the core lens of that name, so the two reviews and their replies stay apart. Nothing is refused and no rename is asked.
+- A team lens with a `<name>:<path>` entry for another repository's paths gets a note under it in the review package and a `lint.lens-file` warning saying that `accord round` and `accord gate done` do not check that the lens ran on that repository's changes. This is a known limit and nothing is refused; a team that fails its CI on lint warnings sees one more warning for each such lens.
+- `accord review-rounds` still counts a marked review whoever posted it, so a pull request's author can post a review marked with the current head and make the closing round print `nothing new:`. The author can also post a review whose marker names a commit that does not exist; it still counts as an earlier review round, and the words `(head not in this clone)` at the end of its `counted:` line are the only sign of it. The review skill shows the owner every counted review first.
+- A text file with one NUL byte is still exempt from coverage as a binary file and its content is not shown in the package; the count line shows how many binary files a change has.
+- A team file `accord/lenses/smell.md` stays a `lint.lens-file` error that asks for a rename. Nothing else changes for it.
+- An item under `## Deferred` of a done ticket that was never marked stays a `deferred-undecided` gap of `accord audit`, and so does one marked with a bare ` → 42` whose ticket 42 does not exist, since the files of a done ticket are not edited.
+- Accord's own test that keeps planning ids out of its source comments still lets a comment through when the comment also names a public ticket id. It runs only on accord's own source and asks nothing of a team.
 
 ### Fixes
 
 - `accord review-rounds` no longer counts a marked review whose marker names a head that is not in the history of the commit it reviewed; it lists the review on a `skipped:` line with that reason and leaves it out of the threads file.
+- The `finding-kind-repeated` gap of `accord audit` counts a `lens:<name>` kind only when `accord/lenses/<name>.md` exists on the default branch, and a `slop:<kind>` kind only when it names a slop pattern accord ships, a structural slop kind or a pattern of the repository's slop file; the new `finding-kinds-skipped` fact names the kinds it left out. Recording a kind is unchanged.
+- On a done ticket an old ` → 42` deferred mark counts again when ticket 42 exists, so `accord audit` no longer lists that item; an open ticket still writes ` → #42`.
 
 ## 0.36.1 — 2026-12-19
 

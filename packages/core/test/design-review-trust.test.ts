@@ -52,3 +52,45 @@ it('risk:regression the release section holds no private planning id and no draf
   expect(body).not.toMatch(/\b999\.\d+/);
   expect(body).not.toMatch(/\bdraft\b/i);
 });
+
+it('risk:regression the review paragraph names the count line, the team label and the limits that stay: a marker with the current head, a head that does not exist, one NUL byte (RVT-01, RVT-02, RVT-03)', () => {
+  const review = flat(paragraph('**Pull request review.**'));
+  expect(lacks(review, ['`exempt: 2 binary, 1 lock file`', '`team:<name>`', 'a review marked with the current head', 'does not exist', 'one NUL byte'])).toEqual([]);
+});
+
+it('risk:regression the finding kinds paragraph names the skipped kinds and the audit paragraph the old mark on a done ticket and the item never marked (RVT-04, RVT-07)', () => {
+  const kinds = flat(paragraph('A further group counts the kinds of defect'));
+  expect(kinds, 'docs/design.md has no finding kinds paragraph').not.toBe('');
+  expect(lacks(kinds, ['`finding-kinds-skipped`'])).toEqual([]);
+  const audit = flat(paragraph("`accord audit` also reports accord's own setup"));
+  expect(audit, 'docs/design.md has no audit paragraph').not.toBe('');
+  expect(lacks(audit, ['an old ` → 42` mark on a done ticket counts', 'never marked'])).toEqual([]);
+});
+
+it('risk:regression the Lenses paragraph names the heading cut-off, the heading and the warning for a lens on another repository (RVT-05)', () => {
+  const lenses = flat(paragraph('**Lenses.**'));
+  expect(lenses, 'docs/design.md has no **Lenses.** paragraph').not.toBe('');
+  expect(lacks(lenses, ['`LENS_SECTION_FROM`', '`### Lens <name>`', 'reports it as a warning'])).toEqual([]);
+});
+
+it('risk:regression the release section names every change, accepted risk and closure in plain words (RVT-01 to RVT-05, RVT-07, RVT-08)', () => {
+  const body = flat(unreleased());
+  expect(
+    lacks(body, [
+      '`exempt: 2 binary, 1 lock file`',
+      '`team:<name>`',
+      '`finding-kinds-skipped`',
+      'another repository',
+      '`### Lens <name>`',
+      '` → 42`',
+      'the current head',
+      'does not exist',
+      'head not in this clone',
+      'one NUL byte',
+      '`accord/lenses/smell.md`',
+      'never marked',
+      'public ticket id',
+    ]),
+  ).toEqual([]);
+  for (const name of ['New', 'Changes to watch', 'Fixes']) expect(part(name), `the ${name} part holds no bullet`).toMatch(/\n- (?!None\.)/);
+});

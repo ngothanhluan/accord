@@ -20,12 +20,17 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - A team file `accord/lenses/smell.md` stays a `lint.lens-file` error that asks for a rename. Nothing else changes for it.
 - An item under `## Deferred` of a done ticket that was never marked stays a `deferred-undecided` gap of `accord audit`, and so does one marked with a bare ` → 42` whose ticket 42 does not exist, since the files of a done ticket are not edited.
 - Accord's own test that keeps planning ids out of its source comments still lets a comment through when the comment also names a public ticket id. It runs only on accord's own source and asks nothing of a team.
+- A fix report names a finding with its round, and from cycle 2 with its cycle: `places checked: 1.2: <place>, ...` in cycle 1, `places checked: 1.2 cycle 2: <place>, ...` from cycle 2, as `accord brief <id> --fix` now prints it. `accord record mark <id> <round>.<n> fixed` takes the commit and the places only from the line that names the finding that way, so an old report of another cycle supplies neither. A line that names the finding by a bare number is refused, with the line to write and the manual form `accord record mark <id> <round>.<n> fixed <sha> --checked <places>`. A ticket claimed before this release keeps the bare-number match.
+- `accord record mark <id> <round>.<n> judge drop <place> ...` and `does-not-hold <place>` refuse a place that is under `.git/`, is not tracked by git, or is an ignored file, and `accord round` reads such a place, written by hand, as a place that does not exist. A tracked file that is not the finding's own, a test or `package.json:1` for example, is still accepted. A ticket claimed before this release keeps the earlier check.
+- Three skill files (`accord/SKILL.md`, `review.md` and `verify.md`) moved sections into sibling files they load; no rule changed.
 
 ### Fixes
 
 - `accord review-rounds` no longer counts a marked review whose marker names a head that is not in the history of the commit it reviewed; it lists the review on a `skipped:` line with that reason and leaves it out of the threads file.
 - The `finding-kind-repeated` gap of `accord audit` counts a `lens:<name>` kind only when `accord/lenses/<name>.md` exists on the default branch, and a `slop:<kind>` kind only when it names a slop pattern accord ships, a structural slop kind or a pattern of the repository's slop file; the new `finding-kinds-skipped` fact names the kinds it left out. Recording a kind is unchanged.
 - On a done ticket an old ` → 42` deferred mark counts again when ticket 42 exists, so `accord audit` no longer lists that item; an open ticket still writes ` → #42`.
+- A record lock left behind by a stopped `accord record` run is cleared after 2 minutes or as soon as the process that took it is gone, so the record verbs no longer stay refused until someone deletes the file by hand; the refusal prints the lock path with forward slashes on Windows.
+- `accord record mark <id> <round>.<n> fixed none` takes the commit from the fix report, as its usage message says, instead of refusing `none` as a commit.
 
 ## 0.36.1 — 2026-12-19
 

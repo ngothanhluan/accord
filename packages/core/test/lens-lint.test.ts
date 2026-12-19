@@ -1,5 +1,6 @@
 // Phase 11 plan 05 (11-ac-5, D-05, Lens Ruling): `accord lint` reports a malformed lens file before any review silently skips it. Each finding names the file, the line where it can and the fix.
 import { describe, expect, it } from 'vitest';
+import { CONFIG } from '../../../test/helpers/lane.js';
 import { LENS_DIR, LOCKED, lintSnapshot, loadSnapshot, parseLens } from '../src/index.js';
 
 const RULE = 'lint.lens-file';
@@ -20,7 +21,10 @@ describe('lint.lens-file', () => {
   });
 
   it('risk:regression a well-formed lens file and a repository with no accord/lenses folder give no lens-file finding (11-ac-5, D-05 lens Ruling)', () => {
-    expect(lensFindings(lens('db', ['paths: [src/db/, schema.sql, tools:src/]', 'on_finding: block']))).toEqual([]);
+    const named = lensFindings(lens('db', ['paths: [src/db/, schema.sql, tools:src/]', 'on_finding: block']));
+    expect(named).toHaveLength(1);
+    expect(named[0]).toMatchObject({ rule: RULE, level: 'warning', file: 'accord/lenses/db.md' });
+    expect(lensFindings(lens('db', ['paths: [src/db/, schema.sql]', 'on_finding: block']))).toEqual([]);
     expect(lensFindings(lens('everywhere', ['on_finding: warn']))).toEqual([]);
     expect(lensFindings({ 'accord/lenses/plain.md': '- A check with no frontmatter.\n' })).toEqual([]);
     expect(lensFindings({})).toEqual([]);
@@ -104,8 +108,46 @@ describe('lint.lens-file: every other malformed lens', () => {
       expect(out[0].reason, entry).toContain(`"${entry}"`);
       expect(out[0].reason, entry).toContain(`write ${fix}`);
     }
-    // the entry the matcher reads as a folder, a file of the tree, a name with no such folder, and an entry of another repository (whose tree this snapshot does not hold)
-    for (const entry of ['src/db/', 'schema.sql', 'src/db/x.ts', 'nothing-here', 'tools:src/db']) expect(found(entry), entry).toEqual([]);
+    // the entry the matcher reads as a folder, a file of the tree and a name with no such folder
+    for (const entry of ['src/db/', 'schema.sql', 'src/db/x.ts', 'nothing-here']) expect(found(entry), entry).toEqual([]);
+    // an entry of another repository (whose tree this snapshot does not hold) is no folder error; it carries the one warning of its repository entry
+    const other = found('tools:src/db');
+    expect(other).toHaveLength(1);
+    expect(other[0]).toMatchObject({ rule: RULE, level: 'warning', file: 'accord/lenses/db.md' });
+  });
+
+  it('risk:regression a lens with a <repository>:<path> entry gets one warning with no line, naming the entries and that accord round and accord gate done do not check the lens ran on that repository (RVT-05)', () => {
+    const one = lensFindings(lens('db', ['paths: [src/db/, schema.sql, tools:src/]']));
+    expect(one).toHaveLength(1);
+    expect(one[0]).toMatchObject({ rule: RULE, level: 'warning', file: 'accord/lenses/db.md' });
+    expect(one[0].line).toBeUndefined();
+    expect(one[0].reason).toContain('"tools:src/"');
+    expect(one[0].reason).not.toContain('"src/db/"');
+    expect(one[0].reason).toContain('review-package');
+    expect(one[0].reason).toContain('accord round');
+    expect(one[0].reason).toContain('accord gate done');
+    // two such entries: one finding naming both
+    const two = lensFindings(lens('db', ['paths: [tools:src/, docs:guide/]']));
+    expect(two).toHaveLength(1);
+    expect(two[0].reason).toContain('"tools:src/"');
+    expect(two[0].reason).toContain('"docs:guide/"');
+    // the warning is no error: a repository whose only finding is it has no error-level finding, and the rule stays LOCKED
+    const files = { 'accord/config.yml': CONFIG, ...lens('db', ['paths: [tools:src/]']) };
+    const all = lintSnapshot(loadSnapshot({ files, tree: Object.keys(files) })).findings;
+    expect(all.filter((f) => f.level === 'error')).toEqual([]);
+    expect(all.some((f) => f.rule === RULE && f.level === 'warning')).toBe(true);
+    expect(LOCKED).toContain(RULE);
+  });
+
+  it('risk:security a lens with a bad entry next to a <repository>:<path> entry gets its one error and no warning, since it runs on every package; every parseLens problem stays an error (RVT-05)', () => {
+    const found = lensFindings(lens('db', ['paths:', '  - tools:src/', '  - ../db/']));
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ rule: RULE, level: 'error', file: 'accord/lenses/db.md' });
+    // a lens that keeps its repository entry and holds another problem: the problem is still an error, next to the warning
+    const files = lens('db', ['paths: [tools:src/]'], '- First check.\n## Extra\n');
+    const both = lensFindings(files);
+    expect(both.filter((f) => f.level === 'error')).toHaveLength(parseLens('accord/lenses/db.md', files['accord/lenses/db.md']).problems.length);
+    expect(both.filter((f) => f.level === 'warning')).toHaveLength(1);
   });
 
   it('risk:security a lens with a bad path entry runs on every package, so it is never silently skipped: its paths are not kept (11-ac-5, T-11-10, D-05 lens Ruling)', () => {

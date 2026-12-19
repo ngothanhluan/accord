@@ -14,7 +14,7 @@ Each section lists what changes for tickets in flight and for repositories pinne
 
 ### Fixes
 
-- None.
+- `accord review-rounds` no longer counts a marked review whose marker names a head that is not in the history of the commit it reviewed; it lists the review on a `skipped:` line with that reason and leaves it out of the threads file.
 
 ## 0.36.1 — 2026-12-19
 

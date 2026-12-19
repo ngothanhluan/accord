@@ -44,6 +44,7 @@ import {
 import { securityFile } from '../security/spec.js';
 import { lensFile } from './lens.js';
 import { cycleFile } from './cycle.js';
+import { riskSentence } from './risk-sentence.js';
 import { slopFile } from '../slop/spec.js';
 import { conventionsFile } from '../product/lines.js';
 import { conventionsEnforcedBy } from '../product/enforced-by.js';
@@ -141,4 +142,6 @@ export const RULES: readonly Rule[] = [
   { id: 'lint.cycle-file', level: 'error', profiles: ['build', 'maintain'], check: cycleFile },
   // Overridable (a team may lower it), and no claim cut-off: it reads the team's tree, not a ticket. A rebuilt map file may hold local paths and the origin URL.
   { id: 'lint.map-generated', level: 'error', profiles: ['build', 'maintain'], check: mapGenerated },
+  // Overridable, and no claim cut-off: it reads the team's records, not a ticket's claim. An old sentence-form risk value reads as no risk mark, so the warning names the line; it never blocks.
+  { id: 'lint.risk-sentence', level: 'warning', profiles: ['build', 'maintain'], check: riskSentence },
 ];

@@ -85,22 +85,60 @@ function oneOff(a: string, b: string): boolean {
  * off `security`; the first one, two or three letter runs are joined, whatever up to three non-letters separate them, so a separator inside a word or another one between the words changes nothing.
  */
 function kindLike(value: string): boolean {
+  return kindReading(value) === 'kind';
+}
+
+/** `kind` when the value is a kind written some way, `sentence` when it starts with the kind words and then goes on as a sentence (prose), and undefined when it does not start with a kind. */
+function kindReading(value: string): 'kind' | 'sentence' | undefined {
   const lower = value.toLowerCase();
   const m = KIND_WORDS.exec(lower);
-  if (m === null) return false;
+  if (m === null) return undefined;
   const words = [m[1], m[2], m[3]].filter((w): w is string => w !== undefined);
   let joined = '';
+  let started = false;
   for (let k = 1; k <= words.length; k++) {
     joined += words[k - 1];
     if (!oneOff(joined, 'security') && !oneOff(joined, 'dataloss')) continue;
+    started = true;
     // BUG-LN-22 WR-01: the kind words, with markup or punctuation around them, at most one more word (`Security risk`, `security issue`) or punctuation straight after them (`security: tokens reach the log`, `data-loss, the file is
     // overwritten`) are a mark slot: a kind written or annotated wrong, which fails closed. A value that goes on past the kind into two words or more with no punctuation between (`risk: security is unaffected by this change`)
     // is a sentence, which is prose, as `risk: none` is: the group-1 decisions read a risk from the mark slot only, and fail closed on a kind written wrong, never on a sentence.
     const upto = new RegExp(`^[^a-z]*[a-z]+(?:[^a-z]{1,3}[a-z]+){${k - 1}}`).exec(lower)![0];
     const rest = lower.slice(upto.length);
-    if ((rest.match(/[a-z]+/g) ?? []).length <= 1 || /^\s*[^a-z\s]/.test(rest)) return true;
+    if ((rest.match(/[a-z]+/g) ?? []).length <= 1 || /^\s*[^a-z\s]/.test(rest)) return 'kind';
   }
-  return false;
+  return started ? 'sentence' : undefined;
+}
+
+/** What a warning says about one old sentence-form risk value: it reads as no risk mark, and what to write instead. */
+export const sentenceRiskReason = (value: string): string => `risk: ${value} is a sentence, so it reads as no risk mark; write the kind alone, as risk: data-loss, and the reason in the finding`;
+
+/** A finding line of a critic record, with its list marker and number cut off: a severity word comes first. */
+const FINDING_START = /^(?:[1-9][0-9]*[.)]\s+)?(?:must|should|nice)\b/i;
+
+/**
+ * The lines of a plan or approach record whose `risk:` segment starts with a security or data-loss kind and goes on as a sentence (`risk: data-loss when the old file is overwritten`), with that value. The reader takes such a
+ * segment as prose, so the finding reads as having no risk mark and approval is not held; a record written before the mark was a kind alone may hold one. Lines in a fence or an HTML comment are not read. The kind test is
+ * the reader's own (`kindReading`), so a value it reads as a kind (`risk: data-loss`, `risk: security: tokens reach the log`) and one that is no kind (`risk: none`) give nothing.
+ */
+export function sentenceRiskLines(text: string): { line: number; value: string }[] {
+  const normal = normaliseText(text);
+  const { fences } = scan(normal, 0);
+  const all: Line[] = normal.split('\n').map((t, i) => ({ line: i + 1, text: t }));
+  const visible = stripHtmlComments(all.filter((l) => !fences.some((f) => l.line >= f.open && l.line <= f.close)));
+  const out: { line: number; value: string }[] = [];
+  for (const l of visible) {
+    const t = l.text.trim().replace(/^[-*+] /, '');
+    if (!FINDING_START.test(t)) continue;
+    const segs = splitDashes(t.replace(/^[1-9][0-9]*[.)]\s+/, ''));
+    for (const seg of segs.slice(SEVERITY_ONLY.test(segs[0]) ? 2 : 1)) {
+      const slot = SLOT_HEAD.exec(seg.trim());
+      if (slot === null) continue;
+      const value = seg.trim().slice(slot[0].length);
+      if (kindReading(value) === 'sentence') out.push({ line: l.line, value: value.trim() });
+    }
+  }
+  return out;
 }
 
 /** A segment or block line that sits in a risk slot, whether or not its value parses. */
@@ -428,7 +466,10 @@ export function parseRounds(file: string, text: string, kind: 'review' | 'plan' 
   const answered = record.cycles.some((c) =>
     c.rounds.some((r) => r.findings.some((f) => f.state === 'accepted' || f.state === 'ambiguous' || f.state === 'dropped' || f.judge !== undefined || f.owner !== undefined)),
   );
-  return kind === 'review' && record.version === 2 && answered ? { ...record, legacyUnreadable: readRounds(file, text, kind, false).unreadable } : record;
+  const read = kind === 'review' && record.version === 2 && answered ? { ...record, legacyUnreadable: readRounds(file, text, kind, false).unreadable } : record;
+  // a plan or approach record only: a review record refuses a risk value that is no kind, so a sentence there is a record problem already
+  const sentences = kind === 'review' ? [] : sentenceRiskLines(text);
+  return sentences.length === 0 ? read : { ...read, sentenceRisks: sentences };
 }
 
 function readRounds(file: string, text: string, kind: 'review' | 'plan' | 'approach', answers: boolean): RoundRecord {

@@ -204,6 +204,7 @@ export const OVERRIDABLE: readonly string[] = [
   'lint.glossary-entry',
   'lint.map-generated',
   'lint.cycle-file', // a malformed cycle file misdirects a view or a close, not the floor: a team may lower it or turn it off
+  'lint.risk-sentence', // a warning about an old sentence-form risk line, not the floor: a team may lower it or turn it off
 ];
 
 const OVERRIDABLE_SET: ReadonlySet<string> = new Set(OVERRIDABLE);

@@ -6,6 +6,7 @@ import { workOf } from '../gate/work.js';
 import type { RepoSnapshot, RoundCycle, RoundFinding, RoundRecord } from '../model/snapshot.js';
 import type { RoundKind } from './next.js';
 import { ACCEPTED_RISK_FROM, AMBIGUOUS_FROM, DOES_NOT_HOLD_FROM, claimPinBefore } from './pin.js';
+import { sentenceRiskReason } from './record.js';
 
 /** One way a record's answer is wrong: the line it is about and what to do. */
 export interface AnswerProblem {
@@ -185,6 +186,12 @@ function ambiguousOf(snapshot: RepoSnapshot, id: string, cycle: number): { f: Ro
 /** `<r>.<n> ambiguous ac-<n>, built "<reading>"` of each ambiguous-criterion finding of the review record's cycle (0-based) that is closed: the `warn:` lines for the verify report, which never block. */
 export function ambiguousWarns(snapshot: RepoSnapshot, id: string, cycle: number): string[] {
   return ambiguousOf(snapshot, id, cycle).map(({ f, p }) => `${p}.${f.n ?? '?'} ambiguous ac-${f.ambiguous!.ac}, built "${f.ambiguous!.reading}"`);
+}
+
+/** `<file>:<line>: risk: <value> is a sentence, ...` of each old sentence-form risk line of the ticket's plan or approach record (a review record has none): the `warn:` lines of `accord round`, which never block. */
+export function sentenceRiskWarns(snapshot: RepoSnapshot, id: string, kind: RoundKind): string[] {
+  const rec = kind === 'plan' ? workOf(snapshot, id)?.planRounds : kind === 'approach' ? workOf(snapshot, id)?.approachRounds : undefined;
+  return (rec?.sentenceRisks ?? []).map((s) => `${rec!.file}:${s.line}: ${sentenceRiskReason(s.value)}`);
 }
 
 /** The findings of one cycle (0-based) that an answer of this file closes without a fix: they leave every count and stop, as the deferred ones do (deferredFor) and are not listed as open. */

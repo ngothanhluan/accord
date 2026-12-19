@@ -5,8 +5,8 @@ kind: reference
 # Visual options of the approach stage
 
 `./approach.md` step 2 reads this file for a `ui: true` ticket when `design.tokens` in `accord/config.yml` is empty or names no file of
-the repository. A ticket whose project has a file at `design.tokens`, and a `ui: false` ticket, skip all of it: step 2 runs as written,
-with no visual options.
+the repository. A ticket whose project has a file at `design.tokens`, a ticket whose frontmatter has a `design:` link, and a `ui: false` ticket, skip all of it:
+step 2 runs as written, with no visual options.
 
 You run it in the main session, inside step 2. It is no stage of its own: no intent, plan or done step of any skill runs here.
 

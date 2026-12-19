@@ -11,9 +11,11 @@ exist and names the tier; it never checks which tool made them.
 
 ## Tiers
 
-1. **Command.** When `accord/config.yml` sets `ui.screenshots`, run that command yourself at step 2 of `./verify.md`, right after
-   `tests.full` at the same commit, with `{dir}` replaced by `accord/tickets/<id>/evidence`. accord never runs it, as it never runs
-   `tests.full`; a command that needs a running server starts it in its own script. `Tier: command`.
+1. **Command.** When `accord/config.yml` sets `ui.screenshots`, run `accord screenshots <id>` at step 2 of `./verify.md`, right after
+   `tests.full` at the same commit. On `screenshots: <command>`, run only that command yourself, exactly as printed (`{dir}` is already
+   replaced by `accord/tickets/<id>/evidence`). On `screenshots refused:`, tell the owner it needs `accord trust` and go on
+   to the next tier. accord never runs it, as it never runs `tests.full`; a command that needs a running server starts it in its own
+   script. `Tier: command`.
 2. **Verifier.** Else, when `accord-verifier` has a browser tool, it runs each `@ui` scenario headless and saves each screenshot there
    itself. `Tier: verifier`.
 3. **Manual.** Else a person takes the screenshots into that folder. `Tier: manual`.

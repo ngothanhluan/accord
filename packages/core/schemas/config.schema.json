@@ -206,7 +206,12 @@
                       "required": ["type"],
                       "properties": {
                         "type": { "type": "string", "enum": ["stdio", "http", "sse", "ws"] },
-                        "url": { "type": "string", "maxLength": 300, "pattern": "^(https?|wss?)://[^\\s@/]+(/\\S*)?$" },
+                        "url": {
+                          "type": "string",
+                          "maxLength": 300,
+                          "pattern": "^(https?|wss?)://[^\\s@/]+(/\\S*)?$",
+                          "description": "http, https, ws or wss. accord refuses a query string, a fragment, userinfo, and a path segment of 32 or more letters, digits, - and _ that holds both a letter and a digit, because a token there would be committed."
+                        },
                         "command": { "type": "string", "maxLength": 300, "pattern": "^[^\\r\\n]+$" },
                         "args": { "type": "array", "maxItems": 32, "items": { "type": "string", "maxLength": 300, "pattern": "^[^\\r\\n]*$" } }
                       }

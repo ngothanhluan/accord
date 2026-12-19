@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
-import { ADVERSARIAL_LENS, ADVERSARIAL_LENS_FROM, approachRisksListed, BUSINESS_RULES_FILE, CHANGED_HEADING, changedTestLine, claimPinBefore, CONVENTIONS_FILE, deliveredLines, deliveredRules, epicBlock, GLOSSARY_FILE, interfaceSigns, isRepoEntry, isSha, lensesFor, MAP_LAYOUTS, mapLayoutOf, mapPathOf, matchedHunks, outsideScope, packageTriggers, parseLens, PACKAGE_RECORDS_FROM, PRODUCT_RULES_FROM, productBlocks, redFirstTasks, reviewerDispatchLine, rulingTokens, REVIEWER_ROUTE_FROM, reviewerRoute, safeAloneAsked, securityExemptRounds, securitySpec, securityTriggers, SLICE_CHECKS_FROM, SLICE_INTEGRATION_LENS, slopLine, SMELL_LENS, SMELL_LENS_FROM, stageOff, TESTS_BASELINE, triggerKeys, triggerText, UI_LENS, undeclaredFiles, workOf } from '@accord-dev/accord-core';
+import { ADVERSARIAL_LENS, ADVERSARIAL_LENS_FROM, approachRisksListed, BUSINESS_RULES_FILE, CHANGED_HEADING, changedTestLine, claimPinBefore, CONVENTIONS_FILE, deliveredLines, deliveredRules, epicBlock, GLOSSARY_FILE, interfaceSigns, isRepoEntry, isSha, lensesFor, MAP_LAYOUTS, mapLayoutOf, mapPathOf, matchedHunks, outsideScope, packageTriggers, parseLens, PACKAGE_RECORDS_FROM, PRODUCT_RULES_FROM, productBlocks, redFirstTasks, reviewerDispatchLine, rulingTokens, REVIEWER_ROUTE_FROM, reviewerRoute, safeAloneAsked, securityExemptRounds, securitySpec, securityTriggers, SLICE_CHECKS_FROM, SLICE_INTEGRATION_LENS, slopLine, SMELL_LENS, SMELL_LENS_FROM, stageOff, TESTS_BASELINE, triggerKeys, triggerText, UI_FINAL_REVIEWER, UI_LENS, undeclaredFiles, workOf } from '@accord-dev/accord-core';
 import type { LensFile, RepoSnapshot } from '@accord-dev/accord-core';
 import { withClaimPins } from '../load/claim-facts.js';
 import { baseConfigOf, currentBranch, defaultRefOf, gitTracked, UsageError } from '../load/fs.js';
@@ -29,6 +29,7 @@ import type { CommandContext } from '../run.js';
 import { currentSlice, epicSnapshot } from './anchor.js';
 import { branchFactFor, renderedFilesOf } from './branch-fact.js';
 import { refuseLaneR, requireLaneTicket } from './lane-args.js';
+import { printable as plainLine } from './ticket-shared.js';
 import { readRecorded } from './worktree.js';
 
 const cannot = (why: string) => `(cannot tell: ${why})`;
@@ -184,9 +185,11 @@ interface Triggers {
 /** What a package's lens blocks need to name their dispatch: the text of one dispatch, and the triggers it resolved with. A ticket claimed before REVIEWER_ROUTE_FROM has neither, so its lines are what they were. */
 interface Routed {
   dispatch: Dispatch;
+  /** The same dispatch for the final review's route, which has its own model and effort. */
+  dispatchFinal: Dispatch;
   triggers: Triggers;
 }
-const UNROUTED: Routed = { dispatch: plainDispatch, triggers: { security: false, sensitive: false } };
+const UNROUTED: Routed = { dispatch: plainDispatch, dispatchFinal: plainDispatch, triggers: { security: false, sensitive: false } };
 
 /** A routed ticket's lane and the triggers of one package, with the text its lens blocks print; undefined when the ticket is not routed (routedLane). `triggersOf` is read only for a routed ticket. */
 interface Routing {
@@ -197,7 +200,7 @@ function routingOf(ctx: CommandContext, id: string, claimed: RepoSnapshot, trigg
   const lane = routedLane(ctx, id, claimed);
   if (lane === undefined) return undefined;
   const triggers = triggersOf();
-  return { lane, routed: { dispatch: (agent, lens) => dispatchFor(ctx, lane, triggers, agent, lens), triggers } };
+  return { lane, routed: { dispatch: (agent, lens) => dispatchFor(ctx, lane, triggers, agent, lens), dispatchFinal: (agent, lens) => dispatchFor(ctx, lane, triggers, agent, lens, 'reviewer.final'), triggers } };
 }
 
 /** The `reviewer:` line (`final reviewer:` for the final review) of a package: the dispatch of its reviewer with the model and effort the route resolves; undefined for a ticket that is not routed. */
@@ -380,7 +383,7 @@ export function repositorySections(ctx: CommandContext, id: string, options: { b
   return { text: blocks.join('\n\n'), repos };
 }
 
-/** D-07: true when `ui.review` is set, so the `ui` lens is dispatched to `accord-reviewer-ui`. */
+/** True when `ui.review` is set, so the `ui` lens is dispatched to `accord-reviewer-ui` (`accord-final-reviewer-ui` in the final review). */
 const uiReviewMapped = (ctx: CommandContext): boolean => ctx.snapshot.config?.ui?.review !== undefined;
 
 /** D-04: what a package prints under `## Team lenses` when it is a later round, which re-checks the fixes of the lenses round 1 and the final review ran. */
@@ -389,8 +392,23 @@ const LATER_ROUNDS = '(none: later rounds re-check the fixes of the lenses round
 /** The line under a team lens that names another repository's paths: what accord does not check about it. */
 const OTHER_REPO_NOTE = "note: accord round and accord gate done do not check that this lens ran on another repository's changes";
 
-/** One line of a lens file as the package prints it: no control character and no backslash (a lens file that holds one is a lint problem, and a reviewer never reads it as a path). */
+/** One line of a lens file's name or paths as the package prints it: the package itself writes each control character as `<U+XXXX>` and turns a backslash into a slash, so a reviewer never reads either as a path. Lint does not check this. */
 const lensLine = (text: string): string => printable(text).replace(/\\/g, '/');
+
+/** The most characters of one lens checklist the package prints; the cap of a review body in the threads file. */
+const LENS_BODY_MAX = 20_000;
+
+/**
+ * A lens checklist as the package prints it: trimmed, a tab as four spaces, every other control character but newline replaced by a space, and cut at `LENS_BODY_MAX` characters with one last line that says how many
+ * characters were left out, so a long checklist is never dropped without a word.
+ */
+function lensBody(text: string): string {
+  const clean = text.trim().replace(/\r\n/g, '\n').split('\n').map((line) => plainLine(line.replace(/\t/g, '    '))).join('\n');
+  if (clean.length <= LENS_BODY_MAX) return clean;
+  // a cut between the two halves of a surrogate pair would leave a lone half
+  const at = /[\ud800-\udbff]/.test(clean[LENS_BODY_MAX - 1] as string) ? LENS_BODY_MAX - 1 : LENS_BODY_MAX;
+  return `${clean.slice(0, at)}\n(cut: a lens checklist is capped at ${LENS_BODY_MAX} characters; the last ${clean.length - at} characters of this one are left out)`;
+}
 
 /**
  * GitHub #520: the first line of the adversarial lens's block. The dispatch names `accord-reviewer` with the model and effort `reviewerRoute` resolves for the lens and lane (opus at high effort with no team key), and the
@@ -403,44 +421,47 @@ function adversarialLine(ctx: CommandContext, id: string, lane: string | undefin
 
 /**
  * One lens as the package prints it: its `### Lens <name>` heading, its mode and paths and the dispatch to run, then its checklist. The built-in `ui` lens (Phase 11 D-07, D-08) says it is built in and runs on every
- * `ui: true` ticket; with `ui.review` set (`mapped`) it is dispatched to `accord-reviewer-ui`, whose review skill takes the craft judgement while the checklist stays its contract. Roles are named, never the skill.
+ * `ui: true` ticket; with `ui.review` set (`mapped`) it is dispatched to `accord-reviewer-ui`, or in the final review (`final` given) to `accord-final-reviewer-ui`, whose review skill takes the craft judgement while the checklist stays its contract. Roles are named, never the skill.
  * The built-in `smell` lens (D-18) says it runs on every lane M, L or P ticket and is dispatched to `accord-reviewer`. The built-in `adversarial` lens prints the line it is given (`adversarialLine`)
  * in place of its mode line: the model and effort of its dispatch and the command that writes the one package it is given. `dispatch` names a dispatch with the model and effort the route resolves
  * for that lens (a ticket claimed at or after REVIEWER_ROUTE_FROM); without it each line names the agent alone, as it did before the lane, lens and trigger keys.
  * A team lens whose `paths` holds a `<repository>:<path>` entry carries one more line right under its mode line (OTHER_REPO_NOTE), because the round and Done checks read only this repository's changes and so
  * cannot tell whether the lens ran on another repository's; the heading and the mode line stay as they were.
  */
-function lensBlock(l: LensFile, mapped: boolean, adversarial?: string, dispatch: Dispatch = plainDispatch): string {
+function lensBlock(l: LensFile, mapped: boolean, adversarial?: string, dispatch: Dispatch = plainDispatch, final?: Dispatch): string {
   if (l === ADVERSARIAL_LENS && adversarial !== undefined) {
     return `### Lens adversarial (built in)
 ${adversarial}
 
-${l.body.trim()}`;
+${lensBody(l.body)}`;
   }
   if (l === SLICE_INTEGRATION_LENS) {
     // GitHub #523 (item 3): the round of a slice whose range first changes a file an earlier slice delivered; it goes to the plain reviewer, which checks the criteria `## Earlier slices touched` names
     return `### Lens slice-integration (built in)
 on_finding: ${l.mode}; in the round of a slice whose range first changes a file an earlier slice delivered; ${dispatch('accord-reviewer', 'slice-integration')} with lens slice-integration on this package, against the criteria of ## Earlier slices touched
 
-${l.body.trim()}`;
+${lensBody(l.body)}`;
   }
   if (l === SMELL_LENS) {
     // D-18: the smell lens is a built-in lens of every lane M, L or P ticket claimed at or after the smell cut-off; it always goes to the plain reviewer
     return `### Lens smell (built in)
 on_finding: ${l.mode}; on every lane M, L or P ticket; ${dispatch('accord-reviewer', 'smell')} with lens smell and the checklist below
 
-${l.body.trim()}`;
+${lensBody(l.body)}`;
   }
   if (l === UI_LENS) {
-    const run = mapped ? `${dispatch('accord-reviewer-ui', 'ui')} with lens ui: its review skill judges the craft, and the checklist below stays its contract` : `${dispatch('accord-reviewer', 'ui')} with lens ui and the checklist below`;
+    // the final review's ui lens (`final` is its dispatch) goes to the final UI reviewer, which runs at the final reviewer's model and effort; every other round keeps the per-round UI reviewer
+    const run = mapped
+      ? `${final === undefined ? dispatch('accord-reviewer-ui', 'ui') : final(UI_FINAL_REVIEWER, 'ui')} with lens ui: its review skill judges the craft, and the checklist below stays its contract`
+      : `${dispatch('accord-reviewer', 'ui')} with lens ui and the checklist below`;
     return `### Lens ui (built in)
 on_finding: ${l.mode}; on every ui: true ticket; ${run}
 
-${l.body.trim()}`;
+${lensBody(l.body)}`;
   }
   const paths = l.paths === undefined ? 'every lane M ticket' : l.paths.map(lensLine).join(', ');
   const note = l.paths?.some(isRepoEntry) === true ? `\n${OTHER_REPO_NOTE}` : '';
-  return `### Lens ${lensLine(l.name)}\non_finding: ${l.mode}; paths: ${paths}; ${dispatch('accord-reviewer', l.name)} with lens ${lensLine(l.name)}${note}\n\n${l.body.trim()}`;
+  return `### Lens ${lensLine(l.name)}\non_finding: ${l.mode}; paths: ${paths}; ${dispatch('accord-reviewer', l.name)} with lens ${lensLine(l.name)}${note}\n\n${lensBody(l.body)}`;
 }
 
 /**
@@ -448,7 +469,7 @@ ${l.body.trim()}`;
  * repository's), by git, files and config alone. `later` is a package after a recorded round: it names none. Undefined when the repository holds no lens file at all (the package is then byte for byte
  * what it was before lenses existed, unless the ticket is `ui: true` or holds the built-in smell lens: `smell`, true for a ticket claimed at or after the smell cut-off) and for lane S, which has no dispatched reviewer.
  */
-function lensSection(ctx: CommandContext, lane: string | undefined, def: string | undefined, changed: string[], others: OtherDiff[], later: boolean, ui: boolean, smell: boolean, adversarial?: { id: string; base: string }, routed: Routed = UNROUTED, integration = false): string | undefined {
+function lensSection(ctx: CommandContext, lane: string | undefined, def: string | undefined, changed: string[], others: OtherDiff[], later: boolean, ui: boolean, smell: boolean, adversarial?: { id: string; base: string }, routed: Routed = UNROUTED, integration = false, final = false): string | undefined {
   if (lane !== 'M' && lane !== 'L' && lane !== 'P') return undefined;
   const read = readLensFiles(ctx.root, def);
   // WR-01: a package that prints fewer lenses than the default branch holds would be the silent loss the rule exists to stop
@@ -467,7 +488,7 @@ function lensSection(ctx: CommandContext, lane: string | undefined, def: string 
   if (later && !integration) lines.push(LATER_ROUNDS);
   else if (picked.length === 0) lines.push('(none)');
   else {
-    for (const l of picked) lines.push(lensBlock(l, mapped, adversarial === undefined ? undefined : adversarialLine(ctx, adversarial.id, lane, adversarial.base, routed.triggers), routed.dispatch));
+    for (const l of picked) lines.push(lensBlock(l, mapped, adversarial === undefined ? undefined : adversarialLine(ctx, adversarial.id, lane, adversarial.base, routed.triggers), routed.dispatch, final ? routed.dispatchFinal : undefined));
   }
   if (read.note === 'no-default-ref') lines.push('(read from this checkout: no default branch)');
   for (const name of read.branchOnly) lines.push(`branch only, applies after merge: ${lensLine(name)}`);
@@ -631,14 +652,14 @@ function lensRoundPackage(ctx: CommandContext, id: string, name: string, asked: 
     throw new UsageError(`--round ${k}: the package of that round did not name lens ${name} (it named: ${at.printed.join(', ') || 'none'})`);
   }
   if (name === ADVERSARIAL_LENS.name) return adversarialPackage(ctx, id, claimed, { base: at.base, head: at.head, printedBase: at.base }, out);
-  return lensRangePackage(ctx, id, claimed, { k, base: at.base, head: at.head }, lens, name, read.note === 'no-default-ref' ? ['(read from this checkout: no default branch)'] : [], [], out);
+  return lensRangePackage(ctx, id, claimed, { k, base: at.base, head: at.head, final: at.final }, lens, name, read.note === 'no-default-ref' ? ['(read from this checkout: no default branch)'] : [], [], out);
 }
 
 /**
  * The package of one recorded round over `round.base...round.head` with only `lens`'s block: the lens block, the commits, the stat and the diff. `note` lines follow the block; `extra` is more heading and text items
  * after the `## Team lenses` section (the slice-integration lens's touched slices and their criteria).
  */
-function lensRangePackage(ctx: CommandContext, id: string, claimed: RepoSnapshot, round: { k: number; base: string; head: string }, lens: LensFile, name: string, note: string[], extra: string[], out: string | undefined): number {
+function lensRangePackage(ctx: CommandContext, id: string, claimed: RepoSnapshot, round: { k: number; base: string; head: string; final?: boolean }, lens: LensFile, name: string, note: string[], extra: string[], out: string | undefined): number {
   const range = `${abbrev(round.base)}...${abbrev(round.head)}`;
   let pkg;
   let left: LeftOut | undefined;
@@ -655,7 +676,7 @@ function lensRangePackage(ctx: CommandContext, id: string, claimed: RepoSnapshot
   const parts = [
     `# Lens package: ${id} (${pkg.excluded ? `${range}, without ${pkg.short}` : range})\nHead: ${abbrev(round.head)}`,
     '## Team lenses',
-    [lensBlock(lens, uiReviewMapped(ctx), undefined, routing?.routed.dispatch), ...note].join('\n\n'),
+    [lensBlock(lens, uiReviewMapped(ctx), undefined, routing?.routed.dispatch, round.final === true ? (routing?.routed.dispatchFinal ?? plainDispatch) : undefined), ...note].join('\n\n'),
     ...extra,
     '## Commits',
     pkg.commits || '(none)',
@@ -664,7 +685,8 @@ function lensRangePackage(ctx: CommandContext, id: string, claimed: RepoSnapshot
     '## Diff',
     body.diff || '(no changes)',
   ];
-  emit(ctx, id, parts.join('\n\n') + '\n', out, abbrev(round.head), undefined, reviewerLineOf(ctx, routing, name === UI_LENS.name && uiReviewMapped(ctx) ? 'accord-reviewer-ui' : 'accord-reviewer', name));
+  const finalUi = name === UI_LENS.name && uiReviewMapped(ctx) && round.final === true;
+  emit(ctx, id, parts.join('\n\n') + '\n', out, abbrev(round.head), undefined, reviewerLineOf(ctx, routing, finalUi ? UI_FINAL_REVIEWER : name === UI_LENS.name && uiReviewMapped(ctx) ? 'accord-reviewer-ui' : 'accord-reviewer', name, finalUi));
   return 0;
 }
 
@@ -1001,7 +1023,7 @@ export function reviewPackage(ctx: CommandContext, id: string, options: { base?:
   // GitHub #523 (item 3): the earlier slices this slice's diff changes the files of, read once for the lens and for the section below
   const touchedFact = touchedFactOf(ctx, claimed, id);
   const integration = options.base === undefined && sliceIntegrationRuns(touchedFact);
-  const lenses = lensSection(ctx, laneOf, def, changedFiles, others.repos, later, ticket.frontmatter?.ui === true, smell, adversarial, routing?.routed, integration);
+  const lenses = lensSection(ctx, laneOf, def, changedFiles, others.repos, later, ticket.frontmatter?.ui === true, smell, adversarial, routing?.routed, integration, options.base !== undefined);
   if (lenses !== undefined) shown.push('## Team lenses', lenses);
   shown.push('## Slop', slopSection(ctx, s, id, def));
   // Phase 10 D-13, D-14: the tests a later commit changed after the red-first task wrote them, and the Rulings that name a file, read from git and the ledger alone

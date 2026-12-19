@@ -6,13 +6,13 @@ import { stageOff } from '../gate/floor.js';
 import type { GateRule } from '../gate/rules.js';
 import { laneTicket, workOf } from '../gate/work.js';
 import { ADVERSARIAL_LENS, BUILT_IN_LENS_NAMES, UI_LENS } from '../lens/spec.js';
-import type { LensMode } from '../lens/spec.js';
+import type { LensFile, LensMode } from '../lens/spec.js';
 import type { RepoSnapshot, RoundCycle, RoundFinding } from '../model/snapshot.js';
 import { judgeDropped } from './judge.js';
 import { ownerDecisionFor } from './owner.js';
-import { LENSES_FROM, LENS_MARK_FROM, LENS_SECTION_FROM, REVIEWER_ROUTE_FROM, claimPinBefore } from './pin.js';
+import { LENSES_FROM, LENS_BLOCK_FROM, LENS_MARK_FROM, LENS_SECTION_FROM, REVIEWER_ROUTE_FROM, claimPinBefore } from './pin.js';
 import { reviewerDispatchLine, reviewerRoute, triggerKeys } from './reviewer-route.js';
-import { UI_REVIEWER } from '../skills/agents.js';
+import { UI_FINAL_REVIEWER, UI_REVIEWER } from '../skills/agents.js';
 import { placedRounds, skipped } from './scope.js';
 
 /** One way the lens record is wrong: the line it is about and what to do. */
@@ -30,6 +30,14 @@ export function lensOn(snapshot: RepoSnapshot, id: string): boolean {
   const rec = workOf(snapshot, id)?.rounds;
   if ((lane !== 'M' && lane !== 'L' && lane !== 'P') || rec === undefined || rec.version !== 2 || skipped(snapshot, id) || stageOff(snapshot, id, 'review')) return false;
   return !claimPinBefore(snapshot, id, LENSES_FROM);
+}
+
+/**
+ * The mode a lens runs under for ticket `id`: its own, except that a mode recovered from an unreadable frontmatter (parseLens sets modeRecovered) counts only for a ticket claimed at or after the recovery's release,
+ * so a ticket in flight keeps the `ask` it was judged under when its lens file did not read. A failed claim read is not before it (fail closed), so the recovered mode applies.
+ */
+export function lensModeFor(snapshot: RepoSnapshot, id: string, lens: LensFile): LensMode {
+  return lens.modeRecovered === true && claimPinBefore(snapshot, id, LENS_BLOCK_FROM) ? 'ask' : lens.mode;
 }
 
 const cannot = (why: string): LensRecordProblem[] => [{ line: 1, reason: `the team lenses cannot be checked: ${why}` }];
@@ -61,12 +69,14 @@ export function lensProblems(snapshot: RepoSnapshot, id: string): LensRecordProb
     for (const name of fact.rounds[at.j - 1].lenses) {
       if ((at.round.lenses ?? []).includes(name)) continue;
       const mode = Object.hasOwn(fact.modes, name) ? fact.modes[name] : 'ask';
-      // D-07: the built-in ui lens goes to accord-reviewer-ui when ui.review is set, as its package line says
-      const reviewer = name === UI_LENS.name && snapshot.config?.ui?.review !== undefined ? UI_REVIEWER : 'accord-reviewer';
+      // the built-in ui lens goes to accord-reviewer-ui when ui.review is set, and in a (final review) round to accord-final-reviewer-ui at the final route's pair, as its package line says
+      const mappedUi = name === UI_LENS.name && snapshot.config?.ui?.review !== undefined;
+      const finalUi = mappedUi && at.round.final === true;
+      const reviewer = finalUi ? UI_FINAL_REVIEWER : mappedUi ? UI_REVIEWER : 'accord-reviewer';
       // a security read that failed is a trigger here, as `(cannot tell: ...)` is one in the package; the failure counts for the round it happened in (or for the whole ticket when the host could not read any), so this refusal and that round's package line name one pair
       const read = secured !== undefined && 'rounds' in secured ? secured.rounds[at.j - 1] : undefined;
       const triggers = { security: secured !== undefined && ('error' in secured || (read !== undefined && (read.error !== undefined || read.triggers.length > 0))), sensitive: fact.rounds[at.j - 1].sensitive === true };
-      const dispatch = routed ? reviewerDispatchLine(reviewer, reviewerRoute(snapshot.config, { route: 'reviewer', lens: name, lane, triggers: triggerKeys(triggers) })) : `dispatch ${reviewer}`;
+      const dispatch = routed ? reviewerDispatchLine(reviewer, reviewerRoute(snapshot.config, { route: finalUi ? 'reviewer.final' : 'reviewer', lens: name, lane, triggers: triggerKeys(triggers) })) : `dispatch ${reviewer}`;
       out.push({
         line: at.round.line,
         reason:
@@ -200,6 +210,8 @@ export function adversarialAsks(snapshot: RepoSnapshot, id: string, cycle: numbe
  * mark), a lens that has no file at the default branch, a round whose package printed no lens (a later fix round), and a lens that round's package did not print. Applies only when the lens record rule does
  * (lensOn): a ticket claimed before LENSES_FROM reads the mark as before. The last three need the host's lens fact; with none (no lens file, no git) or a fact that failed (lensProblems says so) there is no
  * problem here and the mark is simply not honoured, so the finding blocks, the safe side. A finding that is risk-marked is no exception: its mark is checked like any other, and it blocks either way.
+ * A lens whose paths all name another repository (the fact's otherRepoOnly) is printed for that repository's changes, which this repository's round cannot see, so its mark is taken as written and the two
+ * checks of what the round printed are skipped for it; the check that the lens file exists still applies.
  */
 export function lensMarkProblems(snapshot: RepoSnapshot, id: string): LensRecordProblem[] {
   const rec = workOf(snapshot, id)?.rounds;
@@ -221,6 +233,8 @@ export function lensMarkProblems(snapshot: RepoSnapshot, id: string): LensRecord
         continue;
       } else if (!Object.hasOwn(readable.modes, name)) {
         add(`no lens ${name} exists at the default branch (accord/lenses/${name}.md); remove " — lens: ${name}" or name a lens this round ran`);
+      } else if ((readable.otherRepoOnly ?? []).includes(name)) {
+        continue;
       } else {
         const printed = readable.rounds[at.j - 1].lenses;
         if (printed.length === 0) add(`round ${at.p} printed no team lens (only the first round and a (final review) round do), so its findings carry no lens mark; remove " — lens: ${name}"`);

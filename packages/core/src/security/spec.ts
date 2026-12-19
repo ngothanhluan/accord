@@ -311,8 +311,60 @@ export function securitySpec(snapshot: RepoSnapshot): SecuritySpec {
   return text === undefined ? DEFAULT_SECURITY : mergeSecurity(parseSecurityFile(text));
 }
 
-/** The lint check of `lint.security-file`: one draft per line of the security file that does not read, at its line. An absent file has none. */
-export function securityFile(snapshot: RepoSnapshot): Omit<Finding, 'level' | 'rule'>[] {
+/** The most folders a folder-form note names before it counts the rest. */
+const FOLDERS_LISTED = 3;
+
+/** The tracked folders of `tree`, each once, keyed by its lower-case path and holding the path as written (the first one met in tree order). */
+function trackedFolders(tree: readonly string[]): Map<string, string> {
+  const folders = new Map<string, string>();
+  for (const path of tree) {
+    const dirs = path.split('/').slice(0, -1);
+    for (let n = 1; n <= dirs.length; n++) {
+      const folder = dirs.slice(0, n).join('/');
+      if (!folders.has(folder.toLowerCase())) folders.set(folder.toLowerCase(), folder);
+    }
+  }
+  return folders;
+}
+
+/**
+ * The warnings about `path` entries of the repository's own security file that read as a file name or one exact path while a tracked folder carries that name: the matcher reads only an entry ending in `/` as a
+ * folder, so `migrations` guards a file called migrations and `db/migrations` the one path, and a team that meant the folder guards nothing. Case is compared as the lens check does. The pattern is not changed.
+ */
+function folderForm(snapshot: RepoSnapshot, text: string): (Omit<Finding, 'level' | 'rule'> & { ceiling: 'warning' })[] {
+  const patterns = parseSecurityFile(text).patterns.filter((p) => p.kind === 'path' && p.entries !== undefined);
+  if (patterns.length === 0 || snapshot.tree.length === 0) return [];
+  const folders = trackedFolders(snapshot.tree);
+  const out: (Omit<Finding, 'level' | 'rule'> & { ceiling: 'warning' })[] = [];
+  for (const p of patterns) {
+    for (const entry of p.entries as string[]) {
+      if (entry.endsWith('/')) continue;
+      const lower = entry.toLowerCase();
+      let reason: string;
+      if (!entry.includes('/')) {
+        const named = [...folders.entries()].filter(([key]) => key === lower || key.endsWith('/' + lower)).map(([, folder]) => `${folder}/`);
+        if (named.length === 0) continue;
+        const shown = named.slice(0, FOLDERS_LISTED).join(', ') + (named.length > FOLDERS_LISTED ? ` and ${named.length - FOLDERS_LISTED} more` : '');
+        reason =
+          named.length === 1
+            ? `"${p.id}": the path entry "${entry}" matches only a file named ${entry}, while ${shown} is a folder; write ${named[0]} to guard the folder`
+            : `"${p.id}": the path entry "${entry}" matches only a file named ${entry}, while ${shown} are folders; write the one you mean, ending in /, to guard the folder`;
+      } else {
+        if (!folders.has(lower)) continue;
+        reason = `"${p.id}": the path entry "${entry}" is a folder, and an entry matches a folder only when it ends in /; write ${entry}/`;
+      }
+      out.push({ file: SECURITY_FILE, line: p.line, reason, ceiling: 'warning' });
+    }
+  }
+  return out;
+}
+
+/**
+ * The lint check of `lint.security-file`: one draft per line of the security file that does not read, at its line, and one warning per `path` entry written as a folder without the trailing `/`. An absent file
+ * has none.
+ */
+export function securityFile(snapshot: RepoSnapshot): (Omit<Finding, 'level' | 'rule'> & { ceiling?: 'warning' })[] {
   if (!Object.hasOwn(snapshot.files, SECURITY_FILE)) return [];
-  return securitySpec(snapshot).problems.map((p) => ({ file: SECURITY_FILE, line: p.line, reason: p.reason }));
+  const problems = securitySpec(snapshot).problems.map((p) => ({ file: SECURITY_FILE, line: p.line, reason: p.reason }));
+  return [...problems, ...folderForm(snapshot, snapshot.files[SECURITY_FILE])];
 }

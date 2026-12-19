@@ -30,6 +30,8 @@ export interface LensFile {
   paths?: string[];
   /** `on_finding:`, `ask` when absent or unreadable (D-06). */
   mode: LensMode;
+  /** Set when the frontmatter did not read and `mode` is the value of a readable `on_finding: block` or `on_finding: ask` line; a ticket claimed before the recovery keeps `ask` (lensModeFor). */
+  modeRecovered?: true;
   /** The checklist: the text after the frontmatter block. */
   body: string;
   problems: LensProblem[];
@@ -45,6 +47,9 @@ export interface OtherChange {
 }
 
 const NEWLINE = /\n/;
+
+/** A line of an unreadable frontmatter that still says `on_finding: block` or `on_finding: ask`, with an optional trailing comment. */
+const RECOVERED_MODE = /^\s*on_finding\s*:\s*(block|ask)\s*(#.*)?$/;
 
 const stemOf = (path: string): string => {
   const file = path.slice(path.lastIndexOf('/') + 1);
@@ -93,6 +98,7 @@ function entryProblems(paths: string[], lines: string[], bodyOffset: number, tre
  * than silently not at all: a frontmatter that does not read, or a `paths:` entry that can never match, gives no `paths` and mode `ask`. A file with no frontmatter block is a lens with no paths. The name
  * must match the name rule and may not be a built-in lens (BUILT_IN_LENS_NAMES). Ruling R8: no checklist line starts with `#`, so a lens cannot open a heading inside the package; the body is not empty.
  * With `tree` (the repository's tracked paths, which only lint.lens-file gives) an entry of this repository that names a folder without the trailing / is a problem too (WR-03).
+ * An unreadable frontmatter that still holds a plain `on_finding: block` or `on_finding: ask` line keeps that mode and sets `modeRecovered`, so a typo elsewhere does not silently lower a blocking lens; the last such line wins.
  */
 export function parseLens(path: string, text: string, tree?: readonly string[]): LensFile {
   const name = stemOf(path);
@@ -105,10 +111,19 @@ export function parseLens(path: string, text: string, tree?: readonly string[]):
   }
   let paths: string[] | undefined;
   let mode: LensMode = 'ask';
+  let modeRecovered = false;
   // no block, or a block with nothing in it (blank lines and comments), is a lens with no paths
   if (split.yaml !== null && !split.yaml.split(NEWLINE).every((l) => l.trim() === '' || l.trim().startsWith('#'))) {
     const loaded = loadFrontmatter<{ paths?: string[]; on_finding?: LensMode }>(path, text, 'lens');
     if (loaded.value === undefined) {
+      // a typo elsewhere in the frontmatter must not turn a lens the team wrote as blocking into an asking one with no word: the one readable on_finding line is kept
+      for (const l of split.yaml.split(NEWLINE)) {
+        const m = RECOVERED_MODE.exec(l);
+        if (m !== null) {
+          mode = m[1] as LensMode;
+          modeRecovered = true;
+        }
+      }
       // the fix goes with every reason: the schema's own text ("must NOT have additional properties") names neither the key nor what a lens file may hold
       for (const f of loaded.findings) {
         if (f.rule === 'load.yaml-syntax') problems.push({ line: f.line, reason: f.reason });
@@ -129,7 +144,7 @@ export function parseLens(path: string, text: string, tree?: readonly string[]):
     if (l.trimStart().startsWith('#')) problems.push({ line: split.bodyOffset + n + 1, reason: 'a checklist line starts with #, which would open a heading inside the review package: write the check as a list item ("- ...")' });
   });
   problems.sort((a, b) => (a.line ?? 0) - (b.line ?? 0));
-  return { name, ...(paths === undefined ? {} : { paths }), mode, body: split.body, problems };
+  return { name, ...(paths === undefined ? {} : { paths }), mode, ...(modeRecovered ? { modeRecovered: true as const } : {}), body: split.body, problems };
 }
 
 /** An entry `<repository>:<path>` names another repository (a repository name never holds a `/`, a `\` or a `:`); anything else is a path of this one. */

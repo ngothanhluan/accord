@@ -21,9 +21,11 @@ describe('lint.lens-file', () => {
   });
 
   it('risk:regression a well-formed lens file and a repository with no accord/lenses folder give no lens-file finding (11-ac-5, D-05 lens Ruling)', () => {
-    const named = lensFindings(lens('db', ['paths: [src/db/, schema.sql, tools:src/]', 'on_finding: block']));
+    const named = lensFindings(lens('db', ['paths: [tools:src/]', 'on_finding: block']));
     expect(named).toHaveLength(1);
     expect(named[0]).toMatchObject({ rule: RULE, level: 'warning', file: 'accord/lenses/db.md' });
+    // a lens with a local entry next to another repository's can be checked here, so it gets no note (P20 IN-01)
+    expect(lensFindings(lens('db', ['paths: [src/db/, schema.sql, tools:src/]', 'on_finding: block']))).toEqual([]);
     expect(lensFindings(lens('db', ['paths: [src/db/, schema.sql]', 'on_finding: block']))).toEqual([]);
     expect(lensFindings(lens('everywhere', ['on_finding: warn']))).toEqual([]);
     expect(lensFindings({ 'accord/lenses/plain.md': '- A check with no frontmatter.\n' })).toEqual([]);
@@ -117,12 +119,11 @@ describe('lint.lens-file: every other malformed lens', () => {
   });
 
   it('risk:regression a lens with a <repository>:<path> entry gets one warning with no line, naming the entries and that accord round and accord gate done do not check the lens ran on that repository (RVT-05)', () => {
-    const one = lensFindings(lens('db', ['paths: [src/db/, schema.sql, tools:src/]']));
+    const one = lensFindings(lens('db', ['paths: [tools:src/]']));
     expect(one).toHaveLength(1);
     expect(one[0]).toMatchObject({ rule: RULE, level: 'warning', file: 'accord/lenses/db.md' });
     expect(one[0].line).toBeUndefined();
     expect(one[0].reason).toContain('"tools:src/"');
-    expect(one[0].reason).not.toContain('"src/db/"');
     expect(one[0].reason).toContain('review-package');
     expect(one[0].reason).toContain('accord round');
     expect(one[0].reason).toContain('accord gate done');
@@ -137,6 +138,14 @@ describe('lint.lens-file: every other malformed lens', () => {
     expect(all.filter((f) => f.level === 'error')).toEqual([]);
     expect(all.some((f) => f.rule === RULE && f.level === 'warning')).toBe(true);
     expect(LOCKED).toContain(RULE);
+  });
+
+  it('risk:regression the other-repository note fires only for a lens whose every path entry is <repository>:, never for a mixed lens, an empty list or no paths (P20 IN-01)', () => {
+    expect(lensFindings(lens('db', ['paths: [api:src/]']))).toHaveLength(1);
+    expect(lensFindings(lens('db', ['paths: [api:src/, src/db/]']))).toEqual([]);
+    // an empty list is read as no paths (its own error is the schema's minimum of one entry), never as other-repository-only
+    expect(lensFindings(lens('db', ['paths: []'])).filter((f) => f.level === 'warning')).toEqual([]);
+    expect(lensFindings(lens('db', ['on_finding: warn']))).toEqual([]);
   });
 
   it('risk:security a lens with a bad entry next to a <repository>:<path> entry gets its one error and no warning, since it runs on every package; every parseLens problem stays an error (RVT-05)', () => {

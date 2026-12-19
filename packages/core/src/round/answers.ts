@@ -6,7 +6,7 @@ import { workOf } from '../gate/work.js';
 import type { RepoSnapshot, RoundCycle, RoundFinding, RoundRecord } from '../model/snapshot.js';
 import type { RoundKind } from './next.js';
 import { ACCEPTED_RISK_FROM, AMBIGUOUS_FROM, DOES_NOT_HOLD_FROM, claimPinBefore } from './pin.js';
-import { sentenceRiskReason } from './record.js';
+import { SENTENCE_RISK_WORDS, sentenceRiskReason } from './record.js';
 
 /** One way a record's answer is wrong: the line it is about and what to do. */
 export interface AnswerProblem {
@@ -193,6 +193,9 @@ export function sentenceRiskWarns(snapshot: RepoSnapshot, id: string, kind: Roun
   const rec = kind === 'plan' ? workOf(snapshot, id)?.planRounds : kind === 'approach' ? workOf(snapshot, id)?.approachRounds : undefined;
   return (rec?.sentenceRisks ?? []).map((s) => `${rec!.file}:${s.line}: ${sentenceRiskReason(s.value)}`);
 }
+
+/** What a `warn:` line of `accord round` ends with: the old sentence-form risk warning is listed nowhere else, so it says only that it never blocks, and every other warning is listed in the verify report as well. */
+export const warnTail = (warn: string): string => (warn.includes(SENTENCE_RISK_WORDS) ? 'never blocks' : 'listed in the verify report, never blocks');
 
 /** The findings of one cycle (0-based) that an answer of this file closes without a fix: they leave every count and stop, as the deferred ones do (deferredFor) and are not listed as open. */
 export const answersClosed = (snapshot: RepoSnapshot, id: string, kind: RoundKind, cycle: number): ReadonlySet<RoundFinding> =>

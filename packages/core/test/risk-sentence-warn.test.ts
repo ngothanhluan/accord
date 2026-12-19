@@ -53,3 +53,10 @@ it('risk:regression lintSnapshot reports lint.risk-sentence as a warning on that
   const clean = lintSnapshot(repoOf('approach-review.md', record('- 1. Must — the export overwrites the old file — risk: data-loss'))).findings.filter((f) => f.rule === 'lint.risk-sentence');
   expect(clean).toEqual([]);
 });
+
+it('risk:regression the sentence-risk warn line says it never blocks and does not claim the verify report lists it (item 11)', () => {
+  const text = roundText(nextRound(repoOf('approach-review.md', record(SENTENCE)), 'T-1', 'approach'));
+  const line = text.split('\n').find((l) => l.startsWith('warn: '));
+  expect(line).toBe(`warn: ${FILE}:5: risk: data-loss when the old file is overwritten is a sentence, so it reads as no risk mark; write the kind alone, as risk: data-loss, and the reason in the finding: never blocks`);
+  expect(text).not.toContain('verify report');
+});

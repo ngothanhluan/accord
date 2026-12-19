@@ -110,8 +110,11 @@ function kindReading(value: string): 'kind' | 'sentence' | undefined {
   return started ? 'sentence' : undefined;
 }
 
+/** The words that open what a warning says about an old sentence-form risk value; `accord round` tells that warning from the others by them. */
+export const SENTENCE_RISK_WORDS = ' is a sentence, so it reads as no risk mark';
+
 /** What a warning says about one old sentence-form risk value: it reads as no risk mark, and what to write instead. */
-export const sentenceRiskReason = (value: string): string => `risk: ${value} is a sentence, so it reads as no risk mark; write the kind alone, as risk: data-loss, and the reason in the finding`;
+export const sentenceRiskReason = (value: string): string => `risk: ${value}${SENTENCE_RISK_WORDS}; write the kind alone, as risk: data-loss, and the reason in the finding`;
 
 /** A finding line of a critic record, with its list marker and number cut off: a severity word comes first. */
 const FINDING_START = /^(?:[1-9][0-9]*[.)]\s+)?(?:must|should|nice)\b/i;

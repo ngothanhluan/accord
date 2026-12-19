@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { statSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { formatMarker, parseMarker, reviewRounds, uncountedState, type CountedReview } from '@accord-dev/accord-core';
+import { formatMarker, parseMarker, reviewRounds, staleMarkerHead, uncountedState, type AncestorProbe, type CountedReview } from '@accord-dev/accord-core';
 import { UsageError } from '../load/fs.js';
 import { assertAgentFile, DIFF_FOLDER, writeAgentFile } from '../load/report.js';
 import { shown } from '../load/script-trust.js';
@@ -28,6 +28,29 @@ function commitOf(root: string, ref: string): string {
 function isAncestor(root: string, base: string, head: string): boolean {
   try {
     execFileSync('git', ['merge-base', '--is-ancestor', base, head], { cwd: root, stdio: ['ignore', 'ignore', 'ignore'] });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether `head` is `commit` or one of its ancestors, asked of git: true on exit 0, false on exit 1, and undefined for anything else (a commit this clone does not hold, a git error),
+ * so a clone missing a commit never drops a review. Only strings that passed the marker's hex patterns reach it, and they go as separate arguments with no shell.
+ */
+function ancestorState(root: string, head: string, commit: string): boolean | undefined {
+  try {
+    execFileSync('git', ['merge-base', '--is-ancestor', head, commit], { cwd: root, stdio: ['ignore', 'ignore', 'ignore'] });
+    return true;
+  } catch (err) {
+    return (err as { status?: unknown }).status === 1 ? false : undefined;
+  }
+}
+
+/** Whether this clone holds the commit `head` names. Only a string that passed the marker's hex pattern reaches it. */
+function inClone(root: string, head: string): boolean {
+  try {
+    execFileSync('git', ['cat-file', '-e', `${head}^{commit}`], { cwd: root, stdio: ['ignore', 'ignore', 'ignore'] });
     return true;
   } catch {
     return false;
@@ -58,18 +81,20 @@ function readReviews(cwd: string, file: string): unknown {
 const COMMIT_ID = /^(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$/;
 
 /**
- * The bodies of the reviews `reviewRounds` counts, in the same input order: an object with a string body, a marker line, a state that counts (core's `uncountedState`) and a commit hash
- * (the counting rule of core's `reviewRounds`).
+ * The bodies of the reviews `reviewRounds` counts, in the same input order: an object with a string body, a marker line, a state that counts (core's `uncountedState`), a commit hash
+ * and a marker head that is not outside the commit's history (core's `staleMarkerHead` with the same probe), the counting rule of core's `reviewRounds`.
  */
-function markedBodies(value: unknown): string[] {
+function markedBodies(value: unknown, ancestor: AncestorProbe): string[] {
   if (!Array.isArray(value)) return [];
   const bodies: string[] = [];
   for (const item of value.flatMap((v) => (Array.isArray(v) ? (v as unknown[]) : [v]))) {
     if (typeof item !== 'object' || item === null || Array.isArray(item)) continue;
     const review = item as Record<string, unknown>;
-    if (typeof review.body !== 'string' || parseMarker(review.body) === undefined) continue;
+    const marker = typeof review.body === 'string' ? parseMarker(review.body) : undefined;
+    if (typeof review.body !== 'string' || marker === undefined) continue;
     if (uncountedState(review) !== undefined) continue;
     if (typeof review.commit_id !== 'string' || !COMMIT_ID.test(review.commit_id)) continue;
+    if (staleMarkerHead(marker.head, review.commit_id, ancestor)) continue;
     bodies.push(review.body);
   }
   return bodies;
@@ -119,13 +144,26 @@ export function reviewRoundsCommand(ctx: CommandContext, file: string, cwd: stri
   const reviews = readReviews(cwd, file);
   // a gh error body ({"message": ...}) is not a list of reviews: reading it as "no reviews" would silently restart the count at round 1
   if (!Array.isArray(reviews)) throw new UsageError(`not a list of reviews: ${shown(file.replace(/\\/g, '/'))} (gh api ... --paginate --slurp writes an array of pages)`);
-  const result = reviewRounds(reviews);
+  const answers = new Map<string, boolean | undefined>();
+  const ancestor: AncestorProbe = (head, commit) => {
+    const key = `${head} ${commit}`;
+    if (!answers.has(key)) answers.set(key, ancestorState(ctx.root, head, commit));
+    return answers.get(key);
+  };
+  const result = reviewRounds(reviews, { ancestor });
+  // a counted review whose marker names a commit this clone does not hold still counts; the note on its line is how the owner sees it
+  const held = new Map<string, boolean>();
+  const missing = (head: string): boolean => {
+    if (!held.has(head)) held.set(head, inClone(ctx.root, head));
+    return !held.get(head);
+  };
   const say = (line: string): void => {
     ctx.stdout.write(line + '\n');
   };
   say(`round: ${result.next}`);
   for (const c of result.counted) {
-    say(`counted: round ${c.round} by ${shown(c.login)} at ${shown(c.submittedAt)} on ${c.commitId} head ${c.head ?? 'none'}`);
+    const note = c.head !== undefined && missing(c.head) ? ' (head not in this clone)' : '';
+    say(`counted: round ${c.round} by ${shown(c.login)} at ${shown(c.submittedAt)} on ${c.commitId} head ${c.head ?? 'none'}${note}`);
   }
   for (const reason of result.skipped) say(`skipped: ${shown(reason)}`);
   if (result.next === 1 || result.base === undefined) {
@@ -142,6 +180,6 @@ export function reviewRoundsCommand(ctx: CommandContext, file: string, cwd: stri
   // D-13: the third accord review and later run only after the owner's yes
   if (result.next >= 3) say(`ask: round ${result.next} runs only after the owner's yes (${result.counted.length} accord reviews are already on the pull request)`);
   say(`marker: ${formatMarker(result.next, headSha)}`);
-  if (options.out !== undefined) say(`file: ${writeAgentFile(ctx.root, DIFF_FOLDER, options.out, threadsText(result.counted, markedBodies(reviews)))}`);
+  if (options.out !== undefined) say(`file: ${writeAgentFile(ctx.root, DIFF_FOLDER, options.out, threadsText(result.counted, markedBodies(reviews, ancestor)))}`);
   return 0;
 }

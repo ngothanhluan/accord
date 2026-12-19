@@ -1526,7 +1526,8 @@ describe('a ticket at a stage', () => {
         copies.forEach((copy, i) => expect(copy, `${dir}/accord/${FILES[i]} renders`).toBeDefined());
         for (const copy of copies) expect(FRONTMATTER.test(withoutMarker(copy?.text ?? '')), `${copy?.path} has no frontmatter block`).toBe(false);
         for (const name of ['ci.md', 'deferred.md', 'writer.md']) expect(files.some((f) => f.path === `${dir}/accord/${name}`), `${dir}/accord/${name} is no bare child of the accord folder`).toBe(false);
-        const verify = files.find((f) => f.path === `${dir}/accord/verify.md`)?.text ?? '';
+        // D-08: the './verify-deferred.md' name moved into verify-report.md, so verify.md is read together with that sibling.
+        const verify = stageWithSibling('verify.md', 'verify-report.md', dir);
         for (const name of ['./verify-ci.md', './verify-deferred.md', './verify-writer.md', './resume.md', './build.md']) expect(verify, `${dir}: verify.md names ${name}`).toContain(name);
         expect(verify, `${dir}: verify.md no longer names the build command`).not.toContain('accord-build');
         const section = stageSection(files.find((f) => f.path === `${dir}/accord/SKILL.md`)?.text ?? '');

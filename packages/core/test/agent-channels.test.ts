@@ -12,7 +12,7 @@ const NAMES_PRODUCT = /\bproduct\//;
 
 /** The agents rendered from one source, by the source's own rendered name: the final reviewer from the reviewer's, and (Phase 11 D-07) each UI variant from the executor's or the reviewer's. */
 const RENDERED_FROM: Readonly<Record<string, readonly string[]>> = {
-  'accord-reviewer': ['accord-reviewer', 'accord-final-reviewer', 'accord-reviewer-ui'],
+  'accord-reviewer': ['accord-reviewer', 'accord-final-reviewer', 'accord-reviewer-ui', 'accord-final-reviewer-ui'],
   'accord-executor': ['accord-executor', 'accord-executor-ui'],
 };
 
@@ -47,7 +47,7 @@ describe('every agent that reads product files has a CLI channel (08.5-09)', () 
   it('risk:regression every agent that reads product files has a CLI channel after this phase (8.5-ac-18 D-04)', () => {
     expect(uncovered(agents)).toEqual([]);
     expect(Object.keys(AGENT_CHANNELS).sort()).toEqual(
-      ['accord-critic', 'accord-executor', 'accord-executor-ui', 'accord-final-reviewer', 'accord-foreign-reviewer', 'accord-judge', 'accord-planner', 'accord-reviewer', 'accord-reviewer-ui', 'accord-scout'],
+      ['accord-critic', 'accord-executor', 'accord-executor-ui', 'accord-final-reviewer', 'accord-final-reviewer-ui', 'accord-foreign-reviewer', 'accord-judge', 'accord-planner', 'accord-reviewer', 'accord-reviewer-ui', 'accord-scout'],
     );
     // each channel's command is something a rendered skill file of some tool tells a session to run
     const rendered = skillTargets({ ...config(), runtimes: ['claude', 'codex', 'cursor', 'copilot'] })
@@ -89,7 +89,7 @@ describe('every agent that reads product files has a CLI channel (08.5-09)', () 
       expect(NAMES_PRODUCT.test(text), key).toBe(false);
     }
     // the reviewer's package and the judge's file carry the three files, so the reviewer's duty line points at the package
-    for (const name of ['accord-reviewer', 'accord-final-reviewer', 'accord-reviewer-ui', 'accord-judge'])
+    for (const name of ['accord-reviewer', 'accord-final-reviewer', 'accord-reviewer-ui', 'accord-final-reviewer-ui', 'accord-judge'])
       for (const kind of ['conventions', 'glossary', 'rules'] as const) expect(ROLE_BLOCKS[(AGENT_CHANNELS[name] as { role: keyof typeof ROLE_BLOCKS }).role], `${name}: ${kind}`).toContain(kind);
     expect(ROLE_BLOCKS['lane-s-session']).toEqual(expect.arrayContaining(['conventions', 'glossary', 'rules', 'rejected']));
     // the foreign reviewer has no ticket, so no glossary and no rules reach it (decision 7)

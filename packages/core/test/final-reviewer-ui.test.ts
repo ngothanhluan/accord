@@ -1,7 +1,7 @@
 // The final review's UI lens gets its own agent, rendered at the final reviewer's model, and the dispatch hook accepts it at the final reviewer's pairs.
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { agentTargets, checkReviewerDispatch, loadSnapshot, REVIEWER_AGENTS, UI_FINAL_REVIEWER } from '../src/index.js';
+import { agentTargets, AGENT_CHANNELS, checkReviewerDispatch, EPIC_ROLES, loadSnapshot, REVIEWER_AGENTS, UI_FINAL_REVIEWER } from '../src/index.js';
 import type { AccordConfig } from '../src/index.js';
 import { approved } from './helpers/approve.js';
 import { CONFIG, laneTicket, PLAN } from '../../../test/helpers/lane.js';
@@ -60,5 +60,12 @@ describe('the hook judges accord-final-reviewer-ui at the final reviewer pairs (
     // sonnet is the per-round reviewer's model: the final UI agent is not allowed it
     expect(checkReviewerDispatch(snap, 'T-1', UI_FINAL_REVIEWER, 'sonnet', 'medium', true)).toContain('model=opus effort=medium');
     expect(checkReviewerDispatch(snap, 'T-1', 'accord-reviewer-ui', 'sonnet', 'medium', true)).toBeUndefined();
+  });
+});
+
+describe('the epic roles and the product channel know the final UI reviewer (D-04)', () => {
+  it('risk:regression the product channel of accord-final-reviewer-ui is accord review-package with the reviewer role, and EPIC_ROLES holds it after accord-final-reviewer (D-04)', () => {
+    expect(AGENT_CHANNELS[UI_FINAL_REVIEWER]).toEqual({ command: 'accord review-package', role: 'reviewer' });
+    expect(EPIC_ROLES.indexOf(UI_FINAL_REVIEWER)).toBe(EPIC_ROLES.indexOf('accord-final-reviewer') + 1);
   });
 });

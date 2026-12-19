@@ -167,3 +167,43 @@ it('risk:regression lens names are compared exactly: lens:db is not counted for 
   expect(repeated(r.lines), r.out).toEqual([]);
   expect(r.lines.filter((l) => l.startsWith('fact: finding-kinds-skipped:')).join('\n'), r.out).toContain('lens:db (2 tickets)');
 });
+
+const SLOP_FILE_TEXT = '# Slop patterns\n\n## Patterns\n\n- team-only: line /x/ — a line only this team flags\n';
+
+it('risk:regression a slop: kind counts for a shipped id, a structural kind and an id of the team slop file, and a made-up one is left out and named (RVT-04)', async () => {
+  const kinds = ['slop:empty-catch', 'slop:file-growth', 'slop:team-only', 'slop:made-up'];
+  const files: Files = { 'accord/product/slop.md': SLOP_FILE_TEXT };
+  doneWith(files, 'D-1', FINDING_KIND_FROM, kinds.map((k, i) => finding('Must', i + 1, k)));
+  doneWith(files, 'D-2', FINDING_KIND_FROM, kinds.map((k, i) => finding('Must', i + 1, k)));
+  const r = await audit(sandbox(files));
+  expect(r.code, r.out).toBe(0);
+  const gaps = repeated(r.lines);
+  expect(gaps, r.out).toHaveLength(3);
+  for (const kind of kinds.slice(0, 3)) expect(gaps.filter((g) => g.includes(`${kind} was reported in 2 done tickets: D-1, D-2`)), r.out).toHaveLength(1);
+  expect(gaps.join('\n')).not.toContain('slop:made-up');
+  const skipped = r.lines.filter((l) => l.startsWith('fact: finding-kinds-skipped:'));
+  expect(skipped, r.out).toEqual(['fact: finding-kinds-skipped: 1 recorded kinds name no lens file and no slop pattern, so they are not counted: slop:made-up (2 tickets)']);
+});
+
+it('risk:regression a team slop id is not counted when the default branch holds no accord/product/slop.md (RVT-04)', async () => {
+  const files: Files = {};
+  doneWith(files, 'D-1', FINDING_KIND_FROM, [finding('Must', 1, 'slop:team-only')]);
+  doneWith(files, 'D-2', FINDING_KIND_FROM, [finding('Must', 1, 'slop:team-only')]);
+  const r = await audit(sandbox(files));
+  expect(r.code, r.out).toBe(0);
+  expect(repeated(r.lines), r.out).toEqual([]);
+  expect(r.lines.filter((l) => l.startsWith('fact: finding-kinds-skipped:')).join('\n'), r.out).toContain('slop:team-only (2 tickets)');
+});
+
+/** `count` finished tickets each holding a Must of kind lens:db and one of kind slop:team-only, with the lens file and the slop file on main. */
+function familyRepo(count: number): string {
+  const files: Files = { 'accord/lenses/db.md': '# Lens db\n', 'accord/product/slop.md': SLOP_FILE_TEXT };
+  for (let i = 1; i <= count; i++) doneWith(files, `D-${i}`, FINDING_KIND_FROM, [finding('Must', 1, 'lens:db'), finding('Must', 2, 'slop:team-only')]);
+  return sandbox(files);
+}
+
+it('risk:resource accord audit starts as many git processes for twelve done tickets recording lens: and slop: kinds as for two (RVT-04)', async () => {
+  const few = await spawns(familyRepo(2));
+  const many = await spawns(familyRepo(12));
+  expect(many.length, `${many.length} git processes with 12 tickets, ${few.length} with 2`).toBe(few.length);
+}, 120_000);

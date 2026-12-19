@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Writable } from 'node:stream';
-import { archiveDueGaps, baselineGap, branchGaps, branchIdOf, claimPinBefore, countedKinds, cycleCarriedGaps, cyclesOf, deferredGaps, DEFERRED_MARK_FROM, draftAge, draftStaleGaps, existingKinds, FINDING_KIND_FROM, isOpenWork, KIND_IDS_SHOWN, kindGaps, LENS_DIR, knownTicketId, leftoverGaps, loadSnapshot, normaliseKey, ownerDeferred, removableBaseline, repeatedKinds, SAFE_BRANCH, SAFE_ID, selectArchive, statusRows, ticketIdleGaps, workOf } from '@accord-dev/accord-core';
+import { archiveDueGaps, baselineGap, branchGaps, branchIdOf, claimPinBefore, countedKinds, cycleCarriedGaps, cyclesOf, DEFAULT_SLOP, deferredGaps, DEFERRED_MARK_FROM, draftAge, draftStaleGaps, existingKinds, FINDING_KIND_FROM, isOpenWork, KIND_IDS_SHOWN, kindGaps, LENS_DIR, knownTicketId, leftoverGaps, loadSnapshot, normaliseKey, ownerDeferred, removableBaseline, repeatedKinds, SAFE_BRANCH, SAFE_ID, selectArchive, slopSpec, SLOP_FILE, statusRows, STRUCTURAL_KINDS, ticketIdleGaps, workOf } from '@accord-dev/accord-core';
 import type { AuditFact, AuditGap, ClaimPin, ClaimRefFact, OldDraft, OwnerDeferred, RepoSnapshot } from '@accord-dev/accord-core';
 import type { CommandContext } from '../run.js';
 import { NOT_CHECKED } from './audit-health.js';
@@ -592,12 +592,21 @@ interface KindNames {
   lensError: () => string | undefined;
 }
 
-function kindNames(root: string, ref: string): KindNames {
+/** The lens names are the lens files of `ref`; the slop names are the shipped pattern ids, the structural kinds and the ids of the team slop file at `ref`, whose rows may also rewrite a shipped one. */
+function kindNames(root: string, ref: string, onRef: RepoSnapshot): KindNames {
   let lenses: Set<string> | undefined;
+  let slops: Set<string> | undefined;
   let lensError: string | undefined;
   return {
     exists: (family, name) => {
-      if (family === 'slop') return true;
+      if (family === 'slop') {
+        if (slops === undefined) {
+          const text = gitFilesAt(root, ref, [SLOP_FILE])[SLOP_FILE];
+          const team = text === undefined ? [] : slopSpec({ ...onRef, files: { ...onRef.files, [SLOP_FILE]: text } }).patterns;
+          slops = new Set([...DEFAULT_SLOP.patterns, ...team].map((p) => p.id).concat(STRUCTURAL_KINDS));
+        }
+        return slops.has(name);
+      }
       if (lenses === undefined) {
         const read = readLensFiles(root, ref);
         lensError = read.error === undefined ? undefined : firstLine(read.error);
@@ -689,7 +698,7 @@ function auditDone(ctx: CommandContext, facts: AuditFact[], gaps: AuditGap[]): v
     const reviewed = finished.filter((id) => hasKindedFindings(onRef, id));
     const claimFacts = gitClaimFactsMany(ctx.root, [...new Set([...itemsOf.keys(), ...reviewed])], ctx.snapshot.config);
     deferredPass(onRef, itemsOf, claimFacts, facts, gaps);
-    kindPass(onRef, reviewed, claimFacts, kindNames(ctx.root, ref), facts, gaps);
+    kindPass(onRef, reviewed, claimFacts, kindNames(ctx.root, ref, onRef), facts, gaps);
   } catch (err) {
     facts.push({ name: 'deferred-marks', value: `not checked (the ledgers could not be read: ${firstLine(err)})` });
     facts.push({ name: 'finding-kinds', value: `not checked (the ledgers could not be read: ${firstLine(err)})` });

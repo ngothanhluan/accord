@@ -17,8 +17,8 @@ const SHA = /^[0-9a-f]{7,40}$/i;
 const SECURITY_LINE = /^(?:[-*]\s+)?security:(.*)$/i;
 // Phase 11 D-05: a version 2 review round's lens line, after at most one list marker: `Lens: <name> ran`, the name by the lens name rule; any other `Lens:` line is kept as unread.
 const LENS_LINE = /^(?:[-*]\s+)?lens:\s*(.*)$/i;
-// A `### Lens <name>` heading inside a round, the line `accord record round --lens` writes above the findings of that lens; any other heading of three to six `#` ends the stretch it covers.
-const LENS_HEADING = /^### Lens ([a-z0-9][a-z0-9-]*)$/;
+// A `### Lens <name>` heading inside a round, the line `accord record round --lens` writes above the findings of that lens; the writer reads it with this same pattern, and the name is the lens name rule's (lower-case letters, digits and hyphens). Any other heading of three to six `#` ends the stretch it covers.
+export const LENS_HEADING = /^### Lens ([a-z0-9][a-z0-9-]*)$/;
 const ANY_HEADING = /^#{3,6} /;
 // GitHub #521: a version 2 review round's answer on an approach risk the owner accepted, after at most one list marker; any other line that starts `Approach risk` is kept as unread. Case does not matter, as for the Security line.
 export const APPROACH_RISK_START = /^(?:[-*]\s+)?approach risk\b/i;

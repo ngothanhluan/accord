@@ -15,7 +15,7 @@ import { SECRET_FIX, secretProblem } from '../product/secret.js';
 import { riskSet } from './answers.js';
 import { kindListText, KIND_SYNTAX } from './kinds.js';
 import type { RoundKind } from './next.js';
-import { APPROACH_RISK_START, approachRiskPlace, cutFinding, cycleOpen, parseRounds, readPlaces } from './record.js';
+import { APPROACH_RISK_START, approachRiskPlace, cutFinding, cycleOpen, LENS_HEADING, parseRounds, readPlaces } from './record.js';
 
 /** One reason a reply or the record cannot be written: the line (of the reply, or of the record as it would read) and what to do. */
 export interface AppendFault {
@@ -322,8 +322,9 @@ function blockLines(marks: ReplyMark[]): Entry[] {
   return out;
 }
 
-const FINDING_LINE_2 = /^(?:Must|Should|Nice) [1-9][0-9]*/;
-const FINDING_LINE_1 = /^[1-9][0-9]*\. (?:Must|Should|Nice) /;
+// A finding line may carry one list marker, as the reader's cutFinding accepts it; without that an appended reply would land after the round's Security and Lens lines.
+const FINDING_LINE_2 = /^(?:[-*+]\s+)?(?:Must|Should|Nice) [1-9][0-9]*/;
+const FINDING_LINE_1 = /^(?:[-*+]\s+)?[1-9][0-9]*\. (?:Must|Should|Nice) /;
 const SECURITY_LINE = /^(?:[-*+]\s+)?security:/i;
 
 /**
@@ -447,7 +448,7 @@ export function appendRound(kind: RoundKind, recordText: string | undefined, rep
     // a copied line and the lens line are searched in the last round only: the gates read them from the round they belong to, so a line an earlier round holds does not stand for this one
     const inRound = (text: string): boolean => section().some((i) => lines[i].text.trim() === text);
     // the heading is not repeated when the last `### Lens` line above the insertion point already names this lens
-    const lastHeading = lines.slice(at, insertAt).map((l) => /^### Lens ([a-z0-9][a-z0-9-]*)$/.exec(l.text.trim())?.[1]).filter((n) => n !== undefined).pop();
+    const lastHeading = lines.slice(at, insertAt).map((l) => LENS_HEADING.exec(l.text.trim())?.[1]).filter((n) => n !== undefined).pop();
     lines.splice(insertAt, 0, ...(lastHeading === sectionName ? [] : sectionLine), ...findingLines, ...copiedLines.filter((c) => !inRound(c.text)));
     if (review && security !== undefined) {
       const existing = section().find((i) => SECURITY_LINE.test(lines[i].text.trim()));

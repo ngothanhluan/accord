@@ -16,7 +16,8 @@ export const MAX_REPORTS = 200;
 export const MAX_REPORT_BYTES = 65536;
 
 const FIX_NAME = /^fix-[0-9]{1,9}\.md$/;
-const PLACES_LINE = /^places checked: ([0-9]+(?:\.[0-9]+)?): (.*)$/;
+// the finding token, then from cycle 2 ` cycle <c>`, then `: <places>`; a line with no cycle part is read as cycle 1 by the one that matches it
+const PLACES_LINE = /^places checked: ([0-9]+(?:\.[0-9]+)?)(?: cycle ([1-9][0-9]*))?: (.*)$/;
 
 /** The `places checked:` lines of one report text, each as the finding token and its places as written (trimmed; a trailing `…` or `...` dropped). */
 function placesOf(text: string): FixReport['places'][number][] {
@@ -25,12 +26,12 @@ function placesOf(text: string): FixReport['places'][number][] {
   for (const raw of body.split(/\r?\n/)) {
     const m = PLACES_LINE.exec(raw.trim());
     if (m === null) continue;
-    const places = m[2]
+    const places = m[3]
       .replace(/\s*(?:…|\.\.\.)\s*$/, '')
       .split(',')
       .map((p) => p.trim())
       .filter((p) => p !== '');
-    out.push({ n: m[1], places });
+    out.push({ n: m[1], ...(m[2] === undefined ? {} : { cycle: Number(m[2]) }), places });
   }
   return out;
 }

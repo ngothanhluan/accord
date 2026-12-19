@@ -13,7 +13,7 @@ import type { AccordConfig } from '../src/index.js';
 import { DONE_R_RULES, DONE_RULES, DONE_S_RULES, PLAN_R_RULES, READY_RULES } from '../src/gate/rules.js';
 import { RULES } from '../src/lint/rules.js';
 import { readSource } from '../src/skills/render.js';
-import { stagePath } from './helpers/stage-files.js';
+import { stagePath, stageWithSibling } from './helpers/stage-files.js';
 
 const skillsDir = fileURLToPath(new URL('../skills/', import.meta.url));
 const BOM = String.fromCharCode(0xfeff);
@@ -723,7 +723,7 @@ it('ac-3 each new mention names the step or event at which to read its file and 
   const D = 'at step 5';
   const vague = /\b(?:when|if|as) (?:needed|necessary|required)\b/i;
   const expectations: [string, string, string][] = [
-    ['accord/SKILL.md', './finish.md', A],
+    ['accord/lane-routes.md', './finish.md', A],
     ['accord-debug/SKILL.md', './worktree.md', B],
     ['accord-debug/SKILL.md', './ids.md', C],
     ['accord-debug/SKILL.md', './debug-comment.md', 'at steps 3 and 4'],
@@ -1504,7 +1504,9 @@ describe('a ticket at a stage', () => {
         expect(files.some((f) => f.path === `${dir}/accord/record.md`), `${dir}/accord/record.md is no bare child of the accord folder`).toBe(false);
         const review = files.find((f) => f.path === `${dir}/accord/review.md`)?.text ?? '';
         for (const name of ['./review-record.md', './review-security.md']) expect(review, `${dir}: review.md names ${name}`).toContain(name);
-        for (const name of ['./plan.md', './build.md']) expect(review, `${dir}: review.md names ${name} where it named the command`).toContain(name);
+        // ./plan.md moved with the plan-gap bullet into review-classify.md (D-08): the stage and its sibling are read together
+        const reviewAndClassify = stageWithSibling('review.md', 'review-classify.md', dir);
+        for (const name of ['./plan.md', './build.md']) expect(reviewAndClassify, `${dir}: review.md names ${name} where it named the command`).toContain(name);
         for (const command of ['accord-plan', 'accord-build']) expect(review, `${dir}: review.md still names the ${command} command`).not.toContain(command);
         const section = stageSection(files.find((f) => f.path === `${dir}/accord/SKILL.md`)?.text ?? '');
         for (const name of FILES) expect(section, `${dir}: the stage section names ./${name}`).toContain('./' + name);
@@ -1524,7 +1526,8 @@ describe('a ticket at a stage', () => {
         copies.forEach((copy, i) => expect(copy, `${dir}/accord/${FILES[i]} renders`).toBeDefined());
         for (const copy of copies) expect(FRONTMATTER.test(withoutMarker(copy?.text ?? '')), `${copy?.path} has no frontmatter block`).toBe(false);
         for (const name of ['ci.md', 'deferred.md', 'writer.md']) expect(files.some((f) => f.path === `${dir}/accord/${name}`), `${dir}/accord/${name} is no bare child of the accord folder`).toBe(false);
-        const verify = files.find((f) => f.path === `${dir}/accord/verify.md`)?.text ?? '';
+        // D-08: the './verify-deferred.md' name moved into verify-report.md, so verify.md is read together with that sibling.
+        const verify = stageWithSibling('verify.md', 'verify-report.md', dir);
         for (const name of ['./verify-ci.md', './verify-deferred.md', './verify-writer.md', './resume.md', './build.md']) expect(verify, `${dir}: verify.md names ${name}`).toContain(name);
         expect(verify, `${dir}: verify.md no longer names the build command`).not.toContain('accord-build');
         const section = stageSection(files.find((f) => f.path === `${dir}/accord/SKILL.md`)?.text ?? '');

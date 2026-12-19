@@ -1876,6 +1876,34 @@
       "cover": "rule",
       "where": "packages/core/skills/accord/lane-r.md",
       "text": "Run `accord gate done <id>` and fix what it prints."
+    },
+    {
+      "file": "packages/core/skills/accord/SKILL.md",
+      "rule": "- A ticket without `lane:` follows the 0.1.0 contract. Offer to add `lane: M` and the lane headings; do it only on a yes.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/lane-routes.md",
+      "text": "A ticket without `lane:` follows the 0.1.0 contract. Offer to add `lane: M` and the lane headings; do it only on a yes."
+    },
+    {
+      "file": "packages/core/skills/accord/review.md",
+      "rule": "- A plan gap goes back to `./plan.md` as a re-plan, where the critic runs again; with the plan stage off, stop and ask the owner.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/review-classify.md",
+      "text": "A plan gap goes back to `./plan.md` as a re-plan, where the critic runs again; with the plan stage off, stop and ask the owner."
+    },
+    {
+      "file": "packages/core/skills/accord/review.md",
+      "rule": "- An intent gap stops the run and asks the owner.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/review-classify.md",
+      "text": "An intent gap stops the run and asks the owner."
+    },
+    {
+      "file": "packages/core/skills/accord/verify.md",
+      "rule": "- the Must and Should items `accord deferred <id>` prints, then follow `./verify-deferred.md` after the owner's step-5 answer;",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/verify-report.md",
+      "text": "the Must and Should items `accord deferred <id>` prints, then follow `./verify-deferred.md` after the owner's step-5 answer;"
     }
   ],
   "legacy": [
@@ -1891,7 +1919,7 @@
       "file": "packages/core/skills/accord/SKILL.md",
       "text": "- A ticket without `lane:` follows the 0.1.0 contract. Offer to add `lane: M`",
       "cover": "rule",
-      "where": "packages/core/skills/accord/SKILL.md",
+      "where": "packages/core/skills/accord/lane-routes.md",
       "quote": "A ticket without `lane:` follows the 0.1.0 contract",
       "plan": "10-18"
     },
@@ -2184,6 +2212,14 @@
       "where": "packages/core/skills/accord/verify.md",
       "quote": "Under `review: human` the 0.1.0 human layer stays: a person ticks `verified:` by hand with the same values and `status: closed`",
       "plan": "16-03"
+    },
+    {
+      "file": "packages/core/skills/accord/review.md",
+      "text": "- From ruleset 0.24.0 no Nice goes to the ledger; an earlier `ruleset:` line, or none, keeps it under `## Deferred`, not fixed.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/review-classify.md",
+      "quote": "From ruleset 0.24.0 no Nice goes to the ledger; an earlier `ruleset:` line, or none, keeps it under `## Deferred`, not fixed.",
+      "plan": "21-02"
     }
   ]
 }

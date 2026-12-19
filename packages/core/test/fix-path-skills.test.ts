@@ -29,7 +29,7 @@ it('risk:regression the review stage builds every fix brief with accord brief --
     }
     const step4 = between(skill, '4. **Classify.**', '5. **Converged**');
     const fix = between(step4, 'Fix every Must and Should marked `patch`', 'When it reports');
-    const redispatch = between(step4, 'When it reports', 'Copy every Ruling');
+    const redispatch = between(step4, 'When it reports', 'Rulings, plan gaps, intent gaps and Nice findings');
     const final = between(skill, '7. **Final review.**', '8. **Record.**');
     for (const [name, part] of [
       ['step 4 fix bullet', fix],

@@ -4,7 +4,7 @@
 import { expect, it } from 'vitest';
 import { agentTargets, appendRound, skillDirs, skillTargets } from '../src/index.js';
 import type { AccordConfig } from '../src/index.js';
-import { stagePath } from './helpers/stage-files.js';
+import { stagePath, stageWithSibling } from './helpers/stage-files.js';
 
 const all: AccordConfig = {
   accord: '0.1.0',
@@ -169,8 +169,11 @@ it('risk:regression review-record names the judge step on accord round\'s refusa
 
 it('risk:regression review sends no Nice to the ledger from ruleset 0.24.0 and a ticket with an earlier ruleset still does (10-ac-20, D-14)', () => {
   expect(
-    eachSkill('review', undefined, (text) =>
-      lacks(STEP4(text), ['From ruleset 0.24.0 no Nice goes to the ledger; an earlier `ruleset:` line, or none, keeps it under `## Deferred`, not fixed.']),
+    // the sentence moved from step 4 into review-classify.md (D-08), which the stage points to from step 4: it is read in the stage and its sibling
+    eachFile(
+      (dir) => stagePath('review', undefined, dir),
+      (_text, path) =>
+        lacks(flat(stageWithSibling('review.md', 'review-classify.md', path.replace(/\/accord\/review\.md$/, ''))), ['From ruleset 0.24.0 no Nice goes to the ledger; an earlier `ruleset:` line, or none, keeps it under `## Deferred`, not fixed.']),
     ),
   ).toEqual([]);
 });
@@ -279,10 +282,13 @@ const section = (text: string, from: string, to: string): string => {
 
 it('risk:regression verify reports the five Rulings with the highest cost if wrong, every accepted and warn line accord round prints, and names accord ci for CI (10-ac-26, 10-ac-23, D-14, D-15)', () => {
   expect(
-    eachSkill('verify', undefined, (text) => [
-      ...lacks(text, [
+    // D-08: the two bullets moved from step 4 into verify-report.md, so the stage is read together with that sibling.
+    eachSkill('verify', undefined, (text, path) => [
+      ...lacks(flat(stageWithSibling('verify.md', 'verify-report.md', path.replace(/\/accord\/verify\.md$/, ''))), [
         'the five Rulings of `## Rulings` with the highest cost if wrong, and the count of the rest;',
         'every `accepted:` and `warn:` line `accord round <id>` prints;',
+      ]),
+      ...lacks(text, [
         'Start `accord ci <id>` as `./verify-ci.md` says',
         "Read `accord ci`'s last line as `./verify-ci.md` says first",
       ]),

@@ -3,7 +3,7 @@
 // accord writes after them), an older one keeps today's brief (D-21, D-22); `--fix <findings file>` builds the brief of a fix executor in the shared layout for any ticket (D-02, D-31).
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { briefText, BUSINESS_RULES_FILE, checkProductText, claimPinBefore, commentProblems, commitRuleLine, commitRuleOf, CONVENTIONS_FILE, FINDING_MAX_LINE, findingsBlock, FIX_REPORT_CONTRACT, GLOSSARY_FILE, judgeProblems, normaliseText, notReadLine, planFile, PRODUCT_RULES_FROM, PRODUCT_TEXT_FROM, REPORT_CONTRACT, stageOff, TASK_REPORT_FROM, TEST_ONLY_LINE, UI_EXECUTOR, withheldLine, workOf } from '@accord-dev/accord-core';
+import { briefText, BUSINESS_RULES_FILE, checkProductText, claimPinBefore, commentProblems, commitRuleLine, commitRuleOf, CONVENTIONS_FILE, FINDING_MAX_LINE, findingsBlock, FIX_REPORT_CONTRACT, FIX_REPORT_KEY_FROM, fixReportContract, GLOSSARY_FILE, judgeProblems, normaliseText, notReadLine, planFile, PRODUCT_RULES_FROM, PRODUCT_TEXT_FROM, REPORT_CONTRACT, stageOff, TASK_REPORT_FROM, TEST_ONLY_LINE, UI_EXECUTOR, withheldLine, workOf } from '@accord-dev/accord-core';
 import type { PlanTask, ProductRead, RepoSnapshot } from '@accord-dev/accord-core';
 import { withClaimPins } from '../load/claim-facts.js';
 import { UsageError } from '../load/fs.js';
@@ -275,6 +275,7 @@ function fixTestLines(ctx: CommandContext, paths: readonly string[]): string[] {
  * findings after the line check, the conventions of the working branch, then only lines accord writes. It has one layout for any claim pin (D-31): no CLI-built fix brief existed before.
  * With no task the work dir is the ticket's own checkout and the fix report is the next `fix-<k>.md`; with a task its worktree and the task's files join the test command. Nothing is
  * written before the findings are read and the task is found.
+ * The report contract follows the claim pin too: a ticket claimed at or after FIX_REPORT_KEY_FROM is shown the qualified `places checked:` line (round, number, and from cycle 2 the review record's cycle), an older claim FIX_REPORT_CONTRACT.
  * One thing follows the claim pin: a ticket claimed at or after PRODUCT_RULES_FROM gets the glossary and the rule index after the conventions, as its task brief does; an older claim gets the fix brief it always had.
  */
 function briefFix(ctx: CommandContext, id: string, n: number | undefined, ticketFile: string, lane: string | undefined, findingsArg: string, cwd: string, testOnly: boolean): string {
@@ -310,7 +311,7 @@ function briefFix(ctx: CommandContext, id: string, n: number | undefined, ticket
     'Work dir: ' + dir,
     WORK_DIR_RULE,
     'Report file: ' + fixReportPath(dir, id, k),
-    ...FIX_REPORT_CONTRACT.split('\n').filter((l) => l !== ''),
+    ...(claimPinBefore(claimed, id, FIX_REPORT_KEY_FROM) ? FIX_REPORT_CONTRACT : fixReportContract(workOf(ctx.snapshot, id)?.rounds?.cycles.length ?? 1)).split('\n').filter((l) => l !== ''),
     ...(repo === undefined ? fixTestLines(ctx, [...paths, ...named]) : repoFixTestLines(ctx, repo, paths)),
     ...(repo === undefined ? commitRuleLines(ctx, id) : []),
     // R-7: the last line accord writes, so executor.md's last-line rule holds and no skill appends a line to a brief by hand

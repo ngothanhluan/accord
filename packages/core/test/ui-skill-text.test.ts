@@ -65,14 +65,16 @@ function between(text: string, from: string, to: string): string {
 it('risk:regression the rendered verify stage sends a ui ticket to ./verify-ui.md in steps 2, 4, 5 and 6 and stays within its byte cap (11-ac-11, D-10, D-16)', () => {
   const bad: string[] = [];
   const files = rendered('verify', 'verify.md');
+  // D-08: step 4's report bullets, with their `./verify-ui.md` pointer and the tier, moved into verify-report.md; both lists are built in the same runtime and directory order, so a stage copy and its sibling share an index.
+  const reports = rendered('verify', 'verify-report.md');
   if (files.length === 0) bad.push('verify.md is not rendered');
-  for (const f of files) {
+  for (const [i, f] of files.entries()) {
     if (f.text === '') {
       bad.push(f.label + ' is missing');
       continue;
     }
     const step2 = between(f.text, '2. **Sync and suite.**', '3. **Verifier.**');
-    const step4 = between(f.text, '4. **Report.**', '5. **Owner.**');
+    const step4 = between(f.text, '4. **Report.**', '5. **Owner.**') + ' ' + (reports[i]?.text ?? '');
     const step5 = between(f.text, '5. **Owner.**', '6. Run `accord gate done');
     const step6 = between(f.text, '6. Run `accord gate done', '7. Report the finish');
     for (const [name, step] of [['2', step2], ['4', step4], ['5', step5]] as const) if (!step.includes('./verify-ui.md')) bad.push(f.label + ' step ' + name + ' does not point to ./verify-ui.md');

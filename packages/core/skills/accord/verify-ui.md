@@ -29,7 +29,7 @@ verified: a screenshot of another commit is no evidence.
 2. Write each answer with the owner's own words to a file outside the working tree, in the operating system's temporary folder, never
    in the repository.
 3. Dispatch a fresh `accord-verifier` in `owner check mode` with the path of `accord/tickets/<id>.md` and that file. Only a fresh
-   verifier writes `verification.md` (`./verify-writer.md`); you never edit it. It rewrites only the `@ui` blocks the answers name.
+   verifier writes `verification.md` (`./verify-writer.md`); you never edit it. It rewrites only the `@ui` blocks the answers name, and records that file's path as `Answers: <path>` in each; `accord gate done` refuses a path inside the repository.
 4. For a `ui_repo` ticket, the `owner check mode` dispatch of item 3 also gets the folder that screen ran from, the clone when there is no worktree, as the last bullet of the last section below says.
 
 A criterion that held is written `Result: pass` with `Tier: owner check`, `Owner: "<the owner's words>"` and, as its evidence, the files the

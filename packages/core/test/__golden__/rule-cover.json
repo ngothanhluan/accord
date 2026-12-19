@@ -1904,6 +1904,20 @@
       "cover": "rule",
       "where": "packages/core/skills/accord/verify-report.md",
       "text": "the Must and Should items `accord deferred <id>` prints, then follow `./verify-deferred.md` after the owner's step-5 answer;"
+    },
+    {
+      "file": "packages/core/agents/verifier.md",
+      "rule": "- In `owner check mode` you get the ticket path and the path of a file with the owner's answers, outside the working tree, and a finished `verification.md`: rewrite only the `@ui` blocks the answers name and keep every other block. An answer that the criterion held is a `pass` with `Tier: owner check`, `Owner: \"<the owner's words>\"` and, as evidence, the files the owner's check exercised, each cited by its path from the repository root; an answer that it did not hold is a `fail`. Never write a pass the answers do not give.",
+      "cover": "rule",
+      "where": "packages/core/agents/verifier.md",
+      "text": "`Answers: <the path of the answers file>`"
+    },
+    {
+      "file": "packages/core/skills/accord/verify-ui.md",
+      "rule": "3. Dispatch a fresh `accord-verifier` in `owner check mode` with the path of `accord/tickets/<id>.md` and that file. Only a fresh verifier writes `verification.md` (`./verify-writer.md`); you never edit it. It rewrites only the `@ui` blocks the answers name.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/verify-ui.md",
+      "text": "records that file's path as `Answers: <path>` in each"
     }
   ],
   "legacy": [
@@ -1960,7 +1974,7 @@
       "file": "packages/core/skills/accord/intent.md",
       "text": "was claimed before the discuss stage or its discuss.md is mapped, and goes on. Ask no yes here: the owner",
       "cover": "cli",
-      "where": "packages/core/src/gate/ready.ts:190",
+      "where": "packages/core/src/gate/ready.ts:199",
       "quote": "' is missing; from accord ' + DISCUSS_FROM + ' the discuss stage writes it",
       "test": "packages/core/test/migration-pin.test.ts:71",
       "plan": "10-20"

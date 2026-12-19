@@ -28,7 +28,7 @@ export const FIX_REPORT_CONTRACT = [
 ].join('\n');
 
 /**
- * D-14: FIX_REPORT_CONTRACT with its `places checked:` line naming the finding by round and number, and from cycle 2 by its cycle too (`<r>.<n> cycle <c>`, the number filled in), the form
+ * FIX_REPORT_CONTRACT with its `places checked:` line naming the finding by round and number, and from cycle 2 by its cycle too (`<r>.<n> cycle <c>`, the number filled in), the form
  * `accord record mark ... fixed` reads for a ticket claimed at or after FIX_REPORT_KEY_FROM. FIX_REPORT_CONTRACT itself stays as it is: a ticket claimed earlier is given it byte for byte.
  */
 export function fixReportContract(cycle: number): string {

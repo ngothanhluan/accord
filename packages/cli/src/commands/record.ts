@@ -424,12 +424,12 @@ function commitOf(root: string, sha: string): string | undefined {
   }
 }
 
-/** The line a fix report writes for finding `p.n` of `cycle`: the round and number, and from cycle 2 the cycle (D-14). */
+/** The line a fix report writes for finding `p.n` of `cycle`: the round and number, and from cycle 2 the cycle. */
 const reportLine = (p: number, n: number, cycle: number): string => `places checked: ${p}.${n}${cycle >= 2 ? ` cycle ${cycle}` : ''}: <place>, ...`;
 
 /**
  * `fixed` for a review finding (audit C #1): the commit and the places come from the newest fix report under `.accord-reports/<id>/` that lists the finding (its newest commit, and its `places checked:` line for the finding), or from the
- * session: the sha given, and `--checked <places>`. A string is the refusal. D-14: for a ticket claimed at or after FIX_REPORT_KEY_FROM a line lists the finding only by its round, cycle and number (`<p>.<n>`, with ` cycle <c>` from cycle 2;
+ * session: the sha given, and `--checked <places>`. A string is the refusal. For a ticket claimed at or after FIX_REPORT_KEY_FROM a line lists the finding only by its round, cycle and number (`<p>.<n>`, with ` cycle <c>` from cycle 2;
  * a line with no cycle is cycle 1), so an old report of another cycle supplies neither commit nor places, and a line that names the finding by a bare number is refused with the form to write; an earlier ticket keeps the bare-number match.
  * `cycle` is the cycle the mark lands in.
  */
@@ -479,7 +479,7 @@ export function recordMark(ctx: CommandContext, id: string, ref: string, words: 
   // an answer that names a place closes nothing unless the working tree holds it: `accord round` would refuse the record, so the verb does first
   if (parsed.answer === 'does-not-hold' || parsed.answer === 'judge-drop') {
     const place = placeParts(parsed.place);
-    // D-02: from JUDGE_PLACE_FROM the place must be a tracked file outside .git/: a path under .git/, an untracked or an ignored file holds no evidence a reviewer can read (a tracked file that is not the finding's own is still accepted)
+    // from JUDGE_PLACE_FROM the place must be a tracked file outside .git/: a path under .git/, an untracked or an ignored file holds no evidence a reviewer can read (a tracked file that is not the finding's own is still accepted)
     if (place !== undefined && !claimPinBefore(claimed, id, JUDGE_PLACE_FROM) && (place.file.split('/')[0].toLowerCase() === '.git' || !trackedPlaces(ctx.root, [place.file]).has(place.file))) {
       ctx.stdout.write(`refused: ${parsed.place} is not a tracked file of this repository (a path under .git/, an untracked or an ignored file holds no evidence); cite a line of a tracked file\n`);
       return 1;

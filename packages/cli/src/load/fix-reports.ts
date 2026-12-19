@@ -16,7 +16,7 @@ export const MAX_REPORTS = 200;
 export const MAX_REPORT_BYTES = 65536;
 
 const FIX_NAME = /^fix-[0-9]{1,9}\.md$/;
-// D-14: the finding token, then from cycle 2 ` cycle <c>`, then `: <places>`; a line with no cycle part is read as cycle 1 by the one that matches it
+// the finding token, then from cycle 2 ` cycle <c>`, then `: <places>`; a line with no cycle part is read as cycle 1 by the one that matches it
 const PLACES_LINE = /^places checked: ([0-9]+(?:\.[0-9]+)?)(?: cycle ([1-9][0-9]*))?: (.*)$/;
 
 /** The `places checked:` lines of one report text, each as the finding token and its places as written (trimmed; a trailing `…` or `...` dropped). */

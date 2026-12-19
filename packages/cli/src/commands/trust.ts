@@ -10,7 +10,8 @@ import type { CommandContext } from '../run.js';
 
 /**
  * The scripts this checkout declares: `tracker.command` only under `tracker.adapter: script` (the one adapter that runs it), `git.sync`, and `build.regenerate`
- * (the build stage runs it only when accord worktree task merge prints it, which it does once it is allowed here), then the convention commands.
+ * (the build stage runs it only when accord worktree task merge prints it, which it does once it is allowed here), then the convention commands, then `ui.screenshots`
+ * (the verify stage runs it only when accord screenshots prints it, which it does once it is allowed here).
  */
 export function declared(ctx: CommandContext): Array<{ kind: ScriptKind; command: string }> {
   const config = ctx.snapshot.config;
@@ -21,6 +22,7 @@ export function declared(ctx: CommandContext): Array<{ kind: ScriptKind; command
   if (config?.commits?.message?.command !== undefined) found.push({ kind: 'commits.message.command', command: config.commits.message.command });
   if (config?.pr?.command !== undefined) found.push({ kind: 'pr.command', command: config.pr.command });
   if (config?.audit?.command !== undefined) found.push({ kind: 'audit.command', command: config.audit.command });
+  if (config?.ui?.screenshots !== undefined) found.push({ kind: 'ui.screenshots', command: config.ui.screenshots });
   return found;
 }
 

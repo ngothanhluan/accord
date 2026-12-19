@@ -47,6 +47,7 @@ import { reposBaseline, reposSet, reposStatus } from './commands/repos.js';
 import { recordClose, recordMark, recordRound, recordVerdict } from './commands/record.js';
 import { round } from './commands/round.js';
 import { scoutCheckCommand } from './commands/scout.js';
+import { screenshots } from './commands/screenshots.js';
 import { skills } from './commands/skills.js';
 import { subject } from './commands/subject.js';
 import { status } from './commands/status.js';
@@ -625,10 +626,18 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
   // Owner decision (2026-11-15): a script the repository declares (`tracker.command`, `git.sync`) runs only after the person allowed it here, once, in a record inside .git.
   program
     .command('trust [script...]')
-    .description('with no script named, show each script accord/config.yml declares (tracker.command under tracker.adapter: script, git.sync, build.regenerate, commits.message.command, pr.command and audit.command) with its command and a digest of the kind and command, and allow nothing; with tracker.command@<digest>, git.sync@<digest>, build.regenerate@<digest>, commits.message.command@<digest>, pr.command@<digest> or audit.command@<digest> named, the digest as shown, allow that script in this repository: a local record inside .git, never committed, bound to the command text, so a changed command asks again and a change to a file the command runs does not; --revoke withdraws the allows of the scripts named, or, with no script named, every allow and the older record files')
+    .description('with no script named, show each script accord/config.yml declares (tracker.command under tracker.adapter: script, git.sync, build.regenerate, commits.message.command, pr.command, audit.command and ui.screenshots) with its command and a digest of the kind and command, and allow nothing; with tracker.command@<digest>, git.sync@<digest>, build.regenerate@<digest>, commits.message.command@<digest>, pr.command@<digest>, audit.command@<digest> or ui.screenshots@<digest> named, the digest as shown, allow that script in this repository: a local record inside .git, never committed, bound to the command text, so a changed command asks again and a change to a file the command runs does not; --revoke withdraws the allows of the scripts named, or, with no script named, every allow and the older record files')
     .option('--revoke', 'withdraw the allows of the scripts named, or every allow of this repository')
     .action((scripts: string[], o: { revoke?: boolean }) => {
       setCode(trust(preflight(opts), scripts, o));
+    });
+
+  // The verify stage runs the ui.screenshots command only when this prints it; the CLI never runs it, as it never runs `regenerate:`.
+  program
+    .command('screenshots <id>')
+    .description("print the ui.screenshots command for a ticket's evidence folder when accord trust allowed it; accord never runs it")
+    .action((id: string) => {
+      setCode(screenshots(preflight(opts), id));
     });
 
   // A stated exception to the pin check, like `--version` and `--help`: it runs as the newer accord against a

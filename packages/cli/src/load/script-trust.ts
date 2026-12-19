@@ -10,13 +10,13 @@ import { join, resolve } from 'node:path';
 import { UsageError } from './fs.js';
 
 /**
- * The repository-declared scripts, named as in accord/config.yml. `build.regenerate` is never run by the CLI; `accord worktree task merge` prints it for the build
- * stage to run only when it is allowed here.
+ * The repository-declared scripts, named as in accord/config.yml. `build.regenerate` and `ui.screenshots` are never run by the CLI: `accord worktree task merge` prints the
+ * first for the build stage and `accord screenshots` prints the second for the verify stage, each only when it is allowed here.
  */
-export type ScriptKind = 'tracker.command' | 'git.sync' | 'build.regenerate' | 'commits.message.command' | 'pr.command' | 'audit.command';
+export type ScriptKind = 'tracker.command' | 'git.sync' | 'build.regenerate' | 'commits.message.command' | 'pr.command' | 'audit.command' | 'ui.screenshots';
 
 /** Every kind, in the order accord trust shows them. */
-export const SCRIPT_KINDS: readonly ScriptKind[] = ['tracker.command', 'git.sync', 'build.regenerate', 'commits.message.command', 'pr.command', 'audit.command'];
+export const SCRIPT_KINDS: readonly ScriptKind[] = ['tracker.command', 'git.sync', 'build.regenerate', 'commits.message.command', 'pr.command', 'audit.command', 'ui.screenshots'];
 
 /** The one record file, in the common git directory; a new name, so an older accord that rewrites the files it knows never opens it. */
 export const TRUST_RECORD = 'accord-trust-v3.json';

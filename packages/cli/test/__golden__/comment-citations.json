@@ -189,7 +189,7 @@
   "packages/core/src/security/entry.ts": 1,
   "packages/core/src/security/match.ts": 14,
   "packages/core/src/security/spec.ts": 9,
-  "packages/core/src/skills/agents.ts": 26,
+  "packages/core/src/skills/agents.ts": 25,
   "packages/core/src/skills/render.ts": 10,
   "packages/core/src/skills/targets.ts": 9,
   "packages/core/src/slop/gate.ts": 3,

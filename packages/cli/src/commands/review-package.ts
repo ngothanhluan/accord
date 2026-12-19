@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
-import { ADVERSARIAL_LENS, ADVERSARIAL_LENS_FROM, approachRisksListed, BUSINESS_RULES_FILE, CHANGED_HEADING, changedTestLine, claimPinBefore, CONVENTIONS_FILE, deliveredLines, deliveredRules, epicBlock, GLOSSARY_FILE, interfaceSigns, isSha, lensesFor, MAP_LAYOUTS, mapLayoutOf, mapPathOf, matchedHunks, outsideScope, packageTriggers, parseLens, PACKAGE_RECORDS_FROM, PRODUCT_RULES_FROM, productBlocks, redFirstTasks, reviewerDispatchLine, rulingTokens, REVIEWER_ROUTE_FROM, reviewerRoute, safeAloneAsked, securityExemptRounds, securitySpec, securityTriggers, SLICE_CHECKS_FROM, SLICE_INTEGRATION_LENS, slopLine, SMELL_LENS, SMELL_LENS_FROM, stageOff, TESTS_BASELINE, triggerKeys, triggerText, UI_LENS, undeclaredFiles, workOf } from '@accord-dev/accord-core';
+import { ADVERSARIAL_LENS, ADVERSARIAL_LENS_FROM, approachRisksListed, BUSINESS_RULES_FILE, CHANGED_HEADING, changedTestLine, claimPinBefore, CONVENTIONS_FILE, deliveredLines, deliveredRules, epicBlock, GLOSSARY_FILE, interfaceSigns, isRepoEntry, isSha, lensesFor, MAP_LAYOUTS, mapLayoutOf, mapPathOf, matchedHunks, outsideScope, packageTriggers, parseLens, PACKAGE_RECORDS_FROM, PRODUCT_RULES_FROM, productBlocks, redFirstTasks, reviewerDispatchLine, rulingTokens, REVIEWER_ROUTE_FROM, reviewerRoute, safeAloneAsked, securityExemptRounds, securitySpec, securityTriggers, SLICE_CHECKS_FROM, SLICE_INTEGRATION_LENS, slopLine, SMELL_LENS, SMELL_LENS_FROM, stageOff, TESTS_BASELINE, triggerKeys, triggerText, UI_LENS, undeclaredFiles, workOf } from '@accord-dev/accord-core';
 import type { LensFile, RepoSnapshot } from '@accord-dev/accord-core';
 import { withClaimPins } from '../load/claim-facts.js';
 import { baseConfigOf, currentBranch, defaultRefOf, gitTracked, UsageError } from '../load/fs.js';
@@ -386,6 +386,9 @@ const uiReviewMapped = (ctx: CommandContext): boolean => ctx.snapshot.config?.ui
 /** D-04: what a package prints under `## Team lenses` when it is a later round, which re-checks the fixes of the lenses round 1 and the final review ran. */
 const LATER_ROUNDS = '(none: later rounds re-check the fixes of the lenses round 1 and the final review ran)';
 
+/** The line under a team lens that names another repository's paths: what accord does not check about it. */
+const OTHER_REPO_NOTE = "note: accord round and accord gate done do not check that this lens ran on another repository's changes";
+
 /** One line of a lens file as the package prints it: no control character and no backslash (a lens file that holds one is a lint problem, and a reviewer never reads it as a path). */
 const lensLine = (text: string): string => printable(text).replace(/\\/g, '/');
 
@@ -404,6 +407,8 @@ function adversarialLine(ctx: CommandContext, id: string, lane: string | undefin
  * The built-in `smell` lens (D-18) says it runs on every lane M, L or P ticket and is dispatched to `accord-reviewer`. The built-in `adversarial` lens prints the line it is given (`adversarialLine`)
  * in place of its mode line: the model and effort of its dispatch and the command that writes the one package it is given. `dispatch` names a dispatch with the model and effort the route resolves
  * for that lens (a ticket claimed at or after REVIEWER_ROUTE_FROM); without it each line names the agent alone, as it did before the lane, lens and trigger keys.
+ * A team lens whose `paths` holds a `<repository>:<path>` entry carries one more line right under its mode line (OTHER_REPO_NOTE), because the round and Done checks read only this repository's changes and so
+ * cannot tell whether the lens ran on another repository's; the heading and the mode line stay as they were.
  */
 function lensBlock(l: LensFile, mapped: boolean, adversarial?: string, dispatch: Dispatch = plainDispatch): string {
   if (l === ADVERSARIAL_LENS && adversarial !== undefined) {
@@ -434,7 +439,8 @@ on_finding: ${l.mode}; on every ui: true ticket; ${run}
 ${l.body.trim()}`;
   }
   const paths = l.paths === undefined ? 'every lane M ticket' : l.paths.map(lensLine).join(', ');
-  return `### Lens ${lensLine(l.name)}\non_finding: ${l.mode}; paths: ${paths}; ${dispatch('accord-reviewer', l.name)} with lens ${lensLine(l.name)}\n\n${l.body.trim()}`;
+  const note = l.paths?.some(isRepoEntry) === true ? `\n${OTHER_REPO_NOTE}` : '';
+  return `### Lens ${lensLine(l.name)}\non_finding: ${l.mode}; paths: ${paths}; ${dispatch('accord-reviewer', l.name)} with lens ${lensLine(l.name)}${note}\n\n${l.body.trim()}`;
 }
 
 /**

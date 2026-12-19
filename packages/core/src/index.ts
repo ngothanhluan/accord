@@ -187,7 +187,7 @@ export { CALL_SIGN, interfaceSigns, matches, outsideScope, scopeLines } from './
 export { DEFAULT_SECURITY, parseSecurityFile, SECURITY_FILE, securityFile, securitySpec } from './security/spec.js';
 export type { SecurityCheck, SecurityPattern, SecuritySpec } from './security/spec.js';
 export { diffFiles, matchedHunks, pathEntryMatches, patternHits, SCAN_LINE_LIMIT, scannedAddedLines, securityTriggers, triggerText } from './security/match.js';
-export { ADVERSARIAL_LENS, BUILT_IN_LENS_NAMES, LENS_DIR, SLICE_INTEGRATION_LENS, SMELL_LENS, UI_LENS, isLensFile, isRunnableLens, lensMatches, lensesFor, parseLens } from './lens/spec.js';
+export { ADVERSARIAL_LENS, BUILT_IN_LENS_NAMES, LENS_DIR, SLICE_INTEGRATION_LENS, SMELL_LENS, UI_LENS, isLensFile, isRepoEntry, isRunnableLens, lensMatches, lensesFor, parseLens } from './lens/spec.js';
 export type { LensFile, LensMode, LensProblem, OtherChange } from './lens/spec.js';
 export { FIND_CAP, capHits, findFacts, hitLine, orderHits, safeLine, safePath } from './find/format.js';
 export type { FindFacts, FindHit, FindSource } from './find/format.js';

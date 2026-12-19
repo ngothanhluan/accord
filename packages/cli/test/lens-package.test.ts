@@ -206,6 +206,9 @@ it('risk:regression a <name>:<path> entry matches the ## Repository <name> diff 
   const text = section(res.out) as string;
   expect(text).toContain('### Lens plain-docs');
   expect(text).toContain('### Lens tools-src\non_finding: ask; paths: tools:src/; dispatch accord-reviewer model=sonnet effort=medium with lens tools-src');
+  // the note sits under the heading and the mode line of a lens that names another repository, followed by the blank line and the checklist; a lens of this repository's paths has none
+  expect(text).toContain("### Lens tools-src\non_finding: ask; paths: tools:src/; dispatch accord-reviewer model=sonnet effort=medium with lens tools-src\nnote: accord round and accord gate done do not check that this lens ran on another repository's changes\n\n- Tools check.");
+  expect(text).toMatch(/### Lens plain-docs\non_finding: [^\n]*\n\n- Plain docs\./);
   expect(text).not.toContain('### Lens tools-docs');
   expect(text).not.toContain('### Lens plain-src');
   expect(text.indexOf('### Lens plain-docs')).toBeLessThan(text.indexOf('### Lens tools-src'));

@@ -364,6 +364,11 @@ export const APPROACH_ACCEPT_FROM = '0.34.0';
  */
 export const UI_WORDING_FROM = '0.36.0';
 
+/**
+ * The release from which a lens mark (` — lens: <name>`) on a finding counts only when the finding stands under a `### Lens <name>` heading of its own round with the same name, which `accord record round --lens` writes; a mark anywhere else is ignored and the finding blocks as a built-in finding does. From the same release a reply's own trailing mark of the lens it is recorded with is not written twice. A ticket claimed under a pin below it keeps the reading and the record lines it was claimed under. Read only through claimPinBefore. It is the next minor after 0.36.1, the newest released heading of CHANGELOG.md at planning; the release pull request sets it to the shipped version if another release ships first, and migration-pin.test.ts follows.
+ */
+export const LENS_SECTION_FROM = '0.37.0';
+
 /** True only when `pin` is a plain x.y.z below `from` and, when `basePin` is a plain x.y.z, not below `basePin`: the rules before `from` hold. */
 export function pinBefore(from: string, pin: string | undefined, basePin?: string): boolean {
   if (pin === undefined || !PLAIN.test(pin) || compare(pin, from) >= 0) return false;

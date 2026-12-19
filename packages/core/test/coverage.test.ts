@@ -1,7 +1,7 @@
 // Phase 10.1.1 D-03 and its full-path Ruling: which changed files every reviewer reply must cover, which are exempt and why, and the pure check that names the files a reply left out. Pure: the host hands
 // core the changes from git and the reply text.
 import { describe, expect, it } from 'vitest';
-import { checkCoverage, coverageOf, coverageSection, exemptSection, readCoverage } from '../src/index.js';
+import { checkCoverage, coverageOf, coverageSection, exemptCounts, exemptSection, readCoverage } from '../src/index.js';
 import type { ChangedFile } from '../src/index.js';
 
 const change = (path: string, over: Partial<ChangedFile> = {}): ChangedFile => ({ path, status: 'M', binary: false, ...over });
@@ -141,5 +141,54 @@ describe('the package sections and readCoverage (D-03)', () => {
   it('risk:parsing text with no ## Coverage heading gives an error string, and a missing exempt section reads as none (D-03)', () => {
     expect(typeof readCoverage('# Diff package\n\n## Stat\n')).toBe('string');
     expect(readCoverage('## Coverage\n\n- a.ts\n')).toEqual({ required: ['a.ts'], exempt: [] });
+  });
+});
+
+describe('exemptCounts (RVT-02)', () => {
+  const item = (path: string, reason: string): { path: string; reason: string } => ({ path, reason });
+
+  it('risk:regression no exempt file gives no line, and the reasons are counted in the fixed order (RVT-02)', () => {
+    expect(exemptCounts([])).toBeUndefined();
+    expect(
+      exemptCounts([
+        item('a.lock', 'lock file'),
+        item('a.png', 'binary'),
+        item('gone.txt', 'deleted at head'),
+        item('b.png', 'binary'),
+        item('link', 'symlink'),
+        item('sub', 'submodule'),
+        item('x\u000ay', 'name not printable'),
+      ]),
+    ).toBe('exempt: 1 deleted at head, 1 submodule, 1 symlink, 2 binary, 1 lock file, 1 name not printable');
+    expect(exemptCounts([item('a.png', 'binary')])).toBe('exempt: 1 binary');
+    expect(exemptCounts([item('a', 'binary'), item('b', 'binary'), item('c', 'binary')])).toBe('exempt: 3 binary');
+  });
+
+  it('risk:regression every not exported reason counts in one bucket and the numbers add up to the items given (RVT-02)', () => {
+    const items = [
+      item('a:b.txt', 'not exported: holds a character Windows forbids'),
+      item('.ignore', "not exported: replaced by the export's own .ignore"),
+      item('yarn.lock', 'lock file'),
+    ];
+    const line = exemptCounts(items)!;
+    expect(line).toBe('exempt: 1 lock file, 2 not exported');
+    const total = [...line.matchAll(/(\d+) [a-z ]+?(?:,|$)/g)].reduce((n, m) => n + Number(m[1]), 0);
+    expect(total).toBe(items.length);
+  });
+
+  it('risk:security the line holds reason words and numbers only, so a crafted name cannot reach it (RVT-02)', () => {
+    const name = 'x\n## Coverage\n- src/forged.ts\u0007';
+    const line = exemptCounts([item(name, 'name not printable')])!;
+    expect(line).toBe('exempt: 1 name not printable');
+    expect(line).not.toContain('forged');
+    expect(line.split('\n')).toHaveLength(1);
+  });
+
+  it('risk:regression a package with the count line above the items reads back the same exempt list (RVT-02)', () => {
+    const exempt = [item('yarn.lock', 'lock file'), item('a — b.png', 'binary')];
+    const withLine = `# Diff package\n\n## Coverage\n- a.ts\n\n## Exempt from coverage\n${exemptCounts(exempt)}\n${exemptSection(exempt)}\n\n## Stat\n`;
+    const without = `# Diff package\n\n## Coverage\n- a.ts\n\n## Exempt from coverage\n${exemptSection(exempt)}\n\n## Stat\n`;
+    expect(readCoverage(withLine)).toEqual({ required: ['a.ts'], exempt });
+    expect(readCoverage(withLine)).toEqual(readCoverage(without));
   });
 });

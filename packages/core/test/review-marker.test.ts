@@ -1,6 +1,6 @@
 // Phase 10.1.1 D-10 (amended: `head=`), D-12, D-13: the accord-review marker and the round reading over GitHub's reviews JSON.
 import { describe, expect, it } from 'vitest';
-import { formatMarker, parseMarker, reviewRounds } from '../src/index.js';
+import { formatMarker, parseMarker, reviewRounds, staleMarkerHead } from '../src/index.js';
 
 const H1 = '1'.repeat(40);
 const H2 = '2'.repeat(40);
@@ -150,5 +150,75 @@ describe('reviewRounds', () => {
   it('risk:parsing a missing login and a missing time are kept readable (D-12)', () => {
     const r = reviewRounds([{ body: formatMarker(1, H1), commit_id: C1, user: null }]);
     expect(r.counted[0]).toMatchObject({ login: '(unknown)', commitId: C1, submittedAt: '', round: 1, head: H1 });
+  });
+});
+
+describe('reviewRounds with an ancestor probe', () => {
+  const spy = (answer: boolean | undefined): { probe: (head: string, commit: string) => boolean | undefined; calls: string[][] } => {
+    const calls: string[][] = [];
+    return {
+      calls,
+      probe: (head, commit) => {
+        calls.push([head, commit]);
+        return answer;
+      },
+    };
+  };
+  const stray = review(formatMarker(1, H1), C2, '2026-12-01T10:00:00Z', 'mallory');
+  const own = review(formatMarker(1, C1), C1, '2026-12-02T10:00:00Z', 'alice');
+
+  it('risk:security a probe answering false skips the review with its reason and leaves next at the count of the others (RVT-01)', () => {
+    const s = spy(false);
+    const r = reviewRounds([stray, own], { ancestor: s.probe });
+    expect(r.skipped).toEqual([`review 1: marker head ${H1.slice(0, 7)} is not an ancestor of the reviewed commit ${C2.slice(0, 7)}`]);
+    expect(r.counted.map((c) => c.login)).toEqual(['alice']);
+    expect(r.next).toBe(2);
+    expect(r.base).toBe(C1);
+    expect(s.calls).toEqual([[H1, C2]]);
+  });
+
+  it('risk:regression a probe answering true or undefined counts the review, so a clone missing a commit never loses a round (RVT-01)', () => {
+    for (const answer of [true, undefined]) {
+      const r = reviewRounds([stray], { ancestor: spy(answer).probe });
+      expect(r.counted.map((c) => c.login), String(answer)).toEqual(['mallory']);
+      expect(r.skipped, String(answer)).toEqual([]);
+      expect(r.next, String(answer)).toBe(2);
+    }
+  });
+
+  it('risk:regression a head equal to the commit (also with an upper-case commit_id) and a marker without head never call the probe (RVT-01)', () => {
+    const s = spy(false);
+    const upper = review(formatMarker(1, C3), C3.toUpperCase(), '2026-12-03T10:00:00Z', 'carol');
+    const older = review('<!-- accord-review: round=1 -->', C2, '2026-12-04T10:00:00Z', 'bob');
+    const r = reviewRounds([own, upper, older], { ancestor: s.probe });
+    expect(r.counted.map((c) => c.login)).toEqual(['alice', 'carol', 'bob']);
+    expect(r.skipped).toEqual([]);
+    expect(s.calls).toEqual([]);
+  });
+
+  it('risk:regression a 64-hex head and commit go through the probe like 40-hex ones (RVT-01)', () => {
+    const head = '3'.repeat(64);
+    const commit = '4'.repeat(64);
+    const s = spy(false);
+    const r = reviewRounds([review(formatMarker(1, head), commit, '2026-12-01T10:00:00Z')], { ancestor: s.probe });
+    expect(s.calls).toEqual([[head, commit]]);
+    expect(r.skipped).toEqual([`review 1: marker head ${head.slice(0, 7)} is not an ancestor of the reviewed commit ${commit.slice(0, 7)}`]);
+    expect(r.next).toBe(1);
+  });
+
+  it('risk:regression without the option every marked review counts as before, and an empty list gives round 1 (RVT-01)', () => {
+    expect(reviewRounds([stray])).toEqual(reviewRounds([stray], {}));
+    expect(reviewRounds([stray]).counted).toHaveLength(1);
+    expect(reviewRounds([], { ancestor: spy(false).probe }).next).toBe(1);
+  });
+
+  it('risk:security staleMarkerHead is true only for a differing head and a probe answering exactly false (RVT-01)', () => {
+    const no = (): boolean => false;
+    expect(staleMarkerHead(H1, C2, no)).toBe(true);
+    expect(staleMarkerHead(H1, C2, () => true)).toBe(false);
+    expect(staleMarkerHead(H1, C2, () => undefined)).toBe(false);
+    expect(staleMarkerHead(C2, C2, no)).toBe(false);
+    expect(staleMarkerHead(undefined, C2, no)).toBe(false);
+    expect(staleMarkerHead(H1, C2, undefined)).toBe(false);
   });
 });

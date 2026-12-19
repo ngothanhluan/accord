@@ -66,7 +66,7 @@ export { loadSnapshot, withArchive } from './load/snapshot.js';
 export { debugHeadings, debugOpen, UNFINISHED_MARKER, unfinishedEpisode, unfinishedLine } from './load/unfinished.js';
 export { isResearchPath, isResearchRecord, recordHeaderFaults, RESEARCH_DIR } from './load/research.js';
 export { parseRounds, approachRiskPlace, cycleOpen, ROUND_RECORD_LINE, ROUND_RECORD_LINE_2 } from './round/record.js';
-export { ACCEPTED_RISK_FROM, ADVERSARIAL_LENS_FROM, AMBIGUOUS_FROM, APPROACH_ACCEPT_FROM, APPROACH_CAP_FROM, claimPinBefore, claimPinError, COMMIT_MESSAGE_FROM, CRITIC_ONCE_FROM, DEFERRED_MARK_FROM, DESIGN_FIRST_FROM, DISCUSS_FROM, DISCUSS_RULINGS_FROM, DOES_NOT_HOLD_FROM, FINDING_KIND_FROM, FIX_RECORD_FROM, GENERIC_KINDS_FROM, GROUNDS_V2_FROM, JUDGE_FROM, LAST_PASS_FROM, LENSES_FROM, LENS_MARK_FROM, NO_NICE_FROM, PACKAGE_RECORDS_FROM, PLAN_CAP_FROM, PLAN_FORMAT_FROM, PLAN_GROUNDS_FROM, PLAN_LARGE_FROM, PLAN_MODEL_FROM, PLAN_SIZE_FROM, PLAN_WAVES_FROM, PR_BODY_BLOCK_FROM, PRODUCT_RULES_FROM, PRODUCT_TEXT_FROM, RECORD_V2_FROM, RED_FIRST_FROM, REPOS_FROM, REVIEWER_ROUTE_FROM, REVIEW_BUDGET_FROM, RULESET_FROM, SECURITY_OFF_FROM, SECURITY_TRIGGER_FROM, SLICE_CHECKS_FROM, SLICES_FROM, SLOP_FROM, SMELL_LENS_FROM, TASK_REPORT_FROM, THREAD_FIX_FROM, TITLE_RULE_FROM, UI_EVIDENCE_FROM, UI_WORDING_FROM, pinAllowsV1, pinBefore, pinOf, rulesetFrom, rulesetOfTicket } from './round/pin.js';
+export { ACCEPTED_RISK_FROM, ADVERSARIAL_LENS_FROM, AMBIGUOUS_FROM, APPROACH_ACCEPT_FROM, APPROACH_CAP_FROM, claimPinBefore, claimPinError, COMMIT_MESSAGE_FROM, CRITIC_ONCE_FROM, DEFERRED_MARK_FROM, DESIGN_FIRST_FROM, DISCUSS_FROM, DISCUSS_RULINGS_FROM, DOES_NOT_HOLD_FROM, FINDING_KIND_FROM, FIX_RECORD_FROM, GENERIC_KINDS_FROM, GROUNDS_V2_FROM, JUDGE_FROM, LAST_PASS_FROM, LENSES_FROM, LENS_MARK_FROM, LENS_SECTION_FROM, NO_NICE_FROM, PACKAGE_RECORDS_FROM, PLAN_CAP_FROM, PLAN_FORMAT_FROM, PLAN_GROUNDS_FROM, PLAN_LARGE_FROM, PLAN_MODEL_FROM, PLAN_SIZE_FROM, PLAN_WAVES_FROM, PR_BODY_BLOCK_FROM, PRODUCT_RULES_FROM, PRODUCT_TEXT_FROM, RECORD_V2_FROM, RED_FIRST_FROM, REPOS_FROM, REVIEWER_ROUTE_FROM, REVIEW_BUDGET_FROM, RULESET_FROM, SECURITY_OFF_FROM, SECURITY_TRIGGER_FROM, SLICE_CHECKS_FROM, SLICES_FROM, SLOP_FROM, SMELL_LENS_FROM, TASK_REPORT_FROM, THREAD_FIX_FROM, TITLE_RULE_FROM, UI_EVIDENCE_FROM, UI_WORDING_FROM, pinAllowsV1, pinBefore, pinOf, rulesetFrom, rulesetOfTicket } from './round/pin.js';
 export { parseDiscuss, REPO_NAME, SLOP_OK, splitRepoPath, taskRepos } from './load/work.js';
 export { FIX_REPORT_CONTRACT, REPORT_CONTRACT, reportReasons } from './gate/task-report.js';
 export { groundsDeferred, groundsFrom, groundsOn, groundsProblems, groundsV2 } from './round/grounds.js';
@@ -171,7 +171,7 @@ export type { OtherReport } from './gate/task.js';
 // Phase 10.1.1 D-05: the pure tar entry reader and its name-safety rules.
 export { tarEntries, unsafeEntryReason, type TarEntry, type TarEntryType } from './tar/entries.js';
 // Phase 10.1.1 D-10, D-12, D-13: the review marker and the round reading over GitHub's reviews JSON.
-export { formatMarker, parseMarker, REVIEW_MARKER_PREFIX, reviewRounds, uncountedState, type CountedReview, type ReviewRounds } from './review/marker.js';
+export { formatMarker, parseMarker, REVIEW_MARKER_PREFIX, reviewRounds, staleMarkerHead, uncountedState, type AncestorProbe, type CountedReview, type ReviewRounds } from './review/marker.js';
 export { scanJUnit, scanJUnitFailures } from './load/junit.js';
 export type { FailureKind } from './load/junit.js';
 export type { TestStatus } from './load/junit.js';
@@ -187,7 +187,7 @@ export { CALL_SIGN, interfaceSigns, matches, outsideScope, scopeLines } from './
 export { DEFAULT_SECURITY, parseSecurityFile, SECURITY_FILE, securityFile, securitySpec } from './security/spec.js';
 export type { SecurityCheck, SecurityPattern, SecuritySpec } from './security/spec.js';
 export { diffFiles, matchedHunks, pathEntryMatches, patternHits, SCAN_LINE_LIMIT, scannedAddedLines, securityTriggers, triggerText } from './security/match.js';
-export { ADVERSARIAL_LENS, BUILT_IN_LENS_NAMES, LENS_DIR, SLICE_INTEGRATION_LENS, SMELL_LENS, UI_LENS, isLensFile, isRunnableLens, lensMatches, lensesFor, parseLens } from './lens/spec.js';
+export { ADVERSARIAL_LENS, BUILT_IN_LENS_NAMES, LENS_DIR, SLICE_INTEGRATION_LENS, SMELL_LENS, UI_LENS, isLensFile, isRepoEntry, isRunnableLens, lensMatches, lensesFor, parseLens } from './lens/spec.js';
 export type { LensFile, LensMode, LensProblem, OtherChange } from './lens/spec.js';
 export { FIND_CAP, capHits, findFacts, hitLine, orderHits, safeLine, safePath } from './find/format.js';
 export type { FindFacts, FindHit, FindSource } from './find/format.js';
@@ -199,7 +199,7 @@ export type { CloseAnswers, CloseFacts, CloseResult } from './cycle/close.js';
 export type { CycleFile, CycleProblem } from './cycle/spec.js';
 export { currentCycle, cycleView } from './cycle/view.js';
 export type { ArchivedGoal, CycleView, GoalRow, LiveGoal } from './cycle/view.js';
-export { LOCK_FILES, PR_LENS_IDS, PR_LENSES, checkCoverage, coverageOf, coverageSection, exemptSection, lensesSection, readCoverage } from './lens/pr.js';
+export { LOCK_FILES, PR_LENS_IDS, PR_LENSES, checkCoverage, coverageOf, coverageSection, exemptCounts, exemptSection, lensesSection, readCoverage } from './lens/pr.js';
 export type { ChangedFile, ExemptFile, PrLensId } from './lens/pr.js';
 export type { DiffFile, DiffHunk, Trigger } from './security/match.js';
 export { DEFAULT_SLOP, parseSlop, SLOP_FILE, slopFile, slopSpec, STRUCTURAL_KINDS } from './slop/spec.js';
@@ -328,7 +328,7 @@ export { changelogEntries, upgradeBody, upgradeNotes, UPGRADE_BODY_CAP } from '.
 export type { ChangelogEntry, ChangelogParts } from './changelog/sections.js';
 export { archiveDueGaps, BASELINE_LISTED, baselineGap, branchGaps, cycleCarriedGaps, deferredGaps, draftAge, draftStaleGaps, leftoverGaps, NO_COMMAND_BRANCH, SAFE_BRANCH, SAFE_ID, ticketIdleGaps } from './audit/hygiene.js';
 export type { ClaimRefFact, OldDraft } from './audit/hygiene.js';
-export { KIND_IDS_SHOWN, kindGaps, repeatedKinds } from './audit/repeated-kinds.js';
+export { existingKinds, KIND_IDS_SHOWN, kindGaps, repeatedKinds } from './audit/repeated-kinds.js';
 export { CODE_LISTED, codeGaps, worstFiles } from './audit/code.js';
 export type { CodeInput } from './audit/code.js';
 export { deferredMark, ownerDeferred, ratingOf } from './tickets/deferred.js';

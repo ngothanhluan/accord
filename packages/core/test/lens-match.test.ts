@@ -1,6 +1,6 @@
 // Phase 11 plan 04 (11-ac-5, D-04, D-05): which team lenses a package's diff names. The lens file is data a team writes; matching is the security file's path-entry matcher, so there is one matcher.
 import { describe, expect, it } from 'vitest';
-import { BUILT_IN_LENS_NAMES, LENS_DIR, lensMatches, lensesFor, lintSnapshot, loadSnapshot, parseLens, SMELL_LENS, UI_LENS } from '../src/index.js';
+import { BUILT_IN_LENS_NAMES, isRepoEntry, LENS_DIR, lensMatches, lensesFor, lintSnapshot, loadSnapshot, parseLens, SMELL_LENS, UI_LENS } from '../src/index.js';
 
 const lens = (name: string, frontmatter: string[], body = '- A check.\n') => parseLens(`${LENS_DIR}${name}.md`, ['---', ...frontmatter, '---', '', body].join('\n'));
 
@@ -39,6 +39,22 @@ describe('lensMatches', () => {
     expect(lensMatches(tools, ['src/a.ts'], [])).toBe(false);
     const plain = lens('plain', ['paths: [src/]']);
     expect(lensMatches(plain, [], [{ name: 'tools', changed: ['src/Tools.cs'] }])).toBe(false);
+  });
+
+  it('risk:parsing isRepoEntry reads a <repository>:<path> entry, and lensMatches treats an entry as another repository\'s exactly when it is true (RVT-05)', () => {
+    expect(isRepoEntry('tools:src/')).toBe(true);
+    expect(isRepoEntry('tools:src/db')).toBe(true);
+    expect(isRepoEntry('src/db/')).toBe(false);
+    expect(isRepoEntry('schema.sql')).toBe(false);
+    expect(isRepoEntry(':src/')).toBe(false);
+    // a repository entry never matches this repository's own paths, a plain entry never matches another repository's
+    for (const entry of ['tools:src/', 'src/']) {
+      const l = lens('x', [`paths: [${entry}]`]);
+      const own = lensMatches(l, ['src/a.ts'], []);
+      const other = lensMatches(l, [], [{ name: 'tools', changed: ['src/a.ts'] }]);
+      expect(own).toBe(!isRepoEntry(entry));
+      expect(other).toBe(isRepoEntry(entry));
+    }
   });
 });
 

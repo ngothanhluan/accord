@@ -82,8 +82,9 @@ it("risk:security a team lens of the default branch is printed when its paths ma
       '### Lens docs (core)',
       '### Lens design (core)',
       '### Lens db (team)',
-      '### Lens tests (team)',
+      '### Lens team:tests (team)',
     ]);
+    expect(res.out).toContain('dispatch accord-foreign-reviewer with lens team:tests');
     expect(res.out).toContain('- Every query is parameterised.');
     expect(res.out).not.toContain('branch-only (team)');
   } finally {
@@ -158,6 +159,7 @@ it('risk:parsing every exemption comes from git: lock file, binary, deleted, sym
     expect(res.err).toBe('');
     expect(res.code).toBe(0);
     expect(section(res.out, '## Exempt from coverage')).toEqual([
+      'exempt: 1 deleted at head, 1 submodule, 1 symlink, 1 binary, 1 lock file',
       '- bin.dat — binary',
       '- link — symlink',
       '- old.txt — deleted at head',
@@ -229,6 +231,21 @@ it('risk:regression the security package holds the coverage sections and no lens
     expect(pkg).not.toContain('## Lenses');
     expect(pkg).not.toContain('### Lens ');
     expect(pkg.indexOf('\n## Coverage\n')).toBeLessThan(pkg.indexOf('\n## Checklist\n'));
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it('risk:regression the plain and the security package both open the exempt section with a count of exempt files per reason (RVT-02)', async () => {
+  const { repo, base, head } = twoCommits({ 'src/a.ts': 'export const a = 1;\n', 'package-lock.json': '{}\n', 'yarn.lock': '\n' });
+  try {
+    for (const argv of [[], ['--security']]) {
+      const res = await run(['diff-package', base, head, ...argv], repo);
+      expect(res.err).toBe('');
+      expect(res.code).toBe(0);
+      expect(section(res.out, '## Exempt from coverage'), argv.join(' ')).toEqual(['exempt: 2 lock file', '- package-lock.json — lock file', '- yarn.lock — lock file']);
+      expect(res.out).toContain('\n## Exempt from coverage\nexempt: 2 lock file\n- package-lock.json');
+    }
   } finally {
     cleanup(repo);
   }

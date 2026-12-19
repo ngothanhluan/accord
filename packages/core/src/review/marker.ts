@@ -55,13 +55,31 @@ export function uncountedState(review: Record<string, unknown>): string | undefi
   return state === 'PENDING' || state === 'DISMISSED' ? state : undefined;
 }
 
+/**
+ * Whether `head` is `commit`, or a commit in its history, as a caller that can ask git sees it: true, false, or undefined when git cannot say (a commit the clone does not hold,
+ * an error). Both are full lower-case hashes.
+ */
+export type AncestorProbe = (head: string, commit: string) => boolean | undefined;
+
+/**
+ * Whether a marked review is left out of the count: its marker names a head that is not its own commit and the probe says that head lies outside that commit's history. A marker
+ * naming a head outside its own commit's history cannot stand for that review. An unknown answer counts, as the owner chose, so a clone that is missing a commit never loses a
+ * round; the CLI prints a note on such a review's line. `commitId` is the review's commit hash, in either case.
+ */
+export function staleMarkerHead(head: string | undefined, commitId: string, ancestor: AncestorProbe | undefined): boolean {
+  if (head === undefined || ancestor === undefined) return false;
+  const commit = commitId.toLowerCase();
+  if (head === commit) return false;
+  return ancestor(head, commit) === false;
+}
+
 function timeOf(at: string): number {
   const t = Date.parse(at);
   return Number.isNaN(t) ? -Infinity : t;
 }
 
 /** D-10, D-12, D-13: the rounds of a pull request over `gh api --paginate --slurp .../reviews` (an array of pages) or one flat array. Never throws. */
-export function reviewRounds(value: unknown): ReviewRounds {
+export function reviewRounds(value: unknown, opts?: { ancestor?: AncestorProbe }): ReviewRounds {
   if (!Array.isArray(value)) return { counted: [], next: 1, skipped: ['the reviews value is not an array'] };
   const items: unknown[] = value.flatMap((v) => (Array.isArray(v) ? (v as unknown[]) : [v]));
   const counted: CountedReview[] = [];
@@ -89,11 +107,16 @@ export function reviewRounds(value: unknown): ReviewRounds {
       skipped.push(`review ${n}: commit_id is missing or not a commit hash`);
       return;
     }
+    const lower = commit.toLowerCase();
+    if (staleMarkerHead(marker.head, lower, opts?.ancestor)) {
+      skipped.push(`review ${n}: marker head ${marker.head!.slice(0, 7)} is not an ancestor of the reviewed commit ${lower.slice(0, 7)}`);
+      return;
+    }
     const login = asRecord(review.user)?.login;
     const at = review.submitted_at;
     const entry: CountedReview = {
       login: typeof login === 'string' && login !== '' ? login : '(unknown)',
-      commitId: commit.toLowerCase(),
+      commitId: lower,
       submittedAt: typeof at === 'string' ? at : '',
       round: marker.round,
     };

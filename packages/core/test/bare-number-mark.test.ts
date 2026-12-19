@@ -19,16 +19,18 @@ it('risk:regression the audit fix names the #<n> mark for a bare-number id (08.9
   expect(gap.fix).toContain(' → declined');
 });
 
-// 08.9.1 review WR-03: an old ` → 42` line on a done ticket cannot be rewritten (gate.done-ticket-edited), so the text says to ask the owner.
-it('risk:regression the audit fix and the audit skill say a done ticket ledger is not edited and the owner is asked (08.9.1 WR-03)', () => {
+// An old ` → 42` line on a done ticket counts as the mark when ticket 42 exists; the ledger of a done ticket is still not edited (gate.done-ticket-edited), so an unmarked item there is for the owner.
+it('risk:regression the audit fix and the audit skill say an old bare mark on a done ticket counts, and an unmarked item is for the owner (RVT-07)', () => {
   const [gap] = deferredGaps([{ id: 'D-1', items: [{ rating: 'Must', text: 'x (Must)' }] }]);
-  for (const p of ['listed again', 'gate.done-ticket-edited', 'ask the owner', 'only an open ticket']) expect(gap.fix).toContain(p);
+  for (const p of ['counts as the mark', 'gate.done-ticket-edited', 'ask the owner', 'only an open ticket']) expect(gap.fix).toContain(p);
+  expect(gap.fix).not.toContain('listed again');
   for (const runtime of ['claude', 'codex'] as const) {
     const audit = skillTargets(config(runtime)).find((f) => f.path.endsWith('/accord-audit/SKILL.md'));
     const text = (audit?.text ?? '').replace(/\s+/g, ' ');
     // The skill never names a rule id (SKILL-04), so the id appears in the fix text only.
-    for (const p of ['listed again', 'is not edited', 'ask the owner', 'only an open ticket'])
+    for (const p of ['counts as a mark', 'is not edited', 'ask the owner', 'only an open ticket'])
       expect(text, runtime + ' audit skill lacks: ' + p).toContain(p);
+    expect(text, runtime + ' audit skill still says listed again').not.toContain('listed again');
   }
 });
 
@@ -55,4 +57,10 @@ it('risk:regression the verify and audit skills name the #<n> mark for a bare-nu
     }
   }
   expect(bad).toEqual([]);
+});
+
+// The rendered audit skill sits under its 6000-byte cap; the new sentence is shorter than the one it replaces, so it must not grow.
+it('risk:regression the rendered audit skill does not grow (RVT-07)', () => {
+  const audit = skillTargets(config('claude')).find((f) => f.path.endsWith('/accord-audit/SKILL.md'));
+  expect(Buffer.byteLength(audit?.text ?? '', 'utf8')).toBeLessThanOrEqual(5899);
 });

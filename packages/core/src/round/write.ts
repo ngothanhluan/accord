@@ -5,7 +5,7 @@
 // The head, the `Security:` line, the `Lens: <name> ran` line and the `Delivered:` lines of a round are the host's facts (options), never typed by a reply.
 import { normaliseText } from '../load/frontmatter.js';
 import { headingKey, scan } from '../load/sections.js';
-import { BUILT_IN_LENS_NAMES } from '../lens/spec.js';
+import { ADVERSARIAL_LENS, BUILT_IN_LENS_NAMES } from '../lens/spec.js';
 import { parseLedger, SLOP_OK } from '../load/work.js';
 import type { Ledger, RoundRecord } from '../model/snapshot.js';
 import { formatDelivered } from '../product/rules.js';
@@ -43,6 +43,8 @@ export interface AppendOptions {
   lensMark?: string;
   /** Review rounds: a `Lens: <name> ran` line is written once in the round. */
   lensRan?: string;
+  /** Review rounds: the findings of a team lens or of the adversarial lens are written under a `### Lens <name>` heading, the one place a lens mark is honoured from LENS_SECTION_FROM. The host passes it only for a ticket claimed at or after that cut-off. */
+  lensSection?: boolean;
   /** Review rounds: the round's `Security:` line, `no pattern matched` or `lens security ran`; with `append`, `ran` replaces the no-trigger line and `none` adds a line only where the round has none. */
   security?: 'none' | 'ran';
   /** A new round: the rules its package delivered, written as `Delivered:` lines after the findings; the host parsed them from the package's own file, so a reply can never name one. Ignored by `append`. */
@@ -137,9 +139,11 @@ const READ_AS = '<n>. <Must|Should|Nice> — <lens> — <finding> — <path>[:<l
 /**
  * The reply, line by line (T-10-21): a forged heading, verdict, Ruling or version line is a fault at its line; a finding line starts a block whose mark lines follow; `failing case:` and `violates:` lines are read and
  * not written; any other non-blank line is prose, skipped and counted. One pass, each line tested against fixed patterns, so the time is linear in the reply. `review` reads the version 2 form of a finding
- * (`<n>. <Severity> — <lens> — <finding> — <location>`, at most one mark of each kind) and the three verbatim line kinds; the critic's form has the finding's text only.
+ * (`<n>. <Severity> — <lens> — <finding> — <location>`, at most one mark of each kind) and the three verbatim line kinds; the critic's form has the finding's text only. `ownMark` is the lens the reply is recorded with, when the
+ * host writes that lens's heading: a numbered finding line that ends ` — lens: <ownMark>` is read as if the reviewer had left that mark out, because accord writes the mark itself and a reviewer's copy would take the place of the location.
+ * The mark is kept when dropping it would leave a line this reader refuses, so the drop adds no refusal.
  */
-function scanReply(reply: string, review: boolean, earlierKinds = false): Scan {
+function scanReply(reply: string, review: boolean, earlierKinds = false, ownMark?: string): Scan {
   const out: Scan = { findings: [], none: undefined, copied: [], prose: 0, faults: [] };
   const lines = normaliseText(reply).split('\n');
   let block: ReplyFinding | undefined;
@@ -222,8 +226,10 @@ function scanReply(reply: string, review: boolean, earlierKinds = false): Scan {
         if (!review) {
           block = { line, severity, text: segmentText(body), marks: [] };
         } else {
-          const parts = body.split(' — ').map((p) => p.trim());
-          if (parts.length < 3 || !LENS_SEGMENT.test(parts[0]) || parts[parts.length - 1] === '' || parts.slice(1, -1).join('').trim() === '') {
+          const readable = (p: string[]): boolean => p.length >= 3 && LENS_SEGMENT.test(p[0]) && p[p.length - 1] !== '' && p.slice(1, -1).join('').trim() !== '';
+          let parts = body.split(' — ').map((p) => p.trim());
+          if (ownMark !== undefined && numbered && parts[parts.length - 1] === `lens: ${ownMark}` && readable(parts.slice(0, -1))) parts = parts.slice(0, -1);
+          if (!readable(parts)) {
             fault(line, `a review finding reads ${READ_AS}: "${shown(trimmed)}"`);
             block = undefined;
             return;
@@ -311,7 +317,7 @@ const SECURITY_LINE = /^(?:[-*+]\s+)?security:/i;
  */
 export function appendRound(kind: RoundKind, recordText: string | undefined, replyText: string, opts: AppendOptions): AppendResult {
   const review = kind === 'review';
-  const scan = scanReply(replyText, review, opts.earlierKinds === true);
+  const scan = scanReply(replyText, review, opts.earlierKinds === true, review && opts.lensSection === true ? opts.lensMark : undefined);
   const base = recordText === undefined || recordText.trim() === '' ? '' : recordText.endsWith('\n') ? recordText : recordText + '\n';
   const before = base === '' ? undefined : parseRounds(opts.file, base, kind);
   const record = (line: number, reason: string): AppendResult => ({ faults: [{ line, of: 'record', reason }] });
@@ -383,6 +389,9 @@ export function appendRound(kind: RoundKind, recordText: string | undefined, rep
 
   const security = opts.security === undefined ? undefined : opts.security === 'ran' ? 'Security: lens security ran' : 'Security: no pattern matched';
   const lensLine = opts.lensRan === undefined ? undefined : `Lens: ${opts.lensRan} ran`;
+  // The heading of a lens's findings: a team lens or the adversarial lens, for a ticket the host passed `lensSection` for, when at least one finding is written.
+  const sectionName = review && opts.lensSection === true && opts.lensMark !== undefined && kept.length > 0 && (!(BUILT_IN_LENS_NAMES as readonly string[]).includes(opts.lensMark) || opts.lensMark === ADVERSARIAL_LENS.name) ? opts.lensMark : undefined;
+  const sectionLine: Entry[] = sectionName === undefined ? [] : [{ text: `### Lens ${sectionName}` }];
   let round: number;
   if (!append) {
     round = (lastCycle?.rounds.length ?? 0) + 1;
@@ -390,7 +399,7 @@ export function appendRound(kind: RoundKind, recordText: string | undefined, rep
     const heading = review ? `## Round ${round} head ${opts.head}${opts.final === true ? ' (final review)' : opts.added === true ? ' (added code round 1)' : ''}` : `## Round ${round} (${round === 1 ? 'whole' : 'diff'})`;
     if (before === undefined) lines.push({ text: version }, { text: '' });
     else lines.push({ text: '' });
-    lines.push({ text: heading }, { text: '' }, ...findingLines);
+    lines.push({ text: heading }, { text: '' }, ...sectionLine, ...findingLines);
     if (kept.length === 0) lines.push({ text: 'No findings', ...(scan.none === undefined ? {} : { reply: scan.none }) });
     lines.push(...copiedLines);
     lines.push(...formatDelivered(opts.delivered ?? []).map((text) => ({ text })));
@@ -418,7 +427,9 @@ export function appendRound(kind: RoundKind, recordText: string | undefined, rep
     }
     // a copied line and the lens line are searched in the last round only: the gates read them from the round they belong to, so a line an earlier round holds does not stand for this one
     const inRound = (text: string): boolean => section().some((i) => lines[i].text.trim() === text);
-    lines.splice(insertAt, 0, ...findingLines, ...copiedLines.filter((c) => !inRound(c.text)));
+    // the heading is not repeated when the last `### Lens` line above the insertion point already names this lens
+    const lastHeading = lines.slice(at, insertAt).map((l) => /^### Lens ([a-z0-9][a-z0-9-]*)$/.exec(l.text.trim())?.[1]).filter((n) => n !== undefined).pop();
+    lines.splice(insertAt, 0, ...(lastHeading === sectionName ? [] : sectionLine), ...findingLines, ...copiedLines.filter((c) => !inRound(c.text)));
     if (review && security !== undefined) {
       const existing = section().find((i) => SECURITY_LINE.test(lines[i].text.trim()));
       if (existing !== undefined) {

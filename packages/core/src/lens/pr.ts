@@ -28,12 +28,14 @@ const edge = (text: string): string => text.replace(/^\n+|\n+$/g, '');
 /**
  * D-02: the blocks of `## Lenses`, without the heading. Each core lens as `### Lens <id> (core)`, a line naming the agent and the lens to dispatch it with, a blank line and the checklist; then each team lens, in
  * the order given, as `### Lens <name> (team)`, a line with its `on_finding` (kept on each finding), its paths and the same dispatch, a blank line and its checklist untouched. A blank line between blocks.
+ * A team lens named like a core lens is printed as `team:<name>`, so its reviewer, its replay row and its owner-facing lines stay apart from the core lens.
  */
 export function lensesSection(team: LensFile[]): string {
   const core = PR_LENSES.map((l) => `### Lens ${l.name} (core)\ndispatch accord-foreign-reviewer with lens ${l.name}\n\n${edge(l.body)}`);
   const own = team.map((l) => {
     const paths = l.paths === undefined || l.paths.length === 0 ? 'every change' : l.paths.join(', ');
-    return `### Lens ${l.name} (team)\non_finding: ${l.mode}, kept on each finding; paths: ${paths}; dispatch accord-foreign-reviewer with lens ${l.name}\n\n${edge(l.body)}`;
+    const label = (PR_LENS_IDS as readonly string[]).includes(l.name) ? `team:${l.name}` : l.name;
+    return `### Lens ${label} (team)\non_finding: ${l.mode}, kept on each finding; paths: ${paths}; dispatch accord-foreign-reviewer with lens ${label}\n\n${edge(l.body)}`;
   });
   return [...core, ...own].join('\n\n');
 }
@@ -171,6 +173,26 @@ export const coverageSection = (required: readonly string[]): string => (require
 
 /** D-03: the body of `## Exempt from coverage`, one `- <path> — <reason>` per exempt change, or `(none)`. A name with a control character is printed escaped. The host writes the heading. */
 export const exemptSection = (exempt: readonly ExemptFile[]): string => (exempt.length === 0 ? '(none)' : exempt.map((e) => `- ${printable(e.path)} — ${e.reason}`).join('\n'));
+
+/** The reasons an exempt file can carry, in the order a count line prints them; `not exported: <why>` all count as `not exported`. */
+const EXEMPT_REASONS: readonly string[] = ['deleted at head', 'submodule', 'symlink', 'binary', 'lock file', 'name not printable', 'not exported'];
+
+/**
+ * The line that opens the exempt section: `exempt: <n> <reason>, ...`, the number of exempt files per reason in the fixed order of `EXEMPT_REASONS` (any other reason after them, in code point
+ * order), or undefined when no file is exempt. It lets a reader see at a glance how many changed files no reviewer reads, per reason. It holds reason words and numbers only and names no path, so a
+ * crafted file name cannot reach it.
+ */
+export function exemptCounts(exempt: readonly ExemptFile[]): string | undefined {
+  const counts = new Map<string, number>();
+  for (const e of exempt) {
+    const reason = e.reason.startsWith('not exported') ? 'not exported' : e.reason;
+    counts.set(reason, (counts.get(reason) ?? 0) + 1);
+  }
+  if (counts.size === 0) return undefined;
+  const others = [...counts.keys()].filter((r) => !EXEMPT_REASONS.includes(r)).sort(byCodePoint);
+  const parts = [...EXEMPT_REASONS.filter((r) => counts.has(r)), ...others].map((r) => `${counts.get(r)} ${r}`);
+  return `exempt: ${parts.join(', ')}`;
+}
 
 /** The list items of the first section headed `heading`, the section ending at the next `## ` line; undefined when no such heading. `(none)` is no item. */
 function itemsOf(lines: readonly string[], heading: string): string[] | undefined {

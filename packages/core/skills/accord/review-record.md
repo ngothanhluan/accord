@@ -21,6 +21,8 @@ Each round section but a final review that follows a round of its stretch carrie
 
 A round whose package printed team lenses (round 1 and each `(final review)`) carries one `Lens: <name> ran` line per lens, as `./review-lenses.md` says: `accord record round <id> <reply file> --lens <name>` writes it, and ends each finding that lens made with ` — lens: <name>`, so each finding carries the lens it came from. `accord round` honours the lens mark only for a lens that round's package printed, never for a `risk:` finding, and a finding without it blocks like any. From accord 0.23.0 `accord round` and `accord gate done` refuse a round with no `Lens: <name> ran` for a lens its package printed, and a mark naming a built-in lens, a lens with no file or a lens the round did not print. A ticket claimed before 0.23.0 keeps its earlier rules.
 
+From accord 0.37.0 `accord record round --lens <name>` writes the findings of a team lens or of the adversarial lens under a `### Lens <name>` heading of their round, and `accord round` honours a lens mark for a finding under its own lens's heading; a mark elsewhere reads as a built-in finding and blocks like any. A ticket claimed before 0.37.0 keeps its earlier rules.
+
 From ruleset 0.30.0 each Must and Should of a version 2 finding also ends with ` — kind: <id>`, written by `accord record round` from the reviewer's `kind:` line, one id of the reviewer's Kinds list, or `lens:<name>` written by accord for a team lens; `accord record round` and `accord gate done` refuse a Must or Should with no kind or a kind not on the reviewer's Kinds list. A ticket claimed before 0.30.0 keeps its earlier rules.
 
 ## Answers

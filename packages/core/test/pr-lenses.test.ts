@@ -63,10 +63,36 @@ describe('the lens checklists and the team blocks (D-01, D-02, D-18 Ruling)', ()
   it('risk:parsing a team lens named like a core one prints as its own team block after the core block (Finding 13, D-02)', () => {
     const text = lensesSection([team('tests', '---\npaths: [src/db/]\non_finding: warn\n---\n\n- Every query uses parameters.\n')]);
     const core = text.indexOf('### Lens tests (core)');
-    const own = text.indexOf('### Lens tests (team)');
+    const own = text.indexOf('### Lens team:tests (team)');
     expect(core).toBeGreaterThan(-1);
     expect(own).toBeGreaterThan(core);
-    expect(text).toContain('### Lens tests (team)\non_finding: warn, kept on each finding; paths: src/db/; dispatch accord-foreign-reviewer with lens tests\n\n- Every query uses parameters.');
+    expect(text).toContain(
+      '### Lens team:tests (team)\non_finding: warn, kept on each finding; paths: src/db/; dispatch accord-foreign-reviewer with lens team:tests\n\n- Every query uses parameters.',
+    );
+    expect(text).not.toContain('### Lens tests (team)');
+  });
+
+  it('risk:regression a team lens named like any core lens is labelled team:<name> and the core blocks stay as they are (RVT-03)', () => {
+    const names = ['failure-paths', 'tests', 'docs', 'design'];
+    const text = lensesSection(names.map((n) => team(n, '- a team check.\n')));
+    for (const n of names) {
+      expect(text).toContain(`### Lens team:${n} (team)\n`);
+      expect(text).toContain(`dispatch accord-foreign-reviewer with lens team:${n}\n`);
+      expect(text).not.toContain(`### Lens ${n} (team)`);
+    }
+    const core = lensesSection([]);
+    expect(text.startsWith(core)).toBe(true);
+    expect(text.split('\n').filter((l) => l.startsWith('### ')).slice(0, 5)).toEqual(PR_LENS_IDS.map((id) => `### Lens ${id} (core)`));
+  });
+
+  it('risk:regression a team lens whose name only starts like a core lens keeps its own name, and no team lens leaves no team: text (RVT-03)', () => {
+    const text = lensesSection([team('tests-db', '- one\n'), team('docs2', '- two\n'), team('zeta', '- three\n')]);
+    for (const n of ['tests-db', 'docs2', 'zeta']) {
+      expect(text).toContain(`### Lens ${n} (team)\n`);
+      expect(text).toContain(`dispatch accord-foreign-reviewer with lens ${n}\n`);
+    }
+    expect(text).not.toContain('team:');
+    expect(lensesSection([])).not.toContain('team:');
   });
 
   it('risk:parsing a team lens with no paths prints every change, and team blocks keep the order given, after the five core blocks (D-02)', () => {

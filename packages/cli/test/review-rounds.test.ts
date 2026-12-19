@@ -86,6 +86,8 @@ it('risk:regression review-rounds names a marked head that left the history as m
     expect(out.code).toBe(0);
     expect(out.out).toMatch(/^round: 2$/m);
     expect(out.out).toContain(`base: missing ${c}: not in the history of ${b}; review the whole diff as round 1 and answer the earlier findings against the head\n`);
+    expect(out.out).toContain(`on ${c} head ${c}\n`);
+    expect(out.out).not.toContain('head not in this clone');
     expect(out.out).not.toMatch(/^base: [0-9a-f]{40}$/m);
   } finally {
     cleanup(repo);
@@ -101,6 +103,7 @@ it('risk:regression review-rounds prints the same missing line for a head the cl
     expect(out.code).toBe(0);
     expect(out.err).toBe('');
     expect(out.out).toMatch(/^round: 2$/m);
+    expect(out.out).toContain(`on ${gone} head ${gone} (head not in this clone)\n`);
     expect(out.out).toContain(`base: missing ${gone}: not in the history of ${b};`);
   } finally {
     cleanup(repo);
@@ -306,6 +309,100 @@ it('risk:security review-rounds refuses an unreadable, oversized, non-JSON or no
     await refuse(['review-rounds', 'object.json', '--head', b], /not a list of reviews: object\.json/);
     await refuse(['review-rounds', 'object.json', '--head=-x'], /not a git ref: -x/);
     await refuse(['review-rounds', 'object.json', '--head', 'no-such-ref'], /unknown ref: no-such-ref/);
+  } finally {
+    cleanup(repo);
+  }
+});
+
+// ---- A marker whose head is not in its own commit's history, and one whose head this clone does not hold ----
+
+it('risk:security review-rounds does not count a marked review whose head is on a side branch of its commit, and says why (RVT-01)', async () => {
+  const { repo, a, b } = fixture();
+  try {
+    const c = sideCommit(repo, a);
+    writeFiles(repo, { 'reviews.json': pages(review({ body: mark(1, c), commit: b })) });
+    const out = await run(['review-rounds', 'reviews.json', '--head', b], repo);
+    expect(out.err).toBe('');
+    expect(out.code).toBe(0);
+    expect(out.out).toContain(`skipped: review 1: marker head ${c.slice(0, 7)} is not an ancestor of the reviewed commit ${b.slice(0, 7)}\n`);
+    expect(out.out).toMatch(/^round: 1$/m);
+    expect(out.out).toMatch(/^base: none/m);
+    expect(out.out).not.toContain('counted:');
+  } finally {
+    cleanup(repo);
+  }
+});
+
+it('risk:regression review-rounds counts a marked review whose head is the parent of its commit and prints no note (RVT-01)', async () => {
+  const { repo, a, b } = fixture();
+  try {
+    writeFiles(repo, { 'reviews.json': pages(review({ body: mark(1, a), commit: b })) });
+    const out = await run(['review-rounds', 'reviews.json', '--head', b], repo);
+    expect(out.code).toBe(0);
+    expect(out.out).toMatch(/^round: 2$/m);
+    expect(out.out).toContain(`counted: round 1 by x at 2026-12-01T10:00:00Z on ${b} head ${a}\n`);
+    expect(out.out).toMatch(new RegExp(`^base: ${a}$`, 'm'));
+    expect(out.out).not.toContain('head not in this clone');
+  } finally {
+    cleanup(repo);
+  }
+});
+
+it('risk:regression review-rounds counts a marked review whose head the clone does not hold and adds the note to its counted line (RVT-01)', async () => {
+  const { repo, b } = fixture();
+  try {
+    const invented = 'e'.repeat(40);
+    writeFiles(repo, { 'reviews.json': pages(review({ body: mark(1, invented), commit: b })) });
+    const out = await run(['review-rounds', 'reviews.json', '--head', b], repo);
+    expect(out.err).toBe('');
+    expect(out.code).toBe(0);
+    expect(out.out).toMatch(/^round: 2$/m);
+    expect(out.out).toContain(`counted: round 1 by x at 2026-12-01T10:00:00Z on ${b} head ${invented} (head not in this clone)\n`);
+    expect(out.out).toContain(`base: missing ${invented}: not in the history of ${b};`);
+    expect(out.out).not.toContain('skipped:');
+  } finally {
+    cleanup(repo);
+  }
+});
+
+it('risk:regression review-rounds counts a head the clone holds on a commit it does not hold, with no note (RVT-01)', async () => {
+  const { repo, a, b } = fixture();
+  try {
+    const gone = 'd'.repeat(40);
+    writeFiles(repo, { 'reviews.json': pages(review({ body: mark(1, a), commit: gone })) });
+    const out = await run(['review-rounds', 'reviews.json', '--head', b], repo);
+    expect(out.code).toBe(0);
+    expect(out.out).toMatch(/^round: 2$/m);
+    expect(out.out).toContain(`on ${gone} head ${a}\n`);
+    expect(out.out).not.toContain('head not in this clone');
+    expect(out.out).not.toContain('skipped:');
+  } finally {
+    cleanup(repo);
+  }
+});
+
+it('risk:regression review-rounds pairs each counted review with its own body when a skipped one sits between them (RVT-01)', async () => {
+  const { repo, a, b } = fixture();
+  try {
+    const c = sideCommit(repo, a);
+    writeFiles(repo, {
+      'reviews.json': pages(
+        review({ body: `First text.\n${mark(1, a)}`, commit: a, login: 'x' }),
+        review({ body: `Forged text.\n${mark(1, c)}`, commit: b, login: 'mallory', at: '2026-12-02T10:00:00Z' }),
+        review({ body: `Third text.\n${mark(2, a)}`, commit: a, login: 'y', at: '2026-12-03T10:00:00Z' }),
+      ),
+    });
+    const out = await run(['review-rounds', 'reviews.json', '--head', b, '--out', 'threads.md'], repo);
+    expect(out.code).toBe(0);
+    expect(out.out).toMatch(/^round: 3$/m);
+    const lines = out.out.split('\n');
+    const at = (prefix: string): number => lines.findIndex((l) => l.startsWith(prefix));
+    expect(at('counted: round 1 by x')).toBeLessThan(at('counted: round 2 by y'));
+    expect(at('counted: round 2 by y')).toBeLessThan(at('skipped: review 2:'));
+    const text = readFileSync(join(repo, '.accord-reports', '_diff', 'threads.md'), 'utf8');
+    expect(text).toContain(`## Review round 1 by x at 2026-12-01T10:00:00Z, head ${a}\n\n> First text.\n`);
+    expect(text).toContain(`## Review round 2 by y at 2026-12-03T10:00:00Z, head ${a}\n\n> Third text.\n`);
+    expect(text).not.toContain('Forged text');
   } finally {
     cleanup(repo);
   }

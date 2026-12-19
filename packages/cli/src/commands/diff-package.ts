@@ -12,6 +12,7 @@ import {
   BUILT_IN_LENS_NAMES,
   coverageOf,
   coverageSection,
+  exemptCounts,
   exemptSection,
   fetchLine,
   isRunnableLens,
@@ -179,7 +180,11 @@ export function diffPackage(ctx: CommandContext, base: string | undefined, head:
   const coverage = applyExport(coverageOf(changes), exported);
   // the committed map files the package left out are named after the items, never listed as items: a reply need not cover them, and no line of them is shown
   const mapLine = mapFilesLine(pkg.mapFiles);
-  const covered = [`## Coverage\n${coverageSection(coverage.required)}${mapLine === undefined ? '' : '\n\n' + mapLine}`, `## Exempt from coverage\n${exemptSection(coverage.exempt)}`];
+  const exemptCount = exemptCounts(coverage.exempt);
+  const covered = [
+    `## Coverage\n${coverageSection(coverage.required)}${mapLine === undefined ? '' : '\n\n' + mapLine}`,
+    `## Exempt from coverage\n${exemptCount === undefined ? '' : exemptCount + '\n'}${exemptSection(coverage.exempt)}`,
+  ];
   const notExported =
     exported === undefined
       ? []

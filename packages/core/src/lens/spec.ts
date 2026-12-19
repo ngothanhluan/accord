@@ -136,14 +136,22 @@ export function parseLens(path: string, text: string, tree?: readonly string[]):
 const REPO_ENTRY = /^([A-Za-z0-9][A-Za-z0-9._-]*):(.+)$/;
 
 /**
+ * Whether a `paths` entry is `<repository>:<path>`, a path of another repository. review-package prints such a lens for that repository's changes, while the round and Done checks receive only this
+ * repository's changes, so nothing checks that the lens ran there. Matching, the package note and the lint note all read an entry through this one function.
+ */
+export function isRepoEntry(entry: string): boolean {
+  return REPO_ENTRY.test(entry);
+}
+
+/**
  * D-05: whether `lens` runs for a package whose diff changed `changed` (this repository's paths) and `others` (each other repository's). A lens with no `paths` runs always. An entry matches by the
  * security file's matcher; an entry with a `<name>:` prefix is tried only against the paths of that repository, and a plain entry only against this repository's.
  */
 export function lensMatches(lens: LensFile, changed: string[], others: OtherChange[]): boolean {
   if (lens.paths === undefined) return true;
   return lens.paths.some((entry) => {
-    const r = REPO_ENTRY.exec(entry);
-    if (r === null) return changed.some((p) => pathEntryMatches(entry, p));
+    if (!isRepoEntry(entry)) return changed.some((p) => pathEntryMatches(entry, p));
+    const r = REPO_ENTRY.exec(entry) as RegExpExecArray;
     const other = others.find((o) => o.name === r[1]);
     return other !== undefined && other.changed.some((p) => pathEntryMatches(r[2], p));
   });

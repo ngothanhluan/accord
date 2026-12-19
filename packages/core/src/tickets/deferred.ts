@@ -24,18 +24,26 @@ export type DeferredMark = { kind: 'queued'; id: string } | { kind: 'declined' }
  * short form, so a long item keeps its mark.
  */
 const DEFERRED_MARK = / → (\S+)$/;
-/** 08.9.1 D-03: an id of ASCII digits only; written bare it is prose, written with a leading `#` it is the mark. */
+/** 08.9.1 D-03: an id of ASCII digits only; written bare it is prose (unless `bareDigits` is set, see `MarkOptions`), written with a leading `#` it is the mark. */
 const DIGITS = /^[0-9]+$/;
 const HASH_DIGITS = /^#([0-9]+)$/;
 
-/** The mark ending `line` (a bullet may lead it), or undefined; `known(id)` says whether an id names a ticket (asked without any `#`). When a line ends with two marks the last counts. */
-export function deferredMark(line: string, known: (id: string) => boolean): DeferredMark | undefined {
+/** How a mark is read. `bareDigits`: an all-digit id counts as a mark when `known` says it is a ticket. Only the audit's pass over done tickets sets it. */
+export interface MarkOptions {
+  bareDigits?: boolean;
+}
+
+/**
+ * The mark ending `line` (a bullet may lead it), or undefined; `known(id)` says whether an id names a ticket (asked without any `#`). When a line ends with two marks the last counts.
+ * A done ticket's ledger cannot be edited, so the audit passes `bareDigits` and reads an old ` → 42` there as a mark when ticket 42 exists; everywhere else a bare number stays prose.
+ */
+export function deferredMark(line: string, known: (id: string) => boolean, opts?: MarkOptions): DeferredMark | undefined {
   const m = DEFERRED_MARK.exec(line.trimEnd());
   if (m === null) return undefined;
   const token = m[1];
   if (token === 'declined') return { kind: 'declined' };
   // 08.9.1 D-03: only an all-digit id changes; any other token reads as before.
-  if (DIGITS.test(token)) return undefined;
+  if (DIGITS.test(token)) return opts?.bareDigits === true && known(token) ? { kind: 'queued', id: token } : undefined;
   const hashed = HASH_DIGITS.exec(token);
   if (hashed !== null) return known(hashed[1]) ? { kind: 'queued', id: hashed[1] } : undefined;
   return LEGACY_ID.test(token) && known(token) ? { kind: 'queued', id: token } : undefined;
@@ -64,16 +72,16 @@ function short(text: string): string {
 /**
  * The Must and Should items under every `## Deferred` section of a ledger, in short form: the Must items first, then the Should items, each
  * group in ledger order; Nice items are left out, and so is an item that ends in the owner's mark (deferredMark, D-04; `known` says which ids are tickets, Phase 08.8 D-07). Only list items count (`-`, `*` or `+`); comment text, fenced blocks, prose lines and
- * other sections are skipped. A text with no such item gives an empty list.
+ * other sections are skipped. A text with no such item gives an empty list. `opts` is read as in `deferredMark`.
  */
-export function ownerDeferred(ledgerText: string, known: (id: string) => boolean): OwnerDeferred[] {
+export function ownerDeferred(ledgerText: string, known: (id: string) => boolean, opts?: MarkOptions): OwnerDeferred[] {
   const { sections, fences } = scan(normaliseText(ledgerText), 0);
   const items: OwnerDeferred[] = [];
   for (const section of sections.filter((s) => headingKey(s.heading) === 'deferred')) {
     const unfenced = section.lines.filter((l) => !fences.some((f) => l.line >= f.open && l.line <= f.close));
     for (const l of stripHtmlComments(unfenced)) {
       const m = ITEM.exec(l.text.trimEnd());
-      if (m === null || deferredMark(m[1], known) !== undefined) continue;
+      if (m === null || deferredMark(m[1], known, opts) !== undefined) continue;
       const rating = ratingOf(m[1]);
       if (rating !== 'Nice') items.push({ rating, text: short(m[1]) });
     }

@@ -13,10 +13,11 @@ on at step 4.
 
 **Verify.** When the line ends `: resume the verifier`, dispatch
 `accord-verifier` with the path of `accord/tickets/<id>.md`, the path of
-`accord/tickets/<id>/verification.md` and the words `resume mode`; it keeps
-every finished block. When it ends `: start the verifier over`, the work moved
+`accord/tickets/<id>/verification.md` and the words `resume mode`, and for a
+`ui_repo` ticket the screen's folder that step 3 of the verify stage gives, the
+clone when there is no worktree; it keeps every finished block. When it ends `: start the verifier over`, the work moved
 since the blocks were written, so remove `verification.md` and dispatch the
-verifier as step 3 does, with no `resume mode`.
+verifier as step 3 does, with that folder and no `resume mode`.
 
 **Debug.** When the line ends `: resume the debugger`, dispatch `accord-debugger`
 with the path of the ticket file, the failing command and its output, the path

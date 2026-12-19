@@ -98,7 +98,7 @@ import {
   ticketTitle,
   ticketUnknown,
 } from './ready.js';
-import { uiEvidenceMissing } from './ui-evidence.js';
+import { uiEvidenceMissing, uiRepoUnknown } from './ui-evidence.js';
 import { screenUnmarked } from './screen.js';
 import {
   commitAfterReview,
@@ -221,6 +221,7 @@ export const READY_RULES: readonly GateRule[] = [
   { id: 'gate.approach-empty', level: 'error', profiles: ['build', 'maintain'], check: approachEmpty },
   { id: 'gate.approach-design-missing', level: 'warning', profiles: ['build', 'maintain'], check: approachDesignMissing },
   SCREEN_UNMARKED,
+  { id: 'gate.ui-repo-unknown', level: 'error', profiles: ['build', 'maintain'], check: uiRepoUnknown },
   { id: 'gate.discuss-missing', level: 'error', profiles: ['build', 'maintain'], check: discussMissing },
   { id: 'gate.discuss-unmapped', level: 'error', profiles: ['build', 'maintain'], check: discussUnmapped },
   SECTION_EMPTY,

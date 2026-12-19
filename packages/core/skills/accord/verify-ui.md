@@ -30,6 +30,7 @@ verified: a screenshot of another commit is no evidence.
    in the repository.
 3. Dispatch a fresh `accord-verifier` in `owner check mode` with the path of `accord/tickets/<id>.md` and that file. Only a fresh
    verifier writes `verification.md` (`./verify-writer.md`); you never edit it. It rewrites only the `@ui` blocks the answers name.
+4. For a `ui_repo` ticket, the `owner check mode` dispatch of item 3 also gets the folder that screen ran from, the clone when there is no worktree, as the last bullet of the last section below says.
 
 A criterion that held is written `Result: pass` with `Tier: owner check`, `Owner: "<the owner's words>"` and, as its evidence, the files the
 check exercised. One that did not hold is `Result: fail`, and step 5 of `./verify.md` goes on to `./failure.md`.
@@ -50,4 +51,4 @@ A ticket whose frontmatter sets `ui_repo: <name>` changes no screen here: its `@
 - With `Tier: command`, this repository's `ui.screenshots` is the command: it finds that clone and starts the stack itself, and accord never tells it where the clone is.
 - With `Tier: verifier` or `Tier: manual`, the verifier or a person opens that screen; with the owner check, the owner does.
 - `Evidence commit:` stays the commit of this repository that the verifier checked.
-- Each `@ui` pass block also records `UI repository: <name> <sha>`, at every tier: `<name>` as `ui_repo` gives it, `<sha>` the commit of that clone the screen ran at. Give the verifier the folder that screen ran from, the clone `accord repos status` prints or, when the plan holds a slice in that repository, the slice's worktree; the verifier reads that commit there with one git call that changes nothing.
+- Each `@ui` pass block also records `UI repository: <name> <sha>`, at every tier: `<name>` as `ui_repo` gives it, `<sha>` the commit of that clone the screen ran at. Give the verifier the folder that screen ran from, at every dispatch: the `worktree:` folder that `accord repos status <id>` prints when the plan holds a slice in that repository, else the clone folder `accord repos status` prints; a line `worktree: none` means the clone. The verifier reads that commit there with one git call that changes nothing.

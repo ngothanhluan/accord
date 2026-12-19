@@ -531,6 +531,7 @@ const GATE01: Record<string, string[]> = {
   'every prerequisite done on the default branch': ['gate.depends-unmerged'],
   'a lane M or P ticket claimed from accord 0.29.0: its approach names layers and ports, what it follows and any new pattern, a warning only (GitHub #465)': ['gate.approach-design-missing'],
   'a lane M, L or P ticket claimed from the screen-wording cut-off: a scenario whose outcome says what a user sees is tagged @ui, on a marked or unmarked ticket, and a ticket with a @ui scenario sets ui: true or ui_repo, a warning only (GitHub #549)': ['gate.screen-unmarked'],
+  'a ticket whose ui_repo names a repository that repos: in accord/config.yml does not declare is refused before the build, on every lane (GitHub #549)': ['gate.ui-repo-unknown'],
 };
 // The Ready rows that are warnings, never an error: the verdict stays pass (Phase 10.1.1 D-16).
 const READY_WARNINGS = ['gate.approach-design-missing', 'gate.screen-unmarked'];

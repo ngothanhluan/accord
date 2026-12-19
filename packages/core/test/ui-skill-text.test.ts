@@ -332,3 +332,52 @@ it('risk:regression every rendered repos.md keeps its rule and states the verifi
   }
   expect(bad).toEqual([]);
 });
+
+// BUG-LN-29: every dispatch of the verifier for a `ui_repo` ticket hands it the folder of the other repository's screen, and the verifier never reads this repository's HEAD for it.
+it('ac-3 every verifier dispatch gives the folder of the ui_repo screen and the verifier never reads this repository head for it', () => {
+  const bad: string[] = [];
+  const rule413 = readFileSync(fileURLToPath(new URL('./__golden__/rule-lines-base.txt', import.meta.url)), 'utf8')
+    .split('\n')
+    .find((l) => l.startsWith('packages/core/skills/accord/verify-ui.md: 3. '));
+  if (rule413 === undefined) bad.push('the golden holds no line for item 3 of the owner check');
+  const item3 = flat((rule413 ?? '').slice('packages/core/skills/accord/verify-ui.md: '.length));
+  const folder = ['`ui_repo`', 'folder', 'clone'];
+
+  const verifies = rendered('verify', 'verify.md');
+  if (verifies.length === 0) bad.push('verify.md is not rendered');
+  for (const f of verifies) {
+    for (const p of lacks(between(f.text, '3. **Verifier.**', '4. **Report.**'), folder)) bad.push(f.label + ' step 3 lacks: ' + p);
+    if (bytes(f.raw) >= 5975) bad.push(f.label + ' is ' + bytes(f.raw) + ' bytes, not under 5975');
+  }
+
+  const uis = rendered('verify', 'verify-ui.md');
+  if (uis.length === 0) bad.push('verify-ui.md is not rendered');
+  for (const f of uis) {
+    const another = f.text.slice(Math.max(0, f.text.indexOf('## A screen in another repository')));
+    for (const p of lacks(another, ['`accord repos status <id>`', '`worktree:`', '`worktree: none`'])) bad.push(f.label + ' section lacks: ' + p);
+    const check = between(f.raw, '## The owner check', '\n## ');
+    const items: string[] = [];
+    for (const line of check.split('\n')) {
+      if (/^\d+\. /.test(line)) items.push(line);
+      else if (/^\s+\S/.test(line) && items.length > 0) items[items.length - 1] += ' ' + line.trim();
+    }
+    const [, , three, four] = items.map(flat);
+    if (three !== item3) bad.push(f.label + ' item 3 of the owner check is not the locked rule line');
+    if (four === undefined || !four.startsWith('4. ')) bad.push(f.label + ' has no item 4 right after item 3');
+    else for (const p of lacks(four, folder)) bad.push(f.label + ' item 4 lacks: ' + p);
+    if (bytes(f.raw) > 6000) bad.push(f.label + ' is ' + bytes(f.raw) + ' bytes, over 6000');
+  }
+
+  const resumes = rendered('verify', 'resume.md');
+  if (resumes.length === 0) bad.push('resume.md is not rendered');
+  for (const f of resumes) for (const p of lacks(between(f.text, '**Verify.**', '**Debug.**'), folder)) bad.push(f.label + ' Verify paragraph lacks: ' + p);
+
+  const verifiers = agentsNamed('accord-verifier');
+  if (verifiers.length === 0) bad.push('no accord-verifier is rendered');
+  for (const f of verifiers) {
+    for (const p of lacks(f.text, ['`owner check mode` keeps it', 'again in the folder your caller gives you'])) bad.push(f.label + ' lacks: ' + p);
+    const none = f.text.split(/(?<=\.) /).filter((s) => ['no folder', '`Result: blocked`', 'never', 'HEAD'].every((p) => s.includes(p)));
+    if (none.length === 0) bad.push(f.label + ' has no sentence with no folder, `Result: blocked`, never and HEAD');
+  }
+  expect(bad).toEqual([]);
+});

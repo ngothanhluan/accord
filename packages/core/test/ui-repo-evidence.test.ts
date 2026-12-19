@@ -1,10 +1,10 @@
 // GitHub #549: gate.ui-evidence-missing also judges a ticket whose screen lives in another repository (`ui_repo: <name>`, `ui: false`). Each `Result: pass` block of a `@ui` scenario needs what a `ui: true`
 // ticket needs, plus a `UI repository: <name> <sha>` line. Real loader, real gate, in-memory files: only this rule is asserted.
 import { describe, expect, it } from 'vitest';
-import { gateDone, gateReady, loadSnapshot, UI_EVIDENCE_FROM } from '../src/index.js';
+import { gateDone, gateReady, lintSnapshot, loadSnapshot, UI_EVIDENCE_FROM } from '../src/index.js';
 import type { GateResult, RepoSnapshot } from '../src/index.js';
 import { approved } from './helpers/approve.js';
-import { CONFIG } from '../../../test/helpers/lane.js';
+import { CONFIG, discussFor } from '../../../test/helpers/lane.js';
 import { ISSUE_549_CONFIG, issue549 } from './helpers/issue-549.js';
 
 const RULE = 'gate.ui-evidence-missing';
@@ -145,4 +145,90 @@ describe('a ticket marked only with ui_repo is asked for no design at gate ready
     expect(ready(marked)).toEqual([]);
     expect(ready(marked.replace('ui: false', 'ui: true')).length).toBeGreaterThan(0);
   });
+});
+
+it('ac-2 gate ready refuses a ui_repo that repos does not declare naming it and the declared names', () => {
+  const ready = (ticket: string): GateResult => {
+    const files: Record<string, string> = approved({ 'accord/config.yml': ISSUE_549_CONFIG, 'accord/tickets/T-1.md': ticket, 'accord/tickets/T-1/discuss.md': discussFor('T-1') }, 'T-1');
+    const snapshot = loadSnapshot({ files, tree: Object.keys(files).sort() });
+    return gateReady({ ...snapshot, claimPins: { 'T-1': { pin: UI_EVIDENCE_FROM } } }, 'T-1');
+  };
+  const declared = ready(issue549({ marked: true }));
+  expect(declared.findings.filter((f) => f.level === 'error'), 'a declared ui_repo is ready').toEqual([]);
+
+  const marked = issue549({ marked: true });
+  const mobile = marked.replace('ui_repo: web', 'ui_repo: mobile');
+  expect(mobile).not.toBe(marked);
+  const r = ready(mobile);
+  expect(r.verdict).toBe('fail');
+  const errors = r.findings.filter((f) => f.level === 'error');
+  expect(errors.map((f) => f.rule)).toEqual(['gate.ui-repo-unknown']);
+  expect(errors[0]).toMatchObject({ level: 'error', file: 'accord/tickets/T-1.md', pointer: '/ui_repo' });
+  expect(errors[0].reason).toContain('"mobile"');
+  expect(errors[0].reason).toContain('"web"');
+});
+
+it('ac-4 a malformed ui repository line is one load finding and gate done adds no missing-line refusal', () => {
+  const rules = ['load.ui-repository-invalid', RULE];
+  const found = (r: GateResult) => r.findings.filter((f) => rules.includes(f.rule));
+  expect(found(done()), 'a full record gives neither').toEqual([]);
+
+  const r = done({ verification: text(block(2, 'leaves reply', 'UI repository: Web abc1234'), block(3, 'no reply yet', LABEL), block(4, 'running', LABEL)) });
+  const hit = found(r);
+  expect(hit.map((f) => f.rule)).toEqual(['load.ui-repository-invalid']);
+  expect(hit[0]).toMatchObject({ file: FILE, line: 11 });
+});
+
+/** Gate ready on `ticket` with `config`, a claim fact when `claim` is not null, and `mutate` run on the loaded snapshot. */
+const readyOf = (ticket: string, config = ISSUE_549_CONFIG, claim: { pin: string } | { error: string } | null = { pin: UI_EVIDENCE_FROM }, mutate?: (snapshot: RepoSnapshot) => void): GateResult => {
+  const files: Record<string, string> = approved({ 'accord/config.yml': config, 'accord/tickets/T-1.md': ticket, 'accord/tickets/T-1/discuss.md': discussFor('T-1') }, 'T-1');
+  const snapshot = loadSnapshot({ files, tree: Object.keys(files).sort() });
+  mutate?.(snapshot);
+  return gateReady({ ...snapshot, ...(claim === null ? {} : { claimPins: { 'T-1': claim } }) }, 'T-1');
+};
+const unknown = (r: GateResult) => r.findings.filter((f) => f.rule === 'gate.ui-repo-unknown');
+
+it('risk:complex-branching the ready refusal holds on every lane and claim and names the declared repositories or none', () => {
+  const mobile = issue549({ marked: true }).replace('ui_repo: web', 'ui_repo: mobile');
+  expect(mobile).not.toBe(issue549({ marked: true }));
+  for (const lane of ['M', 'L', 'P', 'S', 'R']) expect(unknown(readyOf(mobile.replace('lane: M', 'lane: ' + lane))), lane).toHaveLength(1);
+  expect(unknown(readyOf(mobile.replace('lane: M\n', ''))), 'no lane line').toHaveLength(1);
+  for (const claim of [{ pin: '0.35.0' }, null, { error: 'git failed' }]) expect(unknown(readyOf(mobile, ISSUE_549_CONFIG, claim)), JSON.stringify(claim)).toHaveLength(1);
+  expect(unknown(readyOf(issue549({ marked: true }))), 'a declared name').toEqual([]);
+  expect(unknown(readyOf(issue549({ marked: false }))), 'no ui_repo').toEqual([]);
+
+  expect(unknown(readyOf(mobile, CONFIG))[0].reason).toContain('declares no repository');
+  const two = CONFIG + ['repos:', '  web:', '    remote: https://github.com/acme/web.git', '  api:', '    remote: https://github.com/acme/api.git', ''].join('\n');
+  const reason = unknown(readyOf(mobile, two))[0].reason;
+  expect(reason).toContain('"api"');
+  expect(reason.indexOf('"api"')).toBeLessThan(reason.indexOf('"web"'));
+  const labelled = text(...FULL.map((b) => b.map((l) => l.replace('UI repository: web', 'UI repository: mobile'))));
+  expect(ui(done({ ticket: mobile, verification: labelled }))[0].reason).toContain('"web"');
+});
+
+it('risk:security the ready refusal escapes a control character and no team level lowers it', () => {
+  const hostile = 'we\u001b[31mb';
+  const r = unknown(readyOf(issue549({ marked: true }), ISSUE_549_CONFIG, { pin: UI_EVIDENCE_FROM }, (s) => void (s.tickets['T-1'].frontmatter!.ui_repo = hostile)));
+  expect(r).toHaveLength(1);
+  expect(r[0].reason).not.toContain('\u001b');
+  expect(r[0].reason).toContain('\\u001b');
+
+  const mobile = issue549({ marked: true }).replace('ui_repo: web', 'ui_repo: mobile');
+  for (const v of ['warning', 'off']) {
+    const config = ISSUE_549_CONFIG + `strictness:\n  levels:\n    gate.ui-repo-unknown: ${v}\n`;
+    const result = readyOf(mobile, config);
+    expect(unknown(result).map((f) => f.level), v).toEqual(['error']);
+    expect(result.verdict, v).toBe('fail');
+    const files: Record<string, string> = approved({ 'accord/config.yml': config, 'accord/tickets/T-1.md': mobile }, 'T-1');
+    expect(lintSnapshot(loadSnapshot({ files, tree: Object.keys(files).sort() })).findings.some((f) => f.rule === 'lint.config-floor'), v).toBe(true);
+  }
+});
+
+it('risk:regression an unrelated config error does not make a declared ui_repo look undeclared at ready or at done', () => {
+  const config = ISSUE_549_CONFIG + 'profile: buidl\n';
+  const ticket = issue549({ marked: true });
+  const files: Record<string, string> = approved({ 'accord/config.yml': config, 'accord/tickets/T-1.md': ticket }, 'T-1');
+  expect(loadSnapshot({ files, tree: Object.keys(files).sort() }).config, 'the config fails its schema and loads as undefined').toBeUndefined();
+  expect(unknown(readyOf(ticket, config)), 'ready').toEqual([]);
+  expect(ui(done({ config })).filter((f) => f.reason.includes('is not declared')), 'done').toEqual([]);
 });

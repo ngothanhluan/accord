@@ -4,7 +4,7 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { expect, it, vi } from 'vitest';
-import { CONFIG } from '../../../test/helpers/lane.js';
+import { CONFIG, LANE_BODY, laneTicket } from '../../../test/helpers/lane.js';
 import { gitDirsOf } from '../src/load/gitdir.js';
 import { siblingUiSuggestion } from '../src/load/detect.js';
 import { run } from './helpers/repo.js';
@@ -235,4 +235,25 @@ it('risk:regression only the committed blob at the default ref is read: a workin
   r.git(r.tools, 'push', '-q', 'origin', 'main');
   const pushed = await surfaces(r);
   expect([pushed.init.length, pushed.areas.length, pushed.audit.length], 'once pushed the hint appears').toEqual([1, 1, 1]);
+});
+
+it('ac-5 the screen warning fix says to drop the test tag and the sibling audit gap does not offer to leave it', async () => {
+  const r = pair(pkgOf({ react: '19.0.0' }));
+  const body = LANE_BODY.replace(
+    /```gherkin[\s\S]*?```/,
+    ['```gherkin', 'Feature: Rows', '', '  @ac-1 @test:rows#shows-three', '  Scenario: rows', '    Given rows', '    When it loads', '    Then the list shows three rows', '```'].join('\n'),
+  );
+  const ticket = join(r.svc, 'accord', 'tickets', 'ST-9.md');
+  for (const frontmatter of [[], ['ui_repo: tools']]) {
+    writeFileSync(ticket, laneTicket('ST-9', { body, frontmatter }));
+    const gate = await run(['gate', 'ready', 'ST-9'], r.svc);
+    expect(gate.code, gate.out + gate.err).toBeLessThan(2);
+    const hit = (gate.out + gate.err).split('\n').filter((l) => l.includes('gate.screen-unmarked'));
+    expect(hit, frontmatter.join(' ') || 'no marker').toHaveLength(1);
+    expect(hit[0]).toContain('drop its @test: tag');
+  }
+  const gap = (await surfaces(r)).audit;
+  expect(gap).toHaveLength(1);
+  expect(gap[0]).toContain('accord config set ui.screenshots');
+  expect(gap[0]).not.toContain('leave it');
 });

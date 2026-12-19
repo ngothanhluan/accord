@@ -160,6 +160,7 @@ export function parseVerification(
       ...(evidenceCommit === undefined ? {} : { evidenceCommit }),
       ...(owner === undefined ? {} : { owner }),
       ...(uiRepo === undefined ? {} : { uiRepo }),
+      ...(uiRepoLines.length > 0 && uiRepo === undefined ? { uiRepoUnread: uiRepoLines[0].line } : {}),
     });
   }
 

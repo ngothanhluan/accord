@@ -2,7 +2,7 @@
 id: "BUG-LN-29"                            # equals the file name: tickets/<id>.md
 title: "Screen warnings skip API data and a sibling screen is read from its own folder"
 type: "bug" # story | bug. An epic uses its own template
-status: draft                              # draft | open | closed | dropped (archived, an older value, is read as closed). Document lifecycle only; work status stays in the tracker
+status: closed                             # draft | open | closed | dropped (archived, an older value, is read as closed). Document lifecycle only; work status stays in the tracker
 lane: "M" # M: one feature, also a story of an epic | L: an epic | P: part of a whole project
 # Tickets that must reach done before this one can start.
 # depends_on: ["OTHER-ID"]
@@ -29,6 +29,9 @@ ui: false
 ruleset: "0.36.0"
 approved_hash: "fnv1a64:e96adcf11a4b7b81"
 ac_hash: "fnv1a64:1bc2d72b817d4ac5"
+verified_hash: "fnv1a64:1bc2d72b817d4ac5"
+verified_commit: "8b9cf9a7704bf7af685f29c542e0ee8153773fec"
+verified: [ac-1, ac-2, ac-3, ac-4, ac-5]
 ---
 
 ## Intent

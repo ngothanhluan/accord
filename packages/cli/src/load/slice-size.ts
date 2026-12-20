@@ -1,7 +1,7 @@
 // Phase 15 D-06, D-10: where a slice starts and how large it is. The size is measured from the slice's own branch over its base (`sliceRange`, review C-WR-05); `sliceStart` below is the
 // start `accord anchor` and `accord review-package` print and diff from. Phase 08.9.3 D-14: where a slice lives, and which slice is its previous one, is core's `sliceHome`; a slice of another repository is read in that
-// repository's clone. A slice's start is the merge base of HEAD with the previous slice's branch (this clone's copy, else origin's, as in CI where only
-// the remote ref exists): the claim branch for slice 2, `slice/<id>/<n-1>` after it; slice 1 starts at the plan's `baseline:`. The size is `git diff --numstat` from that start, left to the pure
+// repository's clone. A slice's start is read from its committed record first, then the previous slice's live branch, then that slice's pull request head, then the default branch (`sliceStartOf` says which and
+// warns on the last); slice 1 starts at the plan's `baseline:`. The size is `git diff --numstat` from that start, left to the pure
 // `sliceSizeOf` to count; the files accord itself renders and the lockfiles are not counted (Ruling R13). Every failure is "no answer" (undefined): the callers warn about nothing they could not measure.
 import { execFileSync } from 'node:child_process';
 import { DEFAULT_BRANCH_TEMPLATE, isSha, prOf, renderBranch, sliceHome, sliceSizeOf, startOf, trackerKeyOf, workOf } from '@accord-dev/accord-core';

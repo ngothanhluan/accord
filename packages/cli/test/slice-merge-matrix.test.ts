@@ -1,12 +1,14 @@
 // Where slice 2 starts once slice 1 has merged, under every way a pull request ends, with its branch kept or deleted, in CI and in a fresh clone. One `it` per row of the matrix; every row is real git
 // (a bare origin, a developer clone, a forge that merges), and no row refuses: the fallback is a wider range with one warning line.
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { loadSnapshot } from '@accord-dev/accord-core';
+import { loadSnapshot, recordSliceStart } from '@accord-dev/accord-core';
 import { loadFromFs } from '../src/load/fs.js';
-import { sliceStart, sliceStartOf } from '../src/load/slice-size.js';
+import { gitSliceSize, sliceStart, sliceStartOf } from '../src/load/slice-size.js';
 import { readSlices } from '../src/load/slices.js';
-import { gitRun } from './helpers/repo.js';
-import { CLAIM, cleanSlices, deleteBranch, freshClone, mergeStyle, pullRef, SLICE_2, twoSlices } from './helpers/slice-merge.js';
+import { commitMsg, gitRun, mergeMsg, writeFiles } from './helpers/repo.js';
+import { advanceMain, CLAIM, cleanSlices, deleteBranch, freshClone, LEDGER, lockRef, mergeStyle, pullRef, SLICE_2, twoSlices } from './helpers/slice-merge.js';
 
 afterEach(() => {
   cleanSlices();
@@ -52,4 +54,127 @@ it('M12 a fresh clone with only the pull request line: the start is the pull req
   pullRef(box.origin, 7, box.s1);
   const fresh = freshClone(box.origin, SLICE_2);
   expect(startOf2(fresh)).toEqual({ sha: box.s1, source: 'pull' });
+});
+
+/** True when `a` is `b` or an ancestor of it. */
+const reaches = (dir: string, a: string, b: string): boolean => {
+  try {
+    gitRun(dir, 'merge-base', '--is-ancestor', a, b);
+    return true;
+  } catch {
+    return false;
+  }
+};
+/** The files `start...HEAD` changes, sorted. */
+const changed = (dir: string, start: string): string[] => gitRun(dir, 'diff', '--name-only', `${start}...HEAD`).trim().split('\n').filter((l) => l !== '');
+const WARNING = "warning: slice 2's start is not recorded and its previous branch and pull request cannot be read; every change since origin/main is counted as this slice's";
+
+it('M1 a merge commit with the previous branch kept: the start is slice 1\'s tip and slice 1\'s files are not slice 2\'s', () => {
+  const box = twoSlices();
+  mergeStyle(box.origin, CLAIM, 'merge');
+  gitRun(box.dev, 'fetch', '-q', 'origin');
+  expect(startOf2(box.dev)).toEqual({ sha: box.s1, source: 'record' });
+  expect(changed(box.dev, box.s1)).toEqual([LEDGER, 'src/b.ts']);
+});
+
+it('M5 a rebase merge, then slice 2 rebased onto main: the recorded start is no longer in its history, so the start is an earlier commit, never a later one', () => {
+  const box = twoSlices();
+  advanceMain(box.origin, { 'docs.md': 'd\n' });
+  const merged = mergeStyle(box.origin, CLAIM, 'rebase');
+  deleteBranch(box.origin, CLAIM, box.dev);
+  gitRun(box.dev, 'fetch', '-q', 'origin');
+  gitRun(box.dev, 'rebase', '-q', '--onto', 'origin/main', box.s1, SLICE_2);
+  expect(reaches(box.dev, box.s1, 'HEAD')).toBe(false);
+  const got = startOf2(box.dev);
+  expect(got).toEqual({ sha: box.base, source: 'record' });
+  expect(reaches(box.dev, box.base, merged)).toBe(true);
+  expect(got?.sha).not.toBe(merged);
+});
+
+it('M8 a teammate\'s pull-merge into slice 2: the start stays at slice 1\'s tip, and the teammate\'s commit and mine are both slice 2\'s', () => {
+  const box = twoSlices();
+  const mate = freshClone(box.origin, SLICE_2);
+  writeFiles(mate, { 'src/mate.ts': 'm\n' });
+  commitMsg(mate, 'teammate work');
+  gitRun(mate, 'push', '-q', 'origin', 'HEAD');
+  writeFiles(box.dev, { 'src/c.ts': 'c\n' });
+  commitMsg(box.dev, 'my work');
+  gitRun(box.dev, 'fetch', '-q', 'origin');
+  mergeMsg(box.dev, `origin/${SLICE_2}`, 'Merge the teammate\'s work');
+  expect(startOf2(box.dev)).toEqual({ sha: box.s1, source: 'record' });
+  expect(changed(box.dev, box.s1)).toEqual([LEDGER, 'src/b.ts', 'src/c.ts', 'src/mate.ts']);
+});
+
+it('M9 slice 2 synced main after slice 1 was squash merged: the start is never past slice 1\'s tip', () => {
+  const box = twoSlices();
+  gitRun(box.dev, 'checkout', '-q', CLAIM);
+  writeFiles(box.dev, { 'src/fix.ts': 'f\n' });
+  commitMsg(box.dev, 'slice 1 review fix');
+  gitRun(box.dev, 'push', '-q', 'origin', CLAIM);
+  gitRun(box.dev, 'checkout', '-q', SLICE_2);
+  mergeStyle(box.origin, CLAIM, 'squash');
+  gitRun(box.dev, 'fetch', '-q', 'origin');
+  mergeMsg(box.dev, 'origin/main', 'Sync main');
+  const got = startOf2(box.dev);
+  expect(got).toEqual({ sha: box.s1, source: 'record' });
+  expect(reaches(box.dev, box.s1, 'HEAD')).toBe(true);
+  expect(changed(box.dev, box.s1)).toContain('src/b.ts');
+});
+
+it('M10 a stale local previous branch behind origin: the origin copy wins, so a slice 1 fix merged into slice 2 is not slice 2\'s', () => {
+  const box = twoSlices();
+  const mate = freshClone(box.origin, CLAIM);
+  writeFiles(mate, { 'src/fix.ts': 'f\n' });
+  const fix = commitMsg(mate, 'slice 1 review fix');
+  gitRun(mate, 'push', '-q', 'origin', 'HEAD');
+  gitRun(box.dev, 'fetch', '-q', 'origin');
+  mergeMsg(box.dev, `origin/${CLAIM}`, 'Bring in the slice 1 fix');
+  expect(gitRun(box.dev, 'rev-parse', `refs/heads/${CLAIM}`).trim()).toBe(box.s1);
+  expect(startOf2(box.dev)).toEqual({ sha: fix, source: 'record' });
+  expect(changed(box.dev, fix)).toEqual([LEDGER, 'src/b.ts']);
+});
+
+it('M13 nothing resolves (no record, no index, no previous branch, no pull request head): the start is the default branch\'s merge base with one warning, and nothing refuses', () => {
+  const box = twoSlices({ start: false });
+  deleteBranch(box.origin, CLAIM, box.dev);
+  const got = startOf2(box.dev);
+  expect(got).toEqual({ sha: box.base, source: 'default', warning: WARNING });
+  expect(got?.warning).not.toContain('\n');
+  expect(sliceStart(box.dev, snapshotOf(box.dev), 'ST-9', 2)).toBe(box.base);
+});
+
+it('Edge adjacency: a recorded start equal to HEAD is an empty range, not an error and not a wider read', () => {
+  const box = twoSlices({ start: false, work: false });
+  const head = gitRun(box.dev, 'rev-parse', 'HEAD').trim();
+  writeFiles(box.dev, { [LEDGER]: recordSliceStart(undefined, 2, head) as string });
+  const snap = snapshotOf(box.dev);
+  expect(sliceStartOf(box.dev, snap, 'ST-9', 2)).toEqual({ sha: head, source: 'record' });
+  expect(gitSliceSize(box.dev, snap, 'ST-9', 2, () => [])).toEqual({ n: 2, code: 0, test: 0, docs: 0, total: 0 });
+});
+
+it('Edge concurrency: two different start lines for one slice are no record, and the reader falls to the previous branch', () => {
+  const box = twoSlices();
+  writeFiles(box.dev, { [LEDGER]: `# Ledger\n\n## Slices\n- slice 2 start ${box.s1}\n- slice 2 start ${box.base}\n` });
+  expect(startOf2(box.dev)).toEqual({ sha: box.s1, source: 'branch' });
+});
+
+it('Edge concurrency: a pull request ref locked by another run makes the fetch fail, and the reader falls to the default branch with the warning', () => {
+  const box = twoSlices({ start: false, pr: 7 });
+  deleteBranch(box.origin, CLAIM, box.dev);
+  pullRef(box.origin, 7, box.s1);
+  lockRef(box.dev, 'refs/accord/pull/7');
+  expect(startOf2(box.dev)).toEqual({ sha: box.base, source: 'default', warning: WARNING });
+  // the same repository once the other run is done reads the head
+  rmSync(join(box.dev, '.git', 'refs', 'accord', 'pull', '7.lock'));
+  expect(startOf2(box.dev)).toEqual({ sha: box.s1, source: 'pull' });
+});
+
+it('Edge sibling: a same-named branch of another ticket on other history does not move a recorded start', () => {
+  const box = twoSlices();
+  deleteBranch(box.origin, CLAIM, box.dev);
+  gitRun(box.dev, 'checkout', '-q', '-b', CLAIM, box.base);
+  writeFiles(box.dev, { 'src/sibling.ts': 's\n' });
+  commitMsg(box.dev, 'a sibling ticket\'s work');
+  gitRun(box.dev, 'checkout', '-q', SLICE_2);
+  expect(startOf2(box.dev)).toEqual({ sha: box.s1, source: 'record' });
 });

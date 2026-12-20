@@ -1,0 +1,113 @@
+// Whether a pull request holds a slice's commits: the one question every reader of a pull request asks before it trusts that pull request for a slice (`accord pr link` before it writes a link, and the readers that
+// follow a link or a head-branch-name hit). Two facts are read in the clone the slice is built in, never from the name of a branch alone: the pull request's head descends from the slice's recorded start and is not
+// that start itself, and the slice's own branch (the further of this clone's copy and origin's) is an ancestor of the head or the head itself. A fact that cannot be read is no fact: the verdict is `holds` only when
+// every fact that could be read passes and at least one could be read, `not` when one fails, and `unknown` otherwise, so a link is never written on a guess. A same-named branch of a sibling ticket in another
+// repository has an unrelated history, so it fails the first fact. A leaf of the loader (it imports no command); every failure is "no answer".
+import { isSha, workOf } from '@accord-dev/accord-core';
+import type { RepoSnapshot } from '@accord-dev/accord-core';
+import { ghFirstLine, ghRun } from './gh.js';
+import { fetchPullHead } from './pull-ref.js';
+import { cloneOf, commitOf, isAncestor, recordsOf, sliceHomeOf, sliceTipOf } from './slice-size.js';
+import type { Find } from './slice-size.js';
+
+const FULL_SHA = /^[0-9a-f]{40}$/;
+
+/** What `gh pr view` says about a pull request: its head commit, its state, the branch it was opened from and its number. */
+export interface PrHeadRead {
+  head: string;
+  state: string;
+  headRefName: string;
+  number: number;
+}
+
+/**
+ * Read pull request `pr` with `gh pr view` (aimed at `slug`, an `<owner>/<repo>`, when the repository is not this checkout's): the head commit must be 40 lower-case hex digits and the number the one asked for. The
+ * answer is the facts, or `{ error }` with the first line of what `gh` said, so the caller can print why nothing was checked.
+ */
+export function prHead(root: string, pr: number, slug?: string, env: NodeJS.ProcessEnv = {}): PrHeadRead | { error: string } {
+  let view: Record<string, unknown>;
+  try {
+    view = JSON.parse(ghRun(root, ['pr', 'view', String(pr), '--json', 'number,state,headRefOid,headRefName,baseRefName'], env, slug)) as Record<string, unknown>;
+  } catch (err) {
+    return { error: err instanceof SyntaxError ? 'gh printed no JSON' : ghFirstLine(err) };
+  }
+  if (view === null || typeof view !== 'object') return { error: 'gh printed no pull request' };
+  if (typeof view.headRefOid !== 'string' || !FULL_SHA.test(view.headRefOid)) return { error: 'gh printed no head commit' };
+  if (view.number !== pr) return { error: `gh answered for pull request ${String(view.number).slice(0, 20)}, not ${pr}` };
+  return {
+    head: view.headRefOid,
+    state: typeof view.state === 'string' ? view.state : '',
+    headRefName: typeof view.headRefName === 'string' ? view.headRefName.slice(0, 200) : '',
+    number: pr,
+  };
+}
+
+export type Holds = 'holds' | 'not' | 'unknown';
+
+/** How `sliceHolds` reads: whether a head missing from the clone may be fetched (default yes, which needs `pr`), and how the clone of another repository is looked for. */
+export interface HoldsOptions {
+  fetch?: boolean;
+  pr?: number;
+  find?: Find;
+}
+
+/** The verdict, with the sentence that says why when it is `unknown` (and which fact failed when it is `not`). */
+export interface SliceHolds {
+  verdict: Holds;
+  why: string;
+}
+
+/**
+ * The commit a slice starts at as written down, read in `dir`: the ledger's start line, else the start an older accord kept in this clone; for the first slice of its repository the plan's baseline too. Never the
+ * default branch and never a live branch, which are guesses this check exists to avoid.
+ */
+function recordedStart(root: string, snapshot: RepoSnapshot, id: string, n: number, repo: string | undefined, dir: string): string | undefined {
+  for (const record of recordsOf(root, snapshot, id, n, repo)) {
+    const found = commitOf(dir, record.sha);
+    if (found !== undefined) return found;
+  }
+  if (sliceHomeOf(snapshot, id, n)?.previous !== undefined) return undefined;
+  const plan = workOf(snapshot, id)?.plan;
+  const baselines = plan?.repoBaselines;
+  const named = repo === undefined ? plan?.baseline : baselines !== undefined && Object.hasOwn(baselines, repo) ? baselines[repo] : undefined;
+  return named === undefined || !isSha(named) ? undefined : commitOf(dir, named);
+}
+
+/**
+ * Whether the pull request whose head commit is `head` holds slice `n` of ticket `id` (of repository `repo`, or of this one), with the reason. The head is made resolvable first: when the clone lacks it and
+ * `options.fetch` is not false, `options.pr`'s `refs/pull/<n>/head` is fetched from origin and must be that commit; otherwise the verdict is `unknown`.
+ */
+export function sliceHolds(root: string, snapshot: RepoSnapshot, id: string, n: number, head: string, repo?: string, options: HoldsOptions = {}): SliceHolds {
+  try {
+    if (!FULL_SHA.test(head)) return { verdict: 'unknown', why: 'the pull request head is no full commit sha' };
+    const dir = repo === undefined ? root : cloneOf(root, snapshot, repo, options.find);
+    if (dir === undefined) return { verdict: 'unknown', why: `no clone of ${repo} on this machine` };
+    if (commitOf(dir, head) !== head) {
+      const fetched = options.fetch === false || options.pr === undefined ? undefined : fetchPullHead(dir, options.pr);
+      if (fetched !== head) {
+        const how = options.pr === undefined ? '' : `: fetch it with git fetch origin +refs/pull/${options.pr}/head:refs/accord/pull/${options.pr}`;
+        return { verdict: 'unknown', why: `its head ${head.slice(0, 12)} is not in ${repo === undefined ? 'this clone' : `the ${repo} clone`}${how}` };
+      }
+    }
+    const start = recordedStart(root, snapshot, id, n, repo, dir);
+    const tip = sliceTipOf(root, snapshot, id, n, options.find ?? {});
+    const branch = tip !== undefined && tip.source === 'branch' ? tip : undefined;
+    if (start !== undefined && (start === head || !isAncestor(dir, start, head))) {
+      return { verdict: 'not', why: start === head ? `its head is the commit slice ${n} starts at, so it holds none of the slice` : `its head does not descend from the commit slice ${n} starts at (${start.slice(0, 12)})` };
+    }
+    if (branch !== undefined) {
+      for (const sha of [branch.sha, ...(branch.other === undefined ? [] : [branch.other])]) {
+        if (sha !== head && !isAncestor(dir, sha, head)) return { verdict: 'not', why: `its head does not contain the tip of slice ${n}'s branch (${sha.slice(0, 12)})` };
+      }
+    }
+    if (start === undefined && branch === undefined) return { verdict: 'unknown', why: 'no recorded start and no slice branch in this clone' };
+    return { verdict: 'holds', why: '' };
+  } catch {
+    return { verdict: 'unknown', why: 'git could not answer' };
+  }
+}
+
+/** `sliceHolds` without the reason: `holds`, `not` or `unknown`. */
+export function prHoldsSlice(root: string, snapshot: RepoSnapshot, id: string, n: number, head: string, repo?: string, options: HoldsOptions = {}): Holds {
+  return sliceHolds(root, snapshot, id, n, head, repo, options).verdict;
+}

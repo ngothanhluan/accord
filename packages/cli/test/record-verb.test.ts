@@ -162,6 +162,8 @@ const head12 = (repo: string): string => gitRun(repo, 'rev-parse', 'HEAD').trim(
 /** A ticket claimed under `pin` with one code commit after the plan's baseline: the package of round 1. */
 function reviewing(pin: string, extra: Record<string, string> = {}): string {
   const repo = claimedRepo(pin, extra);
+  // Git for Windows sets core.autocrlf=true system-wide, so a branch switch would check the record out as CRLF, which the writer keeps; these tests read LF.
+  gitRun(repo, 'config', 'core.autocrlf', 'false');
   codeCommit(repo, 'one');
   return repo;
 }

@@ -109,3 +109,11 @@ it('risk:regression review.md asks the fix report for the qualified `places chec
   expect(flat).not.toContain('`places checked: <n>:');
   expect(bytes(stage)).toBeLessThanOrEqual(HEADROOM_BYTES);
 });
+
+it('risk:regression review-record.md names the executor\'s qualified `places checked: <r>.<n>:` line, as review.md does, never the bare `places checked: <n>:` a fix report refuses (R4)', () => {
+  const rec = rendered('review-record.md');
+  expect(rec, 'accord/review-record.md is not rendered').not.toBe('');
+  const flat = rec.replace(/\s+/g, ' ');
+  expect(flat).toContain("the executor's `places checked: <r>.<n>: …` line (`<r>.<n> cycle <c>` from cycle 2)");
+  expect(flat).not.toContain('`places checked: <n>:');
+});

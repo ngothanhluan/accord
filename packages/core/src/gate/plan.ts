@@ -7,7 +7,7 @@ import { sliceSplit } from '../pr/size.js';
 import { FIELD, fieldLines, splitRepoPath, taskRepos, tokens } from '../load/work.js';
 import type { Plan, PlanSlice, PlanTask, RepoSnapshot, Ticket } from '../model/snapshot.js';
 import { afterCycles } from '../plan/waves.js';
-import { claimPinBefore, claimPinNote, PLAN_FORMAT_FROM, PLAN_LARGE_FROM, PLAN_MODEL_FROM, PLAN_SIZE_FROM, PLAN_WAVES_FROM, pinBefore, RED_FIRST_FROM, REPOS_FROM, SLICES_FROM } from '../round/pin.js';
+import { claimPinBefore, claimPinNote, PLAN_FORMAT_FROM, PLAN_LARGE_FROM, PLAN_MODEL_FROM, PLAN_SIZE_FROM, PLAN_WAVES_FROM, pinBefore, RED_FIRST_FROM, REPO_SLICE_BASELINE_FROM, REPOS_FROM, SLICES_FROM } from '../round/pin.js';
 import { isSha, shaEqual } from './done.js';
 import type { GateRule } from './rules.js';
 import { laneTicket, planFile, stageLaneTicket, workOf } from './work.js';
@@ -709,7 +709,9 @@ export const repoBaselineMissing: GateRule['check'] = withNote((snapshot, id) =>
   const plan = reposOf(snapshot, id);
   if (plan === undefined) return [];
   const declared = snapshot.config?.repos;
-  const asked = [...new Set(plan.tasks.flatMap(otherRepos))].filter((r) => snapshot.config === undefined || (declared !== undefined && Object.hasOwn(declared, r)));
+  // from REPO_SLICE_BASELINE_FROM a repository only a slice's `repo:` names is asked for a baseline too; before it only the task paths count
+  const named = claimPinBefore(snapshot, id, REPO_SLICE_BASELINE_FROM) ? plan.tasks.flatMap(otherRepos) : namedRepos(plan);
+  const asked = [...new Set(named)].filter((r) => snapshot.config === undefined || (declared !== undefined && Object.hasOwn(declared, r)));
   return asked.flatMap((r) => {
     const sha = plan.repoBaselines !== undefined && Object.hasOwn(plan.repoBaselines, r) ? plan.repoBaselines[r] : undefined;
     if (sha !== undefined && isSha(sha)) return [];

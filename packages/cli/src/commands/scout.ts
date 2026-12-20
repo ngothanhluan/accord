@@ -110,8 +110,11 @@ function otherFacts(ctx: CommandContext, text: string, missing?: string[]): Scou
       }
       throw new UsageError(resolved.refused);
     }
+    // only origin's branch is a fact about what the team merged: a local main may be stale, or ahead of it
     const ref = defaultRefOf(resolved.path);
-    if (ref === undefined) throw new UsageError(`${name}: the clone at ${resolved.path} has no default branch (origin/HEAD, origin/main, origin/master, main or master), so its files cannot be read; nothing was read`);
+    if (ref === undefined || !ref.startsWith('refs/remotes/origin/')) {
+      throw new UsageError(`${name}: the clone at ${resolved.path} has no default branch of origin (origin/HEAD, origin/main or origin/master), so its files cannot be read; fetch it with git -C ${resolved.path} fetch origin and run this again; nothing was read`);
+    }
     let tip: string;
     try {
       tip = execFileSync('git', ['rev-parse', '--verify', '--end-of-options', ref + '^{commit}'], { cwd: resolved.path, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();

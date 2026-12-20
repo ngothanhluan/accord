@@ -1373,15 +1373,16 @@ function rebindAfterRebase(ctx: CommandContext, id: string, root: string): void 
 }
 
 /**
- * Issue #454: the slice the claim branch holds (the first slice, `firstMainSlice`) with its task numbers, for a plan whose `## Slice` sections are all of this repository; undefined for an unsliced plan and for a plan
- * with a slice in another repository, whose slices worked from the claim branch share its review.md (the whole ticket's stage then decides, as before).
+ * Issue #454: the slice the claim branch holds (the first slice of this repository, `firstMainSlice`) with its task numbers; undefined for an unsliced plan. `claim` says every round of review.md is that slice's own,
+ * which holds only for a plan whose `## Slice` sections are all in this repository: in a plan that spans repositories review.md also holds the rounds of the slices built elsewhere, so the slice is judged by the
+ * rounds after its start, as a later slice is.
  */
-function claimSlice(snapshot: RepoSnapshot, id: string): { n: number; tasks: number[] } | undefined {
+function claimSlice(snapshot: RepoSnapshot, id: string): { n: number; tasks: number[]; claim: boolean } | undefined {
   const slices = workOf(snapshot, id)?.plan?.slices ?? [];
-  if (slices.length === 0 || slices.some((s) => s.repo !== undefined)) return undefined;
+  if (slices.length === 0) return undefined;
   const first = firstMainSlice(slices);
   const found = slices.find((s) => s.n === first);
-  return found === undefined || found.tasks.length === 0 ? undefined : { n: found.n, tasks: found.tasks };
+  return found === undefined || found.tasks.length === 0 ? undefined : { n: found.n, tasks: found.tasks, claim: slices.every((s) => s.repo === undefined) };
 }
 
 /**
@@ -1429,7 +1430,7 @@ export function worktreeSync(ctx: CommandContext, id: string): number {
   // PR #460 re-check: the claim branch of any sliced plan, whatever the stage, is never rewritten under a slice stacked on it
   const planSlices = workOf(ctx.snapshot, id)?.plan?.slices ?? [];
   const stacked = planSlices.length === 0 ? undefined : firstMainSlice(planSlices);
-  const own = slice === undefined ? undefined : sliceStageOf(ctx.root, ctx.snapshot, id, { n: slice.n, tasks: slice.tasks, claim: true });
+  const own = slice === undefined ? undefined : sliceStageOf(ctx.root, ctx.snapshot, id, { n: slice.n, tasks: slice.tasks, claim: slice.claim });
   if (slice !== undefined && own !== undefined) {
     if (own !== 'verify') throw new UsageError(`slice ${slice.n} of ${id} is at stage ${own}, and accord worktree sync runs only at verify, after review - nothing was merged`);
   } else if (stage !== 'verify' && !(stage === 'done' && builtInRebase)) {

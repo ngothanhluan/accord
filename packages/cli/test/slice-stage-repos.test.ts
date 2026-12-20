@@ -1,7 +1,7 @@
 // Each slice of a plan that spans repositories has its own stage. A slice built in another repository is at build while one of its tasks is open and at verify once its pull request is known from a record (a ledger
 // `pr` line, or the `PR:` or `Merged:` line of its verification group); a slice of this repository is judged by its own tasks and review, whose rounds start after the slices before it; anything git or the records cannot
 // decide is no stage, and the whole ticket's stage stands. `accord anchor` names the stage file from it and `accord worktree sync` judges the claim branch's slice by it. Real git in temporary sandboxes.
-import { mkdtempSync, readdirSync, realpathSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
@@ -10,6 +10,7 @@ import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
 import { loadFromFs } from '../src/load/fs.js';
 import { sliceStageOf } from '../src/load/slice-stage.js';
 import { cleanup, commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
+import { reviewText } from './helpers/review-budget.js';
 
 const IDENTITY = [
   ['user.email', 'fixture@example.invalid'],
@@ -25,6 +26,7 @@ const SLICES = ['## Slice 1: Export', 'repo: web', 'tasks: 1, 2', 'covers: @ac-1
 const PLAN = ['---', 'baseline: abc1234', '---', '', '# Plan', '', ...TASKS, SLICES].join('\n');
 
 const ledger = (done: number[], pr?: string): string => '## Tasks\n' + done.map((n) => `- task ${n} done abc1234\n`).join('') + (pr === undefined ? '' : `\n## Slices\n${pr}\n`);
+const REFUSAL = (who: string, stage: string): string => `${who} is at stage ${stage}, and accord worktree sync runs only at verify, after review - nothing was merged\n`;
 const GROUP = (lines: string[]): string => ['## Repository web', '', 'Suite: passed node -e "process.exit(0)"', '', 'Slice: 1', ...lines, ''].join('\n');
 
 interface Box {
@@ -87,6 +89,14 @@ function sandbox(o: Options = {}): Box {
   return { main, wt };
 }
 
+/** A commit on origin's main the ticket branch does not hold. */
+function pushMain(box: Box, file: string): void {
+  writeFiles(box.main, { [file]: file + '\n' });
+  commitMsg(box.main, file);
+  gitRun(box.main, 'push', '-q', 'origin', 'main');
+}
+
+const head = (dir: string): string => gitRun(dir, 'rev-parse', 'HEAD').trim();
 const stageFile = (out: string): string | undefined => /^Stage file: (.+)$/m.exec(out)?.[1];
 const anchorFile = async (box: Box): Promise<string | undefined> => stageFile((await run(['anchor', 'ST-9'], box.wt)).out);
 /** The stage of one slice as the host reads it. */
@@ -146,3 +156,35 @@ it('risk:regression a plan with no slice in another repository keeps the claim b
   expect(await anchorFile(box)).toBe('verify.md');
 }, 120_000);
 
+/** A review.md of one round that names the work commit as its head and ends in a converged verdict. */
+const reviewed = (work: string): string => reviewText([{ lines: [], head: work }], 'verdict: converged\n', true);
+
+it('risk:regression worktree sync on the claim branch of a plan that spans repositories proceeds once its slice is at verify, instead of refusing with the whole ticket stage', async () => {
+  const box = sandbox({ done: [1, 2, 3], pr: '- slice 1 pr #9 web', verified: 'ac-1', review: reviewed });
+  // slice 3's task is still open, so the whole ticket is at build; slice 2, the claim branch's, is reviewed
+  expect(await anchorFile(box)).toBe('verify.md');
+  pushMain(box, 'next.txt');
+  const r = await run(['worktree', 'sync', 'ST-9'], box.wt);
+  expect(r.err).toBe('');
+  expect(r.code).toBe(0);
+  expect(existsSync(join(box.wt, 'next.txt'))).toBe(true);
+  expect(gitRun(box.wt, 'status', '--porcelain')).toBe('');
+}, 240_000);
+
+it('risk:regression worktree sync on the claim branch of a plan that spans repositories names the slice and its stage while a task of that slice is open or it has no review round', async () => {
+  const open = sandbox({ done: [1, 2], pr: '- slice 1 pr #9 web', verified: 'ac-1', review: reviewed });
+  pushMain(open, 'next.txt');
+  const before = head(open.wt);
+  const a = await run(['worktree', 'sync', 'ST-9'], open.wt);
+  expect([a.code, a.out, a.err]).toEqual([2, '', REFUSAL('slice 2 of ST-9', 'build')]);
+  expect(head(open.wt)).toBe(before);
+
+  // the converged verdict of a record with no round is nobody's review: in this plan it says nothing of slice 2
+  const unreviewed = sandbox({ done: [1, 2, 3], pr: '- slice 1 pr #9 web', verified: 'ac-1', review: 'verdict: converged\n' });
+  pushMain(unreviewed, 'next.txt');
+  const tip = head(unreviewed.wt);
+  const b = await run(['worktree', 'sync', 'ST-9'], unreviewed.wt);
+  expect([b.code, b.out, b.err]).toEqual([2, '', REFUSAL('slice 2 of ST-9', 'review')]);
+  expect(head(unreviewed.wt)).toBe(tip);
+  expect(existsSync(join(unreviewed.wt, 'next.txt'))).toBe(false);
+}, 240_000);

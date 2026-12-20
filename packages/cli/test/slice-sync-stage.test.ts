@@ -186,7 +186,7 @@ it('risk:regression a plan with a slice in another repository judges slice 1 by 
   expect(stageFile((await run(['anchor', 'ST-9'], box.wt)).out)).toBe('review.md');
   pushMain(box, 'next.txt');
   const r = await run(['worktree', 'sync', 'ST-9'], box.wt);
-  expect([r.code, r.out, r.err]).toEqual([2, '', REFUSAL('ST-9', 'build')]);
+  expect([r.code, r.out, r.err]).toEqual([2, '', REFUSAL('slice 1 of ST-9', 'review')]);
 }, 120_000);
 
 it('risk:data-loss under git.merge rebase, a slice 2 a teammate pushed after the last fetch stops the sync of slice 1 before anything is rewritten (#454 review)', async () => {

@@ -4,8 +4,12 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
+import { loadSnapshot, nextRound } from '@accord-dev/accord-core';
+import { loadFromFs } from '../src/load/fs.js';
+import { withSliceRounds } from '../src/load/slice-rounds.js';
 import { cleanup, commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
 import { claimedRepo, codeCommit, REVIEW, reviewText, SLICES } from './helpers/review-budget.js';
+import { CLAIM, cleanSlices, deleteBranch, mergeStyle, SLICE_2, twoSlices as stackedSlices } from './helpers/slice-merge.js';
 
 vi.mock('../package.json', async (orig) => {
   const m = await orig<{ default: Record<string, unknown> }>();
@@ -15,6 +19,7 @@ vi.mock('../package.json', async (orig) => {
 const dirs: string[] = [];
 afterEach(() => {
   while (dirs.length > 0) cleanup(dirs.pop() as string);
+  cleanSlices();
 });
 
 const YES = 'Safe alone: yes — slice 1 adds the writer and nothing calls it yet';
@@ -64,3 +69,49 @@ it('risk:regression M14 twin: once the round records Lens: slice-integration ran
   const asked = await run(['round', 'T-1'], repo);
   expect(asked.out + asked.err).not.toContain('the round records no "Lens: slice-integration ran"');
 }, 300_000);
+
+const ST9_REVIEW = 'accord/tickets/ST-9/review.md';
+const roundsOf = (heads: string[], last: string[] = []): string => reviewText(heads.map((head, i) => ({ lines: i === heads.length - 1 ? last : [], head })), '', true);
+const roundsFact = (dir: string, slice: number) => withSliceRounds(dir, loadSnapshot(loadFromFs(dir)), 'ST-9', slice).sliceRounds?.['ST-9'];
+
+/**
+ * Slice 1 of ST-9 on the claim branch, whose plan baseline is no commit (so nothing can say where slice 1 starts), with a review.md of three rounds committed there. `onDefault` rounds are committed to the default
+ * branch's copy first (none: the default branch has no review.md).
+ */
+function unplaced(onDefault: number): string {
+  const box = stackedSlices({ start: false });
+  dirs.push(box.dev);
+  gitRun(box.dev, 'checkout', '-q', 'main');
+  if (onDefault > 0) {
+    writeFiles(box.dev, { [ST9_REVIEW]: roundsOf(Array(onDefault).fill(box.s1)) });
+    commitMsg(box.dev, 'default branch review');
+    gitRun(box.dev, 'push', '-q', 'origin', 'main');
+  }
+  gitRun(box.dev, 'checkout', '-q', CLAIM);
+  writeFiles(box.dev, { [ST9_REVIEW]: roundsOf([box.s1, box.s1, box.s1]) });
+  commitMsg(box.dev, 'T review of the claim branch');
+  return box.dev;
+}
+
+it('risk:regression a slice start no source gives counts the rounds of the default branch\'s review.md as earlier, never none (CR-02)', () => {
+  expect(roundsFact(unplaced(2), 1)).toEqual({ before: 2 });
+});
+
+it('risk:regression a slice start no source gives and no review.md on the default branch takes the newest round as round 1 of the slice, never round 0 (CR-02)', () => {
+  expect(roundsFact(unplaced(0), 1)).toEqual({ before: 2 });
+});
+
+it('risk:regression M16: slice 1 squash merged with two rounds and its branch deleted does not count against slice 2, whose one round is the only one that counts (IN-05)', () => {
+  const box = stackedSlices({ pr: 5 });
+  dirs.push(box.dev);
+  writeFiles(box.dev, { [ST9_REVIEW]: roundsOf([box.s1, box.s1, box.tip], ['No findings', 'Safe alone: yes — slice 2 adds the escaping and nothing calls it yet']) });
+  commitMsg(box.dev, 'T review of slices 1 and 2');
+  gitRun(box.dev, 'push', '-q', 'origin', SLICE_2);
+  mergeStyle(box.origin, CLAIM, 'squash');
+  deleteBranch(box.origin, CLAIM, box.dev);
+  gitRun(box.dev, 'fetch', '-q', 'origin');
+  expect(roundsFact(box.dev, 2)).toEqual({ before: 2 });
+  // the budget of slice 2 starts after those two rounds: the next round is round 4 of the record and its second, of a budget of three after the two before it
+  const asked = nextRound({ ...withSliceRounds(box.dev, loadSnapshot(loadFromFs(box.dev)), 'ST-9', 2) }, 'ST-9', 'review');
+  expect(asked).toMatchObject({ kind: 'next', round: 4, cap: 5 });
+});

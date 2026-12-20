@@ -80,7 +80,7 @@ it('risk:regression no round of an earlier slice counts against the slice in wor
   }
 }, 180_000);
 
-it('risk:regression a slice start git cannot read counts every round of the cycle and the answer says why (T-10-05)', async () => {
+it('risk:regression a slice start git cannot read counts the rounds from the newest one, never from round 0 (T-10-05, CR-02)', async () => {
   const repo = slicedReviewed('0.24.0', SLICE_ONE, [{ lines: shoulds(2) }, { lines: shoulds(1) }]);
   try {
     // the branch slice 2 was cut from is gone and nothing records its start: the start falls back to the default branch, and every round of the cycle is after it
@@ -89,12 +89,12 @@ it('risk:regression a slice start git cannot read counts every round of the cycl
     expect(fallback.code).toBe(1);
     expect(fallback.out).toContain('past the budget of 3 review rounds (D-06)');
     expect(fallback.out).not.toContain('git cannot say where slice 2 starts');
-    // with no default branch either, no start can be read for slice 2, and the answer says so
+    // with no default branch either, no start can be read for slice 2: the newest round (round 5) is taken as its round 1, so the earlier rounds do not stop it and the answer asks for the next round
     for (const ref of ['refs/remotes/origin/main', 'refs/remotes/origin/master', 'refs/heads/main', 'refs/heads/master']) gitRun(repo, 'update-ref', '-d', ref);
     const answer = await asked(repo);
-    expect(answer.code).toBe(1);
-    expect(answer.out).toContain('past the budget of 3 review rounds (D-06)');
-    expect(answer.out).toContain('git cannot say where slice 2 starts, so every review round of the cycle counts');
+    expect(answer.code).toBe(0);
+    expect(answer.out).toContain('Round: 6 of 7\n');
+    expect(answer.out).not.toContain('every review round of the cycle counts');
   } finally {
     cleanup(repo);
   }

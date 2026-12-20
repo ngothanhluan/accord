@@ -650,7 +650,7 @@ export interface RepoSnapshot {
   // ticket file is no evidence of when work began. Absent when the host supplies none (no such commit, no git); read only through claimPinBefore.
   claimPins?: Record<string, ClaimPin>;
   // Phase 10 D-06 (per slice), T-10-05: host-supplied by `accord round` and `accord gate done` for a lane M ticket claimed at or after REVIEW_BUDGET_FROM whose plan has `## Slice` sections: `before` is the number of review round heads (record
-  // order, every cycle) at or before the start of the slice in work, so the budget counts only the rounds after them; `error` when git could not say where the slice starts, and then every round of the cycle counts (fail closed). Absent when the
+  // order, every cycle) at or before the start of the slice in work, so the budget counts only the rounds after them; `error` from a host that could not place the start at all (the budget then counts every round of the cycle, and the slice checks take the newest round as round 1 of the slice; the CLI reads the rounds instead and gives `before`). Absent when the
   // host supplies none (no slices, no version 2 record, a ticket claimed earlier, a slice of another repository).
   sliceRounds?: Record<string, { before: number } | { error: string }>;
   // GitHub #523 (item 3), from SLICE_CHECKS_FROM: host-supplied by `accord review-package` on a slice branch and by `accord gate done` for slice `n` (2 or more) of a sliced lane M, L or P ticket: for each earlier slice of this repository whose

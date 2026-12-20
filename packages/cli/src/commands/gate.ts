@@ -4,7 +4,7 @@
 // stdout before the write is attempted, so a write failure is reported after the true verdict rather
 // than instead of it (D-97). Under `--json` stdout carries the GateResult verbatim and every notice
 // goes to stderr, so `jq '.findings[]'` works with no unwrapping (D-98).
-import { capRulesOf, changedTestNote, claimPinBefore, firstMainSlice, gateDone, gatePlan, gateReady, mapLayoutOf, mapPathOf, renderText, REPOS_FROM, sliceScope, stageOff, workOf } from '@accord-dev/accord-core';
+import { capRulesOf, changedTestNote, claimPinBefore, firstMainSlice, gateDone, gatePlan, gateReady, mapLayoutOf, mapPathOf, renderText, REPOS_FROM, sliceOfPr, sliceScope, stageOff, workOf } from '@accord-dev/accord-core';
 import type { RepoSnapshot, SliceScope } from '@accord-dev/accord-core';
 import { gitAfterReview, gitBranchCommits, gitContentSince, gitPlanHistory, gitRecordsSinceFor, gitRepoFacts, gitRepoHeads, gitReviewCommit, gitReviewFact, UsageError, withDefaultRef, withReturnFacts } from '../load/fs.js';
 import { withAnswersFacts } from '../load/answers-facts.js';
@@ -39,11 +39,29 @@ function sliceInWorkOf(ctx: CommandContext, id: string, scope: SliceScope | unde
   return slice?.repo === undefined ? slice?.n : undefined;
 }
 
+/** A pull request number: 1 to 999999999, no sign, no leading zero, nothing else. */
+const PR_NUMBER = /^[1-9][0-9]{0,8}$/;
+/** The one form of `GITHUB_REF` read: the merge ref CI checks out for a pull request. Anchored, so no other ref, prefix or suffix gives a number. */
+const MERGE_REF = /^refs\/pull\/([1-9][0-9]{0,8})\/merge$/;
+
+/**
+ * The slice the committed link maps a pull request to: the pull request is `--pr` when given, else the number of CI's `GITHUB_REF`; the answer is the slice of this repository whose ledger `pr` line names it, when exactly
+ * one does and the plan has that slice. Undefined (the caller keeps the first slice) for no number, no line, two lines and a slice the plan lacks or builds in another repository. The number is read here and passed to no process.
+ */
+function linkedSlice(ctx: CommandContext, id: string, slices: readonly { n: number; repo?: string }[], prArg: string | undefined): number | undefined {
+  const fromRef = MERGE_REF.exec(ctx.env.GITHUB_REF ?? '')?.[1];
+  const pr = prArg ?? fromRef;
+  const records = workOf(ctx.snapshot, id)?.ledger?.slices;
+  if (pr === undefined || records === undefined) return undefined;
+  const n = sliceOfPr(records, Number(pr));
+  return n !== undefined && slices.some((s) => s.n === n && s.repo === undefined) ? n : undefined;
+}
+
 /**
  * Phase 15 D-31: the scope of `--slice <value>` for ticket `id`, or undefined when the ticket is unknown (the gate then says so as it always does). A value that is not a whole number, a plan with no
  * `## Slice` section and a number outside the plan's slices are usage errors (exit 2), never a verdict.
  */
-function sliceOf(ctx: CommandContext, id: string, value: string): SliceScope | undefined {
+function sliceOf(ctx: CommandContext, id: string, value: string, prArg?: string): SliceScope | undefined {
   // Review C-WR-07: `auto` is how a pull request head that is no slice branch asks for its slice, so the CI script counts no heading itself: the parsed plan is the one definition of a slice section.
   // Two or more slices make it the first slice of this repository (the claim branch's, Phase 08.9.3 D-14; slice 1 when no slice has a `repo:` line); fewer judge the whole ticket, as no flag does.
   const auto = value === 'auto';
@@ -52,7 +70,7 @@ function sliceOf(ctx: CommandContext, id: string, value: string): SliceScope | u
   const slices = workOf(ctx.snapshot, id)?.plan?.slices;
   if (auto && (slices === undefined || slices.length < 2)) return undefined;
   if (slices === undefined || slices.length === 0) throw new UsageError(`${id} has no "## Slice" section in its plan, so --slice does not apply`);
-  const n = auto ? (firstMainSlice(slices) ?? 1) : Number(value);
+  const n = auto ? (linkedSlice(ctx, id, slices, prArg) ?? firstMainSlice(slices) ?? 1) : Number(value);
   const scope = sliceScope(ctx.snapshot, id, n);
   if (scope === undefined) throw new UsageError(`--slice ${value} is not one of the plan's slices (1 to ${Math.max(...slices.map((x) => x.n))})`);
   // Review C-WR-08: a slice below the last that names no `@ac-<n>` on its covers: line would judge no criterion and pass; it is refused instead. The last slice (and a widened one) judges them all.
@@ -69,13 +87,14 @@ export function gate(
   ctx: CommandContext,
   which: 'ready' | 'plan' | 'done',
   id: string,
-  options: { json?: boolean; slice?: string; base?: string },
+  options: { json?: boolean; slice?: string; base?: string; pr?: string },
 ): number {
   // The plan-ready commit follows this gate and is what the stage reader counts; with accord/ ignored by git that commit cannot exist, so `plan` refuses first, before anything is read or written.
   // An id that is no plain file stem keeps the gate's own answer for an unknown ticket.
   if (which === 'plan' && ID.test(id)) refuseIgnoredAccord(ctx.root, ['accord/tickets/' + id + '/plan.md'], 'accord gate plan');
   // Phase 15 D-31: `gate done --slice <n>`, checked before anything is loaded or written; a refusal here is exit 2.
-  const scope = options.slice === undefined ? undefined : sliceOf(ctx, id, options.slice);
+  if (options.pr !== undefined && !PR_NUMBER.test(options.pr)) throw new UsageError(`--pr needs a whole number from 1 to 999999999, got "${options.pr.slice(0, 40)}"`);
+  const scope = options.slice === undefined ? undefined : sliceOf(ctx, id, options.slice, options.pr);
   // Phase 08.8.1 IN-04: with `CI` set (anything but empty, `0` or `false`) no log is written: nothing in CI reads the file and a read-only workspace printed a stderr line on every run.
   // Phase 08.9.3 Pitfall 9: nor does `gate done` start a git process in another repository's clone.
   const inCi = ctx.env.CI !== undefined && !['', '0', 'false'].includes(ctx.env.CI);

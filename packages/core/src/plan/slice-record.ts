@@ -66,6 +66,17 @@ export function prOf(records: SliceRecords, n: number, repo?: string): number | 
   return held === undefined || held.length === 0 ? undefined : held[held.length - 1];
 }
 
+/**
+ * The slice of this repository whose `pr` lines name pull request `pr`: its number when exactly one slice does, undefined when none does or two or more do (a hand-edited record that names one pull request twice
+ * says nothing). Lines that name a repository are another clone's pull requests and are not read.
+ */
+export function sliceOfPr(records: SliceRecords, pr: number): number | undefined {
+  const found = Object.entries(records.prs)
+    .filter(([key, held]) => /^[0-9]+$/.test(key) && held.includes(pr))
+    .map(([key]) => Number(key));
+  return found.length === 1 ? found[0] : undefined;
+}
+
 /** `text` with `entry` as the last line of `## Slices`, the section appended at the end (one blank line before it) when the ledger has none, the skeleton when there is no ledger. Output is LF. */
 function appended(text: string | undefined, entry: string): string {
   const base = normaliseText(text ?? SKELETON);

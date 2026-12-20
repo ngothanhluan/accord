@@ -23,7 +23,7 @@ afterEach(() => {
 const snapshotOf = (dir: string) => loadSnapshot(loadFromFs(dir));
 const startOf2 = (dir: string) => sliceStartOf(dir, snapshotOf(dir), 'ST-9', 2);
 
-it('M2 a merge commit with the previous branch deleted: the start is slice 1\'s pull request head, fetched from origin', () => {
+it('risk:regression M2 a merge commit with the previous branch deleted: the start is slice 1\'s pull request head, fetched from origin', () => {
   const box = twoSlices({ start: false, pr: 7 });
   mergeStyle(box.origin, CLAIM, 'merge');
   deleteBranch(box.origin, CLAIM, box.dev);
@@ -35,7 +35,7 @@ it('M2 a merge commit with the previous branch deleted: the start is slice 1\'s 
   expect(gitRun(box.dev, 'rev-parse', 'refs/accord/pull/7').trim()).toBe(box.s1);
 });
 
-it('M11 CI: no local index, the committed ledger line decides even with the previous branch gone', () => {
+it('risk:regression M11 CI: no local index, the committed ledger line decides even with the previous branch gone', () => {
   vi.stubEnv('CI', 'true');
   const box = twoSlices();
   deleteBranch(box.origin, CLAIM, box.dev);
@@ -43,7 +43,7 @@ it('M11 CI: no local index, the committed ledger line decides even with the prev
   expect(startOf2(box.dev)).toEqual({ sha: box.s1, source: 'record' });
 });
 
-it('M12 a fresh clone with the ledger line: no local slice 1 branch and no index, the recorded start', () => {
+it('risk:regression M12 a fresh clone with the ledger line: no local slice 1 branch and no index, the recorded start', () => {
   const box = twoSlices();
   deleteBranch(box.origin, CLAIM);
   const fresh = freshClone(box.origin, SLICE_2);
@@ -52,7 +52,7 @@ it('M12 a fresh clone with the ledger line: no local slice 1 branch and no index
   expect(startOf2(fresh)).toEqual({ sha: box.s1, source: 'record' });
 });
 
-it('M12 a fresh clone with only the pull request line: the start is the pull request head fetched from origin', () => {
+it('risk:regression M12 a fresh clone with only the pull request line: the start is the pull request head fetched from origin', () => {
   const box = twoSlices({ start: false, pr: 7 });
   mergeStyle(box.origin, CLAIM, 'merge');
   deleteBranch(box.origin, CLAIM);
@@ -74,7 +74,7 @@ const reaches = (dir: string, a: string, b: string): boolean => {
 const changed = (dir: string, start: string): string[] => gitRun(dir, 'diff', '--name-only', `${start}...HEAD`).trim().split('\n').filter((l) => l !== '');
 const WARNING = "warning: slice 2's start is not recorded and its previous branch and pull request cannot be read; every change since origin/main is counted as this slice's";
 
-it('M1 a merge commit with the previous branch kept: the start is slice 1\'s tip and slice 1\'s files are not slice 2\'s', () => {
+it('risk:regression M1 a merge commit with the previous branch kept: the start is slice 1\'s tip and slice 1\'s files are not slice 2\'s', () => {
   const box = twoSlices();
   mergeStyle(box.origin, CLAIM, 'merge');
   gitRun(box.dev, 'fetch', '-q', 'origin');
@@ -82,7 +82,7 @@ it('M1 a merge commit with the previous branch kept: the start is slice 1\'s tip
   expect(changed(box.dev, box.s1)).toEqual([LEDGER, 'src/b.ts']);
 });
 
-it('M5 a rebase merge, then slice 2 rebased onto main: the recorded start is no longer in its history, so the start is an earlier commit, never a later one', () => {
+it('risk:regression M5 a rebase merge, then slice 2 rebased onto main: the recorded start is no longer in its history, so the start is an earlier commit, never a later one', () => {
   const box = twoSlices();
   advanceMain(box.origin, { 'docs.md': 'd\n' });
   const merged = mergeStyle(box.origin, CLAIM, 'rebase');
@@ -96,7 +96,7 @@ it('M5 a rebase merge, then slice 2 rebased onto main: the recorded start is no 
   expect(got?.sha).not.toBe(merged);
 });
 
-it('M8 a teammate\'s pull-merge into slice 2: the start stays at slice 1\'s tip, and the teammate\'s commit and mine are both slice 2\'s', () => {
+it('risk:regression M8 a teammate\'s pull-merge into slice 2: the start stays at slice 1\'s tip, and the teammate\'s commit and mine are both slice 2\'s', () => {
   const box = twoSlices();
   const mate = freshClone(box.origin, SLICE_2);
   writeFiles(mate, { 'src/mate.ts': 'm\n' });
@@ -110,7 +110,7 @@ it('M8 a teammate\'s pull-merge into slice 2: the start stays at slice 1\'s tip,
   expect(changed(box.dev, box.s1)).toEqual([LEDGER, 'src/b.ts', 'src/c.ts', 'src/mate.ts']);
 });
 
-it('M9 slice 2 synced main after slice 1 was squash merged: the start is never past slice 1\'s tip', () => {
+it('risk:regression M9 slice 2 synced main after slice 1 was squash merged: the start is never past slice 1\'s tip', () => {
   const box = twoSlices();
   gitRun(box.dev, 'checkout', '-q', CLAIM);
   writeFiles(box.dev, { 'src/fix.ts': 'f\n' });
@@ -126,7 +126,7 @@ it('M9 slice 2 synced main after slice 1 was squash merged: the start is never p
   expect(changed(box.dev, box.s1)).toContain('src/b.ts');
 });
 
-it('M10 a stale local previous branch behind origin: the origin copy wins, so a slice 1 fix merged into slice 2 is not slice 2\'s', () => {
+it('risk:regression M10 a stale local previous branch behind origin: the origin copy wins, so a slice 1 fix merged into slice 2 is not slice 2\'s', () => {
   const box = twoSlices();
   const mate = freshClone(box.origin, CLAIM);
   writeFiles(mate, { 'src/fix.ts': 'f\n' });
@@ -139,7 +139,7 @@ it('M10 a stale local previous branch behind origin: the origin copy wins, so a 
   expect(changed(box.dev, fix)).toEqual([LEDGER, 'src/b.ts']);
 });
 
-it('M13 nothing resolves (no record, no index, no previous branch, no pull request head): the start is the default branch\'s merge base with one warning, and nothing refuses', () => {
+it('risk:regression M13 nothing resolves (no record, no index, no previous branch, no pull request head): the start is the default branch\'s merge base with one warning, and nothing refuses', () => {
   const box = twoSlices({ start: false });
   deleteBranch(box.origin, CLAIM, box.dev);
   const got = startOf2(box.dev);
@@ -148,7 +148,7 @@ it('M13 nothing resolves (no record, no index, no previous branch, no pull reque
   expect(sliceStart(box.dev, snapshotOf(box.dev), 'ST-9', 2)).toBe(box.base);
 });
 
-it('Edge adjacency: a recorded start equal to HEAD is an empty range, not an error and not a wider read', () => {
+it('risk:regression Edge adjacency: a recorded start equal to HEAD is an empty range, not an error and not a wider read', () => {
   const box = twoSlices({ start: false, work: false });
   const head = gitRun(box.dev, 'rev-parse', 'HEAD').trim();
   writeFiles(box.dev, { [LEDGER]: recordSliceStart(undefined, 2, head) as string });
@@ -157,13 +157,13 @@ it('Edge adjacency: a recorded start equal to HEAD is an empty range, not an err
   expect(gitSliceSize(box.dev, snap, 'ST-9', 2, () => [])).toEqual({ n: 2, code: 0, test: 0, docs: 0, total: 0 });
 });
 
-it('Edge concurrency: two different start lines for one slice are no record, and the reader falls to the previous branch', () => {
+it('risk:regression Edge concurrency: two different start lines for one slice are no record, and the reader falls to the previous branch', () => {
   const box = twoSlices();
   writeFiles(box.dev, { [LEDGER]: `# Ledger\n\n## Slices\n- slice 2 start ${box.s1}\n- slice 2 start ${box.base}\n` });
   expect(startOf2(box.dev)).toEqual({ sha: box.s1, source: 'branch' });
 });
 
-it('Edge concurrency: a pull request ref locked by another run makes the fetch fail, and the reader falls to the default branch with the warning', () => {
+it('risk:regression Edge concurrency: a pull request ref locked by another run makes the fetch fail, and the reader falls to the default branch with the warning', () => {
   const box = twoSlices({ start: false, pr: 7 });
   deleteBranch(box.origin, CLAIM, box.dev);
   pullRef(box.origin, 7, box.s1);
@@ -174,7 +174,7 @@ it('Edge concurrency: a pull request ref locked by another run makes the fetch f
   expect(startOf2(box.dev)).toEqual({ sha: box.s1, source: 'pull' });
 });
 
-it('Edge sibling: a same-named branch of another ticket on other history does not move a recorded start', () => {
+it('risk:regression Edge sibling: a same-named branch of another ticket on other history does not move a recorded start', () => {
   const box = twoSlices();
   deleteBranch(box.origin, CLAIM, box.dev);
   gitRun(box.dev, 'checkout', '-q', '-b', CLAIM, box.base);
@@ -207,7 +207,7 @@ function toolsSlices(r: Repos): { t1: string; baseline: string } {
   return { t1, baseline };
 }
 
-it('Repository slice: slice 2 of tools, whose slice 1 branch was squash merged and deleted in the tools clone, starts at the pull request head fetched from the tools origin', () => {
+it('risk:regression Repository slice: slice 2 of tools, whose slice 1 branch was squash merged and deleted in the tools clone, starts at the pull request head fetched from the tools origin', () => {
   const r = reposCopy();
   const { t1 } = toolsSlices(r);
   writeFiles(r.svc, { [LEDGER]: recordSlicePr(undefined, 1, 3, 'tools') as string });
@@ -220,7 +220,7 @@ it('Repository slice: slice 2 of tools, whose slice 1 branch was squash merged a
   expect(() => r.git(r.svc, 'rev-parse', '--verify', '-q', 'refs/accord/pull/3')).toThrow();
 });
 
-it('Repository slice: the ledger line keyed by the repository decides in the tools clone, and a line of this repository\'s own slice 2 does not', () => {
+it('risk:regression Repository slice: the ledger line keyed by the repository decides in the tools clone, and a line of this repository\'s own slice 2 does not', () => {
   const r = reposCopy();
   const { t1 } = toolsSlices(r);
   writeFiles(r.svc, { [LEDGER]: `# Ledger\n\n## Slices\n- slice 2 start ${t1} tools\n- slice 2 start ${r.git(r.svc, 'rev-parse', 'HEAD').trim()}\n` });
@@ -229,7 +229,7 @@ it('Repository slice: the ledger line keyed by the repository decides in the too
   expect(startOf2(r.svc)).toEqual({ sha: t1, source: 'record' });
 });
 
-it('Index: a slice opened by an older accord, whose only record is the local index, is read from the index', () => {
+it('risk:regression Index: a slice opened by an older accord, whose only record is the local index, is read from the index', () => {
   const box = twoSlices({ start: false });
   deleteBranch(box.origin, CLAIM, box.dev);
   recordSlice(box.dev, 'ST-9', 2, box.s1);
@@ -237,7 +237,7 @@ it('Index: a slice opened by an older accord, whose only record is the local ind
   expect(startOf2(box.dev)).toEqual({ sha: box.s1, source: 'index' });
 });
 
-it('Repository slice: with no clone of the repository on this machine the start is undefined, as before', () => {
+it('risk:regression Repository slice: with no clone of the repository on this machine the start is undefined, as before', () => {
   const r = reposCopy();
   toolsSlices(r);
   const elsewhere = mkdtempSync(join(tmpdir(), 'accord-sm-gone-'));
@@ -270,7 +270,7 @@ const UNREADABLE = "slice 1's branch and pull request cannot be read; every file
 const touchedOf = (dir: string) => sliceTouched(dir, snapshotOf(dir), 'ST-9', 2);
 const SLICE_1_A = [{ slice: 1, files: ['src/a.ts'], merged: false }];
 
-it('M4 delivered: slice 1 squash merged and its branch deleted, read through its pull request head, is still touched by slice 2', () => {
+it('risk:regression M4 delivered: slice 1 squash merged and its branch deleted, read through its pull request head, is still touched by slice 2', () => {
   const box = deliveredBox({ pr: 5 });
   mergeStyle(box.origin, CLAIM, 'squash');
   pullRef(box.origin, 5, box.s1);
@@ -282,7 +282,7 @@ it('M4 delivered: slice 1 squash merged and its branch deleted, read through its
   expect(sliceScope(fact, 'ST-9', 2)?.earlier).toEqual(['ac-1']);
 });
 
-it('M4 delivered, branch kept: the same answer, read from the kept branch', () => {
+it('risk:regression M4 delivered, branch kept: the same answer, read from the kept branch', () => {
   const box = deliveredBox({ pr: 5 });
   mergeStyle(box.origin, CLAIM, 'squash');
   gitRun(box.dev, 'fetch', '-q', 'origin');
@@ -290,7 +290,7 @@ it('M4 delivered, branch kept: the same answer, read from the kept branch', () =
   expect(sliceScope(withSliceTouched(box.dev, snapshotOf(box.dev), 'ST-9', 2), 'ST-9', 2)?.earlier).toEqual(['ac-1']);
 });
 
-it('M3 delivered: a squash merge with the branch kept, main moved on, reads slice 1 from its kept branch though the squash commit is not slice 1\'s tip', () => {
+it('risk:regression M3 delivered: a squash merge with the branch kept, main moved on, reads slice 1 from its kept branch though the squash commit is not slice 1\'s tip', () => {
   const box = deliveredBox({ pr: 5 });
   advanceMain(box.origin, { 'docs.md': 'd\n' });
   mergeStyle(box.origin, CLAIM, 'squash');
@@ -299,7 +299,7 @@ it('M3 delivered: a squash merge with the branch kept, main moved on, reads slic
   expect(touchedOf(box.dev)).toEqual(SLICE_1_A);
 });
 
-it('M6 delivered: a fast-forwarded slice 1 with its branch deleted and a later merge commit on main is not empty, it is read through its pull request head', () => {
+it('risk:regression M6 delivered: a fast-forwarded slice 1 with its branch deleted and a later merge commit on main is not empty, it is read through its pull request head', () => {
   const box = deliveredBox({ pr: 5 });
   mergeStyle(box.origin, CLAIM, 'ff');
   pullRef(box.origin, 5, box.s1);
@@ -309,7 +309,7 @@ it('M6 delivered: a fast-forwarded slice 1 with its branch deleted and a later m
   expect(touchedOf(box.dev)).toEqual([{ slice: 1, files: ['src/a.ts'], merged: true }]);
 });
 
-it('M7 delivered: a kept slice 1 branch that merged and then gained a commit keeps its merged files and counts the new ones', () => {
+it('risk:regression M7 delivered: a kept slice 1 branch that merged and then gained a commit keeps its merged files and counts the new ones', () => {
   const box = deliveredBox({ pr: 5 });
   mergeStyle(box.origin, CLAIM, 'merge');
   gitRun(box.dev, 'checkout', '-q', CLAIM);
@@ -323,7 +323,7 @@ it('M7 delivered: a kept slice 1 branch that merged and then gained a commit kee
   expect(touchedOf(box.dev)).toEqual([{ slice: 1, files: ['src/a.ts', 'src/fix.ts'], merged: false }]);
 });
 
-it('M9 delivered: slice 2 synced main after the squash merge, and the fix slice 1 gained later is still slice 1\'s delivered file', () => {
+it('risk:regression M9 delivered: slice 2 synced main after the squash merge, and the fix slice 1 gained later is still slice 1\'s delivered file', () => {
   const box = deliveredBox({ pr: 5, edit: false });
   gitRun(box.dev, 'checkout', '-q', CLAIM);
   writeFiles(box.dev, { 'src/fix.ts': 'f\n' });
@@ -336,7 +336,7 @@ it('M9 delivered: slice 2 synced main after the squash merge, and the fix slice 
   expect(touchedOf(box.dev)).toEqual([{ slice: 1, files: ['src/fix.ts'], merged: false }]);
 });
 
-it('M10 delivered: a stale local slice 1 branch behind origin does not hide the commits origin has', () => {
+it('risk:regression M10 delivered: a stale local slice 1 branch behind origin does not hide the commits origin has', () => {
   const box = deliveredBox({ pr: 5 });
   const mate = freshClone(box.origin, CLAIM);
   writeFiles(mate, { 'src/fix.ts': 'f\n' });
@@ -349,7 +349,7 @@ it('M10 delivered: a stale local slice 1 branch behind origin does not hide the 
   expect(touchedOf(box.dev)).toEqual([{ slice: 1, files: ['src/a.ts', 'src/fix.ts'], merged: false }]);
 });
 
-it('M13 delivered: no branch, no pull request line and no ref counts every file slice 2 changes as touching slice 1, with one warning and no error', () => {
+it('risk:regression M13 delivered: no branch, no pull request line and no ref counts every file slice 2 changes as touching slice 1, with one warning and no error', () => {
   const box = deliveredBox();
   deleteBranch(box.origin, CLAIM, box.dev);
   const fact = factOf(box.dev);

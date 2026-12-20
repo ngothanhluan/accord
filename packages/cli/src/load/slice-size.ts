@@ -4,10 +4,12 @@
 // the remote ref exists): the claim branch for slice 2, `slice/<id>/<n-1>` after it; slice 1 starts at the plan's `baseline:`. The size is `git diff --numstat` from that start, left to the pure
 // `sliceSizeOf` to count; the files accord itself renders and the lockfiles are not counted (Ruling R13). Every failure is "no answer" (undefined): the callers warn about nothing they could not measure.
 import { execFileSync } from 'node:child_process';
-import { DEFAULT_BRANCH_TEMPLATE, isSha, renderBranch, sliceHome, sliceSizeOf, trackerKeyOf, workOf } from '@accord-dev/accord-core';
+import { DEFAULT_BRANCH_TEMPLATE, isSha, prOf, renderBranch, sliceHome, sliceSizeOf, startOf, trackerKeyOf, workOf } from '@accord-dev/accord-core';
 import type { NumstatLine, RepoSnapshot, SkillFile, SliceHome, SliceSize } from '@accord-dev/accord-core';
 import { defaultRefOf } from './fs.js';
+import { fetchPullHead } from './pull-ref.js';
 import { resolveRepo } from './repos.js';
+import { readSlices } from './slices.js';
 
 /** The lockfiles of the usual package managers, by file name at any depth: never a reviewer's reading. */
 const LOCKFILES: ReadonlySet<string> = new Set([
@@ -63,49 +65,126 @@ function cloneOf(root: string, snapshot: RepoSnapshot, repo: string, find: Find 
   return 'refused' in resolved ? undefined : resolved.path;
 }
 
+/** Where a slice's start was read from: the committed ledger line, the local index an older accord wrote, the previous slice's live branch, its pull request head, or the default branch (the fallback, with a warning). */
+export type StartSource = 'record' | 'index' | 'branch' | 'pull' | 'default';
+
+export interface SliceStartRead {
+  sha: string;
+  source: StartSource;
+  /** One line for the caller to print; set only when nothing but the default branch could say where the slice starts. */
+  warning?: string;
+}
+
+/** The merge base of two refs of `dir` as a full sha, or undefined when they share no history or either is not there. */
+function mergeBase(dir: string, a: string, b: string): string | undefined {
+  try {
+    return git(dir, ['merge-base', a, b]).trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** `tip`'s merge base with `commit`; with no tip (a slice branch not cut yet) the commit itself, which is where the branch will be cut. */
+const meet = (dir: string, tip: string | undefined, commit: string): string | undefined => (tip === undefined ? commit : mergeBase(dir, tip, commit));
+
 /**
- * The start of a slice of another repository, read in that repository's clone: the first slice there starts at the plan's `baseline_<repo>` (a commit of the clone), a later one at the merge base of its own
- * branch with the previous slice's branch there, or at the previous slice's tip when its own branch is not cut yet (where it will be cut).
+ * The previous slice's branch as far along as it is known: this clone's copy and origin's copy are both read, and the one further along wins (origin's when the local one is its ancestor, a person's
+ * unpushed commits when it is the other way round), so a teammate's push the local branch never fetched cannot hide. When the two diverged the earlier of their meeting points is taken, which counts more files, not fewer.
  */
-function otherStart(root: string, snapshot: RepoSnapshot, id: string, home: SliceHome & { repo: string }, find: Find): string | undefined {
+function liveMeet(dir: string, tip: string | undefined, branch: string): string | undefined {
+  const found = [`refs/heads/${branch}`, `refs/remotes/origin/${branch}`].map((ref) => commitOf(dir, ref)).filter((c): c is string => c !== undefined).map((c) => meet(dir, tip, c));
+  const points = found.filter((c): c is string => c !== undefined);
+  if (points.length === 0) return undefined;
+  return points.reduce((a, b) => (a === b || isAncestor(dir, b, a) ? a : isAncestor(dir, a, b) ? b : (mergeBase(dir, a, b) ?? a)));
+}
+
+/** One short name for a default ref in a warning: `origin/main`, not `refs/remotes/origin/main`. */
+const shortRef = (ref: string): string => ref.replace(/^refs\/(?:remotes|heads)\//, '');
+
+/**
+ * Where slice `n` (>= 2 of its repository, so it has a previous slice) starts, read inside `dir`, in this order: the recorded start (the committed ledger line, else the local index), taken as its merge base with
+ * `tip` (the slice's own branch, HEAD for this repository), and moved later only to the merge base with the previous slice's live branch when that point descends from the record, so a same-named branch of a sibling
+ * ticket cannot move it and a fix merged in from the previous slice is not counted as this slice's; with no record, the live previous branch; then the previous slice's pull request head, fetched from origin; then the
+ * default branch with a warning. Each step that cannot say falls to the next. A start is never later than the true one: the fallbacks over-report.
+ */
+function startFromHistory(dir: string, tip: string | undefined, n: number, previous: { branch: string; pr?: number }, records: { sha: string; source: 'record' | 'index' }[]): SliceStartRead | undefined {
+  for (const record of records) {
+    const recorded = commitOf(dir, record.sha);
+    const base = recorded === undefined ? undefined : meet(dir, tip, recorded);
+    if (base === undefined) continue;
+    const live = liveMeet(dir, tip, previous.branch);
+    return { sha: live !== undefined && live !== base && isAncestor(dir, base, live) ? live : base, source: record.source };
+  }
+  const live = liveMeet(dir, tip, previous.branch);
+  if (live !== undefined) return { sha: live, source: 'branch' };
+  const head = previous.pr === undefined ? undefined : fetchPullHead(dir, previous.pr);
+  const fromPull = head === undefined ? undefined : meet(dir, tip, head);
+  if (fromPull !== undefined) return { sha: fromPull, source: 'pull' };
+  const def = defaultRefOf(dir);
+  const fromDefault = def === undefined ? undefined : meet(dir, tip, commitOf(dir, def) ?? def);
+  if (def === undefined || fromDefault === undefined) return undefined;
+  return {
+    sha: fromDefault,
+    source: 'default',
+    warning: `warning: slice ${n}'s start is not recorded and its previous branch and pull request cannot be read; every change since ${shortRef(def)} is counted as this slice's`,
+  };
+}
+
+/** The starts written for slice `n` of `repo` (or of this repository), best first: the ledger's line when the lines agree, then the index an older accord kept in this clone. */
+function recordsOf(root: string, snapshot: RepoSnapshot, id: string, n: number, repo: string | undefined): { sha: string; source: 'record' | 'index' }[] {
+  const out: { sha: string; source: 'record' | 'index' }[] = [];
+  const slices = workOf(snapshot, id)?.ledger?.slices;
+  const held = slices === undefined ? undefined : startOf(slices, n, repo);
+  if (held !== undefined && 'sha' in held) out.push({ sha: held.sha, source: 'record' });
+  const entry = readSlices(root).find((e) => e.id === id && e.n === n && e.repo === repo);
+  if (entry !== undefined) out.push({ sha: entry.start, source: 'index' });
+  return out;
+}
+
+/**
+ * The start of a slice of another repository, read in that repository's clone: the first slice there starts at the plan's `baseline_<repo>` (a commit of the clone), a later one as `startFromHistory` reads it, with
+ * the slice's own branch there as the tip, or, when that branch is not cut yet, the point where it will be cut.
+ */
+function otherStart(root: string, snapshot: RepoSnapshot, id: string, home: SliceHome & { repo: string }, find: Find): SliceStartRead | undefined {
   const dir = cloneOf(root, snapshot, home.repo, find);
   if (dir === undefined) return undefined;
   if (home.previous === undefined) {
     const baselines = workOf(snapshot, id)?.plan?.repoBaselines;
     const sha = baselines !== undefined && Object.hasOwn(baselines, home.repo) ? baselines[home.repo] : undefined;
-    return sha === undefined || !isSha(sha) ? undefined : commitOf(dir, sha);
+    const found = sha === undefined || !isSha(sha) ? undefined : commitOf(dir, sha);
+    return found === undefined ? undefined : { sha: found, source: 'record' };
   }
-  const previous = branchRef(dir, home.previous.branch);
-  if (previous === undefined) return undefined;
-  const own = branchRef(dir, home.branch);
-  if (own === undefined) return commitOf(dir, previous);
-  const base = git(dir, ['merge-base', own, previous]).trim();
-  return base === '' ? undefined : base;
+  const slices = workOf(snapshot, id)?.ledger?.slices;
+  const pr = slices === undefined ? undefined : prOf(slices, home.previous.n, home.previous.repo);
+  return startFromHistory(dir, branchRef(dir, home.branch), home.n, { branch: home.previous.branch, ...(pr === undefined ? {} : { pr }) }, recordsOf(root, snapshot, id, home.n, home.repo));
 }
 
 /**
- * The commit slice `n` of ticket `id` starts at, as a full sha, or undefined when git cannot say (no such branch, no common history, no baseline, no clone). The first slice of this repository (the claim
- * branch's): the plan's `baseline:`. A later slice of this repository: the merge base of HEAD with the previous slice's branch of this repository, a local branch first and then origin's copy of it. A slice of
- * another repository is read in that repository's clone (`otherStart`); `find` says how that clone is looked for (a hook passes `{ scan: false, store: false }`).
+ * Where slice `n` of ticket `id` starts and how that was read (`StartSource`), or undefined when git cannot say (no clone, no baseline, no history at all). The first slice of this repository (the claim branch's): the
+ * plan's `baseline:`. A later slice: `startFromHistory`, with HEAD as the tip; the only fallback past the records, the branches and the pull request is the default branch, with `warning` set. A slice of another repository
+ * is read in that repository's clone (`otherStart`); `find` says how that clone is looked for (a hook passes `{ scan: false, store: false }`).
  */
-export function sliceStart(root: string, snapshot: RepoSnapshot, id: string, n: number, find: Find = {}): string | undefined {
+export function sliceStartOf(root: string, snapshot: RepoSnapshot, id: string, n: number, find: Find = {}): SliceStartRead | undefined {
   try {
     const home = sliceHome(slicesFor(snapshot, id, n), n, { id, claim: claimBranchOf(snapshot, id) });
     if (home === undefined) return undefined;
     if (home.repo !== undefined) return otherStart(root, snapshot, id, { ...home, repo: home.repo }, find);
     if (home.previous === undefined) {
       const baseline = workOf(snapshot, id)?.plan?.baseline;
-      return baseline === undefined ? undefined : commitOf(root, baseline);
+      const found = baseline === undefined ? undefined : commitOf(root, baseline);
+      return found === undefined ? undefined : { sha: found, source: 'record' };
     }
-    for (const ref of [`refs/heads/${home.previous.branch}`, `refs/remotes/origin/${home.previous.branch}`]) {
-      if (commitOf(root, ref) === undefined) continue;
-      const base = git(root, ['merge-base', 'HEAD', ref]).trim();
-      if (base !== '') return base;
-    }
-    return undefined;
+    const slices = workOf(snapshot, id)?.ledger?.slices;
+    const pr = slices === undefined ? undefined : prOf(slices, home.previous.n, home.previous.repo);
+    return startFromHistory(root, 'HEAD', n, { branch: home.previous.branch, ...(pr === undefined ? {} : { pr }) }, recordsOf(root, snapshot, id, n, undefined));
   } catch {
     return undefined;
   }
+}
+
+/** The commit slice `n` of ticket `id` starts at, as a full sha (`sliceStartOf`'s answer without the way it was read), or undefined when git cannot say. */
+export function sliceStart(root: string, snapshot: RepoSnapshot, id: string, n: number, find: Find = {}): string | undefined {
+  return sliceStartOf(root, snapshot, id, n, find)?.sha;
 }
 
 /** `git diff --numstat -z` text as lines: `<added>\t<deleted>\t<path>\0` each; a binary file is `-\t-` and counts 0. */

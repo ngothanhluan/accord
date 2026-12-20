@@ -41,6 +41,8 @@ const FLOOR: Record<string, readonly string[]> = {
     'gate.research-record-missing', 'gate.research-spent-missing', 'gate.research-over-budget', 'gate.research-shipped',
     // Phase 08.9.3 D-07, D-13, Pitfall 9: the other repository's part of a ticket is independently verified and recorded before Done
     'gate.repo-record-missing', 'gate.repo-record-incomplete', 'gate.repo-head-moved',
+    // the code a repository's slice was verified at is the code a review round covered, so no team can lower the refusal of a head added after the last round
+    'gate.repo-tip-unreviewed',
     // a slice's pull request link in the ledger is the same pull request the verifier recorded for it, and the pull request it names holds the slice, so a link cannot point CI or a reader at a pull request nobody verified or one that lacks the slice
     'gate.slice-link-mismatch', 'gate.slice-link-unheld',
   ],

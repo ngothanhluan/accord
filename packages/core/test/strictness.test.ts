@@ -45,6 +45,8 @@ const LOCKED_LIST = [
   'gate.repo-head-moved',
   'gate.repo-record-incomplete',
   'gate.repo-record-missing',
+  // the code a repository's slice was verified at is the code a review round covered
+  'gate.repo-tip-unreviewed',
   'gate.report-missing',
   'gate.research-budget-unanswered',
   'gate.research-field-missing',

@@ -129,7 +129,7 @@ it('risk:regression release notes name every new rule (D-07, D-08, D-09, D-12, D
   const registry = readFileSync(new URL('../src/gate/rules.ts', import.meta.url), 'utf8');
   const registered = [...registry.matchAll(/id: '(gate\.(?:repo-[a-z-]+|task-repo-mixed|slice-repo-mixed))'/g)].map((m) => m[1]).sort();
   // a warning registered after that release: its release-note line comes with the release that ships it
-  const LATER = ['gate.repo-report-missing'];
+  const LATER = ['gate.repo-report-missing', 'gate.repo-tip-unreviewed'];
   expect(registered).toEqual([...PLAN_RULES, ...DONE_RULES, ...LATER].sort());
 });
 

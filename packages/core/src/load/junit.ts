@@ -22,7 +22,7 @@ const norm = (s: string) => s.trim().replace(/\s+/g, '-');
 export type FailureKind = 'passed' | 'skipped' | 'assertion' | 'error';
 const RANK: Record<FailureKind, number> = { error: 3, assertion: 2, skipped: 1, passed: 0 };
 const STATUS_OF: Record<FailureKind, TestStatus> = { error: 'failed', assertion: 'failed', skipped: 'skipped', passed: 'passed' };
-const FAILURE = /<(failure|error)\b([^>]*)/g; // no closing `>`: any `<failure` still counts, as scanJUnit always read it
+const FAILURE = /<(failure|error)\b((?:[^>"']|"[^"]*"|'[^']*')*)/g; // no closing `>`: any `<failure` still counts, as scanJUnit always read it; a `>` inside a quoted value stays in the attributes
 
 /** The worst kind of the `<failure>` and `<error>` elements of a case body, or undefined when it holds none. */
 function failureOf(body: string): FailureKind | undefined {

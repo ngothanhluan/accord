@@ -33,6 +33,7 @@ export interface CountedReview {
   submittedAt: string;
   round: number; // the round the marker claims; for display only
   head?: string; // the head the marker names, when it has one
+  body: string; // the review's raw body, untrusted text: the CLI quotes it before any agent reads it
 }
 export interface ReviewRounds {
   counted: CountedReview[]; // every marked review that is not PENDING or DISMISSED, in input order
@@ -48,7 +49,7 @@ function asRecord(v: unknown): Record<string, unknown> | undefined {
 
 /**
  * Review WR-03: the state of a review that is not counted, or undefined when it counts. A `PENDING` review was never submitted (it has no `submitted_at`) and a
- * `DISMISSED` one was withdrawn; every other state, or none, counts. The one rule for `reviewRounds` and for the CLI's pairing of bodies with counted reviews.
+ * `DISMISSED` one was withdrawn; every other state, or none, counts. The one rule for the count.
  */
 export function uncountedState(review: Record<string, unknown>): string | undefined {
   const state = typeof review.state === 'string' ? review.state.toUpperCase() : undefined;
@@ -119,6 +120,7 @@ export function reviewRounds(value: unknown, opts?: { ancestor?: AncestorProbe }
       commitId: lower,
       submittedAt: typeof at === 'string' ? at : '',
       round: marker.round,
+      body: review.body,
     };
     if (marker.head !== undefined) entry.head = marker.head;
     counted.push(entry);

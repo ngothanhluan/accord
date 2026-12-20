@@ -44,7 +44,7 @@ export interface Proposal {
 }
 
 const MAX_COMMITS = 200;
-const MAX_REFS = 500;
+export const MAX_REFS = 500;
 const MAX_FILES = 200;
 const MAX_FILE_BYTES = 1024 * 1024;
 const MAX_PROJECTS = 10;
@@ -235,14 +235,19 @@ function subjectsStyle(commits: Commit[], lint: Commitlint | undefined): Proposa
   return { key: 'commits.subjects', value, evidence: parts.join('; ') };
 }
 
-/** The branch names of the repository, local and remote-tracking as one set, without the default branch and `HEAD`; at most `MAX_REFS` refs are read. */
-function branchNames(root: string, defaultName: string): string[] {
-  const raw = git(root, ['for-each-ref', `--count=${MAX_REFS}`, '--format=%(refname)%00', 'refs/heads', 'refs/remotes']);
+/**
+ * The branch names of the repository, local and remote-tracking as one set, without the default branch and `HEAD`; at most `MAX_REFS` refs are read. Each configured remote is listed under its own name
+ * (`refs/remotes/<remote>`), so the progress copies accord keeps under `refs/remotes/origin-accord/` are never listed and never use the cap; the filter below stays as a backstop for a remote
+ * of that name.
+ */
+export function branchNames(root: string, defaultName: string): string[] {
+  const remotes = (git(root, ['remote']) ?? '').split('\n').filter((r) => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(r));
+  const raw = git(root, ['for-each-ref', `--count=${MAX_REFS}`, '--format=%(refname)%00', 'refs/heads', ...remotes.map((r) => `refs/remotes/${r}`)]);
   if (raw === undefined) return [];
   const names = raw
     .split('\0')
     .map((r) => r.replace(/^\n/, ''))
-    .filter((r) => r !== '' && !r.startsWith(PROGRESS_PREFIX)) // B-WR-08: a progress copy of refs/accord/<id> is no branch; it shares the MAX_REFS cap only
+    .filter((r) => r !== '' && !r.startsWith(PROGRESS_PREFIX)) // a progress copy of refs/accord/<id> is no branch
     .map((r) => r.replace(/^refs\/heads\//, '').replace(/^refs\/remotes\/[^/]+\//, ''));
   return [...new Set(names)].filter((n) => n !== 'HEAD' && n !== defaultName);
 }

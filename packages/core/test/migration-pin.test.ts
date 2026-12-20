@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
-import { ACCEPTED_RISK_FROM, ADVERSARIAL_LENS_FROM, AMBIGUOUS_FROM, APPROACH_ACCEPT_FROM, APPROACH_CAP_FROM, COMMIT_MESSAGE_FROM, CRITIC_ONCE_FROM, DEFERRED_MARK_FROM, DESIGN_FIRST_FROM, DISCUSS_FROM, DISCUSS_RULINGS_FROM, DOES_NOT_HOLD_FROM, FINDING_KIND_FROM, FIX_RECORD_FROM, GENERIC_KINDS_FROM, JUDGE_FROM, LAST_PASS_FROM, LENSES_FROM, LENS_MARK_FROM, LENS_SECTION_FROM, NO_NICE_FROM, PACKAGE_RECORDS_FROM, PLAN_CAP_FROM, PLAN_FORMAT_FROM, PLAN_GROUNDS_FROM, PLAN_LARGE_FROM, PLAN_MODEL_FROM, PLAN_WAVES_FROM, PRODUCT_RULES_FROM, PR_BODY_BLOCK_FROM, PRODUCT_TEXT_FROM, RED_FIRST_FROM, REPOS_FROM, REVIEWER_ROUTE_FROM, REVIEW_BUDGET_FROM, SECURITY_OFF_FROM, SECURITY_TRIGGER_FROM, SLICE_CHECKS_FROM, SLICES_FROM, SLOP_FROM, SMELL_LENS_FROM, TASK_REPORT_FROM, THREAD_FIX_FROM, TITLE_RULE_FROM, UI_EVIDENCE_FROM, UI_WORDING_FROM, gatePlan, gateReady, loadSnapshot, nextRound, roundText, ANSWERS_PATH_FROM, FIX_REPORT_KEY_FROM, JUDGE_PLACE_FROM, LENS_BLOCK_FROM, SCREENSHOTS_TRUST_FROM } from '../src/index.js';
+import { ACCEPTED_RISK_FROM, ADVERSARIAL_LENS_FROM, AMBIGUOUS_FROM, APPROACH_ACCEPT_FROM, APPROACH_CAP_FROM, COMMIT_MESSAGE_FROM, CRITIC_ONCE_FROM, DEFERRED_MARK_FROM, DESIGN_FIRST_FROM, DISCUSS_FROM, DISCUSS_RULINGS_FROM, DOES_NOT_HOLD_FROM, FINDING_KIND_FROM, FIX_RECORD_FROM, GENERIC_KINDS_FROM, JUDGE_FROM, LAST_PASS_FROM, LENSES_FROM, LENS_MARK_FROM, LENS_SECTION_FROM, NO_NICE_FROM, PACKAGE_RECORDS_FROM, PLAN_CAP_FROM, PLAN_FORMAT_FROM, PLAN_GROUNDS_FROM, PLAN_LARGE_FROM, PLAN_MODEL_FROM, PLAN_WAVES_FROM, PRODUCT_RULES_FROM, PR_BODY_BLOCK_FROM, PRODUCT_TEXT_FROM, RED_FIRST_FROM, REPOS_FROM, REVIEWER_ROUTE_FROM, REVIEW_BUDGET_FROM, SECURITY_OFF_FROM, SECURITY_TRIGGER_FROM, SLICE_CHECKS_FROM, SLICES_FROM, SLOP_FROM, SMELL_LENS_FROM, TASK_REPORT_FROM, THREAD_FIX_FROM, TITLE_RULE_FROM, UI_EVIDENCE_FROM, UI_WORDING_FROM, gatePlan, gateReady, loadSnapshot, nextRound, roundText, ANSWERS_PATH_FROM, FIX_REPORT_KEY_FROM, JUDGE_PLACE_FROM, LENS_BLOCK_FROM } from '../src/index.js';
 import type { ClaimPin, RecordPin, RepoSnapshot } from '../src/index.js';
 import { building, CONFIG } from '../../../test/helpers/lane.js';
 
@@ -315,8 +315,8 @@ const PHASE19_CUT: string[] = Object.values(PHASE19);
 // Phase 20: the lens heading rule (a lens mark counts only under its own `### Lens <name>` heading) applies only to a ticket claimed at or after the release that ships it (0.37.0, the next minor after 0.36.1); the release plan sets it to the shipped version if another release ships first. Every cut-off of that record added later joins it.
 const PHASE20: Record<string, string> = { LENS_SECTION_FROM };
 const PHASE20_CUT: string[] = Object.values(PHASE20);
-// Phase 21: the five cut-offs of the review and record findings fixes (a fix report names a finding with its round and cycle, a judge place outside .git/, a lens block that survives an unreadable frontmatter, an owner-check answers file outside the repository, a trusted ui.screenshots command) apply only to a ticket claimed at or after the release that ships them; the five hold one value (0.37.0 while the CLI is below it, else the next minor), and the release plan sets them to the shipped version if another release ships first. Every cut-off of that record added later joins it.
-const PHASE21: Record<string, string> = { FIX_REPORT_KEY_FROM, JUDGE_PLACE_FROM, LENS_BLOCK_FROM, ANSWERS_PATH_FROM, SCREENSHOTS_TRUST_FROM };
+// Phase 21: the four cut-offs of the review and record findings fixes (a fix report names a finding with its round and cycle, a judge place outside .git/, a lens block that survives an unreadable frontmatter, an owner-check answers file outside the repository) apply only to a ticket claimed at or after the release that ships them; the four hold one value (0.37.0 while the CLI is below it, else the next minor), and the release plan sets them to the shipped version if another release ships first. Every cut-off of that record added later joins it.
+const PHASE21: Record<string, string> = { FIX_REPORT_KEY_FROM, JUDGE_PLACE_FROM, LENS_BLOCK_FROM, ANSWERS_PATH_FROM };
 const PHASE21_CUT: string[] = Object.values(PHASE21);
 
 it('risk:regression the 0.6.0 cut-off constants are one release (ST-LN-10 rel-ac-1)', () => {
@@ -609,9 +609,9 @@ it('risk:regression the Phase 20 cut-off is 0.37.0 and is read only through clai
 
 // Phase 21: the cut-offs of the review and record findings fixes are 0.37.0 (the CLI at the base of the phase is 0.36.1) and are read only through claimPinBefore.
 it('risk:regression the Phase 21 cut-offs are 0.37.0 and are read only through claimPinBefore', () => {
-  expect(Object.keys(PHASE21), 'the record holds the five Phase 21 constants').toEqual(['FIX_REPORT_KEY_FROM', 'JUDGE_PLACE_FROM', 'LENS_BLOCK_FROM', 'ANSWERS_PATH_FROM', 'SCREENSHOTS_TRUST_FROM']);
+  expect(Object.keys(PHASE21), 'the record holds the four Phase 21 constants').toEqual(['FIX_REPORT_KEY_FROM', 'JUDGE_PLACE_FROM', 'LENS_BLOCK_FROM', 'ANSWERS_PATH_FROM']);
   for (const [name, v] of Object.entries(PHASE21)) expect(v, name).toBe('0.37.0');
-  expect(PHASE21_CUT).toEqual(['0.37.0', '0.37.0', '0.37.0', '0.37.0', '0.37.0']);
+  expect(PHASE21_CUT).toEqual(['0.37.0', '0.37.0', '0.37.0', '0.37.0']);
   for (const name of Object.keys(PHASE21)) {
     expect(cutOffOffences(`  if (claimPinBefore(snapshot, id, ${name})) return [];`, 'packages/core/src/x.ts'), name).toEqual([]);
     expect(cutOffOffences(`  if (pinBefore(${name}, pin)) return [];`, 'packages/core/src/x.ts'), name).toHaveLength(1);

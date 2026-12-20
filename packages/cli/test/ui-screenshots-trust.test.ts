@@ -1,6 +1,6 @@
 // `ui.screenshots` is a repository command the verifier session runs, so it is a script kind under `accord trust` like the others: `accord screenshots <id>` prints the command (with `{dir}`
 // replaced by the ticket's evidence folder) only when `accord trust` allowed exactly that command text, refuses with the way to allow it otherwise, and prints the configured command
-// with no check for a ticket claimed before the cut-off release (0.37.0, mocked below), as the session read it before. The CLI never runs the command. Real git in temporary sandboxes.
+// for every ticket, one claimed before 0.37.0 included (the claim version is written by the branch author, so it never lowers this gate). The CLI never runs the command. Real git in temporary sandboxes.
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -69,8 +69,15 @@ it('risk:regression every {dir} of the command is replaced by the ticket evidenc
   expect(printed.out).toBe('screenshots: node shots.mjs accord/tickets/T-1/evidence --also accord/tickets/T-1/evidence/extra\n');
 }, 180_000);
 
-it('risk:regression a ticket claimed before the cut-off release gets the command with no allow, as its session read it before (D-12)', async () => {
-  const repo = sandbox({ claimPin: '0.36.0' });
+it('risk:security a ticket claimed before 0.37.0 is refused with no allow, whatever ruleset its claim says, and prints once accord trust allowed the command (CR-01)', async () => {
+  const repo = sandbox({ claimPin: '0.1.0' });
+  const refused = await run(['screenshots', 'T-1'], repo);
+  expect(refused.code).toBe(1);
+  expect(refused.out.startsWith(`screenshots refused: ui.screenshots "${COMMAND}" has not been allowed`)).toBe(true);
+  expect(refused.out).toContain('accord trust');
+  expect(refused.out).not.toMatch(/^screenshots: /m);
+
+  expect((await trustAllow(repo, ['ui.screenshots'])).code).toBe(0);
   const printed = await run(['screenshots', 'T-1'], repo);
   expect(printed.code).toBe(0);
   expect(printed.out).toBe(`screenshots: ${FILLED}\n`);

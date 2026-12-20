@@ -27,7 +27,7 @@ const unreleased = (): string => {
 it('risk:regression the design record names ui.screenshots under trust, the screenshots verb, the Answers line and its refusal, the bytes warning, the final reviewer UI agent and the design labels (RVT-11)', () => {
   const script = paragraph('**Script trust.**');
   expect(script, 'docs/design.md has no **Script trust.** paragraph').not.toBe('');
-  expect(lacks(script, ['`ui.screenshots`', '`accord screenshots <id>`', '`SCREENSHOTS_TRUST_FROM`'])).toEqual([]);
+  expect(lacks(script, ['`ui.screenshots`', '`accord screenshots <id>`'])).toEqual([]);
   const ui = paragraph('**UI tickets.**');
   expect(ui, 'docs/design.md has no **UI tickets.** paragraph').not.toBe('');
   expect(lacks(ui, ['`Answers: <path>`', '`gate.owner-answers-inside`', '`ANSWERS_PATH_FROM`', '`gate.ui-evidence-bytes`', 'PNG, JPEG or WebP', '`accord-final-reviewer-ui`', 'Phase 11 Ruling R20'])).toEqual([]);

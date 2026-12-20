@@ -106,11 +106,11 @@ it('risk:compat an untouched slice 2, an unsliced ticket and a ticket claimed at
 
 it('risk:data-loss a slice start git cannot read is a refusal of accord round naming why, never a silent pass (#523 item 3)', async () => {
   const repo = twoSlices('0.34.0', true, ['No findings', YES]);
-  // slice 2 starts at the merge base with the claim branch; with that branch renamed there is nothing to measure from
+  // slice 2's start falls back to the default branch when nothing records it; with the claim branch renamed there is no branch of slice 1 to read its delivered files from, and that is what the refusal names
   gitRun(repo, 'branch', '-m', 't/T-1', 'work');
   const r = await roundOut(repo);
   expect(r.code, r.out).toBe(1);
-  expect(r.out).toContain('git cannot say where slice 2 starts');
+  expect(r.out).toContain('git has no branch for slice 1 (t/T-1)');
 }, 300_000);
 
 it('risk:regression accord review-package --lens slice-integration --round <k> writes round k\'s range with the lens block and the touched criteria, and refuses a ticket with nothing touched (#523 item 3)', async () => {

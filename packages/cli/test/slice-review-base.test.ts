@@ -66,14 +66,17 @@ it('risk:regression accord anchor on a slice branch prints Slice: n of m from th
 }, 120_000);
 
 it("risk:regression the slice start is read from origin's copy of the previous slice's branch when no local one exists, and is left out when git cannot say (D-10)", async () => {
-  const { repo, two } = sandbox();
+  const { repo, base, two } = sandbox();
   // as in CI, where only the remote refs exist: slice 2's tip is origin's, the local branch is gone
   gitRun(repo, 'update-ref', 'refs/remotes/origin/slice/T-1/2', two);
   gitRun(repo, 'switch', '-q', 'slice/T-1/3');
   gitRun(repo, 'branch', '-D', 'slice/T-1/2');
   expect(sliceLine((await run(['anchor'], repo)).out)).toBe(`Slice: 3 of 3, from ${short(two)}`);
-  // neither copy: the line still says which slice, with no start
+  // neither copy and no record: the start is where the slice left the default branch, over-reporting rather than saying nothing
   gitRun(repo, 'update-ref', '-d', 'refs/remotes/origin/slice/T-1/2');
+  expect(sliceLine((await run(['anchor'], repo)).out)).toBe(`Slice: 3 of 3, from ${short(base)}`);
+  // not even a default branch: the line still says which slice, with no start
+  for (const ref of ['refs/remotes/origin/main', 'refs/remotes/origin/master', 'refs/heads/main', 'refs/heads/master']) gitRun(repo, 'update-ref', '-d', ref);
   expect(sliceLine((await run(['anchor'], repo)).out)).toBe('Slice: 3 of 3');
 }, 120_000);
 

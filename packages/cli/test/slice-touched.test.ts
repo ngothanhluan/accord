@@ -97,11 +97,11 @@ it("risk:regression a ticket record and a generated path both slices change are 
 
 it("risk:data-loss a slice start git cannot read prints `(cannot tell: <why>)`, never an empty or absent section (#523 item 3)", async () => {
   const repo = twoSlices('0.34.0');
-  // slice 2 starts at the merge base with the claim branch; with that branch renamed there is nothing to measure from
+  // slice 2's start now falls back to the default branch when nothing records it, so the start is read; with the claim branch renamed there is still no branch of slice 1 to measure its delivered files from
   gitRun(repo, 'branch', '-m', 't/T-1', 'work');
   const r = await run(['review-package', 'T-1'], repo);
   expect(r.code, r.out + r.err).toBe(0);
-  expect(section(r.out)?.split('\n')[2], r.out).toMatch(/^\(cannot tell: git cannot say where slice 2 starts\)$/);
+  expect(section(r.out)?.split('\n')[2], r.out).toMatch(/^\(cannot tell: git has no branch for slice 1 \(t\/T-1\)\)$/);
 }, 300_000);
 
 it('risk:compat a ticket claimed before SLICE_CHECKS_FROM gets no `## Earlier slices touched` section, though slice 2 changes slice 1\'s file (#523 item 3)', async () => {

@@ -176,7 +176,8 @@ export function gate(
   // widens its scope by them, and the run with no flag judges the whole ticket as before. A git-only fact, read after the claim facts it needs.
   const touched = which === 'done' ? withSliceTouched(ctx.root, repoHeads, id, sliceInWorkOf(ctx, id, scope)) : repoHeads;
   // With git alone, every linked slice in the judged scope (slices 1 to n for a slice run that is not widened, every slice otherwise) is checked to be held by its pull request; a head git cannot read is one warning and no refusal.
-  const forGate = which === 'done' ? withSliceLinkHeld(ctx.root, touched, id, scope !== undefined && scope.widened !== true ? scope.n : undefined, { inCi }) : touched;
+  const runPr = runPrOf(ctx, options.pr);
+  const forGate = which === 'done' ? withSliceLinkHeld(ctx.root, touched, id, scope !== undefined && scope.widened !== true ? scope.n : undefined, { inCi, ...(runPr === undefined ? {} : { runPr }) }) : touched;
   const result =
     which === 'ready' ? gateReady(withDefaultRef(ctx.root, withClaimPins(ctx.root, ctx.snapshot, id), undefined, undefined, undefined, ctx.ids), id) : which === 'plan' ? gatePlan(forGate, id) : gateDone(forGate, id, scope === undefined ? {} : { slice: scope.n });
   // D-31: a slice run says which slice it judged; under --json that line goes to stderr so stdout stays the GateResult alone.

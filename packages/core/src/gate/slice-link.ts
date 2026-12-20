@@ -3,6 +3,7 @@
 // readable `PR:` line are compared (an absent line is another rule's finding), only slices of another repository (a slice of this repository has no group), and only in the scope the repository record rules already
 // use: nothing is asked of a ticket claimed before repositories existed, and a slice past `--slice n` is not yet judged. The next step printed is read-only: `accord repos status <id>` shows the pull request each slice is
 // linked to and prints the exact `accord pr link` line when the link does not hold.
+import type { RepoSnapshot } from '../model/snapshot.js';
 import { prOf } from '../plan/slice-record.js';
 import { repoNeeds, verificationFile, verificationOf } from './done.js';
 import type { GateRule } from './rules.js';
@@ -11,8 +12,22 @@ import { ledgerFile, workOf } from './work.js';
 /** The first 12 hex digits of a sha, the length every printed commit has. */
 const short = (sha: string | undefined): string => (sha ?? '').slice(0, 12);
 
-/** The step a refused link prints. Read-only: `accord repos status <id>` shows the pull request each slice is linked to and prints the exact `accord pr link` line once a pull request holds the slice. */
-export const linkNext = (id: string): string => `next: accord repos status ${id}`;
+type LinkEntry = NonNullable<RepoSnapshot['sliceLinkHeld']>[string][number];
+
+/**
+ * The step a refused link prints, one function for both link rules. A link that git showed does not hold the slice, with another pull request git showed to hold it (`hint`), names that one as the `accord pr link` line to run
+ * (when `wanted` is given, only that pull request: the mismatch rule offers the one its verification records). Every other state prints the read-only step: `accord repos status <id>` shows the pull request each slice is linked to and
+ * prints the exact link line once a pull request holds the slice.
+ */
+export const linkNext = (id: string, entry?: LinkEntry, wanted?: number): string =>
+  entry !== undefined && entry.held === 'not' && entry.hint !== undefined && (wanted === undefined || entry.hint === wanted) ? `next: accord pr link ${id} --slice ${entry.n} ${entry.hint}` : `next: accord repos status ${id}`;
+
+/** What the refusal says when git showed no pull request that holds the slice: the state, and the step that fixes it before the line that follows. */
+const NO_HOLDER = (n: number): string => `no pull request this run could read holds slice ${n}'s commits; if no open pull request holds them, push the slice branch or open its pull request, then run the next line, which prints the accord pr link line to run`;
+
+/** The ledger link entry of slice `n` of repository `repo` (or of this one) the host read, when it read one. */
+const entryOf = (snapshot: RepoSnapshot, id: string, n: number, repo: string | undefined): LinkEntry | undefined =>
+  (snapshot.sliceLinkHeld !== undefined && Object.hasOwn(snapshot.sliceLinkHeld, id) ? snapshot.sliceLinkHeld[id] : []).find((e) => e.n === n && e.repo === repo);
 
 export const sliceLinkMismatch: GateRule['check'] = (snapshot, id) => {
   const links = workOf(snapshot, id)?.ledger?.slices;
@@ -26,7 +41,7 @@ export const sliceLinkMismatch: GateRule['check'] = (snapshot, id) => {
       {
         file: verificationFile(id),
         line: group.line,
-        reason: `Repository ${need.repo}, slice ${need.n}: the ledger links pull request #${linked} (- slice ${need.n} pr #${linked} ${need.repo}) but the verification records PR: #${group.pr}; next: accord repos status ${id}`,
+        reason: `Repository ${need.repo}, slice ${need.n}: the ledger links pull request #${linked} (- slice ${need.n} pr #${linked} ${need.repo}) but the verification records PR: #${group.pr}; ${linkNext(id, entryOf(snapshot, id, need.n, need.repo), group.pr)}`,
       },
     ];
   });
@@ -43,6 +58,6 @@ export const sliceLinkUnheld: GateRule['check'] = (snapshot, id) => {
     .filter((e) => e.held === 'not')
     .map((e) => ({
       file: ledgerFile(id),
-      reason: `slice ${e.n}${e.repo === undefined ? '' : ` of ${e.repo}`}: the linked pull request #${e.pr} does not hold the slice (its head ${short(e.head)} does not descend from the recorded start ${short(e.start)}); ${linkNext(id)}`,
+      reason: `slice ${e.n}${e.repo === undefined ? '' : ` of ${e.repo}`}: the linked pull request #${e.pr} does not hold the slice (its head ${short(e.head)} does not descend from the recorded start ${short(e.start)}); ${e.hint === undefined ? NO_HOLDER(e.n) + '; ' : ''}${linkNext(id, e)}`,
     }));
 };

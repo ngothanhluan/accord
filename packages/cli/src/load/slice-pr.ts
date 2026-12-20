@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { isSha, workOf } from '@accord-dev/accord-core';
 import type { RepoSnapshot } from '@accord-dev/accord-core';
 import { ghFirstLine, ghRun } from './gh.js';
-import { fetchPullHead } from './pull-ref.js';
+import { fetchPullHead, holdsStart } from './pull-ref.js';
 import { cloneOf, commitOf, isAncestor, recordsOf, sliceHomeOf, sliceTipOf } from './slice-size.js';
 import type { Find } from './slice-size.js';
 
@@ -141,7 +141,7 @@ export function sliceHolds(root: string, snapshot: RepoSnapshot, id: string, n: 
     const start = recordedStart(root, snapshot, id, n, repo, dir);
     const tip = sliceTipOf(root, snapshot, id, n, options.find ?? {});
     const branch = tip !== undefined && tip.source === 'branch' ? tip : undefined;
-    if (start !== undefined && (start === head || !isAncestor(dir, start, head))) {
+    if (start !== undefined && !holdsStart(dir, start, head)) {
       return { verdict: 'not', why: start === head ? `its head is the commit slice ${n} starts at, so it holds none of the slice` : `its head does not descend from the commit slice ${n} starts at (${start.slice(0, 12)})` };
     }
     if (branch !== undefined) {

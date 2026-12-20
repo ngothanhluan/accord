@@ -1,6 +1,6 @@
 // `accord gate done` and the CI gate check, with git alone, that the pull request a slice is linked to holds the slice's recorded start, and never refuse on a head they cannot read. The head is the one the link
 // names, read from the cached `refs/accord/pull/<N>` or fetched from origin's `refs/pull/<N>/head` by the one bounded reader; a head that descends from the recorded start and differs from it holds the slice. Real git in a
-// bare origin and clones; `gh` is intercepted only to count its calls, and gate done must make none.
+// bare origin and clones; `gh` is intercepted, gate done must make no call, and only the commands the printed lines name (`pr link`, `repos status`) are given answers.
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,8 +10,8 @@ import { claimedUnder, commitAll, commitMsg, gitRun, run, writeFiles } from './h
 import { reposCopy, useRepoSandboxes, type Repos } from './helpers/repos.js';
 import { cleanSlices, deleteBranch, freshClone, LEDGER, pullRef, SLICE_2, twoSlices, type TwoSlices } from './helpers/slice-merge.js';
 
-/** Every `gh` call any code under test makes (the fake answers each with a failure, so a call shows twice) and the folder of every `git` call. */
-const gh = vi.hoisted(() => ({ calls: [] as string[][], cwds: [] as string[] }));
+/** Every `gh` call any code under test makes and the folder of every `git` call. `answer` is what the fake `gh` says: a string is stdout, an Error a failed call; by default every call fails. */
+const gh = vi.hoisted(() => ({ calls: [] as string[][], cwds: [] as string[], answer: ((args: string[]) => new Error('gh must not run: ' + args.join(' '))) as (args: string[]) => string | Error }));
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>();
   return {
@@ -20,7 +20,9 @@ vi.mock('node:child_process', async (importOriginal) => {
       if (file === 'git') gh.cwds.push(String((opts as { cwd?: string } | undefined)?.cwd ?? ''));
       if (file !== 'gh') return (actual.execFileSync as unknown as (...a: unknown[]) => unknown)(file, args, opts);
       gh.calls.push(args);
-      throw new Error('gh must not run: ' + args.join(' '));
+      const out = gh.answer(args);
+      if (out instanceof Error) throw out;
+      return out;
     },
   };
 });
@@ -30,6 +32,7 @@ useRepoSandboxes();
 afterEach(() => {
   cleanSlices();
   gh.calls.length = 0;
+  gh.answer = (args) => new Error('gh must not run: ' + args.join(' '));
 });
 
 const PR = 14;
@@ -42,18 +45,26 @@ interface Linked extends TwoSlices {
 }
 
 /** Slice 2 of ST-9 with `- slice 2 pr #14` committed and pushed, and origin's `refs/pull/14/head` at that commit (`holds`), at a commit sharing no history with the ticket (`unrelated`) or absent (`none`). */
-function linkedSlice(pulls: 'holds' | 'unrelated' | 'none', start = true): Linked {
+function linkedSlice(pulls: 'holds' | 'unrelated' | 'none', start = true, prs: number[] = [PR]): Linked {
   const box = twoSlices({ start });
-  const text = existsSync(join(box.dev, LEDGER)) ? readFileSync(join(box.dev, LEDGER), 'utf8') : undefined;
-  writeFiles(box.dev, { [LEDGER]: recordSlicePr(text, 2, PR) as string });
-  const linkTip = commitMsg(box.dev, `accord: ST-9 slice 2 pr #${PR}`);
+  let text = existsSync(join(box.dev, LEDGER)) ? readFileSync(join(box.dev, LEDGER), 'utf8') : undefined;
+  for (const pr of prs) text = recordSlicePr(text, 2, pr) ?? text;
+  writeFiles(box.dev, { [LEDGER]: text as string });
+  const linkTip = commitMsg(box.dev, `accord: ST-9 slice 2 pr #${prs[prs.length - 1]}`);
   gitRun(box.dev, 'push', '-q', 'origin', SLICE_2);
-  if (pulls === 'holds') pullRef(box.origin, PR, linkTip);
-  if (pulls === 'unrelated') {
-    const other = gitRun(box.dev, 'commit-tree', 'HEAD^{tree}', '-m', 'a pull request of another history').trim();
-    gitRun(box.dev, 'push', '-q', 'origin', `${other}:refs/pull/${PR}/head`);
+  const linked = { ...box, linkTip };
+  if (pulls !== 'none') pullAs(linked, prs[prs.length - 1], pulls);
+  return linked;
+}
+
+/** Origin's `refs/pull/<n>/head` for pull request `n`: at the slice branch's tip (`holds`) or at a commit sharing no history with the ticket (`unrelated`). */
+function pullAs(box: Linked, n: number, kind: 'holds' | 'unrelated'): void {
+  if (kind === 'holds') {
+    pullRef(box.origin, n, box.linkTip);
+    return;
   }
-  return { ...box, linkTip };
+  const other = gitRun(box.dev, 'commit-tree', 'HEAD^{tree}', '-m', 'a pull request of another history').trim();
+  gitRun(box.dev, 'push', '-q', 'origin', `${other}:refs/pull/${n}/head`);
 }
 
 /** What CI has: a fresh clone of the pull request's branch, detached, with no local slice branch, no local index and no cached pull request head. */
@@ -102,6 +113,14 @@ const notChecked = (err: string): string[] => err.split('\n').filter((l) => l.st
 function goOffline(dir: string): void {
   gitRun(dir, 'remote', 'set-url', 'origin', join(mkdtempSync(join(tmpdir(), 'accord-offline-')), 'missing.git'));
 }
+
+/** The argv of the `accord` line a finding ends with (`next: accord pr link ST-9 --slice 2 14`), as a person would type it: split on spaces, `accord` dropped. Undefined when the reason ends with no such line. */
+const printedArgv = (reason: string): string[] | undefined => /; next: accord ([^;]*)$/.exec(reason)?.[1].split(' ');
+
+/** What `gh pr view <n>` answers for `pr link`: the pull request, open, at `head`. */
+const prView = (n: number, head: string): string => JSON.stringify({ number: n, state: 'OPEN', headRefOid: head, headRefName: 'renamed-2', baseRefName: 'main' });
+
+const ledgerPrs = (dir: string): string[] => readFileSync(join(dir, LEDGER), 'utf8').split('\n').filter((l) => l.startsWith('- slice 2 pr #'));
 
 // --- slices of another repository: the clone beside this checkout, as done-repos-gate.test.ts builds it ---
 
@@ -327,5 +346,97 @@ describe('gate done checks with git that a linked pull request holds its slice',
     expect(full.unheld).toEqual([]);
     expect(notChecked(full.err)[0]).toContain(`${TOOLS_LINK}: CI reads no other repository's clone`);
     expect(full.code).toBe((await withoutLink(r.svc, { CI: 'true' }, ['--slice', '2'], true)).code);
+  }, 240_000);
+
+  it('risk:regression the printed pr link line, run as printed, links the pull request git showed to hold the slice, and gate done then passes the link check', async () => {
+    const box = linkedSlice('unrelated', true, [13]);
+    pullAs(box, 14, 'holds');
+    const ci = await done(ciOf(box), CI, '--slice', '2');
+    expect(ci.code, JSON.stringify(ci.findings)).toBe(1);
+    expect(ci.unheld).toHaveLength(1);
+    expect(printedArgv(ci.unheld[0].reason)?.join(' ')).toBe('pr link ST-9 --slice 2 14');
+    // outside CI the same line is what a person runs, with gh answering for the pull request it names
+    gh.answer = (args) => (args[0] === 'pr' && args[1] === 'view' && args[2] === '14' ? prView(14, box.linkTip) : new Error('unexpected gh call: ' + args.join(' ')));
+    const calls = gh.calls.length;
+    const refused = await done(box.dev, { GITHUB_REF: 'refs/pull/14/merge' }, '--slice', '2');
+    expect(gh.calls.length, 'gate done made no gh call').toBe(calls);
+    const argv = printedArgv(refused.unheld[0].reason);
+    expect(argv).toEqual(['pr', 'link', 'ST-9', '--slice', '2', '14']);
+    const linked = await run(argv as string[], box.dev);
+    expect(linked.code, linked.out + linked.err).toBe(0);
+    expect(ledgerPrs(box.dev).pop()).toBe('- slice 2 pr #14');
+    const after = await done(box.dev, { GITHUB_REF: 'refs/pull/14/merge' }, '--slice', '2');
+    expect(after.unheld, JSON.stringify(after.findings)).toEqual([]);
+    expect(notChecked(after.err)).toEqual([]);
+  }, 240_000);
+
+  it('risk:regression an earlier link of the slice is a candidate, newest first: #12 holds where the linked #13 does not', async () => {
+    const box = linkedSlice('none', true, [12, 13]);
+    pullAs(box, 12, 'holds');
+    pullAs(box, 13, 'unrelated');
+    const res = await done(box.dev, {}, '--slice', '2');
+    expect(res.code).toBe(1);
+    expect(res.unheld).toHaveLength(1);
+    expect(printedArgv(res.unheld[0].reason)?.join(' ')).toBe('pr link ST-9 --slice 2 12');
+  }, 120_000);
+
+  it('risk:regression a candidate whose head holds the start but lacks a commit the local slice branch has is not printed', async () => {
+    const box = linkedSlice('none', true, [12, 13]);
+    pullRef(box.origin, 12, box.tip); // the pull request as it was before the slice's last commits
+    pullAs(box, 13, 'unrelated');
+    writeFiles(box.dev, { 'src/b.ts': 'more work\n' });
+    commitMsg(box.dev, 'slice 2 goes on');
+    const res = await done(box.dev, {}, '--slice', '2');
+    expect(res.unheld).toHaveLength(1);
+    expect(printedArgv(res.unheld[0].reason)?.join(' ')).toBe('repos status ST-9');
+    expect(res.unheld[0].reason).not.toContain('accord pr link ST-9');
+  }, 120_000);
+
+  it('risk:regression at most three candidate heads are read: with five earlier links that hold nothing, four pull request heads are cached after the run', async () => {
+    const box = linkedSlice('none', true, [8, 9, 10, 11, 12, 13]);
+    for (const n of [8, 9, 10, 11, 12, 13]) pullAs(box, n, 'unrelated');
+    const res = await done(box.dev, {}, '--slice', '2');
+    expect(res.unheld).toHaveLength(1);
+    const cached = gitRun(box.dev, 'for-each-ref', '--format=%(refname)', 'refs/accord/pull').trim().split('\n').sort();
+    expect(cached).toEqual(['refs/accord/pull/10', 'refs/accord/pull/11', 'refs/accord/pull/12', 'refs/accord/pull/13']);
+    expect(printedArgv(res.unheld[0].reason)?.join(' ')).toBe('repos status ST-9');
+  }, 120_000);
+
+  it('risk:regression no candidate holds: the refusal names the push-or-open step, its repos status line runs and says nothing to link, and once a pull request holds the commits the same line prints the link that lets gate done pass', async () => {
+    const box = linkedSlice('unrelated', true, [13]);
+    const unrelated = gitRun(box.origin, 'rev-parse', 'refs/pull/13/head').trim();
+    const env = { CI: 'true', GITHUB_REF: 'refs/pull/13/merge' };
+    const refused = await done(box.dev, env, '--slice', '2');
+    expect(refused.code).toBe(1);
+    expect(refused.unheld).toHaveLength(1);
+    const reason = refused.unheld[0].reason;
+    expect(reason).toContain("no pull request this run could read holds slice 2's commits");
+    expect(reason).toContain('if no open pull request holds them, push the slice branch or open its pull request');
+    expect(reason.endsWith('; next: accord repos status ST-9')).toBe(true);
+    // outside CI the line is run as printed: gh says no open pull request holds the slice's tip, so there is nothing to link yet
+    const says = (open: unknown[]): void => {
+      gh.answer = (args) => {
+        if (args[0] === 'pr' && args[1] === 'view' && args[2] === '13') return JSON.stringify({ number: 13, state: 'OPEN', isDraft: false, mergeCommit: null, headRefOid: unrelated });
+        if (args[0] === 'pr' && args[1] === 'view' && args[2] === '15') return prView(15, box.linkTip);
+        if (args[0] === 'api' && args[1] === `repos/{owner}/{repo}/commits/${box.linkTip}/pulls`) return JSON.stringify(open);
+        return new Error('unexpected gh call: ' + args.join(' '));
+      };
+    };
+    says([]);
+    const argv = printedArgv(reason) as string[];
+    const before = await run(argv, box.dev);
+    expect(before.code, before.out + before.err).toBe(0);
+    expect(before.out).not.toContain('accord pr link');
+    // the slice branch is pushed and its pull request #15 is open: the same printed line now names the link
+    pullAs(box, 15, 'holds');
+    says([{ number: 15, state: 'open' }]);
+    const after = await run(argv, box.dev);
+    expect(after.code, after.out + after.err).toBe(0);
+    const line = after.out.split('\n').find((l) => l.startsWith('next: accord pr link')) ?? '';
+    expect(line).toBe('next: accord pr link ST-9 --slice 2 15');
+    const linked = await run(line.slice('next: accord '.length).split(' '), box.dev);
+    expect(linked.code, linked.out + linked.err).toBe(0);
+    const passed = await done(box.dev, { GITHUB_REF: 'refs/pull/15/merge' }, '--slice', '2');
+    expect(passed.unheld, JSON.stringify(passed.findings)).toEqual([]);
   }, 240_000);
 });

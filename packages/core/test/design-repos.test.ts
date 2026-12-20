@@ -138,3 +138,11 @@ it('risk:regression gate.slice-link-mismatch is registered as an error rule and 
   const floor = readFileSync(new URL('../src/gate/floor.ts', import.meta.url), 'utf8');
   expect(floor).toContain("'gate.slice-link-mismatch'");
 });
+
+// A slice's linked pull request must hold the slice's recorded start: the rule is an error of the table and on the floor beside the mismatch rule.
+it('risk:regression gate.slice-link-unheld is registered as an error rule and is on the floor of independent verification', () => {
+  const registry = readFileSync(new URL('../src/gate/rules.ts', import.meta.url), 'utf8');
+  expect(registry).toMatch(/id: 'gate\.slice-link-unheld', level: 'error'/);
+  const floor = readFileSync(new URL('../src/gate/floor.ts', import.meta.url), 'utf8');
+  expect(floor).toContain("'gate.slice-link-unheld'");
+});

@@ -15,7 +15,7 @@ import { REPORT_DIR } from '../load/report.js';
 import { shown } from '../load/script-trust.js';
 import { openPrHoldingTip, prHoldsSlice } from '../load/slice-pr.js';
 import type { Holds } from '../load/slice-pr.js';
-import { sliceHomeOf } from '../load/slice-size.js';
+import { sliceHomeOf, sliceTipOf } from '../load/slice-size.js';
 import type { CommandContext } from '../run.js';
 import { requireTicket } from './lane-args.js';
 import { gitNoPrompt, listWorktrees, readRecorded } from './worktree.js';
@@ -120,13 +120,13 @@ interface PrRead {
 }
 
 /** Whether the head `gh` gave holds slice `n` of `id` in `repo`, read from git alone with no fetch: a head that is not in the clone, or no head at all, is `unknown`, and only `not` sets a pull request aside. */
-function holdsOf(ctx: CommandContext, id: string, n: number, repo: string, head: unknown): Holds {
+function holdsOf(ctx: CommandContext, id: string, n: number, repo: string | undefined, head: unknown): Holds {
   if (typeof head !== 'string' || !HEX40.test(head)) return 'unknown';
   return prHoldsSlice(ctx.root, ctx.snapshot, id, n, head.toLowerCase(), repo, { fetch: false, find: { store: false } });
 }
 
 /** Pull request `number` of the repository `slug`, read with `gh pr view` (a read verb): its parsed fields and its head commit. A failed call or an answer that does not parse is `unavailable`. */
-function readLinked(ctx: CommandContext, slug: string, number: number): { pr: Pr; head?: unknown } {
+function readLinked(ctx: CommandContext, slug: string | undefined, number: number): { pr: Pr; head?: unknown } {
   let view: unknown;
   try {
     view = JSON.parse(ghRun(ctx.root, ['pr', 'view', String(number), '--json', 'number,state,isDraft,mergeCommit,headRefOid'], ctx.env, slug));
@@ -136,6 +136,28 @@ function readLinked(ctx: CommandContext, slug: string, number: number): { pr: Pr
   const row = view as PrRow | null;
   const found = typeof row === 'object' && row !== null && row.number === number ? foundOf(row) : undefined;
   return found === undefined ? { pr: { kind: 'unavailable', why: `gh answered with a pull request accord does not read` } } : { pr: found, head: (row as PrRow).headRefOid };
+}
+
+/**
+ * The lines for the slices of THIS repository whose ledger link does not hold the slice's commits, so the step a refused `gate done` prints (`accord repos status <id>`) leads somewhere for a slice that is not in another
+ * repository too: the linked pull request is read with `gh pr view` (a read verb, this checkout's repository) and set aside only when git shows its head does not hold the slice; then, when an open pull request from another head
+ * holds the slice's tip, the `accord pr link` line that records it is printed (never run from here). A link `gh` cannot read, or one that holds, prints nothing.
+ */
+function ownLinkLines(ctx: CommandContext, id: string, slices: readonly { n: number; repo?: string }[]): string[] {
+  const links = workOf(ctx.snapshot, id)?.ledger?.slices;
+  if (links === undefined) return [];
+  const out: string[] = [];
+  for (const n of [...new Set(slices.filter((s) => s.repo === undefined).map((s) => s.n))].sort((a, b) => a - b)) {
+    const link = prOf(links, n);
+    if (link === undefined) continue;
+    const read = readLinked(ctx, undefined, link);
+    if (read.pr.kind === 'unavailable' || holdsOf(ctx, id, n, undefined, read.head) !== 'not') continue;
+    out.push(`slice ${n}: pr #${link} (linked; does not hold this slice's commits)`);
+    const tip = sliceTipOf(ctx.root, ctx.snapshot, id, n, { store: false });
+    const open = tip === undefined || tip.source !== 'branch' ? undefined : openPrHoldingTip(ctx.root, tip.sha, undefined, ctx.env);
+    if (open !== undefined && open !== link) out.push(`next: accord pr link ${id} --slice ${n} ${open}`);
+  }
+  return out;
 }
 
 /**
@@ -192,6 +214,7 @@ function reposTicketStatus(ctx: CommandContext, id: string): number {
   const others = [...new Set(slices.flatMap((s) => (s.repo === undefined ? [] : [s.repo])))].sort();
   if (others.length === 0) {
     ctx.stdout.write(`repos: ${id} has no slice in another repository\n`);
+    for (const line of ownLinkLines(ctx, id, slices)) ctx.stdout.write(line + '\n');
     return 0;
   }
   const out = (line: string): void => void ctx.stdout.write(line + '\n');
@@ -261,6 +284,7 @@ function reposTicketStatus(ctx: CommandContext, id: string): number {
   for (const n of own) {
     for (const w of waiting.filter((x) => x.n < n)) out(`held: slice ${n} waits for ${w.repo} slice ${w.n} (${w.pr === undefined ? 'no pull request yet' : '#' + w.pr})`);
   }
+  for (const line of ownLinkLines(ctx, id, slices)) out(line);
   return code;
 }
 

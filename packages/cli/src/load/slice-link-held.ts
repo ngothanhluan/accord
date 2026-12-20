@@ -6,7 +6,11 @@
 import { firstMainSlice, prOf, workOf } from '@accord-dev/accord-core';
 import type { RepoSnapshot } from '@accord-dev/accord-core';
 import { cachedPullHead, fetchPullHead, holdsStart } from './pull-ref.js';
+import { prHoldsSlice } from './slice-pr.js';
 import { cloneOf, commitOf, recordsOf } from './slice-size.js';
+
+/** The most heads read to look for a pull request that holds a slice whose link does not: each is one cached read or one bounded fetch. */
+const MOST_CANDIDATES = 3;
 
 /** One linked slice of the run's scope and what git said about its pull request. */
 export type LinkHeld = NonNullable<RepoSnapshot['sliceLinkHeld']>[string][number];
@@ -27,16 +31,34 @@ function headOf(dir: string, pr: number, start: string): { head: string } | { wh
 }
 
 /**
+ * The pull request git shows to hold slice `e.n` when its linked one does not, by the same predicate `accord pr link` applies before it writes a link (`prHoldsSlice`, local git only, no fetch): the pull request this run judges
+ * (`runPr`, for a slice of this repository: another repository's numbers are its own), the verification group's `PR:` of a slice of another repository, then the slice's earlier `pr` lines, newest first; never the linked one, and at
+ * most `MOST_CANDIDATES` heads read. Undefined when none holds, and the refusal then says so.
+ */
+function holderOf(root: string, snapshot: RepoSnapshot, id: string, e: LinkHeld, dir: string, runPr: number | undefined): number | undefined {
+  const lines = workOf(snapshot, id)?.ledger?.slices?.prs ?? {};
+  const key = e.repo === undefined ? String(e.n) : `${e.n} ${e.repo}`;
+  const group = e.repo === undefined || !Object.hasOwn(snapshot.verifications, id) ? undefined : snapshot.verifications[id].repos?.find((r) => r.name === e.repo)?.slices.find((g) => g.n === e.n)?.pr;
+  const order = [...(e.repo === undefined && runPr !== undefined ? [runPr] : []), ...(group === undefined ? [] : [group]), ...[...(Object.hasOwn(lines, key) ? lines[key] : [])].reverse()];
+  for (const m of [...new Set(order)].filter((n) => n !== e.pr).slice(0, MOST_CANDIDATES)) {
+    const head = fetchPullHead(dir, m);
+    if (head !== undefined && prHoldsSlice(root, snapshot, id, e.n, head, e.repo, { fetch: false, find: NO_FIND }) === 'holds') return m;
+  }
+  return undefined;
+}
+
+/**
  * `snapshot` with `sliceLinkHeld[id]` set for every slice of the plan up to `upTo` (every slice when it is undefined) whose ledger holds a pull request link. The claim slice of this repository is opened with no start line, so
  * its link is not checked. A slice with no recorded start (the committed start line, else the local index an older accord kept) is `unread`. A slice of another repository is `unread` in CI, which holds no clone of it, and is
- * otherwise read in its stored clone. The snapshot itself comes back when no slice has an entry, so every other verdict stays byte-identical.
+ * otherwise read in its stored clone. A link that does not hold carries the pull request git shows to hold the slice instead, when one is found (`holderOf`). The snapshot itself comes back when no slice has an entry, so every other verdict stays byte-identical.
  */
-export function withSliceLinkHeld(root: string, snapshot: RepoSnapshot, id: string, upTo: number | undefined, opts: { inCi: boolean }): RepoSnapshot {
+export function withSliceLinkHeld(root: string, snapshot: RepoSnapshot, id: string, upTo: number | undefined, opts: { inCi: boolean; runPr?: number }): RepoSnapshot {
   const slices = workOf(snapshot, id)?.plan?.slices ?? [];
   const links = workOf(snapshot, id)?.ledger?.slices;
   if (links === undefined || slices.length === 0) return snapshot;
   const claim = firstMainSlice(slices);
   const entries: LinkHeld[] = [];
+  const dirs = new Map<LinkHeld, string>();
   for (const s of [...slices].sort((a, b) => a.n - b.n)) {
     if ((upTo !== undefined && s.n > upTo) || (s.repo === undefined && s.n === claim) || entries.some((e) => e.n === s.n && e.repo === s.repo)) continue;
     const pr = prOf(links, s.n, s.repo);
@@ -63,7 +85,16 @@ export function withSliceLinkHeld(root: string, snapshot: RepoSnapshot, id: stri
     }
     const read = headOf(dir, pr, start);
     if ('why' in read) entries.push({ ...named, held: 'unread', start, why: read.why });
-    else entries.push({ ...named, held: holdsStart(dir, start, read.head) ? 'holds' : 'not', start, head: read.head });
+    else {
+      const entry: LinkHeld = { ...named, held: holdsStart(dir, start, read.head) ? 'holds' : 'not', start, head: read.head };
+      entries.push(entry);
+      dirs.set(entry, dir);
+    }
+  }
+  for (const [i, e] of entries.entries()) {
+    const dir = dirs.get(e);
+    const hint = e.held === 'not' && dir !== undefined ? holderOf(root, snapshot, id, e, dir, opts.runPr) : undefined;
+    if (hint !== undefined) entries[i] = { ...e, hint };
   }
   return entries.length === 0 ? snapshot : { ...snapshot, sliceLinkHeld: { ...snapshot.sliceLinkHeld, [id]: entries } };
 }

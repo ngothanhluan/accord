@@ -126,12 +126,13 @@ function placeFactsOf(root: string, snapshot: RepoSnapshot, id: string): RepoSna
   const facts = new Map<string, boolean>();
   // a ticket claimed at or after JUDGE_PLACE_FROM has a notHeld or dropped place read as evidence only when git tracks it and it is not under .git/; the approach-risk citations keep the plain check
   const strict = !claimPinBefore(snapshot, id, JUDGE_PLACE_FROM);
+  // a place in another repository is read in that repository's clone, never in this working tree, so it gets no fact here: not known to exist, which never closes a finding
   const cited: { file: string; line: number }[] = [];
   if (notHeldOn) {
     for (const rec of [work?.approachRounds, work?.planRounds]) {
       for (const cycle of rec?.cycles ?? []) {
         for (const round of cycle.rounds) {
-          for (const f of round.findings) if (f.state === 'notHeld' && f.notHeld !== undefined) cited.push({ file: f.notHeld.file, line: f.notHeld.line });
+          for (const f of round.findings) if (f.state === 'notHeld' && f.notHeld !== undefined && f.notHeld.repo === undefined) cited.push({ file: f.notHeld.file, line: f.notHeld.line });
         }
       }
     }
@@ -139,7 +140,7 @@ function placeFactsOf(root: string, snapshot: RepoSnapshot, id: string): RepoSna
   if (droppedOn) {
     for (const cycle of work?.rounds?.cycles ?? []) {
       for (const round of cycle.rounds) {
-        for (const f of round.findings) if (f.state === 'dropped' && f.dropped !== undefined) cited.push({ file: f.dropped.file, line: f.dropped.line });
+        for (const f of round.findings) if (f.state === 'dropped' && f.dropped !== undefined && f.dropped.repo === undefined) cited.push({ file: f.dropped.file, line: f.dropped.line });
       }
     }
   }

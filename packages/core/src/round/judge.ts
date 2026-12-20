@@ -42,7 +42,7 @@ export function judgeDropped(snapshot: RepoSnapshot, id: string, cycle: number):
   const risk = riskSet(cyc);
   for (const r of cyc.rounds) {
     for (const f of r.findings) {
-      if (f.state === 'dropped' && f.dropped !== undefined && (!risk.has(f) || f.owner !== undefined) && placeExists(snapshot, id, f.dropped.file, f.dropped.line) === true) out.add(f);
+      if (f.state === 'dropped' && f.dropped !== undefined && (!risk.has(f) || f.owner !== undefined) && placeExists(snapshot, id, f.dropped.file, f.dropped.line, f.dropped.repo) === true) out.add(f);
     }
   }
   return out;
@@ -88,10 +88,10 @@ export function judgeProblems(snapshot: RepoSnapshot, id: string): JudgeProblem[
         if (f.severity === 'Nice') continue;
         const name = nameOf(c, i + 1, f);
         if (f.state === 'dropped') {
-          if (f.dropped !== undefined && placeExists(snapshot, id, f.dropped.file, f.dropped.line) === false) {
+          if (f.dropped !== undefined && placeExists(snapshot, id, f.dropped.file, f.dropped.line, f.dropped.repo) === false) {
             out.push({
               line: f.line,
-              reason: `${name} is dropped by judge: ${placeKey(f.dropped.file, f.dropped.line)}, and that place does not exist in the working tree (a relative path inside it with no .., no link, a regular file with at least ${f.dropped.line} lines): a dropped finding names the place that shows it false (D-11)`,
+              reason: `${name} is dropped by judge: ${placeKey(f.dropped.file, f.dropped.line, f.dropped.repo)}, and that place does not exist in the working tree (a relative path inside it with no .., no link, a regular file with at least ${f.dropped.line} lines): a dropped finding names the place that shows it false (D-11)`,
             });
           }
           continue;

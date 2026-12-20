@@ -269,7 +269,9 @@ function filledTemplate(ctx: CommandContext, facts: PrFacts): { found: NonNullab
  * accord filled or under a heading of their own placed before a later template heading is kept and never judged; a line added inside a session section, at the end of the body under the session's last section included,
  * is read as the session's and judged, and so is a line there that copies a line accord wrote elsewhere. When the session's sections cannot be placed for certain (a template heading after the block renamed, deleted,
  * doubled, added inside a session section or moved above the block, or the block moved below them), every line of the body accord did not write is judged. None with `pr.command` (the script's body holds no sentence the session
- * wrote) or with no template (there is no section the session writes). Throws `UsageError` for a `pr.template` git does not track.
+ * wrote) or with no template (there is no section the session writes). A line accord wrote when the pull request was opened is accord's own too, whatever has changed in the ticket's facts since: the template filled with no
+ * verification facts (what `accord pr` printed before verify filled the evidence lines) and the body file `accord pr` kept in this worktree's git directory when it still exists (a teammate's clone and CI hold none; a file
+ * that is gone or cannot be read is skipped). Throws `UsageError` for a `pr.template` git does not track.
  */
 export function sessionClaims(ctx: CommandContext, body: string, facts: PrFacts, part: SlicePart | undefined): ReturnType<typeof claimsOf> {
   const config = ctx.snapshot.config;
@@ -278,7 +280,37 @@ export function sessionClaims(ctx: CommandContext, body: string, facts: PrFacts,
   if (used === undefined) return [];
   const ticket = Object.hasOwn(ctx.snapshot.tickets, facts.id) ? ctx.snapshot.tickets[facts.id] : undefined;
   const closing = trackerLine(config, ticket?.frontmatter?.tracker, closingWord(part, { epic: false, queued: false }));
-  return claimsOf(body, used.filled.body, closing !== undefined && 'line' in closing ? [closing.line] : [], used.filled.remaining);
+  const others = [creationLook(ctx, used.found.path, ticket, facts), keptBody(ctx, facts.id)].filter((b): b is string => b !== undefined);
+  return claimsOf(body, used.filled.body, closing !== undefined && 'line' in closing ? [closing.line] : [], used.filled.remaining, others);
+}
+
+/** The template filled as `accord pr` printed it before verify: today's facts with the evidence lines of a ticket that has no verification. Undefined when the ticket is not here or the template cannot be read. */
+function creationLook(ctx: CommandContext, templatePath: string, ticket: CommandContext['snapshot']['tickets'][string] | undefined, facts: PrFacts): string | undefined {
+  if (ticket === undefined) return undefined;
+  try {
+    const today = prFacts(ticket, ctx.snapshot.verifications[facts.id]).evidence;
+    const then = prFacts(ticket, undefined).evidence;
+    const taken = new Set<number>();
+    // the evidence lines of this pull request (a slice keeps only its own) are the ones of the whole ticket at the same place
+    const evidence = facts.evidence.map((line) => {
+      const at = today.findIndex((t, i) => !taken.has(i) && t === line);
+      if (at < 0 || then[at] === undefined) return line;
+      taken.add(at);
+      return then[at];
+    });
+    return fillTemplate(readTemplate(ctx.root, templatePath), { ...facts, evidence }).body;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The body `accord pr` wrote and kept in this worktree's git directory, or undefined when there is none or it cannot be read. */
+function keptBody(ctx: CommandContext, id: string): string | undefined {
+  try {
+    return readFileSync(gitFileOf(ctx, id, 'generated.md'), 'utf8');
+  } catch {
+    return undefined;
+  }
 }
 
 /** A file of this worktree's git directory, `accord-pr-<id>.<suffix>`: never tracked, one per worktree. */

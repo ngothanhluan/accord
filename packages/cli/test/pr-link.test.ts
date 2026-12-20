@@ -1,14 +1,19 @@
 // A slice is pointed at the pull request that holds its commits, checked before it is written: `accord pr link <id> --slice <n> <PR>` reads the pull request with `gh pr view`, asks `prHoldsSlice` whether its head
 // holds the slice's commits, and only then writes one `- slice <n> pr #<N>` line under `## Slices` of the ledger and commits it alone. `gh` is intercepted as in thread-fix.test.ts (a recorded argv array, never a
 // spawn); `git` stays real in temporary sandboxes with a bare origin that plays the forge.
-import { mkdtempSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { recordSliceStart } from '@accord-dev/accord-core';
+import { isDone, loadSnapshot, recordSliceStart, REPOS_FROM } from '@accord-dev/accord-core';
 import { RUNNING } from '../../../test/helpers/lane.js';
-import { cleanup, commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
+import { loadFromFs } from '../src/load/fs.js';
+import { claimedUnder, cleanup, commitAll, commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
+import { reposCopy, useRepoSandboxes, type Repos } from './helpers/repos.js';
 import { claimedRepo, codeCommit, SLICES } from './helpers/review-budget.js';
+import { doneTicket, verifyStage } from './helpers/worktree.js';
+
+useRepoSandboxes();
 
 const gh = vi.hoisted(() => ({
   calls: [] as { args: string[]; env: Record<string, string | undefined> }[],
@@ -128,4 +133,153 @@ it("risk:regression a pull request head that is not in this clone is fetched fro
   expect(r.code, r.out + r.err).toBe(0);
   expect(read(repo)).toContain('- slice 2 pr #12\n');
   expect(gitRun(repo, 'rev-parse', 'refs/accord/pull/12').trim()).toBe(ahead);
+}, 300_000);
+
+/** The ledger and the history as they are, to prove a refusal changed neither. */
+const stateOf = (repo: string): { ledger: string | undefined; head: string; status: string } => {
+  const file = join(repo, LEDGER);
+  return { ledger: existsSync(file) ? readFileSync(file, 'utf8') : undefined, head: gitRun(repo, 'rev-parse', 'HEAD').trim(), status: gitRun(repo, 'status', '--porcelain') };
+};
+
+it("risk:regression a pull request whose head is slice 2's start holds none of the slice: refused with exit 1, and the ledger, the history and the tree are as they were", async () => {
+  const { repo, start } = sliced();
+  viewIs(13, start, 't/T-1');
+  const before = stateOf(repo);
+  const r = await link(repo, '13');
+  expect(r.code, r.out + r.err).toBe(1);
+  expect(r.out).toContain("#13 does not hold slice 2's commits");
+  expect(r.out).toContain('nothing was linked');
+  expect(stateOf(repo)).toEqual(before);
+}, 300_000);
+
+it("risk:fail-open a head on an unrelated history, as a sibling ticket's slice/T-1/2 in another repository has, is refused and never linked", async () => {
+  const { repo } = sliced();
+  gitRun(repo, 'switch', '-q', '--orphan', 'sibling');
+  writeFiles(repo, { 'other.txt': 'a sibling repository\n' });
+  const sibling = commitMsg(repo, 'sibling slice 2');
+  gitRun(repo, 'switch', '-q', 'slice/T-1/2');
+  viewIs(13, sibling);
+  const before = stateOf(repo);
+  const r = await link(repo, '13');
+  expect(r.code, r.out + r.err).toBe(1);
+  expect(r.out).toContain("#13 does not hold slice 2's commits");
+  expect(stateOf(repo)).toEqual(before);
+}, 300_000);
+
+it('risk:regression a link that cannot be checked is exit 2 and writes nothing: no recorded start and no slice branch here', async () => {
+  const { repo, head } = sliced();
+  // the claim branch's checkout, the slice's branch gone from here and from origin, and no start line: nothing says where slice 2 starts or ends
+  gitRun(repo, 'switch', '-q', 't/T-1');
+  gitRun(repo, 'branch', '-D', 'slice/T-1/2');
+  gitRun(repo, 'update-ref', '-d', 'refs/remotes/origin/slice/T-1/2');
+  writeFiles(repo, { [LEDGER]: '# Ledger\n\n## Tasks\n' });
+  commitMsg(repo, 'a ledger with no slice lines');
+  viewIs(13, head);
+  const before = stateOf(repo);
+  const r = await link(repo, '13');
+  expect(r.code, r.out + r.err).toBe(2);
+  expect(r.out).toContain("could not check that #13 holds slice 2's commits: no recorded start and no slice branch in this clone");
+  expect(stateOf(repo)).toEqual(before);
+}, 300_000);
+
+it('risk:regression a gh that cannot answer is exit 2 with its first line, and writes nothing', async () => {
+  const { repo } = sliced();
+  gh.answer = () => new Error('HTTP 404: Not Found (https://api.github.com/repos/o/r/pulls/13)\nsecond line');
+  const before = stateOf(repo);
+  const r = await link(repo, '13');
+  expect(r.code, r.out + r.err).toBe(2);
+  expect(r.out).toContain('could not read #13: HTTP 404: Not Found');
+  expect(r.out).not.toContain('second line');
+  expect(stateOf(repo)).toEqual(before);
+}, 300_000);
+
+it('risk:regression a pull request argument that is no plain number, a slice the plan does not list and an extra argument are refused with exit 2, gh is never asked and nothing is written', async () => {
+  const { repo, head } = sliced();
+  viewIs(12, head);
+  const before = stateOf(repo);
+  for (const bad of ['0', '012', '12a', '1000000000', '#', '12 13', '+12', '1e3']) {
+    const r = await link(repo, bad);
+    expect(r.code, `${bad}: ${r.out}${r.err}`).toBe(2);
+    expect(r.err, bad).toContain('not a pull request number');
+  }
+  const flag = await run(['pr', 'link', 'T-1', '--slice', '2', '-1'], repo);
+  expect(flag.code, flag.out + flag.err).toBe(2);
+  const extra = await run(['pr', 'link', 'T-1', '12', '13', '--slice', '2'], repo);
+  expect(extra.code, extra.out + extra.err).toBe(2);
+  const noSlice = await link(repo, '12', '9');
+  expect(noSlice.code, noSlice.out + noSlice.err).toBe(2);
+  expect(noSlice.err).toContain('is not one of T-1\'s slices');
+  const wordy = await link(repo, '12', 'two');
+  expect(wordy.code, wordy.out + wordy.err).toBe(2);
+  expect(gh.calls).toEqual([]);
+  expect(stateOf(repo)).toEqual(before);
+}, 300_000);
+
+it("risk:regression a done ticket's ledger is never written: exit 2, gh is not asked", async () => {
+  const { repo, head } = sliced();
+  const plan = readFileSync(join(repo, 'accord/tickets/T-1/plan.md'), 'utf8');
+  verifyStage(repo, 'T-1');
+  writeFiles(repo, { 'accord/tickets/T-1/plan.md': plan });
+  commitMsg(repo, 'the plan with its slices');
+  writeFiles(repo, { 'accord/tickets/T-1.md': doneTicket('T-1', gitRun(repo, 'rev-parse', 'HEAD').trim()) });
+  commitMsg(repo, 'verify: T-1');
+  expect(isDone(loadSnapshot(loadFromFs(repo)), 'T-1')).toBe(true);
+  viewIs(12, head);
+  const before = stateOf(repo);
+  const r = await link(repo);
+  expect(r.code, r.out + r.err).toBe(2);
+  expect(r.err).toContain('T-1 is done');
+  expect(gh.calls).toEqual([]);
+  expect(stateOf(repo)).toEqual(before);
+}, 300_000);
+
+it('risk:regression a checkout on a branch that is none of the ticket\'s is refused: the link is committed on a branch of the ticket only', async () => {
+  const { repo, head } = sliced();
+  gitRun(repo, 'switch', '-q', '-c', 'feature/other');
+  viewIs(12, head);
+  const before = stateOf(repo);
+  const r = await link(repo);
+  expect(r.code, r.out + r.err).toBe(2);
+  expect(r.err).toContain('which is no branch of T-1');
+  expect(gh.calls).toEqual([]);
+  expect(stateOf(repo)).toEqual(before);
+}, 300_000);
+
+const task = (n: number, files: string): string => `## Task ${n}: Step ${n}\ncovers: @ac-${n}\nfiles: ${files}\nverify: export#step-${n} (@ac-${n})\nafter: none\nDo step ${n}.\n`;
+const part = (n: number, repo?: string): string => `## Slice ${n}: Part ${n}\n${repo === undefined ? '' : `repo: ${repo}\n`}tasks: ${n}\ncovers: @ac-${n}\n`;
+
+/** ST-9 claimed on t/ST-9 of the svc clone, planned with slice 1 built in the tools clone and slice 2 here; the tools clone's path is stored. */
+async function toolsFirst(r: Repos): Promise<void> {
+  r.git(r.svc, 'switch', '-q', '-c', 't/ST-9');
+  claimedUnder(r.svc, REPOS_FROM, 'ST-9');
+  expect((await run(['approve', 'ST-9'], r.svc)).code).toBe(0);
+  writeFiles(r.svc, { 'src/svc.ts': 'export const svc = 1;\n' });
+  const base = commitAll(r.svc);
+  const toolsSha = r.git(r.tools, 'rev-parse', 'refs/remotes/origin/main').trim();
+  const text = ['---', `baseline: ${base}`, `baseline_tools: ${toolsSha}`, '---', '', '# Plan', '', task(1, 'tools:src/Tools.cs'), task(2, 'src/svc.ts'), part(1, 'tools'), part(2)].join('\n');
+  writeFiles(r.svc, { 'accord/tickets/ST-9/plan.md': text });
+  commitAll(r.svc);
+  expect((await run(['repos', 'set', 'tools', r.tools], r.svc)).code).toBe(0);
+}
+
+it("risk:regression a slice built in the tools repository is read with gh aimed at acme/tools, its head is checked in the tools clone, and the line carries the repository's name", async () => {
+  const r = reposCopy();
+  await toolsFirst(r);
+  const opened = await run(['worktree', 'slice', 'ST-9', '1'], r.svc);
+  expect(opened.code, opened.out + opened.err).toBe(0);
+  const wt = join(r.parent, 'tools-st-9');
+  writeFiles(wt, { 'src/Tools.cs': 'class Tools { int one; }\n' });
+  const head = commitMsg(wt, 'tools slice one');
+  gh.calls.length = 0;
+  gh.answer = (args) =>
+    args[0] === 'pr' && args[1] === 'view' ? JSON.stringify({ number: 4, state: 'OPEN', headRefOid: head, headRefName: 'slice/ST-9/1', baseRefName: 'main' }) : new Error('unexpected gh call: ' + args.join(' '));
+  // the head is a commit of the tools clone only: this checkout's repository has never seen it
+  expect(() => gitRun(r.svc, 'cat-file', '-e', `${head}^{commit}`)).toThrow();
+  const res = await run(['pr', 'link', 'ST-9', '--slice', '1', '4'], r.svc);
+  expect(res.code, res.out + res.err).toBe(0);
+  expect(res.out).toContain('linked: slice 1 of ST-9 -> #4\n');
+  expect(gh.calls.map((c) => c.args)).toEqual([['pr', 'view', '4', '--json', 'number,state,headRefOid,headRefName,baseRefName']]);
+  expect(gh.calls[0].env.GH_REPO).toBe('acme/tools');
+  expect(readFileSync(join(r.svc, 'accord/tickets/ST-9/ledger.md'), 'utf8')).toContain('- slice 1 pr #4 tools\n');
+  expect(gitRun(r.svc, 'diff-tree', '--no-commit-id', '--name-only', '-r', 'HEAD').trim()).toBe('accord/tickets/ST-9/ledger.md');
 }, 300_000);

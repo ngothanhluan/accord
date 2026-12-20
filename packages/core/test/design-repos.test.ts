@@ -128,7 +128,9 @@ it('risk:regression release notes name every new rule (D-07, D-08, D-09, D-12, D
   // and no rule the phase registered is missing from the list above: every `repos` rule id of the registry is one of them
   const registry = readFileSync(new URL('../src/gate/rules.ts', import.meta.url), 'utf8');
   const registered = [...registry.matchAll(/id: '(gate\.(?:repo-[a-z-]+|task-repo-mixed|slice-repo-mixed))'/g)].map((m) => m[1]).sort();
-  expect(registered).toEqual([...PLAN_RULES, ...DONE_RULES].sort());
+  // a warning registered after that release: its release-note line comes with the release that ships it
+  const LATER = ['gate.repo-report-missing'];
+  expect(registered).toEqual([...PLAN_RULES, ...DONE_RULES, ...LATER].sort());
 });
 
 // A slice's ledger link must be the pull request its verification group records: the rule is an error of the table and on the floor, so no team lowers it. Its release-note line comes with the release that ships it.

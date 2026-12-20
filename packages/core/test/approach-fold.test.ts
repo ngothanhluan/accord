@@ -121,7 +121,7 @@ it('risk:security the approval names a record problem, the form-only fix and the
     'When you cannot tell what the mark was meant to say, ask the owner, or have the critic restate that one mark; do not guess.',
     'as `accord record round` writes it',
   ]);
-  holds(flat(agent('critic')), ['write the risk only on its `rests on:` line, exactly `risk: data-loss` or `risk: security`, never in backticks, quotes or prose.']);
+  holds(flat(agent('critic')), ['write the risk only on its `rests on:` line, exactly `risk: data-loss` or `risk: security` (a finding with no such risk writes `risk: none` when it writes a risk at all), never in backticks, quotes or prose.']);
 });
 
 // Phase 10 plan 22 (10-ac-22, D-14, D-15): the record grammar leaves the approach critique now that `accord record` writes each round and answer; the cap lines of a ticket claimed under an older accord leave it

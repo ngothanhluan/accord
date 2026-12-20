@@ -137,7 +137,8 @@ export type SecurityFacts =
 export type LensFacts =
   | { error: string }
   // `sensitive`: a changed path of that round's package is under `sensitive:` in accord/config.yml, which the reviewer dispatch of its refusal reads as the sensitive trigger
-  | { rounds: { head: string; lenses: string[]; sensitive?: true }[]; modes: Record<string, LensMode>; note?: 'no-default-ref' };
+  // `otherRepoOnly`: the names of the lenses whose `paths` are non-empty and all `<repository>:` entries; absent when there are none
+  | { rounds: { head: string; lenses: string[]; sensitive?: true }[]; modes: Record<string, LensMode>; note?: 'no-default-ref'; otherRepoOnly?: string[] };
 /**
  * Phase 8.5 D-19: one executor fix report (`.accord-reports/<id>/fix-<k>.md`) as the host read it: its file name and each `places checked: <n>: <place>, <place>…` line, `n` the finding's
  * number (`<n>` or `<round>.<n>`), `cycle` the cycle a line names (`<round>.<n> cycle <c>`, none for a line that names none: cycle 1) and `places` the listed places as written, trimmed.

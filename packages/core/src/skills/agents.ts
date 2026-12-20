@@ -86,13 +86,16 @@ export const NO_ADDITIONS: readonly AgentKey[] = ['judge.md', 'foreign-reviewer.
 // names the reviewer copy for the `ui` lens. The plain agents never carry the skill, and the judge and the foreign reviewer are never copied (NO_ADDITIONS).
 export const UI_EXECUTOR = 'accord-executor-ui';
 export const UI_REVIEWER = 'accord-reviewer-ui';
+// The final review's `ui` lens runs on the final reviewer's model, so it needs its own copy of the UI reviewer: the per-round copy runs on the cheaper reviewer model, and a ticket's closing UI judgement would
+// otherwise be the one final check on that model. It replaces the single UI reviewer the final review used before, and renders only when `ui.review` is set.
+export const UI_FINAL_REVIEWER = 'accord-final-reviewer-ui';
 /** Every executor agent a session may be told to dispatch for a task: the plain one, and the UI one when `ui.build` is set. */
 export const EXECUTOR_AGENTS: readonly string[] = ['accord-executor', UI_EXECUTOR];
 /**
  * GitHub #520: the lens reviewers a session dispatches while a ticket is at review, which the PreToolUse hook judges against the pairs `accord review-package` prints. The judge and the foreign reviewer
  * are not lens reviewers and are never judged. The early hook path (hook-early.ts) imports this list, and the launcher's literal copy (launcher/accord.mjs) is pinned to it by a core test.
  */
-export const REVIEWER_AGENTS: readonly string[] = ['accord-reviewer', UI_REVIEWER, 'accord-final-reviewer'];
+export const REVIEWER_AGENTS: readonly string[] = ['accord-reviewer', UI_REVIEWER, 'accord-final-reviewer', UI_FINAL_REVIEWER];
 
 // Phase 11 D-02 (the lock Ruling): the tools a team may never add to a role, because the role's authored rule forbids them. One row per route key, the names the
 // agent's own text rules out; a tool is compared on the name before its `(` (`Bash(git push *)` is `Bash`), without regard to case. An `mcp__<server>__*` entry
@@ -145,8 +148,15 @@ export interface AgentProblem {
   reason: string;
 }
 
-/** The tool name an entry stands for: the text before `(`, trimmed. An entry holding a comma is judged piece by piece, as the renderer's comma-joined list is read piece by piece. */
-const toolNames = (entry: string): string[] => entry.split(',').map((piece) => piece.replace(/\(.*$/s, '').trim());
+/**
+ * The tool names an entry stands for. A parenthesised specifier, commas included, belongs to the tool before it, as the host reads `Agent(worker, researcher)`, so every balanced
+ * group is removed first (innermost first); what is left is split on commas, and a piece is cut at any bracket still in it, so `Write)` reads as Write. A locked tool cannot hide in a specifier or behind a permitted one.
+ */
+function toolNames(entry: string): string[] {
+  let rest = entry;
+  for (let next = rest.replace(/\([^()]*\)/g, ''); next !== rest; next = rest.replace(/\([^()]*\)/g, '')) rest = next;
+  return rest.split(',').map((piece) => piece.replace(/[()].*$/s, '').trim()).filter((name) => name !== '');
+}
 
 /** The reason an `agents.<role>.tools` entry is refused, or undefined when the role takes it. An `mcp__` entry is never refused (D-03): it names a server, not a built-in tool. */
 function toolProblem(role: AgentRole, entry: string): string | undefined {
@@ -165,6 +175,15 @@ const serverParts = (entry: McpEntry): { name: string; def?: McpDefinition } => 
   return { name, def: entry[name] };
 };
 
+/** The shortest path segment of an inline server url that reads as a token: letters, digits, `-` and `_` only, with a letter and a digit in it. A hash or a UUID has both; a long slug or a run of digits does not. */
+const TOKEN_SEGMENT_MIN = 32;
+
+/** The first path segment of `url` (after the authority) that looks like a token, or undefined. Nothing else about a path is judged. */
+function tokenSegment(url: string): string | undefined {
+  const path = /^[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/]*(\/.*)?$/s.exec(url)?.[1] ?? '';
+  return path.split('/').find((s) => s.length >= TOKEN_SEGMENT_MIN && /^[A-Za-z0-9_-]+$/.test(s) && /[A-Za-z]/.test(s) && /[0-9]/.test(s));
+}
+
 /**
  * The reason an `agents.<role>.mcp` entry is refused, or undefined (D-17, T-11-03). A plain name is a server the person installed in Claude Code. An inline `stdio` definition would run a
  * command taken from a committed file on every teammate's machine, outside accord's trust record. An inline `http`, `sse` or `ws` definition needs its `url`, and carries no `command`
@@ -181,9 +200,14 @@ function mcpProblem(role: AgentRole, entry: McpEntry): string | undefined {
   if (def.command !== undefined || def.args !== undefined) {
     return `an inline ${def.type} server carries a command, which would run from a committed file on every teammate's machine - fix: remove command and args from ${name}, or ${fix}`;
   }
-  // Phase 11 ruling (plan 11-01 prohibition: no credential in a url): a query string, a fragment or userinfo is where a token rides, and a committed agent file would hand it to every teammate.
+  // A query string, a fragment or userinfo is where a token rides, and a committed agent file would hand it to every teammate; so does a long mixed letter-and-digit path segment.
+  const checked = `a query string, a fragment or userinfo; accord refuses those and a path segment of ${TOKEN_SEGMENT_MIN} or more letters, digits, - and _ that holds both a letter and a digit`;
   if (/[?#]/.test(def.url) || /^[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/]*@/.test(def.url)) {
-    return `an inline ${def.type} server url carries a query string, a fragment or userinfo; a credential or token in a url is refused because the agent file is committed - fix: ${fix}`;
+    return `an inline ${def.type} server url carries ${checked}; a credential or token in a url is refused because the agent file is committed - fix: ${fix}`;
+  }
+  const segment = tokenSegment(def.url);
+  if (segment !== undefined) {
+    return `an inline ${def.type} server url holds a path segment that looks like a token ("${segment}"); keep the token out of the url, because the agent file is committed - fix: ${fix}`;
   }
   return undefined;
 }
@@ -329,6 +353,13 @@ export function agentTargets(config: AccordConfig): SkillFile[] {
         path: agentDir + '/accord-final-reviewer.md',
         text: renderAgent(key, route('reviewer.final'), 'accord-final-reviewer', extra('reviewer.final')),
       });
+      // The final reviewer's UI copy: the same definition at the final reviewer's route, the `ui.review` skill first, and only the additions of `agents.reviewer.final`. With no `ui.review` there is no UI skill to vary, so no file.
+      if (config.ui?.review !== undefined) {
+        out.push({
+          path: agentDir + '/' + UI_FINAL_REVIEWER + '.md',
+          text: renderAgent(key, route('reviewer.final'), UI_FINAL_REVIEWER, withSkillFirst(extra('reviewer.final'), config.ui.review)),
+        });
+      }
     }
   }
   return out.sort((a, b) => cmp(a.path, b.path));

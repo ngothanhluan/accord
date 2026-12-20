@@ -7,6 +7,7 @@ Each section lists what changes for tickets in flight and for repositories pinne
 ### New
 
 - `accord diff-package` opens `## Exempt from coverage` with a count of the exempt files per reason, for example `exempt: 2 binary, 1 lock file`, so the reviewer and the owner see how much of a change nobody reads as text. Nothing is refused.
+- With `ui.review` set, `accord skills sync` and `accord upgrade` write one more agent file, `.claude/agents/accord-final-reviewer-ui.md`, at the final reviewer's model and effort, and the final review's `ui` lens runs on it: `accord review-package <id> --base <baseline>`, the package of a recorded `(final review)` round (`--lens ui --round <k>`), the refusal of `accord round` that asks for `Lens: ui ran`, `accord config explain reviewer.final --lens ui`, the epic block and the product files all name `accord-final-reviewer-ui`. The dispatch hook accepts it at the final reviewer's pair and still accepts `accord-reviewer-ui` at the per-round reviewer's pair. Every other round keeps `accord-reviewer-ui`, and without `ui.review` the final `ui` lens goes to `accord-final-reviewer`.
 
 ### Changes to watch
 
@@ -24,6 +25,9 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - `accord round` and `accord lint` warn about an old `risk:` line in an approach or plan record that is written as a sentence, for example `risk: data-loss when the old file is overwritten`. Such a line is read as no risk mark, so approval is not held for it; the warning names the file and line and says to write the kind alone. Nothing is refused and the record reads as before.
 - `scripts/pr-replay.mjs`, a script of accord's own repository, no longer holds the author's folder or repository name: the bench defaults to `accord-bench/pr-replay` beside the checkout, `--repo <owner/name>` or the GitHub `origin` remote names the repository, and `--estimate` takes `--prs <pr,pr,...>`. `--approve` now refuses to run when stdin is not a terminal, and on a terminal it writes the approval only when the person retypes the total estimated tokens, in millions, that `--estimate` prints on its last line.
 - `scripts/skill-bytes.mjs` works from any folder of the repository, and a crash inside it exits 2, so only a missing item exits 1.
+- An inline MCP server `url` whose path has a segment of 32 or more letters, digits, `-` and `_` that holds a letter and a digit is now an error in `accord lint` (`lint.agents-config`) and is refused by `accord skills sync`, `accord init` and `accord upgrade`, with no cut-off: a hash, a UUID or a token in the path looks like a secret in a file the team commits. A team config that holds such a url fails after this release; move the value out of the url, or fix the url, as the message says. The refusal never reaches a ticket's gates.
+- A session that runs an older copy of the launcher (`.claude/accord.mjs` or the plugin's) lists three reviewer names and does not judge a dispatch of the new `accord-final-reviewer-ui` agent until `accord upgrade` writes the new copy; the same lag follows every launcher change.
+- A lens file whose frontmatter does not read but holds a plain `on_finding: block` line now blocks, for a ticket claimed at or after this release; a ticket claimed before keeps `ask`. The lens still runs on every package and `accord lint` still reports the unreadable frontmatter.
 
 ### Fixes
 
@@ -39,6 +43,11 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - The critic's instructions name `risk: none`, the third value of the risk mark, as what a finding with no data-loss or security risk writes, next to `data-loss` and `security`.
 - `accord review-rounds` counts a genuine review in a shallow clone and ends its line with `(head not checked: shallow clone)`, says `(head not in this clone)` only when git reports the head is missing and `(head not checked: git failed)` when git fails for another reason, and refuses a reviews file that is not JSON with its position only, never a character of its text.
 - Two exports of one head no longer delete each other's files: while one `accord diff-package` export runs, a second one of the same head is refused with a message naming `.accord-reports/_diff/head-<sha>.accord-export.lock`, and the first export is left as it was. A lock left by a stopped run is cleared after 10 minutes or as soon as the process that took it is gone.
+- A `— lens: <name>` mark on a finding of a lens whose paths all name another repository is no longer a record problem in `accord round` and `accord gate done`; a lens file that does not exist is still refused. `accord lint` notes a lens that names another repository only when every one of its paths does, so a lens with a local path no longer gets the note.
+- `accord lint` warns about a security `path` entry written as a folder name, `payments` or `src/auth` for a tracked folder, and names the entry and the folder form that matches it (`payments/`); the pattern is unchanged and nothing is refused.
+- `accord config set agents.<role>.tools` and `agents.<role>.mcp` refuse, with the reason `accord lint` gives and exit 2, a value that lint would refuse, and leave `accord/config.yml` as it was; an `agents:` entry already in the file under another key no longer stops the edit.
+- The tool lock reads a bracketed specifier as part of its tool: `Read(a, Write)` is one `Read` entry, as the host reads `Agent(worker, researcher)`, so a reviewer with `Read(x, Edit(y))` is accepted and `Read(a, b), Write)` is refused.
+- A lens checklist reaches the review package with every control character but the newline replaced by a space (a tab by four spaces) and cut at 20000 characters, with one last line that says how many characters were left out.
 
 ## 0.36.1 — 2026-12-19
 

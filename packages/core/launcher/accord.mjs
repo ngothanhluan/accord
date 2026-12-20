@@ -301,7 +301,7 @@ function quietStart(io, event, stdin) {
 /** The agents whose dispatch the CLI judges against the ticket. The launcher imports nothing, so this is its own copy of EXECUTOR_AGENTS in packages/core/src/skills/agents.ts (a core test pins the two together). */
 const EXECUTOR_AGENTS = ['accord-executor', 'accord-executor-ui'];
 /** The lens reviewers whose dispatch the CLI judges against the ticket's printed pairs; its own copy of REVIEWER_AGENTS in packages/core/src/skills/agents.ts, pinned to it by a core test. */
-const REVIEWER_AGENTS = ['accord-reviewer', 'accord-reviewer-ui', 'accord-final-reviewer'];
+const REVIEWER_AGENTS = ['accord-reviewer', 'accord-reviewer-ui', 'accord-final-reviewer', 'accord-final-reviewer-ui'];
 
 /**
  * True for the one PreToolUse call the CLI answers with `{}` and nothing else: an Agent or Task call for any agent but

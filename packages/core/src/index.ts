@@ -79,7 +79,7 @@ export { securityExemptRounds, securityHints, securityOn, securityProblems, secu
 export type { SecurityProblem } from './round/security.js';
 export { judgeBlocking, judgeDropped, judgeOn, judgeProblems, judgeWaitingReason } from './round/judge.js';
 export type { JudgeProblem, JudgeWaiting } from './round/judge.js';
-export { adversarialAsks, lensAsks, lensDeferred, lensFindings, lensMarkProblems, lensOn, lensProblems, lensUnreviewed, lensWarns } from './round/lens.js';
+export { adversarialAsks, lensAsks, lensDeferred, lensFindings, lensMarkProblems, lensModeFor, lensOn, lensProblems, lensUnreviewed, lensWarns } from './round/lens.js';
 export type { LensFinding, LensRecordProblem } from './round/lens.js';
 export { FINDING_KINDS, KIND_SYNTAX, OTHER_KIND, countedKinds, kindListText, kindProblems, kindValid } from './round/kinds.js';
 export {
@@ -356,7 +356,7 @@ export { markDropped } from './write/dropped.js';
 export type { FrontmatterValue } from './write/frontmatter.js';
 export { contentHash, markerHash, renderSkill, withoutMarker } from './skills/render.js';
 export { pluginDir, pluginTargets } from './skills/plugin.js';
-export { AGENT_DEFAULTS, AGENT_LOCKS, agentDir, agentFields, agentsProblems, agentsRefusal, agentTargets, EXECUTOR_AGENTS, isIntactRender, NO_ADDITIONS, renderAgent, RETIRED_FILES, RETIRED_SKILL_FOLDERS, REVIEWER_AGENTS, UI_EXECUTOR, UI_REVIEWER } from './skills/agents.js';
+export { AGENT_DEFAULTS, AGENT_LOCKS, agentDir, agentFields, agentsProblems, agentsRefusal, agentTargets, EXECUTOR_AGENTS, isIntactRender, NO_ADDITIONS, renderAgent, RETIRED_FILES, RETIRED_SKILL_FOLDERS, REVIEWER_AGENTS, UI_EXECUTOR, UI_FINAL_REVIEWER, UI_REVIEWER } from './skills/agents.js';
 export type { AgentExtra, AgentProblem } from './skills/agents.js';
 export { allSkillDirs, installedName, REVIEW_OFF_FILE, skillDirs, skillTargets, STAGE_FILES, stageFile, STAGES } from './skills/targets.js';
 export type { StageFileFacts } from './skills/targets.js';

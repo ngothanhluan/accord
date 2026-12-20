@@ -112,8 +112,8 @@ describe('ui.review renders accord-reviewer-ui from the reviewer definition (11-
       expect(fileOf(withUi, name), name).toBe(a);
     }
     for (const name of ['accord-judge', 'accord-foreign-reviewer']) expect(frontmatter(fileOf(withUi, name)).skills, name).toBeUndefined();
-    // ui.review adds one file and ui.build one more
-    expect(agentTargets(withUi).length).toBe(agentTargets(base).length + 2);
+    // ui.review adds two files (the reviewer and the final reviewer) and ui.build one more
+    expect(agentTargets(withUi).length).toBe(agentTargets(base).length + 3);
   });
 
   it('risk:regression ui.review alone renders no executor variant and ui.build alone no reviewer variant (11-ac-8, D-07)', () => {

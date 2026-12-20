@@ -4,7 +4,7 @@
 // committed or pushed here: the onboarding skill does that.
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { AGENT_DEFAULTS, appendConfigList, BUILT_IN_LENS_NAMES, CONFIG_AREAS, citationFailures, DEFAULT_SUBJECTS, floorProblems, flowValue, getConfigValue, idConsequences, LENS_DEFAULTS, loadConfig, mergeProposals, parseLens, parseValue, PR_LENS_IDS, resolveKeyPath, reviewerDispatchLine, reviewerRoute, setConfigValue, SUBJECT_NAMES, unsetConfigValue } from '@accord-dev/accord-core';
+import { AGENT_DEFAULTS, appendConfigList, BUILT_IN_LENS_NAMES, CONFIG_AREAS, citationFailures, DEFAULT_SUBJECTS, floorProblems, flowValue, getConfigValue, idConsequences, LENS_DEFAULTS, loadConfig, mergeProposals, parseLens, parseValue, PR_LENS_IDS, resolveKeyPath, reviewerDispatchLine, reviewerRoute, setConfigValue, SUBJECT_NAMES, UI_FINAL_REVIEWER, unsetConfigValue } from '@accord-dev/accord-core';
 import type { ConfigProposal, LoadFinding, ReviewerTrigger, RouteKey } from '@accord-dev/accord-core';
 import { CONFIG_FILE, describeFinding as describe, editRefusal } from '../load/config-edit.js';
 import { detectProposals, detectSuggestions, refusal } from '../load/detect.js';
@@ -436,7 +436,7 @@ const LENS_NAME = /^[a-z0-9][a-z0-9-]*$/;
 
 /** The agent a dispatch for `route` names: the two reviewer routes have their own files, the UI reviewer renders under `ui.review`. */
 function agentOf(ctx: CommandContext, route: string, lens: string | undefined): string {
-  if (route === 'reviewer.final') return 'accord-final-reviewer';
+  if (route === 'reviewer.final') return lens === 'ui' && ctx.snapshot.config?.ui?.review !== undefined ? UI_FINAL_REVIEWER : 'accord-final-reviewer';
   if (route === 'reviewer') return lens === 'ui' && ctx.snapshot.config?.ui?.review !== undefined ? 'accord-reviewer-ui' : 'accord-reviewer';
   return 'accord-' + route;
 }
@@ -451,7 +451,8 @@ export function configExplain(ctx: CommandContext, route: string, options: { len
   const reviewer = route === 'reviewer' || route === 'reviewer.final';
   const triggers = options.trigger ?? [];
   if (options.lens !== undefined) {
-    if (route !== 'reviewer') throw new UsageError(`--lens is for the reviewer route only, not ${route}`);
+    // the final route has no lens keys, so a lens changes nothing in its pair; `ui` is allowed there because the final review's ui lens goes to a different agent
+    if (route !== 'reviewer' && !(route === 'reviewer.final' && options.lens === 'ui')) throw new UsageError(`--lens is for the reviewer route only, not ${route}`);
     if (!LENS_NAME.test(options.lens)) throw new UsageError(`--lens ${shown(options.lens)} is not a lens name (lower-case letters, digits and hyphens)`);
   }
   if (options.lane !== undefined) {

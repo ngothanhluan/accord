@@ -1,14 +1,18 @@
 // Where slice 2 starts once slice 1 has merged, under every way a pull request ends, with its branch kept or deleted, in CI and in a fresh clone. One `it` per row of the matrix; every row is real git
 // (a bare origin, a developer clone, a forge that merges), and no row refuses: the fallback is a wider range with one warning line.
-import { rmSync } from 'node:fs';
+import { mkdtempSync, renameSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { loadSnapshot, recordSliceStart } from '@accord-dev/accord-core';
+import { loadSnapshot, recordSlicePr, recordSliceStart } from '@accord-dev/accord-core';
 import { loadFromFs } from '../src/load/fs.js';
 import { gitSliceSize, sliceStart, sliceStartOf } from '../src/load/slice-size.js';
-import { readSlices } from '../src/load/slices.js';
-import { commitMsg, gitRun, mergeMsg, writeFiles } from './helpers/repo.js';
+import { readSlices, recordSlice } from '../src/load/slices.js';
+import { cleanup, commitAll, commitMsg, gitRun, mergeMsg, writeFiles } from './helpers/repo.js';
+import { reposCopy, useRepoSandboxes, type Repos } from './helpers/repos.js';
 import { advanceMain, CLAIM, cleanSlices, deleteBranch, freshClone, LEDGER, lockRef, mergeStyle, pullRef, SLICE_2, twoSlices } from './helpers/slice-merge.js';
+
+useRepoSandboxes();
 
 afterEach(() => {
   cleanSlices();
@@ -177,4 +181,69 @@ it('Edge sibling: a same-named branch of another ticket on other history does no
   commitMsg(box.dev, 'a sibling ticket\'s work');
   gitRun(box.dev, 'checkout', '-q', SLICE_2);
   expect(startOf2(box.dev)).toEqual({ sha: box.s1, source: 'record' });
+});
+
+const planTask = (n: number, file: string, ac: number): string =>
+  [`## Task ${n}: Step ${n}`, `covers: @ac-${ac}`, `files: ${file}`, `verify: ${ac === 1 ? 'export#writes-csv' : 'export#escapes-commas'} (@ac-${ac})`, 'after: none', `Change ${file}.`, ''].join('\n');
+const planSlice = (n: number, tasks: string, repo: string): string => `## Slice ${n}: Part ${n}\nrepo: ${repo}\ntasks: ${tasks}\ncovers: @ac-${n}\n`;
+
+/**
+ * ST-9 in the `svc` clone with both slices in `tools`: slice 1 on `slice/ST-9/1` of the tools clone (pushed), slice 2 on `slice/ST-9/2` cut at its tip. The tools clone is left on slice 2. Returns slice 1's tip and
+ * the tools baseline; the svc ledger is written by the test that needs one.
+ */
+function toolsSlices(r: Repos): { t1: string; baseline: string } {
+  const baseline = r.git(r.tools, 'rev-parse', 'refs/remotes/origin/main').trim();
+  const svcBase = r.git(r.svc, 'rev-parse', 'HEAD').trim();
+  const text = ['---', `baseline: ${svcBase}`, `baseline_tools: ${baseline}`, '---', '', '# Plan', '', planTask(1, 'tools:src/Tools.cs', 1), planTask(2, 'tools:src/Other.cs', 2), planSlice(1, '1', 'tools'), planSlice(2, '2', 'tools')].join('\n');
+  writeFiles(r.svc, { 'accord/tickets/ST-9/plan.md': text });
+  r.git(r.tools, 'switch', '-q', '-c', 'slice/ST-9/1');
+  writeFiles(r.tools, { 'src/Added.cs': 'a\n' });
+  const t1 = commitAll(r.tools, 'tools slice one');
+  r.git(r.tools, 'push', '-q', 'origin', 'slice/ST-9/1');
+  r.git(r.tools, 'switch', '-q', '-c', 'slice/ST-9/2');
+  writeFiles(r.tools, { 'src/Two.cs': 'two\n' });
+  commitAll(r.tools, 'tools slice two');
+  return { t1, baseline };
+}
+
+it('Repository slice: slice 2 of tools, whose slice 1 branch was squash merged and deleted in the tools clone, starts at the pull request head fetched from the tools origin', () => {
+  const r = reposCopy();
+  const { t1 } = toolsSlices(r);
+  writeFiles(r.svc, { [LEDGER]: recordSlicePr(undefined, 1, 3, 'tools') as string });
+  mergeStyle(r.toolsRemote, 'slice/ST-9/1', 'squash');
+  deleteBranch(r.toolsRemote, 'slice/ST-9/1', r.tools);
+  pullRef(r.toolsRemote, 3, t1);
+  expect(startOf2(r.svc)).toEqual({ sha: t1, source: 'pull' });
+  // the head is cached in the clone the slice lives in, not in this repository
+  expect(r.git(r.tools, 'rev-parse', 'refs/accord/pull/3').trim()).toBe(t1);
+  expect(() => r.git(r.svc, 'rev-parse', '--verify', '-q', 'refs/accord/pull/3')).toThrow();
+});
+
+it('Repository slice: the ledger line keyed by the repository decides in the tools clone, and a line of this repository\'s own slice 2 does not', () => {
+  const r = reposCopy();
+  const { t1 } = toolsSlices(r);
+  writeFiles(r.svc, { [LEDGER]: `# Ledger\n\n## Slices\n- slice 2 start ${t1} tools\n- slice 2 start ${r.git(r.svc, 'rev-parse', 'HEAD').trim()}\n` });
+  mergeStyle(r.toolsRemote, 'slice/ST-9/1', 'squash');
+  deleteBranch(r.toolsRemote, 'slice/ST-9/1', r.tools);
+  expect(startOf2(r.svc)).toEqual({ sha: t1, source: 'record' });
+});
+
+it('Index: a slice opened by an older accord, whose only record is the local index, is read from the index', () => {
+  const box = twoSlices({ start: false });
+  deleteBranch(box.origin, CLAIM, box.dev);
+  recordSlice(box.dev, 'ST-9', 2, box.s1);
+  expect(readSlices(box.dev)).toEqual([{ id: 'ST-9', n: 2, start: box.s1 }]);
+  expect(startOf2(box.dev)).toEqual({ sha: box.s1, source: 'index' });
+});
+
+it('Repository slice: with no clone of the repository on this machine the start is undefined, as before', () => {
+  const r = reposCopy();
+  toolsSlices(r);
+  const elsewhere = mkdtempSync(join(tmpdir(), 'accord-sm-gone-'));
+  renameSync(r.tools, join(elsewhere, 'tools'));
+  try {
+    expect(startOf2(r.svc)).toBeUndefined();
+  } finally {
+    cleanup(elsewhere);
+  }
 });

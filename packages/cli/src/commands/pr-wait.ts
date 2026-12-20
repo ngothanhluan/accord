@@ -31,6 +31,8 @@ export const PR_WAIT_HOST_STOP_MINUTES = 120;
 export const PR_WAIT_MARGIN_MINUTES = 2;
 /** A-WR-03: this many polls in a row that fail end the wait as unavailable (about four minutes), where `gh` was logged out or its token revoked mid-wait; the run does not sit out the limit. */
 export const PR_WAIT_FAIL_STREAK = 5;
+/** How many times gh is asked to move the base of a slice's pull request before the refusal is said and the base left as it is. */
+const BASE_MOVE_TRIES = 2;
 /** A verdict that ends the wait. */
 export type FinalVerdict = Exclude<WaitVerdict, { kind: 'pending' }>;
 
@@ -480,7 +482,8 @@ function prWaitSliced(ctx: CommandContext, id: string, claimBranch: string, numb
   const told = new Map<string, number>();
   const regenerated = new Map<number, string>();
   const noticed = new Map<number, string>();
-  const moved = new Set<number>(); // the slices whose pull request had its base move tried: once each, so a refusal is not repeated every 45 seconds (Ruling R14)
+  const attempts = new Map<number, number>(); // how often gh was asked to move the base of each slice's pull request: a refusal is tried once more at the next poll, never at every one (a blip passes, a real refusal stops)
+  const settled = new Set<number>(); // the slices whose base move is over: made, refused for good, or not needed
   const pending: WaitVerdict = { kind: 'pending', ignored: 0 };
   /** Set when the wait cannot go on and is not one of the verdicts: the next slice has no pull request (row U2, exit 2), or a held slice is released (R18, exit 0). Printed after the loop. */
   const halt: { line?: string; code?: number } = {};
@@ -517,7 +520,7 @@ function prWaitSliced(ctx: CommandContext, id: string, claimBranch: string, numb
     for (const w of watches) {
       const next = w.merged ? watches.find((x) => x.previousN === w.k && x.repo === w.repo) : undefined;
       const look = next === undefined ? undefined : seen.get(next);
-      if (next === undefined || look === undefined || next.merged || moved.has(next.k)) continue;
+      if (next === undefined || look === undefined || next.merged || settled.has(next.k)) continue;
       const nextPr: PrRef = { number: (next.pr as PrRef).number, state: look.view.state, baseRefName: look.view.baseRefName, headRefName: look.view.headRefName };
       if (!baseMovable(w.branch, next.branch, nextPr)) continue;
       // C-WR-02, D-08: the next slice goes to the default branch only after the slice before it merged into the default branch. A slice merged into another branch (an earlier slice's, say) does not
@@ -526,15 +529,25 @@ function prWaitSliced(ctx: CommandContext, id: string, claimBranch: string, numb
       const mergedInto = w.mergedBase ?? w.pr?.baseRefName;
       const why = def === undefined ? 'the default branch of the clone is not known' : mergedInto === def ? undefined : `#${(w.pr as PrRef).number} merged into ${mergedInto !== undefined && SAFE_BRANCH.test(mergedInto) ? mergedInto : 'another branch'}, not ${def}`;
       if (def === undefined || why !== undefined) {
-        moved.add(next.k); // said once, not at every poll
+        settled.add(next.k); // said once, not at every poll, and never retried: asking again would give the same answer
         ctx.stdout.write(`pr-wait: base of #${nextPr.number} not moved: ${why}\n`);
         continue;
       }
-      moved.add(next.k);
+      // another session, or a person, already put the base on the default branch: nothing to edit
+      if (look.view.baseRefName === def) {
+        settled.add(next.k);
+        continue;
+      }
+      const attempt = (attempts.get(next.k) ?? 0) + 1;
+      attempts.set(next.k, attempt);
       try {
         gh(ctx, ['pr', 'edit', String(nextPr.number), '--base', def], next.ghRepo);
+        settled.add(next.k);
         ctx.stdout.write(`pr-wait: slice ${w.k} merged #${(w.pr as PrRef).number}, base of #${nextPr.number} moved to ${def}\n`);
       } catch (err) {
+        // the first refusal is kept quiet and tried again at the next poll; the second is said once and the base is left as it is
+        if (attempt < BASE_MOVE_TRIES) continue;
+        settled.add(next.k);
         ctx.stdout.write(`pr-wait: base of #${nextPr.number} not moved: ${ghFirstLine(err)}\n`);
         continue;
       }

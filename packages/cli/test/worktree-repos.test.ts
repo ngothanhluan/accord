@@ -126,7 +126,8 @@ it('risk:complex-branching every slice opens where its home says: the first one 
   expect(three.code, three.out + three.err).toBe(0);
   expect(three.out).toBe(`branch: slice/ST-9/3\nbase: ${CLAIM}\n`);
   expect(r.git(r.svc, 'branch', '--show-current').trim()).toBe('slice/ST-9/3');
-  expect(r.git(r.svc, 'rev-parse', 'slice/ST-9/3').trim()).toBe(claimTip);
+  // cut at the claim tip; its one commit of its own records the slice's start in the ledger
+  expect(r.git(r.svc, 'rev-parse', 'slice/ST-9/3~1').trim()).toBe(claimTip);
   const oneTip = await toolsOneCommitted(r);
   const four = await run(['worktree', 'slice', 'ST-9', '4'], r.svc);
   expect(four.code, four.out + four.err).toBe(0);

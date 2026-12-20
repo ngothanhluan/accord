@@ -1,4 +1,4 @@
-// Phase 22 D-04: the committed record of a slice's start and pull request. One line each under `## Slices` of the ticket's ledger, `- slice <n> start <sha>[ <repo>]` and `- slice <n> pr #<N>[ <repo>]`, so CI and a fresh
+// The committed record of a slice's start and pull request. One line each under `## Slices` of the ticket's ledger, `- slice <n> start <sha>[ <repo>]` and `- slice <n> pr #<N>[ <repo>]`, so CI and a fresh
 // clone read what only the clone that opened the slice has in `<git common dir>/accord/slices`. Pure: no node import, no filesystem; the CLI hands it the ledger text and writes the result. A line is a fact only when
 // it matches the strict pattern below (a short sha, an upper-case sha, slice 0, a leading zero, a name with `_` are not), and two different starts for one slice read as a conflict, never as either of them.
 import { normaliseText } from '../load/frontmatter.js';

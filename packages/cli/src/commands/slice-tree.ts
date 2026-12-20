@@ -85,7 +85,7 @@ function recordedPrint(ctx: CommandContext, id: string, n: number, branch: strin
 }
 
 /**
- * Phase 22 D-04: the slice's start as a committed ledger line, so CI and a fresh clone read it (the local index is in neither). Committed alone when the ledger was clean; left written, with a note, when a person's
+ * The slice's start as a committed ledger line, so CI and a fresh clone read it (the local index is in neither). Committed alone when the ledger was clean; left written, with a note, when a person's
  * change was already in it (it then rides the next ledger commit); a done ticket's ledger is not written. Nothing here can make slice open fail for a commit that did not happen: the caller's catch names a write that could not be made.
  */
 function ledgerStart(ctx: CommandContext, id: string, n: number, start: string, repo?: string): void {

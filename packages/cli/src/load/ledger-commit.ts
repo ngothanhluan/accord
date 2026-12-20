@@ -1,4 +1,4 @@
-// Phase 22 D-04: write one mutation of a ticket's ledger and commit it ALONE, so a record every reader of a fresh clone needs (a slice's start) is in git and not only in the clone that wrote it. The commit is
+// Write one mutation of a ticket's ledger and commit it ALONE, so a record every reader of a fresh clone needs (a slice's start) is in git and not only in the clone that wrote it. The commit is
 // `git commit --only -- <ledger path>`: whatever else a person has staged or changed stays exactly as it was, and accord's commit carries no other path. The ledger is committed only when it was clean before the
 // write (nothing of a person's in it); a ledger with a change already in it is written and left uncommitted, and the caller says so, because committing it would sweep that change in. A commit that fails (a hook
 // refuses, nothing to commit) is never an error here: the line stays written and the result says `written`. The read, the mutation, the write and the commit run under the holds lock, so two accord commands in one

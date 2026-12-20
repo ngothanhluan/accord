@@ -52,6 +52,29 @@ export interface HoldsOptions {
   find?: Find;
 }
 
+/** The jq filter that cuts the answer of the commit's pull request list to the two fields read: no title, body, login or link is ever fetched. */
+const PULLS_JQ = '[.[] | {number: .number, state: .state}]';
+
+/**
+ * The number of the newest open pull request that holds commit `tip` (a full sha), by one `gh api` call to `repos/{owner}/{repo}/commits/<tip>/pulls`, aimed at `slug` (`<owner>/<repo>`) when the repository is not this
+ * checkout's. Used to say which pull request to link a slice to when none is found by the name of its branch; it never links by itself. Undefined when `tip` is no full sha, the call fails, the answer is not a list, or
+ * no open pull request holds the commit. The number is a whole number of one to nine digits, so a line built from it can be given back to `accord pr link`.
+ */
+export function openPrHoldingTip(root: string, tip: string, slug?: string, env: NodeJS.ProcessEnv = {}): number | undefined {
+  if (!FULL_SHA.test(tip)) return undefined;
+  try {
+    const list: unknown = JSON.parse(ghRun(root, ['api', `repos/{owner}/{repo}/commits/${tip}/pulls`, '--jq', PULLS_JQ], env, slug));
+    if (!Array.isArray(list)) return undefined;
+    const open = list
+      .filter((p): p is { number: number; state: string } => typeof p === 'object' && p !== null && (p as { state?: unknown }).state === 'open')
+      .map((p) => p.number)
+      .filter((n) => Number.isSafeInteger(n) && n >= 1 && n <= 999_999_999);
+    return open.length === 0 ? undefined : Math.max(...open);
+  } catch {
+    return undefined;
+  }
+}
+
 /** The verdict, with the sentence that says why when it is `unknown` (and which fact failed when it is `not`). */
 export interface SliceHolds {
   verdict: Holds;

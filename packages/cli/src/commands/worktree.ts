@@ -12,6 +12,7 @@ import { readCleanFacts } from '../load/clean-facts.js';
 import type { CleanFacts, ResearchAnswers } from '../load/clean-facts.js';
 import { addedSubjects, contentSinceOf, currentBranch, droppedOn, gitDefaultRef, gitFilesAt, gitUnpushedCommits, gitUserEmail, loadFromFs, loadWithBranch, snapshotAt, ticketOfBranch, UsageError } from '../load/fs.js';
 import { doneOnDefaultBranch, doneRefusal } from '../load/done-on-default.js';
+import { branchIsSlice, recordedStart } from '../load/slice-pr.js';
 import { sliceHomeOf } from '../load/slice-size.js';
 import { sliceStageOf } from '../load/slice-stage.js';
 import { archivedOn } from '../load/archive-facts.js';
@@ -2378,6 +2379,19 @@ function tipReason(o: OpenClone, tip: string, subject = 'it', merged: ReadonlySe
   return v === 'conflict' ? `merging ${subject} into ${o.def} conflicts` : `${subject} has changes not on ${o.def}`;
 }
 
+/**
+ * Why a branch under `slice/<id>/` of another repository's clone is not this ticket's slice branch, or undefined when it is, or when nothing says otherwise. Another ticket with the same id in that repository names its branches the
+ * same way, so a branch is judged this ticket's only when the plan has a slice of that number built in this repository and the tip starts at the slice's recorded start. A plan that cannot be read, a slice with no record in
+ * the clone, and a record git cannot answer for leave the branch to the guards that follow, as before.
+ */
+function foreignSlice(ctx: CommandContext, o: OpenClone, id: string, branch: string, tip: string): string | undefined {
+  const k = sliceOfBranch(branch)?.n;
+  if (k === undefined) return undefined;
+  const planned = workOf(ctx.snapshot, id)?.plan?.slices;
+  if (planned !== undefined && planned.length > 0 && !planned.some((p) => p.n === k && p.repo === o.name)) return `slice ${k} is not a slice of ${o.name} in ${id}'s plan`;
+  return branchIsSlice(o.clone, tip, recordedStart(ctx.root, ctx.snapshot, id, k, o.name, o.clone)) === 'no' ? `it does not start at slice ${k}'s recorded start` : undefined;
+}
+
 /** The `slice/<id>/*` branches of one ticket in another repository's clone: each local one and each origin copy is judged on its own tip and deleted only when merged, and not while any worktree has it checked out. */
 function cleanRepoBranches(ctx: CommandContext, s: GuardState, o: OpenClone, g: RepoGroup): void {
   const local = new Map<string, string>();
@@ -2398,6 +2412,11 @@ function cleanRepoBranches(ctx: CommandContext, s: GuardState, o: OpenClone, g: 
     try {
       const L = local.get(b);
       if (L !== undefined) {
+        const foreign = foreignSlice(ctx, o, g.id, b, L);
+        if (foreign !== undefined) {
+          cleanSay(ctx, `kept ${b}${where}: ${foreign}`);
+          continue;
+        }
         const holder = listWorktrees(o.clone).find((w) => w.branch === b && !(s.dry !== undefined && o.removed.has(norm(w.path))));
         const why = tipReason(o, L) ?? (holder === undefined ? undefined : `checked out in ${holder.path}`);
         if (why !== undefined) {
@@ -2420,7 +2439,7 @@ function cleanRepoBranches(ctx: CommandContext, s: GuardState, o: OpenClone, g: 
         // nothing on origin
       } else if (o.fetchFailed) kept = true;
       else {
-        const why = tipReason(o, R);
+        const why = foreignSlice(ctx, o, g.id, b, R) ?? tipReason(o, R);
         if (why !== undefined) {
           cleanSay(ctx, `kept origin/${b}${where}: ${why}`);
           kept = true;

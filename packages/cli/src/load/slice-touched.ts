@@ -9,7 +9,7 @@ import type { RepoSnapshot } from '@accord-dev/accord-core';
 import { defaultRefOf } from './fs.js';
 import { isRecordPath, why } from './package-diff.js';
 import { withSliceRounds } from './slice-rounds.js';
-import { branchRef, sliceHomeOf, sliceStart } from './slice-size.js';
+import { sliceHomeOf, sliceStart, sliceTipOf } from './slice-size.js';
 
 /**
  * One earlier slice the later slice changes: its number, the files, and whether its tip is already on the default branch. `round` is the record index (1-based, every cycle) of the first recorded round of the slice in work whose
@@ -74,15 +74,15 @@ export function sliceTouched(root: string, snapshot: RepoSnapshot, id: string, n
     const out: Touched[] = [];
     for (const { n: k } of earlier) {
       const home = sliceHomeOf(snapshot, id, k);
-      const tip = home === undefined ? undefined : branchRef(root, home.branch);
+      const tip = home === undefined ? undefined : sliceTipOf(root, snapshot, id, k, NO_FIND);
       if (home === undefined || tip === undefined) return { error: `git has no branch for slice ${k}${home === undefined ? '' : ` (${home.branch})`}` };
       const startK = sliceStart(root, snapshot, id, k, NO_FIND);
       if (startK === undefined) return { error: `git cannot say where slice ${k} starts` };
-      const delivered = new Set(changedPaths(root, `${startK}...${tip}`).filter(keep));
+      const delivered = new Set(changedPaths(root, `${startK}...${tip.sha}`).filter(keep));
       const files = [...delivered].filter((p) => mine.has(p)).sort();
       if (files.length === 0) continue;
       const first = heads.find((r) => [...mineAt(r)].some((p) => delivered.has(p)));
-      out.push({ slice: k, files, merged: def !== undefined && isAncestor(root, tip, def), ...(first === undefined ? {} : { round: first.j }) });
+      out.push({ slice: k, files, merged: def !== undefined && isAncestor(root, tip.sha, def), ...(first === undefined ? {} : { round: first.j }) });
     }
     return out;
   } catch (e) {

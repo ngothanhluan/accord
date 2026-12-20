@@ -187,6 +187,41 @@ export function sliceStart(root: string, snapshot: RepoSnapshot, id: string, n: 
   return sliceStartOf(root, snapshot, id, n, find)?.sha;
 }
 
+/** Where an earlier slice ended: its branch (`branch`) or, once the branch is gone, its pull request head (`pull`). `other` is the second branch copy when this clone's and origin's copies diverged, so a reader can count both. */
+export interface SliceTip {
+  sha: string;
+  source: 'branch' | 'pull';
+  other?: string;
+}
+
+/**
+ * The tip of slice `k` of ticket `id` as a full sha, or undefined when nothing says: the slice's branch as far along as it is known (this clone's copy, or origin's when the local one is its ancestor or absent; when the
+ * two diverged the local one with the other in `other`), else the head of the slice's pull request, taken from the ledger's `pr` line and fetched from origin into `refs/accord/pull/<n>`. A slice of another repository is
+ * read in that repository's clone. The pull request head outlives a deleted branch and a squash or rebase merge, which is why it is the second source.
+ */
+export function sliceTipOf(root: string, snapshot: RepoSnapshot, id: string, k: number, find: Find = {}): SliceTip | undefined {
+  try {
+    const home = sliceHomeOf(snapshot, id, k);
+    if (home === undefined) return undefined;
+    const dir = home.repo === undefined ? root : cloneOf(root, snapshot, home.repo, find);
+    if (dir === undefined) return undefined;
+    const local = commitOf(dir, `refs/heads/${home.branch}`);
+    const remote = commitOf(dir, `refs/remotes/origin/${home.branch}`);
+    if (local !== undefined && remote !== undefined && local !== remote) {
+      if (isAncestor(dir, local, remote)) return { sha: remote, source: 'branch' };
+      return isAncestor(dir, remote, local) ? { sha: local, source: 'branch' } : { sha: local, source: 'branch', other: remote };
+    }
+    const found = local ?? remote;
+    if (found !== undefined) return { sha: found, source: 'branch' };
+    const slices = workOf(snapshot, id)?.ledger?.slices;
+    const pr = slices === undefined ? undefined : prOf(slices, k, home.repo);
+    const head = pr === undefined ? undefined : fetchPullHead(dir, pr);
+    return head === undefined ? undefined : { sha: head, source: 'pull' };
+  } catch {
+    return undefined;
+  }
+}
+
 /** `git diff --numstat -z` text as lines: `<added>\t<deleted>\t<path>\0` each; a binary file is `-\t-` and counts 0. */
 function parseNumstat(text: string): NumstatLine[] {
   const out: NumstatLine[] = [];

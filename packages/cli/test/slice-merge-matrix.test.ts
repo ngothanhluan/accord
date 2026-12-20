@@ -4,13 +4,14 @@ import { mkdtempSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { loadSnapshot, recordSlicePr, recordSliceStart } from '@accord-dev/accord-core';
+import { loadSnapshot, recordSlicePr, recordSliceStart, sliceScope } from '@accord-dev/accord-core';
 import { loadFromFs } from '../src/load/fs.js';
 import { gitSliceSize, sliceStart, sliceStartOf } from '../src/load/slice-size.js';
+import { sliceTouched, withSliceTouched } from '../src/load/slice-touched.js';
 import { readSlices, recordSlice } from '../src/load/slices.js';
 import { cleanup, commitAll, commitMsg, gitRun, mergeMsg, writeFiles } from './helpers/repo.js';
 import { reposCopy, useRepoSandboxes, type Repos } from './helpers/repos.js';
-import { advanceMain, CLAIM, cleanSlices, deleteBranch, freshClone, LEDGER, lockRef, mergeStyle, pullRef, SLICE_2, twoSlices } from './helpers/slice-merge.js';
+import { advanceMain, CLAIM, cleanSlices, deleteBranch, freshClone, LEDGER, lockRef, mergeStyle, PLAN, pullRef, SLICE_2, twoSlices, type TwoSlices, type TwoSlicesOptions } from './helpers/slice-merge.js';
 
 useRepoSandboxes();
 
@@ -246,4 +247,42 @@ it('Repository slice: with no clone of the repository on this machine the start 
   } finally {
     cleanup(elsewhere);
   }
+});
+
+/** The plan of `twoSlices` with a third slice, so that slice 2 is not the last one and core reads its `earlier` list, and a baseline git knows. */
+const planOf = (base: string): string =>
+  PLAN.replace('abc1234', base).replace('## Slice 1:', planTask(3, 'src/c.ts', 3) + '\n## Slice 1:') + '\n' + ['## Slice 3: Third', 'tasks: 3', 'covers: @ac-3', ''].join('\n');
+
+/**
+ * `twoSlices` plus one commit on slice 2 that changes `src/a.ts`, the file slice 1 delivered, and gives the plan a baseline git knows and a third slice (the plan record is a ticket record, so it is no file of any slice).
+ * Slice 2's start line is recorded, as `accord slice open` writes it.
+ */
+function deliveredBox(o: TwoSlicesOptions = {}): TwoSlices {
+  const box = twoSlices(o);
+  writeFiles(box.dev, { 'src/a.ts': 'a2\n', 'accord/tickets/ST-9/plan.md': planOf(box.base) });
+  commitMsg(box.dev, 'slice 2 fixes slice 1 code');
+  return box;
+}
+/** What slice 1 delivered that slice 2 changes, as the host reads it. */
+const touchedOf = (dir: string) => sliceTouched(dir, snapshotOf(dir), 'ST-9', 2);
+const SLICE_1_A = [{ slice: 1, files: ['src/a.ts'], merged: false }];
+
+it('M4 delivered: slice 1 squash merged and its branch deleted, read through its pull request head, is still touched by slice 2', () => {
+  const box = deliveredBox({ pr: 5 });
+  mergeStyle(box.origin, CLAIM, 'squash');
+  pullRef(box.origin, 5, box.s1);
+  deleteBranch(box.origin, CLAIM, box.dev);
+  gitRun(box.dev, 'fetch', '-q', 'origin');
+  expect(touchedOf(box.dev)).toEqual(SLICE_1_A);
+  const fact = withSliceTouched(box.dev, snapshotOf(box.dev), 'ST-9', 2);
+  expect(fact.sliceTouched?.['ST-9']).toEqual({ n: 2, touched: SLICE_1_A });
+  expect(sliceScope(fact, 'ST-9', 2)?.earlier).toEqual(['ac-1']);
+});
+
+it('M4 delivered, branch kept: the same answer, read from the kept branch', () => {
+  const box = deliveredBox({ pr: 5 });
+  mergeStyle(box.origin, CLAIM, 'squash');
+  gitRun(box.dev, 'fetch', '-q', 'origin');
+  expect(touchedOf(box.dev)).toEqual(SLICE_1_A);
+  expect(sliceScope(withSliceTouched(box.dev, snapshotOf(box.dev), 'ST-9', 2), 'ST-9', 2)?.earlier).toEqual(['ac-1']);
 });

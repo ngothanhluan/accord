@@ -28,13 +28,13 @@ function mergedAndGone(box: TwoSlices): void {
 
 const sizeOf2 = (dir: string) => gitSliceSize(dir, snapshotOf(dir), 'ST-9', 2, () => []);
 
-it('slice 1 squash merged and its branch deleted: slice 2 is measured from its recorded start, not left without a size', () => {
+it('risk:regression slice 1 squash merged and its branch deleted: slice 2 is measured from its recorded start, not left without a size', () => {
   const box = thirtyLines({});
   mergedAndGone(box);
   expect(sizeOf2(box.dev)).toEqual({ n: 2, code: 30, test: 0, docs: 0, total: 30 });
 });
 
-it('slice 1 squash merged and its branch deleted, only its pull request line left: slice 2 is measured from the pull request head', () => {
+it('risk:regression slice 1 squash merged and its branch deleted, only its pull request line left: slice 2 is measured from the pull request head', () => {
   const box = thirtyLines({ start: false, pr: 7 });
   mergedAndGone(box);
   pullRef(box.origin, 7, box.s1);
@@ -43,7 +43,7 @@ it('slice 1 squash merged and its branch deleted, only its pull request line lef
   expect(range).toEqual({ base: box.s1, tip: `refs/heads/${SLICE_2}` });
 });
 
-it('slice 1 squash merged, its branch deleted and nothing recorded: the size is measured from the default branch and the range carries the warning', () => {
+it('risk:regression slice 1 squash merged, its branch deleted and nothing recorded: the size is measured from the default branch and the range carries the warning', () => {
   const box = thirtyLines({ start: false });
   mergedAndGone(box);
   const range = sliceRange(box.dev, snapshotOf(box.dev), 'ST-9', 2);
@@ -54,7 +54,7 @@ it('slice 1 squash merged, its branch deleted and nothing recorded: the size is 
   expect(size?.total).toBeGreaterThan(30);
 });
 
-it('the previous branch present: the base is the previous branch, or the default branch once the previous tip is merged into it', () => {
+it('risk:regression the previous branch present: the base is the previous branch, or the default branch once the previous tip is merged into it', () => {
   const box = thirtyLines({});
   const tip = `refs/heads/${SLICE_2}`;
   expect(sliceRange(box.dev, snapshotOf(box.dev), 'ST-9', 2)).toEqual({ base: `refs/heads/${CLAIM}`, tip });

@@ -1,11 +1,13 @@
 // A slice is pointed at the pull request that holds its commits, checked before it is written: `accord pr link <id> --slice <n> <PR>` reads the pull request with `gh pr view`, asks `prHoldsSlice` whether its head
 // holds the slice's commits, and only then writes one `- slice <n> pr #<N>` line under `## Slices` of the ledger and commits it alone. `gh` is intercepted as in thread-fix.test.ts (a recorded argv array, never a
 // spawn); `git` stays real in temporary sandboxes with a bare origin that plays the forge.
-import { existsSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { isDone, loadSnapshot, recordSliceStart, REPOS_FROM } from '@accord-dev/accord-core';
+import { isDone, loadSnapshot, prOf, recordSliceStart, REPOS_FROM, sliceRecords } from '@accord-dev/accord-core';
 import { RUNNING } from '../../../test/helpers/lane.js';
 import { loadFromFs } from '../src/load/fs.js';
 import { claimedUnder, cleanup, commitAll, commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
@@ -282,4 +284,74 @@ it("risk:regression a slice built in the tools repository is read with gh aimed 
   expect(gh.calls[0].env.GH_REPO).toBe('acme/tools');
   expect(readFileSync(join(r.svc, 'accord/tickets/ST-9/ledger.md'), 'utf8')).toContain('- slice 1 pr #4 tools\n');
   expect(gitRun(r.svc, 'diff-tree', '--no-commit-id', '--name-only', '-r', 'HEAD').trim()).toBe('accord/tickets/ST-9/ledger.md');
+}, 300_000);
+
+const commitsOf = (repo: string): number => Number(gitRun(repo, 'rev-list', '--count', 'HEAD').trim());
+const lines = (text: string, line: string): number => text.split('\n').filter((l) => l === line).length;
+
+it('risk:concurrency running the same link twice leaves one line and one accord commit, and the second run says it is already linked', async () => {
+  const { repo, head } = sliced();
+  viewIs(12, head);
+  const before = commitsOf(repo);
+  const first = await link(repo);
+  expect(first.code, first.out + first.err).toBe(0);
+  expect(first.out).toContain('linked: slice 2 of T-1 -> #12\n');
+  const second = await link(repo);
+  expect(second.code, second.out + second.err).toBe(0);
+  expect(second.out).toContain('linked: slice 2 of T-1 is already #12\n');
+  expect(second.out).not.toContain('next:');
+  expect(lines(read(repo), '- slice 2 pr #12')).toBe(1);
+  expect(commitsOf(repo)).toBe(before + 1);
+  expect(gitRun(repo, 'status', '--porcelain').trim()).toBe('');
+}, 300_000);
+
+it('risk:concurrency two processes linking the same pull request at once leave one line and one accord commit', async () => {
+  const { repo, head } = sliced();
+  // the spawned accord has no gh of its own to ask: a preload answers `gh` calls with the pull request's JSON, and every other program runs for real
+  const dir = folder('accord-link-preload-');
+  const preload = join(dir, 'fake-gh.cjs');
+  writeFileSync(
+    preload,
+    [
+      "const cp = require('node:child_process');",
+      'const real = cp.execFileSync;',
+      "cp.execFileSync = function (file) { return file === 'gh' ? process.env.FAKE_GH_ANSWER : real.apply(this, arguments); };",
+      "require('node:module').syncBuiltinESMExports();",
+      '',
+    ].join('\n'),
+  );
+  const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
+  const answer = JSON.stringify({ number: 12, state: 'OPEN', headRefOid: head, headRefName: 'slice/T-1/2', baseRefName: 't/T-1' });
+  const once = (): Promise<{ code: number | null; out: string; err: string }> =>
+    new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, ['--require', preload, cli, 'pr', 'link', 'T-1', '--slice', '2', '12'], { cwd: repo, env: { ...process.env, FAKE_GH_ANSWER: answer } });
+      let out = '';
+      let err = '';
+      child.stdout.on('data', (d: Buffer) => (out += d));
+      child.stderr.on('data', (d: Buffer) => (err += d));
+      child.on('error', reject);
+      child.on('close', (code) => resolve({ code, out, err }));
+    });
+  const before = commitsOf(repo);
+  const both = await Promise.all([once(), once()]);
+  for (const r of both) expect(r.code, r.out + r.err).toBe(0);
+  const said = both.map((r) => r.out).join('');
+  expect(said).toContain('linked: slice 2 of T-1 -> #12\n');
+  expect(said.match(/^linked: /gm)?.length).toBe(2);
+  expect(lines(read(repo), '- slice 2 pr #12')).toBe(1);
+  expect(commitsOf(repo)).toBe(before + 1);
+  expect(gitRun(repo, 'status', '--porcelain').trim()).toBe('');
+}, 300_000);
+
+it("risk:regression linking #14 after #12 appends a line that supersedes the earlier one, and the earlier line stays as history", async () => {
+  const { repo, head } = sliced();
+  viewIs(12, head);
+  expect((await link(repo)).code).toBe(0);
+  viewIs(14, head);
+  const r = await link(repo, '14');
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out).toContain('linked: slice 2 of T-1 -> #14\n');
+  const text = read(repo);
+  expect(text).toContain('- slice 2 pr #12\n- slice 2 pr #14\n');
+  expect(prOf(sliceRecords(text), 2)).toBe(14);
 }, 300_000);

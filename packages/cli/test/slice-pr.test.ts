@@ -1,11 +1,11 @@
 // Whether a pull request holds a slice's commits, answered on real git: the head must descend from the slice's recorded start and not be that start, and must contain the tip of the slice's branch. A fact git cannot
 // give is no fact, and a verdict with none is `unknown`, so a link is never written on a guess. Every folder is a temporary one (helpers/slice-merge.ts: a bare origin and a developer clone with two stacked slices).
 import { afterEach, expect, it } from 'vitest';
-import { loadSnapshot } from '@accord-dev/accord-core';
+import { loadSnapshot, recordSlicePr } from '@accord-dev/accord-core';
 import { loadFromFs } from '../src/load/fs.js';
 import { prHoldsSlice, sliceHolds } from '../src/load/slice-pr.js';
 import { commitMsg, gitRun, writeFiles } from './helpers/repo.js';
-import { CLAIM, cleanSlices, SLICE_2, twoSlices } from './helpers/slice-merge.js';
+import { CLAIM, cleanSlices, LEDGER, SLICE_2, twoSlices } from './helpers/slice-merge.js';
 
 afterEach(() => {
   cleanSlices();
@@ -80,4 +80,27 @@ it('risk:regression a head the clone does not hold is unknown when fetching is o
   expect(holds(box.dev, absent, { fetch: false }).verdict).toBe('unknown');
   expect(holds(box.dev, absent, { pr: 5 }).verdict).toBe('unknown');
   expect(holds(box.dev, 'abc1234').verdict).toBe('unknown');
+});
+
+it('risk:regression the commits accord made only to record a slice in the ledger are not asked of the pull request: they are made here and pushed later', () => {
+  const box = twoSlices({ pr: 5 });
+  // accord's own record commits sit on the branch, unpushed: a link line, then a start line for the next slice
+  const text = recordSlicePr(undefined, 2, 6) as string;
+  writeFiles(box.dev, { [LEDGER]: text });
+  commitMsg(box.dev, 'accord: ST-9 slice 2 pr #6');
+  writeFiles(box.dev, { [LEDGER]: text + '- slice 3 start ' + box.s1 + '\n' });
+  commitMsg(box.dev, 'accord: ST-9 slice 3 start');
+  expect(gitRun(box.dev, 'rev-parse', 'HEAD').trim()).not.toBe(box.tip);
+  expect(holds(box.dev, box.tip).verdict).toBe('holds');
+});
+
+it('risk:regression only accord\'s own ledger-only commits are set aside: the same file under a person\'s subject, or accord\'s subject with another file, is the slice\'s work', () => {
+  const personal = twoSlices();
+  writeFiles(personal.dev, { [LEDGER]: '# Ledger\n\n## Tasks\n- task 2 done abc1234\n' });
+  commitMsg(personal.dev, 'tick task 2 by hand');
+  expect(holds(personal.dev, personal.tip).verdict).toBe('not');
+  const mixed = twoSlices();
+  writeFiles(mixed.dev, { [LEDGER]: '# Ledger\n\n## Tasks\n', 'src/extra.ts': 'x\n' });
+  commitMsg(mixed.dev, 'accord: ST-9 slice 2 pr #6');
+  expect(holds(mixed.dev, mixed.tip).verdict).toBe('not');
 });

@@ -3,6 +3,7 @@
 // that start itself, and the slice's own branch (the further of this clone's copy and origin's) is an ancestor of the head or the head itself. A fact that cannot be read is no fact: the verdict is `holds` only when
 // every fact that could be read passes and at least one could be read, `not` when one fails, and `unknown` otherwise, so a link is never written on a guess. A same-named branch of a sibling ticket in another
 // repository has an unrelated history, so it fails the first fact. A leaf of the loader (it imports no command); every failure is "no answer".
+import { execFileSync } from 'node:child_process';
 import { isSha, workOf } from '@accord-dev/accord-core';
 import type { RepoSnapshot } from '@accord-dev/accord-core';
 import { ghFirstLine, ghRun } from './gh.js';
@@ -73,6 +74,31 @@ function recordedStart(root: string, snapshot: RepoSnapshot, id: string, n: numb
   return named === undefined || !isSha(named) ? undefined : commitOf(dir, named);
 }
 
+/** The subject accord gives a commit that records a slice's start or pull request in the ledger (`accord: <id> slice <n> start`, `accord: <id> slice <n> pr #<N>`). */
+const RECORD_SUBJECT = /^slice [1-9][0-9]? (?:start|pr #[1-9][0-9]{0,8})$/;
+
+/**
+ * `sha` with the commits accord made only to record a slice in this ticket's ledger taken off the top: a commit with one parent, accord's subject and the ledger as its only file. Such a commit is made here and not
+ * pushed (a start line when the next slice is opened, a link line when a pull request is linked), so it is in no pull request yet and the head cannot be asked to hold it; every other commit stays the tip's.
+ */
+function withoutOwnRecords(dir: string, id: string, sha: string): string {
+  const ledger = `accord/tickets/${id}/ledger.md`;
+  let tip = sha;
+  for (let step = 0; step < 50; step++) {
+    try {
+      const [parents = '', subject = ''] = execFileSync('git', ['log', '-1', '--format=%P%n%s', tip], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).split('\n');
+      const parent = parents.trim();
+      if (!FULL_SHA.test(parent) || !subject.startsWith(`accord: ${id} `) || !RECORD_SUBJECT.test(subject.slice(`accord: ${id} `.length))) return tip;
+      const files = execFileSync('git', ['diff-tree', '--no-commit-id', '--name-only', '-r', tip], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).split('\n').filter((f) => f !== '');
+      if (files.length !== 1 || files[0] !== ledger) return tip;
+      tip = parent;
+    } catch {
+      return tip;
+    }
+  }
+  return tip;
+}
+
 /**
  * Whether the pull request whose head commit is `head` holds slice `n` of ticket `id` (of repository `repo`, or of this one), with the reason. The head is made resolvable first: when the clone lacks it and
  * `options.fetch` is not false, `options.pr`'s `refs/pull/<n>/head` is fetched from origin and must be that commit; otherwise the verdict is `unknown`.
@@ -96,7 +122,8 @@ export function sliceHolds(root: string, snapshot: RepoSnapshot, id: string, n: 
       return { verdict: 'not', why: start === head ? `its head is the commit slice ${n} starts at, so it holds none of the slice` : `its head does not descend from the commit slice ${n} starts at (${start.slice(0, 12)})` };
     }
     if (branch !== undefined) {
-      for (const sha of [branch.sha, ...(branch.other === undefined ? [] : [branch.other])]) {
+      for (const own of [branch.sha, ...(branch.other === undefined ? [] : [branch.other])]) {
+        const sha = withoutOwnRecords(dir, id, own);
         if (sha !== head && !isAncestor(dir, sha, head)) return { verdict: 'not', why: `its head does not contain the tip of slice ${n}'s branch (${sha.slice(0, 12)})` };
       }
     }

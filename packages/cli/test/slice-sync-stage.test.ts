@@ -178,11 +178,12 @@ it('risk:data-loss under git.merge rebase, sync on the claim branch is refused o
   expect(head(box.wt)).toBe(before);
 }, 180_000);
 
-it('risk:regression a plan with a slice in another repository keeps the whole ticket\'s routing: the anchor names build.md for slice 1 and sync refuses at build (#454 review)', async () => {
+it('risk:regression a plan with a slice in another repository judges slice 1 by its own rounds: the anchor names review.md while review.md holds no round, and sync refuses (#454 review)', async () => {
   const plan = PLAN.replace('## Slice 3: Docs\ntasks: 4', '## Slice 3: Docs\nrepo: web\ntasks: 4');
   expect(plan).not.toBe(PLAN);
   const box = sandbox({ plan, review: 'verdict: converged\n' });
-  expect(stageFile((await run(['anchor', 'ST-9'], box.wt)).out)).toBe('build.md');
+  // review.md of such a plan also holds the rounds of the slices built elsewhere, so a record with no round is not slice 1's review
+  expect(stageFile((await run(['anchor', 'ST-9'], box.wt)).out)).toBe('review.md');
   pushMain(box, 'next.txt');
   const r = await run(['worktree', 'sync', 'ST-9'], box.wt);
   expect([r.code, r.out, r.err]).toEqual([2, '', REFUSAL('ST-9', 'build')]);

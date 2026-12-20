@@ -1,9 +1,10 @@
-// Issue #454 and its PR #460 review: the stage of the slice a checkout works, for `accord anchor`, the session-resume hooks and `accord worktree sync`, so the three say the same. Only a plan whose `## Slice`
-// sections are all in this repository is judged per slice; any other plan keeps the whole ticket's stage. The git facts core's `sliceStage` needs are read here: the commits on the branch after the last change to
+// Issue #454 and its PR #460 review: the stage of the slice a checkout works, for `accord anchor`, the session-resume hooks and `accord worktree sync`, so the three say the same. A plan whose `## Slice`
+// sections are all in this repository is judged by core's `sliceStage` with the claim branch's rounds; in a plan that spans repositories each slice has its own stage (see `sliceStageOf`), and a slice whose stage is not known
+// keeps the whole ticket's stage. The git facts core's `sliceStage` needs are read here: the commits on the branch after the last change to
 // review.md (read as the loader reads `afterVerify`, which it reads only for a ticket with no open task, and a later slice's open task keeps it unread) and, for a slice after the claim branch's, which review rounds lie
 // before its start (`withSliceRounds`). Nothing here writes, and every git argument is a literal or a checked sha.
 import { execFileSync } from 'node:child_process';
-import { isSha, sliceStage, workOf } from '@accord-dev/accord-core';
+import { isSha, prOf, sliceStage, workOf } from '@accord-dev/accord-core';
 import type { RepoSnapshot } from '@accord-dev/accord-core';
 import { defaultRefOf, dropBaselineAppends, parseAfterLog } from './fs.js';
 import { withSliceRounds } from './slice-rounds.js';
@@ -48,22 +49,37 @@ export function reviewAfter(root: string, id: string): ReturnType<typeof parseAf
 }
 
 /**
- * The stage of slice `slice.n` of ticket `id` (`claim`: the claim branch's slice), read on the checkout at `root`: core's `sliceStage` with the facts above. Undefined for a plan with no slice or with a slice in
- * another repository, for a slice with no task, and when a fact git could not give leaves the stage unknown; the caller then keeps the whole ticket's stage.
+ * The stage of slice `slice.n` of ticket `id` (`claim`: the claim branch's slice), read on the checkout at `root`. A plan with no slice in another repository is judged by core's `sliceStage` with the facts above. In a plan
+ * that spans repositories each slice has its own stage, and review.md also holds the rounds of the slices built elsewhere, so a slice of this repository is never judged as the claim branch's alone (`claim` is not
+ * honoured there) but as a later slice is, from the rounds after its start. A slice built in another repository is at build while one of its tasks is open, and at verify once its pull request is known from a record
+ * (a `pr` line of the ledger, or the `PR:` or `Merged:` line of its group in verification.md); with no such record its stage is not known, and the other repository's clone is never read. Undefined too for a plan
+ * with no slice, for a slice with no task, and when a fact git could not give leaves the stage unknown; the caller then keeps the whole ticket's stage.
  */
 export function sliceStageOf(root: string, snapshot: RepoSnapshot, id: string, slice: { n: number; tasks: readonly number[]; claim: boolean }): 'build' | 'review' | 'verify' | undefined {
   const work = workOf(snapshot, id);
   const slices = work?.plan?.slices ?? [];
-  if (slices.length === 0 || slices.some((s) => s.repo !== undefined) || slice.tasks.length === 0) return undefined;
+  if (slices.length === 0 || slice.tasks.length === 0) return undefined;
+  const spans = slices.some((s) => typeof s.repo === 'string');
+  const repo = slices.find((s) => s.n === slice.n)?.repo;
   const done = work?.ledger?.done ?? {};
   if (slice.tasks.some((n) => !Object.hasOwn(done, String(n)))) return 'build';
+  if (repo !== undefined) return pullKnown(snapshot, id, slice.n, repo) ? 'verify' : undefined;
   let snap = snapshot;
-  if (!slice.claim) {
+  const claim = slice.claim && !spans;
+  if (!claim) {
     try {
       snap = withSliceRounds(root, snapshot, id, slice.n);
     } catch {
       return undefined;
     }
   }
-  return sliceStage(snap, id, { tasks: slice.tasks, claim: slice.claim, after: reviewAfter(root, id) });
+  return sliceStage(snap, id, { tasks: slice.tasks, claim, after: reviewAfter(root, id) });
+}
+
+/** True when a record names the pull request of slice `n` of repository `repo`: a `pr` line of the ledger, or the `PR:` or `Merged:` line of the slice's group in verification.md. */
+function pullKnown(snapshot: RepoSnapshot, id: string, n: number, repo: string): boolean {
+  const work = workOf(snapshot, id);
+  if (work?.ledger?.slices !== undefined && prOf(work.ledger.slices, n, repo) !== undefined) return true;
+  const record = Object.hasOwn(snapshot.verifications, id) ? snapshot.verifications[id].repos?.find((r) => r.name === repo) : undefined;
+  return record?.slices.some((g) => g.n === n && (g.pr !== undefined || g.merged !== undefined)) === true;
 }

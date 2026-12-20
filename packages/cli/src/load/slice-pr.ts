@@ -85,7 +85,7 @@ export interface SliceHolds {
  * The commit a slice starts at as written down, read in `dir`: the ledger's start line, else the start an older accord kept in this clone; for the first slice of its repository the plan's baseline too. Never the
  * default branch and never a live branch, which are guesses this check exists to avoid.
  */
-function recordedStart(root: string, snapshot: RepoSnapshot, id: string, n: number, repo: string | undefined, dir: string): string | undefined {
+export function recordedStart(root: string, snapshot: RepoSnapshot, id: string, n: number, repo: string | undefined, dir: string): string | undefined {
   for (const record of recordsOf(root, snapshot, id, n, repo)) {
     const found = commitOf(dir, record.sha);
     if (found !== undefined) return found;
@@ -95,6 +95,21 @@ function recordedStart(root: string, snapshot: RepoSnapshot, id: string, n: numb
   const baselines = plan?.repoBaselines;
   const named = repo === undefined ? plan?.baseline : baselines !== undefined && Object.hasOwn(baselines, repo) ? baselines[repo] : undefined;
   return named === undefined || !isSha(named) ? undefined : commitOf(dir, named);
+}
+
+/**
+ * Whether the branch tip `tip` (a ref or a sha of `dir`) starts at `start`, the commit the slice is expected to start at: `yes` when `start` is an ancestor of the tip (or the tip itself), `no` when git shows it is not,
+ * and `unknown` with no start or when git cannot say (a start the clone lacks, a clone git cannot read). A branch of another ticket with the same id has a history of its own, so it is `no`; `unknown` is never a reason to
+ * refuse, adopt, delete or hide anything, so a ticket with no record keeps the behaviour it always had.
+ */
+export function branchIsSlice(dir: string, tip: string, start: string | undefined): 'yes' | 'no' | 'unknown' {
+  if (start === undefined || !FULL_SHA.test(start)) return 'unknown';
+  try {
+    execFileSync('git', ['merge-base', '--is-ancestor', '--end-of-options', start, tip], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] });
+    return 'yes';
+  } catch (e) {
+    return (e as { status?: unknown }).status === 1 ? 'no' : 'unknown';
+  }
 }
 
 /** The subject accord gives a commit that records a slice's start or pull request in the ledger (`accord: <id> slice <n> start`, `accord: <id> slice <n> pr #<N>`). */

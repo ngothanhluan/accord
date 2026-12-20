@@ -11,8 +11,8 @@ import { currentBranch, defaultRefOf, UsageError } from '../load/fs.js';
 import { ghFirstLine, ghRun } from '../load/gh.js';
 import { writeLedgerLine } from '../load/ledger-commit.js';
 import { resolveRepo, samePath, toPosix } from '../load/repos.js';
-import { prHoldsSlice } from '../load/slice-pr.js';
-import { sliceHomeOf } from '../load/slice-size.js';
+import { branchIsSlice, prHoldsSlice } from '../load/slice-pr.js';
+import { commitOf, recordsOf, sliceHomeOf } from '../load/slice-size.js';
 import { recordSlice, sliceNumber, sliceOfBranch } from '../load/slices.js';
 import type { CommandContext } from '../run.js';
 import { requireTicket } from './lane-args.js';
@@ -56,6 +56,7 @@ export function sliceOpen(ctx: CommandContext, id: string, arg: string): number 
   }
   if (dirty(ctx.root)) throw new UsageError(`${ctx.root.replace(/\\/g, '/')} has uncommitted changes to tracked files - commit them first; nothing was created`);
   const exists = gitOk(ctx.root, ['rev-parse', '--verify', '-q', 'refs/heads/' + branch]);
+  if (exists) refuseForeign(ctx, { dir: ctx.root, id, n, branch, ref: 'refs/heads/' + branch, expected: expectedStart(ctx, ctx.root, id, n, undefined, 'refs/heads/' + base) });
   if (!exists) {
     if (!gitOk(ctx.root, ['check-ref-format', '--branch', branch])) throw new UsageError(`${branch} is not a valid branch name (git check-ref-format); nothing was created`);
     git(ctx.root, ['branch', branch, 'refs/heads/' + base]);
@@ -160,6 +161,37 @@ function originCopy(ctx: CommandContext, clone: string, branch: string): { ref?:
 }
 
 /**
+ * The commit slice `n` is expected to start at, read in `dir`: its recorded start (the committed ledger line, else the local index) that the clone holds; with no record, the base the open would cut from (`from`, a ref
+ * or a sha). Undefined when neither can be read, and then nothing is refused.
+ */
+function expectedStart(ctx: CommandContext, dir: string, id: string, n: number, repo: string | undefined, from: string): string | undefined {
+  const recorded = recordsOf(ctx.root, ctx.snapshot, id, n, repo).map((r) => commitOf(dir, r.sha)).find((c) => c !== undefined);
+  return recorded ?? commitOf(dir, from);
+}
+
+/** `branch -m` line that moves `branch` of the clone at `dir` out of the way: the first of `<branch>-other`, `<branch>-other-2` ... that no branch there has; a path with a space is quoted. */
+function renameStep(dir: string, branch: string): string {
+  let to = `${branch}-other`;
+  for (let i = 2; gitOk(dir, ['rev-parse', '--verify', '-q', 'refs/heads/' + to]) && i < 100; i++) to = `${branch}-other-${i}`;
+  const path = toPosix(dir);
+  return `git -C ${/\s/.test(path) ? `"${path}"` : path} branch -m ${branch} ${to}`;
+}
+
+/**
+ * Refuse (exit 2, nothing created) to adopt an existing slice branch that does not start at the slice's start: a branch of that name that was cut for another ticket with the same id has a history of its own. A local branch
+ * is freed by the printed `git branch -m` line; a copy that exists only on origin belongs to someone else's work there, so no line that would move it is printed, and the person who owns it is the one to rename it.
+ */
+function refuseForeign(ctx: CommandContext, o: { dir: string; id: string; n: number; branch: string; ref: string; expected: string | undefined; repo?: string; origin?: boolean }): void {
+  if (branchIsSlice(o.dir, o.ref, o.expected) !== 'no') return;
+  const where = o.repo === undefined ? 'this repository' : `the ${o.repo} clone`;
+  const start = o.expected === undefined ? '' : ` (${o.expected.slice(0, 12)})`;
+  if (o.origin === true) {
+    throw new UsageError(`${o.branch} exists on origin of ${where} but does not start at slice ${o.n}'s start${start}, so it belongs to other work with the same id and is not adopted; nothing was created. Ask whoever pushed it to rename it on origin, then run this again`);
+  }
+  throw new UsageError(`${o.branch} exists in ${where} but does not start at slice ${o.n}'s start${start}, so it belongs to other work with the same id and is not adopted; nothing was created. Free the name, then run this again: ${renameStep(o.dir, o.branch)}`);
+}
+
+/**
  * Phase 08.9.3 D-10, D-11, D-14: open a slice of another repository. The clone is the one `resolveRepo` verified by its origin; the worktree is `<clone folder>-<id lower case>` beside it (Ruling R12: no `setup:`
  * of this repository runs there), created with `git worktree add -b slice/<id>/<n> <folder> <start>` run in the clone, so the person's own checkout of it is never switched or touched. The first slice there is cut at
  * the plan's `baseline_<repo>`; a later one at the tip of the previous slice of that repository and the same worktree is switched to it (refused when it has uncommitted tracked changes). A branch that exists only on
@@ -191,6 +223,9 @@ function repoSliceOpen(ctx: CommandContext, id: string, home: SliceHome & { repo
       throw new UsageError(`slice ${home.previous.n} of ${id} is not open yet in ${repo} (no branch ${base}): open it first with accord worktree slice ${id} ${home.previous.n}${NOTHING}`);
     }
   }
+  // an existing branch of this name is adopted only when it starts where the slice starts, so another ticket's branch of the same id in this clone is never taken
+  const expected = expectedStart(ctx, clone, id, home.n, repo, from);
+  const adopt = (ref: string, origin?: boolean): void => refuseForeign(ctx, { dir: clone, id, n: home.n, branch, ref, expected, repo, ...(origin === true ? { origin } : {}) });
   const list = listWorktrees(clone);
   const recorded = readRecorded(ctx.root).find((e) => e.id === id && e.repo === repo);
   const folder = toPosix(recorded !== undefined && list.some((w) => samePath(w.path, recorded.path)) ? recorded.path : siblingOf(clone, id));
@@ -198,6 +233,7 @@ function repoSliceOpen(ctx: CommandContext, id: string, home: SliceHome & { repo
   const local = gitOk(clone, ['rev-parse', '--verify', '-q', 'refs/heads/' + branch]);
   const holder = list.find((w) => w.branch === branch);
   let note: string | undefined;
+  if (local && entry?.branch !== branch) adopt('refs/heads/' + branch);
   if (entry !== undefined) {
     if (entry.prunable !== undefined) throw new UsageError(`git still registers a worktree of ${repo} at ${folder}, whose folder is missing - put that folder back, then try again${NOTHING}`);
     if (entry.branch !== branch) {
@@ -209,6 +245,7 @@ function repoSliceOpen(ctx: CommandContext, id: string, home: SliceHome & { repo
       if (dirty(folder)) throw new UsageError(`${folder} has uncommitted changes to tracked files - commit them first${NOTHING}`);
       if (!local) {
         const copy = originCopy(ctx, clone, branch);
+        if (copy.ref !== undefined) adopt(copy.ref, true);
         note = copy.note;
         git(folder, copy.ref === undefined ? ['branch', branch, from] : ['branch', '--track', branch, copy.ref]);
       }
@@ -221,6 +258,7 @@ function repoSliceOpen(ctx: CommandContext, id: string, home: SliceHome & { repo
       git(clone, ['worktree', 'add', '-q', folder, branch]);
     } else {
       const copy = originCopy(ctx, clone, branch);
+      if (copy.ref !== undefined) adopt(copy.ref, true);
       note = copy.note;
       git(clone, ['worktree', 'add', '-q', '-b', branch, folder, copy.ref ?? from]);
     }

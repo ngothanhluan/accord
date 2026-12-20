@@ -124,7 +124,7 @@ function withoutOwnRecords(dir: string, id: string, sha: string): string {
   let tip = sha;
   for (let step = 0; step < 50; step++) {
     try {
-      const [parents = '', subject = ''] = execFileSync('git', ['log', '-1', '--format=%P%n%s', tip], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).split('\n');
+      const [parents = '', subject = ''] = execFileSync('git', ['-c', 'log.showSignature=false', 'log', '--no-show-signature', '-1', '--format=%P%n%s', tip], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).split('\n');
       const parent = parents.trim();
       if (!FULL_SHA.test(parent) || !subject.startsWith(`accord: ${id} `) || !RECORD_SUBJECT.test(subject.slice(`accord: ${id} `.length))) return tip;
       const files = execFileSync('git', ['diff-tree', '--no-commit-id', '--name-only', '-r', tip], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).split('\n').filter((f) => f !== '');

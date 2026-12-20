@@ -10,7 +10,7 @@ import type { RepoSnapshot } from '@accord-dev/accord-core';
 import { defaultRefOf } from './fs.js';
 import { isRecordPath, why } from './package-diff.js';
 import { withSliceRounds } from './slice-rounds.js';
-import { sliceHomeOf, sliceStart, sliceTipOf } from './slice-size.js';
+import { sliceHomeOf, sliceStart, sliceStartOf, sliceTipOf } from './slice-size.js';
 
 /**
  * One earlier slice the later slice changes: its number, the files, and whether its tip is already on the default branch. `round` is the record index (1-based, every cycle) of the first recorded round of the slice in work whose
@@ -114,4 +114,15 @@ export function withSliceTouched(root: string, snapshot: RepoSnapshot, id: strin
   const found = sliceTouched(root, snapshot, id, n, warnings);
   const fact = 'error' in found ? found : { n, touched: found, ...(warnings.length === 0 ? {} : { warnings }) };
   return { ...snapshot, sliceTouched: { ...snapshot.sliceTouched, [id]: fact } };
+}
+
+/**
+ * The warnings reading the earlier slices of slice `n` made, as plain texts, each once: the ones the touched fact carries (a slice that could not be read counts every file as touching it) and the one of the start of the
+ * slice in work (nothing but the default branch could say where it starts). Empty when the fact does not apply to the ticket. The commands that read the fact print them; they change no verdict and no exit code.
+ */
+export function sliceWarnings(root: string, snapshot: RepoSnapshot, id: string, n: number | undefined, fact: NonNullable<RepoSnapshot['sliceTouched']>[string] | undefined): string[] {
+  if (n === undefined || fact === undefined) return [];
+  const own = 'error' in fact ? [] : (fact.warnings ?? []);
+  const start = sliceStartOf(root, snapshot, id, n, NO_FIND)?.warning;
+  return [...new Set([...own, ...(start === undefined ? [] : [start])].map((text) => text.replace(/^warning:\s*/i, '')))];
 }

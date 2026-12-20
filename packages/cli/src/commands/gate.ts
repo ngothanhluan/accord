@@ -20,7 +20,7 @@ import { redTestsChanged } from '../load/red-tests.js';
 import { withRecordPins, withRoundFacts } from '../load/round-facts.js';
 import { withSecurityFacts } from '../load/security-facts.js';
 import { withSliceRounds } from '../load/slice-rounds.js';
-import { withSliceTouched } from '../load/slice-touched.js';
+import { sliceWarnings, withSliceTouched } from '../load/slice-touched.js';
 import { gitSliceSize } from '../load/slice-size.js';
 import { withSlopFacts } from '../load/slop-facts.js';
 import { withUntracedFacts } from '../load/untraced-facts.js';
@@ -164,6 +164,9 @@ export function gate(
   // Phase 10 D-13 (shrinking D-03), 10-ac-7r: a test the red-first task wrote that a later commit changed is noted by name after the verdict; a note is no finding, so it moves neither the verdict nor the exit code. Under --json it goes to stderr, as the slice line does.
   if (which === 'done') {
     for (const c of redTestsChanged(ctx.root, forGate, id)) (options.json ? ctx.stderr : ctx.stdout).write(changedTestNote(c) + '\n');
+    // reading the earlier slices wider than they are (a slice nothing could read counts as touched) is said once each on stderr, so a `--json` stdout stays the GateResult alone; it moves no verdict and no exit code
+    const inWork = sliceInWorkOf(ctx, id, scope);
+    for (const w of sliceWarnings(ctx.root, forGate, id, inWork, forGate.sliceTouched?.[id])) ctx.stderr.write(`warning: ${w}\n`);
   }
   // Phase 08.7 D-04, A-03: the run is recorded as one line of the git-ignored `.accord-reports/<id>/gate.log` for the pane's log only; no gate, lint rule or round command reads it. The folder is
   // the snapshot's own key (an unknown id writes nothing), and a failed append names itself once on stderr and changes neither the verdict nor the exit code.

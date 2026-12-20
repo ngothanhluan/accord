@@ -21,7 +21,7 @@ import { exemptCopies, securityRoundRanges } from '../load/security-facts.js';
 import { shown as printable } from '../load/script-trust.js';
 import { withSliceRounds } from '../load/slice-rounds.js';
 import { branchRef, sliceHomeOf, sliceStart } from '../load/slice-size.js';
-import { withSliceTouched } from '../load/slice-touched.js';
+import { sliceWarnings, withSliceTouched } from '../load/slice-touched.js';
 import { sliceOfBranch } from '../load/slices.js';
 import { slopFacts } from '../load/slop-facts.js';
 import { nearestCode, readWalk } from '../load/walk.js';
@@ -542,6 +542,9 @@ function approachRisksSection(claimed: RepoSnapshot, id: string): string | undef
 
 const EARLIER_TOUCHED_HEADING = '## Earlier slices touched';
 
+/** The warnings of reading the earlier slices as `warning: <text>` lines, one each, as the commands print them; empty when there are none. Each text passes the package's own filter. */
+const warningLines = (texts: string[]): string => texts.map((t) => `warning: ${printable(t)}`).join('\n');
+
 /**
  * The section when git cannot say which earlier slices the slice in work changed the files of: the reason, then every earlier slice of this repository as touched with its criteria, so the slice-integration lens has
  * the same slices to judge as when git could say. Without the slice number (`n`) only the reason line is written.
@@ -1054,8 +1057,9 @@ export function reviewPackage(ctx: CommandContext, id: string, options: { base?:
   if (changedTests !== undefined) shown.push('## Tests changed since the red-first task', changedTests);
   shown.push('## Rulings that name a file', rulingsSection(ctx, id));
   // GitHub #523 (item 3): a later slice that changes what an earlier slice delivered is named, on every package of the slice
-  const touchedEarlier = earlierSlicesSection(claimed, id, touchedFact, currentSlice(ctx, id)?.n);
-  if (touchedEarlier !== undefined) shown.push(EARLIER_TOUCHED_HEADING, touchedEarlier);
+  const inWork = currentSlice(ctx, id)?.n;
+  const touchedEarlier = [warningLines(sliceWarnings(ctx.root, claimed, id, inWork, touchedFact)), earlierSlicesSection(claimed, id, touchedFact, inWork)].filter((t) => t !== undefined && t !== '').join('\n\n');
+  if (touchedEarlier !== '') shown.push(EARLIER_TOUCHED_HEADING, touchedEarlier);
   // GitHub #521: round 1 alone (no recorded round, no --base) answers each approach risk the owner accepted against the built code
   if (options.base === undefined && roundless) {
     const risks = approachRisksSection(claimed, id);

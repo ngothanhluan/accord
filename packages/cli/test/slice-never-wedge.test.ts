@@ -115,3 +115,29 @@ it('risk:regression M16: slice 1 squash merged with two rounds and its branch de
   const asked = nextRound({ ...withSliceRounds(box.dev, loadSnapshot(loadFromFs(box.dev)), 'ST-9', 2) }, 'ST-9', 'review');
   expect(asked).toMatchObject({ kind: 'next', round: 4, cap: 5 });
 });
+
+const TOUCHED_WARNING = "warning: slice 1's branch and pull request cannot be read; every file this slice changes is counted as touching it";
+const START_WARNING = "warning: slice 2's start is not recorded and its previous branch and pull request cannot be read";
+const times = (text: string, part: string): number => text.split(part).length - 1;
+
+/** Slice 2 whose slice 1 branch is renamed: no branch and no pull request line, so slice 1 is read as touched by every file slice 2 changes and slice 2's start falls back to the default branch. */
+const widened = (): string => {
+  const repo = twoSlices(['No findings', YES]);
+  gitRun(repo, 'branch', '-m', 't/T-1', 'work');
+  return repo;
+};
+
+it('risk:regression accord review-package names the slice it could not read once, on stdout, and the exit code stays 0', async () => {
+  const r = await run(['review-package', 'T-1'], widened());
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(times(r.out, TOUCHED_WARNING)).toBe(1);
+  expect(times(r.out, START_WARNING)).toBe(1);
+}, 300_000);
+
+it('risk:regression accord gate done --slice 2 names the same warnings once each on stderr, and the exit code is the verdict\'s alone', async () => {
+  const r = await run(['gate', 'done', 'T-1', '--slice', '2', '--json'], widened());
+  expect(r.code, r.err).not.toBe(2);
+  expect(JSON.parse(r.out).verdict === 'pass' ? 0 : 1).toBe(r.code);
+  expect(times(r.err, TOUCHED_WARNING)).toBe(1);
+  expect(times(r.err, START_WARNING)).toBe(1);
+}, 300_000);

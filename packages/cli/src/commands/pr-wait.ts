@@ -79,18 +79,19 @@ export function waitLoop(deps: WaitDeps): WaitEnd {
 /**
  * The final line of a run, row F1 to F5 of the grammar; `n` is the number of the pull request watched. Everything printed here is a count, a number, a login or a sanitised check name.
  * `other` is the declared name of another repository when the pull request that ended the wait is that repository's (Phase 08.9.3 W-1): its feedback and failed checks are printed as counts only, since a login
- * and a check name there are text that this repository's people and workflows do not control; the number is that repository's too, so the line says which.
+ * and a check name there are text that this repository's people and workflows do not control. The number is that repository's too, so the merged, closed and limit lines end with `(repository <name>)` as well.
  */
 export function finalLine(end: WaitEnd, n: number, other?: string): string {
-  if (end.kind === 'limit') return `pr-wait: limit #${n} after ${Math.round(end.waitedMs / 60_000)} minutes (${end.failed} polls failed)`;
+  const where = other === undefined ? '' : ` (repository ${other})`;
+  if (end.kind === 'limit') return `pr-wait: limit #${n} after ${Math.round(end.waitedMs / 60_000)} minutes (${end.failed} polls failed)${where}`;
   // row U1 reached after the wait had started: `gh` stopped answering (logged out, token revoked, offline); the skill reads it as unavailable, and nothing watches the pull request any more
   if (end.kind === 'unreadable') return `pr-wait: unavailable: ${end.streak} polls in a row failed (last: ${end.last}); check gh auth status and gh --version`;
   const v = end.verdict;
   switch (v.kind) {
     case 'merged':
-      return `pr-wait: merged #${n}`;
+      return `pr-wait: merged #${n}${where}`;
     case 'closed':
-      return `pr-wait: closed #${n}`;
+      return `pr-wait: closed #${n}${where}`;
     case 'feedback':
       if (other !== undefined) return `pr-wait: feedback #${n}: ${v.comments} comments, ${v.reviews} reviews, ${v.inline} inline (repository ${other}, logins not printed)`;
       return `pr-wait: feedback #${n}: ${v.comments} comments, ${v.reviews} reviews, ${v.inline} inline from ${v.logins.length === 0 ? 'reviewers' : v.logins.join(', ')}`;
@@ -593,7 +594,8 @@ function prWaitSliced(ctx: CommandContext, id: string, claimBranch: string, numb
     ctx.stdout.write(halt.line + '\n');
     return halt.code ?? 2;
   }
-  const endedIn = end.kind === 'verdict' ? (ended as SliceWatch | undefined)?.repo : undefined;
+  // the repository of the pull request the line is about: the last slice when every slice merged, the slice that ended the wait with another verdict, the slice being watched when the limit passed
+  const endedIn = end.kind === 'verdict' ? (end.verdict.kind === 'merged' ? watches[watches.length - 1].repo : (ended as SliceWatch | undefined)?.repo) : end.kind === 'limit' ? current().repo : undefined;
   ctx.stdout.write(finalLine(end, end.kind === 'verdict' ? end.verdict.number : (current().pr as PrRef).number, endedIn) + '\n');
   return end.kind === 'unreadable' ? 2 : 0;
 }

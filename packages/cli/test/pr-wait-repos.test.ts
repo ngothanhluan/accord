@@ -197,7 +197,7 @@ it('risk:complex-branching [1 here, 2 tools, 3 tools]: tools slice 2 merging mov
   expect(res.code, res.out + res.err).toBe(0);
   expect(edits.map((e) => `${e.repo}: ${e.args.join(' ')}`)).toEqual([`${TOOLS}: pr edit 42 --base main`]);
   expect(res.out).toContain('pr-wait: slice 2 merged #41, base of #42 moved to main\n');
-  expect(lastLine(res.out)).toBe('pr-wait: merged #42');
+  expect(lastLine(res.out)).toBe('pr-wait: merged #42 (repository tools)');
 }, 120_000);
 
 it('risk:complex-branching the held slice is not released while its pull request is ready, or while the earlier slice is in the same repository (D-08, Ruling R18)', async () => {

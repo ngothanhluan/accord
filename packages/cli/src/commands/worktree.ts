@@ -2336,6 +2336,66 @@ function openClone(ctx: CommandContext, s: GuardState, name: string): OpenClone 
   return { name, clone, ref, def: ref.replace('refs/remotes/', ''), merged: mergedTips(clone, ref), fetchFailed: failed, removed: new Set() };
 }
 
+/**
+ * The administrative folder of the linked worktree at `path` in `clone`: the one folder of `<git common dir>/worktrees/` whose `gitdir` file names `<path>/.git`, found only inside that `worktrees` folder;
+ * undefined when none does.
+ */
+function adminFolderOf(clone: string, path: string): string | undefined {
+  const root = resolve(git(clone, ['rev-parse', '--path-format=absolute', '--git-common-dir']).trim(), 'worktrees');
+  let names: string[];
+  try {
+    names = readdirSync(root).sort();
+  } catch {
+    return undefined;
+  }
+  for (const name of names) {
+    const dir = resolve(root, name);
+    if (!norm(dir).startsWith(norm(root) + '/')) continue;
+    let named: string;
+    try {
+      named = readFileSync(resolve(dir, 'gitdir'), 'utf8').trim();
+    } catch {
+      continue;
+    }
+    if (named !== '' && samePath(resolve(dir, named), path + '/.git')) return dir;
+  }
+  return undefined;
+}
+
+/**
+ * A worktree of another repository's clone whose folder is missing: its own administrative folder is removed and no other, so another session's worktree of that clone, whose folder is missing too (an unmounted drive), keeps its record.
+ * A detached HEAD that no branch holds keeps the entry, as the clone's own prune has always been held back for it. With a dry run (`s.dry`) the line is written once and nothing is removed.
+ * True when the clone no longer lists the folder (or would not, on a dry run).
+ */
+function dropMissingEntry(ctx: CommandContext, s: GuardState, o: OpenClone, W: PrunableEntry): boolean {
+  const judged = (s.seen.judged ??= new Set());
+  if (W.branch === undefined && onNoBranch(o.clone, W.head, o.ref)) {
+    if (!judged.has(norm(W.path))) {
+      ctx.stdout.write(cleanLine(`kept ${W.path}: its folder is missing and its detached HEAD ${W.head} is on no branch`) + '\n');
+      judged.add(norm(W.path));
+    }
+    return false;
+  }
+  const line = withNext('pruned', `pruned ${W.path}: ${W.prunable}`) + '\n';
+  if (s.dry !== undefined) {
+    const reported = (s.seen.reported ??= new Set());
+    if (!reported.has(norm(W.path))) {
+      reported.add(norm(W.path));
+      ctx.stdout.write(line);
+    }
+    return true;
+  }
+  const dir = adminFolderOf(o.clone, W.path);
+  if (dir === undefined) {
+    folderLine(ctx, s.seen, W.path, `kept ${W.path}: its folder is missing (${W.prunable}) and ${o.name} holds no record of it that names that folder`);
+    return false;
+  }
+  rmSync(dir, { recursive: true, force: true });
+  if (listWorktrees(o.clone).some((w) => norm(w.path) === norm(W.path))) return false;
+  ctx.stdout.write(line);
+  return true;
+}
+
 /** One recorded worktree of another repository's clone: judged by that clone's own list, removed through every guard of a worktree removal, and only when its slice branch is on the clone's default branch. */
 function cleanRepoWorktree(ctx: CommandContext, s: GuardState, o: OpenClone, id: string, e: Recorded): void {
   const where = ` (repository ${o.name})`;
@@ -2359,9 +2419,8 @@ function cleanRepoWorktree(ctx: CommandContext, s: GuardState, o: OpenClone, id:
       folderLine(ctx, s.seen, e.path, `kept ${e.path}: its folder is missing (${W.prunable}); a session start never prunes its record${where}`);
       return;
     }
-    // the clone's own prune, held back while a missing folder holds a detached HEAD on no branch; the record goes only when the clone no longer lists the folder
-    const after = worktrees(o.clone, ctx.stdout, (s.seen.judged ??= new Set()), s.dry === undefined ? undefined : (s.seen.reported ??= new Set()));
-    if (s.dry === undefined && !after.some((w) => norm(w.path) === norm(e.path))) dropRecorded(ctx.root, e.path);
+    // only this entry's own record in the clone goes, never a prune of the whole clone; the recorded line goes only when the clone no longer lists the folder
+    if (dropMissingEntry(ctx, s, o, W) && s.dry === undefined) dropRecorded(ctx.root, e.path);
     return;
   }
   if (W.branch === undefined) {

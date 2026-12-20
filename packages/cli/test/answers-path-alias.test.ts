@@ -20,7 +20,11 @@ it('risk:data-loss a ~/ path that resolves into the repository on this machine i
   const { repo, rel } = underHome();
   expect(answersPathInside(repo, `~/${rel}/answers.md`)).toBe(true);
   expect(answersPathInside(repo, `~/${rel}`)).toBe(true);
-  if (process.platform === 'win32') expect(answersPathInside(repo, `~\\${rel}\\answers.md`)).toBe(true);
+});
+
+it.runIf(process.platform === 'win32')('risk:data-loss a ~\\ path with backslashes that resolves into the repository is inside on Windows (WR-05)', () => {
+  const { repo, rel } = underHome();
+  expect(answersPathInside(repo, `~\\${rel}\\answers.md`)).toBe(true);
 });
 
 it('risk:regression a ~/ path that resolves elsewhere stays outside, and so does one that climbs out of the repository (WR-05)', () => {

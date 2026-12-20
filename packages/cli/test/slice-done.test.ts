@@ -439,14 +439,16 @@ describe('gate done --slice measures the slice', () => {
     }
   }, 120_000);
 
-  it('risk:regression a slice whose start git cannot find makes no size fact: no warning and no error (D-06)', async () => {
-    // slice 2 starts at the merge base with the claim branch; with that branch renamed there is nothing to measure from
+  it('risk:regression a slice whose previous branch is gone is still measured, from where it starts, and never makes an error (D-06)', async () => {
+    // slice 2 stacks on the claim branch; with that branch renamed nothing records the start either, so the size is read from the default branch, which counts more and never less
     const repo = build({ extra: BIG, claim: SLICES_FROM });
     try {
       gitRun(repo, 'branch', '-m', 't/T-1', 'work');
       const r = await run(['gate', 'done', 'T-1', '--slice', '2', '--json'], repo);
       expect(r.code, r.err).not.toBe(2);
-      expect(sizeFindings((JSON.parse(r.out) as { findings: Found[] }).findings)).toEqual([]);
+      const sized = sizeFindings((JSON.parse(r.out) as { findings: Found[] }).findings);
+      expect(sized).toHaveLength(1);
+      expect(sized[0].reason).toMatch(/^slice 2 is \d+ lines /);
     } finally {
       cleanup(repo);
     }

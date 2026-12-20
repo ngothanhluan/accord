@@ -117,6 +117,42 @@ function ticketLine(ctx: CommandContext, id: string): string {
   return `Ticket: ${path}${safe ? ` on branch ${claim}` : ''}${of}\n`;
 }
 
+/** Whether `gh repo view` says the repository (this one when `slug` is undefined) is private; undefined when `gh` cannot say. */
+function isPrivate(ctx: CommandContext, slug: string | undefined): boolean | undefined {
+  try {
+    const said = (JSON.parse(ghRun(ctx.root, ['repo', 'view', '--json', 'isPrivate'], ctx.env, slug)) as { isPrivate?: unknown }).isPrivate;
+    return typeof said === 'boolean' ? said : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The address of the open pull request of this repository's claim branch as `gh` names it, or undefined when there is none, `gh` fails or the address is not a github.com pull request link. */
+function ownPrUrl(ctx: CommandContext, id: string): string | undefined {
+  const branch = branchOf(ctx.snapshot, id);
+  if (!SAFE_BRANCH.test(branch) || branch.startsWith('-')) return undefined;
+  try {
+    const list = JSON.parse(ghRun(ctx.root, ['pr', 'list', '--head', branch, '--json', 'url', '--limit', '1'], ctx.env)) as { url?: unknown }[];
+    const url = typeof list[0]?.url === 'string' ? list[0].url : '';
+    return /^https:\/\/github\.com\/[A-Za-z0-9][A-Za-z0-9_-]{0,38}\/[A-Za-z0-9._-]{1,100}\/pull\/[1-9][0-9]{0,9}$/.test(url) ? url : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The `Criteria:` link a sibling slice's `Delivers` block carries instead of the criterion text, or undefined when the text may be printed: a criterion of a private repository must not reach a public one, and a
+ * repository whose visibility `gh` cannot say is read as the worse case. Each repository's visibility is read once, this one's and the sibling's `slug`: private here and public there, or either not known, restricts.
+ */
+function criteriaLink(ctx: CommandContext, id: string, slug: string): { link: string } | undefined {
+  const here = isPrivate(ctx, undefined);
+  const there = isPrivate(ctx, slug);
+  if (here !== undefined && there !== undefined && !(here && !there)) return undefined;
+  const origin = originOf(ctx.root);
+  const own = origin === undefined ? undefined : ghRepoOf(origin);
+  return { link: ownPrUrl(ctx, id) ?? `in this ticket's pull request of ${own ?? 'this repository'}` };
+}
+
 /**
  * Phase 08.9.3 D-03, D-08: the pull request of a slice built in another repository. Its body is the slice block, the deploy order and the `Ticket:` line: no template and no `pr.command` of either repository is read (the
  * other repository needs nothing of accord, and this one's template describes this repository's change). Besides `title:`, `body-file:` and `template: none (another repository)` it prints what the skill gives
@@ -145,7 +181,7 @@ function otherRepositoryPr(
   }
   const size = gitSliceSize(ctx.root, snapshot, id, part.n, renderedFilesOf(ctx.snapshot.config));
   // a pull request built in another repository only refers to the issue: the plan gate refuses a last slice there, and merging this one does not finish the ticket
-  let body = sliceBlock(part, facts.criteria, size, sliceBudget(snapshot)) + at.order + ticketLine(ctx, id);
+  let body = sliceBlock(part, facts.criteria, size, sliceBudget(snapshot), criteriaLink(ctx, id, slug)) + at.order + ticketLine(ctx, id);
   const closing = trackerLine(ctx.snapshot.config, snapshot.tickets[id].frontmatter?.tracker, 'Refs');
   if (closing !== undefined && 'line' in closing) body = withTrackerLine(body, closing.line);
   else if (closing !== undefined) ctx.stderr.write(shown(`warning: tracker: ${closing.problem} - no closing line was added`) + '\n');

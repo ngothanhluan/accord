@@ -2845,6 +2845,7 @@
         {
           "acTag": "ac-1",
           "evidence": "test/login.spec.ts#ok1",
+          "evidenceWithLabels": "test/login.spec.ts#ok1",
           "line": 7,
           "name": "Sign-in succeeds",
           "result": "pass"
@@ -2852,6 +2853,7 @@
         {
           "acTag": "ac-2",
           "evidence": "test/login.spec.ts#ok2",
+          "evidenceWithLabels": "test/login.spec.ts#ok2",
           "line": 13,
           "name": "Wrong password",
           "result": "blocked"
@@ -2870,6 +2872,7 @@
         {
           "acTag": "ac-1",
           "evidence": "test/login.spec.ts#ok1",
+          "evidenceWithLabels": "test/login.spec.ts#ok1",
           "line": 7,
           "name": "Sign-in succeeds",
           "result": "pass"
@@ -2877,6 +2880,7 @@
         {
           "acTag": "ac-2",
           "evidence": "test/login.spec.ts#ok2",
+          "evidenceWithLabels": "test/login.spec.ts#ok2",
           "line": 13,
           "name": "Wrong password",
           "result": "pass"
@@ -2895,6 +2899,7 @@
         {
           "acTag": "ac-1",
           "evidence": "tried by hand and everything was fine",
+          "evidenceWithLabels": "tried by hand and everything was fine",
           "line": 7,
           "name": "Sign-in succeeds",
           "result": "pass"
@@ -2902,6 +2907,7 @@
         {
           "acTag": "ac-2",
           "evidence": "test/login.spec.ts together with src/nope.ts",
+          "evidenceWithLabels": "test/login.spec.ts together with src/nope.ts",
           "line": 13,
           "name": "Wrong password",
           "result": "pass"
@@ -2920,6 +2926,7 @@
         {
           "acTag": "ac-1",
           "evidence": "test/login.spec.ts#skip1",
+          "evidenceWithLabels": "test/login.spec.ts#skip1",
           "line": 7,
           "name": "Muted test",
           "result": "pass"
@@ -2927,6 +2934,7 @@
         {
           "acTag": "ac-2",
           "evidence": "test/login.spec.ts#fail1",
+          "evidenceWithLabels": "test/login.spec.ts#fail1",
           "line": 13,
           "name": "Failing test",
           "result": "pass"
@@ -2934,6 +2942,7 @@
         {
           "acTag": "ac-3",
           "evidence": "test/login.spec.ts and src/auth/login.ts",
+          "evidenceWithLabels": "test/login.spec.ts and src/auth/login.ts",
           "line": 19,
           "name": "Test id absent from the report",
           "result": "pass"
@@ -2941,6 +2950,7 @@
         {
           "acTag": "ac-4",
           "evidence": "test/login.spec.ts and src/auth/login.ts",
+          "evidenceWithLabels": "test/login.spec.ts and src/auth/login.ts",
           "line": 25,
           "name": "Scenario with no test tag",
           "result": "pass"
@@ -2959,6 +2969,7 @@
         {
           "acTag": "ac-1",
           "evidence": "test/login.spec.ts#ok1",
+          "evidenceWithLabels": "test/login.spec.ts#ok1",
           "line": 7,
           "name": "Sign-in succeeds",
           "result": "pass"
@@ -2966,6 +2977,7 @@
         {
           "acTag": "ac-2",
           "evidence": "test/login.spec.ts#ok2",
+          "evidenceWithLabels": "test/login.spec.ts#ok2",
           "line": 13,
           "name": "Wrong password",
           "result": "pass"
@@ -2973,6 +2985,7 @@
         {
           "acTag": "ac-3",
           "evidence": "viewed by eye on src/auth/login.ts",
+          "evidenceWithLabels": "viewed by eye on src/auth/login.ts",
           "line": 19,
           "name": "Sign-in button disabled",
           "result": "pass"
@@ -2991,6 +3004,7 @@
         {
           "acTag": "ac-1",
           "evidence": "test/login.spec.ts#ok1",
+          "evidenceWithLabels": "test/login.spec.ts#ok1",
           "line": 7,
           "name": "Sign-in succeeds",
           "result": "pass"
@@ -2998,6 +3012,7 @@
         {
           "acTag": "ac-2",
           "evidence": "test/login.spec.ts#ok2",
+          "evidenceWithLabels": "test/login.spec.ts#ok2",
           "line": 13,
           "name": "Wrong password",
           "result": "pass"
@@ -3016,6 +3031,7 @@
         {
           "acTag": "ac-1",
           "evidence": "test/login.spec.ts#ok1",
+          "evidenceWithLabels": "test/login.spec.ts#ok1",
           "line": 7,
           "name": "Sign-in succeeds",
           "result": "pass"
@@ -3023,6 +3039,7 @@
         {
           "acTag": "ac-2",
           "evidence": "test/login.spec.ts#ok2",
+          "evidenceWithLabels": "test/login.spec.ts#ok2",
           "line": 13,
           "name": "Wrong password",
           "result": "pass"
@@ -3041,6 +3058,7 @@
         {
           "acTag": "ac-1",
           "evidence": "test/login.spec.ts#ok1",
+          "evidenceWithLabels": "test/login.spec.ts#ok1",
           "line": 7,
           "name": "Sign-in succeeds",
           "result": "pass"
@@ -3059,6 +3077,7 @@
         {
           "acTag": "ac-1",
           "evidence": "test/login.spec.ts#ok1",
+          "evidenceWithLabels": "test/login.spec.ts#ok1",
           "line": 7,
           "name": "Sign-in succeeds",
           "result": "pass"
@@ -3066,6 +3085,7 @@
         {
           "acTag": "ac-2",
           "evidence": "test/login.spec.ts#ok2",
+          "evidenceWithLabels": "test/login.spec.ts#ok2",
           "line": 13,
           "name": "Wrong password",
           "result": "pass"
@@ -3084,6 +3104,7 @@
         {
           "acTag": "ac-1",
           "evidence": "test/login.spec.ts#ok1",
+          "evidenceWithLabels": "test/login.spec.ts#ok1",
           "line": 7,
           "name": "Sign-in succeeds",
           "result": "pass"
@@ -3091,6 +3112,7 @@
         {
           "acTag": "ac-2",
           "evidence": "test/login.spec.ts#ok2",
+          "evidenceWithLabels": "test/login.spec.ts#ok2",
           "line": 13,
           "name": "Wrong password",
           "result": "pass"
@@ -3109,6 +3131,7 @@
         {
           "acTag": "ac-1",
           "evidence": "test/login.spec.ts#ok1",
+          "evidenceWithLabels": "test/login.spec.ts#ok1",
           "line": 7,
           "name": "Sign-in succeeds",
           "result": "pass"
@@ -3116,6 +3139,7 @@
         {
           "acTag": "ac-2",
           "evidence": "test/login.spec.ts#ok2",
+          "evidenceWithLabels": "test/login.spec.ts#ok2",
           "line": 13,
           "name": "Wrong password",
           "result": "pass"
@@ -3134,6 +3158,7 @@
         {
           "acTag": "ac-1",
           "evidence": "clicked through on a screen built from src/auth/login.ts",
+          "evidenceWithLabels": "clicked through on a screen built from src/auth/login.ts",
           "line": 7,
           "name": "Sign-in button disabled",
           "result": "pass"
@@ -3141,6 +3166,7 @@
         {
           "acTag": "ac-2",
           "evidence": "clicked through on a screen built from src/auth/login.ts",
+          "evidenceWithLabels": "clicked through on a screen built from src/auth/login.ts",
           "line": 13,
           "name": "Error message appears",
           "result": "pass"

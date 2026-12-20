@@ -138,7 +138,15 @@ describe('fixture valid-build: pinned values', () => {
       line: 9,
       result: 'pass',
       evidence: 'npm test -- login.spec.ts\ntest/login.spec.ts covers the happy path',
+      evidenceWithLabels: 'npm test -- login.spec.ts\ntest/login.spec.ts covers the happy path',
     });
-    expect(b).toEqual({ acTag: 'ac-2', name: 'Mot de passe erroné', line: 17, result: 'fail', evidence: '' });
+    expect(b).toEqual({
+      acTag: 'ac-2',
+      name: 'Mot de passe erroné',
+      line: 17,
+      result: 'fail',
+      evidence: '',
+      evidenceWithLabels: '',
+    });
   });
 });

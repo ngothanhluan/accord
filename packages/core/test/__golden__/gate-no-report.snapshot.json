@@ -243,6 +243,7 @@
         {
           "acTag": "ac-1",
           "evidence": "test/login.spec.ts and src/auth/login.ts",
+          "evidenceWithLabels": "test/login.spec.ts and src/auth/login.ts",
           "line": 7,
           "name": "Sign-in succeeds",
           "result": "pass"
@@ -250,6 +251,7 @@
         {
           "acTag": "ac-2",
           "evidence": "test/login.spec.ts and src/auth/login.ts",
+          "evidenceWithLabels": "test/login.spec.ts and src/auth/login.ts",
           "line": 13,
           "name": "Wrong password",
           "result": "pass"

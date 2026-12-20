@@ -250,17 +250,18 @@ const isAncestor = (root: string, ancestor: string, of: string): boolean => {
  * What a reviewer of slice `n`'s pull request reads, as the two ends of a `base...tip` diff (review C-WR-05). The tip is slice n's own branch (the claim branch for slice 1, this clone's copy, else origin's), HEAD only when that branch
  * is not there, so a run from another slice's checkout measures the slice it was asked about. The base is the branch the pull request stacks on: the default branch for slice 1 (the plan's `baseline:` only when there is none), the branch of slice n-1 for
  * slice n, and the default branch once slice n-1 is merged into it. The diff is three-dot, from the merge base, so what the default branch gained after the fork and was merged into the slice branch is not counted. Undefined when git
- * cannot say: no previous slice branch, no default branch and no baseline.
+ * cannot say: no default branch and no baseline for slice 1, or no slice start at all. When slice n-1's branch is gone (merged and deleted), the base is where slice n starts (`sliceStartOf`: its record, slice n-1's pull request
+ * head, then the default branch), and `warning` carries the line that says when only the default branch could be used.
  * Phase 08.9.3 D-14: "the claim branch for slice 1" and "slice n-1" are the slice's home and its previous slice of the SAME repository (`sliceHome`). A slice of another repository is read in that repository's clone: its own
  * branch there (no HEAD fallback, since the checkout is of this repository), over that clone's default branch for the first slice there and over the previous slice's branch after; no clone gives undefined.
  */
-export function sliceRange(root: string, snapshot: RepoSnapshot, id: string, n: number): { base: string; tip: string } | undefined {
+export function sliceRange(root: string, snapshot: RepoSnapshot, id: string, n: number): { base: string; tip: string; warning?: string } | undefined {
   const found = rangeIn(root, snapshot, id, n);
-  return found === undefined ? undefined : { base: found.base, tip: found.tip };
+  return found === undefined ? undefined : { base: found.base, tip: found.tip, ...(found.warning === undefined ? {} : { warning: found.warning }) };
 }
 
 /** `sliceRange` with the folder git must run in: this checkout, or the clone of the slice's repository. */
-function rangeIn(root: string, snapshot: RepoSnapshot, id: string, n: number): { dir: string; base: string; tip: string } | undefined {
+function rangeIn(root: string, snapshot: RepoSnapshot, id: string, n: number): { dir: string; base: string; tip: string; warning?: string } | undefined {
   try {
     const home = sliceHome(slicesFor(snapshot, id, n), n, { id, claim: claimBranchOf(snapshot, id) });
     if (home === undefined) return undefined;
@@ -276,7 +277,11 @@ function rangeIn(root: string, snapshot: RepoSnapshot, id: string, n: number): {
       return baseline === undefined ? undefined : { dir, base: baseline, tip };
     }
     const previous = branchRef(dir, home.previous.branch);
-    if (previous === undefined) return undefined;
+    if (previous === undefined) {
+      // the previous slice's branch is gone: the slice is measured from where it started, which for a repository slice is read in that repository's clone
+      const start = sliceStartOf(root, snapshot, id, n);
+      return start === undefined ? undefined : { dir, base: start.sha, tip, ...(start.warning === undefined ? {} : { warning: start.warning }) };
+    }
     return { dir, base: def !== undefined && isAncestor(dir, previous, def) ? def : previous, tip };
   } catch {
     return undefined;

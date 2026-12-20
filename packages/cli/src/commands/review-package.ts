@@ -16,7 +16,7 @@ import type { PackageDiffResult } from '../load/package-diff.js';
 import { cliRuleset, productChange, readProductText, resolveCommit } from '../load/product.js';
 import { resolveRepo, toPosix } from '../load/repos.js';
 import { redTestsChanged } from '../load/red-tests.js';
-import { DELIVERED_FILE, REPORT_DIR, writeAgentFile, writeDeliveredFile } from '../load/report.js';
+import { DELIVERED_FILE, REPORT_DIR, writeAgentFile, writeDeliveredFile, writeRepoTipsFile } from '../load/report.js';
 import { exemptCopies, securityRoundRanges } from '../load/security-facts.js';
 import { shown as printable } from '../load/script-trust.js';
 import { withSliceRounds } from '../load/slice-rounds.js';
@@ -295,6 +295,9 @@ export interface OtherDiff {
   diff: string;
   changed: string[];
   unread?: string[];
+  /** The slice whose branch tip the range ends at, and that tip: set where the section printed a range. */
+  slice?: number;
+  tip?: string;
 }
 
 /**
@@ -378,7 +381,7 @@ export function repositorySections(ctx: CommandContext, id: string, options: { b
         pkg.diff || '(no changes)',
       ].join('\n\n'),
     );
-    repos.push({ name, diff: pkg.diff, changed: pkg.changed, ...(pkg.unread === undefined ? {} : { unread: pkg.unread }) });
+    repos.push({ name, diff: pkg.diff, changed: pkg.changed, slice: tipN, tip, ...(pkg.unread === undefined ? {} : { unread: pkg.unread }) });
   }
   return { text: blocks.join('\n\n'), repos };
 }
@@ -1092,6 +1095,17 @@ export function reviewPackage(ctx: CommandContext, id: string, options: { base?:
     const built = resolveCommit(ctx.root, 'HEAD');
     const delivered = deliveredRules(rules, changed);
     if (built !== undefined) writeDeliveredFile(ctx.root, id, DELIVERED_FILE.review, built, deliveredLines(delivered.index, delivered.added));
+  }
+  // The tip of each other repository this package printed a range for, and the commit it was built at, go to a file `accord record round` copies into the round: gate done compares the last reviewed tip with the verified head.
+  if (others.text !== '') {
+    const built = resolveCommit(ctx.root, 'HEAD');
+    if (built !== undefined)
+      writeRepoTipsFile(
+        ctx.root,
+        id,
+        built,
+        others.repos.flatMap((o) => (o.slice !== undefined && o.tip !== undefined && /^[0-9a-f]{40}$/.test(o.tip) ? [{ repo: o.name, slice: o.slice, sha: o.tip }] : [])),
+      );
   }
   parts.splice(parts.indexOf('## Stat'), 0, ...shown, ...product);
   if (others.text !== '') parts.push(others.text);

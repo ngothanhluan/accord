@@ -3,6 +3,7 @@ import { normaliseText } from '../load/frontmatter.js';
 import { headingKey, scan, stripHtmlComments } from '../load/sections.js';
 import { printable } from '../product/lines.js';
 import { parseDelivered, RULE_ID } from '../product/rules.js';
+import { parseRepoTip, REPO_TIP_START } from './repo-tip.js';
 import type { Line, RecordedRound, RoundCycle, RoundFinding, RoundRecord, Severity } from '../model/snapshot.js';
 
 export const ROUND_RECORD_LINE = 'Round record: 1';
@@ -566,6 +567,12 @@ function readRounds(file: string, text: string, kind: 'review' | 'plan' | 'appro
         for (const r of parseDelivered([t.trim()])) {
           if (!(target.delivered ?? []).some((x) => x.id === r.id)) (target.delivered ??= []).push(r);
         }
+        continue;
+      }
+      // The host's `Repository tip:` lines, read in the round they stand in; a line that does not read whole names no tip. Read for version 2 review records only.
+      if (version2 && kind === 'review' && target !== undefined && REPO_TIP_START.test(t.trim())) {
+        const tip = parseRepoTip(t);
+        if (tip !== undefined && !(target.tips ?? []).some((x) => x.repo === tip.repo && x.slice === tip.slice)) (target.tips ??= []).push(tip);
         continue;
       }
       // ST-LN-36 D-05 (3): a version 2 review round's `Security:` line is read before the prose return; version 1 and plan or approach records read it as prose.

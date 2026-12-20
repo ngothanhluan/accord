@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { ACCEPTED_RISK_FROM, ADVERSARIAL_LENS_FROM, AMBIGUOUS_FROM, appendClosed, appendRound, appendVerdict, BUILT_IN_LENS_NAMES, claimPinBefore, DOES_NOT_HOLD_FROM, FIX_REPORT_KEY_FROM, GENERIC_KINDS_FROM, isRunnableLens, JUDGE_FROM, JUDGE_PLACE_FROM, LENS_MARK_FROM, LENS_SECTION_FROM, LENSES_FROM, markFinding, NO_NICE_FROM, parseLens, parseRounds, pendingAddedCode, recordProblems, SECURITY_TRIGGER_FROM, securityExemptRounds, SLICE_CHECKS_FROM, SMELL_LENS_FROM, stageOff } from '@accord-dev/accord-core';
-import type { DeliveredRule, Ledger, MarkAnswer, MarkFault, RepoSnapshot, RoundKind, RoundRecord } from '@accord-dev/accord-core';
+import type { DeliveredRule, Ledger, MarkAnswer, MarkFault, RepoSnapshot, RepoTip, RoundKind, RoundRecord } from '@accord-dev/accord-core';
 import { assertNoLink } from '../guard.js';
 import { withClaimPins } from '../load/claim-facts.js';
 import { readFixReportEntries } from '../load/fix-reports.js';
@@ -16,7 +16,7 @@ import { takeLock } from '../load/lock.js';
 import { roundOneBase } from '../load/package-diff.js';
 import { placeExists, trackedPlaces, withPlaceFacts } from '../load/place-facts.js';
 import { resolveCommit } from '../load/product.js';
-import { DELIVERED_FILE, readDeliveredFile, REPORT_DIR } from '../load/report.js';
+import { DELIVERED_FILE, readDeliveredFile, readRepoTipsFile, REPO_TIPS_FILE, REPORT_DIR } from '../load/report.js';
 import { withRecordPins, withRoundFacts } from '../load/round-facts.js';
 import { securityRoundRanges, triggersOfRange } from '../load/security-facts.js';
 import type { CommandContext } from '../run.js';
@@ -144,6 +144,22 @@ function deliveredOf(ctx: CommandContext, id: string, kind: RoundKind, roundHead
 }
 
 /**
+ * The tip of each other repository the round's package covered, copied from the file the package wrote: only when the file was built at the commit this round is recorded at, as the delivered rules are, so a package built before
+ * a later commit never vouches for the tips of the round. With another commit the round gets no `Repository tip:` line and the note says why; with no file nothing was covered and nothing is said.
+ */
+function tipsOf(ctx: CommandContext, id: string, roundHead: string): { tips: RepoTip[]; note?: string } {
+  const read = readRepoTipsFile(ctx.root, id);
+  if (read === undefined) return { tips: [] };
+  if (read.head !== roundHead) {
+    return {
+      tips: [],
+      note: `${REPORT_DIR}/${id}/${REPO_TIPS_FILE} was built at ${read.head.slice(0, 12)} and this round is at ${roundHead.slice(0, 12)} (head mismatch); no Repository tip: line was written. Run accord review-package ${id} at the head you record, then record the round again`,
+    };
+  }
+  return { tips: read.tips };
+}
+
+/**
  * Phase 10 D-14: the next critic round of the ticket's plan or approach record, or the next review round of its review record, written from the agent's reply; exit 0 wrote it, 1 refused it (nothing written), 2 a usage error.
  * No kind flag means the review record.
  */
@@ -175,6 +191,9 @@ export function recordRound(ctx: CommandContext, cwd: string, id: string, replyA
   // The round's `Delivered:` lines are a host fact like its head: a new round copies them from the package's file, an added reply to a round copies nothing.
   const delivered = append ? { rules: [] as DeliveredRule[] } : deliveredOf(ctx, id, kind, review ? head : resolveCommit(ctx.root, 'HEAD')?.toLowerCase());
 
+  // A new review round also copies the tips of the other repositories its package covered, a host fact like its head.
+  const covered: { tips: RepoTip[]; note?: string } = review && !append && head !== undefined ? tipsOf(ctx, id, head) : { tips: [] };
+
   const abs = resolve(ctx.root, record);
   return locked(ctx, id, () => {
     const before = lstatSync(abs, { throwIfNoEntry: false }) === undefined ? undefined : readFileSync(abs, 'utf8');
@@ -192,6 +211,7 @@ export function recordRound(ctx: CommandContext, cwd: string, id: string, replyA
       ...(lens.ran === undefined ? {} : { lensRan: lens.ran }),
       ...(lens.mark !== undefined && !claimPinBefore(claimed, id, LENS_SECTION_FROM) ? { lensSection: true } : {}),
       ...(delivered.rules.length === 0 ? {} : { delivered: delivered.rules }),
+      ...(covered.tips.length === 0 ? {} : { tips: covered.tips }),
     };
     let security: { line?: 'none'; note?: string } = {};
     let result = appendRound(kind, before, reply, { ...base, ...(options.lens === 'security' ? { security: 'ran' as const } : {}) });
@@ -211,6 +231,7 @@ export function recordRound(ctx: CommandContext, cwd: string, id: string, replyA
     );
     if (security.note !== undefined) ctx.stdout.write(`note: ${security.note}\n`);
     if (delivered.note !== undefined) ctx.stdout.write(`note: ${delivered.note}\n`);
+    if (covered.note !== undefined) ctx.stdout.write(`note: ${covered.note}\n`);
     return 0;
   });
 }

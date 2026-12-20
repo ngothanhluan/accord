@@ -462,6 +462,7 @@ export interface RecordedRound {
   safeAlone?: { line: number; value: 'yes' | 'no'; reason: string }[]; // version 2 review records only (GitHub #523): each `Safe alone: yes|no — <reason>` line, in line order
   safeAloneUnread?: { line: number; text: string }[]; // version 2 review records only: a line starting `Safe alone:` that is not that form
   delivered?: { id: string; hash: string; added?: true }[]; // version 2 review, plan and approach records: the rules the host's `Delivered: <id> <hash>[; ...]` lines name, in line order, each id once
+  tips?: { repo: string; slice: number; sha: string }[]; // version 2 review records only: each `Repository tip: <name> slice <n> <sha40>` line the host wrote, in line order, each repository and slice once; a line that does not read whole names none
   markUnread?: { line: number; text: string; lazy?: true }[]; // `lazy`: a risk slot written as the next line, no deeper than the finding (BUG-LN-22 WR-02); version 1 plan and approach records (ST-LN-91 round 5): the mark slots of the round (a segment or a block line that starts with a mark key) whose value does not parse
 }
 export interface RoundVerdict { value: string; quoted: boolean; line: number } // quoted: accepted-by-owner followed by a "sentence"

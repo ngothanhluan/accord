@@ -5,7 +5,8 @@ import { execFileSync } from 'node:child_process';
 import { closeSync, fstatSync, lstatSync, openSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import { APPROACH_ACCEPT_FROM, DOES_NOT_HOLD_FROM, approachRiskPlace, JUDGE_FROM, JUDGE_PLACE_FROM, claimPinBefore, isSha, parseLedger, placeKey, placeKeyAt, workOf } from '@accord-dev/accord-core';
-import type { RepoSnapshot } from '@accord-dev/accord-core';
+import type { AccordConfig, RepoSnapshot } from '@accord-dev/accord-core';
+import { resolveRepo } from './repos.js';
 
 /** The most bytes read to find a cited line; a file whose cited line lies further in is a place that does not exist. */
 const PLACE_READ_CAP = 16 * 1024 * 1024;
@@ -76,6 +77,12 @@ export function trackedPlaces(root: string, files: readonly string[]): Set<strin
 export function placeExists(root: string, file: string, line: number, tracked?: ReadonlySet<string>): boolean {
   if (!plainPath(file) || !Number.isSafeInteger(line) || line < 1) return false;
   if (tracked !== undefined && (file.split('/')[0].toLowerCase() === '.git' || !tracked.has(file))) return false;
+  return regularFile(root, file) && hasLine(join(root, ...file.split('/')), line);
+}
+
+/** True when `file` is a plain path to a regular file inside the working tree at `root`: every part is read with `lstat`, so a link to a file or to a folder is neither a file nor a folder. */
+export function regularFile(root: string, file: string): boolean {
+  if (!plainPath(file)) return false;
   const parts = file.split('/');
   for (let i = 0; i < parts.length; i++) {
     let found;
@@ -84,10 +91,42 @@ export function placeExists(root: string, file: string, line: number, tracked?: 
     } catch {
       return false;
     }
-    if (i === parts.length - 1 ? !found.isFile() : !found.isDirectory()) return false; // lstat: a link is neither a file nor a folder
+    if (i === parts.length - 1 ? !found.isFile() : !found.isDirectory()) return false;
   }
-  return hasLine(join(root, ...parts), line);
+  return true;
 }
+
+/** What reading a repository's clone ended in: its path, or the words that say why it was not read (`no clone` when none is on this machine), or undefined for a name `repos:` does not declare. */
+export type CloneAnswer = { path: string } | { notChecked: string } | undefined;
+
+/**
+ * The clone of repository `name` to read a place or a file in, found as `accord repos status` finds it and never stored (reading a fact writes nothing). A name the config does not declare is undefined, so a place in it is no place;
+ * a declared name with no usable clone is `notChecked` with the reason, so nothing is said to be checked that was not read.
+ */
+export function cloneOf(root: string, config: Pick<AccordConfig, 'repos'> | undefined, name: string): CloneAnswer {
+  if (config?.repos === undefined || !Object.hasOwn(config.repos, name)) return undefined;
+  const found = resolveRepo(root, config, name, { store: false });
+  if ('path' in found) return { path: found.path };
+  const prefix = `${name}: `;
+  return { notChecked: found.missing === true ? 'no clone' : found.refused.startsWith(prefix) ? found.refused.slice(prefix.length) : found.refused };
+}
+
+/**
+ * Whether `file:line` of repository `name` exists in that repository's clone, by the rules a place here is checked by (and tracked by git there when `strict`): true or false, or `notChecked` with the reason when the clone
+ * was not read; a name the config does not declare is false.
+ */
+export function siblingPlaceExists(root: string, config: Pick<AccordConfig, 'repos'> | undefined, name: string, file: string, line: number, strict: boolean): boolean | { notChecked: string } {
+  const clone = cloneOf(root, config, name);
+  if (clone === undefined) return false;
+  if ('notChecked' in clone) return clone;
+  return placeExists(clone.path, file, line, strict ? trackedPlaces(clone.path, [file]) : undefined);
+}
+
+/** The repositories a read of place facts could not check, by name with the reason: collected by `withPlaceFacts` for the command to say. */
+export type NotChecked = Map<string, string>;
+
+/** The line a command prints for a repository it did not check. */
+export const placeNotCheckedLine = (name: string, reason: string): string => `${name}: not checked (${reason})\n`;
 
 /**
  * True when `file:line` names a line of a regular file in the tree of commit `head`, by a plain path (git does not follow a link inside a tree path, and a link at the end is no regular file); false when it does not; undefined when
@@ -116,7 +155,7 @@ export function placeExistsAtHead(root: string, head: string, file: string, line
  * mapped to whether it exists in the working tree at `root`; or `snapshot` itself for a ticket claimed before all three cut-offs (it reads the segment as an open finding, or as a line it cannot read, and needs no fact) and for a ticket
  * whose records cite no place. Core reads the fact in round/answers.ts, round/judge.ts and round/approach-risk.ts.
  */
-function placeFactsOf(root: string, snapshot: RepoSnapshot, id: string): RepoSnapshot {
+function placeFactsOf(root: string, snapshot: RepoSnapshot, id: string, notChecked?: NotChecked): RepoSnapshot {
   if (!Object.hasOwn(snapshot.tickets, id)) return snapshot;
   const notHeldOn = !claimPinBefore(snapshot, id, DOES_NOT_HOLD_FROM);
   const droppedOn = !claimPinBefore(snapshot, id, JUDGE_FROM);
@@ -126,13 +165,13 @@ function placeFactsOf(root: string, snapshot: RepoSnapshot, id: string): RepoSna
   const facts = new Map<string, boolean>();
   // a ticket claimed at or after JUDGE_PLACE_FROM has a notHeld or dropped place read as evidence only when git tracks it and it is not under .git/; the approach-risk citations keep the plain check
   const strict = !claimPinBefore(snapshot, id, JUDGE_PLACE_FROM);
-  // a place in another repository is read in that repository's clone, never in this working tree, so it gets no fact here: not known to exist, which never closes a finding
-  const cited: { file: string; line: number }[] = [];
+  // a place in another repository is read in that repository's clone, never in this working tree; with no clone to read it gets no fact (not known to exist, which never closes a finding) and its repository is said to be not checked
+  const cited: { file: string; line: number; repo?: string }[] = [];
   if (notHeldOn) {
     for (const rec of [work?.approachRounds, work?.planRounds]) {
       for (const cycle of rec?.cycles ?? []) {
         for (const round of cycle.rounds) {
-          for (const f of round.findings) if (f.state === 'notHeld' && f.notHeld !== undefined && f.notHeld.repo === undefined) cited.push({ file: f.notHeld.file, line: f.notHeld.line });
+          for (const f of round.findings) if (f.state === 'notHeld' && f.notHeld !== undefined) cited.push({ file: f.notHeld.file, line: f.notHeld.line, repo: f.notHeld.repo });
         }
       }
     }
@@ -140,14 +179,30 @@ function placeFactsOf(root: string, snapshot: RepoSnapshot, id: string): RepoSna
   if (droppedOn) {
     for (const cycle of work?.rounds?.cycles ?? []) {
       for (const round of cycle.rounds) {
-        for (const f of round.findings) if (f.state === 'dropped' && f.dropped !== undefined && f.dropped.repo === undefined) cited.push({ file: f.dropped.file, line: f.dropped.line });
+        for (const f of round.findings) if (f.state === 'dropped' && f.dropped !== undefined) cited.push({ file: f.dropped.file, line: f.dropped.line, repo: f.dropped.repo });
       }
     }
   }
-  const tracked = strict && cited.length > 0 ? trackedPlaces(root, cited.map((c) => c.file)) : undefined;
-  for (const { file, line } of cited) {
-    const key = placeKey(file, line);
-    if (!facts.has(key)) facts.set(key, placeExists(root, file, line, tracked));
+  for (const repo of new Set(cited.map((c) => c.repo))) {
+    const here = cited.filter((c) => c.repo === repo);
+    let at = root;
+    if (repo !== undefined) {
+      const clone = cloneOf(root, snapshot.config, repo);
+      if (clone !== undefined && 'notChecked' in clone) {
+        notChecked?.set(repo, clone.notChecked);
+        continue;
+      }
+      if (clone === undefined) {
+        for (const { file, line } of here) facts.set(placeKey(file, line, repo), false);
+        continue;
+      }
+      at = clone.path;
+    }
+    const tracked = strict ? trackedPlaces(at, here.map((c) => c.file)) : undefined;
+    for (const { file, line } of here) {
+      const key = placeKey(file, line, repo);
+      if (!facts.has(key)) facts.set(key, placeExists(at, file, line, tracked));
+    }
   }
   if (approachOn) {
     // an approach-risk answer is read in the tree of the head of the round that recorded it, so a later fix that changes the file does not unwrite what the reviewer cited
@@ -191,6 +246,6 @@ export function withRoundOneAccepts(root: string, snapshot: RepoSnapshot, id: st
 }
 
 /** `placeFactsOf` and `withRoundOneAccepts`: the facts about places and about when the owner's accepts were written, as `accord round` and `accord gate done` read them. */
-export function withPlaceFacts(root: string, snapshot: RepoSnapshot, id: string): RepoSnapshot {
-  return withRoundOneAccepts(root, placeFactsOf(root, snapshot, id), id);
+export function withPlaceFacts(root: string, snapshot: RepoSnapshot, id: string, notChecked?: NotChecked): RepoSnapshot {
+  return withRoundOneAccepts(root, placeFactsOf(root, snapshot, id, notChecked), id);
 }

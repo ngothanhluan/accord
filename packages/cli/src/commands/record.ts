@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { ACCEPTED_RISK_FROM, ADVERSARIAL_LENS_FROM, AMBIGUOUS_FROM, appendClosed, appendRound, appendVerdict, BUILT_IN_LENS_NAMES, claimPinBefore, DOES_NOT_HOLD_FROM, FIX_REPORT_KEY_FROM, GENERIC_KINDS_FROM, isRunnableLens, JUDGE_FROM, JUDGE_PLACE_FROM, LENS_MARK_FROM, LENS_SECTION_FROM, LENSES_FROM, markFinding, NO_NICE_FROM, parseLens, parseRounds, pendingAddedCode, recordProblems, SECURITY_TRIGGER_FROM, securityExemptRounds, SLICE_CHECKS_FROM, SMELL_LENS_FROM, stageOff } from '@accord-dev/accord-core';
+import { ACCEPTED_RISK_FROM, ADVERSARIAL_LENS_FROM, AMBIGUOUS_FROM, appendClosed, appendRound, appendVerdict, BUILT_IN_LENS_NAMES, claimPinBefore, DOES_NOT_HOLD_FROM, FIX_REPORT_KEY_FROM, GENERIC_KINDS_FROM, isRunnableLens, JUDGE_FROM, JUDGE_PLACE_FROM, LENS_MARK_FROM, LENS_SECTION_FROM, LENSES_FROM, markFinding, NO_NICE_FROM, parseLens, parseRounds, pendingAddedCode, recordProblems, SECURITY_TRIGGER_FROM, securityExemptRounds, SLICE_CHECKS_FROM, SMELL_LENS_FROM, splitPlace, stageOff } from '@accord-dev/accord-core';
 import type { DeliveredRule, Ledger, MarkAnswer, MarkFault, RepoSnapshot, RepoTip, RoundKind, RoundRecord } from '@accord-dev/accord-core';
 import { assertNoLink } from '../guard.js';
 import { withClaimPins } from '../load/claim-facts.js';
@@ -14,7 +14,8 @@ import { defaultRefOf, UsageError, withReturnFacts } from '../load/fs.js';
 import { readLensFiles } from '../load/lens-files.js';
 import { takeLock } from '../load/lock.js';
 import { roundOneBase } from '../load/package-diff.js';
-import { placeExists, trackedPlaces, withPlaceFacts } from '../load/place-facts.js';
+import { placeExists, placeNotCheckedLine, siblingPlaceExists, trackedPlaces, withPlaceFacts } from '../load/place-facts.js';
+import type { NotChecked } from '../load/place-facts.js';
 import { resolveCommit } from '../load/product.js';
 import { DELIVERED_FILE, readDeliveredFile, readRepoTipsFile, REPO_TIPS_FILE, REPORT_DIR } from '../load/report.js';
 import { withRecordPins, withRoundFacts } from '../load/round-facts.js';
@@ -330,13 +331,18 @@ function factsFor(ctx: CommandContext, claimed: RepoSnapshot, id: string, t: Tar
 }
 
 /** The `recordProblems` of `accord round` over a record as it would read (and the ledger as it would read), with the place facts the planner's and the judge's answers need. */
-function checkerOf(ctx: CommandContext, facts: RepoSnapshot, id: string, t: Target): (rec: RoundRecord, ledger?: Ledger) => { line: number; reason: string }[] {
+function checkerOf(ctx: CommandContext, facts: RepoSnapshot, id: string, t: Target, notChecked?: NotChecked): (rec: RoundRecord, ledger?: Ledger) => { line: number; reason: string }[] {
   return (rec, ledger) => {
     let snapshot = withRounds(facts, id, t.kind, rec);
     if (ledger !== undefined) snapshot = withLedger(snapshot, id, ledger);
     if (!t.review) snapshot = withRecordPins(ctx.root, snapshot, id, t.kind as 'plan' | 'approach', t.plan ? 1 : 2);
-    return recordProblems(withPlaceFacts(ctx.root, snapshot, id), id, t.kind);
+    return recordProblems(withPlaceFacts(ctx.root, snapshot, id, notChecked), id, t.kind);
   };
+}
+
+/** One line for each repository whose clone a place was not read in, so a place never reads as checked when it was not. */
+function sayNotChecked(ctx: CommandContext, notChecked: NotChecked): void {
+  for (const [name, reason] of notChecked) ctx.stdout.write(placeNotCheckedLine(name, reason));
 }
 
 /** What a refusal prints: the answer's own reason, or the record's line and reason. */
@@ -512,6 +518,21 @@ export function recordMark(ctx: CommandContext, id: string, ref: string, words: 
       return 1;
     }
   }
+  const notChecked: NotChecked = new Map();
+  if (parsed.answer === 'does-not-hold' || parsed.answer === 'judge-drop') {
+    // a place in another repository is read in that repository's clone, by the rules a place here is read by
+    const sibling = splitPlace(parsed.place.trim());
+    if (sibling?.repo !== undefined && sibling.line !== undefined) {
+      const declared = ctx.snapshot.config?.repos !== undefined && Object.hasOwn(ctx.snapshot.config.repos, sibling.repo);
+      const found = declared ? siblingPlaceExists(ctx.root, ctx.snapshot.config, sibling.repo, sibling.path, sibling.line, !claimPinBefore(claimed, id, JUDGE_PLACE_FROM)) : false;
+      if (found === false) {
+        const where = declared ? `in the ${sibling.repo} clone (a relative path inside it with no .., no link, a regular file with at least ${sibling.line} lines)` : `anywhere: ${sibling.repo} is no repository declared under repos: in accord/config.yml`;
+        ctx.stdout.write(`refused: ${parsed.place} does not exist ${where}, so ${parsed.answer === 'judge-drop' ? 'it cannot drop a finding' : 'does not hold would close nothing'}\n`);
+        return 1;
+      }
+      if (typeof found !== 'boolean') notChecked.set(sibling.repo, found.notChecked);
+    }
+  }
   let answer: MarkAnswer = parsed;
   if (parsed.answer === 'fixed' && t.review) {
     const fix = resolveFix(ctx, claimed, id, p, n, cycle ?? Math.max(1, parseRounds(t.record, textOf(ctx.root, t.record) ?? '', 'review').cycles.length), { ...(parsed.sha === undefined ? {} : { sha: parsed.sha }), ...(options.checked === undefined ? {} : { checked: options.checked }) });
@@ -522,7 +543,7 @@ export function recordMark(ctx: CommandContext, id: string, ref: string, words: 
     answer = { answer: 'fixed', sha: fix.sha, checked: fix.checked };
   }
   const facts = factsFor(ctx, claimed, id, t);
-  const check = checkerOf(ctx, facts, id, t);
+  const check = checkerOf(ctx, facts, id, t, notChecked);
   return locked(ctx, id, () => {
     const ledgerText = textOf(ctx.root, t.ledger);
     const result = markFinding(t.kind, textOf(ctx.root, t.record), ref, answer, {
@@ -544,6 +565,7 @@ export function recordMark(ctx: CommandContext, id: string, ref: string, words: 
     const of = cycle !== undefined && cycle >= 2 ? ` of cycle ${cycle}` : '';
     writeAtomic(resolve(ctx.root, t.record), result.text);
     ctx.stdout.write(`wrote ${t.record}: finding ${ref}${of} ${result.summary}\n`);
+    sayNotChecked(ctx, notChecked);
     return 0;
   });
 }
@@ -558,7 +580,8 @@ export function recordVerdict(ctx: CommandContext, id: string, value: string, wo
   const t = targetOf(ctx, id, options, undefined);
   if (value !== 'converged' && value !== 'accepted-by-owner') throw new UsageError(`${value} is no verdict: write converged, or accepted-by-owner "<the owner's words>"`);
   const claimed = withClaimPins(ctx.root, ctx.snapshot, id);
-  const check = checkerOf(ctx, factsFor(ctx, claimed, id, t), id, t);
+  const notChecked: NotChecked = new Map();
+  const check = checkerOf(ctx, factsFor(ctx, claimed, id, t), id, t, notChecked);
   return locked(ctx, id, () => {
     const result = appendVerdict(t.kind, textOf(ctx.root, t.record), value, words.length === 0 ? undefined : words.join(' '), { file: t.record, check: (rec) => check(rec) });
     if ('faults' in result) {
@@ -567,6 +590,7 @@ export function recordVerdict(ctx: CommandContext, id: string, value: string, wo
     }
     writeAtomic(resolve(ctx.root, t.record), result.text);
     ctx.stdout.write(`wrote ${t.record}: ${result.summary}\n`);
+    sayNotChecked(ctx, notChecked);
     return 0;
   });
 }
@@ -575,7 +599,8 @@ export function recordVerdict(ctx: CommandContext, id: string, value: string, wo
 export function recordClose(ctx: CommandContext, id: string, words: string[], options: RecordKindOptions): number {
   const t = targetOf(ctx, id, options, 'close');
   const claimed = withClaimPins(ctx.root, ctx.snapshot, id);
-  const check = checkerOf(ctx, factsFor(ctx, claimed, id, t), id, t);
+  const notChecked: NotChecked = new Map();
+  const check = checkerOf(ctx, factsFor(ctx, claimed, id, t), id, t, notChecked);
   return locked(ctx, id, () => {
     const result = appendClosed(t.kind, textOf(ctx.root, t.record), words.join(' '), { file: t.record, check: (rec) => check(rec) });
     if ('faults' in result) {
@@ -584,6 +609,7 @@ export function recordClose(ctx: CommandContext, id: string, words: string[], op
     }
     writeAtomic(resolve(ctx.root, t.record), result.text);
     ctx.stdout.write(`wrote ${t.record}: ${result.summary}\n`);
+    sayNotChecked(ctx, notChecked);
     return 0;
   });
 }

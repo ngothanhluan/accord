@@ -15,7 +15,8 @@ import { refuseIgnoredAccord } from '../load/ignored.js';
 import { withClaimPins } from '../load/claim-facts.js';
 import { gitProductSince, gitRuleTexts } from '../load/product-facts.js';
 import { withLensFacts } from '../load/lens-facts.js';
-import { withPlaceFacts } from '../load/place-facts.js';
+import { placeNotCheckedLine, withPlaceFacts } from '../load/place-facts.js';
+import type { NotChecked } from '../load/place-facts.js';
 import { redTestsChanged } from '../load/red-tests.js';
 import { withRecordPins, withRoundFacts } from '../load/round-facts.js';
 import { withSecurityFacts } from '../load/security-facts.js';
@@ -150,7 +151,9 @@ export function gate(
   // whatever its version, so a ticket done there skips the review scope checks (D-10).
   // Phase 10 D-06 (per slice): Done reads the same counts as `accord round`: the slice in work is the one `--slice` names, else the one this checkout works.
   // Phase 10 D-11: Done also reads whether the place of each review finding the judge dropped exists in the working tree, as `accord round` does.
-  const forRounds = which === 'done' ? withPlaceFacts(ctx.root, withSliceRounds(ctx.root, withRoundFacts(ctx.root, withReturnFacts(ctx.root, gated, id), id), id, sliceInWorkOf(ctx, id, scope)), id) : gated;
+  // A place in another repository is read in that repository's clone; one with no clone to read is said once after the verdict (below), never counted as checked.
+  const placesNotChecked: NotChecked = new Map();
+  const forRounds = which === 'done' ? withPlaceFacts(ctx.root, withSliceRounds(ctx.root, withRoundFacts(ctx.root, withReturnFacts(ctx.root, gated, id), id), id, sliceInWorkOf(ctx, id, scope)), id, placesNotChecked) : gated;
   const roundRecord = which === 'done' ? workOf(forRounds, id)?.rounds : which === 'plan' ? workOf(forRounds, id)?.planRounds : undefined;
   const hasRounds = roundRecord !== undefined && roundRecord.cycles.some((c) => c.rounds.length > 0);
   // Phase 08.8 review CR-02: a lane ticket whose review stage is off has no rounds, and Done reads the default ref for it too, so its security rule skips it once it is done there (D-03).
@@ -194,6 +197,7 @@ export function gate(
     for (const c of redTestsChanged(ctx.root, forGate, id)) (options.json ? ctx.stderr : ctx.stdout).write(changedTestNote(c) + '\n');
     // the test ids of a repository that keeps no report are said as not checked, one line each repository; a line is no finding, so it moves neither the verdict nor the exit code
     for (const n of doneNotChecked(forGate, id, scope === undefined ? {} : { slice: scope.n })) (options.json ? ctx.stderr : ctx.stdout).write(notCheckedLine(n) + '\n');
+    for (const [name, reason] of placesNotChecked) (options.json ? ctx.stderr : ctx.stdout).write(placeNotCheckedLine(name, reason));
     // reading the earlier slices wider than they are (a slice nothing could read counts as touched) is said once each on stderr, so a `--json` stdout stays the GateResult alone; it moves no verdict and no exit code
     const inWork = sliceInWorkOf(ctx, id, scope);
     for (const w of sliceWarnings(ctx.root, forGate, id, inWork, forGate.sliceTouched?.[id])) ctx.stderr.write(`warning: ${w}\n`);

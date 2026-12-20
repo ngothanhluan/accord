@@ -663,6 +663,9 @@ export interface RepoSnapshot {
   // Phase 10 D-14, T-10-07: host-supplied by `accord round --approach` and `--plan` for a ticket claimed at or after DOES_NOT_HOLD_FROM: for each `<path>:<line>` a finding of its plan or approach record answers `does not hold`, whether the place exists in
   // the working tree (a relative path inside it, no `..`, no link, a regular file with at least that many lines). A place with no entry is not known to exist. Absent when the host supplies none.
   places?: Record<string, Record<string, boolean>>;
+  // host-supplied by `accord lint`: for each `Derived from: <name>:<path>` of a prototype whose name `repos:` declares (the key is `<name>:<path>`), whether the file is a regular file in that repository's clone. An entry is absent when no clone could be read,
+  // and then the path is not a finding. Absent when the host supplies none.
+  derivedFiles?: Record<string, boolean>;
   // GitHub #521 (last item): host-supplied by `accord round` and `accord gate done` for a ticket claimed at or after APPROACH_ACCEPT_FROM whose review record holds a round 1: the owner's approach accepts (`<round>.<n>.<cycle>`) the ledger held at the head round 1
   // recorded. An accept written after that is not one the round 1 package could list, so round 1 is not asked to answer it. A ticket with no entry has every accept asked of round 1.
   roundOneAccepts?: Record<string, string[]>;

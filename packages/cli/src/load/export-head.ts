@@ -9,7 +9,7 @@
 // listed, so the pull request cannot hide a file of the export from a search. Review WR-01: `git archive` obeys the archived tree's `.gitattributes` (`export-ignore`
 // drops a file, `export-subst` rewrites its bytes), so the tree is archived with every `.gitattributes` taken out, and each is listed.
 import { execFileSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tarEntries, unsafeEntryReason } from '@accord-dev/accord-core';
 import { assertNoLink } from '../guard.js';
@@ -24,6 +24,9 @@ export const EXPORT_MAX_BYTES = 512 * 1024 * 1024;
 export const EXPORT_MARKER = '.accord-export';
 /** A head's export lock older than this many milliseconds is left over from a run that stopped, whatever its pid says. */
 export const EXPORT_LOCK_STALE_MS = 600_000;
+/** How long a run waits for another export of the same head to finish before it refuses, and how often it looks. */
+export const EXPORT_LOCK_WAIT_MS = 5_000;
+const EXPORT_LOCK_POLL_MS = 100;
 
 export interface HeadExport {
   /** The export folder, absolute, forward slashes. */
@@ -129,7 +132,7 @@ function readMarker(file: string, sha: string): { path: string; why: string }[] 
 /** The code of a failed write, for the list. */
 const codeOf = (e: unknown): string => (e as NodeJS.ErrnoException).code ?? 'error';
 
-export function exportHead(root: string, sha: string, options: { maxBytes?: number } = {}): HeadExport {
+export function exportHead(root: string, sha: string, options: { maxBytes?: number; waitMs?: number } = {}): HeadExport {
   if (!SHA.test(sha)) throw new UsageError('not a commit sha: ' + shown(sha));
   const windows = process.platform === 'win32';
   const rel = `${REPORT_DIR}/${DIFF_FOLDER}/head-${sha.slice(0, 12)}`;
@@ -145,19 +148,32 @@ export function exportHead(root: string, sha: string, options: { maxBytes?: numb
   mkdirSync(join(root, REPORT_DIR, DIFF_FOLDER), { recursive: true });
   if (!existsSync(join(root, ...ignore.split('/')))) writeFileSync(join(root, ...ignore.split('/')), '*\n');
 
+  // a complete export needs no lock to be reused: the marker is written last and in one step, and a reuse deletes nothing
+  const earlier = readMarker(marker, sha);
+  if (earlier !== undefined) return { dir, notExported: earlier, reused: true };
+
   // two exports of one head share this folder, and the second one's restart below deletes what the first is writing or a reader is reading
   const lockFile = folder + '.accord-export.lock';
   assertNoLink(root, rel + '.accord-export.lock');
-  const lock = takeLock(lockFile, EXPORT_LOCK_STALE_MS);
-  if ('held' in lock) {
-    throw new UsageError(
-      `another export of ${sha.slice(0, 12)} is running (${dir}.accord-export.lock${lock.pid === undefined ? '' : ', pid ' + lock.pid}); wait for it, or remove that file if no accord command is running`,
-    );
-  }
-  try {
-    return exportUnderLock(root, sha, options, { folder, tar, marker, dir, windows });
-  } finally {
-    lock.release();
+  // a run that finds the lock held waits for its holder (the plain and the security package of one head are asked for together), and reuses what the holder finished
+  const waitUntil = Date.now() + (options.waitMs ?? EXPORT_LOCK_WAIT_MS);
+  for (;;) {
+    const lock = takeLock(lockFile, EXPORT_LOCK_STALE_MS);
+    if (!('held' in lock)) {
+      try {
+        return exportUnderLock(root, sha, options, { folder, tar, marker, dir, windows });
+      } finally {
+        lock.release();
+      }
+    }
+    const finished = readMarker(marker, sha);
+    if (finished !== undefined) return { dir, notExported: finished, reused: true };
+    if (Date.now() >= waitUntil) {
+      throw new UsageError(
+        `another export of ${sha.slice(0, 12)} is running (${dir}.accord-export.lock${lock.pid === undefined ? '' : ', pid ' + lock.pid}); wait for it, or remove that file if no accord command is running`,
+      );
+    }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, EXPORT_LOCK_POLL_MS);
   }
 }
 
@@ -294,6 +310,9 @@ function exportUnderLock(
   }
   rmSync(tar, { force: true });
   writeFileSync(join(folder, '.ignore'), '!*\n');
-  writeFileSync(marker, `${sha}\n${EXPORT_FORMAT}\n` + notExported.map((n) => `${n.path}\t${n.why}\n`).join(''));
+  // written under another name and renamed in, so a run that reads the marker without the lock never sees half of it
+  const pending = marker + '.tmp-' + process.pid;
+  writeFileSync(pending, `${sha}\n${EXPORT_FORMAT}\n` + notExported.map((n) => `${n.path}\t${n.why}\n`).join(''));
+  renameSync(pending, marker);
   return { dir, notExported, reused: false };
 }

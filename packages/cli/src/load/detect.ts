@@ -434,12 +434,15 @@ function dependencyNames(text: string): Set<string> {
 const WDIO_CONFIGS = ['wdio.conf.ts', 'wdio.conf.js', 'wdio.conf.mjs', 'wdio.conf.cjs', 'wdio.conf.mts', 'wdio.conf.cts'];
 
 /**
- * Phase 11 D-12, Ruling R28: a browser test tool a package.json lists and the command that runs it with the screenshots written into `{dir}` (the ticket's evidence folder, which `ACCORD_EVIDENCE` carries to the
- * team's own `@ui` tests). The first row whose package is listed wins; a row whose command needs a file the repository does not track gives no proposal rather than a guess.
+ * A browser test tool a package.json lists and the command that runs it with the screenshots written into `{dir}` (the ticket's evidence folder). Every command passes the folder through the
+ * `ACCORD_EVIDENCE` variable for the team's own `@ui` tests to read, and never through the tool's own output argument (`--output`, `screenshotsFolder`): those tools clean their output folder
+ * before a run, which would delete evidence already in the ticket's evidence folder. A leading `NAME=value` does not start in PowerShell or cmd, so each row's `note` tells the person to run it
+ * in Git Bash on Windows. The first row whose package is listed wins; a row whose command needs a file the repository does not track gives no proposal rather than a guess.
  */
-const BROWSER_TEST_TOOLS: { packages: string[]; command: (root: string) => string | undefined }[] = [
-  { packages: ['@playwright/test'], command: () => 'ACCORD_EVIDENCE={dir} npx playwright test --grep @ui' },
-  { packages: ['cypress'], command: () => 'ACCORD_EVIDENCE={dir} npx cypress run' },
+const BROWSER_TEST_NOTE = 'the command sets ACCORD_EVIDENCE the POSIX way, so on Windows run it in Git Bash';
+const BROWSER_TEST_TOOLS: { packages: string[]; command: (root: string) => string | undefined; note: string }[] = [
+  { packages: ['@playwright/test'], command: () => 'ACCORD_EVIDENCE={dir} npx playwright test --grep @ui', note: BROWSER_TEST_NOTE },
+  { packages: ['cypress'], command: () => 'ACCORD_EVIDENCE={dir} npx cypress run', note: BROWSER_TEST_NOTE },
   {
     packages: ['@wdio/cli', 'webdriverio'],
     command: (root) => {
@@ -447,6 +450,7 @@ const BROWSER_TEST_TOOLS: { packages: string[]; command: (root: string) => strin
       const conf = WDIO_CONFIGS.find((f) => tracked.has(f));
       return conf === undefined ? undefined : `ACCORD_EVIDENCE={dir} npx wdio run ./${conf}`;
     },
+    note: BROWSER_TEST_NOTE,
   },
 ];
 
@@ -458,7 +462,7 @@ function uiScreenshotsProposal(root: string, listed: Set<string> = packageNames(
     if (name === undefined) continue;
     const command = tool.command(root);
     if (command === undefined) continue;
-    return { key: 'ui.screenshots', value: command, evidence: `package.json lists ${printable(name)}` };
+    return { key: 'ui.screenshots', value: command, evidence: `package.json lists ${printable(name)}; ${tool.note}` };
   }
   return undefined;
 }

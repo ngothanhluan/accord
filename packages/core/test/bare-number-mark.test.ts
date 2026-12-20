@@ -59,8 +59,19 @@ it('risk:regression the verify and audit skills name the #<n> mark for a bare-nu
   expect(bad).toEqual([]);
 });
 
-// The rendered audit skill sits under its 6000-byte cap; the new sentence is shorter than the one it replaces, so it must not grow.
+// The audit skill's `deferred-undecided` step says a bare number after the arrow is prose, and the next sentence says an old ` → 42` counts on a done ticket; the first names its condition so the two do not read as a contradiction.
+it('risk:regression the audit skill says a bare number after the arrow is prose only on an open ticket (20 IN-04)', () => {
+  for (const runtime of ['claude', 'codex'] as const) {
+    const audit = skillTargets(config(runtime)).find((f) => f.path.endsWith('/accord-audit/SKILL.md'));
+    const text = (audit?.text ?? '').replace(/\s+/g, ' ');
+    const at = text.indexOf('`deferred-undecided`: ');
+    expect(at, runtime + ' audit skill has no deferred-undecided step').toBeGreaterThan(-1);
+    expect(text.slice(at, at + 1400), runtime + ' deferred-undecided step lacks the open-ticket condition').toContain('on an open ticket a bare number after the arrow is prose');
+  }
+});
+
+// The rendered audit skill sits under its 6000-byte cap. 5915 is its size after the open-ticket condition was added to the bare-number sentence, so any later growth fails here.
 it('risk:regression the rendered audit skill does not grow (RVT-07)', () => {
   const audit = skillTargets(config('claude')).find((f) => f.path.endsWith('/accord-audit/SKILL.md'));
-  expect(Buffer.byteLength(audit?.text ?? '', 'utf8')).toBeLessThanOrEqual(5899);
+  expect(Buffer.byteLength(audit?.text ?? '', 'utf8')).toBeLessThanOrEqual(5915);
 });

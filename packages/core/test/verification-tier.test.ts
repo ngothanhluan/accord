@@ -52,6 +52,6 @@ describe('the Tier, Evidence commit and Owner labels', () => {
 
   it('risk:parsing a block with none of the labels reads exactly as before, with none of the three keys (11-ac-11, D-10)', () => {
     const block = read('Evidence: src/a.ts').verification.blocks[0];
-    expect(block).toEqual({ acTag: 'ac-1', name: 'one', line: 7, result: 'pass', evidence: 'src/a.ts' });
+    expect(block).toEqual({ acTag: 'ac-1', name: 'one', line: 7, result: 'pass', evidence: 'src/a.ts', evidenceWithLabels: 'src/a.ts' });
   });
 });

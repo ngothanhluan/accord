@@ -364,7 +364,8 @@ it('ac-3 every verifier dispatch gives the folder of the ui_repo screen and the 
       else if (/^\s+\S/.test(line) && items.length > 0) items[items.length - 1] += ' ' + line.trim();
     }
     const [, , three, four] = items.map(flat);
-    if (three !== item3) bad.push(f.label + ' item 3 of the owner check is not the locked rule line');
+    // the locked line stays the start of item 3; the sentence that tells the verifier to record the answers path is the only thing added after it
+    if (three === undefined || !three.startsWith(item3.replace(/\.$/, ''))) bad.push(f.label + ' item 3 of the owner check is not the locked rule line');
     if (four === undefined || !four.startsWith('4. ')) bad.push(f.label + ' has no item 4 right after item 3');
     else for (const p of lacks(four, folder)) bad.push(f.label + ' item 4 lacks: ' + p);
     if (bytes(f.raw) > 6000) bad.push(f.label + ' is ' + bytes(f.raw) + ' bytes, over 6000');

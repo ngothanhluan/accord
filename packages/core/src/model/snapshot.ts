@@ -261,9 +261,12 @@ export interface EvidenceBlock {
   line: number; // Markdown line of the block heading
   result?: 'pass' | 'fail' | 'blocked'; // undefined when missing or invalid (finding load.result-invalid)
   evidence: string; // text after 'Evidence:' to the end of the block, trimmed; may be ''
+  evidenceWithLabels: string; // the same text with the Tier, Evidence commit, Owner and UI repository lines kept: what a ticket claimed before those labels were set aside reads as evidence; may be ''
   tier?: 'command' | 'verifier' | 'manual' | 'owner check'; // Phase 11 D-10, D-16: the `Tier:` line; undefined when absent or invalid (finding load.tier-invalid)
   evidenceCommit?: string; // Phase 11 D-11: the `Evidence commit:` line, 7 to 40 hexadecimal characters; undefined when absent or invalid (finding load.evidence-commit-invalid)
   owner?: string; // Phase 11 D-16: the words inside the quotes of the `Owner: "<words>"` line; undefined when absent, unquoted or empty
+  ownerLineUnread?: number; // Markdown line of the `Owner:` line when it gives no owner (a double quote inside the words, no quotes, or no words); absent when the block has no such line or it reads, never set with owner
+  answers?: { path: string; line: number }; // the `Answers: <path>` line of an owner-check block: where the owner's answers were written, and its Markdown line; absent when the block has no such line or it holds no path. Never evidence text
   uiRepo?: { name: string; sha: string }; // GitHub #549: the `UI repository: <name> <sha>` line of a block whose screen lives in another repository; undefined when absent or unreadable (finding load.ui-repository-invalid)
   uiRepoUnread?: number; // BUG-LN-29: Markdown line of the first `UI repository:` line when it does not read as <name> <sha>; absent when the block has no such line or its first one reads, never set with uiRepo
 }
@@ -625,6 +628,10 @@ export interface RepoSnapshot {
   // Phase 8.5 D-19: host-supplied by `accord round` only, for a ticket claimed at or after PRODUCT_TEXT_FROM and not in lane S, whose review record holds a fixed finding with a `checked:` mark; absent otherwise.
   // `accord gate done` and CI never read it: the reports are machine-local, as the task report is.
   fixReports?: Record<string, readonly FixReport[]>;
+  // Host-supplied by `accord gate done` only, for a ticket the screenshot rule judges that was claimed at or after the answers-path cut-off: each owner-check `Answers:` path that lies inside the repository, and the operating system's temporary folder (forward slashes) to write it under instead. Only paths are judged, never files.
+  answersFacts?: Record<string, { tmp: string; inside: { acTag: string; line: number; path: string }[] }>;
+  // Host-supplied by `accord gate done` only, for a ticket the screenshot rule judges: the first bytes of each evidence screenshot (a tree path) judged ok, empty, or unknown-type (not a PNG, JPEG or WebP image); a file that could not be read is left out.
+  evidenceBytes?: Record<string, 'ok' | 'empty' | 'unknown-type'>;
   slopFacts?: Record<string, SlopFacts>; // Phase 8.1 D-17: host-supplied by gate done after load; absent when the host supplies none (no review record with a round, no git, review skipped, a ticket claimed before the slop gate's cut-off)
   researchFacts?: Record<string, ResearchFact>; // carried through from SnapshotInput
   // BUG-LN-13 D-01: host-supplied after load: the default ref as git names it ('refs/remotes/origin/main', or

@@ -48,7 +48,7 @@ describe('the UI repository label', () => {
   it('risk:regression a block with Result: pass and Evidence: src/a.ts only parses to exactly the object it parsed to before the label (GitHub #549, UIX-02)', () => {
     const { verification, findings } = read('Evidence: src/a.ts');
     expect(findings).toEqual([]);
-    expect(verification.blocks[0]).toEqual({ acTag: 'ac-1', name: 'one', line: 7, result: 'pass', evidence: 'src/a.ts' });
+    expect(verification.blocks[0]).toEqual({ acTag: 'ac-1', name: 'one', line: 7, result: 'pass', evidence: 'src/a.ts', evidenceWithLabels: 'src/a.ts' });
   });
 });
 

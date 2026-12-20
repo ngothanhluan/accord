@@ -75,7 +75,7 @@ it('risk:regression only the kind that repeats across counted tickets is a gap: 
   expect(gaps[0], r.out).toContain('quality:bypass was reported in 2 done tickets: D-1, D-2');
   expect(gaps.join('\n')).not.toContain('quality:ordering');
   expect(gaps.join('\n')).not.toContain('quality:fail-open');
-  expect(r.lines, r.out).toContain(`fact: finding-kinds: of 3 done tickets with a review record, 2 counted, 1 claimed before finding kinds were recorded (${FINDING_KIND_FROM}), 0 skipped because their claim release cannot be read`);
+  expect(r.lines, r.out).toContain(`fact: finding-kinds: of 3 done tickets with a version 2 review record holding a Must or Should finding, 2 counted, 1 claimed before finding kinds were recorded (${FINDING_KIND_FROM}), 0 skipped because their claim release cannot be read`);
 });
 
 it('risk:regression the other-kind fact shows a list that fell behind: it counts the other findings of the counted tickets only, judge drops left out (D-19)', async () => {
@@ -93,7 +93,7 @@ it('risk:regression a ticket whose claim release cannot be read is named in the 
   files[P('D-5')] = files[P('D-5')].replace(/^ruleset: .*\n/m, '');
   const r = await audit(sandbox(files));
   expect(r.code, r.out).toBe(0);
-  expect(r.lines, r.out).toContain(`fact: finding-kinds: of 3 done tickets with a review record, 2 counted, 0 claimed before finding kinds were recorded (${FINDING_KIND_FROM}), 1 skipped because their claim release cannot be read: D-5`);
+  expect(r.lines, r.out).toContain(`fact: finding-kinds: of 3 done tickets with a version 2 review record holding a Must or Should finding, 2 counted, 0 claimed before finding kinds were recorded (${FINDING_KIND_FROM}), 1 skipped because their claim release cannot be read: D-5`);
   expect(repeated(r.lines)[0], r.out).toContain('quality:bypass was reported in 2 done tickets: D-1, D-2');
 });
 

@@ -3,11 +3,11 @@
 // words (`Owner: "<words>"`) and an Evidence that cites a repository path the check exercised. The rule reads `snapshot.tree` and the parsed blocks only: no file is opened, no file name is joined into a path, and
 // it never asks which tool made a file or when (the gate checks that the files exist, by name). A `blocked` or `fail` block is gate.result-not-pass's. Levels live in rules.ts.
 import { REPO_NAME } from '../load/work.js';
-import type { RepoSnapshot } from '../model/snapshot.js';
-import { claimPinBefore, UI_EVIDENCE_FROM } from '../round/pin.js';
-import { shaEqual, stageLaneTicket, verificationOf, inSlice } from './done.js';
+import { ANSWERS_PATH_FROM, claimPinBefore } from '../round/pin.js';
+import { shaEqual, stageLaneTicket, verificationOf } from './done.js';
 import { candidates, resolves } from './refs.js';
 import type { GateDraft, GateRule } from './rules.js';
+import { uiRuleApplies, uiTags } from './ui-scope.js';
 
 /** The four tiers a `@ui` pass names, in the order of D-10 (a, b, c) and D-16. */
 export const UI_TIERS = ['command', 'verifier', 'manual', 'owner check'] as const;
@@ -21,14 +21,6 @@ export const isEvidenceFile = (path: string, id: string, tag: string): boolean =
   const folder = 'accord/tickets/' + id + '/evidence/';
   return path.startsWith(folder) && new RegExp(`^${tag}-[a-z0-9][a-z0-9-]*\\.(?:${EXTENSIONS})$`).test(path.slice(folder.length));
 };
-
-/** The `ac-n` tags of the `@ui` scenarios of ticket `id` this run judges. */
-const uiTags = (snapshot: RepoSnapshot, id: string): Set<string> =>
-  new Set(
-    (Object.hasOwn(snapshot.tickets, id) ? snapshot.tickets[id].scenarios : []).flatMap((s) =>
-      s.tags.includes('@ui') && s.acTag !== undefined && inSlice(snapshot, id, s.acTag) ? [s.acTag] : [],
-    ),
-  );
 
 /**
  * GitHub #549: a `ui_repo` name that `repos:` in accord/config.yml does not declare. The one check behind gate ready's `gate.ui-repo-unknown` (every lane, no claim cut-off, since `ui_repo` exists only from 0.36.0)
@@ -58,11 +50,10 @@ export const uiRepoUnknown: GateRule['check'] = (snapshot, id) => {
  * The rule also judges a ticket whose screen lives in another repository (`ui_repo`, GitHub #549): each such pass also records the `UI repository:` line.
  */
 export const uiEvidenceMissing: GateRule['check'] = (snapshot, id) => {
-  const ticket = stageLaneTicket(snapshot, id);
   const v = verificationOf(snapshot, id);
-  const fm = ticket?.frontmatter;
+  const fm = stageLaneTicket(snapshot, id)?.frontmatter;
   const uiRepo = typeof fm?.ui_repo === 'string' ? fm.ui_repo : undefined;
-  if (ticket === undefined || (fm?.ui !== true && uiRepo === undefined) || v === undefined || claimPinBefore(snapshot, id, UI_EVIDENCE_FROM)) return [];
+  if (v === undefined || !uiRuleApplies(snapshot, id)) return [];
   const tags = uiTags(snapshot, id);
   const verified = v.frontmatter?.commit;
   const folder = 'accord/tickets/' + id + '/evidence/';
@@ -82,8 +73,12 @@ export const uiEvidenceMissing: GateRule['check'] = (snapshot, id) => {
         refuse(`at Tier: ${b.tier}, but its Evidence commit is ${b.evidenceCommit ?? 'not recorded'} and the verified commit is ${verified ?? 'not recorded'}; the screenshots must be taken at the verified commit`);
       }
     } else {
+      const ownerNeeded =
+        b.ownerLineUnread === undefined
+          ? 'an Owner: "<the owner\'s words>" line with the words in quotes'
+          : `an Owner: line whose words stand between two double quotes, with no double quote inside them (line ${b.ownerLineUnread} does not read that way; if the words hold a double quote, write it as a single quote)`;
       const missing = [
-        ...(b.owner === undefined ? ['an Owner: "<the owner\'s words>" line with the words in quotes'] : []),
+        ...(b.owner === undefined ? [ownerNeeded] : []),
         ...(candidates(b.evidence, snapshot).some((c) => resolves(c, snapshot) && !Object.hasOwn(snapshot.tests ?? {}, c)) ? [] : ['an Evidence that cites a repository path the check exercised']),
       ];
       if (missing.length > 0) refuse(`at Tier: owner check, which needs ${missing.join(' and ')}`);
@@ -98,4 +93,36 @@ export const uiEvidenceMissing: GateRule['check'] = (snapshot, id) => {
     }
   }
   return out;
+};
+
+/**
+ * The owner's answers stay out of the repository. For a ticket claimed at or after ANSWERS_PATH_FROM (claimPinBefore: a failed claim read applies the rule), each owner-check block whose `Answers:` path lies inside
+ * the repository is an error naming the scenario, the path and the operating system's temporary folder to use instead. The host decides "inside" by the path alone and supplies it as `answersFacts`; this rule never
+ * opens a file and never prints one.
+ */
+export const ownerAnswersInside: GateRule['check'] = (snapshot, id) => {
+  if (claimPinBefore(snapshot, id, ANSWERS_PATH_FROM)) return [];
+  const facts = snapshot.answersFacts !== undefined && Object.hasOwn(snapshot.answersFacts, id) ? snapshot.answersFacts[id] : undefined;
+  if (facts === undefined) return [];
+  return facts.inside.map((entry) => ({
+    file: verificationFile(id),
+    line: entry.line,
+    reason: `@ui scenario "@${entry.acTag}" records Answers: ${entry.path}, which lies inside the repository; owner answers stay out of it, so write them under ${facts.tmp} and record that path`,
+  }));
+};
+
+/**
+ * A warning for each evidence screenshot of ticket `id` that the host found empty or not an image (PNG, JPEG or WebP), naming the file, so a zero-byte file or a text file named `.png` is not passed over in silence. Only
+ * where the screenshot rule judges the ticket. It reads the host fact `evidenceBytes` alone, never refuses and takes no cut-off: it adds no error. The accepted file names are the ones isEvidenceFile accepts.
+ */
+export const uiEvidenceBytes: GateRule['check'] = (snapshot, id) => {
+  if (snapshot.evidenceBytes === undefined || !uiRuleApplies(snapshot, id)) return [];
+  const folder = 'accord/tickets/' + id + '/evidence/';
+  return Object.keys(snapshot.evidenceBytes)
+    .sort()
+    .flatMap((path) => {
+      const judged = snapshot.evidenceBytes?.[path];
+      if (!path.startsWith(folder) || judged === undefined || judged === 'ok') return [];
+      return [{ file: path, reason: `${path} is ${judged === 'empty' ? 'empty' : 'not a PNG, JPEG or WebP image'}; take the screenshot again` }];
+    });
 };

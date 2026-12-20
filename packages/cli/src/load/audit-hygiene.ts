@@ -627,7 +627,7 @@ function skippedFact(skipped: readonly { kind: string; ids: readonly string[] }[
 }
 
 /**
- * The finding kinds of the done tickets that hold a review record, claimed at or after FINDING_KIND_FROM: a kind that two or more of them recorded is one gap, and the facts say how many tickets were
+ * The finding kinds of the done tickets with a version 2 review record holding a Must or Should finding, claimed at or after FINDING_KIND_FROM: a kind that two or more of them recorded is one gap, and the facts say how many tickets were
  * counted, how many were claimed before kinds were recorded, how many were skipped for a claim release that cannot be read, and how many of the counted findings fell back to `other`. The claim facts are the
  * batched read the deferred pass shares, so no git process is started per ticket.
  */
@@ -655,7 +655,7 @@ function kindPass(onRef: RepoSnapshot, reviewed: readonly string[], claimFacts: 
     }
     facts.push({
       name: 'finding-kinds',
-      value: `of ${reviewed.length} done tickets with a review record, ${counted.length} counted, ${before} claimed before finding kinds were recorded (${FINDING_KIND_FROM}), ${unreadable.length} skipped because their claim release cannot be read${skippedIds(unreadable)}`,
+      value: `of ${reviewed.length} done tickets with a version 2 review record holding a Must or Should finding, ${counted.length} counted, ${before} claimed before finding kinds were recorded (${FINDING_KIND_FROM}), ${unreadable.length} skipped because their claim release cannot be read${skippedIds(unreadable)}`,
     });
     facts.push({ name: 'finding-kind-other', value: `${other} of ${findings} counted Must and Should findings are kind other` });
     const named = existingKinds(counted, names.exists);

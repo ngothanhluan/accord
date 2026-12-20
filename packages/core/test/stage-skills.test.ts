@@ -742,11 +742,11 @@ it('risk:regression record.md and lane S step 4 name the places-checked and re-r
       for (const p of marks) if (!(path.endsWith('/lane-s.md') && cliKeyed.has(p)) && !low.includes(p.toLowerCase())) bad.push(path + ' lacks: ' + p);
     }
     const rec = everyFile.get(stagePath('review', 'record', dir)) ?? '';
-    if (!rec.includes('`places checked: <n>:')) bad.push(stagePath('review', 'record', dir) + ' lacks the places checked: line it copies from');
+    if (!rec.includes('`places checked: <r>.<n>: …`')) bad.push(stagePath('review', 'record', dir) + ' lacks the qualified places checked: line it copies from');
     // D-18: the asks that make the executor and the re-reviewer write what the marks need ride in skills every tool renders
     const skill = everyFile.get(stagePath('review', undefined, dir)) ?? '';
     const step4 = skill.slice(skill.indexOf('4. **Classify.**'), skill.indexOf('5. **Converged**'));
-    for (const p of ['ask for one `places checked: <n>: <path>[:<line>], …` line per finding', '<r>.<n>: ADDRESSED <path>:<line>']) {
+    for (const p of ['ask for one `places checked: <r>.<n>: <path>[:<line>], …` line per finding', '<r>.<n>: ADDRESSED <path>:<line>']) {
       if (!step4.includes(p)) bad.push(stagePath('review', undefined, dir) + ' step 4 lacks: ' + p);
     }
     const lane = everyFile.get(besidePath('new', 'lane-s.md', dir)) ?? '';

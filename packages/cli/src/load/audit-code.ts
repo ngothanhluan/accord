@@ -1,7 +1,7 @@
 // The time-boxed read of the tracked tree for `accord audit` group 4: line counts and slop pattern hits of the tracked source files, so the longest and the most hit ones are named. It reads only paths `git ls-files` already listed for
-// the audit, so it starts no git process, and it never follows a link.
-import { lstatSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+// the audit, so it starts no git process, and it never follows a link: neither a linked file nor a file whose folder resolves to a place outside the repository is read.
+import { lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { dirname, join, sep } from 'node:path';
 import { codeGaps, isArchivePath, isTestFile, maxFileLines, normaliseText, slopHitsOfText, slopSkipped, slopSpec, UNSCANNED } from '@accord-dev/accord-core';
 import type { AuditFact, AuditGap, SkillFile } from '@accord-dev/accord-core';
 import type { CommandContext } from '../run.js';
@@ -33,9 +33,44 @@ function lineCount(text: string): number {
   return text !== '' && !text.endsWith('\n') ? n + 1 : n;
 }
 
-/** The text of one tracked file, or undefined when it is not a regular file, is over the size cap, holds a NUL byte near its start, or is gone. */
-function readTracked(path: string): string | undefined {
+/** What the real-path checks of one audit run share: the repository root's real path and the answer already found for each folder, so a folder of many files costs one real-path call. */
+interface Roots {
+  rootReal: string | undefined;
+  folders: Map<string, boolean>;
+}
+
+/** The real path of a folder or file, spelled by one function for the root and every folder so short names and drive letters compare alike; undefined when it cannot be resolved. */
+function realOf(path: string): string | undefined {
   try {
+    return realpathSync.native(path);
+  } catch {
+    return undefined;
+  }
+}
+
+/** True when the real path of `folder` is the repository root or lies under it; letter case is ignored on Windows, where paths compare that way. */
+function folderInside(roots: Roots, folder: string): boolean {
+  const known = roots.folders.get(folder);
+  if (known !== undefined) return known;
+  const rootReal = roots.rootReal;
+  const real = rootReal === undefined ? undefined : realOf(folder);
+  let inside = false;
+  if (rootReal !== undefined && real !== undefined) {
+    const fold = (p: string): string => (process.platform === 'win32' ? p.toLowerCase() : p);
+    const root = fold(rootReal);
+    const here = fold(real);
+    inside = here === root || here.startsWith(root.endsWith(sep) ? root : root + sep);
+  }
+  roots.folders.set(folder, inside);
+  return inside;
+}
+
+/** The text of one tracked file (`rel` under the repository), or undefined when its folder resolves outside the repository, it is not a regular file, is over the size cap, holds a NUL byte near its start, or is gone. */
+function readTracked(roots: Roots, rel: string): string | undefined {
+  if (roots.rootReal === undefined) return undefined;
+  const path = join(roots.rootReal, rel);
+  try {
+    if (!folderInside(roots, dirname(path))) return undefined;
     const stat = lstatSync(path);
     if (!stat.isFile() || stat.size > TREE_FILE_MAX) return undefined;
     const bytes = readFileSync(path);
@@ -47,12 +82,12 @@ function readTracked(path: string): string | undefined {
 }
 
 /** The tracked copies `accord skills sync` writes that still equal their render: a copy edited by hand is not exempt, so it is counted and scanned like any other file. */
-function exactCopies(root: string, tracked: readonly string[], rendered: readonly SkillFile[]): string[] {
+function exactCopies(roots: Roots, tracked: readonly string[], rendered: readonly SkillFile[]): string[] {
   const present = new Set(tracked);
   const same: string[] = [];
   for (const f of rendered) {
     if (!present.has(f.path)) continue;
-    const text = readTracked(join(root, f.path));
+    const text = readTracked(roots, f.path);
     if (text !== undefined && normaliseText(text) === f.text) same.push(f.path);
   }
   return same;
@@ -62,7 +97,8 @@ function exactCopies(root: string, tracked: readonly string[], rendered: readonl
 export function auditCode(ctx: CommandContext, tracked: readonly string[], deps: CodeDeps): { facts: AuditFact[]; gaps: AuditGap[] } {
   const config = ctx.snapshot.config;
   const bound = maxFileLines(config);
-  const exempt = exactCopies(ctx.root, tracked, deps.rendered());
+  const roots: Roots = { rootReal: realOf(ctx.root), folders: new Map() };
+  const exempt = exactCopies(roots, tracked, deps.rendered());
   // a finished ticket's files under the archive are never opened here, however large: the audit answers as without them
   const candidates = tracked.filter((p) => !isArchivePath(p) && !notSource(p) && !slopSkipped(p, config?.generated ?? [], exempt));
   const spec = slopSpec(ctx.snapshot);
@@ -78,7 +114,7 @@ export function auditCode(ctx: CommandContext, tracked: readonly string[], deps:
       cutAt = scanned;
       break;
     }
-    const text = readTracked(join(ctx.root, path));
+    const text = readTracked(roots, path);
     if (text === undefined) {
       skipped++;
       continue;

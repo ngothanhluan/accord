@@ -7,6 +7,8 @@
 import { capRulesOf, changedTestNote, claimPinBefore, firstMainSlice, gateDone, gatePlan, gateReady, mapLayoutOf, mapPathOf, renderText, REPOS_FROM, sliceScope, stageOff, workOf } from '@accord-dev/accord-core';
 import type { RepoSnapshot, SliceScope } from '@accord-dev/accord-core';
 import { gitAfterReview, gitBranchCommits, gitContentSince, gitPlanHistory, gitRecordsSinceFor, gitRepoFacts, gitRepoHeads, gitReviewCommit, gitReviewFact, UsageError, withDefaultRef, withReturnFacts } from '../load/fs.js';
+import { withAnswersFacts } from '../load/answers-facts.js';
+import { withEvidenceBytes } from '../load/evidence-bytes.js';
 import { gitBaseRecords } from '../load/base-records.js';
 import { doneOnDefaultBranch, doneRefusal } from '../load/done-on-default.js';
 import { refuseIgnoredAccord } from '../load/ignored.js';
@@ -137,7 +139,8 @@ export function gate(
   let list: ReturnType<typeof render> | undefined;
   const rendered = (): ReturnType<typeof render> => (list ??= render()); // at most one render per command, for the two readers
   // Phase 11 D-05 (11-ac-6): Done also holds each recorded review round against the team lenses its own package printed, recomputed from git and the default branch's lens files, as `accord round` does.
-  const withFacts = which === 'done' ? withSlopFacts(ctx.root, withLensFacts(ctx.root, withSecurityFacts(ctx.root, withRefs, id, rendered), id), id, rendered) : withRefs;
+  // The owner-check answers paths of a ui ticket are judged by path alone (the answers file is never opened), and each evidence screenshot's first bytes are read, for gate.owner-answers-inside and gate.ui-evidence-bytes.
+  const withFacts = which === 'done' ? withEvidenceBytes(ctx.root, withAnswersFacts(ctx.root, withSlopFacts(ctx.root, withLensFacts(ctx.root, withSecurityFacts(ctx.root, withRefs, id, rendered), id), id, rendered), id), id) : withRefs;
   // Phase 15 D-06: a `--slice` run also holds the measured size of that slice, for gate.slice-diff-large; no flag reads nothing, and a size git could not measure is no fact.
   const measured = which === 'done' && scope !== undefined && scope.widened !== true ? gitSliceSize(ctx.root, ctx.snapshot, id, scope.n, rendered) : undefined;
   const sized = measured === undefined ? withFacts : { ...withFacts, sliceSize: { ...withFacts.sliceSize, [id]: measured } };

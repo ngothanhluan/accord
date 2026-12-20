@@ -50,14 +50,16 @@ export function enforcedByTarget(token: string): EnforcedByTarget {
 }
 
 /**
- * True when a target reads as a path: it starts `./`, ends `/`, or its last segment ends in a dot and one to five letters or digits. A target starting `@` is a scoped rule id.
+ * True when a target reads as a path: it starts `./`, ends `/`, or holds a `/` and its last segment ends in a dot and one to five letters or digits. A target starting `@` is a scoped rule id.
+ * A target with no `/` is a path only when `paths` (the tracked paths of the repository) holds it: a rule id such as `ruff.E501` ends the way a file name does, so its shape alone cannot tell it from one.
+ * The cost is that an untracked file named without a folder, such as `Makefile.am`, gets no missing-path warning; the audit then reports it as a rule id that names no rule, so it is still named once.
  * A rule id such as `no-restricted-imports`, `import/no-cycle` or `E501` is not a path, and only a linter's own config text can say whether it names a rule.
  */
-export function looksLikePath(target: string): boolean {
+export function looksLikePath(target: string, paths: ReadonlySet<string>): boolean {
   if (target.startsWith('@')) return false;
   if (target.startsWith('./') || target.endsWith('/')) return true;
-  const last = target.slice(target.lastIndexOf('/') + 1);
-  return EXTENSION.test(last);
+  if (!target.includes('/')) return paths.has(target);
+  return EXTENSION.test(target.slice(target.lastIndexOf('/') + 1));
 }
 
 /** True when `target` names a path of `paths` (a `./` start dropped), or, for a target ending `/`, a folder holding at least one of them. */
@@ -82,7 +84,7 @@ export function conventionsEnforcedBy(snapshot: RepoSnapshot): Omit<Finding, 'le
     const named = enforcedByTarget(target);
     // a rule id, a test file and prose are not judged here; an explicit path: target is a path whatever its shape, a bare target only when it reads as one
     if (named.kind === 'lint' || named.kind === 'test' || named.kind === 'prose') continue;
-    if (named.kind === 'bare' && !looksLikePath(named.value)) continue;
+    if (named.kind === 'bare' && !looksLikePath(named.value, paths)) continue;
     if (targetPresent(paths, named.value)) continue;
     out.push({
       file: CONVENTIONS_FILE,

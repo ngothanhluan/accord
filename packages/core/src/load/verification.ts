@@ -10,7 +10,7 @@ import { REPO_NAME } from './work.js';
 const BLOCK = /^@(ac-[1-9][0-9]*)\b\s*(.*)$/;
 /** Phase 11 D-10, D-16: the four tiers a `@ui` pass names; core/gate/ui-evidence.ts holds the same list as UI_TIERS. */
 const TIERS = ['command', 'verifier', 'manual', 'owner check'] as const;
-const LABELS = /^(?:Tier|Evidence commit|Owner|UI repository):/;
+const LABELS = /^(?:Tier|Evidence commit|Owner|UI repository|Answers):/;
 const tagOf = (s: Section): string | undefined => BLOCK.exec(s.heading)?.[1];
 const UI_REPOSITORY = /^UI repository:\s*(\S+)\s+(\S+)\s*$/;
 
@@ -125,6 +125,12 @@ export function parseVerification(
     const ownerLine = lines.find((l) => /^Owner:/.test(l.text));
     const ownerWords = ownerLine === undefined ? undefined : /^Owner:\s*"([^"]*)"\s*$/.exec(ownerLine.text)?.[1].trim();
     const owner = ownerWords === undefined || ownerWords === '' ? undefined : ownerWords;
+    // an Owner: line that gives no owner (words with a double quote inside them, no quotes, or no words) is named by the gate, with its line, instead of being taken for a missing line
+    const ownerLineUnread = ownerLine !== undefined && owner === undefined ? ownerLine.line : undefined;
+    // the first Answers: line with a value: the path of the file the owner's answers were written to; a bare `Answers:` reads as no answers path
+    const answersLine = lines.find((l) => /^Answers:/.test(l.text));
+    const answersValue = answersLine === undefined ? undefined : /^Answers:\s*(.*)$/.exec(answersLine.text)?.[1].trim().replace(/^(["'`])(.*)\1$/, '$2').trim();
+    const answers = answersLine === undefined || answersValue === undefined || answersValue === '' ? undefined : { path: answersValue, line: answersLine.line };
     const uiRepoLines = lines.filter((l) => /^UI repository:/.test(l.text));
     const uiRepo = uiRepoLines.length === 0 ? undefined : uiRepoOf(uiRepoLines[0].text);
     if (uiRepoLines.length > 0 && uiRepo === undefined) {
@@ -141,13 +147,18 @@ export function parseVerification(
 
     const at = lines.findIndex((l) => /^Evidence:/.test(l.text));
     let evidence = '';
+    let evidenceWithLabels = '';
     if (at >= 0) {
       const first = /^Evidence:\s*(.*)$/.exec(lines[at].text)?.[1] ?? '';
-      // the three labels above are not evidence text: the owner's words must never stand for a cited path
-      evidence = [first, ...lines.slice(at + 1).filter((l) => !LABELS.test(l.text)).map((l) => l.text)]
-        .map((t) => t.trimEnd())
-        .join('\n')
-        .trim();
+      const joined = (rest: { text: string }[]): string =>
+        [first, ...rest.map((l) => l.text)]
+          .map((t) => t.trimEnd())
+          .join('\n')
+          .trim();
+      // the label lines are not evidence text: the owner's words must never stand for a cited path
+      evidence = joined(lines.slice(at + 1).filter((l) => !LABELS.test(l.text)));
+      // a ticket claimed before the labels were set aside reads them as evidence, as that release did
+      evidenceWithLabels = joined(lines.slice(at + 1));
     }
 
     blocks.push({
@@ -156,9 +167,12 @@ export function parseVerification(
       line: section.line,
       ...(valid ? { result } : {}),
       evidence,
+      evidenceWithLabels,
       ...(tier === undefined ? {} : { tier }),
       ...(evidenceCommit === undefined ? {} : { evidenceCommit }),
       ...(owner === undefined ? {} : { owner }),
+      ...(ownerLineUnread === undefined ? {} : { ownerLineUnread }),
+      ...(answers === undefined ? {} : { answers }),
       ...(uiRepo === undefined ? {} : { uiRepo }),
       ...(uiRepoLines.length > 0 && uiRepo === undefined ? { uiRepoUnread: uiRepoLines[0].line } : {}),
     });

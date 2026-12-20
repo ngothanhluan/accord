@@ -98,7 +98,7 @@ import {
   ticketTitle,
   ticketUnknown,
 } from './ready.js';
-import { uiEvidenceMissing, uiRepoUnknown } from './ui-evidence.js';
+import { ownerAnswersInside, uiEvidenceBytes, uiEvidenceMissing, uiRepoUnknown } from './ui-evidence.js';
 import { screenUnmarked } from './screen.js';
 import {
   commitAfterReview,
@@ -358,6 +358,10 @@ export const DONE_RULES: readonly GateRule[] = [
   { id: 'gate.result-not-pass', level: 'error', profiles: ['build', 'maintain'], check: resultNotPass },
   // Phase 11 D-10, D-11, D-16: a `@ui` pass names its tier and holds that tier's evidence; behind UI_EVIDENCE_FROM through claimPinBefore. Lane S and lane R Done tables hold no verification.md, so no row there
   { id: 'gate.ui-evidence-missing', level: 'error', profiles: ['build', 'maintain'], check: uiEvidenceMissing },
+  // the owner's answers file recorded inside the repository; behind ANSWERS_PATH_FROM through claimPinBefore, on the host fact `answersFacts`
+  { id: 'gate.owner-answers-inside', level: 'error', profiles: ['build', 'maintain'], check: ownerAnswersInside },
+  // an evidence screenshot that is empty or no image: a warning only, from the host fact `evidenceBytes`; it takes no cut-off since it adds no error
+  { id: 'gate.ui-evidence-bytes', level: 'warning', profiles: ['build', 'maintain'], check: uiEvidenceBytes },
   SCREEN_UNMARKED,
   { id: 'gate.commit-missing', level: 'error', profiles: ['build', 'maintain'], check: commitMissing },
   { id: 'gate.sha-too-short', level: 'error', profiles: ['build', 'maintain'], check: shaTooShort },

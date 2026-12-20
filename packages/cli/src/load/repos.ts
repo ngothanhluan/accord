@@ -23,7 +23,8 @@ export interface RepoPath {
 }
 
 /** What a repository resolves to: a verified clone's path, or the text that says why it is not usable (one line, starting with `<name>:`). */
-export type Resolved = { path: string; how: 'stored' | 'found' } | { refused: string };
+/** A clone path, or the refusal line; `missing` marks a refusal that says no clone of the repository is on this machine (not found), as against one that found a clone it will not use. */
+export type Resolved = { path: string; how: 'stored' | 'found' } | { refused: string; missing?: true };
 
 /** A path with forward slashes only (`C:\Work\tools` is `C:/Work/tools`): the form stored, printed and compared. */
 export const toPosix = (p: string): string => p.replace(/\\/g, '/');
@@ -252,12 +253,12 @@ export function resolveRepo(root: string, config: Pick<AccordConfig, 'repos'> | 
       return { path: canonical(scan.found[0]), how: 'found' };
     }
     const more = scan.capped ? `; the folder ${dirname(mainCheckoutOf(root))} holds more than ${SCAN_LIMIT} entries, so it was not searched to the end` : '';
-    return { refused: `${name}: not found - ${ways(name, entry.remote, root)}${more}` };
+    return { refused: `${name}: not found - ${ways(name, entry.remote, root)}${more}`, missing: true };
   }
   const check = checkClone(stored.path, entry.remote);
   if (check.ok) return { path: canonical(stored.path), how: 'stored' };
   if (check.why === 'origin') {
     return { refused: `${name}: refused - the clone at ${stored.path} has origin ${check.origin === undefined ? 'none' : redactUrl(check.origin)}, not ${redactUrl(entry.remote)} (repos.${name}.remote), so the stored path was not used; give the right clone with accord repos set ${name} <path>` };
   }
-  return { refused: `${name}: not found - the stored path ${stored.path} is no longer a clone; ${ways(name, entry.remote, root)}` };
+  return { refused: `${name}: not found - the stored path ${stored.path} is no longer a clone; ${ways(name, entry.remote, root)}`, missing: true };
 }

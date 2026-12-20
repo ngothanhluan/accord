@@ -92,8 +92,9 @@ function repoPath(root: string, abs: string): string | undefined {
  * Phase 08.9.3 D-05, D-04: the files of each other repository the report names (`<name>:<path>` in `## Files`, `## New files` or a citation), read by git in that repository's clone at the tip of its default branch.
  * Only a repository the report names and `repos.<name>` of accord/config.yml declares is read, and only then is its clone looked up (`resolveRepo`): a report naming none makes no git call outside this repository.
  * A name config does not declare is left out, so the check fails its paths naming the repository; a clone that is not found (the D-02 line) or has no default branch is a UsageError, never a repository silently left out.
+ * With `missing` given, a clone that is not found is added to it instead of throwing, and its paths are not judged; a clone that is found but refused, or has no default branch, still throws.
  */
-function otherFacts(ctx: CommandContext, text: string): ScoutFacts['others'] {
+function otherFacts(ctx: CommandContext, text: string, missing?: string[]): ScoutFacts['others'] {
   const names = scoutRepoNames(text);
   if (names.length === 0) return undefined;
   const repos = ctx.snapshot.config?.repos;
@@ -101,7 +102,14 @@ function otherFacts(ctx: CommandContext, text: string): ScoutFacts['others'] {
   for (const name of names) {
     if (repos === undefined || !Object.hasOwn(repos, name)) continue;
     const resolved = resolveRepo(ctx.root, ctx.snapshot.config, name);
-    if ('refused' in resolved) throw new UsageError(resolved.refused);
+    if ('refused' in resolved) {
+      // approve can go on without a clone that is not on this machine, and says so; a clone found but not usable still stops it
+      if (missing !== undefined && resolved.missing === true) {
+        missing.push(name);
+        continue;
+      }
+      throw new UsageError(resolved.refused);
+    }
     const ref = defaultRefOf(resolved.path);
     if (ref === undefined) throw new UsageError(`${name}: the clone at ${resolved.path} has no default branch (origin/HEAD, origin/main, origin/master, main or master), so its files cannot be read; nothing was read`);
     let tip: string;
@@ -123,6 +131,7 @@ function judge(
   path: string | undefined,
   ticket?: string,
   candidates = false,
+  missing?: string[],
 ): ScoutResult {
   let config: string | undefined;
   try {
@@ -131,9 +140,10 @@ function judge(
     config = undefined;
   }
   const rendered = ctx.snapshot.config === undefined ? [] : renderedFiles(ctx.snapshot.config).map((f) => f.path);
-  const others = otherFacts(ctx, text);
+  const others = otherFacts(ctx, text, missing);
   return scoutCheck({
     ...facts,
+    ...(missing === undefined || missing.length === 0 ? {} : { unchecked: new Set(missing) }),
     text,
     rendered,
     ...(candidates ? { candidates } : {}),
@@ -399,8 +409,11 @@ export function commitFacts(root: string, commit: string): Pick<ScoutFacts, 'tra
   };
 }
 
-/** Why `accord approve <id>` must refuse a lane M ticket for want of a scout report, or undefined when it may go on. */
-export function scoutRefusal(ctx: CommandContext, id: string): string | undefined {
+/**
+ * Why `accord approve <id>` must refuse a lane M ticket for want of a scout report, or undefined when it may go on. `missing` receives the names of the other repositories the report names whose clone
+ * is not on this machine: their files are not judged, since an approval needs none of them, and the caller says they were not checked.
+ */
+export function scoutRefusal(ctx: CommandContext, id: string, missing?: string[]): string | undefined {
   const file = 'accord/tickets/' + id + '/scout.md';
   let text: string;
   try {
@@ -414,7 +427,7 @@ export function scoutRefusal(ctx: CommandContext, id: string): string | undefine
   if (parseScoutReport(text).skipped !== undefined) return undefined;
   const commit = hasLocalChanges(ctx.root, file) ? undefined : lastCommitOf(ctx.root, file);
   const facts = commit === undefined ? workingFacts(ctx.root) : commitFacts(ctx.root, commit);
-  const result = judge(ctx, facts, text, file);
+  const result = judge(ctx, facts, text, file, undefined, false, missing);
   if (result.failures.length === 0) return undefined;
   const where = commit === undefined ? 'on the working tree, since it has uncommitted changes' : 'at commit ' + commit.slice(0, 12) + ', the commit that last changed it';
   return (

@@ -22,6 +22,8 @@ export interface ScoutFacts {
   // Phase 08.9.3 D-05: the files of each other repository the report names (`<name>:<path>`), as that repository's own tracked list and reads at its default-branch tip, keyed by the repository name. A name absent from the map is a
   // repository the report names and the host could not offer (config declares no such `repos.<name>`): each path of it fails, naming the repository.
   others?: ReadonlyMap<string, Pick<ScoutFacts, 'tracked' | 'read'>>;
+  // The repositories the report names whose clone is not on this machine: nothing of theirs is read, so no path or citation of them is judged. The host says so to the person; it is never a pass of those files.
+  unchecked?: ReadonlySet<string>;
   // Phase 9 D-05: judge the wiring candidates of the reply's `## Files` (a check of a fresh reply); off for a saved report, an approval and the offline scorers, which ask for no candidate (R4)
   candidates?: boolean;
 }
@@ -200,7 +202,7 @@ function otherFilesOf(map: ScoutFacts['others']): OtherFiles | undefined {
 const notDeclared = (repo: string): string => `the report names repository ${repo}, and accord/config.yml has no repos.${repo}`;
 
 /** The failures of citations whose path is already expanded: a path git does not track, one that cannot be read, a line beyond the file. Each tracked cited path is read once. */
-function citationProblems(citations: readonly Citation[], trackedSet: ReadonlySet<string>, facts: Pick<ScoutFacts, 'read'>, others?: OtherFiles): string[] {
+function citationProblems(citations: readonly Citation[], trackedSet: ReadonlySet<string>, facts: Pick<ScoutFacts, 'read'>, others?: OtherFiles, unchecked?: ReadonlySet<string>): string[] {
   const failures: string[] = [];
   const own = citations.filter((c) => otherPath(c.path) === undefined);
   const cited = [...new Set(own.map((c) => c.path).filter((p) => trackedSet.has(p)))];
@@ -218,6 +220,7 @@ function citationProblems(citations: readonly Citation[], trackedSet: ReadonlySe
     const where = 'citation ' + c.text + ' does not resolve: ';
     const other = otherPath(c.path);
     if (other !== undefined) {
+      if (unchecked?.has(other.repo) === true) continue;
       if (others?.facts(other.repo) === undefined) {
         failures.push(where + notDeclared(other.repo));
         continue;
@@ -297,18 +300,20 @@ export function scoutCheck(facts: ScoutFacts): ScoutResult {
     if (other === undefined) {
       // Patch 0.25.1 (Phase 10 live check, BUG-LN-27): the line says what the scout can fix alone on a retry; a bullet that is no tracked path still fails
       if (!trackedSet.has(path)) fail('files-untracked', '## Files lists ' + path + ', which git does not track; ## Files takes one tracked path per bullet in backticks, and labels and notes go under ## Facts');
-    } else if (others?.facts(other.repo) === undefined) fail('files-other-repo', '## Files lists ' + path + ': ' + notDeclared(other.repo));
+    } else if (facts.unchecked?.has(other.repo) === true) continue;
+    else if (others?.facts(other.repo) === undefined) fail('files-other-repo', '## Files lists ' + path + ': ' + notDeclared(other.repo));
     else if (!others.holds(other.repo, other.path)) fail('files-other-repo', '## Files lists ' + path + ', which git does not track in repository ' + other.repo);
   }
   for (const path of report.newFiles) {
     const other = otherPath(path);
     if (other === undefined) {
       if (trackedSet.has(path)) fail('new-files-tracked', '## New files lists ' + path + ', which git already tracks');
-    } else if (others?.facts(other.repo) === undefined) fail('new-files-other-repo', '## New files lists ' + path + ': ' + notDeclared(other.repo));
+    } else if (facts.unchecked?.has(other.repo) === true) continue;
+    else if (others?.facts(other.repo) === undefined) fail('new-files-other-repo', '## New files lists ' + path + ': ' + notDeclared(other.repo));
     else if (others.holds(other.repo, other.path)) fail('new-files-other-repo', '## New files lists ' + path + ', which git already tracks in repository ' + other.repo);
   }
 
-  for (const c of citationProblems(citations, trackedSet, facts, others)) fail('citation', c);
+  for (const c of citationProblems(citations, trackedSet, facts, others, facts.unchecked)) fail('citation', c);
 
   const own = report.absent.length > 0 ? ownFiles(facts, tracked) : new Set<string>();
   for (const row of report.absent) {

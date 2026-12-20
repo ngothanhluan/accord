@@ -257,12 +257,15 @@ const planOf = (base: string): string =>
  * `twoSlices` plus one commit on slice 2 that changes `src/a.ts`, the file slice 1 delivered, and gives the plan a baseline git knows and a third slice (the plan record is a ticket record, so it is no file of any slice).
  * Slice 2's start line is recorded, as `accord slice open` writes it.
  */
-function deliveredBox(o: TwoSlicesOptions = {}): TwoSlices {
+function deliveredBox(o: TwoSlicesOptions & { edit?: boolean } = {}): TwoSlices {
   const box = twoSlices(o);
-  writeFiles(box.dev, { 'src/a.ts': 'a2\n', 'accord/tickets/ST-9/plan.md': planOf(box.base) });
-  commitMsg(box.dev, 'slice 2 fixes slice 1 code');
+  writeFiles(box.dev, { 'accord/tickets/ST-9/plan.md': planOf(box.base), ...(o.edit === false ? {} : { 'src/a.ts': 'a2\n' }) });
+  commitMsg(box.dev, o.edit === false ? 'plan baseline' : 'slice 2 fixes slice 1 code');
   return box;
 }
+/** The fact `accord review-package` and `accord gate done` read for slice 2. */
+const factOf = (dir: string) => withSliceTouched(dir, snapshotOf(dir), 'ST-9', 2).sliceTouched?.['ST-9'];
+const UNREADABLE = "slice 1's branch and pull request cannot be read; every file this slice changes is counted as touching it";
 /** What slice 1 delivered that slice 2 changes, as the host reads it. */
 const touchedOf = (dir: string) => sliceTouched(dir, snapshotOf(dir), 'ST-9', 2);
 const SLICE_1_A = [{ slice: 1, files: ['src/a.ts'], merged: false }];
@@ -284,5 +287,72 @@ it('M4 delivered, branch kept: the same answer, read from the kept branch', () =
   mergeStyle(box.origin, CLAIM, 'squash');
   gitRun(box.dev, 'fetch', '-q', 'origin');
   expect(touchedOf(box.dev)).toEqual(SLICE_1_A);
+  expect(sliceScope(withSliceTouched(box.dev, snapshotOf(box.dev), 'ST-9', 2), 'ST-9', 2)?.earlier).toEqual(['ac-1']);
+});
+
+it('M3 delivered: a squash merge with the branch kept, main moved on, reads slice 1 from its kept branch though the squash commit is not slice 1\'s tip', () => {
+  const box = deliveredBox({ pr: 5 });
+  advanceMain(box.origin, { 'docs.md': 'd\n' });
+  mergeStyle(box.origin, CLAIM, 'squash');
+  gitRun(box.dev, 'fetch', '-q', 'origin');
+  expect(reaches(box.dev, box.s1, 'origin/main')).toBe(false);
+  expect(touchedOf(box.dev)).toEqual(SLICE_1_A);
+});
+
+it('M6 delivered: a fast-forwarded slice 1 with its branch deleted and a later merge commit on main is not empty, it is read through its pull request head', () => {
+  const box = deliveredBox({ pr: 5 });
+  mergeStyle(box.origin, CLAIM, 'ff');
+  pullRef(box.origin, 5, box.s1);
+  mergeStyle(box.origin, SLICE_2, 'merge');
+  deleteBranch(box.origin, CLAIM, box.dev);
+  gitRun(box.dev, 'fetch', '-q', 'origin');
+  expect(touchedOf(box.dev)).toEqual([{ slice: 1, files: ['src/a.ts'], merged: true }]);
+});
+
+it('M7 delivered: a kept slice 1 branch that merged and then gained a commit keeps its merged files and counts the new ones', () => {
+  const box = deliveredBox({ pr: 5 });
+  mergeStyle(box.origin, CLAIM, 'merge');
+  gitRun(box.dev, 'checkout', '-q', CLAIM);
+  writeFiles(box.dev, { 'src/fix.ts': 'f\n' });
+  commitMsg(box.dev, 'slice 1 fix after its merge');
+  gitRun(box.dev, 'push', '-q', 'origin', CLAIM);
+  gitRun(box.dev, 'checkout', '-q', SLICE_2);
+  writeFiles(box.dev, { 'src/fix.ts': 'mine\n' });
+  commitMsg(box.dev, 'slice 2 edits the fix');
+  gitRun(box.dev, 'fetch', '-q', 'origin');
+  expect(touchedOf(box.dev)).toEqual([{ slice: 1, files: ['src/a.ts', 'src/fix.ts'], merged: false }]);
+});
+
+it('M9 delivered: slice 2 synced main after the squash merge, and the fix slice 1 gained later is still slice 1\'s delivered file', () => {
+  const box = deliveredBox({ pr: 5, edit: false });
+  gitRun(box.dev, 'checkout', '-q', CLAIM);
+  writeFiles(box.dev, { 'src/fix.ts': 'f\n' });
+  commitMsg(box.dev, 'slice 1 review fix');
+  gitRun(box.dev, 'push', '-q', 'origin', CLAIM);
+  gitRun(box.dev, 'checkout', '-q', SLICE_2);
+  mergeStyle(box.origin, CLAIM, 'squash');
+  gitRun(box.dev, 'fetch', '-q', 'origin');
+  mergeMsg(box.dev, 'origin/main', 'Sync main');
+  expect(touchedOf(box.dev)).toEqual([{ slice: 1, files: ['src/fix.ts'], merged: false }]);
+});
+
+it('M10 delivered: a stale local slice 1 branch behind origin does not hide the commits origin has', () => {
+  const box = deliveredBox({ pr: 5 });
+  const mate = freshClone(box.origin, CLAIM);
+  writeFiles(mate, { 'src/fix.ts': 'f\n' });
+  commitMsg(mate, 'slice 1 review fix');
+  gitRun(mate, 'push', '-q', 'origin', 'HEAD');
+  gitRun(box.dev, 'fetch', '-q', 'origin');
+  writeFiles(box.dev, { 'src/fix.ts': 'mine\n' });
+  commitMsg(box.dev, 'slice 2 edits the fix');
+  expect(gitRun(box.dev, 'rev-parse', `refs/heads/${CLAIM}`).trim()).toBe(box.s1);
+  expect(touchedOf(box.dev)).toEqual([{ slice: 1, files: ['src/a.ts', 'src/fix.ts'], merged: false }]);
+});
+
+it('M13 delivered: no branch, no pull request line and no ref counts every file slice 2 changes as touching slice 1, with one warning and no error', () => {
+  const box = deliveredBox();
+  deleteBranch(box.origin, CLAIM, box.dev);
+  const fact = factOf(box.dev);
+  expect(fact).toEqual({ n: 2, touched: [{ slice: 1, files: ['src/a.ts', 'src/b.ts'], merged: false }], warnings: [UNREADABLE] });
   expect(sliceScope(withSliceTouched(box.dev, snapshotOf(box.dev), 'ST-9', 2), 'ST-9', 2)?.earlier).toEqual(['ac-1']);
 });

@@ -1,7 +1,8 @@
 // GitHub #523 (item 3): which earlier slices a later slice changes. A fix for slice 1's code that lands on slice 2 leaves slice 1's pull request unchanged and nothing re-checks slice 1, so the host reads, for slice n of a sliced ticket,
 // the files slice n's own diff changes (from its start to HEAD) and, for each earlier slice k of this repository, the files k delivered (from k's start to k's tip), and keeps the intersection. A path that is a ticket record or one of
-// the config's `generated:` paths is not a file k delivered. `merged` says whether k's tip is already an ancestor of the default ref (a git proxy: a squash merge leaves it false). Every failure is `{ error }`, and the readers then
-// treat every earlier slice as touched (fail closed). The fact costs one diff per earlier slice and is read only by `accord review-package` on a slice branch and by `accord gate done` for slice n of 2 or more; nothing here writes and no
+// the config's `generated:` paths is not a file k delivered. `merged` says whether k's tip is already an ancestor of the default ref (a git proxy: a squash merge leaves it false). k's tip is its branch or, once that is gone, its pull request head
+// (`sliceTipOf`); when neither can be read every file slice n changes counts as touching k and the fact carries one warning, so the delivered set is never smaller than what k changed. An error is left for a slice with no home,
+// a start no source gives and a failing git call, and the readers then treat every earlier slice as touched (fail closed). The fact costs one diff per earlier slice and is read only by `accord review-package` on a slice branch and by `accord gate done` for slice n of 2 or more; nothing here writes and no
 // `gh` runs.
 import { execFileSync } from 'node:child_process';
 import { claimPinBefore, isSha, matches, SLICE_CHECKS_FROM, workOf } from '@accord-dev/accord-core';
@@ -45,9 +46,10 @@ function isAncestor(root: string, ancestor: string, of: string): boolean {
  * The earlier slices of this repository that slice `n` of ticket `id` changes the delivered files of, in slice order, or `{ error }` when git cannot read a range (no branch of an earlier slice, no start, a failing diff). A
  * slice of another repository is built in that repository's clone, so it is neither the slice asked about nor an earlier slice counted. Each is measured at HEAD (what the package lists) and placed at the first recorded round of
  * slice `n` whose own head, from the slice's start, already changes one of those files (`round`): the round after the `before` rounds of earlier slices that the record counts, so a fix that touches an earlier slice's file in a later
- * round is asked of that round, whose range holds it. The caller decides whether the fact applies (`withSliceTouched`).
+ * round is asked of that round, whose range holds it. An earlier slice whose branch and pull request head cannot be read has every file slice `n` changes counted as touching it, and a line saying so is pushed onto `warnings`.
+ * The caller decides whether the fact applies (`withSliceTouched`).
  */
-export function sliceTouched(root: string, snapshot: RepoSnapshot, id: string, n: number): { error: string } | Touched[] {
+export function sliceTouched(root: string, snapshot: RepoSnapshot, id: string, n: number, warnings: string[] = []): { error: string } | Touched[] {
   try {
     const earlier = (workOf(snapshot, id)?.plan?.slices ?? []).filter((s) => s.repo === undefined && s.n < n).sort((a, b) => a.n - b.n);
     if (earlier.length === 0) return [];
@@ -73,16 +75,23 @@ export function sliceTouched(root: string, snapshot: RepoSnapshot, id: string, n
     const def = defaultRefOf(root);
     const out: Touched[] = [];
     for (const { n: k } of earlier) {
-      const home = sliceHomeOf(snapshot, id, k);
-      const tip = home === undefined ? undefined : sliceTipOf(root, snapshot, id, k, NO_FIND);
-      if (home === undefined || tip === undefined) return { error: `git has no branch for slice ${k}${home === undefined ? '' : ` (${home.branch})`}` };
-      const startK = sliceStart(root, snapshot, id, k, NO_FIND);
-      if (startK === undefined) return { error: `git cannot say where slice ${k} starts` };
-      const delivered = new Set(changedPaths(root, `${startK}...${tip.sha}`).filter(keep));
+      if (sliceHomeOf(snapshot, id, k) === undefined) return { error: `slice ${k} has no place in the plan` };
+      const tip = sliceTipOf(root, snapshot, id, k, NO_FIND);
+      let delivered: Set<string>;
+      if (tip === undefined) {
+        // nothing says where slice k ended: what slice n changes is taken as touching it, which can only report more, never less
+        delivered = mine;
+        if (mine.size > 0) warnings.push(`slice ${k}'s branch and pull request cannot be read; every file this slice changes is counted as touching it`);
+      } else {
+        const startK = sliceStart(root, snapshot, id, k, NO_FIND);
+        if (startK === undefined) return { error: `git cannot say where slice ${k} starts` };
+        // two diverged copies of the branch are both read, so neither hides the other's files
+        delivered = new Set([tip.sha, ...(tip.other === undefined ? [] : [tip.other])].flatMap((end) => changedPaths(root, `${startK}...${end}`).filter(keep)));
+      }
       const files = [...delivered].filter((p) => mine.has(p)).sort();
       if (files.length === 0) continue;
       const first = heads.find((r) => [...mineAt(r)].some((p) => delivered.has(p)));
-      out.push({ slice: k, files, merged: def !== undefined && isAncestor(root, tip.sha, def), ...(first === undefined ? {} : { round: first.j }) });
+      out.push({ slice: k, files, merged: tip !== undefined && def !== undefined && isAncestor(root, tip.sha, def), ...(first === undefined ? {} : { round: first.j }) });
     }
     return out;
   } catch (e) {
@@ -101,7 +110,8 @@ export function withSliceTouched(root: string, snapshot: RepoSnapshot, id: strin
   const slices = workOf(snapshot, id)?.plan?.slices ?? [];
   const own = slices.find((s) => s.n === n);
   if (slices.length < 2 || own === undefined || own.repo !== undefined) return snapshot;
-  const found = sliceTouched(root, snapshot, id, n);
-  const fact = 'error' in found ? found : { n, touched: found };
+  const warnings: string[] = [];
+  const found = sliceTouched(root, snapshot, id, n, warnings);
+  const fact = 'error' in found ? found : { n, touched: found, ...(warnings.length === 0 ? {} : { warnings }) };
   return { ...snapshot, sliceTouched: { ...snapshot.sliceTouched, [id]: fact } };
 }

@@ -95,13 +95,13 @@ it("risk:regression a ticket record and a generated path both slices change are 
   expect(section(r.out), r.out).toBeUndefined();
 }, 300_000);
 
-it("risk:data-loss a slice start git cannot read prints `(cannot tell: <why>)`, never an empty or absent section (#523 item 3)", async () => {
+it("risk:data-loss an earlier slice whose branch and pull request cannot be read is counted as touched by every file slice 2 changes, never an empty or absent section (#523 item 3)", async () => {
   const repo = twoSlices('0.34.0');
-  // slice 2's start now falls back to the default branch when nothing records it, so the start is read; with the claim branch renamed there is still no branch of slice 1 to measure its delivered files from
+  // slice 2's start falls back to the default branch when nothing records it; with the claim branch renamed there is no branch of slice 1 and no pull request line, so nothing says what slice 1 delivered
   gitRun(repo, 'branch', '-m', 't/T-1', 'work');
   const r = await run(['review-package', 'T-1'], repo);
   expect(r.code, r.out + r.err).toBe(0);
-  expect(section(r.out)?.split('\n')[2], r.out).toMatch(/^\(cannot tell: git has no branch for slice 1 \(t\/T-1\)\)$/);
+  expect(section(r.out)?.split('\n')[2], r.out).toBe('slice 1 (not merged yet): src/a.ts, src/two.ts — criteria: `@ac-1` export writes a csv');
 }, 300_000);
 
 it('risk:compat a ticket claimed before SLICE_CHECKS_FROM gets no `## Earlier slices touched` section, though slice 2 changes slice 1\'s file (#523 item 3)', async () => {

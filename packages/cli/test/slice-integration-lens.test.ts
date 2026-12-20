@@ -104,13 +104,13 @@ it('risk:compat an untouched slice 2, an unsliced ticket and a ticket claimed at
   expect((await roundOut(unsliced)).out).not.toContain('slice-integration');
 }, 300_000);
 
-it('risk:data-loss a slice start git cannot read is a refusal of accord round naming why, never a silent pass (#523 item 3)', async () => {
+it('risk:data-loss an earlier slice git cannot read is counted as touched, so accord round still asks for the lens and never passes silently (#523 item 3)', async () => {
   const repo = twoSlices('0.34.0', true, ['No findings', YES]);
-  // slice 2's start falls back to the default branch when nothing records it; with the claim branch renamed there is no branch of slice 1 to read its delivered files from, and that is what the refusal names
+  // slice 2's start falls back to the default branch when nothing records it; with the claim branch renamed there is no branch of slice 1 and no pull request line, so every file slice 2 changes counts as touching slice 1
   gitRun(repo, 'branch', '-m', 't/T-1', 'work');
   const r = await roundOut(repo);
   expect(r.code, r.out).toBe(1);
-  expect(r.out).toContain('git has no branch for slice 1 (t/T-1)');
+  expect(r.out).toContain('the round records no "Lens: slice-integration ran"');
 }, 300_000);
 
 it('risk:regression accord review-package --lens slice-integration --round <k> writes round k\'s range with the lens block and the touched criteria, and refuses a ticket with nothing touched (#523 item 3)', async () => {

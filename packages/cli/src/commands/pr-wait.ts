@@ -5,7 +5,7 @@
 // Every line it prints is a row of the output grammar in 15-06-PLAN.md (P1 to P2 progress, F1 to F5 final with exit 0, U1 and U2 with exit 2): the last stdout line of a run is one final line.
 import { rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { baseMovable, blockHead, headCommitDate, loadSnapshot, newestPr, prOf, prWaitVerdict, SAFE_BRANCH, trackerLine, workOf } from '@accord-dev/accord-core';
+import { baseMovable, blockHead, GH_COMMIT_CAP, headCommitDate, loadSnapshot, newestCommitDate, newestPr, prOf, prWaitVerdict, SAFE_BRANCH, trackerLine, workOf } from '@accord-dev/accord-core';
 import type { InlineComment, PrRef, PrView, WaitVerdict } from '@accord-dev/accord-core';
 import pkg from '../../package.json' with { type: 'json' };
 import { gitDefaultRef, loadFromFs, UsageError } from '../load/fs.js';
@@ -177,11 +177,12 @@ export function prWait(ctx: CommandContext, id: string): number {
   const limitMs = limitOf(ctx);
   ctx.stdout.write(`pr-wait: watching #${found.number} ${found.url}, limit ${limitMs / 60_000} minutes\n`);
   const told = new Map<string, number>();
+  const dates = new Map<string, string>();
   const regenerated = new Map<number, string>();
   const noticed = new Map<number, string>();
   const poll = (): WaitVerdict => {
     const view = viewOf(ctx, found.number);
-    const verdict = judgeView(ctx, view, self, told);
+    const verdict = judgeView(ctx, view, self, told, dates);
     keepBlock(ctx, id, undefined, view, regenerated, noticed);
     return verdict;
   };
@@ -199,11 +200,39 @@ function viewOf(ctx: CommandContext, n: number, repo?: string): Seen {
   return { ...(JSON.parse(gh(ctx, ['pr', 'view', String(n), '--json', VIEW_FIELDS], repo)) as Seen), number: n };
 }
 
-function judgeView(ctx: CommandContext, view: Seen, self: string, told: Map<string, number>, repo?: string): WaitVerdict {
+/** A committed date as the api prints it: an ISO 8601 instant with a zone, nothing else. */
+const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
+
+/**
+ * The date after which an item of the pull request is new: its head commit's. `gh pr view` lists 100 commits at most, so for a longer pull request the list does not hold the head commit and `headCommitDate` is empty;
+ * the head commit is then read with one `gh api` call, once for each head (`dates` keeps it, so a quiet wait does not ask at every poll). A read that fails or answers something that is not a date keeps the newest
+ * listed date, the side that counts more items as new, and is asked again at the next poll.
+ */
+function sinceOf(ctx: CommandContext, view: Seen, dates: Map<string, string>, repo?: string): string {
+  const listed = headCommitDate(view);
+  if (listed !== '' || (view.commits?.length ?? 0) < GH_COMMIT_CAP) return listed;
+  const oid = view.headRefOid;
+  const fallback = newestCommitDate(view);
+  if (typeof oid !== 'string' || !/^[0-9a-f]{40}$/.test(oid)) return fallback;
+  const key = `${repo ?? ''}@${oid}`;
+  const known = dates.get(key);
+  if (known !== undefined) return known;
+  try {
+    const date = gh(ctx, ['api', `repos/{owner}/{repo}/commits/${oid}`, '--jq', '.commit.committer.date'], repo).trim();
+    if (!ISO_INSTANT.test(date) || Number.isNaN(Date.parse(date))) return fallback;
+    dates.set(key, date);
+    return date;
+  } catch {
+    return fallback;
+  }
+}
+
+function judgeView(ctx: CommandContext, view: Seen, self: string, told: Map<string, number>, dates: Map<string, string>, repo?: string): WaitVerdict {
   const n = view.number as number;
   // a merged or closed state needs nothing else, so a failing list of inline comments never hides it
-  const inline = view.state === 'MERGED' || view.state === 'CLOSED' ? [] : inlineOf(gh(ctx, ['api', `repos/{owner}/{repo}/pulls/${n}/comments`, '--paginate', '--jq', INLINE_JQ], repo));
-  const verdict = prWaitVerdict(view, inline, { since: headCommitDate(view), self });
+  const ended = view.state === 'MERGED' || view.state === 'CLOSED';
+  const inline = ended ? [] : inlineOf(gh(ctx, ['api', `repos/{owner}/{repo}/pulls/${n}/comments`, '--paginate', '--jq', INLINE_JQ], repo));
+  const verdict = prWaitVerdict(view, inline, { since: ended ? '' : sinceOf(ctx, view, dates, repo), self });
   // a count of ignored items is kept per pull request; the same number in two repositories is two pull requests
   const key = `${repo ?? ''}#${n}`;
   if ((verdict.kind === 'pending' || verdict.kind === 'feedback') && verdict.ignored > (told.get(key) ?? 0)) {
@@ -480,6 +509,7 @@ function prWaitSliced(ctx: CommandContext, id: string, claimBranch: string, numb
   const first = current();
   ctx.stdout.write(`pr-wait: watching #${(first.pr as PrRef).number} (slice ${first.k} of ${count}) ${linkOf(first, first.pr as PrRef)}, limit ${limitMs / 60_000} minutes\n`);
   const told = new Map<string, number>();
+  const dates = new Map<string, string>();
   const regenerated = new Map<number, string>();
   const noticed = new Map<number, string>();
   const attempts = new Map<number, number>(); // how often gh was asked to move the base of each slice's pull request: a refusal is tried once more at the next poll, never at every one (a blip passes, a real refusal stops)
@@ -505,7 +535,7 @@ function prWaitSliced(ctx: CommandContext, id: string, claimBranch: string, numb
     const seen = new Map<SliceWatch, { view: Seen; verdict: WaitVerdict }>();
     for (const w of open) {
       const view = viewOf(ctx, (w.pr as PrRef).number, w.ghRepo);
-      seen.set(w, { view, verdict: judgeView(ctx, view, self, told, w.ghRepo) });
+      seen.set(w, { view, verdict: judgeView(ctx, view, self, told, dates, w.ghRepo) });
     }
     // GitHub #523 (item 3): the block of each open pull request of this repository follows its head
     for (const [w, s] of seen) if (w.repo === undefined) keepBlock(ctx, id, w.k, s.view, regenerated, noticed);

@@ -179,3 +179,71 @@ it('risk:regression finalLine of a pull request of this repository is the line i
   const down = { kind: 'unreadable', failed: 5, streak: 5, last: 'HTTP 401' } as const;
   expect(finalLine(down, 12, 'web')).toBe(finalLine(down, 12));
 });
+
+const OID = 'a'.repeat(40);
+const TRUE_HEAD = '2026-11-25T12:00:00Z';
+const LATE = { author: { login: 'zed-collab' }, authorAssociation: 'COLLABORATOR', createdAt: AFTER };
+/** A view of a pull request with `n` listed commits, all dated HEAD, and a head commit the list may not hold. */
+const listed = (n: number, extra: Record<string, unknown> = {}): Record<string, unknown> => ({ commits: Array.from({ length: n }, () => ({ committedDate: HEAD })), headRefOid: OID, ...extra });
+const commitReads = (): { args: string[]; repo: string | undefined }[] => gh.calls.filter((c) => c.args[0] === 'api' && /\/commits\//.test(c.args[1])).map((c) => ({ args: c.args, repo: c.opts.env?.GH_REPO }));
+
+it('risk:regression a pull request whose commit list is cut at 100 takes since from the head commit read once, so an older comment is not feedback', async () => {
+  const r = reposCopy();
+  await planned(r, [{ n: 1, repo: 'tools' }, { n: 2 }]);
+  fakeClock();
+  world(
+    [
+      { number: 41, repo: TOOLS, head: 'slice/ST-9/1', base: 'main', list: 'OPEN', views: [listed(100, { comments: [LATE] }), listed(100, { comments: [LATE] }), listed(100, { comments: [LATE] }), MERGED] },
+      { number: 57, repo: '', head: CLAIM, base: 'main', list: 'OPEN', draft: true, views: [{}] },
+    ],
+    TRUE_HEAD,
+  );
+  const res = await run(['pr', 'wait', 'ST-9'], r.svc);
+  expect(res.code, res.out + res.err).toBe(0);
+  expect(res.out).not.toContain('feedback');
+  expect(lastLine(res.out)).toBe('pr-wait: released slice 2: slice 1 (tools) merged #41');
+  // one read for the head, aimed at the tools repository, though the wait polled it three times
+  expect(commitReads()).toEqual([{ args: ['api', 'repos/{owner}/{repo}/commits/' + OID, '--jq', '.commit.committer.date'], repo: TOOLS }]);
+}, 120_000);
+
+it('risk:regression a failed read of the head commit keeps the newest listed date, so the comment counts as new and is asked for again at the next poll', async () => {
+  const r = reposCopy();
+  await planned(r, [{ n: 1, repo: 'tools' }, { n: 2 }]);
+  fakeClock();
+  world([
+    { number: 41, repo: TOOLS, head: 'slice/ST-9/1', base: 'main', list: 'OPEN', views: [listed(100, { comments: [LATE] })] },
+    { number: 57, repo: '', head: CLAIM, base: 'main', list: 'OPEN', draft: true, views: [{}] },
+  ]);
+  const res = await run(['pr', 'wait', 'ST-9'], r.svc);
+  expect(res.code, res.out + res.err).toBe(0);
+  expect(lastLine(res.out)).toBe('pr-wait: feedback #41: 1 comments, 0 reviews, 0 inline (repository tools, logins not printed)');
+  expect(commitReads()).toHaveLength(1);
+
+  // an answer that is not a date is no better than a failure
+  gh.calls.length = 0;
+  world(
+    [
+      { number: 41, repo: TOOLS, head: 'slice/ST-9/1', base: 'main', list: 'OPEN', views: [listed(100, { comments: [LATE] })] },
+      { number: 57, repo: '', head: CLAIM, base: 'main', list: 'OPEN', draft: true, views: [{}] },
+    ],
+    'tomorrow',
+  );
+  const odd = await run(['pr', 'wait', 'ST-9'], r.svc);
+  expect(lastLine(odd.out)).toBe('pr-wait: feedback #41: 1 comments, 0 reviews, 0 inline (repository tools, logins not printed)');
+}, 120_000);
+
+it('risk:regression a list of 99 commits is the whole pull request: the newest listed date is since and no commit is read', async () => {
+  const r = reposCopy();
+  await planned(r, [{ n: 1, repo: 'tools' }, { n: 2 }]);
+  fakeClock();
+  world(
+    [
+      { number: 41, repo: TOOLS, head: 'slice/ST-9/1', base: 'main', list: 'OPEN', views: [listed(99, { comments: [LATE] })] },
+      { number: 57, repo: '', head: CLAIM, base: 'main', list: 'OPEN', draft: true, views: [{}] },
+    ],
+    TRUE_HEAD,
+  );
+  const res = await run(['pr', 'wait', 'ST-9'], r.svc);
+  expect(lastLine(res.out)).toBe('pr-wait: feedback #41: 1 comments, 0 reviews, 0 inline (repository tools, logins not printed)');
+  expect(commitReads()).toEqual([]);
+}, 120_000);

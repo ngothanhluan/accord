@@ -305,7 +305,7 @@ export type { ClosingWord } from './pr/tracker-line.js';
 // Phase 15 D-06: the measured size of a slice.
 export { sizeKind, sliceSizeOf, sliceSplit } from './pr/size.js';
 export type { NumstatLine, SizeKind, SliceSize } from './pr/size.js';
-export { baseMovable, checkName, headCommitDate, newestPr, prWaitVerdict } from './pr/wait.js';
+export { baseMovable, checkName, GH_COMMIT_CAP, headCommitDate, newestCommitDate, newestPr, prWaitVerdict } from './pr/wait.js';
 export type { InlineComment, PrRef, PrView, WaitGate, WaitVerdict } from './pr/wait.js';
 export { recordThreadAnswer, THREAD_ANSWER, THREAD_REF, threadAnswerLine, threadAnswers } from './pr/thread.js';
 export type { ReadThreadAnswer, ThreadAnswer } from './pr/thread.js';

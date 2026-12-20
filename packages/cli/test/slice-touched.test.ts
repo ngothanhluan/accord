@@ -101,7 +101,10 @@ it("risk:data-loss an earlier slice whose branch and pull request cannot be read
   gitRun(repo, 'branch', '-m', 't/T-1', 'work');
   const r = await run(['review-package', 'T-1'], repo);
   expect(r.code, r.out + r.err).toBe(0);
-  expect(section(r.out)?.split('\n')[2], r.out).toBe('slice 1 (not merged yet): src/a.ts, src/two.ts — criteria: `@ac-1` export writes a csv');
+  // the section says first, in warning lines, that slice 1 was read wider than it is, then lists it
+  const lines = (section(r.out) ?? '').split('\n');
+  expect(lines[2], r.out).toBe("warning: slice 1's branch and pull request cannot be read; every file this slice changes is counted as touching it");
+  expect(lines, r.out).toContain('slice 1 (not merged yet): src/a.ts, src/two.ts — criteria: `@ac-1` export writes a csv');
 }, 300_000);
 
 it('risk:compat a ticket claimed before SLICE_CHECKS_FROM gets no `## Earlier slices touched` section, though slice 2 changes slice 1\'s file (#523 item 3)', async () => {

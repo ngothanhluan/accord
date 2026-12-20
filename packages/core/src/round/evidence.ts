@@ -25,10 +25,11 @@ function ctxOf(snapshot: RepoSnapshot, id: string): Ctx | undefined {
 }
 
 /** The Terms' evidence count: the rounds of the cycle up to `at` not headed (final review), counted from the latest added-code round whose span added `file`. */
-export function evidenceCount(placed: Placed[], ranges: RangeCommit[][], at: Placed, file: string | undefined, id: string, isMapPath: (path: string) => boolean): number {
+export function evidenceCount(placed: Placed[], ranges: RangeCommit[][], at: Placed, file: string | undefined, id: string, isMapPath: (path: string) => boolean, repo?: string): number {
   const cycle = placed.filter((q) => q.cycle === at.cycle && q.p <= at.p);
   const from = (a: number): number => cycle.filter((q) => q.p >= a && !q.round.final).length;
-  if (file !== undefined) {
+  // the code a round added is this repository's: a place in another repository matches none of it and counts from the cycle's first round
+  if (file !== undefined && repo === undefined) {
     for (let i = cycle.length - 1; i >= 0; i--) {
       const a = cycle[i];
       if (a.round.added !== true) continue;
@@ -63,6 +64,8 @@ export function reReviewedFixFiles(id: string, placed: Placed[], ranges: RangeCo
 function needs(snapshot: RepoSnapshot, ctx: Ctx, id: string, at: Placed, f: RoundFinding): boolean {
   if (at.round.final || f.severity === 'Nice' || f.carried !== undefined || f.risk !== undefined) return false;
   const isMap = mapPathOf(mapLayoutOf(snapshot));
+  // a place in another repository is judged by that repository, not by this repository's last fix
+  if (f.repo !== undefined) return false;
   if (evidenceCount(ctx.placed, ctx.ranges, at, f.file, id, isMap) < FROM_ROUND) return false;
   // from FIX_RECORD_FROM the fix diff is the one the round re-reviews (an added-code round in between does not replace it), as the outside-diff rule reads it
   const fixed = fixOn(snapshot, id) ? reReviewedFixFiles(id, ctx.placed, ctx.ranges, at.j, isMap) : lastFixFiles(id, ctx.ranges, at.j, isMap);

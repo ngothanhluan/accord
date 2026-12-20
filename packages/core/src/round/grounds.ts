@@ -136,7 +136,7 @@ export function needsGrounds(snapshot: RepoSnapshot, id: string, at: Placed, f: 
   const v2 = groundsV2(snapshot, id, 'review');
   const asked = v2 ? f.severity === 'Must' || f.severity === 'Should' : f.severity === 'Should';
   if (skipped(snapshot, id) || at.round.final || !asked || f.carried !== undefined || f.risk !== undefined) return false;
-  return evidenceCount(placedRounds(rec), facts.ranges, at, f.file, id, mapPathOf(mapLayoutOf(snapshot))) >= (v2 ? FROM_ROUND_V2 : FROM_ROUND);
+  return evidenceCount(placedRounds(rec), facts.ranges, at, f.file, id, mapPathOf(mapLayoutOf(snapshot)), f.repo) >= (v2 ? FROM_ROUND_V2 : FROM_ROUND);
 }
 
 /**

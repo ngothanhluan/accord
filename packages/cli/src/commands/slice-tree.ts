@@ -185,6 +185,7 @@ function repoSliceOpen(ctx: CommandContext, id: string, home: SliceHome & { repo
     start ??= git(clone, ['merge-base', from, 'refs/heads/' + branch]).trim();
     recordWorktree(ctx.root, id, folder, repo);
     recordSlice(ctx.root, id, home.n, start, repo);
+    ledgerStart(ctx, id, home.n, start, repo);
   } catch (e) {
     ctx.stdout.write(`note ${id}: ${branch} of ${repo} was not recorded: ${e instanceof Error ? e.message.split('\n')[0] : String(e)}\n`);
   }

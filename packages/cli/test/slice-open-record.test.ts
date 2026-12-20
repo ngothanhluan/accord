@@ -1,12 +1,17 @@
 // Phase 22 D-04: a slice's start must be committed, so CI and a fresh clone can read it (the local index `<git common dir>/accord/slices` is in neither). `accord worktree slice <id> <n>` writes
 // `- slice <n> start <sha>` under `## Slices` of the ticket's ledger and commits that one file alone; a ledger a person already changed is written and left uncommitted; a done ticket's ledger is never written.
 // Real git in temporary sandboxes.
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
-import { cleanup, commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
+import { REPOS_FROM } from '@accord-dev/accord-core';
+import { claimedUnder, cleanup, commitAll, commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
+import { reposCopy, useRepoSandboxes, type Repos } from './helpers/repos.js';
+import { doneTicket, verifyStage } from './helpers/worktree.js';
+
+useRepoSandboxes();
 
 const IDENTITY = [
   ['user.email', 'fixture@example.invalid'],
@@ -104,6 +109,70 @@ it('risk:regression running the open again adds no second start line and no seco
   expect(gitRun(box.wt, 'status', '--porcelain', '--untracked-files=no').trim()).toBe('');
 }, 120_000);
 
-// keep a reference to the file helpers a later case in this file uses
-void mkdirSync;
-void writeFileSync;
+// a `repo:` slice: this repository's ticket checkout records where the other repository's slice starts
+const CLAIM = 't/ST-9';
+const aTask = (n: number, files: string): string => `## Task ${n}: Step ${n}\ncovers: @ac-${n}\nfiles: ${files}\nverify: export#step-${n} (@ac-${n})\nafter: none\nDo step ${n}.\n`;
+const aSlice = (n: number, repo?: string): string => `## Slice ${n}: Part ${n}\n${repo === undefined ? '' : `repo: ${repo}\n`}tasks: ${n}\ncovers: @ac-${n}\n`;
+
+/** ST-9 claimed on t/ST-9 of the svc clone and planned with slice 1 in tools and slice 2 here, the plan committed. Returns the tools baseline. */
+async function repoPlanned(r: Repos): Promise<string> {
+  r.git(r.svc, 'switch', '-q', '-c', CLAIM);
+  claimedUnder(r.svc, REPOS_FROM, 'ST-9');
+  expect((await run(['approve', 'ST-9'], r.svc)).code).toBe(0);
+  writeFiles(r.svc, { 'src/svc.ts': 'export const svc = 1;\n' });
+  const base = commitAll(r.svc);
+  const toolsSha = r.git(r.tools, 'rev-parse', 'refs/remotes/origin/main').trim();
+  const text = ['---', `baseline: ${base}`, `baseline_tools: ${toolsSha}`, '---', '', '# Plan', '', aTask(1, 'tools:src/Tools.cs'), aTask(2, 'src/svc.ts'), aSlice(1, 'tools'), aSlice(2)].join('\n');
+  writeFiles(r.svc, { 'accord/tickets/ST-9/plan.md': text });
+  commitAll(r.svc);
+  return toolsSha;
+}
+
+it('risk:regression opening a repository slice writes its start with the repository name into this repository\'s ledger and commits it alone (D-04)', async () => {
+  const r = reposCopy();
+  const toolsSha = await repoPlanned(r);
+  const before = r.git(r.svc, 'rev-parse', 'HEAD').trim();
+  const res = await run(['worktree', 'slice', 'ST-9', '1'], r.svc);
+  expect(res.code, res.out + res.err).toBe(0);
+  expect(res.out).not.toContain('note');
+  expect(r.git(r.svc, 'rev-parse', 'HEAD~1').trim()).toBe(before);
+  expect(r.git(r.svc, 'diff-tree', '--no-commit-id', '--name-only', '-r', 'HEAD').trim()).toBe('accord/tickets/ST-9/ledger.md');
+  expect(r.git(r.svc, 'show', 'HEAD:accord/tickets/ST-9/ledger.md').replace(/\r\n/g, '\n')).toContain(`## Slices\n- slice 1 start ${toolsSha} tools\n`);
+  expect(r.git(r.svc, 'status', '--porcelain', '--untracked-files=no').trim()).toBe('');
+  // run again: no second line, no second commit
+  expect((await run(['worktree', 'slice', 'ST-9', '1'], r.svc)).code).toBe(0);
+  expect(r.git(r.svc, 'rev-parse', 'HEAD~1').trim()).toBe(before);
+}, 120_000);
+
+it('risk:regression a ledger a person already changed gets the line written and left uncommitted, with a note, and the command exits 0 (D-04a)', async () => {
+  const r = reposCopy();
+  const toolsSha = await repoPlanned(r);
+  writeFiles(r.svc, { 'accord/tickets/ST-9/ledger.md': '## Tasks\n- task 1 done abc1234\n' });
+  commitAll(r.svc);
+  writeFiles(r.svc, { 'accord/tickets/ST-9/ledger.md': '## Tasks\n- task 1 done abc1234\n- task 2 done abc1234\n' });
+  const head = r.git(r.svc, 'rev-parse', 'HEAD').trim();
+  const res = await run(['worktree', 'slice', 'ST-9', '1'], r.svc);
+  expect(res.code, res.out + res.err).toBe(0);
+  expect(res.out).toContain('note: commit accord/tickets/ST-9/ledger.md with your next ledger commit\n');
+  expect(r.git(r.svc, 'rev-parse', 'HEAD').trim()).toBe(head);
+  const file = readFileSync(join(r.svc, 'accord', 'tickets', 'ST-9', 'ledger.md'), 'utf8').replace(/\r\n/g, '\n');
+  expect(file).toBe(`## Tasks\n- task 1 done abc1234\n- task 2 done abc1234\n\n## Slices\n- slice 1 start ${toolsSha} tools\n`);
+  expect(r.git(r.svc, 'status', '--porcelain', '--untracked-files=no').trim()).toBe('M accord/tickets/ST-9/ledger.md');
+}, 120_000);
+
+it('risk:regression slice open of a done ticket does not touch its ledger and still exits 0 (D-04, T-22-04)', async () => {
+  const box = sandbox();
+  verifyStage(box.wt, 'ST-9');
+  // the sandbox plan has three tasks, so all three are done
+  writeFiles(box.wt, { 'accord/tickets/ST-9/plan.md': PLAN, 'accord/tickets/ST-9/ledger.md': '## Tasks\n- task 1 done abc1234\n- task 2 done abc1234\n- task 3 done abc1234\n' });
+  commitMsg(box.wt, 'plan');
+  const v = gitRun(box.wt, 'rev-parse', 'HEAD').trim();
+  writeFiles(box.wt, { 'accord/tickets/ST-9.md': doneTicket('ST-9', v) });
+  commitMsg(box.wt, 'verify: ST-9');
+  const ledger = ledgerAt(box.wt, 'HEAD');
+  const r = await run(['worktree', 'slice', 'ST-9', '2'], box.wt);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out).toContain('note: ST-9 is done; its ledger is not written\n');
+  expect(readFileSync(join(box.wt, 'accord', 'tickets', 'ST-9', 'ledger.md'), 'utf8').replace(/\r\n/g, '\n')).toBe(ledger);
+  expect(changedBy(box.wt, 'HEAD')).toEqual(['accord/tickets/ST-9.md']);
+}, 120_000);

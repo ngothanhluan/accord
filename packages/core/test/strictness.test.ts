@@ -61,6 +61,8 @@ const LOCKED_LIST = [
   'gate.security-unreviewed',
   'gate.sensitive-touched',
   'gate.sha-too-short',
+  // a slice's ledger link names the pull request its verification group records
+  'gate.slice-link-mismatch',
   'gate.stale-review',
   'gate.suite-not-passed',
   'gate.tags-differ',

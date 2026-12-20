@@ -130,3 +130,11 @@ it('risk:regression release notes name every new rule (D-07, D-08, D-09, D-12, D
   const registered = [...registry.matchAll(/id: '(gate\.(?:repo-[a-z-]+|task-repo-mixed|slice-repo-mixed))'/g)].map((m) => m[1]).sort();
   expect(registered).toEqual([...PLAN_RULES, ...DONE_RULES].sort());
 });
+
+// A slice's ledger link must be the pull request its verification group records: the rule is an error of the table and on the floor, so no team lowers it. Its release-note line comes with the release that ships it.
+it('risk:regression gate.slice-link-mismatch is registered as an error rule and is on the floor of independent verification', () => {
+  const registry = readFileSync(new URL('../src/gate/rules.ts', import.meta.url), 'utf8');
+  expect(registry).toMatch(/id: 'gate\.slice-link-mismatch', level: 'error'/);
+  const floor = readFileSync(new URL('../src/gate/floor.ts', import.meta.url), 'utf8');
+  expect(floor).toContain("'gate.slice-link-mismatch'");
+});

@@ -41,6 +41,8 @@ const FLOOR: Record<string, readonly string[]> = {
     'gate.research-record-missing', 'gate.research-spent-missing', 'gate.research-over-budget', 'gate.research-shipped',
     // Phase 08.9.3 D-07, D-13, Pitfall 9: the other repository's part of a ticket is independently verified and recorded before Done
     'gate.repo-record-missing', 'gate.repo-record-incomplete', 'gate.repo-head-moved',
+    // a slice's pull request link in the ledger is the same pull request the verifier recorded for it, so a link cannot point CI or a reader at a pull request nobody verified
+    'gate.slice-link-mismatch',
   ],
   // Phase 8.5 R-4: lint.conventions-file guards the trust boundary of product text delivered to agents (D-08)
   // Phase 08.8 D-03: gate.security-unreviewed is here, not in STAGE_OF, so switching the review stage off keeps the security review of a lane M, L or P ticket

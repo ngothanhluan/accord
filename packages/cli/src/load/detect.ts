@@ -341,7 +341,7 @@ function trackerLinks(root: string, commits: Commit[]): Proposal | undefined {
 
 /** A build file of the other clone that decides the test command, by its own name: the first row whose `match` holds wins, in this order (Ruling R20). */
 const SUITES: { match: (file: string) => boolean; command: string }[] = [
-  { match: (f) => /.(?:sln|csproj)$/.test(f), command: 'dotnet test' },
+  { match: (f) => /\.(?:sln|csproj)$/.test(f), command: 'dotnet test' },
   { match: (f) => f === 'package.json', command: 'npm test' },
   { match: (f) => f === 'go.mod', command: 'go test ./...' },
   { match: (f) => f === 'Cargo.toml', command: 'cargo test' },
@@ -356,7 +356,7 @@ function treeFiles(clone: string, ref: string, dir: string): string[] | undefine
   if (raw === undefined) return undefined;
   const files: string[] = [];
   for (const entry of raw.split('\0').slice(0, MAX_ROOT_ENTRIES)) {
-    const tab = entry.indexOf('	');
+    const tab = entry.indexOf('\t');
     if (tab < 0) continue;
     const [mode, type] = entry.slice(0, tab).split(' ');
     if (type === 'blob' && (mode === '100644' || mode === '100755')) files.push(entry.slice(tab + 1));

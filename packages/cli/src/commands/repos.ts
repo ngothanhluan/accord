@@ -249,7 +249,7 @@ function reposTicketStatus(ctx: CommandContext, id: string): number {
     out(`worktree: ${wt ?? 'none'}`);
     const tests = entry?.tests;
     if (tests === undefined) out(`suite: none - set repos.${name}.tests`);
-    else if (/[^\x20-\x7e\u0080-￿]/.test(tests)) {
+    else if (/[^\x20-\x7e\u00a0-\uffff]/.test(tests)) {
       out(`suite: unreadable - repos.${name}.tests holds a control character`);
       code = 2;
     } else out(`suite: ${tests}`);

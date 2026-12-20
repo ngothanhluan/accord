@@ -1,8 +1,8 @@
 // The host fact behind gate.owner-answers-inside: which `Answers:` paths of a ticket's owner-check blocks lie inside this checkout, and the operating system's temporary folder to write them under instead.
-// Inside is decided by the path alone: nothing here opens, stats or reads the answers file, so the owner's words are never loaded or printed. A path that is only an alias of this machine (a home folder,
-// an environment variable, a drive-letter path read on a machine without drives) is never judged inside, so a refusal is never wrong on another machine.
+// Inside is decided by the path alone: nothing here opens, stats or reads the answers file, so the owner's words are never loaded or printed. A leading ~ or environment variable is expanded with this machine's
+// home folder and environment, and the result is judged; an alias this machine cannot expand (a variable that is not set, a drive-letter path read on a machine without drives) is never judged inside.
 import { existsSync, realpathSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { ANSWERS_PATH_FROM, claimPinBefore, uiRuleApplies, uiTags } from '@accord-dev/accord-core';
 import type { RepoSnapshot } from '@accord-dev/accord-core';
@@ -39,9 +39,22 @@ function canonical(path: string): string {
   }
 }
 
+const ALIAS_TILDE = /^~(?=$|[\\/])/;
+const ALIAS_VARIABLE = /^(?:\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)|%([A-Za-z_][\w ()-]*)%)(?=$|[\\/])/;
+
+/** `value` with a leading `~`, `$VAR`, `${VAR}` or `%VAR%` replaced by what it is on this machine, or undefined when it names a variable that is not set. A name that merely starts with one of these characters is no alias. */
+function expandAlias(value: string): string | undefined {
+  if (ALIAS_TILDE.test(value)) return homedir() + value.slice(1);
+  const variable = ALIAS_VARIABLE.exec(value);
+  if (variable === null) return value;
+  const set = process.env[variable[1] ?? variable[2] ?? (variable[3] as string)];
+  return set === undefined || set === '' ? undefined : set + value.slice(variable[0].length);
+}
+
 /** True when `value` names a place under `root`: a relative path always does (it is read from the root), an absolute one only when it resolves under it. */
-export function answersPathInside(root: string, value: string): boolean {
-  if (/^[~$%]/.test(value)) return false;
+export function answersPathInside(root: string, requested: string): boolean {
+  const value = expandAlias(requested);
+  if (value === undefined || (value !== requested && !isAbsolute(value))) return false;
   if (process.platform !== 'win32' && (/^[A-Za-z]:[\\/]/.test(value) || value.startsWith('\\\\'))) return false;
   const written = isAbsolute(value) ? resolve(value) : resolve(root, value);
   const targets = [...new Set([written, canonical(written)].map((t) => trimmed(fold(t))))];

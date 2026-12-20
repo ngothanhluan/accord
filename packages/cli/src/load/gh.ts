@@ -29,20 +29,22 @@ export function ghRepoOf(remote: string): string | undefined {
 
 /**
  * Run `gh` by name with an argument array and no shell, from `root` (this checkout). The environment is the process's with `env` over it; a prompt and the update notice are never allowed. With `repo`
- * (an `<owner>/<repo>` that passes the patterns above, else a thrown Error before anything runs) `GH_REPO` is set to it, over whatever the environment held, so `gh` reads that repository.
+ * (an `<owner>/<repo>` that passes the patterns above, else a thrown Error before anything runs) `GH_REPO` is set to it, over whatever the environment held, so `gh` reads that repository. Without `repo` the call is
+ * about this checkout, and any `GH_REPO` the process inherited or `env` holds (in any letter case, as Windows reads it) is removed, so it never aims the call at another repository.
  */
 export function ghRun(root: string, args: string[], env: NodeJS.ProcessEnv, repo?: string): string {
   if (repo !== undefined) {
     const [owner, name, ...rest] = repo.split('/');
     if (rest.length > 0 || !OWNER.test(owner) || !REPO.test(name ?? '')) throw new Error('not an <owner>/<repo> name: ' + repo.slice(0, 80).replace(/[^\x20-\x7e]/g, ''));
   }
+  const kept = Object.entries({ ...process.env, ...env }).filter(([key]) => key.toUpperCase() !== 'GH_REPO');
   return execFileSync('gh', args, {
     cwd: root,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
     timeout: GH_TIMEOUT_MS,
     maxBuffer: GH_MAX_BUFFER,
-    env: { ...process.env, ...env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', ...(repo === undefined ? {} : { GH_REPO: repo }) },
+    env: { ...Object.fromEntries(kept), GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', ...(repo === undefined ? {} : { GH_REPO: repo }) },
   });
 }
 

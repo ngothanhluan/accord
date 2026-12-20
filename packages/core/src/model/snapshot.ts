@@ -2,6 +2,7 @@
 // Plain records and arrays, never Map/Set, so JSON.stringify of a snapshot is the golden (D-54).
 import type { SubjectName } from '../commits/subjects.js';
 import type { LensMode } from '../lens/spec.js';
+import type { SliceRecords } from '../plan/slice-record.js';
 import type { SlopHit } from '../slop/match.js';
 import type { LoadFinding } from './finding.js';
 
@@ -397,6 +398,8 @@ export interface Ledger {
   // the owner's answers to proposals, from the `## Product` section: `- yes: <proposed line>` and `- no: <proposed line> — <reason>` (the line is cut at the last ` — `; a proposal's own ` — ` is rejoined when it is matched); absent when there are none
   product?: { yes: string[]; no: { line: string; reason: string }[] };
   conventions?: string[]; // the non-blank lines of the `## Conventions` section as written, comments and fences left out; absent when there are none
+  // Phase 22 D-04: the committed start and pull request of each slice, from the `## Slices` section (`- slice <n> start <sha>[ <repo>]`, `- slice <n> pr #<N>[ <repo>]`), keyed `<n>` or `<n> <repo>`; absent when the section holds no valid line
+  slices?: SliceRecords;
 }
 
 export interface Review {

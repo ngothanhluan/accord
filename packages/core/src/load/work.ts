@@ -5,6 +5,7 @@ import type { LoadFinding } from '../model/finding.js';
 import type { Debug, Discuss, DiscussArea, Ledger, Line, Plan, PlanSlice, PlanTask, Review, Section } from '../model/snapshot.js';
 import { fnv1a64 } from '../gate/hash.js';
 import { trimLineEnd, visibleLines } from '../product/lines.js';
+import { noSliceRecords, sliceRecords } from '../plan/slice-record.js';
 import { proposalsOf } from '../product/proposed.js';
 import { normaliseText, splitFrontmatter } from './frontmatter.js';
 import { unfinishedEpisode, unfinishedLine } from './unfinished.js';
@@ -445,9 +446,11 @@ export function parseLedger(file: string, text: string): Ledger {
   const security = securityRecord(sections, fences);
   const product = productAnswers(sections, fences);
   const conventions = sectionLines(sections, fences, 'conventions');
+  const slices = sliceRecords(text);
   const extra = {
     ...(product.yes.length > 0 || product.no.length > 0 ? { product } : {}),
     ...(conventions.length > 0 ? { conventions } : {}),
+    ...(noSliceRecords(slices) ? {} : { slices }),
     ...(wordingOnly.length > 0 ? { wordingOnly } : {}),
     ...(deferred.length > 0 ? { deferred } : {}),
     ...(epicLessons.length > 0 ? { epicLessons } : {}),

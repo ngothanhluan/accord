@@ -3,6 +3,7 @@
 import { expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { agentTargets, FINDING_KINDS, kindValid, skillTargets } from '../src/index.js';
+import { stageWithSibling } from './helpers/stage-files.js';
 import { parseVerification } from '../src/load/verification.js';
 import type { AccordConfig } from '../src/index.js';
 
@@ -87,9 +88,9 @@ it('risk:regression the glosses of the kinds that overlap say which kind wins, s
 });
 
 it('risk:regression the verify report shows each Gap line of the Intent section, and the verifier names the sentences a later slice delivers as later, not as gaps (#523)', () => {
-  const verify = skillText('.claude/skills/accord/verify.md');
-  const step4 = verify.slice(verify.indexOf('4. **Report.**'), verify.indexOf('5. **Owner.**'));
-  expect(step4).toContain('- each `Gap:` line of `## Intent`;');
+  // D-08: step 4's report bullets moved into verify-report.md, so the stage is read together with that sibling.
+  const report = flat(stageWithSibling('verify.md', 'verify-report.md'));
+  expect(report).toContain('- each `Gap:` line of `## Intent`;');
   const verifier = agentText('.claude/agents/accord-verifier.md');
   const intent = verifier.slice(verifier.indexOf('After the criterion blocks, read the ticket'), verifier.indexOf('For each other repository'));
   expect(intent).not.toBe('');

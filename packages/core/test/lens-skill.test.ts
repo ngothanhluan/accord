@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 import { agentTargets, skillDirs, skillTargets } from '../src/index.js';
 import type { AccordConfig } from '../src/index.js';
-import { besidePath } from './helpers/stage-files.js';
+import { besidePath, stageWithSibling } from './helpers/stage-files.js';
 
 const RUNTIMES: AccordConfig['runtimes'] = ['claude', 'codex', 'cursor', 'copilot'];
 const config = (runtime: AccordConfig['runtimes'][number]): AccordConfig => ({
@@ -188,8 +188,9 @@ it('risk:regression the verify report lists the warn lines of accord round and t
   const files = rendered('verify.md');
   if (files.length === 0) bad.push('verify.md is not rendered');
   for (const f of files) {
-    const step4 = between(f.text, '4. **Report.**', '5. **Owner.**');
-    for (const p of lacks(step4, ['and `warn:` line `accord round <id>` prints'])) bad.push(f.label + ' step 4 lacks: ' + p);
+    // D-08: step 4's report bullets moved into verify-report.md, so the stage is read together with that sibling.
+    const report = flat(stageWithSibling('verify.md', 'verify-report.md', f.dir));
+    for (const p of lacks(report, ['and `warn:` line `accord round <id>` prints'])) bad.push(f.label + ' report lacks: ' + p);
     if (Buffer.byteLength(f.raw, 'utf8') > 5980) bad.push(f.label + ' is ' + Buffer.byteLength(f.raw, 'utf8') + ' bytes, over 5980');
     if (OTHER_NAMES.test(f.text)) bad.push(f.label + ' names another tool or skill');
   }

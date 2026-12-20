@@ -140,11 +140,11 @@ export type LensFacts =
   | { rounds: { head: string; lenses: string[]; sensitive?: true }[]; modes: Record<string, LensMode>; note?: 'no-default-ref' };
 /**
  * Phase 8.5 D-19: one executor fix report (`.accord-reports/<id>/fix-<k>.md`) as the host read it: its file name and each `places checked: <n>: <place>, <place>…` line, `n` the finding's
- * number (`<n>` or `<round>.<n>`) and `places` the listed places as written, trimmed.
+ * number (`<n>` or `<round>.<n>`), `cycle` the cycle a line names (`<round>.<n> cycle <c>`, none for a line that names none: cycle 1) and `places` the listed places as written, trimmed.
  */
 export interface FixReport {
   file: string;
-  places: readonly { n: string; places: readonly string[] }[];
+  places: readonly { n: string; places: readonly string[]; cycle?: number }[];
 }
 
 /**

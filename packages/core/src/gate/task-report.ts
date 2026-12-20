@@ -27,6 +27,18 @@ export const FIX_REPORT_CONTRACT = [
   '',
 ].join('\n');
 
+/**
+ * FIX_REPORT_CONTRACT with its `places checked:` line naming the finding by round and number, and from cycle 2 by its cycle too (`<r>.<n> cycle <c>`, the number filled in), the form
+ * `accord record mark ... fixed` reads for a ticket claimed at or after FIX_REPORT_KEY_FROM. FIX_REPORT_CONTRACT itself stays as it is: a ticket claimed earlier is given it byte for byte.
+ */
+export function fixReportContract(cycle: number): string {
+  const key = cycle >= 2 ? `<r>.<n> cycle ${cycle}` : '<r>.<n>';
+  return FIX_REPORT_CONTRACT.replace(
+    'places checked: <n>: <path>[:<line>], ... (one line per finding, <n> its number in ## Findings above)',
+    `places checked: ${key}: <path>[:<line>], ... (one line per finding, <r>.<n> its number in ## Findings above)`,
+  );
+}
+
 const PARTS = ['missing:', 'extra:', 'misread:'] as const;
 // One linear pass over a line; the lookbehind keeps `dismissing:` from reading as `missing:`.
 const PART_KEY = /(?<![A-Za-z])(missing|extra|misread):/g;

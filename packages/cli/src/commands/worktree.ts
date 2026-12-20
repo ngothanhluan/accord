@@ -1640,6 +1640,13 @@ const halted = (s: GuardState): boolean => s.stopped === true;
 /** The origin delete push gets the fetch limit while a budget is set, so a hung push fails with the usual kept line. */
 const pushLimit = (s: GuardState): number | undefined => (s.until === undefined ? undefined : fetchLimitMs());
 
+/** The folder names a worktree of repository `repo` may hold and still be deleted: that repository's own `repos.<name>.disposable` when set, else the global `disposable`; this repository (`repo` undefined) reads only the global list. */
+const disposableOf = (ctx: CommandContext, repo: string | undefined): readonly string[] | undefined => {
+  const config = ctx.snapshot.config;
+  if (repo === undefined || config?.repos === undefined || !Object.hasOwn(config.repos, repo)) return config?.disposable;
+  return config.repos[repo].disposable ?? config.disposable;
+};
+
 /** The guards every worktree removal passes; undefined (after a kept line) when one keeps the worktree, else the hold it may drop. Phase 08.9.3 D-10: `repo` names the other repository a worktree of its clone belongs to; each kept line then says so. */
 function passGuards(ctx: CommandContext, w: PrunableEntry, id: string, s: GuardState, list: readonly WorktreeEntry[], repo?: string): { h: Hold | undefined } | undefined {
   const say = (text: string): void => cleanSay(ctx, repo === undefined ? text : `${text} (repository ${repo})`);
@@ -1661,7 +1668,7 @@ function passGuards(ctx: CommandContext, w: PrunableEntry, id: string, s: GuardS
     say(`kept ${w.path}: uncommitted work`);
     return undefined;
   }
-  const names = disposableNames(ctx.snapshot.config?.disposable);
+  const names = disposableNames(disposableOf(ctx, repo));
   const real = status.find((e) => !isDisposable(e.slice(3), names));
   if (real !== undefined) {
     say(`kept ${w.path}: ${real.slice(3)}`);
@@ -1788,7 +1795,7 @@ function removeWorktree(ctx: CommandContext, w: WorktreeEntry, id: string, h: Ho
   else {
     // git unregistered the folder, but may leave links (Git for Windows leaves npm's junctions) or files behind; "removed" means the folder is gone
     const own = norm(w.path);
-    const left = sweepRemoved(w.path, disposableNames(ctx.snapshot.config?.disposable), [...(at === undefined ? (seen?.listed ?? []) : at.listed)].filter((p) => p !== own));
+    const left = sweepRemoved(w.path, disposableNames(disposableOf(ctx, at?.name)), [...(at === undefined ? (seen?.listed ?? []) : at.listed)].filter((p) => p !== own));
     folderLine(ctx, line, w.path, left === undefined ? `removed ${w.path}${where}` : `kept ${w.path}: ${left}${where}`);
     if (left === undefined) {
       try {

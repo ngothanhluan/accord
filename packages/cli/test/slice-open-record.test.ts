@@ -1,15 +1,39 @@
 // Phase 22 D-04: a slice's start must be committed, so CI and a fresh clone can read it (the local index `<git common dir>/accord/slices` is in neither). `accord worktree slice <id> <n>` writes
 // `- slice <n> start <sha>` under `## Slices` of the ticket's ledger and commits that one file alone; a ledger a person already changed is written and left uncommitted; a done ticket's ledger is never written.
-// Real git in temporary sandboxes.
+// Opening slice n+1 also records slice n's pull request in the same commit when one that holds slice n's commits is found by its branch name (`gh` is intercepted as in pr-wait-repos.test.ts: a recorded argv array,
+// never a spawn); a missing or failing `gh` is a note and the slice still opens. Real git in temporary sandboxes.
 import { mkdtempSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
 import { REPOS_FROM } from '@accord-dev/accord-core';
 import { claimedUnder, cleanup, commitAll, commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
 import { reposCopy, useRepoSandboxes, type Repos } from './helpers/repos.js';
 import { doneTicket, verifyStage } from './helpers/worktree.js';
+
+/** What the fake `gh` answers: a string is stdout, an Error is a failed call. Set per case. */
+const gh = vi.hoisted(() => ({
+  calls: [] as string[][],
+  answer: (() => '[]') as (args: string[]) => string | Error,
+}));
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:child_process')>();
+  return {
+    ...actual,
+    execFileSync: (file: string, args: string[], opts: unknown) => {
+      if (file !== 'gh') return (actual.execFileSync as unknown as (...a: unknown[]) => unknown)(file, args, opts);
+      gh.calls.push(args);
+      const out = gh.answer(args);
+      if (out instanceof Error) throw out;
+      return out;
+    },
+  };
+});
+beforeEach(() => {
+  gh.calls.length = 0;
+  gh.answer = () => '[]';
+});
 
 useRepoSandboxes();
 
@@ -73,6 +97,8 @@ it('risk:regression slice open commits its start to the ledger and that commit c
   expect(r.err).toBe('');
   expect(r.code).toBe(0);
   expect(r.out).toBe('branch: slice/ST-9/2\nbase: t/ST-9\n');
+  // the claim branch was never pushed, so no pull request can exist and gh is not asked
+  expect(gh.calls).toEqual([]);
   expect(changedBy(box.wt, 'HEAD')).toEqual(['accord/tickets/ST-9/ledger.md']);
   expect(gitRun(box.wt, 'log', '-1', '--format=%s', 'HEAD').trim()).toBe('accord: ST-9 slice 2 start');
   const text = ledgerAt(box.wt, 'HEAD');
@@ -175,4 +201,64 @@ it('risk:regression slice open of a done ticket does not touch its ledger and st
   expect(r.out).toContain('note: ST-9 is done; its ledger is not written\n');
   expect(readFileSync(join(box.wt, 'accord', 'tickets', 'ST-9', 'ledger.md'), 'utf8').replace(/\r\n/g, '\n')).toBe(ledger);
   expect(changedBy(box.wt, 'HEAD')).toEqual(['accord/tickets/ST-9.md']);
+}, 120_000);
+
+// the previous slice's pull request is recorded when the next slice opens (D-04)
+
+/** The sandbox with slice 2 opened and one commit of slice 2's own: returns the box and slice 2's tip, the commit a pull request of slice 2 stands at. */
+async function sliceTwoBuilt(): Promise<{ box: Box; tip: string }> {
+  const box = sandbox();
+  expect((await run(['worktree', 'slice', 'ST-9', '2'], box.wt)).code).toBe(0);
+  writeFiles(box.wt, { 'src/b.ts': 'b1\n' });
+  const tip = commitMsg(box.wt, 'slice 2 work');
+  // a pull request is opened from a pushed branch
+  gitRun(box.wt, 'push', '-q', 'origin', 'slice/ST-9/2');
+  return { box, tip };
+}
+
+/** The fake gh lists these rows for `pr list --head slice/ST-9/2` and nothing for any other branch. */
+function listsForTwo(rows: unknown[]): void {
+  gh.answer = (args) => (args[0] === 'pr' && args[1] === 'list' ? JSON.stringify(args[args.indexOf('--head') + 1] === 'slice/ST-9/2' ? rows : []) : new Error('unexpected gh call: ' + args.join(' ')));
+}
+
+it("risk:regression opening slice 3 records slice 2's pull request that holds its commits, in the one commit that records slice 3's start (D-04)", async () => {
+  const { box, tip } = await sliceTwoBuilt();
+  listsForTwo([{ number: 20, state: 'OPEN', headRefOid: tip }]);
+  gh.calls.length = 0;
+  const before = gitRun(box.wt, 'rev-parse', 'HEAD').trim();
+  const r = await run(['worktree', 'slice', 'ST-9', '3'], box.wt);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out).toBe('branch: slice/ST-9/3\nbase: slice/ST-9/2\n');
+  expect(gitRun(box.wt, 'rev-list', '--count', `${before}..HEAD`).trim()).toBe('1');
+  expect(changedBy(box.wt, 'HEAD')).toEqual(['accord/tickets/ST-9/ledger.md']);
+  expect(gitRun(box.wt, 'log', '-1', '--format=%s', 'HEAD').trim()).toBe('accord: ST-9 slice 3 start');
+  expect(ledgerAt(box.wt, 'HEAD')).toContain(`- slice 2 pr #20\n- slice 3 start ${tip}\n`);
+  expect(gh.calls).toEqual([['pr', 'list', '--head', 'slice/ST-9/2', '--state', 'all', '--json', 'number,state,headRefOid', '--limit', '30']]);
+  // a second run finds the pull request already recorded and asks gh nothing
+  gh.calls.length = 0;
+  expect((await run(['worktree', 'slice', 'ST-9', '3'], box.wt)).code).toBe(0);
+  expect(count(ledgerAt(box.wt, 'HEAD'), '- slice 2 pr #20'), 'no second line').toBe(1);
+  expect(gh.calls.filter((c) => c.includes('slice/ST-9/2'))).toEqual([]);
+}, 120_000);
+
+it("risk:regression a gh that fails prints a note naming its first line, and slice 3 still opens with its start committed (D-04)", async () => {
+  const { box, tip } = await sliceTwoBuilt();
+  gh.answer = () => Object.assign(new Error('Command failed: gh pr list'), { stderr: 'You are not logged into any GitHub hosts.\nsecond line\n' });
+  const r = await run(['worktree', 'slice', 'ST-9', '3'], box.wt);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out).toBe("note: slice 2's pull request was not recorded: You are not logged into any GitHub hosts.\nbranch: slice/ST-9/3\nbase: slice/ST-9/2\n");
+  expect(gitRun(box.wt, 'log', '-1', '--format=%s', 'HEAD').trim()).toBe('accord: ST-9 slice 3 start');
+  const text = ledgerAt(box.wt, 'HEAD');
+  expect(text).toContain(`- slice 3 start ${tip}\n`);
+  expect(text).not.toContain('- slice 2 pr');
+}, 120_000);
+
+it("risk:regression a branch-name hit whose head is a sibling ticket's unrelated history is not recorded as slice 2's pull request (D-02, D-04)", async () => {
+  const { box } = await sliceTwoBuilt();
+  const sibling = gitRun(box.wt, 'commit-tree', 'HEAD^{tree}', '-m', 'sibling ticket').trim();
+  listsForTwo([{ number: 20, state: 'OPEN', headRefOid: sibling }]);
+  const r = await run(['worktree', 'slice', 'ST-9', '3'], box.wt);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out).toContain("note: slice 2's pull request was not recorded: no pull request from slice/ST-9/2 is shown to hold slice 2's commits\n");
+  expect(ledgerAt(box.wt, 'HEAD')).not.toContain('- slice 2 pr');
 }, 120_000);

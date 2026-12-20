@@ -1,14 +1,17 @@
 // Phase 15 D-07, D-31, Phase 08.9.3 D-10, D-11, D-14: `accord worktree slice <id> <n>` opens slice n of a sliced ticket where core's `sliceHome` says it lives. The first slice of THIS repository is the claim branch
 // (the checkout is switched back to it, nothing is cut, whatever its number); a later slice of this repository is `slice/<id>/<n>`, cut at the tip of the previous slice of this repository WITHOUT waiting for that
 // slice's pull request to merge, and the ticket's own worktree is switched to it; a slice of ANOTHER repository opens in a linked worktree of that repository's clone (`repoSliceOpen`). Every branch it cuts is recorded in
-// `<git common dir>/accord/slices`, so the dashboard, `worktree clean` and `pr wait` find it. It runs in the ticket's own worktree, on the claim branch or on one of its slice branches; run again it prints the same
+// `<git common dir>/accord/slices`, so the dashboard, `worktree clean` and `pr wait` find it. Opening a later slice of this repository also records the previous slice's pull request in the ledger, in the commit that records
+// the start, when a pull request found by that slice's branch name is shown to hold its commits. It runs in the ticket's own worktree, on the claim branch or on one of its slice branches; run again it prints the same
 // lines and changes nothing. No rebase and no force-push ever touches a slice branch (D-08). Names reach git only from an id that passed `ID` and a number of 1 to 99, as literal argument arrays (T-15-31).
 import { existsSync } from 'node:fs';
-import { isSha, recordSliceStart, workOf } from '@accord-dev/accord-core';
+import { isDone, isSha, newestPr, prOf, recordSlicePr, recordSliceStart, SAFE_BRANCH, startOf, workOf } from '@accord-dev/accord-core';
 import type { SliceHome } from '@accord-dev/accord-core';
 import { currentBranch, defaultRefOf, UsageError } from '../load/fs.js';
+import { ghFirstLine, ghRun } from '../load/gh.js';
 import { writeLedgerLine } from '../load/ledger-commit.js';
 import { resolveRepo, samePath, toPosix } from '../load/repos.js';
+import { prHoldsSlice } from '../load/slice-pr.js';
 import { sliceHomeOf } from '../load/slice-size.js';
 import { recordSlice, sliceNumber, sliceOfBranch } from '../load/slices.js';
 import type { CommandContext } from '../run.js';
@@ -47,7 +50,7 @@ export function sliceOpen(ctx: CommandContext, id: string, arg: string): number 
   if (home.claim || home.previous === undefined) return claimOpen(ctx, id, claim, here);
   const base = home.previous.branch;
   const branch = home.branch;
-  if (here === branch) return recordedPrint(ctx, id, n, branch, base);
+  if (here === branch) return recordedPrint(ctx, id, n, branch, base, home.previous);
   if (!gitOk(ctx.root, ['rev-parse', '--verify', '-q', 'refs/heads/' + base])) {
     throw new UsageError(base === claim ? `${claim} does not exist here; nothing was created` : `slice ${home.previous.n} of ${id} is not open yet (no branch ${base}): open it first with accord worktree slice ${id} ${home.previous.n}; nothing was created`);
   }
@@ -58,7 +61,7 @@ export function sliceOpen(ctx: CommandContext, id: string, arg: string): number 
     git(ctx.root, ['branch', branch, 'refs/heads/' + base]);
   }
   git(ctx.root, ['switch', '-q', branch]);
-  return recordedPrint(ctx, id, n, branch, base);
+  return recordedPrint(ctx, id, n, branch, base, home.previous);
 }
 
 /** The first slice of this repository: switch the ticket's checkout to its claim branch (a refusal on a dirty tree or a missing branch changes nothing); on it already, print the same two lines. The base is the default branch. */
@@ -72,12 +75,43 @@ function claimOpen(ctx: CommandContext, id: string, claim: string, here: string 
   return print(ctx, claim, base);
 }
 
-/** Record the branch (a line already there is kept as it is) and print the two lines; a failed record is named and the command goes on, since every reader also finds the branch by its name. */
-function recordedPrint(ctx: CommandContext, id: string, n: number, branch: string, base: string): number {
+/** The previous slice of the same repository: the slice whose pull request the next slice's open records. */
+type Previous = { n: number; repo?: string; branch: string };
+
+/**
+ * The pull request of the previous slice, to be written with the next slice's start. Nothing is looked up, and nothing said, when it is already recorded, the ticket is done, or the previous slice's branch has no copy on
+ * origin (no pull request can exist yet); otherwise `pr` is the pull request found, or `why` says why none is. It is the newest pull request whose head is the previous slice's branch that `prHoldsSlice` says holds that slice's commits (a head the clone lacks is fetched, since opening a slice writes); a
+ * sibling ticket's same-named branch, or a head that cannot be checked, is never recorded. A failed `gh` is a reason, never an error: the slice opens either way.
+ */
+function previousPr(ctx: CommandContext, id: string, previous: Previous): { pr?: number; why?: string } {
+  const ledger = workOf(ctx.snapshot, id)?.ledger?.slices;
+  if (isDone(ctx.snapshot, id) || (ledger !== undefined && prOf(ledger, previous.n, previous.repo) !== undefined)) return {};
+  // a pull request is opened from a branch that was pushed: with no copy of the branch on origin there is nothing to look for and nothing to say
+  if (!gitOk(ctx.root, ['rev-parse', '--verify', '-q', 'refs/remotes/origin/' + previous.branch])) return {};
+  if (!SAFE_BRANCH.test(previous.branch) || previous.branch.startsWith('-')) return { why: `${previous.branch} is not a name this command passes to gh` };
+  try {
+    const list: unknown = JSON.parse(ghRun(ctx.root, ['pr', 'list', '--head', previous.branch, '--state', 'all', '--json', 'number,state,headRefOid', '--limit', '30'], ctx.env));
+    if (!Array.isArray(list)) return { why: 'gh answered with a pull request list accord does not read' };
+    const rows = list.filter((p): p is { number: number; headRefOid?: unknown } => typeof p === 'object' && p !== null && Number.isSafeInteger((p as { number?: unknown }).number) && (p as { number: number }).number > 0);
+    const holding = rows.filter((p) => typeof p.headRefOid === 'string' && prHoldsSlice(ctx.root, ctx.snapshot, id, previous.n, p.headRefOid, previous.repo, { pr: p.number }) === 'holds');
+    const newest = newestPr(holding);
+    return newest === undefined ? { why: `no pull request from ${previous.branch} is shown to hold slice ${previous.n}'s commits` } : { pr: newest.number };
+  } catch (e) {
+    return { why: ghFirstLine(e) };
+  }
+}
+
+/**
+ * Record the branch (a line already there is kept as it is) and print the two lines; a failed record is named and the command goes on, since every reader also finds the branch by its name. The previous slice's pull
+ * request is recorded in the same ledger commit as this slice's start (`previous` is that slice, absent for the first slice of the repository); one that is not found is said in a note.
+ */
+function recordedPrint(ctx: CommandContext, id: string, n: number, branch: string, base: string, previous?: Previous): number {
   try {
     const start = git(ctx.root, ['merge-base', 'refs/heads/' + base, 'refs/heads/' + branch]).trim();
     recordSlice(ctx.root, id, n, start);
-    ledgerStart(ctx, id, n, start);
+    const found = previous === undefined ? {} : previousPr(ctx, id, previous);
+    ledgerStart(ctx, id, n, start, undefined, previous !== undefined && found.pr !== undefined ? { ...previous, pr: found.pr } : undefined);
+    if (previous !== undefined && found.why !== undefined) ctx.stdout.write(`note: slice ${previous.n}'s pull request was not recorded: ${found.why}\n`);
   } catch (e) {
     ctx.stdout.write(`note ${id}: ${branch} was not recorded: ${e instanceof Error ? e.message.split('\n')[0] : String(e)}\n`);
   }
@@ -88,8 +122,18 @@ function recordedPrint(ctx: CommandContext, id: string, n: number, branch: strin
  * The slice's start as a committed ledger line, so CI and a fresh clone read it (the local index is in neither). Committed alone when the ledger was clean; left written, with a note, when a person's
  * change was already in it (it then rides the next ledger commit); a done ticket's ledger is not written. Nothing here can make slice open fail for a commit that did not happen: the caller's catch names a write that could not be made.
  */
-function ledgerStart(ctx: CommandContext, id: string, n: number, start: string, repo?: string): void {
-  const result = writeLedgerLine(ctx.root, id, (t) => recordSliceStart(t, n, start, repo), `accord: ${id} slice ${n} start`, ctx.snapshot);
+function ledgerStart(ctx: CommandContext, id: string, n: number, start: string, repo?: string, earlier?: Previous & { pr: number }): void {
+  // the earlier slice's pull request goes first, so the lines read in the order things happened; a start that is already there leaves only the pull request to write, and the subject says which
+  const startKnown = ((): boolean => {
+    const slices = workOf(ctx.snapshot, id)?.ledger?.slices;
+    return slices !== undefined && startOf(slices, n, repo) !== undefined;
+  })();
+  const subject = earlier !== undefined && startKnown ? `accord: ${id} slice ${earlier.n} pr #${earlier.pr}` : `accord: ${id} slice ${n} start`;
+  const mutate = (t: string | undefined): string | undefined => {
+    const withPr = earlier === undefined ? undefined : recordSlicePr(t, earlier.n, earlier.pr, earlier.repo);
+    return recordSliceStart(withPr ?? t, n, start, repo) ?? withPr;
+  };
+  const result = writeLedgerLine(ctx.root, id, mutate, subject, ctx.snapshot);
   if (result === 'written') ctx.stdout.write(`note: commit accord/tickets/${id}/ledger.md with your next ledger commit\n`);
   else if (result === 'done-ticket') ctx.stdout.write(`note: ${id} is done; its ledger is not written\n`);
 }

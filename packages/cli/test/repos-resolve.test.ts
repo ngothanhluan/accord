@@ -171,7 +171,7 @@ it('risk:data-loss no clone is stored or found: the not-found line names the exa
 });
 
 // D-01: no path is stored; the CLI finds the clone itself in the parent folder of the main checkout, by its origin
-it('risk:regression a clone beside the main checkout is found by its origin, stored, and the scan starts one git process in it (D-01)', async () => {
+it('risk:regression a clone beside the main checkout is found by its origin, stored, and the scan starts two read-only git config processes in it (D-01)', async () => {
   const r = reposCopy();
   expect(existsSync(storeOf(r.svc))).toBe(false);
   const calls: { args: string[]; cwd: string }[] = [];
@@ -197,11 +197,14 @@ it('risk:regression a clone beside the main checkout is found by its origin, sto
   // stored as if `accord repos set` had been run
   expect(readFileSync(storeOf(r.svc), 'utf8')).toBe(`tools	${posix(r.tools)}
 `);
-  // the candidate's own config was read as a file, and the one match was confirmed with one `git config --get remote.origin.url` in it; no other git process ran outside the main checkout
+  // the candidate's own config was read as a file, and the one match was confirmed with `git config --get remote.origin.url` and `git config --get-all remote.origin.pushurl` in it; no other git process ran outside the main checkout
   expect(openLog.paths.map((p) => p.toLowerCase())).toContain(posix(r.tools).toLowerCase() + '/.git/config');
   const outside = calls.filter((c) => !c.cwd.toLowerCase().startsWith(posix(r.svc).toLowerCase()));
-  expect(outside.map((c) => c.args)).toEqual([['config', '--local', '--get', 'remote.origin.url']]);
-  expect(outside[0].cwd.toLowerCase()).toBe(posix(r.tools).toLowerCase());
+  expect(outside.map((c) => c.args)).toEqual([
+    ['config', '--local', '--get', 'remote.origin.url'],
+    ['config', '--get-all', 'remote.origin.pushurl'],
+  ]);
+  for (const c of outside) expect(c.cwd.toLowerCase()).toBe(posix(r.tools).toLowerCase());
   const second = await run(['repos', 'status'], r.svc);
   expect(second.code).toBe(0);
   expect(second.out.trim()).toBe(`tools: ${posix(r.tools)} (stored)`);

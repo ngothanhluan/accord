@@ -195,3 +195,24 @@ it('risk:concurrency a next pull request whose base already is the default branc
   expect(res.out).not.toContain('moved to main');
   expect(lastLine(res.out)).toBe('pr-wait: merged #13');
 }, 120_000);
+
+it('risk:regression a wait that ends after the first refusal and before the second attempt still says the refusal, once, before its last line', async () => {
+  const r = reposCopy();
+  await planned(r);
+  fakeClock();
+  const ZED = { author: { login: 'zed-collab' }, authorAssociation: 'COLLABORATOR', createdAt: AFTER };
+  const { edits } = world(
+    [
+      { number: 12, head: CLAIM, base: 'main', list: 'MERGED', views: [MERGED] },
+      { number: 13, head: 'slice/ST-9/2', base: CLAIM, list: 'OPEN', views: [{ comments: [ZED] }] },
+    ],
+    () => new Error('HTTP 502: bad gateway'),
+  );
+  const res = await run(['pr', 'wait', 'ST-9'], r.svc);
+  expect(res.code, res.out + res.err).toBe(0);
+  expect(edits).toHaveLength(1);
+  const lines = res.out.trimEnd().split('\n');
+  expect(lines.filter((l) => l.includes('base of #13 not moved'))).toEqual(['pr-wait: base of #13 not moved: HTTP 502: bad gateway']);
+  expect(lines.at(-2)).toBe('pr-wait: base of #13 not moved: HTTP 502: bad gateway');
+  expect(lines.at(-1)).toBe('pr-wait: feedback #13: 1 comments, 0 reviews, 0 inline from zed-collab');
+}, 120_000);

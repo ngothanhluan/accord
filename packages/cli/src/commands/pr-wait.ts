@@ -514,6 +514,7 @@ function prWaitSliced(ctx: CommandContext, id: string, claimBranch: string, numb
   const noticed = new Map<number, string>();
   const attempts = new Map<number, number>(); // how often gh was asked to move the base of each slice's pull request: a refusal is tried once more at the next poll, never at every one (a blip passes, a real refusal stops)
   const settled = new Set<number>(); // the slices whose base move is over: made, refused for good, or not needed
+  const unsaid = new Map<number, string>(); // the refusal of a first attempt, said when the second attempt fails or, if the wait ends first, just before its last line
   const pending: WaitVerdict = { kind: 'pending', ignored: 0 };
   /** Set when the wait cannot go on and is not one of the verdicts: the next slice has no pull request (row U2, exit 2), or a held slice is released (R18, exit 0). Printed after the loop. */
   const halt: { line?: string; code?: number } = {};
@@ -573,12 +574,18 @@ function prWaitSliced(ctx: CommandContext, id: string, claimBranch: string, numb
       try {
         gh(ctx, ['pr', 'edit', String(nextPr.number), '--base', def], next.ghRepo);
         settled.add(next.k);
+        unsaid.delete(next.k);
         ctx.stdout.write(`pr-wait: slice ${w.k} merged #${(w.pr as PrRef).number}, base of #${nextPr.number} moved to ${def}\n`);
       } catch (err) {
         // the first refusal is kept quiet and tried again at the next poll; the second is said once and the base is left as it is
-        if (attempt < BASE_MOVE_TRIES) continue;
+        const refusal = `pr-wait: base of #${nextPr.number} not moved: ${ghFirstLine(err)}\n`;
+        if (attempt < BASE_MOVE_TRIES) {
+          unsaid.set(next.k, refusal);
+          continue;
+        }
         settled.add(next.k);
-        ctx.stdout.write(`pr-wait: base of #${nextPr.number} not moved: ${ghFirstLine(err)}\n`);
+        unsaid.delete(next.k);
+        ctx.stdout.write(refusal);
         continue;
       }
       // the last slice carries the line that closes the issue; GitHub is asked now whether it reads that line on the new base
@@ -633,6 +640,8 @@ function prWaitSliced(ctx: CommandContext, id: string, claimBranch: string, numb
     return pending;
   };
   const end = waitLoop({ poll, now: Date.now, sleep: sleepSync, everyMs: PR_WAIT_EVERY_MS, limitMs });
+  // a base that gh refused once, with the wait over before the second attempt: the person still hears that it was not moved
+  for (const line of unsaid.values()) ctx.stdout.write(line);
   if (halt.line !== undefined) {
     ctx.stdout.write(halt.line + '\n');
     return halt.code ?? 2;

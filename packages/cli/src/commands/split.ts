@@ -4,7 +4,7 @@
 // for. The command creates no worktree and claims no story: each story is picked up later in its own worktree.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { insertTeamSections, nextTicketId, parseSplit, setFrontmatterKey, requestWords, similarTickets, templates, ticketFacts, titleProblem, titleRuleLine, TRACKER_KEY, trackerKeyOk } from '@accord-dev/accord-core';
+import { approachLine, insertTeamSections, nextTicketId, parseSplit, setFrontmatterKey, requestWords, similarTickets, templates, ticketFacts, titleProblem, titleRuleLine, TRACKER_KEY, trackerKeyOk } from '@accord-dev/accord-core';
 import type { Lane, Split } from '@accord-dev/accord-core';
 import { archiveMatches, withArchivedTickets } from '../load/archive-facts.js';
 import { UsageError } from '../load/fs.js';
@@ -166,10 +166,7 @@ export function writeSplit(ctx: CommandContext, split: Split, options: { queue?:
       epic,
       'Approach',
       // 15-19 D-02: what the scout found each story likely to edit sits beside the stories it waits for
-      split.stories.map(
-        (s, i) =>
-          '- ' + storyIds[i] + ' ' + s.title + (s.after.length > 0 ? ' — after ' + s.after.map((n) => storyIds[n - 1]).join(', ') : '') + (s.touches === undefined ? '' : ' — touches ' + s.touches.join(', ')),
-      ),
+      split.stories.map((s, i) => approachLine(storyIds[i], s, s.after.map((n) => storyIds[n - 1]))),
     );
   }
   files['accord/tickets/' + epicId + '.md'] = epic;

@@ -122,7 +122,7 @@ it('risk:complex-branching a folder holds the other story\'s path and the chain 
 
 it('risk:security a touches entry that is absolute, climbs out, has a backslash or is not text is a problem line (T-15-41, 15-19)', () => {
   const one = (touches: string): string[] => parseSplit(touching(withTouches('A', touches), story('B'))).problems;
-  expect(one('[/etc/passwd]')).toEqual(['story 1: touches entry "/etc/passwd" must be a path inside the repository: no leading slash, no drive letter, no .. segment, no backslash']);
+  expect(one('[/etc/passwd]')).toEqual(['story 1: touches entry "/etc/passwd" must be a path inside the repository: no leading slash, no drive letter, no .. segment, no backslash, no backtick']);
   for (const bad of ['[../x]', '[src/../x.ts]', '[C:/x.ts]', '["src\\\\a.ts"]', '["a\\nb"]', '[""]', '[[a]]']) {
     const problems = one(bad);
     expect(problems, bad).toHaveLength(1);

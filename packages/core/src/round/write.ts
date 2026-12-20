@@ -17,6 +17,7 @@ import { SECRET_FIX, secretProblem } from '../product/secret.js';
 import { riskSet } from './answers.js';
 import { kindListText, KIND_SYNTAX } from './kinds.js';
 import type { RoundKind } from './next.js';
+import { placeText, splitPlace } from './place.js';
 import { APPROACH_RISK_START, approachRiskPlace, cutFinding, cycleOpen, LENS_HEADING, parseRounds, readPlaces } from './record.js';
 
 /** One reason a reply or the record cannot be written: the line (of the reply, or of the record as it would read) and what to do. */
@@ -553,7 +554,6 @@ export type LineResult = { text: string; summary: string } | { faults: MarkFault
 const REVIEW_ANSWERS = new Set(['fixed', 'deferred', 'accepted-risk', 'ambiguous', 'judge', 'judge-drop', 'addressed', 'not-addressed', 'owner', 'class']);
 const PLAN_ANSWERS = new Set(['fixed', 'deferred', 'unverified', 'does-not-hold', 'accepted-risk', 'owner']);
 const SHA_ARG = /^[0-9a-f]{7,40}$/;
-const PLACE_ARG = /^(?:`([^`]+)`|([^\s,`:]+)):([1-9][0-9]*)$/;
 const NO_PLACE_ARG = /^(?:none|n\/a|-|tbd|<.*>)$/i;
 
 /** Free text as one segment of a record line: control characters dropped, a newline read as a space, the separator written as a hyphen; `quoted` also turns a double quote into a single one. */
@@ -562,11 +562,11 @@ const segment = (s: string, quoted = false): string => {
   return quoted ? t.replaceAll('"', "'") : t;
 };
 
-/** A place `<path>:<line>` as the record reads it, or undefined. */
+/** A place `<path>:<line>`, or `<name>:<path>:<line>` in another repository, as the record reads it (splitPlace), or undefined. A path written in backticks stays in backticks. */
 function placeOf(place: string): string | undefined {
-  const m = PLACE_ARG.exec(place.trim());
-  if (m === null || NO_PLACE_ARG.test(m[1] ?? m[2]) || clean(place) !== place) return undefined;
-  return `${m[1] === undefined ? m[2] : '`' + m[1] + '`'}:${m[3]}`;
+  const at = splitPlace(place.trim());
+  if (at === undefined || at.line === undefined || NO_PLACE_ARG.test(at.path) || clean(place) !== place) return undefined;
+  return placeText(at, place.includes('`'));
 }
 
 /**

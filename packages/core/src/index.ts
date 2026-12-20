@@ -112,6 +112,8 @@ export {
 } from './round/next.js';
 export type { Allowance, CapRules, RoundAnswer, RoundKind } from './round/next.js';
 export { placeKey, placeKeyAt } from './round/answers.js';
+export { placeText, splitPlace } from './round/place.js';
+export type { Place } from './round/place.js';
 export { appendClosed, appendLedger, appendRound, appendVerdict, markFinding } from './round/write.js';
 export type { AppendFault, AppendOptions, AppendResult, LedgerAdd, LineResult, MarkAnswer, MarkFault, MarkOptions, MarkResult } from './round/write.js';
 export { PRESETS, resolveStrictness } from './config/strictness.js';

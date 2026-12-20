@@ -3,6 +3,7 @@ import { normaliseText } from '../load/frontmatter.js';
 import { headingKey, scan, stripHtmlComments } from '../load/sections.js';
 import { printable } from '../product/lines.js';
 import { parseDelivered, RULE_ID } from '../product/rules.js';
+import { placeText, splitPlace } from './place.js';
 import { parseRepoTip, REPO_TIP_START } from './repo-tip.js';
 import type { Line, RecordedRound, RoundCycle, RoundFinding, RoundRecord, Severity } from '../model/snapshot.js';
 
@@ -47,7 +48,6 @@ const LENS_RAN = /^([a-z0-9][a-z0-9-]*) ran$/;
 const DELIVERED_LINE = /^(?:[-*]\s+)?Delivered:/;
 // ST-LN-57: the version 2 finding line, read from the end (see parseFindingV2).
 const FINDING_2 = /^(Must|Should|Nice) ([1-9][0-9]*)(?: \[(?:patch|plan-gap|intent-gap)\])?: (\S.*)$/i;
-const LOCATION = /^(?:`([^`]+)`|([^\s`](?:.*?[^\s`])?))(?::[1-9][0-9]*(?:-[1-9][0-9]*)?)?$/;
 const STATE = /^(open|deferred|fixed in [0-9a-f]{7,40})$/;
 const VERDICT = /^verdict:\s*(\S+)(.*)$/;
 const QUOTED = /^\s+".*\S.*"\s*$/;
@@ -184,18 +184,17 @@ function splitDashes(line: string): string[] {
 
 type Mark = Pick<RoundFinding, 'carried' | 'risk' | 'test' | 'command' | 'restsOn' | 'checked' | 'addressed' | 'notAddressed' | 'lens' | 'kind' | 'judge' | 'owner'>;
 
-// ST-LN-56 D-08: one place a fix checked, `<path>` or `<path>:<line>`, the path in backticks when it holds a space; no colon in a path, so `src/a.ts:abc` is no place.
-const PLACE = /^(?:`([^`]+)`|([^\s,`:]+))(?::([1-9][0-9]*))?$/;
-const ADDRESS = /^(?:`([^`]+)`|([^\s,`:]+)):([1-9][0-9]*)$/;
+// ST-LN-56 D-08: one place a fix checked, `<path>` or `<path>:<line>`, the path in backticks when it holds a space; no colon in a path, so `src/a.ts:abc` is no place. A place in another repository of a slice
+// is written `<name>:<path>` or `<name>:<path>:<line>` (splitPlace); every place of this file is read through it.
 
 /** A path that names no place: `none`, `n/a`, `-`, `tbd` in any letter case, or a template slot such as `<path>`. */
 const NO_PLACE = /^(?:none|n\/a|-|tbd|<.*>)$/i;
 
 /** The `checked:` list of a version 2 finding: comma-separated places, at least one, each well formed and none a placeholder; undefined when any part is not (the whole mark is then unread). */
 export function readPlaces(list: string): string[] | undefined {
-  const places = list.split(',').map((p) => PLACE.exec(p.trim()));
-  if (places.some((p) => p === null || NO_PLACE.test(p[1] ?? p[2]))) return undefined;
-  return places.map((p) => `${p![1] ?? p![2]}${p![3] === undefined ? '' : ':' + p![3]}`);
+  const places = list.split(',').map((p) => splitPlace(p.trim()));
+  if (places.some((p) => p === undefined || NO_PLACE.test(p.path))) return undefined;
+  return places.map((p) => (p!.repo === undefined ? `${p!.path}${p!.line === undefined ? '' : ':' + p!.line}` : placeText(p!)));
 }
 
 /**
@@ -215,9 +214,9 @@ function readMark(seg: string, review = false, answers = false): Mark | undefine
       return checked === undefined ? undefined : { checked };
     }
     if ((m = /^(not )?addressed: (\S.*)$/.exec(seg))) {
-      const at = ADDRESS.exec(m[2]);
-      if (at === null) return undefined;
-      const where = { file: at[1] ?? at[2], line: Number(at[3]) };
+      const at = splitPlace(m[2]);
+      if (at === undefined || at.line === undefined) return undefined;
+      const where = { ...(at.repo === undefined ? {} : { repo: at.repo }), file: at.path, line: at.line };
       return m[1] === undefined ? { addressed: where } : { notAddressed: where };
     }
     // The lens a team lens's finding belongs to, by the lens name rule; whether it is honoured is decided by lensMode (round/lens.ts), never here.
@@ -301,8 +300,8 @@ function readFindingV1(text: string): Partial<Omit<RoundFinding, 'severity' | 'l
     else if (/^does not hold\b/.test(state)) {
       out.state = 'notHeld';
       const at = /^does not hold:\s*(\S.*)$/.exec(state);
-      const place = at === null ? null : ADDRESS.exec(at[1].trim());
-      if (place !== null && !NO_PLACE.test(place[1] ?? place[2])) out.notHeld = { file: place[1] ?? place[2], line: Number(place[3]) };
+      const place = at === null ? undefined : splitPlace(at[1].trim());
+      if (place !== undefined && place.line !== undefined && !NO_PLACE.test(place.path)) out.notHeld = { ...(place.repo === undefined ? {} : { repo: place.repo }), file: place.path, line: place.line };
     }
     // Phase 10 D-15: `accepted risk: <why>`; with no reason it is the state with no `why` (a record problem from ACCEPTED_RISK_FROM, an open finding before it).
     else if (/^accepted risk\b/.test(state)) {
@@ -324,7 +323,7 @@ function readFindingV1(text: string): Partial<Omit<RoundFinding, 'severity' | 'l
 const ACCEPTED_2 = /^accepted risk: (\S.*)$/;
 const AMBIGUOUS_2 = /^ambiguous ac-([1-9][0-9]*): built "(.*\S.*)"$/;
 // Phase 10 D-11: `dropped by judge: <path>:<line> "<evidence>"`, the place that shows the finding false and the judge's evidence, a quoted sentence that holds no ' — '.
-const DROPPED_2 = /^dropped by judge: (?:`([^`]+)`|([^\s,`:]+)):([1-9][0-9]*) "((?:(?! — ).)*\S(?:(?! — ).)*)"$/;
+const DROPPED_2 = /^dropped by judge: ((?:[a-z][a-z0-9-]+:)?(?:`[^`]+`|[^\s,`:]+):[1-9][0-9]*) "((?:(?! — ).)*\S(?:(?! — ).)*)"$/;
 
 function parseFindingV2(line: string, answers: boolean): Omit<RoundFinding, 'line' | 'text'> | undefined {
   const head = FINDING_2.exec(line);
@@ -345,24 +344,27 @@ function parseFindingV2(line: string, answers: boolean): Omit<RoundFinding, 'lin
   const state = STATE.exec(stateText);
   const accepted = answers ? ACCEPTED_2.exec(stateText) : null;
   const ambiguous = answers ? AMBIGUOUS_2.exec(stateText) : null;
-  const dropped = answers ? DROPPED_2.exec(stateText) : null;
+  const droppedAt = answers ? DROPPED_2.exec(stateText) : null;
+  const droppedPlace = droppedAt === null ? undefined : splitPlace(droppedAt[1]);
+  const dropped = droppedPlace === undefined || droppedPlace.line === undefined ? null : droppedAt;
   const where = segs[segs.length - 2].trim();
   if (state === null && accepted === null && ambiguous === null && dropped === null) return undefined;
-  if (dropped !== null && NO_PLACE.test(dropped[1] ?? dropped[2])) return undefined; // a placeholder is no place
-  const loc = where === 'none' ? null : LOCATION.exec(where);
-  if (where !== 'none' && loc === null) return undefined;
-  const file = loc === null ? undefined : (loc[1] ?? loc[2]);
+  if (dropped !== null && NO_PLACE.test(droppedPlace!.path)) return undefined; // a placeholder is no place
+  const loc = where === 'none' ? undefined : splitPlace(where, 'location');
+  if (where !== 'none' && loc === undefined) return undefined;
+  const file = loc?.path;
   if (segs.slice(0, -2).join('').trim() === '') return undefined;
   return {
     severity: SEVERITY.get(head[1].toLowerCase())!,
     n: Number(head[2]),
     ...(file !== undefined ? { file } : {}),
+    ...(loc?.repo !== undefined ? { repo: loc.repo } : {}),
     ...(accepted !== null
       ? { state: 'accepted' as const, why: accepted[1].trim() }
       : ambiguous !== null
         ? { state: 'ambiguous' as const, ambiguous: { ac: Number(ambiguous[1]), reading: ambiguous[2] } }
         : dropped !== null
-          ? { state: 'dropped' as const, dropped: { file: dropped[1] ?? dropped[2], line: Number(dropped[3]), evidence: dropped[4] } }
+          ? { state: 'dropped' as const, dropped: { ...(droppedPlace!.repo === undefined ? {} : { repo: droppedPlace!.repo }), file: droppedPlace!.path, line: droppedPlace!.line!, evidence: dropped[2] } }
           : { state: state![1].startsWith('fixed') ? ('fixed' as const) : (state![1] as 'open' | 'deferred') }),
     ...marks,
   };

@@ -20,6 +20,7 @@ import { redTestsChanged } from '../load/red-tests.js';
 import { withRecordPins, withRoundFacts } from '../load/round-facts.js';
 import { withSecurityFacts } from '../load/security-facts.js';
 import { withSliceRounds } from '../load/slice-rounds.js';
+import { withSliceLinkHeld } from '../load/slice-link-held.js';
 import { sliceWarnings, withSliceTouched } from '../load/slice-touched.js';
 import { gitSliceSize } from '../load/slice-size.js';
 import { withSlopFacts } from '../load/slop-facts.js';
@@ -44,16 +45,21 @@ const PR_NUMBER = /^[1-9][0-9]{0,8}$/;
 /** The one form of `GITHUB_REF` read: the merge ref CI checks out for a pull request. Anchored, so no other ref, prefix or suffix gives a number. */
 const MERGE_REF = /^refs\/pull\/([1-9][0-9]{0,8})\/merge$/;
 
+/** The pull request this run judges: `--pr`, else the number of CI's merge ref `GITHUB_REF`; undefined for neither. The number is read here and passed to no process. */
+function runPrOf(ctx: CommandContext, prArg: string | undefined): number | undefined {
+  const text = prArg ?? MERGE_REF.exec(ctx.env.GITHUB_REF ?? '')?.[1];
+  return text === undefined ? undefined : Number(text);
+}
+
 /**
  * The slice the committed link maps a pull request to: the pull request is `--pr` when given, else the number of CI's `GITHUB_REF`; the answer is the slice of this repository whose ledger `pr` line names it, when exactly
  * one does and the plan has that slice. Undefined (the caller keeps the first slice) for no number, no line, two lines and a slice the plan lacks or builds in another repository. The number is read here and passed to no process.
  */
 function linkedSlice(ctx: CommandContext, id: string, slices: readonly { n: number; repo?: string }[], prArg: string | undefined): number | undefined {
-  const fromRef = MERGE_REF.exec(ctx.env.GITHUB_REF ?? '')?.[1];
-  const pr = prArg ?? fromRef;
+  const pr = runPrOf(ctx, prArg);
   const records = workOf(ctx.snapshot, id)?.ledger?.slices;
   if (pr === undefined || records === undefined) return undefined;
-  const n = sliceOfPr(records, Number(pr));
+  const n = sliceOfPr(records, pr);
   return n !== undefined && slices.some((s) => s.n === n && s.repo === undefined) ? n : undefined;
 }
 
@@ -168,7 +174,9 @@ export function gate(
   const repoHeads = which === 'done' && !inCi && !claimPinBefore(sized, id, REPOS_FROM) ? { ...sized, ...gitRepoHeads(ctx.root, sized, id, (line) => ctx.stderr.write(line + '\n')) } : sized;
   // GitHub #523 (item 3): from slice 2 on, Done also reads which earlier slices this slice's diff changes the files of, so a fix of slice 1's code made on slice 2 is judged against slice 1's criteria again: `--slice <n>` below the last
   // widens its scope by them, and the run with no flag judges the whole ticket as before. A git-only fact, read after the claim facts it needs.
-  const forGate = which === 'done' ? withSliceTouched(ctx.root, repoHeads, id, sliceInWorkOf(ctx, id, scope)) : repoHeads;
+  const touched = which === 'done' ? withSliceTouched(ctx.root, repoHeads, id, sliceInWorkOf(ctx, id, scope)) : repoHeads;
+  // With git alone, every linked slice in the judged scope (slices 1 to n for a slice run that is not widened, every slice otherwise) is checked to be held by its pull request; a head git cannot read is one warning and no refusal.
+  const forGate = which === 'done' ? withSliceLinkHeld(ctx.root, touched, id, scope !== undefined && scope.widened !== true ? scope.n : undefined) : touched;
   const result =
     which === 'ready' ? gateReady(withDefaultRef(ctx.root, withClaimPins(ctx.root, ctx.snapshot, id), undefined, undefined, undefined, ctx.ids), id) : which === 'plan' ? gatePlan(forGate, id) : gateDone(forGate, id, scope === undefined ? {} : { slice: scope.n });
   // D-31: a slice run says which slice it judged; under --json that line goes to stderr so stdout stays the GateResult alone.

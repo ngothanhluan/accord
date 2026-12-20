@@ -6,7 +6,13 @@
 import { prOf } from '../plan/slice-record.js';
 import { repoNeeds, verificationFile, verificationOf } from './done.js';
 import type { GateRule } from './rules.js';
-import { workOf } from './work.js';
+import { ledgerFile, workOf } from './work.js';
+
+/** The first 12 hex digits of a sha, the length every printed commit has. */
+const short = (sha: string | undefined): string => (sha ?? '').slice(0, 12);
+
+/** The step a refused link prints. Read-only: `accord repos status <id>` shows the pull request each slice is linked to and prints the exact `accord pr link` line once a pull request holds the slice. */
+export const linkNext = (id: string): string => `next: accord repos status ${id}`;
 
 export const sliceLinkMismatch: GateRule['check'] = (snapshot, id) => {
   const links = workOf(snapshot, id)?.ledger?.slices;
@@ -24,4 +30,19 @@ export const sliceLinkMismatch: GateRule['check'] = (snapshot, id) => {
       },
     ];
   });
+};
+
+/**
+ * gate.slice-link-unheld: a slice whose ledger links a pull request that git shows does not hold the slice (its head does not descend from the slice's recorded start, or is that start). The host reads the head with git alone
+ * and hands the fact over; a head it could not read, a start it did not have and a slice of another repository CI cannot reach are `unread` and never refused, so a run is refused only on a head that was read. The reason names
+ * the slice (and its repository), the linked pull request, the head and the recorded start.
+ */
+export const sliceLinkUnheld: GateRule['check'] = (snapshot, id) => {
+  const facts = snapshot.sliceLinkHeld !== undefined && Object.hasOwn(snapshot.sliceLinkHeld, id) ? snapshot.sliceLinkHeld[id] : [];
+  return facts
+    .filter((e) => e.held === 'not')
+    .map((e) => ({
+      file: ledgerFile(id),
+      reason: `slice ${e.n}${e.repo === undefined ? '' : ` of ${e.repo}`}: the linked pull request #${e.pr} does not hold the slice (its head ${short(e.head)} does not descend from the recorded start ${short(e.start)}); ${linkNext(id)}`,
+    }));
 };

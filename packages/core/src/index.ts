@@ -129,15 +129,15 @@ export { agentsConfig } from './lint/agents.js';
 export { lensFile } from './lint/lens.js';
 export { cycleFile } from './lint/cycle.js';
 export type { LintResult } from './lint/index.js';
-export { gateDone, gatePlan, gateReady } from './gate/index.js';
+export { doneNotChecked, gateDone, gatePlan, gateReady } from './gate/index.js';
 export { sliceScope } from './gate/slice.js';
 export type { SliceScope } from './gate/slice.js';
 export { isEvidenceFile, UI_TIERS, uiEvidenceMissing } from './gate/ui-evidence.js';
 export { uiRuleApplies, uiTags } from './gate/ui-scope.js';
-export { changedTestLine, changedTestNote, isSha, ownRecordsOnly, repoRecordComplete, shaEqual } from './gate/done.js';
+export { changedTestLine, changedTestNote, isSha, notCheckedLine, ownRecordsOnly, repoRecordComplete, shaEqual } from './gate/done.js';
 export { PRODUCT_FILES, productAfterReview } from './gate/product-lines.js';
 export { afterMergeMismatches, citedRuleIds, productRuleChanged, productRuleNotice } from './gate/rule-hash.js';
-export type { ChangedTestRow } from './gate/done.js';
+export type { ChangedTestRow, NotChecked } from './gate/done.js';
 export { approvedHash, laneRHash } from './gate/hash.js';
 export {
   budgetVerdict,

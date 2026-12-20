@@ -4,7 +4,7 @@
 // stdout before the write is attempted, so a write failure is reported after the true verdict rather
 // than instead of it (D-97). Under `--json` stdout carries the GateResult verbatim and every notice
 // goes to stderr, so `jq '.findings[]'` works with no unwrapping (D-98).
-import { capRulesOf, changedTestNote, claimPinBefore, firstMainSlice, gateDone, gatePlan, gateReady, mapLayoutOf, mapPathOf, renderText, REPOS_FROM, sliceOfPr, sliceScope, stageOff, workOf } from '@accord-dev/accord-core';
+import { capRulesOf, changedTestNote, claimPinBefore, doneNotChecked, firstMainSlice, gateDone, gatePlan, gateReady, mapLayoutOf, mapPathOf, notCheckedLine, renderText, REPOS_FROM, sliceOfPr, sliceScope, stageOff, workOf } from '@accord-dev/accord-core';
 import type { RepoSnapshot, SliceScope } from '@accord-dev/accord-core';
 import { gitAfterReview, gitBranchCommits, gitContentSince, gitPlanHistory, gitRecordsSinceFor, gitRepoFacts, gitRepoHeads, gitReviewCommit, gitReviewFact, UsageError, withDefaultRef, withReturnFacts } from '../load/fs.js';
 import { withAnswersFacts } from '../load/answers-facts.js';
@@ -192,6 +192,8 @@ export function gate(
   // Phase 10 D-13 (shrinking D-03), 10-ac-7r: a test the red-first task wrote that a later commit changed is noted by name after the verdict; a note is no finding, so it moves neither the verdict nor the exit code. Under --json it goes to stderr, as the slice line does.
   if (which === 'done') {
     for (const c of redTestsChanged(ctx.root, forGate, id)) (options.json ? ctx.stderr : ctx.stdout).write(changedTestNote(c) + '\n');
+    // the test ids of a repository that keeps no report are said as not checked, one line each repository; a line is no finding, so it moves neither the verdict nor the exit code
+    for (const n of doneNotChecked(forGate, id, scope === undefined ? {} : { slice: scope.n })) (options.json ? ctx.stderr : ctx.stdout).write(notCheckedLine(n) + '\n');
     // reading the earlier slices wider than they are (a slice nothing could read counts as touched) is said once each on stderr, so a `--json` stdout stays the GateResult alone; it moves no verdict and no exit code
     const inWork = sliceInWorkOf(ctx, id, scope);
     for (const w of sliceWarnings(ctx.root, forGate, id, inWork, forGate.sliceTouched?.[id])) ctx.stderr.write(`warning: ${w}\n`);

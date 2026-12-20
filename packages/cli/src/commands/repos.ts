@@ -10,7 +10,7 @@ import { isSha, newestPr, prOf, SAFE_ID, workOf } from '@accord-dev/accord-core'
 import { assertNoLink } from '../guard.js';
 import { defaultRefOf, gitSliceTip, UsageError } from '../load/fs.js';
 import { ghFirstLine, ghRepoOf, ghRun } from '../load/gh.js';
-import { canonical, checkClone, REPO_NAME, redactUrl, resolveRepo, samePath, storeRepoPath, toPosix } from '../load/repos.js';
+import { canonical, checkClone, collisionOf, collisionText, REPO_NAME, redactUrl, resolveRepo, samePath, storeRepoPath, toPosix } from '../load/repos.js';
 import { REPORT_DIR } from '../load/report.js';
 import { shown } from '../load/script-trust.js';
 import { openPrHoldingTip, prHoldsSlice } from '../load/slice-pr.js';
@@ -48,6 +48,8 @@ export function reposSet(ctx: CommandContext, name: string, path: string, cwd: s
         : `${where} is not a clone: it has no .git folder of its own (a linked worktree or a plain folder is no clone); nothing was stored`,
     );
   }
+  const clash = collisionOf(ctx.root, name, where);
+  if (clash !== undefined) throw new UsageError(`${where} ${collisionText(clash)}; nothing was stored`);
   try {
     storeRepoPath(ctx.root, name, where);
   } catch (e) {

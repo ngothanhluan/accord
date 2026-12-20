@@ -132,6 +132,22 @@ export function mainCheckoutOf(root: string): string {
   return common !== undefined && basename(common) === '.git' ? dirname(common) : toPosix(root);
 }
 
+/** Why a path cannot be the clone of one name: it is the clone of this checkout itself, or another name already stores the same folder. */
+export type Collision = { kind: 'own' } | { kind: 'name'; other: string };
+
+/**
+ * Whether `path` may be the clone of `name`: a sibling repository is always a clone of its own, so the main checkout this checkout belongs to (and this checkout's folder) is refused, and so is a folder
+ * another name stores (one clone serves one name). Folders are compared by `samePath`, so a trailing slash, a link or another letter case on Windows does not hide a collision.
+ */
+export function collisionOf(root: string, name: string, path: string): Collision | undefined {
+  if (samePath(path, root) || samePath(path, mainCheckoutOf(root))) return { kind: 'own' };
+  const other = readRepoPaths(root).find((e) => e.name !== name && samePath(path, e.path));
+  return other === undefined ? undefined : { kind: 'name', other: other.name };
+}
+
+/** The reason text of a collision, as the end of a sentence that starts with the path. */
+export const collisionText = (c: Collision): string => (c.kind === 'own' ? "is this repository's own clone; a sibling repository lives in a clone of its own" : `is already stored for ${c.other}; one clone serves one name`);
+
 const quote = (s: string): string => "'" + s.replace(/'/g, "'\\''") + "'";
 
 /**
@@ -243,6 +259,8 @@ export function resolveRepo(root: string, config: Pick<AccordConfig, 'repos'> | 
       return { refused: `repository ${name} has two clones beside this checkout: ${scan.found[0]} and ${scan.found[1]} - choose one with accord repos set ${name} <path>; nothing was used` };
     }
     if (scan.found.length === 1 && checkClone(scan.found[0], entry.remote).ok) {
+      const clash = collisionOf(root, name, scan.found[0]);
+      if (clash !== undefined) return { refused: `${name}: refused - the clone at ${scan.found[0]} ${collisionText(clash)}; give the right clone with accord repos set ${name} <path>; nothing was used` };
       if (options.store !== false) {
         try {
           storeRepoPath(root, name, canonical(scan.found[0]));
@@ -256,7 +274,11 @@ export function resolveRepo(root: string, config: Pick<AccordConfig, 'repos'> | 
     return { refused: `${name}: not found - ${ways(name, entry.remote, root)}${more}`, missing: true };
   }
   const check = checkClone(stored.path, entry.remote);
-  if (check.ok) return { path: canonical(stored.path), how: 'stored' };
+  if (check.ok) {
+    const clash = collisionOf(root, name, stored.path);
+    if (clash !== undefined) return { refused: `${name}: refused - the stored path ${stored.path} ${collisionText(clash)}, so it was not used; give the right clone with accord repos set ${name} <path>` };
+    return { path: canonical(stored.path), how: 'stored' };
+  }
   if (check.why === 'origin') {
     return { refused: `${name}: refused - the clone at ${stored.path} has origin ${check.origin === undefined ? 'none' : redactUrl(check.origin)}, not ${redactUrl(entry.remote)} (repos.${name}.remote), so the stored path was not used; give the right clone with accord repos set ${name} <path>` };
   }

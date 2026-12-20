@@ -4,7 +4,7 @@
 // forced remove (`sensitive.data-deletion`). Every command runs in the ticket's own checkout, where task-done and the ledger live. Names reach git only from the
 // loader's ticket key and the validated task number, as literal argument arrays.
 import { existsSync } from 'node:fs';
-import { claimPinBefore, matches, PLAN_WAVES_FROM, planFile, workOf } from '@accord-dev/accord-core';
+import { claimPinBefore, firstMainSlice, matches, PLAN_WAVES_FROM, planFile, sliceInWork, workOf } from '@accord-dev/accord-core';
 import type { RepoSnapshot } from '@accord-dev/accord-core';
 import { withClaimPins } from '../load/claim-facts.js';
 import { currentBranch, UsageError } from '../load/fs.js';
@@ -164,6 +164,24 @@ function wrongSlice(what: string, snapshot: RepoSnapshot, id: string, n: number,
 }
 
 /**
+ * A plan with a slice in another repository: the claim branch holds this repository's first slice while an earlier slice built elsewhere may be unfinished, so the branch does not say which slice is in work. The slice in
+ * work is `sliceInWork`'s (the ticks of `verified:` say which slices are finished, as `accord anchor` reads them). When a slice built in another repository is in work, a task of this repository's slice `n` is refused,
+ * naming that slice and how to build it; with no such slice in work the branch comparison (`wrongSlice`) decides, as in a plan with no slice elsewhere. Undefined for a plan with no slice in another repository, for a task no
+ * slice of this repository holds, and when this slice is the one in work.
+ */
+function slicePrecedes(snapshot: RepoSnapshot, id: string, n: number, here: string, nothing: string): string | undefined {
+  const slices = workOf(snapshot, id)?.plan?.slices ?? [];
+  if (!slices.some((s) => typeof s.repo === 'string')) return undefined;
+  const held = slices.find((s) => s.tasks.includes(n));
+  const own = sliceOfBranch(here)?.n ?? firstMainSlice(slices);
+  if (held === undefined || held.repo !== undefined || own === undefined) return undefined;
+  const inWork = sliceInWork(slices, own, snapshot.tickets[id]?.frontmatter?.verified ?? []);
+  if (inWork === own) return undefined;
+  const elsewhere = slices.find((s) => s.n === inWork)?.repo;
+  return `accord worktree task open: task ${n} is in slice ${held.n} of ${id}, and the slice in work is slice ${inWork}${elsewhere === undefined ? '' : ` (repository ${elsewhere})`} - build it first: accord worktree slice ${id} ${inWork}; ${nothing}`;
+}
+
+/**
  * The refusal of a command run outside the ticket's own checkout, naming the checkout that holds the branch of task `n`'s own slice (PR #460 review), else the ticket branch, else one of its slice branches, or how
  * to open one.
  */
@@ -240,6 +258,9 @@ function inTicketCheckout(ctx: CommandContext, id: string, task: string, verb: '
   const list = listWorktrees(ctx.root);
   const here = currentBranch(ctx.root);
   if (!ownCheckout(here, id, ticketBranch)) throw new UsageError(wrongCheckout(`accord worktree task ${verb}`, id, ticketBranch, list, { snapshot: ctx.snapshot, n }));
+  // only an open can start work on a slice that comes after an unfinished one; merge and clean act on a task already begun
+  const earlier = verb === 'open' ? slicePrecedes(ctx.snapshot, id, n, here, NOTHING_DONE[verb]) : undefined;
+  if (earlier !== undefined) throw new UsageError(earlier);
   const other = wrongSlice(`accord worktree task ${verb}`, ctx.snapshot, id, n, here, ticketBranch, NOTHING_DONE[verb]);
   if (other !== undefined) throw new UsageError(other);
   return { n, home: here, list };

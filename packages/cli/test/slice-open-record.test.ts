@@ -1,0 +1,109 @@
+// Phase 22 D-04: a slice's start must be committed, so CI and a fresh clone can read it (the local index `<git common dir>/accord/slices` is in neither). `accord worktree slice <id> <n>` writes
+// `- slice <n> start <sha>` under `## Slices` of the ticket's ledger and commits that one file alone; a ledger a person already changed is written and left uncommitted; a done ticket's ledger is never written.
+// Real git in temporary sandboxes.
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
+import { afterEach, expect, it } from 'vitest';
+import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
+import { cleanup, commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
+
+const IDENTITY = [
+  ['user.email', 'fixture@example.invalid'],
+  ['user.name', 'fixture'],
+  ['commit.gpgsign', 'false'],
+];
+
+const task = (n: number, file: string, ac: number): string =>
+  [`## Task ${n}: Step ${n}`, `covers: @ac-${ac}`, `files: ${file}`, `verify: ${ac === 1 ? 'export#writes-csv' : 'export#escapes-commas'} (@ac-${ac})`, 'after: none', `Change ${file}.`, ''].join('\n');
+const SLICES = ['## Slice 1: Export', 'tasks: 1', 'covers: @ac-1', '', '## Slice 2: Escape', 'tasks: 2', 'covers: @ac-2', '', '## Slice 3: Docs', 'tasks: 3', 'covers: @ac-2', ''].join('\n');
+const PLAN = ['---', 'baseline: abc1234', '---', '', '# Plan', '', task(1, 'src/a.ts', 1), task(2, 'src/b.ts', 2), task(3, 'src/c.ts', 2), SLICES].join('\n');
+
+const boxes: string[] = [];
+afterEach(() => {
+  for (const main of boxes.splice(0)) {
+    const parent = dirname(main);
+    for (const name of readdirSync(parent)) if (name.startsWith(basename(main) + '-')) cleanup(join(parent, name));
+    cleanup(main);
+  }
+});
+
+interface Box {
+  main: string;
+  /** The ticket's worktree on t/ST-9, holding its `claim: ST-9` commit and one commit of slice 1's work. */
+  wt: string;
+  tip: string;
+}
+
+/** A main checkout with a bare origin, ticket ST-9 with a three-slice plan, and the ticket's worktree on t/ST-9. */
+function sandbox(files: Record<string, string> = {}): Box {
+  const remote = realpathSync.native(mkdtempSync(join(tmpdir(), 'accord-so-remote-')));
+  gitRun(remote, 'init', '--bare', '-q', '-b', 'main');
+  boxes.push(remote);
+  const made = realpathSync.native(mkdtempSync(join(tmpdir(), 'accord-so-')));
+  gitRun(made, 'init', '-q', '-b', 'main');
+  for (const [k, v] of IDENTITY) gitRun(made, 'config', k, v);
+  const main = gitRun(made, 'rev-parse', '--show-toplevel').trim();
+  boxes.push(main);
+  writeFiles(main, { 'accord/config.yml': CONFIG, '.gitignore': 'reports/\n', 'accord/tickets/ST-9.md': laneTicket('ST-9'), 'accord/tickets/ST-9/plan.md': PLAN, 'src/a.ts': 'a\n', ...files });
+  commitMsg(main, 'base');
+  gitRun(main, 'remote', 'add', 'origin', remote);
+  gitRun(main, 'push', '-q', '-u', 'origin', 'main');
+  gitRun(main, 'remote', 'set-head', 'origin', 'main');
+  const wt = `${main}-st-9`;
+  gitRun(main, 'worktree', 'add', '-q', '-b', 't/ST-9', wt, 'main');
+  commitMsg(wt, 'claim: ST-9', undefined, true);
+  writeFiles(wt, { 'src/a.ts': 'a1\n' });
+  const tip = commitMsg(wt, 'slice 1 work');
+  return { main, wt, tip };
+}
+
+const ledgerAt = (dir: string, ref: string): string => gitRun(dir, 'show', `${ref}:accord/tickets/ST-9/ledger.md`).replace(/\r\n/g, '\n');
+const changedBy = (dir: string, ref: string): string[] => gitRun(dir, 'diff-tree', '--no-commit-id', '--name-only', '-r', ref).trim().split('\n');
+const count = (text: string, needle: string): number => text.split(needle).length - 1;
+
+it('risk:regression slice open commits its start to the ledger and that commit changes nothing else (D-04)', async () => {
+  const box = sandbox();
+  const r = await run(['worktree', 'slice', 'ST-9', '2'], box.wt);
+  expect(r.err).toBe('');
+  expect(r.code).toBe(0);
+  expect(r.out).toBe('branch: slice/ST-9/2\nbase: t/ST-9\n');
+  expect(changedBy(box.wt, 'HEAD')).toEqual(['accord/tickets/ST-9/ledger.md']);
+  expect(gitRun(box.wt, 'log', '-1', '--format=%s', 'HEAD').trim()).toBe('accord: ST-9 slice 2 start');
+  const text = ledgerAt(box.wt, 'HEAD');
+  expect(text).toContain('## Slices\n- slice 2 start ' + box.tip + '\n');
+  // the start is the merge-base the local index records too
+  expect(readFileSync(join(box.main, '.git', 'accord', 'slices'), 'utf8')).toBe(`ST-9 2 ${box.tip}\n`);
+  expect(gitRun(box.wt, 'status', '--porcelain', '--untracked-files=no').trim()).toBe('');
+}, 120_000);
+
+it('risk:regression a staged unrelated file is not in accord\'s ledger commit and stays staged (D-04, T-22-04)', async () => {
+  const box = sandbox();
+  const { writeLedgerLine } = await import('../src/load/ledger-commit.js');
+  const { recordSliceStart } = await import('@accord-dev/accord-core');
+  writeFiles(box.wt, { 'src/staged.ts': 'staged\n' });
+  gitRun(box.wt, 'add', 'src/staged.ts');
+  const before = gitRun(box.wt, 'rev-parse', 'HEAD').trim();
+  const sha = 'a'.repeat(40);
+  expect(writeLedgerLine(box.wt, 'ST-9', (t) => recordSliceStart(t, 2, sha), 'accord: ST-9 slice 2 start')).toBe('committed');
+  expect(gitRun(box.wt, 'rev-parse', 'HEAD~1').trim()).toBe(before);
+  expect(changedBy(box.wt, 'HEAD')).toEqual(['accord/tickets/ST-9/ledger.md']);
+  expect(gitRun(box.wt, 'diff', '--cached', '--name-only').trim()).toBe('src/staged.ts');
+}, 120_000);
+
+it('risk:regression running the open again adds no second start line and no second commit (D-04)', async () => {
+  const box = sandbox();
+  expect((await run(['worktree', 'slice', 'ST-9', '2'], box.wt)).code).toBe(0);
+  const head = gitRun(box.wt, 'rev-parse', 'HEAD').trim();
+  expect((await run(['worktree', 'slice', 'ST-9', '2'], box.wt)).code).toBe(0);
+  // from the claim branch again the existing slice branch is switched to; the line is not written twice
+  gitRun(box.wt, 'switch', '-q', 't/ST-9');
+  expect((await run(['worktree', 'slice', 'ST-9', '2'], box.wt)).code).toBe(0);
+  expect(gitRun(box.wt, 'rev-parse', 'HEAD').trim()).toBe(head);
+  expect(count(ledgerAt(box.wt, 'HEAD'), '- slice 2 start')).toBe(1);
+  expect(gitRun(box.wt, 'status', '--porcelain', '--untracked-files=no').trim()).toBe('');
+}, 120_000);
+
+// keep a reference to the file helpers a later case in this file uses
+void mkdirSync;
+void writeFileSync;

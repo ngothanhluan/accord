@@ -304,6 +304,9 @@ export { baseMovable, checkName, headCommitDate, newestPr, prWaitVerdict } from 
 export type { InlineComment, PrRef, PrView, WaitGate, WaitVerdict } from './pr/wait.js';
 export { recordThreadAnswer, THREAD_ANSWER, THREAD_REF, threadAnswerLine, threadAnswers } from './pr/thread.js';
 export type { ReadThreadAnswer, ThreadAnswer } from './pr/thread.js';
+// Phase 22 D-04: the committed record of a slice's start and pull request, in the ticket's ledger.
+export { noSliceRecords, prOf, recordSlicePr, recordSliceStart, SLICES_SECTION, sliceRecords, startOf } from './plan/slice-record.js';
+export type { SliceRecords, SliceStart } from './plan/slice-record.js';
 // Phase 10 D-14, 10-ac-23: the verdict of accord ci and the line of accord ci --required.
 export { accordJobOf, ciVerdict, requiredLine, usableBranch, workflowNameOf } from './pr/ci.js';
 export type { CiOptions, CiRun, CiVerdict, Read, RequiredReads } from './pr/ci.js';

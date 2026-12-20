@@ -27,7 +27,7 @@ function roundsOnDefault(root: string, file: string): number | undefined {
   const def = defaultRefOf(root);
   if (def === undefined || def.startsWith('-') || !/^accord\/[A-Za-z0-9._/-]+$/.test(file) || file.includes('..')) return undefined;
   try {
-    const text = execFileSync('git', ['show', `${def}:${file}`], { cwd: root, ...GIT });
+    const text = execFileSync('git', ['-c', 'log.showSignature=false', 'show', '--no-show-signature', `${def}:${file}`], { cwd: root, ...GIT });
     return parseRounds(file, text, 'review').cycles.reduce((n, c) => n + c.rounds.length, 0);
   } catch {
     return undefined;

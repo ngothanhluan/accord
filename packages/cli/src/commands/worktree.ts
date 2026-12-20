@@ -10,7 +10,7 @@ import { gitClaimFacts } from '../load/claim-facts.js';
 import { isOff } from '../load/gitdir.js';
 import { readCleanFacts } from '../load/clean-facts.js';
 import type { CleanFacts, ResearchAnswers } from '../load/clean-facts.js';
-import { addedSubjects, contentSinceOf, currentBranch, droppedOn, gitDefaultRef, gitFilesAt, gitUnpushedCommits, gitUserEmail, loadFromFs, loadWithBranch, snapshotAt, ticketOfBranch, UsageError } from '../load/fs.js';
+import { addedSubjects, contentSinceOf, currentBranch, droppedOn, gitDefaultRef, gitFilesAt, gitUnpushedCommits, gitUserEmail, loadFromFs, loadWithBranch, snapshotAt, sliceKnownIn, ticketOfBranch, UsageError } from '../load/fs.js';
 import { doneOnDefaultBranch, doneRefusal } from '../load/done-on-default.js';
 import { branchIsSlice, recordedStart } from '../load/slice-pr.js';
 import { sliceHomeOf } from '../load/slice-size.js';
@@ -505,7 +505,7 @@ export function worksTicket(cwd: string, marker: string | undefined, snapshot: R
   if (isLinked(top)) {
     const b = currentBranch(top);
     if (b === undefined || b === '') return { id: undefined, top };
-    const id = ticketOfBranch(b, snapshot.branchTemplates ?? [DEFAULT_BRANCH_TEMPLATE], (i) => Object.hasOwn(snapshot.tickets, i), snapshot.config);
+    const id = ticketOfBranch(b, snapshot.branchTemplates ?? [DEFAULT_BRANCH_TEMPLATE], (i) => Object.hasOwn(snapshot.tickets, i), snapshot.config, sliceKnownIn(snapshot));
     if (id !== undefined) return { id, top };
   }
   if (marker !== undefined) {
@@ -1867,7 +1867,7 @@ export interface CleanOpts {
 function worktreeOfTicket(ctx: CommandContext, id: string): PrunableEntry | undefined {
   const templates = ctx.snapshot.branchTemplates ?? [DEFAULT_BRANCH_TEMPLATE];
   const list = listWorktrees(ctx.root).filter((w) => w.prunable === undefined);
-  const byBranch = list.find((w) => w.branch !== undefined && ticketOfBranch(w.branch, templates, (i) => i === id, ctx.snapshot.config) === id);
+  const byBranch = list.find((w) => w.branch !== undefined && ticketOfBranch(w.branch, templates, (i) => i === id, ctx.snapshot.config, sliceKnownIn(ctx.snapshot)) === id);
   if (byBranch !== undefined) return byBranch;
   const recorded = readRecorded(ctx.root).filter((e) => e.id === id);
   return list.find((w) => recorded.some((e) => norm(e.path) === norm(w.path)));
@@ -2590,7 +2590,7 @@ function cleanDone(ctx: CommandContext, ref: string, templates: readonly string[
   }
   const ids = new Map<string, string>();
   for (const name of tips.keys()) {
-    const id = ticketOfBranch(name, templates, known, ctx.snapshot.config);
+    const id = ticketOfBranch(name, templates, known, ctx.snapshot.config, sliceKnownIn(ctx.snapshot));
     if (id !== undefined && id !== skip) ids.set(name, id);
   }
   const orphans = strandedProgress(progress, new Set(ids.values()), skip);
@@ -2758,12 +2758,12 @@ function cleanDropped(ctx: CommandContext, ref: string, templates: readonly stri
   // A merged ticket stays on the merged path above; a merged origin branch is left to the host.
   const ids = new Map<string, string>();
   for (const [name, t] of tips) {
-    const id = ticketOfBranch(name, templates, known, ctx.snapshot.config);
+    const id = ticketOfBranch(name, templates, known, ctx.snapshot.config, sliceKnownIn(ctx.snapshot));
     const tip = (t.L ?? t.R)!;
     if (id !== undefined && id !== skip && !merged.has(tip.toLowerCase()) && !(s.facts?.onRef(tip) ?? gitOk(ctx.root, ['merge-base', '--is-ancestor', tip, ref]))) ids.set(name, id);
   }
   // B-WR-10: ids with a progress copy and no branch at all, here or on origin (a merged branch above is no branch here, and its ref went with it on the merged path)
-  const named = new Set([...tips.keys()].flatMap((n) => ticketOfBranch(n, templates, known, ctx.snapshot.config) ?? []));
+  const named = new Set([...tips.keys()].flatMap((n) => ticketOfBranch(n, templates, known, ctx.snapshot.config, sliceKnownIn(ctx.snapshot)) ?? []));
   const orphans = strandedProgress(progress, named, skip);
   if (ids.size === 0 && orphans.length === 0) return;
   const dropped = droppedOn(ctx.root, ref, [...new Set([...ids.values(), ...orphans])]);

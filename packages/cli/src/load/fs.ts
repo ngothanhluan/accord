@@ -7,6 +7,7 @@ import { appendedBlocks, ARCHIVE_DIR, BUSINESS_RULES_FILE, branchGlob, branchIdC
 import type { AccordConfig, BranchChange, BranchFact, ContentSince, RepoSnapshot, ResearchFact, SnapshotInput } from '@accord-dev/accord-core';
 import { gitStartFailure, runGitSync } from './git-spawn.js';
 import { resolveRepo } from './repos.js';
+import { branchIsSlice, recordedStart } from './slice-pr.js';
 import { sliceOfBranch } from './slices.js';
 import { changedOnRef, mergedClaims, recordPaths } from './merged-state.js';
 import { gitResearchFact, researchFactsFor } from './research-facts.js';
@@ -649,7 +650,8 @@ export function gitRepoHeads(root: string, snapshot: RepoSnapshot, id: string, n
       if (s.repo !== repo) continue;
       const branch = sliceBranchName(id, s.n);
       const tip = branch === undefined ? undefined : gitSliceTip(resolved.path, branch);
-      if (tip !== undefined) tips[String(s.n)] = tip;
+      // a branch of that name that does not start at the slice's recorded start is another ticket's with the same id in that clone, never this ticket's head
+      if (tip !== undefined && branchIsSlice(resolved.path, tip, recordedStart(root, snapshot, id, s.n, repo, resolved.path)) !== 'no') tips[String(s.n)] = tip;
     }
     if (Object.keys(tips).length > 0) out[repo] = tips;
   }
@@ -1380,12 +1382,24 @@ function resolveAfter(root: string, entries: readonly AfterEntry[], walk: Walk |
  * (branchIdOf): the first `known` id, else the first of the repository's id shape under `config`, else the one id of a template
  * without `{slug}`, else the shortest id that starts with a letter and ends in a digit run, else none.
  */
-export function ticketOfBranch(name: string, templates: readonly string[], known: (id: string) => boolean, config?: Parameters<typeof branchIdOf>[3]): string | undefined {
+export function ticketOfBranch(name: string, templates: readonly string[], known: (id: string) => boolean, config?: Parameters<typeof branchIdOf>[3], sliceKnown?: (id: string, n: number) => boolean): string | undefined {
   const own = branchIdOf(name, templates, known, config)?.id;
   if (own !== undefined) return own;
-  // Phase 15 D-31: `slice/<id>/<n>` names ticket `<id>` for every reader that maps a branch to its ticket, when `<id>` is a known ticket; it matches no claim template, so `claimOfBranch` never reads it
+  // Phase 15 D-31: `slice/<id>/<n>` names ticket `<id>` for every reader that maps a branch to its ticket, when `<id>` is a known ticket; it matches no claim template, so `claimOfBranch` never reads it.
+  // With `sliceKnown` the ticket must also have a slice `<n>` of this repository: a branch of that name that is not one is another ticket's with the same id.
   const slice = sliceOfBranch(name);
-  return slice !== undefined && known(slice.id) ? slice.id : undefined;
+  return slice !== undefined && known(slice.id) && (sliceKnown === undefined || sliceKnown(slice.id, slice.n)) ? slice.id : undefined;
+}
+
+/**
+ * The `sliceKnown` of `ticketOfBranch` for a reader that holds the snapshot: a ticket has slice `n` of THIS repository when its plan lists one (built here, with no `repo:`). A plan that cannot be read, or one with no
+ * `## Slice` section, says nothing against any number, so a branch is read as before there.
+ */
+export function sliceKnownIn(snapshot: RepoSnapshot): (id: string, n: number) => boolean {
+  return (id, n) => {
+    const slices = workOf(snapshot, id)?.plan?.slices;
+    return slices === undefined || slices.length === 0 || slices.some((s) => s.n === n && s.repo === undefined);
+  };
 }
 
 /** The ticket a branch CLAIMS under the templates in force: `ticketOfBranch` without the slice branches of Phase 15 D-31, which name a ticket but never claim it. */

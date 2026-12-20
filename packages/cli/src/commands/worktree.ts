@@ -1511,11 +1511,14 @@ function syncSlice(ctx: CommandContext, id: string, branch: string, n: number): 
   const prevTip = (prevRef === local ? tips.local : tips.origin) as string;
   const prevMerged = def !== undefined && safeTip(ctx.root, prevTip, undefined, def) === 'safe';
   const base = prevMerged ? (def as string) : prevRef;
-  if (gitOk(ctx.root, ['merge-base', '--is-ancestor', base, 'HEAD'])) return 0;
+  const name = base.replace('refs/remotes/', '').replace('refs/heads/', '');
+  if (gitOk(ctx.root, ['merge-base', '--is-ancestor', base, 'HEAD'])) {
+    ctx.stdout.write(withNext('synced', `synced: ${branch} already holds ${name}`) + '\n');
+    return 0;
+  }
   const count = Number(git(ctx.root, ['rev-list', '--count', 'HEAD..' + base]).trim());
   const again = `then run accord worktree sync ${id} again`;
   syncDefault(ctx.root, base, branch, 'merge', { conflict: `resolve it by hand, ${again}`, clash: `move it, ${again}` });
-  const name = base.replace('refs/remotes/', '').replace('refs/heads/', '');
   ctx.stdout.write(withNext('synced', `merged: ${count} commit${count === 1 ? '' : 's'} of ${name} into ${branch}`) + '\n');
   return 0;
 }

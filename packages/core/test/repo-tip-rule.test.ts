@@ -129,4 +129,16 @@ describe('the verified head of a repository is the tip its newest review round c
     const bad = ['Round record: 2', '', '## Round 1 head 111111111111', '', `Repository tip: web slice 1 ${B.slice(0, 12)}`, `Repository tip: web slice 0 ${B}`, `Repository tip: Web slice 1 ${B}`, 'No findings', ''].join('\n');
     expect(found(run({ review: bad, verification: verification([1, B]) }))).toHaveLength(1);
   });
+
+  it('risk:regression a ticket claimed under 0.36.1 with an unreviewed sibling head gets no finding, and one claimed at the cut-off does', () => {
+    const open = { review: review([[1, A]]), verification: verification([1, C]) };
+    expect(found(run({ ...open, claim: { pin: '0.36.1' } }))).toEqual([]);
+    expect(found(run({ ...open, claim: { pin: REPO_TIPS_FROM } }))).toHaveLength(1);
+  });
+
+  it('risk:regression a ticket whose review stage is off gets no finding, and the same ticket with the stage on does', () => {
+    const open = { review: review([[1, A]]), verification: verification([1, C]) };
+    expect(found(run({ ...open, config: CONFIG + REPOS + 'strictness:\n  stages:\n    M:\n      review: off\n' }))).toEqual([]);
+    expect(found(run(open))).toHaveLength(1);
+  });
 });

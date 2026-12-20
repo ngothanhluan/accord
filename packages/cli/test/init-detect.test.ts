@@ -272,7 +272,8 @@ describe('accord init proposes the other conventions (ST-LN-50 t2-ac-8)', () => 
     const { out } = await run(['init'], repo);
     expect(proposalLines(out)).toEqual(['proposals: 0, accord init detected none here; type /accord-onboard to scan the repository for settings']);
 
-    // a real remote-tracking branch still counts: three more branches under origin make six
+    // a real remote-tracking branch still counts: three more branches under origin make six (the remote is configured, as in any clone, because branches are listed per configured remote)
+    gitRun(repo, 'remote', 'add', 'origin', 'https://example.invalid/acme/svc.git');
     for (let i = 4; i <= 6; i++) gitRun(repo, 'update-ref', `refs/remotes/origin/feature/ENG-${i}`, tip);
     expect(proposalLines((await run(['init'], repo)).out).some((l) => l.startsWith('proposal: branch = '))).toBe(true);
   });

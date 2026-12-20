@@ -389,6 +389,16 @@ export const LENS_BLOCK_FROM = '0.37.0';
  */
 export const ANSWERS_PATH_FROM = '0.37.0';
 
+/**
+ * The release from which `gate done` refuses a repository whose `Verified head:` differs from the newest tip a review round recorded for it. A ticket claimed under a pin below it keeps the reading it was claimed under. Read only through claimPinBefore. It equals LENS_SECTION_FROM while the CLI is below that release; the release pull request sets it to the shipped version if another release ships first.
+ */
+export const REPO_TIPS_FROM = '0.37.0';
+
+/**
+ * The release from which `gate.repo-baseline-missing` counts every repository a slice names, not only the ones its task paths name. A ticket claimed under a pin below it keeps the count it was claimed under. Read only through claimPinBefore. It equals LENS_SECTION_FROM while the CLI is below that release; the release pull request sets it to the shipped version if another release ships first.
+ */
+export const REPO_SLICE_BASELINE_FROM = '0.37.0';
+
 /** True only when `pin` is a plain x.y.z below `from` and, when `basePin` is a plain x.y.z, not below `basePin`: the rules before `from` hold. */
 export function pinBefore(from: string, pin: string | undefined, basePin?: string): boolean {
   if (pin === undefined || !PLAIN.test(pin) || compare(pin, from) >= 0) return false;

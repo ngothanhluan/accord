@@ -20,7 +20,7 @@ import { redTestsChanged } from '../load/red-tests.js';
 import { withRecordPins, withRoundFacts } from '../load/round-facts.js';
 import { withSecurityFacts } from '../load/security-facts.js';
 import { withSliceRounds } from '../load/slice-rounds.js';
-import { withSliceLinkHeld } from '../load/slice-link-held.js';
+import { linkWarning, withSliceLinkHeld } from '../load/slice-link-held.js';
 import { sliceWarnings, withSliceTouched } from '../load/slice-touched.js';
 import { gitSliceSize } from '../load/slice-size.js';
 import { withSlopFacts } from '../load/slop-facts.js';
@@ -176,7 +176,7 @@ export function gate(
   // widens its scope by them, and the run with no flag judges the whole ticket as before. A git-only fact, read after the claim facts it needs.
   const touched = which === 'done' ? withSliceTouched(ctx.root, repoHeads, id, sliceInWorkOf(ctx, id, scope)) : repoHeads;
   // With git alone, every linked slice in the judged scope (slices 1 to n for a slice run that is not widened, every slice otherwise) is checked to be held by its pull request; a head git cannot read is one warning and no refusal.
-  const forGate = which === 'done' ? withSliceLinkHeld(ctx.root, touched, id, scope !== undefined && scope.widened !== true ? scope.n : undefined) : touched;
+  const forGate = which === 'done' ? withSliceLinkHeld(ctx.root, touched, id, scope !== undefined && scope.widened !== true ? scope.n : undefined, { inCi }) : touched;
   const result =
     which === 'ready' ? gateReady(withDefaultRef(ctx.root, withClaimPins(ctx.root, ctx.snapshot, id), undefined, undefined, undefined, ctx.ids), id) : which === 'plan' ? gatePlan(forGate, id) : gateDone(forGate, id, scope === undefined ? {} : { slice: scope.n });
   // D-31: a slice run says which slice it judged; under --json that line goes to stderr so stdout stays the GateResult alone.
@@ -194,6 +194,9 @@ export function gate(
     // reading the earlier slices wider than they are (a slice nothing could read counts as touched) is said once each on stderr, so a `--json` stdout stays the GateResult alone; it moves no verdict and no exit code
     const inWork = sliceInWorkOf(ctx, id, scope);
     for (const w of sliceWarnings(ctx.root, forGate, id, inWork, forGate.sliceTouched?.[id])) ctx.stderr.write(`warning: ${w}\n`);
+    // the links this run could not read are one line, here beside the slice warnings: a head git cannot read is said and never refused
+    const unchecked = linkWarning(forGate, id);
+    if (unchecked !== undefined) ctx.stderr.write(unchecked + '\n');
   }
   // Phase 08.7 D-04, A-03: the run is recorded as one line of the git-ignored `.accord-reports/<id>/gate.log` for the pane's log only; no gate, lint rule or round command reads it. The folder is
   // the snapshot's own key (an unknown id writes nothing), and a failed append names itself once on stderr and changes neither the verdict nor the exit code.

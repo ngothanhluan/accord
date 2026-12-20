@@ -45,22 +45,55 @@ function resolves(root: string, ref: string): string | undefined {
   }
 }
 
+/** The commit pull request `n` was last cached at in `root` (`refs/accord/pull/<n>`), as a full sha, or undefined when `n` is no pull request number or nothing is cached. Reads no network. */
+export function cachedPullHead(root: string, n: number | string): string | undefined {
+  const text = String(n);
+  return PULL_NUMBER.test(text) ? resolves(root, `refs/accord/pull/${text}`) : undefined;
+}
+
+/** How a reader asks for a pull request head: `refresh` skips the cached ref and fetches from origin (a cache older than the pull request's head would otherwise stand); `failed` is told why a fetch gave nothing. */
+export interface PullHeadOptions {
+  refresh?: boolean;
+  failed?: (why: 'no-ref' | 'unreachable') => void;
+}
+
 /**
  * The commit pull request `n` of origin's repository ended at, as a full sha, or undefined when `n` is no pull request number, origin has no such head, origin cannot be reached within the bound, or the local ref
- * is locked by another run. The head is kept in `refs/accord/pull/<n>` (never pushed, never a branch name, so no branch reader counts it) and read from there on every later call: an earlier slice's pull request
- * only grows, so an older cached head gives an earlier start than a fresh one would, and an earlier start counts more files, never fewer.
+ * is locked by another run. The head is kept in `refs/accord/pull/<n>` (never pushed, never a branch name, so no branch reader counts it) and read from there on every later call unless `opts.refresh` is set: an earlier slice's pull request
+ * only grows, so an older cached head gives an earlier start than a fresh one would, and an earlier start counts more files, never fewer. A fetch that fails tells `opts.failed` whether origin had no such ref or could not be reached
+ * (git's message is read in the C locale), so the caller can say why nothing was read.
  */
-export function fetchPullHead(root: string, n: number | string): string | undefined {
+export function fetchPullHead(root: string, n: number | string, opts: PullHeadOptions = {}): string | undefined {
   const text = String(n);
   if (!PULL_NUMBER.test(text)) return undefined;
   const local = `refs/accord/pull/${text}`;
-  const cached = resolves(root, local);
-  if (cached !== undefined) return cached;
+  if (opts.refresh !== true) {
+    const cached = resolves(root, local);
+    if (cached !== undefined) return cached;
+  }
   try {
     const { flags, env } = noPrompt(root);
-    execFileSync('git', [...flags, 'fetch', '--no-tags', 'origin', `+refs/pull/${text}/head:${local}`], { cwd: root, ...quiet, env, timeout: FETCH_MS });
-  } catch {
+    execFileSync('git', [...flags, 'fetch', '--no-tags', 'origin', `+refs/pull/${text}/head:${local}`], { cwd: root, ...quiet, env: { ...env, LC_ALL: 'C' }, timeout: FETCH_MS });
+  } catch (err) {
+    opts.failed?.(/couldn't find remote ref/i.test(String((err as { stderr?: unknown }).stderr ?? '')) ? 'no-ref' : 'unreachable');
     return undefined;
   }
   return resolves(root, local);
+}
+
+/** A full commit sha: 40 hex digits (sha-1) or 64 (sha-256), lower case. */
+const FULL_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+
+/**
+ * True when a pull request whose head is `head` holds a slice that starts at `start`: the head descends from the start and is not the start itself. Both are checked as full shas before any git call, and any failure
+ * of git is "no". The one definition of the start fact, shared by `accord pr link` and `accord gate done`, so the two never disagree about what holding a slice's start means.
+ */
+export function holdsStart(dir: string, start: string, head: string): boolean {
+  if (!FULL_SHA.test(start) || !FULL_SHA.test(head) || start === head) return false;
+  try {
+    execFileSync('git', ['merge-base', '--is-ancestor', start, head], { cwd: dir, ...quiet });
+    return true;
+  } catch {
+    return false;
+  }
 }

@@ -1,4 +1,4 @@
-import { closeSync, existsSync, linkSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, linkSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 
 /** What `takeLock` returns: the lock is held by this run (`release` removes it), or another run holds it (`held`, with its pid when the file names one). */
 export type TakenLock = { release(): void } | { held: true; pid?: number };
@@ -109,4 +109,34 @@ export function takeLock(file: string, staleMs: number): TakenLock {
   }
   const last = readLock(file);
   return { held: true, ...(last?.pid === undefined ? {} : { pid: last.pid }) };
+}
+
+/** A holds lock older than this is left over whatever its pid says; no accord command holds the holds file for two minutes. */
+export const HOLDS_LOCK_STALE_MS = 120_000;
+
+/**
+ * Runs `fn` with `<dir>/holds.lock` held, the one lock that guards the holds file, the worktree record, the slice record, the repository paths and the scout store, so no two accord commands write them at once.
+ * The lock is taken through `takeLock`, which judges a lock that exists by its pid and by its age: a command killed between taking the lock and removing it leaves a file nobody removes, and the next command takes it
+ * over once the pid is gone or the file is older than `HOLDS_LOCK_STALE_MS`. A lock held by a live, young command is waited for about two seconds and then refused with the sentence every accord command has printed,
+ * the path always with forward slashes. `fail` builds the error a caller wants thrown (a command passes one that exits 2); without it a plain Error is thrown. The lock is removed when `fn` returns or throws.
+ */
+export function withHoldsLock<T>(dir: string, fn: (dir: string) => T, fail?: (message: string, cause: unknown) => Error): T {
+  mkdirSync(dir, { recursive: true });
+  const lock = (dir + '/holds.lock').replace(/\\/g, '/');
+  const stop = Date.now() + 2000;
+  let taken = takeLock(lock, HOLDS_LOCK_STALE_MS);
+  while (!('release' in taken)) {
+    if (Date.now() > stop) {
+      const message = 'the hold file is locked by another accord command: ' + lock + ' - if none is running, delete that file';
+      const cause = new Error(taken.pid === undefined ? 'the lock file exists' : 'the lock file names pid ' + taken.pid);
+      throw fail === undefined ? new Error(message, { cause }) : fail(message, cause);
+    }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    taken = takeLock(lock, HOLDS_LOCK_STALE_MS);
+  }
+  try {
+    return fn(dir);
+  } finally {
+    taken.release();
+  }
 }

@@ -370,6 +370,7 @@
         {
           "acTag": "ac-1",
           "evidence": "line one\nline two\nline three",
+          "evidenceWithLabels": "line one\nline two\nline three",
           "line": 7,
           "name": "One",
           "result": "pass"
@@ -377,18 +378,21 @@
         {
           "acTag": "ac-2",
           "evidence": "run npm test",
+          "evidenceWithLabels": "run npm test",
           "line": 16,
           "name": "Two"
         },
         {
           "acTag": "ac-3",
           "evidence": "",
+          "evidenceWithLabels": "",
           "line": 20,
           "name": "Three"
         },
         {
           "acTag": "ac-4",
           "evidence": "",
+          "evidenceWithLabels": "",
           "line": 24,
           "name": "Four",
           "result": "blocked"
@@ -407,6 +411,7 @@
         {
           "acTag": "ac-1",
           "evidence": "ok",
+          "evidenceWithLabels": "ok",
           "line": 7,
           "name": "B1",
           "result": "pass"
@@ -420,6 +425,7 @@
         {
           "acTag": "ac-1",
           "evidence": "ok",
+          "evidenceWithLabels": "ok",
           "line": 7,
           "name": "C1",
           "result": "pass"
@@ -438,6 +444,7 @@
         {
           "acTag": "ac-1",
           "evidence": "ok",
+          "evidenceWithLabels": "ok",
           "line": 7,
           "name": "No ticket",
           "result": "pass"

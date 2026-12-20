@@ -307,6 +307,7 @@
         {
           "acTag": "ac-1",
           "evidence": "npm test -- login.spec.ts\ntest/login.spec.ts covers the happy path",
+          "evidenceWithLabels": "npm test -- login.spec.ts\ntest/login.spec.ts covers the happy path",
           "line": 9,
           "name": "Connexion réussie",
           "result": "pass"
@@ -314,6 +315,7 @@
         {
           "acTag": "ac-2",
           "evidence": "",
+          "evidenceWithLabels": "",
           "line": 17,
           "name": "Mot de passe erroné",
           "result": "fail"

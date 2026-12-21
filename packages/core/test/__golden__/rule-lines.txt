@@ -491,8 +491,8 @@ packages/core/skills/accord/verify.md: - Every agent receives the ticket verbati
 packages/core/skills/accord/verify.md: - The main session orchestrates and never edits product code.
 packages/core/skills/accord/verify.md: - Anything touching intent, a veto, an acceptance criterion, or a public interface stops the run and asks the owner. Every other decision is a Ruling in `accord/tickets/<id>/ledger.md` under `## Rulings`: `Ruling: <what> — <why> — <cost if wrong>`, unless rule 1 makes it an owner question. Read `./ask.md` before any question to the owner.
 packages/core/skills/accord/worktree.md: Only a session rooted in a ticket's worktree works that ticket, so no session ever switches tickets. A session that follows an `enter:` line moves into the ticket's worktree and works only that ticket from then on.
-packages/core/skills/accord/worktree.md: line `next: ...` before an `enter:` or `stop:` block: do what it says. Any other exit 2: show the message and
-packages/core/skills/accord/worktree.md: stop. Setup commands can take minutes: run these commands with the longest timeout your tool allows.
+packages/core/skills/accord/worktree.md: (` - next: ...`), or follows a line `next: ...` before an `enter:` or `stop:` block: do what it says. A line that
+packages/core/skills/accord/worktree.md: needs no action, such as `pushed:`, carries none. Any other exit 2: show the message and stop. Setup commands can take minutes: run these commands with the longest timeout your tool allows.
 packages/core/skills/accord/worktree.md: When Pick up's `accord worktree open <id>` did not refuse with `claimed:`, push the claim with
 packages/core/skills/accord/worktree.md: worktree before you stop or move into it: add the same entry to `<path>/accord/config.yml`, run
 packages/core/skills/accord/worktree.md: `git -C "<path>" push -u origin <branch>`, then remove that entry, and only that entry, from

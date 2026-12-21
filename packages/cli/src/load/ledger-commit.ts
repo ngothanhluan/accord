@@ -1,10 +1,10 @@
 // Write one mutation of a slice record and commit it ALONE, so a record every reader of a fresh clone needs (a slice's start) is in git and not only in the clone that wrote it. A record has one file per writing
 // branch (`accord/tickets/<id>/slices/<key>.md`: `claim` for the claim branch, the slice number for a slice branch), so two branches that each record something never edit one file and a sync that merges them meets
-// no conflict (Phase 22 WR-01). The commit is `git commit --only -- <record file>`: whatever else a person has staged or changed stays exactly as it was, and accord's commit carries no other path.
+// no conflict. The commit is `git commit --only -- <record file>`: whatever else a person has staged or changed stays exactly as it was, and accord's commit carries no other path.
 // D-04a (owner, 2026-12-20): the record is committed only when nothing of a person's is in the ticket's ledger.md or in the record file; when either carries an uncommitted change the line is written into the
 // record file and left uncommitted, and the caller says so, because committing it would sweep that change in (it then rides the slice's first commit). ledger.md is only read here, never written, staged or committed.
 // A commit that fails (a hook refuses, nothing to commit) is never an error here: the line stays written and the result says `written`. The read, the mutation and the write run under the holds lock, so
-// two accord commands in one clone never interleave on the file; `git add` and `git commit`, and with them every team hook, run after the lock is released (Phase 22 WR-02). A leaf module: the loader and the commands both import it.
+// two accord commands in one clone never interleave on the file; `git add` and `git commit`, and with them every team hook, run after the lock is released, so a slow hook never holds it. A leaf module: the loader and the commands both import it.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { isDone, SAFE_ID, sliceRecordFile } from '@accord-dev/accord-core';

@@ -253,7 +253,7 @@ export function loadSnapshot(input: SnapshotInput, options: LoadOptions = {}): R
     }
   }
 
-  // Phase 22 WR-01: the slice record files of a lane ticket (one per writing branch) are merged, in path order, with the ledger's own `## Slices` lines into `ledger.slices`. A ticket with record files and no
+  // The slice record files of a lane ticket (one per writing branch) are merged, in path order, with the ledger's own `## Slices` lines into `ledger.slices`. A ticket with record files and no
   // ledger.md gets an empty ledger to carry them. The ledger object is memoised, so it is copied, never changed.
   for (const { id, file } of recordFiles) {
     if (!Object.hasOwn(tickets, id)) {

@@ -447,6 +447,7 @@ async function worktreeLogs($, common) {
 
 // The change mark: the size, and the modification time when the host reports one, of the head reflog, each linked worktree's head reflog, packed-refs and the holds file of the common folder, as one string. A commit in any worktree appends to
 // its head reflog, so the mark moves; a file that is not there reads as absent, and the same everywhere-absent reads as undefined (nothing to compare).
+// The limit: another session's fetch is not seen. A fetch appends to no head reflog and writes remote-tracking ref files the mark does not read, so with no reflog moving there is no movement and the pane shows the fetch at its next refresh.
 async function changeMark($, common) {
   const files = [common + '/logs/HEAD', common + '/packed-refs', common + '/accord/holds', ...(await worktreeLogs($, common))];
   const parts = await Promise.all(files.map((file) => markPart($, file)));

@@ -312,7 +312,7 @@ export type { ReadThreadAnswer, ThreadAnswer } from './pr/thread.js';
 // The committed record of a slice's start and pull request, in the ticket's ledger.
 export { isSliceRecordSubject, noSliceRecords, prOf, recordSlicePr, recordSliceStart, SLICES_SECTION, sliceOfPr, sliceRecords, startOf } from './plan/slice-record.js';
 export type { SliceRecords, SliceStart } from './plan/slice-record.js';
-// Phase 22 WR-01: the record file of each writing branch (`slices/claim.md`, `slices/<k>.md`) and the merge of the records of several files.
+// The record file of each writing branch (`slices/claim.md`, `slices/<k>.md`) and the merge of the records of several files.
 export { mergeSliceRecords, SLICE_RECORD_FILE, sliceRecordFile } from './plan/slice-record.js';
 // Phase 10 D-14, 10-ac-23: the verdict of accord ci and the line of accord ci --required.
 export { accordJobOf, ciVerdict, requiredLine, usableBranch, workflowNameOf } from './pr/ci.js';

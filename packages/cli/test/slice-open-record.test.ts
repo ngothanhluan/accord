@@ -1,13 +1,15 @@
-// Phase 22 D-04: a slice's start must be committed, so CI and a fresh clone can read it (the local index `<git common dir>/accord/slices` is in neither). `accord worktree slice <id> <n>` writes
-// `- slice <n> start <sha>` under `## Slices` of the ticket's ledger and commits that one file alone; a ledger a person already changed is written and left uncommitted; a done ticket's ledger is never written.
-// Opening slice n+1 also records slice n's pull request in the same commit when one that holds slice n's commits is found by its branch name (`gh` is intercepted as in pr-wait-repos.test.ts: a recorded argv array,
-// never a spawn); a missing or failing `gh` is a note and the slice still opens. Real git in temporary sandboxes.
-import { mkdtempSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+// Phase 22 D-04, WR-01: a slice's start must be committed, so CI and a fresh clone can read it (the local index `<git common dir>/accord/slices` is in neither). `accord worktree slice <id> <n>` writes
+// `- slice <n> start <sha>` under `## Slices` of the record file of the branch it runs on (`slices/<n>.md`, or `slices/claim.md` on the claim branch) and commits that one file alone; it never writes ledger.md.
+// D-04a (outcome unchanged): when ledger.md or the record file already holds a person's change, the line is written and left uncommitted; a done ticket's record is never written.
+// Opening slice n+1 also records slice n's pull request in the same commit, in the opened slice's own record file, when one that holds slice n's commits is found by its branch name (`gh` is intercepted as in
+// pr-wait-repos.test.ts: a recorded argv array, never a spawn); a missing or failing `gh` is a note and the slice still opens. Real git in temporary sandboxes.
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
-import { REPOS_FROM } from '@accord-dev/accord-core';
+import { loadSnapshot, prOf, REPOS_FROM, workOf } from '@accord-dev/accord-core';
+import { loadFromFs } from '../src/load/fs.js';
 import { claimedUnder, cleanup, commitAll, commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
 import { reposCopy, useRepoSandboxes, type Repos } from './helpers/repos.js';
 import { doneTicket, verifyStage } from './helpers/worktree.js';
@@ -87,11 +89,12 @@ function sandbox(files: Record<string, string> = {}): Box {
   return { main, wt, tip };
 }
 
-const ledgerAt = (dir: string, ref: string): string => gitRun(dir, 'show', `${ref}:accord/tickets/ST-9/ledger.md`).replace(/\r\n/g, '\n');
+const recordAt = (dir: string, ref: string, key: string): string => gitRun(dir, 'show', `${ref}:accord/tickets/ST-9/slices/${key}.md`).replace(/\r\n/g, '\n');
 const changedBy = (dir: string, ref: string): string[] => gitRun(dir, 'diff-tree', '--no-commit-id', '--name-only', '-r', ref).trim().split('\n');
+const read = (dir: string, file: string): string => readFileSync(join(dir, ...file.split('/')), 'utf8').replace(/\r\n/g, '\n');
 const count = (text: string, needle: string): number => text.split(needle).length - 1;
 
-it('risk:regression slice open commits its start to the ledger and that commit changes nothing else (D-04)', async () => {
+it('risk:regression slice open commits its start to its record file and that commit changes nothing else (D-04)', async () => {
   const box = sandbox();
   const r = await run(['worktree', 'slice', 'ST-9', '2'], box.wt);
   expect(r.err).toBe('');
@@ -99,26 +102,26 @@ it('risk:regression slice open commits its start to the ledger and that commit c
   expect(r.out).toBe('branch: slice/ST-9/2\nbase: t/ST-9\n');
   // the claim branch was never pushed, so no pull request can exist and gh is not asked
   expect(gh.calls).toEqual([]);
-  expect(changedBy(box.wt, 'HEAD')).toEqual(['accord/tickets/ST-9/ledger.md']);
+  expect(changedBy(box.wt, 'HEAD')).toEqual(['accord/tickets/ST-9/slices/2.md']);
   expect(gitRun(box.wt, 'log', '-1', '--format=%s', 'HEAD').trim()).toBe('accord: ST-9 slice 2 start');
-  const text = ledgerAt(box.wt, 'HEAD');
-  expect(text).toContain('## Slices\n- slice 2 start ' + box.tip + '\n');
+  const text = recordAt(box.wt, 'HEAD', '2');
+  expect(text).toBe('## Slices\n- slice 2 start ' + box.tip + '\n');
   // the start is the merge-base the local index records too
   expect(readFileSync(join(box.main, '.git', 'accord', 'slices'), 'utf8')).toBe(`ST-9 2 ${box.tip}\n`);
   expect(gitRun(box.wt, 'status', '--porcelain', '--untracked-files=no').trim()).toBe('');
 }, 120_000);
 
-it('risk:regression a staged unrelated file is not in accord\'s ledger commit and stays staged (D-04, T-22-04)', async () => {
+it('risk:regression a staged unrelated file is not in accord\'s record commit and stays staged (D-04, T-22-04)', async () => {
   const box = sandbox();
-  const { writeLedgerLine } = await import('../src/load/ledger-commit.js');
+  const { writeSliceRecord } = await import('../src/load/ledger-commit.js');
   const { recordSliceStart } = await import('@accord-dev/accord-core');
   writeFiles(box.wt, { 'src/staged.ts': 'staged\n' });
   gitRun(box.wt, 'add', 'src/staged.ts');
   const before = gitRun(box.wt, 'rev-parse', 'HEAD').trim();
   const sha = 'a'.repeat(40);
-  expect(writeLedgerLine(box.wt, 'ST-9', (t) => recordSliceStart(t, 2, sha), 'accord: ST-9 slice 2 start')).toBe('committed');
+  expect(writeSliceRecord(box.wt, 'ST-9', '2', (t) => recordSliceStart(t, 2, sha), 'accord: ST-9 slice 2 start')).toBe('committed');
   expect(gitRun(box.wt, 'rev-parse', 'HEAD~1').trim()).toBe(before);
-  expect(changedBy(box.wt, 'HEAD')).toEqual(['accord/tickets/ST-9/ledger.md']);
+  expect(changedBy(box.wt, 'HEAD')).toEqual(['accord/tickets/ST-9/slices/2.md']);
   expect(gitRun(box.wt, 'diff', '--cached', '--name-only').trim()).toBe('src/staged.ts');
 }, 120_000);
 
@@ -131,7 +134,7 @@ it('risk:regression running the open again adds no second start line and no seco
   gitRun(box.wt, 'switch', '-q', 't/ST-9');
   expect((await run(['worktree', 'slice', 'ST-9', '2'], box.wt)).code).toBe(0);
   expect(gitRun(box.wt, 'rev-parse', 'HEAD').trim()).toBe(head);
-  expect(count(ledgerAt(box.wt, 'HEAD'), '- slice 2 start')).toBe(1);
+  expect(count(recordAt(box.wt, 'HEAD', '2'), '- slice 2 start')).toBe(1);
   expect(gitRun(box.wt, 'status', '--porcelain', '--untracked-files=no').trim()).toBe('');
 }, 120_000);
 
@@ -154,7 +157,7 @@ async function repoPlanned(r: Repos): Promise<string> {
   return toolsSha;
 }
 
-it('risk:regression opening a repository slice writes its start with the repository name into this repository\'s ledger and commits it alone (D-04)', async () => {
+it('risk:regression opening a repository slice writes its start with the repository name into this repository\'s claim record file and commits it alone (D-04)', async () => {
   const r = reposCopy();
   const toolsSha = await repoPlanned(r);
   const before = r.git(r.svc, 'rev-parse', 'HEAD').trim();
@@ -162,15 +165,15 @@ it('risk:regression opening a repository slice writes its start with the reposit
   expect(res.code, res.out + res.err).toBe(0);
   expect(res.out).not.toContain('note');
   expect(r.git(r.svc, 'rev-parse', 'HEAD~1').trim()).toBe(before);
-  expect(r.git(r.svc, 'diff-tree', '--no-commit-id', '--name-only', '-r', 'HEAD').trim()).toBe('accord/tickets/ST-9/ledger.md');
-  expect(r.git(r.svc, 'show', 'HEAD:accord/tickets/ST-9/ledger.md').replace(/\r\n/g, '\n')).toContain(`## Slices\n- slice 1 start ${toolsSha} tools\n`);
+  expect(r.git(r.svc, 'diff-tree', '--no-commit-id', '--name-only', '-r', 'HEAD').trim()).toBe('accord/tickets/ST-9/slices/claim.md');
+  expect(r.git(r.svc, 'show', 'HEAD:accord/tickets/ST-9/slices/claim.md').replace(/\r\n/g, '\n')).toContain(`## Slices\n- slice 1 start ${toolsSha} tools\n`);
   expect(r.git(r.svc, 'status', '--porcelain', '--untracked-files=no').trim()).toBe('');
   // run again: no second line, no second commit
   expect((await run(['worktree', 'slice', 'ST-9', '1'], r.svc)).code).toBe(0);
   expect(r.git(r.svc, 'rev-parse', 'HEAD~1').trim()).toBe(before);
 }, 120_000);
 
-it('risk:regression a ledger a person already changed gets the line written and left uncommitted, with a note, and the command exits 0 (D-04a)', async () => {
+it('risk:regression a ledger a person already changed gets the line written into the record file and left uncommitted, with a note, and the command exits 0 (D-04a)', async () => {
   const r = reposCopy();
   const toolsSha = await repoPlanned(r);
   writeFiles(r.svc, { 'accord/tickets/ST-9/ledger.md': '## Tasks\n- task 1 done abc1234\n' });
@@ -179,14 +182,31 @@ it('risk:regression a ledger a person already changed gets the line written and 
   const head = r.git(r.svc, 'rev-parse', 'HEAD').trim();
   const res = await run(['worktree', 'slice', 'ST-9', '1'], r.svc);
   expect(res.code, res.out + res.err).toBe(0);
-  expect(res.out).toContain('note: commit accord/tickets/ST-9/ledger.md with your next ledger commit\n');
+  expect(res.out).toContain('note: commit accord/tickets/ST-9/slices/claim.md with your next commit\n');
   expect(r.git(r.svc, 'rev-parse', 'HEAD').trim()).toBe(head);
-  const file = readFileSync(join(r.svc, 'accord', 'tickets', 'ST-9', 'ledger.md'), 'utf8').replace(/\r\n/g, '\n');
-  expect(file).toBe(`## Tasks\n- task 1 done abc1234\n- task 2 done abc1234\n\n## Slices\n- slice 1 start ${toolsSha} tools\n`);
+  expect(r.git(r.svc, 'diff', '--cached', '--name-only').trim()).toBe('');
+  // the person's text stays in ledger.md, unstaged and untouched; the line is in the record file
+  expect(read(r.svc, 'accord/tickets/ST-9/ledger.md')).toBe('## Tasks\n- task 1 done abc1234\n- task 2 done abc1234\n');
+  expect(read(r.svc, 'accord/tickets/ST-9/slices/claim.md')).toBe(`## Slices\n- slice 1 start ${toolsSha} tools\n`);
   expect(r.git(r.svc, 'status', '--porcelain', '--untracked-files=no').trim()).toBe('M accord/tickets/ST-9/ledger.md');
 }, 120_000);
 
-it('risk:regression slice open of a done ticket does not touch its ledger and still exits 0 (D-04, T-22-04)', async () => {
+it('risk:data-loss a record file a person already changed gets the line after theirs, left uncommitted, with a note, and their text is never committed under accord\'s subject (D-04a)', async () => {
+  const r = reposCopy();
+  const toolsSha = await repoPlanned(r);
+  // the person's own uncommitted line in the record file; ledger.md is clean
+  writeFiles(r.svc, { 'accord/tickets/ST-9/slices/claim.md': '## Notes\n- a person wrote this\n' });
+  const head = r.git(r.svc, 'rev-parse', 'HEAD').trim();
+  const res = await run(['worktree', 'slice', 'ST-9', '1'], r.svc);
+  expect(res.code, res.out + res.err).toBe(0);
+  expect(res.out).toContain('note: commit accord/tickets/ST-9/slices/claim.md with your next commit\n');
+  expect(r.git(r.svc, 'rev-parse', 'HEAD').trim()).toBe(head);
+  expect(r.git(r.svc, 'diff', '--cached', '--name-only').trim()).toBe('');
+  expect(read(r.svc, 'accord/tickets/ST-9/slices/claim.md')).toBe(`## Notes\n- a person wrote this\n\n## Slices\n- slice 1 start ${toolsSha} tools\n`);
+  expect(r.git(r.svc, 'log', '--format=%s', '-1').trim()).not.toBe('accord: ST-9 slice 1 start');
+}, 120_000);
+
+it('risk:regression slice open of a done ticket does not touch its ledger or write a record file and still exits 0 (D-04, T-22-04)', async () => {
   const box = sandbox();
   verifyStage(box.wt, 'ST-9');
   // the sandbox plan has three tasks, so all three are done
@@ -195,12 +215,13 @@ it('risk:regression slice open of a done ticket does not touch its ledger and st
   const v = gitRun(box.wt, 'rev-parse', 'HEAD').trim();
   writeFiles(box.wt, { 'accord/tickets/ST-9.md': doneTicket('ST-9', v) });
   commitMsg(box.wt, 'verify: ST-9');
-  const ledger = ledgerAt(box.wt, 'HEAD');
+  const ledger = gitRun(box.wt, 'show', 'HEAD:accord/tickets/ST-9/ledger.md').replace(/\r\n/g, '\n');
   const r = await run(['worktree', 'slice', 'ST-9', '2'], box.wt);
   expect(r.code, r.out + r.err).toBe(0);
   expect(r.out).toContain('note: ST-9 is done; its ledger is not written\n');
   expect(readFileSync(join(box.wt, 'accord', 'tickets', 'ST-9', 'ledger.md'), 'utf8').replace(/\r\n/g, '\n')).toBe(ledger);
   expect(changedBy(box.wt, 'HEAD')).toEqual(['accord/tickets/ST-9.md']);
+  expect(existsSync(join(box.wt, 'accord', 'tickets', 'ST-9', 'slices', '2.md'))).toBe(false);
 }, 120_000);
 
 // the previous slice's pull request is recorded when the next slice opens (D-04)
@@ -230,14 +251,14 @@ it("risk:regression opening slice 3 records slice 2's pull request that holds it
   expect(r.code, r.out + r.err).toBe(0);
   expect(r.out).toBe('branch: slice/ST-9/3\nbase: slice/ST-9/2\n');
   expect(gitRun(box.wt, 'rev-list', '--count', `${before}..HEAD`).trim()).toBe('1');
-  expect(changedBy(box.wt, 'HEAD')).toEqual(['accord/tickets/ST-9/ledger.md']);
+  expect(changedBy(box.wt, 'HEAD')).toEqual(['accord/tickets/ST-9/slices/3.md']);
   expect(gitRun(box.wt, 'log', '-1', '--format=%s', 'HEAD').trim()).toBe('accord: ST-9 slice 3 start');
-  expect(ledgerAt(box.wt, 'HEAD')).toContain(`- slice 2 pr #20\n- slice 3 start ${tip}\n`);
+  expect(recordAt(box.wt, 'HEAD', '3')).toContain(`- slice 2 pr #20\n- slice 3 start ${tip}\n`);
   expect(gh.calls).toEqual([['pr', 'list', '--head', 'slice/ST-9/2', '--state', 'all', '--json', 'number,state,headRefOid', '--limit', '30']]);
   // a second run finds the pull request already recorded and asks gh nothing
   gh.calls.length = 0;
   expect((await run(['worktree', 'slice', 'ST-9', '3'], box.wt)).code).toBe(0);
-  expect(count(ledgerAt(box.wt, 'HEAD'), '- slice 2 pr #20'), 'no second line').toBe(1);
+  expect(count(recordAt(box.wt, 'HEAD', '3'), '- slice 2 pr #20'), 'no second line').toBe(1);
   expect(gh.calls.filter((c) => c.includes('slice/ST-9/2'))).toEqual([]);
 }, 120_000);
 
@@ -248,7 +269,7 @@ it("risk:regression a gh that fails prints a note naming its first line, and sli
   expect(r.code, r.out + r.err).toBe(0);
   expect(r.out).toBe("note: slice 2's pull request was not recorded: You are not logged into any GitHub hosts.\nbranch: slice/ST-9/3\nbase: slice/ST-9/2\n");
   expect(gitRun(box.wt, 'log', '-1', '--format=%s', 'HEAD').trim()).toBe('accord: ST-9 slice 3 start');
-  const text = ledgerAt(box.wt, 'HEAD');
+  const text = recordAt(box.wt, 'HEAD', '3');
   expect(text).toContain(`- slice 3 start ${tip}\n`);
   expect(text).not.toContain('- slice 2 pr');
 }, 120_000);
@@ -260,5 +281,53 @@ it("risk:regression a branch-name hit whose head is a sibling ticket's unrelated
   const r = await run(['worktree', 'slice', 'ST-9', '3'], box.wt);
   expect(r.code, r.out + r.err).toBe(0);
   expect(r.out).toContain("note: slice 2's pull request was not recorded: no pull request from slice/ST-9/2 is shown to hold slice 2's commits\n");
-  expect(ledgerAt(box.wt, 'HEAD')).not.toContain('- slice 2 pr');
+  expect(recordAt(box.wt, 'HEAD', '3')).not.toContain('- slice 2 pr');
 }, 120_000);
+
+// a closed pull request found at open is on record too, marked `(closed)`, and never outranks one a person links (WR-01, D-04, GitHub #512)
+
+/** `gh pr list --head slice/ST-9/2` lists `rows`; `gh pr view <n>` answers an open pull request of slice 2 whose head is `head`, for the numbers in `open`. */
+function listsAndViews(rows: unknown[], open: Record<number, string>): void {
+  gh.answer = (args) => {
+    if (args[0] === 'pr' && args[1] === 'list') return JSON.stringify(args[args.indexOf('--head') + 1] === 'slice/ST-9/2' ? rows : []);
+    const n = Number(args[2]);
+    if (args[0] === 'pr' && args[1] === 'view' && open[n] !== undefined) return JSON.stringify({ number: n, state: 'OPEN', headRefOid: open[n], headRefName: 'slice/ST-9/2', baseRefName: 't/ST-9' });
+    return new Error('unexpected gh call: ' + args.join(' '));
+  };
+}
+
+const linkOf = (dir: string, n: number): number | undefined => {
+  const slices = workOf(loadSnapshot(loadFromFs(dir)), 'ST-9')?.ledger?.slices;
+  return slices === undefined ? undefined : prOf(slices, n);
+};
+
+it("risk:regression gh lists #21 CLOSED and #20 OPEN, both holding slice 2: both are recorded, the closed one marked, in the one commit with slice 3's start, and the link reads #20", async () => {
+  const { box, tip } = await sliceTwoBuilt();
+  listsForTwo([
+    { number: 21, state: 'CLOSED', headRefOid: tip },
+    { number: 20, state: 'OPEN', headRefOid: tip },
+  ]);
+  const before = gitRun(box.wt, 'rev-parse', 'HEAD').trim();
+  const r = await run(['worktree', 'slice', 'ST-9', '3'], box.wt);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out).toBe('branch: slice/ST-9/3\nbase: slice/ST-9/2\n');
+  expect(gitRun(box.wt, 'rev-list', '--count', `${before}..HEAD`).trim()).toBe('1');
+  expect(changedBy(box.wt, 'HEAD')).toEqual(['accord/tickets/ST-9/slices/3.md']);
+  expect(recordAt(box.wt, 'HEAD', '3')).toBe(`## Slices\n- slice 2 pr #20\n- slice 2 pr #21 (closed)\n- slice 3 start ${tip}\n`);
+  expect(linkOf(box.wt, 2)).toBe(20);
+}, 120_000);
+
+it("risk:regression (the #512 flow) gh lists only #21 CLOSED, holding: it is recorded marked with a note, and a pull request linked later takes its place although its number is lower", async () => {
+  const { box, tip } = await sliceTwoBuilt();
+  listsAndViews([{ number: 21, state: 'CLOSED', headRefOid: tip }], { 20: tip });
+  const r = await run(['worktree', 'slice', 'ST-9', '3'], box.wt);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out).toBe("note: slice 2's pull request #21 is closed; it is recorded as closed, and a pull request linked later takes its place\nbranch: slice/ST-9/3\nbase: slice/ST-9/2\n");
+  expect(recordAt(box.wt, 'HEAD', '3')).toBe(`## Slices\n- slice 2 pr #21 (closed)\n- slice 3 start ${tip}\n`);
+  expect(linkOf(box.wt, 2)).toBe(21);
+  const linked = await run(['pr', 'link', 'ST-9', '--slice', '2', '20'], box.wt);
+  expect(linked.code, linked.out + linked.err).toBe(0);
+  expect(linked.out).toContain('linked: slice 2 of ST-9 -> #20\n');
+  expect(read(box.wt, 'accord/tickets/ST-9/slices/3.md')).toContain('- slice 2 pr #20\n');
+  expect(linkOf(box.wt, 2)).toBe(20);
+}, 180_000);

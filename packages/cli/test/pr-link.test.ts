@@ -1,5 +1,5 @@
 // A slice is pointed at the pull request that holds its commits, checked before it is written: `accord pr link <id> --slice <n> <PR>` reads the pull request with `gh pr view`, asks `prHoldsSlice` whether its head
-// holds the slice's commits, and only then writes one `- slice <n> pr #<N>` line under `## Slices` of the ledger and commits it alone. `gh` is intercepted as in thread-fix.test.ts (a recorded argv array, never a
+// holds the slice's commits, and only then writes one `- slice <n> pr #<N>` line under `## Slices` of the record file of the branch it runs on (`slices/<k>.md`, `slices/claim.md` on the claim branch) and commits it alone. `gh` is intercepted as in thread-fix.test.ts (a recorded argv array, never a
 // spawn); `git` stays real in temporary sandboxes with a bare origin that plays the forge.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { isDone, loadSnapshot, prOf, recordSliceStart, REPOS_FROM, sliceRecords } from '@accord-dev/accord-core';
+import { isDone, loadSnapshot, prOf, recordSlicePr, recordSliceStart, REPOS_FROM, sliceRecords } from '@accord-dev/accord-core';
 import { RUNNING } from '../../../test/helpers/lane.js';
 import { loadFromFs } from '../src/load/fs.js';
 import { claimedUnder, cleanup, commitAll, commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
@@ -45,6 +45,7 @@ afterEach(() => {
 });
 
 const LEDGER = 'accord/tickets/T-1/ledger.md';
+const RECORDS = 'accord/tickets/T-1/slices/';
 const VIEW = ['pr', 'view', '12', '--json', 'number,state,headRefOid,headRefName,baseRefName'];
 
 /** What `gh pr view <n>` says: pull request `n` is open with `head` as its tip on `branch`. */
@@ -89,7 +90,7 @@ function sliced(): Sliced {
 }
 
 const link = (repo: string, pr = '12', slice = '2') => run(['pr', 'link', 'T-1', '--slice', slice, pr], repo);
-const read = (repo: string): string => readFileSync(join(repo, LEDGER), 'utf8');
+const read = (repo: string, key = '2'): string => readFileSync(join(repo, RECORDS + key + '.md'), 'utf8');
 
 it('risk:regression a slice is linked to the pull request whose head holds its commits: one ledger line, committed alone, the next step printed, nothing pushed', async () => {
   const { repo, origin, head } = sliced();
@@ -101,9 +102,11 @@ it('risk:regression a slice is linked to the pull request whose head holds its c
   expect(r.out).toContain('next: push this commit (accord worktree push T-1)\n');
   expect(read(repo)).toContain('## Slices\n');
   expect(read(repo)).toContain('- slice 2 pr #12\n');
-  // the commit holds the ledger and nothing else
+  // the commit holds the record file of slice 2's branch and nothing else; the ledger is not written
   expect(gitRun(repo, 'log', '-1', '--format=%s', 'HEAD').trim()).toBe('accord: T-1 slice 2 pr #12');
-  expect(gitRun(repo, 'diff-tree', '--no-commit-id', '--name-only', '-r', 'HEAD').trim().split('\n')).toEqual([LEDGER]);
+  expect(gitRun(repo, 'diff-tree', '--no-commit-id', '--name-only', '-r', 'HEAD').trim().split('\n')).toEqual([RECORDS + '2.md']);
+  expect(read(repo)).toBe('## Slices\n- slice 2 pr #12\n');
+  expect(gitRun(repo, 'show', 'HEAD~1:' + LEDGER)).toBe(gitRun(repo, 'show', 'HEAD:' + LEDGER));
   // origin is as it was: the command never pushes
   expect(gitRun(origin, 'for-each-ref', '--format=%(refname) %(objectname)').trim()).toBe(pushed);
 }, 300_000);
@@ -134,6 +137,27 @@ it("risk:regression a pull request head that is not in this clone is fetched fro
   const r = await link(repo);
   expect(r.code, r.out + r.err).toBe(0);
   expect(read(repo)).toContain('- slice 2 pr #12\n');
+  expect(gitRun(repo, 'rev-parse', 'refs/accord/pull/12').trim()).toBe(ahead);
+}, 300_000);
+
+it("risk:regression a pull request ref cached at an older head is refreshed from origin, so the head gh reports is the one checked (IN-01)", async () => {
+  const { repo, origin, head } = sliced();
+  const other = folder('accord-link-other-');
+  gitRun(other, 'clone', '-q', origin, 'c');
+  const clone = join(other, 'c');
+  for (const [k, v] of [['user.email', 'fixture@example.invalid'], ['user.name', 'fixture'], ['commit.gpgsign', 'false']]) gitRun(clone, 'config', k, v);
+  gitRun(clone, 'switch', '-q', '-c', 'work', 'origin/slice/T-1/2');
+  writeFiles(clone, { 'src/more.ts': 'export const more = 1;\n' });
+  const ahead = commitMsg(clone, 'teammate commit');
+  gitRun(clone, 'push', '-q', 'origin', 'HEAD:refs/pull/12/head');
+  expect(ahead).not.toBe(head);
+  // this clone cached the pull request at an older head (slice 2's tip) and lacks the teammate's newer commit
+  gitRun(repo, 'update-ref', 'refs/accord/pull/12', head);
+  expect(() => gitRun(repo, 'cat-file', '-e', `${ahead}^{commit}`)).toThrow();
+  viewIs(12, ahead);
+  const r = await link(repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out).toContain('linked: slice 2 of T-1 -> #12');
   expect(gitRun(repo, 'rev-parse', 'refs/accord/pull/12').trim()).toBe(ahead);
 }, 300_000);
 
@@ -282,8 +306,8 @@ it("risk:regression a slice built in the tools repository is read with gh aimed 
   expect(res.out).toContain('linked: slice 1 of ST-9 -> #4\n');
   expect(gh.calls.map((c) => c.args)).toEqual([['pr', 'view', '4', '--json', 'number,state,headRefOid,headRefName,baseRefName']]);
   expect(gh.calls[0].env.GH_REPO).toBe('acme/tools');
-  expect(readFileSync(join(r.svc, 'accord/tickets/ST-9/ledger.md'), 'utf8')).toContain('- slice 1 pr #4 tools\n');
-  expect(gitRun(r.svc, 'diff-tree', '--no-commit-id', '--name-only', '-r', 'HEAD').trim()).toBe('accord/tickets/ST-9/ledger.md');
+  expect(readFileSync(join(r.svc, 'accord/tickets/ST-9/slices/claim.md'), 'utf8')).toContain('- slice 1 pr #4 tools\n');
+  expect(gitRun(r.svc, 'diff-tree', '--no-commit-id', '--name-only', '-r', 'HEAD').trim()).toBe('accord/tickets/ST-9/slices/claim.md');
 }, 300_000);
 
 const commitsOf = (repo: string): number => Number(gitRun(repo, 'rev-list', '--count', 'HEAD').trim());
@@ -354,4 +378,49 @@ it("risk:regression linking #14 after #12 appends a line that supersedes the ear
   const text = read(repo);
   expect(text).toContain('- slice 2 pr #12\n- slice 2 pr #14\n');
   expect(prOf(sliceRecords(text), 2)).toBe(14);
+}, 300_000);
+
+it("risk:regression (D-04a) a ledger a person already changed gets the link line written into the record file and left uncommitted, with a note naming that file, and the command exits 0", async () => {
+  const { repo, head } = sliced();
+  viewIs(12, head);
+  // the person's own uncommitted line in ledger.md
+  const mine = readFileSync(join(repo, LEDGER), 'utf8') + '- a person wrote this\n';
+  writeFiles(repo, { [LEDGER]: mine });
+  const before = gitRun(repo, 'rev-parse', 'HEAD').trim();
+  const r = await link(repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out).toContain('linked: slice 2 of T-1 -> #12\n');
+  expect(r.out).toContain('note: commit accord/tickets/T-1/slices/2.md with your next commit\n');
+  expect(gitRun(repo, 'rev-parse', 'HEAD').trim()).toBe(before);
+  expect(read(repo)).toBe('## Slices\n- slice 2 pr #12\n');
+  expect(readFileSync(join(repo, LEDGER), 'utf8')).toBe(mine);
+  expect(gitRun(repo, 'diff', '--cached', '--name-only').trim()).toBe('');
+}, 300_000);
+
+it("risk:regression a number lower than the slice's recorded link is refused with exit 1, the message names the newer pull request and the hand edit, and the record files, the history and the tree are as they were", async () => {
+  const { repo, head } = sliced();
+  viewIs(14, head);
+  expect((await link(repo, '14')).code).toBe(0);
+  const before = { ...stateOf(repo), record: read(repo) };
+  viewIs(12, head);
+  const r = await link(repo, '12');
+  expect(r.code, r.out + r.err).toBe(1);
+  expect(r.out).toContain('pr link: refused: slice 2 of T-1 is linked to #14, a newer pull request than #12; nothing was linked');
+  expect(r.out).toContain('(the highest number is the link: to point slice 2 at #12, delete each - slice 2 pr #14 line under accord/tickets/T-1/ and commit that, then run this again)');
+  expect(r.out).not.toContain('linked: slice');
+  expect({ ...stateOf(repo), record: read(repo) }).toEqual(before);
+  expect(prOf(sliceRecords(read(repo)), 2)).toBe(14);
+}, 300_000);
+
+it("risk:regression a link recorded in ledger.md (the old form) and none in slices/2.md answers `already` from the merged records: exit 0, no record file, no commit", async () => {
+  const { repo, head } = sliced();
+  writeFiles(repo, { [LEDGER]: recordSlicePr(readFileSync(join(repo, LEDGER), 'utf8'), 2, 12) as string });
+  commitMsg(repo, 'accord: T-1 slice 2 pr #12');
+  viewIs(12, head);
+  const before = stateOf(repo);
+  const r = await link(repo, '12');
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out).toContain('linked: slice 2 of T-1 is already #12\n');
+  expect(existsSync(join(repo, RECORDS + '2.md'))).toBe(false);
+  expect(stateOf(repo)).toEqual(before);
 }, 300_000);

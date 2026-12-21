@@ -1,17 +1,19 @@
-// Write one mutation of a ticket's ledger and commit it ALONE, so a record every reader of a fresh clone needs (a slice's start) is in git and not only in the clone that wrote it. The commit is
-// `git commit --only -- <ledger path>`: whatever else a person has staged or changed stays exactly as it was, and accord's commit carries no other path. The ledger is committed only when it was clean before the
-// write (nothing of a person's in it); a ledger with a change already in it is written and left uncommitted, and the caller says so, because committing it would sweep that change in. A commit that fails (a hook
-// refuses, nothing to commit) is never an error here: the line stays written and the result says `written`. The read, the mutation, the write and the commit run under the holds lock, so two accord commands in one
-// clone never interleave on the ledger. A leaf module: the loader and the commands both import it.
+// Write one mutation of a slice record and commit it ALONE, so a record every reader of a fresh clone needs (a slice's start) is in git and not only in the clone that wrote it. A record has one file per writing
+// branch (`accord/tickets/<id>/slices/<key>.md`: `claim` for the claim branch, the slice number for a slice branch), so two branches that each record something never edit one file and a sync that merges them meets
+// no conflict (Phase 22 WR-01). The commit is `git commit --only -- <record file>`: whatever else a person has staged or changed stays exactly as it was, and accord's commit carries no other path.
+// D-04a (owner, 2026-12-20): the record is committed only when nothing of a person's is in the ticket's ledger.md or in the record file; when either carries an uncommitted change the line is written into the
+// record file and left uncommitted, and the caller says so, because committing it would sweep that change in (it then rides the slice's first commit). ledger.md is only read here, never written, staged or committed.
+// A commit that fails (a hook refuses, nothing to commit) is never an error here: the line stays written and the result says `written`. The read, the mutation and the write run under the holds lock, so
+// two accord commands in one clone never interleave on the file; `git add` and `git commit`, and with them every team hook, run after the lock is released (Phase 22 WR-02). A leaf module: the loader and the commands both import it.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { isDone, SAFE_ID } from '@accord-dev/accord-core';
+import { isDone, SAFE_ID, sliceRecordFile } from '@accord-dev/accord-core';
 import type { RepoSnapshot } from '@accord-dev/accord-core';
 import { assertNoLink } from '../guard.js';
 import { gitDirsOf } from './gitdir.js';
 import { withHoldsLock } from './lock.js';
 
-/** `committed`: the ledger was clean, the line is written and committed alone. `written`: the line is written and not committed (the ledger was busy, or the commit failed). `unchanged`: the mutation had nothing to write. `done-ticket`: nothing was written. */
+/** `committed`: nothing of a person's was in the way, the line is written and committed alone. `written`: the line is written and not committed (a person's change was in the way, or the commit failed). `unchanged`: the mutation had nothing to write. `done-ticket`: nothing was written. */
 export type LedgerWrite = 'committed' | 'written' | 'unchanged' | 'done-ticket';
 
 const GIT_MS = 60_000;
@@ -21,44 +23,54 @@ function git(root: string, args: string[]): string {
 }
 
 /**
- * Apply `mutate` to the ledger of ticket `id` in the checkout at `root` (its text, or undefined when there is no ledger yet; it returns the new text, or undefined for nothing to write), write the result and commit
- * it alone with `subject` when the ledger was clean before. A done ticket (when `snapshot` says so) is never written: its ledger is immutable. Throws only when the write itself cannot be made (a link in the path, an
- * unwritable folder, no readable git folder); a failed commit never throws.
+ * Apply `mutate` to the record file `key` of ticket `id` in the checkout at `root` (its text, or undefined when there is no file yet; it returns the new text, or undefined for nothing to write), write the result and
+ * commit it alone with `subject` when neither the ledger nor the record file held a person's change before. `key` is `claim` or a slice number (`sliceRecordFile` refuses anything else); the caller passes the key of
+ * the branch it runs on. A done ticket (when `snapshot` says so) is never written. Throws only when the write itself cannot be made (a link in the path, an unwritable folder, no readable git folder, a key that
+ * names no record file); a failed commit never throws.
  */
-export function writeLedgerLine(root: string, id: string, mutate: (text: string | undefined) => string | undefined, subject: string, snapshot?: RepoSnapshot): LedgerWrite {
+export function writeSliceRecord(root: string, id: string, key: string, mutate: (text: string | undefined) => string | undefined, subject: string, snapshot?: RepoSnapshot): LedgerWrite {
   if (!SAFE_ID.test(id)) throw new Error('not a ticket id: ' + id);
   if (snapshot !== undefined && isDone(snapshot, id)) return 'done-ticket';
   const dirs = gitDirsOf(root);
   if (dirs === undefined) throw new Error(`${root} has no readable .git folder`);
-  const rel = `accord/tickets/${id}/ledger.md`;
+  const rel = sliceRecordFile(id, key);
+  const ledger = `accord/tickets/${id}` + '/ledger.md';
   const file = `${root}/${rel}`;
-  return withHoldsLock(dirs.commonDir + '/accord', () => {
-    let clean: boolean;
-    try {
-      clean = git(root, ['status', '--porcelain', '--', rel]).trim() === '';
-    } catch {
-      clean = false;
-    }
+  let clean: boolean;
+  try {
+    // read-only and hook-free (two paths); it runs before the lock so the lock never spans a git call
+    clean = git(root, ['status', '--porcelain', '--', ledger, rel]).trim() === '';
+  } catch {
+    clean = false;
+  }
+  // the lock covers the read, the mutation and the file write only: the commit below runs the team's hooks, which can take longer than the two seconds another accord command waits for the lock
+  let wrote = '';
+  const early = withHoldsLock(dirs.commonDir + '/accord', (): LedgerWrite | undefined => {
     const before = existsSync(file) ? readFileSync(file, 'utf8') : undefined;
     const next = mutate(before);
     if (next === undefined) return 'unchanged';
     assertNoLink(root, rel);
-    mkdirSync(`${root}/accord/tickets/${id}`, { recursive: true });
+    mkdirSync(`${root}/accord/tickets/${id}/slices`, { recursive: true });
     writeFileSync(file, next);
-    if (!clean) return 'written';
-    try {
-      // a ledger that git does not track yet (the first line of a new ledger) is added by its own path first; `--only` then takes that one path and nothing else
-      let tracked = true;
-      try {
-        git(root, ['ls-files', '--error-unmatch', '--', rel]);
-      } catch {
-        tracked = false;
-      }
-      if (!tracked) git(root, ['add', '--', rel]);
-      git(root, ['commit', '-q', '--only', '-m', subject, '--', rel]);
-      return 'committed';
-    } catch {
-      return 'written';
-    }
+    wrote = next;
+    return undefined;
   });
+  if (early !== undefined) return early;
+  if (!clean) return 'written';
+  // a short second look under the lock: when another accord writer changed the record file after ours was written, its line is not ours to commit under this subject
+  if (withHoldsLock(dirs.commonDir + '/accord', () => (existsSync(file) ? readFileSync(file, 'utf8') : undefined)) !== wrote) return 'written';
+  try {
+    // a record file that git does not track yet (the first line of a new file) is added by its own path first; `--only` then takes that one path and nothing else
+    let tracked = true;
+    try {
+      git(root, ['ls-files', '--error-unmatch', '--', rel]);
+    } catch {
+      tracked = false;
+    }
+    if (!tracked) git(root, ['add', '--', rel]);
+    git(root, ['commit', '-q', '--only', '-m', subject, '--', rel]);
+    return 'committed';
+  } catch {
+    return 'written';
+  }
 }

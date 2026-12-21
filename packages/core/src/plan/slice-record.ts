@@ -1,28 +1,43 @@
-// The committed record of a slice's start and pull request. One line each under `## Slices` of the ticket's ledger, `- slice <n> start <sha>[ <repo>]` and `- slice <n> pr #<N>[ <repo>]`, so CI and a fresh
+// The committed record of a slice's start and pull request. One line each under `## Slices` of the ticket's ledger or of a record file (`slices/claim.md`, `slices/<k>.md`: one file per writing branch, so two branches never edit the same file), `- slice <n> start <sha>[ <repo>]` and `- slice <n> pr #<N>[ <repo>]`, so CI and a fresh
 // clone read what only the clone that opened the slice has in `<git common dir>/accord/slices`. Pure: no node import, no filesystem; the CLI hands it the ledger text and writes the result. A line is a fact only when
 // it matches the strict pattern below (a short sha, an upper-case sha, slice 0, a leading zero, a name with `_` are not), and two different starts for one slice read as a conflict, never as either of them.
+// A pull request line may end in ` (closed)`: accord's own record, made at slice open, of a pull request gh reported CLOSED. A slice's link is the highest number among its unmarked lines, else the highest marked one.
+import { subjectsFor } from '../commits/subjects.js';
 import { normaliseText } from '../load/frontmatter.js';
+import type { AccordConfig } from '../model/snapshot.js';
 import { headingKey, scan, stripHtmlComments } from '../load/sections.js';
 
 /** The heading of the section; a ticket's ledger carries at most one. */
 export const SLICES_SECTION = '## Slices';
 
 const KEY = 'slices';
-const SKELETON = '# Ledger\n\n## Tasks\n\n## Rulings\n\n## Deferred\n';
 // One flat pattern per line kind, anchored, no nested repeat: n is 1 to 99 without a leading zero, the sha is 40 or 64 lower-case hex, the pull request 1 to 999999999 without a leading zero, the name is core's REPO_NAME body.
 const START = /^- slice ([1-9][0-9]?) start ([0-9a-f]{40}(?:[0-9a-f]{24})?)(?: ([a-z][a-z0-9-]+))?$/;
-const PR = /^- slice ([1-9][0-9]?) pr #([1-9][0-9]{0,8})(?: ([a-z][a-z0-9-]+))?$/;
+// the optional mark follows the optional repository name; a repository name never holds a parenthesis, so the two cannot be confused
+const PR = /^- slice ([1-9][0-9]?) pr #([1-9][0-9]{0,8})(?: ([a-z][a-z0-9-]+))?( \(closed\))?$/;
 
-/** What the section holds, by key `<n>` (this repository) or `<n> <repo>`, in file order. A key is never a property of Object.prototype: it starts with a digit. */
+/**
+ * What the section holds, by key `<n>` (this repository) or `<n> <repo>`, in file order. A key is never a property of Object.prototype: it starts with a digit. `prs` holds the unmarked pull request lines, unique and
+ * ascending; `closedPrs` the lines marked `(closed)` (accord's record of a closed pull request it found at slice open), same shape, and exists only when a marked line was read.
+ */
 export interface SliceRecords {
   starts: Record<string, string[]>;
   prs: Record<string, number[]>;
+  closedPrs?: Record<string, number[]>;
 }
 
 /** The start of one slice as the record reads: its sha, or a conflict when the record holds two different ones. */
 export type SliceStart = { sha: string } | { conflict: true };
 
 const keyOf = (n: number, repo?: string): string => (repo === undefined ? String(n) : `${n} ${repo}`);
+
+/** Each list of `lists` made unique and ascending, in place. */
+function uniqueAscending(lists: Record<string, number[]>): void {
+  for (const key of Object.keys(lists)) lists[key] = [...new Set(lists[key])].sort((a, b) => a - b);
+}
+
+/** The numbers of `list` under `key`, ascending; none when the key or the list is absent. */
+const heldBy = (list: Record<string, number[]> | undefined, key: string): number[] => (list !== undefined && Object.hasOwn(list, key) ? list[key] : []);
 
 /** The records of the first `## Slices` section of a ledger. Fenced lines, HTML comments, blank lines and every line that is no valid start or pull request line are skipped. */
 export function sliceRecords(ledgerText: string): SliceRecords {
@@ -42,14 +57,18 @@ export function sliceRecords(ledgerText: string): SliceRecords {
     const p = PR.exec(text);
     if (p !== null) {
       const key = keyOf(Number(p[1]), p[3]);
-      (records.prs[key] ??= []).push(Number(p[2]));
+      if (p[4] === undefined) (records.prs[key] ??= []).push(Number(p[2]));
+      else ((records.closedPrs ??= {})[key] ??= []).push(Number(p[2]));
     }
   }
+  // the highest number is a slice's link, wherever its line sits: each key's list is unique and ascending
+  uniqueAscending(records.prs);
+  if (records.closedPrs !== undefined) uniqueAscending(records.closedPrs);
   return records;
 }
 
 /** True when the record holds no line at all. */
-export const noSliceRecords = (r: SliceRecords): boolean => Object.keys(r.starts).length === 0 && Object.keys(r.prs).length === 0;
+export const noSliceRecords = (r: SliceRecords): boolean => Object.keys(r.starts).length === 0 && Object.keys(r.prs).length === 0 && Object.keys(r.closedPrs ?? {}).length === 0;
 
 /** The start of slice `n` (of repository `repo`, or of this repository): the sha when every line agrees, a conflict when they differ, undefined when there is none. */
 export function startOf(records: SliceRecords, n: number, repo?: string): SliceStart | undefined {
@@ -59,27 +78,32 @@ export function startOf(records: SliceRecords, n: number, repo?: string): SliceS
   return held.every((sha) => sha === held[0]) ? { sha: held[0] } : { conflict: true };
 }
 
-/** The pull request of slice `n`: the last `pr` line of its key (a later link supersedes an earlier record), undefined when there is none. */
+/**
+ * The pull request of slice `n`: the highest number among the `pr` lines of its key that are not marked `(closed)` (pull request numbers rise with time, and lines in several files have no order, so the highest number is the
+ * newest); when every line of the key is marked, the highest marked one. A marked line is accord's record of a closed pull request found at slice open, so it never outranks an open or merged pull request a person links.
+ * Undefined when the key has no line.
+ */
 export function prOf(records: SliceRecords, n: number, repo?: string): number | undefined {
   const key = keyOf(n, repo);
-  const held = Object.hasOwn(records.prs, key) ? records.prs[key] : undefined;
-  return held === undefined || held.length === 0 ? undefined : held[held.length - 1];
+  const held = heldBy(records.prs, key);
+  const closed = heldBy(records.closedPrs, key);
+  const list = held.length > 0 ? held : closed;
+  return list.length === 0 ? undefined : list[list.length - 1];
 }
 
 /**
- * The slice of this repository whose `pr` lines name pull request `pr`: its number when exactly one slice does, undefined when none does or two or more do (a hand-edited record that names one pull request twice
+ * The slice of this repository whose `pr` lines (marked `(closed)` or not) name pull request `pr`: its number when exactly one slice does, undefined when none does or two or more do (a hand-edited record that names one pull request twice
  * says nothing). Lines that name a repository are another clone's pull requests and are not read.
  */
 export function sliceOfPr(records: SliceRecords, pr: number): number | undefined {
-  const found = Object.entries(records.prs)
-    .filter(([key, held]) => /^[0-9]+$/.test(key) && held.includes(pr))
-    .map(([key]) => Number(key));
+  const keys = new Set([...Object.keys(records.prs), ...Object.keys(records.closedPrs ?? {})]);
+  const found = [...keys].filter((key) => /^[0-9]+$/.test(key) && (heldBy(records.prs, key).includes(pr) || heldBy(records.closedPrs, key).includes(pr))).map(Number);
   return found.length === 1 ? found[0] : undefined;
 }
 
-/** `text` with `entry` as the last line of `## Slices`, the section appended at the end (one blank line before it) when the ledger has none, the skeleton when there is no ledger. Output is LF. */
-function appended(text: string | undefined, entry: string): string {
-  const base = normaliseText(text ?? SKELETON);
+/** `text` with `entry` as the last line of `## Slices`, the section appended at the end (one blank line before it) when the text has none. Output is LF. */
+function appended(text: string, entry: string): string {
+  const base = normaliseText(text);
   const lines = base.replace(/\n$/, '').split('\n');
   const { sections } = scan(base, 0);
   const section = sections.find((s) => headingKey(s.heading) === KEY);
@@ -101,16 +125,74 @@ export function recordSliceStart(text: string | undefined, n: number, sha: strin
   const entry = `- slice ${n} start ${sha}${repo === undefined ? '' : ' ' + repo}`;
   if (!sliceN(n) || !START.test(entry)) return undefined;
   if (startOf(sliceRecords(text ?? ''), n, repo) !== undefined) return undefined;
-  return appended(text, entry);
+  // no text is a missing record file: it is written as one (`## Slices` and the line), never as a ledger skeleton
+  return appended(text ?? `${SLICES_SECTION}\n`, entry);
 }
 
 /**
- * The ledger with the pull request line of slice `n` added, or undefined when the key's last pull request is already `pr` (a second run writes nothing; another number is a later link and supersedes), or when an
- * argument is no valid slice number, pull request number or repository name.
+ * The ledger (or record file) with the pull request line of slice `n` added, or undefined when nothing is to be written. An unmarked line is not written when the key's unmarked lines already hold `pr` or a higher number (a second
+ * run writes nothing, and a lower number is never written: the highest number is the link); marked lines do not count, so a number below a marked one is written and becomes the link. With `closed` the line is marked
+ * `(closed)` (accord's record of a closed pull request found at slice open) and is not written when the key already names `pr` in either form. Undefined too when an argument is no valid slice number, pull request number
+ * or repository name. With no text the result is a record file, `## Slices` and the line.
  */
-export function recordSlicePr(text: string | undefined, n: number, pr: number, repo?: string): string | undefined {
-  const entry = `- slice ${n} pr #${pr}${repo === undefined ? '' : ' ' + repo}`;
+export function recordSlicePr(text: string | undefined, n: number, pr: number, repo?: string, options?: { closed?: boolean }): string | undefined {
+  const closed = options?.closed === true;
+  const entry = `- slice ${n} pr #${pr}${repo === undefined ? '' : ' ' + repo}${closed ? ' (closed)' : ''}`;
   if (!sliceN(n) || !PR.test(entry)) return undefined;
-  if (prOf(sliceRecords(text ?? ''), n, repo) === pr) return undefined;
-  return appended(text, entry);
+  const records = sliceRecords(text ?? '');
+  const key = keyOf(n, repo);
+  const open = heldBy(records.prs, key);
+  if (closed ? open.includes(pr) || heldBy(records.closedPrs, key).includes(pr) : open.length > 0 && open[open.length - 1] >= pr) return undefined;
+  return appended(text ?? `${SLICES_SECTION}\n`, entry);
+}
+
+/**
+ * A record file of a ticket: `accord/tickets/<id>/slices/claim.md` (written by the claim branch) or `accord/tickets/<id>/slices/<k>.md` (written by slice k's branch, k 1 to 99 without a leading zero). One file per
+ * writing branch, so two branches never edit the same file. The id is group 1. Flat and anchored: any other name under `slices/` is no record file.
+ */
+export const SLICE_RECORD_FILE = /^accord\/tickets\/([^/]+)\/slices\/(claim|[1-9][0-9]?)\.md$/;
+
+/** The path of the record file of `key` (`claim`, or a slice number 1 to 99) of ticket `id`; any other key throws. */
+export function sliceRecordFile(id: string, key: string | number): string {
+  const k = String(key);
+  if (!/^(claim|[1-9][0-9]?)$/.test(k)) throw new Error(`no slice record file for key "${k}": expected "claim" or a slice number from 1 to 99`);
+  return `accord/tickets/${id}/slices/${k}.md`;
+}
+
+/**
+ * The records of several files as one: each key's starts are concatenated in the order of `parts`, each key's pull request numbers are joined into one unique ascending list, marked lines apart from unmarked ones (the
+ * highest unmarked number is the link, wherever its line sits). Lines in different files have no order between them, which is why nothing here depends on it. `closedPrs` exists only when a part has one.
+ */
+export function mergeSliceRecords(parts: readonly SliceRecords[]): SliceRecords {
+  const merged: SliceRecords = { starts: {}, prs: {} };
+  for (const part of parts) {
+    for (const key of Object.keys(part.starts)) (merged.starts[key] ??= []).push(...part.starts[key]);
+    for (const key of Object.keys(part.prs)) (merged.prs[key] ??= []).push(...part.prs[key]);
+    for (const key of Object.keys(part.closedPrs ?? {})) ((merged.closedPrs ??= {})[key] ??= []).push(...(part.closedPrs?.[key] ?? []));
+  }
+  uniqueAscending(merged.prs);
+  if (merged.closedPrs !== undefined) uniqueAscending(merged.closedPrs);
+  return merged;
+}
+
+// The tail accord writes after a record commit's head: one flat anchored pattern per kind, n 1 to 99 and the pull request 1 to 999999999, neither with a leading zero.
+const START_TAIL = /^slice [1-9][0-9]? start$/;
+const PR_TAIL = /^slice [1-9][0-9]? pr #[1-9][0-9]{0,8}$/;
+
+/**
+ * Whether `subject` is a commit accord made to record a slice of ticket `id` (`slice <n> start` or `slice <n> pr #<N>`): the head is one of the subjects of `slice_start` (current or legacy, from `commits.subjects`) followed by the
+ * start tail, or one of `slice_pr` followed by the link tail, so a record commit under a team's wording is still accord's own. The literal head `accord: <id>` that every build wrote before a team set a template is
+ * accepted with either tail. The tail is strict and anchored, so a person's subject that merely begins like a record commit is not one. Pure; the caller still checks that the commit holds only a record file.
+ */
+export function isSliceRecordSubject(config: Pick<AccordConfig, 'commits'> | undefined, id: string, subject: string): boolean {
+  const tailOf = (head: string): string | undefined => (subject.startsWith(head + ' ') ? subject.slice(head.length + 1) : undefined);
+  const reads = (kind: 'slice_start' | 'slice_pr', tail: RegExp): boolean => subjectsFor(config, kind, id).some((head) => {
+    const rest = tailOf(head);
+    return rest !== undefined && tail.test(rest);
+  });
+  if (reads('slice_start', START_TAIL) || reads('slice_pr', PR_TAIL)) return true;
+  // the old literal head, whatever the team set since
+  const literal = subjectsFor(undefined, 'slice_start', id)[0];
+  const rest = tailOf(literal);
+  return rest !== undefined && (START_TAIL.test(rest) || PR_TAIL.test(rest));
 }

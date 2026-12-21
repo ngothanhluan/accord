@@ -25,6 +25,7 @@ import { BUSINESS_RULES_FILE } from '../product/rules.js';
 import { isLensFile } from '../lens/spec.js';
 import { isCycleFile } from '../cycle/spec.js';
 import { parseVerification } from './verification.js';
+import { mergeSliceRecords, noSliceRecords, SLICE_RECORD_FILE, sliceRecords } from '../plan/slice-record.js';
 import { parseBaseline, parseDebug, parseDiscuss, parseLedger, parsePlan, parseReview } from './work.js';
 
 const CONFIG = 'accord/config.yml';
@@ -154,6 +155,7 @@ export function loadSnapshot(input: SnapshotInput, options: LoadOptions = {}): R
   const tickets: Record<string, Ticket> = Object.create(null);
   const verifications: Record<string, Verification> = Object.create(null);
   const workFiles: { id: string; kind: string; file: string }[] = [];
+  const recordFiles: { id: string; file: string }[] = [];
   let testsBaseline: string[] | undefined;
   for (const file of Object.keys(files).sort()) {
     const t = TICKET.exec(file);
@@ -175,11 +177,16 @@ export function loadSnapshot(input: SnapshotInput, options: LoadOptions = {}): R
       workFiles.push({ id: w[1], kind: w[2], file });
       continue;
     }
+    const sr = SLICE_RECORD_FILE.exec(file);
+    if (sr) {
+      recordFiles.push({ id: sr[1], file });
+      continue;
+    }
     if (file === BASELINE) {
       testsBaseline = parseBaseline(files[file]);
       continue;
     }
-    // D-37: anything else is ignored.
+    // D-37: anything else is ignored; so is every other path under a ticket folder (a slice record file is read above, by its two names only).
   }
 
   // ST-LN-13: keep only the records some ticket lists, after the entries above so the D-54 goldens keep their order.
@@ -244,6 +251,25 @@ export function loadSnapshot(input: SnapshotInput, options: LoadOptions = {}): R
       entry.review = memoised(memo, 'review', file, files[file], () => parseReview(file, files[file]));
       entry.rounds = memoised(memo, 'rounds-review', file, files[file], () => parseRounds(file, files[file], 'review'));
     }
+  }
+
+  // Phase 22 WR-01: the slice record files of a lane ticket (one per writing branch) are merged, in path order, with the ledger's own `## Slices` lines into `ledger.slices`. A ticket with record files and no
+  // ledger.md gets an empty ledger to carry them. The ledger object is memoised, so it is copied, never changed.
+  for (const { id, file } of recordFiles) {
+    if (!Object.hasOwn(tickets, id)) {
+      errors.push({ file, rule: 'load.work-orphan', reason: `work record without a ticket: accord/tickets/${id}.md is missing` });
+    }
+  }
+  const recordIds = [...new Set(recordFiles.map((r) => r.id))].filter((id) => Object.hasOwn(tickets, id) && tickets[id].frontmatter?.lane !== undefined);
+  for (const id of recordIds) {
+    const entry = Object.hasOwn(work, id) ? work[id] : {};
+    const own = entry.ledger?.slices;
+    const merged = mergeSliceRecords([
+      ...(own === undefined ? [] : [own]),
+      ...recordFiles.filter((r) => r.id === id).map((r) => sliceRecords(files[r.file])),
+    ]);
+    if (noSliceRecords(merged)) continue;
+    work[id] = { ...entry, ledger: { ...(entry.ledger ?? parseLedger(`accord/tickets/${id}/ledger.md`, '')), slices: merged } };
   }
 
   return {

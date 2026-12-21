@@ -8,6 +8,12 @@ const PULL_NUMBER = /^[1-9][0-9]{0,8}$/;
 /** How long one fetch may take; a hung or slow origin falls to the next source instead of holding the command. */
 const FETCH_MS = 20_000;
 
+/**
+ * Pull requests this process already failed to fetch, keyed by clone and number (`root + '\0' + n`). Per process only, never written to disk: the next command asks origin again, so a pull request opened while one command
+ * runs is seen by the next. `no-ref` is origin answering that it has no such head; `unreachable` is anything else (a slow or down origin, the costly case: up to FETCH_MS a call).
+ */
+const failedFetches = new Map<string, 'no-ref' | 'unreachable'>();
+
 const quiet = { encoding: 'utf8' as const, stdio: ['ignore', 'pipe', 'pipe'] as ['ignore', 'pipe', 'pipe'] };
 
 /** The first word of a shell command line, quotes removed. */
@@ -62,12 +68,20 @@ export interface PullHeadOptions {
  * is locked by another run. The head is kept in `refs/accord/pull/<n>` (never pushed, never a branch name, so no branch reader counts it) and read from there on every later call unless `opts.refresh` is set: an earlier slice's pull request
  * only grows, so an older cached head gives an earlier start than a fresh one would, and an earlier start counts more files, never fewer. A fetch that fails tells `opts.failed` whether origin had no such ref or could not be reached
  * (git's message is read in the C locale), so the caller can say why nothing was read.
+ * A failed fetch is remembered for the rest of the process (per clone and number), so a missing or unreachable head costs one fetch, not one per ask: a later ask runs no git, returns undefined at once and tells `opts.failed` the remembered reason.
+ * `opts.refresh` skips the cached ref and the remembered failure alike, and a fetch that succeeds forgets the failure.
  */
 export function fetchPullHead(root: string, n: number | string, opts: PullHeadOptions = {}): string | undefined {
   const text = String(n);
   if (!PULL_NUMBER.test(text)) return undefined;
+  const key = root + '\0' + text;
   const local = `refs/accord/pull/${text}`;
   if (opts.refresh !== true) {
+    const remembered = failedFetches.get(key);
+    if (remembered !== undefined) {
+      opts.failed?.(remembered); // asked and failed in this process: no git at all, not even the cached-ref read
+      return undefined;
+    }
     const cached = resolves(root, local);
     if (cached !== undefined) return cached;
   }
@@ -75,9 +89,12 @@ export function fetchPullHead(root: string, n: number | string, opts: PullHeadOp
     const { flags, env } = noPrompt(root);
     execFileSync('git', [...flags, 'fetch', '--no-tags', 'origin', `+refs/pull/${text}/head:${local}`], { cwd: root, ...quiet, env: { ...env, LC_ALL: 'C' }, timeout: FETCH_MS });
   } catch (err) {
-    opts.failed?.(/couldn't find remote ref/i.test(String((err as { stderr?: unknown }).stderr ?? '')) ? 'no-ref' : 'unreachable');
+    const why = /couldn't find remote ref/i.test(String((err as { stderr?: unknown }).stderr ?? '')) ? 'no-ref' : 'unreachable';
+    failedFetches.set(key, why);
+    opts.failed?.(why);
     return undefined;
   }
+  failedFetches.delete(key);
   return resolves(root, local);
 }
 

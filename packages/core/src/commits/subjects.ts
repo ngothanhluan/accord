@@ -2,7 +2,13 @@
 // Accord writes the current template and reads the current and the legacy ones, comparing each subject exactly (a `--grep` only narrows a log).
 import type { AccordConfig } from '../model/snapshot.js';
 
-/** Every subject kind, in the order RESEARCH §2 lists them. Only `claim` and `plan_ready` are read back; the rest are written only. */
+/**
+ * Every subject kind, in the order RESEARCH §2 lists them. Only `claim` and `plan_ready` are read back by exact subject (and so are in READ_BACK); the rest are written only, except the slice kinds. The slice kinds are written by `accord worktree slice` (`slice_start`, and `slice_pr` for the earlier
+ * slice's pull request line)
+ * and `accord pr link` (`slice_pr`) with the record words as the tail, and are committed on the claim and slice branches, so the commit rule judges them. They are read back too, by the slice holds check
+ * (`isSliceRecordSubject`, to take accord's own record commits off a branch tip), always with their strict tail (`slice <n> start`, `slice <n> pr #<N>`), so the tail and not the head decides the kind; that is why they
+ * are not in READ_BACK, whose collision check compares heads alone and would reject two slice kinds that share one text.
+ */
 export const SUBJECT_NAMES = [
   'claim',
   'plan_ready',
@@ -21,6 +27,8 @@ export const SUBJECT_NAMES = [
   'product',
   'archive',
   'cycle',
+  'slice_start',
+  'slice_pr',
 ] as const;
 export type SubjectName = (typeof SUBJECT_NAMES)[number];
 
@@ -51,6 +59,8 @@ export const DEFAULT_SUBJECTS: Readonly<Record<SubjectName, string>> = {
   product: 'product: {id}', // {id} holds the whole branch name of a product write, such as rules/<date>-<initials>, as `conventions` holds a date
   archive: 'archive: {id}', // {id} holds the whole branch name of the archive move, such as archive/<date>-<initials>, as `product` does
   cycle: 'cycle: {id}', // {id} holds the whole branch name of a cycle write, such as cycle/<name>-close, as `archive` does
+  slice_start: 'accord: {id}', // the writer passes the tail `slice <n> start`, so today's subject is `accord: <id> slice <n> start`
+  slice_pr: 'accord: {id}', // the writer passes the tail `slice <n> pr #<N>`, so today's subject is `accord: <id> slice <n> pr #<N>`
 };
 
 type WithCommits = Pick<AccordConfig, 'commits'> | undefined;

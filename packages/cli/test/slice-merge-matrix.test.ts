@@ -163,15 +163,17 @@ it('risk:regression Edge concurrency: two different start lines for one slice ar
   expect(startOf2(box.dev)).toEqual({ sha: box.s1, source: 'branch' });
 });
 
-it('risk:regression Edge concurrency: a pull request ref locked by another run makes the fetch fail, and the reader falls to the default branch with the warning', () => {
+it('risk:regression Edge concurrency: a pull request ref locked by another run makes the fetch fail, and the reader falls to the default branch with the warning', async () => {
   const box = twoSlices({ start: false, pr: 7 });
   deleteBranch(box.origin, CLAIM, box.dev);
   pullRef(box.origin, 7, box.s1);
   lockRef(box.dev, 'refs/accord/pull/7');
   expect(startOf2(box.dev)).toEqual({ sha: box.base, source: 'default', warning: WARNING });
-  // the same repository once the other run is done reads the head
+  // the same repository once the other run is done reads the head, in the next command: a failed fetch is remembered for the rest of one process (WR-03), so the next command is a fresh module load
   rmSync(join(box.dev, '.git', 'refs', 'accord', 'pull', '7.lock'));
-  expect(startOf2(box.dev)).toEqual({ sha: box.s1, source: 'pull' });
+  vi.resetModules();
+  const next = await import('../src/load/slice-size.js');
+  expect(next.sliceStartOf(box.dev, snapshotOf(box.dev), 'ST-9', 2)).toEqual({ sha: box.s1, source: 'pull' });
 });
 
 it('risk:regression Edge sibling: a same-named branch of another ticket on other history does not move a recorded start', () => {

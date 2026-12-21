@@ -4,7 +4,7 @@
 // The link of a slice is the highest number among its lines in every record file of the ticket, so the command answers from the merged records: a number that already is the link is `already`, and a number lower than the
 // recorded link is refused (exit 1) with the hand edit that frees the slice, never printed `linked` for a line that would not take effect.
 // A person's uncommitted change in ledger.md or in that record file leaves the line written and uncommitted, with a note (D-04a, as for slice open). It never pushes, merges or edits the pull request (a printed next line says how to push the commit). The number is a validated integer and the repository a declared github.com one before either reaches `gh` or git.
-import { isDone, prOf, recordSlicePr, sliceRecordFile, workOf } from '@accord-dev/accord-core';
+import { isDone, prOf, recordSlicePr, renderSubject, sliceRecordFile, workOf } from '@accord-dev/accord-core';
 import { assertNoLink } from '../guard.js';
 import { currentBranch, UsageError } from '../load/fs.js';
 import { ghRepoOfDeclared } from '../load/gh.js';
@@ -97,7 +97,7 @@ export function prLink(ctx: CommandContext, id: string, prArg: string, options: 
   }
 
   assertNoLink(ctx.root, rel);
-  const result = writeSliceRecord(ctx.root, id, key, (t) => recordSlicePr(t, n, pr, repo), `accord: ${id} slice ${n} pr #${pr}`, ctx.snapshot);
+  const result = writeSliceRecord(ctx.root, id, key, (t) => recordSlicePr(t, n, pr, repo), renderSubject(ctx.snapshot.config, 'slice_pr', id, `slice ${n} pr #${pr}`), ctx.snapshot);
   if (result === 'done-ticket') throw new UsageError(`${id} is done, so its ledger is not written; nothing was linked`);
   if (result === 'unchanged') {
     say(`linked: slice ${n} of ${id} is already #${pr}`);

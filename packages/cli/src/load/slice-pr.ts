@@ -4,7 +4,7 @@
 // every fact that could be read passes and at least one could be read, `not` when one fails, and `unknown` otherwise, so a link is never written on a guess. A same-named branch of a sibling ticket in another
 // repository has an unrelated history, so it fails the first fact. A leaf of the loader (it imports no command); every failure is "no answer".
 import { execFileSync } from 'node:child_process';
-import { isSha, SLICE_RECORD_FILE, workOf } from '@accord-dev/accord-core';
+import { isSha, isSliceRecordSubject, SLICE_RECORD_FILE, workOf } from '@accord-dev/accord-core';
 import type { RepoSnapshot } from '@accord-dev/accord-core';
 import { ghFirstLine, ghRun } from './gh.js';
 import { fetchPullHead, holdsStart } from './pull-ref.js';
@@ -112,22 +112,19 @@ export function branchIsSlice(dir: string, tip: string, start: string | undefine
   }
 }
 
-/** The subject accord gives a commit that records a slice's start or pull request in a record file (or, in an earlier build, the ledger) (`accord: <id> slice <n> start`, `accord: <id> slice <n> pr #<N>`). */
-const RECORD_SUBJECT = /^slice [1-9][0-9]? (?:start|pr #[1-9][0-9]{0,8})$/;
-
 /**
- * `sha` with the commits accord made only to record a slice in this ticket's records taken off the top: a commit with one parent, accord's subject and, as its only file, this ticket's record file (`slices/<key>.md`)
+ * `sha` with the commits accord made only to record a slice in this ticket's records taken off the top: a commit with one parent, a subject accord renders for a record (`slice_start` or `slice_pr`, read through `isSliceRecordSubject`, the old `accord: <id>` too) and, as its only file, this ticket's record file (`slices/<key>.md`)
  * or its ledger.md (where an earlier build wrote the lines, still read). Such a commit is made here and not
  * pushed (a start line when the next slice is opened, a link line when a pull request is linked), so it is in no pull request yet and the head cannot be asked to hold it; every other commit stays the tip's.
  */
-function withoutOwnRecords(dir: string, id: string, sha: string): string {
+function withoutOwnRecords(dir: string, config: RepoSnapshot['config'], id: string, sha: string): string {
   const ledger = `accord/tickets/${id}/ledger.md`;
   let tip = sha;
   for (let step = 0; step < 50; step++) {
     try {
       const [parents = '', subject = ''] = execFileSync('git', ['-c', 'log.showSignature=false', 'log', '--no-show-signature', '-1', '--format=%P%n%s', tip], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).split('\n');
       const parent = parents.trim();
-      if (!FULL_SHA.test(parent) || !subject.startsWith(`accord: ${id} `) || !RECORD_SUBJECT.test(subject.slice(`accord: ${id} `.length))) return tip;
+      if (!FULL_SHA.test(parent) || !isSliceRecordSubject(config, id, subject)) return tip;
       const files = execFileSync('git', ['diff-tree', '--no-commit-id', '--name-only', '-r', tip], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).split('\n').filter((f) => f !== '');
       if (files.length !== 1 || !(files[0] === ledger || SLICE_RECORD_FILE.exec(files[0] ?? '')?.[1] === id)) return tip;
       tip = parent;
@@ -162,7 +159,7 @@ export function sliceHolds(root: string, snapshot: RepoSnapshot, id: string, n: 
     }
     if (branch !== undefined) {
       for (const own of [branch.sha, ...(branch.other === undefined ? [] : [branch.other])]) {
-        const sha = withoutOwnRecords(dir, id, own);
+        const sha = withoutOwnRecords(dir, snapshot.config, id, own);
         if (sha !== head && !isAncestor(dir, sha, head)) return { verdict: 'not', why: `its head does not contain the tip of slice ${n}'s branch (${sha.slice(0, 12)})` };
       }
     }

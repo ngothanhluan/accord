@@ -2,7 +2,7 @@
 // idempotent pure writers (`recordSliceStart`, `recordSlicePr`); a line that does not match is never a fact, and two different starts for one slice are a conflict, never either of them.
 import { expect, it } from 'vitest';
 import { parseLedger } from '../src/load/work.js';
-import { lintSnapshot, loadSnapshot, mergeSliceRecords, prOf, recordSlicePr, recordSliceStart, SLICE_RECORD_FILE, sliceOfPr, sliceRecordFile, sliceRecords, startOf, workOf } from '../src/index.js';
+import { isSliceRecordSubject, lintSnapshot, loadSnapshot, mergeSliceRecords, prOf, recordSlicePr, recordSliceStart, SLICE_RECORD_FILE, sliceOfPr, sliceRecordFile, sliceRecords, startOf, workOf } from '../src/index.js';
 import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
 
 const A = 'a'.repeat(40);
@@ -230,4 +230,33 @@ it('risk:regression recordSlicePr with closed writes the marked line once, and t
   // the unmarked rule is 22-27's: nothing for a number the unmarked lines hold or are below
   expect(recordSlicePr(ledger('- slice 2 pr #14', '- slice 2 pr #21 (closed)'), 2, 12)).toBeUndefined();
   expect(recordSlicePr(ledger('- slice 2 pr #14'), 2, 14)).toBeUndefined();
+});
+
+it('risk:parsing isSliceRecordSubject reads accord\'s record subjects through the subject kinds, each head with its own tail, and the old literal with either', () => {
+  const config = { commits: { subjects: { slice_start: 'chore(accord): open {id}', slice_pr: 'chore(accord): link {id}' } } } as Parameters<typeof isSliceRecordSubject>[0];
+  const yes = ['chore(accord): open ST-9 slice 2 start', 'chore(accord): link ST-9 slice 1 pr #11', 'accord: ST-9 slice 2 start', 'accord: ST-9 slice 1 pr #11', 'chore(accord): link ST-9 slice 99 pr #999999999'];
+  for (const s of yes) expect(isSliceRecordSubject(config, 'ST-9', s), s).toBe(true);
+  const no = [
+    'chore(accord): link ST-9 slice 2 start',
+    'chore(accord): open ST-9 slice 1 pr #11',
+    'chore(accord): open ST-9 slice 0 start',
+    'chore(accord): open ST-9 slice 02 start',
+    'chore(accord): open ST-9 slice 100 start',
+    'chore(accord): link ST-9 slice 1 pr #012',
+    'chore(accord): link ST-9 slice 1 pr #0',
+    'chore(accord): link ST-9 slice 1 pr #11 extra',
+    'chore(accord): open ST-9 slice 2 start extra',
+    'chore(accord): open ST-8 slice 2 start',
+    'accord: ST-8 slice 2 start',
+    'accord: ST-9 slice 2',
+    'accord: ST-9 slice 2 start\nmore',
+  ];
+  for (const s of no) expect(isSliceRecordSubject(config, 'ST-9', s), s).toBe(false);
+  // an empty config reads today's subjects, and nothing a team's template would have written
+  expect(isSliceRecordSubject({}, 'ST-9', 'accord: ST-9 slice 2 start')).toBe(true);
+  expect(isSliceRecordSubject({}, 'ST-9', 'chore(accord): open ST-9 slice 2 start')).toBe(false);
+  // a legacy template stays accord's own
+  const legacy = { commits: { subjects: { slice_pr: 'chore(accord): link {id}' }, legacy_subjects: { slice_pr: ['record: {id}'] } } } as Parameters<typeof isSliceRecordSubject>[0];
+  expect(isSliceRecordSubject(legacy, 'ST-9', 'record: ST-9 slice 3 pr #7')).toBe(true);
+  expect(isSliceRecordSubject(legacy, 'ST-9', 'record: ST-9 slice 3 start')).toBe(false);
 });

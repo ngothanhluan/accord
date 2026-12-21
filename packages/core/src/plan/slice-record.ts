@@ -2,7 +2,9 @@
 // clone read what only the clone that opened the slice has in `<git common dir>/accord/slices`. Pure: no node import, no filesystem; the CLI hands it the ledger text and writes the result. A line is a fact only when
 // it matches the strict pattern below (a short sha, an upper-case sha, slice 0, a leading zero, a name with `_` are not), and two different starts for one slice read as a conflict, never as either of them.
 // A pull request line may end in ` (closed)`: accord's own record, made at slice open, of a pull request gh reported CLOSED. A slice's link is the highest number among its unmarked lines, else the highest marked one.
+import { subjectsFor } from '../commits/subjects.js';
 import { normaliseText } from '../load/frontmatter.js';
+import type { AccordConfig } from '../model/snapshot.js';
 import { headingKey, scan, stripHtmlComments } from '../load/sections.js';
 
 /** The heading of the section; a ticket's ledger carries at most one. */
@@ -171,4 +173,26 @@ export function mergeSliceRecords(parts: readonly SliceRecords[]): SliceRecords 
   uniqueAscending(merged.prs);
   if (merged.closedPrs !== undefined) uniqueAscending(merged.closedPrs);
   return merged;
+}
+
+// The tail accord writes after a record commit's head: one flat anchored pattern per kind, n 1 to 99 and the pull request 1 to 999999999, neither with a leading zero.
+const START_TAIL = /^slice [1-9][0-9]? start$/;
+const PR_TAIL = /^slice [1-9][0-9]? pr #[1-9][0-9]{0,8}$/;
+
+/**
+ * Whether `subject` is a commit accord made to record a slice of ticket `id` (`slice <n> start` or `slice <n> pr #<N>`): the head is one of the subjects of `slice_start` (current or legacy, from `commits.subjects`) followed by the
+ * start tail, or one of `slice_pr` followed by the link tail, so a record commit under a team's wording is still accord's own. The literal head `accord: <id>` that every build wrote before a team set a template is
+ * accepted with either tail. The tail is strict and anchored, so a person's subject that merely begins like a record commit is not one. Pure; the caller still checks that the commit holds only a record file.
+ */
+export function isSliceRecordSubject(config: Pick<AccordConfig, 'commits'> | undefined, id: string, subject: string): boolean {
+  const tailOf = (head: string): string | undefined => (subject.startsWith(head + ' ') ? subject.slice(head.length + 1) : undefined);
+  const reads = (kind: 'slice_start' | 'slice_pr', tail: RegExp): boolean => subjectsFor(config, kind, id).some((head) => {
+    const rest = tailOf(head);
+    return rest !== undefined && tail.test(rest);
+  });
+  if (reads('slice_start', START_TAIL) || reads('slice_pr', PR_TAIL)) return true;
+  // the old literal head, whatever the team set since
+  const literal = subjectsFor(undefined, 'slice_start', id)[0];
+  const rest = tailOf(literal);
+  return rest !== undefined && (START_TAIL.test(rest) || PR_TAIL.test(rest));
 }

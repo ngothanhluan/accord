@@ -2,10 +2,10 @@
 // the name of the slice's branch, and a link or a branch-name hit whose head does not hold the slice's commits (a sibling ticket's same-named branch, a link to another branch's pull request) is never taken for it. When the real
 // pull request comes from another head the command prints the `accord pr link` line that records it, and that line must run as printed. The command writes nothing. `gh` is intercepted as in repos-status.test.ts (a recorded
 // argv array, never a spawn); `git` stays real in two sibling clones.
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
-import { recordSlicePr, REPOS_FROM } from '@accord-dev/accord-core';
+import { recordSlicePr, REPOS_FROM, sliceRecordFile } from '@accord-dev/accord-core';
 import { claimedUnder, commitAll, run, writeFiles } from './helpers/repo.js';
 import { reposCopy, useRepoSandboxes, type Repos } from './helpers/repos.js';
 
@@ -32,7 +32,15 @@ useRepoSandboxes();
 
 const CLAIM = 't/ST-9';
 const LEDGER = 'accord/tickets/ST-9/ledger.md';
+const RECORD_DIR = 'accord/tickets/ST-9/slices';
+const CLAIM_RECORD = sliceRecordFile('ST-9', 'claim');
 const M = 'e'.repeat(40);
+
+/** The ticket's records as written in `dir`: an older ledger.md (still read) and every record file (slice open and `accord pr link` write these since 22-26), one text. */
+function recordsText(dir: string): string {
+  const files = [join(dir, LEDGER), ...(existsSync(join(dir, RECORD_DIR)) ? readdirSync(join(dir, RECORD_DIR)).sort().map((n) => join(dir, RECORD_DIR, n)) : [])];
+  return files.filter((p) => existsSync(p)).map((p) => readFileSync(p, 'utf8')).join('\n--\n');
+}
 const posix = (p: string): string => p.replace(/\\/g, '/');
 const task = (n: number, files: string): string => `## Task ${n}: Step ${n}\ncovers: @ac-${n}\nfiles: ${files}\nverify: export#step-${n} (@ac-${n})\nafter: none\nDo step ${n}.\n`;
 const slice = (n: number, repo?: string): string => `## Slice ${n}: Part ${n}\n${repo === undefined ? '' : `repo: ${repo}\n`}tasks: ${n}\ncovers: @ac-${n}\n`;
@@ -64,7 +72,7 @@ async function toolsOneCommitted(r: Repos): Promise<string> {
 const unrelated = (r: Repos): string => r.git(r.tools, 'commit-tree', 'HEAD^{tree}', '-m', 'sibling ticket').trim();
 
 /** `repos status` leaves no trace: every ref of both clones and the ledger of the checkout. */
-const traces = (r: Repos): string => [r.git(r.svc, 'for-each-ref', '--format=%(refname) %(objectname)'), r.git(r.tools, 'for-each-ref', '--format=%(refname) %(objectname)'), readFileSync(join(r.svc, LEDGER), 'utf8')].join('\n--\n');
+const traces = (r: Repos): string => [r.git(r.svc, 'for-each-ref', '--format=%(refname) %(objectname)'), r.git(r.tools, 'for-each-ref', '--format=%(refname) %(objectname)'), recordsText(r.svc)].join('\n--\n');
 
 interface Said {
   /** `gh pr list --head <branch>`: the rows by branch. */
@@ -89,10 +97,10 @@ function says(s: Said): void {
   };
 }
 
-/** Commit `- slice 1 pr #<n> tools` to the ledger of ST-9, as `accord pr link` does. */
+/** Commit `- slice 1 pr #<n> tools` to the claim branch's record file of ST-9, as `accord pr link` does on that branch. */
 function linked(r: Repos, n: number): void {
-  const file = join(r.svc, LEDGER);
-  writeFiles(r.svc, { [LEDGER]: recordSlicePr(readFileSync(file, 'utf8'), 1, n, 'tools') as string });
+  const file = join(r.svc, CLAIM_RECORD);
+  writeFiles(r.svc, { [CLAIM_RECORD]: recordSlicePr(existsSync(file) ? readFileSync(file, 'utf8') : undefined, 1, n, 'tools') as string });
   commitAll(r.svc, `accord: ST-9 slice 1 pr #${n}`);
 }
 
@@ -160,7 +168,7 @@ it('risk:regression M15: the printed hint, run as printed, exits 0 and links the
   const res = await run(printed.slice(1), r.svc);
   expect(res.code, res.out + res.err).toBe(0);
   expect(res.out).toContain('linked: slice 1 of ST-9 -> #9');
-  expect(readFileSync(join(r.svc, LEDGER), 'utf8')).toContain('- slice 1 pr #9 tools\n');
+  expect(recordsText(r.svc)).toContain('- slice 1 pr #9 tools\n');
 }, 120_000);
 
 it("risk:regression a head-name hit whose head is a sibling ticket's unrelated history is not the slice's pull request and is said so", async () => {

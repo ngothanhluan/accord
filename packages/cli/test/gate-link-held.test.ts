@@ -1,7 +1,7 @@
 // `accord gate done` and the CI gate check, with git alone, that the pull request a slice is linked to holds the slice's recorded start, and never refuse on a head they cannot read. The head is the one the link
 // names, read from the cached `refs/accord/pull/<N>` or fetched from origin's `refs/pull/<N>/head` by the one bounded reader; a head that descends from the recorded start and differs from it holds the slice. Real git in a
 // bare origin and clones; `gh` is intercepted, gate done must make no call, and only the commands the printed lines name (`pr link`, `repos status`) are given answers.
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -120,7 +120,12 @@ const printedArgv = (reason: string): string[] | undefined => /; next: accord ([
 /** What `gh pr view <n>` answers for `pr link`: the pull request, open, at `head`. */
 const prView = (n: number, head: string): string => JSON.stringify({ number: n, state: 'OPEN', headRefOid: head, headRefName: 'renamed-2', baseRefName: 'main' });
 
-const ledgerPrs = (dir: string): string[] => readFileSync(join(dir, LEDGER), 'utf8').split('\n').filter((l) => l.startsWith('- slice 2 pr #'));
+/** The `- slice 2 pr #<N>` lines of the ticket's records: an older ledger.md first (still read), then every record file (`accord pr link` writes the one of its own branch since 22-26). */
+const RECORD_DIR = 'accord/tickets/ST-9/slices';
+const ledgerPrs = (dir: string): string[] => {
+  const files = [join(dir, LEDGER), ...(existsSync(join(dir, RECORD_DIR)) ? readdirSync(join(dir, RECORD_DIR)).sort().map((n) => join(dir, RECORD_DIR, n)) : [])];
+  return files.filter((p) => existsSync(p)).flatMap((p) => readFileSync(p, 'utf8').split('\n')).filter((l) => l.startsWith('- slice 2 pr #'));
+};
 
 // --- slices of another repository: the clone beside this checkout, as done-repos-gate.test.ts builds it ---
 

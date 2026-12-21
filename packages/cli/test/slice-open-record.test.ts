@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
-import { REPOS_FROM } from '@accord-dev/accord-core';
+import { loadSnapshot, prOf, REPOS_FROM, workOf } from '@accord-dev/accord-core';
+import { loadFromFs } from '../src/load/fs.js';
 import { claimedUnder, cleanup, commitAll, commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
 import { reposCopy, useRepoSandboxes, type Repos } from './helpers/repos.js';
 import { doneTicket, verifyStage } from './helpers/worktree.js';
@@ -282,3 +283,51 @@ it("risk:regression a branch-name hit whose head is a sibling ticket's unrelated
   expect(r.out).toContain("note: slice 2's pull request was not recorded: no pull request from slice/ST-9/2 is shown to hold slice 2's commits\n");
   expect(recordAt(box.wt, 'HEAD', '3')).not.toContain('- slice 2 pr');
 }, 120_000);
+
+// a closed pull request found at open is on record too, marked `(closed)`, and never outranks one a person links (WR-01, D-04, GitHub #512)
+
+/** `gh pr list --head slice/ST-9/2` lists `rows`; `gh pr view <n>` answers an open pull request of slice 2 whose head is `head`, for the numbers in `open`. */
+function listsAndViews(rows: unknown[], open: Record<number, string>): void {
+  gh.answer = (args) => {
+    if (args[0] === 'pr' && args[1] === 'list') return JSON.stringify(args[args.indexOf('--head') + 1] === 'slice/ST-9/2' ? rows : []);
+    const n = Number(args[2]);
+    if (args[0] === 'pr' && args[1] === 'view' && open[n] !== undefined) return JSON.stringify({ number: n, state: 'OPEN', headRefOid: open[n], headRefName: 'slice/ST-9/2', baseRefName: 't/ST-9' });
+    return new Error('unexpected gh call: ' + args.join(' '));
+  };
+}
+
+const linkOf = (dir: string, n: number): number | undefined => {
+  const slices = workOf(loadSnapshot(loadFromFs(dir)), 'ST-9')?.ledger?.slices;
+  return slices === undefined ? undefined : prOf(slices, n);
+};
+
+it("risk:regression gh lists #21 CLOSED and #20 OPEN, both holding slice 2: both are recorded, the closed one marked, in the one commit with slice 3's start, and the link reads #20", async () => {
+  const { box, tip } = await sliceTwoBuilt();
+  listsForTwo([
+    { number: 21, state: 'CLOSED', headRefOid: tip },
+    { number: 20, state: 'OPEN', headRefOid: tip },
+  ]);
+  const before = gitRun(box.wt, 'rev-parse', 'HEAD').trim();
+  const r = await run(['worktree', 'slice', 'ST-9', '3'], box.wt);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out).toBe('branch: slice/ST-9/3\nbase: slice/ST-9/2\n');
+  expect(gitRun(box.wt, 'rev-list', '--count', `${before}..HEAD`).trim()).toBe('1');
+  expect(changedBy(box.wt, 'HEAD')).toEqual(['accord/tickets/ST-9/slices/3.md']);
+  expect(recordAt(box.wt, 'HEAD', '3')).toBe(`## Slices\n- slice 2 pr #20\n- slice 2 pr #21 (closed)\n- slice 3 start ${tip}\n`);
+  expect(linkOf(box.wt, 2)).toBe(20);
+}, 120_000);
+
+it("risk:regression (the #512 flow) gh lists only #21 CLOSED, holding: it is recorded marked with a note, and a pull request linked later takes its place although its number is lower", async () => {
+  const { box, tip } = await sliceTwoBuilt();
+  listsAndViews([{ number: 21, state: 'CLOSED', headRefOid: tip }], { 20: tip });
+  const r = await run(['worktree', 'slice', 'ST-9', '3'], box.wt);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out).toBe("note: slice 2's pull request #21 is closed; it is recorded as closed, and a pull request linked later takes its place\nbranch: slice/ST-9/3\nbase: slice/ST-9/2\n");
+  expect(recordAt(box.wt, 'HEAD', '3')).toBe(`## Slices\n- slice 2 pr #21 (closed)\n- slice 3 start ${tip}\n`);
+  expect(linkOf(box.wt, 2)).toBe(21);
+  const linked = await run(['pr', 'link', 'ST-9', '--slice', '2', '20'], box.wt);
+  expect(linked.code, linked.out + linked.err).toBe(0);
+  expect(linked.out).toContain('linked: slice 2 of ST-9 -> #20\n');
+  expect(read(box.wt, 'accord/tickets/ST-9/slices/3.md')).toContain('- slice 2 pr #20\n');
+  expect(linkOf(box.wt, 2)).toBe(20);
+}, 180_000);

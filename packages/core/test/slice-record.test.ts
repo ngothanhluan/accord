@@ -2,7 +2,7 @@
 // idempotent pure writers (`recordSliceStart`, `recordSlicePr`); a line that does not match is never a fact, and two different starts for one slice are a conflict, never either of them.
 import { expect, it } from 'vitest';
 import { parseLedger } from '../src/load/work.js';
-import { lintSnapshot, loadSnapshot, mergeSliceRecords, prOf, recordSlicePr, recordSliceStart, SLICE_RECORD_FILE, sliceRecordFile, sliceRecords, startOf, workOf } from '../src/index.js';
+import { lintSnapshot, loadSnapshot, mergeSliceRecords, prOf, recordSlicePr, recordSliceStart, SLICE_RECORD_FILE, sliceOfPr, sliceRecordFile, sliceRecords, startOf, workOf } from '../src/index.js';
 import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
 
 const A = 'a'.repeat(40);
@@ -185,4 +185,49 @@ it('risk:parsing the record file path rule admits claim and 1 to 99 only, and sl
   expect(sliceRecordFile('ST-9', 'claim')).toBe('accord/tickets/ST-9/slices/claim.md');
   expect(sliceRecordFile('ST-9', 3)).toBe('accord/tickets/ST-9/slices/3.md');
   for (const bad of ['0', '100', '01', 'notes', '../x']) expect(() => sliceRecordFile('ST-9', bad)).toThrow();
+});
+
+it('risk:regression a line marked (closed) is read into closedPrs, never into prs, and the link is the highest unmarked number, else the highest marked one', () => {
+  const only = sliceRecords(ledger('- slice 2 pr #21 (closed)'));
+  expect(only.closedPrs).toEqual({ '2': [21] });
+  expect(only.prs).toEqual({});
+  expect(prOf(only, 2)).toBe(21);
+  // an unmarked line wins over a marked one, whatever the numbers
+  expect(prOf(sliceRecords(ledger('- slice 2 pr #21 (closed)', '- slice 2 pr #20')), 2)).toBe(20);
+  expect(prOf(sliceRecords(ledger('- slice 2 pr #20', '- slice 2 pr #21 (closed)')), 2)).toBe(20);
+  // with a repository name the mark follows it
+  const named = sliceRecords(ledger('- slice 2 pr #21 tools (closed)', '- slice 2 pr #5 tools'));
+  expect(named.closedPrs).toEqual({ '2 tools': [21] });
+  expect(prOf(named, 2, 'tools')).toBe(5);
+  expect(prOf(named, 2)).toBeUndefined();
+  expect(sliceOfPr(only, 21)).toBe(2);
+  // a malformed mark is no line at all
+  expect(sliceRecords(ledger('- slice 2 pr #21 (Closed)', '- slice 2 pr #21(closed)', '- slice 2 pr #21 (closed) tools', '- slice 2 pr #21 (closed) (closed)'))).toEqual({ starts: {}, prs: {} });
+});
+
+it('risk:regression a record with no marked line reads as before: no closedPrs key, whatever is merged', () => {
+  const plain = sliceRecords(ledger('- slice 2 pr #12'));
+  expect(Object.keys(plain)).toEqual(['starts', 'prs']);
+  expect(Object.keys(mergeSliceRecords([plain, sliceRecords(ledger('- slice 2 pr #14'))]))).toEqual(['starts', 'prs']);
+  // marked lines of several files are unioned, unique and ascending
+  const merged = mergeSliceRecords([sliceRecords(ledger('- slice 2 pr #21 (closed)', '- slice 3 pr #9 (closed)')), sliceRecords(ledger('- slice 2 pr #19 (closed)', '- slice 2 pr #21 (closed)', '- slice 2 pr #12'))]);
+  expect(merged.closedPrs).toEqual({ '2': [19, 21], '3': [9] });
+  expect(merged.prs).toEqual({ '2': [12] });
+  expect(prOf(merged, 2)).toBe(12);
+});
+
+it('risk:regression recordSlicePr with closed writes the marked line once, and the unmarked line keeps the highest-number rule beside a marked one', () => {
+  expect(recordSlicePr(undefined, 2, 21, undefined, { closed: true })).toBe('## Slices\n- slice 2 pr #21 (closed)\n');
+  expect(recordSlicePr(undefined, 2, 21, 'tools', { closed: true })).toBe('## Slices\n- slice 2 pr #21 tools (closed)\n');
+  const marked = ledger('- slice 2 pr #21 (closed)');
+  expect(recordSlicePr(marked, 2, 21, undefined, { closed: true })).toBeUndefined();
+  // the key already names 21 as an open or merged pull request: no marked copy
+  expect(recordSlicePr(ledger('- slice 2 pr #21'), 2, 21, undefined, { closed: true })).toBeUndefined();
+  // an unmarked line beside a marked one: the number a person links later is written even when it is lower
+  const lower = recordSlicePr(marked, 2, 20);
+  expect(lower).toContain('- slice 2 pr #20');
+  expect(prOf(sliceRecords(lower ?? ''), 2)).toBe(20);
+  // the unmarked rule is 22-27's: nothing for a number the unmarked lines hold or are below
+  expect(recordSlicePr(ledger('- slice 2 pr #14', '- slice 2 pr #21 (closed)'), 2, 12)).toBeUndefined();
+  expect(recordSlicePr(ledger('- slice 2 pr #14'), 2, 14)).toBeUndefined();
 });

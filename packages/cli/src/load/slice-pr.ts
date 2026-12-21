@@ -49,6 +49,8 @@ export type Holds = 'holds' | 'not' | 'unknown';
 export interface HoldsOptions {
   fetch?: boolean;
   pr?: number;
+  /** Read the pull request head from origin and not from the cached `refs/accord/pull/<n>`: a cache older than the pull request's head would be checked instead of the one reported. Only `accord pr link` sets it. */
+  refresh?: boolean;
   find?: Find;
 }
 
@@ -145,7 +147,7 @@ export function sliceHolds(root: string, snapshot: RepoSnapshot, id: string, n: 
     const dir = repo === undefined ? root : cloneOf(root, snapshot, repo, options.find);
     if (dir === undefined) return { verdict: 'unknown', why: `no clone of ${repo} on this machine` };
     if (commitOf(dir, head) !== head) {
-      const fetched = options.fetch === false || options.pr === undefined ? undefined : fetchPullHead(dir, options.pr);
+      const fetched = options.fetch === false || options.pr === undefined ? undefined : fetchPullHead(dir, options.pr, { refresh: options.refresh === true });
       if (fetched !== head) {
         const how = options.pr === undefined ? '' : `: fetch it with git fetch origin +refs/pull/${options.pr}/head:refs/accord/pull/${options.pr}`;
         return { verdict: 'unknown', why: `its head ${head.slice(0, 12)} is not in ${repo === undefined ? 'this clone' : `the ${repo} clone`}${how}` };

@@ -140,6 +140,27 @@ it("risk:regression a pull request head that is not in this clone is fetched fro
   expect(gitRun(repo, 'rev-parse', 'refs/accord/pull/12').trim()).toBe(ahead);
 }, 300_000);
 
+it("risk:regression a pull request ref cached at an older head is refreshed from origin, so the head gh reports is the one checked (IN-01)", async () => {
+  const { repo, origin, head } = sliced();
+  const other = folder('accord-link-other-');
+  gitRun(other, 'clone', '-q', origin, 'c');
+  const clone = join(other, 'c');
+  for (const [k, v] of [['user.email', 'fixture@example.invalid'], ['user.name', 'fixture'], ['commit.gpgsign', 'false']]) gitRun(clone, 'config', k, v);
+  gitRun(clone, 'switch', '-q', '-c', 'work', 'origin/slice/T-1/2');
+  writeFiles(clone, { 'src/more.ts': 'export const more = 1;\n' });
+  const ahead = commitMsg(clone, 'teammate commit');
+  gitRun(clone, 'push', '-q', 'origin', 'HEAD:refs/pull/12/head');
+  expect(ahead).not.toBe(head);
+  // this clone cached the pull request at an older head (slice 2's tip) and lacks the teammate's newer commit
+  gitRun(repo, 'update-ref', 'refs/accord/pull/12', head);
+  expect(() => gitRun(repo, 'cat-file', '-e', `${ahead}^{commit}`)).toThrow();
+  viewIs(12, ahead);
+  const r = await link(repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out).toContain('linked: slice 2 of T-1 -> #12');
+  expect(gitRun(repo, 'rev-parse', 'refs/accord/pull/12').trim()).toBe(ahead);
+}, 300_000);
+
 /** The ledger and the history as they are, to prove a refusal changed neither. */
 const stateOf = (repo: string): { ledger: string | undefined; head: string; status: string } => {
   const file = join(repo, LEDGER);

@@ -71,7 +71,7 @@ export function prLink(ctx: CommandContext, id: string, prArg: string, options: 
     say(`pr link: could not read #${pr}: ${shown(view.error)}; nothing was linked`);
     return 2;
   }
-  const holds = sliceHolds(ctx.root, ctx.snapshot, id, n, view.head, repo, { pr });
+  const holds = sliceHolds(ctx.root, ctx.snapshot, id, n, view.head, repo, { pr, refresh: true });
   if (holds.verdict === 'not') {
     say(`pr link: refused: #${pr} does not hold slice ${n}'s commits: ${holds.why}; nothing was linked (open the pull request from slice ${n}'s branch, or give the number of the one that holds it)`);
     return 1;

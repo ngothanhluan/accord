@@ -261,6 +261,7 @@ export function loadSnapshot(input: SnapshotInput, options: LoadOptions = {}): R
     ...(testsBaseline === undefined ? {} : { testsBaseline }),
     ...(input.claims === undefined ? {} : { claims: input.claims }),
     ...(input.lastActivity === undefined ? {} : { lastActivity: input.lastActivity }),
+    ...(input.claimOnOrigin === undefined ? {} : { claimOnOrigin: input.claimOnOrigin }),
     ...(input.ancestors === undefined ? {} : { ancestors: input.ancestors }),
     ...(input.baselineFiles === undefined ? {} : { baselineFiles: input.baselineFiles }),
     ...(input.recordsSince === undefined ? {} : { recordsSince: input.recordsSince }),

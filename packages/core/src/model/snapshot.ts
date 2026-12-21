@@ -18,6 +18,8 @@ export interface SnapshotInput {
   claims?: Record<string, string>;
   // Ticket id -> newest committer time (unix seconds) over its records and claim branch. Absent when the host has none.
   lastActivity?: Record<string, number>;
+  // Ticket id -> whether the branch its work is on (its claim branch, or its newest slice branch) is on a remote, from the remote-tracking refs the loader already lists. Absent when the host has none.
+  claimOnOrigin?: Record<string, boolean>;
   // Host-supplied ancestry: plan baseline sha -> is it an ancestor of HEAD. Absent when the host supplies none.
   ancestors?: Record<string, boolean>;
   // Host-supplied: baseline sha -> the plans' non-new `files:` paths that exist at that commit. Absent when the host supplies none.
@@ -605,6 +607,7 @@ export interface RepoSnapshot {
   testsBaseline?: string[]; // spec §9: ids in accord/tests-baseline.txt; absent when the file does not exist
   claims?: Record<string, string>; // carried through from SnapshotInput
   lastActivity?: Record<string, number>; // carried through from SnapshotInput
+  claimOnOrigin?: Record<string, boolean>; // carried through from SnapshotInput
   ancestors?: Record<string, boolean>; // carried through from SnapshotInput
   baselineFiles?: Record<string, string[]>; // carried through from SnapshotInput
   recordsSince?: Record<string, string[]>; // carried through from SnapshotInput

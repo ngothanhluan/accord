@@ -18,9 +18,10 @@ function titleCell(title: string | undefined): string {
 }
 
 const HEADS = ['id', 'lane', 'title', 'stage', 'who', 'blocked by'];
-// Phase 15 D-22: a row verified on its claim branch and not yet merged says so with its age; an unreadable time leaves the age out.
+// Phase 15 D-22: a row verified on its claim branch and not yet merged says so with its age; an unreadable time leaves the age out. A row whose branch is on no remote has no pull request to wait for, and says that instead.
 const waitingNote = (r: StatusRow, now: number): string => {
   if (r.waitingSince === undefined) return '';
+  if (r.claimPushed === false) return ' (verified, not pushed - no pull request yet)';
   const age = waitingAge(r.waitingSince, now);
   return age === undefined ? ' (waiting for merge)' : ` (waiting for merge, ${age})`;
 };

@@ -309,6 +309,8 @@ function gitClaims(
   activity: Record<string, number>;
   /** Every ref the listing printed, with its sha. */
   listed: Map<string, string>;
+  /** Ticket id -> whether the branch its work is on (the newest slice branch, else the claim branch) is on a remote; from the remote-tracking refs the listing printed, so no git call is added. */
+  onRemote: Record<string, boolean>;
 } {
   // Issue #341 D-07: `{id}` and `{slug}` become `*` (one segment); `{type}` was already written out per listed word (D-11).
   const patterns = templates.flatMap((t) => (t.split('{id}').length === 2 ? ['refs/heads/' + branchGlob(t), 'refs/remotes/*/' + branchGlob(t)] : []));
@@ -344,6 +346,8 @@ function gitClaims(
   const activity: Record<string, number> = {};
   const listed = new Map<string, string>();
   const progressWhen = new Map<string, number>();
+  // the branch names some remote holds, whatever the remote is called
+  const remoteBranches = new Set<string>();
   // D-31: per ticket, the newest slice branch: the highest number, a pushed copy over a local one, then the newest tip
   const slices = new Map<string, { n: number; ref: string; pushed: boolean; when: number }>();
   for (const [ref, email, whenText, sha, subject] of rows) {
@@ -354,6 +358,7 @@ function gitClaims(
     }
     const m = /^refs\/(?:(heads)|remotes\/[^/]+)\/(.+)$/.exec(ref ?? '');
     if (m === null || email === undefined) continue;
+    if (m[1] === undefined) remoteBranches.add(m[2]);
     // D-31, T-15-33: a slice branch of a known ticket is a source of records for that ticket, never a claim and never the claimant
     const slice = sliceOfBranch(m[2]);
     if (slice !== undefined) {
@@ -378,6 +383,7 @@ function gitClaims(
   const claims: Record<string, string> = Object.create(null);
   const branches: Record<string, string> = Object.create(null);
   const refs: Record<string, string> = Object.create(null);
+  const onRemote: Record<string, boolean> = Object.create(null);
   for (const [id, w] of winners) {
     claims[id] = w.email;
     branches[id] = w.short;
@@ -390,6 +396,8 @@ function gitClaims(
       refs[id] = slice.ref;
       if (slice.when > (activity[id] ?? 0)) activity[id] = slice.when;
     }
+    // a pull request is opened from the newest slice branch when the ticket has one, else from the claim branch
+    onRemote[id] = remoteBranches.has(slice === undefined ? w.short : (/^refs\/(?:heads|remotes\/[^/]+)\/(.+)$/.exec(slice.ref)?.[1] ?? w.short));
     const progress = PROGRESS_PREFIX + id;
     const tip = listed.get(refs[id]);
     const ahead = listed.get(progress);
@@ -399,7 +407,7 @@ function gitClaims(
       if (when !== undefined && when > (activity[id] ?? 0)) activity[id] = when;
     }
   }
-  return { claims, branches, refs, activity, listed };
+  return { claims, branches, refs, activity, listed, onRemote };
 }
 /**
  * Spec §7: is each lane plan's baseline an ancestor of HEAD? Per sha, `git merge-base --is-ancestor`:
@@ -1581,7 +1589,7 @@ function loadParts(root: string, stage = false, light = false, defer = false, fr
   }
   const facts = gitFacts(root, defaultBranch.head);
   const git = facts === undefined ? undefined : { commit: facts.commit, authors: facts.authors };
-  const { claims, branches: claimBranches, refs: claimRefs, activity: branchActivity, listed } = gitClaims(root, branchTemplates, known, config);
+  const { claims, branches: claimBranches, refs: claimRefs, activity: branchActivity, listed, onRemote: claimOnRemote } = gitClaims(root, branchTemplates, known, config);
   // D-09: a new claim is named by the default branch's template whenever it holds a readable one. Issue #341 D-01, D-01a: only when the default branch holds no
   // accord/config.yml at all (a local-only install), or there is no default branch, does the working tree's `branch` name it; a default-branch config without a
   // `branch` (or with one this version refuses) means the team uses t/{id}, so one person's unmerged `branch` never renames only their own claims.
@@ -1646,6 +1654,7 @@ function loadParts(root: string, stage = false, light = false, defer = false, fr
     ...(Object.keys(claims).length === 0 ? {} : { claims, claimBranches }),
     ...(claimTemplate === DEFAULT_BRANCH_TEMPLATE ? {} : { claimTemplate }),
     ...(Object.keys(lastActivity).length === 0 ? {} : { lastActivity }),
+    ...(Object.keys(claimOnRemote).length === 0 ? {} : { claimOnOrigin: claimOnRemote }),
     ...(Object.keys(afterVerify).length === 0 ? {} : { afterVerify }),
   };
   return { input, claimRefs, listed, templates: branchTemplates, known, statusOf, branch, ...(narrowed === undefined ? {} : { narrowed }), ...(defer ? { deferred: { entries, headCommit, own } } : {}) };

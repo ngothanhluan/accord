@@ -59,6 +59,8 @@ function verifiedOnBranch(repo: string, ago: number): Date {
   writeFiles(repo, files);
   const when = new Date(Date.now() - ago);
   commitMsg(repo, 'verify: T-1', when);
+  // the branch is on the remote, so its pull request can exist: a branch that was never pushed reads "no pull request yet" (dashboard-no-pr.test.ts)
+  gitRun(repo, 'update-ref', 'refs/remotes/origin/t/T-1', 't/T-1');
   gitRun(repo, 'switch', '-q', 'main');
   return when;
 }

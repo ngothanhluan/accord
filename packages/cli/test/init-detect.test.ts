@@ -200,6 +200,8 @@ const SUBJECTS_PROPOSED = {
   product: 'docs(accord): product {id}',
   archive: 'chore(accord): archive {id}',
   cycle: 'chore(accord): cycle {id}',
+  slice_start: 'chore(accord): open {id}',
+  slice_pr: 'chore(accord): link {id}',
 };
 
 describe('accord init proposes the other conventions (ST-LN-50 t2-ac-8)', () => {

@@ -4,7 +4,7 @@
 // `<git common dir>/accord/slices`, so the dashboard, `worktree clean` and `pr wait` find it. It runs in the ticket's own worktree, on the claim branch or on one of its slice branches; run again it prints the same
 // lines and changes nothing. No rebase and no force-push ever touches a slice branch (D-08). Names reach git only from an id that passed `ID` and a number of 1 to 99, as literal argument arrays (T-15-31).
 import { existsSync } from 'node:fs';
-import { isSha, recordSliceStart, workOf } from '@accord-dev/accord-core';
+import { isSha, recordSliceStart, renderSubject, workOf } from '@accord-dev/accord-core';
 import type { SliceHome } from '@accord-dev/accord-core';
 import { currentBranch, defaultRefOf, UsageError } from '../load/fs.js';
 import { writeLedgerLine } from '../load/ledger-commit.js';
@@ -89,7 +89,7 @@ function recordedPrint(ctx: CommandContext, id: string, n: number, branch: strin
  * change was already in it (it then rides the next ledger commit); a done ticket's ledger is not written. Nothing here can make slice open fail for a commit that did not happen: the caller's catch names a write that could not be made.
  */
 function ledgerStart(ctx: CommandContext, id: string, n: number, start: string, repo?: string): void {
-  const result = writeLedgerLine(ctx.root, id, (t) => recordSliceStart(t, n, start, repo), `accord: ${id} slice ${n} start`, ctx.snapshot);
+  const result = writeLedgerLine(ctx.root, id, (t) => recordSliceStart(t, n, start, repo), renderSubject(ctx.snapshot.config, 'slice_start', id, `slice ${n} start`), ctx.snapshot);
   if (result === 'written') ctx.stdout.write(`note: commit accord/tickets/${id}/ledger.md with your next ledger commit\n`);
   else if (result === 'done-ticket') ctx.stdout.write(`note: ${id} is done; its ledger is not written\n`);
 }

@@ -2,7 +2,8 @@
 // idempotent pure writers (`recordSliceStart`, `recordSlicePr`); a line that does not match is never a fact, and two different starts for one slice are a conflict, never either of them.
 import { expect, it } from 'vitest';
 import { parseLedger } from '../src/load/work.js';
-import { prOf, recordSlicePr, recordSliceStart, sliceRecords, startOf } from '../src/index.js';
+import { lintSnapshot, loadSnapshot, prOf, recordSlicePr, recordSliceStart, sliceRecords, startOf, workOf } from '../src/index.js';
+import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
 
 const A = 'a'.repeat(40);
 const B = 'b'.repeat(40);
@@ -89,4 +90,59 @@ it('risk:regression parseLedger fills Ledger.slices only when the section holds 
   const withLines = parseLedger('l.md', ledger(`- slice 2 start ${A}`, '- slice 2 pr #12'));
   expect(withLines.slices).toEqual({ starts: { '2': [A] }, prs: { '2': [12] } });
   expect(withLines.done).toEqual({ '1': 'abc1234' });
+});
+
+// 22-27 (WR-01, reader): one record file per writing branch, merged with the ledger's own lines into Ledger.slices.
+const C = 'c'.repeat(40);
+const load = (files: Record<string, string>) => loadSnapshot({ files, tree: Object.keys(files).sort() });
+const repo = (extra: Record<string, string>) => ({ 'accord/config.yml': CONFIG, 'accord/tickets/ST-9.md': laneTicket('ST-9'), ...extra });
+const record = (...lines: string[]): string => ['## Slices', ...lines, ''].join('\n');
+
+it('risk:regression a lane ticket reads its ledger lines and every record file into ledger.slices', () => {
+  const snap = load(
+    repo({
+      'accord/tickets/ST-9/ledger.md': ledger(`- slice 2 start ${A}`),
+      'accord/tickets/ST-9/slices/claim.md': record('- slice 1 pr #12'),
+      'accord/tickets/ST-9/slices/3.md': record(`- slice 3 start ${B}`, '- slice 2 pr #14'),
+    }),
+  );
+  const slices = workOf(snap, 'ST-9')?.ledger?.slices;
+  expect(slices).toBeDefined();
+  const r = slices ?? { starts: {}, prs: {} };
+  expect(startOf(r, 2)).toEqual({ sha: A });
+  expect(startOf(r, 3)).toEqual({ sha: B });
+  expect(prOf(r, 1)).toBe(12);
+  expect(prOf(r, 2)).toBe(14);
+  // the ledger's own facts are still read (the memoised object is not touched)
+  expect(workOf(snap, 'ST-9')?.ledger?.done).toEqual({ '1': 'abc1234' });
+});
+
+it('risk:regression a record file with no ledger.md still reads at ledger.slices, and lint says what it said without the file', () => {
+  const bare = repo({});
+  const withFile = repo({ 'accord/tickets/ST-9/slices/claim.md': record('- slice 1 pr #12') });
+  const snap = load(withFile);
+  expect(prOf(workOf(snap, 'ST-9')?.ledger?.slices ?? { starts: {}, prs: {} }, 1)).toBe(12);
+  expect(workOf(snap, 'ST-9')?.ledger?.file).toBe('accord/tickets/ST-9/ledger.md');
+  expect(lintSnapshot(snap).findings).toEqual(lintSnapshot(load(bare)).findings);
+});
+
+it('risk:parsing a file under slices/ with any other name is ignored, a missing ticket is an orphan, a ticket with no lane gives nothing', () => {
+  const ignored = ['0', '01', '100', 'notes'].map((n) => `accord/tickets/ST-9/slices/${n}.md`).concat('accord/tickets/ST-9/slices/x/2.md');
+  const snap = load(repo(Object.fromEntries(ignored.map((f) => [f, record(`- slice 2 start ${A}`)]))));
+  expect(workOf(snap, 'ST-9')?.ledger).toBeUndefined();
+  expect(snap.errors.filter((f) => f.rule === 'load.work-orphan')).toEqual([]);
+  const orphan = load(repo({ 'accord/tickets/GONE/slices/2.md': record('- slice 2 pr #3') }));
+  expect(orphan.errors.filter((f) => f.rule === 'load.work-orphan')).toEqual([
+    { file: 'accord/tickets/GONE/slices/2.md', rule: 'load.work-orphan', reason: 'work record without a ticket: accord/tickets/GONE.md is missing' },
+  ]);
+  const old = load(repo({ 'accord/tickets/OLD.md': laneTicket('OLD', { lane: '' }), 'accord/tickets/OLD/slices/claim.md': record('- slice 1 pr #3') }));
+  expect(old.work?.OLD).toBeUndefined();
+  expect(old.errors.filter((f) => f.file.startsWith('accord/tickets/OLD/'))).toEqual([]);
+});
+
+it('risk:regression two files holding different starts for slice 2 read as a conflict, equal ones as the sha', () => {
+  const two = load(repo({ 'accord/tickets/ST-9/slices/claim.md': record(`- slice 2 start ${A}`), 'accord/tickets/ST-9/slices/2.md': record(`- slice 2 start ${C}`) }));
+  expect(startOf(workOf(two, 'ST-9')?.ledger?.slices ?? { starts: {}, prs: {} }, 2)).toEqual({ conflict: true });
+  const same = load(repo({ 'accord/tickets/ST-9/slices/claim.md': record(`- slice 2 start ${A}`), 'accord/tickets/ST-9/slices/2.md': record(`- slice 2 start ${A}`) }));
+  expect(startOf(workOf(same, 'ST-9')?.ledger?.slices ?? { starts: {}, prs: {} }, 2)).toEqual({ sha: A });
 });

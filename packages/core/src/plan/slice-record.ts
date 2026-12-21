@@ -103,3 +103,30 @@ export function recordSlicePr(text: string | undefined, n: number, pr: number, r
   if (prOf(sliceRecords(text ?? ''), n, repo) === pr) return undefined;
   return appended(text, entry);
 }
+
+/**
+ * A record file of a ticket: `accord/tickets/<id>/slices/claim.md` (written by the claim branch) or `accord/tickets/<id>/slices/<k>.md` (written by slice k's branch, k 1 to 99 without a leading zero). One file per
+ * writing branch, so two branches never edit the same file. The id is group 1. Flat and anchored: any other name under `slices/` is no record file.
+ */
+export const SLICE_RECORD_FILE = /^accord\/tickets\/([^/]+)\/slices\/(claim|[1-9][0-9]?)\.md$/;
+
+/** The path of the record file of `key` (`claim`, or a slice number 1 to 99) of ticket `id`; any other key throws. */
+export function sliceRecordFile(id: string, key: string | number): string {
+  const k = String(key);
+  if (!/^(claim|[1-9][0-9]?)$/.test(k)) throw new Error(`no slice record file for key "${k}": expected "claim" or a slice number from 1 to 99`);
+  return `accord/tickets/${id}/slices/${k}.md`;
+}
+
+/**
+ * The records of several files as one: each key's starts are concatenated in the order of `parts`, each key's pull request numbers are joined into one unique ascending list (the highest number is the link, wherever
+ * its line sits). Lines in different files have no order between them, which is why nothing here depends on it.
+ */
+export function mergeSliceRecords(parts: readonly SliceRecords[]): SliceRecords {
+  const merged: SliceRecords = { starts: {}, prs: {} };
+  for (const part of parts) {
+    for (const key of Object.keys(part.starts)) (merged.starts[key] ??= []).push(...part.starts[key]);
+    for (const key of Object.keys(part.prs)) (merged.prs[key] ??= []).push(...part.prs[key]);
+  }
+  for (const key of Object.keys(merged.prs)) merged.prs[key] = [...new Set(merged.prs[key])].sort((a, b) => a - b);
+  return merged;
+}

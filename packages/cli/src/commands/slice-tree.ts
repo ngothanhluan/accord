@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs';
 import { isSha, recordSliceStart, renderSubject, workOf } from '@accord-dev/accord-core';
 import type { SliceHome } from '@accord-dev/accord-core';
 import { currentBranch, defaultRefOf, UsageError } from '../load/fs.js';
-import { writeLedgerLine } from '../load/ledger-commit.js';
+import { writeSliceRecord } from '../load/ledger-commit.js';
 import { resolveRepo, samePath, toPosix } from '../load/repos.js';
 import { sliceHomeOf } from '../load/slice-size.js';
 import { recordSlice, sliceNumber, sliceOfBranch } from '../load/slices.js';
@@ -77,7 +77,7 @@ function recordedPrint(ctx: CommandContext, id: string, n: number, branch: strin
   try {
     const start = git(ctx.root, ['merge-base', 'refs/heads/' + base, 'refs/heads/' + branch]).trim();
     recordSlice(ctx.root, id, n, start);
-    ledgerStart(ctx, id, n, start);
+    ledgerStart(ctx, id, String(n), n, start);
   } catch (e) {
     ctx.stdout.write(`note ${id}: ${branch} was not recorded: ${e instanceof Error ? e.message.split('\n')[0] : String(e)}\n`);
   }
@@ -85,12 +85,13 @@ function recordedPrint(ctx: CommandContext, id: string, n: number, branch: strin
 }
 
 /**
- * The slice's start as a committed ledger line, so CI and a fresh clone read it (the local index is in neither). Committed alone when the ledger was clean; left written, with a note, when a person's
- * change was already in it (it then rides the next ledger commit); a done ticket's ledger is not written. Nothing here can make slice open fail for a commit that did not happen: the caller's catch names a write that could not be made.
+ * The slice's start as a committed line of the record file of the branch this checkout is on (`key`: `claim` or the slice number of the slice branch), so CI and a fresh clone read it (the local index is in neither) and
+ * two branches never edit one file (WR-01). Committed alone when neither ledger.md nor the record file held a person's change; left written, with a note, when one did (it then rides the slice's first commit); a done
+ * ticket's record is not written. Nothing here can make slice open fail for a commit that did not happen: the caller's catch names a write that could not be made.
  */
-function ledgerStart(ctx: CommandContext, id: string, n: number, start: string, repo?: string): void {
-  const result = writeLedgerLine(ctx.root, id, (t) => recordSliceStart(t, n, start, repo), renderSubject(ctx.snapshot.config, 'slice_start', id, `slice ${n} start`), ctx.snapshot);
-  if (result === 'written') ctx.stdout.write(`note: commit accord/tickets/${id}/ledger.md with your next ledger commit\n`);
+function ledgerStart(ctx: CommandContext, id: string, key: string, n: number, start: string, repo?: string): void {
+  const result = writeSliceRecord(ctx.root, id, key, (t) => recordSliceStart(t, n, start, repo), renderSubject(ctx.snapshot.config, 'slice_start', id, `slice ${n} start`), ctx.snapshot);
+  if (result === 'written') ctx.stdout.write(`note: commit accord/tickets/${id}/slices/${key}.md with your next commit\n`);
   else if (result === 'done-ticket') ctx.stdout.write(`note: ${id} is done; its ledger is not written\n`);
 }
 
@@ -185,7 +186,9 @@ function repoSliceOpen(ctx: CommandContext, id: string, home: SliceHome & { repo
     start ??= git(clone, ['merge-base', from, 'refs/heads/' + branch]).trim();
     recordWorktree(ctx.root, id, folder, repo);
     recordSlice(ctx.root, id, home.n, start, repo);
-    ledgerStart(ctx, id, home.n, start, repo);
+    // the record file of the branch this checkout is on: the claim branch's own, or the slice branch's (sliceOpen refused any other branch)
+    const key = currentBranch(ctx.root) === branchOf(ctx.snapshot, id) ? 'claim' : String(sliceOfBranch(currentBranch(ctx.root) ?? '')?.n);
+    ledgerStart(ctx, id, key, home.n, start, repo);
   } catch (e) {
     ctx.stdout.write(`note ${id}: ${branch} of ${repo} was not recorded: ${e instanceof Error ? e.message.split('\n')[0] : String(e)}\n`);
   }

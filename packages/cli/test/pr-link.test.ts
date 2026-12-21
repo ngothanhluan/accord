@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { isDone, loadSnapshot, prOf, recordSliceStart, REPOS_FROM, sliceRecords } from '@accord-dev/accord-core';
+import { isDone, loadSnapshot, prOf, recordSlicePr, recordSliceStart, REPOS_FROM, sliceRecords } from '@accord-dev/accord-core';
 import { RUNNING } from '../../../test/helpers/lane.js';
 import { loadFromFs } from '../src/load/fs.js';
 import { claimedUnder, cleanup, commitAll, commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
@@ -374,4 +374,32 @@ it("risk:regression (D-04a) a ledger a person already changed gets the link line
   expect(read(repo)).toBe('## Slices\n- slice 2 pr #12\n');
   expect(readFileSync(join(repo, LEDGER), 'utf8')).toBe(mine);
   expect(gitRun(repo, 'diff', '--cached', '--name-only').trim()).toBe('');
+}, 300_000);
+
+it("risk:regression a number lower than the slice's recorded link is refused with exit 1, the message names the newer pull request and the hand edit, and the record files, the history and the tree are as they were", async () => {
+  const { repo, head } = sliced();
+  viewIs(14, head);
+  expect((await link(repo, '14')).code).toBe(0);
+  const before = { ...stateOf(repo), record: read(repo) };
+  viewIs(12, head);
+  const r = await link(repo, '12');
+  expect(r.code, r.out + r.err).toBe(1);
+  expect(r.out).toContain('pr link: refused: slice 2 of T-1 is linked to #14, a newer pull request than #12; nothing was linked');
+  expect(r.out).toContain('(the highest number is the link: to point slice 2 at #12, delete each - slice 2 pr #14 line under accord/tickets/T-1/ and commit that, then run this again)');
+  expect(r.out).not.toContain('linked: slice');
+  expect({ ...stateOf(repo), record: read(repo) }).toEqual(before);
+  expect(prOf(sliceRecords(read(repo)), 2)).toBe(14);
+}, 300_000);
+
+it("risk:regression a link recorded in ledger.md (the old form) and none in slices/2.md answers `already` from the merged records: exit 0, no record file, no commit", async () => {
+  const { repo, head } = sliced();
+  writeFiles(repo, { [LEDGER]: recordSlicePr(readFileSync(join(repo, LEDGER), 'utf8'), 2, 12) as string });
+  commitMsg(repo, 'accord: T-1 slice 2 pr #12');
+  viewIs(12, head);
+  const before = stateOf(repo);
+  const r = await link(repo, '12');
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out).toContain('linked: slice 2 of T-1 is already #12\n');
+  expect(existsSync(join(repo, RECORDS + '2.md'))).toBe(false);
+  expect(stateOf(repo)).toEqual(before);
 }, 300_000);

@@ -1,8 +1,10 @@
 // `accord pr link <id> --slice <n> <PR>` points slice n of a ticket at the pull request that holds its commits: one `- slice <n> pr #<N>` line (with the repository's name after it for a slice built in another repository)
 // under `## Slices` of the record file of the branch the command runs on (accord/tickets/<id>/slices/claim.md on the claim branch, slices/<k>.md on slice k's branch), committed alone, so every reader and CI finds the slice's pull request in git and not from a branch name. It reads the pull request with `gh pr view` and writes the line
 // only when `prHoldsSlice` says the pull request's head holds the slice's commits; a pull request that does not is refused (exit 1) and one that cannot be checked is refused too (exit 2), each with nothing written.
+// The link of a slice is the highest number among its lines in every record file of the ticket, so the command answers from the merged records: a number that already is the link is `already`, and a number lower than the
+// recorded link is refused (exit 1) with the hand edit that frees the slice, never printed `linked` for a line that would not take effect.
 // A person's uncommitted change in ledger.md or in that record file leaves the line written and uncommitted, with a note (D-04a, as for slice open). It never pushes, merges or edits the pull request (a printed next line says how to push the commit). The number is a validated integer and the repository a declared github.com one before either reaches `gh` or git.
-import { isDone, recordSlicePr, sliceRecordFile, workOf } from '@accord-dev/accord-core';
+import { isDone, prOf, recordSlicePr, sliceRecordFile, workOf } from '@accord-dev/accord-core';
 import { assertNoLink } from '../guard.js';
 import { currentBranch, UsageError } from '../load/fs.js';
 import { ghRepoOfDeclared } from '../load/gh.js';
@@ -24,7 +26,7 @@ export interface PrLinkOptions {
 }
 
 /**
- * Link a slice to its pull request. Exit 0 after `linked` and after `already` (the record already says that pull request); exit 1 `refused` when the pull request's head does not hold the slice's commits; exit 2 for a usage
+ * Link a slice to its pull request. Exit 0 after `linked` and after `already` (the record already says that pull request); exit 1 `refused` when the pull request's head does not hold the slice's commits and when the slice is already linked to a higher-numbered pull request; exit 2 for a usage
  * error (a done ticket, a slice the plan does not list, a pull request argument that is no number, a checkout on no branch of the ticket) and for a pull request that cannot be read or checked.
  */
 export function prLink(ctx: CommandContext, id: string, prArg: string, options: PrLinkOptions): number {
@@ -77,6 +79,21 @@ export function prLink(ctx: CommandContext, id: string, prArg: string, options: 
   if (holds.verdict === 'unknown') {
     say(`pr link: could not check that #${pr} holds slice ${n}'s commits: ${holds.why}; nothing was linked`);
     return 2;
+  }
+
+  // the link as every reader sees it: the highest number among the slice's lines in ledger.md and every record file (a line another branch wrote is read once it is merged)
+  const records = workOf(ctx.snapshot, id)?.ledger?.slices;
+  if (records !== undefined) {
+    if (prOf(records, n, repo) === pr) {
+      say(`linked: slice ${n} of ${id} is already #${pr}`);
+      return 0;
+    }
+    const newer = (records.prs[repo === undefined ? String(n) : `${n} ${repo}`] ?? []).filter((m) => m > pr);
+    if (newer.length > 0) {
+      const lines = newer.map((m) => `- slice ${n} pr #${m}${repo === undefined ? '' : ' ' + repo}`);
+      say(`pr link: refused: slice ${n} of ${id} is linked to #${newer[newer.length - 1]}, a newer pull request than #${pr}; nothing was linked (the highest number is the link: to point slice ${n} at #${pr}, delete each ${lines.join(' and ')} line under accord/tickets/${id}/ and commit that, then run this again)`);
+      return 1;
+    }
   }
 
   assertNoLink(ctx.root, rel);

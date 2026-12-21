@@ -135,21 +135,33 @@ jobs:
           ${accord} lint --base "$BASE" || code=1
           # The tickets to gate are the ticket files this pull request changes and the tickets whose folder it changes
           # (D-23: a done ticket is not edited, and its folder goes with it). --diff-filter=d leaves deleted ticket
-          # files out; the deletion check below decides whether a deletion may land. [^/]+ is one level: accord/tickets/<id>.md
+          # files out; the deletion check below decides whether a deletion may land. One level only: accord/tickets/<id>.md
           # is a ticket file, accord/tickets/<id>/plan.md is a record of <id>. A path under a folder counts when added, changed
-          # or deleted, and gates its ticket only when accord/tickets/<id>.md is in HEAD. The id is cut out of the path with
-          # parameter expansion, always quoted, read through here-strings, never eval or an expression. || true keeps a
-          # zero-match grep from reading as a failure.
-          ticket_files=$(git -c core.quotePath=false diff --name-only --diff-filter=d "$BASE"...HEAD | grep -E '^accord/tickets/[^/]+[.]md$' || true)
-          folder_paths=$(git -c core.quotePath=false diff --name-only --no-renames "$BASE"...HEAD | grep -E '^accord/tickets/[^/]+/' || true)
-          folder_files=$(while IFS= read -r changed_path; do
-            [ -n "$changed_path" ] || continue
+          # or deleted, and gates its ticket only when accord/tickets/<id>.md is in HEAD. Both lists are read from git diff -z,
+          # one NUL-terminated entry per path: with core.quotePath=false git still quotes a path that holds a double quote, a
+          # backslash, a tab or a newline, and a quoted path matches no accord/tickets/ pattern, so its ticket would go ungated.
+          # The id is cut out of the path with parameter expansion, always quoted, never eval or an expression. A path whose
+          # ticket part holds a newline names no valid id and would split the line-based list, so it is left out of that list.
+          ticket_files=$(while IFS= read -r -d '' changed_path; do
+            case "$changed_path" in
+              accord/tickets/*/*) ;;
+              accord/tickets/?*.md)
+                [[ "$changed_path" == *$'\\n'* ]] && continue
+                printf '%s\\n' "$changed_path" ;;
+            esac
+          done < <(git -c core.quotePath=false diff -z --name-only --diff-filter=d "$BASE"...HEAD))
+          folder_files=$(while IFS= read -r -d '' changed_path; do
+            case "$changed_path" in
+              accord/tickets/?*/*) ;;
+              *) continue ;;
+            esac
             folder_id=\${changed_path#accord/tickets/}
             folder_id=\${folder_id%%/*}
+            [[ "$folder_id" == *$'\\n'* ]] && continue
             folder_file="accord/tickets/$folder_id.md"
             if listed=$(git ls-tree --name-only HEAD -- "$folder_file") && [ -z "$listed" ]; then continue; fi
             echo "$folder_file"
-          done <<< "$folder_paths")
+          done < <(git -c core.quotePath=false diff -z --name-only --no-renames "$BASE"...HEAD))
           tickets=$({ echo "$ticket_files"; echo "$folder_files"; } | LC_ALL=C sort -u | grep -v '^$' || true)
           # A pull request that changes anything outside accord/ gates every ticket it touches. One that
           # changes only accord/ skips a ticket that is unapproved or dropped, so a backlog can land. A failing

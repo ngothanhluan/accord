@@ -104,3 +104,34 @@ it('risk:regression only accord\'s own ledger-only commits are set aside: the sa
   commitMsg(mixed.dev, 'accord: ST-9 slice 2 pr #6');
   expect(holds(mixed.dev, mixed.tip).verdict).toBe('not');
 });
+
+const RECORD_2 = 'accord/tickets/ST-9/slices/2.md';
+
+it('risk:regression the commits accord made only to record a slice in a record file are set aside as well: slices/2.md and slices/claim.md, with ledger.md records an earlier build wrote still read', () => {
+  const box = twoSlices({ pr: 5 });
+  // accord's own record commits sit on the branch, unpushed: a link line in slice 2's record file, a start line in the claim record file, and an older build's line in the ledger
+  writeFiles(box.dev, { [RECORD_2]: recordSlicePr(undefined, 2, 6) as string });
+  commitMsg(box.dev, 'accord: ST-9 slice 2 pr #6');
+  writeFiles(box.dev, { 'accord/tickets/ST-9/slices/claim.md': '## Slices\n- slice 3 start ' + box.s1 + '\n' });
+  commitMsg(box.dev, 'accord: ST-9 slice 3 start');
+  writeFiles(box.dev, { [LEDGER]: recordSlicePr(undefined, 2, 7) as string });
+  commitMsg(box.dev, 'accord: ST-9 slice 2 pr #7');
+  expect(gitRun(box.dev, 'rev-parse', 'HEAD').trim()).not.toBe(box.tip);
+  expect(holds(box.dev, box.tip).verdict).toBe('holds');
+});
+
+it("risk:fail-open a commit under accord's subject is the slice's work when its one file is another ticket's record file, or when it changes this ticket's record file and one more file", () => {
+  const other = twoSlices();
+  writeFiles(other.dev, { 'accord/tickets/ST-8/slices/2.md': recordSlicePr(undefined, 2, 6) as string });
+  commitMsg(other.dev, 'accord: ST-9 slice 2 pr #6');
+  expect(holds(other.dev, other.tip).verdict).toBe('not');
+  const mixed = twoSlices();
+  writeFiles(mixed.dev, { [RECORD_2]: recordSlicePr(undefined, 2, 6) as string, 'src/extra.ts': 'x\n' });
+  commitMsg(mixed.dev, 'accord: ST-9 slice 2 pr #6');
+  expect(holds(mixed.dev, mixed.tip).verdict).toBe('not');
+  // the record file under a person's subject is a person's commit too
+  const personal = twoSlices();
+  writeFiles(personal.dev, { [RECORD_2]: recordSlicePr(undefined, 2, 6) as string });
+  commitMsg(personal.dev, 'tick slice 2 by hand');
+  expect(holds(personal.dev, personal.tip).verdict).toBe('not');
+});

@@ -1,10 +1,10 @@
 // `accord pr wait <id>` watches a slice's pull request from the ledger's link first (`- slice <n> pr #<N>`), and trusts a link, or a branch-name hit, only when its head does not fail to hold the slice's commits:
 // a pull request from another head than the slice's branch is followed once it is linked, and a sibling ticket's same-named branch is never watched. The wait writes no ref and no file. `gh` is intercepted as in
 // pr-wait-repos.test.ts (a recorded argv array and options, never a spawn); `git` stays real.
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { recordSlicePr, REPOS_FROM } from '@accord-dev/accord-core';
+import { recordSlicePr, REPOS_FROM, sliceRecordFile } from '@accord-dev/accord-core';
 import { claimedUnder, commitAll, run, writeFiles } from './helpers/repo.js';
 import { reposCopy, useRepoSandboxes, type Repos } from './helpers/repos.js';
 
@@ -40,6 +40,15 @@ afterEach(() => {
 
 const CLAIM = 't/ST-9';
 const LEDGER = 'accord/tickets/ST-9/ledger.md';
+const RECORD_DIR = 'accord/tickets/ST-9/slices';
+/** Slice 2's branch is the checkout, so its own record file is where `accord pr link` writes (since 22-26). */
+const SLICE_2_RECORD = sliceRecordFile('ST-9', '2');
+
+/** The ticket's records as written in `dir`: an older ledger.md (still read) and every record file, one text. */
+function recordsText(dir: string): string {
+  const files = [join(dir, LEDGER), ...(existsSync(join(dir, RECORD_DIR)) ? readdirSync(join(dir, RECORD_DIR)).sort().map((n) => join(dir, RECORD_DIR, n)) : [])];
+  return files.filter((p) => existsSync(p)).map((p) => readFileSync(p, 'utf8')).join('\n--\n');
+}
 const task = (n: number): string => `## Task ${n}: Step ${n}\ncovers: @ac-${n}\nfiles: src/svc.ts\nverify: export#step-${n} (@ac-${n})\nafter: none\nDo step ${n}.\n`;
 const slice = (n: number): string => `## Slice ${n}: Part ${n}\ntasks: ${n}\ncovers: @ac-${n}\n`;
 
@@ -58,9 +67,10 @@ async function twoSlices(r: Repos): Promise<string> {
   return commitAll(r.svc, 'slice two');
 }
 
-/** Commit `- slice 2 pr #<n>` to the ledger, as `accord pr link` does. */
+/** Commit `- slice 2 pr #<n>` to slice 2's record file, as `accord pr link` does on that branch. */
 function linked(r: Repos, n: number): void {
-  writeFiles(r.svc, { [LEDGER]: recordSlicePr(readFileSync(join(r.svc, LEDGER), 'utf8'), 2, n) as string });
+  const file = join(r.svc, SLICE_2_RECORD);
+  writeFiles(r.svc, { [SLICE_2_RECORD]: recordSlicePr(existsSync(file) ? readFileSync(file, 'utf8') : undefined, 2, n) as string });
   commitAll(r.svc, `accord: ST-9 slice 2 pr #${n}`);
 }
 
@@ -118,7 +128,7 @@ function fakeClock(): void {
 const lastLine = (out: string): string => out.trimEnd().split('\n').at(-1) ?? '';
 const viewed = (n: number): number => gh.calls.filter((c) => c.args[0] === 'pr' && c.args[1] === 'view' && c.args[2] === String(n)).length;
 const listed = (head: string): number => gh.calls.filter((c) => c.args[0] === 'pr' && c.args[1] === 'list' && c.args[c.args.indexOf('--head') + 1] === head).length;
-const state = (r: Repos): string => [r.git(r.svc, 'for-each-ref', '--format=%(refname) %(objectname)'), r.git(r.svc, 'status', '--porcelain', '--untracked-files=all'), readFileSync(join(r.svc, LEDGER), 'utf8')].join('\n--\n');
+const state = (r: Repos): string => [r.git(r.svc, 'for-each-ref', '--format=%(refname) %(objectname)'), r.git(r.svc, 'status', '--porcelain', '--untracked-files=all'), recordsText(r.svc)].join('\n--\n');
 
 it('risk:regression a slice whose ledger links #14 is watched through #14 though its branch has no pull request by name', async () => {
   const r = reposCopy();

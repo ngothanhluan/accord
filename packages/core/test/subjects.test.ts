@@ -36,6 +36,8 @@ it('risk:complex-branching subject templates render and match exactly (ST-LN-50 
     product: 'product: ST-1', // {id} holds the whole branch name of a product write, such as rules/<date>-<initials>
     archive: 'archive: ST-1', // {id} holds the whole branch name of the archive move, such as archive/<date>-<initials>
     cycle: 'cycle: ST-1', // {id} holds the whole branch name of a cycle write, such as cycle/<name>-close
+    slice_start: 'accord: ST-1', // the writer adds the tail `slice <n> start`
+    slice_pr: 'accord: ST-1', // the writer adds the tail `slice <n> pr #<N>`
   };
   expect([...SUBJECT_NAMES]).toEqual(Object.keys(today));
   for (const name of SUBJECT_NAMES) {
@@ -68,6 +70,10 @@ it('risk:complex-branching subject templates render and match exactly (ST-LN-50 
   expect(renderSubject(undefined, 'plan_round', 'ST-1', 'round 2, 1 Must, 0 Should')).toBe('plan: ST-1 round 2, 1 Must, 0 Should');
   expect(renderSubject(cfg({ subjects: { plan_round: 'plan({id})' } }), 'plan_round', 'ST-1', 'round 2')).toBe('plan(ST-1) round 2');
   expect(renderSubject(undefined, 'plan_round', 'ST-1', '')).toBe('plan: ST-1');
+  // the slice record kinds carry their record words as the tail, so today's subjects are unchanged byte for byte (Phase 22 CR-01)
+  expect(renderSubject(undefined, 'slice_start', 'ST-9', 'slice 2 start')).toBe('accord: ST-9 slice 2 start');
+  expect(renderSubject(undefined, 'slice_pr', 'ST-9', 'slice 1 pr #41')).toBe('accord: ST-9 slice 1 pr #41');
+  expect(renderSubject(cfg({ subjects: { slice_start: 'chore(accord): open {id}' } }), 'slice_start', 'ST-9', 'slice 2 start')).toBe('chore(accord): open ST-9 slice 2 start');
 });
 
 it('risk:parsing commits.subjects templates hold {id} once and no other brace, line break or leading dash (ST-LN-50 t2-ac-3)', () => {
@@ -183,7 +189,7 @@ it('risk:regression the archive subject renders the branch name, is configurable
 
 // A cycle close is committed on its own cycle/<name>-close branch cut from the default branch, never on a ticket branch.
 it('risk:regression the cycle subject renders the branch name, is configurable and is outside the ticket-branch commit rule', () => {
-  expect(SUBJECT_NAMES[SUBJECT_NAMES.length - 1]).toBe('cycle');
+  expect(SUBJECT_NAMES.slice(-3)).toEqual(['cycle', 'slice_start', 'slice_pr']); // the order lint reports in: the slice kinds were appended after cycle
   expect(OFF_TICKET_BRANCH).toContain('cycle');
   expect(renderSubject(undefined, 'cycle', 'cycle/w50-close')).toBe('cycle: cycle/w50-close');
   expect(renderSubject(cfg({ subjects: { cycle: 'chore: cycle {id}' } }), 'cycle', 'cycle/w50-close')).toBe('chore: cycle cycle/w50-close');
@@ -191,4 +197,21 @@ it('risk:regression the cycle subject renders the branch name, is configurable a
   const pattern = CONFIG + "commits:\n  message:\n    pattern: '^[A-Z]+-\\d+ '\n    example: 'ABC-12 fix cart'\n";
   const rows = lintSnapshot(loadSnapshot({ files: { 'accord/config.yml': pattern }, tree: [] })).findings.filter((f) => f.rule === 'lint.commit-rule');
   expect(rows.map((f) => f.pointer)).not.toContain('/commits/subjects/cycle');
+});
+
+// Phase 22 CR-01: the slice record subjects are judged as written, `<head> slice <n> start` and `<head> slice <n> pr #<N>`, so a head that passes alone but fails with its tail is named.
+it('risk:regression lint renders the slice subjects with their record tail before judging them (CR-01)', () => {
+  const rows = (pattern: string, subjects: string): string[] =>
+    lintSnapshot(loadSnapshot({ files: { 'accord/config.yml': CONFIG + `commits:\n  message:\n    pattern: '${pattern}'\n    example: 'chore(accord): open ST-1'\n  subjects:\n${subjects}` }, tree: [] }))
+      .findings.filter((f) => f.rule === 'lint.commit-rule')
+      .map((f) => f.pointer ?? '');
+  const head = "    slice_start: 'chore(accord): open {id}'\n    slice_pr: 'chore(accord): link {id}'\n";
+  // the head alone would pass this pattern, the written subject does not
+  const headOnly = rows('^chore\\(accord\\): (open|link) [A-Z0-9-]+$', head);
+  expect(headOnly).toContain('/commits/subjects/slice_start');
+  expect(headOnly).toContain('/commits/subjects/slice_pr');
+  // a pattern that accepts the tails names neither
+  const tailed = rows('^chore\\(accord\\): (open [A-Z0-9-]+ slice [0-9]+ start|link [A-Z0-9-]+ slice [0-9]+ pr #[0-9]+)$', head);
+  expect(tailed).not.toContain('/commits/subjects/slice_start');
+  expect(tailed).not.toContain('/commits/subjects/slice_pr');
 });

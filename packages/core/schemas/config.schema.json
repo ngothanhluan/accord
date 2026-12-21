@@ -336,7 +336,9 @@
             "conventions": { "$ref": "#/$defs/subject" },
             "product": { "$ref": "#/$defs/subject" },
             "archive": { "$ref": "#/$defs/subject" },
-            "cycle": { "$ref": "#/$defs/subject" }
+            "cycle": { "$ref": "#/$defs/subject" },
+            "slice_start": { "$ref": "#/$defs/subject" },
+            "slice_pr": { "$ref": "#/$defs/subject" }
           }
         },
         "legacy_subjects": {
@@ -359,7 +361,9 @@
             "conventions": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/subject" } },
             "product": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/subject" } },
             "archive": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/subject" } },
-            "cycle": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/subject" } }
+            "cycle": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/subject" } },
+            "slice_start": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/subject" } },
+            "slice_pr": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/subject" } }
           }
         }
       }

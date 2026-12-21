@@ -7,7 +7,7 @@ import { assertNoLink } from '../guard.js';
 import { currentBranch, UsageError } from '../load/fs.js';
 import { ghRepoOfDeclared } from '../load/gh.js';
 import { refuseIgnoredAccord } from '../load/ignored.js';
-import { writeLedgerLine } from '../load/ledger-commit.js';
+import { writeSliceRecord } from '../load/ledger-commit.js';
 import { prHead, sliceHolds } from '../load/slice-pr.js';
 import { sliceHomeOf } from '../load/slice-size.js';
 import { sliceNumber, sliceOfBranch } from '../load/slices.js';
@@ -78,7 +78,9 @@ export function prLink(ctx: CommandContext, id: string, prArg: string, options: 
   }
 
   assertNoLink(ctx.root, rel);
-  const result = writeLedgerLine(ctx.root, id, (t) => recordSlicePr(t, n, pr, repo), `accord: ${id} slice ${n} pr #${pr}`, ctx.snapshot);
+  // the record file of the branch this checkout is on (`mine` above guarantees the claim branch or a slice branch of the ticket)
+  const key = here === claim ? 'claim' : String(sliceOfBranch(here)?.n);
+  const result = writeSliceRecord(ctx.root, id, key, (t) => recordSlicePr(t, n, pr, repo), `accord: ${id} slice ${n} pr #${pr}`, ctx.snapshot);
   if (result === 'done-ticket') throw new UsageError(`${id} is done, so its ledger is not written; nothing was linked`);
   if (result === 'unchanged') {
     say(`linked: slice ${n} of ${id} is already #${pr}`);

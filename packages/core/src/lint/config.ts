@@ -57,8 +57,8 @@ export const subjectDuplicate: Rule['check'] = (snapshot) =>
     reason: `${c.key} and ${c.other} render the same subject "${c.template.replace('{id}', '<id>')}"; a written subject would be read as a ${c.readAs.join(' or ')} commit - give them different templates`,
   }));
 
-/** The tail each subject's writers pass to `renderSubject` or `accord subject` (a round count, "moved to lane S"), so lint renders the subject as it is written; none for the rest. */
-const SAMPLE_TAIL: Partial<Record<SubjectName, string>> = { plan_round: 'round 1, 0 Must, 0 Should', approach_round: 'round 1, 0 Must, 0 Should', intent: 'moved to lane S' };
+/** The tail each subject's writers pass to `renderSubject` or `accord subject` (a round count, "moved to lane S", the record words of a slice start or link), so lint renders the subject as it is written; none for the rest. */
+const SAMPLE_TAIL: Partial<Record<SubjectName, string>> = { plan_round: 'round 1, 0 Must, 0 Should', approach_round: 'round 1, 0 Must, 0 Should', intent: 'moved to lane S', slice_start: 'slice 2 start', slice_pr: 'slice 1 pr #1' };
 
 /** A template with one `{id}` built from the rule's own example whose rendering passes the rule, or undefined when none of the few shapes tried does. */
 function passingTemplate(rule: CommitRule, name: SubjectName, sampleId: string): string | undefined {

@@ -5,11 +5,11 @@
 // the start, when a pull request found by that slice's branch name is shown to hold its commits. It runs in the ticket's own worktree, on the claim branch or on one of its slice branches; run again it prints the same
 // lines and changes nothing. No rebase and no force-push ever touches a slice branch (D-08). Names reach git only from an id that passed `ID` and a number of 1 to 99, as literal argument arrays (T-15-31).
 import { existsSync } from 'node:fs';
-import { isDone, isSha, newestPr, prOf, recordSlicePr, recordSliceStart, SAFE_BRANCH, startOf, workOf } from '@accord-dev/accord-core';
+import { isDone, isSha, newestPr, prOf, recordSlicePr, recordSliceStart, renderSubject, SAFE_BRANCH, startOf, workOf } from '@accord-dev/accord-core';
 import type { SliceHome } from '@accord-dev/accord-core';
 import { currentBranch, defaultRefOf, UsageError } from '../load/fs.js';
 import { ghFirstLine, ghRun } from '../load/gh.js';
-import { writeLedgerLine } from '../load/ledger-commit.js';
+import { writeSliceRecord } from '../load/ledger-commit.js';
 import { resolveRepo, samePath, toPosix } from '../load/repos.js';
 import { branchIsSlice, prHoldsSlice } from '../load/slice-pr.js';
 import { commitOf, recordsOf, sliceHomeOf } from '../load/slice-size.js';
@@ -111,7 +111,7 @@ function recordedPrint(ctx: CommandContext, id: string, n: number, branch: strin
     const start = git(ctx.root, ['merge-base', 'refs/heads/' + base, 'refs/heads/' + branch]).trim();
     recordSlice(ctx.root, id, n, start);
     const found = previous === undefined ? {} : previousPr(ctx, id, previous);
-    ledgerStart(ctx, id, n, start, undefined, previous !== undefined && found.pr !== undefined ? { ...previous, pr: found.pr } : undefined);
+    ledgerStart(ctx, id, String(n), n, start, undefined, previous !== undefined && found.pr !== undefined ? { ...previous, pr: found.pr } : undefined);
     if (previous !== undefined && found.why !== undefined) ctx.stdout.write(`note: slice ${previous.n}'s pull request was not recorded: ${found.why}\n`);
   } catch (e) {
     ctx.stdout.write(`note ${id}: ${branch} was not recorded: ${e instanceof Error ? e.message.split('\n')[0] : String(e)}\n`);
@@ -120,22 +120,24 @@ function recordedPrint(ctx: CommandContext, id: string, n: number, branch: strin
 }
 
 /**
- * The slice's start as a committed ledger line, so CI and a fresh clone read it (the local index is in neither). Committed alone when the ledger was clean; left written, with a note, when a person's
- * change was already in it (it then rides the next ledger commit); a done ticket's ledger is not written. Nothing here can make slice open fail for a commit that did not happen: the caller's catch names a write that could not be made.
+ * The slice's start as a committed line of the record file of the branch this checkout is on (`key`: `claim` or the slice number of the slice branch), so CI and a fresh clone read it (the local index is in neither) and
+ * two branches never edit one file (WR-01). Committed alone when neither ledger.md nor the record file held a person's change; left written, with a note, when one did (it then rides the slice's first commit); a done
+ * ticket's record is not written. Nothing here can make slice open fail for a commit that did not happen: the caller's catch names a write that could not be made.
  */
-function ledgerStart(ctx: CommandContext, id: string, n: number, start: string, repo?: string, earlier?: Previous & { pr: number }): void {
-  // the earlier slice's pull request goes first, so the lines read in the order things happened; a start that is already there leaves only the pull request to write, and the subject says which
+function ledgerStart(ctx: CommandContext, id: string, key: string, n: number, start: string, repo?: string, earlier?: Previous & { pr: number }): void {
+  // the earlier slice's pull request goes first, so the lines read in the order things happened; a start that is already there leaves only the pull request to write, and the subject says which.
+  // Both go into the record file of the branch this checkout is on, whatever slice the pull request line is about (a branch writes only its own file).
   const startKnown = ((): boolean => {
     const slices = workOf(ctx.snapshot, id)?.ledger?.slices;
     return slices !== undefined && startOf(slices, n, repo) !== undefined;
   })();
-  const subject = earlier !== undefined && startKnown ? `accord: ${id} slice ${earlier.n} pr #${earlier.pr}` : `accord: ${id} slice ${n} start`;
+  const subject = earlier !== undefined && startKnown ? `accord: ${id} slice ${earlier.n} pr #${earlier.pr}` : renderSubject(ctx.snapshot.config, 'slice_start', id, `slice ${n} start`);
   const mutate = (t: string | undefined): string | undefined => {
     const withPr = earlier === undefined ? undefined : recordSlicePr(t, earlier.n, earlier.pr, earlier.repo);
     return recordSliceStart(withPr ?? t, n, start, repo) ?? withPr;
   };
-  const result = writeLedgerLine(ctx.root, id, mutate, subject, ctx.snapshot);
-  if (result === 'written') ctx.stdout.write(`note: commit accord/tickets/${id}/ledger.md with your next ledger commit\n`);
+  const result = writeSliceRecord(ctx.root, id, key, mutate, subject, ctx.snapshot);
+  if (result === 'written') ctx.stdout.write(`note: commit accord/tickets/${id}/slices/${key}.md with your next commit\n`);
   else if (result === 'done-ticket') ctx.stdout.write(`note: ${id} is done; its ledger is not written\n`);
 }
 
@@ -267,7 +269,9 @@ function repoSliceOpen(ctx: CommandContext, id: string, home: SliceHome & { repo
     start ??= git(clone, ['merge-base', from, 'refs/heads/' + branch]).trim();
     recordWorktree(ctx.root, id, folder, repo);
     recordSlice(ctx.root, id, home.n, start, repo);
-    ledgerStart(ctx, id, home.n, start, repo);
+    // the record file of the branch this checkout is on: the claim branch's own, or the slice branch's (sliceOpen refused any other branch)
+    const key = currentBranch(ctx.root) === branchOf(ctx.snapshot, id) ? 'claim' : String(sliceOfBranch(currentBranch(ctx.root) ?? '')?.n);
+    ledgerStart(ctx, id, key, home.n, start, repo);
   } catch (e) {
     ctx.stdout.write(`note ${id}: ${branch} of ${repo} was not recorded: ${e instanceof Error ? e.message.split('\n')[0] : String(e)}\n`);
   }

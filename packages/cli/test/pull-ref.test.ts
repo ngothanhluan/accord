@@ -43,6 +43,31 @@ it('risk:regression fetchPullHead fetches the head into refs/accord/pull/<n> onc
   expect(gitRun(clone, 'for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes').split('\n').some((r) => r.includes('accord/pull'))).toBe(false);
 });
 
+it('risk:regression fetchPullHead remembers a failed fetch per clone and number for the rest of the process and runs no git on the second ask (WR-03, T-22-69)', () => {
+  const box = twoSlices();
+  const clone = freshClone(box.origin);
+  const trace = join(mkdtempSync(join(tmpdir(), 'accord-trace-')), 'trace.txt');
+  writeFileSync(trace, '');
+  const was = process.env.GIT_TRACE;
+  try {
+    expect(fetchPullHead(clone, 9), 'origin has no refs/pull/9/head').toBeUndefined();
+    // origin now holds the head; the same clone asking again in this process still gets no answer, and git is not run
+    pullRef(box.origin, 9, box.s1);
+    process.env.GIT_TRACE = trace;
+    expect(fetchPullHead(clone, 9)).toBeUndefined();
+    expect(fetchPullHead(clone, '9')).toBeUndefined();
+    expect(readFileSync(trace, 'utf8'), 'the second ask ran no git').toBe('');
+    // another number of the same clone, and another clone of the same origin, are not remembered
+    pullRef(box.origin, 10, box.s1);
+    expect(fetchPullHead(clone, 10)).toBe(box.s1);
+    expect(fetchPullHead(freshClone(box.origin), 9)).toBe(box.s1);
+    expect(readFileSync(trace, 'utf8')).not.toBe('');
+  } finally {
+    if (was === undefined) delete process.env.GIT_TRACE;
+    else process.env.GIT_TRACE = was;
+  }
+});
+
 it('risk:regression fetchPullHead against an origin with no such pull request returns undefined within its bound and leaves no ref (T-22-05)', () => {
   const box = twoSlices();
   const clone = freshClone(box.origin);

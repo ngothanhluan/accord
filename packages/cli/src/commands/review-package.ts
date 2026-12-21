@@ -83,12 +83,14 @@ export function securitySections(s: RepoSnapshot, diffText: string, changed: str
     // BUG-LN-25 D-06, D-08: the copies left out are the ones gate done leaves out, read at this package's own head; a read that fails is `(cannot tell: …)` below.
     const exempt = exemptCopies(at.root, at.head, changed, renderedFilesOf(s.config));
     const found = securityTriggers(spec, diffText, changed, { generated, unreadable, exempt });
-    const foundOthers = others.flatMap((o) => securityTriggers(spec, o.diff, o.changed, { generated: [], unreadable: o.unread }).map((t) => ({ ...t, path: `${o.name}:${t.path}` })));
-    let triggers = [...found, ...foundOthers].map(triggerText).join('\n') || NONE;
+    const foundOthers = others.flatMap((o) => (o.cannot !== undefined ? [] : securityTriggers(spec, o.diff, o.changed, { generated: [], unreadable: o.unread }).map((t) => ({ ...t, path: `${o.name}:${t.path}` }))));
+    // a repository whose range could not be read is named in the triggers as well as in its own section, so a reviewer never reads "none" for a repository that was not read
+    const unreadRepos = others.flatMap((o) => (o.cannot === undefined ? [] : [cannot(`${o.name}: ${o.cannot}`)]));
+    let triggers = [...[...found, ...foundOthers].map(triggerText), ...unreadRepos].join('\n') || NONE;
     // ST-LN-36 D-06: a line of the repository's file that did not read is said here too, so a reviewer is never told the list is whole when it is not.
     const unread = spec.problems.length;
     if (unread > 0) triggers += `\n(accord/product/security.md: ${unread} ${unread === 1 ? 'line' : 'lines'} not read; run accord lint)`;
-    const triggered = found.length + foundOthers.length > 0;
+    const triggered = found.length + foundOthers.length + unreadRepos.length > 0;
     if (!full) return { triggers, triggered, checklist: '', hunks: '' };
     return {
       triggers,
@@ -96,7 +98,7 @@ export function securitySections(s: RepoSnapshot, diffText: string, changed: str
       checklist: spec.checklist.map((c) => `- ${c.id}: ${c.text}`).join('\n') || '(none)',
       hunks: [
         matchedHunks(spec, diffText, changed, { generated, unreadable, exempt }).join('\n') || NONE,
-        ...others.map((o) => `### Repository ${o.name}\n\n${matchedHunks(spec, o.diff, o.changed, { generated: [], unreadable: o.unread }).join('\n') || NONE}`),
+        ...others.map((o) => `### Repository ${o.name}\n\n${o.cannot !== undefined ? cannot(o.cannot) : matchedHunks(spec, o.diff, o.changed, { generated: [], unreadable: o.unread }).join('\n') || NONE}`),
       ].join('\n\n'),
     };
   } catch (e) {
@@ -254,7 +256,7 @@ function securityRoundPackage(ctx: CommandContext, id: string, asked: string, ou
     if (e instanceof UsageError) throw e;
     throw new UsageError(`cannot diff round ${k} (${range}): ${why(e)}`);
   }
-  const sec = securitySections(ctx.snapshot, pkg.diff, pkg.changed, true, { root: ctx.root, head: at.head }, pkg.unread);
+  const sec = securitySections(ctx.snapshot, pkg.diff, pkg.changed, true, { root: ctx.root, head: at.head }, pkg.unread, roundRepositories(ctx, id, k));
   const done = pkg;
   const routing = routingOf(ctx, id, withClaimPins(ctx.root, ctx.snapshot, id), () => packageTriggers(ctx.snapshot.config, done.changed, sec.triggered, baseConfigOf(ctx.root)));
   emit(ctx, id, securityText(withMapLine(`# Security package: ${id} (${range})\nHead: ${abbrev(at.head)}`, pkg.mapFiles), sec), out, abbrev(at.head), undefined, reviewerLineOf(ctx, routing, 'accord-reviewer', 'security'));
@@ -266,6 +268,50 @@ const withMapLine = (text: string, mapFiles: readonly string[]): string => {
   const line = mapFilesLine(mapFiles);
   return line === undefined ? text : text + '\n\n' + line;
 };
+
+/** The newest of a round's recorded tips of `name`: the one of its highest slice. */
+const tipOf = (tips: { repo: string; slice: number; sha: string }[] | undefined, name: string): string | undefined =>
+  (tips ?? []).filter((t) => t.repo === name).sort((a, b) => b.slice - a.slice)[0]?.sha;
+
+/**
+ * The other repositories of the k-th recorded review round, for its security package: each repository the plan names, over the range from the newest tip an earlier round recorded for it (else `baseline_<name>`) to the
+ * tip round k recorded, read in its clone (`cloneDiff`). A round that recorded no tip of a repository, a tip or a base that names no commit of the clone, is that repository's `cannot` reason, never a missing section. A
+ * repository with no clone is the UsageError `resolveRepo` words. A plan naming no other repository gives none and runs no git.
+ */
+function roundRepositories(ctx: CommandContext, id: string, k: number): OtherDiff[] {
+  const work = workOf(ctx.snapshot, id);
+  const names = repoNamesOf(work?.plan);
+  if (names.length === 0) return [];
+  const rounds = (work?.rounds?.cycles ?? []).flatMap((c) => c.rounds);
+  const found: OtherDiff[] = [];
+  for (const name of names) {
+    const resolved = resolveRepo(ctx.root, ctx.snapshot.config, name);
+    if ('refused' in resolved) throw new UsageError(resolved.refused);
+    const clone = resolved.path;
+    const typed = tipOf(rounds[k - 1]?.tips, name);
+    if (typed === undefined) {
+      found.push({ name, diff: '', changed: [], cannot: `round ${k} recorded no tip of ${name} in review.md, so its change of that round is not read` });
+      continue;
+    }
+    const tip = shaIn(clone, typed);
+    if (tip === undefined) {
+      found.push({ name, diff: '', changed: [], cannot: `the tip ${abbrev(typed)} that round ${k} recorded for ${name} names no commit of the clone at ${toPosix(clone)}` });
+      continue;
+    }
+    let earlier: string | undefined;
+    for (let j = k - 2; j >= 0 && earlier === undefined; j--) earlier = tipOf(rounds[j]?.tips, name);
+    const baselines = work?.plan?.repoBaselines;
+    const given = earlier ?? (baselines !== undefined && Object.hasOwn(baselines, name) ? baselines[name] : undefined);
+    const base = given !== undefined && isSha(given) ? shaIn(clone, given) : undefined;
+    if (base === undefined) {
+      found.push({ name, diff: '', changed: [], cannot: earlier === undefined ? `baseline_${name} of the plan names no commit of the clone at ${toPosix(clone)}` : `the tip ${abbrev(earlier)} an earlier round recorded for ${name} names no commit of the clone at ${toPosix(clone)}` });
+      continue;
+    }
+    const pkg = cloneDiff(clone, name, base, tip);
+    found.push({ name, diff: pkg.diff, changed: pkg.changed, ...(pkg.unread === undefined ? {} : { unread: pkg.unread }) });
+  }
+  return found;
+}
 
 const gitIn = (dir: string, args: string[]): string =>
   execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
@@ -298,6 +344,29 @@ export interface OtherDiff {
   /** The slice whose branch tip the range ends at, and that tip: set where the section printed a range. */
   slice?: number;
   tip?: string;
+  /** Set when the range of this repository could not be read: the reason. The security reading names the repository with it and has no diff to scan. */
+  cannot?: string;
+}
+
+/** The names of the other repositories a plan works in: every task's `repo` and every slice's `repo:`, in name order. */
+function repoNamesOf(plan: { tasks: { repo?: string }[]; slices?: { repo?: string }[] } | undefined): string[] {
+  const names = new Set<string>();
+  for (const t of plan?.tasks ?? []) if (t.repo !== undefined) names.add(t.repo);
+  for (const s of plan?.slices ?? []) if (s.repo !== undefined) names.add(s.repo);
+  return [...names].sort();
+}
+
+/**
+ * The diff of one other repository over `base...tip`, read in its clone (so no session runs git there), with the shape both the review package and the security round package read: the commits and the stat
+ * too. The map covers the main repository only, and files accord was not told are that repository's map are never left out. A failure that is not a UsageError is worded as a UsageError naming the range.
+ */
+function cloneDiff(clone: string, name: string, base: string, tip: string): PackageDiffResult {
+  try {
+    return packageDiff(clone, { base, head: tip, def: defaultRefOf(clone), allowPlainLog: false, parts: true, mapLayout: MAP_LAYOUTS.none });
+  } catch (e) {
+    if (e instanceof UsageError) throw e;
+    throw new UsageError(`cannot diff ${name} ${abbrev(base)}...${abbrev(tip)}: ${why(e)}`);
+  }
 }
 
 /**
@@ -308,15 +377,13 @@ export interface OtherDiff {
  */
 export function repositorySections(ctx: CommandContext, id: string, options: { base?: string } = {}): { text: string; repos: OtherDiff[] } {
   const plan = workOf(ctx.snapshot, id)?.plan;
-  const names = new Set<string>();
-  for (const t of plan?.tasks ?? []) if (t.repo !== undefined) names.add(t.repo);
-  for (const s of plan?.slices ?? []) if (s.repo !== undefined) names.add(s.repo);
-  if (plan === undefined || names.size === 0) return { text: '', repos: [] };
+  const names = repoNamesOf(plan);
+  if (plan === undefined || names.length === 0) return { text: '', repos: [] };
   // D-05: while the slice in work is a slice of a repository, its section starts where that slice starts; the final review (--base, which only the plan's baseline can be) reads every repository from its baseline_<name>
   const inWork = options.base === undefined ? currentSlice(ctx, id) : undefined;
   const blocks: string[] = [];
   const repos: OtherDiff[] = [];
-  for (const name of [...names].sort()) {
+  for (const name of names) {
     const heading = `## Repository ${name}`;
     const resolved = resolveRepo(ctx.root, ctx.snapshot.config, name);
     if ('refused' in resolved) throw new UsageError(resolved.refused);
@@ -344,14 +411,7 @@ export function repositorySections(ctx: CommandContext, id: string, options: { b
       blocks.push(`${heading}\n\n${cannot(`baseline_${name} of the plan names no commit of the clone at ${toPosix(clone)}`)}`);
       continue;
     }
-    let pkg;
-    try {
-      // the map covers the main repository only, and files accord was not told are that repository's map are never left out
-      pkg = packageDiff(clone, { base, head: tip, def: defaultRefOf(clone), allowPlainLog: false, parts: true, mapLayout: MAP_LAYOUTS.none });
-    } catch (e) {
-      if (e instanceof UsageError) throw e;
-      throw new UsageError(`cannot diff ${name} ${abbrev(base)}...${abbrev(tip)}: ${why(e)}`);
-    }
+    const pkg = cloneDiff(clone, name, base, tip);
     // the changed paths no task of that repository names, as this repository's `## Undeclared files` reads its own
     const declared = plan.tasks.flatMap((t) => [...(t.repoFiles ?? []), ...(t.repoNewFiles ?? [])]).filter((x) => x.repo === name).map((x) => x.path);
     const undeclared = [...new Set(pkg.changed)]

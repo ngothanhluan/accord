@@ -1,16 +1,17 @@
 // Phase 22 WR-02: accord's record writer holds the holds lock only to read, change and write the record file; git add and git commit, with every team hook, run after it is released. A slow hook must never make
 // another accord command in the same clone fail with "the hold file is locked", and a record file that another writer changed after accord wrote it is left written, never committed. Real git in temporary sandboxes.
-import { chmodSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
+import { recordSliceStart } from '@accord-dev/accord-core';
 import { cleanup, commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
 import { useRepoSandboxes } from './helpers/repos.js';
 
 useRepoSandboxes();
 
-// The mock delegates to the real lock; Task 2 arms it.
+// The mock delegates to the real lock. Armed, it runs `between` just before the second lock taken inside one writeSliceRecord, which is another writer changing the record file in the window after accord wrote it.
 const lock = vi.hoisted(() => ({ calls: 0, between: undefined as undefined | (() => void) }));
 vi.mock('../src/load/lock.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/load/lock.js')>();
@@ -94,4 +95,20 @@ it('risk:concurrency a team hook runs while no holds lock is held, and the hook 
   expect(gitRun(box.wt, 'log', '-1', '--format=%s', 'HEAD').trim()).toBe('accord: ST-9 slice 2 start');
   // the mark file exists, so the hook ran (none was skipped); it saw no lock
   expect(readFileSync(mark, 'utf8').replace(/\r\n/g, '\n')).toBe('free\n');
+}, 120_000);
+
+it('risk:concurrency a record file another writer changed between accord\'s write and its commit is left written, not committed (WR-02, T-22-67)', async () => {
+  const box = sandbox();
+  mkdirSync(join(box.wt, 'accord', 'tickets', 'ST-9', 'slices'), { recursive: true });
+  const { writeSliceRecord } = await import('../src/load/ledger-commit.js');
+  const file = join(box.wt, 'accord', 'tickets', 'ST-9', 'slices', '2.md');
+  const head = gitRun(box.wt, 'rev-parse', 'HEAD').trim();
+  lock.calls = 0;
+  lock.between = () => appendFileSync(file, '- slice 9 pr #99\n');
+  const result = writeSliceRecord(box.wt, 'ST-9', '2', (t) => recordSliceStart(t, 2, 'a'.repeat(40)), 'accord: ST-9 slice 2 start');
+  expect(result).toBe('written');
+  expect(gitRun(box.wt, 'rev-parse', 'HEAD').trim()).toBe(head);
+  const text = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+  expect(text).toContain('- slice 2 start ' + 'a'.repeat(40));
+  expect(text).toContain('- slice 9 pr #99');
 }, 120_000);

@@ -44,6 +44,7 @@ export function writeSliceRecord(root: string, id: string, key: string, mutate: 
     clean = false;
   }
   // the lock covers the read, the mutation and the file write only: the commit below runs the team's hooks, which can take longer than the two seconds another accord command waits for the lock
+  let wrote = '';
   const early = withHoldsLock(dirs.commonDir + '/accord', (): LedgerWrite | undefined => {
     const before = existsSync(file) ? readFileSync(file, 'utf8') : undefined;
     const next = mutate(before);
@@ -51,10 +52,13 @@ export function writeSliceRecord(root: string, id: string, key: string, mutate: 
     assertNoLink(root, rel);
     mkdirSync(`${root}/accord/tickets/${id}/slices`, { recursive: true });
     writeFileSync(file, next);
+    wrote = next;
     return undefined;
   });
   if (early !== undefined) return early;
   if (!clean) return 'written';
+  // a short second look under the lock: when another accord writer changed the record file after ours was written, its line is not ours to commit under this subject
+  if (withHoldsLock(dirs.commonDir + '/accord', () => (existsSync(file) ? readFileSync(file, 'utf8') : undefined)) !== wrote) return 'written';
   try {
     // a record file that git does not track yet (the first line of a new file) is added by its own path first; `--only` then takes that one path and nothing else
     let tracked = true;

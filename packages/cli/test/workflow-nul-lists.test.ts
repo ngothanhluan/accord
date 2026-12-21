@@ -111,7 +111,7 @@ function runScript(repo: string, base: string): { code: number; out: string; cal
   writeFileSync(join(repo, 'calls.log'), '');
   const env = { ...process.env, PATH: bin + delimiter + (process.env.PATH ?? ''), BASE: base };
   let code = 0;
-  let out = '';
+  let out: string;
   try {
     out = execFileSync(BASH, ['--noprofile', '--norc', '-eo', 'pipefail', 'script.sh'], { cwd: repo, encoding: 'utf8', env });
   } catch (e) {

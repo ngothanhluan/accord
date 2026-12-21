@@ -299,8 +299,10 @@ describe('initFiles — the CI workflow it plans (CLI-02)', () => {
   // Phase 15 D-23: the script collects ids from the ticket file and from the ticket folder, so a pull request that edits only a done ticket's records is gated and the core rule answers.
   it('risk:regression collects ticket ids from the ticket folder as well as the ticket file, and passes no new flag to gate done (D-23, D-25)', () => {
     const script = scripts[0].run as string;
-    expect(script).toContain("grep -E '^accord/tickets/[^/]+[.]md$'");
-    expect(script).toContain("grep -E '^accord/tickets/[^/]+/'");
+    expect(script).toContain('accord/tickets/?*.md)');
+    expect(script).toContain('accord/tickets/?*/*) ;;');
+    expect(script).toContain("read -r -d ''");
+    expect(script.match(/diff -z --name-only/g)?.length).toBe(2);
     expect(script).toContain('gate done "$id"');
     expect(script).not.toMatch(/gate done "\$id" -/);
     expect(script.split('\n').filter((l) => !l.trimStart().startsWith('#')).join(' ')).not.toMatch(/\beval\b/);

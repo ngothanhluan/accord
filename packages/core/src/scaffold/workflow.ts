@@ -142,12 +142,14 @@ jobs:
           # backslash, a tab or a newline, and a quoted path matches no accord/tickets/ pattern, so its ticket would go ungated.
           # The id is cut out of the path with parameter expansion, always quoted, never eval or an expression. A path whose
           # ticket part holds a newline names no valid id and would split the line-based list, so it is left out of that list.
+          nl='
+          '
           ticket_files=$(while IFS= read -r -d '' changed_path; do
             case "$changed_path" in
               accord/tickets/*/*) ;;
               accord/tickets/?*.md)
-                [[ "$changed_path" == *$'\\n'* ]] && continue
-                printf '%s\\n' "$changed_path" ;;
+                [[ "$changed_path" == *"$nl"* ]] && continue
+                echo "$changed_path" ;;
             esac
           done < <(git -c core.quotePath=false diff -z --name-only --diff-filter=d "$BASE"...HEAD))
           folder_files=$(while IFS= read -r -d '' changed_path; do
@@ -157,7 +159,7 @@ jobs:
             esac
             folder_id=\${changed_path#accord/tickets/}
             folder_id=\${folder_id%%/*}
-            [[ "$folder_id" == *$'\\n'* ]] && continue
+            [[ "$folder_id" == *"$nl"* ]] && continue
             folder_file="accord/tickets/$folder_id.md"
             if listed=$(git ls-tree --name-only HEAD -- "$folder_file") && [ -z "$listed" ]; then continue; fi
             echo "$folder_file"

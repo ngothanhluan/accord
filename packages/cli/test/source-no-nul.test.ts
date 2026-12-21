@@ -17,6 +17,7 @@ const TEXT = /\.(?:ts|js|mjs|cjs|json|md|ya?ml)$/;
 // Where code, prompts, templates and schemas live: a raw control character here ships to users.
 const SOURCE_LIKE = /^packages\/(?:[^/]+\/src\/|core\/(?:panel|skills|agents|templates|schemas)\/)/;
 // U+0001-U+0008, U+000B, U+000C, U+000E-U+001F, U+007F, a raw tab, U+0080-U+009F, U+FFFE and U+FFFF.
+// eslint-disable-next-line no-control-regex -- matching control characters is the purpose
 const CONTROL = /[\u0001-\u0008\u000B\u000C\u000E-\u001F\u007F\t\u0080-\u009F\uFFFE\uFFFF]/;
 
 /** Every tracked text file under packages/, as a path relative to the repository root, with forward slashes. */

@@ -39,7 +39,7 @@ export function writeSliceRecord(root: string, id: string, key: string, mutate: 
   return withHoldsLock(dirs.commonDir + '/accord', () => {
     let clean: boolean;
     try {
-      clean = git(root, ['status', '--porcelain', '--', ledger]).trim() === '';
+      clean = git(root, ['status', '--porcelain', '--', ledger, rel]).trim() === '';
     } catch {
       clean = false;
     }

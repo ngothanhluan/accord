@@ -163,6 +163,21 @@ it('risk:regression a ledger a person already changed gets the line written into
   expect(r.git(r.svc, 'status', '--porcelain', '--untracked-files=no').trim()).toBe('M accord/tickets/ST-9/ledger.md');
 }, 120_000);
 
+it('risk:data-loss a record file a person already changed gets the line after theirs, left uncommitted, with a note, and their text is never committed under accord\'s subject (D-04a)', async () => {
+  const r = reposCopy();
+  const toolsSha = await repoPlanned(r);
+  // the person's own uncommitted line in the record file; ledger.md is clean
+  writeFiles(r.svc, { 'accord/tickets/ST-9/slices/claim.md': '## Notes\n- a person wrote this\n' });
+  const head = r.git(r.svc, 'rev-parse', 'HEAD').trim();
+  const res = await run(['worktree', 'slice', 'ST-9', '1'], r.svc);
+  expect(res.code, res.out + res.err).toBe(0);
+  expect(res.out).toContain('note: commit accord/tickets/ST-9/slices/claim.md with your next commit\n');
+  expect(r.git(r.svc, 'rev-parse', 'HEAD').trim()).toBe(head);
+  expect(r.git(r.svc, 'diff', '--cached', '--name-only').trim()).toBe('');
+  expect(read(r.svc, 'accord/tickets/ST-9/slices/claim.md')).toBe(`## Notes\n- a person wrote this\n\n## Slices\n- slice 1 start ${toolsSha} tools\n`);
+  expect(r.git(r.svc, 'log', '--format=%s', '-1').trim()).not.toBe('accord: ST-9 slice 1 start');
+}, 120_000);
+
 it('risk:regression slice open of a done ticket does not touch its ledger or write a record file and still exits 0 (D-04, T-22-04)', async () => {
   const box = sandbox();
   verifyStage(box.wt, 'ST-9');

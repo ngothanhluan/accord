@@ -185,7 +185,7 @@ function gitFacts(
   for (const line of log.split('\n')) {
     const text = line.trim();
     if (text === '') continue;
-    if (text.startsWith('')) {
+    if (text.startsWith('\x01')) {
       // The subject is read from the untrimmed line: a trailing space must not make a subject match.
       const [email, ct, ...rest] = line.slice(line.indexOf(text[0] as string) + 1).split('\0');
       author = email;

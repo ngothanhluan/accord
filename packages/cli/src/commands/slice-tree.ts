@@ -140,7 +140,7 @@ function ledgerStart(ctx: CommandContext, id: string, key: string, n: number, st
     return slices !== undefined && startOf(slices, n, repo) !== undefined;
   })();
   const named = earlier?.pr ?? earlier?.closed;
-  const subject = earlier !== undefined && startKnown ? `accord: ${id} slice ${earlier.n} pr #${named}` : renderSubject(ctx.snapshot.config, 'slice_start', id, `slice ${n} start`);
+  const subject = earlier !== undefined && startKnown ? renderSubject(ctx.snapshot.config, 'slice_pr', id, `slice ${earlier.n} pr #${named}`) : renderSubject(ctx.snapshot.config, 'slice_start', id, `slice ${n} start`);
   const mutate = (t: string | undefined): string | undefined => {
     const withPr = earlier?.pr === undefined ? undefined : recordSlicePr(t, earlier.n, earlier.pr, earlier.repo);
     const withClosed = earlier?.closed === undefined ? undefined : recordSlicePr(withPr ?? t, earlier.n, earlier.closed, earlier.repo, { closed: true });

@@ -145,3 +145,23 @@ it('risk:regression open, link and gate done under a rule that refuses accord: l
   const gate = await run(['gate', 'done', 'ST-9', '--json'], box.wt);
   expect(findings(gate.out).filter((f) => f.rule === 'gate.commit-message'), gate.out + gate.err).toEqual([]);
 }, 120_000);
+
+it("risk:regression slice open's earlier-pull-request line renders slice_pr, and a record commit under that wording is read back as accord's own (CR-01)", async () => {
+  const box = sandbox(CONFIG + RULE + BOTH);
+  expect((await run(['worktree', 'slice', 'ST-9', '2'], box.wt)).code).toBe(0);
+  writeFiles(box.wt, { 'src/b.ts': 'b1\n' });
+  commitMsg(box.wt, 'feat: slice 2 work');
+  const tip = gitRun(box.wt, 'rev-parse', 'HEAD').trim();
+  gitRun(box.wt, 'push', '-q', 'origin', 'slice/ST-9/2');
+  // slice 3 opens while gh is down: its start is recorded, slice 2's pull request is not
+  expect((await run(['worktree', 'slice', 'ST-9', '3'], box.wt)).code).toBe(0);
+  expect(subjectOf(box.wt)).toBe('chore(accord): open ST-9 slice 3 start');
+  // opened again with gh listing #20 from slice/ST-9/2: only the earlier line is left to write, and its subject says so
+  gh.answer = (args) => (args[0] === 'pr' && args[1] === 'list' ? JSON.stringify(args[args.indexOf('--head') + 1] === 'slice/ST-9/2' ? [{ number: 20, state: 'OPEN', headRefOid: tip }] : []) : new Error('unexpected gh call: ' + args.join(' ')));
+  const again = await run(['worktree', 'slice', 'ST-9', '3'], box.wt);
+  expect(again.code, again.out + again.err).toBe(0);
+  expect(subjectOf(box.wt)).toBe('chore(accord): link ST-9 slice 2 pr #20');
+  expect(gitRun(box.wt, 'show', 'HEAD:accord/tickets/ST-9/slices/3.md').replace(/\r\n/g, '\n')).toContain('- slice 2 pr #20\n');
+  const gate = await run(['gate', 'done', 'ST-9', '--json'], box.wt);
+  expect(findings(gate.out).filter((f) => f.rule === 'gate.commit-message'), gate.out + gate.err).toEqual([]);
+}, 120_000);

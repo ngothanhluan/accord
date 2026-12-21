@@ -3,8 +3,11 @@
 import type { AccordConfig } from '../model/snapshot.js';
 
 /**
- * Every subject kind, in the order RESEARCH §2 lists them. Only `claim` and `plan_ready` are read back; the rest are written only. The slice kinds are written by `accord worktree slice` (`slice_start`)
- * and `accord pr link` (`slice_pr`) with the record words as the tail, and are committed on the claim and slice branches, so the commit rule judges them.
+ * Every subject kind, in the order RESEARCH §2 lists them. Only `claim` and `plan_ready` are read back by exact subject (and so are in READ_BACK); the rest are written only, except the slice kinds. The slice kinds are written by `accord worktree slice` (`slice_start`, and `slice_pr` for the earlier
+ * slice's pull request line)
+ * and `accord pr link` (`slice_pr`) with the record words as the tail, and are committed on the claim and slice branches, so the commit rule judges them. They are read back too, by the slice holds check
+ * (`isSliceRecordSubject`, to take accord's own record commits off a branch tip), always with their strict tail (`slice <n> start`, `slice <n> pr #<N>`), so the tail and not the head decides the kind; that is why they
+ * are not in READ_BACK, whose collision check compares heads alone and would reject two slice kinds that share one text.
  */
 export const SUBJECT_NAMES = [
   'claim',

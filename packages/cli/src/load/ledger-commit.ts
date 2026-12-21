@@ -3,8 +3,8 @@
 // no conflict (Phase 22 WR-01). The commit is `git commit --only -- <record file>`: whatever else a person has staged or changed stays exactly as it was, and accord's commit carries no other path.
 // D-04a (owner, 2026-12-20): the record is committed only when nothing of a person's is in the ticket's ledger.md or in the record file; when either carries an uncommitted change the line is written into the
 // record file and left uncommitted, and the caller says so, because committing it would sweep that change in (it then rides the slice's first commit). ledger.md is only read here, never written, staged or committed.
-// A commit that fails (a hook refuses, nothing to commit) is never an error here: the line stays written and the result says `written`. The read, the mutation, the write and the commit run under the holds lock, so
-// two accord commands in one clone never interleave on the file. A leaf module: the loader and the commands both import it.
+// A commit that fails (a hook refuses, nothing to commit) is never an error here: the line stays written and the result says `written`. The read, the mutation and the write run under the holds lock, so
+// two accord commands in one clone never interleave on the file; `git add` and `git commit`, and with them every team hook, run after the lock is released (Phase 22 WR-02). A leaf module: the loader and the commands both import it.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { isDone, SAFE_ID, sliceRecordFile } from '@accord-dev/accord-core';
@@ -36,33 +36,37 @@ export function writeSliceRecord(root: string, id: string, key: string, mutate: 
   const rel = sliceRecordFile(id, key);
   const ledger = `accord/tickets/${id}` + '/ledger.md';
   const file = `${root}/${rel}`;
-  return withHoldsLock(dirs.commonDir + '/accord', () => {
-    let clean: boolean;
-    try {
-      clean = git(root, ['status', '--porcelain', '--', ledger, rel]).trim() === '';
-    } catch {
-      clean = false;
-    }
+  let clean: boolean;
+  try {
+    // read-only and hook-free (two paths); it runs before the lock so the lock never spans a git call
+    clean = git(root, ['status', '--porcelain', '--', ledger, rel]).trim() === '';
+  } catch {
+    clean = false;
+  }
+  // the lock covers the read, the mutation and the file write only: the commit below runs the team's hooks, which can take longer than the two seconds another accord command waits for the lock
+  const early = withHoldsLock(dirs.commonDir + '/accord', (): LedgerWrite | undefined => {
     const before = existsSync(file) ? readFileSync(file, 'utf8') : undefined;
     const next = mutate(before);
     if (next === undefined) return 'unchanged';
     assertNoLink(root, rel);
     mkdirSync(`${root}/accord/tickets/${id}/slices`, { recursive: true });
     writeFileSync(file, next);
-    if (!clean) return 'written';
-    try {
-      // a record file that git does not track yet (the first line of a new file) is added by its own path first; `--only` then takes that one path and nothing else
-      let tracked = true;
-      try {
-        git(root, ['ls-files', '--error-unmatch', '--', rel]);
-      } catch {
-        tracked = false;
-      }
-      if (!tracked) git(root, ['add', '--', rel]);
-      git(root, ['commit', '-q', '--only', '-m', subject, '--', rel]);
-      return 'committed';
-    } catch {
-      return 'written';
-    }
+    return undefined;
   });
+  if (early !== undefined) return early;
+  if (!clean) return 'written';
+  try {
+    // a record file that git does not track yet (the first line of a new file) is added by its own path first; `--only` then takes that one path and nothing else
+    let tracked = true;
+    try {
+      git(root, ['ls-files', '--error-unmatch', '--', rel]);
+    } catch {
+      tracked = false;
+    }
+    if (!tracked) git(root, ['add', '--', rel]);
+    git(root, ['commit', '-q', '--only', '-m', subject, '--', rel]);
+    return 'committed';
+  } catch {
+    return 'written';
+  }
 }

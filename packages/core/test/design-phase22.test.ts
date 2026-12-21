@@ -56,6 +56,18 @@ it('risk:regression the design record describes the slice records, the read orde
     'the start line alone',
     'rides the slice\'s first commit',
     'counted, with one warning and no refusal',
+    '`accord/tickets/<id>/slices/claim.md`',
+    '`accord/tickets/<id>/slices/<k>.md`',
+    'never meets two edits of one file',
+    'still read',
+    'the highest number',
+    'refuses a lower number',
+    'marked `(closed)`',
+    'ledger.md or the record file',
+    '`commits.subjects.slice_start`',
+    '`commits.subjects.slice_pr`',
+    'hooks run after it',
+    'not fetched again',
   ])) bad.push(`**Slice records.** lacks: ${phrase}`);
   expect(bad).toEqual([]);
 });
@@ -83,6 +95,8 @@ it('risk:regression the design record holds each closure and each note of Phase 
     'no new parity exception',
     // decisions log row
     'committed slice records',
+    'one record file for each writing branch',
+    'the highest unmarked number',
   ])) bad.push(`docs/design.md lacks: ${phrase}`);
   expect(bad).toEqual([]);
 });
@@ -106,6 +120,10 @@ it('risk:regression the release notes name what Phase 22 built and say tickets i
     '`accord upgrade`',
     'committed workflow',
     'claimed before 0.37.0',
+    '`accord/tickets/<id>/slices/claim.md`',
+    '`commits.subjects.slice_start`',
+    '`commits.subjects.slice_pr`',
+    '`lint.commit-rule`',
   ])) bad.push(`Unreleased lacks: ${phrase}`);
   expect(bad).toEqual([]);
 });
@@ -116,6 +134,8 @@ it('risk:regression the README rows match what Phase 22 built and no public file
   for (const phrase of lacks(gateDone, ['`--pr <N>`', 'holds the slice\'s recorded start'])) bad.push(`gate done row lacks: ${phrase}`);
   for (const phrase of lacks(flat(row('accord pr wait <id>')), ['(repository <name>)', 'linked pull request'])) bad.push(`pr wait row lacks: ${phrase}`);
   for (const phrase of lacks(flat(row('accord repos status [<id>]')), ['next: accord pr link', 'linked pull request'])) bad.push(`repos status row lacks: ${phrase}`);
+  for (const phrase of lacks(flat(row('accord pr link <id> --slice <n> <PR>')), ['slices/claim.md', 'refused', 'the highest'])) bad.push(`pr link row lacks: ${phrase}`);
+  for (const phrase of lacks(flat(row('accord subject <name> <id> [tail...]')), ['slice_start', 'slice_pr', 'slice <n> start', 'slice <n> pr #<N>'])) bad.push(`subject row lacks: ${phrase}`);
   for (const phrase of lacks(flat(row('accord approve <id>')), ['not checked, no clone'])) bad.push(`approve row lacks: ${phrase}`);
   /** The number of lines that hold a backlog number, as `grep -c` counts them. */
   const count = (text: string): number => text.split('\n').filter((line) => line.includes('999.')).length;

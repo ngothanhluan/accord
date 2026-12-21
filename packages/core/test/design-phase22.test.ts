@@ -1,6 +1,6 @@
 // Phase 22: the design record, the release notes and the README say what the multi-repository and slice work built and what it closed, with the reasons.
 // The slice records and links, the two exceptions the owner accepted, the closures and the notes are each pinned by the phrase a reader looks for.
-// The `read`, `flat`, `lacks` and `paragraph` helpers follow design-repos.test.ts (copied, not imported).
+// The `read`, `flat` and `lacks` helpers follow design-repos.test.ts (copied, not imported).
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 
@@ -11,13 +11,6 @@ const readme = read('README.md');
 const flat = (text: string): string => text.replace(/\s+/g, ' ');
 /** The phrases a text lacks (letter case aside, so a sentence may open with one), so a failing case names each one. */
 const lacks = (text: string, parts: readonly string[]): string[] => parts.filter((p) => !text.toLowerCase().includes(p.toLowerCase()));
-/** The paragraph that opens with the bold name, up to the next blank line; empty when there is none. */
-const paragraph = (name: string): string => {
-  const start = design.indexOf(`**${name}.**`);
-  if (start < 0) return '';
-  const end = design.indexOf('\n\n', start);
-  return design.slice(start, end < 0 ? undefined : end);
-};
 /** The text from one bold paragraph name up to the next one named; empty when either is missing. The record is two paragraphs: the records, then the link check and the exceptions. */
 const between = (from: string, to: string): string => {
   const start = design.indexOf(`**${from}.**`);

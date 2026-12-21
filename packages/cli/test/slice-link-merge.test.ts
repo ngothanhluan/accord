@@ -95,9 +95,12 @@ it('risk:regression a slice 1 link written on the claim branch and a slice 2 sta
     args[0] === 'pr' && args[1] === 'view'
       ? JSON.stringify({ number: 12, state: 'OPEN', headRefOid: box.tip, headRefName: 't/ST-9', baseRefName: 'main' })
       : new Error('unexpected gh call: ' + args.join(' '));
+  const claimBefore = gitRun(box.main, 'rev-parse', 't/ST-9').trim();
   const linked = await run(['pr', 'link', 'ST-9', '--slice', '1', '12'], claimDir);
   expect(linked.code, linked.out + linked.err).toBe(0);
   expect(linked.out, linked.out + linked.err).toContain('linked: slice 1 of ST-9 -> #12');
+  // the link changed the claim branch's record file and nothing else: ledger.md is not written by it
+  expect(gitRun(box.main, 'diff', '--name-only', claimBefore, 't/ST-9').trim().split('\n'), 'files the link changed').toEqual(['accord/tickets/ST-9/slices/claim.md']);
   gitRun(box.main, 'worktree', 'remove', '--force', claimDir);
   // the ticket's worktree takes the claim branch forward: the link and the start were written by two branches and must merge
   const synced = await run(['worktree', 'sync', 'ST-9'], box.wt);
@@ -106,5 +109,6 @@ it('risk:regression a slice 1 link written on the claim branch and a slice 2 sta
   expect(gitRun(box.wt, 'ls-files', '-u').trim(), 'unmerged paths').toBe('');
   expect(gitRun(box.wt, 'status', '--porcelain', '--untracked-files=no').trim(), 'tree').toBe('');
   expect(show(box.wt, 'accord/tickets/ST-9/slices/2.md')).toContain('- slice 2 start ');
+  expect(gitRun(box.wt, 'ls-tree', '--name-only', 'HEAD', 'accord/tickets/ST-9/ledger.md').trim(), 'ledger.md after the sync').toBe('');
   expect(show(box.wt, 'accord/tickets/ST-9/slices/claim.md')).toContain('- slice 1 pr #12');
 }, 300_000);

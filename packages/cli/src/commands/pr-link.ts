@@ -1,8 +1,8 @@
 // `accord pr link <id> --slice <n> <PR>` points slice n of a ticket at the pull request that holds its commits: one `- slice <n> pr #<N>` line (with the repository's name after it for a slice built in another repository)
-// under `## Slices` of accord/tickets/<id>/ledger.md, committed alone, so every reader and CI finds the slice's pull request in git and not from a branch name. It reads the pull request with `gh pr view` and writes the line
+// under `## Slices` of the record file of the branch the command runs on (accord/tickets/<id>/slices/claim.md on the claim branch, slices/<k>.md on slice k's branch), committed alone, so every reader and CI finds the slice's pull request in git and not from a branch name. It reads the pull request with `gh pr view` and writes the line
 // only when `prHoldsSlice` says the pull request's head holds the slice's commits; a pull request that does not is refused (exit 1) and one that cannot be checked is refused too (exit 2), each with nothing written.
-// It never pushes, merges or edits the pull request (a printed next line says how to push the commit). The number is a validated integer and the repository a declared github.com one before either reaches `gh` or git.
-import { isDone, recordSlicePr, workOf } from '@accord-dev/accord-core';
+// A person's uncommitted change in ledger.md or in that record file leaves the line written and uncommitted, with a note (D-04a, as for slice open). It never pushes, merges or edits the pull request (a printed next line says how to push the commit). The number is a validated integer and the repository a declared github.com one before either reaches `gh` or git.
+import { isDone, recordSlicePr, sliceRecordFile, workOf } from '@accord-dev/accord-core';
 import { assertNoLink } from '../guard.js';
 import { currentBranch, UsageError } from '../load/fs.js';
 import { ghRepoOfDeclared } from '../load/gh.js';
@@ -24,7 +24,7 @@ export interface PrLinkOptions {
 }
 
 /**
- * Link a slice to its pull request. Exit 0 after `linked` and after `already` (the ledger already says that pull request); exit 1 `refused` when the pull request's head does not hold the slice's commits; exit 2 for a usage
+ * Link a slice to its pull request. Exit 0 after `linked` and after `already` (the record already says that pull request); exit 1 `refused` when the pull request's head does not hold the slice's commits; exit 2 for a usage
  * error (a done ticket, a slice the plan does not list, a pull request argument that is no number, a checkout on no branch of the ticket) and for a pull request that cannot be read or checked.
  */
 export function prLink(ctx: CommandContext, id: string, prArg: string, options: PrLinkOptions): number {
@@ -40,10 +40,6 @@ export function prLink(ctx: CommandContext, id: string, prArg: string, options: 
   if (n === undefined || !planned.some((s) => s.n === n)) {
     throw new UsageError(`--slice ${shown(options.slice.slice(0, 40))} is not one of ${id}'s slices (${planned.map((s) => s.n).join(', ')}); nothing was linked`);
   }
-  const rel = 'accord/tickets/' + id + '/ledger.md';
-  // The line is committed with the ticket's records; a git-ignored accord/ would keep it from ever being read back.
-  refuseIgnoredAccord(ctx.root, [rel], 'accord pr link');
-
   // The commit goes on the branch this checkout is on, so it must be one of the ticket's own and never the default branch.
   const claim = branchOf(ctx.snapshot, id);
   const here = currentBranch(ctx.root) ?? '';
@@ -51,6 +47,12 @@ export function prLink(ctx: CommandContext, id: string, prArg: string, options: 
   if (!mine) {
     throw new UsageError(`this checkout is on ${here === '' ? 'no branch' : shown(here)}, which is no branch of ${id}: run it in the ticket's checkout (accord worktree slice ${id} <k>, slice 1 being the claim branch ${shown(claim)}); nothing was linked`);
   }
+
+  // the record file of the branch this checkout is on (`mine` above guarantees the claim branch or a slice branch of the ticket): the one path every check below and the writer use
+  const key = here === claim ? 'claim' : String(sliceOfBranch(here)?.n);
+  const rel = sliceRecordFile(id, key);
+  // The line is committed with the ticket's records; a git-ignored accord/ would keep it from ever being read back.
+  refuseIgnoredAccord(ctx.root, [rel], 'accord pr link');
 
   const home = sliceHomeOf(ctx.snapshot, id, n, claim);
   if (home === undefined) throw new UsageError(`${id}: slice ${n} names no branch this command passes to git; nothing was linked`);
@@ -78,8 +80,6 @@ export function prLink(ctx: CommandContext, id: string, prArg: string, options: 
   }
 
   assertNoLink(ctx.root, rel);
-  // the record file of the branch this checkout is on (`mine` above guarantees the claim branch or a slice branch of the ticket)
-  const key = here === claim ? 'claim' : String(sliceOfBranch(here)?.n);
   const result = writeSliceRecord(ctx.root, id, key, (t) => recordSlicePr(t, n, pr, repo), `accord: ${id} slice ${n} pr #${pr}`, ctx.snapshot);
   if (result === 'done-ticket') throw new UsageError(`${id} is done, so its ledger is not written; nothing was linked`);
   if (result === 'unchanged') {
@@ -87,7 +87,7 @@ export function prLink(ctx: CommandContext, id: string, prArg: string, options: 
     return 0;
   }
   say(`linked: slice ${n} of ${id} -> #${pr}`);
-  if (result === 'written') say(`note: commit ${rel} with your next ledger commit`);
+  if (result === 'written') say(`note: commit ${rel} with your next commit`);
   else say(`next: push this commit (accord worktree push ${id})`);
   return 0;
 }

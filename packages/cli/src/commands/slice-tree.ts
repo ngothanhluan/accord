@@ -2,7 +2,7 @@
 // (the checkout is switched back to it, nothing is cut, whatever its number); a later slice of this repository is `slice/<id>/<n>`, cut at the tip of the previous slice of this repository WITHOUT waiting for that
 // slice's pull request to merge, and the ticket's own worktree is switched to it; a slice of ANOTHER repository opens in a linked worktree of that repository's clone (`repoSliceOpen`). Every branch it cuts is recorded in
 // `<git common dir>/accord/slices`, so the dashboard, `worktree clean` and `pr wait` find it. Opening a later slice of this repository also records the previous slice's pull request in the ledger, in the commit that records
-// the start, when a pull request found by that slice's branch name is shown to hold its commits, in whatever state (D-04): a closed one is recorded marked `(closed)`, so it never outranks an open or merged one linked later. It runs in the ticket's own worktree, on the claim branch or on one of its slice branches; run again it prints the same
+// the start, when a pull request found by that slice's branch name is shown to hold its commits, in whatever state: a closed one is recorded marked `(closed)`, so it never outranks an open or merged one linked later. It runs in the ticket's own worktree, on the claim branch or on one of its slice branches; run again it prints the same
 // lines and changes nothing. No rebase and no force-push ever touches a slice branch (D-08). Names reach git only from an id that passed `ID` and a number of 1 to 99, as literal argument arrays (T-15-31).
 import { existsSync } from 'node:fs';
 import { isDone, isSha, newestPr, prOf, recordSlicePr, recordSliceStart, renderSubject, SAFE_BRANCH, startOf, workOf } from '@accord-dev/accord-core';
@@ -82,7 +82,7 @@ type Previous = { n: number; repo?: string; branch: string };
 /**
  * The pull requests of the previous slice, to be written with the next slice's start. Nothing is looked up, and nothing said, when one is already recorded, the ticket is done, or the previous slice's branch has no copy on
  * origin (no pull request can exist yet); otherwise `pr` and `closed` are what was found (either may be absent), or `why` says why none is. Among the pull requests whose head is the previous slice's branch and that
- * `prHoldsSlice` says hold that slice's commits (a head the clone lacks is fetched, since opening a slice writes), `pr` is the newest that is open or merged and `closed` the newest that gh reports CLOSED (D-04: the
+ * `prHoldsSlice` says hold that slice's commits (a head the clone lacks is fetched, since opening a slice writes), `pr` is the newest that is open or merged and `closed` the newest that gh reports CLOSED (the
  * number is recorded whatever the state; the closed one is marked so it never outranks the other). A sibling ticket's same-named branch, or a head that cannot be checked, is never recorded. A failed `gh` is a
  * reason, never an error: the slice opens either way.
  */

@@ -54,17 +54,21 @@ it('risk:regression repos set again for the same name is no collision', async ()
   expect([again.code, again.err]).toEqual([0, '']);
 });
 
-it('risk:regression the same clone written with a trailing slash, or with its letters in another case on Windows, collides', async () => {
+it('risk:regression the same clone written with a trailing slash collides', async () => {
   const r = declared();
   expect((await run(['repos', 'set', 'tools', r.tools], r.svc)).code).toBe(0);
   const slash = await run(['repos', 'set', 'tools2', r.tools + '/'], r.svc);
   expect(slash.code).toBe(2);
   expect(slash.err).toContain('is already stored for tools');
-  if (process.platform === 'win32') {
-    const recased = await run(['repos', 'set', 'tools2', r.tools.replace(/^[a-z]/i, (c) => (c === c.toUpperCase() ? c.toLowerCase() : c.toUpperCase()))], r.svc);
-    expect(recased.code).toBe(2);
-    expect(recased.err).toContain('is already stored for tools');
-  }
+  expect(readFileSync(storeOf(r.svc), 'utf8')).toBe(`tools\t${posix(r.tools)}\n`);
+});
+
+it.skipIf(process.platform !== 'win32')('risk:regression the same clone written with its letters in another case on Windows collides', async () => {
+  const r = declared();
+  expect((await run(['repos', 'set', 'tools', r.tools], r.svc)).code).toBe(0);
+  const recased = await run(['repos', 'set', 'tools2', r.tools.replace(/^[a-z]/i, (c) => (c === c.toUpperCase() ? c.toLowerCase() : c.toUpperCase()))], r.svc);
+  expect(recased.code).toBe(2);
+  expect(recased.err).toContain('is already stored for tools');
   expect(readFileSync(storeOf(r.svc), 'utf8')).toBe(`tools\t${posix(r.tools)}\n`);
 });
 

@@ -198,3 +198,20 @@ it('risk:regression the cycle subject renders the branch name, is configurable a
   const rows = lintSnapshot(loadSnapshot({ files: { 'accord/config.yml': pattern }, tree: [] })).findings.filter((f) => f.rule === 'lint.commit-rule');
   expect(rows.map((f) => f.pointer)).not.toContain('/commits/subjects/cycle');
 });
+
+// Phase 22 CR-01: the slice record subjects are judged as written, `<head> slice <n> start` and `<head> slice <n> pr #<N>`, so a head that passes alone but fails with its tail is named.
+it('risk:regression lint renders the slice subjects with their record tail before judging them (CR-01)', () => {
+  const rows = (pattern: string, subjects: string): string[] =>
+    lintSnapshot(loadSnapshot({ files: { 'accord/config.yml': CONFIG + `commits:\n  message:\n    pattern: '${pattern}'\n    example: 'chore(accord): open ST-1'\n  subjects:\n${subjects}` }, tree: [] }))
+      .findings.filter((f) => f.rule === 'lint.commit-rule')
+      .map((f) => f.pointer ?? '');
+  const head = "    slice_start: 'chore(accord): open {id}'\n    slice_pr: 'chore(accord): link {id}'\n";
+  // the head alone would pass this pattern, the written subject does not
+  const headOnly = rows('^chore\\(accord\\): (open|link) [A-Z0-9-]+$', head);
+  expect(headOnly).toContain('/commits/subjects/slice_start');
+  expect(headOnly).toContain('/commits/subjects/slice_pr');
+  // a pattern that accepts the tails names neither
+  const tailed = rows('^chore\\(accord\\): (open [A-Z0-9-]+ slice [0-9]+ start|link [A-Z0-9-]+ slice [0-9]+ pr #[0-9]+)$', head);
+  expect(tailed).not.toContain('/commits/subjects/slice_start');
+  expect(tailed).not.toContain('/commits/subjects/slice_pr');
+});

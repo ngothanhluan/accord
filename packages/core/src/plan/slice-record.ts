@@ -1,4 +1,4 @@
-// The committed record of a slice's start and pull request. One line each under `## Slices` of the ticket's ledger, `- slice <n> start <sha>[ <repo>]` and `- slice <n> pr #<N>[ <repo>]`, so CI and a fresh
+// The committed record of a slice's start and pull request. One line each under `## Slices` of the ticket's ledger or of a record file (`slices/claim.md`, `slices/<k>.md`: one file per writing branch, so two branches never edit the same file), `- slice <n> start <sha>[ <repo>]` and `- slice <n> pr #<N>[ <repo>]`, so CI and a fresh
 // clone read what only the clone that opened the slice has in `<git common dir>/accord/slices`. Pure: no node import, no filesystem; the CLI hands it the ledger text and writes the result. A line is a fact only when
 // it matches the strict pattern below (a short sha, an upper-case sha, slice 0, a leading zero, a name with `_` are not), and two different starts for one slice read as a conflict, never as either of them.
 import { normaliseText } from '../load/frontmatter.js';
@@ -8,7 +8,6 @@ import { headingKey, scan, stripHtmlComments } from '../load/sections.js';
 export const SLICES_SECTION = '## Slices';
 
 const KEY = 'slices';
-const SKELETON = '# Ledger\n\n## Tasks\n\n## Rulings\n\n## Deferred\n';
 // One flat pattern per line kind, anchored, no nested repeat: n is 1 to 99 without a leading zero, the sha is 40 or 64 lower-case hex, the pull request 1 to 999999999 without a leading zero, the name is core's REPO_NAME body.
 const START = /^- slice ([1-9][0-9]?) start ([0-9a-f]{40}(?:[0-9a-f]{24})?)(?: ([a-z][a-z0-9-]+))?$/;
 const PR = /^- slice ([1-9][0-9]?) pr #([1-9][0-9]{0,8})(?: ([a-z][a-z0-9-]+))?$/;
@@ -45,6 +44,8 @@ export function sliceRecords(ledgerText: string): SliceRecords {
       (records.prs[key] ??= []).push(Number(p[2]));
     }
   }
+  // the highest number is a slice's link, wherever its line sits: each key's list is unique and ascending
+  for (const key of Object.keys(records.prs)) records.prs[key] = [...new Set(records.prs[key])].sort((a, b) => a - b);
   return records;
 }
 
@@ -59,16 +60,16 @@ export function startOf(records: SliceRecords, n: number, repo?: string): SliceS
   return held.every((sha) => sha === held[0]) ? { sha: held[0] } : { conflict: true };
 }
 
-/** The pull request of slice `n`: the last `pr` line of its key (a later link supersedes an earlier record), undefined when there is none. */
+/** The pull request of slice `n`: the highest number any `pr` line of its key names (the lists are ascending, so the last entry), undefined when there is none. */
 export function prOf(records: SliceRecords, n: number, repo?: string): number | undefined {
   const key = keyOf(n, repo);
   const held = Object.hasOwn(records.prs, key) ? records.prs[key] : undefined;
   return held === undefined || held.length === 0 ? undefined : held[held.length - 1];
 }
 
-/** `text` with `entry` as the last line of `## Slices`, the section appended at the end (one blank line before it) when the ledger has none, the skeleton when there is no ledger. Output is LF. */
-function appended(text: string | undefined, entry: string): string {
-  const base = normaliseText(text ?? SKELETON);
+/** `text` with `entry` as the last line of `## Slices`, the section appended at the end (one blank line before it) when the text has none. Output is LF. */
+function appended(text: string, entry: string): string {
+  const base = normaliseText(text);
   const lines = base.replace(/\n$/, '').split('\n');
   const { sections } = scan(base, 0);
   const section = sections.find((s) => headingKey(s.heading) === KEY);
@@ -90,18 +91,20 @@ export function recordSliceStart(text: string | undefined, n: number, sha: strin
   const entry = `- slice ${n} start ${sha}${repo === undefined ? '' : ' ' + repo}`;
   if (!sliceN(n) || !START.test(entry)) return undefined;
   if (startOf(sliceRecords(text ?? ''), n, repo) !== undefined) return undefined;
-  return appended(text, entry);
+  // no text is a missing record file: it is written as one (`## Slices` and the line), never as a ledger skeleton
+  return appended(text ?? `${SLICES_SECTION}\n`, entry);
 }
 
 /**
- * The ledger with the pull request line of slice `n` added, or undefined when the key's last pull request is already `pr` (a second run writes nothing; another number is a later link and supersedes), or when an
- * argument is no valid slice number, pull request number or repository name.
+ * The ledger (or record file) with the pull request line of slice `n` added, or undefined when the key already holds `pr` or a higher number (a second run writes nothing, and a lower number is never written: the highest
+ * number is the link), or when an argument is no valid slice number, pull request number or repository name. With no text the result is a record file, `## Slices` and the line.
  */
 export function recordSlicePr(text: string | undefined, n: number, pr: number, repo?: string): string | undefined {
   const entry = `- slice ${n} pr #${pr}${repo === undefined ? '' : ' ' + repo}`;
   if (!sliceN(n) || !PR.test(entry)) return undefined;
-  if (prOf(sliceRecords(text ?? ''), n, repo) === pr) return undefined;
-  return appended(text, entry);
+  const held = prOf(sliceRecords(text ?? ''), n, repo);
+  if (held !== undefined && held >= pr) return undefined;
+  return appended(text ?? `${SLICES_SECTION}\n`, entry);
 }
 
 /**

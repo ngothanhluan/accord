@@ -2,7 +2,7 @@
 // idempotent pure writers (`recordSliceStart`, `recordSlicePr`); a line that does not match is never a fact, and two different starts for one slice are a conflict, never either of them.
 import { expect, it } from 'vitest';
 import { parseLedger } from '../src/load/work.js';
-import { lintSnapshot, loadSnapshot, prOf, recordSlicePr, recordSliceStart, sliceRecords, startOf, workOf } from '../src/index.js';
+import { lintSnapshot, loadSnapshot, mergeSliceRecords, prOf, recordSlicePr, recordSliceStart, SLICE_RECORD_FILE, sliceRecordFile, sliceRecords, startOf, workOf } from '../src/index.js';
 import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
 
 const A = 'a'.repeat(40);
@@ -75,8 +75,8 @@ it('risk:regression the writers append once: a start is kept as first written, a
   expect(recordSliceStart(text, 2, A.slice(0, 7))).toBeUndefined();
   expect(recordSliceStart(text, 2, A, 'We_b')).toBeUndefined();
   expect(recordSlicePr(text, 2, 0)).toBeUndefined();
-  // no ledger gives the skeleton with the section; no section appends it after one blank line
-  expect(recordSliceStart(undefined, 2, A)).toBe(`# Ledger\n\n## Tasks\n\n## Rulings\n\n## Deferred\n\n## Slices\n- slice 2 start ${A}\n`);
+  // no text gives a record file (the section and the line, no ledger skeleton); no section appends it after one blank line
+  expect(recordSliceStart(undefined, 2, A)).toBe(`## Slices\n- slice 2 start ${A}\n`);
   expect(recordSliceStart('# Ledger\n\n## Tasks\n- task 1 done abc1234\n', 3, A)).toBe(`# Ledger\n\n## Tasks\n- task 1 done abc1234\n\n## Slices\n- slice 3 start ${A}\n`);
   // the line goes at the end of the section, before the next heading
   const mid = ['# Ledger', '## Slices', `- slice 2 start ${A}`, '', '## Rulings', '- Ruling: x', ''].join('\n');
@@ -145,4 +145,44 @@ it('risk:regression two files holding different starts for slice 2 read as a con
   expect(startOf(workOf(two, 'ST-9')?.ledger?.slices ?? { starts: {}, prs: {} }, 2)).toEqual({ conflict: true });
   const same = load(repo({ 'accord/tickets/ST-9/slices/claim.md': record(`- slice 2 start ${A}`), 'accord/tickets/ST-9/slices/2.md': record(`- slice 2 start ${A}`) }));
   expect(startOf(workOf(same, 'ST-9')?.ledger?.slices ?? { starts: {}, prs: {} }, 2)).toEqual({ sha: A });
+});
+
+it('risk:regression the highest pull request number is the link: lines in any order read the same, a repeated number is one entry', () => {
+  const r = sliceRecords(ledger('- slice 2 pr #14', '- slice 2 pr #12', '- slice 2 pr #14', '- slice 3 pr #5 web', '- slice 3 pr #5 web'));
+  expect(prOf(r, 2)).toBe(14);
+  expect(r.prs['2']).toEqual([12, 14]);
+  expect(r.prs['3 web']).toEqual([5]);
+  expect(prOf(sliceRecords(ledger('- slice 2 pr #12', '- slice 2 pr #14')), 2)).toBe(14);
+  // merging record sets: starts in the order given, pull requests unique and ascending, a differing start stays a conflict
+  const merged = mergeSliceRecords([sliceRecords(ledger(`- slice 2 start ${A}`, '- slice 2 pr #14')), sliceRecords(ledger(`- slice 2 start ${B}`, '- slice 2 pr #12', '- slice 2 pr #14'))]);
+  expect(merged.prs['2']).toEqual([12, 14]);
+  expect(merged.starts['2']).toEqual([A, B]);
+  expect(startOf(merged, 2)).toEqual({ conflict: true });
+});
+
+it('risk:regression recordSlicePr writes nothing for a number the key already holds or is below, and adds a higher one', () => {
+  const text = ledger('- slice 2 pr #14');
+  expect(recordSlicePr(text, 2, 12)).toBeUndefined();
+  expect(recordSlicePr(text, 2, 14)).toBeUndefined();
+  const higher = recordSlicePr(text, 2, 15);
+  expect(higher).toContain('- slice 2 pr #15');
+  expect(prOf(sliceRecords(higher ?? ''), 2)).toBe(15);
+  // another key is another link
+  expect(recordSlicePr(text, 2, 12, 'web')).toContain('- slice 2 pr #12 web');
+});
+
+it('risk:regression on no text the writers produce a record file, never the ledger skeleton', () => {
+  expect(recordSliceStart(undefined, 2, A)).toBe(`## Slices\n- slice 2 start ${A}\n`);
+  expect(recordSlicePr(undefined, 1, 12)).toBe('## Slices\n- slice 1 pr #12\n');
+  // the text of a record file is read back by the same reader
+  expect(prOf(sliceRecords(recordSlicePr(undefined, 1, 12) ?? ''), 1)).toBe(12);
+});
+
+it('risk:parsing the record file path rule admits claim and 1 to 99 only, and sliceRecordFile refuses any other key', () => {
+  for (const ok of ['claim', '1', '9', '10', '99']) expect(SLICE_RECORD_FILE.exec(`accord/tickets/ST-9/slices/${ok}.md`)?.[1]).toBe('ST-9');
+  for (const bad of ['0', '01', '100', 'notes', 'Claim', 'claim2']) expect(SLICE_RECORD_FILE.test(`accord/tickets/ST-9/slices/${bad}.md`)).toBe(false);
+  expect(SLICE_RECORD_FILE.test('accord/tickets/ST-9/slices/x/2.md')).toBe(false);
+  expect(sliceRecordFile('ST-9', 'claim')).toBe('accord/tickets/ST-9/slices/claim.md');
+  expect(sliceRecordFile('ST-9', 3)).toBe('accord/tickets/ST-9/slices/3.md');
+  for (const bad of ['0', '100', '01', 'notes', '../x']) expect(() => sliceRecordFile('ST-9', bad)).toThrow();
 });

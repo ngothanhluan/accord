@@ -6,10 +6,10 @@ kind: reference
 
 Only a session rooted in a ticket's worktree works that ticket, so no session ever switches tickets. A session that follows an `enter:` line moves into the ticket's worktree and works only that ticket from then on.
 
-Every line printed by `accord worktree open`, `accord new ticket --worktree`, `accord worktree push`,
-`accord worktree clean` and `accord worktree check` ends with its next action (` - next: ...`), or follows a
-line `next: ...` before an `enter:` or `stop:` block: do what it says. Any other exit 2: show the message and
-stop. Setup commands can take minutes: run these commands with the longest timeout your tool allows.
+A line printed by `accord worktree open`, `accord new ticket --worktree`, `accord worktree push`,
+`accord worktree clean` and `accord worktree check` that needs an action ends with its next action
+(` - next: ...`), or follows a line `next: ...` before an `enter:` or `stop:` block: do what it says. A line that
+needs no action, such as `pushed:`, carries none. Any other exit 2: show the message and stop. Setup commands can take minutes: run these commands with the longest timeout your tool allows.
 
 When Pick up's `accord worktree open <id>` did not refuse with `claimed:`, push the claim with
 `git push -u origin <branch>` before anything else, even when a setup command failed.

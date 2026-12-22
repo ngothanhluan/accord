@@ -54,12 +54,17 @@ const verification = (pr: string): string =>
 
 const ledger = (...lines: string[]): string => ['# Ledger', '', '## Tasks', '', '## Rulings', '', '## Deferred', '', '## Slices', ...lines, ''].join('\n');
 
+/** The record files of T-1 (`slices/<name>.md`), each its `## Slices` heading and the given lines, so the first given line is line 2. */
+const recordFiles = (records: Record<string, string[]>): Record<string, string> =>
+  Object.fromEntries(Object.entries(records).map(([name, lines]) => [`accord/tickets/T-1/slices/${name}.md`, ['## Slices', ...lines, ''].join('\n')]));
+
 interface Opts {
   ledger?: string | null;
+  records?: Record<string, string[]>; // the lines of record files by name
   pr?: string; // the verification group's PR line value
   claim?: { pin: string };
 }
-function doneOf({ ledger: l = null, pr = '#8', claim = { pin: REPOS_FROM } }: Opts = {}): GateResult {
+function doneOf({ ledger: l = null, records = {}, pr = '#8', claim = { pin: REPOS_FROM } }: Opts = {}): GateResult {
   const files: Record<string, string> = approved(
     {
       'accord/config.yml': CONFIG + REPOS,
@@ -68,6 +73,7 @@ function doneOf({ ledger: l = null, pr = '#8', claim = { pin: REPOS_FROM } }: Op
       'accord/tickets/T-1/plan.md': PLAN,
       'accord/tickets/T-1/verification.md': verification(pr),
       ...(l === null ? {} : { 'accord/tickets/T-1/ledger.md': l }),
+      ...recordFiles(records),
     },
     'T-1',
   );
@@ -87,6 +93,16 @@ describe('gate.slice-link-mismatch', () => {
     expect(f[0].reason).toContain('tools');
     expect(f[0].reason).toContain('next: accord repos status T-1');
     expect(f[0].line).toBeGreaterThan(0);
+  });
+
+  it('risk:regression a link that stands in a record file is named by its file and line, the finding stays on the group of verification.md, and nothing says the ledger links', () => {
+    const f = mismatch(doneOf({ records: { claim: [`- slice 1 start ${HEAD} tools`, '- slice 1 pr #9 tools'] }, pr: '#8' }));
+    expect(f).toHaveLength(1);
+    expect(f[0].file).toBe('accord/tickets/T-1/verification.md');
+    expect(f[0].line).toBe(mismatch(doneOf({ ledger: ledger('- slice 1 pr #9 tools'), pr: '#8' }))[0].line);
+    expect(f[0].reason).toContain('accord/tickets/T-1/slices/claim.md:3 links pull request #9 (- slice 1 pr #9 tools)');
+    expect(f[0].reason).toContain('PR: #8');
+    expect(f[0].reason).not.toContain('the ledger links');
   });
 
   it('risk:regression the same link naming the same pull request as the group, or no link line at all, is no finding', () => {

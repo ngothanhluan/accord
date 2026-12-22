@@ -57,7 +57,12 @@ const verification = (pr: string): string =>
 
 const ledger = (...lines: string[]): string => ['# Ledger', '', '## Tasks', '', '## Rulings', '', '## Deferred', '', '## Slices', ...lines, ''].join('\n');
 
-function doneOf(fact: Fact | undefined, links: string[] = ['- slice 2 pr #13'], pr = '#8'): GateResult {
+/** The record files of T-1 (`slices/<name>.md`), each its `## Slices` heading and the given lines, so the first given line is line 2. */
+const recordFiles = (records: Record<string, string[]>): Record<string, string> =>
+  Object.fromEntries(Object.entries(records).map(([name, lines]) => [`accord/tickets/T-1/slices/${name}.md`, ['## Slices', ...lines, ''].join('\n')]));
+
+/** `links` are the lines of an older ledger.md's `## Slices`, or null for a ticket with no ledger.md; `records` the lines of record files by name. */
+function doneOf(fact: Fact | undefined, links: string[] | null = ['- slice 2 pr #13'], pr = '#8', records: Record<string, string[]> = {}): GateResult {
   const files: Record<string, string> = approved(
     {
       'accord/config.yml': CONFIG + REPOS,
@@ -65,7 +70,8 @@ function doneOf(fact: Fact | undefined, links: string[] = ['- slice 2 pr #13'], 
       [REPORT]: junit({ 'export#writes-csv': 'passed', 'export#escapes-commas': 'passed' }),
       'accord/tickets/T-1/plan.md': PLAN,
       'accord/tickets/T-1/verification.md': verification(pr),
-      'accord/tickets/T-1/ledger.md': ledger(...links),
+      ...(links === null ? {} : { 'accord/tickets/T-1/ledger.md': ledger(...links) }),
+      ...recordFiles(records),
     },
     'T-1',
   );
@@ -75,6 +81,31 @@ function doneOf(fact: Fact | undefined, links: string[] = ['- slice 2 pr #13'], 
 const unheld = (r: GateResult) => r.findings.filter((f) => f.rule === 'gate.slice-link-unheld');
 const mismatch = (r: GateResult) => r.findings.filter((f) => f.rule === 'gate.slice-link-mismatch');
 const not = (extra: object = {}): Fact => [{ n: 2, pr: 13, held: 'not', start: START, head: HEAD, ...extra }];
+
+describe('gate.slice-link-unheld points at the file that holds the link', () => {
+  const place = (links: string[] | null, records: Record<string, string[]> = {}): [string, number | undefined] => {
+    const found = unheld(doneOf(not(), links, '#8', records));
+    expect(found).toHaveLength(1);
+    return [found[0].file, found[0].line];
+  };
+  const CLAIM_FILE = 'accord/tickets/T-1/slices/claim.md';
+  const SLICE_FILE = 'accord/tickets/T-1/slices/2.md';
+
+  it('risk:regression a link that stands in a record file, with no ledger.md, is reported at that file and line', () => {
+    expect(place(null, { claim: [`- slice 2 start ${START}`, '- slice 2 pr #13'] })).toEqual([CLAIM_FILE, 3]);
+  });
+
+  it('risk:regression the file is the one of the line that is the link: the highest number, a marked line only when every line is marked, a record file before ledger.md', () => {
+    expect(place(null, { claim: ['- slice 2 pr #12'], '2': ['- slice 2 pr #13'] })).toEqual([SLICE_FILE, 2]);
+    expect(place(null, { claim: ['- slice 2 pr #30 (closed)'], '2': ['- slice 2 pr #13'] })).toEqual([SLICE_FILE, 2]);
+    expect(place(null, { claim: ['- slice 2 pr #13 (closed)'] })).toEqual([CLAIM_FILE, 2]);
+    expect(place(['- slice 2 pr #13'], { claim: ['- slice 2 pr #13'] })).toEqual([CLAIM_FILE, 2]);
+  });
+
+  it('risk:regression an older ledger.md with its own section and no record file is still where the link is, now with its line', () => {
+    expect(place(['- slice 2 pr #13'])).toEqual(['accord/tickets/T-1/ledger.md', 10]);
+  });
+});
 
 describe('gate.slice-link-unheld prints a next step that runs', () => {
   it('risk:regression a link that does not hold: the pr link line when git showed a pull request that holds the slice, else the push-or-open step and repos status; holds, unread and no fact are silent', () => {

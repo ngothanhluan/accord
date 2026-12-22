@@ -26,6 +26,14 @@ export interface SliceRecords {
   closedPrs?: Record<string, number[]>;
   /** Set by the loader, and present only when some key holds two different starts: the lines that hold them. */
   startConflicts?: SliceStartConflict[];
+  /** Set by the loader only, keyed like `prs`, and present only when a pull request line was read: where the line that is each key's link stands (`linkPlaces`). */
+  linkAt?: Record<string, LinkPlace>;
+}
+
+/** A line of a committed record: the file's path and the line's number. */
+export interface LinkPlace {
+  file: string;
+  line: number;
 }
 
 /** One slice with two or more different recorded starts: its number, its repository when that is another one, and every start line of the key, in source order. */
@@ -99,6 +107,26 @@ export function startConflicts(sources: readonly { file: string; text: string }[
   return [...keys.values()]
     .filter((c) => c.lines.some((l) => l.sha !== c.lines[0].sha))
     .sort((a, b) => a.n - b.n || (name(a) < name(b) ? -1 : name(a) > name(b) ? 1 : 0));
+}
+
+/**
+ * For every key with a pull request line in `sources`, the file and line of the line `prOf` answers from: the highest unmarked number, else the highest marked one. When two lines hold it, the first source wins.
+ */
+export function linkPlaces(sources: readonly { file: string; text: string }[]): Record<string, LinkPlace> {
+  type Held = Record<string, LinkPlace & { pr: number }>;
+  const open: Held = {};
+  const closed: Held = {};
+  for (const { file, text } of sources) {
+    for (const l of sectionLines(text)) {
+      const p = PR.exec(l.text);
+      if (p === null) continue;
+      const key = keyOf(Number(p[1]), p[3]);
+      const held = p[4] === undefined ? open : closed;
+      const pr = Number(p[2]);
+      if (!Object.hasOwn(held, key) || pr > held[key].pr) held[key] = { pr, file, line: l.line };
+    }
+  }
+  return Object.fromEntries(Object.entries({ ...closed, ...open }).map(([key, { file, line }]) => [key, { file, line }]));
 }
 
 /** True when the record holds no line at all. */

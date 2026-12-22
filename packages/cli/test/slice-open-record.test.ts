@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
-import { REPOS_FROM } from '@accord-dev/accord-core';
+import { loadSnapshot, REPOS_FROM, startOf, workOf } from '@accord-dev/accord-core';
+import { loadFromFs } from '../src/load/fs.js';
 import { claimedUnder, cleanup, commitAll, commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
 import { reposCopy, useRepoSandboxes, type Repos } from './helpers/repos.js';
 import { doneTicket, verifyStage } from './helpers/worktree.js';
@@ -115,15 +116,15 @@ const CLAIM = 't/ST-9';
 const aTask = (n: number, files: string): string => `## Task ${n}: Step ${n}\ncovers: @ac-${n}\nfiles: ${files}\nverify: export#step-${n} (@ac-${n})\nafter: none\nDo step ${n}.\n`;
 const aSlice = (n: number, repo?: string): string => `## Slice ${n}: Part ${n}\n${repo === undefined ? '' : `repo: ${repo}\n`}tasks: ${n}\ncovers: @ac-${n}\n`;
 
-/** ST-9 claimed on t/ST-9 of the svc clone and planned with slice 1 in tools and slice 2 here, the plan committed. Returns the tools baseline. */
-async function repoPlanned(r: Repos): Promise<string> {
+/** ST-9 claimed on t/ST-9 of the svc clone and planned with `slices` (`[number, repository?]`; by default slice 1 in tools and slice 2 here), the plan committed. Returns the tools baseline. */
+async function repoPlanned(r: Repos, slices: [n: number, repo?: string][] = [[1, 'tools'], [2]]): Promise<string> {
   r.git(r.svc, 'switch', '-q', '-c', CLAIM);
   claimedUnder(r.svc, REPOS_FROM, 'ST-9');
   expect((await run(['approve', 'ST-9'], r.svc)).code).toBe(0);
   writeFiles(r.svc, { 'src/svc.ts': 'export const svc = 1;\n' });
   const base = commitAll(r.svc);
   const toolsSha = r.git(r.tools, 'rev-parse', 'refs/remotes/origin/main').trim();
-  const text = ['---', `baseline: ${base}`, `baseline_tools: ${toolsSha}`, '---', '', '# Plan', '', aTask(1, 'tools:src/Tools.cs'), aTask(2, 'src/svc.ts'), aSlice(1, 'tools'), aSlice(2)].join('\n');
+  const text = ['---', `baseline: ${base}`, `baseline_tools: ${toolsSha}`, '---', '', '# Plan', '', ...slices.map(([n, repo]) => aTask(n, repo === undefined ? 'src/svc.ts' : `${repo}:src/Tools.cs`)), ...slices.map(([n, repo]) => aSlice(n, repo))].join('\n');
   writeFiles(r.svc, { 'accord/tickets/ST-9/plan.md': text });
   commitAll(r.svc);
   return toolsSha;
@@ -143,6 +144,59 @@ it('risk:regression opening a repository slice writes its start with the reposit
   // run again: no second line, no second commit
   expect((await run(['worktree', 'slice', 'ST-9', '1'], r.svc)).code).toBe(0);
   expect(r.git(r.svc, 'rev-parse', 'HEAD~1').trim()).toBe(before);
+}, 120_000);
+
+/** ledger.md, when there is one, and every record file of ST-9 as the checkout at `dir` holds them. */
+function records(dir: string): string {
+  const folder = join(dir, 'accord', 'tickets', 'ST-9');
+  const files = readdirSync(join(folder, 'slices')).map((name) => 'slices/' + name);
+  if (existsSync(join(folder, 'ledger.md'))) files.push('ledger.md');
+  return files.map((file) => read(folder, file)).join('\n');
+}
+
+/** `accord worktree slice ST-9 <n>` from the ticket's checkout, which must succeed. */
+async function open(r: Repos, n: number): Promise<string> {
+  const res = await run(['worktree', 'slice', 'ST-9', String(n)], r.svc);
+  expect(res.code, res.out + res.err).toBe(0);
+  return res.out;
+}
+
+it('risk:regression opening a repository slice again from another slice branch writes no second start line and no commit', async () => {
+  const r = reposCopy();
+  await repoPlanned(r, [[1], [2, 'tools'], [3]]);
+  const first = await open(r, 2);
+  await open(r, 3);
+  expect(r.git(r.svc, 'branch', '--show-current').trim()).toBe('slice/ST-9/3');
+  const head = r.git(r.svc, 'rev-parse', 'HEAD').trim();
+  expect(await open(r, 2)).toBe(first);
+  expect(r.git(r.svc, 'rev-parse', 'HEAD').trim()).toBe(head);
+  // slices/3.md is there with slice 3's own start and nothing of slice 2
+  expect(read(r.svc, 'accord/tickets/ST-9/slices/3.md')).not.toContain('- slice 2 ');
+  expect(count(records(r.svc), '- slice 2 start')).toBe(1);
+}, 120_000);
+
+it('risk:regression a repository slice opened again from a branch without its first record gets the first start, so merging the two reads as one start', async () => {
+  const r = reposCopy();
+  await repoPlanned(r, [[1], [2, 'tools'], [3], [4, 'tools']]);
+  await open(r, 2);
+  await open(r, 3);
+  await open(r, 1);
+  const wt = /^worktree: (.*)$/m.exec(await open(r, 4))?.[1] ?? '';
+  const first = /- slice 4 start ([0-9a-f]{40}) tools/.exec(read(r.svc, 'accord/tickets/ST-9/slices/claim.md'))?.[1] ?? '';
+  // slice 2 gets a commit that is merged forward into slice 4, so their merge base moves
+  r.git(wt, 'switch', '-q', 'slice/ST-9/2');
+  writeFiles(wt, { 'src/Tools.cs': 'class Tools { int More; }\n' });
+  commitAll(wt);
+  r.git(wt, 'switch', '-q', 'slice/ST-9/4');
+  r.git(wt, 'merge', '-q', '--no-edit', 'slice/ST-9/2');
+  expect(r.git(wt, 'merge-base', 'slice/ST-9/2', 'slice/ST-9/4').trim()).not.toBe(first);
+  // slice 3's branch was cut before slice 4 was recorded
+  await open(r, 3);
+  await open(r, 4);
+  expect(read(r.svc, 'accord/tickets/ST-9/slices/3.md')).toContain(`- slice 4 start ${first} tools\n`);
+  r.git(r.svc, 'merge', '-q', '--no-edit', 't/ST-9');
+  const held = workOf(loadSnapshot(loadFromFs(r.svc)), 'ST-9')?.ledger?.slices;
+  expect(held && startOf(held, 4, 'tools')).toEqual({ sha: first });
 }, 120_000);
 
 it('risk:regression a ledger a person already changed gets the line written into the record file and left uncommitted, with a note, and the command exits 0 (D-04a)', async () => {

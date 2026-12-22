@@ -68,7 +68,17 @@ it('risk:regression the design record describes the slice records, the read orde
     '`commits.subjects.slice_pr`',
     'hooks run after it',
     'not fetched again',
+    '`lint.slice-start-conflict`',
+    'writes no second start line',
+    '30 seconds',
+    'names the record line to delete first',
+    'keep the line with the commit the slice was cut from',
+    'a done ticket is skipped',
+    'two hand edits of a record stay on purpose',
+    'name the record file and line',
   ])) bad.push(`**Slice records.** lacks: ${phrase}`);
+  const repositories = flat(between('Repositories', 'Slice records'));
+  for (const phrase of lacks(repositories, ['`<id> (slice <n>)`', 'no ticket text', 'a private tracker repository\'s name can show there'])) bad.push(`**Repositories.** lacks: ${phrase}`);
   expect(bad).toEqual([]);
 });
 
@@ -124,7 +134,15 @@ it('risk:regression the release notes name what Phase 22 built and say tickets i
     '`commits.subjects.slice_start`',
     '`commits.subjects.slice_pr`',
     '`lint.commit-rule`',
+    '`lint.slice-start-conflict`',
+    'keep the line with the commit the slice was cut from',
+    '`<id> (slice <n>)`',
+    '30 seconds',
+    'the record line to delete first',
   ])) bad.push(`Unreleased lacks: ${phrase}`);
+  // `accord upgrade` shows this part first, so what a team has to act on stands here
+  const watch = flat(unreleased().split('\n### Changes to watch\n')[1]?.split('\n### ')[0] ?? '');
+  for (const phrase of lacks(watch, ['two new `lint.commit-rule` errors', '`commits.message.pattern`', 'a private tracker repository\'s name can show there'])) bad.push(`Changes to watch lacks: ${phrase}`);
   expect(bad).toEqual([]);
 });
 
@@ -137,6 +155,9 @@ it('risk:regression the README rows match what Phase 22 built and no public file
   for (const phrase of lacks(flat(row('accord pr link <id> --slice <n> <PR>')), ['slices/claim.md', 'refused', 'the highest'])) bad.push(`pr link row lacks: ${phrase}`);
   for (const phrase of lacks(flat(row('accord subject <name> <id> [tail...]')), ['slice_start', 'slice_pr', 'slice <n> start', 'slice <n> pr #<N>'])) bad.push(`subject row lacks: ${phrase}`);
   for (const phrase of lacks(flat(row('accord approve <id>')), ['not checked, no clone'])) bad.push(`approve row lacks: ${phrase}`);
+  for (const phrase of lacks(flat(row('accord pr <id>')), ['`<id> (slice <n>)`'])) bad.push(`pr row lacks: ${phrase}`);
+  for (const phrase of lacks(flat(row('accord repos status [<id>]')), ['the line to delete first'])) bad.push(`repos status row lacks: ${phrase}`);
+  for (const phrase of lacks(flat(row('accord worktree slice <id> <n>')), ['no second start line'])) bad.push(`worktree slice row lacks: ${phrase}`);
   /** The number of lines that hold a backlog number, as `grep -c` counts them. */
   const count = (text: string): number => text.split('\n').filter((line) => line.includes('999.')).length;
   if (count(design) !== 4) bad.push(`docs/design.md holds ${count(design)} lines with a backlog number, baseline 4`);

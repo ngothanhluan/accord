@@ -298,7 +298,7 @@ export { ACCORD_BEGIN, ACCORD_END, blockChange, blockHead, earlierSlicesSection,
 export type { TouchedSlices } from './pr/block.js';
 export { claimsFileHash, claimsHash, claimsOf, claimsReplyHash, claimsReplyHead, claimsText, readClaimsReply } from './pr/claims.js';
 export type { Claim, ClaimVerdict } from './pr/claims.js';
-export { deployOrderBlock, epicBody, fillTemplate, findTemplate, prFacts, prTitle, prTitleProblem, sliceBlock, sliceFacts, sliceTitle, templateSections, titleWithKey, todaysBody } from './pr/template.js';
+export { deployOrderBlock, epicBody, fillTemplate, findTemplate, prFacts, prTitle, prTitleProblem, restrictedSliceTitle, sliceBlock, sliceFacts, sliceTitle, templateSections, titleWithKey, todaysBody } from './pr/template.js';
 export type { PrFacts, SlicePart, TemplateSection } from './pr/template.js';
 export { closingWord, ISSUE_LINK_MAX, ISSUE_NUMBER, ISSUE_REPO, issueLink, trackerKeyOf, trackerLine, withTrackerLine } from './pr/tracker-line.js';
 export type { ClosingWord } from './pr/tracker-line.js';
@@ -310,7 +310,7 @@ export type { InlineComment, PrRef, PrView, WaitGate, WaitVerdict } from './pr/w
 export { recordThreadAnswer, THREAD_ANSWER, THREAD_REF, threadAnswerLine, threadAnswers } from './pr/thread.js';
 export type { ReadThreadAnswer, ThreadAnswer } from './pr/thread.js';
 // The committed record of a slice's start and pull request, in the ticket's ledger.
-export { isSliceRecordSubject, noSliceRecords, prOf, recordSlicePr, recordSliceStart, SLICES_SECTION, sliceOfPr, sliceRecords, startOf } from './plan/slice-record.js';
+export { dropsOnlyPrLines, isSliceRecordSubject, linesAbove, linkStep, noSliceRecords, prOf, recordSlicePr, recordSliceStart, SLICES_SECTION, sliceOfPr, sliceRecords, startOf } from './plan/slice-record.js';
 export type { SliceRecords, SliceStart } from './plan/slice-record.js';
 // The record file of each writing branch (`slices/claim.md`, `slices/<k>.md`) and the merge of the records of several files.
 export { mergeSliceRecords, SLICE_RECORD_FILE, sliceRecordFile } from './plan/slice-record.js';

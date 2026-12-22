@@ -4,7 +4,7 @@
 // The link of a slice is the highest number among its lines in every record file of the ticket, so the command answers from the merged records: a number that already is the link is `already`, and a number lower than the
 // recorded link is refused (exit 1) with the hand edit that frees the slice, never printed `linked` for a line that would not take effect.
 // A person's uncommitted change in ledger.md or in that record file leaves the line written and uncommitted, with a note (D-04a, as for slice open). It never pushes, merges or edits the pull request (a printed next line says how to push the commit). The number is a validated integer and the repository a declared github.com one before either reaches `gh` or git.
-import { isDone, prOf, recordSlicePr, renderSubject, sliceRecordFile, workOf } from '@accord-dev/accord-core';
+import { isDone, linesAbove, prOf, recordSlicePr, renderSubject, sliceRecordFile, workOf } from '@accord-dev/accord-core';
 import { assertNoLink } from '../guard.js';
 import { currentBranch, UsageError } from '../load/fs.js';
 import { ghRepoOfDeclared } from '../load/gh.js';
@@ -88,10 +88,10 @@ export function prLink(ctx: CommandContext, id: string, prArg: string, options: 
       say(`linked: slice ${n} of ${id} is already #${pr}`);
       return 0;
     }
-    const newer = (records.prs[repo === undefined ? String(n) : `${n} ${repo}`] ?? []).filter((m) => m > pr);
-    if (newer.length > 0) {
-      const lines = newer.map((m) => `- slice ${n} pr #${m}${repo === undefined ? '' : ' ' + repo}`);
-      say(`pr link: refused: slice ${n} of ${id} is linked to #${newer[newer.length - 1]}, a newer pull request than #${pr}; nothing was linked (the highest number is the link: to point slice ${n} at #${pr}, delete each ${lines.join(' and ')} line under accord/tickets/${id}/ and commit that, then run this again)`);
+    const lines = linesAbove(records, n, pr, repo);
+    if (lines.length > 0) {
+      // lines above `pr` stand, so the slice's link is one of them
+      say(`pr link: refused: slice ${n} of ${id} is linked to #${prOf(records, n, repo)}, a newer pull request than #${pr}; nothing was linked (the highest number is the link: to point slice ${n} at #${pr}, delete each ${lines.join(' and ')} line under accord/tickets/${id}/ and commit that, then run this again)`);
       return 1;
     }
   }

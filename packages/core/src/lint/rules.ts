@@ -45,6 +45,7 @@ import { securityFile } from '../security/spec.js';
 import { lensFile } from './lens.js';
 import { cycleFile } from './cycle.js';
 import { riskSentence } from './risk-sentence.js';
+import { sliceStartConflict } from './slice-start.js';
 import { slopFile } from '../slop/spec.js';
 import { conventionsFile } from '../product/lines.js';
 import { conventionsEnforcedBy } from '../product/enforced-by.js';
@@ -144,4 +145,6 @@ export const RULES: readonly Rule[] = [
   { id: 'lint.map-generated', level: 'error', profiles: ['build', 'maintain'], check: mapGenerated },
   // Overridable, and no claim cut-off: it reads the team's records, not a ticket's claim. An old sentence-form risk value reads as no risk mark, so the warning names the line; it never blocks.
   { id: 'lint.risk-sentence', level: 'warning', profiles: ['build', 'maintain'], check: riskSentence },
+  // Overridable, and no claim cut-off: it reads the team's records, not a ticket's claim. Two different starts for one slice read as none, so the warning names the lines and which to keep; it never blocks.
+  { id: 'lint.slice-start-conflict', level: 'warning', profiles: ['build', 'maintain'], check: sliceStartConflict },
 ];

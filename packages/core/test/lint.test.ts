@@ -35,8 +35,11 @@ const textFields = (f: Finding) => ({
   reason: f.reason,
 });
 
+// A fixture added after the tests baseline names a risk in its title: the baseline takes no new line by hand.
+const AFTER_BASELINE = new Set(['slice-start-conflict']);
+
 for (const name of fixtures) {
-  describe('fixture ' + name, () => {
+  describe((AFTER_BASELINE.has(name) ? 'risk:regression ' : '') + 'fixture ' + name, () => {
     let v: Variants;
     let result: LintResult;
     // Read inside the hook, never at collection time, so a `-t` filter never touches sibling fixtures.

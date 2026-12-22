@@ -1,7 +1,7 @@
 // `accord gate done` and the CI gate check, with git alone, that the pull request a slice is linked to holds the slice's recorded start, and never refuse on a head they cannot read. The head is the one the link
 // names, read from the cached `refs/accord/pull/<N>` or fetched from origin's `refs/pull/<N>/head` by the one bounded reader; a head that descends from the recorded start and differs from it holds the slice. Real git in a
 // bare origin and clones; `gh` is intercepted, gate done must make no call, and only the commands the printed lines name (`pr link`, `repos status`) are given answers.
-import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -375,15 +375,30 @@ describe('gate done checks with git that a linked pull request holds its slice',
     expect(notChecked(after.err)).toEqual([]);
   }, 240_000);
 
-  it('risk:regression an earlier link of the slice is a candidate, newest first: #12 holds where the linked #13 does not', async () => {
-    const box = linkedSlice('none', true, [12, 13]);
-    pullAs(box, 12, 'holds');
-    pullAs(box, 13, 'unrelated');
+  it('risk:regression an earlier link that holds is offered behind the higher line to delete, and the step carried out as printed links it: #22 holds where the linked #30 does not', async () => {
+    const box = linkedSlice('none', true, [22, 30]);
+    pullAs(box, 22, 'holds');
+    pullAs(box, 30, 'unrelated');
     const res = await done(box.dev, {}, '--slice', '2');
     expect(res.code).toBe(1);
     expect(res.unheld).toHaveLength(1);
-    expect(printedArgv(res.unheld[0].reason)?.join(' ')).toBe('pr link ST-9 --slice 2 12');
-  }, 120_000);
+    const reason = res.unheld[0].reason;
+    expect(reason.endsWith('; next: delete each - slice 2 pr #30 line under accord/tickets/ST-9/ and commit that, then run accord pr link ST-9 --slice 2 22'), reason).toBe(true);
+    // carried out as a person would: the lines, the folder and the command are read from the reason, and the commit has the person's own message
+    const [, lines, folder, command] = /; next: delete each (.+) line under (\S+) and commit that, then run accord (.+)$/.exec(reason) as RegExpExecArray;
+    const drop = new Set(lines.split(' and '));
+    for (const name of readdirSync(join(box.dev, folder), { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.md'))) {
+      const path = join(box.dev, folder, name);
+      writeFileSync(path, readFileSync(path, 'utf8').split('\n').filter((l) => !drop.has(l)).join('\n'));
+    }
+    commitMsg(box.dev, 'drop the link to the newer pull request');
+    gh.answer = (args) => (args[0] === 'pr' && args[1] === 'view' && args[2] === '22' ? prView(22, box.linkTip) : new Error('unexpected gh call: ' + args.join(' ')));
+    const linked = await run(command.split(' '), box.dev);
+    expect(linked.code, linked.out + linked.err).toBe(0);
+    expect(ledgerPrs(box.dev)).toEqual(['- slice 2 pr #22']);
+    const after = await done(box.dev, {}, '--slice', '2');
+    expect(after.unheld, JSON.stringify(after.findings)).toEqual([]);
+  }, 240_000);
 
   it('risk:regression a candidate whose head holds the start but lacks a commit the local slice branch has is not printed', async () => {
     const box = linkedSlice('none', true, [12, 13]);

@@ -262,6 +262,12 @@ export interface SlicePart {
 /** A pull request title of a slice ends `(slice <n> of <m>)`; the numbers are the only text added (T-15-37). */
 export const sliceTitle = (title: string, slice: SlicePart): string => `${title} (slice ${slice.n} of ${slice.of})`;
 
+/**
+ * The title of another repository's slice pull request that may not show this repository's text (private here and public there, or a visibility nobody could read): the ticket id and the slice number.
+ * It takes no title, so neither the ticket's title nor the tracker key written in one can reach it.
+ */
+export const restrictedSliceTitle = (id: string, slice: number): string => `${id} (slice ${slice})`;
+
 /** `title` followed by ` [<key>]` so Linear's and Jira's GitHub integrations link the pull request; no key, or a title that already names it as a whole word (not the start of a longer key), is left as it is. */
 export function titleWithKey(title: string, key: string | undefined): string {
   if (key === undefined || key === '') return title;

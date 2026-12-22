@@ -1,6 +1,6 @@
 // The pull request of a slice built in another repository lists what the slice delivers. When this repository is private and the sibling public, or either visibility cannot be read, the list holds the criterion ids and a
-// link to this repository's pull request, never the criterion text. Real git in two sibling clones (helpers/repos.ts); `gh` is intercepted and answers `repo view --json isPrivate` per repository.
-import { readFileSync } from 'node:fs';
+// link to this repository's pull request, never the criterion text; its title and `Ticket:` line then carry no ticket text either. Real git in two sibling clones (helpers/repos.ts); `gh` is intercepted and answers `repo view --json isPrivate` per repository.
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { REPOS_FROM } from '@accord-dev/accord-core';
@@ -35,6 +35,10 @@ const TOOLS = 'acme/tools';
 const PR_URL = 'https://github.com/acme/svc/pull/12';
 // the criterion names of the ST-9 fixture ticket
 const TEXTS = ['export writes a csv', 'commas are escaped'];
+// the ticket's title, its claim branch and where its file is: what a restricted pull request may not show outside the criteria either
+const TICKET_TEXT = ['Export', CLAIM, 'accord/tickets/'];
+const FILE_LINK = `Ticket: https://github.com/acme/svc/blob/${CLAIM}/accord/tickets/ST-9.md\n`;
+const RESTRICTED_TITLE = 'ST-9 (slice 1)';
 
 /** What the fake gh says: `private` per repository (`''` is this one; true, false, or absent for a call that fails), and the pull request list of this repository's claim branch. */
 const world = (visible: { here?: boolean; tools?: boolean }, pulls: { url: string }[] = [{ url: PR_URL }]): void => {
@@ -73,20 +77,24 @@ async function planned(r: Repos): Promise<void> {
   expect((await run(['repos', 'set', 'tools', r.tools], r.svc)).code).toBe(0);
 }
 
-/** The body of the tools slice's pull request, after `accord pr ST-9 --slice 1` exited 0. */
-async function toolsBody(r: Repos): Promise<string> {
+/** The printed title and the body of the tools slice's pull request, after `accord pr ST-9 --slice 1` exited 0. */
+async function toolsPr(r: Repos): Promise<{ title: string; body: string }> {
   const res = await run(['pr', 'ST-9', '--slice', '1'], r.svc);
   expect(res.code, res.out + res.err).toBe(0);
-  return readFileSync(join(r.svc, '.git', 'accord-pr-ST-9.md'), 'utf8');
+  return { title: /^title: (.+)$/m.exec(res.out)?.[1] ?? '', body: readFileSync(join(r.svc, '.git', 'accord-pr-ST-9.md'), 'utf8') };
 }
 
 it('risk:security this repository private and the sibling public: Delivers lists only the criterion ids and a link to this repository\'s pull request, and one repo view is read per repository', async () => {
   const r = reposCopy();
   await planned(r);
   world({ here: true, tools: false });
-  const body = await toolsBody(r);
+  const { title, body } = await toolsPr(r);
+  expect(title).toBe(RESTRICTED_TITLE);
   expect(body).toContain('Delivers:\n- `@ac-1`\nCriteria: ' + PR_URL + '\n');
-  for (const text of TEXTS) expect(body).not.toContain(text);
+  expect(body).toContain('Ticket: ' + PR_URL + '\n');
+  // declared repository names stay: they hold no ticket text
+  expect(body).toContain('Deploy order:\n1. tools (slice 1)\n2. this repository (slice 2)\n');
+  for (const text of [...TEXTS, ...TICKET_TEXT]) expect(title + '\n' + body).not.toContain(text);
   expect([views(''), views(TOOLS)]).toEqual([1, 1]);
 }, 120_000);
 
@@ -99,9 +107,11 @@ it.each(UNREADABLE)('risk:security %s cannot be read: Delivers is the same restr
   const r = reposCopy();
   await planned(r);
   world(visible, []);
-  const body = await toolsBody(r);
+  const { title, body } = await toolsPr(r);
+  expect(title).toBe(RESTRICTED_TITLE);
   expect(body).toContain("Delivers:\n- `@ac-1`\nCriteria: in this ticket's pull request of acme/svc\n");
-  for (const text of TEXTS) expect(body).not.toContain(text);
+  expect(body).toContain("Ticket: in this ticket's pull request of acme/svc\n");
+  for (const text of [...TEXTS, ...TICKET_TEXT]) expect(title + '\n' + body).not.toContain(text);
 }, 120_000);
 
 it('risk:security both public, both private and this repository public with the sibling private keep the criterion lines as they were, and read each visibility once', async () => {
@@ -110,9 +120,32 @@ it('risk:security both public, both private and this repository public with the 
   for (const visible of [{ here: false, tools: false }, { here: true, tools: true }, { here: false, tools: true }]) {
     gh.calls.length = 0;
     world(visible);
-    const body = await toolsBody(r);
+    const { title, body } = await toolsPr(r);
+    expect(title, JSON.stringify(visible)).toBe('ST-9: Export (slice 1 of 2)');
+    expect(body).toContain(FILE_LINK);
     expect(body, JSON.stringify(visible)).toContain('Delivers:\n- `@ac-1` export writes a csv\n');
     expect(body).not.toContain('Criteria:');
     expect([views(''), views(TOOLS)]).toEqual([1, 1]);
   }
 }, 240_000);
+
+it('risk:regression a ticket title that holds a double quote is still refused in the unrestricted case and does not stop the restricted one', async () => {
+  const r = reposCopy();
+  await planned(r);
+  const file = join(r.svc, 'accord', 'tickets', 'ST-9.md');
+  const quoted = readFileSync(file, 'utf8').replace('title: "Export"', `title: 'Export "csv"'`);
+  expect(quoted).toContain('Export "csv"');
+  writeFiles(r.svc, { 'accord/tickets/ST-9.md': quoted });
+  commitAll(r.svc);
+
+  world({ here: false, tools: false });
+  const refused = await run(['pr', 'ST-9', '--slice', '1'], r.svc);
+  expect(refused.code, refused.out + refused.err).toBe(2);
+  expect(refused.out + refused.err).toContain('the pull request title holds a double quote');
+  expect(existsSync(join(r.svc, '.git', 'accord-pr-ST-9.md'))).toBe(false);
+
+  world({ here: true, tools: false });
+  const { title, body } = await toolsPr(r);
+  expect(title).toBe(RESTRICTED_TITLE);
+  expect(title + '\n' + body).not.toContain('Export');
+}, 120_000);

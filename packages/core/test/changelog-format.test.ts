@@ -82,6 +82,13 @@ it('risk:parsing each entry from 0.30.0 on holds New, Changes to watch and Fixes
   }
 });
 
+it('risk:regression no entry stands above the first version heading, where no release would copy it', () => {
+  const lines = text.split('\n');
+  const first = lines.findIndex((l) => l.startsWith('## '));
+  expect(first, 'CHANGELOG.md holds no ## section').toBeGreaterThan(0);
+  expect(lines.slice(0, first).find((l) => l.startsWith('- ')), 'this entry stands above the first ## heading').toBeUndefined();
+});
+
 it('risk:parsing the file is titled Changelog and its intro names the three parts', () => {
   expect(text.split('\n')[0]).toBe('# Changelog');
   const intro = text.slice(0, text.indexOf('\n## ')).replace(/\s+/g, ' ');

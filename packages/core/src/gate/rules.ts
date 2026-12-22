@@ -34,6 +34,7 @@ import {
   verificationMissing,
   verificationUnfinished,
 } from './done.js';
+import { repoTipUnreviewed } from './repo-tips.js';
 import { sliceLinkMismatch, sliceLinkUnheld } from './slice-link.js';
 import { productAfterReview } from './product-lines.js';
 import { productRuleChanged, productRuleNotice } from './rule-hash.js';
@@ -47,6 +48,7 @@ import {
   repoBaselineMissing,
   repoBaselineUnknown,
   repoSlices,
+  repoReportMissing,
   repoTestsMissing,
   repoUnknown,
   sliceOrder,
@@ -267,6 +269,7 @@ export const PLAN_RULES: readonly GateRule[] = [
   { id: 'gate.slice-order', level: 'error', profiles: ['build', 'maintain'], check: sliceOrder },
   { id: 'gate.repo-unknown', level: 'error', profiles: ['build', 'maintain'], check: repoUnknown },
   { id: 'gate.repo-tests-missing', level: 'error', profiles: ['build', 'maintain'], check: repoTestsMissing },
+  { id: 'gate.repo-report-missing', level: 'warning', profiles: ['build', 'maintain'], check: repoReportMissing },
   { id: 'gate.repo-baseline-missing', level: 'error', profiles: ['build', 'maintain'], check: repoBaselineMissing },
   { id: 'gate.repo-baseline-unknown', level: 'error', profiles: ['build', 'maintain'], check: repoBaselineUnknown },
   { id: 'gate.task-repo-mixed', level: 'error', profiles: ['build', 'maintain'], check: taskRepoMixed },
@@ -379,6 +382,7 @@ export const DONE_RULES: readonly GateRule[] = [
   { id: 'gate.repo-record-missing', level: 'error', profiles: ['build', 'maintain'], check: repoRecordMissing },
   { id: 'gate.repo-record-incomplete', level: 'error', profiles: ['build', 'maintain'], check: repoRecordIncomplete },
   { id: 'gate.repo-head-moved', level: 'error', profiles: ['build', 'maintain'], check: repoHeadMoved },
+  { id: 'gate.repo-tip-unreviewed', level: 'error', profiles: ['build', 'maintain'], check: repoTipUnreviewed },
   { id: 'gate.slice-link-mismatch', level: 'error', profiles: ['build', 'maintain'], check: sliceLinkMismatch },
   { id: 'gate.slice-link-unheld', level: 'error', profiles: ['build', 'maintain'], check: sliceLinkUnheld },
   COMMIT_TRAILER,

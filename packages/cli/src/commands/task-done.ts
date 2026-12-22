@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FailureKind, RepoSnapshot, TestStatus } from '@accord-dev/accord-core';
-import { claimPinBefore, COMMIT_MESSAGE_FROM, commitRuleNotInForce, commitRuleOf, commitRuleProblem, commitRuleRefusal, forbiddenLines, LAST_PASS_FROM, normaliseKey, normaliseText, recordTaskDone, reportReasons, scanJUnit, scanJUnitFailures, stageOff, TASK_REPORT_FROM, taskVerdict, ticketTaskVerdict, trailerReason, workOf, writeTestTags } from '@accord-dev/accord-core';
+import { claimPinBefore, COMMIT_MESSAGE_FROM, commitRuleNotInForce, commitRuleOf, commitRuleProblem, commitRuleRefusal, forbiddenLines, LAST_PASS_FROM, normaliseKey, normaliseText, notCheckedLine, recordTaskDone, reportReasons, scanJUnit, scanJUnitFailures, stageOff, TASK_REPORT_FROM, taskVerdict, ticketTaskVerdict, trailerReason, workOf, writeTestTags } from '@accord-dev/accord-core';
 import { assertNoLink } from '../guard.js';
 import { withClaimPins } from '../load/claim-facts.js';
 import { gitBranchCommits, UsageError } from '../load/fs.js';
@@ -272,6 +272,8 @@ export function taskDone(ctx: CommandContext, id: string, task: string, pairs: s
     ctx.stdout.write(`note: ${note.test} fails with ${note.kind}, not an assertion: the red-first task is recorded; check that the test fails for the missing behaviour\n`);
   }
   if (other !== undefined && other.report === undefined) {
+    // the tags this task wrote name tests of a repository whose report is not read: they are said as not checked, never as passed
+    if (maps.length > 0) ctx.stdout.write(notCheckedLine({ repo: other.repo, ids: [...new Set(maps.map((m) => m.test))].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)) }) + '\n');
     ctx.stdout.write(`note: repository ${other.repo} declares no repos.${other.repo}.report, so task ${n}'s verify cases were not read here; verify runs repos.${other.repo}.tests in full (D-06, D-12)\n`);
   }
   return 0;

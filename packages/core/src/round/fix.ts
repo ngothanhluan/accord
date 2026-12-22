@@ -32,6 +32,8 @@ export function fixOutside(snapshot: RepoSnapshot, id: string, at: Placed, f: Ro
 
 /** fixOutside without the fixOn check, for a caller that has made it once. */
 function outsideOf(snapshot: RepoSnapshot, id: string, at: Placed, f: RoundFinding): boolean {
+  // a place in another repository is judged by that repository, not by this repository's fix diff
+  if (f.repo !== undefined) return false;
   const facts = factsOf(snapshot, id);
   if (facts === undefined || 'error' in facts) return false;
   if (at.p < 2 || at.round.added === true || at.round.final === true) return false;
@@ -72,7 +74,9 @@ const RANK: Record<RoundFinding['severity'], number> = { Nice: 0, Should: 1, Mus
  * `not addressed:` answer names. `carried from` names a round of the same cycle only, so across a cycle the file and the severity are the match.
  */
 const reportedAgain = (round: { findings: readonly RoundFinding[] }, f: RoundFinding): boolean =>
-  round.findings.some((x) => RANK[x.severity] >= RANK[f.severity] && x.file !== undefined && (x.file === f.file || x.file === f.notAddressed?.file));
+  round.findings.some(
+    (x) => RANK[x.severity] >= RANK[f.severity] && x.file !== undefined && ((x.file === f.file && x.repo === f.repo) || (x.file === f.notAddressed?.file && x.repo === f.notAddressed?.repo)),
+  );
 
 /**
  * One way the fix record is wrong: `rule` says which gate row names it (`places`: gate.fix-places-missing, `answer`: gate.fix-not-addressed, `outside`: gate.fix-outside-open). `report` (Phase 8.5 D-19) names
@@ -174,7 +178,8 @@ export function fixProblems(snapshot: RepoSnapshot, id: string, o: { verdict?: b
       const carried = carriers.some((r) => r.findings.some((x) => x.carried?.round === at.p && x.carried.n === f.n));
       const crossNext = k < 0 ? rec.cycles[at.cycle]?.rounds[0] : undefined;
       if (f.notAddressed !== undefined && crossNext !== undefined && !carried && !reportedAgain(crossNext, f)) {
-        const files = [...new Set([f.file, f.notAddressed.file].filter((p) => p !== undefined))].join(' or ');
+        const named = (repo: string | undefined, file: string | undefined): string | undefined => (file === undefined || repo === undefined ? file : `${repo}:${file}`);
+        const files = [...new Set([named(f.repo, f.file), named(f.notAddressed.repo, f.notAddressed.file)].filter((p) => p !== undefined))].join(' or ');
         add(
           f.line,
           'answer',

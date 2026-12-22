@@ -14,10 +14,10 @@ export interface AnswerProblem {
   reason: string;
 }
 
-/** The key of the host's `places` fact: `<path>:<line>`, as the record writes the place. */
-export const placeKey = (file: string, line: number): string => `${file}:${line}`;
+/** The key of the host's `places` fact: `<path>:<line>`, as the record writes the place, with `<name>:` before it for a place in another repository (a key with no repository is the one this repository's places have always had). */
+export const placeKey = (file: string, line: number, repo?: string): string => `${repo === undefined ? '' : repo + ':'}${file}:${line}`;
 /** The key of a place read in the tree of commit `head` (an approach-risk answer is read in the tree of the round that recorded it), kept apart from the working-tree keys. */
-export const placeKeyAt = (head: string, file: string, line: number): string => `${head}@${placeKey(file, line)}`;
+export const placeKeyAt = (head: string, file: string, line: number, repo?: string): string => `${head}@${placeKey(file, line, repo)}`;
 
 /**
  * ST-LN-91 D-22, RR-CR-01: the findings of the cycle that are marked `risk: data-loss` or `risk: security`: the finding's own mark, a `carried from` / `repeats` finding whose source is risk-marked, and a finding a risk-marked
@@ -50,9 +50,9 @@ const recordOf = (snapshot: RepoSnapshot, id: string, kind: RoundKind): RoundRec
 };
 
 /** True when the place `file:line` is known to exist in the working tree, from the host's place fact; a place with no entry is not known to. */
-export function placeExists(snapshot: RepoSnapshot, id: string, file: string, line: number): boolean | undefined {
+export function placeExists(snapshot: RepoSnapshot, id: string, file: string, line: number, repo?: string): boolean | undefined {
   const facts = Object.hasOwn(snapshot.places ?? {}, id) ? snapshot.places![id] : undefined;
-  const key = placeKey(file, line);
+  const key = placeKey(file, line, repo);
   return facts !== undefined && Object.hasOwn(facts, key) ? facts[key] : undefined;
 }
 
@@ -77,7 +77,7 @@ export function notHeldClosed(snapshot: RepoSnapshot, id: string, kind: RoundKin
   if (cyc === undefined || claimPinBefore(snapshot, id, DOES_NOT_HOLD_FROM)) return out;
   const risk = riskSet(cyc);
   for (const r of cyc.rounds) {
-    for (const f of r.findings) if (f.state === 'notHeld' && f.notHeld !== undefined && !risk.has(f) && placeExists(snapshot, id, f.notHeld.file, f.notHeld.line) === true) out.add(f);
+    for (const f of r.findings) if (f.state === 'notHeld' && f.notHeld !== undefined && !risk.has(f) && placeExists(snapshot, id, f.notHeld.file, f.notHeld.line, f.notHeld.repo) === true) out.add(f);
   }
   return out;
 }
@@ -97,10 +97,10 @@ export function notHeldProblems(snapshot: RepoSnapshot, id: string, kind: RoundK
         const name = `finding ${nameOf(c, i + 1, f)}`;
         if (f.notHeld === undefined) {
           out.push({ line: f.line, reason: `${name} answers does not hold with no place accord can read: write it as does not hold: <path>:<line>, a path inside the working tree and the line the finding is wrong about: "${f.text}"` });
-        } else if (placeExists(snapshot, id, f.notHeld.file, f.notHeld.line) === false) {
+        } else if (placeExists(snapshot, id, f.notHeld.file, f.notHeld.line, f.notHeld.repo) === false) {
           out.push({
             line: f.line,
-            reason: `${name} answers does not hold: ${placeKey(f.notHeld.file, f.notHeld.line)}, and that place does not exist in the working tree (a relative path inside it with no .., no link, a regular file with at least ${f.notHeld.line} lines): "${f.text}"`,
+            reason: `${name} answers does not hold: ${placeKey(f.notHeld.file, f.notHeld.line, f.notHeld.repo)}, and that place does not exist in the working tree (a relative path inside it with no .., no link, a regular file with at least ${f.notHeld.line} lines): "${f.text}"`,
           });
         }
       }

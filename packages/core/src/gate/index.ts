@@ -8,7 +8,8 @@ import type { RepoSnapshot } from '../model/snapshot.js';
 import { lintSnapshot } from '../lint/index.js';
 import { resolveStrictness } from '../config/strictness.js';
 import { effectiveLevel, STAGE_OF, stageOff } from './floor.js';
-import { doneAtBase } from './done.js';
+import { doneAtBase, testsNotChecked } from './done.js';
+import type { NotChecked } from './done.js';
 import { readyHash } from './hash.js';
 import { sliceScope } from './slice.js';
 import { downgradeMaintain, DONE_R_RULES, DONE_RULES, DONE_S_RULES, PLAN_R_RULES, PLAN_RULES, READY_PROMOTE, READY_RULES } from './rules.js';
@@ -117,6 +118,20 @@ export function gatePlan(snapshot: RepoSnapshot, id: string): GateResult {
   return planHash === undefined ? result : { ...result, planHash };
 }
 
+/** The snapshot a Done run judges: for a slice run, the criteria and tasks of slices 1..n and the slice's number (see slice.ts); the whole ticket otherwise. */
+function doneJudged(snapshot: RepoSnapshot, id: string, options: { slice?: number }): RepoSnapshot {
+  const scope = options.slice === undefined ? undefined : sliceScope(snapshot, id, options.slice);
+  if (scope === undefined || scope.tags === undefined || scope.tags.length === 0 || scope.tasks === undefined) return snapshot;
+  return {
+    ...snapshot,
+    // GitHub #523 (item 3): the criteria of the earlier slices this slice's diff changes the files of are judged again with the slice's own
+    doneSlice: { ...snapshot.doneSlice, [id]: [...scope.tags, ...(scope.earlier ?? [])] },
+    doneSliceTasks: { ...snapshot.doneSliceTasks, [id]: scope.tasks },
+    // Phase 08.9.3 D-13: the slice a run is for, so the record rules ask each repository's group for what its deploy order has merged by then
+    doneSliceN: { ...snapshot.doneSliceN, [id]: scope.n },
+  };
+}
+
 /**
  * GATE-02/GATE-03/GATE-11: the Done table plus every ticket-scoped lint finding at the level lint
  * stamped. No hygiene promotion and no design rule — Done does not re-run Ready (D-89 applied to Done).
@@ -129,18 +144,17 @@ export function gateDone(snapshot: RepoSnapshot, id: string, options: { slice?: 
   // Phase 15 D-23, D-24, D-25: a ticket done at the merge base with the default branch runs the one row that says a done ticket is not edited, and no other: its evidence is history,
   // so no rule resolves a file or a test at HEAD for it. A host that supplied no base fact leaves doneAtBase false and today's tables run.
   if (doneAtBase(snapshot, id)) return run('done', DONE_RULES.filter((r) => r.id === 'gate.done-ticket-edited'), [], snapshot, id);
-  const scope = options.slice === undefined ? undefined : sliceScope(snapshot, id, options.slice);
-  const judged =
-    scope === undefined || scope.tags === undefined || scope.tags.length === 0 || scope.tasks === undefined
-      ? snapshot
-      : {
-          ...snapshot,
-          // GitHub #523 (item 3): the criteria of the earlier slices this slice's diff changes the files of are judged again with the slice's own
-          doneSlice: { ...snapshot.doneSlice, [id]: [...scope.tags, ...(scope.earlier ?? [])] },
-          doneSliceTasks: { ...snapshot.doneSliceTasks, [id]: scope.tasks },
-          // Phase 08.9.3 D-13: the slice a run is for, so the record rules ask each repository's group for what its deploy order has merged by then
-          doneSliceN: { ...snapshot.doneSliceN, [id]: scope.n },
-        };
+  const judged = doneJudged(snapshot, id, options);
   // ST-LN-94 D-10: lane R runs its own Done table, so no lane M Done rule reads an R ticket's records.
   return run('done', lane === 'S' ? DONE_S_RULES : lane === 'R' ? DONE_R_RULES : DONE_RULES, [], judged, id);
+}
+
+/**
+ * The test ids of other repositories that `gateDone` for the same arguments could not look up in any report, by repository: the ones of a repository with no `repos.<name>.report`, in the criteria that run judges.
+ * Empty for a lane S or R ticket (their Done tables read no `@test:<name>:<id>`) and for a ticket done at the merge base. A note for the host to print: it is no finding and moves no verdict.
+ */
+export function doneNotChecked(snapshot: RepoSnapshot, id: string, options: { slice?: number } = {}): NotChecked[] {
+  const lane = Object.hasOwn(snapshot.tickets, id) ? snapshot.tickets[id].frontmatter?.lane : undefined;
+  if (lane === 'S' || lane === 'R' || doneAtBase(snapshot, id)) return [];
+  return testsNotChecked(doneJudged(snapshot, id, options), id);
 }

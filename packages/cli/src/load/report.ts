@@ -3,8 +3,8 @@
 // ticket key and the validated task number only (T-04-12), never from report or plan text.
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseDelivered, SAFE_ID } from '@accord-dev/accord-core';
-import type { DeliveredRule } from '@accord-dev/accord-core';
+import { parseDelivered, REPO_NAME, SAFE_ID } from '@accord-dev/accord-core';
+import type { DeliveredRule, RepoTip } from '@accord-dev/accord-core';
 import { assertNoLink } from '../guard.js';
 import { UsageError } from './fs.js';
 import { shown } from './script-trust.js';
@@ -136,6 +136,42 @@ export function readDeliveredFile(root: string, id: string, name: string): { hea
   const [first, ...rest] = readFileSync(file, 'utf8').replace(/\r\n?/g, '\n').split('\n');
   const head = DELIVERED_HEAD.exec(first);
   return head === null ? undefined : { head: head[1], rules: parseDelivered(rest) };
+}
+
+/** The file that says which tip of each other repository a review package covered: its first line is `head: <sha>`, the commit the package was built at, then one `repo <name> slice <n> <sha>` line per range it printed. */
+export const REPO_TIPS_FILE = 'repo-tips.txt';
+const TIPS_LINE = /^repo (\S+) slice ([0-9]{1,2}) ([0-9a-f]{40})$/;
+
+/** Writes the tips file through the one writer of agent files; `tips` are the other repositories' ranges the package printed, none when it printed none. */
+export function writeRepoTipsFile(root: string, id: string, head: string, tips: readonly RepoTip[]): void {
+  writeAgentFile(root, id, REPO_TIPS_FILE, `head: ${head}\n` + tips.map((t) => `repo ${t.repo} slice ${t.slice} ${t.sha}\n`).join(''));
+}
+
+/**
+ * The tips file of a ticket, read back: the head it was built at and the tips its lines name, each line parsed whole (a repository name, a slice from 1 to 99, a 40-character sha) or not at all. Undefined when there is no such
+ * file, when it or a folder above it is a link or not a plain file, when it is over 256 KiB, or when its first line is not `head: <sha>`: a file that cannot be trusted is no record.
+ */
+export function readRepoTipsFile(root: string, id: string): { head: string; tips: RepoTip[] } | undefined {
+  const rel = `${REPORT_DIR}/${id}/${REPO_TIPS_FILE}`;
+  try {
+    assertNoLink(root, rel);
+  } catch (e) {
+    if (e instanceof UsageError) return undefined;
+    throw e;
+  }
+  const file = join(root, ...rel.split('/'));
+  const found = lstatSync(file, { throwIfNoEntry: false });
+  if (found === undefined || !found.isFile() || found.size > MAX_DELIVERED_BYTES) return undefined;
+  const [first, ...rest] = readFileSync(file, 'utf8').replace(/\r\n?/g, '\n').split('\n');
+  const head = DELIVERED_HEAD.exec(first);
+  if (head === null) return undefined;
+  const tips: RepoTip[] = [];
+  for (const line of rest) {
+    const m = TIPS_LINE.exec(line);
+    const slice = m === null ? 0 : Number(m[2]);
+    if (m !== null && REPO_NAME.test(m[1]) && slice >= 1 && slice <= 99) tips.push({ repo: m[1], slice, sha: m[3] });
+  }
+  return { head: head[1], tips };
 }
 
 /** The report's text and modification time; undefined when there is none, or when it or a folder above it is not a plain file or folder (a link reads as missing). */

@@ -90,3 +90,12 @@ it('risk:regression config-keys.json holds a repos row since 0.22.0, and config-
   expect(holders.map((a) => a.id)).toEqual(['git']);
   expect(holders[0].keys.filter((k) => k.key === 'repos')).toHaveLength(1);
 });
+
+it('risk:regression config-keys.json holds repos.<name>.disposable since 0.37.0 and the repos area text names it (22 repo choices)', () => {
+  const rows = CONFIG_KEYS.filter((r) => r.key === 'repos.<name>.disposable');
+  expect(rows).toHaveLength(1);
+  expect(rows[0].since).toBe('0.37.0');
+  expect(rows[0].default.trim()).not.toBe('');
+  const area = CONFIG_AREAS.flatMap((a) => a.keys).find((k) => k.key === 'repos');
+  expect(area?.text).toContain('repos.<name>.disposable');
+});

@@ -20,8 +20,10 @@ export function approve(ctx: CommandContext, id: string): number {
     ctx.stdout.write(doneRefusal(id) + '\n');
     return 1;
   }
+  // a sibling whose clone is not on this machine is not read: the approval goes on and the person is told which repositories were not checked
+  const unchecked: string[] = [];
   if (ticket.frontmatter?.lane === 'M') {
-    const refusal = scoutRefusal(ctx, id);
+    const refusal = scoutRefusal(ctx, id, unchecked);
     if (refusal !== undefined) {
       ctx.stdout.write(refusal);
       return 1;
@@ -45,5 +47,6 @@ export function approve(ctx: CommandContext, id: string): number {
     );
   }
   ctx.stdout.write((wrote ? 'approved ' : 'already approved ') + ticket.file + ' at ' + hash + '\n');
+  for (const name of [...new Set(unchecked)].sort()) ctx.stdout.write('`' + name + '`: not checked, no clone\n');
   return 0;
 }

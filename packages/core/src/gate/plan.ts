@@ -677,6 +677,33 @@ export const repoTestsMissing: GateRule['check'] = withNote((snapshot, id) => {
     }));
 });
 
+/**
+ * A warning, never a refusal: a slice built in a declared repository whose covered criteria carry `@test:<name>:<id>` tags, while `repos.<name>.report` is not set. accord reads no report of that repository, so
+ * `accord task-done` and `accord gate done` list those ids as not checked; a team that wants them looked up declares `report`. One finding per repository, naming every such id, at the first slice that builds there.
+ */
+export const repoReportMissing: GateRule['check'] = withNote((snapshot, id) => {
+  const plan = reposOf(snapshot, id);
+  const ticket = laneTicket(snapshot, id);
+  if (plan === undefined || ticket === undefined || snapshot.config === undefined) return [];
+  const declared = snapshot.config.repos ?? {};
+  const slices = plan.slices ?? [];
+  return namedRepos(plan).flatMap((r) => {
+    if (!Object.hasOwn(declared, r) || declared[r].report !== undefined) return [];
+    const mine = slices.filter((s) => s.repo === r);
+    const covered = new Set(mine.flatMap((s) => s.covers));
+    const prefix = `@test:${r}:`;
+    const ids = [...new Set(ticket.scenarios.filter((s) => s.acTag !== undefined && covered.has('@' + s.acTag)).flatMap((s) => s.tags.filter((g) => g.startsWith(prefix))))].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    if (ids.length === 0) return [];
+    return [
+      {
+        file: planFile(id),
+        line: mine[0].line,
+        reason: `slice ${mine[0].n} is built in ${r}, its criteria carry ${ids.join(', ')}, and repos.${r}.report is not set in accord/config.yml; no report of ${r} is read, so accord task-done and accord gate done list these ids as not checked: add repos.${r}.report to have them looked up`,
+      },
+    ];
+  });
+});
+
 /** Phase 08.9.3 D-05: every declared repository a task is built in has a `baseline_<name>:` in plan.md's frontmatter that is a commit sha. One finding per repository, naming the command that takes it. */
 export const repoBaselineMissing: GateRule['check'] = withNote((snapshot, id) => {
   const plan = reposOf(snapshot, id);

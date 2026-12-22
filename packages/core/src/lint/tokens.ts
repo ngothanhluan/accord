@@ -3,6 +3,7 @@
 // A line scanner over `snapshot.files` text: String, RegExp, Set, arrays only. Text arrives normalised (D-65).
 // Levels live in rules.ts (D-57); every rule here is a warning in v0.1.
 import { normaliseKey, PROTOTYPE } from '../load/snapshot.js';
+import { splitRepoPath } from '../load/work.js';
 import type { RepoSnapshot } from '../model/snapshot.js';
 import type { Draft, Rule } from './rules.js';
 
@@ -205,7 +206,30 @@ export const tokenHardcoded: Rule['check'] = (snapshot) => {
   return prototypes(snapshot).flatMap((file) => scanPrototype(snapshot.files[file], known).map((f) => ({ file, ...f })));
 };
 
-/** D-67: without a tokens file, the header must name existing source paths. */
+/** The repository `name` when `repos:` of the config declares it. */
+const declared = (snapshot: RepoSnapshot, name: string): boolean => snapshot.config?.repos !== undefined && Object.hasOwn(snapshot.config.repos, name);
+
+/**
+ * The files in another repository that the prototypes derive from, once each: a `Derived from:` path written `<name>:<path>` whose name `repos:` declares, with no tokens file configured (the only case the derivation rule asks
+ * for a path). The host reads each in that repository's clone and supplies `derivedFiles`; a name that is not declared, or a path that leaves the repository, is never listed.
+ */
+export function siblingDerivations(snapshot: RepoSnapshot): { repo: string; path: string }[] {
+  if (tokensKey(snapshot) !== undefined) return [];
+  const seen = new Set<string>();
+  const out: { repo: string; path: string }[] = [];
+  for (const file of prototypes(snapshot)) {
+    for (const p of derivedFrom(snapshot.files[file])?.paths ?? []) {
+      const s = splitRepoPath(p);
+      if (s.repo !== undefined && declared(snapshot, s.repo) && !seen.has(p)) {
+        seen.add(p);
+        out.push({ repo: s.repo, path: s.path });
+      }
+    }
+  }
+  return out;
+}
+
+/** D-67: without a tokens file, the header must name existing source paths; a path in a declared repository is held against the host's read of that clone, and one the host did not read is not a finding. */
 export const prototypeDerivation: Rule['check'] = (snapshot) => {
   if (tokensKey(snapshot) !== undefined) return [];
   const out: Draft[] = [];
@@ -217,7 +241,10 @@ export const prototypeDerivation: Rule['check'] = (snapshot) => {
       out.push({ file, line: d.line, reason: '"Derived from:" lists no path' });
     } else {
       for (const p of d.paths) {
-        if (!snapshot.tree.includes(p)) out.push({ file, line: d.line, reason: `"Derived from:" path "${p}" is not in the repository` });
+        const s = splitRepoPath(p);
+        if (s.repo !== undefined && declared(snapshot, s.repo)) {
+          if (snapshot.derivedFiles !== undefined && Object.hasOwn(snapshot.derivedFiles, p) && !snapshot.derivedFiles[p]) out.push({ file, line: d.line, reason: `"Derived from:" path "${p}" is not in the ${s.repo} clone` });
+        } else if (!snapshot.tree.includes(p)) out.push({ file, line: d.line, reason: `"Derived from:" path "${p}" is not in the repository` });
       }
     }
   }

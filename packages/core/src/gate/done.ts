@@ -495,6 +495,32 @@ const foreignRepo = (snapshot: RepoSnapshot, id: string, testId: string): string
   return name === '' || repos === undefined || !Object.hasOwn(repos, name) || claimPinBefore(snapshot, id, REPOS_FROM) ? undefined : name;
 };
 
+/** The `@test:<name>:<id>` tags of one repository whose test report accord does not read: `repos.<name>.report` is not declared. */
+export interface NotChecked {
+  repo: string;
+  /** Each tag as written after `@test:`, sorted by code point and without repeats. */
+  ids: string[];
+}
+
+/**
+ * The tags of the judged criteria that name a configured repository declaring no `repos.<name>.report`, grouped by repository (sorted by name). Nothing here reads the other repository's report, so such an id is never
+ * looked up in one: it is said as not checked, and it moves no verdict. A repository that declares a report is not listed, and neither is a tag of a ticket claimed before the cut-off that gives the prefix a meaning.
+ */
+export function testsNotChecked(snapshot: RepoSnapshot, id: string): NotChecked[] {
+  const repos = snapshot.config?.repos;
+  const byRepo = new Map<string, Set<string>>();
+  for (const { testId } of testIds(snapshot, id)) {
+    const repo = foreignRepo(snapshot, id, testId);
+    if (repo === undefined || repos === undefined || repos[repo].report !== undefined) continue;
+    byRepo.set(repo, (byRepo.get(repo) ?? new Set<string>()).add(testId));
+  }
+  const order = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+  return [...byRepo.entries()].sort(([a], [b]) => order(a, b)).map(([repo, ids]) => ({ repo, ids: [...ids].sort(order) }));
+}
+
+/** The one line that says a repository's test ids were not looked up anywhere: `web: not checked (repos.web.report is not set): @test:web:login-ok, @test:web:logout`. */
+export const notCheckedLine = (n: NotChecked): string => `${n.repo}: not checked (repos.${n.repo}.report is not set): ${n.ids.map((x) => '@test:' + x).join(', ')}`;
+
 /** D-12: what stands in for a test of repository `name`: `complete`, `failed` (its suite is recorded failed: gate.test-not-passed's) or the reason its record does not (gate.test-unknown's). */
 const foreignVerdict = (snapshot: RepoSnapshot, id: string, name: string): 'complete' | 'failed' | string => {
   if (repoRecordComplete(snapshot, id, name)) return 'complete';

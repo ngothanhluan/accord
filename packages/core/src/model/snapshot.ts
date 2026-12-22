@@ -422,14 +422,15 @@ export interface RoundFinding {
   // Version 2 only (ST-LN-57): the parts of the finding line the form names.
   n?: number;
   file?: string; // absent for `none`
+  repo?: string; // the repository `file` is in when the location is written `<name>:<path>[:<line>]`; absent for this repository
   // withdrawn, repeated, owner: version 1 plan and approach lines only (ST-LN-91). notHeld (`does not hold: <path>:<line>`, Phase 10 D-14): version 1 plan and approach lines only. accepted (`accepted risk: <why>`, D-15): version 1 plan and approach lines
   // and version 2 review lines. ambiguous (`ambiguous ac-<n>: built "<reading>"`, D-15 (a)): version 2 review lines only. Whether an answer closes the finding is decided by round/answers.ts, by the claim pin, never by the reader.
   state?: 'open' | 'fixed' | 'deferred' | 'withdrawn' | 'repeated' | 'owner' | 'notHeld' | 'accepted' | 'ambiguous' | 'dropped';
   carried?: { round: number; n: number };
-  notHeld?: { file: string; line: number }; // state 'notHeld' whose place reads `<path>:<line>`; absent when the segment names none (a record problem for a ticket claimed from the does-not-hold cut-off)
+  notHeld?: { repo?: string; file: string; line: number }; // state 'notHeld' whose place reads `<path>:<line>`; absent when the segment names none (a record problem for a ticket claimed from the does-not-hold cut-off)
   why?: string; // state 'accepted': the reason after `accepted risk:`; absent when there is none
   ambiguous?: { ac: number; reading: string }; // state 'ambiguous': the criterion `ac-<n>` (its number) and the reading that was built
-  dropped?: { file: string; line: number; evidence: string }; // state 'dropped' (Phase 10 D-11, version 2 review lines only): `dropped by judge: <path>:<line> "<evidence>"`, the place that shows the finding false and the judge's evidence; whether it closes the finding is decided by round/judge.ts
+  dropped?: { repo?: string; file: string; line: number; evidence: string }; // state 'dropped' (Phase 10 D-11, version 2 review lines only): `dropped by judge: <path>:<line> "<evidence>"`, the place that shows the finding false and the judge's evidence; whether it closes the finding is decided by round/judge.ts
   repeatedAs?: { round: number; n: number }; // state 'repeated' with a target (ST-LN-91 RR-CR-01): the round.n the finding was repeated as
   risk?: 'data-loss' | 'security';
   test?: string;
@@ -438,8 +439,8 @@ export interface RoundFinding {
   restsOnAlso?: NonNullable<RoundFinding['restsOn']>[]; // ST-LN-91 round 7 CR-02: the further, different grounds the critic's block names after the first (never a record problem)
   // Version 2 review records only (ST-LN-56 D-08, D-10): the marks of a fixed finding.
   checked?: string[]; // `checked: <place>, <place>…`: each place `<path>` or `<path>:<line>`, at least one
-  addressed?: { file: string; line: number }; // the re-reviewer's `addressed: <path>:<line>`
-  notAddressed?: { file: string; line: number }; // the re-reviewer's `not addressed: <path>:<line>`
+  addressed?: { repo?: string; file: string; line: number }; // the re-reviewer's `addressed: <path>:<line>`
+  notAddressed?: { repo?: string; file: string; line: number }; // the re-reviewer's `not addressed: <path>:<line>`
   judge?: 'holds' | 'unclear'; // Phase 10 D-11: ` — judge: holds` or ` — judge: unclear`, the verdict of the fresh accord-judge that checked the finding; whether it is honoured is decided by round/judge.ts (the claim pin), never by the reader
   owner?: string; // Phase 10 D-11: ` — owner: "<words>"`, the owner's words that close a risk finding the judge dropped (without them it keeps blocking); only honoured in the dropped state
   lens?: string; // Phase 11 D-06: ` — lens: <name>`, the team lens the reviewer of that lens made the finding for; honoured only for a lens the finding's own round printed (round/lens.ts)
@@ -462,6 +463,7 @@ export interface RecordedRound {
   safeAlone?: { line: number; value: 'yes' | 'no'; reason: string }[]; // version 2 review records only (GitHub #523): each `Safe alone: yes|no — <reason>` line, in line order
   safeAloneUnread?: { line: number; text: string }[]; // version 2 review records only: a line starting `Safe alone:` that is not that form
   delivered?: { id: string; hash: string; added?: true }[]; // version 2 review, plan and approach records: the rules the host's `Delivered: <id> <hash>[; ...]` lines name, in line order, each id once
+  tips?: { repo: string; slice: number; sha: string }[]; // version 2 review records only: each `Repository tip: <name> slice <n> <sha40>` line the host wrote, in line order, each repository and slice once; a line that does not read whole names none
   markUnread?: { line: number; text: string; lazy?: true }[]; // `lazy`: a risk slot written as the next line, no deeper than the finding (BUG-LN-22 WR-02); version 1 plan and approach records (ST-LN-91 round 5): the mark slots of the round (a segment or a block line that starts with a mark key) whose value does not parse
 }
 export interface RoundVerdict { value: string; quoted: boolean; line: number } // quoted: accepted-by-owner followed by a "sentence"
@@ -573,7 +575,7 @@ export interface AccordConfig {
   queue?: { merge?: 'owner' | 'at-once' }; // ST-LN-83 D-03: whether the pull request of a queued draft waits for the owner (the default) or is merged at once, with the merge method of git.merge
   progress?: { push?: 'auto' | 'ref' | 'off' }; // Phase 15 D-12, D-13, D-33: whether `accord worktree push` sends progress to refs/accord/<id> before verify: off (the default) sends nothing, auto only on a host a recorded test proved (PROGRESS_REF_PROVEN), ref on any host
   generated?: string[]; // ST-LN-62: paths a lane S ticket may change without listing them in ## Scope; an entry ending in / matches the folder
-  repos?: Record<string, { remote: string; tests?: string; affected?: string; architecture?: string; report?: string }>; // Phase 10.1.1 D-19 widened: architecture is that repository's architecture command, declared in THIS repository's config like its tests, the other repository's accord folder never read (Phase 08.9.3 D-03, D-06); // Phase 08.9.3 D-01, D-06: another repository a ticket may change, by name (2 or more of a-z, 0-9, -): remote is its URL in a form product/repo.ts reads, never a path (where its clone lives is per clone, in <git common dir>/accord/repos); tests is its full suite (what verify runs), affected a {files} command like tests.affected, report its JUnit report path relative to its checkout; each command is one line
+  repos?: Record<string, { remote: string; tests?: string; affected?: string; architecture?: string; report?: string; disposable?: string[] }>; // Phase 10.1.1 D-19 widened: architecture is that repository's architecture command, declared in THIS repository's config like its tests, the other repository's accord folder never read (Phase 08.9.3 D-03, D-06); disposable is that repository's own list of throwaway folder names, read for its worktrees only, the global disposable applying when it is unset; // Phase 08.9.3 D-01, D-06: another repository a ticket may change, by name (2 or more of a-z, 0-9, -): remote is its URL in a form product/repo.ts reads, never a path (where its clone lives is per clone, in <git common dir>/accord/repos); tests is its full suite (what verify runs), affected a {files} command like tests.affected, report its JUnit report path relative to its checkout; each command is one line
   sensitive?: Record<string, string[]>; // ST-LN-62: area name -> paths whose change fails a lane S ticket; an entry ending in / matches the folder
   git?: { merge?: 'merge' | 'rebase' | 'squash'; sync?: string }; // ST-LN-96 D-14: how `accord worktree sync` takes main; absent means merge, and squash names the team's PR merge style (the sync is still a merge). D-03: sync is the team's script, one command line
   ids?: { mode?: 'pattern' | 'tracker'; pattern?: string; types?: Partial<Record<'story' | 'bug' | 'epic', string>>; projects?: string[] }; // ST-LN-50 D-05: absent means ST/BUG/EP-<initials>-<n> while people exists; tracker mode takes the Jira or Linear key as the id
@@ -661,6 +663,9 @@ export interface RepoSnapshot {
   // Phase 10 D-14, T-10-07: host-supplied by `accord round --approach` and `--plan` for a ticket claimed at or after DOES_NOT_HOLD_FROM: for each `<path>:<line>` a finding of its plan or approach record answers `does not hold`, whether the place exists in
   // the working tree (a relative path inside it, no `..`, no link, a regular file with at least that many lines). A place with no entry is not known to exist. Absent when the host supplies none.
   places?: Record<string, Record<string, boolean>>;
+  // host-supplied by `accord lint`: for each `Derived from: <name>:<path>` of a prototype whose name `repos:` declares (the key is `<name>:<path>`), whether the file is a regular file in that repository's clone. An entry is absent when no clone could be read,
+  // and then the path is not a finding. Absent when the host supplies none.
+  derivedFiles?: Record<string, boolean>;
   // GitHub #521 (last item): host-supplied by `accord round` and `accord gate done` for a ticket claimed at or after APPROACH_ACCEPT_FROM whose review record holds a round 1: the owner's approach accepts (`<round>.<n>.<cycle>`) the ledger held at the head round 1
   // recorded. An accept written after that is not one the round 1 package could list, so round 1 is not asked to answer it. A ticket with no entry has every accept asked of round 1.
   roundOneAccepts?: Record<string, string[]>;

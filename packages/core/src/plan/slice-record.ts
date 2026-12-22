@@ -24,6 +24,15 @@ export interface SliceRecords {
   starts: Record<string, string[]>;
   prs: Record<string, number[]>;
   closedPrs?: Record<string, number[]>;
+  /** Set by the loader, and present only when some key holds two different starts: the lines that hold them. */
+  startConflicts?: SliceStartConflict[];
+}
+
+/** One slice with two or more different recorded starts: its number, its repository when that is another one, and every start line of the key, in source order. */
+export interface SliceStartConflict {
+  n: number;
+  repo?: string;
+  lines: { file: string; line: number; sha: string }[];
 }
 
 /** The start of one slice as the record reads: its sha, or a conflict when the record holds two different ones. */
@@ -39,15 +48,19 @@ function uniqueAscending(lists: Record<string, number[]>): void {
 /** The numbers of `list` under `key`, ascending; none when the key or the list is absent. */
 const heldBy = (list: Record<string, number[]> | undefined, key: string): number[] => (list !== undefined && Object.hasOwn(list, key) ? list[key] : []);
 
+/** The readable lines of the first `## Slices` section, trailing blanks cut: fenced lines and HTML comments left out. The one walk every reader of the section uses. */
+function sectionLines(text: string): { line: number; text: string }[] {
+  const { sections, fences } = scan(normaliseText(text), 0);
+  const section = sections.find((s) => headingKey(s.heading) === KEY);
+  if (section === undefined) return [];
+  const unfenced = section.lines.filter((l) => !fences.some((f) => l.line >= f.open && l.line <= f.close));
+  return stripHtmlComments(unfenced).map((l) => ({ line: l.line, text: l.text.trimEnd() }));
+}
+
 /** The records of the first `## Slices` section of a ledger. Fenced lines, HTML comments, blank lines and every line that is no valid start or pull request line are skipped. */
 export function sliceRecords(ledgerText: string): SliceRecords {
   const records: SliceRecords = { starts: {}, prs: {} };
-  const { sections, fences } = scan(normaliseText(ledgerText), 0);
-  const section = sections.find((s) => headingKey(s.heading) === KEY);
-  if (section === undefined) return records;
-  const unfenced = section.lines.filter((l) => !fences.some((f) => l.line >= f.open && l.line <= f.close));
-  for (const l of stripHtmlComments(unfenced)) {
-    const text = l.text.trimEnd();
+  for (const { text } of sectionLines(ledgerText)) {
     const s = START.exec(text);
     if (s !== null) {
       const key = keyOf(Number(s[1]), s[3]);
@@ -65,6 +78,27 @@ export function sliceRecords(ledgerText: string): SliceRecords {
   uniqueAscending(records.prs);
   if (records.closedPrs !== undefined) uniqueAscending(records.closedPrs);
   return records;
+}
+
+/**
+ * Every key whose start lines over all `sources` name two or more different commits, by slice number and then repository (this repository first), each with all its start lines as file, line and sha in the order of the sources.
+ */
+export function startConflicts(sources: readonly { file: string; text: string }[]): SliceStartConflict[] {
+  const keys = new Map<string, SliceStartConflict>();
+  for (const { file, text } of sources) {
+    for (const l of sectionLines(text)) {
+      const s = START.exec(l.text);
+      if (s === null) continue;
+      const key = keyOf(Number(s[1]), s[3]);
+      let held = keys.get(key);
+      if (held === undefined) keys.set(key, (held = { n: Number(s[1]), ...(s[3] === undefined ? {} : { repo: s[3] }), lines: [] }));
+      held.lines.push({ file, line: l.line, sha: s[2] });
+    }
+  }
+  const name = (c: SliceStartConflict): string => c.repo ?? '';
+  return [...keys.values()]
+    .filter((c) => c.lines.some((l) => l.sha !== c.lines[0].sha))
+    .sort((a, b) => a.n - b.n || (name(a) < name(b) ? -1 : name(a) > name(b) ? 1 : 0));
 }
 
 /** True when the record holds no line at all. */

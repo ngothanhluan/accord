@@ -169,7 +169,7 @@ it('risk:regression Edge concurrency: a pull request ref locked by another run m
   pullRef(box.origin, 7, box.s1);
   lockRef(box.dev, 'refs/accord/pull/7');
   expect(startOf2(box.dev)).toEqual({ sha: box.base, source: 'default', warning: WARNING });
-  // the same repository once the other run is done reads the head, in the next command: a failed fetch is remembered for the rest of one process (WR-03), so the next command is a fresh module load
+  // the same repository once the other run is done reads the head, in the next command: a failed fetch is remembered for about 30 seconds, so a fresh module load stands for the next command
   rmSync(join(box.dev, '.git', 'refs', 'accord', 'pull', '7.lock'));
   vi.resetModules();
   const next = await import('../src/load/slice-size.js');

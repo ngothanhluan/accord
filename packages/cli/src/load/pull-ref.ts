@@ -60,11 +60,11 @@ function resolves(root: string, ref: string): string | undefined {
 export function fetchPullHead(root: string, n: number | string): string | undefined {
   const text = String(n);
   if (!PULL_NUMBER.test(text)) return undefined;
-  const key = root + '\0' + text;
-  if (failedFetches.has(key)) return undefined; // asked and failed in this process: no git at all, not even the cached-ref read
   const local = `refs/accord/pull/${text}`;
   const cached = resolves(root, local);
   if (cached !== undefined) return cached;
+  const key = root + '\0' + text;
+  if (failedFetches.has(key)) return undefined; // no head is cached and the fetch failed already: do not ask origin again
   try {
     const { flags, env } = noPrompt(root);
     execFileSync('git', [...flags, 'fetch', '--no-tags', 'origin', `+refs/pull/${text}/head:${local}`], { cwd: root, ...quiet, env: { ...env, LC_ALL: 'C' }, timeout: FETCH_MS });

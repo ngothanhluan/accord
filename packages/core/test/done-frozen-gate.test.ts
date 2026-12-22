@@ -78,6 +78,45 @@ it('risk:regression several changed paths are all named, in code point order', (
   expect(result.findings[0].reason).toContain(`${FOLDER}a.md, ${FOLDER}b.md`);
 });
 
+const LEDGER = FOLDER + 'ledger.md';
+const ledger = (...items: string[]): string => ['# Ledger', '', '## Deferred', ...items, '', '## Rulings', '- Ruling: x', ''].join('\n');
+const ledgerEdit = (before: string, after: string, extra: Partial<BaseRecords> = {}) => {
+  const { snapshot } = staleTick();
+  return gateDone(withFact(snapshot, { records: { [LEDGER]: before }, head: { [LEDGER]: after }, ...extra }), 'T-1').findings.map((f) => f.rule);
+};
+
+it("risk:regression the owner's mark appended to a deferred item is the one edit a done ticket takes, so the fix accord audit prints for deferred-undecided passes", () => {
+  const before = ledger('- (Must) 1.1: a', '- (Should) 1.2: v1 → v2');
+  expect(ledgerEdit(before, ledger('- (Must) 1.1: a → ST-LN-9', '- (Should) 1.2: v1 → v2 → declined'))).toEqual([]);
+  expect(ledgerEdit(before, ledger('- (Must) 1.1: a → #42', '- (Should) 1.2: v1 → v2'))).toEqual([]);
+});
+
+it('risk:security an old bare-number mark that names a ticket is a decision, as accord audit reads it, and takes no second mark', () => {
+  const { snapshot } = staleTick();
+  const edit = (before: string, after: string) => gateDone(withFact({ ...snapshot, tickets: { ...snapshot.tickets, '42': snapshot.tickets['T-1'] } }, { records: { [LEDGER]: before }, head: { [LEDGER]: after } }), 'T-1').findings.map((f) => f.rule);
+  const before = ledger('- (Must) 1.1: a → 42');
+  expect(edit(before, ledger('- (Must) 1.1: a → 42 → declined'))).toEqual([RULE]);
+  // 43 names no ticket, so that line is prose and still open
+  expect(edit(ledger('- (Must) 1.1: a → 43'), ledger('- (Must) 1.1: a → 43 → declined'))).toEqual([]);
+});
+
+it('risk:security any other edit of the ledger of a done ticket is still refused', () => {
+  const before = ledger('- (Must) 1.1: a', '- (Should) 1.2: b → declined');
+  const second = '- (Should) 1.2: b → declined';
+  for (const after of [
+    ledger('- (Must) 1.1: a → 42', second), // a bare number is prose, never a mark
+    ledger('- (Must) 1.1: other → declined', second), // the item's text changed
+    ledger('- (Must) 1.1: a, see note → declined', second), // more than a mark
+    ledger('- (Must) 1.1: a', second + ' → ST-LN-9'), // already decided
+    ledger(second), // an item removed
+    ledger('- (Must) 1.1: a', second, '- (Must) 1.3: new → declined'), // a line added
+    before.replace('- Ruling: x', '- Ruling: x → declined'), // outside ## Deferred
+  ]) expect(ledgerEdit(before, after), after).toEqual([RULE]);
+  // a mark does not carry another file through
+  const marked = ledger('- (Must) 1.1: a → declined', second);
+  expect(ledgerEdit(before, marked, { records: { [LEDGER]: before, [FOLDER + 'plan.md']: '1' }, head: { [LEDGER]: marked, [FOLDER + 'plan.md']: '2' } })).toEqual([RULE]);
+});
+
 it('risk:security a host that supplies no base fact leaves today\'s Done table in force (fail closed)', () => {
   const { snapshot } = staleTick();
   expect(snapshot.baseRecords).toBeUndefined();

@@ -263,7 +263,7 @@ export function deferredGaps(tickets: readonly { id: string; items: readonly Own
         id: 'deferred-undecided',
         text: `${t.id} has an undecided ${i.rating} item: ${i.text}`,
         fix: SAFE_ID.test(t.id)
-          ? `queue it with /accord queue <idea> and append " → <new id>" (" → #<new id>" when the new id is only digits) to its line in accord/tickets/${t.id}/ledger.md, or append " → declined" there; a pull request that changes only that ledger. An old " → 42" line on a ticket that is already done now counts as the mark when ticket 42 exists; the ledger of a done ticket is not edited (gate.done-ticket-edited), so for an item with no mark ask the owner; only an open ticket has its line rewritten as " → #42"`
+          ? `queue it with /accord queue <idea> and append " → <new id>" (" → #<new id>" when the new id is only digits) to its line in accord/tickets/${t.id}/ledger.md, or append " → declined" there; a pull request that changes only that ledger; gate.done-ticket-edited lets a done ticket take this mark and no other edit. An old " → 42" line counts as the mark when ticket 42 exists`
           : NO_COMMAND,
       })),
     );

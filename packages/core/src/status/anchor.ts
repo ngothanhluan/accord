@@ -3,6 +3,7 @@
 import { shaEqual, unfinishedVerification } from '../gate/done.js';
 import { stageOff } from '../gate/floor.js';
 import { unfinishedPlan } from '../gate/plan.js';
+import { discussMissing, discussUnmapped } from '../gate/ready.js';
 import { unfinishedDebug, workOf } from '../gate/work.js';
 import { headingKey, sectionLines } from '../load/sections.js';
 import { RULING } from '../load/work.js';
@@ -13,7 +14,7 @@ import type { ProductRead } from '../product/assemble.js';
 import { stageFile } from '../skills/targets.js';
 import { epicBlock } from './epic.js';
 import { ticketWarnings } from './show.js';
-import { laneRNext, laneSNext, nextStep, planReadyDue, progressOf } from './stage.js';
+import { intentWritten, laneRNext, laneSNext, nextStep, planReadyDue, progressOf } from './stage.js';
 import type { LaneRStage, LaneSStage } from './stage.js';
 
 const SECTIONS = ['Intent', 'Vetoes', 'Decisions', 'Corrections'];
@@ -45,8 +46,24 @@ export interface AnchorSlice {
 /** Issue #454: the stage whose file is named: the slice's own while the whole ticket is at build, else the whole ticket's. */
 const fileStage = (stage: string, slice: AnchorSlice | undefined): string => (stage === 'build' && slice?.stage !== undefined ? slice.stage : stage);
 
+const approachStarted = (ticket: RepoSnapshot['tickets'][string]): boolean => sectionLines(ticket.sections, 'Approach').length > 0;
+
+/** The intent stage is over and `## Approach` is still empty: the Intent and a criterion are written, and discuss is off for the lane, does not apply, or has every gray area settled (the two rules `accord gate ready` runs). */
+const approachDue = (snapshot: RepoSnapshot, ticket: RepoSnapshot['tickets'][string]): boolean =>
+  !approachStarted(ticket) &&
+  intentWritten(ticket) &&
+  (stageOff(snapshot, ticket.id, 'discuss') || (discussMissing(snapshot, ticket.id).length === 0 && discussUnmapped(snapshot, ticket.id).length === 0));
+
+/** What follows `Stage: intent, next:`: with no approach yet, the owner's approval is not next, whatever `nextStep` says of the written ticket. */
+const intentNext = (snapshot: RepoSnapshot, ticket: RepoSnapshot['tickets'][string]): string =>
+  approachDue(snapshot, ticket)
+    ? 'the approach stage (approach.md)'
+    : intentWritten(ticket) && !approachStarted(ticket)
+      ? 'the discuss step (intent.md step 8)'
+      : nextStep(ticket, 'intent');
+
 const stageFileFacts = (snapshot: RepoSnapshot, ticket: RepoSnapshot['tickets'][string]) => ({
-  approach: sectionLines(ticket.sections, 'Approach').length > 0,
+  approach: approachStarted(ticket) || approachDue(snapshot, ticket),
   planOff: stageOff(snapshot, ticket.id, 'plan'),
   reviewOff: stageOff(snapshot, ticket.id, 'review'),
 });
@@ -120,7 +137,7 @@ export function anchorText(
     where =
       progress.stage === 'plan' && planReadyDue(snapshot, id)
         ? `plan, next: commit plan.md as "${renderSubject(snapshot.config, 'plan_ready', id)}" (accord gate plan passed on it; a commit of other files only, or an empty commit, does not count)`
-        : `${progress.stage}, next: ${nextStep(ticket, progress.stage)}`;
+        : `${progress.stage}, next: ${progress.stage === 'intent' ? intentNext(snapshot, ticket) : nextStep(ticket, progress.stage)}`;
   }
   const lane = ticket.frontmatter?.lane;
   const out = [`# Anchor: ${id} "${ticket.frontmatter?.title ?? ''}"`, ''];

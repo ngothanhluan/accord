@@ -88,10 +88,15 @@ export function nextStep(ticket: Ticket, stage: Exclude<Stage, 'build'>): string
   if (ticket.frontmatter?.lane === 'R') return laneRNext(stage as LaneRStage);
   if (stage === 'research') return laneRNext(stage); // unreachable: only lane R has it
   if (stage !== 'intent') return NEXT[stage];
+  return intentWritten(ticket) ? 'the owner approves the ticket (accord approve)' : 'the intent interview (intent.md)';
+}
+
+/** The ticket holds Intent text and a scenario of its own, not only the template's. */
+export function intentWritten(ticket: Ticket): boolean {
   const intent = ticket.sections.find((s) => headingKey(s.heading) === 'intent');
   const written = intent !== undefined && stripHtmlComments(intent.lines).some((l) => l.text.trim() !== '');
   const scenario = ticket.scenarios.some((s) => s.name !== '<observable outcome>');
-  return written && scenario ? 'the owner approves the ticket (accord approve)' : 'the intent interview (intent.md)';
+  return written && scenario;
 }
 
 /** The parent of the first hand-made commit after the last recorded review round; undefined when none is unreviewed. */

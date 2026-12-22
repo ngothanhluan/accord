@@ -1,5 +1,5 @@
 // ST-LN-12 D-12: the deferred items of a ticket ledger that the owner is asked about at verify. Pure: no node import, no filesystem; the CLI
-// hands it the text of accord/tickets/<id>/ledger.md. No gate reads this: an undecided item never stops a ticket. Phase 8.2 D-04, D-10: the owner's
+// hands it the text of accord/tickets/<id>/ledger.md. An undecided item never stops a ticket; the one gate that reads this module is `gate.done-ticket-edited`, through `onlyMarksAdded`. Phase 8.2 D-04, D-10: the owner's
 // answer is a trailing mark on the item's own line, read here on every lane's ledger, so a decided item is no longer listed; this module changes no line.
 import { normaliseText } from '../load/frontmatter.js';
 import { LEGACY_ID } from '../lint/ids.js';
@@ -28,14 +28,14 @@ const DEFERRED_MARK = / → (\S+)$/;
 const DIGITS = /^[0-9]+$/;
 const HASH_DIGITS = /^#([0-9]+)$/;
 
-/** How a mark is read. `bareDigits`: an all-digit id counts as a mark when `known` says it is a ticket. Only the audit's pass over done tickets sets it. */
+/** How a mark is read. `bareDigits`: an all-digit id counts as a mark when `known` says it is a ticket. Only the readers of done tickets set it: the audit's pass and `onlyMarksAdded`. */
 export interface MarkOptions {
   bareDigits?: boolean;
 }
 
 /**
  * The mark ending `line` (a bullet may lead it), or undefined; `known(id)` says whether an id names a ticket (asked without any `#`). When a line ends with two marks the last counts.
- * A done ticket's ledger cannot be edited, so the audit passes `bareDigits` and reads an old ` → 42` there as a mark when ticket 42 exists; everywhere else a bare number stays prose.
+ * A done ticket's ledger takes no edit but a new mark, so the audit and `onlyMarksAdded` pass `bareDigits` and read an old ` → 42` there as a mark when ticket 42 exists; everywhere else a bare number stays prose.
  */
 export function deferredMark(line: string, known: (id: string) => boolean, opts?: MarkOptions): DeferredMark | undefined {
   const m = DEFERRED_MARK.exec(line.trimEnd());
@@ -87,4 +87,27 @@ export function ownerDeferred(ledgerText: string, known: (id: string) => boolean
     }
   }
   return [...items.filter((i) => i.rating === 'Must'), ...items.filter((i) => i.rating === 'Should')];
+}
+
+/** The text an owner's mark adds to a line: ` → declined`, ` → #<n>` or ` → <id>`; a bare number is prose (08.9.1 D-03). */
+const addsMark = (added: string): boolean => {
+  const token = DEFERRED_MARK.exec(added);
+  return token !== null && token.index === 0 && (token[1] === 'declined' || HASH_DIGITS.test(token[1]) || (LEGACY_ID.test(token[1]) && !DIGITS.test(token[1])));
+};
+
+/**
+ * True when `after` is `before` with nothing but the owner's mark appended to undecided items under `## Deferred`: the one edit `gate.done-ticket-edited` lets a done ticket take, because
+ * `accord audit` asks for exactly it (`deferred-undecided`). An item is undecided exactly when `accord audit` lists it: `known` and `bareDigits` are read as there, on the line as it was; the new id is judged by its shape, since its ticket may still wait on a backlog branch.
+ */
+export function onlyMarksAdded(before: string, after: string, known: (id: string) => boolean): boolean {
+  const was = normaliseText(before);
+  const [a, b] = [was.split('\n'), normaliseText(after).split('\n')];
+  if (a.length !== b.length) return false;
+  const { sections, fences } = scan(was, 0);
+  const open = new Set<string>();
+  for (const section of sections.filter((s) => headingKey(s.heading) === 'deferred')) {
+    const unfenced = section.lines.filter((l) => !fences.some((f) => l.line >= f.open && l.line <= f.close));
+    for (const l of stripHtmlComments(unfenced)) if (ITEM.test(l.text.trimEnd()) && deferredMark(l.text, known, { bareDigits: true }) === undefined) open.add(`${l.line}`);
+  }
+  return a.every((line, i) => line === b[i] || (open.has(`${i + 1}`) && b[i].startsWith(line.trimEnd()) && addsMark(b[i].slice(line.trimEnd().length))));
 }

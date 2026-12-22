@@ -3,9 +3,40 @@
 import { mkdtempSync, readdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
 import { cleanup, commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
+
+/** What the fake `gh` answers: a string is stdout, an Error is a failed call. Every program but gh runs for real. Set per case. */
+const gh = vi.hoisted(() => ({
+  calls: [] as string[][],
+  answer: ((args: string[]) => new Error('unexpected gh call: ' + args.join(' '))) as (args: string[]) => string | Error,
+}));
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:child_process')>();
+  return {
+    ...actual,
+    execFileSync: (file: string, args: string[], opts: unknown) => {
+      if (file !== 'gh') return (actual.execFileSync as unknown as (...a: unknown[]) => unknown)(file, args, opts);
+      gh.calls.push(args);
+      const out = gh.answer(args);
+      if (out instanceof Error) throw out;
+      return out;
+    },
+  };
+});
+beforeEach(() => {
+  gh.calls.length = 0;
+  gh.answer = (args) => new Error('unexpected gh call: ' + args.join(' '));
+});
+
+/** `gh pr view <n>` answers from this table: the head commit and branch of each pull request; every other call fails. */
+const viewTable = (table: Record<number, { head: string; branch: string }>): void => {
+  gh.answer = (args) => {
+    const row = args[0] === 'pr' && args[1] === 'view' ? table[Number(args[2])] : undefined;
+    return row === undefined ? new Error('unexpected gh call: ' + args.join(' ')) : JSON.stringify({ number: Number(args[2]), state: 'OPEN', headRefOid: row.head, headRefName: row.branch, baseRefName: 't/ST-9' });
+  };
+};
 
 const IDENTITY = [
   ['user.email', 'fixture@example.invalid'],
@@ -21,6 +52,7 @@ const PLAN = ['---', 'baseline: abc1234', '---', '', '# Plan', '', task(1, 'src/
 // the CR-01 case: a team rule whose types do not include `accord`
 const RULE = "commits:\n  message:\n    pattern: '^(feat|fix|docs|chore|claim|plan|approach|verify)(\\(.+\\))?: .+'\n    example: 'feat: add x'\n";
 const OPEN = "  subjects:\n    slice_start: 'chore(accord): open {id}'\n";
+const BOTH = OPEN + "    slice_pr: 'chore(accord): link {id}'\n";
 
 const boxes: string[] = [];
 afterEach(() => {
@@ -90,4 +122,46 @@ it('risk:regression with the keys unset gate done refuses the record commit, the
   const refused = findings(gate.out).filter((f) => f.rule === 'gate.commit-message');
   expect(refused, gate.out + gate.err).toHaveLength(1);
   expect(refused[0].reason).toContain('accord: ST-9 slice 2 start');
+}, 120_000);
+
+it('risk:regression open, link and gate done under a rule that refuses accord: leave no commit-message finding, and a record commit under the team wording is taken off the tip (CR-01)', async () => {
+  const box = sandbox(CONFIG + RULE + BOTH);
+  expect((await run(['worktree', 'slice', 'ST-9', '2'], box.wt)).code).toBe(0);
+  expect(subjectOf(box.wt)).toBe('chore(accord): open ST-9 slice 2 start');
+  writeFiles(box.wt, { 'src/b.ts': 'b1\n' });
+  commitMsg(box.wt, 'feat: slice 2 work');
+  const head = gitRun(box.wt, 'rev-parse', 'HEAD').trim();
+  const claimTip = gitRun(box.wt, 'rev-parse', 't/ST-9').trim();
+  // slice 1's link lands as a record commit on top of slice 2's work
+  viewTable({ 11: { head: claimTip, branch: 't/ST-9' }, 12: { head, branch: 'slice/ST-9/2' } });
+  const first = await run(['pr', 'link', 'ST-9', '--slice', '1', '11'], box.wt);
+  expect(first.code, first.out + first.err).toBe(0);
+  expect(subjectOf(box.wt)).toBe('chore(accord): link ST-9 slice 1 pr #11');
+  // slice 2's pull request stands at the work commit: the record commit above it is accord's and is not asked to be in it
+  const second = await run(['pr', 'link', 'ST-9', '--slice', '2', '12'], box.wt);
+  expect(second.code, second.out + second.err).toBe(0);
+  expect(second.out).toContain('linked: slice 2 of ST-9 -> #12\n');
+  expect(subjectOf(box.wt)).toBe('chore(accord): link ST-9 slice 2 pr #12');
+  const gate = await run(['gate', 'done', 'ST-9', '--json'], box.wt);
+  expect(findings(gate.out).filter((f) => f.rule === 'gate.commit-message'), gate.out + gate.err).toEqual([]);
+}, 120_000);
+
+it("risk:regression slice open's earlier-pull-request line renders slice_pr, and a record commit under that wording is read back as accord's own (CR-01)", async () => {
+  const box = sandbox(CONFIG + RULE + BOTH);
+  expect((await run(['worktree', 'slice', 'ST-9', '2'], box.wt)).code).toBe(0);
+  writeFiles(box.wt, { 'src/b.ts': 'b1\n' });
+  commitMsg(box.wt, 'feat: slice 2 work');
+  const tip = gitRun(box.wt, 'rev-parse', 'HEAD').trim();
+  gitRun(box.wt, 'push', '-q', 'origin', 'slice/ST-9/2');
+  // slice 3 opens while gh is down: its start is recorded, slice 2's pull request is not
+  expect((await run(['worktree', 'slice', 'ST-9', '3'], box.wt)).code).toBe(0);
+  expect(subjectOf(box.wt)).toBe('chore(accord): open ST-9 slice 3 start');
+  // opened again with gh listing #20 from slice/ST-9/2: only the earlier line is left to write, and its subject says so
+  gh.answer = (args) => (args[0] === 'pr' && args[1] === 'list' ? JSON.stringify(args[args.indexOf('--head') + 1] === 'slice/ST-9/2' ? [{ number: 20, state: 'OPEN', headRefOid: tip }] : []) : new Error('unexpected gh call: ' + args.join(' ')));
+  const again = await run(['worktree', 'slice', 'ST-9', '3'], box.wt);
+  expect(again.code, again.out + again.err).toBe(0);
+  expect(subjectOf(box.wt)).toBe('chore(accord): link ST-9 slice 2 pr #20');
+  expect(gitRun(box.wt, 'show', 'HEAD:accord/tickets/ST-9/slices/3.md').replace(/\r\n/g, '\n')).toContain('- slice 2 pr #20\n');
+  const gate = await run(['gate', 'done', 'ST-9', '--json'], box.wt);
+  expect(findings(gate.out).filter((f) => f.rule === 'gate.commit-message'), gate.out + gate.err).toEqual([]);
 }, 120_000);

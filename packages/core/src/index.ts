@@ -305,7 +305,7 @@ export type { InlineComment, PrRef, PrView, WaitGate, WaitVerdict } from './pr/w
 export { recordThreadAnswer, THREAD_ANSWER, THREAD_REF, threadAnswerLine, threadAnswers } from './pr/thread.js';
 export type { ReadThreadAnswer, ThreadAnswer } from './pr/thread.js';
 // The committed record of a slice's start and pull request, in the ticket's ledger.
-export { noSliceRecords, prOf, recordSlicePr, recordSliceStart, SLICES_SECTION, sliceRecords, startOf } from './plan/slice-record.js';
+export { dropsOnlyPrLines, isSliceRecordSubject, linesAbove, linkStep, noSliceRecords, prOf, recordSlicePr, recordSliceStart, SLICES_SECTION, sliceOfPr, sliceRecords, startOf } from './plan/slice-record.js';
 export type { SliceRecords, SliceStart } from './plan/slice-record.js';
 // The record file of each writing branch (`slices/claim.md`, `slices/<k>.md`) and the merge of the records of several files.
 export { mergeSliceRecords, SLICE_RECORD_FILE, sliceRecordFile } from './plan/slice-record.js';

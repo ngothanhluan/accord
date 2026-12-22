@@ -10,8 +10,9 @@ import { gitClaimFacts } from '../load/claim-facts.js';
 import { isOff } from '../load/gitdir.js';
 import { readCleanFacts } from '../load/clean-facts.js';
 import type { CleanFacts, ResearchAnswers } from '../load/clean-facts.js';
-import { addedSubjects, contentSinceOf, currentBranch, droppedOn, gitDefaultRef, gitFilesAt, gitUnpushedCommits, gitUserEmail, loadFromFs, loadWithBranch, snapshotAt, ticketOfBranch, UsageError } from '../load/fs.js';
+import { addedSubjects, contentSinceOf, currentBranch, droppedOn, gitDefaultRef, gitFilesAt, gitUnpushedCommits, gitUserEmail, loadFromFs, loadWithBranch, snapshotAt, sliceKnownIn, ticketOfBranch, UsageError } from '../load/fs.js';
 import { doneOnDefaultBranch, doneRefusal } from '../load/done-on-default.js';
+import { branchIsSlice, recordedStart } from '../load/slice-pr.js';
 import { sliceHomeOf } from '../load/slice-size.js';
 import { sliceStageOf } from '../load/slice-stage.js';
 import { archivedOn } from '../load/archive-facts.js';
@@ -504,7 +505,7 @@ export function worksTicket(cwd: string, marker: string | undefined, snapshot: R
   if (isLinked(top)) {
     const b = currentBranch(top);
     if (b === undefined || b === '') return { id: undefined, top };
-    const id = ticketOfBranch(b, snapshot.branchTemplates ?? [DEFAULT_BRANCH_TEMPLATE], (i) => Object.hasOwn(snapshot.tickets, i), snapshot.config);
+    const id = ticketOfBranch(b, snapshot.branchTemplates ?? [DEFAULT_BRANCH_TEMPLATE], (i) => Object.hasOwn(snapshot.tickets, i), snapshot.config, sliceKnownIn(snapshot));
     if (id !== undefined) return { id, top };
   }
   if (marker !== undefined) {
@@ -1372,15 +1373,16 @@ function rebindAfterRebase(ctx: CommandContext, id: string, root: string): void 
 }
 
 /**
- * Issue #454: the slice the claim branch holds (the first slice, `firstMainSlice`) with its task numbers, for a plan whose `## Slice` sections are all of this repository; undefined for an unsliced plan and for a plan
- * with a slice in another repository, whose slices worked from the claim branch share its review.md (the whole ticket's stage then decides, as before).
+ * Issue #454: the slice the claim branch holds (the first slice of this repository, `firstMainSlice`) with its task numbers; undefined for an unsliced plan. `claim` says every round of review.md is that slice's own,
+ * which holds only for a plan whose `## Slice` sections are all in this repository: in a plan that spans repositories review.md also holds the rounds of the slices built elsewhere, so the slice is judged by the
+ * rounds after its start, as a later slice is.
  */
-function claimSlice(snapshot: RepoSnapshot, id: string): { n: number; tasks: number[] } | undefined {
+function claimSlice(snapshot: RepoSnapshot, id: string): { n: number; tasks: number[]; claim: boolean } | undefined {
   const slices = workOf(snapshot, id)?.plan?.slices ?? [];
-  if (slices.length === 0 || slices.some((s) => s.repo !== undefined)) return undefined;
+  if (slices.length === 0) return undefined;
   const first = firstMainSlice(slices);
   const found = slices.find((s) => s.n === first);
-  return found === undefined || found.tasks.length === 0 ? undefined : { n: found.n, tasks: found.tasks };
+  return found === undefined || found.tasks.length === 0 ? undefined : { n: found.n, tasks: found.tasks, claim: slices.every((s) => s.repo === undefined) };
 }
 
 /**
@@ -1428,7 +1430,7 @@ export function worktreeSync(ctx: CommandContext, id: string): number {
   // PR #460 re-check: the claim branch of any sliced plan, whatever the stage, is never rewritten under a slice stacked on it
   const planSlices = workOf(ctx.snapshot, id)?.plan?.slices ?? [];
   const stacked = planSlices.length === 0 ? undefined : firstMainSlice(planSlices);
-  const own = slice === undefined ? undefined : sliceStageOf(ctx.root, ctx.snapshot, id, { n: slice.n, tasks: slice.tasks, claim: true });
+  const own = slice === undefined ? undefined : sliceStageOf(ctx.root, ctx.snapshot, id, { n: slice.n, tasks: slice.tasks, claim: slice.claim });
   if (slice !== undefined && own !== undefined) {
     if (own !== 'verify') throw new UsageError(`slice ${slice.n} of ${id} is at stage ${own}, and accord worktree sync runs only at verify, after review - nothing was merged`);
   } else if (stage !== 'verify' && !(stage === 'done' && builtInRebase)) {
@@ -1866,7 +1868,7 @@ export interface CleanOpts {
 function worktreeOfTicket(ctx: CommandContext, id: string): PrunableEntry | undefined {
   const templates = ctx.snapshot.branchTemplates ?? [DEFAULT_BRANCH_TEMPLATE];
   const list = listWorktrees(ctx.root).filter((w) => w.prunable === undefined);
-  const byBranch = list.find((w) => w.branch !== undefined && ticketOfBranch(w.branch, templates, (i) => i === id, ctx.snapshot.config) === id);
+  const byBranch = list.find((w) => w.branch !== undefined && ticketOfBranch(w.branch, templates, (i) => i === id, ctx.snapshot.config, sliceKnownIn(ctx.snapshot)) === id);
   if (byBranch !== undefined) return byBranch;
   const recorded = readRecorded(ctx.root).filter((e) => e.id === id);
   return list.find((w) => recorded.some((e) => norm(e.path) === norm(w.path)));
@@ -2378,6 +2380,19 @@ function tipReason(o: OpenClone, tip: string, subject = 'it', merged: ReadonlySe
   return v === 'conflict' ? `merging ${subject} into ${o.def} conflicts` : `${subject} has changes not on ${o.def}`;
 }
 
+/**
+ * Why a branch under `slice/<id>/` of another repository's clone is not this ticket's slice branch, or undefined when it is, or when nothing says otherwise. Another ticket with the same id in that repository names its branches the
+ * same way, so a branch is judged this ticket's only when the plan has a slice of that number built in this repository and the tip starts at the slice's recorded start. A plan that cannot be read, a slice with no record in
+ * the clone, and a record git cannot answer for leave the branch to the guards that follow, as before.
+ */
+function foreignSlice(ctx: CommandContext, o: OpenClone, id: string, branch: string, tip: string): string | undefined {
+  const k = sliceOfBranch(branch)?.n;
+  if (k === undefined) return undefined;
+  const planned = workOf(ctx.snapshot, id)?.plan?.slices;
+  if (planned !== undefined && planned.length > 0 && !planned.some((p) => p.n === k && p.repo === o.name)) return `slice ${k} is not a slice of ${o.name} in ${id}'s plan`;
+  return branchIsSlice(o.clone, tip, recordedStart(ctx.root, ctx.snapshot, id, k, o.name, o.clone)) === 'no' ? `it does not start at slice ${k}'s recorded start` : undefined;
+}
+
 /** The `slice/<id>/*` branches of one ticket in another repository's clone: each local one and each origin copy is judged on its own tip and deleted only when merged, and not while any worktree has it checked out. */
 function cleanRepoBranches(ctx: CommandContext, s: GuardState, o: OpenClone, g: RepoGroup): void {
   const local = new Map<string, string>();
@@ -2398,6 +2413,11 @@ function cleanRepoBranches(ctx: CommandContext, s: GuardState, o: OpenClone, g: 
     try {
       const L = local.get(b);
       if (L !== undefined) {
+        const foreign = foreignSlice(ctx, o, g.id, b, L);
+        if (foreign !== undefined) {
+          cleanSay(ctx, `kept ${b}${where}: ${foreign}`);
+          continue;
+        }
         const holder = listWorktrees(o.clone).find((w) => w.branch === b && !(s.dry !== undefined && o.removed.has(norm(w.path))));
         const why = tipReason(o, L) ?? (holder === undefined ? undefined : `checked out in ${holder.path}`);
         if (why !== undefined) {
@@ -2420,7 +2440,7 @@ function cleanRepoBranches(ctx: CommandContext, s: GuardState, o: OpenClone, g: 
         // nothing on origin
       } else if (o.fetchFailed) kept = true;
       else {
-        const why = tipReason(o, R);
+        const why = foreignSlice(ctx, o, g.id, b, R) ?? tipReason(o, R);
         if (why !== undefined) {
           cleanSay(ctx, `kept origin/${b}${where}: ${why}`);
           kept = true;
@@ -2571,7 +2591,7 @@ function cleanDone(ctx: CommandContext, ref: string, templates: readonly string[
   }
   const ids = new Map<string, string>();
   for (const name of tips.keys()) {
-    const id = ticketOfBranch(name, templates, known, ctx.snapshot.config);
+    const id = ticketOfBranch(name, templates, known, ctx.snapshot.config, sliceKnownIn(ctx.snapshot));
     if (id !== undefined && id !== skip) ids.set(name, id);
   }
   const orphans = strandedProgress(progress, new Set(ids.values()), skip);
@@ -2739,12 +2759,12 @@ function cleanDropped(ctx: CommandContext, ref: string, templates: readonly stri
   // A merged ticket stays on the merged path above; a merged origin branch is left to the host.
   const ids = new Map<string, string>();
   for (const [name, t] of tips) {
-    const id = ticketOfBranch(name, templates, known, ctx.snapshot.config);
+    const id = ticketOfBranch(name, templates, known, ctx.snapshot.config, sliceKnownIn(ctx.snapshot));
     const tip = (t.L ?? t.R)!;
     if (id !== undefined && id !== skip && !merged.has(tip.toLowerCase()) && !(s.facts?.onRef(tip) ?? gitOk(ctx.root, ['merge-base', '--is-ancestor', tip, ref]))) ids.set(name, id);
   }
   // B-WR-10: ids with a progress copy and no branch at all, here or on origin (a merged branch above is no branch here, and its ref went with it on the merged path)
-  const named = new Set([...tips.keys()].flatMap((n) => ticketOfBranch(n, templates, known, ctx.snapshot.config) ?? []));
+  const named = new Set([...tips.keys()].flatMap((n) => ticketOfBranch(n, templates, known, ctx.snapshot.config, sliceKnownIn(ctx.snapshot)) ?? []));
   const orphans = strandedProgress(progress, named, skip);
   if (ids.size === 0 && orphans.length === 0) return;
   const dropped = droppedOn(ctx.root, ref, [...new Set([...ids.values(), ...orphans])]);

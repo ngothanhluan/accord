@@ -681,6 +681,10 @@ export interface RepoSnapshot {
   // Phase 08.9.3 Pitfall 9: host-supplied by `accord gate done` on a machine that has the clone of the other repository (plan 08.9.3-11): repository name -> slice number (as a string) -> the tip of that slice's branch there.
   // Absent in CI and wherever the host cannot read it: gate.repo-head-moved is silent without it.
   repoHeads?: Record<string, Record<string, string>>;
+  // Host-supplied by `accord gate done` only: for each slice of the judged scope whose ledger holds a pull request link and a recorded start, whether the linked pull request's head holds the slice, read with git alone (no host
+  // API, no token). `held` is `holds` when the head descends from the recorded start and differs from it, `not` when it was read and does not, `unread` when no head or no start could be read (`why` says so, and nothing is refused
+  // for it). `hint` is another pull request git showed to hold the slice, which the refusal prints as the `accord pr link` line to run. Set only when it has an entry; absent elsewhere, and gate.slice-link-unheld is silent without it.
+  sliceLinkHeld?: Record<string, Array<{ n: number; repo?: string; pr: number; held: 'holds' | 'not' | 'unread'; start?: string; head?: string; why?: string; hint?: number }>>;
   // Host-supplied by `accord lint`: the deliverable bytes of the three product files at the revision a pull request merges into (`--base`, else the default ref's tip) and the text of its glossary when it has one, or why the host could not read them. Absent when the host supplies none.
   productBase?: { bytes: number; glossary?: string } | { error: string };
   // The files of SnapshotInput.archive parsed like a repository's own, every `file` still under accord/archive/. Archived tickets live only here, never in `tickets`, so no reader of the live tickets sees one; read it through archivedTicket. Absent when the host supplied none.

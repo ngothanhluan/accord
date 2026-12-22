@@ -34,6 +34,7 @@ import {
   verificationMissing,
   verificationUnfinished,
 } from './done.js';
+import { sliceLinkMismatch, sliceLinkUnheld } from './slice-link.js';
 import { productAfterReview } from './product-lines.js';
 import { productRuleChanged, productRuleNotice } from './rule-hash.js';
 import {
@@ -378,6 +379,8 @@ export const DONE_RULES: readonly GateRule[] = [
   { id: 'gate.repo-record-missing', level: 'error', profiles: ['build', 'maintain'], check: repoRecordMissing },
   { id: 'gate.repo-record-incomplete', level: 'error', profiles: ['build', 'maintain'], check: repoRecordIncomplete },
   { id: 'gate.repo-head-moved', level: 'error', profiles: ['build', 'maintain'], check: repoHeadMoved },
+  { id: 'gate.slice-link-mismatch', level: 'error', profiles: ['build', 'maintain'], check: sliceLinkMismatch },
+  { id: 'gate.slice-link-unheld', level: 'error', profiles: ['build', 'maintain'], check: sliceLinkUnheld },
   COMMIT_TRAILER,
   COMMIT_MESSAGE,
   BRANCH_UNKNOWN,

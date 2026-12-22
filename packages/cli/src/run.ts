@@ -20,6 +20,7 @@ import { commitCheck, commitMessage } from './commands/commit.js';
 import { conventionsWrite } from './commands/conventions.js';
 import { candidatesWrite, glossaryWrite, rulesWrite } from './commands/product-write.js';
 import { pr, prReady, prUpdate } from './commands/pr.js';
+import { prLink } from './commands/pr-link.js';
 import { prThreadFix } from './commands/pr-thread.js';
 import { prWait } from './commands/pr-wait.js';
 import { sliceOpen } from './commands/slice-tree.js';
@@ -215,10 +216,11 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
       .option('--json', 'print the GateResult object instead of text');
     // Phase 15 D-31: only Done is slice-aware; Ready and Plan judge the whole ticket.
     if (which === 'done') command.option('--slice <n>', "judge only slice <n> of the plan's slices (its covers: criteria); the last slice judges them all, and so does any slice whose branch holds a later slice's task in the ledger; auto is slice 1 for a plan of two or more slices, else no restriction");
+    if (which === 'done') command.option('--pr <n>', "with --slice auto: the pull request number, mapped to its slice through the ledger's `- slice <n> pr #<N>` line (CI's refs/pull/<N>/merge is read when it is not given); a number no line names, or two slices name, keeps the first slice");
     // `--base` also compares the rules a ticket names with the revision the pull request merges into: its tip, not the merge base.
     if (which === 'done') command.option('--base <rev>', "also compare the business rules the ticket names with this revision, the tip of the branch the pull request merges into (not the merge base): a rule changed there after the ticket's review fails as it does at HEAD; a revision git cannot resolve is a warning and compares nothing");
     command
-      .action((id: string, options: { json?: boolean; slice?: string; base?: string }) => {
+      .action((id: string, options: { json?: boolean; slice?: string; base?: string; pr?: string }) => {
         // Phase 08.9.2 Ruling-narrow: Ready and Plan read the ticket, its epic and its dependencies; every other ticket is known by file name only.
         // Phase 08.9.2 review CR-01: Done does not. `gate.test-untraced` holds each report case against the `@test:` tags of EVERY ticket, so a narrow Done named the cases another ticket traces as untraced; Done takes the full load.
         setCode(gate(preflight(opts, 'checkout', which === 'done' ? {} : { only: id }), which, id, options));
@@ -520,7 +522,7 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
 
   // Phase 8.1 D-01, D-03: the title and the body file of a ticket's pull request, from the team's template and what the ticket knows; `gh pr create` itself stays in the skills.
   // Phase 15 D-22: `pr` is a group so `pr wait <id>` can sit beside the body builder; `accord pr <id>` still means `accord pr build <id>`.
-  const prGroup = program.command('pr').description("a ticket's pull request: build writes its title and body file (the default: accord pr <id>), wait follows it until it merged, closed, got feedback or a failed check, or the limit passed, ready marks a slice's pull request ready once the earlier slices of other repositories merged, thread-fix records a review thread's fixed answer in the ledger once its commit is on the pull request's branch");
+  const prGroup = program.command('pr').description("a ticket's pull request: build writes its title and body file (the default: accord pr <id>), wait follows it until it merged, closed, got feedback or a failed check, or the limit passed, ready marks a slice's pull request ready once the earlier slices of other repositories merged, thread-fix records a review thread's fixed answer in the ledger once its commit is on the pull request's branch, link points a slice at the pull request that holds its commits");
   prGroup
     .command('build <id>', { isDefault: true })
     .description("write the body file of a ticket's pull request from the repository's PR template with every heading kept and the ticket's id, title, Intent, criteria and test evidence filled in, and print title: <title>, body-file: <path>, template: <path>, and one remaining: <heading> line per section left for you to write; when such a section is left, title: and body-file: wait until a judge checked the sentences you wrote there (--check, then --checked) and a check: line says so; the skill then runs gh pr create --title <title> --body-file <path>")
@@ -557,6 +559,14 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     .requiredOption('--commit <sha>', 'the commit that fixes the thread')
     .action((id: string, o: { pr: string; thread: string; commit: string }) => {
       setCode(prThreadFix(preflight(opts), id, o));
+    });
+
+  prGroup
+    .command('link <id> <pr>')
+    .description("point a slice at the pull request that holds its commits: read the pull request with gh pr view and, only when its head descends from the slice's recorded start and contains the slice branch's tip, write one '- slice <n> pr #<N>' line (with the repository's name for a slice built in another repository) under '## Slices' of the ledger and commit it alone; it prints linked: slice <n> of <id> -> #<N> and next: push this commit, never pushes, and edits nothing on GitHub; exit 1 when the pull request does not hold the slice's commits, exit 2 when it cannot be read or checked or the arguments are wrong, with nothing written either way; run twice it writes one line")
+    .requiredOption('--slice <n>', "the slice of the plan's slices the pull request holds")
+    .action((id: string, pr: string, o: { slice: string }) => {
+      setCode(prLink(preflight(opts), id, pr, o));
     });
 
   // ST-LN-50 D-11: the deterministic way to change accord/config.yml; every subcommand reads the repository, so each goes

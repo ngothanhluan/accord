@@ -20,7 +20,7 @@ const git = (root: string, args: string[]): string =>
   execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
 
 /** The first commit a name or sha resolves to, as a full sha, or undefined. */
-function commitOf(root: string, ref: string): string | undefined {
+export function commitOf(root: string, ref: string): string | undefined {
   try {
     return git(root, ['rev-parse', '--verify', '-q', ref + '^{commit}']).trim() || undefined;
   } catch {
@@ -60,7 +60,7 @@ export function sliceHomeOf(snapshot: RepoSnapshot, id: string, n: number, claim
 export type Find = { scan?: boolean; store?: boolean };
 
 /** The clone of another repository on this machine, or undefined when there is none (not declared, not found, refused): no size or start is claimed that nobody measured. */
-function cloneOf(root: string, snapshot: RepoSnapshot, repo: string, find: Find = {}): string | undefined {
+export function cloneOf(root: string, snapshot: RepoSnapshot, repo: string, find: Find = {}): string | undefined {
   const resolved = resolveRepo(root, snapshot.config, repo, find);
   return 'refused' in resolved ? undefined : resolved.path;
 }
@@ -131,7 +131,7 @@ function startFromHistory(dir: string, tip: string | undefined, n: number, previ
 }
 
 /** The starts written for slice `n` of `repo` (or of this repository), best first: the ledger's line when the lines agree, then the index an older accord kept in this clone. */
-function recordsOf(root: string, snapshot: RepoSnapshot, id: string, n: number, repo: string | undefined): { sha: string; source: 'record' | 'index' }[] {
+export function recordsOf(root: string, snapshot: RepoSnapshot, id: string, n: number, repo: string | undefined): { sha: string; source: 'record' | 'index' }[] {
   const out: { sha: string; source: 'record' | 'index' }[] = [];
   const slices = workOf(snapshot, id)?.ledger?.slices;
   const held = slices === undefined ? undefined : startOf(slices, n, repo);
@@ -237,7 +237,7 @@ export function branchRef(root: string, name: string): string | undefined {
   return [`refs/heads/${name}`, `refs/remotes/origin/${name}`].find((ref) => commitOf(root, ref) !== undefined);
 }
 
-const isAncestor = (root: string, ancestor: string, of: string): boolean => {
+export const isAncestor = (root: string, ancestor: string, of: string): boolean => {
   try {
     git(root, ['merge-base', '--is-ancestor', ancestor, of]);
     return true;

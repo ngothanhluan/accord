@@ -7,7 +7,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { claimPinBefore, recordThreadAnswer, SAFE_BRANCH, THREAD_FIX_FROM, THREAD_REF, workOf } from '@accord-dev/accord-core';
+import { claimPinBefore, firstMainSlice, recordThreadAnswer, SAFE_BRANCH, THREAD_FIX_FROM, THREAD_REF, workOf } from '@accord-dev/accord-core';
 import { assertNoLink } from '../guard.js';
 import { withClaimPins } from '../load/claim-facts.js';
 import { currentBranch, defaultRefOf, UsageError } from '../load/fs.js';
@@ -98,16 +98,19 @@ export function prThreadFix(ctx: CommandContext, id: string, options: ThreadFixO
   refuseIgnoredAccord(ctx.root, [rel], 'accord pr thread-fix');
 
   const claim = branchOf(ctx.snapshot, id);
-  const planned = new Set((workOf(ctx.snapshot, id)?.plan?.slices ?? []).map((s) => s.n));
-  /** The slice a branch of this ticket holds (the claim branch is slice 1), undefined for any other branch. */
+  const slices = workOf(ctx.snapshot, id)?.plan?.slices ?? [];
+  const planned = new Set(slices.map((s) => s.n));
+  /** The slice the claim branch holds: the first slice of this repository, which is not slice 1 when the plan's first slices are built in another repository. */
+  const main = firstMainSlice(slices) ?? 1;
+  /** The slice a branch of this ticket holds, undefined for any other branch. */
   const sliceOf = (name: string): number | undefined => {
-    if (name === claim) return 1;
+    if (name === claim) return main;
     const found = sliceOfBranch(name);
     return found !== undefined && found.id === id && planned.has(found.n) ? found.n : undefined;
   };
   const here = currentBranch(ctx.root) ?? '';
   if (sliceOf(here) === undefined) {
-    throw new UsageError(`this checkout is on ${here === '' ? 'no branch' : shown(here)}, which is no branch of ${id}: run it in the ticket's checkout (accord worktree slice ${id} <k>, slice 1 being the claim branch ${shown(claim)})`);
+    throw new UsageError(`this checkout is on ${here === '' ? 'no branch' : shown(here)}, which is no branch of ${id}: run it in the ticket's checkout (accord worktree slice ${id} <k>, slice ${main} being the claim branch ${shown(claim)})`);
   }
 
   let head: string;
@@ -138,7 +141,7 @@ export function prThreadFix(ctx: CommandContext, id: string, options: ThreadFixO
   const short = sha.slice(0, 12);
   if (!onBranch(ctx.root, sha, tip)) {
     say(
-      `thread-fix: refused: ${short} is not on ${head}, the branch of pull request #${options.pr}, which carries the thread, as GitHub holds it (${tip.slice(0, 12)}); commit the fix on ${head} (accord worktree slice ${id} ${slice}, slice 1 being the claim branch), push it (accord worktree push ${id} --branch), ` +
+      `thread-fix: refused: ${short} is not on ${head}, the branch of pull request #${options.pr}, which carries the thread, as GitHub holds it (${tip.slice(0, 12)}); commit the fix on ${head} (accord worktree slice ${id} ${slice}, slice ${main} being the claim branch), push it (accord worktree push ${id} --branch), ` +
         `then take it into each later slice (accord worktree slice ${id} <j>, accord worktree sync ${id}, accord worktree push ${id} --branch), merge commits only, and run this again; nothing was recorded`,
     );
     return 1;

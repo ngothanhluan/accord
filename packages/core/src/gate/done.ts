@@ -16,7 +16,7 @@ import { claimPinBefore, COMMIT_MESSAGE_FROM, REPOS_FROM } from '../round/pin.js
 import { mapLayoutOf, mapPathOf, plainMapPath } from '../product/map.js';
 
 const ticketFile = (id: string) => 'accord/tickets/' + id + '.md';
-const verificationFile = (id: string) => 'accord/tickets/' + id + '/verification.md';
+export const verificationFile = (id: string) => 'accord/tickets/' + id + '/verification.md';
 // `Object.hasOwn`, never `in`: an id is caller-supplied and `in` would answer true for `toString`.
 const ticketOf = (snapshot: RepoSnapshot, id: string): Ticket | undefined =>
   Object.hasOwn(snapshot.tickets, id) ? snapshot.tickets[id] : undefined;
@@ -351,7 +351,7 @@ const planOf = (snapshot: RepoSnapshot, id: string): Plan | undefined =>
   snapshot.work !== undefined && Object.hasOwn(snapshot.work, id) ? snapshot.work[id].plan : undefined;
 
 /** A slice of another repository this run judges, and whether its group must hold the merged commit (D-13). */
-interface Need {
+export interface Need {
   repo: string;
   n: number;
   merged: boolean;
@@ -362,7 +362,7 @@ interface Need {
  * its verified head and its merged commit; slice n itself, when it is another repository's, needs its pull request and verified head only (it merges after this run). The last slice and a run with no flag judge every slice in full.
  * Nothing is asked of a ticket claimed before REPOS_FROM (claimPinBefore: a failed read applies the rules), of a lane S, lane R or lane-less ticket, or of a plan with no slice of another repository.
  */
-const repoNeeds = (snapshot: RepoSnapshot, id: string): Need[] => {
+export const repoNeeds = (snapshot: RepoSnapshot, id: string): Need[] => {
   if (stageLaneTicket(snapshot, id) === undefined || claimPinBefore(snapshot, id, REPOS_FROM)) return [];
   const upTo = snapshot.doneSliceN !== undefined && Object.hasOwn(snapshot.doneSliceN, id) ? snapshot.doneSliceN[id] : undefined;
   const seen = new Set<string>();

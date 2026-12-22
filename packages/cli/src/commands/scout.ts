@@ -7,7 +7,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { CANDIDATE_CAP, DEFAULT_BRANCH_TEMPLATE, parseScoutReport, nextStep, renderSubject, SCOUT_RUN_VERSION, scoutCheck, scoutRepoNames, scoutRunName, scoutRunText, scoutStart } from '@accord-dev/accord-core';
 import type { LadderStep, ScoutFacts, ScoutResult } from '@accord-dev/accord-core';
 import { assertNoLink } from '../guard.js';
-import { currentBranch, defaultRefOf, gitTracked, gitTreeAt, hasLocalChanges, lastCommitOf, readBlobs, ticketOfBranch, UsageError } from '../load/fs.js';
+import { currentBranch, defaultRefOf, gitTracked, gitTreeAt, hasLocalChanges, lastCommitOf, readBlobs, sliceKnownIn, ticketOfBranch, UsageError } from '../load/fs.js';
 import { resolveRepo, samePath } from '../load/repos.js';
 import { dropLadder, pendingLadder, recordAttempt } from '../load/scout-runs.js';
 import type { Pending } from '../load/scout-runs.js';
@@ -201,7 +201,7 @@ function saveReport(ctx: CommandContext, id: string, bytes: Buffer, target: stri
   }
   // Review WR-02: the branch must be the ticket's own, read as the hooks read it (the branch templates in force, and a slice branch slice/<id>/<n> of the same ticket), or the report lands on and is pushed with another branch
   const known = (i: string): boolean => i === id || Object.hasOwn(ctx.snapshot.tickets, i);
-  if (ticketOfBranch(branch, ctx.snapshot.branchTemplates ?? [DEFAULT_BRANCH_TEMPLATE], known, ctx.snapshot.config) !== id) {
+  if (ticketOfBranch(branch, ctx.snapshot.branchTemplates ?? [DEFAULT_BRANCH_TEMPLATE], known, ctx.snapshot.config, sliceKnownIn(ctx.snapshot)) !== id) {
     say(`not saved: ${target.replace(/\\/g, '/')} is on ${branch}, which is not the branch of ${id}; the report is committed on the branch of ${id} (accord worktree open ${id}); nothing was written`);
     return 1;
   }

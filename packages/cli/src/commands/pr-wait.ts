@@ -5,7 +5,7 @@
 // Every line it prints is a row of the output grammar in 15-06-PLAN.md (P1 to P2 progress, F1 to F5 final with exit 0, U1 and U2 with exit 2): the last stdout line of a run is one final line.
 import { rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { baseMovable, blockHead, headCommitDate, loadSnapshot, newestPr, prWaitVerdict, SAFE_BRANCH, trackerLine, workOf } from '@accord-dev/accord-core';
+import { baseMovable, blockHead, headCommitDate, loadSnapshot, newestPr, prOf, prWaitVerdict, SAFE_BRANCH, trackerLine, workOf } from '@accord-dev/accord-core';
 import type { InlineComment, PrRef, PrView, WaitVerdict } from '@accord-dev/accord-core';
 import pkg from '../../package.json' with { type: 'json' };
 import { gitDefaultRef, loadFromFs, UsageError } from '../load/fs.js';
@@ -13,6 +13,7 @@ import { ghFirstLine, ghRepoOfDeclared, ghRun } from '../load/gh.js';
 import { pinMessage, versionOnDisk } from '../pin.js';
 import { resolveRepo } from '../load/repos.js';
 import { shown } from '../load/script-trust.js';
+import { prHoldsSlice } from '../load/slice-pr.js';
 import { sliceHomeOf } from '../load/slice-size.js';
 import type { CommandContext } from '../run.js';
 import { syncBody } from './pr-body-sync.js';
@@ -380,9 +381,26 @@ interface SliceWatch {
  * The newest pull request whose head is the slice's branch, with the base and head names the base move is judged by. In another repository only entries with a whole positive number are kept: nothing else of
  * that repository's answer is read (T-08.9.3-29).
  */
-export function newestOf(ctx: CommandContext, w: { branch: string; ghRepo?: string }): (PrRef & { isDraft?: boolean }) | undefined {
-  const list = JSON.parse(gh(ctx, ['pr', 'list', '--head', w.branch, '--state', 'all', '--json', 'number,state,isDraft,baseRefName,headRefName,url', '--limit', '30'], w.ghRepo)) as (PrRef & { isDraft?: boolean })[];
-  return newestPr(w.ghRepo === undefined ? list : list.filter((p) => Number.isSafeInteger(p.number) && p.number > 0));
+export function newestOf(ctx: CommandContext, w: { branch: string; ghRepo?: string; slice?: { id: string; n: number; repo?: string } }): (PrRef & { isDraft?: boolean }) | undefined {
+  type Row = PrRef & { isDraft?: boolean; headRefOid?: unknown };
+  const slice = w.slice;
+  /** Whether the pull request is shown not to hold the slice's commits: its head is a commit of the clone that does not descend from the slice's start or lacks the slice branch's tip. No head, or a head the clone lacks, is no such proof, and nothing is fetched. */
+  const notHeld = (p: Row): boolean =>
+    slice !== undefined &&
+    typeof p.headRefOid === 'string' &&
+    /^[0-9a-f]{40}$/.test(p.headRefOid) &&
+    prHoldsSlice(ctx.root, ctx.snapshot, slice.id, slice.n, p.headRefOid, slice.repo, { fetch: false, find: { scan: false, store: false } }) === 'not';
+  // a slice's link is read before its branch name is: the pull request a person or `accord pr link` named is the slice's, unless its head is shown not to hold the slice
+  const ledger = slice === undefined ? undefined : workOf(ctx.snapshot, slice.id)?.ledger?.slices;
+  const link = slice === undefined || ledger === undefined ? undefined : prOf(ledger, slice.n, slice.repo);
+  if (link !== undefined) {
+    const view = JSON.parse(gh(ctx, ['pr', 'view', String(link), '--json', 'number,state,isDraft,baseRefName,headRefName,url,headRefOid'], w.ghRepo)) as Row;
+    if (view.number === link && typeof view.state === 'string' && !notHeld(view)) return view;
+  }
+  const fields = slice === undefined ? 'number,state,isDraft,baseRefName,headRefName,url' : 'number,state,isDraft,baseRefName,headRefName,url,headRefOid';
+  const list = JSON.parse(gh(ctx, ['pr', 'list', '--head', w.branch, '--state', 'all', '--json', fields, '--limit', '30'], w.ghRepo)) as Row[];
+  const rows = w.ghRepo === undefined ? list : list.filter((p) => Number.isSafeInteger(p.number) && p.number > 0);
+  return newestPr(rows.filter((p) => !notHeld(p)));
 }
 
 /** The pull request link told on the `watching` line: the one `gh` gave for this repository (control characters out), and for another repository one built from its validated `<owner>/<repo>` and the number. */
@@ -407,7 +425,8 @@ export function defaultBranch(ctx: CommandContext, repo?: string): string | unde
 
 /**
  * Phase 15 D-28, D-08 and Phase 08.9.3 D-08, D-13: the wait of a sliced ticket, slice by slice in deploy order across repositories. Each slice's branch and repository come from `sliceHome` (the claim branch for the first
- * slice of this repository, `slice/<id>/<k>` for the others); a slice of another repository is read with `gh` aimed at it by `GH_REPO` (Ruling R17). The wait follows the lowest slice whose pull request is not merged;
+ * slice of this repository, `slice/<id>/<k>` for the others); a slice's pull request is its ledger link when it has one and the newest by its branch's name otherwise, either one set aside when its head is shown not
+ * to hold the slice's commits (`newestOf`); a slice of another repository is read with `gh` aimed at it by `GH_REPO` (Ruling R17). The wait follows the lowest slice whose pull request is not merged;
  * when that one merges, the base of the next slice of the SAME repository, stacked on it, is moved to that repository's default branch (never across repositories, T-08.9.3-31), and the wait goes on with it. It ends
  * `merged` when every slice's pull request merged, and `released` (Ruling R18) when every slice below a held slice merged and the held slice is in another repository than the one before it with its pull request
  * missing or draft: the verify skill then writes the held slice's block. One clock, the one limit, covers the whole wait. Its writes are the base move (D-21 read otherwise) and accord's block of a body (keepBlock): it never merges, closes or comments.
@@ -415,6 +434,9 @@ export function defaultBranch(ctx: CommandContext, repo?: string): string | unde
 function prWaitSliced(ctx: CommandContext, id: string, claimBranch: string, numbers: number[]): number {
   const watches: SliceWatch[] = [];
   const count = numbers[numbers.length - 1];
+  /** The newest pull request of a slice: its ledger link first, then its branch name, each trusted unless its head is shown not to hold the slice. */
+  const lookup = (w: SliceWatch): (PrRef & { isDraft?: boolean }) | undefined =>
+    newestOf(ctx, { branch: w.branch, ...(w.ghRepo === undefined ? {} : { ghRepo: w.ghRepo }), slice: { id, n: w.k, ...(w.repo === undefined ? {} : { repo: w.repo }) } });
   let self: string;
   try {
     self = loginOnly(gh(ctx, ['api', 'user', '--jq', '.login']));
@@ -432,7 +454,7 @@ function prWaitSliced(ctx: CommandContext, id: string, claimBranch: string, numb
         }
       }
       const w: SliceWatch = { k, branch, ...(home.repo === undefined ? {} : { repo: home.repo }), ...(ghRepo === undefined ? {} : { ghRepo }), ...(home.previous === undefined ? {} : { previousN: home.previous.n }), merged: false };
-      const pr = newestOf(ctx, w);
+      const pr = lookup(w);
       if (watches.length === 0 && pr === undefined) {
         ctx.stdout.write(`pr-wait: no pull request for ${branch}\n`);
         return 2;
@@ -468,7 +490,7 @@ function prWaitSliced(ctx: CommandContext, id: string, claimBranch: string, numb
     // C-WR-03, D-28: a slice that has no pull request yet is looked up every round, so one opened while an earlier slice is still open is watched from the next poll on
     for (const w of watches) {
       if (w.pr !== undefined) continue;
-      const pr = newestOf(ctx, w);
+      const pr = lookup(w);
       if (pr !== undefined) {
         w.pr = pr;
         w.merged = pr.state === 'MERGED';
@@ -552,7 +574,7 @@ function prWaitSliced(ctx: CommandContext, id: string, claimBranch: string, numb
     if (!watches.some((w) => w.pr !== undefined && !w.merged)) {
       for (const w of watches) {
         if (w.pr !== undefined) continue;
-        const pr = newestOf(ctx, w);
+        const pr = lookup(w);
         if (pr !== undefined) {
           w.pr = pr;
           w.merged = pr.state === 'MERGED';

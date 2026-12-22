@@ -5,7 +5,7 @@ import { join, posix } from 'node:path';
 import { checkFixDispatch, checkReviewerDispatch, DEFAULT_BRANCH_TEMPLATE, debugOpen, EPIC_ROLES, epicBlock, EXECUTOR_AGENTS, loadSnapshot, REVIEWER_AGENTS, sessionLine, skillDirs, statusRows, subagentContext, UI_EXECUTOR } from '@accord-dev/accord-core';
 import type { AccordConfig } from '@accord-dev/accord-core';
 import pkg from '../../package.json' with { type: 'json' };
-import { currentBranch, loadFromFs, ticketOfBranch } from '../load/fs.js';
+import { currentBranch, loadFromFs, sliceKnownIn, ticketOfBranch } from '../load/fs.js';
 import { checkoutOf, isOff, wakeFilePath, writeWakeFile } from '../load/gitdir.js';
 import { withClaimPins } from '../load/claim-facts.js';
 import { cliRuleset } from '../load/product.js';
@@ -247,7 +247,7 @@ function branchFor(root: string, ctx: CommandContext): { name: string | undefine
 function ticketOfWorktree(root: string, ctx: CommandContext): string | undefined {
   if (!isLinked(root)) return undefined;
   const branch = (branchFor(root, ctx) ?? { name: currentBranch(root) }).name;
-  return branch === undefined ? undefined : ticketOfBranch(branch, ctx.snapshot.branchTemplates ?? [DEFAULT_BRANCH_TEMPLATE], (i) => Object.hasOwn(ctx.snapshot.tickets, i), ctx.snapshot.config);
+  return branch === undefined ? undefined : ticketOfBranch(branch, ctx.snapshot.branchTemplates ?? [DEFAULT_BRANCH_TEMPLATE], (i) => Object.hasOwn(ctx.snapshot.tickets, i), ctx.snapshot.config, sliceKnownIn(ctx.snapshot));
 }
 
 /** BUG-LN-14: a /clear or a /resume to another conversation frees the holds this window's claude process took, except the resumed conversation's own and the ticket whose worktree the window stands in (D-06); returns '' or one line saying why nothing was released. */

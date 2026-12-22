@@ -96,10 +96,17 @@ describe('gate.slice-link-unheld prints a next step that runs', () => {
     expect(unheld(doneOf(undefined))).toEqual([]);
   });
 
+  it('risk:regression a lower number is offered behind every higher unmarked line, which must go first; a line marked (closed) never counts', () => {
+    const step = (hint: number, links: string[], pr: number): string => unheld(doneOf([{ n: 2, pr, held: 'not', start: START, head: HEAD, hint }], links))[0].reason;
+    expect(step(12, ['- slice 2 pr #13'], 13).endsWith('next: delete each - slice 2 pr #13 line under accord/tickets/T-1/ and commit that, then run accord pr link T-1 --slice 2 12')).toBe(true);
+    expect(step(13, ['- slice 2 pr #30', '- slice 2 pr #13', '- slice 2 pr #22', '- slice 1 pr #40 tools'], 30).endsWith('next: delete each - slice 2 pr #22 and - slice 2 pr #30 line under accord/tickets/T-1/ and commit that, then run accord pr link T-1 --slice 2 13')).toBe(true);
+    expect(step(14, ['- slice 2 pr #13', '- slice 2 pr #30 (closed)'], 13).endsWith('; next: accord pr link T-1 --slice 2 14')).toBe(true);
+  });
+
   it('risk:regression gate.slice-link-mismatch takes the same next line: pr link when the group PR is the one git showed to hold, repos status with a holding link or no fact', () => {
     const link = ['- slice 1 pr #9 tools'];
     const group = (entry: Fact | undefined): string => mismatch(doneOf(entry, link))[0].reason;
-    expect(group([{ n: 1, repo: 'tools', pr: 9, held: 'not', start: START, head: HEAD, hint: 8 }]).endsWith('next: accord pr link T-1 --slice 1 8')).toBe(true);
+    expect(group([{ n: 1, repo: 'tools', pr: 9, held: 'not', start: START, head: HEAD, hint: 8 }]).endsWith('next: delete each - slice 1 pr #9 tools line under accord/tickets/T-1/ and commit that, then run accord pr link T-1 --slice 1 8')).toBe(true);
     // a hint that is not the pull request the group records is not offered
     expect(group([{ n: 1, repo: 'tools', pr: 9, held: 'not', start: START, head: HEAD, hint: 7 }]).endsWith('next: accord repos status T-1')).toBe(true);
     expect(group([{ n: 1, repo: 'tools', pr: 9, held: 'holds', start: START, head: HEAD }]).endsWith('next: accord repos status T-1')).toBe(true);

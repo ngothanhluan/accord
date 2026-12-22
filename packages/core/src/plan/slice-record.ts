@@ -126,6 +126,38 @@ export function prOf(records: SliceRecords, n: number, repo?: string): number | 
 }
 
 /**
+ * The exact pull request lines of slice `n` (of repository `repo`, or of this repository) that are not marked `(closed)` and name a higher number than `pr`, ascending: while one stands, `pr` cannot be the slice's link.
+ * None when there are no records.
+ */
+export function linesAbove(records: SliceRecords | undefined, n: number, pr: number, repo?: string): string[] {
+  return heldBy(records?.prs, keyOf(n, repo)).filter((m) => m > pr).map((m) => `- slice ${n} pr #${m}${repo === undefined ? '' : ' ' + repo}`);
+}
+
+/**
+ * The `next:` text that makes `pr` the link of slice `n` of ticket `id`: the `accord pr link` command alone, or, when higher unmarked lines stand, those lines to delete and commit first (the highest number is the link, so
+ * `accord pr link` refuses a lower one while they are there). Built from the ticket id, whole numbers and a repository name only, never from the text of a record line.
+ */
+export function linkStep(id: string, records: SliceRecords | undefined, n: number, pr: number, repo?: string): string {
+  const run = `accord pr link ${id} --slice ${n} ${pr}`;
+  const above = linesAbove(records, n, pr, repo);
+  return above.length === 0 ? `next: ${run}` : `next: delete each ${above.join(' and ')} line under accord/tickets/${id}/ and commit that, then run ${run}`;
+}
+
+/** True when `after` is `before` with one or more pull request lines taken out and nothing else changed (line endings and blank lines at the end aside): the edit `linkStep` asks a person to commit. */
+export function dropsOnlyPrLines(before: string, after: string): boolean {
+  const lines = (text: string): string[] => normaliseText(text).trimEnd().split('\n');
+  const now = lines(after);
+  let kept = 0;
+  let dropped = 0;
+  for (const line of lines(before)) {
+    if (kept < now.length && now[kept] === line) kept++;
+    else if (PR.test(line.trimEnd())) dropped++;
+    else return false;
+  }
+  return kept === now.length && dropped > 0;
+}
+
+/**
  * The slice of this repository whose `pr` lines (marked `(closed)` or not) name pull request `pr`: its number when exactly one slice does, undefined when none does or two or more do (a hand-edited record that names one pull request twice
  * says nothing). Lines that name a repository are another clone's pull requests and are not read.
  */

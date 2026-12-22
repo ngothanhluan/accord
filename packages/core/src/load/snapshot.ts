@@ -25,7 +25,7 @@ import { BUSINESS_RULES_FILE } from '../product/rules.js';
 import { isLensFile } from '../lens/spec.js';
 import { isCycleFile } from '../cycle/spec.js';
 import { parseVerification } from './verification.js';
-import { mergeSliceRecords, noSliceRecords, SLICE_RECORD_FILE, sliceRecords } from '../plan/slice-record.js';
+import { mergeSliceRecords, noSliceRecords, SLICE_RECORD_FILE, sliceRecords, startConflicts } from '../plan/slice-record.js';
 import { parseBaseline, parseDebug, parseDiscuss, parseLedger, parsePlan, parseReview } from './work.js';
 
 const CONFIG = 'accord/config.yml';
@@ -270,6 +270,18 @@ export function loadSnapshot(input: SnapshotInput, options: LoadOptions = {}): R
     ]);
     if (noSliceRecords(merged)) continue;
     work[id] = { ...entry, ledger: { ...(entry.ledger ?? parseLedger(`accord/tickets/${id}/ledger.md`, '')), slices: merged } };
+  }
+
+  // A slice with two different starts reads as one with none, and lint names the lines. The parsed records keep no line numbers, so the texts are read again, in the order of the merge above, and only for such a
+  // ticket: every other one loads as before.
+  for (const id of Object.keys(work)) {
+    const { ledger } = work[id];
+    const slices = ledger?.slices;
+    if (ledger === undefined || slices === undefined || !Object.values(slices.starts).some((shas) => shas.some((sha) => sha !== shas[0]))) continue;
+    const sources = [ledger.file, ...recordFiles.filter((r) => r.id === id).map((r) => r.file)]
+      .filter((file) => Object.hasOwn(files, file))
+      .map((file) => ({ file, text: files[file] }));
+    work[id] = { ...work[id], ledger: { ...ledger, slices: { ...slices, startConflicts: startConflicts(sources) } } };
   }
 
   return {

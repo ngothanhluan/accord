@@ -3,7 +3,7 @@
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { fetchPullHead } from '../src/load/pull-ref.js';
 import { gitRun } from './helpers/repo.js';
 import { cleanSlices, freshClone, pullRef, twoSlices } from './helpers/slice-merge.js';
@@ -85,6 +85,45 @@ it('risk:regression fetchPullHead reads a head this clone holds although the las
   } finally {
     if (was === undefined) delete process.env.GIT_TRACE;
     else process.env.GIT_TRACE = was;
+  }
+});
+
+it('risk:regression fetchPullHead remembers a failed fetch for 30 seconds, then asks origin again', () => {
+  const box = twoSlices();
+  const clone = freshClone(box.origin);
+  const trace = join(mkdtempSync(join(tmpdir(), 'accord-trace-')), 'trace.txt');
+  writeFileSync(trace, '');
+  const was = process.env.GIT_TRACE;
+  // only the clock is faked: it stands still until the test moves it
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    expect(fetchPullHead(clone, 9), 'origin has no refs/pull/9/head').toBeUndefined();
+    const failed = Date.now();
+    pullRef(box.origin, 9, box.s1);
+    vi.setSystemTime(failed + 29_000);
+    process.env.GIT_TRACE = trace;
+    expect(fetchPullHead(clone, 9), '29 seconds after the failure').toBeUndefined();
+    expect(readFileSync(trace, 'utf8'), 'no fetch yet').not.toMatch(/\bfetch\b/);
+    vi.setSystemTime(failed + 60_000);
+    expect(fetchPullHead(clone, 9), '60 seconds after the failure').toBe(box.s1);
+  } finally {
+    vi.useRealTimers();
+    if (was === undefined) delete process.env.GIT_TRACE;
+    else process.env.GIT_TRACE = was;
+  }
+});
+
+it('risk:regression fetchPullHead asks origin again when the clock was set back before the failure', () => {
+  const box = twoSlices();
+  const clone = freshClone(box.origin);
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    expect(fetchPullHead(clone, 9), 'origin has no refs/pull/9/head').toBeUndefined();
+    pullRef(box.origin, 9, box.s1);
+    vi.setSystemTime(Date.now() - 3_600_000);
+    expect(fetchPullHead(clone, 9)).toBe(box.s1);
+  } finally {
+    vi.useRealTimers();
   }
 });
 

@@ -14,7 +14,7 @@ agent; to have accord look at the repository again, run `/accord-onboard`. The s
    checkout, not from a ticket branch. On any other exit 2, show the message and stop.
 2. Run `accord config areas`, or `accord config areas <area>` when the owner typed an area id after `/accord-config`. On exit 2, show the message (it names the
    areas) and stop. Each `area:` line opens an area. Under it each key's line holds its value and what it controls, and a `proposal:` line is accord's
-   recommendation for that key with its evidence.
+   recommendation for that key with its evidence. A `suggestion:` line is a hint to show with its evidence, never a value to set by itself. A `lenses:` or `lens:` line lists the review lenses and is shown as it is: a team lens is a file, no setting.
 3. Go through the areas one at a time, in the order printed. An area whose line ends in (not walked: accord writes these) is shown and skipped: show its keys, say accord
    writes them, and go on. For any other area, show each key's value and what it controls in plain words, with the recommendation and its evidence where a
    `proposal:` line follows the key. Then ask one question per area, as `./ask.md` says: whether to change anything in this area, with what each answer does.

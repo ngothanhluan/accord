@@ -1616,7 +1616,7 @@ it('risk:regression the upgrade skill reaches its audit question when accord is 
   expect(from5, 'step 5 not found').toBeGreaterThan(from3);
   const step2 = text.slice(from2, from3);
   const current = step2.slice(step2.indexOf('When that first line'), step2.indexOf('The command is the text'));
-  expect(current).toContain('say accord is current');
+  expect(current).toContain('say no newer release was seen');
   expect(current).toContain('step 5');
   expect(current).not.toContain('and stop');
   // the other refusals of step 2 and of step 3 still stop
@@ -1625,5 +1625,5 @@ it('risk:regression the upgrade skill reaches its audit question when accord is 
   // the audit question runs the installed command when there was no new version, and names ask.md's three rules
   const step5 = text.slice(from5);
   expect(step5).toContain('in plain chat, the recommended answer first, every id glossed');
-  expect(step5).toContain('already current');
+  expect(step5).toContain('when step 3 was skipped, run `accord audit`');
 });

@@ -9,7 +9,9 @@ exists. In the `maintain` profile that something is
 `accord/assets/<id>/prototype.html`, and it is derived from what the project
 already looks like, not from a fresh idea of what it could look like. Every
 visual option of the approach stage is built through steps 1 and 2 the same
-way. This file is done when step 5 passes.
+way. This file is done when step 5
+no longer reports the missing design reference; before the owner's approval
+its command still fails for the approval itself.
 
 ## 1. Find the styles the project already has
 
@@ -21,7 +23,7 @@ are looking for the names the project uses for its colours, spacing, radii, and
 type: the prototype spends those names, and inventing new ones is a redesign the
 ticket did not ask for.
 
-If you find nothing, say so in the ticket's `## Open questions` and keep
+If you find nothing, say so on the `Derived from:` line and to the owner, and keep
 going: a prototype built from nothing has to record what it was built from
 instead.
 

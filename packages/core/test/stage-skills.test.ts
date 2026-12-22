@@ -1605,7 +1605,7 @@ it('risk:regression accord-resolve-pr is the comments procedure as its own comma
   const c = get('.claude/skills/accord-resolve-pr/SKILL.md');
   expect(c.length, 'accord-resolve-pr/SKILL.md is missing').toBeGreaterThan(0);
   const parts = [
-    "`/accord-resolve-pr <PR or ticket id>` handles the feedback on a ticket's pull request and resolves its threads; it takes a number, a link or a ticket id; with nothing, ask for it in one question and run nothing",
+    "`/accord-resolve-pr <PR or ticket id>` handles the feedback on a ticket's pull request; it takes a number, a link or a ticket id; with nothing, ask for it in one question and run nothing",
     'Given a number or a link',
     'the fix commits reach the pull request when verify pushes the branch again',
     'open and not merged', 'lane M from verify on, lane S from its step 6', 'Never read a pull request\'s comments unasked',
@@ -1758,7 +1758,7 @@ it('ac-4 the intent interview moves the evidence it replaces into a dated record
         'At step 2, before any question to the owner, read every record `accord anchor` lists under `## Research`.',
         "At step 6, before you rewrite a queued Intent, first move every line of evidence it replaces, verbatim, into a new record under `accord/research/` with `Date: <YYYY-MM-DD>` and `Repository at <sha>` in its first five lines, and list that record under the ticket's `research:` key.",
         'Never delete such a line.',
-        'Commit the record with the ticket at steps 8 and 9.',
+        'Commit the record with the ticket at step 7 of `./intent.md`.',
       ]) {
         if (!ref.includes(n)) bad.push(dir + ': research.md lacks ' + n);
       }

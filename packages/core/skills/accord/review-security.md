@@ -42,7 +42,7 @@ with no earlier round in its stretch, a ticket's only round for one, is asked li
 ## With the review stage off
 
 The security review is on the floor: a lane M, L or P ticket with the review stage off gets it once, after its last task and before
-`./verify.md`. `./build.md` and `./build-no-plan.md` send you here.
+`./verify.md`. The `Stage file:` line of `accord anchor` sends you here.
 
 1. Run `accord review-package <id> --security --out security-off.md`. When its `## Security triggers` section says
    `(none: no pattern matched)`, write nothing and go to `./verify.md`.
@@ -50,7 +50,8 @@ The security review is on the floor: a lane M, L or P ticket with the review sta
    ticket file, the `file:` path it printed and `accord/tickets/<id>/ledger.md`, as step 3 above does.
 3. Write its Must and Should findings, numbered, to a findings file outside the working tree, run
    `accord brief <id> --fix <findings file> --out security-fix-brief.md`, dispatch a fresh `accord-executor` with the path it
-   prints, and run the tests the brief names. Run the package and the lens once more over the fix, until it has no Must or Should.
+   prints, and run the tests the brief names. Run the package and the lens once more over the fix. After two fixes with a Must or Should
+   still open, stop and ask the owner: accept them, written as a Ruling with the owner's words, or one more fix, which repeats this step once.
 4. Write `Security: lens security ran at <sha>` under `## Security` in `accord/tickets/<id>/ledger.md`, with the sha of HEAD
    after the fixes, and commit. No `review.md` exists to hold it.
 

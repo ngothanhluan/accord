@@ -32,7 +32,7 @@ change no setting. Only GitHub Actions on a GitHub pull request is read; anythin
    `gh pr create --repo <repository> --head <head> --base <base> --draft --title "<title>" --body-file "<body-file>"`, as `./repos.md` says. Never merge it: merging waits
    for the owner.
 
-Then start `accord ci <id> --commit <sha>` in the background and run the suite and the verifier while it waits.
+Then start `accord ci <id> --commit <sha>` in the background, with the Bash tool's `timeout` at 7200000 (its default stops the command too early), and run the suite and the verifier while it waits.
 
 ## Wait: step 4, before the report
 
@@ -40,6 +40,7 @@ Then start `accord ci <id> --commit <sha>` in the background and run the suite a
 - Read the last line of the background `accord ci <id> --commit <sha>` once it has ended. It waits with `gh`, keeps ten minutes for a run to appear and thirty for a run to finish, and ends with one of:
   - `ci: passed <sha>: <n> runs`: every check passed.
   - `ci: failed <sha>: <workflow names>`: give the owner one line, "CI failed on `<sha>`: <the failed workflows' names>", show no report, ask for no tick, and follow `./failure.md` with the ids of the runs of those workflows (`gh run list --commit <sha> --json databaseId,workflowName` names them, read once).
+  - none of these lines: the command was stopped; CI not checked, with the reason "the wait was stopped".
   - `ci: not checked: <reason>` or `ci: unavailable: <reason>`: CI not checked, with that reason, and the workflow goes to no debug.
 - `accord ci` leaves out the workflow whose `name:` is in `.github/workflows/accord.yml`: do not wait for it here and never send it to debug, because its run on `<sha>` is red by construction (`verification.md` and the tick are committed only at step 6). Finish step 4 waits for it on the tick commit.
 - When `accord/tickets/<id>/debug.md` has an open episode (no

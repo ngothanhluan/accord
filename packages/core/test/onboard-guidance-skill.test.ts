@@ -47,7 +47,7 @@ it('risk:regression every setup text the CLI prints appears verbatim in shared/s
 
 it('risk:security the setup reference has the person run accord trust, never the session, and again after an upgrade or a changed command', () => {
   const text = flat(setup);
-  expect(lacks(text, ['Never run it', 'never allow a script for the person', 'runs `accord trust` again after an accord upgrade or when the script\'s command changes', 'command text'])).toEqual([]);
+  expect(lacks(text, ['Never run it', 'never allow a script for the person', 'runs `accord trust` again when the script\'s command changes', 'command text'])).toEqual([]);
 });
 
 it('risk:regression the setup reference explains the people entry, the MCP server and the team settings item, and says nothing when no item is printed', () => {

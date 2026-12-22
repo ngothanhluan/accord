@@ -9,10 +9,10 @@ the main session keeps every round in `accord/tickets/<id>/approach-review.md` t
 leaves no Must or Should open, or when `accord round <id> --approach` ends the loop with `Findings still open:`.
 
 Each round and each answer is one `accord record round` or `accord record mark` call (steps 2 and 5 below): the session writes no round, heading or mark of its
-own. It writes by hand only a state `accord record mark` has no answer for (`withdrawn`, `repeated as <round>.<n>`,
-`owner: "<the owner's words>"`), by replacing the state segment of that finding's line in `approach-review.md` and keeping its
-` — ` separators and marks, and, when the owner accepts the open findings, the file's last line
-`verdict: accepted-by-owner "<the owner's sentence>"`. When `accord round <id> --approach` or `accord approve` prints
+own. The owner's words on a finding go in with `accord record mark <id> <round>.<n> owner <words> --approach`, the end of a cycle with
+`accord record close <id> <words> --approach`, which writes `## Closed <words>`, and the owner's acceptance of the open findings with
+`accord record verdict <id> accepted-by-owner "<the owner's sentence>" --approach`. It writes by hand only a state `accord record mark` has no answer for
+(`withdrawn`, `repeated as <round>.<n>`), by replacing the state segment of that finding's line in `approach-review.md` and keeping its ` — ` separators and marks. When `accord round <id> --approach` or `accord approve` prints
 `Record problems:`, rewrite only how the named line is written, never a severity, state or risk. A finding stays `open` or
 `unverified` until a critic lists it after `fixed:` or `withdrawn:`, or the owner drops it; the planner's word alone closes nothing.
 
@@ -96,13 +96,12 @@ while a stop holds. On any other `refused:`, fix what it names and run it again.
    `accord record round` leaves it out from ruleset 0.24.0), a `defer to plan`
    one included, is marked `deferred`, goes to the ledger under `## Deferred`,
    and never to the planner. From round 2 (accord 0.4.1 and later) a new Must or Should
-   with none of the marks above is marked `deferred` too, with
+   with no `rests on:`, `test:`, `command:` or `risk:` line is marked `deferred` too, with
    `accord record mark <id> <round>.<n> deferred --failing-case <case> --approach`,
    which writes its line under `## Deferred` in the ledger, and goes never to the
    planner. A finding with a `risk:` mark is never deferred: it blocks in every round.
 3. **Ruled out.** When a Must would break a Veto, Decision, or Correction,
-   the option is out: append `## Closed <option>: ruled out by <round>.<n>`,
-   naming that Must, to `approach-review.md`, show the owner the other options of
+   the option is out: run `accord record close <id> "<option>: ruled out by <round>.<n>" --approach`, naming that Must, show the owner the other options of
    the ladder Ruling and ask which to take, or for a Correction, as `./ask.md` says, write the option the owner picks into
    `## Approach` as step 2 of the skill says (when this session no longer holds the planner's
    report, as the ladder section above says), commit both files, with the ledger if it changed, and start

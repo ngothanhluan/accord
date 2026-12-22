@@ -127,7 +127,7 @@ it('risk:regression the late-dependency route stops and asks, proposes a shared 
         'stop the task and ask the owner as `./ask.md` says',
         'default proposal splits the shared piece out as a small story that both stories depend on',
         '`/accord queue <idea>`',
-        'in the `depends_on` of both stories',
+        'then put its id in this story\'s `depends_on`, and tell the owner to add it to the other story\'s',
         'waits for the other story within `stale_days`',
         '`accord audit` reports it as `ticket-idle`',
         'moves the piece into this story or hands the other ticket on',

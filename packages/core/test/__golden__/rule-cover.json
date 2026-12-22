@@ -952,7 +952,7 @@
       "rule": "3. **Ruled out.** When a Must would break a Veto, Decision, or Correction, the option is out: append `## Closed <option>: ruled out by <round>.<n>`, naming that Must, to `approach-review.md`, take the first option of the ladder Ruling that is not yet ruled out, write it into `## Approach` as step 2 of the skill says (when this session no longer holds the planner's report, as the ladder section above says), commit both files, with the ledger if it changed, and start again at round 1. When no option is left, ask the owner.",
       "cover": "rule",
       "where": "packages/core/skills/accord/approach-critique.md",
-      "text": "3. **Ruled out.** When a Must would break a Veto, Decision, or Correction, the option is out: append"
+      "text": "the option is out: run `accord record close <id> \"<option>: ruled out by <round>.<n>\" --approach`"
     },
     {
       "file": "packages/core/skills/accord/approach.md",
@@ -1612,7 +1612,7 @@
       "rule": "1. **State.** Run `accord debug path`. It prints `path: <file>` and `episode: open` or `episode: none`, and creates the file empty when it is absent. Exit 2: show its message and stop; never create or change the file by hand. On `episode: open`, an earlier investigation was left open, after `/clear` for example: ask the owner, as `./ask.md` says, whether to resume it, which goes to step 2 with that episode, or to close it, which appends `## Resolved` with one line, \"abandoned\", and the owner's words, and then starts a new one. On `episode: none`, start an episode by appending `## Episode <n>` to the file, `<n>` being one more than its last episode. The file serves one investigation at a time.",
       "cover": "rule",
       "where": "packages/core/skills/debug/debug-free.md",
-      "text": "Only `accord debug path` creates it; never create, move or change it by hand.",
+      "text": "Only `accord debug path` creates it; never create or move it by hand",
       "plan": "10-28"
     },
     {
@@ -1620,7 +1620,7 @@
       "rule": "- Only `accord debug path` creates it; this route never creates or moves it.",
       "cover": "rule",
       "where": "packages/core/skills/debug/debug-free.md",
-      "text": "Only `accord debug path` creates it; never create, move or change it by hand.",
+      "text": "Only `accord debug path` creates it; never create or move it by hand",
       "plan": "10-28"
     },
     {
@@ -1925,6 +1925,153 @@
       "cover": "rule",
       "where": "packages/core/skills/accord/worktree.md",
       "text": "or follows a line `next: ...` before an `enter:` or `stop:` block: do what it says"
+    },
+    {
+      "file": "packages/core/agents/judge.md",
+      "rule": "- Read only the files you were given and the files of the working tree, and no other file outside it. A path written with backslashes names the same file as one written with forward slashes; write every path with `/`, from the repository root.",
+      "cover": "rule",
+      "where": "packages/core/agents/judge.md",
+      "text": "and no other file outside it. When a package you were given has an `Export:` line"
+    },
+    {
+      "file": "packages/core/agents/reviewer.md",
+      "rule": "- Re-review: when your caller also gives the findings you re-check, answer each first, one line each: `<r>.<n>: ADDRESSED <path>:<line>` where the fix diff makes its property hold, or `<r>.<n>: NOT ADDRESSED <path>:<line> — <what still fails>`; then report findings only inside the fix diff; anything outside it goes under `Deferred:` with its failing case and starts no round, except a `risk: security` or `risk: data-loss` finding, which is a numbered finding in every round.",
+      "cover": "rule",
+      "where": "packages/core/agents/reviewer.md",
+      "text": "then look for new findings inside the fix diff. A defect you see outside it is a numbered finding"
+    },
+    {
+      "file": "packages/core/skills/accord/SKILL.md",
+      "rule": "After `accord anchor` prints a ticket's lane and stage, read the file for them and go on at the step the anchor names. Read it again after every `/clear` or compaction, from `accord anchor` and never from memory:",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/SKILL.md",
+      "text": "read its `Stage file:` (it beats this list) and go on at the step it names"
+    },
+    {
+      "file": "packages/core/skills/accord/approach-approval.md",
+      "rule": "5. If the owner picks another option, append `## Closed <option>: the owner picked <other option>` to `accord/tickets/<id>/approach-review.md`, write that option into `## Approach` as step 2 of the skill says, go back to step 3 with that option, and ask again. On any other no, write the owner's words under `## Corrections` first, append `## Closed <option>: the owner's no` to `approach-review.md`, empty `## Approach` below its heading, go back to `./intent.md` step 7, and restart this stage at step 2. When `accord anchor` names approach off, there is no option and no `approach-review.md`: on a no, write the owner's words under `## Corrections`, go back to `./intent.md` step 7, and run only this approval again, not step 2.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/approach-approval.md",
+      "text": "run `accord record close <id> \"<option>: the owner picked <other option>\" --approach`"
+    },
+    {
+      "file": "packages/core/skills/accord/approach.md",
+      "rule": "1. Run `accord anchor`. When it prints `stages off for lane <L>:` naming approach, do not run this stage: tell the owner so in one line, skip steps 2 to 4, and run only the approval (step 5, `./approach-approval.md`), because the owner's yes stays.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/approach.md",
+      "text": "because the owner's yes stays. When a Correction or D-nn is not yet in the Intent"
+    },
+    {
+      "file": "packages/core/skills/accord/build.md",
+      "rule": "- `BLOCKED` on an architecture change: go to step 6. `BLOCKED` after three failed attempts: ask the owner, with what was tried; never dispatch a fresh executor for more tries. A new package: ask the owner.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/build.md",
+      "text": "A new package or refused write: ask the owner."
+    },
+    {
+      "file": "packages/core/skills/accord/intent-discuss.md",
+      "rule": "5. Never answer, merge or skip a gray area for the owner. A gray area whose answer changes the Intent, a criterion or a Veto stops discuss: write the owner's words under `## Corrections` and go back to step 6 of the skill.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/intent-discuss.md",
+      "text": "An answer that contradicts what the Intent, a criterion or a Veto already says stops discuss"
+    },
+    {
+      "file": "packages/core/skills/accord/plan-critique.md",
+      "rule": "4. **Converged.** The loop ends only on a round that reports no Must and no Should and leaves no Must or Should open or unverified, or on the owner's acceptance after a stop, the last line `verdict: accepted-by-owner \"<the owner's sentence>\"` of `plan-review.md`, and only when the last `accord gate plan <id>` passed (after an acceptance, run it once more): go to step 7 of the skill.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/plan-critique.md",
+      "text": "on a `refused:` that says the loop has ended, or on the owner's acceptance after a stop"
+    },
+    {
+      "file": "packages/core/skills/accord/repos.md",
+      "rule": "`accord anchor` prints `Slice: <n> of <m> in repository <name>, from <sha>` when the slice is built in another repository. Run `accord worktree slice <id> <n>`: it opens a worktree of that clone on `slice/<id>/<n>` and prints its `worktree:` folder, which the brief names as `Work dir`. An executor works only there.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/repos.md",
+      "text": "An executor works only there. When it refuses a branch it did not make"
+    },
+    {
+      "file": "packages/core/skills/accord/review-record.md",
+      "rule": "On `stop: report to owner`, printed from round 3 for a round that still reports a Should or a Must, and at the cap, show the owner what it prints: the open findings and the Approach. Say whether the open findings trace to the ticket or the plan, and ask whether to change course, accept the open findings, or allow more rounds; never report the work finished. Write the owner's answer in one of three forms:",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/review-record.md",
+      "text": "On `stop: report to owner`, show the owner what it prints: the open findings and the Approach."
+    },
+    {
+      "file": "packages/core/skills/accord/review-record.md",
+      "rule": "Before writing the verdict, run `accord round <id>`. Exit 0, or a stop whose only `Reason:` is that the cap is reached and no owner Ruling allows more, lets the verdict be written; any other stop goes to the owner as above first. When exit 0 also prints `Added code:` (after a `(final review)` round, only code added after that round counts), run that round first, headed `(added code round 1)`, before the verdict. When it prints `Re-review:`, run that re-review round, given the fixes it names, before the verdict; at the cap `accord round` stops instead, naming them, and that round needs the owner's Ruling allowing one more round (`verdict: accepted-by-owner` answers no fix).",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/review-record.md",
+      "text": "or a `refused:` that ends `write the verdict`, lets the verdict be written"
+    },
+    {
+      "file": "packages/core/skills/accord/review-security.md",
+      "rule": "3. Write its Must and Should findings, numbered, to a findings file outside the working tree, run `accord brief <id> --fix <findings file> --out security-fix-brief.md`, dispatch a fresh `accord-executor` with the path it prints, and run the tests the brief names. Run the package and the lens once more over the fix, until it has no Must or Should.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/review-security.md",
+      "text": "After two fixes with a Must or Should still open, stop and ask the owner"
+    },
+    {
+      "file": "packages/core/skills/audit/SKILL.md",
+      "rule": "1. Run `accord audit`. It reads files only and calls no model. It prints `fact:` lines (what it found), `gap:` lines (what is missing, each with `- fix:` and the one command or step that fixes it) and `gaps: <n>`. Exit 0 means it ran, whatever the gaps; on exit 2 show the message and stop.",
+      "cover": "rule",
+      "where": "packages/core/skills/audit/SKILL.md",
+      "text": "It calls no model; it may run a trusted `audit.command`"
+    },
+    {
+      "file": "packages/core/skills/audit/SKILL.md",
+      "rule": "4. Offer the other fixes, never apply them. A gap whose fix is a command may be run on the owner's yes; a gap that asks for a linter, formatter or other code or configuration change is not made here: offer to queue it as a draft ticket with `/accord queue <idea>`.",
+      "cover": "rule",
+      "where": "packages/core/skills/audit/SKILL.md",
+      "text": "except `accord trust`, which the owner runs"
+    },
+    {
+      "file": "packages/core/skills/audit/SKILL.md",
+      "rule": "- Never write a ledger mark or a baseline line here, and push nothing by hand.",
+      "cover": "rule",
+      "where": "packages/core/skills/audit/SKILL.md",
+      "text": "and push nothing but the command step 5 names"
+    },
+    {
+      "file": "packages/core/skills/config/SKILL.md",
+      "rule": "2. Run `accord config areas`, or `accord config areas <area>` when the owner typed an area id after `/accord-config`. On exit 2, show the message (it names the areas) and stop. Each `area:` line opens an area. Under it each key's line holds its value and what it controls, and a `proposal:` line is accord's recommendation for that key with its evidence.",
+      "cover": "rule",
+      "where": "packages/core/skills/config/SKILL.md",
+      "text": "A `suggestion:` line is a hint to show with its evidence"
+    },
+    {
+      "file": "packages/core/skills/debug/SKILL.md",
+      "rule": "4. **Fix.** The main session never edits product code: the fix goes through the executor path of the build stage of `/accord`. Note the HEAD sha. Write the root cause, its evidence and the reproduction test to a findings file outside the working tree and build the brief with `accord brief <id> --fix <findings file> --out fix-brief.md`. The executor starts with that failing reproduction test, greps every caller of what it changes, and fixes the root cause once in shared code, never at each caller. Dispatch a fresh `accord-executor` with the path its `file:` line prints. `BLOCKED` on a test that is not a criterion test: ask the owner, as there is no plan task to re-plan. Route every other stop as the build stage of `/accord` does.",
+      "cover": "rule",
+      "where": "packages/core/skills/debug/SKILL.md",
+      "text": "At stage `intent` or `plan` fix nothing"
+    },
+    {
+      "file": "packages/core/skills/debug/debug-free.md",
+      "rule": "2. **Root cause.** No fix before a root cause. Dispatch a fresh `accord-debugger` with the path of the state file, in place of a ticket file, and the failing command and its output, or the report alone when it gives neither. It writes its episode in that file. When the last episode of the file starts with the line `./resume.md` names, the debugger stalled: resume it per `./resume.md`, with the path of the state file in place of `debug.md`. It returns the root cause with evidence, the failing reproduction test it proposes, and the hypotheses ruled out. A root cause without evidence is a hypothesis: dispatch once more with the path of the state file. A second return without evidence: stop and ask the owner with the ranked hypotheses and what was ruled out.",
+      "cover": "rule",
+      "where": "packages/core/skills/debug/debug-free.md",
+      "text": "starts with the line `<!-- accord: unfinished -->`, the debugger stalled"
+    },
+    {
+      "file": "packages/core/skills/resolve-pr/SKILL.md",
+      "rule": "description: Use when someone asks to handle the feedback on a pull request. A fresh read-only judge checks every comment before any fix, fixes what holds through the ticket's stages, and replies are posted only after the owner's yes.",
+      "cover": "rule",
+      "where": "packages/core/skills/resolve-pr/SKILL.md",
+      "text": "handle the feedback on a ticket's pull request. A fresh read-only judge checks every comment"
+    },
+    {
+      "file": "packages/core/skills/resolve-pr/SKILL.md",
+      "rule": "state` prints `OPEN`): lane M from verify on, lane S from its step 6. Never",
+      "cover": "rule",
+      "where": "packages/core/skills/resolve-pr/SKILL.md",
+      "text": "With no such ticket, or at an earlier stage, say so, fix nothing"
+    },
+    {
+      "file": "packages/core/skills/shared/walk.md",
+      "rule": "3. Run `accord config set <key> '<value>'` only after the user's yes, or with a value the user gives. `config set` stores the text it is given, quotes included, so pass the bare value in single quotes (so the shell keeps it as one argument). A printed value that is a JSON string is passed without its outer double quotes (the printed `proposal: git.merge = \"squash\"` is run as `accord config set git.merge 'squash'`); a printed `[` or `{` collection is passed as printed. A value the user types is passed as typed, never wrapped in quotes of its own. Show its `changed:` line and every line after it verbatim, and say in one sentence what each added line keeps working. When it exits 2, show its reason and ask again or skip. On a no, write nothing; never edit `accord/config.yml` by hand, never set a value the user did not confirm, and never take silence or \"whatever\" for a yes.",
+      "cover": "rule",
+      "where": "packages/core/skills/shared/walk.md",
+      "text": "set `commits.message` once, as a `{` collection holding both"
     }
   ],
   "legacy": [

@@ -5,11 +5,12 @@ kind: reference
 # The critique loop
 
 `./plan.md` step 5 runs this loop: an `accord-critic` in a fresh context checks `plan.md` against the ticket, and the main session keeps every round in
-`accord/tickets/<id>/plan-review.md` through `accord record round` and `accord record mark`. It is done when a round leaves no Must or Should open, or when the owner accepts what is open after a stop.
+`accord/tickets/<id>/plan-review.md` through `accord record round` and `accord record mark`. It is done when a round leaves no Must or Should open, when `accord round <id> --plan` says the loop has ended, or when the owner accepts what is open after a stop.
 
 Each round and each answer is one `accord record round` or `accord record mark` call (steps 2 and 5 below): the session writes no round, heading, mark or separator of its own.
-It writes by hand only a state `accord record mark` has no answer for (`withdrawn`, `repeated as <round>.<n>`, `open, owner: "<the owner's words>"`, `owner: "<the owner's words>"`)
-and, when the owner accepts the open findings, the file's last line `verdict: accepted-by-owner "<the owner's sentence>"`.
+The owner's words that close a finding go in with `accord record mark <id> <round>.<n> owner <words> --plan`, and the owner's acceptance of the open findings with
+`accord record verdict <id> accepted-by-owner "<the owner's sentence>" --plan`. It writes by hand only a state `accord record mark` has no answer for
+(`withdrawn`, `repeated as <round>.<n>`, `open, owner: "<the owner's words>"`).
 When `accord round <id> --plan` refuses a line of `plan-review.md`, rewrite only how that line is written, never a severity, state or risk.
 A finding stays `open` or `unverified` until a critic lists it after `fixed:` or `withdrawn:`, or the owner drops it; the planner's word alone closes
 nothing. A round with no findings is `No findings`. Only the sections after the last `## Closed` line count; step 8 of the skill appends that line.
@@ -73,8 +74,7 @@ On a `refused:` that says the loop has ended, the loop is over: go to step 7 of 
    `accord record round` leaves it out from ruleset 0.24.0).
    From round 2 (accord 0.4.1 and later), and from round 1 under the plan
    checker or the security critic when `accord round <id> --plan` refuses round 2 naming such a
-   finding, a new Must or Should with none of the marks above is marked
-   `deferred` too, with
+   finding, a new Must or Should with no `rests on:`, `test:`, `command:` or `risk:` line is marked `deferred` too, with
    `accord record mark <id> <round>.<n> deferred --failing-case <case> --plan`,
    which writes its line under `## Deferred` in the ledger, and goes never to
    the planner. A finding with a
@@ -92,10 +92,8 @@ On a `refused:` that says the loop has ended, the loop is over: go to step 7 of 
    lists it after `fixed:`. On drop its state becomes
    `owner: "<the owner's words>"`, which closes it.
 4. **Converged.** The loop ends only on a round that reports no Must
-   and no Should and leaves no Must or Should open or unverified, or on
-   the owner's acceptance after a stop, the last line
-   `verdict: accepted-by-owner "<the owner's sentence>"` of
-   `plan-review.md`, and only when the last `accord gate plan <id>`
+   and no Should and leaves no Must or Should open or unverified, on a `refused:` that says the loop has ended, or on
+   the owner's acceptance after a stop, and only when the last `accord gate plan <id>`
    passed (after an acceptance, run it once more): go to step 7 of the
    skill.
 5. **Fix.** Otherwise commit `plan.md` and `plan-review.md` with the

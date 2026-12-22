@@ -65,7 +65,7 @@ Read before you start: the ticket `accord/tickets/<id>.md`.
 7. **Write back** your understanding. Separate what the owner said from what
    you assumed, and invite correction. From ruleset 0.24.0 the assumptions
    include the parts, the smallest version and the expected size of step 3. Then commit `accord/tickets/<id>.md`,
-   with the ledger if it changed.
+   with the ledger if it changed and every record its `research:` key lists.
 
 8. **Discuss.** Run `accord gate ready <id>` and read its exit code. On exit 2 stop and report what it printed to the owner: it says
    nothing about discuss. When it names `gate.discuss-missing` or `gate.discuss-unmapped`, follow `./intent-discuss.md`; when it

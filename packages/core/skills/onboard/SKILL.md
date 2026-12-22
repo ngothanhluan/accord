@@ -33,7 +33,7 @@ repository. `accord init` only proposes: it writes nothing to `accord/config.yml
 9. Ask one question the same way: whether to run `accord audit` now. Say what it does: it reads
    the repository's files and reports what a machine can see about its conventions and its accord setup, each gap with
    its fix, and it changes nothing. On no, run nothing, and say that `/accord-audit` runs it any time. On yes, run
-   `accord audit` and show each `gap:` line with its `- fix:`; when a `conventions-empty` or `conventions-thin` gap is
+   `accord audit` with a `timeout` of 600000 and show each `gap:` line with its `- fix:`; when a `conventions-empty` or `conventions-thin` gap is
    listed, offer the conventions draft that `/accord-audit` makes, and run nothing else unasked. Then say that the first ticket starts with `/accord <request>`; when a tracker is set, also offer to start it from one of the tracker's issues with `/accord <issue key or link>`, which links the issue and reads it in the interview.
 
 ## Rules

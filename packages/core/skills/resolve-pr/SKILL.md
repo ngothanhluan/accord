@@ -1,6 +1,6 @@
 ---
 name: accord-resolve-pr
-description: Use when someone asks to handle the feedback on a pull request. A fresh read-only judge checks every comment before any fix, fixes what holds through the ticket's stages, and replies are posted only after the owner's yes.
+description: Use when someone asks to handle the feedback on a ticket's pull request. A fresh read-only judge checks every comment before any fix, fixes what holds through the ticket's stages, and replies are posted only after the owner's yes.
 license: MIT
 argument-hint: "<PR | ticket id>"
 kind: skill
@@ -9,14 +9,14 @@ loads: [accord/ids.md, accord/worktree.md, shared/ask.md, shared/failure.md, sha
 
 # Comments on a ticket's pull request
 
-`/accord-resolve-pr <PR or ticket id>` handles the feedback on a ticket's pull request and resolves its threads; it takes a number, a link or a ticket id; with nothing, ask for it in one question and run nothing.
+`/accord-resolve-pr <PR or ticket id>` handles the feedback on a ticket's pull request; it takes a number, a link or a ticket id; with nothing, ask for it in one question and run nothing.
 
-This applies when someone asks you to handle the comments on ticket <id>'s
-pull request while it is open and not merged (`gh pr view <branch> --json
-state` prints `OPEN`): lane M from verify on, lane S from its step 6. Never
+This applies while ticket <id>'s pull request is open and not merged
+(`gh pr view <branch> --json state` prints `OPEN`): lane M from verify on, lane S from its step 6.
+With no such ticket, or at an earlier stage, say so, fix nothing and offer `/accord <the change wanted>`. Never
 read a pull request's comments unasked. Given a number or a link, <id> is the
 ticket whose `branch` in `accord status --json` is the pull request's
-branch (`gh pr view <link> --json headRefName`); a head `slice/<id>/<k>` is slice k of ticket <id> (slice 1 is the claim
+branch (`gh pr view <link> --json headRefName`); a head `slice/<id>/<k>` is slice k of ticket <id> (the first here is the claim
 branch), and the work is on that slice: `accord worktree slice <id> <k>`. Work in the ticket's worktree: when
 this session is not in it, first run `accord worktree open <id> --continue`
 and follow `./worktree.md`, then step 2 of the Continue steps of `/accord` only (`accord anchor`); after a `stop:`

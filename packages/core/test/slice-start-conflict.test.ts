@@ -1,10 +1,13 @@
 // lint.slice-start-conflict: a slice with two different recorded starts reads as one with none, so lint names the lines. These are its edges: what is no conflict, where the lines are read from, what is not a line, and who is not warned.
+// The last case holds the text of the finding and the snapshot field as the goldens of a fixture folder.
+import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { lintSnapshot, loadSnapshot } from '../src/index.js';
 import type { Finding } from '../src/model/finding.js';
 import type { RepoSnapshot } from '../src/model/snapshot.js';
 import { CONFIG, building, done } from '../../../test/helpers/lane.js';
 import type { Files } from '../../../test/helpers/lane.js';
+import { readFixture, stableJson, variants } from './helpers/fixture.js';
 
 const RULE = 'lint.slice-start-conflict';
 const LEDGER = 'accord/tickets/T-1/ledger.md';
@@ -70,4 +73,19 @@ it('risk:regression `strictness.levels` with `lint.slice-start-conflict: off` si
   const s = load(TWO_STARTS, building, off);
   expect(conflicts(s)).toHaveLength(1);
   expect(found(s)).toEqual([]);
+});
+
+it('risk:regression the fixture folder lints to its one warning, naming both record files, and equals its two goldens in all five readings', () => {
+  const v = variants(readFixture('slice-start-conflict'));
+  // read as plain files, so `vitest -u` cannot rewrite what this case compares
+  const golden = (kind: string): string => readFileSync(new URL(`./__golden__/slice-start-conflict.${kind}.json`, import.meta.url), 'utf8');
+  const result = lintSnapshot(loadSnapshot(v.lf));
+
+  expect(result.findings).toHaveLength(1);
+  expect(result.findings[0]).toMatchObject({ rule: RULE, level: 'warning' });
+  expect(result.findings[0].reason).toContain('accord/tickets/ST-9/slices/2.md:2 (');
+  expect(result.findings[0].reason).toContain('accord/tickets/ST-9/slices/claim.md:2 (');
+  expect(stableJson(result)).toBe(golden('lint'));
+  expect(stableJson(loadSnapshot(v.lf))).toBe(golden('snapshot'));
+  for (const reading of [v.crlf, v.bomCrlf, v.mixed, v.backslash]) expect(stableJson(lintSnapshot(loadSnapshot(reading)))).toBe(stableJson(result));
 });

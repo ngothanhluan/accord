@@ -1,0 +1,265 @@
+{
+  "config": {
+    "accord": "0.36.1",
+    "design": {
+      "tokens": ""
+    },
+    "profile": "build",
+    "roles": [
+      "ba",
+      "dev"
+    ],
+    "runtimes": [
+      "claude",
+      "codex",
+      "cursor",
+      "copilot"
+    ],
+    "tracker": {
+      "adapter": "none"
+    }
+  },
+  "errors": [],
+  "files": {},
+  "tickets": {
+    "ST-9": {
+      "file": "accord/tickets/ST-9.md",
+      "frontmatter": {
+        "id": "ST-9",
+        "lane": "M",
+        "status": "open",
+        "title": "Export",
+        "type": "story",
+        "ui": false
+      },
+      "id": "ST-9",
+      "requirements": [],
+      "scenarios": [
+        {
+          "acTag": "ac-1",
+          "keyword": "Scenario",
+          "line": 18,
+          "name": "export writes a csv",
+          "steps": [
+            "Given a report",
+            "When the owner exports it",
+            "Then a csv file is written"
+          ],
+          "tags": [
+            "@ac-1",
+            "@test:export#writes-csv"
+          ]
+        },
+        {
+          "acTag": "ac-2",
+          "keyword": "Scenario",
+          "line": 24,
+          "name": "commas are escaped",
+          "steps": [
+            "Given a cell with a comma",
+            "When the owner exports it",
+            "Then the cell is quoted"
+          ],
+          "tags": [
+            "@ac-2",
+            "@test:export#escapes-commas"
+          ]
+        }
+      ],
+      "sections": [
+        {
+          "heading": "Intent",
+          "line": 9,
+          "lines": [
+            {
+              "line": 10,
+              "text": "Owners can export their report as CSV."
+            },
+            {
+              "line": 11,
+              "text": "Expected size: 5 tasks"
+            },
+            {
+              "line": 12,
+              "text": ""
+            }
+          ]
+        },
+        {
+          "heading": "Acceptance criteria",
+          "line": 13,
+          "lines": [
+            {
+              "line": 14,
+              "text": "```gherkin"
+            },
+            {
+              "line": 15,
+              "text": "Feature: Export"
+            },
+            {
+              "line": 16,
+              "text": ""
+            },
+            {
+              "line": 17,
+              "text": "  @ac-1 @test:export#writes-csv"
+            },
+            {
+              "line": 18,
+              "text": "  Scenario: export writes a csv"
+            },
+            {
+              "line": 19,
+              "text": "    Given a report"
+            },
+            {
+              "line": 20,
+              "text": "    When the owner exports it"
+            },
+            {
+              "line": 21,
+              "text": "    Then a csv file is written"
+            },
+            {
+              "line": 22,
+              "text": ""
+            },
+            {
+              "line": 23,
+              "text": "  @ac-2 @test:export#escapes-commas"
+            },
+            {
+              "line": 24,
+              "text": "  Scenario: commas are escaped"
+            },
+            {
+              "line": 25,
+              "text": "    Given a cell with a comma"
+            },
+            {
+              "line": 26,
+              "text": "    When the owner exports it"
+            },
+            {
+              "line": 27,
+              "text": "    Then the cell is quoted"
+            },
+            {
+              "line": 28,
+              "text": "```"
+            },
+            {
+              "line": 29,
+              "text": ""
+            }
+          ]
+        },
+        {
+          "heading": "Vetoes",
+          "line": 30,
+          "lines": [
+            {
+              "line": 31,
+              "text": "- No new dependency."
+            },
+            {
+              "line": 32,
+              "text": ""
+            }
+          ]
+        },
+        {
+          "heading": "Decisions",
+          "line": 33,
+          "lines": [
+            {
+              "line": 34,
+              "text": "- D-01 Use the existing writer — \"reuse what we have\""
+            },
+            {
+              "line": 35,
+              "text": ""
+            }
+          ]
+        },
+        {
+          "heading": "Corrections",
+          "line": 36,
+          "lines": [
+            {
+              "line": 37,
+              "text": ""
+            }
+          ]
+        },
+        {
+          "heading": "Open questions",
+          "line": 38,
+          "lines": [
+            {
+              "line": 39,
+              "text": "- [x] Delimiter? Comma."
+            },
+            {
+              "line": 40,
+              "text": ""
+            }
+          ]
+        },
+        {
+          "heading": "Approach",
+          "line": 41,
+          "lines": [
+            {
+              "line": 42,
+              "text": "Extend the existing report writer with a csv mode."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "tree": [
+    "accord/config.yml",
+    "accord/tickets/ST-9.md",
+    "accord/tickets/ST-9/slices/2.md",
+    "accord/tickets/ST-9/slices/claim.md"
+  ],
+  "verifications": {},
+  "work": {
+    "ST-9": {
+      "ledger": {
+        "done": {},
+        "file": "accord/tickets/ST-9/ledger.md",
+        "rulings": [],
+        "slices": {
+          "prs": {},
+          "startConflicts": [
+            {
+              "lines": [
+                {
+                  "file": "accord/tickets/ST-9/slices/2.md",
+                  "line": 2,
+                  "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                },
+                {
+                  "file": "accord/tickets/ST-9/slices/claim.md",
+                  "line": 2,
+                  "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                }
+              ],
+              "n": 2
+            }
+          ],
+          "starts": {
+            "2": [
+              "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

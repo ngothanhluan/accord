@@ -78,3 +78,17 @@ it('risk:regression fetchPullHead against an origin with no such pull request re
   // a folder that is no repository, and a repository with no origin, give no answer either
   expect(fetchPullHead(mkdtempSync(join(tmpdir(), 'accord-pr-none-')), 9)).toBeUndefined();
 });
+
+it('risk:regression fetchPullHead still reads the cached head on a plain ask after a refresh of that number failed', () => {
+  const box = twoSlices();
+  pullRef(box.origin, 7, box.s1);
+  const clone = freshClone(box.origin);
+  expect(fetchPullHead(clone, 7)).toBe(box.s1);
+  gitRun(box.origin, 'update-ref', '-d', 'refs/pull/7/head');
+  const why: string[] = [];
+  const failed = (reason: 'no-ref' | 'unreachable'): void => void why.push(reason);
+  expect(fetchPullHead(clone, 7, { refresh: true, failed }), 'a refresh asks origin, which has lost the ref').toBeUndefined();
+  expect(why).toEqual(['no-ref']);
+  expect(fetchPullHead(clone, 7, { failed }), 'the cached head answers the next plain ask').toBe(box.s1);
+  expect(why, 'the plain ask reported no failure').toEqual(['no-ref']);
+});

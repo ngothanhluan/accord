@@ -83,9 +83,8 @@ it('risk:security lane S review rounds add the security reviewer as lane M does,
       for (const p of lacks(flat(f.text), [
         'when the round\'s package lists a security trigger, add a security reviewer',
         './review-security.md',
-        // `accord record round` writes the line itself when no pattern matched; the security reviewer's reply brings the other one
-        '`No findings`, the round\'s `Security:` line and each',
-        '`--lens security --append`',
+        'in every round write the round\'s `Security:` line',
+        '`Security: no pattern matched` when the package lists none',
       ]))
         bad.push(f.path + ' lacks ' + p);
   }

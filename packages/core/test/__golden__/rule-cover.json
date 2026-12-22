@@ -2015,7 +2015,7 @@
       "rule": "1. Run `accord audit`. It reads files only and calls no model. It prints `fact:` lines (what it found), `gap:` lines (what is missing, each with `- fix:` and the one command or step that fixes it) and `gaps: <n>`. Exit 0 means it ran, whatever the gaps; on exit 2 show the message and stop.",
       "cover": "rule",
       "where": "packages/core/skills/audit/SKILL.md",
-      "text": "It calls no model; it may run a trusted `audit.command`"
+      "text": "It calls no model; set `timeout` 600000."
     },
     {
       "file": "packages/core/skills/audit/SKILL.md",

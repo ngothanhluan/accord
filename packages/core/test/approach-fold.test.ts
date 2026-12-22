@@ -100,8 +100,8 @@ it('risk:complex-branching a resumed or revised approach round keeps its option 
   holds(flat(agent('planner')), ['you keep that option and its name, revise only it, and pick no other', 'that option alone with no `Recommended` line', 'draft the named one from that entry and the code']);
   holds(flat(skillFile(stagePath('approach'))), [G, 'ends the round, as `./approach-critique.md` says']);
   // ST-LN-91 plan 03-05: the owner's yes, with its two Closed headings, lives in approval.md.
-  holds(flat(skillFile(stagePath('approach', 'approval'))), ['`## Closed <option>: the owner picked <other option>`', "`## Closed <option>: the owner's no`"]);
-  holds(flat(skillFile(stagePath('approach', 'critique'))), [LADDER, J, M, N, '`## Closed <option>: ruled out by <round>.<n>`', 'the name of the option `## Approach` names', 'show the owner the other options of the ladder Ruling and ask which to take, or for a Correction, as `./ask.md` says']);
+  holds(flat(skillFile(stagePath('approach', 'approval'))), ['`accord record close <id> "<option>: the owner picked <other option>" --approach`', '`accord record close <id> "<option>: the owner\'s no" --approach`']);
+  holds(flat(skillFile(stagePath('approach', 'critique'))), [LADDER, J, M, N, '`accord record close <id> "<option>: ruled out by <round>.<n>" --approach`', 'the name of the option `## Approach` names', 'show the owner the other options of the ladder Ruling and ask which to take, or for a Correction, as `./ask.md` says']);
 });
 
 it('risk:data-loss every approach commit carries the ledger when it changed, so the pushed branch holds the deferred findings', () => {

@@ -89,7 +89,7 @@ export function ownerDeferred(ledgerText: string, known: (id: string) => boolean
   return [...items.filter((i) => i.rating === 'Must'), ...items.filter((i) => i.rating === 'Should')];
 }
 
-/** The text an owner's mark adds to a line: ` → declined`, ` → #<n>` or ` → <id>`; a bare number is prose (08.9.1 D-03). */
+/** The text an owner's mark adds to a line: ` → declined`, ` → #<n>` or ` → <id>`; a bare number is prose. */
 const addsMark = (added: string): boolean => {
   const token = DEFERRED_MARK.exec(added);
   return token !== null && token.index === 0 && (token[1] === 'declined' || HASH_DIGITS.test(token[1]) || (LEGACY_ID.test(token[1]) && !DIGITS.test(token[1])));

@@ -2,6 +2,7 @@
 // Plain records and arrays, never Map/Set, so JSON.stringify of a snapshot is the golden (D-54).
 import type { SubjectName } from '../commits/subjects.js';
 import type { LensMode } from '../lens/spec.js';
+import type { SliceRecords } from '../plan/slice-record.js';
 import type { SlopHit } from '../slop/match.js';
 import type { LoadFinding } from './finding.js';
 
@@ -397,6 +398,8 @@ export interface Ledger {
   // the owner's answers to proposals, from the `## Product` section: `- yes: <proposed line>` and `- no: <proposed line> — <reason>` (the line is cut at the last ` — `; a proposal's own ` — ` is rejoined when it is matched); absent when there are none
   product?: { yes: string[]; no: { line: string; reason: string }[] };
   conventions?: string[]; // the non-blank lines of the `## Conventions` section as written, comments and fences left out; absent when there are none
+  // the committed start and pull request of each slice (`- slice <n> start <sha>[ <repo>]`, `- slice <n> pr #<N>[ <repo>]`), keyed `<n>` or `<n> <repo>`, merged from the `## Slices` section of ledger.md and of every record file `slices/claim.md` / `slices/<k>.md` of the ticket; absent when none holds a valid line
+  slices?: SliceRecords;
 }
 
 export interface Review {
@@ -647,14 +650,14 @@ export interface RepoSnapshot {
   // ticket file is no evidence of when work began. Absent when the host supplies none (no such commit, no git); read only through claimPinBefore.
   claimPins?: Record<string, ClaimPin>;
   // Phase 10 D-06 (per slice), T-10-05: host-supplied by `accord round` and `accord gate done` for a lane M ticket claimed at or after REVIEW_BUDGET_FROM whose plan has `## Slice` sections: `before` is the number of review round heads (record
-  // order, every cycle) at or before the start of the slice in work, so the budget counts only the rounds after them; `error` when git could not say where the slice starts, and then every round of the cycle counts (fail closed). Absent when the
+  // order, every cycle) at or before the start of the slice in work, so the budget counts only the rounds after them; `error` from a host that could not place the start at all (the budget then counts every round of the cycle, and the slice checks take the newest round as round 1 of the slice; the CLI reads the rounds instead and gives `before`). Absent when the
   // host supplies none (no slices, no version 2 record, a ticket claimed earlier, a slice of another repository).
   sliceRounds?: Record<string, { before: number } | { error: string }>;
   // GitHub #523 (item 3), from SLICE_CHECKS_FROM: host-supplied by `accord review-package` on a slice branch and by `accord gate done` for slice `n` (2 or more) of a sliced lane M, L or P ticket: for each earlier slice of this repository whose
   // delivered files slice `n`'s own diff changes, the slice number, those files (ticket records and the config's `generated:` paths left out) and whether that slice's tip is already an ancestor of the default ref (`merged`, a git proxy). `n` is
   // the slice the fact was read for. `round` is the record index (1-based, every cycle) of the first round of that slice whose recorded head already changes those files, so the slice-integration lens is asked of the round whose range holds the change;
-  // absent when only commits after the last recorded round change them. `error` when git could not read a slice range, and then every earlier slice counts as touched (fail closed). Absent when the host supplies none (no slices, a claim before the cut-off, a slice of another repository).
-  sliceTouched?: Record<string, { n: number; touched: { slice: number; files: string[]; merged: boolean; round?: number }[] } | { error: string }>;
+  // absent when only commits after the last recorded round change them. `warnings` holds one line for each earlier slice whose branch and pull request head could not be read, and then every file slice `n` changes is listed as touching it; set only when non-empty. `error` when a slice has no place in the plan, no start can be said or git fails, and then every earlier slice counts as touched (fail closed). Absent when the host supplies none (no slices, a claim before the cut-off, a slice of another repository).
+  sliceTouched?: Record<string, { n: number; touched: { slice: number; files: string[]; merged: boolean; round?: number }[]; warnings?: string[] } | { error: string }>;
   // Phase 10 D-14, T-10-07: host-supplied by `accord round --approach` and `--plan` for a ticket claimed at or after DOES_NOT_HOLD_FROM: for each `<path>:<line>` a finding of its plan or approach record answers `does not hold`, whether the place exists in
   // the working tree (a relative path inside it, no `..`, no link, a regular file with at least that many lines). A place with no entry is not known to exist. Absent when the host supplies none.
   places?: Record<string, Record<string, boolean>>;

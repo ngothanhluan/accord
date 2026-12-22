@@ -15,6 +15,7 @@ import { doneOnDefaultBranch, doneRefusal } from '../load/done-on-default.js';
 import { sliceHomeOf } from '../load/slice-size.js';
 import { sliceStageOf } from '../load/slice-stage.js';
 import { archivedOn } from '../load/archive-facts.js';
+import { withHoldsLock } from '../load/lock.js';
 import { readRepoPaths, resolveRepo, samePath } from '../load/repos.js';
 import { dropSlices, readSlices, sliceBranch, sliceOfBranch } from '../load/slices.js';
 import type { SliceRecord } from '../load/slices.js';
@@ -226,35 +227,19 @@ interface Hold extends Session {
   folder?: string;
 }
 
-/** D-14: run `fn` with `<git-common-dir>/accord` under the exclusive lock that guards the holds file and the worktree record. */
-function withLock<T>(root: string, fn: (dir: string) => T): T {
-  const dir = git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']).trim() + '/accord';
-  const lock = dir + '/holds.lock';
-  mkdirSync(dir, { recursive: true });
-  const stop = Date.now() + 2000;
-  let fd: number | undefined;
-  while (fd === undefined) {
-    try {
-      fd = openSync(lock, 'wx');
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
-      if (Date.now() > stop) {
-        throw new UsageError('the hold file is locked by another accord command: ' + lock + ' - if none is running, delete that file');
-      }
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
-    }
-  }
-  try {
-    return fn(dir);
-  } finally {
-    closeSync(fd);
-    rmSync(lock, { force: true });
-  }
-}
+/** The folder that holds the holds file and the worktree record: `<git-common-dir>/accord`. */
+const accordFolder = (root: string): string => git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']).trim() + '/accord';
+
+/** The error a held holds lock becomes in this command: a usage error, so the exit code stays 2, with the lock's own cause kept. */
+const heldLock = (message: string, cause: unknown): Error => {
+  const e = new UsageError(message);
+  e.cause = cause;
+  return e;
+};
 
 /** D-14: run `fn` on the holds file under an exclusive lock; `fn` returns the new object or undefined for no write. */
 export function withHolds(root: string, fn: (holds: Record<string, Hold>) => Record<string, Hold> | undefined): void {
-  withLock(root, (dir) => {
+  withHoldsLock(accordFolder(root), (dir) => {
     const file = dir + '/holds';
     let holds: Record<string, Hold> = {};
     if (existsSync(file)) {
@@ -275,7 +260,7 @@ export function withHolds(root: string, fn: (holds: Record<string, Hold>) => Rec
       writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n');
       renameSync(tmp, file);
     }
-  });
+  }, heldLock);
 }
 
 /** One readable line of the worktree record: `<id>\t<path>`, or `<id>\t<path>\t<repo>` for a worktree of another repository's clone (Phase 08.9.3 D-10). */
@@ -312,12 +297,12 @@ function writeRecord(file: string, text: string): void {
 /** Record a worktree accord just created (with `repo`, a worktree of that repository's clone); a path already in the record is not written twice. Throws when `repo` is no repository name. */
 export function recordWorktree(root: string, id: string, path: string, repo?: string): void {
   if (repo !== undefined && !REPO_NAME.test(repo)) throw new UsageError('not a repository name: ' + repo);
-  withLock(root, (dir) => {
+  withHoldsLock(accordFolder(root), (dir) => {
     const file = dir + '/worktrees';
     const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
     if (parseRecord(text).some((e) => norm(e.path) === norm(path))) return;
     writeRecord(file, (text === '' || text.endsWith('\n') ? text : text + '\n') + `${id}\t${path}${repo === undefined ? '' : '\t' + repo}\n`);
-  });
+  }, heldLock);
 }
 
 /** The record without a lock (it is written by rename); a missing file gives `[]`. `dir` is `<git-common-dir>/accord` when the caller already has it. */
@@ -328,7 +313,7 @@ export function readRecorded(root: string, dir?: string): Recorded[] {
 
 /** Drop the record lines whose path is `path` (the path column only); nothing is written when there are none. */
 export function dropRecorded(root: string, path: string): void {
-  withLock(root, (dir) => {
+  withHoldsLock(accordFolder(root), (dir) => {
     const file = dir + '/worktrees';
     if (!existsSync(file)) return;
     const lines = readFileSync(file, 'utf8').split('\n');
@@ -337,7 +322,7 @@ export function dropRecorded(root: string, path: string): void {
       return !(e !== undefined && norm(e.path) === norm(path));
     });
     if (keep.length !== lines.length) writeRecord(file, keep.join('\n'));
-  });
+  }, heldLock);
 }
 
 /** `recordWorktree` that never fails the command: a failure is named and the command goes on. */

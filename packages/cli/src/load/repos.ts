@@ -4,14 +4,15 @@
 // accord never clones (D-02); a missing clone is reported with the exact `git clone` line to run and the `accord repos set` line that gives an existing one.
 // A leaf module like slices.ts (it imports no load/fs.ts, so fs.ts can import it); it returns `{ refused }` text instead of throwing UsageError, and a failed write throws a plain Error.
 import { execFileSync } from 'node:child_process';
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
-import { sameRepository } from '@accord-dev/accord-core';
+import { REPO_NAME, sameRepository } from '@accord-dev/accord-core';
 import type { AccordConfig } from '@accord-dev/accord-core';
 import { gitDirsOf } from './gitdir.js';
+import { withHoldsLock } from './lock.js';
 
-/** The name a repository goes by in `repos:`: the schema's pattern (two characters or more of a-z, 0-9, -, starting with a letter). */
-export const REPO_NAME = /^[a-z][a-z0-9-]+$/;
+/** The name a repository goes by in `repos:` is core's pattern; it is re-exported so the repos command keeps its import from here. */
+export { REPO_NAME };
 /** An absolute posix path: `/x/y` or `C:/x/y`, with no backslash, no line break and no tab (a tab would split the line). */
 const POSIX_ABSOLUTE = /^(?:\/|[A-Za-z]:\/)[^\\\r\n\t]*$/;
 const LINE = /^([a-z][a-z0-9-]+)\t((?:\/|[A-Za-z]:\/)[^\\\r\n\t]*)$/;
@@ -74,30 +75,6 @@ export function readRepoPaths(root: string): RepoPath[] {
   }
 }
 
-/** The same exclusive lock `accord worktree` takes for the holds file and the worktree record (`holds.lock`): no second lock file, so no two accord commands write the records at once. */
-function withLock<T>(root: string, fn: (dir: string) => T): T {
-  const dir = folderOf(root);
-  const lock = dir + '/holds.lock';
-  mkdirSync(dir, { recursive: true });
-  const stop = Date.now() + 2000;
-  let fd: number | undefined;
-  while (fd === undefined) {
-    try {
-      fd = openSync(lock, 'wx');
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
-      if (Date.now() > stop) throw new Error('the hold file is locked by another accord command: ' + lock + ' - if none is running, delete that file', { cause: e });
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
-    }
-  }
-  try {
-    return fn(dir);
-  } finally {
-    closeSync(fd);
-    rmSync(lock, { force: true });
-  }
-}
-
 function write(file: string, text: string): void {
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, text);
@@ -111,7 +88,7 @@ function write(file: string, text: string): void {
 export function storeRepoPath(root: string, name: string, path: string): void {
   if (!REPO_NAME.test(name)) throw new Error('not a repository name: ' + name);
   if (!POSIX_ABSOLUTE.test(path)) throw new Error('not an absolute posix path: ' + path);
-  withLock(root, (dir) => {
+  withHoldsLock(folderOf(root), (dir) => {
     const file = dir + '/repos';
     const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
     const kept = text.split('\n').filter((l, i, all) => !(i === all.length - 1 && l === '') && LINE.exec(l)?.[1] !== name);

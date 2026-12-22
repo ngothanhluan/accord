@@ -102,7 +102,8 @@ it('risk:regression slice 2 opens stacked on the claim branch, is recorded, and 
   expect(r.code).toBe(0);
   expect(r.out).toBe('branch: slice/ST-9/2\nbase: t/ST-9\n');
   expect(branchIn(box.wt)).toBe('slice/ST-9/2');
-  expect(gitRun(box.wt, 'rev-parse', 'slice/ST-9/2').trim()).toBe(box.tip);
+  // Phase 22 D-04: the branch is cut at the claim branch's tip, and its one commit of its own records the slice's start in the ledger
+  expect(gitRun(box.wt, 'rev-parse', 'slice/ST-9/2~1').trim()).toBe(box.tip);
   expect(slices(box)).toBe(`ST-9 2 ${box.tip}\n`);
   // D-31: the slice branch names its ticket for the readers that map a branch to a ticket
   const anchor = await run(['anchor'], box.wt);
@@ -112,7 +113,7 @@ it('risk:regression slice 2 opens stacked on the claim branch, is recorded, and 
   const second = commitMsg(box.wt, 'slice 2 work');
   const third = await run(['worktree', 'slice', 'ST-9', '3'], box.wt);
   expect(third.out).toBe('branch: slice/ST-9/3\nbase: slice/ST-9/2\n');
-  expect(gitRun(box.wt, 'rev-parse', 'slice/ST-9/3').trim()).toBe(second);
+  expect(gitRun(box.wt, 'rev-parse', 'slice/ST-9/3~1').trim()).toBe(second);
   expect(slices(box)).toBe(`ST-9 2 ${box.tip}\nST-9 3 ${second}\n`);
 }, 120_000);
 

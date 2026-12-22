@@ -2,11 +2,12 @@
 // is the first 16 hex characters of the sha256 of the report file's real path (R2), so no input reaches outside that folder (T-09-01). The place is per clone and never committed, beside `holds`, `worktrees` and `repos`,
 // under the same lock (`holds.lock`) and the same temp-then-rename write. A leaf module like repos.ts: it imports no load/fs.ts. Core decides the step (`nextStep`); this file only holds the history.
 import { createHash } from 'node:crypto';
-import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { nextStep } from '@accord-dev/accord-core';
 import type { AttemptKind, LadderStep, Rung } from '@accord-dev/accord-core';
 import { gitDirsOf } from './gitdir.js';
+import { withHoldsLock } from './lock.js';
 
 /** R2: a ladder whose last attempt is older than this restarts, so an abandoned ladder never makes a new reply at a reused file name read as repair 2/3. */
 export const LADDER_IDLE_MS = 24 * 60 * 60 * 1000;
@@ -72,30 +73,6 @@ const folderOf = (root: string): string => {
   return dirs.commonDir + '/accord';
 };
 
-/** The same exclusive lock `accord worktree` takes for the holds file and the worktree record (`holds.lock`): no second lock file, so no two accord commands write the records at once. */
-function withLock<T>(root: string, fn: (dir: string) => T): T {
-  const dir = folderOf(root);
-  const lock = dir + '/holds.lock';
-  mkdirSync(dir, { recursive: true });
-  const stop = Date.now() + 2000;
-  let fd: number | undefined;
-  while (fd === undefined) {
-    try {
-      fd = openSync(lock, 'wx');
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
-      if (Date.now() > stop) throw new Error('the hold file is locked by another accord command: ' + lock + ' - if none is running, delete that file', { cause: e });
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
-    }
-  }
-  try {
-    return fn(dir);
-  } finally {
-    closeSync(fd);
-    rmSync(lock, { force: true });
-  }
-}
-
 function write(file: string, text: string): void {
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, text);
@@ -158,7 +135,7 @@ export function recordAttempt(root: string, input: AttemptInput): LadderStep {
   const sha = createHash('sha256').update(input.bytes).digest('hex');
   const pass = input.outcome === 'pass';
   const outcomeOf = (a: StoredAttempt): string => a.outcome ?? (a.pass ? 'pass' : 'fail');
-  return withLock(root, (dir) => {
+  return withHoldsLock(folderOf(root), (dir) => {
     const folder = dir + '/scout-runs';
     mkdirSync(folder, { recursive: true });
     const file = `${folder}/${key}.json`;
@@ -232,7 +209,7 @@ function wellFormed(a: StoredAttempt): boolean {
  */
 export function pendingLadder(root: string, abs: string, ticket?: string): Pending {
   const key = reportKey(abs);
-  return withLock(root, (dir) => {
+  return withHoldsLock(folderOf(root), (dir) => {
     const entry = readEntry(`${dir}/scout-runs/${key}.json`);
     if (entry === undefined || Date.now() - timeOf(entry) > LADDER_IDLE_MS || foreign(entry.attempts, ticket)) return { attempts: [] };
     return { attempts: entry.attempts.filter(wellFormed), ...(entry.last === undefined ? {} : { last: entry.last }) };
@@ -242,7 +219,7 @@ export function pendingLadder(root: string, abs: string, ticket?: string): Pendi
 /** Deletes the entry of the report file `abs` once its attempts are committed. */
 export function dropLadder(root: string, abs: string): void {
   const key = reportKey(abs);
-  withLock(root, (dir) => {
+  withHoldsLock(folderOf(root), (dir) => {
     rmSync(`${dir}/scout-runs/${key}.json`, { force: true });
   });
 }

@@ -3,9 +3,10 @@
 // A `slice/` name matches no claim template, so no reader takes it for a claim of another ticket (Pitfall 4); the readers that map a branch to its ticket ask `sliceOfBranch`.
 // The CLI records each slice branch it opens in `<git common dir>/accord/slices`, one `<id> <n> <start sha>[ <repo>]` line (the optional fourth column names the repository whose clone holds the branch, Phase 08.9.3), beside `worktrees` and `holds` and under the same lock and atomic write.
 // A leaf module (no import of load/fs.ts), so the loader and `accord worktree` both import it; a failed write throws a plain Error and the caller says what it was for.
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { REPO_NAME, SAFE_ID, sliceBranchName } from '@accord-dev/accord-core';
 import { gitDirsOf } from './gitdir.js';
+import { withHoldsLock } from './lock.js';
 
 /** The number a person types to `accord worktree slice <id> <n>`: 1 to 99, no sign, point or leading zero (`sliceHome` says where it lives, so any slice of the plan may be asked for). */
 const SLICE_ARG = /^([1-9]|[1-9][0-9])$/;
@@ -65,30 +66,6 @@ export function readSlices(root: string): SliceRecord[] {
   }
 }
 
-/** The same exclusive lock `accord worktree` takes for the holds file and the worktree record (`holds.lock`), so no two accord commands write the records at once. */
-function withLock<T>(root: string, fn: (dir: string) => T): T {
-  const dir = folderOf(root);
-  const lock = dir + '/holds.lock';
-  mkdirSync(dir, { recursive: true });
-  const stop = Date.now() + 2000;
-  let fd: number | undefined;
-  while (fd === undefined) {
-    try {
-      fd = openSync(lock, 'wx');
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
-      if (Date.now() > stop) throw new Error('the hold file is locked by another accord command: ' + lock + ' - if none is running, delete that file', { cause: e });
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
-    }
-  }
-  try {
-    return fn(dir);
-  } finally {
-    closeSync(fd);
-    rmSync(lock, { force: true });
-  }
-}
-
 function write(file: string, text: string): void {
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, text);
@@ -100,7 +77,7 @@ export function recordSlice(root: string, id: string, n: number, start: string, 
   sliceBranch(id, n);
   if (!/^[0-9a-f]{7,64}$/.test(start)) throw new Error('not a commit: ' + start);
   if (repo !== undefined && !REPO_NAME.test(repo)) throw new Error('not a repository name: ' + repo);
-  withLock(root, (dir) => {
+  withHoldsLock(folderOf(root), (dir) => {
     const file = dir + '/slices';
     const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
     if (parse(text).some((e) => e.id === id && e.n === n)) return;
@@ -112,7 +89,7 @@ export function recordSlice(root: string, id: string, n: number, start: string, 
 export function dropSlices(root: string, id: string, n?: number): void {
   const dirs = gitDirsOf(root);
   if (dirs === undefined || !existsSync(dirs.commonDir + '/accord/slices')) return;
-  withLock(root, (dir) => {
+  withHoldsLock(folderOf(root), (dir) => {
     const file = dir + '/slices';
     if (!existsSync(file)) return;
     const lines = readFileSync(file, 'utf8').split('\n');

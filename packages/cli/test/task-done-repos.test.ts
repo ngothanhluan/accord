@@ -13,6 +13,8 @@ useRepoSandboxes();
 
 const REPORT_LINE = '    report: build/junit.xml';
 const ledgerOf = (r: Repos): string => join(r.svc, 'accord', 'tickets', 'ST-9', 'ledger.md');
+/** The task lines the ledger holds: a ledger can exist with none, since opening a slice commits its start line there. */
+const tasksRecorded = (r: Repos): string[] => (existsSync(ledgerOf(r)) ? readFileSync(ledgerOf(r), 'utf8').split('\n').filter((l) => l.startsWith('- task ')) : []);
 const ticketOf = (r: Repos): string => readFileSync(join(r.svc, 'accord', 'tickets', 'ST-9.md'), 'utf8');
 
 /**
@@ -43,7 +45,7 @@ it('risk:regression a case recorded failed in the tools report refuses the task 
   expect(res.code, res.out + res.err).toBe(1);
   expect(res.out).toContain('task 1 of ST-9 is not done:\n');
   expect(res.out).toContain('Tools.Tests#adds is recorded failed in tools:build/junit.xml');
-  expect(existsSync(ledgerOf(r))).toBe(false);
+  expect(tasksRecorded(r)).toEqual([]);
   expect(ticketOf(r)).not.toContain('@test:tools');
 }, 120_000);
 
@@ -59,14 +61,14 @@ it('risk:regression a tools report written before the last commit of the tools w
   const missing = await run(['task-done', 'ST-9', '1'], r.svc);
   expect(missing.code, missing.out + missing.err).toBe(1);
   expect(missing.out).toContain('Tools.Tests#adds is not in tools:build/junit.xml');
-  expect(existsSync(ledgerOf(r))).toBe(false);
+  expect(tasksRecorded(r)).toEqual([]);
   // the declared report is not in the worktree at all
   const r2 = reposCopy();
   await withReport(r2);
   const none = await run(['task-done', 'ST-9', '1'], r2.svc);
   expect(none.code, none.out + none.err).toBe(1);
   expect(none.out).toContain('tools:build/junit.xml is not a file in the tools worktree');
-  expect(existsSync(ledgerOf(r2))).toBe(false);
+  expect(tasksRecorded(r2)).toEqual([]);
 }, 180_000);
 
 it('risk:regression a task of tools with no executor report in the tools worktree is refused, naming its path there (D-04)', async () => {
@@ -76,7 +78,7 @@ it('risk:regression a task of tools with no executor report in the tools worktre
   const res = await run(['task-done', 'ST-9', '1'], r.svc);
   expect(res.code, res.out + res.err).toBe(1);
   expect(res.out).toContain(`the executor report ${toolsWt(r)}/.accord-reports/ST-9/task-1.md is missing`);
-  expect(existsSync(ledgerOf(r))).toBe(false);
+  expect(tasksRecorded(r)).toEqual([]);
 }, 120_000);
 
 it('risk:regression task-done refuses with exit 2, naming accord worktree slice ST-9 1, when the tools worktree is not open or is on another branch (D-04)', async () => {
@@ -92,7 +94,7 @@ it('risk:regression task-done refuses with exit 2, naming accord worktree slice 
   expect(other.code, other.out + other.err).toBe(2);
   expect(other.out + other.err).toContain('is on elsewhere, not on slice/ST-9/1');
   expect(other.out + other.err).toContain('accord worktree slice ST-9 1');
-  expect(existsSync(ledgerOf(r))).toBe(false);
+  expect(tasksRecorded(r)).toEqual([]);
 }, 120_000);
 
 it("risk:regression this repository's commit rules are not applied to the tools commits: a tools commit with a trailer and no conventional subject is still recorded (D-12, Ruling R15)", async () => {
@@ -112,7 +114,7 @@ it('risk:regression the red-first task of the tools repository is judged red on 
   const no = await run(['task-done', 'ST-9', '1'], r.svc);
   expect(no.code, no.out + no.err).toBe(1);
   expect(no.out).toContain('Tools.Tests#adds passes: a red-first test must fail before the behaviour exists');
-  expect(existsSync(ledgerOf(r))).toBe(false);
+  expect(tasksRecorded(r)).toEqual([]);
   junitInTools(r, { 'Tools.Tests#adds': 'failed' });
   const yes = await run(['task-done', 'ST-9', '1'], r.svc);
   expect(yes.code, yes.out + yes.err).toBe(0);

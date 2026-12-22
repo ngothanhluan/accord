@@ -3,15 +3,6 @@
 # Changelog
 
 Each section lists what changes for tickets in flight and for repositories pinned to an older accord. A release pull request copies the `## Unreleased` section into its `release:` commit body and renames the section to the release version. From 0.30.0 each entry has three parts, New, Changes to watch and Fixes, and `accord upgrade` shows the Changes to watch first; earlier entries are prose.
-- A `<name>:<path>:<line>` place in the other repository of a `repo:` ticket is read in that repository's clone by a reviewer's finding, a judge's drop and a fix, or said to be not checked when the clone is missing; `Derived from: <name>:<path>` passes `lint.prototype-derivation` when `repos:` declares the name (GitHub #561).
-- `accord pr --update` and `accord pr wait` no longer judge as a person's claim the lines accord wrote when the pull request was opened; a sibling slice's pull request in a public repository carries only criterion ids and a link when this repository is private or either visibility cannot be read; an inherited `GH_REPO` is ignored for calls about this repository.
-- `accord pr wait` tries a base move that `gh` refused once more at the next poll, and reads the head commit's date with one `gh api` call for a pull request with 100 commits or more, so `since` is no longer the oldest of a capped list.
-- `accord worktree sync <id>` on a slice branch that already holds what it would merge prints `synced: <branch> already holds <name>` and its next action instead of nothing; a sibling clone's missing worktree folder removes only its own administrative entry, not a whole-clone `git worktree prune`; a path that starts with `-` is printed into a test command as `./<path>`.
-- The suite proposal for another repository reads the folders its `package.json` or `pnpm-workspace.yaml` workspaces and root `.sln` projects name, not only the root, and progress refs no longer count against the 500-ref cap of the branch list.
-- `accord new ticket --split` writes each `touches` entry as a code span and refuses one that holds a backtick; a waiting row whose branch is not on a remote reads `(verified, not pushed - no pull request yet)`; the pane no longer redraws a second time for a change mark that its own fetch moved.
-- A `## Slice <n> results` heading in a plan claimed before slices existed is not a `load.slice-heading` error, and the raw-byte scan of accord's own source covers every tracked text file and other control characters.
-- `accord worktree task open` refuses a task of a slice that comes after an unfinished slice built in another repository, and the stage of each slice of a plan with a `repo:` slice is read per slice, so `accord anchor` and `accord worktree sync` name the right stage file.
-- The holds file lock is one function that takes over a lock whose process is gone or that is older than 120 seconds, so a killed accord command no longer leaves the holds file refused.
 
 ## Unreleased
 
@@ -27,6 +18,8 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - `gate.repo-report-missing` is a new warning of `accord gate plan` and `accord gate done`: a `@test:<name>:<id>` of a repository that declares no `repos.<name>.report` is shown as not checked, with one line per repository, and nothing is refused.
 - `accord approve` records the approval of a lane M ticket when a named sibling's clone is not on this machine, and prints one `<name>: not checked, no clone` line for each such name; `accord scout check` keeps its refusal.
 - The last line of `accord pr wait` for `merged`, `closed` and `limit` ends with ` (repository <name>)` when the pull request that ended the wait belongs to another repository; a pull request of this repository keeps its line as it was.
+- A `<name>:<path>:<line>` place in the other repository of a `repo:` ticket is read in that repository's clone by a reviewer's finding, a judge's drop and a fix, or said to be not checked when the clone is missing; `Derived from: <name>:<path>` passes `lint.prototype-derivation` when `repos:` declares the name (GitHub #561).
+- The suite proposal for another repository reads the folders its `package.json` or `pnpm-workspace.yaml` workspaces and root `.sln` projects name, not only the root.
 
 ### Changes to watch
 
@@ -62,6 +55,9 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - The commits that record a slice's start and its pull request take their subjects from two new keys, `commits.subjects.slice_start` and `commits.subjects.slice_pr`, default `accord: {id}` followed by `slice <n> start` or `slice <n> pr #<N>`, so the subjects are as before. A team whose `commits.message` refuses `accord:` sets both, and `lint.commit-rule` names them until then; `accord subject slice_start <id> slice <n> start` and `accord subject slice_pr <id> slice <n> pr #<N>` print them.
 - A ticket claimed before 0.37.0 keeps the rules it was claimed under: `gate.repo-tip-unreviewed`, the baseline check of every repository a slice names, and the `## Slice <n> results` heading check follow the claim.
 - A ticket claimed before this release keeps the earlier rules for every refusal above.
+- `accord new ticket --split` writes each `touches` entry as a code span and refuses one that holds a backtick.
+- `accord worktree task open` refuses a task of a slice that comes after an unfinished slice built in another repository, and the stage of each slice of a plan with a `repo:` slice is read per slice, so `accord anchor` and `accord worktree sync` name the right stage file.
+- A sibling slice's pull request in a public repository carries only criterion ids and a link when this repository is private or either visibility cannot be read.
 
 ### Fixes
 
@@ -95,6 +91,18 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - Two runs that both find a record lock or an export lock left by a stopped run no longer both go on: one takes it and the other is refused, and a run whose lock was taken over after it ran too long no longer removes the new owner's lock when it ends.
 - An `Answers: <path>` of an owner check that starts with `~`, `$VAR`, `${VAR}` or `%VAR%` is judged by what it is on this machine, so `~/work/repo/answers.md` is refused as inside the repository when it is; a variable that is not set stays outside, and a folder whose name only starts with `~`, `$` or `%` counts as a folder of the repository.
 - The warning for an old sentence-form `risk:` line prints the line with every control and invisible character replaced by a space, so a record cannot rewrite the terminal.
+- `accord pr --update` and `accord pr wait` no longer judge as a person's claim the lines accord wrote when the pull request was opened.
+- An inherited `GH_REPO` is ignored for calls about this repository.
+- `accord pr wait` tries a base move that `gh` refused once more at the next poll, and reads the head commit's date with one `gh api` call for a pull request with 100 commits or more, so `since` is no longer the oldest of a capped list.
+- `accord worktree sync <id>` on a slice branch that already holds what it would merge prints `synced: <branch> already holds <name>` and its next action instead of nothing.
+- A sibling clone's missing worktree folder removes only its own administrative entry, not a whole-clone `git worktree prune`.
+- A path that starts with `-` is printed into a test command as `./<path>`.
+- Progress refs no longer count against the 500-ref cap of the branch list.
+- A waiting row whose branch is not on a remote reads `(verified, not pushed - no pull request yet)`.
+- The pane no longer redraws a second time for a change mark that its own fetch moved.
+- A `## Slice <n> results` heading in a plan claimed before slices existed is not a `load.slice-heading` error.
+- The raw-byte scan of accord's own source covers every tracked text file and other control characters.
+- The holds file lock is one function that takes over a lock whose process is gone or that is older than 120 seconds, so a killed accord command no longer leaves the holds file refused.
 
 ## 0.36.1 — 2026-12-19
 

@@ -5,7 +5,7 @@
 // Every line it prints is a row of the output grammar in 15-06-PLAN.md (P1 to P2 progress, F1 to F5 final with exit 0, U1 and U2 with exit 2): the last stdout line of a run is one final line.
 import { rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { baseMovable, blockHead, headCommitDate, loadSnapshot, newestPr, prOf, prWaitVerdict, SAFE_BRANCH, trackerLine, workOf } from '@accord-dev/accord-core';
+import { baseMovable, blockHead, GH_COMMIT_CAP, headCommitDate, loadSnapshot, newestCommitDate, newestPr, prOf, prWaitVerdict, SAFE_BRANCH, trackerLine, workOf } from '@accord-dev/accord-core';
 import type { InlineComment, PrRef, PrView, WaitVerdict } from '@accord-dev/accord-core';
 import pkg from '../../package.json' with { type: 'json' };
 import { gitDefaultRef, loadFromFs, UsageError } from '../load/fs.js';
@@ -31,6 +31,8 @@ export const PR_WAIT_HOST_STOP_MINUTES = 120;
 export const PR_WAIT_MARGIN_MINUTES = 2;
 /** A-WR-03: this many polls in a row that fail end the wait as unavailable (about four minutes), where `gh` was logged out or its token revoked mid-wait; the run does not sit out the limit. */
 export const PR_WAIT_FAIL_STREAK = 5;
+/** How many times gh is asked to move the base of a slice's pull request before the refusal is said and the base left as it is. */
+const BASE_MOVE_TRIES = 2;
 /** A verdict that ends the wait. */
 export type FinalVerdict = Exclude<WaitVerdict, { kind: 'pending' }>;
 
@@ -79,18 +81,19 @@ export function waitLoop(deps: WaitDeps): WaitEnd {
 /**
  * The final line of a run, row F1 to F5 of the grammar; `n` is the number of the pull request watched. Everything printed here is a count, a number, a login or a sanitised check name.
  * `other` is the declared name of another repository when the pull request that ended the wait is that repository's (Phase 08.9.3 W-1): its feedback and failed checks are printed as counts only, since a login
- * and a check name there are text that this repository's people and workflows do not control; the number is that repository's too, so the line says which.
+ * and a check name there are text that this repository's people and workflows do not control. The number is that repository's too, so the merged, closed and limit lines end with `(repository <name>)` as well.
  */
 export function finalLine(end: WaitEnd, n: number, other?: string): string {
-  if (end.kind === 'limit') return `pr-wait: limit #${n} after ${Math.round(end.waitedMs / 60_000)} minutes (${end.failed} polls failed)`;
+  const where = other === undefined ? '' : ` (repository ${other})`;
+  if (end.kind === 'limit') return `pr-wait: limit #${n} after ${Math.round(end.waitedMs / 60_000)} minutes (${end.failed} polls failed)${where}`;
   // row U1 reached after the wait had started: `gh` stopped answering (logged out, token revoked, offline); the skill reads it as unavailable, and nothing watches the pull request any more
   if (end.kind === 'unreadable') return `pr-wait: unavailable: ${end.streak} polls in a row failed (last: ${end.last}); check gh auth status and gh --version`;
   const v = end.verdict;
   switch (v.kind) {
     case 'merged':
-      return `pr-wait: merged #${n}`;
+      return `pr-wait: merged #${n}${where}`;
     case 'closed':
-      return `pr-wait: closed #${n}`;
+      return `pr-wait: closed #${n}${where}`;
     case 'feedback':
       if (other !== undefined) return `pr-wait: feedback #${n}: ${v.comments} comments, ${v.reviews} reviews, ${v.inline} inline (repository ${other}, logins not printed)`;
       return `pr-wait: feedback #${n}: ${v.comments} comments, ${v.reviews} reviews, ${v.inline} inline from ${v.logins.length === 0 ? 'reviewers' : v.logins.join(', ')}`;
@@ -174,11 +177,12 @@ export function prWait(ctx: CommandContext, id: string): number {
   const limitMs = limitOf(ctx);
   ctx.stdout.write(`pr-wait: watching #${found.number} ${found.url}, limit ${limitMs / 60_000} minutes\n`);
   const told = new Map<string, number>();
+  const dates = new Map<string, string>();
   const regenerated = new Map<number, string>();
   const noticed = new Map<number, string>();
   const poll = (): WaitVerdict => {
     const view = viewOf(ctx, found.number);
-    const verdict = judgeView(ctx, view, self, told);
+    const verdict = judgeView(ctx, view, self, told, dates);
     keepBlock(ctx, id, undefined, view, regenerated, noticed);
     return verdict;
   };
@@ -196,11 +200,39 @@ function viewOf(ctx: CommandContext, n: number, repo?: string): Seen {
   return { ...(JSON.parse(gh(ctx, ['pr', 'view', String(n), '--json', VIEW_FIELDS], repo)) as Seen), number: n };
 }
 
-function judgeView(ctx: CommandContext, view: Seen, self: string, told: Map<string, number>, repo?: string): WaitVerdict {
+/** A committed date as the api prints it: an ISO 8601 instant with a zone, nothing else. */
+const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
+
+/**
+ * The date after which an item of the pull request is new: its head commit's. `gh pr view` lists 100 commits at most, so for a longer pull request the list does not hold the head commit and `headCommitDate` is empty;
+ * the head commit is then read with one `gh api` call, once for each head (`dates` keeps it, so a quiet wait does not ask at every poll). A read that fails or answers something that is not a date keeps the newest
+ * listed date, the side that counts more items as new, and is asked again at the next poll.
+ */
+function sinceOf(ctx: CommandContext, view: Seen, dates: Map<string, string>, repo?: string): string {
+  const listed = headCommitDate(view);
+  if (listed !== '' || (view.commits?.length ?? 0) < GH_COMMIT_CAP) return listed;
+  const oid = view.headRefOid;
+  const fallback = newestCommitDate(view);
+  if (typeof oid !== 'string' || !/^[0-9a-f]{40}$/.test(oid)) return fallback;
+  const key = `${repo ?? ''}@${oid}`;
+  const known = dates.get(key);
+  if (known !== undefined) return known;
+  try {
+    const date = gh(ctx, ['api', `repos/{owner}/{repo}/commits/${oid}`, '--jq', '.commit.committer.date'], repo).trim();
+    if (!ISO_INSTANT.test(date) || Number.isNaN(Date.parse(date))) return fallback;
+    dates.set(key, date);
+    return date;
+  } catch {
+    return fallback;
+  }
+}
+
+function judgeView(ctx: CommandContext, view: Seen, self: string, told: Map<string, number>, dates: Map<string, string>, repo?: string): WaitVerdict {
   const n = view.number as number;
   // a merged or closed state needs nothing else, so a failing list of inline comments never hides it
-  const inline = view.state === 'MERGED' || view.state === 'CLOSED' ? [] : inlineOf(gh(ctx, ['api', `repos/{owner}/{repo}/pulls/${n}/comments`, '--paginate', '--jq', INLINE_JQ], repo));
-  const verdict = prWaitVerdict(view, inline, { since: headCommitDate(view), self });
+  const ended = view.state === 'MERGED' || view.state === 'CLOSED';
+  const inline = ended ? [] : inlineOf(gh(ctx, ['api', `repos/{owner}/{repo}/pulls/${n}/comments`, '--paginate', '--jq', INLINE_JQ], repo));
+  const verdict = prWaitVerdict(view, inline, { since: ended ? '' : sinceOf(ctx, view, dates, repo), self });
   // a count of ignored items is kept per pull request; the same number in two repositories is two pull requests
   const key = `${repo ?? ''}#${n}`;
   if ((verdict.kind === 'pending' || verdict.kind === 'feedback') && verdict.ignored > (told.get(key) ?? 0)) {
@@ -477,9 +509,12 @@ function prWaitSliced(ctx: CommandContext, id: string, claimBranch: string, numb
   const first = current();
   ctx.stdout.write(`pr-wait: watching #${(first.pr as PrRef).number} (slice ${first.k} of ${count}) ${linkOf(first, first.pr as PrRef)}, limit ${limitMs / 60_000} minutes\n`);
   const told = new Map<string, number>();
+  const dates = new Map<string, string>();
   const regenerated = new Map<number, string>();
   const noticed = new Map<number, string>();
-  const moved = new Set<number>(); // the slices whose pull request had its base move tried: once each, so a refusal is not repeated every 45 seconds (Ruling R14)
+  const attempts = new Map<number, number>(); // how often gh was asked to move the base of each slice's pull request: a refusal is tried once more at the next poll, never at every one (a blip passes, a real refusal stops)
+  const settled = new Set<number>(); // the slices whose base move is over: made, refused for good, or not needed
+  const unsaid = new Map<number, string>(); // the refusal of a first attempt, said when the second attempt fails or, if the wait ends first, just before its last line
   const pending: WaitVerdict = { kind: 'pending', ignored: 0 };
   /** Set when the wait cannot go on and is not one of the verdicts: the next slice has no pull request (row U2, exit 2), or a held slice is released (R18, exit 0). Printed after the loop. */
   const halt: { line?: string; code?: number } = {};
@@ -501,7 +536,7 @@ function prWaitSliced(ctx: CommandContext, id: string, claimBranch: string, numb
     const seen = new Map<SliceWatch, { view: Seen; verdict: WaitVerdict }>();
     for (const w of open) {
       const view = viewOf(ctx, (w.pr as PrRef).number, w.ghRepo);
-      seen.set(w, { view, verdict: judgeView(ctx, view, self, told, w.ghRepo) });
+      seen.set(w, { view, verdict: judgeView(ctx, view, self, told, dates, w.ghRepo) });
     }
     // GitHub #523 (item 3): the block of each open pull request of this repository follows its head
     for (const [w, s] of seen) if (w.repo === undefined) keepBlock(ctx, id, w.k, s.view, regenerated, noticed);
@@ -516,7 +551,7 @@ function prWaitSliced(ctx: CommandContext, id: string, claimBranch: string, numb
     for (const w of watches) {
       const next = w.merged ? watches.find((x) => x.previousN === w.k && x.repo === w.repo) : undefined;
       const look = next === undefined ? undefined : seen.get(next);
-      if (next === undefined || look === undefined || next.merged || moved.has(next.k)) continue;
+      if (next === undefined || look === undefined || next.merged || settled.has(next.k)) continue;
       const nextPr: PrRef = { number: (next.pr as PrRef).number, state: look.view.state, baseRefName: look.view.baseRefName, headRefName: look.view.headRefName };
       if (!baseMovable(w.branch, next.branch, nextPr)) continue;
       // C-WR-02, D-08: the next slice goes to the default branch only after the slice before it merged into the default branch. A slice merged into another branch (an earlier slice's, say) does not
@@ -525,16 +560,32 @@ function prWaitSliced(ctx: CommandContext, id: string, claimBranch: string, numb
       const mergedInto = w.mergedBase ?? w.pr?.baseRefName;
       const why = def === undefined ? 'the default branch of the clone is not known' : mergedInto === def ? undefined : `#${(w.pr as PrRef).number} merged into ${mergedInto !== undefined && SAFE_BRANCH.test(mergedInto) ? mergedInto : 'another branch'}, not ${def}`;
       if (def === undefined || why !== undefined) {
-        moved.add(next.k); // said once, not at every poll
+        settled.add(next.k); // said once, not at every poll, and never retried: asking again would give the same answer
         ctx.stdout.write(`pr-wait: base of #${nextPr.number} not moved: ${why}\n`);
         continue;
       }
-      moved.add(next.k);
+      // another session, or a person, already put the base on the default branch: nothing to edit
+      if (look.view.baseRefName === def) {
+        settled.add(next.k);
+        continue;
+      }
+      const attempt = (attempts.get(next.k) ?? 0) + 1;
+      attempts.set(next.k, attempt);
       try {
         gh(ctx, ['pr', 'edit', String(nextPr.number), '--base', def], next.ghRepo);
+        settled.add(next.k);
+        unsaid.delete(next.k);
         ctx.stdout.write(`pr-wait: slice ${w.k} merged #${(w.pr as PrRef).number}, base of #${nextPr.number} moved to ${def}\n`);
       } catch (err) {
-        ctx.stdout.write(`pr-wait: base of #${nextPr.number} not moved: ${ghFirstLine(err)}\n`);
+        // the first refusal is kept quiet and tried again at the next poll; the second is said once and the base is left as it is
+        const refusal = `pr-wait: base of #${nextPr.number} not moved: ${ghFirstLine(err)}\n`;
+        if (attempt < BASE_MOVE_TRIES) {
+          unsaid.set(next.k, refusal);
+          continue;
+        }
+        settled.add(next.k);
+        unsaid.delete(next.k);
+        ctx.stdout.write(refusal);
         continue;
       }
       // the last slice carries the line that closes the issue; GitHub is asked now whether it reads that line on the new base
@@ -589,11 +640,14 @@ function prWaitSliced(ctx: CommandContext, id: string, claimBranch: string, numb
     return pending;
   };
   const end = waitLoop({ poll, now: Date.now, sleep: sleepSync, everyMs: PR_WAIT_EVERY_MS, limitMs });
+  // a base that gh refused once, with the wait over before the second attempt: the person still hears that it was not moved
+  for (const line of unsaid.values()) ctx.stdout.write(line);
   if (halt.line !== undefined) {
     ctx.stdout.write(halt.line + '\n');
     return halt.code ?? 2;
   }
-  const endedIn = end.kind === 'verdict' ? (ended as SliceWatch | undefined)?.repo : undefined;
+  // the repository of the pull request the line is about: the last slice when every slice merged, the slice that ended the wait with another verdict, the slice being watched when the limit passed
+  const endedIn = end.kind === 'verdict' ? (end.verdict.kind === 'merged' ? watches[watches.length - 1].repo : (ended as SliceWatch | undefined)?.repo) : end.kind === 'limit' ? current().repo : undefined;
   ctx.stdout.write(finalLine(end, end.kind === 'verdict' ? end.verdict.number : (current().pr as PrRef).number, endedIn) + '\n');
   return end.kind === 'unreadable' ? 2 : 0;
 }

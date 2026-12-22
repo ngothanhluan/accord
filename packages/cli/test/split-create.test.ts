@@ -186,7 +186,7 @@ it('risk:data-loss a split with two unchained stories on one file is refused bef
   const ok = await run(['new', 'ticket', '--type', 'epic', '--lane', 'L', '--split', 'split.yml', '--related', 'none'], repo);
   expect(ok.code, ok.out + ok.err).toBe(0);
   const epic = text(repo, 'EP-AN-1');
-  expect(epic).toContain('\n- ST-AN-1 Cart summary — touches src/cart.ts, src/ui/\n- ST-AN-2 Payment form — after ST-AN-1 — touches src/export.ts\n- ST-AN-3 Receipt email — after ST-AN-1, ST-AN-2 — touches src/export.ts\n');
+  expect(epic).toContain('\n- ST-AN-1 Cart summary — touches `src/cart.ts`, `src/ui/`\n- ST-AN-2 Payment form — after ST-AN-1 — touches `src/export.ts`\n- ST-AN-3 Receipt email — after ST-AN-1, ST-AN-2 — touches `src/export.ts`\n');
   const lint = await run(['lint'], repo);
   expect(lint.code, lint.out + lint.err).toBe(0);
 });

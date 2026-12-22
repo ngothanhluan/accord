@@ -40,6 +40,7 @@ export interface StatusRow {
   branch?: string; // the claim branch, or the name a new claim would use
   idleDays?: number; // whole days since the newest activity, present only when greater than stale_days
   waitingSince?: string; // Phase 15 D-22: ISO 8601 UTC time of the newest activity of a ticket verified on its claim branch and not yet done on the default ref, a pull request waiting for its merge; display only, no gate reads it
+  claimPushed?: boolean; // whether the branch a waiting row's work is on is on a remote; false means no pull request can exist yet; absent when the loader could not say, so the row draws as before. Display only, no gate reads it
 }
 
 /**

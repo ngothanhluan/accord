@@ -298,14 +298,14 @@ export { ACCORD_BEGIN, ACCORD_END, blockChange, blockHead, earlierSlicesSection,
 export type { TouchedSlices } from './pr/block.js';
 export { claimsFileHash, claimsHash, claimsOf, claimsReplyHash, claimsReplyHead, claimsText, readClaimsReply } from './pr/claims.js';
 export type { Claim, ClaimVerdict } from './pr/claims.js';
-export { deployOrderBlock, epicBody, fillTemplate, findTemplate, prFacts, prTitle, prTitleProblem, sliceBlock, sliceFacts, sliceTitle, templateSections, titleWithKey, todaysBody } from './pr/template.js';
+export { deployOrderBlock, epicBody, fillTemplate, findTemplate, prFacts, prTitle, prTitleProblem, restrictedSliceTitle, sliceBlock, sliceFacts, sliceTitle, templateSections, titleWithKey, todaysBody } from './pr/template.js';
 export type { PrFacts, SlicePart, TemplateSection } from './pr/template.js';
 export { closingWord, ISSUE_LINK_MAX, ISSUE_NUMBER, ISSUE_REPO, issueLink, trackerKeyOf, trackerLine, withTrackerLine } from './pr/tracker-line.js';
 export type { ClosingWord } from './pr/tracker-line.js';
 // Phase 15 D-06: the measured size of a slice.
 export { sizeKind, sliceSizeOf, sliceSplit } from './pr/size.js';
 export type { NumstatLine, SizeKind, SliceSize } from './pr/size.js';
-export { baseMovable, checkName, headCommitDate, newestPr, prWaitVerdict } from './pr/wait.js';
+export { baseMovable, checkName, GH_COMMIT_CAP, headCommitDate, newestCommitDate, newestPr, prWaitVerdict } from './pr/wait.js';
 export type { InlineComment, PrRef, PrView, WaitGate, WaitVerdict } from './pr/wait.js';
 export { recordThreadAnswer, THREAD_ANSWER, THREAD_REF, threadAnswerLine, threadAnswers } from './pr/thread.js';
 export type { ReadThreadAnswer, ThreadAnswer } from './pr/thread.js';
@@ -349,7 +349,7 @@ export type { RelatedProduct } from './tickets/related.js';
 export { requestWords, similarTickets, STOP_WORDS, ticketFacts, ticketRequest } from './tickets/similar.js';
 export { DEFAULT_TITLE_RULE, TITLE_PLACEHOLDER, titleProblem, titleRuleLine, titleRuleOf } from './tickets/title.js';
 export type { TitleRule } from './tickets/title.js';
-export { parseSplit } from './tickets/split.js';
+export { approachLine, parseSplit } from './tickets/split.js';
 export type { Split, SplitStory } from './tickets/split.js';
 export type { SimilarFact, SimilarTicket } from './tickets/similar.js';
 export type { Dashboard, DashboardSection, DashboardSummary, EpicRow } from './status/dashboard.js';

@@ -89,7 +89,7 @@ function afterList(value: unknown, n: number, count: number, problems: string[])
 
 /**
  * A story's `touches`: a list of repository paths, each one line of text, relative and inside the repository (no leading slash, no drive
- * letter, no `..` segment, no backslash, no control character), at most thirty. Entries are only compared and printed, never opened (T-15-41).
+ * letter, no `..` segment, no backslash, no backtick, no control character), at most thirty. Entries are only compared and printed, never opened (T-15-41).
  */
 function touchesList(value: unknown, n: number, problems: string[]): string[] | undefined {
   const label = 'story ' + n + ': touches';
@@ -104,9 +104,9 @@ function touchesList(value: unknown, n: number, problems: string[]): string[] | 
   }
   const out: string[] = [];
   for (const entry of value) {
-    const bad = typeof entry !== 'string' || entry.trim() === '' || [...entry].some((c) => c === '\\' || c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127) || /^([/]|[A-Za-z]:)/.test(entry.trim()) || entry.trim().split('/').includes('..');
+    const bad = typeof entry !== 'string' || entry.trim() === '' || [...entry].some((c) => c === '\\' || c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127 || c === '`') || /^([/]|[A-Za-z]:)/.test(entry.trim()) || entry.trim().split('/').includes('..');
     if (bad) {
-      problems.push(label + ' entry ' + (typeof entry === 'string' ? JSON.stringify(entry.trim()) : 'that is not text') + ' must be a path inside the repository: no leading slash, no drive letter, no .. segment, no backslash');
+      problems.push(label + ' entry ' + (typeof entry === 'string' ? JSON.stringify(entry.trim()) : 'that is not text') + ' must be a path inside the repository: no leading slash, no drive letter, no .. segment, no backslash, no backtick');
       return undefined;
     }
     const path = spelled(entry as string);
@@ -117,6 +117,14 @@ function touchesList(value: unknown, n: number, problems: string[]): string[] | 
     if (!out.includes(path)) out.push(path);
   }
   return out.length === 0 ? undefined : out;
+}
+
+/**
+ * One story's line of the epic's `## Approach`: the id, the title, the ids it waits for and the files it touches. Each touched path is printed as a code span, so a Markdown character
+ * in a path cannot break the line; `touchesList` has already refused a path with a backtick, which a code span could not hold.
+ */
+export function approachLine(id: string, story: SplitStory, after: readonly string[]): string {
+  return '- ' + id + ' ' + story.title + (after.length > 0 ? ' \u2014 after ' + after.join(', ') : '') + (story.touches === undefined ? '' : ' \u2014 touches ' + story.touches.map((t) => '`' + t + '`').join(', '));
 }
 
 /** One spelling for a path: a leading `./`, `.` segments and doubled slashes are dropped, a trailing slash stays; undefined when no segment is left. Review C-WR-04. */

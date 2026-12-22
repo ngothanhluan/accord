@@ -56,8 +56,11 @@ function loginOf(raw: string | undefined): string {
   return (raw ?? '').replace(/[^A-Za-z0-9._[\]-]/g, '').slice(0, 50);
 }
 
-/** The newest committed date among the commits, which is the head commit's: the list may hold only the first commits of a long pull request, so the newest is taken and not the last. */
-export function headCommitDate(view: PrView): string {
+/** `gh pr view --json commits` lists at most this many commits: a pull request with more is shown by its first ones, and the head commit is not among them. */
+export const GH_COMMIT_CAP = 100;
+
+/** The newest committed date among the listed commits: the list is not in date order, so the newest is taken and not the last. Whether it is the head commit's depends on the list being whole (see headCommitDate). */
+export function newestCommitDate(view: PrView): string {
   let best = '';
   let bestAt = Number.NEGATIVE_INFINITY;
   for (const c of view.commits ?? []) {
@@ -68,6 +71,14 @@ export function headCommitDate(view: PrView): string {
     }
   }
   return best;
+}
+
+/**
+ * The head commit's committed date, after which an item is new. A list of GH_COMMIT_CAP commits or more is cut, so its newest date is an earlier commit's and old items would read as new: the answer is then '' and the
+ * caller asks for the head commit itself, keeping `newestCommitDate` when it cannot.
+ */
+export function headCommitDate(view: PrView): string {
+  return (view.commits?.length ?? 0) >= GH_COMMIT_CAP ? '' : newestCommitDate(view);
 }
 
 /** One pull request as `gh pr list --json number,state,baseRefName,headRefName,url` gives it. */

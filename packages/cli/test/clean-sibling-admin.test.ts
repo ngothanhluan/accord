@@ -1,0 +1,57 @@
+// Cleaning a sibling clone's worktree whose folder is missing removes that worktree's own record in the clone and nothing else: another session's worktree of the same clone, whose
+// folder is also missing (an unmounted drive, a folder moved by hand), keeps its record, as a whole-clone `git worktree prune` would have dropped it. Real git in two sibling clones (helpers/repos.ts).
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, it } from 'vitest';
+import { cleanup, commitAll, run } from './helpers/repo.js';
+import { doneOnSvc, posix, pushedTools, recordOf, toolsWt } from './helpers/clean-repos.js';
+import { reposCopy, useRepoSandboxes } from './helpers/repos.js';
+import { lines } from './helpers/worktree.js';
+
+useRepoSandboxes();
+
+const adminOf = (tools: string, name: string): string => join(tools, '.git', 'worktrees', name);
+
+it("risk:data-loss cleaning T's missing tools worktree removes only its own record in the tools clone and leaves another session's missing worktree listed as prunable", async () => {
+  const r = reposCopy();
+  await pushedTools(r);
+  doneOnSvc(r);
+  const other = posix(join(r.parent, 'tools-other'));
+  r.git(r.tools, 'worktree', 'add', '-q', '-b', 'other-work', other, 'main');
+  cleanup(toolsWt(r));
+  cleanup(other);
+  const listed = r.git(r.tools, 'worktree', 'list', '--porcelain');
+  expect(listed.match(/^prunable /gm)).toHaveLength(2);
+  expect(existsSync(adminOf(r.tools, 'tools-st-9'))).toBe(true);
+  expect(existsSync(adminOf(r.tools, 'tools-other'))).toBe(true);
+  const res = await run(['worktree', 'clean'], r.svc);
+  expect(res.code, res.out + res.err).toBe(0);
+  expect(lines(res.out).some((l) => l.startsWith(`pruned ${toolsWt(r)}: `))).toBe(true);
+  expect(existsSync(adminOf(r.tools, 'tools-st-9'))).toBe(false);
+  expect(existsSync(adminOf(r.tools, 'tools-other'))).toBe(true);
+  const after = r.git(r.tools, 'worktree', 'list', '--porcelain').replace(/\\/g, '/');
+  expect(after).not.toContain('tools-st-9');
+  const block = after.split('\n\n').find((b) => b.includes('tools-other'));
+  expect(block, after).toBeDefined();
+  expect(block).toContain('prunable');
+  expect(lines(res.out).some((l) => l.includes(`pruned ${other}`))).toBe(false);
+  expect(recordOf(r, 'worktrees')).toBe('');
+}, 240_000);
+
+it("risk:data-loss T's missing tools worktree on a detached HEAD that no branch holds keeps its record, its admin folder and today's line, and another missing worktree is not pruned either", async () => {
+  const r = reposCopy();
+  await pushedTools(r);
+  doneOnSvc(r);
+  const other = posix(join(r.parent, 'tools-other'));
+  r.git(r.tools, 'worktree', 'add', '-q', '-b', 'other-work', other, 'main');
+  r.git(toolsWt(r), 'switch', '-q', '--detach');
+  const head = commitAll(toolsWt(r), 'work on no branch');
+  cleanup(toolsWt(r));
+  cleanup(other);
+  const res = await run(['worktree', 'clean'], r.svc);
+  expect(res.code, res.out + res.err).toBe(0);
+  expect(lines(res.out).some((l) => l.startsWith(`kept ${toolsWt(r)}: its folder is missing and its detached HEAD ${r.git(r.tools, 'rev-parse', head).trim()} is on no branch`))).toBe(true);
+  expect(existsSync(adminOf(r.tools, 'tools-st-9'))).toBe(true);
+  expect(existsSync(adminOf(r.tools, 'tools-other'))).toBe(true);
+  expect(recordOf(r, 'worktrees')).toBe(`ST-9\t${toolsWt(r)}\ttools\n`);
+}, 240_000);

@@ -65,6 +65,11 @@ async function planned(r: Repos, parts: Part[], store = true): Promise<void> {
   if (store) expect((await run(['repos', 'set', 'tools', r.tools], r.svc)).code).toBe(0);
 }
 
+/** A fake `gh` that says both repositories are public: nothing is restricted, so the title and the `Ticket:` line carry the ticket. */
+const bothPublic = (): void => {
+  gh.answer = (args) => (args[0] === 'repo' && args[1] === 'view' ? JSON.stringify({ isPrivate: false }) : new Error('unexpected gh call: ' + args.join(' ')));
+};
+
 const bodyOf = (r: Repos): string => readFileSync(join(r.svc, '.git', 'accord-pr-ST-9.md'), 'utf8');
 const MARK = 'SVC-TEMPLATE-MARK-3f9a';
 const TEMPLATE = `## Description\n${MARK}\n\n## Acceptance criteria\n`;
@@ -105,6 +110,7 @@ it('risk:regression accord pr ST-9 --slice 1 for a tools slice prints the reposi
   writeFiles(r.svc, { '.github/pull_request_template.md': TEMPLATE });
   commitAll(r.svc);
   await planned(r, TOOLS_THEN_HERE);
+  bothPublic();
   const res = await run(['pr', 'ST-9', '--slice', '1'], r.svc);
   expect(res.code, res.out + res.err).toBe(0);
   const file = /^body-file: (.+)$/m.exec(res.out)?.[1] ?? '';
@@ -140,12 +146,25 @@ it('risk:security a Ticket link is built only from a github.com origin; any othe
   const r = reposCopy();
   await planned(r, TOOLS_THEN_HERE);
   r.git(r.svc, 'config', 'remote.origin.url', 'https://deploy:S3CRET-t0ken@gitlab.example.org/acme/svc.git');
+  bothPublic();
   const res = await run(['pr', 'ST-9', '--slice', '1'], r.svc);
   expect(res.code, res.out + res.err).toBe(0);
   const body = bodyOf(r);
   expect(body).toContain(`Ticket: accord/tickets/ST-9.md on branch ${CLAIM} of gitlab.example.org/acme/svc\n`);
   expect(body).not.toContain('https://');
   expect(body + res.out).not.toContain('S3CRET');
+}, 120_000);
+
+it('risk:security a gitlab origin with a login in its URL and no answer from gh: the Ticket line names host, owner and repository, with no part of the login', async () => {
+  const r = reposCopy();
+  await planned(r, TOOLS_THEN_HERE);
+  r.git(r.svc, 'config', 'remote.origin.url', 'https://deploy:S3CRET-t0ken@gitlab.example.org/acme/svc.git');
+  const res = await run(['pr', 'ST-9', '--slice', '1'], r.svc);
+  expect(res.code, res.out + res.err).toBe(0);
+  const body = bodyOf(r);
+  expect(body).toContain("Ticket: in this ticket's pull request of gitlab.example.org/acme/svc\n");
+  expect(body).toContain("Criteria: in this ticket's pull request of gitlab.example.org/acme/svc\n");
+  for (const part of ['deploy:', 'S3CRET', 't0ken', '@gitlab']) expect(body + res.out).not.toContain(part);
 }, 120_000);
 
 it('risk:regression a slice in tools whose clone is not stored here is refused with the fix, and writes no body (D-03)', async () => {

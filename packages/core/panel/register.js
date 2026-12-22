@@ -347,6 +347,7 @@ async function backgroundFetch($) {
     // display only: the drawn state stays
   } finally {
     fetching = false;
+    await absorbOwnFetch($);
   }
 }
 
@@ -446,19 +447,42 @@ async function worktreeLogs($, common) {
 
 // The change mark: the size, and the modification time when the host reports one, of the head reflog, each linked worktree's head reflog, packed-refs and the holds file of the common folder, as one string. A commit in any worktree appends to
 // its head reflog, so the mark moves; a file that is not there reads as absent, and the same everywhere-absent reads as undefined (nothing to compare).
+// The limit: another session's fetch is not seen. A fetch appends to no head reflog and writes remote-tracking ref files the mark does not read, so with no reflog moving there is no movement and the pane shows the fetch at its next refresh.
 async function changeMark($, common) {
   const files = [common + '/logs/HEAD', common + '/packed-refs', common + '/accord/holds', ...(await worktreeLogs($, common))];
-  const parts = await Promise.all(
-    files.map(async (file) => {
-      try {
-        const s = await $.fs.stat(file);
-        return file + ':' + (typeof s?.size === 'number' ? s.size : '') + ':' + (typeof s?.mtimeMs === 'number' ? s.mtimeMs : '');
-      } catch {
-        return undefined;
-      }
-    }),
-  );
+  const parts = await Promise.all(files.map((file) => markPart($, file)));
   return parts.every((p) => p === undefined) ? undefined : parts.map((p, i) => p ?? files[i] + ':-').join('|');
+}
+
+// one file's entry of the mark; undefined when the file is not there
+async function markPart($, file) {
+  try {
+    const s = await $.fs.stat(file);
+    return file + ':' + (typeof s?.size === 'number' ? s.size : '') + ':' + (typeof s?.mtimeMs === 'number' ? s.mtimeMs : '');
+  } catch {
+    return undefined;
+  }
+}
+
+// The pane's own background fetch rewrites packed-refs, which the mark lists, so the mark moved by that fetch alone must not read as another session's change (a refresh, then a fetch, then a refresh, and so on). When the fetch ends, only the packed-refs entry of the
+// kept mark is read anew: a commit another worktree made while the fetch ran is a different entry, stays unread, and the next tick still finds it. packed-refs stays in the mark, because a pack-refs run by another session is news.
+async function absorbOwnFetch($) {
+  const m = mark;
+  if (m === undefined) return;
+  try {
+    const file = m.common + '/packed-refs';
+    const part = (await markPart($, file)) ?? file + ':-';
+    if (mark !== m) return;
+    const at = typeof m.last === 'string' ? m.last.indexOf('|' + file + ':') : -1;
+    if (at < 0) {
+      m.last = await changeMark($, m.common);
+      return;
+    }
+    const end = m.last.indexOf('|', at + 1);
+    m.last = m.last.slice(0, at + 1) + part + (end < 0 ? '' : m.last.slice(end));
+  } catch {
+    // display only: the next tick may start one refresh more
+  }
 }
 
 // Whether the mark timer should run now: the session is interactive, the pane is placed and accord is on for the clone (no `accord-off` marker in the common folder). A folder that cannot be read counts as on, as `isOff` does.

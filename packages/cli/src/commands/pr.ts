@@ -3,7 +3,7 @@
 // repository's PR template with every heading kept and what the ticket knows filled in; else it is today's fixed body. It reads the repository and writes files under .git: it never calls `gh` (D-03); only `--update` (`prUpdate`), which reads an open pull request and writes its body, and `ready` do.
 import { existsSync, lstatSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { ADVERSARIAL_LENS, BUSINESS_RULES_FILE, GLOSSARY_FILE, blockChange, claimPinBefore, claimsFileHash, claimsHash, claimsOf, claimsReplyHash, claimsReplyHead, claimsText, closingWord, deployOrderBlock, earlierSlicesSection, epicBody, fillTemplate, findTemplate, normaliseText, prFacts, prTitle, productPrBlock, parseRepoUrl, prTitleProblem, SAFE_BRANCH, firstMainSlice, isCiFile, outsideCriteria, ownerAcceptsSection, ownerDecisionFor, PR_BODY_BLOCK_FROM, readClaimsReply, renderBlock, replaceBlock, reviewFinding, sliceBlock, sliceBudget, sliceFacts, sliceScope, sliceTitle, titleWithKey, todaysBody, trackerKeyOf, trackerLine, undeclaredFiles, withTrackerLine, workOf } from '@accord-dev/accord-core';
+import { ADVERSARIAL_LENS, BUSINESS_RULES_FILE, GLOSSARY_FILE, blockChange, claimPinBefore, claimsFileHash, claimsHash, claimsOf, claimsReplyHash, claimsReplyHead, claimsText, closingWord, deployOrderBlock, earlierSlicesSection, epicBody, fillTemplate, findTemplate, normaliseText, prFacts, prTitle, productPrBlock, parseRepoUrl, prTitleProblem, restrictedSliceTitle, SAFE_BRANCH, firstMainSlice, isCiFile, outsideCriteria, ownerAcceptsSection, ownerDecisionFor, PR_BODY_BLOCK_FROM, readClaimsReply, renderBlock, replaceBlock, reviewFinding, sliceBlock, sliceBudget, sliceFacts, sliceScope, sliceTitle, titleWithKey, todaysBody, trackerKeyOf, trackerLine, undeclaredFiles, withTrackerLine, workOf } from '@accord-dev/accord-core';
 import type { PrFacts, SliceHome, SlicePart } from '@accord-dev/accord-core';
 import { gitBranchCommits, gitDefaultRef, gitFilesAt, gitTracked, mergeBaseOf, UsageError, withQueued } from '../load/fs.js';
 import { ghFirstLine, ghRepoOf, ghRepoOfDeclared, ghRun } from '../load/gh.js';
@@ -101,20 +101,63 @@ function runScript(ctx: CommandContext, command: string, id: string, ticketFile:
 }
 
 /**
- * The `Ticket:` line of the pull request of a slice built in another repository, which holds no ticket of its own: a link to the ticket file on this repository's claim branch when this repository's origin is on github.com
- * (`ghRepoOf` vets owner and repository; the branch name passes SAFE_BRANCH), else the file and branch in plain words with the host, owner and repository of the origin when it reads as one. The origin URL itself is
- * never printed, so a credential in it never reaches another repository's pull request (T-08.9.3-33).
+ * The names another repository's pull request may give this repository, read from its origin: `slug` is `<owner>/<repo>` on github.com (`ghRepoOf` vets both), `hosted` is `<host>/<owner>/<repo>` through the display
+ * filter; each undefined when the origin does not give it. The origin URL itself is never printed, so a credential in it never reaches another repository's pull request.
+ */
+function originNames(ctx: CommandContext): { slug: string | undefined; hosted: string | undefined } {
+  const origin = originOf(ctx.root);
+  const parsed = origin === undefined ? undefined : parseRepoUrl(origin);
+  return { slug: origin === undefined ? undefined : ghRepoOf(origin), hosted: parsed === undefined ? undefined : shown(`${parsed.host}/${parsed.owner}/${parsed.repo}`) };
+}
+
+/**
+ * The `Ticket:` line of an unrestricted pull request of a slice built in another repository, which holds no ticket of its own: a link to the ticket file on this repository's claim branch when this repository's origin is on
+ * github.com and the branch name passes SAFE_BRANCH, else the file and branch in plain words with the host, owner and repository of the origin when it reads as one.
  */
 function ticketLine(ctx: CommandContext, id: string): string {
   const path = `accord/tickets/${id}.md`;
   const claim = branchOf(ctx.snapshot, id);
   const safe = SAFE_BRANCH.test(claim) && !claim.startsWith('-') && !claim.includes('..');
-  const origin = originOf(ctx.root);
-  const slug = origin === undefined ? undefined : ghRepoOf(origin);
+  const { slug, hosted } = originNames(ctx);
   if (slug !== undefined && safe) return `Ticket: https://github.com/${slug}/blob/${claim}/${path}\n`;
-  const parsed = origin === undefined ? undefined : parseRepoUrl(origin);
-  const of = parsed === undefined ? '' : ` of ${shown(`${parsed.host}/${parsed.owner}/${parsed.repo}`)}`;
+  const of = hosted === undefined ? '' : ` of ${hosted}`;
   return `Ticket: ${path}${safe ? ` on branch ${claim}` : ''}${of}\n`;
+}
+
+/** Whether `gh repo view` says the repository (this one when `slug` is undefined) is private; undefined when `gh` cannot say. */
+function isPrivate(ctx: CommandContext, slug: string | undefined): boolean | undefined {
+  try {
+    const said = (JSON.parse(ghRun(ctx.root, ['repo', 'view', '--json', 'isPrivate'], ctx.env, slug)) as { isPrivate?: unknown }).isPrivate;
+    return typeof said === 'boolean' ? said : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The address of the open pull request of this repository's claim branch as `gh` names it, or undefined when there is none, `gh` fails or the address is not a github.com pull request link. */
+function ownPrUrl(ctx: CommandContext, id: string): string | undefined {
+  const branch = branchOf(ctx.snapshot, id);
+  if (!SAFE_BRANCH.test(branch) || branch.startsWith('-')) return undefined;
+  try {
+    const list = JSON.parse(ghRun(ctx.root, ['pr', 'list', '--head', branch, '--json', 'url', '--limit', '1'], ctx.env)) as { url?: unknown }[];
+    const url = typeof list[0]?.url === 'string' ? list[0].url : '';
+    return /^https:\/\/github\.com\/[A-Za-z0-9][A-Za-z0-9_-]{0,38}\/[A-Za-z0-9._-]{1,100}\/pull\/[1-9][0-9]{0,9}$/.test(url) ? url : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Whether a sibling slice's pull request may carry this ticket's text: undefined when it may, else the link it carries instead, on its `Criteria:` line and its `Ticket:` line, under a title without the ticket's. The
+ * text of a private repository's ticket must not reach a public one, and a repository whose visibility `gh` cannot say is read as the worse case. Each repository's visibility is read once, this one's and the
+ * sibling's `slug`: private here and public there, or either not known, restricts. The link is this repository's pull request, or words that name the repository while it has none.
+ */
+function criteriaLink(ctx: CommandContext, id: string, slug: string): { link: string } | undefined {
+  const here = isPrivate(ctx, undefined);
+  const there = isPrivate(ctx, slug);
+  if (here !== undefined && there !== undefined && !(here && !there)) return undefined;
+  const { slug: own, hosted } = originNames(ctx);
+  return { link: ownPrUrl(ctx, id) ?? `in this ticket's pull request of ${own ?? hosted ?? 'this repository'}` };
 }
 
 /**
@@ -122,6 +165,7 @@ function ticketLine(ctx: CommandContext, id: string): string {
  * other repository needs nothing of accord, and this one's template describes this repository's change). Besides `title:`, `body-file:` and `template: none (another repository)` it prints what the skill gives
  * `gh pr create --repo`: `repository: <owner>/<repo>` (from the declared remote), `head: slice/<id>/<n>` and `base:`, the previous slice of that repository's branch, or for its first slice that repository's default branch read in
  * its stored clone. A remote that is not github.com, or a default branch that cannot be read, is exit 2 with nothing written.
+ * When `criteriaLink` restricts, the whole pull request holds no ticket text: the title is the id and the slice number, and the `Delivers` block and the `Ticket:` line carry the link.
  */
 function otherRepositoryPr(
   ctx: CommandContext,
@@ -129,11 +173,14 @@ function otherRepositoryPr(
   id: string,
   at: { slice: { n: number; of: number }; part: SlicePart; facts: PrFacts; home: SliceHome & { repo: string }; title: string; where: string; order: string },
 ): number {
-  const { home, part, facts, title, where } = at;
-  const problem = prTitleProblem(title);
-  if (problem !== undefined) throw new UsageError(`ticket ${id}: ${problem}`);
+  const { home, part, facts, where } = at;
   const slug = ghRepoOfDeclared(ctx.snapshot.config, home.repo);
   if (slug === undefined) throw new UsageError(`${home.repo}: its remote is not a github.com repository, so the pull request of slice ${part.n} cannot be made with gh pr create --repo; nothing was written`);
+  // one decision for the whole pull request: its title, its Delivers block and its Ticket: line
+  const restrict = criteriaLink(ctx, id, slug);
+  const title = restrict === undefined ? at.title : restrictedSliceTitle(id, part.n);
+  const problem = prTitleProblem(title);
+  if (problem !== undefined) throw new UsageError(`ticket ${id}: ${problem}`);
   let base: string;
   if (home.previous !== undefined) base = home.previous.branch;
   else {
@@ -145,7 +192,8 @@ function otherRepositoryPr(
   }
   const size = gitSliceSize(ctx.root, snapshot, id, part.n, renderedFilesOf(ctx.snapshot.config));
   // a pull request built in another repository only refers to the issue: the plan gate refuses a last slice there, and merging this one does not finish the ticket
-  let body = sliceBlock(part, facts.criteria, size, sliceBudget(snapshot)) + at.order + ticketLine(ctx, id);
+  const ticket = restrict === undefined ? ticketLine(ctx, id) : `Ticket: ${restrict.link}\n`;
+  let body = sliceBlock(part, facts.criteria, size, sliceBudget(snapshot), restrict) + at.order + ticket;
   const closing = trackerLine(ctx.snapshot.config, snapshot.tickets[id].frontmatter?.tracker, 'Refs');
   if (closing !== undefined && 'line' in closing) body = withTrackerLine(body, closing.line);
   else if (closing !== undefined) ctx.stderr.write(shown(`warning: tracker: ${closing.problem} - no closing line was added`) + '\n');
@@ -269,7 +317,9 @@ function filledTemplate(ctx: CommandContext, facts: PrFacts): { found: NonNullab
  * accord filled or under a heading of their own placed before a later template heading is kept and never judged; a line added inside a session section, at the end of the body under the session's last section included,
  * is read as the session's and judged, and so is a line there that copies a line accord wrote elsewhere. When the session's sections cannot be placed for certain (a template heading after the block renamed, deleted,
  * doubled, added inside a session section or moved above the block, or the block moved below them), every line of the body accord did not write is judged. None with `pr.command` (the script's body holds no sentence the session
- * wrote) or with no template (there is no section the session writes). Throws `UsageError` for a `pr.template` git does not track.
+ * wrote) or with no template (there is no section the session writes). A line accord wrote when the pull request was opened is accord's own too, whatever has changed in the ticket's facts since: the template filled with no
+ * verification facts (what `accord pr` printed before verify filled the evidence lines) and the body file `accord pr` kept in this worktree's git directory when it still exists (a teammate's clone and CI hold none; a file
+ * that is gone or cannot be read is skipped). Throws `UsageError` for a `pr.template` git does not track.
  */
 export function sessionClaims(ctx: CommandContext, body: string, facts: PrFacts, part: SlicePart | undefined): ReturnType<typeof claimsOf> {
   const config = ctx.snapshot.config;
@@ -278,7 +328,37 @@ export function sessionClaims(ctx: CommandContext, body: string, facts: PrFacts,
   if (used === undefined) return [];
   const ticket = Object.hasOwn(ctx.snapshot.tickets, facts.id) ? ctx.snapshot.tickets[facts.id] : undefined;
   const closing = trackerLine(config, ticket?.frontmatter?.tracker, closingWord(part, { epic: false, queued: false }));
-  return claimsOf(body, used.filled.body, closing !== undefined && 'line' in closing ? [closing.line] : [], used.filled.remaining);
+  const others = [creationLook(ctx, used.found.path, ticket, facts), keptBody(ctx, facts.id)].filter((b): b is string => b !== undefined);
+  return claimsOf(body, used.filled.body, closing !== undefined && 'line' in closing ? [closing.line] : [], used.filled.remaining, others);
+}
+
+/** The template filled as `accord pr` printed it before verify: today's facts with the evidence lines of a ticket that has no verification. Undefined when the ticket is not here or the template cannot be read. */
+function creationLook(ctx: CommandContext, templatePath: string, ticket: CommandContext['snapshot']['tickets'][string] | undefined, facts: PrFacts): string | undefined {
+  if (ticket === undefined) return undefined;
+  try {
+    const today = prFacts(ticket, ctx.snapshot.verifications[facts.id]).evidence;
+    const then = prFacts(ticket, undefined).evidence;
+    const taken = new Set<number>();
+    // the evidence lines of this pull request (a slice keeps only its own) are the ones of the whole ticket at the same place
+    const evidence = facts.evidence.map((line) => {
+      const at = today.findIndex((t, i) => !taken.has(i) && t === line);
+      if (at < 0 || then[at] === undefined) return line;
+      taken.add(at);
+      return then[at];
+    });
+    return fillTemplate(readTemplate(ctx.root, templatePath), { ...facts, evidence }).body;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The body `accord pr` wrote and kept in this worktree's git directory, or undefined when there is none or it cannot be read. */
+function keptBody(ctx: CommandContext, id: string): string | undefined {
+  try {
+    return readFileSync(gitFileOf(ctx, id, 'generated.md'), 'utf8');
+  } catch {
+    return undefined;
+  }
 }
 
 /** A file of this worktree's git directory, `accord-pr-<id>.<suffix>`: never tracked, one per worktree. */

@@ -107,6 +107,19 @@ export function originOf(dir: string): string | undefined {
   }
 }
 
+/**
+ * The push URLs a clone's own config sets for origin (`remote.origin.pushurl`), exactly as written, or `[]` when it sets none (a push then goes where a fetch does). Read from the config like `originOf` and not
+ * with `git remote get-url --push`, which applies `url.<base>.insteadOf` and so reads a rewritten URL. Undefined when git could not say.
+ */
+export function pushUrlsOf(dir: string): string[] | undefined {
+  try {
+    const out = execFileSync('git', ['config', '--get-all', 'remote.origin.pushurl'], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 15_000, windowsHide: true });
+    return out.split('\n').map((l) => l.trim()).filter((l) => l !== '');
+  } catch (e) {
+    return (e as { status?: unknown }).status === 1 ? [] : undefined;
+  }
+}
+
 const isFolder = (p: string): boolean => {
   try {
     return statSync(p).isDirectory();
@@ -115,14 +128,18 @@ const isFolder = (p: string): boolean => {
   }
 };
 
-/** Whether `dir` is a clone of the repository at `remote`: a folder holding a `.git` folder (a linked worktree's `.git` is a file, a plain folder has none) whose configured origin names `remote`. */
-export type CloneCheck = { ok: true } | { ok: false; why: 'no-folder' | 'no-clone' } | { ok: false; why: 'origin'; origin: string | undefined };
+/** Whether `dir` is a clone of the repository at `remote`: a folder holding a `.git` folder (a linked worktree's `.git` is a file, a plain folder has none) whose configured origin names `remote` and whose push URLs, when it sets any of its own, name it too. */
+export type CloneCheck = { ok: true } | { ok: false; why: 'no-folder' | 'no-clone' } | { ok: false; why: 'origin'; origin: string | undefined } | { ok: false; why: 'push'; push: string | undefined };
 
 export function checkClone(dir: string, remote: string): CloneCheck {
   if (!isFolder(dir)) return { ok: false, why: 'no-folder' };
   if (!isFolder(dir + '/.git')) return { ok: false, why: 'no-clone' };
   const origin = originOf(dir);
-  return origin !== undefined && sameRepository(origin, remote) ? { ok: true } : { ok: false, why: 'origin', origin };
+  if (origin === undefined || !sameRepository(origin, remote)) return { ok: false, why: 'origin', origin };
+  const pushes = pushUrlsOf(dir);
+  if (pushes === undefined) return { ok: false, why: 'push', push: undefined };
+  const wrong = pushes.find((u) => !sameRepository(u, remote));
+  return wrong === undefined ? { ok: true } : { ok: false, why: 'push', push: wrong };
 }
 
 /** The folder of the main checkout of the clone `root` belongs to, posix form: the folder above the common git folder, or `root` itself when that folder is not a `.git`. */
@@ -131,6 +148,22 @@ export function mainCheckoutOf(root: string): string {
   const common = dirs === undefined ? undefined : toPosix(dirs.commonDir);
   return common !== undefined && basename(common) === '.git' ? dirname(common) : toPosix(root);
 }
+
+/** Why a path cannot be the clone of one name: it is the clone of this checkout itself, or another name already stores the same folder. */
+export type Collision = { kind: 'own' } | { kind: 'name'; other: string };
+
+/**
+ * Whether `path` may be the clone of `name`: a sibling repository is always a clone of its own, so the main checkout this checkout belongs to (and this checkout's folder) is refused, and so is a folder
+ * another name stores (one clone serves one name). Folders are compared by `samePath`, so a trailing slash, a link or another letter case on Windows does not hide a collision.
+ */
+export function collisionOf(root: string, name: string, path: string): Collision | undefined {
+  if (samePath(path, root) || samePath(path, mainCheckoutOf(root))) return { kind: 'own' };
+  const other = readRepoPaths(root).find((e) => e.name !== name && samePath(path, e.path));
+  return other === undefined ? undefined : { kind: 'name', other: other.name };
+}
+
+/** The reason text of a collision, as the end of a sentence that starts with the path. */
+export const collisionText = (c: Collision): string => (c.kind === 'own' ? "is this repository's own clone; a sibling repository lives in a clone of its own" : `is already stored for ${c.other}; one clone serves one name`);
 
 const quote = (s: string): string => "'" + s.replace(/'/g, "'\\''") + "'";
 
@@ -153,6 +186,10 @@ export function redactUrl(url: string): string {
   const at = url.indexOf('@');
   return at > 0 && url.slice(0, at).includes(':') ? '***' + url.slice(at) : url;
 }
+
+/** What a refused push URL says: the URL as printed (no credential) and that it names another repository than the declared remote, or that git could not read it. */
+export const pushText = (push: string | undefined, remote: string, name: string): string =>
+  push === undefined ? `a push URL git could not read (repos.${name}.remote is ${redactUrl(remote)})` : `push URL ${redactUrl(push)} names another repository than repos.${name}.remote (${redactUrl(remote)})`;
 
 /** The `git clone` line for a repository that has no clone: each argument single-quoted POSIX style. `parent` is the folder above the main checkout and `name` a validated repository name, so the path is never built from the URL (R3). The URL is printed without a credential (WR-01). */
 export const cloneLine = (url: string, parent: string, name: string): string => `git clone ${quote(redactUrl(url))} ${quote(parent + '/' + name)}`;
@@ -243,6 +280,8 @@ export function resolveRepo(root: string, config: Pick<AccordConfig, 'repos'> | 
       return { refused: `repository ${name} has two clones beside this checkout: ${scan.found[0]} and ${scan.found[1]} - choose one with accord repos set ${name} <path>; nothing was used` };
     }
     if (scan.found.length === 1 && checkClone(scan.found[0], entry.remote).ok) {
+      const clash = collisionOf(root, name, scan.found[0]);
+      if (clash !== undefined) return { refused: `${name}: refused - the clone at ${scan.found[0]} ${collisionText(clash)}; give the right clone with accord repos set ${name} <path>; nothing was used` };
       if (options.store !== false) {
         try {
           storeRepoPath(root, name, canonical(scan.found[0]));
@@ -256,9 +295,16 @@ export function resolveRepo(root: string, config: Pick<AccordConfig, 'repos'> | 
     return { refused: `${name}: not found - ${ways(name, entry.remote, root)}${more}`, missing: true };
   }
   const check = checkClone(stored.path, entry.remote);
-  if (check.ok) return { path: canonical(stored.path), how: 'stored' };
+  if (check.ok) {
+    const clash = collisionOf(root, name, stored.path);
+    if (clash !== undefined) return { refused: `${name}: refused - the stored path ${stored.path} ${collisionText(clash)}, so it was not used; give the right clone with accord repos set ${name} <path>` };
+    return { path: canonical(stored.path), how: 'stored' };
+  }
   if (check.why === 'origin') {
     return { refused: `${name}: refused - the clone at ${stored.path} has origin ${check.origin === undefined ? 'none' : redactUrl(check.origin)}, not ${redactUrl(entry.remote)} (repos.${name}.remote), so the stored path was not used; give the right clone with accord repos set ${name} <path>` };
+  }
+  if (check.why === 'push') {
+    return { refused: `${name}: refused - the clone at ${stored.path} has ${pushText(check.push, entry.remote, name)}, so the stored path was not used; give the right clone with accord repos set ${name} <path>` };
   }
   return { refused: `${name}: not found - the stored path ${stored.path} is no longer a clone; ${ways(name, entry.remote, root)}`, missing: true };
 }

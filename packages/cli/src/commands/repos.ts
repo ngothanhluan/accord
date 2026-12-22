@@ -10,7 +10,7 @@ import { isSha, linkStep, newestPr, prOf, SAFE_ID, workOf } from '@accord-dev/ac
 import { assertNoLink } from '../guard.js';
 import { defaultRefOf, gitSliceTip, UsageError } from '../load/fs.js';
 import { ghFirstLine, ghRepoOf, ghRun } from '../load/gh.js';
-import { canonical, checkClone, REPO_NAME, redactUrl, resolveRepo, samePath, storeRepoPath, toPosix } from '../load/repos.js';
+import { canonical, checkClone, collisionOf, collisionText, pushText, REPO_NAME, redactUrl, resolveRepo, samePath, storeRepoPath, toPosix } from '../load/repos.js';
 import { REPORT_DIR } from '../load/report.js';
 import { shown } from '../load/script-trust.js';
 import { openPrHoldingTip, prHoldsSlice } from '../load/slice-pr.js';
@@ -41,13 +41,21 @@ export function reposSet(ctx: CommandContext, name: string, path: string, cwd: s
   const remote = entry[name].remote;
   const check = checkClone(where, remote);
   if (!check.ok) {
-    if (check.why === 'origin') throw new UsageError(`the clone at ${where} has origin ${check.origin === undefined ? 'none' : redactUrl(check.origin)}, not ${redactUrl(remote)} (repos.${name}.remote); nothing was stored`);
+    if (check.why === 'origin') {
+      throw new UsageError(
+        `the clone at ${where} has origin ${check.origin === undefined ? 'none' : redactUrl(check.origin)}, not ${redactUrl(remote)} (repos.${name}.remote); nothing was stored; ` +
+          `if the clone's origin uses an ssh alias host or is a fork, declare the https form: repos.${name}.remote: https://github.com/<owner>/<repo>`,
+      );
+    }
+    if (check.why === 'push') throw new UsageError(`the clone at ${where}: ${pushText(check.push, remote, name)}; nothing was stored`);
     throw new UsageError(
       check.why === 'no-folder'
         ? `${where} is not a folder; nothing was stored`
         : `${where} is not a clone: it has no .git folder of its own (a linked worktree or a plain folder is no clone); nothing was stored`,
     );
   }
+  const clash = collisionOf(ctx.root, name, where);
+  if (clash !== undefined) throw new UsageError(`${where} ${collisionText(clash)}; nothing was stored`);
   try {
     storeRepoPath(ctx.root, name, where);
   } catch (e) {
@@ -242,7 +250,7 @@ function reposTicketStatus(ctx: CommandContext, id: string): number {
     out(`worktree: ${wt ?? 'none'}`);
     const tests = entry?.tests;
     if (tests === undefined) out(`suite: none - set repos.${name}.tests`);
-    else if (/[^\x20-\x7e\u0080-￿]/.test(tests)) {
+    else if (/[^\x20-\x7e\u00a0-\uffff]/.test(tests)) {
       out(`suite: unreadable - repos.${name}.tests holds a control character`);
       code = 2;
     } else out(`suite: ${tests}`);

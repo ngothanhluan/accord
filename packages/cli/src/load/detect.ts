@@ -13,6 +13,8 @@
 // Phase 08.9.3 D-06 (Ruling R20): the suite of another repository (`repos.<name>.tests`) is proposed from the files that repository's clone tracks at its default tip: its root entries from one `git ls-tree`
 // (at most `MAX_ROOT_ENTRIES`) and, for a package.json, that blob from one `git cat-file` (at most 1 MiB). The clone is resolved with `store: false`, so nothing is written to the per-clone repos file, and no git
 // process writes to it; no test command is ever run, and the proposal reaches config only through the owner's `accord config set`.
+// A monorepo's build files sit below the root, so the folders its workspace files name (`workspaces` of package.json, `packages:` of pnpm-workspace.yaml, the project lines of a root .sln) are read too: each a literal
+// folder or one trailing `/*` level, one listing each, at most `MAX_WORKSPACE_FOLDERS`; an entry with `..`, an absolute path, a backslash or a deeper glob is skipped, so no read leaves the clone's tree.
 //
 // Evidence floor (Ruling, plans 03.1-33 and 03.1-34): a shape is proposed only when at least `MIN_COMMITS` commits (or
 // `MIN_BRANCHES` branches) were read and one shape holds at least `MIN_SHARE_PERCENT` percent of them. A weak guess is a
@@ -42,10 +44,12 @@ export interface Proposal {
 }
 
 const MAX_COMMITS = 200;
-const MAX_REFS = 500;
+export const MAX_REFS = 500;
 const MAX_FILES = 200;
 const MAX_FILE_BYTES = 1024 * 1024;
 const MAX_PROJECTS = 10;
+const MAX_SOLUTIONS = 10;
+const MAX_WORKSPACE_FOLDERS = 100;
 const MAX_ROOT_ENTRIES = 1000;
 const MIN_COMMITS = 10;
 const MIN_BRANCHES = 5;
@@ -233,14 +237,19 @@ function subjectsStyle(commits: Commit[], lint: Commitlint | undefined): Proposa
   return { key: 'commits.subjects', value, evidence: parts.join('; ') };
 }
 
-/** The branch names of the repository, local and remote-tracking as one set, without the default branch and `HEAD`; at most `MAX_REFS` refs are read. */
-function branchNames(root: string, defaultName: string): string[] {
-  const raw = git(root, ['for-each-ref', `--count=${MAX_REFS}`, '--format=%(refname)%00', 'refs/heads', 'refs/remotes']);
+/**
+ * The branch names of the repository, local and remote-tracking as one set, without the default branch and `HEAD`; at most `MAX_REFS` refs are read. Each configured remote is listed under its own name
+ * (`refs/remotes/<remote>`), so the progress copies accord keeps under `refs/remotes/origin-accord/` are never listed and never use the cap; the filter below stays as a backstop for a remote
+ * of that name.
+ */
+export function branchNames(root: string, defaultName: string): string[] {
+  const remotes = (git(root, ['remote']) ?? '').split('\n').filter((r) => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(r));
+  const raw = git(root, ['for-each-ref', `--count=${MAX_REFS}`, '--format=%(refname)%00', 'refs/heads', ...remotes.map((r) => `refs/remotes/${r}`)]);
   if (raw === undefined) return [];
   const names = raw
     .split('\0')
     .map((r) => r.replace(/^\n/, ''))
-    .filter((r) => r !== '' && !r.startsWith(PROGRESS_PREFIX)) // B-WR-08: a progress copy of refs/accord/<id> is no branch; it shares the MAX_REFS cap only
+    .filter((r) => r !== '' && !r.startsWith(PROGRESS_PREFIX)) // a progress copy of refs/accord/<id> is no branch
     .map((r) => r.replace(/^refs\/heads\//, '').replace(/^refs\/remotes\/[^/]+\//, ''));
   return [...new Set(names)].filter((n) => n !== 'HEAD' && n !== defaultName);
 }
@@ -337,9 +346,9 @@ function trackerLinks(root: string, commits: Commit[]): Proposal | undefined {
   return undefined;
 }
 
-/** A root entry of the other clone that decides the test command: the first row whose `match` holds wins, in this order (Ruling R20). */
+/** A build file of the other clone that decides the test command, by its own name: the first row whose `match` holds wins, in this order (Ruling R20). */
 const SUITES: { match: (file: string) => boolean; command: string }[] = [
-  { match: (f) => /.(?:sln|csproj)$/.test(f), command: 'dotnet test' },
+  { match: (f) => /\.(?:sln|csproj)$/.test(f), command: 'dotnet test' },
   { match: (f) => f === 'package.json', command: 'npm test' },
   { match: (f) => f === 'go.mod', command: 'go test ./...' },
   { match: (f) => f === 'Cargo.toml', command: 'cargo test' },
@@ -348,13 +357,13 @@ const SUITES: { match: (file: string) => boolean; command: string }[] = [
   { match: (f) => f === 'build.gradle' || f === 'build.gradle.kts', command: 'gradle test' },
 ];
 
-/** The regular files at the root of `ref` in `clone` (a folder, a link and a submodule are left out), at most `MAX_ROOT_ENTRIES`; `undefined` when git could not list it. */
-function rootFiles(clone: string, ref: string): string[] | undefined {
-  const raw = git(clone, ['ls-tree', '-z', ref]);
+/** The regular files directly in `dir` of `ref` in `clone`, as git lists them (paths from the root of the tree; `dir` empty: the root; a folder, a link and a submodule are left out), at most `MAX_ROOT_ENTRIES`; `undefined` when git could not list it. */
+function treeFiles(clone: string, ref: string, dir: string): string[] | undefined {
+  const raw = git(clone, dir === '' ? ['ls-tree', '-z', ref] : ['ls-tree', '-z', ref, dir + '/']);
   if (raw === undefined) return undefined;
   const files: string[] = [];
   for (const entry of raw.split('\0').slice(0, MAX_ROOT_ENTRIES)) {
-    const tab = entry.indexOf('	');
+    const tab = entry.indexOf('\t');
     if (tab < 0) continue;
     const [mode, type] = entry.slice(0, tab).split(' ');
     if (type === 'blob' && (mode === '100644' || mode === '100755')) files.push(entry.slice(tab + 1));
@@ -362,14 +371,121 @@ function rootFiles(clone: string, ref: string): string[] | undefined {
   return files;
 }
 
-/** Whether the package.json blob at `ref` has a `scripts.test` that is not npm init's placeholder (`echo "Error: no test specified" && exit 1`). */
-function hasTestScript(clone: string, ref: string): boolean {
-  let text: string;
-  try {
-    text = execFileSync('git', ['cat-file', 'blob', `${ref}:package.json`], { cwd: clone, ...GIT, maxBuffer: MAX_FILE_BYTES });
-  } catch {
-    return false;
+/** The regular files at the root of `ref` in `clone`; `undefined` when git could not list it. */
+const rootFiles = (clone: string, ref: string): string[] | undefined => treeFiles(clone, ref, '');
+
+/** The folders directly in `dir` of `ref` (full paths, no trailing slash), at most `MAX_ROOT_ENTRIES`; nothing when git could not list it. */
+function treeFolders(clone: string, ref: string, dir: string): string[] {
+  const raw = git(clone, ['ls-tree', '-z', ref, dir + '/']);
+  if (raw === undefined) return [];
+  const folders: string[] = [];
+  for (const entry of raw.split('\0').slice(0, MAX_ROOT_ENTRIES)) {
+    const tab = entry.indexOf('\t');
+    if (tab >= 0 && entry.slice(0, tab).split(' ')[1] === 'tree') folders.push(entry.slice(tab + 1));
   }
+  return folders;
+}
+
+/** One blob of `ref` as text, at most 1 MiB; `undefined` when it is absent or cannot be read. */
+function blobText(clone: string, ref: string, path: string): string | undefined {
+  try {
+    return execFileSync('git', ['cat-file', 'blob', `${ref}:${path}`], { cwd: clone, ...GIT, maxBuffer: MAX_FILE_BYTES });
+  } catch {
+    return undefined;
+  }
+}
+
+/** C0 controls, DEL and C1 controls: a code point no folder name of a workspace file may hold. */
+const isControl = (code: number): boolean => code < 0x20 || (code >= 0x7f && code <= 0x9f);
+
+/**
+ * A folder entry of a workspace file as a safe path inside the clone, or `undefined` when it is not one: only a literal folder, or a folder with one trailing `/*` level, is kept (the second as `dir/*`).
+ * An entry with `..`, an absolute path, a drive letter, a backslash, a colon, a leading dash, a control character, any other glob or a negation is skipped, so no read leaves the tree or goes deeper than one level.
+ */
+function workspaceEntry(entry: string): string | undefined {
+  let text = entry.trim();
+  while (text.startsWith('./')) text = text.slice(2);
+  text = text.replace(/\/+$/, '');
+  const wide = text.endsWith('/*');
+  const folder = wide ? text.slice(0, -2) : text;
+  if (folder === '' || folder.startsWith('/') || folder.startsWith('-')) return undefined;
+  if (/[\\:*?[\]{}!]/.test(folder) || [...folder].some((c) => isControl(c.codePointAt(0) ?? 0))) return undefined;
+  if (folder.split('/').some((segment) => segment === '' || segment === '.' || segment === '..')) return undefined;
+  return wide ? `${folder}/*` : folder;
+}
+
+/** The strings of the `workspaces` array (or its `packages` array) of a package.json text; text that is not JSON of that shape gives none, and this never throws. */
+function npmWorkspaces(text: string): string[] {
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    const list = typeof parsed === 'object' && parsed !== null && Object.hasOwn(parsed, 'workspaces') ? (parsed as Record<string, unknown>).workspaces : undefined;
+    const packages = Array.isArray(list) ? list : typeof list === 'object' && list !== null && Object.hasOwn(list, 'packages') ? (list as Record<string, unknown>).packages : undefined;
+    return Array.isArray(packages) ? packages.filter((p): p is string => typeof p === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+/** The entries of the top-level `packages:` list of a pnpm-workspace.yaml text: a block list or one flow list on the line. Any other shape gives none; this is a bounded line scan, not a YAML parser. */
+function pnpmPackages(text: string): string[] {
+  const unquote = (s: string): string => s.replace(/\s+#.*$/, '').trim().replace(/^(['"])(.*)\1$/, '$2');
+  const lines = text.split(/\r?\n/);
+  const at = lines.findIndex((l) => /^packages\s*:/.test(l));
+  if (at < 0) return [];
+  const inline = lines[at].replace(/^packages\s*:/, '').trim();
+  if (inline.startsWith('[')) return inline.replace(/\s+#.*$/, '').replace(/^\[|\]\s*$/g, '').split(',').map(unquote).filter((s) => s !== '');
+  const out: string[] = [];
+  for (const line of lines.slice(at + 1)) {
+    if (line.trim() === '' || line.trim().startsWith('#')) continue;
+    const item = /^\s+-\s+(.*)$/.exec(line);
+    if (item === null) break;
+    out.push(unquote(item[1]));
+  }
+  return out;
+}
+
+/** The folders of the `.csproj` project lines of a solution text; a solution writes its paths with backslashes, which are read as the folder separator. */
+function slnFolders(text: string): string[] {
+  const out: string[] = [];
+  for (const m of text.matchAll(/^Project\("[^"]*"\)\s*=\s*"[^"]*"\s*,\s*"([^"]+\.csproj)"/gim)) {
+    const path = m[1].replace(/\\/g, '/');
+    const at = path.lastIndexOf('/');
+    if (at > 0) out.push(path.slice(0, at));
+  }
+  return out;
+}
+
+/**
+ * The folders of another clone that its workspace files name, in the order the files list them (`package.json` `workspaces`, `pnpm-workspace.yaml` `packages:`, then the project lines of each root `.sln`),
+ * repeated ones once, at most `MAX_WORKSPACE_FOLDERS`. Only a literal folder or one trailing `/*` level (one listing of that folder) is read; a folder that is unsafe, or is not a folder of the tree, is left out.
+ * Every read is of `ref` through git, so nothing outside the clone's tree is opened.
+ */
+export function workspaceFolders(clone: string, ref: string, rootNames: readonly string[] = rootFiles(clone, ref) ?? []): string[] {
+  const entries: string[] = [];
+  const add = (list: string[]): void => void entries.push(...list.slice(0, MAX_ROOT_ENTRIES));
+  if (rootNames.includes('package.json')) add(npmWorkspaces(blobText(clone, ref, 'package.json') ?? ''));
+  if (rootNames.includes('pnpm-workspace.yaml')) add(pnpmPackages(blobText(clone, ref, 'pnpm-workspace.yaml') ?? ''));
+  for (const name of rootNames.filter((n) => n.endsWith('.sln')).slice(0, MAX_SOLUTIONS)) add(slnFolders(blobText(clone, ref, name) ?? ''));
+  const folders: string[] = [];
+  const seen = new Set<string>();
+  const push = (folder: string): void => {
+    if (seen.has(folder) || folders.length >= MAX_WORKSPACE_FOLDERS) return;
+    seen.add(folder);
+    folders.push(folder);
+  };
+  for (const entry of entries) {
+    const safe = workspaceEntry(entry);
+    if (safe === undefined) continue;
+    if (safe.endsWith('/*')) for (const sub of treeFolders(clone, ref, safe.slice(0, -2))) push(sub);
+    else push(safe);
+  }
+  return folders;
+}
+
+/** Whether the package.json blob at `path` of `ref` has a `scripts.test` that is not npm init's placeholder (`echo "Error: no test specified" && exit 1`). */
+function hasTestScript(clone: string, ref: string, path = 'package.json'): boolean {
+  const text = blobText(clone, ref, path);
+  if (text === undefined) return false;
   try {
     const parsed = JSON.parse(text) as unknown;
     const scripts = typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>).scripts : undefined;
@@ -393,11 +509,16 @@ export function repoTestProposals(root: string, config: Pick<AccordConfig, 'repo
     if ('refused' in clone) continue;
     const ref = defaultRefOf(clone.path);
     if (ref === undefined || ref.startsWith('-')) continue;
-    const files = rootFiles(clone.path, ref);
-    if (files === undefined) continue;
-    files.sort();
+    const top = rootFiles(clone.path, ref);
+    if (top === undefined) continue;
+    // the root's own build files first, then those of each workspace folder in the order the workspace files list them; the first row of the table that any of them matches wins
+    const candidates: string[] = [...top].sort();
+    for (const folder of workspaceFolders(clone.path, ref, top)) candidates.push(...(treeFiles(clone.path, ref, folder) ?? []).sort());
     for (const suite of SUITES) {
-      const file = files.find((f) => suite.match(f) && (f !== 'package.json' || hasTestScript(clone.path, ref)));
+      const file = candidates.find((c) => {
+        const base = c.slice(c.lastIndexOf('/') + 1);
+        return suite.match(base) && (base !== 'package.json' || hasTestScript(clone.path, ref, c));
+      });
       if (file === undefined) continue;
       out.push({ key: `repos.${name}.tests`, value: suite.command, evidence: `${name} tracks ${printable(file)}` });
       break;

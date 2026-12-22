@@ -602,7 +602,7 @@ it('risk:complex-branching the accord skill pushes then enters the worktree on e
   // ST-LN-69 7-ac-12: EnterWorktree, the retry text and the setup rules are in the `enter` and `setup-failed` next actions; here the claim push and the
   // people entry still come before any move into or stop at the worktree, and every other refusal still stops
   const claim = ref.indexOf('`git push -u origin <branch>` before anything else');
-  const lines = ref.indexOf('Every line printed by');
+  const lines = ref.indexOf('A line printed by');
   expect(claim).toBeGreaterThan(-1);
   expect(lines).toBeGreaterThan(-1);
   expect(ref).toContain('carry it to the worktree before you stop or move into it');

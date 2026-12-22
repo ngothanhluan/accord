@@ -472,11 +472,9 @@ describe.skipIf(noBash)('the emitted workflow script — executed', { timeout: 6
       expect(result.calls.length, what + ': ' + result.calls.join(' | ')).toBe(2);
       expect(result.calls[1].endsWith(' gate done Café'), what + ': ' + result.calls.join(' | ')).toBe(true);
     }
-    for (const [what, script] of [['generated', SCRIPT], ['this repository', ownScript]] as const) {
-      expect(script, what + ' lists tickets with quotePath off').toContain(
-        'git -c core.quotePath=false diff --name-only --diff-filter=d "$BASE"...HEAD',
-      );
-    }
+    // The generated script reads the list NUL-separated; this repository's committed copy runs the release it pins and takes that form when `accord upgrade` refreshes its step.
+    expect(SCRIPT, 'generated lists tickets with quotePath off').toContain('git -c core.quotePath=false diff -z --name-only --diff-filter=d "$BASE"...HEAD');
+    expect(ownScript, 'this repository lists tickets with quotePath off').toMatch(/git -c core\.quotePath=false diff (?:-z )?--name-only --diff-filter=d "\$BASE"\.\.\.HEAD/);
   });
 
   it('a deleted approved ticket not dropped at the base fails naming the ticket and accord drop', () => {
@@ -791,13 +789,9 @@ describe.skipIf(noBash)('the emitted workflow script — executed', { timeout: 6
     expect(withoutFilter.calls.length, withoutFilter.calls.join(' | ')).toBe(2);
     expect(withoutFilter.calls[1].endsWith(' gate done OLD-1')).toBe(true);
 
-    // A function replacer, not a string: the pattern ends `$'`, which in a string replacement means
-    // "everything after the match" and would splice the rest of the script in (F-2).
-    const anyDepth = SCRIPT.replace(
-      "'^accord/tickets/[^/]+[.]md$'",
-      () => "'^accord/tickets/.+[.]md$'",
-    );
-    expect(anyDepth, 'the [^/]+ bound was not found in the grep pattern').not.toBe(SCRIPT);
+    // The ticket file list skips a path with a second level before it takes any `<id>.md`; without that arm a record of a folder reads as a ticket file.
+    const anyDepth = SCRIPT.replace(/^ *accord\/tickets\/\*\/\*\) ;;\n/m, () => '');
+    expect(anyDepth, 'the one-level bound was not found in the ticket file list').not.toBe(SCRIPT);
     const nested = sandbox((r) => write(r, 'accord/tickets/SIGNUP-1/verification.md', 'v\n'));
     const withoutBound = runScript(nested.repo, { base: nested.base, script: anyDepth });
     expect(withoutBound.calls.length, withoutBound.calls.join(' | ')).toBe(2);

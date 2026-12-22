@@ -678,7 +678,7 @@ export function failureOf(log) {
 // Phase 08.8.1-09 L-06: the identity of the failure box's entry (its time and text), so the pane can tell a failure that newly appeared from one it already showed; none when the newest gate run did not fail.
 export function failureKey(log) {
   const newest = newestGate(log);
-  return plain(newest) && newest.fail === true && str(newest.text) ? `${num(newest.at) ? newest.at : ''} ${clean(newest.text)}` : undefined;
+  return plain(newest) && newest.fail === true && str(newest.text) ? `${num(newest.at) ? newest.at : ''}\0${clean(newest.text)}` : undefined;
 }
 
 // The ticket tab: the head (title and stage bar), the failure box, then the review rounds, the criteria checklist and the session log, each only when the JSON holds it.

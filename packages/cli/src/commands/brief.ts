@@ -20,8 +20,11 @@ const FULL_WHY = 'tests.full is printed because accord/config.yml has no tests.a
 const NO_COMMAND = 'No test command is configured: accord/config.yml has no tests.affected and no tests.full.';
 const NO_PATHS = 'No test command is configured for this task: its files: and verify: lines name no path for {files}.';
 
-// A path with a shell metacharacter is single-quoted, an inner quote written '\''.
-const quote = (p: string): string => (/^[A-Za-z0-9._/@+=:-]+$/.test(p) ? p : "'" + p.replace(/'/g, "'\\''") + "'");
+// A path that starts with a dash gets `./` first, so a command never reads it as an option; a path with a shell metacharacter is then single-quoted, an inner quote written '\''.
+export const quote = (p: string): string => {
+  const path = p.startsWith('-') ? './' + p : p;
+  return /^[A-Za-z0-9._/@+=:-]+$/.test(path) ? path : "'" + path.replace(/'/g, "'\\''") + "'";
+};
 
 /** The paths a task's test command runs: its `files:` and the part of each `verify:` id before `#` that names a file. */
 function taskPaths(ctx: CommandContext, t: PlanTask): string[] {

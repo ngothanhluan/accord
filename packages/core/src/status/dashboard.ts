@@ -153,7 +153,9 @@ export function dashboard(snapshot: RepoSnapshot, viewer: string, now?: number, 
   const all = statusRows(snapshot, now, plain).map((r) => {
     if (!(isWork(r) && !closed(r) && r.stage === 'done' && !finished(r))) return r;
     const last = snapshot.lastActivity?.[r.id];
-    return { ...r, next: nextStep(snapshot.tickets[r.id], 'done'), ...(last === undefined ? {} : { waitingSince: new Date(last * 1000).toISOString() }) };
+    // A-IN-07: a branch that is on no remote has no pull request yet; an id the loader said nothing about keeps today's row
+    const pushed = snapshot.claimOnOrigin !== undefined && Object.hasOwn(snapshot.claimOnOrigin, r.id) ? snapshot.claimOnOrigin[r.id] : undefined;
+    return { ...r, next: nextStep(snapshot.tickets[r.id], 'done'), ...(last === undefined ? {} : { waitingSince: new Date(last * 1000).toISOString() }), ...(last === undefined || pushed === undefined ? {} : { claimPushed: pushed }) };
   });
   const prio = effectivePriorities(snapshot, plain);
   // Phase 15 D-29: a ticket whose code merged (the host's `mergedClaims`) and that is not done on the default ref waits for verify; it leaves every other group and the pick-up suggestion.

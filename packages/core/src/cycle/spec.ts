@@ -141,8 +141,8 @@ const lineOf = (line: number | undefined): { line?: number } => (line === undefi
 
 /** Code point order of the start day, then of the name, so the list is the same on every runtime; a cycle with no readable days comes last. */
 export const byStart = (a: CycleFile, b: CycleFile): number => {
-  const x = a.start ?? '￿';
-  const y = b.start ?? '￿';
+  const x = a.start ?? '\uffff';
+  const y = b.start ?? '\uffff';
   return x < y ? -1 : x > y ? 1 : a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
 };
 

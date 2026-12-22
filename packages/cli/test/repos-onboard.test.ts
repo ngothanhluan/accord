@@ -129,7 +129,7 @@ it('risk:security the detection stores no clone path and no git process writes t
   const inTools = calls.filter((c) => c.cwd === tools || c.cwd.startsWith(tools + '/'));
   expect(inTools.length).toBeGreaterThan(0);
   const READ_ONLY = new Set(['ls-tree', 'cat-file', 'for-each-ref', 'rev-parse', 'config']);
-  expect(inTools.filter((c) => !READ_ONLY.has(c.args[0]) || (c.args[0] === 'config' && !c.args.includes('--get'))).map((c) => c.args)).toEqual([]);
+  expect(inTools.filter((c) => !READ_ONLY.has(c.args[0]) || (c.args[0] === 'config' && !c.args.includes('--get') && !c.args.includes('--get-all'))).map((c) => c.args)).toEqual([]);
   // the clone itself is unchanged, and no test command ran (the proposal is text)
   expect(r.git(r.tools, 'for-each-ref')).toBe(refsBefore);
   expect(r.git(r.tools, 'status', '--porcelain')).toBe(statusBefore);

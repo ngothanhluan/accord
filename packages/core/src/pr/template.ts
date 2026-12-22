@@ -262,6 +262,12 @@ export interface SlicePart {
 /** A pull request title of a slice ends `(slice <n> of <m>)`; the numbers are the only text added (T-15-37). */
 export const sliceTitle = (title: string, slice: SlicePart): string => `${title} (slice ${slice.n} of ${slice.of})`;
 
+/**
+ * The title of another repository's slice pull request that may not show this repository's text (private here and public there, or a visibility nobody could read): the ticket id and the slice number.
+ * It takes no title, so neither the ticket's title nor the tracker key written in one can reach it.
+ */
+export const restrictedSliceTitle = (id: string, slice: number): string => `${id} (slice ${slice})`;
+
 /** `title` followed by ` [<key>]` so Linear's and Jira's GitHub integrations link the pull request; no key, or a title that already names it as a whole word (not the start of a longer key), is left as it is. */
 export function titleWithKey(title: string, key: string | undefined): string {
   if (key === undefined || key === '') return title;
@@ -290,10 +296,18 @@ export function sliceFacts(facts: PrFacts, covers: readonly string[]): PrFacts {
 /**
  * Phase 15 D-06, SC-2: the block that opens the body of a slice's pull request: `Slice <n> of <m>`, the criteria lines the slice delivers, and the measured size with the review budget (or the
  * words that it could not be measured). Numbers and the criteria lines `prFacts` made (tags in code spans) only.
+ *
+ * With `restrict` the block is for a pull request whose readers may not see this repository's criteria (a sibling repository that is public while this one is private, or whose visibility is not known): the `Delivers`
+ * list holds only the criterion ids (a line with no `@ac-n` tag has none and is left out), followed by one `Criteria: <link>` line, `restrict.link` being the words or the address that say where the criteria are.
  */
-export function sliceBlock(slice: SlicePart, delivers: readonly string[], size: SliceSize | undefined, budget: number): string {
+export function sliceBlock(slice: SlicePart, delivers: readonly string[], size: SliceSize | undefined, budget: number, restrict?: { link: string }): string {
   const sizeLine = size === undefined ? 'Size: not measured (git could not say where this slice starts)' : `Size: ${size.total} lines (${sliceSplit(size)}), review budget ${budget}`;
-  return [`Slice ${slice.n} of ${slice.of}`, '', ...(delivers.length === 0 ? [] : ['Delivers:', ...delivers, '']), sizeLine, '', ''].join('\n');
+  const ids = delivers.flatMap((line) => {
+    const tag = /^- (`@[A-Za-z0-9_-]+`)(?: |$)/.exec(line)?.[1];
+    return tag === undefined ? [] : [`- ${tag}`];
+  });
+  const delivered = restrict === undefined ? (delivers.length === 0 ? [] : ['Delivers:', ...delivers, '']) : [...(ids.length === 0 ? [] : ['Delivers:', ...ids]), `Criteria: ${restrict.link}`, ''];
+  return [`Slice ${slice.n} of ${slice.of}`, '', ...delivered, sizeLine, '', ''].join('\n');
 }
 
 /**

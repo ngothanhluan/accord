@@ -25,7 +25,7 @@ import { BUSINESS_RULES_FILE } from '../product/rules.js';
 import { isLensFile } from '../lens/spec.js';
 import { isCycleFile } from '../cycle/spec.js';
 import { parseVerification } from './verification.js';
-import { mergeSliceRecords, noSliceRecords, SLICE_RECORD_FILE, sliceRecords } from '../plan/slice-record.js';
+import { linkPlaces, mergeSliceRecords, noSliceRecords, SLICE_RECORD_FILE, sliceRecords, startConflicts } from '../plan/slice-record.js';
 import { parseBaseline, parseDebug, parseDiscuss, parseLedger, parsePlan, parseReview } from './work.js';
 
 const CONFIG = 'accord/config.yml';
@@ -270,6 +270,24 @@ export function loadSnapshot(input: SnapshotInput, options: LoadOptions = {}): R
     ]);
     if (noSliceRecords(merged)) continue;
     work[id] = { ...entry, ledger: { ...(entry.ledger ?? parseLedger(`accord/tickets/${id}/ledger.md`, '')), slices: merged } };
+  }
+
+  // The parsed records keep no line numbers, so the texts are read again for the two facts that name a line, and only for a ticket that has one: a slice with two different starts reads as one with none, and lint
+  // names the lines (in the order of the merge above); a pull request link is reported by the gate at its own line, a record file named before ledger.md, which is only the older place.
+  for (const id of Object.keys(work)) {
+    const { ledger } = work[id];
+    const slices = ledger?.slices;
+    if (ledger === undefined || slices === undefined) continue;
+    const conflicted = Object.values(slices.starts).some((shas) => shas.some((sha) => sha !== shas[0]));
+    const linked = Object.keys(slices.prs).length > 0 || Object.keys(slices.closedPrs ?? {}).length > 0;
+    if (!conflicted && !linked) continue;
+    const records = recordFiles.filter((r) => r.id === id).map((r) => r.file);
+    const read = (paths: string[]): { file: string; text: string }[] => paths.filter((file) => Object.hasOwn(files, file)).map((file) => ({ file, text: files[file] }));
+    const facts = {
+      ...(conflicted ? { startConflicts: startConflicts(read([ledger.file, ...records])) } : {}),
+      ...(linked ? { linkAt: linkPlaces(read([...records, ledger.file])) } : {}),
+    };
+    work[id] = { ...work[id], ledger: { ...ledger, slices: { ...slices, ...facts } } };
   }
 
   return {

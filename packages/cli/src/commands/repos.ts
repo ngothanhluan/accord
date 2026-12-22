@@ -6,7 +6,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { isSha, newestPr, prOf, SAFE_ID, workOf } from '@accord-dev/accord-core';
+import { isSha, linkStep, newestPr, prOf, SAFE_ID, workOf } from '@accord-dev/accord-core';
 import { assertNoLink } from '../guard.js';
 import { defaultRefOf, gitSliceTip, UsageError } from '../load/fs.js';
 import { ghFirstLine, ghRepoOf, ghRun } from '../load/gh.js';
@@ -141,7 +141,8 @@ function readLinked(ctx: CommandContext, slug: string | undefined, number: numbe
 /**
  * The lines for the slices of THIS repository whose ledger link does not hold the slice's commits, so the step a refused `gate done` prints (`accord repos status <id>`) leads somewhere for a slice that is not in another
  * repository too: the linked pull request is read with `gh pr view` (a read verb, this checkout's repository) and set aside only when git shows its head does not hold the slice; then, when an open pull request from another head
- * holds the slice's tip, the `accord pr link` line that records it is printed (never run from here). A link `gh` cannot read, or one that holds, prints nothing.
+ * holds the slice's tip, the `accord pr link` line that records it is printed, behind the higher pull request lines to delete first when the record holds any (`linkStep`; never run from here). A link `gh` cannot read,
+ * or one that holds, prints nothing.
  */
 function ownLinkLines(ctx: CommandContext, id: string, slices: readonly { n: number; repo?: string }[]): string[] {
   const links = workOf(ctx.snapshot, id)?.ledger?.slices;
@@ -155,7 +156,7 @@ function ownLinkLines(ctx: CommandContext, id: string, slices: readonly { n: num
     out.push(`slice ${n}: pr #${link} (linked; does not hold this slice's commits)`);
     const tip = sliceTipOf(ctx.root, ctx.snapshot, id, n, { store: false });
     const open = tip === undefined || tip.source !== 'branch' ? undefined : openPrHoldingTip(ctx.root, tip.sha, undefined, ctx.env);
-    if (open !== undefined && open !== link) out.push(`next: accord pr link ${id} --slice ${n} ${open}`);
+    if (open !== undefined && open !== link) out.push(linkStep(id, links, n, open));
   }
   return out;
 }
@@ -203,7 +204,7 @@ function prLine(pr: Pr): string {
  * Phase 08.9.3 D-07, D-04, D-06, D-08: `accord repos status <id>` prints, for each other repository of the ticket's plan (name order), what the verifier copies into `## Repository <name>` of verification.md: the clone,
  * the worktree this repository recorded for the ticket there, the suite (`repos.<name>.tests`) and where to run it, and per slice of that repository its branch, the branch's head in the clone, the newest pull request
  * of that slice read with `gh` (`GH_REPO` from the declared remote, Ruling R17) and the `record:` lines to copy. The ledger's link to a pull request is read first and a link or a branch-name hit whose head does not hold
- * the slice's commits is set aside and said so; when the pull request that holds the slice's tip comes from another head, a `next: accord pr link <id> --slice <n> <PR>` line names it (it is never linked from here); then, for each slice of this repository that comes after a slice whose pull request is not merged, a
+ * the slice's commits is set aside and said so; when the pull request that holds the slice's tip comes from another head, a `next: accord pr link <id> --slice <n> <PR>` line names it, behind the lines with a higher number to delete first when the record holds any (it is never linked from here); then, for each slice of this repository that comes after a slice whose pull request is not merged, a
  * `held:` line (D-08). It reads and writes nothing: no file, no ref, no `gh` write verb. Exit 2 after the last line when a clone is missing or refused, a pull request cannot be read, or a remote is not a
  * github.com one. Only numbers, states, branch names and shas leave `gh` and git; no text of the other repository is printed.
  */
@@ -273,7 +274,7 @@ function reposTicketStatus(ctx: CommandContext, id: string): number {
       // the pull request that is the slice's may come from another head than its branch: say which one holds the slice's tip and how to link it, and never link it from here
       if (head !== undefined && slug !== undefined && (pr.kind === 'none' || (pr.kind === 'found' && pr.state === 'closed'))) {
         const open = openPrHoldingTip(ctx.root, head, slug, ctx.env);
-        if (open !== undefined && open !== read.unheld && open !== read.other) out(`next: accord pr link ${id} --slice ${s.n} ${open}`);
+        if (open !== undefined && open !== read.unheld && open !== read.other) out(linkStep(id, workOf(ctx.snapshot, id)?.ledger?.slices, s.n, open, name));
       }
       if (pr.kind === 'unavailable') code = 2;
       else if (!(pr.kind === 'found' && pr.state === 'merged')) waiting.push({ repo: name, n: s.n, ...(pr.kind === 'found' ? { pr: pr.number } : {}) });

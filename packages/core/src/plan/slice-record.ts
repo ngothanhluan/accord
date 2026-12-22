@@ -24,6 +24,23 @@ export interface SliceRecords {
   starts: Record<string, string[]>;
   prs: Record<string, number[]>;
   closedPrs?: Record<string, number[]>;
+  /** Set by the loader, and present only when some key holds two different starts: the lines that hold them. */
+  startConflicts?: SliceStartConflict[];
+  /** Set by the loader only, keyed like `prs`, and present only when a pull request line was read: where the line that is each key's link stands (`linkPlaces`). */
+  linkAt?: Record<string, LinkPlace>;
+}
+
+/** A line of a committed record: the file's path and the line's number. */
+export interface LinkPlace {
+  file: string;
+  line: number;
+}
+
+/** One slice with two or more different recorded starts: its number, its repository when that is another one, and every start line of the key, in source order. */
+export interface SliceStartConflict {
+  n: number;
+  repo?: string;
+  lines: { file: string; line: number; sha: string }[];
 }
 
 /** The start of one slice as the record reads: its sha, or a conflict when the record holds two different ones. */
@@ -39,15 +56,19 @@ function uniqueAscending(lists: Record<string, number[]>): void {
 /** The numbers of `list` under `key`, ascending; none when the key or the list is absent. */
 const heldBy = (list: Record<string, number[]> | undefined, key: string): number[] => (list !== undefined && Object.hasOwn(list, key) ? list[key] : []);
 
+/** The readable lines of the first `## Slices` section, trailing blanks cut: fenced lines and HTML comments left out. The one walk every reader of the section uses. */
+function sectionLines(text: string): { line: number; text: string }[] {
+  const { sections, fences } = scan(normaliseText(text), 0);
+  const section = sections.find((s) => headingKey(s.heading) === KEY);
+  if (section === undefined) return [];
+  const unfenced = section.lines.filter((l) => !fences.some((f) => l.line >= f.open && l.line <= f.close));
+  return stripHtmlComments(unfenced).map((l) => ({ line: l.line, text: l.text.trimEnd() }));
+}
+
 /** The records of the first `## Slices` section of a ledger. Fenced lines, HTML comments, blank lines and every line that is no valid start or pull request line are skipped. */
 export function sliceRecords(ledgerText: string): SliceRecords {
   const records: SliceRecords = { starts: {}, prs: {} };
-  const { sections, fences } = scan(normaliseText(ledgerText), 0);
-  const section = sections.find((s) => headingKey(s.heading) === KEY);
-  if (section === undefined) return records;
-  const unfenced = section.lines.filter((l) => !fences.some((f) => l.line >= f.open && l.line <= f.close));
-  for (const l of stripHtmlComments(unfenced)) {
-    const text = l.text.trimEnd();
+  for (const { text } of sectionLines(ledgerText)) {
     const s = START.exec(text);
     if (s !== null) {
       const key = keyOf(Number(s[1]), s[3]);
@@ -65,6 +86,47 @@ export function sliceRecords(ledgerText: string): SliceRecords {
   uniqueAscending(records.prs);
   if (records.closedPrs !== undefined) uniqueAscending(records.closedPrs);
   return records;
+}
+
+/**
+ * Every key whose start lines over all `sources` name two or more different commits, by slice number and then repository (this repository first), each with all its start lines as file, line and sha in the order of the sources.
+ */
+export function startConflicts(sources: readonly { file: string; text: string }[]): SliceStartConflict[] {
+  const keys = new Map<string, SliceStartConflict>();
+  for (const { file, text } of sources) {
+    for (const l of sectionLines(text)) {
+      const s = START.exec(l.text);
+      if (s === null) continue;
+      const key = keyOf(Number(s[1]), s[3]);
+      let held = keys.get(key);
+      if (held === undefined) keys.set(key, (held = { n: Number(s[1]), ...(s[3] === undefined ? {} : { repo: s[3] }), lines: [] }));
+      held.lines.push({ file, line: l.line, sha: s[2] });
+    }
+  }
+  const name = (c: SliceStartConflict): string => c.repo ?? '';
+  return [...keys.values()]
+    .filter((c) => c.lines.some((l) => l.sha !== c.lines[0].sha))
+    .sort((a, b) => a.n - b.n || (name(a) < name(b) ? -1 : name(a) > name(b) ? 1 : 0));
+}
+
+/**
+ * For every key with a pull request line in `sources`, the file and line of the line `prOf` answers from: the highest unmarked number, else the highest marked one. When two lines hold it, the first source wins.
+ */
+export function linkPlaces(sources: readonly { file: string; text: string }[]): Record<string, LinkPlace> {
+  type Held = Record<string, LinkPlace & { pr: number }>;
+  const open: Held = {};
+  const closed: Held = {};
+  for (const { file, text } of sources) {
+    for (const l of sectionLines(text)) {
+      const p = PR.exec(l.text);
+      if (p === null) continue;
+      const key = keyOf(Number(p[1]), p[3]);
+      const held = p[4] === undefined ? open : closed;
+      const pr = Number(p[2]);
+      if (!Object.hasOwn(held, key) || pr > held[key].pr) held[key] = { pr, file, line: l.line };
+    }
+  }
+  return Object.fromEntries(Object.entries({ ...closed, ...open }).map(([key, { file, line }]) => [key, { file, line }]));
 }
 
 /** True when the record holds no line at all. */
@@ -89,6 +151,38 @@ export function prOf(records: SliceRecords, n: number, repo?: string): number | 
   const closed = heldBy(records.closedPrs, key);
   const list = held.length > 0 ? held : closed;
   return list.length === 0 ? undefined : list[list.length - 1];
+}
+
+/**
+ * The exact pull request lines of slice `n` (of repository `repo`, or of this repository) that are not marked `(closed)` and name a higher number than `pr`, ascending: while one stands, `pr` cannot be the slice's link.
+ * None when there are no records.
+ */
+export function linesAbove(records: SliceRecords | undefined, n: number, pr: number, repo?: string): string[] {
+  return heldBy(records?.prs, keyOf(n, repo)).filter((m) => m > pr).map((m) => `- slice ${n} pr #${m}${repo === undefined ? '' : ' ' + repo}`);
+}
+
+/**
+ * The `next:` text that makes `pr` the link of slice `n` of ticket `id`: the `accord pr link` command alone, or, when higher unmarked lines stand, those lines to delete and commit first (the highest number is the link, so
+ * `accord pr link` refuses a lower one while they are there). Built from the ticket id, whole numbers and a repository name only, never from the text of a record line.
+ */
+export function linkStep(id: string, records: SliceRecords | undefined, n: number, pr: number, repo?: string): string {
+  const run = `accord pr link ${id} --slice ${n} ${pr}`;
+  const above = linesAbove(records, n, pr, repo);
+  return above.length === 0 ? `next: ${run}` : `next: delete each ${above.join(' and ')} line under accord/tickets/${id}/ and commit that, then run ${run}`;
+}
+
+/** True when `after` is `before` with one or more pull request lines taken out and nothing else changed (line endings and blank lines at the end aside): the edit `linkStep` asks a person to commit. */
+export function dropsOnlyPrLines(before: string, after: string): boolean {
+  const lines = (text: string): string[] => normaliseText(text).trimEnd().split('\n');
+  const now = lines(after);
+  let kept = 0;
+  let dropped = 0;
+  for (const line of lines(before)) {
+    if (kept < now.length && now[kept] === line) kept++;
+    else if (PR.test(line.trimEnd())) dropped++;
+    else return false;
+  }
+  return kept === now.length && dropped > 0;
 }
 
 /**

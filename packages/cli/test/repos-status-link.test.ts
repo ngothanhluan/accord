@@ -2,7 +2,7 @@
 // the name of the slice's branch, and a link or a branch-name hit whose head does not hold the slice's commits (a sibling ticket's same-named branch, a link to another branch's pull request) is never taken for it. When the real
 // pull request comes from another head the command prints the `accord pr link` line that records it, and that line must run as printed. The command writes nothing. `gh` is intercepted as in repos-status.test.ts (a recorded
 // argv array, never a spawn); `git` stays real in two sibling clones.
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { recordSlicePr, REPOS_FROM, sliceRecordFile } from '@accord-dev/accord-core';
@@ -97,11 +97,23 @@ function says(s: Said): void {
   };
 }
 
-/** Commit `- slice 1 pr #<n> tools` to the claim branch's record file of ST-9, as `accord pr link` does on that branch. */
-function linked(r: Repos, n: number): void {
+/** Commit the pull request line of a slice (slice 1, in tools, when not told) to the claim branch's record file of ST-9, as `accord pr link` does on that branch. */
+function linked(r: Repos, n: number, at: { slice: number; repo?: string } = { slice: 1, repo: 'tools' }): void {
   const file = join(r.svc, CLAIM_RECORD);
-  writeFiles(r.svc, { [CLAIM_RECORD]: recordSlicePr(existsSync(file) ? readFileSync(file, 'utf8') : undefined, 1, n, 'tools') as string });
-  commitAll(r.svc, `accord: ST-9 slice 1 pr #${n}`);
+  writeFiles(r.svc, { [CLAIM_RECORD]: recordSlicePr(existsSync(file) ? readFileSync(file, 'utf8') : undefined, at.slice, n, at.repo) as string });
+  commitAll(r.svc, `accord: ST-9 slice ${at.slice} pr #${n}`);
+}
+
+/** Do what a printed delete step says, reading the lines, the folder and the command from the line itself; the commit has a person's own message. Returns the command's result. */
+async function carriedOut(r: Repos, hint: string): Promise<{ code: number; out: string; err: string }> {
+  const [, named, folder, command] = /^next: delete each (.+) line under (\S+) and commit that, then run accord (.+)$/.exec(hint) as RegExpExecArray;
+  const drop = new Set(named.split(' and '));
+  for (const name of readdirSync(join(r.svc, folder), { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.md'))) {
+    const path = join(r.svc, folder, name);
+    writeFileSync(path, readFileSync(path, 'utf8').split('\n').filter((l) => !drop.has(l)).join('\n'));
+  }
+  commitAll(r.svc, 'drop the link to the newer pull request');
+  return run(command.split(' '), r.svc);
 }
 
 const lines = (out: string): string[] => out.trimEnd().split('\n');
@@ -202,6 +214,48 @@ it("risk:regression a link whose head does not hold the slice is said so, copies
   expect(out.filter((l) => l.includes('record: PR: #9'))).toHaveLength(0);
   expect(out).toContain('next: accord pr link ST-9 --slice 1 11');
   expect(traces(r)).toBe(before);
+}, 120_000);
+
+it('risk:regression a link with a higher number than the pull request that holds the slice: the printed step names the line to delete first, and carried out as printed it links it', async () => {
+  const r = reposCopy();
+  await planned(r);
+  const tip = await toolsOneCommitted(r);
+  const sibling = unrelated(r);
+  linked(r, 20);
+  says({ view: { 20: { number: 20, state: 'OPEN', isDraft: false, mergeCommit: null, headRefOid: sibling }, 11: { number: 11, state: 'OPEN', headRefOid: tip } }, pulls: [{ number: 11, state: 'open' }] });
+  const before = traces(r);
+  const res = await run(['repos', 'status', 'ST-9'], r.svc);
+  expect(res.code, res.out + res.err).toBe(0);
+  expect(traces(r), 'repos status itself wrote nothing').toBe(before);
+  const hint = lines(res.out).find((l) => l.startsWith('next: '));
+  expect(hint, res.out).toBe('next: delete each - slice 1 pr #20 tools line under accord/tickets/ST-9/ and commit that, then run accord pr link ST-9 --slice 1 11');
+  const done = await carriedOut(r, hint as string);
+  expect(done.code, done.out + done.err).toBe(0);
+  expect(done.out).toContain('linked: slice 1 of ST-9 -> #11');
+  expect(recordsText(r.svc)).not.toContain('pr #20');
+}, 120_000);
+
+it('risk:regression the same step for a slice of this repository: the higher line first, then the command', async () => {
+  const r = reposCopy();
+  await planned(r);
+  r.git(r.svc, 'switch', '-q', '-c', 'slice/ST-9/2');
+  writeFiles(r.svc, { 'src/svc.ts': 'export const svc = 2;\n' });
+  const tip = commitAll(r.svc, 'svc slice two');
+  r.git(r.svc, 'switch', '-q', CLAIM);
+  const sibling = r.git(r.svc, 'commit-tree', 'HEAD^{tree}', '-m', 'sibling ticket').trim();
+  linked(r, 20, { slice: 2 });
+  says({ view: { 20: { number: 20, state: 'OPEN', isDraft: false, mergeCommit: null, headRefOid: sibling }, 11: { number: 11, state: 'OPEN', headRefOid: tip } }, pulls: [{ number: 11, state: 'open' }] });
+  const before = traces(r);
+  const res = await run(['repos', 'status', 'ST-9'], r.svc);
+  expect(res.code, res.out + res.err).toBe(0);
+  expect(traces(r), 'repos status itself wrote nothing').toBe(before);
+  expect(lines(res.out)).toContain("slice 2: pr #20 (linked; does not hold this slice's commits)");
+  const hint = lines(res.out).find((l) => l.startsWith('next: '));
+  expect(hint, res.out).toBe('next: delete each - slice 2 pr #20 line under accord/tickets/ST-9/ and commit that, then run accord pr link ST-9 --slice 2 11');
+  const done = await carriedOut(r, hint as string);
+  expect(done.code, done.out + done.err).toBe(0);
+  expect(done.out).toContain('linked: slice 2 of ST-9 -> #11');
+  expect(recordsText(r.svc)).not.toContain('pr #20');
 }, 120_000);
 
 it('risk:regression a link whose head is not in the clone cannot be shown not to hold the slice, so it is trusted without a fetch', async () => {

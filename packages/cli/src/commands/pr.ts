@@ -3,7 +3,7 @@
 // repository's PR template with every heading kept and what the ticket knows filled in; else it is today's fixed body. It reads the repository and writes files under .git: it never calls `gh` (D-03); only `--update` (`prUpdate`), which reads an open pull request and writes its body, and `ready` do.
 import { existsSync, lstatSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { ADVERSARIAL_LENS, BUSINESS_RULES_FILE, GLOSSARY_FILE, blockChange, claimPinBefore, claimsFileHash, claimsHash, claimsOf, claimsReplyHash, claimsReplyHead, claimsText, closingWord, deployOrderBlock, earlierSlicesSection, epicBody, fillTemplate, findTemplate, normaliseText, prFacts, prTitle, productPrBlock, parseRepoUrl, prTitleProblem, SAFE_BRANCH, firstMainSlice, isCiFile, outsideCriteria, ownerAcceptsSection, ownerDecisionFor, PR_BODY_BLOCK_FROM, readClaimsReply, renderBlock, replaceBlock, reviewFinding, sliceBlock, sliceBudget, sliceFacts, sliceScope, sliceTitle, titleWithKey, todaysBody, trackerKeyOf, trackerLine, undeclaredFiles, withTrackerLine, workOf } from '@accord-dev/accord-core';
+import { ADVERSARIAL_LENS, BUSINESS_RULES_FILE, GLOSSARY_FILE, blockChange, claimPinBefore, claimsFileHash, claimsHash, claimsOf, claimsReplyHash, claimsReplyHead, claimsText, closingWord, deployOrderBlock, earlierSlicesSection, epicBody, fillTemplate, findTemplate, normaliseText, prFacts, prTitle, productPrBlock, parseRepoUrl, prTitleProblem, restrictedSliceTitle, SAFE_BRANCH, firstMainSlice, isCiFile, outsideCriteria, ownerAcceptsSection, ownerDecisionFor, PR_BODY_BLOCK_FROM, readClaimsReply, renderBlock, replaceBlock, reviewFinding, sliceBlock, sliceBudget, sliceFacts, sliceScope, sliceTitle, titleWithKey, todaysBody, trackerKeyOf, trackerLine, undeclaredFiles, withTrackerLine, workOf } from '@accord-dev/accord-core';
 import type { PrFacts, SliceHome, SlicePart } from '@accord-dev/accord-core';
 import { gitBranchCommits, gitDefaultRef, gitFilesAt, gitTracked, mergeBaseOf, UsageError, withQueued } from '../load/fs.js';
 import { ghFirstLine, ghRepoOf, ghRepoOfDeclared, ghRun } from '../load/gh.js';
@@ -101,19 +101,26 @@ function runScript(ctx: CommandContext, command: string, id: string, ticketFile:
 }
 
 /**
- * The `Ticket:` line of the pull request of a slice built in another repository, which holds no ticket of its own: a link to the ticket file on this repository's claim branch when this repository's origin is on github.com
- * (`ghRepoOf` vets owner and repository; the branch name passes SAFE_BRANCH), else the file and branch in plain words with the host, owner and repository of the origin when it reads as one. The origin URL itself is
- * never printed, so a credential in it never reaches another repository's pull request (T-08.9.3-33).
+ * The names another repository's pull request may give this repository, read from its origin: `slug` is `<owner>/<repo>` on github.com (`ghRepoOf` vets both), `hosted` is `<host>/<owner>/<repo>` through the display
+ * filter; each undefined when the origin does not give it. The origin URL itself is never printed, so a credential in it never reaches another repository's pull request.
+ */
+function originNames(ctx: CommandContext): { slug: string | undefined; hosted: string | undefined } {
+  const origin = originOf(ctx.root);
+  const parsed = origin === undefined ? undefined : parseRepoUrl(origin);
+  return { slug: origin === undefined ? undefined : ghRepoOf(origin), hosted: parsed === undefined ? undefined : shown(`${parsed.host}/${parsed.owner}/${parsed.repo}`) };
+}
+
+/**
+ * The `Ticket:` line of an unrestricted pull request of a slice built in another repository, which holds no ticket of its own: a link to the ticket file on this repository's claim branch when this repository's origin is on
+ * github.com and the branch name passes SAFE_BRANCH, else the file and branch in plain words with the host, owner and repository of the origin when it reads as one.
  */
 function ticketLine(ctx: CommandContext, id: string): string {
   const path = `accord/tickets/${id}.md`;
   const claim = branchOf(ctx.snapshot, id);
   const safe = SAFE_BRANCH.test(claim) && !claim.startsWith('-') && !claim.includes('..');
-  const origin = originOf(ctx.root);
-  const slug = origin === undefined ? undefined : ghRepoOf(origin);
+  const { slug, hosted } = originNames(ctx);
   if (slug !== undefined && safe) return `Ticket: https://github.com/${slug}/blob/${claim}/${path}\n`;
-  const parsed = origin === undefined ? undefined : parseRepoUrl(origin);
-  const of = parsed === undefined ? '' : ` of ${shown(`${parsed.host}/${parsed.owner}/${parsed.repo}`)}`;
+  const of = hosted === undefined ? '' : ` of ${hosted}`;
   return `Ticket: ${path}${safe ? ` on branch ${claim}` : ''}${of}\n`;
 }
 
@@ -141,16 +148,16 @@ function ownPrUrl(ctx: CommandContext, id: string): string | undefined {
 }
 
 /**
- * The `Criteria:` link a sibling slice's `Delivers` block carries instead of the criterion text, or undefined when the text may be printed: a criterion of a private repository must not reach a public one, and a
- * repository whose visibility `gh` cannot say is read as the worse case. Each repository's visibility is read once, this one's and the sibling's `slug`: private here and public there, or either not known, restricts.
+ * Whether a sibling slice's pull request may carry this ticket's text: undefined when it may, else the link it carries instead, on its `Criteria:` line and its `Ticket:` line, under a title without the ticket's. The
+ * text of a private repository's ticket must not reach a public one, and a repository whose visibility `gh` cannot say is read as the worse case. Each repository's visibility is read once, this one's and the
+ * sibling's `slug`: private here and public there, or either not known, restricts. The link is this repository's pull request, or words that name the repository while it has none.
  */
 function criteriaLink(ctx: CommandContext, id: string, slug: string): { link: string } | undefined {
   const here = isPrivate(ctx, undefined);
   const there = isPrivate(ctx, slug);
   if (here !== undefined && there !== undefined && !(here && !there)) return undefined;
-  const origin = originOf(ctx.root);
-  const own = origin === undefined ? undefined : ghRepoOf(origin);
-  return { link: ownPrUrl(ctx, id) ?? `in this ticket's pull request of ${own ?? 'this repository'}` };
+  const { slug: own, hosted } = originNames(ctx);
+  return { link: ownPrUrl(ctx, id) ?? `in this ticket's pull request of ${own ?? hosted ?? 'this repository'}` };
 }
 
 /**
@@ -158,6 +165,7 @@ function criteriaLink(ctx: CommandContext, id: string, slug: string): { link: st
  * other repository needs nothing of accord, and this one's template describes this repository's change). Besides `title:`, `body-file:` and `template: none (another repository)` it prints what the skill gives
  * `gh pr create --repo`: `repository: <owner>/<repo>` (from the declared remote), `head: slice/<id>/<n>` and `base:`, the previous slice of that repository's branch, or for its first slice that repository's default branch read in
  * its stored clone. A remote that is not github.com, or a default branch that cannot be read, is exit 2 with nothing written.
+ * When `criteriaLink` restricts, the whole pull request holds no ticket text: the title is the id and the slice number, and the `Delivers` block and the `Ticket:` line carry the link.
  */
 function otherRepositoryPr(
   ctx: CommandContext,
@@ -165,11 +173,14 @@ function otherRepositoryPr(
   id: string,
   at: { slice: { n: number; of: number }; part: SlicePart; facts: PrFacts; home: SliceHome & { repo: string }; title: string; where: string; order: string },
 ): number {
-  const { home, part, facts, title, where } = at;
-  const problem = prTitleProblem(title);
-  if (problem !== undefined) throw new UsageError(`ticket ${id}: ${problem}`);
+  const { home, part, facts, where } = at;
   const slug = ghRepoOfDeclared(ctx.snapshot.config, home.repo);
   if (slug === undefined) throw new UsageError(`${home.repo}: its remote is not a github.com repository, so the pull request of slice ${part.n} cannot be made with gh pr create --repo; nothing was written`);
+  // one decision for the whole pull request: its title, its Delivers block and its Ticket: line
+  const restrict = criteriaLink(ctx, id, slug);
+  const title = restrict === undefined ? at.title : restrictedSliceTitle(id, part.n);
+  const problem = prTitleProblem(title);
+  if (problem !== undefined) throw new UsageError(`ticket ${id}: ${problem}`);
   let base: string;
   if (home.previous !== undefined) base = home.previous.branch;
   else {
@@ -181,7 +192,8 @@ function otherRepositoryPr(
   }
   const size = gitSliceSize(ctx.root, snapshot, id, part.n, renderedFilesOf(ctx.snapshot.config));
   // a pull request built in another repository only refers to the issue: the plan gate refuses a last slice there, and merging this one does not finish the ticket
-  let body = sliceBlock(part, facts.criteria, size, sliceBudget(snapshot), criteriaLink(ctx, id, slug)) + at.order + ticketLine(ctx, id);
+  const ticket = restrict === undefined ? ticketLine(ctx, id) : `Ticket: ${restrict.link}\n`;
+  let body = sliceBlock(part, facts.criteria, size, sliceBudget(snapshot), restrict) + at.order + ticket;
   const closing = trackerLine(ctx.snapshot.config, snapshot.tickets[id].frontmatter?.tracker, 'Refs');
   if (closing !== undefined && 'line' in closing) body = withTrackerLine(body, closing.line);
   else if (closing !== undefined) ctx.stderr.write(shown(`warning: tracker: ${closing.problem} - no closing line was added`) + '\n');

@@ -1,6 +1,7 @@
 // A complete export of a head is read without taking its lock, so the plain package and the --security package of one head, asked for at the same time, both get the export.
 // A run that finds the lock held and no complete export waits for the holder, then reuses what it wrote. The holder is a real second process, so the tests are deterministic.
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
@@ -40,12 +41,14 @@ it('risk:concurrency a run that finds the lock held waits for the holder to fini
     // the first export is still running: no marker yet, its lock held by a live process that finishes after a moment
     const script = `const fs = require('node:fs'); setTimeout(() => { fs.writeFileSync(${JSON.stringify(marker)}, ${JSON.stringify(done)}); fs.rmSync(${JSON.stringify(lock)}, { force: true }); }, 700);`;
     const holder = spawn(process.execPath, ['-e', script], { stdio: 'ignore' });
+    const exited = once(holder, 'exit');
     writeFileSync(lock, String(holder.pid));
     rmSync(marker);
     const second = exportHead(repo, head);
     expect(second.reused).toBe(true);
+    // the marker alone lets the second run finish, so the holder may not have removed its lock yet: read the lock once the holder is gone
+    await exited;
     expect(existsSync(lock)).toBe(false);
-    holder.kill();
   } finally {
     cleanup(repo);
   }

@@ -1,6 +1,6 @@
 // Phase 22 WR-02: accord's record writer holds the holds lock only to read, change and write the record file; git add and git commit, with every team hook, run after it is released. A slow hook must never make
 // another accord command in the same clone fail with "the hold file is locked", and a record file that another writer changed after accord wrote it is left written, never committed. Real git in temporary sandboxes.
-import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -12,14 +12,15 @@ import { useRepoSandboxes } from './helpers/repos.js';
 useRepoSandboxes();
 
 // The mock delegates to the real lock. Armed, it runs `between` just before the second lock taken inside one writeSliceRecord, which is another writer changing the record file in the window after accord wrote it.
-const lock = vi.hoisted(() => ({ calls: 0, between: undefined as undefined | (() => void) }));
+// `when` replaces that choice of lock for a case that reaches the writer through a command, which takes the lock for other writes first.
+const lock = vi.hoisted(() => ({ calls: 0, between: undefined as undefined | (() => void), when: undefined as undefined | (() => boolean) }));
 vi.mock('../src/load/lock.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/load/lock.js')>();
   return {
     ...actual,
     withHoldsLock: <T>(dir: string, fn: (dir: string) => T, fail?: (message: string, cause: unknown) => Error): T => {
       lock.calls += 1;
-      if (lock.calls === 2) lock.between?.();
+      if (lock.when?.() ?? lock.calls === 2) lock.between?.();
       return actual.withHoldsLock(dir, fn, fail);
     },
   };
@@ -40,6 +41,7 @@ const boxes: string[] = [];
 afterEach(() => {
   lock.calls = 0;
   lock.between = undefined;
+  lock.when = undefined;
   for (const main of boxes.splice(0)) {
     const parent = dirname(main);
     for (const name of readdirSync(parent)) if (name.startsWith(basename(main) + '-')) cleanup(join(parent, name));
@@ -111,4 +113,28 @@ it('risk:concurrency a record file another writer changed between accord\'s writ
   const text = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
   expect(text).toContain('- slice 2 start ' + 'a'.repeat(40));
   expect(text).toContain('- slice 9 pr #99');
+}, 120_000);
+
+it('risk:concurrency a holds lock that stays busy after the record is written answers written, and the command says to commit the file', async () => {
+  const box = sandbox();
+  const common = fwd(gitRun(box.wt, 'rev-parse', '--path-format=absolute', '--git-common-dir').trim());
+  const held = common + '/accord/holds.lock';
+  const { writeSliceRecord } = await import('../src/load/ledger-commit.js');
+  const file = join(box.wt, 'accord', 'tickets', 'ST-9', 'slices', '2.md');
+  const head = gitRun(box.wt, 'rev-parse', 'HEAD').trim();
+  // the first lock taken once the record file exists is the second look: another live process (this one's pid) takes the lock just before it
+  lock.when = () => existsSync(file);
+  lock.between = () => writeFileSync(held, String(process.pid));
+  expect(writeSliceRecord(box.wt, 'ST-9', '2', (t) => recordSliceStart(t, 2, 'a'.repeat(40)), 'accord: ST-9 slice 2 start')).toBe('written');
+  expect(gitRun(box.wt, 'rev-parse', 'HEAD').trim()).toBe(head);
+  expect(readFileSync(file, 'utf8')).toContain('- slice 2 start ' + 'a'.repeat(40));
+  rmSync(held);
+  // the same through the command, from a checkout with no record of slice 2
+  rmSync(file);
+  const r = await run(['worktree', 'slice', 'ST-9', '2'], box.wt);
+  rmSync(held);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out).toContain('note: commit accord/tickets/ST-9/slices/2.md with your next commit\n');
+  expect(r.out).not.toContain('was not recorded');
+  expect(readFileSync(file, 'utf8')).toMatch(/^- slice 2 start [0-9a-f]{40}$/m);
 }, 120_000);

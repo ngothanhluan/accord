@@ -340,6 +340,40 @@ it.each([
   silent(await start(c));
 }, 120_000);
 
+it('risk:data-loss a wake that could not write its file leaves a kept line to be told at the next wake', async () => {
+  const c = copy();
+  sideBranch(c, 'fix/x', false);
+  expect((await run(['off'], c.root)).code).toBe(0);
+  const typed = JSON.stringify({ cwd: c.root, session_id: 's-w', hook_event_name: 'UserPromptExpansion', command_name: 'accord', command_args: '' });
+  // a file where the folder of wake files belongs: the clean runs, and then the wake answers nothing
+  writeFileSync(`${c.root}/.git/accord-wake`, 'in the way\n');
+  expect((await run(['hook', 'prompt-expansion'], c.root, {}, typed)).out).toBe('{}\n');
+  rmSync(`${c.root}/.git/accord-wake`);
+  const woke = await run(['hook', 'prompt-expansion'], c.root, {}, typed);
+  expect(woke.out).toContain('kept fix/x: it has commits origin/main lacks');
+}, 120_000);
+
+it('risk:regression a folder one clean names under two reasons is told each of them once', async () => {
+  const c = copy();
+  // the recorded worktree of the finished ticket now stands on a merged fix branch and holds a file nobody committed
+  const p = c.sibling('ST-9');
+  c.git('worktree', 'add', '-q', '--no-track', '-b', 'fix/y', p, 'origin/main');
+  writeFiles(c.root, { '.git/accord/worktrees': `ST-9\t${p}\n` });
+  writeFiles(p, { 'side.txt': 'y\n' });
+  commitMsg(p, 'fix y');
+  gitRun(p, 'push', '-q', 'origin', 'fix/y');
+  const o = c.otherClone();
+  gitRun(o, 'merge', '-q', '--no-ff', '-m', 'merge fix y', 'origin/fix/y');
+  gitRun(o, 'push', '-q', 'origin', 'main');
+  doneOnRemote(c, ['ST-9']);
+  writeFiles(p, { 'note.txt': 'mine\n' });
+  const first = await start(c);
+  says(first, withAction(`kept ${p}: checked out on fix/y`));
+  says(first, withAction(`kept ${p}: uncommitted work`));
+  silent(await start(c));
+  silent(await start(c));
+}, 120_000);
+
 const scratch = (): string => {
   const dir = mkdtempSync(join(tmpdir(), 'accord-clean-log-'));
   dirs.push(dir);

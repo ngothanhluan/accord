@@ -64,7 +64,7 @@ export function hook(ctx: CommandContext, event: HookEvent): number {
   // Phase 08.9.2 D-04: a session start (not a resume) tells the person how to switch accord off for themselves; the rules stay first, the fetch and the clean stay in the foreground (D-07)
   if (event === 'session-start') ctx.stdout.write(OFF_LINE + '\n');
   if (event === 'session-start') startHold(ctx);
-  sessionClean(ctx, event);
+  sessionClean(ctx, event)?.();
   return 0;
 }
 
@@ -148,9 +148,10 @@ function subagentEpic(ctx: CommandContext): string | undefined {
 /**
  * ST-LN-55 D-11: a session start, resume or clear runs the worktree clean in the foreground, after the rules and the anchor,
  * and prints what it did for the session to tell the owner. Compaction is not a session start. Nothing here fails a session:
- * a failure is one line, and the hook still exits 0.
+ * a failure is one line, and the hook still exits 0. What it returns records the lines as told: the caller runs it only once its answer is written, so a line
+ * that never reached the person is told again.
  */
-function sessionClean(ctx: CommandContext, event: 'session-start' | 'session-resume'): void {
+function sessionClean(ctx: CommandContext, event: 'session-start' | 'session-resume'): (() => void) | undefined {
   const input = hookInput(ctx);
   if (event === 'session-resume' && input?.source !== 'resume' && input?.source !== 'clear') return;
   // Every write is kept: a PassThrough read once returns only its buffer, and output past 64 KiB would be lost.
@@ -164,7 +165,9 @@ function sessionClean(ctx: CommandContext, event: 'session-start' | 'session-res
   // What accord handled by itself goes to the log, a failure is printed every time, and what waits for a person is printed once per state
   const logged: string[] = [];
   let told: Record<string, string> = {};
-  const met = new Map<string, string>();
+  // the states met in this run for each folder or branch; one clean can name a folder under two reasons, and each is told once
+  const met = new Map<string, string[]>();
+  const statesOf = (key: string): string[] => (Object.hasOwn(told, key) ? told[key].split('\0') : []);
   // true after a failure or a failed fetch: this run did not judge everything, so what was told before is not forgotten
   let unsettled = false;
   let ran = false;
@@ -179,10 +182,10 @@ function sessionClean(ctx: CommandContext, event: 'session-start' | 'session-res
       unsettled = true;
       print(line);
     } else {
-      const same = (Object.hasOwn(told, cls.once) && told[cls.once] === cls.state) || met.get(cls.once) === cls.state;
-      met.set(cls.once, cls.state);
-      if (same) logged.push(line);
+      const now = met.get(cls.once) ?? [];
+      if (statesOf(cls.once).includes(cls.state) || now.includes(cls.state)) logged.push(line);
       else print(line);
+      if (!now.includes(cls.state)) met.set(cls.once, [...now, cls.state]);
     }
   };
   // the hook's own two lines say that nothing was cleaned, at every session start it happens
@@ -222,12 +225,17 @@ function sessionClean(ctx: CommandContext, event: 'session-start' | 'session-res
     const msg = e instanceof Error ? e.message : String(e);
     ownLine(withNext('clean-failed', `clean failed, nothing more was removed: ${msg.split('\n')[0]}`));
   }
-  if (accord !== undefined) {
-    appendCleanLog(accord, logged, new Date());
-    // a complete clean forgets what it no longer met, so the same trouble later is told again
-    if (ran || unsettled) writeTold(accord, Object.fromEntries(unsettled ? [...met, ...Object.entries(told).filter(([k]) => !met.has(k))] : met));
-  }
   if (text !== '') ctx.stdout.write(text + 'tell the owner the lines above\n');
+  const dir = accord;
+  if (dir === undefined) return undefined;
+  appendCleanLog(dir, logged, new Date());
+  if (!ran && !unsettled) return undefined;
+  return () => {
+    // a complete clean forgets what it no longer met, so the same trouble later is told again
+    const kept = new Map(unsettled ? Object.entries(told) : []);
+    for (const [key, states] of met) kept.set(key, (unsettled ? [...new Set([...statesOf(key), ...states])] : states).join('\0'));
+    writeTold(dir, Object.fromEntries(kept));
+  };
 }
 
 /** Phase 08.9.2 Ruling-off-accord: the sentence a woken session of a switched-off person carries, so the model offers `accord on` and runs it only on their yes; the marker is never removed by the wake. */
@@ -274,10 +282,11 @@ export function wake(ctx: CommandContext): number {
         return true;
       },
     } as unknown as NodeJS.WritableStream;
-    sessionClean({ ...ctx, stdout: collect }, 'session-start');
+    const told = sessionClean({ ...ctx, stdout: collect }, 'session-start');
     text += report;
     writeWakeFile(file, true);
     ctx.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptExpansion', additionalContext: text } }) + '\n');
+    told?.();
     return 0;
   } catch (e) {
     return allow(e instanceof Error ? e.message : String(e));

@@ -24,7 +24,9 @@ export function activeTicket(root: string, snapshot: RepoSnapshot, known?: { nam
   // ST-LN-63: `known` is the branch the load of this same checkout already read.
   const branch = known === undefined ? currentBranch(root) : known.name;
   if (branch === undefined) throw new Error('could not read the current branch; nothing to anchor');
-  return ticketOfBranch(branch, snapshot.branchTemplates ?? [DEFAULT_BRANCH_TEMPLATE], (id) => Object.hasOwn(snapshot.tickets, id), snapshot.config, sliceKnownIn(snapshot));
+  // A one-ticket load holds few tickets, so it names the others by id too: a branch name that reads as several ids must give the one a full load gives.
+  const isTicket = (id: string): boolean => Object.hasOwn(snapshot.tickets, id) || snapshot.ticketIds?.includes(id) === true;
+  return ticketOfBranch(branch, snapshot.branchTemplates ?? [DEFAULT_BRANCH_TEMPLATE], isTicket, snapshot.config, sliceKnownIn(snapshot));
 }
 
 /**

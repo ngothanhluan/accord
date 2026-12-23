@@ -127,7 +127,7 @@ const hooked = (cwd: string): { root?: string } => {
  * Root, snapshot, pin — in that order, once per command (D-95, D-103). A repository with no `accord/`
  * folder throws the loader's own UsageError before the pin is ever consulted.
  */
-function preflight(opts: RunOptions, mode: 'checkout' | 'stage' | 'claims' | 'light' = 'checkout', options: { pinCheck?: 'refuse' | 'report'; display?: boolean; only?: NarrowTarget; picture?: 'repository'; root?: string } = {}): CommandContext {
+function preflight(opts: RunOptions, mode: 'checkout' | 'stage' | 'claims' | 'light' = 'checkout', options: { pinCheck?: 'refuse' | 'report'; display?: boolean; only?: NarrowTarget; named?: boolean; picture?: 'repository'; root?: string } = {}): CommandContext {
   // `root` comes from the hook action alone, which may act on the repository around a nested one; every typed command reads its own git top-level.
   const root = options.root ?? repoRoot(opts.cwd);
   // Phase 08.9.2 Ruling-narrow: under the claim view `only` narrows the checkout and the claim-branch overlay to the target's neighbourhood.
@@ -136,7 +136,7 @@ function preflight(opts: RunOptions, mode: 'checkout' | 'stage' | 'claims' | 'li
   // ST-LN-63: a light load keeps the parts it read, so a command that goes on to the full load does not read them twice.
   const lit = mode === 'light' ? loadLight(root) : undefined;
   // Phase 08.9.2 Ruling-narrow: `only` is the command of one ticket (a gate, the anchor): its target's neighbourhood is read, every other ticket by file name only. With the claim view the same `only` goes to `loadClaimView`; never with the light load.
-  const narrow = options.only !== undefined && parts === undefined && lit === undefined ? loadNarrow(root, options.only, { stage: mode === 'stage' }) : undefined;
+  const narrow = options.only !== undefined && parts === undefined && lit === undefined ? loadNarrow(root, options.only, { stage: mode === 'stage', ...(options.named === true ? { named: true } : {}) }) : undefined;
   const read = parts === undefined && lit === undefined && narrow === undefined ? loadWithBranch(root, { stage: mode === 'stage' }) : undefined;
   const input = parts?.view ?? lit?.input ?? narrow?.input ?? (read as NonNullable<typeof read>).input;
   // Phase 08.9.2 D-08: one parse memo per command, handed to every load of it (view, checkout, default ref); it lives in this call's locals and on the context, never at module level.
@@ -231,9 +231,9 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     if (which === 'done') command.option('--base <rev>', "also compare the business rules the ticket names with this revision, the tip of the branch the pull request merges into (not the merge base): a rule changed there after the ticket's review fails as it does at HEAD; a revision git cannot resolve is a warning and compares nothing");
     command
       .action((id: string, options: { json?: boolean; slice?: string; base?: string; pr?: string }) => {
-        // Phase 08.9.2 Ruling-narrow: Ready and Plan read the ticket, its epic and its dependencies; every other ticket is known by file name only.
-        // Phase 08.9.2 review CR-01: Done does not. `gate.test-untraced` holds each report case against the `@test:` tags of EVERY ticket, so a narrow Done named the cases another ticket traces as untraced; Done takes the full load.
-        setCode(gate(preflight(opts, 'checkout', which === 'done' ? {} : { only: id }), which, id, options));
+        // Each gate reads the ticket, its epic and its dependencies; every other ticket is known by file name only. Done alone holds the report against the `@test:` tags of every ticket, so it asks the load
+        // (`named`) for the tags of the others too: without them it names a case another ticket traces as untraced.
+        setCode(gate(preflight(opts, 'checkout', { only: id, ...(which === 'done' ? { named: true } : {}) }), which, id, options));
       });
   }
 

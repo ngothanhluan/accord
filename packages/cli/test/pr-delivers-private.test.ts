@@ -1,5 +1,6 @@
 // The pull request of a slice built in another repository lists what the slice delivers. When this repository is private and the sibling public, or either visibility cannot be read, the list holds the criterion ids and a
-// link to this repository's pull request, never the criterion text; its title and `Ticket:` line then carry no ticket text either. Real git in two sibling clones (helpers/repos.ts); `gh` is intercepted and answers `repo view --json isPrivate` per repository.
+// link to this repository's pull request, never the criterion text; its title and `Ticket:` line then carry no ticket text either. Real git in two sibling clones (helpers/repos.ts); `gh` is intercepted and answers `repo view --json isPrivate`
+// as the real one does: for the repository its argument names, and without one for this checkout, whatever GH_REPO says (gh 2.101.0 reads GH_REPO in `pr` and `run`, never in `repo view`).
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, expect, it, vi } from 'vitest';
@@ -40,19 +41,23 @@ const TICKET_TEXT = ['Export', CLAIM, 'accord/tickets/'];
 const FILE_LINK = `Ticket: https://github.com/acme/svc/blob/${CLAIM}/accord/tickets/ST-9.md\n`;
 const RESTRICTED_TITLE = 'ST-9 (slice 1)';
 
+/** The repository a `gh repo view` call reads: its one argument that is no flag and no flag's value, `''` for this checkout. GH_REPO is not read. */
+const viewed = (args: string[]): string => args.slice(2).find((a, i, all) => !a.startsWith('-') && all[i - 1] !== '--json') ?? '';
+
 /** What the fake gh says: `private` per repository (`''` is this one; true, false, or absent for a call that fails), and the pull request list of this repository's claim branch. */
 const world = (visible: { here?: boolean; tools?: boolean }, pulls: { url: string }[] = [{ url: PR_URL }]): void => {
   gh.answer = (args, opts) => {
     const repo = opts.env?.GH_REPO ?? '';
     if (args[0] === 'repo' && args[1] === 'view') {
-      const isPrivate = repo === TOOLS ? visible.tools : repo === '' ? visible.here : undefined;
+      const asked = viewed(args);
+      const isPrivate = asked === TOOLS ? visible.tools : asked === '' ? visible.here : undefined;
       return isPrivate === undefined ? new Error('gh: could not resolve the repository') : JSON.stringify({ isPrivate });
     }
     if (args[0] === 'pr' && args[1] === 'list' && repo === '') return JSON.stringify(pulls);
     return new Error('unexpected gh call: ' + args.join(' '));
   };
 };
-const views = (repo: string): number => gh.calls.filter((c) => c.args[0] === 'repo' && c.args[1] === 'view' && (c.opts.env?.GH_REPO ?? '') === repo).length;
+const views = (repo: string): number => gh.calls.filter((c) => c.args[0] === 'repo' && c.args[1] === 'view' && viewed(c.args) === repo).length;
 
 beforeEach(() => {
   gh.calls.length = 0;

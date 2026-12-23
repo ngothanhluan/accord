@@ -124,10 +124,10 @@ function ticketLine(ctx: CommandContext, id: string): string {
   return `Ticket: ${path}${safe ? ` on branch ${claim}` : ''}${of}\n`;
 }
 
-/** Whether `gh repo view` says the repository (this one when `slug` is undefined) is private; undefined when `gh` cannot say. */
+/** Whether `gh repo view` says the repository (this one when `slug` is undefined) is private; undefined when `gh` cannot say. `gh repo view` does not read `GH_REPO`, so the repository is its argument. */
 function isPrivate(ctx: CommandContext, slug: string | undefined): boolean | undefined {
   try {
-    const said = (JSON.parse(ghRun(ctx.root, ['repo', 'view', '--json', 'isPrivate'], ctx.env, slug)) as { isPrivate?: unknown }).isPrivate;
+    const said = (JSON.parse(ghRun(ctx.root, ['repo', 'view', ...(slug === undefined ? [] : [slug]), '--json', 'isPrivate'], ctx.env, slug)) as { isPrivate?: unknown }).isPrivate;
     return typeof said === 'boolean' ? said : undefined;
   } catch {
     return undefined;

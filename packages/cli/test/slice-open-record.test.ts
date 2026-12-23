@@ -10,6 +10,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
 import { loadSnapshot, prOf, REPOS_FROM, startOf, workOf } from '@accord-dev/accord-core';
 import { loadFromFs } from '../src/load/fs.js';
+import { recordedStart } from '../src/load/slice-pr.js';
 import { claimedUnder, cleanup, commitAll, commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
 import { reposCopy, useRepoSandboxes, type Repos } from './helpers/repos.js';
 import { doneTicket, verifyStage } from './helpers/worktree.js';
@@ -224,6 +225,34 @@ it('risk:regression a repository slice opened again from a branch without its fi
   r.git(r.svc, 'merge', '-q', '--no-edit', 't/ST-9');
   const held = workOf(loadSnapshot(loadFromFs(r.svc)), 'ST-9')?.ledger?.slices;
   expect(held && startOf(held, 4, 'tools')).toEqual({ sha: first });
+}, 120_000);
+
+it('risk:regression a repository slice opened again after its branch was rebased gets the start the branch holds now, not the first one this clone recorded', async () => {
+  const r = reposCopy();
+  await repoPlanned(r, [[1], [2, 'tools'], [3], [4, 'tools']]);
+  const wt = /^worktree: (.*)$/m.exec(await open(r, 2))?.[1] ?? '';
+  writeFiles(wt, { 'src/Tools.cs': 'class Tools { int More; }\n' });
+  commitAll(wt);
+  await open(r, 3);
+  await open(r, 4);
+  const first = /- slice 4 start ([0-9a-f]{40}) tools/.exec(read(r.svc, 'accord/tickets/ST-9/slices/3.md'))?.[1] ?? '';
+  writeFiles(wt, { 'src/Four.cs': 'class Four { }\n' });
+  commitAll(wt);
+  // slice 2's commit is rewritten and slice 4 is rebased onto it, so slice 4's history no longer holds its first start
+  r.git(wt, 'switch', '-q', 'slice/ST-9/2');
+  r.git(wt, 'commit', '-q', '--amend', '-m', 'reworded');
+  const moved = r.git(wt, 'rev-parse', 'HEAD').trim();
+  r.git(wt, 'rebase', '-q', '--onto', 'slice/ST-9/2', first, 'slice/ST-9/4');
+  expect(moved).not.toBe(first);
+  // the claim branch holds no record of slice 4
+  await open(r, 1);
+  await open(r, 4);
+  expect(read(r.svc, 'accord/tickets/ST-9/slices/claim.md')).toContain(`- slice 4 start ${moved} tools\n`);
+  // once both record files are in one tree their two starts disagree, and pr link and gate done fall back to what this clone recorded
+  const claim = r.git(r.svc, 'rev-parse', '--abbrev-ref', 'HEAD').trim();
+  r.git(r.svc, 'switch', '-q', 'slice/ST-9/3');
+  r.git(r.svc, 'merge', '-q', '--no-edit', claim);
+  expect(recordedStart(r.svc, loadSnapshot(loadFromFs(r.svc)), 'ST-9', 4, 'tools', wt)).toBe(moved);
 }, 120_000);
 
 it('risk:regression a ledger a person already changed gets the line written into the record file and left uncommitted, with a note, and the command exits 0 (D-04a)', async () => {

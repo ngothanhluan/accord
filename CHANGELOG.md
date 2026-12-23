@@ -103,9 +103,6 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - A `## Slice <n> results` heading in a plan claimed before slices existed is not a `load.slice-heading` error.
 - The raw-byte scan of accord's own source covers every tracked text file and other control characters.
 - The holds file lock is one function that takes over a lock whose process is gone or that is older than 120 seconds, so a killed accord command no longer leaves the holds file refused.
-- `accord worktree slice` run again from another branch of the ticket writes no second start line for a slice whose start is already recorded, so one slice keeps one start.
-- A cached pull request head is read whatever the last fetch did, and a failed fetch is remembered for 30 seconds instead of the whole run, so `accord pr wait` reads the head once origin answers again.
-- `accord worktree slice` no longer reports a slice as not recorded when its line was written and the holds file lock was busy afterwards.
 
 ## 0.36.1 — 2026-12-19
 

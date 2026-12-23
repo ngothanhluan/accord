@@ -137,7 +137,6 @@ it('risk:regression the release notes name what Phase 22 built and say tickets i
     '`lint.slice-start-conflict`',
     'keep the line with the commit the slice was cut from',
     '`<id> (slice <n>)`',
-    '30 seconds',
     'the record line to delete first',
   ])) bad.push(`Unreleased lacks: ${phrase}`);
   // `accord upgrade` shows this part first, so what a team has to act on stands here

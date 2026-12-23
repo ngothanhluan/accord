@@ -38,7 +38,7 @@ import { init } from './commands/init.js';
 import { lint } from './commands/lint.js';
 import { newTicket } from './commands/new-ticket.js';
 import { next } from './commands/next.js';
-import { upgradeNotice } from './commands/notice.js';
+import { sessionNotice } from './commands/notice.js';
 import { dashboardCommand } from './commands/dashboard.js';
 import { coverageAreasCommand, coverageCheckCommand } from './commands/coverage.js';
 import { diffPackage } from './commands/diff-package.js';
@@ -975,8 +975,11 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
       const ctx = preflight(opts, 'stage', { ...(event === 'subagent-start' ? { only: { active: true } as const } : {}), root });
       setCode(hook(ctx, event as (typeof HOOK_EVENTS)[number]));
       if (event === 'session-start') {
-        const line = await upgradeNotice(ctx.snapshot.config?.accord);
-        if (line !== undefined) opts.stdout.write(line + '\nsay the line above to the owner in your first reply of this session\n');
+        const notice = await sessionNotice(ctx.root, ctx.snapshot.config?.accord);
+        if (notice !== undefined) {
+          opts.stdout.write(notice.line + '\nsay the line above to the owner in your first reply of this session\n');
+          notice.told();
+        }
       }
     });
 

@@ -583,12 +583,17 @@ it('ac-1 a newer release is announced by the session start hook and the dashboar
         vi.setSystemTime(Date.now() + 60_000);
         const b = await run(argv, c.root);
         expect(b.code).toBe(0);
-        expect(lines(b.out).filter((l) => l.includes(' is out'))).toEqual([N]);
+        // a session start says a release once; the dashboard says it on every run
+        const said = argv[0] === 'hook' ? a : b;
+        expect(lines(said.out).filter((l) => l.includes(' is out'))).toEqual([N]);
         expect(requestLatest).toHaveBeenCalledTimes(1);
         expect(requestLatest).toHaveBeenCalledWith('@accord-dev/accord');
-        const l = lines(b.out);
-        if (argv[0] === 'hook') expect(l[l.indexOf(N) + 1]).toBe('say the line above to the owner in your first reply of this session');
-        else expect(l[0]).toBe(N);
+        const l = lines(said.out);
+        if (argv[0] === 'hook') {
+          expect(l[l.indexOf(N) + 1]).toBe('say the line above to the owner in your first reply of this session');
+          expect(b.out).not.toContain(' is out');
+          expect(b.out).not.toContain('say the line above');
+        } else expect(l[0]).toBe(N);
       } finally {
         resetNotice();
         cleanup(dir);
@@ -604,12 +609,14 @@ it('risk:regression the CLI messages name the new commands in the session-start 
   const { dir } = freshCache();
   try {
     vi.mocked(requestLatest).mockClear().mockResolvedValue(NEXT);
-    expect((await run(['hook', 'session-start'], c.root)).code).toBe(0);
+    const a = await run(['hook', 'session-start'], c.root);
+    expect(a.code).toBe(0);
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(Date.now() + 60_000);
     const b = await run(['hook', 'session-start'], c.root);
     expect(b.code).toBe(0);
-    expect(lines(b.out).filter((l) => l.includes(' is out'))).toEqual([`accord ${NEXT} is out, and this repository pins ${PIN}: type /accord-upgrade to run npx --yes @accord-dev/accord@${NEXT} upgrade`]);
+    expect(b.out).not.toContain(' is out');
+    expect(lines(a.out).filter((l) => l.includes(' is out'))).toEqual([`accord ${NEXT} is out, and this repository pins ${PIN}: type /accord-upgrade to run npx --yes @accord-dev/accord@${NEXT} upgrade`]);
   } finally {
     resetNotice();
     cleanup(dir);

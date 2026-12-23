@@ -14,7 +14,7 @@ import { whoFor } from '../load/who.js';
 import { activeTicket } from './anchor.js';
 import { conventionsNotice } from './audit.js';
 import { dashboardFetchLimitMs } from './fetch-limit.js';
-import { upgradeNotice } from './notice.js';
+import { defaultBranchPin, upgradeNotice } from './notice.js';
 import { fetchOrigin } from './worktree.js';
 import { renderDashboard } from '../render/dashboard.js';
 import { stagesOffLines } from '../render/stages-off.js';
@@ -39,6 +39,16 @@ function aboveCount(ctx: CommandContext, text: string): string {
   const lines = [...stagesOffLines(ctx.snapshot.config), ...cleanLogOffer(ctx.root)];
   const at = text.lastIndexOf('\n\n') + 2; // the summary and the actions are the last block
   return lines.length === 0 || at < 2 ? text : text.slice(0, at) + lines.join('\n') + '\n' + text.slice(at);
+}
+
+/**
+ * The pin of origin's default branch, from the snapshot the command already holds; a clone without origin holds its local default there, which is
+ * not compared. A config this CLI's schema refused is read for its pin alone, since a newer release may have added a key.
+ */
+function originPin(ctx: CommandContext): string | undefined {
+  const at = ctx.snapshot.defaultRef;
+  if (at === undefined || !at.ref.startsWith('refs/remotes/origin/')) return undefined;
+  return at.snapshot.config?.accord ?? defaultBranchPin(ctx.root);
 }
 
 /** ST-LN-16: the claim view `preflight` builds, read again after a fetch moved origin's refs; the pin was checked on the first read and the fetch changes no file of the checkout. */
@@ -149,7 +159,7 @@ export async function dashboardCommand(first: CommandContext, options: { json?: 
   const read = f.fetched === 'ok' && (before === undefined || remoteRefs(first.root) !== before) ? reloaded(first) : first;
   const ctx: CommandContext = { ...read, snapshot: withQueued(read.root, read.snapshot) };
   if (!options.json) {
-    const line = await upgradeNotice(ctx.snapshot.config?.accord);
+    const line = await upgradeNotice(originPin(ctx) ?? ctx.snapshot.config?.accord);
     if (line !== undefined) ctx.stdout.write(line + '\n');
     // Phase 8.1 D-11: one line while the conventions file exists and holds no convention line; text only, never a refusal, and the audit is not run
     const conventions = conventionsNotice(ctx.root);

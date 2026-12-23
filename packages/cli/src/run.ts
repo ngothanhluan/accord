@@ -61,7 +61,7 @@ import { archive } from './commands/archive.js';
 import { cycleClose, cycleStart } from './commands/cycle.js';
 import type { CycleCloseOptions, CycleStartOptions } from './commands/cycle.js';
 import { upgrade } from './commands/upgrade.js';
-import { worktreeCheck, worktreeClean, worktreeOpen, worktreePush, worktreeSync } from './commands/worktree.js';
+import { worktreeCheck, worktreeClean, worktreeCleanLog, worktreeOpen, worktreePush, worktreeSync } from './commands/worktree.js';
 import type { LineClass } from './commands/worktree.js';
 import { loadClaimView, loadLight, loadNarrow, loadWithBranch, UsageError, withDefaultRef } from './load/fs.js';
 import { withMergedClaims } from './load/merged-state.js';
@@ -758,8 +758,14 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     .description('fetch, then remove the worktree, the local branch and the origin branch of each ticket done on the default branch, delete the worktree and branches of tickets dropped there when nothing is lost, and prune stale remote refs, naming what is removed, deleted or kept; with --dry-run it prints the same lines and removes and deletes nothing')
     .option('--dry-run', 'print what a real clean would remove or delete, and remove or delete nothing; it still fetches, and it assumes each git step succeeds')
     .option('--after-merge <id>', "after the ticket's pull request merged, from outside its worktree: first drop this Claude Code session's hold on <id>, then the usual clean with every guard; refused (exit 2) when run inside <id>'s worktree, and no other hold is touched")
-    .action((o: { dryRun?: boolean; afterMerge?: string }) => {
-      setCode(worktreeClean(preflight(opts), { ...(o.dryRun === true ? { dry: 'online' as const } : {}), ...(o.afterMerge === undefined ? {} : { afterMerge: o.afterMerge }) }));
+    .addOption(new Option('--log', 'print what the cleans of session starts did on this machine, and fetch, remove and lock nothing').conflicts(['dryRun', 'afterMerge']))
+    .action((o: { dryRun?: boolean; afterMerge?: string; log?: boolean }) => {
+      // reading the log needs the pin checked and no ticket read
+      if (o.log === true) {
+        setCode(worktreeCleanLog(preflight(opts, 'light')));
+        return;
+      }
+      setCode(worktreeClean(preflight(opts),{ ...(o.dryRun === true ? { dry: 'online' as const } : {}), ...(o.afterMerge === undefined ? {} : { afterMerge: o.afterMerge }) }));
     });
   worktree
     .command('check')

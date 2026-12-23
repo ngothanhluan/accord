@@ -9,6 +9,8 @@ import type { ContentMemo } from '../load/fs.js';
 import { gitClaimFacts } from '../load/claim-facts.js';
 import { isOff } from '../load/gitdir.js';
 import { readCleanFacts } from '../load/clean-facts.js';
+import { readCleanLog } from '../load/clean-log.js';
+import { isUnsafe } from '../render/dashboard.js';
 import type { CleanFacts, ResearchAnswers } from '../load/clean-facts.js';
 import { addedSubjects, contentSinceOf, currentBranch, droppedOn, gitDefaultRef, gitFilesAt, gitUnpushedCommits, gitUserEmail, loadFromFs, loadWithBranch, snapshotAt, sliceKnownIn, ticketOfBranch, UsageError } from '../load/fs.js';
 import { doneOnDefaultBranch, doneRefusal } from '../load/done-on-default.js';
@@ -1975,6 +1977,15 @@ export function worktreeClean(ctx: CommandContext, opts: CleanOpts = {}): number
     closeSync(lock.fd);
     rmSync(lock.file, { force: true });
   }
+}
+
+/** `accord worktree clean --log`: what the cleans of session starts did on this machine, one entry per line after its time, in the log's order. It reads that file and nothing else: no fetch, no lock and no removal. */
+export function worktreeCleanLog(ctx: CommandContext): number {
+  const entries = readCleanLog(accordFolder(ctx.root));
+  if (entries.length === 0) ctx.stdout.write('the clean log is empty: no session start on this machine has written to it yet\n');
+  // the file can be edited by hand, and what it holds is read back by a terminal or an agent
+  for (const { at, text } of entries) ctx.stdout.write([...`${at} ${text}`].map((ch) => (isUnsafe(ch.codePointAt(0) ?? 0) ? ' ' : ch)).join('') + '\n');
+  return 0;
 }
 
 function cleanLocked(ctx: CommandContext, opts: CleanOpts, accord: string): number {

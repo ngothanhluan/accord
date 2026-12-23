@@ -108,6 +108,7 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - A `## Slice <n> results` heading in a plan claimed before slices existed is not a `load.slice-heading` error.
 - The raw-byte scan of accord's own source covers every tracked text file and other control characters.
 - The holds file lock is one function that takes over a lock whose process is gone or that is older than 120 seconds, so a killed accord command no longer leaves the holds file refused.
+- The commit of a slice's start or pull request line is tried again for about 2 seconds when another git command holds `index.lock`, where the line was left uncommitted at once. It is not tried again after the branch has changed, or when the failed commit itself ran for more than 2 seconds.
 
 ## 0.36.1 — 2026-12-19
 

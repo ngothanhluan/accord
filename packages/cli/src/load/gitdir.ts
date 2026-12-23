@@ -2,7 +2,7 @@
 // A main checkout's `.git` is the common folder itself. A linked worktree's `.git` is a file `gitdir: <path>` naming its own folder
 // (`<main>/.git/worktrees/<name>`), whose `commondir` file points back at the common folder (`../..`). The personal off marker lives in the common folder,
 // so one switch covers every worktree of the clone. The launcher (packages/core/launcher/accord.mjs) makes the same reads; keep the two in step.
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
 /** The file `accord off` writes in the common git folder and `accord on` removes. */
@@ -32,14 +32,38 @@ function firstLine(file: string): string | undefined {
   }
 }
 
-/** Walks up from `dir` to the first folder holding a `.git` file or folder; undefined when there is none. */
+/**
+ * The file-only twin of the hooks' git lookup (root.ts `hookRoot`): walks up from `dir` to the first folder holding both a `.git` file or folder and an `accord/` folder, else the
+ * nearest folder holding `.git`, so the off switch and quiet mode never answer for another repository than the rules do. No git process; undefined when no folder holds `.git`.
+ */
 export function checkoutOf(dir: string): string | undefined {
   let at = resolve(dir);
+  let nearest: string | undefined;
   for (;;) {
-    if (existsSync(join(at, '.git'))) return at;
+    if (existsSync(join(at, '.git'))) {
+      if (isFolder(join(at, 'accord'))) return at;
+      nearest ??= at;
+    }
     const up = dirname(at);
-    if (up === at) return undefined;
+    if (up === at) return nearest;
     at = up;
+  }
+}
+
+/**
+ * The checkout whose off marker the hooks of `root` read, when it belongs to another clone than `root`'s own: `root` is then a nested repository without `accord/`, and a marker
+ * written there would switch nothing. undefined when the hooks read `root`'s own clone, and when a git folder cannot be read. The two common folders are compared as real paths,
+ * since a short Windows name, another letter case or a link can spell one folder in two ways. File reads only.
+ */
+export function hooksElsewhere(root: string): string | undefined {
+  try {
+    const checkout = checkoutOf(root);
+    const theirs = checkout === undefined ? undefined : gitDirsOf(checkout)?.commonDir;
+    const mine = gitDirsOf(root)?.commonDir;
+    if (theirs === undefined || mine === undefined) return undefined;
+    return realpathSync.native(theirs) === realpathSync.native(mine) ? undefined : checkout;
+  } catch {
+    return undefined;
   }
 }
 

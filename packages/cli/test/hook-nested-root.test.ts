@@ -1,19 +1,30 @@
 // A planning folder that is its own git repository must not cost the session its rules: a shell left standing in it, or in any folder below it, still gets the rules, the anchor of the
 // ticket in work and its stage line from the repository around it that holds `accord/`. A repository that has its own `accord/` folder is never passed over for an outer one.
-import { existsSync, mkdirSync, mkdtempSync } from 'node:fs';
+// The off switch, quiet mode and the wake file answer for that same repository, and a typed `off` or `on` that no hook there would read refuses and names the folder where it works.
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { subagentContext } from '@accord-dev/accord-core';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
+import pkg from '../package.json' with { type: 'json' };
+import { QUIET_LINE } from '../src/commands/hook-early.js';
+import { OFF_LINE } from '../src/commands/off.js';
+import { checkoutOf } from '../src/load/gitdir.js';
 import { cliRuleset } from '../src/load/product.js';
+import { spawnLog } from './helpers/git-spawns.js';
 import { cleanup, commitAll, gitRun, makeEmptyRepo, makeLaneRepo, run, writeFiles } from './helpers/repo.js';
 import { claimWorktree, doneOnRemote, makeClone } from './helpers/worktree.js';
 import type { Clone } from './helpers/worktree.js';
 import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
 
+vi.mock('node:child_process', async (orig) => (await import('./helpers/git-spawns.js')).wrapChildProcess(await orig<typeof import('node:child_process')>()));
+
 const dirs: string[] = [];
 const clones: Clone[] = [];
 afterEach(() => {
+  spawnLog.on = false;
+  spawnLog.calls = [];
   while (clones.length > 0) (clones.pop() as Clone).cleanupAll();
   while (dirs.length > 0) cleanup(dirs.pop() as string);
 });
@@ -205,4 +216,159 @@ it('risk:security a typed dashboard in a nested repository still reads its own t
   expect(r.code).toBe(2);
   expect(r.out).toBe('');
   expect(r.err).toContain('no accord/ folder in ');
+});
+
+const forward = (p: string): string => p.replace(/\\/g, '/');
+const top = (repo: string): string => gitRun(repo, 'rev-parse', '--show-toplevel').trim();
+const markerOf = (repo: string): string => join(repo, '.git', 'accord-off');
+const startIn = (cwd: string) => hookIn('session-start', cwd, { source: 'startup' });
+const SILENT = { code: 0, out: '', err: '' };
+
+/** The refusal of a typed `off` or `on` in a nested repository: one line naming the accord repository around it and the command to run there. */
+const refusal = (word: 'off' | 'on', typedIn: string, repo: string): string =>
+  `accord ${word}: ${top(typedIn)} is a git repository without accord/, and its hooks follow the accord repository around it, so nothing was changed - run node .claude/accord.mjs ${word} in ${top(repo)}\n`;
+
+/** The source launcher copied to `<repo>/.claude/accord.mjs` and run by node in the folder `cwd`, over a cache of its own whose bundle of the pinned version is the built CLI. */
+function launcher(repo: string, cwd: string, argv: string[], stdin = ''): { code: number; out: string; err: string } {
+  const source = readFileSync(new URL('../../core/launcher/accord.mjs', import.meta.url), 'utf8');
+  writeFiles(repo, { '.claude/accord.mjs': source });
+  const cache = mkdtempSync(join(tmpdir(), 'accord-nested-cache-'));
+  dirs.push(cache);
+  const built = new URL('../dist/cli.js', import.meta.url).href;
+  writeFiles(cache, { [`accord/versions/${pkg.version}/node_modules/ACCORD_PACKAGE_NAME/dist/cli.js`]: `import(${JSON.stringify(built)});\n` });
+  const r = spawnSync(process.execPath, [join(repo, '.claude', 'accord.mjs'), ...argv], { cwd, input: stdin, encoding: 'utf8', env: { ...process.env, LOCALAPPDATA: cache, XDG_CACHE_HOME: cache } });
+  return { code: r.status ?? -1, out: r.stdout, err: r.stderr };
+}
+
+/** A lane repository with `hook_mode: quiet`, on its default branch. */
+function quietRepo(): string {
+  const repo = makeLaneRepo({ 'accord/config.yml': CONFIG + 'hook_mode: quiet\n' });
+  dirs.push(repo);
+  commitAll(repo);
+  return repo;
+}
+
+it('risk:regression a switched-off person gets nothing from the hooks or the launcher in a nested repository', async () => {
+  const repo = onTicket();
+  const nested = nest(repo);
+  expect((await startIn(nested)).out.startsWith('# accord rules\n')).toBe(true);
+  expect((await run(['off'], repo)).code).toBe(0);
+  expect(await startIn(nested)).toEqual(SILENT);
+  expect(await compact(nested)).toEqual(SILENT);
+  expect(await hookIn('subagent-start', nested, { agent_type: 'accord-scout' })).toEqual(SILENT);
+  expect(launcher(repo, nested, [pkg.version, 'hook', 'session-start'], input(nested, { source: 'startup' }))).toEqual(SILENT);
+});
+
+it('risk:regression a quiet repository stays quiet for a session in a nested repository and starts no git process', async () => {
+  const repo = quietRepo();
+  const nested = nest(repo);
+  spawnLog.on = true;
+  const r = await startIn(nested);
+  spawnLog.on = false;
+  expect(r).toEqual({ code: 0, out: QUIET_LINE + '\n' + OFF_LINE + '\n', err: '' });
+  expect(spawnLog.calls).toEqual([]);
+  expect(launcher(repo, nested, [pkg.version, 'hook', 'session-start'], input(nested, { source: 'startup' }))).toEqual(r);
+});
+
+it('risk:regression a typed accord from a nested repository wakes the session of the quiet repository around it', async () => {
+  const repo = quietRepo();
+  const nested = nest(repo);
+  const woke = await hookIn('prompt-expansion', nested, { command_name: 'accord', command_args: '' });
+  expect(woke.code).toBe(0);
+  expect(woke.out).toContain('# accord rules');
+  expect(existsSync(join(repo, '.git', 'accord-wake', 's-1'))).toBe(true);
+  expect(existsSync(join(nested, '.git', 'accord-wake'))).toBe(false);
+  const resumed = await compact(nested);
+  expect(resumed.out.startsWith('# accord rules\n')).toBe(true);
+  expect(resumed.out).not.toContain(QUIET_LINE);
+});
+
+it('risk:complex-branching the file-only lookup finds the same repository as the hooks', () => {
+  const plain = bare();
+  const inner = nest(plain, 'inner');
+  mkdirSync(join(inner, 'sub'));
+  expect(checkoutOf(join(inner, 'sub'))).toBe(resolve(inner));
+  const repo = onTicket();
+  const nested = nest(repo);
+  expect(checkoutOf(nest(nested, 'deeper'))).toBe(resolve(repo));
+  const inside = join(repo, 'trees', 'two');
+  gitRun(repo, 'worktree', 'add', '-q', '-b', 't/T-2', inside);
+  mkdirSync(join(inside, 'src'), { recursive: true });
+  expect(checkoutOf(join(inside, 'src'))).toBe(resolve(inside));
+});
+
+it('risk:complex-branching a compaction two repositories deep reads the accord repository around both', async () => {
+  const repo = onTicket();
+  await sameAsFromRoot(repo, nest(nest(repo), 'deeper'));
+});
+
+it('risk:complex-branching a compaction in a linked worktree inside the main checkout reads that worktree', async () => {
+  const repo = makeLaneRepo({ 'accord/tickets/T-2.md': laneTicket('T-2') });
+  dirs.push(repo);
+  commitAll(repo);
+  const inside = join(repo, 'trees', 'two');
+  gitRun(repo, 'worktree', 'add', '-q', '-b', 't/T-2', inside);
+  const r = await compact(inside);
+  expect(r.out).toContain('# Anchor: T-2');
+});
+
+it('risk:regression a typed off in a nested repository refuses and names the folder where it works', async () => {
+  const repo = onTicket();
+  const nested = nest(repo);
+  const below = join(nested, 'phases', 'x');
+  mkdirSync(below, { recursive: true });
+  for (const folder of [nested, below]) {
+    const expected = { code: 2, out: '', err: refusal('off', nested, repo) };
+    expect(await run(['off'], folder)).toEqual(expected);
+    expect(launcher(repo, folder, ['off'])).toEqual(expected);
+  }
+  expect(refusal('off', nested, repo)).toContain(forward(top(repo)));
+  expect(existsSync(markerOf(repo))).toBe(false);
+  expect(existsSync(markerOf(nested))).toBe(false);
+  expect((await startIn(nested)).out.startsWith('# accord rules\n')).toBe(true);
+  // the named command in the named folder switches off what the nested folder reads
+  expect((await run(['off'], top(repo))).code).toBe(0);
+  expect(await startIn(nested)).toEqual(SILENT);
+});
+
+it('risk:regression a typed on in a nested repository refuses and leaves the marker as it is', async () => {
+  const repo = onTicket();
+  const nested = nest(repo);
+  expect((await run(['off'], repo)).code).toBe(0);
+  const marker = readFileSync(markerOf(repo));
+  expect(await run(['on'], nested)).toEqual({ code: 2, out: '', err: refusal('on', nested, repo) });
+  expect(readFileSync(markerOf(repo))).toEqual(marker);
+});
+
+it('risk:regression off typed in a plain subfolder or in a nested repository with its own accord folder writes that clone marker', async () => {
+  const repo = onTicket();
+  mkdirSync(join(repo, 'packages'));
+  expect((await run(['off'], join(repo, 'packages'))).code).toBe(0);
+  expect(existsSync(markerOf(repo))).toBe(true);
+  expect((await run(['on'], repo)).code).toBe(0);
+
+  const inner = nest(repo, 'inner', { 'accord/config.yml': CONFIG, 'accord/tickets/T-2.md': laneTicket('T-2') });
+  expect((await run(['off'], inner)).code).toBe(0);
+  expect(existsSync(markerOf(inner))).toBe(true);
+  expect(existsSync(markerOf(repo))).toBe(false);
+  expect(await startIn(inner)).toEqual(SILENT);
+});
+
+it('risk:regression off and on work as before where the hooks read the marker they write', async () => {
+  const clone = bare();
+  expect((await run(['off'], clone)).code).toBe(0);
+  expect(existsSync(markerOf(clone))).toBe(true);
+  expect((await run(['on'], clone)).code).toBe(0);
+  expect(existsSync(markerOf(clone))).toBe(false);
+
+  const repo = onTicket();
+  const inside = join(repo, 'trees', 'bare');
+  gitRun(repo, 'worktree', 'add', '-q', '-b', 'notes', inside);
+  gitRun(inside, 'rm', '-r', '-q', 'accord');
+  commitAll(inside);
+  expect((await run(['off'], inside)).code).toBe(0);
+  expect(existsSync(markerOf(repo))).toBe(true);
+  expect(await startIn(inside)).toEqual(SILENT);
+  expect((await run(['on'], inside)).code).toBe(0);
+  expect(existsSync(markerOf(repo))).toBe(false);
 });

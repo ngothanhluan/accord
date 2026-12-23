@@ -6,7 +6,7 @@
 // and never a key `off` did not write; a marker with no such record makes `on` open no settings file.
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { offMarkerPath } from '../load/gitdir.js';
+import { hooksElsewhere, offMarkerPath } from '../load/gitdir.js';
 
 /** Phase 08.9.2 D-04: the one line a full-mode session start prints so a person who does not use accord sees how to switch it off; the quiet line (08.9.2-09) reuses it. The launcher form needs no global install. */
 export const OFF_LINE = 'accord: not using accord? switch it off for yourself in this clone: node .claude/accord.mjs off (node .claude/accord.mjs on switches it back); an agent runs either only when the person asks';
@@ -76,7 +76,18 @@ function readLocal(file: string): { settings: Record<string, unknown> } | { refu
   return { settings: parsed };
 }
 
+/**
+ * The one refusal of a typed `off` or `on` in a nested repository without `accord/`: the hooks there read the marker of the accord repository around it, and a marker no hook reads
+ * would be a switch that does nothing. The command keeps its own git top-level, so it names the folder to run in and never acts there itself.
+ */
+function refuseNested(io: OffIo, word: 'off' | 'on', around: string): number {
+  io.stderr.write(`accord ${word}: ${shown(io.root)} is a git repository without accord/, and its hooks follow the accord repository around it, so nothing was changed - run node .claude/accord.mjs ${word} in ${shown(around)}\n`);
+  return 2;
+}
+
 export function accordOff(io: OffIo): number {
+  const around = hooksElsewhere(io.root);
+  if (around !== undefined) return refuseNested(io, 'off', around);
   const marker = offMarkerPath(io.root);
   if (marker === undefined) {
     io.stderr.write(`accord off: cannot find the git folder of ${shown(io.root)}\n`);
@@ -134,6 +145,8 @@ function readMarker(file: string): { marker?: Marker; unreadable: boolean; readE
  * anything added while accord was off. A marker with no record opens no settings file. The marker goes last, so a failed write can be retried.
  */
 export function accordOn(io: OffIo): number {
+  const around = hooksElsewhere(io.root);
+  if (around !== undefined) return refuseNested(io, 'on', around);
   const marker = offMarkerPath(io.root);
   if (marker === undefined) {
     io.stderr.write(`accord on: cannot find the git folder of ${shown(io.root)}\n`);

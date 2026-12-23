@@ -267,14 +267,26 @@ function isWoken(io, stdin) {
   }
 }
 
-/** True when `branch` holds the id of a file in `<root>/accord/tickets/` as a whole token (bounded by an end or a character outside A-Z, a-z, 0-9; case ignored). */
+/**
+ * True when `branch` holds, anywhere in its text and with case ignored, the id of a file in `<root>/accord/tickets/` or `<root>/accord/archive/`. Matching too much is safe: a true
+ * answer only hands the call to the CLI, which reads the team's branch templates and decides, while a template that puts letters against the id would be missed by anything stricter.
+ * A tickets folder that cannot be listed throws; an archive folder that is missing or cannot be listed counts as empty.
+ */
 function holdsTicketId(io, root, branch) {
-  const ids = io.fs
-    .readdirSync(join(root, 'accord', 'tickets'))
-    .filter((name) => name.endsWith('.md'))
-    .map((name) => name.slice(0, -'.md'.length))
-    .filter((id) => id !== '');
-  return ids.some((id) => new RegExp('(?:^|[^A-Za-z0-9])' + id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![A-Za-z0-9])', 'i').test(branch));
+  const idsIn = (folder) =>
+    io.fs
+      .readdirSync(join(root, 'accord', folder))
+      .filter((name) => name.endsWith('.md'))
+      .map((name) => name.slice(0, -'.md'.length).toLowerCase())
+      .filter((id) => id !== '');
+  const ids = idsIn('tickets');
+  try {
+    ids.push(...idsIn('archive'));
+  } catch {
+    // no archived ticket to count
+  }
+  const name = branch.toLowerCase();
+  return ids.some((id) => name.includes(id));
 }
 
 /**

@@ -89,7 +89,7 @@ export const REVIEW_OFF_FILE = 'review-security.md, section "With the review sta
 
 /**
  * Phase 8.3 D-04, Phase 10 D-13: the file of the accord skill folder to read for a ticket at `lane` and `stage`, as `accord anchor` prints them: `lane-s.md` for lane S, `lane-r.md` for lane R,
- * `STAGE_FILES[stage]` for lanes M, L and P (read alike), otherwise undefined. `facts` carry the exceptions: a ticket at `intent` whose `## Approach` holds content names `approach.md`; with the plan stage
+ * `STAGE_FILES[stage]` for lanes M, L and P (read alike), otherwise undefined. `facts` carry the exceptions: a ticket at `intent` whose `## Approach` holds content, or whose intent and discuss steps are done, names `approach.md`; with the plan stage
  * off the plan stage names `build.md`; with the review stage off the stage after build (`verify`) names the review-off line. `done` names `verify.md` through the map.
  * The result comes from this fixed map and never from repository text, so a hook may print it as it is.
  */

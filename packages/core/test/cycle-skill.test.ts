@@ -55,7 +55,7 @@ it('risk:regression the rendered cycle.md Start part reads the sprint through th
       'Open the pull request as the last part says',
     ])) bad.push(f.label + ' Start part lacks: ' + p);
     // one pull request step for both parts: the command, the fallback and the owner's merge
-    for (const p of lacks(part(text, '## Open the pull request'), ['`gh pr create --head <branch> --base <base> --title "<title>"`', 'otherwise show the `branch:` line and ask the owner to open it', 'The owner merges the pull request'])) bad.push(f.label + ' pull request part lacks: ' + p);
+    for (const p of lacks(part(text, '## Open the pull request'), ['`gh pr create --head <branch> --base <base> --title "<title>" --body "<one line per goal shown>"`', 'otherwise show the `branch:` line and ask the owner to open it', 'The owner merges the pull request'])) bad.push(f.label + ' pull request part lacks: ' + p);
     for (const p of lacks(text, ['never runs on its own', 'does not run the session check', '`./ask.md`'])) bad.push(f.label + ' lacks: ' + p);
     // the goals exist on the default branch before the cycle file lists them
     const epics = start.indexOf('`./new-epic.md`');
@@ -111,7 +111,7 @@ it('risk:regression the rendered cycle.md Close part shows the CYCLE block, asks
       "a drop with the owner's one-line reason",
       "the next cycle's name and first and last day",
       'a goal is carried and no next cycle file exists',
-      '`accord cycle close <name> --done <id>... --carry <id>... --drop <id>=<reason>... --next <name> --dry-run`',
+      '`accord cycle close <name> --done <id>... --carry <id>... --drop "<id>=<reason>" --next <name> --dry-run`',
       'in a code block',
       'On exit 2 show its message and stop',
       'On yes run the same command without `--dry-run`',

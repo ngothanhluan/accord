@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { anchorText, lintSnapshot, loadSnapshot, renderSubject } from '../src/index.js';
 import { approved } from './helpers/approve.js';
-import { CONFIG, LANE_S_BODY, laneTicket, PLAN } from '../../../test/helpers/lane.js';
+import { CONFIG, discussFor, LANE_BODY, LANE_S_BODY, laneTicket, PLAN } from '../../../test/helpers/lane.js';
 
 const REC = (topic: string) => '# ' + topic + '\n\nDate: 2026-10-30. Repository at `5c083d3`. Feeds the ticket.\n';
 const snap = (files: Record<string, string>) => loadSnapshot({ files, tree: [] });
@@ -73,6 +73,21 @@ describe('anchorText', () => {
       ].join('\n'),
     );
     expect(anchorText(snap(base), 'T-1')).toContain('## Rulings\n(none)\n');
+  });
+
+  // The intent interview ends with `accord anchor <id>` and the file its `Stage file:` line names, while `## Approach` is still empty.
+  it('risk:regression a written intent whose discuss step is settled hands over to the approach stage, never back to intent.md or to the approval', () => {
+    const noApproach = laneTicket('T-1').replace(LANE_BODY, LANE_BODY.replace('Extend the existing report writer with a csv mode.\n', ''));
+    expect(noApproach).not.toContain('Extend the existing');
+    const files = { ...base, 'accord/tickets/T-1.md': noApproach };
+    const before = anchorText(snap(files), 'T-1') ?? '';
+    expect(before).toContain('Stage: intent, next: the discuss step (intent.md step 8)\nStage file: intent.md\n');
+    expect(before).not.toContain('accord approve');
+    const after = anchorText(snap({ ...files, 'accord/tickets/T-1/discuss.md': discussFor('T-1') }), 'T-1') ?? '';
+    expect(after).toContain('Stage: intent, next: the approach stage (approach.md)\nStage file: approach.md\n');
+    expect(after).not.toContain('accord approve');
+    const unwritten = noApproach.replace('Owners can export their report as CSV.\nExpected size: 5 tasks\n', '');
+    expect(anchorText(snap({ ...files, 'accord/tickets/T-1.md': unwritten, 'accord/tickets/T-1/discuss.md': discussFor('T-1') }), 'T-1')).toContain('Stage: intent, next: the intent interview (intent.md)\nStage file: intent.md\n');
   });
 
   it('names the next step for a stage without tasks', () => {

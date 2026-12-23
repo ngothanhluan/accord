@@ -92,12 +92,12 @@ it('risk:regression the grounds rule asks the plan checker and the security crit
   for (const runtime of RUNTIMES) {
     for (const f of planFiles(runtime, 'critique.md'))
       for (const p of lacks(flat(f.text), [
-        'From round 2 (accord 0.4.1 and later), and from round 1 under the plan checker or the security critic when `accord round <id> --plan` refuses round 2 naming such a finding, a new Must or Should with none of the marks above is marked `deferred` too',
+        'From round 2 (accord 0.4.1 and later), and from round 1 under the plan checker or the security critic when `accord round <id> --plan` refuses round 2 naming such a finding, a new Must or Should with no `rests on:`, `test:`, `command:` or `risk:` line is marked `deferred` too',
         'A finding of the security critic with none of the marks is never deferred silently: ask that critic once for its `rests on:` line (`risk: security` for a security finding), and name any finding it still leaves unmarked to the owner with its deferral',
       ]))
         bad.push(f.path + ' lacks ' + p);
     for (const f of skills(runtime).filter((x) => x.path === stagePath('approach', 'critique') || x.path === stagePath('approach', 'critique', '.agents/skills')))
-      if (!flat(f.text).includes('From round 2 (accord 0.4.1 and later) a new Must or Should with none')) bad.push(f.path + ' no longer says round 2 (D-02)');
+      if (!flat(f.text).includes('From round 2 (accord 0.4.1 and later) a new Must or Should with no `rests on:`')) bad.push(f.path + ' no longer says round 2 (D-02)');
   }
   expect(bad).toEqual([]);
 });

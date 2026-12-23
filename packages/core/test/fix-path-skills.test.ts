@@ -188,7 +188,7 @@ it('risk:regression the debug skill leaves the method to the debugger, says the 
     const freeFlat = free.replace(/\s+/g, ' ');
     if (freeFlat.includes('never create or change the file by hand')) bad.push(`${dir} debug-free.md step 1 still says the state file is never made by hand: the Rules say it`);
     if (freeFlat.includes('nothing is committed, and this route fixes nothing')) bad.push(`${dir} debug-free.md still says nothing is committed in its opening: step 3 says it`);
-    for (const p of ['fixes nothing', 'Only `accord debug path` creates it; never create, move or change it by hand.', 'commit nothing and write nothing in the repository']) {
+    for (const p of ['fixes nothing', 'Only `accord debug path` creates it; never create or move it by hand, and change it only as the steps above say.', 'commit nothing and write nothing in the repository']) {
       if (!freeFlat.includes(p)) bad.push(`${dir} debug-free.md lacks: ${p}`);
     }
   }

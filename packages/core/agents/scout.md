@@ -18,7 +18,7 @@ You answer the question you were given with facts from the code. Done when your 
 
 ```markdown
 ## Files
-- `src/load/config.ts` — defines loadConfig, `src/load/config.ts:8`
+- `src/load/config.ts`
 
 ## Absent
 | Claim | Pattern | Folders | Allowed hits |

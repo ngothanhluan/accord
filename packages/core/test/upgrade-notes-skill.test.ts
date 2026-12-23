@@ -27,7 +27,7 @@ it('risk:regression step 4 shows the changes block as printed and opens the pull
   expect(step).toContain('no `body-file:` line');
   expect(step).toContain(`\`--body "${NOTE}"\``);
   // the sentences about the withheld conventions lines are unchanged
-  expect(step).toContain('`unsafe line:` lines (each a line of `accord/product/conventions.md` that accord now withholds from every agent)');
+  expect(step).toContain('every `unsafe line:` line (a line of a file under `accord/product/` that accord now withholds from every agent)');
   expect(step).toContain("the upgrade pull request's lint turns red until those lines are fixed in it");
   expect(step).toContain('otherwise ask the owner to open the pull request from `<branch>` into `<base>`');
   expect(step).toContain('Nothing is merged here');

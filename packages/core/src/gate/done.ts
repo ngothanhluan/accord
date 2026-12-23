@@ -13,6 +13,7 @@ import type { GateRule } from './rules.js';
 import { forbiddenLines, trailerReason } from './trailers.js';
 import { commitRuleNotInForce, commitRuleOf, commitRuleProblem, commitRuleRefusal } from '../commits/rule.js';
 import { claimPinBefore, COMMIT_MESSAGE_FROM, REPOS_FROM } from '../round/pin.js';
+import { onlyMarksAdded } from '../tickets/deferred.js';
 import { mapLayoutOf, mapPathOf, plainMapPath } from '../product/map.js';
 
 const ticketFile = (id: string) => 'accord/tickets/' + id + '.md';
@@ -317,7 +318,7 @@ export const doneAtBase = (snapshot: RepoSnapshot, id: string): boolean =>
 /**
  * Phase 15 D-23, D-24, D-25: a ticket done at the merge base is not edited. Every path of its file and folder is compared between the base and HEAD, a deletion and an addition
  * included, after the loader's line-ending normalisation; one finding names every changed path. It takes no `claimPinBefore` cut-off: it adds a refusal only for a pull request that
- * changes a done ticket, which no earlier release let through quietly. With it in force `gateDone` runs no other Done rule for the ticket, so no evidence is resolved at HEAD (D-24).
+ * changes a done ticket, which no earlier release let through quietly. The one edit let through is the owner's mark on a deferred item of its ledger (`onlyMarksAdded`). With it in force `gateDone` runs no other Done rule for the ticket, so no evidence is resolved at HEAD (D-24).
  */
 export const doneTicketEdited: GateRule['check'] = (snapshot, id) => {
   if (!doneAtBase(snapshot, id)) return [];
@@ -326,7 +327,8 @@ export const doneTicketEdited: GateRule['check'] = (snapshot, id) => {
   const changed = paths.filter((p) => {
     const before = Object.hasOwn(fact.records, p) ? normaliseText(fact.records[p]) : undefined;
     const after = Object.hasOwn(fact.head, p) ? normaliseText(fact.head[p]) : undefined;
-    return before !== after;
+    if (before === after) return false;
+    return p !== `accord/tickets/${id}/ledger.md` || before === undefined || after === undefined || !onlyMarksAdded(before, after, (mark) => Object.hasOwn(snapshot.tickets, mark));
   });
   if (changed.length === 0) return [];
   return [{ file: ticketFile(id), reason: `${id} is done on the base branch (${fact.base.slice(0, 7)}); a done ticket is not edited - revert the change to ${changed.join(', ')}` }];

@@ -101,7 +101,7 @@ it('risk:regression each approach round is written by accord record round and ea
         'prints the line and writes nothing',
         '`accord record mark <id> <round>.<n> fixed --approach`',
         '`accord record mark <id> <round>.<n> deferred --failing-case <case> --approach`',
-        'From round 2 (accord 0.4.1 and later) a new Must or Should with none of the marks above is marked `deferred` too',
+        'From round 2 (accord 0.4.1 and later) a new Must or Should with no `rests on:`, `test:`, `command:` or `risk:` line is marked `deferred` too',
         'A finding with a `risk:` mark is never deferred: it blocks in every round',
         // a Nice stays for a ticket with an earlier `ruleset:` line
         'only a ticket with an earlier `ruleset:` line, or none, gets one: `accord record round` leaves it out from ruleset 0.24.0',
@@ -150,7 +150,7 @@ it('risk:regression each plan round is written by accord record round, the secur
         '`accord record round <id> <that file> --plan --append`',
         '`accord record mark <id> <round>.<n> fixed --plan`',
         '`accord record mark <id> <round>.<n> deferred --failing-case <case> --plan`',
-        'From round 2 (accord 0.4.1 and later), and from round 1 under the plan checker or the security critic when `accord round <id> --plan` refuses round 2 naming such a finding, a new Must or Should with none of the marks above is marked `deferred` too',
+        'From round 2 (accord 0.4.1 and later), and from round 1 under the plan checker or the security critic when `accord round <id> --plan` refuses round 2 naming such a finding, a new Must or Should with no `rests on:`, `test:`, `command:` or `risk:` line is marked `deferred` too',
         'A finding with a `risk:` mark is never deferred: it blocks in every round',
         // a Nice stays for a ticket with an earlier `ruleset:` line
         'only a ticket with an earlier `ruleset:` line, or none, gets one: `accord record round` leaves it out from ruleset 0.24.0',

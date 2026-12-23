@@ -88,9 +88,9 @@ it('risk:regression the re-reviewer answers each finding ADDRESSED or NOT ADDRES
       const need = [
         '<r>.<n>: ADDRESSED <path>:<line>',
         '<r>.<n>: NOT ADDRESSED <path>:<line> — <what still fails>',
-        'report findings only inside the fix diff',
-        'goes under `Deferred:` with its failing case',
-        'except a `risk: security` or `risk: data-loss` finding, which is a numbered finding in every round',
+        'look for new findings inside the fix diff',
+        'A defect you see outside it is a numbered finding like any other, with its failing case',
+        'except a `risk: security` or `risk: data-loss` finding, which blocks in every round',
         'is never deferred',
       ];
       for (const p of need) if (!text.includes(p)) bad.push(runtime + ' ' + f.path + ' lacks: ' + p);

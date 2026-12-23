@@ -230,7 +230,7 @@ it('risk:regression lane S writes its review rounds with accord record, keeps ea
   expect(
     eachLaneS((text) =>
       lacks(LANE_S_STEP4(text), [
-        'Keep its reply as `.accord-reports/<id>/review-<n>-both.md` (git-ignored) and write the round from it with `accord record round <id> <that file>` (the security reviewer\'s reply after it, with `--append`)',
+        'Keep its reply as `.accord-reports/<id>/review-<n>-both.md` (git-ignored) and write the round from it with `accord record round <id> <that file>` (the security reviewer\'s reply after it, with `--lens security --append`)',
         'each `Confirmed wording-only: <path>` line it reports',
         'Record each fix with `accord record mark <id> <r>.<n> fixed <sha> --checked "<path>[:<line>], …"`',
         '`accord record mark <id> <r>.<n> addressed <path>:<line>` or `not-addressed <path>:<line>`',
@@ -304,7 +304,7 @@ it('risk:regression verify-ci starts accord ci in the background, reads its last
       const wait = section(text, '## Wait', '## Required check');
       const required = section(text, '## Required check', '## Finish');
       return [
-        ...lacks(start, ['Then start `accord ci <id> --commit <sha>` in the background and run the suite and the verifier while it waits.']),
+        ...lacks(start, ['Then start `accord ci <id> --commit <sha>` in the background, with the Bash tool\'s `timeout` at 7200000 (its default stops the command too early), and run the suite and the verifier while it waits.']),
         ...lacks(wait, [
           'Read the last line of the background `accord ci <id> --commit <sha>` once it has ended.',
           '`ci: passed <sha>: <n> runs`: every check passed.',

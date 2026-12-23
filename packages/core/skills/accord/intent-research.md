@@ -29,7 +29,7 @@ and the sha that `git rev-parse --short HEAD` prints:
 Date: <YYYY-MM-DD>. Repository at `<sha>`.
 ```
 
-Commit the record with the ticket at steps 8 and 9.
+Commit the record with the ticket at step 7 of `./intent.md`.
 
 ## Outside sources
 

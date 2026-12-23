@@ -19,16 +19,16 @@ it('risk:regression the audit fix names the #<n> mark for a bare-number id (08.9
   expect(gap.fix).toContain(' → declined');
 });
 
-// An old ` → 42` line on a done ticket counts as the mark when ticket 42 exists; the ledger of a done ticket is still not edited (gate.done-ticket-edited), so an unmarked item there is for the owner.
-it('risk:regression the audit fix and the audit skill say an old bare mark on a done ticket counts, and an unmarked item is for the owner (RVT-07)', () => {
+// An old ` → 42` line on a done ticket counts as the mark when ticket 42 exists; the ledger of a done ticket takes a new mark on an undecided item and no other edit (gate.done-ticket-edited).
+it('risk:regression the audit fix and the audit skill say an old bare mark on a done ticket counts, and an unmarked item takes a mark (RVT-07, amended)', () => {
   const [gap] = deferredGaps([{ id: 'D-1', items: [{ rating: 'Must', text: 'x (Must)' }] }]);
-  for (const p of ['counts as the mark', 'gate.done-ticket-edited', 'ask the owner', 'only an open ticket']) expect(gap.fix).toContain(p);
+  for (const p of ['counts as the mark', 'gate.done-ticket-edited lets a done ticket take this mark and no other edit']) expect(gap.fix).toContain(p);
   expect(gap.fix).not.toContain('listed again');
   for (const runtime of ['claude', 'codex'] as const) {
     const audit = skillTargets(config(runtime)).find((f) => f.path.endsWith('/accord-audit/SKILL.md'));
     const text = (audit?.text ?? '').replace(/\s+/g, ' ');
     // The skill never names a rule id (SKILL-04), so the id appears in the fix text only.
-    for (const p of ['counts as a mark', 'is not edited', 'ask the owner', 'only an open ticket'])
+    for (const p of ['counts as a mark', 'A done ticket takes this mark and no other edit'])
       expect(text, runtime + ' audit skill lacks: ' + p).toContain(p);
     expect(text, runtime + ' audit skill still says listed again').not.toContain('listed again');
   }

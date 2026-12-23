@@ -63,7 +63,7 @@ This stage turns the approved approach into tasks an executor can finish one at 
    case on your own. When `tests.report` is set and `accord/tests-baseline.txt` is absent, follow `./plan-baseline.md`.
 
 8. **Finish.** If `git status` shows `accord/tests-baseline.txt` new, commit it
-   alone first and add its Ruling if absent, per `./plan-baseline.md`. Append a `## Closed` line to `plan-review.md`. Commit `plan.md` and `plan-review.md`, with the ledger if it changed, with the
+   alone first and add its Ruling if absent, per `./plan-baseline.md`. Run `accord record close <id> "the plan is ready" --plan`, which writes the `## Closed` line of `plan-review.md`. Commit `plan.md` and `plan-review.md`, with the ledger if it changed, with the
    subject that `accord subject plan_ready <id>` prints. That commit marks the plan finished;
    `accord anchor` reads it, and `./build.md` relies on that. Then run `accord worktree push <id>`; go on even if it fails. Then show the owner the summary `./plan-summary.md` describes.
 

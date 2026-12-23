@@ -110,7 +110,7 @@ export async function audit(ctx: CommandContext): Promise<number> {
   if (m.formatters.length === 0) gap('no-formatter', 'no formatter configuration is tracked', FIX_QUEUE('add a formatter'));
   for (const t of m.typechecks.filter((x) => !x.strict)) gap('typecheck-loose', `${printable(t.file)} does not turn strict type checking on (${t.what})`, FIX_QUEUE('turn strict type checking on'));
   if (config !== undefined && found === undefined && config.pr?.command === undefined) gap('no-pr-template', 'no pull request template is tracked and pr.command is not set', 'add .github/pull_request_template.md, or set pr.command (accord config set pr.command <script>)');
-  if (config !== undefined && rule === undefined) gap('commit-rule-unset', 'commits.message is not set, so no commit rule is checked', 'accord config set commits.message.preset conventional (or set commits.message.pattern and commits.message.example)');
+  if (config !== undefined && rule === undefined) gap('commit-rule-unset', 'commits.message is not set, so no commit rule is checked', 'accord config set commits.message.preset conventional (or set commits.message once, as an object holding pattern and example)');
   if (rule !== undefined && !('problem' in rule)) {
     for (const p of subjectRuleProblems(ctx.snapshot, rule)) gap('subject-breaks-rule', `commits.subjects.${p.name} renders "${p.subject}", which breaks the commit rule: ${p.problem}`, p.fix);
   }

@@ -7,7 +7,7 @@ status: draft                              # draft | open | closed | dropped (ar
 # parent: "EPIC-ID"
 # Ids in the tracker, a map keyed by adapter name; values are strings.
 # tracker: { github-issues: "1234" }
-# When true, Ready requires a design reference; the Intent note below says which one this profile expects.
+# Unused on an epic: an epic is never gated.
 ui: false
 # Optional design reference URL. Allowed on epics too.
 # design: "https://example.com/design/..."

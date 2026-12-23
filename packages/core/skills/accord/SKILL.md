@@ -37,7 +37,7 @@ Done when the file named for the form has taken over, or one question has been a
 
 ## A ticket at a stage
 
-After `accord anchor` prints a ticket's lane and stage, read the file for them and go on at the step the anchor names. Read it again after every `/clear` or compaction, from `accord anchor` and never from memory:
+After `accord anchor` prints a ticket's lane and stage, read its `Stage file:` (it beats this list) and go on at the step it names. Read it again after every `/clear` or compaction, from `accord anchor` and never from memory:
 
 - lane S: `./lane-s.md`.
 - lane R: `./lane-r.md`.

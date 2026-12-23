@@ -21,7 +21,7 @@ file step 4 describes with
 `accord brief <id> --fix <findings file> --test-only --out test-only-brief.md`,
 which ends with the line
 `Test only: commit the reproduction test alone, then stop.`
-then dispatch a fresh `accord-executor` with the path its `file:` line prints. It writes and runs the reproduction test, commits that test alone,
+then dispatch the agent its `agent:` line names, else a fresh `accord-executor`, with the path its `file:` line prints. It writes and runs the reproduction test, commits that test alone,
 with any fixture it reads, when it fails on the reported behaviour, commits
 nothing when it passes, leaving it uncommitted, and fixes nothing.
 

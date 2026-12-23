@@ -62,6 +62,7 @@ import { cycleClose, cycleStart } from './commands/cycle.js';
 import type { CycleCloseOptions, CycleStartOptions } from './commands/cycle.js';
 import { upgrade } from './commands/upgrade.js';
 import { worktreeCheck, worktreeClean, worktreeOpen, worktreePush, worktreeSync } from './commands/worktree.js';
+import type { LineClass } from './commands/worktree.js';
 import { loadClaimView, loadLight, loadNarrow, loadWithBranch, UsageError, withDefaultRef } from './load/fs.js';
 import { withMergedClaims } from './load/merged-state.js';
 import type { LightLoad, NarrowTarget } from './load/fs.js';
@@ -96,6 +97,8 @@ export interface CommandContext {
   stderr: NodeJS.WritableStream;
   env: NodeJS.ProcessEnv;
   stdin?: string;
+  /** Set only by the session hook's clean: it takes each line of the clean with the class that says where the line goes, so a typed clean prints every line. */
+  routeClean?: (line: string, cls: LineClass) => void;
   /** ST-LN-63: `core.sshCommand` per folder, filled by the first network git call of the run and kept across a reload. */
   ssh?: Map<string, string>;
   /** ST-LN-63: set by a light preflight (pick-up, `new ticket --worktree`); `fetchOrigin` finishes the full load from it and returns a context without it. */

@@ -6,9 +6,10 @@ import { checkFixDispatch, checkReviewerDispatch, DEFAULT_BRANCH_TEMPLATE, debug
 import type { AccordConfig } from '@accord-dev/accord-core';
 import pkg from '../../package.json' with { type: 'json' };
 import { currentBranch, loadFromFs, sliceKnownIn, ticketOfBranch } from '../load/fs.js';
-import { checkoutOf, isOff, wakeFilePath, writeWakeFile } from '../load/gitdir.js';
+import { checkoutOf, gitDirsOf, isOff, wakeFilePath, writeWakeFile } from '../load/gitdir.js';
 import { withClaimPins } from '../load/claim-facts.js';
 import { cliRuleset } from '../load/product.js';
+import { appendCleanLog } from '../load/clean-log.js';
 import { claudeEnv, processTable, sessionIn } from '../load/proc.js';
 import { pinMessage, versionOnDisk } from '../pin.js';
 import { hookRoot, repoRoot } from '../root.js';
@@ -20,6 +21,7 @@ import { activeTicket, anchorOf, epicSnapshot, stageFileFor } from './anchor.js'
 import { withNext } from './next-action.js';
 import { OFF_LINE } from './off.js';
 import { branchOf, cleanQuietly, fetchOrigin, guardAllowsContinue, ID, inClaude, isLinked, listWorktrees, readHoldsFile, recordWorked, releaseHolds, sessionNext, takeHold, worksMessage, worksTicket } from './worktree.js';
+import type { LineClass } from './worktree.js';
 
 export const HOOK_EVENTS = ['session-start', 'session-resume', 'subagent-start', 'prompt-expansion', 'pre-tool-use'] as const;
 export type HookEvent = (typeof HOOK_EVENTS)[number];
@@ -159,11 +161,19 @@ function sessionClean(ctx: CommandContext, event: 'session-start' | 'session-res
       return true;
     },
   } as unknown as NodeJS.WritableStream;
+  // What accord handled by itself is kept for the log, written once after the clean; every other line is printed
+  const logged: string[] = [];
+  const routeClean = (line: string, cls: LineClass): void => {
+    if (cls === 'log') logged.push(line);
+    else out.write(line + '\n');
+  };
+  let cleaned: string | undefined;
   try {
     const root = hookFolder(ctx, input?.cwd);
     // a repository with no accord/ in it or around it is not accord's to clean: no fetch and no clean there
     if (root !== ctx.root && !existsSync(join(root, 'accord'))) return;
-    const c: CommandContext = { ...ctx, root, stdout: out };
+    cleaned = root;
+    const c: CommandContext = { ...ctx, root, stdout: out, routeClean };
     if (root !== ctx.root) {
       // another repository than the one the launch loaded: its own config and tickets judge it, whether or not the fetch succeeds; a failed load removes nothing
       c.snapshot = loadSnapshot(loadFromFs(root));
@@ -186,6 +196,8 @@ function sessionClean(ctx: CommandContext, event: 'session-start' | 'session-res
     const msg = e instanceof Error ? e.message : String(e);
     out.write(withNext('clean-failed', `clean failed, nothing more was removed: ${msg.split('\n')[0]}`).replace(/\\/g, '/') + '\n');
   }
+  const dirs = cleaned === undefined ? undefined : gitDirsOf(cleaned);
+  if (dirs !== undefined) appendCleanLog(join(dirs.commonDir, 'accord'), logged, new Date());
   if (text !== '') ctx.stdout.write(text + 'tell the owner the lines above\n');
 }
 

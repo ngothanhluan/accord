@@ -1,10 +1,14 @@
-// What a session's clean did by itself, kept in the `accord` folder of this machine's git common folder, beside the holds file. Nothing here fails a session.
+// What a session's clean did by itself, and what it has already told, kept in the `accord` folder of this machine's git common folder, beside the holds file. Nothing here
+// fails a session.
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /** The newest lines the log keeps. */
 export const CLEAN_LOG_MAX = 200;
 const LOG = 'clean.log';
+const TOLD = 'told.json';
+/** The most entries the told file holds; a larger one reads as nothing told. */
+const TOLD_MAX = 2000;
 
 /** A branch name, a folder name or git's words can carry a line break or a terminal escape: each control character is stored as a space. */
 const plain = (line: string): string => line.replace(/\p{Cc}/gu, ' ');
@@ -50,4 +54,27 @@ export function readCleanLog(accordDir: string): { at: string; text: string }[] 
     const tab = l.indexOf('\t');
     return tab < 0 ? [] : [{ at: l.slice(0, tab), text: l.slice(tab + 1) }];
   });
+}
+
+/** The state last told for each folder and branch. A file that is not an object of at most 2000 text values reads as nothing told, so its lines are told again. */
+export function readTold(accordDir: string): Record<string, string> {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(join(accordDir, TOLD), 'utf8'));
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {};
+    const entries = Object.entries(parsed);
+    return entries.length <= TOLD_MAX && entries.every((e): e is [string, string] => typeof e[1] === 'string') ? Object.fromEntries(entries) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Writes `told` whole, its first 2000 entries; with nothing left to remember the file is removed. */
+export function writeTold(accordDir: string, told: Record<string, string>): void {
+  const entries = Object.entries(told).slice(0, TOLD_MAX);
+  if (entries.length > 0) return writeWhole(accordDir, TOLD, JSON.stringify(Object.fromEntries(entries), null, 2) + '\n');
+  try {
+    rmSync(join(accordDir, TOLD), { force: true });
+  } catch {
+    // a file that cannot be removed is read again, and at worst a line stays silent until its state changes
+  }
 }

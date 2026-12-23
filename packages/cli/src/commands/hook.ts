@@ -9,7 +9,7 @@ import { currentBranch, loadFromFs, sliceKnownIn, ticketOfBranch } from '../load
 import { checkoutOf, gitDirsOf, isOff, wakeFilePath, writeWakeFile } from '../load/gitdir.js';
 import { withClaimPins } from '../load/claim-facts.js';
 import { cliRuleset } from '../load/product.js';
-import { appendCleanLog } from '../load/clean-log.js';
+import { appendCleanLog, readTold, writeTold } from '../load/clean-log.js';
 import { claudeEnv, processTable, sessionIn } from '../load/proc.js';
 import { pinMessage, versionOnDisk } from '../pin.js';
 import { hookRoot, repoRoot } from '../root.js';
@@ -161,18 +161,41 @@ function sessionClean(ctx: CommandContext, event: 'session-start' | 'session-res
       return true;
     },
   } as unknown as NodeJS.WritableStream;
-  // What accord handled by itself is kept for the log, written once after the clean; every other line is printed
+  // What accord handled by itself goes to the log, a failure is printed every time, and what waits for a person is printed once per state
   const logged: string[] = [];
+  let told: Record<string, string> = {};
+  const met = new Map<string, string>();
+  // true after a failure or a failed fetch: this run did not judge everything, so what was told before is not forgotten
+  let unsettled = false;
+  let ran = false;
+  let accord: string | undefined;
+  const print = (line: string): void => void out.write(line + '\n');
   const routeClean = (line: string, cls: LineClass): void => {
     if (cls === 'log') logged.push(line);
-    else out.write(line + '\n');
+    else if (cls === 'unfetched') {
+      unsettled = true;
+      logged.push(line);
+    } else if (cls === 'always') {
+      unsettled = true;
+      print(line);
+    } else {
+      const same = (Object.hasOwn(told, cls.once) && told[cls.once] === cls.state) || met.get(cls.once) === cls.state;
+      met.set(cls.once, cls.state);
+      if (same) logged.push(line);
+      else print(line);
+    }
   };
-  let cleaned: string | undefined;
+  // the hook's own two lines say that nothing was cleaned, at every session start it happens
+  const ownLine = (line: string): void => routeClean(line.replace(/\\/g, '/'), 'always');
   try {
     const root = hookFolder(ctx, input?.cwd);
     // a repository with no accord/ in it or around it is not accord's to clean: no fetch and no clean there
     if (root !== ctx.root && !existsSync(join(root, 'accord'))) return;
-    cleaned = root;
+    const dirs = gitDirsOf(root);
+    if (dirs !== undefined) {
+      accord = join(dirs.commonDir, 'accord');
+      told = readTold(accord);
+    }
     const c: CommandContext = { ...ctx, root, stdout: out, routeClean };
     if (root !== ctx.root) {
       // another repository than the one the launch loaded: its own config and tickets judge it, whether or not the fetch succeeds; a failed load removes nothing
@@ -184,20 +207,26 @@ function sessionClean(ctx: CommandContext, event: 'session-start' | 'session-res
     // D-94: the pin check every repository-reading command makes (run.ts preflight) holds for another repository too; a mismatch removes nothing
     const pinned = root === ctx.root || c.snapshot.config === undefined ? undefined : pinMessage(c.snapshot.config.accord, pkg.version, versionOnDisk());
     if (pinned !== undefined) {
-      out.write(withNext('clean-skipped', `clean skipped: ${pinned.split('\n')[0]}`).replace(/\\/g, '/') + '\n');
+      ownLine(withNext('clean-skipped', `clean skipped: ${pinned.split('\n')[0]}`));
     } else {
       // fix 5: the budget starts before the fetch
       const until = Date.now() + cleanBudgetMs();
       const f = fetchOrigin(c);
       // a clone with no origin has nothing to judge done against
-      if (f.fetched !== 'none') cleanQuietly(f.ctx, f.fetched, undefined, { hook: true, until });
+      if (f.fetched !== 'none') {
+        ran = true;
+        cleanQuietly(f.ctx, f.fetched, undefined, { hook: true, until });
+      }
     }
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    out.write(withNext('clean-failed', `clean failed, nothing more was removed: ${msg.split('\n')[0]}`).replace(/\\/g, '/') + '\n');
+    ownLine(withNext('clean-failed', `clean failed, nothing more was removed: ${msg.split('\n')[0]}`));
   }
-  const dirs = cleaned === undefined ? undefined : gitDirsOf(cleaned);
-  if (dirs !== undefined) appendCleanLog(join(dirs.commonDir, 'accord'), logged, new Date());
+  if (accord !== undefined) {
+    appendCleanLog(accord, logged, new Date());
+    // a complete clean forgets what it no longer met, so the same trouble later is told again
+    if (ran || unsettled) writeTold(accord, Object.fromEntries(unsettled ? [...met, ...Object.entries(told).filter(([k]) => !met.has(k))] : met));
+  }
   if (text !== '') ctx.stdout.write(text + 'tell the owner the lines above\n');
 }
 

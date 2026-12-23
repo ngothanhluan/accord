@@ -3,8 +3,8 @@
 // that exists on origin only. `extra` plain draft tickets are added on top, so a test can show that a command does not open more files as the repository grows.
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { commitMsg, gitRun, makeLaneRepo } from './repo.js';
-import { building, CONFIG, discussFiles, done, junit, laneTicket, LANE_BODY, LANE_S_BODY, P, REPORT } from '../../../../test/helpers/lane.js';
+import { commitMsg, gitRun, makeLaneRepo, writeFiles } from './repo.js';
+import { building, CONFIG, discussFiles, done, junit, laneTicket, LANE_BODY, LANE_S_BODY, P, PLAN, REPORT } from '../../../../test/helpers/lane.js';
 import type { Files } from '../../../../test/helpers/lane.js';
 
 /** The story in build, a child of the epic, with a claim branch of its own. */
@@ -26,11 +26,21 @@ const REVIEW = ['Round record: 1', '', '## Round 1', '', 'Must 1 [patch]: the wr
 export const TRACER = 'T-9';
 export const TRACED_ONLY_HERE = 'special#only-t9';
 export const UNTRACED_CASE = 'stray#nobody';
+/** Report cases that only tickets outside a neighbourhood name, each in its own kind of file: a draft, a dropped and an archived ticket, a ticket on CRLF line ends with a byte order mark, a non-ASCII id, a case two tickets name, and one a dependency names. */
+export const NAMED_ELSEWHERE = ['only#draft', 'only#dropped', 'only#archived', 'only#crlf', 'only#xuất-csv', 'two#tickets', 'only#dependency'];
+/** A case the baseline at the merge base lists, one the branch lists under a marker line of its own, and one in a test file the branch leaves alone. */
+export const BASELINE_AT_BASE = 'legacy#at-base';
+export const BASELINE_BY_BRANCH = 'test/own.test.ts#baselined';
+export const FROM_DEFAULT = 'test/other.test.ts#from-default';
+/** The ticket whose plan has two slices, for `gate done --slice`. */
+export const SLICED = 'SP-1';
+/** The branch the report fixture leaves checked out: it adds a test file and a baseline line, so Done reads what the branch changed. */
+export const BRANCH = 'work/untraced';
 
 /**
  * A sandbox on `main` (with a faked `origin/main`) holding the cross-ticket cases above plus `extra` plain draft tickets. The caller removes it with `cleanup`.
  * `withReport` (Phase 08.9.2 review CR-01) also commits the test report CONFIG names, with a case a single ticket (TRACER) names, one no scenario names, and the two every lane ticket names: the
- * cross-ticket fact `gate.test-untraced` reads at Done.
+ * cross-ticket fact `gate.test-untraced` reads at Done. It adds the NAMED_ELSEWHERE cases with the tickets that alone name them, a baseline and the sliced ticket SLICED, and leaves BRANCH checked out.
  */
 export function narrowFixture(extra = 0, withReport = false): string {
   const files: Files = {};
@@ -63,8 +73,24 @@ export function narrowFixture(extra = 0, withReport = false): string {
   // a ticket that depends on the claimed story and on the one claimed on origin only, so `show` reads their claim-branch copies
   files[P('V-1')] = laneTicket('V-1', { frontmatter: ['depends_on: ["B-1", "O-1"]'] });
   if (withReport) {
-    files[P(TRACER)] = laneTicket(TRACER, { body: LANE_BODY.replace('export#writes-csv', TRACED_ONLY_HERE) });
-    files[REPORT] = junit({ 'export#writes-csv': 'passed', 'export#escapes-commas': 'passed', [TRACED_ONLY_HERE]: 'passed', [UNTRACED_CASE]: 'passed' });
+    const names = (testId: string): string => LANE_BODY.replace('export#writes-csv', testId);
+    const [draft, dropped, archived, crlf, nonAscii, two, dependency] = NAMED_ELSEWHERE as [string, string, string, string, string, string, string];
+    files[P(TRACER)] = laneTicket(TRACER, { body: names(TRACED_ONLY_HERE) });
+    files[P('TD-1')] = laneTicket('TD-1', { frontmatter: ['status: draft'], body: names(draft) });
+    files[P('TX-1')] = laneTicket('TX-1', { frontmatter: ['status: dropped'], body: names(dropped) });
+    files[P('TA-1')] = laneTicket('TA-1', { frontmatter: ['status: archived'], body: names(archived) });
+    files[P('TC-1')] = '\uFEFF' + laneTicket('TC-1', { body: names(crlf) }).replace(/\n/g, '\r\n');
+    files[P('TN-1')] = laneTicket('TN-1', { body: names(nonAscii) });
+    files[P('TW-1')] = laneTicket('TW-1', { body: names(two) });
+    files[P('TW-2')] = laneTicket('TW-2', { body: names(two) });
+    files[P('U-1')] = laneTicket('U-1', { frontmatter: ['status: draft'], body: names(dependency) });
+    building(files, SLICED);
+    files['accord/tickets/' + SLICED + '/plan.md'] = PLAN + [1, 2].map((n) => `\n## Slice ${n}: Part ${n}\ntasks: ${n}\ncovers: @ac-${n}\nPart ${n} of the work.\n`).join('');
+    files['accord/tickets/' + SLICED + '/ledger.md'] = '## Tasks\n- task 1 done abc1234\n';
+    files['test/other.test.ts'] = 'export const other = 1;\n';
+    files['accord/tests-baseline.txt'] = BASELINE_AT_BASE + '\n';
+    const cases = ['export#writes-csv', 'export#escapes-commas', TRACED_ONLY_HERE, UNTRACED_CASE, ...NAMED_ELSEWHERE, BASELINE_AT_BASE, BASELINE_BY_BRANCH, FROM_DEFAULT];
+    files[REPORT] = junit(Object.fromEntries(cases.map((c) => [c, 'passed' as const])));
   }
   for (let i = 1; i <= extra; i++) {
     const id = 'X-' + String(i).padStart(3, '0');
@@ -79,6 +105,7 @@ export function narrowFixture(extra = 0, withReport = false): string {
   gitRun(repo, 'config', 'user.email', 'an@example.com');
   gitRun(repo, 'config', 'user.name', 'fixture');
   gitRun(repo, 'config', 'commit.gpgsign', 'false');
+  gitRun(repo, 'config', 'core.autocrlf', 'false'); // the CRLF ticket stays as written
   commitMsg(repo, 'fixture');
   gitRun(repo, 'branch', '-M', 'main');
   gitRun(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
@@ -107,5 +134,13 @@ export function narrowFixture(extra = 0, withReport = false): string {
   gitRun(repo, 'update-ref', 'refs/remotes/origin/t/' + ORIGIN_ONLY, gitRun(repo, 'rev-parse', 'HEAD').trim());
   gitRun(repo, 'switch', '-q', 'main');
   gitRun(repo, 'branch', '-D', 't/' + ORIGIN_ONLY);
+  if (withReport) {
+    gitRun(repo, 'switch', '-q', '-c', BRANCH);
+    writeFiles(repo, {
+      'test/own.test.ts': 'export const own = 1;\n',
+      'accord/tests-baseline.txt': `${BASELINE_AT_BASE}\n# from the default branch at ${'a'.repeat(40)}: accord tests baseline --from-default-branch\n${BASELINE_BY_BRANCH}\n`,
+    });
+    commitMsg(repo, 'a test and a baseline line of this branch');
+  }
   return repo;
 }

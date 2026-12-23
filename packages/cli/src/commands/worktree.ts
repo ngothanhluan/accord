@@ -2050,9 +2050,11 @@ const CLEAN_PREFIXES = ['refs/heads/backlog/', 'refs/heads/fix/', 'refs/heads/re
 
 /**
  * ST-LN-87 D-19: the local `backlog/*`, `fix/*` and `release/*` branches that are on `ref` or whose merge into it would change nothing (a squash or
- * rebase merge) are deleted, and the worktree that has one checked out goes first, through the guards every worktree removal passes. A branch with
- * commits `ref` lacks, a conflicting or unclear one, and one whose tip is on `ref`'s first-parent history (cut from it, no commit of its own yet; WR-01 of the phase 7 review) is kept and named. A ticket's own branch belongs to the phases above, and no remote branch
- * is ever touched: `ref` is origin's default, and what a host deletes after a merge is its own setting.
+ * rebase merge) are deleted, and the worktree that has one checked out goes first, through the guards every worktree removal passes. A branch whose tip is on
+ * `ref`'s first-parent history was cut from it and has no commit of its own: with no worktree it is deleted too, since `ref` holds that commit and only the name
+ * goes. While a worktree has it or rebases it, it is kept and that worktree stays, since somebody may be about to work there; a side branch a claim template names
+ * is kept as well. A branch with commits `ref` lacks, a conflicting or unclear one is kept and named. A ticket's own branch belongs to the phases above, and no
+ * remote branch is ever touched: `ref` is origin's default, and what a host deletes after a merge is its own setting.
  */
 function cleanBranches(ctx: CommandContext, ref: string, s: GuardState, merged: ReadonlySet<string>): void {
   const def = ref.replace('refs/remotes/', '');
@@ -2083,14 +2085,16 @@ function cleanBranches(ctx: CommandContext, ref: string, s: GuardState, merged: 
     const args = ['rev-parse', '--verify', '-q', 'refs/heads/' + b];
     return gitOk(ctx.root, args) ? git(ctx.root, args).trim() : undefined;
   };
-  // 07-review WR-01: a tip on ref's first-parent history is a branch cut from ref with no commit of its own yet (a branch merged through a merge commit has its tip only through a second parent)
+  // a tip on ref's first-parent history is a branch cut from ref with no commit of its own yet (a branch merged through a merge commit has its tip only through a second parent)
   let spine: Set<string> | undefined;
   const fresh = (tip: string): boolean => {
     spine ??= new Set(git(ctx.root, ['rev-list', '--first-parent', ref]).split('\n').map((l) => l.trim().toLowerCase()));
     return spine.has(tip.toLowerCase());
   };
-  const why = (tip: string, set?: ReadonlySet<string>): { reason: string; atStake: boolean } | undefined => {
-    if (fresh(tip)) return { reason: 'it has no commit of its own', atStake: false };
+  const prefixed = (b: string): boolean => CLEAN_PREFIXES.some((p) => ('refs/heads/' + b).startsWith(p));
+  const why = (b: string, tip: string, set?: ReadonlySet<string>): { reason: string; atStake: boolean } | undefined => {
+    // under the three prefixes such a branch is kept only for a worktree, which is judged below
+    if (fresh(tip)) return prefixed(b) ? undefined : { reason: 'it has no commit of its own', atStake: false };
     const v = safeTip(ctx.root, tip, undefined, ref, set, s.facts);
     if (v === 'safe') return undefined;
     return { reason: v === 'conflict' ? `merging it into ${def} conflicts` : `it has commits ${def} lacks`, atStake: true };
@@ -2103,7 +2107,7 @@ function cleanBranches(ctx: CommandContext, ref: string, s: GuardState, merged: 
       if (spent(ctx, s)) return;
       let L = tipOf(b);
       if (L === undefined) continue;
-      const first = why(L, merged);
+      const first = why(b, L, merged);
       if (first !== undefined) {
         keep(b, L, first);
         continue;
@@ -2115,6 +2119,11 @@ function cleanBranches(ctx: CommandContext, ref: string, s: GuardState, merged: 
         continue;
       }
       const W = after.find((x) => x.branch === b);
+      // a detached worktree whose folder is missing cannot say whether it is rebasing this branch, so the branch stays while there is one
+      if (fresh(L) && (W !== undefined || after.some((x) => x.branch === undefined && x.prunable !== undefined))) {
+        keep(b, L, { reason: 'it has no commit of its own', atStake: false });
+        continue;
+      }
       if (W !== undefined && W === after[0]) {
         cleanSay(ctx, `kept ${b}: checked out in ${W.path}`, 'routine');
         continue;
@@ -2130,7 +2139,7 @@ function cleanBranches(ctx: CommandContext, ref: string, s: GuardState, merged: 
       const was = L;
       L = tipOf(b);
       if (L === undefined) continue;
-      const again = L === was ? undefined : why(L);
+      const again = L === was ? undefined : why(b, L);
       if (again !== undefined) {
         keep(b, L, again);
         continue;

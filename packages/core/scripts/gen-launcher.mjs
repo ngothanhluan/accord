@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 // The package folder may be given as the first argument, so a test can run this over a copy.
 const root = process.argv[2] === undefined ? fileURLToPath(new URL('../', import.meta.url)) : `${resolve(process.argv[2])}/`;
 // The launcher cannot import, so these lines are written in it and the CLI takes a copy of them.
-const SHARED = ['QUIET_LINE'];
+const SHARED = ['QUIET_LINE', 'OFF_LINE', 'QUIET_MODE'];
 const dir = `${root}launcher`;
 const files = readdirSync(dir, { withFileTypes: true })
   .filter((d) => d.isFile() && /\.mjs$/.test(d.name))

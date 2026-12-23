@@ -4,7 +4,7 @@
 // except Phase 08.9.2 D-02's: in a repository whose config says `hook_mode: quiet` they print one line, unless the session opens on a ticket's branch.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { branchTypesOf, DEFAULT_BRANCH_TEMPLATE, EPIC_ROLES, EXECUTOR_AGENTS, expandBranchTypes, loadConfig, QUIET_LINE, REVIEWER_AGENTS, subagentContext } from '@accord-dev/accord-core';
+import { branchTypesOf, DEFAULT_BRANCH_TEMPLATE, EPIC_ROLES, EXECUTOR_AGENTS, expandBranchTypes, loadConfig, QUIET_LINE, QUIET_MODE, REVIEWER_AGENTS, subagentContext } from '@accord-dev/accord-core';
 import { ticketOfBranch } from '../load/fs.js';
 import { checkoutOf, gitDirsOf, headBranchOf, isOff, isWoken, wakeFilePath } from '../load/gitdir.js';
 import { cliRuleset } from '../load/product.js';
@@ -14,12 +14,6 @@ import type { HookEvent } from './hook.js';
 import { OFF_LINE } from './off.js';
 
 export { QUIET_LINE };
-
-/**
- * Phase 08.9.2 D-02: the one anchored test of `hook_mode: quiet` on the raw text of a checkout's accord/config.yml; the launcher makes the same test, so the two decide alike.
- * A top-level key only, a space after the colon, the word alone or in matching quotes, a comment only after a space; anything else (another case, a longer word, a misspelling) is full.
- */
-const QUIET_MODE = /^hook_mode:[ \t]+(?:"quiet"|'quiet'|quiet)(?:[ \t]+#.*)?[ \t]*$/m;
 
 /**
  * The exit code of an answer `event` can give from stdin alone (already printed), or undefined when the case needs the repository: an accord-executor or accord-executor-ui dispatch

@@ -6,10 +6,10 @@
 // and never a key `off` did not write; a marker with no such record makes `on` open no settings file.
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { OFF_LINE } from '@accord-dev/accord-core';
 import { hooksElsewhere, offMarkerPath } from '../load/gitdir.js';
 
-/** Phase 08.9.2 D-04: the one line a full-mode session start prints so a person who does not use accord sees how to switch it off; the quiet line (08.9.2-09) reuses it. The launcher form needs no global install. */
-export const OFF_LINE = 'accord: not using accord? switch it off for yourself in this clone: node .claude/accord.mjs off (node .claude/accord.mjs on switches it back); an agent runs either only when the person asks';
+export { OFF_LINE };
 
 const PANEL = 'accord-panel@accord';
 const LOCAL = '.claude/settings.local.json';

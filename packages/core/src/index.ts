@@ -393,7 +393,7 @@ export { skills } from './generated/skills.js';
 export type { SkillKey } from './generated/skills.js';
 export { agents } from './generated/agents.js';
 export type { AgentKey } from './generated/agents.js';
-export { QUIET_LINE } from './generated/launcher-lines.js';
+export { OFF_LINE, QUIET_LINE, QUIET_MODE } from './generated/launcher-lines.js';
 // The read-back that `skills sync` compares against a hash must normalise exactly as the write did
 // (RESEARCH.md Pitfall 1); re-exported so the CLI reuses this one, rather than hand-rolling a fourth copy.
 export { normaliseText } from './load/frontmatter.js';

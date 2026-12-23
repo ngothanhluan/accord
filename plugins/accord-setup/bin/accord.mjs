@@ -36,10 +36,11 @@ const OFF_MARKER = 'accord-off';
 const WAKE_DIR = 'accord-wake';
 // A session id may name a file only when it is a plain name (the CLI's SESSION_NAME).
 const SESSION_NAME = /^[A-Za-z0-9_-]{1,128}$/;
-// The lines a quiet repository prints at a session start (the off line only on a start); word for word the CLI's QUIET_LINE (hook-early.ts) and OFF_LINE (off.ts).
+// The lines a quiet repository prints at a session start (the off line only on a start). The CLI's QUIET_LINE and OFF_LINE are generated from these two, each declared on one line.
 const QUIET_LINE = 'accord: quiet in this repository (hook_mode: quiet): no rules, fetch or clean at session start; type /accord to wake accord for this session';
 const OFF_LINE = 'accord: not using accord? switch it off for yourself in this clone: node .claude/accord.mjs off (node .claude/accord.mjs on switches it back); an agent runs either only when the person asks';
-// The CLI's own test of the value (hook-early.ts QUIET_MODE), the same text, so launcher and CLI decide alike; anything that is not exactly quiet is full.
+// The test of the value; the CLI's QUIET_MODE is generated from this line, so launcher and CLI decide alike. A top-level key only, a space after the colon, the word alone or in
+// matching quotes, a comment only after a space; anything that is not exactly quiet (another case, a longer word, a misspelling) is full.
 const QUIET_MODE = /^hook_mode:[ \t]+(?:"quiet"|'quiet'|quiet)(?:[ \t]+#.*)?[ \t]*$/m;
 
 /** One printable line: no control characters, cut at `max`. */

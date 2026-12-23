@@ -4,10 +4,10 @@
 // no longer pays for npx (about 1.5 s per call). The cache holds one folder per version:
 //   <cache>/accord/versions/<version>/node_modules/ACCORD_PACKAGE_NAME/dist/cli.js
 // A version that is not cached yet is installed once by npm, with install scripts off, into a temporary folder and renamed into
-// place, under a lock folder so two starts install it once. The cache keeps the three newest versions. When the install fails,
+// place, under a lock folder so two starts install it once. The cache keeps the five versions used last. When the install fails,
 // a hook prints one line and exits 0, so a missing network never stops a session.
 // Plain JavaScript, built-ins only, no dependency: the file is committed to the repository and read by the team.
-import { existsSync, mkdirSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, utimesSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { dirname, join, posix, relative, resolve, isAbsolute } from 'node:path';
@@ -19,10 +19,12 @@ const VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 // A session start and a session resume tell the model what they print; every other event keeps its stdout for the answer.
 const SAYS_ON_STDOUT = new Set(['session-start', 'session-resume']);
 const INSTALL_MS = 240_000;
-const LOCK_WAIT_MS = 120_000; // how long a run waits for another run's install of the same version
+// How long a run waits for another run's install of the same version: as long as INSTALL_MS, since the run that holds the lock may take that long.
+const LOCK_WAIT_MS = 240_000;
 const LOCK_STALE_MS = 10 * 60_000; // a lock older than this belongs to a killed run and is taken over
 const POLL_MS = 200;
-const KEEP_VERSIONS = 3; // version folders left after a fill, the running one included
+// Version folders left after a fill, the running one included. Five covers a person with several repositories on different pins.
+const KEEP_VERSIONS = 5;
 // A first word made only of lowercase letters and dashes is a command (`node .claude/accord.mjs off`), not a version.
 const COMMAND_WORD = /^[a-z][a-z-]*$/;
 // The grammar of the CLI's own pin writer (scaffold/repin.ts ACCORD_LINE): a double-quoted, single-quoted or bare value, an optional trailing comment, and nothing across a line end.
@@ -98,7 +100,7 @@ function fill(io, versionsDir, folder, version, bundleOf) {
   }
 }
 
-/** Keep the running version and the newest others, three folders in all; every other version folder is removed. Never throws. */
+/** Keep the running version and the others used last, KEEP_VERSIONS folders in all; every other version folder is removed. Never throws. */
 function prune(io, versionsDir, running) {
   try {
     const found = io.fs
@@ -397,6 +399,14 @@ export function launch(io) {
       io.stderr.write(line + '\n');
       return 2;
     }
+  } else {
+    // A later fill prunes by the folder's time, so a hit counts as a use.
+    try {
+      const now = new Date(io.now());
+      io.fs.utimesSync(folder, now, now);
+    } catch {
+      // a folder whose time cannot be set still runs
+    }
   }
 
   const r = io.spawnSync(io.execPath, [bundle, ...argv.slice(1)], {
@@ -461,7 +471,7 @@ if (isMain) {
     pid: process.pid,
     launcherPath: fileURLToPath(import.meta.url),
     readStdin,
-    fs: { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync },
+    fs: { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync },
     spawnSync,
     now: Date.now,
     sleep,

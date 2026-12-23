@@ -1,11 +1,12 @@
 // ST-LN-57: the facts the review gate reads from git: each round's head bound or not, its range with the commit kinds,
 // the pin at the first round. Every git error fails closed (ledger Rulings 18, 23, 25).
 import { execFileSync } from 'node:child_process';
-import { mapLayoutOf, mapPathOf, pinAllowsV1, pinOf } from '@accord-dev/accord-core';
+import { mapLayoutOf, mapPathOf, pinAllowsV1, pinOf, workOf } from '@accord-dev/accord-core';
 import type { HeadFact, RangeCommit, RecordPin, RepoSnapshot, RoundFacts } from '@accord-dev/accord-core';
 import { catBatch, defaultRefOf } from './fs.js';
 import { readHistory } from './record-history.js';
 import type { RecordHistory } from './record-history.js';
+import { recordsOf, sliceStart } from './slice-size.js';
 import { nearestCode, readWalk, reach } from './walk.js';
 import type { Walk } from './walk.js';
 
@@ -80,6 +81,20 @@ function pinsOf(h: RecordHistory): Pick<Extract<RoundFacts, { heads: unknown }>,
   };
 }
 
+/**
+ * The recorded starts of the ticket's later slices in this repository, last slice first. A start only a branch, a pull request or the default branch could tell is left out (and nothing is fetched for it): it may lie before
+ * work of the earlier slice, and the rule that reads this then asks as it does on a ticket without slices.
+ */
+function recordedStarts(root: string, snapshot: RepoSnapshot, id: string): { n: number; sha: string }[] {
+  return (workOf(snapshot, id)?.plan?.slices ?? [])
+    .filter((s) => s.n > 1 && s.repo === undefined && recordsOf(root, snapshot, id, s.n, undefined).length > 0)
+    .sort((a, b) => b.n - a.n)
+    .flatMap(({ n }) => {
+      const sha = sliceStart(root, snapshot, id, n, { scan: false, store: false });
+      return sha === undefined ? [] : [{ n, sha: sha.toLowerCase() }];
+    });
+}
+
 function read(root: string, snapshot: RepoSnapshot, id: string): RoundFacts | undefined {
   const lane = snapshot.tickets[id]?.frontmatter?.lane;
   const rec = snapshot.work?.[id]?.rounds;
@@ -138,15 +153,20 @@ function read(root: string, snapshot: RepoSnapshot, id: string): RoundFacts | un
   // Range j: the walk commits reachable from the next head (from HEAD for the last round) and not from this one, oldest first.
   const episodic = new Set(history.episodes.flatMap((e) => [...e.commits]));
   const tip = snapshot.git.commit.toLowerCase();
+  const starts = recordedStarts(root, snapshot, id);
   const ranges: RangeCommit[][] = (resolved as string[]).map((h, j) => {
     const upTo = reached(j + 1 < resolved.length ? (resolved[j + 1] as string) : tip);
     const below = reached(h);
+    // The slices that start at or after this round's head: a commit after such a start is that slice's build, not the fix of this round. Only up to the next round's head, whose review read it: after the last round no round
+    // has read the slice, and its code is asked for like any other.
+    const later = j + 1 >= resolved.length ? [] : starts.filter((s) => isAncestorOrSelf(root, walk, h, s.sha, reached));
     return walk.order
       .filter((sha) => upTo.has(sha) && !below.has(sha))
       .reverse()
       .map((sha) => {
         const c = walk.commits.get(sha)!;
-        return { sha, kind: c.parents.length > 1 ? 'merge' : episodic.has(sha) ? 'episode' : 'commit', files: c.files } as RangeCommit;
+        const slice = later.find((s) => !reached(s.sha).has(sha))?.n;
+        return { sha, kind: c.parents.length > 1 ? 'merge' : episodic.has(sha) ? 'episode' : 'commit', files: c.files, ...(slice === undefined ? {} : { slice }) } as RangeCommit;
       });
   });
   return { ...pins, heads, ranges };

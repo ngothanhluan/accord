@@ -236,3 +236,12 @@ it('risk:complex-branching from pin 0.4.1 a round 2 must or should needs a ticke
   const lowered = two([should()], { pin: '0.4.0', basePin: GROUNDS_V2_FROM });
   expect(answer(lowered).kind).toBe('refused');
 });
+
+it('ac-5 the code a later slice was built with is not the fix of an earlier slice\'s last round', () => {
+  const rounds: RoundSpec[] = [{ lines: [] }, { lines: [] }];
+  const built: RangeCommit = { ...commit(['src/slice-two.ts']), slice: 2 };
+  const snap = scopeSnapshot({ review: v2Review([rounds]), facts: facts([[commit(['src/late-fix.ts']), built], [commit(['src/fix-two.ts'])]]) });
+  const reasons = reasonsOf(snap, FIX_FILE);
+  // slice 1's own late fix and slice 2's own fix are still asked for
+  expect(reasons.map((r) => r.split(' ')[0])).toEqual(['src/late-fix.ts', 'src/fix-two.ts']);
+});

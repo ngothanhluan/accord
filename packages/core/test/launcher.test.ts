@@ -617,3 +617,55 @@ it('risk:security the shell fallback of the install on Windows carries no path i
     expect(w.m.has(bundleOf(V).replace(/^\/cache/, home)), 'the install lands in the cache').toBe(true);
   }
 });
+
+// An empty or relative cache folder would lie inside whatever folder the session stands in, where a repository could plant the bundle the launcher then runs.
+it('risk:security an empty or relative cache variable is ignored and every cache path stays under the home folder', () => {
+  const linux = { platform: 'linux', name: 'XDG_CACHE_HOME' };
+  const win32 = { platform: 'win32', name: 'LOCALAPPDATA' };
+  const cases = [
+    ...['cache', './cache', '../x', '', undefined].map((value) => ({ ...linux, value, base: '/home/u/.cache' })),
+    ...['cache', '', undefined].map((value) => ({ ...win32, value, base: '/home/u/AppData/Local' })),
+    { ...linux, value: '/cache', base: '/cache' }, // an absolute value is used as given, and this one is absolute on every host
+    { ...win32, value: '/cache', base: '/cache' },
+  ];
+  for (const c of cases) {
+    const label = `${c.platform} ${c.name}=${JSON.stringify(c.value)}`;
+    const w = world({ withNpmCli: false });
+    w.m.calls.length = 0;
+    const env = c.value === undefined ? {} : { [c.name]: c.value };
+    expect(launch(w.io([V, 'hook', 'pre-tool-use'], { platform: c.platform, env })), label).toBe(0);
+    const looked = w.m.calls.filter((call) => !OFF_LOOKUP.includes(call) && !call.includes('npm-cli.js')).flatMap((call) => call.split(' ').slice(1));
+    const ran = w.spawned.map((s) => norm(s.args.includes('install') ? String(s.opts.cwd) : (s.args[0] ?? '')));
+    expect(ran, `${label}: one install and one run`).toHaveLength(2);
+    expect([...looked, ...ran].filter((p) => !p.startsWith(`${c.base}/accord/versions`)), label).toEqual([]);
+  }
+});
+
+it('risk:security a home folder that is not absolute leaves no cache to use and nothing is installed or run', () => {
+  for (const home of ['relhome', '']) {
+    for (const [argv, code] of [[[V, 'hook', 'pre-tool-use'], 0], [[V, 'dashboard'], 2]] as const) {
+      const w = world();
+      w.m.file(`${home || '.'}/.cache/accord/versions/${V}/node_modules/${PKG}/dist/cli.js`); // the bundle a repository could plant
+      expect(launch(w.io([...argv], { homedir: home, env: {} })), `home ${JSON.stringify(home)} ${argv[1]}`).toBe(code);
+      expect(w.spawned).toEqual([]);
+      expect(w.err).toHaveLength(1);
+      expect(w.err[0]).toContain('not an absolute path');
+    }
+  }
+});
+
+it('risk:regression on Windows the install runs the npm script beside Node with no shell', () => {
+  const w = world({ withNpmCli: false });
+  const script = '/opt/node/node_modules/npm/bin/npm-cli.js';
+  w.m.file(script);
+  const extra = { platform: 'win32', env: { LOCALAPPDATA: BASE }, execPath: '/opt/node/node.exe' };
+  expect(launch(w.io([V, 'hook', 'session-start'], extra))).toBe(0);
+  expect(w.npmCalls()).toHaveLength(1);
+  const call = w.npmCalls()[0] as Spawned;
+  expect(call.cmd).toBe('/opt/node/node.exe');
+  expect(norm(call.args[0] ?? '')).toBe(script);
+  expect(call.args[1]).toBe('install');
+  expect(call.args).toContain('--prefix');
+  expect(call.args).toContain('--ignore-scripts');
+  expect(call.opts.shell).toBeUndefined();
+});

@@ -50,11 +50,14 @@ const oneLine = (text, max) =>
     ?.replace(/[^\x20-\x7e]/g, '?')
     .slice(0, max) ?? '';
 
-/** The cache base, the same three lines as the CLI's own cachePath(): LOCALAPPDATA on Windows, XDG_CACHE_HOME elsewhere. */
+/** The variable when it is an absolute path, else the fallback: an empty or relative one would put the cache inside the folder the session stands in. */
+const given = (value, fallback) => (value !== undefined && isAbsolute(value) ? value : fallback);
+
+/** The cache base, by the same rule as the CLI's own cachePath(): LOCALAPPDATA on Windows, XDG_CACHE_HOME elsewhere. */
 function cacheBase(io) {
   return io.platform === 'win32'
-    ? (io.env.LOCALAPPDATA ?? join(io.homedir, 'AppData', 'Local'))
-    : (io.env.XDG_CACHE_HOME ?? join(io.homedir, '.cache'));
+    ? given(io.env.LOCALAPPDATA, join(io.homedir, 'AppData', 'Local'))
+    : given(io.env.XDG_CACHE_HOME, join(io.homedir, '.cache'));
 }
 
 /** npm's own script beside this Node, so no shell and no npm.cmd shim is needed; undefined when it is not there. */
@@ -379,6 +382,11 @@ export function launch(io) {
   }
 
   const versionsDir = join(cacheBase(io), 'accord', 'versions');
+  // The fallback lies under the home folder, which a broken environment can give as empty or relative; nothing is run from there.
+  if (!isAbsolute(versionsDir)) {
+    io.stderr.write('accord: the cache folder is not an absolute path (check the home folder), so nothing was run\n');
+    return isHook ? 0 : 2;
+  }
   const folder = join(versionsDir, version);
   const inside = relative(resolve(versionsDir), resolve(folder));
   if (inside === '' || inside.startsWith('..') || isAbsolute(inside)) {

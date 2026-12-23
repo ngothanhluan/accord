@@ -1,6 +1,6 @@
 // ST-LN-25: the registry request stands alone so a test can mock it; vi.mock cannot swap a binding used inside its own module (see fetch-limit.ts).
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 
 export const REGISTRY_MS = 3000;
 
@@ -18,10 +18,13 @@ export async function requestLatest(name: string): Promise<string | undefined> {
   }
 }
 
+/** The variable when it is an absolute path, else the fallback: an empty or relative one would put the cache inside the folder the session stands in. The launcher reads it by the same rule. */
+const given = (value: string | undefined, fallback: string): string => (value !== undefined && isAbsolute(value) ? value : fallback);
+
 export function cachePath(): string {
   const base =
     process.platform === 'win32'
-      ? (process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local'))
-      : (process.env.XDG_CACHE_HOME ?? join(homedir(), '.cache'));
+      ? given(process.env.LOCALAPPDATA, join(homedir(), 'AppData', 'Local'))
+      : given(process.env.XDG_CACHE_HOME, join(homedir(), '.cache'));
   return join(base, 'accord', 'registry.json');
 }

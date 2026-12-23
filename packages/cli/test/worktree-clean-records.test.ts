@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { afterEach, expect, it, vi } from 'vitest';
 import * as limit from '../src/commands/fetch-limit.js';
 import * as proc from '../src/load/proc.js';
+import { readCleanLog } from '../src/load/clean-log.js';
 import { ALIVE, exclude, forget, gone, recorded, runWhole, startInput } from './helpers/done.js';
 import { spawnLog } from './helpers/git-spawns.js';
 import { commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
@@ -93,9 +94,9 @@ it('risk:data-loss a session start whose clean output passes 128 KiB still print
   expect(r.out.length).toBeGreaterThan(131072);
   const L = lines(r.out);
   expect(L.filter((l) => l.startsWith('kept ') && l.includes(': its folder is missing (')).length).toBe(1000);
-  const removed = L.indexOf(withAction(`removed ${c.sibling('ST-9')}`));
-  expect(removed).toBeGreaterThan(-1);
-  expect(L.indexOf('tell the owner the lines above')).toBeGreaterThan(removed);
+  // the removal is routine, so it is a log line; the closing line is still the last one printed
+  expect(L.at(-1)).toBe('tell the owner the lines above');
+  expect(readCleanLog(`${c.root}/.git/accord`).map((e) => e.text)).toContain(withAction(`removed ${c.sibling('ST-9')}`));
   expect(gone(c.sibling('ST-9'))).toBe(true);
 }, 120_000);
 

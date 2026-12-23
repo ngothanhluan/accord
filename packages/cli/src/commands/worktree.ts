@@ -499,9 +499,8 @@ export function inClaude(env: NodeJS.ProcessEnv): { marker: string | undefined }
 
 export type Works = { id: string | undefined; top: string };
 
-/** D-04: the ticket this session works: its linked worktree's branch, else a hold carrying its marker. */
-export function worksTicket(cwd: string, marker: string | undefined, snapshot: RepoSnapshot): Works | undefined {
-  const top = repoRoot(cwd);
+/** D-04: the ticket this session works: its linked worktree's branch, else a hold carrying its marker. A hook passes the `top` it resolved; a typed command keeps the git top-level of `cwd`. */
+export function worksTicket(cwd: string, marker: string | undefined, snapshot: RepoSnapshot, top = repoRoot(cwd)): Works | undefined {
   if (isLinked(top)) {
     const b = currentBranch(top);
     if (b === undefined || b === '') return { id: undefined, top };

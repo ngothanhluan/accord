@@ -31,7 +31,7 @@ import { ci } from './commands/ci.js';
 import { debugPath } from './commands/debug.js';
 import { configAreas, configCheck, configExplain, configGet, configSet, configUnset } from './commands/config.js';
 import { gate } from './commands/gate.js';
-import { hook, HOOK_EVENTS, wake } from './commands/hook.js';
+import { hook, HOOK_EVENTS, hookRulesOnly, wake } from './commands/hook.js';
 import { hookEarly, isWake } from './commands/hook-early.js';
 import { accordOff, accordOn } from './commands/off.js';
 import { init } from './commands/init.js';
@@ -113,6 +113,12 @@ export interface CommandContext {
  * while a done archived ticket decides the `blockedBy` of every ticket that depends on it (plan 03, fallback R-A, taken for `archived`).
  */
 const DISPLAY_FRONTMATTER_ONLY: readonly string[] = ['dropped'];
+
+/** The `root` option of a hook's preflight: the accord repository around `cwd`; with none, preflight reads the git top-level and says why it cannot load. */
+const hooked = (cwd: string): { root?: string } => {
+  const root = hookRoot(cwd);
+  return root === undefined ? {} : { root };
+};
 
 /**
  * Root, snapshot, pin — in that order, once per command (D-95, D-103). A repository with no `accord/`
@@ -906,7 +912,7 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
         // Phase 08.9.2 L-02: a typed /accord that wakes a quiet or switched-off session builds the rules, the anchor and the clean report (a stage load); a failed load allows, as below
         if (isWake(opts)) {
           try {
-            setCode(wake(preflight(opts, 'stage')));
+            setCode(wake(preflight(opts, 'stage', hooked(opts.cwd))));
           } catch (e) {
             opts.stderr.write(`accord hook prompt-expansion: ${(e instanceof Error ? e.message : String(e)).split('\n')[0]}; allowed`.replace(/\\/g, '/') + '\n');
             opts.stdout.write('{}\n');
@@ -918,7 +924,7 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
         // the context is one stderr line and an allow.
         let ctx: CommandContext;
         try {
-          ctx = preflight(opts, 'light');
+          ctx = preflight(opts, 'light', hooked(opts.cwd));
         } catch (e) {
           opts.stderr.write(`accord hook prompt-expansion: ${(e instanceof Error ? e.message : String(e)).split('\n')[0]}; allowed`.replace(/\\/g, '/') + '\n');
           opts.stdout.write('{}\n');
@@ -941,7 +947,8 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
             cwd = undefined;
           }
           // Phase 08.9.2 Ruling-narrow: the dispatch check reads the active ticket, its epic and its dependencies; every other ticket is known by file name only.
-          setCode(hook(preflight({ ...opts, cwd: cwd ?? opts.cwd }, 'checkout', { only: { active: true } }), event));
+          const at = cwd ?? opts.cwd;
+          setCode(hook(preflight({ ...opts, cwd: at }, 'checkout', { only: { active: true }, ...hooked(at) }), event));
         } catch (e) {
           opts.stderr.write(`accord hook pre-tool-use: ${(e instanceof Error ? e.message : String(e)).split('\n')[0]}; allowed`.replace(/\\/g, '/') + '\n');
           opts.stdout.write('{}\n');
@@ -950,8 +957,13 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
         return;
       }
       // Phase 08.9.2 Ruling-narrow: only an epic role's SubagentStart reads one ticket (its epic block); session start and resume read every ticket for the session line and keep their load (D-07).
+      // With no accord repository around the folder, the session still gets the rules; nothing is loaded and nothing is cleaned.
       const root = hookRoot(opts.cwd);
-      const ctx = preflight(opts, 'stage', { ...(event === 'subagent-start' ? { only: { active: true } as const } : {}), ...(root === undefined ? {} : { root }) });
+      if (root === undefined) {
+        setCode(hookRulesOnly(opts.stdout, event as 'session-start' | 'session-resume' | 'subagent-start'));
+        return;
+      }
+      const ctx = preflight(opts, 'stage', { ...(event === 'subagent-start' ? { only: { active: true } as const } : {}), root });
       setCode(hook(ctx, event as (typeof HOOK_EVENTS)[number]));
       if (event === 'session-start') {
         const line = await upgradeNotice(ctx.snapshot.config?.accord);

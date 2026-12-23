@@ -384,6 +384,41 @@ it('risk:data-loss accord on restores the bytes a real 0.20.1 off wrote (review 
   expect(parsed(localOf(odd))).toEqual({ enabledPlugins: {} });
 });
 
+it('risk:data-loss accord off keeps every byte of a marker that holds no valid record', async () => {
+  for (const marker of ['not json\n', '[1, 2]\n', pretty({ since: 'x', panel: { prior: 'maybe' } })]) {
+    const repo = makeLaneRepo();
+    dirs.push(repo);
+    noGlobalIgnore(repo);
+    writeFiles(repo, { '.git/accord-off': marker });
+    const exclude = bytesOf(join(repo, '.git', 'info', 'exclude'));
+    const status = gitRun(repo, 'status', '--porcelain');
+    const off = await run(['off'], repo);
+    expect(off.code, marker).toBe(0);
+    expect(off.err, marker).toBe('');
+    expect(off.out, marker).toContain('accord is off for you in this clone');
+    expect(read(markerOf(repo)), marker).toBe(marker);
+    expect(existsSync(localOf(repo)), marker).toBe(false);
+    expect(bytesOf(join(repo, '.git', 'info', 'exclude')), marker).toEqual(exclude);
+    expect(gitRun(repo, 'status', '--porcelain'), marker).toBe(status);
+  }
+});
+
+it('risk:parsing off and on read a marker with no time, or with a time that is no text, like any other', async () => {
+  for (const marker of ['{}\n', pretty({ since: 5 }), pretty({ since: { toString: 1 } })]) {
+    const repo = makeLaneRepo();
+    dirs.push(repo);
+    writeFiles(repo, { '.git/accord-off': marker });
+    const off = await run(['off'], repo);
+    expect(off.code, marker).toBe(0);
+    expect(off.err, marker).toBe('');
+    expect(read(markerOf(repo)), marker).toBe(marker);
+    const on = await run(['on'], repo);
+    expect(on.code, marker).toBe(0);
+    expect(on.err, marker).toBe('');
+    expect(existsSync(markerOf(repo)), marker).toBe(false);
+  }
+});
+
 // review WR-02: a marker that cannot be read is not "none yet". With a folder where the marker belongs, neither command overwrites or removes it, and each says why in one stderr line.
 it('risk:data-loss off and on leave a marker that cannot be read as it is (review WR-02)', async () => {
   const repo = makeLaneRepo();

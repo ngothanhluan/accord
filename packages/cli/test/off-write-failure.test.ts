@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, makeLaneRepo, run, writeFiles } from './helpers/repo.js';
 
-const failing = { rename: false };
+const failing = { rename: false, remove: false, gone: false };
 
 vi.mock('node:fs', async (orig) => {
   const actual = await orig<typeof import('node:fs')>();
@@ -13,12 +13,22 @@ vi.mock('node:fs', async (orig) => {
     if (failing.rename) throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
     actual.renameSync(...args);
   };
-  return { ...actual, renameSync, default: { ...actual, renameSync } };
+  // only the marker: the temp files and the sandbox folders are removed by the same function
+  const rmSync = (...args: Parameters<typeof actual.rmSync>): void => {
+    const marker = String(args[0]).endsWith('accord-off');
+    if (marker && failing.remove) throw Object.assign(new Error('EPERM: operation not permitted, unlink'), { code: 'EPERM' });
+    // another process takes the marker between the read and this removal
+    if (marker && failing.gone) actual.rmSync(args[0], { force: true });
+    actual.rmSync(...args);
+  };
+  return { ...actual, renameSync, rmSync, default: { ...actual, renameSync, rmSync } };
 });
 
 const dirs: string[] = [];
 afterEach(() => {
   failing.rename = false;
+  failing.remove = false;
+  failing.gone = false;
   while (dirs.length > 0) cleanup(dirs.pop() as string);
 });
 
@@ -58,4 +68,44 @@ it('risk:resource a failed rename leaves no temp file and one stderr line, in of
   expect(again.code).toBe(0);
   expect(existsSync(join(git, 'accord-off'))).toBe(false);
   expect(readFileSync(join(repo, '.claude', 'settings.local.json'), 'utf8')).toBe('{}\n');
+});
+
+it('risk:resource a marker that cannot be removed leaves accord off, says so in one line, and a second on finishes', async () => {
+  const repo = makeLaneRepo();
+  dirs.push(repo);
+  const file = join(repo, '.git', 'accord-off');
+  expect((await run(['off'], repo)).code).toBe(0);
+  const bytes = readFileSync(file, 'utf8');
+
+  failing.remove = true;
+  const on = await run(['on'], repo);
+  failing.remove = false;
+  expect(on.code).toBe(2);
+  expect(on.out).toBe('');
+  expect(on.err.trim().split('\n')).toHaveLength(1);
+  expect(on.err).toContain('cannot remove the marker');
+  expect(on.err).toContain('.git/accord-off: EPERM');
+  expect(on.err).toContain('still off');
+  expect(readFileSync(file, 'utf8')).toBe(bytes);
+
+  const again = await run(['on'], repo);
+  expect(again.code).toBe(0);
+  expect(again.err).toBe('');
+  expect(again.out).toBe('accord is on again for you in this clone\n');
+  expect(existsSync(file)).toBe(false);
+});
+
+it('risk:concurrency a marker another process removed after on read it counts as removed', async () => {
+  const repo = makeLaneRepo();
+  dirs.push(repo);
+  const file = join(repo, '.git', 'accord-off');
+  expect((await run(['off'], repo)).code).toBe(0);
+
+  failing.gone = true;
+  const on = await run(['on'], repo);
+  failing.gone = false;
+  expect(on.code).toBe(0);
+  expect(on.err).toBe('');
+  expect(on.out).toBe('accord is on again for you in this clone\n');
+  expect(existsSync(file)).toBe(false);
 });

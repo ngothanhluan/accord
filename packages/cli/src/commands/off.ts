@@ -22,7 +22,6 @@ export interface OffIo {
 
 /** The marker's content. `panel` is present only in a marker written by 0.20.0 or 0.20.1: what that `off` did to the panel flag, its value before (`absent` when the key was not there) and whether it had to create the `enabledPlugins` map. */
 interface Marker {
-  since: string;
   panel?: { prior: 'absent' | boolean; createdMap: boolean };
 }
 
@@ -101,7 +100,8 @@ export function accordOff(io: OffIo): number {
     return 2;
   }
   if (found === undefined) {
-    const made: Marker = { since: new Date().toISOString() };
+    // `since` is only for a person who opens the file: nothing reads it back
+    const made = { since: new Date().toISOString() };
     const failed = writeAtomic(marker, JSON.stringify(made, null, 2) + '\n');
     if (failed !== undefined) {
       io.stderr.write(`accord off: cannot write the marker ${shown(marker)}: ${failed}\n`);
@@ -128,12 +128,11 @@ function readMarker(file: string): { marker?: Marker; unreadable: boolean; readE
   try {
     const m = JSON.parse(text) as unknown;
     if (!isObject(m)) return { unreadable: true };
-    const since = String(m.since ?? '');
-    if (!Object.keys(m).includes('panel')) return { marker: { since }, unreadable: false }; // what the new `off` writes: no flag to undo
+    if (!Object.keys(m).includes('panel')) return { marker: {}, unreadable: false }; // what the new `off` writes: no flag to undo
     const panel = isObject(m.panel) ? m.panel : undefined;
     const prior = panel?.prior;
     if (panel === undefined || (prior !== 'absent' && typeof prior !== 'boolean')) return { unreadable: true };
-    return { marker: { since, panel: { prior, createdMap: panel.createdMap === true } }, unreadable: false };
+    return { marker: { panel: { prior, createdMap: panel.createdMap === true } }, unreadable: false };
   } catch {
     return { unreadable: true };
   }
@@ -195,7 +194,13 @@ export function accordOn(io: OffIo): number {
       }
     }
   }
-  rmSync(marker, { force: true });
+  // `force` takes a marker another process removed since the read as done; on Windows one that is held open cannot be removed, and accord stays off until it is
+  try {
+    rmSync(marker, { force: true });
+  } catch (e) {
+    io.stderr.write(`accord on: cannot remove the marker ${shown(marker)}: ${oneLine(e)}; accord is still off for you in this clone, so try again\n`);
+    return 2;
+  }
   io.stdout.write('accord is on again for you in this clone\n');
   return 0;
 }

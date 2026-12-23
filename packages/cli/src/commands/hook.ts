@@ -11,7 +11,7 @@ import { withClaimPins } from '../load/claim-facts.js';
 import { cliRuleset } from '../load/product.js';
 import { claudeEnv, processTable, sessionIn } from '../load/proc.js';
 import { pinMessage, versionOnDisk } from '../pin.js';
-import { repoRoot } from '../root.js';
+import { hookRoot, repoRoot } from '../root.js';
 import type { CommandContext } from '../run.js';
 import { DEBUG_EPISODE_DAYS, readDebugFile } from '../load/debug-folder.js';
 import { debugStatePath } from './debug.js';
@@ -43,7 +43,7 @@ export function hook(ctx: CommandContext, event: HookEvent): number {
     note = releaseOnNewConversation(ctx);
     try {
       const input = hookInput(ctx);
-      const root = input?.cwd !== undefined ? repoRoot(input.cwd) : ctx.root;
+      const root = hookFolder(ctx, input?.cwd);
       const marker = input?.session_id ?? ctx.env.CLAUDE_CODE_SESSION_ID;
       const held = marker && !isLinked(root) ? heldEntry(root, marker, ctx) : undefined;
       if (held !== undefined) {
@@ -65,6 +65,11 @@ export function hook(ctx: CommandContext, event: HookEvent): number {
   if (event === 'session-start') startHold(ctx);
   sessionClean(ctx, event);
   return 0;
+}
+
+/** The repository a hook run acts on: the one the launch loaded when stdin names no folder, else the accord repository around that folder, else the folder's own top-level, so a folder in no accord repository keeps git's error text. */
+function hookFolder(ctx: CommandContext, cwd: string | undefined): string {
+  return cwd === undefined ? ctx.root : (hookRoot(cwd) ?? repoRoot(cwd));
 }
 
 /** T-08.9.3-06: a hook never searches the parent folder for another repository's clone and never writes the stored paths (Decision 9). */

@@ -3,7 +3,8 @@
 // that is not the git top-level makes `git ls-files` list one subtree and D-82 evidence resolution
 // fails silently. Impure by design; `git` is spawned by name with a literal argument array and no
 // shell, never a package manager and never a `.cmd` shim (CLI-07).
-import { sep } from 'node:path';
+import { statSync } from 'node:fs';
+import { dirname, join, sep } from 'node:path';
 import { UsageError } from './load/fs.js';
 import { gitStartFailure, runGitSync } from './load/git-spawn.js';
 
@@ -22,4 +23,24 @@ export function repoRoot(cwd: string): string {
     throw gitStartFailure(err, cwd);
   }
   return out.trim().split(sep).join('/');
+}
+
+/**
+ * The repository a hook acts on: the first git top-level around `cwd` that holds an `accord/` folder, so a session standing in a nested repository (a planning folder with its own
+ * `.git`) keeps the rules of the repository around it. Only hooks use it; a typed command keeps `repoRoot`. Git is asked again from the parent of each top-level without the folder,
+ * so the result is always a git top-level and the reason against walking up does not apply. An `accord/` folder in the session's own repository always wins. undefined when no
+ * enclosing repository holds one or git cannot answer: a hook fails open.
+ */
+export function hookRoot(cwd: string): string | undefined {
+  let at = cwd;
+  try {
+    for (;;) {
+      const top = repoRoot(at);
+      if (statSync(join(top, 'accord'), { throwIfNoEntry: false })?.isDirectory()) return top;
+      at = dirname(top);
+      if (at === top) return undefined;
+    }
+  } catch {
+    return undefined;
+  }
 }

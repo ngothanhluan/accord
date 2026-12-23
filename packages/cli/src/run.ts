@@ -66,7 +66,7 @@ import { loadClaimView, loadLight, loadNarrow, loadWithBranch, UsageError, withD
 import { withMergedClaims } from './load/merged-state.js';
 import type { LightLoad, NarrowTarget } from './load/fs.js';
 import { pinMessage, versionOnDisk } from './pin.js';
-import { repoRoot } from './root.js';
+import { hookRoot, repoRoot } from './root.js';
 
 export interface RunOptions {
   cwd: string;
@@ -118,8 +118,9 @@ const DISPLAY_FRONTMATTER_ONLY: readonly string[] = ['dropped'];
  * Root, snapshot, pin — in that order, once per command (D-95, D-103). A repository with no `accord/`
  * folder throws the loader's own UsageError before the pin is ever consulted.
  */
-function preflight(opts: RunOptions, mode: 'checkout' | 'stage' | 'claims' | 'light' = 'checkout', options: { pinCheck?: 'refuse' | 'report'; display?: boolean; only?: NarrowTarget; picture?: 'repository' } = {}): CommandContext {
-  const root = repoRoot(opts.cwd);
+function preflight(opts: RunOptions, mode: 'checkout' | 'stage' | 'claims' | 'light' = 'checkout', options: { pinCheck?: 'refuse' | 'report'; display?: boolean; only?: NarrowTarget; picture?: 'repository'; root?: string } = {}): CommandContext {
+  // `root` comes from the hook action alone, which may act on the repository around a nested one; every typed command reads its own git top-level.
+  const root = options.root ?? repoRoot(opts.cwd);
   // Phase 08.9.2 Ruling-narrow: under the claim view `only` narrows the checkout and the claim-branch overlay to the target's neighbourhood.
   // Phase 15 D-17: `picture: 'repository'` is the dashboard's alone; status, next, show and audit keep the checkout as their base.
   const parts = mode === 'claims' ? loadClaimView(root, { ...(options.only === undefined ? {} : { only: options.only }), ...(options.picture === undefined ? {} : { picture: options.picture }) }) : undefined;
@@ -949,7 +950,8 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
         return;
       }
       // Phase 08.9.2 Ruling-narrow: only an epic role's SubagentStart reads one ticket (its epic block); session start and resume read every ticket for the session line and keep their load (D-07).
-      const ctx = preflight(opts, 'stage', event === 'subagent-start' ? { only: { active: true } } : {});
+      const root = hookRoot(opts.cwd);
+      const ctx = preflight(opts, 'stage', { ...(event === 'subagent-start' ? { only: { active: true } as const } : {}), ...(root === undefined ? {} : { root }) });
       setCode(hook(ctx, event as (typeof HOOK_EVENTS)[number]));
       if (event === 'session-start') {
         const line = await upgradeNotice(ctx.snapshot.config?.accord);

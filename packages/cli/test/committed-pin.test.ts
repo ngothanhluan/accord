@@ -1,6 +1,6 @@
 // This repository's committed hooks name a version beside the pin in accord/config.yml, and nothing held the two together: a hook left on another version would run another accord in every session.
 import { readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { platform, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { expect, it } from 'vitest';
@@ -39,7 +39,7 @@ it('risk:regression the committed launcher given a command word runs the pinned 
   const code = launch({
     argv: ['off'],
     env: { LOCALAPPDATA: cache, XDG_CACHE_HOME: cache },
-    platform: process.platform,
+    platform: platform(),
     homedir: cache,
     execPath: process.execPath,
     pid: process.pid,

@@ -1,12 +1,12 @@
 // The folder of the registry answer. A relative cache folder would put the release cache inside whatever repository the session
 // stands in, so an empty or relative variable counts as unset. setup.ts mocks cachePath for every other test; this one takes the real function.
-import { homedir } from 'node:os';
+import { homedir, platform as hostPlatform } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 
 const { cachePath } = await vi.importActual<typeof import('../src/commands/registry.js')>('../src/commands/registry.js');
 
-const host = process.platform;
+const host = hostPlatform();
 const onPlatform = (platform: NodeJS.Platform): void => {
   Object.defineProperty(process, 'platform', { value: platform });
 };

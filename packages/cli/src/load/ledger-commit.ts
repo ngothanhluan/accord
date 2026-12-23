@@ -17,11 +17,20 @@ import { withHoldsLock } from './lock.js';
 export type LedgerWrite = 'committed' | 'written' | 'unchanged' | 'done-ticket';
 
 const GIT_MS = 60_000;
-/** How long a commit that finds git's index locked is tried again: as long as a busy holds lock is waited for. */
+/** How long a commit that finds git's index locked is tried again: as long as a busy holds lock is waited for. A call that ran longer than this before failing ran a hook, and is not made again. */
 const INDEX_WAIT_MS = 2000;
 
 function git(root: string, args: string[]): string {
   return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: GIT_MS });
+}
+
+/** The branch checked out at `root` (`HEAD` when detached), or '' when git cannot say. */
+function headOf(root: string): string {
+  try {
+    return git(root, ['rev-parse', '--symbolic-full-name', 'HEAD']).trim();
+  } catch {
+    return '';
+  }
 }
 
 /**
@@ -38,6 +47,7 @@ export function writeSliceRecord(root: string, id: string, key: string, mutate: 
   const rel = sliceRecordFile(id, key);
   const ledger = `accord/tickets/${id}` + '/ledger.md';
   const file = `${root}/${rel}`;
+  const branch = headOf(root);
   let clean: boolean;
   try {
     // read-only and hook-free (two paths); it runs before the lock so the lock never spans a git call
@@ -61,6 +71,7 @@ export function writeSliceRecord(root: string, id: string, key: string, mutate: 
   if (!clean) return 'written';
   // any other git command in this checkout can hold index.lock for a moment (another accord run or an editor reading the status refreshes the index), so a commit that finds it locked is tried again, second look and all
   let stop: number | undefined;
+  let started = 0;
   for (;;) {
     try {
       // a short second look under the lock: when another accord writer changed the record file after ours was written, its line is not ours to commit under this subject. A lock that cannot be taken for it ends in the catch
@@ -72,12 +83,17 @@ export function writeSliceRecord(root: string, id: string, key: string, mutate: 
       } catch {
         tracked = false;
       }
+      // the git command that held the index may have been a switch: the record is not committed on a branch the command did not start on
+      if (stop !== undefined && headOf(root) !== branch) return 'written';
+      started = Date.now();
       if (!tracked) git(root, ['add', '--', rel]);
+      started = Date.now();
       git(root, ['commit', '-q', '--only', '-m', subject, '--', rel]);
       return 'committed';
     } catch (e) {
+      const slow = Date.now() - started > INDEX_WAIT_MS;
       stop ??= Date.now() + INDEX_WAIT_MS;
-      if (!String((e as { stderr?: unknown }).stderr).includes('index.lock') || Date.now() > stop) return 'written';
+      if (slow || !String((e as { stderr?: unknown }).stderr).includes('index.lock') || Date.now() > stop) return 'written';
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
     }
   }

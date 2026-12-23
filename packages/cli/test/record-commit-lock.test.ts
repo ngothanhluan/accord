@@ -171,3 +171,39 @@ it('risk:concurrency an index that stays locked ends in written, and the lock is
   expect(gitRun(box.wt, 'rev-parse', 'HEAD').trim()).toBe(head);
   expect(readFileSync(file, 'utf8')).toContain('- slice 2 start ' + 'a'.repeat(40));
 }, 120_000);
+
+it('risk:concurrency a branch switched while the commit waits for the index leaves the record written, not committed on the other branch', async () => {
+  const box = sandbox();
+  const indexLock = gitRun(box.wt, 'rev-parse', '--path-format=absolute', '--git-path', 'index.lock').trim();
+  const { writeSliceRecord } = await import('../src/load/ledger-commit.js');
+  const file = join(box.wt, 'accord', 'tickets', 'ST-9', 'slices', '2.md');
+  const head = gitRun(box.wt, 'rev-parse', 'HEAD').trim();
+  // the git command that holds the index is a switch: it has moved HEAD by the time it lets go
+  let looks = 0;
+  lock.when = () => existsSync(file);
+  lock.between = () => {
+    looks += 1;
+    if (looks === 1) writeFileSync(indexLock, '');
+    else {
+      rmSync(indexLock, { force: true });
+      if (looks === 2) gitRun(box.wt, 'switch', '-q', '-c', 'other');
+    }
+  };
+  expect(writeSliceRecord(box.wt, 'ST-9', '2', (t) => recordSliceStart(t, 2, 'a'.repeat(40)), 'accord: ST-9 slice 2 start')).toBe('written');
+  expect(gitRun(box.wt, 'rev-parse', 'other').trim()).toBe(head);
+  expect(gitRun(box.wt, 'rev-parse', 't/ST-9').trim()).toBe(head);
+}, 120_000);
+
+it('risk:concurrency a slow team hook that fails and names index.lock is run once', async () => {
+  const box = sandbox();
+  const hooks = fwd(mkdtempSync(join(tmpdir(), 'accord-rl-hooks-')));
+  boxes.push(hooks);
+  const mark = hooks + '/mark.txt';
+  const hook = hooks + '/pre-commit';
+  writeFileSync(hook, `#!/bin/sh\necho run >> '${mark}'\nsleep 3\necho 'could not remove index.lock' >&2\nexit 1\n`);
+  chmodSync(hook, 0o755);
+  gitRun(box.main, 'config', 'core.hooksPath', hooks);
+  const { writeSliceRecord } = await import('../src/load/ledger-commit.js');
+  expect(writeSliceRecord(box.wt, 'ST-9', '2', (t) => recordSliceStart(t, 2, 'a'.repeat(40)), 'accord: ST-9 slice 2 start')).toBe('written');
+  expect(readFileSync(mark, 'utf8').replace(/\r\n/g, '\n')).toBe('run\n');
+}, 120_000);

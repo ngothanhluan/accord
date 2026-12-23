@@ -27,7 +27,7 @@ it('risk:regression accord lint names a slice with two different recorded starts
   const named = r.out.split('\n').filter((l) => l.includes('lint.slice-start-conflict'));
   expect(named, r.out + r.err).toHaveLength(1);
   expect(named[0]).toContain('warning lint.slice-start-conflict');
-  for (const part of ['slice 2 of tools', `${CLAIM}:2`, `${THIRD}:2`, FIRST_START, SECOND_START, 'keep the line with the commit the slice was cut from and delete the others']) {
+  for (const part of ['slice 2 of tools', `${CLAIM}:2`, `${THIRD}:2`, FIRST_START, SECOND_START, 'keep the line with the commit the slice was cut from (after a rebase, the commit its branch holds) and delete the others']) {
     expect(named[0]).toContain(part);
   }
   expect(r.code, r.out + r.err).toBe(0);

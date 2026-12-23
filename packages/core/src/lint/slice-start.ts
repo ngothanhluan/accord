@@ -17,7 +17,7 @@ export function sliceStartConflict(snapshot: RepoSnapshot): Draft[] {
       out.push({
         file: lines[0].file,
         line: lines[0].line,
-        reason: `${slice} has ${new Set(lines.map((l) => l.sha)).size} different recorded starts: ${held}; accord uses none of them and finds the start another way, which can count more files as the slice's; keep the line with the commit the slice was cut from and delete the others`,
+        reason: `${slice} has ${new Set(lines.map((l) => l.sha)).size} different recorded starts: ${held}; accord uses none of them and finds the start another way, which can count more files as the slice's; keep the line with the commit the slice was cut from (after a rebase, the commit its branch holds) and delete the others`,
       });
     }
   }

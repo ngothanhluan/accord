@@ -87,3 +87,18 @@ function fixedAfterStart(reviewed: boolean): string {
 it.each([['no round of slice 1 read', false], ['a round of slice 1 read', true]])("risk:regression a slice 1 fix made after slice 2 began, which %s, is asked for and slice 2's own code is not, with slice 1's branch gone", async (_what, reviewed) => {
   expect(await asked(fixedAfterStart(reviewed), '--slice', '2')).toEqual(['src/fix.ts']);
 }, 180_000);
+
+it("risk:regression after a round of a slice in another repository, the code of this repository's first slice, built on the claim branch, asks for no Ruling, and its own later fix does", async () => {
+  const repo = claimedRepo('0.29.0', {}, SLICES.replace('## Slice 1: Writer', '## Slice 1: Writer\nrepo: tools'));
+  repos.push(repo);
+  const planned = gitRun(repo, 'rev-parse', 'HEAD').trim();
+  const code = (file: string): string => {
+    writeFiles(repo, { [file]: 'export const x = 1;\n' });
+    return commitMsg(repo, `code ${file}`);
+  };
+  const two = code('src/b.ts');
+  const fix = code('src/c.ts');
+  writeFiles(repo, { [REVIEW]: reviewText([planned, two, fix].map((head) => ({ head, lines: [] })), '\nverdict: converged\n', true) });
+  commitMsg(repo, 'T-1 review');
+  expect(await asked(repo)).toEqual(['src/c.ts']);
+}, 180_000);

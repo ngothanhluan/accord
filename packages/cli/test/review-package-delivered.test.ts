@@ -173,3 +173,21 @@ it('risk:security a package built before a commit that changes the business rule
     cleanup(repo);
   }
 }, 120_000);
+
+it('risk:regression a package built after a rule commit vouches for its rules in a round recorded at the Head: it printed, the code commit before', async () => {
+  const repo = sandbox();
+  try {
+    const code = commitMsg(repo, 'the working config');
+    writeFiles(repo, { [RULES]: text(repo, RULES) + '- T-1.r2 money: a fee is never refunded\n' });
+    commitMsg(repo, 'one more rule');
+    const pkg = await run(['review-package', 'T-1', '--out', 'package.md'], repo);
+    expect(pkg.out).toContain(`Head: ${code}`);
+    reply(repo, 'No findings\n');
+    const rec = await run(['record', 'round', 'T-1', 'reply.md', '--head', code], repo);
+    expect(rec.code, rec.out + rec.err).toBe(0);
+    expect(rec.out).not.toContain('head mismatch');
+    expect(text(repo, REVIEW)).toMatch(/^Delivered: .*T-1\.r2 /m);
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);

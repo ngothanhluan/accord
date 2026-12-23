@@ -137,15 +137,20 @@ function sameCode(ctx: CommandContext, id: string, built: string, roundHead: str
   return nearestCode(walk, built, id, isMap) === nearestCode(walk, roundHead, id, isMap);
 }
 
-/** True when the product files a package delivers rules from read the same at both commits. They count as records, so `sameCode` passes over a commit that changes them; git that cannot say is no. */
+/**
+ * True when a package built at `built` showed the reviewer the product rules of `roundHead` or newer ones: it was built at or after that commit, or the product files read the same at both. They count as records, so `sameCode`
+ * passes over a commit that changes them; git that cannot say is no.
+ */
 function sameRules(ctx: CommandContext, built: string, roundHead: string): boolean {
-  if (built === roundHead) return true;
-  try {
-    execFileSync('git', ['--literal-pathspecs', 'diff', '--quiet', '--no-ext-diff', built, roundHead, '--', BUSINESS_RULES_FILE, CONVENTIONS_FILE, GLOSSARY_FILE], { cwd: ctx.root, stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
+  const holds = (...args: string[]): boolean => {
+    try {
+      execFileSync('git', args, { cwd: ctx.root, stdio: 'ignore' });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  return holds('merge-base', '--is-ancestor', roundHead, built) || holds('--literal-pathspecs', 'diff', '--quiet', '--no-ext-diff', built, roundHead, '--', BUSINESS_RULES_FILE, CONVENTIONS_FILE, GLOSSARY_FILE);
 }
 
 /**

@@ -1,7 +1,7 @@
 // ST-LN-57: the facts the review gate reads from git: each round's head bound or not, its range with the commit kinds,
 // the pin at the first round. Every git error fails closed (ledger Rulings 18, 23, 25).
 import { execFileSync } from 'node:child_process';
-import { mapLayoutOf, mapPathOf, pinAllowsV1, pinOf, sliceRecordFile, workOf } from '@accord-dev/accord-core';
+import { mapLayoutOf, mapPathOf, ownRecordsOnly, pinAllowsV1, pinOf, sliceRecordFile, workOf } from '@accord-dev/accord-core';
 import type { HeadFact, RangeCommit, RecordPin, RepoSnapshot, RoundFacts } from '@accord-dev/accord-core';
 import { catBatch, defaultRefOf } from './fs.js';
 import { readHistory } from './record-history.js';
@@ -83,14 +83,23 @@ function pinsOf(h: RecordHistory): Pick<Extract<RoundFacts, { heads: unknown }>,
 /**
  * The commits each later slice of this repository was built with, last slice first: those on HEAD's own line (first parents) from the commit that first wrote the slice's record file, `slices/<n>.md`, which only slice n's
  * branch writes and which `accord worktree slice` commits when it opens the slice. A commit that came in through a merge, a fix of the earlier slice say, is not on that line; a slice with no such commit has none. Read from
- * the walk alone, so no branch, pull request or fetch changes the answer.
+ * the walk alone, so no branch, pull request or fetch changes the answer. This repository's first slice, after slices of other repositories, is built on the claim branch with no such file: every commit of the line after
+ * the plan's `baseline:` that changes more than records is its own, as no earlier slice has code here.
  */
 function builtForSlices(walk: Walk, snapshot: RepoSnapshot, id: string): Set<string>[] {
-  const slices = (workOf(snapshot, id)?.plan?.slices ?? []).filter((s) => s.n > 1 && s.repo === undefined).sort((x, y) => y.n - x.n);
-  if (slices.length === 0) return [];
+  const plan = workOf(snapshot, id)?.plan;
+  const slices = (plan?.slices ?? []).filter((s) => s.repo === undefined).sort((x, y) => y.n - x.n);
+  const firstHere = slices[slices.length - 1]?.n;
+  if (firstHere === undefined || slices[0].n === 1) return [];
+  const isMap = mapPathOf(mapLayoutOf(snapshot));
   const line: string[] = [];
   for (let sha: string | undefined = snapshot.git!.commit.toLowerCase(); sha !== undefined && walk.commits.has(sha); sha = walk.commits.get(sha)!.parents[0]) line.push(sha);
   return slices.flatMap(({ n }) => {
+    if (n === firstHere) {
+      const baseline = plan?.baseline?.toLowerCase();
+      const at = n === 1 || baseline === undefined ? -1 : line.findIndex((sha) => sha.startsWith(baseline));
+      return at === -1 ? [] : [new Set(line.slice(0, at).filter((sha) => !ownRecordsOnly(id, walk.commits.get(sha)!.files, isMap)))];
+    }
     const first = line.map((sha) => walk.commits.get(sha)!.files.includes(sliceRecordFile(id, n))).lastIndexOf(true);
     return first === -1 ? [] : [new Set(line.slice(0, first + 1))];
   });

@@ -790,7 +790,7 @@ describe.skipIf(noBash)('the emitted workflow script — executed', { timeout: 6
     expect(withoutFilter.calls[1].endsWith(' gate done OLD-1')).toBe(true);
 
     // The ticket file list skips a path with a second level before it takes any `<id>.md`; without that arm a record of a folder reads as a ticket file.
-    const anyDepth = SCRIPT.replace(/^ *accord\/tickets\/\*\/\*\) ;;\n/m, () => '');
+    const anyDepth = SCRIPT.replace(/^ *\(accord\/tickets\/\*\/\*\) ;;\n/m, () => '');
     expect(anyDepth, 'the one-level bound was not found in the ticket file list').not.toBe(SCRIPT);
     const nested = sandbox((r) => write(r, 'accord/tickets/SIGNUP-1/verification.md', 'v\n'));
     const withoutBound = runScript(nested.repo, { base: nested.base, script: anyDepth });

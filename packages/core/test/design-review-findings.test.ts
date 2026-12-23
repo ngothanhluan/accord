@@ -16,9 +16,10 @@ const paragraph = (opening: string): string => {
   const end = design.indexOf('\n\n', start);
   return flat(design.slice(start, end < 0 ? undefined : end));
 };
-/** The `## Unreleased` section of CHANGELOG.md up to the next `## ` heading; empty when there is none. */
+/** The section of CHANGELOG.md that holds this change: `## 0.37.0 — <date>` once released, `## Unreleased` before; up to the next `## ` heading; empty when there is none. */
 const unreleased = (): string => {
-  const start = releases.indexOf('\n## Unreleased');
+  let start = releases.search(/\n## 0\.37\.0 — /);
+  if (start < 0) start = releases.indexOf('\n## Unreleased');
   if (start < 0) return '';
   const end = releases.indexOf('\n## ', start + 1);
   return flat(releases.slice(start, end < 0 ? undefined : end));
@@ -44,7 +45,7 @@ it('risk:regression the design record names ui.screenshots under trust, the scre
 
 it('risk:regression the release notes say to run accord trust once for ui.screenshots and name the Answers line, the screenshots verb and the fixes of this release, with no planning id (RVT-11)', () => {
   const body = unreleased();
-  expect(body.length, 'there is no ## Unreleased section to read').toBeGreaterThan(0);
+  expect(body.length, 'there is no ## 0.37.0 or ## Unreleased section to read').toBeGreaterThan(0);
   expect(
     lacks(body, [
       '`accord screenshots <id>`',

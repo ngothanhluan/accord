@@ -17,9 +17,10 @@ const between = (from: string, to: string): string => {
   const end = design.indexOf(`**${to}.**`);
   return start < 0 || end < start ? '' : design.slice(start, end);
 };
-/** The `## Unreleased` section of the release notes, up to the next `## ` heading; empty when there is none. */
+/** The section of CHANGELOG.md that holds this change: `## 0.37.0 — <date>` once released, `## Unreleased` before; up to the next `## ` heading; empty when there is none. */
 const unreleased = (): string => {
-  const start = releases.indexOf('\n## Unreleased\n');
+  let start = releases.search(/\n## 0\.37\.0 — /);
+  if (start < 0) start = releases.indexOf('\n## Unreleased\n');
   if (start < 0) return '';
   const end = releases.indexOf('\n## ', start + 1);
   return releases.slice(start, end < 0 ? undefined : end);
@@ -114,7 +115,7 @@ it('risk:regression the design record holds each closure and each note of Phase 
 it('risk:regression the release notes name what Phase 22 built and say tickets in flight keep their rules', () => {
   const notes = flat(unreleased());
   const bad: string[] = [];
-  if (notes === '') bad.push('CHANGELOG.md has no ## Unreleased section');
+  if (notes === '') bad.push('CHANGELOG.md has no ## 0.37.0 or ## Unreleased section');
   for (const phrase of lacks(notes, [
     '`accord pr link`',
     '`gate.slice-link-mismatch`',

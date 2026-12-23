@@ -67,3 +67,27 @@ it('risk:regression a repo-tips.txt built at another head is ignored: the round 
   expect(rec.out).toContain('repo-tips.txt');
   expect(rec.out).toContain('head mismatch');
 }, 120_000);
+
+it('risk:regression a package built at a records-only commit vouches for a round recorded at the Head: it printed', async () => {
+  const r = reposCopy();
+  await plannedTools(r, ONE_TOOLS_TASK);
+  writeFiles(r.svc, { 'src/svc.ts': 'export const svc = 2;\n' });
+  const code = commitAll(r.svc, 'the code under review');
+  const tip = await builtInTools(r);
+  // what build.md has the session do before the review: the ledger is committed after the code
+  writeFiles(r.svc, { 'accord/tickets/ST-9/notes.md': 'task 1 done\n' });
+  const ledger = commitAll(r.svc, 'ST-9 ledger');
+  const pkg = await run(['review-package', 'ST-9'], r.svc);
+  expect(pkg.code, pkg.out + pkg.err).toBe(0);
+  const printed = /^Head: ([0-9a-f]{40})$/m.exec(pkg.out)?.[1];
+  expect(printed).toBe(code);
+  expect(printed).not.toBe(ledger);
+
+  reply(r.svc);
+  const rec = await run(['record', 'round', 'ST-9', 'reply.md', '--head', code], r.svc);
+  expect(rec.code, rec.out + rec.err).toBe(0);
+  expect(rec.out).not.toContain('head mismatch');
+  const text = readFileSync(join(r.svc, REVIEW), 'utf8');
+  expect(text).toContain(`## Round 1 head ${code.slice(0, 12)}\n`);
+  expect(text).toContain(`Repository tip: tools slice 1 ${tip}\n`);
+}, 120_000);

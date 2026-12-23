@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { ACCEPTED_RISK_FROM, ADVERSARIAL_LENS_FROM, AMBIGUOUS_FROM, appendClosed, appendRound, appendVerdict, BUILT_IN_LENS_NAMES, claimPinBefore, DOES_NOT_HOLD_FROM, FIX_REPORT_KEY_FROM, GENERIC_KINDS_FROM, isRunnableLens, JUDGE_FROM, JUDGE_PLACE_FROM, LENS_MARK_FROM, LENS_SECTION_FROM, LENSES_FROM, markFinding, NO_NICE_FROM, parseLens, parseRounds, pendingAddedCode, recordProblems, SECURITY_TRIGGER_FROM, securityExemptRounds, SLICE_CHECKS_FROM, SMELL_LENS_FROM, splitPlace, stageOff } from '@accord-dev/accord-core';
+import { ACCEPTED_RISK_FROM, ADVERSARIAL_LENS_FROM, AMBIGUOUS_FROM, appendClosed, appendRound, appendVerdict, BUILT_IN_LENS_NAMES, BUSINESS_RULES_FILE, claimPinBefore, CONVENTIONS_FILE, DOES_NOT_HOLD_FROM, FIX_REPORT_KEY_FROM, GENERIC_KINDS_FROM, GLOSSARY_FILE, isRunnableLens, JUDGE_FROM, JUDGE_PLACE_FROM, LENS_MARK_FROM, LENS_SECTION_FROM, LENSES_FROM, mapLayoutOf, mapPathOf, markFinding, NO_NICE_FROM, parseLens, parseRounds, pendingAddedCode, recordProblems, SECURITY_TRIGGER_FROM, securityExemptRounds, SLICE_CHECKS_FROM, SMELL_LENS_FROM, splitPlace, stageOff, workOf } from '@accord-dev/accord-core';
 import type { DeliveredRule, Ledger, MarkAnswer, MarkFault, RepoSnapshot, RepoTip, RoundKind, RoundRecord } from '@accord-dev/accord-core';
 import { assertNoLink } from '../guard.js';
 import { withClaimPins } from '../load/claim-facts.js';
@@ -20,6 +20,7 @@ import { resolveCommit } from '../load/product.js';
 import { DELIVERED_FILE, readDeliveredFile, readRepoTipsFile, REPO_TIPS_FILE, REPORT_DIR } from '../load/report.js';
 import { withRecordPins, withRoundFacts } from '../load/round-facts.js';
 import { securityRoundRanges, triggersOfRange } from '../load/security-facts.js';
+import { nearestCode, readWalk } from '../load/walk.js';
 import type { CommandContext } from '../run.js';
 import { renderedFilesOf } from './branch-fact.js';
 import { refuseLaneR, requireLaneTicket } from './lane-args.js';
@@ -125,8 +126,36 @@ function securityOf(ctx: CommandContext, claimed: RepoSnapshot, id: string, head
 }
 
 /**
- * The rules the round's package delivered, copied from the file the package or the critic's related file wrote: only when the file was built at the commit this round is recorded at, so a package built before a later
- * commit never vouches for the text of the round. With another commit the round gets no `Delivered:` line and the note says why; with no file nothing was delivered and nothing is said.
+ * True when the commit a package was built at (`built`) and the head a review round is recorded at name the same code: the same commit, or two whose nearest code commit is one, as `accord review-package` prints it on its
+ * `Head:` line while the package itself is built at a later commit that holds only the ticket's own records. History git cannot walk is no answer: only the same commit is the same code then.
+ */
+function sameCode(ctx: CommandContext, id: string, built: string, roundHead: string): boolean {
+  if (built === roundHead) return true;
+  const walk = readWalk(ctx.root, { laneS: ctx.snapshot.tickets[id]?.frontmatter?.lane === 'S', def: defaultRefOf(ctx.root), baseline: workOf(ctx.snapshot, id)?.plan?.baseline });
+  if ('error' in walk) return false;
+  const isMap = mapPathOf(mapLayoutOf(ctx.snapshot));
+  return nearestCode(walk, built, id, isMap) === nearestCode(walk, roundHead, id, isMap);
+}
+
+/**
+ * True when a package built at `built` showed the reviewer the product rules of `roundHead` or newer ones: it was built at or after that commit, or the product files read the same at both. They count as records, so `sameCode`
+ * passes over a commit that changes them; git that cannot say is no.
+ */
+function sameRules(ctx: CommandContext, built: string, roundHead: string): boolean {
+  const holds = (...args: string[]): boolean => {
+    try {
+      execFileSync('git', args, { cwd: ctx.root, stdio: 'ignore' });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  return holds('merge-base', '--is-ancestor', roundHead, built) || holds('--literal-pathspecs', 'diff', '--quiet', '--no-ext-diff', built, roundHead, '--', BUSINESS_RULES_FILE, CONVENTIONS_FILE, GLOSSARY_FILE);
+}
+
+/**
+ * The rules the round's package delivered, copied from the file the package or the critic's related file wrote: only when the file was built at the commit this round is recorded at (a review round:
+ * at the same code and the same product files, `sameCode` and `sameRules`), so a package built before a later code or rule commit never vouches for the text of the round. With another commit the round gets no `Delivered:` line and the note says why; with no file nothing was delivered and nothing is said.
  */
 function deliveredOf(ctx: CommandContext, id: string, kind: RoundKind, roundHead: string | undefined): { rules: DeliveredRule[]; note?: string } {
   const name = DELIVERED_FILE[kind];
@@ -135,7 +164,7 @@ function deliveredOf(ctx: CommandContext, id: string, kind: RoundKind, roundHead
   const read = readDeliveredFile(ctx.root, id, name);
   // No file means no package or related file was built with its delivered record (a ticket claimed before the rules were delivered, or a session that wrote none): nothing was delivered to vouch for, and nothing is said.
   if (read === undefined) return { rules: [] };
-  if (roundHead === undefined || read.head !== roundHead) {
+  if (roundHead === undefined || !(kind === 'review' ? sameCode(ctx, id, read.head, roundHead) && sameRules(ctx, read.head, roundHead) : read.head === roundHead)) {
     return {
       rules: [],
       note: `${path} was built at ${read.head.slice(0, 12)} and this round is at ${roundHead === undefined ? 'a commit git cannot name' : roundHead.slice(0, 12)} (head mismatch); no Delivered: line was written. Run ${again} at the head you record, then record the round again`,
@@ -145,13 +174,13 @@ function deliveredOf(ctx: CommandContext, id: string, kind: RoundKind, roundHead
 }
 
 /**
- * The tip of each other repository the round's package covered, copied from the file the package wrote: only when the file was built at the commit this round is recorded at, as the delivered rules are, so a package built before
- * a later commit never vouches for the tips of the round. With another commit the round gets no `Repository tip:` line and the note says why; with no file nothing was covered and nothing is said.
+ * The tip of each other repository the round's package covered, copied from the file the package wrote: only when the file was built at the same code this round is recorded at (`sameCode`), as the delivered rules are, so a package built before
+ * a later code commit never vouches for the tips of the round. With another commit the round gets no `Repository tip:` line and the note says why; with no file nothing was covered and nothing is said.
  */
 function tipsOf(ctx: CommandContext, id: string, roundHead: string): { tips: RepoTip[]; note?: string } {
   const read = readRepoTipsFile(ctx.root, id);
   if (read === undefined) return { tips: [] };
-  if (read.head !== roundHead) {
+  if (!sameCode(ctx, id, read.head, roundHead)) {
     return {
       tips: [],
       note: `${REPORT_DIR}/${id}/${REPO_TIPS_FILE} was built at ${read.head.slice(0, 12)} and this round is at ${roundHead.slice(0, 12)} (head mismatch); no Repository tip: line was written. Run accord review-package ${id} at the head you record, then record the round again`,

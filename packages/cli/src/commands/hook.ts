@@ -174,7 +174,7 @@ function sessionClean(ctx: CommandContext, event: 'session-start' | 'session-res
   let accord: string | undefined;
   const print = (line: string): void => void out.write(line + '\n');
   const routeClean = (line: string, cls: LineClass): void => {
-    if (cls === 'log') logged.push(line);
+    if (cls === 'routine') logged.push(line);
     else if (cls === 'unfetched') {
       unsettled = true;
       logged.push(line);

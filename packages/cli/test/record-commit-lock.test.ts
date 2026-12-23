@@ -138,3 +138,36 @@ it('risk:concurrency a holds lock that stays busy after the record is written an
   expect(r.out).not.toContain('was not recorded');
   expect(readFileSync(file, 'utf8')).toMatch(/^- slice 2 start [0-9a-f]{40}$/m);
 }, 120_000);
+
+it("risk:concurrency a commit that finds git's index locked is tried again and lands once the other git command is done", async () => {
+  const box = sandbox();
+  const indexLock = gitRun(box.wt, 'rev-parse', '--path-format=absolute', '--git-path', 'index.lock').trim();
+  const { writeSliceRecord } = await import('../src/load/ledger-commit.js');
+  const file = join(box.wt, 'accord', 'tickets', 'ST-9', 'slices', '2.md');
+  const head = gitRun(box.wt, 'rev-parse', 'HEAD').trim();
+  // another git command holds the index through the first try and has let go by the second
+  let looks = 0;
+  lock.when = () => existsSync(file);
+  lock.between = () => {
+    looks += 1;
+    if (looks === 1) writeFileSync(indexLock, '');
+    else rmSync(indexLock, { force: true });
+  };
+  expect(writeSliceRecord(box.wt, 'ST-9', '2', (t) => recordSliceStart(t, 2, 'a'.repeat(40)), 'accord: ST-9 slice 2 start')).toBe('committed');
+  expect(gitRun(box.wt, 'rev-list', '--count', `${head}..HEAD`).trim()).toBe('1');
+}, 120_000);
+
+it('risk:concurrency an index that stays locked ends in written, and the lock is left to whoever holds it', async () => {
+  const box = sandbox();
+  const indexLock = gitRun(box.wt, 'rev-parse', '--path-format=absolute', '--git-path', 'index.lock').trim();
+  const { writeSliceRecord } = await import('../src/load/ledger-commit.js');
+  const file = join(box.wt, 'accord', 'tickets', 'ST-9', 'slices', '2.md');
+  const head = gitRun(box.wt, 'rev-parse', 'HEAD').trim();
+  lock.when = () => existsSync(file);
+  lock.between = () => writeFileSync(indexLock, '');
+  expect(writeSliceRecord(box.wt, 'ST-9', '2', (t) => recordSliceStart(t, 2, 'a'.repeat(40)), 'accord: ST-9 slice 2 start')).toBe('written');
+  expect(existsSync(indexLock)).toBe(true);
+  rmSync(indexLock);
+  expect(gitRun(box.wt, 'rev-parse', 'HEAD').trim()).toBe(head);
+  expect(readFileSync(file, 'utf8')).toContain('- slice 2 start ' + 'a'.repeat(40));
+}, 120_000);

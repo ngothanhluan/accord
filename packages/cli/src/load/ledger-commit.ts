@@ -3,7 +3,7 @@
 // no conflict. The commit is `git commit --only -- <record file>`: whatever else a person has staged or changed stays exactly as it was, and accord's commit carries no other path.
 // D-04a (owner, 2026-12-20): the record is committed only when nothing of a person's is in the ticket's ledger.md or in the record file; when either carries an uncommitted change the line is written into the
 // record file and left uncommitted, and the caller says so, because committing it would sweep that change in (it then rides the slice's first commit). ledger.md is only read here, never written, staged or committed.
-// A commit that fails (a hook refuses, nothing to commit) is never an error here: the line stays written and the result says `written`. Nor is a holds lock that stays busy after the write: the line is left for the person's next commit. The read, the mutation and the write run under the holds lock, so
+// A commit that finds git's index locked is tried again for a short time; one that still fails (a hook refuses, nothing to commit) is never an error here: the line stays written and the result says `written`. Nor is a holds lock that stays busy after the write: the line is left for the person's next commit. The read, the mutation and the write run under the holds lock, so
 // two accord commands in one clone never interleave on the file; `git add` and `git commit`, and with them every team hook, run after the lock is released, so a slow hook never holds it. A leaf module: the loader and the commands both import it.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -17,6 +17,8 @@ import { withHoldsLock } from './lock.js';
 export type LedgerWrite = 'committed' | 'written' | 'unchanged' | 'done-ticket';
 
 const GIT_MS = 60_000;
+/** How long a commit that finds git's index locked is tried again: as long as a busy holds lock is waited for. */
+const INDEX_WAIT_MS = 2000;
 
 function git(root: string, args: string[]): string {
   return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: GIT_MS });
@@ -57,20 +59,26 @@ export function writeSliceRecord(root: string, id: string, key: string, mutate: 
   });
   if (early !== undefined) return early;
   if (!clean) return 'written';
-  try {
-    // a short second look under the lock: when another accord writer changed the record file after ours was written, its line is not ours to commit under this subject. A lock that cannot be taken for it ends in the catch
-    if (withHoldsLock(dirs.commonDir + '/accord', () => (existsSync(file) ? readFileSync(file, 'utf8') : undefined)) !== wrote) return 'written';
-    // a record file that git does not track yet (the first line of a new file) is added by its own path first; `--only` then takes that one path and nothing else
-    let tracked = true;
+  // any other git command in this checkout can hold index.lock for a moment (another accord run or an editor reading the status refreshes the index), so a commit that finds it locked is tried again, second look and all
+  let stop: number | undefined;
+  for (;;) {
     try {
-      git(root, ['ls-files', '--error-unmatch', '--', rel]);
-    } catch {
-      tracked = false;
+      // a short second look under the lock: when another accord writer changed the record file after ours was written, its line is not ours to commit under this subject. A lock that cannot be taken for it ends in the catch
+      if (withHoldsLock(dirs.commonDir + '/accord', () => (existsSync(file) ? readFileSync(file, 'utf8') : undefined)) !== wrote) return 'written';
+      // a record file that git does not track yet (the first line of a new file) is added by its own path first; `--only` then takes that one path and nothing else
+      let tracked = true;
+      try {
+        git(root, ['ls-files', '--error-unmatch', '--', rel]);
+      } catch {
+        tracked = false;
+      }
+      if (!tracked) git(root, ['add', '--', rel]);
+      git(root, ['commit', '-q', '--only', '-m', subject, '--', rel]);
+      return 'committed';
+    } catch (e) {
+      stop ??= Date.now() + INDEX_WAIT_MS;
+      if (!String((e as { stderr?: unknown }).stderr).includes('index.lock') || Date.now() > stop) return 'written';
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
     }
-    if (!tracked) git(root, ['add', '--', rel]);
-    git(root, ['commit', '-q', '--only', '-m', subject, '--', rel]);
-    return 'committed';
-  } catch {
-    return 'written';
   }
 }

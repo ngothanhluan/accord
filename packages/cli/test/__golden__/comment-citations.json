@@ -92,7 +92,7 @@
   "packages/cli/src/render/table.ts": 2,
   "packages/cli/src/render/who.ts": 1,
   "packages/cli/src/root.ts": 4,
-  "packages/cli/src/run.ts": 46,
+  "packages/cli/src/run.ts": 44,
   "packages/cli/src/tracker/common.ts": 3,
   "packages/cli/src/tracker/github-issues.ts": 7,
   "packages/cli/src/tracker/index.ts": 2,

@@ -144,18 +144,19 @@ jobs:
           # ticket part holds a newline names no valid id and would split the line-based list, so it is left out of that list.
           nl='
           '
+          # The patterns of a case inside $( ) open with a parenthesis: bash 3.2, the one macOS ships, reads a lone ) there as the end of the $( ).
           ticket_files=$(while IFS= read -r -d '' changed_path; do
             case "$changed_path" in
-              accord/tickets/*/*) ;;
-              accord/tickets/?*.md)
+              (accord/tickets/*/*) ;;
+              (accord/tickets/?*.md)
                 [[ "$changed_path" == *"$nl"* ]] && continue
                 echo "$changed_path" ;;
             esac
           done < <(git -c core.quotePath=false diff -z --name-only --diff-filter=d "$BASE"...HEAD))
           folder_files=$(while IFS= read -r -d '' changed_path; do
             case "$changed_path" in
-              accord/tickets/?*/*) ;;
-              *) continue ;;
+              (accord/tickets/?*/*) ;;
+              (*) continue ;;
             esac
             folder_id=\${changed_path#accord/tickets/}
             folder_id=\${folder_id%%/*}

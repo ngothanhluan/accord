@@ -160,3 +160,10 @@ describe('risk:security the CI script reads its ticket path lists NUL-separated'
     expect(SCRIPT).not.toMatch(/--name-only[^\n]*\| grep -E '\^accord\/tickets\//);
   });
 });
+
+it('risk:regression every case pattern inside a $( ) of the CI script opens with a parenthesis, since bash 3.2 (macOS) ends the $( ) at a lone one', () => {
+  const bodies = [...SCRIPT.matchAll(/=\$\(while [\s\S]*?\ndone < /g)].map((m) => m[0]);
+  expect(bodies.length, 'the two path lists are read in a $( )').toBe(2);
+  const lone = bodies.flatMap((b) => b.split('\n')).filter((l) => /^\s*[^\s(][^\s(]*\)(\s|$)/.test(l));
+  expect(lone).toEqual([]);
+});

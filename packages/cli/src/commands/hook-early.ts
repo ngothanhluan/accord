@@ -4,7 +4,7 @@
 // except Phase 08.9.2 D-02's: in a repository whose config says `hook_mode: quiet` they print one line, unless the session opens on a ticket's branch.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { branchTypesOf, DEFAULT_BRANCH_TEMPLATE, EPIC_ROLES, EXECUTOR_AGENTS, expandBranchTypes, loadConfig, REVIEWER_AGENTS, subagentContext } from '@accord-dev/accord-core';
+import { branchTypesOf, DEFAULT_BRANCH_TEMPLATE, EPIC_ROLES, EXECUTOR_AGENTS, expandBranchTypes, loadConfig, QUIET_LINE, REVIEWER_AGENTS, subagentContext } from '@accord-dev/accord-core';
 import { ticketOfBranch } from '../load/fs.js';
 import { checkoutOf, gitDirsOf, headBranchOf, isOff, isWoken, wakeFilePath } from '../load/gitdir.js';
 import { cliRuleset } from '../load/product.js';
@@ -13,8 +13,7 @@ import { hookInput, preToolUseWrite, promptExpansionStdin } from './hook.js';
 import type { HookEvent } from './hook.js';
 import { OFF_LINE } from './off.js';
 
-/** Phase 08.9.2 L-03: the one line a quiet repository prints at a session start (and on a resume); on a start `OFF_LINE` follows it (D-04). */
-export const QUIET_LINE = 'accord: quiet in this repository (hook_mode: quiet): no rules, fetch or clean at session start; type /accord to wake accord for this session';
+export { QUIET_LINE };
 
 /**
  * Phase 08.9.2 D-02: the one anchored test of `hook_mode: quiet` on the raw text of a checkout's accord/config.yml; the launcher makes the same test, so the two decide alike.

@@ -16,7 +16,7 @@
   "packages/cli/src/commands/deferred.ts": 2,
   "packages/cli/src/commands/diff-package.ts": 11,
   "packages/cli/src/commands/gate.ts": 30,
-  "packages/cli/src/commands/hook-early.ts": 7,
+  "packages/cli/src/commands/hook-early.ts": 6,
   "packages/cli/src/commands/hook.ts": 14,
   "packages/cli/src/commands/init.ts": 16,
   "packages/cli/src/commands/leftover.ts": 2,

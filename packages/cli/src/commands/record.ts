@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { ACCEPTED_RISK_FROM, ADVERSARIAL_LENS_FROM, AMBIGUOUS_FROM, appendClosed, appendRound, appendVerdict, BUILT_IN_LENS_NAMES, claimPinBefore, DOES_NOT_HOLD_FROM, FIX_REPORT_KEY_FROM, GENERIC_KINDS_FROM, isRunnableLens, JUDGE_FROM, JUDGE_PLACE_FROM, LENS_MARK_FROM, LENS_SECTION_FROM, LENSES_FROM, mapLayoutOf, mapPathOf, markFinding, NO_NICE_FROM, parseLens, parseRounds, pendingAddedCode, recordProblems, SECURITY_TRIGGER_FROM, securityExemptRounds, SLICE_CHECKS_FROM, SMELL_LENS_FROM, splitPlace, stageOff, workOf } from '@accord-dev/accord-core';
+import { ACCEPTED_RISK_FROM, ADVERSARIAL_LENS_FROM, AMBIGUOUS_FROM, appendClosed, appendRound, appendVerdict, BUILT_IN_LENS_NAMES, BUSINESS_RULES_FILE, claimPinBefore, CONVENTIONS_FILE, DOES_NOT_HOLD_FROM, FIX_REPORT_KEY_FROM, GENERIC_KINDS_FROM, GLOSSARY_FILE, isRunnableLens, JUDGE_FROM, JUDGE_PLACE_FROM, LENS_MARK_FROM, LENS_SECTION_FROM, LENSES_FROM, mapLayoutOf, mapPathOf, markFinding, NO_NICE_FROM, parseLens, parseRounds, pendingAddedCode, recordProblems, SECURITY_TRIGGER_FROM, securityExemptRounds, SLICE_CHECKS_FROM, SMELL_LENS_FROM, splitPlace, stageOff, workOf } from '@accord-dev/accord-core';
 import type { DeliveredRule, Ledger, MarkAnswer, MarkFault, RepoSnapshot, RepoTip, RoundKind, RoundRecord } from '@accord-dev/accord-core';
 import { assertNoLink } from '../guard.js';
 import { withClaimPins } from '../load/claim-facts.js';
@@ -137,9 +137,20 @@ function sameCode(ctx: CommandContext, id: string, built: string, roundHead: str
   return nearestCode(walk, built, id, isMap) === nearestCode(walk, roundHead, id, isMap);
 }
 
+/** True when the product files a package delivers rules from read the same at both commits. They count as records, so `sameCode` passes over a commit that changes them; git that cannot say is no. */
+function sameRules(ctx: CommandContext, built: string, roundHead: string): boolean {
+  if (built === roundHead) return true;
+  try {
+    execFileSync('git', ['--literal-pathspecs', 'diff', '--quiet', '--no-ext-diff', built, roundHead, '--', BUSINESS_RULES_FILE, CONVENTIONS_FILE, GLOSSARY_FILE], { cwd: ctx.root, stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The rules the round's package delivered, copied from the file the package or the critic's related file wrote: only when the file was built at the commit this round is recorded at (a review round:
- * at the same code, `sameCode`), so a package built before a later code commit never vouches for the text of the round. With another commit the round gets no `Delivered:` line and the note says why; with no file nothing was delivered and nothing is said.
+ * at the same code and the same product files, `sameCode` and `sameRules`), so a package built before a later code or rule commit never vouches for the text of the round. With another commit the round gets no `Delivered:` line and the note says why; with no file nothing was delivered and nothing is said.
  */
 function deliveredOf(ctx: CommandContext, id: string, kind: RoundKind, roundHead: string | undefined): { rules: DeliveredRule[]; note?: string } {
   const name = DELIVERED_FILE[kind];
@@ -148,7 +159,7 @@ function deliveredOf(ctx: CommandContext, id: string, kind: RoundKind, roundHead
   const read = readDeliveredFile(ctx.root, id, name);
   // No file means no package or related file was built with its delivered record (a ticket claimed before the rules were delivered, or a session that wrote none): nothing was delivered to vouch for, and nothing is said.
   if (read === undefined) return { rules: [] };
-  if (roundHead === undefined || !(kind === 'review' ? sameCode(ctx, id, read.head, roundHead) : read.head === roundHead)) {
+  if (roundHead === undefined || !(kind === 'review' ? sameCode(ctx, id, read.head, roundHead) && sameRules(ctx, read.head, roundHead) : read.head === roundHead)) {
     return {
       rules: [],
       note: `${path} was built at ${read.head.slice(0, 12)} and this round is at ${roundHead === undefined ? 'a commit git cannot name' : roundHead.slice(0, 12)} (head mismatch); no Delivered: line was written. Run ${again} at the head you record, then record the round again`,

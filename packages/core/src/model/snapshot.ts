@@ -99,8 +99,8 @@ export interface BaseRecords { base: string; done: boolean; records: Record<stri
 export type ResearchFact = { error: string } | { claimTime?: number; changed: Record<string, number> };
 
 /** ST-LN-57: one commit of a round's range: its kind and the paths it changes (for a merge, the paths its remerge diff shows). */
-/** `slice`: the later slice this commit was built for, set when it comes after that slice's recorded start, in the range between a round at or before the start and the round after it, so it is no fix of the round before. */
-export interface RangeCommit { sha: string; kind: 'commit' | 'merge' | 'episode'; files: string[]; slice?: number }
+/** `sliceBuild`: a later slice was built with this commit, between a round that holds nothing of the slice and the round after it, so it is no fix of the round before. */
+export interface RangeCommit { sha: string; kind: 'commit' | 'merge' | 'episode'; files: string[]; sliceBuild?: true }
 /** ST-LN-91 D-11: the pin in accord/config.yml at the commit that first added a `## Round` heading to plan-review.md or approach-review.md, and at that commit's merge base with the default ref; `error` when git could not say. */
 export type RecordPin = { pin?: string; basePin?: string } | { error: string };
 /**

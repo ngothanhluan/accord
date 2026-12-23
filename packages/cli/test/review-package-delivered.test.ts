@@ -156,3 +156,20 @@ it('risk:regression a ticket claimed at 0.31.0 gets no delivered file and no Del
     cleanup(repo);
   }
 }, 120_000);
+
+it('risk:security a package built before a commit that changes the business rules vouches for no rule of the round, although that commit changes no code', async () => {
+  const repo = sandbox();
+  try {
+    commitMsg(repo, 'the working config'); // so the next commit holds the rule alone
+    expect((await run(['review-package', 'T-1', '--out', 'package.md'], repo)).code).toBe(0);
+    writeFiles(repo, { [RULES]: text(repo, RULES) + '- T-1.r2 money: a fee is never refunded\n' });
+    commitMsg(repo, 'one more rule');
+    reply(repo, 'No findings\n');
+    const rec = await run(['record', 'round', 'T-1', 'reply.md'], repo);
+    expect(rec.code, rec.out + rec.err).toBe(0);
+    expect(rec.out).toContain('head mismatch');
+    expect(text(repo, REVIEW)).not.toContain('Delivered:');
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);

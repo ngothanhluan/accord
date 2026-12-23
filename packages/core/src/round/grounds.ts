@@ -276,7 +276,7 @@ export function mentionsPath(text: string, path: string): boolean {
   return false;
 }
 
-/** ac-5: each path a round's fix changed that is the location of no finding of that round and that no Ruling names. What a later slice was built with (`slice`) is not the fix of an earlier slice's round. */
+/** ac-5: each path a round's fix changed that is the location of no finding of that round and that no Ruling names. What a later slice was built with (`sliceBuild`) is not the fix of an earlier slice's round. */
 export const fixFileUnexplained: GateRule['check'] = (snapshot, id) => {
   const rec = workOf(snapshot, id)?.rounds;
   const facts = factsOf(snapshot, id);
@@ -291,7 +291,7 @@ export const fixFileUnexplained: GateRule['check'] = (snapshot, id) => {
   const isMap = mapPathOf(mapLayoutOf(snapshot));
   for (const at of placedRounds(rec)) {
     const located = new Set(at.round.findings.flatMap((f) => (f.file === undefined ? [] : [f.file])));
-    const fix = fixCommits(id, facts.ranges[at.j - 1] ?? [], isMap).filter((c) => c.slice === undefined);
+    const fix = fixCommits(id, facts.ranges[at.j - 1] ?? [], isMap).filter((c) => c.sliceBuild !== true);
     const paths = [...new Set(fix.flatMap((c) => c.files))].filter(
       (p) => !ownRecordsOnly(id, [p], isMap) && (readable === undefined || !isExempt(id, readable, p, own)),
     );

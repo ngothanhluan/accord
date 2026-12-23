@@ -68,3 +68,22 @@ it('risk:regression slice 2 with no review round of its own is still refused: no
   const { repo } = sliced({ roundTwo: false });
   expect(await asked(repo, '--slice', '2')).toEqual(['src/b.ts']);
 }, 180_000);
+
+/** Slice 2 opened and built, then slice 1 fixed on its own branch (`src/fix.ts`; a second round of slice 1 read the fix when `reviewed`) and merged into slice 2, a round of slice 2 on the merge, slice 1's branch deleted. */
+function fixedAfterStart(reviewed: boolean): string {
+  const { repo, one } = sliced({ roundTwo: false });
+  gitRun(repo, 'switch', '-q', 't/T-1');
+  writeFiles(repo, { 'src/fix.ts': 'export const x = 1;\n' });
+  const fix = commitMsg(repo, 'fix slice 1');
+  gitRun(repo, 'switch', '-q', 'slice/T-1/2');
+  gitRun(repo, 'merge', '-q', '--no-ff', '-m', 'Bring in the slice 1 fix', 't/T-1');
+  const merged = gitRun(repo, 'rev-parse', 'HEAD').trim();
+  writeFiles(repo, { [REVIEW]: reviewText([one, ...(reviewed ? [fix] : []), merged].map((head) => ({ head, lines: [] })), '\nverdict: converged\n', true) });
+  commitMsg(repo, 'T-1 review of slice 2');
+  gitRun(repo, 'update-ref', '-d', 'refs/heads/t/T-1');
+  return repo;
+}
+
+it.each([['no round of slice 1 read', false], ['a round of slice 1 read', true]])("risk:regression a slice 1 fix made after slice 2 began, which %s, is asked for and slice 2's own code is not, with slice 1's branch gone", async (_what, reviewed) => {
+  expect(await asked(fixedAfterStart(reviewed), '--slice', '2')).toEqual(['src/fix.ts']);
+}, 180_000);

@@ -237,9 +237,9 @@ it('risk:complex-branching from pin 0.4.1 a round 2 must or should needs a ticke
   expect(answer(lowered).kind).toBe('refused');
 });
 
-it('ac-5 the code a later slice was built with is not the fix of an earlier slice\'s last round', () => {
+it('risk:regression the code a later slice was built with is not the fix of the last round of an earlier slice', () => {
   const rounds: RoundSpec[] = [{ lines: [] }, { lines: [] }];
-  const built: RangeCommit = { ...commit(['src/slice-two.ts']), slice: 2 };
+  const built: RangeCommit = { ...commit(['src/slice-two.ts']), sliceBuild: true };
   const snap = scopeSnapshot({ review: v2Review([rounds]), facts: facts([[commit(['src/late-fix.ts']), built], [commit(['src/fix-two.ts'])]]) });
   const reasons = reasonsOf(snap, FIX_FILE);
   // slice 1's own late fix and slice 2's own fix are still asked for

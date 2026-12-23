@@ -195,7 +195,7 @@ it('risk:regression the pull request of a slice built in another repository ends
   expect(there.code, there.out + there.err).toBe(0);
   expect(there.out).toContain('template: none (another repository)\n');
   // a slice built in another repository reads each repository's visibility once and looks this repository's pull request up; the refused answers read as the worse case, and nothing else calls gh
-  expect(gh.calls).toEqual([['repo', 'view', '--json', 'isPrivate'], ['repo', 'view', '--json', 'isPrivate'], ['pr', 'list', '--head', CLAIM, '--json', 'url', '--limit', '1']]);
+  expect(gh.calls).toEqual([['repo', 'view', '--json', 'isPrivate'], ['repo', 'view', 'acme/tools', '--json', 'isPrivate'], ['pr', 'list', '--head', CLAIM, '--json', 'url', '--limit', '1']]);
   gh.calls.length = 0;
   const other = readFileSync(join(r.svc, '.git', 'accord-pr-ST-9.md'), 'utf8');
   expect(other).toContain('Deploy order:\n1. tools (slice 1)\n2. this repository (slice 2)\n');

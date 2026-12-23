@@ -5,7 +5,7 @@
       "file": "accord/tickets/ST-9/slices/2.md",
       "level": "warning",
       "line": 2,
-      "reason": "slice 2 has 2 different recorded starts: accord/tickets/ST-9/slices/2.md:2 (- slice 2 start bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb), accord/tickets/ST-9/slices/claim.md:2 (- slice 2 start aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa); accord uses none of them and finds the start another way, which can count more files as the slice's; keep the line with the commit the slice was cut from and delete the others",
+      "reason": "slice 2 has 2 different recorded starts: accord/tickets/ST-9/slices/2.md:2 (- slice 2 start bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb), accord/tickets/ST-9/slices/claim.md:2 (- slice 2 start aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa); accord uses none of them and finds the start another way, which can count more files as the slice's; keep the line with the commit the slice was cut from (after a rebase, the commit its branch holds) and delete the others",
       "rule": "lint.slice-start-conflict"
     }
   ],

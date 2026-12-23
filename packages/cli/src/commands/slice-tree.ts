@@ -13,7 +13,7 @@ import { writeSliceRecord } from '../load/ledger-commit.js';
 import { resolveRepo, samePath, toPosix } from '../load/repos.js';
 import { branchIsSlice, prHoldsSlice } from '../load/slice-pr.js';
 import { commitOf, recordsOf, sliceHomeOf } from '../load/slice-size.js';
-import { readSlices, recordSlice, sliceNumber, sliceOfBranch } from '../load/slices.js';
+import { dropSlices, readSlices, recordSlice, sliceNumber, sliceOfBranch } from '../load/slices.js';
 import type { CommandContext } from '../run.js';
 import { requireTicket } from './lane-args.js';
 import { branchOf, git, gitNoPrompt, gitOk, ID, listWorktrees, recordWorktree, readRecorded, siblingOf } from './worktree.js';
@@ -280,10 +280,14 @@ function repoSliceOpen(ctx: CommandContext, id: string, home: SliceHome & { repo
   try {
     start ??= git(clone, ['merge-base', from, 'refs/heads/' + branch]).trim();
     recordWorktree(ctx.root, id, folder, repo);
-    recordSlice(ctx.root, id, home.n, start, repo);
-    // the local index keeps the first start this clone recorded and never moves it, while a merge base moves when the previous slice is merged forward: a branch that does not hold the first record yet gets that same sha
+    // the local index keeps the first start this clone recorded, while a merge base moves when the previous slice is merged forward: a record file that has no line yet gets that same sha. A branch that no longer
+    // holds it (a rebase or a re-cut leaves the old commit in the clone, not on the branch) takes the new start, in the index too, which is what is read once the record files disagree
     const first = readSlices(ctx.root).find((e) => e.id === id && e.n === home.n && e.repo === repo)?.start;
-    const oldest = first !== undefined && gitOk(clone, ['cat-file', '-e', `${first}^{commit}`]) ? git(clone, ['rev-parse', '--verify', '--end-of-options', `${first}^{commit}`]).trim() : start;
+    const commit = first === undefined ? undefined : commitOf(clone, first);
+    const kept = commit !== undefined && gitOk(clone, ['merge-base', '--is-ancestor', commit, 'refs/heads/' + branch]) ? commit : undefined;
+    if (first !== undefined && kept === undefined) dropSlices(ctx.root, id, home.n);
+    recordSlice(ctx.root, id, home.n, start, repo);
+    const oldest = kept ?? start;
     // the record file of the branch this checkout is on: the claim branch's own, or the slice branch's (sliceOpen refused any other branch)
     const key = currentBranch(ctx.root) === branchOf(ctx.snapshot, id) ? 'claim' : String(sliceOfBranch(currentBranch(ctx.root) ?? '')?.n);
     ledgerStart(ctx, id, key, home.n, oldest, repo);

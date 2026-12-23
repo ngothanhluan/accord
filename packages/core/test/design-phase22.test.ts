@@ -72,7 +72,7 @@ it('risk:regression the design record describes the slice records, the read orde
     'writes no second start line',
     '30 seconds',
     'names the record line to delete first',
-    'keep the line with the commit the slice was cut from',
+    'keep the line with the commit the slice was cut from (after a rebase, the commit its branch holds)',
     'a done ticket is skipped',
     'two hand edits of a record stay on purpose',
     'name the record file and line',
@@ -135,9 +135,8 @@ it('risk:regression the release notes name what Phase 22 built and say tickets i
     '`commits.subjects.slice_pr`',
     '`lint.commit-rule`',
     '`lint.slice-start-conflict`',
-    'keep the line with the commit the slice was cut from',
+    'keep the line with the commit the slice was cut from (after a rebase, the commit its branch holds)',
     '`<id> (slice <n>)`',
-    '30 seconds',
     'the record line to delete first',
   ])) bad.push(`Unreleased lacks: ${phrase}`);
   // `accord upgrade` shows this part first, so what a team has to act on stands here

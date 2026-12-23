@@ -18,7 +18,7 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - `gate.repo-report-missing` is a new warning of `accord gate plan` and `accord gate done`: a `@test:<name>:<id>` of a repository that declares no `repos.<name>.report` is shown as not checked, with one line per repository, and nothing is refused.
 - `accord approve` records the approval of a lane M ticket when a named sibling's clone is not on this machine, and prints one `<name>: not checked, no clone` line for each such name; `accord scout check` keeps its refusal.
 - The last line of `accord pr wait` for `merged`, `closed` and `limit` ends with ` (repository <name>)` when the pull request that ended the wait belongs to another repository; a pull request of this repository keeps its line as it was.
-- `accord lint` names a slice with two different recorded starts, with the lines and the files that hold them, as the new warning `lint.slice-start-conflict`: keep the line with the commit the slice was cut from and delete the others by hand. It blocks nothing unless `strictness.levels` raises it, and a done ticket is skipped.
+- `accord lint` names a slice with two different recorded starts, with the lines and the files that hold them, as the new warning `lint.slice-start-conflict`: keep the line with the commit the slice was cut from (after a rebase, the commit its branch holds) and delete the others by hand. It blocks nothing unless `strictness.levels` raises it, and a done ticket is skipped.
 - A `<name>:<path>:<line>` place in the other repository of a `repo:` ticket is read in that repository's clone by a reviewer's finding, a judge's drop and a fix, or said to be not checked when the clone is missing; `Derived from: <name>:<path>` passes `lint.prototype-derivation` when `repos:` declares the name (GitHub #561).
 - The suite proposal for another repository reads the folders its `package.json` or `pnpm-workspace.yaml` workspaces and root `.sln` projects name, not only the root.
 
@@ -105,9 +105,6 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - A `## Slice <n> results` heading in a plan claimed before slices existed is not a `load.slice-heading` error.
 - The raw-byte scan of accord's own source covers every tracked text file and other control characters.
 - The holds file lock is one function that takes over a lock whose process is gone or that is older than 120 seconds, so a killed accord command no longer leaves the holds file refused.
-- `accord worktree slice` run again from another branch of the ticket writes no second start line for a slice whose start is already recorded, so one slice keeps one start.
-- A cached pull request head is read whatever the last fetch did, and a failed fetch is remembered for 30 seconds instead of the whole run, so `accord pr wait` reads the head once origin answers again.
-- `accord worktree slice` no longer reports a slice as not recorded when its line was written and the holds file lock was busy afterwards.
 
 ## 0.36.1 — 2026-12-19
 

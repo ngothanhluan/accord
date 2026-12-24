@@ -42,8 +42,9 @@ function writeWhole(dir: string, name: string, text: string): boolean {
 }
 
 /**
- * Adds `lines` to the log, oldest first, and drops the oldest past CLEAN_LOG_MAX. A line the log already holds moves to the newest place, so what stands at every session
- * start takes one entry and pushes no other out. With no line it writes nothing. False says the lines are not stored.
+ * Adds `lines` to the log, oldest first, and drops the oldest past CLEAN_LOG_MAX, but never a line of this call: it can be the only record of the commit of a deleted branch,
+ * so a run of more lines than that keeps them all until the next run. A line the log already holds moves to the newest place, so what stands at every session start takes
+ * one entry and pushes no other out. With no line it writes nothing. False says the lines are not stored.
  */
 export function appendCleanLog(accordDir: string, lines: readonly string[], now: Date): boolean {
   if (lines.length === 0) return true;
@@ -52,7 +53,7 @@ export function appendCleanLog(accordDir: string, lines: readonly string[], now:
   const added = new Set(lines.map(plain));
   const kept = before.split('\n').filter((l) => l !== '' && !added.has(l.slice(l.indexOf('\t') + 1)));
   const all = [...kept, ...[...added].map((l) => `${now.toISOString()}\t${l}`)];
-  return writeWhole(accordDir, LOG, all.slice(-CLEAN_LOG_MAX).join('\n') + '\n');
+  return writeWhole(accordDir, LOG, all.slice(-Math.max(CLEAN_LOG_MAX, added.size)).join('\n') + '\n');
 }
 
 /** The entries of the log, oldest first; a line with no tab is skipped, and a log that cannot be read is empty. */

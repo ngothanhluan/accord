@@ -411,7 +411,7 @@ export function taskClean(ctx: CommandContext, id: string, task: string): number
   if (w === undefined && list.some((x) => norm(x.path) === norm(path) && x.prunable !== undefined)) {
     live = worktrees(ctx.root, ctx.stdout);
     if (live.some((x) => norm(x.path) === norm(path))) {
-      return refuse(`git still registers ${slash(path)}, whose folder is missing, and no prune runs while a missing folder holds a detached HEAD on no branch - nothing was removed`);
+      return refuse(`git still registers ${slash(path)}, whose folder is missing, and no prune runs while a missing folder holds a detached HEAD on no branch or a bisect - nothing was removed`);
     }
   }
   // round 2 finding 4: the task branch checked out in a folder other than the task's (as taskOpen refuses it); its work there is not the ticket branch's to drop

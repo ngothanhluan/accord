@@ -36,7 +36,7 @@ export function forgetRegistration(root: string, wt: string): void {
 
 /**
  * The refusal text for a branch that already exists in this clone, or undefined when it does not. Phase 08.8 D-17: the delete hint is the repository's own
- * (accord/product/conventions.md line 9), `git update-ref -d refs/heads/<branch> <sha>` with the sha read here, so a commit made after this check is never
+ * (accord/product/conventions.md line 9), `git update-ref --no-deref -d refs/heads/<branch> <sha>` with the sha read here, so a commit made after this check is never
  * lost; a value that is not a 40 or 64 digit hash gets no command (as the audit's NO_COMMAND_TIP does). `nothing` is the command's closing phrase.
  */
 export function existingBranchRefusal(root: string, branch: string, nothing: string): string | undefined {
@@ -46,7 +46,7 @@ export function existingBranchRefusal(root: string, branch: string, nothing: str
   } catch {
     return undefined;
   }
-  const how = /^([0-9a-f]{40}|[0-9a-f]{64})$/.test(tip) ? `delete it with git update-ref -d refs/heads/${branch} ${tip}` : 'delete it by hand (its tip could not be read as a hash, so no command is printed)';
+  const how = /^([0-9a-f]{40}|[0-9a-f]{64})$/.test(tip) ? `delete it with git update-ref --no-deref -d refs/heads/${branch} ${tip}` : 'delete it by hand (its tip could not be read as a hash, so no command is printed)';
   return `${branch} already exists in this clone - ${how}, then try again${nothing}`;
 }
 

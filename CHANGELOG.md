@@ -8,7 +8,7 @@ Each section lists what changes for tickets in flight and for repositories pinne
 
 - The launcher keeps five cached versions of accord, the running one and the four others used last, so a version that a repository on this machine still uses is not removed because newer ones were installed.
 - Accord's hooks work from a nested git repository that holds no `accord/`, such as a private planning folder: they act on the accord repository around it, for the rules, the anchor, the stage line, the off switch, quiet mode and the worktree clean.
-- `accord worktree clean --log` prints what the cleans of session starts did on this machine, the last 200 lines, and fetches, removes and locks nothing. The text of `accord dashboard` offers it in one line while the log holds an entry.
+- `accord worktree clean --log` prints what the cleans of session starts did on this machine, the last 200 lines and never fewer than all of the latest session start, and fetches, removes and locks nothing. The text of `accord dashboard` offers it in one line while the log holds an entry.
 - `accord gate done` reads the ticket it gates, its parent epic and its dependencies, and of every other ticket only its id and the test ids its scenarios name, with the same exit code and output as before.
 - `accord upgrade --push --expect <version> --commit <sha>`, the command `accord upgrade` prints, pushes the commit that was shown, and no other, and opens the pull request with the notes of the package as its body; without `gh`, or when `gh` fails, it prints the next step.
 - Both steps of the upgrade take `--expect <version>` and change nothing when another version runs, as when a runner starts another accord than the one asked for. The line that names a new release asks for that version.
@@ -20,7 +20,7 @@ Each section lists what changes for tickets in flight and for repositories pinne
 
 - The first upgrade to this release still runs on the older skill text, so no pull request opens by itself. Read the changes, then tell the session to run the command that stands on the last line of the output, or type it yourself in a terminal at the repository root. The command holds `upgrade --push`: it pushes the branch and opens the pull request, or prints the next step when `gh` cannot.
 - `accord upgrade` no longer pushes: it makes its commit on this machine, shows the changes and prints the second command. `--push` needs the `--commit <sha>` of that command, and is refused once a later `accord upgrade` in the same clone holds another commit: run the first step again and look at it. A script that read `branch:` or `body-file:` from the output finds them after `--push`.
-- A second upgrade run replaces `upgrade/<version>` on origin when the only commit there is the one accord made under your identity and holds exactly what accord writes on its parent, and stops and lists the commits when the branch holds anything else. A change of yours in that commit stays however you committed it, `git commit --amend --reset-author` included, and so does a commit added on top; an edit of the message body alone, with `--reset-author`, is still replaced.
+- A second upgrade run replaces `upgrade/<version>` on origin when the only commit there is the one accord made under your identity and holds exactly what accord writes on its parent, and stops and lists the commits when the branch holds anything else. A change of yours in that commit stays however you committed it, `git commit --amend --reset-author` included, a message body you wrote into it too, and so does a commit added on top.
 - The upgrade commit is authored and committed under the identity git commits under, so a separate `author.email` or `GIT_AUTHOR_*` value is not used for it.
 - A team that lowers the pin by hand, while the committed hooks still name the newer version, now meets a refusal of `accord init`: delete those hooks and run `init` again, or run `accord skills sync`, which writes the hooks of the pinned version as before.
 - A hook that finds another session installing the same version now waits up to 240 seconds, as long as one install may take.
@@ -48,7 +48,7 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - An agent that failed or was stopped is no longer drawn as done in the pane.
 - A refresh of the pane that fails no longer removes the picture: it stays, with one line above it that says the refresh failed.
 - The pane's runs of accord start in the session's root folder, so after a `cd` into a nested repository it can no longer show another repository than the session's.
-- The worktree clean keeps a branch that a worktree is bisecting from, and does not remove a worktree in the middle of a bisect.
+- The worktree clean keeps a branch that a worktree is bisecting from, does not remove a worktree in the middle of a bisect, and does not prune the record of a worktree with a missing folder that holds a bisect.
 - The worktree clean deletes the branch it names and never the one a symbolic ref points at.
 - The command `accord audit` suggests to delete a local branch names `--no-deref`, so running it on an alias removes the alias and not the branch it points at.
 

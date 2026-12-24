@@ -40,6 +40,8 @@ function step(repo: string, m: number, subject: string, files: Record<string, st
 function branchRepo(extra: Record<string, string> = {}): string {
   const repo = makeLaneRepo({ [TICKET]: laneTicket('T-1'), [PLAN_FILE]: '', ...extra });
   commitMsg(repo, 'chore: base', at(-60));
+  // the dashboard refuses a clone with no user.email, and a CI runner has no global one
+  gitRun(repo, 'config', 'user.email', 'fixture@example.invalid');
   gitRun(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
   gitRun(repo, 'switch', '-q', '-c', 't/T-1');
   return repo;

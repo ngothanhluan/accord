@@ -17,6 +17,15 @@ vi.mock('../src/commands/fetch-limit.js', async (orig) => {
   return { ...real, fetchLimitMs: vi.fn(real.fetchLimitMs), cleanBudgetMs: vi.fn(real.cleanBudgetMs) };
 });
 vi.mock('node:child_process', async (orig) => (await import('./helpers/git-spawns.js')).wrapChildProcess(await orig<typeof import('node:child_process')>()));
+// Linux and macOS answer ENOTDIR for a read under a plain file, Windows answers ENOENT: the one stray file of these tests gets the POSIX answer on every machine
+vi.mock('node:fs', async (orig) => {
+  const real = await orig<typeof import('node:fs')>();
+  const readFileSync = ((path: Parameters<typeof real.readFileSync>[0], ...rest: never[]) => {
+    if (String(path).replaceAll('\\', '/').endsWith('/worktrees/.DS_Store/BISECT_START')) throw Object.assign(new Error('ENOTDIR: not a directory'), { code: 'ENOTDIR' });
+    return real.readFileSync(path, ...rest);
+  }) as typeof real.readFileSync;
+  return { ...real, readFileSync };
+});
 
 afterEach(() => {
   vi.mocked(limit.cleanBudgetMs).mockReset();
@@ -375,6 +384,37 @@ it('risk:data-loss a session start keeps a branch that a worktree with a missing
   expect(code).toBe(0);
   expect(out).toContain(withAction(`kept release/1.0: being bisected in ${gone}`));
   expect(has(c.root, 'refs/heads/release/1.0')).toBe(true);
+}, 120_000);
+
+it('risk:data-loss a typed clean keeps the record of a bisecting worktree whose folder is missing, and the branch', async () => {
+  const c = copy();
+  const base = mergedRelease(c);
+  const gone = `${c.root}/.claude/worktrees/agent-1`;
+  const other = `${c.root}/.claude/worktrees/agent-2`;
+  c.git('worktree', 'add', '-q', gone, 'release/1.0');
+  c.git('worktree', 'add', '-q', '-b', 'other-work', other, 'main');
+  halfwayBisect(gone, 'release/1.0', base);
+  rmSync(gone, { recursive: true, force: true });
+  rmSync(other, { recursive: true, force: true });
+  const { code, out } = await run(['worktree', 'clean'], c.root, {});
+  expect(code).toBe(0);
+  expect(lines(out)).toContain(withAction(`kept ${gone}: its folder is missing and a bisect is in progress there`));
+  expect(lines(out).find((l) => l.startsWith(`kept ${other}: `))).toContain('no prune runs while a missing folder holds a bisect');
+  expect(lines(out)).toContain(withAction(`kept release/1.0: being bisected in ${gone}`));
+  expect(has(c.root, 'refs/heads/release/1.0')).toBe(true);
+  expect(c.git('worktree', 'list', '--porcelain')).toContain('agent-1');
+}, 120_000);
+
+it('risk:regression a stray file among the worktree records stops no branch from being judged', async () => {
+  const c = copy();
+  mergedRelease(c);
+  c.git('worktree', 'add', '-q', '-b', 'other-work', `${c.root}/.claude/worktrees/agent-1`, 'main');
+  writeFileSync(`${c.root}/.git/worktrees/.DS_Store`, 'stray');
+  const tip = sha(c, 'refs/heads/release/1.0');
+  const { code, out } = await run(['worktree', 'clean'], c.root, {});
+  expect(code).toBe(0);
+  expect(out).not.toContain('could not be judged');
+  expect(lines(out)).toContain(withAction(`deleted release/1.0: merged into origin/main (was ${tip})`));
 }, 120_000);
 
 it('risk:data-loss the clean keeps a done ticket branch a worktree is bisecting from, and its origin copy', async () => {

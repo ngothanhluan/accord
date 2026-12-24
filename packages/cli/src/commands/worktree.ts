@@ -134,8 +134,8 @@ function onNoBranch(root: string, head: string, ref: string | undefined, merged?
 
 /**
  * `git worktree list --porcelain` in git's order (the first is the main worktree), after pruning records of folders deleted by hand, each named on `out`.
- * While a missing folder holds a detached HEAD on no branch nothing is pruned (git prunes every missing entry at once, and the prune would drop the only ref to that commit):
- * the whole list comes back, missing entries included, and each is named once on `out` (when `judged` is given) and added to `judged`.
+ * While a missing folder holds a detached HEAD on no branch, or its record holds a bisect, nothing is pruned (git prunes every missing entry at once, and the prune would drop
+ * the only ref to that commit, or the bisect that keeps its starting branch from being deleted): the whole list comes back, missing entries included, and each is named once on `out` (when `judged` is given) and added to `judged`.
  * Phase 8.2 D-03: with `dry` (the set of the `norm`ed paths already reported) the prune is not run; the line the prune would earn is written once for each stale entry and the list comes back without them, as after it.
  */
 export function worktrees(root: string, out: NodeJS.WritableStream, judged?: Set<string>, dry?: Set<string>): PrunableEntry[] {
@@ -143,7 +143,9 @@ export function worktrees(root: string, out: NodeJS.WritableStream, judged?: Set
   const stale = list.filter((w) => w.prunable !== undefined);
   if (stale.length === 0) return list;
   const ref = gitDefaultRef(root);
-  const held = stale.filter((w) => w.branch === undefined && onNoBranch(root, w.head, ref));
+  const busy = bisectingFolders(root);
+  const lost = stale.filter((w) => w.branch === undefined && !busy.has(norm(w.path)) && onNoBranch(root, w.head, ref));
+  const held = stale.filter((w) => busy.has(norm(w.path)) || lost.includes(w));
   if (held.length === 0 && dry !== undefined) {
     for (const w of stale) {
       if (dry.has(norm(w.path))) continue;
@@ -163,9 +165,11 @@ export function worktrees(root: string, out: NodeJS.WritableStream, judged?: Set
       if (judged.has(norm(w.path))) continue;
       out.write(
         cleanLine(
-          held.includes(w)
-            ? `kept ${w.path}: its folder is missing and its detached HEAD ${w.head} is on no branch`
-            : `kept ${w.path}: its folder is missing (${w.prunable}); no prune runs while a missing folder holds a detached HEAD on no branch`,
+          busy.has(norm(w.path))
+            ? `kept ${w.path}: its folder is missing and a bisect is in progress there`
+            : lost.includes(w)
+              ? `kept ${w.path}: its folder is missing and its detached HEAD ${w.head} is on no branch`
+              : `kept ${w.path}: its folder is missing (${w.prunable}); no prune runs while a missing folder holds ${lost.length > 0 ? 'a detached HEAD on no branch' : 'a bisect'}`,
         ) + '\n',
       );
       judged.add(norm(w.path));
@@ -628,7 +632,7 @@ export function worktreeOpen(ctx: CommandContext, id: string, opts: { continue?:
   const pick = opts.continue !== true;
   const branch = branchOf(ctx.snapshot, id);
   // the list clean read last and no removal changed since; undefined after a removal or a failed clean
-  // entries whose folder is missing reach `all` only while a missing folder holds a detached HEAD on no branch; they are never entered or claimed
+  // entries whose folder is missing reach `all` only while a missing folder holds a detached HEAD on no branch or a bisect; they are never entered or claimed
   const all = (seen ?? worktrees(ctx.root, ctx.stdout)) as PrunableEntry[];
   const list = all.filter((w) => w.prunable === undefined);
   const mainPath = list[0].path;
@@ -2375,14 +2379,20 @@ function adminFolderOf(clone: string, path: string): string | undefined {
 
 /**
  * A worktree of another repository's clone whose folder is missing: its own administrative folder is removed and no other, so another session's worktree of that clone, whose folder is missing too (an unmounted drive), keeps its record.
- * A detached HEAD that no branch holds keeps the entry, as the clone's own prune has always been held back for it. With a dry run (`s.dry`) the line is written once and nothing is removed.
+ * A detached HEAD that no branch holds keeps the entry, as the clone's own prune has always been held back for it, and so does a bisect the record holds. With a dry run (`s.dry`) the line is written once and nothing is removed.
  * True when the clone no longer lists the folder (or would not, on a dry run).
  */
 function dropMissingEntry(ctx: CommandContext, s: GuardState, o: OpenClone, W: PrunableEntry): boolean {
   const judged = (s.seen.judged ??= new Set());
-  if (W.branch === undefined && onNoBranch(o.clone, W.head, o.ref)) {
+  const why =
+    bisectBranch(adminFolderOf(o.clone, W.path)) !== undefined
+      ? 'a bisect is in progress there'
+      : W.branch === undefined && onNoBranch(o.clone, W.head, o.ref)
+        ? `its detached HEAD ${W.head} is on no branch`
+        : undefined;
+  if (why !== undefined) {
     if (!judged.has(norm(W.path))) {
-      ctx.stdout.write(cleanLine(`kept ${W.path}: its folder is missing and its detached HEAD ${W.head} is on no branch`) + '\n');
+      ctx.stdout.write(cleanLine(`kept ${W.path}: its folder is missing and ${why}`) + '\n');
       judged.add(norm(W.path));
     }
     return false;
@@ -2566,9 +2576,31 @@ function bisectBranch(dir: string | undefined): string | undefined {
   try {
     return readFileSync(`${dir}/BISECT_START`, 'utf8').trim();
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    // ENOTDIR: a plain file among the worktree records, such as macOS's .DS_Store, is no record
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return undefined;
     throw e;
   }
+}
+
+/** The folder a worktree record's `gitdir` file names: that file holds the path of the worktree's `.git` file. */
+const folderOfRecord = (dir: string): string => dirname(resolve(dir, readFileSync(resolve(dir, 'gitdir'), 'utf8').trim()));
+
+/** The record folders of the linked worktrees under the git folder `common`; none when it holds no `worktrees` folder. */
+function recordsIn(common: string): string[] {
+  try {
+    return readdirSync(resolve(common, 'worktrees')).map((name) => resolve(common, 'worktrees', name));
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw e;
+  }
+}
+
+/** The `norm`ed folders of the linked worktrees of the clone at `clone` whose record holds a bisect, so no prune drops one. File reads only. */
+function bisectingFolders(clone: string): Set<string> {
+  const common = gitDirsOf(clone)?.commonDir;
+  if (common === undefined) return new Set();
+  return new Set(recordsIn(common).filter((dir) => bisectBranch(dir) !== undefined).map((dir) => norm(folderOfRecord(dir))));
 }
 
 /**
@@ -2579,18 +2611,9 @@ function bisecting(clone: string, list: readonly PrunableEntry[], branch: string
   const common = gitDirsOf(clone)?.commonDir;
   if (common === undefined) return undefined;
   if (bisectBranch(common) === branch) return list[0]?.path;
-  let names: string[];
-  try {
-    names = readdirSync(resolve(common, 'worktrees'));
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
-    throw e;
-  }
-  for (const name of names) {
-    const dir = resolve(common, 'worktrees', name);
+  for (const dir of recordsIn(common)) {
     if (bisectBranch(dir) !== branch) continue;
-    // `gitdir` names the worktree's `.git` file
-    const at = dirname(resolve(dir, readFileSync(resolve(dir, 'gitdir'), 'utf8').trim()));
+    const at = folderOfRecord(dir);
     return list.find((w) => norm(w.path) === norm(at))?.path ?? at.replaceAll('\\', '/');
   }
   return undefined;

@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { subagentContext } from '@accord-dev/accord-core';
 import { afterEach, expect, it, vi } from 'vitest';
 import pkg from '../package.json' with { type: 'json' };
@@ -372,3 +373,16 @@ it('risk:regression off and on work as before where the hooks read the marker th
   expect((await run(['on'], inside)).code).toBe(0);
   expect(existsSync(markerOf(repo))).toBe(false);
 });
+
+it.each(['session-start', 'subagent-start'])('risk:complex-branching a %s hook ends when GIT_DIR and GIT_WORK_TREE make git give one top level from every folder', (event) => {
+  const repo = bare();
+  // a real process: the walk is synchronous, so one that never ends cannot be stopped from inside the test
+  const r = spawnSync(process.execPath, [fileURLToPath(new URL('../dist/cli.js', import.meta.url)), 'hook', event], {
+    cwd: repo,
+    input: input(repo, { source: 'startup', agent_type: 'accord-scout' }),
+    env: { ...process.env, GIT_DIR: join(repo, '.git'), GIT_WORK_TREE: repo },
+    encoding: 'utf8',
+    timeout: 60_000,
+  });
+  expect({ signal: r.signal, status: r.status, out: r.stdout }).toEqual({ signal: null, status: 0, out: event === 'subagent-start' ? SUBAGENT_RULES : cliRuleset() + '\n' });
+}, 90_000);

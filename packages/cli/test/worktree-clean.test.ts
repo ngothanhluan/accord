@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as limit from '../src/commands/fetch-limit.js';
 import * as proc from '../src/load/proc.js';
+import { readCleanLog } from '../src/load/clean-log.js';
 import { laneTicket } from '../../../test/helpers/lane.js';
 import { ALIVE, exclude, forget, gone, link, listing, recorded, startInput } from './helpers/done.js';
 import { spawnLog } from './helpers/git-spawns.js';
@@ -146,11 +147,11 @@ it('ac-2 a session start resume or clear cleans a done ticket worktree and branc
     expect(has(c.root, 'refs/heads/t/ST-9')).toBe(false);
     expect(has(c.remote, 'refs/heads/t/ST-9')).toBe(false);
     expect(Object.keys(readHolds(c))).not.toContain('ST-9');
-    const L = lines(r.out);
-    const removed = L.indexOf(withAction(`removed ${c.sibling('ST-9')}`));
-    expect(removed).toBeGreaterThan(-1);
+    // the removal, and a clean worktree another live session holds, are routine: log lines, with nothing to tell the owner
+    expect(r.out).not.toContain('tell the owner');
+    const L = readCleanLog(`${c.root}/.git/accord`).map((e) => e.text);
+    expect(L).toContain(withAction(`removed ${c.sibling('ST-9')}`));
     expect(L).toContain(withAction(`kept ${c.sibling('ST-10')}: held by another session`));
-    expect(L.indexOf('tell the owner the lines above')).toBeGreaterThan(removed);
     expect(existsSync(c.sibling('ST-10'))).toBe(true);
     expect(c.git('worktree', 'list', '--porcelain')).toContain(`worktree ${c.sibling('ST-10')}\n`);
   }
@@ -192,7 +193,7 @@ it('ac-3 a session start in a worktree and a clear in the main checkout delete t
   const a = await run(['hook', 'session-start'], w, {}, JSON.stringify({ session_id: 'sess-W', cwd: w, source: 'startup' }));
   expect(a.code).toBe(0);
   expect(gone(c.sibling('ST-9'))).toBe(true);
-  expect(lines(a.out)).toContain(withAction(`removed ${c.sibling('ST-9')}`));
+  expect(readCleanLog(`${c.root}/.git/accord`).map((e) => e.text)).toContain(withAction(`removed ${c.sibling('ST-9')}`));
   expect(existsSync(`${c.root}/accord/config.yml`)).toBe(true);
   expect(recorded(c).map((e) => e.path)).not.toContain(c.sibling('ST-9'));
   expect(recorded(c).map((e) => e.path)).toContain(c.sibling('ST-10'));

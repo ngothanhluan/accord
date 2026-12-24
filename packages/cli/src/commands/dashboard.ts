@@ -1,5 +1,8 @@
 // ST-LN-2 `accord dashboard`: the ranked sections for the viewer (git user.email), as text or JSON.
+import { join } from 'node:path';
 import { dashboard, isDone, loadSnapshot, scoutStart, scoutSuggestions, setupSteps } from '@accord-dev/accord-core';
+import { readCleanLog } from '../load/clean-log.js';
+import { gitDirsOf } from '../load/gitdir.js';
 import { defaultRefOf, gitUserEmail, loadClaimView, remoteRefs, UsageError, withDefaultRef, withQueued } from '../load/fs.js';
 import { doneOnDefaultBranch } from '../load/done-on-default.js';
 import { withMergedClaims } from '../load/merged-state.js';
@@ -11,7 +14,7 @@ import { whoFor } from '../load/who.js';
 import { activeTicket } from './anchor.js';
 import { conventionsNotice } from './audit.js';
 import { dashboardFetchLimitMs } from './fetch-limit.js';
-import { upgradeNotice } from './notice.js';
+import { defaultBranchPin, upgradeNotice } from './notice.js';
 import { fetchOrigin } from './worktree.js';
 import { renderDashboard } from '../render/dashboard.js';
 import { stagesOffLines } from '../render/stages-off.js';
@@ -19,11 +22,33 @@ import { dashboardForJson, dashboardForText } from '../render/who.js';
 import type { CommandContext } from '../run.js';
 import { detailJson } from './show.js';
 
-/** ST-LN-50 D-08: one `stages off for lane <L>: ...` line per lane with a stage off, on top of the summary line that closes the text; nothing when none is off. */
-function withStagesOff(ctx: CommandContext, text: string): string {
-  const off = stagesOffLines(ctx.snapshot.config);
+/** The one line that offers the log of what session starts cleaned, while it holds an entry; a time that is no date leaves the day out, since the file can be edited by hand. */
+function cleanLogOffer(root: string): string[] {
+  const common = gitDirsOf(root)?.commonDir;
+  const entries = common === undefined ? [] : readCleanLog(join(common, 'accord'));
+  if (entries.length === 0) return [];
+  const day = /^\d{4}-\d{2}-\d{2}/.exec(entries[entries.length - 1].at)?.[0];
+  return [`clean log: ${entries.length} line(s)${day === undefined ? '' : `, last ${day}`} - accord worktree clean --log shows them`];
+}
+
+/**
+ * The text with its extra lines on top of the count line: first one `stages off for lane <L>: ...` line per lane with a stage off (ST-LN-50 D-08), then the offer of the clean log. They stand
+ * above the count line and never at either end of the text: the upgrade skill reads the first line, and `/accord` reads its commands from the last line before any `suggest:` line.
+ */
+function aboveCount(ctx: CommandContext, text: string): string {
+  const lines = [...stagesOffLines(ctx.snapshot.config), ...cleanLogOffer(ctx.root)];
   const at = text.lastIndexOf('\n\n') + 2; // the summary and the actions are the last block
-  return off.length === 0 || at < 2 ? text : text.slice(0, at) + off.join('\n') + '\n' + text.slice(at);
+  return lines.length === 0 || at < 2 ? text : text.slice(0, at) + lines.join('\n') + '\n' + text.slice(at);
+}
+
+/**
+ * The pin of origin's default branch, from the snapshot the command already holds; a clone without origin holds its local default there, which is
+ * not compared. A config this CLI's schema refused is read for its pin alone, since a newer release may have added a key.
+ */
+function originPin(ctx: CommandContext): string | undefined {
+  const at = ctx.snapshot.defaultRef;
+  if (at === undefined || !at.ref.startsWith('refs/remotes/origin/')) return undefined;
+  return at.snapshot.config?.accord ?? defaultBranchPin(ctx.root);
 }
 
 /** ST-LN-16: the claim view `preflight` builds, read again after a fetch moved origin's refs; the pin was checked on the first read and the fetch changes no file of the checkout. */
@@ -134,7 +159,7 @@ export async function dashboardCommand(first: CommandContext, options: { json?: 
   const read = f.fetched === 'ok' && (before === undefined || remoteRefs(first.root) !== before) ? reloaded(first) : first;
   const ctx: CommandContext = { ...read, snapshot: withQueued(read.root, read.snapshot) };
   if (!options.json) {
-    const line = await upgradeNotice(ctx.snapshot.config?.accord);
+    const line = await upgradeNotice(originPin(ctx) ?? ctx.snapshot.config?.accord);
     if (line !== undefined) ctx.stdout.write(line + '\n');
     // Phase 8.1 D-11: one line while the conventions file exists and holds no convention line; text only, never a refusal, and the audit is not run
     const conventions = conventionsNotice(ctx.root);
@@ -151,7 +176,7 @@ export async function dashboardCommand(first: CommandContext, options: { json?: 
   ctx.stdout.write(
     options.json
       ? JSON.stringify({ ...json, ...(current === undefined ? {} : { current }), ...(detail === undefined ? {} : { currentDetail: detail }), ...(f.why === undefined ? {} : { offline: f.why }) }, null, 2) + '\n'
-      : withStagesOff(ctx, renderDashboard(dashboardForText(d, who.show), undefined, setupFor(ctx, viewer, mcpServers))),
+      : aboveCount(ctx, renderDashboard(dashboardForText(d, who.show), undefined, setupFor(ctx, viewer, mcpServers))),
   );
   if (options.suggestions === true) for (const line of suggestLines(ctx)) ctx.stdout.write(line + '\n');
   return 0;

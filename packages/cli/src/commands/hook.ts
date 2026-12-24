@@ -6,9 +6,10 @@ import { checkFixDispatch, checkReviewerDispatch, DEFAULT_BRANCH_TEMPLATE, debug
 import type { AccordConfig } from '@accord-dev/accord-core';
 import pkg from '../../package.json' with { type: 'json' };
 import { currentBranch, loadFromFs, sliceKnownIn, ticketOfBranch } from '../load/fs.js';
-import { checkoutOf, isOff, wakeFilePath, writeWakeFile } from '../load/gitdir.js';
+import { checkoutOf, gitDirsOf, isOff, wakeFilePath, writeWakeFile } from '../load/gitdir.js';
 import { withClaimPins } from '../load/claim-facts.js';
 import { cliRuleset } from '../load/product.js';
+import { appendCleanLog, readTold, writeTold } from '../load/clean-log.js';
 import { claudeEnv, processTable, sessionIn } from '../load/proc.js';
 import { pinMessage, versionOnDisk } from '../pin.js';
 import { hookRoot, repoRoot } from '../root.js';
@@ -20,6 +21,7 @@ import { activeTicket, anchorOf, epicSnapshot, stageFileFor } from './anchor.js'
 import { withNext } from './next-action.js';
 import { OFF_LINE } from './off.js';
 import { branchOf, cleanQuietly, fetchOrigin, guardAllowsContinue, ID, inClaude, isLinked, listWorktrees, readHoldsFile, recordWorked, releaseHolds, sessionNext, takeHold, worksMessage, worksTicket } from './worktree.js';
+import type { LineClass } from './worktree.js';
 
 export const HOOK_EVENTS = ['session-start', 'session-resume', 'subagent-start', 'prompt-expansion', 'pre-tool-use'] as const;
 export type HookEvent = (typeof HOOK_EVENTS)[number];
@@ -62,7 +64,7 @@ export function hook(ctx: CommandContext, event: HookEvent): number {
   // Phase 08.9.2 D-04: a session start (not a resume) tells the person how to switch accord off for themselves; the rules stay first, the fetch and the clean stay in the foreground (D-07)
   if (event === 'session-start') ctx.stdout.write(OFF_LINE + '\n');
   if (event === 'session-start') startHold(ctx);
-  sessionClean(ctx, event);
+  sessionClean(ctx, event)?.();
   return 0;
 }
 
@@ -146,9 +148,10 @@ function subagentEpic(ctx: CommandContext): string | undefined {
 /**
  * ST-LN-55 D-11: a session start, resume or clear runs the worktree clean in the foreground, after the rules and the anchor,
  * and prints what it did for the session to tell the owner. Compaction is not a session start. Nothing here fails a session:
- * a failure is one line, and the hook still exits 0.
+ * a failure is one line, and the hook still exits 0. What it returns records the lines as told: the caller runs it only once its answer is written, so a line
+ * that never reached the person is told again.
  */
-function sessionClean(ctx: CommandContext, event: 'session-start' | 'session-resume'): void {
+function sessionClean(ctx: CommandContext, event: 'session-start' | 'session-resume'): (() => void) | undefined {
   const input = hookInput(ctx);
   if (event === 'session-resume' && input?.source !== 'resume' && input?.source !== 'clear') return;
   // Every write is kept: a PassThrough read once returns only its buffer, and output past 64 KiB would be lost.
@@ -159,11 +162,54 @@ function sessionClean(ctx: CommandContext, event: 'session-start' | 'session-res
       return true;
     },
   } as unknown as NodeJS.WritableStream;
+  // What accord handled by itself goes to the log, a failure is printed every time, and what waits for a person is printed once per state
+  const logged: string[] = [];
+  const removals: string[] = [];
+  let told: Record<string, string> = {};
+  // the states met in this run for each folder or branch; one clean can name a folder under two reasons, and each is told once
+  const met = new Map<string, string[]>();
+  const statesOf = (key: string): string[] => (Object.hasOwn(told, key) ? told[key].split('\0') : []);
+  // the state of a line that says only that the asking session stands in the folder: it is kept apart from what the folder holds
+  const OWN = '\u0001';
+  // true after a failure or a failed fetch: this run did not judge everything, so what was told before is not forgotten
+  let unsettled = false;
+  let ran = false;
+  let accord: string | undefined;
+  const print = (line: string): void => void out.write(line + '\n');
+  const routeClean = (line: string, cls: LineClass): void => {
+    if (cls === 'routine') logged.push(line);
+    else if (cls === 'removal') {
+      logged.push(line);
+      removals.push(line);
+    }
+    else if (cls === 'unfetched') {
+      unsettled = true;
+      logged.push(line);
+    } else if (cls === 'always') {
+      unsettled = true;
+      print(line);
+    } else {
+      // a run inside a folder judges neither it nor the branch on it, so it forgets nothing
+      if (cls.own === true) unsettled = true;
+      const state = cls.own === true ? OWN + cls.state : cls.state;
+      const now = met.get(cls.once) ?? [];
+      if (statesOf(cls.once).includes(state) || now.includes(state)) logged.push(line);
+      else print(line);
+      if (!now.includes(state)) met.set(cls.once, [...now, state]);
+    }
+  };
+  // the hook's own two lines say that nothing was cleaned, at every session start it happens
+  const ownLine = (line: string): void => routeClean(line.replace(/\\/g, '/'), 'always');
   try {
     const root = hookFolder(ctx, input?.cwd);
     // a repository with no accord/ in it or around it is not accord's to clean: no fetch and no clean there
     if (root !== ctx.root && !existsSync(join(root, 'accord'))) return;
-    const c: CommandContext = { ...ctx, root, stdout: out, ...(input?.cwd === undefined ? {} : { sessionDir: input.cwd }) };
+    const dirs = gitDirsOf(root);
+    if (dirs !== undefined) {
+      accord = join(dirs.commonDir, 'accord');
+      told = readTold(accord);
+    }
+    const c: CommandContext = { ...ctx, root, stdout: out, routeClean, ...(input?.cwd === undefined ? {} : { sessionDir: input.cwd }) };
     if (root !== ctx.root) {
       // another repository than the one the launch loaded: its own config and tickets judge it, whether or not the fetch succeeds; a failed load removes nothing
       c.snapshot = loadSnapshot(loadFromFs(root));
@@ -174,19 +220,39 @@ function sessionClean(ctx: CommandContext, event: 'session-start' | 'session-res
     // D-94: the pin check every repository-reading command makes (run.ts preflight) holds for another repository too; a mismatch removes nothing
     const pinned = root === ctx.root || c.snapshot.config === undefined ? undefined : pinMessage(c.snapshot.config.accord, pkg.version, versionOnDisk());
     if (pinned !== undefined) {
-      out.write(withNext('clean-skipped', `clean skipped: ${pinned.split('\n')[0]}`).replace(/\\/g, '/') + '\n');
+      ownLine(withNext('clean-skipped', `clean skipped: ${pinned.split('\n')[0]}`));
     } else {
       // fix 5: the budget starts before the fetch
       const until = Date.now() + cleanBudgetMs();
       const f = fetchOrigin(c);
       // a clone with no origin has nothing to judge done against
-      if (f.fetched !== 'none') cleanQuietly(f.ctx, f.fetched, undefined, { hook: true, until });
+      if (f.fetched !== 'none') {
+        ran = true;
+        cleanQuietly(f.ctx, f.fetched, undefined, { hook: true, until });
+      }
     }
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    out.write(withNext('clean-failed', `clean failed, nothing more was removed: ${msg.split('\n')[0]}`).replace(/\\/g, '/') + '\n');
+    ownLine(withNext('clean-failed', `clean failed, nothing more was removed: ${msg.split('\n')[0]}`));
   }
+  const dir = accord;
+  const stored = dir !== undefined && appendCleanLog(dir, logged, new Date());
+  // the log holds the only copy of the commit of a deleted branch: when it cannot take the lines, what was removed is printed after all
+  if (!stored) for (const line of removals) print(line);
   if (text !== '') ctx.stdout.write(text + 'tell the owner the lines above\n');
+  if (dir === undefined) return undefined;
+  if (!ran && !unsettled) return undefined;
+  return () => {
+    // a complete clean forgets what it no longer met, so the same trouble later is told again
+    const kept = new Map<string, string[]>();
+    for (const key of Object.keys(told)) {
+      // a session elsewhere never meets what a session was told of its own folder, so that is forgotten with the folder and not with a run that did not meet it
+      const stays = statesOf(key).filter((s) => unsettled || (s.startsWith(OWN) && existsSync(key)));
+      if (stays.length > 0) kept.set(key, stays);
+    }
+    for (const [key, states] of met) kept.set(key, [...new Set([...(kept.get(key) ?? []), ...states])]);
+    writeTold(dir, Object.fromEntries([...kept].map(([key, states]) => [key, states.join('\0')])));
+  };
 }
 
 /** Phase 08.9.2 Ruling-off-accord: the sentence a woken session of a switched-off person carries, so the model offers `accord on` and runs it only on their yes; the marker is never removed by the wake. */
@@ -233,10 +299,11 @@ export function wake(ctx: CommandContext): number {
         return true;
       },
     } as unknown as NodeJS.WritableStream;
-    sessionClean({ ...ctx, stdout: collect }, 'session-start');
+    const told = sessionClean({ ...ctx, stdout: collect }, 'session-start');
     text += report;
     writeWakeFile(file, true);
     ctx.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptExpansion', additionalContext: text } }) + '\n');
+    told?.();
     return 0;
   } catch (e) {
     return allow(e instanceof Error ? e.message : String(e));

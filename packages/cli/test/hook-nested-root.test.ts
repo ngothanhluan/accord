@@ -11,6 +11,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import pkg from '../package.json' with { type: 'json' };
 import { QUIET_LINE } from '../src/commands/hook-early.js';
 import { OFF_LINE } from '../src/commands/off.js';
+import { readCleanLog } from '../src/load/clean-log.js';
 import { checkoutOf } from '../src/load/gitdir.js';
 import { cliRuleset } from '../src/load/product.js';
 import { spawnLog } from './helpers/git-spawns.js';
@@ -178,7 +179,8 @@ it('risk:data-loss a session start in a nested repository cleans the repository 
   const before = state();
   const r = await hookIn('session-start', nested, { source: 'startup' });
   expect(r.code).toBe(0);
-  expect(r.out).toContain(`removed ${c.sibling('ST-9')}`);
+  // the removal is routine, so it is read from the clean log of the repository that was cleaned
+  expect(readCleanLog(`${c.root}/.git/accord`).map((l) => l.text).join('\n')).toContain(`removed ${c.sibling('ST-9')}`);
   expect(existsSync(c.sibling('ST-9'))).toBe(false);
   expect(state()).toEqual(before);
   expect(existsSync(join(nested, '.git', 'accord'))).toBe(false);

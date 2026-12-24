@@ -63,6 +63,11 @@ export interface SnapshotInput {
   researchFacts?: Record<string, ResearchFact>;
   // Phase 15 D-29: ids of tickets whose code merged into the default ref, host-supplied by the dashboard's claim view. Absent when the host supplies none.
   mergedClaims?: string[];
+  // Host-supplied by a one-ticket load only, which reads the records of one ticket and its relations: the id of every ticket file in accord/tickets/. A reader that asks whether an id is a ticket
+  // asks it too. Absent from a full load, whose `tickets` hold every one; lint, the audit and the dashboard load in full.
+  ticketIds?: readonly string[];
+  // Host-supplied by a one-ticket load only: every report case id that a scenario of a ticket left out of the load names with `@test:`. Absent from a full load, and when the host did not need it.
+  namedElsewhere?: readonly string[];
   // Host-supplied texts of named archived tickets and, for show, their folders, keyed by their accord/archive/ path. Absent when no reader asked; a file outside accord/archive/ is ignored.
   archive?: Record<string, string>;
 }
@@ -684,6 +689,8 @@ export interface RepoSnapshot {
   // Phase 15 D-29, D-21: host-supplied by the dashboard: the ids of tickets whose code merged into the default ref (their claim branch merged by ancestry or by equal record blobs, or no branch is left and the default ref's
   // records show review or verify); read from git, never written. The dashboard lists such a ticket under `mergedWaiting` while it is not done on the default ref. Absent when the host supplies none.
   mergedClaims?: readonly string[];
+  ticketIds?: readonly string[]; // carried through from SnapshotInput
+  namedElsewhere?: readonly string[]; // carried through from SnapshotInput
   // Phase 08.9.3 D-05, D-06: host-supplied by `accord gate plan` only, keyed by repository name: the baseline sha the host read for that repository (the one plan.md names as `baseline_<name>`), whether it is a commit on the history of that
   // repository's default branch, and the tracked paths at it. Absent in CI and for every other command: the rules that read it stay silent without it.
   repoFacts?: Record<string, { baseline: string; onDefault: boolean; files: string[] }>;

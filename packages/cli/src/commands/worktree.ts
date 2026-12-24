@@ -10,6 +10,8 @@ import { gitClaimFacts } from '../load/claim-facts.js';
 import { gitDirsOf, isOff } from '../load/gitdir.js';
 import { windowsForm } from '../load/git-spawn.js';
 import { readCleanFacts } from '../load/clean-facts.js';
+import { readCleanLog } from '../load/clean-log.js';
+import { isUnsafe } from '../render/dashboard.js';
 import type { CleanFacts, ResearchAnswers } from '../load/clean-facts.js';
 import { addedSubjects, contentSinceOf, currentBranch, droppedOn, gitDefaultRef, gitFilesAt, gitUnpushedCommits, gitUserEmail, loadFromFs, loadWithBranch, snapshotAt, sliceKnownIn, ticketOfBranch, UsageError } from '../load/fs.js';
 import { doneOnDefaultBranch, doneRefusal } from '../load/done-on-default.js';
@@ -932,7 +934,7 @@ export function fetchOrigin(
     gitNoPrompt(ctx.root, ['-c', 'remote.origin.fetch=' + PROGRESS_FETCH, 'fetch', '--no-prune', 'origin'], ms, ctx.ssh);
   } catch (e) {
     const why = (e as NodeJS.ErrnoException).code === 'ETIMEDOUT' ? `no answer within ${ms / 1000} seconds` : firstLine(e);
-    if (options.quiet !== true) ctx.stdout.write(withNext('fetch-failed', `fetch from origin failed, going on with the refs already in this clone: ${why}`) + '\n');
+    if (options.quiet !== true) cleanSay(ctx, `fetch from origin failed, going on with the refs already in this clone: ${why}`, 'unfetched');
     return { ctx: finished(), fetched: 'failed', why };
   }
   if (options.keep === true) return { ctx, fetched: 'ok' };
@@ -1541,16 +1543,14 @@ function pruneStale(ctx: CommandContext, report = false): Map<string, string> {
       }
     } else gitNoPrompt(ctx.root, ['-c', 'remote.origin.fetch=' + PROGRESS_FETCH, 'remote', 'prune', 'origin'], undefined, ctx.ssh);
   } catch (e) {
-    ctx.stdout.write(`prune of origin failed: ${firstLine(e)}
-`);
+    cleanSay(ctx, `prune of origin failed: ${firstLine(e)}`, 'routine');
   }
   const left = report ? new Set(before.filter((r) => !would.has(r.slice(r.indexOf(' ') + 1)))) : new Set(refs());
   const pruned = new Map<string, string>();
   for (const r of before) {
     if (left.has(r)) continue;
     const cut = r.indexOf(' ');
-    ctx.stdout.write(`pruned ${r.slice(cut + 1)} (was ${r.slice(0, cut)})
-`);
+    cleanSay(ctx, `pruned ${r.slice(cut + 1)} (was ${r.slice(0, cut)})`, 'removal');
     pruned.set(r.slice(cut + 1), r.slice(0, cut));
   }
   return pruned;
@@ -1576,14 +1576,43 @@ interface SeenList {
   reported?: Set<string>;
 }
 
-/** ST-LN-69 D-19: one line of a clean, with its next action. */
-function cleanSay(ctx: CommandContext, text: string): void {
-  ctx.stdout.write(cleanLine(text) + '\n');
+/**
+ * Where a line of a session's clean goes, told by the call site that knows why it is written, never read back from its words. 'routine' is what accord handled by itself;
+ * 'removal' is something it removed, deleted or pruned, logged, and printed when the log cannot take it; 'unfetched' is a failed fetch, logged too, which also says this run did not judge everything; 'always' is printed at every session start; `once` names a folder or a branch
+ * that waits for a person, printed again only when `state` changes; its `own` marks a line that says no more than
+ * that the asking session stands in the folder. A typed clean prints every line whatever its class.
+ */
+export type LineClass = 'routine' | 'removal' | 'unfetched' | 'always' | { once: string; state: string; own?: boolean };
+
+/** ST-LN-69 D-19: one line of a clean, with its next action. A session's clean hands it to `routeClean` with its class; every other command prints it. */
+function cleanSay(ctx: CommandContext, text: string, cls: LineClass): void {
+  const line = cleanLine(text);
+  if (ctx.routeClean === undefined) ctx.stdout.write(line + '\n');
+  else ctx.routeClean(line, cls);
+}
+
+/** A line that waits for a person about `name`, a folder or a branch: it is worth saying again when the reason or the tip commit changes. */
+const waits = (name: string, reason: string, tip = '', own?: boolean): LineClass => ({ once: name, state: `${reason}|${tip}`, ...(own === true ? { own } : {}) });
+
+/** `kept <name>: <reason>`, a line that waits for a person; `suffix` names the repository and is no part of the state. */
+function keptLine(ctx: CommandContext, name: string, reason: string, tip = '', suffix = ''): void {
+  cleanSay(ctx, `kept ${name}: ${reason}${suffix}`, waits(name, reason, tip));
+}
+
+/** `keptLine` for a folder, which is remembered as judged. */
+function keptFolder(ctx: CommandContext, seen: SeenList, path: string, reason: string, tip = '', suffix = ''): void {
+  keptLine(ctx, path, reason, tip, suffix);
+  (seen.judged ??= new Set()).add(norm(path));
+}
+
+/** A `note` line, told once per `about`; that name holds a space, which no branch can. */
+function noteLine(ctx: CommandContext, about: string, text: string): void {
+  cleanSay(ctx, text, waits(about, text));
 }
 
 /** One folder line of a clean: `text` is written and the folder is remembered as judged. */
-function folderLine(ctx: CommandContext, seen: SeenList, path: string, text: string): void {
-  cleanSay(ctx, text);
+function folderLine(ctx: CommandContext, seen: SeenList, path: string, text: string, cls: LineClass): void {
+  cleanSay(ctx, text, cls);
   (seen.judged ??= new Set()).add(norm(path));
 }
 
@@ -1594,7 +1623,7 @@ function readList(ctx: CommandContext, seen?: SeenList): PrunableEntry[] {
     list = listWorktrees(ctx.root);
     for (const w of list) {
       if (w.prunable === undefined || seen.judged?.has(norm(w.path)) === true) continue;
-      folderLine(ctx, seen, w.path, `kept ${w.path}: its folder is missing (${w.prunable}); a session start never prunes its record`);
+      keptFolder(ctx, seen, w.path, `its folder is missing (${w.prunable}); a session start never prunes its record`, w.head);
     }
   } else list = worktrees(ctx.root, ctx.stdout, seen === undefined ? undefined : (seen.judged ??= new Set()), seen?.dry === undefined ? undefined : (seen.reported ??= new Set()));
   if (seen !== undefined) {
@@ -1638,7 +1667,7 @@ function spent(ctx: CommandContext, s: GuardState): boolean {
   if (s.stopped === true) return true;
   if (Date.now() < s.until) return false;
   s.stopped = true;
-  cleanSay(ctx, 'clean stopped: its time budget is spent; the rest waits for the next session start');
+  cleanSay(ctx, 'clean stopped: its time budget is spent; the rest waits for the next session start', 'always');
   return true;
 }
 
@@ -1655,35 +1684,38 @@ const disposableOf = (ctx: CommandContext, repo: string | undefined): readonly s
 };
 
 /** The guards every worktree removal passes; undefined (after a kept line) when one keeps the worktree, else the hold it may drop. Phase 08.9.3 D-10: `repo` names the other repository a worktree of its clone belongs to; each kept line then says so. */
-function passGuards(ctx: CommandContext, w: PrunableEntry, id: string, s: GuardState, list: readonly WorktreeEntry[], repo?: string): { h: Hold | undefined } | undefined {
-  const say = (text: string): void => cleanSay(ctx, repo === undefined ? text : `${text} (repository ${repo})`);
+function passGuards(ctx: CommandContext, w: PrunableEntry, id: string, s: GuardState, list: readonly WorktreeEntry[], judged: boolean, repo?: string): { h: Hold | undefined } | undefined {
+  const suffix = repo === undefined ? '' : ` (repository ${repo})`;
+  const say = (reason: string, cls: LineClass = waits(w.path, reason, w.head)): void => cleanSay(ctx, `kept ${w.path}: ${reason}${suffix}`, cls);
+  // a live hold's line is a log line only when the caller judged the branch's commits safe and the folder's files were read here
+  const held = (h: Held): void => say(h.why, judged && h.sure ? 'routine' : waits(w.path, h.why, w.head, h.own));
   // readList already named a worktree whose folder is missing
   if (w.prunable !== undefined) return undefined;
   if (norm(w.path) === norm(ctx.root) || sessionStandsIn(ctx, w.path)) {
-    say(`kept ${w.path}: this session's worktree`);
+    say("this session's worktree", waits(w.path, "this session's worktree", w.head, true));
     return undefined;
   }
   // Task 6: `git worktree remove` would delete a worktree that sits inside this one, in an ignored folder
   const inner = list.find((x) => norm(x.path) !== norm(w.path) && norm(x.path).startsWith(norm(w.path) + '/'));
   if (inner !== undefined) {
-    say(`kept ${w.path}: it holds the worktree ${inner.path}`);
+    say(`it holds the worktree ${inner.path}`);
     return undefined;
   }
   // removing it would end the bisect, and the branch it started from would be free to delete at the next start
   if (bisectBranch(gitDirsOf(w.path)?.gitDir) !== undefined) {
-    say(`kept ${w.path}: it is being bisected`);
+    say('it is being bisected');
     return undefined;
   }
   // D-08: `git worktree remove` deletes every ignored file, so they are judged here; `matching` lists an ignored file under a folder that is not itself ignored, and the untracked mode stays explicit whatever `status.showUntrackedFiles` says; --no-optional-locks keeps a session that is committing there from meeting index.lock (Review WR-02), and the audit runs this too
   const status = git(w.path, ['--no-optional-locks', 'status', '--porcelain', '-z', '--ignored=matching', '--untracked-files=normal', '--ignore-submodules=none']).split('\0').filter((e) => e !== '');
   if (status.some((e) => !e.startsWith('!! '))) {
-    say(`kept ${w.path}: uncommitted work`);
+    say('uncommitted work');
     return undefined;
   }
   const names = disposableNames(disposableOf(ctx, repo));
   const real = status.find((e) => !isDisposable(e.slice(3), names));
   if (real !== undefined) {
-    say(`kept ${w.path}: ${real.slice(3)}`);
+    say(real.slice(3));
     return undefined;
   }
   // a nested repository in an ignored folder holds commits that `git worktree remove` would delete with it
@@ -1691,27 +1723,27 @@ function passGuards(ctx: CommandContext, w: PrunableEntry, id: string, s: GuardS
     if (!e.endsWith('/')) continue;
     const nested = gitInside(w.path, e.slice(3));
     if (nested !== undefined) {
-      say(`kept ${w.path}: ${repositoryReason(nested)}`);
+      say(repositoryReason(nested));
       return undefined;
     }
   }
   const edited = editHiddenFromStatus(w.path);
   if (edited !== undefined) {
-    say(`kept ${w.path}: ${hiddenEditReason(edited)}`);
+    say(hiddenEditReason(edited));
     return undefined;
   }
-  const holds = guardHolds(ctx, s, w.path, say);
+  const holds = guardHolds(ctx, s, say);
   if (holds === undefined) return undefined;
   const h = Object.hasOwn(holds, id) ? holds[id] : undefined;
   const why = h === undefined ? undefined : holdReason(ctx, h, s);
   if (why !== undefined) {
-    say(`kept ${w.path}: ${why}`);
+    held(why);
     return undefined;
   }
   // fix 2: a hold of another ticket that names this folder keeps it too
   const elsewhere = heldElsewhere(ctx, w.path, id, s);
   if (elsewhere !== undefined) {
-    say(`kept ${w.path}: ${elsewhere}`);
+    held(elsewhere);
     return undefined;
   }
   return { h };
@@ -1734,7 +1766,7 @@ function editHiddenFromStatus(path: string): string | undefined {
 }
 
 /** The holds file, read once per clean; undefined after the line `say` writes when it could not be read, naming `path`. */
-function guardHolds(ctx: CommandContext, s: GuardState, path: string, say: (text: string) => void = (t) => cleanSay(ctx, t)): Record<string, Hold> | undefined {
+function guardHolds(ctx: CommandContext, s: GuardState, say: (reason: string) => void): Record<string, Hold> | undefined {
   if (s.holds === undefined && s.holdsError === undefined) {
     try {
       // D-03: a dry run reads the holds file without the lock, which creates a folder and a lock file
@@ -1745,28 +1777,36 @@ function guardHolds(ctx: CommandContext, s: GuardState, path: string, say: (text
     }
   }
   if (s.holds === undefined) {
-    say(`kept ${path}: its hold could not be read: ${s.holdsError}`);
+    say(`its hold could not be read: ${s.holdsError}`);
     return undefined;
   }
   return s.holds;
 }
 
+/** Why a hold keeps a folder; `sure` is false when nobody can tell whether its session still runs. */
+interface Held {
+  why: string;
+  sure: boolean;
+  /** The reason is that the asking session is the holder. */
+  own?: boolean;
+}
+
 /** Why the session of hold `h` keeps the folder it holds, or undefined when that session is gone. */
-function holdReason(ctx: CommandContext, h: Hold, s: GuardState): string | undefined {
+function holdReason(ctx: CommandContext, h: Hold, s: GuardState): Held | undefined {
   let mine: Session | undefined;
   try {
     const claude = claudeEnv(ctx.env);
-    if (claude !== undefined && h.marker === claude.marker) return `this session's worktree`;
+    if (claude !== undefined && h.marker === claude.marker) return { why: "this session's worktree", sure: true, own: true };
     s.table ??= processTable();
     if (claude !== undefined) mine = sessionIn(claude, s.table, process.pid);
   } catch {
-    return 'cannot tell whether the session holding it still runs';
+    return { why: 'cannot tell whether the session holding it still runs', sure: false };
   }
-  return isLive(h, s.table) && !(mine !== undefined && sameSession(h, mine)) ? 'held by another session' : undefined;
+  return isLive(h, s.table) && !(mine !== undefined && sameSession(h, mine)) ? { why: 'held by another session', sure: true } : undefined;
 }
 
 /** ST-LN-55 fix 2: the reason a hold other than `skip` keeps `path`, going by the folder it names; the holds are already read into `s`. */
-function heldElsewhere(ctx: CommandContext, path: string, skip: string | undefined, s: GuardState): string | undefined {
+function heldElsewhere(ctx: CommandContext, path: string, skip: string | undefined, s: GuardState): Held | undefined {
   for (const [key, h] of Object.entries(s.holds ?? {})) {
     if (key === skip || typeof h?.folder !== 'string' || norm(h.folder) !== norm(path)) continue;
     const why = holdReason(ctx, h, s);
@@ -1790,7 +1830,7 @@ function removeWorktree(ctx: CommandContext, w: WorktreeEntry, id: string, h: Ho
   const where = at === undefined ? '' : ` (repository ${at.name})`;
   // D-03: a dry run names the removal as a successful one and removes nothing; the list, the record and the hold stay as they are
   if (seen?.dry !== undefined) {
-    folderLine(ctx, seen, w.path, `removed ${w.path}${where}`);
+    folderLine(ctx, seen, w.path, `removed ${w.path}${where}`, 'removal');
     return { failed: false };
   }
   let failure: string | undefined;
@@ -1803,17 +1843,18 @@ function removeWorktree(ctx: CommandContext, w: WorktreeEntry, id: string, h: Ho
   if (seen !== undefined && at === undefined) seen.list = undefined;
   const listed = failure !== undefined && (at === undefined ? readList(ctx, seen) : listWorktrees(at.clone)).some((x) => x.path === w.path);
   const line = seen ?? {};
-  if (listed) folderLine(ctx, line, w.path, `kept ${w.path}: git worktree remove failed: ${failure}${where}`);
+  if (listed) keptFolder(ctx, line, w.path, `git worktree remove failed: ${failure}`, w.head, where);
   else {
     // git unregistered the folder, but may leave links (Git for Windows leaves npm's junctions) or files behind; "removed" means the folder is gone
     const own = norm(w.path);
     const left = sweepRemoved(w.path, disposableNames(disposableOf(ctx, at?.name)), [...(at === undefined ? (seen?.listed ?? []) : at.listed)].filter((p) => p !== own));
-    folderLine(ctx, line, w.path, left === undefined ? `removed ${w.path}${where}` : `kept ${w.path}: ${left}${where}`);
+    if (left === undefined) folderLine(ctx, line, w.path, `removed ${w.path}${where}`, 'removal');
+    else keptFolder(ctx, line, w.path, left, w.head, where);
     if (left === undefined) {
       try {
         dropRecorded(ctx.root, w.path);
       } catch (e) {
-        cleanSay(ctx, `note ${id}: the record of the removed worktree could not be updated: ${firstLine(e instanceof UsageError ? e.message : e)}`);
+        noteLine(ctx, `record of ${w.path}`, `note ${id}: the record of the removed worktree could not be updated: ${firstLine(e instanceof UsageError ? e.message : e)}`);
       }
     }
   }
@@ -1822,7 +1863,7 @@ function removeWorktree(ctx: CommandContext, w: WorktreeEntry, id: string, h: Ho
     try {
       withHolds(ctx.root, (all) => (Object.hasOwn(all, id) ? Object.fromEntries(Object.entries(all).filter(([k]) => k !== id)) : undefined));
     } catch (e) {
-      cleanSay(ctx, `note ${id}: the hold of the removed worktree could not be dropped: ${firstLine(e instanceof UsageError ? e.message : e)}`);
+      noteLine(ctx, `hold of ${id}`, `note ${id}: the hold of the removed worktree could not be dropped: ${firstLine(e instanceof UsageError ? e.message : e)}`);
     }
   }
   return { failed: !gone };
@@ -1926,10 +1967,10 @@ function releaseOwnHold(ctx: CommandContext, id: string): void {
       return Object.fromEntries(Object.entries(holds).filter(([k]) => k !== id));
     });
   } catch (e) {
-    cleanSay(ctx, `note ${id}: the hold of this session could not be dropped: ${firstLine(e instanceof UsageError ? e.message : e)}`);
+    noteLine(ctx, `hold of ${id}`, `note ${id}: the hold of this session could not be dropped: ${firstLine(e instanceof UsageError ? e.message : e)}`);
     return;
   }
-  if (dropped) ctx.stdout.write(`released the hold of ${id}: this session left its worktree\n`);
+  if (dropped) cleanSay(ctx, `released the hold of ${id}: this session left its worktree`, 'routine');
 }
 
 export function worktreeClean(ctx: CommandContext, opts: CleanOpts = {}): number {
@@ -1939,7 +1980,7 @@ export function worktreeClean(ctx: CommandContext, opts: CleanOpts = {}): number
   if (opts.dry !== undefined) return cleanLocked(ctx, opts, accord);
   const lock = takeCleanLock(accord);
   if (typeof lock === 'string') {
-    cleanSay(ctx, lock);
+    cleanSay(ctx, lock, 'always');
     return 0;
   }
   try {
@@ -1949,6 +1990,15 @@ export function worktreeClean(ctx: CommandContext, opts: CleanOpts = {}): number
     closeSync(lock.fd);
     rmSync(lock.file, { force: true });
   }
+}
+
+/** `accord worktree clean --log`: what the cleans of session starts did on this machine, one entry per line after its time, in the log's order. It reads that file and nothing else: no fetch, no lock and no removal. */
+export function worktreeCleanLog(ctx: CommandContext): number {
+  const entries = readCleanLog(accordFolder(ctx.root));
+  if (entries.length === 0) ctx.stdout.write('the clean log is empty: no session start on this machine has written to it yet\n');
+  // the file can be edited by hand, and what it holds is read back by a terminal or an agent
+  for (const { at, text } of entries) ctx.stdout.write([...`${at} ${text}`].map((ch) => (isUnsafe(ch.codePointAt(0) ?? 0) ? ' ' : ch)).join('') + '\n');
+  return 0;
 }
 
 function cleanLocked(ctx: CommandContext, opts: CleanOpts, accord: string): number {
@@ -1969,7 +2019,7 @@ function cleanLocked(ctx: CommandContext, opts: CleanOpts, accord: string): numb
     }
   } catch (e) {
     fetchFailed = true;
-    cleanSay(ctx, `fetch from origin failed, judging against the refs already in this clone: ${firstLine(e)}`);
+    cleanSay(ctx, `fetch from origin failed, judging against the refs already in this clone: ${firstLine(e)}`, 'unfetched');
   }
   const ref = gitDefaultRef(ctx.root);
   if (ref === undefined) return 0;
@@ -2013,9 +2063,11 @@ const CLEAN_PREFIXES = ['refs/heads/backlog/', 'refs/heads/fix/', 'refs/heads/re
 
 /**
  * ST-LN-87 D-19: the local `backlog/*`, `fix/*` and `release/*` branches that are on `ref` or whose merge into it would change nothing (a squash or
- * rebase merge) are deleted, and the worktree that has one checked out goes first, through the guards every worktree removal passes. A branch with
- * commits `ref` lacks, a conflicting or unclear one, and one whose tip is on `ref`'s first-parent history (cut from it, no commit of its own yet; WR-01 of the phase 7 review) is kept and named. A ticket's own branch belongs to the phases above, and no remote branch
- * is ever touched: `ref` is origin's default, and what a host deletes after a merge is its own setting.
+ * rebase merge) are deleted, and the worktree that has one checked out goes first, through the guards every worktree removal passes. A branch whose tip is on
+ * `ref`'s first-parent history was cut from it and has no commit of its own: with no worktree it is deleted too, since `ref` holds that commit and only the name
+ * goes. While a worktree has it or rebases it, it is kept and that worktree stays, since somebody may be about to work there; a side branch a claim template names
+ * is kept as well. A branch with commits `ref` lacks, a conflicting or unclear one is kept and named. A ticket's own branch belongs to the phases above, and no
+ * remote branch is ever touched: `ref` is origin's default, and what a host deletes after a merge is its own setting.
  */
 function cleanBranches(ctx: CommandContext, ref: string, s: GuardState, merged: ReadonlySet<string>): void {
   const def = ref.replace('refs/remotes/', '');
@@ -2047,48 +2099,58 @@ function cleanBranches(ctx: CommandContext, ref: string, s: GuardState, merged: 
     const args = ['rev-parse', '--verify', '-q', 'refs/heads/' + b];
     return gitOk(ctx.root, args) ? git(ctx.root, args).trim() : undefined;
   };
-  // 07-review WR-01: a tip on ref's first-parent history is a branch cut from ref with no commit of its own yet (a branch merged through a merge commit has its tip only through a second parent)
+  // a tip on ref's first-parent history is a branch cut from ref with no commit of its own yet (a branch merged through a merge commit has its tip only through a second parent)
   let spine: Set<string> | undefined;
   const fresh = (tip: string): boolean => {
     spine ??= new Set(git(ctx.root, ['rev-list', '--first-parent', ref]).split('\n').map((l) => l.trim().toLowerCase()));
     return spine.has(tip.toLowerCase());
   };
-  const why = (tip: string, set?: ReadonlySet<string>): string | undefined => {
-    if (fresh(tip)) return 'it has no commit of its own';
+  const prefixed = (b: string): boolean => CLEAN_PREFIXES.some((p) => ('refs/heads/' + b).startsWith(p));
+  const why = (b: string, tip: string, set?: ReadonlySet<string>): { reason: string; atStake: boolean } | undefined => {
+    // under the three prefixes such a branch is kept only for a worktree, which is judged below
+    if (fresh(tip)) return prefixed(b) ? undefined : { reason: 'it has no commit of its own', atStake: false };
     const v = safeTip(ctx.root, tip, undefined, ref, set, s.facts);
     if (v === 'safe') return undefined;
-    return v === 'conflict' ? `merging it into ${def} conflicts` : `it has commits ${def} lacks`;
+    return { reason: v === 'conflict' ? `merging it into ${def} conflicts` : `it has commits ${def} lacks`, atStake: true };
   };
+  // a branch with no commit of its own has nothing at stake, so its line is a log line; any other waits for a person
+  const keep = (b: string, tip: string, k: { reason: string; atStake: boolean }): void =>
+    k.atStake ? keptLine(ctx, b, k.reason, tip) : cleanSay(ctx, `kept ${b}: ${k.reason}`, 'routine');
   for (const b of names.sort((x, y) => (x < y ? -1 : x > y ? 1 : 0))) {
     try {
       if (spent(ctx, s)) return;
       let L = tipOf(b);
       if (L === undefined) continue;
-      const first = why(L, merged);
+      const first = why(b, L, merged);
       if (first !== undefined) {
-        cleanSay(ctx, `kept ${b}: ${first}`);
+        keep(b, L, first);
         continue;
       }
       // A worktree mid-rebase has a detached HEAD and shows no branch; its rebase still owns the branch.
       const rebasing = after.find((x) => x.branch === undefined && x.prunable === undefined && (s.facts === undefined ? rebaseBranch(x.path) : s.facts.rebaseOf(x.path, rebaseBranch)) === b);
       if (rebasing !== undefined) {
-        cleanSay(ctx, `kept ${b}: being rebased in ${rebasing.path}`);
+        keptLine(ctx, b, `being rebased in ${rebasing.path}`, L);
         continue;
       }
       const bisect = bisecting(ctx.root, after, b);
       if (bisect !== undefined) {
-        cleanSay(ctx, `kept ${b}: being bisected in ${bisect}`);
+        keptLine(ctx, b, `being bisected in ${bisect}`, L);
         continue;
       }
       const W = after.find((x) => x.branch === b);
+      // a detached worktree whose folder is missing cannot say whether it is rebasing this branch, so the branch stays while there is one
+      if (fresh(L) && (W !== undefined || after.some((x) => x.branch === undefined && x.prunable !== undefined))) {
+        keep(b, L, { reason: 'it has no commit of its own', atStake: false });
+        continue;
+      }
       if (W !== undefined && W === after[0]) {
-        cleanSay(ctx, `kept ${b}: checked out in ${W.path}`);
+        cleanSay(ctx, `kept ${b}: checked out in ${W.path}`, 'routine');
         continue;
       }
       if (W !== undefined) {
-        const g = passGuards(ctx, W, b, s, after);
+        const g = passGuards(ctx, W, b, s, after, true);
         if (g === undefined || removeWorktree(ctx, W, b, g.h, s.seen).failed) {
-          cleanSay(ctx, `kept ${b}: checked out in ${W.path}`);
+          cleanSay(ctx, `kept ${b}: checked out in ${W.path}`, 'routine');
           continue;
         }
       }
@@ -2096,16 +2158,16 @@ function cleanBranches(ctx: CommandContext, ref: string, s: GuardState, merged: 
       const was = L;
       L = tipOf(b);
       if (L === undefined) continue;
-      const again = L === was ? undefined : why(L);
+      const again = L === was ? undefined : why(b, L);
       if (again !== undefined) {
-        cleanSay(ctx, `kept ${b}: ${again}`);
+        keep(b, L, again);
         continue;
       }
       // D-03: a dry run names the delete as a successful one and deletes nothing
       if (s.dry === undefined) execFileSync('git', ['update-ref', '--no-deref', '-d', 'refs/heads/' + b, L], { cwd: ctx.root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-      cleanSay(ctx, `deleted ${b}: merged into ${def} (was ${L})`);
+      cleanSay(ctx, `deleted ${b}: merged into ${def} (was ${L})`, 'removal');
     } catch (e) {
-      cleanSay(ctx, `kept ${b}: could not be judged: ${firstLine(e instanceof UsageError ? e.message : e)}`);
+      keptLine(ctx, b, `could not be judged: ${firstLine(e instanceof UsageError ? e.message : e)}`);
     }
   }
 }
@@ -2151,7 +2213,7 @@ function cleanSiblings(ctx: CommandContext, ref: string, s: GuardState, fetchFai
     try {
       cleanForgotten(ctx, f.path, s);
     } catch (err) {
-      folderLine(ctx, s.seen, f.path, `kept ${f.path}: could not be judged: ${firstLine(err instanceof UsageError ? err.message : err)}`);
+      keptFolder(ctx, s.seen, f.path, `could not be judged: ${firstLine(err instanceof UsageError ? err.message : err)}`);
     }
   }
 }
@@ -2160,29 +2222,31 @@ function cleanSiblings(ctx: CommandContext, ref: string, s: GuardState, fetchFai
 function cleanForgotten(ctx: CommandContext, path: string, s: GuardState): boolean {
   if (s.seen.judged?.has(norm(path)) === true) return false;
   const root = norm(ctx.root);
+  const keep = (reason: string, own?: boolean): void => folderLine(ctx, s.seen, path, `kept ${path}: ${reason}`, waits(path, reason, '', own));
   const here = norm(path);
   if (root === here || root.startsWith(here + '/') || sessionStandsIn(ctx, path)) {
-    folderLine(ctx, s.seen, path, `kept ${path}: this session's worktree`);
+    keep("this session's worktree", true);
     return false;
   }
-  if (guardHolds(ctx, s, path, (t) => folderLine(ctx, s.seen, path, t)) === undefined) return false;
+  if (guardHolds(ctx, s, keep) === undefined) return false;
   const elsewhere = heldElsewhere(ctx, path, undefined, s);
   if (elsewhere !== undefined) {
-    folderLine(ctx, s.seen, path, `kept ${path}: ${elsewhere}`);
+    keep(elsewhere.why, elsewhere.own);
     return false;
   }
   const st = lstatSync(path, { throwIfNoEntry: false });
   if (st === undefined) return true;
   if (st.isSymbolicLink()) {
-    folderLine(ctx, s.seen, path, `kept ${path}: it is a link`);
+    keep('it is a link');
     return false;
   }
   if (!st.isDirectory()) {
-    folderLine(ctx, s.seen, path, `kept ${path}: it is not a folder`);
+    keep('it is not a folder');
     return false;
   }
   const left = sweepForgotten(path, [...(s.seen.listed ?? [])], s.dry !== undefined);
-  folderLine(ctx, s.seen, path, left === undefined ? `removed ${path}` : `kept ${path}: ${left}`);
+  if (left === undefined) folderLine(ctx, s.seen, path, `removed ${path}`, 'removal');
+  else keep(left);
   return left === undefined;
 }
 
@@ -2214,7 +2278,7 @@ function cleanRecorded(ctx: CommandContext, ref: string, s: GuardState, fetchFai
       // D-03: a dry run leaves the record as it is
       if ((lstatSync(e.path, { throwIfNoEntry: false }) === undefined || cleanForgotten(ctx, e.path, s)) && s.dry === undefined) dropRecorded(ctx.root, e.path);
     } catch (err) {
-      folderLine(ctx, s.seen, e.path, `kept ${e.path}: could not be judged: ${firstLine(err instanceof UsageError ? err.message : err)}`);
+      keptFolder(ctx, s.seen, e.path, `could not be judged: ${firstLine(err instanceof UsageError ? err.message : err)}`);
     }
   }
 }
@@ -2225,19 +2289,19 @@ function cleanListed(ctx: CommandContext, ref: string, s: GuardState, id: string
   const def = ref.replace('refs/remotes/', '');
   if (W.branch !== undefined) {
     if (W.branch !== branchOf(ctx.snapshot, id)) {
-      folderLine(ctx, s.seen, W.path, `kept ${W.path}: checked out on ${W.branch}`);
+      keptFolder(ctx, s.seen, W.path, `checked out on ${W.branch}`, W.head);
     } else if (dropped && (merged.has(W.head.toLowerCase()) || gitOk(ctx.root, ['merge-base', '--is-ancestor', W.head, ref]))) {
       // cleanDropped leaves such a branch and cleanDone judges only done tickets, so this line is the only word on it
-      folderLine(ctx, s.seen, W.path, `kept ${W.path}: its ticket is dropped and its branch ${W.branch} is already on ${def}`);
+      keptFolder(ctx, s.seen, W.path, `its ticket is dropped and its branch ${W.branch} is already on ${def}`, W.head);
     }
     return;
   }
   if (rebaseBranch(W.path) !== undefined) {
-    folderLine(ctx, s.seen, W.path, `kept ${W.path}: being rebased`);
+    keptFolder(ctx, s.seen, W.path, 'being rebased', W.head);
   } else if (onNoBranch(ctx.root, W.head, ref, merged, s.gone)) {
-    folderLine(ctx, s.seen, W.path, `kept ${W.path}: its detached HEAD ${W.head} is on no branch`);
+    keptFolder(ctx, s.seen, W.path, `its detached HEAD ${W.head} is on no branch`, W.head);
   } else {
-    const g = passGuards(ctx, W, id, s, list);
+    const g = passGuards(ctx, W, id, s, list, false);
     if (g !== undefined) removeWorktree(ctx, W, id, g.h, s.seen);
   }
 }
@@ -2312,8 +2376,8 @@ function cleanRepoWorktrees(ctx: CommandContext, ref: string, s: GuardState, fet
     try {
       const o = open(g.name);
       if (typeof o === 'string') {
-        for (const e of g.worktrees.sort((a, b) => (a.path < b.path ? -1 : 1))) folderLine(ctx, s.seen, e.path, `kept ${e.path}: repository ${g.name} is not found here: ${o}`);
-        for (const e of g.slices.sort((a, b) => a.n - b.n)) cleanSay(ctx, `kept ${sliceBranch(g.id, e.n)} in ${g.name}: repository ${g.name} is not found here: ${o}`);
+        for (const e of g.worktrees.sort((a, b) => (a.path < b.path ? -1 : 1))) keptFolder(ctx, s.seen, e.path, `repository ${g.name} is not found here: ${o}`);
+        for (const e of g.slices.sort((a, b) => a.n - b.n)) keptLine(ctx, `${sliceBranch(g.id, e.n)} in ${g.name}`, `repository ${g.name} is not found here: ${o}`);
         continue;
       }
       for (const e of g.worktrees.sort((a, b) => (a.path < b.path ? -1 : 1))) {
@@ -2321,12 +2385,12 @@ function cleanRepoWorktrees(ctx: CommandContext, ref: string, s: GuardState, fet
         try {
           cleanRepoWorktree(ctx, s, o, g.id, e);
         } catch (err) {
-          folderLine(ctx, s.seen, e.path, `kept ${e.path}: could not be judged: ${firstLine(err instanceof UsageError ? err.message : err)} (repository ${g.name})`);
+          keptFolder(ctx, s.seen, e.path, `could not be judged: ${firstLine(err instanceof UsageError ? err.message : err)}`, '', ` (repository ${g.name})`);
         }
       }
       cleanRepoBranches(ctx, s, o, g);
     } catch (err) {
-      cleanSay(ctx, `kept ${g.id} in ${g.name}: could not be judged: ${firstLine(err instanceof UsageError ? err.message : err)}`);
+      keptLine(ctx, `${g.id} in ${g.name}`, `could not be judged: ${firstLine(err instanceof UsageError ? err.message : err)}`);
     }
   }
 }
@@ -2343,7 +2407,7 @@ function openClone(ctx: CommandContext, s: GuardState, name: string): OpenClone 
       gitNoPrompt(clone, ['fetch', '--no-prune', '--no-tags', '--no-recurse-submodules', 'origin'], s.until === undefined ? undefined : fetchLimitMs(), ctx.ssh);
     } catch (e) {
       failed = true;
-      cleanSay(ctx, `fetch from origin failed in ${name}, judging against the refs already in that clone: ${firstLine(e)}`);
+      cleanSay(ctx, `fetch from origin failed in ${name}, judging against the refs already in that clone: ${firstLine(e)}`, 'unfetched');
     }
   }
   const ref = gitDefaultRef(clone);
@@ -2392,28 +2456,28 @@ function dropMissingEntry(ctx: CommandContext, s: GuardState, o: OpenClone, W: P
         : undefined;
   if (why !== undefined) {
     if (!judged.has(norm(W.path))) {
-      ctx.stdout.write(cleanLine(`kept ${W.path}: its folder is missing and ${why}`) + '\n');
+      keptLine(ctx, W.path, `its folder is missing and ${why}`, W.head);
       judged.add(norm(W.path));
     }
     return false;
   }
-  const line = withNext('pruned', `pruned ${W.path}: ${W.prunable}`) + '\n';
+  const line = withNext('pruned', `pruned ${W.path}: ${W.prunable}`);
   if (s.dry !== undefined) {
     const reported = (s.seen.reported ??= new Set());
     if (!reported.has(norm(W.path))) {
       reported.add(norm(W.path));
-      ctx.stdout.write(line);
+      cleanSay(ctx, line, 'removal');
     }
     return true;
   }
   const dir = adminFolderOf(o.clone, W.path);
   if (dir === undefined) {
-    folderLine(ctx, s.seen, W.path, `kept ${W.path}: its folder is missing (${W.prunable}) and ${o.name} holds no record of it that names that folder`);
+    keptFolder(ctx, s.seen, W.path, `its folder is missing (${W.prunable}) and ${o.name} holds no record of it that names that folder`, W.head);
     return false;
   }
   rmSync(dir, { recursive: true, force: true });
   if (listWorktrees(o.clone).some((w) => norm(w.path) === norm(W.path))) return false;
-  ctx.stdout.write(line);
+  cleanSay(ctx, line, 'removal');
   return true;
 }
 
@@ -2428,16 +2492,16 @@ function cleanRepoWorktree(ctx: CommandContext, s: GuardState, o: OpenClone, id:
       if (s.dry === undefined) dropRecorded(ctx.root, e.path);
       return;
     }
-    folderLine(ctx, s.seen, e.path, `kept ${e.path}: ${o.name} does not list it as one of its worktrees`);
+    keptFolder(ctx, s.seen, e.path, `${o.name} does not list it as one of its worktrees`);
     return;
   }
   if (W === list[0]) {
-    folderLine(ctx, s.seen, e.path, `kept ${e.path}: it is the main checkout of ${o.name}`);
+    keptFolder(ctx, s.seen, e.path, `it is the main checkout of ${o.name}`, W.head);
     return;
   }
   if (W.prunable !== undefined) {
     if (s.seen.keepMissing === true) {
-      folderLine(ctx, s.seen, e.path, `kept ${e.path}: its folder is missing (${W.prunable}); a session start never prunes its record${where}`);
+      keptFolder(ctx, s.seen, e.path, `its folder is missing (${W.prunable}); a session start never prunes its record`, W.head, where);
       return;
     }
     // only this entry's own record in the clone goes, never a prune of the whole clone; the recorded line goes only when the clone no longer lists the folder
@@ -2445,19 +2509,19 @@ function cleanRepoWorktree(ctx: CommandContext, s: GuardState, o: OpenClone, id:
     return;
   }
   if (W.branch === undefined) {
-    folderLine(ctx, s.seen, e.path, `kept ${e.path}: it is on a detached HEAD or in a rebase, not on a slice branch of ${id}${where}`);
+    keptFolder(ctx, s.seen, e.path, `it is on a detached HEAD or in a rebase, not on a slice branch of ${id}`, W.head, where);
     return;
   }
   if (sliceOfBranch(W.branch)?.id !== id) {
-    folderLine(ctx, s.seen, e.path, `kept ${e.path}: checked out on ${W.branch}${where}`);
+    keptFolder(ctx, s.seen, e.path, `checked out on ${W.branch}`, W.head, where);
     return;
   }
   const why = tipReason(o, W.head, `its branch ${W.branch}`);
   if (why !== undefined) {
-    folderLine(ctx, s.seen, e.path, `kept ${e.path}: ${why}${where}`);
+    keptFolder(ctx, s.seen, e.path, why, W.head, where);
     return;
   }
-  const g = passGuards(ctx, W, id, s, list, o.name);
+  const g = passGuards(ctx, W, id, s, list, false, o.name);
   if (g === undefined) return;
   const gone = removeWorktree(ctx, W, id, undefined, s.seen, { name: o.name, clone: o.clone, listed: new Set(list.map((w) => norm(w.path))) });
   if (!gone.failed && s.dry !== undefined) o.removed.add(norm(W.path));
@@ -2505,7 +2569,7 @@ function cleanRepoBranches(ctx: CommandContext, s: GuardState, o: OpenClone, g: 
       if (L !== undefined) {
         const foreign = foreignSlice(ctx, o, g.id, b, L);
         if (foreign !== undefined) {
-          cleanSay(ctx, `kept ${b}${where}: ${foreign}`);
+          keptLine(ctx, `${b}${where}`, foreign, L);
           continue;
         }
         const inClone = listWorktrees(o.clone);
@@ -2513,18 +2577,18 @@ function cleanRepoBranches(ctx: CommandContext, s: GuardState, o: OpenClone, g: 
         const bisect = bisecting(o.clone, inClone, b);
         const why = tipReason(o, L) ?? (bisect !== undefined ? `being bisected in ${bisect}` : holder === undefined ? undefined : `checked out in ${holder.path}`);
         if (why !== undefined) {
-          cleanSay(ctx, `kept ${b}${where}: ${why}`);
+          keptLine(ctx, `${b}${where}`, why, L);
           continue;
         }
         // a commit made while the guards ran counts: the delete names the sha it checked
         const now = git(o.clone, ['rev-parse', '--verify', '-q', 'refs/heads/' + b]).trim();
         const again = now === L ? undefined : tipReason(o, now, 'it', new Set());
         if (again !== undefined) {
-          cleanSay(ctx, `kept ${b}${where}: ${again}`);
+          keptLine(ctx, `${b}${where}`, again, now);
           continue;
         }
         if (s.dry === undefined) execFileSync('git', ['update-ref', '--no-deref', '-d', 'refs/heads/' + b, now], { cwd: o.clone, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-        cleanSay(ctx, `deleted branch ${b}${where}`);
+        cleanSay(ctx, `deleted branch ${b}${where}`, 'removal');
       }
       // the origin copy goes with a lease on the fetched sha; after a failed fetch it is not judged
       const R = origin.get(b);
@@ -2534,21 +2598,21 @@ function cleanRepoBranches(ctx: CommandContext, s: GuardState, o: OpenClone, g: 
       else {
         const why = foreignSlice(ctx, o, g.id, b, R) ?? tipReason(o, R);
         if (why !== undefined) {
-          cleanSay(ctx, `kept origin/${b}${where}: ${why}`);
+          keptLine(ctx, `origin/${b}${where}`, why, R);
           kept = true;
         } else {
           try {
             // D-03: no push in a dry run; the success line is printed as a real push would print it
             if (s.dry === undefined) gitNoPrompt(o.clone, ['push', `--force-with-lease=refs/heads/${b}:${R}`, 'origin', ':refs/heads/' + b], pushLimit(s), ctx.ssh);
-            cleanSay(ctx, `deleted origin/${b}${where}`);
+            cleanSay(ctx, `deleted origin/${b}${where}`, 'removal');
           } catch (e) {
-            cleanSay(ctx, `kept origin/${b}${where}: git push failed: ${firstLine(e)}`);
+            keptLine(ctx, `origin/${b}${where}`, `git push failed: ${firstLine(e)}`, R);
             kept = true;
           }
         }
       }
     } catch (e) {
-      cleanSay(ctx, `kept ${b}${where}: could not be judged: ${firstLine(e instanceof UsageError ? e.message : e)}`);
+      keptLine(ctx, `${b}${where}`, `could not be judged: ${firstLine(e instanceof UsageError ? e.message : e)}`, local.get(b));
       kept = true;
     }
     // the record line of a slice whose branches are gone from the clone and from its origin goes with them
@@ -2564,7 +2628,7 @@ export function cleanQuietly(ctx: CommandContext, fetched: 'ok' | 'failed' | 'no
   try {
     worktreeClean(ctx, { fetched, skip, seen, until: o.until });
   } catch (e) {
-    cleanSay(ctx, `clean failed, nothing more was removed: ${firstLine(e instanceof UsageError ? e.message : e)}`);
+    cleanSay(ctx, `clean failed, nothing more was removed: ${firstLine(e instanceof UsageError ? e.message : e)}`, 'always');
     return undefined;
   }
   return seen.list;
@@ -2683,7 +2747,7 @@ function safeTip(root: string, tip: string, vc: string | undefined, ref: string,
 function deleteProgress(ctx: CommandContext, s: GuardState, id: string, P: string, why?: string): void {
   const name = 'refs/accord/' + id;
   if (why !== undefined) {
-    cleanSay(ctx, `kept origin ${name}: ${why}`);
+    keptLine(ctx, `origin ${name}`, why, P);
     return;
   }
   const local = 'refs/remotes/origin-accord/' + id;
@@ -2698,7 +2762,7 @@ function deleteProgress(ctx: CommandContext, s: GuardState, id: string, P: strin
       gone = false;
     }
     if (!gone) {
-      cleanSay(ctx, `kept origin ${name}: git push failed: ${firstLine(e)}`);
+      keptLine(ctx, `origin ${name}`, `git push failed: ${firstLine(e)}`, P);
       return;
     }
   }
@@ -2709,7 +2773,7 @@ function deleteProgress(ctx: CommandContext, s: GuardState, id: string, P: strin
       // the copy moved or is gone: the next fetch writes it again, or it never was
     }
   }
-  cleanSay(ctx, gone ? `pruned ${local} (was ${P})` : `deleted origin ${name} (was ${P})`);
+  cleanSay(ctx, gone ? `pruned ${local} (was ${P})` : `deleted origin ${name} (was ${P})`, 'removal');
 }
 
 /** Phase 15 D-31: the record line of a slice branch that clean just deleted goes with it; a failed write is named and the clean goes on. */
@@ -2719,7 +2783,7 @@ function dropSliceLine(ctx: CommandContext, id: string, b: string): void {
   try {
     dropSlices(ctx.root, id, slice.n);
   } catch (e) {
-    cleanSay(ctx, `note ${id}: the record of ${b} was not dropped: ${firstLine(e)}`);
+    noteLine(ctx, `record of ${b}`, `note ${id}: the record of ${b} was not dropped: ${firstLine(e)}`);
   }
 }
 
@@ -2767,17 +2831,17 @@ function cleanDone(ctx: CommandContext, ref: string, templates: readonly string[
       // A worktree mid-rebase has a detached HEAD; its rebase still owns the branch.
       const rebasing = after.find((x) => x.branch === undefined && x.prunable === undefined && (s.facts === undefined ? rebaseBranch(x.path) : s.facts.rebaseOf(x.path, rebaseBranch)) === b);
       if (rebasing !== undefined) {
-        cleanSay(ctx, `kept ${b}: being rebased in ${rebasing.path}`);
+        keptLine(ctx, b, `being rebased in ${rebasing.path}`, tips.get(b));
         continue;
       }
       const bisect = bisecting(ctx.root, after, b);
       if (bisect !== undefined) {
-        cleanSay(ctx, `kept ${b}: being bisected in ${bisect}`);
+        keptLine(ctx, b, `being bisected in ${bisect}`, tips.get(b));
         continue;
       }
       const W = after.find((x) => x.branch === b);
       if (W !== undefined && W === after[0]) {
-        cleanSay(ctx, `kept ${b}: checked out in ${W.path}`);
+        keptLine(ctx, b, `checked out in ${W.path}`, tips.get(b));
         continue;
       }
       const raw = verifiedOf(id);
@@ -2795,13 +2859,13 @@ function cleanDone(ctx: CommandContext, ref: string, templates: readonly string[
       let L = snapTip !== undefined ? (snapTip ?? undefined) : gitOk(ctx.root, tipArgs) ? git(ctx.root, tipArgs).trim() : undefined;
       const why = L === undefined ? undefined : reason(L, merged);
       if (why !== undefined) {
-        cleanSay(ctx, `kept ${b}: ${why}`);
+        keptLine(ctx, b, why, L);
         continue;
       }
       if (W !== undefined) {
-        const g = passGuards(ctx, W, id, s, after);
+        const g = passGuards(ctx, W, id, s, after, true);
         if (g === undefined || removeWorktree(ctx, W, id, g.h, s.seen).failed) {
-          cleanSay(ctx, `kept ${b}: checked out in ${W.path}`);
+          cleanSay(ctx, `kept ${b}: checked out in ${W.path}`, 'routine');
           continue;
         }
       }
@@ -2811,7 +2875,7 @@ function cleanDone(ctx: CommandContext, ref: string, templates: readonly string[
         L = typeof snapAgain === 'string' ? snapAgain : git(ctx.root, tipArgs).trim();
         const again = reason(L);
         if (again !== undefined) {
-          cleanSay(ctx, `kept ${b}: ${again}`);
+          keptLine(ctx, b, again, L);
           continue;
         }
         // D-03: a dry run names the delete as a successful one and deletes nothing
@@ -2819,7 +2883,7 @@ function cleanDone(ctx: CommandContext, ref: string, templates: readonly string[
           execFileSync('git', ['update-ref', '--no-deref', '-d', 'refs/heads/' + b, L], { cwd: ctx.root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
           dropSliceLine(ctx, id, b);
         }
-        cleanSay(ctx, `deleted ${b} (was ${L})`);
+        cleanSay(ctx, `deleted ${b} (was ${L})`, 'removal');
       }
       // The origin branch goes with a lease on the fetched sha; after a failed fetch it is not judged.
       const R = origin.get(b);
@@ -2835,20 +2899,20 @@ function cleanDone(ctx: CommandContext, ref: string, templates: readonly string[
       }
       const why2 = reason(R, merged);
       if (why2 !== undefined) {
-        cleanSay(ctx, `kept origin/${b}: ${why2}`);
+        keptLine(ctx, `origin/${b}`, why2, R);
         continue;
       }
       try {
         // D-03: no push in a dry run; the success line is printed as a real push would print it
         if (s.dry === undefined) gitNoPrompt(ctx.root, ['push', `--force-with-lease=refs/heads/${b}:${R}`, 'origin', ':refs/heads/' + b], pushLimit(s), ctx.ssh);
       } catch (e) {
-        cleanSay(ctx, `kept origin/${b}: git push failed: ${firstLine(e)}`);
+        keptLine(ctx, `origin/${b}`, `git push failed: ${firstLine(e)}`, R);
         continue;
       }
-      cleanSay(ctx, `deleted origin/${b} (was ${R})`);
+      cleanSay(ctx, `deleted origin/${b} (was ${R})`, 'removal');
       dropProgress();
     } catch (e) {
-      cleanSay(ctx, `kept ${b}: could not be judged: ${firstLine(e instanceof UsageError ? e.message : e)}`);
+      keptLine(ctx, b, `could not be judged: ${firstLine(e instanceof UsageError ? e.message : e)}`, tips.get(b));
     }
   }
   // B-WR-10: a done ticket whose branches are gone from this clone and from origin still has its progress ref; no branch led the loop above to it
@@ -2863,7 +2927,7 @@ function cleanDone(ctx: CommandContext, ref: string, templates: readonly string[
       const v = safeTip(ctx.root, P, vc, ref, merged, s.facts);
       deleteProgress(ctx, s, id, P, v === 'safe' ? undefined : v === 'conflict' ? `merging it into ${def} conflicts` : vc !== undefined ? 'it has commits after its verified commit' : `it has changes not on ${def}`);
     } catch (e) {
-      cleanSay(ctx, `kept origin refs/accord/${id}: could not be judged: ${firstLine(e instanceof UsageError ? e.message : e)}`);
+      keptLine(ctx, `origin refs/accord/${id}`, `could not be judged: ${firstLine(e instanceof UsageError ? e.message : e)}`, progress.get(id));
     }
   }
 }
@@ -2930,7 +2994,8 @@ function cleanDropped(ctx: CommandContext, ref: string, templates: readonly stri
   if (ids.size === 0 && orphans.length === 0) return;
   const dropped = droppedOn(ctx.root, ref, [...new Set([...ids.values(), ...orphans])]);
   if (fetchFailed && ([...ids.keys()].some((n) => dropped.has(ids.get(n)!)) || orphans.some((i) => dropped.has(i)))) {
-    cleanSay(ctx, 'kept dropped tickets: fetch from origin failed');
+    const waiting = [...ids.keys()].filter((n) => dropped.has(ids.get(n)!)).sort().map((n) => `${n} ${tips.get(n)!.L ?? tips.get(n)!.R}`);
+    keptLine(ctx, 'dropped tickets', 'fetch from origin failed', waiting.join(' '));
     return;
   }
   const after = readList(ctx, s.seen);
@@ -2950,21 +3015,21 @@ function cleanDropped(ctx: CommandContext, ref: string, templates: readonly stri
       // A worktree mid-rebase has a detached HEAD and shows no branch; its rebase still owns the branch.
       const rebasing = after.find((x) => x.branch === undefined && x.prunable === undefined && (s.facts === undefined ? rebaseBranch(x.path) : s.facts.rebaseOf(x.path, rebaseBranch)) === b);
       if (rebasing !== undefined) {
-        cleanSay(ctx, `kept ${b}: being rebased in ${rebasing.path}`);
+        keptLine(ctx, b, `being rebased in ${rebasing.path}`, tips.get(b)!.L ?? tips.get(b)!.R);
         continue;
       }
       const bisect = bisecting(ctx.root, after, b);
       if (bisect !== undefined) {
-        cleanSay(ctx, `kept ${b}: being bisected in ${bisect}`);
+        keptLine(ctx, b, `being bisected in ${bisect}`, tips.get(b)!.L ?? tips.get(b)!.R);
         continue;
       }
       if (W !== undefined && W === after[0]) {
-        cleanSay(ctx, `kept ${b}: checked out in ${W.path}`);
+        keptLine(ctx, b, `checked out in ${W.path}`, tips.get(b)!.L ?? tips.get(b)!.R);
         continue;
       }
       let g: { h: Hold | undefined } | undefined;
       if (W !== undefined) {
-        g = passGuards(ctx, W, id, s, after);
+        g = passGuards(ctx, W, id, s, after, false);
         if (g === undefined) continue;
       }
       // Re-read the local tip: a commit made in the worktree while the guards ran counts, and the printed sha is the deleted one.
@@ -2974,8 +3039,8 @@ function cleanDropped(ctx: CommandContext, ref: string, templates: readonly stri
       const R = tips.get(b)!.R;
       if (L !== undefined && R !== undefined && L !== R) {
         if (gitOk(ctx.root, ['merge-base', '--is-ancestor', R, L])) {
-          cleanSay(ctx, `kept ${b}: ${git(ctx.root, ['rev-list', '--count', `${R}..${L}`]).trim()} commits not on origin`);
-        } else cleanSay(ctx, `kept ${b}: origin/${b} has commits not here`);
+          keptLine(ctx, b, `${git(ctx.root, ['rev-list', '--count', `${R}..${L}`]).trim()} commits not on origin`, L);
+        } else keptLine(ctx, b, `origin/${b} has commits not here`, L);
         continue;
       }
       if (L !== undefined && R === undefined && pruned.get('refs/remotes/origin/' + b) !== L) {
@@ -2985,7 +3050,7 @@ function cleanDropped(ctx: CommandContext, ref: string, templates: readonly stri
         const counted = s.gone === undefined || s.gone.size === 0 ? lacking?.get(L) : undefined;
         const n = counted ?? Number(git(ctx.root, ['rev-list', '--count', L, '--not', ...excluded, '--remotes=origin']).trim());
         if (n > 0) {
-          cleanSay(ctx, `kept ${b}: ${n} commits not on origin`);
+          keptLine(ctx, b, `${n} commits not on origin`, L);
           continue;
         }
       }
@@ -2993,7 +3058,7 @@ function cleanDropped(ctx: CommandContext, ref: string, templates: readonly stri
       const lost = at === undefined ? undefined : researchNotOn(ctx.root, at, ref, id, research);
       if (lost !== undefined) {
         const d = ref.replace('refs/remotes/origin/', '');
-        cleanSay(ctx, `kept ${b}: research record ${lost} is not on ${d} as ${b} holds it - make the record on ${b} equal to the copy on ${d}, or put it on ${d}, then push`);
+        keptLine(ctx, b, `research record ${lost} is not on ${d} as ${b} holds it - make the record on ${b} equal to the copy on ${d}, or put it on ${d}, then push`, at);
         continue;
       }
       // git refuses to delete a branch checked out in a worktree, and a branch must not lose its folder after its origin copy is gone.
@@ -3003,11 +3068,11 @@ function cleanDropped(ctx: CommandContext, ref: string, templates: readonly stri
           // D-03: no push in a dry run; the success line is printed as a real push would print it
           if (s.dry === undefined) gitNoPrompt(ctx.root, ['push', `--force-with-lease=refs/heads/${b}:${R}`, 'origin', ':refs/heads/' + b], pushLimit(s), ctx.ssh);
         } catch (e) {
-          cleanSay(ctx, `kept origin/${b}: git push failed: ${firstLine(e)}`);
-          if (L !== undefined) cleanSay(ctx, `kept ${b}: its origin branch was not deleted`);
+          keptLine(ctx, `origin/${b}`, `git push failed: ${firstLine(e)}`, R);
+          if (L !== undefined) keptLine(ctx, b, 'its origin branch was not deleted', L);
           continue;
         }
-        cleanSay(ctx, `deleted origin/${b} (was ${R})`);
+        cleanSay(ctx, `deleted origin/${b} (was ${R})`, 'removal');
       }
       // D-15: the progress ref goes with the branches when the local or origin branch holds every commit of it, so a delete never takes the only copy of a commit
       const P = progress.get(id);
@@ -3022,13 +3087,13 @@ function cleanDropped(ctx: CommandContext, ref: string, templates: readonly stri
             execFileSync('git', ['update-ref', '--no-deref', '-d', 'refs/heads/' + b, L], { cwd: ctx.root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
             dropSliceLine(ctx, id, b);
           }
-          cleanSay(ctx, `deleted ${b} (was ${L})`);
+          cleanSay(ctx, `deleted ${b} (was ${L})`, 'removal');
         } catch (e) {
-          cleanSay(ctx, `kept ${b}: git update-ref failed: ${firstLine(e)}`);
+          keptLine(ctx, b, `git update-ref failed: ${firstLine(e)}`, L);
         }
       }
     } catch (e) {
-      cleanSay(ctx, `kept ${b}: could not be judged: ${firstLine(e instanceof UsageError ? e.message : e)}`);
+      keptLine(ctx, b, `could not be judged: ${firstLine(e instanceof UsageError ? e.message : e)}`, tips.get(b)!.L ?? tips.get(b)!.R);
     }
   }
   // B-WR-10: a dropped ticket's progress ref when no branch of this clone or origin is left; with no branch to hold its commits it goes only when the default branch already does
@@ -3040,7 +3105,7 @@ function cleanDropped(ctx: CommandContext, ref: string, templates: readonly stri
       const held = s.facts?.onRef(P) ?? gitOk(ctx.root, ['merge-base', '--is-ancestor', P, ref]);
       deleteProgress(ctx, s, id, P, held ? undefined : 'it has commits no branch holds');
     } catch (e) {
-      cleanSay(ctx, `kept origin refs/accord/${id}: could not be judged: ${firstLine(e instanceof UsageError ? e.message : e)}`);
+      keptLine(ctx, `origin refs/accord/${id}`, `could not be judged: ${firstLine(e instanceof UsageError ? e.message : e)}`, progress.get(id));
     }
   }
 }

@@ -3,7 +3,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { appendedBlocks, ARCHIVE_DIR, BUSINESS_RULES_FILE, branchGlob, branchIdCandidates, branchIdOf, branchTemplateOf, branchTypesOf, CALL_SIGN, CONVENTIONS_FILE, DEFAULT_BRANCH_TEMPLATE, expandBranchTypes, GLOSSARY_FILE, isIntactRender, isResearchPath, isResearchRecord, isSha, isSideBranchTip, isTerminalStatus, loadConfig, loadSnapshot, MAP_LAYOUTS, mapLayout, mapLayoutOf, mapPathOf, normaliseText, ownRecordsOnly, peopleOf, plainMapMode, pinOf, RETIRED_FILES, SAFE_ID, scopeLines, shaEqual, sliceBranchName, splitRepoPath, TESTS_BASELINE, workOf } from '@accord-dev/accord-core';
+import { appendedBlocks, ARCHIVE_DIR, BUSINESS_RULES_FILE, branchGlob, branchIdCandidates, branchIdOf, branchTemplateOf, branchTypesOf, CALL_SIGN, CONVENTIONS_FILE, DEFAULT_BRANCH_TEMPLATE, expandBranchTypes, GLOSSARY_FILE, isIntactRender, isResearchPath, isResearchRecord, isSha, isSideBranchTip, isTerminalStatus, loadConfig, loadSnapshot, MAP_LAYOUTS, mapLayout, mapLayoutOf, mapPathOf, namedTestIds, normaliseText, ownRecordsOnly, peopleOf, plainMapMode, pinOf, RETIRED_FILES, SAFE_ID, scopeLines, shaEqual, sliceBranchName, splitRepoPath, TESTS_BASELINE, workOf } from '@accord-dev/accord-core';
 import type { AccordConfig, BranchChange, BranchFact, ContentSince, RepoSnapshot, ResearchFact, SnapshotInput } from '@accord-dev/accord-core';
 import { gitStartFailure, runGitSync } from './git-spawn.js';
 import { resolveRepo } from './repos.js';
@@ -1506,7 +1506,7 @@ export function currentBranch(root: string): string | undefined {
 /** Phase 08.9.2 Ruling-narrow: the ticket a narrow load is for, or the one the current branch names (an object, so a ticket whose id is a word never reads as the branch's). */
 export type NarrowTarget = string | { active: true };
 
-function loadParts(root: string, stage = false, light = false, defer = false, from?: LightLoad, narrow?: NarrowTarget): {
+function loadParts(root: string, stage = false, light = false, defer = false, from?: LightLoad, narrow?: NarrowTarget, named = false): {
   input: SnapshotInput;
   /** With `narrow` only: the ticket the load is for (undefined when the branch names none), every ticket id of the folder listing, and the parse memo the neighbourhood was read with. */
   narrowed?: { id: string | undefined; ids: string[]; memo: Map<string, unknown>; reach: ReadonlySet<string> };
@@ -1545,6 +1545,7 @@ function loadParts(root: string, stage = false, light = false, defer = false, fr
   // Phase 08.9.2 Ruling-narrow: the target's file and folder, its parent and, transitively, every id its depends_on names are read now; any other ticket is known by its file name only.
   let branchRead: { name: string | undefined } | undefined;
   let narrowed: { id: string | undefined; ids: string[]; memo: Map<string, unknown>; reach: ReadonlySet<string> } | undefined;
+  let namedElsewhere: string[] | undefined;
   if (narrow !== undefined && listing !== undefined) {
     const listed = new Set(listing.ticketIds);
     let target: string | undefined;
@@ -1571,6 +1572,20 @@ function loadParts(root: string, stage = false, light = false, defer = false, fr
     }
     narrowed = { id: target, ids: listing.ticketIds, memo, reach: seen };
     first = loadSnapshot({ files, tree }, { memo });
+    // Done holds each report case against the `@test:` tags of every ticket. With a report that was read, each ticket left out gives its tags, read by the same parser and reader as a loaded one; its records are not opened,
+    // and a file whose text holds no `@test:` can name no case.
+    const report = containedPath(root, config?.tests?.report);
+    if (named && target !== undefined && first.tickets[target]?.frontmatter?.lane !== undefined && report !== undefined) {
+      const tags = new Set<string>();
+      for (const id of listing.ticketIds) {
+        if (seen.has(id)) continue;
+        const path = 'accord/tickets/' + id + '.md';
+        const text = readFileSync(join(root, path), 'utf8');
+        if (!text.includes('@test:')) continue;
+        for (const tag of namedTestIds(loadSnapshot({ files: { [path]: text }, tree: [] }, { memo }))) tags.add(tag);
+      }
+      namedElsewhere = [...tags];
+    }
   }
   const listedIds = narrowed === undefined ? undefined : new Set(narrowed.ids);
   const known = listedIds === undefined ? (id: string) => Object.hasOwn(first.tickets, id) : (id: string) => listedIds.has(id);
@@ -1656,6 +1671,8 @@ function loadParts(root: string, stage = false, light = false, defer = false, fr
     ...(Object.keys(lastActivity).length === 0 ? {} : { lastActivity }),
     ...(Object.keys(claimOnRemote).length === 0 ? {} : { claimOnOrigin: claimOnRemote }),
     ...(Object.keys(afterVerify).length === 0 ? {} : { afterVerify }),
+    ...(narrowed === undefined ? {} : { ticketIds: narrowed.ids }),
+    ...(namedElsewhere === undefined ? {} : { namedElsewhere }),
   };
   return { input, claimRefs, listed, templates: branchTemplates, known, statusOf, branch, ...(narrowed === undefined ? {} : { narrowed }), ...(defer ? { deferred: { entries, headCommit, own } } : {}) };
 }
@@ -1676,14 +1693,15 @@ export function loadWithBranch(
 /**
  * Phase 08.9.2 Ruling-narrow, L-04: the load of a command for one ticket. Every file under `accord/` outside `accord/tickets/`, as `loadFromFs` reads them, then only the files of `target` (a ticket id, or `{ active: true }` for the ticket the
  * current branch names), of its `parent:` and of every id reached through `depends_on`, transitively; each id of `accord/tickets/` is known by its file name (`ids`, which a default-ref read takes whole) and its file is not opened. The git facts,
- * the claim branches and the stage facts are read as the full load reads them. `memo` holds the parse of the neighbourhood, for the command's own `loadSnapshot` to reuse.
+ * the claim branches and the stage facts are read as the full load reads them. `memo` holds the parse of the neighbourhood, for the command's own `loadSnapshot` to reuse. The input names every ticket id (`ticketIds`);
+ * with `named`, which `gate done` alone sets, a repository whose report was read also opens each other ticket's own file for the report case ids it names (`namedElsewhere`).
  */
 export function loadNarrow(
   root: string,
   target: NarrowTarget,
-  options: { stage?: boolean } = {},
+  options: { stage?: boolean; named?: boolean } = {},
 ): { input: SnapshotInput; branch: { name: string | undefined }; id: string | undefined; ids: string[]; memo: Map<string, unknown> } {
-  const parts = loadParts(root, options.stage === true, false, false, undefined, target);
+  const parts = loadParts(root, options.stage === true, false, false, undefined, target, options.named === true);
   const narrowed = parts.narrowed as NonNullable<typeof parts.narrowed>;
   return { input: parts.input, branch: parts.branch as { name: string | undefined }, id: narrowed.id, ids: narrowed.ids, memo: narrowed.memo };
 }

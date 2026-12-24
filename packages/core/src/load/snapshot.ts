@@ -324,6 +324,8 @@ export function loadSnapshot(input: SnapshotInput, options: LoadOptions = {}): R
     ...(input.roundFacts === undefined ? {} : { roundFacts: input.roundFacts }),
     ...(input.researchFacts === undefined ? {} : { researchFacts: input.researchFacts }),
     ...(input.mergedClaims === undefined ? {} : { mergedClaims: input.mergedClaims }),
+    ...(input.ticketIds === undefined ? {} : { ticketIds: input.ticketIds }),
+    ...(input.namedElsewhere === undefined ? {} : { namedElsewhere: input.namedElsewhere }),
     // Last, so a repository that asks for no archived file keeps its goldens.
     ...(input.archive === undefined ? {} : { archive: loadArchive(input.archive, files[CONFIG]) }),
   };

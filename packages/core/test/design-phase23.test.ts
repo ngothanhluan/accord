@@ -94,3 +94,42 @@ it('risk:regression the design record, the README and the release notes say what
   wanted('Fixes', part('Fixes'), ['after a compaction', 'pruned', '`st{id}`', 'archived ticket', 'cannot be removed']);
   expect(bad).toEqual([]);
 });
+
+it('risk:regression the design record, the README and the release notes say which lines a session start prints, where the others go, which branch is deleted and what gate done reads', () => {
+  const bad: string[] = [];
+  const wanted = (where: string, text: string, parts: readonly string[]): void => {
+    for (const phrase of lacks(text, parts)) bad.push(`${where} lacks: ${phrase}`);
+  };
+
+  wanted('**What a session start says.**', paragraph('What a session start says'), [
+    'a class that each writer of a line gives it',
+    'the last 200 lines',
+    '`accord worktree clean --log`',
+    'one line above its count line',
+    'failed, was skipped or was stopped is said every time',
+    'said once, and again when its reason or its tip changes',
+    "for a ticket's branch",
+    '`backlog/`, `fix/` or `release/`',
+    'goes to the log alone only when',
+    'looked at the files and the commits',
+    'main checkout stands on',
+    'print every line and write no log',
+    'once per release on each machine',
+    'until the default branch pins it',
+    "pin on origin's default branch",
+  ]);
+
+  wanted('**Branch clean.**', paragraph('Branch clean'), ['no worktree has it or rebases it', 'only the name goes', '(was <sha>)', 'a worktree has, the main checkout included, stays']);
+  if (design.includes('it has no commit of its own')) bad.push('docs/design.md still says such a branch is kept: it has no commit of its own');
+
+  wanted('**Start-up cost.**', paragraph('Start-up cost'), ['`gate done` reads', 'of every other ticket its id and the test ids its scenarios name']);
+  if (design.includes('`gate done` keeps the full load')) bad.push('docs/design.md still says gate done keeps the full load');
+
+  wanted('README `accord worktree clean` row', row('accord worktree clean'), ['`accord worktree clean --log`', 'no commit of its own', 'no worktree has or rebases']);
+  wanted('README upgrade paragraph', readme.split('\n').find((line) => line.startsWith('`/accord` says when a newer release is out')) ?? '', ['once per release', "origin's default branch"]);
+
+  wanted('New', part('New'), ['`accord worktree clean --log`', 'the test ids its scenarios name']);
+  wanted('Changes to watch', part('Changes to watch'), ['clean log', 'told once', 'once per release', 'no commit of its own', "origin's default branch", 'git branch <branch> <sha>']);
+  wanted('Fixes', part('Fixes'), ['old branch']);
+  expect(bad).toEqual([]);
+});

@@ -328,7 +328,7 @@ export const doneTicketEdited: GateRule['check'] = (snapshot, id) => {
     const before = Object.hasOwn(fact.records, p) ? normaliseText(fact.records[p]) : undefined;
     const after = Object.hasOwn(fact.head, p) ? normaliseText(fact.head[p]) : undefined;
     if (before === after) return false;
-    return p !== `accord/tickets/${id}/ledger.md` || before === undefined || after === undefined || !onlyMarksAdded(before, after, (mark) => Object.hasOwn(snapshot.tickets, mark));
+    return p !== `accord/tickets/${id}/ledger.md` || before === undefined || after === undefined || !onlyMarksAdded(before, after, (mark) => Object.hasOwn(snapshot.tickets, mark) || snapshot.ticketIds?.includes(mark) === true);
   });
   if (changed.length === 0) return [];
   return [{ file: ticketFile(id), reason: `${id} is done on the base branch (${fact.base.slice(0, 7)}); a done ticket is not edited - revert the change to ${changed.join(', ')}` }];

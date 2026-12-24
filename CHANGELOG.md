@@ -8,6 +8,8 @@ Each section lists what changes for tickets in flight and for repositories pinne
 
 - The launcher keeps five cached versions of accord, the running one and the four others used last, so a version that a repository on this machine still uses is not removed because newer ones were installed.
 - Accord's hooks work from a nested git repository that holds no `accord/`, such as a private planning folder: they act on the accord repository around it, for the rules, the anchor, the stage line, the off switch, quiet mode and the worktree clean.
+- `accord worktree clean --log` prints what the cleans of session starts did on this machine, the last 200 lines and never fewer than all of the latest session start, and fetches, removes and locks nothing. The text of `accord dashboard` offers it in one line while the log holds an entry.
+- `accord gate done` reads the ticket it gates, its parent epic and its dependencies, and of every other ticket only its id and the test ids its scenarios name, with the same exit code and output as before.
 
 ### Changes to watch
 
@@ -16,6 +18,10 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - `accord off` and `accord on` typed in a nested git repository without `accord/`, inside a repository that holds it, change nothing, exit 2 and name the folder to run them in. A marker that an older accord wrote in the nested repository is no longer read by its hooks.
 - A session start, session resume or subagent start in a folder with no accord repository around it, or where git gives no answer, prints the rules and exits 0 where it exited 2.
 - The launcher copy in a repository, `.claude/accord.mjs`, changes with the next `accord upgrade` of that repository.
+- A session start no longer prints what the worktree clean did by itself: removed folders, deleted branches, pruned refs and a failed fetch go to the clean log, shown by `accord worktree clean --log`. A clean that failed, was skipped or was stopped is still printed every time, and so is what was removed or deleted when that log cannot be written.
+- A kept folder or branch is told once on each machine at a session start, and again when its reason or its tip changes. No line names uncommitted files in a checkout of a branch with no commit of its own, or in the main checkout when it stands on a merged branch; nothing is deleted there. A typed `accord worktree clean` prints every line as before.
+- The line that names a new release is printed by one session start, once per release on each machine, and afterwards stays in the text of `accord dashboard` until origin's default branch pins the release.
+- `accord worktree clean`, also the one a session start runs, now deletes a local `backlog/`, `fix/` or `release/` branch that has no commit of its own and that no worktree has or rebases. The line `deleted <branch>: merged into <default> (was <sha>)` names the commit, so `git branch <branch> <sha>` brings the branch back; at a session start that line is in the clean log.
 
 ### Fixes
 
@@ -23,6 +29,7 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - A cached version that is still in use is no longer pruned because newer versions were installed after it: the versions kept are chosen by last use and no longer by install time.
 - A quiet session now starts in full on a branch of a template that puts letters against the ticket id, such as `st{id}`, and on the branch of an archived ticket.
 - `accord on` says in one line when the marker cannot be removed, keeps accord off and exits 2.
+- A checkout left on an old branch is no longer told of a release that origin's default branch already pins: the line at a session start and in `accord dashboard` compares with that pin.
 - The worktree clean keeps a branch that a worktree is bisecting from, does not remove a worktree in the middle of a bisect, and does not prune the record of a worktree with a missing folder that holds a bisect.
 - The worktree clean deletes the branch it names and never the one a symbolic ref points at.
 

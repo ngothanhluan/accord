@@ -7,8 +7,9 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, expect, it, vi } from 'vitest';
 import { QUIET_LINE } from '../src/commands/hook-early.js';
+import { readCleanLog } from '../src/load/clean-log.js';
 import { spawnLog } from './helpers/git-spawns.js';
-import { cleanup, commitAll, gitRun, makeLaneRepo, run, writeFiles } from './helpers/repo.js';
+import { cleanup, commitAll, commitMsg, gitRun, makeLaneRepo, mergeMsg, run, writeFiles } from './helpers/repo.js';
 
 vi.mock('node:child_process', async (orig) => (await import('./helpers/git-spawns.js')).wrapChildProcess(await orig<typeof import('node:child_process')>()));
 
@@ -24,7 +25,7 @@ afterEach(() => {
 const RULES = '# accord rules\n';
 const OFF_NOTE = 'accord is switched off for you in this clone; offer node .claude/accord.mjs on';
 
-/** A committed sandbox with an origin that cannot be fetched (so the wake's clean prints one line to tell the owner); `modeLine` is appended to the config ('' leaves the key out). */
+/** A committed sandbox with an origin that cannot be fetched (so the wake's clean has one routine line, which goes to the log); `modeLine` is appended to the config ('' leaves the key out). */
 function repoWith(modeLine: string): string {
   const repo = makeLaneRepo();
   dirs.push(repo);
@@ -64,7 +65,7 @@ function contextOf(out: string): string {
   return String(parsed.hookSpecificOutput?.additionalContext);
 }
 
-// Phase 08.9.2 L-02: /accord in a quiet session that is not woken yet answers with the rules, the session line and the clean's report, and writes the wake file; the second /accord is `{}` and starts no fetch.
+// Phase 08.9.2 L-02: /accord in a quiet session that is not woken yet answers with the rules, the session line and what the clean has for the owner, and writes the wake file; the second /accord is `{}` and starts no fetch.
 it('risk:regression typing accord wakes a quiet session with rules anchor and one clean (L-02)', async () => {
   const repo = repoWith('hook_mode: quiet');
   const file = join(repo, '.git', 'accord-wake', 's-wake');
@@ -75,7 +76,9 @@ it('risk:regression typing accord wakes a quiet session with rules anchor and on
   const context = contextOf(first.out);
   expect(context.startsWith(RULES), 'the ruleset comes first').toBe(true);
   expect(context, 'the session line follows').toMatch(/\naccord: (no lane tickets yet|\d+ in progress)/);
-  expect(context, 'the clean ran and its report is for the owner').toContain('tell the owner the lines above');
+  expect(context, 'a routine clean says nothing').not.toContain('tell the owner');
+  expect(context).not.toContain('fetch from origin failed');
+  expect(readCleanLog(join(repo, '.git', 'accord')).some((e) => e.text.startsWith('fetch from origin failed')), 'the clean ran and its line is in the log').toBe(true);
   expect(first.calls.some((c) => c.includes('fetch')), 'the clean fetched once').toBe(true);
   expect(existsSync(file), 'the wake file is written').toBe(true);
   const wake = JSON.parse(readFileSync(file, 'utf8')) as { since: string; delivered: boolean };
@@ -85,6 +88,25 @@ it('risk:regression typing accord wakes a quiet session with rules anchor and on
   const second = await counted('prompt-expansion', repo, typed(repo, 's-wake'));
   expect(second.out).toBe('{}\n');
   expect(second.calls, 'a woken session runs no second clean').toEqual([]);
+});
+
+it('risk:data-loss a wake whose clean had to keep an uncommitted folder tells the owner', async () => {
+  const repo = repoWith('hook_mode: quiet');
+  // a fix branch merged into the default branch, with a file nobody committed in its worktree; judged against the refs already in the clone
+  const folder = mkdtempSync(join(tmpdir(), 'accord-cli-kept-'));
+  dirs.push(folder);
+  gitRun(repo, 'worktree', 'add', '-q', '-b', 'fix/kept', join(folder, 'w'));
+  writeFiles(join(folder, 'w'), { 'fixed.txt': 'fixed\n' });
+  const tip = commitMsg(join(folder, 'w'), 'fix');
+  mergeMsg(repo, tip, 'merge fix');
+  gitRun(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  writeFiles(join(folder, 'w'), { 'note.txt': 'mine\n' });
+
+  const woke = await counted('prompt-expansion', repo, typed(repo, 's-kept'));
+  expect(woke.code).toBe(0);
+  const context = contextOf(woke.out);
+  expect(context).toMatch(/\nkept [^\n]*\/w: uncommitted work - next: /);
+  expect(context.indexOf('tell the owner the lines above')).toBeGreaterThan(context.indexOf('uncommitted work'));
 });
 
 // Phase 08.9.2 Ruling-off-accord: with accord off for the person, /accord wakes the session the same way and offers `accord on`; the marker stays until `on` runs.

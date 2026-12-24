@@ -1,9 +1,11 @@
 // Phase 08.9 D-07, split from worktree-clean.test.ts: merged and done clean, the fetch and its ssh settings, and non-ticket branches of `accord worktree clean` (ST-LN-7, ST-LN-20, ST-LN-87).
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { sideBranchSubject } from '@accord-dev/accord-core';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as limit from '../src/commands/fetch-limit.js';
 import { nextLine } from '../src/commands/next-action.js';
 import * as proc from '../src/load/proc.js';
+import { CONFIG } from '../../../test/helpers/lane.js';
 import { spawnLog } from './helpers/git-spawns.js';
 import { commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
 import { clone, copy, DEAD, doneOnRemote, dropOnRemote, has, lines, pushMain, readHolds, recorder, sha, ticketWorktree, useSandboxes, withAction, worktreeAndSshRemote, writeHolds } from './helpers/worktree.js';
@@ -304,10 +306,16 @@ it('risk:data-loss the clean keeps a fresh branch with no commit of its own, and
   expect(existsSync(fix)).toBe(true);
 }, 120_000);
 
-it('risk:data-loss the clean keeps a fresh branch that has no worktree, and still deletes a merged one (ST-LN-87 7-ac-12)', async () => {
+it('risk:regression the clean deletes a branch with no commit of its own that no worktree has, and leaves origin alone', async () => {
   const c = copy();
-  c.git('branch', 'backlog/z', 'origin/main');
-  // a branch with a commit of its own that a teammate merged with a merge commit is still deleted
+  // one cut before another commit landed on the default branch, three at its tip
+  c.git('branch', 'release/old', 'origin/main');
+  pushMain(c, 'later.txt', 'later\n');
+  c.git('fetch', '-q', 'origin');
+  const names = ['release/old', 'backlog/z', 'fix/z', 'release/z'];
+  for (const n of names.slice(1)) c.git('branch', n, 'origin/main');
+  c.git('push', '-q', 'origin', ...names);
+  // a branch with a commit of its own that a teammate merged with a merge commit is deleted as before
   c.git('switch', '-q', '-c', 'backlog/a', 'main');
   writeFiles(c.root, { 'backlog-a.txt': 'a\n' });
   c.git('add', '-A');
@@ -318,15 +326,100 @@ it('risk:data-loss the clean keeps a fresh branch that has no worktree, and stil
   gitRun(o, 'fetch', '-q', 'origin');
   gitRun(o, 'merge', '-q', '--no-ff', '-m', 'merge backlog/a', 'origin/backlog/a');
   gitRun(o, 'push', '-q', 'origin', 'main');
-  const z = sha(c, 'refs/heads/backlog/z');
-  const a = sha(c, 'refs/heads/backlog/a');
+  const all = [...names, 'backlog/a'];
+  const at = Object.fromEntries(all.map((n) => [n, sha(c, `refs/heads/${n}`)]));
+  const expected = all.map((n) => withAction(`deleted ${n}: merged into origin/main (was ${at[n]})`)).sort();
+  const dry = await run(['worktree', 'clean', '--dry-run'], c.root, {});
+  expect(dry.code).toBe(0);
+  expect(lines(dry.out).sort()).toEqual(expected);
+  for (const n of all) expect(sha(c, `refs/heads/${n}`), n).toBe(at[n]);
   const { code, out } = await run(['worktree', 'clean'], c.root, {});
   expect(code).toBe(0);
-  expect(lines(out).sort()).toEqual(
-    [withAction('kept backlog/z: it has no commit of its own'), withAction(`deleted backlog/a: merged into origin/main (was ${a})`)].sort(),
-  );
-  expect(sha(c, 'refs/heads/backlog/z')).toBe(z);
-  expect(has(c.root, 'refs/heads/backlog/a')).toBe(false);
+  expect(lines(out).sort()).toEqual(expected);
+  for (const n of all) expect(has(c.root, `refs/heads/${n}`), n).toBe(false);
+  for (const n of all) expect(sha(c, `refs/remotes/origin/${n}`), n).toBe(at[n]);
+  for (const n of all) expect(has(c.remote, `refs/heads/${n}`), `origin ${n}`).toBe(true);
+}, 120_000);
+
+it('risk:data-loss the clean keeps a branch with no commit of its own that the main checkout stands on', async () => {
+  const c = copy();
+  c.git('switch', '-q', '-c', 'fix/z', 'origin/main');
+  const at = sha(c, 'refs/heads/fix/z');
+  const { code, out } = await run(['worktree', 'clean'], c.root, {});
+  expect(code).toBe(0);
+  expect(lines(out)).toEqual([withAction('kept fix/z: it has no commit of its own')]);
+  expect(sha(c, 'refs/heads/fix/z')).toBe(at);
+}, 120_000);
+
+/** A detached worktree stopped in a rebase of fix/z, which has no commit the default branch lacks. */
+function rebasing() {
+  const c = copy();
+  pushMain(c, 'later.txt', 'later\n');
+  c.git('fetch', '-q', 'origin');
+  const path = `${c.root}/.claude/worktrees/agent-1`;
+  c.git('worktree', 'add', '-q', '-b', 'fix/z', path, 'origin/main');
+  const at = sha(c, 'refs/heads/fix/z');
+  try {
+    gitRun(path, 'rebase', '-q', '--force-rebase', '--exec', 'false', 'HEAD~1');
+  } catch {
+    // the exec line fails on purpose, leaving the rebase stopped
+  }
+  return { c, path, at };
+}
+
+it('risk:data-loss the clean keeps a branch with no commit of its own that a detached worktree is rebasing', async () => {
+  const { c, path, at } = rebasing();
+  const { code, out } = await run(['worktree', 'clean'], c.root, {});
+  expect(code).toBe(0);
+  expect(lines(out)).toEqual([withAction(`kept fix/z: being rebased in ${path}`)]);
+  expect(sha(c, 'refs/heads/fix/z')).toBe(at);
+  gitRun(path, 'rebase', '--abort');
+}, 120_000);
+
+it('risk:data-loss a session start keeps such a branch while the folder of a detached worktree is missing', async () => {
+  const { c, path, at } = rebasing();
+  // the session's clean keeps the record of a missing folder, so nothing can say whether that worktree is rebasing the branch
+  rmSync(path, { recursive: true, force: true });
+  const r = await run(['hook', 'session-start'], c.root, {}, JSON.stringify({ session_id: 'sess-M', cwd: c.root, source: 'startup' }));
+  expect(r.code).toBe(0);
+  expect(r.out).toContain(path);
+  expect(sha(c, 'refs/heads/fix/z')).toBe(at);
+}, 120_000);
+
+it('risk:data-loss the clean keeps a branch that gets a commit between the judgement and the delete', async () => {
+  const c = copy();
+  c.git('branch', 'fix/z', 'origin/main');
+  let later = '';
+  spawnLog.fail = (args) => {
+    if (later === '' && args[0] === 'update-ref' && args.includes('-d') && args.includes('refs/heads/fix/z')) {
+      later = c.git('commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'later').trim();
+      c.git('update-ref', 'refs/heads/fix/z', later);
+    }
+    return false;
+  };
+  spawnLog.on = true;
+  const { code, out } = await run(['worktree', 'clean'], c.root, {});
+  spawnLog.on = false;
+  expect(code).toBe(0);
+  expect(later).not.toBe('');
+  expect(sha(c, 'refs/heads/fix/z')).toBe(later);
+  expect(lines(out)).toHaveLength(1);
+  expect(out).toContain('kept fix/z: could not be judged: ');
+}, 120_000);
+
+it('risk:regression the clean keeps a side branch a claim template names though it has no commit of its own', async () => {
+  const c = copy();
+  writeFiles(c.root, { 'accord/config.yml': CONFIG + 'branch: "{type}/{id}"\n' });
+  c.git('add', '-A');
+  c.git('commit', '-q', '-m', 'name claims by type');
+  c.git('commit', '-q', '--allow-empty', '-m', sideBranchSubject('queue', 'ST-77', undefined));
+  c.git('push', '-q', 'origin', 'main');
+  c.git('branch', 'chore/ST-77', 'origin/main');
+  const at = sha(c, 'refs/heads/chore/ST-77');
+  const { code, out } = await run(['worktree', 'clean'], c.root, {});
+  expect(code).toBe(0);
+  expect(lines(out)).toEqual([withAction('kept chore/ST-77: it has no commit of its own')]);
+  expect(sha(c, 'refs/heads/chore/ST-77')).toBe(at);
 }, 120_000);
 
 /** Three commits on `branch`, cut from the default branch in `dir` and pushed, so that a bisect over them stops at a commit between them. */
@@ -502,3 +595,29 @@ it('risk:data-loss every delete of a local branch in the CLI sources names --no-
   expect(deletes.length).toBeGreaterThanOrEqual(5);
   for (const line of deletes) expect(line).toContain("'--no-deref'");
 });
+
+it('risk:data-loss the clean keeps a branch with no commit of its own that a worktree is bisecting from', async () => {
+  const c = copy();
+  const base = sha(c, 'main');
+  for (const n of ['one', 'two', 'three']) pushMain(c, `${n}.txt`, n + '\n');
+  c.git('fetch', '-q', 'origin');
+  c.git('branch', 'release/1.0', 'origin/main');
+  pushMain(c, 'later.txt', 'later\n');
+  halfwayBisect(c.root, 'release/1.0', base);
+  const { code, out } = await run(['worktree', 'clean'], c.root, {});
+  expect(code).toBe(0);
+  expect(lines(out)).toEqual([withAction(`kept release/1.0: being bisected in ${c.root}`)]);
+  expect(has(c.root, 'refs/heads/release/1.0')).toBe(true);
+  c.git('bisect', 'reset');
+}, 120_000);
+
+it('risk:data-loss the clean never deletes the default branch through an alias of it', async () => {
+  const c = copy();
+  c.git('symbolic-ref', 'refs/heads/release/current', 'refs/heads/main');
+  c.git('switch', '-q', '-c', 'work');
+  const at = sha(c, 'refs/heads/main');
+  const r = await run(['hook', 'session-start'], c.root, {}, JSON.stringify({ session_id: 's-1', cwd: c.root, source: 'startup' }));
+  expect(r.code).toBe(0);
+  expect(sha(c, 'refs/heads/main')).toBe(at);
+  expect(c.git('symbolic-ref', 'refs/heads/release/current').trim()).toBe('refs/heads/main');
+}, 120_000);

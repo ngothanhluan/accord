@@ -5,13 +5,14 @@ import { normaliseKey } from '../load/snapshot.js';
 import type { RepoSnapshot } from '../model/snapshot.js';
 import type { Rule } from './rules.js';
 
-/** Every report case id some ticket's scenario names with `@test:`. */
+/** Every report case id some ticket's scenario names with `@test:`, of the tickets loaded and, from a one-ticket load, of the ones left out. */
 export function namedTestIds(snapshot: RepoSnapshot): Set<string> {
-  return new Set(
-    Object.values(snapshot.tickets).flatMap((t) =>
+  return new Set([
+    ...Object.values(snapshot.tickets).flatMap((t) =>
       t.scenarios.flatMap((s) => s.tags.filter((x) => x.startsWith('@test:')).map((x) => x.slice('@test:'.length))),
     ),
-  );
+    ...(snapshot.namedElsewhere ?? []),
+  ]);
 }
 
 /** Untraced report case ids, sorted in code-point order; [] when no report is loaded. */

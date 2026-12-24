@@ -38,7 +38,7 @@ import { init } from './commands/init.js';
 import { lint } from './commands/lint.js';
 import { newTicket } from './commands/new-ticket.js';
 import { next } from './commands/next.js';
-import { upgradeNotice } from './commands/notice.js';
+import { sessionNotice } from './commands/notice.js';
 import { dashboardCommand } from './commands/dashboard.js';
 import { coverageAreasCommand, coverageCheckCommand } from './commands/coverage.js';
 import { diffPackage } from './commands/diff-package.js';
@@ -61,7 +61,8 @@ import { archive } from './commands/archive.js';
 import { cycleClose, cycleStart } from './commands/cycle.js';
 import type { CycleCloseOptions, CycleStartOptions } from './commands/cycle.js';
 import { upgrade } from './commands/upgrade.js';
-import { worktreeCheck, worktreeClean, worktreeOpen, worktreePush, worktreeSync } from './commands/worktree.js';
+import { worktreeCheck, worktreeClean, worktreeCleanLog, worktreeOpen, worktreePush, worktreeSync } from './commands/worktree.js';
+import type { LineClass } from './commands/worktree.js';
 import { loadClaimView, loadLight, loadNarrow, loadWithBranch, UsageError, withDefaultRef } from './load/fs.js';
 import { withMergedClaims } from './load/merged-state.js';
 import type { LightLoad, NarrowTarget } from './load/fs.js';
@@ -96,6 +97,8 @@ export interface CommandContext {
   stderr: NodeJS.WritableStream;
   env: NodeJS.ProcessEnv;
   stdin?: string;
+  /** Set only by the session hook's clean: it takes each line of the clean with the class that says where the line goes, so a typed clean prints every line. */
+  routeClean?: (line: string, cls: LineClass) => void;
   /** The folder the session stands in, set only by the session hook's clean: a hook may act on a repository around that folder, and the clean keeps the folder that holds it. */
   sessionDir?: string;
   /** ST-LN-63: `core.sshCommand` per folder, filled by the first network git call of the run and kept across a reload. */
@@ -126,7 +129,7 @@ const hooked = (cwd: string): { root?: string } => {
  * Root, snapshot, pin — in that order, once per command (D-95, D-103). A repository with no `accord/`
  * folder throws the loader's own UsageError before the pin is ever consulted.
  */
-function preflight(opts: RunOptions, mode: 'checkout' | 'stage' | 'claims' | 'light' = 'checkout', options: { pinCheck?: 'refuse' | 'report'; display?: boolean; only?: NarrowTarget; picture?: 'repository'; root?: string } = {}): CommandContext {
+function preflight(opts: RunOptions, mode: 'checkout' | 'stage' | 'claims' | 'light' = 'checkout', options: { pinCheck?: 'refuse' | 'report'; display?: boolean; only?: NarrowTarget; named?: boolean; picture?: 'repository'; root?: string } = {}): CommandContext {
   // `root` comes from the hook action alone, which may act on the repository around a nested one; every typed command reads its own git top-level.
   const root = options.root ?? repoRoot(opts.cwd);
   // Phase 08.9.2 Ruling-narrow: under the claim view `only` narrows the checkout and the claim-branch overlay to the target's neighbourhood.
@@ -135,7 +138,7 @@ function preflight(opts: RunOptions, mode: 'checkout' | 'stage' | 'claims' | 'li
   // ST-LN-63: a light load keeps the parts it read, so a command that goes on to the full load does not read them twice.
   const lit = mode === 'light' ? loadLight(root) : undefined;
   // Phase 08.9.2 Ruling-narrow: `only` is the command of one ticket (a gate, the anchor): its target's neighbourhood is read, every other ticket by file name only. With the claim view the same `only` goes to `loadClaimView`; never with the light load.
-  const narrow = options.only !== undefined && parts === undefined && lit === undefined ? loadNarrow(root, options.only, { stage: mode === 'stage' }) : undefined;
+  const narrow = options.only !== undefined && parts === undefined && lit === undefined ? loadNarrow(root, options.only, { stage: mode === 'stage', ...(options.named === true ? { named: true } : {}) }) : undefined;
   const read = parts === undefined && lit === undefined && narrow === undefined ? loadWithBranch(root, { stage: mode === 'stage' }) : undefined;
   const input = parts?.view ?? lit?.input ?? narrow?.input ?? (read as NonNullable<typeof read>).input;
   // Phase 08.9.2 D-08: one parse memo per command, handed to every load of it (view, checkout, default ref); it lives in this call's locals and on the context, never at module level.
@@ -230,9 +233,9 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     if (which === 'done') command.option('--base <rev>', "also compare the business rules the ticket names with this revision, the tip of the branch the pull request merges into (not the merge base): a rule changed there after the ticket's review fails as it does at HEAD; a revision git cannot resolve is a warning and compares nothing");
     command
       .action((id: string, options: { json?: boolean; slice?: string; base?: string; pr?: string }) => {
-        // Phase 08.9.2 Ruling-narrow: Ready and Plan read the ticket, its epic and its dependencies; every other ticket is known by file name only.
-        // Phase 08.9.2 review CR-01: Done does not. `gate.test-untraced` holds each report case against the `@test:` tags of EVERY ticket, so a narrow Done named the cases another ticket traces as untraced; Done takes the full load.
-        setCode(gate(preflight(opts, 'checkout', which === 'done' ? {} : { only: id }), which, id, options));
+        // Each gate reads the ticket, its epic and its dependencies; every other ticket is known by file name only. Done alone holds the report against the `@test:` tags of every ticket, so it asks the load
+        // (`named`) for the tags of the others too: without them it names a case another ticket traces as untraced.
+        setCode(gate(preflight(opts, 'checkout', { only: id, ...(which === 'done' ? { named: true } : {}) }), which, id, options));
       });
   }
 
@@ -757,7 +760,13 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     .description('fetch, then remove the worktree, the local branch and the origin branch of each ticket done on the default branch, delete the worktree and branches of tickets dropped there when nothing is lost, and prune stale remote refs, naming what is removed, deleted or kept; with --dry-run it prints the same lines and removes and deletes nothing')
     .option('--dry-run', 'print what a real clean would remove or delete, and remove or delete nothing; it still fetches, and it assumes each git step succeeds')
     .option('--after-merge <id>', "after the ticket's pull request merged, from outside its worktree: first drop this Claude Code session's hold on <id>, then the usual clean with every guard; refused (exit 2) when run inside <id>'s worktree, and no other hold is touched")
-    .action((o: { dryRun?: boolean; afterMerge?: string }) => {
+    .addOption(new Option('--log', 'print what the cleans of session starts did on this machine, and fetch, remove and lock nothing').conflicts(['dryRun', 'afterMerge']))
+    .action((o: { dryRun?: boolean; afterMerge?: string; log?: boolean }) => {
+      // reading the log needs the pin checked and no ticket read
+      if (o.log === true) {
+        setCode(worktreeCleanLog(preflight(opts, 'light')));
+        return;
+      }
       setCode(worktreeClean(preflight(opts), { ...(o.dryRun === true ? { dry: 'online' as const } : {}), ...(o.afterMerge === undefined ? {} : { afterMerge: o.afterMerge }) }));
     });
   worktree
@@ -968,8 +977,11 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
       const ctx = preflight(opts, 'stage', { ...(event === 'subagent-start' ? { only: { active: true } as const } : {}), root });
       setCode(hook(ctx, event as (typeof HOOK_EVENTS)[number]));
       if (event === 'session-start') {
-        const line = await upgradeNotice(ctx.snapshot.config?.accord);
-        if (line !== undefined) opts.stdout.write(line + '\nsay the line above to the owner in your first reply of this session\n');
+        const notice = await sessionNotice(ctx.root, ctx.snapshot.config?.accord);
+        if (notice !== undefined) {
+          opts.stdout.write(notice.line + '\nsay the line above to the owner in your first reply of this session\n');
+          notice.told();
+        }
       }
     });
 

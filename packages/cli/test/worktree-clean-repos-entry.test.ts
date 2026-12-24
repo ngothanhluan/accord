@@ -4,6 +4,7 @@ import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { LANE_BODY, laneTicket } from '../../../test/helpers/lane.js';
+import { readCleanLog } from '../src/load/clean-log.js';
 import { countedOpens } from './helpers/fs-opens.js';
 import { spawnLog } from './helpers/git-spawns.js';
 import { commitAll, gitRun, run, writeFiles } from './helpers/repo.js';
@@ -115,7 +116,9 @@ it('risk:regression the session-start clean resolves tools by its stored path on
   const own = [posix(r.svc), posix(r.tools), toolsWt(r)].map((p) => p.toLowerCase());
   const inOwn = (p: string): boolean => own.some((o) => p.toLowerCase() === o || p.toLowerCase().startsWith(o + '/'));
   const seen = await sessionStart(r);
-  for (const l of MERGED_LINES(r)) expect(lines(seen.out)).toContain(l);
+  // the three removals are routine, so they are read from the clean log of svc
+  const logged = readCleanLog(`${r.svc}/.git/accord`).map((l) => l.text);
+  for (const l of MERGED_LINES(r)) expect(logged).toContain(l);
   expect(seen.cwds.length).toBeGreaterThan(0);
   expect(seen.cwds.filter((c) => !inOwn(c))).toEqual([]);
   const parent = posix(r.parent).toLowerCase() + '/';

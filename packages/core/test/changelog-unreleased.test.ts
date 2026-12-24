@@ -21,15 +21,18 @@ const headings = (): string[] => {
 const sectionHeading = (): string =>
   headings().find((h) => /^## 0\.31\.0 — \d{4}-\d{2}-\d{2}$/.test(h)) ?? headings().find((h) => h === '## Unreleased') ?? '';
 
-/** The lines under that heading, up to the next `## ` heading. */
-const unreleased = (): string[] => {
+/** The lines under a `## ` heading, up to the next one. */
+const linesUnder = (heading: string): string[] => {
   const lines = text.split('\n');
-  const start = lines.indexOf(sectionHeading());
+  const start = lines.indexOf(heading);
   if (start < 0) return [];
   const rest = lines.slice(start + 1);
   const end = rest.findIndex((l) => l.startsWith('## '));
   return end < 0 ? rest : rest.slice(0, end);
 };
+
+/** The lines of the onboarding release's section. */
+const unreleased = (): string[] => linesUnder(sectionHeading());
 
 /** The text of one part of the Unreleased section, whitespace collapsed. */
 const part = (name: string): string => {
@@ -121,8 +124,9 @@ it('risk:regression Fixes holds a bullet or - None.', () => {
 });
 
 it('risk:regression the section holds no private planning id and no draft wording', () => {
-  const body = unreleased().join('\n');
-  expect(body.length, 'there is no Unreleased section to read').toBeGreaterThan(0);
+  // the notes no release has shipped are the first section, whatever release the other cases read
+  const body = linesUnder(headings()[0] ?? '').join('\n');
+  expect(body.length, 'CHANGELOG.md has no ## section to read').toBeGreaterThan(0);
   expect(body).not.toMatch(/\bD-\d+/);
   expect(body).not.toMatch(/\bPhase \d/);
   expect(body).not.toMatch(/\b13-\d{2}\b/);

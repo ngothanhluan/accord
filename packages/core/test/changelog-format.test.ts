@@ -115,10 +115,28 @@ it('risk:parsing no Changes to watch bullet starts with a pronoun that has nothi
   }
 });
 
+/** An id of the private planning files, or a ticket id, as the notes of a release must not hold one. */
+const PRIVATE_ID = /\b(?:D-\d+|R\d+|T-\d+-\d+|WR-\d+|CR-\d+|IN-\d+|ST-LN-\d+|BUG-LN-\d+)\b|\bPhase \d|\bplan \d+\b/;
+
+/** The first `## ` section of the notes: the one no release has shipped, or the newest one in the pull request that renames it. */
+const unshipped = (notes: string): string => {
+  const lines = outsideFence(notes);
+  const from = lines.findIndex((l) => l.startsWith('## '));
+  if (from < 0) return '';
+  const end = lines.findIndex((l, i) => i > from && l.startsWith('## '));
+  return lines.slice(from, end < 0 ? undefined : end).join('\n');
+};
+
 it('risk:security the section of notes no release has shipped holds no private planning id, such as a decision, research or threat number, a phase or a plan', () => {
-  // `## Unreleased` before the release pull request renames it, `## 0.31.0 — <date>` after
-  const from = Math.max(text.indexOf('\n## Unreleased\n'), text.search(/\n## 0\.31\.0 — \d{4}-\d{2}-\d{2}\n/));
-  const unreleased = text.slice(from, text.indexOf('\n## ', from + 1));
-  expect(unreleased.length, 'CHANGELOG.md has no Unreleased or 0.31.0 section').toBeGreaterThan(100);
-  expect(unreleased).not.toMatch(/\b(?:D-\d+|R\d+|T-\d+-\d+|WR-\d+|CR-\d+|IN-\d+|ST-LN-\d+|BUG-LN-\d+)\b|\bPhase \d|\bplan \d+\b/);
+  const section = unshipped(text);
+  expect(section.length, 'CHANGELOG.md has no ## section').toBeGreaterThan(100);
+  expect(section).not.toMatch(PRIVATE_ID);
+});
+
+it('risk:security a private planning id planted in the first section of a copy of the notes is refused', () => {
+  for (const id of ['D-99', 'T-99-01', 'Phase 9', 'BUG-LN-99']) {
+    const planted = text.replace(/^## [^\n]*$/m, (heading) => `${heading}\n\n- A line that names ${id}.`);
+    expect(planted, 'the copy holds nothing planted').not.toBe(text);
+    expect(unshipped(planted), `${id} passes the guard`).toMatch(PRIVATE_ID);
+  }
 });

@@ -45,6 +45,7 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - A checkout left on an old branch is no longer told of a release that origin's default branch already pins: the line at a session start and in `accord dashboard` compares with that pin.
 - The worktree clean keeps a branch that a worktree is bisecting from, and does not remove a worktree in the middle of a bisect.
 - The worktree clean deletes the branch it names and never the one a symbolic ref points at.
+- The command `accord audit` suggests to delete a local branch names `--no-deref`, so running it on an alias removes the alias and not the branch it points at.
 
 ## 0.37.0 — 2026-12-23
 

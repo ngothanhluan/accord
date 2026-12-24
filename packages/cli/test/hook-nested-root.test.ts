@@ -2,7 +2,7 @@
 // ticket in work and its stage line from the repository around it that holds `accord/`. A repository that has its own `accord/` folder is never passed over for an outer one.
 // The off switch, quiet mode and the wake file answer for that same repository, and a typed `off` or `on` that no hook there would read refuses and names the folder where it works.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -373,6 +373,47 @@ it('risk:regression off and on work as before where the hooks read the marker th
   expect((await run(['on'], inside)).code).toBe(0);
   expect(existsSync(markerOf(repo))).toBe(false);
 });
+
+/** `.worktrees/rel`: a worktree of the same clone, inside it, on a branch cut before accord was there and merged into main through a second parent. */
+function nestedOld(c: Clone): string {
+  c.git('switch', '-q', '-c', 'release/0.1', 'main');
+  c.git('rm', '-r', '-q', 'accord');
+  writeFiles(c.root, { 'src/keep.txt': 'keep\n' });
+  c.git('add', '-A');
+  c.git('commit', '-q', '-m', 'before accord');
+  c.git('switch', '-q', 'main');
+  c.git('merge', '-q', '-s', 'ours', '--no-ff', '-m', 'merge release/0.1', 'release/0.1');
+  c.git('push', '-q', 'origin', 'main', 'release/0.1');
+  const rel = `${c.root}/.worktrees/rel`;
+  c.git('worktree', 'add', '-q', rel, 'release/0.1');
+  return rel;
+}
+
+it.each(['', '/src'])('risk:data-loss a session standing in a nested worktree without accord/%s keeps that worktree and its branch', async (below) => {
+  const c = makeClone();
+  clones.push(c);
+  const rel = nestedOld(c);
+  const r = await hookIn('session-start', rel + below, { source: 'startup' });
+  expect(r.code).toBe(0);
+  expect(r.out).toContain(`kept ${rel}: this session's worktree`);
+  expect(existsSync(`${rel}/src/keep.txt`)).toBe(true);
+  expect(c.git('worktree', 'list', '--porcelain')).toContain(`worktree ${rel}\n`);
+  expect(c.git('rev-parse', '--verify', 'refs/heads/release/0.1').trim()).not.toBe('');
+}, 120_000);
+
+it('risk:data-loss a session standing in a folder git forgot, inside the main checkout, keeps that folder', async () => {
+  const c = makeClone();
+  clones.push(c);
+  doneOnRemote(c, ['ST-9']);
+  const left = `${c.root}/.worktrees/left`;
+  mkdirSync(`${left}/empty`, { recursive: true });
+  mkdirSync(`${c.root}/.git/accord`, { recursive: true });
+  writeFileSync(`${c.root}/.git/accord/worktrees`, `ST-9\t${left}\n`);
+  const r = await hookIn('session-start', left, { source: 'startup' });
+  expect(r.code).toBe(0);
+  expect(r.out).toContain(`kept ${left}: this session's worktree`);
+  expect(existsSync(`${left}/empty`)).toBe(true);
+}, 120_000);
 
 it.each(['session-start', 'subagent-start'])('risk:complex-branching a %s hook ends when GIT_DIR and GIT_WORK_TREE make git give one top level from every folder', (event) => {
   const repo = bare();

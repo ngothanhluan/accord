@@ -163,7 +163,7 @@ function sessionClean(ctx: CommandContext, event: 'session-start' | 'session-res
     const root = hookFolder(ctx, input?.cwd);
     // a repository with no accord/ in it or around it is not accord's to clean: no fetch and no clean there
     if (root !== ctx.root && !existsSync(join(root, 'accord'))) return;
-    const c: CommandContext = { ...ctx, root, stdout: out };
+    const c: CommandContext = { ...ctx, root, stdout: out, ...(input?.cwd === undefined ? {} : { sessionDir: input.cwd }) };
     if (root !== ctx.root) {
       // another repository than the one the launch loaded: its own config and tickets judge it, whether or not the fetch succeeds; a failed load removes nothing
       c.snapshot = loadSnapshot(loadFromFs(root));

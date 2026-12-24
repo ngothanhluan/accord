@@ -1,6 +1,6 @@
 // ST-LN-7 `accord worktree`: each ticket works in its own git worktree, a sibling folder of the main checkout.
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import type { Dirent } from 'node:fs';
 import { resolve } from 'node:path';
 import { branchFieldsOf, branchGlob, branchIdCandidates, branchTypesOf, changeProblem, DEFAULT_BRANCH_TEMPLATE, firstMainSlice, forbiddenLines, isArchivedId, isResearchPath, isSha, isSideBranchTip, knownTicketId, loadConfig, loadSnapshot, mapLayoutOf, mapPathOf, parseRepoUrl, pinBefore, pinOf, progressPushTarget, REPO_NAME, renderBranch, renderSubject, RULESET_FROM, rulesetOfTicket, SAFE_ID, setFrontmatterKey, shaEqual, statusRows, subjectsFor, trackerKeyOf, trailerReason, workOf } from '@accord-dev/accord-core';
@@ -8,6 +8,7 @@ import type { AccordConfig, RepoSnapshot } from '@accord-dev/accord-core';
 import type { ContentMemo } from '../load/fs.js';
 import { gitClaimFacts } from '../load/claim-facts.js';
 import { gitDirsOf, isOff } from '../load/gitdir.js';
+import { windowsForm } from '../load/git-spawn.js';
 import { readCleanFacts } from '../load/clean-facts.js';
 import type { CleanFacts, ResearchAnswers } from '../load/clean-facts.js';
 import { addedSubjects, contentSinceOf, currentBranch, droppedOn, gitDefaultRef, gitFilesAt, gitUnpushedCommits, gitUserEmail, loadFromFs, loadWithBranch, snapshotAt, sliceKnownIn, ticketOfBranch, UsageError } from '../load/fs.js';
@@ -1654,7 +1655,7 @@ function passGuards(ctx: CommandContext, w: PrunableEntry, id: string, s: GuardS
   const say = (text: string): void => cleanSay(ctx, repo === undefined ? text : `${text} (repository ${repo})`);
   // readList already named a worktree whose folder is missing
   if (w.prunable !== undefined) return undefined;
-  if (norm(w.path) === norm(ctx.root)) {
+  if (norm(w.path) === norm(ctx.root) || sessionStandsIn(ctx, w.path)) {
     say(`kept ${w.path}: this session's worktree`);
     return undefined;
   }
@@ -2156,7 +2157,7 @@ function cleanForgotten(ctx: CommandContext, path: string, s: GuardState): boole
   if (s.seen.judged?.has(norm(path)) === true) return false;
   const root = norm(ctx.root);
   const here = norm(path);
-  if (root === here || root.startsWith(here + '/')) {
+  if (root === here || root.startsWith(here + '/') || sessionStandsIn(ctx, path)) {
     folderLine(ctx, s.seen, path, `kept ${path}: this session's worktree`);
     return false;
   }
@@ -2573,6 +2574,21 @@ function bisectBranch(dir: string | undefined): string | undefined {
 /** The worktree of `list`, of the clone at `clone`, that is bisecting from `branch`; one whose folder is missing is read from its record in the clone. File reads only. */
 function bisecting(clone: string, list: readonly PrunableEntry[], branch: string): string | undefined {
   return list.find((w) => bisectBranch(w.prunable === undefined ? gitDirsOf(w.path)?.gitDir : adminFolderOf(clone, w.path)) === branch)?.path;
+}
+
+/** True when the session's folder is `path` or lies inside it; both are compared with their links and short names resolved, as far as they can be. */
+function sessionStandsIn(ctx: CommandContext, path: string): boolean {
+  if (ctx.sessionDir === undefined) return false;
+  const real = (p: string): string => {
+    try {
+      return norm(realpathSync.native(windowsForm(p)));
+    } catch {
+      return norm(windowsForm(p));
+    }
+  };
+  const at = real(ctx.sessionDir);
+  const dir = real(path);
+  return at === dir || at.startsWith(dir + '/');
 }
 
 /** The branch a worktree's stopped rebase is rebuilding, or undefined. */

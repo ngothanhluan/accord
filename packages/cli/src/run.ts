@@ -96,6 +96,8 @@ export interface CommandContext {
   stderr: NodeJS.WritableStream;
   env: NodeJS.ProcessEnv;
   stdin?: string;
+  /** The folder the session stands in, set only by the session hook's clean: a hook may act on a repository around that folder, and the clean keeps the folder that holds it. */
+  sessionDir?: string;
   /** ST-LN-63: `core.sshCommand` per folder, filled by the first network git call of the run and kept across a reload. */
   ssh?: Map<string, string>;
   /** ST-LN-63: set by a light preflight (pick-up, `new ticket --worktree`); `fetchOrigin` finishes the full load from it and returns a context without it. */

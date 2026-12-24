@@ -7,6 +7,7 @@ import { headingKey, stripHtmlComments } from '../load/sections.js';
 import type { Lane, RepoSnapshot } from '../model/snapshot.js';
 import { reviewSummary } from './review.js';
 import type { ReviewSummary } from './review.js';
+import type { StageTime } from './stage-times.js';
 import { statusRows } from './rows.js';
 import { planChanged, planReadyDue, progressOf } from './stage.js';
 import type { Stage } from './stage.js';
@@ -44,6 +45,7 @@ export interface TicketDetail {
   stagesOff?: string[]; // Phase 08.7 D-07: the stages the team turned off for this ticket's lane, the row's own list; absent when none is off
   review?: ReviewSummary; // Phase 08.7 D-04: the review rounds counted per round and severity; absent without a review record
   log?: TicketLogEntry[]; // Phase 08.7 D-04: filled by the CLI host (08.7-05), never by core
+  stageTimes?: StageTime[]; // how long each finished stage took, from commit times; filled by the CLI host, never by core, and absent when no stage has both boundary commits
   warnings?: TicketWarning[]; // Phase 08.8.1 D-05, D-02: why the stage cannot be trusted; absent when there is none
   now?: { task: number; title: string }; // Phase 08.8.1 L-06: at build only, the lowest task without a done line, the one `accord anchor` names as next
   tasks?: TicketTask[]; // Phase 08.8.1 L-07: the plan's tasks in order; absent at intent, with no plan task, or with the plan stage off

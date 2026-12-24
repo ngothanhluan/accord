@@ -321,6 +321,8 @@ export { anchorText, stageFileOf } from './status/anchor.js';
 export type { AnchorSlice } from './status/anchor.js';
 export { EPIC_LESSONS, EPIC_ROLES, epicBlock } from './status/epic.js';
 export { ticketDetail, ticketWarnings } from './status/show.js';
+export { LONG_GAP_SECONDS, stageTimes, stageTimeText } from './status/stage-times.js';
+export type { StageBoundaries, StageTime } from './status/stage-times.js';
 export { approvalShort, approvalView } from './status/approval.js';
 export type { CriterionDetail, CriterionLabel, TicketDetail, TicketLogEntry, TicketTask, TicketWarning } from './status/show.js';
 // Phase 08.7 D-04: the review rounds of one ticket, counted for the flightdeck pane.

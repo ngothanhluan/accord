@@ -12,6 +12,7 @@ import type { Clone } from './helpers/worktree.js';
 // Every git call stays real. A call of `gh` is recorded and answered here, so no test reaches a real one.
 const spawned = vi.hoisted(() => ({
   beforePush: undefined as (() => void) | undefined,
+  dropReply: false,
   gh: [] as { args: string[]; env: Record<string, string | undefined> }[],
   answer: (() => '') as (args: string[]) => string | Error,
 }));
@@ -25,7 +26,14 @@ vi.mock('node:child_process', async (importOriginal) => {
         spawned.beforePush = undefined; // the pushes of `move` itself go straight through
         move();
       }
-      if (file !== 'gh') return (actual.execFileSync as unknown as (...a: unknown[]) => unknown)(file, args, opts);
+      if (file !== 'gh') {
+        const said = (actual.execFileSync as unknown as (...a: unknown[]) => unknown)(file, args, opts);
+        if (spawned.dropReply && file === 'git' && args.includes('push')) {
+          spawned.dropReply = false; // origin took the push; only the reply is lost
+          throw Object.assign(new Error('Command failed: git push'), { stderr: 'fatal: the remote end hung up unexpectedly' });
+        }
+        return said;
+      }
       spawned.gh.push({ args, env: (opts as { env?: Record<string, string | undefined> }).env ?? {} });
       const out = spawned.answer(args);
       if (out instanceof Error) throw out;
@@ -71,7 +79,9 @@ afterAll(() => tpl.cleanupAll());
 afterEach(() => {
   notes.text = undefined;
   spawned.beforePush = undefined;
+  spawned.dropReply = false;
   spawned.gh.length = 0;
+  vi.unstubAllEnvs();
   for (const c of clones.splice(0)) c.cleanupAll();
 });
 
@@ -291,6 +301,40 @@ it('risk:regression both steps again after a new commit on the default branch re
   expect(gitRun(c.remote, 'rev-parse', second + '^').trim()).toBe(tip);
   expect(lines(r.out).at(-1)).toBe(`pull request: ${URL7} (already open)`);
   expect(creates()).toHaveLength(1);
+});
+
+const OTHER_IDENTITIES: [string, (c: Clone) => void][] = [
+  ['author.email differs from user.email', (c) => c.git('config', 'author.email', 'rev+author@example.invalid')],
+  ['committer.email differs from user.email', (c) => c.git('config', 'committer.email', 'rev+committer@example.invalid')],
+  ['the shell exports GIT_AUTHOR_EMAIL alone', () => vi.stubEnv('GIT_AUTHOR_EMAIL', 'agent@example.invalid')],
+  ['the shell exports GIT_AUTHOR_DATE alone', () => vi.stubEnv('GIT_AUTHOR_DATE', '@1700000000 +0000')],
+];
+
+it.each(OTHER_IDENTITIES)('risk:regression a second push replaces the commit accord made when %s', async (_, setUp) => {
+  const c = fresh();
+  setUp(c);
+  await bothSteps(c);
+  const first = onOrigin(c);
+  const o = c.others[0]!;
+  writeFiles(o, { 'later.txt': 'later\n' });
+  commitMsg(o, 'later');
+  gitRun(o, 'push', '-q', 'origin', 'main');
+
+  await bothSteps(c);
+  expect(onOrigin(c)).not.toBe(first);
+  expect(onOrigin(c)).toBe(heldCommit(c, v));
+});
+
+it('risk:regression a push origin took but git reported as failed goes on to the pull request', async () => {
+  const c = fresh();
+  await firstRun(c);
+  spawned.dropReply = true;
+
+  const r = await push(c);
+  expect(r.code, r.err).toBe(0);
+  expect(spawned.dropReply).toBe(false);
+  expect(onOrigin(c)).toBe(heldCommit(c, v));
+  expect(lines(r.out).at(-1)).toBe(`pull request: ${URL7}`);
 });
 
 it('risk:data-loss a fix a teammate pushed on top stays, and both commits are listed', async () => {

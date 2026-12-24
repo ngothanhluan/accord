@@ -18,6 +18,7 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - The first upgrade to this release still runs on the older skill text, so no pull request opens by itself. Read the changes, then tell the session to run the command that stands on the last line of the output, or type it yourself in a terminal at the repository root. The command holds `upgrade --push`: it pushes the branch and opens the pull request, or prints the next step when `gh` cannot.
 - `accord upgrade` no longer pushes: it makes its commit on this machine, shows the changes and prints the second command. A script that read `branch:` or `body-file:` from the output finds them after `--push`.
 - A second upgrade run replaces `upgrade/<version>` on origin when the only commit there is the one accord made under your email, and stops and lists the commits when the branch holds anything else. An edit of that commit with your own `git commit --amend --reset-author` is not told apart from it, so the next `--push` replaces it; a commit added on top stays.
+- The upgrade commit is authored and committed under the identity git commits under, so a separate `author.email` or `GIT_AUTHOR_*` value is not used for it.
 - A team that lowers the pin by hand, while the committed hooks still name the newer version, now meets a refusal of `accord init`: delete those hooks and run `init` again, or run `accord skills sync`, which writes the hooks of the pinned version as before.
 - A hook that finds another session installing the same version now waits up to 240 seconds, as long as one install may take.
 - A relative `XDG_CACHE_HOME` or `LOCALAPPDATA` is ignored, so a cache made under such a path is filled again in the default folder. When the home folder is not an absolute path either, the launcher runs nothing and prints one line.
@@ -31,6 +32,7 @@ Each section lists what changes for tickets in flight and for repositories pinne
 
 ### Fixes
 
+- The push of `accord upgrade` sends its branch and nothing else: with `push.followTags` set it no longer sends local tags that nobody was shown, and `push.recurseSubmodules` no longer changes what is pushed.
 - A second `accord upgrade` no longer needs the branch `upgrade/<version>` deleted by hand.
 - The upgrade skill no longer writes the pull request body itself, which had left pull requests without the changes to watch: accord takes the body from its own notes.
 - `accord init` no longer rewrites hooks of a newer version to its own when `accord/config.yml` is missing or pins the running version: it writes nothing, exits 2 and says what to run or change.

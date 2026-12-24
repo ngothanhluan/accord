@@ -36,7 +36,7 @@ import {
 import type { ProductRead } from '@accord-dev/accord-core';
 import pkg from '../../package.json' with { type: 'json' };
 import { ownChangelog } from '../changelog.js';
-import { gitDefaultRef, gitFilesAt, gitUserEmail, loadRefInput, UsageError } from '../load/fs.js';
+import { gitDefaultRef, gitFilesAt, loadRefInput, UsageError } from '../load/fs.js';
 import { ghFirstLine, ghRepoOf, ghRun } from '../load/gh.js';
 import { readProductText } from '../load/product.js';
 import { originOf } from '../load/repos.js';
@@ -146,7 +146,7 @@ const LISTED = 20;
 /**
  * Refuses unless upgrade/<version> on origin, at `there`, is the one commit accord made for this person, which is all a push may replace: exactly one commit
  * the default branch does not have, with the upgrade's subject, authored and committed under one name, email and date (an amend or a rebase moves the
- * committer), and under this person's email. The refusal lists what stands there.
+ * committer), and under the email git commits under here. The refusal lists what stands there.
  */
 function onlyOwnUpgrade(root: string, ssh: Map<string, string>, ref: string, branch: string, there: string): void {
   const v = pkg.version;
@@ -164,7 +164,7 @@ function onlyOwnUpgrade(root: string, ssh: Map<string, string>, ref: string, bra
     throw new UsageError(`upgrade/${v} on origin is at ${there}, with no commit of its own${NOT_PUSHED}: delete that branch on the host if nobody needs it, then run ${again} again`);
   }
   const [, an, ae, ad, cn, ce, cd, subject] = commits[0]!;
-  const me = gitUserEmail(root).toLowerCase();
+  const me = committer(root).email.toLowerCase();
   const own = commits.length === 1 && subject === `upgrade: accord ${v}` && an === cn && ae === ce && ad === cd && me !== '' && ae!.toLowerCase() === me;
   if (own) return;
   const listed = commits.slice(0, LISTED).map(([h, who, , , , , , s]) => shown(`  ${h} ${who!.slice(0, 100)}: ${s!.slice(0, 200)}`));
@@ -176,6 +176,17 @@ function onlyOwnUpgrade(root: string, ssh: Map<string, string>, ref: string, bra
       `look at that branch and its pull request, or delete it on the host if nobody needs it, then run ${again} again`,
     ].join('\n'),
   );
+}
+
+/**
+ * The identity git commits under here and the time it would stamp now: `committer.*` and the `GIT_COMMITTER_*` variables count, which `user.email` alone does not say.
+ * The upgrade commit takes both its author and its committer from this one read, so the replace rule knows accord's own commit again.
+ */
+function committer(root: string): { name: string; email: string; at: number; zone: string } {
+  const ident = gitIn(root, ['var', 'GIT_COMMITTER_IDENT']).trim();
+  const said = /^(.*) <(.*)> (\d+) ([+-]\d{4})$/.exec(ident);
+  if (said === null) throw new UsageError('git var GIT_COMMITTER_IDENT gave no identity' + NOTHING);
+  return { name: said[1]!.trim(), email: said[2]!, at: Number(said[3]), zone: said[4]! };
 }
 
 /** The first step: make the upgrade commit, hold it, and show what it changes. Nothing is pushed. */
@@ -276,7 +287,10 @@ export function upgrade(ctx: InitContext): number {
     const retired = RETIRED_FILES.filter((p) => isIntactRender(files[p] ?? ''));
     if (retired.length > 0) gitIn(root, ['update-index', '--force-remove', '--', ...retired], { env });
     const tree = gitIn(root, ['write-tree'], { env }).trim();
-    sha = gitIn(root, ['commit-tree', tree, '-p', base], { input: Buffer.from(`upgrade: accord ${v}\n`, 'utf8') }).trim();
+    const who = committer(root);
+    const when = `@${who.at} ${who.zone}`;
+    const as = { ...process.env, GIT_AUTHOR_NAME: who.name, GIT_AUTHOR_EMAIL: who.email, GIT_AUTHOR_DATE: when, GIT_COMMITTER_DATE: when };
+    sha = gitIn(root, ['commit-tree', tree, '-p', base], { env: as, input: Buffer.from(`upgrade: accord ${v}\n`, 'utf8') }).trim();
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
@@ -348,13 +362,19 @@ export function pushUpgrade(ctx: InitContext): number {
   } catch {
     throw new UsageError(`no upgrade commit for accord ${v} in this clone - run ${command(v)} --expect ${v} first; nothing was pushed`);
   }
+  // a force push may have taken commits off the default branch since the first step: a push of the held commit would bring them back
+  if (!gitOk(root, ['merge-base', '--is-ancestor', sha + '^', ref])) {
+    throw new UsageError(`${short} was rewritten after the upgrade commit was made - run ${command(v)} --expect ${v} again; nothing was pushed`);
+  }
   const branch = 'refs/heads/upgrade/' + v;
   const there = onOrigin(root, ssh, branch, NOT_PUSHED);
   if (there !== sha) {
     if (there !== undefined) onlyOwnUpgrade(root, ssh, ref, branch, there);
     try {
       // the lease names the sha that was judged, or none when there was no branch, so origin refuses the push when anything moved since
-      gitNoPrompt(root, ['push', `--force-with-lease=${branch}:${there ?? ''}`, 'origin', sha + ':' + branch], undefined, ssh);
+      // the person's config may not add a tag to what goes out, nor turn the push into one of submodules alone
+      const only = ['--no-follow-tags', '--recurse-submodules=no'];
+      gitNoPrompt(root, ['push', ...only, `--force-with-lease=${branch}:${there ?? ''}`, 'origin', sha + ':' + branch], undefined, ssh);
     } catch (err) {
       let now = there;
       try {
@@ -363,11 +383,14 @@ export function pushUpgrade(ctx: InitContext): number {
         // origin cannot be read either: what the push said is the thing to report
       }
       const again = `${command(v)} --push --expect ${v}`;
-      throw new UsageError(
-        now === there
-          ? `the push of the upgrade commit ${sha} failed: ${firstLine(err)} - the commit is kept; run ${again} again`
-          : `upgrade/${v} on origin moved after it was read, so nothing was pushed - the commit is kept; run ${again} again to look at what is there now`,
-      );
+      // origin can have taken the push and lost only the reply: then the commit is there and the pull request is what is left
+      if (now !== sha) {
+        throw new UsageError(
+          now === there
+            ? `the push of the upgrade commit ${sha} failed: ${firstLine(err)} - the commit is kept; run ${again} again`
+            : `upgrade/${v} on origin moved after it was read, so nothing was pushed - the commit is kept; run ${again} again to look at what is there now`,
+        );
+      }
     }
   }
   // The body comes from this package's own changelog and never fails the upgrade: the branch is pushed, so a body that cannot be written only leaves the pull request to a person.

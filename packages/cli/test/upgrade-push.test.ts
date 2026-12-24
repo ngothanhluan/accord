@@ -257,6 +257,55 @@ it('risk:data-loss accord upgrade --push stops when upgrade/<version> on origin 
   expect(gitRun(c.remote, 'rev-parse', `upgrade/${v}`).trim()).toBe(there);
 });
 
+it('risk:security the push carries the upgrade branch and no local tag when push.followTags is set', async () => {
+  const c = fresh();
+  c.git('config', 'push.followTags', 'true');
+  c.git('-c', 'tag.gpgSign=false', 'tag', '-a', 'v8.8.8', '-m', 'local only', 'origin/main');
+  await firstRun(c);
+
+  const r = await run(['upgrade', '--push'], c.root);
+  expect(r.code, r.err).toBe(0);
+  expect(gitRun(c.remote, 'rev-parse', `refs/heads/upgrade/${v}`).trim()).toBe(heldCommit(c, v));
+  expect(gitRun(c.remote, 'for-each-ref', 'refs/tags')).toBe('');
+});
+
+it('risk:regression the push sends the upgrade branch when push.recurseSubmodules says to push only submodules', async () => {
+  const c = fresh();
+  c.git('config', 'push.recurseSubmodules', 'only');
+  await firstRun(c);
+
+  const r = await run(['upgrade', '--push'], c.root);
+  expect(r.code, r.err).toBe(0);
+  expect(gitRun(c.remote, 'for-each-ref', '--format=%(objectname)', 'refs/heads/upgrade').trim()).toBe(heldCommit(c, v));
+});
+
+it('risk:security accord upgrade --push pushes nothing once a force push took a commit under the upgrade off the default branch', async () => {
+  const c = fresh();
+  onMain(c, { 'secret.txt': 'secret\n' }, 'add a secret');
+  await firstRun(c);
+  const o = c.others[0]!;
+  gitRun(o, 'reset', '-q', '--hard', 'HEAD~1');
+  gitRun(o, 'push', '-q', '-f', 'origin', 'main');
+  const before = refs(c);
+
+  const r = await run(['upgrade', '--push'], c.root);
+  expect(r.code, r.out + r.err).toBe(2);
+  expect(r.out).toBe('');
+  expect(r.err).toBe(`main was rewritten after the upgrade commit was made - run ${FIRST} again; nothing was pushed\n`);
+  expect(refs(c)).toBe(before);
+});
+
+it('risk:regression accord upgrade --push still pushes the shown commit after the default branch moved forward', async () => {
+  const c = fresh();
+  await firstRun(c);
+  const sha = heldCommit(c, v);
+  onMain(c, { 'later.txt': 'later\n' }, 'later');
+
+  const r = await run(['upgrade', '--push'], c.root);
+  expect(r.code, r.err).toBe(0);
+  expect(gitRun(c.remote, 'rev-parse', `upgrade/${v}`).trim()).toBe(sha);
+});
+
 it('risk:regression accord upgrade --push goes on without a push when origin already holds that very commit', async () => {
   const c = fresh();
   await firstRun(c);

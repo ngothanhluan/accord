@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import type { Dirent } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { branchFieldsOf, branchGlob, branchIdCandidates, branchTypesOf, changeProblem, DEFAULT_BRANCH_TEMPLATE, firstMainSlice, forbiddenLines, isArchivedId, isResearchPath, isSha, isSideBranchTip, knownTicketId, loadConfig, loadSnapshot, mapLayoutOf, mapPathOf, parseRepoUrl, pinBefore, pinOf, progressPushTarget, REPO_NAME, renderBranch, renderSubject, RULESET_FROM, rulesetOfTicket, SAFE_ID, setFrontmatterKey, shaEqual, statusRows, subjectsFor, trackerKeyOf, trailerReason, workOf } from '@accord-dev/accord-core';
 import type { AccordConfig, RepoSnapshot } from '@accord-dev/accord-core';
 import type { ContentMemo } from '../load/fs.js';
@@ -2571,9 +2571,29 @@ function bisectBranch(dir: string | undefined): string | undefined {
   }
 }
 
-/** The worktree of `list`, of the clone at `clone`, that is bisecting from `branch`; one whose folder is missing is read from its record in the clone. File reads only. */
+/**
+ * The worktree of the clone at `clone` that is bisecting from `branch`, or undefined; `list` is that clone's worktrees, the main one first. Read from the clone's git folder and the one folder
+ * it holds for each other worktree, so a worktree whose folder is missing counts too. File reads only: a clone with a thousand stale worktrees starts no git process for them.
+ */
 function bisecting(clone: string, list: readonly PrunableEntry[], branch: string): string | undefined {
-  return list.find((w) => bisectBranch(w.prunable === undefined ? gitDirsOf(w.path)?.gitDir : adminFolderOf(clone, w.path)) === branch)?.path;
+  const common = gitDirsOf(clone)?.commonDir;
+  if (common === undefined) return undefined;
+  if (bisectBranch(common) === branch) return list[0]?.path;
+  let names: string[];
+  try {
+    names = readdirSync(resolve(common, 'worktrees'));
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw e;
+  }
+  for (const name of names) {
+    const dir = resolve(common, 'worktrees', name);
+    if (bisectBranch(dir) !== branch) continue;
+    // `gitdir` names the worktree's `.git` file
+    const at = dirname(resolve(dir, readFileSync(resolve(dir, 'gitdir'), 'utf8').trim()));
+    return list.find((w) => norm(w.path) === norm(at))?.path ?? at.replaceAll('\\', '/');
+  }
+  return undefined;
 }
 
 /** True when the session's folder is `path` or lies inside it; both are compared with their links and short names resolved, as far as they can be. */

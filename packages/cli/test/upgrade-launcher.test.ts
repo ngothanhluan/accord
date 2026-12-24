@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
 import { contentHash, initFiles, markerHash, withoutMarker } from '@accord-dev/accord-core';
 import pkg from '../package.json' with { type: 'json' };
 import { cleanup, commitMsg, gitRun, makeEmptyRepo, run, writeFiles } from './helpers/repo.js';
+import { publishHeld } from './helpers/upgrade.js';
 import { copyClone, makeTemplate } from './helpers/worktree.js';
 import type { Clone } from './helpers/worktree.js';
 
@@ -87,6 +88,7 @@ it('risk:regression upgrade replaces the old npx hooks by the launcher form and 
   expect(c.git('status', '--porcelain')).toBe(status);
   expect(existsSync(join(c.root, '.claude'))).toBe(false);
 
+  publishHeld(c, v);
   const p = c.otherClone();
   gitRun(p, 'switch', '-q', `upgrade/${v}`);
   const text = readFileSync(join(p, '.claude/settings.json'), 'utf8');
@@ -105,7 +107,7 @@ it('risk:regression upgrade replaces the old npx hooks by the launcher form and 
   expect(new Set(ids).size).toBe(ids.length);
   expect(hooksOf(settings).filter((h) => h.command === 'echo foreign')).toHaveLength(1);
 
-  // a Windows checkout of the pushed branch may turn LF into CRLF; the hash covers the LF text the command wrote
+  // a Windows checkout of the upgrade branch may turn LF into CRLF; the hash covers the LF text the command wrote
   const launcher = readFileSync(join(p, LAUNCHER), 'utf8').replaceAll('\r\n', '\n');
   expect(launcher).toContain(name);
   expect(launcher).not.toContain('ACCORD_PACKAGE_NAME');

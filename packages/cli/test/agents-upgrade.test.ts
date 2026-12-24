@@ -9,6 +9,7 @@ import { parse } from 'yaml';
 import { loadConfig } from '@accord-dev/accord-core';
 import { CONFIG } from '../../../test/helpers/lane.js';
 import { cleanup, commitMsg, gitRun, makeEmptyRepo, makeRepo, run, writeFiles } from './helpers/repo.js';
+import { heldCommit, publishHeld } from './helpers/upgrade.js';
 import { copyClone, makeTemplate } from './helpers/worktree.js';
 import type { Clone } from './helpers/worktree.js';
 import pkg from '../package.json' with { type: 'json' };
@@ -62,7 +63,8 @@ it('risk:regression accord upgrade keeps agents.executor.mcp and agents.reviewer
   const c = pinnedClone('agents:\n  executor:\n    mcp: [playwright]\n  reviewer:\n    skills: [x]\n');
   const r = await run(['upgrade'], c.root);
   expect(r.code, r.err).toBe(0);
-  expect(r.out).toContain(`branch: upgrade/${v}`);
+  expect(r.out).toContain('commit: ' + heldCommit(c, v));
+  publishHeld(c, v);
 
   const p = c.otherClone();
   clones.push({ ...c, cleanupAll: () => cleanup(p) });
@@ -95,6 +97,7 @@ it('risk:security accord upgrade refuses a locked tool through lint.agents-confi
   expect(r.err).toContain('agents.reviewer');
   expect(r.err).toContain('Write');
   expect(gitRun(c.remote, 'for-each-ref', 'refs/heads/upgrade')).toBe('');
+  expect(c.git('for-each-ref', 'refs/accord-upgrade')).toBe('');
   expect(c.git('rev-parse', 'HEAD')).toBe(head);
   expect(c.git('status', '--porcelain')).toBe(status);
   expect(tree(c.root)).toEqual(before);
@@ -109,6 +112,7 @@ it('risk:security accord upgrade refuses an inline stdio server the same way and
   expect(r.err).toContain('agents.executor');
   expect(r.err).toContain('local');
   expect(gitRun(c.remote, 'for-each-ref', 'refs/heads/upgrade')).toBe('');
+  expect(c.git('for-each-ref', 'refs/accord-upgrade')).toBe('');
   expect(tree(c.root)).toEqual(before);
 });
 

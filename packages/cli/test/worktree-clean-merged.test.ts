@@ -555,3 +555,29 @@ it('risk:data-loss every delete of a local branch in the CLI sources names --no-
   expect(deletes.length).toBeGreaterThanOrEqual(5);
   for (const line of deletes) expect(line).toContain("'--no-deref'");
 });
+
+it('risk:data-loss the clean keeps a branch with no commit of its own that a worktree is bisecting from', async () => {
+  const c = copy();
+  const base = sha(c, 'main');
+  for (const n of ['one', 'two', 'three']) pushMain(c, `${n}.txt`, n + '\n');
+  c.git('fetch', '-q', 'origin');
+  c.git('branch', 'release/1.0', 'origin/main');
+  pushMain(c, 'later.txt', 'later\n');
+  halfwayBisect(c.root, 'release/1.0', base);
+  const { code, out } = await run(['worktree', 'clean'], c.root, {});
+  expect(code).toBe(0);
+  expect(lines(out)).toEqual([withAction(`kept release/1.0: being bisected in ${c.root}`)]);
+  expect(has(c.root, 'refs/heads/release/1.0')).toBe(true);
+  c.git('bisect', 'reset');
+}, 120_000);
+
+it('risk:data-loss the clean never deletes the default branch through an alias of it', async () => {
+  const c = copy();
+  c.git('symbolic-ref', 'refs/heads/release/current', 'refs/heads/main');
+  c.git('switch', '-q', '-c', 'work');
+  const at = sha(c, 'refs/heads/main');
+  const r = await run(['hook', 'session-start'], c.root, {}, JSON.stringify({ session_id: 's-1', cwd: c.root, source: 'startup' }));
+  expect(r.code).toBe(0);
+  expect(sha(c, 'refs/heads/main')).toBe(at);
+  expect(c.git('symbolic-ref', 'refs/heads/release/current').trim()).toBe('refs/heads/main');
+}, 120_000);

@@ -356,7 +356,11 @@ it('risk:concurrency a commit that lands between the look and the push is kept: 
   const o = teammate(c);
   takeBranch(o);
   addCommit(o, 'late.txt', 'late fix');
+  // an hour on, so this run holds another commit than the one on origin and there is something to push, however fast the test runs
+  vi.stubEnv('GIT_COMMITTER_DATE', `@${Math.floor(Date.now() / 1000) + 3600} +0000`);
   await firstRun(c);
+  vi.unstubAllEnvs();
+  expect(heldCommit(c, v)).not.toBe(onOrigin(c));
   let theirs = '';
   spawned.beforePush = () => {
     publish(o);

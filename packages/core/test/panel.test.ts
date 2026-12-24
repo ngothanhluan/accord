@@ -210,6 +210,8 @@ const board = (over: Record<string, unknown> = {}): Record<string, unknown> => (
 const start = { cwd: '.', surface: 'terminal', isInteractive: true };
 // Phase 08.9.2 D-01 D-05: the argv of the pane's one draw-path run, through the launcher at the pinned version
 const DASH = ['node', '/work/repo/.claude/accord.mjs', '9.9.9', 'dashboard', '--json', '--no-fetch'];
+// every process the pane starts runs in the session's root folder, with the same time limit
+const RUN = { timeoutMs: 120000, cwd: '/work/repo' };
 
 it('ac-1 the pane shows the dashboard json on open and after each turn', async () => {
   const h = await host(await loadPanel());
@@ -217,7 +219,7 @@ it('ac-1 the pane shows the dashboard json on open and after each turn', async (
   expect(h.$.command.register).toHaveBeenCalledWith(expect.objectContaining({ name: 'accord-panel' }));
   expect(h.$.ui.open).toHaveBeenCalledWith(expect.objectContaining({ id: 'accord-panel' }));
   expect(h.$.process.run).toHaveBeenCalledTimes(1);
-  expect(h.$.process.run).toHaveBeenCalledWith(DASH, { timeoutMs: 120000 });
+  expect(h.$.process.run).toHaveBeenCalledWith(DASH, RUN);
   expect(h.texts()).toEqual(['Loading…']);
   h.settle({
     stdout: JSON.stringify(
@@ -297,7 +299,7 @@ it('risk:complex-branching the pane opens on an interactive terminal and a deskt
   expect(headless.$.command.register).toHaveBeenCalledTimes(1);
   expect(headless.$.ui.open).toHaveBeenCalledTimes(1);
   expect(headless.$.process.run).toHaveBeenCalledTimes(1);
-  expect(headless.$.process.run).toHaveBeenCalledWith(DASH, { timeoutMs: 120000 });
+  expect(headless.$.process.run).toHaveBeenCalledWith(DASH, RUN);
   await headless.fire('session.attach', { surface: 'desktop', clientId: 'desktop:default' });
   expect(headless.$.ui.open).toHaveBeenCalledTimes(1);
   expect(headless.$.process.run).toHaveBeenCalledTimes(1);
@@ -381,7 +383,7 @@ it('ac-4 pressing a row id opens its detail view with its button and back', asyn
   }
   expect(h.nodes('Text').filter((n) => n.props.underline === true)).toHaveLength(2);
   press(h, 'show:ST-1');
-  await vi.waitFor(() => expect(h.$.process.run).toHaveBeenLastCalledWith(SHOW('ST-1'), { timeoutMs: 120000 }));
+  await vi.waitFor(() => expect(h.$.process.run).toHaveBeenLastCalledWith(SHOW('ST-1'), RUN));
   expect(h.$.command.run).not.toHaveBeenCalled();
   h.settle({ stdout: JSON.stringify(detailOf()) });
   await vi.waitFor(() => {
@@ -1065,7 +1067,7 @@ it('risk:complex-branching keys 1 and 2 switch tabs a picked tab stays and the i
   press(h, 'tab:dashboard');
   await vi.waitFor(() => expect(h.input()).toBeDefined());
   press(h, 'show:ST-2');
-  expect(h.$.process.run).toHaveBeenLastCalledWith(SHOW('ST-2'), { timeoutMs: 120000 });
+  expect(h.$.process.run).toHaveBeenLastCalledWith(SHOW('ST-2'), RUN);
   h.settle({ stdout: JSON.stringify(detailOf({ id: 'ST-2', title: 'Export' })) });
   await vi.waitFor(() => expect(h.buttons().map((b) => b.key)).toContain('back'));
   expect(Object.keys(tabs(h))).toEqual(['tab:ticket', 'tab:dashboard']);
@@ -1441,7 +1443,7 @@ it('risk:concurrency subagent turns start no accord run and an accord subagent e
   expect(calls()).toBe(base);
   await waits[1].fn();
   expect(calls()).toBe(base + 1);
-  expect(h.$.process.run).toHaveBeenLastCalledWith(DASH, { timeoutMs: 120000 });
+  expect(h.$.process.run).toHaveBeenLastCalledWith(DASH, RUN);
   h.settle({ stdout: claimed });
   await vi.waitFor(() => expect(h.inflight()).toBe(0));
 });
@@ -1490,7 +1492,7 @@ it('risk:complex-branching without agent list or clock the pane hides the agents
   const base = bare.$.process.run.mock.calls.length;
   await bare.fire('turn.complete', { agentId: 'a1', durationMs: 5, reason: 'answer' });
   expect(bare.$.process.run.mock.calls.length).toBe(base + 1);
-  expect(bare.$.process.run).toHaveBeenLastCalledWith(DASH, { timeoutMs: 120000 });
+  expect(bare.$.process.run).toHaveBeenLastCalledWith(DASH, RUN);
   expect(bare.timers.map((t) => t.ms)).toEqual([MARK]);
   bare.settle({ stdout: claimed });
   await vi.waitFor(() => expect(bare.inflight()).toBe(0));
@@ -2190,7 +2192,7 @@ it("risk:complex-branching a subagent tool call sets its row's tool and task and
   const base = h.$.process.run.mock.calls.length;
   await h.timers.filter((t) => t.ms === 3000 && !t.cancelled).at(-1)?.fn();
   expect(h.$.process.run.mock.calls.length).toBe(base + 1);
-  expect(h.$.process.run).toHaveBeenLastCalledWith(DASH, { timeoutMs: 120000 });
+  expect(h.$.process.run).toHaveBeenLastCalledWith(DASH, RUN);
   // a hook whose roster write throws still returns what the call returned
   const bad = {
     tool: 'Read',

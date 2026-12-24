@@ -52,6 +52,11 @@ async function loadSettings($) {
 // the rows a wrapped text takes in a pane `columns` wide; one when the pane reports no width
 const rowsAt = (text, columns) => (typeof columns === 'number' && columns > 0 ? Math.max(1, Math.ceil([...text].length / columns)) : 1);
 
+// one row's text, ended with `…` when the pane is narrower
+const cutTo = (text, columns) => (typeof columns === 'number' && columns > 0 && [...text].length > columns ? [...text].slice(0, columns - 1).join('') + '…' : text);
+// what a person who switched accord off for the clone reads when they open the pane; the launcher command works in every tool
+const OFF_NOTICE = 'accord is off for you in this clone: run node .claude/accord.mjs on to switch it on';
+
 // Redraws without ever throwing into a hook
 function redraw($) {
   try {
@@ -210,7 +215,8 @@ async function rootOf($) {
 
 async function cli($, words) {
   const root = rootText ?? (await rootOf($));
-  return $.process.run(['node', root + '/.claude/accord.mjs', 'ACCORD_PACKAGE_VERSION', ...words], { timeoutMs: 120000 });
+  // the root is also the working directory: the CLI looks for its repository there, and a shell `cd` into a nested one must not change which accord folder is read
+  return $.process.run(['node', root + '/.claude/accord.mjs', 'ACCORD_PACKAGE_VERSION', ...words], { timeoutMs: 120000, cwd: root });
 }
 
 // Phase 08.9.2 D-06: the text of the dashboard run the pane draws now. Display only: no gate, record or decision reads it or the cache.
@@ -218,6 +224,11 @@ let drawnText;
 // counts the draw-path runs that settled; a background run that began before the newest one is dropped, since its picture is older than the one drawn
 let generation = 0;
 let fetching = false;
+// counts the pictures the background fetch drew, so a refresh that began before one and then fails says nothing
+let fetchedDraws = 0;
+// the lines above the tabs' content: the message of a refresh that failed while a picture stayed drawn, and whether a typed /accord-panel found accord switched off for the clone
+let refreshError;
+let saysOff = false;
 
 // a path as words joined by `/` with `.` and `..` resolved; a `rel` that starts at a root (a slash, a backslash or a drive) replaces `base`
 function joinPath(base, rel) {
@@ -343,6 +354,7 @@ async function backgroundFetch($) {
     if (fetched.dashboard === undefined) return;
     state = fetched;
     drawnText = run.stdout;
+    fetchedDraws += 1;
     syncTicket($);
     await invalidate($);
     await writeCache($, await rootOf($), drawnText);
@@ -368,20 +380,34 @@ async function refresh($) {
   try {
     do {
       again = false;
+      const began = fetchedDraws;
+      let good = false;
+      // a failure replaces the state only while nothing is drawn; beside a drawn picture it is kept as one line, unless a newer picture was drawn during this run
+      const failed = (result) => {
+        if (fetchedDraws !== began) return;
+        if (state?.dashboard === undefined) state = result;
+        else refreshError = result.message;
+      };
       try {
         // Phase 08.9.2 D-05: the draw path is one run from local refs; the claimed ticket's detail comes in the same output as `currentDetail`
         const run = await cli($, ['dashboard', '--json', '--no-fetch']);
-        state = outcome(run);
+        const result = outcome(run);
         generation += 1;
-        if (state.dashboard !== undefined) drawnText = run.stdout;
+        good = result.dashboard !== undefined;
+        if (good) {
+          state = result;
+          drawnText = run.stdout;
+          refreshError = undefined;
+        } else failed(result);
       } catch (err) {
-        state = failure(err);
+        failed(failure(err));
       }
+      if (saysOff) saysOff = await isOff($, await rootOf($).catch(() => ''));
       syncTicket($);
       await reconcile($);
       await invalidate($);
       // Phase 08.9.2 D-06: what was drawn is saved, then the run that fetches starts in the background
-      if (state.dashboard !== undefined) {
+      if (good) {
         await guarded(async () => writeCache($, await rootOf($), drawnText));
         void backgroundFetch($);
       }
@@ -741,6 +767,8 @@ export function register(on) {
     await readList($);
     await loadSettings($);
     await primeFromCache($);
+    // only here, where the person asked for the pane: a session start stays silent for a person who switched accord off
+    saysOff = await isOff($, await rootOf($).catch(() => ''));
     settling = true;
     let opened;
     try {
@@ -846,7 +874,14 @@ export function register(on) {
     ensureFrames($, widget);
     // Phase 15 D-18: a draw of the placed pane starts the mark timer when none runs (a reopened pane), unless an open is still settling
     if (!settling) void ensureMarkTimer($);
-    if (widget) return Box({ flexDirection: 'column', children: widgetView({ state, ticket, running: runningAgents() }).map((line) => Text({ children: [line] })) });
+    const columns = e.props?.bodyColumns;
+    // the off line wraps in a narrow pane so its command is never cut; the failure is one row
+    const notices = [
+      ...(saysOff ? [{ text: OFF_NOTICE, wrap: 'wrap' }] : []),
+      ...(refreshError === undefined ? [] : [{ text: cutTo('refresh failed: ' + (refreshError.split('\n').map(clean).find((l) => l !== '') ?? ''), columns), wrap: 'truncate' }]),
+    ];
+    const noticeEls = notices.map((n) => Text({ color: 'warning', wrap: n.wrap, children: [n.text] }));
+    if (widget) return Box({ flexDirection: 'column', children: [...noticeEls, ...widgetView({ state, ticket, running: runningAgents() }).map((line) => Text({ children: [line] }))] });
     const children = [];
     const redrawNow = () => void $.ui.invalidate('ui.render');
     // Phase 08.8.1-07 L-03, L-02, L-01: the settings view. A field holds what its person typed until Enter; a refusal keeps the old value and says why under the row. `s` typed into a field is text: the pane has no key handler of its own.
@@ -990,6 +1025,7 @@ export function register(on) {
         }),
       );
     }
+    children.push(...noticeEls);
     if (ticket !== undefined && settingsOpen) {
       children.push(...settingsParts());
       return Box({ flexDirection: 'column', children });
@@ -1006,7 +1042,7 @@ export function register(on) {
       const viewArgs = { ticket, now: Math.floor(nowMs / 1000), nowMs, agents: [...roster].map(([key, a]) => ({ key, ...a })), waiting, settings, motion };
       const tv = ticketView(viewArgs);
       // Phase 08.8.1 L-07: the rows drawn above the LOG block, counted as the blocks are built (the tabs row, one row or more when it wraps; a bordered block is its rows plus two borders and a heading), so the log can take the rows the pane has left
-      let used = ticket !== undefined ? tabsRows : 0;
+      let used = (ticket !== undefined ? tabsRows : 0) + notices.reduce((n, line) => n + rowsAt(line.text, columns), 0);
       if (tv.message) {
         for (const line of tv.message) children.push(Text({ children: [line] }));
       } else {

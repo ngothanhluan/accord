@@ -10,7 +10,7 @@ Each section lists what changes for tickets in flight and for repositories pinne
 
 - The launcher keeps five cached versions of accord, the running one and the four others used last, so a version that a repository on this machine still uses is not removed because newer ones were installed.
 - Accord's hooks work from a nested git repository that holds no `accord/`, such as a private planning folder: they act on the accord repository around it, for the rules, the anchor, the stage line, the off switch, quiet mode and the worktree clean.
-- `accord worktree clean --log` prints what the cleans of session starts did on this machine, the last 200 lines, and fetches, removes and locks nothing. The text of `accord dashboard` offers it in one line while the log holds an entry.
+- `accord worktree clean --log` prints what the cleans of session starts did on this machine, the last 200 lines and never fewer than all of the latest session start, and fetches, removes and locks nothing. The text of `accord dashboard` offers it in one line while the log holds an entry.
 - `accord gate done` reads the ticket it gates, its parent epic and its dependencies, and of every other ticket only its id and the test ids its scenarios name, with the same exit code and output as before.
 
 ### Changes to watch

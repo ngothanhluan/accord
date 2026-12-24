@@ -397,6 +397,18 @@ it('risk:resource the log keeps its newest 200 lines, oldest first, each with it
   expect([over[0].text, over[199].text]).toEqual(['line 1', 'one more']);
 });
 
+it('risk:data-loss the log cuts no line of the run it is writing, however many that run has', () => {
+  const dir = join(scratch(), 'accord');
+  const at = new Date('2026-01-02T03:04:05.006Z');
+  cleanLog.appendCleanLog(dir, ['from the run before'], at);
+  const run = Array.from({ length: 230 }, (_, i) => `deleted release/r${i}: merged into origin/main (was ${i})`);
+  expect(cleanLog.appendCleanLog(dir, run, at)).toBe(true);
+  expect(cleanLog.readCleanLog(dir).map((e) => e.text)).toEqual(run);
+  // a later run cuts back to the 200 newest
+  cleanLog.appendCleanLog(dir, ['one more'], at);
+  expect(cleanLog.readCleanLog(dir).map((e) => e.text)).toEqual([...run.slice(31), 'one more']);
+});
+
 it('risk:resource the told file holds at most 2000 entries, and a larger or mistyped one reads as nothing told', () => {
   const dir = scratch();
   const many = Object.fromEntries(Array.from({ length: 2001 }, (_, i) => ['k' + i, 'v']));

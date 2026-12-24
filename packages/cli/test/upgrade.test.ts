@@ -14,13 +14,15 @@ import { heldCommit, publishHeld } from './helpers/upgrade.js';
 import { copyClone, makeTemplate } from './helpers/worktree.js';
 import type { Clone } from './helpers/worktree.js';
 
-// BUG-LN-15: every git call stays real; the hash-object calls are only recorded, so a test can count them.
+// BUG-LN-15: every git call stays real; the hash-object calls are only recorded, so a test can count them. A call of `gh` is answered here, so no test reaches
+// a real one.
 const spawned = vi.hoisted(() => ({ hashObject: 0 }));
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>();
   return {
     ...actual,
     execFileSync: (file: string, args: string[], opts: unknown) => {
+      if (file === 'gh') return args[1] === 'list' ? '[]' : 'https://github.com/acme/app/pull/7\n';
       if (file === 'git' && args[0] === 'hash-object') spawned.hashObject++;
       return (actual.execFileSync as unknown as (...a: unknown[]) => unknown)(file, args, opts);
     },
@@ -97,7 +99,8 @@ afterAll(() => {
   for (const t of [plain, pinned]) t.cleanupAll();
 });
 
-it('ac-3 upgrade makes one commit on the latest origin main that moves every pin and the checkout is unchanged', async () => {
+// ST-LN-25 ac-3 names this test by its title: both steps together are what puts the branch on origin.
+it('ac-3 upgrade pushes a branch from the latest origin main whose one commit moves every pin and the checkout is unchanged', async () => {
   const c = copy(pinned, pinnedOther);
   const base = nextSha;
 
@@ -116,7 +119,11 @@ it('ac-3 upgrade makes one commit on the latest origin main that moves every pin
   expect(c.git('diff', '--cached')).toBe('');
   expect(existsSync(join(c.root, '.claude'))).toBe(false);
 
-  publishHeld(c, v);
+  const pushed = await run(['upgrade', '--push', '--expect', v], c.root);
+  expect(pushed.code, pushed.err).toBe(0);
+  expect(c.git('rev-parse', 'HEAD')).toBe(head);
+  expect(c.git('branch', '--show-current')).toBe(branch);
+  expect(c.git('status', '--porcelain')).toBe(status);
   const U = gitRun(c.remote, 'rev-parse', `upgrade/${v}`).trim();
   expect(gitRun(c.remote, 'rev-parse', U + '^').trim()).toBe(base);
   expect(gitRun(c.remote, 'rev-list', '--count', `${base}..upgrade/${v}`).trim()).toBe('1');

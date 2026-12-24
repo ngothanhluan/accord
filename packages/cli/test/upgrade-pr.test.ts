@@ -444,7 +444,7 @@ it('risk:data-loss a commit whose upgrade cannot be built again on its parent st
   await firstRun(c);
   const said = await refused(c);
   expect(said.slice(0, 2)).toEqual([`accord could not build the upgrade again to compare it with ${BRANCH} on origin; nothing was pushed:`, '  the upgrade would fail lint on main:']);
-  expect(said).toContainEqual(expect.stringMatching(/^  accord\/tickets\/ST-BAD\.md: /));
+  expect(said).toContainEqual(expect.stringMatching(/^ {2}accord\/tickets\/ST-BAD\.md: /));
   expect(said.slice(-3)).toEqual([
     'the commit that stands there:',
     listed(c, BRANCH, 'fixture', TITLE),

@@ -1,7 +1,7 @@
 // Phase 08.9.2 L-02, Ruling-wake-session, Ruling-off-accord: typing /accord in a quiet (or switched-off) session that is not woken yet wakes it. The UserPromptExpansion hook answers with
 // additionalContext holding the ruleset and the anchor (or the session line), runs the worktree clean once in the foreground, and writes <git dir>/accord-wake/<session_id>; a second /accord
 // does nothing more. A session id that is not a plain name names no file. A full-mode repository never reads or writes a wake file.
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { platform, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -260,6 +260,65 @@ it('risk:regression a wake typed in a linked worktree reaches the launcher of th
   expect((await run(['hook', 'prompt-expansion'], repo, {}, typed(repo, 's-main'))).code).toBe(0);
   const resumed = await run(['hook', 'session-resume'], worktree, {}, sessionInput(worktree, 's-main', { source: 'compact' }));
   expect(resumed.out.startsWith(RULES), 'the worktree CLI treats the main checkout session as woken').toBe(true);
+});
+
+/** A quiet sandbox holding `files` on top of the lane repository's ticket T-1, and a linked worktree of it on a new branch `branch`. */
+function quietWorktree(modeLine: string, files: Record<string, string>, branch: string): { repo: string; worktree: string } {
+  const repo = repoWith(modeLine);
+  writeFiles(repo, files);
+  commitAll(repo);
+  const folder = mkdtempSync(join(tmpdir(), 'accord-wake-wt-'));
+  dirs.push(folder);
+  const worktree = join(folder, 'wt');
+  gitRun(repo, 'worktree', 'add', '-q', '-b', branch, worktree);
+  return { repo, worktree };
+}
+
+/** The launcher hands a session start in `worktree` to the bundle once, and the CLI's own answer there starts with the rules. */
+async function wakesThroughBoth(worktree: string): Promise<void> {
+  const launcher = await launched(worktree, 'session-start', { session_id: 's-1', source: 'startup' });
+  expect(launcher.out, 'the launcher does not answer').toBe('');
+  expect(launcher.spawns, 'the launcher hands the call to the bundle once').toHaveLength(1);
+  expect(launcher.spawns[0]?.slice(1)).toEqual(['hook', 'session-start']);
+  const cli = await run(['hook', 'session-start'], worktree, {}, sessionInput(worktree, 's-1', { source: 'startup' }));
+  expect(cli.out.startsWith(RULES), 'the CLI starts in full').toBe(true);
+}
+
+// A team's branch template may put letters against the id; the launcher must not ask for a separator the template does not have.
+it('risk:regression a quiet session on a branch with letters against the id starts in full', async () => {
+  const { worktree } = quietWorktree('hook_mode: quiet\nbranch: st{id}', { 'accord/tickets/12.md': '# stub\n' }, 'st12');
+  await wakesThroughBoth(worktree);
+});
+
+it('risk:regression the branch of an archived ticket reaches the CLI and wakes it', async () => {
+  const { worktree } = quietWorktree('hook_mode: quiet', { 'accord/archive/ST-7.md': '# stub\n' }, 't/ST-7');
+  await wakesThroughBoth(worktree);
+});
+
+// Silence stays for a branch with no id at all, whatever the two ticket folders look like; only a tickets folder that cannot be listed goes to the CLI.
+it('risk:resource a branch that holds no ticket id stays quiet with no process', async () => {
+  const none = quietWorktree('hook_mode: quiet', {}, 'scratch/notes');
+  const empty = quietWorktree('hook_mode: quiet', {}, 'scratch/notes');
+  rmSync(join(empty.worktree, 'accord', 'tickets'), { recursive: true });
+  mkdirSync(join(empty.worktree, 'accord', 'tickets'));
+  const oddArchive = quietWorktree('hook_mode: quiet', { 'accord/archive': 'a file, not a folder\n' }, 'scratch/notes');
+  expect(existsSync(join(none.worktree, 'accord', 'archive')), 'the plain case has no archive folder').toBe(false);
+  for (const [what, folder] of [['no id', none.worktree], ['an empty tickets folder', empty.worktree], ['an archive that cannot be listed', oddArchive.worktree]] as const) {
+    const r = await launched(folder, 'session-resume', { session_id: 's-1', source: 'compact' });
+    expect(r.out, what).toBe(QUIET_LINE + '\n');
+    expect(r.spawns, what).toEqual([]);
+  }
+
+  rmSync(join(none.worktree, 'accord', 'tickets'), { recursive: true });
+  const missing = await launched(none.worktree, 'session-resume', { session_id: 's-1', source: 'compact' });
+  expect(missing.spawns, 'a tickets folder that cannot be listed means full').toHaveLength(1);
+});
+
+it('risk:parsing a dot in a ticket id matches only a dot in the branch', async () => {
+  const { worktree } = quietWorktree('hook_mode: quiet', { 'accord/tickets/A.1.md': '# stub\n' }, 't/AX1');
+  const r = await launched(worktree, 'session-resume', { session_id: 's-1', source: 'compact' });
+  expect(r.out).toBe(QUIET_LINE + '\n');
+  expect(r.spawns).toEqual([]);
 });
 
 // Phase 08.9.2 security observation O-1 (T-08.9.2-29): a session id that is not a plain name never reaches a file the test planted; each planted target is a path the id would name if it were joined unchecked.

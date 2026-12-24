@@ -6,10 +6,10 @@
 // and never a key `off` did not write; a marker with no such record makes `on` open no settings file.
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { offMarkerPath } from '../load/gitdir.js';
+import { OFF_LINE } from '@accord-dev/accord-core';
+import { hooksElsewhere, offMarkerPath } from '../load/gitdir.js';
 
-/** Phase 08.9.2 D-04: the one line a full-mode session start prints so a person who does not use accord sees how to switch it off; the quiet line (08.9.2-09) reuses it. The launcher form needs no global install. */
-export const OFF_LINE = 'accord: not using accord? switch it off for yourself in this clone: node .claude/accord.mjs off (node .claude/accord.mjs on switches it back); an agent runs either only when the person asks';
+export { OFF_LINE };
 
 const PANEL = 'accord-panel@accord';
 const LOCAL = '.claude/settings.local.json';
@@ -22,7 +22,6 @@ export interface OffIo {
 
 /** The marker's content. `panel` is present only in a marker written by 0.20.0 or 0.20.1: what that `off` did to the panel flag, its value before (`absent` when the key was not there) and whether it had to create the `enabledPlugins` map. */
 interface Marker {
-  since: string;
   panel?: { prior: 'absent' | boolean; createdMap: boolean };
 }
 
@@ -76,7 +75,18 @@ function readLocal(file: string): { settings: Record<string, unknown> } | { refu
   return { settings: parsed };
 }
 
+/**
+ * The one refusal of a typed `off` or `on` in a nested repository without `accord/`: the hooks there read the marker of the accord repository around it, and a marker no hook reads
+ * would be a switch that does nothing. The command keeps its own git top-level, so it names the folder to run in and never acts there itself.
+ */
+function refuseNested(io: OffIo, word: 'off' | 'on', around: string): number {
+  io.stderr.write(`accord ${word}: ${shown(io.root)} is a git repository without accord/, and its hooks follow the accord repository around it, so nothing was changed - run node .claude/accord.mjs ${word} in ${shown(around)}\n`);
+  return 2;
+}
+
 export function accordOff(io: OffIo): number {
+  const around = hooksElsewhere(io.root);
+  if (around !== undefined) return refuseNested(io, 'off', around);
   const marker = offMarkerPath(io.root);
   if (marker === undefined) {
     io.stderr.write(`accord off: cannot find the git folder of ${shown(io.root)}\n`);
@@ -90,7 +100,8 @@ export function accordOff(io: OffIo): number {
     return 2;
   }
   if (found === undefined) {
-    const made: Marker = { since: new Date().toISOString() };
+    // `since` is only for a person who opens the file: nothing reads it back
+    const made = { since: new Date().toISOString() };
     const failed = writeAtomic(marker, JSON.stringify(made, null, 2) + '\n');
     if (failed !== undefined) {
       io.stderr.write(`accord off: cannot write the marker ${shown(marker)}: ${failed}\n`);
@@ -117,12 +128,11 @@ function readMarker(file: string): { marker?: Marker; unreadable: boolean; readE
   try {
     const m = JSON.parse(text) as unknown;
     if (!isObject(m)) return { unreadable: true };
-    const since = String(m.since ?? '');
-    if (!Object.keys(m).includes('panel')) return { marker: { since }, unreadable: false }; // what the new `off` writes: no flag to undo
+    if (!Object.keys(m).includes('panel')) return { marker: {}, unreadable: false }; // what the new `off` writes: no flag to undo
     const panel = isObject(m.panel) ? m.panel : undefined;
     const prior = panel?.prior;
     if (panel === undefined || (prior !== 'absent' && typeof prior !== 'boolean')) return { unreadable: true };
-    return { marker: { since, panel: { prior, createdMap: panel.createdMap === true } }, unreadable: false };
+    return { marker: { panel: { prior, createdMap: panel.createdMap === true } }, unreadable: false };
   } catch {
     return { unreadable: true };
   }
@@ -134,6 +144,8 @@ function readMarker(file: string): { marker?: Marker; unreadable: boolean; readE
  * anything added while accord was off. A marker with no record opens no settings file. The marker goes last, so a failed write can be retried.
  */
 export function accordOn(io: OffIo): number {
+  const around = hooksElsewhere(io.root);
+  if (around !== undefined) return refuseNested(io, 'on', around);
   const marker = offMarkerPath(io.root);
   if (marker === undefined) {
     io.stderr.write(`accord on: cannot find the git folder of ${shown(io.root)}\n`);
@@ -182,7 +194,13 @@ export function accordOn(io: OffIo): number {
       }
     }
   }
-  rmSync(marker, { force: true });
+  // `force` takes a marker another process removed since the read as done; on Windows one that is held open cannot be removed, and accord stays off until it is
+  try {
+    rmSync(marker, { force: true });
+  } catch (e) {
+    io.stderr.write(`accord on: cannot remove the marker ${shown(marker)}: ${oneLine(e)}; accord is still off for you in this clone, so try again\n`);
+    return 2;
+  }
   io.stdout.write('accord is on again for you in this clone\n');
   return 0;
 }

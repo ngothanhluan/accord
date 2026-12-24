@@ -4,6 +4,30 @@
 
 Each section lists what changes for tickets in flight and for repositories pinned to an older accord. A release pull request copies the `## Unreleased` section into its `release:` commit body and renames the section to the release version. From 0.30.0 each entry has three parts, New, Changes to watch and Fixes, and `accord upgrade` shows the Changes to watch first; earlier entries are prose.
 
+## Unreleased
+
+### New
+
+- The launcher keeps five cached versions of accord, the running one and the four others used last, so a version that a repository on this machine still uses is not removed because newer ones were installed.
+- Accord's hooks work from a nested git repository that holds no `accord/`, such as a private planning folder: they act on the accord repository around it, for the rules, the anchor, the stage line, the off switch, quiet mode and the worktree clean.
+
+### Changes to watch
+
+- A hook that finds another session installing the same version now waits up to 240 seconds, as long as one install may take.
+- A relative `XDG_CACHE_HOME` or `LOCALAPPDATA` is ignored, so a cache made under such a path is filled again in the default folder. When the home folder is not an absolute path either, the launcher runs nothing and prints one line.
+- `accord off` and `accord on` typed in a nested git repository without `accord/`, inside a repository that holds it, change nothing, exit 2 and name the folder to run them in. A marker that an older accord wrote in the nested repository is no longer read by its hooks.
+- A session start, session resume or subagent start in a folder with no accord repository around it, or where git gives no answer, prints the rules and exits 0 where it exited 2.
+- The launcher copy in a repository, `.claude/accord.mjs`, changes with the next `accord upgrade` of that repository.
+
+### Fixes
+
+- A session whose shell stands in a nested git repository no longer loses the accord rules, the anchor and the stage line after a compaction.
+- A cached version that is still in use is no longer pruned because newer versions were installed after it: the versions kept are chosen by last use and no longer by install time.
+- A quiet session now starts in full on a branch of a template that puts letters against the ticket id, such as `st{id}`, and on the branch of an archived ticket.
+- `accord on` says in one line when the marker cannot be removed, keeps accord off and exits 2.
+- The worktree clean keeps a branch that a worktree is bisecting from, does not remove a worktree in the middle of a bisect, and does not prune the record of a worktree with a missing folder that holds a bisect.
+- The worktree clean deletes the branch it names and never the one a symbolic ref points at.
+
 ## 0.37.0 — 2026-12-23
 
 ### New

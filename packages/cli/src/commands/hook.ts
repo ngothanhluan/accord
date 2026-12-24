@@ -1,6 +1,6 @@
 // Spec §17 `accord hook <event>`: the text Claude Code's SessionStart and SubagentStart hooks inject.
 // Nothing here fails a session over the anchor: a git problem is one stderr line and the session line.
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { checkFixDispatch, checkReviewerDispatch, DEFAULT_BRANCH_TEMPLATE, debugOpen, EPIC_ROLES, epicBlock, EXECUTOR_AGENTS, loadSnapshot, REVIEWER_AGENTS, sessionLine, skillDirs, statusRows, subagentContext, UI_EXECUTOR } from '@accord-dev/accord-core';
 import type { AccordConfig } from '@accord-dev/accord-core';
@@ -11,7 +11,7 @@ import { withClaimPins } from '../load/claim-facts.js';
 import { cliRuleset } from '../load/product.js';
 import { claudeEnv, processTable, sessionIn } from '../load/proc.js';
 import { pinMessage, versionOnDisk } from '../pin.js';
-import { repoRoot } from '../root.js';
+import { hookRoot, repoRoot } from '../root.js';
 import type { CommandContext } from '../run.js';
 import { DEBUG_EPISODE_DAYS, readDebugFile } from '../load/debug-folder.js';
 import { debugStatePath } from './debug.js';
@@ -30,8 +30,7 @@ export function hook(ctx: CommandContext, event: HookEvent): number {
   // Phase 8.5 D-18: the same ruleset text the CLI-written files carry (cliRuleset), and the SubagentStart text built by core's subagentContext, so the hook and the files cannot drift; its bytes are unchanged.
   const rules = cliRuleset();
   if (event === 'subagent-start') {
-    const out = { hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext: subagentContext(rules, subagentEpic(ctx)) } };
-    ctx.stdout.write(JSON.stringify(out) + '\n');
+    ctx.stdout.write(subagentLine(rules, subagentEpic(ctx)));
     return 0;
   }
   const rows = statusRows(ctx.snapshot);
@@ -43,7 +42,7 @@ export function hook(ctx: CommandContext, event: HookEvent): number {
     note = releaseOnNewConversation(ctx);
     try {
       const input = hookInput(ctx);
-      const root = input?.cwd !== undefined ? repoRoot(input.cwd) : ctx.root;
+      const root = hookFolder(ctx, input?.cwd);
       const marker = input?.session_id ?? ctx.env.CLAUDE_CODE_SESSION_ID;
       const held = marker && !isLinked(root) ? heldEntry(root, marker, ctx) : undefined;
       if (held !== undefined) {
@@ -65,6 +64,19 @@ export function hook(ctx: CommandContext, event: HookEvent): number {
   if (event === 'session-start') startHold(ctx);
   sessionClean(ctx, event);
   return 0;
+}
+
+const subagentLine = (rules: string, epic: string | undefined): string => JSON.stringify({ hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext: subagentContext(rules, epic) } }) + '\n';
+
+/** A session event in a folder with no accord repository around it: the rules alone and exit 0, with nothing loaded and nothing cleaned. */
+export function hookRulesOnly(stdout: NodeJS.WritableStream, event: 'session-start' | 'session-resume' | 'subagent-start'): number {
+  stdout.write(event === 'subagent-start' ? subagentLine(cliRuleset(), undefined) : cliRuleset() + '\n');
+  return 0;
+}
+
+/** The repository a hook run acts on: the one the launch loaded when stdin names no folder, else the accord repository around that folder, else the folder's own top-level, so a folder in no accord repository keeps git's error text. */
+function hookFolder(ctx: CommandContext, cwd: string | undefined): string {
+  return cwd === undefined ? ctx.root : (hookRoot(cwd) ?? repoRoot(cwd));
 }
 
 /** T-08.9.3-06: a hook never searches the parent folder for another repository's clone and never writes the stored paths (Decision 9). */
@@ -112,7 +124,7 @@ function subagentEpic(ctx: CommandContext): string | undefined {
   try {
     const input = hookInput(ctx);
     if (input?.agent_type === undefined || !EPIC_ROLES.includes(input.agent_type)) return undefined;
-    const root = input.cwd !== undefined ? repoRoot(input.cwd) : ctx.root;
+    const root = hookFolder(ctx, input.cwd);
     const c: CommandContext = { ...ctx, root };
     if (root !== ctx.root) {
       // another checkout than the one the launch loaded: its own tickets and branch decide
@@ -148,8 +160,10 @@ function sessionClean(ctx: CommandContext, event: 'session-start' | 'session-res
     },
   } as unknown as NodeJS.WritableStream;
   try {
-    const root = input?.cwd !== undefined ? repoRoot(input.cwd) : ctx.root;
-    const c: CommandContext = { ...ctx, root, stdout: out };
+    const root = hookFolder(ctx, input?.cwd);
+    // a repository with no accord/ in it or around it is not accord's to clean: no fetch and no clean there
+    if (root !== ctx.root && !existsSync(join(root, 'accord'))) return;
+    const c: CommandContext = { ...ctx, root, stdout: out, ...(input?.cwd === undefined ? {} : { sessionDir: input.cwd }) };
     if (root !== ctx.root) {
       // another repository than the one the launch loaded: its own config and tickets judge it, whether or not the fetch succeeds; a failed load removes nothing
       c.snapshot = loadSnapshot(loadFromFs(root));
@@ -194,7 +208,7 @@ export function wake(ctx: CommandContext): number {
   try {
     const input = hookInput(ctx);
     const where = input?.cwd ?? ctx.root;
-    const root = repoRoot(where);
+    const root = hookFolder(ctx, input?.cwd);
     // the same checkout the launcher and hookEarly look in: the nearest folder holding a .git
     const checkout = checkoutOf(where);
     const file = checkout === undefined ? undefined : wakeFilePath(checkout, input?.session_id);
@@ -257,7 +271,7 @@ function releaseOnNewConversation(ctx: CommandContext): string {
     if (input?.source !== 'clear' && input?.source !== 'resume') return '';
     const claude = claudeEnv(ctx.env);
     if (claude === undefined) return '';
-    const root = input.cwd !== undefined ? repoRoot(input.cwd) : ctx.root;
+    const root = hookFolder(ctx, input.cwd);
     const session = sessionIn(claude, processTable(), process.pid);
     releaseHolds(root, session, input.session_id || claude.marker, ticketOfWorktree(root, ctx));
     return '';
@@ -283,7 +297,7 @@ function record(ctx: CommandContext, root: string, id: string, sessionId: string
 function recordResume(ctx: CommandContext): void {
   try {
     const input = hookInput(ctx);
-    const root = input?.cwd !== undefined ? repoRoot(input.cwd) : ctx.root;
+    const root = hookFolder(ctx, input?.cwd);
     const id = ticketOfWorktree(root, ctx);
     if (id !== undefined) record(ctx, root, id, input?.session_id);
   } catch (e) {
@@ -297,7 +311,7 @@ function startHold(ctx: CommandContext): void {
   let id: string | undefined;
   try {
     const input = hookInput(ctx);
-    const root = input?.cwd !== undefined ? repoRoot(input.cwd) : ctx.root;
+    const root = hookFolder(ctx, input?.cwd);
     id = ticketOfWorktree(root, ctx);
     if (id === undefined) return;
     record(ctx, root, id, input?.session_id);
@@ -375,7 +389,7 @@ function promptExpansion(ctx: CommandContext): number {
     const pick = word(PICK_UP_FORM);
     if (cont === undefined && pick === undefined) return allow();
     const typed = cont !== undefined ? undefined : `/accord pick-up ${ID.test(pick as string) ? pick : '<id>'}`; // the command to type in the session that opens
-    const w = worksTicket(i.cwd ?? ctx.root, i.session_id, ctx.snapshot);
+    const w = worksTicket(i.cwd ?? ctx.root, i.session_id, ctx.snapshot, hookFolder(ctx, i.cwd));
     if (w === undefined) return allow();
     const mainPath = listWorktrees(w.top)[0].path;
     if (cont !== undefined && guardAllowsContinue(w, mainPath, cont)) return allow();

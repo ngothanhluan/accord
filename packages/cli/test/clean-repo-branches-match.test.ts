@@ -60,7 +60,7 @@ it('risk:regression a clean deletes this ticket\'s merged slice branch and keeps
   expect(out).toContain(withAction("kept slice/ST-9/3 in tools: it does not start at slice 3's recorded start"));
   expect(branchesOf(r)).toEqual(['slice/ST-9/3', 'slice/ST-9/5']);
   // the delete names the commit it checked, and no branch was removed by `git branch -D`
-  expect(spawnLog.calls).toContainEqual(['update-ref', '-d', 'refs/heads/slice/ST-9/2', fresh]);
+  expect(spawnLog.calls).toContainEqual(['update-ref', '--no-deref', '-d', 'refs/heads/slice/ST-9/2', fresh]);
   expect(spawnLog.calls.filter((c) => c[0] === 'branch' && c.some((a) => a === '-D' || a === '-d'))).toEqual([]);
   spawnLog.calls = [];
 }, 240_000);
@@ -75,4 +75,22 @@ it('risk:regression a slice whose start is not recorded in a clone that has it, 
   const out = lines(res.out);
   for (const b of ['slice/ST-9/2', 'slice/ST-9/3', 'slice/ST-9/5']) expect(out).toContain(withAction(`deleted branch ${b} in tools`));
   expect(branchesOf(r)).toEqual([]);
+}, 240_000);
+
+it('risk:data-loss a slice branch its clone is bisecting from is kept, and a slice alias never takes the branch it points at', async () => {
+  const r = reposCopy();
+  const { old } = await ended(r, false);
+  // the record names the repository, so its slice branches are judged
+  recordSlice(r.svc, 'ST-9', 2, 'a'.repeat(40), 'tools');
+  r.git(r.tools, 'branch', 'topic', old);
+  r.git(r.tools, 'symbolic-ref', 'refs/heads/slice/ST-9/3', 'refs/heads/topic');
+  // a person who started a bisect on slice 2 and went to look at main: git still counts the branch as in use
+  r.git(r.tools, 'switch', '-q', 'slice/ST-9/2');
+  r.git(r.tools, 'bisect', 'start');
+  r.git(r.tools, 'switch', '-q', 'main');
+  const res = await run(['worktree', 'clean'], r.svc);
+  expect(res.code, res.out + res.err).toBe(0);
+  expect(lines(res.out).filter((l) => l.startsWith('kept slice/ST-9/2 in tools: being bisected in '))).toHaveLength(1);
+  expect(branchesOf(r)).toEqual(['slice/ST-9/2']);
+  expect(r.git(r.tools, 'rev-parse', 'topic').trim()).toBe(old);
 }, 240_000);

@@ -1,7 +1,7 @@
 // Phase 08.9.2 D-01: a real `node` spawn of the rendered launcher against a temporary cache. The launcher is the file Claude Code
 // runs for every hook; the bundle it starts is the workspace CLI, linked into the cache as a junction.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, statSync, symlinkSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -48,9 +48,12 @@ it('risk:regression a hook through the launcher answers what the CLI answers (D-
   symlinkSync(cliDir, join(slot, 'accord'), 'junction');
   expect(existsSync(join(slot, 'accord', 'dist', 'cli.js')), 'run npm run build first').toBe(true);
 
+  const folder = join(base, 'accord', 'versions', RUNNING);
+  utimesSync(folder, new Date(0), new Date(0));
   const version = spawn(launcher, repo, base, [RUNNING, '--version']);
   expect(version.status).toBe(0);
   expect(version.stdout.trim()).toBe(RUNNING);
+  expect(statSync(folder).mtimeMs, 'a run from the cache counts as a use').toBeGreaterThan(0);
 
   const stdin = JSON.stringify({
     session_id: 's-1',

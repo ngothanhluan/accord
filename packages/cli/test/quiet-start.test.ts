@@ -213,13 +213,14 @@ it('risk:resource the launcher prints the quiet line itself and matches the CLI 
   expect(unreadable.spawns).toHaveLength(1);
 });
 
-// Phase 08.9.2 L-02: the launcher hands to the CLI every branch that holds a ticket id as a whole token, so each branch the CLI would wake reaches it; a branch with no whole-token id stays quiet.
+// The launcher hands to the CLI every branch whose text holds a ticket id, so each branch the CLI would wake reaches it; a branch with no id in it stays quiet. `mist-12` holds `st-1`, so it
+// reaches the CLI, which reads the branch templates and still answers quiet.
 it('risk:regression the launcher hands a ticket-looking branch to the CLI (L-02)', async () => {
   const repo = repoWith('hook_mode: quiet');
   writeFiles(repo, { 'accord/tickets/ST-1.md': '# stub\n' });
   commitAll(repo);
 
-  for (const [branch, handed] of [['t/T-1', true], ['notes-about-st-1-and-more', true], ['mist-12', false]] as const) {
+  for (const [branch, handed] of [['t/T-1', true], ['notes-about-st-1-and-more', true], ['mist-12', true], ['scratch/notes', false]] as const) {
     const wt = linkedWorktree(repo, branch);
     const cache = cacheWithBundle();
     const launched = await launcherCall(wt, cache, 'session-start');
@@ -229,6 +230,10 @@ it('risk:regression the launcher hands a ticket-looking branch to the CLI (L-02)
       expect(launched.out, branch).toBe('');
     } else {
       expect(launched.out, branch).toBe(QUIET_LINE + '\n' + OFF_LINE + '\n');
+    }
+    if (branch === 'mist-12') {
+      const cli = await run(['hook', 'session-start'], wt, {}, startInput(wt));
+      expect(cli.out, 'the CLI is not woken by it').toBe(QUIET_LINE + '\n' + OFF_LINE + '\n');
     }
   }
 });

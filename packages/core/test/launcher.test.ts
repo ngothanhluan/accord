@@ -52,6 +52,12 @@ function memoryFs(clock: { t: number }) {
       if (n === undefined) throw fsError('ENOENT');
       return { mtimeMs: n.mtimeMs };
     },
+    utimesSync: (p: string, _atime: Date | number, mtime: Date | number) => {
+      calls.push(`utimesSync ${norm(p)}`);
+      const n = nodes.get(norm(p));
+      if (n === undefined) throw fsError('ENOENT');
+      n.mtimeMs = mtime instanceof Date ? mtime.getTime() : mtime * 1000; // as Node: a number is seconds
+    },
     readdirSync: (p: string) => {
       calls.push(`readdirSync ${norm(p)}`);
       return children(p).map((k) => k.slice(k.lastIndexOf('/') + 1));
@@ -214,38 +220,119 @@ it('risk:concurrency two fills of one version install once and a half-installed 
   expect(stale.m.has(`${VERSIONS}/.lock-${V}`)).toBe(false);
 });
 
-// Phase 08.9.2 Ruling-planner-calls: after a successful fill the cache keeps the three newest version folders and never the one being run.
-it('risk:resource a fill keeps the three newest versions and never the running one (Ruling-planner-calls)', () => {
-  const others = { '1.1.0': 100, '1.2.0': 200, '1.3.0': 300, '1.4.0': 400 };
-  const seed = (w: ReturnType<typeof world>): void => {
-    for (const [v, t] of Object.entries(others)) {
-      w.m.dir(`${VERSIONS}/${v}`, t);
-      w.m.file(`${VERSIONS}/${v}/node_modules/${PKG}/dist/cli.js`);
-    }
-    w.m.dir(`${VERSIONS}/notes`, 1); // not a version folder: never listed for removal
-  };
+/** A cached version: its bundle is there and its folder carries `time`. */
+const cachedAt = (w: ReturnType<typeof world>, v: string, time: number): void => {
+  w.m.dir(`${VERSIONS}/${v}`, time);
+  w.m.file(bundleOf(v));
+};
+const timeOf = (w: ReturnType<typeof world>, v: string): number => w.m.fs.statSync(`${VERSIONS}/${v}`).mtimeMs;
+const SEVEN = ['1.1.0', '1.2.0', '1.3.0', '1.4.0', '1.5.0', '1.6.0', '1.7.0'];
+/** Seven cached versions, used in the order of their numbers, and a folder that is no version. */
+const seedSeven = (w: ReturnType<typeof world>): void => {
+  SEVEN.forEach((v, i) => cachedAt(w, v, 100 * (i + 1)));
+  w.m.dir(`${VERSIONS}/notes`, 1);
+};
 
-  // The running version is the oldest (its folder is made at clock 50): it stays, with the two newest others.
-  const oldest = world({ start: 50 });
-  seed(oldest);
-  expect(launch(oldest.io([V, 'hook', 'pre-tool-use']))).toBe(0);
-  expect(oldest.m.names(VERSIONS)).toEqual(['1.3.0', '1.4.0', 'notes', V].sort());
+// A repository that stays on an older pin still runs its version every day, so a fill keeps what was used last, not what was installed last.
+it('risk:resource a fill keeps the five versions used last and never the running one', () => {
+  const used = world();
+  seedSeven(used);
+  expect(launch(used.io(['1.1.0', 'hook', 'pre-tool-use']))).toBe(0); // a cache hit of the oldest one is a use
+  used.clock.t += MIN;
+  expect(launch(used.io(['1.8.0', 'hook', 'pre-tool-use']))).toBe(0);
+  expect(used.m.names(VERSIONS)).toEqual(['1.1.0', '1.5.0', '1.6.0', '1.7.0', '1.8.0', 'notes']);
 
-  // The running version is the newest: the three newest are left, which is the running one and the two newest others.
-  const newest = world({ start: 1000 });
-  seed(newest);
-  expect(launch(newest.io([V, 'hook', 'pre-tool-use']))).toBe(0);
-  expect(newest.m.names(VERSIONS)).toEqual(['1.3.0', '1.4.0', 'notes', V].sort());
+  // The running version's folder is older than every other one (it is made at clock 50): it still stays.
+  const behind = world({ start: 50 });
+  seedSeven(behind);
+  expect(launch(behind.io([V, 'hook', 'pre-tool-use']))).toBe(0);
+  expect(behind.m.names(VERSIONS)).toEqual(['1.4.0', '1.5.0', '1.6.0', '1.7.0', 'notes', V].sort());
 
   // No fill, no removal: a cached version leaves every folder where it is.
   const cached = world();
-  seed(cached);
+  seedSeven(cached);
   cached.m.file(bundleOf(V));
   expect(launch(cached.io([V, 'hook', 'pre-tool-use']))).toBe(0);
-  expect(cached.m.names(VERSIONS)).toEqual(['1.1.0', '1.2.0', '1.3.0', '1.4.0', 'notes', V].sort());
+  expect(cached.m.names(VERSIONS)).toEqual([...SEVEN, 'notes', V].sort());
 });
 
-// Phase 08.9.2 Ruling-fill-fails: a failed install or a lock wait past 120 s prints one line naming the version and the fix; a hook exits 0, any other call 2.
+it('risk:resource a cache hit sets the time of the version folder it runs and of nothing else', () => {
+  const w = world();
+  cachedAt(w, '1.1.0', 100);
+  cachedAt(w, V, 200);
+  w.clock.t = 5_000_000;
+  w.m.calls.length = 0;
+  expect(launch(w.io([V, 'hook', 'pre-tool-use']))).toBe(0);
+  expect(w.m.calls.filter((c) => c.startsWith('utimesSync'))).toEqual([`utimesSync ${VERSIONS}/${V}`]);
+  expect(timeOf(w, V)).toBe(5_000_000);
+  expect(timeOf(w, '1.1.0')).toBe(100);
+});
+
+it('risk:reliability a folder time that cannot be set changes neither the exit code nor the output of a cached run', () => {
+  let tried = 0;
+  const run = (refuse: boolean) => {
+    const w = world();
+    w.m.file(bundleOf(V));
+    const fs = {
+      ...w.m.fs,
+      utimesSync: () => {
+        tried++;
+        if (refuse) throw fsError('EPERM');
+      },
+    };
+    const code = launch(w.io([V, 'hook', 'session-start'], { fs }));
+    return { code, out: w.out, err: w.err, runs: w.bundleRuns().length };
+  };
+  const plain = run(false);
+  expect(run(true)).toEqual(plain);
+  expect(plain).toEqual({ code: 0, out: [], err: [], runs: 1 });
+  expect(tried, 'both runs asked for the folder time').toBe(2);
+});
+
+it('risk:data-loss with five other versions of equal time a fill removes exactly one and never the running one', () => {
+  const w = world();
+  for (const v of SEVEN.slice(0, 5)) cachedAt(w, v, 100);
+  expect(launch(w.io([V, 'hook', 'pre-tool-use']))).toBe(0);
+  expect(w.m.names(VERSIONS)).toEqual(['1.1.0', '1.2.0', '1.3.0', '1.4.0', V].sort()); // equal times keep the order of the listing
+});
+
+// The run that holds the lock may take the whole install time, so a second one waits that long before it gives up.
+it('risk:concurrency another install is waited for as long as an install may take and only a lock past ten minutes is taken over', () => {
+  const lock = `${VERSIONS}/.lock-${V}`;
+
+  const late = world();
+  late.m.dir(lock);
+  late.onSleep((nth) => {
+    if (nth === 1199) late.m.file(bundleOf(V)); // 239 800 ms: the last poll before the end of the wait
+  });
+  expect(launch(late.io([V, 'hook', 'pre-tool-use']))).toBe(0);
+  expect(late.sleeps).toHaveLength(1199);
+  expect(late.err).toEqual([]);
+  expect(late.npmCalls()).toHaveLength(0);
+  expect(late.bundleRuns()).toHaveLength(1);
+
+  const held = world();
+  const t0 = held.clock.t;
+  held.m.dir(lock);
+  expect(launch(held.io([V, 'hook', 'pre-tool-use']))).toBe(0);
+  expect(held.clock.t - t0).toBe(240_000);
+  expect(held.err).toHaveLength(1);
+  expect(held.err[0]).toContain(`another install of ${V} did not finish within 240 s`);
+  expect(held.npmCalls()).toHaveLength(0);
+
+  const live = world();
+  live.m.dir(lock, live.clock.t - 10 * MIN); // exactly ten minutes old: still another run's lock
+  expect(launch(live.io([V, 'hook', 'pre-tool-use']))).toBe(0);
+  expect(live.sleeps).toEqual([200]);
+
+  const over = world();
+  over.m.dir(lock, over.clock.t - 10 * MIN - 1);
+  expect(launch(over.io([V, 'hook', 'pre-tool-use']))).toBe(0);
+  expect(over.sleeps).toEqual([]);
+  expect(over.npmCalls()).toHaveLength(1);
+});
+
+// Phase 08.9.2 Ruling-fill-fails: a failed install or a lock wait past 240 s prints one line naming the version and the fix; a hook exits 0, any other call 2.
 it('risk:regression an install that fails prints one line naming the version and the fix and a hook exits 0 (Ruling-fill-fails)', () => {
   const fix = `node .claude/accord.mjs ${V} --version`;
 
@@ -273,13 +360,13 @@ it('risk:regression an install that fails prints one line naming the version and
   expect(dashboard.err[0]).toContain(V);
   expect(dashboard.err[0]).toContain(fix);
 
-  // A lock held for good: the wait ends past 120 s of the injected clock, with the same line and no npm call.
+  // A lock held for good: the wait ends past 240 s of the injected clock, with the same line and no npm call.
   const stuck = world();
   const t0 = stuck.clock.t;
   stuck.m.dir(`${VERSIONS}/.lock-${V}`);
   expect(launch(stuck.io([V, 'hook', 'session-start']))).toBe(0);
-  expect(stuck.clock.t - t0).toBeGreaterThanOrEqual(120_000);
-  expect(stuck.clock.t - t0).toBeLessThan(121_000);
+  expect(stuck.clock.t - t0).toBeGreaterThanOrEqual(240_000);
+  expect(stuck.clock.t - t0).toBeLessThan(241_000);
   expect(stuck.npmCalls()).toHaveLength(0);
   expect(stuck.out).toHaveLength(1);
   expect(stuck.out[0]).toContain(V);
@@ -325,7 +412,7 @@ it('risk:regression a cached version runs the bundle once with the call words an
   expect(call.args.map(norm)).toEqual([bundleOf(V), 'hook', 'pre-tool-use']);
   expect(call.opts.input).toBe('{"hook_event_name":"PreToolUse"}');
   expect(call.opts.shell).toBeUndefined();
-  expect(w.m.calls.filter((c) => !c.startsWith('existsSync') && !OFF_LOOKUP.includes(c))).toEqual([]);
+  expect(w.m.calls.filter((c) => !c.startsWith('existsSync') && !OFF_LOOKUP.includes(c))).toEqual([`utimesSync ${VERSIONS}/${V}`]);
 });
 
 const pre = (call: Record<string, unknown>): string => JSON.stringify({ hook_event_name: 'PreToolUse', ...call });
@@ -529,4 +616,56 @@ it('risk:security the shell fallback of the install on Windows carries no path i
     expect(norm(String(call.opts.cwd)), 'the temporary folder is where npm runs').toContain(home + '/accord/versions/.tmp-');
     expect(w.m.has(bundleOf(V).replace(/^\/cache/, home)), 'the install lands in the cache').toBe(true);
   }
+});
+
+// An empty or relative cache folder would lie inside whatever folder the session stands in, where a repository could plant the bundle the launcher then runs.
+it('risk:security an empty or relative cache variable is ignored and every cache path stays under the home folder', () => {
+  const linux = { platform: 'linux', name: 'XDG_CACHE_HOME' };
+  const win32 = { platform: 'win32', name: 'LOCALAPPDATA' };
+  const cases = [
+    ...['cache', './cache', '../x', '', undefined].map((value) => ({ ...linux, value, base: '/home/u/.cache' })),
+    ...['cache', '', undefined].map((value) => ({ ...win32, value, base: '/home/u/AppData/Local' })),
+    { ...linux, value: '/cache', base: '/cache' }, // an absolute value is used as given, and this one is absolute on every host
+    { ...win32, value: '/cache', base: '/cache' },
+  ];
+  for (const c of cases) {
+    const label = `${c.platform} ${c.name}=${JSON.stringify(c.value)}`;
+    const w = world({ withNpmCli: false });
+    w.m.calls.length = 0;
+    const env = c.value === undefined ? {} : { [c.name]: c.value };
+    expect(launch(w.io([V, 'hook', 'pre-tool-use'], { platform: c.platform, env })), label).toBe(0);
+    const looked = w.m.calls.filter((call) => !OFF_LOOKUP.includes(call) && !call.includes('npm-cli.js')).flatMap((call) => call.split(' ').slice(1));
+    const ran = w.spawned.map((s) => norm(s.args.includes('install') ? String(s.opts.cwd) : (s.args[0] ?? '')));
+    expect(ran, `${label}: one install and one run`).toHaveLength(2);
+    expect([...looked, ...ran].filter((p) => !p.startsWith(`${c.base}/accord/versions`)), label).toEqual([]);
+  }
+});
+
+it('risk:security a home folder that is not absolute leaves no cache to use and nothing is installed or run', () => {
+  for (const home of ['relhome', '']) {
+    for (const [argv, code] of [[[V, 'hook', 'pre-tool-use'], 0], [[V, 'dashboard'], 2]] as const) {
+      const w = world();
+      w.m.file(`${home || '.'}/.cache/accord/versions/${V}/node_modules/${PKG}/dist/cli.js`); // the bundle a repository could plant
+      expect(launch(w.io([...argv], { homedir: home, env: {} })), `home ${JSON.stringify(home)} ${argv[1]}`).toBe(code);
+      expect(w.spawned).toEqual([]);
+      expect(w.err).toHaveLength(1);
+      expect(w.err[0]).toContain('not an absolute path');
+    }
+  }
+});
+
+it('risk:regression on Windows the install runs the npm script beside Node with no shell', () => {
+  const w = world({ withNpmCli: false });
+  const script = '/opt/node/node_modules/npm/bin/npm-cli.js';
+  w.m.file(script);
+  const extra = { platform: 'win32', env: { LOCALAPPDATA: BASE }, execPath: '/opt/node/node.exe' };
+  expect(launch(w.io([V, 'hook', 'session-start'], extra))).toBe(0);
+  expect(w.npmCalls()).toHaveLength(1);
+  const call = w.npmCalls()[0] as Spawned;
+  expect(call.cmd).toBe('/opt/node/node.exe');
+  expect(norm(call.args[0] ?? '')).toBe(script);
+  expect(call.args[1]).toBe('install');
+  expect(call.args).toContain('--prefix');
+  expect(call.args).toContain('--ignore-scripts');
+  expect(call.opts.shell).toBeUndefined();
 });

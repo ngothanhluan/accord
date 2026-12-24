@@ -3,10 +3,10 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { cleanup, commitAll, run } from './helpers/repo.js';
-import { doneOnSvc, posix, pushedTools, recordOf, toolsWt } from './helpers/clean-repos.js';
+import { cleanup, commitAll, run, writeFiles } from './helpers/repo.js';
+import { doneOnSvc, mergedOnTools, posix, pushedTools, recordOf, toolsWt } from './helpers/clean-repos.js';
 import { reposCopy, useRepoSandboxes } from './helpers/repos.js';
-import { lines } from './helpers/worktree.js';
+import { lines, withAction } from './helpers/worktree.js';
 
 useRepoSandboxes();
 
@@ -54,4 +54,25 @@ it("risk:data-loss T's missing tools worktree on a detached HEAD that no branch 
   expect(existsSync(adminOf(r.tools, 'tools-st-9'))).toBe(true);
   expect(existsSync(adminOf(r.tools, 'tools-other'))).toBe(true);
   expect(recordOf(r, 'worktrees')).toBe(`ST-9\t${toolsWt(r)}\ttools\n`);
+}, 240_000);
+
+it("risk:data-loss T's missing tools worktree in the middle of a bisect keeps its record and its branch", async () => {
+  const r = reposCopy();
+  await pushedTools(r);
+  writeFiles(toolsWt(r), { 'src/More.cs': 'class More {}\n' });
+  commitAll(toolsWt(r), 'tools slice two');
+  const pushed = await run(['worktree', 'push', 'ST-9', '--repo', 'tools'], r.svc);
+  expect(pushed.code, pushed.out + pushed.err).toBe(0);
+  mergedOnTools(r);
+  doneOnSvc(r);
+  r.git(toolsWt(r), 'bisect', 'start');
+  r.git(toolsWt(r), 'bisect', 'bad');
+  r.git(toolsWt(r), 'bisect', 'good', 'HEAD~2');
+  cleanup(toolsWt(r));
+  const res = await run(['worktree', 'clean'], r.svc);
+  expect(res.code, res.out + res.err).toBe(0);
+  expect(lines(res.out)).toContain(withAction(`kept ${toolsWt(r)}: its folder is missing and a bisect is in progress there`));
+  expect(existsSync(adminOf(r.tools, 'tools-st-9'))).toBe(true);
+  expect(r.git(r.tools, 'for-each-ref', '--format=%(refname)', 'refs/heads/slice')).toContain('refs/heads/slice/ST-9/1');
+  expect(recordOf(r, 'worktrees')).not.toBe('');
 }, 240_000);

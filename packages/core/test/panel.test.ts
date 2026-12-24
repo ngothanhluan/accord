@@ -1396,11 +1396,13 @@ it('risk:parsing agent rows keep accord agents only rank running first and cap a
     ],
     11000,
   );
+  const going = { state: 'running', badge: '◐', badgePlace: 'agents', running: true };
+  const over = { state: 'done', badge: '✓', badgePlace: 'tick', running: false };
   expect(rows).toEqual([
-    { key: 'r2', name: 'reviewer', running: true, time: '0:08' },
-    { key: 'r1', name: 'executor', running: true, time: '0:10' },
-    { key: 'f2', name: 'critic', running: false, time: '0:09' },
-    { key: 'f1', name: 'planner', running: false, time: '0:04' },
+    { key: 'r2', name: 'reviewer', ...going, time: '0:08' },
+    { key: 'r1', name: 'executor', ...going, time: '0:10' },
+    { key: 'f2', name: 'critic', ...over, time: '0:09' },
+    { key: 'f1', name: 'planner', ...over, time: '0:04' },
   ]);
   const many = agentRows(
     Array.from({ length: 9 }, (_, i) => ({ key: 'k' + i, type: 'accord-executor', running: true, startTime: i * 1000 })),
@@ -3752,8 +3754,9 @@ it('risk:regression reconcile finishes an agent only on a documented terminal st
   for (let i = 0; i < types.length; i++) await h.fire('turn.start', subStart('a' + i));
   h.agents = [...live.map((status, i) => agentOf('a' + i, types[i], { status })), agentOf('a5', 'accord-f', { status: 'failed' })];
   await h.fire('turn.complete', { reason: 'answer' });
-  await vi.waitFor(() => expect(h.texts()).toContain('✓ f'));
-  for (const name of ['w', 'i', 'p', 'g', 'a']) expect(isRunning(h, name), name).toBe(true);
+  await vi.waitFor(() => expect(h.texts()).toContain('✗ f'));
+  expect(h.texts()).toContain('◇ w');
+  for (const name of ['i', 'p', 'g', 'a']) expect(isRunning(h, name), name).toBe(true);
   // an agent that was killed, and one the host no longer lists, are finished; one that waits is not
   const k = await paneWith({}, off);
   k.agents = [agentOf('b0', 'accord-k'), agentOf('b1', 'accord-m'), agentOf('b2', 'accord-w')];
@@ -3761,6 +3764,6 @@ it('risk:regression reconcile finishes an agent only on a documented terminal st
   k.agents = [agentOf('b0', 'accord-k', { status: 'killed' }), agentOf('b2', 'accord-w', { status: 'waiting' })];
   await k.fire('turn.complete', { reason: 'answer' });
   await vi.waitFor(() => expect(k.texts()).toContain('✓ m'));
-  expect(k.texts()).toContain('✓ k');
-  expect(isRunning(k, 'w')).toBe(true);
+  expect(k.texts()).toContain('✗ k');
+  expect(k.texts()).toContain('◇ w');
 });

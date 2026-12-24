@@ -1,5 +1,6 @@
 // A person's own mark stands before each accord agent's name in the ticket tab. It is typed into the pane's settings, checked, kept in the pane's own store on that machine and drawn by the next
-// session; a person who set none sees the pane as before, and the colours and motion they saved stay as they were.
+// session; a person who set none sees the pane as before, and the colours and motion they saved stay as they were. A row also says how its agent ended or that it waits, with a sign of its own
+// for each of the four states, read from the words the host gives.
 // view.js and register.js are loaded from the generated plugin files, as the real pane loads them.
 /* eslint-disable @typescript-eslint/no-explicit-any -- the pane is untyped JavaScript and the fake host mirrors an untyped mod API */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -11,6 +12,7 @@ import { pluginTargets } from '../src/index.js';
 
 const dirs: string[] = [];
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
@@ -117,9 +119,9 @@ async function session(store: Map<string, unknown>, { unreadable = false, detail
       input(key).onSubmit(text);
       await flush();
     },
-    // an accord agent starts: it is on the host's list and its first turn starts
-    start: async (id: string, type: string): Promise<void> => {
-      agents.push({ id, type, startTime: Date.now(), status: 'running' });
+    // an accord agent starts: it is on the host's list, `ago` milliseconds old, and its first turn starts
+    start: async (id: string, type: string, ago = 0): Promise<void> => {
+      agents.push({ id, type, startTime: Date.now() - ago, status: 'running' });
       await fire('turn.start', { agentId: id });
       await flush();
     },
@@ -127,8 +129,32 @@ async function session(store: Map<string, unknown>, { unreadable = false, detail
       await fire('turn.complete', { agentId: id, durationMs: 1000 });
       await flush();
     },
-    // the agent rows, sorted: a row opens with the running or the done sign
-    rows: (): string[] => texts().filter((t) => /^[◐✓] /u.test(t)).sort(),
+    // the word the host's list now has for an agent; `gone` takes it off the list
+    says: (id: string, status: string): void => {
+      const i = agents.findIndex((a) => a.id === id);
+      if (status === 'gone') agents.splice(i, 1);
+      else agents[i]!.status = status;
+    },
+    // the agent's own turn ends, with the host's reason or with none
+    end: async (id: string, reason?: string): Promise<void> => {
+      await fire('turn.complete', { agentId: id, durationMs: 125000, ...(reason === undefined ? {} : { reason }) });
+      await flush();
+    },
+    // a turn of the main loop ends, so the pane reads the host's list again
+    turnEnd: async (): Promise<void> => {
+      await fire('turn.complete', {});
+      await flush();
+    },
+    redraw: draw,
+    // one agent's row: the sign and name, their colour, and the texts after them (the time first)
+    row: (name: string): { text: string; color: unknown; dim: unknown; rest: string[] } => {
+      const box = nodes('Box').find((b) => b.props.paddingLeft === 2 && flat(b.props.children?.[0]?.props?.children).endsWith(` ${name}`));
+      const [head, ...rest] = box.props.children;
+      return { text: flat(head.props.children), color: head.props.color, dim: head.props.dimColor, rest: rest.map((c: any) => flat(c.props.children)) };
+    },
+    tabsLine: (): string => String(nodes('Button').find((n) => n.props.key === 'tab:ticket')?.props.label),
+    // the agent rows, sorted: a row opens with the sign of its state
+    rows: (): string[] => texts().filter((t) => /^[◐✓✗◇] /u.test(t)).sort(),
   };
 }
 
@@ -235,4 +261,112 @@ it('risk:regression the rows of a wrapped line are counted in cells, so the log 
   };
   // 37 columns take one row of 40; 30 wide characters make 67 columns and take two
   expect((await rows('x'.repeat(30))) - (await rows(CJK.repeat(30)))).toBe(1);
+});
+
+// the fixed colours of the default preset
+const TICK = '#6fd39a';
+const WAIT = '#e07a4f';
+const FAIL = '#ff6b6b';
+// an agent's age when it starts, so its clock reads 1:05
+const AGE = 65_500;
+const still = (): Promise<Awaited<ReturnType<typeof session>>> => session(new Map<string, unknown>([['settings', STILL]]));
+
+it('risk:regression an agent the host lists as failed or killed, or whose turn ends aborted, refused or in error, is drawn as failed and keeps its own time', async () => {
+  const h = await still();
+  await h.start('a1', 'accord-executor', AGE);
+  await h.start('a2', 'accord-scout', AGE);
+  await h.start('a3', 'accord-planner', AGE);
+  await h.start('a4', 'accord-critic', AGE);
+  await h.start('a5', 'accord-judge', AGE);
+  await h.end('a3', 'aborted');
+  await h.end('a4', 'refusal');
+  await h.end('a5', 'error');
+  h.says('a1', 'failed');
+  h.says('a2', 'killed');
+  await h.turnEnd();
+  expect(h.rows()).toEqual(['✗ critic', '✗ executor', '✗ judge', '✗ planner', '✗ scout']);
+  for (const name of ['executor', 'scout', 'planner', 'critic', 'judge']) expect(h.row(name), name).toMatchObject({ color: FAIL, dim: undefined });
+  expect(['executor', 'scout'].map((n) => h.row(n).rest[0])).toEqual(['1:05', '1:05']);
+  expect(['planner', 'critic', 'judge'].map((n) => h.row(n).rest[0])).toEqual(['2:05', '2:05', '2:05']);
+});
+
+it('risk:regression an agent the host lists as completed or no longer lists, or whose turn ends with an answer or with no reason, is drawn as done', async () => {
+  const h = await still();
+  await h.start('a1', 'accord-executor');
+  await h.start('a2', 'accord-scout');
+  await h.start('a3', 'accord-planner');
+  await h.start('a4', 'accord-critic');
+  await h.end('a2', 'answer');
+  await h.end('a3');
+  h.says('a1', 'completed');
+  h.says('a4', 'gone');
+  await h.turnEnd();
+  expect(h.rows()).toEqual(['✓ critic', '✓ executor', '✓ planner', '✓ scout']);
+  for (const name of ['executor', 'scout', 'planner', 'critic']) expect(h.row(name), name).toMatchObject({ color: TICK, dim: true });
+});
+
+it('risk:regression an agent the host lists as waiting is drawn as waiting, counts as running and keeps its clock until it runs again', async () => {
+  const h = await still();
+  const now = Date.now();
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+  await h.start('a1', 'accord-executor', AGE);
+  h.says('a1', 'waiting');
+  await h.turnEnd();
+  expect(h.row('executor')).toMatchObject({ text: '◇ executor', color: WAIT, dim: undefined, rest: ['1:05'] });
+  expect(h.tabsLine()).toContain('◐1');
+  clock.mockReturnValue(now + 60_000);
+  await h.redraw();
+  expect(h.row('executor').rest).toEqual(['2:05']);
+  h.says('a1', 'running');
+  await h.turnEnd();
+  expect(h.rows()).toEqual(['◐ executor']);
+  // its turn ends while it waits on its own work: the list says so, and it is not finished
+  h.says('a1', 'waiting');
+  await h.end('a1', 'answer');
+  expect(h.rows()).toEqual(['◇ executor']);
+  expect(h.tabsLine()).toContain('◐1');
+  h.says('a1', 'completed');
+  await h.turnEnd();
+  expect(h.rows()).toEqual(['✓ executor']);
+  expect(h.tabsLine()).not.toContain('◐');
+  // a list that is behind the turn's end still brings the waiting sign at its next reading
+  await h.start('a2', 'accord-scout');
+  await h.end('a2', 'answer');
+  h.says('a2', 'waiting');
+  await h.turnEnd();
+  expect(h.row('scout')).toMatchObject({ text: '◇ scout', color: WAIT });
+});
+
+it('risk:concurrency a turn that ends with no reason and a list that says failed give a failed row in either order', async () => {
+  const h = await still();
+  // the list first, read before the turn ends
+  await h.start('a1', 'accord-executor');
+  h.says('a1', 'failed');
+  await h.turnEnd();
+  await h.end('a1');
+  // the turn's end first, while the list still says running
+  await h.start('a2', 'accord-scout');
+  await h.end('a2');
+  expect(h.row('scout').text).toBe('✓ scout');
+  h.says('a2', 'failed');
+  await h.turnEnd();
+  // both at once: the list already says failed when the turn ends
+  await h.start('a3', 'accord-planner');
+  h.says('a3', 'killed');
+  await h.end('a3', 'answer');
+  expect(h.rows()).toEqual(['✗ executor', '✗ planner', '✗ scout']);
+  expect(h.row('scout').rest[0]).toBe('2:05');
+});
+
+it('risk:parsing a status word or a reason the pane does not know changes nothing', async () => {
+  const h = await still();
+  await h.start('a1', 'accord-executor');
+  await h.start('a2', 'accord-scout');
+  await h.start('a3', 'accord-planner');
+  h.says('a1', 'paused');
+  h.says('a2', 'toString');
+  await h.turnEnd();
+  expect(h.rows()).toEqual(['◐ executor', '◐ planner', '◐ scout']);
+  await h.end('a3', 'max_tokens');
+  expect(h.row('planner').text).toBe('✓ planner');
 });

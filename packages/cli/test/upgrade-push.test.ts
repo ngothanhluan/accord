@@ -148,8 +148,9 @@ it('risk:regression accord upgrade --push pushes the commit that was shown and p
   expect(gitRun(c.remote, 'rev-parse', `refs/heads/upgrade/${v}`).trim()).toBe(sha);
   const out = lines(r.out);
   expect(out.slice(0, 3)).toEqual([`branch: upgrade/${v}`, 'base: main', `title: upgrade: accord ${v}`]);
-  expect(out).toHaveLength(4);
+  expect(out).toHaveLength(5);
   expect(out[3]).toMatch(/^body-file: /);
+  expect(out[4]).toBe(`next: open the pull request from upgrade/${v} into main with the title and the body file above (gh is not run by this test)`);
   const body = readFileSync(out[3]!.slice('body-file: '.length), 'utf8');
   expect(body).toContain('WATCH-LINE.');
   expect(body).not.toContain('NEW-LINE');

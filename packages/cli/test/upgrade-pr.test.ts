@@ -1,0 +1,227 @@
+// The second step of `accord upgrade` against a real bare origin and a recorded `gh`: what opens the pull request, and what may be replaced on upgrade/<version>.
+import { mkdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
+import { hookEntries, initFiles, mergeHooks } from '@accord-dev/accord-core';
+import pkg from '../package.json' with { type: 'json' };
+import { commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
+import { heldCommit } from './helpers/upgrade.js';
+import { copyClone, makeTemplate } from './helpers/worktree.js';
+import type { Clone } from './helpers/worktree.js';
+
+// Every git call stays real. A call of `gh` is recorded and answered here, so no test reaches a real one.
+const spawned = vi.hoisted(() => ({
+  gh: [] as { args: string[]; env: Record<string, string | undefined> }[],
+  answer: (() => '') as (args: string[]) => string | Error,
+}));
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:child_process')>();
+  return {
+    ...actual,
+    execFileSync: (file: string, args: string[], opts: unknown) => {
+      if (file !== 'gh') return (actual.execFileSync as unknown as (...a: unknown[]) => unknown)(file, args, opts);
+      spawned.gh.push({ args, env: (opts as { env?: Record<string, string | undefined> }).env ?? {} });
+      const out = spawned.answer(args);
+      if (out instanceof Error) throw out;
+      return out;
+    },
+  };
+});
+
+const notes = vi.hoisted(() => ({ text: undefined as string | undefined }));
+vi.mock('../src/changelog.js', () => ({ ownChangelog: () => notes.text }));
+
+const v = pkg.version;
+const name = pkg.name;
+const OLD = '0.0.9';
+const BRANCH = `upgrade/${v}`;
+const TITLE = `upgrade: accord ${v}`;
+const URL7 = 'https://github.com/acme/app/pull/7';
+const WORKFLOW = '.github/workflows/accord.yml';
+const CHANGELOG = ['# Changelog', '', `## ${v} — 2026-12-24`, '', '### New', '', '- NEW-LINE.', '', '### Changes to watch', '', '- WATCH-LINE.', '', '### Fixes', '', '- FIX-LINE.', ''].join('\n');
+const LIST = ['pr', 'list', '--head', BRANCH, '--state', 'open', '--json', 'number,url,isCrossRepository'];
+const createWith = (bodyFile: string): string[] => ['pr', 'create', '--head', BRANCH, '--base', 'main', '--title', TITLE, '--body-file', bodyFile];
+
+const clones: Clone[] = [];
+let tpl: Clone;
+let tplOther: string;
+
+beforeAll(() => {
+  tpl = makeTemplate();
+  tplOther = tpl.otherClone();
+  gitRun(tplOther, 'config', 'gc.auto', '0');
+  const cfg = readFileSync(join(tplOther, 'accord/config.yml'), 'utf8');
+  writeFiles(tplOther, {
+    'accord/config.yml': cfg.replace(/^accord: .*$/m, `accord: "${OLD}"`),
+    [WORKFLOW]: initFiles({ name, version: OLD }).find((f) => f.path === WORKFLOW)!.text,
+    '.claude/settings.json': JSON.stringify(mergeHooks({}, hookEntries({ name, version: OLD })), null, 2) + '\n',
+  });
+  commitMsg(tplOther, 'pin ' + OLD);
+  gitRun(tplOther, 'push', '-q', 'origin', 'main');
+}, 120_000);
+
+afterAll(() => tpl.cleanupAll());
+
+afterEach(() => {
+  notes.text = undefined;
+  spawned.gh.length = 0;
+  for (const c of clones.splice(0)) c.cleanupAll();
+});
+
+/** A clone with its own bare origin, and a `gh` that answers as GitHub does: no pull request until one is created, then that one. */
+function fresh(): Clone & { others: string[] } {
+  const c = copyClone(tpl, [tplOther]);
+  clones.push(c);
+  notes.text = CHANGELOG;
+  let open = false;
+  spawned.answer = (args) => {
+    if (args[1] === 'list') return JSON.stringify(open ? [{ number: 7, url: URL7, isCrossRepository: false }] : []);
+    open = true;
+    return URL7 + '\n';
+  };
+  return c;
+}
+
+const lines = (out: string): string[] => out.replace(/\n$/, '').split('\n');
+const calls = (): string[][] => spawned.gh.map((g) => g.args);
+const creates = (): string[][] => calls().filter((a) => a[1] === 'create');
+const onOrigin = (c: Clone): string => gitRun(c.remote, 'rev-parse', `refs/heads/${BRANCH}`).trim();
+const bodyFile = (c: Clone): string => resolve(c.root, c.git('rev-parse', '--git-path', `accord-upgrade-${v}.md`).trim()).replaceAll('\\', '/');
+const failure = (stderr: string, code?: string): Error => Object.assign(new Error(code === undefined ? 'Command failed: gh' : `spawnSync gh ${code}`), { stderr, code });
+
+async function firstRun(c: Clone) {
+  const r = await run(['upgrade'], c.root);
+  expect(r.code, r.err).toBe(0);
+  return r;
+}
+
+async function push(c: Clone, env: NodeJS.ProcessEnv = {}) {
+  return run(['upgrade', '--push', '--expect', v], c.root, env);
+}
+
+async function bothSteps(c: Clone) {
+  await firstRun(c);
+  const r = await push(c);
+  expect(r.code, r.err).toBe(0);
+  return r;
+}
+
+it('risk:regression one yes pushes the shown commit and opens the pull request with the notes of the package as its body', async () => {
+  const c = fresh();
+  await firstRun(c);
+  expect(calls()).toEqual([]);
+  const sha = heldCommit(c, v);
+  const r = await push(c);
+  expect(r.code, r.err).toBe(0);
+  expect(onOrigin(c)).toBe(sha);
+  const file = bodyFile(c);
+  expect(calls()).toEqual([LIST, createWith(file)]);
+  const body = readFileSync(file, 'utf8');
+  expect(body).toContain('## Changes to watch\n');
+  expect(body).toContain('WATCH-LINE.');
+  expect(body).toContain(`/releases/tag/v${v}`);
+  expect(lines(r.out)).toEqual([`branch: ${BRANCH}`, 'base: main', `title: ${TITLE}`, `body-file: ${file}`, `pull request: ${URL7}`]);
+});
+
+it('risk:security gh acts on the repository origin names, and on no repository the environment names', async () => {
+  const c = fresh();
+  await bothSteps(c);
+  // a local origin names no github.com repository, so gh is left to this checkout
+  for (const g of spawned.gh) expect(g.env['GH_REPO']).toBeUndefined();
+  spawned.gh.length = 0;
+  c.git('config', `url.${c.remote.replaceAll('\\', '/')}.insteadOf`, 'https://github.com/acme/app.git');
+  c.git('config', 'remote.origin.url', 'https://github.com/acme/app.git');
+  expect(c.git('remote', 'get-url', '--push', 'origin').trim()).toBe(c.remote.replaceAll('\\', '/'));
+  const r = await push(c, { GH_REPO: 'evil/other' });
+  expect(r.code, r.err).toBe(0);
+  expect(spawned.gh.map((g) => g.env['GH_REPO'])).toEqual(['acme/app']);
+});
+
+it('risk:regression a second push finds the pull request open, prints its address and creates none', async () => {
+  const c = fresh();
+  await bothSteps(c);
+  const sha = onOrigin(c);
+  const again = await push(c);
+  expect(again.code, again.err).toBe(0);
+  expect(lines(again.out).at(-1)).toBe(`pull request: ${URL7} (already open)`);
+  expect(creates()).toHaveLength(1);
+  expect(onOrigin(c)).toBe(sha);
+});
+
+it('risk:security a pull request from a fork under the same branch name is not taken for this one', async () => {
+  const c = fresh();
+  spawned.answer = (args) => (args[1] === 'list' ? JSON.stringify([{ number: 9, url: 'https://github.com/acme/app/pull/9', isCrossRepository: true }]) : URL7 + '\n');
+  const r = await bothSteps(c);
+  expect(lines(r.out).at(-1)).toBe(`pull request: ${URL7}`);
+  expect(r.out).not.toContain('pull/9');
+  expect(creates()).toHaveLength(1);
+});
+
+const NO_GH: [string, (args: string[]) => string | Error, string][] = [
+  ['is not installed', () => failure('', 'ENOENT'), 'spawnSync gh ENOENT'],
+  ['is not signed in', () => failure('To get started with GitHub CLI, please run:  gh auth login\nsecond line\n'), 'To get started with GitHub CLI, please run:  gh auth login'],
+  ['refuses the create', (args) => (args[1] === 'list' ? '[]' : failure('GraphQL: Resource not accessible\nsecond line\n')), 'GraphQL: Resource not accessible'],
+];
+
+it.each(NO_GH)('risk:regression when gh %s the branch is on origin, the next step is printed and the exit code is 0', async (_, answer, reason) => {
+  const c = fresh();
+  await firstRun(c);
+  spawned.answer = answer;
+  const r = await push(c);
+  expect(r.code, r.err).toBe(0);
+  expect(onOrigin(c)).toBe(heldCommit(c, v));
+  expect(lines(r.out)).toEqual([
+    `branch: ${BRANCH}`,
+    'base: main',
+    `title: ${TITLE}`,
+    `body-file: ${bodyFile(c)}`,
+    `next: open the pull request from ${BRANCH} into main with the title and the body file above (${reason})`,
+  ]);
+});
+
+it('risk:regression a package without notes gives a body of one sentence that says what the pull request does', async () => {
+  const c = fresh();
+  notes.text = undefined;
+  await bothSteps(c);
+  expect(creates()).toEqual([createWith(bodyFile(c))]);
+  expect(readFileSync(bodyFile(c), 'utf8')).toBe(`Moves the version pin to accord ${v} and writes the generated files again.\n`);
+});
+
+it('risk:security an address and an error from gh are printed without control characters', async () => {
+  const c = fresh();
+  const esc = String.fromCharCode(27);
+  await firstRun(c);
+  spawned.answer = (args) => (args[1] === 'list' ? '[]' : `${URL7}${esc}[2J\r\n`);
+  const opened = await push(c);
+  expect(opened.code, opened.err).toBe(0);
+  expect(lines(opened.out).at(-1)).toBe(`pull request: ${URL7}[2J`);
+  spawned.answer = () => failure(`bad${esc}[31m gh\u009b\n`);
+  const refused = await push(c);
+  expect(refused.out).not.toContain(esc);
+  expect(refused.out).not.toContain('\u009b');
+  expect(lines(refused.out).at(-1)).toContain('(bad[31m gh)');
+});
+
+it('risk:security an answer of gh that is no list of pull requests creates nothing', async () => {
+  const c = fresh();
+  await firstRun(c);
+  for (const said of ['not json', '{"url":"x"}', 'null', '']) {
+    spawned.gh.length = 0;
+    spawned.answer = () => said;
+    const r = await push(c);
+    expect(r.code, said).toBe(0);
+    expect(creates(), said).toEqual([]);
+    expect(lines(r.out).at(-1), said).toBe(`next: open the pull request from ${BRANCH} into main with the title and the body file above (gh gave no list of pull requests)`);
+  }
+});
+
+it('risk:data-loss a body file that cannot be written opens no pull request with another text', async () => {
+  const c = fresh();
+  await firstRun(c);
+  mkdirSync(bodyFile(c));
+  const r = await push(c);
+  expect(r.code, r.err).toBe(0);
+  expect(creates()).toEqual([]);
+  expect(r.out).not.toContain('body-file:');
+  expect(lines(r.out).at(-1)).toBe(`next: open the pull request from ${BRANCH} into main with the title above (the notes could not be written to a body file)`);
+});

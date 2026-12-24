@@ -1,5 +1,6 @@
 // `accord upgrade`, run as the new version, prints the notes of its own package between the pin and itself, Changes to watch first; `--push` writes the pull request body from them.
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+// The `gh` of this file throws, so `--push` ends with the next step a person takes.
+import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { pinned as pinnedConfig } from '../../../test/helpers/lane.js';
@@ -160,14 +161,15 @@ it('risk:regression accord upgrade --push prints body-file right after title and
   expect(first.out + pushed.out).not.toContain('UNRELEASED');
 });
 
-it('risk:regression a package with no CHANGELOG.md prints one changes line, writes no body file and the upgrade goes on', async () => {
+it('risk:regression a package with no CHANGELOG.md prints one changes line, writes a body of one sentence and the upgrade goes on', async () => {
   const c = pinnedClone();
   state.text = undefined;
   const { first, pushed } = await bothSteps(c);
   expect(lines(first.out)[1]).toBe('changes: this accord package holds no CHANGELOG.md');
-  expect(pushed.out).toBe(`branch: upgrade/${NEW}\nbase: main\ntitle: upgrade: accord ${NEW}\n`);
+  expect(lines(pushed.out).slice(0, 3)).toEqual([`branch: upgrade/${NEW}`, 'base: main', `title: upgrade: accord ${NEW}`]);
+  expect(lines(pushed.out)[4]).toMatch(/^next: open the pull request from /);
   expect(first.err + pushed.err).toBe('');
-  expect(existsSync(resolve(c.root, c.git('rev-parse', '--git-path', `accord-upgrade-${NEW}.md`).trim()))).toBe(false);
+  expect(readFileSync(bodyOf(pushed.out)!, 'utf8')).toBe(`Moves the version pin to accord ${NEW} and writes the generated files again.\n`);
   expect(gitRun(c.remote, 'rev-parse', `upgrade/${NEW}`).trim()).toMatch(/^[0-9a-f]{40}$/);
 });
 
@@ -205,6 +207,7 @@ it('risk:regression a body file that cannot be written prints one warning, no bo
   expect(first.out).toContain(`changes: accord ${PIN} -> ${NEW} (2 releases)`);
   expect(pushed.out).not.toContain('body-file:');
   expect(pushed.out).toContain(`branch: upgrade/${NEW}`);
+  expect(pushed.out).toContain('with the title above (gh is not run by this test)');
   expect(pushed.err.trim().split('\n').filter((l) => l.startsWith('warning: the upgrade notes'))).toHaveLength(1);
   expect(pushed.err).toMatch(/^[\x20-\x7e\n]*$/);
 });

@@ -1,7 +1,8 @@
 // ST-LN-25 `accord upgrade`, run as the newer accord, in two steps. The first makes one commit on top of origin's
 // default branch that pins this version in config.yml, the workflow and the hooks, with the skill files `skills sync`
 // writes, holds it under refs/accord-upgrade/<version> and shows what it changes; nothing is pushed. `--push` sends
-// that very commit to upgrade/<version>, so what was shown is what arrives. Drop's pattern (ST-LN-34): a temporary
+// that very commit to upgrade/<version> and opens the pull request with this package's notes, so what was shown is
+// what arrives. Drop's pattern (ST-LN-34): a temporary
 // index, no checkout, so the checkout it runs in is never touched.
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -36,7 +37,9 @@ import type { ProductRead } from '@accord-dev/accord-core';
 import pkg from '../../package.json' with { type: 'json' };
 import { ownChangelog } from '../changelog.js';
 import { gitDefaultRef, gitFilesAt, loadRefInput, UsageError } from '../load/fs.js';
+import { ghFirstLine, ghRepoOf, ghRun } from '../load/gh.js';
 import { readProductText } from '../load/product.js';
+import { originOf } from '../load/repos.js';
 import { shown } from '../load/script-trust.js';
 import { newer } from './notice.js';
 import { initialsOfWriter } from './product-write.js';
@@ -241,7 +244,43 @@ export function upgrade(ctx: InitContext): number {
   return 0;
 }
 
-/** The second step: push the commit the first step made, and no other, to upgrade/<version>. */
+/** What `gh` said, as one printable line: it is text from outside. */
+const printable = (text: string): string => text.replace(/[^\x20-\x7e]/g, '').trim().slice(0, 200);
+
+/**
+ * The pull request of the pushed branch: the open one when there is one, else a new one with the body file. Returns the line that says which, or the next step
+ * when `gh` did not do it. A look-up that gives no answer creates nothing, since a pull request may be there. It never merges, approves, labels or edits one.
+ */
+function pullRequest(ctx: InitContext, base: string, bodyFile: string | undefined): string {
+  const v = pkg.version;
+  const head = 'upgrade/' + v;
+  const next = (reason: string): string =>
+    `next: open the pull request from ${head} into ${base} with the title ${bodyFile === undefined ? 'above' : 'and the body file above'} (${reason})`;
+  // the repository origin names; on another host, the one `gh` reads from this checkout
+  const origin = originOf(ctx.root);
+  const repo = origin === undefined ? undefined : ghRepoOf(origin);
+  const gh = (args: string[]): string => ghRun(ctx.root, args, ctx.env, repo);
+  try {
+    const said = gh(['pr', 'list', '--head', head, '--state', 'open', '--json', 'number,url,isCrossRepository']);
+    let list: unknown;
+    try {
+      list = JSON.parse(said);
+    } catch {
+      list = undefined;
+    }
+    if (!Array.isArray(list)) return next('gh gave no list of pull requests');
+    // a fork can give its branch the same name, and its pull request is not the upgrade that was pushed
+    const open = (list as ({ url?: unknown; isCrossRepository?: unknown } | null)[]).find((p) => p !== null && p.isCrossRepository !== true);
+    if (open) return `pull request: ${printable(String(open.url ?? ''))} (already open)`;
+    if (bodyFile === undefined) return next('the notes could not be written to a body file');
+    const created = gh(['pr', 'create', '--head', head, '--base', base, '--title', `upgrade: accord ${v}`, '--body-file', bodyFile]);
+    return `pull request: ${printable(created.trim().split('\n').at(-1) ?? '')}`;
+  } catch (err) {
+    return next(ghFirstLine(err));
+  }
+}
+
+/** The second step: push the commit the first step made, and no other, to upgrade/<version>, and open its pull request. */
 export function pushUpgrade(ctx: InitContext): number {
   const root = ctx.root;
   const v = pkg.version;
@@ -269,20 +308,23 @@ export function pushUpgrade(ctx: InitContext): number {
       throw new UsageError(`the push of the upgrade commit ${sha} failed: ${firstLine(err)} - the commit is kept; run ${command(v)} --push --expect ${v} again`);
     }
   }
-  // The notes come from this package's own changelog and never fail the upgrade: the branch is pushed, so a missing file or a body that cannot be written only costs the notes.
-  // They start at the pin the pushed commit was made from, which is the one the first step showed, even when the default branch has moved since.
+  // The body comes from this package's own changelog and never fails the upgrade: the branch is pushed, so a body that cannot be written only leaves the pull request to a person.
+  // The notes start at the pin the pushed commit was made from, which is the one the first step showed, even when the default branch has moved since.
   const from = loadConfig(CONFIG, gitFilesAt(root, sha + '^', [CONFIG])[CONFIG] ?? '').config?.accord ?? pinned;
   const entries = notesSince(from);
-  let bodyLine = '';
-  if (entries !== undefined && entries.length > 0) {
-    try {
-      const where = resolve(root, git(root, ['rev-parse', '--git-path', `accord-upgrade-${v}.md`]).trim());
-      writeFileSync(where, upgradeBody(entries, repositoryUrl(pkg.repository.url)), 'utf8');
-      bodyLine = `body-file: ${where.replaceAll('\\', '/')}\n`;
-    } catch (err) {
-      ctx.stderr.write(shown(`warning: the upgrade notes were not written to a pull request body file: ${String((err as { message?: string }).message ?? err).split('\n')[0]}`) + '\n');
-    }
+  const body =
+    entries === undefined || entries.length === 0
+      ? `Moves the version pin to accord ${v} and writes the generated files again.\n`
+      : upgradeBody(entries, repositoryUrl(pkg.repository.url));
+  let bodyFile: string | undefined;
+  try {
+    const where = resolve(root, git(root, ['rev-parse', '--git-path', `accord-upgrade-${v}.md`]).trim());
+    writeFileSync(where, body, 'utf8');
+    bodyFile = where.replaceAll('\\', '/');
+  } catch (err) {
+    ctx.stderr.write(shown(`warning: the upgrade notes were not written to a pull request body file: ${String((err as { message?: string }).message ?? err).split('\n')[0]}`) + '\n');
   }
-  ctx.stdout.write(`branch: upgrade/${v}\nbase: ${short}\ntitle: upgrade: accord ${v}\n${bodyLine}`);
+  ctx.stdout.write(`branch: upgrade/${v}\nbase: ${short}\ntitle: upgrade: accord ${v}\n${bodyFile === undefined ? '' : `body-file: ${bodyFile}\n`}`);
+  ctx.stdout.write(pullRequest(ctx, short, bodyFile) + '\n');
   return 0;
 }

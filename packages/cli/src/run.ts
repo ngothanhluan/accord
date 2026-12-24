@@ -664,8 +664,8 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
   // repository that still pins the older one, so it takes no `preflight` (ST-LN-25).
   program
     .command('upgrade')
-    .description("run as the newer accord: make one commit on origin's default branch that pins this version in config.yml, the workflow and the hooks, with the skill files skills sync writes, and show what it changes; nothing is pushed. With --push, push that commit to a branch upgrade/<version>. The checkout is not touched")
-    .option('--push', 'push the commit the first run made and showed')
+    .description("run as the newer accord: make one commit on origin's default branch that pins this version in config.yml, the workflow and the hooks, with the skill files skills sync writes, and show what it changes; nothing is pushed. With --push, push that commit to a branch upgrade/<version> and open its pull request with gh. The checkout is not touched")
+    .option('--push', 'push the commit the first run made and showed, and open the pull request')
     .option('--expect <version>', 'change nothing unless this accord is that version')
     .action((o: { push?: boolean; expect?: string }) => {
       checkAsked(o.expect); // before the first git call, the root lookup included

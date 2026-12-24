@@ -210,6 +210,8 @@ const board = (over: Record<string, unknown> = {}): Record<string, unknown> => (
 const start = { cwd: '.', surface: 'terminal', isInteractive: true };
 // Phase 08.9.2 D-01 D-05: the argv of the pane's one draw-path run, through the launcher at the pinned version
 const DASH = ['node', '/work/repo/.claude/accord.mjs', '9.9.9', 'dashboard', '--json', '--no-fetch'];
+// every process the pane starts runs in the session's root folder, with the same time limit
+const RUN = { timeoutMs: 120000, cwd: '/work/repo' };
 
 it('ac-1 the pane shows the dashboard json on open and after each turn', async () => {
   const h = await host(await loadPanel());
@@ -217,7 +219,7 @@ it('ac-1 the pane shows the dashboard json on open and after each turn', async (
   expect(h.$.command.register).toHaveBeenCalledWith(expect.objectContaining({ name: 'accord-panel' }));
   expect(h.$.ui.open).toHaveBeenCalledWith(expect.objectContaining({ id: 'accord-panel' }));
   expect(h.$.process.run).toHaveBeenCalledTimes(1);
-  expect(h.$.process.run).toHaveBeenCalledWith(DASH, { timeoutMs: 120000 });
+  expect(h.$.process.run).toHaveBeenCalledWith(DASH, RUN);
   expect(h.texts()).toEqual(['Loading…']);
   h.settle({
     stdout: JSON.stringify(
@@ -297,7 +299,7 @@ it('risk:complex-branching the pane opens on an interactive terminal and a deskt
   expect(headless.$.command.register).toHaveBeenCalledTimes(1);
   expect(headless.$.ui.open).toHaveBeenCalledTimes(1);
   expect(headless.$.process.run).toHaveBeenCalledTimes(1);
-  expect(headless.$.process.run).toHaveBeenCalledWith(DASH, { timeoutMs: 120000 });
+  expect(headless.$.process.run).toHaveBeenCalledWith(DASH, RUN);
   await headless.fire('session.attach', { surface: 'desktop', clientId: 'desktop:default' });
   expect(headless.$.ui.open).toHaveBeenCalledTimes(1);
   expect(headless.$.process.run).toHaveBeenCalledTimes(1);
@@ -381,7 +383,7 @@ it('ac-4 pressing a row id opens its detail view with its button and back', asyn
   }
   expect(h.nodes('Text').filter((n) => n.props.underline === true)).toHaveLength(2);
   press(h, 'show:ST-1');
-  await vi.waitFor(() => expect(h.$.process.run).toHaveBeenLastCalledWith(SHOW('ST-1'), { timeoutMs: 120000 }));
+  await vi.waitFor(() => expect(h.$.process.run).toHaveBeenLastCalledWith(SHOW('ST-1'), RUN));
   expect(h.$.command.run).not.toHaveBeenCalled();
   h.settle({ stdout: JSON.stringify(detailOf()) });
   await vi.waitFor(() => {
@@ -1065,7 +1067,7 @@ it('risk:complex-branching keys 1 and 2 switch tabs a picked tab stays and the i
   press(h, 'tab:dashboard');
   await vi.waitFor(() => expect(h.input()).toBeDefined());
   press(h, 'show:ST-2');
-  expect(h.$.process.run).toHaveBeenLastCalledWith(SHOW('ST-2'), { timeoutMs: 120000 });
+  expect(h.$.process.run).toHaveBeenLastCalledWith(SHOW('ST-2'), RUN);
   h.settle({ stdout: JSON.stringify(detailOf({ id: 'ST-2', title: 'Export' })) });
   await vi.waitFor(() => expect(h.buttons().map((b) => b.key)).toContain('back'));
   expect(Object.keys(tabs(h))).toEqual(['tab:ticket', 'tab:dashboard']);
@@ -1394,11 +1396,13 @@ it('risk:parsing agent rows keep accord agents only rank running first and cap a
     ],
     11000,
   );
+  const going = { state: 'running', badge: '◐', badgePlace: 'agents', running: true };
+  const over = { state: 'done', badge: '✓', badgePlace: 'tick', running: false };
   expect(rows).toEqual([
-    { key: 'r2', name: 'reviewer', running: true, time: '0:08' },
-    { key: 'r1', name: 'executor', running: true, time: '0:10' },
-    { key: 'f2', name: 'critic', running: false, time: '0:09' },
-    { key: 'f1', name: 'planner', running: false, time: '0:04' },
+    { key: 'r2', name: 'reviewer', ...going, time: '0:08' },
+    { key: 'r1', name: 'executor', ...going, time: '0:10' },
+    { key: 'f2', name: 'critic', ...over, time: '0:09' },
+    { key: 'f1', name: 'planner', ...over, time: '0:04' },
   ]);
   const many = agentRows(
     Array.from({ length: 9 }, (_, i) => ({ key: 'k' + i, type: 'accord-executor', running: true, startTime: i * 1000 })),
@@ -1441,7 +1445,7 @@ it('risk:concurrency subagent turns start no accord run and an accord subagent e
   expect(calls()).toBe(base);
   await waits[1].fn();
   expect(calls()).toBe(base + 1);
-  expect(h.$.process.run).toHaveBeenLastCalledWith(DASH, { timeoutMs: 120000 });
+  expect(h.$.process.run).toHaveBeenLastCalledWith(DASH, RUN);
   h.settle({ stdout: claimed });
   await vi.waitFor(() => expect(h.inflight()).toBe(0));
 });
@@ -1490,7 +1494,7 @@ it('risk:complex-branching without agent list or clock the pane hides the agents
   const base = bare.$.process.run.mock.calls.length;
   await bare.fire('turn.complete', { agentId: 'a1', durationMs: 5, reason: 'answer' });
   expect(bare.$.process.run.mock.calls.length).toBe(base + 1);
-  expect(bare.$.process.run).toHaveBeenLastCalledWith(DASH, { timeoutMs: 120000 });
+  expect(bare.$.process.run).toHaveBeenLastCalledWith(DASH, RUN);
   expect(bare.timers.map((t) => t.ms)).toEqual([MARK]);
   bare.settle({ stdout: claimed });
   await vi.waitFor(() => expect(bare.inflight()).toBe(0));
@@ -2190,7 +2194,7 @@ it("risk:complex-branching a subagent tool call sets its row's tool and task and
   const base = h.$.process.run.mock.calls.length;
   await h.timers.filter((t) => t.ms === 3000 && !t.cancelled).at(-1)?.fn();
   expect(h.$.process.run.mock.calls.length).toBe(base + 1);
-  expect(h.$.process.run).toHaveBeenLastCalledWith(DASH, { timeoutMs: 120000 });
+  expect(h.$.process.run).toHaveBeenLastCalledWith(DASH, RUN);
   // a hook whose roster write throws still returns what the call returned
   const bad = {
     tool: 'Read',
@@ -2682,7 +2686,7 @@ it('risk:parsing stored settings read as the defaults field by field when missin
   const { settingsOf, DEFAULT_SETTINGS } = await loadView();
   const d = DEFAULT_SETTINGS;
   expect(settingsOf(undefined)).toEqual(d);
-  expect(d).toMatchObject({ v: 1, palette: 'aurora', style: 'gradient', motion: 'lively', places: {} });
+  expect(d).toMatchObject({ v: 1, palette: 'aurora', style: 'gradient', motion: 'lively', places: {}, marks: {} });
   expect(d.effects).toEqual({ shimmer: true, flow: true, comet: true, eq: true, typing: true, confetti: true, roll: true, breathe: true });
   expect(settingsOf({ v: 1, palette: 'ember', style: 'solid', motion: 'calm' })).toMatchObject({ palette: 'ember', style: 'solid', motion: 'calm', effects: { shimmer: true, roll: true } });
   expect(settingsOf({ v: 1, palette: 'neon', style: 'solid' })).toMatchObject({ palette: 'aurora', style: 'solid' });
@@ -3750,8 +3754,9 @@ it('risk:regression reconcile finishes an agent only on a documented terminal st
   for (let i = 0; i < types.length; i++) await h.fire('turn.start', subStart('a' + i));
   h.agents = [...live.map((status, i) => agentOf('a' + i, types[i], { status })), agentOf('a5', 'accord-f', { status: 'failed' })];
   await h.fire('turn.complete', { reason: 'answer' });
-  await vi.waitFor(() => expect(h.texts()).toContain('✓ f'));
-  for (const name of ['w', 'i', 'p', 'g', 'a']) expect(isRunning(h, name), name).toBe(true);
+  await vi.waitFor(() => expect(h.texts()).toContain('✗ f'));
+  expect(h.texts()).toContain('◇ w');
+  for (const name of ['i', 'p', 'g', 'a']) expect(isRunning(h, name), name).toBe(true);
   // an agent that was killed, and one the host no longer lists, are finished; one that waits is not
   const k = await paneWith({}, off);
   k.agents = [agentOf('b0', 'accord-k'), agentOf('b1', 'accord-m'), agentOf('b2', 'accord-w')];
@@ -3759,6 +3764,6 @@ it('risk:regression reconcile finishes an agent only on a documented terminal st
   k.agents = [agentOf('b0', 'accord-k', { status: 'killed' }), agentOf('b2', 'accord-w', { status: 'waiting' })];
   await k.fire('turn.complete', { reason: 'answer' });
   await vi.waitFor(() => expect(k.texts()).toContain('✓ m'));
-  expect(k.texts()).toContain('✓ k');
-  expect(isRunning(k, 'w')).toBe(true);
+  expect(k.texts()).toContain('✗ k');
+  expect(k.texts()).toContain('◇ w');
 });

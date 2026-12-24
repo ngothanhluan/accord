@@ -193,3 +193,46 @@ it('risk:regression the design record, the README and the release notes describe
   wanted('Fixes', part('Fixes'), ['deleted by hand', 'without the changes to watch', '`accord init`', 'hooks of a newer version']);
   expect(bad).toEqual([]);
 });
+
+it('risk:regression the design record, the README and the release notes say what the pane draws about stage times, agent marks and states, and what it does not show', () => {
+  const bad: string[] = [];
+  const wanted = (where: string, text: string, parts: readonly string[]): void => {
+    for (const phrase of lacks(text, parts)) bad.push(`${where} lacks: ${phrase}`);
+  };
+
+  wanted('**Panel.**', paragraph('Panel'), [
+    'commit times',
+    '`stageTimes`',
+    '`accord show <id> --json`',
+    'tilde',
+    'when work was recorded and not when it was done',
+    'more than 60 minutes without a commit',
+    'shown apart',
+    'boundary commit cannot be found is left out',
+    'no activity sentences',
+    'no cost, no tokens and no context',
+    'accord records no money',
+    "one machine's transcripts",
+    'claude-hud shows context and usage',
+    'eleven accord agent types',
+    'four states',
+    'at most four columns',
+    '`auto`',
+    'no sprites and no user script',
+    'keeps the old one',
+    'failed or was stopped',
+    'keeps the drawn picture',
+    'says that accord is off',
+    "session's root folder",
+  ]);
+  if (design.includes('task times or durations')) bad.push('docs/design.md still says the tab has no durations');
+
+  const pane = readme.split('\n').find((line) => line.startsWith('In Claude Code, the pane beside the chat')) ?? '';
+  wanted('README pane paragraph', pane, ['time each finished stage took', 'commit times', 'mark']);
+  wanted('README switch paragraph', readme.split('\n').find((line) => line.startsWith("Accord's hooks then stay silent")) ?? '', ['says that accord is off']);
+
+  wanted('New', part('New'), ['commit times', '#400', 'sprites', 'user script']);
+  wanted('Changes to watch', part('Changes to watch'), ['failed, stopped or waiting', 'colour and motion']);
+  wanted('Fixes', part('Fixes'), ['drawn as done', 'refresh', '`cd`']);
+  expect(bad).toEqual([]);
+});

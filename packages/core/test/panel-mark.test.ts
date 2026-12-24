@@ -160,7 +160,7 @@ it('risk:regression a commit in another worktree moves the mark and the pane run
   await h.live()[0].fn();
   await quiet();
   expect(calls(h)).toBe(base + 1);
-  expect(h.$.process.run).toHaveBeenLastCalledWith(DASH, { timeoutMs: 120000 });
+  expect(h.$.process.run).toHaveBeenLastCalledWith(DASH, { timeoutMs: 120000, cwd: '/work/repo' });
   h.settle();
   await quiet();
   // the new mark is the one kept: the next tick runs nothing

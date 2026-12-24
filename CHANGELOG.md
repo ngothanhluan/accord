@@ -12,6 +12,9 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - `accord gate done` reads the ticket it gates, its parent epic and its dependencies, and of every other ticket only its id and the test ids its scenarios name, with the same exit code and output as before.
 - `accord upgrade --push --expect <version> --commit <sha>`, the command `accord upgrade` prints, pushes the commit that was shown, and no other, and opens the pull request with the notes of the package as its body; without `gh`, or when `gh` fails, it prints the next step.
 - Both steps of the upgrade take `--expect <version>` and change nothing when another version runs, as when a runner starts another accord than the one asked for. The line that names a new release asks for that version.
+- The ticket tab of the pane shows the time each finished stage took, counted from commit times: every figure carries a tilde, since a commit says when work was recorded and not when it was done, a stretch of more than 60 minutes without a commit stands apart, and a stage without its boundary commit is left out. `accord show <id> --json` and `currentDetail` of `accord dashboard --json` carry the same text as `stageTimes`.
+- In the pane's settings (key `s`, while a ticket is in flight) each person sets a mark for each accord agent type and a badge for each state of an agent, one or two characters or emoji, kept on their machine and never in the repository (GitHub #400). Multi-line sprites and a user script are not offered.
+- `/accord-panel` typed while accord is off for you says so in the pane and names the command that switches it back on; a session start stays silent.
 
 ### Changes to watch
 
@@ -29,6 +32,7 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - A kept folder or branch is told once on each machine at a session start, and again when its reason or its tip changes. No line names uncommitted files in a checkout of a branch with no commit of its own, or in the main checkout when it stands on a merged branch; nothing is deleted there. A typed `accord worktree clean` prints every line as before.
 - The line that names a new release is printed by one session start, once per release on each machine, and afterwards stays in the text of `accord dashboard` until origin's default branch pins the release.
 - `accord worktree clean`, also the one a session start runs, now deletes a local `backlog/`, `fix/` or `release/` branch that has no commit of its own and that no worktree has or rebases. The line `deleted <branch>: merged into <default> (was <sha>)` names the commit, so `git branch <branch> <sha>` brings the branch back; at a session start that line is in the clean log.
+- In the pane, the rows of failed, stopped or waiting agents look different: `✗` for the first two and `◇` for a wait. Saved colour and motion settings are kept. A session that still runs an older pane drops the new marks when it saves its settings.
 
 ### Fixes
 
@@ -41,6 +45,9 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - A quiet session now starts in full on a branch of a template that puts letters against the ticket id, such as `st{id}`, and on the branch of an archived ticket.
 - `accord on` says in one line when the marker cannot be removed, keeps accord off and exits 2.
 - A checkout left on an old branch is no longer told of a release that origin's default branch already pins: the line at a session start and in `accord dashboard` compares with that pin.
+- An agent that failed or was stopped is no longer drawn as done in the pane.
+- A refresh of the pane that fails no longer removes the picture: it stays, with one line above it that says the refresh failed.
+- The pane's runs of accord start in the session's root folder, so after a `cd` into a nested repository it can no longer show another repository than the session's.
 - The worktree clean keeps a branch that a worktree is bisecting from, does not remove a worktree in the middle of a bisect, and does not prune the record of a worktree with a missing folder that holds a bisect.
 - The worktree clean deletes the branch it names and never the one a symbolic ref points at.
 - The command `accord audit` suggests to delete a local branch names `--no-deref`, so running it on an alias removes the alias and not the branch it points at.

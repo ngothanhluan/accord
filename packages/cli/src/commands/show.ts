@@ -3,6 +3,7 @@ import { approvalShort, approvalView, ticketDetail } from '@accord-dev/accord-co
 import type { TicketDetail } from '@accord-dev/accord-core';
 import { colourApproval } from '../render/color.js';
 import { UsageError } from '../load/fs.js';
+import { readStageTimes } from '../load/stage-times.js';
 import { ticketLog } from '../load/ticket-log.js';
 import { whoFor } from '../load/who.js';
 import { isUnsafe } from '../render/dashboard.js';
@@ -90,7 +91,10 @@ export function detailJson(ctx: CommandContext, id: string): Record<string, unkn
     ...(d.now === undefined ? {} : { now: { ...d.now, title: clean(d.now.title) } }),
     ...(d.tasks === undefined ? {} : { tasks: d.tasks.map((t) => ({ ...t, title: clean(t.title) })) }),
   };
-  const detail = log.length === 0 ? warned : { ...warned, log };
+  const logged = log.length === 0 ? warned : { ...warned, log };
+  // How long each finished stage took, read from the commit times; the key is left out when no stage has both its boundary commits.
+  const times = readStageTimes(ctx.root, ctx.snapshot, id, ctx.snapshot.defaultRef?.ref).map((t) => ({ ...t, text: clean(t.text) }));
+  const detail = times.length === 0 ? logged : { ...logged, stageTimes: times };
   return who.mode === 'initials' && d.holder !== null ? { ...detail, holderShown: who.show(d.holder) } : { ...detail };
 }
 

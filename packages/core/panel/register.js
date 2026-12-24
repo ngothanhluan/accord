@@ -1,4 +1,4 @@
-import { actionFor, agentMotion, agentRows, answerLine, BACKGROUND, BLINK_MS, BURST_MS, briefTask, clean, currentOf, detailOutcome, detailView, effectsOf, failure, failureKey, FLASH_MS, flashOn, FRAME_RATE, isAccordAgent, layoutOf, outcome, ROLL_MS, runsAccord, setCustom, setMotion, setPalette, setPlace, setStyle, settingsOf, settingsView, tabLabels, tabParts, tabRows, ticketView, toggleEffect, toolLabel, view, widgetView } from './view.js';
+import { actionFor, agentMotion, agentRows, answerLine, BACKGROUND, BLINK_MS, BURST_MS, briefTask, clean, currentOf, detailOutcome, detailView, effectsOf, failure, failureKey, FLASH_MS, flashOn, FRAME_RATE, isAccordAgent, layoutOf, outcome, ROLL_MS, runsAccord, setCustom, setMark, setMotion, setPalette, setPlace, setStyle, settingsOf, settingsView, tabLabels, tabParts, tabRows, ticketView, toggleEffect, toolLabel, view, widgetView } from './view.js';
 
 // Phase 08.7 D-02, probe row A3 (headless session of 2026-11-23): the `$.agent.list()` entry joins a subagent event by its `id`, which equals the event's `agentId`.
 const LIST_ID_KEY = 'id';
@@ -933,6 +933,10 @@ export function register(on) {
               sv.places.map((p) => Box({ flexDirection: 'column', children: [Box({ flexDirection: 'row', columnGap: 1, children: [Text({ color: p.color, children: ['██'] }), field('place:' + p.key, p.label, p.value, (text) => setPlace(settings, p.key, text, BACKGROUND))] }), ...note('place:' + p.key)] })),
             ),
             Text({ dimColor: true, children: ['auto follows the colour above · or type #rrggbb, e.g. title #4f8ef7, agents #ff5f6d'] }),
+            row(
+              'marks',
+              sv.marks.map((m) => Box({ flexDirection: 'column', children: [field('mark:' + m.key, m.label, m.value, (text) => setMark(settings, m.key, text)), ...note('mark:' + m.key)] })),
+            ),
             row('motion', [...sv.motions.map((m) => choice('motion:' + m.name, m.name, m.selected, () => edit(setMotion(settings, m.name)))), ...(sv.mine ? [Text({ bold: true, children: ['mine'] })] : [])]),
             row(
               'effects',
@@ -1094,6 +1098,7 @@ export function register(on) {
           ? agentRows(
               [...roster].map(([key, a]) => ({ key, ...a })),
               nowMs,
+              settings,
             ).map((a, i) => {
               // Phase 08.8.1-08 L-07, L-01: a running agent's mark is a spinner; its row may add the equalizer and the typed activity line
               const look = agentMotion(a, roster.get(a.key), fx, nowMs, i);
@@ -1102,7 +1107,7 @@ export function register(on) {
                 flexDirection: 'row',
                 columnGap: 1,
                 children: [
-                  Text({ ...(a.running ? { color: tv.colors.agents } : { color: tv.colors.tick, dimColor: true }), children: [(a.running ? (look.mark ?? '◐') + ' ' : '✓ ') + a.name] }),
+                  Text({ ...(a.running ? { color: tv.colors.agents } : { color: tv.colors.tick, dimColor: true }), children: [(a.running ? (look.mark ?? '◐') + ' ' : '✓ ') + (a.mark === undefined ? '' : a.mark + ' ') + a.name] }),
                   ...(a.key === timeOnHead ? [] : [Text({ dimColor: true, children: [a.time] })]),
                   // Phase 08.8.1 L-06: the task the mod saw the agent read or write a report for
                   ...(a.task === undefined ? [] : [Text({ dimColor: true, children: ['task ' + a.task] })]),

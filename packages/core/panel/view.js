@@ -409,6 +409,9 @@ export const AGENTS_SHOWN = 6;
 
 export const isAccordAgent = (type) => typeof type === 'string' && ACCORD_AGENT.test(type);
 
+// The agent types a person can give a mark of their own, in alphabetical order; an `-ui` agent takes its base type's mark.
+export const AGENT_MARKS = ['critic', 'debugger', 'executor', 'final-reviewer', 'foreign-reviewer', 'judge', 'planner', 'researcher', 'reviewer', 'scout', 'verifier'];
+
 // `m:ss`; a negative or non-finite time reads 0:00
 export function mmss(ms) {
   if (!num(ms) || ms < 0) return '0:00';
@@ -417,19 +420,24 @@ export function mmss(ms) {
 }
 
 // `roster` is an array of `{ key, type, running, startTime, durationMs?, endTime? }`, `now` epoch milliseconds: running agents first (newest start first), then finished ones (newest end first), at most AGENTS_SHOWN rows.
-export function agentRows(roster, now) {
+export function agentRows(roster, now, settings = DEFAULT_SETTINGS) {
   const mine = roster.filter((a) => isAccordAgent(a.type));
   const running = mine.filter((a) => a.running === true).sort((a, b) => b.startTime - a.startTime);
   const finished = mine.filter((a) => a.running !== true).sort((a, b) => (b.endTime ?? 0) - (a.endTime ?? 0));
-  return [...running, ...finished].slice(0, AGENTS_SHOWN).map((a) => ({
-    key: a.key,
-    name: clean(a.type.slice('accord-'.length)),
-    running: a.running === true,
-    time: mmss(a.running === true ? now - a.startTime : a.durationMs),
-    // Phase 08.8.1 L-06, D-01: the task the agent holds and the tool it called last, when the mod saw them
-    ...(num(a.task) ? { task: a.task } : {}),
-    ...(str(a.tool) && clean(a.tool) !== '' ? { tool: clean(a.tool) } : {}),
-  }));
+  return [...running, ...finished].slice(0, AGENTS_SHOWN).map((a) => {
+    const name = clean(a.type.slice('accord-'.length));
+    const mark = markOf(settings, name.replace(/-ui$/, ''));
+    return {
+      key: a.key,
+      name,
+      ...(mark === undefined ? {} : { mark }),
+      running: a.running === true,
+      time: mmss(a.running === true ? now - a.startTime : a.durationMs),
+      // Phase 08.8.1 L-06, D-01: the task the agent holds and the tool it called last, when the mod saw them
+      ...(num(a.task) ? { task: a.task } : {}),
+      ...(str(a.tool) && clean(a.tool) !== '' ? { tool: clean(a.tool) } : {}),
+    };
+  });
 }
 
 // ---- Phase 08.8.1 D-01, L-05, L-06: what the pane takes from tool calls. Only a tool name, a base name, a program name and a task number matched from a fixed path shape reach the view; no argument, command text or file content does (T-08.8.1-14, T-08.8.1-15). ----
@@ -908,7 +916,7 @@ export function contrastOk(fg, bg = BACKGROUND) {
   return (hi + 0.05) / (lo + 0.05) >= 3;
 }
 
-const defaults = () => ({ v: 1, palette: 'aurora', custom: ['#e07a4f', '#d98ad0', '#6cc7d9'], style: 'gradient', places: {}, motion: 'lively', effects: presetOf('lively') });
+const defaults = () => ({ v: 1, palette: 'aurora', custom: ['#e07a4f', '#d98ad0', '#6cc7d9'], style: 'gradient', places: {}, marks: {}, motion: 'lively', effects: presetOf('lively') });
 export const DEFAULT_SETTINGS = defaults();
 
 // L-03, L-04 (T-08.8.1-20): the stored value read field by field. Anything missing, from another version or hand-edited into something invalid reads as that field's default; a failure or waiting colour that is too faint reads as `auto` (absent).
@@ -922,6 +930,14 @@ export function settingsOf(raw) {
       if (hex !== undefined && (!MUST_SHOW.includes(key) || contrastOk(hex, BACKGROUND))) places[key] = hex;
     }
   }
+  // a mark passes the same check as a typed one, so a hand-edited store draws nothing the field would refuse
+  const marks = {};
+  if (plain(raw.marks)) {
+    for (const key of AGENT_MARKS) {
+      const mark = Object.hasOwn(raw.marks, key) && str(raw.marks[key]) ? markFrom(raw.marks[key]) : undefined;
+      if (mark) marks[key] = mark;
+    }
+  }
   const motion = MOTIONS.includes(raw.motion) ? raw.motion : d.motion;
   const effects = plain(raw.effects) ? Object.fromEntries(EFFECTS.filter(({ key }) => Object.hasOwn(raw.effects, key) && raw.effects[key] === true).map(({ key }) => [key, true])) : presetOf(motion);
   return {
@@ -930,6 +946,7 @@ export function settingsOf(raw) {
     custom: d.custom.map((own, i) => (Array.isArray(raw.custom) ? (isHex(raw.custom[i]) ?? own) : own)),
     style: raw.style === 'gradient' || raw.style === 'solid' ? raw.style : d.style,
     places,
+    marks,
     motion,
     effects,
   };
@@ -995,6 +1012,26 @@ export function setPlace(settings, key, text, bg = BACKGROUND) {
   return { settings: { ...settings, places: { ...settings.places, [key]: hex } } };
 }
 
+const REFUSED_MARK = 'a mark is one or two characters or emoji, at most 4 columns wide';
+
+// The mark a person's text gives: `''` is none (an empty field or `auto`), undefined is a text that is not accepted. A control or direction character refuses it, since a mark is drawn on every frame.
+function markFrom(text) {
+  const t = text.trim();
+  if (t === '' || t.toLowerCase() === 'auto') return '';
+  return clean(t) === t ? t : undefined;
+}
+
+export const markOf = (settings, key) => (Object.hasOwn(settings.marks, key) ? settings.marks[key] : undefined);
+
+// A person's text for the mark of one agent type: `{ settings }` is the new value, `{ refused }` alone leaves the settings as they were.
+export function setMark(settings, key, text) {
+  if (!AGENT_MARKS.includes(key)) return { settings };
+  const mark = markFrom(String(text ?? ''));
+  if (mark === undefined) return { refused: REFUSED_MARK };
+  const rest = Object.fromEntries(Object.entries(settings.marks).filter(([k]) => k !== key));
+  return { settings: { ...settings, marks: mark === '' ? rest : { ...rest, [key]: mark } } };
+}
+
 // L-02: one of the custom palette's three colours (from, via, to); a good one makes `custom` the palette.
 export function setCustom(settings, i, text) {
   const hex = isHex(text);
@@ -1026,6 +1063,7 @@ export function settingsView(settings) {
       { key: 'solid', label: 'one colour', selected: settings.style === 'solid' },
     ],
     places: PLACES.map(({ key, label }) => ({ key, label, value: Object.hasOwn(settings.places, key) ? settings.places[key] : 'auto', color: drawColor(colorOf(key, settings, 0.5)) })),
+    marks: AGENT_MARKS.map((key) => ({ key, label: key, value: markOf(settings, key) ?? 'auto' })),
     motions: ['lively', 'mission', 'calm', 'off'].map((name) => ({ name, selected: settings.motion === name })),
     mine: settings.motion === 'mine',
     effects: EFFECTS.map(({ key, label }) => ({ key, label, on: settings.effects[key] === true, ...(CUT_EFFECTS.includes(key) ? { cut: true } : {}) })),

@@ -2684,7 +2684,7 @@ it('risk:parsing stored settings read as the defaults field by field when missin
   const { settingsOf, DEFAULT_SETTINGS } = await loadView();
   const d = DEFAULT_SETTINGS;
   expect(settingsOf(undefined)).toEqual(d);
-  expect(d).toMatchObject({ v: 1, palette: 'aurora', style: 'gradient', motion: 'lively', places: {} });
+  expect(d).toMatchObject({ v: 1, palette: 'aurora', style: 'gradient', motion: 'lively', places: {}, marks: {} });
   expect(d.effects).toEqual({ shimmer: true, flow: true, comet: true, eq: true, typing: true, confetti: true, roll: true, breathe: true });
   expect(settingsOf({ v: 1, palette: 'ember', style: 'solid', motion: 'calm' })).toMatchObject({ palette: 'ember', style: 'solid', motion: 'calm', effects: { shimmer: true, roll: true } });
   expect(settingsOf({ v: 1, palette: 'neon', style: 'solid' })).toMatchObject({ palette: 'aurora', style: 'solid' });

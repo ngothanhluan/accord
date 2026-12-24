@@ -23,7 +23,7 @@ const flat = (children: unknown): string => (Array.isArray(children) ? children 
 const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 5));
 
 // one session of the pane on a claimed ticket; `store` is the mod's own store on this machine and outlives the session
-async function session(store: Map<string, unknown>, unreadable = false) {
+async function session(store: Map<string, unknown>, { unreadable = false, detail = {}, props = {} }: { unreadable?: boolean; detail?: Record<string, unknown>; props?: Record<string, unknown> } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'accord-panel-glyphs-'));
   dirs.push(dir);
   for (const f of pluginTargets({ runtimes: ['claude'] }, { name: '@accord-dev/accord', version: '9.9.9' })) {
@@ -44,11 +44,13 @@ async function session(store: Map<string, unknown>, unreadable = false) {
     epics: { rows: [], more: 0 },
     summary: { inProgress: 1, ready: 0, blocked: 0, backlog: 0, done: 0, withoutLane: 0, withSchemaErrors: 0 },
     current: 'ST-1',
-    currentDetail: { id: 'ST-1', title: 'Login form', stage: 'build', lane: 'M', tasksDone: 1, tasksTotal: 3, branch: 't/ST-1', holder: 'me@x', blockedBy: [], intent: [], criteria: [] },
+    currentDetail: { id: 'ST-1', title: 'Login form', stage: 'build', lane: 'M', tasksDone: 1, tasksTotal: 3, branch: 't/ST-1', holder: 'me@x', blockedBy: [], intent: [], criteria: [], ...detail },
   });
+  // set by a case to make the next refresh of the drawn picture fail with this text
+  let broken: string | undefined;
   const fire = (event: string, e: any): Promise<any> => Promise.resolve(hooks.find((h) => h.event === event)?.fn($, e, async () => e));
   const draw = async (): Promise<void> => {
-    const r = await fire('ui.render', { component: 'Pane', requestId: 'accord-panel', surface: 'terminal', props: {} });
+    const r = await fire('ui.render', { component: 'Pane', requestId: 'accord-panel', surface: 'terminal', props });
     if (r?.type) tree = r;
   };
   const el = (type: string) => (p: any) => ({ type, props: p });
@@ -63,7 +65,7 @@ async function session(store: Map<string, unknown>, unreadable = false) {
       }),
       set: vi.fn(async (k: string, v: unknown) => void store.set(k, JSON.parse(JSON.stringify(v)))),
     },
-    process: { run: vi.fn(async () => ({ exitCode: 0, stdout, stderr: '' })) },
+    process: { run: vi.fn(async (argv: string[]) => (broken !== undefined && argv.includes('--no-fetch') ? { exitCode: 3, stdout: '', stderr: broken } : { exitCode: 0, stdout, stderr: '' })) },
     command: { register: vi.fn(async () => ({})), run: vi.fn(async () => ({})) },
     ui: {
       open: vi.fn(async ({ id }: { id: string }) => {
@@ -97,7 +99,14 @@ async function session(store: Map<string, unknown>, unreadable = false) {
   };
   const input = (key: string): any => nodes('Input').find((n) => n.props.key === key)?.props;
   return {
+    nodes,
     texts,
+    // a turn of the main loop ends, so the pane runs its refresh, which fails with `stderr`
+    failRefresh: async (stderr: string): Promise<void> => {
+      broken = stderr;
+      await fire('turn.complete', {});
+      await flush();
+    },
     press,
     input,
     markFields: (): any[] => nodes('Input').map((n) => n.props).filter((p) => String(p.key).startsWith('mark:')),
@@ -172,8 +181,58 @@ it('risk:regression Default clears the marks with the rest and a session whose s
   await h.press('save');
   expect(store.get('settings')).toMatchObject({ palette: 'aurora', marks: {} });
 
-  const blind = await session(new Map<string, unknown>([['settings', { ...STILL, marks: { executor: WRENCH } }]]), true);
+  const blind = await session(new Map<string, unknown>([['settings', { ...STILL, marks: { executor: WRENCH } }]]), { unreadable: true });
   await blind.start('a1', 'accord-executor');
   // the defaults move the running sign, so only what follows it is compared
   expect(blind.texts().filter((t) => t.endsWith('executor')).map((t) => t.slice(2))).toEqual(['executor']);
+});
+
+it('risk:parsing a mark that is not accepted keeps the old one, says why in red and is never drawn', async () => {
+  const store = new Map<string, unknown>([['settings', { ...STILL, marks: { executor: WRENCH } }]]);
+  const h = await session(store);
+  await h.openSettings();
+  const red = (): string[] => h.nodes('Text').filter((n) => n.props.color === 'red').map((n) => flat(n.props.children));
+  for (const bad of ['abc', '\u001b[31m', 'x'.repeat(10_000)]) {
+    await h.submit('mark:executor', bad);
+    expect(red(), bad.slice(0, 20)).toEqual(['a mark is one or two characters or emoji, at most 4 columns wide']);
+    expect(h.input('mark:executor').value).toBe(WRENCH);
+  }
+  expect(h.texts().some((t) => t.includes('xxxx'))).toBe(false);
+  await h.press('save');
+  expect(store.get('settings')).toMatchObject({ marks: { executor: WRENCH } });
+  // the next good value takes the line away
+  await h.submit('mark:executor', 'ex');
+  expect(red()).toEqual([]);
+});
+
+const CJK = '\u4E2D';
+const criterion = (id: string): Record<string, unknown> => ({ id, title: 'Logs in', label: 'passing', steps: [], test: null, testResult: null, ticked: false, verification: null });
+
+it('risk:regression the criteria id column is as wide as its widest id in cells', async () => {
+  const widthOf = async (ids: string[]): Promise<unknown> => {
+    const h = await session(new Map<string, unknown>([['settings', STILL]]), { detail: { criteria: ids.map(criterion) } });
+    // the fixed-width box that holds an id of the list under the chips
+    return h.nodes('Box').find((b) => b.props.flexShrink === 0 && flat(b.props.children) === ids[0])?.props.width;
+  };
+  expect(await widthOf(['ac-1', 'ac-10'])).toBe(5);
+  // three CJK characters and `-2` are eight columns, not five
+  expect(await widthOf(['ac-1', CJK.repeat(3) + '-2'])).toBe(8);
+});
+
+it('risk:regression the failed refresh line is cut to the pane in cells', async () => {
+  const h = await session(new Map<string, unknown>([['settings', STILL]]), { props: { bodyColumns: 30 } });
+  await h.failRefresh(CJK.repeat(20));
+  // 16 columns of lead-in and six wide characters are 28; a seventh would leave no column for the ellipsis
+  expect(h.texts()).toContain('refresh failed: ' + CJK.repeat(6) + '\u2026');
+});
+
+it('risk:regression the rows of a wrapped line are counted in cells, so the log still ends inside the pane', async () => {
+  const log = Array.from({ length: 40 }, (_, i) => ({ at: 100 - i, kind: 'commit', text: `build: step ${i}` }));
+  const rows = async (text: string): Promise<number> => {
+    const h = await session(new Map<string, unknown>([['settings', STILL]]), { detail: { log, stageTimes: [{ stage: 'intent', text }] }, props: { bodyColumns: 40, scroll: { bodyRows: 30 } } });
+    const block = h.nodes('Box').find((b) => flat(b.props.children?.[0]?.props?.children) === 'lately');
+    return block.props.children.length - 1;
+  };
+  // 37 columns take one row of 40; 30 wide characters make 67 columns and take two
+  expect((await rows('x'.repeat(30))) - (await rows(CJK.repeat(30)))).toBe(1);
 });

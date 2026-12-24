@@ -164,6 +164,7 @@ function sessionClean(ctx: CommandContext, event: 'session-start' | 'session-res
   } as unknown as NodeJS.WritableStream;
   // What accord handled by itself goes to the log, a failure is printed every time, and what waits for a person is printed once per state
   const logged: string[] = [];
+  const removals: string[] = [];
   let told: Record<string, string> = {};
   // the states met in this run for each folder or branch; one clean can name a folder under two reasons, and each is told once
   const met = new Map<string, string[]>();
@@ -175,6 +176,10 @@ function sessionClean(ctx: CommandContext, event: 'session-start' | 'session-res
   const print = (line: string): void => void out.write(line + '\n');
   const routeClean = (line: string, cls: LineClass): void => {
     if (cls === 'routine') logged.push(line);
+    else if (cls === 'removal') {
+      logged.push(line);
+      removals.push(line);
+    }
     else if (cls === 'unfetched') {
       unsettled = true;
       logged.push(line);
@@ -225,10 +230,12 @@ function sessionClean(ctx: CommandContext, event: 'session-start' | 'session-res
     const msg = e instanceof Error ? e.message : String(e);
     ownLine(withNext('clean-failed', `clean failed, nothing more was removed: ${msg.split('\n')[0]}`));
   }
-  if (text !== '') ctx.stdout.write(text + 'tell the owner the lines above\n');
   const dir = accord;
+  const stored = dir !== undefined && appendCleanLog(dir, logged, new Date());
+  // the log holds the only copy of the commit of a deleted branch: when it cannot take the lines, what was removed is printed after all
+  if (!stored) for (const line of removals) print(line);
+  if (text !== '') ctx.stdout.write(text + 'tell the owner the lines above\n');
   if (dir === undefined) return undefined;
-  appendCleanLog(dir, logged, new Date());
   if (!ran && !unsettled) return undefined;
   return () => {
     // a complete clean forgets what it no longer met, so the same trouble later is told again

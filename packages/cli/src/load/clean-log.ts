@@ -22,30 +22,37 @@ function textOf(file: string): string | undefined {
   }
 }
 
-/** Temporary file, then rename, so a reader never sees half a file. A failed write is dropped: a log or a note of what was told never fails a session. */
-function writeWhole(dir: string, name: string, text: string): void {
+/** Temporary file, then rename, so a reader never sees half a file. A failed write never fails a session: false says it was not stored. */
+function writeWhole(dir: string, name: string, text: string): boolean {
   const file = join(dir, name);
   const tmp = `${file}.${process.pid}.tmp`;
   try {
     mkdirSync(dir, { recursive: true });
     writeFileSync(tmp, text);
     renameSync(tmp, file);
+    return true;
   } catch {
     try {
       rmSync(tmp, { force: true });
     } catch {
       // the folder cannot be written at all
     }
+    return false;
   }
 }
 
-/** Adds `lines` to the log, oldest first, and drops the oldest past CLEAN_LOG_MAX. With no line it writes nothing. */
-export function appendCleanLog(accordDir: string, lines: readonly string[], now: Date): void {
-  if (lines.length === 0) return;
+/**
+ * Adds `lines` to the log, oldest first, and drops the oldest past CLEAN_LOG_MAX. A line the log already holds moves to the newest place, so what stands at every session
+ * start takes one entry and pushes no other out. With no line it writes nothing. False says the lines are not stored.
+ */
+export function appendCleanLog(accordDir: string, lines: readonly string[], now: Date): boolean {
+  if (lines.length === 0) return true;
   const before = textOf(join(accordDir, LOG));
-  if (before === undefined) return;
-  const all = [...before.split('\n').filter((l) => l !== ''), ...lines.map((l) => `${now.toISOString()}\t${plain(l)}`)];
-  writeWhole(accordDir, LOG, all.slice(-CLEAN_LOG_MAX).join('\n') + '\n');
+  if (before === undefined) return false;
+  const added = new Set(lines.map(plain));
+  const kept = before.split('\n').filter((l) => l !== '' && !added.has(l.slice(l.indexOf('\t') + 1)));
+  const all = [...kept, ...[...added].map((l) => `${now.toISOString()}\t${l}`)];
+  return writeWhole(accordDir, LOG, all.slice(-CLEAN_LOG_MAX).join('\n') + '\n');
 }
 
 /** The entries of the log, oldest first; a line with no tab is skipped, and a log that cannot be read is empty. */
@@ -71,7 +78,10 @@ export function readTold(accordDir: string): Record<string, string> {
 /** Writes `told` whole, its first 2000 entries; with nothing left to remember the file is removed. */
 export function writeTold(accordDir: string, told: Record<string, string>): void {
   const entries = Object.entries(told).slice(0, TOLD_MAX);
-  if (entries.length > 0) return writeWhole(accordDir, TOLD, JSON.stringify(Object.fromEntries(entries), null, 2) + '\n');
+  if (entries.length > 0) {
+    writeWhole(accordDir, TOLD, JSON.stringify(Object.fromEntries(entries), null, 2) + '\n');
+    return;
+  }
   try {
     rmSync(join(accordDir, TOLD), { force: true });
   } catch {

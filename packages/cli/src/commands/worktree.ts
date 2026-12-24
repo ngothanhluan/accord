@@ -1575,9 +1575,10 @@ interface SeenList {
 /**
  * Where a line of a session's clean goes, told by the call site that knows why it is written, never read back from its words. 'routine' is what accord handled by itself;
  * 'removal' is something it removed, deleted or pruned, logged, and printed when the log cannot take it; 'unfetched' is a failed fetch, logged too, which also says this run did not judge everything; 'always' is printed at every session start; `once` names a folder or a branch
- * that waits for a person, printed again only when `state` changes. A typed clean prints every line whatever its class.
+ * that waits for a person, printed again only when `state` changes; its `own` marks a line that says no more than
+ * that the asking session stands in the folder. A typed clean prints every line whatever its class.
  */
-export type LineClass = 'routine' | 'removal' | 'unfetched' | 'always' | { once: string; state: string };
+export type LineClass = 'routine' | 'removal' | 'unfetched' | 'always' | { once: string; state: string; own?: boolean };
 
 /** ST-LN-69 D-19: one line of a clean, with its next action. A session's clean hands it to `routeClean` with its class; every other command prints it. */
 function cleanSay(ctx: CommandContext, text: string, cls: LineClass): void {
@@ -1587,7 +1588,7 @@ function cleanSay(ctx: CommandContext, text: string, cls: LineClass): void {
 }
 
 /** A line that waits for a person about `name`, a folder or a branch: it is worth saying again when the reason or the tip commit changes. */
-const waits = (name: string, reason: string, tip = ''): LineClass => ({ once: name, state: `${reason}|${tip}` });
+const waits = (name: string, reason: string, tip = '', own?: boolean): LineClass => ({ once: name, state: `${reason}|${tip}`, ...(own === true ? { own } : {}) });
 
 /** `kept <name>: <reason>`, a line that waits for a person; `suffix` names the repository and is no part of the state. */
 function keptLine(ctx: CommandContext, name: string, reason: string, tip = '', suffix = ''): void {
@@ -1683,11 +1684,11 @@ function passGuards(ctx: CommandContext, w: PrunableEntry, id: string, s: GuardS
   const suffix = repo === undefined ? '' : ` (repository ${repo})`;
   const say = (reason: string, cls: LineClass = waits(w.path, reason, w.head)): void => cleanSay(ctx, `kept ${w.path}: ${reason}${suffix}`, cls);
   // a live hold's line is a log line only when the caller judged the branch's commits safe and the folder's files were read here
-  const held = (h: Held): void => say(h.why, judged && h.sure ? 'routine' : undefined);
+  const held = (h: Held): void => say(h.why, judged && h.sure ? 'routine' : waits(w.path, h.why, w.head, h.own));
   // readList already named a worktree whose folder is missing
   if (w.prunable !== undefined) return undefined;
   if (norm(w.path) === norm(ctx.root) || sessionStandsIn(ctx, w.path)) {
-    say("this session's worktree");
+    say("this session's worktree", waits(w.path, "this session's worktree", w.head, true));
     return undefined;
   }
   // Task 6: `git worktree remove` would delete a worktree that sits inside this one, in an ignored folder
@@ -1782,6 +1783,8 @@ function guardHolds(ctx: CommandContext, s: GuardState, say: (reason: string) =>
 interface Held {
   why: string;
   sure: boolean;
+  /** The reason is that the asking session is the holder. */
+  own?: boolean;
 }
 
 /** Why the session of hold `h` keeps the folder it holds, or undefined when that session is gone. */
@@ -1789,7 +1792,7 @@ function holdReason(ctx: CommandContext, h: Hold, s: GuardState): Held | undefin
   let mine: Session | undefined;
   try {
     const claude = claudeEnv(ctx.env);
-    if (claude !== undefined && h.marker === claude.marker) return { why: "this session's worktree", sure: true };
+    if (claude !== undefined && h.marker === claude.marker) return { why: "this session's worktree", sure: true, own: true };
     s.table ??= processTable();
     if (claude !== undefined) mine = sessionIn(claude, s.table, process.pid);
   } catch {
@@ -2215,16 +2218,16 @@ function cleanSiblings(ctx: CommandContext, ref: string, s: GuardState, fetchFai
 function cleanForgotten(ctx: CommandContext, path: string, s: GuardState): boolean {
   if (s.seen.judged?.has(norm(path)) === true) return false;
   const root = norm(ctx.root);
-  const keep = (reason: string): void => keptFolder(ctx, s.seen, path, reason);
+  const keep = (reason: string, own?: boolean): void => folderLine(ctx, s.seen, path, `kept ${path}: ${reason}`, waits(path, reason, '', own));
   const here = norm(path);
   if (root === here || root.startsWith(here + '/') || sessionStandsIn(ctx, path)) {
-    keep("this session's worktree");
+    keep("this session's worktree", true);
     return false;
   }
   if (guardHolds(ctx, s, keep) === undefined) return false;
   const elsewhere = heldElsewhere(ctx, path, undefined, s);
   if (elsewhere !== undefined) {
-    keep(elsewhere.why);
+    keep(elsewhere.why, elsewhere.own);
     return false;
   }
   const st = lstatSync(path, { throwIfNoEntry: false });

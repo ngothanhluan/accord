@@ -436,6 +436,27 @@ it('risk:data-loss a line that stands at every session start is held once by the
   expect(t).toEqual(expect.arrayContaining(removals(c, tip)));
 }, 120_000);
 
+it('risk:regression sessions that alternate between the main checkout and a worktree are told each line once', async () => {
+  const { c } = finished();
+  const p = c.sibling('ST-9');
+  writeFiles(p, { 'note.txt': 'mine\n' });
+  says(await start(c), withAction(`kept ${p}: uncommitted work`));
+  silent(await start(c));
+  says(await startIn(p), withAction(`kept ${p}: this session's worktree`));
+  silent(await start(c));
+  silent(await startIn(p));
+  silent(await start(c));
+}, 120_000);
+
+it('risk:regression a session inside a worktree does not make the line of its branch new again', async () => {
+  const { c, path } = droppedUnpushed();
+  const line = withAction('kept t/ST-9: 1 commits not on origin');
+  says(await start(c), line);
+  says(await startIn(path), withAction(`kept ${path}: this session's worktree`));
+  silent(await start(c));
+  silent(await startIn(path));
+}, 120_000);
+
 it('risk:resource a line the log already holds moves to the newest place, and a log that cannot be written is reported', () => {
   const dir = join(scratch(), 'accord');
   const [first, later] = [new Date('2026-01-02T00:00:00.000Z'), new Date('2026-01-03T00:00:00.000Z')];

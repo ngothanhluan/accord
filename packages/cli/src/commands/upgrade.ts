@@ -1,7 +1,8 @@
-// ST-LN-25 `accord upgrade`, run as the newer accord: put one commit that pins this version in config.yml, the
-// workflow and the hooks, with the skill files `skills sync` writes, on a new branch upgrade/<version> made from
-// origin's default branch, and push it. Drop's pattern (ST-LN-34): a temporary index, no checkout, so the
-// checkout it runs in is never touched.
+// ST-LN-25 `accord upgrade`, run as the newer accord, in two steps. The first makes one commit on top of origin's
+// default branch that pins this version in config.yml, the workflow and the hooks, with the skill files `skills sync`
+// writes, holds it under refs/accord-upgrade/<version> and shows what it changes; nothing is pushed. `--push` sends
+// that very commit to upgrade/<version>, so what was shown is what arrives. Drop's pattern (ST-LN-34): a temporary
+// index, no checkout, so the checkout it runs in is never touched.
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -45,6 +46,7 @@ import { hooksPlanFor, SETTINGS } from './skills.js';
 import type { InitContext } from './init.js';
 
 const NOTHING = ' - nothing was created';
+const NOT_PUSHED = ' - nothing was pushed';
 const CONFIG = 'accord/config.yml';
 const WORKFLOW = '.github/workflows/accord.yml';
 
@@ -78,34 +80,59 @@ const defaultText = (read: ProductRead): string | undefined => (read.copy === 'd
 /** The web address of the repository from the package's `git+https://...git` form, the base of the links in the pull request body. */
 const repositoryUrl = (url: string): string => url.replace(/^git\+/, '').replace(/\.git$/, '');
 
+/** The local ref the first step leaves its commit under: no branch, so a branch of the person's own is never written, and a ref, so git keeps the commit. */
+const heldRef = (v: string): string => 'refs/accord-upgrade/' + v;
+/** The command of the first step, which a later step's command extends. */
+const command = (v: string): string => `npx --yes ${pkg.name}@${v} upgrade`;
+/** The first line of what a failed git call said, as one printable line. */
+const firstLine = (err: unknown): string => shown(String((err as { stderr?: string }).stderr ?? err).trim().split(/\r?\n/)[0]!);
+
+/** A runner can start another accord than the one asked for. Called before the first git call, so a wrong version changes nothing. */
+export function checkAsked(asked: string | undefined): void {
+  if (asked !== undefined && asked !== pkg.version) throw new UsageError(shown(`asked for accord ${asked}, this is accord ${pkg.version}; nothing was changed`));
+}
+
+/** Origin, freshly fetched, and its default branch; `nothing` ends every refusal. */
+function fetched(root: string, ssh: Map<string, string>, nothing: string): { ref: string; short: string } {
+  if (!gitOk(root, ['remote', 'get-url', 'origin'])) throw new UsageError('no origin remote - accord upgrade pushes its branch there' + nothing);
+  try {
+    gitNoPrompt(root, ['fetch', '--no-prune', 'origin'], undefined, ssh);
+  } catch (err) {
+    throw new UsageError('fetch from origin failed: ' + firstLine(err) + nothing);
+  }
+  const ref = gitDefaultRef(root);
+  if (ref === undefined) throw new UsageError('no origin/main in this clone - run git fetch origin, then try again' + nothing);
+  return { ref, short: ref.replace('refs/remotes/origin/', '') };
+}
+
+/** The config the default branch holds, when its pin is older than the running version; else a refusal. */
+function olderPin(text: string | undefined, short: string, nothing: string) {
+  if (text === undefined) throw new UsageError(`no ${CONFIG} on ${short}` + nothing);
+  const old = loadConfig(CONFIG, text);
+  if (old.config === undefined) throw new UsageError(`${CONFIG} on ${short} is invalid: ${old.findings[0]?.reason ?? 'unreadable'}` + nothing);
+  const pinned = old.config.accord;
+  if (!newer(pkg.version, pinned)) {
+    throw new UsageError(`${short} pins accord ${pinned}, which is not older than ${pkg.version}; accord upgrade never moves a pin back` + nothing);
+  }
+  return { text, pinned };
+}
+
+/** The releases of this package's own changelog after `pinned` up to the running one; undefined when the package holds no changelog. */
+function notesSince(pinned: string) {
+  const changelog = ownChangelog();
+  return changelog === undefined ? undefined : changelogEntries(changelog).filter((e) => newer(e.version, pinned) && !newer(e.version, pkg.version));
+}
+
+/** The first step: make the upgrade commit, hold it, and show what it changes. Nothing is pushed. */
 export function upgrade(ctx: InitContext): number {
   const root = ctx.root;
   const v = pkg.version;
   const ssh = new Map<string, string>(); // core.sshCommand, read once for this command's network calls
-  if (!gitOk(root, ['remote', 'get-url', 'origin'])) throw new UsageError('no origin remote - accord upgrade pushes its branch there' + NOTHING);
-  try {
-    gitNoPrompt(root, ['fetch', '--no-prune', 'origin'], undefined, ssh);
-  } catch (err) {
-    throw new UsageError('fetch from origin failed: ' + String((err as { stderr?: string }).stderr ?? err).trim().split('\n')[0] + NOTHING);
-  }
-  if (gitNoPrompt(root, ['ls-remote', 'origin', 'refs/heads/upgrade/' + v], undefined, ssh).trim() !== '') {
-    throw new UsageError(`upgrade/${v} already exists on origin - delete it with git push origin --delete upgrade/${v}, then run accord upgrade again` + NOTHING);
-  }
-  const ref = gitDefaultRef(root);
-  if (ref === undefined) throw new UsageError('no origin/main in this clone - run git fetch origin, then try again' + NOTHING);
-  const short = ref.replace('refs/remotes/origin/', '');
+  const { ref, short } = fetched(root, ssh, NOTHING);
   const base = git(root, ['rev-parse', ref]).trim();
 
   const files = gitFilesAt(root, ref, [CONFIG, WORKFLOW, SETTINGS, ...RETIRED_FILES]);
-  const text = files[CONFIG];
-  if (text === undefined) throw new UsageError(`no ${CONFIG} on ${short}` + NOTHING);
-  const old = loadConfig(CONFIG, text);
-  if (old.config === undefined) throw new UsageError(`${CONFIG} on ${short} is invalid: ${old.findings[0]?.reason ?? 'unreadable'}` + NOTHING);
-  const pinned = old.config.accord;
-
-  if (!newer(v, pinned)) {
-    throw new UsageError(`${short} pins accord ${pinned}, which is not older than ${v}; accord upgrade never moves a pin back` + NOTHING);
-  }
+  const { text, pinned } = olderPin(files[CONFIG], short, NOTHING);
   const next = repinConfig(text, v);
   const config = next === undefined ? undefined : loadConfig(CONFIG, next).config;
   if (next === undefined || config?.accord !== v) {
@@ -120,9 +147,8 @@ export function upgrade(ctx: InitContext): number {
   }
   let warning: string | undefined;
   if (refresh !== undefined && 'refused' in refresh) {
-    const rerun = `run accord upgrade again before merging upgrade/${v} (close its pull request, delete the branch with git push origin --delete upgrade/${v}, and fix the step on ${short} first); otherwise the refresh waits for the next release`;
-    const fix = refresh.refused === 'count' ? 'leave exactly one step named lint and gate and' : 'the step named lint and gate must be a block list item without an anchor, as accord init writes it; make it one and';
-    warning = `warning: the lint-and-gate script in ${WORKFLOW} was not refreshed: ${fix} ${rerun}`;
+    const fix = refresh.refused === 'count' ? 'leave exactly one step named lint and gate' : 'the step named lint and gate must be a block list item without an anchor, as accord init writes it';
+    warning = `warning: the lint-and-gate script in ${WORKFLOW} was not refreshed: ${fix} - fix it on ${short} and run accord upgrade again before you push, which replaces the commit this run made; otherwise the refresh waits for the next release`;
   }
   const hooks = hooksPlanFor(files[SETTINGS], config);
   if (hooks?.text !== undefined) writes.push({ path: SETTINGS, text: hooks.text });
@@ -134,7 +160,7 @@ export function upgrade(ctx: InitContext): number {
       `the upgrade would fail lint on ${short}:\n${bad.map((f) => `${f.file}: ${f.rule}: ${f.reason}`).join('\n')}\nfix these on ${short} first` + NOTHING,
     );
   }
-  // The lint guard above is not widened: loadRefInput still reads config and tickets only, so a conventions line never refuses the upgrade (P5); it is listed after `title:` instead.
+  // The lint guard above is not widened: loadRefInput still reads config and tickets only, so a conventions line never refuses the upgrade (P5); it is listed before the release notes instead.
   const conventionsRead = readProductText(root, { from: 'default', ref });
   const glossaryRead = readProductText(root, { from: 'default', ref }, GLOSSARY_FILE);
   const rulesRead = readProductText(root, { from: 'default', ref }, BUSINESS_RULES_FILE);
@@ -197,17 +223,56 @@ export function upgrade(ctx: InitContext): number {
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
+  gitIn(root, ['update-ref', heldRef(v), sha]);
+  const entries = notesSince(pinned);
+  const notes = entries === undefined ? ['changes: this accord package holds no CHANGELOG.md'] : upgradeNotes(entries, pinned, v);
+  if (warning !== undefined) ctx.stderr.write(warning + '\n');
+  // D-16: an accord hook the owner edited was kept in the upgrade commit; one line each, on stderr beside the warning.
+  ctx.stderr.write((hooks?.notes ?? []).map((n) => n + '\n').join(''));
+  // No line here starts `branch:`, `base:`, `title:` or `body-file:`: a skill text installed before the two steps opens a pull request from those, and there is no branch yet. The last line tells it, and a person, what to do instead.
+  ctx.stdout.write(
+    [
+      `commit: ${sha} moves the pin from ${pinned} to ${v}, made from ${short} at ${base}`,
+      ...listed,
+      ...notes,
+      `not pushed: no branch and no pull request exist yet, so run no gh pr create; show the changes, ask the owner once, and on yes run this, or let the owner type it in a terminal here: ${command(v)} --push --expect ${v}`,
+    ].join('\n') + '\n',
+  );
+  return 0;
+}
+
+/** The second step: push the commit the first step made, and no other, to upgrade/<version>. */
+export function pushUpgrade(ctx: InitContext): number {
+  const root = ctx.root;
+  const v = pkg.version;
+  const ssh = new Map<string, string>();
+  const { ref, short } = fetched(root, ssh, NOT_PUSHED);
+  const { pinned } = olderPin(gitFilesAt(root, ref, [CONFIG])[CONFIG], short, NOT_PUSHED);
+  let sha: string;
   try {
-    gitNoPrompt(root, ['push', 'origin', sha + ':refs/heads/upgrade/' + v], undefined, ssh);
-  } catch (err) {
-    throw new UsageError(
-      `the upgrade commit ${sha} was made but the push failed: ${String((err as { stderr?: string }).stderr ?? err).trim().split('\n')[0]} - push it with git push origin ${sha}:refs/heads/upgrade/${v}` +
-        (warning === undefined ? '' : '\n' + warning),
-    );
+    sha = git(root, ['rev-parse', '--verify', '--quiet', heldRef(v) + '^{commit}']).trim();
+  } catch {
+    throw new UsageError(`no upgrade commit for accord ${v} in this clone - run ${command(v)} --expect ${v} first; nothing was pushed`);
+  }
+  const branch = 'refs/heads/upgrade/' + v;
+  const there = gitNoPrompt(root, ['ls-remote', 'origin', branch], undefined, ssh)
+    .split('\n')
+    .map((l) => l.trim().split('\t'))
+    .find((l) => l[1] === branch)?.[0];
+  if (there !== undefined && there !== sha) {
+    throw new UsageError(`upgrade/${v} on origin holds another commit, ${there}, not ${sha} that this clone made - look at that branch before anything replaces it; nothing was pushed`);
+  }
+  if (there === undefined) {
+    try {
+      gitNoPrompt(root, ['push', 'origin', sha + ':' + branch], undefined, ssh);
+    } catch (err) {
+      throw new UsageError(`the push of the upgrade commit ${sha} failed: ${firstLine(err)} - the commit is kept; run ${command(v)} --push --expect ${v} again`);
+    }
   }
   // The notes come from this package's own changelog and never fail the upgrade: the branch is pushed, so a missing file or a body that cannot be written only costs the notes.
-  const changelog = ownChangelog();
-  const entries = changelog === undefined ? undefined : changelogEntries(changelog).filter((e) => newer(e.version, pinned) && !newer(e.version, v));
+  // They start at the pin the pushed commit was made from, which is the one the first step showed, even when the default branch has moved since.
+  const from = loadConfig(CONFIG, gitFilesAt(root, sha + '^', [CONFIG])[CONFIG] ?? '').config?.accord ?? pinned;
+  const entries = notesSince(from);
   let bodyLine = '';
   if (entries !== undefined && entries.length > 0) {
     try {
@@ -218,10 +283,6 @@ export function upgrade(ctx: InitContext): number {
       ctx.stderr.write(shown(`warning: the upgrade notes were not written to a pull request body file: ${String((err as { message?: string }).message ?? err).split('\n')[0]}`) + '\n');
     }
   }
-  const notes = entries === undefined ? ['changes: this accord package holds no CHANGELOG.md'] : upgradeNotes(entries, pinned, v);
-  ctx.stdout.write(`branch: upgrade/${v}\nbase: ${short}\ntitle: upgrade: accord ${v}\n${bodyLine}${listed.map((l) => l + '\n').join('')}${notes.map((l) => l + '\n').join('')}`);
-  if (warning !== undefined) ctx.stderr.write(warning + '\n');
-  // D-16: an accord hook the owner edited was kept in the upgrade commit; one line each, on stderr beside the warning.
-  ctx.stderr.write((hooks?.notes ?? []).map((n) => n + '\n').join(''));
+  ctx.stdout.write(`branch: upgrade/${v}\nbase: ${short}\ntitle: upgrade: accord ${v}\n${bodyLine}`);
   return 0;
 }

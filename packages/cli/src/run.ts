@@ -60,7 +60,7 @@ import { drop } from './commands/drop.js';
 import { archive } from './commands/archive.js';
 import { cycleClose, cycleStart } from './commands/cycle.js';
 import type { CycleCloseOptions, CycleStartOptions } from './commands/cycle.js';
-import { upgrade } from './commands/upgrade.js';
+import { checkAsked, pushUpgrade, upgrade } from './commands/upgrade.js';
 import { worktreeCheck, worktreeClean, worktreeCleanLog, worktreeOpen, worktreePush, worktreeSync } from './commands/worktree.js';
 import type { LineClass } from './commands/worktree.js';
 import { loadClaimView, loadLight, loadNarrow, loadWithBranch, UsageError, withDefaultRef } from './load/fs.js';
@@ -664,9 +664,13 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
   // repository that still pins the older one, so it takes no `preflight` (ST-LN-25).
   program
     .command('upgrade')
-    .description("run as the newer accord: push a branch upgrade/<version> from origin's default branch whose one commit pins this version in config.yml, the workflow and the hooks, with the skill files skills sync writes; the checkout is not touched")
-    .action(() => {
-      setCode(upgrade({ root: repoRoot(opts.cwd), stdout: opts.stdout, stderr: opts.stderr, env: opts.env ?? {} }));
+    .description("run as the newer accord: make one commit on origin's default branch that pins this version in config.yml, the workflow and the hooks, with the skill files skills sync writes, and show what it changes; nothing is pushed. With --push, push that commit to a branch upgrade/<version>. The checkout is not touched")
+    .option('--push', 'push the commit the first run made and showed')
+    .option('--expect <version>', 'change nothing unless this accord is that version')
+    .action((o: { push?: boolean; expect?: string }) => {
+      checkAsked(o.expect); // before the first git call, the root lookup included
+      const ctx = { root: repoRoot(opts.cwd), stdout: opts.stdout, stderr: opts.stderr, env: opts.env ?? {} };
+      setCode(o.push === true ? pushUpgrade(ctx) : upgrade(ctx));
     });
 
   // Phase 08.9.2 D-03, L-01: a person's own switch for this clone. A stated exception to the pin check, like `upgrade`: it must work whatever the repository pins and in a

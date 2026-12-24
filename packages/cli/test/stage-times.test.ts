@@ -224,6 +224,20 @@ it('risk:data-loss an approval the default branch already holds leaves intent bl
   });
 }, LIMIT);
 
+// git prints every `-` line before the first `+` line when all lines of a file change, so a removed line is judged by the frontmatter of the old file
+it('risk:data-loss a re-approval that changes the line endings too is not timed as the first approval', async () => {
+  await inRepo({ [TICKET]: setFrontmatterKey(approvedTicket(), 'approved_hash', 'fnv1a64:0000000000000000') }, async (repo) => {
+    gitRun(repo, 'config', 'core.autocrlf', 'false');
+    step(repo, 0, 'claim: T-1');
+    step(repo, 20, 'plan: T-1 ready', { [PLAN_FILE]: PLAN });
+    const done: string[] = [];
+    task(repo, 60, 1, done);
+    task(repo, 100, 2, done);
+    step(repo, 370, 'docs: T-1 approve again', { [TICKET]: approvedTicket().replace(/\r?\n/g, '\r\n') });
+    expect(await show(repo)).toEqual([{ stage: 'build', text: '~1h20' }]);
+  });
+}, LIMIT);
+
 it("risk:parsing a team's claim and plan-ready subjects are recognised, the current ones and a legacy one", async () => {
   const config = [
     CONFIG.trimEnd(),

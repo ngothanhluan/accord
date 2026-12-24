@@ -52,9 +52,22 @@ interface Changed {
   removed: Added[];
 }
 
+/** One side of a file's diff, the old or the new, fed that side's lines in order from line `start`: true for a line that stands in the frontmatter. */
+function frontmatterSide(start: number): (body: string) => boolean {
+  let line = start;
+  let open = false;
+  let closed = false;
+  return (body) => {
+    if (line === 1) open = body.replace(/^\uFEFF/, '').trimEnd() === '---';
+    else if (open && !closed && body.trimEnd() === '---') closed = true;
+    line++;
+    return open && !closed;
+  };
+}
+
 /**
- * The added lines, and the removed frontmatter lines, of one `git log -p` output that carries each file whole: a commit starts with a `\x01<author time>` line, and the lines of the new file are counted from 1,
- * so a line between the opening `---` and the closing one is known to be frontmatter. A line of the text that only reads like a key is not.
+ * The added lines, and the removed frontmatter lines, of one `git log -p` output that carries each file whole: a commit starts with a `\x01<author time>` line, and the lines of the old and the new file are each
+ * counted from 1, so a line between the opening `---` and the closing one is known to be frontmatter. A line of the text that only reads like a key is not.
  */
 function changedLines(raw: string): Changed {
   const out: Added[] = [];
@@ -62,9 +75,9 @@ function changedLines(raw: string): Changed {
   let at = 0;
   let file = '';
   let inHunk = false;
-  let line = 0;
-  let open = false;
-  let closed = false;
+  // two sides: when every line of a file changes, as with its line endings, git prints every `-` line before the first `+` line
+  let before = frontmatterSide(0);
+  let after = frontmatterSide(0);
   for (const row of raw.split('\n')) {
     const text = row.replace(/\r$/, '');
     if (text.startsWith('\x01')) {
@@ -72,21 +85,19 @@ function changedLines(raw: string): Changed {
       inHunk = false;
     } else if (text.startsWith('diff --git ')) {
       inHunk = false;
-      open = false;
-      closed = false;
     } else if (!inHunk && text.startsWith('+++ ')) {
       file = text.slice(6).replace(/\t$/, '');
     } else if (text.startsWith('@@ ')) {
       inHunk = true;
-      line = Number(/\+([0-9]+)/.exec(text)?.[1] ?? '0');
+      before = frontmatterSide(Number(/-([0-9]+)/.exec(text)?.[1] ?? '0'));
+      after = frontmatterSide(Number(/\+([0-9]+)/.exec(text)?.[1] ?? '0'));
     } else if (inHunk && !text.startsWith('-') && !text.startsWith('\\')) {
       // a context line, an added one, or a blank context line that diff.suppressBlankEmpty left without its space
       const body = text.slice(1);
-      if (line === 1) open = body.replace(/^\uFEFF/, '').trimEnd() === '---';
-      else if (open && !closed && body.trimEnd() === '---') closed = true;
-      if (text.startsWith('+')) out.push({ at, file, text: body, front: open && !closed });
-      line++;
-    } else if (inHunk && text.startsWith('-') && open && !closed) {
+      const front = after(body);
+      if (text.startsWith('+')) out.push({ at, file, text: body, front });
+      else before(body);
+    } else if (inHunk && text.startsWith('-') && before(text.slice(1))) {
       removed.push({ at, file, text: text.slice(1), front: true });
     }
   }

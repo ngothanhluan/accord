@@ -218,8 +218,11 @@ const warningOk = (w) => plain(w) && WARNING_KINDS.includes(w.kind) && str(w.tex
 // Phase 08.8.1 L-06: `now` is kept only with a numeric task and a string title, `tasks` only as the entries with a numeric `n`, a string title, a boolean `done` and a string-array `covers`.
 const nowOk = (n) => plain(n) && num(n.task) && str(n.title);
 const taskOk = (t) => plain(t) && num(t.n) && str(t.title) && typeof t.done === 'boolean' && strs(t.covers);
+// `stageTimes` is kept only as the entries that name a stage and hold a short text; a stage named twice keeps its first entry. The pane reads no figure out of the text.
+const timeOk = (e) => plain(e) && FULL_STAGES.includes(e.stage) && str(e.text) && len(e.text) <= 60 && clean(e.text) !== '';
 function optionalKeys(d) {
-  const { review, log, stagesOff, warnings, now, tasks, ...base } = d;
+  const { review, log, stagesOff, warnings, now, tasks, stageTimes, ...base } = d;
+  const times = Array.isArray(stageTimes) ? stageTimes.filter(timeOk).filter((e, i, all) => all.findIndex((x) => x.stage === e.stage) === i) : [];
   const entries = Array.isArray(log) ? log.filter(logOk) : [];
   const notes = Array.isArray(warnings) ? warnings.filter(warningOk) : [];
   const taskList = Array.isArray(tasks) ? tasks.filter(taskOk) : [];
@@ -231,6 +234,7 @@ function optionalKeys(d) {
     ...(entries.length > 0 ? { log: entries } : {}),
     ...(strs(stagesOff) ? { stagesOff } : {}),
     ...(notes.length > 0 ? { warnings: notes } : {}),
+    ...(times.length > 0 ? { stageTimes: times } : {}),
   };
 }
 
@@ -739,6 +743,10 @@ export function ticketView({ ticket, now, nowMs = now * 1000, agents = [], waiti
   // L-01: the stage track's cells take the stage track's gradient, not the stage's own colour
   const cells = pipelineOf(t).map((c, i, all) => ({ ...c, color: paint('stage', i / all.length), text: clean(c.state === 'off' ? `${c.label} off` : c.label) }));
   const rows = taskRows(t.tasks, t.now?.task);
+  // how long each finished stage took, in the lane's order; in the tracked branch only, since the figures come from commits of the ticket's records
+  const times = pipelineOf(t)
+    .flatMap(({ key }) => (t.stageTimes ?? []).filter((e) => e.stage === key).map((e) => `${key} ${clean(e.text)}`))
+    .join(' · ');
   const bar = buildProgress(t);
   const isWaiting = plain(waiting) && num(waiting.since);
   // Phase 08.8.1-09 L-06, D-03: while any effect is on (`motion.blinks`) the waiting line's diamond blinks and the line glows toward white, for the first BLINK_MS of a wait; then it stays lit and still
@@ -778,6 +786,7 @@ export function ticketView({ ticket, now, nowMs = now * 1000, agents = [], waiti
     cells,
     // issue 342: the stage track as one connected line; the train effect rides its current connector
     track: stageTrack(cells, { columns: motion?.columns, nowMs, effects: fx }),
+    ...(times === '' ? {} : { times }),
     // Phase 08.8.1 L-06: the NOW lines, in the tracked branch only; the first line is the waiting colour while the main loop waits for the person, else the live line's
     now: nowLines({ ticket: t, waiting, now: nowMs }).map((l, i) =>
       i === 0 ? { ...l, color: isWaiting ? waitColor : colors.now, ...(isWaiting ? { diamond } : {}), ...(fx.has('shimmer') && !isWaiting ? { run: shimmer(l.text, nowMs, placeStops('now', settings)).map(({ ch, color }) => ({ ch, color: drawColor(color) })) } : {}) } : l,

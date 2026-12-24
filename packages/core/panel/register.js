@@ -49,6 +49,9 @@ async function loadSettings($) {
   }
 }
 
+// the rows a wrapped text takes in a pane `columns` wide; one when the pane reports no width
+const rowsAt = (text, columns) => (typeof columns === 'number' && columns > 0 ? Math.max(1, Math.ceil([...text].length / columns)) : 1);
+
 // Redraws without ever throwing into a hook
 function redraw($) {
   try {
@@ -1020,6 +1023,10 @@ export function register(on) {
             ? Text({ wrap: 'truncate', children: tv.track.map((seg) => Text({ ...(seg.color ? { color: seg.color } : {}), ...(seg.bold ? { bold: true } : {}), children: [seg.text] })) })
             : Text({ bold: true, color: 'warning', wrap: 'wrap', children: [tv.notCommitted] }),
         );
+        if (tv.times !== undefined) {
+          used += rowsAt(tv.times, e.props?.bodyColumns);
+          children.push(Text({ dimColor: true, wrap: 'wrap', children: [tv.times] }));
+        }
         if (tv.planUncommitted !== undefined) children.push(Text({ bold: true, color: 'warning', wrap: 'wrap', children: [tv.planUncommitted] }));
         if (tv.planChanged !== undefined) children.push(Text({ bold: true, color: 'warning', wrap: 'wrap', children: [tv.planChanged] }));
         used += 2 + (tv.planUncommitted === undefined ? 0 : 1) + (tv.planChanged === undefined ? 0 : 1);

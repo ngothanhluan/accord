@@ -178,7 +178,7 @@ it('risk:data-loss queue refuses an existing branch with a tip-pinned delete hin
   expect(tip).toMatch(/^[0-9a-f]{40,64}$/);
   const r = await run(['new', 'ticket', 'Q-8', '--queue', '--lane', 'M', '--title', 'Note the idea', '--note', 'an idea'], c.root);
   expect(r.code, r.out + r.err).toBe(2);
-  expect(r.err).toContain('git update-ref -d refs/heads/' + branch + ' ' + tip);
+  expect(r.err).toContain('git update-ref --no-deref -d refs/heads/' + branch + ' ' + tip);
   expect(r.err).not.toContain('git branch -D');
 }, 180_000);
 

@@ -125,6 +125,15 @@ async function session(store: Map<string, unknown>, { unreadable = false, detail
       await fire('turn.start', { agentId: id });
       await flush();
     },
+    // another turn of an agent that already started, and one tool call of it
+    turn: async (id: string): Promise<void> => {
+      await fire('turn.start', { agentId: id });
+      await flush();
+    },
+    tool: async (id: string): Promise<void> => {
+      await fire('tool.call', { tool: 'Read', file_path: 'src/view.js', agentId: id });
+      await flush();
+    },
     finish: async (id: string): Promise<void> => {
       await fire('turn.complete', { agentId: id, durationMs: 1000 });
       await flush();
@@ -335,6 +344,17 @@ it('risk:regression an agent the host lists as waiting is drawn as waiting, coun
   h.says('a2', 'waiting');
   await h.turnEnd();
   expect(h.row('scout')).toMatchObject({ text: '◇ scout', color: WAIT });
+});
+
+it('risk:regression a tool call of an agent drawn as waiting draws it as working, though the list still says it waits', async () => {
+  const h = await still();
+  await h.start('a1', 'accord-executor');
+  h.says('a1', 'waiting');
+  // the list lags: its turn starts and it still reads as waiting
+  await h.turn('a1');
+  expect(h.rows()).toEqual(['◇ executor']);
+  await h.tool('a1');
+  expect(h.rows()).toEqual(['◐ executor']);
 });
 
 it('risk:concurrency a turn that ends with no reason and a list that says failed give a failed row in either order', async () => {

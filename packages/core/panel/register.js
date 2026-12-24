@@ -83,6 +83,11 @@ function noteTool($, e) {
   const agent = roster.get(e.agentId);
   if (agent === undefined || !agent.running) return;
   let changed = false;
+  // a tool call says the agent works, whatever the host's list still said when its turn started
+  if (agent.state === 'waiting') {
+    setState(agent, 'running', Date.now());
+    changed = true;
+  }
   const label = toolLabel(e);
   if (label !== undefined && label !== agent.tool) {
     agent.tool = label;
@@ -385,6 +390,8 @@ async function backgroundFetch($) {
     state = fetched;
     drawnText = run.stdout;
     fetchedDraws += 1;
+    // this picture is newer than a refresh that failed, so its line goes
+    refreshError = undefined;
     syncTicket($);
     await invalidate($);
     await writeCache($, await rootOf($), drawnText);

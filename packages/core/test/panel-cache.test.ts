@@ -58,6 +58,12 @@ async function host(mod: { register: (on: Handler) => void }, root: string, fs: 
       if (at < 0) throw new Error('no pending ' + kind + ' run');
       pending.splice(at, 1)[0].res({ exitCode: 0, stdout: '', stderr: '', ...r });
     },
+    // a run the host gave up on, as after its time limit
+    reject: (kind: 'fast' | 'full' | 'show', err: Error) => {
+      const at = pending.findIndex((p) => kindOf(p.argv) === kind);
+      if (at < 0) throw new Error('no pending ' + kind + ' run');
+      pending.splice(at, 1)[0].rej(err);
+    },
     count: (kind: 'fast' | 'full' | 'show') => argvs.filter((a) => kindOf(a) === kind).length,
     pendingCount: () => pending.length,
     argvs: () => argvs,
@@ -280,4 +286,21 @@ it('risk:regression the pane stays closed at session start while accord is off a
   const on = await host(await loadPanel(), ROOT, tree([ROOT + '/.git']));
   await on.fire('session.start', start);
   expect(on.$.ui.open).toHaveBeenCalled();
+});
+
+it('risk:regression a newer picture from the fetching run takes the line of a failed refresh with it', async () => {
+  const h = await host(await loadPanel(), ROOT, tree([ROOT + '/.git']));
+  await h.fire('session.start', start);
+  await vi.waitFor(() => expect(h.count('fast')).toBe(1));
+  h.settle('fast', { stdout: dash('ST-1', 'Local only') });
+  await vi.waitFor(() => expect(h.count('full')).toBe(1));
+  // the next refresh is given up on while the fetching run of the one before still works
+  await h.fire('turn.complete', { reason: 'answer' });
+  await vi.waitFor(() => expect(h.count('fast')).toBe(2));
+  h.reject('fast', new Error('timed out'));
+  await vi.waitFor(() => expect(has(h, 'refresh failed:')).toBe(true));
+
+  h.settle('full', { stdout: dash('ST-2', 'Fetched teammate claim') });
+  await vi.waitFor(() => expect(has(h, 'ST-2')).toBe(true));
+  expect(has(h, 'refresh failed:')).toBe(false);
 });

@@ -418,6 +418,15 @@ it('risk:data-loss a fix amended into the upgrade commit with --reset-author sta
   await handFixStays(c, o);
 });
 
+it('risk:data-loss a message body written into the upgrade commit by hand with --reset-author stays', async () => {
+  const c = fresh();
+  await bothSteps(c);
+  const o = c.others[0]!;
+  takeBranch(o);
+  gitRun(o, 'commit', '-q', '--amend', '--reset-author', '-m', TITLE, '-m', 'why the lint step changed');
+  await handFixStays(c, o);
+});
+
 it('risk:data-loss a commit whose upgrade cannot be built again on its parent stays', async () => {
   const c = fresh();
   await firstRun(c);
@@ -433,7 +442,15 @@ it('risk:data-loss a commit whose upgrade cannot be built again on its parent st
   commitMsg(o, 'fix the ticket');
   gitRun(o, 'push', '-q', 'origin', 'main');
   await firstRun(c);
-  expect(await refused(c)).toEqual([REFUSED, listed(c, BRANCH, 'fixture', TITLE), todo(c)]);
+  const said = await refused(c);
+  expect(said.slice(0, 2)).toEqual([`accord could not build the upgrade again to compare it with ${BRANCH} on origin; nothing was pushed:`, '  the upgrade would fail lint on main:']);
+  expect(said).toContainEqual(expect.stringMatching(/^  accord\/tickets\/ST-BAD\.md: /));
+  expect(said.slice(-3)).toEqual([
+    'the commit that stands there:',
+    listed(c, BRANCH, 'fixture', TITLE),
+    `fix that, or delete that branch on the host if nobody needs it, then run ${pushLine(c)} again`,
+  ]);
+  expect(said.join('\n')).not.toContain('did not make');
 });
 
 it('risk:regression a commit that gave rule ids on an earlier day is still accord own and is replaced', async () => {

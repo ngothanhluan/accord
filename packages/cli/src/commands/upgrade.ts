@@ -149,21 +149,27 @@ const dayOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 
 /**
  * Whether the upgrade built again on the parent of `sha`, with the day `sha` was authored on, holds the same tree. A change a person made in it gives another tree, however it was committed.
- * A build that fails answers no, so nothing is replaced on a guess.
+ * A build that fails throws, so nothing is replaced on a guess.
  */
 function isAccordTree(root: string, sha: string, short: string, day: string): boolean {
-  try {
-    const parent = git(root, ['rev-parse', '--verify', '--quiet', sha + '^']).trim();
-    return buildUpgrade(root, parent, short, day).tree === git(root, ['rev-parse', sha + '^{tree}']).trim();
-  } catch {
-    return false;
-  }
+  const parent = git(root, ['rev-parse', '--verify', '--quiet', sha + '^']).trim();
+  return buildUpgrade(root, parent, short, day).tree === git(root, ['rev-parse', sha + '^{tree}']).trim();
 }
+
+/** Why a build failed, as printable lines: all of them, since a first line such as `the upgrade would fail lint` names no cause. */
+const whyNot = (err: unknown): string[] =>
+  String((err as { message?: string }).message ?? err)
+    .replace(NOTHING, '')
+    .split(/\r?\n/)
+    .filter((l) => l !== '')
+    .slice(0, LISTED)
+    .map((l) => shown('  ' + l.slice(0, 300)));
 
 /**
  * Refuses unless upgrade/<version> on origin, at `there`, is the one commit accord made for this person, which is all a push may replace: exactly one commit
- * the default branch does not have, with the upgrade's subject, authored and committed under one name, email and date (an amend or a rebase moves the
- * committer), under the email git commits under here, and with the very tree the upgrade gives on its parent. The refusal lists what stands there.
+ * the default branch does not have, whose whole message is the upgrade's subject, authored and committed under one name, email and date (an amend or a rebase
+ * moves the committer), under the email git commits under here, and with the very tree the upgrade gives on its parent. The refusal lists what stands there;
+ * when the upgrade cannot be built again to compare, it says that and why.
  */
 function onlyOwnUpgrade(root: string, ssh: Map<string, string>, ref: string, short: string, branch: string, there: string, again: string): void {
   const v = pkg.version;
@@ -173,18 +179,36 @@ function onlyOwnUpgrade(root: string, ssh: Map<string, string>, ref: string, sho
     throw new UsageError(`fetch of upgrade/${v} from origin failed: ${firstLine(err)}${NOT_PUSHED}`);
   }
   if (!gitOk(root, ['cat-file', '-e', there + '^{commit}'])) throw new UsageError(`upgrade/${v} on origin moved while it was read - run ${again} again${NOT_PUSHED}`);
-  const fields = git(root, ['-c', 'log.showSignature=false', 'log', '--no-show-signature', '-z', '--format=%h%x00%an%x00%ae%x00%aI%x00%cn%x00%ce%x00%cI%x00%s', `${ref}..${there}`]).split('\0');
+  const fields = git(root, ['-c', 'log.showSignature=false', 'log', '--no-show-signature', '-z', '--format=%h%x00%an%x00%ae%x00%aI%x00%cn%x00%ce%x00%cI%x00%s%x00%B', `${ref}..${there}`]).split('\0');
   const commits: string[][] = [];
-  for (let i = 0; i + 8 <= fields.length; i += 8) commits.push(fields.slice(i, i + 8));
+  for (let i = 0; i + 9 <= fields.length; i += 9) commits.push(fields.slice(i, i + 9));
   if (commits.length === 0) {
     throw new UsageError(`upgrade/${v} on origin is at ${there}, with no commit of its own${NOT_PUSHED}: delete that branch on the host if nobody needs it, then run ${again} again`);
   }
-  const [, an, ae, ad, cn, ce, cd, subject] = commits[0]!;
+  const [, an, ae, ad, cn, ce, cd, , message] = commits[0]!;
   const me = committer(root).email.toLowerCase();
-  const own = commits.length === 1 && subject === `upgrade: accord ${v}` && an === cn && ae === ce && ad === cd && me !== '' && ae!.toLowerCase() === me;
-  if (own && isAccordTree(root, there, short, dayOf(Date.parse(ad!)))) return;
+  const own = commits.length === 1 && message!.replace(/\n$/, '') === `upgrade: accord ${v}` && an === cn && ae === ce && ad === cd && me !== '' && ae!.toLowerCase() === me;
+  let failed: string[] | undefined;
+  if (own) {
+    try {
+      if (isAccordTree(root, there, short, dayOf(Date.parse(ad!)))) return;
+    } catch (err) {
+      failed = whyNot(err);
+    }
+  }
   const listed = commits.slice(0, LISTED).map(([h, who, , , , , , s]) => shown(`  ${h} ${who!.slice(0, 100)}: ${s!.slice(0, 200)}`));
   if (commits.length > LISTED) listed.push(`  and ${commits.length - LISTED} more`);
+  if (failed !== undefined) {
+    throw new UsageError(
+      [
+        `accord could not build the upgrade again to compare it with upgrade/${v} on origin; nothing was pushed:`,
+        ...failed,
+        'the commit that stands there:',
+        ...listed,
+        `fix that, or delete that branch on the host if nobody needs it, then run ${again} again`,
+      ].join('\n'),
+    );
+  }
   throw new UsageError(
     [
       `upgrade/${v} on origin holds commits accord did not make for you; nothing was pushed:`,

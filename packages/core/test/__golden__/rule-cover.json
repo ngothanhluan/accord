@@ -724,6 +724,13 @@
       "text": "Take the command only from the first line of a fresh `accord dashboard` run"
     },
     {
+      "file": "packages/core/skills/accord/upgrade.md",
+      "rule": "3. Run that command exactly as printed; on exit 2 show the message and stop.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/upgrade.md",
+      "text": "on exit 2 show the message and stop"
+    },
+    {
       "file": "packages/core/skills/accord/worktree.md",
       "rule": "Only a session rooted in a ticket's worktree works that ticket, so no session ever switches tickets.",
       "cover": "rule",

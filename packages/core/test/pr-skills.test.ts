@@ -20,8 +20,6 @@ const FOLLOW = ['accord/lane-s.md', 'accord/lane-r.md', 'accord/verify-ci.md', '
 const EXEMPT: Readonly<Record<string, string>> = {
   // a queued draft's pull request is merged at once and its short body is the idea
   'accord/queue.md': '4. Open the pull request when `gh` is available with `gh pr create --head <branch> --base <base> --title "<title>" --body "<the idea>"`, using the lines it printed; otherwise show the `branch:` line and ask the owner to open it.',
-  // the pin pull request moves one version pin and regenerates skill files: its body is the file `accord upgrade` writes (the Changes to watch of each release), the one fixed sentence only for an older accord that wrote none
-  'accord/upgrade.md': '   `gh pr create --head <branch> --base <base> --title "<title>" --body-file "<body-file>"`,',
   // the archive pull request is a rename-only move that waits for the owner: its short body is the moved: lines, and a team template asks for testing or screenshot sections that do not apply to it
   'accord/archive.md': '4. Open the pull request when `gh` is available with `gh pr create --head <branch> --base <base> --title "<title>" --body "<the moved: lines>"`, using the lines it printed; otherwise show the `branch:` line and ask the owner to open it. The owner merges the pull request.',
   // the cycle pull requests (the start's one cycle file, the close's edits and renames) wait for the owner: its title is the whole description, and a team template asks for testing or screenshot sections that do not apply to it

@@ -8,7 +8,7 @@ Each section lists what changes for tickets in flight and for repositories pinne
 
 - The launcher keeps five cached versions of accord, the running one and the four others used last, so a version that a repository on this machine still uses is not removed because newer ones were installed.
 - Accord's hooks work from a nested git repository that holds no `accord/`, such as a private planning folder: they act on the accord repository around it, for the rules, the anchor, the stage line, the off switch, quiet mode and the worktree clean.
-- `accord worktree clean --log` prints what the cleans of session starts did on this machine, the last 200 lines, and fetches, removes and locks nothing. The text of `accord dashboard` offers it in one line while the log holds an entry.
+- `accord worktree clean --log` prints what the cleans of session starts did on this machine, the last 200 lines and never fewer than all of the latest session start, and fetches, removes and locks nothing. The text of `accord dashboard` offers it in one line while the log holds an entry.
 - `accord gate done` reads the ticket it gates, its parent epic and its dependencies, and of every other ticket only its id and the test ids its scenarios name, with the same exit code and output as before.
 - `accord upgrade --push --expect <version> --commit <sha>`, the command `accord upgrade` prints, pushes the commit that was shown, and no other, and opens the pull request with the notes of the package as its body; without `gh`, or when `gh` fails, it prints the next step.
 - Both steps of the upgrade take `--expect <version>` and change nothing when another version runs, as when a runner starts another accord than the one asked for. The line that names a new release asks for that version.
@@ -41,7 +41,7 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - A quiet session now starts in full on a branch of a template that puts letters against the ticket id, such as `st{id}`, and on the branch of an archived ticket.
 - `accord on` says in one line when the marker cannot be removed, keeps accord off and exits 2.
 - A checkout left on an old branch is no longer told of a release that origin's default branch already pins: the line at a session start and in `accord dashboard` compares with that pin.
-- The worktree clean keeps a branch that a worktree is bisecting from, and does not remove a worktree in the middle of a bisect.
+- The worktree clean keeps a branch that a worktree is bisecting from, does not remove a worktree in the middle of a bisect, and does not prune the record of a worktree with a missing folder that holds a bisect.
 - The worktree clean deletes the branch it names and never the one a symbolic ref points at.
 - The command `accord audit` suggests to delete a local branch names `--no-deref`, so running it on an alias removes the alias and not the branch it points at.
 

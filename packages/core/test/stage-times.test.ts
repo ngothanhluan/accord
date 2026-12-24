@@ -1,6 +1,6 @@
 // How long each finished stage of a ticket took, worked out from commit times alone: the figure is approximate, a long stretch with no commit is shown apart, and nothing is guessed.
 import { expect, it } from 'vitest';
-import { LONG_GAP_SECONDS, stageTimes, stageTimeText } from '../src/index.js';
+import { finishedStages, LONG_GAP_SECONDS, stageTimes, stageTimeText } from '../src/index.js';
 
 const T = 1_750_000_000;
 const min = (m: number): number => T + m * 60;
@@ -35,4 +35,38 @@ it('risk:complex-branching a gap of an hour is work and one second more is a str
   expect(build(T, T + 119 + 3719, [T, T + 119, T + 119 + 3719])).toBe('~1m (+1h01 no commits)');
   expect(stageTimeText(3660, 0)).toBe('~1h01');
   expect(stageTimeText(0, 59)).toBe('~<1m');
+});
+
+it('risk:data-loss a stage with an end that is missing or lies before its start has no figure, and a neighbour has one only from two known ends', () => {
+  const stages = [
+    { stage: 'intent' as const, end: min(10) },
+    { stage: 'plan' as const, end: undefined },
+    { stage: 'build' as const, end: min(40) },
+    { stage: 'review' as const, end: min(30) },
+    { stage: 'verify' as const, end: min(50) },
+  ];
+  const times = [min(0), min(10), min(30), min(40), min(50)];
+  expect(stageTimes({ start: min(0), stages }, times)).toEqual([
+    { stage: 'intent', text: '~10m' },
+    { stage: 'verify', text: '~20m' },
+  ]);
+  expect(stageTimes({ start: undefined, stages: stages.slice(0, 1) }, times)).toEqual([]);
+});
+
+it('risk:complex-branching a lane has its own stages, only the finished ones are timed, and one that is turned off is left out', () => {
+  const none = (): boolean => false;
+  for (const lane of ['M', 'L', 'P'] as const) {
+    expect(finishedStages(lane, 'intent', none)).toEqual([]);
+    expect(finishedStages(lane, 'plan', none)).toEqual(['intent']);
+    expect(finishedStages(lane, 'build', none)).toEqual(['intent', 'plan']);
+    expect(finishedStages(lane, 'verify', none)).toEqual(['intent', 'plan', 'build', 'review']);
+    expect(finishedStages(lane, 'done', none)).toEqual(['intent', 'plan', 'build', 'review', 'verify']);
+  }
+  expect(finishedStages('M', 'done', (stage) => stage === 'review')).toEqual(['intent', 'plan', 'build', 'verify']);
+  expect(finishedStages('M', 'review', (stage) => stage === 'plan')).toEqual(['intent', 'build']);
+  expect(finishedStages('S', 'review', none)).toEqual(['intent', 'build']);
+  expect(finishedStages('S', 'done', none)).toEqual(['intent', 'build', 'review']);
+  expect(finishedStages('R', 'intent', none)).toEqual([]);
+  expect(finishedStages('R', 'research', none)).toEqual(['intent']);
+  expect(finishedStages('R', 'done', none)).toEqual(['intent']);
 });

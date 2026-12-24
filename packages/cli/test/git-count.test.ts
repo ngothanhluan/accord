@@ -992,3 +992,41 @@ it('risk:complex-branching gate plan reads the plan record pin from round 2 only
   expect(await reads('0.4.1', plan(2, 2))).toBe(1);
   expect(await reads('0.4.1', plan(2, 1))).toBe(0);
 }, LIMIT);
+
+// The stage times of a ticket cost its JSON forms at most two git logs. Each base below is the count of the same run before the stage times were read, measured on 2026-12-24.
+// `claimed` adds an empty `claim: A-7` commit, the case in which both logs run; the sample itself has no claim commit, so only the first one does.
+// A run above its ceiling is brought down in the reader. A base here is raised only with the owner's note, which names the command, both numbers and the reason.
+const isStageLog = (a: string[]) => a.includes('--format=%H%x09%at%x09%s') || a.includes('--format=%x01%at');
+
+it('risk:resource the JSON forms of show and dashboard start at most two more git processes for the stage times and none without a ticket in flight', async () => {
+  const { mixed } = samples();
+  const bases = [
+    { claimed: false, logs: 1, show: 19, dashboard: 36, showText: 12, dashboardText: 28, mainShow: 23, mainDashboard: 27 },
+    { claimed: true, logs: 2, show: 18, dashboard: 35, showText: 12, dashboardText: 28, mainShow: 23, mainDashboard: 27 },
+  ];
+  for (const base of bases) {
+    const copy = mixed.copy();
+    try {
+      const wt = copy.worktree('A-7');
+      if (base.claimed) commitMsg(wt, 'claim: A-7', undefined, true);
+      const forms: [string[], number][] = [[['show', 'A-7', '--json'], base.show], [['dashboard', '--json'], base.dashboard]];
+      for (const [argv, started] of forms) {
+        const r = await counted(argv, wt);
+        const name = `${argv.join(' ')}, claimed ${base.claimed}`;
+        expect(r.code, name).toBe(0);
+        expect(r.argv.length, name).toBeLessThanOrEqual(started + 2);
+        // the reader's own logs make the whole difference
+        expect(r.argv.filter(isStageLog), name).toHaveLength(base.logs);
+        expect(r.argv.length - base.logs, name).toBeLessThanOrEqual(started);
+      }
+      expect((await counted(['show', 'A-7'], wt)).argv.length, 'show A-7').toBeLessThanOrEqual(base.showText);
+      expect((await counted(['dashboard'], wt)).argv.length, 'dashboard').toBeLessThanOrEqual(base.dashboardText);
+      expect((await counted(['show', 'A-6', '--json'], copy.root)).argv.length, 'main show A-6 --json').toBeLessThanOrEqual(base.mainShow + 2);
+      const main = await counted(['dashboard', '--json'], copy.root);
+      expect(main.argv.length, 'main dashboard --json').toBeLessThanOrEqual(base.mainDashboard);
+      expect(main.argv.filter(isStageLog), 'main dashboard --json').toEqual([]);
+    } finally {
+      copy.cleanup();
+    }
+  }
+}, LIMIT);

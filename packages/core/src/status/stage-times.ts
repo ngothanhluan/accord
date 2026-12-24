@@ -1,5 +1,6 @@
 // How long each finished stage of a ticket took, from the author times of commits it already holds. Display only: accord records no time, and no gate, lint rule or round command reads a figure.
 // Pure: no clock and no I/O; the CLI reads the commits and hands them over.
+import type { Lane } from '../model/snapshot.js';
 import type { Stage } from './stage.js';
 
 /** A gap between two commits longer than this, in seconds, is shown apart as time with no commits. */
@@ -15,6 +16,18 @@ export interface StageTime {
 export interface StageBoundaries {
   start: number | undefined;
   stages: readonly { stage: Stage; end: number | undefined }[];
+}
+
+const FULL_STAGES: readonly Stage[] = ['intent', 'plan', 'build', 'review', 'verify'];
+
+/**
+ * The stages of a ticket that are over and can be timed, in the order they run: the stages of its lane before the one it stands at (`current`), without those the team turned off.
+ * Lane S has no plan and no verify; lane R has intent alone, over once the ticket is at research or done.
+ */
+export function finishedStages(lane: Lane, current: Stage, off: (stage: 'plan' | 'review') => boolean): Stage[] {
+  const stages: readonly Stage[] = lane === 'S' ? ['intent', 'build', 'review'] : lane === 'R' ? ['intent'] : FULL_STAGES;
+  const at = current === 'done' || current === 'research' ? stages.length : Math.max(stages.indexOf(current), 0);
+  return stages.slice(0, at).filter((stage) => (stage !== 'plan' && stage !== 'review') || !off(stage));
 }
 
 const duration = (seconds: number): string => {

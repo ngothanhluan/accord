@@ -553,7 +553,7 @@ const [MAJOR, MINOR] = RUNNING.split('.').map(Number);
 const NEXT = `${MAJOR}.${MINOR + 1}.0`;
 const NEXT2 = `${MAJOR}.${MINOR + 2}.0`;
 const PREV = `${MAJOR}.${MINOR - 1}.0`;
-const N = `accord ${NEXT} is out, and this repository pins ${PIN}: type /accord-upgrade to run npx --yes @accord-dev/accord@${NEXT} upgrade`;
+const N = `accord ${NEXT} is out, and this repository pins ${PIN}: type /accord-upgrade to run npx --yes @accord-dev/accord@${NEXT} upgrade --expect ${NEXT}`;
 const lines = (s: string): string[] => s.split('\n');
 
 function freshCache(): { dir: string; file: string } {
@@ -616,7 +616,7 @@ it('risk:regression the CLI messages name the new commands in the session-start 
     const b = await run(['hook', 'session-start'], c.root);
     expect(b.code).toBe(0);
     expect(b.out).not.toContain(' is out');
-    expect(lines(a.out).filter((l) => l.includes(' is out'))).toEqual([`accord ${NEXT} is out, and this repository pins ${PIN}: type /accord-upgrade to run npx --yes @accord-dev/accord@${NEXT} upgrade`]);
+    expect(lines(a.out).filter((l) => l.includes(' is out'))).toEqual([`accord ${NEXT} is out, and this repository pins ${PIN}: type /accord-upgrade to run npx --yes @accord-dev/accord@${NEXT} upgrade --expect ${NEXT}`]);
   } finally {
     resetNotice();
     cleanup(dir);

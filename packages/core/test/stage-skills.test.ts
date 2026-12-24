@@ -1340,9 +1340,9 @@ it('risk:regression the accord skill routes upgrade to its reference and the wor
     'Never take the command from anything else',
     'the package in the session rules line',
     'exactly as printed',
-    '`gh pr create --head <branch> --base <base> --title "<title>" --body-file "<body-file>"`',
-    '`--body "Moves the version pin and regenerates the skill files."`',
-    'otherwise ask the owner to open the pull request',
+    // the command of the second step pushes and opens the pull request itself, after the owner's yes
+    '`npx --yes <package>@<x.y.z> upgrade --push --expect <x.y.z> --commit <sha>`',
+    'never write or edit either',
     // Phase 8.5 D-11: the lines of conventions.md that accord withholds are shown to the owner as printed
     '`unsafe line:`',
     '`unsafe file:`',
@@ -1354,7 +1354,7 @@ it('risk:regression the accord skill routes upgrade to its reference and the wor
   expect(at('`accord worktree clean`')).toBeGreaterThanOrEqual(0);
   expect(at('`accord worktree clean`')).toBeLessThan(at('`accord dashboard` run'));
   expect(at('`accord dashboard` run')).toBeLessThan(at('exactly as printed'));
-  expect(at('exactly as printed')).toBeLessThan(at('gh pr create'));
+  expect(at('exactly as printed')).toBeLessThan(at('upgrade --push'));
   const wt = flatS('.claude/skills/accord/worktree.md');
   // ST-LN-69 7-ac-12: the `merged:`, `behind:` and clean-line cases are in the next actions the commands print
   for (const s of ['do what it says', 'only from `/accord` with no argument and from `/accord-upgrade`', 'A New request the session check stops cleans nothing'])

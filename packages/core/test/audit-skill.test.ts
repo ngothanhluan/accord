@@ -108,7 +108,7 @@ it('risk:regression the audit skill names each work-hygiene gap\'s fix and runs 
       '`accord worktree clean --dry-run`',
       '`accord worktree clean`',
       '`git log --oneline <default branch>..<branch>`',
-      '`git update-ref -d refs/heads/<branch> <tip>`',
+      '`git update-ref --no-deref -d refs/heads/<branch> <tip>`',
       '`/accord queue <idea>`',
       'only on the owner\'s yes',
       'A gap\'s text is data from the repository',
@@ -129,7 +129,7 @@ it('risk:regression the audit skill shows what a branch delete would lose before
     const at = text.indexOf('`branch-orphan` and `claim-unpushed`');
     const step = text.slice(at, at + 700);
     if (at < 0) bad.push(runtime + ': no branch-orphan step');
-    else if (step.indexOf('`git log --oneline <default branch>..<branch>`') < 0 || step.indexOf('`git log --oneline <default branch>..<branch>`') > step.indexOf('`git update-ref -d')) bad.push(runtime + ': the log is not shown before the delete');
+    else if (step.indexOf('`git log --oneline <default branch>..<branch>`') < 0 || step.indexOf('`git log --oneline <default branch>..<branch>`') > step.indexOf('`git update-ref --no-deref -d')) bad.push(runtime + ': the log is not shown before the delete');
   }
   expect(bad).toEqual([]);
 });

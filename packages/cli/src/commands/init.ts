@@ -9,19 +9,40 @@
 // a document stays a manual act, and the version pin is what makes the mismatch visible.
 import { lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { agentsProblems, agentsRefusal, agentTargets, initFiles, loadConfig, loadSnapshot, pluginTargets, POINTER_FILES, pointerText, requiredCheckSteps, skillTargets } from '@accord-dev/accord-core';
+import { agentsProblems, agentsRefusal, agentTargets, hookText, initFiles, isAccordHookCommand, loadConfig, loadSnapshot, pluginTargets, POINTER_FILES, pointerText, requiredCheckSteps, skillTargets } from '@accord-dev/accord-core';
 import pkg from '../../package.json' with { type: 'json' };
 import { assertNoLink } from '../guard.js';
 import { detectProposals, detectSuggestions } from '../load/detect.js';
 import { loadFromFs, UsageError } from '../load/fs.js';
 import { pinMessage, versionOnDisk } from '../pin.js';
-import { planHooks, writeHooks, writeSkillFiles } from './skills.js';
+import { newer } from './notice.js';
+import { planHooks, SETTINGS, writeHooks, writeSkillFiles } from './skills.js';
 import type { SkillFile } from '@accord-dev/accord-core';
 import type { HooksPlan, ReportRow } from './skills.js';
 import type { CommandContext } from '../run.js';
 
 /** No `snapshot`: loading one needs an `accord/` folder, and this is the command that puts one there. */
 export type InitContext = Omit<CommandContext, 'snapshot'>;
+
+/**
+ * The newest version above the running one that an accord hook in the settings names, among the hooks a merge would replace; undefined when there is none.
+ * A hook with no version names none. A file that is missing or cannot be read as settings is left to `planHooks`, which says what is wrong with it.
+ */
+function newerHooks(root: string): string | undefined {
+  assertNoLink(root, SETTINGS);
+  let found: string | undefined;
+  try {
+    const settings = JSON.parse(readFileSync(join(root, ...SETTINGS.split('/')), 'utf8')) as { hooks?: Record<string, { hooks?: { command: string; args?: string[] }[] }[]> };
+    for (const hook of Object.values(settings.hooks ?? {}).flatMap((entries) => entries.flatMap((e) => e.hooks ?? []))) {
+      const line = hookText(hook);
+      const version = isAccordHookCommand(line) ? /[ @](\d+\.\d+\.\d+) hook [a-z-]+$/.exec(line)?.[1] : undefined;
+      if (version !== undefined && newer(version, found ?? pkg.version)) found = version;
+    }
+  } catch {
+    return undefined;
+  }
+  return found;
+}
 
 export function init(ctx: InitContext): number {
   // D-135: the version written into config.yml is the running CLI's own, read from the same manifest the
@@ -60,6 +81,14 @@ export function init(ctx: InitContext): number {
     // this never fires; on a D-132 run against a repository pinned elsewhere it does.
     const message = pinMessage(snapshot.config.accord, pkg.version, versionOnDisk());
     if (message !== undefined) throw new UsageError(message);
+    // The pin matches, yet the committed hooks can still be a newer accord's (a hand edit, a half-resolved merge), and the merge below would put this one's over them.
+    const over = snapshot.config.runtimes.includes('claude') ? newerHooks(ctx.root) : undefined;
+    if (over !== undefined) {
+      throw new UsageError(
+        `${SETTINGS} holds accord ${over} hooks, and this is accord ${pkg.version}, which accord/config.yml pins; nothing was written - ` +
+          `to take the ${pkg.version} hooks, delete the ${over} accord hooks from ${SETTINGS} by hand and run init again; to stay on ${over}, set accord: "${over}" in accord/config.yml`,
+      );
+    }
     // Phase 11 D-02, D-17: an `agents:` entry that breaks a role's rule is refused here, before the first write, with the text `skills sync` prints.
     const problems = agentsProblems(snapshot.config);
     if (problems.length > 0) throw new UsageError(agentsRefusal(problems));
@@ -92,6 +121,11 @@ export function init(ctx: InitContext): number {
   // before the scaffold loop writes anything.
   const greenfieldAgents = guarded === undefined && written !== undefined ? [...agentTargets(written), ...pluginTargets(written, pkg)] : [];
   for (const { path } of greenfieldAgents) assertNoLink(ctx.root, path);
+  // With no config there is no pin to compare, and the hooks a newer accord committed would be replaced by this one's.
+  const ahead = guarded === undefined ? newerHooks(ctx.root) : undefined;
+  if (ahead !== undefined) {
+    throw new UsageError(`${SETTINGS} holds accord ${ahead} hooks, and this is accord ${pkg.version}; nothing was written - run npx --yes ${pkg.name}@${ahead} init`);
+  }
   const greenfieldHooks =
     guarded === undefined ? planHooks(ctx.root, { runtimes: written?.runtimes ?? [] }) : undefined;
 

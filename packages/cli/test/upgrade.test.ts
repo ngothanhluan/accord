@@ -1,5 +1,6 @@
-// ST-LN-25 `accord upgrade`: the pushed branch moves every pin, and the checkout it ran in is left alone.
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+// ST-LN-25 `accord upgrade`: the commit of the first run moves every pin, and the checkout it ran in is left alone. The commit is read from the clone, where it
+// waits, or from origin after the helper put it there.
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,16 +10,19 @@ import { contentHash, hookEntries, initFiles, mergeHooks, RETIRED_SKILL_FOLDERS,
 import pkg from '../package.json' with { type: 'json' };
 import { done as doneFiles, laneTicket, P, pinned as pinnedConfig } from '../../../test/helpers/lane.js';
 import { cleanup, commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
+import { heldCommit, publishHeld, pushArgs } from './helpers/upgrade.js';
 import { copyClone, makeTemplate } from './helpers/worktree.js';
 import type { Clone } from './helpers/worktree.js';
 
-// BUG-LN-15: every git call stays real; the hash-object calls are only recorded, so a test can count them.
+// BUG-LN-15: every git call stays real; the hash-object calls are only recorded, so a test can count them. A call of `gh` is answered here, so no test reaches
+// a real one.
 const spawned = vi.hoisted(() => ({ hashObject: 0 }));
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>();
   return {
     ...actual,
     execFileSync: (file: string, args: string[], opts: unknown) => {
+      if (file === 'gh') return args[1] === 'list' ? '[]' : 'https://github.com/acme/app/pull/7\n';
       if (file === 'git' && args[0] === 'hash-object') spawned.hashObject++;
       return (actual.execFileSync as unknown as (...a: unknown[]) => unknown)(file, args, opts);
     },
@@ -46,6 +50,16 @@ const v = pkg.version;
 // The package's own changelog is not under test here; with none, the upgrade ends its output with this one line.
 const NO_NOTES = 'changes: this accord package holds no CHANGELOG.md\n';
 const name = pkg.name;
+/** Everything a successful first run prints: the commit, the listed lines, the notes and the command that pushes. */
+function shownBy(c: Clone, from: string, listed = '', version = v): string {
+  const sha = heldCommit(c, version);
+  return (
+    `commit: ${sha} moves the pin from ${from} to ${version}, made from main at ${c.git('rev-parse', sha + '^').trim()}\n${listed}${NO_NOTES}` +
+    `not pushed: no branch and no pull request exist yet, so run no gh pr create; show the changes, ask the owner once, and on yes run this, or let the owner type it in a terminal here: npx --yes ${name}@${version} upgrade --push --expect ${version} --commit ${sha}\n`
+  );
+}
+/** What the warning on the lint step says to do about it. */
+const RERUN = 'fix it on main and run accord upgrade again before you push, which replaces the commit this run made';
 
 // Templates (H1, rule 5): built once, copied with their own origin (copyClone asserts it); none holds a linked worktree.
 let plain: Clone;
@@ -85,6 +99,7 @@ afterAll(() => {
   for (const t of [plain, pinned]) t.cleanupAll();
 });
 
+// ST-LN-25 ac-3 names this test by its title: both steps together are what puts the branch on origin.
 it('ac-3 upgrade pushes a branch from the latest origin main whose one commit moves every pin and the checkout is unchanged', async () => {
   const c = copy(pinned, pinnedOther);
   const base = nextSha;
@@ -96,7 +111,7 @@ it('ac-3 upgrade pushes a branch from the latest origin main whose one commit mo
 
   const r = await run(['upgrade'], c.root);
   expect(r.code, r.err).toBe(0);
-  expect(r.out).toBe(`branch: upgrade/${v}\nbase: main\ntitle: upgrade: accord ${v}\n${NO_NOTES}`);
+  expect(r.out).toBe(shownBy(c, '0.0.9'));
   expect(c.git('rev-parse', 'HEAD')).toBe(head);
   expect(c.git('branch', '--show-current')).toBe(branch);
   expect(c.git('status', '--porcelain')).toBe(status);
@@ -104,6 +119,11 @@ it('ac-3 upgrade pushes a branch from the latest origin main whose one commit mo
   expect(c.git('diff', '--cached')).toBe('');
   expect(existsSync(join(c.root, '.claude'))).toBe(false);
 
+  const pushed = await run(pushArgs(c, v), c.root);
+  expect(pushed.code, pushed.err).toBe(0);
+  expect(c.git('rev-parse', 'HEAD')).toBe(head);
+  expect(c.git('branch', '--show-current')).toBe(branch);
+  expect(c.git('status', '--porcelain')).toBe(status);
   const U = gitRun(c.remote, 'rev-parse', `upgrade/${v}`).trim();
   expect(gitRun(c.remote, 'rev-parse', U + '^').trim()).toBe(base);
   expect(gitRun(c.remote, 'rev-list', '--count', `${base}..upgrade/${v}`).trim()).toBe('1');
@@ -145,6 +165,7 @@ function refusing() {
     expect(r.code, r.err).toBe(2);
     expect(r.err).toContain(text);
     expect(c.git('rev-parse', 'HEAD')).toBe(head);
+    expect(c.git('for-each-ref', 'refs/accord-upgrade')).toBe('');
     return r;
   };
   const noBranch = () => expect(gitRun(c.remote, 'for-each-ref', 'refs/heads/upgrade')).toBe('');
@@ -160,14 +181,15 @@ it('risk:data-loss upgrade refuses and pushes nothing when the pin is not older'
   noBranch();
 });
 
-it('risk:data-loss upgrade refuses and pushes nothing when the upgrade branch exists on origin', async () => {
-  const { c, o, pin, refused } = refusing();
+it('risk:data-loss upgrade leaves an upgrade branch that already stands on origin as it is', async () => {
+  const { c, o, pin } = refusing();
   pin('0.0.9');
   gitRun(o, 'push', '-q', 'origin', `HEAD:refs/heads/upgrade/${v}`);
   const before = gitRun(c.remote, 'rev-parse', `upgrade/${v}`);
-  await refused('already exists on origin');
+  const r = await run(['upgrade'], c.root);
+  expect(r.code, r.err).toBe(0);
+  expect(heldCommit(c, v)).not.toBe(before.trim());
   expect(gitRun(c.remote, 'rev-parse', `upgrade/${v}`)).toBe(before);
-  gitRun(o, 'push', '-q', 'origin', '--delete', `upgrade/${v}`);
 });
 
 it('risk:data-loss upgrade refuses and pushes nothing when the settings are not a JSON object', async () => {
@@ -202,8 +224,9 @@ it('ac-1 upgrade replaces the lint and gate step of a 0.1.0 workflow with the st
 
   const r = await run(['upgrade'], c.root);
   expect(r.code, r.err).toBe(0);
-  expect(r.out).toBe(`branch: upgrade/${v}\nbase: main\ntitle: upgrade: accord ${v}\n${NO_NOTES}`);
+  expect(r.out).toBe(shownBy(c, '0.1.0'));
   expect(r.err).not.toContain('was not refreshed');
+  publishHeld(c, v);
 
   const fresh = initFiles({ name, version: v }).find((f) => f.path === '.github/workflows/accord.yml')!.text;
   const cut = '      - name: lint and gate\n';
@@ -243,8 +266,9 @@ it('ac-2 upgrade replaces only the lint and gate step and keeps every other line
   gitRun(o, 'push', '-q', 'origin', 'main');
   const r = await run(['upgrade'], c.root);
   expect(r.code, `crlf: ${r.err}`).toBe(0);
-  expect(r.out).toBe(`branch: upgrade/${v}\nbase: main\ntitle: upgrade: accord ${v}\n${NO_NOTES}`);
+  expect(r.out).toBe(shownBy(c, '0.0.9'));
   expect(r.err).not.toContain('was not refreshed');
+  publishHeld(c, v);
   expect(gitRun(c.remote, 'show', `upgrade/${v}:.github/workflows/accord.yml`), 'crlf').toBe(crlf(expectedTeam));
 });
 
@@ -263,7 +287,8 @@ async function upgradeOf(input: string) {
 async function onlyRepinned(input: string, label: string) {
   const { c, r } = await upgradeOf(input);
   expect(r.code, `${label}: ${r.err}`).toBe(0);
-  expect(r.out, label).toBe(`branch: upgrade/${v}\nbase: main\ntitle: upgrade: accord ${v}\n${NO_NOTES}`);
+  expect(r.out, label).toBe(shownBy(c, '0.0.9'));
+  publishHeld(c, v);
   expect(gitRun(c.remote, 'show', `upgrade/${v}:.github/workflows/accord.yml`), label).toBe(repinned(input));
   return r;
 }
@@ -273,7 +298,7 @@ it('risk:performance upgrade stores every file it writes with one git hash-objec
   spawned.hashObject = 0;
   const r = await run(['upgrade'], c.root);
   expect(r.code, r.err).toBe(0);
-  const written = gitRun(c.remote, 'diff-tree', '-r', '--name-only', `upgrade/${v}^`, `upgrade/${v}`).trim().split('\n');
+  const written = c.git('diff-tree', '-r', '--name-only', heldCommit(c, v) + '^', heldCommit(c, v)).trim().split('\n');
   expect(written.length).toBeGreaterThan(10);
   expect(spawned.hashObject).toBe(1);
 });
@@ -287,7 +312,7 @@ it('ac-3 a workflow with no or two lint and gate steps is only repinned and upgr
   ];
   for (const k of cases) {
     const r = await onlyRepinned(k.input, k.label);
-    for (const t of ['.github/workflows/accord.yml', 'lint-and-gate script', 'was not refreshed', 'leave exactly one step named lint and gate and run accord upgrade again']) {
+    for (const t of ['.github/workflows/accord.yml', 'lint-and-gate script', 'was not refreshed', 'leave exactly one step named lint and gate', RERUN]) {
       expect(r.err, k.label).toContain(t);
     }
   }
@@ -298,6 +323,7 @@ it('risk:complex-branching an anchored lint and gate step is only repinned and t
   const k = { label: 'anchored', input: base.replace(STEP, '      - &lint\n        name: lint and gate\n'), shape: true };
   const r = await onlyRepinned(k.input, k.label);
   expect(r.err, k.label).toContain('was not refreshed');
+  expect(r.err, k.label).toContain(RERUN);
   if (k.shape) {
     expect(r.err, k.label).toContain('.github/workflows/accord.yml');
     expect(r.err, k.label).toContain('must be a block list item without an anchor');
@@ -310,6 +336,7 @@ it('risk:complex-branching a flow lint and gate step is only repinned and the wa
   const k = { label: 'flow', input: flow, shape: true };
   const r = await onlyRepinned(k.input, k.label);
   expect(r.err, k.label).toContain('was not refreshed');
+  expect(r.err, k.label).toContain(RERUN);
   if (k.shape) {
     expect(r.err, k.label).toContain('.github/workflows/accord.yml');
     expect(r.err, k.label).toContain('must be a block list item without an anchor');
@@ -323,27 +350,7 @@ it('risk:complex-branching a lint and gate step whose env another step aliases i
   const k = { label: 'alias', input: base.replace(env, '        env: &base\n') + '      - name: team step\n        env: *base\n        run: echo team\n', shape: false };
   const r = await onlyRepinned(k.input, k.label);
   expect(r.err, k.label).toContain('was not refreshed');
-});
-
-it('risk:complex-branching a step that was not refreshed still gets its warning when the push fails', async () => {
-  const c = copy(plain, plainOther);
-  const o = c.others[0];
-  const cfg = readFileSync(join(o, 'accord/config.yml'), 'utf8');
-  writeFiles(o, { 'accord/config.yml': cfg.replace(/^accord: .*$/m, 'accord: "0.0.9"'), '.github/workflows/accord.yml': init09().replace('- name: lint and gate', '- name: lint') });
-  commitMsg(o, 'pin 0.0.9');
-  gitRun(o, 'push', '-q', 'origin', 'main');
-  const hook = `${c.remote}/hooks/pre-receive`;
-  writeFileSync(hook, '#!/bin/sh\nexit 1\n');
-  chmodSync(hook, 0o755);
-  try {
-    const r = await run(['upgrade'], c.root);
-    expect(r.code).toBe(2);
-    expect(r.out).toBe('');
-    for (const t of ['the push failed', 'was not refreshed', 'leave exactly one step named lint and gate']) expect(r.err).toContain(t);
-    expect(gitRun(c.remote, 'for-each-ref', 'refs/heads/upgrade')).toBe('');
-  } finally {
-    rmSync(hook);
-  }
+  expect(r.err, k.label).toContain(RERUN);
 });
 
 /** An intact old render of the architect agent: its marker hash is the hash of the text around it. */
@@ -361,7 +368,7 @@ it('risk:data-loss upgrade deletes the retired architect agent only when its mar
     gitRun(c.others[0], 'push', '-q', 'origin', 'main');
     const r = await run(['upgrade'], c.root);
     expect(r.code, r.err).toBe(0);
-    expect(gitRun(c.remote, 'ls-tree', '-r', '--name-only', 'upgrade/' + v, '--', '.claude/agents/accord-architect.md').trim()).toBe(kept);
+    expect(c.git('ls-tree', '-r', '--name-only', heldCommit(c, v), '--', '.claude/agents/accord-architect.md').trim()).toBe(kept);
   }
 }, 120_000);
 
@@ -381,7 +388,7 @@ it('risk:data-loss upgrade deletes the retired auditor agent only when its marke
     gitRun(c.others[0], 'push', '-q', 'origin', 'main');
     const r = await run(['upgrade'], c.root);
     expect(r.code, r.err).toBe(0);
-    expect(gitRun(c.remote, 'ls-tree', '-r', '--name-only', 'upgrade/' + v, '--', '.claude/agents/accord-auditor.md').trim()).toBe(kept);
+    expect(c.git('ls-tree', '-r', '--name-only', heldCommit(c, v), '--', '.claude/agents/accord-auditor.md').trim()).toBe(kept);
   }
 }, 120_000);
 
@@ -400,7 +407,7 @@ it('risk:data-loss accord upgrade removes the intact files of a folded command f
     gitRun(c.others[0], 'push', '-q', 'origin', 'main');
     const r = await run(['upgrade'], c.root);
     expect(r.code, r.err).toBe(0);
-    const left = gitRun(c.remote, 'ls-tree', '-r', '--name-only', 'upgrade/' + v, '--', '.claude/skills/accord-queue', '.agents/skills/accord-queue').trim();
+    const left = c.git('ls-tree', '-r', '--name-only', heldCommit(c, v), '--', '.claude/skills/accord-queue', '.agents/skills/accord-queue').trim();
     expect(left === '' ? [] : left.split('\n'), String(hand)).toEqual(kept);
   }
 }, 120_000);
@@ -443,25 +450,23 @@ function inFlight(): Clone & { others: string[] } {
   return c;
 }
 
-const onUpgrade = (c: Clone, path: string): string => gitRun(c.remote, 'show', `upgrade/${RULESET_FROM}:${path}`);
+const onUpgrade = (c: Clone, path: string): string => c.git('show', `${heldCommit(c, RULESET_FROM)}:${path}`);
 const onMain = (c: Clone, path: string): string => gitRun(c.remote, 'show', 'main:' + path);
 
 it('risk:complex-branching accord upgrade writes no ruleset into any ticket, in flight or not (ST-LN-96 rel-ac-1, CR-03, WR-08)', async () => {
   const c = inFlight();
   const r = await run(['upgrade'], c.root);
   expect(r.code, r.err).toBe(0);
-  expect(r.out).toBe(`branch: upgrade/${RULESET_FROM}
-base: main
-title: upgrade: accord ${RULESET_FROM}
-${NO_NOTES}`);
+  expect(r.out).toBe(shownBy(c, OLD, '', RULESET_FROM));
   expect(r.err).toBe('');
   // every ticket is byte-identical to main's: approved in-flight (T-1, T-5), done, unclaimed, already written, an unapproved draft; the claim fact and the first sync give the rules and the field instead
   for (const id of ['T-1', 'T-2', 'T-3', 'T-4', 'T-5', 'T-6', 'ST-9']) expect(onUpgrade(c, P(id)), id).toBe(onMain(c, P(id)));
   expect(onUpgrade(c, P('T-4'))).toContain(`ruleset: "${OLD}"`);
   // the same commit moved the pin, and nothing else about the tickets
   expect(onUpgrade(c, 'accord/config.yml')).toContain(`accord: "${RULESET_FROM}"`);
-  expect(gitRun(c.remote, 'rev-list', '--count', `main..upgrade/${RULESET_FROM}`).trim()).toBe('1');
-  expect(gitRun(c.remote, 'diff', '--name-only', 'main', `upgrade/${RULESET_FROM}`, '--', 'accord/tickets').trim()).toBe('');
+  const made = heldCommit(c, RULESET_FROM);
+  expect(c.git('rev-list', '--count', `origin/main..${made}`).trim()).toBe('1');
+  expect(c.git('diff', '--name-only', 'origin/main', made, '--', 'accord/tickets').trim()).toBe('');
 });
 
 // CR-03, WR-08 (round 2): a ticket approved on the default branch that is still in flight is on its claim branch too, and that branch keeps appending to the same end of the
@@ -477,6 +482,7 @@ it('risk:complex-branching accord upgrade does not touch an approved in-flight t
   const r = await run(['upgrade'], c.root);
   expect(r.code, r.err).toBe(0);
   // the branch takes the upgrade in without a conflict on the ticket (git merge-file reported one: base approved_hash, main +ruleset, branch +ac_hash)
+  publishHeld(c, RULESET_FROM);
   c.git('fetch', '-q', 'origin');
   let merged = true;
   try {
@@ -493,7 +499,6 @@ it('risk:complex-branching accord upgrade does not touch an approved in-flight t
 
 // Phase 8.5 D-11, D-01: the upgrade pull request is where old conventions lines are fixed, so the command names each line the default branch holds that accord now withholds, and never the line itself.
 const CONVENTIONS = 'accord/product/conventions.md';
-const THREE = `branch: upgrade/${v}\nbase: main\ntitle: upgrade: accord ${v}\n`;
 
 it('risk:regression accord upgrade lists each unsafe conventions line of the default branch with its fix (8.5-ac-3 D-11)', async () => {
   const c = copy(pinned, pinnedOther);
@@ -506,10 +511,10 @@ it('risk:regression accord upgrade lists each unsafe conventions line of the def
 
   const r = await run(['upgrade'], c.root);
   expect(r.code, r.err).toBe(0);
-  expect(r.out).toBe(`${THREE}unsafe line: ${CONVENTIONS}:2: is over 300 characters - fix: split it into lines of at most 300 characters\n${NO_NOTES}`);
+  expect(r.out).toBe(shownBy(c, '0.0.9', `unsafe line: ${CONVENTIONS}:2: is over 300 characters - fix: split it into lines of at most 300 characters\n`));
   expect(r.out + r.err).not.toContain('ZQZQ');
-  // the upgrade itself is untouched by the line: it still pushes, and it leaves the file as it was
-  expect(gitRun(c.remote, 'show', `upgrade/${v}:${CONVENTIONS}`)).toBe(original);
+  // the upgrade itself is untouched by the line: the commit is still made, and it leaves the file as it was
+  expect(c.git('show', `${heldCommit(c, v)}:${CONVENTIONS}`)).toBe(original);
 });
 
 it('risk:security accord upgrade lists a linked conventions.md as one unsafe file line and prints no byte of its target (8.5-ac-3 D-01)', async () => {
@@ -530,7 +535,7 @@ it('risk:security accord upgrade lists a linked conventions.md as one unsafe fil
 
   const r = await run(['upgrade'], c.root);
   expect(r.code, r.err).toBe(0);
-  expect(r.out).toBe(`${THREE}unsafe file: ${CONVENTIONS}: is a link or not a regular file - fix: replace it with a regular file\n${NO_NOTES}`);
+  expect(r.out).toBe(shownBy(c, '0.0.9', `unsafe file: ${CONVENTIONS}: is a link or not a regular file - fix: replace it with a regular file\n`));
   expect(r.out).not.toContain('unsafe line:');
   expect(r.out + r.err).not.toContain('secret');
 });

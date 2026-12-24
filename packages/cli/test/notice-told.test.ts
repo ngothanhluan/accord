@@ -22,7 +22,7 @@ const [MAJOR, MINOR] = RUNNING.split('.').map(Number);
 const NEXT = `${MAJOR}.${MINOR + 1}.0`;
 const NEXT2 = `${MAJOR}.${MINOR + 2}.0`;
 const PREV = `${MAJOR}.${MINOR - 1}.0`;
-const line = (latest: string, pin = RUNNING): string => `accord ${latest} is out, and this repository pins ${pin}: type /accord-upgrade to run npx --yes @accord-dev/accord@${latest} upgrade`;
+const line = (latest: string, pin = RUNNING): string => `accord ${latest} is out, and this repository pins ${pin}: type /accord-upgrade to run npx --yes @accord-dev/accord@${latest} upgrade --expect ${latest}`;
 const SAY = 'say the line above to the owner in your first reply of this session';
 
 const made: Clone[] = [];

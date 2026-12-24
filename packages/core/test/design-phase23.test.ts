@@ -133,3 +133,63 @@ it('risk:regression the design record, the README and the release notes say whic
   wanted('Fixes', part('Fixes'), ['old branch']);
   expect(bad).toEqual([]);
 });
+
+it('risk:regression the design record, the README and the release notes describe the upgrade in two steps and the one manual step of the first upgrade', () => {
+  const bad: string[] = [];
+  const wanted = (where: string, text: string, parts: readonly string[]): void => {
+    for (const phrase of lacks(text, parts)) bad.push(`${where} lacks: ${phrase}`);
+  };
+
+  wanted('**Upgrading in two steps.**', paragraph('Upgrading in two steps'), [
+    '`accord upgrade`',
+    '`accord upgrade --push --commit <sha>`',
+    'pushes nothing',
+    'waits for a yes',
+    '`refs/accord-upgrade/<version>`',
+    'what was shown is what is pushed',
+    'exactly one commit',
+    '`upgrade: accord <version>`',
+    'author and committer',
+    'the one git commits under here',
+    'builds the upgrade again',
+    '`--force-with-lease`',
+    '`git commit --amend --reset-author`',
+    'the body comes from the package',
+    '`--expect <version>`',
+    'last line',
+    'the version before',
+    'refuses a version that differs',
+    'without `accord/config.yml`',
+    'pins the running version',
+    'hooks name a newer version',
+    '`accord skills sync`',
+  ]);
+  if (!design.split('\n').some((line) => line.startsWith('| The pin branch `upgrade/<version>`') && line.includes('`refs/accord-upgrade/<version>`'))) {
+    bad.push('the upgrade branch row of docs/design.md does not name the held ref');
+  }
+
+  wanted('README `accord upgrade` row', row('accord upgrade'), ['pushes nothing', '`accord upgrade --push --commit <sha>`', '`--expect <version>`', '`gh`']);
+  wanted('README upgrade paragraph', readme.split('\n').find((line) => line.startsWith('`/accord` says when a newer release is out')) ?? '', [
+    'pushes nothing',
+    '`upgrade --push`',
+    '`--expect <version>`',
+    'without `gh`',
+    'from a version before the two steps',
+    'last line',
+  ]);
+  if (readme.includes('which pushes a branch `upgrade/<version>`')) bad.push('README.md still says the upgrade pushes at once');
+
+  const watch = part('Changes to watch');
+  wanted('the first Changes to watch bullet', watch.trim().split(' - ')[0]!, [
+    'first upgrade to this release',
+    'older skill text',
+    'no pull request opens by itself',
+    'last line',
+    'terminal at the repository root',
+    '`upgrade --push`',
+  ]);
+  wanted('Changes to watch', watch, ['`accord upgrade` no longer pushes', '`branch:`', '`body-file:`', 'after `--push`']);
+  wanted('New', part('New'), ['`--expect <version>`', 'opens the pull request']);
+  wanted('Fixes', part('Fixes'), ['deleted by hand', 'without the changes to watch', '`accord init`', 'hooks of a newer version']);
+  expect(bad).toEqual([]);
+});

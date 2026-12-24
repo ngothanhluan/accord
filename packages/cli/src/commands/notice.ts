@@ -101,10 +101,10 @@ export async function sessionNotice(root: string, checkoutPin: string | undefine
   }
 }
 
-/** The line that names `latest`, when it is newer than the pin; both must be plain versions, since a session is asked to repeat the line. */
+/** The line that names `latest`, when it is newer than the pin; both must be plain versions, since a session is asked to repeat the line. The command names the version twice, so an `npx` that starts another accord stops. */
 function releaseLine(latest: string, pinned: string | undefined): string | undefined {
   if (pinned === undefined || !newer(latest, pinned)) return undefined;
-  return `accord ${latest} is out, and this repository pins ${pinned}: type /accord-upgrade to run npx --yes ${pkg.name}@${latest} upgrade`;
+  return `accord ${latest} is out, and this repository pins ${pinned}: type /accord-upgrade to run npx --yes ${pkg.name}@${latest} upgrade --expect ${latest}`;
 }
 
 export async function upgradeNotice(pinned: string | undefined): Promise<string | undefined> {

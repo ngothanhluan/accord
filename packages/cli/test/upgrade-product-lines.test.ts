@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { assignRuleIds, idlessRuleLines, ruleLines } from '@accord-dev/accord-core';
 import pkg from '../package.json' with { type: 'json' };
 import { commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
+import { heldCommit, publishHeld } from './helpers/upgrade.js';
 import { copyClone, makeTemplate } from './helpers/worktree.js';
 import type { Clone } from './helpers/worktree.js';
 
@@ -14,7 +15,6 @@ vi.mock('../src/changelog.js', () => ({ ownChangelog: () => undefined }));
 
 const v = pkg.version;
 const NO_NOTES = 'changes: this accord package holds no CHANGELOG.md\n';
-const THREE = `branch: upgrade/${v}\nbase: main\ntitle: upgrade: accord ${v}\n`;
 const RULES = 'accord/product/business-rules.md';
 const GLOSSARY = 'accord/product/glossary.md';
 const PEOPLE = 'people:\n  fixture@example.invalid: AB\nlegacy_ids:\n  - ST-9\n'; // the lane fixture ticket predates the ST-<initials>-<n> convention a people table switches on
@@ -54,6 +54,18 @@ function repo(files: Record<string, string>, people = true): Clone & { others: s
   return c;
 }
 
+/** Everything a successful first run prints: the commit, the listed lines, the notes and the command that pushes. */
+function shownBy(c: Clone, listed = ''): string {
+  const sha = heldCommit(c, v);
+  return (
+    `commit: ${sha} moves the pin from 0.0.9 to ${v}, made from main at ${c.git('rev-parse', sha + '^').trim()}\n${listed}${NO_NOTES}` +
+    `not pushed: no branch and no pull request exist yet, so run no gh pr create; show the changes, ask the owner once, and on yes run this, or let the owner type it in a terminal here: npx --yes ${pkg.name}@${v} upgrade --push --expect ${v}\n`
+  );
+}
+
+/** `path` as the commit of the first run holds it. */
+const made = (c: Clone, path: string): string => c.git('show', `${heldCommit(c, v)}:${path}`);
+
 const stamps = (): string[] => [new Date().toISOString().slice(0, 10).replaceAll('-', '')];
 const idOf = (out: string, line: number): string | undefined => new RegExp(`^rule id: ${RULES}:${line}: (\\d{8}-AB\\.r\\d+)$`, 'm').exec(out)?.[1];
 /** The id of a line the upgrade also gave the domain `general`, printed as `rule id: <file>:<n>: <id> - domain general`. */
@@ -79,12 +91,12 @@ it('risk:data-loss upgrade puts a ticketless id on each id-less rule line, print
   const second = idOf(r.out, 7);
   expect(first, r.out).toBeDefined();
   expect(second, r.out).toBeDefined();
-  expect(r.out).toBe(`${THREE}rule id: ${RULES}:5: ${first}\nrule id: ${RULES}:7: ${second}\n${NO_NOTES}`);
+  expect(r.out).toBe(shownBy(c, `rule id: ${RULES}:5: ${first}\nrule id: ${RULES}:7: ${second}\n`));
   expect(first).toMatch(/\.r1$/);
   expect(second).toMatch(/\.r3$/);
   expect(stamps()).toContain((first as string).slice(0, 8));
 
-  const after = gitRun(c.remote, 'show', `upgrade/${v}:${RULES}`);
+  const after = made(c, RULES);
   expect(after).toBe(BEFORE.replace('- billing: ', `- ${first} billing: `).replace('- shipping: ', `- ${second} shipping: `));
   // with the ids taken off again the file is the original, byte for byte (T-14-11)
   expect(after.replace(`${first} `, '').replace(`${second} `, '')).toBe(BEFORE);
@@ -92,7 +104,7 @@ it('risk:data-loss upgrade puts a ticketless id on each id-less rule line, print
   const lines = ruleLines(after);
   expect(lines.filter((l) => l.kind === 'rule').map((l) => l.id)).toEqual([first, second]);
   expect(lines.filter((l) => l.kind === 'other')).toEqual([]);
-  expect(gitRun(c.remote, 'rev-list', '--count', `main..upgrade/${v}`).trim()).toBe('1');
+  expect(c.git('rev-list', '--count', `origin/main..${heldCommit(c, v)}`).trim()).toBe('1');
 });
 
 it('risk:data-loss upgrade keeps CRLF line ends and a BOM when it puts ids in (D-16 T-14-11)', async () => {
@@ -101,7 +113,7 @@ it('risk:data-loss upgrade keeps CRLF line ends and a BOM when it puts ids in (D
   const c = repo({ [RULES]: original });
   const r = await run(['upgrade'], c.root);
   expect(r.code, r.err).toBe(0);
-  const after = gitRun(c.remote, 'show', `upgrade/${v}:${RULES}`);
+  const after = made(c, RULES);
   const id = idOf(r.out, 5) as string;
   expect(after.startsWith(bom + '# Business rules\r\n')).toBe(true);
   expect(after).toContain(`- ${id} billing: Amounts are rounded half away from zero\r\n`);
@@ -117,6 +129,7 @@ it('risk:security upgrade with id-less rule lines and no people entry for the gi
   expect(r.err).toContain('nothing was created');
   expect(r.out).toBe('');
   expect(gitRun(c.remote, 'branch', '--list', 'upgrade/*').trim()).toBe('');
+  expect(c.git('for-each-ref', 'refs/accord-upgrade')).toBe('');
 });
 
 it('risk:regression a file whose rule lines already have ids gets no rule id line and is left as it is (D-16)', async () => {
@@ -124,8 +137,8 @@ it('risk:regression a file whose rule lines already have ids gets no rule id lin
   const c = repo({ [RULES]: withIds }, false);
   const r = await run(['upgrade'], c.root);
   expect(r.code, r.err).toBe(0);
-  expect(r.out).toBe(`${THREE}${NO_NOTES}`);
-  expect(gitRun(c.remote, 'show', `upgrade/${v}:${RULES}`)).toBe(withIds);
+  expect(r.out).toBe(shownBy(c));
+  expect(made(c, RULES)).toBe(withIds);
 });
 
 it('risk:regression a line no id and no domain can make a rule line is named, left as written, and needs no people entry (D-16)', async () => {
@@ -141,7 +154,7 @@ it('risk:regression a line no id and no domain can make a rule line is named, le
   expect(r.out + r.err).not.toContain('Orders over 100');
   expect(r.out + r.err).not.toContain('Amounts');
   expect(r.out).not.toContain('rule id:');
-  expect(gitRun(c.remote, 'show', `upgrade/${v}:${RULES}`)).toBe(text);
+  expect(made(c, RULES)).toBe(text);
 });
 
 const GENERAL = [
@@ -163,9 +176,9 @@ it('risk:data-loss upgrade gives a line with no lower-case domain the id and the
   expect(ids.every((i) => i !== undefined), r.out).toBe(true);
   expect(ids.map((i) => Number(/\.r(\d+)$/.exec(i)?.[1]))).toEqual([1, 3, 5, 7]);
   expect(r.out).toBe(
-    `${THREE}rule id: ${RULES}:3: ${ids[0]} - domain general\nrule id: ${RULES}:4: ${ids[1]}\nrule id: ${RULES}:5: ${ids[2]} - domain general\nrule id: ${RULES}:6: ${ids[3]} - domain general\n${NO_NOTES}`,
+    shownBy(c, `rule id: ${RULES}:3: ${ids[0]} - domain general\nrule id: ${RULES}:4: ${ids[1]}\nrule id: ${RULES}:5: ${ids[2]} - domain general\nrule id: ${RULES}:6: ${ids[3]} - domain general\n`),
   );
-  const after = gitRun(c.remote, 'show', `upgrade/${v}:${RULES}`);
+  const after = made(c, RULES);
   expect(after).toBe(
     GENERAL.replace('- Late fee', `- ${ids[0]} general: Late fee`)
       .replace('- billing:', `- ${ids[1]} billing:`)
@@ -187,7 +200,7 @@ it('risk:data-loss upgrade keeps CRLF line ends and a BOM on a first line that g
   const c = repo({ [RULES]: original });
   const r = await run(['upgrade'], c.root);
   expect(r.code, r.err).toBe(0);
-  const after = gitRun(c.remote, 'show', `upgrade/${v}:${RULES}`);
+  const after = made(c, RULES);
   const first = generalOf(r.out, 1) as string;
   const third = generalOf(r.out, 3) as string;
   expect(first, r.out).toBeDefined();
@@ -205,6 +218,7 @@ it('risk:security upgrade with only domain-less rule lines and no people entry i
   expect(r.err).toContain('nothing was created');
   expect(r.out).toBe('');
   expect(gitRun(c.remote, 'branch', '--list', 'upgrade/*').trim()).toBe('');
+  expect(c.git('for-each-ref', 'refs/accord-upgrade')).toBe('');
 });
 
 it('risk:resource a line over 300 characters once the id and the domain are added is left as written and listed; one at exactly 300 gets both, and a left line takes no number (owner 2026-12-08)', async () => {
@@ -222,7 +236,7 @@ it('risk:resource a line over 300 characters once the id and the domain are adde
   expect(named).toHaveLength(1);
   expect(named[0]).toContain(`rule line: ${RULES}:4: no id was given`);
   expect(r.out + r.err).not.toContain('bbbbbbbb');
-  const after = gitRun(c.remote, 'show', `upgrade/${v}:${RULES}`);
+  const after = made(c, RULES);
   expect(after).toBe(text.replace(fits, `- ${a} general: ${fits.slice(2)}`).replace('- Late fee', `- ${b} general: Late fee`));
   expect(after.split('\n')[2]).toHaveLength(300);
   expect(after.split('\n')[3]).toBe(over);
@@ -242,7 +256,7 @@ it('risk:security upgrade lists a hidden-character line of glossary.md and of bu
   expect(r.out + r.err).not.toContain('Credit');
   expect(r.out + r.err).not.toContain('flat fee');
   expect(r.out + r.err).not.toContain(bidi);
-  expect(gitRun(c.remote, 'show', `upgrade/${v}:${GLOSSARY}`)).toBe(glossary);
+  expect(made(c, GLOSSARY)).toBe(glossary);
 });
 
 it('risk:regression upgrade names a free-form glossary line by file and line, never quotes it, and leaves glossary.md as it was (D-15 R5)', async () => {
@@ -250,16 +264,17 @@ it('risk:regression upgrade names a free-form glossary line by file and line, ne
   const c = repo({ [GLOSSARY]: glossary }, false);
   const r = await run(['upgrade'], c.root);
   expect(r.code, r.err).toBe(0);
-  expect(r.out).toBe(`${THREE}glossary line: ${GLOSSARY}:4: not a glossary entry - fix: ${GLOSSARY_FIX}\n${NO_NOTES}`);
+  expect(r.out).toBe(shownBy(c, `glossary line: ${GLOSSARY}:4: not a glossary entry - fix: ${GLOSSARY_FIX}\n`));
   expect(r.out + r.err).not.toContain('refund');
-  expect(gitRun(c.remote, 'show', `upgrade/${v}:${GLOSSARY}`)).toBe(glossary);
-  expect(gitRun(c.remote, 'diff', '--name-only', 'main', `upgrade/${v}`, '--', GLOSSARY).trim()).toBe('');
+  expect(made(c, GLOSSARY)).toBe(glossary);
+  expect(c.git('diff', '--name-only', 'origin/main', heldCommit(c, v), '--', GLOSSARY).trim()).toBe('');
 });
 
 it('risk:data-loss an upgrade and a rules write on one day from the same default branch never give the same id (WR-03)', async () => {
   const c = repo({ [RULES]: BEFORE });
   const up = await run(['upgrade'], c.root);
   expect(up.code, up.err).toBe(0);
+  publishHeld(c, v);
   const dir = mkdtempSync(join(tmpdir(), 'accord-actions-'));
   try {
     const file = join(dir, 'actions.txt');

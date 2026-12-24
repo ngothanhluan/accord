@@ -36,7 +36,7 @@ import {
 import type { ProductRead } from '@accord-dev/accord-core';
 import pkg from '../../package.json' with { type: 'json' };
 import { ownChangelog } from '../changelog.js';
-import { gitDefaultRef, gitFilesAt, loadRefInput, UsageError } from '../load/fs.js';
+import { gitDefaultRef, gitFilesAt, gitUserEmail, loadRefInput, UsageError } from '../load/fs.js';
 import { ghFirstLine, ghRepoOf, ghRun } from '../load/gh.js';
 import { readProductText } from '../load/product.js';
 import { originOf } from '../load/repos.js';
@@ -126,6 +126,58 @@ function notesSince(pinned: string) {
   return changelog === undefined ? undefined : changelogEntries(changelog).filter((e) => newer(e.version, pinned) && !newer(e.version, pkg.version));
 }
 
+/** The sha upgrade/<version> stands at on origin; undefined when origin has no such branch. */
+function onOrigin(root: string, ssh: Map<string, string>, branch: string, nothing: string): string | undefined {
+  let out: string;
+  try {
+    out = gitNoPrompt(root, ['ls-remote', 'origin', branch], undefined, ssh);
+  } catch (err) {
+    throw new UsageError('ls-remote of origin failed: ' + firstLine(err) + nothing);
+  }
+  return out
+    .split('\n')
+    .map((l) => l.trim().split('\t'))
+    .find((l) => l[1] === branch)?.[0];
+}
+
+/** The most commits a refusal lists before it only counts the rest. */
+const LISTED = 20;
+
+/**
+ * Refuses unless upgrade/<version> on origin, at `there`, is the one commit accord made for this person, which is all a push may replace: exactly one commit
+ * the default branch does not have, with the upgrade's subject, authored and committed under one name, email and date (an amend or a rebase moves the
+ * committer), and under this person's email. The refusal lists what stands there.
+ */
+function onlyOwnUpgrade(root: string, ssh: Map<string, string>, ref: string, branch: string, there: string): void {
+  const v = pkg.version;
+  const again = `${command(v)} --push --expect ${v}`;
+  try {
+    gitNoPrompt(root, ['fetch', '--no-prune', 'origin', branch], undefined, ssh);
+  } catch (err) {
+    throw new UsageError(`fetch of upgrade/${v} from origin failed: ${firstLine(err)}${NOT_PUSHED}`);
+  }
+  if (!gitOk(root, ['cat-file', '-e', there + '^{commit}'])) throw new UsageError(`upgrade/${v} on origin moved while it was read - run ${again} again${NOT_PUSHED}`);
+  const fields = git(root, ['-c', 'log.showSignature=false', 'log', '--no-show-signature', '-z', '--format=%h%x00%an%x00%ae%x00%aI%x00%cn%x00%ce%x00%cI%x00%s', `${ref}..${there}`]).split('\0');
+  const commits: string[][] = [];
+  for (let i = 0; i + 8 <= fields.length; i += 8) commits.push(fields.slice(i, i + 8));
+  if (commits.length === 0) {
+    throw new UsageError(`upgrade/${v} on origin is at ${there}, with no commit of its own${NOT_PUSHED}: delete that branch on the host if nobody needs it, then run ${again} again`);
+  }
+  const [, an, ae, ad, cn, ce, cd, subject] = commits[0]!;
+  const me = gitUserEmail(root).toLowerCase();
+  const own = commits.length === 1 && subject === `upgrade: accord ${v}` && an === cn && ae === ce && ad === cd && me !== '' && ae!.toLowerCase() === me;
+  if (own) return;
+  const listed = commits.slice(0, LISTED).map(([h, who, , , , , , s]) => shown(`  ${h} ${who!.slice(0, 100)}: ${s!.slice(0, 200)}`));
+  if (commits.length > LISTED) listed.push(`  and ${commits.length - LISTED} more`);
+  throw new UsageError(
+    [
+      `upgrade/${v} on origin holds commits accord did not make for you; nothing was pushed:`,
+      ...listed,
+      `look at that branch and its pull request, or delete it on the host if nobody needs it, then run ${again} again`,
+    ].join('\n'),
+  );
+}
+
 /** The first step: make the upgrade commit, hold it, and show what it changes. Nothing is pushed. */
 export function upgrade(ctx: InitContext): number {
   const root = ctx.root;
@@ -133,6 +185,8 @@ export function upgrade(ctx: InitContext): number {
   const ssh = new Map<string, string>(); // core.sshCommand, read once for this command's network calls
   const { ref, short } = fetched(root, ssh, NOTHING);
   const base = git(root, ['rev-parse', ref]).trim();
+  // a branch from an earlier push changes what the last line may say
+  const pushedBefore = onOrigin(root, ssh, 'refs/heads/upgrade/' + v, NOTHING) !== undefined;
 
   const files = gitFilesAt(root, ref, [CONFIG, WORKFLOW, SETTINGS, ...RETIRED_FILES]);
   const { text, pinned } = olderPin(files[CONFIG], short, NOTHING);
@@ -232,13 +286,14 @@ export function upgrade(ctx: InitContext): number {
   if (warning !== undefined) ctx.stderr.write(warning + '\n');
   // D-16: an accord hook the owner edited was kept in the upgrade commit; one line each, on stderr beside the warning.
   ctx.stderr.write((hooks?.notes ?? []).map((n) => n + '\n').join(''));
-  // No line here starts `branch:`, `base:`, `title:` or `body-file:`: a skill text installed before the two steps opens a pull request from those, and there is no branch yet. The last line tells it, and a person, what to do instead.
+  // No line here starts `branch:`, `base:`, `title:` or `body-file:`: a skill text installed before the two steps opens a pull request from those, and this run pushed no branch. The last line tells it, and a person, what to do instead.
+  const stands = pushedBefore ? `upgrade/${v} already stands on origin from before and this run did not change it` : 'no branch and no pull request exist yet';
   ctx.stdout.write(
     [
       `commit: ${sha} moves the pin from ${pinned} to ${v}, made from ${short} at ${base}`,
       ...listed,
       ...notes,
-      `not pushed: no branch and no pull request exist yet, so run no gh pr create; show the changes, ask the owner once, and on yes run this, or let the owner type it in a terminal here: ${command(v)} --push --expect ${v}`,
+      `not pushed: ${stands}, so run no gh pr create; show the changes, ask the owner once, and on yes run this, or let the owner type it in a terminal here: ${command(v)} --push --expect ${v}`,
     ].join('\n') + '\n',
   );
   return 0;
@@ -294,18 +349,25 @@ export function pushUpgrade(ctx: InitContext): number {
     throw new UsageError(`no upgrade commit for accord ${v} in this clone - run ${command(v)} --expect ${v} first; nothing was pushed`);
   }
   const branch = 'refs/heads/upgrade/' + v;
-  const there = gitNoPrompt(root, ['ls-remote', 'origin', branch], undefined, ssh)
-    .split('\n')
-    .map((l) => l.trim().split('\t'))
-    .find((l) => l[1] === branch)?.[0];
-  if (there !== undefined && there !== sha) {
-    throw new UsageError(`upgrade/${v} on origin holds another commit, ${there}, not ${sha} that this clone made - look at that branch before anything replaces it; nothing was pushed`);
-  }
-  if (there === undefined) {
+  const there = onOrigin(root, ssh, branch, NOT_PUSHED);
+  if (there !== sha) {
+    if (there !== undefined) onlyOwnUpgrade(root, ssh, ref, branch, there);
     try {
-      gitNoPrompt(root, ['push', 'origin', sha + ':' + branch], undefined, ssh);
+      // the lease names the sha that was judged, or none when there was no branch, so origin refuses the push when anything moved since
+      gitNoPrompt(root, ['push', `--force-with-lease=${branch}:${there ?? ''}`, 'origin', sha + ':' + branch], undefined, ssh);
     } catch (err) {
-      throw new UsageError(`the push of the upgrade commit ${sha} failed: ${firstLine(err)} - the commit is kept; run ${command(v)} --push --expect ${v} again`);
+      let now = there;
+      try {
+        now = onOrigin(root, ssh, branch, NOT_PUSHED);
+      } catch {
+        // origin cannot be read either: what the push said is the thing to report
+      }
+      const again = `${command(v)} --push --expect ${v}`;
+      throw new UsageError(
+        now === there
+          ? `the push of the upgrade commit ${sha} failed: ${firstLine(err)} - the commit is kept; run ${again} again`
+          : `upgrade/${v} on origin moved after it was read, so nothing was pushed - the commit is kept; run ${again} again to look at what is there now`,
+      );
     }
   }
   // The body comes from this package's own changelog and never fails the upgrade: the branch is pushed, so a body that cannot be written only leaves the pull request to a person.

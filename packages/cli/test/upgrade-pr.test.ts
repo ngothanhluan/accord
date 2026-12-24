@@ -11,6 +11,7 @@ import type { Clone } from './helpers/worktree.js';
 
 // Every git call stays real. A call of `gh` is recorded and answered here, so no test reaches a real one.
 const spawned = vi.hoisted(() => ({
+  beforePush: undefined as (() => void) | undefined,
   gh: [] as { args: string[]; env: Record<string, string | undefined> }[],
   answer: (() => '') as (args: string[]) => string | Error,
 }));
@@ -19,6 +20,11 @@ vi.mock('node:child_process', async (importOriginal) => {
   return {
     ...actual,
     execFileSync: (file: string, args: string[], opts: unknown) => {
+      if (spawned.beforePush !== undefined && file === 'git' && args.includes('push')) {
+        const move = spawned.beforePush;
+        spawned.beforePush = undefined; // the pushes of `move` itself go straight through
+        move();
+      }
       if (file !== 'gh') return (actual.execFileSync as unknown as (...a: unknown[]) => unknown)(file, args, opts);
       spawned.gh.push({ args, env: (opts as { env?: Record<string, string | undefined> }).env ?? {} });
       const out = spawned.answer(args);
@@ -64,6 +70,7 @@ afterAll(() => tpl.cleanupAll());
 
 afterEach(() => {
   notes.text = undefined;
+  spawned.beforePush = undefined;
   spawned.gh.length = 0;
   for (const c of clones.splice(0)) c.cleanupAll();
 });
@@ -224,4 +231,185 @@ it('risk:data-loss a body file that cannot be written opens no pull request with
   expect(creates()).toEqual([]);
   expect(r.out).not.toContain('body-file:');
   expect(lines(r.out).at(-1)).toBe(`next: open the pull request from ${BRANCH} into main with the title above (the notes could not be written to a body file)`);
+});
+
+const PUSH = `npx --yes ${name}@${v} upgrade --push --expect ${v}`;
+const REFUSED = `${BRANCH} on origin holds commits accord did not make for you; nothing was pushed:`;
+const TODO = `look at that branch and its pull request, or delete it on the host if nobody needs it, then run ${PUSH} again`;
+const MOVED = `${BRANCH} on origin moved after it was read, so nothing was pushed - the commit is kept; run ${PUSH} again to look at what is there now`;
+
+/** The other clone under an identity of its own. */
+function teammate(c: Clone & { others: string[] }, email = 'mate@example.invalid', who = 'Mate'): string {
+  const o = c.others[0]!;
+  gitRun(o, 'config', 'user.email', email);
+  gitRun(o, 'config', 'user.name', who);
+  return o;
+}
+
+/** Put the other clone's HEAD on what origin's upgrade branch holds. */
+function takeBranch(o: string): void {
+  gitRun(o, 'fetch', '-q', 'origin', BRANCH);
+  gitRun(o, 'checkout', '-q', '--detach', 'FETCH_HEAD');
+}
+
+function addCommit(o: string, file: string, subject: string): void {
+  writeFiles(o, { [file]: file + '\n' });
+  commitMsg(o, subject);
+}
+
+const publish = (o: string): string => gitRun(o, 'push', '-q', '-f', 'origin', `HEAD:refs/heads/${BRANCH}`);
+
+/** The line the refusal gives the commit `rev` of origin. */
+const listed = (c: Clone, rev: string, who: string, subject: string): string => `  ${gitRun(c.remote, 'rev-parse', '--short', rev).trim()} ${who}: ${subject}`;
+
+/** A first run here and a push that must be refused: origin keeps its sha and `gh` is not asked. */
+async function refused(c: Clone): Promise<string[]> {
+  const there = onOrigin(c);
+  spawned.gh.length = 0;
+  const r = await push(c);
+  expect(r.code, r.out + r.err).toBe(2);
+  expect(r.out).toBe('');
+  expect(onOrigin(c)).toBe(there);
+  expect(calls()).toEqual([]);
+  return lines(r.err);
+}
+
+it('risk:regression both steps again after a new commit on the default branch replace the commit accord made and keep one pull request', async () => {
+  const c = fresh();
+  await bothSteps(c);
+  const first = onOrigin(c);
+  const o = c.others[0]!;
+  writeFiles(o, { 'later.txt': 'later\n' });
+  const tip = commitMsg(o, 'later');
+  gitRun(o, 'push', '-q', 'origin', 'main');
+
+  const r = await bothSteps(c);
+
+  const second = onOrigin(c);
+  expect(second).not.toBe(first);
+  expect(second).toBe(heldCommit(c, v));
+  expect(gitRun(c.remote, 'rev-parse', second + '^').trim()).toBe(tip);
+  expect(lines(r.out).at(-1)).toBe(`pull request: ${URL7} (already open)`);
+  expect(creates()).toHaveLength(1);
+});
+
+it('risk:data-loss a fix a teammate pushed on top stays, and both commits are listed', async () => {
+  const c = fresh();
+  await bothSteps(c);
+  const o = teammate(c);
+  takeBranch(o);
+  addCommit(o, 'fix.txt', 'fix: the lint of the upgrade');
+  publish(o);
+  await firstRun(c);
+  expect(await refused(c)).toEqual([
+    REFUSED,
+    listed(c, BRANCH, 'Mate', 'fix: the lint of the upgrade'),
+    listed(c, BRANCH + '^', 'fixture', TITLE),
+    TODO,
+  ]);
+});
+
+it('risk:data-loss an upgrade a teammate made and pushed from another clone stays', async () => {
+  const c = fresh();
+  await firstRun(c);
+  const o = teammate(c);
+  await firstRun({ ...c, root: o });
+  const theirs = await push({ ...c, root: o });
+  expect(theirs.code, theirs.err).toBe(0);
+  expect(await refused(c)).toEqual([REFUSED, listed(c, BRANCH, 'Mate', TITLE), TODO]);
+});
+
+it('risk:data-loss a commit this person amended stays', async () => {
+  const c = fresh();
+  await bothSteps(c);
+  const o = c.others[0]!;
+  takeBranch(o);
+  // an hour on, so the two dates differ however fast the test runs
+  vi.stubEnv('GIT_COMMITTER_DATE', `@${Math.floor(Date.now() / 1000) + 3600} +0000`);
+  gitRun(o, 'commit', '-q', '--amend', '--no-edit');
+  vi.unstubAllEnvs();
+  publish(o);
+  expect(await refused(c)).toEqual([REFUSED, listed(c, BRANCH, 'fixture', TITLE), TODO]);
+});
+
+it('risk:data-loss one commit with the subject of the upgrade under another email stays', async () => {
+  const c = fresh();
+  await firstRun(c);
+  const o = teammate(c, 'other@example.invalid', 'fixture');
+  addCommit(o, 'mine.txt', TITLE);
+  publish(o);
+  expect(await refused(c)).toEqual([REFUSED, listed(c, BRANCH, 'fixture', TITLE), TODO]);
+});
+
+it('risk:data-loss one commit of this person under another subject stays', async () => {
+  const c = fresh();
+  await firstRun(c);
+  const o = c.others[0]!;
+  addCommit(o, 'mine.txt', 'work in progress');
+  publish(o);
+  expect(await refused(c)).toEqual([REFUSED, listed(c, BRANCH, 'fixture', 'work in progress'), TODO]);
+});
+
+it('risk:concurrency a commit that lands between the look and the push is kept: the lease refuses the push', async () => {
+  const c = fresh();
+  await bothSteps(c);
+  const o = teammate(c);
+  takeBranch(o);
+  addCommit(o, 'late.txt', 'late fix');
+  await firstRun(c);
+  let theirs = '';
+  spawned.beforePush = () => {
+    publish(o);
+    theirs = onOrigin(c);
+  };
+  spawned.gh.length = 0;
+  const r = await push(c);
+  expect(r.code, r.out + r.err).toBe(2);
+  expect(r.out).toBe('');
+  expect(theirs).not.toBe('');
+  expect(onOrigin(c)).toBe(theirs);
+  expect(r.err).toBe(MOVED + '\n');
+  expect(calls()).toEqual([]);
+});
+
+it('risk:concurrency a branch that appears between the look and the first push is not overwritten either', async () => {
+  const c = fresh();
+  await firstRun(c);
+  const o = teammate(c);
+  addCommit(o, 'theirs.txt', TITLE);
+  let theirs = '';
+  spawned.beforePush = () => {
+    publish(o);
+    theirs = onOrigin(c);
+  };
+  const r = await push(c);
+  expect(r.code, r.out + r.err).toBe(2);
+  expect(theirs).not.toBe('');
+  expect(onOrigin(c)).toBe(theirs);
+  expect(r.err).toBe(MOVED + '\n');
+});
+
+it('risk:security commit text is printed without control characters, and at most twenty commits are listed', async () => {
+  const c = fresh();
+  await firstRun(c);
+  const esc = String.fromCharCode(27);
+  const o = teammate(c, 'mate@example.invalid', `Ma${esc}[31mte`);
+  for (let i = 0; i < 21; i++) addCommit(o, `n${i}.txt`, 'fix ' + i);
+  addCommit(o, 'last.txt', `last${esc}[2J fix`);
+  publish(o);
+  const out = await refused(c);
+  expect(out).toHaveLength(23);
+  expect(out.join('\n')).not.toContain(esc);
+  expect(out[1]).toContain('Ma<U+001B>[31mte: last<U+001B>[2J fix');
+  expect(out[21]).toBe('  and 2 more');
+  expect(out[22]).toBe(TODO);
+});
+
+it('risk:regression a first run over a branch already on origin says so instead of saying that none exists', async () => {
+  const c = fresh();
+  await bothSteps(c);
+  const last = lines((await firstRun(c)).out).at(-1);
+  expect(last).toBe(
+    `not pushed: ${BRANCH} already stands on origin from before and this run did not change it, so run no gh pr create; show the changes, ask the owner once, and on yes run this, or let the owner type it in a terminal here: ${PUSH}`,
+  );
 });

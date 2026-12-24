@@ -409,3 +409,66 @@ it('risk:resource the told file holds at most 2000 entries, and a larger or mist
   cleanLog.writeTold(dir, {});
   expect(existsSync(join(dir, 'told.json'))).toBe(false);
 });
+
+/** A session start of the session that stands in the folder `dir`. */
+const startIn = async (dir: string): Promise<string> => (await run(['hook', 'session-start'], dir, {}, JSON.stringify({ session_id: 'sess-M', cwd: dir, source: 'startup' }))).out;
+
+it('risk:data-loss what was removed and deleted is printed when the log cannot take it, so no commit is named nowhere', async () => {
+  const { c, tip } = finished();
+  c.git('push', '-q', 'origin', 'main:refs/heads/gone-soon');
+  c.git('fetch', '-q', 'origin');
+  const gone = sha(c, 'refs/remotes/origin/gone-soon');
+  gitRun(c.remote, 'update-ref', '-d', 'refs/heads/gone-soon');
+  // a folder where the log belongs: it can be neither read nor written
+  mkdirSync(logFile(c), { recursive: true });
+  const out = await start(c);
+  for (const line of [...removals(c, tip), `pruned refs/remotes/origin/gone-soon (was ${gone})`]) says(out, line);
+}, 120_000);
+
+it('risk:data-loss a line that stands at every session start is held once by the log, so it pushes no deletion out', async () => {
+  const { c, tip } = finished();
+  sideBranch(c, 'fix/x', false);
+  c.git('worktree', 'add', '-q', '-b', 'release/1', c.sibling('release-1'), 'origin/main');
+  for (let i = 0; i < 4; i += 1) await start(c);
+  const t = texts(c);
+  expect(t.filter((l) => l === withAction('kept fix/x: it has commits origin/main lacks'))).toHaveLength(1);
+  expect(t.filter((l) => l === withAction('kept release/1: it has no commit of its own'))).toHaveLength(1);
+  expect(t).toEqual(expect.arrayContaining(removals(c, tip)));
+}, 120_000);
+
+it('risk:regression sessions that alternate between the main checkout and a worktree are told each line once', async () => {
+  const { c } = finished();
+  const p = c.sibling('ST-9');
+  writeFiles(p, { 'note.txt': 'mine\n' });
+  says(await start(c), withAction(`kept ${p}: uncommitted work`));
+  silent(await start(c));
+  says(await startIn(p), withAction(`kept ${p}: this session's worktree`));
+  silent(await start(c));
+  silent(await startIn(p));
+  silent(await start(c));
+}, 120_000);
+
+it('risk:regression a session inside a worktree does not make the line of its branch new again', async () => {
+  const { c, path } = droppedUnpushed();
+  const line = withAction('kept t/ST-9: 1 commits not on origin');
+  says(await start(c), line);
+  says(await startIn(path), withAction(`kept ${path}: this session's worktree`));
+  silent(await start(c));
+  silent(await startIn(path));
+}, 120_000);
+
+it('risk:resource a line the log already holds moves to the newest place, and a log that cannot be written is reported', () => {
+  const dir = join(scratch(), 'accord');
+  const [first, later] = [new Date('2026-01-02T00:00:00.000Z'), new Date('2026-01-03T00:00:00.000Z')];
+  expect(cleanLog.appendCleanLog(dir, ['deleted a (was 1)', 'kept b: x'], first)).toBe(true);
+  expect(cleanLog.appendCleanLog(dir, ['kept b: x'], later)).toBe(true);
+  for (let i = 0; i < 300; i += 1) cleanLog.appendCleanLog(dir, ['kept b: x'], later);
+  expect(cleanLog.readCleanLog(dir)).toEqual([
+    { at: first.toISOString(), text: 'deleted a (was 1)' },
+    { at: later.toISOString(), text: 'kept b: x' },
+  ]);
+  const blocked = scratch();
+  mkdirSync(join(blocked, 'clean.log'));
+  expect(cleanLog.appendCleanLog(blocked, ['deleted a (was 1)'], first)).toBe(false);
+  expect(cleanLog.appendCleanLog(blocked, [], first)).toBe(true);
+});

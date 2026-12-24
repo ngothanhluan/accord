@@ -164,10 +164,13 @@ function sessionClean(ctx: CommandContext, event: 'session-start' | 'session-res
   } as unknown as NodeJS.WritableStream;
   // What accord handled by itself goes to the log, a failure is printed every time, and what waits for a person is printed once per state
   const logged: string[] = [];
+  const removals: string[] = [];
   let told: Record<string, string> = {};
   // the states met in this run for each folder or branch; one clean can name a folder under two reasons, and each is told once
   const met = new Map<string, string[]>();
   const statesOf = (key: string): string[] => (Object.hasOwn(told, key) ? told[key].split('\0') : []);
+  // the state of a line that says only that the asking session stands in the folder: it is kept apart from what the folder holds
+  const OWN = '\u0001';
   // true after a failure or a failed fetch: this run did not judge everything, so what was told before is not forgotten
   let unsettled = false;
   let ran = false;
@@ -175,6 +178,10 @@ function sessionClean(ctx: CommandContext, event: 'session-start' | 'session-res
   const print = (line: string): void => void out.write(line + '\n');
   const routeClean = (line: string, cls: LineClass): void => {
     if (cls === 'routine') logged.push(line);
+    else if (cls === 'removal') {
+      logged.push(line);
+      removals.push(line);
+    }
     else if (cls === 'unfetched') {
       unsettled = true;
       logged.push(line);
@@ -182,10 +189,13 @@ function sessionClean(ctx: CommandContext, event: 'session-start' | 'session-res
       unsettled = true;
       print(line);
     } else {
+      // a run inside a folder judges neither it nor the branch on it, so it forgets nothing
+      if (cls.own === true) unsettled = true;
+      const state = cls.own === true ? OWN + cls.state : cls.state;
       const now = met.get(cls.once) ?? [];
-      if (statesOf(cls.once).includes(cls.state) || now.includes(cls.state)) logged.push(line);
+      if (statesOf(cls.once).includes(state) || now.includes(state)) logged.push(line);
       else print(line);
-      if (!now.includes(cls.state)) met.set(cls.once, [...now, cls.state]);
+      if (!now.includes(state)) met.set(cls.once, [...now, state]);
     }
   };
   // the hook's own two lines say that nothing was cleaned, at every session start it happens
@@ -199,7 +209,7 @@ function sessionClean(ctx: CommandContext, event: 'session-start' | 'session-res
       accord = join(dirs.commonDir, 'accord');
       told = readTold(accord);
     }
-    const c: CommandContext = { ...ctx, root, stdout: out, routeClean };
+    const c: CommandContext = { ...ctx, root, stdout: out, routeClean, ...(input?.cwd === undefined ? {} : { sessionDir: input.cwd }) };
     if (root !== ctx.root) {
       // another repository than the one the launch loaded: its own config and tickets judge it, whether or not the fetch succeeds; a failed load removes nothing
       c.snapshot = loadSnapshot(loadFromFs(root));
@@ -225,16 +235,23 @@ function sessionClean(ctx: CommandContext, event: 'session-start' | 'session-res
     const msg = e instanceof Error ? e.message : String(e);
     ownLine(withNext('clean-failed', `clean failed, nothing more was removed: ${msg.split('\n')[0]}`));
   }
-  if (text !== '') ctx.stdout.write(text + 'tell the owner the lines above\n');
   const dir = accord;
+  const stored = dir !== undefined && appendCleanLog(dir, logged, new Date());
+  // the log holds the only copy of the commit of a deleted branch: when it cannot take the lines, what was removed is printed after all
+  if (!stored) for (const line of removals) print(line);
+  if (text !== '') ctx.stdout.write(text + 'tell the owner the lines above\n');
   if (dir === undefined) return undefined;
-  appendCleanLog(dir, logged, new Date());
   if (!ran && !unsettled) return undefined;
   return () => {
     // a complete clean forgets what it no longer met, so the same trouble later is told again
-    const kept = new Map(unsettled ? Object.entries(told) : []);
-    for (const [key, states] of met) kept.set(key, (unsettled ? [...new Set([...statesOf(key), ...states])] : states).join('\0'));
-    writeTold(dir, Object.fromEntries(kept));
+    const kept = new Map<string, string[]>();
+    for (const key of Object.keys(told)) {
+      // a session elsewhere never meets what a session was told of its own folder, so that is forgotten with the folder and not with a run that did not meet it
+      const stays = statesOf(key).filter((s) => unsettled || (s.startsWith(OWN) && existsSync(key)));
+      if (stays.length > 0) kept.set(key, stays);
+    }
+    for (const [key, states] of met) kept.set(key, [...new Set([...(kept.get(key) ?? []), ...states])]);
+    writeTold(dir, Object.fromEntries([...kept].map(([key, states]) => [key, states.join('\0')])));
   };
 }
 

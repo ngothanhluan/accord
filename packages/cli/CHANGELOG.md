@@ -29,7 +29,7 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - `accord off` and `accord on` typed in a nested git repository without `accord/`, inside a repository that holds it, change nothing, exit 2 and name the folder to run them in. A marker that an older accord wrote in the nested repository is no longer read by its hooks.
 - A session start, session resume or subagent start in a folder with no accord repository around it, or where git gives no answer, prints the rules and exits 0 where it exited 2.
 - The launcher copy in a repository, `.claude/accord.mjs`, changes with the next `accord upgrade` of that repository.
-- A session start no longer prints what the worktree clean did by itself: removed folders, deleted branches, pruned refs and a failed fetch go to the clean log, shown by `accord worktree clean --log`. A clean that failed, was skipped or was stopped is still printed every time.
+- A session start no longer prints what the worktree clean did by itself: removed folders, deleted branches, pruned refs and a failed fetch go to the clean log, shown by `accord worktree clean --log`. A clean that failed, was skipped or was stopped is still printed every time, and so is what was removed or deleted when that log cannot be written.
 - A kept folder or branch is told once on each machine at a session start, and again when its reason or its tip changes. No line names uncommitted files in a checkout of a branch with no commit of its own, or in the main checkout when it stands on a merged branch; nothing is deleted there. A typed `accord worktree clean` prints every line as before.
 - The line that names a new release is printed by one session start, once per release on each machine, and afterwards stays in the text of `accord dashboard` until origin's default branch pins the release.
 - `accord worktree clean`, also the one a session start runs, now deletes a local `backlog/`, `fix/` or `release/` branch that has no commit of its own and that no worktree has or rebases. The line `deleted <branch>: merged into <default> (was <sha>)` names the commit, so `git branch <branch> <sha>` brings the branch back; at a session start that line is in the clean log.
@@ -48,6 +48,8 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - An agent that failed or was stopped is no longer drawn as done in the pane.
 - A refresh of the pane that fails no longer removes the picture: it stays, with one line above it that says the refresh failed.
 - The pane's runs of accord start in the session's root folder, so after a `cd` into a nested repository it can no longer show another repository than the session's.
+- The worktree clean keeps a branch that a worktree is bisecting from, and does not remove a worktree in the middle of a bisect.
+- The worktree clean deletes the branch it names and never the one a symbolic ref points at.
 
 ## 0.37.0 — 2026-12-23
 

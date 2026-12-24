@@ -73,6 +73,51 @@ it('risk:data-loss an older init never puts its hooks over newer ones when the c
   expect(r.out).toBe('');
 });
 
+/** A repository set up by the newer version whose config then pins the running one, as a hand edit or a half-resolved merge leaves it. */
+async function pinnedBackByHand(): Promise<string> {
+  const repo = await setUpByNewer();
+  const config = join(repo, 'accord', 'config.yml');
+  const text = readFileSync(config, 'utf8');
+  expect(text).toContain(NEWER);
+  writeFileSync(config, text.replaceAll(NEWER, pkg.version));
+  return repo;
+}
+
+it('risk:data-loss an older init never puts its hooks over newer ones when the config pins the running version, and says what to change by hand', async () => {
+  const repo = await pinnedBackByHand();
+  const before = everyFile(repo);
+  const r = await run(['init'], repo);
+  expect(readFileSync(join(repo, SETTINGS), 'latin1'), 'the newer hooks').toBe(before[SETTINGS]);
+  expect(everyFile(repo)).toEqual(before);
+  expect(r.code, r.err).toBe(2);
+  expect(r.err).toBe(
+    `${SETTINGS} holds accord ${NEWER} hooks, and this is accord ${pkg.version}, which accord/config.yml pins; nothing was written - ` +
+      `to take the ${pkg.version} hooks, delete the ${NEWER} accord hooks from ${SETTINGS} by hand and run init again; to stay on ${NEWER}, set accord: "${NEWER}" in accord/config.yml\n`,
+  );
+  expect(r.out).toBe('');
+
+  // what the line says to do for the running version's hooks does it
+  writeFileSync(join(repo, SETTINGS), '{}\n');
+  const again = await run(['init'], repo);
+  expect(again.code, again.err).toBe(0);
+  const settings = readFileSync(join(repo, SETTINGS), 'utf8');
+  expect(settings).toContain(`"${pkg.version}"`);
+  expect(settings).not.toContain(NEWER);
+});
+
+it('risk:regression init does not refuse over newer hooks when the config lists no claude runtime, since it writes no hook then', async () => {
+  const repo = await pinnedBackByHand();
+  const config = join(repo, 'accord', 'config.yml');
+  const text = readFileSync(config, 'utf8');
+  const without = text.replace(/^runtimes:.*(\r?\n[ \t]+-.*)*/m, 'runtimes: [codex]');
+  expect(without).not.toBe(text);
+  writeFileSync(config, without);
+  const settings = readFileSync(join(repo, SETTINGS), 'latin1');
+  const r = await run(['init'], repo);
+  expect(r.code, r.err).toBe(0);
+  expect(readFileSync(join(repo, SETTINGS), 'latin1')).toBe(settings);
+});
+
 it('risk:regression init works as before with no accord file at all and with a settings file that holds only the team hooks', async () => {
   const empty = sandbox();
   const first = await run(['init'], empty);

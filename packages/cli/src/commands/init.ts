@@ -81,6 +81,14 @@ export function init(ctx: InitContext): number {
     // this never fires; on a D-132 run against a repository pinned elsewhere it does.
     const message = pinMessage(snapshot.config.accord, pkg.version, versionOnDisk());
     if (message !== undefined) throw new UsageError(message);
+    // The pin matches, yet the committed hooks can still be a newer accord's (a hand edit, a half-resolved merge), and the merge below would put this one's over them.
+    const over = snapshot.config.runtimes.includes('claude') ? newerHooks(ctx.root) : undefined;
+    if (over !== undefined) {
+      throw new UsageError(
+        `${SETTINGS} holds accord ${over} hooks, and this is accord ${pkg.version}, which accord/config.yml pins; nothing was written - ` +
+          `to take the ${pkg.version} hooks, delete the ${over} accord hooks from ${SETTINGS} by hand and run init again; to stay on ${over}, set accord: "${over}" in accord/config.yml`,
+      );
+    }
     // Phase 11 D-02, D-17: an `agents:` entry that breaks a role's rule is refused here, before the first write, with the text `skills sync` prints.
     const problems = agentsProblems(snapshot.config);
     if (problems.length > 0) throw new UsageError(agentsRefusal(problems));

@@ -99,6 +99,8 @@ export interface CommandContext {
   stdin?: string;
   /** Set only by the session hook's clean: it takes each line of the clean with the class that says where the line goes, so a typed clean prints every line. */
   routeClean?: (line: string, cls: LineClass) => void;
+  /** The folder the session stands in, set only by the session hook's clean: a hook may act on a repository around that folder, and the clean keeps the folder that holds it. */
+  sessionDir?: string;
   /** ST-LN-63: `core.sshCommand` per folder, filled by the first network git call of the run and kept across a reload. */
   ssh?: Map<string, string>;
   /** ST-LN-63: set by a light preflight (pick-up, `new ticket --worktree`); `fetchOrigin` finishes the full load from it and returns a context without it. */
@@ -769,7 +771,7 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
         setCode(worktreeCleanLog(preflight(opts, 'light')));
         return;
       }
-      setCode(worktreeClean(preflight(opts),{ ...(o.dryRun === true ? { dry: 'online' as const } : {}), ...(o.afterMerge === undefined ? {} : { afterMerge: o.afterMerge }) }));
+      setCode(worktreeClean(preflight(opts), { ...(o.dryRun === true ? { dry: 'online' as const } : {}), ...(o.afterMerge === undefined ? {} : { afterMerge: o.afterMerge }) }));
     });
   worktree
     .command('check')

@@ -423,7 +423,7 @@ export function taskClean(ctx: CommandContext, id: string, task: string): number
     if (!gitOk(ctx.root, ['merge-base', '--is-ancestor', sha, 'HEAD'])) return refuse(`task ${n}'s branch holds commits the ticket branch lacks: run accord worktree task merge ${id} ${n} first`);
   }
   if (w !== undefined) git(ctx.root, ['worktree', 'remove', w.path]);
-  if (tip !== undefined) git(ctx.root, ['update-ref', '-d', 'refs/heads/' + branch, tip]);
+  if (tip !== undefined) git(ctx.root, ['update-ref', '--no-deref', '-d', 'refs/heads/' + branch, tip]);
   // `removed:` names a folder only when it was removed; a task branch with no worktree is named as the branch deleted
   ctx.stdout.write(w !== undefined ? `removed: ${slash(w.path)}\n` : `deleted: branch ${branch} (task ${n} had no worktree)\n`);
   return 0;

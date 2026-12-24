@@ -969,6 +969,11 @@ export function register(on) {
               'marks',
               sv.marks.map((m) => Box({ flexDirection: 'column', children: [field('mark:' + m.key, m.label, m.value, (text) => setMark(settings, m.key, text)), ...note('mark:' + m.key)] })),
             ),
+            row(
+              'badges',
+              sv.badges.map((b) => Box({ flexDirection: 'column', children: [field(b.key, b.label, b.value, (text) => setMark(settings, b.key, text)), ...note(b.key)] })),
+            ),
+            Text({ dimColor: true, wrap: 'wrap', children: ['marks and badges: one or two characters or emoji · auto for the default · kept for you only'] }),
             row('motion', [...sv.motions.map((m) => choice('motion:' + m.name, m.name, m.selected, () => edit(setMotion(settings, m.name)))), ...(sv.mine ? [Text({ bold: true, children: ['mine'] })] : [])]),
             row(
               'effects',

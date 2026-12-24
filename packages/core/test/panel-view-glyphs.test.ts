@@ -146,3 +146,54 @@ it('risk:regression the tabs line drops the dashboard counts by the cells a wide
     expect(tabRows({ parts: tabParts({ labels: labels(id), columns: 42 }), columns: 41 }), id).toBe(2);
   }
 });
+
+const STATES = ['running', 'done', 'failed', 'waiting'];
+
+it('risk:regression each of the four states takes a badge through the same check as a mark, and auto gives its default back', async () => {
+  const { setMark, settingsOf, settingsView, STATE_BADGES } = await load();
+  expect(STATE_BADGES).toEqual({ 'state:running': '\u25D0', 'state:done': '\u2713', 'state:failed': '\u2717', 'state:waiting': '\u25C7' });
+  const base = settingsOf(undefined);
+  expect(settingsView(base).badges).toEqual(STATES.map((label) => ({ key: `state:${label}`, label, value: 'auto' })));
+  // the agent marks keep their own list
+  expect(settingsView(base).marks).toHaveLength(11);
+  for (const state of STATES) {
+    const got = setMark(base, `state:${state}`, WRENCH);
+    expect(got, state).toEqual({ settings: { ...base, marks: { [`state:${state}`]: WRENCH } } });
+    expect(settingsOf(got.settings).marks, state).toEqual({ [`state:${state}`]: WRENCH });
+    expect(setMark(got.settings, `state:${state}`, 'abc'), state).toEqual(REFUSED);
+    expect(setMark(got.settings, `state:${state}`, 'auto').settings.marks, state).toEqual({});
+  }
+  expect(setMark(base, 'state:sleeping', 'x')).toEqual({ settings: base });
+  expect(settingsOf({ v: 1, marks: { 'state:failed': '\u001b', 'state:done': 'ok', 'state:sleeping': 'x' } }).marks).toEqual({ 'state:done': 'ok' });
+});
+
+const agent = (key: string, state: string): Record<string, unknown> => ({ key, type: 'accord-executor', state, running: state === 'running' || state === 'waiting', startTime: 0, endTime: 1, durationMs: 1 });
+
+it('risk:regression a row carries the badge of its state, and a set running badge stands still where the spinner turned', async () => {
+  const { agentRows, agentMotion, setMark, settingsOf } = await load();
+  const base = settingsOf(undefined);
+  const fx = new Set(['eq', 'typing']);
+  const roster = STATES.map((s) => agent(s, s));
+  const rows = (settings: unknown): any[] => agentRows(roster, 5000, settings);
+  const byKey = (list: any[], key: string): any => list.find((r) => r.key === key);
+  expect(STATES.map((s) => [byKey(rows(base), s).badge, byKey(rows(base), s).badgePlace])).toEqual([
+    ['\u25D0', 'agents'],
+    ['\u2713', 'tick'],
+    ['\u2717', 'fail'],
+    ['\u25C7', 'wait'],
+  ]);
+  const plainRow = byKey(rows(base), 'running');
+  expect(agentMotion(plainRow, roster[0], new Set(), 125)).toEqual({ mark: '\u25D0' });
+  expect(agentMotion(plainRow, roster[0], fx, 125)).toMatchObject({ mark: '\u25D3' });
+  expect(agentMotion(plainRow, roster[0], new Set(['orbit']), 125, 0).mark).not.toBe(agentMotion(plainRow, roster[0], new Set(['orbit']), 250, 0).mark);
+
+  const own = setMark(base, 'state:running', WRENCH).settings;
+  const ownRow = byKey(rows(own), 'running');
+  expect(ownRow.badge).toBe(WRENCH);
+  for (const set of [new Set<string>(), fx, new Set(['orbit'])]) expect(agentMotion(ownRow, roster[0], set, 125).mark).toBeUndefined();
+  // the equalizer and the typed line are as they were
+  const moving = agentMotion(plainRow, roster[0], fx, 125);
+  expect(agentMotion(ownRow, roster[0], fx, 125)).toEqual({ eq: moving.eq, typed: moving.typed });
+  // a waiting agent has nothing that moves
+  expect(agentMotion(byKey(rows(base), 'waiting'), roster[3], fx, 125)).toEqual({});
+});

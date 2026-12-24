@@ -370,3 +370,96 @@ it('risk:parsing a status word or a reason the pane does not know changes nothin
   await h.end('a3', 'max_tokens');
   expect(h.row('planner').text).toBe('✓ planner');
 });
+
+const BADGES = { 'state:running': WRENCH, 'state:done': 'ok', 'state:failed': '!!', 'state:waiting': CJK };
+const FIELDS = ['state:running', 'state:done', 'state:failed', 'state:waiting'];
+
+// one agent in each state: executor running, scout done, planner failed, critic waiting
+const four = async (h: Awaited<ReturnType<typeof session>>): Promise<void> => {
+  await h.start('a1', 'accord-executor');
+  await h.start('a2', 'accord-scout');
+  await h.start('a3', 'accord-planner');
+  await h.start('a4', 'accord-critic');
+  await h.end('a2', 'answer');
+  await h.end('a3', 'error');
+  h.says('a4', 'waiting');
+  await h.turnEnd();
+};
+
+it('risk:regression a badge typed for each state is drawn in the rows of that state and in a new session, and a reset brings the default back', async () => {
+  const store = new Map<string, unknown>([['settings', STILL]]);
+  const first = await session(store);
+  await first.openSettings();
+  expect(FIELDS.map((k) => [first.input(k).label, first.input(k).value])).toEqual(['running', 'done', 'failed', 'waiting'].map((l) => [l, 'auto']));
+  // the fields wrap inside a narrow pane, and one dim line says what fits
+  const box = first.nodes('Box').find((b) => b.props.flexWrap === 'wrap' && b.props.children.some((c: any) => c.props?.children?.[0]?.props?.key === 'state:running'));
+  expect(box.props.children).toHaveLength(4);
+  expect(first.texts()).toContain('marks and badges: one or two characters or emoji \u00B7 auto for the default \u00B7 kept for you only');
+  for (const [k, v] of Object.entries(BADGES)) await first.submit(k, v);
+  await first.press('save');
+  expect(store.get('settings')).toMatchObject({ v: 1, marks: BADGES });
+
+  const next = await session(store);
+  await four(next);
+  expect(next.rows()).toEqual([]);
+  expect(['executor', 'scout', 'planner', 'critic'].map((n) => next.row(n).text)).toEqual([`${WRENCH} executor`, 'ok scout', '!! planner', `${CJK} critic`]);
+  expect(['planner', 'critic'].map((n) => next.row(n).color)).toEqual([FAIL, WAIT]);
+
+  await next.openSettings();
+  for (const k of FIELDS) await next.submit(k, 'auto');
+  await next.press('settings:back');
+  expect(next.rows()).toEqual(['\u25C7 critic', '\u25D0 executor', '\u2713 scout', '\u2717 planner'].sort());
+});
+
+it('risk:regression a badge that is not accepted keeps the old one and says why under its row', async () => {
+  const store = new Map<string, unknown>([['settings', { ...STILL, marks: { 'state:failed': '!!' } }]]);
+  const h = await session(store);
+  await h.openSettings();
+  await h.submit('state:failed', 'abc');
+  const red = h.nodes('Box').filter((b) => b.props.children.some((c: any) => c.type === 'Text' && c.props.color === 'red'));
+  expect(red).toHaveLength(1);
+  expect(red[0].props.children[0].props.key).toBe('state:failed');
+  expect(h.input('state:failed').value).toBe('!!');
+  await h.press('save');
+  expect(store.get('settings')).toMatchObject({ marks: { 'state:failed': '!!' } });
+});
+
+it('risk:regression with motion on, a set running badge stands still where the spinner turned', async () => {
+  const signs = async (marks: Record<string, string>): Promise<string[]> => {
+    const h = await session(new Map<string, unknown>([['settings', { v: 1, motion: 'mine', effects: { shimmer: true }, marks }]]));
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now - (now % 1000));
+    await h.start('a1', 'accord-executor');
+    const out = [h.row('executor').text];
+    clock.mockReturnValue(now - (now % 1000) + 125);
+    await h.redraw();
+    out.push(h.row('executor').text);
+    clock.mockRestore();
+    return out;
+  };
+  expect(await signs({})).toEqual(['\u25D0 executor', '\u25D3 executor']);
+  expect(await signs({ 'state:running': 'ok' })).toEqual(['ok executor', 'ok executor']);
+});
+
+it('risk:regression a failure or waiting colour too faint is refused, and the badge takes the colour of the preset', async () => {
+  const h = await session(new Map<string, unknown>([['settings', { ...STILL, marks: { 'state:failed': '!!', 'state:waiting': '??' }, places: { fail: '#3ec6e0', wait: '#3ec6e0' } }]]));
+  await h.start('a1', 'accord-planner');
+  await h.start('a2', 'accord-critic');
+  await h.end('a1', 'error');
+  h.says('a2', 'waiting');
+  await h.turnEnd();
+  expect([h.row('planner').color, h.row('critic').color]).toEqual(['#3ec6e0', '#3ec6e0']);
+  await h.openSettings();
+  await h.submit('place:fail', '#101010');
+  expect(h.texts()).toContain("too faint on this background (#0b0c10); using the preset's #ff6b6b");
+  await h.submit('place:wait', '#101010');
+  await h.press('settings:back');
+  expect([h.row('planner').color, h.row('critic').color]).toEqual([FAIL, WAIT]);
+});
+
+it('risk:regression a row with a type mark and a badge reads badge, mark, name', async () => {
+  const h = await session(new Map<string, unknown>([['settings', { ...STILL, marks: { executor: WRENCH, 'state:failed': '!!' } }]]));
+  await h.start('a1', 'accord-executor-ui');
+  await h.end('a1', 'aborted');
+  expect(h.row('executor-ui').text).toBe(`!! ${WRENCH} executor-ui`);
+});

@@ -767,7 +767,7 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
         setCode(worktreeCleanLog(preflight(opts, 'light')));
         return;
       }
-      setCode(worktreeClean(preflight(opts),{ ...(o.dryRun === true ? { dry: 'online' as const } : {}), ...(o.afterMerge === undefined ? {} : { afterMerge: o.afterMerge }) }));
+      setCode(worktreeClean(preflight(opts), { ...(o.dryRun === true ? { dry: 'online' as const } : {}), ...(o.afterMerge === undefined ? {} : { afterMerge: o.afterMerge }) }));
     });
   worktree
     .command('check')

@@ -2013,10 +2013,11 @@ function cleanBranches(ctx: CommandContext, ref: string, s: GuardState, merged: 
   const known = (i: string) => Object.hasOwn(ctx.snapshot.tickets, i);
   // The one listing also holds the local branches a claim template names, with their tip subjects: such a branch is judged here only when its tip is the queue or the drop subject of an id its name carries.
   const named = templates.filter((t) => t !== DEFAULT_BRANCH_TEMPLATE && t.split('{id}').length === 2).map((t) => ({ template: t, glob: 'refs/heads/' + branchGlob(t) }));
-  const listed = git(ctx.root, ['for-each-ref', '--format=%(objectname)%00%(refname)%00%(contents:subject)', ...CLEAN_PREFIXES, ...named.map((n) => n.glob)]).split('\n');
-  const rows = listed.map((row) => {
-    const [sha = '', refName = '', subject = ''] = row.split('\0');
-    return { sha: sha.trim(), refName, name: refName.slice('refs/heads/'.length).trim(), subject: subject.trim() };
+  const listed = git(ctx.root, ['for-each-ref', '--format=%(objectname)%00%(refname)%00%(contents:subject)%00%(symref)', ...CLEAN_PREFIXES, ...named.map((n) => n.glob)]).split('\n');
+  const rows = listed.flatMap((row) => {
+    const [sha = '', refName = '', subject = '', symref = ''] = row.split('\0');
+    // a symbolic ref is another name for a branch, not a branch of its own
+    return symref.trim() === '' ? [{ sha: sha.trim(), refName, name: refName.slice('refs/heads/'.length).trim(), subject: subject.trim() }] : [];
   });
   const idsOf = (name: string): string[] => named.flatMap((n) => branchIdCandidates(name, n.template));
   // a branch a claim template names is judged by its tip first; one more commit on a draft (a reviewer's change request answered) leaves the queue or the drop subject below the tip, so the commits it adds over `ref` are read too
@@ -2086,7 +2087,7 @@ function cleanBranches(ctx: CommandContext, ref: string, s: GuardState, merged: 
         continue;
       }
       // D-03: a dry run names the delete as a successful one and deletes nothing
-      if (s.dry === undefined) execFileSync('git', ['update-ref', '-d', 'refs/heads/' + b, L], { cwd: ctx.root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+      if (s.dry === undefined) execFileSync('git', ['update-ref', '--no-deref', '-d', 'refs/heads/' + b, L], { cwd: ctx.root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
       cleanSay(ctx, `deleted ${b}: merged into ${def} (was ${L})`);
     } catch (e) {
       cleanSay(ctx, `kept ${b}: could not be judged: ${firstLine(e instanceof UsageError ? e.message : e)}`);
@@ -2499,7 +2500,7 @@ function cleanRepoBranches(ctx: CommandContext, s: GuardState, o: OpenClone, g: 
           cleanSay(ctx, `kept ${b}${where}: ${again}`);
           continue;
         }
-        if (s.dry === undefined) execFileSync('git', ['update-ref', '-d', 'refs/heads/' + b, now], { cwd: o.clone, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+        if (s.dry === undefined) execFileSync('git', ['update-ref', '--no-deref', '-d', 'refs/heads/' + b, now], { cwd: o.clone, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
         cleanSay(ctx, `deleted branch ${b}${where}`);
       }
       // the origin copy goes with a lease on the fetched sha; after a failed fetch it is not judged
@@ -2723,7 +2724,7 @@ function cleanDone(ctx: CommandContext, ref: string, templates: readonly string[
         }
         // D-03: a dry run names the delete as a successful one and deletes nothing
         if (s.dry === undefined) {
-          execFileSync('git', ['update-ref', '-d', 'refs/heads/' + b, L], { cwd: ctx.root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+          execFileSync('git', ['update-ref', '--no-deref', '-d', 'refs/heads/' + b, L], { cwd: ctx.root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
           dropSliceLine(ctx, id, b);
         }
         cleanSay(ctx, `deleted ${b} (was ${L})`);
@@ -2921,7 +2922,7 @@ function cleanDropped(ctx: CommandContext, ref: string, templates: readonly stri
         try {
           // D-03: a dry run names the delete as a successful one and deletes nothing
           if (s.dry === undefined) {
-            execFileSync('git', ['update-ref', '-d', 'refs/heads/' + b, L], { cwd: ctx.root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+            execFileSync('git', ['update-ref', '--no-deref', '-d', 'refs/heads/' + b, L], { cwd: ctx.root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
             dropSliceLine(ctx, id, b);
           }
           cleanSay(ctx, `deleted ${b} (was ${L})`);

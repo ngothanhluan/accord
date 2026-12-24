@@ -60,7 +60,7 @@ it('risk:regression a clean deletes this ticket\'s merged slice branch and keeps
   expect(out).toContain(withAction("kept slice/ST-9/3 in tools: it does not start at slice 3's recorded start"));
   expect(branchesOf(r)).toEqual(['slice/ST-9/3', 'slice/ST-9/5']);
   // the delete names the commit it checked, and no branch was removed by `git branch -D`
-  expect(spawnLog.calls).toContainEqual(['update-ref', '-d', 'refs/heads/slice/ST-9/2', fresh]);
+  expect(spawnLog.calls).toContainEqual(['update-ref', '--no-deref', '-d', 'refs/heads/slice/ST-9/2', fresh]);
   expect(spawnLog.calls.filter((c) => c[0] === 'branch' && c.some((a) => a === '-D' || a === '-d'))).toEqual([]);
   spawnLog.calls = [];
 }, 240_000);

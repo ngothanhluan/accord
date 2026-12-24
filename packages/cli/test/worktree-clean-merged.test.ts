@@ -1,5 +1,5 @@
 // Phase 08.9 D-07, split from worktree-clean.test.ts: merged and done clean, the fetch and its ssh settings, and non-ticket branches of `accord worktree clean` (ST-LN-7, ST-LN-20, ST-LN-87).
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as limit from '../src/commands/fetch-limit.js';
 import { nextLine } from '../src/commands/next-action.js';
@@ -319,3 +319,54 @@ it('risk:data-loss the clean keeps a fresh branch that has no worktree, and stil
   expect(sha(c, 'refs/heads/backlog/z')).toBe(z);
   expect(has(c.root, 'refs/heads/backlog/a')).toBe(false);
 }, 120_000);
+
+/** Three commits on `branch`, cut from the default branch in `dir` and pushed, so that a bisect over them stops at a commit between them. */
+function threeCommits(c: ReturnType<typeof copy>, branch: string, dir = c.root): void {
+  for (const n of [1, 2, 3]) {
+    writeFiles(dir, { [`n${n}.txt`]: n + '\n' });
+    gitRun(dir, 'add', '-A');
+    gitRun(dir, 'commit', '-q', '-m', `${branch} ${n}`);
+  }
+  gitRun(dir, 'push', '-q', '-u', 'origin', branch);
+}
+
+it('risk:data-loss the clean leaves an alias of a branch alone and never deletes the branch it points at', async () => {
+  const c = copy();
+  c.git('switch', '-q', '-c', 'topic', 'main');
+  threeCommits(c, 'topic');
+  c.git('switch', '-q', 'main');
+  const o = c.otherClone();
+  gitRun(o, 'fetch', '-q', 'origin');
+  gitRun(o, 'merge', '-q', '--no-ff', '-m', 'merge topic', 'origin/topic');
+  gitRun(o, 'push', '-q', 'origin', 'main');
+  c.git('symbolic-ref', 'refs/heads/release/current', 'refs/heads/topic');
+  const { code, out } = await run(['worktree', 'clean'], c.root, {});
+  expect(code).toBe(0);
+  expect(out).toBe('');
+  expect(has(c.root, 'refs/heads/topic')).toBe(true);
+  expect(c.git('symbolic-ref', 'refs/heads/release/current').trim()).toBe('refs/heads/topic');
+}, 120_000);
+
+it('risk:data-loss a ticket branch that is an alias is deleted by its own name and the branch it points at stays', async () => {
+  const c = copy();
+  c.git('switch', '-q', '-c', 't/ST-9', 'origin/main');
+  threeCommits(c, 't/ST-9');
+  c.git('switch', '-q', 'main');
+  doneOnRemote(c, ['ST-9']);
+  const tip = sha(c, 't/ST-9');
+  c.git('branch', 'topic', tip);
+  c.git('symbolic-ref', 'refs/heads/t/ST-9', 'refs/heads/topic');
+  const { code } = await run(['worktree', 'clean'], c.root, {});
+  expect(code).toBe(0);
+  expect(sha(c, 'refs/heads/topic')).toBe(tip);
+  expect(has(c.root, 'refs/heads/t/ST-9')).toBe(false);
+}, 120_000);
+
+it('risk:data-loss every delete of a local branch in the CLI sources names --no-deref', () => {
+  const dir = new URL('../src/commands/', import.meta.url);
+  const deletes = readdirSync(dir)
+    .filter((f) => f.endsWith('.ts'))
+    .flatMap((f) => readFileSync(new URL(f, dir), 'utf8').split('\n').filter((l) => /'update-ref'.*'-d'.*'refs\/heads\/'/.test(l)));
+  expect(deletes.length).toBeGreaterThanOrEqual(5);
+  for (const line of deletes) expect(line).toContain("'--no-deref'");
+});

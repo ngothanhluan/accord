@@ -46,12 +46,19 @@ function branchCommits(root: string, ref: string): Commit[] {
   return out;
 }
 
+/** The boundary lines the branch added, and the frontmatter lines its commits took away. */
+interface Changed {
+  added: Added[];
+  removed: Added[];
+}
+
 /**
- * The added lines of one `git log -p` output that carries each file whole: a commit starts with a `\x01<author time>` line, and the lines of the new file are counted from 1,
+ * The added lines, and the removed frontmatter lines, of one `git log -p` output that carries each file whole: a commit starts with a `\x01<author time>` line, and the lines of the new file are counted from 1,
  * so a line between the opening `---` and the closing one is known to be frontmatter. A line of the text that only reads like a key is not.
  */
-function addedLines(raw: string): Added[] {
+function changedLines(raw: string): Changed {
   const out: Added[] = [];
+  const removed: Added[] = [];
   let at = 0;
   let file = '';
   let inHunk = false;
@@ -79,13 +86,15 @@ function addedLines(raw: string): Added[] {
       else if (open && !closed && body.trimEnd() === '---') closed = true;
       if (text.startsWith('+')) out.push({ at, file, text: body, front: open && !closed });
       line++;
+    } else if (inHunk && text.startsWith('-') && open && !closed) {
+      removed.push({ at, file, text: text.slice(1), front: true });
     }
   }
-  return out;
+  return { added: out, removed };
 }
 
-/** The boundary lines each commit of the branch added to the ticket's file and folder. */
-function boundaryLines(root: string, ref: string, id: string): Added[] {
+/** The boundary lines each commit of the branch added to the ticket's file and folder, or took out of a frontmatter. */
+function boundaryLines(root: string, ref: string, id: string): Changed {
   const raw = execFileSync(
     'git',
     [
@@ -95,7 +104,7 @@ function boundaryLines(root: string, ref: string, id: string): Added[] {
     ],
     { ...OPTIONS, cwd: root, env: { ...process.env, GIT_NO_LAZY_FETCH: '1' } },
   );
-  return addedLines(raw);
+  return changedLines(raw);
 }
 
 // By author time, never by the order git listed them: a rebase gives its commits one committer time, and git then has no order to keep.
@@ -143,10 +152,16 @@ export function readStageTimes(root: string, snapshot: RepoSnapshot, id: string,
     const subjectOf = (name: 'claim' | 'plan_ready'): number[] => commits.filter((c) => matchesSubject(snapshot.config, name, id, c.subject)).map((c) => c.at);
     const start = earliest(subjectOf('claim'));
     if (start === undefined) return [];
-    const added = boundaryLines(root, ref, id);
+    const { added, removed } = boundaryLines(root, ref, id);
     const file = `accord/tickets/${id}.md`;
     const review = `accord/tickets/${id}/review.md`;
-    const key = (name: string): number[] => added.filter((a) => a.file === file && a.front && a.text.startsWith(name + ':')).map((a) => a.at);
+    const keyIn = (lines: Added[], name: string): number[] => lines.filter((a) => a.file === file && a.front && a.text.startsWith(name + ':')).map((a) => a.at);
+    const key = (name: string): number[] => keyIn(added, name);
+    // An approval that stood before this branch: its first commit to touch the key takes the old line away. What the branch records is then a later approval, and timing intent to it
+    // would count the build a second time, so the stage is left blank.
+    const approval = lane === 'S' || lane === 'R' ? 'ac_hash' : 'approved_hash';
+    const approved = earliest(key(approval));
+    const replaced = earliest(keyIn(removed, approval));
     const work = workOf(snapshot, id);
     let build: number | undefined;
     if (lane === 'S') {
@@ -158,7 +173,7 @@ export function readStageTimes(root: string, snapshot: RepoSnapshot, id: string,
       build = tasksEnd(tasks, work?.ledger?.done ?? {}, `accord/tickets/${id}/ledger.md`, commits, added);
     }
     const ends: Partial<Record<Stage, number>> = {
-      intent: earliest(key(lane === 'S' || lane === 'R' ? 'ac_hash' : 'approved_hash')),
+      intent: approved !== undefined && replaced !== undefined && replaced <= approved ? undefined : approved,
       plan: latest(subjectOf('plan_ready').filter((at) => build === undefined || at <= build)),
       build,
       review: latest(added.filter((a) => a.file === review && a.text.startsWith('verdict:')).map((a) => a.at)),

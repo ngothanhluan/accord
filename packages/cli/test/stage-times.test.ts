@@ -195,6 +195,35 @@ it('risk:regression a lane M ticket from claim to verify has a figure per finish
   });
 }, LIMIT);
 
+it('risk:data-loss an approval the default branch already holds leaves intent blank and is not timed to a later one', async () => {
+  // the branch takes the approval away and approves again
+  await inRepo({ [TICKET]: approvedTicket() }, async (repo) => {
+    built(repo);
+    expect(await show(repo)).toEqual([BUILD]);
+  });
+  // the branch only approves again, hours after the build
+  await inRepo({ [TICKET]: approvedTicket() }, async (repo) => {
+    step(repo, 0, 'claim: T-1');
+    step(repo, 20, 'plan: T-1 ready', { [PLAN_FILE]: PLAN });
+    const done: string[] = [];
+    task(repo, 60, 1, done);
+    task(repo, 100, 2, done);
+    step(repo, 360, 'docs: T-1 amend', { [TICKET]: setFrontmatterKey(approvedTicket(), 'approved_hash', 'fnv1a64:0000000000000000') });
+    step(repo, 370, 'docs: T-1 approve again', { [TICKET]: approvedTicket() });
+    expect(await show(repo)).toEqual([{ stage: 'build', text: '~1h20' }]);
+  });
+  // lane R approves by its ac_hash
+  const laneR = laneTicket('T-1', { lane: 'R', body: '## Question\nWhich csv dialect do the owners use?\n' });
+  const loaded = loadSnapshot({ files: { 'accord/config.yml': CONFIG, [TICKET]: laneR }, tree: [TICKET] });
+  const bound = setFrontmatterKey(laneR, 'ac_hash', laneRHash(loaded.tickets['T-1']) as string);
+  await inRepo({ [TICKET]: bound }, async (repo) => {
+    step(repo, 0, 'claim: T-1');
+    step(repo, 200, 'ticket: T-1 amend', { [TICKET]: setFrontmatterKey(laneR, 'ac_hash', 'fnv1a64:0000000000000000') });
+    step(repo, 210, 'ticket: T-1 bound again', { [TICKET]: bound });
+    expect(await show(repo)).toBeUndefined();
+  });
+}, LIMIT);
+
 it("risk:parsing a team's claim and plan-ready subjects are recognised, the current ones and a legacy one", async () => {
   const config = [
     CONFIG.trimEnd(),

@@ -27,7 +27,7 @@ export const TRACER = 'T-9';
 export const TRACED_ONLY_HERE = 'special#only-t9';
 export const UNTRACED_CASE = 'stray#nobody';
 /** Report cases that only tickets outside a neighbourhood name, each in its own kind of file: a draft, a dropped and an archived ticket, a ticket on CRLF line ends with a byte order mark, a non-ASCII id, a case two tickets name, and one a dependency names. */
-export const NAMED_ELSEWHERE = ['only#draft', 'only#dropped', 'only#archived', 'only#crlf', 'only#xuất-csv', 'two#tickets', 'only#dependency'];
+export const NAMED_ELSEWHERE = ['only#draft', 'only#dropped', 'only#archived', 'only#crlf', 'only#xu\u1EA5t-csv', 'two#tickets', 'only#dependency'];
 /** A case the baseline at the merge base lists, one the branch lists under a marker line of its own, and one in a test file the branch leaves alone. */
 export const BASELINE_AT_BASE = 'legacy#at-base';
 export const BASELINE_BY_BRANCH = 'test/own.test.ts#baselined';

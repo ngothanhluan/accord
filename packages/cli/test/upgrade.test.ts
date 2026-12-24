@@ -10,7 +10,7 @@ import { contentHash, hookEntries, initFiles, mergeHooks, RETIRED_SKILL_FOLDERS,
 import pkg from '../package.json' with { type: 'json' };
 import { done as doneFiles, laneTicket, P, pinned as pinnedConfig } from '../../../test/helpers/lane.js';
 import { cleanup, commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
-import { heldCommit, publishHeld } from './helpers/upgrade.js';
+import { heldCommit, publishHeld, pushArgs } from './helpers/upgrade.js';
 import { copyClone, makeTemplate } from './helpers/worktree.js';
 import type { Clone } from './helpers/worktree.js';
 
@@ -55,7 +55,7 @@ function shownBy(c: Clone, from: string, listed = '', version = v): string {
   const sha = heldCommit(c, version);
   return (
     `commit: ${sha} moves the pin from ${from} to ${version}, made from main at ${c.git('rev-parse', sha + '^').trim()}\n${listed}${NO_NOTES}` +
-    `not pushed: no branch and no pull request exist yet, so run no gh pr create; show the changes, ask the owner once, and on yes run this, or let the owner type it in a terminal here: npx --yes ${name}@${version} upgrade --push --expect ${version}\n`
+    `not pushed: no branch and no pull request exist yet, so run no gh pr create; show the changes, ask the owner once, and on yes run this, or let the owner type it in a terminal here: npx --yes ${name}@${version} upgrade --push --expect ${version} --commit ${sha}\n`
   );
 }
 /** What the warning on the lint step says to do about it. */
@@ -119,7 +119,7 @@ it('ac-3 upgrade pushes a branch from the latest origin main whose one commit mo
   expect(c.git('diff', '--cached')).toBe('');
   expect(existsSync(join(c.root, '.claude'))).toBe(false);
 
-  const pushed = await run(['upgrade', '--push', '--expect', v], c.root);
+  const pushed = await run(pushArgs(c, v), c.root);
   expect(pushed.code, pushed.err).toBe(0);
   expect(c.git('rev-parse', 'HEAD')).toBe(head);
   expect(c.git('branch', '--show-current')).toBe(branch);

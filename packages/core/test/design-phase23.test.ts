@@ -142,7 +142,7 @@ it('risk:regression the design record, the README and the release notes describe
 
   wanted('**Upgrading in two steps.**', paragraph('Upgrading in two steps'), [
     '`accord upgrade`',
-    '`accord upgrade --push`',
+    '`accord upgrade --push --commit <sha>`',
     'pushes nothing',
     'waits for a yes',
     '`refs/accord-upgrade/<version>`',
@@ -150,7 +150,8 @@ it('risk:regression the design record, the README and the release notes describe
     'exactly one commit',
     '`upgrade: accord <version>`',
     'author and committer',
-    "this user's email",
+    'the one git commits under here',
+    'builds the upgrade again',
     '`--force-with-lease`',
     '`git commit --amend --reset-author`',
     'the body comes from the package',
@@ -167,7 +168,7 @@ it('risk:regression the design record, the README and the release notes describe
     bad.push('the upgrade branch row of docs/design.md does not name the held ref');
   }
 
-  wanted('README `accord upgrade` row', row('accord upgrade'), ['pushes nothing', '`accord upgrade --push`', '`--expect <version>`', '`gh`']);
+  wanted('README `accord upgrade` row', row('accord upgrade'), ['pushes nothing', '`accord upgrade --push --commit <sha>`', '`--expect <version>`', '`gh`']);
   wanted('README upgrade paragraph', readme.split('\n').find((line) => line.startsWith('`/accord` says when a newer release is out')) ?? '', [
     'pushes nothing',
     '`upgrade --push`',

@@ -1341,7 +1341,7 @@ it('risk:regression the accord skill routes upgrade to its reference and the wor
     'the package in the session rules line',
     'exactly as printed',
     // the command of the second step pushes and opens the pull request itself, after the owner's yes
-    '`npx --yes <package>@<x.y.z> upgrade --push --expect <x.y.z>`',
+    '`npx --yes <package>@<x.y.z> upgrade --push --expect <x.y.z> --commit <sha>`',
     'never write or edit either',
     // Phase 8.5 D-11: the lines of conventions.md that accord withholds are shown to the owner as printed
     '`unsafe line:`',

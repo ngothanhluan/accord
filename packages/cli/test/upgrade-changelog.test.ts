@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { pinned as pinnedConfig } from '../../../test/helpers/lane.js';
 import { commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
+import { pushArgs } from './helpers/upgrade.js';
 import { copyClone, makeTemplate } from './helpers/worktree.js';
 import type { Clone } from './helpers/worktree.js';
 
@@ -115,7 +116,7 @@ const lines = (out: string): string[] => out.split('\n');
 async function bothSteps(c: Clone) {
   const first = await run(['upgrade'], c.root);
   expect(first.code, first.err).toBe(0);
-  const pushed = await run(['upgrade', '--push'], c.root);
+  const pushed = await run(pushArgs(c, state.version), c.root);
   expect(pushed.code, pushed.err).toBe(0);
   return { first, pushed };
 }

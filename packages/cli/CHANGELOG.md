@@ -32,7 +32,7 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - A quiet session now starts in full on a branch of a template that puts letters against the ticket id, such as `st{id}`, and on the branch of an archived ticket.
 - `accord on` says in one line when the marker cannot be removed, keeps accord off and exits 2.
 - A checkout left on an old branch is no longer told of a release that origin's default branch already pins: the line at a session start and in `accord dashboard` compares with that pin.
-- The worktree clean keeps a branch that a worktree is bisecting from, and does not remove a worktree in the middle of a bisect.
+- The worktree clean keeps a branch that a worktree is bisecting from, does not remove a worktree in the middle of a bisect, and does not prune the record of a worktree with a missing folder that holds a bisect.
 - The worktree clean deletes the branch it names and never the one a symbolic ref points at.
 
 ## 0.37.0 — 2026-12-23

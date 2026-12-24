@@ -7,7 +7,7 @@ import { branchFieldsOf, branchGlob, branchIdCandidates, branchTypesOf, changePr
 import type { AccordConfig, RepoSnapshot } from '@accord-dev/accord-core';
 import type { ContentMemo } from '../load/fs.js';
 import { gitClaimFacts } from '../load/claim-facts.js';
-import { isOff } from '../load/gitdir.js';
+import { gitDirsOf, isOff } from '../load/gitdir.js';
 import { readCleanFacts } from '../load/clean-facts.js';
 import type { CleanFacts, ResearchAnswers } from '../load/clean-facts.js';
 import { addedSubjects, contentSinceOf, currentBranch, droppedOn, gitDefaultRef, gitFilesAt, gitUnpushedCommits, gitUserEmail, loadFromFs, loadWithBranch, snapshotAt, sliceKnownIn, ticketOfBranch, UsageError } from '../load/fs.js';
@@ -1664,6 +1664,11 @@ function passGuards(ctx: CommandContext, w: PrunableEntry, id: string, s: GuardS
     say(`kept ${w.path}: it holds the worktree ${inner.path}`);
     return undefined;
   }
+  // removing it would end the bisect, and the branch it started from would be free to delete at the next start
+  if (bisectBranch(gitDirsOf(w.path)?.gitDir) !== undefined) {
+    say(`kept ${w.path}: it is being bisected`);
+    return undefined;
+  }
   // D-08: `git worktree remove` deletes every ignored file, so they are judged here; `matching` lists an ignored file under a folder that is not itself ignored, and the untracked mode stays explicit whatever `status.showUntrackedFiles` says; --no-optional-locks keeps a session that is committing there from meeting index.lock (Review WR-02), and the audit runs this too
   const status = git(w.path, ['--no-optional-locks', 'status', '--porcelain', '-z', '--ignored=matching', '--untracked-files=normal', '--ignore-submodules=none']).split('\0').filter((e) => e !== '');
   if (status.some((e) => !e.startsWith('!! '))) {
@@ -2063,6 +2068,11 @@ function cleanBranches(ctx: CommandContext, ref: string, s: GuardState, merged: 
       const rebasing = after.find((x) => x.branch === undefined && x.prunable === undefined && (s.facts === undefined ? rebaseBranch(x.path) : s.facts.rebaseOf(x.path, rebaseBranch)) === b);
       if (rebasing !== undefined) {
         cleanSay(ctx, `kept ${b}: being rebased in ${rebasing.path}`);
+        continue;
+      }
+      const bisect = bisecting(ctx.root, after, b);
+      if (bisect !== undefined) {
+        cleanSay(ctx, `kept ${b}: being bisected in ${bisect}`);
         continue;
       }
       const W = after.find((x) => x.branch === b);
@@ -2487,8 +2497,10 @@ function cleanRepoBranches(ctx: CommandContext, s: GuardState, o: OpenClone, g: 
           cleanSay(ctx, `kept ${b}${where}: ${foreign}`);
           continue;
         }
-        const holder = listWorktrees(o.clone).find((w) => w.branch === b && !(s.dry !== undefined && o.removed.has(norm(w.path))));
-        const why = tipReason(o, L) ?? (holder === undefined ? undefined : `checked out in ${holder.path}`);
+        const inClone = listWorktrees(o.clone);
+        const holder = inClone.find((w) => w.branch === b && !(s.dry !== undefined && o.removed.has(norm(w.path))));
+        const bisect = bisecting(o.clone, inClone, b);
+        const why = tipReason(o, L) ?? (bisect !== undefined ? `being bisected in ${bisect}` : holder === undefined ? undefined : `checked out in ${holder.path}`);
         if (why !== undefined) {
           cleanSay(ctx, `kept ${b}${where}: ${why}`);
           continue;
@@ -2545,6 +2557,22 @@ export function cleanQuietly(ctx: CommandContext, fetched: 'ok' | 'failed' | 'no
     return undefined;
   }
   return seen.list;
+}
+
+/** The branch a bisect in the worktree whose git folder is `dir` started from, or undefined. git counts that branch as checked out until `git bisect reset`, and `update-ref -d` does not ask. */
+function bisectBranch(dir: string | undefined): string | undefined {
+  if (dir === undefined) return undefined;
+  try {
+    return readFileSync(`${dir}/BISECT_START`, 'utf8').trim();
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw e;
+  }
+}
+
+/** The worktree of `list`, of the clone at `clone`, that is bisecting from `branch`; one whose folder is missing is read from its record in the clone. File reads only. */
+function bisecting(clone: string, list: readonly PrunableEntry[], branch: string): string | undefined {
+  return list.find((w) => bisectBranch(w.prunable === undefined ? gitDirsOf(w.path)?.gitDir : adminFolderOf(clone, w.path)) === branch)?.path;
 }
 
 /** The branch a worktree's stopped rebase is rebuilding, or undefined. */
@@ -2681,6 +2709,11 @@ function cleanDone(ctx: CommandContext, ref: string, templates: readonly string[
       const rebasing = after.find((x) => x.branch === undefined && x.prunable === undefined && (s.facts === undefined ? rebaseBranch(x.path) : s.facts.rebaseOf(x.path, rebaseBranch)) === b);
       if (rebasing !== undefined) {
         cleanSay(ctx, `kept ${b}: being rebased in ${rebasing.path}`);
+        continue;
+      }
+      const bisect = bisecting(ctx.root, after, b);
+      if (bisect !== undefined) {
+        cleanSay(ctx, `kept ${b}: being bisected in ${bisect}`);
         continue;
       }
       const W = after.find((x) => x.branch === b);
@@ -2859,6 +2892,11 @@ function cleanDropped(ctx: CommandContext, ref: string, templates: readonly stri
       const rebasing = after.find((x) => x.branch === undefined && x.prunable === undefined && (s.facts === undefined ? rebaseBranch(x.path) : s.facts.rebaseOf(x.path, rebaseBranch)) === b);
       if (rebasing !== undefined) {
         cleanSay(ctx, `kept ${b}: being rebased in ${rebasing.path}`);
+        continue;
+      }
+      const bisect = bisecting(ctx.root, after, b);
+      if (bisect !== undefined) {
+        cleanSay(ctx, `kept ${b}: being bisected in ${bisect}`);
         continue;
       }
       if (W !== undefined && W === after[0]) {

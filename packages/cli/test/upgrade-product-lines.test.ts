@@ -59,7 +59,7 @@ function shownBy(c: Clone, listed = ''): string {
   const sha = heldCommit(c, v);
   return (
     `commit: ${sha} moves the pin from 0.0.9 to ${v}, made from main at ${c.git('rev-parse', sha + '^').trim()}\n${listed}${NO_NOTES}` +
-    `not pushed: no branch and no pull request exist yet, so run no gh pr create; show the changes, ask the owner once, and on yes run this, or let the owner type it in a terminal here: npx --yes ${pkg.name}@${v} upgrade --push --expect ${v}\n`
+    `not pushed: no branch and no pull request exist yet, so run no gh pr create; show the changes, ask the owner once, and on yes run this, or let the owner type it in a terminal here: npx --yes ${pkg.name}@${v} upgrade --push --expect ${v} --commit ${sha}\n`
   );
 }
 

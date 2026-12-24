@@ -204,8 +204,8 @@ const TIP_HASH = /^[0-9a-f]{40,64}$/;
 /** Issue #341 D-07c: what a fix says for a branch whose ticket id was guessed among several candidates the name can carry. */
 export const NO_COMMAND_GUESS = 'the ticket id was guessed from a name that can carry more than one id, so no delete command is printed; read the branch with git log and delete it by hand only if nobody works on it';
 
-/** The repository's local branch delete (conventions.md): `git update-ref -d` pinned to the tip this audit read, never `git branch -D`. */
-const deleteLocal = (r: ClaimRefFact): string | undefined => (TIP_HASH.test(r.sha) ? `git update-ref -d refs/heads/${r.name} ${r.sha}` : undefined);
+/** The repository's local branch delete (conventions.md): `git update-ref -d` pinned to the tip this audit read, never `git branch -D`. `--no-deref`: an alias is deleted by its own name and the branch it points at stays. */
+const deleteLocal = (r: ClaimRefFact): string | undefined => (TIP_HASH.test(r.sha) ? `git update-ref --no-deref -d refs/heads/${r.name} ${r.sha}` : undefined);
 
 /**
  * D-03, D-06: `branch-orphan` for a claim ref whose ticket exists nowhere, `claim-unpushed` for a local claim branch never pushed whose tip is older than `stale_days` (strictly).

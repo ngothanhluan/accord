@@ -142,7 +142,7 @@ it('risk:complex-branching orphan and unpushed claim branches are judged once ea
     {
       id: 'branch-orphan',
       text: 't/ZZ-9 (local) names ticket ZZ-9, and no accord/tickets/ZZ-9.md is in the checkout, on origin/main or on the branch; tip by a@x.io',
-      fix: 'git update-ref -d refs/heads/t/ZZ-9 ' + TIP,
+      fix: 'git update-ref --no-deref -d refs/heads/t/ZZ-9 ' + TIP,
     },
   ]);
   const remote = branchGaps([ref({ name: 't/ZZ-9', id: 'ZZ-9', local: false, ticketAnywhere: false, origin: true })], new Set(), '14', NOW, same);
@@ -154,7 +154,7 @@ it('risk:complex-branching orphan and unpushed claim branches are judged once ea
     {
       id: 'claim-unpushed',
       text: 't/T-1 (ticket T-1) has no origin/t/T-1, and its tip is 20 days old (stale_days 14); tip by a@x.io',
-      fix: 'git push -u origin t/T-1 to keep it, or git update-ref -d refs/heads/t/T-1 ' + TIP + ' to delete it',
+      fix: 'git push -u origin t/T-1 to keep it, or git update-ref --no-deref -d refs/heads/t/T-1 ' + TIP + ' to delete it',
     },
   ]);
 

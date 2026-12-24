@@ -351,10 +351,10 @@ function claimBranchRepo(count: number): string {
 
 // The claim-branch gap lines the per-branch probes printed at BASE (captured before 08.9-08 changed claimRefs).
 const CLAIM_FEW_GAPS = [
-  "gap: branch-orphan: t/Y-1 (local) names ticket Y-1, and no accord/tickets/Y-1.md is in the checkout, on main or on the branch; tip by a@x.io - fix: git update-ref -d refs/heads/t/Y-1 <sha>",
+  "gap: branch-orphan: t/Y-1 (local) names ticket Y-1, and no accord/tickets/Y-1.md is in the checkout, on main or on the branch; tip by a@x.io - fix: git update-ref --no-deref -d refs/heads/t/Y-1 <sha>",
 ];
 const CLAIM_MANY_GAPS = [
-  "gap: branch-orphan: t/Y-1 (local) names ticket Y-1, and no accord/tickets/Y-1.md is in the checkout, on main or on the branch; tip by a@x.io - fix: git update-ref -d refs/heads/t/Y-1 <sha>",
+  "gap: branch-orphan: t/Y-1 (local) names ticket Y-1, and no accord/tickets/Y-1.md is in the checkout, on main or on the branch; tip by a@x.io - fix: git update-ref --no-deref -d refs/heads/t/Y-1 <sha>",
 ];
 
 // Phase 08.9 D-02 and D-03: the ticket of every claim branch is probed with one cat-file --batch-check, never one cat-file -e per branch; the gap lines are those the per-branch probes printed.

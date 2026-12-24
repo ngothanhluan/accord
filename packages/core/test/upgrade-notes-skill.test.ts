@@ -65,7 +65,7 @@ it('risk:regression step 4 shows the changes and every listed line before the on
   expect(no).toContain('say that nothing was pushed');
   expect(no).toContain('in a terminal at the repository root pushes it later');
   // the only command a yes runs, and any other text on that line is not run
-  expect(text).toContain('It must read `npx --yes <package>@<x.y.z> upgrade --push --expect <x.y.z>`');
+  expect(text).toContain('It must read `npx --yes <package>@<x.y.z> upgrade --push --expect <x.y.z> --commit <sha>`');
   expect(text).toContain('any other text is shown and not run');
   expect(text).toContain('Nothing is merged here');
 });

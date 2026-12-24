@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { hookEntries, initFiles, mergeHooks } from '@accord-dev/accord-core';
 import pkg from '../package.json' with { type: 'json' };
 import { commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
-import { heldCommit, publishHeld } from './helpers/upgrade.js';
+import { heldCommit, publishHeld, pushArgs } from './helpers/upgrade.js';
 import { copyClone, makeTemplate } from './helpers/worktree.js';
 import type { Clone } from './helpers/worktree.js';
 
@@ -33,8 +33,9 @@ const CONVENTIONS = 'accord/product/conventions.md';
 const WORKFLOW = '.github/workflows/accord.yml';
 const CHANGELOG = ['# Changelog', '', `## ${v} — 2026-12-24`, '', '### New', '', '- NEW-LINE.', '', '### Changes to watch', '', '- WATCH-LINE.', '', '### Fixes', '', '- FIX-LINE.', ''].join('\n');
 const FIRST = `npx --yes ${name}@${v} upgrade --expect ${v}`;
-const PUSH = `npx --yes ${name}@${v} upgrade --push --expect ${v}`;
-const NOT_PUSHED = `not pushed: no branch and no pull request exist yet, so run no gh pr create; show the changes, ask the owner once, and on yes run this, or let the owner type it in a terminal here: ${PUSH}`;
+const pushLine = (sha: string): string => `npx --yes ${name}@${v} upgrade --push --expect ${v} --commit ${sha}`;
+const notPushed = (sha: string): string =>
+  `not pushed: no branch and no pull request exist yet, so run no gh pr create; show the changes, ask the owner once, and on yes run this, or let the owner type it in a terminal here: ${pushLine(sha)}`;
 
 const oldWorkflow = () => initFiles({ name, version: OLD }).find((f) => f.path === WORKFLOW)!.text;
 
@@ -124,15 +125,15 @@ it('risk:regression the first run prints the listed lines and the changes, no li
   expect(out.findIndex((l) => l.includes('WATCH-LINE'))).toBeGreaterThan(2);
   expect(out.findIndex((l) => l.includes('NEW-LINE'))).toBeGreaterThan(out.findIndex((l) => l.includes('WATCH-LINE')));
   for (const l of out) expect(l, l).not.toMatch(/^(branch|base|title|body-file):/);
-  expect(out.at(-1)).toBe(NOT_PUSHED);
-  expect(r.out.endsWith(PUSH + '\n')).toBe(true);
+  expect(out.at(-1)).toBe(notPushed(heldCommit(c, v)));
+  expect(r.out.endsWith(pushLine(heldCommit(c, v)) + '\n')).toBe(true);
   expect(existsSync(join(c.root, '.git', `accord-upgrade-${v}.md`))).toBe(false);
 });
 
 it('risk:regression the last line alone tells a session on the older skill text what exists, what not to run and what to ask', async () => {
   const c = fresh();
   const last = lines((await firstRun(c)).out).at(-1)!;
-  for (const said of ['no branch and no pull request exist yet', 'run no gh pr create', 'ask the owner once', 'on yes run this', 'let the owner type it in a terminal', PUSH]) {
+  for (const said of ['no branch and no pull request exist yet', 'run no gh pr create', 'ask the owner once', 'on yes run this', 'let the owner type it in a terminal', pushLine(heldCommit(c, v))]) {
     expect(last).toContain(said);
   }
 });
@@ -143,7 +144,7 @@ it('risk:regression accord upgrade --push pushes the commit that was shown and p
   const sha = heldCommit(c, v);
   const state = checkout(c);
 
-  const r = await run(['upgrade', '--push', '--expect', v], c.root);
+  const r = await run(pushArgs(c, v), c.root);
   expect(r.code, r.err).toBe(0);
   expect(gitRun(c.remote, 'rev-parse', `refs/heads/upgrade/${v}`).trim()).toBe(sha);
   const out = lines(r.out);
@@ -161,7 +162,7 @@ it('risk:regression accord upgrade --push pushes the commit that was shown and p
 it('risk:data-loss accord upgrade --push without a commit from a first run exits 2, names the first run and pushes nothing', async () => {
   const c = fresh();
   const before = refs(c);
-  const r = await run(['upgrade', '--push'], c.root);
+  const r = await run(['upgrade', '--push', '--commit', '0'.repeat(40)], c.root);
   expect(r.code).toBe(2);
   expect(r.out).toBe('');
   expect(r.err).toBe(`no upgrade commit for accord ${v} in this clone - run ${FIRST} first; nothing was pushed\n`);
@@ -175,7 +176,7 @@ it('risk:data-loss accord upgrade --push pushes nothing once the default branch 
   for (const pin of [v, '9.9.9']) {
     onMain(c, { 'accord/config.yml': cfg.replace(/^accord: .*$/m, `accord: "${pin}"`) }, 'pin ' + pin);
     const before = refs(c);
-    const r = await run(['upgrade', '--push'], c.root);
+    const r = await run(pushArgs(c, v), c.root);
     expect(r.code, pin).toBe(2);
     expect(r.out, pin).toBe('');
     expect(lines(r.err), pin).toHaveLength(1);
@@ -214,9 +215,39 @@ it('risk:regression a second first run replaces the held commit and the push car
   expect(second).not.toBe(first);
   expect(c.git('rev-parse', second + '^').trim()).toBe(tip);
 
-  const r = await run(['upgrade', '--push'], c.root);
+  const r = await run(pushArgs(c, v), c.root);
   expect(r.code, r.err).toBe(0);
   expect(gitRun(c.remote, 'rev-parse', `upgrade/${v}`).trim()).toBe(second);
+});
+
+it('risk:data-loss accord upgrade --push refuses the commit of an earlier run once a later run holds another, and pushes nothing', async () => {
+  const c = fresh();
+  await firstRun(c);
+  const first = heldCommit(c, v);
+  onMain(c, { 'later.txt': 'later\n' }, 'later');
+  await firstRun(c);
+  const second = heldCommit(c, v);
+  const before = refs(c);
+
+  const r = await run(['upgrade', '--push', '--expect', v, '--commit', first], c.root);
+  expect(r.code, r.out + r.err).toBe(2);
+  expect(r.out).toBe('');
+  expect(r.err).toBe(`the upgrade commit held for ${v} is now ${second}, not ${first} - run ${FIRST} again and look at it; nothing was pushed\n`);
+  expect(refs(c)).toBe(before);
+});
+
+it('risk:data-loss accord upgrade --push without the commit the first run showed exits 2 and pushes nothing', async () => {
+  const c = fresh();
+  await firstRun(c);
+  const before = refs(c);
+  const r = await run(['upgrade', '--push', '--expect', v], c.root);
+  expect(r.code, r.out + r.err).toBe(2);
+  expect(r.out).toBe('');
+  expect(r.err).toBe(`accord upgrade --push needs --commit <sha>, the commit the first run showed - run ${FIRST} again and look at it; nothing was pushed\n`);
+  const alone = await run(['upgrade', '--commit', heldCommit(c, v)], c.root);
+  expect(alone.code, alone.out).toBe(2);
+  expect(alone.err).toBe('--commit goes with --push; nothing was changed\n');
+  expect(refs(c)).toBe(before);
 });
 
 it('risk:regression a failing push exits 2, keeps the held commit and names the same push command again', async () => {
@@ -229,12 +260,12 @@ it('risk:regression a failing push exits 2, keeps the held commit and names the 
   writeFileSync(hook, '#!/bin/sh\nexit 1\n');
   chmodSync(hook, 0o755);
   try {
-    const r = await run(['upgrade', '--push', '--expect', v], c.root);
+    const r = await run(pushArgs(c, v), c.root);
     expect(r.code).toBe(2);
     expect(r.out).toBe('');
     expect(lines(r.err)).toHaveLength(1);
     expect(r.err).toContain(`the push of the upgrade commit ${sha} failed`);
-    expect(r.err).toContain(PUSH);
+    expect(r.err).toContain(pushLine(sha));
     expect(heldCommit(c, v)).toBe(sha);
     expect(gitRun(c.remote, 'for-each-ref', 'refs/heads/upgrade')).toBe('');
   } finally {
@@ -248,7 +279,7 @@ it('risk:data-loss accord upgrade --push stops when upgrade/<version> on origin 
   const o = c.others[0]!;
   gitRun(o, 'push', '-q', 'origin', `HEAD:refs/heads/upgrade/${v}`);
   const there = gitRun(c.remote, 'rev-parse', `upgrade/${v}`).trim();
-  const r = await run(['upgrade', '--push'], c.root);
+  const r = await run(pushArgs(c, v), c.root);
   expect(r.code).toBe(2);
   expect(r.out).toBe('');
   expect(lines(r.err)).toHaveLength(1);
@@ -257,12 +288,61 @@ it('risk:data-loss accord upgrade --push stops when upgrade/<version> on origin 
   expect(gitRun(c.remote, 'rev-parse', `upgrade/${v}`).trim()).toBe(there);
 });
 
+it('risk:security the push carries the upgrade branch and no local tag when push.followTags is set', async () => {
+  const c = fresh();
+  c.git('config', 'push.followTags', 'true');
+  c.git('-c', 'tag.gpgSign=false', 'tag', '-a', 'v8.8.8', '-m', 'local only', 'origin/main');
+  await firstRun(c);
+
+  const r = await run(pushArgs(c, v), c.root);
+  expect(r.code, r.err).toBe(0);
+  expect(gitRun(c.remote, 'rev-parse', `refs/heads/upgrade/${v}`).trim()).toBe(heldCommit(c, v));
+  expect(gitRun(c.remote, 'for-each-ref', 'refs/tags')).toBe('');
+});
+
+it('risk:regression the push sends the upgrade branch when push.recurseSubmodules says to push only submodules', async () => {
+  const c = fresh();
+  c.git('config', 'push.recurseSubmodules', 'only');
+  await firstRun(c);
+
+  const r = await run(pushArgs(c, v), c.root);
+  expect(r.code, r.err).toBe(0);
+  expect(gitRun(c.remote, 'for-each-ref', '--format=%(objectname)', 'refs/heads/upgrade').trim()).toBe(heldCommit(c, v));
+});
+
+it('risk:security accord upgrade --push pushes nothing once a force push took a commit under the upgrade off the default branch', async () => {
+  const c = fresh();
+  onMain(c, { 'secret.txt': 'secret\n' }, 'add a secret');
+  await firstRun(c);
+  const o = c.others[0]!;
+  gitRun(o, 'reset', '-q', '--hard', 'HEAD~1');
+  gitRun(o, 'push', '-q', '-f', 'origin', 'main');
+  const before = refs(c);
+
+  const r = await run(pushArgs(c, v), c.root);
+  expect(r.code, r.out + r.err).toBe(2);
+  expect(r.out).toBe('');
+  expect(r.err).toBe(`main was rewritten after the upgrade commit was made - run ${FIRST} again; nothing was pushed\n`);
+  expect(refs(c)).toBe(before);
+});
+
+it('risk:regression accord upgrade --push still pushes the shown commit after the default branch moved forward', async () => {
+  const c = fresh();
+  await firstRun(c);
+  const sha = heldCommit(c, v);
+  onMain(c, { 'later.txt': 'later\n' }, 'later');
+
+  const r = await run(pushArgs(c, v), c.root);
+  expect(r.code, r.err).toBe(0);
+  expect(gitRun(c.remote, 'rev-parse', `upgrade/${v}`).trim()).toBe(sha);
+});
+
 it('risk:regression accord upgrade --push goes on without a push when origin already holds that very commit', async () => {
   const c = fresh();
   await firstRun(c);
   const sha = publishHeld(c, v);
   spawned.calls.length = 0;
-  const r = await run(['upgrade', '--push'], c.root);
+  const r = await run(pushArgs(c, v), c.root);
   const calls = [...spawned.calls];
   expect(r.code, r.err).toBe(0);
   expect(lines(r.out)[0]).toBe(`branch: upgrade/${v}`);

@@ -666,13 +666,15 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
   // repository that still pins the older one, so it takes no `preflight` (ST-LN-25).
   program
     .command('upgrade')
-    .description("run as the newer accord: make one commit on origin's default branch that pins this version in config.yml, the workflow and the hooks, with the skill files skills sync writes, and show what it changes; nothing is pushed. With --push, push that commit to a branch upgrade/<version> and open its pull request with gh. The checkout is not touched")
+    .description("run as the newer accord: make one commit on origin's default branch that pins this version in config.yml, the workflow and the hooks, with the skill files skills sync writes, and show what it changes; nothing is pushed. With --push --commit <sha>, push that commit to a branch upgrade/<version> and open its pull request with gh. The checkout is not touched")
     .option('--push', 'push the commit the first run made and showed, and open the pull request')
     .option('--expect <version>', 'change nothing unless this accord is that version')
-    .action((o: { push?: boolean; expect?: string }) => {
+    .option('--commit <sha>', 'with --push, required: the commit the first run showed; nothing is pushed when another one is held by now')
+    .action((o: { push?: boolean; expect?: string; commit?: string }) => {
       checkAsked(o.expect); // before the first git call, the root lookup included
+      if (o.push !== true && o.commit !== undefined) throw new UsageError('--commit goes with --push; nothing was changed');
       const ctx = { root: repoRoot(opts.cwd), stdout: opts.stdout, stderr: opts.stderr, env: opts.env ?? {} };
-      setCode(o.push === true ? pushUpgrade(ctx) : upgrade(ctx));
+      setCode(o.push === true ? pushUpgrade(ctx, o.commit) : upgrade(ctx));
     });
 
   // Phase 08.9.2 D-03, L-01: a person's own switch for this clone. A stated exception to the pin check, like `upgrade`: it must work whatever the repository pins and in a

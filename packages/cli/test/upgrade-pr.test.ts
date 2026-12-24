@@ -5,13 +5,14 @@ import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { hookEntries, initFiles, mergeHooks } from '@accord-dev/accord-core';
 import pkg from '../package.json' with { type: 'json' };
 import { commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
-import { heldCommit } from './helpers/upgrade.js';
+import { heldCommit, pushArgs } from './helpers/upgrade.js';
 import { copyClone, makeTemplate } from './helpers/worktree.js';
 import type { Clone } from './helpers/worktree.js';
 
 // Every git call stays real. A call of `gh` is recorded and answered here, so no test reaches a real one.
 const spawned = vi.hoisted(() => ({
   beforePush: undefined as (() => void) | undefined,
+  dropReply: false,
   gh: [] as { args: string[]; env: Record<string, string | undefined> }[],
   answer: (() => '') as (args: string[]) => string | Error,
 }));
@@ -25,7 +26,14 @@ vi.mock('node:child_process', async (importOriginal) => {
         spawned.beforePush = undefined; // the pushes of `move` itself go straight through
         move();
       }
-      if (file !== 'gh') return (actual.execFileSync as unknown as (...a: unknown[]) => unknown)(file, args, opts);
+      if (file !== 'gh') {
+        const said = (actual.execFileSync as unknown as (...a: unknown[]) => unknown)(file, args, opts);
+        if (spawned.dropReply && file === 'git' && args.includes('push')) {
+          spawned.dropReply = false; // origin took the push; only the reply is lost
+          throw Object.assign(new Error('Command failed: git push'), { stderr: 'fatal: the remote end hung up unexpectedly' });
+        }
+        return said;
+      }
       spawned.gh.push({ args, env: (opts as { env?: Record<string, string | undefined> }).env ?? {} });
       const out = spawned.answer(args);
       if (out instanceof Error) throw out;
@@ -71,7 +79,9 @@ afterAll(() => tpl.cleanupAll());
 afterEach(() => {
   notes.text = undefined;
   spawned.beforePush = undefined;
+  spawned.dropReply = false;
   spawned.gh.length = 0;
+  vi.unstubAllEnvs();
   for (const c of clones.splice(0)) c.cleanupAll();
 });
 
@@ -103,7 +113,7 @@ async function firstRun(c: Clone) {
 }
 
 async function push(c: Clone, env: NodeJS.ProcessEnv = {}) {
-  return run(['upgrade', '--push', '--expect', v], c.root, env);
+  return run(pushArgs(c, v), c.root, env);
 }
 
 async function bothSteps(c: Clone) {
@@ -233,10 +243,10 @@ it('risk:data-loss a body file that cannot be written opens no pull request with
   expect(lines(r.out).at(-1)).toBe(`next: open the pull request from ${BRANCH} into main with the title above (the notes could not be written to a body file)`);
 });
 
-const PUSH = `npx --yes ${name}@${v} upgrade --push --expect ${v}`;
+const pushLine = (c: Clone): string => `npx --yes ${name}@${v} upgrade --push --expect ${v} --commit ${heldCommit(c, v)}`;
 const REFUSED = `${BRANCH} on origin holds commits accord did not make for you; nothing was pushed:`;
-const TODO = `look at that branch and its pull request, or delete it on the host if nobody needs it, then run ${PUSH} again`;
-const MOVED = `${BRANCH} on origin moved after it was read, so nothing was pushed - the commit is kept; run ${PUSH} again to look at what is there now`;
+const todo = (c: Clone): string => `look at that branch and its pull request, or delete it on the host if nobody needs it, then run ${pushLine(c)} again`;
+const moved = (c: Clone): string => `${BRANCH} on origin moved after it was read, so nothing was pushed - the commit is kept; run ${pushLine(c)} again to look at what is there now`;
 
 /** The other clone under an identity of its own. */
 function teammate(c: Clone & { others: string[] }, email = 'mate@example.invalid', who = 'Mate'): string {
@@ -293,6 +303,40 @@ it('risk:regression both steps again after a new commit on the default branch re
   expect(creates()).toHaveLength(1);
 });
 
+const OTHER_IDENTITIES: [string, (c: Clone) => void][] = [
+  ['author.email differs from user.email', (c) => c.git('config', 'author.email', 'rev+author@example.invalid')],
+  ['committer.email differs from user.email', (c) => c.git('config', 'committer.email', 'rev+committer@example.invalid')],
+  ['the shell exports GIT_AUTHOR_EMAIL alone', () => vi.stubEnv('GIT_AUTHOR_EMAIL', 'agent@example.invalid')],
+  ['the shell exports GIT_AUTHOR_DATE alone', () => vi.stubEnv('GIT_AUTHOR_DATE', '@1700000000 +0000')],
+];
+
+it.each(OTHER_IDENTITIES)('risk:regression a second push replaces the commit accord made when %s', async (_, setUp) => {
+  const c = fresh();
+  setUp(c);
+  await bothSteps(c);
+  const first = onOrigin(c);
+  const o = c.others[0]!;
+  writeFiles(o, { 'later.txt': 'later\n' });
+  commitMsg(o, 'later');
+  gitRun(o, 'push', '-q', 'origin', 'main');
+
+  await bothSteps(c);
+  expect(onOrigin(c)).not.toBe(first);
+  expect(onOrigin(c)).toBe(heldCommit(c, v));
+});
+
+it('risk:regression a push origin took but git reported as failed goes on to the pull request', async () => {
+  const c = fresh();
+  await firstRun(c);
+  spawned.dropReply = true;
+
+  const r = await push(c);
+  expect(r.code, r.err).toBe(0);
+  expect(spawned.dropReply).toBe(false);
+  expect(onOrigin(c)).toBe(heldCommit(c, v));
+  expect(lines(r.out).at(-1)).toBe(`pull request: ${URL7}`);
+});
+
 it('risk:data-loss a fix a teammate pushed on top stays, and both commits are listed', async () => {
   const c = fresh();
   await bothSteps(c);
@@ -305,7 +349,7 @@ it('risk:data-loss a fix a teammate pushed on top stays, and both commits are li
     REFUSED,
     listed(c, BRANCH, 'Mate', 'fix: the lint of the upgrade'),
     listed(c, BRANCH + '^', 'fixture', TITLE),
-    TODO,
+    todo(c),
   ]);
 });
 
@@ -316,7 +360,7 @@ it('risk:data-loss an upgrade a teammate made and pushed from another clone stay
   await firstRun({ ...c, root: o });
   const theirs = await push({ ...c, root: o });
   expect(theirs.code, theirs.err).toBe(0);
-  expect(await refused(c)).toEqual([REFUSED, listed(c, BRANCH, 'Mate', TITLE), TODO]);
+  expect(await refused(c)).toEqual([REFUSED, listed(c, BRANCH, 'Mate', TITLE), todo(c)]);
 });
 
 it('risk:data-loss a commit this person amended stays', async () => {
@@ -329,7 +373,93 @@ it('risk:data-loss a commit this person amended stays', async () => {
   gitRun(o, 'commit', '-q', '--amend', '--no-edit');
   vi.unstubAllEnvs();
   publish(o);
-  expect(await refused(c)).toEqual([REFUSED, listed(c, BRANCH, 'fixture', TITLE), TODO]);
+  expect(await refused(c)).toEqual([REFUSED, listed(c, BRANCH, 'fixture', TITLE), todo(c)]);
+});
+
+/** The other clone, of this very person, on the upgrade commit accord pushed, with a change of their own staged in it. */
+async function handFix(): Promise<{ c: Clone & { others: string[] }; o: string }> {
+  const c = fresh();
+  await bothSteps(c);
+  const o = c.others[0]!;
+  takeBranch(o);
+  writeFiles(o, { 'fix.txt': 'a fix by hand\n' });
+  gitRun(o, 'add', 'fix.txt');
+  return { c, o };
+}
+
+/** The hand commit carries every identity sign of one accord made, so only its content can tell it apart; push it and expect the refusal. */
+async function handFixStays(c: Clone, o: string): Promise<void> {
+  expect(gitRun(o, 'log', '-1', '--format=%an|%ae|%aI|%s')).toBe(gitRun(o, 'log', '-1', `--format=%cn|%ce|%cI|${TITLE}`));
+  publish(o);
+  const held = c.git('for-each-ref', 'refs/accord-upgrade', 'refs/heads') + c.git('status', '--porcelain');
+  expect(await refused(c)).toEqual([REFUSED, listed(c, BRANCH, 'fixture', TITLE), todo(c)]);
+  expect(c.git('for-each-ref', 'refs/accord-upgrade', 'refs/heads') + c.git('status', '--porcelain')).toBe(held);
+}
+
+it('risk:data-loss a fix squashed into the upgrade commit by hand stays', async () => {
+  const { c, o } = await handFix();
+  gitRun(o, 'commit', '-q', '-m', 'fix the lint step');
+  gitRun(o, 'reset', '-q', '--soft', 'HEAD~2');
+  gitRun(o, 'commit', '-q', '-m', TITLE);
+  await handFixStays(c, o);
+});
+
+it('risk:data-loss a fix amended into the upgrade commit with --date=now stays', async () => {
+  const { c, o } = await handFix();
+  // until the two dates fall in one second, so the case does not rest on the wall clock
+  do gitRun(o, 'commit', '-q', '--amend', '--no-edit', '--date=now');
+  while (gitRun(o, 'log', '-1', '--format=%aI') !== gitRun(o, 'log', '-1', '--format=%cI'));
+  await handFixStays(c, o);
+});
+
+it('risk:data-loss a fix amended into the upgrade commit with --reset-author stays', async () => {
+  const { c, o } = await handFix();
+  gitRun(o, 'commit', '-q', '--amend', '--no-edit', '--reset-author');
+  await handFixStays(c, o);
+});
+
+it('risk:data-loss a commit whose upgrade cannot be built again on its parent stays', async () => {
+  const c = fresh();
+  await firstRun(c);
+  const o = c.others[0]!;
+  // the default branch fails lint at the parent of the hand commit and is fixed after it
+  writeFiles(o, { 'accord/tickets/ST-BAD.md': 'no frontmatter\n' });
+  commitMsg(o, 'a broken ticket');
+  gitRun(o, 'push', '-q', 'origin', 'main');
+  addCommit(o, 'mine.txt', TITLE);
+  publish(o);
+  gitRun(o, 'reset', '-q', '--hard', 'HEAD~1');
+  gitRun(o, 'rm', '-q', 'accord/tickets/ST-BAD.md');
+  commitMsg(o, 'fix the ticket');
+  gitRun(o, 'push', '-q', 'origin', 'main');
+  await firstRun(c);
+  expect(await refused(c)).toEqual([REFUSED, listed(c, BRANCH, 'fixture', TITLE), todo(c)]);
+});
+
+it('risk:regression a commit that gave rule ids on an earlier day is still accord own and is replaced', async () => {
+  const c = fresh();
+  const o = c.others[0]!;
+  const config = readFileSync(join(o, 'accord/config.yml'), 'utf8').replace(/\r\n/g, '\n');
+  writeFiles(o, {
+    'accord/config.yml': config + 'people:\n  fixture@example.invalid: AB\nlegacy_ids:\n  - ST-9\n',
+    'accord/product/business-rules.md': '# Business rules\n\n- billing: Amounts are rounded half away from zero\n',
+  });
+  commitMsg(o, 'a rule with no id');
+  gitRun(o, 'push', '-q', 'origin', 'main');
+  // one second before midnight UTC, in a zone where the local day is already the next one
+  vi.stubEnv('GIT_COMMITTER_DATE', '@1767398399 +0700');
+  await bothSteps(c);
+  vi.unstubAllEnvs();
+  const first = onOrigin(c);
+  expect(gitRun(c.remote, 'show', `${first}:accord/product/business-rules.md`)).toContain('- 20260102-AB.r1 billing: ');
+  expect(gitRun(c.remote, 'log', '-1', '--format=%at', first).trim()).toBe('1767398399');
+  writeFiles(o, { 'later.txt': 'later\n' });
+  commitMsg(o, 'later');
+  gitRun(o, 'push', '-q', 'origin', 'main');
+
+  await bothSteps(c);
+  expect(onOrigin(c)).not.toBe(first);
+  expect(onOrigin(c)).toBe(heldCommit(c, v));
 });
 
 it('risk:data-loss one commit with the subject of the upgrade under another email stays', async () => {
@@ -338,7 +468,7 @@ it('risk:data-loss one commit with the subject of the upgrade under another emai
   const o = teammate(c, 'other@example.invalid', 'fixture');
   addCommit(o, 'mine.txt', TITLE);
   publish(o);
-  expect(await refused(c)).toEqual([REFUSED, listed(c, BRANCH, 'fixture', TITLE), TODO]);
+  expect(await refused(c)).toEqual([REFUSED, listed(c, BRANCH, 'fixture', TITLE), todo(c)]);
 });
 
 it('risk:data-loss one commit of this person under another subject stays', async () => {
@@ -347,7 +477,7 @@ it('risk:data-loss one commit of this person under another subject stays', async
   const o = c.others[0]!;
   addCommit(o, 'mine.txt', 'work in progress');
   publish(o);
-  expect(await refused(c)).toEqual([REFUSED, listed(c, BRANCH, 'fixture', 'work in progress'), TODO]);
+  expect(await refused(c)).toEqual([REFUSED, listed(c, BRANCH, 'fixture', 'work in progress'), todo(c)]);
 });
 
 it('risk:concurrency a commit that lands between the look and the push is kept: the lease refuses the push', async () => {
@@ -372,7 +502,7 @@ it('risk:concurrency a commit that lands between the look and the push is kept: 
   expect(r.out).toBe('');
   expect(theirs).not.toBe('');
   expect(onOrigin(c)).toBe(theirs);
-  expect(r.err).toBe(MOVED + '\n');
+  expect(r.err).toBe(moved(c) + '\n');
   expect(calls()).toEqual([]);
 });
 
@@ -390,7 +520,7 @@ it('risk:concurrency a branch that appears between the look and the first push i
   expect(r.code, r.out + r.err).toBe(2);
   expect(theirs).not.toBe('');
   expect(onOrigin(c)).toBe(theirs);
-  expect(r.err).toBe(MOVED + '\n');
+  expect(r.err).toBe(moved(c) + '\n');
 });
 
 it('risk:security commit text is printed without control characters, and at most twenty commits are listed', async () => {
@@ -406,7 +536,7 @@ it('risk:security commit text is printed without control characters, and at most
   expect(out.join('\n')).not.toContain(esc);
   expect(out[1]).toContain('Ma<U+001B>[31mte: last<U+001B>[2J fix');
   expect(out[21]).toBe('  and 2 more');
-  expect(out[22]).toBe(TODO);
+  expect(out[22]).toBe(todo(c));
 });
 
 it('risk:regression a first run over a branch already on origin says so instead of saying that none exists', async () => {
@@ -414,6 +544,6 @@ it('risk:regression a first run over a branch already on origin says so instead 
   await bothSteps(c);
   const last = lines((await firstRun(c)).out).at(-1);
   expect(last).toBe(
-    `not pushed: ${BRANCH} already stands on origin from before and this run did not change it, so run no gh pr create; show the changes, ask the owner once, and on yes run this, or let the owner type it in a terminal here: ${PUSH}`,
+    `not pushed: ${BRANCH} already stands on origin from before and this run did not change it, so run no gh pr create; show the changes, ask the owner once, and on yes run this, or let the owner type it in a terminal here: ${pushLine(c)}`,
   );
 });

@@ -1,5 +1,5 @@
 // Phase 08.9 D-07, split from worktree-clean.test.ts: merged and done clean, the fetch and its ssh settings, and non-ticket branches of `accord worktree clean` (ST-LN-7, ST-LN-20, ST-LN-87).
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { sideBranchSubject } from '@accord-dev/accord-core';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as limit from '../src/commands/fetch-limit.js';
@@ -8,7 +8,7 @@ import * as proc from '../src/load/proc.js';
 import { CONFIG } from '../../../test/helpers/lane.js';
 import { spawnLog } from './helpers/git-spawns.js';
 import { commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
-import { clone, copy, DEAD, doneOnRemote, has, lines, pushMain, readHolds, recorder, sha, ticketWorktree, useSandboxes, withAction, worktreeAndSshRemote, writeHolds } from './helpers/worktree.js';
+import { clone, copy, DEAD, doneOnRemote, dropOnRemote, has, lines, pushMain, readHolds, recorder, sha, ticketWorktree, useSandboxes, withAction, worktreeAndSshRemote, writeHolds } from './helpers/worktree.js';
 
 vi.mock('../src/load/proc.js', async (orig) => {
   const real = await orig<typeof import('../src/load/proc.js')>();
@@ -382,7 +382,7 @@ it('risk:data-loss the clean keeps a branch that gets a commit between the judge
   c.git('branch', 'fix/z', 'origin/main');
   let later = '';
   spawnLog.fail = (args) => {
-    if (later === '' && args[0] === 'update-ref' && args[1] === '-d' && args[2] === 'refs/heads/fix/z') {
+    if (later === '' && args[0] === 'update-ref' && args.includes('-d') && args.includes('refs/heads/fix/z')) {
       later = c.git('commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'later').trim();
       c.git('update-ref', 'refs/heads/fix/z', later);
     }
@@ -412,3 +412,146 @@ it('risk:regression the clean keeps a side branch a claim template names though 
   expect(lines(out)).toEqual([withAction('kept chore/ST-77: it has no commit of its own')]);
   expect(sha(c, 'refs/heads/chore/ST-77')).toBe(at);
 }, 120_000);
+
+/** Three commits on `branch`, cut from the default branch in `dir` and pushed, so that a bisect over them stops at a commit between them. */
+function threeCommits(c: ReturnType<typeof copy>, branch: string, dir = c.root): void {
+  for (const n of [1, 2, 3]) {
+    writeFiles(dir, { [`n${n}.txt`]: n + '\n' });
+    gitRun(dir, 'add', '-A');
+    gitRun(dir, 'commit', '-q', '-m', `${branch} ${n}`);
+  }
+  gitRun(dir, 'push', '-q', '-u', 'origin', branch);
+}
+
+/** A bisect from `branch` in `dir`, left halfway: HEAD is detached, as a person who is testing a revision has it. */
+function halfwayBisect(dir: string, branch: string, good: string): void {
+  if (gitRun(dir, 'rev-parse', '--abbrev-ref', 'HEAD').trim() !== branch) gitRun(dir, 'switch', '-q', branch);
+  gitRun(dir, 'bisect', 'start');
+  gitRun(dir, 'bisect', 'bad');
+  gitRun(dir, 'bisect', 'good', good);
+  expect(gitRun(dir, 'rev-parse', '--abbrev-ref', 'HEAD').trim()).toBe('HEAD');
+}
+
+/** `release/1.0` with three commits of its own, merged into the remote main with a merge commit; the returned commit is where it was cut. */
+function mergedRelease(c: ReturnType<typeof copy>): string {
+  const base = sha(c, 'main');
+  c.git('switch', '-q', '-c', 'release/1.0', 'main');
+  threeCommits(c, 'release/1.0');
+  c.git('switch', '-q', 'main');
+  const o = c.otherClone();
+  gitRun(o, 'fetch', '-q', 'origin');
+  gitRun(o, 'merge', '-q', '--no-ff', '-m', 'merge release/1.0', 'origin/release/1.0');
+  gitRun(o, 'push', '-q', 'origin', 'main');
+  return base;
+}
+
+it('risk:data-loss the clean keeps a merged branch a worktree is bisecting from and says so', async () => {
+  const c = copy();
+  const base = mergedRelease(c);
+  halfwayBisect(c.root, 'release/1.0', base);
+  const { code, out } = await run(['worktree', 'clean'], c.root, {});
+  expect(code).toBe(0);
+  expect(lines(out)).toEqual([withAction(`kept release/1.0: being bisected in ${c.root}`)]);
+  expect(has(c.root, 'refs/heads/release/1.0')).toBe(true);
+  c.git('bisect', 'reset');
+  expect(c.git('rev-parse', '--abbrev-ref', 'HEAD').trim()).toBe('release/1.0');
+}, 120_000);
+
+it('risk:data-loss a session start keeps a branch that a worktree with a missing folder is bisecting from', async () => {
+  const c = copy();
+  const base = mergedRelease(c);
+  const gone = `${c.root}/.claude/worktrees/agent-1`;
+  c.git('worktree', 'add', '-q', gone, 'release/1.0');
+  halfwayBisect(gone, 'release/1.0', base);
+  rmSync(gone, { recursive: true, force: true });
+  const { code, out } = await run(['hook', 'session-start'], c.root, {}, JSON.stringify({ session_id: 's-1', cwd: c.root, source: 'startup' }));
+  expect(code).toBe(0);
+  expect(out).toContain(withAction(`kept release/1.0: being bisected in ${gone}`));
+  expect(has(c.root, 'refs/heads/release/1.0')).toBe(true);
+}, 120_000);
+
+it('risk:data-loss the clean keeps a done ticket branch a worktree is bisecting from, and its origin copy', async () => {
+  const c = copy();
+  const base = sha(c, 'main');
+  c.git('switch', '-q', '-c', 't/ST-9', 'origin/main');
+  threeCommits(c, 't/ST-9');
+  c.git('switch', '-q', 'main');
+  doneOnRemote(c, ['ST-9']);
+  halfwayBisect(c.root, 't/ST-9', base);
+  const { code, out } = await run(['worktree', 'clean'], c.root, {});
+  expect(code).toBe(0);
+  expect(lines(out)).toContain(withAction(`kept t/ST-9: being bisected in ${c.root}`));
+  expect(has(c.root, 'refs/heads/t/ST-9')).toBe(true);
+  expect(has(c.remote, 'refs/heads/t/ST-9')).toBe(true);
+}, 120_000);
+
+it('risk:data-loss the clean keeps a dropped ticket branch a worktree is bisecting from, and its origin copy', async () => {
+  const c = copy();
+  const base = sha(c, 'main');
+  c.git('switch', '-q', '-c', 't/ST-9', 'origin/main');
+  threeCommits(c, 't/ST-9');
+  c.git('switch', '-q', 'main');
+  dropOnRemote(c, ['ST-9']);
+  halfwayBisect(c.root, 't/ST-9', base);
+  const { code, out } = await run(['worktree', 'clean'], c.root, {});
+  expect(code).toBe(0);
+  expect(lines(out)).toContain(withAction(`kept t/ST-9: being bisected in ${c.root}`));
+  expect(has(c.root, 'refs/heads/t/ST-9')).toBe(true);
+  expect(has(c.remote, 'refs/heads/t/ST-9')).toBe(true);
+}, 120_000);
+
+it('risk:data-loss the clean does not remove a finished ticket worktree in the middle of a bisect', async () => {
+  const c = copy();
+  const base = sha(c, 'main');
+  expect((await run(['worktree', 'open', 'ST-9'], c.root)).code).toBe(0);
+  const wt = c.sibling('ST-9');
+  threeCommits(c, 't/ST-9', wt);
+  doneOnRemote(c, ['ST-9']);
+  halfwayBisect(wt, 't/ST-9', base);
+  const { code, out } = await run(['worktree', 'clean'], c.root, {});
+  expect(code).toBe(0);
+  expect(lines(out)).toContain(withAction(`kept ${wt}: it is being bisected`));
+  expect(existsSync(wt)).toBe(true);
+  expect(has(c.root, 'refs/heads/t/ST-9')).toBe(true);
+}, 120_000);
+
+it('risk:data-loss the clean leaves an alias of a branch alone and never deletes the branch it points at', async () => {
+  const c = copy();
+  c.git('switch', '-q', '-c', 'topic', 'main');
+  threeCommits(c, 'topic');
+  c.git('switch', '-q', 'main');
+  const o = c.otherClone();
+  gitRun(o, 'fetch', '-q', 'origin');
+  gitRun(o, 'merge', '-q', '--no-ff', '-m', 'merge topic', 'origin/topic');
+  gitRun(o, 'push', '-q', 'origin', 'main');
+  c.git('symbolic-ref', 'refs/heads/release/current', 'refs/heads/topic');
+  const { code, out } = await run(['worktree', 'clean'], c.root, {});
+  expect(code).toBe(0);
+  expect(out).toBe('');
+  expect(has(c.root, 'refs/heads/topic')).toBe(true);
+  expect(c.git('symbolic-ref', 'refs/heads/release/current').trim()).toBe('refs/heads/topic');
+}, 120_000);
+
+it('risk:data-loss a ticket branch that is an alias is deleted by its own name and the branch it points at stays', async () => {
+  const c = copy();
+  c.git('switch', '-q', '-c', 't/ST-9', 'origin/main');
+  threeCommits(c, 't/ST-9');
+  c.git('switch', '-q', 'main');
+  doneOnRemote(c, ['ST-9']);
+  const tip = sha(c, 't/ST-9');
+  c.git('branch', 'topic', tip);
+  c.git('symbolic-ref', 'refs/heads/t/ST-9', 'refs/heads/topic');
+  const { code } = await run(['worktree', 'clean'], c.root, {});
+  expect(code).toBe(0);
+  expect(sha(c, 'refs/heads/topic')).toBe(tip);
+  expect(has(c.root, 'refs/heads/t/ST-9')).toBe(false);
+}, 120_000);
+
+it('risk:data-loss every delete of a local branch in the CLI sources names --no-deref', () => {
+  const dir = new URL('../src/commands/', import.meta.url);
+  const deletes = readdirSync(dir)
+    .filter((f) => f.endsWith('.ts'))
+    .flatMap((f) => readFileSync(new URL(f, dir), 'utf8').split('\n').filter((l) => /'update-ref'.*'-d'.*'refs\/heads\/'/.test(l)));
+  expect(deletes.length).toBeGreaterThanOrEqual(5);
+  for (const line of deletes) expect(line).toContain("'--no-deref'");
+});

@@ -199,7 +199,7 @@ function sessionClean(ctx: CommandContext, event: 'session-start' | 'session-res
       accord = join(dirs.commonDir, 'accord');
       told = readTold(accord);
     }
-    const c: CommandContext = { ...ctx, root, stdout: out, routeClean };
+    const c: CommandContext = { ...ctx, root, stdout: out, routeClean, ...(input?.cwd === undefined ? {} : { sessionDir: input.cwd }) };
     if (root !== ctx.root) {
       // another repository than the one the launch loaded: its own config and tickets judge it, whether or not the fetch succeeds; a failed load removes nothing
       c.snapshot = loadSnapshot(loadFromFs(root));

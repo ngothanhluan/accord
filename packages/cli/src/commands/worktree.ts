@@ -1,13 +1,14 @@
 // ST-LN-7 `accord worktree`: each ticket works in its own git worktree, a sibling folder of the main checkout.
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import type { Dirent } from 'node:fs';
 import { resolve } from 'node:path';
 import { branchFieldsOf, branchGlob, branchIdCandidates, branchTypesOf, changeProblem, DEFAULT_BRANCH_TEMPLATE, firstMainSlice, forbiddenLines, isArchivedId, isResearchPath, isSha, isSideBranchTip, knownTicketId, loadConfig, loadSnapshot, mapLayoutOf, mapPathOf, parseRepoUrl, pinBefore, pinOf, progressPushTarget, REPO_NAME, renderBranch, renderSubject, RULESET_FROM, rulesetOfTicket, SAFE_ID, setFrontmatterKey, shaEqual, statusRows, subjectsFor, trackerKeyOf, trailerReason, workOf } from '@accord-dev/accord-core';
 import type { AccordConfig, RepoSnapshot } from '@accord-dev/accord-core';
 import type { ContentMemo } from '../load/fs.js';
 import { gitClaimFacts } from '../load/claim-facts.js';
-import { isOff } from '../load/gitdir.js';
+import { gitDirsOf, isOff } from '../load/gitdir.js';
+import { windowsForm } from '../load/git-spawn.js';
 import { readCleanFacts } from '../load/clean-facts.js';
 import { readCleanLog } from '../load/clean-log.js';
 import { isUnsafe } from '../render/dashboard.js';
@@ -1685,7 +1686,7 @@ function passGuards(ctx: CommandContext, w: PrunableEntry, id: string, s: GuardS
   const held = (h: Held): void => say(h.why, judged && h.sure ? 'routine' : undefined);
   // readList already named a worktree whose folder is missing
   if (w.prunable !== undefined) return undefined;
-  if (norm(w.path) === norm(ctx.root)) {
+  if (norm(w.path) === norm(ctx.root) || sessionStandsIn(ctx, w.path)) {
     say("this session's worktree");
     return undefined;
   }
@@ -1693,6 +1694,11 @@ function passGuards(ctx: CommandContext, w: PrunableEntry, id: string, s: GuardS
   const inner = list.find((x) => norm(x.path) !== norm(w.path) && norm(x.path).startsWith(norm(w.path) + '/'));
   if (inner !== undefined) {
     say(`it holds the worktree ${inner.path}`);
+    return undefined;
+  }
+  // removing it would end the bisect, and the branch it started from would be free to delete at the next start
+  if (bisectBranch(gitDirsOf(w.path)?.gitDir) !== undefined) {
+    say('it is being bisected');
     return undefined;
   }
   // D-08: `git worktree remove` deletes every ignored file, so they are judged here; `matching` lists an ignored file under a folder that is not itself ignored, and the untracked mode stays explicit whatever `status.showUntrackedFiles` says; --no-optional-locks keeps a session that is committing there from meeting index.lock (Review WR-02), and the audit runs this too
@@ -2062,10 +2068,11 @@ function cleanBranches(ctx: CommandContext, ref: string, s: GuardState, merged: 
   const known = (i: string) => Object.hasOwn(ctx.snapshot.tickets, i);
   // The one listing also holds the local branches a claim template names, with their tip subjects: such a branch is judged here only when its tip is the queue or the drop subject of an id its name carries.
   const named = templates.filter((t) => t !== DEFAULT_BRANCH_TEMPLATE && t.split('{id}').length === 2).map((t) => ({ template: t, glob: 'refs/heads/' + branchGlob(t) }));
-  const listed = git(ctx.root, ['for-each-ref', '--format=%(objectname)%00%(refname)%00%(contents:subject)', ...CLEAN_PREFIXES, ...named.map((n) => n.glob)]).split('\n');
-  const rows = listed.map((row) => {
-    const [sha = '', refName = '', subject = ''] = row.split('\0');
-    return { sha: sha.trim(), refName, name: refName.slice('refs/heads/'.length).trim(), subject: subject.trim() };
+  const listed = git(ctx.root, ['for-each-ref', '--format=%(objectname)%00%(refname)%00%(contents:subject)%00%(symref)', ...CLEAN_PREFIXES, ...named.map((n) => n.glob)]).split('\n');
+  const rows = listed.flatMap((row) => {
+    const [sha = '', refName = '', subject = '', symref = ''] = row.split('\0');
+    // a symbolic ref is another name for a branch, not a branch of its own
+    return symref.trim() === '' ? [{ sha: sha.trim(), refName, name: refName.slice('refs/heads/'.length).trim(), subject: subject.trim() }] : [];
   });
   const idsOf = (name: string): string[] => named.flatMap((n) => branchIdCandidates(name, n.template));
   // a branch a claim template names is judged by its tip first; one more commit on a draft (a reviewer's change request answered) leaves the queue or the drop subject below the tip, so the commits it adds over `ref` are read too
@@ -2118,6 +2125,11 @@ function cleanBranches(ctx: CommandContext, ref: string, s: GuardState, merged: 
         keptLine(ctx, b, `being rebased in ${rebasing.path}`, L);
         continue;
       }
+      const bisect = bisecting(ctx.root, after, b);
+      if (bisect !== undefined) {
+        keptLine(ctx, b, `being bisected in ${bisect}`, L);
+        continue;
+      }
       const W = after.find((x) => x.branch === b);
       // a detached worktree whose folder is missing cannot say whether it is rebasing this branch, so the branch stays while there is one
       if (fresh(L) && (W !== undefined || after.some((x) => x.branch === undefined && x.prunable !== undefined))) {
@@ -2145,7 +2157,7 @@ function cleanBranches(ctx: CommandContext, ref: string, s: GuardState, merged: 
         continue;
       }
       // D-03: a dry run names the delete as a successful one and deletes nothing
-      if (s.dry === undefined) execFileSync('git', ['update-ref', '-d', 'refs/heads/' + b, L], { cwd: ctx.root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+      if (s.dry === undefined) execFileSync('git', ['update-ref', '--no-deref', '-d', 'refs/heads/' + b, L], { cwd: ctx.root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
       cleanSay(ctx, `deleted ${b}: merged into ${def} (was ${L})`, 'routine');
     } catch (e) {
       keptLine(ctx, b, `could not be judged: ${firstLine(e instanceof UsageError ? e.message : e)}`);
@@ -2205,7 +2217,7 @@ function cleanForgotten(ctx: CommandContext, path: string, s: GuardState): boole
   const root = norm(ctx.root);
   const keep = (reason: string): void => keptFolder(ctx, s.seen, path, reason);
   const here = norm(path);
-  if (root === here || root.startsWith(here + '/')) {
+  if (root === here || root.startsWith(here + '/') || sessionStandsIn(ctx, path)) {
     keep("this session's worktree");
     return false;
   }
@@ -2547,8 +2559,10 @@ function cleanRepoBranches(ctx: CommandContext, s: GuardState, o: OpenClone, g: 
           keptLine(ctx, `${b}${where}`, foreign, L);
           continue;
         }
-        const holder = listWorktrees(o.clone).find((w) => w.branch === b && !(s.dry !== undefined && o.removed.has(norm(w.path))));
-        const why = tipReason(o, L) ?? (holder === undefined ? undefined : `checked out in ${holder.path}`);
+        const inClone = listWorktrees(o.clone);
+        const holder = inClone.find((w) => w.branch === b && !(s.dry !== undefined && o.removed.has(norm(w.path))));
+        const bisect = bisecting(o.clone, inClone, b);
+        const why = tipReason(o, L) ?? (bisect !== undefined ? `being bisected in ${bisect}` : holder === undefined ? undefined : `checked out in ${holder.path}`);
         if (why !== undefined) {
           keptLine(ctx, `${b}${where}`, why, L);
           continue;
@@ -2560,7 +2574,7 @@ function cleanRepoBranches(ctx: CommandContext, s: GuardState, o: OpenClone, g: 
           keptLine(ctx, `${b}${where}`, again, now);
           continue;
         }
-        if (s.dry === undefined) execFileSync('git', ['update-ref', '-d', 'refs/heads/' + b, now], { cwd: o.clone, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+        if (s.dry === undefined) execFileSync('git', ['update-ref', '--no-deref', '-d', 'refs/heads/' + b, now], { cwd: o.clone, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
         cleanSay(ctx, `deleted branch ${b}${where}`, 'routine');
       }
       // the origin copy goes with a lease on the fetched sha; after a failed fetch it is not judged
@@ -2605,6 +2619,37 @@ export function cleanQuietly(ctx: CommandContext, fetched: 'ok' | 'failed' | 'no
     return undefined;
   }
   return seen.list;
+}
+
+/** The branch a bisect in the worktree whose git folder is `dir` started from, or undefined. git counts that branch as checked out until `git bisect reset`, and `update-ref -d` does not ask. */
+function bisectBranch(dir: string | undefined): string | undefined {
+  if (dir === undefined) return undefined;
+  try {
+    return readFileSync(`${dir}/BISECT_START`, 'utf8').trim();
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw e;
+  }
+}
+
+/** The worktree of `list`, of the clone at `clone`, that is bisecting from `branch`; one whose folder is missing is read from its record in the clone. File reads only. */
+function bisecting(clone: string, list: readonly PrunableEntry[], branch: string): string | undefined {
+  return list.find((w) => bisectBranch(w.prunable === undefined ? gitDirsOf(w.path)?.gitDir : adminFolderOf(clone, w.path)) === branch)?.path;
+}
+
+/** True when the session's folder is `path` or lies inside it; both are compared with their links and short names resolved, as far as they can be. */
+function sessionStandsIn(ctx: CommandContext, path: string): boolean {
+  if (ctx.sessionDir === undefined) return false;
+  const real = (p: string): string => {
+    try {
+      return norm(realpathSync.native(windowsForm(p)));
+    } catch {
+      return norm(windowsForm(p));
+    }
+  };
+  const at = real(ctx.sessionDir);
+  const dir = real(path);
+  return at === dir || at.startsWith(dir + '/');
 }
 
 /** The branch a worktree's stopped rebase is rebuilding, or undefined. */
@@ -2743,6 +2788,11 @@ function cleanDone(ctx: CommandContext, ref: string, templates: readonly string[
         keptLine(ctx, b, `being rebased in ${rebasing.path}`, tips.get(b));
         continue;
       }
+      const bisect = bisecting(ctx.root, after, b);
+      if (bisect !== undefined) {
+        keptLine(ctx, b, `being bisected in ${bisect}`, tips.get(b));
+        continue;
+      }
       const W = after.find((x) => x.branch === b);
       if (W !== undefined && W === after[0]) {
         keptLine(ctx, b, `checked out in ${W.path}`, tips.get(b));
@@ -2784,7 +2834,7 @@ function cleanDone(ctx: CommandContext, ref: string, templates: readonly string[
         }
         // D-03: a dry run names the delete as a successful one and deletes nothing
         if (s.dry === undefined) {
-          execFileSync('git', ['update-ref', '-d', 'refs/heads/' + b, L], { cwd: ctx.root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+          execFileSync('git', ['update-ref', '--no-deref', '-d', 'refs/heads/' + b, L], { cwd: ctx.root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
           dropSliceLine(ctx, id, b);
         }
         cleanSay(ctx, `deleted ${b} (was ${L})`, 'routine');
@@ -2922,6 +2972,11 @@ function cleanDropped(ctx: CommandContext, ref: string, templates: readonly stri
         keptLine(ctx, b, `being rebased in ${rebasing.path}`, tips.get(b)!.L ?? tips.get(b)!.R);
         continue;
       }
+      const bisect = bisecting(ctx.root, after, b);
+      if (bisect !== undefined) {
+        keptLine(ctx, b, `being bisected in ${bisect}`, tips.get(b)!.L ?? tips.get(b)!.R);
+        continue;
+      }
       if (W !== undefined && W === after[0]) {
         keptLine(ctx, b, `checked out in ${W.path}`, tips.get(b)!.L ?? tips.get(b)!.R);
         continue;
@@ -2983,7 +3038,7 @@ function cleanDropped(ctx: CommandContext, ref: string, templates: readonly stri
         try {
           // D-03: a dry run names the delete as a successful one and deletes nothing
           if (s.dry === undefined) {
-            execFileSync('git', ['update-ref', '-d', 'refs/heads/' + b, L], { cwd: ctx.root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+            execFileSync('git', ['update-ref', '--no-deref', '-d', 'refs/heads/' + b, L], { cwd: ctx.root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
             dropSliceLine(ctx, id, b);
           }
           cleanSay(ctx, `deleted ${b} (was ${L})`, 'routine');

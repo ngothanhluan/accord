@@ -33,9 +33,13 @@ export function repoRoot(cwd: string): string {
  */
 export function hookRoot(cwd: string): string | undefined {
   let at = cwd;
+  let last: string | undefined;
   try {
     for (;;) {
       const top = repoRoot(at);
+      // with GIT_DIR and GIT_WORK_TREE both set, git names that work tree from every folder, so a step that got no higher ends the walk
+      if (top === last) return undefined;
+      last = top;
       if (statSync(join(top, 'accord'), { throwIfNoEntry: false })?.isDirectory()) return top;
       at = dirname(top);
       if (at === top) return undefined;

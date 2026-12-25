@@ -1,9 +1,10 @@
 // The CLI tests import the built core, and nothing else checks the build's age: after an edit under
-// packages/core/src a run would test the old build and fail, or pass, for reasons the sources do not show. The root
-// config runs this as its second globalSetup, so `npm test` and `npx vitest run` both get the check, and it runs under
-// the machine-wide lock of test/lock.ts, so two runs never build the same folder at once. File times only approximate
-// what changed (a checkout can date every source after the build), so the check errs one way: an extra build costs a
-// few seconds, a missed one tests old code.
+// packages/core/src or packages/core/schemas (the sources import the schemas, so the build holds a copy) a run would
+// test the old build and fail, or pass, for reasons the sources do not show. The root config runs this as its second
+// globalSetup, so `npm test` and `npx vitest run` both get the check, and it runs under the machine-wide lock of
+// test/lock.ts, so two runs never build the same folder at once. File times only approximate what changed (a checkout
+// can date every source after the build), so the check errs one way: an extra build costs a few seconds, a missed one
+// tests old code.
 import { execSync } from 'node:child_process';
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -30,7 +31,7 @@ function tree(root: string, dir: string): string[] {
 export function staleCore(root: string): string | undefined {
   if (!existsSync(join(root, BUILD))) return `${BUILD} is missing`;
   // The folders count too: deleting a source moves only its folder's time.
-  const sources = ['packages/core/tsdown.config.ts', 'packages/core/package.json', ...tree(root, 'packages/core/src')];
+  const sources = ['packages/core/tsdown.config.ts', 'packages/core/package.json', ...tree(root, 'packages/core/src'), ...tree(root, 'packages/core/schemas')];
   const time = (path: string) => statSync(join(root, path)).mtimeMs;
   const built = time(BUILD);
   // An equal time counts as old: a file system with coarse times cannot tell which of the two came last.

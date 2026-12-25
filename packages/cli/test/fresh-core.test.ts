@@ -8,10 +8,12 @@ const BUILD = 'packages/core/dist/index.js';
 const SOURCES = [
   'packages/core/src/index.ts',
   'packages/core/src/gate/ready.ts',
+  // the sources import the schemas, so the build holds a copy of them
+  'packages/core/schemas/config.schema.json',
   'packages/core/tsdown.config.ts',
   'packages/core/package.json',
 ];
-const FOLDERS = ['packages/core/src', 'packages/core/src/gate'];
+const FOLDERS = ['packages/core/src', 'packages/core/src/gate', 'packages/core/schemas'];
 const OLD = new Date('2020-01-01T00:00:00Z');
 const BUILT = new Date('2020-01-02T00:00:00Z');
 const NEW = new Date('2020-01-03T00:00:00Z');

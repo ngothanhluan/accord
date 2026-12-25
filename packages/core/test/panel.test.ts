@@ -2731,7 +2731,7 @@ it('risk:regression the settings key opens the view and a saved preset colours t
 
 // ---- Phase 08.8.1-07 task 2: the whole settings view ----
 
-const inputOf = (h: Awaited<ReturnType<typeof host>>, key: string): Record<string, any> => h.nodes('Input').find((n) => n.props.key === key)?.props as Record<string, any>;
+const inputOf = (h: Awaited<ReturnType<typeof host>>, key: string): Record<string, any> => h.nodes('Input').find((n) => String(n.props.key).replace(/#\d+$/, '') === key)?.props as Record<string, any>;
 const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 5));
 const buttonOf = (h: Awaited<ReturnType<typeof host>>, key: string): Record<string, any> => h.buttons().find((b) => b.key === key) as Record<string, any>;
 // the pane of a claimed ticket with the settings view open

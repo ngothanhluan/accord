@@ -4,6 +4,21 @@
 
 Each section lists what changes for tickets in flight and for repositories pinned to an older accord. A release pull request copies the `## Unreleased` section into its `release:` commit body and renames the section to the release version. From 0.30.0 each entry has three parts, New, Changes to watch and Fixes, and `accord upgrade` shows the Changes to watch first; earlier entries are prose.
 
+## 0.38.1 — 2026-12-25
+
+### New
+
+- None.
+
+### Changes to watch
+
+- None.
+
+### Fixes
+
+- A text field of the pane shows what it holds after Enter. The marks, badges and colours of the settings and the search went blank until the next session, although the text was kept and saved.
+- A correction to the notes of 0.38.0: the waiting badge (`◇`, or your own) does not show while an agent waits for your answer to a permission prompt. Claude Code lists such an agent as running, so its row keeps the running sign.
+
 ## 0.38.0 — 2026-12-25
 
 ### New

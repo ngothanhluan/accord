@@ -18,7 +18,8 @@ export default defineConfig({
     pool: 'forks',
     maxWorkers: workers(process.env, availableParallelism()),
     // ST-LN-67: the cap is per run; this lock lets one run at a time hold the machine.
-    globalSetup: ['./test/lock.ts'],
+    // Second, so it builds under the lock: a core build older than its sources is rebuilt before any test.
+    globalSetup: ['./test/lock.ts', './test/fresh-core.ts'],
     // `--shard` splits the files by measured cost, not by count (test/shard.ts); without `--shard` nothing changes.
     sequence: { sequencer: WeightedSequencer },
     // Explicit list, not 'packages/*': the test-less packages/mcp stub is never a project.

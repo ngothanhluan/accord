@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { agentTargets, EPIC_ROLES, renderSkill, skillTargets, withoutMarker } from '../src/index.js';
+import { agents, agentTargets, EPIC_ROLES, renderSkill, skillTargets, withoutMarker } from '../src/index.js';
 import type { AccordConfig, SkillKey } from '../src/index.js';
 
 const config = (over: Partial<AccordConfig> = {}): AccordConfig =>
@@ -40,8 +40,9 @@ it('risk:security accord-judge renders with only Read Grep and Glob in every ren
 
   // the codex runtime gets no agent file
   expect(agentTargets(config({ runtimes: ['codex'] })).filter((f) => f.path.endsWith('accord-judge.md'))).toEqual([]);
-  // eleven agents render for the claude runtime
-  expect(agentTargets(config({ runtimes: ['claude'] }))).toHaveLength(11);
+  // with no `ui:` the claude runtime renders one agent per source, plus the final reviewer, a second render of the reviewer source
+  const names = [...Object.values(agents).map((source) => String(frontmatter(source).name)), 'accord-final-reviewer'];
+  expect(agentTargets(config({ runtimes: ['claude'] })).map((f) => f.path).sort()).toEqual(names.map((n) => `.claude/agents/${n}.md`).sort());
 
   const committed = readFileSync(new URL(AGENT_PATH, root), 'utf8');
   expect(committed).toMatch(/^tools: "Read, Grep, Glob"$/m);

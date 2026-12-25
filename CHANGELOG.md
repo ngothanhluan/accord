@@ -2,14 +2,14 @@
 
 Each section lists what changes for tickets in flight and for repositories pinned to an older accord. A release pull request copies the `## Unreleased` section into its `release:` commit body and renames the section to the release version. From 0.30.0 each entry has three parts, New, Changes to watch and Fixes, and `accord upgrade` shows the Changes to watch first; earlier entries are prose.
 
-## Unreleased
+## 0.38.0 — 2026-12-25
 
 ### New
 
 - The launcher keeps five cached versions of accord, the running one and the four others used last, so a version that a repository on this machine still uses is not removed because newer ones were installed.
 - Accord's hooks work from a nested git repository that holds no `accord/`, such as a private planning folder: they act on the accord repository around it, for the rules, the anchor, the stage line, the off switch, quiet mode and the worktree clean.
 - `accord worktree clean --log` prints what the cleans of session starts did on this machine, the last 200 lines and never fewer than all of the latest session start, and fetches, removes and locks nothing. The text of `accord dashboard` offers it in one line while the log holds an entry.
-- `accord gate done` reads the ticket it gates, its parent epic and its dependencies, and of every other ticket only its id and the test ids its scenarios name, with the same exit code and output as before.
+- `accord gate done` reads the ticket it gates, its parent epic and its dependencies, and of every other ticket only its id and the test ids its scenarios name, with the same exit code and output as before. In accord's own repository of 135 tickets it took 17.5 s instead of 20.8 s for one ticket and 7.1 s instead of 8.9 s for another (medians of three runs, both builds side by side on a busy machine).
 - `accord upgrade --push --expect <version> --commit <sha>`, the command `accord upgrade` prints, pushes the commit that was shown, and no other, and opens the pull request with the notes of the package as its body; without `gh`, or when `gh` fails, it prints the next step.
 - Both steps of the upgrade take `--expect <version>` and change nothing when another version runs, as when a runner starts another accord than the one asked for. The line that names a new release asks for that version.
 - The ticket tab of the pane shows the time each finished stage took, counted from commit times: every figure carries a tilde, since a commit says when work was recorded and not when it was done, a stretch of more than 60 minutes without a commit stands apart, and a stage without its boundary commit is left out. `accord show <id> --json` and `currentDetail` of `accord dashboard --json` carry the same text as `stageTimes`.

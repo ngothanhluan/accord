@@ -1,6 +1,6 @@
 {
   "config": {
-    "accord": "0.37.0",
+    "accord": "0.38.0",
     "design": {
       "tokens": "src/tokens.css"
     },

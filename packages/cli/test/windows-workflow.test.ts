@@ -44,7 +44,7 @@ const ci = load('ci.yml');
 
 /** The shard expression of ci.yml, read as the one windows.yml writes: the only difference allowed between the two test steps. */
 const CI_SHARD = '${{ matrix.target.shard }}/${{ matrix.target.of }}';
-const WINDOWS_SHARD = '${{ matrix.shard }}/5';
+const WINDOWS_SHARD = '${{ matrix.shard }}/8';
 /** What ci.yml's test step adds for the accord job (Phase 18 D-01) and its checkout ref: the other differences allowed between the two jobs. */
 const REPORT_FLAGS = ' --reporter=default --reporter=junit --outputFile.junit=node_modules/.cache/accord/junit.xml';
 const HEAD_REF = '${{ github.event.pull_request.head.sha || github.sha }}';
@@ -64,7 +64,7 @@ describe('windows.yml and ci.yml (D-01, D-02)', () => {
     expect(job['timeout-minutes']).toBe(30);
     expect(job.strategy?.['fail-fast']).toBe(false);
     expect(job.strategy?.matrix.node).toEqual([22, 24]);
-    expect(job.strategy?.matrix.shard).toEqual([1, 2, 3, 4, 5]);
+    expect(job.strategy?.matrix.shard).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
     expect(job.steps.at(-1)?.run).toBe(`npm test -- --shard=${WINDOWS_SHARD}`);
   });
 

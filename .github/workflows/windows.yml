@@ -19,15 +19,16 @@ concurrency:
   cancel-in-progress: false
 jobs:
   test:
-    name: test (windows-latest, ${{ matrix.node }}, ${{ matrix.shard }}/5)
+    name: test (windows-latest, ${{ matrix.node }}, ${{ matrix.shard }}/8)
     runs-on: windows-latest
-    # A hung test on a nightly run has no one watching; one shard took 5 to 10 minutes on 2026-11-19.
+    # A hung test on a nightly run has no one watching; with five shards one took 14 to 28
+    # minutes and then passed this limit with every test green (December 2026), so there are eight.
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         node: [22, 24]
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       # The sandboxes go to the drive the workspace is on (D:), not the runner's default temp folder on C:; measured
       # about 10% faster over the whole suite. Defender real-time scanning is already off on these runners.
@@ -45,4 +46,4 @@ jobs:
       - run: npm run build
       # Two forks on the 4-CPU runners (the default, half the CPUs): four forks finished the light shards faster but
       # doubled the heaviest file (worktree-clean.test.ts, 223 s to 453 s), which sets the length of a shard.
-      - run: npm test -- --shard=${{ matrix.shard }}/5
+      - run: npm test -- --shard=${{ matrix.shard }}/8

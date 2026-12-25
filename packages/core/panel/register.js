@@ -26,6 +26,13 @@ let settings = settingsOf(undefined);
 let settingsOpen = false;
 // Phase 08.8.1-07 L-02: the text typed into a settings field until it is submitted, by the field's key, and the newest refusal `{ key, text }`
 let drafts = {};
+// How often Enter was pressed in each text field. The host empties a field on Enter and fills it again only when the value drawn differs from the one drawn last under the same key, and the pane draws every typed letter,
+// so the kept text would never come back: each Enter gives the field a new key (seen live in Claude Code 2.1.358; the keyboard focus stays on the field).
+const entered = {};
+const fieldKey = (key) => (entered[key] === undefined ? key : `${key}#${entered[key]}`);
+const noteEnter = (key) => {
+  entered[key] = (entered[key] ?? 0) + 1;
+};
 let notice;
 // Phase 08.8.1-08 D-03: the one redraw timer, `{ timer, ms }`; undefined while nothing runs or plays
 let frame;
@@ -932,6 +939,7 @@ export function register(on) {
       };
       const submit = (key, apply) => (text) => {
         delete drafts[key];
+        noteEnter(key);
         const r = apply(text);
         if (r.settings !== undefined) settings = r.settings;
         notice = r.refused === undefined ? undefined : { key, text: r.refused };
@@ -939,7 +947,7 @@ export function register(on) {
       };
       const field = (key, label, value, apply) =>
         Input({
-          key,
+          key: fieldKey(key),
           label,
           value: drafts[key] ?? value,
           onInput: (text) => {
@@ -1322,7 +1330,7 @@ export function register(on) {
     // A drawn Input holds its value until the next draw, so every draw passes the stored text.
     const search = () =>
       Input({
-        key: 'search',
+        key: fieldKey('search'),
         label: 'Search',
         placeholder: 'ticket id or title, or a new request',
         // A-04 (probe row A4 `keys: field takes digits`): while a ticket is in flight the tab keys 1 and 2 exist, so the field takes focus only when clicked
@@ -1332,7 +1340,10 @@ export function register(on) {
           query = text;
           void $.ui.invalidate('ui.render');
         },
-        onSubmit: () => {},
+        onSubmit: () => {
+          noteEnter('search');
+          void $.ui.invalidate('ui.render');
+        },
       });
     if (v.message) {
       if (state === undefined) children.push(search());

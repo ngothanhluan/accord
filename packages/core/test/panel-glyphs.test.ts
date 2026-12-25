@@ -99,7 +99,8 @@ async function session(store: Map<string, unknown>, { unreadable = false, detail
     nodes('Button').find((n) => n.props.key === key)?.props.onPress();
     await flush();
   };
-  const input = (key: string): any => nodes('Input').find((n) => n.props.key === key)?.props;
+  // a field's key gets a `#n` after its n-th Enter
+  const input = (key: string): any => nodes('Input').find((n) => String(n.props.key).replace(/#\d+$/, '') === key)?.props;
   return {
     nodes,
     texts,
@@ -438,7 +439,7 @@ it('risk:regression a badge that is not accepted keeps the old one and says why 
   await h.submit('state:failed', 'abc');
   const red = h.nodes('Box').filter((b) => b.props.children.some((c: any) => c.type === 'Text' && c.props.color === 'red'));
   expect(red).toHaveLength(1);
-  expect(red[0].props.children[0].props.key).toBe('state:failed');
+  expect(red[0].props.children[0].props.key).toBe('state:failed#1');
   expect(h.input('state:failed').value).toBe('!!');
   await h.press('save');
   expect(store.get('settings')).toMatchObject({ marks: { 'state:failed': '!!' } });
@@ -482,4 +483,40 @@ it('risk:regression a row with a type mark and a badge reads badge, mark, name',
   await h.start('a1', 'accord-executor-ui');
   await h.end('a1', 'aborted');
   expect(h.row('executor-ui').text).toBe(`!! ${WRENCH} executor-ui`);
+});
+
+// The host's text field, as seen live in Claude Code 2.1.358: typing shows at once, Enter empties the field, and a drawn value replaces what the field holds only when it differs from the value drawn
+// before it under the same key. The pane draws each typed letter back, so after Enter the kept text is the value drawn last and the field stayed blank until the next session.
+it('risk:data-loss a settings field shows its kept text after Enter, and the old one after a refusal', async () => {
+  const h = await session(new Map());
+  await h.openSettings();
+  const held = new Map<string, { drawn: string; text: string }>();
+  const shown = (key: string): string => {
+    const p = h.input(key);
+    const f = held.get(p.key);
+    if (f === undefined || f.drawn !== p.value) held.set(p.key, { drawn: p.value, text: p.value });
+    return held.get(p.key)!.text;
+  };
+  const enter = async (key: string, text: string): Promise<string> => {
+    shown(key);
+    const p = h.input(key);
+    held.get(p.key)!.text = text;
+    p.onInput(text);
+    await flush();
+    shown(key);
+    held.get(p.key)!.text = '';
+    h.input(key).onSubmit(text);
+    await flush();
+    return shown(key);
+  };
+  expect(await enter('mark:executor', WRENCH)).toBe(WRENCH);
+  // the same text once more, and a refused one
+  expect(await enter('mark:executor', WRENCH)).toBe(WRENCH);
+  expect(await enter('mark:executor', 'abc')).toBe(WRENCH);
+  expect(await enter('state:failed', 'x!')).toBe('x!');
+  expect(await enter('place:title', '#4f8ef7')).toBe('#4f8ef7');
+  expect(await enter('custom:0', '#112233')).toBe('#112233');
+  await h.press('settings:back');
+  await h.press('tab:dashboard');
+  expect(await enter('search', 'login')).toBe('login');
 });

@@ -7,6 +7,13 @@ Each section lists what changes for tickets in flight and for repositories pinne
 ### New
 
 - A repository with two or more research tickets (lane R) reads them all with one set of git calls, whose number no longer grows with the tickets. Measured on a Windows machine with ten finished research tickets, `accord status` went from 75 git processes and 8.5 seconds to 24 and 3.4 seconds. A repository with one research ticket gains nothing: reading it takes two or three more git calls than before. `accord gate done` did not get faster either, and can take a few tenths of a second longer.
+- `accord round <id> --plan` prints `Kind: whole` or `Kind: diff`: whether the next plan critic reads the whole plan or only the change. `accord record round` writes the same word into the heading of the round.
+- `accord record mark` takes three more answers on plan and approach records: `withdrawn`, `repeated-as <round>.<n>` for a finding that a later round reports again, and `open <words>` when the owner keeps a finding open. The two critique skills now record every answer with this command, so no record is edited by hand. `repeated-as` is refused when it would take a data-loss or security finding that still blocks into one that is already fixed, withdrawn or dropped by the owner.
+- `accord gate deletions [--base <rev>]` lists each approved or done ticket that the branch deletes and that was not dropped first. It exits 0 when there is none, 1 when there is one and 2 when the check did not run.
+- `accord pr` prints a `create:` line, the whole `gh pr create` command with the draft flag and, for a later slice, the base. accord does not run it; the skills run it as printed.
+- `accord ci <id> --only-accord` waits for the accord check alone and ends with `accord check on <sha>: passed`, `failed: <rule ids>` or `not checked: <reason>`.
+- A refused `accord task-done` ends with `next:` lines that say what to do, at most one of them sending a new executor.
+- `accord diff-package` lists everyone to dispatch under `## Reviewers`, the integration reviewer (over 1500 changed lines) and the security reviewer included. With `--out` it also prints a `reviewers:` line and, when security is listed, a `security package:` line with the command that builds the second package.
 
 ### Changes to watch
 
@@ -15,10 +22,16 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - In rare histories where a merge dropped a ticket's own edit of a record, but the record still differs from what it was when the ticket started and from what the shared base with the default branch holds, the ticket can now read done.
 - The time of a research record's last change is now the latest author time among the ticket's own commits that changed it, merge commits not counted. In a history with many merges this can be later than before, so a ticket near its timebox can newly read over it.
 - The oldest git accord supports is 2.39, the git of Debian 12, and README now says so. An older git is not refused by any command.
+- Verify now runs `accord gate deletions`. It refuses the deletion of an approved research ticket (lane R), which only CI did before, and lets a finished ticket moved intact into `accord/archive/` pass. A check that could not run exits 2, and verify reports it as `deletion check: not checked`.
+- The generated CI workflow asks the same command in place of its own script, and a repository gets that with `accord upgrade`. CI then prints `no approved or done ticket is deleted` on each pass, where it printed nothing.
+- The command is stricter than the script it replaces. It refuses a finished ticket moved into the archive with another file mode, and it refuses the deletion or move of a ticket whose file name holds a double quote, a backslash or a control character, such as a line feed or an escape byte. A ticket whose frontmatter is not UTF-8 counts as approved.
+- The skills now quote commands, answers and lines that a repository gets only with this release and its version pin. Until the pin moves, its own release does not have them, and the skills say what to do then.
 
 ### Fixes
 
-- None.
+- A plan critique round after a Must was headed `(diff)`, although that round has to read the whole plan. `accord record round` now writes `(whole)` there.
+- Verify passed the deletion of an approved research ticket (lane R), which CI then refused.
+- Words given to `accord record mark`, `verdict` or `close` that held two long dashes in a row kept one of them, which the record reads as its own separator. Every dash that stands alone is now written as a hyphen.
 
 ## 0.38.1 — 2026-12-25
 

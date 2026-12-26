@@ -11,6 +11,7 @@ import type { CommandContext } from '../run.js';
 import { NOT_CHECKED } from './audit-health.js';
 import { gitClaimFactsMany, onePathCommits } from './claim-facts.js';
 import type { ClaimFacts } from './claim-facts.js';
+import { changedPerMergePair, chunks, namesPerCommit } from './git-batch.js';
 import { doneRef, gitDefaultRef, gitFilesAt, loadClaimView, sidePatterns, snapshotAt, withDefaultRef, withQueued } from './fs.js';
 import { readLensFiles } from './lens-files.js';
 import type { SideScan } from './fs.js';
@@ -184,8 +185,6 @@ function queuedCreatorFrom(tips: Map<string, Tip>, branch: string): string | und
   return undefined;
 }
 
-/** Draft paths per added-file log: the pathspec list stays far below the command line cap of about 32 K characters on Windows. */
-const DRAFT_PATHS_PER_LOG = 200;
 const FULL_SHA = /^[0-9a-f]{40,64}$/;
 /** The characters git prints unquoted in `--name-only` output, so a name in it is compared by exact equality; a draft path with any other is read by `creatorOf`. */
 const PLAIN_PATH = /^[A-Za-z0-9._/-]+$/;
@@ -194,7 +193,7 @@ const PLAIN_PATH = /^[A-Za-z0-9._/-]+$/;
  * Phase 08.9 D-02, D-03: `creatorOf(root, id, undefined)` for many drafts on the default branch at once; the value of every id equals what creatorOf returns, which stays untouched as the oracle.
  * The creator is the author of the oldest commit that added `accord/tickets/<id>.md` in HEAD's history under git's per-file history simplification (RESEARCH Pattern 4): from HEAD, a merge whose file equals
  * the file of one of its parents is followed through the first such parent only. That walk is replayed by claim-facts.ts's onePathCommits over the parent graph (one `log`), with the commits that add each
- * file from one `--diff-filter=A --full-history` log per 200 paths and what differs at each merge from one `diff-tree`; the author of each answer comes from one authorsOfShas call. A draft with no adding
+ * file from one `--diff-filter=A --full-history` log per chunk of paths (see chunks) and what differs at each merge from one `diff-tree`; the author of each answer comes from one authorsOfShas call. A draft with no adding
  * commit is undefined, as creatorOf says. A draft with two or more adding commits in the walk is read by creatorOf, because which of them git prints last depends on its date order, which the graph does not tell;
  * so are a draft whose path git would quote and an id that is no safe id (T-08.9-17), and with fewer than two drafts there is nothing to batch. A shared step that fails gives every draft creatorOf's answer.
  * Every value lives in the locals of this call (D-04).
@@ -230,24 +229,13 @@ export function creatorsOf(root: string, ids: readonly string[]): Map<string, st
     const merges = [...graph].filter(([, parents]) => parents.length > 1).map(([sha]) => sha);
     const nobody = new Set<string>();
     const winners = new Map<string, string>();
-    for (let at = 0; at < batchable.length; at += DRAFT_PATHS_PER_LOG) {
-      const part = batchable.slice(at, at + DRAFT_PATHS_PER_LOG);
-      const specs = part.map((id) => ':(literal)' + rel(id));
+    const spec = (id: string): string => ':(literal)' + rel(id);
+    for (const part of chunks(batchable, spec)) {
+      const specs = part.map(spec);
       const wroteBy = new Map<string, Set<string>>(part.map((id) => [rel(id), new Set<string>()]));
       const changedBy = new Map<string, Set<string>>(part.map((id) => [rel(id), new Set<string>()]));
       const log = git(root, ['-c', 'log.showSignature=false', 'log', '--no-show-signature', '--no-renames', '--full-history', '--diff-filter=A', '--format=%x01%H', '--name-only', 'HEAD', '--', ...specs]);
-      for (const record of log.split('\x01')) {
-        const lines = record.split('\n').map((l) => l.replace(/\r$/, ''));
-        const sha = lines[0].trim().toLowerCase();
-        if (sha === '') continue;
-        if (!FULL_SHA.test(sha)) throw new Error(`creatorsOf: unexpected log line ${JSON.stringify(lines[0])}`);
-        for (const name of lines.slice(1)) {
-          if (name === '') continue;
-          const into = wroteBy.get(name);
-          if (into === undefined) throw new Error(`creatorsOf: the log names a file nobody asked about: ${JSON.stringify(name)}`);
-          into.add(sha);
-        }
-      }
+      namesPerCommit(log, wroteBy, 'creatorsOf');
       if (merges.length > 0) {
         const out = execFileSync('git', ['diff-tree', '--stdin', '-m', '-r', '--name-only', '--no-renames', '--pretty=oneline', '--', ...specs], {
           cwd: root,
@@ -257,20 +245,7 @@ export function creatorsOf(root: string, ids: readonly string[]): Map<string, st
           env: { ...process.env, GIT_NO_LAZY_FETCH: '1' },
           input: merges.map((m) => m + '\n').join(''),
         });
-        let pair: string | undefined;
-        for (const raw of out.split('\n')) {
-          const line = raw.replace(/\r$/, '');
-          if (line === '') continue;
-          const into = changedBy.get(line);
-          if (into !== undefined) {
-            if (pair === undefined) throw new Error('creatorsOf: a file name before any merge');
-            into.add(pair);
-            continue;
-          }
-          const header = /^([0-9a-f]{40,64}) \(from ([0-9a-f]{40,64})\)(?: |$)/.exec(line);
-          if (header === null) throw new Error(`creatorsOf: unexpected diff-tree line ${JSON.stringify(line)}`);
-          pair = header[1] + ' ' + header[2];
-        }
+        changedPerMergePair(out, changedBy, 'creatorsOf');
       }
       for (const id of part) {
         const listed = onePathCommits(graph, head, '', nobody, wroteBy.get(rel(id))!, (merge, parent) => changedBy.get(rel(id))!.has(merge + ' ' + parent));

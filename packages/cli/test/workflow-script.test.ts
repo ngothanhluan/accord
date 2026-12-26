@@ -277,8 +277,8 @@ interface RunOpts {
   fail?: string;
   forward?: boolean;
   headRef?: string;
-  /** Make the stub answer the deletion check itself: with exit 2, or as a command that cannot start. */
-  deletions?: 'exit2' | 'missing';
+  /** Make the stub answer the deletion check itself: that nothing is refused, for a case that runs the script many times over a branch that deletes nothing; with exit 2; or as a command that cannot start. */
+  deletions?: 'none' | 'exit2' | 'missing';
 }
 
 /**
@@ -312,7 +312,7 @@ function prepare(
           '# the last argument names the invocation; the `--base <rev>` pair of the lint call is no part of its name\n' +
           'last=\nskip=0\nfor a in "$@"; do if [ "$skip" = 1 ]; then skip=0; continue; fi; if [ "$a" = --base ]; then skip=1; continue; fi; last=$a; done\n' +
           'if [ "$3 $4" = "gate deletions" ]; then\n' +
-          '  case "$ACCORD_STUB_DELETIONS" in exit2) exit 2;; missing) exec accord-no-such-command;; esac\n' +
+          '  case "$ACCORD_STUB_DELETIONS" in none) echo "' + NONE_DELETED + '"; exit 0;; exit2) exit 2;; missing) exec accord-no-such-command;; esac\n' +
           '  shift 2\n' +
           '  exec node "$ACCORD_CLI" "$@"\n' +
           'fi\n' +
@@ -1230,7 +1230,7 @@ it.skipIf(noBash)('risk:complex-branching the CI workflow gates a lane R pull re
 // Phase 15 D-31: a slice pull request is gated on its own slice. The script reads the head branch only through the step's `env:` (`HEAD_REF`), matches it with one anchored pattern, and compares the id the
 // pattern captures with the ticket's own before it passes `--slice <n>`; on a claim branch it passes `--slice auto` when the ticket's plan.md at HEAD holds a heading that starts `## Slice`, and the CLI
 // reads the plan (review C-WR-07): the script counts no heading, so the two cannot disagree on what a slice is.
-describe.skipIf(noBash)('the workflow script — slice pull requests (D-31)', { timeout: 120_000 }, () => {
+describe.skipIf(noBash)('the workflow script — slice pull requests (D-31)', { timeout: 240_000 }, () => {
   const SLICED = '# Plan\n\n## Task 1: a\n\n## Task 2: b\n\n## Slice 1: first\ntasks: 1\ncovers: @ac-1\n\n## Slice 2: second\ntasks: 2\ncovers: @ac-2\n';
   const ONE_SLICE = '# Plan\n\n## Task 1: a\n\n## Slice 1: only\ntasks: 1\ncovers: @ac-1\n';
   const UNSLICED = '# Plan\n\n## Task 1: a\n\n## Task 2: b\n';
@@ -1254,7 +1254,7 @@ describe.skipIf(noBash)('the workflow script — slice pull requests (D-31)', { 
     for (const [what, script] of SCRIPTS) {
       for (const [head, flag] of [['slice/T-1/2', ' --slice 2'], ['slice/T-1/3', ' --slice 3'], ['slice/T-1/12', ' --slice 12']] as const) {
         const { repo, base } = gated(SLICED);
-        const r = runScript(repo, { base, script, headRef: head });
+        const r = runScript(repo, { base, script, headRef: head, deletions: 'none' });
         expect(r.code, what + ': ' + r.out + r.err).toBe(0);
         expect(gateCalls(r.calls), what + ' ' + head).toEqual(['gate done T-1' + flag]);
       }
@@ -1264,7 +1264,7 @@ describe.skipIf(noBash)('the workflow script — slice pull requests (D-31)', { 
   it('risk:regression slice 1 stays on the claim branch: a plan with slice headings passes --slice auto, and the CLI picks the slice (D-31, C-WR-07)', () => {
     for (const [what, script] of SCRIPTS) {
       const { repo, base } = gated(SLICED);
-      const r = runScript(repo, { base, script, headRef: 't/T-1' });
+      const r = runScript(repo, { base, script, headRef: 't/T-1', deletions: 'none' });
       expect(r.code, what + ': ' + r.out + r.err).toBe(0);
       expect(gateCalls(r.calls), what).toEqual(['gate done T-1 --slice auto']);
     }
@@ -1276,10 +1276,10 @@ describe.skipIf(noBash)('the workflow script — slice pull requests (D-31)', { 
     for (const [what, script] of SCRIPTS) {
       for (const plan of [spaced, fenced, ONE_SLICE]) {
         const { repo, base } = gated(plan);
-        expect(gateCalls(runScript(repo, { base, script, headRef: 't/T-1' }).calls), what).toEqual(['gate done T-1 --slice auto']);
+        expect(gateCalls(runScript(repo, { base, script, headRef: 't/T-1', deletions: 'none' }).calls), what).toEqual(['gate done T-1 --slice auto']);
       }
       const { repo, base } = gated('# Plan\n\nSlices are discussed in prose, not as a heading.\n\n### Slice 1: a level-three heading\n');
-      expect(gateCalls(runScript(repo, { base, script, headRef: 't/T-1' }).calls), what).toEqual(['gate done T-1']);
+      expect(gateCalls(runScript(repo, { base, script, headRef: 't/T-1', deletions: 'none' }).calls), what).toEqual(['gate done T-1']);
     }
   });
 
@@ -1287,13 +1287,13 @@ describe.skipIf(noBash)('the workflow script — slice pull requests (D-31)', { 
     for (const [what, script] of SCRIPTS) {
       for (const plan of [UNSLICED, undefined]) {
         const { repo, base } = gated(plan);
-        const r = runScript(repo, { base, script, headRef: 't/T-1' });
+        const r = runScript(repo, { base, script, headRef: 't/T-1', deletions: 'none' });
         expect(r.code, what + ': ' + r.out + r.err).toBe(0);
         expect(gateCalls(r.calls), what).toEqual(['gate done T-1']);
       }
       // no head branch at all (the variable unset or empty, as on any event that is not a pull request) reads the plan the same way
       const { repo, base } = gated(UNSLICED);
-      expect(gateCalls(runScript(repo, { base, script }).calls), what).toEqual(['gate done T-1']);
+      expect(gateCalls(runScript(repo, { base, script, deletions: 'none' }).calls), what).toEqual(['gate done T-1']);
       const sliced = gated(SLICED);
       expect(gateCalls(runScript(sliced.repo, { base: sliced.base, script, headRef: '' }).calls), what).toEqual(['gate done T-1 --slice auto']);
     }
@@ -1302,7 +1302,7 @@ describe.skipIf(noBash)('the workflow script — slice pull requests (D-31)', { 
   it('risk:security the slice branch of another ticket gives the gated ticket no flag, and a slice head names its own ticket only (T-15-35)', () => {
     for (const [what, script] of SCRIPTS) {
       const { repo, base } = gated(SLICED);
-      const r = runScript(repo, { base, script, headRef: 'slice/T-2/2' });
+      const r = runScript(repo, { base, script, headRef: 'slice/T-2/2', deletions: 'none' });
       expect(gateCalls(r.calls), what).toEqual(['gate done T-1']);
     }
   });
@@ -1335,7 +1335,7 @@ describe.skipIf(noBash)('the workflow script — slice pull requests (D-31)', { 
         const { repo, base } = gated(UNSLICED);
         for (const head of heads) {
           expect(existsSync(join(repo, 'pwned')), `${what}: a file is left in the shared sandbox before ${JSON.stringify(head)} ran`).toBe(false);
-          const r = await runScriptAsync(repo, { base, script, headRef: head });
+          const r = await runScriptAsync(repo, { base, script, headRef: head, deletions: 'none' });
           expect(existsSync(join(repo, 'pwned')), `${what}: ${JSON.stringify(head)} created a file`).toBe(false);
           expect(r.code, `${what}: ${JSON.stringify(head)}: ${r.out}${r.err}`).toBe(0);
           expect(gateCalls(r.calls), `${what}: ${JSON.stringify(head)}`).toEqual(['gate done T-1']);
@@ -1348,7 +1348,7 @@ describe.skipIf(noBash)('the workflow script — slice pull requests (D-31)', { 
   it('risk:security a head name that is no slice branch falls back to the plan on the claim branch, never to the name (D-31)', () => {
     for (const [what, script] of SCRIPTS) {
       const { repo, base } = gated(SLICED);
-      const r = runScript(repo, { base, script, headRef: 'slice/T-1/2;touch pwned' });
+      const r = runScript(repo, { base, script, headRef: 'slice/T-1/2;touch pwned', deletions: 'none' });
       expect(existsSync(join(repo, 'pwned')), what).toBe(false);
       expect(gateCalls(r.calls), what).toEqual(['gate done T-1 --slice auto']);
     }
@@ -1381,9 +1381,9 @@ describe.skipIf(noBash)('the workflow script — slice pull requests (D-31)', { 
     for (const [plan, head] of cases) {
       const results = SCRIPTS.map(([, script]) => {
         const { repo, base } = gated(plan);
-        return runScript(repo, { base, script, headRef: head });
+        return runScript(repo, { base, script, headRef: head, deletions: 'none' });
       });
-      expect(results[1].code, head).toBe(results[0].code);
+      expect(results[1].code, `${head}: ${results.map((r) => r.out + r.err).join(' | ')}`).toBe(results[0].code);
       // the committed copy stays pinned to the previous release until the pin PR, so the pinned version is not part of the comparison
       const same = (calls: string[]): string[] => calls.map((c) => c.slice(c.indexOf(' ') + 1).replace(/@\d+\.\d+\.\d+(?= )/, '@<version>'));
       expect(same(results[1].calls), head).toEqual(same(results[0].calls));

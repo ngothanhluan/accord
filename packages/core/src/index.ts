@@ -211,7 +211,7 @@ export type { CloseAnswers, CloseFacts, CloseResult } from './cycle/close.js';
 export type { CycleFile, CycleProblem } from './cycle/spec.js';
 export { currentCycle, cycleView } from './cycle/view.js';
 export type { ArchivedGoal, CycleView, GoalRow, LiveGoal } from './cycle/view.js';
-export { LOCK_FILES, PR_LENS_IDS, PR_LENSES, checkCoverage, coverageOf, coverageSection, exemptCounts, exemptSection, lensesSection, readCoverage } from './lens/pr.js';
+export { LOCK_FILES, PR_LENS_IDS, PR_LENSES, checkCoverage, coverageOf, coverageSection, exemptCounts, exemptSection, lensesSection, readCoverage, INTEGRATION_LINES, reviewersSection } from './lens/pr.js';
 export type { ChangedFile, ExemptFile, PrLensId } from './lens/pr.js';
 export type { DiffFile, DiffHunk, Trigger } from './security/match.js';
 export { DEFAULT_SLOP, parseSlop, SLOP_FILE, slopFile, slopSpec, STRUCTURAL_KINDS } from './slop/spec.js';

@@ -33,7 +33,7 @@ import { printable as plainLine } from './ticket-shared.js';
 import { readRecorded } from './worktree.js';
 
 const cannot = (why: string) => `(cannot tell: ${why})`;
-const NONE = '(none: no pattern matched)';
+export const NONE = '(none: no pattern matched)';
 
 /** The line under `## Stat` that counts the record files `## Diff` leaves out (#522). */
 const recordsLine = (n: number): string =>

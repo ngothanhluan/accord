@@ -89,6 +89,8 @@ export const UI_REVIEWER = 'accord-reviewer-ui';
 // The final review's `ui` lens runs on the final reviewer's model, so it needs its own copy of the UI reviewer: the per-round copy runs on the cheaper reviewer model, and a ticket's closing UI judgement would
 // otherwise be the one final check on that model. It replaces the single UI reviewer the final review used before, and renders only when `ui.review` is set.
 export const UI_FINAL_REVIEWER = 'accord-final-reviewer-ui';
+/** The agent that lists the gray areas of a ticket for the discuss stage. It renders on the `planner` route, takes that route's additions and writes no file. */
+export const DISCUSSER_AGENT = 'accord-discusser';
 /** Every executor agent a session may be told to dispatch for a task: the plain one, and the UI one when `ui.build` is set. */
 export const EXECUTOR_AGENTS: readonly string[] = ['accord-executor', UI_EXECUTOR];
 /**
@@ -166,6 +168,19 @@ function toolProblem(role: AgentRole, entry: string): string | undefined {
   if (role === 'researcher') return RESEARCHER_NO_TOOLS + fix;
   const locked = AGENT_LOCKS[role].map((name) => name.toLowerCase());
   return toolNames(entry).some((name) => locked.includes(name.toLowerCase())) ? LOCK_RULE[role] + fix : undefined;
+}
+
+// The planner writes plan.md and direction.md, so a team may give it tools that write. The discusser writes no file, so it takes none of them, nor the planner's locked tools, nor `*`, which the host reads as every tool.
+const NOT_FOR_DISCUSSER: readonly string[] = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', ...AGENT_LOCKS.planner, '*'].map((name) => name.toLowerCase());
+
+/**
+ * True for an `agents.planner.tools` entry the discusser does not take; the whole entry is then left out. Its names are the ones the locks read and also the ones a plainer reading finds, in which a space
+ * separates two tools as a comma does and a specifier ends at its first `)`, so a tool cannot reach the discusser by being spelled in a way only one of the two readings sees.
+ */
+function writesOrRuns(entry: string): boolean {
+  const plain = entry.replace(/\([^)]*\)/g, ' ').split(/[()]/);
+  const names = [...toolNames(entry), ...plain].flatMap((piece) => piece.split(/[\s,]+/));
+  return names.some((name) => NOT_FOR_DISCUSSER.includes(name.toLowerCase()));
 }
 
 /** The name an inline server definition is written under, and its definition; a plain name has no definition. */
@@ -272,8 +287,9 @@ function toolList(authored: unknown): string[] {
  * `tools` is written only when the source authored one: an agent with none inherits every tool, and a `tools:` line would turn it into a narrow allowlist
  * (the researcher, T-11-05). Where there is one, the added tools follow the authored ones, and each server not already covered gets `mcp__<server>__*`, so it is reachable.
  * Empty lists and an absent entry give an empty object, so a config with no `agents:` renders every file as before.
+ * `leaveOut` names the added tools one agent of the role does not take, on top of the role's own lock.
  */
-export function agentFields(config: AccordConfig, routeKey: AgentRole, authored: Record<string, unknown>): AgentExtra {
+export function agentFields(config: AccordConfig, routeKey: AgentRole, authored: Record<string, unknown>, leaveOut: (entry: string) => boolean = () => false): AgentExtra {
   const add = config.agents?.[routeKey];
   if (add === undefined) return {};
   const out: AgentExtra = {};
@@ -284,7 +300,7 @@ export function agentFields(config: AccordConfig, routeKey: AgentRole, authored:
   if (authored.tools !== undefined && authored.tools !== null) {
     const tools = toolList(authored.tools);
     // D-02: a tool the role's rule forbids is left out, never thrown on, so gate done, init and the exempt-copies reader keep working on a bad entry; sync and lint report it.
-    for (const extra of add.tools ?? []) if (toolProblem(routeKey, extra) === undefined && !tools.includes(extra)) tools.push(extra);
+    for (const extra of add.tools ?? []) if (toolProblem(routeKey, extra) === undefined && !leaveOut(extra) && !tools.includes(extra)) tools.push(extra);
     for (const entry of servers) {
       const name = serverName(entry);
       if (!tools.includes('mcp__' + name + '__*') && !tools.includes('mcp__' + name)) tools.push('mcp__' + name + '__*');
@@ -337,7 +353,8 @@ export function agentTargets(config: AccordConfig): SkillFile[] {
     const { yaml } = source(key);
     const routeKey = yaml.route as RouteKey;
     // Phase 11 D-01: the additions of `agents.<route key>`; the judge and the foreign reviewer take none (NO_ADDITIONS; the judge has no `agents:` key at all, D-11).
-    const extra = (rk: RouteKey): AgentExtra => (NO_ADDITIONS.includes(key) || rk === 'judge' ? {} : agentFields(config, rk, yaml));
+    const leaveOut = yaml.name === DISCUSSER_AGENT ? writesOrRuns : undefined;
+    const extra = (rk: RouteKey): AgentExtra => (NO_ADDITIONS.includes(key) || rk === 'judge' ? {} : agentFields(config, rk, yaml, leaveOut));
     out.push({ path: agentDir + '/' + String(yaml.name) + '.md', text: renderAgent(key, route(routeKey), undefined, extra(routeKey)) });
     // Phase 11 D-07 (R15): the UI executor, rendered from the executor definition under the `executor` route, with the `ui.build` skill first.
     if (key === 'executor.md' && config.ui?.build !== undefined) {

@@ -90,6 +90,17 @@ describe('agents: each role gets exactly its own additions (11-ac-3, Security Ru
     expect(frontmatter(fileOf(final, 'accord-reviewer')).skills).toBeUndefined();
   });
 
+  it('risk:security skills and mcp servers of agents.planner reach accord-discusser, with the refusals of the planner (D-03)', () => {
+    const inline = { playwright: { type: 'http', url: 'https://example.test/mcp' } } as const;
+    const c = config({ agents: { planner: { skills: ['x'], mcp: ['docs', inline, { local: { type: 'stdio', command: 'x' } }] } } });
+    for (const name of ['accord-planner', 'accord-discusser']) {
+      expect(frontmatter(fileOf(c, name)).skills, name).toEqual(['x']);
+      expect(mcpOf(c, name), name).toEqual(['docs', inline]);
+      expect(toolsOf(c, name).endsWith('Glob' + (name === 'accord-planner' ? ', Write, Edit' : '') + ', mcp__docs__*, mcp__playwright__*'), name).toBe(true);
+    }
+    expect(agentsProblems(c).map((p) => p.entry)).toEqual(['local']);
+  });
+
   it('risk:regression an inline http, sse or ws definition renders as the one-key object and adds mcp__<name>__* (D-17 render half, 11-ac-3)', () => {
     const inline = { playwright: { type: 'http', url: 'https://example.test/mcp' } } as const;
     const fm = frontmatter(fileOf(config({ agents: { executor: { mcp: [inline] } } }), 'accord-executor'));

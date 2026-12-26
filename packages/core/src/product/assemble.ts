@@ -58,6 +58,7 @@ export const AGENT_CHANNELS: Readonly<Record<string, { command: string; role: Pr
   'accord-executor': { command: 'accord brief', role: 'executor' },
   'accord-executor-ui': { command: 'accord brief', role: 'executor' },
   'accord-planner': { command: 'accord related <id> --for planner', role: 'planner' },
+  'accord-discusser': { command: 'accord related <id> --for planner', role: 'planner' },
   'accord-reviewer': { command: 'accord review-package', role: 'reviewer' },
   'accord-final-reviewer': { command: 'accord review-package', role: 'reviewer' },
   'accord-final-reviewer-ui': { command: 'accord review-package', role: 'reviewer' },

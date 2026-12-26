@@ -322,7 +322,7 @@ export interface RecordMarkOptions {
   checked?: string;
 }
 
-const ANSWERS = 'fixed [<sha>], deferred, unverified <reason>, does-not-hold <path>:<line>, accepted-risk <why>, ambiguous ac-<n> <reading>, judge holds | unclear | drop <path>:<line> <evidence>, addressed <path>:<line>, not-addressed <path>:<line>, owner <words>, withdrawn, class patch | plan-gap | intent-gap';
+const ANSWERS = 'fixed [<sha>], deferred, unverified <reason>, does-not-hold <path>:<line>, accepted-risk <why>, ambiguous ac-<n> <reading>, judge holds | unclear | drop <path>:<line> <evidence>, addressed <path>:<line>, not-addressed <path>:<line>, owner <words>, withdrawn, repeated-as <r>.<n>, open <words>, class patch | plan-gap | intent-gap';
 const REF = /^([1-9][0-9]*)\.([1-9][0-9]*)$/;
 
 /** What a record verb works on: the kind of record (no kind flag means the review record), where it and the ledger are. */
@@ -450,6 +450,15 @@ function parseAnswer(words: string[], o: RecordMarkOptions): MarkAnswer {
     case 'withdrawn':
       if (rest.length > 0) throw new UsageError('withdrawn takes no words');
       return { answer: 'withdrawn' };
+    case 'repeated-as': {
+      const word = only('the later finding as <round>.<number>');
+      const to = REF.exec(word);
+      if (to === null) throw new UsageError(`${word} is no finding: name it <round>.<number>, for example 1.2`);
+      return { answer: 'repeated-as', round: Number(to[1]), n: Number(to[2]) };
+    }
+    case 'open':
+      need(1, "the owner's words");
+      return { answer: 'open', words: rest.join(' ') };
     case 'class': {
       const value = only('patch, plan-gap or intent-gap');
       if (value !== 'patch' && value !== 'plan-gap' && value !== 'intent-gap') throw new UsageError('class takes patch, plan-gap or intent-gap');

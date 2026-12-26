@@ -7,7 +7,7 @@ import { normaliseText } from '../load/frontmatter.js';
 import { headingKey, scan } from '../load/sections.js';
 import { ADVERSARIAL_LENS, BUILT_IN_LENS_NAMES } from '../lens/spec.js';
 import { parseLedger, SLOP_OK } from '../load/work.js';
-import type { Ledger, RoundRecord } from '../model/snapshot.js';
+import type { Ledger, RoundCycle, RoundFinding, RoundRecord } from '../model/snapshot.js';
 import { formatDelivered } from '../product/rules.js';
 import { formatRepoTips } from './repo-tip.js';
 import type { RepoTip } from './repo-tip.js';
@@ -17,6 +17,7 @@ import { SECRET_FIX, secretProblem } from '../product/secret.js';
 import { riskSet } from './answers.js';
 import { kindListText, KIND_SYNTAX } from './kinds.js';
 import type { RoundKind } from './next.js';
+import { readsOpen } from './plan-kind.js';
 import type { PlanKind } from './plan-kind.js';
 import { placeText, splitPlace } from './place.js';
 import { APPROACH_RISK_START, approachRiskPlace, cutFinding, cycleOpen, LENS_HEADING, parseRounds, readPlaces } from './record.js';
@@ -523,6 +524,8 @@ export type MarkAnswer =
   | { answer: 'addressed' | 'not-addressed'; place: string }
   | { answer: 'owner'; words: string }
   | { answer: 'withdrawn' }
+  | { answer: 'repeated-as'; round: number; n: number }
+  | { answer: 'open'; words: string }
   | { answer: 'class'; value: 'patch' | 'plan-gap' | 'intent-gap' };
 
 /** Where a refusal comes from: the answer typed, the record as it would read, or the ledger. */
@@ -556,15 +559,26 @@ export type MarkResult = { text: string; ledger?: LedgerAdd; summary: string } |
 export type LineResult = { text: string; summary: string } | { faults: MarkFault[] };
 
 const REVIEW_ANSWERS = new Set(['fixed', 'deferred', 'accepted-risk', 'ambiguous', 'judge', 'judge-drop', 'addressed', 'not-addressed', 'owner', 'class']);
-const PLAN_ANSWERS = new Set(['fixed', 'deferred', 'unverified', 'does-not-hold', 'accepted-risk', 'owner', 'withdrawn']);
+const PLAN_ANSWERS = new Set(['fixed', 'deferred', 'unverified', 'does-not-hold', 'accepted-risk', 'owner', 'withdrawn', 'repeated-as', 'open']);
 /** The states a critic's `withdrawn:` is taken from, by the reader's own names (`unverified` reads as open): a finding that is fixed, dropped by the owner, withdrawn or repeated is settled already. */
 const WITHDRAWABLE = new Set(['open', 'notHeld', 'accepted', 'deferred']);
 const SHA_ARG = /^[0-9a-f]{7,40}$/;
 const NO_PLACE_ARG = /^(?:none|n\/a|-|tbd|<.*>)$/i;
 
+/** True when a finding still holds a risk back from the approval: its line reads open or deferred. */
+const holds = (f: RoundFinding): boolean => readsOpen(f) || f.state === 'deferred';
+
+/** True when the finding a chain of `repeated as` from `f` ends at still blocks a risk: it holds, or it is repeated as a finding no later round has, which blocks too (classify, next.ts). */
+function endHolds(cycle: RoundCycle, f: RoundFinding, round: number): boolean {
+  const to = f.repeatedAs;
+  const next = to !== undefined && to.round > round ? cycle.rounds[to.round - 1]?.findings.find((x) => x.n === to.n) : undefined;
+  return next === undefined ? holds(f) || f.state === 'repeated' : endHolds(cycle, next, to!.round);
+}
+
 /** Free text as one segment of a record line: control characters dropped, a newline read as a space, the separator written as a hyphen; `quoted` also turns a double quote into a single one. */
 const segment = (s: string, quoted = false): string => {
-  const t = segmentText(clean(s.replace(/[\r\n\t]+/g, ' '))).replace(/\s+/g, ' ');
+  // spaces are collapsed first, and every dash that stands alone is replaced: two in a row, or one between other spaces, would otherwise leave a separator behind
+  const t = clean(s.replace(/[\r\n\t]+/g, ' ')).replace(/\s+/g, ' ').trim().replace(/(?<![^ ])—(?![^ ])/g, '-');
   return quoted ? t.replaceAll('"', "'") : t;
 };
 
@@ -603,7 +617,7 @@ const nameOf = (c: number, p: number, n: number, cycles: number): string => `${p
 
 /**
  * The record with the answer written on finding `ref` (`<round>.<n>`) of its cycle `opts.cycle` (the last one), or the faults that stop it. A review record is version 2; a plan or approach record is version 1. Only an open finding takes
- * a state (`withdrawn` also takes one that is answered or deferred, WITHDRAWABLE); a risk-marked finding is never deferred, accepted as a risk or called ambiguous; an answer that names a place needs a well-formed `<path>:<line>`. The result is read back with `parseRounds`: the finding reads as the answer
+ * a state (`withdrawn` also takes one that is answered or deferred, WITHDRAWABLE, and `repeated-as` any but the owner's drop and an earlier repeat); a risk-marked finding is never repeated into a settled one, deferred, accepted as a risk or called ambiguous; an answer that names a place needs a well-formed `<path>:<line>`. The result is read back with `parseRounds`: the finding reads as the answer
  * says, and no problem the record did not have is new (`opts.check`), so the verb never writes a file `accord round` would read with a record problem it caused.
  */
 export function markFinding(kind: RoundKind, recordText: string | undefined, ref: string, answer: MarkAnswer, opts: MarkOptions): MarkResult {
@@ -774,6 +788,28 @@ export function markFinding(kind: RoundKind, recordText: string | undefined, ref
       summary = 'withdrawn';
       break;
     }
+    case 'repeated-as': {
+      if (found.state === undefined || found.state === 'owner' || found.state === 'repeated') return refuse(`finding ${name} is ${shown(cut.state)}: repeated as is not written over the owner's drop, an earlier repeated as or a state accord cannot read`);
+      const target = `${answer.round}.${answer.n}`;
+      if (answer.round <= p) return refuse(`${target} is not in a later round than ${ref}: a finding is repeated as one a later round raised`);
+      const later = cycle.rounds[answer.round - 1]?.findings.find((f) => f.n === answer.n);
+      if (later === undefined) return refuse(`round ${answer.round} of cycle ${c + 1} holds no finding ${answer.n}: a finding is repeated as one the record holds`);
+      // the risk goes on to the later finding, so one that is settled already would take the finding off the approval with no fix
+      if (risky && holds(found) && !endHolds(cycle, later, answer.round)) {
+        return refuse(`finding ${name} is marked risk: data-loss or risk: security, or carries a finding that is: repeated as ${target} would close it, since what ${target} leads to is settled; fix ${name}`);
+      }
+      state = `repeated as ${target}`;
+      summary = state;
+      break;
+    }
+    case 'open': {
+      if (found.state !== 'open' && found.state !== 'notHeld') return refuse(`finding ${name} is ${shown(cut.state)}: the owner keeps an open finding open`);
+      const words = needText(answer.words.replaceAll('"', "'"), "the owner's words");
+      if (typeof words !== 'string') return words;
+      state = `open, owner: "${words}"`;
+      summary = 'open, owner';
+      break;
+    }
     case 'class': {
       head = head.replace(/^(\s*(?:[-*+] )?(?:Must|Should|Nice) [1-9][0-9]*)(?: \[(?:patch|plan-gap|intent-gap)\])?: /i, `$1 [${answer.value}]: `);
       summary = `class ${answer.value}`;
@@ -839,6 +875,10 @@ export function markFinding(kind: RoundKind, recordText: string | undefined, ref
           return line.includes(`[${answer.value}]:`);
         case 'withdrawn':
           return f.state === 'withdrawn' && f.risk === found.risk;
+        case 'repeated-as':
+          return f.state === 'repeated' && f.repeatedAs?.round === answer.round && f.repeatedAs.n === answer.n && f.risk === found.risk;
+        case 'open':
+          return f.state === 'open' && f.risk === found.risk;
       }
     })();
   if (!reads) return refuse(`finding ${name} does not read back from the record as the answer was written`, 'record', found.line);

@@ -31,3 +31,25 @@ it('risk:data-loss mark deferred over a BOM plus CRLF review record and ledger l
     cleanup(repo);
   }
 }, 120_000);
+
+const PLAN = 'accord/tickets/T-1/plan-review.md';
+
+it('risk:regression mark withdrawn, repeated-as and open over a BOM plus CRLF plan record leave it BOM plus CRLF', async () => {
+  const repo = reviewed('0.24.0', [{ lines: [should(1)] }], { unjudged: true });
+  try {
+    const record = ['Round record: 1', '', '## Round 1 (whole)', '', '1. Should — a — open', '2. Should — b — open', '3. Should — c — open', '', '## Round 2 (diff)', '', '1. Should — repeats 1.2: b — open', ''].join('\n');
+    writeFiles(repo, { [PLAN]: crlf(record) });
+    for (const args of [['1.1', 'withdrawn'], ['1.2', 'repeated-as', '2.1'], ['1.3', 'open', 'keep it']]) {
+      const answer = await run(['record', 'mark', 'T-1', ...args, '--plan'], repo);
+      expect(answer.err, args.join(' ')).toBe('');
+      expect(answer.code, args.join(' ')).toBe(0);
+      const text = read(repo, PLAN);
+      expect(text.startsWith(BOM), 'the byte order mark stays').toBe(true);
+      expect(text.indexOf(BOM, 1), 'the mark stands once').toBe(-1);
+      expect(loneLf(text), `${args[1]} leaves no LF line end without its CR`).toBe(false);
+    }
+    expect(read(repo, PLAN)).toBe(crlf(record.replace('a — open', 'a — withdrawn').replace('2. Should — b — open', '2. Should — b — repeated as 2.1').replace('c — open', 'c — open, owner: "keep it"')));
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);

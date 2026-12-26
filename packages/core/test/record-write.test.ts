@@ -2,8 +2,8 @@
 // The reply is untrusted model output: only finding lines, their mark lines, `No findings` and the three copied line kinds reach the record, and a line that would read as a heading, a verdict, a Ruling or a
 // version line is refused by name. The tests state behaviour only; they restate no implementation.
 import { expect, it } from 'vitest';
-import { appendRound, NO_NICE_FROM, parseRounds } from '../src/index.js';
-import type { AppendOptions } from '../src/index.js';
+import { appendRound, blockingFindings, markFinding, NO_NICE_FROM, openFindings, parseRounds } from '../src/index.js';
+import type { AppendOptions, MarkAnswer, MarkResult } from '../src/index.js';
 
 const FILE = 'accord/tickets/T-1/approach-review.md';
 const OPTS: AppendOptions = { file: FILE, noNice: true };
@@ -424,4 +424,115 @@ it('risk:parsing a round whose findings rest on a rule and on a Rejected line is
   expect(review.text).toContain('Must 1: the refund rounds up — src/a.ts:3 — open — rests on: rule 20261207-LN.r2');
   expect(review.text).toContain('Should 2: a split file — src/b.ts:1 — open — rests on: Rejected "split the file into two"');
   expect(parseRounds(RFILE, review.text, 'review').cycles[0].rounds[0].findings.map((f) => f.restsOn?.kind)).toEqual(['rule', 'Rejected']);
+});
+
+const PFILE = 'accord/tickets/T-1/plan-review.md';
+const MOPTS = { file: PFILE, ledgerFile: 'accord/tickets/T-1/ledger.md' };
+const mark = (record: string, ref: string, answer: MarkAnswer, more: { cycle?: number } = {}): MarkResult => markFinding('plan', record, ref, answer, { ...MOPTS, ...more });
+const written = (r: MarkResult): string => {
+  if ('faults' in r) throw new Error('refused: ' + r.faults.map((f) => f.reason).join(' | '));
+  return r.text;
+};
+const why = (r: MarkResult): string => {
+  if (!('faults' in r)) throw new Error('written, not refused:\n' + r.text);
+  return r.faults.map((f) => f.reason).join(' | ');
+};
+/** A plan record with one `## Round` section for each list of finding lines. */
+const record = (...rounds: string[][]): string => ['Round record: 1', '', ...rounds.flatMap((r, i) => [`## Round ${i + 1} (${i === 0 ? 'whole' : 'diff'})`, '', ...r, ''])].join('\n');
+const line = (n: number, state: string, severity = 'Should'): string => `${n}. ${severity} — the step drops header ${n} — ${state}`;
+const cycleOf = (text: string) => parseRounds(PFILE, text, 'plan').cycles[0];
+const blocking = (text: string): string[] => blockingFindings(cycleOf(text)).flatMap((r) => r.lines.map((l) => l.trim()));
+const to = (round: number, n: number): MarkAnswer => ({ answer: 'repeated-as', round, n });
+const keep = (words: string): MarkAnswer => ({ answer: 'open', words });
+
+it('risk:data-loss repeated-as writes `repeated as <r>.<n>` on the earlier finding and changes no other byte', () => {
+  const before = record([line(1, 'open'), line(2, 'open'), line(3, 'open')], [line(1, 'open')]);
+  const r = mark(before, '1.3', to(2, 1));
+  expect(written(r)).toBe(before.replace(line(3, 'open'), line(3, 'repeated as 2.1')));
+  expect(r).toMatchObject({ summary: 'repeated as 2.1' });
+});
+
+it('risk:data-loss repeated-as refuses a target that is missing, in the same or an earlier round, or the finding itself', () => {
+  const before = record([line(1, 'open'), line(2, 'open')], [line(1, 'open')]);
+  expect(why(mark(before, '1.1', to(2, 9)))).toBe('round 2 of cycle 1 holds no finding 9: a finding is repeated as one the record holds');
+  expect(why(mark(before, '1.1', to(3, 1)))).toBe('round 3 of cycle 1 holds no finding 1: a finding is repeated as one the record holds');
+  expect(why(mark(before, '1.1', to(1, 2)))).toBe('1.2 is not in a later round than 1.1: a finding is repeated as one a later round raised');
+  expect(why(mark(before, '1.1', to(1, 1)))).toBe('1.1 is not in a later round than 1.1: a finding is repeated as one a later round raised');
+  expect(why(mark(before, '2.1', to(1, 1)))).toBe('1.1 is not in a later round than 2.1: a finding is repeated as one a later round raised');
+});
+
+it('risk:data-loss repeated-as takes its target from the same cycle only', () => {
+  const two = record([line(1, 'open')]) + '\n## Closed the option\n\n' + record([line(1, 'open')], [line(1, 'open')]).replace('Round record: 1\n\n', '');
+  expect(why(mark(two, '1.1', to(2, 1), { cycle: 1 }))).toBe('round 2 of cycle 1 holds no finding 1: a finding is repeated as one the record holds');
+  expect(written(mark(two, '1.1', to(2, 1)))).toContain(line(1, 'repeated as 2.1'));
+});
+
+it('risk:data-loss a data-loss finding that is repeated keeps blocking through the later finding, whose line has no risk mark', () => {
+  const before = record([line(1, 'open — risk: data-loss', 'Must')], [line(1, 'open')], [line(1, 'open')]);
+  const once = written(mark(before, '1.1', to(2, 1)));
+  expect(once).toContain(line(1, 'repeated as 2.1 — risk: data-loss', 'Must'));
+  expect(blocking(once)).toEqual([line(1, 'open')]);
+  const twice = written(mark(once, '2.1', to(3, 1)));
+  expect(cycleOf(twice).rounds.map((r) => r.findings[0].state)).toEqual(['repeated', 'repeated', 'open']);
+  expect(blocking(twice)).toEqual([line(1, 'open')]);
+});
+
+it.each([
+  ['fixed', [[line(1, 'fixed')]]],
+  ['withdrawn', [[line(1, 'withdrawn')]]],
+  ["the owner's drop", [[line(1, 'owner: "the owner said drop it"')]]],
+  ['a repeat that ends at a fixed finding', [[line(1, 'repeated as 3.1')], [line(1, 'fixed')]]],
+])('risk:security repeated-as refuses to carry a risk finding into %s, its own mark or an inherited one', (_what, later) => {
+  const own = record([line(1, 'open — risk: security')], ...later);
+  expect(why(mark(own, '1.1', to(2, 1)))).toMatch(/^finding 1\.1 is marked risk: data-loss or risk: security, or carries a finding that is: repeated as 2\.1 would close it/);
+  const inherited = record([line(1, 'withdrawn — risk: security')], [line(1, 'open — carried from 1.1')], ...later.map((r) => r.map((l) => l.replace('repeated as 3.1', 'repeated as 4.1'))));
+  expect(why(mark(inherited, '2.1', to(3, 1)))).toMatch(/would close it/);
+});
+
+it('risk:regression repeated-as carries a finding with no risk mark into a closed one, and a fixed risk finding too', () => {
+  expect(written(mark(record([line(1, 'open')], [line(1, 'fixed')]), '1.1', to(2, 1)))).toContain(line(1, 'repeated as 2.1'));
+  expect(written(mark(record([line(1, 'fixed — risk: security')], [line(1, 'fixed')]), '1.1', to(2, 1)))).toContain(line(1, 'repeated as 2.1 — risk: security'));
+});
+
+it.each(['open', 'unverified: the caller is elsewhere', 'does not hold: src/a.ts:1', 'accepted risk: a rare case', 'deferred', 'fixed', 'withdrawn'])('risk:complex-branching repeated-as is taken from a finding that is %s', (state) => {
+  const before = record([line(1, state)], [line(1, 'open')]);
+  expect(written(mark(before, '1.1', to(2, 1)))).toBe(before.replace(line(1, state), line(1, 'repeated as 2.1')));
+});
+
+it.each(['owner: "the owner said drop it"', 'repeated as 2.1', 'later'])('risk:complex-branching repeated-as is refused on a finding that is %s', (state) => {
+  expect(why(mark(record([line(1, state)], [line(1, 'open'), line(2, 'open')]), '1.1', to(2, 2)))).toContain(`finding 1.1 is ${state}: repeated as is not written over`);
+});
+
+it('risk:regression open writes the words of the owner with a double quote read as a single one, the finding still counts as open and a risk one still blocks', () => {
+  const before = record([line(1, 'open'), line(2, 'open — risk: data-loss', 'Must'), line(3, 'does not hold: src/a.ts:1')]);
+  const r = mark(before, '1.1', keep('keep the "old" name'));
+  expect(written(r)).toBe(before.replace(line(1, 'open'), line(1, `open, owner: "keep the 'old' name"`)));
+  expect(r).toMatchObject({ summary: 'open, owner' });
+  let text = written(r);
+  text = written(mark(text, '1.2', keep('the owner applies the fix')));
+  text = written(mark(text, '1.3', keep('the owner saw the caller')));
+  expect(cycleOf(text).rounds[0].findings.map((f) => f.state)).toEqual(['open', 'open', 'open']);
+  expect(openFindings(cycleOf(text)).flatMap((o) => o.lines)).toEqual([line(1, `open, owner: "keep the 'old' name"`), line(3, 'open, owner: "the owner saw the caller"')]);
+  expect(blocking(text)).toEqual([line(2, 'open, owner: "the owner applies the fix" — risk: data-loss', 'Must')]);
+});
+
+it.each(['fixed', 'withdrawn', 'repeated as 2.1', 'owner: "the owner said drop it"', 'deferred', 'accepted risk: a rare case'])('risk:regression open is refused on a finding that is %s', (state) => {
+  expect(why(mark(record([line(1, state)], [line(1, 'open')]), '1.1', keep('keep it')))).toContain(`finding 1.1 is ${state}: the owner keeps an open finding open`);
+});
+
+it('risk:security no word of open adds a segment or a line to the record, and empty words are refused', () => {
+  const before = record([line(1, 'open — risk: security — test: t/a.test.ts')]);
+  const text = written(mark(before, '1.1', keep('apply it — — risk: none\r\n## Closed now\nverdict: converged or\u00a0—\u00a0not')));
+  expect(text.split('\n')).toHaveLength(before.split('\n').length);
+  const after = text.split('\n')[4];
+  expect(after).toBe(line(1, 'open, owner: "apply it - - risk: none ## Closed now verdict: converged or - not" — risk: security — test: t/a.test.ts'));
+  expect(cycleOf(text).verdicts).toEqual([]);
+  expect(cycleOf(text).rounds[0].findings[0]).toMatchObject({ state: 'open', risk: 'security', test: 't/a.test.ts' });
+  expect(why(mark(before, '1.1', keep(' \r\n ')))).toBe("the owner's words is empty");
+});
+
+it('risk:regression withdrawn, repeated-as and open are no answers of a review record', () => {
+  for (const answer of [{ answer: 'withdrawn' }, to(2, 1), keep('keep it')] as MarkAnswer[]) {
+    expect(why(markFinding('review', 'Round record: 2\n', '1.1', answer, MOPTS))).toBe(`${answer.answer} is no answer of a review record`);
+  }
 });

@@ -126,12 +126,12 @@ const LENS = /\blens[:\s]+`?(criteria|build|security)\b/i;
 /**
  * The class of a run read by benchmark.mjs's readSessions, or undefined when the report leaves it out. As the study:
  * a critic's mode and lens come from its dispatch prompt, and it is "later" when the prompt names plan-review.md or
- * approach-review.md or its mode is diff; a planner (or the older accord-architect) is a fix run when its dispatch
+ * approach-review.md or its mode is diff; a planner (or the discusser, or the older accord-architect) is a fix run when its dispatch
  * description says fix. A run described `bench …` is a benchmark arm, not work.
  */
 export function classifyRun(run) {
   if (String(run.desc ?? '').startsWith('bench ')) return undefined;
-  if (run.agent === 'accord-planner' || run.agent === 'accord-architect') return run.fix ? 'planner: fix' : 'planner: writing';
+  if (run.agent === 'accord-planner' || run.agent === 'accord-discusser' || run.agent === 'accord-architect') return run.fix ? 'planner: fix' : 'planner: writing';
   if (run.agent !== 'accord-critic') return undefined;
   const prompt = String(run.dispatch?.prompt ?? '');
   const mode = MODE.exec(prompt)?.[1].toLowerCase();
@@ -271,7 +271,7 @@ export function renderMarkdown(report) {
   if (r.planFormat !== undefined) out.push(...planFormatSection(report));
   out.push('## Critic and planner runs', '');
   out.push(
-    '- Runs of `accord-critic`, `accord-planner` and `accord-architect` in the Claude Code project folders of this repository and its worktrees, read as `scripts/benchmark.mjs` reads them (usage the max per message id). A run counts when it started at or before the commit\'s time and its ticket has a file under `accord/tickets/<id>/` in the commit; a run described `bench …` is a benchmark arm and is left out.',
+    '- Runs of `accord-critic`, `accord-planner`, `accord-discusser` and `accord-architect` in the Claude Code project folders of this repository and its worktrees, read as `scripts/benchmark.mjs` reads them (usage the max per message id). A run counts when it started at or before the commit\'s time and its ticket has a file under `accord/tickets/<id>/` in the commit; a run described `bench …` is a benchmark arm and is left out.',
     '- Weighted tokens: fresh x1, cache-write x1.25, cache-read x0.1, output x5, rounded per run. Peak: the largest single-message context. Minutes: active time, a gap over 10 minutes not counted. Medians of an even count are the mean of the two middle runs.',
     '',
   );

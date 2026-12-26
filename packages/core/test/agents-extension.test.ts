@@ -90,7 +90,7 @@ describe('agents: each role gets exactly its own additions (11-ac-3, Security Ru
     expect(frontmatter(fileOf(final, 'accord-reviewer')).skills).toBeUndefined();
   });
 
-  it('risk:security skills and mcp servers of agents.planner reach accord-discusser, with the refusals of the planner (D-03)', () => {
+  it('risk:security skills and mcp servers of agents.planner reach accord-discusser, with the refusals of the planner', () => {
     const inline = { playwright: { type: 'http', url: 'https://example.test/mcp' } } as const;
     const c = config({ agents: { planner: { skills: ['x'], mcp: ['docs', inline, { local: { type: 'stdio', command: 'x' } }] } } });
     for (const name of ['accord-planner', 'accord-discusser']) {

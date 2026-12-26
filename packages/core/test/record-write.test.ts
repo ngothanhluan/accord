@@ -46,6 +46,14 @@ it('risk:parsing the next round is appended after the record, numbered from 1, h
   expect(r.round).toBe(2);
 });
 
+it('risk:regression an approach round after one with a Must is headed (diff), whatever plan kind the host passes', () => {
+  const first = ok(appendRound('approach', undefined, '1. Must — the option drops a caller\n   rests on: ac-1\n', OPTS)).text;
+  for (const opts of [OPTS, { ...OPTS, planKind: 'whole' as const }]) {
+    const r = ok(appendRound('approach', first, '1. Should — the cache can go stale\n   rests on: ac-1\n', opts));
+    expect(r.text.slice(first.length)).toContain('## Round 2 (diff)\n');
+  }
+});
+
 it('risk:parsing a round after a ## Closed line starts at round 1 of the next cycle (10-ac-22, D-14)', () => {
   const first = ok(appendRound('approach', undefined, REPLY, OPTS)).text + '\n## Closed the option: the owner\'s no\n';
   const r = ok(appendRound('approach', first, '1. Should — the new option misses the export caller\n   rests on: ac-1\n', OPTS));

@@ -1192,7 +1192,6 @@ it('risk:data-loss the drop steps carry the research records the default branch 
         besidePath('new', 'ids.md'),
         besidePath('pickup', 'ids.md'),
         '.claude/skills/accord-resolve-pr/ids.md',
-        '.claude/skills/accord-upgrade/ids.md',
         besidePath('verify', 'ids.md'),
         '.claude/skills/accord/ids.md',
       ]),
@@ -1468,7 +1467,7 @@ it('ac-4 a lane M ticket moved to lane S at intent is changed in place and no sk
   const offenders: string[] = [];
   for (const render of renders) {
     const ids = render.filter((f) => f.path.endsWith('/ids.md'));
-    expect(ids.length, 'ids.md is rendered in accord, accord-debug and accord-upgrade for each skill folder').toBeGreaterThanOrEqual(6);
+    expect(ids.length, 'ids.md is rendered in accord, accord-debug and accord-resolve-pr for each skill folder').toBeGreaterThanOrEqual(6);
     for (const f of ids) {
       const at = f.text.indexOf('\n## Moving to lane S\n');
       if (at < 0) {
@@ -1767,7 +1766,7 @@ it('risk:data-loss a listed research record the branch adds counts as the ticket
   const bad: string[] = [];
   for (const render of renders) {
     const ids = render.filter((f) => f.path.endsWith('/ids.md'));
-    expect(ids.length, 'ids.md is rendered in accord, accord-debug and accord-upgrade for each skill folder').toBeGreaterThanOrEqual(6);
+    expect(ids.length, 'ids.md is rendered in accord, accord-debug and accord-resolve-pr for each skill folder').toBeGreaterThanOrEqual(6);
     for (const f of ids) {
       const at = f.text.indexOf('\n## Moving to lane S\n');
       if (at < 0) {

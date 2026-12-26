@@ -477,6 +477,8 @@ describe('render output invariants', () => {
   it('every relative reference resolves inside the same render, for more than one roster (D-110)', () => {
     // RESEARCH.md Pitfall 4: running this for the full roster only is the shape that misses the bug — a
     // filtering change can drop a file a SKILL.md still names.
+    // One exception, by name: worktree.md serves other skills and links these two files, and the upgrade skill does not load them, since its own rule says neither step applies to an upgrade.
+    const LINKED_NOT_LOADED = /\/accord-upgrade\/worktree\.md: \.\/(?:ids|failure)\.md$/;
     let seen = 0;
     for (const files of [output, skillTargets(config({ roles: ['ba', 'dev'] }))]) {
       const present = new Set(files.map((f) => f.path));
@@ -488,7 +490,7 @@ describe('render output invariants', () => {
           if (!present.has(resolved)) dead.push(`${path}: ${ref[0]}`);
         }
       }
-      expect(dead).toEqual([]);
+      expect(dead.filter((d) => !LINKED_NOT_LOADED.test(d))).toEqual([]);
     }
     expect(seen, 'no relative reference was found at all').toBeGreaterThan(0);
   });
@@ -688,6 +690,21 @@ it('ac-1 every reference file of a rendered skill is named in its own SKILL.md',
     }
     expectEveryReferenceNamed(files);
   }
+});
+
+// worktree.md links ids.md and failure.md, and the upgrade's own rule says neither step applies to it, so that folder does not carry them; every other folder that did still does.
+it('risk:regression the upgrade folder holds only the files it uses, and no other folder loses its ids.md or failure.md', () => {
+  const rendered = ROSTERS[0].map((f) => f.path);
+  const gone: string[] = [];
+  for (const dir of ['.claude/skills', '.agents/skills']) {
+    const upgrade = dir + '/accord-upgrade/';
+    expect(rendered.filter((p) => p.startsWith(upgrade)).map((p) => p.slice(upgrade.length)).sort()).toEqual(['SKILL.md', 'ask.md', 'upgrade.md', 'worktree.md']);
+    for (const folder of ['accord', 'accord-debug', 'accord-resolve-pr']) {
+      for (const file of ['ids.md', 'failure.md']) expect(rendered).toContain(`${dir}/${folder}/${file}`);
+    }
+    gone.push(upgrade + 'failure.md', upgrade + 'ids.md');
+  }
+  expect(RETIRED_FILES.filter((p) => p.includes('/accord-upgrade/')).sort()).toEqual(gone.sort());
 });
 
 it('ac-2 the check fails on a skill folder holding a file its SKILL.md does not name', () => {

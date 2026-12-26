@@ -68,6 +68,10 @@ export const RETIRED_SKILL_FOLDERS: Readonly<Record<string, readonly string[]>> 
   'accord-verify': ['SKILL.md', 'ask.md', 'ci.md', 'deferred.md', 'failure.md', 'finish.md', 'ids.md', 'resume.md', 'verify-ci.md', 'verify-deferred.md', 'verify-writer.md', 'worktree.md', 'writer.md'],
 };
 
+// `accord-upgrade` still renders. From v0.8.0 to v0.38.1 it also loaded these two files, only because worktree.md links them, while its own rule told the agent to use neither, so every upgrade read
+// them for nothing. `skills sync` and `accord upgrade` remove an intact copy and keep an edited one.
+const UPGRADE_RETIRED: readonly string[] = ['failure.md', 'ids.md'];
+
 export const RETIRED_FILES: readonly string[] = [
   agentDir + '/accord-architect.md',
   agentDir + '/accord-auditor.md',
@@ -75,6 +79,7 @@ export const RETIRED_FILES: readonly string[] = [
   ...['.claude/skills', '.agents/skills'].flatMap((dir) =>
     Object.entries(RETIRED_SKILL_FOLDERS).flatMap(([folder, held]) => held.map((file) => dir + '/' + folder + '/' + file)),
   ),
+  ...['.claude/skills', '.agents/skills'].flatMap((dir) => UPGRADE_RETIRED.map((file) => dir + '/accord-upgrade/' + file)),
 ];
 
 // Phase 11 Security Ruling (T-11-02): the foreign reviewer routes to `reviewer` and the judge to its own `judge` key (Phase 10 D-11), but their guarantee is that no text in a pull request can make

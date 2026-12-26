@@ -504,13 +504,10 @@ describe('render output invariants', () => {
   });
 
   it('no rendered text sends its reader to a file that exists only in this repository', () => {
-    // Two forms of one defect. `packages/` is accord's own monorepo layout, which an npx user does not
-    // have; `prototype-header.html` is a template that ships but that no shipped command writes into a
-    // user's repository. Either way the reader is told to open something they cannot reach.
-    // If a later phase's `accord init` scaffolds the header template into a user repository, the second
-    // literal comes off this list in the same change that makes the reference true — never before.
+    // `packages/` is accord's own monorepo layout, which an npx user does not have, so a reader told to
+    // open it cannot reach it.
     // Guarded against a vacuous pass by the `has files to check` case at the top of this describe.
-    const REPO_ONLY = ['packages/', 'prototype-header.html'];
+    const REPO_ONLY = ['packages/'];
     const offenders: string[] = [];
     for (const { path, text } of output) {
       text.split('\n').forEach((line, i) => {

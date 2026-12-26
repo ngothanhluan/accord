@@ -3221,6 +3221,15 @@ it('risk:regression same-session skill lines say it in plain words and route.md 
   for (const [path, text] of epics) expect(text, path).toContain('`/accord pick-up <id>`');
 });
 
+// The record reader takes four forms of `rests on:` in lane S, the two quotes of the ticket and the two product grounds every lane has, so the lane S grammar names all four.
+it('risk:regression the lane S record grammar names every ground its reader takes', () => {
+  const text = flatS(besidePath('new', 'lane-s.md'));
+  const grammar = text.slice(text.indexOf('**Grammar.**'), text.indexOf('5. **Verdict.**'));
+  expect(grammar.length, 'the Grammar bullet of lane-s.md is missing').toBeGreaterThan(0);
+  const grounds = ['`rests on: rule <id>`', 'business rule the review package delivered', '`rests on: Rejected "<quote>"`', 'a line under Rejected', '`rests on: Understood "<quote>"`', '`rests on: Done when "<quote>"`'];
+  expect(grounds.filter((g) => !grammar.includes(g))).toEqual([]);
+});
+
 // Phase 10 plan 10-19 (10-ac-17, D-14): the epic's size is stated once, in lane.md; new.md and new-epic.md state no number of their own, and new.md holds no line saying lane P is not built.
 it('risk:regression the epic size is stated once in lane.md and new.md says nothing of a lane P (10-ac-17, D-14)', () => {
   const all = skillTargets({ ...config, runtimes: ['claude', 'codex', 'cursor', 'copilot'] });
@@ -3230,7 +3239,7 @@ it('risk:regression the epic size is stated once in lane.md and new.md says noth
     const lane = flatText(besidePath('new', 'lane.md', dir));
     const nw = flatText(stagePath('new', undefined, dir));
     const epic = flatText(stagePath('new', 'epic', dir));
-    if (lane.split('three to ten').length !== 2) bad.push(dir + ' lane.md does not state the epic size exactly once');
+    if (lane.split('two to ten').length !== 2) bad.push(dir + ' lane.md does not state the epic size exactly once');
     for (const [name, text] of [['new.md', nw], ['new-epic.md', epic]] as const) {
       if (/\b(?:\d+|two|three|ten) to (?:\d+|two|three|ten)(?: related)? stories/i.test(text)) bad.push(dir + ' ' + name + ' states a number of stories of its own');
       if (!text.includes('./lane.md')) bad.push(dir + ' ' + name + ' does not point to ./lane.md for the size');

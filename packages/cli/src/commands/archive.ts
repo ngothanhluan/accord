@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DEFAULT_SUBJECTS, finishedWhy, lintSnapshot, loadSnapshot, prTitleProblem, renderSubject, SAFE_ID, selectArchive } from '@accord-dev/accord-core';
+import { FULL_SHA, DEFAULT_SUBJECTS, finishedWhy, lintSnapshot, loadSnapshot, prTitleProblem, renderSubject, SAFE_ID, selectArchive } from '@accord-dev/accord-core';
 import type { ArchiveHeld } from '@accord-dev/accord-core';
 import { defaultTicketsWithRecords } from '../load/archive-facts.js';
 import { gitDefaultRef, loadRefInput, UsageError } from '../load/fs.js';
@@ -66,7 +66,7 @@ function ticketOf(path: string): string | undefined {
  * SAFE_ID, and a destination that already exists in `parentSha`, are refused before anything is written.
  */
 export function archiveCommit(root: string, parentSha: string, ids: readonly string[], subject: string): string {
-  if (!/^[0-9a-f]{40,64}$/.test(parentSha)) throw new UsageError('not a commit hash: ' + plain(parentSha) + NOTHING);
+  if (!FULL_SHA.test(parentSha)) throw new UsageError('not a commit hash: ' + plain(parentSha) + NOTHING);
   for (const id of ids) if (!SAFE_ID.test(id)) throw new UsageError('not a safe ticket id: ' + plain(id) + NOTHING);
   const wanted = new Set(ids);
   const moves = entriesUnder(root, parentSha, TICKETS).filter((e) => {

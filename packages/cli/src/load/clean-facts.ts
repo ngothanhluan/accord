@@ -50,7 +50,7 @@ export interface ResearchAnswers {
 }
 
 /** A full object name: the only text that is written to a stdin line of git here. */
-const FULL_SHA = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
+const OBJECT_ID = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
 /** Characters that give a branch name a meaning to `git rev-parse` beyond a ref name (revision syntax); such a name is left to today's read. */
 const REVISION_SYNTAX = /[\s^~:?*[\\]|\.\.|@\{/;
 
@@ -108,10 +108,10 @@ export function readCleanFacts(root: string, ref: string): CleanFacts {
     reach = null;
     const t = table();
     const head = t?.get(ref);
-    if (t === null || head === undefined || head.type !== 'commit' || !FULL_SHA.test(head.oid)) return reach;
+    if (t === null || head === undefined || head.type !== 'commit' || !OBJECT_ID.test(head.oid)) return reach;
     const tips = new Set<string>();
     for (const [name, e] of t) {
-      if (e.type === 'commit' && FULL_SHA.test(e.oid) && (name.startsWith('refs/heads/') || name.startsWith('refs/remotes/origin/'))) tips.add(e.oid);
+      if (e.type === 'commit' && OBJECT_ID.test(e.oid) && (name.startsWith('refs/heads/') || name.startsWith('refs/remotes/origin/'))) tips.add(e.oid);
     }
     try {
       const out = git(root, ['rev-list', '--stdin'], [...tips, '^' + head.oid].map((l) => l + '\n').join(''));
@@ -124,6 +124,8 @@ export function readCleanFacts(root: string, ref: string): CleanFacts {
 
   return {
     localTip(branch) {
+      // no caller reaches this guard today: every caller passes a branch name git listed itself, and git gives no branch such a name.
+      // It stays because the function is exported, and a name with revision syntax would make git answer another question.
       if (branch === '' || REVISION_SYNTAX.test(branch)) return undefined;
       const t = table();
       if (t === null) return undefined;
@@ -136,13 +138,13 @@ export function readCleanFacts(root: string, ref: string): CleanFacts {
     },
     onRef(sha) {
       const lower = sha.toLowerCase();
-      if (!FULL_SHA.test(lower)) return undefined;
+      if (!OBJECT_ID.test(lower)) return undefined;
       const r = reached();
       if (r === null || !r.tips.has(lower)) return undefined;
       return !r.unreached.has(lower);
     },
     commitsOf(raws) {
-      const asked = [...new Set(raws.filter((r) => FULL_SHA.test(r)))];
+      const asked = [...new Set(raws.filter((r) => OBJECT_ID.test(r)))];
       const answers = new Map<string, string | null>();
       if (asked.length === 0) return answers;
       let out: string[];
@@ -163,7 +165,7 @@ export function readCleanFacts(root: string, ref: string): CleanFacts {
       if (research !== undefined) return research ?? undefined;
       research = null;
       // only a full sha and a safe ticket id reach a stdin line (T-08.9-34)
-      const asked = [...new Map(items.filter((i) => FULL_SHA.test(i.tip) && SAFE_ID.test(i.id)).map((i) => [i.tip + ':' + i.id, i])).values()];
+      const asked = [...new Map(items.filter((i) => OBJECT_ID.test(i.tip) && SAFE_ID.test(i.id)).map((i) => [i.tip + ':' + i.id, i])).values()];
       if (asked.length === 0) return undefined;
       let texts: (string | undefined)[];
       try {
@@ -174,7 +176,7 @@ export function readCleanFacts(root: string, ref: string): CleanFacts {
       const tickets = new Map<string, string | null>();
       const specs = new Map<string, string>();
       const head = table()?.get(ref);
-      const defaultSha = head !== undefined && head.type === 'commit' && FULL_SHA.test(head.oid) ? head.oid : undefined;
+      const defaultSha = head !== undefined && head.type === 'commit' && OBJECT_ID.test(head.oid) ? head.oid : undefined;
       asked.forEach((i, n) => {
         const text = texts[n];
         tickets.set(i.tip + ':' + i.id, text ?? null);
@@ -209,7 +211,7 @@ export function readCleanFacts(root: string, ref: string): CleanFacts {
     },
     notOnOrigin(tips) {
       if (lacking !== undefined) return lacking ?? undefined;
-      const wanted = [...new Set(tips.filter((t) => FULL_SHA.test(t)))];
+      const wanted = [...new Set(tips.filter((t) => OBJECT_ID.test(t)))];
       if (wanted.length === 0) return new Map();
       lacking = null;
       const t = table();
@@ -222,7 +224,7 @@ export function readCleanFacts(root: string, ref: string): CleanFacts {
       const origin = new Set<string>();
       for (const [name, e] of t) {
         if (!name.startsWith('refs/remotes/origin/')) continue;
-        if (e.type !== 'commit' || !FULL_SHA.test(e.oid)) return undefined;
+        if (e.type !== 'commit' || !OBJECT_ID.test(e.oid)) return undefined;
         origin.add(e.oid);
       }
       const parents = new Map<string, string[]>();
@@ -255,7 +257,7 @@ export function readCleanFacts(root: string, ref: string): CleanFacts {
       if (tree !== undefined) return tree ?? undefined;
       tree = null;
       const head = table()?.get(ref);
-      if (head === undefined || head.type !== 'commit' || !FULL_SHA.test(head.oid)) return undefined;
+      if (head === undefined || head.type !== 'commit' || !OBJECT_ID.test(head.oid)) return undefined;
       try {
         const line = git(root, ['cat-file', '--batch-check'], head.oid + '^{tree}\n').split(/\r?\n/)[0] ?? '';
         if (/^[0-9a-f]{40}([0-9a-f]{24})? tree \d+$/.test(line)) tree = line.slice(0, line.indexOf(' '));

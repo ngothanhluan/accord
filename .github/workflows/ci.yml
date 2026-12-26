@@ -146,12 +146,40 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test -- --shard=${{ matrix.shard }}/2
+  git239:
+    name: batched git readers on git 2.39
+    # README states git 2.39 as the oldest supported git (Debian 12). The readers that ask git about many tickets in
+    # one call lean on the shape of its answer, so their tests run here against their per-ticket readers. The image,
+    # not this job, decides the git version: the first step after the checkout fails on any other.
+    runs-on: ubuntu-latest
+    container: node:22-bookworm
+    steps:
+      - uses: actions/checkout@v7
+      - name: the image's git is a 2.39
+        run: |
+          git --version
+          git --version | grep -E '^git version 2\.39(\.|$)'
+      - run: npm ci
+      - run: npm run build
+      - run: >-
+          npm test --
+          packages/cli/test/audit-spawns.test.ts
+          packages/cli/test/claim-facts.test.ts
+          packages/cli/test/claim-facts-many.test.ts
+          packages/cli/test/claim-ruleset.test.ts
+          packages/cli/test/git-batch.test.ts
+          packages/cli/test/lane-r.test.ts
+          packages/cli/test/research-batch.test.ts
+          packages/cli/test/research-batch-histories-1.test.ts
+          packages/cli/test/research-batch-histories-2.test.ts
+          packages/cli/test/research-batch-shapes.test.ts
+          packages/cli/test/research-budget.test.ts
   ci-ok:
     name: ci-ok
     # The one check to read or to require: it fails when any job above failed or was cancelled. The macOS job counts
     # only on a release pull request, where it runs; elsewhere it is skipped by its condition.
     if: always()
-    needs: [static, test, examples, macos]
+    needs: [static, test, examples, macos, git239]
     runs-on: ubuntu-latest
     steps:
       - name: every job passed

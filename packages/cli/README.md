@@ -34,7 +34,7 @@ AI coding agents produce features that pass their own tests and still miss what 
 
 ### 1. Requirements
 
-Node 22.12 or newer. Run accord through npx with an exact version, so nothing needs installing:
+Node 22.12 or newer and git 2.39 or newer. Run accord through npx with an exact version, so nothing needs installing:
 
 ```sh
 npx --yes @accord-dev/accord@0.38.1 <command>

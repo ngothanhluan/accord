@@ -62,6 +62,7 @@ export type {
   PlanFix,
   PlanHunk,
 } from './model/snapshot.js';
+export { FULL_SHA, FULL_SHA_SOURCE } from './model/sha.js';
 export { loadSnapshot, withArchive } from './load/snapshot.js';
 export { debugHeadings, debugOpen, UNFINISHED_MARKER, unfinishedEpisode, unfinishedLine } from './load/unfinished.js';
 export { isResearchPath, isResearchRecord, recordHeaderFaults, RESEARCH_DIR } from './load/research.js';

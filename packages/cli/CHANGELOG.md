@@ -4,6 +4,24 @@
 
 Each section lists what changes for tickets in flight and for repositories pinned to an older accord. A release pull request copies the `## Unreleased` section into its `release:` commit body and renames the section to the release version. From 0.30.0 each entry has three parts, New, Changes to watch and Fixes, and `accord upgrade` shows the Changes to watch first; earlier entries are prose.
 
+## Unreleased
+
+### New
+
+- A repository with two or more research tickets (lane R) reads them all with one set of git calls, whose number no longer grows with the tickets. Measured on a Windows machine with ten finished research tickets, `accord status` went from 75 git processes and 8.5 seconds to 24 and 3.4 seconds. A repository with one research ticket gains nothing: reading it takes two or three more git calls than before. `accord gate done` did not get faster either, and can take a few tenths of a second longer.
+
+### Changes to watch
+
+- A research record that was edited and then put back exactly as it was no longer counts as the ticket's result, for a finished ticket too. A ticket with no other record of its own then reads not done; writing the record's outcome into the record and committing it settles that.
+- A research ticket read from its own branch reads not done once that branch has merged the default branch back and the default branch already held the record's text, after a squash merge, a rebase merge or the same edit made there. The default branch still reads the ticket done.
+- In rare histories where a merge dropped a ticket's own edit of a record, but the record still differs from what it was when the ticket started and from what the shared base with the default branch holds, the ticket can now read done.
+- The time of a research record's last change is now the latest author time among the ticket's own commits that changed it, merge commits not counted. In a history with many merges this can be later than before, so a ticket near its timebox can newly read over it.
+- The oldest git accord supports is 2.39, the git of Debian 12, and README now says so. An older git is not refused by any command.
+
+### Fixes
+
+- None.
+
 ## 0.38.1 — 2026-12-25
 
 ### New

@@ -118,6 +118,7 @@ it('risk:regression accord pr ST-9 --slice 1 for a tools slice prints the reposi
   expect(res.out.split('\n').filter((l) => l !== '')).toEqual([
     expect.stringMatching(/^title: ST-9: .* \(slice 1 of 2\)$/),
     `body-file: ${file}`,
+    expect.stringMatching(/^create: gh pr create --repo acme\/tools --head slice\/ST-9\/1 --base main --draft --title "ST-9: .* \(slice 1 of 2\)" --body-file /),
     'template: none (another repository)',
     'repository: acme/tools',
     'head: slice/ST-9/1',
@@ -139,6 +140,7 @@ it('risk:regression the base of a later slice in tools is the previous slice of 
   const third = await run(['pr', 'ST-9', '--slice', '3'], r.svc);
   expect(third.code, third.out + third.err).toBe(0);
   expect(third.out).toContain('\nhead: slice/ST-9/3\nbase: slice/ST-9/1\n');
+  expect(third.out).toContain('\ncreate: gh pr create --repo acme/tools --head slice/ST-9/3 --base slice/ST-9/1 --draft --title ');
   expect(bodyOf(r)).toContain('Deploy order:\n1. tools (slice 1)\n2. this repository (slice 2)\n3. tools (slice 3)\n');
 }, 120_000);
 

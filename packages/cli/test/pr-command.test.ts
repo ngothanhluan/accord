@@ -45,12 +45,13 @@ it('risk:complex-branching accord pr writes a body from the team template that h
 
   const lines = r.out.trimEnd().split('\n');
   const file = /^body-file: (.+)$/m.exec(r.out)?.[1] ?? '';
-  expect(lines.map((l) => l.split(':')[0])).toEqual(['title', 'body-file', 'template', 'remaining']);
+  expect(lines.map((l) => l.split(':')[0])).toEqual(['title', 'body-file', 'create', 'template', 'remaining']);
   expect(lines[0]).toBe('title: T-1: Export');
   expect(file).not.toBe('');
   expect(file).not.toContain('\\');
-  expect(lines[2]).toBe('template: .github/pull_request_template.md');
-  expect(lines[3]).toBe('remaining: Screenshots');
+  expect(lines[2].startsWith('create: gh pr create --draft --title "T-1: Export" --body-file ')).toBe(true);
+  expect(lines[3]).toBe('template: .github/pull_request_template.md');
+  expect(lines[4]).toBe('remaining: Screenshots');
 
   const body = readFileSync(file, 'utf8');
   for (const text of ['T-1', 'Export', 'Owners can export their report as CSV.', 'export writes a csv', 'commas are escaped']) expect(body, text).toContain(text);
@@ -235,7 +236,7 @@ it('risk:regression accord pr LOGIN-1 and accord pr build LOGIN-1 print the same
   expect(built.code, built.out + built.err).toBe(0);
   expect(built.out).toBe(bare.out);
   expect(readFileSync(bodyFile(repo, 'T-1'), 'utf8')).toBe(bodyBare);
-  expect(bare.out).toMatch(/^title: T-1: Export\nbody-file: .+\ntemplate: .github\/pull_request_template.md\nremaining: Screenshots\n$/);
+  expect(bare.out).toMatch(/^title: T-1: Export\nbody-file: .+\ncreate: gh pr create --draft --title "T-1: Export" --body-file .+\ntemplate: .github\/pull_request_template.md\nremaining: Screenshots\n$/);
 
   const help = await run(['pr', '--help'], repo);
   expect(help.code, help.out + help.err).toBe(0);

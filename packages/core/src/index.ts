@@ -305,6 +305,8 @@ export { claimsFileHash, claimsHash, claimsOf, claimsReplyHash, claimsReplyHead,
 export type { Claim, ClaimVerdict } from './pr/claims.js';
 export { deployOrderBlock, epicBody, fillTemplate, findTemplate, prFacts, prTitle, prTitleProblem, restrictedSliceTitle, sliceBlock, sliceFacts, sliceTitle, templateSections, titleWithKey, todaysBody } from './pr/template.js';
 export type { PrFacts, SlicePart, TemplateSection } from './pr/template.js';
+export { createLine } from './pr/create-line.js';
+export type { CreateLineParts } from './pr/create-line.js';
 export { closingWord, ISSUE_LINK_MAX, ISSUE_NUMBER, ISSUE_REPO, issueLink, trackerKeyOf, trackerLine, withTrackerLine } from './pr/tracker-line.js';
 export type { ClosingWord } from './pr/tracker-line.js';
 // Phase 15 D-06: the measured size of a slice.

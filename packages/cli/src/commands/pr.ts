@@ -1,10 +1,10 @@
 // Phase 8.1 D-01, D-03: `accord pr <id>` builds the title and the body file of a ticket's pull request and prints them; the skills at the pull request sites only pass them to
-// `gh pr create --title <title> --body-file <file>`. The body comes from the team's script (`pr.command`, only after `accord trust`), which replaces the template entirely; else from the
+// `gh pr create`, by running the `create:` line printed with them. The body comes from the team's script (`pr.command`, only after `accord trust`), which replaces the template entirely; else from the
 // repository's PR template with every heading kept and what the ticket knows filled in; else it is today's fixed body. It reads the repository and writes files under .git: it never calls `gh` (D-03); only `--update` (`prUpdate`), which reads an open pull request and writes its body, and `ready` do.
 import { existsSync, lstatSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { FULL_SHA, ADVERSARIAL_LENS, BUSINESS_RULES_FILE, GLOSSARY_FILE, blockChange, claimPinBefore, claimsFileHash, claimsHash, claimsOf, claimsReplyHash, claimsReplyHead, claimsText, closingWord, deployOrderBlock, earlierSlicesSection, epicBody, fillTemplate, findTemplate, normaliseText, prFacts, prTitle, productPrBlock, parseRepoUrl, prTitleProblem, restrictedSliceTitle, SAFE_BRANCH, firstMainSlice, isCiFile, outsideCriteria, ownerAcceptsSection, ownerDecisionFor, PR_BODY_BLOCK_FROM, readClaimsReply, renderBlock, replaceBlock, reviewFinding, sliceBlock, sliceBudget, sliceFacts, sliceScope, sliceTitle, titleWithKey, todaysBody, trackerKeyOf, trackerLine, undeclaredFiles, withTrackerLine, workOf } from '@accord-dev/accord-core';
-import type { PrFacts, SliceHome, SlicePart } from '@accord-dev/accord-core';
+import { FULL_SHA, ADVERSARIAL_LENS, BUSINESS_RULES_FILE, GLOSSARY_FILE, blockChange, claimPinBefore, claimsFileHash, claimsHash, claimsOf, claimsReplyHash, claimsReplyHead, claimsText, closingWord, createLine, deployOrderBlock, earlierSlicesSection, epicBody, fillTemplate, findTemplate, normaliseText, prFacts, prTitle, productPrBlock, parseRepoUrl, prTitleProblem, restrictedSliceTitle, SAFE_BRANCH, firstMainSlice, isCiFile, outsideCriteria, ownerAcceptsSection, ownerDecisionFor, PR_BODY_BLOCK_FROM, readClaimsReply, renderBlock, replaceBlock, reviewFinding, sliceBlock, sliceBudget, sliceFacts, sliceScope, sliceTitle, titleWithKey, todaysBody, trackerKeyOf, trackerLine, undeclaredFiles, withTrackerLine, workOf } from '@accord-dev/accord-core';
+import type { CreateLineParts, PrFacts, SliceHome, SlicePart } from '@accord-dev/accord-core';
 import { gitBranchCommits, gitDefaultRef, gitFilesAt, gitTracked, mergeBaseOf, UsageError, withQueued } from '../load/fs.js';
 import { ghFirstLine, ghRepoOf, ghRepoOfDeclared, ghRun } from '../load/gh.js';
 import { originOf } from '../load/repos.js';
@@ -15,6 +15,7 @@ import { branchRef, gitSliceSize, sliceHomeOf, sliceRange } from '../load/slice-
 import { runTeamCommand } from '../load/team-run.js';
 import type { CommandContext } from '../run.js';
 import { renderedFilesOf } from './branch-fact.js';
+import { quote } from './brief.js';
 import { withNext } from './next-action.js';
 import { syncBody } from './pr-body-sync.js';
 import { defaultBranch, newestOf } from './pr-wait.js';
@@ -162,7 +163,7 @@ function criteriaLink(ctx: CommandContext, id: string, slug: string): { link: st
 
 /**
  * Phase 08.9.3 D-03, D-08: the pull request of a slice built in another repository. Its body is the slice block, the deploy order and the `Ticket:` line: no template and no `pr.command` of either repository is read (the
- * other repository needs nothing of accord, and this one's template describes this repository's change). Besides `title:`, `body-file:` and `template: none (another repository)` it prints what the skill gives
+ * other repository needs nothing of accord, and this one's template describes this repository's change). Besides `title:`, `body-file:` and `template: none (another repository)` it prints the `create:` line and what that line gives
  * `gh pr create --repo`: `repository: <owner>/<repo>` (from the declared remote), `head: slice/<id>/<n>` and `base:`, the previous slice of that repository's branch, or for its first slice that repository's default branch read in
  * its stored clone. A remote that is not github.com, or a default branch that cannot be read, is exit 2 with nothing written.
  * When `criteriaLink` restricts, the whole pull request holds no ticket text: the title is the id and the slice number, and the `Delivers` block and the `Ticket:` line carry the link.
@@ -198,8 +199,10 @@ function otherRepositoryPr(
   if (closing !== undefined && 'line' in closing) body = withTrackerLine(body, closing.line);
   else if (closing !== undefined) ctx.stderr.write(shown(`warning: tracker: ${closing.problem} - no closing line was added`) + '\n');
   writeFileSync(where, body);
+  const bodyFile = where.replaceAll('\\', '/');
   ctx.stdout.write(`title: ${title}\n`);
-  ctx.stdout.write(`body-file: ${where.replaceAll('\\', '/')}\n`);
+  ctx.stdout.write(`body-file: ${bodyFile}\n`);
+  ctx.stdout.write(createLine({ title, bodyFile, draft: true, repo: slug, head: home.branch, base }, quote) + '\n');
   ctx.stdout.write('template: none (another repository)\n');
   ctx.stdout.write(`repository: ${slug}\n`);
   ctx.stdout.write(`head: ${home.branch}\n`);
@@ -403,7 +406,7 @@ function claimCheck(
   ctx: CommandContext,
   snapshot: CommandContext['snapshot'],
   id: string,
-  at: { part: SlicePart | undefined; marked: boolean; title: string; where: string; check: boolean; reply?: string; cwd?: string },
+  at: { part: SlicePart | undefined; marked: boolean; title: string; where: string; opens: Opens; check: boolean; reply?: string; cwd?: string },
 ): number {
   const say = (line: string): void => void ctx.stdout.write(line + '\n');
   const sliceFlag = at.part === undefined ? '' : ` --slice ${at.part.n}`;
@@ -437,8 +440,10 @@ function claimCheck(
     return 1;
   }
   const opening = (): void => {
+    const bodyFile = at.where.replaceAll('\\', '/');
     say(`title: ${at.title}`);
-    say(`body-file: ${at.where.replaceAll('\\', '/')}`);
+    say(`body-file: ${bodyFile}`);
+    say(createLine({ title: at.title, bodyFile, ...at.opens }, quote));
   };
   if (at.check) {
     const slice = at.part === undefined ? undefined : at.part.n;
@@ -614,8 +619,29 @@ function refuseOutside(ctx: CommandContext, id: string, missing: readonly { path
   return 1;
 }
 
+/** What the `create:` line holds beside the title and the body file. */
+type Opens = Pick<CreateLineParts, 'draft' | 'head' | 'base'>;
+
 /**
- * Print `title:`, `body-file:`, then `template: <path>` (or `script: pr.command`, or `template: none`) and one `remaining:` line per section of the template nobody could fill, in that
+ * A ticket read from a backlog branch (an epic, a queued draft) is opened from that branch onto the default one, ready at once. In this checkout a later slice stands on the branch of the slice before it,
+ * and a slice and a lane M, L or P ticket are drafts, which verify marks ready.
+ */
+function opensAs(
+  ctx: CommandContext,
+  frontmatter: { type?: string; lane?: string },
+  at: { backlog: string | undefined; home: SliceHome | undefined; sliced: boolean },
+): Opens {
+  if (at.backlog !== undefined) {
+    const base = defaultBranch(ctx);
+    return { draft: false, head: at.backlog, ...(base === undefined ? {} : { base }) };
+  }
+  const { type, lane } = frontmatter;
+  const draft = type !== 'epic' && (at.sliced || lane === 'M' || lane === 'L' || lane === 'P');
+  return { draft, ...(at.home?.previous === undefined ? {} : { base: at.home.previous.branch }) };
+}
+
+/**
+ * Print `title:`, `body-file:`, the `create:` line, then `template: <path>` (or `script: pr.command`, or `template: none`) and one `remaining:` line per section of the template nobody could fill, in that
  * order, and write the body to `<git-path>/accord-pr-<id>.md` (one per worktree, never tracked, overwritten on each run). Exit 2 for an id that is no ticket here or on a backlog branch,
  * for a title the quoted `gh` argument cannot carry, and for everything `pr.command` and `pr.template` can get wrong.
  * Phase 15 D-06, SC-2: with `--slice <n>` the pull request is slice n's: the title ends `(slice <n> of <m>)`, the body opens with `Slice <n> of <m>`, the criteria that slice delivers and its measured size,
@@ -651,9 +677,10 @@ export function pr(ctx: CommandContext, id: string, options: { slice?: string; c
   const collapsed = marked !== undefined && slice !== undefined && sliceScope(snapshot, id, slice.n)?.widened === true;
   const named = collapsed ? undefined : part;
   let title = prTitle(id, facts.title, named, key);
+  const opens = opensAs(ctx, ticket.frontmatter, { backlog: queued ? snapshot.queued?.[id]?.branch : undefined, home, sliced: slice !== undefined });
   if (options.check === true && options.checked !== undefined) throw new UsageError('--check and --checked are two steps: run --check, have the judge read the claims file, then run --checked <reply>');
   if (options.check === true || options.checked !== undefined) {
-    return claimCheck(ctx, snapshot, id, { part, marked: marked !== undefined, title, where, check: options.check === true, ...(options.checked === undefined ? {} : { reply: options.checked }), ...(cwd === undefined ? {} : { cwd }) });
+    return claimCheck(ctx, snapshot, id, { part, marked: marked !== undefined, title, where, opens, check: options.check === true, ...(options.checked === undefined ? {} : { reply: options.checked }), ...(cwd === undefined ? {} : { cwd }) });
   }
   if (slice !== undefined && part !== undefined && home?.repo !== undefined) {
     return otherRepositoryPr(ctx, snapshot, id, { slice, part, facts, home: { ...home, repo: home.repo }, title, where, order });
@@ -724,8 +751,10 @@ export function pr(ctx: CommandContext, id: string, options: { slice?: string; c
   if (marked !== undefined) writeFileSync(gitFileOf(ctx, id, 'generated.md'), body);
   if (marked !== undefined && !claimed) writeFileSync(gitFileOf(ctx, id, 'check'), JSON.stringify({ hash: claimsHash([]), head: git(ctx.root, ['rev-parse', 'HEAD']).trim() }) + '\n');
   if (!claimed) {
+    const bodyFile = where.replaceAll('\\', '/');
     ctx.stdout.write(`title: ${title}\n`);
-    ctx.stdout.write(`body-file: ${where.replaceAll('\\', '/')}\n`);
+    ctx.stdout.write(`body-file: ${bodyFile}\n`);
+    ctx.stdout.write(createLine({ title, bodyFile, ...opens }, quote) + '\n');
   }
   ctx.stdout.write(source + '\n');
   for (const heading of remaining) ctx.stdout.write(`remaining: ${shown(heading)}\n`);

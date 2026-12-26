@@ -13,8 +13,8 @@ Run `accord related <id> --for critic --out critic-input.md` first: every critic
   first, second, third, fifth and seventh checks under `Mode plan:` and one
   only the fourth and sixth;
 - one more critic, lens `security`, for a plan of any size whose ticket
-  touches auth, money, migration, or data deletion, or whose plan touches a
-  path under `sensitive:` in `accord/config.yml`, so at most three.
+  touches auth, money, migration, data deletion, or a path under `sensitive:`
+  in `accord/config.yml`, or whose plan touches a path listed there, so at most three.
 
 A critic running every check or the first group, and every `diff` critic,
 checks the plan against every Decision and every Correction of the ticket.

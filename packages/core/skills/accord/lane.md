@@ -32,8 +32,8 @@ lane S or M however many files it touches. The owner may override. An epic holds
 
 ## Lifts to lane M
 
-Any of these lifts S to M, and nothing else: a public interface or schema changes; a listed sensitive area, or
-auth, money, migration or data deletion, is touched; more than one plausible reading, where a reading one question settles
+Any of these lifts S to M, and nothing else: a public interface or schema changes; auth, money, migration, data
+deletion, or a path under `sensitive:` in `accord/config.yml`, is touched; more than one plausible reading, where a reading one question settles
 stays lane S; the expected files, not counting test files and the copies accord itself generates, number more
 than 5 or span more than 3 code areas, a code area being a file's folder cut to its first four path segments.
 

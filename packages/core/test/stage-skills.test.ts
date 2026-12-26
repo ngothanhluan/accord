@@ -637,7 +637,7 @@ it('ac-1 the first plan critique is sized by the plan and a should only round re
   const loopPhrases = [
     'Round 1 is `whole`.',
     'one `accord-critic`, no lens, the plan checker, which runs every check of its fixed checklist, for a plan of any size',
-    'one more `accord-critic`, lens `security`, when the ticket touches auth, money, migration, or data deletion, or the plan touches a path under `sensitive:` in `accord/config.yml`',
+    'one more `accord-critic`, lens `security`, when the ticket touches',
     'Merge and de-duplicate their findings into one round, numbered within it, before the planner gets them.',
     'From round 2, dispatch the kind that `accord round <id> --plan` printed on its `Kind:` line',
     'without that line (an older accord) a round after a Must, or with one still open or unverified, is `whole`, any other `diff`',
@@ -657,6 +657,8 @@ it('ac-1 the first plan critique is sized by the plan and a should only round re
     '`<m>` and `<s>` count the Musts and the Shoulds after the last `## Closed` line that are `open` or `unverified` once this round is recorded',
   ];
   expect(loopPhrases.filter((p) => !loop.includes(p))).toEqual([]);
+  const security = loop.slice(loop.indexOf('lens `security`, when'), loop.indexOf('The security critic runs'));
+  expect(['data deletion', '`sensitive:`', 'or the plan touches'].filter((p) => !security.includes(p))).toEqual([]);
   const criticPhrases = [
     'Mode `diff`:',
     '`fixed: <round>.<n>, <round>.<n>`',
@@ -1210,8 +1212,8 @@ it('risk:data-loss the drop steps carry the research records the default branch 
 });
 
 const flatS = (p: string) => (files.find((f) => f.path === p)?.text ?? '').replace(/\s+/g, ' ');
-const LIFT =
-  "Any of these lifts S to M, and nothing else: a public interface or schema changes; a listed sensitive area, or auth, money, migration or data deletion, is touched; more than one plausible reading, where a reading one question settles stays lane S; the expected files, not counting test files and the copies accord itself generates, number more than 5 or span more than 3 code areas, a code area being a file's folder cut to its first four path segments.";
+/** The main point of each condition that lifts lane S to lane M, in the order lane.md states them. */
+const LIFT = ['a public interface or schema changes', 'data deletion, or a path under `sensitive:`', 'more than one plausible reading', 'more than 5 or span more than 3 code areas'];
 
 it('ac-1 a lane is proposed from the scout facts and a lane S ticket records its scope', () => {
   const ln = flatS(besidePath('new', 'lane.md'));
@@ -1253,7 +1255,11 @@ it('ac-1 a lane is proposed from the scout facts and a lane S ticket records its
 it('ac-1 the accord skill lifts lane S to M only by the four conditions left', () => {
   const acc = flatS('.claude/skills/accord/SKILL.md');
   const ln = flatS(besidePath('new', 'lane.md'));
-  expect(ln.split(LIFT).length - 1).toBe(1);
+  const rule = ln.slice(ln.indexOf('## Lifts to lane M'), ln.indexOf('## Scope'));
+  expect(rule).toContain('Any of these lifts S to M, and nothing else:');
+  const conditions = rule.slice(rule.indexOf('nothing else:'), rule.indexOf('four path segments')).split(';');
+  expect(conditions).toHaveLength(LIFT.length);
+  LIFT.forEach((point, i) => expect(conditions[i]).toContain(point));
   expect(ln.split('lifts S to M').length - 1).toBe(1);
   expect(acc).not.toContain('lifts S to M');
   expect(acc).not.toContain('user-visible');

@@ -35,8 +35,8 @@ On a `refused:` that says the loop has ended, the loop is over: go to step 7 of 
    - one `accord-critic`, no lens, the plan checker, which runs every
      check of its fixed checklist, for a plan of any size;
    - one more `accord-critic`, lens `security`, when the ticket touches
-     auth, money, migration, or data deletion, or the plan touches a path
-     under `sensitive:` in `accord/config.yml`.
+     auth, money, migration, data deletion, or a path under `sensitive:` in
+     `accord/config.yml`, or the plan touches a path listed there.
 
    The security critic runs in round 1 only; later rounds, whole or diff,
    verify its fixes, and a finding marked `risk: data-loss` or

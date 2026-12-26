@@ -22,8 +22,8 @@ Read `./approach-critique.md` for step 3 and `./approach-approval.md` for step 5
      list naming file and line, two or three options in ladder order with the
      lightest that works first, each added layer naming the criterion or
      constraint that requires it, and, when the ticket touches auth, money,
-     migration, or data deletion, three failure scenarios in total with how
-     each is undone.
+     migration, data deletion, or a path under `sensitive:` in
+     `accord/config.yml`, three failure scenarios in total with how each is undone.
    - Before proposing an option, compare it with the `## Rejected` lines of `planner-input.md`,
      and name a matching line to the owner first; the owner decides whether that option stays.
    - The chosen option is the one the report marks `Recommended`,
@@ -60,8 +60,8 @@ Read `./approach-critique.md` for step 3 and `./approach-approval.md` for step 5
      `none — <reason>`, which `accord gate ready` warns about when one is missing or empty;
    - risks: every critic finding the chosen option keeps, Must findings
      first, so the owner approves with them in view; for a ticket that
-     touches auth, money, migration, or data deletion, each of the three
-     failure scenarios and how it is undone;
+     touches auth, money, migration, data deletion, or a path under
+     `sensitive:` in `accord/config.yml`, each of the three failure scenarios and how it is undone;
    - test strategy: which criterion is tested at which layer.
 
    Commit `accord/tickets/<id>.md` and `accord/tickets/<id>/approach-review.md`, with the ledger if it changed.

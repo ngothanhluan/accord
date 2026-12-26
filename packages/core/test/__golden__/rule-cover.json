@@ -2149,6 +2149,22 @@
       "where": "packages/core/skills/accord/build-no-plan.md",
       "text": "When it refuses, do what its `next:` lines say, as step 3 of `./build.md`",
       "plan": "24-10"
+    },
+    {
+      "file": "packages/core/agents/critic.md",
+      "rule": "- In `plan` mode with no lens you are the plan checker: run every check of the fixed `plan` mode list below and give each Must and Should a `rests on:` line naming the ticket line it breaks (an ac-n, a D-nn, or a quoted Veto, Correction or Intent line); your caller may instead name lens `security`, which checks only the auth, money, migration, data deletion and `sensitive:` paths the plan touches; for a ticket claimed before the plan checker, your caller may instead name which checks of that list to run, by their place in it, and you run only those.",
+      "cover": "rule",
+      "where": "packages/core/agents/critic.md",
+      "text": "your caller may instead name lens `security`, which checks only what the plan touches of auth, money, migration, data deletion, or a path under `sensitive:` in `accord/config.yml`",
+      "plan": "24-13"
+    },
+    {
+      "file": "packages/core/skills/accord/approach.md",
+      "rule": "- risks: every critic finding the chosen option keeps, Must findings first, so the owner approves with them in view; for a ticket that touches auth, money, migration, or data deletion, each of the three failure scenarios and how it is undone;",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/approach.md",
+      "text": "for a ticket that touches auth, money, migration, data deletion, or a path under `sensitive:` in `accord/config.yml`, each of the three failure scenarios and how it is undone",
+      "plan": "24-13"
     }
   ],
   "legacy": [
@@ -2473,6 +2489,14 @@
       "where": "packages/core/agents/critic.md",
       "quote": "A finding on data loss or security blocks in every round; write the risk only on its `rests on:` line, exactly `risk: data-loss` or `risk: security`",
       "plan": "21-07"
+    },
+    {
+      "file": "packages/core/agents/critic.md",
+      "text": "- In `plan` mode with no lens you are the plan checker: run every check of the fixed `plan` mode list below and give each Must and Should a `rests on:` line naming the ticket line it breaks (an ac-n, a D-nn, or a quoted Veto, Correction or Intent line); your caller may instead name lens `security`, which checks only the auth, money, migration, data deletion and `sensitive:` paths the plan touches; for a ticket claimed before the plan checker, your caller may instead name which checks of that list to run, by their place in it, and you run only those.",
+      "cover": "rule",
+      "where": "packages/core/agents/critic.md",
+      "quote": "for a ticket claimed before the plan checker, your caller may instead name which checks of that list to run, by their place in it, and you run only those",
+      "plan": "24-13"
     }
   ]
 }

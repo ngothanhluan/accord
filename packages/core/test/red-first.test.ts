@@ -240,14 +240,14 @@ describe('taskVerdict of a red-first task', () => {
   });
 
   it('risk:regression a mapped test that passes is refused naming it, and only it (10-ac-6r, D-13)', () => {
-    expect(verdictOf({ 'a#one': ASSERT, 'a#two': '' })).toEqual({ verdict: 'fail', reasons: ['a#two passes: a red-first test must fail before the behaviour exists'] });
+    expect(verdictOf({ 'a#one': ASSERT, 'a#two': '' })).toEqual({ verdict: 'fail', reasons: ['a#two passes: a red-first test must fail before the behaviour exists'], classes: ['case'] });
     expect(verdictOf({ 'a#one': '', 'a#two': '' }).reasons.map((r) => r.split(' ')[0])).toEqual(['a#one', 'a#two']);
   });
 
   it('risk:regression a task after the red-first task is recorded only when its tests pass, as before (10-ac-6r, D-13)', () => {
     const plan = hashed(HEAD + task(1, RED('a#one (@ac-1) a#two (@ac-2)')) + task(2, ['covers: @ac-1', 'files: src/export.ts', 'verify: a#one a#two', 'after: 1']));
     expect(verdictOf({ 'a#one': '', 'a#two': '' }, '0.24.0', plan, 2)).toEqual({ verdict: 'pass', reasons: [] });
-    expect(verdictOf({ 'a#one': '', 'a#two': ASSERT }, '0.24.0', plan, 2)).toEqual({ verdict: 'fail', reasons: ['a#two is recorded failed in reports/junit.xml'] });
+    expect(verdictOf({ 'a#one': '', 'a#two': ASSERT }, '0.24.0', plan, 2)).toEqual({ verdict: 'fail', reasons: ['a#two is recorded failed in reports/junit.xml'], classes: ['case'] });
   });
 
   const NOTE = (test: string) => ({ test, kind: 'error' });
@@ -260,18 +260,18 @@ describe('taskVerdict of a red-first task', () => {
 
   it('risk:regression a mapped test that is absent from the report or skipped in it is refused as not proven red, naming it (10-ac-6r, D-13)', () => {
     const missing = 'a#two is not in the report (or skipped): not proven red';
-    expect(verdictOf({ 'a#one': ASSERT })).toEqual({ verdict: 'fail', reasons: [missing] });
-    expect(verdictOf({ 'a#one': ASSERT, 'a#two': '<skipped/>' })).toEqual({ verdict: 'fail', reasons: [missing] });
+    expect(verdictOf({ 'a#one': ASSERT })).toEqual({ verdict: 'fail', reasons: [missing], classes: ['case'] });
+    expect(verdictOf({ 'a#one': ASSERT, 'a#two': '<skipped/>' })).toEqual({ verdict: 'fail', reasons: [missing], classes: ['case'] });
   });
 
   it('risk:regression a refusal carries no note, and a passing test is refused whatever else fails by error (10-ac-6r, D-13)', () => {
-    expect(verdictOf({ 'a#one': '', 'a#two': '<error/>' })).toEqual({ verdict: 'fail', reasons: ['a#one passes: a red-first test must fail before the behaviour exists'] });
+    expect(verdictOf({ 'a#one': '', 'a#two': '<error/>' })).toEqual({ verdict: 'fail', reasons: ['a#one passes: a red-first test must fail before the behaviour exists'], classes: ['case'] });
   });
 
   it('risk:regression only the tests its verify line maps are proven red; a criterion covered by hand and an unmapped id are not (10-ac-6r, D-13)', () => {
     const plan = hashed(HEAD + task(1, ['covers: @ac-1, @ac-2', 'files: src/export.ts', 'verify: a#one (@ac-1) a#helper', 'after: none', 'manual: @ac-2 — a live check']));
     expect(verdictOf({ 'a#one': ASSERT, 'a#helper': '' }, '0.24.0', plan)).toEqual({ verdict: 'pass', reasons: [] });
-    expect(verdictOf({ 'a#one': ASSERT, 'a#helper': BARE }, '0.24.0', plan)).toEqual({ verdict: 'fail', reasons: ['a#helper is recorded failed in reports/junit.xml'] });
+    expect(verdictOf({ 'a#one': ASSERT, 'a#helper': BARE }, '0.24.0', plan)).toEqual({ verdict: 'fail', reasons: ['a#helper is recorded failed in reports/junit.xml'], classes: ['case'] });
   });
 
   // #456: a criterion the red-first task both maps and lists `manual:` (gate plan accepts it) has a test that guards today's behaviour and cannot fail first; that test must pass, and every other map stays red first.
@@ -279,12 +279,12 @@ describe('taskVerdict of a red-first task', () => {
 
   it("risk:regression a red-first test mapped to a criterion the task lists manual must pass, not be proven red (#456)", () => {
     expect(verdictOf({ 'a#one': ASSERT, 'a#two': '' }, '0.24.0', MAPPED_MANUAL)).toEqual({ verdict: 'pass', reasons: [] });
-    expect(verdictOf({ 'a#one': ASSERT, 'a#two': ASSERT }, '0.24.0', MAPPED_MANUAL)).toEqual({ verdict: 'fail', reasons: ['a#two is recorded failed in reports/junit.xml'] });
-    expect(verdictOf({ 'a#one': ASSERT }, '0.24.0', MAPPED_MANUAL)).toEqual({ verdict: 'fail', reasons: ['a#two is not in reports/junit.xml'] });
+    expect(verdictOf({ 'a#one': ASSERT, 'a#two': ASSERT }, '0.24.0', MAPPED_MANUAL)).toEqual({ verdict: 'fail', reasons: ['a#two is recorded failed in reports/junit.xml'], classes: ['case'] });
+    expect(verdictOf({ 'a#one': ASSERT }, '0.24.0', MAPPED_MANUAL)).toEqual({ verdict: 'fail', reasons: ['a#two is not in reports/junit.xml'], classes: ['case'] });
   });
 
   it('risk:regression the other maps of a task with a mapped manual criterion still must be red first, and a test mapped to a manual and a red criterion stays red (#456)', () => {
-    expect(verdictOf({ 'a#one': '', 'a#two': '' }, '0.24.0', MAPPED_MANUAL)).toEqual({ verdict: 'fail', reasons: ['a#one passes: a red-first test must fail before the behaviour exists'] });
+    expect(verdictOf({ 'a#one': '', 'a#two': '' }, '0.24.0', MAPPED_MANUAL)).toEqual({ verdict: 'fail', reasons: ['a#one passes: a red-first test must fail before the behaviour exists'], classes: ['case'] });
     const shared = hashed(HEAD + task(1, [...RED('a#one (@ac-1) a#one (@ac-2)'), 'manual: @ac-2 — guards today']));
     // the verify line names a#one twice, so the reason is given once per mention, as for any repeated id
     const passing = verdictOf({ 'a#one': '' }, '0.24.0', shared);
@@ -296,7 +296,7 @@ describe('taskVerdict of a red-first task', () => {
   it('risk:regression the report of another repository is read the same way (10-ac-6r, D-13)', () => {
     const text = xml({ 'a#one': ASSERT, 'a#two': '' });
     const other = { report: 'tools:build/junit.xml', tests: scanJUnit(text), failures: scanJUnitFailures(text) };
-    expect(taskVerdict(build(BOTH, '0.24.0', { report: text }), 'T-1', 1, other)).toEqual({ verdict: 'fail', reasons: ['a#two passes: a red-first test must fail before the behaviour exists'] });
+    expect(taskVerdict(build(BOTH, '0.24.0', { report: text }), 'T-1', 1, other)).toEqual({ verdict: 'fail', reasons: ['a#two passes: a red-first test must fail before the behaviour exists'], classes: ['case'] });
     // without the kinds the repository's task is judged on passing tests, as any task
     expect(taskVerdict(build(BOTH, '0.24.0', { report: text }), 'T-1', 1, { report: other.report, tests: other.tests }).reasons).toEqual(['a#one is recorded failed in tools:build/junit.xml']);
   });
@@ -305,6 +305,7 @@ describe('taskVerdict of a red-first task', () => {
     expect(verdictOf({ 'a#one': ASSERT, 'a#two': BARE }, '0.23.1')).toEqual({
       verdict: 'fail',
       reasons: ['a#one is recorded failed in reports/junit.xml', 'a#two is recorded failed in reports/junit.xml'],
+      classes: ['case', 'case'],
     });
     expect(verdictOf({ 'a#one': '', 'a#two': '' }, '0.23.1')).toEqual({ verdict: 'pass', reasons: [] });
   });

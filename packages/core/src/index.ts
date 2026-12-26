@@ -178,6 +178,7 @@ export type { AbsentRow, Citation, ScoutReport, WiringAnswer } from './scout/rep
 export type { ScoutFacts, ScoutFailureKind, ScoutLane, ScoutResult } from './scout/check.js';
 export type { GateResult } from './gate/index.js';
 export { taskVerdict, ticketTaskVerdict } from './gate/task.js';
+export { nextLines } from './gate/task-next.js';
 export type { OtherReport } from './gate/task.js';
 // Phase 10.1.1 D-05: the pure tar entry reader and its name-safety rules.
 export { tarEntries, unsafeEntryReason, type TarEntry, type TarEntryType } from './tar/entries.js';
@@ -261,6 +262,7 @@ export { parseBaseline, parseLedger } from './load/work.js';
 export { caseFile, splitUntraced } from './gate/untraced.js';
 export type { RemovableWhy } from './lint/tests.js';
 export type { TaskVerdict } from './gate/task.js';
+export type { ReasonClass } from './gate/task-next.js';
 export { recordTaskDone } from './write/ledger.js';
 export { writeTestTags } from './write/testtag.js';
 export {
@@ -296,7 +298,7 @@ export { subjectRuleProblems } from './lint/config.js';
 export type { SubjectRuleProblem } from './lint/config.js';
 export { DEFAULT_SUBJECTS, effectiveSubject, matchesSubject, OFF_TICKET_BRANCH, renderSubject, SUBJECT_NAMES, subjectCollisions, subjectsFor } from './commits/subjects.js';
 export type { SubjectCollision, SubjectName } from './commits/subjects.js';
-export { commitRuleLine, commitRuleNotInForce, commitRuleOf, commitRuleProblem, commitRuleRefusal, CONVENTIONAL_EXAMPLE, CONVENTIONAL_PATTERN } from './commits/rule.js';
+export { commitRuleLine, commitRuleNotInForce, commitRuleOf, commitRuleProblem, commitRuleRefusal, CONVENTIONAL_EXAMPLE, CONVENTIONAL_PATTERN, visible } from './commits/rule.js';
 export type { CommitRule, CommitRuleOf } from './commits/rule.js';
 // Phase 8.1 D-01, D-03: the pull request body from the team's template, every heading kept.
 export { ACCORD_BEGIN, ACCORD_END, blockChange, blockHead, earlierSlicesSection, isCiFile, outsideCriteria, ownerAcceptsSection, renderBlock, replaceBlock, reviewFinding, rulingFor, rulingTokens } from './pr/block.js';

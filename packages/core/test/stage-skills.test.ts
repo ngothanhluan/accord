@@ -871,21 +871,10 @@ it('risk:data-loss the verify skill local check stops on a deleted approved tick
   const text = flatText(stagePath('verify', 'ci'));
   const fin = text.slice(text.indexOf('## Finish'));
   expect(fin.length).toBeGreaterThan(0);
-  for (const p of [
-    '--diff-filter=D <def>...HEAD',
-    '`approved_hash`',
-    '`ac_hash`',
-    '`verified`',
-    'no `lane` key',
-    "restore the file if this is the ticket's own branch",
-    'accord drop <t>',
-    'merge the pull request of the branch accord drop <t> pushes',
-    'merge the default branch into this branch and push',
-    '`## Dropped`',
-    'each such line is a failure: stop, nothing is pushed',
-  ])
+  // the refusal lines themselves are the command's (cli/test/gate-deletions.test.ts holds their words)
+  for (const p of ['`accord gate deletions`', 'Exit 1: show its lines and stop, nothing is pushed', '`deletion check: not checked`'])
     expect(fin, p).toContain(p);
-  expect(fin.indexOf('--diff-filter=D <def>...HEAD')).toBeLessThan(fin.indexOf('Any failure: show it and stop'));
+  expect(fin.indexOf('`accord gate deletions`')).toBeLessThan(fin.indexOf('Any failure: show it and stop'));
 });
 
 it('ac-5 an assertion that runs only on some operating systems sits in a test the runner skips', () => {

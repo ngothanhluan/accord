@@ -136,6 +136,31 @@ it('risk:regression verify changes no GitHub setting (ST-LN-37 37-ac-2)', () => 
   expect(bad).toEqual([]);
 });
 
+it('risk:data-loss verify runs accord gate deletions, stops at exit 1 and reports exit 2 as not checked, never as nothing deleted', () => {
+  const bad: string[] = [];
+  for (const runtime of RUNTIMES) {
+    const files = ciFiles(runtime);
+    if (files.length === 0) bad.push(runtime + ': ' + stagePath('verify', 'ci') + ' is missing');
+    for (const f of files) {
+      const finish = flat(f.text).slice(flat(f.text).indexOf('## Finish'));
+      const step = finish.slice(finish.indexOf(' 2. '), finish.indexOf(' 3. '));
+      for (const p of lacks(step, [
+        '`accord gate deletions`',
+        'an approved or done ticket cannot be deleted before it is dropped',
+        'Exit 0: go on.',
+        'Exit 1: show its lines and stop, nothing is pushed.',
+        'Exit 2: the check did not run, which is no failure',
+        'the report says `deletion check: not checked` with the line the command printed',
+        'CI still runs its own check there',
+      ]))
+        bad.push(f.path + ' Finish step 2 lacks ' + p);
+      // the rule is the command's now: the skill neither reads the ticket by hand nor words a pass for a check that did not run
+      for (const gone of [/nothing (was|is) deleted/i, /no approved or done ticket is deleted/i, /--diff-filter=D/, /approved_hash|ac_hash/]) if (gone.test(step)) bad.push(f.path + ' Finish step 2 still holds ' + gone);
+    }
+  }
+  expect(bad).toEqual([]);
+});
+
 // Phase 10 plan 26 (10-ac-16, D-14, D-15): verify-ci.md is two `accord ci` calls and what to do on each final line; the one wait `accord ci` cannot make, the accord workflow alone on the tick commit, stays by hand and says why
 it('risk:regression verify-ci.md holds the two accord ci calls and keeps the accord workflow\'s own wait by hand, saying why (10-ac-16, D-14)', () => {
   const bad: string[] = [];

@@ -1,4 +1,4 @@
-// The message the CI workflow and the verify skill give about a deleted approved or done ticket names the
+// The message about a deleted approved or done ticket, which the CI workflow and verify both get from one command, names the
 // branch `accord drop` pushes, never a literal `drop/<t>`: under a `{slug}` branch template `accord drop`
 // pushes another name, and a message naming `drop/<t>` would send the person to a branch that does not exist.
 // The words are the command's (`accord gate deletions`); this repository's committed workflow holds its own copy until its pin reaches the command.
@@ -62,22 +62,16 @@ describe('the deleted-ticket message names the branch accord drop pushes', () =>
     }
   });
 
-  it('risk:regression the verify skill shows the same clause and keeps its guard phrase', () => {
+  it('risk:regression the verify skill leaves the message to the command, names no drop/<t> and keeps its guard phrase', () => {
     const skill = flat(read('packages/core/skills/accord/verify-ci.md'));
-    expect(skill).toContain(
-      'run accord drop <t>, merge the pull request of the branch accord drop <t> pushes, merge the default branch into this branch and push',
-    );
     expect(skill).not.toContain('drop/<t>');
     expect(skill).toContain('approved or done ticket cannot be deleted before it is dropped');
   });
 
-  it('risk:regression the verify skill message equals the message of the command with the id read as <t>', () => {
-    const skill = flat(read('packages/core/skills/accord/verify-ci.md'));
-    const start = skill.indexOf('<t>: an approved or done ticket');
-    expect(start).toBeGreaterThanOrEqual(0);
-    const endMark = 'into this branch and push';
-    const tail = skill.slice(start);
-    const shown = tail.slice(0, tail.indexOf(endMark) + endMark.length);
-    expect(shown).toBe(deletionLine('<t>', 'not-dropped'));
+  it('risk:regression the line on a Dropped reason nobody can read is the same in the command and in the committed workflow', () => {
+    const said = 'Dropped reason cannot be read';
+    const own = ownCopy.split('\n').filter((l) => l.includes(said));
+    expect(own.length).toBe(ownAsks ? 0 : 1);
+    for (const line of own) expect(echoMessage(line)).toBe(deletionLine('$gone_id', 'unreadable'));
   });
 });

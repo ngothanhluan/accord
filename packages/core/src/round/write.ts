@@ -522,6 +522,7 @@ export type MarkAnswer =
   | { answer: 'judge-drop'; place: string; evidence: string }
   | { answer: 'addressed' | 'not-addressed'; place: string }
   | { answer: 'owner'; words: string }
+  | { answer: 'withdrawn' }
   | { answer: 'class'; value: 'patch' | 'plan-gap' | 'intent-gap' };
 
 /** Where a refusal comes from: the answer typed, the record as it would read, or the ledger. */
@@ -555,7 +556,9 @@ export type MarkResult = { text: string; ledger?: LedgerAdd; summary: string } |
 export type LineResult = { text: string; summary: string } | { faults: MarkFault[] };
 
 const REVIEW_ANSWERS = new Set(['fixed', 'deferred', 'accepted-risk', 'ambiguous', 'judge', 'judge-drop', 'addressed', 'not-addressed', 'owner', 'class']);
-const PLAN_ANSWERS = new Set(['fixed', 'deferred', 'unverified', 'does-not-hold', 'accepted-risk', 'owner']);
+const PLAN_ANSWERS = new Set(['fixed', 'deferred', 'unverified', 'does-not-hold', 'accepted-risk', 'owner', 'withdrawn']);
+/** The states a critic's `withdrawn:` is taken from, by the reader's own names (`unverified` reads as open): a finding that is fixed, dropped by the owner, withdrawn or repeated is settled already. */
+const WITHDRAWABLE = new Set(['open', 'notHeld', 'accepted', 'deferred']);
 const SHA_ARG = /^[0-9a-f]{7,40}$/;
 const NO_PLACE_ARG = /^(?:none|n\/a|-|tbd|<.*>)$/i;
 
@@ -600,7 +603,7 @@ const nameOf = (c: number, p: number, n: number, cycles: number): string => `${p
 
 /**
  * The record with the answer written on finding `ref` (`<round>.<n>`) of its cycle `opts.cycle` (the last one), or the faults that stop it. A review record is version 2; a plan or approach record is version 1. Only an open finding takes
- * a state; a risk-marked finding is never deferred, accepted as a risk or called ambiguous; an answer that names a place needs a well-formed `<path>:<line>`. The result is read back with `parseRounds`: the finding reads as the answer
+ * a state (`withdrawn` also takes one that is answered or deferred, WITHDRAWABLE); a risk-marked finding is never deferred, accepted as a risk or called ambiguous; an answer that names a place needs a well-formed `<path>:<line>`. The result is read back with `parseRounds`: the finding reads as the answer
  * says, and no problem the record did not have is new (`opts.check`), so the verb never writes a file `accord round` would read with a record problem it caused.
  */
 export function markFinding(kind: RoundKind, recordText: string | undefined, ref: string, answer: MarkAnswer, opts: MarkOptions): MarkResult {
@@ -765,6 +768,12 @@ export function markFinding(kind: RoundKind, recordText: string | undefined, ref
       summary = 'owner';
       break;
     }
+    case 'withdrawn': {
+      if (!WITHDRAWABLE.has(found.state ?? '')) return refuse(`finding ${name} is ${shown(cut.state)}: withdrawn answers a finding that is open, unverified, does not hold, accepted risk or deferred`);
+      state = 'withdrawn';
+      summary = 'withdrawn';
+      break;
+    }
     case 'class': {
       head = head.replace(/^(\s*(?:[-*+] )?(?:Must|Should|Nice) [1-9][0-9]*)(?: \[(?:patch|plan-gap|intent-gap)\])?: /i, `$1 [${answer.value}]: `);
       summary = `class ${answer.value}`;
@@ -828,6 +837,8 @@ export function markFinding(kind: RoundKind, recordText: string | undefined, ref
           return review ? f.owner !== undefined : f.state === 'owner';
         case 'class':
           return line.includes(`[${answer.value}]:`);
+        case 'withdrawn':
+          return f.state === 'withdrawn' && f.risk === found.risk;
       }
     })();
   if (!reads) return refuse(`finding ${name} does not read back from the record as the answer was written`, 'record', found.line);

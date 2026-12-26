@@ -322,7 +322,7 @@ export interface RecordMarkOptions {
   checked?: string;
 }
 
-const ANSWERS = 'fixed [<sha>], deferred, unverified <reason>, does-not-hold <path>:<line>, accepted-risk <why>, ambiguous ac-<n> <reading>, judge holds | unclear | drop <path>:<line> <evidence>, addressed <path>:<line>, not-addressed <path>:<line>, owner <words>, class patch | plan-gap | intent-gap';
+const ANSWERS = 'fixed [<sha>], deferred, unverified <reason>, does-not-hold <path>:<line>, accepted-risk <why>, ambiguous ac-<n> <reading>, judge holds | unclear | drop <path>:<line> <evidence>, addressed <path>:<line>, not-addressed <path>:<line>, owner <words>, withdrawn, class patch | plan-gap | intent-gap';
 const REF = /^([1-9][0-9]*)\.([1-9][0-9]*)$/;
 
 /** What a record verb works on: the kind of record (no kind flag means the review record), where it and the ledger are. */
@@ -447,6 +447,9 @@ function parseAnswer(words: string[], o: RecordMarkOptions): MarkAnswer {
     case 'owner':
       need(1, "the owner's words");
       return { answer: 'owner', words: rest.join(' ') };
+    case 'withdrawn':
+      if (rest.length > 0) throw new UsageError('withdrawn takes no words');
+      return { answer: 'withdrawn' };
     case 'class': {
       const value = only('patch, plan-gap or intent-gap');
       if (value !== 'patch' && value !== 'plan-gap' && value !== 'intent-gap') throw new UsageError('class takes patch, plan-gap or intent-gap');

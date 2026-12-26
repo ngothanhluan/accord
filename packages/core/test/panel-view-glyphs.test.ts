@@ -150,12 +150,12 @@ it('risk:regression the tabs line drops the dashboard counts by the cells a wide
 const STATES = ['running', 'done', 'failed', 'waiting'];
 
 it('risk:regression each of the four states takes a badge through the same check as a mark, and auto gives its default back', async () => {
-  const { setMark, settingsOf, settingsView, STATE_BADGES } = await load();
+  const { setMark, settingsOf, settingsView, AGENT_MARKS, STATE_BADGES } = await load();
   expect(STATE_BADGES).toEqual({ 'state:running': '\u25D0', 'state:done': '\u2713', 'state:failed': '\u2717', 'state:waiting': '\u25C7' });
   const base = settingsOf(undefined);
   expect(settingsView(base).badges).toEqual(STATES.map((label) => ({ key: `state:${label}`, label, value: 'auto' })));
   // the agent marks keep their own list
-  expect(settingsView(base).marks).toHaveLength(11);
+  expect(settingsView(base).marks).toHaveLength(AGENT_MARKS.length);
   for (const state of STATES) {
     const got = setMark(base, `state:${state}`, WRENCH);
     expect(got, state).toEqual({ settings: { ...base, marks: { [`state:${state}`]: WRENCH } } });

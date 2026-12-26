@@ -496,6 +496,33 @@ it('risk:security the launcher passes a dispatch of every reviewer agent core li
   }
 });
 
+/** The names of the literal list `const <name> = [...]` in a launcher text. Throws rather than return a short or empty list, which would compare equal to nothing by mistake. */
+function listIn(text: string, name: string): string[] {
+  const line = new RegExp(`^const ${name} = \\[(.*)\\];$`, 'm').exec(text);
+  if (line === null) throw new Error(`the launcher holds no line "const ${name} = [...];"`);
+  const names = (line[1] as string).split(',').map((item) => item.trim()).filter((item) => item !== '').map((item) => {
+    const quoted = /^(['"])([^'"]+)\1$/.exec(item);
+    if (quoted === null) throw new Error(`${name} holds an entry that is not a quoted name: ${item}`);
+    return quoted[2] as string;
+  });
+  if (names.length === 0) throw new Error(`${name} holds no name`);
+  return names;
+}
+
+// The dispatch cases above prove that every name core lists reaches the CLI; a name only the launcher lists would go unseen by them, so both lists are also compared whole.
+it.each([
+  ['EXECUTOR_AGENTS', EXECUTOR_AGENTS],
+  ['REVIEWER_AGENTS', REVIEWER_AGENTS],
+])("risk:security the launcher's %s equals core's, name by name and in order", (name, core) => {
+  const text = readFileSync(fileURLToPath(new URL('../launcher/accord.mjs', import.meta.url)), 'utf8');
+  expect(listIn(text, name)).toEqual([...core]);
+});
+
+it('risk:security the reader of a launcher list throws when the text holds no such list', () => {
+  for (const text of ['', "const OTHER = ['accord-executor'];", 'const EXECUTOR_AGENTS = [];', 'const EXECUTOR_AGENTS = [...OTHER];', "const EXECUTOR_AGENTS = [\n  'accord-executor',\n];"])
+    expect(() => listIn(text, 'EXECUTOR_AGENTS'), JSON.stringify(text)).toThrow(/EXECUTOR_AGENTS/);
+});
+
 // Phase 08.9.2 D-01 (the D-04 line `node .claude/accord.mjs off`): a command word first takes its version from accord/config.yml beside the launcher's folder.
 it('risk:parsing a command word first reads the pin from accord config beside the launcher (D-01)', () => {
   const pinned = world();

@@ -2107,6 +2107,14 @@
       "cover": "rule",
       "where": "packages/core/skills/shared/walk.md",
       "text": "set `commits.message` once, as a `{` collection holding both"
+    },
+    {
+      "file": "packages/core/skills/accord/plan-critique.md",
+      "rule": "3. **Owner.** A finding whose proposed fix relies on an API cited only by a URL outside the repository goes to the owner at once, as `./ask.md` says: show the finding, the fix, and the URL, and ask whether to apply or drop it. On apply its state becomes `open, owner: \"<the owner's words>\"`: it goes to the planner with those words, which confirm the API, and closes only when a critic lists it after `fixed:`. On drop its state becomes `owner: \"<the owner's words>\"`, which closes it.",
+      "cover": "cli",
+      "where": "packages/core/src/round/write.ts",
+      "text": "state = `open, owner: \"${words}\"`;",
+      "plan": "24-07"
     }
   ],
   "legacy": [

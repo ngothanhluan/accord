@@ -652,7 +652,8 @@ it('ac-1 the first plan critique is sized by the plan and a should only round re
     'The loop ends only on a round that reports no Must and no Should and leaves no Must or Should open or unverified',
     'and only when the last `accord gate plan <id>` passed',
     "A finding stays `open` or `unverified` until a critic lists it after `fixed:` or `withdrawn:`, or the owner drops it; the planner's word alone closes nothing.",
-    'that earlier finding is marked `repeated as <this round>.<n>`',
+    'Run `accord record mark <id> <round>.<n> withdrawn --plan` for each one after `withdrawn:`',
+    '`accord record mark <id> <round>.<n> repeated-as <this round>.<new n> --plan` for each one a new finding `repeats`',
     '`<m>` and `<s>` count the Musts and the Shoulds after the last `## Closed` line that are `open` or `unverified` once this round is recorded',
   ];
   expect(loopPhrases.filter((p) => !loop.includes(p))).toEqual([]);

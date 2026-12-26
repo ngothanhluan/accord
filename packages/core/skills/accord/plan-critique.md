@@ -9,8 +9,8 @@ kind: reference
 
 Each round and each answer is one `accord record round` or `accord record mark` call (steps 2 and 5 below): the session writes no round, heading, mark or separator of its own.
 The owner's words that close a finding go in with `accord record mark <id> <round>.<n> owner <words> --plan`, and the owner's acceptance of the open findings with
-`accord record verdict <id> accepted-by-owner "<the owner's sentence>" --plan`. It writes by hand only a state `accord record mark` has no answer for
-(`withdrawn`, `repeated as <round>.<n>`, `open, owner: "<the owner's words>"`).
+`accord record verdict <id> accepted-by-owner "<the owner's sentence>" --plan`. Every state goes in with `accord record mark`. Only on a usage error
+from an older accord write `withdrawn`, `repeated as <round>.<n>` or `open, owner: "<words>"` by hand, over the state.
 When `accord round <id> --plan` refuses a line of `plan-review.md`, rewrite only how that line is written, never a severity, state or risk.
 A finding stays `open` or `unverified` until a critic lists it after `fixed:` or `withdrawn:`, or the owner drops it; the planner's word alone closes
 nothing. A round with no findings is `No findings`. Only the sections after the last `## Closed` line count; step 8 of the skill appends that line.
@@ -64,10 +64,10 @@ On a `refused:` that says the loop has ended, the loop is over: go to step 7 of 
    from its file a finding the plan checker's already holds, with
    `accord record round <id> <that file> --plan --append`: the verb numbers it
    after the round's own. Mark `fixed` each finding a critic lists after
-   `fixed:` with `accord record mark <id> <round>.<n> fixed --plan`. A finding
-   it lists after `withdrawn:` is written `withdrawn` in the record, and when a
-   new finding starts `repeats <round>.<n>:`, that earlier finding is marked
-   `repeated as <this round>.<n>`; the verb has no answer for either. A Nice
+   `fixed:` with `accord record mark <id> <round>.<n> fixed --plan`. Run
+   `accord record mark <id> <round>.<n> withdrawn --plan` for each one after `withdrawn:`, and
+   `accord record mark <id> <round>.<n> repeated-as <this round>.<new n> --plan`
+   for each one a new finding `repeats`. A Nice
    goes to the ledger under `## Deferred`, marked `deferred`, and never to the
    planner (only a ticket with an earlier `ruleset:` line, or none, gets one:
    `accord record round` leaves it out from ruleset 0.24.0).
@@ -85,11 +85,10 @@ On a `refused:` that says the loop has ended, the loop is over: go to step 7 of 
 3. **Owner.** A finding whose proposed fix relies on an API cited only
    by a URL outside the repository goes to the owner at once, as
    `./ask.md` says: show the finding, the fix, and the URL, and ask
-   whether to apply or drop it. On apply its state becomes
-   `open, owner: "<the owner's words>"`: it goes to the planner with
-   those words, which confirm the API, and closes only when a critic
-   lists it after `fixed:`. On drop its state becomes
-   `owner: "<the owner's words>"`, which closes it.
+   whether to apply or drop it. On apply run
+   `accord record mark <id> <round>.<n> open <the owner's words> --plan`: it
+   goes to the planner with those words, which confirm the API, and closes only
+   when a critic lists it after `fixed:`. On drop, `owner <words>` closes it.
 4. **Converged.** The loop ends only on a round that reports no Must
    and no Should and leaves no Must or Should open or unverified, on a `refused:` that says the loop has ended, or on
    the owner's acceptance after a stop, and only when the last `accord gate plan <id>`

@@ -14,7 +14,7 @@ import { sliceHomeOf } from '../load/slice-size.js';
 import { sliceOfBranch } from '../load/slices.js';
 import type { CommandContext } from '../run.js';
 import { requireTicket, taskNumber } from './lane-args.js';
-import { norm } from './leftover.js';
+import { disposableNames, disposableOf, isGone, norm, sweepRemoved } from './leftover.js';
 import { branchOf, git, gitOk, ID, listWorktrees, prepare, readRecorded, rebaseBranch, setupMarker, siblingOf, worktrees } from './worktree.js';
 import type { PrunableEntry } from './worktree.js';
 
@@ -382,6 +382,8 @@ export function taskMerge(ctx: CommandContext, id: string, task: string): number
 /**
  * `accord worktree task clean <id> <n>`: remove the task worktree (`git worktree remove`, never forced, so git refuses a folder with uncommitted work) and delete its
  * branch at the tip checked here, only when the ticket branch holds that tip; otherwise exit 1 and nothing is removed (data loss).
+ * git can drop a worktree and still leave files or links behind, so what is left is swept of the disposable names, as `accord worktree clean` sweeps. `removed:` is
+ * printed only for a folder that is gone; while anything stays, the line says `kept`, the branch stays too, and a later run finds the folder at the task's path.
  */
 export function taskClean(ctx: CommandContext, id: string, task: string): number {
   const { n, list } = inTicketCheckout(ctx, id, task, 'clean');
@@ -400,14 +402,14 @@ export function taskClean(ctx: CommandContext, id: string, task: string): number
   } catch {
     tip = undefined;
   }
-  if (w === undefined && tip === undefined) {
+  const path = taskPath(list[0].path, id, n);
+  if (w === undefined && tip === undefined && isGone(path)) {
     ctx.stdout.write(`removed: nothing for task ${n}\n`);
     return 0;
   }
   let live = list;
   // round 3 finding 2: the task folder deleted by hand (git lists it as prunable) is pruned, as `accord worktree clean` prunes (each pruned record printed, and
   // nothing pruned while a missing folder holds a detached HEAD on no branch); the branch then goes only when the ticket branch holds its tip, as below
-  const path = taskPath(list[0].path, id, n);
   if (w === undefined && list.some((x) => norm(x.path) === norm(path) && x.prunable !== undefined)) {
     live = worktrees(ctx.root, ctx.stdout);
     if (live.some((x) => norm(x.path) === norm(path))) {
@@ -422,9 +424,26 @@ export function taskClean(ctx: CommandContext, id: string, task: string): number
     if (sha === undefined || sha === '') continue;
     if (!gitOk(ctx.root, ['merge-base', '--is-ancestor', sha, 'HEAD'])) return refuse(`task ${n}'s branch holds commits the ticket branch lacks: run accord worktree task merge ${id} ${n} first`);
   }
-  if (w !== undefined) git(ctx.root, ['worktree', 'remove', w.path]);
+  if (w !== undefined) {
+    try {
+      git(ctx.root, ['worktree', 'remove', w.path]);
+    } catch (e) {
+      // git can fail and still have dropped the worktree: only one it still lists is kept as it is; the sweep below judges the rest
+      if (listWorktrees(ctx.root).some((x) => norm(x.path) === norm(w.path))) {
+        return refuse(`git worktree remove failed: ${String((e as Error).message).split('\n')[1] || 'git gave no reason'}`);
+      }
+    }
+  }
+  const folder = w?.path ?? path;
+  const onDisk = !isGone(folder);
+  if (onDisk) {
+    // read again here: a worktree made inside this folder since the list above is not this task's to empty
+    const others = listWorktrees(ctx.root).map((x) => norm(x.path)).filter((p) => p !== norm(folder));
+    const left = sweepRemoved(folder, disposableNames(disposableOf(ctx, undefined)), others);
+    if (left !== undefined) return refuse(`${slash(folder)} is still on disk: ${left}`);
+  }
   if (tip !== undefined) git(ctx.root, ['update-ref', '--no-deref', '-d', 'refs/heads/' + branch, tip]);
   // `removed:` names a folder only when it was removed; a task branch with no worktree is named as the branch deleted
-  ctx.stdout.write(w !== undefined ? `removed: ${slash(w.path)}\n` : `deleted: branch ${branch} (task ${n} had no worktree)\n`);
+  ctx.stdout.write(w !== undefined || onDisk ? `removed: ${slash(folder)}\n` : `deleted: branch ${branch} (task ${n} had no worktree)\n`);
   return 0;
 }

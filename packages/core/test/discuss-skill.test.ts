@@ -52,17 +52,18 @@ it('risk:regression the discuss stage asks every gray area one at a time and wri
       bad.push(dir + ': discuss.md is missing');
       continue;
     }
-    for (const p of ['accord-planner', '`discuss` mode', 'by group', 'recommended', 'consequence', 'one at a time', './ask.md', '## Decisions', 'D-nn', 'accord/tickets/<id>/discuss.md', '## Gray areas', 'with no cap', "the owner's sentence", 'Never answer, merge or skip a gray area for the owner'])
+    for (const p of ['accord-discusser', 'by group', 'recommended', 'consequence', 'one at a time', './ask.md', '## Decisions', 'D-nn', 'accord/tickets/<id>/discuss.md', '## Gray areas', 'with no cap', "the owner's sentence", 'Never answer, merge or skip a gray area for the owner'])
       if (!text.includes(p)) bad.push(dir + ' discuss.md lacks ' + p);
+    for (const p of ['accord-planner', '`discuss` mode']) if (text.includes(p)) bad.push(dir + ' discuss.md still names ' + p);
   }
   expect(bad).toEqual([]);
 });
 
-it('risk:regression the planner lists gray areas in its discuss mode and writes no file (ST-LN-91 91d-ac-4)', () => {
-  const text = agents.get('.claude/agents/accord-planner.md') ?? '';
-  expect(text.length, 'accord-planner.md is missing from the render output').toBeGreaterThan(0);
+it('risk:regression the discusser lists gray areas and writes no file (ST-LN-91 91d-ac-4)', () => {
+  const text = agents.get('.claude/agents/accord-discusser.md') ?? '';
+  expect(text.length, 'accord-discusser.md is missing from the render output').toBeGreaterThan(0);
   const body = flat(text);
-  for (const p of ['`discuss` mode', 'writes no file', 'direction options', 'behaviour and output', 'failure and data loss', 'scope edges', 'interfaces', 'measurement rules or heuristics', 'test strategy', 'recommends first'])
+  for (const p of ['you write no file', 'direction options', 'behaviour and output', 'failure and data loss', 'scope edges', 'interfaces', 'measurement rules or heuristics', 'test strategy', 'recommends first'])
     expect(body, p).toContain(p);
   const lines = text.split('\n');
   const end = lines.indexOf('---', 1);
@@ -151,11 +152,11 @@ it('risk:regression the approach critic runs the rounds accord round prints, and
   expect(bad).toEqual([]);
 });
 
-it('risk:regression the planner returns the test-strategy area for a ticket with an earlier ruleset, so it can pass Ready, and an empty list is valid from 0.24.0 (ST-LN-91 IN-03, 10-ac-19)', () => {
-  const planner = flat(agents.get('.claude/agents/accord-planner.md') ?? '');
-  expect(planner).toContain('A ticket with an earlier `ruleset:` line, or none, keeps: return every open gray area and, even when nothing else is open, at least one, the test strategy');
-  expect(planner).toContain('An empty list is a valid answer');
-  expect(planner).toContain('accord gate ready');
+it('risk:regression the discusser returns the test-strategy area for a ticket with an earlier ruleset, so it can pass Ready, and an empty list is valid from 0.24.0 (ST-LN-91 IN-03, 10-ac-19)', () => {
+  const discusser = flat(agents.get('.claude/agents/accord-discusser.md') ?? '');
+  expect(discusser).toContain('A ticket with an earlier `ruleset:` line, or none, keeps: return every open gray area and, even when nothing else is open, at least one, the test strategy');
+  expect(discusser).toContain('An empty list is a valid answer');
+  expect(discusser).toContain('accord gate ready');
   const bad: string[] = [];
   for (const dir of skillDirs(all)) {
     const text = flat(rendered.get(stagePath('intent', 'discuss', dir)) ?? '');
@@ -178,14 +179,14 @@ it('risk:regression intent step 8 acts on the exit code of accord gate ready (ST
   expect(bad).toEqual([]);
 });
 
-// Phase 10 10-20 (D-14, D-15; audit A #3, #33, #34, #35): the intent files name no next stage file, the discuss file holds no copy of the planner's group list or of the researcher's fact rule, and its push runs once, after the last answer.
+// Phase 10 10-20 (D-14, D-15; audit A #3, #33, #34, #35): the intent files name no next stage file, the discuss file holds no copy of the discusser's group list or of the researcher's fact rule, and its push runs once, after the last answer.
 it('risk:regression intent.md and intent-discuss.md name no next stage, the discuss file lists no groups, and its push runs once after the last answer (10-ac-16, D-14)', () => {
   const bad: string[] = [];
   for (const dir of skillDirs(all)) {
     const intent = flat(rendered.get(stagePath('intent', undefined, dir)) ?? '');
     const discuss = flat(rendered.get(stagePath('intent', 'discuss', dir)) ?? '');
     for (const [name, text] of [['intent.md', intent], ['intent-discuss.md', discuss]] as const) if (text.includes('./approach.md')) bad.push(dir + ' ' + name + ' names ./approach.md');
-    if (discuss.includes('measurement rules or heuristics')) bad.push(dir + ' intent-discuss.md still lists the planner groups');
+    if (discuss.includes('measurement rules or heuristics')) bad.push(dir + ' intent-discuss.md still lists the discusser groups');
     const pushes = discuss.split('`accord worktree push <id>`').length - 1;
     if (pushes !== 1) bad.push(dir + ' intent-discuss.md runs the push ' + pushes + ' times');
     const from = discuss.indexOf('4. After each answer');

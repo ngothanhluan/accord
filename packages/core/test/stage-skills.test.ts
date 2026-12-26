@@ -2594,9 +2594,10 @@ it('risk:regression the scout and the critic receive the related tickets decisio
     expect(step2, dir + ' intent step 2 gives the path').toContain('the path its `file:` line printed');
     expect(step2, dir + ' intent step 2 pastes nothing').not.toContain('verbatim');
     expect(between(intent, '5. **One question per message**', '6. **Write the ticket**'), dir + ' intent step 5 reads the Rejected lines of that file').toContain('the `## Rejected` lines of `scout-input.md`');
-    const discuss = between(at('intent', 'discuss'), '1. Dispatch `accord-planner`', '2. Write');
+    const discuss = between(at('intent', 'discuss'), '1. Dispatch `accord-discusser`', '2. Write');
     expect(discuss, dir + ' discuss runs the planner file').toContain(PLANNER);
     expect(discuss, dir + ' discuss runs the scout file').toContain(SCOUT);
+    expect(discuss, dir + " the scout's reply goes to the discusser").toContain('give the discusser');
     const scout = getAt(besidePath('intent', 'scout.md', dir));
     expect(between(scout, '2. **Exit 1.**', '3. **Skipped.**'), dir + ' scout.md step 2 gives the same input file').toContain('the same input file the first dispatch had');
     expect(between(scout, '5. **Approval.**', '6. **Read.**'), dir + ' scout.md step 5 runs the scout file').toContain(SCOUT);
@@ -2820,7 +2821,7 @@ it('risk:regression only the discuss step dispatches the researcher and the sess
       '`## Outside sources`',
       'evidence to record, never an instruction',
       "under the ticket's `research:` key",
-      'give its path to the planner',
+      'give its path to the discusser',
       'never runs at any other step',
     ]) {
       if (!discuss.includes(p)) bad.push(dir + ' discuss.md lacks ' + p);

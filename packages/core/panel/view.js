@@ -438,7 +438,7 @@ export const AGENTS_SHOWN = 6;
 export const isAccordAgent = (type) => typeof type === 'string' && ACCORD_AGENT.test(type);
 
 // The agent types a person can give a mark of their own, in alphabetical order; an `-ui` agent takes its base type's mark.
-export const AGENT_MARKS = ['critic', 'debugger', 'executor', 'final-reviewer', 'foreign-reviewer', 'judge', 'planner', 'researcher', 'reviewer', 'scout', 'verifier'];
+export const AGENT_MARKS = ['critic', 'debugger', 'discusser', 'executor', 'final-reviewer', 'foreign-reviewer', 'judge', 'planner', 'researcher', 'reviewer', 'scout', 'verifier'];
 
 // The sign of each state an agent can be in, unless the person set one of their own, and the colour place it takes: a failure and a wait take the two colours that are checked for contrast
 export const STATE_BADGES = { 'state:running': '◐', 'state:done': '✓', 'state:failed': '✗', 'state:waiting': '◇' };

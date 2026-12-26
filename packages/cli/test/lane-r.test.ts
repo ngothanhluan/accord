@@ -1,8 +1,11 @@
 // ST-LN-94 94-ac-1, D-13: `accord new ticket --lane R` writes the research template, and `accord gate ready` gates it on real git.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fixModel, loadSnapshot, nextRound } from '@accord-dev/accord-core';
+import { fixModel, loadSnapshot, nextRound, statusRows } from '@accord-dev/accord-core';
+import type { Ticket } from '@accord-dev/accord-core';
 import { expect, it } from 'vitest';
+import { snapshotAt } from '../src/load/fs.js';
+import { gitResearchFact } from '../src/load/research-facts.js';
 import { cleanup, commitMsg, gitRun, makeEmptyRepo, mergeMsg, run, writeFiles } from './helpers/repo.js';
 import { CONFIG, gateReadyIn, laneTicket, P } from '../../../test/helpers/lane.js';
 
@@ -434,6 +437,331 @@ it('risk:security a rebase of the lane R branch keeps the clock of accord budget
     const findings = JSON.parse(done.out).findings as F[];
     expect(findings.map((f) => f.rule)).toEqual(['gate.research-over-budget']);
     expect(findings[0].reason).toMatch(/1[01]h [0-9]+m since the claim/);
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+// A listed record counts when a commit that is no merge changed it in the ticket's range and it then differs from the range's start and, for a
+// claim the default branch does not hold, from every merge base. Below, each side of that rule on real git.
+const MAIN = 'refs/heads/main';
+const asLines = (text: string) => recordText('Spent: 0h 30m of 4 hours; not measured of 800k weighted tokens', text);
+const ticketR = (...records: string[]) => ({ id: 'R-1', frontmatter: { research: records } }) as unknown as Ticket;
+const factOf = (repo: string, rev?: string, records = [RECORD]) => {
+  const fact = gitResearchFact(repo, ticketR(...records), { ref: MAIN, ...(rev === undefined ? {} : { rev }), now: 1000 });
+  if ('error' in fact) throw new Error(fact.error);
+  return fact;
+};
+const counted = (repo: string, rev?: string) => Object.hasOwn(factOf(repo, rev).changed, RECORD);
+/** A sandbox on main with a fixture identity, holding the config and `files` in one commit. */
+function onMain(files: Record<string, string> = {}): string {
+  const repo = makeEmptyRepo();
+  gitRun(repo, 'symbolic-ref', 'HEAD', MAIN);
+  gitRun(repo, 'config', 'user.email', 'a@x.io');
+  gitRun(repo, 'config', 'user.name', 'a');
+  gitRun(repo, 'config', 'core.autocrlf', 'false');
+  writeFiles(repo, { 'accord/config.yml': CONFIG, ...files });
+  commitMsg(repo, 'base');
+  return repo;
+}
+const put = (repo: string, text: string, message: string, when?: Date) => {
+  writeFiles(repo, { [RECORD]: text });
+  return commitMsg(repo, message, when);
+};
+const claimOn = (repo: string, branch = 't/R-1') => {
+  gitRun(repo, 'switch', '-q', '-c', branch);
+  return commitMsg(repo, 'claim: R-1', undefined, true);
+};
+/** Merges `ref` and writes `text` as the record of the merge commit, whatever git made of the two sides. */
+const mergeAs = (repo: string, ref: string, text: string) => {
+  try {
+    gitRun(repo, 'merge', '-q', '--no-ff', '--no-commit', ref);
+  } catch {
+    // a conflict in the record: the text below resolves it
+  }
+  return put(repo, text, 'merge ' + ref);
+};
+
+/** A ticket whose record stood on main before its claim, was edited on its branch and then left as `last`. */
+function rEdited(last: string): string {
+  const claimedAt = new Date(Date.now() - 60 * 60_000);
+  const repo = makeEmptyRepo();
+  writeFiles(repo, { 'accord/config.yml': CONFIG, [RECORD]: asLines('first') });
+  commitMsg(repo, 'base', new Date(claimedAt.getTime() - 60_000));
+  gitRun(repo, 'branch', '-M', 'main');
+  gitRun(repo, 'switch', '-q', '-c', 't/R-1');
+  commitMsg(repo, 'claim: R-1', claimedAt, true);
+  const files: Record<string, string> = {
+    'accord/config.yml': CONFIG,
+    [P('R-1')]: laneTicket('R-1', { lane: 'R', body: R_BODY, frontmatter: [`research: ["${RECORD}"]`] }),
+    [RECORD]: asLines('second'),
+  };
+  expect(gateReadyIn(files, 'R-1')).toBe('pass');
+  writeFiles(repo, { [P('R-1')]: files[P('R-1')], [RECORD]: files[RECORD] });
+  commitMsg(repo, 'research: R-1');
+  put(repo, last, 'research: R-1 settles');
+  return repo;
+}
+
+/** What the four places that ask the question say: gate done on the branch, status of the claimed branch, the default branch, the archive command. */
+async function fourPlaces(repo: string) {
+  const gate = await run(['gate', 'done', 'R-1', '--json'], repo);
+  gitRun(repo, 'switch', '-q', 'main');
+  const claimed = (await rowOf(repo, 'R-1'))?.stage;
+  mergeMsg(repo, 't/R-1', 'Merge t/R-1');
+  const merged = statusRows(snapshotAt(repo, MAIN, ['R-1'])).find((r) => r.id === 'R-1')?.stage;
+  const archive = await run(['archive', '--finished=R-1', '--base', 'main'], repo);
+  return { gate: { code: gate.code, rules: (JSON.parse(gate.out).findings as F[]).map((f) => f.rule) }, claimed, merged, archive: { code: archive.code, out: archive.out } };
+}
+
+it('risk:data-loss a record edited after the claim and put back as it was is done in none of the four places', async () => {
+  const repo = rEdited(asLines('first'));
+  try {
+    const got = await fourPlaces(repo);
+    expect(got.gate).toEqual({ code: 1, rules: ['gate.research-record-missing'] });
+    expect(got.claimed).not.toBe('done');
+    expect(got.merged).not.toBe('done');
+    expect(got.archive).toEqual({ code: 1, out: 'not finished: R-1\n' });
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it('risk:data-loss a record changed for good is done in all four places', async () => {
+  const repo = rEdited(asLines('third'));
+  try {
+    const got = await fourPlaces(repo);
+    expect(got.gate).toEqual({ code: 0, rules: [] });
+    expect(got.claimed).toBe('done');
+    expect(got.merged).toBe('done');
+    expect(got.archive).toEqual({ code: 0, out: 'finished: R-1 (done)\n' });
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it('risk:data-loss a record edited only inside a merge commit, or brought in by merging the default branch, does not count', () => {
+  const inMerge = onMain({ [RECORD]: asLines('first') });
+  const brought = onMain({ [RECORD]: asLines('first') });
+  try {
+    claimOn(inMerge);
+    gitRun(inMerge, 'switch', '-q', '-c', 'side');
+    commitMsg(inMerge, 'side', undefined, true);
+    gitRun(inMerge, 'switch', '-q', 't/R-1');
+    mergeAs(inMerge, 'side', asLines('written in the merge'));
+    expect(counted(inMerge)).toBe(false);
+
+    claimOn(brought);
+    gitRun(brought, 'switch', '-q', 'main');
+    put(brought, asLines('from another ticket'), 'another ticket');
+    gitRun(brought, 'switch', '-q', 't/R-1');
+    mergeMsg(brought, 'main', 'merge main');
+    expect(counted(brought)).toBe(false);
+  } finally {
+    cleanup(inMerge);
+    cleanup(brought);
+  }
+}, 120_000);
+
+it('risk:regression a squash-merged record counts on the default branch and on the ticket branch left as it was', () => {
+  const repo = onMain({ 'accord/tickets/R-1.md': laneTicket('R-1', { lane: 'R' }) });
+  try {
+    claimOn(repo);
+    put(repo, asLines('result'), 'research');
+    gitRun(repo, 'switch', '-q', 'main');
+    gitRun(repo, 'merge', '-q', '--squash', 't/R-1');
+    gitRun(repo, 'commit', '-q', '-m', 'R-1 (#1)');
+    expect(counted(repo, MAIN)).toBe(true);
+    expect(counted(repo, 'refs/heads/t/R-1')).toBe(true);
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it('risk:regression a ticket branch that merges the default branch back after its squash merge no longer counts there, and still counts on the default branch', () => {
+  const repo = onMain({ 'accord/tickets/R-1.md': laneTicket('R-1', { lane: 'R' }) });
+  try {
+    claimOn(repo);
+    put(repo, asLines('result'), 'research');
+    gitRun(repo, 'switch', '-q', 'main');
+    gitRun(repo, 'merge', '-q', '--squash', 't/R-1');
+    gitRun(repo, 'commit', '-q', '-m', 'R-1 (#1)');
+    gitRun(repo, 'switch', '-q', 't/R-1');
+    mergeMsg(repo, 'main', 'merge main back');
+    expect(counted(repo)).toBe(false);
+    expect(counted(repo, MAIN)).toBe(true);
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it('risk:regression a record that a merged stale branch puts back to a version older than the claim counts, though the edit of the ticket is lost', () => {
+  const repo = onMain({ [RECORD]: asLines('older') });
+  try {
+    gitRun(repo, 'branch', 'stale');
+    put(repo, asLines('at the claim'), 'newer');
+    claimOn(repo);
+    put(repo, asLines('the ticket edit'), 'edit');
+    gitRun(repo, 'switch', '-q', 'stale');
+    writeFiles(repo, { 'note.txt': 'stale\n' });
+    commitMsg(repo, 'stale work');
+    gitRun(repo, 'switch', '-q', 't/R-1');
+    mergeAs(repo, 'stale', asLines('older'));
+    expect(counted(repo)).toBe(true);
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it('risk:regression a record whose edit one merge drops and a later merge commit rewrites by hand counts', () => {
+  const repo = onMain({ [RECORD]: asLines('first') });
+  try {
+    claimOn(repo);
+    gitRun(repo, 'switch', '-q', '-c', 'attempt');
+    put(repo, asLines('the ticket edit'), 'edit');
+    gitRun(repo, 'switch', '-q', 't/R-1');
+    writeFiles(repo, { 'a.txt': 'a\n' });
+    commitMsg(repo, 'a');
+    mergeAs(repo, 'attempt', asLines('first'));
+    gitRun(repo, 'switch', '-q', '-c', 'side');
+    writeFiles(repo, { 'b.txt': 'b\n' });
+    commitMsg(repo, 'b');
+    gitRun(repo, 'switch', '-q', 't/R-1');
+    writeFiles(repo, { 'c.txt': 'c\n' });
+    commitMsg(repo, 'c');
+    mergeAs(repo, 'side', asLines('written in a merge'));
+    expect(counted(repo)).toBe(true);
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it('risk:regression a record whose edit is dropped for an older text of the default branch, which a later merge keeps, counts', () => {
+  const repo = onMain({ [RECORD]: asLines('first') });
+  try {
+    claimOn(repo);
+    gitRun(repo, 'branch', 'side');
+    put(repo, asLines('the ticket edit'), 'edit');
+    gitRun(repo, 'switch', '-q', 'main');
+    put(repo, asLines('main one'), 'main one');
+    gitRun(repo, 'switch', '-q', 'side');
+    mergeMsg(repo, 'main', 'merge main into side');
+    gitRun(repo, 'switch', '-q', 't/R-1');
+    mergeAs(repo, 'side', asLines('main one'));
+    gitRun(repo, 'switch', '-q', 'main');
+    put(repo, asLines('main two'), 'main two');
+    gitRun(repo, 'switch', '-q', 't/R-1');
+    mergeAs(repo, 'main', asLines('main one'));
+    expect(counted(repo)).toBe(true);
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it('risk:regression with no claim commit a record counts from the commit that added the ticket file, that commit included', () => {
+  const ticket = { 'accord/tickets/R-1.md': laneTicket('R-1', { lane: 'R' }) };
+  const withTicket = onMain();
+  const before = onMain({ [RECORD]: asLines('first') });
+  const root = onMain({ ...ticket, [RECORD]: asLines('first') });
+  try {
+    writeFiles(withTicket, { ...ticket, [RECORD]: asLines('first') });
+    commitMsg(withTicket, 'ticket and record');
+    expect(counted(withTicket)).toBe(true);
+
+    writeFiles(before, ticket);
+    commitMsg(before, 'ticket');
+    expect(counted(before)).toBe(false);
+    put(before, asLines('second'), 'edit');
+    expect(counted(before)).toBe(true);
+    put(before, asLines('first'), 'back');
+    expect(counted(before)).toBe(false);
+
+    // the adding commit is the first commit of the repository: there is no start to compare with, so the record counts when it is there
+    expect(counted(root)).toBe(true);
+    gitRun(root, 'rm', '-q', RECORD);
+    commitMsg(root, 'record deleted');
+    expect(counted(root)).toBe(false);
+  } finally {
+    cleanup(withTicket);
+    cleanup(before);
+    cleanup(root);
+  }
+}, 120_000);
+
+it('risk:regression a branch that shares no commit with the default branch is judged by its start alone', () => {
+  const repo = onMain({ [RECORD]: asLines('first') });
+  try {
+    gitRun(repo, 'switch', '-q', '--orphan', 't/R-1');
+    writeFiles(repo, { 'accord/config.yml': CONFIG, [RECORD]: asLines('at the claim') });
+    commitMsg(repo, 'claim: R-1');
+    put(repo, asLines('first'), 'research');
+    expect(counted(repo)).toBe(true);
+    put(repo, asLines('at the claim'), 'back');
+    expect(counted(repo)).toBe(false);
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it('risk:regression an uncommitted change counts at the present time, also when git would pair it as a rename', () => {
+  const OTHER = 'accord/research/2026-11-21-other.md';
+  const repo = onMain({ [RECORD]: asLines('first') });
+  try {
+    claimOn(repo);
+    gitRun(repo, 'mv', RECORD, OTHER);
+    expect(factOf(repo, undefined, [RECORD, OTHER]).changed).toEqual({ [RECORD]: 1000, [OTHER]: 1000 });
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it('risk:regression the time of a change is the latest author time among the commits that count, whatever order git lists them in', async () => {
+  const claimedAt = new Date(Date.now() - 10 * 60 * 60_000);
+  const late = new Date(Date.now() + 60 * 60_000);
+  const repo = rBranch('Spent: 0h 30m of 4 hours; not measured of 800k weighted tokens', {}, claimedAt);
+  try {
+    put(repo, asLines('written late'), 'research: R-1 late', late);
+    put(repo, asLines('dated early'), 'research: R-1 early', new Date(claimedAt.getTime() + 60 * 60_000));
+    expect(factOf(repo).changed[RECORD]).toBe(Math.floor(late.getTime() / 1000));
+    const done = await run(['gate', 'done', 'R-1', '--json'], repo);
+    expect((JSON.parse(done.out).findings as F[]).map((f) => f.rule)).toEqual(['gate.research-over-budget']);
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+// More merge bases than git reads on one line of its comparison input; each must still be compared.
+it('risk:data-loss a claim with thirty merge bases is compared with every one of them', () => {
+  const repo = onMain({ [RECORD]: asLines('first') });
+  try {
+    const root = gitRun(repo, 'rev-parse', 'HEAD').trim();
+    const first = gitRun(repo, 'rev-parse', 'HEAD^{tree}').trim();
+    put(repo, asLines('held by one base'), 'another text');
+    const second = gitRun(repo, 'rev-parse', 'HEAD^{tree}').trim();
+    const make = (tree: string, message: string, parents: string[]) =>
+      gitRun(repo, 'commit-tree', tree, ...parents.flatMap((p) => ['-p', p]), '-m', message).trim();
+    // the base that holds another text stands last but one, past the point where one line of input would end
+    const bases = Array.from({ length: 30 }, (_, i) => make(i === 28 ? second : first, 'base ' + i, [root]));
+    gitRun(repo, 'update-ref', MAIN, make(first, 'main', bases));
+    gitRun(repo, 'update-ref', 'refs/heads/t/R-1', make(first, 'claim: R-1', bases));
+    gitRun(repo, 'switch', '-q', '-f', 't/R-1');
+    put(repo, asLines('a result of its own'), 'research');
+    expect(gitRun(repo, 'merge-base', '--all', 'HEAD', 'main').trim().split('\n')).toHaveLength(30);
+    expect(counted(repo)).toBe(true);
+    put(repo, asLines('held by one base'), 'the text of one base');
+    expect(counted(repo)).toBe(false);
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it('risk:regression a record path that was a folder when the range started is judged by its own content', () => {
+  const repo = onMain({ [RECORD + '/part.txt']: 'part\n' });
+  try {
+    claimOn(repo);
+    gitRun(repo, 'rm', '-q', '-r', RECORD);
+    put(repo, asLines('now a file'), 'research');
+    expect(counted(repo)).toBe(true);
   } finally {
     cleanup(repo);
   }

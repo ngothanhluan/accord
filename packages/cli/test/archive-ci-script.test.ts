@@ -3,6 +3,9 @@
 // say so. This file EXECUTES the script, as workflow-script.test.ts does, over a branch built the way the commands build
 // it, for both copies of it: the one `accord init` writes and this repository's committed workflow.
 //
+// A copy that calls `accord gate deletions` gets the built command for that call, so the answer on finished work is the command's; a copy that still holds the
+// shell asks `archive --finished`, which the stub answers.
+//
 // The harness is copied, not imported: workflow-script.test.ts exports none of it. `runScript` takes any repository
 // directory and a base sha, so a case can run the script over a branch another command pushed.
 import { execFileSync } from 'node:child_process';
@@ -42,6 +45,8 @@ const SCRIPTS: Array<[string, string]> = [
   ['this repository', OWN],
 ];
 
+const asksCommand = (script: string): boolean => script.includes(' gate deletions --base "$BASE"');
+
 // Read out of the script, never re-typed.
 const NOTHING_TO_GATE = (/echo "([^"]*nothing to gate)"/.exec(GENERATED) ?? [])[1] ?? '';
 
@@ -75,8 +80,8 @@ function drop(repo: string, path: string): void {
 
 const EVIDENCE = Buffer.from([0, 1, 2, 255, 254, 0, 13, 10, 128]);
 const doneTicket = (id: string, extra = ''): string =>
-  `---\nid: ${id}\nstatus: done\napproved_hash: "fnv1a64:0000000000000000"\nverified: [AC-1]\n${extra}---\n\n## Intent\nold\n`;
-/** An approved and verified done ticket with a record and an evidence binary in its folder. */
+  `---\nid: ${id}\ntitle: ${id}\ntype: story\nstatus: closed\napproved_hash: "fnv1a64:0000000000000000"\nverified: [ac-1]\n${extra}---\n\n## Intent\nold\n`;
+/** An approved and verified finished ticket with a record and an evidence binary in its folder. */
 const doneFiles = (id: string): Entry[] => [
   [`accord/tickets/${id}.md`, doneTicket(id)],
   [`accord/tickets/${id}/verification.md`, `# Verification\n${id} ok\n`],
@@ -134,6 +139,10 @@ function runScript(repo: string, opts: { base: string; script: string } & Answer
     join(bin, 'npx'),
     [
       '#!/bin/sh',
+      'if [ "$3 $4" = "gate deletions" ]; then',
+      '  printf \'%s\\n\' "$*" >> "$ACCORD_STUB_LOG"',
+      '  shift 2; exec node "$ACCORD_CLI" "$@"',
+      'fi',
       'if [ "$3" = archive ]; then',
       '  printf \'%s\\n\' "$*" >> "$ACCORD_STUB_CHECKS"',
       '  if [ -n "$ACCORD_STUB_CLI" ]; then shift 3; exec node "$ACCORD_STUB_CLI" archive "$@"; fi',
@@ -159,6 +168,7 @@ function runScript(repo: string, opts: { base: string; script: string } & Answer
     ACCORD_STUB_CHECKS: 'checks.log',
     ACCORD_STUB_FINISHED: opts.finished ?? '*',
     ACCORD_STUB_CLI: opts.cli === true ? CLI_BIN : '',
+    ACCORD_CLI: CLI_BIN,
   };
   let code = 0;
   let out: string;
@@ -171,21 +181,24 @@ function runScript(repo: string, opts: { base: string; script: string } & Answer
     out = String(failure.stdout ?? '');
     err = String(failure.stderr ?? '');
   }
-  const calls = readFileSync(join(repo, 'calls.log'), 'utf8')
+  const recorded = readFileSync(join(repo, 'calls.log'), 'utf8')
     .split('\n')
-    .filter((l) => l !== '')
-    .map((call) => call.replace(/ --base \S+$/, ''));
+    .filter((l) => l !== '');
+  const deletions = recorded.filter((call) => / gate deletions /.test(call));
+  expect(deletions.length, out + err).toBe(asksCommand(opts.script) ? 1 : 0);
+  for (const call of deletions) expect(call.endsWith(` gate deletions --base ${opts.base}`), call).toBe(true);
+  const calls = recorded.filter((call) => !deletions.includes(call)).map((call) => call.replace(/ --base \S+$/, ''));
   const checks = readFileSync(join(repo, 'checks.log'), 'utf8')
     .split('\n')
     .filter((l) => l !== '');
   return { code, out, err, checks, calls };
 }
 
-/** Run a freshly built branch through both copies of the script. */
-function eachScript(build: () => { repo: string; base: string }, check: (r: Run, what: string, repo: string) => void, answer: Answer = {}): void {
+/** Run a freshly built branch through both copies of the script; `asks` says whether that copy takes the answer of `accord gate deletions`. */
+function eachScript(build: () => { repo: string; base: string }, check: (r: Run, what: string, repo: string, asks: boolean) => void, answer: Answer = {}): void {
   for (const [what, script] of SCRIPTS) {
     const { repo, base } = build();
-    check(runScript(repo, { base, script, ...answer }), what, repo);
+    check(runScript(repo, { base, script, ...answer }), what, repo, asksCommand(script));
   }
 }
 
@@ -225,7 +238,8 @@ describe('the archive move through the real lint and gate script', () => {
   });
 });
 
-describe.skipIf(noBash)('the archive move through the real lint and gate script - executed', { timeout: 60_000 }, () => {
+// A case runs both copies over several branches, and a copy that asks the command starts the CLI: the bound holds on a loaded host.
+describe.skipIf(noBash)('the archive move through the real lint and gate script - executed', { timeout: 240_000 }, () => {
   it('risk:security a byte-identical move of an approved and verified ticket and its folder to accord/archive/ passes with lint only', () => {
     const files = doneFiles('OLD-1');
     eachScript(() => branch(files, move(files)), expectLintOnlyPass);
@@ -309,12 +323,14 @@ describe.skipIf(noBash)('the archive move through the real lint and gate script 
 
   // One test per name: each runs four branches through two scripts, and a slow host should not read the sum as a stall.
   for (const id of ['ÉTÉ 1', 'X $(touch pwned) 1']) {
-    it(`risk:security the name ${JSON.stringify(id)} is one id, moved intact and never evaluated`, () => {
+    it(`risk:security the name ${JSON.stringify(id)} is one id and never evaluated`, () => {
       const files = doneFiles(id);
+      // `accord archive` never moves such a name, so the command finds no finished ticket in it and refuses the move; the shell takes the stub's yes.
       eachScript(
         () => branch(files, move(files)),
-        (r, what, repo) => {
-          expectLintOnlyPass(r, what);
+        (r, what, repo, asks) => {
+          if (asks) expectRefused(r, what, id);
+          else expectLintOnlyPass(r, what);
           expect(existsSync(join(repo, 'pwned')), what).toBe(false);
         },
       );
@@ -436,10 +452,10 @@ describe.skipIf(noBash)('the archive move through the real lint and gate script 
   it('risk:security a byte-identical move of an approved ticket that is not finished fails with the deletion refusal and the code is never gated away', () => {
     eachScript(
       () => branch(UNFINISHED, move(UNFINISHED.slice(0, 1)), evil),
-      (r, what) => {
+      (r, what, _repo, asks) => {
         expectRefused(r, what, 'OPEN-1');
-        expect(r.checks.length, what).toBe(1);
-        expect(r.checks[0], what).toContain('archive --finished=OPEN-1');
+        expect(r.checks.length, what).toBe(asks ? 0 : 1);
+        if (!asks) expect(r.checks[0], what).toContain('archive --finished=OPEN-1');
       },
       { finished: '' },
     );
@@ -447,17 +463,21 @@ describe.skipIf(noBash)('the archive move through the real lint and gate script 
 
   it('risk:security a move of an approved ticket fails closed when the CLI cannot say whether it is finished', () => {
     const files = doneFiles('OLD-1');
-    eachScript(() => branch(files, move(files)), (r, what) => expectRefused(r, what, 'OLD-1'), { finished: '!error' });
+    // The command asks no other process, so the stub's error never reaches it: it reads the same ticket as finished.
+    eachScript(() => branch(files, move(files)), (r, what, _repo, asks) => (asks ? expectLintOnlyPass(r, what) : expectRefused(r, what, 'OLD-1')), { finished: '!error' });
+    // What the command itself cannot read is not finished either.
+    const unreadable: Entry[] = [['accord/tickets/OLD-1.md', '---\nstatus: closed\napproved_hash: "x"\n: : :\n---\n']];
+    eachScript(() => branch(unreadable, move(unreadable)), (r, what) => expectRefused(r, what, 'OLD-1'), { finished: '!error' });
   });
 
   it('risk:security the finished question names the ticket at the base, and an unprotected ticket is never asked about', () => {
     const files = doneFiles('OLD-1');
     eachScript(
       () => branch(files, move(files)),
-      (r, what) => {
+      (r, what, _repo, asks) => {
         expectLintOnlyPass(r, what);
-        expect(r.checks.length, what).toBe(1);
-        expect(r.checks[0], what).toMatch(/archive --finished=OLD-1 --base [0-9a-f]{40}$/);
+        expect(r.checks.length, what).toBe(asks ? 0 : 1);
+        if (!asks) expect(r.checks[0], what).toMatch(/archive --finished=OLD-1 --base [0-9a-f]{40}$/);
       },
     );
     eachScript(

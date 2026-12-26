@@ -1,5 +1,6 @@
 // `accord gate deletions` beside the shell it replaces. Each row builds one repository, runs the command on it and then runs this repository's committed
 // workflow, which holds the shell of the pinned release, over the same repository. A row that expects two answers says so in `shell`: there the shell is weaker.
+// Once the pin moves, the committed copy asks the command itself, and every row then expects the command's answer from it.
 import { execFile, execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -31,6 +32,7 @@ const OWN = (
     jobs: { accord: { steps: Array<{ name?: string; run?: string }> } };
   }
 ).jobs.accord.steps.find((s) => s.name === 'lint and gate')?.run as string;
+const OWN_ASKS = OWN.includes(' gate deletions --base "$BASE"');
 
 const repos: string[] = [];
 afterAll(() => {
@@ -83,9 +85,9 @@ async function command(repo: string, args: string[]): Promise<{ code: number; li
 }
 
 const execFileAsync = promisify(execFile);
-/** The refusal lines of the deletion check of the committed shell over `base`; `accord archive --finished` is answered by the built CLI, every other call passes. */
+/** The refusal lines of the deletion check of the committed shell over `base`; `accord archive --finished` and `accord gate deletions` are answered by the built CLI, every other call passes. */
 async function shellRefusals(repo: string, base: string): Promise<string[]> {
-  put(repo, '.shell/npx', '#!/bin/sh\nif [ "$3" = archive ]; then shift 2; exec node "$ACCORD_CLI" "$@"; fi\nexit 0\n');
+  put(repo, '.shell/npx', '#!/bin/sh\nif [ "$3" = archive ] || [ "$3 $4" = "gate deletions" ]; then shift 2; exec node "$ACCORD_CLI" "$@"; fi\nexit 0\n');
   chmodSync(join(repo, '.shell', 'npx'), 0o755);
   put(repo, '.shell/script.sh', OWN);
   // the script runs from the repository, with the stub first on PATH for this call only
@@ -224,7 +226,7 @@ async function check(row: Row, built: { repo: string; base: string }): Promise<v
   const own = await command(built.repo, ['--base', built.base]);
   expect({ code: own.code, lines: own.lines }, own.err).toEqual({ code: row.refused.length === 0 ? 0 : 1, lines: row.refused.length === 0 ? [NONE] : row.refused });
   if (noBash) return;
-  expect(await shellRefusals(built.repo, built.base), 'the committed shell').toEqual(row.shell ?? row.refused);
+  expect(await shellRefusals(built.repo, built.base), 'the committed shell').toEqual(OWN_ASKS ? row.refused : (row.shell ?? row.refused));
 }
 
 describe.concurrent('accord gate deletions gives the answer of the shell it replaces', { timeout: 120_000 }, () => {

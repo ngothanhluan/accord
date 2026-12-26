@@ -67,6 +67,7 @@ const HEADING = new RegExp(`^##${S}`);
 // A heading or a dashed line on which two locales disagree: a space only some of them know after the `##`, or at its end.
 const LOCALE_DEPENDENT = new RegExp(`^##${S}*${OTHER}|^(##|---)[\\s\\S]*${OTHER}${S}*$`);
 const TRAILING = new RegExp(`${S}+$`);
+// eslint-disable-next-line no-control-regex -- the control characters are part of the space class the shell's locale may know
 const SAID = /[^\s\x1c-\x1f\x85\u180e]/;
 
 /**

@@ -43,13 +43,12 @@ On a `refused:` that says the loop has ended, the loop is over: go to step 7 of 
    `risk: security` blocks in every round.
 
    Merge and de-duplicate their findings into one round, numbered within
-   it, before the planner gets them. After a round that reports a Must,
-   or that leaves a Must from an earlier round open or unverified (its
-   section holds a Must, or `<m>` is above zero in step 5), the next
-   round is `whole`, even when the owner dropped that Must: one
-   `accord-critic` in a fresh context, no lens, mode `plan`, with the
-   paths of the ticket, `plan.md`, and `plan-review.md`. After any other
-   round the next is `diff`: write
+   it, before the planner gets them. From round 2, dispatch the kind that
+   `accord round <id> --plan` printed on its `Kind:` line; without that line
+   (an older accord) a round after a Must, or with one still open or
+   unverified, is `whole`, any other `diff`. `whole`: one `accord-critic` in
+   a fresh context, no lens, mode `plan`, with the paths of the ticket,
+   `plan.md`, and `plan-review.md`. `diff`: write
    `git diff <that round's commit> -- accord/tickets/<id>/plan.md`, which
    holds the planner's fix, into a file outside the working tree, and
    dispatch one `accord-critic` in a fresh context, mode `diff`, with the

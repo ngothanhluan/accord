@@ -4,7 +4,7 @@
 import { execFileSync } from 'node:child_process';
 import { isResearchRecord, subjectsFor } from '@accord-dev/accord-core';
 import type { AccordConfig, ResearchFact, Ticket } from '@accord-dev/accord-core';
-import { changedPerMergePair } from './git-batch.js';
+import { changedPerMergePair, chunks, claimsFromLog, PLAIN_PATH } from './git-batch.js';
 
 const GIT = {
   encoding: 'utf8' as const,
@@ -111,6 +111,12 @@ export function countedRecords(root: string, rev: string, start: string, bases: 
   return new Set(records.filter((r) => points.every((p) => differs.get(r)!.has(rev + ' ' + p))));
 }
 
+/** Those of `records` with a change not yet committed. No renames are paired: with several records git would pair a deleted one with a new one of another. */
+function uncommittedOf(root: string, records: readonly string[]): string[] {
+  const status = execFileSync('git', ['--literal-pathspecs', 'status', '--porcelain=v1', '-z', '--no-renames', '--untracked-files=all', '--', ...records], { cwd: root, ...GIT });
+  return status.split('\0').flatMap((e) => (e.length >= 4 && records.includes(e.slice(3)) ? [e.slice(3)] : []));
+}
+
 const why = (e: unknown): string => {
   const err = e as { stderr?: string | Buffer; message?: string };
   const text = (typeof err.stderr === 'string' ? err.stderr : err.stderr?.toString('utf8')) ?? '';
@@ -177,32 +183,194 @@ export function gitResearchFact(root: string, t: Ticket, o: { ref: string | unde
           : countedRecords(root, full, start, found?.offDefault === true && o.ref !== undefined ? mergeBases(root, full, o.ref) : [], touched);
       for (const [path, at] of latest) if (kept.has(path)) changed[path] = at;
     }
-    if (o.rev === undefined) {
-      const status = execFileSync('git', ['--literal-pathspecs', 'status', '--porcelain=v1', '-z', '--no-renames', '--untracked-files=all', '--', ...records], { cwd: root, ...GIT });
-      const entries = status.split('\0');
-      for (const e of entries) {
-        if (e.length < 4) continue;
-        const path = e.slice(3);
-        if (records.includes(path)) changed[path] = Math.max(changed[path] ?? 0, o.now);
-      }
-    }
+    if (o.rev === undefined) for (const path of uncommittedOf(root, records)) changed[path] = Math.max(changed[path] ?? 0, o.now);
     return { ...claimTime, changed: { ...changed } };
   } catch (e) {
     return { error: `git failed reading the research of ${t.id}: ${why(e)}` };
   }
 }
 
-/** CR-01: the research facts of every lane R ticket of `tickets` that lists a research path, read at HEAD (`rev` undefined) or at `rev`. */
+/** How a ticket is read in the batch: where its commits start, whether the default ref's commits are left out, and its claim's time. */
+interface Batched {
+  id: string;
+  records: string[];
+  start: string;
+  offDefault: boolean;
+  claimTime?: number;
+  /** The ticket file, for a ticket with no claim commit: it must differ from the start, or the adding commit is not the one the per-ticket walk would find. */
+  added?: string;
+}
+
+/** Every commit reachable from `from`, itself included, over the parent graph. */
+function reachable(graph: ReadonlyMap<string, readonly string[]>, from: string): Set<string> {
+  const seen = new Set<string>();
+  const stack = [from];
+  while (stack.length > 0) {
+    const sha = stack.pop()!;
+    if (seen.has(sha)) continue;
+    seen.add(sha);
+    stack.push(...(graph.get(sha) ?? []));
+  }
+  return seen;
+}
+
+/**
+ * The one commit that adds each of `paths` in the history of `rev`, one log for each chunk. A path is left out when it is added more than once, deleted, or
+ * created by a merge commit itself (absent from every parent): the walk of the per-ticket reader can then end at that merge and find no adding commit, where
+ * the full history still shows one. A merge is shown by its combined diff, which lists a file only when it differs from every parent.
+ */
+function addedOnce(root: string, rev: string, paths: readonly string[]): Map<string, string> {
+  const added = new Map<string, string[]>(paths.map((p) => [p, []]));
+  const unsure = new Set<string>();
+  for (const part of chunks(paths, (p) => p)) {
+    const log = execFileSync(
+      'git',
+      ['--literal-pathspecs', '-c', 'log.showSignature=false', 'log', '--no-show-signature', '--no-renames', '--full-history', '--diff-merges=combined', '--diff-filter=AD', '--name-status', '-z',
+        '--format=%x01%H', rev, '--', ...part],
+      { cwd: root, ...GIT },
+    );
+    // With -z each commit reads \x01<sha>, NUL, then a newline (an empty field for a merge) and pairs of a status and a path, each NUL-terminated. A status is one
+    // letter, or for a merge one letter for each parent.
+    let sha: string | undefined;
+    let status: string | undefined;
+    for (const field of log.split('\0')) {
+      const item = field.startsWith('\n') ? field.slice(1) : field;
+      if (item === '') continue;
+      if (status !== undefined) {
+        const commits = added.get(item);
+        if (commits !== undefined && status === 'A') commits.push(sha!);
+        else if (commits !== undefined && (status === 'D' || /^A+$/.test(status))) unsure.add(item);
+        else if (commits === undefined && !paths.some((p) => item.startsWith(p + '/'))) throw new Error(`addedOnce: the log names a file nobody asked about: ${JSON.stringify(item)}`);
+        status = undefined;
+      } else if (item.startsWith('\u0001')) sha = item.slice(1).toLowerCase();
+      else if (/^[A-Z]+$/.test(item) && sha !== undefined) status = item;
+      else throw new Error(`addedOnce: unexpected log field ${JSON.stringify(item)}`);
+    }
+  }
+  return new Map([...added].flatMap(([path, commits]): [string, string][] => (commits.length === 1 && !unsure.has(path) ? [[path, commits[0]]] : [])));
+}
+
+/** For each of `records`, the commits of the history of `rev` that are no merge and changed it, each with its author time. One log for each chunk. */
+function changesOf(root: string, rev: string, records: readonly string[]): Map<string, { sha: string; time: number }[]> {
+  const changes = new Map(records.map((p) => [p, [] as { sha: string; time: number }[]]));
+  for (const part of chunks(records, (p) => p)) {
+    const log = execFileSync(
+      'git',
+      ['--literal-pathspecs', '-c', 'log.showSignature=false', 'log', '--no-show-signature', '--no-renames', '--full-history', '--no-merges', '-z', '--format=%x01%H %at', '--name-only',
+        rev, '--', ...part],
+      { cwd: root, ...GIT },
+    );
+    let commit: { sha: string; time: number } | undefined;
+    for (const field of log.split('\0')) {
+      const item = field.startsWith('\n') ? field.slice(1) : field;
+      if (item === '') continue;
+      if (item.startsWith('\u0001')) {
+        const [sha, time] = item.slice(1).split(' ');
+        commit = { sha: sha.toLowerCase(), time: Number(time) };
+        continue;
+      }
+      const seen = changes.get(item);
+      if (commit !== undefined && seen !== undefined) seen.push(commit);
+      else if (!records.some((p) => item.startsWith(p + '/'))) throw new Error(`changesOf: unexpected log field ${JSON.stringify(item)}`);
+    }
+  }
+  return changes;
+}
+
+/**
+ * The facts of `tickets`, each equal to what gitResearchFact gives, from a number of git calls that does not grow with the tickets: one log of the history and
+ * one rev-list of the default ref for the claims, one log of the ticket files for the tickets with no claim, one log of the records, one merge base, one
+ * comparison and, for the working tree, one status. Which commits are a ticket's own is read off the parent graph by ancestry alone. A ticket this cannot
+ * read is left to gitResearchFact by being absent from the answer. Throws when a step fails or prints a line it should not.
+ */
+function batchedFacts(
+  root: string,
+  tickets: readonly Ticket[],
+  o: { ref: string | undefined; rev?: string; now: number; config?: Pick<AccordConfig, 'commits'> },
+): Map<string, ResearchFact> {
+  const rev = o.rev ?? 'HEAD';
+  const plain = tickets.flatMap((t) => {
+    const records = [...new Set((t.frontmatter?.research ?? []).filter(isResearchRecord))];
+    return ['accord/tickets/' + t.id + '.md', ...records].every((p) => PLAIN_PATH.test(p)) ? [{ id: t.id, records }] : [];
+  });
+  const facts = new Map<string, ResearchFact>();
+  if (plain.length === 0) return facts;
+  const { chosen, onRef, graph } = claimsFromLog(root, plain.map((t) => t.id), o.ref, o.config, rev);
+  const full = [...graph.keys()].at(-1)!;
+  const claimless = plain.filter((t) => chosen.get(t.id) === undefined).map((t) => 'accord/tickets/' + t.id + '.md');
+  const adding = claimless.length === 0 ? new Map<string, string>() : addedOnce(root, rev, claimless);
+  const batch: Batched[] = plain.flatMap(({ id, records }): Batched[] => {
+    const claim = chosen.get(id);
+    if (claim === 'read') return [];
+    if (claim !== undefined) return [{ id, records, start: claim.sha, offDefault: onRef !== undefined && !onRef.has(claim.sha), claimTime: claim.time }];
+    const path = 'accord/tickets/' + id + '.md';
+    const commit = adding.get(path);
+    const parent = commit === undefined ? undefined : graph.get(commit)?.[0];
+    return parent === undefined ? [] : [{ id, records, start: parent, offDefault: false, added: path }];
+  });
+  if (batch.length === 0) return facts;
+
+  const records = [...new Set(batch.flatMap((t) => t.records))];
+  const changes = records.length === 0 ? new Map<string, { sha: string; time: number }[]>() : changesOf(root, rev, records);
+  const behind = new Map<string, Set<string>>();
+  const latestOf = batch.map((t) => {
+    let before = behind.get(t.start);
+    if (before === undefined) behind.set(t.start, (before = reachable(graph, t.start)));
+    const latest = new Map<string, number>();
+    for (const path of t.records) {
+      for (const { sha, time } of changes.get(path)!) {
+        if (!graph.has(sha)) throw new Error(`batchedFacts: commit ${sha} is not in the history of ${rev}`);
+        if (!before.has(sha) && !(t.offDefault && onRef!.has(sha))) latest.set(path, Math.max(latest.get(path) ?? 0, time));
+      }
+    }
+    return latest;
+  });
+
+  const bases = batch.some((t, i) => t.offDefault && latestOf[i].size > 0) ? mergeBases(root, full, o.ref!) : [];
+  const points = [...new Set([...batch.flatMap((t, i) => (latestOf[i].size > 0 || t.added !== undefined ? [t.start] : [])), ...bases])];
+  const asked = [...new Set([...latestOf.flatMap((latest) => [...latest.keys()]), ...batch.flatMap((t) => (t.added === undefined ? [] : [t.added]))])];
+  const differs = new Map<string, Set<string>>();
+  if (points.length > 0 && asked.length > 0) {
+    for (const part of chunks(asked, (p) => p)) for (const [path, pairs] of differingFrom(root, full, points, part)) differs.set(path, pairs);
+  }
+  const differsFrom = (path: string, point: string): boolean => differs.get(path)!.has(full + ' ' + point);
+
+  const uncommitted = new Set<string>();
+  if (o.rev === undefined) {
+    for (const part of chunks(records, (p) => p)) for (const path of uncommittedOf(root, part)) uncommitted.add(path);
+  }
+
+  batch.forEach((t, i) => {
+    if (t.added !== undefined && !differsFrom(t.added, t.start)) return;
+    const changed: Record<string, number> = Object.create(null);
+    const points = [t.start, ...(t.offDefault ? bases : [])];
+    for (const [path, at] of latestOf[i]) if (points.every((p) => differsFrom(path, p))) changed[path] = at;
+    for (const path of t.records) if (uncommitted.has(path)) changed[path] = Math.max(changed[path] ?? 0, o.now);
+    facts.set(t.id, { ...(t.claimTime === undefined ? {} : { claimTime: t.claimTime }), changed: { ...changed } });
+  });
+  return facts;
+}
+
+/**
+ * CR-01: the research facts of every lane R ticket of `tickets` that lists a research path, read at HEAD (`rev` undefined) or at `rev`, in the order of the
+ * tickets. Two or more are read together (batchedFacts); a ticket the batch leaves out, and every ticket when a shared step fails, is read by gitResearchFact,
+ * so no ticket is ever answered from a part of what git was asked.
+ */
 export function researchFactsFor(
   root: string,
   tickets: Record<string, Ticket>,
   o: { ref: string | undefined; rev?: string; now?: number; config?: Pick<AccordConfig, 'commits'> },
 ): Record<string, ResearchFact> | undefined {
-  const now = o.now ?? Math.floor(Date.now() / 1000);
-  const out: Record<string, ResearchFact> = {};
-  for (const t of Object.values(tickets)) {
-    if (t.frontmatter?.lane !== 'R' || (t.frontmatter.research ?? []).length === 0) continue;
-    out[t.id] = gitResearchFact(root, t, { ref: o.ref, ...(o.rev === undefined ? {} : { rev: o.rev }), now, ...(o.config === undefined ? {} : { config: o.config }) });
+  const asked = Object.values(tickets).filter((t) => t.frontmatter?.lane === 'R' && (t.frontmatter.research ?? []).length > 0);
+  if (asked.length === 0) return undefined;
+  const read = { ref: o.ref, ...(o.rev === undefined ? {} : { rev: o.rev }), now: o.now ?? Math.floor(Date.now() / 1000), ...(o.config === undefined ? {} : { config: o.config }) };
+  let together = new Map<string, ResearchFact>();
+  if (asked.length > 1) {
+    try {
+      together = batchedFacts(root, asked, read);
+    } catch {
+      // every ticket is read on its own below
+    }
   }
-  return Object.keys(out).length === 0 ? undefined : out;
+  return Object.fromEntries(asked.map((t) => [t.id, together.get(t.id) ?? gitResearchFact(root, t, read)]));
 }

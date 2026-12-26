@@ -460,6 +460,7 @@ function onMain(files: Record<string, string> = {}): string {
   gitRun(repo, 'config', 'user.email', 'a@x.io');
   gitRun(repo, 'config', 'user.name', 'a');
   gitRun(repo, 'config', 'core.autocrlf', 'false');
+  gitRun(repo, 'config', 'commit.gpgsign', 'false');
   writeFiles(repo, { 'accord/config.yml': CONFIG, ...files });
   commitMsg(repo, 'base');
   return repo;
@@ -594,6 +595,46 @@ it('risk:regression a ticket branch that merges the default branch back after it
     cleanup(repo);
   }
 }, 120_000);
+
+// The default branch can come to hold the very text of a record in other ways than a squash merge. Each time the ticket branch that merges the default
+// branch back no longer counts it, and the default branch still does.
+const reachesMain: Record<string, (repo: string) => void> = {
+  'a rebase merge or cherry-pick of the ticket commits': (repo) => {
+    put(repo, asLines('result'), 'research');
+    gitRun(repo, 'switch', '-q', 'main');
+    writeFiles(repo, { 'x.txt': 'x\n' });
+    commitMsg(repo, 'other work');
+    gitRun(repo, 'cherry-pick', '--allow-empty', 't/R-1~1', 't/R-1');
+  },
+  'the same edit made on the default branch': (repo) => {
+    put(repo, asLines('result'), 'research');
+    gitRun(repo, 'switch', '-q', 'main');
+    put(repo, asLines('result'), 'the same edit');
+  },
+  // the text is the work of another, so the default branch counts it for a commit of its own, made after the ticket file was added
+  'a commit on the ticket branch that copies the text of the default branch': (repo) => {
+    gitRun(repo, 'switch', '-q', 'main');
+    put(repo, asLines('from main'), 'another ticket');
+    gitRun(repo, 'switch', '-q', 't/R-1');
+    put(repo, asLines('from main'), 'copy');
+    gitRun(repo, 'switch', '-q', 'main');
+  },
+};
+for (const [how, reach] of Object.entries(reachesMain)) {
+  it(`risk:regression a record the default branch holds through ${how}, merged back, counts on the default branch only`, () => {
+    const repo = onMain({ 'accord/tickets/R-1.md': laneTicket('R-1', { lane: 'R' }), [RECORD]: asLines('first') });
+    try {
+      claimOn(repo);
+      reach(repo);
+      gitRun(repo, 'switch', '-q', 't/R-1');
+      mergeMsg(repo, 'main', 'merge main back');
+      expect(counted(repo)).toBe(false);
+      expect(counted(repo, MAIN)).toBe(true);
+    } finally {
+      cleanup(repo);
+    }
+  }, 120_000);
+}
 
 it('risk:regression a record that a merged stale branch puts back to a version older than the claim counts, though the edit of the ticket is lost', () => {
   const repo = onMain({ [RECORD]: asLines('older') });

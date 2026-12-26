@@ -1,6 +1,20 @@
-// What the batched git readers share: how a list of paths is cut into command lines, and one parser for each of the two answers git gives them.
+// What the batched git readers share: how a list of paths is cut into command lines, one parser for each of the two answers git gives them, and the one log
+// that tells which claim commit every ticket has.
 // A parser throws on any line it does not expect and never skips one, so the reader falls back to its per-ticket read instead of answering from half an answer.
-import { FULL_SHA, FULL_SHA_SOURCE } from '@accord-dev/accord-core';
+import { execFileSync } from 'node:child_process';
+import { FULL_SHA, FULL_SHA_SOURCE, subjectsFor } from '@accord-dev/accord-core';
+import type { AccordConfig } from '@accord-dev/accord-core';
+import type { Claim } from './research-facts.js';
+
+const GIT = {
+  encoding: 'utf8' as const,
+  stdio: ['ignore', 'pipe', 'pipe'] as ['ignore', 'pipe', 'pipe'],
+  maxBuffer: 64 * 1024 * 1024,
+  env: { ...process.env, GIT_NO_LAZY_FETCH: '1' },
+};
+
+/** A path made only of characters git prints unquoted and a command line takes as they are, so a name in git's output is compared by exact equality. */
+export const PLAIN_PATH = /^[A-Za-z0-9._/-]+$/;
 
 /** The line `git diff-tree --stdin -m --pretty=oneline` prints before the names that differ between one merge and one of its parents. */
 const MERGE_HEADER = new RegExp(`^(${FULL_SHA_SOURCE}) \\(from (${FULL_SHA_SOURCE})\\)(?: |$)`);
@@ -79,4 +93,82 @@ export function changedPerMergePair(text: string, into: ReadonlyMap<string, Set<
     pair = header[1] + ' ' + header[2];
   }
   if (asked !== undefined && blocks !== asked.points.length) throw new Error(`${who}: git answered ${blocks} of ${asked.points.length} comparisons`);
+}
+
+/** One commit of the whole-history log claimsFromLog reads: its sha, author time and parents (a root commit has none). */
+interface Hit {
+  sha: string;
+  time: number;
+  parents: string[];
+}
+
+/** The answer claimsFromLog gives per id: a claim, no claim, or `read` (claimCommitOf must choose). */
+export type Chosen = Claim | undefined | 'read';
+
+/**
+ * Which claim commit each id has at `rev`, from one log of the whole history of `rev` and (with a default ref) one `rev-list` of that ref: two git processes for
+ * any number of ids. claimCommitOf's answer is the last `claim: <id>` commit of `rev` outside the default ref, else the last one overall; both are the last hit of
+ * a topological log. A filtered log and the whole-history one order two commits that are not ancestor-related differently, so the last hit counts only when it
+ * descends from every other hit of the same set (a descendant comes after its ancestors in every topological order); otherwise that id is `read` alone by
+ * claimCommitOf. No `--grep` here: a subject counts by exact equality with subjectsFor, as claimsOf compares it.
+ * `onRef` is the set of commits of the default ref (undefined with no default ref): a claim in it is its own merge base with the ref. `graph` maps every commit of
+ * `rev` to its parents, oldest first (the order of this log), so `rev` itself is its last key.
+ */
+export function claimsFromLog(
+  root: string,
+  ids: readonly string[],
+  ref: string | undefined,
+  config: Pick<AccordConfig, 'commits'> | undefined,
+  rev: string,
+): { chosen: Map<string, Chosen>; onRef: Set<string> | undefined; graph: Map<string, string[]> } {
+  const byId = new Map<string, Hit[]>(ids.map((id) => [id, []]));
+  const bySubject = new Map<string, string[]>();
+  for (const id of ids) {
+    for (const subject of subjectsFor(config, 'claim', id)) bySubject.set(subject, [...(bySubject.get(subject) ?? []), id]);
+  }
+  const log = execFileSync(
+    'git',
+    ['-c', 'log.showSignature=false', 'log', '--no-show-signature', '--topo-order', '--reverse', '--format=%H%x00%P%x00%at%x00%s', rev],
+    { cwd: root, ...GIT },
+  );
+  const graph = new Map<string, string[]>();
+  for (const line of log.split('\n')) {
+    if (line === '') continue;
+    const fields = line.split('\0');
+    if (fields.length !== 4 || !FULL_SHA.test(fields[0])) throw new Error(`claimsFromLog: unexpected log line ${JSON.stringify(line)}`);
+    const sha = fields[0].toLowerCase();
+    const parents = fields[1].split(' ').filter((p) => p !== '').map((p) => p.toLowerCase());
+    graph.set(sha, parents);
+    const named = bySubject.get(fields[3]);
+    if (named === undefined) continue;
+    const hit: Hit = { sha, time: Number(fields[2]), parents };
+    for (const id of named) byId.get(id)!.push(hit);
+  }
+  const onRef = ref === undefined ? undefined : new Set(execFileSync('git', ['rev-list', ref], { cwd: root, ...GIT }).split('\n').map((l) => l.trim().toLowerCase()).filter((l) => l !== ''));
+  const descendsFromAll = (last: Hit, others: Hit[]): boolean => {
+    const missing = new Set(others.map((h) => h.sha));
+    const seen = new Set<string>([last.sha]);
+    const stack = [...last.parents];
+    while (missing.size > 0 && stack.length > 0) {
+      const next = stack.pop()!;
+      if (seen.has(next)) continue;
+      seen.add(next);
+      missing.delete(next);
+      stack.push(...(graph.get(next) ?? []));
+    }
+    return missing.size === 0;
+  };
+  const chosen = new Map<string, Chosen>();
+  for (const id of ids) {
+    const all = byId.get(id)!;
+    const off = onRef === undefined ? all : all.filter((h) => !onRef.has(h.sha));
+    const set = off.length > 0 ? off : all;
+    if (set.length === 0) {
+      chosen.set(id, undefined);
+      continue;
+    }
+    const last = set[set.length - 1];
+    chosen.set(id, set.length === 1 || descendsFromAll(last, set.slice(0, -1)) ? { sha: last.sha, time: last.time } : 'read');
+  }
+  return { chosen, onRef, graph };
 }

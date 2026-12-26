@@ -4,8 +4,8 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { FailureKind, RepoSnapshot, TestStatus } from '@accord-dev/accord-core';
-import { claimPinBefore, COMMIT_MESSAGE_FROM, commitRuleNotInForce, commitRuleOf, commitRuleProblem, commitRuleRefusal, forbiddenLines, LAST_PASS_FROM, normaliseKey, normaliseText, notCheckedLine, recordTaskDone, reportReasons, scanJUnit, scanJUnitFailures, stageOff, TASK_REPORT_FROM, taskVerdict, ticketTaskVerdict, trailerReason, workOf, writeTestTags } from '@accord-dev/accord-core';
+import type { FailureKind, ReasonClass, RepoSnapshot, TestStatus } from '@accord-dev/accord-core';
+import { claimPinBefore, COMMIT_MESSAGE_FROM, commitRuleNotInForce, commitRuleOf, commitRuleProblem, commitRuleRefusal, forbiddenLines, LAST_PASS_FROM, nextLines, normaliseKey, normaliseText, notCheckedLine, recordTaskDone, reportReasons, scanJUnit, scanJUnitFailures, stageOff, TASK_REPORT_FROM, taskVerdict, ticketTaskVerdict, trailerReason, visible, workOf, writeTestTags } from '@accord-dev/accord-core';
 import { assertNoLink } from '../guard.js';
 import { withClaimPins } from '../load/claim-facts.js';
 import { gitBranchCommits, UsageError } from '../load/fs.js';
@@ -161,6 +161,16 @@ function elsewhereOf(ctx: CommandContext, id: string, n: number, repo: string): 
   return { repo, dir, head, report: { rel, label: `${repo}:${rel}`, ...(read === undefined ? {} : { read }) } };
 }
 
+/** One reason of a refusal, with its class, given where the reason is made. */
+interface Reason {
+  reason: string;
+  cls: ReasonClass;
+}
+const classed = (cls: ReasonClass, reasons: string[]): Reason[] => reasons.map((reason) => ({ reason, cls }));
+
+/** A commit's text can hold a carriage return or a line separator, which would start a line of its own inside a reason, one that reads like `next:`: each is written as `<U+XXXX>`. */
+const oneLine = (reason: string): string => reason.replace(/[\r\n\v\f\u0085\u2028\u2029]/g, visible);
+
 // T-03.1-28: an anchored pattern, so a pair is exactly `ac-<n>=<test id>` and the id is one tag with no whitespace.
 const PAIR = /^ac-([1-9][0-9]*)=(\S+)$/;
 
@@ -220,8 +230,9 @@ export function taskDone(ctx: CommandContext, id: string, task: string, pairs: s
   const maps = other === undefined ? planned : planned.map((m) => ({ ...m, test: `${other.repo}:${m.test}` }));
   // A recorded task is re-checked only for tags: the committed ledger makes HEAD newer than the report.
   const stale = other === undefined ? (next !== undefined && verdict.verdict === 'pass' ? staleReport(ctx, times, lastPass?.last) : undefined) : staleOther(other, next !== undefined && verdict.verdict === 'pass');
-  const reasons = [...verdict.reasons, ...(stale === undefined ? [] : [stale]), ...(next === undefined ? [] : reportProblems(ctx, id, n, sha, times, claimed(), other?.dir))];
-  if (other?.report !== undefined && other.report.read === undefined) reasons.push(`${other.report.label} is not a file in the ${other.repo} worktree ${other.dir}; run the tests there (repos.${other.repo}.report)`);
+  const judged: Reason[] = verdict.reasons.map((reason, i) => ({ reason, cls: verdict.classes?.[i] ?? 'plan' }));
+  const reasons = [...judged, ...classed('report', stale === undefined ? [] : [stale]), ...classed('executor-report', next === undefined ? [] : reportProblems(ctx, id, n, sha, times, claimed(), other?.dir))];
+  if (other?.report !== undefined && other.report.read === undefined) reasons.push(...classed('report', [`${other.report.label} is not a file in the ${other.repo} worktree ${other.dir}; run the tests there (repos.${other.repo}.report)`]));
   // Phase 8.1 D-06, D-07: commits.message is judged over the same range as commits.trailers (the first task reads back to the default ref, so accord's claim and planning commits are judged there too),
   // for a ticket claimed at or after COMMIT_MESSAGE_FROM; a pattern that is not in force is one reason naming `accord lint`.
   // Ruling R15: this repository's commit rules are judged over this repository's commits only; the other repository's conventions are its own (D-03)
@@ -235,24 +246,26 @@ export function taskDone(ctx: CommandContext, id: string, task: string, pairs: s
     const below = Object.keys(done).map(Number).filter((k) => k < n);
     const since = below.length === 0 ? undefined : done[String(Math.max(...below))];
     const commits = gitBranchCommits(ctx.root, since);
-    if (trailers) for (const c of commits) for (const l of forbiddenLines(c.message)) reasons.push(trailerReason(c.sha, l));
-    if (rule !== undefined && 'problem' in rule) reasons.push(commitRuleNotInForce(rule.problem));
+    if (trailers) for (const c of commits) reasons.push(...classed('commit', forbiddenLines(c.message).map((l) => trailerReason(c.sha, l))));
+    if (rule !== undefined && 'problem' in rule) reasons.push(...classed('commit-rule', [commitRuleNotInForce(rule.problem)]));
     else if (rule !== undefined) {
       for (const c of commits) {
         const problem = c.merge === true ? undefined : commitRuleProblem(rule, c.message);
-        if (problem !== undefined) reasons.push(commitRuleRefusal(c.sha, problem));
+        if (problem !== undefined) reasons.push(...classed('commit', [commitRuleRefusal(c.sha, problem)]));
       }
     }
   }
-  const refuse = (lines: string[]): number => {
-    ctx.stdout.write(`task ${n} of ${id} is not done:\n` + lines.map((r) => '  ' + r + '\n').join(''));
+  // every refusal ends with what to do next, one line per class of reason
+  const refuse = (found: Reason[]): number => {
+    const next = nextLines(found.map((r) => r.cls), { id, n, ...(other === undefined ? {} : { repo: other.repo }) });
+    ctx.stdout.write(`task ${n} of ${id} is not done:\n` + found.map((r) => '  ' + oneLine(r.reason) + '\n').join('') + next.map((line) => line + '\n').join(''));
     return 1;
   };
   if (next !== undefined && reasons.length > 0) return refuse(reasons);
   if (next !== undefined || verdict.verdict === 'pass') {
     const tagged = writeTestTags(readFileSync(ticketFile, 'utf8'), ticket.scenarios, maps);
     if (tagged.conflicts.length > 0) {
-      return refuse(tagged.conflicts.map((c) => `${c.ac} already carries @test:${c.existing}; ${planOff ? '--test names' : 'the plan maps it to'} ${c.test}`));
+      return refuse(classed(planOff ? 'typed-tag' : 'tag', tagged.conflicts.map((c) => `${c.ac} already carries @test:${c.existing}; ${planOff ? '--test names' : 'the plan maps it to'} ${c.test}`)));
     }
     if (tagged.written.length > 0) writeFileSync(ticketFile, tagged.text);
     for (const w of tagged.written) ctx.stdout.write(`wrote @test:${w.test} on ${w.ac} in ${ticket.file}\n`);
@@ -260,7 +273,9 @@ export function taskDone(ctx: CommandContext, id: string, task: string, pairs: s
   if (next === undefined) {
     // D-05: a recorded task whose mapped test is not passing must not look done while a tag is still unwritten.
     const left = verdict.verdict === 'pass' ? [] : writeTestTags(readFileSync(ticketFile, 'utf8'), ticket.scenarios, maps).written;
-    if (left.length > 0) return refuse([...verdict.reasons, ...left.map((w) => `${w.ac} is left without @test:${w.test}`)]);
+    // the task is recorded, so no reason here sends an executor: the tests are run again, or the typed pairs taken again
+    const recorded = (cls: ReasonClass): ReasonClass => (cls === 'case' || cls === 'report' ? 'tag-left' : cls === 'typed-case' ? 'pair' : cls);
+    if (left.length > 0) return refuse([...judged.map((r) => ({ reason: r.reason, cls: recorded(r.cls) })), ...classed('tag-left', left.map((w) => `${w.ac} is left without @test:${w.test}`))]);
     ctx.stdout.write(`task ${n} of ${id} is already recorded in ${rel}\n`);
     return 0;
   }

@@ -480,7 +480,7 @@ it('ac-5 an api a finding relies on carries a citation the planner confirms', ()
   ]) expect(planner, `planner lacks: ${s}`).toContain(s);
   expect(planner).toContain('its `<round>.<n>` label, which you reply with');
   expect(loop).toContain('goes to the owner at once');
-  expect(loop).toContain('On apply its state becomes `open, owner: "<the owner\'s words>"`');
+  expect(loop).toContain("On apply run `accord record mark <id> <round>.<n> open <the owner's words> --plan`");
   expect(plannerRaw).toMatch(/^tools: "Read, Grep, Glob, Write, Edit"$/m);
   expect(criticRaw).toMatch(/^tools: "Read, Grep, Glob"$/m);
 });

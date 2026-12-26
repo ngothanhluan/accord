@@ -6,16 +6,19 @@ import { normaliseKey } from '../load/snapshot.js';
 import type { RepoSnapshot } from '../model/snapshot.js';
 import { reportLoaded, reportPath } from './done.js';
 import { redFirstTasks } from './plan.js';
+import type { ReasonClass } from './task-next.js';
 import { planFile, workOf } from './work.js';
 
 export interface TaskVerdict {
   verdict: 'pass' | 'fail';
   reasons: string[];
+  /** What each reason is, in the order of `reasons`: `accord task-done` says what to do next from the class, never from the words. Only on a fail. */
+  classes?: ReasonClass[];
   /** Phase 10 D-15: the mapped tests of a red-first task that fail by something other than an assertion (`kind` as scanJUnitFailures reads it), which task-done reports after `recorded task <n> done`; only on a pass, absent when there is none. */
   notes?: { test: string; kind: FailureKind }[];
 }
 
-const fail = (reason: string): TaskVerdict => ({ verdict: 'fail', reasons: [reason] });
+const fail = (reason: string, cls: ReasonClass = 'plan'): TaskVerdict => ({ verdict: 'fail', reasons: [reason], classes: [cls] });
 
 /**
  * Phase 08.9.3 D-06, D-12: the report of ANOTHER repository, as the host read it in that repository's worktree: `report` is how a reason names it (`tools:build/junit.xml`), `tests` its cases by id; absent
@@ -46,7 +49,7 @@ export function taskVerdict(snapshot: RepoSnapshot, id: string, n: number, other
   if (task.verify.length === 0) return fail(`task ${n} has no verify: line`);
   if (other !== undefined && other.tests === undefined) return { verdict: 'pass', reasons: [] };
   const tests = other === undefined ? snapshot.tests : other.tests;
-  if (other === undefined && (!reportLoaded(snapshot) || tests === undefined)) return fail('no test report is loaded; set tests.report and run the tests');
+  if (other === undefined && (!reportLoaded(snapshot) || tests === undefined)) return fail('no test report is loaded; set tests.report and run the tests', 'report');
   if (tests === undefined) return { verdict: 'pass', reasons: [] };
   // D-51: the raw config value may carry a backslash; a reason never does.
   const report = other === undefined ? normaliseKey(reportPath(snapshot) ?? '') : other.report;
@@ -69,7 +72,7 @@ export function taskVerdict(snapshot: RepoSnapshot, id: string, n: number, other
     }
     return !Object.hasOwn(tests, v) ? [`${v} is not in ${report}`] : tests[v] !== 'passed' ? [`${v} is recorded ${tests[v]} in ${report}`] : [];
   });
-  if (reasons.length > 0) return { verdict: 'fail', reasons };
+  if (reasons.length > 0) return { verdict: 'fail', reasons, classes: reasons.map((): ReasonClass => 'case') };
   return notes.length === 0 ? { verdict: 'pass', reasons: [] } : { verdict: 'pass', reasons: [], notes };
 }
 
@@ -82,7 +85,7 @@ export function ticketTaskVerdict(snapshot: RepoSnapshot, id: string, maps: { ac
   const ticket = Object.hasOwn(snapshot.tickets, id) ? snapshot.tickets[id] : undefined;
   if (ticket === undefined) return fail(`no ticket ${id}`);
   const tests = snapshot.tests;
-  if (!reportLoaded(snapshot) || tests === undefined) return fail('no test report is loaded; set tests.report and run the tests');
+  if (!reportLoaded(snapshot) || tests === undefined) return fail('no test report is loaded; set tests.report and run the tests', 'report');
   const report = normaliseKey(reportPath(snapshot) ?? '');
   const known = new Set(ticket.scenarios.flatMap((s) => (s.acTag === undefined ? [] : ['@' + s.acTag])));
   const reasons: string[] = [];
@@ -90,15 +93,20 @@ export function ticketTaskVerdict(snapshot: RepoSnapshot, id: string, maps: { ac
     if (!known.has(ac)) reasons.push(`${ac} is not a scenario of the ticket`);
     else if (maps.filter((m) => m.ac === ac).length > 1) reasons.push(`${ac} is named by more than one --test`);
   }
-  if (reasons.length > 0) return { verdict: 'fail', reasons };
+  if (reasons.length > 0) return { verdict: 'fail', reasons, classes: reasons.map((): ReasonClass => 'pair') };
+  const classes: ReasonClass[] = [];
+  const refused = (reason: string, cls: ReasonClass): void => {
+    reasons.push(reason);
+    classes.push(cls);
+  };
   for (const s of ticket.scenarios) {
     if (s.acTag !== undefined && !s.tags.includes('@ui') && !maps.some((m) => m.ac === '@' + s.acTag)) {
-      reasons.push(`@${s.acTag} has no --test: every scenario that is not @ui needs one test`);
+      refused(`@${s.acTag} has no --test: every scenario that is not @ui needs one test`, 'pair');
     }
   }
   for (const test of new Set(maps.map((m) => m.test))) {
-    if (!Object.hasOwn(tests, test)) reasons.push(`${test} is not in ${report}`);
-    else if (tests[test] !== 'passed') reasons.push(`${test} is recorded ${tests[test]} in ${report}`);
+    if (!Object.hasOwn(tests, test)) refused(`${test} is not in ${report}`, 'typed-case');
+    else if (tests[test] !== 'passed') refused(`${test} is recorded ${tests[test]} in ${report}`, 'case');
   }
-  return reasons.length === 0 ? { verdict: 'pass', reasons: [] } : { verdict: 'fail', reasons };
+  return reasons.length === 0 ? { verdict: 'pass', reasons: [] } : { verdict: 'fail', reasons, classes };
 }

@@ -639,10 +639,10 @@ it('ac-1 the first plan critique is sized by the plan and a should only round re
     'one `accord-critic`, no lens, the plan checker, which runs every check of its fixed checklist, for a plan of any size',
     'one more `accord-critic`, lens `security`, when the ticket touches auth, money, migration, or data deletion, or the plan touches a path under `sensitive:` in `accord/config.yml`',
     'Merge and de-duplicate their findings into one round, numbered within it, before the planner gets them.',
-    'After a round that reports a Must, or that leaves a Must from an earlier round open or unverified',
-    'its section holds a Must, or `<m>` is above zero in step 5',
-    'the next round is `whole`, even when the owner dropped that Must',
-    'After any other round the next is `diff`',
+    'From round 2, dispatch the kind that `accord round <id> --plan` printed on its `Kind:` line',
+    'without that line (an older accord) a round after a Must, or with one still open or unverified, is `whole`, any other `diff`',
+    '`whole`: one `accord-critic` in a fresh context, no lens, mode `plan`, with the paths of the ticket, `plan.md`, and `plan-review.md`',
+    'dispatch one `accord-critic` in a fresh context, mode `diff`, with the paths of the ticket, `plan.md`, that file, and `plan-review.md`',
     "`git diff <that round's commit> -- accord/tickets/<id>/plan.md`, which holds the planner's fix",
     'A `diff` critic never reads the whole plan.',
     'every Must and Should that is `open` or `unverified`, never a Nice',
@@ -652,7 +652,8 @@ it('ac-1 the first plan critique is sized by the plan and a should only round re
     'The loop ends only on a round that reports no Must and no Should and leaves no Must or Should open or unverified',
     'and only when the last `accord gate plan <id>` passed',
     "A finding stays `open` or `unverified` until a critic lists it after `fixed:` or `withdrawn:`, or the owner drops it; the planner's word alone closes nothing.",
-    'that earlier finding is marked `repeated as <this round>.<n>`',
+    'Run `accord record mark <id> <round>.<n> withdrawn --plan` for each one after `withdrawn:`',
+    '`accord record mark <id> <round>.<n> repeated-as <this round>.<new n> --plan` for each one a new finding `repeats`',
     '`<m>` and `<s>` count the Musts and the Shoulds after the last `## Closed` line that are `open` or `unverified` once this round is recorded',
   ];
   expect(loopPhrases.filter((p) => !loop.includes(p))).toEqual([]);
@@ -870,21 +871,10 @@ it('risk:data-loss the verify skill local check stops on a deleted approved tick
   const text = flatText(stagePath('verify', 'ci'));
   const fin = text.slice(text.indexOf('## Finish'));
   expect(fin.length).toBeGreaterThan(0);
-  for (const p of [
-    '--diff-filter=D <def>...HEAD',
-    '`approved_hash`',
-    '`ac_hash`',
-    '`verified`',
-    'no `lane` key',
-    "restore the file if this is the ticket's own branch",
-    'accord drop <t>',
-    'merge the pull request of the branch accord drop <t> pushes',
-    'merge the default branch into this branch and push',
-    '`## Dropped`',
-    'each such line is a failure: stop, nothing is pushed',
-  ])
+  // the refusal lines themselves are the command's (cli/test/gate-deletions.test.ts holds their words)
+  for (const p of ['`accord gate deletions`', 'Exit 1: show its lines and stop, nothing is pushed', '`deletion check: not checked`'])
     expect(fin, p).toContain(p);
-  expect(fin.indexOf('--diff-filter=D <def>...HEAD')).toBeLessThan(fin.indexOf('Any failure: show it and stop'));
+  expect(fin.indexOf('`accord gate deletions`')).toBeLessThan(fin.indexOf('Any failure: show it and stop'));
 });
 
 it('ac-5 an assertion that runs only on some operating systems sits in a test the runner skips', () => {
@@ -994,9 +984,9 @@ it('ac-2 verify starts ci before the suite and shows the owners report only afte
   expect(a).toBeGreaterThan(-1);
   expect(a).toBeLessThan(b);
   expect(b).toBeLessThan(c);
-  for (const p of ['no GitHub remote', '`gh auth status`', '`accord pr <id>`', '`gh pr create --draft --title "<title>" --body-file "<body-file>"`', 'A pull request already open is left as it is', 'Never merge it',
+  for (const p of ['no GitHub remote', '`gh auth status`', '`accord pr <id>`', '`create:`', '`gh pr create --draft --title "<title>" --body-file "<body-file>"`', 'A pull request already open is left as it is', 'Never merge it',
     'A push that changed nothing still counts', 'gh run list --commit <sha> --json', '`.github/workflows/accord.yml`', 'do not wait for it here and never send it to debug', 'red by construction', 'Finish step 4 waits for it on the tick commit',
-    'ten minutes', 'thirty minutes', 'goes to no debug', 'CI failed on `<sha>`', 'accord check on <tick>: passed'])
+    'ten minutes', '`accord ci <id> --commit <tick> --only-accord`', 'goes to no debug', 'CI failed on `<sha>`', 'accord check on <tick>: passed'])
     expect(ci, p).toContain(p);
   const wait = ci.slice(b, c);
   // Phase 10 plan 14 (10-ac-23): the wait is `accord ci`'s call and last line, whose limits and verdicts ci.test.ts pins
@@ -1066,21 +1056,14 @@ it('risk:complex-branching the build skill routes a task-done refusal over a for
   expect(to).toBeGreaterThan(-1);
   const step = text.slice(from, to);
   const phrases = [
-    'It refuses because a commit carries a forbidden line',
-    'reword that commit yourself if you made it',
-    'if an executor made it, dispatch a fresh executor with the same brief plus the reasons it printed',
-    'It exits 2 and says to run `git fetch origin`: run that',
-    'Either way, run `accord task-done <id> <n>` again.',
+    'do what its `next:` lines say',
+    'When it exits 2 and says to run `git fetch origin`, run that',
+    'then `accord task-done <id> <n>` again.',
   ];
   expect(phrases.filter((p) => !step.includes(p))).toEqual([]);
-  const r = step.indexOf('reword that commit');
-  const e = step.indexOf('if an executor made it');
-  const f = step.indexOf('It exits 2');
-  const g = step.indexOf('Either way');
-  expect(r).toBeGreaterThan(-1);
-  expect(e).toBeGreaterThan(r);
-  expect(f).toBeGreaterThan(e);
-  expect(g).toBeGreaterThan(f);
+  // the route of each refusal, a forbidden commit line's among them, is the command's next: line (packages/cli/test/task-done-next.test.ts)
+  expect(step).not.toContain('It refuses because');
+  expect(step.indexOf('do what its `next:` lines say')).toBeLessThan(step.indexOf('git fetch origin'));
 });
 
 it('risk:regression the build skill re-briefs a task refused for its report, in all four tools (ST-LN-59 59-ac-1)', () => {
@@ -1096,7 +1079,7 @@ it('risk:regression the build skill re-briefs a task refused for its report, in 
     }
     const step3 = text.slice(text.indexOf('3. **Record.**'), text.indexOf('4. **Blocked.**'));
     // Phase 8.5 D-23 (08.5-05): the task brief is written with --out into the git-ignored report folder
-    for (const p of ['Report file', 'run `accord brief <id> <n> --out brief-<n>.md` again', 'dispatch a fresh executor with it plus the reasons']) {
+    for (const p of ['Report file', 'do what its `next:` lines say']) {
       if (!step3.includes(p)) bad.push(path + ' step 3 lacks ' + p);
     }
     const step4 = text.slice(text.indexOf('4. **Blocked.**'), text.indexOf('5. **Files.**'));
@@ -1113,18 +1096,11 @@ it('risk:regression the build skill tells a missing or old executor report from 
   for (const dir of skillDirs(all)) {
     const text = (everyFile.get(stagePath('build', undefined, dir)) ?? '').replace(/\s+/g, ' ');
     const step3 = text.slice(text.indexOf('3. **Record.**'), text.indexOf('4. **Blocked.**'));
-    const bullets = step3.split('- It refuses because ').slice(1);
-    // the owner bullet's condition (before its colon) names only the tests.report file, so task-done's executor report refusals never match it
-    const owner = bullets.find((b) => b.includes('tell the owner'));
-    const ownerWhen = owner?.slice(0, owner.indexOf(':')) ?? '';
-    if (!ownerWhen.includes('`tests.report`') || ownerWhen.includes('executor') || /\bthe report is missing\b/.test(ownerWhen)) bad.push(dir + ' owner bullet: ' + ownerWhen);
-    // the re-brief bullet names every executor report refusal of task-done: missing, written before HEAD's commit, lacking its lines
-    const exec = bullets.find((b) => b.includes('Report file')) ?? '';
-    for (const p of ['is missing', "written before HEAD's commit", 'lacks its lines', 'run `accord brief <id> <n> --out brief-<n>.md` again']) if (!exec.includes(p)) bad.push(dir + ' executor bullet lacks ' + p);
+    // what to do about each report is the next: line the command prints; the skill still says which report goes to the owner when it is refused again
+    for (const p of ['do what its `next:` lines say', 'tell the owner for a report', '`tests.report` file', "the executor's `Report file`", 'do not loop']) if (!step3.includes(p)) bad.push(dir + ' step 3 lacks ' + p);
     const noPlan = (everyFile.get(stagePath('build', 'no-plan', dir)) ?? '').replace(/\s+/g, ' ');
     const step4 = noPlan.slice(noPlan.indexOf('4. When it refuses'), noPlan.indexOf('5. With the plan stage off'));
-    for (const p of ['`tests.report` file', 'executor report']) if (!step4.includes(p)) bad.push(dir + ' no-plan step 4 lacks ' + p);
-    if (/a missing or old report,/.test(step4)) bad.push(dir + ' no-plan step 4 still says "a missing or old report"');
+    for (const p of ['do what its `next:` lines say, as step 3 of `./build.md`', "the executor's report names no test"]) if (!step4.includes(p)) bad.push(dir + ' no-plan step 4 lacks ' + p);
   }
   expect(bad).toEqual([]);
 });
@@ -2345,7 +2321,7 @@ it('risk:security the foreign review is read-only with the printed lenses at eve
   expect(all.filter((f) => base(f.path) === 'review-foreign.md').map((f) => f.path)).toEqual([]);
   for (const f of all.filter((s) => /(^|\/)skills\/accord\/(SKILL|route)\.md$/.test(s.path))) expect(f.text, f.path).not.toContain('./review-foreign.md');
   const phrases = [
-    'accord diff-package', 'Changed lines:', 'accord-foreign-reviewer', '## Lenses', 'about 1500', '`integration`', '`security`', '## Security triggers', '`accord coverage check',
+    'accord diff-package', 'Changed lines:', 'accord-foreign-reviewer', '## Reviewers', '## Lenses', 'about 1500', '`integration`', '`security`', '## Security triggers', '`accord coverage check',
     'gh api', 'commit_id', 'headRefOid', '`./post.md`',
     "Post the findings to the pull request only after the owner's explicit yes",
     'This review edits no file, commits nothing, dispatches no executor and runs no fix round',
@@ -2944,7 +2920,7 @@ it('risk:regression accord-new runs an epic interview and creates the approved s
       'in parallel',
       'The epic itself gets no approach and no plan critique',
       'each story its usual critique',
-      'gh pr create',
+      '`create:`',
     ]) if (!epic.includes(p)) bad.push(dir + ' epic.md lacks ' + p);
     // the order: the interview, then the shown split, then the yes, then the command
     const at = (p: string) => epic.indexOf(p);

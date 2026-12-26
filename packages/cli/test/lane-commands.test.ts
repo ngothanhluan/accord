@@ -212,7 +212,7 @@ describe('accord task-done', () => {
       freshen(repo);
       const r = await run(['task-done', 'T-1', '1'], repo);
       expect(r.code).toBe(1);
-      expect(r.out).toBe('task 1 of T-1 is not done:\n  export#writes-csv is recorded failed in reports/junit.xml\n');
+      expect(r.out).toBe('task 1 of T-1 is not done:\n  export#writes-csv is recorded failed in reports/junit.xml\nnext: dispatch one fresh executor with the same brief and the reasons above\n');
       expect(existsSync(LEDGER_PATH(repo))).toBe(false);
     } finally {
       cleanup(repo);
@@ -228,7 +228,7 @@ describe('accord task-done', () => {
       const r = await run(['task-done', 'T-1', '1'], repo);
       expect(r.code).toBe(1);
       expect(r.out).toBe(
-        'task 1 of T-1 is not done:\n  reports/junit.xml was written before the last commit; run the tests again\n',
+        'task 1 of T-1 is not done:\n  reports/junit.xml was written before the last commit; run the tests again\nnext: run the tests the brief names, then run the same accord task-done T-1 1 command again\n',
       );
       expect(existsSync(LEDGER_PATH(repo))).toBe(false);
     } finally {

@@ -112,7 +112,9 @@ export {
   roundText,
 } from './round/next.js';
 export type { Allowance, CapRules, RoundAnswer, RoundKind } from './round/next.js';
-export { placeKey, placeKeyAt } from './round/answers.js';
+export { answersClosed, placeKey, placeKeyAt } from './round/answers.js';
+export { planRoundKind } from './round/plan-kind.js';
+export type { PlanKind } from './round/plan-kind.js';
 export { siblingDerivations } from './lint/tokens.js';
 export { placeText, splitPlace } from './round/place.js';
 export type { Place } from './round/place.js';
@@ -136,6 +138,8 @@ export { lensFile } from './lint/lens.js';
 export { cycleFile } from './lint/cycle.js';
 export type { LintResult } from './lint/index.js';
 export { doneNotChecked, gateDone, gatePlan, gateReady } from './gate/index.js';
+export { deletionLine, droppedState, isProtectedText } from './gate/deletions.js';
+export type { DroppedState } from './gate/deletions.js';
 export { sliceScope } from './gate/slice.js';
 export type { SliceScope } from './gate/slice.js';
 export { isEvidenceFile, UI_TIERS, uiEvidenceMissing } from './gate/ui-evidence.js';
@@ -174,6 +178,7 @@ export type { AbsentRow, Citation, ScoutReport, WiringAnswer } from './scout/rep
 export type { ScoutFacts, ScoutFailureKind, ScoutLane, ScoutResult } from './scout/check.js';
 export type { GateResult } from './gate/index.js';
 export { taskVerdict, ticketTaskVerdict } from './gate/task.js';
+export { nextLines } from './gate/task-next.js';
 export type { OtherReport } from './gate/task.js';
 // Phase 10.1.1 D-05: the pure tar entry reader and its name-safety rules.
 export { tarEntries, unsafeEntryReason, type TarEntry, type TarEntryType } from './tar/entries.js';
@@ -206,7 +211,7 @@ export type { CloseAnswers, CloseFacts, CloseResult } from './cycle/close.js';
 export type { CycleFile, CycleProblem } from './cycle/spec.js';
 export { currentCycle, cycleView } from './cycle/view.js';
 export type { ArchivedGoal, CycleView, GoalRow, LiveGoal } from './cycle/view.js';
-export { LOCK_FILES, PR_LENS_IDS, PR_LENSES, checkCoverage, coverageOf, coverageSection, exemptCounts, exemptSection, lensesSection, readCoverage } from './lens/pr.js';
+export { LOCK_FILES, PR_LENS_IDS, PR_LENSES, checkCoverage, coverageOf, coverageSection, exemptCounts, exemptSection, lensesSection, readCoverage, INTEGRATION_LINES, reviewersSection } from './lens/pr.js';
 export type { ChangedFile, ExemptFile, PrLensId } from './lens/pr.js';
 export type { DiffFile, DiffHunk, Trigger } from './security/match.js';
 export { DEFAULT_SLOP, parseSlop, SLOP_FILE, slopFile, slopSpec, STRUCTURAL_KINDS } from './slop/spec.js';
@@ -257,6 +262,7 @@ export { parseBaseline, parseLedger } from './load/work.js';
 export { caseFile, splitUntraced } from './gate/untraced.js';
 export type { RemovableWhy } from './lint/tests.js';
 export type { TaskVerdict } from './gate/task.js';
+export type { ReasonClass } from './gate/task-next.js';
 export { recordTaskDone } from './write/ledger.js';
 export { writeTestTags } from './write/testtag.js';
 export {
@@ -292,7 +298,7 @@ export { subjectRuleProblems } from './lint/config.js';
 export type { SubjectRuleProblem } from './lint/config.js';
 export { DEFAULT_SUBJECTS, effectiveSubject, matchesSubject, OFF_TICKET_BRANCH, renderSubject, SUBJECT_NAMES, subjectCollisions, subjectsFor } from './commits/subjects.js';
 export type { SubjectCollision, SubjectName } from './commits/subjects.js';
-export { commitRuleLine, commitRuleNotInForce, commitRuleOf, commitRuleProblem, commitRuleRefusal, CONVENTIONAL_EXAMPLE, CONVENTIONAL_PATTERN } from './commits/rule.js';
+export { commitRuleLine, commitRuleNotInForce, commitRuleOf, commitRuleProblem, commitRuleRefusal, CONVENTIONAL_EXAMPLE, CONVENTIONAL_PATTERN, visible } from './commits/rule.js';
 export type { CommitRule, CommitRuleOf } from './commits/rule.js';
 // Phase 8.1 D-01, D-03: the pull request body from the team's template, every heading kept.
 export { ACCORD_BEGIN, ACCORD_END, blockChange, blockHead, earlierSlicesSection, isCiFile, outsideCriteria, ownerAcceptsSection, renderBlock, replaceBlock, reviewFinding, rulingFor, rulingTokens } from './pr/block.js';
@@ -301,6 +307,8 @@ export { claimsFileHash, claimsHash, claimsOf, claimsReplyHash, claimsReplyHead,
 export type { Claim, ClaimVerdict } from './pr/claims.js';
 export { deployOrderBlock, epicBody, fillTemplate, findTemplate, prFacts, prTitle, prTitleProblem, restrictedSliceTitle, sliceBlock, sliceFacts, sliceTitle, templateSections, titleWithKey, todaysBody } from './pr/template.js';
 export type { PrFacts, SlicePart, TemplateSection } from './pr/template.js';
+export { createLine } from './pr/create-line.js';
+export type { CreateLineParts } from './pr/create-line.js';
 export { closingWord, ISSUE_LINK_MAX, ISSUE_NUMBER, ISSUE_REPO, issueLink, trackerKeyOf, trackerLine, withTrackerLine } from './pr/tracker-line.js';
 export type { ClosingWord } from './pr/tracker-line.js';
 // Phase 15 D-06: the measured size of a slice.
@@ -316,8 +324,8 @@ export type { SliceRecords, SliceStart } from './plan/slice-record.js';
 // The record file of each writing branch (`slices/claim.md`, `slices/<k>.md`) and the merge of the records of several files.
 export { mergeSliceRecords, SLICE_RECORD_FILE, sliceRecordFile } from './plan/slice-record.js';
 // Phase 10 D-14, 10-ac-23: the verdict of accord ci and the line of accord ci --required.
-export { accordJobOf, ciVerdict, requiredLine, usableBranch, workflowNameOf } from './pr/ci.js';
-export type { CiOptions, CiRun, CiVerdict, Read, RequiredReads } from './pr/ci.js';
+export { accordJobOf, accordRunVerdict, CI_APPEAR_LIMIT_MS, CI_COMPLETE_LIMIT_MS, ciVerdict, failingRules, requiredLine, usableBranch, workflowNameOf } from './pr/ci.js';
+export type { AccordVerdict, CiOptions, CiRun, CiVerdict, Read, RequiredReads } from './pr/ci.js';
 export { anchorText, stageFileOf } from './status/anchor.js';
 export type { AnchorSlice } from './status/anchor.js';
 export { EPIC_LESSONS, EPIC_ROLES, epicBlock } from './status/epic.js';

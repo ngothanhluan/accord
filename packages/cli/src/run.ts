@@ -59,6 +59,7 @@ import { testsSkipped } from './commands/tests-skipped.js';
 import { drop } from './commands/drop.js';
 import { archive } from './commands/archive.js';
 import { cycleClose, cycleStart } from './commands/cycle.js';
+import { gateDeletions } from './commands/gate-deletions.js';
 import type { CycleCloseOptions, CycleStartOptions } from './commands/cycle.js';
 import { checkAsked, pushUpgrade, upgrade } from './commands/upgrade.js';
 import { worktreeCheck, worktreeClean, worktreeCleanLog, worktreeOpen, worktreePush, worktreeSync } from './commands/worktree.js';
@@ -218,9 +219,17 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
       setCode(lint(preflight(opts), options));
     });
 
-  // All three subcommands route through the same preflight the lint action uses, so the pin check is never
+  // Every `gate` subcommand routes through the same preflight the lint action uses, so the pin check is never
   // conditional on which gate was asked for (D-95).
-  const gates = program.command('gate').description('run one gate against one ticket');
+  const gates = program.command('gate').description('run one gate against one ticket, or the check of the tickets a branch deletes');
+  // The light load: the pin is checked, and what is protected is read from git at the base, never from a ticket of the working tree.
+  gates
+    .command('deletions')
+    .description('report every ticket the branch deletes that was approved or done at the base and was not dropped there')
+    .option('--base <rev>', "the revision the change merges into (default: the default branch's tip); only the ticket at this revision decides")
+    .action((options: { base?: string }) => {
+      setCode(gateDeletions(preflight(opts, 'light'), options));
+    });
   for (const which of ['ready', 'plan', 'done'] as const) {
     const command = gates
       .command(which + ' <id>')
@@ -287,10 +296,10 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
 
   program
     .command('diff-package [base] [head]')
-    .description("print the review package of the changes from <base> to <head>, for a review of code accord did not build, with the default branch's conventions when the pull request is this repository's")
+    .description("print the review package of the changes from <base> to <head>, for a review of code accord did not build, with the reviewers to dispatch and the default branch's conventions when the pull request is this repository's")
     .option('--security', 'print the security package: the checklist, the security triggers and only the hunks they match')
     .option('--pr <url>', "the pull request's link, from gh pr view's url field: the CLI tells whether it belongs to this repository; with no <base> and <head> it prints where to fetch its commits from")
-    .option('--out <file>', 'write the package to <file> in the report folder (.accord-reports/_diff/, git-ignored), UTF-8 with no byte order mark; stdout then prints the changed-line count and the file path')
+    .option('--out <file>', 'write the package to <file> in the report folder (.accord-reports/_diff/, git-ignored), UTF-8 with no byte order mark; stdout then prints the changed-line count, the file path and the reviewers to dispatch')
     .action((base: string | undefined, head: string | undefined, options: { security?: boolean; pr?: string; out?: string }) => {
       setCode(diffPackage(preflight(opts), base, head, options));
     });
@@ -331,7 +340,7 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
   record
     .command('mark <id> <ref> <answer...>')
     .description(
-      "write one answer on one finding of the ticket's record, so no session types the record grammar: <ref> is <round>.<number> of the last cycle (--cycle <k> names another), the record is review.md, or plan-review.md (--plan) or approach-review.md (--approach); the answers are fixed [<sha>] (review: the commit and the places come from the newest fix report under .accord-reports/<id>/ that lists the finding, or from the sha and --checked), deferred (--failing-case <case>, and its line under ## Deferred in the ledger), unverified <reason>, does-not-hold <path>:<line>, accepted-risk <why> (and its Ruling under ## Rulings), ambiguous ac-<n> <reading>, judge holds | unclear | drop <path>:<line> <evidence>, addressed <path>:<line>, not-addressed <path>:<line>, owner <words>, class patch | plan-gap | intent-gap; the record is read back before it is written, an accepted risk on a data-loss or security finding is refused, and a ticket claimed before an answer's release is refused that answer with the answers it has",
+      "write one answer on one finding of the ticket's record, so no session types the record grammar: <ref> is <round>.<number> of the last cycle (--cycle <k> names another), the record is review.md, or plan-review.md (--plan) or approach-review.md (--approach); the answers are fixed [<sha>] (review: the commit and the places come from the newest fix report under .accord-reports/<id>/ that lists the finding, or from the sha and --checked), deferred (--failing-case <case>, and its line under ## Deferred in the ledger), unverified <reason>, does-not-hold <path>:<line>, accepted-risk <why> (and its Ruling under ## Rulings), ambiguous ac-<n> <reading>, judge holds | unclear | drop <path>:<line> <evidence>, addressed <path>:<line>, not-addressed <path>:<line>, owner <words>, class patch | plan-gap | intent-gap, and on a plan or approach record withdrawn (a critic's withdrawn:), repeated-as <r>.<n> (the later finding that repeats this one, which carries a risk on) and open <words> (the owner keeps the finding open); the record is read back before it is written, an accepted risk on a data-loss or security finding is refused, and a ticket claimed before an answer's release is refused that answer with the answers it has",
     )
     .option('--plan', 'mark plan-review.md')
     .option('--approach', 'mark approach-review.md')
@@ -372,7 +381,8 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     .option('--commit <sha>', 'the commit whose runs are waited for, as a hexadecimal id (default HEAD)')
     .option('--required', "instead of waiting, read once whether the accord check is a merge gate and print one line: accord check required: yes|no|not checked (<reason>); branches must be up to date: yes|no|not checked (<reason>), from gh run view, gh repo view and three plain gh api reads (verify-ci.md's Required check); a read that fails is not checked, never no; exit 0")
     .option('--with-accord', 'also wait for the workflow named in .github/workflows/accord.yml, which is left out by default because its run on the commit it gates is red by construction')
-    .action((id: string, o: { commit?: string; withAccord?: boolean; required?: boolean }) => {
+    .option('--only-accord', "wait for the accord workflow's run alone, judge it by its jobs and end with accord check on <sha>: passed, failed: <rule ids> or not checked: <reason>, a failed run's id on a run: line before it")
+    .action((id: string, o: { commit?: string; withAccord?: boolean; required?: boolean; onlyAccord?: boolean }) => {
       setCode(ci(preflight(opts, 'light'), id, o));
     });
 
@@ -537,10 +547,10 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
   const prGroup = program.command('pr').description("a ticket's pull request: build writes its title and body file (the default: accord pr <id>), wait follows it until it merged, closed, got feedback or a failed check, or the limit passed, ready marks a slice's pull request ready once the earlier slices of other repositories merged, thread-fix records a review thread's fixed answer in the ledger once its commit is on the pull request's branch, link points a slice at the pull request that holds its commits");
   prGroup
     .command('build <id>', { isDefault: true })
-    .description("write the body file of a ticket's pull request from the repository's PR template with every heading kept and the ticket's id, title, Intent, criteria and test evidence filled in, and print title: <title>, body-file: <path>, template: <path>, and one remaining: <heading> line per section left for you to write; when such a section is left, title: and body-file: wait until a judge checked the sentences you wrote there (--check, then --checked) and a check: line says so; the skill then runs gh pr create --title <title> --body-file <path>")
+    .description("write the body file of a ticket's pull request from the repository's PR template with every heading kept and the ticket's id, title, Intent, criteria and test evidence filled in, and print title: <title>, body-file: <path>, create: gh pr create ..., template: <path>, and one remaining: <heading> line per section left for you to write; when such a section is left, title:, body-file: and create: wait until a judge checked the sentences you wrote there (--check, then --checked) and a check: line says so; the skill then runs the create: line")
     .option('--slice <n>', "the pull request of slice <n> of the plan's slices: the title ends (slice <n> of <m>) and the body opens with Slice <n> of <m>, the criteria that slice delivers and its measured size")
     .option('--check', "read the body file as you edited it and write the claims file: the sentences you wrote under the remaining headings, numbered, for one fresh accord-judge to check against the code; prints claims: <path> and hash: <hash>; never rewrites the body file")
-    .option('--checked <reply>', "the judge's reply file: when the body's claims are the ones --check wrote and every claim holds with a path:line, record the check and print title: and body-file:; otherwise print one refused: line per claim to fix or remove, exit 1")
+    .option('--checked <reply>', "the judge's reply file: when the body's claims are the ones --check wrote and every claim holds with a path:line, record the check and print title:, body-file: and create:; otherwise print one refused: line per claim to fix or remove, exit 1")
     .option('--update', "instead of building a body: read the open pull request of the ticket's branch (the slice's with --slice) with gh, make accord's marked block current and send only that span back with gh pr edit; needs this checkout at the pull request's head (else refused: ... push first, exit 1); the sentences you wrote in the body need a recorded check at this head (else claims: and check: are printed and nothing is sent, then --update --checked <reply> sends); prints updated: #<n> block at <sha>")
     .action((id: string, o: { slice?: string; check?: boolean; checked?: string; update?: boolean }) => {
       if (o.update === true) {

@@ -212,3 +212,67 @@ export function requiredLine(reads: RequiredReads): string {
   const line = `accord check required: ${required}; branches must be up to date: ${upToDate}`;
   return required === 'no' || upToDate === 'no' ? `${line} ${GATE_WORDS}` : line;
 }
+
+/** What the accord run says, for `accord ci <id> --only-accord`: the line verify copies into its report is one of these. */
+export type AccordVerdict = { kind: 'passed' } | { kind: 'failed' } | { kind: 'not-checked'; reason: string };
+
+/**
+ * The accord run judged by its jobs, as `gh run view <id> --json jobs` gives them: a run can succeed with a skipped job, so its own conclusion counts only for a run that has no job. A job concluded `failure`,
+ * `timed_out` or `startup_failure` is failed; else any conclusion but `success`, none included, is not checked, by the job's name. An answer that is no list of jobs is not checked.
+ */
+export function accordRunVerdict(jobs: unknown, conclusion: string | null | undefined): AccordVerdict {
+  if (!Array.isArray(jobs)) return { kind: 'not-checked', reason: 'gh printed no list of jobs' };
+  const read: { who: string; said: unknown }[] =
+    jobs.length === 0
+      ? [{ who: 'the accord run', said: conclusion }]
+      : jobs.map((j) => {
+          const job = objectOf(j);
+          return { who: typeof job?.name === 'string' ? checkName(job.name) : 'a job', said: job?.conclusion };
+        });
+  const results = read.map((r) => ({ who: r.who, as: typeof r.said === 'string' ? r.said.toLowerCase() : '' }));
+  if (results.some((r) => FAILED.has(r.as))) return { kind: 'failed' };
+  const other = results.filter((r) => r.as !== 'success').map((r) => `${r.who} concluded ${r.as === '' ? 'nothing' : checkName(r.as)}`);
+  return other.length === 0 ? { kind: 'passed' } : { kind: 'not-checked', reason: [...new Set(other)].join('; ') };
+}
+
+/** An error finding as `accord lint` and the gates print it, `<file>[:<line>]: error <rule id> <reason>`. The first `: ` of the line must be the one before `error`, so a reason that quotes such text is not taken. */
+const ERROR_RULE = /^(?:(?!: ).)+: error ([a-z][a-z-]*\.[A-Za-z0-9._-]*[A-Za-z0-9])(?: |$)/;
+/** The two sentences of the deletion check, which carry no rule id. */
+const DELETION_REFUSAL = /cannot be deleted before it is dropped|its ## Dropped reason cannot be read/;
+const ERROR_LINE = /^(?:##\[error\](?!Process completed with exit code)|npm (?:error|ERR!)|[Ee]rror:)/;
+const EXIT_LINE = '##[error]Process completed with exit code';
+/** Terminal escape sequences: an operating system command, a control sequence, and any other escape with the character after it. */
+// eslint-disable-next-line no-control-regex -- an escape sequence starts with a control character, and taking it out whole is the point
+const ESCAPES = /\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|(?:\u001b\[|\u009b)[0-?]*[ -/]*[@-~]|\u001b./g;
+const LOG_LINE_MAX = 200;
+
+/** What the step wrote on one line of `gh run view --log-failed`, which puts the job, the step and the time before it; the log is text from outside, so no escape or invisible character is kept. */
+function written(raw: string): string {
+  return raw
+    .replace(/^(?:[^\t]*\t){2}/, '')
+    .replace(/^\uFEFF?\d{4}-\d\d-\d\dT[\d:.]+Z ?/, '')
+    .replace(ESCAPES, '')
+    .replace(/\t/g, ' ')
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '')
+    .trim();
+}
+
+/**
+ * The failing gate rules of the failed log of the accord run: the rule ids of its error lines, each once, in log order. With none, `line` is the failing line: the deletion check's, else an error line, else the
+ * last line before the step's exit. The script a step echoes at its start is not output and is left out.
+ */
+export function failingRules(log: string): { rules: string[]; line?: string } {
+  const lines: string[] = [];
+  let echo = false;
+  for (const raw of log.split(/\r?\n/)) {
+    const text = written(raw);
+    if (text.startsWith('##[group]Run ')) echo = true;
+    else if (echo) echo = text !== '##[endgroup]';
+    else if (text !== '') lines.push(text);
+  }
+  const rules = [...new Set(lines.flatMap((l) => ERROR_RULE.exec(l)?.[1] ?? []))];
+  if (rules.length > 0) return { rules };
+  const exit = lines.findIndex((l) => l.startsWith(EXIT_LINE));
+  const line = lines.find((l) => DELETION_REFUSAL.test(l)) ?? lines.find((l) => ERROR_LINE.test(l)) ?? (exit === -1 ? lines : lines.slice(0, exit)).at(-1);
+  return line === undefined ? { rules } : { rules, line: line.slice(0, LOG_LINE_MAX) };
+}

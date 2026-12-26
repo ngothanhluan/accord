@@ -13,6 +13,8 @@
 //   3. `BASE` arrives through the environment, exactly as the emitted `env:` mapping supplies it on a
 //      runner — T-07-11's mitigation exercised rather than described.
 //
+// A script that calls `accord gate deletions` gets the built command for that one call, whichever copy of the script it is, since the answer is the command's.
+//
 // The last two cases go further than the plan's stub (07-03 F-3: a stub proves the shell logic, not
 // that the real binary matches the script's assumptions about its arguments and exit codes). There the
 // stub forwards to the built `dist/cli.js` under `node`, so the real `accord lint` and the real
@@ -70,6 +72,13 @@ try {
 }
 
 const CLI = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
+
+// The release that ships `accord gate deletions`: this repository's committed workflow holds the shell of the release it pins until that pin reaches this version.
+const DELETIONS_FROM = '0.39.0';
+const asksCommand = (script: string): boolean => script.includes(' gate deletions --base "$BASE"');
+const DELETIONS_CALL = / gate deletions /;
+/** The line the command prints when it refuses nothing, which the shell it replaces did not print. */
+const NONE_DELETED = 'no approved or done ticket is deleted';
 
 const repos: string[] = [];
 afterEach(() => {
@@ -191,6 +200,14 @@ const SWAP_CHANGE = (r: string): void => {
   write(r, 'accord/tickets/NEW-3.md', DRAFT_TICKET.replace('DRAFT-1', 'NEW-3'));
 };
 const SWAP: Case[] = [{ change: SWAP_CHANGE, fail: 'NEW-3' }];
+// A deletion that is allowed (the ticket was dropped) still counts as code, so the draft beside it is gated.
+const ALLOWED_BESIDE_DRAFT: Case = {
+  seed: (r) => write(r, 'accord/tickets/OLD-1.md', droppedText('status: dropped')),
+  change: (r) => {
+    rmOld(r);
+    write(r, 'accord/tickets/ST-8.md', DRAFT_TICKET);
+  },
+};
 // A comment spanning lines is a reason the script's awk cannot settle.
 const UNREADABLE_REASON: Case = {
   seed: (r) =>
@@ -254,6 +271,16 @@ interface Run {
   rawCalls: string[];
 }
 
+interface RunOpts {
+  base: string;
+  script?: string;
+  fail?: string;
+  forward?: boolean;
+  headRef?: string;
+  /** Make the stub answer the deletion check itself: with exit 2, or as a command that cannot start. */
+  deletions?: 'exit2' | 'missing';
+}
+
 /**
  * Run the script in the sandbox with `npx` shadowed.
  *
@@ -266,7 +293,7 @@ interface Run {
  */
 function prepare(
   repo: string,
-  opts: { base: string; script?: string; fail?: string; forward?: boolean; headRef?: string },
+  opts: RunOpts,
 ): { cwd: string; encoding: 'utf8'; env: NodeJS.ProcessEnv } {
   const script = opts.script ?? SCRIPT;
   const bin = join(repo, 'bin');
@@ -284,6 +311,11 @@ function prepare(
           'printf \'%s\\n\' "$*" >> "$ACCORD_STUB_LOG"\n' +
           '# the last argument names the invocation; the `--base <rev>` pair of the lint call is no part of its name\n' +
           'last=\nskip=0\nfor a in "$@"; do if [ "$skip" = 1 ]; then skip=0; continue; fi; if [ "$a" = --base ]; then skip=1; continue; fi; last=$a; done\n' +
+          'if [ "$3 $4" = "gate deletions" ]; then\n' +
+          '  case "$ACCORD_STUB_DELETIONS" in exit2) exit 2;; missing) exec accord-no-such-command;; esac\n' +
+          '  shift 2\n' +
+          '  exec node "$ACCORD_CLI" "$@"\n' +
+          'fi\n' +
           'printf \'npx stub: %s\\n\' "$*"\n' +
           'for f in $ACCORD_STUB_FAIL; do if [ "$last" = "$f" ]; then printf \'npx stub failed: %s\\n\' "$*"; exit 1; fi; done\nexit 0\n',
   );
@@ -299,6 +331,7 @@ function prepare(
     ...(opts.headRef === undefined ? {} : { HEAD_REF: opts.headRef }),
     ACCORD_STUB_LOG: 'calls.log',
     ACCORD_STUB_FAIL: opts.fail ?? '',
+    ACCORD_STUB_DELETIONS: opts.deletions ?? '',
     ACCORD_CLI: CLI,
   };
   return { cwd: repo, encoding: 'utf8' as const, env };
@@ -319,19 +352,18 @@ const withoutBase = (call: string): string => call.replace(/ --base \S+$/, '');
  */
 function recorded(repo: string, base: string, script: string | undefined): { calls: string[]; rawCalls: string[] } {
   const rawCalls = rawCallsOf(repo);
+  // Every copy that asks passes the base it was given.
+  for (const call of rawCalls.filter((c) => DELETIONS_CALL.test(c))) expect(call.endsWith(` gate deletions --base ${base}`), call).toBe(true);
   if ((script ?? SCRIPT) === SCRIPT) {
     for (const call of rawCalls) {
       if (/^--yes \S+ lint( |$)/.test(call)) expect(call.endsWith(` lint --base ${base}`), call).toBe(true);
       if (/^--yes \S+ gate done /.test(call)) expect(call.endsWith(` --base ${base}`), call).toBe(true);
     }
   }
-  return { calls: rawCalls.map(withoutBase), rawCalls };
+  return { calls: rawCalls.filter((c) => !DELETIONS_CALL.test(c)).map(withoutBase), rawCalls };
 }
 
-function runScript(
-  repo: string,
-  opts: { base: string; script?: string; fail?: string; forward?: boolean; headRef?: string },
-): Run {
+function runScript(repo: string, opts: RunOpts): Run {
   const options = prepare(repo, opts);
   let code = 0;
   let out: string;
@@ -350,10 +382,7 @@ function runScript(
 const execFileAsync = promisify(execFile);
 
 /** The same run as `runScript`, awaitable, so a case can start all its scripts at once; a run writes only inside its own sandbox. */
-async function runScriptAsync(
-  repo: string,
-  opts: { base: string; script?: string; fail?: string; forward?: boolean; headRef?: string },
-): Promise<Run> {
+async function runScriptAsync(repo: string, opts: RunOpts): Promise<Run> {
   const options = prepare(repo, opts);
   let code = 0;
   let out: string;
@@ -426,10 +455,18 @@ it('risk:regression the generated script gates each ticket against the pull requ
   expect(line?.includes(' --base "$BASE"'), `the committed copy at ${pinned}`).toBe(atLeast(pinned, BASE_FLAG_FROM));
 });
 
+it('risk:regression the generated script calls accord gate deletions and the committed copy does once its pin reaches the release that ships it', () => {
+  expect(asksCommand(SCRIPT), 'generated').toBe(true);
+  const own = ownScript();
+  const pinned = /@accord-dev\/accord@(\d+\.\d+\.\d+)/.exec(own)?.[1] ?? '';
+  expect(pinned, 'the committed script names the release it runs').not.toBe('');
+  expect(asksCommand(own), `the committed copy at ${pinned}`).toBe(atLeast(pinned, DELETIONS_FROM));
+});
+
 // Each case spawns git twice and bash once; on Windows, under a full parallel `npm test`, that
 // overruns the 5 s default. The budget is generous on purpose — a timeout here reads as a flake, and a
 // flaky case is one someone eventually deletes.
-describe.skipIf(noBash)('the emitted workflow script — executed', { timeout: 60_000 }, () => {
+describe.skipIf(noBash)('the emitted workflow script — executed', { timeout: 240_000 }, () => {
   it('docs-only diff: says why there is nothing to gate, exits with lint’s code, gates nothing (D-138)', () => {
     const { repo, base } = sandbox((r) => write(r, 'docs/note.md', 'new\n'));
     const result = runScript(repo, { base });
@@ -527,6 +564,24 @@ describe.skipIf(noBash)('the emitted workflow script — executed', { timeout: 6
     expect(result.out).toContain('OLD-1: dropped at the base but its ## Dropped reason cannot be read');
     expect(result.out).not.toContain('accord drop OLD-1');
     expect(result.out).not.toContain(NOTHING_TO_GATE);
+  });
+
+  it('risk:data-loss a deletion check that exits 2 or cannot start fails the job, which then does not say there is nothing to gate', () => {
+    for (const deletions of ['exit2', 'missing'] as const) {
+      const { repo, base } = sandbox((r) => write(r, 'docs/note.md', 'new\n'));
+      const result = runScript(repo, { base, deletions });
+      expect(result.code, deletions + ': ' + result.out + result.err).toBe(1);
+      expect(result.out, deletions).not.toContain(NOTHING_TO_GATE);
+      expect(result.rawCalls.filter((c) => DELETIONS_CALL.test(c)).length, deletions).toBe(1);
+    }
+  });
+
+  it('risk:regression a deleted approved ticket that may be deleted still makes an accord-only pull request count as one with code', () => {
+    const { repo, base } = sandbox(ALLOWED_BESIDE_DRAFT.change, ALLOWED_BESIDE_DRAFT.seed);
+    const result = runScript(repo, { base });
+    expect(result.code, result.out + result.err).toBe(0);
+    expect(result.calls.length, result.calls.join(' | ')).toBe(2);
+    expect(result.calls[1].endsWith(' gate done ST-8')).toBe(true);
   });
 
   it('risk:data-loss a failing listing of deleted files fails the check on a line of its own', () => {
@@ -719,8 +774,8 @@ describe.skipIf(noBash)('the emitted workflow script — executed', { timeout: 6
     const own = named[0].run as string;
     const gatedIds = (calls: string[]): string[] =>
       calls.filter((c) => c.includes('gate done ')).map((c) => c.slice(c.indexOf('gate done ') + 'gate done '.length));
-    const all: Case[] = [...UNAPPROVED, ...DROPPED, NESTED_STATUS, ...GATED, ...DELETED_APPROVED, ...DELETED_FREE, ...SWAP, UNREADABLE_REASON, BAD_BASE, BOTH_FAIL, ...FOLDER];
-    const said = (out: string): string[] => out.split('\n').filter((l) => l !== '' && !l.startsWith('npx stub'));
+    const all: Case[] = [...UNAPPROVED, ...DROPPED, NESTED_STATUS, ...GATED, ...DELETED_APPROVED, ...DELETED_FREE, ...SWAP, ALLOWED_BESIDE_DRAFT, UNREADABLE_REASON, BAD_BASE, BOTH_FAIL, ...FOLDER];
+    const said = (out: string): string[] => out.split('\n').filter((l) => l !== '' && l !== NONE_DELETED && !l.startsWith('npx stub'));
     // All sandboxes first, then every script run at once.
     const built = all.map((c) => [SCRIPT, own].map((script) => ({ script, s: sandbox(c.change, c.seed) })));
     const ran = await Promise.all(

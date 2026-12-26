@@ -124,6 +124,8 @@ export function readCleanFacts(root: string, ref: string): CleanFacts {
 
   return {
     localTip(branch) {
+      // no caller reaches this guard today: every caller passes a branch name git listed itself, and git gives no branch such a name.
+      // It stays because the function is exported, and a name with revision syntax would make git answer another question.
       if (branch === '' || REVISION_SYNTAX.test(branch)) return undefined;
       const t = table();
       if (t === null) return undefined;

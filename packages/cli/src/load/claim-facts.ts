@@ -317,6 +317,7 @@ const SAFE_REL_RE = /^[A-Za-z0-9._/-]+$/;
  * parent only, so the other side's commits are not listed even when they wrote the line (a many-path walk would list them); the claim, the bottom of the range, counts as such a parent. The result is the walked
  * commits of `wrote`, oldest first. It is undefined when git's answer cannot be told from the graph: a merge the same as a parent that lies before the claim (strictly older than it), where git's walk follows that
  * parent alone or not depending on how far its marking of the excluded side has got, which varies with its traversal order. The caller reads that ticket with the one-path log.
+ * Its answer feeds a report only, never a gate and never a deletion, because it replays git's walk instead of asking git.
  */
 export function onePathCommits(
   graph: ReadonlyMap<string, readonly string[]>,

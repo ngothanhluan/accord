@@ -112,7 +112,9 @@ export {
   roundText,
 } from './round/next.js';
 export type { Allowance, CapRules, RoundAnswer, RoundKind } from './round/next.js';
-export { placeKey, placeKeyAt } from './round/answers.js';
+export { answersClosed, placeKey, placeKeyAt } from './round/answers.js';
+export { planRoundKind } from './round/plan-kind.js';
+export type { PlanKind } from './round/plan-kind.js';
 export { siblingDerivations } from './lint/tokens.js';
 export { placeText, splitPlace } from './round/place.js';
 export type { Place } from './round/place.js';

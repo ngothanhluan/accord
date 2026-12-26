@@ -33,7 +33,7 @@ function claimed(): string {
 it('risk:complex-branching accord round stops at a cap of 1 (ST-LN-50 t2-ac-4)', async () => {
   const repo = claimed();
   // today's cap: round 2 of 3
-  expect(await run(['round', 'T-1', '--plan'], repo)).toEqual({ code: 0, out: 'Round: 2 of 3\nCycle: 1\n', err: '' });
+  expect(await run(['round', 'T-1', '--plan'], repo)).toEqual({ code: 0, out: 'Round: 2 of 3\nKind: diff\nCycle: 1\n', err: '' });
 
   // the team sets the cap through accord config: round 1 is the last round
   const set = await run(['config', 'set', 'strictness.rounds.plan', '1'], repo);
@@ -53,7 +53,7 @@ it('risk:complex-branching accord round stops at a cap of 1 (ST-LN-50 t2-ac-4)',
   // unset: today's cap again
   expect((await run(['config', 'unset', 'strictness.rounds.plan'], repo)).code).toBe(0);
   expect(config(repo)).toBe(CONFIG);
-  expect(await run(['round', 'T-1', '--plan'], repo)).toEqual({ code: 0, out: 'Round: 2 of 3\nCycle: 1\n', err: '' });
+  expect(await run(['round', 'T-1', '--plan'], repo)).toEqual({ code: 0, out: 'Round: 2 of 3\nKind: diff\nCycle: 1\n', err: '' });
 }, 120_000);
 
 it('risk:parsing a round cap of 0 is a config error for accord config and for accord lint (ST-LN-50 t2-ac-4)', async () => {

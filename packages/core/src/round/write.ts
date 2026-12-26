@@ -17,6 +17,7 @@ import { SECRET_FIX, secretProblem } from '../product/secret.js';
 import { riskSet } from './answers.js';
 import { kindListText, KIND_SYNTAX } from './kinds.js';
 import type { RoundKind } from './next.js';
+import type { PlanKind } from './plan-kind.js';
 import { placeText, splitPlace } from './place.js';
 import { APPROACH_RISK_START, approachRiskPlace, cutFinding, cycleOpen, LENS_HEADING, parseRounds, readPlaces } from './record.js';
 
@@ -34,6 +35,8 @@ export interface AppendOptions {
   noNice: boolean;
   /** The host's own checks on the record as it would read (the `recordProblems` of `accord round`); each problem is mapped back to the reply line it came from. */
   check?: (rec: RoundRecord) => { line: number; reason: string }[];
+  /** A new plan round: the kind `planRoundKind` gives for the record as it stands, written into the heading. Ignored by `append`. */
+  planKind?: PlanKind;
   /** Review rounds: the head the new round's heading names (a commit sha of 7 to 40 hex digits). Needed for a new round, ignored by `append`. */
   head?: string;
   /** Review rounds: the heading ends ` (final review)`. */
@@ -421,7 +424,7 @@ export function appendRound(kind: RoundKind, recordText: string | undefined, rep
   if (!append) {
     round = (lastCycle?.rounds.length ?? 0) + 1;
     const version = review ? 'Round record: 2' : 'Round record: 1';
-    const heading = review ? `## Round ${round} head ${opts.head}${opts.final === true ? ' (final review)' : opts.added === true ? ' (added code round 1)' : ''}` : `## Round ${round} (${round === 1 ? 'whole' : 'diff'})`;
+    const heading = review ? `## Round ${round} head ${opts.head}${opts.final === true ? ' (final review)' : opts.added === true ? ' (added code round 1)' : ''}` : `## Round ${round} (${(kind === 'plan' ? opts.planKind : undefined) ?? (round === 1 ? 'whole' : 'diff')})`;
     if (before === undefined) lines.push({ text: version }, { text: '' });
     else lines.push({ text: '' });
     lines.push({ text: heading }, { text: '' }, ...(review ? formatRepoTips(opts.tips ?? []).map((text) => ({ text })) : []), ...sectionLine, ...findingLines);

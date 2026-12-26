@@ -155,7 +155,7 @@ it('risk:security accord gate plan and accord round --plan on a claim pin git ca
     // The claim pin reads as 0.4.0: the older plan format holds, and accord round --plan prints the five-round answer.
     expect((await gate(repo)).found).toEqual([]);
     const before = await run(['round', 'T-1', '--plan'], repo);
-    expect(before.out).toBe('Round: 1 of 5\nCycle: 1\n');
+    expect(before.out).toBe('Round: 1 of 5\nKind: whole\nCycle: 1\n');
 
     // git can no longer read the claim commit's config: the claim fact is an error, and both commands fail closed and say why.
     dropObject(repo, blob);
@@ -169,7 +169,7 @@ it('risk:security accord gate plan and accord round --plan on a claim pin git ca
     const after = await run(['round', 'T-1', '--plan'], repo);
     expect(after.code).toBe(0);
     // Phase 10 D-01: the newest rules a failed claim read gives are one plan critique round.
-    expect(after.out).toContain('Round: 1 of 1\nCycle: 1\nCritics: plan checker\n');
+    expect(after.out).toContain('Round: 1 of 1\nKind: whole\nCycle: 1\nCritics: plan checker\n');
     expect(after.out).toContain('Note: git failed reading the claim pin of T-1: accord/config.yml cannot be read at claim commit ' + claim);
   } finally {
     cleanup(repo);

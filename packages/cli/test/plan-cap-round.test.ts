@@ -35,7 +35,7 @@ it('risk:complex-branching accord round --plan stops on real git when the count 
     // A round that falls goes on, to round 3 of 3.
     writeFiles(repo, { [PLAN]: rec(shoulds(3), shoulds(1)) });
     commitMsg(repo, 'T-1 plan critique falls');
-    expect(await run(['round', 'T-1', '--plan'], repo)).toEqual({ code: 0, out: 'Round: 3 of 3\nCycle: 1\n', err: '' });
+    expect(await run(['round', 'T-1', '--plan'], repo)).toEqual({ code: 0, out: 'Round: 3 of 3\nKind: diff\nCycle: 1\n', err: '' });
 
     // Round 3 with a finding stops at the cap of three.
     writeFiles(repo, { [PLAN]: rec(shoulds(3), shoulds(1), shoulds(1)) });
@@ -53,7 +53,7 @@ it('risk:regression accord round --plan on a ticket claimed under 0.4.0 answers 
   const repo = claimed('0.4.0', rec(shoulds(2), shoulds(2)));
   try {
     // The same record that stops a ticket claimed at the cut-off: round 3 of 5, no stop at round 2.
-    expect(await run(['round', 'T-1', '--plan'], repo)).toEqual({ code: 0, out: 'Round: 3 of 5\nCycle: 1\n', err: '' });
+    expect(await run(['round', 'T-1', '--plan'], repo)).toEqual({ code: 0, out: 'Round: 3 of 5\nKind: diff\nCycle: 1\n', err: '' });
     writeFiles(repo, { [PLAN]: rec(shoulds(2), shoulds(2), shoulds(1)) });
     commitMsg(repo, 'T-1 plan critique round 3');
     const stop = await run(['round', 'T-1', '--plan'], repo);
@@ -68,13 +68,13 @@ it('risk:regression accord round --plan on a ticket claimed under 0.4.0 answers 
 it('risk:complex-branching accord round --plan names the plan checker at round 1 only for a ticket claimed at the cut-off (ST-LN-91 D-12)', async () => {
   const cut = claimed(PLAN_CAP_FROM);
   try {
-    expect(await run(['round', 'T-1', '--plan'], cut)).toEqual({ code: 0, out: 'Round: 1 of 3\nCycle: 1\nCritics: plan checker\n', err: '' });
+    expect(await run(['round', 'T-1', '--plan'], cut)).toEqual({ code: 0, out: 'Round: 1 of 3\nKind: whole\nCycle: 1\nCritics: plan checker\n', err: '' });
   } finally {
     cleanup(cut);
   }
   const old = claimed('0.4.0');
   try {
-    expect(await run(['round', 'T-1', '--plan'], old)).toEqual({ code: 0, out: 'Round: 1 of 5\nCycle: 1\n', err: '' });
+    expect(await run(['round', 'T-1', '--plan'], old)).toEqual({ code: 0, out: 'Round: 1 of 5\nKind: whole\nCycle: 1\n', err: '' });
   } finally {
     cleanup(old);
   }
@@ -95,13 +95,13 @@ it('risk:complex-branching accord round --plan keeps the 0.4.0 round 1 for a tic
   };
   const old = history('0.4.0');
   try {
-    expect(await run(['round', 'T-1', '--plan'], old)).toEqual({ code: 0, out: 'Round: 1 of 5\nCycle: 2\n', err: '' });
+    expect(await run(['round', 'T-1', '--plan'], old)).toEqual({ code: 0, out: 'Round: 1 of 5\nKind: whole\nCycle: 2\n', err: '' });
   } finally {
     cleanup(old);
   }
   const cut = history(PLAN_CAP_FROM);
   try {
-    expect(await run(['round', 'T-1', '--plan'], cut)).toEqual({ code: 0, out: 'Round: 1 of 3\nCycle: 2\nCritics: plan checker\n', err: '' });
+    expect(await run(['round', 'T-1', '--plan'], cut)).toEqual({ code: 0, out: 'Round: 1 of 3\nKind: whole\nCycle: 2\nCritics: plan checker\n', err: '' });
   } finally {
     cleanup(cut);
   }

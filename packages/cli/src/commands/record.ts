@@ -5,8 +5,8 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { ACCEPTED_RISK_FROM, ADVERSARIAL_LENS_FROM, AMBIGUOUS_FROM, appendClosed, appendRound, appendVerdict, BUILT_IN_LENS_NAMES, BUSINESS_RULES_FILE, claimPinBefore, CONVENTIONS_FILE, DOES_NOT_HOLD_FROM, FIX_REPORT_KEY_FROM, GENERIC_KINDS_FROM, GLOSSARY_FILE, isRunnableLens, JUDGE_FROM, JUDGE_PLACE_FROM, LENS_MARK_FROM, LENS_SECTION_FROM, LENSES_FROM, mapLayoutOf, mapPathOf, markFinding, NO_NICE_FROM, parseLens, parseRounds, pendingAddedCode, recordProblems, SECURITY_TRIGGER_FROM, securityExemptRounds, SLICE_CHECKS_FROM, SMELL_LENS_FROM, splitPlace, stageOff, workOf } from '@accord-dev/accord-core';
-import type { DeliveredRule, Ledger, MarkAnswer, MarkFault, RepoSnapshot, RepoTip, RoundKind, RoundRecord } from '@accord-dev/accord-core';
+import { ACCEPTED_RISK_FROM, ADVERSARIAL_LENS_FROM, AMBIGUOUS_FROM, answersClosed, appendClosed, appendRound, appendVerdict, BUILT_IN_LENS_NAMES, BUSINESS_RULES_FILE, claimPinBefore, CONVENTIONS_FILE, DOES_NOT_HOLD_FROM, FIX_REPORT_KEY_FROM, GENERIC_KINDS_FROM, GLOSSARY_FILE, isRunnableLens, JUDGE_FROM, JUDGE_PLACE_FROM, LENS_MARK_FROM, LENS_SECTION_FROM, LENSES_FROM, mapLayoutOf, mapPathOf, markFinding, NO_NICE_FROM, parseLens, parseRounds, pendingAddedCode, planRoundKind, recordProblems, SECURITY_TRIGGER_FROM, securityExemptRounds, SLICE_CHECKS_FROM, SMELL_LENS_FROM, splitPlace, stageOff, workOf } from '@accord-dev/accord-core';
+import type { DeliveredRule, Ledger, MarkAnswer, MarkFault, PlanKind, RepoSnapshot, RepoTip, RoundKind, RoundRecord } from '@accord-dev/accord-core';
 import { assertNoLink } from '../guard.js';
 import { withClaimPins } from '../load/claim-facts.js';
 import { readFixReportEntries } from '../load/fix-reports.js';
@@ -71,6 +71,14 @@ function headOf(root: string, asked: string | undefined): string {
 function withRounds(snapshot: RepoSnapshot, id: string, kind: RoundKind, rec: RoundRecord): RepoSnapshot {
   const key = kind === 'review' ? 'rounds' : kind === 'plan' ? 'planRounds' : 'approachRounds';
   return { ...snapshot, work: { ...snapshot.work, [id]: { ...snapshot.work?.[id], [key]: rec } } };
+}
+
+/** The kind of the plan round about to be written, over the record as it stands and with the place facts its answers need: what `accord round` printed for the same record. */
+function nextPlanKind(ctx: CommandContext, claimed: RepoSnapshot, id: string, file: string, before: string | undefined): PlanKind {
+  const rec = before === undefined ? undefined : parseRounds(file, before, 'plan');
+  if (rec === undefined) return planRoundKind(undefined, new Set());
+  const snapshot = withPlaceFacts(ctx.root, withRounds(claimed, id, 'plan', rec), id);
+  return planRoundKind(rec.cycles[rec.cycles.length - 1], answersClosed(snapshot, id, 'plan', rec.cycles.length - 1));
 }
 
 const plural = (n: number, one: string, many = one + 's'): string => `${n} ${n === 1 ? one : many}`;
@@ -237,6 +245,7 @@ export function recordRound(ctx: CommandContext, cwd: string, id: string, replyA
       ...(head === undefined ? {} : { head: head.slice(0, 12) }),
       ...(options.final === true ? { final: true } : {}),
       ...(added ? { added: true } : {}),
+      ...(plan && !append ? { planKind: nextPlanKind(ctx, claimed, id, record, before) } : {}),
       ...(lens.mark === undefined ? {} : { lensMark: lens.mark }),
       ...(lens.ran === undefined ? {} : { lensRan: lens.ran }),
       ...(lens.mark !== undefined && !claimPinBefore(claimed, id, LENS_SECTION_FROM) ? { lensSection: true } : {}),

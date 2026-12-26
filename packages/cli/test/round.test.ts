@@ -45,7 +45,7 @@ it('risk:complex-branching accord round exits 0 with the round and model and 1 w
       expect(r.out).toContain('cannot confirm');
     }
 
-    expect(await run(['round', 'T-1', '--plan'], repo)).toEqual({ code: 0, out: 'Round: 1 of 5\nCycle: 1\n', err: '' });
+    expect(await run(['round', 'T-1', '--plan'], repo)).toEqual({ code: 0, out: 'Round: 1 of 5\nKind: whole\nCycle: 1\n', err: '' });
     const s = await run(['round', 'S-1', '--plan'], repo);
     expect(s.code).toBe(2);
     expect(s.err).toContain('lane S has no plan critique');

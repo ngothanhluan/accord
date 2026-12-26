@@ -69,7 +69,7 @@ it('risk:regression accord round --approach keeps round 2 of 2 for a ticket clai
 it('risk:regression accord round --plan gives round 1 of 1 with the plan checker to a ticket claimed at 0.24.0 (10-ac-3, D-01)', async () => {
   const repo = claimed('0.24.0');
   try {
-    expect(await run(['round', 'T-1', '--plan'], repo)).toEqual({ code: 0, out: 'Round: 1 of 1\nCycle: 1\nCritics: plan checker\n', err: '' });
+    expect(await run(['round', 'T-1', '--plan'], repo)).toEqual({ code: 0, out: 'Round: 1 of 1\nKind: whole\nCycle: 1\nCritics: plan checker\n', err: '' });
   } finally {
     cleanup(repo);
   }
@@ -95,7 +95,7 @@ it('risk:regression a fixed data-loss finding in round 1 earns one scoped re-che
   const plan = claimed('0.24.0', { [PLAN]: PL_RISK });
   try {
     expect(await run(['round', 'T-1', '--approach'], approach)).toEqual({ code: 0, out: 'Round: 2 of 2\nCycle: 1\n' + RECHECK, err: '' });
-    expect(await run(['round', 'T-1', '--plan'], plan)).toEqual({ code: 0, out: 'Round: 2 of 2\nCycle: 1\n' + RECHECK, err: '' });
+    expect(await run(['round', 'T-1', '--plan'], plan)).toEqual({ code: 0, out: 'Round: 2 of 2\nKind: whole\nCycle: 1\n' + RECHECK, err: '' });
   } finally {
     cleanup(approach);
     cleanup(plan);
@@ -153,12 +153,12 @@ it('risk:regression strictness.rounds.plan "3" allows rounds 2 and 3 and stops w
   const falling = claimed('0.24.0', { [PLAN]: rec(shoulds(2), shoulds(1)) }, TEAM_PLAN_3);
   const first = claimed('0.24.0', { [PLAN]: rec(shoulds(2)) }, TEAM_PLAN_3);
   try {
-    expect(await run(['round', 'T-1', '--plan'], first)).toEqual({ code: 0, out: 'Round: 2 of 3\nCycle: 1\n', err: '' });
+    expect(await run(['round', 'T-1', '--plan'], first)).toEqual({ code: 0, out: 'Round: 2 of 3\nKind: diff\nCycle: 1\n', err: '' });
     const stop = await run(['round', 'T-1', '--plan'], flat);
     expect(stop.code).toBe(1);
     expect(stop.out.startsWith('stop: report to owner\n')).toBe(true);
     expect(stop.out).toContain('Reason: round 2 of cycle 1 reports 2 Must and Should, not fewer than the 2 of round 1: the count did not fall, so the loop stops');
-    expect(await run(['round', 'T-1', '--plan'], falling)).toEqual({ code: 0, out: 'Round: 3 of 3\nCycle: 1\n', err: '' });
+    expect(await run(['round', 'T-1', '--plan'], falling)).toEqual({ code: 0, out: 'Round: 3 of 3\nKind: diff\nCycle: 1\n', err: '' });
   } finally {
     cleanup(flat);
     cleanup(falling);
@@ -190,6 +190,7 @@ it('risk:regression at the end of the one round an open finding with no risk mar
 
 // 10-ac-11: for a ticket claimed under 0.23.1 the answers are the bytes b4477211 (0.23.1) printed. The literals below were captured from `node packages/cli/dist/cli.js` built at b4477211 in
 // a scratch clone (C:/Work/accord-p10-scratch/main-b4477211), never in this worktree, for the same fixtures. They are the CLI lines the Legacy lines of plan 10-13 cite.
+// One line is newer than that release: the `Kind:` line of a plan `next` answer, which every ticket reads at once, whatever its claim pin.
 const AP_TWO = rec(['1. Must — the option drops the header — fixed'], ['1. Should — the cache can go stale — open — rests on: ac-1']);
 const PL_FALL = rec(shoulds(3), shoulds(1));
 const PL_STOP = rec(shoulds(2), shoulds(2));
@@ -205,9 +206,9 @@ const B4477211: { name: string; flag: '--approach' | '--plan'; files: Record<str
       out: 'refused: round 3 of cycle 1 is past the cap of 2 approach critique rounds, which no Ruling raises; the loop has ended: write the findings still open into ## Approach as risks, and the owner decides at the approval\nFindings still open:\nRound 2:\n1. Should — the cache can go stale — open — rests on: ac-1\n',
     },
   },
-  { name: 'plan, no record', flag: '--plan', files: {}, want: { code: 0, out: 'Round: 1 of 3\nCycle: 1\nCritics: plan checker\n' } },
-  { name: 'plan, round 1 with a finding', flag: '--plan', files: { [PLAN]: PL_ONE }, want: { code: 0, out: 'Round: 2 of 3\nCycle: 1\n' } },
-  { name: 'plan, round 2 with a falling count', flag: '--plan', files: { [PLAN]: PL_FALL }, want: { code: 0, out: 'Round: 3 of 3\nCycle: 1\n' } },
+  { name: 'plan, no record', flag: '--plan', files: {}, want: { code: 0, out: 'Round: 1 of 3\nKind: whole\nCycle: 1\nCritics: plan checker\n' } },
+  { name: 'plan, round 1 with a finding', flag: '--plan', files: { [PLAN]: PL_ONE }, want: { code: 0, out: 'Round: 2 of 3\nKind: diff\nCycle: 1\n' } },
+  { name: 'plan, round 2 with a falling count', flag: '--plan', files: { [PLAN]: PL_FALL }, want: { code: 0, out: 'Round: 3 of 3\nKind: diff\nCycle: 1\n' } },
   {
     name: 'plan, the count did not fall',
     flag: '--plan',

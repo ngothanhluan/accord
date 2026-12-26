@@ -71,8 +71,8 @@ Read before you start: `./lane.md` (the scope and the lift conditions), `./revie
    Push the branch with
    `git push -u origin <branch>`, then run `accord pr <id>`; on exit 2 show its message and stop. Write each section a
    `remaining:` line names into the body file it printed, from what the ticket did and nothing more. When `accord pr` prints a `check:` line in place of `title:` and `body-file:`, follow `./judge.md` (pull request body check) before the pull request is opened: it prints those two lines once every sentence you wrote holds, and `accord pr <id>` is not run again, since that writes the body file anew. When `gh` is available open the
-   pull request with the `title:` and `body-file:` lines it printed:
-   `gh pr create --title "<title>" --body-file "<body-file>"`, otherwise
+   pull request with its `create:` line (none printed: step 4 of
+   `./verify-ci.md`, no `--draft`), otherwise
    ask the owner to open it with that title and body. It waits for the owner's merge. Report the finish as `./finish.md` says.
 
 ## Lift to lane M

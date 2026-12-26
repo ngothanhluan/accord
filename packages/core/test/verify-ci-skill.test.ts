@@ -76,20 +76,17 @@ it('risk:regression verify waits for the accord check on the tick commit and rep
       const section = step4 > -1 ? finish.slice(step4) : '';
       for (const p of lacks(section, [
         '`<tick>` is `git rev-parse HEAD`',
-        'gh run list --commit <tick>',
-        'the workflow whose `name:` is in `.github/workflows/accord.yml`',
-        'ten minutes',
-        'thirty minutes',
-        'gh run view <run-id> --json jobs',
-        'gh run view <run-id> --log-failed',
-        ': error <rule id>',
+        '`accord ci <id> --commit <tick> --only-accord`',
         './failure.md',
+        'the id on its `run:` line',
         'the fix commit leaves the tick bound to an older commit, so verify runs again',
         'accord check on <tick>: passed',
         'accord check on <tick>: failed: <rule ids>',
         'accord check on <tick>: not checked: <reason>',
       ]))
         bad.push(f.path + ' Finish step 4 lacks ' + p);
+      // the command reads the run now: the skill neither lists runs, reads jobs nor reads a log
+      for (const gone of ['gh run list', 'gh run view', '--log-failed']) if (section.includes(gone)) bad.push(f.path + ' Finish step 4 still holds ' + gone);
       if (finish.includes('Do not wait for CI again')) bad.push(f.path + ': Finish still says not to wait for CI again');
       if (!finish.includes('also finishes a session that stopped after the tick commit')) bad.push(f.path + ': Finish lost the sentence on a stopped session');
     }
@@ -161,8 +158,8 @@ it('risk:data-loss verify runs accord gate deletions, stops at exit 1 and report
   expect(bad).toEqual([]);
 });
 
-// Phase 10 plan 26 (10-ac-16, D-14, D-15): verify-ci.md is two `accord ci` calls and what to do on each final line; the one wait `accord ci` cannot make, the accord workflow alone on the tick commit, stays by hand and says why
-it('risk:regression verify-ci.md holds the two accord ci calls and keeps the accord workflow\'s own wait by hand, saying why (10-ac-16, D-14)', () => {
+// Phase 10 plan 26 (10-ac-16, D-14, D-15): verify-ci.md is its `accord ci` calls and what to do on each final line; the accord workflow alone on the tick commit is one of them
+it('risk:regression verify-ci.md holds the three accord ci calls, the accord workflow\'s own wait among them (10-ac-16, D-14)', () => {
   const bad: string[] = [];
   for (const runtime of RUNTIMES) {
     const files = ciFiles(runtime);
@@ -172,10 +169,8 @@ it('risk:regression verify-ci.md holds the two accord ci calls and keeps the acc
       const calls: string[] = text.match(/`accord ci <id>[^`]*`/g) ?? [];
       if (!calls.includes('`accord ci <id> --commit <sha>`')) bad.push(f.path + ' lacks the wait call');
       if (!calls.includes('`accord ci <id> --required`')) bad.push(f.path + ' lacks the required-check call');
-      for (const c of calls) if (!['`accord ci <id> --commit <sha>`', '`accord ci <id> --required`', '`accord ci <id>`'].includes(c)) bad.push(f.path + ' holds a third call ' + c);
-      const finish = text.slice(text.indexOf('## Finish'));
-      const step4 = finish.slice(finish.indexOf(' 4. '));
-      if (!step4.includes('`accord ci` leaves that workflow out')) bad.push(f.path + ' Finish step 4 does not say why it reads the accord workflow by hand');
+      if (!calls.includes('`accord ci <id> --commit <tick> --only-accord`')) bad.push(f.path + ' lacks the wait for the accord check');
+      for (const c of calls) if (!['`accord ci <id> --commit <sha>`', '`accord ci <id> --required`', '`accord ci <id> --commit <tick> --only-accord`', '`accord ci <id>`'].includes(c)) bad.push(f.path + ' holds another call ' + c);
       if (text.includes('makes differ from the id')) bad.push(f.path + ' still explains the branch template: finish.md holds it');
     }
   }

@@ -984,9 +984,9 @@ it('ac-2 verify starts ci before the suite and shows the owners report only afte
   expect(a).toBeGreaterThan(-1);
   expect(a).toBeLessThan(b);
   expect(b).toBeLessThan(c);
-  for (const p of ['no GitHub remote', '`gh auth status`', '`accord pr <id>`', '`gh pr create --draft --title "<title>" --body-file "<body-file>"`', 'A pull request already open is left as it is', 'Never merge it',
+  for (const p of ['no GitHub remote', '`gh auth status`', '`accord pr <id>`', '`create:`', '`gh pr create --draft --title "<title>" --body-file "<body-file>"`', 'A pull request already open is left as it is', 'Never merge it',
     'A push that changed nothing still counts', 'gh run list --commit <sha> --json', '`.github/workflows/accord.yml`', 'do not wait for it here and never send it to debug', 'red by construction', 'Finish step 4 waits for it on the tick commit',
-    'ten minutes', 'thirty minutes', 'goes to no debug', 'CI failed on `<sha>`', 'accord check on <tick>: passed'])
+    'ten minutes', '`accord ci <id> --commit <tick> --only-accord`', 'goes to no debug', 'CI failed on `<sha>`', 'accord check on <tick>: passed'])
     expect(ci, p).toContain(p);
   const wait = ci.slice(b, c);
   // Phase 10 plan 14 (10-ac-23): the wait is `accord ci`'s call and last line, whose limits and verdicts ci.test.ts pins
@@ -2934,7 +2934,7 @@ it('risk:regression accord-new runs an epic interview and creates the approved s
       'in parallel',
       'The epic itself gets no approach and no plan critique',
       'each story its usual critique',
-      'gh pr create',
+      '`create:`',
     ]) if (!epic.includes(p)) bad.push(dir + ' epic.md lacks ' + p);
     // the order: the interview, then the shown split, then the yes, then the command
     const at = (p: string) => epic.indexOf(p);

@@ -329,6 +329,6 @@ it('risk:regression verify-ci starts accord ci in the background, reads its last
 
 it('risk:regression verify-ci keeps the tick commit wait of Finish step 4, which waits for the accord workflow alone (10-ac-23, D-14)', () => {
   expect(
-    eachSkill('verify', 'ci', (text) => lacks(section(text, '## Finish', '\u0000'), ['gh run list --commit <tick>', 'accord check on <tick>: passed', 'accord check on <tick>: failed: <rule ids>'])),
+    eachSkill('verify', 'ci', (text) => lacks(section(text, '## Finish', '\u0000'), ['`accord ci <id> --commit <tick> --only-accord`', 'accord check on <tick>: passed', 'accord check on <tick>: failed: <rule ids>'])),
   ).toEqual([]);
 });

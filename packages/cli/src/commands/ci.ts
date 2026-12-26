@@ -3,10 +3,11 @@
 // unless --with-accord, because its run on the commit it gates is red by construction (verify-ci.md); the limits are verify-ci.md's: no run within ten minutes of the start, a run not completed thirty minutes after it was first seen.
 // The last stdout line of a run is one final line: `ci: passed <sha>: <n> runs`, `ci: failed <sha>: <names>` and `ci: not checked: <reason>` with exit 0, and `ci: unavailable: <reason>` with exit 2 (`gh` missing, logged out, or
 // five polls in a row failed). A failed read is never taken for a result. Every name printed passes `checkName`.
+// With --only-accord the same wait counts the accord workflow's run alone, then reads that run's jobs and, when it failed, its failed log (`gh run view`), and ends with `accord check on <sha>: ...`.
 import { execFileSync } from 'node:child_process';
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { FULL_SHA, accordJobOf, ciVerdict, requiredLine, usableBranch, workflowNameOf } from '@accord-dev/accord-core';
+import { FULL_SHA, accordJobOf, accordRunVerdict, CI_APPEAR_LIMIT_MS, CI_COMPLETE_LIMIT_MS, ciVerdict, failingRules, requiredLine, usableBranch, workflowNameOf } from '@accord-dev/accord-core';
 import type { CiRun, CiVerdict, Read, WaitVerdict } from '@accord-dev/accord-core';
 import { UsageError } from '../load/fs.js';
 import { ghFirstLine, ghRun } from '../load/gh.js';
@@ -26,6 +27,7 @@ export interface CiOptions {
   commit?: string;
   withAccord?: boolean;
   required?: boolean;
+  onlyAccord?: boolean;
 }
 
 /** A synchronous sleep, as pr-wait.ts: the commands of the CLI are synchronous. */
@@ -158,32 +160,16 @@ function requiredOf(ctx: CommandContext, sha: string, flows: Workflows): string 
   });
 }
 
-/**
- * Wait for the runs on a commit of ticket `id`'s checkout and print the verdict. Exit 0 with one final line (passed, failed or not checked), exit 2 with `ci: unavailable: ...` when `gh` is missing, not logged in, or five polls in a
- * row failed, and a usage error for an id or a commit that is not one. The verb reads no claim pin: it applies to every ticket.
- */
-export function ci(ctx: CommandContext, id: string, o: CiOptions): number {
-  if (!ID.test(id)) throw new UsageError('not a valid ticket id: ' + id);
-  const sha = commitOf(ctx.root, o.commit);
-  const short = sha.slice(0, 7);
-  const flows = workflowsOf(ctx.root);
-  // --required reads whether the accord check is a merge gate: one line, no wait, exit 0 (a failed read is told in the line)
-  if (o.required === true) {
-    ctx.stdout.write(requiredOf(ctx, sha, flows) + '\n');
-    return 0;
-  }
-  if (flows.others === 0 && !(o.withAccord === true && flows.accordText !== undefined)) {
-    ctx.stdout.write(`ci: not checked: ${o.withAccord === true ? 'no workflow file' : "no workflow other than accord's"}\n`);
-    return 0;
-  }
+/** How one wait on the runs of a commit ended: with what `judge` made of them, with a `gh` that gives no answer, or at the limit. */
+type Waited<T> = { kind: 'found'; value: T } | { kind: 'unavailable'; said: string } | { kind: 'limit'; waitedMs: number };
 
-  ctx.stdout.write(`ci: waiting for the runs on ${short}, limit ${CI_LIMIT_MS / 60_000} minutes\n`);
+/** Ask for the runs of `sha` until `judge` returns something; each run carries how long ago the wait first listed it, told apart by its id (the thirty-minute clock of verify-ci.md). */
+function waitForRuns<T>(ctx: CommandContext, sha: string, judge: (runs: CiRun[], waitedMs: number) => T | undefined): Waited<T> {
   const start = Date.now();
-  // the thirty-minute clock of a run starts at the first poll that lists it (verify-ci.md); a run is told apart by its id
   const seen = new Map<string, number>();
-  const result: { verdict?: Exclude<CiVerdict, { kind: 'pending' }>; unavailable?: string } = {};
+  const result: { found?: { value: T }; unavailable?: string } = {};
   const pending: WaitVerdict = { kind: 'pending', ignored: 0 };
-  // the loop of pr-wait.ts ends on any verdict that is not `pending`; a verdict of this command is kept here and the loop is told to stop
+  // the loop of pr-wait.ts ends on any verdict that is not `pending`; what this wait found is kept here and the loop is told to stop
   const stop: WaitVerdict = { kind: 'closed', number: 0 };
   const poll = (): WaitVerdict => {
     let list: CiRun[];
@@ -203,25 +189,101 @@ export function ci(ctx: CommandContext, id: string, o: CiOptions): number {
       if (!seen.has(key)) seen.set(key, now);
       return { ...r, ageMs: now - (seen.get(key) as number) };
     });
-    const v = ciVerdict(aged, { ...(flows.accordName === undefined ? {} : { accord: flows.accordName }), ...(o.withAccord === true ? { withAccord: true } : {}), sha: short, waitedMs: now - start });
-    if (v.kind === 'pending') return pending;
-    result.verdict = v;
+    const value = judge(aged, now - start);
+    if (value === undefined) return pending;
+    result.found = { value };
     return stop;
   };
   const end = waitLoop({ poll, now: Date.now, sleep: sleepSync, everyMs: PR_WAIT_EVERY_MS, limitMs: CI_LIMIT_MS, failStreak: PR_WAIT_FAIL_STREAK });
-  if (result.unavailable !== undefined) {
-    ctx.stdout.write(`ci: unavailable: ${result.unavailable}\n`);
+  if (result.unavailable !== undefined) return { kind: 'unavailable', said: result.unavailable };
+  if (end.kind === 'unreadable') return { kind: 'unavailable', said: `${end.streak} polls in a row failed (last: ${end.last}); check gh auth status and gh --version` };
+  if (result.found !== undefined) return { kind: 'found', value: result.found.value };
+  return { kind: 'limit', waitedMs: end.kind === 'limit' ? end.waitedMs : Date.now() - start };
+}
+
+/** Why the failed run failed: the rule ids of its failed log, else the failing line, quoted. A log that cannot be read says so; the run stays failed. */
+function failedWhy(ctx: CommandContext, id: number): string {
+  let log: string;
+  try {
+    log = gh(ctx, ['run', 'view', String(id), '--log-failed']);
+  } catch {
+    return '(the log could not be read)';
+  }
+  const { rules, line } = failingRules(log);
+  if (rules.length > 0) return rules.join(', ');
+  return line === undefined ? '(the log holds no failing line)' : `"${line}"`;
+}
+
+/**
+ * `--only-accord`: wait for the accord workflow's run on the commit alone, judge it by its jobs and end with the line verify copies, `accord check on <sha>: passed`, `failed: <rule ids>` or `not checked: <reason>`,
+ * exit 0 for each. A failed run's id is on a `run:` line before it. A job list that cannot be read is never passed.
+ */
+function onlyAccord(ctx: CommandContext, sha: string, flows: Workflows): number {
+  const short = sha.slice(0, 7);
+  const say = (line: string): void => void ctx.stdout.write(line + '\n');
+  const told = (verdict: string): number => {
+    say(`accord check on ${short}: ${verdict}`);
+    return 0;
+  };
+  const name = flows.accordName;
+  if (name === undefined) return told('not checked: no accord workflow');
+  say(`ci: waiting for the accord run on ${short}, limit ${CI_LIMIT_MS / 60_000} minutes`);
+  const end = waitForRuns<CiRun | string>(ctx, sha, (runs, waitedMs) => {
+    // a later run of the same commit replaces an earlier one, which the workflow's concurrency cancels
+    const newest = runs.filter((r) => r.workflowName === name).sort((a, b) => (b.databaseId ?? 0) - (a.databaseId ?? 0))[0];
+    if (newest === undefined) return waitedMs >= CI_APPEAR_LIMIT_MS ? `no accord run on ${short} within ten minutes` : undefined;
+    if (newest.status === 'completed') return newest;
+    return (newest.ageMs ?? 0) >= CI_COMPLETE_LIMIT_MS ? 'still running after thirty minutes' : undefined;
+  });
+  if (end.kind === 'unavailable') {
+    say(`ci: unavailable: ${end.said}`);
     return 2;
   }
-  if (end.kind === 'unreadable') {
-    ctx.stdout.write(`ci: unavailable: ${end.streak} polls in a row failed (last: ${end.last}); check gh auth status and gh --version\n`);
-    return 2;
-  }
-  if (result.verdict !== undefined) {
-    ctx.stdout.write(finalLine(result.verdict, short) + '\n');
+  if (end.kind === 'limit') return told(`not checked: still waiting after ${Math.round(end.waitedMs / 60_000)} minutes`);
+  if (typeof end.value === 'string') return told(`not checked: ${end.value}`);
+  const id = end.value.databaseId;
+  if (id === undefined || !Number.isSafeInteger(id) || id <= 0) return told('not checked: gh named no id for the accord run');
+  const view = readJson(ctx, ['run', 'view', String(id), '--json', 'jobs']);
+  if (!view.ok) return told(`not checked: the jobs of run ${id} cannot be read (${view.message})`);
+  const verdict = accordRunVerdict((view.value as { jobs?: unknown } | null)?.jobs, end.value.conclusion);
+  if (verdict.kind === 'passed') return told('passed');
+  if (verdict.kind === 'not-checked') return told(`not checked: ${verdict.reason}`);
+  say(`run: ${id}`);
+  return told(`failed: ${failedWhy(ctx, id)}`);
+}
+
+/**
+ * Wait for the runs on a commit of ticket `id`'s checkout and print the verdict. Exit 0 with one final line (passed, failed or not checked), exit 2 with `ci: unavailable: ...` when `gh` is missing, not logged in, or five polls in a
+ * row failed, and a usage error for an id or a commit that is not one. The verb reads no claim pin: it applies to every ticket.
+ */
+export function ci(ctx: CommandContext, id: string, o: CiOptions): number {
+  if (!ID.test(id)) throw new UsageError('not a valid ticket id: ' + id);
+  const beside = [...(o.withAccord === true ? ['--with-accord'] : []), ...(o.required === true ? ['--required'] : [])];
+  if (o.onlyAccord === true && beside.length > 0) throw new UsageError(`--only-accord waits for the accord run alone: give it without ${beside.join(' and ')}`);
+  const sha = commitOf(ctx.root, o.commit);
+  const short = sha.slice(0, 7);
+  const flows = workflowsOf(ctx.root);
+  if (o.onlyAccord === true) return onlyAccord(ctx, sha, flows);
+  // --required reads whether the accord check is a merge gate: one line, no wait, exit 0 (a failed read is told in the line)
+  if (o.required === true) {
+    ctx.stdout.write(requiredOf(ctx, sha, flows) + '\n');
     return 0;
   }
-  // the limit passed with no verdict: every run is told by verify-ci.md's own limits before this, so this ends a wait that went on for another reason
-  ctx.stdout.write(`ci: not checked: still waiting after ${Math.round((end.kind === 'limit' ? end.waitedMs : Date.now() - start) / 60_000)} minutes\n`);
+  if (flows.others === 0 && !(o.withAccord === true && flows.accordText !== undefined)) {
+    ctx.stdout.write(`ci: not checked: ${o.withAccord === true ? 'no workflow file' : "no workflow other than accord's"}\n`);
+    return 0;
+  }
+
+  ctx.stdout.write(`ci: waiting for the runs on ${short}, limit ${CI_LIMIT_MS / 60_000} minutes\n`);
+  const end = waitForRuns(ctx, sha, (runs, waitedMs) => {
+    const v = ciVerdict(runs, { ...(flows.accordName === undefined ? {} : { accord: flows.accordName }), ...(o.withAccord === true ? { withAccord: true } : {}), sha: short, waitedMs });
+    return v.kind === 'pending' ? undefined : v;
+  });
+  if (end.kind === 'unavailable') {
+    ctx.stdout.write(`ci: unavailable: ${end.said}\n`);
+    return 2;
+  }
+  // at the limit with no verdict: every run is told by verify-ci.md's own limits before this, so this ends a wait that went on for another reason
+  ctx.stdout.write(end.kind === 'found' ? finalLine(end.value, short) + '\n' : `ci: not checked: still waiting after ${Math.round(end.waitedMs / 60_000)} minutes\n`);
   return 0;
 }

@@ -322,8 +322,8 @@ export type { SliceRecords, SliceStart } from './plan/slice-record.js';
 // The record file of each writing branch (`slices/claim.md`, `slices/<k>.md`) and the merge of the records of several files.
 export { mergeSliceRecords, SLICE_RECORD_FILE, sliceRecordFile } from './plan/slice-record.js';
 // Phase 10 D-14, 10-ac-23: the verdict of accord ci and the line of accord ci --required.
-export { accordJobOf, ciVerdict, requiredLine, usableBranch, workflowNameOf } from './pr/ci.js';
-export type { CiOptions, CiRun, CiVerdict, Read, RequiredReads } from './pr/ci.js';
+export { accordJobOf, accordRunVerdict, CI_APPEAR_LIMIT_MS, CI_COMPLETE_LIMIT_MS, ciVerdict, failingRules, requiredLine, usableBranch, workflowNameOf } from './pr/ci.js';
+export type { AccordVerdict, CiOptions, CiRun, CiVerdict, Read, RequiredReads } from './pr/ci.js';
 export { anchorText, stageFileOf } from './status/anchor.js';
 export type { AnchorSlice } from './status/anchor.js';
 export { EPIC_LESSONS, EPIC_ROLES, epicBlock } from './status/epic.js';

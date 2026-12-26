@@ -1056,21 +1056,14 @@ it('risk:complex-branching the build skill routes a task-done refusal over a for
   expect(to).toBeGreaterThan(-1);
   const step = text.slice(from, to);
   const phrases = [
-    'It refuses because a commit carries a forbidden line',
-    'reword that commit yourself if you made it',
-    'if an executor made it, dispatch a fresh executor with the same brief plus the reasons it printed',
-    'It exits 2 and says to run `git fetch origin`: run that',
-    'Either way, run `accord task-done <id> <n>` again.',
+    'do what its `next:` lines say',
+    'When it exits 2 and says to run `git fetch origin`, run that',
+    'then `accord task-done <id> <n>` again.',
   ];
   expect(phrases.filter((p) => !step.includes(p))).toEqual([]);
-  const r = step.indexOf('reword that commit');
-  const e = step.indexOf('if an executor made it');
-  const f = step.indexOf('It exits 2');
-  const g = step.indexOf('Either way');
-  expect(r).toBeGreaterThan(-1);
-  expect(e).toBeGreaterThan(r);
-  expect(f).toBeGreaterThan(e);
-  expect(g).toBeGreaterThan(f);
+  // the route of each refusal, a forbidden commit line's among them, is the command's next: line (packages/cli/test/task-done-next.test.ts)
+  expect(step).not.toContain('It refuses because');
+  expect(step.indexOf('do what its `next:` lines say')).toBeLessThan(step.indexOf('git fetch origin'));
 });
 
 it('risk:regression the build skill re-briefs a task refused for its report, in all four tools (ST-LN-59 59-ac-1)', () => {
@@ -1086,7 +1079,7 @@ it('risk:regression the build skill re-briefs a task refused for its report, in 
     }
     const step3 = text.slice(text.indexOf('3. **Record.**'), text.indexOf('4. **Blocked.**'));
     // Phase 8.5 D-23 (08.5-05): the task brief is written with --out into the git-ignored report folder
-    for (const p of ['Report file', 'run `accord brief <id> <n> --out brief-<n>.md` again', 'dispatch a fresh executor with it plus the reasons']) {
+    for (const p of ['Report file', 'do what its `next:` lines say']) {
       if (!step3.includes(p)) bad.push(path + ' step 3 lacks ' + p);
     }
     const step4 = text.slice(text.indexOf('4. **Blocked.**'), text.indexOf('5. **Files.**'));
@@ -1103,18 +1096,11 @@ it('risk:regression the build skill tells a missing or old executor report from 
   for (const dir of skillDirs(all)) {
     const text = (everyFile.get(stagePath('build', undefined, dir)) ?? '').replace(/\s+/g, ' ');
     const step3 = text.slice(text.indexOf('3. **Record.**'), text.indexOf('4. **Blocked.**'));
-    const bullets = step3.split('- It refuses because ').slice(1);
-    // the owner bullet's condition (before its colon) names only the tests.report file, so task-done's executor report refusals never match it
-    const owner = bullets.find((b) => b.includes('tell the owner'));
-    const ownerWhen = owner?.slice(0, owner.indexOf(':')) ?? '';
-    if (!ownerWhen.includes('`tests.report`') || ownerWhen.includes('executor') || /\bthe report is missing\b/.test(ownerWhen)) bad.push(dir + ' owner bullet: ' + ownerWhen);
-    // the re-brief bullet names every executor report refusal of task-done: missing, written before HEAD's commit, lacking its lines
-    const exec = bullets.find((b) => b.includes('Report file')) ?? '';
-    for (const p of ['is missing', "written before HEAD's commit", 'lacks its lines', 'run `accord brief <id> <n> --out brief-<n>.md` again']) if (!exec.includes(p)) bad.push(dir + ' executor bullet lacks ' + p);
+    // what to do about each report is the next: line the command prints; the skill still says which report goes to the owner when it is refused again
+    for (const p of ['do what its `next:` lines say', 'tell the owner for a report', '`tests.report` file', "the executor's `Report file`", 'do not loop']) if (!step3.includes(p)) bad.push(dir + ' step 3 lacks ' + p);
     const noPlan = (everyFile.get(stagePath('build', 'no-plan', dir)) ?? '').replace(/\s+/g, ' ');
     const step4 = noPlan.slice(noPlan.indexOf('4. When it refuses'), noPlan.indexOf('5. With the plan stage off'));
-    for (const p of ['`tests.report` file', 'executor report']) if (!step4.includes(p)) bad.push(dir + ' no-plan step 4 lacks ' + p);
-    if (/a missing or old report,/.test(step4)) bad.push(dir + ' no-plan step 4 still says "a missing or old report"');
+    for (const p of ['do what its `next:` lines say, as step 3 of `./build.md`', "the executor's report names no test"]) if (!step4.includes(p)) bad.push(dir + ' no-plan step 4 lacks ' + p);
   }
   expect(bad).toEqual([]);
 });
@@ -2335,7 +2321,7 @@ it('risk:security the foreign review is read-only with the printed lenses at eve
   expect(all.filter((f) => base(f.path) === 'review-foreign.md').map((f) => f.path)).toEqual([]);
   for (const f of all.filter((s) => /(^|\/)skills\/accord\/(SKILL|route)\.md$/.test(s.path))) expect(f.text, f.path).not.toContain('./review-foreign.md');
   const phrases = [
-    'accord diff-package', 'Changed lines:', 'accord-foreign-reviewer', '## Lenses', 'about 1500', '`integration`', '`security`', '## Security triggers', '`accord coverage check',
+    'accord diff-package', 'Changed lines:', 'accord-foreign-reviewer', '## Reviewers', '## Lenses', 'about 1500', '`integration`', '`security`', '## Security triggers', '`accord coverage check',
     'gh api', 'commit_id', 'headRefOid', '`./post.md`',
     "Post the findings to the pull request only after the owner's explicit yes",
     'This review edits no file, commits nothing, dispatches no executor and runs no fix round',

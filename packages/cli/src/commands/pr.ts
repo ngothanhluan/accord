@@ -3,7 +3,7 @@
 // repository's PR template with every heading kept and what the ticket knows filled in; else it is today's fixed body. It reads the repository and writes files under .git: it never calls `gh` (D-03); only `--update` (`prUpdate`), which reads an open pull request and writes its body, and `ready` do.
 import { existsSync, lstatSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { ADVERSARIAL_LENS, BUSINESS_RULES_FILE, GLOSSARY_FILE, blockChange, claimPinBefore, claimsFileHash, claimsHash, claimsOf, claimsReplyHash, claimsReplyHead, claimsText, closingWord, deployOrderBlock, earlierSlicesSection, epicBody, fillTemplate, findTemplate, normaliseText, prFacts, prTitle, productPrBlock, parseRepoUrl, prTitleProblem, restrictedSliceTitle, SAFE_BRANCH, firstMainSlice, isCiFile, outsideCriteria, ownerAcceptsSection, ownerDecisionFor, PR_BODY_BLOCK_FROM, readClaimsReply, renderBlock, replaceBlock, reviewFinding, sliceBlock, sliceBudget, sliceFacts, sliceScope, sliceTitle, titleWithKey, todaysBody, trackerKeyOf, trackerLine, undeclaredFiles, withTrackerLine, workOf } from '@accord-dev/accord-core';
+import { FULL_SHA, ADVERSARIAL_LENS, BUSINESS_RULES_FILE, GLOSSARY_FILE, blockChange, claimPinBefore, claimsFileHash, claimsHash, claimsOf, claimsReplyHash, claimsReplyHead, claimsText, closingWord, deployOrderBlock, earlierSlicesSection, epicBody, fillTemplate, findTemplate, normaliseText, prFacts, prTitle, productPrBlock, parseRepoUrl, prTitleProblem, restrictedSliceTitle, SAFE_BRANCH, firstMainSlice, isCiFile, outsideCriteria, ownerAcceptsSection, ownerDecisionFor, PR_BODY_BLOCK_FROM, readClaimsReply, renderBlock, replaceBlock, reviewFinding, sliceBlock, sliceBudget, sliceFacts, sliceScope, sliceTitle, titleWithKey, todaysBody, trackerKeyOf, trackerLine, undeclaredFiles, withTrackerLine, workOf } from '@accord-dev/accord-core';
 import type { PrFacts, SliceHome, SlicePart } from '@accord-dev/accord-core';
 import { gitBranchCommits, gitDefaultRef, gitFilesAt, gitTracked, mergeBaseOf, UsageError, withQueued } from '../load/fs.js';
 import { ghFirstLine, ghRepoOf, ghRepoOfDeclared, ghRun } from '../load/gh.js';
@@ -585,7 +585,7 @@ export function blockedBody(
 export function checkedAt(ctx: CommandContext, id: string): string | undefined {
   try {
     const head = (JSON.parse(readFileSync(gitFileOf(ctx, id, 'check'), 'utf8')) as { head?: unknown }).head;
-    return typeof head === 'string' && /^[0-9a-f]{40,64}$/.test(head) ? head : undefined;
+    return typeof head === 'string' && FULL_SHA.test(head) ? head : undefined;
   } catch {
     return undefined;
   }

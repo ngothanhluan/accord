@@ -3,7 +3,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { appendedBlocks, ARCHIVE_DIR, BUSINESS_RULES_FILE, branchGlob, branchIdCandidates, branchIdOf, branchTemplateOf, branchTypesOf, CALL_SIGN, CONVENTIONS_FILE, DEFAULT_BRANCH_TEMPLATE, expandBranchTypes, GLOSSARY_FILE, isIntactRender, isResearchPath, isResearchRecord, isSha, isSideBranchTip, isTerminalStatus, loadConfig, loadSnapshot, MAP_LAYOUTS, mapLayout, mapLayoutOf, mapPathOf, namedTestIds, normaliseText, ownRecordsOnly, peopleOf, plainMapMode, pinOf, RETIRED_FILES, SAFE_ID, scopeLines, shaEqual, sliceBranchName, splitRepoPath, TESTS_BASELINE, workOf } from '@accord-dev/accord-core';
+import { FULL_SHA, appendedBlocks, ARCHIVE_DIR, BUSINESS_RULES_FILE, branchGlob, branchIdCandidates, branchIdOf, branchTemplateOf, branchTypesOf, CALL_SIGN, CONVENTIONS_FILE, DEFAULT_BRANCH_TEMPLATE, expandBranchTypes, GLOSSARY_FILE, isIntactRender, isResearchPath, isResearchRecord, isSha, isSideBranchTip, isTerminalStatus, loadConfig, loadSnapshot, MAP_LAYOUTS, mapLayout, mapLayoutOf, mapPathOf, namedTestIds, normaliseText, ownRecordsOnly, peopleOf, plainMapMode, pinOf, RETIRED_FILES, SAFE_ID, scopeLines, shaEqual, sliceBranchName, splitRepoPath, TESTS_BASELINE, workOf } from '@accord-dev/accord-core';
 import type { AccordConfig, BranchChange, BranchFact, ContentSince, RepoSnapshot, ResearchFact, SnapshotInput } from '@accord-dev/accord-core';
 import { gitStartFailure, runGitSync } from './git-spawn.js';
 import { resolveRepo } from './repos.js';
@@ -2630,7 +2630,7 @@ export function gitQueuedBatched(root: string, ref: string, known: (id: string) 
   try {
     const tips = queuedTips(root, ref, side, run);
     if (tips.size === 0) return found;
-    if ([...tips.values()].some((sha) => !/^[0-9a-f]{40,64}$/.test(sha))) return gitQueued(root, ref, known, side);
+    if ([...tips.values()].some((sha) => !FULL_SHA.test(sha))) return gitQueued(root, ref, known, side);
     const onDefault = new Set<string>();
     for (const f of run(['ls-tree', '-z', '--name-only', ref, '--', 'accord/tickets/']).split('\0')) {
       const id = /^accord\/tickets\/([^/]+)\.md$/.exec(f)?.[1];
@@ -2693,7 +2693,7 @@ export function gitQueuedBatched(root: string, ref: string, known: (id: string) 
     if (batch.length > 0) {
       const sections: string[][] = [];
       for (const token of run(['diff-tree', '--stdin', '-r', '-z', '--name-only', '--no-renames', '--diff-filter=A', '--always', '--', 'accord/tickets/'], batch.map(([, sha]) => sha + ' ' + bases.get(sha) + '\n').join('')).split('\0')) {
-        if (/^[0-9a-f]{40,64}$/.test(token)) sections.push([token]);
+        if (FULL_SHA.test(token)) sections.push([token]);
         else if (token !== '' && sections.length > 0) sections[sections.length - 1].push(token);
       }
       if (sections.length !== batch.length) throw new Error('diff-tree answered ' + sections.length + ' of ' + batch.length + ' tips');

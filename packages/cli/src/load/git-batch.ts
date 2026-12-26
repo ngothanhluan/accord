@@ -1,10 +1,9 @@
 // What the batched git readers share: how a list of paths is cut into command lines, and one parser for each of the two answers git gives them.
 // A parser throws on any line it does not expect and never skips one, so the reader falls back to its per-ticket read instead of answering from half an answer.
+import { FULL_SHA, FULL_SHA_SOURCE } from '@accord-dev/accord-core';
 
-const SHA_SOURCE = '[0-9a-f]{40,64}';
-const SHA = new RegExp(`^${SHA_SOURCE}$`);
 /** The line `git diff-tree --stdin -m --pretty=oneline` prints before the names that differ between one merge and one of its parents. */
-const MERGE_HEADER = new RegExp(`^(${SHA_SOURCE}) \\(from (${SHA_SOURCE})\\)(?: |$)`);
+const MERGE_HEADER = new RegExp(`^(${FULL_SHA_SOURCE}) \\(from (${FULL_SHA_SOURCE})\\)(?: |$)`);
 
 /**
  * `items` in order, cut into chunks of one git call each: a chunk ends at `count` items or at `chars` characters, whichever comes first.
@@ -36,7 +35,7 @@ export function namesPerCommit(text: string, into: ReadonlyMap<string, Set<strin
     const lines = record.split('\n').map((l) => l.replace(/\r$/, ''));
     const sha = lines[0].trim().toLowerCase();
     if (sha === '' && lines.every((l) => l === '')) continue;
-    if (!SHA.test(sha)) throw new Error(`${who}: unexpected log line ${JSON.stringify(lines[0])}`);
+    if (!FULL_SHA.test(sha)) throw new Error(`${who}: unexpected log line ${JSON.stringify(lines[0])}`);
     for (const name of lines.slice(1)) {
       if (name === '') continue;
       const commits = into.get(name);

@@ -1,7 +1,7 @@
 // ST-LN-91 D-15: the pin at a ticket's claim commit, the one host fact every Phase 3 rule reads through claimPinBefore (core).
 // Every git error fails closed: `{ error }` makes the new rules apply.
 import { execFileSync } from 'node:child_process';
-import { getConfigValue, pinOf, rulesetOfTicket, SAFE_ID, subjectsFor } from '@accord-dev/accord-core';
+import { FULL_SHA, getConfigValue, pinOf, rulesetOfTicket, SAFE_ID, subjectsFor } from '@accord-dev/accord-core';
 import type { AccordConfig, RepoSnapshot } from '@accord-dev/accord-core';
 import { catBatch, defaultRefOf } from './fs.js';
 import { changedPerMergePair, chunks, namesPerCommit } from './git-batch.js';
@@ -37,7 +37,7 @@ function commitsWritingRuleset(root: string, claim: string, rel: string, rev = '
     ['-c', 'log.showSignature=false', 'log', '--no-show-signature', '--no-renames', '--topo-order', '--reverse', '--format=%H', '-G^ruleset:', claim + '..' + rev, '--', ':(literal)' + rel],
     { cwd: root, ...GIT },
   );
-  return log.split(/\r?\n/).map((l) => l.trim().toLowerCase()).filter((l) => /^[0-9a-f]{40,64}$/.test(l));
+  return log.split(/\r?\n/).map((l) => l.trim().toLowerCase()).filter((l) => FULL_SHA.test(l));
 }
 
 /**
@@ -305,7 +305,6 @@ export function gitClaimFactsMany(root: string, allIds: readonly string[], confi
 /** The most ticket paths one ruleset log takes; `chunks` also ends a log at a command line length, so long ids make smaller logs. */
 export const RULESET_PATHS_PER_LOG = 200;
 
-const SHA_RE = /^[0-9a-f]{40,64}$/;
 /** A ticket path rulesetCommitsMany accepts: the characters git prints unquoted, so a name in `--name-only` output is compared by exact equality. Anything else is handed back to the per-ticket log. */
 const SAFE_REL_RE = /^[A-Za-z0-9._/-]+$/;
 
@@ -368,7 +367,7 @@ export function rulesetCommitsMany(
   if (!Number.isInteger(chunk) || chunk < 1) throw new Error(`rulesetCommitsMany: a chunk of ${chunk} paths`);
   const named = new Set<string>();
   for (const { rel, claim } of claims) {
-    if (!SHA_RE.test(claim) || !graph.has(claim)) throw new Error(`rulesetCommitsMany: claim ${claim} is not in the history of HEAD`);
+    if (!FULL_SHA.test(claim) || !graph.has(claim)) throw new Error(`rulesetCommitsMany: claim ${claim} is not in the history of HEAD`);
     if (named.has(rel)) throw new Error(`rulesetCommitsMany: ${rel} is asked twice`);
     named.add(rel);
   }

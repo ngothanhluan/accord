@@ -7,7 +7,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { claimPinBefore, firstMainSlice, recordThreadAnswer, SAFE_BRANCH, THREAD_FIX_FROM, THREAD_REF, workOf } from '@accord-dev/accord-core';
+import { FULL_SHA, claimPinBefore, firstMainSlice, recordThreadAnswer, SAFE_BRANCH, THREAD_FIX_FROM, THREAD_REF, workOf } from '@accord-dev/accord-core';
 import { assertNoLink } from '../guard.js';
 import { withClaimPins } from '../load/claim-facts.js';
 import { currentBranch, defaultRefOf, UsageError } from '../load/fs.js';
@@ -21,7 +21,6 @@ import { branchOf, git, gitOk, ID } from './worktree.js';
 
 const PR_NUMBER = /^[1-9][0-9]{0,8}$/;
 const SHA = /^[0-9a-f]{7,64}$/;
-const FULL_SHA = /^[0-9a-f]{40,64}$/;
 /** A comment's link: github.com, the pull request's number and the comment's ref as the fragment. The owner and repository parts are limited as `ghRepoOf` limits them. */
 const LINK = /^https:\/\/github\.com\/([A-Za-z0-9][A-Za-z0-9_-]{0,38})\/([A-Za-z0-9._-]{1,100})\/pull\/([1-9][0-9]{0,8})#([A-Za-z0-9_-]{1,40})$/;
 
@@ -45,7 +44,7 @@ function fullSha(root: string, commit: string): string {
   if (!SHA.test(commit)) throw new UsageError('--commit takes a commit sha of 7 to 64 hex digits');
   try {
     const full = git(root, ['rev-parse', '--verify', '--quiet', `${commit}^{commit}`]).trim();
-    if (/^[0-9a-f]{40,64}$/.test(full)) return full;
+    if (FULL_SHA.test(full)) return full;
   } catch {
     // falls through to the one line below
   }

@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Writable } from 'node:stream';
-import { archiveDueGaps, baselineGap, branchGaps, branchIdOf, claimPinBefore, countedKinds, cycleCarriedGaps, cyclesOf, DEFAULT_SLOP, deferredGaps, DEFERRED_MARK_FROM, draftAge, draftStaleGaps, existingKinds, FINDING_KIND_FROM, isOpenWork, KIND_IDS_SHOWN, kindGaps, LENS_DIR, knownTicketId, leftoverGaps, loadSnapshot, normaliseKey, ownerDeferred, removableBaseline, repeatedKinds, SAFE_BRANCH, SAFE_ID, selectArchive, slopSpec, SLOP_FILE, statusRows, STRUCTURAL_KINDS, ticketIdleGaps, workOf } from '@accord-dev/accord-core';
+import { FULL_SHA, archiveDueGaps, baselineGap, branchGaps, branchIdOf, claimPinBefore, countedKinds, cycleCarriedGaps, cyclesOf, DEFAULT_SLOP, deferredGaps, DEFERRED_MARK_FROM, draftAge, draftStaleGaps, existingKinds, FINDING_KIND_FROM, isOpenWork, KIND_IDS_SHOWN, kindGaps, LENS_DIR, knownTicketId, leftoverGaps, loadSnapshot, normaliseKey, ownerDeferred, removableBaseline, repeatedKinds, SAFE_BRANCH, SAFE_ID, selectArchive, slopSpec, SLOP_FILE, statusRows, STRUCTURAL_KINDS, ticketIdleGaps, workOf } from '@accord-dev/accord-core';
 import type { AuditFact, AuditGap, ClaimPin, ClaimRefFact, OldDraft, OwnerDeferred, RepoSnapshot } from '@accord-dev/accord-core';
 import type { CommandContext } from '../run.js';
 import { NOT_CHECKED } from './audit-health.js';
@@ -185,7 +185,6 @@ function queuedCreatorFrom(tips: Map<string, Tip>, branch: string): string | und
   return undefined;
 }
 
-const FULL_SHA = /^[0-9a-f]{40,64}$/;
 /** The characters git prints unquoted in `--name-only` output, so a name in it is compared by exact equality; a draft path with any other is read by `creatorOf`. */
 const PLAIN_PATH = /^[A-Za-z0-9._/-]+$/;
 

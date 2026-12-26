@@ -5,7 +5,7 @@
 // Every line it prints is a row of the output grammar in 15-06-PLAN.md (P1 to P2 progress, F1 to F5 final with exit 0, U1 and U2 with exit 2): the last stdout line of a run is one final line.
 import { rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { baseMovable, blockHead, GH_COMMIT_CAP, headCommitDate, loadSnapshot, newestCommitDate, newestPr, prOf, prWaitVerdict, SAFE_BRANCH, trackerLine, workOf } from '@accord-dev/accord-core';
+import { FULL_SHA, baseMovable, blockHead, GH_COMMIT_CAP, headCommitDate, loadSnapshot, newestCommitDate, newestPr, prOf, prWaitVerdict, SAFE_BRANCH, trackerLine, workOf } from '@accord-dev/accord-core';
 import type { InlineComment, PrRef, PrView, WaitVerdict } from '@accord-dev/accord-core';
 import pkg from '../../package.json' with { type: 'json' };
 import { gitDefaultRef, loadFromFs, UsageError } from '../load/fs.js';
@@ -251,7 +251,7 @@ function judgeView(ctx: CommandContext, view: Seen, self: string, told: Map<stri
 function keepBlock(ctx: CommandContext, id: string, n: number | undefined, view: Seen, done: Map<number, string>, told: Map<number, string>): void {
   const number = view.number as number;
   const head = view.headRefOid;
-  if (view.state !== 'OPEN' || typeof head !== 'string' || !/^[0-9a-f]{40,64}$/.test(head) || typeof view.body !== 'string' || done.get(number) === head) return;
+  if (view.state !== 'OPEN' || typeof head !== 'string' || !FULL_SHA.test(head) || typeof view.body !== 'string' || done.get(number) === head) return;
   if (blockHead(view.body) === head) return;
   const say = (why: string): void => void ctx.stdout.write(`pr-wait: body block not regenerated: ${shown(why)}
 `);

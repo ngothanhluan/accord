@@ -107,14 +107,14 @@ export function fetchPullHead(root: string, n: number | string, opts: PullHeadOp
 }
 
 /** A full commit sha: 40 hex digits (sha-1) or 64 (sha-256), lower case. */
-const FULL_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+const OBJECT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
 /**
  * True when a pull request whose head is `head` holds a slice that starts at `start`: the head descends from the start and is not the start itself. Both are checked as full shas before any git call, and any failure
  * of git is "no". The one definition of the start fact, shared by `accord pr link` and `accord gate done`, so the two never disagree about what holding a slice's start means.
  */
 export function holdsStart(dir: string, start: string, head: string): boolean {
-  if (!FULL_SHA.test(start) || !FULL_SHA.test(head) || start === head) return false;
+  if (!OBJECT_ID.test(start) || !OBJECT_ID.test(head) || start === head) return false;
   try {
     execFileSync('git', ['merge-base', '--is-ancestor', start, head], { cwd: dir, ...quiet });
     return true;

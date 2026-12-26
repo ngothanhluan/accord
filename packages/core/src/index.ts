@@ -138,6 +138,8 @@ export { lensFile } from './lint/lens.js';
 export { cycleFile } from './lint/cycle.js';
 export type { LintResult } from './lint/index.js';
 export { doneNotChecked, gateDone, gatePlan, gateReady } from './gate/index.js';
+export { deletionLine, droppedState, isProtectedText } from './gate/deletions.js';
+export type { DroppedState } from './gate/deletions.js';
 export { sliceScope } from './gate/slice.js';
 export type { SliceScope } from './gate/slice.js';
 export { isEvidenceFile, UI_TIERS, uiEvidenceMissing } from './gate/ui-evidence.js';

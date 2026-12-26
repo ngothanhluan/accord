@@ -59,6 +59,7 @@ import { testsSkipped } from './commands/tests-skipped.js';
 import { drop } from './commands/drop.js';
 import { archive } from './commands/archive.js';
 import { cycleClose, cycleStart } from './commands/cycle.js';
+import { gateDeletions } from './commands/gate-deletions.js';
 import type { CycleCloseOptions, CycleStartOptions } from './commands/cycle.js';
 import { checkAsked, pushUpgrade, upgrade } from './commands/upgrade.js';
 import { worktreeCheck, worktreeClean, worktreeCleanLog, worktreeOpen, worktreePush, worktreeSync } from './commands/worktree.js';
@@ -218,9 +219,17 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
       setCode(lint(preflight(opts), options));
     });
 
-  // All three subcommands route through the same preflight the lint action uses, so the pin check is never
+  // Every `gate` subcommand routes through the same preflight the lint action uses, so the pin check is never
   // conditional on which gate was asked for (D-95).
-  const gates = program.command('gate').description('run one gate against one ticket');
+  const gates = program.command('gate').description('run one gate against one ticket, or the check of the tickets a branch deletes');
+  // The light load: the pin is checked, and what is protected is read from git at the base, never from a ticket of the working tree.
+  gates
+    .command('deletions')
+    .description('report every ticket the branch deletes that was approved or done at the base and was not dropped there')
+    .option('--base <rev>', "the revision the change merges into (default: the default branch's tip); only the ticket at this revision decides")
+    .action((options: { base?: string }) => {
+      setCode(gateDeletions(preflight(opts, 'light'), options));
+    });
   for (const which of ['ready', 'plan', 'done'] as const) {
     const command = gates
       .command(which + ' <id>')

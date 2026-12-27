@@ -625,6 +625,19 @@ describe('accord config areas', () => {
     expect(refused.lines.filter((l) => l.includes('proposal:'))).toEqual([]);
   });
 
+  it('risk:regression config areas --proposals says it dropped a lone tests.affected on a config with no tests block', async () => {
+    // the schema asks a tests block for `report`, so this proposal alone cannot be set: the line is what tells a person it was left out
+    const repo = sandbox(CONFIG.replace(/tests:\n {2}report: .*\n/, ''));
+    const config = text(repo);
+    expect(config).not.toContain('tests:');
+    const out = await scanLines(repo, [{ key: 'tests.affected', value: 'npx vitest run', evidence: '2 workflow files' }]);
+    const line = out.lines.find((l) => l.startsWith('dropped: tests.affected = "npx vitest run"  (accord config set would refuse it: '));
+    expect(line, out.out).toBeDefined();
+    expect(line).toContain("must have required property 'report'");
+    expect(out.lines.filter((l) => l.includes('proposal:'))).toEqual([]);
+    expect(text(repo)).toBe(config);
+  });
+
   it('risk:security config areas --proposals drops evidence whose citation does not resolve and a value with a control character (D-07)', async () => {
     const repo = sandbox();
     writeFiles(repo, { 'src/a.ts': 'one\ntwo\nthree\n' });

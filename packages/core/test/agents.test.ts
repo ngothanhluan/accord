@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { AGENT_DEFAULTS, agents, agentTargets, contentHash, markerHash, renderAgent, REPORT_CONTRACT, reportReasons, RETIRED_FILES, rulesetText, skills, skillTargets, UNFINISHED_MARKER, withoutMarker } from '../src/index.js';
+import { AGENT_DEFAULTS, agents, agentTargets, contentHash, loadConfig, markerHash, renderAgent, REPORT_CONTRACT, reportReasons, RETIRED_FILES, rulesetText, skills, skillTargets, UNFINISHED_MARKER, withoutMarker } from '../src/index.js';
 import type { AccordConfig, AgentKey } from '../src/index.js';
 import { stagePath } from './helpers/stage-files.js';
 
@@ -12,6 +12,9 @@ const config = (over: Partial<AccordConfig> = {}): AccordConfig =>
   ({ accord: '0.1.0', profile: 'build', tracker: { adapter: 'none' }, design: { tokens: '' }, roles: ['ba', 'dev'], runtimes: ['claude'], ...over }) as AccordConfig;
 const frontmatter = (text: string): Record<string, unknown> => parse(text.split('---\n')[1]) as Record<string, unknown>;
 const bodyOf = (text: string): string => withoutMarker(text).split('\n---\n').slice(1).join('\n---\n');
+/** One agent per source, by its own frontmatter name, plus the final reviewer, which is a second render of the reviewer source. */
+const sourceNames = (): string[] => [...Object.values(agents).map((text) => String(frontmatter(text).name)), 'accord-final-reviewer'].sort();
+const fileNames = (files: readonly { path: string }[]): string[] => files.map((f) => f.path.slice(f.path.lastIndexOf('/') + 1)).sort();
 const scout = (c: AccordConfig): string => agentTargets(c).find((f) => f.path === '.claude/agents/accord-scout.md')?.text ?? '';
 
 // What each agent must name, asserted over the RENDERED agent file, as REQUIRED is over a rendered skill.
@@ -375,12 +378,14 @@ it('risk:security the executor declares its six tools and stops on a need outsid
     }
   }
   expect(offenders).toEqual([]);
-  expect(agentTargets(config({ runtimes: ['claude'] }))).toHaveLength(11);
+  expect(fileNames(agentTargets(config({ runtimes: ['claude'] })))).toEqual(sourceNames().map((n) => `${n}.md`));
   // the committed copies of this repository equal what the config renders, so each declares tools (the researcher its withheld tools) and the executor its six
   const committedDir = new URL('../../../.claude/agents/', import.meta.url);
   const committedFiles = readdirSync(committedDir).filter((n) => /^accord-.*\.md$/.test(n));
-  // the 11 roles, plus accord-executor-ui.md, accord-reviewer-ui.md and accord-final-reviewer-ui.md that this repository's `ui:` mapping renders
-  expect(committedFiles).toHaveLength(14);
+  // the expected names are what this repository's own config renders, with the UI copies its `ui:` mapping asks for
+  const own = loadConfig('accord/config.yml', readFileSync(new URL('../../../accord/config.yml', import.meta.url), 'utf8'));
+  expect(own.findings).toEqual([]);
+  expect([...committedFiles].sort()).toEqual(fileNames(agentTargets(own.config as AccordConfig)));
   const lacking = committedFiles.filter(
     (n) => !(n === 'accord-researcher.md' ? /^disallowedTools: "[^"]+"$/m : /^tools: "[^"]+"$/m).test(readFileSync(new URL(n, committedDir), 'utf8')),
   );
@@ -639,7 +644,7 @@ it('risk:security the researcher renders on sonnet with web tools and no write-c
   }
   // the agent-dispatch tool and its earlier name are withheld last
   expect(text).toMatch(/^disallowedTools: ".*, Agent, Task"$/m);
-  expect(agentTargets(config({ runtimes: ['claude'] }))).toHaveLength(11);
+  expect(fileNames(agentTargets(config({ runtimes: ['claude'] })))).toEqual(sourceNames().map((n) => `${n}.md`));
   expect(agentTargets(config({ runtimes: ['claude'] })).map((f) => f.path)).toContain('.claude/agents/accord-researcher.md');
 });
 

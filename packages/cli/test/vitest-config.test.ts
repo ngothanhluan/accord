@@ -27,8 +27,8 @@ describe('vitest worker cap', () => {
     expect(config.test?.maxWorkers).toBe(workers(process.env, availableParallelism()));
   });
 
-  it('risk:resource the root config takes the machine-wide run lock for the whole run', () => {
-    expect(config.test?.globalSetup).toEqual(['./test/lock.ts']);
+  it('risk:resource the root config takes the machine-wide run lock first and checks the core build second', () => {
+    expect(config.test?.globalSetup).toEqual(['./test/lock.ts', './test/fresh-core.ts']);
   });
 });
 

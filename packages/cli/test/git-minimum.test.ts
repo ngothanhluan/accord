@@ -8,14 +8,17 @@ import { parse } from 'yaml';
 
 const MINIMUM = '2.39';
 
-/** The test files that hold a batched git reader against its per-ticket reader, or the number of git calls it starts. */
+/** The test files that hold a batched git reader against the reads it replaces, or the number of git calls it starts. */
 const FILES = [
   'audit-spawns',
+  'batch-review-fixes',
   'claim-facts',
   'claim-facts-many',
   'claim-ruleset',
+  'dry-clean-oracle',
   'git-batch',
   'lane-r',
+  'queued-batch',
   'research-batch',
   'research-batch-histories-1',
   'research-batch-histories-2',

@@ -46,7 +46,7 @@ it('risk:regression every rendered reviewer reports an early return on any envir
     expect(text.slice(at, at + 200), path).toContain('another condition of the environment');
   }
   const executor = agentText('.claude/agents/accord-executor.md');
-  expect(executor).toContain('any other condition of the environment');
+  expect(executor).toContain('A test that cannot run in this environment');
   expect(executor).toContain("reports a skip through the test runner's own skip");
 });
 

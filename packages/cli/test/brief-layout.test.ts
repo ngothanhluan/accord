@@ -18,6 +18,7 @@ vi.mock('../package.json', async (orig) => {
 
 const WORK_DIR_RULE = 'Work only in this folder: run every command and make every commit there, give every path as an absolute path under it, and never merge, rebase or push.';
 const ONLY = 'This is the only test command the executor runs for this task.';
+const OS_RULE = 'An assertion that should run only on some operating systems goes in a test of its own, skipped on the others through the test runner\'s own skip; never behind an early return or a branch on the operating system inside a test.';
 const NO_FILES = 'No file list applies: the plan stage is off, so no task names files; {files} is left out of the command.';
 const PLAN_OFF_LINE = 'The plan stage is off for lane M: build the whole ticket as task 1; every scenario that is not @ui needs one test that proves it.';
 const OFF = 'strictness:\n  stages:\n    M:\n      plan: "off"\n';
@@ -59,6 +60,7 @@ function newBrief(repo: string, dir: string, section: string, test: string[], pr
     'Report file: ' + dir + '/.accord-reports/T-1/task-1.md',
     ...REPORT_CONTRACT.split('\n').filter((l) => l !== ''),
     ...test,
+    OS_RULE,
     ...COMMIT_RULE,
   ];
   return [ruleset(), ticketText(repo), section, conventionsBlock, ...product].join('\n\n') + '\n\n' + cli.join('\n') + '\n';
@@ -78,6 +80,18 @@ it('risk:regression a ticket claimed at the cut-off gets the ruleset first and t
   const planOff = await run(['brief', 'T-1', '1'], off);
   expect(planOff.code, planOff.err).toBe(0);
   expect(planOff.out).toBe(newBrief(off, dirOf(planOff.out), PLAN_OFF_LINE, ['Test command: npx vitest run', ONLY, NO_FILES]));
+}, 120_000);
+
+it('risk:regression a brief that prints no test command still holds the line on tests of one operating system', async () => {
+  const none = pinned('0.13.0');
+  for (const [config, line] of [[none, 'No test command is configured'], [none + OFF, 'No test command is configured']] as const) {
+    const r = await run(['brief', 'T-1', '1'], sandbox('0.13.0', config));
+    expect(r.code, r.err).toBe(0);
+    const lines = r.out.trimEnd().split('\n');
+    expect(lines.at(-1)).toBe(OS_RULE);
+    expect(lines.at(-2)).toContain(line);
+    expect(lines.filter((l) => l === OS_RULE)).toHaveLength(1);
+  }
 }, 120_000);
 
 it('risk:security the brief reads the working branch\'s conventions (8.5-ac-10 D-06)', async () => {
@@ -139,6 +153,7 @@ it('risk:regression a ticket claimed under 0.12.2 still gets today\'s brief whil
   expect(r.out.startsWith(ticketText(repo) + '\n\n---\n\n# Plan\n\n## Task 1:')).toBe(true);
   expect(r.out).not.toContain('# accord rules');
   expect(r.out).not.toContain('## Conventions');
+  expect(r.out).not.toContain(OS_RULE);
   expect(r.out.endsWith('\n---\n\n' + COMMIT_RULE.join('\n') + '\n\n---\n\n' + L1 + '\n' + L2 + '\n')).toBe(true);
 }, 120_000);
 

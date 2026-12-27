@@ -17,6 +17,8 @@ import { ID } from './worktree.js';
 
 const ONLY = 'This is the only test command the executor runs for this task.';
 const FULL_WHY = 'tests.full is printed because accord/config.yml has no tests.affected.';
+/** Printed by every brief of the shared layout after its test lines, whether or not they hold a command: the brief is what each executor reads, an installed agent file or not. */
+const OS_SKIP_RULE = "An assertion that should run only on some operating systems goes in a test of its own, skipped on the others through the test runner's own skip; never behind an early return or a branch on the operating system inside a test.";
 const NO_COMMAND = 'No test command is configured: accord/config.yml has no tests.affected and no tests.full.';
 const NO_PATHS = 'No test command is configured for this task: its files: and verify: lines name no path for {files}.';
 
@@ -201,7 +203,7 @@ function briefTicket(ctx: CommandContext, claimed: RepoSnapshot, id: string, n: 
   const line = `The plan stage is off for lane ${lane}: build the whole ticket as task 1; every scenario that is not @ui needs one test that proves it.`;
   const report = reportBlock(ctx, claimed, id, n, briefWorkRoot(ctx.root, claimed, id, n));
   const legacy = claimPinBefore(claimed, id, PRODUCT_TEXT_FROM);
-  return legacy ? legacyPlanOffBrief(ctx, id, text, line, report) : sharedBrief(ctx, text, line, [...linesOf(report), ...linesOf(ticketTestBlock(ctx)), ...commitRuleLines(ctx, id)], withRulesOf(claimed, id));
+  return legacy ? legacyPlanOffBrief(ctx, id, text, line, report) : sharedBrief(ctx, text, line, [...linesOf(report), ...linesOf(ticketTestBlock(ctx)), OS_SKIP_RULE, ...commitRuleLines(ctx, id)], withRulesOf(claimed, id));
 }
 
 /** D-22: today's plan-off brief, byte for byte for a safe conventions file: the ticket, the plan-off line, the lines accord writes, the commit rule, the raw conventions (R-1). */
@@ -316,6 +318,7 @@ function briefFix(ctx: CommandContext, id: string, n: number | undefined, ticket
     'Report file: ' + fixReportPath(dir, id, k),
     ...(claimPinBefore(claimed, id, FIX_REPORT_KEY_FROM) ? FIX_REPORT_CONTRACT : fixReportContract(workOf(ctx.snapshot, id)?.rounds?.cycles.length ?? 1)).split('\n').filter((l) => l !== ''),
     ...(repo === undefined ? fixTestLines(ctx, [...paths, ...named]) : repoFixTestLines(ctx, repo, paths)),
+    OS_SKIP_RULE,
     ...(repo === undefined ? commitRuleLines(ctx, id) : []),
     // R-7: the last line accord writes, so executor.md's last-line rule holds and no skill appends a line to a brief by hand
     ...(testOnly ? [TEST_ONLY_LINE] : []),
@@ -359,6 +362,6 @@ export function brief(ctx: CommandContext, id: string, task: string | undefined,
   const report = reportBlock(ctx, claimed, id, n, workDir ?? briefWorkRoot(ctx.root, claimed, id, n), repo);
   const legacy = repo === undefined && claimPinBefore(claimed, id, PRODUCT_TEXT_FROM);
   const tests = repo === undefined ? testBlock(ctx, t) : repoTestBlock(ctx, t, repo);
-  const body = legacy ? legacyBrief(ctx, id, text, rules, section, report, t) : sharedBrief(ctx, text, rules + section, [...linesOf(report), ...linesOf(tests), ...(repo === undefined ? commitRuleLines(ctx, id) : [])], withRulesOf(claimed, id));
+  const body = legacy ? legacyBrief(ctx, id, text, rules, section, report, t) : sharedBrief(ctx, text, rules + section, [...linesOf(report), ...linesOf(tests), OS_SKIP_RULE, ...(repo === undefined ? commitRuleLines(ctx, id) : [])], withRulesOf(claimed, id));
   return emit(ctx, id, body, options.out, agentOf(ctx, ticket));
 }

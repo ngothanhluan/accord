@@ -886,8 +886,8 @@ it('ac-5 an assertion that runs only on some operating systems sits in a test th
   const rev = flat(agents.find((f) => f.path === '.claude/agents/accord-reviewer.md')?.text ?? '');
   expect(exec.length, 'accord-executor.md is missing').toBeGreaterThan(0);
   expect(rev.length, 'accord-reviewer.md is missing').toBeGreaterThan(0);
-  for (const p of ['goes in a test of its own', "the test runner's own skip", 'never behind an early return or a branch on the operating system inside a test'])
-    expect(exec).toContain(p);
+  // the executor reads this rule in its brief, next to the test command (the brief tests of the CLI), so its agent file does not repeat it
+  expect(exec).not.toContain('only on some operating systems');
   for (const p of ['An early return or a branch on the operating system inside a test', 'leaves an assertion unrun on some operating system is a finding'])
     expect(rev).toContain(p);
   const root = fileURLToPath(new URL('../../../', import.meta.url));

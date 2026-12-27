@@ -32,9 +32,10 @@ describe('accord-discusser holds no built-in tool that writes or runs a command'
     });
   }
 
-  // The host also splits a tools line on spaces, ends a specifier at its first `)` and reads `*` as every tool, so the discusser reads an entry that way as well.
-  for (const entry of ['Read(a) Write(b)', 'Read(x(y), Write, z)', 'Read(a) Bash(b)', 'Read(a) * (b)']) {
-    it(`risk:security the entry ${JSON.stringify(entry)}, which hides a tool from the lock's reading, stays out of the discusser`, () => {
+  // Claude Code documents a comma-separated `tools:` line. What it does with a space, a second `)` or a `*` there is not tested, so the discusser reads an entry in those ways as well.
+  // `Wr(x)ite()` is read as Write once its groups are closed up, and stays out too.
+  for (const entry of ['Read(a) Write(b)', 'Read(x(y), Write, z)', 'Read(a) Bash(b)', 'Read(a) * (b)', 'Wr(x)ite()']) {
+    it(`risk:security the entry ${JSON.stringify(entry)}, which can be read as naming a tool that writes, runs or is every tool, stays out of the discusser`, () => {
       expect(toolsOf(planner([entry]), 'accord-discusser')).toBe(OWN);
     });
   }

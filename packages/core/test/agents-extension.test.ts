@@ -240,6 +240,40 @@ describe('agents: a tool the rule of a role forbids is refused by name (11-ac-2,
     expect(refusedBy('reviewer', ['Bash(x), Write(y)'])).toEqual(['Bash(x), Write(y)']);
   });
 
+  // The schema takes a name followed by anything that ends in `)`, so one entry can name a second tool after a specifier. Each role gets a tool its own row locks.
+  const uiAlso = (role: RouteKey, tools: string[]): AccordConfig => config({ ui: { build: 'design:build', review: 'design:review' }, agents: { [role]: { tools } } } as Partial<AccordConfig>);
+  const renderedTools = (c: AccordConfig): string[] => agentTargets(c).map((f) => String(frontmatter(f.text).tools ?? ''));
+  const behind = (tool: string): string[] => [`Read(a) ${tool}(b)`, `Read(a)${tool}(b)`, `Read(( ${tool}(b)`, `Read(a)\t${tool}(b)`];
+  for (const [role, tool] of [['scout', 'Bash'], ['critic', 'Write'], ['planner', 'PowerShell'], ['reviewer', 'Edit'], ['reviewer.final', 'Write']] as [RouteKey, string][]) {
+    it(`risk:security agents.${role}.tools cannot name ${tool} behind a permitted tool: the entry is refused and stands in no rendered file`, () => {
+      for (const entry of behind(tool)) {
+        expect(refusedBy(role, [entry]), JSON.stringify(entry)).toEqual([entry]);
+        expect(renderedTools(uiAlso(role, [entry])).filter((tools) => tools.includes(entry)), JSON.stringify(entry)).toEqual([]);
+      }
+    });
+  }
+
+  it('risk:security a lone * in an entry is refused by every role, since it stands for every tool', () => {
+    for (const role of Object.keys(AGENT_LOCKS) as RouteKey[]) {
+      expect(refusedBy(role, ['Read(a) * (b)']), role).toEqual(['Read(a) * (b)']);
+      expect(renderedTools(uiAlso(role, ['Read(a) * (b)'])).filter((tools) => tools.includes('*')), role).toEqual([]);
+    }
+  });
+
+  it('risk:regression a specifier keeps its content: a space, a comma, a * or the name of a tool inside it refuses nothing', () => {
+    const kept: [RouteKey, string, string][] = [
+      ['executor', 'Bash(git log *)', 'accord-executor'],
+      ['executor', 'Bash(git commit -m "Write, Edit")', 'accord-executor'],
+      ['executor', 'Bash(grep (a) *)', 'accord-executor'],
+      ['reviewer', 'Bash(git log *)', 'accord-reviewer'],
+      ['scout', 'WebFetch(domain:a.example)', 'accord-scout'],
+    ];
+    for (const [role, entry, name] of kept) {
+      expect(refusedBy(role, [entry]), entry).toEqual([]);
+      expect(toolsOf(config({ agents: { [role]: { tools: [entry] } } } as Partial<AccordConfig>), name), entry).toContain(entry);
+    }
+  });
+
   it('risk:security an mcp__<server>__* tools entry is never refused, on any role (D-03)', () => {
     // the judge has no `agents:` key (D-11), so it is no role here
     for (const role of Object.keys(AGENT_LOCKS) as RouteKey[]) {

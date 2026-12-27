@@ -237,8 +237,21 @@ export function accordRunVerdict(jobs: unknown, conclusion: string | null | unde
 
 /** An error finding as `accord lint` and the gates print it, `<file>[:<line>]: error <rule id> <reason>`. The first `: ` of the line must be the one before `error`, so a reason that quotes such text is not taken. */
 const ERROR_RULE = /^(?:(?!: ).)+: error ([a-z][a-z-]*\.[A-Za-z0-9._-]*[A-Za-z0-9])(?: |$)/;
-/** The two sentences of the deletion check, which carry no rule id. */
-const DELETION_REFUSAL = /cannot be deleted before it is dropped|its ## Dropped reason cannot be read/;
+/**
+ * The sentences that fail the accord check and carry no rule id: those the generated script prints itself, and those of the `accord gate deletions` it runs. Each is matched from the start of its line, so a finding that only quotes
+ * one is not taken. The script goes on after them, so none can be told by where it stands in the log.
+ */
+const SCRIPT_REFUSAL = new RegExp(
+  '^(?:' +
+    [
+      'could not list the (?:files|changes) .* - the check fails rather than let ',
+      'the deletion check was not run: ',
+      // git puts a path that holds a quote or a backslash between double quotes
+      '"?accord/archive/.*: a file (?:in accord/archive/ is finished work|added to accord/archive/ is not a ticket)',
+      '(?:(?!: ).)+: (?:its lane cannot drop after approval|an approved or done ticket cannot be deleted before it is dropped|dropped at the base but its ## Dropped reason cannot be read)',
+    ].join('|') +
+    ')',
+);
 const ERROR_LINE = /^(?:##\[error\](?!Process completed with exit code)|npm (?:error|ERR!)|[Ee]rror:)/;
 const EXIT_LINE = '##[error]Process completed with exit code';
 /** Terminal escape sequences: an operating system command, a control sequence, and any other escape with the character after it. */
@@ -258,8 +271,8 @@ function written(raw: string): string {
 }
 
 /**
- * The failing gate rules of the failed log of the accord run: the rule ids of its error lines, each once, in log order. With none, `line` is the failing line: the deletion check's, else an error line, else the
- * last line before the step's exit. The script a step echoes at its start is not output and is left out.
+ * The failing gate rules of the failed log of the accord run: the rule ids of its error lines, each once, in log order. `line` is the first refusal that has no rule id, given beside the ids too; with neither, it is an error
+ * line, else the last line before the step's exit. The script a step echoes at its start is not output and is left out.
  */
 export function failingRules(log: string): { rules: string[]; line?: string } {
   const lines: string[] = [];
@@ -271,8 +284,10 @@ export function failingRules(log: string): { rules: string[]; line?: string } {
     else if (text !== '') lines.push(text);
   }
   const rules = [...new Set(lines.flatMap((l) => ERROR_RULE.exec(l)?.[1] ?? []))];
-  if (rules.length > 0) return { rules };
-  const exit = lines.findIndex((l) => l.startsWith(EXIT_LINE));
-  const line = lines.find((l) => DELETION_REFUSAL.test(l)) ?? lines.find((l) => ERROR_LINE.test(l)) ?? (exit === -1 ? lines : lines.slice(0, exit)).at(-1);
+  let line = lines.find((l) => SCRIPT_REFUSAL.test(l));
+  if (line === undefined && rules.length === 0) {
+    const exit = lines.findIndex((l) => l.startsWith(EXIT_LINE));
+    line = lines.find((l) => ERROR_LINE.test(l)) ?? (exit === -1 ? lines : lines.slice(0, exit)).at(-1);
+  }
   return line === undefined ? { rules } : { rules, line: line.slice(0, LOG_LINE_MAX) };
 }

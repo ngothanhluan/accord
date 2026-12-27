@@ -1,6 +1,7 @@
 // What `accord ci <id> --only-accord` reads out of the accord run: the verdict its jobs give, and the failing rules of the failed log. Both are pure; `cli/test/ci-only-accord.test.ts` takes them through the command.
 import { describe, expect, it } from 'vitest';
-import { accordRunVerdict, failingRules } from '../src/index.js';
+import { accordRunVerdict, deletionLine, failingRules } from '../src/index.js';
+import { workflowYml } from '../src/scaffold/workflow.js';
 
 const job = (conclusion: unknown, name = 'gate'): unknown => ({ name, status: 'completed', conclusion });
 
@@ -69,6 +70,48 @@ describe('the failing rules of the failed log', () => {
     expect(failingRules([line('0 errors, 2 warnings'), line(refusal), line('no ticket file changed in this pull request - nothing to gate'), EXIT].join('\n'))).toEqual({ rules: [], line: refusal });
     const unreadable = 'T-2: dropped at the base but its ## Dropped reason cannot be read - fix it';
     expect(failingRules([line(unreadable), line('done'), EXIT].join('\n'))).toEqual({ rules: [], line: unreadable });
+  });
+
+  /** What the script's variables hold in the sentences below. */
+  const SAMPLE: Record<string, string> = { changed_path: 'accord/archive/ST-9.md', added_path: 'accord/archive/ST-9/plan.md', id: 'ST-3' };
+  /** The script's sentences that report and do not fail the check. */
+  const NOT_A_REFUSAL = [
+    'no ticket file changed in this pull request - nothing to gate',
+    'not gating ST-3 - dropped and this pull request changes nothing outside accord/',
+    'not gating ST-3 - not approved and this pull request changes nothing outside accord/',
+  ];
+
+  /** Every sentence the generated script itself prints, read from its text: an `echo` or `printf` of words, not the ones that hand a variable on. */
+  function scriptSentences(): string[] {
+    const code = workflowYml('@x/accord', '1.2.3').split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+    const printed = [...code.matchAll(/\b(?:echo|printf)\s+("(?:[^"\\]|\\.)*"|'[^']*')/g)].map((m) => m[1].slice(1, -1));
+    return printed
+      .filter((said) => /\s/.test(said.replace(/\$\{[^}]*\}|\$\w+/g, '').trim()))
+      .map((said) =>
+        said.replace(/\$\{?(\w+)\}?/g, (_, name: string) => {
+          expect(SAMPLE[name], `a sample for $${name} in: ${said}`).toBeDefined();
+          return SAMPLE[name];
+        }),
+      );
+  }
+
+  it('risk:regression every sentence of the generated script that fails the check is given as the failing line, also after a later step passed, and beside the rule ids', () => {
+    const sentences = scriptSentences();
+    expect(sentences).toEqual(expect.arrayContaining(NOT_A_REFUSAL));
+    // the command the script runs says these on its own: the deletion lines of core, and why it did not run
+    const refusals = [...sentences.filter((s) => !NOT_A_REFUSAL.includes(s)), deletionLine('T-1', 'not-dropped'), deletionLine('T-2', 'unreadable'), "the deletion check was not run: git cannot read the base 'x'"];
+    expect(refusals.length).toBeGreaterThanOrEqual(9);
+    const error = line('accord/tickets/T-4.md: error lint.heading-missing no ## Intent');
+    for (const sentence of refusals) {
+      const given = sentence.slice(0, 200);
+      expect(failingRules([line(sentence), line('0 errors, 0 warnings'), EXIT].join('\n')), sentence).toEqual({ rules: [], line: given });
+      expect(failingRules([error, line(sentence), line('0 errors, 0 warnings'), EXIT].join('\n')), sentence).toEqual({ rules: ['lint.heading-missing'], line: given });
+    }
+  });
+
+  it('risk:regression a finding that only quotes a refusal sentence is not given as one', () => {
+    const quoted = line('accord/tickets/T-1.md: warning lint.sentinel contains "T-1: its lane cannot drop after approval"');
+    expect(failingRules([line('accord/tickets/T-1.md: error ac.missing no criteria'), quoted, EXIT].join('\n'))).toEqual({ rules: ['ac.missing'] });
   });
 
   it('risk:regression without a rule id or a deletion line, an error line is given, else the last line before the exit', () => {

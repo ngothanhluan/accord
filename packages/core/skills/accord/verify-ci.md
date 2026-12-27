@@ -99,7 +99,8 @@ The tick commit of step 6 carries `status: closed` with the ticks (`review: huma
      Start does, and copy its last line into the report. It is
      `accord check on <tick>: passed`,
      `accord check on <tick>: failed: <rule ids>`, or
-     `accord check on <tick>: not checked: <reason>`. `ci: unavailable: <reason>`,
+     `accord check on <tick>: not checked: <reason>`. A quoted line of the log
+     may stand after the ids or in place of them. `ci: unavailable: <reason>`,
      or none of these, is not checked, with that reason.
    - On failed, follow `./failure.md` with the id on its `run:` line: the pull
      request cannot merge while the check is required, and the fix commit

@@ -130,6 +130,15 @@ it('risk:regression a failed log without a rule id gives its failing line, quote
   expect(lines(r.out).slice(-2)).toEqual(['run: 7', `accord check on ${short}: failed: "${refusal}"`]);
 });
 
+it('risk:regression a failed log with rule ids and a refusal that has none gives both', async () => {
+  const { repo, short } = sandbox();
+  fakeClock();
+  const refusal = 'accord/archive/T-9.md: a file in accord/archive/ is finished work and is not changed - restore it';
+  answers({ jobs: jobs('failure'), log: LOG('a.md:1: error ac.missing x', refusal, '0 errors, 0 warnings', '##[error]Process completed with exit code 1.') });
+  const r = await run(['ci', 'T-1', '--only-accord'], repo);
+  expect(lines(r.out).slice(-2)).toEqual(['run: 7', `accord check on ${short}: failed: ac.missing; "${refusal}"`]);
+});
+
 it.each([
   ['skipped', 'check concluded skipped'],
   ['cancelled', 'check concluded cancelled'],

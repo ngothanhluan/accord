@@ -201,7 +201,7 @@ function waitForRuns<T>(ctx: CommandContext, sha: string, judge: (runs: CiRun[],
   return { kind: 'limit', waitedMs: end.kind === 'limit' ? end.waitedMs : Date.now() - start };
 }
 
-/** Why the failed run failed: the rule ids of its failed log, else the failing line, quoted. A log that cannot be read says so; the run stays failed. */
+/** Why the failed run failed: the rule ids of its failed log and, quoted, the refusal that has none, or else the failing line. A log that cannot be read says so; the run stays failed. */
 function failedWhy(ctx: CommandContext, id: number): string {
   let log: string;
   try {
@@ -210,12 +210,12 @@ function failedWhy(ctx: CommandContext, id: number): string {
     return '(the log could not be read)';
   }
   const { rules, line } = failingRules(log);
-  if (rules.length > 0) return rules.join(', ');
-  return line === undefined ? '(the log holds no failing line)' : `"${line}"`;
+  const why = [rules.join(', '), line === undefined ? '' : `"${line}"`].filter((part) => part !== '').join('; ');
+  return why === '' ? '(the log holds no failing line)' : why;
 }
 
 /**
- * `--only-accord`: wait for the accord workflow's run on the commit alone, judge it by its jobs and end with the line verify copies, `accord check on <sha>: passed`, `failed: <rule ids>` or `not checked: <reason>`,
+ * `--only-accord`: wait for the accord workflow's run on the commit alone, judge it by its jobs and end with the line verify copies, `accord check on <sha>: passed`, `failed: <why>` or `not checked: <reason>`,
  * exit 0 for each. A failed run's id is on a `run:` line before it. A job list that cannot be read is never passed.
  */
 function onlyAccord(ctx: CommandContext, sha: string, flows: Workflows): number {

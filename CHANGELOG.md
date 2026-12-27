@@ -14,6 +14,8 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - `accord ci <id> --only-accord` waits for the accord check alone and ends with `accord check on <sha>: passed`, `failed: <rule ids>` or `not checked: <reason>`.
 - A refused `accord task-done` ends with `next:` lines that say what to do, at most one of them sending a new executor.
 - `accord diff-package` lists everyone to dispatch under `## Reviewers`, the integration reviewer (over 1500 changed lines) and the security reviewer included. With `--out` it also prints a `reviewers:` line and, when security is listed, a `security package:` line with the command that builds the second package.
+- The discuss stage has an agent of its own, `accord-discusser`, with the model and effort of `models.planner` and no built-in tool that writes a file. An MCP server a team adds under `agents.planner` reaches it too, and accord does not stop a write through such a server.
+- `accord brief` now prints, with the test command, how to write a test that runs on some operating systems only: as a test of its own, skipped on the others by the test runner.
 
 ### Changes to watch
 
@@ -26,12 +28,25 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - The generated CI workflow asks the same command in place of its own script, and a repository gets that with `accord upgrade`. CI then prints `no approved or done ticket is deleted` on each pass, where it printed nothing.
 - The command is stricter than the script it replaces. It refuses a finished ticket moved into the archive with another file mode, and it refuses the deletion or move of a ticket whose file name holds a double quote, a backslash or a control character, such as a line feed or an escape byte. A ticket whose frontmatter is not UTF-8 counts as approved.
 - The skills now quote commands, answers and lines that a repository gets only with this release and its version pin. Until the pin moves, its own release does not have them, and the skills say what to do then.
+- A ticket that touches only a path listed under `sensitive:` in `accord/config.yml` now gets failure scenarios at the approach stage, as a ticket that touches auth, money, a migration or data deletion does.
+- The first release after 2027-03-01 removes the instructions that skills and agents keep for tickets claimed before 0.24.0. Finish or drop such tickets before you take that release.
+- An `agents.<role>.tools` entry that names a locked tool behind a permitted one with a space between them, or a lone `*`, is now reported and left out. accord let such an entry through its lock before. `accord lint` reports it as an error, and `accord skills sync` and `accord upgrade` stop on it before they write anything.
+- A `tools` entry under `agents.planner` that names a tool that writes a file is left out of `accord-discusser` as a whole, without an error. List the other tools in entries of their own.
+- The rule on tests of one operating system is no longer in the executor agent's file. A run without a brief, or the task brief of a ticket claimed before 0.13.0, no longer shows it.
+- `accord worktree task clean` can now print `kept task` and exit 1 when files stay in the folder. It keeps the branch then. A removal that git refuses also exits 1, where it exited 2.
+- An upgrade keeps an edited copy of `ids.md` or `failure.md` in the `accord-upgrade` skill folder, and only `accord audit` names it.
 
 ### Fixes
 
 - A plan critique round after a Must was headed `(diff)`, although that round has to read the whole plan. `accord record round` now writes `(whole)` there.
 - Verify passed the deletion of an approved research ticket (lane R), which CI then refused.
 - Words given to `accord record mark`, `verdict` or `close` that held two long dashes in a row kept one of them, which the record reads as its own separator. Every dash that stands alone is now written as a hyphen.
+- The lock on a role's tools now reads every tool an entry names, so an entry such as `Read(a) Bash(b)` under `agents.scout.tools` is no longer let through.
+- A review finding closed as an accepted risk or an ambiguous criterion was still counted as open in `accord show` and the pane. It now counts as deferred.
+- `accord worktree task clean` printed `removed:` for a folder that stayed on disk. It now removes the disposable files git leaves and says `removed:` only when the folder is gone.
+- The upgrade skill loaded `ids.md` and `failure.md`, which its own rules told the agent not to use. It no longer does, and an upgrade removes the copies nobody edited.
+- The text now says an epic is split into two to ten stories, as the command allows. It said three to ten.
+- The lane S text now names all four grounds a review finding may rest on, `rule <id>` and `Rejected "<quote>"` included, which the command already accepted.
 
 ## 0.38.1 — 2026-12-25
 

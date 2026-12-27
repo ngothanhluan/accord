@@ -598,7 +598,8 @@ it('risk:regression the critic grounds every later must or should and names the 
   ]) expect(critic, `critic lacks: ${p}`).toContain(p);
 });
 
-it('ac-3 the scout critic planner and discusser read the research records and no other agent is told to', () => {
+// A finished ticket's scenario names this case by its title, so the title stays as it was; the agents that are told to are the list in the body.
+it('ac-3 the scout architect critic and planner read the research records and no other agent is told to', () => {
   const S =
     "Read every record the ticket's frontmatter `research:` key lists, when it has one: a record is evidence, not a contract, and holds at the commit it names, so check a claim against the code before you rely on it.";
   const files = agentTargets(config({ runtimes: ['claude', 'codex', 'cursor', 'copilot'] }));

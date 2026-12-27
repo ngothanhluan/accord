@@ -162,16 +162,18 @@ function outsideGroups(entry: string, gap: string): string {
   return rest;
 }
 
-/** A piece of an entry cut at the first bracket still in it, so `Write)` reads as Write. */
+/** A piece of an entry cut at the first bracket still in it, so `Write)` reads as Write: the discusser's closed-up reading. */
 const cutAtBracket = (piece: string): string => piece.replace(/[()].*$/s, '').trim();
 
 /**
  * The tool names an entry stands for. A parenthesised specifier belongs to the tool before it, as the host reads `Agent(worker, researcher)`, so what it holds names nothing and each balanced group becomes a
  * space. What is left is split on commas and white space, so a second tool after a specifier is a name of its own. The host's documentation covers a comma-separated list; reading a space as a separator too
- * can only refuse more.
+ * can only refuse more. A bracket with no partner is cut at too, and both sides are read, so `Write)` and `)Write` both read as Write. A `*` counts only when it stands alone: one that touches such a
+ * bracket, as in `Bash(echo ")" *)`, is the end of a specifier.
  */
 function toolNames(entry: string): string[] {
-  return outsideGroups(entry, ' ').split(/[\s,]+/).map(cutAtBracket).filter((name) => name !== '');
+  const pieces = outsideGroups(entry, ' ').split(/[\s,]+/);
+  return pieces.flatMap((piece) => (piece === '*' ? [piece] : piece.split(/[()]+/).filter((name) => name !== '*'))).filter((name) => name !== '');
 }
 
 /** The reason an `agents.<role>.tools` entry is refused, or undefined when the role takes it. An `mcp__` entry is never refused (D-03): it names a server, not a built-in tool. */

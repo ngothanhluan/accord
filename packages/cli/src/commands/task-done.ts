@@ -275,7 +275,9 @@ export function taskDone(ctx: CommandContext, id: string, task: string, pairs: s
     const left = verdict.verdict === 'pass' ? [] : writeTestTags(readFileSync(ticketFile, 'utf8'), ticket.scenarios, maps).written;
     // the task is recorded, so no reason here sends an executor: the tests are run again, or the typed pairs taken again
     const recorded = (cls: ReasonClass): ReasonClass => (cls === 'case' || cls === 'report' ? 'tag-left' : cls === 'typed-case' ? 'pair' : cls);
-    if (left.length > 0) return refuse([...judged.map((r) => ({ reason: r.reason, cls: recorded(r.cls) })), ...classed('tag-left', left.map((w) => `${w.ac} is left without @test:${w.test}`))]);
+    // running the tests does not clear a plan reason, so beside one the missing tag is named and nothing says a run writes it
+    const tagLeft: ReasonClass = judged.some((r) => r.cls === 'plan') ? 'plan' : 'tag-left';
+    if (left.length > 0) return refuse([...judged.map((r) => ({ reason: r.reason, cls: recorded(r.cls) })), ...classed(tagLeft, left.map((w) => `${w.ac} is left without @test:${w.test}`))]);
     ctx.stdout.write(`task ${n} of ${id} is already recorded in ${rel}\n`);
     return 0;
   }

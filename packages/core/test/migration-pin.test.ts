@@ -181,7 +181,7 @@ it('risk:complex-branching a plan written and critiqued under 0.4.0 passes gate 
 
   expect(planFindings(after)).toEqual(planFindings(before));
   expect(planLines(after)).toBe(planLines(before));
-  expect(planLines(after)).toBe('Round: 3 of 5\nCycle: 1\n');
+  expect(planLines(after)).toBe('Round: 3 of 5\nKind: diff\nCycle: 1\n');
   expect(nextRound(after, 'T-1', 'plan')).toMatchObject({ kind: 'next', round: 3, cap: 5 });
   // The plan has no after: line, a ts fence and a 130-line task, and none of the format rules says so under 0.4.0.
   expect(ids(after, FORMAT_RULES)).toEqual([]);
@@ -190,7 +190,7 @@ it('risk:complex-branching a plan written and critiqued under 0.4.0 passes gate 
   // The record closed after a `No findings` round: the next cycle starts at round 1 of 5 with no Critics line, the 0.4.0 round-1 split.
   const closed = (config: string): RepoSnapshot =>
     planned({ ...open(config), plan: 'Round record: 1\n\n' + planRound(1, shoulds(2)) + planRound(2, ['No findings']) + CLOSED });
-  expect(planLines(closed(at(PLAN_FORMAT_FROM)))).toBe('Round: 1 of 5\nCycle: 2\n');
+  expect(planLines(closed(at(PLAN_FORMAT_FROM)))).toBe('Round: 1 of 5\nKind: whole\nCycle: 2\n');
   expect(planLines(closed(at(PLAN_FORMAT_FROM)))).toBe(planLines(closed(at('0.4.0'))));
   expect(nextRound(closed(at(PLAN_FORMAT_FROM)), 'T-1', 'plan').checker).toBeUndefined();
   expect(planFindings(closed(at(PLAN_FORMAT_FROM)))).toEqual(planFindings(closed(at('0.4.0'))));
@@ -206,14 +206,14 @@ it('risk:complex-branching the claim pin decides every Phase 3 rule at once (ST-
   const a = planned({ config, claim: old, unknownAfter: true });
   expect(phase3(a)).toEqual([]);
   expect(approachLines(a).startsWith('Round: 1 of 5')).toBe(true);
-  expect(planLines(a)).toBe('Round: 1 of 5\nCycle: 1\n');
+  expect(planLines(a)).toBe('Round: 1 of 5\nKind: whole\nCycle: 1\n');
 
   // (b) the same ticket claimed at the cut-off: every rule on.
   const b = planned({ config, claim: cut, unknownAfter: true });
   expect(gateReady(b, 'T-1').findings.map((f) => f.rule)).toContain('gate.discuss-missing');
   expect(ids(b, FORMAT_RULES)).toEqual([...FORMAT_RULES].sort());
   expect(approachLines(b).startsWith('Round: 1 of 2')).toBe(true);
-  expect(planLines(b)).toBe('Round: 1 of 3\nCycle: 1\nCritics: plan checker\n');
+  expect(planLines(b)).toBe('Round: 1 of 3\nKind: whole\nCycle: 1\nCritics: plan checker\n');
 
   // (c) claimed under 0.4.0, the approach record begun under 0.4.0, the plan written and critiqued after the upgrade (its baseline and record round 1 at the cut-off):
   // the claim pin alone decides. The plan record's round-1 Shoulds carry no `rests on:` line: read from the record pin they would be refused (D-19).
@@ -222,7 +222,7 @@ it('risk:complex-branching the claim pin decides every Phase 3 rule at once (ST-
   const c = planned({ config, claim: old, planBase: cut, planRecord: cut, approachRecord: old, approach, plan: planRecord, unknownAfter: true });
   expect(phase3(c)).toEqual([]);
   expect(approachLines(c).startsWith('Round: 2 of 5')).toBe(true);
-  expect(planLines(c)).toBe('Round: 1 of 5\nCycle: 2\n');
+  expect(planLines(c)).toBe('Round: 1 of 5\nKind: whole\nCycle: 2\n');
   expect(nextRound(c, 'T-1', 'plan')).toMatchObject({ kind: 'next', round: 1, cycle: 2 });
   expect(nextRound(c, 'T-1', 'plan').checker).toBeUndefined();
   // The contrast of (c): the same record under a claim at the cut-off is asked for grounds from round 1.

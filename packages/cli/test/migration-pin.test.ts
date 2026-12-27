@@ -139,12 +139,12 @@ it('risk:complex-branching accord gate plan and round --plan answer as before on
   const old = await planBegun('0.4.0', '0.4.0', '0.4.0', [shoulds(2), shoulds(2)]);
   try {
     expect((await planGate(old)).filter((f) => NEW_PLAN_RULES.includes(f.rule) || f.rule === 'gate.plan-rounds')).toEqual([]);
-    expect(await run(['round', 'T-1', '--plan'], old)).toEqual({ code: 0, out: 'Round: 3 of 5\nCycle: 1\n', err: '' });
+    expect(await run(['round', 'T-1', '--plan'], old)).toEqual({ code: 0, out: 'Round: 3 of 5\nKind: diff\nCycle: 1\n', err: '' });
 
     // The record closed after a `No findings` round: the next cycle starts at round 1 of 5 with no Critics line (the 0.4.0 round-1 split).
     writeFiles(old, { [PLAN_REVIEW]: planRec(shoulds(2), shoulds(2)) + CLOSE });
     commitMsg(old, 'T-1 plan critique closed');
-    expect(await run(['round', 'T-1', '--plan'], old)).toEqual({ code: 0, out: 'Round: 1 of 5\nCycle: 2\n', err: '' });
+    expect(await run(['round', 'T-1', '--plan'], old)).toEqual({ code: 0, out: 'Round: 1 of 5\nKind: whole\nCycle: 2\n', err: '' });
     expect((await planGate(old)).filter((f) => NEW_PLAN_RULES.includes(f.rule))).toEqual([]);
   } finally {
     cleanup(old);
@@ -157,7 +157,7 @@ it('risk:complex-branching on real git the claim commit, not the plan\'s own com
   try {
     expect((await planGate(c)).filter((f) => NEW_PLAN_RULES.includes(f.rule))).toEqual([]);
     expect(discuss(await findings(c, 'ready'))).toEqual([]);
-    expect(await run(['round', 'T-1', '--plan'], c)).toEqual({ code: 0, out: 'Round: 2 of 5\nCycle: 1\n', err: '' });
+    expect(await run(['round', 'T-1', '--plan'], c)).toEqual({ code: 0, out: 'Round: 2 of 5\nKind: diff\nCycle: 1\n', err: '' });
   } finally {
     cleanup(c);
   }
@@ -170,7 +170,7 @@ it('risk:complex-branching on real git the claim commit, not the plan\'s own com
     expect(rules).toContain('gate.task-code-block');
     expect(rules).toContain('gate.task-too-long');
     expect(discuss(await findings(b, 'ready')).map((f) => f.rule)).toEqual(['gate.discuss-missing']);
-    expect(await run(['round', 'T-1', '--plan'], b)).toEqual({ code: 0, out: 'Round: 2 of 3\nCycle: 1\n', err: '' });
+    expect(await run(['round', 'T-1', '--plan'], b)).toEqual({ code: 0, out: 'Round: 2 of 3\nKind: diff\nCycle: 1\n', err: '' });
   } finally {
     cleanup(b);
   }

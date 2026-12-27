@@ -11,8 +11,8 @@ leaves no Must or Should open, or when `accord round <id> --approach` ends the l
 Each round and each answer is one `accord record round` or `accord record mark` call (steps 2 and 5 below): the session writes no round, heading or mark of its
 own. The owner's words on a finding go in with `accord record mark <id> <round>.<n> owner <words> --approach`, the end of a cycle with
 `accord record close <id> <words> --approach`, which writes `## Closed <words>`, and the owner's acceptance of the open findings with
-`accord record verdict <id> accepted-by-owner "<the owner's sentence>" --approach`. It writes by hand only a state `accord record mark` has no answer for
-(`withdrawn`, `repeated as <round>.<n>`), by replacing the state segment of that finding's line in `approach-review.md` and keeping its ` — ` separators and marks. When `accord round <id> --approach` or `accord approve` prints
+`accord record verdict <id> accepted-by-owner "<the owner's sentence>" --approach`. Every state goes in with `accord record mark`. Only on a usage error
+from an older accord write `withdrawn` or `repeated as <round>.<n>` by hand, over the state. When `accord round <id> --approach` or `accord approve` prints
 `Record problems:`, rewrite only how the named line is written, never a severity, state or risk. A finding stays `open` or
 `unverified` until a critic lists it after `fixed:` or `withdrawn:`, or the owner drops it; the planner's word alone closes nothing.
 
@@ -88,10 +88,10 @@ while a stop holds. On any other `refused:`, fix what it names and run it again.
    the round's section with each new finding `open`, and on a reply the record
    grammar rejects it prints the line and writes nothing, so fix the reply and
    run it again. Mark `fixed` each finding the critic lists after `fixed:`
-   with `accord record mark <id> <round>.<n> fixed --approach`. A finding it
-   lists after `withdrawn:` is written `withdrawn` in the record, and a new
-   finding that starts `repeats <round>.<n>:` marks that earlier finding
-   `repeated as <this round>.<n>`; the verb has no answer for either. A Nice
+   with `accord record mark <id> <round>.<n> fixed --approach`. Run
+   `accord record mark <id> <round>.<n> withdrawn --approach` for each one after `withdrawn:`, and
+   `accord record mark <id> <round>.<n> repeated-as <this round>.<new n> --approach`
+   for each one a new finding `repeats`. A Nice
    (only a ticket with an earlier `ruleset:` line, or none, gets one:
    `accord record round` leaves it out from ruleset 0.24.0), a `defer to plan`
    one included, is marked `deferred`, goes to the ledger under `## Deferred`,

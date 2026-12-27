@@ -64,7 +64,7 @@ it('risk:regression task-done refuses a red-first task whose mapped test passes,
   const repo = built('0.24.0', RED_FIRST, { [ONE]: ASSERT, [TWO]: PASS });
   try {
     const r = await run(['task-done', 'T-1', '1'], repo);
-    expect({ code: r.code, out: r.out }).toEqual({ code: 1, out: `task 1 of T-1 is not done:\n  ${TWO} passes: a red-first test must fail before the behaviour exists\n` });
+    expect({ code: r.code, out: r.out }).toEqual({ code: 1, out: `task 1 of T-1 is not done:\n  ${TWO} passes: a red-first test must fail before the behaviour exists\nnext: dispatch one fresh executor with the same brief and the reasons above\n` });
     expect(existsSync(LEDGER(repo))).toBe(false);
   } finally {
     cleanup(repo);
@@ -76,7 +76,7 @@ it('risk:regression a later task that cites the red-first tests is recorded only
   const passing = built('0.24.0', RED_FIRST + LATER, { [ONE]: PASS, [TWO]: PASS });
   try {
     const no = await run(['task-done', 'T-1', '2'], failing);
-    expect({ code: no.code, out: no.out }).toEqual({ code: 1, out: `task 2 of T-1 is not done:\n  ${TWO} is recorded failed in reports/junit.xml\n` });
+    expect({ code: no.code, out: no.out }).toEqual({ code: 1, out: `task 2 of T-1 is not done:\n  ${TWO} is recorded failed in reports/junit.xml\nnext: dispatch one fresh executor with the same brief and the reasons above\n` });
     const yes = await run(['task-done', 'T-1', '2'], passing);
     expect({ code: yes.code, out: yes.out }).toEqual({ code: 0, out: `recorded task 2 done at ${head(passing)} in accord/tickets/T-1/ledger.md\n` });
   } finally {
@@ -93,7 +93,7 @@ it("risk:regression task-done records a red-first task whose test mapped to a cr
     const yes = await run(['task-done', 'T-1', '1'], passing);
     expect({ code: yes.code, out: yes.out }).toEqual({ code: 0, out: `recorded task 1 done at ${head(passing)} in accord/tickets/T-1/ledger.md\n` });
     const no = await run(['task-done', 'T-1', '1'], failing);
-    expect({ code: no.code, out: no.out }).toEqual({ code: 1, out: `task 1 of T-1 is not done:\n  ${TWO} is recorded failed in reports/junit.xml\n` });
+    expect({ code: no.code, out: no.out }).toEqual({ code: 1, out: `task 1 of T-1 is not done:\n  ${TWO} is recorded failed in reports/junit.xml\nnext: dispatch one fresh executor with the same brief and the reasons above\n` });
     expect(existsSync(LEDGER(failing))).toBe(false);
   } finally {
     cleanup(passing);
@@ -120,7 +120,7 @@ it('risk:regression a mapped test absent from the report or skipped in it is ref
   try {
     for (const repo of [absent, skipped]) {
       const r = await run(['task-done', 'T-1', '1'], repo);
-      expect({ code: r.code, out: r.out }).toEqual({ code: 1, out: `task 1 of T-1 is not done:\n  ${TWO} is not in the report (or skipped): not proven red\n` });
+      expect({ code: r.code, out: r.out }).toEqual({ code: 1, out: `task 1 of T-1 is not done:\n  ${TWO} is not in the report (or skipped): not proven red\nnext: dispatch one fresh executor with the same brief and the reasons above\n` });
       expect(existsSync(LEDGER(repo))).toBe(false);
     }
   } finally {
@@ -137,7 +137,7 @@ it('risk:regression a ticket claimed under 0.23.1 judges task 1 on passing tests
     // Captured from `node packages/cli/dist/cli.js task-done T-1 1` of the CLI built at b4477211 (0.23.1) on these fixtures, claimed under 0.23.1.
     const OLD_REFUSAL = {
       code: 1,
-      out: 'task 1 of T-1 is not done:\n  export#writes-csv is recorded failed in reports/junit.xml\n  export#escapes-commas is recorded failed in reports/junit.xml\n',
+      out: 'task 1 of T-1 is not done:\n  export#writes-csv is recorded failed in reports/junit.xml\n  export#escapes-commas is recorded failed in reports/junit.xml\nnext: dispatch one fresh executor with the same brief and the reasons above\n',
     };
     for (const repo of [failing, errored]) {
       const r = await run(['task-done', 'T-1', '1'], repo);

@@ -15,14 +15,16 @@ const dirOf = (path: string): string => path.slice(0, path.lastIndexOf('/'));
 const beside = (skill: string, name: string): string => flat(withoutMarker(files.find((f) => f.path === dirOf(skill) + '/' + name)?.text ?? ''));
 const step = (body: string, from: string, to: string): string => body.slice(body.indexOf(from), body.indexOf(to));
 
-it('risk:regression step 4 dispatches one reviewer per printed lens at every size, names the area split and the two extra reviewers (D-01, D-02)', () => {
+it('risk:regression step 4 dispatches the reviewers the package lists, names the area split and the two extra reviewers (D-01, D-02)', () => {
   expect(copies).toHaveLength(2);
   for (const copy of copies) {
     const body = flat(withoutMarker(copy.text));
     const step4 = step(body, '4. **Reviewers.**', '5. **Dispatch.**');
-    expect(step4, copy.path).toContain('one `accord-foreign-reviewer` per `### Lens` block of the package\'s `## Lenses`');
-    expect(step4, copy.path).toContain('a change of every size');
+    expect(step4, copy.path).toContain("Dispatch those the package's `## Reviewers` lists");
+    expect(step4, copy.path).toContain('exactly those in the first round');
     for (const phrase of ['about 1500', '`integration`', '`accord coverage areas', '`security`', '## Security triggers', 'never choosing, skipping or adding one']) expect(step4, copy.path + ': ' + phrase).toContain(phrase);
+    // the second package is built when the printed list names the security reviewer
+    expect(step(body, '3. **Package.**', '4. **Reviewers.**'), copy.path).toContain('When that line names `security`');
     expect(body, copy.path).not.toContain('`both`');
     expect(body, copy.path).not.toContain('about 500');
     expect(body, copy.path).not.toContain("the size rule of accord's own review stage");

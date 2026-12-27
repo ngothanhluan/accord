@@ -59,10 +59,10 @@ interface Row {
   lane?: string;
   want: { kind: 'next' | 'stop' | 'refused'; round?: number; cycle?: number; cap?: number; text?: string[]; not?: string[] };
 }
-const NEXT3 = 'Round: 1 of 3\nCycle: 1\nCritics: plan checker\n';
+const NEXT3 = 'Round: 1 of 3\nKind: whole\nCycle: 1\nCritics: plan checker\n';
 const rows: Row[] = [
   { id: 'new-no-record', rounds: [], want: { kind: 'next', round: 1, cycle: 1, cap: 3, text: [NEXT3] } },
-  { id: 'new-one-round-open', rounds: [2], want: { kind: 'next', round: 2, cap: 3, text: ['Round: 2 of 3\nCycle: 1\n'], not: ['Critics:'] } },
+  { id: 'new-one-round-open', rounds: [2], want: { kind: 'next', round: 2, cap: 3, text: ['Round: 2 of 3\nKind: diff\nCycle: 1\n'], not: ['Critics:'] } },
   {
     id: 'new-count-flat-2-2',
     rounds: [2, 2],
@@ -80,7 +80,7 @@ const rows: Row[] = [
   { id: 'new-count-flat-1-1', rounds: [1, 1], want: { kind: 'stop', round: 2, text: ['the count did not fall'] } },
   { id: 'new-count-rising-2-3', rounds: [2, 3], want: { kind: 'stop', round: 2, text: ['reports 3 Must and Should, not fewer than the 2 of round 1'] } },
   { id: 'new-count-rising-from-nice-0-1', rounds: ['nice', 1], want: { kind: 'stop', round: 2, text: ['reports 1 Must and Should, not fewer than the 0 of round 1'] } },
-  { id: 'new-count-falling-3-1', rounds: [3, 1], want: { kind: 'next', round: 3, cap: 3, text: ['Round: 3 of 3\nCycle: 1\n'] } },
+  { id: 'new-count-falling-3-1', rounds: [3, 1], want: { kind: 'next', round: 3, cap: 3, text: ['Round: 3 of 3\nKind: diff\nCycle: 1\n'] } },
   { id: 'new-count-falling-must-1', rounds: [2, 'must'], want: { kind: 'next', round: 3, cap: 3 } },
   { id: 'new-count-must-flat', rounds: ['must', 'must'], want: { kind: 'stop', round: 2 } },
   { id: 'new-round-2-only-a-nice', rounds: [2, 'nice'], want: { kind: 'next', round: 3, cap: 3 } },
@@ -109,7 +109,7 @@ const rows: Row[] = [
     id: 'new-cycle-2-count-starts-again',
     rounds: [2, 2],
     tail: verdict() + CLOSED + '## Round 1 (whole)\n\n1. Should — task 1 drops a header — open — rests on: ac-1\n\n',
-    want: { kind: 'next', round: 2, cycle: 2, cap: 3, text: ['Round: 2 of 3\nCycle: 2\n'], not: ['Critics:'] },
+    want: { kind: 'next', round: 2, cycle: 2, cap: 3, text: ['Round: 2 of 3\nKind: diff\nCycle: 2\n'], not: ['Critics:'] },
   },
   {
     id: 'new-cycle-2-count-flat-stops',
@@ -121,11 +121,11 @@ const rows: Row[] = [
   { id: 'new-lane-l-gets-the-plan-rules', rounds: [2, 2], lane: 'L', want: { kind: 'stop', round: 2 } },
   { id: 'new-lane-s-has-no-plan-critique', rounds: [], lane: 'S', want: { kind: 'refused', text: ['refused: lane S has no plan critique'] } },
   // Phase 10 D-01: the newest rules are one plan critique round.
-  { id: 'new-failed-claim-read-gives-the-new-rules', rounds: [], claim: { error: 'git failed' }, want: { kind: 'next', round: 1, cap: 1, text: ['Round: 1 of 1\nCycle: 1\nCritics: plan checker\n'] } },
+  { id: 'new-failed-claim-read-gives-the-new-rules', rounds: [], claim: { error: 'git failed' }, want: { kind: 'next', round: 1, cap: 1, text: ['Round: 1 of 1\nKind: whole\nCycle: 1\nCritics: plan checker\n'] } },
 
   // A ticket claimed under 0.4.0: five rounds, the stop from round 3, the 0.4.0 texts, no Critics line.
-  { id: 'old-no-record', rounds: [], claim: old, want: { kind: 'next', round: 1, cap: 5, text: ['Round: 1 of 5\nCycle: 1\n'], not: ['Critics:'] } },
-  { id: 'old-count-flat-2-2', rounds: [2, 2], claim: old, want: { kind: 'next', round: 3, cap: 5, text: ['Round: 3 of 5\nCycle: 1\n'], not: ['Critics:'] } },
+  { id: 'old-no-record', rounds: [], claim: old, want: { kind: 'next', round: 1, cap: 5, text: ['Round: 1 of 5\nKind: whole\nCycle: 1\n'], not: ['Critics:'] } },
+  { id: 'old-count-flat-2-2', rounds: [2, 2], claim: old, want: { kind: 'next', round: 3, cap: 5, text: ['Round: 3 of 5\nKind: diff\nCycle: 1\n'], not: ['Critics:'] } },
   { id: 'old-count-rising-2-3', rounds: [2, 3], claim: old, want: { kind: 'next', round: 3, cap: 5 } },
   {
     id: 'old-round-3-one-should-stops',
@@ -135,7 +135,7 @@ const rows: Row[] = [
   },
   { id: 'old-round-4-after-a-nice-round-3', rounds: [2, 2, 'nice'], claim: old, want: { kind: 'next', round: 4, cap: 5 } },
   { id: 'old-five-nice-rounds-reach-the-cap', rounds: ['nice', 'nice', 'nice', 'nice', 'nice'], claim: old, want: { kind: 'stop', round: 5, cap: 5, text: ['Reason: the cap of 5 rounds in cycle 1 is reached and no owner Ruling in the ledger allows more\n'] } },
-  { id: 'old-cycle-2-prints-no-critics', rounds: ['none'], tail: verdict('converged') + CLOSED, claim: old, want: { kind: 'next', round: 1, cycle: 2, cap: 5, text: ['Round: 1 of 5\nCycle: 2\n'], not: ['Critics:'] } },
+  { id: 'old-cycle-2-prints-no-critics', rounds: ['none'], tail: verdict('converged') + CLOSED, claim: old, want: { kind: 'next', round: 1, cycle: 2, cap: 5, text: ['Round: 1 of 5\nKind: whole\nCycle: 2\n'], not: ['Critics:'] } },
   { id: 'old-lane-p', rounds: [2, 2], claim: old, lane: 'P', want: { kind: 'next', round: 3, cap: 5 } },
   { id: 'old-lane-s', rounds: [], claim: old, lane: 'S', want: { kind: 'refused', text: ['refused: lane S has no plan critique'] } },
 
@@ -160,21 +160,21 @@ for (const r of rows) {
 
 it('risk:complex-branching a next answer prints exactly the lines the pin gives, with the Critics line only at round 1 under the new rules (ST-LN-91 D-12)', () => {
   // The new rules: three lines at round 1, two later.
-  expect(roundText(ask({ claim: cut }))).toBe('Round: 1 of 3\nCycle: 1\nCritics: plan checker\n');
-  expect(roundText(ask({ claim: cut, plan: record(2) }))).toBe('Round: 2 of 3\nCycle: 1\n');
+  expect(roundText(ask({ claim: cut }))).toBe('Round: 1 of 3\nKind: whole\nCycle: 1\nCritics: plan checker\n');
+  expect(roundText(ask({ claim: cut, plan: record(2) }))).toBe('Round: 2 of 3\nKind: diff\nCycle: 1\n');
   expect(ask({ claim: cut })).toMatchObject({ kind: 'next', checker: true });
   expect(ask({ claim: cut, plan: record(2) }).checker).toBeUndefined();
 
   // 0.4.0: the 0.4.0 text in every cycle.
-  expect(roundText(ask({ claim: old }))).toBe('Round: 1 of 5\nCycle: 1\n');
+  expect(roundText(ask({ claim: old }))).toBe('Round: 1 of 5\nKind: whole\nCycle: 1\n');
   expect(ask({ claim: old }).checker).toBeUndefined();
   const second = record('none') + verdict('converged') + CLOSED;
-  expect(roundText(ask({ claim: old, plan: second }))).toBe('Round: 1 of 5\nCycle: 2\n');
-  expect(roundText(ask({ claim: cut, plan: second }))).toBe('Round: 1 of 3\nCycle: 2\nCritics: plan checker\n');
+  expect(roundText(ask({ claim: old, plan: second }))).toBe('Round: 1 of 5\nKind: whole\nCycle: 2\n');
+  expect(roundText(ask({ claim: cut, plan: second }))).toBe('Round: 1 of 3\nKind: whole\nCycle: 2\nCritics: plan checker\n');
 
   // No claim fact: the working-tree pin.
-  expect(roundText(ask({ config: at('0.4.0') }))).toBe('Round: 1 of 5\nCycle: 1\n');
-  expect(roundText(ask({ config: at(PLAN_CAP_FROM) }))).toBe('Round: 1 of 3\nCycle: 1\nCritics: plan checker\n');
+  expect(roundText(ask({ config: at('0.4.0') }))).toBe('Round: 1 of 5\nKind: whole\nCycle: 1\n');
+  expect(roundText(ask({ config: at(PLAN_CAP_FROM) }))).toBe('Round: 1 of 3\nKind: whole\nCycle: 1\nCritics: plan checker\n');
 
   // Another record kind never prints it.
   const approach = nextRound(repo({ claim: cut }), 'T-1', 'approach');
@@ -187,7 +187,7 @@ it('risk:complex-branching the claim pin, not the record pin, decides the plan c
   const lines3 = (s: RepoSnapshot): string[] => roundText(nextRound(s, 'T-1', 'plan')).split('\n').filter((l) => /^(Round|Cycle|Critics):/.test(l));
 
   // (a) claimed under 0.4.0, the working-tree pin upgraded, no plan-review.md
-  expect(roundText(ask({ claim: old, config: at(PLAN_CAP_FROM) }))).toBe('Round: 1 of 5\nCycle: 1\n');
+  expect(roundText(ask({ claim: old, config: at(PLAN_CAP_FROM) }))).toBe('Round: 1 of 5\nKind: whole\nCycle: 1\n');
 
   // (c) claimed under 0.4.0, the plan critique begun after the upgrade (record pin at the cut-off): five rounds, no count stop, no Critics line
   // The record pin asks round 2 for grounds, so round 2's two Shoulds rest on ac-1; the assertions read the cap, the stop and the lines only.
@@ -275,7 +275,7 @@ it('risk:complex-branching an owner allowance Ruling still grants plan rounds un
   // The cap: an allowance after round 3 gives round 4 of 4.
   const third = record(3, 2, 1);
   expect(ask({ claim: cut, plan: third, ledger: allow(1, 3) })).toMatchObject({ kind: 'next', round: 4, cap: 4 });
-  expect(roundText(ask({ claim: cut, plan: third, ledger: allow(1, 3) }))).toBe('Round: 4 of 4\nCycle: 1\n');
+  expect(roundText(ask({ claim: cut, plan: third, ledger: allow(1, 3) }))).toBe('Round: 4 of 4\nKind: diff\nCycle: 1\n');
   // No allowance, no fourth round: round 4 written without one is refused as past the cap.
   const four = ask({ claim: cut, plan: record(3, 2, 1, 1) });
   expect(four.kind).toBe('stop');

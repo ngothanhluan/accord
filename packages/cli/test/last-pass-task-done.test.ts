@@ -72,7 +72,7 @@ it('risk:regression task-done refuses a report written before the last commit of
   try {
     const r = await run(['task-done', ID, '2'], b.repo);
     expect(r.code, r.out + r.err).toBe(1);
-    expect(r.out).toBe(`task 2 of ${ID} is not done:\n  reports/junit.xml was written before the last commit ${b.head} of the task: the executor runs the tests after its last commit\n`);
+    expect(r.out).toBe(`task 2 of ${ID} is not done:\n  reports/junit.xml was written before the last commit ${b.head} of the task: the executor runs the tests after its last commit\nnext: run the tests the brief names, then run the same accord task-done T-1 2 command again\n`);
     expect(gitRun(b.repo, 'status', '--porcelain', '--', 'accord/tickets/T-1/ledger.md').trim()).toBe('');
   } finally {
     cleanup(b.repo);
@@ -83,7 +83,7 @@ it('risk:regression task-done refuses a fresh report in which a verify case fail
   const b = built('0.24.0', { reportAt: 5, cases: { 'export#escapes-commas': 'failed' } });
   try {
     const r = await run(['task-done', ID, '2'], b.repo);
-    expect({ code: r.code, out: r.out }).toEqual({ code: 1, out: `task 2 of ${ID} is not done:\n  export#escapes-commas is recorded failed in reports/junit.xml\n` });
+    expect({ code: r.code, out: r.out }).toEqual({ code: 1, out: `task 2 of ${ID} is not done:\n  export#escapes-commas is recorded failed in reports/junit.xml\nnext: dispatch one fresh executor with the same brief and the reasons above\n` });
   } finally {
     cleanup(b.repo);
   }
@@ -94,7 +94,7 @@ it('risk:regression a ticket claimed under 0.23.1 keeps the rule of b4477211: th
   try {
     const r = await run(['task-done', ID, '2'], b.repo);
     // Captured from `node packages/cli/dist/cli.js task-done T-1 2` of the CLI built at b4477211 (0.23.1) on this fixture, claimed under 0.23.1.
-    expect({ code: r.code, out: r.out }).toEqual({ code: 1, out: 'task 2 of T-1 is not done:\n  reports/junit.xml was written before the last commit; run the tests again\n' });
+    expect({ code: r.code, out: r.out }).toEqual({ code: 1, out: 'task 2 of T-1 is not done:\n  reports/junit.xml was written before the last commit; run the tests again\nnext: run the tests the brief names, then run the same accord task-done T-1 2 command again\n' });
     expect(gitRun(b.repo, 'status', '--porcelain', '--', 'accord/tickets/T-1/ledger.md').trim()).toBe('');
   } finally {
     cleanup(b.repo);
@@ -145,9 +145,9 @@ it('risk:regression task-done refuses a task worktree report written before the 
   const failing = builtInWorktree('0.24.0', { workAt: 5, workCases: { 'export#escapes-commas': 'failed' } });
   try {
     const r = await run(['task-done', ID, '2'], stale.repo);
-    expect({ code: r.code, out: r.out }).toEqual({ code: 1, out: `task 2 of ${ID} is not done:\n  reports/junit.xml was written before the last commit ${stale.head} of the task: the executor runs the tests after its last commit\n` });
+    expect({ code: r.code, out: r.out }).toEqual({ code: 1, out: `task 2 of ${ID} is not done:\n  reports/junit.xml was written before the last commit ${stale.head} of the task: the executor runs the tests after its last commit\nnext: run the tests the brief names, then run the same accord task-done T-1 2 command again\n` });
     const f = await run(['task-done', ID, '2'], failing.repo);
-    expect({ code: f.code, out: f.out }).toEqual({ code: 1, out: `task 2 of ${ID} is not done:\n  export#escapes-commas is recorded failed in reports/junit.xml\n` });
+    expect({ code: f.code, out: f.out }).toEqual({ code: 1, out: `task 2 of ${ID} is not done:\n  export#escapes-commas is recorded failed in reports/junit.xml\nnext: dispatch one fresh executor with the same brief and the reasons above\n` });
   } finally {
     for (const b of [stale, failing]) {
       cleanup(b.repo);

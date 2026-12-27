@@ -308,6 +308,15 @@ describe('initFiles — the CI workflow it plans (CLI-02)', () => {
     expect(script.split('\n').filter((l) => !l.trimStart().startsWith('#')).join(' ')).not.toMatch(/\beval\b/);
   });
 
+  it('risk:regression outside its comments the script asks accord once which deletions are refused and holds none of the shell the command replaces', () => {
+    const code = (scripts[0].run as string)
+      .split('\n')
+      .filter((l) => !l.trimStart().startsWith('#'))
+      .join('\n');
+    expect(code.split('gate deletions --base "$BASE"')).toHaveLength(2);
+    for (const name of ['protected_at', 'tree_under', 'moved_intact', 'finished_at']) expect(code, name).not.toContain(name);
+  });
+
   // D-135, asserted structurally rather than restated: both strings come from the one `initFiles(PKG)` call
   // at the top of this file, so this proves the two pins cannot drift — which two separate calls, or a
   // hard-coded `'9.9.9'` on both sides, would not.

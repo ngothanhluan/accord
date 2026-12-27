@@ -25,6 +25,9 @@ export const PR_LENSES: LensFile[] = PR_LENS_IDS.map((id) => {
 
 const edge = (text: string): string => text.replace(/^\n+|\n+$/g, '');
 
+/** A team lens's name in a package: one named like a core lens is told apart by `team:`. */
+const teamLabel = (l: LensFile): string => ((PR_LENS_IDS as readonly string[]).includes(l.name) ? `team:${l.name}` : l.name);
+
 /**
  * D-02: the blocks of `## Lenses`, without the heading. Each core lens as `### Lens <id> (core)`, a line naming the agent and the lens to dispatch it with, a blank line and the checklist; then each team lens, in
  * the order given, as `### Lens <name> (team)`, a line with its `on_finding` (kept on each finding), its paths and the same dispatch, a blank line and its checklist untouched. A blank line between blocks.
@@ -34,7 +37,7 @@ export function lensesSection(team: LensFile[]): string {
   const core = PR_LENSES.map((l) => `### Lens ${l.name} (core)\ndispatch accord-foreign-reviewer with lens ${l.name}\n\n${edge(l.body)}`);
   const own = team.map((l) => {
     const paths = l.paths === undefined || l.paths.length === 0 ? 'every change' : l.paths.join(', ');
-    const label = (PR_LENS_IDS as readonly string[]).includes(l.name) ? `team:${l.name}` : l.name;
+    const label = teamLabel(l);
     return `### Lens ${label} (team)\non_finding: ${l.mode}, kept on each finding; paths: ${paths}; dispatch accord-foreign-reviewer with lens ${label}\n\n${edge(l.body)}`;
   });
   return [...core, ...own].join('\n\n');
@@ -220,4 +223,20 @@ export function readCoverage(packageText: string): { required: string[]; exempt:
     return at === -1 ? { path: item, reason: '' } : { path: item.slice(0, at), reason: item.slice(at + 3) };
   });
   return { required, exempt };
+}
+
+/** A change over this many changed lines also gets the integration reviewer, and its five core lenses run per area. */
+export const INTEGRATION_LINES = 1500;
+
+/**
+ * Every reviewer to dispatch for a package, as the names and the body of its `## Reviewers` section: one per lens of `## Lenses`, then the integration reviewer over INTEGRATION_LINES changed lines,
+ * then the security reviewer when `security` says the patterns matched or could not be read. A closing round's threads reviewer is not listed: `accord review-rounds` decides the round.
+ */
+export function reviewersSection({ lenses, lines, security }: { lenses: readonly LensFile[]; lines: number; security: boolean }): { names: string[]; body: string } {
+  const rows: [string, string][] = [...PR_LENS_IDS, ...lenses.map(teamLabel)].map((name) => [name, 'this package']);
+  if (lines > INTEGRATION_LINES) {
+    rows.push(['integration', `this package; over ${INTEGRATION_LINES} changed lines the five core lenses run per area, and this reviewer reads only the interfaces and links between the areas`]);
+  }
+  if (security) rows.push(['security', 'the second package (--security)']);
+  return { names: rows.map(([name]) => name), body: rows.map(([name, reads]) => `- ${name} — ${reads}`).join('\n') };
 }

@@ -14,6 +14,8 @@ import { approachRiskProblems } from './approach-risk.js';
 import { safeAloneProblems, sliceIntegrationProblems } from './slice-checks.js';
 import { adversarialAsks, lensAsks, lensDeferred, lensMarkProblems, lensProblems, lensWarns } from './lens.js';
 import { ownerDecisionLine, ownerUnreadNote } from './owner.js';
+import { planRoundKind, readsOpen } from './plan-kind.js';
+import type { PlanKind } from './plan-kind.js';
 import { ACCEPTED_RISK_FROM, APPROACH_CAP_FROM, CRITIC_ONCE_FROM, PLAN_CAP_FROM, REVIEW_BUDGET_FROM, claimPinBefore, claimPinError, claimPinNote } from './pin.js';
 import { pendingAddedCode, scopeProblems } from './scope.js';
 import { securityHints, securityProblems } from './security.js';
@@ -43,6 +45,7 @@ export interface RoundAnswer {
   checker?: true; // a plan `next` answer at round 1 whose cap rules are PLAN_CAP: the plan skill dispatches one plan checker (ST-LN-91 D-12)
   warn?: string[]; // review: `<r>.<n> lens <name>` of each open Must or Should a `warn` team lens made in the last cycle, and `<r>.<n> ambiguous ac-<n>, built "<reading>"` of each ambiguous-criterion finding: listed for the verify report, never blocking
   recheck?: string[]; // next, round 2 of the one-round rules: the `1.<n>` risk findings a fresh critic re-checks, and only those
+  planKind?: PlanKind; // a plan `next` answer: whether the round's critic reads the whole plan or only the change
   once?: true; // a plan stop under the one-round rules: no owner Ruling raises the cap, so the answer does not offer one
   intentHint?: string[]; // review budget stop: the `<r>.<n>` of each open Must or Should with no risk mark first raised in round `intentRound`: they may be an intent problem
   intentRound?: number; // the round `intentHint` names: the first round of the stretch the budget counts
@@ -311,7 +314,7 @@ function classify(cycle: RoundCycle, closed: ReadonlySet<RoundFinding> = new Set
     for (const f of r.findings) {
       // Phase 10 D-14, D-15: a finding answered `does not hold`, `accepted risk` or `ambiguous` reads open until an answer of round/answers.ts closes it (`closed`), and a risk finding is never closed by one: it stays blocking until the owner's words.
       // Phase 10 D-11: a finding the judge dropped reads the same way, and a risk finding it dropped stays blocking until the owner's words (` — owner: "<words>"`) are on its line, when it is closed and listed as the owner's drop.
-      const open = f.state === undefined || f.state === 'open' || f.state === 'notHeld' || f.state === 'accepted' || f.state === 'ambiguous' || f.state === 'dropped';
+      const open = readsOpen(f);
       const ownerDropped = f.state === 'dropped' && f.owner !== undefined;
       if (risk.has(f)) {
         if ((open && !ownerDropped) || f.state === 'deferred' || (f.state === 'repeated' && later(f, i + 1).length === 0)) out.set(f, 'blocking');
@@ -633,6 +636,7 @@ function nextRoundOf(snapshot: RepoSnapshot, id: string, kind: RoundKind): Round
     }
     if (kind === 'review' && pendingAddedCode(snapshot, id)) answer.addedCode = true;
     if (awaiting.length > 0) answer.reReview = awaiting;
+    if (kind === 'plan') answer.planKind = planRoundKind(rec?.cycles[cycle - 1], answersClosed(snapshot, id, 'plan', cycle - 1));
     // ST-LN-91 D-12: round 1 under the new plan rules names its critic; under LEGACY_CAP nothing is added to the 0.4.0 output.
     if (kind === 'plan' && round === 1 && rules.fall) answer.checker = true;
     // Phase 10 D-01: round 2 of the one-round rules is the scoped re-check of the risk findings of round 1.
@@ -904,7 +908,9 @@ const lensLines = (answer: RoundAnswer): string[] => [
 export function roundText(answer: RoundAnswer): string {
   if (answer.kind === 'next') {
     return (
-      `Round: ${answer.round} of ${answer.cap}\nCycle: ${answer.cycle}\n` +
+      `Round: ${answer.round} of ${answer.cap}\n` +
+      (answer.planKind === undefined ? '' : `Kind: ${answer.planKind}\n`) +
+      `Cycle: ${answer.cycle}\n` +
       (answer.checker === true ? 'Critics: plan checker\n' : '') +
       (answer.recheck === undefined ? '' : `Re-check: ${answer.recheck.join(', ')}: a fresh critic re-checks only these fixes (D-01)\n`) +
       (answer.addedCode === true ? `Added code: head round ${answer.round} as ## Round ${answer.round} head <sha> (added code round 1)\n` : '') +

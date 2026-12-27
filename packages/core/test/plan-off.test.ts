@@ -74,6 +74,7 @@ describe('ticketTaskVerdict (ST-LN-50 t2-ac-5)', () => {
     expect(ticketTaskVerdict(withReport(PASS), 'T-1', [MAPS[0]])).toEqual({
       verdict: 'fail',
       reasons: ['@ac-2 has no --test: every scenario that is not @ui needs one test'],
+      classes: ['pair'],
     });
     expect(ticketTaskVerdict(withReport({ ...PASS, 'export#escapes-commas': 'failed' }), 'T-1', MAPS).reasons).toEqual([
       'export#escapes-commas is recorded failed in reports/junit.xml',

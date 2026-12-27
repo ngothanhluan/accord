@@ -81,7 +81,7 @@ it('risk:regression slices.md runs build, review, verify, push, pull request and
       'without `--slice`',
       '`accord worktree push <id> --branch`',
       '`accord pr <id> --slice <n>`',
-      '`gh pr create --draft --title "<title>" --body-file "<body-file>" --base <base>`',
+      '`create:`',
       '`accord worktree slice <id> <n+1>`',
       '`./build.md`',
       'Do not wait for the merge',
@@ -94,7 +94,7 @@ it('risk:regression slices.md runs build, review, verify, push, pull request and
       if (i < 0) bad.push(f.label + ' lacks or misorders: ' + p);
       else at = i;
     }
-    for (const p of lacks(f.text, ['the default branch for slice 1', 'the claim branch for slice 2', '`slice/<id>/<n-1>`'])) bad.push(f.label + ' lacks: ' + p);
+    for (const p of lacks(f.text, ['names the base of a later slice'])) bad.push(f.label + ' lacks: ' + p);
   }
   expect(bad).toEqual([]);
 });
@@ -139,11 +139,11 @@ it('risk:regression verify step 6 names the slice form through slices.md and the
   expect(bad).toEqual([]);
 });
 
-it('risk:regression the CI step opens a slice pull request with accord pr --slice and a base, and runs the gate on the slice (D-07, D-31)', () => {
+it('risk:regression the CI step opens a slice pull request from the create line of accord pr --slice, and runs the gate on the slice (D-07, D-31)', () => {
   const bad: string[] = [];
   for (const f of rendered('verify-ci.md')) {
     const step4 = between(f.text, '4. When that list was empty', 'Then run the suite');
-    for (const p of lacks(step4, ['`accord pr <id> --slice <n>`', '`--base <the previous slice\'s branch>`', 'no `--base` for slice 1', './slices.md'])) bad.push(f.label + ' step 4 lacks: ' + p);
+    for (const p of lacks(step4, ['`accord pr <id> --slice <n>`', '`create:`', './slices.md'])) bad.push(f.label + ' step 4 lacks: ' + p);
     const finish2 = between(f.text, '2. Run `accord lint`', '3. Run `git status --porcelain --branch`');
     if (!finish2.includes('`accord gate done <id> --slice <n>`')) bad.push(f.label + ' Finish step 2 lacks `accord gate done <id> --slice <n>` for a slice before the last');
   }

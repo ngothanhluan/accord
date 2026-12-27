@@ -70,7 +70,7 @@ it('risk:regression the executor runs the task\'s tests once more after its last
   }
 });
 
-it('risk:regression build runs accord task-done on the executor\'s report with no test run of its own, and runs the tests again only on the stale refusal, keyed on what the CLI prints (10-ac-24, D-14)', () => {
+it('risk:regression build runs accord task-done on the executor\'s report with no test run of its own, and follows the next: lines of a refusal (10-ac-24, D-14)', () => {
   expect(
     eachFile(
       (dir) => stagePath('build', undefined, dir),
@@ -79,13 +79,10 @@ it('risk:regression build runs accord task-done on the executor\'s report with n
         return [
           ...lacks(step3, [
             "3. **Record.** When it reports, run `accord task-done <id> <n>`: it reads the test report of the executor's run after its last commit, so run no tests first.",
-            // the stale refusal, keyed on the words both of the CLI's texts hold: `was written before the last commit <sha> of the task: ...` from ruleset 0.24.0 and `was written before the last commit; run the tests again`
-            // for a ticket with an earlier `ruleset:` line (packages/cli/src/commands/task-done.ts staleReport), so one bullet runs the tests and task-done again for both
-            'It refuses because no test report is loaded or the `tests.report` file was written before the last commit: run the test command its brief printed, else the test files the executor reported,',
-            'and `accord task-done <id> <n>` again',
-            '`tests.affected` does not write that file: when it refuses again, tell the owner; do not loop',
-            // the other refusals keep their routes
-            'It refuses because a `verify:` case failed or is missing: dispatch a fresh executor with the same brief plus the reasons it printed.',
+            // a refusal is followed by the line the command prints for it (gate/task-next.ts); the skill keeps what the command cannot know
+            'When it refuses, do what its `next:` lines say, in their order, then run it again.',
+            'tell the owner for a report (the `tests.report` file, which `tests.affected` does not write',
+            'do not loop',
           ]),
           ...(step3.includes('test command its brief printed yourself') ? ['still tells the session to run the test command first'] : []),
         ];

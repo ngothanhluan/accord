@@ -1,7 +1,7 @@
 // Phase 10 D-14, 10-ac-22, 10-ac-11, 10-ac-21, 10-ac-29, T-10-22, T-10-24, T-10-54: `accord record mark <id> <r>.<n> <answer...>` writes the answers the stages write on one finding of a record, on real git. The answer is read back with the
 // record's own reader before the file is written, a ledger line is added under its heading with every other line kept, an accepted risk on a risk finding is refused before anything is written, and a ticket claimed before an
 // answer's cut-off is refused that answer with a line naming the cut-off and the answers it has. The tests state behaviour only.
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { cleanup, commitMsg, gitRun, makeLaneRepo, run, writeFiles } from './helpers/repo.js';
@@ -407,5 +407,133 @@ it('risk:parsing verdict writes converged and accepted-by-owner as the last line
   } finally {
     cleanup(repo);
     cleanup(plan);
+  }
+}, 120_000);
+
+/** A refused mark: the exit code and the line it prints, with the record's bytes and time as they were. */
+async function refused(repo: string, file: string, args: string[], code: number, reason: RegExp): Promise<void> {
+  const before = text(repo, file);
+  const time = statSync(join(repo, file)).mtimeMs;
+  const answer = await run(['record', 'mark', 'T-1', ...args], repo);
+  expect(answer.code, args.join(' ')).toBe(code);
+  expect(code === 2 ? answer.err : answer.out, args.join(' ')).toMatch(reason);
+  expect(text(repo, file), args.join(' ')).toBe(before);
+  expect(statSync(join(repo, file)).mtimeMs, args.join(' ')).toBe(time);
+}
+
+const KINDS: [string, string, string][] = [
+  ['plan', PLAN, '--plan'],
+  ['approach', APPROACH, '--approach'],
+];
+const finding = (n: number, state: string): string => `${n}. Should — the impact list misses caller ${n} — ${state}`;
+
+it.each(KINDS)('risk:data-loss mark withdrawn writes the state on the named %s finding, changes no other byte, and accord round no longer counts it as open', async (_kind, file, flag) => {
+  const repo = claimed('0.24.0');
+  try {
+    const line = finding(1, 'open — test: t/export.test.ts');
+    writeFiles(repo, { [file]: V1(line, '   rests on: ac-1') });
+    const before = text(repo, file);
+    const open = await run(['round', 'T-1', flag], repo);
+    const answer = await run(['record', 'mark', 'T-1', '1.1', 'withdrawn', flag], repo);
+    expect(answer).toEqual({ code: 0, out: `wrote ${file}: finding 1.1 withdrawn\n`, err: '' });
+    expect(text(repo, file)).toBe(before.replace(' — open', ' — withdrawn'));
+    const after = await run(['round', 'T-1', flag], repo);
+    expect(open.out).toContain(`Findings still open:\nRound 1:\n${line}`);
+    expect(after.out).toContain('Findings still open: none');
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it.each(KINDS)('risk:regression mark withdrawn is taken from every state of a %s finding that is not settled, and keeps the marks on its line', async (_kind, file, flag) => {
+  const repo = claimed('0.24.0');
+  try {
+    const states = ['open', 'unverified: the caller is elsewhere', 'does not hold: src/export.ts:1', 'accepted risk: a rare case', 'deferred'];
+    writeFiles(repo, { [file]: V1(...states.map((s, i) => finding(i + 1, s)), finding(6, 'open — risk: security — test: t/a.test.ts')) });
+    const before = text(repo, file);
+    for (let n = 1; n <= 6; n++) {
+      const answer = await run(['record', 'mark', 'T-1', `1.${n}`, 'withdrawn', flag], repo);
+      expect(answer, `1.${n}`).toEqual({ code: 0, out: `wrote ${file}: finding 1.${n} withdrawn\n`, err: '' });
+    }
+    expect(changed(before, text(repo, file)).map(([, , l]) => l)).toEqual([...[1, 2, 3, 4, 5].map((n) => finding(n, 'withdrawn')), finding(6, 'withdrawn — risk: security — test: t/a.test.ts')]);
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it.each(KINDS)('risk:regression mark withdrawn is refused on a settled %s finding, naming its state, and nothing is written', async (_kind, file, flag) => {
+  const repo = claimed('0.24.0');
+  try {
+    writeFiles(repo, {
+      [file]: [V1(finding(1, 'fixed'), finding(2, 'owner: "the owner said drop it"'), finding(3, 'withdrawn'), finding(4, 'repeated as 2.1'), finding(5, 'later')), '## Round 2 (diff)', '', finding(1, 'open'), ''].join('\n'),
+    });
+    for (const [n, state] of [[1, 'fixed'], [2, 'owner: "the owner said drop it"'], [3, 'withdrawn'], [4, 'repeated as 2.1'], [5, 'later']] as [number, string][]) {
+      await refused(repo, file, [`1.${n}`, 'withdrawn', flag], 1, new RegExp(`^refused: finding 1\\.${n} is ${state.replace(/[.]/g, '\\.')}: withdrawn answers`));
+    }
+    await refused(repo, file, ['2.1', 'withdrawn', 'now', flag], 2, /withdrawn takes no words/);
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it('risk:regression withdrawn is no answer of a review record: refused, and nothing is written', async () => {
+  const repo = reviewed('0.24.0', [{ lines: [should(1)] }], { unjudged: true });
+  try {
+    await refused(repo, REVIEW, ['1.1', 'withdrawn'], 1, /^refused: withdrawn is no answer of a review record/);
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+const TWO = (first: string, second: string): string => ['Round record: 1', '', '## Round 1 (whole)', '', first, '', '## Round 2 (diff)', '', second, ''].join('\n');
+
+it.each(KINDS)('risk:data-loss mark repeated-as on a %s finding carries its risk on: the later finding is refused an accepted risk', async (_kind, file, flag) => {
+  const repo = claimed('0.24.0');
+  try {
+    writeFiles(repo, { [file]: TWO('1. Must — data is lost on a crash — open — risk: data-loss', '1. Must — repeats 1.1: data is still lost — open') });
+    const before = text(repo, file);
+    await refused(repo, file, ['1.1', 'repeated-as', '2.4', flag], 1, /^refused: round 2 of cycle 1 holds no finding 4/);
+    await refused(repo, file, ['2.1', 'repeated-as', '1.1', flag], 1, /^refused: 1\.1 is not in a later round than 2\.1/);
+    const answer = await run(['record', 'mark', 'T-1', '1.1', 'repeated-as', '2.1', flag], repo);
+    expect(answer).toEqual({ code: 0, out: `wrote ${file}: finding 1.1 repeated as 2.1\n`, err: '' });
+    expect(changed(before, text(repo, file)).map(([, , l]) => l)).toEqual(['1. Must — data is lost on a crash — repeated as 2.1 — risk: data-loss']);
+    await refused(repo, file, ['2.1', 'accepted-risk', 'a rare crash', flag], 1, /never taken for a data-loss or security finding/);
+    await refused(repo, file, ['1.1', 'repeated-as', '2.1', flag], 1, /^refused: finding 1\.1 is repeated as 2\.1: repeated as is not written over/);
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it.each(KINDS)('risk:regression mark open keeps a %s finding open with the words of the owner, and a risk one still blocks', async (_kind, file, flag) => {
+  const repo = claimed('0.24.0');
+  try {
+    const risky = finding(1, 'open — risk: security');
+    writeFiles(repo, { [file]: V1(risky) });
+    const answer = await run(['record', 'mark', 'T-1', '1.1', 'open', 'apply', 'the "fix"', flag], repo);
+    expect(answer).toEqual({ code: 0, out: `wrote ${file}: finding 1.1 open, owner\n`, err: '' });
+    expect(text(repo, file)).toBe(V1(finding(1, `open, owner: "apply the 'fix'" — risk: security`)));
+    const next = await run(['round', 'T-1', flag], repo);
+    expect(next.out).toContain('Re-check: 1.1');
+    await refused(repo, file, ['1.1', 'accepted-risk', 'a rare case', flag], 1, /never taken for a data-loss or security finding/);
+  } finally {
+    cleanup(repo);
+  }
+}, 120_000);
+
+it('risk:parsing mark repeated-as and open name their usage errors with exit 2, and a review record takes neither', async () => {
+  const repo = claimed('0.24.0');
+  const review = reviewed('0.24.0', [{ lines: [should(1)] }], { unjudged: true });
+  try {
+    writeFiles(repo, { [PLAN]: TWO(finding(1, 'open'), finding(1, 'open')) });
+    await refused(repo, PLAN, ['1.1', 'repeated-as', '--plan'], 2, /repeated-as takes the later finding as <round>\.<number> and nothing else/);
+    await refused(repo, PLAN, ['1.1', 'repeated-as', 'two', '--plan'], 2, /two is no finding/);
+    await refused(repo, PLAN, ['1.1', 'repeated-as', '2.1', 'x', '--plan'], 2, /nothing else/);
+    await refused(repo, PLAN, ['1.1', 'open', '--plan'], 2, /open needs the owner's words/);
+    await refused(repo, PLAN, ['1.1', 'open', ' ', '--plan'], 1, /^refused: the owner's words is empty/);
+    await refused(review, REVIEW, ['1.1', 'repeated-as', '2.1'], 1, /^refused: repeated-as is no answer of a review record/);
+    await refused(review, REVIEW, ['1.1', 'open', 'keep it'], 1, /^refused: open is no answer of a review record/);
+  } finally {
+    cleanup(repo);
+    cleanup(review);
   }
 }, 120_000);

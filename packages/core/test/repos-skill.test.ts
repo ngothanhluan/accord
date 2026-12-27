@@ -70,7 +70,7 @@ it('risk:regression repos.md renders beside the stages in every tool, with its s
       '`accord worktree slice <id> <n>`',
       '`accord worktree push <id> --repo <name>`',
       '`accord pr <id> --slice <n>`',
-      '`gh pr create --repo <repository> --head <head> --base <base> --draft --title "<title>" --body-file "<body-file>"`',
+      '`create:`',
       '`accord pr ready <id> --slice <n>`',
       '`accord pr wait <id>`',
       '`released`',
@@ -184,13 +184,13 @@ it('risk:regression the verify section runs the suite from suite: and suite-dir:
   expect(bad).toEqual([]);
 });
 
-it('risk:regression pull requests of another repository are opened with gh pr create --repo and marked ready only with accord pr ready, and clean removes the worktree after the merge (D-08, D-10)', () => {
+it('risk:regression pull requests of another repository are opened with the create line and marked ready only with accord pr ready, and clean removes the worktree after the merge (D-08, D-10)', () => {
   const bad: string[] = [];
   for (const f of rendered('repos.md')) {
     const prs = between(f.text, '## Pull requests', '## Clean');
     for (const p of lacks(prs, [
       '`accord pr <id> --slice <n>`',
-      '`gh pr create --repo <repository> --head <head> --base <base> --draft --title "<title>" --body-file "<body-file>"`',
+      '`create:`',
       '`accord pr ready <id> --slice <n>`',
       'never `gh pr ready`',
     ])) {
@@ -323,11 +323,11 @@ it('risk:regression verify step 2 sends the suite of another repository and a he
   expect(bad).toEqual([]);
 });
 
-it('risk:regression verify-ci opens the pull request of another repository with gh pr create --repo and marks every slice ready with accord pr ready, never gh pr ready (D-08)', () => {
+it('risk:regression verify-ci opens the pull request of another repository from its create line and marks every slice ready with accord pr ready, never gh pr ready (D-08)', () => {
   const bad: string[] = [];
   for (const f of rendered('verify-ci.md')) {
     const step4 = between(f.text, '4. When that list was empty', 'Then run the suite');
-    for (const p of lacks(step4, ['`gh pr create --repo <repository> --head <head> --base <base> --draft --title "<title>" --body-file "<body-file>"`', '`./repos.md`'])) bad.push(f.label + ' Start step 4 lacks: ' + p);
+    for (const p of lacks(step4, ['another repository is opened from its own `create:` line', '`./repos.md`'])) bad.push(f.label + ' Start step 4 lacks: ' + p);
     const finish3 = between(f.text, '3. Run `git status --porcelain --branch`', '4. Wait for the accord check');
     for (const p of lacks(finish3, ['plan that names another repository', '`accord pr ready <id> --slice <n>`', 'never `gh pr ready`', '`./repos.md`'])) bad.push(f.label + ' Finish step 3 lacks: ' + p);
     if (f.text.split('./repos.md').length !== 3) bad.push(f.label + ' names ./repos.md other than twice');

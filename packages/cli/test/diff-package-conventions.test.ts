@@ -229,8 +229,9 @@ it('risk:security diff-package --out writes into the ticketless folder and still
     expect(wrote.err).toBe('');
     expect(wrote.code).toBe(0);
     const lines = wrote.out.split('\n');
-    // Phase 10.1.1 D-05: a run with --out also exports the head, so stdout has a fourth line, `export: <folder>`
-    expect(lines.length).toBe(4);
+    // Phase 10.1.1 D-05: a run with --out also exports the head, so stdout has a fourth line, `export: <folder>`, and the reviewers line after it
+    expect(lines.length).toBe(5);
+    expect(lines[3]).toMatch(/^reviewers: intent, failure-paths, tests, docs, design/);
     expect(lines[0]).toBe('Changed lines: ' + count);
     expect(lines[1]).toMatch(/^file: .*\/\.accord-reports\/_diff\/package\.md$/);
     expect(lines[1]).not.toContain('\\');

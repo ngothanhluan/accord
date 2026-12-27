@@ -7,6 +7,7 @@
 // Phase 10.1.1 D-05: with `--out` the head commit is also exported there (`load/export-head.ts`), and the package names that folder.
 // Phase 10.1.1 D-01, D-02, D-03: right after the title the package lists `## Coverage` (every changed file a reviewer reply must cover, by full path from git's raw and numstat reads) and
 // `## Exempt from coverage`; the main package then names `## Lenses`: the five core lenses and each team lens of the default branch whose paths match. The CLI decides both, never the model.
+// After them `## Reviewers` lists everyone to dispatch: one per lens, the integration reviewer for a large change and the security reviewer when the second package has something to judge.
 import { execFileSync } from 'node:child_process';
 import {
   BUILT_IN_LENS_NAMES,
@@ -26,6 +27,7 @@ import {
   productBlocks,
   pullRequestOf,
   repositoryOf,
+  reviewersSection,
   unknownRepositoryLine,
 } from '@accord-dev/accord-core';
 import type { ChangedFile, ExemptFile, LensFile } from '@accord-dev/accord-core';
@@ -38,7 +40,8 @@ import { originUrl, productChange, readProductText } from '../load/product.js';
 import { assertAgentFile, DIFF_FOLDER, writeAgentFile } from '../load/report.js';
 import { shown } from '../load/script-trust.js';
 import type { CommandContext } from '../run.js';
-import { securitySections, securityText } from './review-package.js';
+import { quote } from './brief.js';
+import { NONE as NO_TRIGGER, securitySections, securityText } from './review-package.js';
 
 /** The commit a ref names, as its full sha. A ref that starts with `-` is refused before any git call could read it as an option. */
 function commitOf(root: string, ref: string): string {
@@ -190,9 +193,9 @@ export function diffPackage(ctx: CommandContext, base: string | undefined, head:
       ? []
       : [`## Not exported\n${exported.notExported.length === 0 ? '(none)' : exported.notExported.map((n) => `- ${n.path} — ${n.why}`).join('\n')}`];
   // D-23, R-5: with `--out` the text is written through the one writer of agent files and stdout says what a skill reads: the changed-line count, then the path, then the export folder.
-  const emit = (text: string): number => {
+  const emit = (text: string, after: string[] = []): number => {
     const file = options.out === undefined ? undefined : writeAgentFile(ctx.root, DIFF_FOLDER, options.out, text);
-    ctx.stdout.write(file === undefined ? text : `Changed lines: ${lines}\nfile: ${file}\nexport: ${exported?.dir ?? ''}\n`);
+    ctx.stdout.write(file === undefined ? text : [`Changed lines: ${lines}`, `file: ${file}`, `export: ${exported?.dir ?? ''}`, ...after, ''].join('\n'));
     return 0;
   };
   // 8.5-ac-19: the security package holds the checklist and what it matches, and no product text.
@@ -206,6 +209,15 @@ export function diffPackage(ctx: CommandContext, base: string | undefined, head:
         })
       : [where.kind === 'other' ? otherRepositoryLine(where.owner, where.repo) : unknownRepositoryLine(where.why)];
   // D-01, D-02: the lenses to dispatch: the five core lenses always, and for this repository's review each team lens of the default branch that matches the change
-  const lenses = `## Lenses\n${lensesSection(where.kind === 'this' ? teamLenses(ctx.root, changes.map((c) => c.path)) : [])}`;
-  return emit([title, ...covered, ...notExported, lenses, ...product, '## Stat', pkg.stat || '(no changes)', '## Diff', pkg.diff || '(no changes)'].join('\n\n') + '\n');
+  const team = where.kind === 'this' ? teamLenses(ctx.root, changes.map((c) => c.path)) : [];
+  const lenses = `## Lenses\n${lensesSection(team)}`;
+  // the security reviewer is listed on what the second package reads, over the same diff: anything but its "no pattern matched" line, so a pattern or a file that could not be read lists them too
+  const secured = securitySections(ctx.snapshot, pkg.diff, pkg.changed, false, { root: ctx.root, head: headSha }, pkg.unread);
+  const security = secured.triggers !== NO_TRIGGER;
+  const reviewers = reviewersSection({ lenses: team, lines, security });
+  const second = `security package: accord diff-package ${baseSha} ${headSha} --security --out security-package.md${options.pr === undefined ? '' : ` --pr ${quote(options.pr)}`}`;
+  return emit(
+    [title, ...covered, ...notExported, lenses, `## Reviewers\n${reviewers.body}`, ...product, '## Stat', pkg.stat || '(no changes)', '## Diff', pkg.diff || '(no changes)'].join('\n\n') + '\n',
+    [`reviewers: ${reviewers.names.join(', ')}`, ...(security ? [second] : [])],
+  );
 }

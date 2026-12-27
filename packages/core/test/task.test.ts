@@ -34,6 +34,7 @@ describe('taskVerdict', () => {
     expect(taskVerdict(s, 'T-1', 1)).toEqual({
       verdict: 'fail',
       reasons: ['export#writes-csv is recorded failed in reports/junit.xml', 'export#gone is not in reports/junit.xml'],
+      classes: ['case', 'case'],
     });
   });
 
@@ -70,6 +71,7 @@ it('ac-1 a plan edited after it passed the gate is refused with the build skill 
     reasons: [
       "plan.md changed since its plan_hash was recorded: show the owner the diff of plan.md; if the owner made the change, the plan stage (plan.md of /accord) reviews it; otherwise restore plan.md with the owner's yes",
     ],
+    classes: ['plan'],
   });
   expect(verdict.reasons.join('\n')).not.toContain('accord gate plan');
 });
@@ -80,6 +82,7 @@ it('ac-2 a plan that never passed the gate is sent back to accord-plan', () => {
   expect(verdict).toEqual({
     verdict: 'fail',
     reasons: ['plan.md has no plan_hash: the plan stage has not finished; go back to the plan stage (plan.md of /accord)'],
+    classes: ['plan'],
   });
   expect(verdict.reasons.join('\n')).not.toContain('accord gate plan');
 });

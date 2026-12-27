@@ -23,14 +23,15 @@
 // and `staleReview` both fail a review that is not stale. Stated positively, which is accord's actual rule:
 // the review has to be of the code being gated, and what a fresh-context review read is the branch.
 //
-// A deleted ticket approved or done at the base fails the check unless its base version is dropped (BUG-LN-4).
+// Which deleted ticket fails the check is not decided by the script: it calls `accord gate deletions --base "$BASE"`, the command verify runs, so the two cannot disagree (BUG-LN-4). The command refuses a ticket
+// approved or done at the base unless its base version is dropped, and lets the archive move of a finished ticket pass; any difference in the ticket file or in a folder file, an added or missing folder file, or a
+// part of the folder left behind is a refusal. A repository's workflow gains the call together with its pin, when `accord upgrade` refreshes the `lint and gate` step, so no repository calls a release that lacks it.
 // A ticket is gated when its file or any path under its folder `accord/tickets/<id>/` changed (D-23: a done ticket is
 // not edited with its folder, and the core rule `gate.done-ticket-edited` decides; the script only collects ids, a
 // folder-derived id only when `accord/tickets/<id>.md` is in HEAD). A pull request that only moves tests a done ticket names
 // or deletes a file its verification cites changes neither, so it gates nothing (D-24).
-// A done ticket moved byte-identically with its folder into accord/archive/ is the archive move and passes the deletion check; any difference in the ticket file or
-// in a folder file, an added or missing folder file, or a part of the folder left behind keeps today's refusal. A file already under accord/archive/ at the base is not
-// changed or deleted by a pull request, and a path the pull request adds there is the move itself, judged through the accord/tickets/ file it replaces.
+// A file already under accord/archive/ at the base is not changed or deleted by a pull request, and a path the pull request adds there is the move itself, judged through the accord/tickets/ file it replaces.
+// The script checks both itself.
 // `gate done` is skipped for a ticket only when the diff changes nothing outside `accord/` and the ticket is
 // unapproved in both its HEAD and base versions (a lane S ticket: no `ac_hash` in either), or dropped in HEAD. Any read the script cannot settle counts
 // as approved, so a doubt gates. `.github/workflows/accord.yml` carries the same script and must be changed
@@ -206,56 +207,6 @@ jobs:
             grep -Eq "^[[:space:]]*\${qc}?approved_hash\${qc}?[[:space:]]*:" <<< "$fm" && return 0
             grep -Eq "^\${qc}?lane\${qc}?[[:space:]]*:[[:space:]]*\${qc}?[SR]\${qc}?[[:space:]]*(#.*)?$" <<< "$fm" && grep -Eq "^[[:space:]]*\${qc}?ac_hash\${qc}?[[:space:]]*:" <<< "$fm"
           }
-          # Protected at revision $1 means deleting path $2 needs a drop first (D-01, D-04): an approved_hash key; a
-          # verified key whose value is not []; an ac_hash key on lane S or R, with no lane key, or with a lane key whose
-          # value is not on its key line. An unsettled read counts as protected.
-          protected_at() {
-            fm_at "$1" "$2"
-            local rc=$?
-            if [ "$rc" -eq 1 ]; then return 1; fi
-            if [ "$rc" -ne 0 ]; then return 0; fi
-            grep -Eq "^[[:space:]]*\${qc}?approved_hash\${qc}?[[:space:]]*:" <<< "$fm" && return 0
-            if grep -Eq "^\${qc}?verified\${qc}?[[:space:]]*:" <<< "$fm" && ! grep -Eq "^\${qc}?verified\${qc}?[[:space:]]*:[[:space:]]*[[][[:space:]]*[]][[:space:]]*(#.*)?$" <<< "$fm"; then return 0; fi
-            grep -Eq "^[[:space:]]*\${qc}?ac_hash\${qc}?[[:space:]]*:" <<< "$fm" || return 1
-            grep -Eq "^\${qc}?lane\${qc}?[[:space:]]*:[[:space:]]*([|>][^#]*)?(#.*)?$" <<< "$fm" && return 0
-            grep -Eq "^\${qc}?lane\${qc}?[[:space:]]*:" <<< "$fm" || return 0
-            grep -Eq "^\${qc}?lane\${qc}?[[:space:]]*:[[:space:]]*\${qc}?[SR]\${qc}?[[:space:]]*(#.*)?$" <<< "$fm"
-          }
-          # Entries under directory $2 (trailing slash) at revision $1, one per line as "<mode> <blob> <path under the directory>". ls-tree quotes a path that holds a
-          # control character, a quote or a backslash onto one line, and that quoted form keeps its directory, so it never compares equal across two directories. A failing read fails the call.
-          tree_under() {
-            local listing line mode rest blob
-            if ! listing=$(git -c core.quotePath=false ls-tree -r "$1" -- "$2"); then return 1; fi
-            while IFS= read -r line; do
-              [ -n "$line" ] || continue
-              mode=\${line%% *}
-              rest=\${line#* }
-              rest=\${rest#* }
-              blob=\${rest%%[[:space:]]*}
-              rest=\${rest#*[[:space:]]}
-              echo "$mode $blob \${rest#"$2"}"
-            done <<< "$listing"
-          }
-          # The archive move of ticket $2 relative to revision $1: its file at HEAD under accord/archive/ is the same blob as at $1 under accord/tickets/, every path under
-          # accord/tickets/<id>/ at $1 is at HEAD under accord/archive/<id>/ with the same mode and blob and no other path is there, and HEAD holds nothing under accord/tickets/<id>/.
-          # Relative paths are cut with parameter expansion and every expansion is quoted, never an id-built pattern. A read that fails is not intact.
-          moved_intact() {
-            local mid="$2" was now before after left
-            if ! was=$(git rev-parse -q --verify "$1:accord/tickets/$mid.md"); then return 1; fi
-            if ! now=$(git rev-parse -q --verify "HEAD:accord/archive/$mid.md"); then return 1; fi
-            if [ -z "$was" ] || [ "$was" != "$now" ]; then return 1; fi
-            if ! before=$(tree_under "$1" "accord/tickets/$mid/"); then return 1; fi
-            if ! after=$(tree_under HEAD "accord/archive/$mid/"); then return 1; fi
-            if [ "$before" != "$after" ]; then return 1; fi
-            if ! left=$(git -c core.quotePath=false ls-tree -r --name-only HEAD -- "accord/tickets/$mid/"); then return 1; fi
-            [ -z "$left" ]
-          }
-          # Whether the CLI says ticket $2 was finished at revision $1, by the rule accord archive picks its tickets by: a finished status, or its records done. Moving a ticket
-          # into accord/archive/ takes it out of every gate and lint, and location there means finished, so an approved ticket that never finished must not leave this way. Any other
-          # answer is not finished: an error, a pin that has no such flag, a ticket that cannot be read.
-          finished_at() {
-            ${accord} archive --finished="$2" --base "$1" < /dev/null > /dev/null 2>&1
-          }
           # A path added under accord/archive/ belongs to a ticket this pull request moves: accord/archive/<id>.md or a file in accord/archive/<id>/ names an id whose ticket file is at the base
           # under accord/tickets/ and is gone at HEAD. Nothing else is added there, so no archived ticket gains a file and no archive name appears that no ticket left behind.
           archive_move_of() {
@@ -307,9 +258,11 @@ jobs:
             return 1
           }
           # An approved ticket deleted or renamed away counts as code, whether or not git pairs the rename, so
-          # a rename that drops approved_hash cannot skip the gate. A failing diff counts as code too. A ticket
-          # protected at the base (protected_at) that is deleted or renamed away fails the check unless it is
-          # dropped at the base, while any other may be deleted (D-01, D-02, D-04).
+          # a rename that drops approved_hash cannot skip the gate. A failing listing counts as code too.
+          # Which deletion fails the check is accord's to say: accord gate deletions, the
+          # command verify runs, prints one line per refused ticket. Any exit but 0 fails the check, also for a check that did
+          # not run (exit 2) and a command that cannot start. It runs on the release this workflow pins, and accord upgrade
+          # moves that pin together with this step.
           deletion_failed=0
           if ! gone=$(git -c core.quotePath=false diff --name-only --no-renames --diff-filter=D "$BASE"...HEAD); then
             has_code=1
@@ -320,22 +273,11 @@ jobs:
             while IFS= read -r old; do
               [[ "$old" =~ ^accord/tickets/[^/]+[.]md$ ]] || continue
               if approved_at "$BASE" "$old"; then has_code=1; fi
-              protected_at "$BASE" "$old" || continue
-              gone_id=\${old#accord/tickets/}
-              gone_id=\${gone_id%.md}
-              if moved_intact "$BASE" "$gone_id" && finished_at "$BASE" "$gone_id"; then continue; fi
-              rc=0
-              is_dropped "$BASE" "$old" || rc=$?
-              if [ "$rc" -eq 2 ]; then
-                echo "$gone_id: dropped at the base but its ## Dropped reason cannot be read - fix the ## Dropped reason on the default branch, then merge the default branch into this branch and push"
-                deletion_failed=1
-                code=1
-              elif [ "$rc" -ne 0 ]; then
-                echo "$gone_id: an approved or done ticket cannot be deleted before it is dropped - restore the file if this is the ticket's own branch, run accord drop $gone_id, merge the pull request of the branch accord drop $gone_id pushes, merge the default branch into this branch and push"
-                deletion_failed=1
-                code=1
-              fi
             done <<< "$gone"
+            if ! ${accord} gate deletions --base "$BASE"; then
+              deletion_failed=1
+              code=1
+            fi
           fi
           # Nothing that is under accord/archive/ at the base is changed or deleted: a done ticket is finished work, and in the archive nothing else gates it. The filter is M, D and T,
           # so a path this pull request adds there (the archive move, however many commits built it) is not refused here; the deletion check above judges the accord/tickets/ file it

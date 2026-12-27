@@ -106,7 +106,7 @@ for (const cap of [1, 2, 9]) {
     // round 1 is given as "of cap"
     const first = nextRound(repo({ config: cfg, claim: cut }), 'T-1', 'plan');
     expect(first).toMatchObject({ kind: 'next', round: 1, cap });
-    expect(roundText(first)).toBe(`Round: 1 of ${cap}\nCycle: 1\nCritics: plan checker\n`);
+    expect(roundText(first)).toBe(`Round: 1 of ${cap}\nKind: whole\nCycle: 1\nCritics: plan checker\n`);
 
     // the rounds before the cap are given: falling counts, then Nice-only rounds, which stop nothing
     const before: Spec[] = [2, 1, ...Array.from({ length: Math.max(0, cap - 3) }, () => 'nice' as const)].slice(0, cap - 1);

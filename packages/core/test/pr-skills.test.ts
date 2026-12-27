@@ -9,8 +9,13 @@ import type { AccordConfig } from '../src/index.js';
 
 const skillsDir = fileURLToPath(new URL('../skills/', import.meta.url));
 
-/** The six sites D-02 changes (the fifth is the slice pull request of Phase 15, `slices.md`, the sixth the pull request of another repository, `repos.md`): they follow the team's template or script, so each holds `accord pr`, `--title` and `--body-file`. */
-const FOLLOW = ['accord/lane-s.md', 'accord/lane-r.md', 'accord/verify-ci.md', 'accord/new-epic.md', 'accord/slices.md', 'accord/repos.md'] as const;
+/**
+ * The sites that follow the team's template or script (D-02). The one that still holds a `gh pr create` line, for an accord that prints no `create:` line, so its line holds `--title` and `--body-file`.
+ */
+const FOLLOW = ['accord/verify-ci.md'] as const;
+
+/** The other sites: each runs `accord pr` and then its `create:` line, and builds no `gh pr create` of its own. */
+const PRINTED = ['accord/lane-s.md', 'accord/lane-r.md', 'accord/new-epic.md', 'accord/slices.md', 'accord/repos.md'] as const;
 
 /**
  * The closed list of fixed-body sites (D-02): the one `gh pr create` line each holds, exactly as it stood at 0128bd1a. A team template asks for testing or screenshot sections that do not apply to them.
@@ -44,6 +49,18 @@ function sites(): Map<string, { lines: string[]; text: string }> {
   }
   return found;
 }
+
+it('risk:regression the sites that run the printed line hold create: and accord pr and no gh pr create of their own', () => {
+  const bad: string[] = [];
+  for (const path of [...PRINTED, ...FOLLOW]) {
+    const text = readFileSync(join(skillsDir, path), 'utf8');
+    if (!text.includes('`create:`')) bad.push(`${path}: does not run the create: line`);
+    if (!/\baccord pr\b/.test(text)) bad.push(`${path}: does not run accord pr`);
+  }
+  const found = sites();
+  for (const path of PRINTED) if (found.has(path)) bad.push(`${path}: builds a gh pr create line: ${found.get(path)?.lines[0].trim()}`);
+  expect(bad).toEqual([]);
+});
 
 it('risk:regression no D-02 site opens a PR with --fill or an inline body and the short-body sites are unchanged (8.1-ac-3)', () => {
   const found = sites();
@@ -91,18 +108,18 @@ it('risk:security every body file a skill passes to gh is quoted (D-16)', () => 
     seen += flat(text).split('--body-file').length - 1;
     for (const hit of unquoted(text)) bad.push(`source ${path}: ${hit}`);
   }
-  // the sites the UAT named each hold a quoted body file, so a rename cannot empty the scan; review-pr no longer posts with `gh pr review --body-file` (10.1.1 plan 11: `gh api` with a quoted `-F "body=@<file>"`)
+  // the one site that still writes the flag holds a quoted body file, so a rename cannot empty the scan; review-pr no longer posts with `gh pr review --body-file` (10.1.1 plan 11: `gh api` with a quoted `-F "body=@<file>"`)
   for (const path of FOLLOW) {
     if (!flat(readFileSync(join(skillsDir, path), 'utf8')).includes('--body-file "')) bad.push(`source ${path}: holds no quoted --body-file`);
   }
-  expect(seen, 'no source holds a --body-file').toBeGreaterThanOrEqual(5);
+  expect(seen, 'no source holds a --body-file').toBeGreaterThanOrEqual(1);
   const rendered = skillTargets({ accord: '0.1.0', profile: 'build', tracker: { adapter: 'none' }, design: { tokens: '' }, roles: ['ba', 'dev', 'review-pr'], runtimes: ['claude', 'cursor', 'codex', 'copilot'] } as AccordConfig);
   let renderedSeen = 0;
   for (const file of rendered) {
     renderedSeen += flat(file.text).split('--body-file').length - 1;
     for (const hit of unquoted(file.text)) bad.push(`rendered ${file.path}: ${hit}`);
   }
-  expect(renderedSeen, 'no rendered copy holds a --body-file').toBeGreaterThanOrEqual(5);
+  expect(renderedSeen, 'no rendered copy holds a --body-file').toBeGreaterThanOrEqual(1);
   expect(bad).toEqual([]);
 });
 
@@ -141,17 +158,17 @@ it("risk:security resolve-pr leaves the judge routing and the re-check question 
   expect(step6).toContain('Post no reply, comment or review to the pull request before that yes');
 });
 
-// GitHub #523 (item 3): `accord pr` withholds `title:` and `body-file:` until a judge checked the sentences the session wrote. The two steps that open a pull request from its lines send the session to judge.md's pull request
-// body check first, `gh pr create` stays the next step, and the accord skill loads judge.md so the reference resolves.
-it('risk:regression the verify-ci and lane-s pull request steps follow the check: line through the pull request body check of judge.md before gh pr create (#523)', () => {
+// GitHub #523 (item 3): `accord pr` withholds `title:`, `body-file:` and `create:` until a judge checked the sentences the session wrote. The two steps that open a pull request from its lines send the session to judge.md's pull request
+// body check first, the `create:` line comes after it, and the accord skill loads judge.md so the reference resolves.
+it('risk:regression the verify-ci and lane-s pull request steps follow the check: line through the pull request body check of judge.md before the create: line (#523)', () => {
   const flat = (text: string): string => text.replace(/\s+/g, ' ');
   const read = (path: string): string => flat(readFileSync(join(skillsDir, path), 'utf8'));
   for (const path of ['accord/verify-ci.md', 'accord/lane-s.md']) {
     const text = read(path);
     const at = text.indexOf('When `accord pr` prints a `check:` line in place of `title:` and `body-file:`, follow `./judge.md` (pull request body check) before the pull request is opened');
     expect(at, `${path} sends the session through the pull request body check`).toBeGreaterThan(-1);
-    // the line that opens the pull request is a gh pr create line the scan above locks; the check stands before it
-    expect(at, `${path}: the check comes before gh pr create`).toBeLessThan(text.indexOf('`gh pr create'));
+    // the line that opens the pull request is printed only after that check, so the sentence on the check stands before it
+    expect(at, `${path}: the check comes before the create: line`).toBeLessThan(text.indexOf('`create:`'));
   }
   const judge = read('shared/judge.md');
   const check = judge.slice(judge.indexOf('## In the pull request body check'), judge.indexOf('## In `/accord-resolve-pr`'));

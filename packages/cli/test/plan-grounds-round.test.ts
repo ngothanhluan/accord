@@ -34,7 +34,7 @@ it('risk:complex-branching accord round --plan refuses an ungrounded round-1 fin
     // grounded: round 2 of 3 runs
     writeFiles(cut, { [PLAN]: rec([BARE + ' — rests on: ac-1']) });
     commitMsg(cut, 'T-1 plan critique grounded');
-    expect(await run(['round', 'T-1', '--plan'], cut)).toEqual({ code: 0, out: 'Round: 2 of 3\nCycle: 1\n', err: '' });
+    expect(await run(['round', 'T-1', '--plan'], cut)).toEqual({ code: 0, out: 'Round: 2 of 3\nKind: diff\nCycle: 1\n', err: '' });
 
     // deferred with its failing case in the ledger: round 2 runs
     writeFiles(cut, {
@@ -42,14 +42,14 @@ it('risk:complex-branching accord round --plan refuses an ungrounded round-1 fin
       'accord/tickets/T-1/ledger.md': '## Rulings\n- task 1 done abc1234\n\n## Deferred\n- plan 1.1: task 1 drops a header — failing case: an empty cell gives no quote\n',
     });
     commitMsg(cut, 'T-1 plan critique deferred');
-    expect((await run(['round', 'T-1', '--plan'], cut)).out).toBe('Round: 2 of 3\nCycle: 1\n');
+    expect((await run(['round', 'T-1', '--plan'], cut)).out).toBe('Round: 2 of 3\nKind: diff\nCycle: 1\n');
   } finally {
     cleanup(cut);
   }
   // the same history with the claim commit under 0.4.0: round 1 is not asked, the five-round rule holds
   const old = claimed('0.4.0', rec([BARE]));
   try {
-    expect(await run(['round', 'T-1', '--plan'], old)).toEqual({ code: 0, out: 'Round: 2 of 5\nCycle: 1\n', err: '' });
+    expect(await run(['round', 'T-1', '--plan'], old)).toEqual({ code: 0, out: 'Round: 2 of 5\nKind: diff\nCycle: 1\n', err: '' });
   } finally {
     cleanup(old);
   }
@@ -68,7 +68,7 @@ it('risk:regression a plan record committed under the cut-off pin on a ticket cl
   };
   const old = history('0.4.0');
   try {
-    expect((await run(['round', 'T-1', '--plan'], old)).out).toBe('Round: 2 of 5\nCycle: 1\n');
+    expect((await run(['round', 'T-1', '--plan'], old)).out).toBe('Round: 2 of 5\nKind: diff\nCycle: 1\n');
     writeFiles(old, { [PLAN]: rec([BARE], [BARE]) });
     commitMsg(old, 'T-1 plan critique round 2');
     const refused = await run(['round', 'T-1', '--plan'], old);

@@ -13,7 +13,7 @@ const WHY = 'the caller trims the input first';
 const DROP = `dropped by judge: src/a.ts:1 "${WHY}"`;
 const GONE = `dropped by judge: src/a.ts:99 "${WHY}"`;
 const HOLDS = 'judge: holds';
-const VERBS = 'a fresh accord-judge checks each new Must or Should before any fix (D-11)';
+const VERBS = 'a fresh accord-judge checks each new Must or Should before any fix';
 
 interface Found { rule: string; level: string; reason: string; line?: number }
 const roundsGate = async (repo: string): Promise<{ code: number; found: Found[] }> => {
@@ -90,6 +90,7 @@ it('risk:regression a new Must or Should with no judge verdict is refused by acc
     const answer = await run(['round', 'T-1'], repo);
     expect(answer.code).toBe(1);
     expect(answer.out).toBe(`refused: 1.1 needs a verdict: ${VERBS}\n`);
+    expect(answer.out).not.toContain('(D-');
     const brief = await run(['brief', 'T-1', '--fix', findingsFile()], repo);
     expect(brief.code).toBe(2);
     expect(brief.err).toContain(`1.1 needs a verdict: ${VERBS}`);

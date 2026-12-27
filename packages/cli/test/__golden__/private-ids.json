@@ -6,7 +6,6 @@
     "packages/core/src/gate/lane-r.ts": 1,
     "packages/core/src/gate/rounds.ts": 2,
     "packages/core/src/round/fix.ts": 8,
-    "packages/core/src/round/judge.ts": 3,
     "packages/core/src/round/next.ts": 13,
     "packages/core/src/scaffold/workflow.ts": 3,
     "packages/core/src/tickets/split.ts": 1

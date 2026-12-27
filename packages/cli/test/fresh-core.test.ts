@@ -86,6 +86,25 @@ describe('the setup of a test run', () => {
     expect(log).not.toHaveBeenCalled();
   });
 
+  it('risk:regression a source saved while core builds is newer than the build', async () => {
+    rmSync(join(root, BUILD));
+    await run(() => {
+      at('packages/core/src/index.ts', new Date());
+      // the output is written when the build ends, after that save
+      writeFileSync(join(root, BUILD), '');
+      at(BUILD, new Date(Date.now() + 60_000));
+    });
+    expect(staleCore(root)).toBe('packages/core/src/index.ts is not older than the core build');
+  });
+
+  it('risk:regression a build during which nothing was saved leaves the core fresh', async () => {
+    at('packages/core/src/index.ts', NEW);
+    await run(() => writeFileSync(join(root, BUILD), ''));
+    const build = vi.fn();
+    await run(build);
+    expect(build).not.toHaveBeenCalled();
+  });
+
   it('risk:regression a build that fails stops the run', async () => {
     rmSync(join(root, BUILD));
     await expect(run(() => { throw new Error('build broke'); })).rejects.toThrow('build broke');

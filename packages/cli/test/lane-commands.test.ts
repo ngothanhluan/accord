@@ -922,7 +922,7 @@ describe('plan contract checks', () => {
     } finally {
       cleanup(repo);
     }
-  }, 30000);
+  });
 
   it('review-package prints (no plan) for a ticket without one', async () => {
     const repo = makeLegacyLaneRepo();

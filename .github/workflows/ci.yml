@@ -148,9 +148,9 @@ jobs:
       - run: npm test -- --shard=${{ matrix.shard }}/2
   git239:
     name: batched git readers on git 2.39
-    # README states git 2.39 as the oldest supported git (Debian 12). The readers that ask git about many tickets in
-    # one call lean on the shape of its answer, so their tests run here against their per-ticket readers. The image,
-    # not this job, decides the git version: the first step after the checkout fails on any other.
+    # README states git 2.39 as the oldest supported git (Debian 12). The readers that ask git about many tickets or
+    # branches in one call lean on the shape of its answer, so their tests run here against the reads they replace. The
+    # image, not this job, decides the git version: the first step after the checkout fails on any other.
     runs-on: ubuntu-latest
     container: node:22-bookworm
     steps:
@@ -164,11 +164,14 @@ jobs:
       - run: >-
           npm test --
           packages/cli/test/audit-spawns.test.ts
+          packages/cli/test/batch-review-fixes.test.ts
           packages/cli/test/claim-facts.test.ts
           packages/cli/test/claim-facts-many.test.ts
           packages/cli/test/claim-ruleset.test.ts
+          packages/cli/test/dry-clean-oracle.test.ts
           packages/cli/test/git-batch.test.ts
           packages/cli/test/lane-r.test.ts
+          packages/cli/test/queued-batch.test.ts
           packages/cli/test/research-batch.test.ts
           packages/cli/test/research-batch-histories-1.test.ts
           packages/cli/test/research-batch-histories-2.test.ts

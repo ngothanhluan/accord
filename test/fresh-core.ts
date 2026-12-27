@@ -6,7 +6,7 @@
 // can date every source after the build), so the check errs one way: an extra build costs a few seconds, a missed one
 // tests old code.
 import { execSync } from 'node:child_process';
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, statSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -57,5 +57,10 @@ export default async function setup(_project?: unknown, options: Options = {}): 
   if (reason === undefined) return;
   const log = options.log ?? ((line: string) => process.stderr.write(line + '\n'));
   log(`accord: ${reason}; building core before the tests`);
+  // The output is written after the sources were read, so one saved in between would look older than the build. The
+  // output is therefore dated with the start of the build. A hand-run `npm run build` is not covered: its output
+  // keeps the time it was written, and a source saved while it ran is not noticed.
+  const started = new Date();
   (options.build ?? (() => npmBuild(root)))();
+  utimesSync(join(root, BUILD), started, started);
 }

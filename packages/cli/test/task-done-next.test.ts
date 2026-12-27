@@ -216,6 +216,16 @@ it('risk:regression a recorded task of a ticket with no plan takes a typed test 
   expect(r.out).not.toMatch(/dispatch|accord-debug/);
 }, 120_000);
 
+it('risk:regression a recorded task with a plan problem names the missing tag and does not say that running the tests writes it', async () => {
+  const ledger = '# Ledger\n\n## Tasks\n- task 1 done abc1234\n';
+  const repo = sandbox({ [T1]: laneTicket('T-1', { body: UNTAGGED }), [LEDGER]: ledger, 'accord/tickets/T-1/plan.md': PLAN.replace('Add a csv branch', 'Add one csv branch') });
+  const r = await done(repo);
+  expect(r.code, r.out).toBe(1);
+  expect(r.out).toContain('plan.md changed since its plan_hash was recorded');
+  expect(r.out).toContain('@ac-1 is left without @test:export#writes-csv');
+  expect(nextOf(r.out)).toEqual([]);
+}, 120_000);
+
 it('risk:regression a plan problem, a recorded task and an already recorded one print no next: line', async () => {
   const changed = sandbox({ 'accord/tickets/T-1/plan.md': PLAN.replace('Add a csv branch', 'Add one csv branch') });
   const refusal = await done(changed);

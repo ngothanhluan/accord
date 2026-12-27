@@ -381,8 +381,26 @@ function runScript(repo: string, opts: RunOpts): Run {
 
 const execFileAsync = promisify(execFile);
 
-/** The same run as `runScript`, awaitable, so a case can start all its scripts at once; a run writes only inside its own sandbox. */
+// A case list starts dozens of scripts at once, and each starts bash, git and node processes. Unbounded, they starved the test file in the
+// other fork of a 4-CPU Windows runner for up to 45 s, so at most this many run together and the others wait for their turn.
+const SCRIPTS_AT_ONCE = 3;
+let free = SCRIPTS_AT_ONCE;
+const waiting: Array<() => void> = [];
+
+/** The same run as `runScript`, awaitable, so a case can start its scripts side by side; a run writes only inside its own sandbox. */
 async function runScriptAsync(repo: string, opts: RunOpts): Promise<Run> {
+  if (free > 0) free--;
+  else await new Promise<void>((resolve) => waiting.push(resolve)); // the finished script hands its place over
+  try {
+    return await startScript(repo, opts);
+  } finally {
+    const next = waiting.shift();
+    if (next === undefined) free++;
+    else next();
+  }
+}
+
+async function startScript(repo: string, opts: RunOpts): Promise<Run> {
   const options = prepare(repo, opts);
   let code = 0;
   let out: string;
@@ -776,7 +794,7 @@ describe.skipIf(noBash)('the emitted workflow script — executed', { timeout: 2
       calls.filter((c) => c.includes('gate done ')).map((c) => c.slice(c.indexOf('gate done ') + 'gate done '.length));
     const all: Case[] = [...UNAPPROVED, ...DROPPED, NESTED_STATUS, ...GATED, ...DELETED_APPROVED, ...DELETED_FREE, ...SWAP, ALLOWED_BESIDE_DRAFT, UNREADABLE_REASON, BAD_BASE, BOTH_FAIL, ...FOLDER];
     const said = (out: string): string[] => out.split('\n').filter((l) => l !== '' && l !== NONE_DELETED && !l.startsWith('npx stub'));
-    // All sandboxes first, then every script run at once.
+    // All sandboxes first, then the script runs side by side.
     const built = all.map((c) => [SCRIPT, own].map((script) => ({ script, s: sandbox(c.change, c.seed) })));
     const ran = await Promise.all(
       all.map((c, i) =>

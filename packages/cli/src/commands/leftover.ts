@@ -1,6 +1,7 @@
 // ST-LN-55 D-04, D-08, D-12: what may be deleted from a worktree folder that git has already unregistered.
 import { lstatSync, readdirSync, rmSync, rmdirSync, unlinkSync } from 'node:fs';
 import { REPORT_DIR } from '../load/report.js';
+import type { CommandContext } from '../run.js';
 
 /** File and folder names, matched at any depth, that an ignored path may hold and still be deleted with its worktree. */
 export const DEFAULT_DISPOSABLE: readonly string[] = ['node_modules', 'dist', '.DS_Store', 'Thumbs.db'];
@@ -11,6 +12,13 @@ export const DEFAULT_DISPOSABLE: readonly string[] = ['node_modules', 'dist', '.
  * list, which names the team's own ignored output, neither has to name it nor can keep it.
  */
 export const disposableNames = (configured: readonly string[] | undefined): readonly string[] => [...(configured ?? DEFAULT_DISPOSABLE), REPORT_DIR];
+
+/** The folder names a worktree of repository `repo` may hold and still be deleted: that repository's own `repos.<name>.disposable` when set, else the global `disposable`; this repository (`repo` undefined) reads only the global list. */
+export const disposableOf = (ctx: CommandContext, repo: string | undefined): readonly string[] | undefined => {
+  const config = ctx.snapshot.config;
+  if (repo === undefined || config?.repos === undefined || !Object.hasOwn(config.repos, repo)) return config?.disposable;
+  return config.repos[repo].disposable ?? config.disposable;
+};
 
 /** True when a segment of `rel` (a `/`-separated path relative to the worktree root, a trailing `/` dropped) is in `names`. */
 export function isDisposable(rel: string, names: readonly string[]): boolean {
@@ -87,11 +95,13 @@ const holdsGit = (abs: string, rel: string): string | undefined =>
  * A link is unlinked and never followed; a folder is walked and then removed when empty; a file with a disposable
  * path is deleted; any other file stays. Returns undefined when `dir` is gone, else the first relative path that
  * stays (or whose deletion failed), else the first name left in `dir`, else `.`.
+ * A `dir` that is itself a link or a file is left as it is (`.`): reading it would walk whatever a link points to.
  */
 export function sweepRemoved(dir: string, names: readonly string[], fenced: readonly string[]): string | undefined {
   const inside = fencedInside(dir, fenced);
   if (inside !== undefined) return inside;
   if (isGone(dir)) return undefined;
+  if (!lstatSync(dir).isDirectory()) return '.';
   let first: string | undefined;
   const keep = (rel: string): void => {
     first ??= rel;

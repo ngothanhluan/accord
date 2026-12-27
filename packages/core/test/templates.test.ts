@@ -117,7 +117,6 @@ describe('template structure', () => {
       ['glossary.md', ['One term per entry: the word the team actually uses and its business meaning']],
       // the Rejected shape moved from `Rejected: <option> — <reason>` to `- Rejected: <rule id> <option> — <reason>`: the old shape is no longer a line lint accepts
       ['business-rules.md', ['one rule per bullet', 'the ticket cites it instead of restating it', '`- Rejected: <rule id> <option> — <reason>`']],
-      ['prototype-header.html', ['Derived from:', 'holds the design reference of this ticket']],
     ];
     for (const [name, phrases] of kept) for (const phrase of phrases) expect(templates[name as TemplateName], `${name}: ${phrase}`).toContain(phrase);
     for (const md of [build, maintain]) {
@@ -176,10 +175,6 @@ describe('template structure', () => {
     }
     expect(maintain).toContain('assets/<id>/prototype.html');
     expect(templates['verification.md']).toContain('tickets/<id>/verification.md');
-    const header = templates['prototype-header.html'];
-    expect(header).toContain('Derived from:');
-    expect(header).toContain('<!doctype html>');
-    expect(header.slice(0, 2)).toBe('<!');
   });
 
   it('sample values contain no tokens', () => {

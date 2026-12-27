@@ -72,7 +72,7 @@ while a stop holds. On any other `refused:`, fix what it names and run it again.
    fresh context, mode `approach`, with the path of the ticket file, whose `## Approach` holds
    only the draft of step 2, and the `critic-input.md` path, so it can check
    the approach against the related tickets' Vetoes and Decisions and the epic's. When the ticket touches auth, money, migration,
-   or data deletion, ask it for three concrete failure scenarios as well.
+   data deletion, or a path under `sensitive:` in `accord/config.yml`, ask it for three concrete failure scenarios as well.
    From round 2, even after a Must, the round is `diff`: write
    `git diff <the previous round's commit> -- accord/tickets/<id>.md`, which
    holds the amended `## Approach`, into a file outside the working tree, and

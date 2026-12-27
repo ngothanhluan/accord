@@ -98,7 +98,7 @@ describe('docs/design.md states the product-text channels (8.5-ac-20)', () => {
   it('risk:regression docs/design.md lists no auditor and says what catches a criterion with two readings (D-04 D-06)', () => {
     expect(design.match(/auditor/gi) ?? [], 'docs/design.md still names the auditor').toEqual([]);
     const agents = part('**Agents.**', '**Routing.**');
-    expect(agents).toContain('`scout`, `critic`, `planner`, `executor`, `reviewer`, `final-reviewer`, `foreign-reviewer`, `judge`, `verifier`, `debugger`, and `researcher`');
+    expect(agents).toContain('`scout`, `critic`, `planner`, `discusser`, `executor`, `reviewer`, `final-reviewer`, `foreign-reviewer`, `judge`, `verifier`, `debugger`, and `researcher`');
     const line = lines.filter((l) => l.includes('a criterion with two readings is caught by the approach critic'));
     expect(line, 'one line of the design says what catches a criterion with two readings').toHaveLength(1);
     for (const phrase of ["the owner's approval of the short approach view", 'acceptance tests written red', 'once Phase 10 builds them'])

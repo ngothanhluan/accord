@@ -26,7 +26,7 @@ import type { SliceRecord } from '../load/slices.js';
 import { blobsOnRef } from '../load/merged-state.js';
 import { fetchLimitMs } from './fetch-limit.js';
 import { cleanLine, nextLine, withNext, withNextOnFirst } from './next-action.js';
-import { disposableNames, gitInside, hiddenEditReason, isDisposable, norm, repositoryReason, sweepForgotten, sweepRemoved } from './leftover.js';
+import { disposableNames, disposableOf, gitInside, hiddenEditReason, isDisposable, norm, repositoryReason, sweepForgotten, sweepRemoved } from './leftover.js';
 import { scriptRefusal, shown } from '../load/script-trust.js';
 import { runTeamCommand } from '../load/team-run.js';
 import { claudeEnv, describeSession, isLive, processTable, runSetup, sameSession, sessionIn } from '../load/proc.js';
@@ -1675,13 +1675,6 @@ const halted = (s: GuardState): boolean => s.stopped === true;
 
 /** The origin delete push gets the fetch limit while a budget is set, so a hung push fails with the usual kept line. */
 const pushLimit = (s: GuardState): number | undefined => (s.until === undefined ? undefined : fetchLimitMs());
-
-/** The folder names a worktree of repository `repo` may hold and still be deleted: that repository's own `repos.<name>.disposable` when set, else the global `disposable`; this repository (`repo` undefined) reads only the global list. */
-const disposableOf = (ctx: CommandContext, repo: string | undefined): readonly string[] | undefined => {
-  const config = ctx.snapshot.config;
-  if (repo === undefined || config?.repos === undefined || !Object.hasOwn(config.repos, repo)) return config?.disposable;
-  return config.repos[repo].disposable ?? config.disposable;
-};
 
 /** The guards every worktree removal passes; undefined (after a kept line) when one keeps the worktree, else the hold it may drop. Phase 08.9.3 D-10: `repo` names the other repository a worktree of its clone belongs to; each kept line then says so. */
 function passGuards(ctx: CommandContext, w: PrunableEntry, id: string, s: GuardState, list: readonly WorktreeEntry[], judged: boolean, repo?: string): { h: Hold | undefined } | undefined {

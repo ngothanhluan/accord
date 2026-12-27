@@ -68,6 +68,10 @@ export const RETIRED_SKILL_FOLDERS: Readonly<Record<string, readonly string[]>> 
   'accord-verify': ['SKILL.md', 'ask.md', 'ci.md', 'deferred.md', 'failure.md', 'finish.md', 'ids.md', 'resume.md', 'verify-ci.md', 'verify-deferred.md', 'verify-writer.md', 'worktree.md', 'writer.md'],
 };
 
+// `accord-upgrade` still renders. From v0.8.0 to v0.38.1 it also loaded these two files, only because worktree.md links them, while its own rule told the agent to use neither, so every upgrade read
+// them for nothing. `skills sync` and `accord upgrade` remove an intact copy and keep an edited one.
+const UPGRADE_RETIRED: readonly string[] = ['failure.md', 'ids.md'];
+
 export const RETIRED_FILES: readonly string[] = [
   agentDir + '/accord-architect.md',
   agentDir + '/accord-auditor.md',
@@ -75,6 +79,7 @@ export const RETIRED_FILES: readonly string[] = [
   ...['.claude/skills', '.agents/skills'].flatMap((dir) =>
     Object.entries(RETIRED_SKILL_FOLDERS).flatMap(([folder, held]) => held.map((file) => dir + '/' + folder + '/' + file)),
   ),
+  ...['.claude/skills', '.agents/skills'].flatMap((dir) => UPGRADE_RETIRED.map((file) => dir + '/accord-upgrade/' + file)),
 ];
 
 // Phase 11 Security Ruling (T-11-02): the foreign reviewer routes to `reviewer` and the judge to its own `judge` key (Phase 10 D-11), but their guarantee is that no text in a pull request can make
@@ -89,6 +94,8 @@ export const UI_REVIEWER = 'accord-reviewer-ui';
 // The final review's `ui` lens runs on the final reviewer's model, so it needs its own copy of the UI reviewer: the per-round copy runs on the cheaper reviewer model, and a ticket's closing UI judgement would
 // otherwise be the one final check on that model. It replaces the single UI reviewer the final review used before, and renders only when `ui.review` is set.
 export const UI_FINAL_REVIEWER = 'accord-final-reviewer-ui';
+/** The agent that lists the gray areas of a ticket for the discuss stage. It renders on the `planner` route, takes that route's additions and writes no file. */
+export const DISCUSSER_AGENT = 'accord-discusser';
 /** Every executor agent a session may be told to dispatch for a task: the plain one, and the UI one when `ui.build` is set. */
 export const EXECUTOR_AGENTS: readonly string[] = ['accord-executor', UI_EXECUTOR];
 /**
@@ -148,14 +155,28 @@ export interface AgentProblem {
   reason: string;
 }
 
+/** What is left of an entry once every balanced bracket group, innermost first and so nested ones too, is replaced by `gap`. */
+function outsideGroups(entry: string, gap: string): string {
+  let rest = entry;
+  for (let next = rest.replace(/\([^()]*\)/g, gap); next !== rest; next = rest.replace(/\([^()]*\)/g, gap)) rest = next;
+  return rest;
+}
+
+/** A piece of an entry cut at the first bracket still in it, so `Write)` reads as Write. */
+const cutAtBracket = (piece: string): string => piece.replace(/[()].*$/s, '').trim();
+
+/** The names of an entry read with its groups closed up, so `Wr(x)ite()` reads as Write. */
+const closedUpNames = (entry: string): string[] => outsideGroups(entry, '').split(',').map(cutAtBracket).flatMap((piece) => piece.split(/\s+/));
+
 /**
- * The tool names an entry stands for. A parenthesised specifier, commas included, belongs to the tool before it, as the host reads `Agent(worker, researcher)`, so every balanced
- * group is removed first (innermost first); what is left is split on commas, and a piece is cut at any bracket still in it, so `Write)` reads as Write. A locked tool cannot hide in a specifier or behind a permitted one.
+ * The tool names an entry stands for. A parenthesised specifier belongs to the tool before it, as the host reads `Agent(worker, researcher)`, so what it holds names nothing and each balanced group becomes a
+ * space. What is left is split on commas and white space, so a second tool after a specifier is a name of its own. The host's documentation covers a comma-separated list; reading a space as a separator too
+ * can only refuse more. A bracket with no partner is cut at too, and both sides are read, so `Write)` and `)Write` both read as Write. A `*` counts only when it stands alone: one that touches such a
+ * bracket, as in `Bash(echo ")" *)`, is the end of a specifier.
  */
 function toolNames(entry: string): string[] {
-  let rest = entry;
-  for (let next = rest.replace(/\([^()]*\)/g, ''); next !== rest; next = rest.replace(/\([^()]*\)/g, '')) rest = next;
-  return rest.split(',').map((piece) => piece.replace(/[()].*$/s, '').trim()).filter((name) => name !== '');
+  const pieces = outsideGroups(entry, ' ').split(/[\s,]+/);
+  return pieces.flatMap((piece) => (piece === '*' ? [piece] : piece.split(/[()]+/).filter((name) => name !== '*'))).filter((name) => name !== '');
 }
 
 /** The reason an `agents.<role>.tools` entry is refused, or undefined when the role takes it. An `mcp__` entry is never refused (D-03): it names a server, not a built-in tool. */
@@ -165,7 +186,23 @@ function toolProblem(role: AgentRole, entry: string): string | undefined {
   if (/^mcp__[A-Za-z0-9._*-]+$/.test(entry)) return undefined;
   if (role === 'researcher') return RESEARCHER_NO_TOOLS + fix;
   const locked = AGENT_LOCKS[role].map((name) => name.toLowerCase());
-  return toolNames(entry).some((name) => locked.includes(name.toLowerCase())) ? LOCK_RULE[role] + fix : undefined;
+  const isLocked = (name: string): boolean => locked.includes(name.toLowerCase());
+  // A lone `*` stands for every tool, the locked ones included. It is not looked for in the closed-up reading: closing the groups can leave the `*` that ends a specifier standing alone.
+  const refused = toolNames(entry).some((name) => name === '*' || isLocked(name)) || closedUpNames(entry).some(isLocked);
+  return refused ? LOCK_RULE[role] + fix : undefined;
+}
+
+// The planner writes plan.md and direction.md, so a team may give it tools that write. The discusser writes no file, so it takes none of them, nor the planner's locked tools, nor `*`, which stands for every tool.
+const NOT_FOR_DISCUSSER: readonly string[] = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', ...AGENT_LOCKS.planner, '*'].map((name) => name.toLowerCase());
+
+/**
+ * True for an `agents.planner.tools` entry the discusser does not take; the whole entry is then left out. Its names are the ones the locks read and also the ones two other readings find: one in which a
+ * specifier ends at its first `)`, and one in which the groups are closed up, so `Wr(x)ite()` reads as Write. A tool cannot reach the discusser by being spelled in a way only one reading sees.
+ */
+function writesOrRuns(entry: string): boolean {
+  const firstClose = entry.replace(/\([^)]*\)/g, ' ').split(/[()]/);
+  const names = [...toolNames(entry), ...closedUpNames(entry), ...firstClose.flatMap((piece) => piece.split(/[\s,]+/))];
+  return names.some((name) => NOT_FOR_DISCUSSER.includes(name.toLowerCase()));
 }
 
 /** The name an inline server definition is written under, and its definition; a plain name has no definition. */
@@ -272,8 +309,9 @@ function toolList(authored: unknown): string[] {
  * `tools` is written only when the source authored one: an agent with none inherits every tool, and a `tools:` line would turn it into a narrow allowlist
  * (the researcher, T-11-05). Where there is one, the added tools follow the authored ones, and each server not already covered gets `mcp__<server>__*`, so it is reachable.
  * Empty lists and an absent entry give an empty object, so a config with no `agents:` renders every file as before.
+ * `leaveOut` names the added tools one agent of the role does not take, on top of the role's own lock.
  */
-export function agentFields(config: AccordConfig, routeKey: AgentRole, authored: Record<string, unknown>): AgentExtra {
+export function agentFields(config: AccordConfig, routeKey: AgentRole, authored: Record<string, unknown>, leaveOut: (entry: string) => boolean = () => false): AgentExtra {
   const add = config.agents?.[routeKey];
   if (add === undefined) return {};
   const out: AgentExtra = {};
@@ -284,7 +322,7 @@ export function agentFields(config: AccordConfig, routeKey: AgentRole, authored:
   if (authored.tools !== undefined && authored.tools !== null) {
     const tools = toolList(authored.tools);
     // D-02: a tool the role's rule forbids is left out, never thrown on, so gate done, init and the exempt-copies reader keep working on a bad entry; sync and lint report it.
-    for (const extra of add.tools ?? []) if (toolProblem(routeKey, extra) === undefined && !tools.includes(extra)) tools.push(extra);
+    for (const extra of add.tools ?? []) if (toolProblem(routeKey, extra) === undefined && !leaveOut(extra) && !tools.includes(extra)) tools.push(extra);
     for (const entry of servers) {
       const name = serverName(entry);
       if (!tools.includes('mcp__' + name + '__*') && !tools.includes('mcp__' + name)) tools.push('mcp__' + name + '__*');
@@ -337,7 +375,8 @@ export function agentTargets(config: AccordConfig): SkillFile[] {
     const { yaml } = source(key);
     const routeKey = yaml.route as RouteKey;
     // Phase 11 D-01: the additions of `agents.<route key>`; the judge and the foreign reviewer take none (NO_ADDITIONS; the judge has no `agents:` key at all, D-11).
-    const extra = (rk: RouteKey): AgentExtra => (NO_ADDITIONS.includes(key) || rk === 'judge' ? {} : agentFields(config, rk, yaml));
+    const leaveOut = yaml.name === DISCUSSER_AGENT ? writesOrRuns : undefined;
+    const extra = (rk: RouteKey): AgentExtra => (NO_ADDITIONS.includes(key) || rk === 'judge' ? {} : agentFields(config, rk, yaml, leaveOut));
     out.push({ path: agentDir + '/' + String(yaml.name) + '.md', text: renderAgent(key, route(routeKey), undefined, extra(routeKey)) });
     // Phase 11 D-07 (R15): the UI executor, rendered from the executor definition under the `executor` route, with the `ui.build` skill first.
     if (key === 'executor.md' && config.ui?.build !== undefined) {

@@ -79,7 +79,7 @@ it('risk:regression approach step 2 writes the chosen option\'s three labelled l
 it('risk:regression the planner in direction mode drafts the three lines from code, conventions, then a principle beside a need, and drops a pattern that names no need (D-15, D-17)', () => {
   const text = agent('planner');
   expect(text.length, 'accord-planner.md is missing from the render output').toBeGreaterThan(0);
-  const mode = flat(between(text, '## Mode direction', '## Mode discuss'));
+  const mode = flat(between(text, '## Mode direction', '\n## '));
   const bad = lacks(mode, [...LABELS, 'none — <reason>', 'scout.md', 'conventions', 'SOLID', 'only beside a concrete need', 'names no need', 'you drop it']);
   expect(bad).toEqual([]);
   // the source order of the three sources: the code first, then the team's conventions, then a general principle

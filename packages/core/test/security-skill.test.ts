@@ -159,12 +159,16 @@ it('risk:regression the lane rule names migration and the plan critic\'s trigger
   for (const runtime of RUNTIMES) {
     const lane = rendersAt(runtime, (dir) => besidePath('new', 'lane.md', dir));
     if (lane.length === 0) bad.push(runtime + ': ' + besidePath('new', 'lane.md') + ' is missing');
-    for (const f of lane) for (const p of lacks(flat(f.text), ['auth, money, migration or data deletion'])) bad.push(f.path + ' lacks ' + p);
+    for (const f of lane) {
+      const lift = flat(f.text).split('## Lifts to lane M')[1]?.split('## Scope')[0] ?? '';
+      for (const p of lacks(lift, ['auth, money, migration', 'data deletion', '`sensitive:`', 'is touched'])) bad.push(f.path + ' lift rule lacks ' + p);
+    }
     const critique = rendersAt(runtime, (dir) => stagePath('plan', 'critique', dir));
     if (critique.length === 0) bad.push(runtime + ': ' + stagePath('plan', 'critique') + ' is missing');
-    for (const f of critique)
-      for (const p of lacks(flat(f.text), ['when the ticket touches auth, money, migration, or data deletion, or the plan touches a path under `sensitive:` in `accord/config.yml`']))
-        bad.push(f.path + ' lacks ' + p);
+    for (const f of critique) {
+      const item = flat(f.text).split('lens `security`, ')[1]?.split('The security critic runs')[0] ?? '';
+      for (const p of lacks(item, ['when the ticket touches', 'data deletion', '`sensitive:`', 'or the plan touches'])) bad.push(f.path + ' security critic lacks ' + p);
+    }
   }
   expect(bad).toEqual([]);
 });

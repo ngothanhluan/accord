@@ -18,8 +18,8 @@ const rendered = (suffix: string): { path: string; text: string }[] => files.fil
 
 it('risk:regression 7-ac-4 G-07-2 every rendered ids.md says the queue commits the entry and where new ticket reads initials', () => {
   const ids = rendered('/ids.md');
-  // 08.3-21: the six stage folders are gone, so the copies are the folders left that render it (accord, debug, resolve-pr, upgrade; 08.3-25 added resolve-pr)
-  expect(ids.map((f) => f.path).sort()).toEqual(['.claude/skills/accord-debug/ids.md', '.claude/skills/accord-resolve-pr/ids.md', '.claude/skills/accord-upgrade/ids.md', '.claude/skills/accord/ids.md']);
+  // 08.3-21: the six stage folders are gone, so the copies are the folders left that render it (accord, debug, resolve-pr; 08.3-25 added resolve-pr)
+  expect(ids.map((f) => f.path).sort()).toEqual(['.claude/skills/accord-debug/ids.md', '.claude/skills/accord-resolve-pr/ids.md', '.claude/skills/accord/ids.md']);
   const missing = ids.flatMap(({ path, text }) =>
     [
       // Phase 10 10-21 (D-15): "then from origin's default branch, then from any fetched branch whose entries agree" is retired here: the CLI does that lookup and says `is not registered in accord/config.yml here, on the default branch or on any fetched branch` (packages/cli/src/commands/ticket-shared.ts:99), so ids.md starts at "when it says you are not registered".

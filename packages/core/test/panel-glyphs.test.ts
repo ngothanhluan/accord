@@ -16,7 +16,7 @@ afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-const TYPES = ['critic', 'debugger', 'executor', 'final-reviewer', 'foreign-reviewer', 'judge', 'planner', 'researcher', 'reviewer', 'scout', 'verifier'];
+const TYPES = ['critic', 'debugger', 'discusser', 'executor', 'final-reviewer', 'foreign-reviewer', 'judge', 'planner', 'researcher', 'reviewer', 'scout', 'verifier'];
 const WRENCH = '\u{1F527}';
 // motion off, so a running agent's sign is the same at every draw
 const STILL = { v: 1, motion: 'off', effects: {} };
@@ -187,6 +187,16 @@ it('risk:regression a typed mark is saved and a new session draws it before the 
   await next.start('a3', 'accord-scout');
   await next.finish('a2');
   expect(next.rows()).toEqual([`◐ ${WRENCH} executor`, '◐ scout', `✓ ${WRENCH} executor-ui`].sort());
+});
+
+it('risk:regression a mark saved for the planner stays the planner\'s, and the discusser takes one of its own', async () => {
+  const store = new Map<string, unknown>([['settings', { ...STILL, marks: { planner: WRENCH } }]]);
+  const h = await session(store);
+  await h.start('a1', 'accord-planner');
+  await h.start('a2', 'accord-discusser');
+  expect(h.rows()).toEqual(['◐ discusser', `◐ ${WRENCH} planner`].sort());
+  await h.openSettings();
+  expect(h.input('mark:discusser').value).toBe('auto');
 });
 
 it('risk:regression a store saved before the marks keeps every colour and the motion and sets no mark', async () => {

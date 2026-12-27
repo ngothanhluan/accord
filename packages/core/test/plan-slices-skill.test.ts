@@ -139,8 +139,9 @@ it('risk:regression the planner names the gate of each plan rule and copies no c
   const files = planners();
   if (files.length === 0) bad.push('no planner is rendered');
   for (const f of files) {
-    for (const p of lacks(f.text, ['## Mode plan', '## Mode revision', '## Mode direction', '## Mode discuss', 'Never restate `conventions.md` or the build and test commands']))
+    for (const p of lacks(f.text, ['## Mode plan', '## Mode revision', '## Mode direction', 'Never restate `conventions.md` or the build and test commands']))
       bad.push(f.label + ' lacks: ' + p);
+    if (f.text.includes('discuss')) bad.push(f.label + ' still names the discuss stage');
     const ids = f.text.match(/`gate\.(?:plan|task|slice|repo)-[a-z-]+`/g) ?? [];
     if (new Set(ids).size < 12) bad.push(f.label + ' names ' + new Set(ids).size + ' gate ids, fewer than 12');
     if (f.text.includes("Before you reply, run these checks of the critic's plan mode")) bad.push(f.label + ' still copies the critic checklist');

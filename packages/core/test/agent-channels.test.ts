@@ -47,7 +47,7 @@ describe('every agent that reads product files has a CLI channel (08.5-09)', () 
   it('risk:regression every agent that reads product files has a CLI channel after this phase (8.5-ac-18 D-04)', () => {
     expect(uncovered(agents)).toEqual([]);
     expect(Object.keys(AGENT_CHANNELS).sort()).toEqual(
-      ['accord-critic', 'accord-executor', 'accord-executor-ui', 'accord-final-reviewer', 'accord-final-reviewer-ui', 'accord-foreign-reviewer', 'accord-judge', 'accord-planner', 'accord-reviewer', 'accord-reviewer-ui', 'accord-scout'],
+      ['accord-critic', 'accord-discusser', 'accord-executor', 'accord-executor-ui', 'accord-final-reviewer', 'accord-final-reviewer-ui', 'accord-foreign-reviewer', 'accord-judge', 'accord-planner', 'accord-reviewer', 'accord-reviewer-ui', 'accord-scout'],
     );
     // each channel's command is something a rendered skill file of some tool tells a session to run
     const rendered = skillTargets({ ...config(), runtimes: ['claude', 'codex', 'cursor', 'copilot'] })
@@ -58,6 +58,11 @@ describe('every agent that reads product files has a CLI channel (08.5-09)', () 
         rendered.some((t) => t.includes(channel.command)),
         `${name}: no rendered skill file names \`${channel.command}\``,
       ).toBe(true);
+  });
+
+  it('risk:regression the related file of accord-discusser is the planner\'s and it gets the epic block', () => {
+    expect(AGENT_CHANNELS['accord-discusser']).toEqual({ command: 'accord related <id> --for planner', role: 'planner' });
+    expect(EPIC_ROLES).toContain('accord-discusser');
   });
 
   it('risk:regression the UI variants have the channels and the epic role of the agents they render from (11-ac-8, D-07)', () => {

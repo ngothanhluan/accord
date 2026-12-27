@@ -598,13 +598,14 @@ it('risk:regression the critic grounds every later must or should and names the 
   ]) expect(critic, `critic lacks: ${p}`).toContain(p);
 });
 
+// A finished ticket's scenario names this case by its title, so the title stays as it was; the agents that are told to are the list in the body.
 it('ac-3 the scout architect critic and planner read the research records and no other agent is told to', () => {
   const S =
     "Read every record the ticket's frontmatter `research:` key lists, when it has one: a record is evidence, not a contract, and holds at the commit it names, so check a claim against the code before you rely on it.";
   const files = agentTargets(config({ runtimes: ['claude', 'codex', 'cursor', 'copilot'] }));
-  const names = ['critic', 'debugger', 'executor', 'final-reviewer', 'foreign-reviewer', 'judge', 'planner', 'researcher', 'reviewer', 'scout', 'verifier'];
+  const names = ['critic', 'debugger', 'discusser', 'executor', 'final-reviewer', 'foreign-reviewer', 'judge', 'planner', 'researcher', 'reviewer', 'scout', 'verifier'];
   expect(files.map((f) => f.path).sort()).toEqual(names.map((n) => `.claude/agents/accord-${n}.md`));
-  const readers = ['scout', 'critic', 'planner'];
+  const readers = ['scout', 'critic', 'planner', 'discusser'];
   for (const f of files) {
     const role = f.path.replace('.claude/agents/accord-', '').replace('.md', '');
     // the researcher's own name and job hold the word; it writes records, it is not told to read the ticket's

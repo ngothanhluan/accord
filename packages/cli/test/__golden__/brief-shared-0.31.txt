@@ -67,6 +67,7 @@ A self-review part with nothing to say is none. A task with no red test of its o
 writes red reason: no red test — <why>; a bare none is refused. accord task-done refuses the task without both lines.
 Test command: npx vitest run src/export.ts
 This is the only test command the executor runs for this task.
+An assertion that should run only on some operating systems goes in a test of its own, skipped on the others through the test runner's own skip; never behind an early return or a branch on the operating system inside a test.
 Commit rule: the first line of every commit message matches commits.message.preset conventional.
 Example that passes: feat(cart): add coupon field
 Merge commits and Revert "..." subjects are exempt.

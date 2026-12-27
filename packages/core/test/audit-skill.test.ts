@@ -252,7 +252,7 @@ it('risk:regression the audit, config and upgrade skills say each rule once and 
   gone('config/SKILL.md', configText, ['so it is fast']);
   need('upgrade/SKILL.md', upgrade, [
     'it takes the command from the first line of a fresh `accord dashboard` run',
-    '`./worktree.md` points to `./failure.md` and `./ids.md`; neither applies to an upgrade.',
+    'are not part of this skill, and neither step applies to an upgrade',
     'Anything touching intent, a veto, an acceptance criterion, or a public interface stops the run and asks the owner.',
   ]);
   gone('upgrade/SKILL.md', upgrade, ['Every other decision on a ticket is a Ruling']);

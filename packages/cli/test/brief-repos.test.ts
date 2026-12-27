@@ -9,6 +9,8 @@ import { run, writeFiles } from './helpers/repo.js';
 import { builtInTools, ONE_TOOLS_TASK, plannedTools, slice, task, TOOLS_AFFECTED, toolsWt } from './helpers/repos-build.js';
 import { besides, reposCopy, useRepoSandboxes } from './helpers/repos.js';
 
+const OS_RULE = 'An assertion that should run only on some operating systems goes in a test of its own, skipped on the others through the test runner\'s own skip; never behind an early return or a branch on the operating system inside a test.';
+
 useRepoSandboxes();
 
 it('risk:regression accord brief for a task of tools names its repository, works in the tools worktree with its report there, and prints the tools test command over the task\'s tools paths (D-04, D-05, D-06)', async () => {
@@ -25,7 +27,8 @@ it('risk:regression accord brief for a task of tools names its repository, works
   expect(lines[at + 2]).toMatch(/^Work only in this folder: /);
   expect(lines[at + 3]).toBe(`Report file: ${toolsWt(r)}/.accord-reports/ST-9/task-1.md`);
   expect(res.out).toContain('Test command: node -e "process.exit(0)" src/Tools.cs\n');
-  expect(res.out).toContain('This is the only test command the executor runs for this task.');
+  expect(res.out).toContain('Test command: node -e "process.exit(0)" src/Tools.cs\nThis is the only test command the executor runs for this task.\n' + OS_RULE + '\n');
+  expect(res.out.split(OS_RULE)).toHaveLength(2);
   // the tools worktree holds the report folder's ignore file and stays clean
   expect(readFileSync(join(toolsWt(r), '.accord-reports', '.gitignore'), 'utf8')).toBe('*\n');
   expect(r.git(toolsWt(r), 'status', '--porcelain').trim()).toBe('');
@@ -88,7 +91,8 @@ it("risk:regression accord brief --fix for a task of tools works in the tools wo
   expect(at).toBeGreaterThan(-1);
   expect(lines[at + 1]).toBe(`Work dir: ${toolsWt(r)}`);
   expect(lines[at + 3]).toBe(`Report file: ${toolsWt(r)}/.accord-reports/ST-9/fix-1.md`);
-  expect(res.out).toContain('Test command: node -e "process.exit(0)" src/Tools.cs\nThis is the only test command the executor runs for these findings.\n');
+  expect(res.out).toContain('Test command: node -e "process.exit(0)" src/Tools.cs\nThis is the only test command the executor runs for these findings.\n' + OS_RULE + '\n');
+  expect(res.out.split(OS_RULE)).toHaveLength(2);
   expect(res.out).not.toContain('Commit rule:');
   // the same brief for a task of this repository still carries this repository's rule
   const own = await run(['brief', 'ST-9', '3', '--fix', findings], r.svc);

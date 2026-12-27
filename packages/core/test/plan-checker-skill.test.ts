@@ -38,11 +38,13 @@ it('risk:regression the plan skill dispatches one plan checker and the security 
       const text = flat(f.text);
       for (const p of lacks(text, [
         'one `accord-critic`, no lens, the plan checker, which runs every check of its fixed checklist, for a plan of any size',
-        'one more `accord-critic`, lens `security`, when the ticket touches auth, money, migration, or data deletion, or the plan touches a path under `sensitive:` in `accord/config.yml`',
         'The security critic runs in round 1 only; later rounds, whole or diff, verify its fixes',
         'a finding marked `risk: data-loss` or `risk: security` blocks in every round',
       ]))
         bad.push(f.path + ' lacks ' + p);
+      // the security critic's list item: what on the ticket or in the plan dispatches it
+      const item = text.slice(text.indexOf('one more `accord-critic`, lens `security`'), text.indexOf('The security critic runs'));
+      for (const p of lacks(item, ['when the ticket touches', 'data deletion', '`sensitive:`', 'or the plan touches'])) bad.push(f.path + ' security critic lacks ' + p);
     }
   }
   expect(bad).toEqual([]);
@@ -73,9 +75,10 @@ it('risk:regression the checker cites the ticket line each finding breaks (ST-LN
   expect(
     lacks(critic, [
       'In `plan` mode with no lens you are the plan checker: run every check of the fixed `plan` mode list below and give each Must and Should a `rests on:` line naming the ticket line it breaks',
-      'your caller may instead name lens `security`, which checks only the auth, money, migration, data deletion and `sensitive:` paths the plan touches',
     ]),
   ).toEqual([]);
+  const lens = critic.slice(critic.indexOf('your caller may instead name lens `security`'), critic.indexOf('for a ticket claimed before the plan checker'));
+  expect(lacks(lens, ['checks only', 'the plan touches', 'data deletion', '`sensitive:`'])).toEqual([]);
 });
 
 it('risk:regression the grounds rule asks the plan checker and the security critic from round 1 (ST-LN-91 D-19, WR-03)', () => {

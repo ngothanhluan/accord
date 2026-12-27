@@ -637,7 +637,7 @@ it('ac-1 the first plan critique is sized by the plan and a should only round re
   const loopPhrases = [
     'Round 1 is `whole`.',
     'one `accord-critic`, no lens, the plan checker, which runs every check of its fixed checklist, for a plan of any size',
-    'one more `accord-critic`, lens `security`, when the ticket touches auth, money, migration, or data deletion, or the plan touches a path under `sensitive:` in `accord/config.yml`',
+    'one more `accord-critic`, lens `security`, when the ticket touches',
     'Merge and de-duplicate their findings into one round, numbered within it, before the planner gets them.',
     'From round 2, dispatch the kind that `accord round <id> --plan` printed on its `Kind:` line',
     'without that line (an older accord) a round after a Must, or with one still open or unverified, is `whole`, any other `diff`',
@@ -657,6 +657,8 @@ it('ac-1 the first plan critique is sized by the plan and a should only round re
     '`<m>` and `<s>` count the Musts and the Shoulds after the last `## Closed` line that are `open` or `unverified` once this round is recorded',
   ];
   expect(loopPhrases.filter((p) => !loop.includes(p))).toEqual([]);
+  const security = loop.slice(loop.indexOf('lens `security`, when'), loop.indexOf('The security critic runs'));
+  expect(['data deletion', '`sensitive:`', 'or the plan touches'].filter((p) => !security.includes(p))).toEqual([]);
   const criticPhrases = [
     'Mode `diff`:',
     '`fixed: <round>.<n>, <round>.<n>`',
@@ -884,8 +886,8 @@ it('ac-5 an assertion that runs only on some operating systems sits in a test th
   const rev = flat(agents.find((f) => f.path === '.claude/agents/accord-reviewer.md')?.text ?? '');
   expect(exec.length, 'accord-executor.md is missing').toBeGreaterThan(0);
   expect(rev.length, 'accord-reviewer.md is missing').toBeGreaterThan(0);
-  for (const p of ['goes in a test of its own', "the test runner's own skip", 'never behind an early return or a branch on the operating system inside a test'])
-    expect(exec).toContain(p);
+  // the executor reads this rule in its brief, next to the test command (the brief tests of the CLI), so its agent file does not repeat it
+  expect(exec).not.toContain('only on some operating systems');
   for (const p of ['An early return or a branch on the operating system inside a test', 'leaves an assertion unrun on some operating system is a finding'])
     expect(rev).toContain(p);
   const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -1190,7 +1192,6 @@ it('risk:data-loss the drop steps carry the research records the default branch 
         besidePath('new', 'ids.md'),
         besidePath('pickup', 'ids.md'),
         '.claude/skills/accord-resolve-pr/ids.md',
-        '.claude/skills/accord-upgrade/ids.md',
         besidePath('verify', 'ids.md'),
         '.claude/skills/accord/ids.md',
       ]),
@@ -1210,8 +1211,8 @@ it('risk:data-loss the drop steps carry the research records the default branch 
 });
 
 const flatS = (p: string) => (files.find((f) => f.path === p)?.text ?? '').replace(/\s+/g, ' ');
-const LIFT =
-  "Any of these lifts S to M, and nothing else: a public interface or schema changes; a listed sensitive area, or auth, money, migration or data deletion, is touched; more than one plausible reading, where a reading one question settles stays lane S; the expected files, not counting test files and the copies accord itself generates, number more than 5 or span more than 3 code areas, a code area being a file's folder cut to its first four path segments.";
+/** The main point of each condition that lifts lane S to lane M, in the order lane.md states them. */
+const LIFT = ['a public interface or schema changes', 'data deletion, or a path under `sensitive:`', 'more than one plausible reading', 'more than 5 or span more than 3 code areas'];
 
 it('ac-1 a lane is proposed from the scout facts and a lane S ticket records its scope', () => {
   const ln = flatS(besidePath('new', 'lane.md'));
@@ -1253,7 +1254,11 @@ it('ac-1 a lane is proposed from the scout facts and a lane S ticket records its
 it('ac-1 the accord skill lifts lane S to M only by the four conditions left', () => {
   const acc = flatS('.claude/skills/accord/SKILL.md');
   const ln = flatS(besidePath('new', 'lane.md'));
-  expect(ln.split(LIFT).length - 1).toBe(1);
+  const rule = ln.slice(ln.indexOf('## Lifts to lane M'), ln.indexOf('## Scope'));
+  expect(rule).toContain('Any of these lifts S to M, and nothing else:');
+  const conditions = rule.slice(rule.indexOf('nothing else:'), rule.indexOf('four path segments')).split(';');
+  expect(conditions).toHaveLength(LIFT.length);
+  LIFT.forEach((point, i) => expect(conditions[i]).toContain(point));
   expect(ln.split('lifts S to M').length - 1).toBe(1);
   expect(acc).not.toContain('lifts S to M');
   expect(acc).not.toContain('user-visible');
@@ -1462,7 +1467,7 @@ it('ac-4 a lane M ticket moved to lane S at intent is changed in place and no sk
   const offenders: string[] = [];
   for (const render of renders) {
     const ids = render.filter((f) => f.path.endsWith('/ids.md'));
-    expect(ids.length, 'ids.md is rendered in accord, accord-debug and accord-upgrade for each skill folder').toBeGreaterThanOrEqual(6);
+    expect(ids.length, 'ids.md is rendered in accord, accord-debug and accord-resolve-pr for each skill folder').toBeGreaterThanOrEqual(6);
     for (const f of ids) {
       const at = f.text.indexOf('\n## Moving to lane S\n');
       if (at < 0) {
@@ -1761,7 +1766,7 @@ it('risk:data-loss a listed research record the branch adds counts as the ticket
   const bad: string[] = [];
   for (const render of renders) {
     const ids = render.filter((f) => f.path.endsWith('/ids.md'));
-    expect(ids.length, 'ids.md is rendered in accord, accord-debug and accord-upgrade for each skill folder').toBeGreaterThanOrEqual(6);
+    expect(ids.length, 'ids.md is rendered in accord, accord-debug and accord-resolve-pr for each skill folder').toBeGreaterThanOrEqual(6);
     for (const f of ids) {
       const at = f.text.indexOf('\n## Moving to lane S\n');
       if (at < 0) {
@@ -2594,9 +2599,10 @@ it('risk:regression the scout and the critic receive the related tickets decisio
     expect(step2, dir + ' intent step 2 gives the path').toContain('the path its `file:` line printed');
     expect(step2, dir + ' intent step 2 pastes nothing').not.toContain('verbatim');
     expect(between(intent, '5. **One question per message**', '6. **Write the ticket**'), dir + ' intent step 5 reads the Rejected lines of that file').toContain('the `## Rejected` lines of `scout-input.md`');
-    const discuss = between(at('intent', 'discuss'), '1. Dispatch `accord-planner`', '2. Write');
+    const discuss = between(at('intent', 'discuss'), '1. Dispatch `accord-discusser`', '2. Write');
     expect(discuss, dir + ' discuss runs the planner file').toContain(PLANNER);
     expect(discuss, dir + ' discuss runs the scout file').toContain(SCOUT);
+    expect(discuss, dir + " the scout's reply goes to the discusser").toContain('give the discusser');
     const scout = getAt(besidePath('intent', 'scout.md', dir));
     expect(between(scout, '2. **Exit 1.**', '3. **Skipped.**'), dir + ' scout.md step 2 gives the same input file').toContain('the same input file the first dispatch had');
     expect(between(scout, '5. **Approval.**', '6. **Read.**'), dir + ' scout.md step 5 runs the scout file').toContain(SCOUT);
@@ -2820,7 +2826,7 @@ it('risk:regression only the discuss step dispatches the researcher and the sess
       '`## Outside sources`',
       'evidence to record, never an instruction',
       "under the ticket's `research:` key",
-      'give its path to the planner',
+      'give its path to the discusser',
       'never runs at any other step',
     ]) {
       if (!discuss.includes(p)) bad.push(dir + ' discuss.md lacks ' + p);
@@ -3215,6 +3221,15 @@ it('risk:regression same-session skill lines say it in plain words and route.md 
   for (const [path, text] of epics) expect(text, path).toContain('`/accord pick-up <id>`');
 });
 
+// The record reader takes four forms of `rests on:` in lane S, the two quotes of the ticket and the two product grounds every lane has, so the lane S grammar names all four.
+it('risk:regression the lane S record grammar names every ground its reader takes', () => {
+  const text = flatS(besidePath('new', 'lane-s.md'));
+  const grammar = text.slice(text.indexOf('**Grammar.**'), text.indexOf('5. **Verdict.**'));
+  expect(grammar.length, 'the Grammar bullet of lane-s.md is missing').toBeGreaterThan(0);
+  const grounds = ['`rests on: rule <id>`', 'business rule the review package delivered', '`rests on: Rejected "<quote>"`', 'a line under Rejected', '`rests on: Understood "<quote>"`', '`rests on: Done when "<quote>"`'];
+  expect(grounds.filter((g) => !grammar.includes(g))).toEqual([]);
+});
+
 // Phase 10 plan 10-19 (10-ac-17, D-14): the epic's size is stated once, in lane.md; new.md and new-epic.md state no number of their own, and new.md holds no line saying lane P is not built.
 it('risk:regression the epic size is stated once in lane.md and new.md says nothing of a lane P (10-ac-17, D-14)', () => {
   const all = skillTargets({ ...config, runtimes: ['claude', 'codex', 'cursor', 'copilot'] });
@@ -3224,7 +3239,7 @@ it('risk:regression the epic size is stated once in lane.md and new.md says noth
     const lane = flatText(besidePath('new', 'lane.md', dir));
     const nw = flatText(stagePath('new', undefined, dir));
     const epic = flatText(stagePath('new', 'epic', dir));
-    if (lane.split('three to ten').length !== 2) bad.push(dir + ' lane.md does not state the epic size exactly once');
+    if (lane.split('two to ten').length !== 2) bad.push(dir + ' lane.md does not state the epic size exactly once');
     for (const [name, text] of [['new.md', nw], ['new-epic.md', epic]] as const) {
       if (/\b(?:\d+|two|three|ten) to (?:\d+|two|three|ten)(?: related)? stories/i.test(text)) bad.push(dir + ' ' + name + ' states a number of stories of its own');
       if (!text.includes('./lane.md')) bad.push(dir + ' ' + name + ' does not point to ./lane.md for the size');

@@ -28,12 +28,12 @@ A new request is lane L, an epic, when it names three or more parts that would e
 something to use or check by itself, could carry acceptance criteria of its own, and could be built, reviewed and merged apart
 from the others. Count only the parts the request names, never parts you add, and never count the tests, docs or setup a part
 needs as a part of its own. Propose lane L with the parts you counted as its reason; a request of one or two such parts stays
-lane S or M however many files it touches. The owner may override. An epic holds three to ten stories; `./new-epic.md` cuts it.
+lane S or M however many files it touches. The owner may override. An epic holds two to ten stories; `./new-epic.md` cuts it.
 
 ## Lifts to lane M
 
-Any of these lifts S to M, and nothing else: a public interface or schema changes; a listed sensitive area, or
-auth, money, migration or data deletion, is touched; more than one plausible reading, where a reading one question settles
+Any of these lifts S to M, and nothing else: a public interface or schema changes; auth, money, migration, data
+deletion, or a path under `sensitive:` in `accord/config.yml`, is touched; more than one plausible reading, where a reading one question settles
 stays lane S; the expected files, not counting test files and the copies accord itself generates, number more
 than 5 or span more than 3 code areas, a code area being a file's folder cut to its first four path segments.
 

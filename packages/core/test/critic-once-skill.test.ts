@@ -127,6 +127,7 @@ it('risk:security the approach critique answers does not hold and accepted risk 
 });
 
 const plannerText = agents.get('.claude/agents/accord-planner.md') ?? '';
+const discusserText = agents.get('.claude/agents/accord-discusser.md') ?? '';
 
 it('risk:regression the plan critique starts each round on accord round, and runs a scoped re-check only on Re-check: (10-ac-3, D-01)', () => {
   expect(
@@ -212,8 +213,8 @@ it('risk:regression the approval view lists, on a ticket claimed before 0.4.1, e
   ).toEqual([]);
 });
 
-it('risk:regression the planner discuss mode applies the question test from ruleset 0.24.0 and keeps the test-strategy rule for an earlier ruleset (10-ac-27r, D-12, D-15)', () => {
-  const text = flat(plannerText);
+it('risk:regression the discusser applies the question test from ruleset 0.24.0 and keeps the test-strategy rule for an earlier ruleset (10-ac-27r, D-12, D-15)', () => {
+  const text = flat(discusserText);
   expect(
     lacks(text, [
       // the new half

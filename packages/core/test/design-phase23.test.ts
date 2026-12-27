@@ -194,7 +194,7 @@ it('risk:regression the design record, the README and the release notes describe
   expect(bad).toEqual([]);
 });
 
-it('risk:regression the design record, the README and the release notes say what the pane draws about stage times, agent marks and states, and what it does not show', () => {
+it('risk:regression the design record, the README and the release notes say what the pane draws about stage times, agent marks and states, and what it does not show', async () => {
   const bad: string[] = [];
   const wanted = (where: string, text: string, parts: readonly string[]): void => {
     for (const phrase of lacks(text, parts)) bad.push(`${where} lacks: ${phrase}`);
@@ -214,7 +214,7 @@ it('risk:regression the design record, the README and the release notes say what
     'accord records no money',
     "one machine's transcripts",
     'claude-hud shows context and usage',
-    'eleven accord agent types',
+    'a mark for each accord agent type',
     'four states',
     'at most four columns',
     '`auto`',
@@ -226,6 +226,10 @@ it('risk:regression the design record, the README and the release notes say what
     "session's root folder",
   ]);
   if (design.includes('task times or durations')) bad.push('docs/design.md still says the tab has no durations');
+  // the types the sentence names are the panel's own list, so a new agent changes no number here
+  const { AGENT_MARKS } = (await import(new URL('../panel/view.js', import.meta.url).href)) as { AGENT_MARKS: string[] };
+  const named = /a mark for each accord agent type \(([^)]*?)\)/.exec(paragraph('Panel'))?.[1] ?? '';
+  expect([...named.matchAll(/`([a-z-]+)`/g)].map((m) => m[1])).toEqual(AGENT_MARKS);
 
   const pane = readme.split('\n').find((line) => line.startsWith('In Claude Code, the pane beside the chat')) ?? '';
   wanted('README pane paragraph', pane, ['time each finished stage took', 'commit times', 'mark']);

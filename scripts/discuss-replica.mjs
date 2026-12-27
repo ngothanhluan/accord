@@ -33,7 +33,7 @@ const REPORT = 'discuss-replica';
 const TITLE = '# Discuss replica: the discuss stage and the approach critic after ST-LN-91';
 const description = (ticket, step) => `bench discuss-replica ${ticket} ${step}`;
 
-/** The gray-area groups of the planner's discuss mode, in its order; any other name is counted as `other`. */
+/** The gray-area groups of the discusser's reply, in its order; any other name is counted as `other`. */
 export const GROUPS = ['direction options', 'behaviour and output', 'failure and data loss', 'scope edges', 'interfaces', 'measurement rules or heuristics', 'test strategy'];
 const STEP = /^(?:discuss|scout-\d+|direction|critic-\d+|revise-\d+)$/;
 const TICKET = /^[A-Za-z]+(?:-[A-Za-z]+)*-\d+$/;
@@ -525,7 +525,7 @@ export async function main(argv, { cwd = process.cwd(), stdout = process.stdout,
 // ---- the brief (--plan) ----------------------------------------------------------------------------------------------------------
 
 const STEPS = [
-  ['discuss', 'accord-planner', 'discuss', 'planner'],
+  ['discuss', 'accord-discusser', '-', 'planner'],
   ['scout-<n>', 'accord-scout', 'question', 'scout'],
   ['direction', 'accord-planner', 'direction', 'planner'],
   ['critic-1', 'accord-critic', 'approach', 'critic'],
@@ -538,7 +538,7 @@ function writeBrief({ t, dir, bench, base, merge, mainCheckout, answers, roles }
   const folder = `${dir}/accord/tickets/${t}`;
   const diff = `${bench}/discuss-replica/${t}-r2.diff`;
   const prompts = {
-    discuss: `Mode: discuss. Ticket: ${ticket} (repository root ${dir}). Scout report: ${folder}/scout.md. Reply with every gray area the ticket leaves open, grouped as your instructions define, each in plain words with two or three options, the one you recommend first, the consequence of each, and the file and line that prompted it. Write no file.`,
+    discuss: `Ticket: ${ticket} (repository root ${dir}). Scout report: ${folder}/scout.md. Reply with every gray area the ticket leaves open, grouped as your instructions define, each in plain words with two or three options, the one you recommend first, the consequence of each, and the file and line that prompted it. Write no file.`,
     'scout-<n>': `Question: <the question, as the discuss reply names it>. Repository root ${dir}. Answer it from the code at that root, in the reply form your instructions define. Write no file.`,
     direction: `Mode: direction. Ticket: ${ticket} (repository root ${dir}; read the ticket verbatim, its Decisions included, its research records, and accord/tickets/${t}/ledger.md Rulings). Write only accord/tickets/${t}/direction.md. Return the direction report your instructions define: impact list with file:line, two or three options in ladder order lightest-that-works first, each added layer naming the criterion or constraint requiring it, one marked Recommended with its reason.`,
     'critic-1': `Mode: approach. Round 1 (whole). Ticket: ${ticket} (repository root ${dir}). Argue the strongest case against the option its ## Approach names, checked against its Vetoes, Decisions and Corrections, and its ledger Rulings at accord/tickets/${t}/ledger.md. Report findings as your instructions define. The rules of accord 0.4.1 and later apply.`,
@@ -560,7 +560,7 @@ function writeBrief({ t, dir, bench, base, merge, mainCheckout, answers, roles }
   const out = [
     `# Discuss replica brief: ${t}`,
     '',
-    "Nothing here has been dispatched. Dispatch only after the owner's recorded yes on the estimate and the ticket, from a Claude Code session opened in the main checkout, whose `.claude/agents/` hold the merged planner and critic. Dispatch each step below once, in order, with the Agent tool: the description, subagent_type, model and effort as written, and the prompt as written with its `<...>` filled in.",
+    "Nothing here has been dispatched. Dispatch only after the owner's recorded yes on the estimate and the ticket, from a Claude Code session opened in the main checkout, whose `.claude/agents/` hold the merged discusser, planner and critic. Dispatch each step below once, in order, with the Agent tool: the description, subagent_type, model and effort as written, and the prompt as written with its `<...>` filled in.",
     '',
     `Replica worktree: ${dir}`,
     `Base commit: ${base} (detached; the parent of the first \`approach: ${t}\` commit)`,

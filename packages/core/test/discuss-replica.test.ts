@@ -301,7 +301,8 @@ it('risk:regression --plan prepares the worktree and the brief at the base commi
     expect(brief).toContain('at most two approach critic rounds');
     expect(brief).toContain('No accord command runs in the replica worktree');
     expect(brief).toContain(`show ${f.merge}:accord/tickets/T-1.md`);
-    expect(brief).toMatch(/subagent_type: accord-planner\n- mode: discuss\n- model: opus\n- effort: high/);
+    expect(brief).toMatch(/subagent_type: accord-discusser\n- mode: -\n- model: opus\n- effort: high/);
+    expect(brief).not.toContain('Mode: discuss');
     expect(brief).toMatch(/subagent_type: accord-scout\n- mode: question\n- model: sonnet\n- effort: low/);
     expect(brief).toContain(`Ticket: ${bench}/discuss-replica/T-1/accord/tickets/T-1.md`);
     expect(brief).not.toContain('C:/Work/x-t-1');

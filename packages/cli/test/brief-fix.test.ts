@@ -12,6 +12,7 @@ import { claimedUnder, cleanup, gitRun, makeLaneRepo, run } from './helpers/repo
 
 const WORK_DIR_RULE = 'Work only in this folder: run every command and make every commit there, give every path as an absolute path under it, and never merge, rebase or push.';
 const ONLY = 'This is the only test command the executor runs for these findings.';
+const OS_RULE = 'An assertion that should run only on some operating systems goes in a test of its own, skipped on the others through the test runner\'s own skip; never behind an early return or a branch on the operating system inside a test.';
 const NO_COMMAND = 'No test command is configured for this fix: run only the test files you write or change.';
 const AFFECTED = CONFIG.replace(`  report: ${REPORT}\n`, `  report: ${REPORT}\n  affected: "npx vitest run {files}"\n`) + 'commits:\n  message:\n    preset: conventional\n';
 const FULL_ONLY = CONFIG.replace(`  report: ${REPORT}\n`, `  report: ${REPORT}\n  full: "npx vitest run --reporter=junit"\n`);
@@ -62,6 +63,7 @@ function expected(repo: string, dir: string, command: string[], findings = FINDI
       'Report file: ' + dir + '/.accord-reports/T-1/fix-1.md',
       ...contract(),
       ...command,
+      OS_RULE,
       'Commit rule: the first line of every commit message matches commits.message.preset conventional.',
       'Example that passes: feat(cart): add coupon field',
       'Merge commits and Revert "..." subjects are exempt.',
@@ -126,7 +128,7 @@ it('risk:regression a second fix brief gets the next fix report and tests.full i
   const full = sandbox(FULL_ONLY);
   const only = await run(['brief', 'T-1', '--fix', findingsFile(FINDINGS.join('\n') + '\n')], full);
   expect(only.code, only.err).toBe(0);
-  expect(only.out).toContain(NO_COMMAND + '\n');
+  expect(only.out).toContain(NO_COMMAND + '\n' + OS_RULE + '\n');
   for (const text of ['tests.full', 'npx vitest run', 'Test command:']) expect(only.out, text).not.toContain(text);
 
   // tests.affected with {files} and a finding that names no tracked path: the no-paths line, not the command

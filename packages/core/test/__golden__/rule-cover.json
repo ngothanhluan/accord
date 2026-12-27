@@ -139,7 +139,7 @@
       "file": "packages/core/agents/planner.md",
       "rule": "- In `discuss` mode your caller gives you the ticket path and `accord/tickets/<id>/scout.md`; this mode writes no file. Read the ticket and the code it touches, and reply with every gray area the ticket leaves open, grouped under direction options, behaviour and output, failure and data loss, scope edges, interfaces, measurement rules or heuristics, and test strategy: each in plain words with two or three options, the one it recommends first, the consequence of each, and the file and line that prompted it. Never list a gray area the Intent, criteria, Vetoes, Decisions or Corrections already settle, except one: always return at least one gray area, the test strategy (which test proves each criterion, at which layer), even when nothing else is open, because `accord gate ready` needs one gray area mapped to a Decision.",
       "cover": "rule",
-      "where": "packages/core/agents/planner.md",
+      "where": "packages/core/agents/discusser.md",
       "text": "The edge kinds empty, boundary or limit, repeat or duplicate, order, concurrent run and encoding are examples"
     },
     {
@@ -2149,6 +2149,30 @@
       "where": "packages/core/skills/accord/build-no-plan.md",
       "text": "When it refuses, do what its `next:` lines say, as step 3 of `./build.md`",
       "plan": "24-10"
+    },
+    {
+      "file": "packages/core/agents/critic.md",
+      "rule": "- In `plan` mode with no lens you are the plan checker: run every check of the fixed `plan` mode list below and give each Must and Should a `rests on:` line naming the ticket line it breaks (an ac-n, a D-nn, or a quoted Veto, Correction or Intent line); your caller may instead name lens `security`, which checks only the auth, money, migration, data deletion and `sensitive:` paths the plan touches; for a ticket claimed before the plan checker, your caller may instead name which checks of that list to run, by their place in it, and you run only those.",
+      "cover": "rule",
+      "where": "packages/core/agents/critic.md",
+      "text": "your caller may instead name lens `security`, which checks only what the plan touches of auth, money, migration, data deletion, or a path under `sensitive:` in `accord/config.yml`",
+      "plan": "24-13"
+    },
+    {
+      "file": "packages/core/skills/accord/approach.md",
+      "rule": "- risks: every critic finding the chosen option keeps, Must findings first, so the owner approves with them in view; for a ticket that touches auth, money, migration, or data deletion, each of the three failure scenarios and how it is undone;",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/approach.md",
+      "text": "for a ticket that touches auth, money, migration, data deletion, or a path under `sensitive:` in `accord/config.yml`, each of the three failure scenarios and how it is undone",
+      "plan": "24-13"
+    },
+    {
+      "file": "packages/core/agents/executor.md",
+      "rule": "- An assertion that should run only on some operating systems goes in a test of its own, skipped on the others through the test runner's own skip; never behind an early return or a branch on the operating system inside a test.",
+      "cover": "cli",
+      "where": "packages/cli/src/commands/brief.ts",
+      "text": "goes in a test of its own, skipped on the others through the test runner's own skip; never behind an early return or a branch on the operating system inside a test",
+      "plan": "24-14"
     }
   ],
   "legacy": [
@@ -2266,7 +2290,7 @@
       "file": "packages/core/agents/planner.md",
       "text": "- In `discuss` mode your caller gives you the ticket path and `accord/tickets/<id>/scout.md`; this mode writes no file. Read the ticket and the code it touches, and reply with the gray areas below, grouped under direction options, behaviour and output, failure and data loss, scope edges, interfaces, measurement rules or heuristics, and test strategy: each in plain words with two or three options, the one it recommends first, the consequence of each, and the file and line that prompted it. Never list a gray area the Intent, criteria, Vetoes, Decisions or Corrections already settle. From ruleset 0.24.0 return a gray area only when two reasonable readings give the owner different observable results, nothing on record (code, docs, ticket, Decisions, research) settles it, and the criterion's data can reach the case; label it `ask` when its answer changes the Intent, a criterion, a Veto, a public interface or data loss or security, and otherwise label it `Ruling` with a default and its cost if wrong, and list them ranked by cost if wrong, highest first. The edge kinds empty, boundary or limit, repeat or duplicate, order, concurrent run and encoding are examples that help find such cases, not a walk over every criterion, and no Ruling is written for an edge that does not apply; a criterion that something must be absent names where to look, the check and the absent result. An empty list is a valid answer. A ticket with an earlier `ruleset:` line, or none, keeps: return every open gray area and, even when nothing else is open, at least one, the test strategy (which test proves each criterion, at which layer), because `accord gate ready` needs one gray area mapped to a Decision.",
       "cover": "rule",
-      "where": "packages/core/agents/planner.md",
+      "where": "packages/core/agents/discusser.md",
       "quote": "A ticket with an earlier `ruleset:` line, or none, keeps: return every open gray area",
       "plan": "10-24"
     },
@@ -2309,7 +2333,7 @@
       "file": "packages/core/skills/accord/build-waves.md",
       "text": "`Work dir:` is this worktree, or that has no `Work dir:` line (a ticket claimed before 0.6.0, built here as before),",
       "cover": "cli",
-      "where": "packages/cli/src/commands/brief.ts:115",
+      "where": "packages/cli/src/commands/brief.ts:117",
       "quote": "'Work dir: ' + workRoot",
       "test": "packages/cli/test/worktree-task.test.ts:200",
       "plan": "10-24"
@@ -2473,6 +2497,14 @@
       "where": "packages/core/agents/critic.md",
       "quote": "A finding on data loss or security blocks in every round; write the risk only on its `rests on:` line, exactly `risk: data-loss` or `risk: security`",
       "plan": "21-07"
+    },
+    {
+      "file": "packages/core/agents/critic.md",
+      "text": "- In `plan` mode with no lens you are the plan checker: run every check of the fixed `plan` mode list below and give each Must and Should a `rests on:` line naming the ticket line it breaks (an ac-n, a D-nn, or a quoted Veto, Correction or Intent line); your caller may instead name lens `security`, which checks only the auth, money, migration, data deletion and `sensitive:` paths the plan touches; for a ticket claimed before the plan checker, your caller may instead name which checks of that list to run, by their place in it, and you run only those.",
+      "cover": "rule",
+      "where": "packages/core/agents/critic.md",
+      "quote": "for a ticket claimed before the plan checker, your caller may instead name which checks of that list to run, by their place in it, and you run only those",
+      "plan": "24-13"
     }
   ]
 }

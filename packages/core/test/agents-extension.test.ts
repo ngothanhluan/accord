@@ -253,6 +253,14 @@ describe('agents: a tool the rule of a role forbids is refused by name (11-ac-2,
     });
   }
 
+  it('risk:security a locked name that reads whole only once the groups are closed up, as Wr(x)ite() does, is refused and stands in no rendered file', () => {
+    const spelled: [RouteKey, string][] = [['scout', 'Wr(x)ite()'], ['critic', 'Wr(x)ite()'], ['planner', 'Ba(x)sh()'], ['reviewer', 'Wr(x)ite()'], ['reviewer.final', 'Wr(x)ite()']];
+    for (const [role, entry] of spelled) {
+      expect(refusedBy(role, [entry]), role).toEqual([entry]);
+      expect(renderedTools(uiAlso(role, [entry])).filter((tools) => tools.includes(entry)), role).toEqual([]);
+    }
+  });
+
   it('risk:security a lone * in an entry is refused by every role, since it stands for every tool', () => {
     for (const role of Object.keys(AGENT_LOCKS) as RouteKey[]) {
       expect(refusedBy(role, ['Read(a) * (b)']), role).toEqual(['Read(a) * (b)']);

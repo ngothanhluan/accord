@@ -162,8 +162,11 @@ function outsideGroups(entry: string, gap: string): string {
   return rest;
 }
 
-/** A piece of an entry cut at the first bracket still in it, so `Write)` reads as Write: the discusser's closed-up reading. */
+/** A piece of an entry cut at the first bracket still in it, so `Write)` reads as Write. */
 const cutAtBracket = (piece: string): string => piece.replace(/[()].*$/s, '').trim();
+
+/** The names of an entry read with its groups closed up, so `Wr(x)ite()` reads as Write. */
+const closedUpNames = (entry: string): string[] => outsideGroups(entry, '').split(',').map(cutAtBracket).flatMap((piece) => piece.split(/\s+/));
 
 /**
  * The tool names an entry stands for. A parenthesised specifier belongs to the tool before it, as the host reads `Agent(worker, researcher)`, so what it holds names nothing and each balanced group becomes a
@@ -182,9 +185,11 @@ function toolProblem(role: AgentRole, entry: string): string | undefined {
   // D-03: a server is allowed on every role, read-only ones included; the shape holds no comma or space, so it cannot carry a second tool.
   if (/^mcp__[A-Za-z0-9._*-]+$/.test(entry)) return undefined;
   if (role === 'researcher') return RESEARCHER_NO_TOOLS + fix;
-  // A lone `*` stands for every tool, the locked ones included.
-  const locked = [...AGENT_LOCKS[role], '*'].map((name) => name.toLowerCase());
-  return toolNames(entry).some((name) => locked.includes(name.toLowerCase())) ? LOCK_RULE[role] + fix : undefined;
+  const locked = AGENT_LOCKS[role].map((name) => name.toLowerCase());
+  const isLocked = (name: string): boolean => locked.includes(name.toLowerCase());
+  // A lone `*` stands for every tool, the locked ones included. It is not looked for in the closed-up reading: closing the groups can leave the `*` that ends a specifier standing alone.
+  const refused = toolNames(entry).some((name) => name === '*' || isLocked(name)) || closedUpNames(entry).some(isLocked);
+  return refused ? LOCK_RULE[role] + fix : undefined;
 }
 
 // The planner writes plan.md and direction.md, so a team may give it tools that write. The discusser writes no file, so it takes none of them, nor the planner's locked tools, nor `*`, which stands for every tool.
@@ -196,8 +201,7 @@ const NOT_FOR_DISCUSSER: readonly string[] = ['Edit', 'Write', 'MultiEdit', 'Not
  */
 function writesOrRuns(entry: string): boolean {
   const firstClose = entry.replace(/\([^)]*\)/g, ' ').split(/[()]/);
-  const closedUp = outsideGroups(entry, '').split(',').map(cutAtBracket);
-  const names = [...toolNames(entry), ...[...firstClose, ...closedUp].flatMap((piece) => piece.split(/[\s,]+/))];
+  const names = [...toolNames(entry), ...closedUpNames(entry), ...firstClose.flatMap((piece) => piece.split(/[\s,]+/))];
   return names.some((name) => NOT_FOR_DISCUSSER.includes(name.toLowerCase()));
 }
 

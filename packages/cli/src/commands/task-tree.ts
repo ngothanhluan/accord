@@ -14,7 +14,7 @@ import { sliceHomeOf } from '../load/slice-size.js';
 import { sliceOfBranch } from '../load/slices.js';
 import type { CommandContext } from '../run.js';
 import { requireTicket, taskNumber } from './lane-args.js';
-import { disposableNames, disposableOf, isGone, norm, sweepRemoved } from './leftover.js';
+import { disposableNames, disposableOf, isGone, norm, sweepForgotten, sweepRemoved } from './leftover.js';
 import { branchOf, git, gitOk, ID, listWorktrees, prepare, readRecorded, rebaseBranch, setupMarker, siblingOf, worktrees } from './worktree.js';
 import type { PrunableEntry } from './worktree.js';
 
@@ -382,8 +382,10 @@ export function taskMerge(ctx: CommandContext, id: string, task: string): number
 /**
  * `accord worktree task clean <id> <n>`: remove the task worktree (`git worktree remove`, never forced, so git refuses a folder with uncommitted work) and delete its
  * branch at the tip checked here, only when the ticket branch holds that tip; otherwise exit 1 and nothing is removed (data loss).
- * git can drop a worktree and still leave files or links behind, so what is left is swept of the disposable names, as `accord worktree clean` sweeps. `removed:` is
- * printed only for a folder that is gone; while anything stays, the line says `kept`, the branch stays too, and a later run finds the folder at the task's path.
+ * git can drop a worktree and still leave files or links behind, so what is left is swept of the disposable names, as `accord worktree clean` sweeps. That needs something to
+ * show the folder was the task's: git listed it as the task's worktree, or the task branch exists. Without either, the folder may be anyone's, and one file anywhere in it
+ * keeps all of it, as `accord worktree clean` keeps a folder git no longer lists. `removed:` is printed only for a folder that is gone; while anything stays, the line says
+ * `kept`, the branch stays too, and a later run finds the folder at the task's path.
  */
 export function taskClean(ctx: CommandContext, id: string, task: string): number {
   const { n, list } = inTicketCheckout(ctx, id, task, 'clean');
@@ -439,7 +441,7 @@ export function taskClean(ctx: CommandContext, id: string, task: string): number
   if (onDisk) {
     // read again here: a worktree made inside this folder since the list above is not this task's to empty
     const others = listWorktrees(ctx.root).map((x) => norm(x.path)).filter((p) => p !== norm(folder));
-    const left = sweepRemoved(folder, disposableNames(disposableOf(ctx, undefined)), others);
+    const left = w !== undefined || tip !== undefined ? sweepRemoved(folder, disposableNames(disposableOf(ctx, undefined)), others) : sweepForgotten(folder, others);
     if (left !== undefined) return refuse(`${slash(folder)} is still on disk: ${left}`);
   }
   if (tip !== undefined) git(ctx.root, ['update-ref', '--no-deref', '-d', 'refs/heads/' + branch, tip]);

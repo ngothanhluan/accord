@@ -1,7 +1,7 @@
 // `accord worktree task clean` prints `removed:` only for a folder that is gone. git can unregister a worktree and still leave files or links behind (a locked file,
 // npm's junctions on Windows): the command then sweeps the names the repository calls disposable, keeps everything else, and keeps the branch until the folder is
 // gone. Real git in temporary sandboxes; the `after` hook of spawnLog puts content back once `git worktree remove` ran, so the cases run on every system.
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -202,16 +202,73 @@ it("risk:data-loss task clean never sweeps a folder that is another worktree's",
   expect(has(b.ticket, BRANCH)).toBe(true);
 }, 120_000);
 
-it('risk:data-loss a folder left at the task path with no branch is swept the same way, and removed is printed only when it is gone', async () => {
+/** What a person keeps under names the repository calls disposable; no worktree of accord's ever stood here to make them spent. */
+const MINE = { 'dist/notes.md': 'the only copy\n', 'node_modules/mine/x.js': 'x\n' };
+
+/** A folder a person made at a task's path: their files, an empty folder and a link to a folder outside. Returns the check that all of it still stands. */
+function handMade(b: Box, folder: string): () => void {
+  const outside = `${b.main}-outside`;
+  writeFiles(outside, { 'keep.txt': 'keep\n' });
+  writeFiles(folder, MINE);
+  mkdirSync(`${folder}/reports`);
+  link(outside, `${folder}/shared`);
+  return () => {
+    for (const [path, text] of Object.entries(MINE)) expect(readFileSync(`${folder}/${path}`, 'utf8')).toBe(text);
+    expect(existsSync(`${folder}/reports`)).toBe(true);
+    expect(lstatSync(`${folder}/shared`).isSymbolicLink()).toBe(true);
+    expect(readFileSync(`${outside}/keep.txt`, 'utf8')).toBe('keep\n');
+  };
+}
+
+it('risk:data-loss task clean keeps a folder whole that git does not list and that has no task branch, on every run', async () => {
   const b = sandbox();
+  const whole = handMade(b, b.task(3));
+  for (let run = 1; run <= 2; run++) {
+    const r = await clean(b, 3);
+    expect(r.out, `run ${run}`).toBe(`kept task 3 of T-1: ${b.task(3)} is still on disk: dist/notes.md\n`);
+    expect(r.code).toBe(1);
+    whole();
+  }
+}, 120_000);
+
+it('risk:data-loss task clean keeps a hand-made folder whole where only a prunable record is left, its task branch gone', async () => {
+  const b = await opened();
+  rmSync(b.task(2), { recursive: true });
+  gitRun(b.ticket, 'update-ref', '-d', BRANCH);
+  const whole = handMade(b, b.task(2));
+  for (let run = 1; run <= 2; run++) {
+    const r = await clean(b);
+    expect(r.out, `run ${run}`).toContain(kept(b, 'dist/notes.md'));
+    expect(r.out).not.toContain('removed:');
+    expect(r.code).toBe(1);
+    whole();
+  }
+}, 120_000);
+
+it.each([
+  ['git still lists its missing worktree as prunable', []],
+  ['its record is pruned and only the branch is left', ['worktree', 'prune']],
+])('risk:regression task clean sweeps the disposable content of a task whose branch exists, when %s', async (_state, then) => {
+  const b = await opened();
+  rmSync(b.task(2), { recursive: true });
+  if (then.length > 0) gitRun(b.ticket, ...then);
   writeFiles(b.task(2), { 'node_modules/p/index.js': 'x\n' });
-  writeFiles(b.task(3), { 'left.txt': 'mine\n' });
-  const swept = await clean(b, 2);
-  expect(swept.out).toBe(`removed: ${b.task(2)}\n`);
+  const r = await clean(b);
+  expect(r.out).toContain(`removed: ${b.task(2)}\n`);
+  expect(r.code).toBe(0);
   expect(gone(b.task(2))).toBe(true);
-  const stays = await clean(b, 3);
-  expect(stays.out).toBe(`kept task 3 of T-1: ${b.task(3)} is still on disk: left.txt\n`);
-  expect(stays.code).toBe(1);
-  expect(readFileSync(`${b.task(3)}/left.txt`, 'utf8')).toBe('mine\n');
+  expect(has(b.ticket, BRANCH)).toBe(false);
+}, 120_000);
+
+it('risk:regression a left folder with no branch that holds only empty folders and a link is removed, and the link is not followed', async () => {
+  const b = sandbox();
+  const outside = `${b.main}-outside`;
+  writeFiles(outside, { 'keep.txt': 'keep\n' });
+  mkdirSync(`${b.task(2)}/reports`, { recursive: true });
+  link(outside, `${b.task(2)}/node_modules`);
+  const r = await clean(b);
+  expect(r.out).toBe(`removed: ${b.task(2)}\n`);
+  expect(gone(b.task(2))).toBe(true);
+  expect(readFileSync(`${outside}/keep.txt`, 'utf8')).toBe('keep\n');
   expect((await clean(b, 4)).out).toBe('removed: nothing for task 4\n');
 }, 120_000);

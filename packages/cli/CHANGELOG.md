@@ -45,7 +45,7 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - Words given to `accord record mark`, `verdict` or `close` that held two long dashes in a row kept one of them, which the record reads as its own separator. Every dash that stands alone is now written as a hyphen.
 - The lock on a role's tools now reads every tool an entry names, so an entry such as `Read(a) Bash(b)` under `agents.scout.tools` is no longer let through.
 - A review finding closed as an accepted risk or an ambiguous criterion was still counted as open in `accord show` and the pane. It now counts as deferred.
-- `accord worktree task clean` printed `removed:` for a folder that stayed on disk. It now removes the disposable files git leaves and says `removed:` only when the folder is gone.
+- `accord worktree task clean` printed `removed:` for a folder that stayed on disk. It now removes the disposable files git leaves and says `removed:` only when the folder is gone. A folder at the task's path that git does not list and that has no task branch is not swept: it goes only when it holds nothing but links and empty folders.
 - The upgrade skill loaded `ids.md` and `failure.md`, which its own rules told the agent not to use. It no longer does, and an upgrade removes the copies nobody edited.
 - The text now says an epic is split into two to ten stories, as the command allows. It said three to ten.
 - The lane S text now names all four grounds a review finding may rest on, `rule <id>` and `Rejected "<quote>"` included, which the command already accepted.

@@ -3,6 +3,7 @@
 import { matches } from '../gate/scope.js';
 import { configLists } from '../load/config.js';
 import { LEGACY_ID } from '../lint/ids.js';
+import { FULL_SHA } from '../model/sha.js';
 import { isTestFile } from './candidates.js';
 import { expandPath } from './check.js';
 import { otherPath, parseScoutReport } from './report.js';
@@ -121,8 +122,6 @@ export function ticketTruth(input: { ticket: string; commits: readonly (readonly
   return [...kept].sort(byCodePoint);
 }
 
-const SHA = /^[0-9a-f]{40,64}$/;
-
 /**
  * R9, T-09-11: the git argument lists (the CLI runs each with `--literal-pathspecs`, no shell) that find a ticket's truth. The id must be a ticket id; every `log` turns the signature display off and puts `--end-of-options` before
  * the ref; a sha is checked to be hex before it enters a list. `commits` lists the first-parent commits of the ref that touch the ticket's folder, newest first; `diff(sha)` is one commit against its first parent; `scoutAdd` is the newest
@@ -131,7 +130,7 @@ const SHA = /^[0-9a-f]{40,64}$/;
 export function ticketTruthArgs(ref: string, id: string): { commits: string[]; diff: (sha: string) => string[]; scoutAdd: string[]; tracked: (sha: string) => string[]; trackedBefore: (sha: string) => string[] } {
   if (!LEGACY_ID.test(id) || id.includes('..')) throw new Error('not a ticket id: ' + id);
   const sha = (value: string): string => {
-    if (!SHA.test(value)) throw new Error('not a commit id: ' + value);
+    if (!FULL_SHA.test(value)) throw new Error('not a commit id: ' + value);
     return value;
   };
   const log = ['-c', 'log.showSignature=false', 'log', '--no-show-signature'];

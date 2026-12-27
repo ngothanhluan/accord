@@ -11,7 +11,7 @@ import { fetchPullHead, holdsStart } from './pull-ref.js';
 import { cloneOf, commitOf, isAncestor, recordsOf, sliceHomeOf, sliceTipOf } from './slice-size.js';
 import type { Find } from './slice-size.js';
 
-const FULL_SHA = /^[0-9a-f]{40}$/;
+const SHA_40 = /^[0-9a-f]{40}$/;
 
 /** What `gh pr view` says about a pull request: its head commit, its state, the branch it was opened from and its number. */
 export interface PrHeadRead {
@@ -33,7 +33,7 @@ export function prHead(root: string, pr: number, slug?: string, env: NodeJS.Proc
     return { error: err instanceof SyntaxError ? 'gh printed no JSON' : ghFirstLine(err) };
   }
   if (view === null || typeof view !== 'object') return { error: 'gh printed no pull request' };
-  if (typeof view.headRefOid !== 'string' || !FULL_SHA.test(view.headRefOid)) return { error: 'gh printed no head commit' };
+  if (typeof view.headRefOid !== 'string' || !SHA_40.test(view.headRefOid)) return { error: 'gh printed no head commit' };
   if (view.number !== pr) return { error: `gh answered for pull request ${String(view.number).slice(0, 20)}, not ${pr}` };
   return {
     head: view.headRefOid,
@@ -63,7 +63,7 @@ const PULLS_JQ = '[.[] | {number: .number, state: .state}]';
  * no open pull request holds the commit. The number is a whole number of one to nine digits, so a line built from it can be given back to `accord pr link`.
  */
 export function openPrHoldingTip(root: string, tip: string, slug?: string, env: NodeJS.ProcessEnv = {}): number | undefined {
-  if (!FULL_SHA.test(tip)) return undefined;
+  if (!SHA_40.test(tip)) return undefined;
   try {
     const list: unknown = JSON.parse(ghRun(root, ['api', `repos/{owner}/{repo}/commits/${tip}/pulls`, '--jq', PULLS_JQ], env, slug));
     if (!Array.isArray(list)) return undefined;
@@ -105,7 +105,7 @@ export function recordedStart(root: string, snapshot: RepoSnapshot, id: string, 
  * refuse, adopt, delete or hide anything, so a ticket with no record keeps the behaviour it always had.
  */
 export function branchIsSlice(dir: string, tip: string, start: string | undefined): 'yes' | 'no' | 'unknown' {
-  if (start === undefined || !FULL_SHA.test(start)) return 'unknown';
+  if (start === undefined || !SHA_40.test(start)) return 'unknown';
   try {
     execFileSync('git', ['merge-base', '--is-ancestor', '--end-of-options', start, tip], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] });
     return 'yes';
@@ -128,7 +128,7 @@ function withoutOwnRecords(dir: string, config: RepoSnapshot['config'], id: stri
     try {
       const [parents = '', subject = ''] = read(['-c', 'log.showSignature=false', 'log', '--no-show-signature', '-1', '--format=%P%n%s', tip]).split('\n');
       const parent = parents.trim();
-      if (!FULL_SHA.test(parent)) return tip;
+      if (!SHA_40.test(parent)) return tip;
       const files = read(['diff-tree', '--no-commit-id', '--name-only', '-r', tip]).split('\n').filter((f) => f !== '');
       if (files.length === 0 || !files.every((f) => f === ledger || SLICE_RECORD_FILE.exec(f)?.[1] === id)) return tip;
       const accords = files.length === 1 && isSliceRecordSubject(config, id, subject);
@@ -148,7 +148,7 @@ function withoutOwnRecords(dir: string, config: RepoSnapshot['config'], id: stri
  */
 export function sliceHolds(root: string, snapshot: RepoSnapshot, id: string, n: number, head: string, repo?: string, options: HoldsOptions = {}): SliceHolds {
   try {
-    if (!FULL_SHA.test(head)) return { verdict: 'unknown', why: 'the pull request head is no full commit sha' };
+    if (!SHA_40.test(head)) return { verdict: 'unknown', why: 'the pull request head is no full commit sha' };
     const dir = repo === undefined ? root : cloneOf(root, snapshot, repo, options.find);
     if (dir === undefined) return { verdict: 'unknown', why: `no clone of ${repo} on this machine` };
     if (commitOf(dir, head) !== head) {

@@ -137,6 +137,6 @@ describe('windows.yml and ci.yml (D-01, D-02)', () => {
     for (const job of Object.values(ci.jobs)) {
       expect(String(job['runs-on'])).not.toBe('windows-latest');
     }
-    expect(ci.jobs['ci-ok'].needs).toEqual(['static', 'test', 'examples', 'macos']);
+    expect(ci.jobs['ci-ok'].needs).toEqual(['static', 'test', 'examples', 'macos', 'git239']);
   });
 });

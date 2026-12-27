@@ -6,7 +6,7 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { accordJobOf, ciVerdict, requiredLine, usableBranch, workflowNameOf } from '@accord-dev/accord-core';
+import { FULL_SHA, accordJobOf, ciVerdict, requiredLine, usableBranch, workflowNameOf } from '@accord-dev/accord-core';
 import type { CiRun, CiVerdict, Read, WaitVerdict } from '@accord-dev/accord-core';
 import { UsageError } from '../load/fs.js';
 import { ghFirstLine, ghRun } from '../load/gh.js';
@@ -47,7 +47,7 @@ function commitOf(root: string, arg: string | undefined): string {
   } catch {
     throw new UsageError(arg === undefined ? 'this repository has no commit to wait for' : `not a commit of this repository: ${arg}`);
   }
-  if (!/^[0-9a-f]{40,64}$/.test(out)) throw new UsageError('git did not name a commit');
+  if (!FULL_SHA.test(out)) throw new UsageError('git did not name a commit');
   return out;
 }
 

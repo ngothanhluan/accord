@@ -58,7 +58,8 @@ function verbOf(argv: string[]): string {
 }
 
 // Phase 08.9 D-03: every fixture below is read by the batch and by the per-ticket oracle, and the two must agree.
-it('risk:regression gitClaimFactsMany answers every ticket as gitClaimFacts does (D-03)', () => {
+// The fixtures stand in four cases, so that each stays well under the time limit on a Windows host.
+it('risk:regression gitClaimFactsMany answers as gitClaimFacts does for no claim, one claim and claim subjects alike in part', () => {
   // fixture 1: no claim commit at all
   same(base(['T-1', 'T-2']), { 'T-1': 'none', 'T-2': 'none' });
 
@@ -80,7 +81,9 @@ it('risk:regression gitClaimFactsMany answers every ticket as gitClaimFacts does
   commitMsg(prefixes, 'claim: T-100 retried', at(3), true);
   commitMsg(prefixes, 'claim: T-1', at(4), true);
   same(prefixes, { 'T-1': 'claim', 'T-10': 'claim', 'T-2': 'none', 'T-100': 'none' });
+});
 
+it('risk:regression gitClaimFactsMany answers as gitClaimFacts does for claims on two branches, with no default ref and off the default ref', () => {
   // fixture 5: one id claimed on two branches whose claim commits are not ancestor-related, both merged into main by merge commits
   const twice = base(['T-1', 'T-2']);
   gitRun(twice, 'switch', '-q', '-c', 'branch-a');
@@ -107,7 +110,9 @@ it('risk:regression gitClaimFactsMany answers every ticket as gitClaimFacts does
   gitRun(onBranch, 'switch', '-q', '-c', 'ticket-2');
   commitMsg(onBranch, 'claim: T-2', at(2), true);
   same(onBranch, { 'T-1': 'claim', 'T-2': 'claim' });
+});
 
+it('risk:regression gitClaimFactsMany answers as gitClaimFacts does for a missing config and for a ruleset at the claim or after it', () => {
   // fixture 8: accord/config.yml missing at one ticket's claim commit, beside two good ids: that id alone is an error
   const noConfig = base(['T-1', 'T-2', 'T-3']);
   commitMsg(noConfig, 'claim: T-1', at(1), true);
@@ -145,7 +150,9 @@ it('risk:regression gitClaimFactsMany answers every ticket as gitClaimFacts does
   commitMsg(merged, 'claim: T-2', at(3), true);
   mergeMsg(merged, 'side', 'merge side');
   same(merged, { 'T-1': 'claim', 'T-2': 'claim' });
+});
 
+it('risk:regression gitClaimFactsMany answers as gitClaimFacts does where a merge hides one side, and when the tickets are read in chunks', () => {
   // Phase 08.9 D-03 fixture (l): a merge that keeps the ticket branch's copy of one ticket file while the other side wrote a ruleset: line into it, and a mix of the other (the batched ruleset read must follow one side for T-1 only)
   const l = fixtureL();
   same(l.repo, { 'T-1': 'claim', 'T-2': 'claim' });

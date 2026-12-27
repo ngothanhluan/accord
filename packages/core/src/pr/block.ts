@@ -1,6 +1,7 @@
 // GitHub #523: accord's part of a pull request body is one marked block, so a later run can replace it without touching what a person wrote around it. The block carries the head it was made from;
 // `accord pr` writes it, and the commands that keep it current read the head back and replace only the span between the markers. Pure: no file, no git.
 import { workOf } from '../gate/work.js';
+import { FULL_SHA } from '../model/sha.js';
 import type { RepoSnapshot, RoundFinding } from '../model/snapshot.js';
 import { plain, quoteMentions, quoteReferences } from './template.js';
 
@@ -9,7 +10,6 @@ export const ACCORD_BEGIN = '<!-- accord:begin head=';
 /** The line that closes the block. */
 export const ACCORD_END = '<!-- accord:end -->';
 
-const HEAD = /^[0-9a-f]{40,64}$/;
 const BEGIN_LINE = /^<!-- accord:begin head=([^\s>]*) -->$/;
 
 /** The text of a body line without its line end (a `\r` before the `\n` belongs to the end, not to the text). */
@@ -20,7 +20,7 @@ const bare = (line: string): string => (line.endsWith('\r') ? line.slice(0, -1) 
  * characters, else this throws: a block that names no usable head could never be regenerated.
  */
 export function renderBlock(head: string, parts: readonly string[]): string {
-  if (!HEAD.test(head)) throw new Error('the head of the block is not a commit sha: ' + head.slice(0, 80));
+  if (!FULL_SHA.test(head)) throw new Error('the head of the block is not a commit sha: ' + head.slice(0, 80));
   // a part is text from the branch: a line of it that reads as a marker is escaped, so it can neither close the block early nor start a second one
   const body = parts.map((p) => p.replace(/\s+$/, '').replace(/^<!-- accord:/gm, '\\<!-- accord:')).filter((p) => p !== '');
   return [`${ACCORD_BEGIN}${head} -->`, ...(body.length === 0 ? [] : [body.join('\n\n')]), ACCORD_END].join('\n');
@@ -49,7 +49,7 @@ function pairOf(lines: readonly string[]): { begin: number; end: number; head: s
   if (ends.length === 0) return { refused: 'the body holds an accord begin line and no end line' };
   if (ends[0].at < begins[0].at) return { refused: 'the accord end line comes before the begin line' };
   const head = begins[0].head;
-  if (head === undefined || !HEAD.test(head)) return { refused: 'the accord begin line names no head of 40 to 64 lower-case hex characters' };
+  if (head === undefined || !FULL_SHA.test(head)) return { refused: 'the accord begin line names no head of 40 to 64 lower-case hex characters' };
   return { begin: begins[0].at, end: ends[0].at, head };
 }
 

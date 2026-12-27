@@ -4,6 +4,7 @@ import { unfinishedChildren } from '../cycle/report.js';
 import { byStart } from '../cycle/spec.js';
 import type { CycleFile } from '../cycle/spec.js';
 import { LEGACY_ID } from '../lint/ids.js';
+import { FULL_SHA } from '../model/sha.js';
 import { printable } from '../product/lines.js';
 import { isTerminalStatus } from '../status/closed.js';
 import { cmpId } from '../status/dashboard.js';
@@ -199,13 +200,11 @@ export interface ClaimRefFact {
 /** What a fix says for a local branch whose tip git did not give as a hash. */
 export const NO_COMMAND_TIP = 'the branch tip could not be read as a hash, so no delete command is printed; delete it by hand';
 
-const TIP_HASH = /^[0-9a-f]{40,64}$/;
-
 /** Issue #341 D-07c: what a fix says for a branch whose ticket id was guessed among several candidates the name can carry. */
 export const NO_COMMAND_GUESS = 'the ticket id was guessed from a name that can carry more than one id, so no delete command is printed; read the branch with git log and delete it by hand only if nobody works on it';
 
 /** The repository's local branch delete (conventions.md): `git update-ref -d` pinned to the tip this audit read, never `git branch -D`. `--no-deref`: an alias is deleted by its own name and the branch it points at stays. */
-const deleteLocal = (r: ClaimRefFact): string | undefined => (TIP_HASH.test(r.sha) ? `git update-ref --no-deref -d refs/heads/${r.name} ${r.sha}` : undefined);
+const deleteLocal = (r: ClaimRefFact): string | undefined => (FULL_SHA.test(r.sha) ? `git update-ref --no-deref -d refs/heads/${r.name} ${r.sha}` : undefined);
 
 /**
  * D-03, D-06: `branch-orphan` for a claim ref whose ticket exists nowhere, `claim-unpushed` for a local claim branch never pushed whose tip is older than `stale_days` (strictly).

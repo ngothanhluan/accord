@@ -1,4 +1,5 @@
 // What `accord ci <id> --only-accord` reads out of the accord run: the verdict its jobs give, and the failing rules of the failed log. Both are pure; `cli/test/ci-only-accord.test.ts` takes them through the command.
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { accordRunVerdict, deletionLine, failingRules } from '../src/index.js';
 import { workflowYml } from '../src/scaffold/workflow.js';
@@ -127,5 +128,21 @@ describe('the failing rules of the failed log', () => {
     expect(found.startsWith('bad xxx'), found).toBe(true);
     expect(found).toHaveLength(200);
     expect(/[\p{Cc}\p{Cf}]/u.test(found)).toBe(false);
+  });
+});
+
+describe('the comments of the accord workflow', () => {
+  // The number of a decision, a threat or a finding, or of a plan: none of them opens for a reader of the workflow, and a team numbers its own decisions the same way.
+  const PRIVATE = /(?<![\w-])(?:D-\d+|L-\d{2}|T-\d+(?:\.\d+)*-\d+|(?:CR|WR|IN)-\d+|RVT-\d+|999\.\d+)(?![\w-])|(?<![\w.-])\d+(?:\.\d+)*-ac-\d+|\bPhase \d+|\bplan \d+\b/;
+  // A line that names a public ticket is left out: every reader can open that ticket and the decisions it holds.
+  const PUBLIC = /\b(?:ST|BUG)-LN-\d+\b/;
+  const citing = (text: string): string[] => text.split(/\r?\n/).filter((l) => PRIVATE.test(l) && !PUBLIC.test(l)).map((l) => l.trim());
+
+  it('risk:regression the generated workflow, and the workflow file of this repository, hold no private planning id, and keep the line that names a public ticket', () => {
+    const own = readFileSync(new URL('../../../.github/workflows/accord.yml', import.meta.url), 'utf8');
+    for (const [name, text] of [['generated', workflowYml('@x/accord', '1.2.3')], ['accord.yml', own]] as const) {
+      expect.soft(citing(text), name).toEqual([]);
+      expect(text, name).toContain('dropped its lane after approval (ST-LN-58 ');
+    }
   });
 });

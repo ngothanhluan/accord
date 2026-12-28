@@ -1,6 +1,5 @@
 {
   "strings": {
-    "packages/core/src/scaffold/workflow.ts": 3,
     "packages/core/src/tickets/split.ts": 1
   },
   "panel": {

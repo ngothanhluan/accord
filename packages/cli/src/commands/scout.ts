@@ -169,6 +169,15 @@ const GIT = { encoding: 'utf8' as const, stdio: ['ignore', 'pipe', 'pipe'] as ['
 /** One git call in `root` with literal pathspecs and no signature output; a failure throws with git's own message. */
 const gitIn = (root: string, args: string[]): string => execFileSync('git', ['--literal-pathspecs', '-c', 'log.showSignature=false', ...args], { cwd: root, ...GIT });
 
+/** The index entries of `paths` as `git ls-files --stage -z` prints them; empty when the index holds none of them. */
+const indexEntries = (root: string, paths: string[]): string => gitIn(root, ['ls-files', '--stage', '-z', '--', ...paths]);
+
+/** Puts the index entries of `paths` back to `entries`, what `indexEntries` read before: a path that had none gets none, and a staged version or a staged deletion is staged again. */
+function restoreIndex(root: string, paths: string[], entries: string): void {
+  gitIn(root, ['update-index', '--force-remove', '--', ...paths]);
+  if (entries !== '') execFileSync('git', ['update-index', '-z', '--index-info'], { cwd: root, ...GIT, input: entries, stdio: ['pipe', 'pipe', 'pipe'] });
+}
+
 const firstLine = (e: unknown): string => String((e as { stderr?: string }).stderr ?? e).trim().split('\n')[0];
 
 /** `refs/remotes/origin/main` or `refs/heads/main` as the branch name a person types. */
@@ -250,15 +259,18 @@ function saveReport(ctx: CommandContext, id: string, bytes: Buffer, target: stri
     if ((e as { code?: string }).code === 'EEXIST') return refuseExists();
     throw e;
   }
-  // every file below is ours (none existed a moment ago): a failure takes each back out of the index and the folder
+  // `written` holds only what this run created, since another session may create a record at any time: a failure takes those files back out of the folder and leaves every other one
   const written: string[] = [rel];
+  let indexBefore: string | undefined; // their index entries before `git add`; undefined while the index is untouched
   const runsDir = join(target, 'accord', 'tickets', id, 'scout-runs');
   const madeRunsDir = runs.length > 0 && lstatSync(runsDir, { throwIfNoEntry: false }) === undefined;
   const undo = (): void => {
-    try {
-      gitIn(target, ['rm', '-q', '--cached', '--ignore-unmatch', '--', ...written]);
-    } catch {
-      // the index was never touched
+    if (indexBefore !== undefined) {
+      try {
+        restoreIndex(target, written, indexBefore);
+      } catch {
+        // git cannot write the index (another process holds its lock): it is left as it is
+      }
     }
     for (const w of written) rmSync(join(target, ...w.split('/')), { force: true });
     if (madeRunsDir) {
@@ -272,8 +284,14 @@ function saveReport(ctx: CommandContext, id: string, bytes: Buffer, target: stri
   try {
     if (runs.length > 0) mkdirSync(runsDir, { recursive: true });
     for (const r of runs) {
+      try {
+        writeFileSync(join(target, ...r.rel.split('/')), r.text, { flag: 'wx' });
+      } catch (e) {
+        // only `EEXIST` says the file is somebody else's; after any other failure what lies there is the part this run wrote
+        if ((e as { code?: string }).code !== 'EEXIST') written.push(r.rel);
+        throw e;
+      }
       written.push(r.rel);
-      writeFileSync(join(target, ...r.rel.split('/')), r.text, { flag: 'wx' });
     }
   } catch (e) {
     undo();
@@ -284,6 +302,7 @@ function saveReport(ctx: CommandContext, id: string, bytes: Buffer, target: stri
   try {
     const message = join(folder, 'message.txt');
     writeFileSync(message, renderSubject(ctx.snapshot.config, 'scout', id, '') + '\n');
+    indexBefore = indexEntries(target, written);
     gitIn(target, ['add', '--', ...written]);
     gitIn(target, ['commit', '-q', '-F', message, '--cleanup=verbatim', '--', ...written]);
   } catch (e) {

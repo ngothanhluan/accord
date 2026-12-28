@@ -2173,6 +2173,22 @@
       "where": "packages/cli/src/commands/brief.ts",
       "text": "goes in a test of its own, skipped on the others through the test runner's own skip; never behind an early return or a branch on the operating system inside a test",
       "plan": "24-14"
+    },
+    {
+      "file": "packages/core/skills/accord/review-security.md",
+      "rule": "with no earlier round in its stretch, a ticket's only round for one, is asked like any round: follow the steps above for it.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/review-security.md",
+      "text": "a ticket's only round for one, is asked like any round: follow the steps above for it.",
+      "plan": "25-25"
+    },
+    {
+      "file": "packages/core/skills/accord/review-security.md",
+      "rule": "- They also refuse a round section, a final review that follows a round of its stretch excepted, with no `Security:` line. The refusal says the package had no trigger: write `Security: no pattern matched` and commit.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/review-security.md",
+      "text": "They also refuse a round section with no `Security:` line, an exempt final review excepted.",
+      "plan": "25-25"
     }
   ],
   "legacy": [
@@ -2505,6 +2521,14 @@
       "where": "packages/core/agents/critic.md",
       "quote": "for a ticket claimed before the plan checker, your caller may instead name which checks of that list to run, by their place in it, and you run only those",
       "plan": "24-13"
+    },
+    {
+      "file": "packages/core/skills/accord/review-security.md",
+      "text": "A ticket claimed before 0.7.0 keeps its earlier rules.",
+      "cover": "rule",
+      "where": "packages/core/skills/accord/review-security.md",
+      "quote": "A ticket claimed before 0.7.0 keeps its earlier rules,",
+      "plan": "25-25"
     }
   ]
 }

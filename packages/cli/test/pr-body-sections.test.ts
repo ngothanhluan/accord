@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { earlierSlicesSection, ownerAcceptsSection } from '@accord-dev/accord-core';
+import { earlierSlicesSection, earlierSlicesWarning, ownerAcceptsSection } from '@accord-dev/accord-core';
 import { CONFIG } from '../../../test/helpers/lane.js';
 import { cleanup, commitAll, commitMsg, gitRun, makeLaneRepo, run, writeFiles } from './helpers/repo.js';
 import { claimedRepo, codeCommit, REVIEW, SLICES } from './helpers/review-budget.js';
@@ -151,8 +151,8 @@ it('risk:regression a slice that changes a file slice 1 delivered gets Earlier s
   const r = await run(['pr', 'T-1', '--slice', '2'], repo);
   expect(r.code, r.out + r.err).toBe(0);
   const text = block(repo);
-  expect(text).toContain('Earlier slices touched\n\nslice 1 (not merged yet): `src/a.ts`\n');
-  expect(text).toContain("A change to a file an earlier slice delivered is a warning only. While slice 1's pull request is open, the change belongs on that slice's branch, merged forward.");
+  expect(text).toContain('Earlier slices touched\n\nslice 1 (not seen on the default branch): `src/a.ts`\n');
+  expect(text).toContain("A change to a file an earlier slice delivered is a warning only. While slice 1's pull request is open, the change belongs on that slice's branch, merged forward; once it was merged by a squash, the change belongs here.");
   // the earlier slices section follows the slice block
   expect(text.indexOf('Slice 2 of 3')).toBeLessThan(text.indexOf('Earlier slices touched'));
 }, 300_000);
@@ -191,8 +191,44 @@ it('risk:regression a ticket claimed before 0.34.0 gets no Earlier slices touche
 it('risk:regression earlierSlicesSection says cannot tell for a fact with an error, prints nothing for none, and escapes a file name that holds backticks or markup', () => {
   expect(earlierSlicesSection([])).toEqual([]);
   expect(earlierSlicesSection({ error: 'git has no branch for slice 1 <x> @someone' })).toEqual(['Earlier slices touched', '', '(cannot tell: git has no branch for slice 1 \\<x> `@someone`)']);
-  expect(earlierSlicesSection([{ slice: 1, files: ['src/we`ird.ts', 'b.ts'], merged: false }])[2]).toBe('slice 1 (not merged yet): ``src/we`ird.ts``, `b.ts`');
+  expect(earlierSlicesSection([{ slice: 1, files: ['src/we`ird.ts', 'b.ts'], merged: false }])[2]).toBe('slice 1 (not seen on the default branch): ``src/we`ird.ts``, `b.ts`');
 });
+
+const FIRST = 'A change to a file an earlier slice delivered is a warning only.';
+const TWO = `${FIRST} While the pull requests of slices 1 and 2 are open, the change belongs on those slices' branches, merged forward; for a slice that was merged by a squash, the change belongs here.`;
+
+it('risk:regression the sentence on unseen earlier slices reads for none, one, two and three of them, and the section of two unseen slices ends with it', () => {
+  expect(earlierSlicesWarning([])).toBe(FIRST);
+  expect(earlierSlicesWarning([1])).toBe(`${FIRST} While slice 1's pull request is open, the change belongs on that slice's branch, merged forward; once it was merged by a squash, the change belongs here.`);
+  expect(earlierSlicesWarning([1, 2])).toBe(TWO);
+  expect(earlierSlicesWarning([1, 2, 3])).toBe(TWO.replace('slices 1 and 2', 'slices 1, 2 and 3'));
+  const two = earlierSlicesSection([{ slice: 1, files: ['a.ts'], merged: false }, { slice: 2, files: ['b.ts'], merged: false }]);
+  expect(two.slice(2)).toEqual(['slice 1 (not seen on the default branch): `a.ts`', 'slice 2 (not seen on the default branch): `b.ts`', '', TWO]);
+});
+
+it('risk:regression slice 1 squash merged on origin with its branch deleted reads not seen on the default branch in the review package and in the pull request body, with the sentence of earlierSlicesWarning in both', async () => {
+  const repo = stacked({ touch: true });
+  // the squash: one new commit on the default branch with slice 1's content and no tie to its tip; the branch of slice 1 is gone, its pull request head is what origin keeps
+  const tip = gitRun(repo, 'rev-parse', 't/T-1').trim();
+  const squash = gitRun(repo, '-c', 'user.email=fixture@example.invalid', '-c', 'user.name=fixture', 'commit-tree', `${tip}^{tree}`, '-p', DEFAULT, '-m', 'slice one (#7)').trim();
+  gitRun(repo, 'update-ref', DEFAULT, squash);
+  gitRun(repo, 'update-ref', 'refs/accord/pull/7', tip);
+  gitRun(repo, 'update-ref', '-d', 'refs/heads/t/T-1');
+  writeFiles(repo, { [LEDGER]: RULINGS + '\n## Slices\n- slice 1 pr #7\n' });
+  commitMsg(repo, 'the pull request of slice 1');
+  const pr = await run(['pr', 'T-1', '--slice', '2'], repo);
+  expect(pr.code, pr.out + pr.err).toBe(0);
+  expect(block(repo)).toContain('slice 1 (not seen on the default branch): `src/a.ts`\n');
+  const review = await run(['review-package', 'T-1'], repo);
+  expect(review.code, review.out + review.err).toBe(0);
+  expect(review.out).toContain('slice 1 (not seen on the default branch): src/a.ts');
+  const sentence = earlierSlicesWarning([1]);
+  expect(block(repo)).toContain(sentence);
+  expect(review.out).toContain(sentence);
+  // the tip came from the pull request head, so the list holds what slice 1 delivered and no file counted for want of it
+  expect(review.out).not.toContain('cannot be read');
+  expect(review.out).not.toContain('src/two.ts — criteria');
+}, 300_000);
 
 it('risk:regression the slice pull request of a stack one branch carries drops the Slice n of m block and the title suffix, and the same ticket without the later task keeps both', async () => {
   const repo = stacked({ touch: false, ledger: '\n## Tasks\n- task 3 done abc1234\n' });

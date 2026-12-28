@@ -1,8 +1,9 @@
-// GitHub #523 (item 3): a later slice that changes a file an earlier slice delivered is named in the later slice's review package, as `## Earlier slices touched`, with `not merged yet` while the earlier slice's branch is not
-// in the default branch. A ticket claimed before SLICE_CHECKS_FROM (0.34.0, mocked below as the running release) gets nothing. Real git in temporary sandboxes.
+// GitHub #523 (item 3): a later slice that changes a file an earlier slice delivered is named in the later slice's review package, as `## Earlier slices touched`, with `not seen on the default branch` while the default branch does
+// not hold the earlier slice's tip. A ticket claimed before SLICE_CHECKS_FROM (0.34.0, mocked below as the running release) gets nothing. Real git in temporary sandboxes.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
+import { earlierSlicesWarning } from '@accord-dev/accord-core';
 import { cleanup, commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
 import { claimedRepo, codeCommit, SLICES } from './helpers/review-budget.js';
 
@@ -42,7 +43,7 @@ function twoSlices(pin: string, more: (repo: string) => void = () => undefined):
   return repo;
 }
 
-it("risk:regression a slice that changes a file slice 1 delivered prints `## Earlier slices touched` with `slice 1 (not merged yet): <file>` in its review package (#523 item 3)", async () => {
+it("risk:regression a slice that changes a file slice 1 delivered prints `## Earlier slices touched` with `slice 1 (not seen on the default branch): <file>` in its review package (#523 item 3)", async () => {
   const repo = twoSlices('0.34.0', (r) => {
     writeFiles(r, { 'src/a.ts': 'export const a = "fixed in slice two";\n' });
     commitMsg(r, 'fix: slice one code, on slice two');
@@ -51,9 +52,9 @@ it("risk:regression a slice that changes a file slice 1 delivered prints `## Ear
   expect(r.code, r.out + r.err).toBe(0);
   const text = section(r.out);
   expect(text, r.out).toBeDefined();
-  expect(text?.split('\n')[2]).toBe('slice 1 (not merged yet): src/a.ts — criteria: `@ac-1` export writes a csv');
-  expect(text).toContain('a warning only');
-  expect(text).toContain('belongs on its branch, merged forward');
+  expect(text?.split('\n')[2]).toBe('slice 1 (not seen on the default branch): src/a.ts — criteria: `@ac-1` export writes a csv');
+  expect(text).toContain(`${earlierSlicesWarning([1])} The round whose range first holds such a change runs the slice-integration lens`);
+  expect(text).toContain("belongs on that slice's branch, merged forward");
   expect(text).toContain("this slice's verify judges those slices' criteria again");
   // the section follows the Rulings section
   expect(r.out.indexOf('\n' + HEADING + '\n')).toBeGreaterThan(r.out.indexOf('## Rulings that name a file'));
@@ -80,6 +81,7 @@ it("risk:regression slice 1's tip already in the default branch reads `slice 1 (
   const r = await run(['review-package', 'T-1'], repo);
   expect(r.code, r.out + r.err).toBe(0);
   expect(section(r.out)?.split('\n')[2], r.out).toBe('slice 1 (merged): src/a.ts — criteria: `@ac-1` export writes a csv');
+  expect(section(r.out)).toContain('A change to a file an earlier slice delivered is a warning only. The round whose range first holds such a change runs the slice-integration lens');
 }, 300_000);
 
 it("risk:regression a ticket record and a generated path both slices change are not files slice 1 delivered, so the package has no section (#523 item 3)", async () => {
@@ -104,7 +106,7 @@ it("risk:data-loss an earlier slice whose branch and pull request cannot be read
   // the section says first, in warning lines, that slice 1 was read wider than it is, then lists it
   const lines = (section(r.out) ?? '').split('\n');
   expect(lines[2], r.out).toBe("warning: slice 1's branch and pull request cannot be read; every file this slice changes is counted as touching it");
-  expect(lines, r.out).toContain('slice 1 (not merged yet): src/a.ts, src/two.ts — criteria: `@ac-1` export writes a csv');
+  expect(lines, r.out).toContain('slice 1 (not seen on the default branch): src/a.ts, src/two.ts — criteria: `@ac-1` export writes a csv');
 }, 300_000);
 
 it('risk:compat a ticket claimed before SLICE_CHECKS_FROM gets no `## Earlier slices touched` section, though slice 2 changes slice 1\'s file (#523 item 3)', async () => {

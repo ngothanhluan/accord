@@ -63,7 +63,7 @@ it('risk:regression round 1 of slice 2, which changed slice 1\'s file, prints th
   expect(lenses).toContain('Earlier slices touched');
   // round 1 of slice 1 ran the other lenses already: only this lens is printed again
   expect(lenses).not.toContain('### Lens smell');
-  expect(r.out).toContain('slice 1 (not merged yet): src/a.ts — criteria: `@ac-1` export writes a csv');
+  expect(r.out).toContain('slice 1 (not seen on the default branch): src/a.ts — criteria: `@ac-1` export writes a csv');
 
   const untouched = twoSlices('0.34.0', false);
   const u = await run(['review-package', 'T-1'], untouched);
@@ -118,7 +118,7 @@ it('risk:regression accord review-package --lens slice-integration --round <k> w
   const r = await run(['review-package', 'T-1', '--lens', 'slice-integration', '--round', '2'], repo);
   expect(r.code, r.out + r.err).toBe(0);
   expect(r.out).toContain(HEADING);
-  expect(r.out).toContain('slice 1 (not merged yet): src/a.ts — criteria: `@ac-1` export writes a csv');
+  expect(r.out).toContain('slice 1 (not seen on the default branch): src/a.ts — criteria: `@ac-1` export writes a csv');
   expect(r.out).toContain('## Diff');
   const wrong = await run(['review-package', 'T-1', '--lens', 'slice-integration', '--round', '1'], repo);
   expect(wrong.code).toBe(2);

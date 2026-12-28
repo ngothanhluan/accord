@@ -624,3 +624,40 @@ it('risk:data-loss clean prunes a task folder deleted by hand and deletes its br
   expect(gitRun(b.ticket, 'rev-parse', 'refs/heads/accord-task/T-1/3').trim()).toBe(work);
   expect(gitRun(b.ticket, 'worktree', 'list', '--porcelain')).not.toContain('prunable');
 }, 120_000);
+
+/** What a refused open must leave as it was: the worktrees git lists and every branch with its commit. */
+const made = (dir: string): string[] => [gitRun(dir, 'worktree', 'list', '--porcelain'), gitRun(dir, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads')];
+
+/** `task open` of task `n` ends with exit 2 and exactly `refusal`, and no folder, worktree or branch comes of it. */
+async function refusedOpen(b: Box, n: number, refusal: string): Promise<void> {
+  const before = made(b.ticket);
+  const r = await open(b, n);
+  expect([r.code, r.out, r.err]).toEqual([2, '', refusal + '\n']);
+  expect(made(b.ticket)).toEqual(before);
+  expect(existsSync(b.task(n))).toBe(false);
+}
+
+it('risk:data-loss a lane R and a lane S ticket get no task worktree and no branch, and the refusal names the lane', async () => {
+  await refusedOpen(sandbox({ files: { 'accord/tickets/T-1.md': laneTicket('T-1', { lane: 'R' }) } }), 1, 'lane R has no task worktrees: a research ticket ends in a record under accord/research/; see accord gate done T-1');
+  await refusedOpen(sandbox({ files: { 'accord/tickets/T-1.md': laneTicket('T-1', { lane: 'S' }) } }), 1, 'lane S has no task worktrees: a lane S ticket is built in its own worktree; nothing was created');
+}, 240_000);
+
+it('risk:data-loss a number that is no task of the plan makes no worktree and no branch, and the refusal names the tasks there are', async () => {
+  const three = [...HEAD, task(1, 'src/a.ts', 1), task(2, 'src/b.ts', 1), task(3, 'src/c.ts', 2)].join('\n');
+  const b = sandbox({ files: { 'accord/tickets/T-1/plan.md': three } });
+  await refusedOpen(b, 9, 'task 9 is no task of accord/tickets/T-1/plan.md, which holds task 1, 2, 3; nothing was created');
+  // with no plan file there is nothing to judge the number by, so the call is let through
+  rmSync(join(b.ticket, 'accord', 'tickets', 'T-1', 'plan.md'));
+  const through = await open(b, 9);
+  expect([through.code, through.err]).toEqual([0, '']);
+}, 240_000);
+
+it('risk:data-loss with the plan stage off only task 1 gets a worktree, and task 2 is refused in the words of accord task-done', async () => {
+  const b = sandbox({ config: CONFIG + 'strictness:\n  stages:\n    M:\n      plan: "off"\n' });
+  await refusedOpen(b, 2, 'the plan stage is off for lane M (strictness.stages.M.plan): the whole ticket is task 1, there is no task 2; nothing was created');
+  const first = await open(b, 1);
+  expect([first.code, first.err]).toEqual([0, '']);
+  // an existing task worktree is still found and printed
+  const again = await open(b, 1);
+  expect([again.code, again.out, again.err]).toEqual([0, first.out, '']);
+}, 240_000);

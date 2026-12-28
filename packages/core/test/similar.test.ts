@@ -25,6 +25,19 @@ describe('requestWords', () => {
     expect(requestWords('A b Export-to_csv 2nd')).toEqual(new Set(['export', 'csv', '2nd']));
     expect(requestWords('Ticket accord should when')).toEqual(new Set());
   });
+
+  it('risk:parsing a Cyrillic title gives its words in lower case, a Vietnamese title whole words and no fragments, C# and e-mail what they gave', () => {
+    expect(requestWords('Экспорт отчётов в CSV')).toEqual(new Set(['экспорт', 'отчётов', 'csv']));
+    expect(requestWords('Xu\u1ea5t \u0110\u01a1n h\u00e0ng')).toEqual(new Set(['xu\u1ea5t', '\u0111\u01a1n', 'h\u00e0ng']));
+    expect(requestWords('C# and e-mail')).toEqual(new Set(['mail']));
+  });
+
+  it('risk:parsing one word with composed and with separate accents gives the same entry', () => {
+    for (const word of ['отчётов', 'h\u00e0ng', 'caf\u00e9']) {
+      expect(word.normalize('NFD')).not.toBe(word);
+      expect(requestWords(word.normalize('NFD') + ' ' + word)).toEqual(new Set([word]));
+    }
+  });
 });
 
 describe('similarTickets', () => {

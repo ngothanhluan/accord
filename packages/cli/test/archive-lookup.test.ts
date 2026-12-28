@@ -254,8 +254,24 @@ describe('archiveMatches', () => {
       'accord/tickets/D-1.md': 'invoices\n',
     });
     expect(archiveMatches(repo, ['invoices'])).toEqual(['A-1']);
-    // a word that looks like an option or a path is passed as a pattern after -e and matches nothing
+    // a word that could be read as an option or a path is no search word, so it reaches no git call
+    greps.n = 0;
     expect(archiveMatches(repo, ['--version', '../x', ':(top)', 'a b'])).toEqual([]);
+    expect(greps.n).toBe(0);
+  });
+
+  it('risk:parsing a word of another script is found with its accents stored as one character or as two, by one git grep', () => {
+    // Lower case on both sides: under a plain C locale git folds the case of ASCII letters only.
+    const word = 'отчётов';
+    const repo = searchable(undefined, {
+      'accord/archive/N-1.md': 'x ' + word + ' y\n',
+      'accord/archive/N-2.md': 'x ' + word.normalize('NFD') + ' y\n',
+      'accord/archive/V-1.md': 'x h\u00e0ng y\n',
+    });
+    greps.n = 0;
+    expect(archiveMatches(repo, [word])).toEqual(['N-1', 'N-2']);
+    expect(greps.n).toBe(1);
+    expect(archiveMatches(repo, ['h\u00e0ng'])).toEqual(['V-1']);
   });
 
   it('risk:regression the answer is the first ARCHIVE_SIMILAR_CAP ids in order, found whether or not the file is committed, and a failing git gives none', () => {
@@ -290,6 +306,18 @@ describe('the duplicate check and an archived ticket', () => {
     const r = await run([...NEW, '--related', 'A-1'], repo);
     expect(r.code, r.out + r.err).toBe(0);
     expect(r.out).toContain('similar: A-1 "Export invoices to CSV" (archived)');
+  }, 120_000);
+
+  it('risk:regression the same Russian title finds an archived ticket whose file stores separate accents', async () => {
+    const title = 'Экспорт отчётов в таблицу';
+    const stored = title.normalize('NFD');
+    expect(stored).not.toBe(title);
+    const repo = searchable(titled('A-1', stored, { intent: 'Выгрузка строк.'.normalize('NFD') }), { 'accord/config.yml': CONFIG + 'people:\n  "an@example.com": AN\ntitles:\n  language: any\n' });
+    const before = readdirSync(join(repo, 'accord', 'tickets')).sort();
+    const r = await run(['new', 'ticket', '--lane', 'M', '--title', title], repo);
+    expect(r.code, r.out + r.err).toBe(2);
+    expect(r.out).toContain(`similar: A-1 "${stored}" (archived)`);
+    expect(readdirSync(join(repo, 'accord', 'tickets')).sort()).toEqual(before);
   }, 120_000);
 
   it('risk:regression a title with no searchable word runs no archive search and finds no archived ticket', async () => {

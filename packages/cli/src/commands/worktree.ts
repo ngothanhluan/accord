@@ -65,12 +65,12 @@ export function gitOk(cwd: string, args: string[]): boolean {
  * The ticket's branch: the claim branch git already shows, else the template rendered from the ticket's id, title and change: word (the checkout's copy, or `fields`
  * when the caller read a newer copy), as `accord status` prints it. A name still holding `{type}` means the ticket has no allowed change word (R-4).
  */
-export function branchOf(snapshot: RepoSnapshot, id: string, fields?: { title?: string; change?: string; key?: string; tracker?: Record<string, string> }): string {
+export function branchOf(snapshot: RepoSnapshot, id: string, fields?: { title?: string; change?: string; tracker?: Record<string, string> }): string {
   if (snapshot.claimBranches !== undefined && Object.hasOwn(snapshot.claimBranches, id)) return snapshot.claimBranches[id];
   const own = snapshot.tickets[id]?.frontmatter;
   const title = fields?.title ?? own?.title;
   const change = fields?.change ?? own?.change;
-  const key = fields?.key ?? trackerKeyOf(snapshot.config, fields?.tracker ?? own?.tracker, id);
+  const key = trackerKeyOf(snapshot.config, fields?.tracker ?? own?.tracker, id);
   return renderBranch(
     snapshot.claimTemplate ?? DEFAULT_BRANCH_TEMPLATE,
     { id, ...(title === undefined ? {} : { title }), ...(change === undefined ? {} : { change }), ...(key === undefined ? {} : { key }) },
@@ -1415,6 +1415,12 @@ function stackedRefusal(ctx: CommandContext, id: string, n: number): void {
   );
 }
 
+/** The line of a sync that had nothing to merge, so that a run is seen either way. */
+function alreadyHolds(ctx: CommandContext, branch: string, name: string): number {
+  ctx.stdout.write(withNext('synced', `synced: ${branch} already holds ${name}`) + '\n');
+  return 0;
+}
+
 /**
  * ST-LN-30 D-03, D-04, D-09, ST-LN-96 D-14, D-15: fetch, then take the remote default branch into the ticket branch the way `git.merge` says (a merge commit, or
  * a rebase with a lease push); a conflict is aborted, named, and exits 2. `accord worktree merge` is the same command under its old name.
@@ -1461,7 +1467,7 @@ export function worktreeSync(ctx: CommandContext, id: string): number {
     ctx.stdout.write('no origin/HEAD, origin/main or origin/master in this clone - nothing was merged\n');
     return 0;
   }
-  if (gitOk(ctx.root, ['merge-base', '--is-ancestor', ref, 'HEAD'])) return 0;
+  if (gitOk(ctx.root, ['merge-base', '--is-ancestor', ref, 'HEAD'])) return alreadyHolds(ctx, branch, ref.replace('refs/remotes/', ''));
   const strategy = ctx.snapshot.config?.git?.merge;
   const sync = ctx.snapshot.config?.git?.sync;
   // ST-LN-96 rel-ac-1: a rebase and a git.sync script rewrite the claim commit, so the backfill is committed first and replayed by them
@@ -1523,10 +1529,7 @@ function syncSlice(ctx: CommandContext, id: string, branch: string, n: number): 
   const prevMerged = def !== undefined && safeTip(ctx.root, prevTip, undefined, def) === 'safe';
   const base = prevMerged ? (def as string) : prevRef;
   const name = base.replace('refs/remotes/', '').replace('refs/heads/', '');
-  if (gitOk(ctx.root, ['merge-base', '--is-ancestor', base, 'HEAD'])) {
-    ctx.stdout.write(withNext('synced', `synced: ${branch} already holds ${name}`) + '\n');
-    return 0;
-  }
+  if (gitOk(ctx.root, ['merge-base', '--is-ancestor', base, 'HEAD'])) return alreadyHolds(ctx, branch, name);
   const count = Number(git(ctx.root, ['rev-list', '--count', 'HEAD..' + base]).trim());
   const again = `then run accord worktree sync ${id} again`;
   syncDefault(ctx.root, base, branch, 'merge', { conflict: `resolve it by hand, ${again}`, clash: `move it, ${again}` });

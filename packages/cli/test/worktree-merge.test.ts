@@ -68,7 +68,7 @@ it('ac-3 worktree merge at verify gives the ticket branch a merge commit of its 
   const merged = gitRun(sib, 'rev-parse', 'HEAD').trim();
   const again = await run(['worktree', 'merge', 'ST-9'], sib);
   expect(again.code).toBe(0);
-  expect(again.out).toBe('');
+  expect(again.out).toBe('synced: t/ST-9 already holds origin/main - ' + nextLine('synced') + '\n');
   expect(again.err).toBe('');
   expect(gitRun(sib, 'rev-parse', 'HEAD').trim()).toBe(merged);
 }, 120_000);

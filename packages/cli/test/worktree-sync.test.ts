@@ -27,6 +27,9 @@ useSandboxes([{}]);
 
 type Strategy = 'merge' | 'rebase' | 'squash' | undefined;
 
+/** The whole output of a sync that had nothing to merge. */
+const HELD = 'synced: t/ST-9 already holds origin/main - ' + nextLine('synced') + '\n';
+
 /** A ticket ST-9 at verify in its sibling worktree, three commits on top of the shared start, config carrying `git.merge` when a strategy is given; the branch is pushed. */
 function atVerify(c: Clone, strategy: Strategy, file?: string, sync?: string): string {
   ticketWorktree(c, 'ST-9', file);
@@ -47,7 +50,7 @@ const parents = (dir: string) => gitRun(dir, 'rev-list', '--parents', '-n', '1',
 const rebasedLines = (out: string) => lines(out).filter((l) => l.startsWith('rebased:'));
 
 it('risk:complex-branching git.merge decides how worktree sync takes main (ST-LN-96 t1-ac-3)', async () => {
-  for (const strategy of [undefined, 'squash', 'rebase'] as const) {
+  for (const strategy of [undefined, 'merge', 'squash', 'rebase'] as const) {
     const c = copy();
     const sib = atVerify(c, strategy);
     const own = gitRun(sib, 'rev-list', '--count', 'origin/main..HEAD').trim();
@@ -73,7 +76,7 @@ it('risk:complex-branching git.merge decides how worktree sync takes main (ST-LN
     const head = gitRun(sib, 'rev-parse', 'HEAD').trim();
     const again = await run(['worktree', 'sync', 'ST-9'], sib);
     expect(again.code, String(strategy)).toBe(0);
-    expect(again.out, String(strategy)).toBe('');
+    expect(again.out, String(strategy)).toBe(HELD);
     expect(again.err, String(strategy)).toBe('');
     expect(gitRun(sib, 'rev-parse', 'HEAD').trim(), String(strategy)).toBe(head);
   }
@@ -228,7 +231,7 @@ it('risk:complex-branching git.sync replaces the built-in merge and rebase (ST-L
   expect(gitRun(c.remote, 'rev-parse', 'refs/heads/t/ST-9').trim()).toBe(head);
   // synced already: nothing runs again
   const again = await run(['worktree', 'sync', 'ST-9'], sib);
-  expect([again.code, again.out, again.err]).toEqual([0, '', '']);
+  expect([again.code, again.out, again.err]).toEqual([0, HELD, '']);
   expect(s.calls()).toHaveLength(1);
 }, 240_000);
 
@@ -448,4 +451,24 @@ it('risk:security Continue checks and runs the git.sync of the ticket worktree, 
   expect([second.code, second.err]).toEqual([0, '']);
   expect(lines(second.out)).toContain('synced: t/ST-9 by git.sync - ' + nextLine('synced'));
   expect(s.calls()).toHaveLength(1);
+}, 240_000);
+
+it('risk:regression a clone without origin, or without a default branch, gets no synced line', async () => {
+  const alone = copy();
+  const lone = atVerify(alone, undefined);
+  alone.git('remote', 'remove', 'origin');
+  const without = await run(['worktree', 'sync', 'ST-9'], lone);
+  expect([without.code, without.out, without.err]).toEqual([0, '', '']);
+
+  const unnamed = copy();
+  const sib = atVerify(unnamed, undefined);
+  // origin keeps a branch that none of origin/HEAD, origin/main and origin/master names
+  gitRun(unnamed.remote, 'branch', '-m', 'main', 'trunk');
+  gitRun(unnamed.remote, 'symbolic-ref', 'HEAD', 'refs/heads/trunk');
+  // a newer git would set origin/HEAD again on the fetch
+  gitRun(sib, 'config', 'remote.origin.followRemoteHEAD', 'never');
+  gitRun(sib, 'remote', 'set-head', 'origin', '-d');
+  gitRun(sib, 'update-ref', '-d', 'refs/remotes/origin/main');
+  const none = await run(['worktree', 'sync', 'ST-9'], sib);
+  expect([none.code, none.out, none.err]).toEqual([0, 'no origin/HEAD, origin/main or origin/master in this clone - nothing was merged\n', '']);
 }, 240_000);

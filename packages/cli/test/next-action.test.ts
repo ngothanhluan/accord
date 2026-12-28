@@ -319,7 +319,8 @@ it('risk:regression the next actions hold every rule that worktree.md listed per
   holds('fetch-failed', 'go on with the other lines', 'the refs already in this clone');
   holds('behind', 'never sync here', 'once at verify, after review');
   holds('trust', 'accord trust', "the owner's to do, never yours", 'stop there');
-  holds('synced', 'go on');
+  // the sentence is true for every line of this kind: only Continue runs setup, and a sync with nothing to merge runs nothing
+  holds('synced', 'go on', 'the branch holds the default branch, or for a slice the branch before it', 'setup ran on it only when continuing the ticket merged something');
   holds('push-after-sync', 'the synced branch is local only', 'run the push command the line names', "show git's message and stop");
   holds('push-failed', "go on with the stage's next step", 'never stop or ask the owner', '--force-with-lease');
   holds('removed', 'go on with the other lines');

@@ -2,6 +2,18 @@
 
 Each section lists what changes for tickets in flight and for repositories pinned to an older accord. A release pull request copies the `## Unreleased` section into its `release:` commit body and renames the section to the release version. From 0.30.0 each entry has three parts, New, Changes to watch and Fixes, and `accord upgrade` shows the Changes to watch first; earlier entries are prose.
 
+## Unreleased
+
+### New
+
+### Changes to watch
+
+### Fixes
+
+- Messages, help texts and the comments of the generated CI workflow and of the pane files no longer carry accord's internal numbers, which looked like the decision numbers of a team's own tickets.
+- A repository gets the two changed comments of the `lint and gate` step of its workflow with `accord upgrade`. The comment of the checkout step stays as it is until the workflow file is written anew.
+- In the pane, the effects shown in the settings are the ones the chosen motion level draws. Only `mine` uses your own switches.
+
 ## 0.39.0 — 2026-12-27
 
 ### New

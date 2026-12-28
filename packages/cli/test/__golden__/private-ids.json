@@ -2,10 +2,7 @@
   "strings": {
     "packages/core/src/tickets/split.ts": 1
   },
-  "panel": {
-    "packages/core/panel/register.js": 81,
-    "packages/core/panel/view.js": 74
-  },
+  "panel": {},
   "titles": {
     "packages/cli/test/adversarial-lens-round.test.ts": 2,
     "packages/cli/test/agents-sync.test.ts": 7,

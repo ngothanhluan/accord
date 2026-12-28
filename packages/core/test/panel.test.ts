@@ -2700,6 +2700,23 @@ it('risk:parsing stored settings read as the defaults field by field when missin
   expect(settingsOf(undefined).places).toEqual({});
 });
 
+// Only `mine` uses the person's own switches, so what the settings view marks is what the pane draws, at every motion level.
+it('risk:regression a stored motion level other than mine reads with its own effects, and the settings view marks what the pane draws', async () => {
+  const { settingsOf, effectsOf, settingsView, toggleEffect } = await loadView();
+  const own = { comet: true, confetti: true };
+  const marked = (s: unknown): string[] => settingsView(s).effects.filter((e: any) => e.on).map((e: any) => e.key);
+  for (const motion of ['lively', 'mission', 'calm', 'off']) {
+    const read = settingsOf({ v: 1, motion, effects: own });
+    expect.soft(read.effects, motion).toEqual(settingsOf({ v: 1, motion }).effects);
+    expect.soft(marked(read).sort(), motion).toEqual([...effectsOf(read)].sort());
+  }
+  expect.soft(settingsOf({ v: 1, motion: 'calm', effects: own }).effects).toEqual({ shimmer: true, roll: true });
+  // a switch pressed under a level starts from what that level draws
+  expect.soft(toggleEffect(settingsOf({ v: 1, motion: 'calm', effects: own }), 'eq')).toMatchObject({ motion: 'mine', effects: { shimmer: true, roll: true, eq: true } });
+  expect(settingsOf({ v: 1, motion: 'mine', effects: own }).effects).toEqual(own);
+  expect(settingsOf({ v: 1, motion: 'mine' }).effects).toEqual({});
+});
+
 // the colour of each character of the title (the ticket head's first Text), as drawn
 const titleColors = (h: Awaited<ReturnType<typeof host>>): string[] => h.cell('Login form').text.children.map((c: any) => c.props.color);
 

@@ -122,6 +122,8 @@ function scan(root: string): Scan {
 }
 
 /** One message per file whose count differs from the stored one, in path order; a scan that read too little is one too. */
+// The stored `panel` group is empty, which is its correct state today: the pane files hold no id. A scan that finds no
+// pane file is still refused, so the empty group never passes because nothing was read.
 function ratchetProblems({ counts, sources, panes }: Scan, baseline: Groups): string[] {
   // Two empty lists are equal: a scan that found no source would pass for free.
   if (sources < 100 || panes === 0) return [`the scan read ${sources} source file(s) and ${panes} pane file(s); it must read at least 100 and 1`];

@@ -1,6 +1,6 @@
 // Phase 9 D-01, D-02, D-03 (9-ac-1, 9-ac-2): a failing `accord scout check` prints the next scout dispatch one rung up the ladder, counted by the CLI from its own pending store keyed by the report file, never by a number the session passes.
 // Real git, in-process runCli; the reply lives in its own temp folder outside the repository.
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
@@ -129,8 +129,8 @@ it('risk:regression a ladder idle for more than 24 hours restarts and an entry o
   writeFileSync(first.file, JSON.stringify(first.json) + '\n');
   // another report file's entry, last touched 31 days ago
   const old = join(repo, '.git', 'accord', 'scout-runs', '0123456789abcdef.json');
-  const aged = { n: 1, sha: 'x', kind: 'first', asked: { model: 'haiku', effort: 'low' }, pass: false, kinds: [], at: ago(31 * 24 * 3600 * 1000) };
-  writeFileSync(old, JSON.stringify({ v: 1, file: 'x', start: { model: 'haiku', effort: 'low' }, attempts: [aged], last: { kind: 'retry' } }) + '\n');
+  const aged = { n: 1, sha: 'a'.repeat(64), kind: 'first', asked: { model: 'haiku', effort: 'low' }, pass: false, kinds: [], candidates: { listed: 0, confirmed: 0, rejected: 0 }, at: ago(31 * 24 * 3600 * 1000) };
+  writeFileSync(old, JSON.stringify({ v: 1, file: 'x', start: { model: 'haiku', effort: 'low' }, attempts: [aged], last: { kind: 'pass' } }) + '\n');
   writeFileSync(file, reply('src/other-missing.ts'));
   const r = await run(['scout', 'check', file], repo);
   expect(lastLine(r.out)).toBe('retry 1/3: dispatch accord-scout model=haiku effort=high');
@@ -160,6 +160,45 @@ it('risk:regression a store that does not parse is replaced and the check still 
   expect(r.code, r.out + r.err).toBe(1);
   expect(lastLine(r.out)).toBe('retry 1/3: dispatch accord-scout model=haiku effort=high');
   expect(entryOf(repo).json.attempts).toHaveLength(1);
+}, 120_000);
+
+// What a stopped process or a hand edit can leave. Each row damages a store that holds two attempts; `sameReply` checks the last reply again, the case in which the stored step is printed as it is.
+const DAMAGED: [string, (entry: Record<string, any>) => void, boolean][] = [
+  ['an attempt that is null', (e) => (e.attempts = [null]), false],
+  ['a last step that is null', (e) => (e.last = null), false],
+  ['an attempt that has no date', (e) => delete e.attempts[0].at, false],
+  ['a last step that is a retry with no rung', (e) => (e.last = { kind: 'retry' }), true],
+];
+
+it.each(DAMAGED)('risk:regression a stored entry with %s is read as no entry: the check exits 1 with retry 1/3 and replaces the file', async (_name, damage, sameReply) => {
+  const { repo, file } = sandbox();
+  writeFileSync(file, reply('src/missing.ts'));
+  await run(['scout', 'check', file], repo);
+  writeFileSync(file, reply('src/other-missing.ts'));
+  await run(['scout', 'check', file], repo);
+  const { file: store, json } = entryOf(repo);
+  damage(json);
+  writeFileSync(store, JSON.stringify(json) + '\n');
+  if (!sameReply) writeFileSync(file, reply('src/third-missing.ts'));
+  const r = await run(['scout', 'check', file], repo);
+  expect(r.code, r.out + r.err).toBe(1);
+  expect(lastLine(r.out), r.out).toBe('retry 1/3: dispatch accord-scout model=haiku effort=high');
+  expect(entryOf(repo).json.attempts).toHaveLength(1);
+}, 120_000);
+
+it('risk:data-loss an old temporary file of the store is removed on the next write, while a fresh one and another file of the folder stay', async () => {
+  const { repo, file } = sandbox();
+  const folder = join(repo, '.git', 'accord', 'scout-runs');
+  mkdirSync(folder, { recursive: true });
+  const before31days = new Date(Date.now() - 31 * 24 * 3600 * 1000);
+  const [old, fresh, other] = ['0123456789abcdef.json.4321.tmp', 'fedcba9876543210.json.4321.tmp', 'notes.txt'].map((n) => join(folder, n));
+  for (const path of [old, fresh, other]) writeFileSync(path, 'x\n');
+  for (const path of [old, other]) utimesSync(path, before31days, before31days);
+  writeFileSync(file, reply('src/missing.ts'));
+  await run(['scout', 'check', file], repo);
+  expect(existsSync(old)).toBe(false);
+  expect(existsSync(fresh)).toBe(true);
+  expect(existsSync(other)).toBe(true);
 }, 120_000);
 
 it('risk:concurrency a store the lock keeps out never changes the exit code, and the ladder ends there: one line says the attempt was not kept and the last line is the ask line, never a retry that cannot be counted (T-09-02, 9-ac-1, D-07, WR-01)', async () => {

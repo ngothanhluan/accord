@@ -74,7 +74,7 @@
   "packages/cli/src/load/red-tests.ts": 1,
   "packages/cli/src/load/report.ts": 4,
   "packages/cli/src/load/repos.ts": 6,
-  "packages/cli/src/load/scout-runs.ts": 3,
+  "packages/cli/src/load/scout-runs.ts": 2,
   "packages/cli/src/load/scout-stats.ts": 1,
   "packages/cli/src/load/scout-truth.ts": 2,
   "packages/cli/src/load/security-facts.ts": 5,

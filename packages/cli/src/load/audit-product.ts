@@ -98,12 +98,8 @@ const GREP_ARGS_CHARS = 16_000;
 const GREP_TIMEOUT_MS = 30_000;
 const GREP_MAX_BUFFER = 64 * 1024 * 1024;
 
-/**
- * The identifiers of `identifiers` that some tracked file outside `accord/` holds as a whole word, found with one `git grep` for all of them (more only when their arguments pass the length bound). Each is
- * the value of its own `-e`, so one that starts with a dash is a pattern and never an option; the pattern is fixed text, case-sensitive; no shell is involved. A failure is the message, not a thrown error.
- */
-export function gitGrepFound(root: string, identifiers: readonly string[]): { found: Set<string> } | { error: string } {
-  const found = new Set<string>();
+/** `identifiers` in groups whose arguments stay within `GREP_ARGS_CHARS`; none of them is in an empty group. */
+function grepChunks(identifiers: readonly string[]): string[][] {
   const chunks: string[][] = [];
   let current: string[] = [];
   let chars = 0;
@@ -117,18 +113,43 @@ export function gitGrepFound(root: string, identifiers: readonly string[]): { fo
     chars += id.length + 4;
   }
   if (current.length > 0) chunks.push(current);
-  for (const chunk of chunks) {
-    const r = spawnSync('git', ['grep', '-I', '-o', '-h', '-F', '-w', '--no-color', ...chunk.flatMap((id) => ['-e', id]), '--', '.', ':(exclude)accord'], {
-      cwd: root,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-      maxBuffer: GREP_MAX_BUFFER,
-      timeout: GREP_TIMEOUT_MS,
-    });
-    if (r.error !== undefined) return { error: r.error.message.split(/\r?\n/)[0].slice(0, 120) };
-    // git grep exits 1 when nothing matched
-    if (r.status !== 0 && r.status !== 1) return { error: (r.stderr.split(/\r?\n/).find((l) => l.trim() !== '') ?? `git grep exited ${r.status}`).slice(0, 120) };
-    for (const line of r.stdout.split(/\r?\n/)) if (line !== '') found.add(line);
+  return chunks;
+}
+
+/** Why a search did not end: the two limits in words, anything else as git or node gave it. */
+function grepFailure(error: NodeJS.ErrnoException): string {
+  if (error.code === 'ENOBUFS') return `the search printed more than ${GREP_MAX_BUFFER / (1024 * 1024)} MiB`;
+  if (error.code === 'ETIMEDOUT') return `the search took longer than ${GREP_TIMEOUT_MS / 1000} seconds`;
+  return error.message.split(/\r?\n/)[0].slice(0, 120);
+}
+
+/**
+ * The identifiers of `identifiers` that some tracked file outside `accord/` holds as a whole word, found with one `git grep` for all of them (more only when their arguments pass the length bound, or
+ * for a name inside another, below). Each is the value of its own `-e`, so one that starts with a dash is a pattern and never an option; the pattern is fixed text, case-sensitive; no shell is involved.
+ * git prints only the longest name at a place, so a name inside it is not seen there: the names still missing that are part of a printed one are searched again without it, for as long as that finds
+ * something new. A name that is part of no printed one is not searched again. A failure is the message, not a thrown error.
+ */
+export function gitGrepFound(root: string, identifiers: readonly string[]): { found: Set<string> } | { error: string } {
+  const found = new Set<string>();
+  let pending = identifiers;
+  while (pending.length > 0) {
+    const before = found.size;
+    for (const chunk of grepChunks(pending)) {
+      const r = spawnSync('git', ['grep', '-I', '-o', '-h', '-F', '-w', '--no-color', ...chunk.flatMap((id) => ['-e', id]), '--', '.', ':(exclude)accord'], {
+        cwd: root,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+        maxBuffer: GREP_MAX_BUFFER,
+        timeout: GREP_TIMEOUT_MS,
+      });
+      if (r.error !== undefined) return { error: grepFailure(r.error) };
+      // git grep exits 1 when nothing matched
+      if (r.status !== 0 && r.status !== 1) return { error: (r.stderr.split(/\r?\n/).find((l) => l.trim() !== '') ?? `git grep exited ${r.status}`).slice(0, 120) };
+      for (const line of r.stdout.split(/\r?\n/)) if (line !== '') found.add(line);
+    }
+    if (found.size === before) break;
+    const printed = [...found];
+    pending = identifiers.filter((id) => !found.has(id) && printed.some((p) => p.includes(id)));
   }
   return { found };
 }

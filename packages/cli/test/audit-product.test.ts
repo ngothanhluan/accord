@@ -13,6 +13,7 @@ afterEach(() => {
   while (dirs.length > 0) cleanup(dirs.pop() as string);
   spawnLog.on = false;
   spawnLog.calls = [];
+  spawnLog.fail = undefined;
 });
 
 /** The git argument lists one in-process `accord audit` starts on `repo`. */
@@ -136,6 +137,68 @@ it('risk:resource the identifier search is one git process whatever the number o
   expect((await spawnsOf(small)).filter((a) => a.includes('grep'))).toHaveLength(1);
   const none = committed({ 'accord/product/glossary.md': GLOSSARY, 'accord/product/business-rules.md': RULES_ONE });
   expect((await spawnsOf(none)).filter((a) => a.includes('grep'))).toHaveLength(0);
+});
+
+/** A repository whose glossary names `identifiers` for one term and whose one source file holds `code`. */
+const named = (identifiers: string, code: string): string =>
+  committed({ 'accord/product/glossary.md': `# Glossary\n\n- **Order** — a purchase — Code: ${identifiers}\n`, 'accord/product/business-rules.md': RULES_ONE, 'src/order.ts': code });
+
+/** The identifiers the audit reports as missing, sorted. */
+const missingNames = async (repo: string): Promise<string[]> =>
+  (await gapsOf(repo, 'glossary-code-missing')).map((l) => /names Code: (.*?), which/.exec(l)?.[1] ?? l).sort();
+
+const searchesOf = async (repo: string): Promise<number> => (await spawnsOf(repo)).filter((a) => a.includes('grep')).length;
+
+it('risk:regression an identifier the code holds only inside a longer identifier of the glossary is found, in either order', async () => {
+  for (const identifiers of ['Order, Order.total', 'Order.total, Order']) {
+    expect(await missingNames(named(identifiers, 'const sum = Order.total;\n')), identifiers).toEqual([]);
+  }
+});
+
+it('risk:regression an identifier the code holds only inside a longer word is missing', async () => {
+  expect(await missingNames(named('Order', 'const again = Reorder;\n'))).toEqual(['Order']);
+  expect(await missingNames(named('Reorder, Order', 'const again = Reorder;\n'))).toEqual(['Order']);
+});
+
+it('risk:resource a missing identifier is searched again only when a found one holds it, so three nested names end in three searches at most', async () => {
+  expect(await searchesOf(named('Order, Refund', 'Order and Refund\n')), 'all found').toBe(1);
+  expect(await searchesOf(named('Order, Refund', 'Order\n')), 'the missing one is part of no found one').toBe(1);
+  const nested = named('A.b.c, A.b, A', 'A.b.c\n');
+  expect(await searchesOf(nested)).toBeLessThanOrEqual(3);
+  expect(await missingNames(nested)).toEqual([]);
+});
+
+/** The audit of `repo` with `limits` on each identifier search in place of its own; only the options of that call change. */
+async function limited(repo: string, limits: { maxBuffer?: number; timeout?: number }): Promise<{ code: number; lines: string[] }> {
+  spawnLog.fail = (args, options) => {
+    if (args[0] === 'grep') Object.assign(options as object, limits);
+    return false;
+  };
+  spawnLog.on = true;
+  try {
+    const r = await run(['audit'], repo);
+    return { code: r.code, lines: r.out.split('\n') };
+  } finally {
+    spawnLog.on = false;
+    spawnLog.fail = undefined;
+  }
+}
+
+/** The fact of a search that gave up, no gap drawn from what it had printed, and the exit code of any audit. */
+async function gaveUp(limits: { maxBuffer?: number; timeout?: number }, sentence: string): Promise<void> {
+  const repo = named('InvoiceService, RefundPolicy', 'InvoiceService InvoiceService\n');
+  const r = await limited(repo, limits);
+  expect(r.lines.filter((l) => l.startsWith('fact: glossary-code:'))).toEqual([`fact: glossary-code: not checked (${sentence})`]);
+  expect(r.lines.filter((l) => l.startsWith('gap: glossary-code-missing:'))).toEqual([]);
+  expect(r.code).toBe(0);
+}
+
+it('risk:resource a search that printed past its limit is said in words and reports no missing identifier', async () => {
+  await gaveUp({ maxBuffer: 16 }, 'the search printed more than 64 MiB');
+});
+
+it('risk:resource a search that ran past its time limit is said in words and reports no missing identifier', async () => {
+  await gaveUp({ timeout: 1 }, 'the search took longer than 30 seconds');
 });
 
 it('risk:data-loss an identifier with a control character is skipped and said, never handed to git (D-15, T-14-34)', async () => {

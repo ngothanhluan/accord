@@ -57,6 +57,7 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - A damaged entry of the scout's local store of attempts is replaced, and the count starts at `retry 1/3`. It could stop the count with `attempts not kept:` or print `retry undefined/undefined`.
 - A temporary file that a stopped `accord scout check` left in that store is removed once it is 30 days old, like an old entry.
 - `accord dashboard --suggestions` no longer suggests a ticket to add `generated copy` files to the scout's candidate list, which never holds them.
+- `accord audit` no longer reports a glossary `Code:` identifier as not found when the code holds it only inside a longer identifier that the glossary names too, as `Order` inside `Order.total`. An identifier that stands only inside a longer word, as `Order` inside `Reorder`, is still reported. A search that prints more than 64 MiB or takes longer than 30 seconds is now said in those words in the `glossary-code` fact, instead of `spawnSync git ENOBUFS` or `ETIMEDOUT`.
 
 ## 0.39.0 — 2026-12-27
 

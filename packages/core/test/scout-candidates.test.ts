@@ -24,6 +24,16 @@ describe('.NET test folders', () => {
     for (const path of TESTS) expect(isTestFile(path), path).toBe(true);
     for (const path of NOT_TESTS) expect(isTestFile(path), path).toBe(false);
   });
+
+  it('risk:calculation the lane advice of a .NET repository counts no file of a test project as expected, so it lifts no lane', () => {
+    const code = ['A', 'B', 'C', 'D', 'E'].map((n) => `src/Shop/${n}.cs`);
+    const paths = [...code, 'src/Shop.Tests/ATests.cs', 'Shop.IntegrationTests/BTests.cs'];
+    const files = Object.fromEntries(paths.map((path) => [path, 'class X {}\n']));
+    const text = '## Files\n' + paths.map((path) => `- \`${path}\`\n`).join('');
+    const { lane } = scoutCheck({ ...repo(files), text });
+    expect(lane?.expected).toEqual(code);
+    expect(lane?.lifts).toEqual([]);
+  });
 });
 
 describe('importers', () => {

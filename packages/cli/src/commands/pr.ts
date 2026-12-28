@@ -212,21 +212,26 @@ function otherRepositoryPr(
 
 /**
  * The block of rule and glossary lines this branch adds, changes or retires against its merge base with the default ref, each line through the display filter, or an empty string when there is none.
- * Both texts are read from commits (the base and HEAD), never from the working tree. No default ref means nothing to compare with and no block; a git failure is one warning and no block, so the
- * pull request is still built.
+ * Both texts are read from commits (the base and HEAD), never from the working tree. No default ref means nothing to compare with and no block, with one warning when HEAD holds either file, so a body is
+ * never silently without its lines (a checkout with neither file has nothing to list); a git failure is the same warning with its reason and no block. The pull request is still built either way.
  */
 function productLinesBlock(ctx: CommandContext): string {
-  const def = gitDefaultRef(ctx.root);
-  if (def === undefined) return '';
+  const unread = (why: string): string => {
+    ctx.stderr.write(shown(`warning: the product lines of this branch could not be read, so the body lists none: ${why}`) + '\n');
+    return '';
+  };
   try {
     const paths = [BUSINESS_RULES_FILE, GLOSSARY_FILE];
+    const def = gitDefaultRef(ctx.root);
+    if (def === undefined) {
+      return Object.keys(gitFilesAt(ctx.root, 'HEAD', paths)).length === 0 ? '' : unread('no default branch to compare with - fix: git fetch origin, then git remote set-head origin -a');
+    }
     const was = gitFilesAt(ctx.root, mergeBaseOf(ctx.root, def, 'HEAD'), paths);
     const is = gitFilesAt(ctx.root, 'HEAD', paths);
     const block = productPrBlock({ rules: was[BUSINESS_RULES_FILE], glossary: was[GLOSSARY_FILE] }, { rules: is[BUSINESS_RULES_FILE], glossary: is[GLOSSARY_FILE] });
     return block === undefined ? '' : block.split('\n').map(shown).join('\n');
   } catch (err) {
-    ctx.stderr.write(shown(`warning: the product lines of this branch could not be read, so the body lists none: ${(err as Error).message.split('\n')[0]}`) + '\n');
-    return '';
+    return unread((err as Error).message.split('\n')[0]);
   }
 }
 

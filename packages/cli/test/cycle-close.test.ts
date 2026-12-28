@@ -181,6 +181,28 @@ it('risk:regression a three-answer close is pushed in order, names the unfinishe
 
 const noBranch = (c: Clone): string => c.git('branch', '--list', 'cycle/*').trim();
 
+it('risk:regression a goal answered done with unfinished children prints one line for each, on a dry run and on a real one, and the close goes through', async () => {
+  const c = cloneWith((root) => {
+    writeFiles(root, {
+      'accord/cycles/w50.md': cycleFile('w50', ['E-1']),
+      'accord/tickets/E-1.md': goalEpic('E-1'),
+      'accord/tickets/S-4.md': child('S-4', 'E-1', 'open'),
+      'accord/tickets/S-5.md': child('S-5', 'E-1', 'draft'),
+    });
+    writeDoneFolder(root, 'S-1', doneText, { parent: 'E-1' });
+  });
+  c.git('push', '-q', 'origin', 'main:refs/heads/t/S-4');
+  c.git('fetch', '-q', 'origin');
+  const open = ['unfinished under done E-1: S-4 (open, claimed)', 'unfinished under done E-1: S-5 (draft, not claimed)'];
+  const dry = await run(['cycle', 'close', 'w50', '--done', 'E-1', '--dry-run'], c.root);
+  expect(dry.code, dry.out + dry.err).toBe(0);
+  expect(lines(dry.out).slice(0, 3)).toEqual(['closed: E-1', ...open]);
+  const r = await run(['cycle', 'close', 'w50', '--done', 'E-1'], c.root);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(lines(r.out)).toEqual(['closed: E-1', ...open, 'moved: E-1 (closed)', 'moved: S-1 (done)', 'report: accord/cycles/w50.md', 'branch: cycle/w50-close', 'base: main', 'title: cycle: cycle/w50-close']);
+  expect(dry.out.startsWith(r.out)).toBe(true);
+}, 240_000);
+
 it('risk:regression a goal epic that carries approved_hash is edited in commit 1 and left in accord/tickets/ with its finished child, and both are named', async () => {
   const c = cloneWith((root) => {
     const epic = laneTicket('E-5', { frontmatter: ['status: draft', 'approved_hash: "fnv1a64:0000000000000000"'], body: LANE_BODY + '\n## Done when\nPressing export saves report.csv.\n' }).replace('type: story', 'type: epic');

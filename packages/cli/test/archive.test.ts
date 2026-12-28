@@ -283,6 +283,26 @@ it('risk:regression a live ticket that depends on a ticket archived in an earlie
   expect(remoteBranches(c)).toContain(`archive/${today}`);
 }, 120_000);
 
+it('risk:regression a closed ticket that is not done stays while an open ticket depends on it, as gate ready still waits for it', async () => {
+  const c = cloneWith((root) => {
+    writeDoneFolder(root, 'A-2', doneText);
+    writeFiles(root, {
+      'accord/tickets/A-1.md': laneTicket('A-1', { frontmatter: ['status: closed'] }),
+      'accord/tickets/B-2.md': laneTicket('B-2', { frontmatter: ['depends_on: [A-1]'] }),
+    });
+  });
+  const r = await run(['archive'], c.root);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out.split('\n').filter((l) => l.startsWith('moved: ') || l.startsWith('held: '))).toEqual([
+    'moved: A-2 (done)',
+    'held: A-1 - closed, but its records do not say done, and B-2 still depends on it - finish its records, or take it out of depends_on in B-2',
+  ]);
+  expect(gitRun(c.remote, 'ls-tree', '--name-only', `archive/${today}`, 'accord/tickets/A-1.md').trim()).toBe('accord/tickets/A-1.md');
+  const gate = await run(['gate', 'ready', 'B-2'], c.root);
+  expect(gate.code, gate.out + gate.err).toBe(1);
+  expect(gate.out).toContain('depends_on names "A-1", which is not done');
+}, 120_000);
+
 /** A file named `name` inside the folder of ticket `id` on the default branch, put there with git's plumbing, since a checkout could not hold some of these names. */
 function addFolderFileNamed(c: Clone, id: string, name: string): void {
   const blob = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: c.root, input: 'evidence\n', encoding: 'utf8' }).trim();

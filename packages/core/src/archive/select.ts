@@ -44,7 +44,9 @@ export function finishedWhy(def: RepoSnapshot, id: string): ArchiveWhy | undefin
  * - the caller listed it in `stay` with a reason, for a fact only the host can read (a file name in its folder that the pull request check would read as another path);
  * - a proposal in its records is unanswered in the ledger, so knowledge is answered before it leaves the live folders (a ticket finished before proposals existed holds none and passes);
  * - it has a live parent epic that is not yet closed, archived or dropped: an epic and its finished children leave in the same commit, and an unfinished child stays and is not listed;
- * - it is dropped and an unfinished live ticket still names it in depends_on, because location means finished and moving it would silently unblock that ticket.
+ * - it is dropped and an unfinished live ticket still names it in depends_on, because location means finished and moving it would silently unblock that ticket;
+ * - it is closed, is no epic, its records do not say done and an unfinished live ticket still names it in depends_on: moving it would unblock that ticket although nothing was finished. An epic
+ *   is left out because it is never done by records, so a hold would make the epic and the ticket that depends on it wait for each other.
  * The unfinished ticket is one that is no candidate at all: a candidate that stays held is finished and no longer waits on anything. When the cycle-close pull request selects
  * from the state after its own edits, a goal epic it closed or dropped reads as closed or dropped here and moves with its finished children.
  */
@@ -75,11 +77,13 @@ export function selectArchive(def: RepoSnapshot, stay: ReadonlyMap<string, strin
       const parent = fm?.parent;
       const epic = parent !== undefined && parent !== id && Object.hasOwn(def.tickets, parent) ? def.tickets[parent].frontmatter : undefined;
       if (parent !== undefined && epic !== undefined && !isTerminalStatus(epic.status)) return `its epic ${parent} is not closed or dropped`;
-      if (why === 'dropped') {
-        const dependant = staying.find((other) => def.tickets[other].frontmatter?.depends_on?.includes(id) === true);
-        if (dependant !== undefined) return `${id}: dropped, and ${dependant} still depends on it - re-plan ${dependant} first`;
-      }
-      return undefined;
+      const unfinished = why === 'closed' && fm?.type !== 'epic' && !isDone(def, id);
+      if (why !== 'dropped' && !unfinished) return undefined;
+      const dependant = staying.find((other) => def.tickets[other].frontmatter?.depends_on?.includes(id) === true);
+      if (dependant === undefined) return undefined;
+      return why === 'dropped'
+        ? `${id}: dropped, and ${dependant} still depends on it - re-plan ${dependant} first`
+        : `closed, but its records do not say done, and ${dependant} still depends on it - finish its records, or take it out of depends_on in ${dependant}`;
     })();
     if (reason === undefined) move.push({ id, why });
     else held.push({ id, reason });

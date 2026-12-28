@@ -31,7 +31,7 @@
   "packages/cli/src/commands/record.ts": 10,
   "packages/cli/src/commands/related.ts": 6,
   "packages/cli/src/commands/repos.ts": 11,
-  "packages/cli/src/commands/review-package.ts": 26,
+  "packages/cli/src/commands/review-package.ts": 25,
   "packages/cli/src/commands/review-rounds.ts": 4,
   "packages/cli/src/commands/round.ts": 7,
   "packages/cli/src/commands/scout.ts": 10,

@@ -377,3 +377,82 @@ it('risk:regression the note of record round names the missing default branch wi
     }
   }
 }, 180_000);
+
+// From 0.40.0 a final review whose change since the previous round matches a security pattern needs a security review: the verb reads that change and agrees with `accord gate done`.
+const SPAWN = { 'src/run.ts': "spawnSync('git', ['status']);\n" };
+const securityFindings = async (repo: string): Promise<string[]> =>
+  (JSON.parse((await run(['gate', 'done', 'T-1', '--json'], repo)).out).findings as { rule: string; reason: string }[]).filter((f) => f.rule === 'gate.security-unreviewed').map((f) => f.reason);
+/** A ticket claimed under `pin` with round 1 recorded and committed. */
+async function afterRoundOne(pin: string): Promise<string> {
+  const repo = reviewing(pin);
+  reply(repo, 'No findings\n');
+  expect((await run(['record', 'round', 'T-1', 'reply.md'], repo)).code).toBe(0);
+  commitMsg(repo, 'round 1');
+  return repo;
+}
+const finalRound = (repo: string): string => read(repo, REVIEW).slice(read(repo, REVIEW).indexOf('## Round 2 '));
+
+it('risk:security record round --final after a risky fix names the security reviewer and writes no line, and the security reply then joins that round', async () => {
+  const repo = await afterRoundOne('0.40.0');
+  try {
+    writeFiles(repo, SPAWN);
+    commitMsg(repo, 'fix');
+    const answer = await run(['record', 'round', 'T-1', 'reply.md', '--final'], repo);
+    expect(answer.code).toBe(0);
+    expect(answer.out).toContain("note: the round's package had security triggers (src/run.ts:1: spawn (process spawn)); no Security: line was written.");
+    expect(answer.out).toContain('accord review-package T-1 --security --round 2');
+    expect(finalRound(repo)).not.toContain('Security:');
+    commitMsg(repo, 'final review');
+    const refused = await securityFindings(repo);
+    expect(refused).toHaveLength(1);
+    expect(refused[0]).toContain('round 2 of cycle 1');
+    expect((await run(['record', 'round', 'T-1', 'reply.md', '--lens', 'security', '--append'], repo)).code).toBe(0);
+    expect(finalRound(repo)).toContain('Security: lens security ran');
+    commitMsg(repo, 'security review');
+    expect(await securityFindings(repo)).toEqual([]);
+  } finally {
+    cleanup(repo);
+  }
+}, 180_000);
+
+it('risk:regression record round --final writes no line and no note after a harmless fix, or for a ticket claimed at 0.39.0', async () => {
+  const harmless = await afterRoundOne('0.40.0');
+  const old = await afterRoundOne('0.39.0');
+  try {
+    codeCommit(harmless, 'two');
+    writeFiles(old, SPAWN);
+    commitMsg(old, 'fix');
+    for (const repo of [harmless, old]) {
+      const answer = await run(['record', 'round', 'T-1', 'reply.md', '--final'], repo);
+      expect(answer.code).toBe(0);
+      expect(answer.out).not.toContain('note: ');
+      expect(finalRound(repo)).not.toContain('Security:');
+      commitMsg(repo, 'final review');
+      expect(await securityFindings(repo)).toEqual([]);
+    }
+  } finally {
+    cleanup(harmless);
+    cleanup(old);
+  }
+}, 180_000);
+
+it('risk:security a commit between the final review package and its record is judged: the record and gate done read the longer range', async () => {
+  const repo = await afterRoundOne('0.40.0');
+  try {
+    codeCommit(repo, 'two');
+    const base = /^baseline: (\S+)$/m.exec(read(repo, 'accord/tickets/T-1/plan.md'))![1];
+    const pkg = await run(['review-package', 'T-1', '--base', base], repo);
+    expect(pkg.code).toBe(0);
+    expect(pkg.out).not.toContain('accord review-package T-1 --security');
+    writeFiles(repo, SPAWN);
+    commitMsg(repo, 'a risky commit after the package');
+    const answer = await run(['record', 'round', 'T-1', 'reply.md', '--final'], repo);
+    expect(answer.out).toContain("note: the round's package had security triggers (src/run.ts:1: spawn (process spawn))");
+    commitMsg(repo, 'final review');
+    const refused = await securityFindings(repo);
+    expect(refused).toHaveLength(1);
+    expect(refused[0]).toContain('src/run.ts:1: spawn');
+  } finally {
+    cleanup(repo);
+  }
+}, 180_000);

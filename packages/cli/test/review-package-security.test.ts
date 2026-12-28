@@ -576,3 +576,116 @@ it('risk:regression a copy setting of the reader changes no trigger: a plain cop
     cleanup(repo);
   }
 }, 180_000);
+
+// The final review and its security review: from 0.40.0 a final review whose change since the previous round matches a pattern needs one, so its package says so before `accord gate done` refuses.
+
+/** A lane M ticket T-1 claimed under `claim`: the plan's baseline, one harmless change recorded as round 1 (unless `rounds` is false), then `fix`, not yet recorded. */
+function beforeFinal(claim: string, fix: Record<string, string>, rounds = true): { repo: string; base: string; c1: string } {
+  const repo = makeEmptyRepo();
+  identity(repo);
+  writeFiles(repo, { 'accord/config.yml': CONFIG.replace(/accord: "[^"]*"/, `accord: "${claim}"`), 'accord/tickets/T-1.md': laneTicket('T-1'), 'src/run.ts': RUN_BASE, 'src/plain.ts': 'export const a = 0;\n' });
+  commitMsg(repo, 'base');
+  gitRun(repo, 'branch', '-M', 'main');
+  gitRun(repo, 'switch', '-q', '-c', 't/T-1');
+  commitMsg(repo, 'claim: T-1', undefined, true);
+  // the pin goes back to the running release in a commit of its own, before the baseline, so the config change is in no package
+  writeFiles(repo, { 'accord/config.yml': CONFIG });
+  const base = commitMsg(repo, 'pin', undefined, true);
+  writeFiles(repo, { 'accord/tickets/T-1/plan.md': PLAN.replace('abc1234', base), 'src/plain.ts': 'export const a = 1;\n' });
+  const c1 = commitMsg(repo, 'code');
+  if (rounds) {
+    writeFiles(repo, { 'accord/tickets/T-1/review.md': `Round record: 2\n\n## Round 1 head ${c1}\n\nNo findings\nSecurity: no pattern matched\n` });
+    commitMsg(repo, 'round 1');
+  }
+  writeFiles(repo, fix);
+  commitMsg(repo, 'fix');
+  return { repo, base, c1 };
+}
+
+const RISKY = { 'src/run.ts': RUN_NEW };
+const HARMLESS = { 'src/plain.ts': 'export const a = 2;\n' };
+const ASKS = 'accord review-package T-1 --security';
+const FINAL_LINE =
+  'security review: the change since round 1 matches the security list (src/run.ts:3: spawn (process spawn)), so before this final review is recorded run accord review-package T-1 --security ' +
+  "and dispatch accord-reviewer with lens security on it; record its reply after the final review's, with accord record round T-1 <reply> --lens security --append";
+
+it('risk:security the package of a final review whose last fix is risky asks for the security review first, and prints nothing new otherwise', async () => {
+  const risky = beforeFinal('0.40.0', RISKY);
+  const quiet = [beforeFinal('0.40.0', HARMLESS), beforeFinal('0.39.0', RISKY), beforeFinal('0.40.0', RISKY, false)];
+  try {
+    const printed = await run(['review-package', 'T-1', '--base', risky.base], risky.repo);
+    expect(printed.err).toBe('');
+    expect(printed.code).toBe(0);
+    expect(printed.out.split('\n').filter((l) => l === FINAL_LINE)).toHaveLength(1);
+    expect(printed.out.indexOf('## Security triggers')).toBeLessThan(printed.out.indexOf(FINAL_LINE));
+    // with --out the line is in the file and on the terminal too
+    const written = await run(['review-package', 'T-1', '--base', risky.base, '--out', 'final.md'], risky.repo);
+    expect(written.out.split('\n')).toContain(FINAL_LINE);
+    expect(written.out.indexOf('final reviewer: ')).toBeLessThan(written.out.indexOf(FINAL_LINE));
+    expect(readFileSync(join(risky.repo, '.accord-reports', 'T-1', 'final.md'), 'utf8').split('\n')).toContain(FINAL_LINE);
+    // a fix round's package is not the final review's
+    expect((await run(['review-package', 'T-1'], risky.repo)).out).not.toContain(ASKS);
+
+    for (const [k, box] of quiet.entries()) {
+      const out = await run(['review-package', 'T-1', '--base', box.base, '--out', 'final.md'], box.repo);
+      expect(out.err, String(k)).toBe('');
+      expect(out.out + readFileSync(join(box.repo, '.accord-reports', 'T-1', 'final.md'), 'utf8'), String(k)).not.toContain(ASKS);
+    }
+  } finally {
+    for (const box of [risky, ...quiet]) cleanup(box.repo);
+  }
+}, 180_000);
+
+it('risk:security the package of a final review says so when the change since the last round cannot be read', async () => {
+  const box = beforeFinal('0.40.0', HARMLESS);
+  try {
+    // a recorded head that names no commit of this repository, as a rebase leaves it: git cannot diff from it
+    writeFiles(box.repo, { 'accord/tickets/T-1/review.md': `Round record: 2\n\n## Round 1 head ${'f'.repeat(40)}\n\nNo findings\nSecurity: no pattern matched\n` });
+    commitMsg(box.repo, 'a head git cannot diff from');
+    const out = await run(['review-package', 'T-1', '--base', box.base], box.repo);
+    expect(out.err).toBe('');
+    expect(out.code).toBe(0);
+    expect(out.out).toContain('security review: the change since round 1 could not be read for security patterns (git failed reading the package of the round: ');
+    expect(out.out).toContain(ASKS);
+  } finally {
+    cleanup(box.repo);
+  }
+}, 180_000);
+
+it('risk:regression the command the final review prints reads exactly the change since the last round, before the final review is recorded', async () => {
+  const box = beforeFinal('0.40.0', RISKY);
+  try {
+    const out = await run(['review-package', 'T-1', '--security'], box.repo);
+    expect(out.err).toBe('');
+    expect(out.code).toBe(0);
+    expect(out.out.split('\n')[0]).toBe(`# Security package: T-1 (${box.c1}...HEAD)`);
+    expect(section(out.out)).toBe('## Security triggers\n\nsrc/run.ts:3: spawn (process spawn)');
+    expect(out.out).not.toContain('src/plain.ts');
+  } finally {
+    cleanup(box.repo);
+  }
+}, 120_000);
+
+it('risk:regression --security --round prints a recorded final review that is not exempt, and says why it refuses an exempt one', async () => {
+  const boxes = { risky: beforeFinal('0.40.0', RISKY), harmless: beforeFinal('0.40.0', HARMLESS), old: beforeFinal('0.39.0', RISKY) };
+  const asked = async (box: { repo: string; c1: string }) => {
+    const fix = gitRun(box.repo, 'rev-parse', 'HEAD').trim();
+    writeFiles(box.repo, { 'accord/tickets/T-1/review.md': `Round record: 2\n\n## Round 1 head ${box.c1}\n\nNo findings\nSecurity: no pattern matched\n\n## Round 2 head ${fix} (final review)\n\nNo findings\n` });
+    commitMsg(box.repo, 'final review');
+    return run(['review-package', 'T-1', '--security', '--round', '2'], box.repo);
+  };
+  try {
+    const risky = await asked(boxes.risky);
+    expect(risky.err).toBe('');
+    expect(risky.code).toBe(0);
+    expect(section(risky.out)).toBe('## Security triggers\n\nsrc/run.ts:3: spawn (process spawn)');
+    const harmless = await asked(boxes.harmless);
+    expect(harmless.code).toBe(2);
+    expect(harmless.err).toContain('--round 2 is a (final review) round that follows a round of its stretch, and the change since the previous round matches no security pattern, so it needs no security review');
+    const old = await asked(boxes.old);
+    expect(old.code).toBe(2);
+    expect(old.err).toContain('--round 2 is a (final review) round that follows a round of its stretch, which has no security package of its own; its fix is reviewed at the re-review round after it');
+  } finally {
+    for (const box of Object.values(boxes)) cleanup(box.repo);
+  }
+}, 180_000);

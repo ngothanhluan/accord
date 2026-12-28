@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
-import { FULL_SHA, ADVERSARIAL_LENS, ADVERSARIAL_LENS_FROM, approachRisksListed, BUSINESS_RULES_FILE, CHANGED_HEADING, changedTestLine, claimPinBefore, CONVENTIONS_FILE, deliveredLines, deliveredRules, epicBlock, GLOSSARY_FILE, interfaceSigns, isRepoEntry, isSha, lensesFor, MAP_LAYOUTS, mapLayoutOf, mapPathOf, matchedHunks, outsideScope, packageTriggers, parseLens, PACKAGE_RECORDS_FROM, PRODUCT_RULES_FROM, productBlocks, redFirstTasks, reviewerDispatchLine, rulingTokens, REVIEWER_ROUTE_FROM, reviewerRoute, safeAloneAsked, securityExemptRounds, securitySpec, securityTriggers, SLICE_CHECKS_FROM, SLICE_INTEGRATION_LENS, slopLine, SMELL_LENS, SMELL_LENS_FROM, stageOff, TESTS_BASELINE, triggerKeys, triggerText, UI_FINAL_REVIEWER, UI_LENS, undeclaredFiles, workOf } from '@accord-dev/accord-core';
+import { FULL_SHA, ADVERSARIAL_LENS, ADVERSARIAL_LENS_FROM, approachRisksListed, BUSINESS_RULES_FILE, CHANGED_HEADING, changedTestLine, claimPinBefore, CONVENTIONS_FILE, deliveredLines, deliveredRules, epicBlock, GLOSSARY_FILE, interfaceSigns, isRepoEntry, isSha, lensesFor, MAP_LAYOUTS, mapLayoutOf, mapPathOf, matchedHunks, outsideScope, packageTriggers, parseLens, PACKAGE_RECORDS_FROM, PRODUCT_RULES_FROM, productBlocks, redFirstTasks, reviewerDispatchLine, FINAL_SECURITY_FROM, rulingTokens, REVIEWER_ROUTE_FROM, reviewerRoute, safeAloneAsked, securityExempt, securitySpec, securityTriggers, SLICE_CHECKS_FROM, SLICE_INTEGRATION_LENS, slopLine, SMELL_LENS, SMELL_LENS_FROM, stageOff, TESTS_BASELINE, triggerKeys, triggerText, UI_FINAL_REVIEWER, UI_LENS, undeclaredFiles, workOf } from '@accord-dev/accord-core';
 import type { LensFile, RepoSnapshot } from '@accord-dev/accord-core';
 import { withClaimPins } from '../load/claim-facts.js';
 import { baseConfigOf, currentBranch, defaultRefOf, gitTracked, UsageError } from '../load/fs.js';
@@ -17,7 +17,7 @@ import { cliRuleset, productChange, readProductText, resolveCommit } from '../lo
 import { resolveRepo, toPosix } from '../load/repos.js';
 import { redTestsChanged } from '../load/red-tests.js';
 import { DELIVERED_FILE, REPORT_DIR, writeAgentFile, writeDeliveredFile, writeRepoTipsFile } from '../load/report.js';
-import { exemptCopies, securityRoundRanges } from '../load/security-facts.js';
+import { exemptCopies, firstTriggers, securityRoundRanges, triggersOfRange as roundTriggers } from '../load/security-facts.js';
 import { shown as printable } from '../load/script-trust.js';
 import { withSliceRounds } from '../load/slice-rounds.js';
 import { branchRef, sliceHomeOf, sliceStart } from '../load/slice-size.js';
@@ -232,8 +232,36 @@ const triggersOfRange = (ctx: CommandContext, diffText: string, changed: string[
 const abbrev = (ref: string): string => (FULL_SHA.test(ref) ? ref.slice(0, 12) : ref);
 
 /**
+ * The line a final review's package adds, for a ticket claimed from FINAL_SECURITY_FROM with a recorded round, when the change since the last recorded head matches a security pattern or cannot be read.
+ * `accord gate done` asks such a final review for a security review, so the session is told before it records the round. The change is read with the function `accord record round` reads it with; the
+ * gate judges the head the round records, so a commit made after this package is in the record's and the gate's range and not in this line's.
+ */
+function finalSecurityLine(ctx: CommandContext, claimed: RepoSnapshot, id: string): string | undefined {
+  if (claimPinBefore(claimed, id, FINAL_SECURITY_FROM)) return undefined;
+  const rounds = (workOf(ctx.snapshot, id)?.rounds?.cycles ?? []).flatMap((c) => c.rounds);
+  const n = rounds.length;
+  if (n === 0) return undefined;
+  let found: string;
+  try {
+    const base = rounds[n - 1].head;
+    if (base === undefined) throw new Error(`round ${n} names no head`);
+    const triggers = roundTriggers(ctx.root, claimed, { base, head: 'HEAD' }, renderedFilesOf(ctx.snapshot.config));
+    if (triggers.length === 0) return undefined;
+    found = `matches the security list (${firstTriggers(triggers)})`;
+  } catch (e) {
+    found = `could not be read for security patterns (${e instanceof Error ? e.message : String(e)})`;
+  }
+  // the order matters: a reply recorded with --append before the final review would join the round before it
+  return printable(
+    `security review: the change since round ${n} ${found}, so before this final review is recorded run accord review-package ${id} --security ` +
+      `and dispatch accord-reviewer with lens security on it; record its reply after the final review's, with accord record round ${id} <reply> --lens security --append`,
+  );
+}
+
+/**
  * `--security --round <k>`: the security package of the k-th `## Round` section of review.md, over the range the security record rule reads (securityRoundRanges), so a session refused for a
- * skipped security review can review exactly that round. A `(final review)` round that follows a round of its stretch has none (D-10): its fix is reviewed at the re-review round after it.
+ * skipped security review can review exactly that round. A `(final review)` round that follows a round of its stretch has one only for a ticket claimed from FINAL_SECURITY_FROM whose change since the
+ * previous round matched a pattern; a fix the final review itself makes is reviewed at the re-review round after it.
  */
 function securityRoundPackage(ctx: CommandContext, id: string, asked: string, out: string | undefined): number {
   if (!/^[1-9][0-9]*$/.test(asked)) throw new UsageError(`--round takes a round number, 1 or more: ${asked}`);
@@ -245,9 +273,10 @@ function securityRoundPackage(ctx: CommandContext, id: string, asked: string, ou
     const n = ranges.rounds.length;
     throw new UsageError(n === 0 ? `--round ${k}: review.md of ${id} records no round` : `--round ${k}: review.md of ${id} records ${n} ${n === 1 ? 'round' : 'rounds'}`);
   }
-  if (securityExemptRounds(ctx.snapshot, id).has(k)) {
-    throw new UsageError(`--round ${k} is a (final review) round that follows a round of its stretch, which has no security package of its own; its fix is reviewed at the re-review round after it`);
-  }
+  const claimed = withClaimPins(ctx.root, ctx.snapshot, id);
+  const exemptFinal = `--round ${k} is a (final review) round that follows a round of its stretch`;
+  // with nothing read the answer is yes only for an older claim's final review
+  if (securityExempt(claimed, id, k)) throw new UsageError(`${exemptFinal}, which has no security package of its own; its fix is reviewed at the re-review round after it`);
   const range = `${abbrev(at.base)}...${abbrev(at.head)}`;
   let pkg;
   try {
@@ -257,8 +286,12 @@ function securityRoundPackage(ctx: CommandContext, id: string, asked: string, ou
     throw new UsageError(`cannot diff round ${k} (${range}): ${why(e)}`);
   }
   const sec = securitySections(ctx.snapshot, pkg.diff, pkg.changed, true, { root: ctx.root, head: at.head }, pkg.unread, roundRepositories(ctx, id, k));
+  // a newer claim's final review is left out only when this reading of its own change found nothing; a trigger of another repository prints the package too, though the gate asks for none
+  if (securityExempt(claimed, id, k, { triggers: sec.triggered ? [sec.triggers] : [] })) {
+    throw new UsageError(`${exemptFinal}, and the change since the previous round matches no security pattern, so it needs no security review`);
+  }
   const done = pkg;
-  const routing = routingOf(ctx, id, withClaimPins(ctx.root, ctx.snapshot, id), () => packageTriggers(ctx.snapshot.config, done.changed, sec.triggered, baseConfigOf(ctx.root)));
+  const routing = routingOf(ctx, id, claimed, () => packageTriggers(ctx.snapshot.config, done.changed, sec.triggered, baseConfigOf(ctx.root)));
   emit(ctx, id, securityText(withMapLine(`# Security package: ${id} (${range})\nHead: ${abbrev(at.head)}`, pkg.mapFiles), sec), out, abbrev(at.head), undefined, reviewerLineOf(ctx, routing, 'accord-reviewer', 'security'));
   return 0;
 }
@@ -1096,7 +1129,9 @@ export function reviewPackage(ctx: CommandContext, id: string, options: { base?:
     emit(ctx, id, securityText(withMapLine(`# Security package: ${id} (${label})${at < 0 ? '' : parts[0].slice(at)}`, mapFiles), sec), options.out, headLine, undefined, reviewerLineOf(ctx, routing, 'accord-reviewer', 'security'));
     return 0;
   }
-  shown.push('## Security triggers', sec.triggers);
+  // the final review's package (--base on a version 2 record) says before the round is recorded that its last fix needs a security review
+  const finalSecurity = v2 && options.base !== undefined ? finalSecurityLine(ctx, claimedOf(), id) : undefined;
+  shown.push('## Security triggers', sec.triggers, ...(finalSecurity === undefined ? [] : [finalSecurity]));
   // Phase 11 D-04: a package after a recorded round re-checks fixes and names no lens; round 1 and the final review (--base) name the lenses the package's own diff touches.
   const later = lastHead !== undefined || (old && options.base === undefined);
   // D-18 Ruling: the smell lens follows the claim pin, so a ticket claimed before the smell cut-off gets none (lane S has no dispatched reviewer and reads no claim)
@@ -1172,6 +1207,8 @@ export function reviewPackage(ctx: CommandContext, id: string, options: { base?:
   // #522: the ruleset, epic, conventions, glossary and rules blocks count for their heading line alone toward the size budget; the branch's change to the product files is part of the change and counts in full
   const embedded = new Set(product.filter((block) => !block.startsWith(CHANGED_HEADING)));
   const counted = parts.map((part) => (embedded.has(part) ? part.split('\n', 1)[0] : part)).join('\n\n') + '\n';
-  emit(ctx, id, parts.join('\n\n') + '\n', options.out, headLine, counted, reviewerLineOf(ctx, routing, options.base === undefined ? 'accord-reviewer' : 'accord-final-reviewer', undefined, options.base !== undefined));
+  const reviewer = reviewerLineOf(ctx, routing, options.base === undefined ? 'accord-reviewer' : 'accord-final-reviewer', undefined, options.base !== undefined);
+  // on the terminal the security line stands beside the reviewer line
+  emit(ctx, id, parts.join('\n\n') + '\n', options.out, headLine, counted, [reviewer, finalSecurity].filter((l) => l !== undefined).join('\n') || undefined);
   return 0;
 }

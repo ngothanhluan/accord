@@ -104,6 +104,11 @@ export function triggersOfRange(root: string, snapshot: RepoSnapshot, range: { b
   return securityTriggers(securitySpec(snapshot), pkg.diff, pkg.changed, { generated: snapshot.config?.generated ?? [], unreadable: pkg.unread, exempt }).map(triggerText);
 }
 
+/** The first five triggers on one line, and how many more there are, as a note or a package line names them. */
+export function firstTriggers(triggers: readonly string[]): string {
+  return triggers.slice(0, 5).join('; ') + (triggers.length > 5 ? `, and ${triggers.length - 5} more` : '');
+}
+
 /** A recorded round whose package had triggers, with what it takes to match that package again. */
 interface Matched {
   at: number;

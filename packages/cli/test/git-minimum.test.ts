@@ -18,6 +18,7 @@ const FILES = [
   'dry-clean-oracle',
   'git-batch',
   'lane-r',
+  'merged-blobs',
   'queued-batch',
   'research-batch',
   'research-batch-histories-1',

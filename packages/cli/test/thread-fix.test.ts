@@ -210,6 +210,8 @@ it('risk:regression a comment link of the same pull request records only its ref
   const r = await run(['pr', 'thread-fix', 'T-1', '--pr', '7', '--thread', 'https://github.com/o/r/pull/7#issuecomment-55', '--commit', onOne.slice(0, 9)], repo);
   expect(r.code, r.out + r.err).toBe(0);
   expect(r.out).toContain(`thread-fix: recorded #7 issuecomment-55: fixed in ${sha12(onOne)} on t/T-1`);
+  // an issue comment is anchored to no commit by nature, so there is nothing to say about one
+  expect(r.out).not.toContain('thread-fix: note:');
   expect(read(repo)).not.toContain('github.com');
 }, 300_000);
 
@@ -226,6 +228,22 @@ it('risk:regression a gh that cannot answer prints `thread-fix: unavailable:` wi
   expect(bad.code, bad.out + bad.err).toBe(2);
   expect(bad.out).toContain('thread-fix: unavailable:');
   expect(read(repo)).toBe(before);
+}, 300_000);
+
+it('risk:regression a review comment or a review for which GitHub names no commit prints a note that the fix was not compared with it, before the line that records the answer (#523 item 2)', async () => {
+  const { repo, onOne } = twoSlices('t/T-1');
+  headIs('t/T-1', onOne);
+  const view = gh.answer;
+  // each answer holds only the field the other kind is read from, so neither names the commit it was made on
+  gh.answer = (args) => (args[0] !== 'api' ? view(args) : JSON.stringify(args[1].includes('/pulls/comments/') ? { commit_id: onOne } : { original_commit_id: onOne }));
+  const note = `thread-fix: note: GitHub names no commit for this comment, so ${sha12(onOne)} was not compared with it\n`;
+  for (const ref of ['discussion_r101', 'pullrequestreview-202']) {
+    const r = await run(['pr', 'thread-fix', 'T-1', '--pr', '7', '--thread', `https://github.com/o/r/pull/7#${ref}`, '--commit', onOne], repo);
+    expect(r.code, r.out + r.err).toBe(0);
+    expect(r.out).toContain(note + `thread-fix: recorded #7 ${ref}: fixed in ${sha12(onOne)} on t/T-1\n`);
+    expect(r.out.split('names no commit')).toHaveLength(2);
+    expect(read(repo)).toContain(`- thread #7 ${ref}: fixed in ${sha12(onOne)} on t/T-1\n`);
+  }
 }, 300_000);
 
 it('risk:fail-open a bare --thread ref is refused with exit 2 and no gh call, because only a comment link ties the thread to the pull request: a thread of slice 1\'s pull request cannot be recorded against slice 2\'s (#523 item 2)', async () => {

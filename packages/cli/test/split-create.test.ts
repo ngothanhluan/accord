@@ -218,6 +218,31 @@ it('risk:data-loss a queued split with unchained stories on one file leaves the 
   expect(gitRun(c.remote, 'for-each-ref', '--format=%(refname) %(objectname)')).toBe(pushed);
 }, 180_000);
 
+it('risk:data-loss a split line that would break its ticket writes no file, no branch and no commit', async () => {
+  const repo = sandbox();
+  const state = () => ({ files: readdirSync(repo, { recursive: true }).map(String).filter((p) => !p.startsWith('.git')).sort(), branches: gitRun(repo, 'branch', '--list'), head: gitRun(repo, 'rev-parse', 'HEAD') });
+  writeFileSync(join(repo, 'split.yml'), SPLIT.replace('intent: [Collect the card details.]', 'intent: ["## Decisions"]').replace('  - No new dependency.', '  - "No <!-- dependency."'));
+  const before = state();
+  const r = await run(['new', 'ticket', '--type', 'epic', '--lane', 'L', '--split', 'split.yml', '--related', 'none'], repo);
+  expect(r.code, r.out + r.err).toBe(2);
+  expect(r.err).toContain('epic vetoes line holds an HTML comment marker');
+  expect(r.err).toContain('story 2 intent line starts a heading');
+  expect(r.err).toContain('nothing was written');
+  expect(state()).toEqual(before);
+});
+
+it('risk:regression a split line that opens a code fence prints one warning, and the tickets are written', async () => {
+  const repo = sandbox();
+  writeFileSync(join(repo, 'split.yml'), SPLIT.replace('intent: [Collect the card details.]', 'intent: ["```ts"]'));
+  const r = await run(['new', 'ticket', '--type', 'epic', '--lane', 'L', '--split', 'split.yml', '--related', 'none'], repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(lines(r.err).filter((l) => l.startsWith('warning: '))).toEqual([
+    'warning: story 2 intent opens a code fence that no line closes, so the fence hides the sections below it - fix: close the fence or take the line out',
+  ]);
+  expect(listing(repo)).toEqual(['EP-AN-1.md', 'ST-AN-1.md', 'ST-AN-2.md', 'ST-AN-3.md']);
+  expect(text(repo, 'ST-AN-2')).toContain('\n```ts\n');
+});
+
 const today = (): string => new Date().toISOString().slice(0, 10);
 const FOUR = ['accord/tickets/EP-FX-1.md', 'accord/tickets/ST-FX-1.md', 'accord/tickets/ST-FX-2.md', 'accord/tickets/ST-FX-3.md'];
 

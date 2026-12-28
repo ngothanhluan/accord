@@ -53,6 +53,7 @@ export function newSplit(ctx: CommandContext, givenId: string | undefined, optio
   }
   const parsed = parseSplit(source);
   if (parsed.split === undefined) throw new UsageError('the split file ' + options.split + ' has ' + parsed.problems.length + ' problem(s):\n' + parsed.problems.map((p) => '- ' + p).join('\n') + '\n' + NOTHING.trim());
+  for (const warning of parsed.warnings) ctx.stderr.write('warning: ' + warning + '\n');
   // the clone is fetched only after the file is read and checked, so a bad file touches no network; a light context is finished here
   if (options.queue === true) ctx = fetchOrigin(ctx).ctx;
   return writeSplit(ctx, parsed.split, { queue: options.queue === true, related: options.related });

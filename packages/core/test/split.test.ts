@@ -172,3 +172,60 @@ it('risk:parsing touches written as ./, //, a folder without a slash, a trailing
     expect(parseSplit(touching(withTouches('A', '["' + bad + '"]'), story('B'))).problems[0], bad).toContain('story 1: touches');
   }
 });
+
+// A split line is written into a ticket as it stands, so a line the ticket's reader takes for a section heading, or one with a comment marker, breaks that ticket.
+const quoted = (s: string): string => JSON.stringify(s);
+const inSecond = (line: string): string => split(story('First'), story('Second', ['intent:', '  - ' + quoted(line)]));
+/** THREE with one line `line` in the named list of the epic itself. */
+const epicWith: Record<string, (line: string) => string> = {
+  'epic intent': (line) => THREE.replace('  - Success is two taps fewer.', '  - ' + quoted(line)),
+  'epic vetoes': (line) => THREE.replace('  - No new dependency.', '  - ' + quoted(line)),
+  'epic decisions': (line) => THREE.replace('stories:', 'decisions:\n  - ' + quoted(line) + '\nstories:'),
+  'epic done_when': (line) => THREE.replace('stories:', 'done_when:\n  - ' + quoted(line) + '\nstories:'),
+};
+
+it('risk:data-loss a line that starts a section heading is one problem that names the list and the line', () => {
+  const r = parseSplit(inSecond('## Decisions'));
+  expect(r.split).toBeUndefined();
+  expect(r.problems).toEqual(['story 2 intent line starts a heading: "## Decisions" - fix: reword the line so that it does not start with "##"']);
+  // the line is read trimmed, so leading spaces do not hide the heading
+  expect(parseSplit(inSecond('  ##\tVetoes')).problems).toHaveLength(1);
+  for (const [what, text] of Object.entries(epicWith)) {
+    const found = parseSplit(text('## Plan'));
+    expect(found.split, what).toBeUndefined();
+    expect(found.problems, what).toEqual([what + ' line starts a heading: "## Plan" - fix: reword the line so that it does not start with "##"']);
+  }
+});
+
+it('risk:data-loss a line that holds a comment marker is one problem in the words of the product files', () => {
+  for (const line of ['Show it <!-- later', 'Show it --> now']) {
+    expect(parseSplit(inSecond(line)).problems, line).toEqual(['story 2 intent line holds an HTML comment marker: ' + quoted(line) + ' - fix: take the comment marker out of the line']);
+    for (const [what, text] of Object.entries(epicWith)) {
+      const found = parseSplit(text(line));
+      expect(found.split, what).toBeUndefined();
+      expect(found.problems, what).toEqual([what + ' line holds an HTML comment marker: ' + quoted(line) + ' - fix: take the comment marker out of the line']);
+    }
+  }
+});
+
+it('risk:regression a hash that starts no section heading passes in every list, with no warning', () => {
+  for (const line of ['#12 is closed first', 'a ## b', 'C# only', '### A smaller point', '##12']) {
+    for (const text of [inSecond(line), ...Object.values(epicWith).map((of) => of(line))]) {
+      const r = parseSplit(text);
+      expect(r.problems, text).toEqual([]);
+      expect(r.warnings, text).toEqual([]);
+    }
+  }
+});
+
+it('risk:regression an intent line that opens a code fence no line closes is a warning, and the split is still read', () => {
+  const warned = (what: string): string => what + ' opens a code fence that no line closes, so the fence hides the sections below it - fix: close the fence or take the line out';
+  const story2 = parseSplit(inSecond('```ts'));
+  expect(story2.problems).toEqual([]);
+  expect(story2.split?.stories[1].intent).toEqual(['```ts']);
+  expect(story2.warnings).toEqual([warned('story 2 intent')]);
+  expect(parseSplit(epicWith['epic intent']('~~~')).warnings).toEqual([warned('epic intent')]);
+  // a fence the next line closes hides nothing, and a line written as a list item opens none
+  expect(parseSplit(split(story('First'), story('Second', ['intent: ["```", "code", "```"]']))).warnings).toEqual([]);
+  for (const what of ['epic vetoes', 'epic decisions', 'epic done_when']) expect(parseSplit(epicWith[what]('```')).warnings, what).toEqual([]);
+});

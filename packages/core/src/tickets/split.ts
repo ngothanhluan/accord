@@ -3,6 +3,7 @@
 // before it writes any file. YAML, core schema with numerics kept as strings (a title or an id that looks like a number keeps
 // its spelling); no tag builds an object. Pure: no I/O.
 import { parseDocument } from 'yaml';
+import { scan } from '../load/sections.js';
 import { stringNumerics } from '../load/yaml.js';
 
 export interface SplitStory {
@@ -48,7 +49,26 @@ function oneLine(value: unknown, what: string): string | { problem: string } {
   return value.trim();
 }
 
-/** A list of lines: every entry one line of text; the count is checked by the caller. */
+/**
+ * Why `line` would break the ticket it is written into, or undefined: the ticket's reader (`scan`) takes it for a section heading, or it holds an HTML comment marker, which would open or
+ * close a comment in the ticket.
+ */
+function breaksTicket(line: string): string | undefined {
+  if (scan(line, 0).sections.length > 0) return 'starts a heading: ' + JSON.stringify(line) + ' - fix: reword the line so that it does not start with "##"';
+  if (line.includes('<!--') || line.includes('-->')) return 'holds an HTML comment marker: ' + JSON.stringify(line) + ' - fix: take the comment marker out of the line';
+  return undefined;
+}
+
+/**
+ * The warning for intent lines that leave a code fence open. They are written as they stand, so the fence runs over the headings below; the lines of the other lists are written as list
+ * items, which open no fence. Called with lines that hold no heading, so a heading added after them is lost only to an open fence.
+ */
+function openFence(lines: readonly string[], what: string, warnings: string[]): void {
+  if (scan([...lines, '## after'].join('\n'), 0).sections.length > 0) return;
+  warnings.push(what + ' opens a code fence that no line closes, so the fence hides the sections below it - fix: close the fence or take the line out');
+}
+
+/** A list of lines: every entry one line of text that breaks no ticket; the count is checked by the caller. */
 function lineList(value: unknown, what: string, problems: string[]): string[] | undefined {
   if (!Array.isArray(value)) {
     problems.push(what + ' must be a list of lines, one "- text" entry per line');
@@ -58,12 +78,18 @@ function lineList(value: unknown, what: string, problems: string[]): string[] | 
   let bad = false;
   for (const entry of value) {
     const line = oneLine(entry, what + ' line');
-    if (typeof line === 'string') out.push(line);
-    else {
+    if (typeof line !== 'string') {
       problems.push(line.problem.replace(' is missing or empty', ' has an empty or non-text entry'));
       bad = true;
       break;
     }
+    const fault = breaksTicket(line);
+    if (fault !== undefined) {
+      problems.push(what + ' line ' + fault);
+      bad = true;
+      break;
+    }
+    out.push(line);
   }
   return bad ? undefined : out;
 }
@@ -187,15 +213,17 @@ function unknownKeys(map: Record<string, unknown>, known: readonly string[], wha
 /**
  * Read a split file: the epic's `title`, `intent` (one to five lines) and `vetoes`, an optional `done_when` (one to three lines; a split with no stories needs it), and two to ten `stories`, each with a `title`,
  * an `intent` and an optional `after` of earlier story numbers and an optional `touches` (the files and folders the scout found it likely to edit; two stories that share one are chained by `after` or refused). An optional `decisions` list holds the epic's Decisions, one line each and
- * without a D- number. Returns the split when nothing is wrong, else only the problems,
- * one per fault, each naming the epic or the story. Nothing here touches a file; a story that names itself or a later story in
+ * without a D- number. A line of an intent, of the vetoes, of the decisions or of the done-when list that starts a section heading or holds a comment marker is a problem, since it would
+ * break the ticket. Returns the split when nothing is wrong, else only the problems,
+ * one per fault, each naming the epic or the story, and in both cases the warnings (an intent that leaves a code fence open), which refuse nothing. Nothing here touches a file; a story that names itself or a later story in
  * `after` is refused, so the depends_on graph the stories get is acyclic by construction.
  */
-export function parseSplit(text: string): { split?: Split; problems: string[] } {
+export function parseSplit(text: string): { split?: Split; problems: string[]; warnings: string[] } {
+  const warnings: string[] = [];
   const doc = parseDocument(text, { schema: 'core', customTags: stringNumerics });
-  if (doc.errors.length > 0) return { problems: ['the split is not valid YAML: ' + doc.errors[0].message.split('\n')[0]] };
+  if (doc.errors.length > 0) return { problems: ['the split is not valid YAML: ' + doc.errors[0].message.split('\n')[0]], warnings };
   const root: unknown = doc.toJS();
-  if (!isRecord(root)) return { problems: ['the split must be a YAML mapping with title, intent, vetoes and stories'] };
+  if (!isRecord(root)) return { problems: ['the split must be a YAML mapping with title, intent, vetoes and stories'], warnings };
   const problems: string[] = [];
   unknownKeys(root, EPIC_KEYS, 'epic', problems);
 
@@ -211,6 +239,7 @@ export function parseSplit(text: string): { split?: Split; problems: string[] } 
       problems.push('epic intent is ' + intent.length + ' lines: one to at most five lines');
       intent = undefined;
     }
+    if (intent !== undefined) openFence(intent, 'epic intent', warnings);
   }
   const vetoes = root.vetoes === undefined || root.vetoes === null ? [] : lineList(root.vetoes, 'epic vetoes', problems);
   const decisions = root.decisions === undefined || root.decisions === null ? [] : lineList(root.decisions, 'epic decisions', problems);
@@ -255,6 +284,7 @@ export function parseSplit(text: string): { split?: Split; problems: string[] } 
           problems.push(label + ' intent is ' + lines.length + ' lines: one to at most five lines');
           lines = undefined;
         }
+        if (lines !== undefined) openFence(lines, label + ' intent', warnings);
       }
       const after = afterList(item.after, n, count, problems);
       const touches = touchesList(item.touches, n, problems);
@@ -266,6 +296,6 @@ export function parseSplit(text: string): { split?: Split; problems: string[] } 
     if (problems.length === 0 && stories.length === count) unchained(stories, problems);
   }
 
-  if (problems.length > 0 || typeof title !== 'string' || intent === undefined || vetoes === undefined || decisions === undefined) return { problems };
-  return { split: { title, intent, vetoes, decisions, stories, ...(doneWhen === undefined ? {} : { doneWhen }), ...(id === undefined ? {} : { id }) }, problems };
+  if (problems.length > 0 || typeof title !== 'string' || intent === undefined || vetoes === undefined || decisions === undefined) return { problems, warnings };
+  return { split: { title, intent, vetoes, decisions, stories, ...(doneWhen === undefined ? {} : { doneWhen }), ...(id === undefined ? {} : { id }) }, problems, warnings };
 }

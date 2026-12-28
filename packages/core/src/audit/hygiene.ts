@@ -47,8 +47,9 @@ export function ticketIdleGaps(open: readonly StatusRow[], staleDays: string, wh
 export function draftAge(snapshot: RepoSnapshot, id: string, now: number): number | undefined {
   const queued = snapshot.queued !== undefined && Object.hasOwn(snapshot.queued, id) ? snapshot.queued[id] : undefined;
   if (queued !== undefined) {
-    // `backlog/<id>-<UTC date>`: the age counts from UTC midnight of the date that ends the branch name (accord queue writes it)
-    const m = /-(\d{4})-(\d{2})-(\d{2})$/.exec(queued.branch);
+    // `backlog/<id>-<UTC date>`: the age counts from UTC midnight of the date that ends the branch name (accord queue writes it).
+    // A name the team's `branch:` template gave (`chore/...`) holds no such date, also when its title ends in one: the loader reads the branch's last commit
+    const m = queued.branch.startsWith('backlog/') ? /-(\d{4})-(\d{2})-(\d{2})$/.exec(queued.branch) : null;
     if (m === null) return undefined;
     const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
     const at = new Date(Date.UTC(y, mo - 1, d));

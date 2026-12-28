@@ -111,6 +111,16 @@ it('risk:parsing a draft age comes from its last activity or its queued branch d
   expect(draftAge(snap, 'NONE', now)).toBeUndefined();
 });
 
+it('risk:parsing a date at the end of a queued branch name is its age only when the name begins with backlog/', () => {
+  const base = loadSnapshot({ files: { 'accord/config.yml': CONFIG }, tree: [] });
+  const now = Date.UTC(2026, 10, 20, 12) / 1000;
+  const queued = { 'ST-9': { branch: 'chore/ST-9-report-for-2020-01-01' }, 'ST-8': { branch: 'team/backlog/st-8-2020-01-01' }, 'ST-7': { branch: 'backlog/st-7-2026-08-12' } };
+  const snap = { ...base, queued };
+  expect(draftAge(snap, 'ST-9', now)).toBeUndefined(); // the date is part of the title: the loader reads the branch tip
+  expect(draftAge(snap, 'ST-8', now)).toBeUndefined();
+  expect(draftAge(snap, 'ST-7', now)).toBe(100);
+});
+
 it('risk:parsing a would-be removal line becomes one worktree-leftover gap with its next action cut (8.2-ac-3)', () => {
   const lines = [
     'removed /x/a-st-9 - next: tell the owner',

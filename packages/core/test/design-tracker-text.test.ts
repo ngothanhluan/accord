@@ -76,8 +76,9 @@ it('risk:regression both new paragraphs stand in section 6, in order, before any
   expect(state).toBeGreaterThan(at('\n## 6. Tracker and git'));
   expect(closing).toBeGreaterThan(state);
   expect(closing).toBeLessThan(at('\n## 7. '));
-  const sub = at('### Script adapter contract');
-  if (sub >= 0) expect(closing).toBeLessThan(sub);
+  const sub = at('\n### Script adapter contract\n');
+  expect(sub, 'docs/design.md has no heading "### Script adapter contract"').toBeGreaterThan(-1);
+  expect(closing).toBeLessThan(sub);
   // each opens exactly one paragraph
   expect(design.split('**Tracker state.**')).toHaveLength(2);
   expect(design.split('**Closing an issue from a pull request.**')).toHaveLength(2);

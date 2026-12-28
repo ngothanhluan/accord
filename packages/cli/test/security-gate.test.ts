@@ -168,6 +168,9 @@ function finalAfterFix(claim: string, review: (c1: string, fix: string) => strin
   commitMsg(repo, 'final review');
   return { repo, c1, fix };
 }
+/** A commit with no parent, so it shares no history with any round. The author is named here: `commit-tree` refuses on a machine with no git identity, such as a CI runner. */
+const orphanOf = (repo: string): string =>
+  gitRun(repo, '-c', 'user.email=fixture@example.invalid', '-c', 'user.name=fixture', '-c', 'commit.gpgsign=false', 'commit-tree', 'HEAD^{tree}', '-m', 'orphan').trim();
 const withFinal = (c1: string, head: string, ...lines: string[]): string => `${record(c1, 'Security: no pattern matched')}\n## Round 2 head ${head} (final review)\n\n${['No findings', ...lines].join('\n')}\n`;
 
 it('risk:security gate done asks for the security review of a final review whose fix matched a pattern, for a ticket claimed at 0.40.0, on real git', async () => {
@@ -184,7 +187,7 @@ it('risk:security gate done asks for the security review of a final review whose
     expect(await security(t.repo)).toEqual([]);
 
     // a head with no history in common with the round before: git cannot diff the range, which is never taken as harmless
-    const orphan = gitRun(t.repo, 'commit-tree', 'HEAD^{tree}', '-m', 'orphan').trim();
+    const orphan = orphanOf(t.repo);
     writeFiles(t.repo, { [REVIEW]: withFinal(t.c1, orphan) });
     commitMsg(t.repo, 'a final round git cannot read');
     const unread = await security(t.repo);
@@ -199,7 +202,7 @@ it('risk:regression gate done keeps the exemption of the final review for a tick
   const t = finalAfterFix('0.39.0', (c1, fix) => withFinal(c1, fix));
   try {
     expect(await security(t.repo)).toEqual([]);
-    const orphan = gitRun(t.repo, 'commit-tree', 'HEAD^{tree}', '-m', 'orphan').trim();
+    const orphan = orphanOf(t.repo);
     writeFiles(t.repo, { [REVIEW]: withFinal(t.c1, orphan) });
     commitMsg(t.repo, 'a final round git cannot read');
     expect(await security(t.repo)).toEqual([]);

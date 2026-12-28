@@ -25,6 +25,9 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - A repository gets the two changed comments of the `lint and gate` step of its workflow with `accord upgrade`. The comment of the checkout step stays as it is until the workflow file is written anew.
 - In the pane, the effects shown in the settings are the ones the chosen motion level draws. Only `mine` uses your own switches.
 - `accord gate plan` prints a `warning:` line when git fails to compute the common commit of the plan's baseline and the default branch, since a pin that the branch lowered then stays unseen. Its answer does not change.
+- A refusal for a missing security review now says when the pattern is newer than the round: the pattern in `accord/product/security.md` was added or changed after it. It read as if a review had been skipped. A pattern that came with an accord upgrade, and a file git cannot read at the round's head, get no word on time. When you accept a security pattern at verify, the session is now told to run that security review before it reports the ticket done.
+- With the plan stage off, or in lane S, and no default branch, `accord gate done` and `accord record round` name the missing default branch. They blamed a plan baseline that does not exist there.
+- The setting `diff.renames=copies` in your git config no longer gives a `(cannot tell` security trigger for a plain copy of a file.
 
 ## 0.39.0 — 2026-12-27
 

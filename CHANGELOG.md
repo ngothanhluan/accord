@@ -8,6 +8,9 @@ Each section lists what changes for tickets in flight and for repositories pinne
 
 ### Changes to watch
 
+- `accord worktree clean` keeps a finished branch whose files match only what the default branch held before the branch started, so a branch that puts old content back stays. It was deleted before, a ticket's branch here and on origin. Content that only another file name ever held no longer counts either, which the `log.follow` setting of git could make it do.
+- `accord worktree clean` now also keeps two kinds of branch although their work was merged: one squashed onto a release line where a file changed again, on that line or on the default branch, before the default branch merged the line; and one that had merged a side branch which the default branch took only after the squash. Delete such a branch by hand.
+
 ### Fixes
 
 - Messages, help texts and the comments of the generated CI workflow and of the pane files no longer carry accord's internal numbers, which looked like the decision numbers of a team's own tickets.

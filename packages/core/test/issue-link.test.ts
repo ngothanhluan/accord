@@ -64,3 +64,10 @@ it('risk:security a link over ISSUE_LINK_MAX characters or holding a character o
     expect(link).toMatch(PRINTABLE);
   }
 });
+
+it('risk:security a repository name with . or .. on either side of the slash gives no link, and a name that only holds dots does', () => {
+  const link = (repo: string) => issueLink({ tracker: { adapter: 'github-issues', repo } }, { 'github-issues': '7' }, 'T-1');
+  for (const repo of ['../x', 'x/..', './x', 'x/.']) expect(link(repo), repo).toBeUndefined();
+  expect(link('my.org/repo.name')).toBe('https://github.com/my.org/repo.name/issues/7');
+  expect(link('.../.github')).toBe('https://github.com/.../.github/issues/7');
+});

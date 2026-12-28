@@ -3,7 +3,7 @@
 import type { Finding, Level } from '../model/finding.js';
 import type { RepoSnapshot } from '../model/snapshot.js';
 import { agentsConfig } from './agents.js';
-import { branchTypeRoot, commitRule, configFloor, modelRetired, subjectDuplicate, templateSection } from './config.js';
+import { branchTypeRoot, commandBlank, commitRule, configFloor, modelRetired, subjectDuplicate, templateSection } from './config.js';
 import { dependsCycle, dependsUnknown } from './depends.js';
 import { idConvention, initialsDuplicate } from './ids.js';
 import { dependsDropped, droppedReason } from './dropped.js';
@@ -111,6 +111,8 @@ export const RULES: readonly Rule[] = [
   { id: 'lint.prototype-derivation', level: 'warning', profiles: ['build', 'maintain'], check: prototypeDerivation },
   { id: 'lint.model-retired', level: 'warning', profiles: ['build', 'maintain'], check: modelRetired },
   { id: 'lint.branch-type-root', level: 'warning', profiles: ['build', 'maintain'], check: branchTypeRoot },
+  // A warning only: a schema error for one blank command would make accord read the whole config as missing. Overridable (a team may turn it off or raise it), and no claim cut-off: it reads the team's file, not a ticket.
+  { id: 'lint.command-blank', level: 'warning', profiles: ['build', 'maintain'], check: commandBlank },
   { id: 'lint.subject-duplicate', level: 'error', profiles: ['build', 'maintain'], check: subjectDuplicate },
   { id: 'lint.commit-rule', level: 'error', profiles: ['build', 'maintain'], check: commitRule },
   { id: 'lint.config-floor', level: 'error', profiles: ['build', 'maintain'], check: configFloor },

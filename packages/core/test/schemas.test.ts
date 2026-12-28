@@ -125,6 +125,14 @@ describe('config.schema.json', () => {
     expect(has(validate('config', withRepo('owner/name/extra')), '/tracker/repo', 'schema.pattern')).toBe(true);
   });
 
+  it('risk:security tracker.repo refuses . and .. on either side of the slash, whatever the adapter', () => {
+    const repo = (adapter: string, value: string) => validate('config', { ...minimal.config, tracker: { adapter, repo: value } });
+    for (const bad of ['../x', 'x/..', './x', 'x/.', '../..']) {
+      for (const adapter of ['github-issues', 'none']) expect(has(repo(adapter, bad), '/tracker/repo', 'schema.pattern'), `${adapter} ${bad}`).toBe(true);
+    }
+    for (const good of ['my.org/repo.name', 'o/.github', '.../x', 'x/..y', '..x/y']) expect(repo('github-issues', good), good).toEqual([]);
+  });
+
   it('risk:complex-branching tracker.adapter accepts linear and refuses an unknown adapter (ST-LN-97 t3-ac-1)', () => {
     const adapter = (a: string) => validate('config', { ...minimal.config, tracker: { adapter: a } });
     expect(adapter('linear')).toEqual([]);

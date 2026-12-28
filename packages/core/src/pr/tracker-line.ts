@@ -10,6 +10,10 @@ export type ClosingWord = 'Fixes' | 'Refs';
 
 /** `<owner>/<repo>` as GitHub spells it: letters, digits, `_`, `.` and `-` on each side of one slash, nothing else. */
 export const ISSUE_REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+/** Whether `repo` may stand in a link or a closing line: `ISSUE_REPO`, and neither side is `.` or `..`, which would be read as a path and not a name. */
+export function issueRepoOk(repo: unknown): repo is string {
+  return typeof repo === 'string' && ISSUE_REPO.test(repo) && !repo.split('/').some((part) => part === '.' || part === '..');
+}
 /** An issue number: no sign, no `#`, no leading zero, at most ten digits. */
 export const ISSUE_NUMBER = /^[1-9][0-9]{0,9}$/;
 
@@ -33,7 +37,7 @@ export function trackerLine(
 ): { line: string } | { problem: string } | undefined {
   if (config?.tracker.adapter !== 'github-issues' || tracker === undefined || !Object.hasOwn(tracker, 'github-issues')) return undefined;
   const repo = config.tracker.repo;
-  if (typeof repo !== 'string' || !ISSUE_REPO.test(repo)) return { problem: 'tracker.repo in accord/config.yml is not of the form owner/repository' };
+  if (!issueRepoOk(repo)) return { problem: 'tracker.repo in accord/config.yml is not of the form owner/repository' };
   const issue = tracker['github-issues'];
   if (typeof issue !== 'string' || !ISSUE_NUMBER.test(issue)) return { problem: 'the github-issues value in the ticket tracker: line is not an issue number' };
   return { line: `${word} ${repo}#${issue}` };
@@ -79,7 +83,7 @@ export function issueLink(
   let link: string;
   if (adapter === 'github-issues') {
     const repo = config.tracker.repo;
-    if (typeof repo !== 'string' || !ISSUE_REPO.test(repo) || repo.split('/').some((part) => part === '.' || part === '..') || !ISSUE_NUMBER.test(key)) return undefined;
+    if (!issueRepoOk(repo) || !ISSUE_NUMBER.test(key)) return undefined;
     link = `https://github.com/${repo}/issues/${key}`;
   } else {
     const url = config.tracker.url;

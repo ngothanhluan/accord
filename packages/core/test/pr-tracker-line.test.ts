@@ -52,3 +52,12 @@ it('risk:security trackerLine refuses a repository or an issue number outside th
     expect(got).not.toHaveProperty('line');
   }
 });
+
+it('risk:security a repository name with . or .. on either side of the slash gives no closing line, and a name that only holds dots does', () => {
+  for (const repo of ['../x', 'x/..', './x', 'x/.', '../..']) {
+    const got = trackerLine({ tracker: { adapter: 'github-issues', repo } }, TRACKER, 'Fixes');
+    expect(got, repo).toEqual({ problem: 'tracker.repo in accord/config.yml is not of the form owner/repository' });
+  }
+  expect(trackerLine({ tracker: { adapter: 'github-issues', repo: 'my.org/repo.name' } }, { 'github-issues': '7' }, 'Fixes')).toEqual({ line: 'Fixes my.org/repo.name#7' });
+  expect(trackerLine({ tracker: { adapter: 'github-issues', repo: '.../.github' } }, { 'github-issues': '7' }, 'Fixes')).toEqual({ line: 'Fixes .../.github#7' });
+});

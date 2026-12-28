@@ -309,7 +309,7 @@ export { deployOrderBlock, epicBody, fillTemplate, findTemplate, prFacts, prTitl
 export type { PrFacts, SlicePart, TemplateSection } from './pr/template.js';
 export { createLine } from './pr/create-line.js';
 export type { CreateLineParts } from './pr/create-line.js';
-export { closingWord, ISSUE_LINK_MAX, ISSUE_NUMBER, ISSUE_REPO, issueLink, trackerKeyOf, trackerLine, withTrackerLine } from './pr/tracker-line.js';
+export { closingWord, ISSUE_LINK_MAX, ISSUE_NUMBER, ISSUE_REPO, issueLink, issueRepoOk, trackerKeyOf, trackerLine, withTrackerLine } from './pr/tracker-line.js';
 export type { ClosingWord } from './pr/tracker-line.js';
 // Phase 15 D-06: the measured size of a slice.
 export { sizeKind, sliceSizeOf, sliceSplit } from './pr/size.js';

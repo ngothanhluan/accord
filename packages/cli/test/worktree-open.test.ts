@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
 import { pinBefore, RULESET_FROM, setFrontmatterKey } from '@accord-dev/accord-core';
-import { nextLine } from '../src/commands/next-action.js';
+import { nextLine, withNext } from '../src/commands/next-action.js';
 import { laneTicket, RUNNING } from '../../../test/helpers/lane.js';
 import { gitRun, run, writeFiles } from './helpers/repo.js';
 import { A, clone, clones, copy, copyClone, doneOnRemote, dropOnRemote, entries, envOf, has, lines, ME, mergeOnRemote, pushedWork, pushNext, setTable, sha, stopBlock, stopLines, tableOf, teammate, ticketBranch, ticketWorktree, useSandboxes, withAction, type Clone } from './helpers/worktree.js';
@@ -706,4 +706,12 @@ it('risk:data-loss a local-only tag that the fetch refspecs map is named with it
   const { code, out } = await run(['worktree', 'clean'], c.root, {});
   expect(code).toBe(0);
   expect(lines(out)).toEqual([`pruned refs/tags/mine (was ${tip})`]);
+});
+
+it('risk:regression an id that is neither a ticket nor a queued draft keeps both refusals word for word', async () => {
+  const c = copy();
+  const open = await run(['worktree', 'open', 'ST-77'], c.root);
+  expect([open.code, open.err]).toEqual([2, 'no ticket ST-77 in accord/tickets - nothing was created\n']);
+  const cont = await run(['worktree', 'open', 'ST-77', '--continue'], c.root);
+  expect([cont.code, cont.err]).toEqual([2, withNext('not-a-ticket', 'not a ticket: ST-77 is not in accord/tickets and has no branch t/ST-77 here or on origin - nothing was created') + '\n']);
 });

@@ -13,7 +13,7 @@ import { readCleanFacts } from '../load/clean-facts.js';
 import { readCleanLog } from '../load/clean-log.js';
 import { isUnsafe } from '../render/dashboard.js';
 import type { CleanFacts, ResearchAnswers } from '../load/clean-facts.js';
-import { addedSubjects, contentSinceOf, currentBranch, droppedOn, gitDefaultRef, gitFilesAt, gitUnpushedCommits, gitUserEmail, loadFromFs, loadWithBranch, snapshotAt, sliceKnownIn, ticketOfBranch, UsageError } from '../load/fs.js';
+import { addedSubjects, contentSinceOf, currentBranch, droppedOn, gitDefaultRef, gitFilesAt, gitUnpushedCommits, gitUserEmail, loadFromFs, loadWithBranch, snapshotAt, sliceKnownIn, ticketOfBranch, UsageError, withQueued } from '../load/fs.js';
 import { doneOnDefaultBranch, doneRefusal } from '../load/done-on-default.js';
 import { branchIsSlice, recordedStart } from '../load/slice-pr.js';
 import { sliceHomeOf } from '../load/slice-size.js';
@@ -696,6 +696,11 @@ export function worktreeOpen(ctx: CommandContext, id: string, opts: { continue?:
   const isTicket = Object.hasOwn(ctx.snapshot.tickets, id);
   // an archived ticket is finished work: it has no claim branch here (checked above), and a new worktree for it would reopen it
   if (!isTicket && isArchivedId(ctx.snapshot, id)) throw new UsageError(`${id} is archived (accord/archive/${id}.md): finished work is not opened in a worktree - nothing was created`);
+  // a draft that still waits on its backlog branch is a ticket to the dashboard, so the refusal says what it waits for; the queue is read on this path only
+  const queued = isTicket ? undefined : withQueued(ctx.root, ctx.snapshot).queued;
+  if (queued !== undefined && Object.hasOwn(queued, id)) {
+    throw new UsageError(`${id} is a queued draft on ${shown(queued[id].branch)}: its pull request must be merged before the ticket is opened - nothing was created`);
+  }
   if (opts.continue === true) {
     throw new UsageError(
       isTicket

@@ -158,3 +158,73 @@ it('risk:regression CHANGELOG.md holds the 0.30.0 section above 0.29.1 that name
     ]),
   ).toEqual([]);
 });
+
+/** Every rendered copy of `file`, in each skill folder of each runtime that carries it. */
+function copies(file: string): { label: string; text: string; dir: string }[] {
+  return RUNTIMES.flatMap((runtime) =>
+    skillTargets(config(runtime))
+      .filter((t) => t.path.endsWith('/' + file))
+      .map((t) => ({ label: `${runtime}: ${t.path}`, text: flat(t.text), dir: t.path.slice(0, t.path.lastIndexOf('/')) })),
+  );
+}
+
+/** What a text lacks of `parts`, and whether the ones it holds stand in the order given. */
+function inOrder(label: string, text: string, parts: readonly string[]): string[] {
+  const at = parts.map((p) => text.indexOf(p));
+  const bad = parts.filter((_, i) => at[i] < 0).map((p) => `${label} lacks: ${p}`);
+  if (bad.length === 0 && at.join() !== [...at].sort((a, b) => a - b).join()) bad.push(`${label} has them out of order: ${at.join()}`);
+  return bad;
+}
+
+it('risk:regression ask.md records a correction of an approved ticket word for word and then asks one question that approves only on an explicit yes', () => {
+  const files = copies('ask.md');
+  expect(files.length).toBeGreaterThan(0);
+  const bad = files.flatMap((f) =>
+    inOrder(f.label, between(f.text, '## A correction of an approved ticket', '## Recording a rule'), [
+      'write the correction under `## Corrections` word for word before anything else',
+      '`approved_hash:`',
+      'one question that shows the recorded line and any section you edited for it and asks whether the ticket stays approved with it',
+      'On an explicit yes in that answer, run `accord approve <id>` and commit',
+      'Without one the ticket stays unapproved, and you say so',
+      'A ticket that was never approved, and an answer that is no clear yes, change nothing about the approval',
+    ]),
+  );
+  expect(bad).toEqual([]);
+});
+
+it('risk:regression ask.md keeps the question on the result at verify and the new approval of an approach apart from the one question on a correction', () => {
+  const files = copies('ask.md');
+  expect(files.length).toBeGreaterThan(0);
+  const bad = files.flatMap((f) => {
+    const section = between(f.text, '## A correction of an approved ticket', '## Recording a rule');
+    const parts = [
+      "Verify's question, approve the result or not yet, is about the work and not about the ticket's text, and is still asked",
+      "At the approval of an approach the owner's no goes back to the options or the intent, so the sections change and the approval asked for them is a new decision, as that stage says",
+    ];
+    // the text is copied into several skills, so it names no file beside it
+    return [...lacks(section, parts).map((p) => `${f.label} lacks: ${p}`), ...(/\.md\b/.test(section) ? [`${f.label} names a skill file in the section`] : [])];
+  });
+  expect(bad).toEqual([]);
+});
+
+it('risk:regression a failure after verify and an answer at verify step 5 that corrects the ticket are sent to ./ask.md before the debugger starts', () => {
+  const failures = copies('failure.md');
+  expect(failures.length).toBeGreaterThan(0);
+  const bad: string[] = [];
+  const hop = 'A report or an answer in which the owner corrects what the ticket says is recorded and asked about as `./ask.md` says before anything else';
+  for (const f of failures) {
+    const before = f.text.slice(0, f.text.indexOf('1. Never judge the cause yourself'));
+    if (!before.includes(hop)) bad.push(f.label + ' lacks before step 1: ' + hop);
+  }
+  // every skill that carries the failure text carries the text it names
+  const asked = new Set(copies('ask.md').map((a) => a.label));
+  for (const f of failures) if (!asked.has(f.label.replace(/failure\.md$/, 'ask.md'))) bad.push(f.label + ' has no ask.md beside it');
+  const verify = rendered('verify.md');
+  expect(verify.length).toBeGreaterThan(0);
+  for (const f of verify) {
+    const step5 = between(f.text, '5. **Owner.**', '6. Run `accord gate done <id>`');
+    const sentence = 'An answer that corrects the ticket and names no failure is recorded and asked about as `./ask.md` says.';
+    if (!step5.includes(sentence)) bad.push(f.label + ' step 5 lacks: ' + sentence);
+  }
+  expect(bad).toEqual([]);
+});

@@ -131,7 +131,7 @@ export function fixProblems(snapshot: RepoSnapshot, id: string, o: { verdict?: b
         add(
           f.line,
           'outside',
-          `${where}, ${which} is outside the fix diff (${located}): a re-review finding outside the fix diff goes to Deferred and starts no round (D-10); ` +
+          `${where}, ${which} is outside the fix diff (${located}): a re-review finding outside the fix diff goes to Deferred and starts no round; ` +
             `write it deferred and add - review ${at.p}.${f.n ?? '<n>'}${cycle}: <finding> — failing case: <case> under ## Deferred in the ledger`,
         );
       }
@@ -143,7 +143,7 @@ export function fixProblems(snapshot: RepoSnapshot, id: string, o: { verdict?: b
         add(
           f.line,
           'places',
-          `${where}, ${which} is fixed in a commit with no checked: mark listing every place the same claim or pattern was checked (checked: <path>[:<line>], <path>[:<line>]…, D-08)`,
+          `${where}, ${which} is fixed in a commit with no checked: mark listing every place the same claim or pattern was checked (checked: <path>[:<line>], <path>[:<line>]…)`,
         );
       }
       // D-19, R-6: the places the fix recorded must be the places an executor fix report lists, when the host read the reports (accord round). The `checked:` mark stays the one receipt (R-10).
@@ -152,7 +152,7 @@ export function fixProblems(snapshot: RepoSnapshot, id: string, o: { verdict?: b
           f.line,
           'report',
           `${where}, ${which} is recorded fixed with checked: ${f.checked.join(', ')}, but no executor fix report under .accord-reports/${id}/ lists those places: ` +
-            `build the fix brief with accord brief ${id} --fix <findings file>, dispatch a fresh executor with it, and copy the places its report lists (D-19)`,
+            `build the fix brief with accord brief ${id} --fix <findings file>, dispatch a fresh executor with it, and copy the places its report lists`,
         );
       }
       // both marks on one line never reach here: the finding grammar refuses that line as a record problem (record.ts)
@@ -161,7 +161,7 @@ export function fixProblems(snapshot: RepoSnapshot, id: string, o: { verdict?: b
           f.line,
           'answer',
           `${where}, ${which} is fixed in a commit and ${reName} followed with no addressed: or not addressed: mark on it: the re-review's answer is recorded on the fixed finding's own line ` +
-            '(addressed: <path>:<line> or not addressed: <path>:<line>, D-10, D-17)',
+            '(addressed: <path>:<line> or not addressed: <path>:<line>)',
         );
       } else if (reReview === undefined && o.verdict === true && (at.round === lastRound || !answered)) {
         // the record's last round, whatever marks it carries, or a fix only (added code round 1) rounds followed and none answered
@@ -169,9 +169,9 @@ export function fixProblems(snapshot: RepoSnapshot, id: string, o: { verdict?: b
           f.line,
           'answer',
           at.round === lastRound
-            ? `${where}, ${which} is fixed in a commit after the last review round: every fix round gets a re-review that answers it before the verdict (D-17)`
+            ? `${where}, ${which} is fixed in a commit after the last review round: every fix round gets a re-review that answers it before the verdict`
             : `${where}, ${which} is fixed in a commit and only (added code round 1) rounds followed it, which are not asked for the answer: ` +
-                'run a re-review round given this finding and record its answer before the verdict (D-17)',
+                'run a re-review round given this finding and record its answer before the verdict',
           fixId,
         );
       }
@@ -184,14 +184,14 @@ export function fixProblems(snapshot: RepoSnapshot, id: string, o: { verdict?: b
           f.line,
           'answer',
           `${where}, ${which} is marked not addressed: and round 1 of cycle ${at.cycle + 1} reports no ${f.severity === 'Must' ? 'Must' : f.severity === 'Should' ? 'Must or Should' : 'finding'} in ${files} again: ` +
-            "round 1 of the next cycle reports a NOT ADDRESSED finding of a cycle's last round as its own open finding, in the same file and at least as severe (D-10)",
+            "round 1 of the next cycle reports a NOT ADDRESSED finding of a cycle's last round as its own open finding, in the same file and at least as severe",
         );
       } else if (f.notAddressed !== undefined && carryAsked && !carried) {
         add(
           f.line,
           'answer',
           `${where}, ${which} is marked not addressed: and no round from round ${at.p + 1} to round ${at.p + carriers.length} holds a finding "carried from ${at.p}.${f.n ?? '<n>'}": ` +
-            'a later round of the cycle carries a finding that was not addressed (D-10)',
+            'a later round of the cycle carries a finding that was not addressed',
           k < 0 ? fixId : undefined, // only added-code rounds so far: the re-review round to come may still carry it
         );
       }

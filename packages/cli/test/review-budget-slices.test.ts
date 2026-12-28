@@ -59,7 +59,8 @@ it('risk:regression on the last slice a final review (round 7) and its re-check 
     const stop = await asked(open);
     expect(stop.code).toBe(1);
     expect(stop.out.startsWith('stop: report to owner\n')).toBe(true);
-    expect(stop.out).toContain("the final review's one fix and one re-check (D-15) are used");
+    expect(stop.out).toContain("the final review's one fix and one re-check are used");
+    expect(stop.out).not.toContain('(D-');
   } finally {
     cleanup(beforeFinal);
     cleanup(final);
@@ -87,7 +88,8 @@ it('risk:regression a slice start git cannot read counts the rounds from the new
     gitRun(repo, 'branch', '-D', 't/T-1');
     const fallback = await asked(repo);
     expect(fallback.code).toBe(1);
-    expect(fallback.out).toContain('past the budget of 3 review rounds (D-06)');
+    expect(fallback.out).toContain('past the budget of 3 review rounds');
+    expect(fallback.out).not.toContain('(D-');
     expect(fallback.out).not.toContain('git cannot say where slice 2 starts');
     // with no default branch either, no start can be read for slice 2: the newest round (round 5) is taken as its round 1, so the earlier rounds do not stop it and the answer asks for the next round
     for (const ref of ['refs/remotes/origin/main', 'refs/remotes/origin/master', 'refs/heads/main', 'refs/heads/master']) gitRun(repo, 'update-ref', '-d', ref);

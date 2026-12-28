@@ -201,7 +201,8 @@ it('risk:regression a fixed finding closes only on the re-review\'s addressed: m
     for (const line of [FIXC, FIXC + ADDRESSED]) {
       const last = at([[line]]);
       expect(answers(last), String(lane)).toHaveLength(1);
-      expect(answers(last)[0], String(lane)).toContain('D-17');
+      expect(answers(last)[0], String(lane)).toContain('gets a re-review that answers it before the verdict');
+      expect(answers(last)[0], String(lane)).not.toContain('(D-');
       expect(answers(last)[0], String(lane)).toContain('round 1');
       expect(next(last).kind, String(lane)).toBe('next');
     }
@@ -281,7 +282,8 @@ it('risk:complex-branching an (added code round 1) round between a fix and its r
   expect(answers(withAdded([{ lines: [FIXC + NOT_ADDRESSED] }, { lines: [], mark: 'added' }, { lines: [] }]))).toHaveLength(1);
   // at the verdict a fix only an added-code round followed still needs its answer (D-17)
   expect(answers(added)).toHaveLength(1);
-  expect(answers(added)[0]).toContain('D-17');
+  expect(answers(added)[0]).toContain('record its answer before the verdict');
+  expect(answers(added)[0]).not.toContain('(D-');
   // the refusal names the real cause and the route, not "after the last review round"
   expect(answers(added)[0]).toContain('only (added code round 1) rounds followed');
   expect(answers(added)[0]).toContain('run a re-review round');

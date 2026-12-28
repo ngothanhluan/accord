@@ -70,7 +70,7 @@ function check(snapshot: RepoSnapshot, id: string, kind: RoundKind): GateDraft[]
     if (risks.length > 0) {
       add(
         last.rounds[s! - 1].line,
-        `round ${s} of cycle ${k} stopped for the owner with a finding marked risk: data-loss or risk: security still open, which verdict: accepted-by-owner does not lift (D-06): ${risks.map((r) => `${r.id} "${r.text}"`).join('; ')}; Done needs it fixed in a round an owner allowance Ruling allows: add under ## Rulings in the ledger: Ruling: the owner allows <n> more review rounds after round ${s} of cycle ${k} — "<the owner's sentence>" — <cost if wrong>`,
+        `round ${s} of cycle ${k} stopped for the owner with a finding marked risk: data-loss or risk: security still open, which verdict: accepted-by-owner does not lift: ${risks.map((r) => `${r.id} "${r.text}"`).join('; ')}; Done needs it fixed in a round an owner allowance Ruling allows: add under ## Rulings in the ledger: Ruling: the owner allows <n> more review rounds after round ${s} of cycle ${k} — "<the owner's sentence>" — <cost if wrong>`,
       );
     }
     if (s !== undefined && !lifted) {
@@ -121,7 +121,7 @@ function check(snapshot: RepoSnapshot, id: string, kind: RoundKind): GateDraft[]
       const cause = byCount
         ? `the count did not fall: ${roundCount(last.rounds[s - 1], deferred)} Must and Should against ${roundCount(last.rounds[s - 2], deferred)} in round ${s - 1}`
         : rules.fall && !rules.allowances && !rules.capStop
-          ? `a finding marked risk: data-loss or risk: security is still open at the end of the ${cap}-round loop (D-01)`
+          ? `a finding marked risk: data-loss or risk: security is still open at the end of the ${cap}-round loop`
           : `a Should or a Must from round 3, or the cap of ${cap} rounds`;
       add(
         last.rounds[s - 1].line,

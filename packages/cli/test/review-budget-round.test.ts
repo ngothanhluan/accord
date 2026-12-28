@@ -21,7 +21,8 @@ it('risk:regression accord round stops for the owner before a fourth review roun
     expect(answer.code).toBe(1);
     expect(answer.out.startsWith('stop: report to owner\n')).toBe(true);
     expect(answer.out).toContain('budget of 3 review rounds');
-    expect(answer.out).toContain('D-06');
+    expect(answer.out).toContain('budget of 3 review rounds is used');
+    expect(answer.out).not.toContain('(D-');
     expect(answer.out).toContain(should(1));
     expect(answer.out).not.toContain('Round: 4');
   } finally {
@@ -119,7 +120,8 @@ it('risk:regression after a budget of three rounds the final review is a fourth 
     const stop = await asked(rechecked);
     expect(stop.code).toBe(1);
     expect(stop.out.startsWith('stop: report to owner\n')).toBe(true);
-    expect(stop.out).toContain("the final review's one fix and one re-check (D-15) are used");
+    expect(stop.out).toContain("the final review's one fix and one re-check are used");
+    expect(stop.out).not.toContain('(D-');
     // a round 6 is past them: the record is refused, as the scope rule asks the final review to be the last round of its stretch or the one before it, and a stretch is cut only by an owner allowance
     const sixth = await asked(past);
     expect(sixth.code).toBe(1);

@@ -343,7 +343,7 @@ export const researchOverBudget: GateRule['check'] = (snapshot, id) => {
           `${p} spent ${time} of the ticket's ${timeboxText} and ${tokensText} of its ${budgetText}` +
           (gitMinutes > minutes ? `, and git counts ${hoursMinutes(gitMinutes)} since the claim commit to the record's last change` : '') +
           `: over the ${passed}, with no owner answer; ` +
-          'the research stops and asks the owner (D-11), then writes Owner: write now — "<the owner\'s sentence>" or ' +
+          'the research stops and asks the owner, then writes Owner: write now — "<the owner\'s sentence>" or ' +
           'Owner: extended to <what> — "<the owner\'s sentence>" into the record',
       },
     ];

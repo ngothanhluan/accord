@@ -312,7 +312,7 @@ export function detailView({ action, state }) {
 // ---- The ticket tab. Every number below is one the JSON holds, the length of a list it holds, or the mod's own count of running agents. ----
 
 export const HINT = 'No ticket in flight in this worktree';
-// Pane widths in terminal columns: the dock body is at most 45% of the terminal and at least 24 columns, so a 110-column terminal gives about 49 (narrow), 144 gives 64 (mid)
+// Pane widths in terminal columns, worked out from the dock's limits and not measured on a real terminal: the dock body is at most 45% of the terminal and at least 24 columns, so a 110-column terminal gives about 49 (narrow), 144 gives 64 (mid)
 // and 200 gives 90 (wide). At least WIDE is wide, below NARROW is narrow.
 export const WIDE = 80;
 export const NARROW = 56;

@@ -1066,7 +1066,7 @@ export function reviewPackage(ctx: CommandContext, id: string, options: { base?:
   // ST-LN-62: what `accord gate done` would name, shown before it runs; the command never fails on the fact.
   let headLine: string | undefined;
   if (!old) {
-    const walk = readWalk(ctx.root, { laneS, def, baseline });
+    const walk = readWalk(ctx.root, { laneS, def, baseline, planOff: stageOff(ctx.snapshot, id, 'plan') });
     const commit = ctx.snapshot.git?.commit;
     const head = 'error' in walk ? '(cannot tell: ' + walk.error + ')' : commit === undefined ? '(cannot tell: no commit)' : nearestCode(walk, commit, id, mapPathOf(mapLayoutOf(ctx.snapshot)));
     headLine = head;

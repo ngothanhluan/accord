@@ -8,12 +8,22 @@ import type { RepoSnapshot, SecurityFacts, SkillFile } from '@accord-dev/accord-
 import { baseConfigOf, defaultRefOf, gitFilesAt, UsageError } from './fs.js';
 import { packageDiff, roundOneBase, why } from './package-diff.js';
 import { whyGit } from './round-facts.js';
+import { NO_DEFAULT } from './walk.js';
 
 /** One recorded round's package range: `base` is round 1's base or the previous round's head, `head` the round's own head as a full sha, `final` a `(final review)` round. */
 export interface SecurityRange {
   base: string;
   head: string;
   final: boolean;
+}
+
+/**
+ * Why `roundOneBase` gave no base for ticket `id`: the base that is really missing. Lane S, and a ticket whose plan stage is off, start at the default branch, so that is what a person
+ * looks for; every other ticket starts at the baseline its plan records.
+ */
+export function noBaseReason(snapshot: RepoSnapshot, id: string): string {
+  if (snapshot.tickets[id]?.frontmatter?.lane === 'S') return NO_DEFAULT;
+  return stageOff(snapshot, id, 'plan') ? 'the plan stage is off, and ' + NO_DEFAULT : 'the plan records no baseline';
 }
 
 /** The typed heads as full commit shas in one `git cat-file --batch-check`; a head that names no commit is an error naming it. */
@@ -48,7 +58,7 @@ function resolveHeads(root: string, heads: readonly string[]): { error: string }
 export function securityRoundRanges(root: string, snapshot: RepoSnapshot, id: string): { error: string } | { rounds: SecurityRange[] } {
   const recorded = (workOf(snapshot, id)?.rounds?.cycles ?? []).flatMap((c) => c.rounds);
   let base = roundOneBase(root, snapshot, id);
-  if (base === undefined) return { error: 'review round 1 has no base: the plan records no baseline' };
+  if (base === undefined) return { error: 'review round 1 has no base: ' + noBaseReason(snapshot, id) };
   const typed: string[] = [];
   for (const [k, r] of recorded.entries()) {
     if (r.head === undefined) return { error: `review round ${k + 1} names no head` };
@@ -151,7 +161,7 @@ function isAncestor(root: string, from: string, to: string): boolean {
 /**
  * Phase 08.8 D-03: the security facts of a ticket whose review stage is off: the triggers of its cumulative diff (round-one base to HEAD, as slopFacts reads it: the same package, exempt copies and
  * generated paths skipped) and, when the ledger records a security review, the triggers of the diff from that commit to HEAD. A commit the ledger names that no commit has, or that is not an
- * ancestor of HEAD, is an `error` fact naming it, like every git failure and a plan with no baseline (fail closed): nothing here reads "no triggers" off a failed read.
+ * ancestor of HEAD, is an `error` fact naming it, like every git failure and a ticket with no base (fail closed): nothing here reads "no triggers" off a failed read.
  * Phase 08.8 review CR-02: undefined when HEAD is on the default branch (the default ref holds it), the skip the review rounds take as `skip: 'on-default'` (round-facts.ts), so a review-off
  * ticket gated on the default branch is not judged on the default branch's later commits.
  */
@@ -160,7 +170,7 @@ export function reviewOffFacts(root: string, snapshot: RepoSnapshot, id: string,
     const def = defaultRefOf(root);
     if (def !== undefined && isAncestor(root, 'HEAD', def)) return undefined;
     const base = roundOneBase(root, snapshot, id, { defaultRef: def });
-    if (base === undefined) return { error: 'the ticket has no round-one base: the plan records no baseline' };
+    if (base === undefined) return { error: 'the ticket has no round-one base: ' + noBaseReason(snapshot, id) };
     const spec = securitySpec(snapshot);
     const generated = snapshot.config?.generated ?? [];
     let list: readonly SkillFile[] | undefined;

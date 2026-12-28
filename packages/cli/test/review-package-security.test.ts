@@ -554,3 +554,25 @@ it('risk:resource accord review-package ends promptly on 40 a then ! and on a 10
     cleanup(repo);
   }
 }, 120_000);
+
+it('risk:regression a copy setting of the reader changes no trigger: a plain copy of a harmless file gives none with diff.renames copies, true or false', async () => {
+  const repo = makeEmptyRepo();
+  try {
+    identity(repo);
+    writeFiles(repo, { 'accord/config.yml': CONFIG, 'accord/tickets/T-1.md': laneTicket('T-1'), 'src/a.ts': RUN_BASE });
+    const base = commitMsg(repo, 'base');
+    gitRun(repo, 'branch', '-M', 'main');
+    gitRun(repo, 'switch', '-q', '-c', 't/T-1');
+    // git looks for the source of a copy among the changed files, so the same commit changes the original
+    writeFiles(repo, { 'accord/tickets/T-1/plan.md': PLAN.replace('abc1234', base), 'src/a.ts': RUN_BASE + 'export const four = 4;\n', 'src/b.ts': RUN_BASE });
+    commitMsg(repo, 'copy');
+    for (const value of ['copies', 'true', 'false']) {
+      gitRun(repo, 'config', 'diff.renames', value);
+      const out = await run(['review-package', 'T-1'], repo);
+      expect(out.err, value).toBe('');
+      expect(section(out.out), value).toBe('## Security triggers\n\n(none: no pattern matched)');
+    }
+  } finally {
+    cleanup(repo);
+  }
+}, 180_000);

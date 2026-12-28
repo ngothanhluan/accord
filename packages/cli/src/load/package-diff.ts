@@ -158,13 +158,15 @@ export function packageDiff(root: string, o: PackageDiffOptions): PackageDiffRes
     });
   // Every git log passes the signature flags (conventions.md), so a signed head never changes the output. Every call whose text is read for paths
   // (log -p, diff -p, --stat) passes core.quotePath=false, so a non-ASCII name prints as it is and not as a quoted octal escape the reader cannot place.
-  const NO_QUOTE = ['-c', 'core.quotePath=false'];
+  // The reader of a diff text knows added, deleted, modified and renamed files. A person's `diff.renames=copies` made git write copy headers it does not know, and a plain file copy then read as a
+  // trigger, so the setting is fixed at git's own default. A call that passes --no-renames keeps it.
+  const FIXED = ['-c', 'core.quotePath=false', '-c', 'diff.renames=true'];
   // WR-01: the paths of a diff are read from its a/ and b/ prefixes, so every diff and log -p call pins them; diff.noprefix, diff.srcPrefix and diff.dstPrefix of the user's config change nothing.
   const PREFIXES = ['--src-prefix=a/', '--dst-prefix=b/'];
   // the committed system map is for the person: no package of a reviewer carries a line of it, nor lists it among the files a reply must cover. Only the configured tool's committed files are left out,
   // so every other path in the tool's folder is shown as code.
   const NO_MAP = mapExcludes(o.mapLayout);
-  const gitLog = (args: string[], max?: number) => git([...NO_QUOTE, '-c', 'log.showSignature=false', 'log', '--no-show-signature', ...args], max);
+  const gitLog = (args: string[], max?: number) => git([...FIXED, '-c', 'log.showSignature=false', 'log', '--no-show-signature', ...args], max);
   const range = base + '...' + head;
   // ST-LN-26: a fix made after a merge from the default branch is reviewed without what that merge brought in.
   const short = def?.replace(/^refs\/(remotes|heads)\//, '');
@@ -265,7 +267,7 @@ export function packageDiff(root: string, o: PackageDiffOptions): PackageDiffRes
       try {
         return excluded
           ? log(['--no-color', '--no-ext-diff', ...PREFIXES, '--text', '--no-renames', '--full-history', '-p', '-U10', '--format='], batch, limit)
-          : git([...NO_QUOTE, 'diff', '--no-color', '--no-ext-diff', ...PREFIXES, '--text', '--no-renames', '-U10', range, '--', ...batch], limit);
+          : git([...FIXED, 'diff', '--no-color', '--no-ext-diff', ...PREFIXES, '--text', '--no-renames', '-U10', range, '--', ...batch], limit);
       } catch (e) {
         if (!overBuffer(e)) throw e;
         if (batch.length > 1) return batch.map((p) => read([p])).join('\n');
@@ -290,12 +292,12 @@ export function packageDiff(root: string, o: PackageDiffOptions): PackageDiffRes
       : gitLog(['--no-color', '--format=%h %s', base + '..' + head, '--'])
     ).trimEnd();
     const stat = (paths: string[]): string =>
-      excluded ? oldestFirst(['--no-color', '--no-ext-diff', '--stat'], paths) : git([...NO_QUOTE, 'diff', '--no-color', '--no-ext-diff', '--stat', range, '--', ...paths]);
+      excluded ? oldestFirst(['--no-color', '--no-ext-diff', '--stat'], paths) : git([...FIXED, 'diff', '--no-color', '--no-ext-diff', '--stat', range, '--', ...paths]);
     result.stat = withReread(stat(NO_MAP).trimEnd(), again(stat));
   }
   // `history`: the read leaves paths out, and git simplifies the history of a log that names pathspecs, so it can drop a commit the whole read lists; --full-history keeps every commit, as the --text read does.
   const patch = (paths: string[], history = false): string =>
-    excluded ? oldestFirst(['--no-color', '--no-ext-diff', ...PREFIXES, ...(history ? ['--full-history'] : []), '-p', '-U10'], paths) : git([...NO_QUOTE, 'diff', '--no-color', '--no-ext-diff', ...PREFIXES, '-U10', range, '--', ...paths]);
+    excluded ? oldestFirst(['--no-color', '--no-ext-diff', ...PREFIXES, ...(history ? ['--full-history'] : []), '-p', '-U10'], paths) : git([...FIXED, 'diff', '--no-color', '--no-ext-diff', ...PREFIXES, '-U10', range, '--', ...paths]);
   // The diff text with `extra` exclude pathspecs added to every read: the patch, the map paths read again by their literal names, and the text of the files git reports as binary.
   const diffOf = (extra: readonly string[]): { diff: string; unread: string[] } =>
     withBinaryText(withReread(patch([...NO_MAP, ...extra], extra.length > 0).trimEnd(), again((batch) => patch([...batch, ...extra], extra.length > 0))));

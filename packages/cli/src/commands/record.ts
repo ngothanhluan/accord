@@ -19,7 +19,7 @@ import type { NotChecked } from '../load/place-facts.js';
 import { resolveCommit } from '../load/product.js';
 import { DELIVERED_FILE, readDeliveredFile, readRepoTipsFile, REPO_TIPS_FILE, REPORT_DIR } from '../load/report.js';
 import { withRecordPins, withRoundFacts } from '../load/round-facts.js';
-import { securityRoundRanges, triggersOfRange } from '../load/security-facts.js';
+import { noBaseReason, securityRoundRanges, triggersOfRange } from '../load/security-facts.js';
 import { nearestCode, readWalk } from '../load/walk.js';
 import type { CommandContext } from '../run.js';
 import { renderedFilesOf } from './branch-fact.js';
@@ -121,7 +121,7 @@ function securityOf(ctx: CommandContext, claimed: RepoSnapshot, id: string, head
     const ranges = securityRoundRanges(ctx.root, claimed, id);
     if ('error' in ranges) return { note: `the security triggers of this round could not be read (${ranges.error}); no Security: line was written, and accord round says what it needs` };
     const base = ranges.rounds.length === 0 ? roundOneBase(ctx.root, claimed, id) : ranges.rounds[ranges.rounds.length - 1].head;
-    if (base === undefined) return { note: 'the security triggers of this round could not be read (the plan records no baseline); no Security: line was written, and accord round says what it needs' };
+    if (base === undefined) return { note: `the security triggers of this round could not be read (${noBaseReason(claimed, id)}); no Security: line was written, and accord round says what it needs` };
     const triggers = triggersOfRange(ctx.root, claimed, { base, head }, renderedFilesOf(ctx.snapshot.config));
     if (triggers.length === 0) return { line: 'none' };
     const shown = triggers.slice(0, 5).join('; ') + (triggers.length > 5 ? `, and ${triggers.length - 5} more` : '');

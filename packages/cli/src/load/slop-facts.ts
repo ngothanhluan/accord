@@ -23,7 +23,7 @@ import { claimPinBefore, mapLayoutOf, reviewSkipped, SLOP_FROM, workOf } from '@
 import type { RepoSnapshot, SkillFile, SlopFacts } from '@accord-dev/accord-core';
 import { defaultRefOf, gitFilesAt, UsageError } from './fs.js';
 import { packageDiff, roundOneBase, why } from './package-diff.js';
-import { exemptCopies } from './security-facts.js';
+import { exemptCopies, noBaseReason } from './security-facts.js';
 import { whyGit } from './round-facts.js';
 
 /** At most this many new files are searched for a file that names them, so one commit of generated files never starts thousands of searches. */
@@ -66,14 +66,14 @@ function named(root: string, path: string, terms: readonly string[]): boolean {
 
 /**
  * The slop hits of ticket `id` over its cumulative diff. `rendered` is the files `accord skills sync` writes (renderedFilesOf of the config), called at most once, so a copy sync just wrote
- * is no hit. `known` hands over a default ref the caller already read, so no extra `git for-each-ref` runs (ST-LN-63). An error names why: no round-one base (the plan records no
- * baseline), or a git failure.
+ * is no hit. `known` hands over a default ref the caller already read, so no extra `git for-each-ref` runs (ST-LN-63). An error names why: no round-one base (noBaseReason says which one is
+ * missing), or a git failure.
  */
 export function slopFacts(root: string, snapshot: RepoSnapshot, id: string, rendered: () => readonly SkillFile[], known?: { defaultRef: string | undefined }): SlopFacts {
   try {
     const def = known === undefined ? defaultRefOf(root) : known.defaultRef;
     const base = roundOneBase(root, snapshot, id, { defaultRef: def });
-    if (base === undefined) return { error: 'the ticket has no round-one base: the plan records no baseline' };
+    if (base === undefined) return { error: 'the ticket has no round-one base: ' + noBaseReason(snapshot, id) };
     let pkg;
     try {
       pkg = packageDiff(root, { base, head: 'HEAD', def, allowPlainLog: false, mapLayout: mapLayoutOf(snapshot) });

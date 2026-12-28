@@ -3,9 +3,9 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { cleanup, commitMsg, gitRun, makeLaneRepo, run, writeFiles } from './helpers/repo.js';
+import { cleanup, commitMsg, gitRun, makeEmptyRepo, makeLaneRepo, run, writeFiles } from './helpers/repo.js';
 import { claimedRepo, codeCommit } from './helpers/review-budget.js';
-import { CONFIG } from '../../../test/helpers/lane.js';
+import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
 
 const APPROACH = 'accord/tickets/T-1/approach-review.md';
 const PLAN = 'accord/tickets/T-1/plan-review.md';
@@ -355,3 +355,25 @@ it('risk:parsing review-only flags with a critique kind, and --head or --final w
     cleanup(repo);
   }
 }, 120_000);
+
+it('risk:regression the note of record round names the missing default branch with the plan stage off, and the plan baseline with it on', async () => {
+  const off = 'the plan stage is off, and no default branch: none of origin/HEAD, origin/main, origin/master, main or master resolves';
+  for (const [stages, reason] of [['strictness:\n  stages:\n    M:\n      plan: "off"\n', off], ['', 'the plan records no baseline']] as const) {
+    const repo = makeEmptyRepo();
+    try {
+      writeFiles(repo, { 'accord/config.yml': CONFIG + stages, 'accord/tickets/T-1.md': laneTicket('T-1'), 'src/a.ts': 'export const a = 0;\n' });
+      commitMsg(repo, 'base');
+      gitRun(repo, 'branch', '-M', 'trunk');
+      gitRun(repo, 'switch', '-q', '-c', 't/T-1');
+      commitMsg(repo, 'claim: T-1', undefined, true);
+      writeFiles(repo, { 'src/a.ts': 'export const a = 1;\n' });
+      commitMsg(repo, 'code');
+      reply(repo, 'No findings\n');
+      const answer = await run(['record', 'round', 'T-1', 'reply.md'], repo);
+      expect(answer.code, answer.err).toBe(0);
+      expect(answer.out).toContain(`note: the security triggers of this round could not be read (review round 1 has no base: ${reason}); no Security: line was written`);
+    } finally {
+      cleanup(repo);
+    }
+  }
+}, 180_000);

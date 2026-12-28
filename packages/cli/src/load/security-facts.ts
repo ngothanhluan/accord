@@ -3,9 +3,9 @@
 // order across cycles, so a round that fixed something is asked only when its fix matches a pattern. The triggers of a package come from packageDiff, the function review-package prints from.
 // Every git failure is an `error` fact, which the rule reports (fail closed); nothing here writes.
 import { execFileSync } from 'node:child_process';
-import { claimPinBefore, mapLayoutOf, normaliseText, packageTriggers, reviewSkipped, SECURITY_OFF_FROM, SECURITY_TRIGGER_FROM, securityExemptRounds, securitySpec, securityTriggers, stageOff, triggerText, workOf } from '@accord-dev/accord-core';
-import type { RepoSnapshot, SecurityFacts, SkillFile } from '@accord-dev/accord-core';
-import { baseConfigOf, defaultRefOf, gitFilesAt, UsageError } from './fs.js';
+import { claimPinBefore, mapLayoutOf, normaliseText, packageTriggers, reviewSkipped, SECURITY_FILE, SECURITY_OFF_FROM, SECURITY_TRIGGER_FROM, securityExemptRounds, securitySpec, securityTriggers, stageOff, triggerText, workOf } from '@accord-dev/accord-core';
+import type { RepoSnapshot, SecurityFacts, SkillFile, Trigger } from '@accord-dev/accord-core';
+import { baseConfigOf, catBatch, defaultRefOf, gitFilesAt, UsageError } from './fs.js';
 import { packageDiff, roundOneBase, why } from './package-diff.js';
 import { whyGit } from './round-facts.js';
 import { NO_DEFAULT } from './walk.js';
@@ -104,6 +104,56 @@ export function triggersOfRange(root: string, snapshot: RepoSnapshot, range: { b
   return securityTriggers(securitySpec(snapshot), pkg.diff, pkg.changed, { generated: snapshot.config?.generated ?? [], unreadable: pkg.unread, exempt }).map(triggerText);
 }
 
+/** A recorded round whose package had triggers, with what it takes to match that package again. */
+interface Matched {
+  at: number;
+  head: string;
+  diff: string;
+  changed: string[];
+  options: Parameters<typeof securityTriggers>[3];
+  triggers: Trigger[];
+}
+
+/**
+ * The text of accord/product/security.md at each of `heads`, in one `git cat-file --batch`; undefined for a head that holds no such file. Throws when git cannot read one.
+ * `git cat-file` answers `missing` both for a path the commit does not hold and for content that is not in this clone (a partial clone), and only the first is "no file", so each such
+ * answer is held against the commit's tree.
+ */
+function securityTextsAt(root: string, heads: readonly string[]): (string | undefined)[] {
+  const texts = catBatch(root, heads.map((h) => `${h}:./${SECURITY_FILE}`), 'the security file at the review rounds');
+  return heads.map((h, i) => {
+    if (texts[i] === undefined && execFileSync('git', ['ls-tree', '-z', h, '--', SECURITY_FILE], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }) !== '') {
+      throw new UsageError(`git cannot read ${SECURITY_FILE} at ${h}`);
+    }
+    return texts[i];
+  });
+}
+
+/**
+ * For each round of `matched`, by its index, the ids of the patterns behind its triggers that the list in force at the round's head does not give for the same package: accord's defaults with that
+ * commit's security file. Both lists are read by the running accord, so a default pattern that came with an upgrade is never one of them. Empty when the checkout has no security file, which the
+ * refusal would name, and when git cannot read the file at one head: without both lists nothing is said about time.
+ */
+function newerPatterns(root: string, snapshot: RepoSnapshot, matched: readonly Matched[]): Map<number, string[]> {
+  const out = new Map<number, string[]>();
+  if (matched.length === 0 || !Object.hasOwn(snapshot.files, SECURITY_FILE)) return out;
+  let texts: (string | undefined)[];
+  try {
+    texts = securityTextsAt(root, matched.map((m) => m.head));
+  } catch {
+    return out;
+  }
+  matched.forEach((m, i) => {
+    const text = texts[i];
+    const then = securitySpec({ ...snapshot, files: text === undefined ? {} : { [SECURITY_FILE]: text } });
+    const held = new Set(securityTriggers(then, m.diff, m.changed, m.options).map((t) => t.pattern));
+    // a trigger of no pattern (a path or a line the scan could not read) has no id
+    const ids = [...new Set(m.triggers.map((t) => t.pattern))].filter((p) => p !== '' && !held.has(p));
+    if (ids.length > 0) out.set(m.at, ids.sort());
+  });
+  return out;
+}
+
 function factsFor(root: string, snapshot: RepoSnapshot, id: string, rendered: () => readonly SkillFile[]): SecurityFacts {
   try {
     const ranges = securityRoundRanges(root, snapshot, id);
@@ -123,6 +173,7 @@ function factsFor(root: string, snapshot: RepoSnapshot, id: string, rendered: ()
         throw e;
       }
     };
+    const matched: Matched[] = [];
     const rounds = ranges.rounds.map((r, k) => {
       if (exemptRounds.has(k + 1)) return { head: r.head, triggers: [] }; // D-10: a final review that follows a round of its stretch is exempt; a lone one is read like any round
       // a git failure in one round's package is that round's error, so the lens refusal of another round, whose own package read fine, keeps its own pair
@@ -135,13 +186,17 @@ function factsFor(root: string, snapshot: RepoSnapshot, id: string, rendered: ()
         }
         const exempt = exemptCopies(root, r.head, pkg.changed, once);
         const sensitive = packageTriggers(snapshot.config, pkg.changed, false, baseConfig).sensitive;
-        return { head: r.head, triggers: securityTriggers(spec, pkg.diff, pkg.changed, { generated, unreadable: pkg.unread, exempt }).map(triggerText), ...(sensitive ? { sensitive: true as const } : {}) };
+        const options = { generated, unreadable: pkg.unread, exempt };
+        const triggers = securityTriggers(spec, pkg.diff, pkg.changed, options);
+        if (triggers.length > 0) matched.push({ at: k, head: r.head, diff: pkg.diff, changed: pkg.changed, options, triggers });
+        return { head: r.head, triggers: triggers.map(triggerText), ...(sensitive ? { sensitive: true as const } : {}) };
       } catch (e) {
         if (renderFailure !== undefined && e === renderFailure) throw e;
         return { head: r.head, triggers: [], error: e instanceof Error ? e.message : 'git failed reading the security triggers: ' + whyGit(e) };
       }
     });
-    return { rounds };
+    const newer = newerPatterns(root, snapshot, matched);
+    return { rounds: rounds.map((r, k) => (newer.has(k) ? { ...r, newer: newer.get(k) } : r)) };
   } catch (e) {
     return { error: e instanceof Error ? e.message : 'git failed reading the security triggers: ' + whyGit(e) };
   }

@@ -346,3 +346,31 @@ it('risk:regression a review-off ticket claimed before SECURITY_OFF_FROM is not 
   // a failed claim read is not before the cut-off, so the rule applies
   expect(found(offTicket({ fact, claim: { error: 'git failed' } }))).toHaveLength(1);
 });
+
+// A pattern the team added after a round was reviewed: the host names it in the round's `newer`, and the refusal says that the round could not know it.
+const WORD = 'src/run.ts:4: new-word (a new word)';
+const refusalOf = (triggers: string, since: string): string =>
+  `round 1 of cycle 1: its review package had security triggers (${triggers}), and the round records no security review; ${since}` +
+  'dispatch accord-reviewer with lens security on accord review-package T-1 --security --round 1 and write "Security: lens security ran" in the round';
+const one = (triggers: string[], newer?: string[]): string[] =>
+  reasons(build({ cycles: [[{ lines: ['No findings', none] }]], security: { rounds: [{ head: H(1), triggers, ...(newer === undefined ? {} : { newer }) }] } }));
+
+it('risk:regression a refusal for a pattern newer than the round says so and keeps the round, the triggers and the command', () => {
+  expect(one([WORD], ['new-word'])).toEqual([
+    refusalOf(WORD, 'the pattern new-word in accord/product/security.md was added or changed after this round, so the round could not know it; '),
+  ]);
+});
+
+it('risk:regression a refusal for a pattern the round could know reads word for word as it did', () => {
+  expect(one([TRIGGER])).toEqual([refusalOf(TRIGGER, '')]);
+  expect(one([TRIGGER], [])).toEqual([refusalOf(TRIGGER, '')]);
+});
+
+it('risk:regression of two triggers only the newer pattern is named as newer, and several are named together', () => {
+  expect(one([TRIGGER, WORD], ['new-word'])).toEqual([
+    refusalOf(`${TRIGGER}; ${WORD}`, 'the pattern new-word in accord/product/security.md was added or changed after this round, so the round could not know it; '),
+  ]);
+  expect(one([TRIGGER, WORD], ['new-word', 'spawn'])).toEqual([
+    refusalOf(`${TRIGGER}; ${WORD}`, 'the patterns new-word, spawn in accord/product/security.md were added or changed after this round, so the round could not know them; '),
+  ]);
+});

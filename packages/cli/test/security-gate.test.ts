@@ -456,3 +456,50 @@ it('risk:resource accord gate done ends promptly on 40 a then ! and on a 100,000
     cleanup(spawned.repo);
   }
 }, 180_000);
+
+// A pattern accepted after a round was reviewed refuses the round like any other, and the refusal says that the pattern is newer than the round.
+const SECURITY_MD = 'accord/product/security.md';
+const securityFile = (...patterns: string[]): string => ['# Security review', '', '## Patterns', '', ...patterns, '', '## Checklist', '', '## Removed', ''].join('\n');
+const OLD_WORD = '- old-word: line /\\boldword\\b/ — an old word';
+const NEW_WORD = '- new-word: line /\\bnewword\\b/ — a new word';
+const NEWER = 'the pattern new-word in accord/product/security.md was added or changed after this round, so the round could not know it; ';
+
+it('risk:regression gate done says that a pattern added after the round is newer than the round, on real git', async () => {
+  const t = claimed({ code: { 'src/plain.ts': 'export const newword = 1;\n' }, review: (h) => record(h, 'Security: no pattern matched') });
+  try {
+    expect(await security(t.repo)).toEqual([]);
+    writeFiles(t.repo, { [SECURITY_MD]: securityFile(NEW_WORD) });
+    commitMsg(t.repo, 'accept a security pattern');
+    const refused = await security(t.repo);
+    expect(refused.map((f) => f.reason)).toEqual([
+      'round 1 of cycle 1: its review package had security triggers (src/plain.ts:1: new-word (a new word)), and the round records no security review; ' +
+        NEWER +
+        'dispatch accord-reviewer with lens security on accord review-package T-1 --security --round 1 and write "Security: lens security ran" in the round',
+    ]);
+  } finally {
+    cleanup(t.repo);
+  }
+}, 180_000);
+
+it('risk:regression gate done names only the newer of two patterns, and says nothing about time for one the file held at the round\'s head, on real git', async () => {
+  const t = claimed({
+    base: { [SECURITY_MD]: securityFile(OLD_WORD) },
+    code: { 'src/plain.ts': 'export const oldword = 1;\nexport const newword = 2;\n' },
+    review: (h) => record(h, 'Security: no pattern matched'),
+  });
+  try {
+    const held = await security(t.repo);
+    expect(held).toHaveLength(1);
+    expect(held[0].reason).toContain('src/plain.ts:1: old-word (an old word)');
+    expect(held[0].reason).not.toContain('after this round');
+    writeFiles(t.repo, { [SECURITY_MD]: securityFile(OLD_WORD, NEW_WORD) });
+    commitMsg(t.repo, 'accept a second security pattern');
+    const both = await security(t.repo);
+    expect(both).toHaveLength(1);
+    expect(both[0].reason).toContain('src/plain.ts:1: old-word (an old word); src/plain.ts:2: new-word (a new word)');
+    expect(both[0].reason).toContain(NEWER);
+    expect(both[0].reason).not.toContain('old-word in accord/product/security.md');
+  } finally {
+    cleanup(t.repo);
+  }
+}, 180_000);

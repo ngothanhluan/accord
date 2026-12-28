@@ -38,6 +38,13 @@ function listed(triggers: readonly string[]): string {
   return triggers.length > 5 ? `${shown}, and ${triggers.length - 5} more` : shown;
 }
 
+/** What a refusal adds when the patterns `ids` came into the team's list after the round, so that it does not read as if a review had been skipped; empty for none. */
+function newerSince(ids: readonly string[]): string {
+  if (ids.length === 0) return '';
+  const several = ids.length > 1;
+  return `the ${several ? 'patterns' : 'pattern'} ${ids.join(', ')} in ${SECURITY_FILE} ${several ? 'were' : 'was'} added or changed after this round, so the round could not know ${several ? 'them' : 'it'}; `;
+}
+
 /**
  * The record indexes (`j`, 1-based, cycles flattened) of the rounds the security rule leaves out: a `(final review)` round with a round that is not one before it in its own stretch (D-10).
  * A final review with no such round before it, a ticket's only round for one, is asked like any round: the mark alone never removes a round from the rule.
@@ -96,6 +103,7 @@ export function securityProblems(snapshot: RepoSnapshot, id: string): SecurityPr
         line: at.round.line,
         reason:
           `${where}: its review package had security triggers (${listed(triggers)}), and the round records no security review; ` +
+          newerSince(fact.rounds[at.j - 1].newer ?? []) +
           `${agent} with lens security on accord review-package ${id} --security --round ${at.j} and write "Security: lens security ran" in the round`,
       });
     }

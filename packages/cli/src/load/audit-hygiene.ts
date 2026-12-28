@@ -740,7 +740,7 @@ function auditBaseline(ctx: CommandContext, staleReport: HygieneDeps['staleRepor
 
 /** The committer time of the newest commit of `ref` that touched each ticket's file or folder, by id, from one log for all of them. A merge commit lists no name there, so a file only a merge added has no time. */
 function ticketTimesOn(root: string, ref: string): Map<string, number> {
-  const out = git(root, ['-c', 'log.showSignature=false', '-c', 'log.follow=false', 'log', '--no-show-signature', '--no-renames', '-z', '--format=%x01%ct', '--name-only', ref, '--', 'accord/tickets']);
+  const out = git(root, ['-c', 'log.follow=false', '-c', 'log.showSignature=false', 'log', '--no-show-signature', '--no-renames', '-z', '--format=%x01%ct', '--name-only', ref, '--', 'accord/tickets']);
   const times = new Map<string, number>();
   let at = 0;
   // NUL-separated: `\x01<time>`, then the names of that commit, the first of them after a line break

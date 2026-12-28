@@ -50,7 +50,7 @@ export function blobsOnRef(root: string, tip: string, ref: string): boolean {
       if (h === null || (h[4] === 'A' ? h[2] !== '100644' : h[1] !== h[2] || (h[2] !== '100644' && h[2] !== '100755'))) return false;
       const file = fields[i + 1];
       if (file === '') return false;
-      const got = git(root, ['-c', 'log.showSignature=false', '-c', 'log.follow=false', 'log', '--no-show-signature', '--first-parent', '--ancestry-path=' + base, '--diff-merges=first-parent', '--no-renames', '--raw', '--no-abbrev', '--format=', '--find-object=' + h[3], tip + '..' + ref, '--', ':(literal)' + file]);
+      const got = git(root, ['-c', 'log.follow=false', '-c', 'log.showSignature=false', 'log', '--no-show-signature', '--first-parent', '--ancestry-path=' + base, '--diff-merges=first-parent', '--no-renames', '--raw', '--no-abbrev', '--format=', '--find-object=' + h[3], tip + '..' + ref, '--', ':(literal)' + file]);
       // a raw line is ":<old mode> <new mode> <old sha> <new sha> <status>\t<path>": only the fourth field says that the commit brought the blob in, not that it took it away
       if (!got.split('\n').some((l) => l.split(' ')[3] === h[3])) return false;
     }

@@ -3,7 +3,7 @@ import { existsSync, rmSync } from 'node:fs';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as limit from '../src/commands/fetch-limit.js';
 import { spawnLog } from './helpers/git-spawns.js';
-import { commitMsg, gitRun, run, writeFiles } from './helpers/repo.js';
+import { commitMsg, gitRun, mergeMsg, run, writeFiles } from './helpers/repo.js';
 import { copy, doneTicket, has, lines, pushMain, ticketWorktree, useSandboxes, verifyStage, withAction, type Clone } from './helpers/worktree.js';
 
 vi.mock('../src/load/proc.js', async (orig) => {
@@ -123,3 +123,36 @@ for (const how of ['squash', 'rebase'] as const) {
   }, 180_000);
 }
 
+
+/**
+ * A finished ticket whose branch puts its file back: main holds `A`, then `B`, then the branch leaves; the ticket is verified and squash-merged; one
+ * more commit on the branch sets the file back to `A`, which main lacks; main writes `C` to the same file, so merging the branch conflicts.
+ * `mergedMain` has the branch merge main once before the ticket is merged.
+ */
+function putsBack(mergedMain: boolean): { c: Clone; tip: string } {
+  const c = copy();
+  pushMain(c, 'ST-9.txt', 'A\n');
+  pushMain(c, 'ST-9.txt', 'B\n');
+  c.git('fetch', '-q', 'origin');
+  ticketWorktree(c, 'ST-9');
+  if (mergedMain) {
+    pushMain(c, 'other.txt', 'other\n');
+    c.git('fetch', '-q', 'origin');
+    mergeMsg(c.sibling('ST-9'), 'origin/main', 'merge main into t/ST-9');
+    gitRun(c.sibling('ST-9'), 'push', '-q', 'origin', 't/ST-9');
+  }
+  const { tip } = mergedBy(c, 'ST-9', 'squash', { code: 'ST-9 fixed\n', later: 'C\n', extra: { 'ST-9.txt': 'A\n' } });
+  return { c, tip };
+}
+
+for (const mergedMain of [false, true]) {
+  it(`risk:data-loss worktree clean keeps a branch that puts back text main held only before it left${mergedMain ? ', also after the branch merged main once' : ''}`, async () => {
+    const { c, tip } = putsBack(mergedMain);
+    const r = await run(['worktree', 'clean'], c.root, {});
+    expect(r.code).toBe(0);
+    expect(lines(r.out)).toEqual([withAction('kept t/ST-9: merging it into origin/main conflicts')]);
+    expect(c.git('rev-parse', 'refs/heads/t/ST-9').trim()).toBe(tip);
+    expect(gitRun(c.remote, 'rev-parse', 'refs/heads/t/ST-9').trim()).toBe(tip);
+    expect(existsSync(c.sibling('ST-9'))).toBe(true);
+  }, 120_000);
+}

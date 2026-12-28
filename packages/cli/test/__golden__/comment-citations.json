@@ -66,7 +66,7 @@
   "packages/cli/src/load/gitdir.ts": 3,
   "packages/cli/src/load/lens-facts.ts": 3,
   "packages/cli/src/load/lens-files.ts": 1,
-  "packages/cli/src/load/merged-state.ts": 5,
+  "packages/cli/src/load/merged-state.ts": 4,
   "packages/cli/src/load/place-facts.ts": 2,
   "packages/cli/src/load/proc.ts": 3,
   "packages/cli/src/load/product.ts": 6,

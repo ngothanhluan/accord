@@ -736,10 +736,11 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
   // Phase 8.1 D-09: the convention lines the owner accepted in /accord-audit, on their own branch for a pull request the owner merges; the skill opens it.
   const conventions = program.command('conventions').description("the team's conventions file, accord/product/conventions.md");
   conventions
-    .command('write <file>')
-    .description('read the accepted lines from <file> (each "- <convention> — enforced by: <rule id or prose>", no comment marker, and passing the same line check accord uses when it delivers conventions.md: no hidden character, at most 300 characters, no line accord itself writes; a line already in the file is skipped and named), append them to accord/product/conventions.md as origin\'s default branch has it, in a temporary worktree, commit them with the conventions subject, push branch conventions/<date> and print branch:, base: and title:; refused (exit 2) when a line cannot be read or origin already has that branch; the checkout is not touched and nothing is merged')
-    .action((file: string) => {
-      setCode(conventionsWrite(preflight(opts), file, opts.cwd));
+    .command('write [file]')
+    .description('read the accepted lines from <file> (each "- <convention> — enforced by: <rule id or prose>", no comment marker, and passing the same line check accord uses when it delivers conventions.md: no hidden character, at most 300 characters, no line accord itself writes; a line already in the file is skipped and named), append them to accord/product/conventions.md as origin\'s default branch has it, in a temporary worktree, commit them with the conventions subject, push branch conventions/<date> and print branch:, base: and title:; refused (exit 2) when a line cannot be read or origin already has that branch; the checkout is not touched and nothing is merged. Give <file> or --ticket <id>, exactly one of the two')
+    .option('--ticket <id>', "read the lines the owner accepted in the ticket from its own branch instead of a file, and judge each by itself: a line with a secret, a hidden character or a comment marker, one over 300 characters or one accord itself writes is named on stderr by its number and reason and the others are written (exit 0); exit 2 when none is written")
+    .action((file: string | undefined, o: { ticket?: string }) => {
+      setCode(conventionsWrite(preflight(opts), file, opts.cwd, o));
     });
 
   // The one writer of the business rules file: a separate pull request by default, the checkout's own file with --ticket.

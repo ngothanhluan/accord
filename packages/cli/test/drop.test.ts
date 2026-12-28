@@ -404,3 +404,150 @@ it('risk:complex-branching a dropped ticket reason becomes a Rejected line only 
   D = remoteDrop(crlfConv, 'ST-9')!;
   expect(gitRun(crlfConv.remote, 'cat-file', 'blob', D + ':' + CONVENTIONS)).toBe('# Conventions\r\n\r\n- A rule.\r\n- Rejected: Export — x\r\n');
 }, 180_000);
+
+// The rules the owner accepted in a ticket that is dropped: the drop names them and prints the one command that writes them.
+const LEDGER = 'accord/tickets/ST-10/ledger.md';
+const KEPT = '- Never add a commit trailer.';
+const RULE_A = '- Keep money in whole cents';
+const RULE_B = '- Rejected: a second export button — one is enough';
+const ledger = (lines: string[], product: string[] = []): string =>
+  ['## Conventions', ...lines, '', ...(product.length === 0 ? [] : ['## Product', ...product, ''])].join('\n');
+
+/** A clone whose main holds CONV_TEXT, with ST-10 claimed and pushed on t/ST-10 holding `files`, and main checked out again. */
+function claimedWith(files: Record<string, string>): Clone {
+  const c = withConventions();
+  c.git('switch', '-q', '-c', 't/ST-10');
+  writeFiles(c.root, { 'accord/tickets/ST-10.md': laneTicket('ST-10'), ...files });
+  commitMsg(c.root, 'claim: ST-10');
+  c.git('push', '-q', '-u', 'origin', 't/ST-10');
+  c.git('switch', '-q', 'main');
+  return c;
+}
+
+const pushedBranches = (c: Clone): string => gitRun(c.remote, 'branch', '--list', 'conventions/*', '--format=%(refname:short)').trim();
+const written = (c: Clone): string => gitRun(c.remote, 'show', pushedBranches(c) + ':' + CONVENTIONS);
+const linesOf = (out: string, start: string): string[] => out.split('\n').filter((l) => l.startsWith(start));
+
+/** The words of the command `accord drop` printed, run as arguments: what is printed is what is run. */
+async function runPrinted(out: string, root: string): Promise<{ code: number; out: string; err: string }> {
+  const command = /^write them: (.*)$/m.exec(out)?.[1] ?? '';
+  expect(command, out).toMatch(/^accord conventions write --ticket [A-Za-z0-9-]+$/);
+  return run(command.split(' ').slice(1), root);
+}
+
+it('risk:regression a drop names the accepted rules the default branch lacks and its printed command writes exactly those', async () => {
+  const c = claimedWith({ [LEDGER]: ledger([KEPT, RULE_A]) });
+  const dropped = await run(['drop', 'ST-10', '--reason', 'gone'], c.root);
+  expect(dropped.code, dropped.err).toBe(0);
+  expect(dropped.out).toBe(
+    `branch: drop/ST-10\nbase: main\ntitle: drop: ST-10\nnot written: ${RULE_A}\nwrite them: accord conventions write --ticket ST-10\n(run it before the drop is merged: the ticket's branch is deleted after that)\n`,
+  );
+  expect(gitRun(c.remote, 'diff', '--name-only', 'main', remoteDrop(c, 'ST-10')!)).toBe('accord/tickets/ST-10.md\n');
+  expect(pushedBranches(c)).toBe('');
+
+  const wrote = await runPrinted(dropped.out, c.root);
+  expect(wrote.code, wrote.out + wrote.err).toBe(0);
+  expect(pushedBranches(c)).toMatch(/^conventions\/\d{4}-\d{2}-\d{2}$/);
+  expect(written(c)).toBe(CONV_TEXT + RULE_A + '\n');
+  expect(written(c)).not.toContain('enforced by');
+  expect(c.git('status', '--porcelain')).toBe('');
+
+  const again = await runPrinted(dropped.out, c.root);
+  expect(again.code).toBe(2);
+  expect(again.err).toContain('already exists on origin');
+}, 180_000);
+
+it('risk:regression a yes to a proposed convention counts as accepted and the line the drop writes itself is not listed', async () => {
+  const proposed = 'Proposed: conventions add: - Log every refund';
+  const c = claimedWith({
+    [LEDGER]: ledger(['- Rejected: Export — gone', RULE_B], ['- yes: ' + proposed]),
+    'accord/tickets/ST-10/verification.md': '## Proposed\n' + proposed + '\n',
+  });
+  const dropped = await run(['drop', 'ST-10', '--reason', 'gone', '--rejected'], c.root);
+  expect(dropped.code, dropped.err).toBe(0);
+  expect(linesOf(dropped.out, 'not written: ')).toEqual(['not written: ' + RULE_B, 'not written: - Log every refund']);
+  expect(dropped.out).toContain('rejected: - Rejected: Export — gone\n');
+}, 120_000);
+
+it('risk:regression a ledger whose accepted rules are all written, or that holds none, leaves the drop output as it was', async () => {
+  for (const text of [ledger([KEPT]), '## Rulings\nRuling: a — b — c\n']) {
+    const c = claimedWith({ [LEDGER]: text });
+    const dropped = await run(['drop', 'ST-10', '--reason', 'gone'], c.root);
+    expect(dropped.code, dropped.err).toBe(0);
+    expect(dropped.out, text).toBe('branch: drop/ST-10\nbase: main\ntitle: drop: ST-10\n');
+    expect(dropped.err, text).toBe('');
+  }
+}, 180_000);
+
+it('risk:regression one refused line among good ones is named with its number and the good ones are still written', async () => {
+  const hidden = '- Use named\u200b exports';
+  const c = claimedWith({ [LEDGER]: ledger([RULE_A, hidden, RULE_B]) });
+  const dropped = await run(['drop', 'ST-10', '--reason', 'gone'], c.root);
+  expect(dropped.code, dropped.err).toBe(0);
+  const refused = /^cannot be written: accepted line 2 of 3: holds a control or invisible character \(U\+200B\)/;
+  expect(linesOf(dropped.out, 'not written: ')).toEqual(['not written: ' + RULE_A, 'not written: ' + RULE_B]);
+  expect(linesOf(dropped.out, 'cannot be written: ')).toEqual([expect.stringMatching(refused)]);
+  expect(dropped.out).not.toContain('named');
+
+  const wrote = await runPrinted(dropped.out, c.root);
+  expect(wrote.code, wrote.out + wrote.err).toBe(0);
+  expect(written(c)).toBe(CONV_TEXT + RULE_A + '\n' + RULE_B + '\n');
+  expect(linesOf(wrote.err, 'cannot be written: ')).toEqual([expect.stringMatching(refused)]);
+}, 180_000);
+
+it('risk:security a secret, a hidden character, a comment marker or an over-long line is never written and a secret is never printed', async () => {
+  const key = 'AK' + 'IA' + 'IOSFODNN7' + 'EXAMPLE';
+  const bad = [
+    `- rotate ${key} monthly`,
+    '- a \u202e bidi override',
+    '- Never write `<!--` in a template',
+    '- Keep the marker <!-- note --> in the header',
+    '- ' + 'x'.repeat(300),
+  ];
+  const c = claimedWith({ [LEDGER]: ledger([...bad, RULE_A]) });
+  const dropped = await run(['drop', 'ST-10', '--reason', 'gone'], c.root);
+  expect(dropped.code, dropped.err).toBe(0);
+  const wrote = await runPrinted(dropped.out, c.root);
+  expect(wrote.code, wrote.out + wrote.err).toBe(0);
+  // the good line after the unclosed comment is not lost, and nothing of a refused line reaches the file
+  expect(written(c)).toBe(CONV_TEXT + RULE_A + '\n');
+  const reasons = [/key shape/, /bidi control/, /comment marker/, /comment marker/, /over 300 characters/];
+  for (const out of [dropped.out, wrote.err]) {
+    const named = linesOf(out, 'cannot be written: ');
+    expect(named).toHaveLength(bad.length);
+    reasons.forEach((reason, i) => {
+      expect(named[i]).toContain(`accepted line ${i + 1} of 6: `);
+      expect(named[i]).toMatch(reason);
+    });
+  }
+  expect(dropped.out + dropped.err + wrote.out + wrote.err).not.toContain(key);
+}, 180_000);
+
+it('risk:regression with no line that can be written the drop prints no command and the command makes no branch', async () => {
+  const hidden = '- Use named\u200b exports';
+  for (const [what, lines] of [['every line refused', [hidden]], ['every good line written already', [KEPT, hidden]]] as const) {
+    const c = claimedWith({ [LEDGER]: ledger([...lines]) });
+    const dropped = await run(['drop', 'ST-10', '--reason', 'gone'], c.root);
+    expect(dropped.code, dropped.err).toBe(0);
+    expect(linesOf(dropped.out, 'cannot be written: '), what).toHaveLength(1);
+    expect(dropped.out, what).not.toContain('write them:');
+    const wrote = await run(['conventions', 'write', '--ticket', 'ST-10'], c.root);
+    expect(wrote.code, what + wrote.out + wrote.err).toBe(2);
+    expect(linesOf(wrote.err, 'cannot be written: '), what).toHaveLength(1);
+    expect(wrote.err, what).toContain('nothing was written or pushed');
+    expect(pushedBranches(c), what).toBe('');
+  }
+}, 180_000);
+
+it('risk:regression a drop with an uncommitted ledger in the held worktree says so and goes on', async () => {
+  const c = copy(plain);
+  const held = heldWorktree(c);
+  commitMsg(held, 'edit');
+  writeFiles(held, { [LEDGER]: ledger([RULE_A]) });
+  const dropped = await run(['drop', 'ST-10', '--reason', 'gone'], c.root);
+  expect(dropped.code, dropped.err).toBe(0);
+  expect(dropped.err).toMatch(/^note: accord\/tickets\/ST-10\/ledger\.md has uncommitted changes in /m);
+  expect(dropped.err).toContain('accord-wt-');
+  expect(dropped.out).not.toContain('write them:');
+  expect(remoteDrop(c, 'ST-10')).toBeDefined();
+}, 120_000);

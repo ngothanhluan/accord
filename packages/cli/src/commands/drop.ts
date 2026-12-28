@@ -9,6 +9,7 @@ import { isResearchPath, isResearchRecord, lintSnapshot, loadSnapshot, markDropp
 import { droppedOn, gitDefaultRef, gitFilesAt, loadRefInput, UsageError } from '../load/fs.js';
 import { shown } from '../load/script-trust.js';
 import type { CommandContext } from '../run.js';
+import { acceptedAt, branchTip, heldLines, refusedLine } from './conventions.js';
 import { utcDate } from './queue.js';
 import { branchOf, git, gitNoPrompt, gitOk, ID, listWorktrees } from './worktree.js';
 
@@ -85,16 +86,7 @@ export function drop(ctx: CommandContext, id: string, opts: { reason?: string; r
   if (gitNoPrompt(root, ['ls-remote', 'origin', 'refs/heads/' + dropBranch], undefined, ssh).trim() !== '') {
     throw new UsageError(`${dropBranch} already exists on origin - delete it with git push origin --delete ${dropBranch}, then run accord drop again` + NOTHING);
   }
-  const L = resolve(root, 'refs/heads/' + b);
-  const R = resolve(root, 'refs/remotes/origin/' + b);
-  let tip: string;
-  if (L !== undefined && R !== undefined && L !== R) {
-    if (gitOk(root, ['merge-base', '--is-ancestor', R, L])) tip = L;
-    else if (gitOk(root, ['merge-base', '--is-ancestor', L, R])) tip = R;
-    else throw new UsageError(`${b} here and origin/${b} have diverged - pull or push ${b} so one holds the other, then run accord drop again` + NOTHING);
-  } else {
-    tip = L ?? R ?? base;
-  }
+  const tip = branchTip(root, b, 'drop', NOTHING) ?? base;
 
   if (!gitOk(root, ['cat-file', '-e', tip + ':' + path])) {
     throw new UsageError(`no ${path} on ${tip === base ? short : b} - nothing to drop` + NOTHING);
@@ -176,6 +168,13 @@ export function drop(ctx: CommandContext, id: string, opts: { reason?: string; r
     );
   }
 
+  // The rules the owner accepted in the ticket that conventions.md will still lack once this drop is merged: they go when the ticket's branch goes, so they are named here.
+  const accepted = acceptedAt(root, id, tip);
+  const written = heldLines(conventions?.text ?? gitFilesAt(root, base, [CONVENTIONS])[CONVENTIONS] ?? '');
+  const missing = accepted.good.filter((l) => !written.has(l));
+  const ledger = 'accord/tickets/' + id + '/ledger.md';
+  const unsaved = held !== undefined && git(held.path, ['status', '--porcelain', '--untracked-files=all', '--', ledger]).trim() !== '';
+
   const subject = renderSubject(ctx.snapshot.config, 'drop', id); // ST-LN-50 D-06: the team's template, else `drop: <id>`
   const folder = mkdtempSync(join(tmpdir(), 'accord-drop-'));
   let sha: string;
@@ -202,5 +201,12 @@ export function drop(ctx: CommandContext, id: string, opts: { reason?: string; r
     );
   }
   ctx.stdout.write(`branch: ${dropBranch}\nbase: ${short}\ntitle: ${subject}\n` + (conventions === undefined ? '' : `rejected: ${conventions.line}\n`));
+  if (unsaved) {
+    ctx.stderr.write(`note: ${ledger} has uncommitted changes in ${held.path}; a rule accepted there is not listed - commit it on ${b}, then run accord conventions write --ticket ${id}\n`);
+  }
+  for (const line of missing) ctx.stdout.write(`not written: ${shown(line)}\n`);
+  for (const r of accepted.refused) ctx.stdout.write(refusedLine(r, accepted.total));
+  // the command stands alone on its line, so that it can be pasted into any shell as it is
+  if (missing.length > 0) ctx.stdout.write(`write them: accord conventions write --ticket ${id}\n(run it before the drop is merged: the ticket's branch is deleted after that)\n`);
   return 0;
 }

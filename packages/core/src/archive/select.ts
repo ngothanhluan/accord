@@ -83,7 +83,7 @@ export function selectArchive(def: RepoSnapshot, stay: ReadonlyMap<string, strin
       if (dependant === undefined) return undefined;
       return why === 'dropped'
         ? `${id}: dropped, and ${dependant} still depends on it - re-plan ${dependant} first`
-        : `closed, but its records do not say done, and ${dependant} still depends on it - finish its records, or take it out of depends_on in ${dependant}`;
+        : `closed, but its records do not say done, and ${dependant} still depends on it - finish its records, or reopen it`;
     })();
     if (reason === undefined) move.push({ id, why });
     else held.push({ id, reason });

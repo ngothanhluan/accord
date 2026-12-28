@@ -295,7 +295,7 @@ it('risk:regression a closed ticket that is not done stays while an open ticket 
   expect(r.code, r.out + r.err).toBe(0);
   expect(r.out.split('\n').filter((l) => l.startsWith('moved: ') || l.startsWith('held: '))).toEqual([
     'moved: A-2 (done)',
-    'held: A-1 - closed, but its records do not say done, and B-2 still depends on it - finish its records, or take it out of depends_on in B-2',
+    'held: A-1 - closed, but its records do not say done, and B-2 still depends on it - finish its records, or reopen it',
   ]);
   expect(gitRun(c.remote, 'ls-tree', '--name-only', `archive/${today}`, 'accord/tickets/A-1.md').trim()).toBe('accord/tickets/A-1.md');
   const gate = await run(['gate', 'ready', 'B-2'], c.root);

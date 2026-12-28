@@ -168,7 +168,7 @@ describe('selectArchive: a closed ticket that is not done waits for its dependan
   it('risk:regression a closed story with no finished records that an open ticket depends on is held, and the line names the dependant and the way out', () => {
     const picked = selectArchive(snap({ [P('C-1')]: plain('C-1', 'closed'), [P('B-2')]: onC1('B-2') }));
     expect(picked.move).toEqual([]);
-    expect(picked.held).toEqual([{ id: 'C-1', reason: 'closed, but its records do not say done, and B-2 still depends on it - finish its records, or take it out of depends_on in B-2' }]);
+    expect(picked.held).toEqual([{ id: 'C-1', reason: 'closed, but its records do not say done, and B-2 still depends on it - finish its records, or reopen it' }]);
   });
 
   it('risk:regression the same story moves with finished records, with no dependant, or when its dependant is itself a candidate', () => {

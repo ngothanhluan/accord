@@ -2298,7 +2298,7 @@
       "file": "packages/core/agents/planner.md",
       "text": "- A path the task creates is followed on its `files:` line by `(new, like <an existing file of the same kind>)`, the file the executor models it on, or by `(new, no model: <why>)` when no file of that kind exists yet; a bare `(new)` is refused from 0.6.0. Every model and every other path must exist at the baseline.",
       "cover": "cli",
-      "where": "packages/core/src/gate/plan.ts:464",
+      "where": "packages/core/src/gate/plan.ts:479",
       "quote": "with no model file: write ${m.path} (new, like <an existing file to model it on>)",
       "test": "packages/cli/test/plan-model-gate.test.ts:122",
       "plan": "10-24"

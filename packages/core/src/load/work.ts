@@ -303,6 +303,13 @@ function preamble(body: string, bodyOffset: number, firstLine: number | undefine
   return above.length > 0 ? above.join('\n') + '\n' : '';
 }
 
+// The body lines above the heading at Markdown line `line`, each with its own line in the file, for a rule that reads what stands above the tasks.
+const linesAbove = (body: string, bodyOffset: number, line: number): Line[] =>
+  body
+    .split('\n')
+    .slice(0, line - bodyOffset - 1)
+    .map((text, i) => ({ line: bodyOffset + i + 1, text }));
+
 /**
  * One task per `## Task <n>: <title>` section and one slice per `## Slice <n>: <title>` section (Phase 15 D-09); any other section is prose and is skipped. `preamble` is the
  * body above the first task or slice heading, verbatim (Ruling R9). A field is the
@@ -384,9 +391,11 @@ export function parsePlan(file: string, text: string): { plan: Plan; findings: L
     if (named !== null && typeof value === 'string') repoBaselines[named[1]] = value;
   }
   const unfinished = unfinishedLine(body, bodyOffset); // ST-LN-72 D-11: the body as split, comments kept, so no section reader's comment stripping hides it
+  const firstTask = sections.find((s) => TASK.test(s.heading));
   const plan: Plan = {
     file,
     tasks,
+    ...(firstTask === undefined ? {} : { beforeTasks: linesAbove(body, bodyOffset, firstTask.line) }),
     ...(slices.length === 0 ? {} : { slices }),
     preamble: preamble(body, bodyOffset, sections.find((s) => TASK.test(s.heading) || SLICE.test(s.heading))?.line),
     bodyHash: fnv1a64(body),

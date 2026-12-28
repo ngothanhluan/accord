@@ -369,6 +369,7 @@ export interface Plan {
   file: string; // 'accord/tickets/LOGIN-1/plan.md'
   tasks: PlanTask[];
   slices?: PlanSlice[]; // Phase 15 D-09: every '## Slice n' section in document order; absent when the plan has none
+  beforeTasks?: Line[]; // every body line above the first '## Task n' heading, comments and slice headings included, with its line in the file; absent when no heading opens a task
   preamble: string; // the plan body above the first '## Task n' or '## Slice n' heading, verbatim
   baseline?: string; // frontmatter `baseline:`, a string as written; absent when there is none
   repoBaselines?: Record<string, string>; // Phase 08.9.3 D-05: every frontmatter `baseline_<name>:` string, keyed by the repository name as written; absent when there is none

@@ -399,6 +399,11 @@ export const REPO_TIPS_FROM = '0.37.0';
  */
 export const REPO_SLICE_BASELINE_FROM = '0.37.0';
 
+/**
+ * The release from which `accord gate plan` reads the text above the first task of a plan by the no-code rule of its tasks (gate.task-code-block): the only block it may hold is an interfaces block. A ticket claimed under a pin below it keeps the plan it was claimed under. Read only through claimPinBefore. It stands above the CLI's version until the release; the release pull request sets it to the shipped version if another release ships first.
+ */
+export const PLAN_TOP_CODE_FROM = '0.40.0';
+
 /** True only when `pin` is a plain x.y.z below `from` and, when `basePin` is a plain x.y.z, not below `basePin`: the rules before `from` hold. */
 export function pinBefore(from: string, pin: string | undefined, basePin?: string): boolean {
   if (pin === undefined || !PLAIN.test(pin) || compare(pin, from) >= 0) return false;

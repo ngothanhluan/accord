@@ -2,7 +2,7 @@
 // ticket here, passes the texts as SnapshotInput.archive, and core parses them into snapshot.archive, never into the live tickets.
 import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ARCHIVE_DIR, BUSINESS_RULES_FILE, CONVENTIONS_FILE, GLOSSARY_FILE, isResearchRecord, loadSnapshot, SAFE_ID, withArchive } from '@accord-dev/accord-core';
+import { ARCHIVE_DIR, BUSINESS_RULES_FILE, CONVENTIONS_FILE, GLOSSARY_FILE, isResearchRecord, loadSnapshot, SAFE_ID, selectArchive, withArchive } from '@accord-dev/accord-core';
 import type { RepoSnapshot, Ticket } from '@accord-dev/accord-core';
 import { gitFilesAt, UsageError } from './fs.js';
 import { runGitSync } from './git-spawn.js';
@@ -15,6 +15,8 @@ export interface ReadArchivedOptions {
   /** Also read the text files under `accord/archive/<id>/` that git lists, a binary one left out. */
   folders?: boolean;
 }
+
+export const TICKETS = 'accord/tickets/';
 
 // A command line is capped near 32 767 characters on Windows: the folder pathspecs go to git in batches.
 const BATCH = 100;
@@ -158,9 +160,9 @@ export function archivedOn(snapshot: RepoSnapshot, root: string, at: string, ids
 }
 
 /** The ticket id a path under accord/tickets/ belongs to (the file `<id>.md` or the folder `<id>/`), or undefined for any other path. */
-function ticketIdOfPath(path: string): string | undefined {
-  if (!path.startsWith('accord/tickets/')) return undefined;
-  const parts = path.slice('accord/tickets/'.length).split('/');
+export function ticketIdOfPath(path: string): string | undefined {
+  if (!path.startsWith(TICKETS)) return undefined;
+  const parts = path.slice(TICKETS.length).split('/');
   return parts.length === 1 ? (parts[0].endsWith('.md') ? parts[0].slice(0, -3) : undefined) : parts[0];
 }
 
@@ -203,4 +205,57 @@ export function defaultTicketsWithRecords(root: string, ref: string, overrides: 
   if (records.length === 0) return first;
   const researchFacts = researchFactsFor(root, first.tickets, { ref, rev: ref, ...(first.config === undefined ? {} : { config: first.config }) });
   return loadSnapshot({ files: { ...files, ...gitFilesAt(root, ref, records) }, tree, ...(researchFacts === undefined ? {} : { researchFacts }) });
+}
+
+export interface Entry {
+  mode: string;
+  sha: string;
+  /** The path as latin1 text, so any byte of a file name survives the round trip through git's NUL-separated output and back into the index lines. */
+  path: string;
+}
+
+/**
+ * Every blob of `commit` under `prefix`, from one `ls-tree -r -z`; a name is never put on a command line. git's own error text is kept from the terminal and carried in the refusal, which
+ * ends with `closing`: a command that writes says there that nothing was written.
+ */
+export function entriesUnder(root: string, commit: string, prefix: string, closing = ''): Entry[] {
+  const args = ['ls-tree', '-r', '-z', commit, '--', prefix.replace(/\/$/, '')];
+  let out: string;
+  try {
+    out = runGitSync(args, { cwd: root, encoding: 'latin1', stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
+  } catch (err) {
+    const said = Buffer.from(String((err as { stderr?: string }).stderr ?? ''), 'latin1').toString('utf8').trim();
+    throw new UsageError('git ' + args.join(' ') + ' failed\n' + said + closing);
+  }
+  const entries: Entry[] = [];
+  for (const record of out.split('\0')) {
+    const tab = record.indexOf('\t');
+    if (tab < 0) continue;
+    const [mode, , sha] = record.slice(0, tab).split(' ');
+    entries.push({ mode, sha, path: record.slice(tab + 1) });
+  }
+  return entries;
+}
+
+/** The CI check lists a ticket folder through git's quoted output, which writes these characters as an escape, so a folder file named with one never matches its archived copy. */
+const oddName = (name: string): boolean => [...name].some((ch) => ch === '"' || ch === '\\' || ch < ' ' || ch === '\x7f');
+
+/**
+ * The tickets of `ref` whose folder holds a file named with a quote, a backslash or a control character, each with the line that says why the ticket is held: the pull request check reads
+ * such a name as another path and would refuse the move for good, so the ticket stays until the file is renamed. A caller passes this to `selectArchive` as its `stay` map.
+ */
+export function oddFolderNames(root: string, ref: string, closing = ''): Map<string, string> {
+  const held = new Map<string, string>();
+  for (const e of entriesUnder(root, ref, TICKETS, closing)) {
+    const id = ticketIdOfPath(e.path);
+    const inFolder = e.path.slice(TICKETS.length).includes('/');
+    if (id === undefined || !inFolder || !oddName(e.path.slice(TICKETS.length))) continue;
+    held.set(id, `a file name under ${TICKETS}${id}/ holds a quote, a backslash or a control character, which the CI check reads as another path; rename the file`);
+  }
+  return held;
+}
+
+/** What `accord archive` would move and hold at `ref`: the one input of core's `selectArchive` for that command and for the audit's reminder, so the two name the same tickets. */
+export function archiveSelection(root: string, ref: string, closing = ''): ReturnType<typeof selectArchive> {
+  return selectArchive(defaultTicketsWithRecords(root, ref), oddFolderNames(root, ref, closing));
 }

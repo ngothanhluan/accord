@@ -29,12 +29,12 @@ import {
   withArchive,
 } from '@accord-dev/accord-core';
 import type { ClaimedWork, CloseAnswers, RepoSnapshot, SnapshotInput } from '@accord-dev/accord-core';
-import { defaultTicketsWithRecords, readArchived } from '../load/archive-facts.js';
+import { defaultTicketsWithRecords, oddFolderNames, readArchived } from '../load/archive-facts.js';
 import { claimTimesAt } from '../load/cycle-facts.js';
 import { gitDefaultRef, gitFilesAt, loadRefInput, UsageError } from '../load/fs.js';
 import { shown } from '../load/script-trust.js';
 import type { CommandContext } from '../run.js';
-import { archiveCommit, oddFolderNames } from './archive.js';
+import { archiveCommit } from './archive.js';
 import { NOTHING } from './branch-write.js';
 import { existingBranchRefusal, utcDate } from './queue.js';
 import { git, gitNoPrompt, gitOk } from './worktree.js';
@@ -241,7 +241,7 @@ export function cycleClose(ctx: CommandContext, name: string, opts: CycleCloseOp
   // The selection reads the state after this command's own edits: a goal epic closed or dropped here moves with its finished children in the same pull request.
   const edited = Object.fromEntries(Object.entries(result.files).filter(([file]) => file.startsWith(TICKETS)));
   const after = defaultTicketsWithRecords(root, base, edited);
-  const picked = selectArchive(after, oddFolderNames(root, base));
+  const picked = selectArchive(after, oddFolderNames(root, base, NOTHING));
   // A goal epic that carries approved_hash, verified or ac_hash on the default branch stays in accord/tickets/ with its finished children: the check that guards such a ticket in CI compares its text
   // before and after, so its edit and its move in one pull request would be refused. Its status edit still lands in commit 1; the next accord archive moves it unedited.
   const left = leftAtClose(

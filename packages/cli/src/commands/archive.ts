@@ -5,9 +5,9 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { FULL_SHA, DEFAULT_SUBJECTS, finishedWhy, lintSnapshot, loadSnapshot, prTitleProblem, renderSubject, SAFE_ID, selectArchive } from '@accord-dev/accord-core';
+import { FULL_SHA, DEFAULT_SUBJECTS, finishedWhy, lintSnapshot, loadSnapshot, prTitleProblem, renderSubject, SAFE_ID } from '@accord-dev/accord-core';
 import type { ArchiveHeld } from '@accord-dev/accord-core';
-import { defaultTicketsWithRecords } from '../load/archive-facts.js';
+import { archiveSelection, defaultTicketsWithRecords, entriesUnder, ticketIdOfPath, TICKETS } from '../load/archive-facts.js';
 import { gitDefaultRef, loadRefInput, UsageError } from '../load/fs.js';
 import { shown } from '../load/script-trust.js';
 import type { CommandContext } from '../run.js';
@@ -16,7 +16,6 @@ import { initialsOfWriter } from './product-write.js';
 import { existingBranchRefusal, utcDate } from './queue.js';
 import { git, gitNoPrompt, gitOk } from './worktree.js';
 
-const TICKETS = 'accord/tickets/';
 const ARCHIVE = 'accord/archive/';
 const firstLine = (err: unknown): string => String((err as { stderr?: string }).stderr ?? err).trim().split('\n')[0];
 
@@ -32,34 +31,6 @@ function gitRaw(root: string, args: string[], extra: { env?: NodeJS.ProcessEnv; 
   }
 }
 
-interface Entry {
-  mode: string;
-  sha: string;
-  /** The path as latin1 text, so any byte of a file name survives the round trip through git's NUL-separated output and back into the index lines. */
-  path: string;
-}
-
-/** Every blob of `commit` under `prefix`, from one `ls-tree -r -z`; a name is never put on a command line. */
-function entriesUnder(root: string, commit: string, prefix: string): Entry[] {
-  const out = gitRaw(root, ['ls-tree', '-r', '-z', commit, '--', prefix.replace(/\/$/, '')]).toString('latin1');
-  const entries: Entry[] = [];
-  for (const record of out.split('\0')) {
-    const tab = record.indexOf('\t');
-    if (tab < 0) continue;
-    const [mode, , sha] = record.slice(0, tab).split(' ');
-    entries.push({ mode, sha, path: record.slice(tab + 1) });
-  }
-  return entries;
-}
-
-/** The id a path under accord/tickets/ belongs to: the file name of `<id>.md`, or the folder `<id>/` that holds the path. */
-function ticketOf(path: string): string | undefined {
-  if (!path.startsWith(TICKETS)) return undefined;
-  const parts = path.slice(TICKETS.length).split('/');
-  if (parts.length === 1) return parts[0].endsWith('.md') ? parts[0].slice(0, -3) : undefined;
-  return parts[0];
-}
-
 /**
  * One commit over `parentSha` that renames every ticket file `accord/tickets/<id>.md` and every path under `accord/tickets/<id>/` of `ids` to `accord/archive/<id>...`, and returns its
  * sha. Every blob and mode is read from `parentSha`, never from another commit, so a caller that edited a ticket in an earlier commit moves that edit and no other. An id that fails
@@ -69,11 +40,11 @@ export function archiveCommit(root: string, parentSha: string, ids: readonly str
   if (!FULL_SHA.test(parentSha)) throw new UsageError('not a commit hash: ' + plain(parentSha) + NOTHING);
   for (const id of ids) if (!SAFE_ID.test(id)) throw new UsageError('not a safe ticket id: ' + plain(id) + NOTHING);
   const wanted = new Set(ids);
-  const moves = entriesUnder(root, parentSha, TICKETS).filter((e) => {
-    const id = ticketOf(e.path);
+  const moves = entriesUnder(root, parentSha, TICKETS, NOTHING).filter((e) => {
+    const id = ticketIdOfPath(e.path);
     return id !== undefined && wanted.has(id);
   });
-  const there = new Set(entriesUnder(root, parentSha, ARCHIVE).map((e) => e.path));
+  const there = new Set(entriesUnder(root, parentSha, ARCHIVE, NOTHING).map((e) => e.path));
   for (const e of moves) {
     const to = ARCHIVE + e.path.slice(TICKETS.length);
     if (there.has(to)) throw new UsageError(`${plain(Buffer.from(to, 'latin1').toString('utf8'))} already exists - the archive is never overwritten${NOTHING}`);
@@ -94,27 +65,9 @@ export function archiveCommit(root: string, parentSha: string, ids: readonly str
 
 const UNSAFE = 'not a safe ticket id; rename the file to a ticket id';
 
-/** The CI check lists a ticket folder through git's quoted output, which writes these characters as an escape, so a folder file named with one never matches its archived copy. */
-const oddName = (name: string): boolean => [...name].some((ch) => ch === '"' || ch === '\\' || ch < ' ' || ch === '\x7f');
-
-/**
- * The tickets of `ref` whose folder holds a file named with a quote, a backslash or a control character, each with the line that says why the ticket is held: the pull request check reads
- * such a name as another path and would refuse the move for good, so the ticket stays until the file is renamed. A caller passes this to `selectArchive` as its `stay` map.
- */
-export function oddFolderNames(root: string, ref: string): Map<string, string> {
-  const held = new Map<string, string>();
-  for (const e of entriesUnder(root, ref, TICKETS)) {
-    const id = ticketOf(e.path);
-    const inFolder = e.path.slice(TICKETS.length).includes('/');
-    if (id === undefined || !inFolder || !oddName(e.path.slice(TICKETS.length))) continue;
-    held.set(id, `a file name under ${TICKETS}${id}/ holds a quote, a backslash or a control character, which the CI check reads as another path; rename the file`);
-  }
-  return held;
-}
-
 /** The archived ticket names of `ref` as accord/archive/<id>.md, so a live ticket that depends on an earlier archived ticket still reads a known one. */
 function archivedNames(root: string, ref: string): string[] {
-  return entriesUnder(root, ref, ARCHIVE)
+  return entriesUnder(root, ref, ARCHIVE, NOTHING)
     .map((e) => Buffer.from(e.path, 'latin1').toString('utf8'))
     .filter((path) => /^[^/]+\.md$/.test(path.slice(ARCHIVE.length)));
 }
@@ -186,14 +139,14 @@ export function archive(ctx: CommandContext, opts: ArchiveOptions = {}): number 
   if (here !== undefined) throw new UsageError(here);
 
   // the names of the ticket files on the default branch: only a name that passes SAFE_ID is ever read, put in a path or put in an index line, and any other is held
-  const names = entriesUnder(root, base, TICKETS)
+  const names = entriesUnder(root, base, TICKETS, NOTHING)
     .map((e) => /^accord\/tickets\/([^/]+)\.md$/.exec(e.path)?.[1])
     .filter((id): id is string => id !== undefined);
   const unsafe: ArchiveHeld[] = names
     .filter((id) => !SAFE_ID.test(id))
     .map((id) => ({ id: Buffer.from(id, 'latin1').toString('utf8'), reason: UNSAFE }))
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  const picked = selectArchive(defaultTicketsWithRecords(root, base), oddFolderNames(root, base));
+  const picked = archiveSelection(root, base, NOTHING);
   const move = picked.move;
   const held = [...picked.held, ...unsafe];
   // said only once the run is certain: a refusal or a failed push never leaves a `moved:` line behind

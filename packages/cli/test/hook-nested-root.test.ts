@@ -10,6 +10,7 @@ import { subagentContext } from '@accord-dev/accord-core';
 import { afterEach, expect, it, vi } from 'vitest';
 import pkg from '../package.json' with { type: 'json' };
 import { QUIET_LINE } from '../src/commands/hook-early.js';
+import { contextAt } from '../src/commands/hook.js';
 import { OFF_LINE } from '../src/commands/off.js';
 import { readCleanLog } from '../src/load/clean-log.js';
 import { checkoutOf } from '../src/load/gitdir.js';
@@ -18,7 +19,8 @@ import { spawnLog } from './helpers/git-spawns.js';
 import { cleanup, commitAll, gitRun, makeEmptyRepo, makeLaneRepo, run, writeFiles } from './helpers/repo.js';
 import { claimWorktree, doneOnRemote, makeClone } from './helpers/worktree.js';
 import type { Clone } from './helpers/worktree.js';
-import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
+import type { CommandContext } from '../src/run.js';
+import { CONFIG, LANE_S_BODY, laneTicket } from '../../../test/helpers/lane.js';
 
 vi.mock('node:child_process', async (orig) => (await import('./helpers/git-spawns.js')).wrapChildProcess(await orig<typeof import('node:child_process')>()));
 
@@ -429,3 +431,84 @@ it.each(['session-start', 'subagent-start'])('risk:complex-branching a %s hook e
   });
   expect({ signal: r.signal, status: r.status, out: r.stdout }).toEqual({ signal: null, status: 0, out: event === 'subagent-start' ? SUBAGENT_RULES : cliRuleset() + '\n' });
 }, 90_000);
+
+const MAIN_TITLE = 'Invoices in the main checkout';
+const WORKTREE_TITLE = 'Reports in the worktree';
+
+/**
+ * The main checkout on the branch of its ticket T-2, and T-1's linked worktree. There T-1 has another title and another lane than the copy the main checkout holds, so its anchor and its
+ * stage line are its own.
+ */
+function twoCheckouts(): { repo: string; wt: string } {
+  const repo = makeLaneRepo({ 'accord/tickets/T-2.md': laneTicket('T-2').replace('title: "Export"', 'title: "' + MAIN_TITLE + '"') });
+  dirs.push(repo);
+  commitAll(repo);
+  const wt = repo + '-t-1';
+  dirs.push(wt);
+  gitRun(repo, 'worktree', 'add', '-q', '-b', 't/T-1', wt);
+  gitRun(repo, 'checkout', '-q', '-b', 't/T-2');
+  writeFiles(wt, { 'accord/tickets/T-1.md': laneTicket('T-1', { lane: 'S', body: LANE_S_BODY }).replace('title: "Export"', 'title: "' + WORKTREE_TITLE + '"') });
+  return { repo, wt };
+}
+
+/** A hook whose process stands in `process` while stdin names `named`. */
+const hookFrom = (processDir: string, event: string, named: string, more: Record<string, string>) => run(['hook', event], processDir, {}, input(named, more));
+/** An answer from its anchor on: the anchor and the stage line. */
+const fromAnchor = (text: string): string => text.slice(text.indexOf('# Anchor: '));
+/** The session line, which gives counts and names no ticket. An anchor takes its place. */
+const SESSION_LINE = /^accord: \d+ in progress, \d+ ready to pick up · type \/accord$/m;
+
+/** The answer holds the worktree's ticket, and neither the id nor the title of the main checkout's one. */
+function onlyTheWorktree(text: string): void {
+  expect(text).toContain('# Anchor: T-1');
+  expect(text).toContain(WORKTREE_TITLE);
+  expect(text).toContain('stage file: ');
+  expect(text).not.toContain('T-2');
+  expect(text).not.toContain(MAIN_TITLE);
+}
+
+it('risk:regression a compaction whose input names a linked worktree prints that worktree\'s anchor and stage line, though the process stands in the main checkout', async () => {
+  const { repo, wt } = twoCheckouts();
+  const there = await compact(wt);
+  const r = await hookFrom(repo, 'session-resume', wt, { source: 'compact' });
+  expect({ code: r.code, err: r.err }).toEqual({ code: 0, err: '' });
+  onlyTheWorktree(r.out);
+  // the anchor stands in place of the session line, so nothing of the main checkout's tickets is left in the answer
+  expect(r.out).not.toMatch(SESSION_LINE);
+  expect(fromAnchor(r.out)).toBe(fromAnchor(there.out));
+});
+
+it('risk:regression a waking prompt whose input names a linked worktree prints that worktree\'s anchor and stage line', async () => {
+  const { repo, wt } = twoCheckouts();
+  // a session on a ticket branch is never quiet, so a prompt wakes a worktree for a person who switched accord off
+  expect((await run(['off'], repo)).code).toBe(0);
+  const wake = async (from: string, session: string): Promise<{ code: number; text: string }> => {
+    const r = await hookFrom(from, 'prompt-expansion', wt, { session_id: session, command_name: 'accord', command_args: '' });
+    return { code: r.code, text: (JSON.parse(r.out) as { hookSpecificOutput: { additionalContext: string } }).hookSpecificOutput.additionalContext };
+  };
+  const there = await wake(wt, 's-there');
+  const r = await wake(repo, 's-main');
+  expect(r.code).toBe(0);
+  onlyTheWorktree(r.text);
+  expect(fromAnchor(r.text)).toBe(fromAnchor(there.text));
+});
+
+it('risk:regression a compaction from the main checkout whose input names a nested repository reads the repository around it', async () => {
+  const repo = onTicket();
+  const nested = nest(repo);
+  expect(await hookFrom(repo, 'session-resume', nested, { source: 'compact' })).toEqual(await compact(repo));
+});
+
+it('risk:regression a compaction whose input names a folder that cannot be loaded gives the session line, one stderr line and exit 0', async () => {
+  const repo = onTicket();
+  const r = await hookFrom(repo, 'session-resume', bare(), { source: 'compact' });
+  expect(r.code).toBe(0);
+  expect(r.out).toMatch(SESSION_LINE);
+  expect(r.out).not.toContain('# Anchor');
+  expect(r.err.split('\n').filter((l) => l !== '')).toHaveLength(1);
+});
+
+it('risk:complex-branching the checkout the launch loaded is not loaded again', () => {
+  const ctx = { root: 'C:/no-such-folder', snapshot: {} } as unknown as CommandContext;
+  expect(contextAt(ctx, ctx.root, true)).toBe(ctx);
+});

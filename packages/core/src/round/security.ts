@@ -1,13 +1,14 @@
 // ST-LN-36 D-05 (3), (5), D-10, the cut-off Ruling and the orchestrator Ruling of 2026-11-17: the security review a review round's own package asked for. A version 2 round records
 // `Security: no pattern matched` or `Security: lens security ran`; from SECURITY_TRIGGER_FROM a round whose package had security triggers needs the second, and every round but a
-// `(final review)` that follows a round which was not one in its stretch (D-10: the final reviewer reads the whole ticket; a lone final review is asked like any round) needs a `Security:` line. ONE rule (securityProblems) that `accord gate done` reads
+// `(final review)` that follows a round which was not one in its stretch (D-10: the final reviewer reads the whole ticket; a lone final review is asked like any round) needs a `Security:` line. From FINAL_SECURITY_FROM such a final review is left out only when its change since the previous round
+// matches no pattern (securityExempt). ONE rule (securityProblems) that `accord gate done` reads
 // through gate.security-unreviewed and `accord round` reads whole. Pure: the host supplies each round's triggers, recomputed from git (securityFacts), and the claim pin. No code runs at load but constants.
 import { stageOff } from '../gate/floor.js';
 import { laneTicket, ledgerFile, workOf } from '../gate/work.js';
 import type { GateRule } from '../gate/rules.js';
 import type { RepoSnapshot } from '../model/snapshot.js';
 import { SECURITY_FILE, securitySpec } from '../security/spec.js';
-import { REVIEWER_ROUTE_FROM, SECURITY_OFF_FROM, SECURITY_TRIGGER_FROM, claimPinBefore } from './pin.js';
+import { FINAL_SECURITY_FROM, REVIEWER_ROUTE_FROM, SECURITY_OFF_FROM, SECURITY_TRIGGER_FROM, claimPinBefore, claimPinNote } from './pin.js';
 import { reviewerDispatchLine, reviewerRoute, triggerKeys } from './reviewer-route.js';
 import { allowancesOf } from './next.js';
 import { cmp } from '../slop/match.js';
@@ -46,7 +47,7 @@ function newerSince(ids: readonly string[]): string {
 }
 
 /**
- * The record indexes (`j`, 1-based, cycles flattened) of the rounds the security rule leaves out: a `(final review)` round with a round that is not one before it in its own stretch (D-10).
+ * The record indexes (`j`, 1-based, cycles flattened) of the rounds the security rule may leave out, by their place alone (securityExempt decides): a `(final review)` round with a round that is not one before it in its own stretch.
  * A final review with no such round before it, a ticket's only round for one, is asked like any round: the mark alone never removes a round from the rule.
  */
 export function securityExemptRounds(snapshot: RepoSnapshot, id: string): Set<number> {
@@ -64,7 +65,17 @@ export function securityExemptRounds(snapshot: RepoSnapshot, id: string): Set<nu
 }
 
 /**
- * The security record problems of the review record, in record line order: a round (not an exempt final review) whose package had triggers and that records no `Security: lens security ran`, a
+ * Whether the security rule leaves round `j` out, the one answer of the gate, the record and the package: the round's place lets it (securityExemptRounds) and either the ticket was claimed before
+ * FINAL_SECURITY_FROM, or `seen`, what was read of the round's own change since the previous round, was read and matched no pattern. With `seen` not given the answer is yes only for such an older
+ * claim. A claim git cannot read is not before the cut-off (claimPinBefore), and that is wanted here: a review that was skipped costs more than one that was not needed.
+ */
+export function securityExempt(snapshot: RepoSnapshot, id: string, j: number, seen?: { triggers: readonly string[]; error?: string }): boolean {
+  if (!securityExemptRounds(snapshot, id).has(j)) return false;
+  return claimPinBefore(snapshot, id, FINAL_SECURITY_FROM) || (seen !== undefined && seen.error === undefined && seen.triggers.length === 0);
+}
+
+/**
+ * The security record problems of the review record, in record line order: a round (not one securityExempt leaves out) whose package had triggers and that records no `Security: lens security ran`, a
  * `Security:` line that is neither form, and a round with no trigger that records no `Security:` line at all. None when the rule does not apply (securityOn) or the host supplied no fact.
  * 8-ac-5, D-10: a team pattern line of the security file that is not in force (it does not compile, or the guard refuses it as slow) comes first, before the trigger facts, because every
  * round's triggers were computed without that pattern and cannot be trusted until it is fixed; it is returned even when the host supplied no fact.
@@ -87,14 +98,17 @@ export function securityProblems(snapshot: RepoSnapshot, id: string): SecurityPr
   }
   const out: SecurityProblem[] = [];
   const dispatch = securityDispatch(snapshot, id);
-  const exempt = securityExemptRounds(snapshot, id);
+  const byPlace = securityExemptRounds(snapshot, id);
+  const claim = claimPinNote(snapshot, id);
   for (const at of placed) {
-    if (exempt.has(at.j)) continue; // D-10
+    if (securityExempt(snapshot, id, at.j, fact.rounds[at.j - 1])) continue; // an exempt round is skipped whole, so it needs no Security: line either
     const where = `round ${at.p} of cycle ${at.cycle}`;
     const triggers = fact.rounds[at.j - 1].triggers;
     const unreadRound = fact.rounds[at.j - 1].error;
+    // a round only the claim could have left out names the git error of a claim that could not be read, so the refusal does not read as if the ticket were known to be new
+    const unreadClaim = claim !== undefined && byPlace.has(at.j) ? `; ${claim}` : '';
     if (unreadRound !== undefined) {
-      out.push({ line: at.round.line, reason: `${where}: the security review cannot be checked: ${unreadRound}` });
+      out.push({ line: at.round.line, reason: `${where}: the security review cannot be checked: ${unreadRound}${unreadClaim}` });
       continue;
     }
     if (triggers.length > 0 && at.round.security !== 'ran') {
@@ -104,10 +118,10 @@ export function securityProblems(snapshot: RepoSnapshot, id: string): SecurityPr
         reason:
           `${where}: its review package had security triggers (${listed(triggers)}), and the round records no security review; ` +
           newerSince(fact.rounds[at.j - 1].newer ?? []) +
-          `${agent} with lens security on accord review-package ${id} --security --round ${at.j} and write "Security: lens security ran" in the round`,
+          `${agent} with lens security on accord review-package ${id} --security --round ${at.j} and write "Security: lens security ran" in the round${unreadClaim}`,
       });
     }
-    for (const u of at.round.securityUnread ?? []) out.push({ line: u.line, reason: `${where}: "${u.text}" is not read; ${LINES}` });
+    for (const u of at.round.securityUnread ?? []) out.push({ line: u.line, reason: `${where}: "${u.text}" is not read; ${LINES}${unreadClaim}` });
     if (triggers.length === 0 && at.round.security === undefined && (at.round.securityUnread ?? []).length === 0) {
       out.push({ line: at.round.line, reason: `${where} records no Security: line; its review package had no security trigger, so write "Security: no pattern matched" in the round and commit` });
     }

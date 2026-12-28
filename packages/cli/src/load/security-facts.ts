@@ -3,7 +3,7 @@
 // order across cycles, so a round that fixed something is asked only when its fix matches a pattern. The triggers of a package come from packageDiff, the function review-package prints from.
 // Every git failure is an `error` fact, which the rule reports (fail closed); nothing here writes.
 import { execFileSync } from 'node:child_process';
-import { claimPinBefore, mapLayoutOf, normaliseText, packageTriggers, reviewSkipped, SECURITY_FILE, SECURITY_OFF_FROM, SECURITY_TRIGGER_FROM, securityExemptRounds, securitySpec, securityTriggers, stageOff, triggerText, workOf } from '@accord-dev/accord-core';
+import { claimPinBefore, mapLayoutOf, normaliseText, packageTriggers, reviewSkipped, SECURITY_FILE, SECURITY_OFF_FROM, SECURITY_TRIGGER_FROM, securityExempt, securitySpec, securityTriggers, stageOff, triggerText, workOf } from '@accord-dev/accord-core';
 import type { RepoSnapshot, SecurityFacts, SkillFile, Trigger } from '@accord-dev/accord-core';
 import { baseConfigOf, catBatch, defaultRefOf, gitFilesAt, UsageError } from './fs.js';
 import { packageDiff, roundOneBase, why } from './package-diff.js';
@@ -161,7 +161,6 @@ function factsFor(root: string, snapshot: RepoSnapshot, id: string, rendered: ()
     const spec = securitySpec(snapshot);
     const generated = snapshot.config?.generated ?? [];
     const def = defaultRefOf(root);
-    const exemptRounds = securityExemptRounds(snapshot, id);
     const baseConfig = baseConfigOf(root);
     let list: readonly SkillFile[] | undefined;
     let renderFailure: unknown; // a getter that throws is the host's failure, not one round's: it stays an error fact for the whole ticket
@@ -175,7 +174,9 @@ function factsFor(root: string, snapshot: RepoSnapshot, id: string, rendered: ()
     };
     const matched: Matched[] = [];
     const rounds = ranges.rounds.map((r, k) => {
-      if (exemptRounds.has(k + 1)) return { head: r.head, triggers: [] }; // D-10: a final review that follows a round of its stretch is exempt; a lone one is read like any round
+      // With nothing read, securityExempt leaves out only a final review that follows a round of its stretch, on a ticket claimed before FINAL_SECURITY_FROM. That round stays unread, so a git error
+      // cannot newly refuse an older ticket. A newer ticket's final review is read like any round, from the previous round's head; a lone final review is read for every ticket.
+      if (securityExempt(snapshot, id, k + 1)) return { head: r.head, triggers: [] };
       // a git failure in one round's package is that round's error, so the lens refusal of another round, whose own package read fine, keeps its own pair
       try {
         let pkg;

@@ -171,7 +171,7 @@
   "packages/core/src/round/pin.ts": 29,
   "packages/core/src/round/record.ts": 10,
   "packages/core/src/round/scope.ts": 3,
-  "packages/core/src/round/security.ts": 5,
+  "packages/core/src/round/security.ts": 4,
   "packages/core/src/round/write.ts": 4,
   "packages/core/src/scaffold/hooks.ts": 5,
   "packages/core/src/scaffold/init.ts": 5,

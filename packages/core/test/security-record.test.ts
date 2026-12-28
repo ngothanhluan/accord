@@ -2,7 +2,7 @@
 // `Security: lens security ran`; from SECURITY_TRIGGER_FROM `accord gate done` refuses a round whose package had security triggers and no `Security: lens security ran` line,
 // and a round (a final review excepted) that records no `Security:` line at all.
 import { expect, it } from 'vitest';
-import { SECURITY_OFF_FROM, SECURITY_TRIGGER_FROM, gateDone, nextRound, parseRounds } from '../src/index.js';
+import { FINAL_SECURITY_FROM, SECURITY_OFF_FROM, SECURITY_TRIGGER_FROM, gateDone, nextRound, parseRounds } from '../src/index.js';
 import { parseLedger } from '../src/load/work.js';
 import type { RepoSnapshot, SecurityFacts } from '../src/index.js';
 import { CONFIG } from '../../../test/helpers/lane.js';
@@ -373,4 +373,71 @@ it('risk:regression of two triggers only the newer pattern is named as newer, an
   expect(one([TRIGGER, WORD], ['new-word', 'spawn'])).toEqual([
     refusalOf(`${TRIGGER}; ${WORD}`, 'the patterns new-word, spawn in accord/product/security.md were added or changed after this round, so the round could not know them; '),
   ]);
+});
+
+// From FINAL_SECURITY_FROM the exemption of a final review depends on the change it read: a last fix that matches a security pattern, or that git cannot read, is asked like any round.
+const BEFORE_FINAL = '0.39.0';
+const FIX = 'src/fix.ts:1: spawn (process spawn)';
+const GIT = 'git failed reading the package of review round 2: fatal: no merge base';
+/** Round 1 with no trigger, then a final review: `final` are the final round's own lines, `last` the host's answer on the change it read. */
+const lastFix = (o: { pin?: string; claim?: Record<string, unknown>; final?: string[]; last?: { triggers: string[]; error?: string } }): RepoSnapshot => {
+  const last = o.last ?? { triggers: [FIX] };
+  return build({
+    cycles: [[lineRound([none]), lineRound(o.final ?? [], 'final')]],
+    security: { rounds: [{ head: H(1), triggers: [] }, { head: H(2), ...last }] },
+    ...(o.claim === undefined ? { pin: o.pin ?? FINAL_SECURITY_FROM } : { claim: o.claim }),
+  });
+};
+const finalRefusal =
+  `round 2 of cycle 1: its review package had security triggers (${FIX}), and the round records no security review; ` +
+  'dispatch accord-reviewer model=sonnet effort=medium with lens security on accord review-package T-1 --security --round 2 and write "Security: lens security ran" in the round';
+
+it('risk:security a final review whose change since the previous round matches a pattern needs a security review', () => {
+  expect(FINAL_SECURITY_FROM).toBe('0.40.0');
+  expect(reasons(lastFix({}))).toEqual([finalRefusal]);
+  expect(reasons(lastFix({ final: [none] }))).toEqual([finalRefusal]);
+  expect(reasons(lastFix({ final: [ran] }))).toEqual([]);
+});
+
+it('risk:regression a ticket claimed before 0.40.0 keeps the exemption of its final review, also when the change cannot be read', () => {
+  expect(reasons(lastFix({ pin: BEFORE_FINAL }))).toEqual([]);
+  expect(reasons(lastFix({ pin: BEFORE_FINAL, last: { triggers: [], error: GIT } }))).toEqual([]);
+  expect(reasons(lastFix({ claim: { pin: FINAL_SECURITY_FROM, ruleset: BEFORE_FINAL } }))).toEqual([]);
+});
+
+it('risk:security a change of a final review that git cannot read is not taken as harmless', () => {
+  expect(reasons(lastFix({ last: { triggers: [], error: GIT } }))).toEqual([`round 2 of cycle 1: the security review cannot be checked: ${GIT}`]);
+});
+
+it('risk:security a claim git cannot read has its final review checked, and the refusal says that the claim could not be read', () => {
+  const broken = { error: 'git failed reading the claim of T-1: fatal: bad object deadbeef' };
+  const note = 'git failed reading the claim of T-1: fatal: bad object deadbeef; the claim pin could not be read, so the new plan rules apply';
+  expect(reasons(lastFix({ claim: broken }))).toEqual([`${finalRefusal}; ${note}`]);
+  expect(reasons(lastFix({ claim: broken, last: { triggers: [], error: GIT } }))).toEqual([`round 2 of cycle 1: the security review cannot be checked: ${GIT}; ${note}`]);
+  expect(reasons(lastFix({ claim: broken, last: { triggers: [] } }))).toEqual([]);
+  // a round no claim could exempt is worded as it was
+  const lone = reasons(build({ cycles: [[lineRound([])]], triggers: [[FIX]], claim: broken }));
+  expect(lone).toHaveLength(1);
+  expect(lone[0]).not.toContain('claim');
+});
+
+it('risk:regression a final review whose change matches nothing needs no security review and no Security: line', () => {
+  for (const final of [[], [none], [ran]]) expect(reasons(lastFix({ final, last: { triggers: [] } })), final.join()).toEqual([]);
+});
+
+it('risk:regression from 0.40.0 the round after a final review, a lone final review and a new stretch are read as before', () => {
+  const pin = FINAL_SECURITY_FROM;
+  // the fix a final review itself makes is read at the round after it
+  const after = reasons(build({ cycles: [[lineRound([ran]), lineRound([], 'final'), lineRound([none])]], triggers: [[TRIGGER], [], [FIX]], pin }));
+  expect(after).toHaveLength(1);
+  expect(after[0]).toContain('round 3 of cycle 1');
+  const lone = reasons(build({ cycles: [[lineRound([], 'final')]], triggers: [[]], pin }));
+  expect(lone).toHaveLength(1);
+  expect(lone[0]).toContain('no Security: line');
+  // an owner allowance after round 2 starts a new stretch: a final review at round 3 is asked for its Security: line, one at round 4 is not
+  const ledger = '- Ruling: the owner allows 2 more review rounds after round 2 of cycle 1 — "go on" — cost if wrong: 2 rounds\n';
+  const three = reasons(build({ cycles: [[lineRound([ran]), lineRound([ran]), lineRound([], 'final')]], triggers: [[], [], []], ledger, pin }));
+  expect(three).toHaveLength(1);
+  expect(three[0]).toContain('round 3 of cycle 1');
+  expect(reasons(build({ cycles: [[lineRound([ran]), lineRound([ran]), lineRound([ran]), lineRound([], 'final')]], triggers: [[], [], [], []], ledger, pin }))).toEqual([]);
 });

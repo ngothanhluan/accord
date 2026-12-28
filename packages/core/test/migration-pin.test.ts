@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
-import { ACCEPTED_RISK_FROM, ADVERSARIAL_LENS_FROM, AMBIGUOUS_FROM, APPROACH_ACCEPT_FROM, APPROACH_CAP_FROM, COMMIT_MESSAGE_FROM, CRITIC_ONCE_FROM, DEFERRED_MARK_FROM, DESIGN_FIRST_FROM, DISCUSS_FROM, DISCUSS_RULINGS_FROM, DOES_NOT_HOLD_FROM, FINDING_KIND_FROM, FIX_RECORD_FROM, GENERIC_KINDS_FROM, JUDGE_FROM, LAST_PASS_FROM, LENSES_FROM, LENS_MARK_FROM, LENS_SECTION_FROM, NO_NICE_FROM, PACKAGE_RECORDS_FROM, PLAN_CAP_FROM, PLAN_FORMAT_FROM, PLAN_GROUNDS_FROM, PLAN_LARGE_FROM, PLAN_MODEL_FROM, PLAN_TOP_CODE_FROM, PLAN_WAVES_FROM, PRODUCT_RULES_FROM, PR_BODY_BLOCK_FROM, PRODUCT_TEXT_FROM, RED_FIRST_FROM, REPOS_FROM, REVIEWER_ROUTE_FROM, REVIEW_BUDGET_FROM, SECURITY_OFF_FROM, SECURITY_TRIGGER_FROM, SLICE_CHECKS_FROM, SLICES_FROM, SLOP_FROM, SMELL_LENS_FROM, TASK_REPORT_FROM, THREAD_FIX_FROM, TITLE_RULE_FROM, UI_EVIDENCE_FROM, UI_WORDING_FROM, gatePlan, gateReady, loadSnapshot, nextRound, roundText, ANSWERS_PATH_FROM, FIX_REPORT_KEY_FROM, JUDGE_PLACE_FROM, LENS_BLOCK_FROM, REPO_SLICE_BASELINE_FROM, REPO_TIPS_FROM } from '../src/index.js';
+import { ACCEPTED_RISK_FROM, ADVERSARIAL_LENS_FROM, AMBIGUOUS_FROM, APPROACH_ACCEPT_FROM, APPROACH_CAP_FROM, COMMIT_MESSAGE_FROM, CRITIC_ONCE_FROM, DEFERRED_MARK_FROM, DESIGN_FIRST_FROM, DISCUSS_FROM, DISCUSS_RULINGS_FROM, DOES_NOT_HOLD_FROM, FINAL_SECURITY_FROM, FINDING_KIND_FROM, FIX_RECORD_FROM, GENERIC_KINDS_FROM, JUDGE_FROM, LAST_PASS_FROM, LENSES_FROM, LENS_MARK_FROM, LENS_SECTION_FROM, NO_NICE_FROM, PACKAGE_RECORDS_FROM, PLAN_CAP_FROM, PLAN_FORMAT_FROM, PLAN_GROUNDS_FROM, PLAN_LARGE_FROM, PLAN_MODEL_FROM, PLAN_TOP_CODE_FROM, PLAN_WAVES_FROM, PRODUCT_RULES_FROM, PR_BODY_BLOCK_FROM, PRODUCT_TEXT_FROM, RED_FIRST_FROM, REPOS_FROM, REVIEWER_ROUTE_FROM, REVIEW_BUDGET_FROM, SECURITY_OFF_FROM, SECURITY_TRIGGER_FROM, SLICE_CHECKS_FROM, SLICES_FROM, SLOP_FROM, SMELL_LENS_FROM, TASK_REPORT_FROM, THREAD_FIX_FROM, TITLE_RULE_FROM, UI_EVIDENCE_FROM, UI_WORDING_FROM, gatePlan, gateReady, loadSnapshot, nextRound, roundText, ANSWERS_PATH_FROM, FIX_REPORT_KEY_FROM, JUDGE_PLACE_FROM, LENS_BLOCK_FROM, REPO_SLICE_BASELINE_FROM, REPO_TIPS_FROM } from '../src/index.js';
 import type { ClaimPin, RecordPin, RepoSnapshot } from '../src/index.js';
 import { building, CONFIG } from '../../../test/helpers/lane.js';
 
@@ -322,7 +322,7 @@ const PHASE21_CUT: string[] = Object.values(PHASE21);
 const PHASE22: Record<string, string> = { REPO_TIPS_FROM, REPO_SLICE_BASELINE_FROM };
 const PHASE22_CUT: string[] = Object.values(PHASE22);
 // The no-code rule over the text above a plan's first task applies only to a ticket claimed at or after the release that ships it (0.40.0, the next minor after 0.39.0); the release plan sets it to the shipped version if another release ships first. Every cut-off of that release added later joins this record.
-const PHASE25: Record<string, string> = { PLAN_TOP_CODE_FROM };
+const PHASE25: Record<string, string> = { PLAN_TOP_CODE_FROM, FINAL_SECURITY_FROM };
 const PHASE25_CUT: string[] = Object.values(PHASE25);
 
 it('risk:regression the 0.6.0 cut-off constants are one release (ST-LN-10 rel-ac-1)', () => {
@@ -638,12 +638,19 @@ it('risk:regression the Phase 22 cut-offs are 0.37.0 and are read only through c
 
 // The text above a plan's first task: the cut-off is 0.40.0 (the CLI when it was set is 0.39.0) and is read only through claimPinBefore.
 it('risk:regression the 0.40.0 cut-off for the text above the first task is read only through claimPinBefore', () => {
-  expect(Object.keys(PHASE25), 'the record holds the one constant').toEqual(['PLAN_TOP_CODE_FROM']);
+  expect(Object.keys(PHASE25), 'the record holds the two constants').toEqual(['PLAN_TOP_CODE_FROM', 'FINAL_SECURITY_FROM']);
   expect(PHASE25.PLAN_TOP_CODE_FROM).toBe('0.40.0');
-  expect(PHASE25_CUT).toEqual(['0.40.0']);
+  expect(PHASE25_CUT).toEqual(['0.40.0', '0.40.0']);
   expect(cutOffOffences('  if (claimPinBefore(snapshot, id, PLAN_TOP_CODE_FROM)) return [];', 'packages/core/src/x.ts')).toEqual([]);
   expect(cutOffOffences('  if (pinBefore(PLAN_TOP_CODE_FROM, pin)) return [];', 'packages/core/src/x.ts')).toHaveLength(1);
   expect(cutOffOffences("  if (claimPinBefore(snapshot, id, '0.40.0')) return [];", 'packages/core/src/x.ts')).toHaveLength(1);
+});
+
+// The security review of a final review whose last fix matches a pattern: the same release, read only through claimPinBefore.
+it('risk:regression the 0.40.0 cut-off for the security review of a final review is read only through claimPinBefore', () => {
+  expect(PHASE25.FINAL_SECURITY_FROM).toBe('0.40.0');
+  expect(cutOffOffences('  if (claimPinBefore(snapshot, id, FINAL_SECURITY_FROM)) return [];', 'packages/core/src/x.ts')).toEqual([]);
+  expect(cutOffOffences('  if (pinBefore(FINAL_SECURITY_FROM, pin)) return [];', 'packages/core/src/x.ts')).toHaveLength(1);
 });
 
 // Release 0.9.1 is a patch of Phase 8.1: the CLI is no longer 0.9.0, so the Phase 8.1 cut-offs stay at 0.9.0, and the 0.9.1 fixes (the commit-message length bound, the unscanned slop hits, the audit and conventions-write hardening) have no cut-off of their own.

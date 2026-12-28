@@ -14,6 +14,7 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - `accord worktree clean` keeps a finished branch whose files match only what the default branch held before the branch started, so a branch that puts old content back stays. It was deleted before, a ticket's branch here and on origin. Content that only another file name ever held no longer counts either, which the `log.follow` setting of git could make it do.
 - `accord worktree clean` now also keeps two kinds of branch although their work was merged: one squashed onto a release line where a file changed again, on that line or on the default branch, before the default branch merged the line; and one that had merged a side branch which the default branch took only after the squash. Delete such a branch by hand.
 - `accord archive` and a cycle close now keep a `closed` ticket whose records do not say done while an unfinished ticket names it in `depends_on`, and print a `held:` line that names both. Moving it let `accord gate ready` pass the waiting ticket although nothing was finished. Finish the records of the held ticket, or reopen it. A `closed` epic, and a ticket with the older `archived` status, move as before. The hold has no cut-off by the claim: nothing is refused, the ticket only stays where it is.
+- For a ticket claimed from this release on, `accord gate plan` refuses a fenced block above the first task of a plan: each line there that starts with three backticks or tildes, also after spaces, tabs, `>` or a list marker, and inside a comment or under the first slice heading. An interfaces block in its one form stays allowed. Say it in words, or put it in an interfaces block. Tickets claimed earlier keep their rules, a ticket whose claim git cannot read gets no finding of this kind, and a ticket with no `claim:` commit is judged by the pin in `accord/config.yml`, like the other rules of the plan format.
 
 ### Fixes
 
@@ -21,6 +22,7 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - Messages, help texts and the comments of the generated CI workflow and of the pane files no longer carry accord's internal numbers, which looked like the decision numbers of a team's own tickets.
 - A repository gets the two changed comments of the `lint and gate` step of its workflow with `accord upgrade`. The comment of the checkout step stays as it is until the workflow file is written anew.
 - In the pane, the effects shown in the settings are the ones the chosen motion level draws. Only `mine` uses your own switches.
+- `accord gate plan` prints a `warning:` line when git fails to compute the common commit of the plan's baseline and the default branch, since a pin that the branch lowered then stays unseen. Its answer does not change.
 
 ## 0.39.0 — 2026-12-27
 

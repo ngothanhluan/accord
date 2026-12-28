@@ -24,18 +24,19 @@ export class UsageError extends Error {
 
 /** Tracked plus untracked-but-not-ignored paths, forward slashes, sorted, de-duplicated (D-51). */
 function gitTree(root: string): string[] {
+  const maxBuffer = 64 * 1024 * 1024;
   let out: string;
   try {
     out = runGitSync(['ls-files', '--cached', '--others', '--exclude-standard', '-z'], {
       cwd: root,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
-      maxBuffer: 64 * 1024 * 1024,
+      maxBuffer,
     });
   } catch (err) {
     // Phase 08.8 D-15: the same sentences `repoRoot` prints, from one function.
     if (err instanceof UsageError) throw err;
-    throw gitStartFailure(err, root);
+    throw gitStartFailure(err, root, undefined, undefined, undefined, maxBuffer);
   }
   return [...new Set(out.split('\0').filter((p) => p !== ''))].sort();
 }

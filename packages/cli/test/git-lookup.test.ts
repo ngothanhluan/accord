@@ -3,12 +3,26 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { delimiter, dirname, join, relative } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { UsageError } from '../src/load/fs.js';
 import { gitStartFailure, runGitSync, windowsForm, windowsPathList } from '../src/load/git-spawn.js';
 import { cleanup, commitAll, gitRun, makeLaneRepo, run } from './helpers/repo.js';
 
 const enoent = Object.assign(new Error('spawnSync git ENOENT'), { code: 'ENOENT' });
+const enobufs = (): Error => Object.assign(new Error('spawnSync git ENOBUFS'), { code: 'ENOBUFS', stderr: '' });
+
+/** While `listing` is true, the listing of the tree prints more than its limit, as Node reports it; every other call runs for real. */
+const over = vi.hoisted(() => ({ listing: false }));
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:child_process')>();
+  return {
+    ...actual,
+    execFileSync: (file: string, args: string[], opts: unknown) => {
+      if (over.listing && file === 'git' && args[0] === 'ls-files' && args.includes('--others')) throw enobufs();
+      return (actual.execFileSync as unknown as (...a: unknown[]) => unknown)(file, args, opts);
+    },
+  };
+});
 
 describe('git lookup (D-15)', () => {
   const repos: string[] = [];
@@ -32,6 +46,30 @@ describe('git lookup (D-15)', () => {
     expect(win.message, 'a Git Bash folder form is offered in the Windows form').toContain('C:/x');
     const other = gitStartFailure(Object.assign(new Error('boom'), { code: 'EACCES', stderr: 'fatal: not a git repository\n' }), '/work', { PATH: '/usr/bin' }, here, 'linux');
     expect(other.message).toBe('not a git repository (or git failed): /work\nfatal: not a git repository');
+  });
+
+  it('risk:regression git output over the limit is named as that, with the folder and the limit when it is given, and never as a missing repository', () => {
+    const here = (): boolean => true;
+    const unnamed = gitStartFailure(enobufs(), '/work', {}, here, 'linux');
+    expect(unnamed).toBeInstanceOf(UsageError);
+    expect(unnamed.message).toBe('git printed more than accord reads from one git call: /work');
+    expect(gitStartFailure(enobufs(), '/work', {}, here, 'linux', 64 * 1024 * 1024).message).toBe('git printed more than the 64 MiB accord reads from one git call: /work');
+    expect(gitStartFailure(enobufs(), '/work', {}, here, 'linux', 1000).message).toBe('git printed more than the 1000 bytes accord reads from one git call: /work');
+  });
+
+  it('risk:regression a command whose listing of the tree prints more than the limit says so and names the 64 MiB, not a missing repository', async () => {
+    const repo = makeLaneRepo();
+    repos.push(repo);
+    commitAll(repo);
+    over.listing = true;
+    try {
+      const r = await run(['status'], repo);
+      expect(r.code, r.out + r.err).toBe(2);
+      expect(r.err).toContain('git printed more than the 64 MiB accord reads from one git call: ');
+      expect(r.err).not.toContain('not a git repository');
+    } finally {
+      over.listing = false;
+    }
   });
 
   // Phase 08.8 D-15: the two conversions Windows needs for what Git Bash hands over; both leave every other form and platform alone.

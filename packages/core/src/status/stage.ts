@@ -85,8 +85,8 @@ const NEXT: Record<Exclude<Stage, 'build' | 'intent' | 'research'>, string> = {
 /** Spec §6: what comes after `stage`. An unwritten intent (no Intent text, or only the template's scenario) points to the interview. */
 export function nextStep(ticket: Ticket, stage: Exclude<Stage, 'build'>): string {
   if (ticket.frontmatter?.lane === 'S') return laneSNext(stage as LaneSStage);
-  if (ticket.frontmatter?.lane === 'R') return laneRNext(stage as LaneRStage);
-  if (stage === 'research') return laneRNext(stage); // unreachable: only lane R has it
+  if (ticket.frontmatter?.lane === 'R') return laneRNext(stage as LaneRStage, ticket.id);
+  if (stage === 'research') return laneRNext(stage, ticket.id); // unreachable: only lane R has it
   if (stage !== 'intent') return NEXT[stage];
   return intentWritten(ticket) ? 'the owner approves the ticket (accord approve)' : 'the intent interview (intent.md)';
 }
@@ -137,13 +137,14 @@ function laneSStage(snapshot: RepoSnapshot, ticket: Ticket): LaneSStage {
 // research: lists, added or changed since the claim (CR-01) and holding a Spent line, is in the snapshot, then done. It has no plan and no review, so it never reaches build, review or verify.
 export type LaneRStage = 'intent' | 'research' | 'done';
 
-export const LANE_R_NEXT: Record<LaneRStage, string> = {
+export const LANE_R_NEXT: Record<Exclude<LaneRStage, 'research'>, string> = {
   intent: 'write ## Question, ask the owner to set ## Timebox and ## Token budget and quote the answer under ## Decisions, then pass accord gate ready (lane-r.md)',
-  research: 'the research, accord budget <id> between steps, and the record under accord/research/ listed in research: (lane-r.md)',
   done: 'the pull request; run accord gate done (lane-r.md)',
 };
 
-export const laneRNext = (stage: LaneRStage): string => LANE_R_NEXT[stage];
+/** The next step of lane R; the research stage's names ticket `id` in the command it asks for, so the line can be run as it stands. */
+export const laneRNext = (stage: LaneRStage, id: string): string =>
+  stage === 'research' ? `the research, accord budget ${id} between steps, and the record under accord/research/ listed in research: (lane-r.md)` : LANE_R_NEXT[stage];
 
 function laneRStage(snapshot: RepoSnapshot, ticket: Ticket): LaneRStage {
   if (ticket.frontmatter?.ac_hash !== laneRHash(ticket)) return 'intent';

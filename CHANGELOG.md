@@ -42,6 +42,11 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - `accord worktree open` of a draft that waits on a backlog branch now names that branch and says that its pull request must be merged first, with and without `--continue`. It answered that there was no such ticket.
 - `accord worktree sync`, and `accord worktree merge`, print a `synced:` line when the ticket branch already holds the default branch. They printed nothing, so nobody could tell whether the command ran.
 - A resumed session, and a prompt that wakes one, read the anchor and the stage line from the checkout their input names. A session whose process stood in another checkout of the repository was shown the ticket as that checkout holds it.
+- An earlier slice whose merge accord cannot see is called `not seen on the default branch`, in the review package and in the pull request body of a later slice. It read `not merged yet`, also after a squash merge, which keeps the commits of the slice off the default branch. The sentence below the list now says where a change belongs in both cases.
+- `accord pr thread-fix` prints a `thread-fix: note:` line when GitHub names no commit for a review comment or a review, so you see that the fix was not compared with it. The answer is recorded as before.
+- When the list of files that git prints for a repository is larger than 64 MiB, accord now says so and names the limit and the folder. It said `not a git repository`.
+- The next step of a research ticket names the ticket in its `accord budget` command, in the dashboard and in the anchor. It printed `<id>`.
+- `accord show <id> --approval` of a ticket without a lane no longer prints which stages are off for lanes M, L and P, since no stage setting applies to it.
 
 ## 0.39.0 — 2026-12-27
 

@@ -148,7 +148,7 @@ export function anchorText(
   const stage = (line: string): string => notCommitted?.text ?? line;
   if (lane === 'S') out.push('Lane: S', stage(`Stage: ${progress.stage}, next: ${laneSNext(progress.stage as LaneSStage)}`));
   // ST-LN-94 94-ac-5: lane R prints its own stage and the three sections gate ready hashed.
-  else if (lane === 'R') out.push('Lane: R', stage(`Stage: ${progress.stage}, next: ${laneRNext(progress.stage as LaneRStage)}`));
+  else if (lane === 'R') out.push('Lane: R', stage(`Stage: ${progress.stage}, next: ${laneRNext(progress.stage as LaneRStage, id)}`));
   else out.push(stage(`Stage: ${where}`));
   // Phase 10 D-13, 10-ac-2r: the file to read for this stage, right after the Stage line; a stage with no skill file prints nothing.
   // Issue #454: on a slice whose tasks are done, the file of that slice's own stage (stageFileOf, which the session-resume hook prints too)

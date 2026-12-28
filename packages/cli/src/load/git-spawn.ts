@@ -87,7 +87,8 @@ const shown = (text: string): string => text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]
 
 /**
  * The sentence for a failed git start in `cwd`. ENOENT is either of two causes: the folder does not exist here (then, on Windows, a `/c/...` form is offered as `C:/...`), or
- * git is not on PATH (then how many PATH entries were searched). Any other failure keeps `not a git repository (or git failed)` with git's own words.
+ * git is not on PATH (then how many PATH entries were searched). ENOBUFS is git printing more than the call reads, which says nothing about the folder: the sentence names it, and the limit when the caller gives its
+ * `maxBuffer` as `limit`, since Node's error does not carry it. Any other failure keeps `not a git repository (or git failed)` with git's own words.
  */
 export function gitStartFailure(
   err: unknown,
@@ -95,8 +96,13 @@ export function gitStartFailure(
   env: NodeJS.ProcessEnv = process.env,
   exists: (path: string) => boolean = existsSync,
   platform: NodeJS.Platform = process.platform,
+  limit?: number,
 ): UsageError {
   const e = err as { code?: string; stderr?: unknown };
+  if (e.code === 'ENOBUFS') {
+    const size = limit === undefined ? '' : `the ${limit % (1024 * 1024) === 0 ? `${limit / (1024 * 1024)} MiB` : `${limit} bytes`} `;
+    return new UsageError(`git printed more than ${size}accord reads from one git call: ${shown(cwd)}`);
+  }
   if (e.code !== 'ENOENT') return new UsageError('not a git repository (or git failed): ' + shown(cwd) + '\n' + String(e.stderr ?? '').trim());
   const folder = windowsForm(cwd, platform);
   if (!exists(folder)) {

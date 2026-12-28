@@ -152,9 +152,9 @@ export const planLarge: GateRule['check'] = (snapshot, id) => {
 };
 
 /**
- * ST-LN-93 D-08: a lane M ticket with a plan and no `Expected size:` line fails from PLAN_SIZE_FROM on. The pin is the one at the
- * plan's baseline: commit (and its merge base) when the host supplied it, never the working-tree pin, which always equals the running
- * version, so an upgrade does not block a ticket already in flight; without the fact the working-tree pin is all there is.
+ * ST-LN-93: a lane M ticket with a plan and no `Expected size:` line fails from PLAN_SIZE_FROM on. The pin read is the one at the plan's `baseline:` commit and at its merge base, never the
+ * working tree's, so a ticket planned before an upgrade keeps the rule of that time. On purpose, a plan written or baselined after the upgrade is held to the new rule although the ticket
+ * was claimed before it. With no pin fact from the host, the working-tree pin is all there is.
  */
 export const planSizeMissing: GateRule['check'] = (snapshot, id) => {
   const t = laneTicket(snapshot, id);

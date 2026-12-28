@@ -291,7 +291,7 @@ export function taskDone(ctx: CommandContext, id: string, task: string, pairs: s
   if (other !== undefined && other.report === undefined) {
     // the tags this task wrote name tests of a repository whose report is not read: they are said as not checked, never as passed
     if (maps.length > 0) ctx.stdout.write(notCheckedLine({ repo: other.repo, ids: [...new Set(maps.map((m) => m.test))].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)) }) + '\n');
-    ctx.stdout.write(`note: repository ${other.repo} declares no repos.${other.repo}.report, so task ${n}'s verify cases were not read here; verify runs repos.${other.repo}.tests in full (D-06, D-12)\n`);
+    ctx.stdout.write(`note: repository ${other.repo} declares no repos.${other.repo}.report, so task ${n}'s verify cases were not read here; verify runs repos.${other.repo}.tests in full\n`);
   }
   return 0;
 }

@@ -715,19 +715,19 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
   const repos = program.command('repos').description("the other repositories accord/config.yml declares under repos: by their remote URL, and where their clones live on this machine (per clone, never committed)");
   repos
     .command('set <name> <path>')
-    .description("store the clone of repository <name> at <path> (D-01): only when <path> is a clone (a .git folder, not a linked worktree) whose configured origin names the URL repos.<name>.remote declares; the path is kept absolute with forward slashes in <git common dir>/accord/repos and prints repos: <name> -> <path>; refused (exit 2, nothing stored) otherwise")
+    .description("store the clone of repository <name> at <path>: only when <path> is a clone (a .git folder, not a linked worktree) whose configured origin names the URL repos.<name>.remote declares; the path is kept absolute with forward slashes in <git common dir>/accord/repos and prints repos: <name> -> <path>; refused (exit 2, nothing stored) otherwise")
     .action((name: string, path: string) => {
       setCode(reposSet(preflight(opts), name, path, opts.cwd));
     });
   repos
     .command('status [id]')
-    .description("print one line per declared repository: <name>: <path> (stored) for a clone whose origin still names its URL, and a line naming why not otherwise (D-02: the exact git clone line, and accord repos set); exit 2 when any has no usable clone; nothing is cloned. With a ticket id it prints, per other repository of the ticket's plan, the clone, the recorded worktree, the suite (repos.<name>.tests) and where to run it, each slice's branch, head and pull request read with gh (numbers, states and shas only), the record: lines the verifier copies into verification.md, and held: for a slice of this repository that waits for a pull request that has not merged; it writes nothing")
+    .description("print one line per declared repository: <name>: <path> (stored) for a clone whose origin still names its URL, and a line naming why not otherwise (the exact git clone line, and accord repos set); exit 2 when any has no usable clone; nothing is cloned. With a ticket id it prints, per other repository of the ticket's plan, the clone, the recorded worktree, the suite (repos.<name>.tests) and where to run it, each slice's branch, head and pull request read with gh (numbers, states and shas only), the record: lines the verifier copies into verification.md, and held: for a slice of this repository that waits for a pull request that has not merged; it writes nothing")
     .action((id: string | undefined) => {
       setCode(reposStatus(preflight(opts), id));
     });
   repos
     .command('baseline <name>')
-    .description("D-05: fetch the origin of repository <name>'s clone without a prompt (remote-tracking refs only: its HEAD, index, working tree and local branches are not touched), print baseline_<name>: <40-hex sha> of its default branch tip on origin, and write that commit's tracked paths, one per line, to .accord-reports/<id>/repos/<name>.files (git-ignored) with files: <path> and count: <n>; exit 2 and nothing written for a missing --id, an unknown ticket or name, no clone, a linked report folder or a failed fetch")
+    .description("fetch the origin of repository <name>'s clone without a prompt (remote-tracking refs only: its HEAD, index, working tree and local branches are not touched), print baseline_<name>: <40-hex sha> of its default branch tip on origin, and write that commit's tracked paths, one per line, to .accord-reports/<id>/repos/<name>.files (git-ignored) with files: <path> and count: <n>; exit 2 and nothing written for a missing --id, an unknown ticket or name, no clone, a linked report folder or a failed fetch")
     .option('--id <id>', "the ticket whose report folder gets the file list (required: refused with exit 2 when missing or no ticket of this checkout)")
     .action((name: string, o: { id?: string }) => {
       setCode(reposBaseline(preflight(opts), name, o));
@@ -838,7 +838,7 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
   // Phase 15 D-07, D-31: a ticket's later slices on stacked branches, run in the ticket's own worktree.
   worktree
     .command('slice <id> <n>')
-    .description("open slice n (1 to the plan's slice count) of a sliced ticket where its slice home says: the first slice of this repository is the claim branch (this worktree is switched back to it, nothing is cut, whatever its number); a later slice of this repository is cut as slice/<id>/<n> at the tip of the previous slice of this repository, stacked on it without waiting for its pull request to merge (D-07), and this worktree is switched to it; a slice of another repository (repo: in plan.md) opens in a linked worktree of that repository's clone, <clone folder>-<id>, on slice/<id>/<n> cut at its baseline_<name> or at the previous slice of that repository, which the person's own checkout of it never sees (D-10); each is recorded in the git folder's accord/ and printed as branch: and base:, with repository: and worktree: for another repository; run again it prints the same lines; it refuses a dirty tree and a slice the plan does not have")
+    .description("open slice n (1 to the plan's slice count) of a sliced ticket where its slice home says: the first slice of this repository is the claim branch (this worktree is switched back to it, nothing is cut, whatever its number); a later slice of this repository is cut as slice/<id>/<n> at the tip of the previous slice of this repository, stacked on it without waiting for its pull request to merge, and this worktree is switched to it; a slice of another repository (repo: in plan.md) opens in a linked worktree of that repository's clone, <clone folder>-<id>, on slice/<id>/<n> cut at its baseline_<name> or at the previous slice of that repository, which the person's own checkout of it never sees; each is recorded in the git folder's accord/ and printed as branch: and base:, with repository: and worktree: for another repository; run again it prints the same lines; it refuses a dirty tree and a slice the plan does not have")
     .action((id: string, n: string) => {
       setCode(sliceOpen(preflight(opts), id, n));
     });
@@ -847,7 +847,7 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     .command('status')
     .description('print one row per ticket')
     .option('--json', 'print the StatusRow array instead of the table')
-    .option('--all', 'include archived tickets (D-93)')
+    .option('--all', 'include archived tickets')
     // The only async action: `status` may ask the tracker what it knows (INTG-01). `parseAsync`
     // awaits it, so the exit code is still settled before runCli returns.
     .action(async (options: { json?: boolean; all?: boolean }) => {

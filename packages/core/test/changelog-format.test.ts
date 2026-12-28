@@ -115,8 +115,8 @@ it('risk:parsing no Changes to watch bullet starts with a pronoun that has nothi
   }
 });
 
-/** An id of the private planning files, or a ticket id, as the notes of a release must not hold one. */
-const PRIVATE_ID = /\b(?:D-\d+|R\d+|T-\d+-\d+|WR-\d+|CR-\d+|IN-\d+|ST-LN-\d+|BUG-LN-\d+)\b|\bPhase \d|\bplan \d+\b/;
+/** An id of the private planning files (a backlog or acceptance number among them), or a ticket id, as the notes of a release must not hold one. */
+const PRIVATE_ID = /\b(?:D-\d+|R\d+|T-\d+-\d+|WR-\d+|CR-\d+|IN-\d+|ST-LN-\d+|BUG-LN-\d+|999\.\d+|\d+-ac-\d+)\b|\bPhase \d|\bplan \d+\b/;
 
 /** The first `## ` section of the notes: the one no release has shipped, or the newest one in the pull request that renames it. */
 const unshipped = (notes: string): string => {
@@ -134,7 +134,8 @@ it('risk:security the section of notes no release has shipped holds no private p
 });
 
 it('risk:security a private planning id planted in the first section of a copy of the notes is refused', () => {
-  for (const id of ['D-99', 'T-99-01', 'Phase 9', 'BUG-LN-99']) {
+  // the backlog number and the acceptance number are put together here, so that neither stands as an id in the source
+  for (const id of ['D-99', 'T-99-01', 'Phase 9', 'BUG-LN-99', ['999', '12'].join('.'), ['12', 'ac', '3'].join('-')]) {
     const planted = text.replace(/^## [^\n]*$/m, (heading) => `${heading}\n\n- A line that names ${id}.`);
     expect(planted, 'the copy holds nothing planted').not.toBe(text);
     expect(unshipped(planted), `${id} passes the guard`).toMatch(PRIVATE_ID);

@@ -1,8 +1,5 @@
 {
   "strings": {
-    "packages/cli/src/commands/review-package.ts": 1,
-    "packages/cli/src/commands/task-done.ts": 1,
-    "packages/cli/src/run.ts": 5,
     "packages/core/src/scaffold/workflow.ts": 3,
     "packages/core/src/tickets/split.ts": 1
   },

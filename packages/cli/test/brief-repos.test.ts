@@ -42,7 +42,8 @@ it('risk:regression accord task-done records a task of tools at the tools worktr
   expect(res.code, res.out + res.err).toBe(0);
   expect(res.out).toContain('wrote @test:tools:Tools.Tests#adds on @ac-1 in accord/tickets/ST-9.md\n');
   expect(res.out).toContain(`recorded task 1 done at ${head.slice(0, 12)} in accord/tickets/ST-9/ledger.md\n`);
-  expect(res.out).toContain("note: repository tools declares no repos.tools.report, so task 1's verify cases were not read here; verify runs repos.tools.tests in full (D-06, D-12)\n");
+  expect(res.out).toContain("note: repository tools declares no repos.tools.report, so task 1's verify cases were not read here; verify runs repos.tools.tests in full\n");
+  expect(res.out).not.toContain('(D-');
   expect(readFileSync(join(r.svc, 'accord', 'tickets', 'ST-9', 'ledger.md'), 'utf8')).toContain(head.slice(0, 12));
   expect(readFileSync(join(r.svc, 'accord', 'tickets', 'ST-9.md'), 'utf8')).toMatch(/@ac-1 @test:tools:Tools\.Tests#adds/);
 }, 120_000);

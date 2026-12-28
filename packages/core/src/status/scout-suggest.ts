@@ -60,8 +60,8 @@ function startRung(window: readonly ScoutTicketStats[], start: Rung): ScoutSugge
 
 function missedKinds(window: readonly ScoutTicketStats[]): ScoutSuggestion[] {
   const out: ScoutSuggestion[] = [];
-  // `other` is not a kind of file a candidate rule can look for, so it never suggests a ticket
-  for (const kind of MISSED_KINDS.filter((k) => k !== 'other')) {
+  // `other` is not a kind of file a candidate rule can look for, and a candidate list never holds a generated copy, so a ticket to add them would have no end: neither suggests one
+  for (const kind of MISSED_KINDS.filter((k) => k !== 'other' && k !== 'generated copy')) {
     const count = window.filter((t) => (t.score?.missed ?? []).some((m) => m.kind === kind)).length;
     if (count < SCOUT_SUGGEST_MISSED_MIN) continue;
     out.push({
@@ -75,7 +75,7 @@ function missedKinds(window: readonly ScoutTicketStats[]): ScoutSuggestion[] {
 /**
  * R12: the suggestions over the last `SCOUT_SUGGEST_MIN` scored tickets (`tickets` newest first; a ticket with no score is skipped), none while fewer are scored. The start rung is `start` (D-02, `scoutStart`).
  * Start rung: the start passed first try on at most `SCOUT_SUGGEST_FIRST_TRY_MAX` of the window while the lowest rung above it that was asked in the window passed every attempt (at least one) names that rung with its count.
- * Missed kind: a kind of `MISSED_KINDS` (but `other`) that the score of at least `SCOUT_SUGGEST_MISSED_MIN` of the window missed.
+ * Missed kind: a kind of `MISSED_KINDS` (but `other` and `generated copy`) that the score of at least `SCOUT_SUGGEST_MISSED_MIN` of the window missed.
  */
 export function scoutSuggestions(tickets: readonly ScoutTicketStats[], start: Rung): ScoutSuggestion[] {
   const window = tickets.filter((t) => t.score !== undefined).slice(0, SCOUT_SUGGEST_MIN);

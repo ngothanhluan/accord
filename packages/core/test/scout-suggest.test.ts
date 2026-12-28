@@ -35,7 +35,7 @@ const missedTest = (count: number, total = SCOUT_SUGGEST_MIN): ScoutTicketStats[
 /** D-11's first example: tickets 1 and 2 passed first try at haiku low; 3 to 5 climbed to sonnet medium, and 3 and 4 climbed twice (sonnet medium 5 of 5, haiku high 0 of 5). */
 const startExample = (): ScoutTicketStats[] => [tk(1, FIRST()), tk(2, FIRST()), tk(3, [...CLIMB(), ...CLIMB()]), tk(4, [...CLIMB(), ...CLIMB()]), tk(5, CLIMB())];
 
-const MISSED_RE = /^suggest: the scout missed (test|generated copy|index export|config|skill text) files on [45] of the last 5 scored tickets: queue a ticket to add \1 files to the candidate list, on the owner's yes$/;
+const MISSED_RE = /^suggest: the scout missed (test|index export|config|skill text) files on [45] of the last 5 scored tickets: queue a ticket to add \1 files to the candidate list, on the owner's yes$/;
 const START_RE =
   /^suggest: the scout's first rung (haiku|sonnet|opus) (low|medium|high|xhigh|max) passed with no repair on [0-2] of the last 5 scored tickets, and (haiku|sonnet|opus) (low|medium|high|xhigh|max) passed (\d+) of \5 attempts on them: queue a ticket to start the scout there \(models\.scout\), on the owner's yes$/;
 
@@ -60,6 +60,16 @@ describe('missed kind', () => {
     expect(texts).toHaveLength(2);
     expect(texts[0]).toContain('missed config files on 5 of the last 5');
     expect(texts[1]).toContain('missed skill text files on 5 of the last 5');
+  });
+});
+
+describe('a missed kind no candidate rule can name', () => {
+  it('risk:calculation five of five scored tickets that missed generated files give no suggestion, and missed test files still do', () => {
+    const missing = (...kinds: string[]): ScoutTicketStats[] => Array.from({ length: SCOUT_SUGGEST_MIN }, (_, i) => tk(i + 1, FIRST(), kinds));
+    expect(scoutSuggestions(missing('generated copy'), HAIKU_LOW)).toEqual([]);
+    const texts = scoutSuggestions(missing('generated copy', 'test'), HAIKU_LOW).map((s) => s.text);
+    expect(texts).toHaveLength(1);
+    expect(texts[0]).toContain('missed test files on 5 of the last 5');
   });
 });
 

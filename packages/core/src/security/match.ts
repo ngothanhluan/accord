@@ -228,7 +228,7 @@ const extensionOf = (path: string): string => {
 const MARKDOWN = /\.(md|mdx|markdown)$/i;
 const TEST_FOLDER = new Set(['test', 'tests', '__tests__']);
 
-/** lane.md's definition: under a folder named `test`, `tests` or `__tests__`, or a name holding `.test.` or `.spec.`. */
+/** lane.md's definition: under a folder named `test`, `tests` or `__tests__`, or a name holding `.test.` or `.spec.`. It does not follow `isTestFolder` of the scout on purpose: the security scan keeps reading .NET test folders, since test code runs too. */
 export const isTestFile = (path: string): boolean => {
   const parts = path.split('/');
   const name = parts[parts.length - 1];

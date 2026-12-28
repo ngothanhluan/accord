@@ -872,6 +872,13 @@ it('risk:security a test-named file in an agent-loaded folder is content-scanned
   expect(run('.claude/skills/accord/tests/a.js', { generated: ['.claude/skills/'] })).toEqual([]);
 });
 
+it('risk:security a risky line in a .NET test folder is still scanned, since test code runs too', () => {
+  for (const path of ['Shop.Tests/Run.cs', 'src/Shop.UnitTests/Run.cs', 'Shop.IntegrationTests/Run.cs']) {
+    const diff = SECTION(path, ['@@ -0,0 +1 @@', '+spawn(1);'], ['new file mode 100644', 'index 0000000..1111111']).join('\n');
+    expect(texts(diff, [path]), path).toEqual([`${path}:1: spawn (process spawn)`]);
+  }
+});
+
 // Phase 08.8 D-11: the comment in match.ts promised that a copy changed by hand is scanned; Markdown under the agent folders is where an agent's instructions live.
 it('risk:security a hand-edited agent or skill Markdown line that matches a pattern is a trigger (D-11)', () => {
   const added = ['new file mode 100644', 'index 0000000..1111111'];

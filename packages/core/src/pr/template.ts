@@ -372,8 +372,11 @@ export function findTemplate(tracked: readonly string[], configured?: string): {
   return undefined;
 }
 
-/** Today's body for a ticket pull request with no template and no script (Ruling "today's body"): one `- <subject>` line per commit, in the order given. */
-export const todaysBody = (subjects: readonly string[]): string => subjects.map((s) => `- ${s}\n`).join('');
+/**
+ * Today's body for a ticket pull request with no template and no script (Ruling "today's body"): one `- <subject>` line per commit, in the order given. A subject's `@name`s stand in code spans, so the body
+ * notifies nobody; its issue references stay as written, so a closing word such as `closes #12` still closes.
+ */
+export const todaysBody = (subjects: readonly string[]): string => subjects.map((s) => `- ${quoteMentions(s)}\n`).join('');
 
 /** Today's body for an epic pull request: its Intent text, as the epic skill passed it to `gh pr create --body`, with its `@name`s in code spans (Phase 08.8 review WR-08). */
 export const epicBody = (intent: readonly string[]): string => intent.map((l) => `${quoteMentions(l)}\n`).join('');

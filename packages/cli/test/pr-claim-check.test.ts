@@ -201,6 +201,19 @@ it('risk:fail-open the claims are not judged, and a reply is not recorded, while
   expect(existsSync(checkFile(repo))).toBe(true);
 }, 300_000);
 
+it('risk:regression the refusal on uncommitted code names commit and git stash -u, so a file git does not track yet is put aside too', async () => {
+  const repo = await checked();
+  writeFileSync(join(repo, 'src', 'export.ts'), 'export const write = 3;\n');
+  const modified = await run(['pr', 'T-1', '--check'], repo);
+  expect(modified.code, modified.out + modified.err).toBe(1);
+  expect(modified.out).toContain('commit them, or stash them with git stash -u, then run accord pr T-1 --check again\n');
+  gitRun(repo, 'checkout', '--', 'src/export.ts');
+  writeFileSync(join(repo, 'src', 'extra.ts'), 'export const extra = 1;\n');
+  const untracked = await run(['pr', 'T-1', '--check'], repo);
+  expect(untracked.code, untracked.out + untracked.err).toBe(1);
+  expect(untracked.out).toContain('git stash -u');
+}, 240_000);
+
 it('risk:regression --checked with no --check before it, and --check with no body file, are usage errors that name the command to run first', async () => {
   const repo = branch();
   const none = await run(['pr', 'T-1', '--check'], repo);

@@ -114,6 +114,11 @@ it('risk:security a title that would break the quoted gh argument is refused and
   expect(epicBody(['Teams see every export.', 'No new dependency.'])).toBe('Teams see every export.\nNo new dependency.\n');
 });
 
+it('risk:regression today\'s body puts a mention of a commit subject in a code span and leaves a closing word, a mention already quoted and an e-mail address as written', () => {
+  expect(todaysBody(['fix: thanks @octocat', 'fix: closes #12'])).toBe('- fix: thanks `@octocat`\n- fix: closes #12\n');
+  expect(todaysBody(['docs: pin `@types/node`', 'fix: mail me@example.com'])).toBe('- docs: pin `@types/node`\n- fix: mail me@example.com\n');
+});
+
 // Phase 08.8 D-16 (item 7, session Ruling 2): the title check adds only `%`, which cmd.exe expands inside the double-quoted --title; `'`, `!`, `;` and `&` are literal there and still pass.
 it('risk:security the title check refuses a percent sign and lets literal shell characters through (D-16)', () => {
   expect(prTitleProblem(prTitle('T-1', 'Fix 100% CPU'))).toContain('percent sign');

@@ -380,7 +380,7 @@ function dirtyOutsideAccord(ctx: CommandContext, head: string): string | undefin
   const line = git(ctx.root, ['status', '--porcelain', '--untracked-files=all', '--', '.', ':(exclude)accord']).split('\n').find((l) => l.trim() !== '');
   if (line === undefined) return undefined;
   const path = /^\s*\S+\s+(.*)$/.exec(line)?.[1] ?? line;
-  return `the working tree has uncommitted changes outside accord/ (${shown(path)}), so the judge would read code that ${head.slice(0, 12)} does not hold: commit or stash them`;
+  return `the working tree has uncommitted changes outside accord/ (${shown(path)}), so the judge would read code that ${head.slice(0, 12)} does not hold: commit them, or stash them with git stash -u`;
 }
 
 /** Why a reply of the judge is not taken: it names no hash line or another hash than the claims file it was asked about (so it may answer claims that have since been replaced), or no head line or another head than this checkout's (so it may judge code that has since changed); undefined when it names both. */

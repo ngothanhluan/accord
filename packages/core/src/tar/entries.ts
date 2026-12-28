@@ -129,12 +129,16 @@ export function tarEntries(bytes: Uint8Array): { entries: TarEntry[]; problem?: 
 // review IN-01: current Windows also reserves CONIN$, CONOUT$ and the superscript forms COM¹ COM² COM³ LPT¹ LPT² LPT³
 const DEVICE = /^(?:con|prn|aux|nul|conin\$|conout\$|com[1-9¹²³]|lpt[1-9¹²³])$/i;
 
+// macOS drops these from a name when it looks for it, so `.g<U+200C>it` would reach the .git folder.
+const UNSEEN = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
+
 /** D-05, T-10.1.1-05: why a tar path may not be written into the export, or undefined when it may. `windows` adds the names NTFS refuses. */
 export function unsafeEntryReason(path: string, windows: boolean): string | undefined {
   if (path === '') return 'is empty';
   const segments = path.split('/');
-  // Windows also reaches a .git folder through its 8.3 short name.
-  if (segments.some((s) => s.toLowerCase() === '.git' || (windows && /^git~[0-9]+$/i.test(s)))) return 'has a .git segment';
+  // Windows also reaches a .git folder through its 8.3 short name. Only the compare drops the unseen characters.
+  const seen = segments.map((s) => s.replace(UNSEEN, ''));
+  if (seen.some((s) => s.toLowerCase() === '.git' || (windows && /^git~[0-9]+$/i.test(s)))) return 'has a .git segment';
   if (path.startsWith('/') || /^[A-Za-z]:(?:[/]|$)/.test(path)) return 'is absolute';
   if (segments.includes('..')) return 'has a .. segment';
   if (path.includes('\x5c')) return 'holds a backslash'; // \x5c is the backslash itself

@@ -189,3 +189,30 @@ it('risk:regression the fix-scope check waits for its cut-off and fails closed o
   expect(approach.kind).toBe('next');
   expect(nextRound(snap({ fix: three }), 'T-1', 'review').kind).toBe('next');
 });
+
+it('risk:regression a Ruling line keeps its places when the places or the quoted sentence hold a quote or a dash', () => {
+  const three = edit(at('Do three.'), 1, 'Do three, twice.');
+  for (const ruling of [
+    RULING(1, 1, 'Task 3 and the "header" step'),
+    RULING(1, 1, 'Tasks 1, 2 and 3 — the loop'),
+    RULING(1, 1, 'Task 3', ' — "go on — but \"only\" there — now"'),
+    RULING(1, 1, 'Task 3', ' — "  padded"'),
+  ]) {
+    expect(plan({ rulings: [ruling], fix: three }).kind, ruling).toBe('next');
+  }
+  // a quoted mark in the places still names nothing, and a sentence of spaces grants nothing
+  expect(plan({ rulings: [RULING(1, 1, 'Task 1 "Task 3"')], fix: three }).kind).toBe('refused');
+  expect(plan({ rulings: [RULING(1, 1, 'Task 3', ' — "   "')], fix: three }).kind).toBe('refused');
+});
+
+it('risk:regression a long Ruling line of quotes and dashes is read at once', () => {
+  // 4,000 characters with many places where the quoted sentence could begin and none where it ends
+  const line = RULING(1, 1, 'Task 3', '').replace(' — cost if wrong: a wider fix', ' — "a'.repeat(800));
+  expect(line.length).toBeGreaterThan(4000);
+  const ticket = snap({ rulings: [line], fix: edit(at('Do three.'), 1, 'Do three, twice.') });
+  const start = performance.now();
+  const out = nextRound(ticket, 'T-1', 'plan');
+  const took = performance.now() - start;
+  expect(out.kind).toBe('refused');
+  expect(took).toBeLessThan(500);
+});

@@ -11,8 +11,8 @@ const FRONTMATTER = 'frontmatter';
 const PREAMBLE = 'the preamble';
 const WHOLE = 'the whole plan';
 
-// The owner's Ruling, modelled on next.ts's ALLOWANCE: the latest round and cycle, a place list, the owner's quoted sentence, a cost.
-const RULING = /^Ruling: the owner allows the plan fix after round ([1-9][0-9]*) of cycle ([1-9][0-9]*) to change (.+?) — ".*\S.*" — \S/;
+// The owner's Ruling, modelled on next.ts's ALLOWANCE: the latest round and cycle, a place list, the owner's quoted sentence, a cost. The places stop at the first ` — "` and the sentence starts at its first visible character: no two parts retry the same text, so a long line is read at once.
+const RULING = /^Ruling: the owner allows the plan fix after round ([1-9][0-9]*) of cycle ([1-9][0-9]*) to change (.(?:(?! — ").)*) — "\s*\S.*" — \S/;
 // `Task 3`, `Tasks 2 and 3`, `Task 2, Task 3`, `Tasks 2, 3 and 4`: anchored on the word, no nested quantifier.
 const TASKS = /\bTasks?\s+([1-9][0-9]*(?:(?:\s*,\s*and\s*|\s*,\s*|\s+and\s+|\s*&\s*)(?:Tasks?\s+)?[1-9][0-9]*)*)/gi;
 

@@ -195,7 +195,7 @@ it('risk:regression a Ruling line keeps its places when the places or the quoted
   for (const ruling of [
     RULING(1, 1, 'Task 3 and the "header" step'),
     RULING(1, 1, 'Tasks 1, 2 and 3 — the loop'),
-    RULING(1, 1, 'Task 3', ' — "go on — but \"only\" there — now"'),
+    RULING(1, 1, 'Task 3', ' — "go on — but "only" there — now"'),
     RULING(1, 1, 'Task 3', ' — "  padded"'),
   ]) {
     expect(plan({ rulings: [ruling], fix: three }).kind, ruling).toBe('next');

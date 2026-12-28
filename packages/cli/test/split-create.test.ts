@@ -99,6 +99,18 @@ it('risk:parsing an approved split creates the epic and every story in one step 
   expect(existsSync(join(repo, '.git', 'accord'))).toBe(false);
 });
 
+it('risk:regression a split under a pattern without {initials} prints the note once for the epic and its three stories', async () => {
+  const repo = makeEmptyRepo();
+  repos.push(repo);
+  writeFiles(repo, { 'accord/config.yml': CONFIG + 'ids:\n  pattern: "{type}-{n}"\n' });
+  commitAll(repo);
+  writeFileSync(join(repo, 'split.yml'), SPLIT);
+  const r = await run(['new', 'ticket', '--type', 'epic', '--lane', 'L', '--split', 'split.yml', '--related', 'none'], repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(listing(repo)).toEqual(['EP-1.md', 'ST-1.md', 'ST-2.md', 'ST-3.md']);
+  expect(lines(r.err).filter((l) => l.includes('same id'))).toHaveLength(1);
+});
+
 it('risk:parsing an epic decision in an approved split reaches each story anchor (ST-LN-28 7-ac-8)', async () => {
   const repo = sandbox();
   const d1 = 'Card payments only — "only cards at launch"';

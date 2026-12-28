@@ -32,6 +32,10 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - A refusal for a missing security review now says when the pattern is newer than the round: the pattern in `accord/product/security.md` was added or changed after it. It read as if a review had been skipped. A pattern that came with an accord upgrade, and a file git cannot read at the round's head, get no word on time. When you accept a security pattern at verify, the session is now told to run that security review before it reports the ticket done.
 - With the plan stage off, or in lane S, and no default branch, `accord gate done` and `accord record round` name the missing default branch. They blamed a plan baseline that does not exist there.
 - The setting `diff.renames=copies` in your git config no longer gives a `(cannot tell` security trigger for a plain copy of a file.
+- `accord pr` prints a `warning:` line when your checkout holds business rules or a glossary and has none of origin/HEAD, origin/main and origin/master, so the body lists no product lines. It left them out without a word. A pull request that is refused for want of a default branch is still refused.
+- A pull request body that is the list of commits puts each `@name` of a subject in a code span, so nobody is notified. A closing word such as `closes #12` stays as written.
+- The refusal of `accord pr` to check claims while code is uncommitted now names `git stash -u`, which also puts aside a file git does not track yet. A plain stash left that file, so the check refused again.
+- `accord new ticket`, also with `--split`, prints a `note:` line when `ids.pattern` has no `{initials}`: two people who create a ticket before either pushes can get the same id. The id, the file and the exit code do not change.
 
 ## 0.39.0 — 2026-12-27
 

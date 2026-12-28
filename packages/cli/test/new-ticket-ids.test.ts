@@ -1,7 +1,9 @@
 // ST-LN-50 D-05: `accord new ticket` assigns ids from a team pattern, or takes a tracker key, and lint reads
 // the same convention. Every case runs in its own sandbox repository through runCli, as new-ticket.test.ts does.
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterEach, expect, it } from 'vitest';
 import { cleanup, commitAll, gitRun, makeEmptyRepo, run, writeFiles } from './helpers/repo.js';
 import { CONFIG } from '../../../test/helpers/lane.js';
@@ -125,3 +127,40 @@ it('risk:complex-branching tracker mode with no project list takes any well-form
   expect(refused.code).toBe(2);
   expect(existsSync(ticket(repo, 'plat-1'))).toBe(false);
 });
+
+const NOTE = 'note: ids.pattern has no {initials}, so two people who create a ticket before either pushes can get the same id - add {initials} to ids.pattern in accord/config.yml to keep them apart\n';
+
+it('risk:regression a pattern without {initials} prints one note that two people can get the same id, and the path and exit code stay', async () => {
+  const repo = sandbox('ids:\n  pattern: "FEAT-{n}"\n');
+  const r = await run(['new', 'ticket', '--type', 'story'], repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out).toBe('accord/tickets/FEAT-1.md\n');
+  expect(r.err).toBe(NOTE);
+});
+
+it('risk:regression a pattern with {initials}, the default pattern, tracker mode, a repository that assigns nothing and a refused shallow clone print no note', async () => {
+  const people = 'people:\n  "an@example.com": AN\n';
+  const cases = [
+    ['a pattern with {initials}', people + 'ids:\n  pattern: "{type}-{initials}-{n}"\n', ['new', 'ticket', '--type', 'story']],
+    ['the default pattern', people, ['new', 'ticket', '--type', 'story']],
+    ['tracker mode', TRACKER, ['new', 'ticket', 'ENG-1', '--type', 'story']],
+    ['assigns nothing', '', ['new', 'ticket', 'T-9', '--type', 'story']],
+  ] as const;
+  for (const [what, config, args] of cases) {
+    const repo = sandbox(config);
+    gitRun(repo, 'config', 'user.email', 'an@example.com');
+    const r = await run([...args], repo);
+    expect(r.code, what + ': ' + r.err).toBe(0);
+    expect(r.err, what).not.toContain('same id');
+  }
+  const origin = sandbox('ids:\n  pattern: "FEAT-{n}"\n');
+  writeFiles(origin, { 'accord/notes.txt': 'later\n' });
+  commitAll(origin);
+  const clone = mkdtempSync(join(tmpdir(), 'accord-shallow-'));
+  repos.push(clone);
+  gitRun(origin, 'clone', '-q', '--depth', '1', pathToFileURL(origin).href, clone);
+  const refused = await run(['new', 'ticket', '--type', 'story'], clone);
+  expect(refused.code).toBe(2);
+  expect(refused.err).toContain('--unshallow');
+  expect(refused.err).not.toContain('same id');
+}, 120_000);

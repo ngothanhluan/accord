@@ -25,7 +25,9 @@ function npmCli(): string {
   const beside = dirname(process.execPath);
   const tried = [
     ...(named !== undefined && basename(named) === 'npm-cli.js' ? [named] : []),
-    process.platform === 'win32' ? join(beside, 'node_modules', 'npm', 'bin', 'npm-cli.js') : join(beside, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+    // the Windows installer's place, then the one of a posix install: the first that exists is taken
+    join(beside, 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+    join(beside, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
   ];
   const found = tried.find((path) => existsSync(path));
   if (found === undefined) throw new Error(`npm-cli.js was not found; tried: ${tried.join(', ')}`);

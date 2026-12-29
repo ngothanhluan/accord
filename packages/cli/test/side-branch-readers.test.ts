@@ -1,6 +1,6 @@
 // `accord drop`, the audit and `accord worktree clean` follow the team's `branch:` template for the side branches (a queued draft, a dropped ticket).
 // Real git in tmp sandboxes with a bare origin; nothing here reaches the real origin.
-import { chmodSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { afterEach, expect, it, vi } from 'vitest';
 import { loadSnapshot } from '@accord-dev/accord-core';
 import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
@@ -315,4 +315,112 @@ it('risk:data-loss a refused open of a queued draft leaves the worktrees, the lo
     expect(r.code, r.out + r.err).toBe(2);
   }
   expect(state()).toEqual(before);
+}, 240_000);
+
+/** A clone whose default branch holds `branch: <template>`, with draft Q-1 queued on the claim's own name and its pull request not merged; `local` also makes a copy of that branch here. */
+async function queuedUnder(template: string, local: boolean): Promise<{ c: Clone; branch: string }> {
+  const c = copy();
+  adopt(c, `branch: "${template}"\n`);
+  const r = await run(['new', 'ticket', 'Q-1', '--queue', '--lane', 'M', '--title', 'Fix login', '--no-dup-check'], c.root);
+  expect(r.code, r.err).toBe(0);
+  c.git('fetch', '-q', 'origin');
+  const branch = template.replace('{id}', 'Q-1');
+  if (local) c.git('branch', branch, 'origin/' + branch);
+  return { c, branch };
+}
+
+/** Every worktree and every branch, here and on the remote. */
+const refsOf = (c: Clone) => ({
+  worktrees: c.git('worktree', 'list', '--porcelain'),
+  local: c.git('for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads'),
+  remote: gitRun(c.remote, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads'),
+});
+
+const WAITS = 'Q-1 is a queued draft on feature/Q-1: its pull request must be merged before the ticket is opened - nothing was created\n';
+
+/** Both forms of the open are refused as a waiting draft, name no command that deletes it, and change no worktree and no branch. */
+async function refusedAsWaiting(c: Clone): Promise<void> {
+  for (const extra of [[], ['--continue']]) {
+    const before = refsOf(c);
+    const r = await run(['worktree', 'open', 'Q-1', ...extra], c.root);
+    expect(r.code, r.out + r.err).toBe(2);
+    expect(r.err, extra.join(' ')).toBe(WAITS);
+    expect(r.out + r.err).not.toContain('push origin --delete');
+    expect(r.out + r.err).not.toContain('branch -dr');
+    expect(refsOf(c)).toEqual(before);
+  }
+}
+
+/** A teammate adds a commit to the draft's branch on origin. */
+function secondCommit(c: Clone, branch: string): void {
+  const mate = c.otherClone();
+  gitRun(mate, 'fetch', '-q', 'origin');
+  gitRun(mate, 'switch', '-q', '--detach', 'origin/' + branch);
+  writeFiles(mate, { 'note.txt': 'a change asked for on review\n' });
+  commitMsg(mate, 'answer the review');
+  gitRun(mate, 'push', '-q', 'origin', 'HEAD:refs/heads/' + branch);
+}
+
+/** The pull request of `branch` is squash merged; `then` changes main before the push. */
+function squashOnOrigin(c: Clone, branch: string, then?: (mate: string) => void): void {
+  const mate = c.otherClone();
+  gitRun(mate, 'fetch', '-q', 'origin');
+  gitRun(mate, 'merge', '-q', '--squash', 'origin/' + branch);
+  then?.(mate);
+  commitMsg(mate, 'queue Q-1 (squash)');
+  gitRun(mate, 'push', '-q', 'origin', 'main');
+  c.git('fetch', '-q', 'origin');
+  c.git('merge', '-q', '--ff-only', 'origin/main');
+}
+
+for (const local of [false, true]) {
+  const where = local ? 'with a local copy of its branch' : 'with its branch on origin alone';
+  it(`risk:data-loss under feature/{id} opening a waiting draft ${where} is refused as waiting and names no delete`, async () => {
+    const { c } = await queuedUnder('feature/{id}', local);
+    await refusedAsWaiting(c);
+  }, 240_000);
+
+  it(`risk:data-loss under feature/{id} a waiting draft ${where} that a teammate added a commit to is refused the same way`, async () => {
+    const { c, branch } = await queuedUnder('feature/{id}', local);
+    secondCommit(c, branch);
+    await refusedAsWaiting(c);
+  }, 240_000);
+}
+
+for (const [name, then] of [
+  ['the ticket', undefined],
+  ['the archived ticket', (mate: string) => {
+    mkdirSync(`${mate}/accord/archive`, { recursive: true });
+    renameSync(`${mate}/accord/tickets/Q-1.md`, `${mate}/accord/archive/Q-1.md`);
+  }],
+] as const) {
+  it(`risk:regression under feature/{id} a squash-merged draft gets the two commands that remove the stale branch, the default branch holding ${name}`, async () => {
+    const { c, branch } = await queuedUnder('feature/{id}', false);
+    squashOnOrigin(c, branch, then);
+    const before = refsOf(c);
+    const r = await run(['worktree', 'open', 'Q-1'], c.root);
+    expect(r.code, r.out + r.err).toBe(2);
+    expect(r.err).toContain('feature/Q-1 already exists on origin - nothing was created');
+    expect(r.err).toContain('git push origin --delete feature/Q-1');
+    expect(r.err).toContain('git branch -dr origin/feature/Q-1');
+    expect(refsOf(c)).toEqual(before);
+  }, 240_000);
+}
+
+it('risk:regression under feature/{id} a draft merged with a merge commit is claimed on the same name as before', async () => {
+  const { c, branch } = await queuedUnder('feature/{id}', false);
+  mergeOnOrigin(c, branch);
+  c.git('fetch', '-q', 'origin');
+  c.git('merge', '-q', '--ff-only', 'origin/main');
+  const r = await run(['worktree', 'open', 'Q-1'], c.root);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(c.git('log', '-1', '--format=%s', branch).trim()).toBe('claim: Q-1');
+}, 240_000);
+
+it('risk:regression under feature/{id} a worktree that already stands on the branch of a waiting draft is still entered', async () => {
+  const { c, branch } = await queuedUnder('feature/{id}', true);
+  c.git('worktree', 'add', '-q', c.sibling('Q-1'), branch);
+  const r = await run(['worktree', 'open', 'Q-1', '--continue'], c.root);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.out).toContain(c.sibling('Q-1'));
 }, 240_000);

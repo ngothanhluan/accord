@@ -618,6 +618,11 @@ function staleOrigin(claim: string): UsageError {
   );
 }
 
+/** The refusal for a draft whose pull request is not merged yet, on `branch`: it says what it waits for and names no command that would remove the branch. */
+function queuedRefusal(id: string, branch: string): UsageError {
+  return new UsageError(`${id} is a queued draft on ${shown(branch)}: its pull request must be merged before the ticket is opened - nothing was created`);
+}
+
 export function worktreeOpen(ctx: CommandContext, id: string, opts: { continue?: boolean; change?: string } = {}): number {
   if (!ID.test(id)) throw new UsageError('not a valid ticket id: ' + id);
   // Issue #341 D-10, R-7: --change names a new claim; a continue never claims, and the word must be one the team lists, so both are refused before the fetch
@@ -645,8 +650,22 @@ export function worktreeOpen(ctx: CommandContext, id: string, opts: { continue?:
   // a copy of origin's branch that is only a merged draft or drop of this ticket claims nothing: the new claim branches off the default branch and moves that name forward
   const remoteDraft = untyped ? undefined : draftTip(ctx, id, 'refs/remotes/origin/' + branch);
   const remote = !untyped && remoteDraft === undefined && gitOk(ctx.root, ['rev-parse', '--verify', '-q', 'refs/remotes/origin/' + branch]);
-  // a draft whose branch origin still holds and whose tip the default branch lacks (merged by a squash or a rebase) is no claim and cannot be taken over by a fast-forward
-  if (remoteDraft === 'open' && opts.continue !== true) throw staleOrigin(branch);
+  // a draft whose branch origin still holds and whose tip the default branch lacks (merged by a squash or a rebase) is no claim and cannot be taken over by a fast-forward.
+  // Only a ticket the default branch holds makes that branch stale: without one it is the only copy of a draft that still waits
+  if (remoteDraft === 'open' && opts.continue !== true) {
+    const def = gitDefaultRef(ctx.root);
+    const merged = def !== undefined && ['tickets', 'archive'].some((folder) => gitOk(ctx.root, ['cat-file', '-e', `${def}:accord/${folder}/${id}.md`]));
+    throw merged ? staleOrigin(branch) : queuedRefusal(id, branch);
+  }
+  const isTicket = Object.hasOwn(ctx.snapshot.tickets, id);
+  // a draft that still waits on its pull request is a ticket to the dashboard, so it is answered as waiting; the queue is read only for an id this checkout lacks
+  const refuseQueued = (): void => {
+    const queued = withQueued(ctx.root, ctx.snapshot).queued;
+    if (queued !== undefined && Object.hasOwn(queued, id)) throw queuedRefusal(id, queued[id].branch);
+  };
+  // under a `branch:` template that names no type, the draft's branch has the name of the claim branch: a draft is not opened, and not judged, as a claim
+  const sameName = held === undefined && (local || remote);
+  if (sameName && !isTicket && !isArchivedId(ctx.snapshot, id)) refuseQueued();
   // IN-04: --change names a new claim only; a found claim keeps its name (D-07), so the flag is refused rather than silently dropped
   if (opts.change !== undefined && (local || remote)) {
     throw new UsageError(`--change ${opts.change}: ${id} is already claimed on ${branch}, which keeps its name - run accord worktree open ${id} without --change; nothing was created`);
@@ -693,14 +712,10 @@ export function worktreeOpen(ctx: CommandContext, id: string, opts: { continue?:
     enterOrStop(ctx, id, path, branch, enter);
     return 0;
   }
-  const isTicket = Object.hasOwn(ctx.snapshot.tickets, id);
   // an archived ticket is finished work: it has no claim branch here (checked above), and a new worktree for it would reopen it
   if (!isTicket && isArchivedId(ctx.snapshot, id)) throw new UsageError(`${id} is archived (accord/archive/${id}.md): finished work is not opened in a worktree - nothing was created`);
-  // a draft that still waits on its backlog branch is a ticket to the dashboard, so the refusal says what it waits for; the queue is read on this path only
-  const queued = isTicket ? undefined : withQueued(ctx.root, ctx.snapshot).queued;
-  if (queued !== undefined && Object.hasOwn(queued, id)) {
-    throw new UsageError(`${id} is a queued draft on ${shown(queued[id].branch)}: its pull request must be merged before the ticket is opened - nothing was created`);
-  }
+  // the same for a draft on a branch of another name, which nothing above has found
+  if (!isTicket) refuseQueued();
   if (opts.continue === true) {
     throw new UsageError(
       isTicket
@@ -733,6 +748,7 @@ export function worktreeOpen(ctx: CommandContext, id: string, opts: { continue?:
   ) {
     throw new UsageError(`${claim} already exists - nothing was created`);
   }
+  // reached only for a ticket the default branch holds (its copy was read above), so a draft left on that name is stale
   if (claim !== branch && gitOk(ctx.root, ['rev-parse', '--verify', '-q', 'refs/remotes/origin/' + claim]) && draftTip(ctx, id, 'refs/remotes/origin/' + claim) !== 'merged') throw staleOrigin(claim);
   const path = siblingOf(mainPath, id);
   if (all.some((w) => w.prunable !== undefined && norm(w.path) === norm(path))) refuseAt(id, path, 'nothing was created');

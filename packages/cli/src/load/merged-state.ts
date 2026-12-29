@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { progressOf } from '@accord-dev/accord-core';
+import { FULL_SHA, progressOf } from '@accord-dev/accord-core';
 import type { RepoSnapshot } from '@accord-dev/accord-core';
 
 /** The five records of a ticket, as repository paths: its file, then its plan, ledger, review and verification. */
@@ -162,7 +162,7 @@ function withMain(root: string, probe: ReturnType<typeof mergeProbe>, base: stri
   for (let i = 0; i < fields.length - 1; i++) {
     const status = fields[i];
     const tree = fields[++i];
-    if (!/^[01]$/.test(status) || !/^[0-9a-f]{40,64}$/.test(tree)) throw new Error('git merge-tree answered in another shape');
+    if (!/^[01]$/.test(status) || !FULL_SHA.test(tree)) throw new Error('git merge-tree answered in another shape');
     const names: string[] = [];
     while (fields[++i] !== '') {
       if (fields[i] === undefined) throw new Error('git merge-tree answered in another shape');

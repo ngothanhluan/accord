@@ -522,9 +522,9 @@ export function convergedOverMust(snapshot: RepoSnapshot, id: string): Converged
             `${name} that a re-review answered not addressed: and no finding of its cycle is carried from it, ${not}; add — carried from ${ref} to the line of a later finding that reports it again, ` +
             `or, once a re-review finds it addressed, ${mark} addressed <path>:<line>`;
         } else if (counted === 'blocking') {
-          const head = `${name} marked risk: data-loss or risk: security and still open, ${not}; a risk finding is never deferred nor accepted as a risk: fix it (${mark} fixed <sha>) or, once the judge dropped it, close it with the owner's words (${mark} owner "<words>")${reopen}`;
+          const head = `${name} marked risk: data-loss or risk: security and still open, ${not}; a risk finding is never deferred nor accepted as a risk: ${f.state === 'dropped' ? `the judge dropped it, so close it with the owner's words (${mark} owner "<words>")` : `fix it (${mark} fixed <sha>) or, once the judge dropped it, close it with the owner's words (${mark} owner "<words>")`}${reopen}`;
           reason = head;
-          atDone = `${head} ${rereview}`;
+          atDone = f.state === 'dropped' ? head : `${head} ${rereview}`;
         } else {
           const answers = ['deferred --failing-case "<case>"', 'accepted-risk "<why>"', ...(judge ? ['judge drop <path>:<line> "<evidence>"'] : [])];
           const head = `${name} and still open, ${not}; answer it with ${mark} and one of ${['fixed <sha>', ...answers].join(', ')}${reopen}`;

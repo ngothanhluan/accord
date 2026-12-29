@@ -113,6 +113,14 @@ it('risk:regression a Must marked as a risk asks for a fix or the owner, and off
     expect(out[0].reason, state).not.toContain('accepted-by-owner');
     expect(out[0].atDone, state).not.toContain('accepted-by-owner');
   }
+  expect(risk('open')[0].reason).toContain('fix it (accord record mark T-1 1.1 fixed <sha>)');
+  // `fixed` answers an open finding only, so a finding the judge dropped names the one answer that is taken on it
+  const dropped = risk('dropped by judge: src/a.ts:1 "it is checked"')[0];
+  for (const said of [dropped.reason, dropped.atDone]) {
+    expect(said).toContain('the judge dropped it, so close it with the owner\'s words (accord record mark T-1 1.1 owner "<words>")');
+    expect(said).not.toContain('fixed <sha>');
+    expect(said).not.toContain('a fix counts only');
+  }
   expect(risk('open')[0].reason).not.toContain('set its state back to open');
   expect(risk('deferred')[0].reason).toContain('set its state back to open');
   expect(risk('dropped by judge: src/a.ts:1 "it is checked"', 'owner: "not reachable"')).toEqual([]);

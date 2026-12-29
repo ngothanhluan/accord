@@ -13,7 +13,7 @@ const BOM = String.fromCharCode(0xfeff);
 
 describe('the licence file of the npm package', () => {
   // The same shape as the changelog copy: run the real generator into a throwaway file and compare bytes.
-  it('risk:regression matches what the generator produces from the repository root file (drift)', () => {
+  it('risk:regression the licence copy matches what its generator writes from the repository file (drift)', () => {
     const out = join(tmpdir(), `accord-license-${process.pid}`);
     try {
       execFileSync(process.execPath, [script, out]);
@@ -32,7 +32,7 @@ describe('the licence file of the npm package', () => {
     expect(files, 'packages/cli/package.json does not publish LICENSE').toContain('LICENSE');
   });
 
-  it('risk:regression is LF with no BOM on disk', () => {
+  it('risk:regression the licence copy is LF with no BOM on disk', () => {
     const raw = readFileSync(generated, 'utf8');
     expect(raw, 'packages/cli/LICENSE has CR').not.toContain('\r');
     expect(raw.startsWith(BOM), 'packages/cli/LICENSE has BOM').toBe(false);

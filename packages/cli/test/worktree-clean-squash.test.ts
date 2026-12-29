@@ -35,13 +35,13 @@ useSandboxes([
  * files; `later` is a commit on main after the merge; `extra` is a commit on the branch after the merge that main lacks (`null` deletes a file). The local branch is then
  * brought to the origin tip, so both are judged at it.
  */
-function mergedBy(c: Clone, id: string, how: 'squash' | 'rebase', o: { file?: string; code?: string | null; bulk?: number; later?: string; extra?: Record<string, string | null> } = {}): { tip: string } {
+function mergedBy(c: Clone, id: string, how: 'squash' | 'rebase', o: { file?: string; code?: string | null; bulk?: number; later?: string; extra?: Record<string, string | null>; verified?: string } = {}): { tip: string } {
   const other = c.otherClone();
   gitRun(other, 'fetch', '-q', 'origin');
   gitRun(other, 'switch', '-q', '--detach', `origin/t/${id}`);
   verifyStage(other, id);
   const v = gitRun(other, 'rev-parse', 'HEAD').trim();
-  const files: Record<string, string> = { [`accord/tickets/${id}.md`]: doneTicket(id, v) };
+  const files: Record<string, string> = { [`accord/tickets/${id}.md`]: doneTicket(id, o.verified ?? v) };
   const file = o.file ?? `${id}.txt`;
   if (typeof o.code === 'string') files[file] = o.code;
   for (let i = 0; i < (o.bulk ?? 0); i++) files[`bulk/f${i}.txt`] = `f${i}\n`;
@@ -262,3 +262,50 @@ it('risk:data-loss worktree clean keeps a backlog branch that puts a merged file
   const { c, tip } = backlogTakesBack('squash', true);
   await backlogStays(c, tip);
 }, 180_000);
+
+/** Twenty lines, `l1` to `l20`, with the lines of `changed` replaced. */
+const twenty = (changed: Record<number, string> = {}) => Array.from({ length: 20 }, (_, i) => (changed[i + 1] ?? `l${i + 1}`) + '\n').join('');
+
+/**
+ * A ticket branch squash merged twice: line 1 of `shared.txt` first, line 8 with the finished ticket. The branch then takes line 8 back, which nobody
+ * merges, and main edits line 1, so merging the branch conflicts and the file it holds is the very one the first squash brought.
+ * Without `verified` the ticket names a commit no clone holds, so the whole branch is judged by the merge proofs.
+ */
+function wentBack(verified: boolean): { c: Clone; tip: string } {
+  const c = copy();
+  pushMain(c, 'shared.txt', twenty());
+  c.git('fetch', '-q', 'origin');
+  ticketWorktree(c, 'ST-9');
+  const branch = c.sibling('ST-9');
+  const commit = (text: string, message: string) => {
+    writeFiles(branch, { 'shared.txt': text });
+    commitMsg(branch, message);
+    gitRun(branch, 'push', '-q', 'origin', 't/ST-9');
+  };
+  commit(twenty({ 1: 'A' }), 'line 1');
+  const first = c.otherClone();
+  gitRun(first, 'fetch', '-q', 'origin');
+  gitRun(first, 'merge', '--squash', '-q', 'origin/t/ST-9');
+  commitMsg(first, 'merge the first part');
+  gitRun(first, 'push', '-q', 'origin', 'main');
+  commit(twenty({ 1: 'A', 8: 'B' }), 'line 8');
+  const { tip } = mergedBy(c, 'ST-9', 'squash', {
+    file: 'shared.txt',
+    later: twenty({ 1: 'M', 8: 'B' }),
+    extra: { 'shared.txt': twenty({ 1: 'A' }) },
+    ...(verified ? {} : { verified: '0'.repeat(40) }),
+  });
+  return { c, tip };
+}
+
+for (const verified of [false, true]) {
+  it(`risk:data-loss worktree clean keeps a twice squash-merged branch that went back, where the merge conflicts, ${verified ? 'with' : 'without'} a verified commit`, async () => {
+    const { c, tip } = wentBack(verified);
+    const r = await run(['worktree', 'clean'], c.root, {});
+    expect(r.code).toBe(0);
+    expect(lines(r.out)).toEqual([withAction('kept t/ST-9: merging it into origin/main conflicts')]);
+    expect(c.git('rev-parse', 'refs/heads/t/ST-9').trim()).toBe(tip);
+    expect(gitRun(c.remote, 'rev-parse', 'refs/heads/t/ST-9').trim()).toBe(tip);
+    expect(existsSync(c.sibling('ST-9'))).toBe(true);
+  }, 180_000);
+}

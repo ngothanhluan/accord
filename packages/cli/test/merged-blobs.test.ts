@@ -8,8 +8,10 @@
 //   the trees of a squash and nothing tells the two apart. The branch's content is in main's history after the branch left.
 // A third history is kept although merged: a branch that had merged a side branch which main took only after it had squashed the branch.
 //
-// Four more are kept although merged, since git holds nothing that tells them from a commit that takes merged work back:
+// Six more are kept although merged, since git holds nothing that tells them from a commit that takes merged work back:
 // - the branch changed something and put it back before it was merged (also by taking main's version while it updated), and main changed that place since;
+// - the branch went back to an earlier version of a file and was merged that way, and merging it conflicts today;
+// - merging it conflicts today, and main removed or set back since a line that a later commit of the branch had brought;
 // - the branch rewrote one place more than once and main changed a line right beside it;
 // - the branch and main have several merge bases and the branch has work from before them;
 // - more than 1000 commits to judge.
@@ -762,6 +764,218 @@ it('risk:data-loss a change outside the net change of the branch, put back while
   keptOnConflict(h);
 });
 
+/** The file `big` with those lines changed. */
+const lineOf = (changed: Record<number, string> = {}) => ({ big: lines(changed) });
+
+/** `t` changes line 1, squash merged; it changes line 8, squash merged; then it takes the second change back, which nobody merges. */
+function twoSquashes(first: 'squash' | 'cherry-pick'): History {
+  const h = start();
+  h.commit(lineOf({ 1: 'A' }));
+  if (first === 'squash') squashed(h);
+  else {
+    h.on('main');
+    h.git('cherry-pick', 't');
+    h.on('t');
+  }
+  h.commit(lineOf({ 1: 'A', 8: 'B' }));
+  squashed(h);
+  h.commit(lineOf({ 1: 'A' }));
+  return h;
+}
+
+for (const first of ['squash', 'cherry-pick'] as const) {
+  it(`risk:data-loss the branch went back after a squash, the first change having reached main by ${first}, and main then edits that line: not proven`, () => {
+    const h = twoSquashes(first);
+    h.on('main');
+    h.commit(lineOf({ 1: 'M', 8: 'B' }));
+    keptOnConflict(h);
+  });
+}
+
+it('risk:data-loss the branch went back after it merged an older main, so it never held that file under its own commits: not proven', () => {
+  const h = start();
+  h.on('main');
+  const older = h.commit(lineOf({ 15: 'M' }));
+  h.on('t');
+  h.commit(lineOf({ 1: 'A' }));
+  h.on('main');
+  h.squash('t');
+  h.on('t');
+  h.commit(lineOf({ 1: 'A', 8: 'B' }));
+  h.on('main');
+  h.squash('t');
+  h.on('t');
+  h.merge(older);
+  h.commit(lineOf({ 1: 'A', 15: 'M' }));
+  h.on('main');
+  h.commit(lineOf({ 1: 'Z', 8: 'B', 15: 'M' }));
+  keptOnConflict(h);
+});
+
+it('risk:data-loss a file the branch added, changed and set back to its first form went back: not proven', () => {
+  const h = start();
+  h.commit({ added: 'one\n' });
+  squashed(h);
+  h.commit({ added: 'two\n' });
+  // main has the file already, so the second squash is solved by hand, with the branch's text
+  h.on('main');
+  h.squashAs('t', { added: 'two\n' });
+  h.on('t');
+  h.commit({ added: 'one\n' });
+  h.on('main');
+  h.commit({ added: 'three\n' });
+  keptOnConflict(h);
+});
+
+/** `main` edits line 2 of `big` after `t` was squash merged, so that merging `t` conflicts although every change of it was merged. */
+const honestConflicts: [string, () => History][] = [
+  ['three commits on one line', () => {
+    const h = start();
+    for (let i = 1; i <= 3; i++) h.commit(lineOf({ 2: `A${i}` }));
+    squashed(h);
+    h.on('main');
+    h.commit(lineOf({ 2: 'M' }));
+    return h;
+  }],
+  ['a file added by one commit and corrected by the next', () => {
+    const h = start();
+    h.commit({ added: 'one\n' });
+    h.commit({ added: 'two\n' });
+    squashed(h);
+    h.on('main');
+    h.commit({ added: 'three\n' });
+    return h;
+  }],
+  ['two commits, an update from main between them, one line', () => {
+    const h = start();
+    h.commit(lineOf({ 2: 'A1' }));
+    h.on('main');
+    h.commit({ other: 'other\n' });
+    h.on('t');
+    h.merge('main');
+    h.commit(lineOf({ 2: 'A2' }));
+    squashed(h);
+    h.on('main');
+    h.commit(lineOf({ 2: 'M' }));
+    return h;
+  }],
+];
+
+for (const [name, build] of honestConflicts) {
+  it(`risk:regression nothing went back, where the merge conflicts: ${name}: proven`, () => {
+    const h = build();
+    expect(h.adds()).toBe('conflict');
+    expect(h.proven()).toBe(true);
+  });
+}
+
+it('risk:regression a branch that went back and merged that is kept although merged, where the merge conflicts', () => {
+  const h = start();
+  for (const i of [1, 2, 1]) h.commit(lineOf({ 2: `A${i}` }));
+  squashed(h);
+  h.on('main');
+  h.commit(lineOf({ 2: 'M' }));
+  keptOnConflict(h);
+});
+
+// After a squash the branch takes main in, so an early commit that wrote a line differently from the last one conflicts with what main holds.
+it('risk:regression nothing is taken back: two commits on one line, a squash, main merged into the branch, main then editing far from it', () => {
+  const h = start();
+  h.commit(lineOf({ 4: 'd1' }));
+  h.commit(lineOf({ 4: 'd2' }));
+  squashed(h);
+  h.merge('main');
+  h.on('main');
+  h.commit(lineOf({ 4: 'd2', 15: 'M' }));
+  cleaned(h);
+});
+
+it('risk:regression nothing is taken back: a file added by one commit and corrected by the next, a squash, then main merged into the branch', () => {
+  const h = start();
+  h.commit({ added: lines({ 4: 'd1' }) });
+  h.commit({ added: lines({ 4: 'd2' }) });
+  squashed(h);
+  h.merge('main');
+  h.on('main');
+  h.commit({ added: lines({ 4: 'd2', 15: 'M' }) });
+  cleaned(h);
+});
+
+it('risk:data-loss with git told to print its log in UTF-16, a merged file put back is still taken back', () => {
+  const h = start();
+  h.commit({ f: 'f1\n', g: 'g1\n' });
+  squashed(h);
+  h.commit({ f: 'f0\n' });
+  h.git('config', 'i18n.logOutputEncoding', 'UTF-16');
+  kept(h);
+});
+
+it('risk:data-loss with git told to print its log in UTF-16, the paths since the verified commit are still read', () => {
+  const h = start();
+  const verified = h.commit({ f: 'f1\n' });
+  const tip = h.commit({ g: 'g1\n' });
+  h.git('config', 'i18n.logOutputEncoding', 'UTF-16');
+  expect([...pathsSince(h.dir, verified, tip)]).toEqual(['g']);
+});
+
+// The commit that held the merged content wrote it under the file's earlier name, which neither `main` nor the tip holds any more.
+it('risk:data-loss a merged change taken back and the file then renamed by the branch: taken back', () => {
+  const h = start();
+  h.commit({ big: lines({ 2: 'A' }) });
+  squashed(h);
+  h.commit({ big: lines() });
+  h.git('mv', 'big', 'moved');
+  h.commit({});
+  h.git('mv', 'moved', 'moved-again');
+  h.commit({});
+  // the second squash follows the move and keeps what main holds of line 2: the return to the first text never reaches main
+  squashed(h);
+  expect(h.git('ls-tree', '--name-only', 'main').split('\n'), 'main holds the file under its last name only').not.toContain('big');
+  kept(h);
+});
+
+// Merging adds nothing: the new name and the old one are two files to git, and only the commit before the removal shows that they were one.
+it('risk:data-loss a merged file the branch then deletes, after main renamed it and before git can see the rename from the fork: taken back', () => {
+  const h = start();
+  h.commit({ added: 'added\n' });
+  squashed(h);
+  h.on('main');
+  h.git('mv', 'added', 'moved');
+  h.commit({});
+  h.on('t');
+  h.remove('added');
+  h.commit({});
+  kept(h);
+});
+
+// The file the tip holds is one main wrote itself, and it undoes merged work: no earlier commit of the branch held it byte for byte.
+it('risk:data-loss the branch copied a line of main by hand and took merged work back, and the merge conflicts: not proven', () => {
+  const h = start();
+  h.commit(lineOf({ 1: 'A' }));
+  squashed(h);
+  h.on('main');
+  h.commit(lineOf({ 1: 'A', 15: 'M' }));
+  h.on('t');
+  h.commit(lineOf({ 1: 'A', 8: 'B' }));
+  h.on('main');
+  h.squash('t');
+  h.on('t');
+  h.commit(lineOf({ 1: 'A', 15: 'M' }));
+  h.on('main');
+  h.commit(lineOf({ 1: 'Z', 8: 'B', 15: 'M' }));
+  keptOnConflict(h);
+});
+
+it('risk:regression kept although merged: main removed a line a later commit brought and edited another, where the merge conflicts', () => {
+  const h = start();
+  h.commit(lineOf({ 2: 'A' }));
+  h.commit(lineOf({ 2: 'A', 8: 'B' }));
+  squashed(h);
+  h.on('main');
+  h.commit(lineOf({ 2: 'M' }));
+  keptOnConflict(h);
+});
+
 it('risk:data-loss the paths since the verified commit hold a file changed and put back', () => {
   const h = start();
   const verified = h.commit({ f: 'f1\n' });
@@ -929,6 +1143,19 @@ const honest: [string, () => History][] = [
     h.commit({ g: 'g2\n' });
     h.merge('task');
     squashed(h);
+    return h;
+  }],
+  ['main reverting, after the squash, a change of another line of work that the update had brought', () => {
+    const h = start();
+    h.commit({ big: lines({ 2: 'A' }) });
+    h.on('main');
+    h.commit({ g: 'theirs\n' });
+    h.on('t');
+    h.merge('main');
+    h.commit({ big: lines({ 2: 'A2' }) });
+    squashed(h);
+    h.on('main');
+    h.commit({ g: 'g0\n', big: lines({ 2: 'A2', 15: 'M' }) });
     return h;
   }],
   ['changed and put back before the merge, main not touching that file', () => {

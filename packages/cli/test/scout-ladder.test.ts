@@ -163,10 +163,11 @@ it('risk:regression a store that does not parse is replaced and the check still 
 }, 120_000);
 
 // What a stopped process or a hand edit can leave. Each row damages a store that holds two attempts; `sameReply` checks the last reply again, the case in which the stored step is printed as it is.
-const DAMAGED: [string, (entry: Record<string, any>) => void, boolean][] = [
+type Stored = { attempts: unknown[]; last: unknown };
+const DAMAGED: [string, (entry: Stored) => void, boolean][] = [
   ['an attempt that is null', (e) => (e.attempts = [null]), false],
   ['a last step that is null', (e) => (e.last = null), false],
-  ['an attempt that has no date', (e) => delete e.attempts[0].at, false],
+  ['an attempt that has no date', (e) => delete (e.attempts[0] as { at?: string }).at, false],
   ['a last step that is a retry with no rung', (e) => (e.last = { kind: 'retry' }), true],
 ];
 

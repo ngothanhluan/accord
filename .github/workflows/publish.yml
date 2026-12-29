@@ -99,7 +99,9 @@ jobs:
     # job already passed and the registry's cache, not the package, is the cause. When the last
     # attempt could not reach the registry, the warning and the summary line say so and name the
     # network code, and npx's last output is printed, so a registry outage that lasted the whole
-    # wait reads as one in the log and the summary.
+    # wait reads as one in the log and the summary. A registry that is busy, or that does not yet serve
+    # this release's archive, is waited out as well. When the last attempt still got 404 for that
+    # archive, the soft end says so and not that the version is slow to show: it cannot be installed.
     runs-on: ubuntu-latest
     # Above the wait budget (SMOKE_BUDGET, 900 s) plus one capped call (120 s) and one pause (15 s),
     # about 17 minutes: the loop is bounded by time, so a slow registry ends the step soft before this
@@ -158,8 +160,13 @@ jobs:
           tried=0
           # The registry's URL form of the package name, for the E404 that names this package.
           encoded="${PKG/\//%2f}"
+          # This release's own two requests, for the answers that mean wait: this package's page, and
+          # the archive of this version, whose file name is the package name without its scope.
+          page="GET https://registry.npmjs.org/${encoded}"
+          archive="GET https://registry.npmjs.org/${PKG}/-/${PKG##*/}-${VERSION}.tgz"
+          nl=$'\n'
           # What the last retried attempt was, kept for the soft end after the loop: its class
-          # (not-visible or network), its whole output, and for network its npm error code.
+          # (not-visible, archive-404 or network), its whole output and its npm error code.
           last=''
           last_out=''
           last_code=''
@@ -183,6 +190,39 @@ jobs:
               echo "resolved, but printed '${out}' not '${VERSION}'" >&2
               exit 1
             fi
+            # Three answers mean wait when npm names one of this release's own requests: 404, 429 or
+            # 503 (E404, E429, E503) for the archive of this version, and 429 or 503 for this
+            # package's page. The same answers for another package's page or archive are not this
+            # release being slow (a dependency that is missing or a registry path that is wrong stays
+            # so), and they fail below. An address counts only when a space or the end of its line
+            # follows it, so another version or a longer name does not match.
+            busy=''
+            for name in E404 E429 E503; do
+              if grep -Fq "npm error code ${name}" <<<"$out"; then
+                busy="$name"
+                break
+              fi
+            done
+            what=''
+            if [ -n "$busy" ]; then
+              lines="${out//$nl/ $nl} "
+              if grep -Fq "${archive} " <<<"$lines"; then
+                what="this release's archive"
+              elif [ "$busy" != 'E404' ] && grep -Fq "${page} " <<<"$lines"; then
+                what="this package's page"
+              fi
+            fi
+            # Asked before the next check: npm may add "is not in this registry" to a 404 for the
+            # archive, and that attempt must still be remembered as a missing archive.
+            if [ -n "$what" ]; then
+              echo "attempt ${attempt}: not visible yet: npm error code ${busy} for ${what}"
+              last='not-visible'
+              [ "$busy" = 'E404' ] && last='archive-404'
+              last_out="$out"
+              last_code="$busy"
+              sleep "$interval"
+              continue
+            fi
             # Not visible yet: fixed-string matches bound to this package and version. A missing
             # dependency raises ETARGET too, and another package's E404 names another URL (the
             # trailing space keeps a longer package name from matching); neither is this release.
@@ -198,7 +238,8 @@ jobs:
               echo "attempt ${attempt}: not visible yet: ${why}"
               last='not-visible'
               last_out="$out"
-              last_code=''
+              last_code=$(grep -oE 'npm error code [A-Z0-9_]+' <<<"$out" | head -1)
+              last_code="${last_code##* }"
               sleep "$interval"
               continue
             fi
@@ -226,8 +267,14 @@ jobs:
             echo "npx output of the last attempt:"
             echo "$last_out"
             echo "${PKG}@${VERSION}: publish passed, version not visible yet after ${tried} attempts; the last attempt could not reach the registry (network error ${last_code}); this is not a failed release" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          elif [ "$last" = 'archive-404' ]; then
+            gone='the archive of this version answered 404 to the last attempt; it cannot be installed until it answers, so look at the package page before you announce the release'
+            echo "::warning title=archive answered 404::${PKG}@${VERSION} was published, but after ${tried} attempts ${gone}"
+            echo "${PKG}@${VERSION}: publish passed, but after ${tried} attempts ${gone}" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
           else
-            echo "::warning title=not visible yet::${PKG}@${VERSION} was published but was not visible after ${tried} attempts"
-            echo "${PKG}@${VERSION}: publish passed, version not visible yet after ${tried} attempts; this is not a failed release" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+            said=''
+            [ -n "$last_code" ] && said=" (last answer: ${last_code})"
+            echo "::warning title=not visible yet::${PKG}@${VERSION} was published but was not visible after ${tried} attempts${said}"
+            echo "${PKG}@${VERSION}: publish passed, version not visible yet after ${tried} attempts${said}; this is not a failed release" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
           fi
           exit 0

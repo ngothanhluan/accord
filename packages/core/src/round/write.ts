@@ -140,8 +140,12 @@ const unclosedComment = (s: string): boolean => {
   return open >= 0 && s.indexOf('-->', open + 4) < 0;
 };
 
-/** A reply's free text as one segment of a record line: the record's own separator inside it would add a segment, so it is written as a hyphen. */
-const segmentText = (s: string): string => s.replaceAll(' — ', ' - ').trim();
+// The record's separator is an em dash between two spaces, and the reader takes an HTML comment out before it splits. So an em dash that stands alone in a reply's or an answer's text is one that has, on each side, the
+// edge of the text, a space of any kind or a comment marker (the end of a comment before it, the start of one after it). Each side is looked at and not taken, so two dashes in a row are both found.
+const LONE_DASH = /(?<=^|\s|-->)—(?=$|\s|<!--)/g;
+
+/** A reply's free text as one segment of a record line: a dash that could become the record's own separator would add a segment, so it is written as a hyphen. */
+const segmentText = (s: string): string => s.replace(LONE_DASH, '-').trim();
 
 const READ_AS = '<n>. <Must|Should|Nice> — <lens> — <finding> — <path>[:<line>] or none';
 
@@ -243,7 +247,7 @@ function scanReply(reply: string, review: boolean, earlierKinds = false, ownMark
             block = undefined;
             return;
           }
-          block = { line, severity, text: segmentText(parts.slice(1, -1).join(' — ')), place: parts[parts.length - 1], ...(klass === undefined ? {} : { klass }), marks: [] };
+          block = { line, severity, text: segmentText(parts.slice(1, -1).join(' — ')), place: segmentText(parts[parts.length - 1]), ...(klass === undefined ? {} : { klass }), marks: [] };
         }
         out.findings.push(block);
         return;
@@ -577,8 +581,8 @@ function endHolds(cycle: RoundCycle, f: RoundFinding, round: number): boolean {
 
 /** Free text as one segment of a record line: control characters dropped, a newline read as a space, the separator written as a hyphen; `quoted` also turns a double quote into a single one. */
 const segment = (s: string, quoted = false): string => {
-  // spaces are collapsed first, and every dash that stands alone is replaced: two in a row, or one between other spaces, would otherwise leave a separator behind
-  const t = clean(s.replace(/[\r\n\t]+/g, ' ')).replace(/\s+/g, ' ').trim().replace(/(?<![^ ])—(?![^ ])/g, '-');
+  // spaces are collapsed first, then every dash that stands alone is replaced, as in a reply's text
+  const t = clean(s.replace(/[\r\n\t]+/g, ' ')).replace(/\s+/g, ' ').trim().replace(LONE_DASH, '-');
   return quoted ? t.replaceAll('"', "'") : t;
 };
 

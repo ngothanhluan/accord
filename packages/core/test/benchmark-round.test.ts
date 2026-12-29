@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -486,4 +487,47 @@ it('risk:regression the benchmark skips a retired agent whose rendered file is g
   } finally {
     rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });
   }
+});
+
+const NO_ARMS = 'arms must be a list of at least one model and effort';
+const scoutRound = {
+  agent: 'accord-scout', arms: [{ model: 'haiku', effort: 'low' }], runs: 1, judges: 0,
+  prices: { haiku: 1 }, pricesAt: '2026-11-02', samples: [1],
+};
+
+it('risk:regression a round definition without arms is refused, and so is a part of round r3 without arms', async () => {
+  const { checkRound } = (await import(new URL('../../../scripts/round.mjs', import.meta.url).href)) as { checkRound: (name: string, def: unknown) => string[] };
+  const { checkR3, R3_DEFAULTS } = (await import(new URL('../../../scripts/r3-round.mjs', import.meta.url).href)) as { checkR3: (def: unknown, defaults: unknown) => string[]; R3_DEFAULTS: unknown };
+  expect(checkRound('r2-scout', scoutRound)).toEqual([]);
+  for (const arms of [[], undefined, {}]) expect(checkRound('r2-scout', { ...scoutRound, arms }), JSON.stringify(arms)).toEqual([NO_ARMS]);
+  expect(checkRound('r2-scout', { ...scoutRound, arms: [], runs: 0 })[0]).toBe(NO_ARMS);
+  const rounds = JSON.parse(readFileSync(join(root, 'scripts', 'benchmark-rounds.json'), 'utf8')) as { rounds: { r3: { parts: { scout: { arms?: unknown } } } } };
+  const r3 = rounds.rounds.r3;
+  delete r3.parts.scout.arms;
+  expect(checkR3(r3, R3_DEFAULTS)).toContain(`part scout: ${NO_ARMS}`);
+});
+
+it('risk:regression the plan command refuses a round without arms before it writes anything', () => {
+  const tmp = realpathSync.native(mkdtempSync(join(tmpdir(), 'bench-')));
+  const t = tmp.replaceAll('\\', '/');
+  try {
+    const repo = t + '/repo';
+    mkdirSync(repo + '/scripts', { recursive: true });
+    mkdirSync(t + '/home');
+    execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: repo });
+    writeFileSync(repo + '/scripts/benchmark-rounds.json', JSON.stringify({ rounds: { 'r9-empty': { ...scoutRound, arms: [] } } }));
+    const out = spawnSync(process.execPath, [join(root, 'scripts', 'benchmark.mjs'), '--round', 'r9-empty', '--plan'], { cwd: repo, encoding: 'utf8', env: { ...process.env, HOME: t + '/home', USERPROFILE: t + '/home' } });
+    expect(out.stderr).toBe(NO_ARMS + '\n');
+    expect(out.status).toBe(2);
+    // No bench folder, so no state file, no worktree and no brief.
+    expect(existsSync(t + '/accord-bench')).toBe(false);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });
+  }
+}, 120_000);
+
+it('risk:regression the message on an agent that round 1 does not have counts the agents it does have', async () => {
+  const { checkSamples, ROLES } = (await import(new URL('../../../scripts/round.mjs', import.meta.url).href)) as { checkSamples: (l: unknown) => string[]; ROLES: Record<string, string> };
+  const agents = Object.keys(ROLES);
+  expect(checkSamples(listOf([...agents, 'accord-debugger']))).toContain(`agent outside the ${agents.length} of round 1: accord-debugger`);
 });

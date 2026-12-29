@@ -1043,7 +1043,8 @@ export function mainBench(repo) {
 // The sample's true file list (D-03): the files modified or deleted by each first-parent merge into the default branch whose
 // subject names `t/<ticket>` (the id ends there: `t/ST-LN-8` is not `t/ST-LN-81`), merge base to branch tip, renames off,
 // kept where tracked at `base`, sorted. Null when the ticket has no such merge. Computed by script, never edited.
-export function truthOf(repo, ticket, base) {
+// A merge that cannot be read is left out of the list, and one line about it goes to `skipped`.
+export function truthOf(repo, ticket, base, skipped = (line) => process.stderr.write(line + '\n')) {
   const ref = defaultRef(repo);
   if (!ref) return null;
   const named = new RegExp(`(?<![A-Za-z0-9_-])t/${esc(ticket)}(?![A-Za-z0-9_-])`);
@@ -1057,7 +1058,12 @@ export function truthOf(repo, ticket, base) {
       const tip = `${sha}^2`;
       const from = gitIn(repo, ['merge-base', `${sha}^1`, tip]).trim();
       names = gitIn(repo, ['diff', '--name-only', '-z', '--no-renames', '--diff-filter=MD', from, tip, '--']).split('\0').filter(Boolean);
-    } catch { continue; }
+    } catch (e) {
+      // `merge-base` exits 1 and says nothing when the two sides share no commit.
+      const why = String(e.stderr ?? '').trim().split('\n')[0] || (e.status === 1 ? 'no common commit' : e.message.split('\n')[0]);
+      skipped(`skipped merge ${sha.slice(0, 12)} of t/${ticket}: ${why}`);
+      continue;
+    }
     for (const f of names) files.add(f);
   }
   const existing = new Set(gitIn(repo, ['ls-tree', '-r', '-z', '--name-only', base]).split('\0').filter(Boolean));
@@ -1190,7 +1196,8 @@ export function runNamedPlan(repo, name) {
       }
     }
     rows = rows.filter((r) => !dropped.has(r.n));
-    if (!rows.length) { save(); return err('no sample left'); }
+    // Nothing to dispatch: the plan saved before stays as it was.
+    if (!rows.length) return err('no sample left');
     state.rows = rows;
     save();
     process.stdout.write(dispatchTable(rows, name));

@@ -1,9 +1,9 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 
 type Run = { dispatch: { prompt: string; cwd: string; ts: number }; reads: { path: string; text: string }[] };
 type Sample = Record<string, unknown>;
@@ -203,6 +203,73 @@ it('risk:regression a sample whose run read a file under root that differs from 
     expect(snapshotSample(repo, sample, late, t + '/bench').problems).toEqual([]);
     expect(snapshotSample(repo, sample, { ...run, reads: [{ ...run.reads[0], wrote: true }] }, t + '/bench2').problems).toEqual([]);
     expect(JSON.parse(readFileSync(t + '/bench/samples/critic-1/root-reads.json', 'utf8'))).toEqual([]);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });
+  }
+}, 120_000);
+
+// A repository whose main branch holds base B and then one merge for each name in `parts`, in that order: each changes the file of the same place and names t/T-1.
+function mergedRepo(repo: string, parts: string[]) {
+  const git = (...a: string[]) => execFileSync('git', ['-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false', ...a], { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  mkdirSync(repo, { recursive: true });
+  git('init', '-q', '-b', 'main');
+  for (const part of parts) writeFileSync(join(repo, part + '.js'), 'old\n');
+  git('add', '.');
+  git('commit', '-q', '--no-verify', '-m', 'base');
+  const base = git('rev-parse', 'HEAD');
+  const merges = parts.map((part) => {
+    git('checkout', '-q', '-b', 'work-' + part);
+    writeFileSync(join(repo, part + '.js'), 'new\n');
+    git('commit', '-q', '-a', '--no-verify', '-m', 'work on ' + part);
+    const tip = git('rev-parse', 'HEAD');
+    git('checkout', '-q', 'main');
+    git('merge', '--no-ff', '-q', '-m', `Merge branch t/T-1, part ${part}`, 'work-' + part);
+    return { tip, sha: git('rev-parse', 'HEAD') };
+  });
+  return { base, merges };
+}
+
+it('risk:regression a merge whose second parent cannot be read is named on stderr, in log order, and the other merges still count', async () => {
+  const { truthOf } = (await import(new URL('../../../scripts/benchmark.mjs', import.meta.url).href)) as { truthOf: (repo: string, ticket: string, base: string) => string[] | null };
+  const tmp = realpathSync.native(mkdtempSync(join(tmpdir(), 'bench-')));
+  const said: string[] = [];
+  try {
+    const repo = join(tmp, 'repo');
+    // The readable merge is the oldest: a commit that cannot be read also stops the merge base of every merge after it.
+    const { base, merges } = mergedRepo(repo, ['one', 'two', 'three']);
+    for (const { tip } of [merges[1]!, merges[2]!]) rmSync(join(repo, '.git', 'objects', tip.slice(0, 2), tip.slice(2)), { force: true });
+    const spy = vi.spyOn(process.stderr, 'write').mockImplementation((text) => { said.push(String(text)); return true; });
+    let got: string[] | null;
+    try { got = truthOf(repo, 'T-1', base); } finally { spy.mockRestore(); }
+    expect(got).toEqual(['one.js']);
+    // The log lists the newest merge first.
+    expect(said).toHaveLength(2);
+    expect(said[0]).toMatch(new RegExp(`^skipped merge ${merges[2]!.sha.slice(0, 12)} of t/T-1: \\S.*\n$`));
+    expect(said[1]).toMatch(new RegExp(`^skipped merge ${merges[1]!.sha.slice(0, 12)} of t/T-1: \\S.*\n$`));
+  } finally {
+    rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });
+  }
+}, 120_000);
+
+it('risk:data-loss a plan with no sample left says so and keeps the saved state byte for byte', () => {
+  const tmp = realpathSync.native(mkdtempSync(join(tmpdir(), 'bench-')));
+  const t = tmp.replaceAll('\\', '/');
+  try {
+    const repo = t + '/repo';
+    mkdirSync(repo + '/scripts', { recursive: true });
+    mkdirSync(t + '/home');
+    execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: repo });
+    // No sample list at all, so the only sample of the round is left out.
+    writeFileSync(repo + '/scripts/benchmark-rounds.json', JSON.stringify({ rounds: { 'r9-none': { agent: 'accord-scout', arms: [{ model: 'haiku', effort: 'low' }], runs: 1, judges: 0, prices: { haiku: 1 }, pricesAt: '2026-11-02', samples: [1] } } }));
+    const stateFile = t + '/accord-bench/round-r9-none.json';
+    const saved = Buffer.from('{"rows":[{"tag":"scout-1-haiku-low-1"}], "leftOut":{}}\n');
+    mkdirSync(t + '/accord-bench');
+    writeFileSync(stateFile, saved);
+    const out = spawnSync(process.execPath, [fileURLToPath(new URL('../../../scripts/benchmark.mjs', import.meta.url)), '--round', 'r9-none', '--plan'], { cwd: repo, encoding: 'utf8', env: { ...process.env, HOME: t + '/home', USERPROFILE: t + '/home' } });
+    expect(out.stdout).toContain('left out: accord-scout 1: no sample 1');
+    expect(out.stderr).toBe('no sample left\n');
+    expect(out.status).toBe(2);
+    expect(readFileSync(stateFile).equals(saved), readFileSync(stateFile, 'utf8')).toBe(true);
   } finally {
     rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });
   }

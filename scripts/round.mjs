@@ -45,6 +45,8 @@ export function checkRound(name, def) {
   def = def && typeof def === 'object' ? def : {};
   if (typeof def.agent !== 'string' || !NAMED_AGENTS.includes(def.agent)) out.push(`agent ${def.agent} is not a benchmark agent`);
   const arms = Array.isArray(def.arms) ? def.arms : [];
+  // A round with no arm would prepare samples and then find nothing to run; it is the first problem named.
+  if (!arms.length) out.unshift('arms must be a list of at least one model and effort');
   const seen = new Set(), twice = new Set(), models = [];
   arms.forEach((arm, i) => {
     let ok = true;
@@ -83,7 +85,7 @@ export function checkSamples(list) {
   const out = [];
   if (list?.round !== 1) out.push('round must be 1');
   const samples = Array.isArray(list?.samples) ? list.samples : [];
-  for (const a of new Set(samples.map((s) => s.agent))) if (!(a in ROLES)) out.push(`agent outside the nine: ${a}`);
+  for (const a of new Set(samples.map((s) => s.agent))) if (!(a in ROLES)) out.push(`agent outside the ${Object.keys(ROLES).length} of round 1: ${a}`);
   for (const a of Object.keys(ROLES)) {
     const ns = samples.filter((s) => s.agent === a).map((s) => s.n).sort();
     if (ns.join() !== '1,2,3,4,5') out.push(`${a} needs samples n 1 to 5 exactly once each, has [${ns.join(',')}]`);

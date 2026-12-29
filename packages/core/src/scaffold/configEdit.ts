@@ -2,6 +2,9 @@
 // cannot edit safely gives undefined. yaml's document model finds and changes the key, then only the lines that
 // changed are spliced into the original text, so every comment, quote and flow style elsewhere survives byte for byte
 // (re-serialising the whole document would pad every flow list or every flow map, one of the two, never neither).
+// A change that cannot be placed so is written by the document model as a whole, and lines elsewhere may then be laid out
+// anew. Two cases do that: the unedited document, as yaml writes it, differs from the original in more than whitespace, so
+// the two do not line up line for line; or the spliced text does not parse to exactly what the edited document holds.
 import { Document, Scalar, isMap, isScalar, isSeq, parse, parseDocument } from 'yaml';
 import type { Node } from 'yaml';
 import configSchema from '../../schemas/config.schema.json' with { type: 'json' };

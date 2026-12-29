@@ -13,15 +13,15 @@ The owner's words that close a finding go in with `accord record mark <id> <roun
 from an older accord write `withdrawn`, `repeated as <round>.<n>` or `open, owner: "<words>"` by hand, over the state.
 When `accord round <id> --plan` refuses a line of `plan-review.md`, rewrite only how that line is written, never a severity, state or risk.
 A finding stays `open` or `unverified` until a critic lists it after `fixed:` or `withdrawn:`, or the owner drops it; the planner's word alone closes
-nothing. A round with no findings is `No findings`. Only the sections after the last `## Closed` line count; step 8 of the skill appends that line.
+nothing. A round with no findings is `No findings`. Only the sections after the last `## Closed` line count; step 8 of the skill closes the record with `accord record close`.
 
 ## The count
 
-Before each round, and before step 8 of the skill appends `## Closed`, run `accord round <id> --plan`. Start each round on exit 0, follow the cap it prints and state no count of rounds of your own;
+Before each round, and before step 8 of the skill closes the record, run `accord round <id> --plan`. Start each round on exit 0, follow the cap it prints and state no count of rounds of your own;
 it counts only the rounds after the last `## Closed` line. A scoped re-check runs only when it also prints `Re-check: <round>.<n>, ...`, and its critic then checks only the fixes it lists.
 It prints `stop: report to owner` when no round may follow. On `stop: report to owner`, report what it prints to the owner as `./ask.md` says, with the choices it prints
-(change course, accept the open findings, or allow more rounds), and write the owner's answer in the form it prints. A round the owner allows after the stop that reports no findings clears it. Never append `## Closed` while a stop holds.
-On a `refused:` that says the loop has ended, the loop is over: go to step 7 of the skill, or at step 8 append `## Closed`. On any other `refused:`, fix what it names and run it again.
+(change course, accept the open findings, or allow more rounds), and write the owner's answer in the form it prints. A round the owner allows after the stop that reports no findings clears it. Never close the record while a stop holds.
+On a `refused:` that says the loop has ended, the loop is over: go to step 7 of the skill, or at step 8 close the record. On any other `refused:`, fix what it names and run it again.
 
 ## The rounds
 

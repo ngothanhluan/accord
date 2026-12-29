@@ -1831,7 +1831,7 @@ it('risk:regression the review lane S and plan critique skills ask accord round 
     ...missing(stagePath('plan', 'critique'), [
       '`accord round <id> --plan`',
       'stop: report to owner',
-      'before step 8 of the skill appends `## Closed`',
+      'before step 8 of the skill closes the record',
       "or on the owner's acceptance after a stop",
       'On a `refused:` that says the loop has ended',
     ]),

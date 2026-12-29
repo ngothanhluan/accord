@@ -244,11 +244,11 @@ it('risk:regression review-security.md records a missing security review for any
     reviewFileIssues(
       'security',
       [
-        '\`accord round\` and \`accord gate done\` refuse a round whose package had triggers and whose section lacks \`Security: lens security ran\`, naming the triggers.',
+        '`accord round` and `accord gate done` refuse a round whose package had triggers and whose section lacks `Security: lens security ran`, naming the triggers.',
         'When that round is the last one and no verdict follows it, record the reply as step 3 says.',
-        'Otherwise \`--append\` cannot reach it: once the reviewer has run, write \`Security: lens security ran\` into that round\'s section by hand, in place of a \`Security: no pattern matched\` line.',
-        'with no verdict after the last round, record them with \`accord record round <id> <reply file> --append\`, without \`--lens\`',
-        'when a verdict follows the last round, a Must or Should of the reply is a failure found at verify, and \`./failure.md\` says how it goes on.',
+        'Otherwise `--append` cannot reach it: once the reviewer has run, write `Security: lens security ran` into that round\'s section by hand, in place of a `Security: no pattern matched` line.',
+        'with no verdict after the last round, record them with `accord record round <id> <reply file> --append`, without `--lens`',
+        'when a verdict follows the last round, a Must or Should of the reply is a failure found at verify, and `./failure.md` says how it goes on.',
       ],
       ['record its reply as step 3 says, and commit'],
     ),

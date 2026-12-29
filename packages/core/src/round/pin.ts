@@ -409,6 +409,11 @@ export const PLAN_TOP_CODE_FROM = '0.40.0';
  */
 export const FINAL_SECURITY_FROM = '0.40.0';
 
+/**
+ * The release from which `accord record verdict <id> converged` and `accord gate done` refuse a review cycle that ends `verdict: converged` while a Must is open. A ticket claimed under a pin below it keeps the verdict as it was. Read only through claimPinBefore. It stands above the CLI's version until the release; the release pull request sets it to the shipped version if another release ships first.
+ */
+export const CONVERGED_MUST_FROM = '0.40.0';
+
 /** True only when `pin` is a plain x.y.z below `from` and, when `basePin` is a plain x.y.z, not below `basePin`: the rules before `from` hold. */
 export function pinBefore(from: string, pin: string | undefined, basePin?: string): boolean {
   if (pin === undefined || !PLAIN.test(pin) || compare(pin, from) >= 0) return false;

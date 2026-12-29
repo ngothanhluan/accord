@@ -73,7 +73,7 @@ const RANK: Record<RoundFinding['severity'], number> = { Nice: 0, Should: 1, Mus
  * True when `round` (round 1 of the next cycle) reports the NOT ADDRESSED finding `f` again: a finding at least as severe, located in `f`'s file or in the file its
  * `not addressed:` answer names. `carried from` names a round of the same cycle only, so across a cycle the file and the severity are the match.
  */
-const reportedAgain = (round: { findings: readonly RoundFinding[] }, f: RoundFinding): boolean =>
+export const reportedAgain = (round: { findings: readonly RoundFinding[] }, f: RoundFinding): boolean =>
   round.findings.some(
     (x) => RANK[x.severity] >= RANK[f.severity] && x.file !== undefined && ((x.file === f.file && x.repo === f.repo) || (x.file === f.notAddressed?.file && x.repo === f.notAddressed?.repo)),
   );

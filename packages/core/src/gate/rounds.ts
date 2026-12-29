@@ -1,7 +1,7 @@
 // ST-LN-17 AC-3, AC-4: Done and the plan gate read the round records. A round run past the cap or past a stop,
 // a stop the owner has not lifted, and a record accord cannot read each fail, so the cap and the stop hold in
 // every tool and not only where a session asked `accord round`.
-import { allowancesOf, capRulesOf, cycleState, deferredFor, openRisks, planStopOf, recordProblems, roundCount, sliceNote, sliceOffset } from '../round/next.js';
+import { allowancesOf, capRulesOf, convergedOverMust, cycleState, deferredFor, openRisks, planStopOf, recordProblems, roundCount, sliceNote, sliceOffset } from '../round/next.js';
 import { judgeBlocking, judgeProblems, judgeWaitingReason } from '../round/judge.js';
 import { adversarialAsks, lensAsks } from '../round/lens.js';
 import { ownerDecisionLine, ownerUnreadNote } from '../round/owner.js';
@@ -43,6 +43,8 @@ function check(snapshot: RepoSnapshot, id: string, kind: RoundKind): GateDraft[]
     rec.cycles.forEach((_, c) => {
       for (const w of judgeBlocking(snapshot, id, c)) add(w.f.line, judgeWaitingReason([w.name]));
     });
+    // Held here and by `accord record verdict`, not in recordProblems: `accord record round`, `accord record mark` and `accord round` read that list without the lens facts, where a warn finding would read as a built-in Must.
+    for (const p of convergedOverMust(snapshot, id)) add(p.line, p.atDone);
   }
 
   const all = allowancesOf(snapshot, id, kind);

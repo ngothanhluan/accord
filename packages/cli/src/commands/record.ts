@@ -5,12 +5,13 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { ACCEPTED_RISK_FROM, ADVERSARIAL_LENS_FROM, AMBIGUOUS_FROM, answersClosed, appendClosed, appendRound, appendVerdict, BUILT_IN_LENS_NAMES, BUSINESS_RULES_FILE, claimPinBefore, CONVENTIONS_FILE, DOES_NOT_HOLD_FROM, FIX_REPORT_KEY_FROM, GENERIC_KINDS_FROM, GLOSSARY_FILE, isRunnableLens, JUDGE_FROM, JUDGE_PLACE_FROM, LENS_MARK_FROM, LENS_SECTION_FROM, LENSES_FROM, mapLayoutOf, mapPathOf, markFinding, NO_NICE_FROM, parseLens, parseRounds, pendingAddedCode, planRoundKind, recordProblems, SECURITY_TRIGGER_FROM, securityExempt, SLICE_CHECKS_FROM, SMELL_LENS_FROM, splitPlace, stageOff, workOf } from '@accord-dev/accord-core';
+import { ACCEPTED_RISK_FROM, ADVERSARIAL_LENS_FROM, AMBIGUOUS_FROM, answersClosed, appendClosed, appendRound, appendVerdict, BUILT_IN_LENS_NAMES, BUSINESS_RULES_FILE, claimPinBefore, CONVENTIONS_FILE, CONVERGED_MUST_FROM, convergedOverMust, cycleOpen, DOES_NOT_HOLD_FROM, FIX_REPORT_KEY_FROM, GENERIC_KINDS_FROM, GLOSSARY_FILE, isRunnableLens, JUDGE_FROM, JUDGE_PLACE_FROM, LENS_MARK_FROM, LENS_SECTION_FROM, LENSES_FROM, mapLayoutOf, mapPathOf, markFinding, NO_NICE_FROM, parseLens, parseRounds, pendingAddedCode, planRoundKind, recordProblems, SECURITY_TRIGGER_FROM, securityExempt, SLICE_CHECKS_FROM, SMELL_LENS_FROM, splitPlace, stageOff, workOf } from '@accord-dev/accord-core';
 import type { DeliveredRule, Ledger, MarkAnswer, MarkFault, PlanKind, RepoSnapshot, RepoTip, RoundKind, RoundRecord } from '@accord-dev/accord-core';
 import { assertNoLink } from '../guard.js';
 import { withClaimPins } from '../load/claim-facts.js';
 import { readFixReportEntries } from '../load/fix-reports.js';
 import { defaultRefOf, UsageError, withReturnFacts } from '../load/fs.js';
+import { withLensFacts } from '../load/lens-facts.js';
 import { readLensFiles } from '../load/lens-files.js';
 import { takeLock } from '../load/lock.js';
 import { roundOneBase } from '../load/package-diff.js';
@@ -633,9 +634,15 @@ export function recordVerdict(ctx: CommandContext, id: string, value: string, wo
   if (value !== 'converged' && value !== 'accepted-by-owner') throw new UsageError(`${value} is no verdict: write converged, or accepted-by-owner "<the owner's words>"`);
   const claimed = withClaimPins(ctx.root, ctx.snapshot, id);
   const notChecked: NotChecked = new Map();
-  const check = checkerOf(ctx, factsFor(ctx, claimed, id, t), id, t, notChecked);
+  const facts = factsFor(ctx, claimed, id, t);
+  const check = checkerOf(ctx, facts, id, t, notChecked);
+  // A review record does not end converged over an open Must: the rule `accord gate done` holds (round/next.ts), asked before anything is written. Only this verdict on a ticket claimed at or after the cut-off reads the lenses.
+  const lenses = t.review && value === 'converged' && !claimPinBefore(claimed, id, CONVERGED_MUST_FROM) ? withLensFacts(ctx.root, facts, id) : undefined;
+  // only over a record whose last cycle has ended, so the record as it was holds none of these and each one of the record as it would read refuses the verdict
+  const overMust = (rec: RoundRecord) =>
+    lenses === undefined || cycleOpen(rec.cycles[rec.cycles.length - 1]) ? [] : convergedOverMust(withPlaceFacts(ctx.root, withRounds(lenses, id, t.kind, rec), id, notChecked), id);
   return locked(ctx, id, () => {
-    const result = appendVerdict(t.kind, textOf(ctx.root, t.record), value, words.length === 0 ? undefined : words.join(' '), { file: t.record, check: (rec) => check(rec) });
+    const result = appendVerdict(t.kind, textOf(ctx.root, t.record), value, words.length === 0 ? undefined : words.join(' '), { file: t.record, check: (rec) => [...check(rec), ...overMust(rec)] });
     if ('faults' in result) {
       printFaults(ctx, result.faults, t.record, t.ledger);
       return 1;

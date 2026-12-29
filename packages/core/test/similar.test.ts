@@ -98,3 +98,10 @@ describe('ticketFacts', () => {
     expect(facts.find((f) => f.id === 'D-1')).toMatchObject({ title: 'Export', status: 'archived' });
   });
 });
+
+describe('requestWords and a mark with no letter before it', () => {
+  it('risk:parsing the mark an emoji leaves before a word is taken off, and a mark inside or at the end of a word stays', () => {
+    expect(requestWords('⚠️Login broken')).toEqual(new Set(['login', 'broken']));
+    expect(requestWords('हिन्दी क्')).toEqual(new Set(['हिन्दी', 'क्']));
+  });
+});

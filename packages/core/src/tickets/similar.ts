@@ -26,11 +26,14 @@ export const STOP_WORDS: ReadonlySet<string> = new Set([
 
 /**
  * The distinct meaning-bearing words of `text`: lowercase and composed (NFC), so an accent stored as its own character gives the same word, split on every character that is not a letter,
- * a mark or a digit of any script, two characters or more, no stop word. Text without spaces between words, such as Japanese, stays limited: a whole run of characters is one word.
+ * a mark or a digit of any script, two characters or more, no stop word. A mark with no letter before it is left over from a sign such as an emoji and is taken off. Text without spaces between words, such as Japanese, stays limited: a whole run of characters is one word.
  */
 export function requestWords(text: string): Set<string> {
   const words = new Set<string>();
-  for (const w of text.toLowerCase().normalize('NFC').split(/[^\p{L}\p{M}\p{Nd}]+/u)) if (w.length >= 2 && !STOP_WORDS.has(w)) words.add(w);
+  for (const piece of text.toLowerCase().normalize('NFC').split(/[^\p{L}\p{M}\p{Nd}]+/u)) {
+    const w = piece.replace(/^\p{M}+/u, '');
+    if (w.length >= 2 && !STOP_WORDS.has(w)) words.add(w);
+  }
   return words;
 }
 

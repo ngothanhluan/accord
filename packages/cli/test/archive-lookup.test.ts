@@ -285,6 +285,14 @@ describe('archiveMatches', () => {
     expect(archiveMatches(repo, ['zebra'], 3)).toHaveLength(3);
     expect(archiveMatches(join(repo, 'no-such-folder'), ['zebra'])).toEqual([]);
   });
+  it('risk:regression a file that holds a searched word only inside a longer word takes none of the places, and one git grep still runs', () => {
+    const inside: Record<string, string> = { 'accord/archive/Z-1.md': 'экспорт на склад\n' };
+    for (let i = 1; i <= ARCHIVE_SIMILAR_CAP + 5; i++) inside[`accord/archive/A-${String(i).padStart(2, '0')}.md`] = `страна ${i}\n`;
+    const repo = searchable(undefined, inside);
+    greps.n = 0;
+    expect(archiveMatches(repo, ['на'])).toEqual(['Z-1']);
+    expect(greps.n).toBe(1);
+  });
 });
 
 describe('the duplicate check and an archived ticket', () => {
@@ -318,6 +326,18 @@ describe('the duplicate check and an archived ticket', () => {
     expect(r.code, r.out + r.err).toBe(2);
     expect(r.out).toContain(`similar: A-1 "${stored}" (archived)`);
     expect(readdirSync(join(repo, 'accord', 'tickets')).sort()).toEqual(before);
+  }, 120_000);
+
+  it('risk:regression a short Russian word finds the archived ticket that holds it, past files that hold it only inside a longer word', async () => {
+    const extra: Record<string, string> = { 'accord/config.yml': CONFIG + 'people:\n  "an@example.com": AN\ntitles:\n  language: any\n', 'accord/archive/Z-1.md': titled('Z-1', 'Экспорт на склад', { intent: 'Выгрузка строк.' }) };
+    for (let i = 1; i <= ARCHIVE_SIMILAR_CAP + 5; i++) {
+      const id = `A-${String(i + 1).padStart(2, '0')}`;
+      extra[`accord/archive/${id}.md`] = titled(id, `Страна ${i}`, { intent: 'Страна.' });
+    }
+    const repo = searchable(undefined, extra);
+    const r = await run(['new', 'ticket', '--lane', 'M', '--title', 'Отчёт на складе'], repo);
+    expect(r.out, r.err).toContain('similar: Z-1 "Экспорт на склад" (archived)');
+    expect(r.code, r.out + r.err).toBe(2);
   }, 120_000);
 
   it('risk:regression a title with no searchable word runs no archive search and finds no archived ticket', async () => {

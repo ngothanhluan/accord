@@ -758,7 +758,7 @@ function ticketTimesOn(root: string, ref: string): Map<string, number> {
 /**
  * The archive reminder. The tickets are the ones `accord archive` would move, selected from the default branch as that command reads it, whatever branch the person stands on, and each is aged
  * by the last commit there that touched it: the history of HEAD would give a branch behind main no age, or the age of an old commit. With no default ref both come from `view`, the picture of
- * this checkout. A finished ticket is immutable, so its last activity is the merge that finished it: the age counts from there, as for a draft, and the audit only reminds. A selected ticket
+ * this checkout, unless an origin exists whose default branch this clone does not know: `accord archive` refuses there, so nothing is named. A finished ticket is immutable, so its last activity is the merge that finished it: the age counts from there, as for a draft, and the audit only reminds. A selected ticket
  * with no age is counted, never dropped without a word, and a check that could not run says so and leaves the other gaps.
  */
 function archiveDue(root: string, view: RepoSnapshot | undefined, now: number, archiveAfterDays: string, facts: AuditFact[]): AuditGap[] {
@@ -777,6 +777,7 @@ function archiveDue(root: string, view: RepoSnapshot | undefined, now: number, a
         return { id, days: at === undefined ? undefined : Math.floor((now - at) / 86400) };
       });
     } else {
+      if (gitOk(root, ['remote', 'get-url', 'origin'])) return unread('the tickets of the default branch', ': origin has no default branch in this clone');
       if (view === undefined) return unread('the tickets of this checkout', '');
       due = selectArchive(view).move.map(({ id }) => ({ id, days: draftAge(view, id, now) }));
     }

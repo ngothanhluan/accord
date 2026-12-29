@@ -47,7 +47,8 @@ export function finishedWhy(def: RepoSnapshot, id: string): ArchiveWhy | undefin
  * - it is dropped and an unfinished live ticket still names it in depends_on, because location means finished and moving it would silently unblock that ticket;
  * - it is closed, is no epic, its records do not say done and an unfinished live ticket still names it in depends_on: moving it would unblock that ticket although nothing was finished. An epic
  *   is left out because it is never done by records, so a hold would make the epic and the ticket that depends on it wait for each other.
- * The unfinished ticket is one that is no candidate at all: a candidate that stays held is finished and no longer waits on anything. When the cycle-close pull request selects
+ * The unfinished ticket that waits is one that is no candidate at all, or a closed one of the last kind that a waiting ticket names: the hold follows a chain of them to its end, so none is
+ * unblocked by one that was put away unfinished. A candidate held for another reason is not waited for on its account. When the cycle-close pull request selects
  * from the state after its own edits, a goal epic it closed or dropped reads as closed or dropped here and moves with its finished children.
  */
 export function selectArchive(def: RepoSnapshot, stay: ReadonlyMap<string, string> = new Map()): { move: ArchiveMove[]; held: ArchiveHeld[] } {
@@ -63,7 +64,12 @@ export function selectArchive(def: RepoSnapshot, stay: ReadonlyMap<string, strin
     if (why !== undefined) candidates.set(id, why);
   }
   const inArchive = new Set(def.tree);
+  const unfinished = (id: string): boolean => candidates.get(id) === 'closed' && def.tickets[id].frontmatter?.type !== 'epic' && !isDone(def, id);
+  // The tickets that are no candidate come first, so an open dependant is the one a line names. The list grows while it is walked, so a chain is followed to its end, and no id is added twice, so a cycle ends.
   const staying = ids.filter((id) => def.tickets[id].frontmatter !== undefined && !candidates.has(id));
+  for (const id of staying) {
+    for (const dep of def.tickets[id].frontmatter?.depends_on ?? []) if (unfinished(dep) && !staying.includes(dep)) staying.push(dep);
+  }
 
   const move: ArchiveMove[] = [];
   for (const [id, why] of candidates) {
@@ -77,8 +83,7 @@ export function selectArchive(def: RepoSnapshot, stay: ReadonlyMap<string, strin
       const parent = fm?.parent;
       const epic = parent !== undefined && parent !== id && Object.hasOwn(def.tickets, parent) ? def.tickets[parent].frontmatter : undefined;
       if (parent !== undefined && epic !== undefined && !isTerminalStatus(epic.status)) return `its epic ${parent} is not closed or dropped`;
-      const unfinished = why === 'closed' && fm?.type !== 'epic' && !isDone(def, id);
-      if (why !== 'dropped' && !unfinished) return undefined;
+      if (why !== 'dropped' && !unfinished(id)) return undefined;
       const dependant = staying.find((other) => def.tickets[other].frontmatter?.depends_on?.includes(id) === true);
       if (dependant === undefined) return undefined;
       return why === 'dropped'

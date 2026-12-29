@@ -182,3 +182,12 @@ it('risk:regression with no default branch the audit selects from this checkout'
   expect(r.code, r.out).toBe(0);
   expect(dueLines(r.lines), r.out).toEqual([dueLine('D-1')]);
 });
+
+it('risk:regression with an origin whose default branch this clone does not know the check says so and names no ticket', async () => {
+  const repo = sandbox(finished('D-1'), CONFIG, 40);
+  gitRun(repo, 'remote', 'add', 'origin', join(repo, 'nowhere.git'));
+  const r = await audit(repo);
+  expect(r.code, r.out).toBe(0);
+  expect(dueFacts(r.lines), r.out).toEqual(['fact: archive-due: not checked (the tickets of the default branch could not be read: origin has no default branch in this clone)']);
+  expect(dueLines(r.lines), r.out).toEqual([]);
+});

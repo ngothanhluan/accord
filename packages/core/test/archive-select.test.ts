@@ -243,3 +243,49 @@ describe('finishedWhy and the stay map', () => {
     expect(picked.held).toEqual([{ id: 'A-1', reason: 'a file name in its folder holds a quote' }]);
   });
 });
+
+describe('selectArchive: the hold of a closed ticket follows the chain', () => {
+  const on = (id: string, dep: string, status = 'closed'): string => laneTicket(id, { frontmatter: [`status: ${status}`, `depends_on: ["${dep}"]`] });
+  const waits = (id: string, dep: string): string => laneTicket(id, { frontmatter: [`depends_on: ["${dep}"]`] });
+  const unfinished = (id: string, by: string) => ({ id, reason: `closed, but its records do not say done, and ${by} still depends on it - finish its records, or reopen it` });
+
+  it('risk:data-loss a chain of closed tickets that ends at an open one is held whole, each line naming the ticket that waits for it', () => {
+    const three: Files = { [P('A-1')]: plain('A-1', 'closed'), [P('B-2')]: on('B-2', 'A-1'), [P('C-3')]: waits('C-3', 'B-2') };
+    expect(selectArchive(snap(three))).toEqual({ move: [], held: [unfinished('A-1', 'B-2'), unfinished('B-2', 'C-3')] });
+    const four: Files = { [P('A-1')]: plain('A-1', 'closed'), [P('B-2')]: on('B-2', 'A-1'), [P('C-3')]: on('C-3', 'B-2'), [P('D-4')]: waits('D-4', 'C-3') };
+    expect(selectArchive(snap(four))).toEqual({ move: [], held: [unfinished('A-1', 'B-2'), unfinished('B-2', 'C-3'), unfinished('C-3', 'D-4')] });
+  });
+
+  it('risk:data-loss a dropped ticket at the end of a held chain is held with its re-plan reason', () => {
+    const files: Files = { [P('A-1')]: plain('A-1', 'dropped'), [P('B-2')]: on('B-2', 'A-1'), [P('C-3')]: waits('C-3', 'B-2') };
+    expect(selectArchive(snap(files))).toEqual({ move: [], held: [{ id: 'A-1', reason: 'A-1: dropped, and B-2 still depends on it - re-plan B-2 first' }, unfinished('B-2', 'C-3')] });
+  });
+
+  it('risk:data-loss two closed tickets that wait for each other are both held when an open ticket waits for one', () => {
+    const files: Files = { [P('A-1')]: on('A-1', 'B-2'), [P('B-2')]: on('B-2', 'A-1'), [P('C-3')]: waits('C-3', 'A-1') };
+    expect(selectArchive(snap(files))).toEqual({ move: [], held: [unfinished('A-1', 'C-3'), unfinished('B-2', 'A-1')] });
+  });
+
+  it('risk:regression the chain stops at a ticket between that is done by its records or is an epic', () => {
+    const finished: Files = { [P('A-1')]: plain('A-1', 'closed'), [P('C-3')]: waits('C-3', 'B-2') };
+    done(finished, 'B-2', { frontmatter: ['status: closed', 'depends_on: ["A-1"]'] });
+    const epicBetween: Files = { [P('A-1')]: plain('A-1', 'closed'), [P('B-2')]: epic('B-2', 'closed').replace('type: epic', 'type: epic\ndepends_on: ["A-1"]'), [P('C-3')]: waits('C-3', 'B-2') };
+    for (const files of [finished, epicBetween]) {
+      expect(selectArchive(snap(files))).toEqual({ move: [{ id: 'A-1', why: 'closed' }, { id: 'B-2', why: 'closed' }], held: [] });
+    }
+  });
+
+  it('risk:regression a ticket between that nobody waits for and that is held for another reason holds nothing', () => {
+    const files: Files = { [P('A-1')]: plain('A-1', 'closed'), [P('B-2')]: on('B-2', 'A-1') };
+    const proposed: Files = { ...files, [record('B-2', 'verification.md')]: verification('B-2', RULE) };
+    for (const picked of [selectArchive(snap(proposed)), selectArchive(withTree(files, ['accord/archive/B-2.md']))]) {
+      expect(picked.move).toEqual([{ id: 'A-1', why: 'closed' }]);
+      expect(picked.held.map((h) => h.id)).toEqual(['B-2']);
+    }
+  });
+
+  it('risk:regression two closed tickets that wait only for each other move', () => {
+    const files: Files = { [P('A-1')]: on('A-1', 'B-2'), [P('B-2')]: on('B-2', 'A-1') };
+    expect(selectArchive(snap(files))).toEqual({ move: [{ id: 'A-1', why: 'closed' }, { id: 'B-2', why: 'closed' }], held: [] });
+  });
+});

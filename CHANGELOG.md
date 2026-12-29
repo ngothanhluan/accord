@@ -58,6 +58,8 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - A temporary file that a stopped `accord scout check` left in that store is removed once it is 30 days old, like an old entry.
 - `accord dashboard --suggestions` no longer suggests a ticket to add `generated copy` files to the scout's candidate list, which never holds them.
 - `accord audit` no longer reports a glossary `Code:` identifier as not found when the code holds it only inside a longer identifier that the glossary names too, as `Order` inside `Order.total`. An identifier that stands only inside a longer word, as `Order` inside `Reorder`, is still reported. A search that prints more than 64 MiB or takes longer than 30 seconds is now said in those words in the `glossary-code` fact, instead of `spawnSync git ENOBUFS` or `ETIMEDOUT`.
+- `accord audit` reads the age of a queued draft from its branch name only when the name begins with `backlog/`. A draft queued under your own `branch:` template, such as `chore/…`, was aged from a date its title ended in, so it was reported as old on the day it was queued, or never. Its age now comes from the last commit of its branch.
+- `accord init` takes the Linear workspace it proposes from a link to an issue, a team or a project before it takes it from any other link to linear.app, and no longer takes `linear.app/download` for a workspace. As before, the links are those of the first place that holds one: `README.md`, then the files under `.github`, then the recent commit messages.
 
 ## 0.39.0 — 2026-12-27
 

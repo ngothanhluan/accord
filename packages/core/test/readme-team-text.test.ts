@@ -38,6 +38,14 @@ it('risk:regression section 2 shows the plugin install and /accord-setup:add-acc
   expect(text.split(INSTALL).length - 1, 'the install line appears once').toBe(1);
 });
 
+it('risk:regression section 2 names Claude Code 2.1.292 or later beside the plugin command', () => {
+  const body = section('### 2. Initialise a repository');
+  const version = body.indexOf('Claude Code 2.1.292 or later');
+  expect(version, 'section 2 names no Claude Code version').toBeGreaterThanOrEqual(0);
+  expect(version, 'the version stands before the command block').toBeLessThan(body.indexOf(INSTALL));
+  expect(body.indexOf(INSTALL) - version, 'the version stands beside the command').toBeLessThan(200);
+});
+
 it('risk:regression the tracker paragraph says how the key reaches the tracker, that accord writes nothing to it and that the team switches on the tracker integration', () => {
   const body = line('- Trackers, design tools');
   expect(

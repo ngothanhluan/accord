@@ -2,6 +2,15 @@
 
 Suggestions only: this report changes no agent definition. Each part is one agent (the critic in two modes) measured on samples taken from this repository's merged tickets, replayed at the commit before the answer existed. The agents measured are those of accord 0.25.1. Cost per run is weighted tokens (fresh input 1, cache read 0.1, cache write 1.25, output 5) times the model's price factor from 2026-12-02. Minutes are wall-clock (first to last timestamp of the run) and active (idle gaps left out). A proposed arm is the fastest arm whose quality is not worse than the default, the cheaper one between equals (D-06); this report only proposes, and each proposal is one question to the owner.
 
+## Corrections
+
+Written on 2026-12-29 about this report as it was published on 2026-12-04. It has two limits.
+
+- The builds without the plan critic also had rulings removed that cite the approach critic: ST-LN-20 lost two and BUG-LN-4 lost one, all written before the plan critique. So the sentence under "Leaving the plan critic out" that the approach critic was not left out is not true for those two builds.
+- At least seven counted replies were not parsed: their findings used a colon or a task note, so those runs count as having found nothing. A later measurement found exactly eight, each of which lost all its findings and none only a part: `reviewer-201-sonnet-low-1`, and one run each of `critic-plan-603`, `critic-plan-606`, `critic-plan-607`, `critic-approach-502`, `critic-approach-504`, `critic-approach-505` and `critic-approach-506`.
+
+The figures of this report were not computed again. The owner chose sonnet medium for the reviewer, so the reviewer default that shipped is not affected by those runs.
+
 ## Replay controls
 
 Every replay was made by `prepareReplay` under these controls (from docs/benchmark/round-r3-replay.md):

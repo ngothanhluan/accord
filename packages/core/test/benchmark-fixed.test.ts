@@ -1145,7 +1145,7 @@ it('ac-2 each figure is given raw and cost-weighted and each done lane M ticket 
     try {
       const text = none.bench.fixedReport(none.args).text.split('\n');
       const at = text.indexOf("## Lane M tickets, share of the ticket's cost");
-      expect(text.slice(at)).toEqual(["## Lane M tickets, share of the ticket's cost", '', "No lane M ticket reached done with its claim inside the transcripts' date range.", '']);
+      expect(text.slice(at)).toEqual(["## Lane M tickets, share of the ticket's cost", '', "No lane M ticket reached done with its claim inside the transcripts' date range.", '', 'Written by hand, apart from this report: [accord-executor before and after the tools cut (ST-LN-85)](executor-tools-cut.md).', '']);
     } finally {
       rmSync(none.w.tmp, { recursive: true, force: true, maxRetries: 5 });
     }
@@ -1207,4 +1207,36 @@ it('ac-4 the committed report holds the date range the call counts the setup ite
   expect(text).not.toMatch(/\/[a-z]\/Users\//i);
   expect(text).not.toMatch(/[\w.+-]+@[\w-]+(\.[A-Za-z][\w-]*)+/);
   expect(text).not.toMatch(/sekret|Bearer /);
+});
+
+// ---- the note written by hand has a page of its own, which the generated page only links to ----
+const committedPage = (name: string) => readFileSync(`${fileURLToPath(new URL('../../../', import.meta.url))}docs/benchmark/${name}`, 'utf8');
+/** What follows the last table of a page. */
+const afterTables = (text: string) => {
+  const lines = text.split('\n');
+  return lines.slice(lines.length - [...lines].reverse().findIndex((l) => l.startsWith('|'))).join('\n');
+};
+const headings = (text: string) => text.split('\n').filter((l) => l.startsWith('#'));
+
+it('risk:data-loss the generated page ends in a link to the page written by hand, and the committed page holds nothing the script would not write', async () => {
+  const m = await measuredWorld({ tickets: true, real: { m1: { branch: 't/T-1' } } });
+  try {
+    const r = m.bench.fixedReport(m.args);
+    expect(r.exit).toBe(0);
+    const links = r.text.split('\n').filter((l) => l.includes('](executor-tools-cut.md)'));
+    expect(links).toHaveLength(1);
+    expect(r.text.endsWith(`\n\n${links[0]}\n`)).toBe(true);
+    const committed = committedPage('fixed-context.md');
+    expect(headings(committed)).toEqual(headings(r.text));
+    expect(afterTables(committed)).toBe(afterTables(r.text));
+  } finally {
+    rmSync(m.w.tmp, { recursive: true, force: true, maxRetries: 5 });
+  }
+}, 120_000);
+
+it("risk:regression the page written by hand holds the note on the executor's tools cut and points to the report", () => {
+  const text = committedPage('executor-tools-cut.md');
+  expect(text.split('\n')[0]).toBe('# accord-executor before and after the tools cut (ST-LN-85)');
+  expect(text).toContain("The cut of the executor's tools (ST-LN-85, 2026-11-18) is unmeasured: the owner chose not to run the probe;");
+  expect(text).toContain('](fixed-context.md)');
 });

@@ -1200,11 +1200,17 @@ function scorePart({ repo, def, part, deps }) {
   return 0;
 }
 
+// The `## Corrections` section of round-r3.md is written by hand: from its heading to the next `## ` one.
+const CORRECTIONS = /^## Corrections\r?\n(?:(?!## ).*(?:\r?\n|$))*/m;
+
 function writeReport({ repo, def, deps }) {
   const { state, ctx } = reportContext({ repo, def, deps });
   const dir = path.join(repo, 'docs', 'benchmark');
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'round-r3.md'), r3Report(state, ctx));
+  const page = path.join(dir, 'round-r3.md');
+  const kept = CORRECTIONS.exec(readText(page) ?? '')?.[0] ?? '';
+  // A new report keeps that section, before its first section.
+  fs.writeFileSync(page, r3Report(state, ctx).replace(/^## /m, (heading) => kept + heading));
   fs.writeFileSync(path.join(dir, 'round-r3.json'), JSON.stringify(r3Json(state, ctx), null, 2) + '\n');
   process.stdout.write('docs/benchmark/round-r3.md\ndocs/benchmark/round-r3.json\n');
   return 0;

@@ -1837,7 +1837,9 @@ export function fixedReport({ repo, home, bench, dirs, forms = PROBE_FORMS }) {
   const texts = textsOf(p.setup, { main: allOn.main, agents: allOn.agents }, p.read);
   const { rows, items, ratios } = measure({ setup: p.setup, state: p.state, located: p.located, texts, calibration: p.calibration });
   const tickets = ticketShares({ calls, rows, tickets: doneTickets(repo) });
-  const text = render({ calls, version, folders, probeVersion: p.version, allOnTs: allOn.main.ts, rows, items, tickets, ratios, unavailable: allOn.main.unavailable });
+  // What was found by hand has pages of its own, since this one is written again from nothing: it only links to them.
+  const note = 'Written by hand, apart from this report: [accord-executor before and after the tools cut (ST-LN-85)](executor-tools-cut.md).';
+  const text = `${render({ calls, version, folders, probeVersion: p.version, allOnTs: allOn.main.ts, rows, items, tickets, ratios, unavailable: allOn.main.unavailable })}\n${note}\n`;
   fs.mkdirSync(`${repo}/docs/benchmark`, { recursive: true });
   fs.writeFileSync(`${repo}/docs/benchmark/fixed-context.md`, text);
   return { exit: 0, text };

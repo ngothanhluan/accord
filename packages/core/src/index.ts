@@ -146,7 +146,7 @@ export type { SliceScope } from './gate/slice.js';
 export { isEvidenceFile, UI_TIERS, uiEvidenceMissing } from './gate/ui-evidence.js';
 export { uiRuleApplies, uiTags } from './gate/ui-scope.js';
 export { changedTestLine, changedTestNote, isSha, notCheckedLine, ownRecordsOnly, repoRecordComplete, shaEqual } from './gate/done.js';
-export { PRODUCT_FILES, acceptedConventions, productAfterReview, writableConventions } from './gate/product-lines.js';
+export { PRODUCT_FILES, productAfterReview, writableConventions } from './gate/product-lines.js';
 export { afterMergeMismatches, citedRuleIds, productRuleChanged, productRuleNotice } from './gate/rule-hash.js';
 export type { ChangedTestRow, NotChecked } from './gate/done.js';
 export { approvedHash, laneRHash } from './gate/hash.js';

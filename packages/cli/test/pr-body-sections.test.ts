@@ -152,7 +152,7 @@ it('risk:regression a slice that changes a file slice 1 delivered gets Earlier s
   expect(r.code, r.out + r.err).toBe(0);
   const text = block(repo);
   expect(text).toContain('Earlier slices touched\n\nslice 1 (not seen on the default branch): `src/a.ts`\n');
-  expect(text).toContain("A change to a file an earlier slice delivered is a warning only. While slice 1's pull request is open, the change belongs on that slice's branch, merged forward; once it was merged by a squash, the change belongs here.");
+  expect(text).toContain("A change to a file an earlier slice delivered is a warning only. While slice 1's pull request is open, the change belongs on that slice's branch, merged forward; once it was merged by a squash or a rebase, the change belongs here.");
   // the earlier slices section follows the slice block
   expect(text.indexOf('Slice 2 of 3')).toBeLessThan(text.indexOf('Earlier slices touched'));
 }, 300_000);
@@ -195,11 +195,11 @@ it('risk:regression earlierSlicesSection says cannot tell for a fact with an err
 });
 
 const FIRST = 'A change to a file an earlier slice delivered is a warning only.';
-const TWO = `${FIRST} While the pull requests of slices 1 and 2 are open, the change belongs on those slices' branches, merged forward; for a slice that was merged by a squash, the change belongs here.`;
+const TWO = `${FIRST} While the pull requests of slices 1 and 2 are open, the change belongs on those slices' branches, merged forward; for a slice that was merged by a squash or a rebase, the change belongs here.`;
 
 it('risk:regression the sentence on unseen earlier slices reads for none, one, two and three of them, and the section of two unseen slices ends with it', () => {
   expect(earlierSlicesWarning([])).toBe(FIRST);
-  expect(earlierSlicesWarning([1])).toBe(`${FIRST} While slice 1's pull request is open, the change belongs on that slice's branch, merged forward; once it was merged by a squash, the change belongs here.`);
+  expect(earlierSlicesWarning([1])).toBe(`${FIRST} While slice 1's pull request is open, the change belongs on that slice's branch, merged forward; once it was merged by a squash or a rebase, the change belongs here.`);
   expect(earlierSlicesWarning([1, 2])).toBe(TWO);
   expect(earlierSlicesWarning([1, 2, 3])).toBe(TWO.replace('slices 1 and 2', 'slices 1, 2 and 3'));
   const two = earlierSlicesSection([{ slice: 1, files: ['a.ts'], merged: false }, { slice: 2, files: ['b.ts'], merged: false }]);

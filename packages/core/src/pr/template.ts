@@ -118,8 +118,8 @@ const slotOf = (heading: string): Slot | undefined => {
 export const plain = (line: string): string => line.replace(/^( {0,3})(#{1,6}[ \t]|`{3,}|~{3,})/, (_m, indent: string, mark: string) => `${indent}\\${mark}`);
 
 // A GitHub login (letters, digits, single hyphens) or an organisation team (`@org/team`), not preceded by a letter or digit, so an e-mail address is no mention; `_` may precede it,
-// since `_@name_` is emphasis around a mention (Phase 08.8 review WR-07).
-const MENTION = /(?<![\p{L}\p{N}])@([A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9]))*(?:\/[A-Za-z0-9_.-]+)?)/gu;
+// since `_@name_` is emphasis around a mention (Phase 08.8 review WR-07). Backslashes before a name belong to the match, so the code span never follows a backslash that would escape its opening backtick.
+const MENTION = /(?<![\p{L}\p{N}\\])\\*@([A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9]))*(?:\/[A-Za-z0-9_.-]+)?)/gu;
 
 /**
  * A line as CommonMark reads its backticks (Phase 08.8 review WR-07): code spans kept as written, where a backtick run closes only on the next run of the same length; the text

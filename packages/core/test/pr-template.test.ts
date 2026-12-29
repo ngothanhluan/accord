@@ -177,3 +177,8 @@ it('risk:parsing an unclosed comment inside a heading hides no later heading (RE
   // a comment that begins its line still hides the lines up to its end, and one closed on its line is dropped from the heading
   expect(templateSections('## A <!-- note -->\n<!--\n## Hidden\n-->\n## B').map((s) => s.heading)).toEqual(['A', 'B']);
 });
+
+it('risk:security a name behind a backslash goes into a code span with the backslash, and an escaped e-mail address stays as written', () => {
+  expect(todaysBody(['fix: escape \\@octocat in docs', 'fix: and \\\\@org/team'])).toBe('- fix: escape `\\@octocat` in docs\n- fix: and `\\\\@org/team`\n');
+  expect(todaysBody(['fix: mail me\\@example.com', 'docs: keep `\\@octocat`', 'fix: mail me@example.com'])).toBe('- fix: mail me\\@example.com\n- docs: keep `\\@octocat`\n- fix: mail me@example.com\n');
+});

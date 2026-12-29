@@ -1,6 +1,8 @@
 // GitHub #523 (item 3): `accord pr <id>` withholds the title and body-file lines while the body holds sentences the session wrote that no judge has checked against the code. `--check` writes the claims file,
 // `--checked <reply>` records the check against the claims hash. Real git in tmp sandboxes; `gh` is never spawned. The running release is mocked as 0.34.0, the cut-off of the check.
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { CONFIG, LANE_S_BODY, laneTicket } from '../../../test/helpers/lane.js';
@@ -201,18 +203,58 @@ it('risk:fail-open the claims are not judged, and a reply is not recorded, while
   expect(existsSync(checkFile(repo))).toBe(true);
 }, 300_000);
 
-it('risk:regression the refusal on uncommitted code names commit and git stash -u, so a file git does not track yet is put aside too', async () => {
+const STASH = 'git stash push -u -- ":/" ":(top,exclude)accord"';
+/** Runs a command accord printed, as it stands, through the system shell; git is given an identity and no commit signing, as a person's own config would. */
+function typed(command: string, cwd: string): void {
+  const who = { GIT_AUTHOR_NAME: 'fixture', GIT_AUTHOR_EMAIL: 'fixture@example.invalid', GIT_COMMITTER_NAME: 'fixture', GIT_COMMITTER_EMAIL: 'fixture@example.invalid' };
+  execSync(command, { cwd, stdio: 'pipe', env: { ...process.env, ...who, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'commit.gpgsign', GIT_CONFIG_VALUE_0: 'false' } });
+}
+const status = (repo: string): string[] => gitRun(repo, 'status', '--porcelain', '--untracked-files=all').split('\n').filter((l) => l !== '');
+
+it('risk:regression the refusal on uncommitted code names a stash that clears it, from the root and from a subfolder, and leaves what is under accord/ in place', async () => {
   const repo = await checked();
+  for (const from of ['.', 'src']) {
+    writeFileSync(join(repo, 'src', 'export.ts'), 'export const write = 3;\n');
+    writeFiles(repo, { 'src/extra.ts': 'export const extra = 1;\n', 'src/staged.ts': 'export const staged = 1;\n', 'accord/tickets/T-1/notes.md': 'a note\n' });
+    gitRun(repo, 'add', 'src/staged.ts');
+    rmSync(join(repo, TEMPLATE));
+    const r = await run(['pr', 'T-1', '--check'], repo);
+    expect(r.code, r.out + r.err).toBe(1);
+    expect(r.out).toContain(`commit them, or stash them with ${STASH}, then run accord pr T-1 --check again\n`);
+    typed(/git stash push .*"(?=,)/.exec(r.out)?.[0] ?? 'no command printed', join(repo, from));
+    expect(status(repo), from).toEqual(['?? accord/tickets/T-1/notes.md']);
+    const after = await run(['pr', 'T-1', '--check'], repo);
+    expect(after.code, after.out + after.err).toBe(0);
+  }
+}, 300_000);
+
+it('risk:regression a folder outside accord/ that is a git repository of its own is named first, and the check goes on once it is moved out or ignored', async () => {
+  const repo = await checked();
+  const nested = join(repo, 'my nested');
+  const make = (): void => {
+    gitRun(repo, 'init', '-q', nested);
+    writeFileSync(join(nested, 'f.txt'), 'x\n');
+  };
+  const refusal = 'refused: the folder "my nested/" outside accord/ is a git repository of its own, which no stash takes: move it out of the checkout, or list it in .gitignore and commit that line, then run accord pr T-1 --check again\n';
+  make();
   writeFileSync(join(repo, 'src', 'export.ts'), 'export const write = 3;\n');
-  const modified = await run(['pr', 'T-1', '--check'], repo);
-  expect(modified.code, modified.out + modified.err).toBe(1);
-  expect(modified.out).toContain('commit them, or stash them with git stash -u, then run accord pr T-1 --check again\n');
-  gitRun(repo, 'checkout', '--', 'src/export.ts');
-  writeFileSync(join(repo, 'src', 'extra.ts'), 'export const extra = 1;\n');
-  const untracked = await run(['pr', 'T-1', '--check'], repo);
-  expect(untracked.code, untracked.out + untracked.err).toBe(1);
-  expect(untracked.out).toContain('git stash -u');
-}, 240_000);
+  const first = await run(['pr', 'T-1', '--check'], repo);
+  expect(first.code, first.out + first.err).toBe(1);
+  expect(first.out).toBe(refusal);
+  const out = mkdtempSync(join(tmpdir(), 'accord-moved-'));
+  dirs.push(out);
+  renameSync(nested, join(out, 'my nested'));
+  const second = await run(['pr', 'T-1', '--check'], repo);
+  expect(second.out).toContain(STASH);
+  typed(STASH, repo);
+  const clear = await run(['pr', 'T-1', '--check'], repo);
+  expect(clear.code, clear.out + clear.err).toBe(0);
+  make();
+  writeFiles(repo, { '.gitignore': 'my nested/\n' });
+  commitMsg(repo, 'chore: ignore the folder');
+  const ignored = await run(['pr', 'T-1', '--check'], repo);
+  expect(ignored.code, ignored.out + ignored.err).toBe(0);
+}, 300_000);
 
 it('risk:regression --checked with no --check before it, and --check with no body file, are usage errors that name the command to run first', async () => {
   const repo = branch();

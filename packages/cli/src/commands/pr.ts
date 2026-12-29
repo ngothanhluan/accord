@@ -210,6 +210,9 @@ function otherRepositoryPr(
   return 0;
 }
 
+/** The way to a known default branch. A clone of one branch fetches that branch alone, so there the default branch is added to what it fetches first; elsewhere that command does no harm. */
+const KNOW_DEFAULT_BRANCH = 'in a clone of one branch run first git remote set-branches --add origin <default branch>, then git fetch origin, then git remote set-head origin -a';
+
 /**
  * The block of rule and glossary lines this branch adds, changes or retires against its merge base with the default ref, each line through the display filter, or an empty string when there is none.
  * Both texts are read from commits (the base and HEAD), never from the working tree. No default ref means nothing to compare with and no block, with one warning when HEAD holds either file, so a body is
@@ -224,7 +227,7 @@ function productLinesBlock(ctx: CommandContext): string {
     const paths = [BUSINESS_RULES_FILE, GLOSSARY_FILE];
     const def = gitDefaultRef(ctx.root);
     if (def === undefined) {
-      return Object.keys(gitFilesAt(ctx.root, 'HEAD', paths)).length === 0 ? '' : unread('no default branch to compare with - fix: git fetch origin, then git remote set-head origin -a');
+      return Object.keys(gitFilesAt(ctx.root, 'HEAD', paths)).length === 0 ? '' : unread(`no default branch to compare with - fix: ${KNOW_DEFAULT_BRANCH}`);
     }
     const was = gitFilesAt(ctx.root, mergeBaseOf(ctx.root, def, 'HEAD'), paths);
     const is = gitFilesAt(ctx.root, 'HEAD', paths);
@@ -372,15 +375,21 @@ function keptBody(ctx: CommandContext, id: string): string | undefined {
 /** A file of this worktree's git directory, `accord-pr-<id>.<suffix>`: never tracked, one per worktree. */
 const gitFileOf = (ctx: CommandContext, id: string, suffix: string): string => resolve(ctx.root, git(ctx.root, ['rev-parse', '--git-path', `accord-pr-${id}.${suffix}`]).trim());
 
+/** Takes what the claim check looks at, from any folder of the checkout: the modified, staged, deleted and untracked files outside accord/, and nothing under it. */
+const STASH_OUTSIDE_ACCORD = 'git stash push -u -- ":/" ":(top,exclude)accord"';
+
 /**
  * Why no claim can be judged now: a path outside accord/ has an uncommitted change (modified, staged, deleted or not tracked yet). The judge reads the working tree, and a reply is recorded for the commit, so
- * a claim that holds only in code no commit holds would be recorded as checked at that commit. Undefined when the tree is clean there.
+ * a claim that holds only in code no commit holds would be recorded as checked at that commit. A folder that is a git repository of its own is named first, since no stash takes it. Undefined when the tree is clean there.
  */
 function dirtyOutsideAccord(ctx: CommandContext, head: string): string | undefined {
-  const line = git(ctx.root, ['status', '--porcelain', '--untracked-files=all', '--', '.', ':(exclude)accord']).split('\n').find((l) => l.trim() !== '');
-  if (line === undefined) return undefined;
-  const path = /^\s*\S+\s+(.*)$/.exec(line)?.[1] ?? line;
-  return `the working tree has uncommitted changes outside accord/ (${shown(path)}), so the judge would read code that ${head.slice(0, 12)} does not hold: commit them, or stash them with git stash -u`;
+  const lines = git(ctx.root, ['status', '--porcelain', '--untracked-files=all', '--', '.', ':(exclude)accord']).split('\n').filter((l) => l.trim() !== '');
+  if (lines.length === 0) return undefined;
+  const pathOf = (line: string): string => shown(/^\s*\S+\s+(.*)$/.exec(line)?.[1] ?? line);
+  // with every untracked file listed, git names a folder only when it is a repository of its own; a name with a space stands in quotes
+  const own = lines.find((l) => l.startsWith('?? ') && /\/"?$/.test(l));
+  if (own !== undefined) return `the folder ${pathOf(own)} outside accord/ is a git repository of its own, which no stash takes: move it out of the checkout, or list it in .gitignore and commit that line`;
+  return `the working tree has uncommitted changes outside accord/ (${pathOf(lines[0])}), so the judge would read code that ${head.slice(0, 12)} does not hold: commit them, or stash them with ${STASH_OUTSIDE_ACCORD}`;
 }
 
 /** Why a reply of the judge is not taken: it names no hash line or another hash than the claims file it was asked about (so it may answer claims that have since been replaced), or no head line or another head than this checkout's (so it may judge code that has since changed); undefined when it names both. */
@@ -613,7 +622,7 @@ function checkedFor(ctx: CommandContext, id: string, hash: string, head: string)
 
 /** What `refused:` says when the changed files cannot be read: the git error and the fix (the default branch must be known to git). */
 const unreadableWhy = (error: string): string =>
-  shown(`the files this pull request changes could not be read (${error}), so the Outside the criteria section cannot be built - fix: make the default branch known (git remote set-head origin <branch>, or git remote set-head origin -a) and run git fetch origin`);
+  shown(`the files this pull request changes could not be read (${error}), so the Outside the criteria section cannot be built - fix: make the default branch known: ${KNOW_DEFAULT_BRANCH}`);
 
 /** One `refused:` line per listed file with no Ruling, with the line to add, exit 1: no `title:`, no `body-file:`, no file written. */
 function refuseOutside(ctx: CommandContext, id: string, missing: readonly { path: string; ci: boolean }[]): number {

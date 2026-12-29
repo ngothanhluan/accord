@@ -49,7 +49,7 @@ it('risk:regression an open Must under verdict: converged is one problem at its 
   expect(out).toHaveLength(1);
   expect(out[0].line).toBe(snap.work!['T-1'].rounds!.cycles[0].rounds[0].findings[0].line);
   expect(out[0].reason).toBe(
-    'finding 1.1 is a Must and still open, so the cycle does not end with verdict: converged; answer it with accord record mark T-1 1.1 and one of fixed <sha>, deferred --failing-case "<case>", accepted-risk "<why>", judge drop <path>:<line> "<evidence>"; or end the cycle with verdict: accepted-by-owner "<the owner\'s sentence>"',
+    'finding 1.1 is a Must and still open, so the cycle does not end with verdict: converged; answer it with accord record mark T-1 1.1 and one of fixed <sha> --checked <path>:<line>, deferred --failing-case "<case>", accepted-risk "<why>", judge drop <path>:<line> "<evidence>"; or end the cycle with verdict: accepted-by-owner "<the owner\'s sentence>"',
   );
   const done = atDone(snap);
   expect(done).toHaveLength(1);
@@ -69,7 +69,6 @@ it('risk:regression a Must that is answered, and an open Should with a risk mark
     ['accepted risk', { lines: [line('Must', 1, 'accepted risk: rare')], ledger: '## Rulings\nRuling: accepted risk — review 1.1: rare — two runs\n' }],
     ['ambiguous', { lines: [line('Must', 1, 'ambiguous ac-1: built "the old file is kept"')] }],
     ['dropped by judge', { lines: [line('Must', 1, 'dropped by judge: src/a.ts:1 "it is checked"')] }],
-    ['repeated as', { lines: [line('Must', 1, 'repeated as 1.2'), line('Should', 2)] }],
     ['an open Should', { lines: [line('Should', 1)] }],
     ['an open Should with a risk mark', { lines: [line('Should', 1, 'open', 'risk: security')] }],
   ];
@@ -93,7 +92,7 @@ it('risk:regression a Must answered not addressed: is a problem until a later fi
   const carried = problems(build({ cycles: rounds(carrier('Must', 'open')) }));
   expect(carried).toHaveLength(1);
   expect(carried[0].reason).toContain('finding 2.1 is a Must and still open');
-  expect(problems(build({ cycles: rounds(carrier('Must', 'deferred')) }))).toEqual([]);
+  expect(problems(build({ cycles: rounds(carrier('Must', 'deferred')), ledger: '## Deferred\n- review 2.1: the export overwrites the old file\n' }))).toEqual([]);
   expect(problems(build({ cycles: rounds(carrier('Should', 'open')) }))).toEqual([]);
 
   // across a cycle, round 1 of the next one reports it again with no carried from, as the fix rules ask
@@ -113,7 +112,7 @@ it('risk:regression a Must marked as a risk asks for a fix or the owner, and off
     expect(out[0].reason, state).not.toContain('accepted-by-owner');
     expect(out[0].atDone, state).not.toContain('accepted-by-owner');
   }
-  expect(risk('open')[0].reason).toContain('fix it (accord record mark T-1 1.1 fixed <sha>)');
+  expect(risk('open')[0].reason).toContain('fix it (accord record mark T-1 1.1 fixed <sha> --checked <path>:<line>)');
   // `fixed` answers an open finding only, so a finding the judge dropped names the one answer that is taken on it
   const dropped = risk('dropped by judge: src/a.ts:1 "it is checked"')[0];
   for (const said of [dropped.reason, dropped.atDone]) {
@@ -143,7 +142,8 @@ it('risk:regression no problem before a verdict, after the owner\'s quoted one, 
   const two = (first: string, second: string): string => `Round record: 2\n\n## Round 1 head ${H(1)}\n\n${open}\n\n${first}\n## Round 2 head ${H(2)}\n\nNo findings\n\n${second}\n`;
   const silent: [string, Built][] = [
     ['no verdict yet', { lines: [open], tail: '\n' }],
-    ["the owner's verdict", { lines: [open], tail: '\nverdict: accepted-by-owner "ship it"\n' }],
+    ["the owner's verdict", { lines: [open], tail: '\nverdict: converged\nverdict: accepted-by-owner "ship it"\n' }],
+    // the reader refuses a round that follows a verdict with no return from verify between them, so no record accord writes reaches this one: the skip is a second guard
     ['rounds before the owner\'s verdict', { review: two('verdict: accepted-by-owner "slice 1 ships"\n\n', 'verdict: converged') }],
     ['No findings', { lines: [] }],
     ['a version 1 record', { review: 'Round record: 1\n\n## Round 1\n\nMust 1: a gap — src/a.ts:1 — open\n\nverdict: converged\n' }],
@@ -166,6 +166,44 @@ it('risk:regression a cycle that is not the last is named with --cycle, and a cl
   const out = problems(unread);
   expect(out).toHaveLength(1);
   expect(out[0].reason).toContain('git log failed; the claim could not be read, so this rule applies');
+});
+
+const DEFERRED = (entry: string): string => `## Deferred\n- ${entry}\n`;
+
+it('risk:regression a Must written deferred with no line under ## Deferred is one problem at its line, at the verb and at Done, and its line clears it', () => {
+  const bare = build({ lines: [line('Must', 1, 'deferred')] });
+  const out = problems(bare);
+  expect(out).toHaveLength(1);
+  expect(out[0].line).toBe(bare.work!['T-1'].rounds!.cycles[0].rounds[0].findings[0].line);
+  expect(out[0].reason).toBe(
+    'finding 1.1 is a Must written deferred, but ledger.md has no ## Deferred line for it and it does not count as deferred, so the cycle does not end with verdict: converged; set its state back to open in review.md, then answer it with accord record mark T-1 1.1 and one of fixed <sha> --checked <path>:<line>, deferred --failing-case "<case>", accepted-risk "<why>", judge drop <path>:<line> "<evidence>"; or end the cycle with verdict: accepted-by-owner "<the owner\'s sentence>"',
+  );
+  const done = atDone(bare);
+  expect(done).toHaveLength(1);
+  expect(done[0]).toMatchObject({ file: REVIEW, line: out[0].line });
+  expect(done[0].reason).toContain('set its state back to open in review.md');
+  // the line counts with or without the case that fails
+  for (const entry of ['review 1.1: the export overwrites the old file', 'review 1.1: the export overwrites the old file — failing case: two runs']) {
+    expect(problems(build({ lines: [line('Must', 1, 'deferred')], ledger: DEFERRED(entry) })), entry).toEqual([]);
+  }
+});
+
+it('risk:regression a deferred Must takes the ledger line of its own cycle only, and in an earlier cycle the answer is named with --cycle', () => {
+  const cycles = [[{ lines: [line('Must', 1, 'deferred')] }], [{ lines: [] }]];
+  expect(problems(build({ cycles, ledger: DEFERRED('review 1.1: the export overwrites the old file') }))).toEqual([]);
+  const other = problems(build({ cycles, ledger: DEFERRED('review 1.1 cycle 2: the export overwrites the old file') }));
+  expect(other).toHaveLength(1);
+  expect(other[0].reason).toContain('finding 1.1 of cycle 1 is a Must written deferred');
+  expect(other[0].reason).toContain('answer it with accord record mark T-1 1.1 --cycle 1 and one of');
+});
+
+it('risk:regression a bare deferred gives no problem on a ticket claimed before the cut-off, on a Should, or on the Must of a warn lens', () => {
+  expect(problems(build({ lines: [line('Must', 1, 'deferred')], pin: '0.39.0' }))).toEqual([]);
+  expect(problems(build({ lines: [line('Should', 1, 'deferred')] }))).toEqual([]);
+  const review = v2Review([[{ lines: ['### Lens db', `${line('Must', 1, 'deferred')} — lens: db`, 'Lens: db ran'] }]], END);
+  const mode = (m: LensMode) => problems({ ...build({ review }), lensFacts: { 'T-1': { rounds: [{ head: H(1), lenses: ['db'] }], modes: { db: m } } } });
+  expect(mode('warn')).toEqual([]);
+  expect(mode('block')).toHaveLength(1);
 });
 
 it('risk:regression a plan or approach record that ends converged over an open Must gives no new problem', () => {

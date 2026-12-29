@@ -21,7 +21,7 @@ import { ACCEPTED_RISK_FROM, APPROACH_CAP_FROM, CONVERGED_MUST_FROM, CRITIC_ONCE
 import { pendingAddedCode, scopeProblems, skipped } from './scope.js';
 import { securityHints, securityProblems } from './security.js';
 import type { RepoSnapshot, RoundCycle, RoundFinding, RoundRecord, TicketWork } from '../model/snapshot.js';
-import { deferredOf } from './evidence.js';
+import { deferredOf, hasLine } from './evidence.js';
 
 export const ROUND_CAP = 5;
 export type RoundKind = 'review' | 'plan' | 'approach';
@@ -474,7 +474,8 @@ export interface ConvergedMust {
 /**
  * Each Must that a review cycle ending `verdict: converged` leaves open, in record order: open or blocking by `classify` with the answers that close a finding, or answered `not addressed:` with no later finding that
  * takes it on (one of its cycle `carried from` it or, when no re-review of its cycle follows, round 1 of the next cycle reporting it again, as the fix rules read it). The findings of a `warn` or `ask` team lens are
- * left out, and so are the rounds that stand before the owner's quoted `accepted-by-owner` verdict of the same cycle. `accord record verdict` and `accord gate done` both ask this function, so they cannot
+ * left out, and so are the rounds that stand before the owner's quoted `accepted-by-owner` verdict of the same cycle. A Must written `deferred` is one too unless the ledger holds its line under `## Deferred`, with or
+ * without a failing case: the word alone defers nothing. `accord record verdict` and `accord gate done` both ask this function, so they cannot
  * disagree. Nothing for a ticket claimed before CONVERGED_MUST_FROM, one with no version 2 review record, or one whose review checks are skipped.
  */
 export function convergedOverMust(snapshot: RepoSnapshot, id: string): ConvergedMust[] {
@@ -501,7 +502,9 @@ export function convergedOverMust(snapshot: RepoSnapshot, id: string): Converged
         const next = rec.cycles[c + 1]?.rounds[0];
         const again = next !== undefined && cycle.rounds.slice(p).every((r) => r.added === true) && reportedAgain(next, f);
         const missed = f.state === 'fixed' && f.notAddressed !== undefined && !carried && !again;
-        if (counted !== 'open' && counted !== 'blocking' && !missed) continue;
+        // a risk finding written deferred is blocking and answered as one, so it is not asked for a line it may never have
+        const bare = counted !== 'blocking' && f.state === 'deferred' && !hasLine(snapshot, id, p, f.n, c + 1);
+        if (counted !== 'open' && counted !== 'blocking' && !missed && !bare) continue;
         const ref = `${p}.${f.n ?? '?'}`;
         const name = `finding ${ref}${several ? ` of cycle ${c + 1}` : ''} is a Must`;
         const mark = `accord record mark ${id} ${ref}${several ? ` --cycle ${c + 1}` : ''}`;
@@ -515,6 +518,8 @@ export function convergedOverMust(snapshot: RepoSnapshot, id: string): Converged
         // an answer of `accord record mark` answers an open finding only, and the owner's words close a risk finding the judge dropped: any other state goes back to open by hand first
         const answerable = f.state === undefined || f.state === 'open' || (counted === 'blocking' && f.state === 'dropped');
         const reopen = answerable ? '' : '; an answer is taken on an open finding only, so first set its state back to open in review.md';
+        const fixed = 'fixed <sha> --checked <path>:<line>';
+        const answers = [fixed, 'deferred --failing-case "<case>"', 'accepted-risk "<why>"', ...(judge ? ['judge drop <path>:<line> "<evidence>"'] : [])].join(', ');
         let reason: string;
         let atDone: string;
         if (missed) {
@@ -522,12 +527,13 @@ export function convergedOverMust(snapshot: RepoSnapshot, id: string): Converged
             `${name} that a re-review answered not addressed: and no finding of its cycle is carried from it, ${not}; add — carried from ${ref} to the line of a later finding that reports it again, ` +
             `or, once a re-review finds it addressed, ${mark} addressed <path>:<line>`;
         } else if (counted === 'blocking') {
-          const head = `${name} marked risk: data-loss or risk: security and still open, ${not}; a risk finding is never deferred nor accepted as a risk: ${f.state === 'dropped' ? `the judge dropped it, so close it with the owner's words (${mark} owner "<words>")` : `fix it (${mark} fixed <sha>) or, once the judge dropped it, close it with the owner's words (${mark} owner "<words>")`}${reopen}`;
+          const head = `${name} marked risk: data-loss or risk: security and still open, ${not}; a risk finding is never deferred nor accepted as a risk: ${f.state === 'dropped' ? `the judge dropped it, so close it with the owner's words (${mark} owner "<words>")` : `fix it (${mark} ${fixed}) or, once the judge dropped it, close it with the owner's words (${mark} owner "<words>")`}${reopen}`;
           reason = head;
           atDone = f.state === 'dropped' ? head : `${head} ${rereview}`;
         } else {
-          const answers = ['deferred --failing-case "<case>"', 'accepted-risk "<why>"', ...(judge ? ['judge drop <path>:<line> "<evidence>"'] : [])];
-          const head = `${name} and still open, ${not}; answer it with ${mark} and one of ${['fixed <sha>', ...answers].join(', ')}${reopen}`;
+          const head = bare
+            ? `${name} written deferred, but ledger.md has no ## Deferred line for it and it does not count as deferred, ${not}; set its state back to open in review.md, then answer it with ${mark} and one of ${answers}`
+            : `${name} and still open, ${not}; answer it with ${mark} and one of ${answers}${reopen}`;
           reason = `${head}; or end the cycle with ${owner}`;
           atDone = `${head} ${rereview}; or replace that verdict line by hand with ${owner}`;
         }

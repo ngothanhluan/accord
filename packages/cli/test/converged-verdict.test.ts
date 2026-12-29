@@ -1,10 +1,10 @@
 // `accord record verdict <id> converged` and `accord gate done` on real git: neither lets a review end converged over an open Must, for a ticket claimed at or after the cut-off.
 // The owner's verdict still ends it over an open risk finding, and `accord gate done` then names that finding in a warning.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
-import { cleanup, run } from './helpers/repo.js';
-import { claimedRepo, codeCommit, must, REVIEW, reviewed } from './helpers/review-budget.js';
+import { cleanup, commitMsg, gitRun, run } from './helpers/repo.js';
+import { claimedRepo, codeCommit, must, REVIEW, reviewed, SLICES } from './helpers/review-budget.js';
 
 const CUT = '0.40.0';
 const OPEN = () => must(1, 'open', 'kind: other');
@@ -72,6 +72,60 @@ it('risk:regression the open Must of a warn team lens does not stop the verb or 
   }
   await ok(['record', 'mark', 'T-1', '1.1', 'judge', 'holds'], repo);
   await ok(['record', 'verdict', 'T-1', 'converged'], repo);
+  expect(await atDone(repo)).toEqual([]);
+}, 300_000);
+
+/**
+ * Slice 1 on the claim branch records a Must of the team lens `db`, which the judge holds, and ends `verdict: converged`; then slice 2, cut from there, goes back to review and records a round with no finding.
+ * A `block` lens refuses the verb on slice 1 already, so there the verdict line is typed by hand.
+ */
+async function twoSlices(mode: 'warn' | 'ask' | 'block'): Promise<string> {
+  const lens = `---\npaths: [src/]\non_finding: ${mode}\n---\n\n- Every query uses parameters.\n`;
+  const repo = kept(claimedRepo(CUT, { 'accord/lenses/db.md': lens }, SLICES));
+  const reply = async (text: string, ...flags: string[]) => {
+    writeFileSync(join(repo, 'reply.md'), text);
+    await ok(['record', 'round', 'T-1', 'reply.md', ...flags], repo);
+  };
+  codeCommit(repo, 'one');
+  await reply('1. Must — db — a query is built from a string — src/a.ts:1\n   rests on: ac-1\n', '--lens', 'db');
+  await reply('No findings\n', '--lens', 'smell', '--append');
+  await ok(['record', 'mark', 'T-1', '1.1', 'judge', 'holds'], repo);
+  if (mode === 'block') appendFileSync(join(repo, REVIEW), '\nverdict: converged\n');
+  else await ok(['record', 'verdict', 'T-1', 'converged'], repo);
+  commitMsg(repo, 'T-1 review of slice 1');
+  const at = gitRun(repo, 'log', '-1', '--format=%H', '--', REVIEW).trim();
+  gitRun(repo, 'switch', '-q', '-c', 'slice/T-1/2');
+  codeCommit(repo, 'two');
+  appendFileSync(join(repo, REVIEW), `\n## Return from verify ${at}\n`);
+  commitMsg(repo, 'T-1 back at review');
+  await reply('No findings\n');
+  return repo;
+}
+
+for (const mode of ['warn', 'ask'] as const) {
+  it(`risk:regression the Must of a ${mode} team lens of an earlier slice does not stop converged on a later slice`, async () => {
+    const repo = await twoSlices(mode);
+    await ok(['record', 'verdict', 'T-1', 'converged'], repo);
+    expect(await atDone(repo)).toEqual([]);
+  }, 300_000);
+}
+
+it('risk:regression the open Must of a block team lens of an earlier slice still stops converged on a later slice', async () => {
+  const repo = await twoSlices('block');
+  const refused = await run(['record', 'verdict', 'T-1', 'converged'], repo);
+  expect(refused.code, refused.out + refused.err).toBe(1);
+  expect(refused.out).toContain('finding 1.1 of cycle 1 is a Must and still open');
+}, 300_000);
+
+it('risk:regression a Must typed deferred with no ledger line is refused at Done, and the first answer the refusal names is taken as typed', async () => {
+  const repo = kept(reviewed(CUT, [{ lines: [must(1, 'deferred', 'kind: other')] }], { tail: '\nverdict: converged\n' }));
+  const found = await atDone(repo);
+  expect(found, found.join('\n')).toHaveLength(1);
+  expect(found[0]).toContain('finding 1.1 is a Must written deferred');
+  expect(found[0]).toContain('one of fixed <sha> --checked <path>:<line>, deferred');
+  writeFileSync(join(repo, REVIEW), text(repo).replace('— deferred —', '— open —'));
+  const sha = gitRun(repo, 'log', '-1', '--format=%h', '--', 'src/a.ts').trim();
+  await ok(['record', 'mark', 'T-1', '1.1', 'fixed', sha, '--checked', 'src/a.ts:1'], repo);
   expect(await atDone(repo)).toEqual([]);
 }, 300_000);
 

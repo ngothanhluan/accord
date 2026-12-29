@@ -12,7 +12,7 @@ export const median = (xs) => {
 };
 
 // ---- reply grammar ----
-const FINDING = /^\s*\**\s*(Must|Should|Nice)\b\**\s*[—–-]\s*(.*)$/;
+const FINDING = /^\s*\**\s*(Must|Should|Nice)\b\**\s*(?:\([^)]*\)\s*)?\**\s*[—–:-]\s*(.*)$/;
 const NUMBERED = /^\s*(\d+)\.\s*(.*)$/;
 const LENSES = ['intent', 'quality', 'security', 'integration', 'both', 'edge', 'ui'];
 const PLACE = /^`?([^\s`]+:\d+(?:-\d+)?)`?$/;
@@ -22,6 +22,7 @@ const NOT_REPORTED = /^Not reported, nothing reaches them:\s*(\d+)?\s*$/;
 
 // The numbered findings of a critic or reviewer reply. A reviewer line is `<n>. <severity> — <lens> — <text> — <place>`, a critic
 // line `<n>. <severity> — <text>`; indented `failing case:`, `reproduce:` and `rests on:` lines follow. Nothing else of a reply is read.
+// A colon may stand for the first dash (`<n>. <severity>: <text>`, with the lens as `<lens>: <text>`), and a note in brackets, such as the task, may follow the severity.
 export function findingsOf(text) {
   const all = String(text ?? '').split(/\r?\n/);
   const findings = [];
@@ -33,8 +34,10 @@ export function findingsOf(text) {
     const f = head ? FINDING.exec(head[2]) : null;
     if (f) {
       close();
-      const segments = f[2].split(/\s+—\s+/).map((s) => s.trim());
-      const lens = segments.length > 1 && LENSES.includes(segments[0].toLowerCase()) ? segments.shift().toLowerCase() : '';
+      const colon = /^([a-z]+):\s*/i.exec(f[2]);
+      const named = colon && LENSES.includes(colon[1].toLowerCase()) ? colon : null;
+      const segments = f[2].slice(named ? named[0].length : 0).split(/\s+—\s+/).map((s) => s.trim());
+      const lens = named ? named[1].toLowerCase() : segments.length > 1 && LENSES.includes(segments[0].toLowerCase()) ? segments.shift().toLowerCase() : '';
       const place = segments.length > 1 && PLACE.test(segments[segments.length - 1]) ? PLACE.exec(segments.pop())[1] : '';
       cur = { n: Number(head[1]), severity: f[1], lens, text: segments.join(' — '), place, failing: '', restsOn: '', reproduce: '', risk: '' };
       block = f[2];

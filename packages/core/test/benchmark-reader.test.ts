@@ -190,3 +190,38 @@ it("risk:parsing a run's report is its last hand-back, not a text written after 
     rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });
   }
 }, 120_000);
+
+it('risk:parsing a Glob with an absolute pattern and no path is recorded with the folder the pattern names', async () => {
+  const { readSessions } = (await import(new URL('../../../scripts/benchmark.mjs', import.meta.url).href)) as { readSessions: (dirs: string[]) => { runs: { searches: { path: string }[] }[] } };
+  const tmp = realpathSync.native(mkdtempSync(join(tmpdir(), 'bench-')));
+  try {
+    const folder = join(tmp, 'C--Work-g');
+    const sub = join(folder, 'S1', 'subagents');
+    mkdirSync(sub, { recursive: true });
+    writeFileSync(join(folder, 'S1.jsonl'), jl({ type: 'assistant', timestamp: '2026-10-01T00:00:00Z', message: { content: [{ type: 'tool_use', id: 'toolu_A', name: 'Agent', input: { description: 'Review T-1', prompt: 'x' } }] } }));
+    writeFileSync(join(sub, 'agent-g1.meta.json'), JSON.stringify({ agentType: 'accord-reviewer', description: 'Review T-1', toolUseId: 'toolu_A' }));
+    const cases: [string, Record<string, string>, string][] = [
+      ['Glob', { pattern: 'C:/bench/r-1/src/**/*.ts' }, 'C:/bench/r-1/src'],
+      ['Glob', { pattern: 'C:/bench/r-1/src/a.ts' }, 'C:/bench/r-1/src'],
+      ['Glob', { pattern: 'c:\\bench\\r-1\\src\\a?.ts' }, 'c:/bench/r-1/src'],
+      ['Glob', { pattern: 'C:/bench/r-1/[ab]/x.ts' }, 'C:/bench/r-1'],
+      ['Glob', { pattern: 'C:/bench/r-1/{a,b}/x.ts' }, 'C:/bench/r-1'],
+      ['Glob', { pattern: '/home/bench/r-1/pkg-*/x.ts' }, '/home/bench/r-1'],
+      ['Glob', { pattern: 'C:/*/x.ts' }, 'C:/'],
+      ['Glob', { pattern: '/*/x.ts' }, '/'],
+      ['Glob', { pattern: '**/*.ts' }, ''],
+      ['Glob', { pattern: 'src/**/*.ts' }, ''],
+      // A step up after the first special character can leave the folder, so no folder is taken from such a pattern.
+      ['Glob', { pattern: 'C:/bench/r-1/*/../../other/*' }, ''],
+      // The pattern of a Grep is the text it looks for, never a path.
+      ['Grep', { pattern: '/api/users' }, ''],
+    ];
+    writeFileSync(join(sub, 'agent-g1.jsonl'), jl(...cases.map(([name, input], i) => ({
+      type: 'assistant', timestamp: '2026-10-01T00:01:00Z', message: { id: `m${i}`, model: 'm', content: [{ type: 'tool_use', id: `g${i}`, name, input }] },
+    }))));
+    const run = readSessions([folder]).runs[0];
+    expect(run.searches.map((s) => s.path)).toEqual(cases.map((c) => c[2]));
+  } finally {
+    rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });
+  }
+}, 120_000);

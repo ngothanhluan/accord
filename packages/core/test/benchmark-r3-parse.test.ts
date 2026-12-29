@@ -113,4 +113,28 @@ describe('round r3 reply grammar', () => {
     expect(modelLabelOf('label: true\nlabel: false\nevidence: x')).toBeNull();
     expect(modelLabelOf('label: yes\nevidence: x')).toBeNull();
   });
+
+  it('risk:parsing a finding is read after a colon, a dash or a task note alike, and a line that only starts with the word is none', async () => {
+    const { findingsOf } = await score();
+    for (const head of ['Must: x', 'Must - x', 'Must — x', 'Must (Task 1) — x', 'Must (Task 1): x', '**Must**: x']) {
+      expect(findingsOf(`1. ${head}`).findings, head).toMatchObject([{ n: 1, severity: 'Must', lens: '', text: 'x' }]);
+    }
+    expect(findingsOf('1. Must not be empty').findings).toEqual([]);
+    expect(findingsOf('1. Mustard — x').findings).toEqual([]);
+  });
+
+  it('risk:parsing a lens named before a colon is the lens of the finding and leaves its text', async () => {
+    const { findingsOf } = await score();
+    expect(findingsOf('1. Must: intent: x').findings).toMatchObject([{ lens: 'intent', text: 'x' }]);
+    expect(findingsOf('1. Should: Security: token logged — src/a.ts:3').findings).toMatchObject([{ severity: 'Should', lens: 'security', text: 'token logged', place: 'src/a.ts:3' }]);
+    // A word before a colon that is no lens stays in the text, so a risk mark is still read from it.
+    expect(findingsOf('1. Must: risk: data-loss on retry').findings).toMatchObject([{ lens: '', text: 'risk: data-loss on retry', risk: 'data-loss' }]);
+  });
+
+  it('risk:parsing a reply that mixes the forms keeps its order, and a reply with no finding line gives an empty list', async () => {
+    const { findingsOf } = await score();
+    const reply = ['1. Should: first', '2. Must — second', '3. Nice (Task 4) — third', '4. Must - fourth'].join('\n');
+    expect(findingsOf(reply).findings.map((f) => [f.n, f.severity, f.text])).toEqual([[1, 'Should', 'first'], [2, 'Must', 'second'], [3, 'Nice', 'third'], [4, 'Must', 'fourth']]);
+    expect(findingsOf('The plan holds.\n1. Nothing to change').findings).toEqual([]);
+  });
 });

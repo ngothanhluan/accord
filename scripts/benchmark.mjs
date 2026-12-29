@@ -216,6 +216,18 @@ function refusalsIn(file, lines) {
   return found;
 }
 
+// The folder a Glob with no path searched, when its pattern is absolute and so names it: what stands before the first of * ? [ {, cut at the last separator.
+// Empty for any other pattern, and for one that steps up with `..` after that character, since it can leave that folder: the search then reads as the session's own folder.
+function globFolder(pattern) {
+  const p = slash(pattern ?? '');
+  if (!/^(?:[A-Za-z]:)?\//.test(p)) return '';
+  const at = p.search(/[*?[{]/);
+  if (at >= 0 && /(?:^|[/{,])\.\.(?=$|[/},])/.test(p.slice(at))) return '';
+  const head = at < 0 ? p : p.slice(0, at);
+  const folder = head.slice(0, head.lastIndexOf('/'));
+  return folder === '' || /^[A-Za-z]:$/.test(folder) ? `${folder}/` : folder;
+}
+
 // `git commit`, also with options between: git -c k=v commit, git -C dir commit.
 const GIT_COMMIT = /\bgit(?:\s+(?:-[cC]\s+(?:"[^"]*"|'[^']*'|\S+)|--?[\w-]+(?:=\S+)?))*\s+commit\b/;
 
@@ -284,7 +296,8 @@ function parseRun(file, id, meta, lines, session) {
         // Every tool whose input holds a command string (Bash, PowerShell and any other shell-like tool), not only Bash.
         if (typeof input.command === 'string') commands.push({ command: input.command, ts: stamp(o) });
         // A search with no path is kept with an empty one: it searches the session's folder (the real checkout), which the scan must see.
-        if (c.name === 'Grep' || c.name === 'Glob') searches.push({ path: typeof input.path === 'string' ? slash(input.path) : '', ts: stamp(o) });
+        // A Glob can name its folder in the pattern instead. A Grep's pattern is the text it looks for, never a path.
+        if (c.name === 'Grep' || c.name === 'Glob') searches.push({ path: typeof input.path === 'string' && input.path ? slash(input.path) : c.name === 'Glob' ? globFolder(input.pattern) : '', ts: stamp(o) });
         if (c.name === 'SubagentHandback') {
           lastText = String(input.message ?? '');
           handbacks.push({ ts: stamp(o), text: lastText });

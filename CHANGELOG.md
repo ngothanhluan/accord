@@ -61,6 +61,7 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - `accord init` takes the Linear workspace it proposes from a link to an issue, a team or a project before it takes it from any other link to linear.app, and no longer takes `linear.app/download` for a workspace. As before, the links are those of the first place that holds one: `README.md`, then the files under `.github`, then the recent commit messages.
 - The README now says that the command which installs the `accord-setup` plugin needs Claude Code 2.1.292 or later. It named no version before.
 - A dash in a reviewer's reply, doubled, at the edge of a value, beside an unusual space or beside a comment, can no longer add a mark to the line that `accord record round` writes, and the same holds for the words given to `accord record mark`. Such a mark could list a Must as a `warn` finding that never blocks.
+- `accord audit` reads the prefix of an `enforced by:` line. Before, a `test:` or `path:` target that exists was reported as missing, and a `lint:` rule that the linter config turns on as not found. A missing `test:` or `path:` target is a gap now whatever its shape: one named without a folder or without a file ending was only a fact.
 
 ## 0.39.0 — 2026-12-27
 

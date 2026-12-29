@@ -63,6 +63,7 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - A dash in a reviewer's reply, doubled, at the edge of a value, beside an unusual space or beside a comment, can no longer add a mark to the line that `accord record round` writes, and the same holds for the words given to `accord record mark`. Such a mark could list a Must as a `warn` finding that never blocks.
 - `accord audit` reads the prefix of an `enforced by:` line. Before, a `test:` or `path:` target that exists was reported as missing, and a `lint:` rule that the linter config turns on as not found. A missing `test:` or `path:` target is a gap now whatever its shape: one named without a folder or without a file ending was only a fact.
 - The npm package ships the licence text in a `LICENSE` file. It named MIT and held no licence text.
+- The notes of 0.37.0 say that the files of a done ticket are not edited. That is not so: since 0.37.0 `accord gate done` lets one edit through (#584), a mark added at the end of an item under `## Deferred` of a done ticket's `ledger.md` that has none, in one of three forms: ` → <id>`, ` → #<n>` or ` → declined`. The mark ends the `deferred-undecided` gap of `accord audit` once the ticket it names exists, and ` → declined` ends it at once. A bare number is not accepted, and every other change to a done ticket's files is refused as before. The gate cannot tell whether you agreed to the mark, so read the line in the pull request.
 
 ## 0.39.0 — 2026-12-27
 

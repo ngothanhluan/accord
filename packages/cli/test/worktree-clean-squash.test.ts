@@ -32,10 +32,10 @@ useSandboxes([
  * ST-LN-96 t1-ac-5: ticket `id` (a worktree made by ticketWorktree, its code file `<id>.txt` holding one line) is verified on its branch by a
  * teammate and merged into the remote main by `how`, the way a host's squash or rebase button does it; no merge commit, so the branch tip is never
  * an ancestor of main. The branch's last commit (the one after the verified commit) sets the code file to `code`, deletes it, and adds `bulk`
- * files; `later` is a commit on main after the merge; `extra` is a commit on the branch after the merge that main lacks. The local branch is then
+ * files; `later` is a commit on main after the merge; `extra` is a commit on the branch after the merge that main lacks (`null` deletes a file). The local branch is then
  * brought to the origin tip, so both are judged at it.
  */
-function mergedBy(c: Clone, id: string, how: 'squash' | 'rebase', o: { file?: string; code?: string | null; bulk?: number; later?: string; extra?: Record<string, string> } = {}): { tip: string } {
+function mergedBy(c: Clone, id: string, how: 'squash' | 'rebase', o: { file?: string; code?: string | null; bulk?: number; later?: string; extra?: Record<string, string | null> } = {}): { tip: string } {
   const other = c.otherClone();
   gitRun(other, 'fetch', '-q', 'origin');
   gitRun(other, 'switch', '-q', '--detach', `origin/t/${id}`);
@@ -70,7 +70,10 @@ function mergedBy(c: Clone, id: string, how: 'squash' | 'rebase', o: { file?: st
   c.git('fetch', '-q', 'origin');
   gitRun(c.sibling(id), 'merge', '--ff-only', '-q', `origin/t/${id}`);
   if (o.extra !== undefined) {
-    writeFiles(c.sibling(id), o.extra);
+    for (const [path, text] of Object.entries(o.extra)) {
+      if (text === null) rmSync(`${c.sibling(id)}/${path}`);
+      else writeFiles(c.sibling(id), { [path]: text });
+    }
     gitRun(c.sibling(id), 'add', '-A');
     commitMsg(c.sibling(id), 'after the merge');
     gitRun(c.sibling(id), 'push', '-q', 'origin', `t/${id}`);
@@ -156,3 +159,106 @@ for (const mergedMain of [false, true]) {
     expect(existsSync(c.sibling('ST-9'))).toBe(true);
   }, 120_000);
 }
+
+/** A clone whose main holds `shared.txt`, fetched. */
+function withShared(): Clone {
+  const c = copy();
+  pushMain(c, 'shared.txt', 'shared\n');
+  c.git('fetch', '-q', 'origin');
+  return c;
+}
+
+/** A commit of main the branch has not merged, made before the branch is merged; its sha. */
+function olderMain(c: Clone): string {
+  pushMain(c, 'm.txt', 'm\n');
+  c.git('fetch', '-q', 'origin');
+  return c.git('rev-parse', 'origin/main').trim();
+}
+
+/** Ticket ST-9 is finished, its branch is merged by `how`, and `extra` is a commit on the branch after that, pushed. */
+function ticketTakesBack(how: 'squash' | 'rebase', extra: Record<string, string | null>, mergeOlder = false): { c: Clone; tip: string } {
+  const c = withShared();
+  ticketWorktree(c, 'ST-9');
+  const older = mergeOlder ? olderMain(c) : undefined;
+  let { tip } = mergedBy(c, 'ST-9', how, { file: 'shared.txt', code: 'shared changed\n', extra });
+  if (older !== undefined) {
+    mergeMsg(c.sibling('ST-9'), older, 'merge an older main');
+    gitRun(c.sibling('ST-9'), 'push', '-q', 'origin', 't/ST-9');
+    tip = gitRun(c.sibling('ST-9'), 'rev-parse', 'HEAD').trim();
+  }
+  return { c, tip };
+}
+
+/** The clean keeps ST-9: the worktree, the branch here and the branch on origin stay at `tip`. */
+async function ticketStays(c: Clone, tip: string) {
+  const r = await run(['worktree', 'clean'], c.root, {});
+  expect(r.code).toBe(0);
+  expect(lines(r.out)).toEqual([withAction('kept t/ST-9: it has commits after its verified commit')]);
+  expect(c.git('rev-parse', 'refs/heads/t/ST-9').trim()).toBe(tip);
+  expect(gitRun(c.remote, 'rev-parse', 'refs/heads/t/ST-9').trim()).toBe(tip);
+  expect(existsSync(c.sibling('ST-9'))).toBe(true);
+}
+
+/** A local `backlog/x` branch of two commits, merged into the remote main by `how`, then one more commit that puts `shared.txt` back. */
+function backlogTakesBack(how: 'squash' | 'rebase', mergeOlder = false): { c: Clone; tip: string } {
+  const c = withShared();
+  c.git('switch', '-q', '-c', 'backlog/x', 'origin/main');
+  writeFiles(c.root, { 'shared.txt': 'shared changed\n' });
+  commitMsg(c.root, 'backlog: change');
+  writeFiles(c.root, { 'x.txt': 'x\n' });
+  const merged = commitMsg(c.root, 'backlog: add');
+  c.git('push', '-q', 'origin', 'backlog/x');
+  c.git('switch', '-q', 'main');
+  const older = mergeOlder ? olderMain(c) : undefined;
+  const o = c.otherClone();
+  gitRun(o, 'fetch', '-q', 'origin');
+  if (how === 'squash') {
+    gitRun(o, 'merge', '--squash', '-q', merged);
+    commitMsg(o, 'merge backlog/x');
+  } else {
+    writeFiles(o, { 'elsewhere.txt': 'elsewhere\n' });
+    commitMsg(o, 'elsewhere');
+    gitRun(o, 'switch', '-q', '-c', 'replay', merged);
+    gitRun(o, 'rebase', '-q', 'main');
+    gitRun(o, 'switch', '-q', 'main');
+    gitRun(o, 'merge', '--ff-only', '-q', 'replay');
+  }
+  gitRun(o, 'push', '-q', 'origin', 'main');
+  c.git('fetch', '-q', 'origin');
+  c.git('switch', '-q', 'backlog/x');
+  writeFiles(c.root, { 'shared.txt': 'shared\n' });
+  commitMsg(c.root, 'put back');
+  if (older !== undefined) mergeMsg(c.root, older, 'merge an older main');
+  const tip = c.git('rev-parse', 'HEAD').trim();
+  c.git('switch', '-q', 'main');
+  return { c, tip };
+}
+
+async function backlogStays(c: Clone, tip: string) {
+  const r = await run(['worktree', 'clean'], c.root, {});
+  expect(r.code).toBe(0);
+  expect(lines(r.out)).toEqual([withAction('kept backlog/x: it has commits origin/main lacks')]);
+  expect(c.git('rev-parse', 'refs/heads/backlog/x').trim()).toBe(tip);
+}
+
+for (const how of ['squash', 'rebase'] as const) {
+  it(`risk:data-loss worktree clean keeps a ${how}-merged ticket branch that then puts a merged file back`, async () => {
+    const { c, tip } = ticketTakesBack(how, { 'shared.txt': 'shared\n' });
+    await ticketStays(c, tip);
+  }, 180_000);
+
+  it(`risk:data-loss worktree clean keeps a ${how}-merged backlog branch that then puts a merged file back`, async () => {
+    const { c, tip } = backlogTakesBack(how);
+    await backlogStays(c, tip);
+  }, 180_000);
+}
+
+it('risk:data-loss worktree clean keeps a ticket branch that puts a merged file back and then merges an older commit of main', async () => {
+  const { c, tip } = ticketTakesBack('squash', { 'shared.txt': 'shared\n' }, true);
+  await ticketStays(c, tip);
+}, 180_000);
+
+it('risk:data-loss worktree clean keeps a backlog branch that puts a merged file back and then merges an older commit of main', async () => {
+  const { c, tip } = backlogTakesBack('squash', true);
+  await backlogStays(c, tip);
+}, 180_000);

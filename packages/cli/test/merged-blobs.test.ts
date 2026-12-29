@@ -1,15 +1,24 @@
-// `blobsOnRef` decides, for a squash or rebase merge, whether `accord worktree clean` may delete a branch here and on origin. Each case below is one
-// history, made with real git in a temporary repository with no remote and no accord files, and asks the function directly: `true` means the branch
-// is deleted, `false` means it is kept. git 2.39, the oldest one accord supports, runs this file too.
+// `blobsOnRef`, `takesBack` and `pathsSince` decide, for a squash or rebase merge, whether `accord worktree clean` may delete a branch here and on
+// origin. Each case below is one history, made with real git in a temporary repository with no remote and no accord files, and asks a function directly:
+// `blobsOnRef` true means the branch is deleted, `takesBack` true means it is kept. git 2.39, the oldest one accord supports, runs this file too.
 //
 // Two answers are wrong about the work and accepted on purpose:
 // - "squash onto a release line whose file changed again before main merged it: not merged" keeps the branch although the work was merged.
 // - "main's own edit brings the same content after the branch left: merged" deletes the branch although none of its commits reached main: git holds
 //   the trees of a squash and nothing tells the two apart. The branch's content is in main's history after the branch left.
 // A third history is kept although merged: a branch that had merged a side branch which main took only after it had squashed the branch.
+//
+// Four more are kept although merged, since git holds nothing that tells them from a commit that takes merged work back:
+// - the branch changed something and put it back before it was merged (also by taking main's version while it updated), and main changed that place since;
+// - the branch rewrote one place more than once and main changed a line right beside it;
+// - the branch and main have several merge bases and the branch has work from before them;
+// - more than 1000 commits to judge.
 import { afterEach, expect, it, vi } from 'vitest';
-import { blobsOnRef } from '../src/load/merged-state.js';
+import { blobsOnRef, pathsSince, takesBack } from '../src/load/merged-state.js';
 import { spawnLog } from './helpers/git-spawns.js';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { cleanup, commitMsg, gitRun, makeEmptyRepo, writeFiles } from './helpers/repo.js';
 
 vi.mock('node:child_process', async (orig) => (await import('./helpers/git-spawns.js')).wrapChildProcess(await orig<typeof import('node:child_process')>()));
@@ -63,6 +72,35 @@ function history() {
       dated(at);
       return commitMsg(dir, `squash ${++messages}`);
     },
+    /** A squash that may conflict; `files` are what the person who merged wrote. */
+    squashAs: (ref: string, files: Record<string, string>) => {
+      try {
+        git('merge', '--squash', '-q', ref);
+      } catch {
+        // a conflict, solved by the files below
+      }
+      return commit(files);
+    },
+    /** A merge of `ref` that is stopped before its commit, conflicting or not; the next `commit` concludes it. */
+    stopMerge: (ref: string) => {
+      try {
+        git('merge', '-q', '--no-ff', '--no-commit', ref);
+      } catch {
+        // a conflict, solved by the next commit
+      }
+    },
+    remove: (...files: string[]) => git('rm', '-q', '-f', '--', ...files),
+    /** What merging `t` into `main` gives: the clean asks `takesBack` only about `nothing`, and `blobsOnRef` only about `conflict`. */
+    adds: () => {
+      try {
+        const tree = gitRun(dir, 'merge-tree', '--write-tree', 'main', 't').split('\n')[0].trim();
+        return tree === gitRun(dir, 'rev-parse', 'main^{tree}').trim() ? 'nothing' : 'something';
+      } catch {
+        return 'conflict';
+      }
+    },
+    takes: () => takesBack(dir, tipOf('t'), 'main', gitRun(dir, 'rev-parse', 'main^{tree}').trim()),
+    proven: () => blobsOnRef(dir, tipOf('t'), 'main'),
     /** The answer for branch `t`. A branch with no change of its own would be answered `true` without a lookup, so the history must give it one. */
     merged: () => {
       const tip = tipOf('t');
@@ -370,3 +408,689 @@ it('risk:data-loss a git call that fails: not merged', () => {
   expect(blobsOnRef(h.dir, h.tipOf('t'), 'main')).toBe(false);
   expect(spawnLog.calls.some((args) => args.includes('log'))).toBe(true);
 });
+
+/** Twenty lines, `l1` to `l20`, with the lines of `changed` replaced. */
+const lines = (changed: Record<number, string> = {}) => Array.from({ length: 20 }, (_, i) => (changed[i + 1] ?? `l${i + 1}`) + '\n').join('');
+
+type History = ReturnType<typeof history>;
+
+/** `main` holds `f`, `g` and the twenty line file `big`; branch `t` is checked out where `main` stands. */
+function start(files: Record<string, string> = {}): History {
+  const h = history();
+  h.commit({ f: 'f0\n', g: 'g0\n', big: lines(), ...files });
+  h.branch('t');
+  return h;
+}
+
+/** `t` is squash-merged into `main`, and the checkout is back on `t`. */
+function squashed(h: History) {
+  h.on('main');
+  h.squash('t');
+  h.on('t');
+}
+
+/** The merge proof passes, so the clean asks `takesBack`, and the answer keeps the branch. */
+function kept(h: History) {
+  expect(h.adds(), 'merging the branch adds nothing, so only takesBack can keep it').toBe('nothing');
+  expect(h.takes()).toBe(true);
+}
+
+/** The merge conflicts, so the clean asks `blobsOnRef`, and the answer keeps the branch. */
+function keptOnConflict(h: History) {
+  expect(h.adds(), 'merging the branch conflicts').toBe('conflict');
+  expect(h.proven()).toBe(false);
+}
+
+/** The merge proof passes and nothing is taken back: the clean deletes the branch. */
+function cleaned(h: History) {
+  expect(h.adds(), 'merging the branch adds nothing').toBe('nothing');
+  expect(h.takes()).toBe(false);
+}
+
+it('risk:data-loss a merged file put back after the squash: taken back', () => {
+  const h = start();
+  h.commit({ f: 'f1\n', g: 'g1\n' });
+  squashed(h);
+  h.commit({ f: 'f0\n' });
+  kept(h);
+});
+
+it('risk:data-loss a part of a file put back after the squash: taken back', () => {
+  const h = start();
+  h.commit({ big: lines({ 2: 'A', 15: 'B' }) });
+  squashed(h);
+  h.commit({ big: lines({ 15: 'B' }) });
+  kept(h);
+});
+
+it('risk:data-loss a part of a file put back, and main then edits another part: taken back', () => {
+  const h = start();
+  h.commit({ big: lines({ 2: 'A', 15: 'B' }) });
+  squashed(h);
+  h.on('main');
+  h.commit({ big: lines({ 2: 'A', 9: 'M', 15: 'B' }) });
+  h.on('t');
+  h.commit({ big: lines({ 15: 'B' }) });
+  kept(h);
+});
+
+it('risk:data-loss a merged file the branch added and then deleted: taken back', () => {
+  const h = start();
+  h.commit({ added: 'added\n', g: 'g1\n' });
+  squashed(h);
+  h.remove('added');
+  h.commit({});
+  kept(h);
+});
+
+it('risk:data-loss a merged deletion the branch undid: taken back', () => {
+  const h = start();
+  h.remove('f');
+  h.commit({ g: 'g1\n' });
+  squashed(h);
+  h.commit({ f: 'f0\n' });
+  kept(h);
+});
+
+it('risk:data-loss a merged file put back after a rebase merge: taken back', () => {
+  const h = start();
+  h.commit({ f: 'f1\n' });
+  h.commit({ g: 'g1\n' });
+  h.on('main');
+  h.commit({ other: 'other\n' });
+  h.branch('replay', 't');
+  h.git('rebase', '-q', 'main');
+  h.on('main');
+  h.git('merge', '-q', '--ff-only', 'replay');
+  h.on('t');
+  h.commit({ f: 'f0\n' });
+  kept(h);
+});
+
+it('risk:data-loss a change that only a merge commit of the branch held, put back: taken back', () => {
+  const h = start();
+  h.commit({ g: 'g1\n' });
+  h.on('main');
+  h.commit({ other: 'other\n' });
+  h.on('t');
+  h.stopMerge('main');
+  h.commit({ f: 'f1\n' });
+  squashed(h);
+  h.commit({ f: 'f0\n' });
+  kept(h);
+});
+
+it('risk:data-loss a merged file put back after main renamed it: taken back', () => {
+  const h = start();
+  h.commit({ big: lines({ 2: 'A', 15: 'B' }) });
+  squashed(h);
+  h.on('main');
+  h.git('mv', 'big', 'moved');
+  h.commit({});
+  h.on('t');
+  h.commit({ big: lines({ 15: 'B' }) });
+  kept(h);
+});
+
+/** A name with spaces and letters outside ASCII, the space between the last two being a no-break space. */
+const ODD = '\u00e4 b\u00a0x';
+
+it('risk:data-loss a merged file with spaces and letters outside ASCII in its name, put back: taken back', () => {
+  const h = start({ [ODD]: 'f0\n' });
+  h.commit({ [ODD]: 'f1\n', g: 'g1\n' });
+  squashed(h);
+  h.commit({ [ODD]: 'f0\n' });
+  kept(h);
+});
+
+it.skipIf(process.platform === 'win32')('risk:data-loss a merged file with a line break in its name, put back: taken back', () => {
+  const h = start({ 'a\nb': 'f0\n' });
+  h.commit({ 'a\nb': 'f1\n', g: 'g1\n' });
+  squashed(h);
+  h.commit({ 'a\nb': 'f0\n' });
+  kept(h);
+});
+
+const POINTER_A = '1'.repeat(40);
+const POINTER_B = '2'.repeat(40);
+
+/** `main` holds a submodule `s` at POINTER_A that git is told to ignore by `how`; branch `t` is checked out. */
+function submodule(how: 'gitmodules' | 'config'): History & { point(sha: string, files?: Record<string, string>): string } {
+  const h = history();
+  writeFiles(h.dir, { '.gitmodules': `[submodule "s"]\n\tpath = s\n\turl = ./s\n${how === 'gitmodules' ? '\tignore = all\n' : ''}`, f: 'f0\n' });
+  if (how === 'config') h.git('config', 'diff.ignoreSubmodules', 'all');
+  mkdirSync(join(h.dir, 's'));
+  /** Commits `files` and the pointer `sha`: `commit -a` and `add -A` would leave an ignored pointer out. */
+  const point = (sha: string, files: Record<string, string> = {}) => {
+    writeFiles(h.dir, files);
+    for (const file of Object.keys(files)) h.git('add', '--', file);
+    h.git('update-index', '--add', '--cacheinfo', `160000,${sha},s`);
+    const at = h.git('commit-tree', h.git('write-tree').trim(), '-p', 'HEAD', '-m', 'point ' + sha[0] + Object.values(files).join('')).trim();
+    h.git('update-ref', 'HEAD', at);
+    return at;
+  };
+  h.git('add', '--', '.gitmodules', 'f');
+  h.git('update-index', '--add', '--cacheinfo', `160000,${POINTER_A},s`);
+  h.git('commit', '-q', '-m', 'submodule');
+  h.branch('t');
+  return { ...h, point };
+}
+
+for (const how of ['gitmodules', 'config'] as const) {
+  it(`risk:data-loss a merged submodule pointer put back, ignored by ${how}: taken back`, () => {
+    const h = submodule(how);
+    h.point(POINTER_B, { f: 'f1\n' });
+    const tree = h.tipOf('t^{tree}');
+    h.git('update-ref', 'refs/heads/main', h.git('commit-tree', tree, '-p', 'main', '-m', 'squash').trim());
+    h.point(POINTER_A);
+    expect(h.takes()).toBe(true);
+  });
+
+  it(`risk:data-loss a submodule pointer moved after the verified commit is among the later paths, ignored by ${how}`, () => {
+    const h = submodule(how);
+    const verified = h.point(POINTER_A, { f: 'f1\n' });
+    const tip = h.point(POINTER_B);
+    expect([...pathsSince(h.dir, verified, tip)]).toEqual(['s']);
+  });
+}
+
+it('risk:data-loss a git call that fails: taken back', () => {
+  const h = start();
+  for (let i = 1; i <= 3; i++) h.commit({ big: lines({ 2: `A${i}` }) });
+  squashed(h);
+  h.on('main');
+  h.commit({ big: lines({ 2: 'A3', 15: 'M' }) });
+  cleaned(h);
+  expect(takesBack(h.dir, h.tipOf('t'), 'no-such-ref', h.tipOf('main^{tree}'))).toBe(true);
+  // the helpers start git too, so what the function is asked is read before the calls are counted and failed
+  const tip = h.tipOf('t');
+  const tree = h.tipOf('main^{tree}');
+  const ask = () => takesBack(h.dir, tip, 'main', tree);
+  spawnLog.on = true;
+  spawnLog.calls = [];
+  expect(ask()).toBe(false);
+  const reads = spawnLog.calls.length;
+  expect(reads).toBeGreaterThan(3);
+  for (let n = 0; n < reads; n++) {
+    let seen = 0;
+    spawnLog.fail = () => seen++ === n;
+    expect(ask(), `git call ${n + 1} of ${reads} fails`).toBe(true);
+  }
+});
+
+it('risk:data-loss a branch with no commit in common with main: taken back', () => {
+  const h = start();
+  h.git('switch', '-q', '--orphan', 'alone');
+  h.commit({ x: 'x\n' });
+  expect(takesBack(h.dir, h.tipOf('alone'), 'main', h.tipOf('main^{tree}'))).toBe(true);
+});
+
+/** `t` puts a merged change back and then merges a commit of main from before the squash: `part` puts back one line of a file, `twice` merges two such commits. */
+function thenOlderMain(o: { part?: boolean; twice?: boolean; conflict?: boolean }): History {
+  const h = start({ m: 'm0\n' });
+  h.on('main');
+  const older = h.commit({ m: 'm1\n' });
+  const newer = h.commit({ m: 'm2\n' });
+  h.on('t');
+  h.commit(o.part ? { big: lines({ 2: 'A', 15: 'B' }), g: 'g1\n' } : { f: 'f1\n', g: 'g1\n' });
+  h.on('main');
+  h.squash('t');
+  if (o.conflict) h.commit({ g: 'g2\n' });
+  h.on('t');
+  h.commit(o.part ? { big: lines({ 15: 'B' }) } : { f: 'f0\n' });
+  h.merge(older);
+  if (o.twice) h.merge(newer);
+  return h;
+}
+
+for (const [name, o] of [['a file', {}], ['a part of a file', { part: true }], ['a file, with two such merges', { twice: true }]] as const) {
+  it(`risk:data-loss ${name} put back, then an older commit of main merged into the branch: taken back`, () => {
+    kept(thenOlderMain(o));
+  });
+
+  it(`risk:data-loss ${name} put back, then an older commit of main merged, and the merge conflicts: not proven`, () => {
+    const h = thenOlderMain({ ...o, conflict: true });
+    expect(h.takes()).toBe(true);
+    keptOnConflict(h);
+  });
+}
+
+// Four ways an earlier commit looks untouched by the branch once a newer main is merged into it.
+it('risk:data-loss a binary file the branch gave back to main while it updated: taken back', () => {
+  const h = start({ b: '\0B0\n' });
+  h.commit({ b: '\0B1\n', g: 'g1\n' });
+  h.on('main');
+  const older = h.commit({ b: '\0B2\n' });
+  h.squashAs('t', { b: '\0B1\n' });
+  h.on('t');
+  h.stopMerge(older);
+  h.commit({ b: '\0B2\n' });
+  kept(h);
+});
+
+it('risk:data-loss a deleted file the branch brought back while it updated: taken back', () => {
+  const h = start();
+  h.remove('f');
+  h.commit({ g: 'g1\n' });
+  h.on('main');
+  const older = h.commit({ f: 'f2\n' });
+  try {
+    h.git('merge', '--squash', '-q', 't');
+  } catch {
+    // modified here, deleted there
+  }
+  h.remove('f');
+  h.commit({});
+  h.on('t');
+  h.stopMerge(older);
+  h.commit({ f: 'f2\n' });
+  kept(h);
+});
+
+it('risk:data-loss a file the branch added where main has a folder, dropped while it updated: taken back', () => {
+  const h = start();
+  h.commit({ d: 'file\n', g: 'g1\n' });
+  h.on('main');
+  const older = h.commit({ 'd/x': 'x\n' });
+  h.git('rm', '-q', '-r', 'd');
+  h.commit({ d: 'file\n' });
+  h.on('t');
+  try {
+    h.git('merge', '-q', '--no-ff', '--no-commit', older);
+  } catch {
+    // a file here, a folder there
+  }
+  h.git('rm', '-q', '-r', '-f', '--ignore-unmatch', '.');
+  h.git('checkout', older, '--', '.');
+  h.commit({ g: 'g1\n' });
+  expect(h.takes()).toBe(true);
+});
+
+/** `t` changes `big`, main renames it and squashes, and `t` puts the change back before it merges the commit that renamed the file. */
+function renamedBeforeUpdate(o: { conflict?: boolean } = {}): History {
+  const h = start({ h: 'h0\n' });
+  h.commit({ big: lines({ 2: 'A', 15: 'B' }), h: 'h1\n' });
+  h.on('main');
+  h.git('mv', 'big', 'moved');
+  const renamed = h.commit({});
+  h.squash('t');
+  if (o.conflict) h.commit({ h: 'h2\n' });
+  h.on('t');
+  h.commit({ big: lines({ 15: 'B' }) });
+  h.merge(renamed);
+  return h;
+}
+
+it('risk:data-loss a change put back before the branch merged the commit that renamed the file: taken back', () => {
+  kept(renamedBeforeUpdate());
+});
+
+it('risk:data-loss the same with renames turned off in the config: taken back', () => {
+  const h = renamedBeforeUpdate();
+  h.git('config', 'merge.renames', 'false');
+  h.git('config', 'diff.renames', 'false');
+  expect(h.takes()).toBe(true);
+});
+
+it('risk:data-loss the same where the merge conflicts: not proven', () => {
+  keptOnConflict(renamedBeforeUpdate({ conflict: true }));
+});
+
+for (const [name, attribute] of [['git’s own union merge', 'union'], ['a merge driver that keeps one side', 'ours']] as const) {
+  it(`risk:data-loss a merged change put back in a file the branch gives to ${name}, with main’s edit beside it: taken back`, () => {
+    const h = history();
+    h.git('config', 'merge.ours.driver', 'true');
+    h.commit({ '.gitattributes': `log merge=${attribute}\n`, log: 'top\n' });
+    h.branch('t');
+    h.commit({ log: 'top\nA\n' });
+    squashed(h);
+    h.on('main');
+    h.commit({ log: 'top\nA\nB\n' });
+    h.on('t');
+    h.commit({ log: 'top\n' });
+    kept(h);
+  });
+}
+
+it('risk:data-loss a change outside the net change of the branch, put back while main holds it: not proven', () => {
+  const h = start();
+  h.commit({ f: 'f1\n', g: 'g1\n' });
+  squashed(h);
+  h.commit({ f: 'f0\n' });
+  h.on('main');
+  h.commit({ g: 'g2\n' });
+  keptOnConflict(h);
+});
+
+it('risk:data-loss the paths since the verified commit hold a file changed and put back', () => {
+  const h = start();
+  const verified = h.commit({ f: 'f1\n' });
+  h.commit({ g: 'g1\n' });
+  const tip = h.commit({ g: 'g0\n' });
+  expect([...pathsSince(h.dir, verified, tip)]).toEqual(['g']);
+});
+
+it('risk:regression the paths since the verified commit leave out what the branch changed before it, after it took an update from main', () => {
+  const h = start();
+  const verified = h.commit({ f: 'f1\n' });
+  h.on('main');
+  h.commit({ other: 'other\n' });
+  h.on('t');
+  h.merge('main');
+  // `other` came with the update: main's own commit is in the range, so the merge proof judges the branch when main changes that file again
+  expect([...pathsSince(h.dir, verified, h.tipOf('t'))]).toEqual(['other']);
+});
+
+it('risk:data-loss the paths since a verified commit that is off the first-parent line hold what every merge changed against every parent', () => {
+  const h = start();
+  const verified = h.commit({ f: 'f1\n' });
+  h.on('main');
+  h.commit({ other: 'other\n' });
+  h.branch('x', 'main~1');
+  h.commit({ g: 'g1\n' });
+  h.merge('t', '-s', 'ours');
+  expect([...pathsSince(h.dir, verified, h.tipOf('x'))].sort()).toEqual(['f', 'g']);
+});
+
+const honest: [string, () => History][] = [
+  ['a squash of three commits', () => {
+    const h = start();
+    for (let i = 1; i <= 3; i++) h.commit({ f: `f${i}\n` });
+    squashed(h);
+    return h;
+  }],
+  ['a rebase merge', () => {
+    const h = start();
+    h.commit({ f: 'f1\n' });
+    h.commit({ f: 'f2\n' });
+    h.on('main');
+    h.commit({ other: 'other\n' });
+    h.branch('replay', 't');
+    h.git('rebase', '-q', 'main');
+    h.on('main');
+    h.git('merge', '-q', '--ff-only', 'replay');
+    return h;
+  }],
+  ['a squash after main edited another part of the same file', () => {
+    const h = start();
+    for (let i = 1; i <= 3; i++) h.commit({ big: lines({ 2: `A${i}` }) });
+    h.on('main');
+    h.commit({ big: lines({ 15: 'M' }) });
+    h.squash('t');
+    return h;
+  }],
+  ['a squash before main edited another part of the same file', () => {
+    const h = start();
+    for (let i = 1; i <= 3; i++) h.commit({ big: lines({ 2: `A${i}`, 5: `x${i}` }) });
+    squashed(h);
+    h.on('main');
+    h.commit({ big: lines({ 2: 'A3', 5: 'x3', 15: 'M' }) });
+    return h;
+  }],
+  ['a squash after the branch merged main twice, main editing that file after', () => {
+    const h = start();
+    h.commit({ big: lines({ 2: 'A' }) });
+    h.on('main');
+    h.commit({ big: lines({ 15: 'M' }) });
+    h.on('t');
+    h.merge('main');
+    h.commit({ big: lines({ 2: 'A2', 15: 'M' }) });
+    h.on('main');
+    h.commit({ big: lines({ 15: 'M2' }) });
+    h.on('t');
+    h.merge('main');
+    squashed(h);
+    h.on('main');
+    h.commit({ big: lines({ 2: 'A2', 15: 'M3' }) });
+    return h;
+  }],
+  ['an update from main, a squash, and main editing again what the update brought, in the same file', () => {
+    const h = start();
+    h.commit({ big: lines({ 2: 'A' }) });
+    h.on('main');
+    h.commit({ big: lines({ 15: 'M' }) });
+    h.on('t');
+    h.merge('main');
+    squashed(h);
+    h.on('main');
+    h.commit({ big: lines({ 2: 'A', 15: 'M3' }) });
+    return h;
+  }],
+  ['the same, main editing another file the update brought', () => {
+    const h = start();
+    h.commit({ big: lines({ 2: 'A' }) });
+    h.on('main');
+    h.commit({ g: 'gm\n' });
+    h.on('t');
+    h.merge('main');
+    squashed(h);
+    h.on('main');
+    h.commit({ big: lines({ 2: 'A', 15: 'M' }), g: 'gm2\n' });
+    return h;
+  }],
+  ['an update whose conflict was solved by hand, main editing that file elsewhere after', () => {
+    const h = start();
+    h.commit({ big: lines({ 5: 'A' }) });
+    h.on('main');
+    h.commit({ big: lines({ 5: 'M' }) });
+    h.on('t');
+    h.stopMerge('main');
+    h.commit({ big: lines({ 5: 'AM' }) });
+    squashed(h);
+    h.on('main');
+    h.commit({ big: lines({ 5: 'AM', 16: 'z' }) });
+    return h;
+  }],
+  ['a binary file kept by the branch while it updated', () => {
+    const h = start({ b: '\0B0\n' });
+    h.commit({ b: '\0B1\n' });
+    h.on('main');
+    h.commit({ b: '\0B2\n' });
+    h.on('t');
+    h.stopMerge('main');
+    h.commit({ b: '\0B1\n' });
+    squashed(h);
+    return h;
+  }],
+  ['a file main renamed before the branch updated', () => {
+    const h = start();
+    h.commit({ big: lines({ 2: 'A' }) });
+    h.on('main');
+    h.git('mv', 'big', 'moved');
+    h.commit({});
+    h.on('t');
+    h.merge('main');
+    squashed(h);
+    h.on('main');
+    h.commit({ moved: lines({ 2: 'A', 15: 'M' }) });
+    return h;
+  }],
+  ['a rebase merge after an update, main editing after', () => {
+    const h = start();
+    h.commit({ big: lines({ 2: 'A' }) });
+    h.commit({ big: lines({ 2: 'A', 6: 'C' }) });
+    h.on('main');
+    h.commit({ big: lines({ 15: 'M' }) });
+    h.on('t');
+    h.merge('main');
+    h.on('main');
+    h.commit({ big: lines({ 2: 'A', 15: 'M' }) });
+    h.commit({ big: lines({ 2: 'A', 6: 'C', 15: 'M' }) });
+    h.commit({ big: lines({ 2: 'A', 6: 'C', 15: 'M4' }) });
+    return h;
+  }],
+  ['a task branch merged into the branch', () => {
+    const h = start();
+    h.commit({ g: 'g1\n' });
+    h.branch('task');
+    h.commit({ big: lines({ 2: 'A' }) });
+    h.commit({ big: lines({ 2: 'A2' }) });
+    h.on('t');
+    h.commit({ g: 'g2\n' });
+    h.merge('task');
+    squashed(h);
+    return h;
+  }],
+  ['changed and put back before the merge, main not touching that file', () => {
+    const h = start();
+    h.commit({ f: 'f1\n', g: 'g1\n' });
+    h.commit({ f: 'f0\n' });
+    squashed(h);
+    return h;
+  }],
+];
+
+for (const [name, build] of honest) {
+  it(`risk:regression nothing is taken back: ${name}`, () => {
+    cleaned(build());
+  });
+}
+
+/** `commits` commits on `t`, each rewriting line 2 of `big`. One `git fast-import` writes them all, so sixty cost as much as three. */
+function rewrites(h: History, commits: number) {
+  h.on('main');
+  const input = Array.from({ length: commits }, (_, i) => {
+    const text = lines({ 2: `A${i + 1}` });
+    return `commit refs/heads/t\ncommitter fixture <fixture@example.invalid> ${1_600_000_010 + i} +0000\ndata 2\nc\n${i === 0 ? 'from refs/heads/t^0\n' : ''}M 100644 inline big\ndata ${text.length}\n${text}\n`;
+  }).join('');
+  execFileSync('git', ['fast-import', '--quiet'], { cwd: h.dir, input, stdio: ['pipe', 'pipe', 'pipe'] });
+  h.on('t');
+}
+
+it('risk:regression nothing is taken back: a squash of sixty commits, main editing another part of the file after', () => {
+  const h = start();
+  rewrites(h, 60);
+  squashed(h);
+  h.on('main');
+  h.commit({ big: lines({ 2: 'A60', 18: 'M' }) });
+  cleaned(h);
+});
+
+for (const [name, extra] of [['in the same file', { big: lines({ 2: 'A', 15: 'M3' }) }], ['in another file', { big: lines({ 2: 'A', 15: 'M' }), g: 'gm2\n' }]] as const) {
+  it(`risk:regression a squash after an update, main then editing what the update brought ${name}, where the merge conflicts: proven`, () => {
+    const h = start();
+    h.commit({ f: 'f1\n' });
+    h.on('main');
+    h.commit({ big: lines({ 15: 'M' }), g: 'gm\n' });
+    h.on('t');
+    h.merge('main');
+    squashed(h);
+    h.on('main');
+    h.commit({ f: 'm\n', ...extra, ...(name === 'in the same file' ? { big: lines({ 15: 'M3' }) } : { big: lines({ 15: 'M' }) }) });
+    expect(h.adds()).toBe('conflict');
+    expect(h.proven()).toBe(true);
+  });
+}
+
+it('risk:regression a squash after two updates, main then editing what the first brought, where the merge conflicts: proven', () => {
+  const h = start();
+  h.commit({ f: 'f1\n' });
+  h.on('main');
+  h.commit({ g: 'gm\n' });
+  h.on('t');
+  h.merge('main');
+  h.on('main');
+  h.commit({ big: lines({ 3: 'q' }) });
+  h.on('t');
+  h.merge('main');
+  squashed(h);
+  h.on('main');
+  h.commit({ f: 'm\n', g: 'gm2\n' });
+  expect(h.adds()).toBe('conflict');
+  expect(h.proven()).toBe(true);
+});
+
+// The histories that are kept although merged, each by its name: a person deletes such a branch by hand.
+it('risk:regression kept although merged: changed and put back before the merge, then main changed that file', () => {
+  const h = start();
+  h.commit({ f: 'f1\n', g: 'g1\n' });
+  h.commit({ f: 'f0\n' });
+  squashed(h);
+  h.on('main');
+  h.commit({ f: 'm\n' });
+  kept(h);
+});
+
+it('risk:regression kept although merged: a part put back before the merge, then main changed that part', () => {
+  const h = start();
+  h.commit({ big: lines({ 2: 'A', 15: 'B' }) });
+  h.commit({ big: lines({ 2: 'A' }) });
+  squashed(h);
+  h.on('main');
+  h.commit({ big: lines({ 2: 'A', 15: 'M' }) });
+  kept(h);
+});
+
+it('risk:regression kept although merged: one place rewritten more than once, and main changed the line next to it', () => {
+  const h = start();
+  h.commit({ big: lines({ 10: 'l10\nX1\nX2' }) });
+  h.commit({ big: lines({ 12: 'l12\nX1\nX2' }) });
+  squashed(h);
+  h.on('main');
+  h.commit({ big: lines({ 11: 'M', 12: 'l12\nX1\nX2' }) });
+  kept(h);
+});
+
+it('risk:regression kept although merged: several merge bases, and work on the branch from before them', () => {
+  const h = start();
+  h.commit({ w: 'w\n' });
+  h.branch('u');
+  h.commit({ u: 'u\n' });
+  h.on('t');
+  h.commit({ s: 's\n' });
+  const s = h.tipOf('t');
+  h.on('main');
+  const x = h.commit({ x: 'x\n' });
+  h.on('t');
+  h.merge(x);
+  h.on('main');
+  h.merge(s);
+  h.commit({ u: 'u\n' });
+  h.on('t');
+  h.merge('u');
+  h.on('main');
+  h.commit({ u: 'u2\n' });
+  expect(h.git('merge-base', '--all', 'main', 't').trim().split('\n')).toHaveLength(2);
+  expect(h.takes()).toBe(true);
+});
+
+it('risk:data-loss more than a thousand earlier commits to judge: taken back', () => {
+  const h = history();
+  h.commit({ big: lines() });
+  const commitOn = (name: string, i: number, text: string, parent: boolean) =>
+    `commit refs/heads/${name}\ncommitter fixture <fixture@example.invalid> ${1_600_000_100 + i} +0000\ndata 2\nc\n${parent ? 'from refs/heads/main^0\n' : ''}M 100644 inline big\ndata ${text.length}\n${text}\n`;
+  /** A branch of `commits` commits that each rewrite one line, and the main that took them and then edited another line of that file. */
+  const branch = (name: string, commits: number) =>
+    Array.from({ length: commits }, (_, i) => commitOn(name, i, lines({ 2: `A${i + 1}` }), i === 0)).join('') + commitOn(name + '-main', commits, lines({ 2: `A${commits}`, 15: 'M' }), true);
+  execFileSync('git', ['fast-import', '--quiet'], { cwd: h.dir, input: branch('t', 1001) + branch('u', 1002), stdio: ['pipe', 'pipe', 'pipe'] });
+  // a thousand commits before the tip are judged, one more is not looked at
+  for (const [name, answer] of [['t', false], ['u', true]] as const) {
+    expect(takesBack(h.dir, h.tipOf(name), name + '-main', h.tipOf(name + '-main^{tree}')), name).toBe(answer);
+  }
+});
+
+for (const [name, update] of [['with no update from main', false], ['after an update from main', true]] as const) {
+  it(`risk:resource the git processes of takesBack are as many for sixty commits as for three, ${name}`, () => {
+    const count = (commits: number) => {
+      const h = start();
+      rewrites(h, commits);
+      if (update) {
+        h.on('main');
+        h.commit({ big: lines({ 15: 'M' }) });
+        h.on('t');
+        h.merge('main');
+      }
+      squashed(h);
+      h.on('main');
+      h.commit({ big: lines({ 2: `A${commits}`, ...((update ? { 15: 'M' } : {}) as Record<number, string>), 18: 'N' }) });
+      h.on('t');
+      cleaned(h);
+      spawnLog.calls = [];
+      spawnLog.on = true;
+      expect(h.takes()).toBe(false);
+      spawnLog.on = false;
+      return spawnLog.calls.length;
+    };
+    expect(count(60)).toBe(count(3));
+  });
+}

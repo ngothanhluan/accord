@@ -23,7 +23,7 @@ import { withHoldsLock } from '../load/lock.js';
 import { readRepoPaths, resolveRepo, samePath } from '../load/repos.js';
 import { dropSlices, readSlices, sliceBranch, sliceOfBranch } from '../load/slices.js';
 import type { SliceRecord } from '../load/slices.js';
-import { blobsOnRef } from '../load/merged-state.js';
+import { blobsOnRef, pathsSince, takesBack } from '../load/merged-state.js';
 import { fetchLimitMs } from './fetch-limit.js';
 import { cleanLine, nextLine, withNext, withNextOnFirst } from './next-action.js';
 import { disposableNames, disposableOf, gitInside, hiddenEditReason, isDisposable, norm, repositoryReason, sweepForgotten, sweepRemoved } from './leftover.js';
@@ -2713,17 +2713,21 @@ export function rebaseBranch(path: string): string | undefined {
   return undefined;
 }
 
-/** ST-LN-25 D-08: is every commit of `tip` either on `ref`, in the verified commit `vc`, or past `vc` touching only paths `ref` leaves alone, or else a branch whose merge into `ref` adds nothing? A tip in `merged` (the shas of the branches already on `ref`) is on `ref` without a process; a miss runs every check. */
+/**
+ * ST-LN-25 D-08: is every commit of `tip` either on `ref`, in the verified commit `vc`, or past `vc` touching only paths `ref` leaves alone, or else a
+ * branch whose merge into `ref` adds nothing and that took back nothing `ref` holds (`takesBack`)? A path a commit past `vc` changed counts although a
+ * later one put it back. A tip in `merged` (the shas of the branches already on `ref`) is on `ref` without a process; a miss runs every check. A branch
+ * with one commit of its own has nothing it could have taken back.
+ */
 function safeTip(root: string, tip: string, vc: string | undefined, ref: string, merged?: ReadonlySet<string>, facts?: CleanFacts): 'safe' | 'conflict' | 'unsafe' {
   if (merged?.has(tip.toLowerCase()) === true || (facts?.onRef(tip) ?? gitOk(root, ['merge-base', '--is-ancestor', tip, ref]))) return 'safe';
   if (vc !== undefined) {
     if (gitOk(root, ['merge-base', '--is-ancestor', tip, vc])) return 'safe';
     if (!gitOk(root, ['merge-base', '--is-ancestor', vc, tip])) return 'unsafe';
-    const names = (x: string, y: string) => git(root, ['diff', '--name-only', '-z', '--no-renames', x, y, '--']).split('\0').filter((n) => n !== '');
-    const onMain = new Set(names(tip, ref));
-    if (names(vc, tip).every((n) => !onMain.has(n))) return 'safe';
+    const onMain = new Set(git(root, ['diff', '--name-only', '-z', '--no-renames', '--ignore-submodules=none', '--no-relative', tip, ref, '--']).split('\0').filter((n) => n !== ''));
+    if ([...pathsSince(root, vc, tip)].every((n) => !onMain.has(n))) return 'safe';
   }
-  // Otherwise (no verified commit, or a later change main may hold): the branch goes only when merging it into main would change nothing; a conflict is never resolved.
+  // Otherwise (no verified commit, or a later change main may hold): the branch goes only when merging it into main would change nothing and it took nothing back; a conflict is never resolved.
   let out: string;
   try {
     out = execFileSync('git', ['merge-tree', '--write-tree', ref, tip], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -2734,7 +2738,9 @@ function safeTip(root: string, tip: string, vc: string | undefined, ref: string,
   }
   try {
     // Phase 08.9 D-08: on the offline dry path the default ref's tree is read once for all branches
-    return out.split('\n')[0].trim() === (facts?.refTree() ?? git(root, ['rev-parse', ref + '^{tree}']).trim()) ? 'safe' : 'unsafe';
+    const tree = facts?.refTree() ?? git(root, ['rev-parse', ref + '^{tree}']).trim();
+    if (out.split('\n')[0].trim() !== tree) return 'unsafe';
+    return facts?.loneCommit(tip) === true || !takesBack(root, tip, ref, tree) ? 'safe' : 'unsafe';
   } catch {
     return 'unsafe';
   }

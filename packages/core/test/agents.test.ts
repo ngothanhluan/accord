@@ -265,8 +265,7 @@ describe('rendered agents', () => {
     expect(scout(config())).not.toContain('route');
   });
 
-  // Title kept for the baseline (Phase 08.6 D-04, D-05): the auditor is gone, so this now asserts that no runtime renders its agent file and that the retired list holds it.
-  it('renders the auditor read-only on its spec route', () => {
+  it('risk:regression no runtime renders the retired auditor agent and the retired list holds its file', () => {
     const auditor = '.claude/agents/accord-auditor.md';
     const rosters: AccordConfig['runtimes'][] = [...RUNTIME_LIST.map((r) => [r]), [...RUNTIME_LIST]];
     for (const runtimes of rosters) {

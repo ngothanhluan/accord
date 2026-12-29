@@ -383,6 +383,14 @@ it('risk:regression on a git version before 2.45 a claim branch file a partial c
     const tip = commitAll(repo, 'task 1');
     gitRun(repo, 'update-ref', 'refs/heads/t/T-2', tip);
     gitRun(repo, 'reset', '-q', '--hard', baseSha);
+    // A second claim, asked for after the first one. Its plan differs, so none of its files is the blob that is lacked.
+    writeFiles(repo, { 'accord/tickets/T-3.md': laneTicket('T-3') });
+    approveIn(repo, 'T-3');
+    writeFiles(repo, { 'accord/tickets/T-3/plan.md': PLAN3 + 'Say so in the log.\n' });
+    commitAll(repo, 'plan: T-3 ready');
+    writeFiles(repo, { 'accord/tickets/T-3/ledger.md': '## Tasks\n- task 1 done abc1234\n' });
+    gitRun(repo, 'update-ref', 'refs/heads/t/T-3', commitAll(repo, 'task 1'));
+    gitRun(repo, 'reset', '-q', '--hard', baseSha);
     // The plan's blob is the one the stand-in's partial clone lacks: every batch that reaches it stops there, as old git does,
     // while a path a tree does not hold still reads `missing`.
     const lacked = gitRun(repo, 'rev-parse', tip + ':accord/tickets/T-2/plan.md').trim();
@@ -394,6 +402,7 @@ it('risk:regression on a git version before 2.45 a claim branch file a partial c
       }
     };
     let stops = 0;
+    const askedAfter: string[] = [];
     spawnLog.fail = (args, options) => {
       if (!args.includes('cat-file') || !args.includes('--batch') || typeof options?.input !== 'string') return false;
       const specs = options.input.split('\n');
@@ -402,6 +411,7 @@ it('risk:regression on a git version before 2.45 a claim branch file a partial c
         const at = specs.findIndex((spec) => spec.endsWith('/T-2/plan.md') && blobOf(spec) === lacked);
         if (at < 0) return false;
         stops++;
+        askedAfter.push(...specs.slice(at + 1));
         const answered = at === 0 ? Buffer.alloc(0) : execFileSync('git', ['cat-file', '--batch'], { cwd: repo, input: specs.slice(0, at).join('\n') + '\n' });
         const stderr = `warning: lazy fetching disabled; some objects may not be available\nfatal: could not fetch ${lacked} from promisor remote\n`;
         return Object.assign(new Error('Command failed: git cat-file --batch'), { status: 128, stdout: answered, stderr: Buffer.from(stderr) });
@@ -416,9 +426,14 @@ it('risk:regression on a git version before 2.45 a claim branch file a partial c
     });
     expect(stops).toBeGreaterThan(0);
     expect(json.code).toBe(0);
-    const row = (JSON.parse(json.out) as StatusRow[]).find((r) => r.id === 'T-2');
+    const rows = JSON.parse(json.out) as StatusRow[];
     // The ticket, read before the stop, is shown from its claim branch; the plan the clone lacks reads as absent, so no task is listed.
-    expect(row).toMatchObject({ claimedBy: 'fixture@example.invalid', branch: 't/T-2', stage: 'plan', tasksTotal: 0 });
+    expect(rows.find((r) => r.id === 'T-2')).toMatchObject({ claimedBy: 'fixture@example.invalid', branch: 't/T-2', stage: 'plan', tasksTotal: 0 });
+    // Everything asked for after the stop is asked for again: the second claim keeps its ticket, plan and ledger.
+    for (const file of ['T-3.md', 'T-3/plan.md', 'T-3/ledger.md']) {
+      expect(askedAfter.filter((spec) => spec.endsWith(':accord/tickets/' + file)), file).not.toEqual([]);
+    }
+    expect(rows.find((r) => r.id === 'T-3')).toMatchObject({ claimedBy: 'fixture@example.invalid', branch: 't/T-3', stage: 'build', tasksDone: 1, tasksTotal: 3 });
   } finally {
     cleanup(repo);
   }

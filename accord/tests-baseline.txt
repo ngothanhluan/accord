@@ -287,7 +287,6 @@ packages/core/test/agents.test.ts#rendered-agents->-installs-for-the-claude-runt
 packages/core/test/agents.test.ts#rendered-agents->-stays-short
 packages/core/test/agents.test.ts#rendered-agents->-renders-scout-with-routed-defaults-and-no-authoring-key
 packages/core/test/agents.test.ts#rendered-agents->-renders-the-architect-and-the-critic-read-only-on-their-spec-routes
-packages/core/test/agents.test.ts#rendered-agents->-renders-the-auditor-read-only-on-its-spec-route
 packages/core/test/agents.test.ts#rendered-agents->-renders-the-final-reviewer-from-the-reviewer-definition,-routed-by-reviewer.final
 packages/core/test/agents.test.ts#rendered-agents->-the-marker-hash-recomputes
 packages/core/test/anchor.test.ts#anchorText->-is-undefined-for-an-unknown-ticket-and-for-a-ticket-without-lane

@@ -117,8 +117,8 @@ afterAll(() => {
   if (tmp !== undefined) rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });
 });
 
-it('risk:regression the packed archive holds the release notes, the readme, the command and the manifest, and nothing else', () => {
-  expect(packed).toEqual(['package/CHANGELOG.md', 'package/README.md', 'package/dist/cli.js', 'package/package.json']);
+it('risk:regression the packed archive holds the licence, the release notes, the readme, the command and the manifest, and nothing else', () => {
+  expect(packed).toEqual(['package/CHANGELOG.md', 'package/LICENSE', 'package/README.md', 'package/dist/cli.js', 'package/package.json']);
 });
 
 it('risk:regression the unpacked command prints the version of the package', async () => {

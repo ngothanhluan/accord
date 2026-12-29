@@ -64,6 +64,7 @@ Each section lists what changes for tickets in flight and for repositories pinne
 - The README now says that the command which installs the `accord-setup` plugin needs Claude Code 2.1.292 or later. It named no version before.
 - A dash in a reviewer's reply, doubled, at the edge of a value, beside an unusual space or beside a comment, can no longer add a mark to the line that `accord record round` writes, and the same holds for the words given to `accord record mark`. Such a mark could list a Must as a `warn` finding that never blocks.
 - `accord audit` reads the prefix of an `enforced by:` line. Before, a `test:` or `path:` target that exists was reported as missing, and a `lint:` rule that the linter config turns on as not found. A missing `test:` or `path:` target is a gap now whatever its shape: one named without a folder or without a file ending was only a fact.
+- The npm package ships the licence text in a `LICENSE` file. It named MIT and held no licence text.
 
 ## 0.39.0 — 2026-12-27
 

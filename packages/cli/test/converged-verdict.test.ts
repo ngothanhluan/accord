@@ -1,4 +1,5 @@
 // `accord record verdict <id> converged` and `accord gate done` on real git: neither lets a review end converged over an open Must, for a ticket claimed at or after the cut-off.
+// The owner's verdict still ends it over an open risk finding, and `accord gate done` then names that finding in a warning.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
@@ -72,4 +73,25 @@ it('risk:regression the open Must of a warn team lens does not stop the verb or 
   await ok(['record', 'mark', 'T-1', '1.1', 'judge', 'holds'], repo);
   await ok(['record', 'verdict', 'T-1', 'converged'], repo);
   expect(await atDone(repo)).toEqual([]);
+}, 300_000);
+
+it('risk:regression Done names the risk finding the owner\'s accepted verdict passes over, and its exit code is that of the ticket without the risk mark', async () => {
+  const owned = async (line: string): Promise<{ code: number; findings: string[] }> => {
+    const repo = kept(reviewed(CUT, [{ lines: [line] }]));
+    await ok(['record', 'verdict', 'T-1', 'accepted-by-owner', 'ship it'], repo);
+    const r = await run(['gate', 'done', 'T-1'], repo);
+    expect(r.err, r.out + r.err).toBe('');
+    return { code: r.code, findings: r.out.split('\n').filter((l) => /(error|warning)/.test(l) && l.includes('gate.')) };
+  };
+  const risky = await owned(must(1, 'open', 'kind: other', 'risk: data-loss'));
+  const plain = await owned(OPEN());
+  const named = risky.findings.filter((l) => l.includes('gate.risk-accepted'));
+  expect(named, risky.findings.join('\n')).toHaveLength(1);
+  expect(named[0]).toContain('warning');
+  expect(named[0]).toMatch(/review\.md:\d+/);
+  expect(named[0]).toContain('finding 1.1 "Must 1');
+  expect(named[0]).toContain('passes over it; nothing is blocked');
+  expect(risky.code).toBe(plain.code);
+  expect(plain.findings.filter((l) => l.includes('gate.risk-accepted'))).toEqual([]);
+  process.stdout.write(`${named[0]}\nexit with the risk finding ${risky.code}, without it ${plain.code}\n`);
 }, 300_000);

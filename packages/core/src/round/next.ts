@@ -330,13 +330,13 @@ function classify(cycle: RoundCycle, closed: ReadonlySet<RoundFinding> = new Set
 
 /**
  * Phase 10 D-06, T-10-04: the open findings marked `risk: data-loss` or `risk: security` of the cycle (own mark or inherited, as `classify` reads it), each as `<round>.<n>` and its line. An owner's
- * `accepted-by-owner` verdict at the review budget's stop never lifts one: Done reads this list.
+ * `accepted-by-owner` verdict at the review budget's stop never lifts one: both risk rules of Done (gate/rounds.ts) read this list.
  */
-export function openRisks(cycle: RoundCycle): { id: string; text: string }[] {
+export function openRisks(cycle: RoundCycle): { id: string; text: string; line: number }[] {
   const classes = classify(cycle);
-  const out: { id: string; text: string }[] = [];
+  const out: { id: string; text: string; line: number }[] = [];
   cycle.rounds.forEach((r, i) => {
-    for (const f of r.findings) if (classes.get(f) === 'blocking') out.push({ id: `${i + 1}.${f.n ?? '?'}`, text: f.text });
+    for (const f of r.findings) if (classes.get(f) === 'blocking') out.push({ id: `${i + 1}.${f.n ?? '?'}`, text: f.text, line: f.line });
   });
   return out;
 }

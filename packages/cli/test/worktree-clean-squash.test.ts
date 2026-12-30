@@ -409,9 +409,9 @@ it('risk:data-loss worktree clean keeps work made after the merge when a later c
   c.git('fetch', '-q', 'origin');
   ticketWorktree(c, 'ST-9');
   const branch = c.sibling('ST-9');
-  const commit = (text: string, message: string) => {
+  const commit = (text: string, message: string, when?: Date) => {
     writeFiles(branch, { 'shared.txt': text });
-    const sha = commitMsg(branch, message);
+    const sha = commitMsg(branch, message, when);
     gitRun(branch, 'push', '-q', 'origin', 't/ST-9');
     return sha;
   };
@@ -420,12 +420,14 @@ it('risk:data-loss worktree clean keeps work made after the merge when a later c
   const main = c.otherClone();
   gitRun(main, 'fetch', '-q', 'origin');
   gitRun(main, '-c', 'user.email=fixture@example.invalid', '-c', 'user.name=fixture', 'cherry-pick', second);
-  // the mode is the one the index holds, on Linux too; the date is after the branch's take-back below
+  // the mode is the one the index holds, on Linux too; the date is ten minutes on, after the branch's take-back below
   gitRun(main, 'config', 'core.filemode', 'false');
   gitRun(main, 'update-index', '--chmod=+x', 'shared.txt');
   commitMsg(main, 'main makes shared.txt executable', new Date(Date.now() + 600_000));
   gitRun(main, 'push', '-q', 'origin', 'main');
-  const { tip } = mergedBy(c, 'ST-9', 'squash', { file: 'shared.txt', later: twenty({ 2: 'A', 3: 'M', 9: 'B', 10: 'N' }), extra: { 'shared.txt': twenty({ 9: 'B' }) } });
+  mergedBy(c, 'ST-9', 'squash', { file: 'shared.txt', later: twenty({ 2: 'A', 3: 'M', 9: 'B', 10: 'N' }) });
+  // a minute after everything above, and before the change of mode: the clean reads dates, and one second can hold several commits
+  const tip = commit(twenty({ 9: 'B' }), 'take line 2 back', new Date(Date.now() + 60_000));
   const r = await run(['worktree', 'clean'], c.root, {});
   expect(r.code).toBe(0);
   expect(lines(r.out)).toEqual([withAction('kept t/ST-9: merging it into origin/main conflicts')]);

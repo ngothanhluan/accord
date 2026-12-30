@@ -9,13 +9,16 @@ import { CONFIG, done, laneTicket, P } from '../../../test/helpers/lane.js';
 import type { Files } from '../../../test/helpers/lane.js';
 
 // Counts the git spawns that search the archive, so "no searchable word, no search" is a measured fact.
-const greps = vi.hoisted(() => ({ n: 0 }));
+const greps = vi.hoisted(() => ({ n: 0, args: [] as readonly string[] }));
 vi.mock('../src/load/git-spawn.js', async (original) => {
   const real = await original<typeof import('../src/load/git-spawn.js')>();
   return {
     ...real,
     runGitSync: (...args: Parameters<typeof real.runGitSync>) => {
-      if (args[0].includes('grep')) greps.n++;
+      if (args[0].includes('grep')) {
+        greps.n++;
+        greps.args = args[0];
+      }
       return real.runGitSync(...args);
     },
   };
@@ -284,6 +287,8 @@ describe('archiveMatches', () => {
     greps.n = 0;
     expect(archiveMatches(repo, [word])).toEqual(['N-1', 'N-2']);
     expect(greps.n).toBe(1);
+    // git on macOS composes the accents of its arguments, so a word given as one would never find N-2 there
+    expect(greps.args.filter((a) => /[^\x20-\x7e]/.test(a))).toEqual([]);
     expect(archiveMatches(repo, ['h\u00e0ng'])).toEqual(['V-1']);
   });
 

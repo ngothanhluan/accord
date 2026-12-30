@@ -288,3 +288,31 @@ it('risk:regression a claim of a ticket whose draft was squash merged is refused
   expect(lines(c.git('worktree', 'list', '--porcelain'))).toEqual(before);
   expect(has(c.root, 'refs/heads/chore/Q-1-fix-login')).toBe(false);
 }, 240_000);
+
+const QUEUED_REFUSAL = 'Q-1 is a queued draft on chore/Q-1-fix-login: its pull request must be merged before the ticket is opened - nothing was created\n';
+
+it('risk:regression opening a queued draft whose pull request is not merged names the branch it waits on, with and without --continue', async () => {
+  const c = await queuedAndLocal();
+  for (const extra of [[], ['--continue']]) {
+    const r = await run(['worktree', 'open', 'Q-1', ...extra], c.root);
+    expect(r.code, r.out + r.err).toBe(2);
+    expect(r.err).toBe(QUEUED_REFUSAL);
+    expect(r.out + r.err).not.toContain('no ticket');
+    expect(r.out + r.err).not.toContain('not a ticket');
+  }
+}, 240_000);
+
+it('risk:data-loss a refused open of a queued draft leaves the worktrees, the local branches and the branches of the remote as they were', async () => {
+  const c = await queuedAndLocal();
+  const state = () => ({
+    worktrees: c.git('worktree', 'list', '--porcelain'),
+    local: c.git('for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads'),
+    remote: gitRun(c.remote, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads'),
+  });
+  const before = state();
+  for (const extra of [[], ['--continue']]) {
+    const r = await run(['worktree', 'open', 'Q-1', ...extra], c.root);
+    expect(r.code, r.out + r.err).toBe(2);
+  }
+  expect(state()).toEqual(before);
+}, 240_000);

@@ -39,7 +39,7 @@ export const NEXT_ACTIONS: Readonly<Record<LineKind, string>> = {
   'fetch-failed': 'show this line as it is and go on with the other lines: the work uses the refs already in this clone',
   behind: 'show this line as it is and go on with the next step; never sync here, the sync runs once at verify, after review',
   trust: 'show this line as it is and stop there: allowing the team script with accord trust is the owner\'s to do, never yours',
-  synced: 'show this line as it is and go on with the other lines: the default branch is in the ticket branch and setup ran on it',
+  synced: 'show this line as it is and go on with the other lines: the branch holds the default branch, or for a slice the branch before it, and setup ran on it only when continuing the ticket merged something',
   'push-after-sync': 'show this line as it is, tell the owner the synced branch is local only, and run the push command the line names; when that push fails too, show git\'s message and stop',
   'push-failed': 'show this line and git\'s message after it as they are and go on with the stage\'s next step, never stop or ask the owner; after a commit was reworded, run the next branch push as accord worktree push <id> --branch --force-with-lease',
   'progress-not-pushed': 'show this line as it is and go on with the next step of the stage, never stop, ask the owner or force anything: the progress reaches origin when verify pushes the branch',

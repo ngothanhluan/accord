@@ -90,7 +90,7 @@ it("risk:complex-branching accord's rebase re-binds an unchanged verification so
   expect(await inFreshClone(c)).toEqual([]);
   // synced already: nothing runs again, nothing is written
   const again = await run(['worktree', 'sync', ID], sib);
-  expect([again.code, again.out, again.err]).toEqual([0, '', '']);
+  expect([again.code, again.out, again.err]).toEqual([0, `synced: t/${ID} already holds origin/main - ${nextLine('synced')}\n`, '']);
   expect(head(sib)).toBe(head(c.remote, 'refs/heads/t/ST-9'));
 }, 240_000);
 

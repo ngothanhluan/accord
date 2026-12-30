@@ -56,3 +56,14 @@ it('risk:regression 7-ac-4 G-07-2 the rendered accord/queue.md says what its com
   // the claim as it stood: the commit held the draft alone
   expect(queue).not.toContain('holding only the draft');
 });
+
+it('risk:regression every rendered ids.md says which lines a drop prints for accepted rules and to run the command before the merge', () => {
+  const ids = rendered('/ids.md');
+  expect(ids.length).toBeGreaterThan(0);
+  const missing = ids.flatMap(({ path, text }) =>
+    ['`not written:`', '`cannot be written:`', '`write them:`', "Run that command before the drop's pull request is merged, open its pull request like the drop's, and let the owner merge it."]
+      .filter((phrase) => !text.includes(phrase))
+      .map((phrase) => path + ': ' + phrase),
+  );
+  expect(missing).toEqual([]);
+});

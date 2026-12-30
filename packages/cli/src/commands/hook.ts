@@ -51,9 +51,11 @@ export function hook(ctx: CommandContext, event: HookEvent): number {
         // No anchor here: main's copy of the ticket can lag its branch; the worktree's `accord anchor` is the one to read.
         body = `this session works ${held.id}: call EnterWorktree with the path on the next line, then run accord anchor there and go on at the stage it prints\nenter: ${held.path}\n`;
       } else {
-        const id = activeTicket(root, ctx.snapshot, branchFor(root, ctx));
-        const anchored = id === undefined ? undefined : anchorOf(ctx, id, NO_SEARCH);
-        body = anchored === undefined || id === undefined ? body : anchored + stageLine(stageFileFor(ctx, id), root, ctx.snapshot.config);
+        // the checkout stdin names gives the anchor and the stage line: its own tickets and branch decide
+        const c = contextAt(ctx, root, true);
+        const id = activeTicket(root, c.snapshot, branchFor(root, ctx));
+        const anchored = id === undefined ? undefined : anchorOf(c, id, NO_SEARCH);
+        body = anchored === undefined || id === undefined ? body : anchored + stageLine(stageFileFor(c, id), root, c.snapshot.config);
         if (id === undefined) body += unfinishedLine(root);
       }
     } catch (e) {
@@ -79,6 +81,20 @@ export function hookRulesOnly(stdout: NodeJS.WritableStream, event: 'session-sta
 /** The repository a hook run acts on: the one the launch loaded when stdin names no folder, else the accord repository around that folder, else the folder's own top-level, so a folder in no accord repository keeps git's error text. */
 function hookFolder(ctx: CommandContext, cwd: string | undefined): string {
   return cwd === undefined ? ctx.root : (hookRoot(cwd) ?? repoRoot(cwd));
+}
+
+/**
+ * The context of the checkout `root` that a hook run acts on: `ctx` itself when that is the checkout the launch loaded, so nothing is read twice; else a copy with that root and its own snapshot,
+ * read with the stage facts when `stage` asks, and without what belongs to the first load: its branch, its checkout-only and light parts, and the narrow load's ticket ids, since this load is whole.
+ */
+export function contextAt(ctx: CommandContext, root: string, stage = false): CommandContext {
+  if (root === ctx.root) return ctx;
+  const c: CommandContext = { ...ctx, root, snapshot: loadSnapshot(loadFromFs(root, { stage })) };
+  delete c.branch;
+  delete c.plain;
+  delete c.light;
+  delete c.ids;
+  return c;
 }
 
 /** T-08.9.3-06: a hook never searches the parent folder for another repository's clone and never writes the stored paths (Decision 9). */
@@ -127,15 +143,8 @@ function subagentEpic(ctx: CommandContext): string | undefined {
     const input = hookInput(ctx);
     if (input?.agent_type === undefined || !EPIC_ROLES.includes(input.agent_type)) return undefined;
     const root = hookFolder(ctx, input.cwd);
-    const c: CommandContext = { ...ctx, root };
-    if (root !== ctx.root) {
-      // another checkout than the one the launch loaded: its own tickets and branch decide
-      c.snapshot = loadSnapshot(loadFromFs(root));
-      delete c.branch;
-      delete c.plain;
-      delete c.light;
-      delete c.ids; // Phase 08.9.2: the narrow load's listing is of the first checkout, and this reload is whole
-    }
+    // another checkout than the one the launch loaded: its own tickets and branch decide
+    const c = contextAt(ctx, root);
     const id = activeTicket(root, c.snapshot, branchFor(root, ctx));
     return id === undefined ? undefined : epicBlock(epicSnapshot(c, id), id);
   } catch (e) {
@@ -209,14 +218,8 @@ function sessionClean(ctx: CommandContext, event: 'session-start' | 'session-res
       accord = join(dirs.commonDir, 'accord');
       told = readTold(accord);
     }
-    const c: CommandContext = { ...ctx, root, stdout: out, routeClean, ...(input?.cwd === undefined ? {} : { sessionDir: input.cwd }) };
-    if (root !== ctx.root) {
-      // another repository than the one the launch loaded: its own config and tickets judge it, whether or not the fetch succeeds; a failed load removes nothing
-      c.snapshot = loadSnapshot(loadFromFs(root));
-      delete c.branch;
-      delete c.plain;
-      delete c.light;
-    }
+    // another repository than the one the launch loaded: its own config and tickets judge it, whether or not the fetch succeeds; a failed load removes nothing
+    const c: CommandContext = { ...contextAt(ctx, root), stdout: out, routeClean, ...(input?.cwd === undefined ? {} : { sessionDir: input.cwd }) };
     // D-94: the pin check every repository-reading command makes (run.ts preflight) holds for another repository too; a mismatch removes nothing
     const pinned = root === ctx.root || c.snapshot.config === undefined ? undefined : pinMessage(c.snapshot.config.accord, pkg.version, versionOnDisk());
     if (pinned !== undefined) {
@@ -283,9 +286,10 @@ export function wake(ctx: CommandContext): number {
     const rows = statusRows(ctx.snapshot);
     let body = sessionLine(rows) + '\n';
     try {
-      const id = activeTicket(root, ctx.snapshot, branchFor(root, ctx));
-      const anchored = id === undefined ? undefined : anchorOf(ctx, id, NO_SEARCH);
-      if (anchored !== undefined && id !== undefined) body = anchored + stageLine(stageFileFor(ctx, id), root, ctx.snapshot.config);
+      const c = contextAt(ctx, root, true);
+      const id = activeTicket(root, c.snapshot, branchFor(root, ctx));
+      const anchored = id === undefined ? undefined : anchorOf(c, id, NO_SEARCH);
+      if (anchored !== undefined && id !== undefined) body = anchored + stageLine(stageFileFor(c, id), root, c.snapshot.config);
     } catch (e) {
       // the session line stands in for an anchor that cannot be read
       ctx.stderr.write(`accord: no anchor: ${(e as Error).message.split('\n')[0]}`.replace(/\\/g, '/') + '\n');

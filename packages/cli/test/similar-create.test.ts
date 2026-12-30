@@ -73,6 +73,27 @@ it('risk:complex-branching a title that shares no word with any ticket prints no
 const NEW = ['new', 'ticket', 'N-1', '--lane', 'M', '--title', 'Export reports to CSV'];
 const draft = (repo: string, id = 'N-1'): string => readFileSync(join(repo, 'accord', 'tickets', id + '.md'), 'utf8');
 
+it('risk:regression in a repository with titles.language any, a second ticket with the same Russian title is listed and nothing is written until it is judged', async () => {
+  const title = 'Экспорт отчётов в таблицу';
+  const repo = makeEmptyRepo();
+  repos.push(repo);
+  writeFiles(repo, {
+    'accord/config.yml': CONFIG + 'titles:\n  language: any\n',
+    'accord/tickets/R-1.md': tk('R-1', title, 'open', 'Выгрузка строк.'),
+  });
+  const create = ['new', 'ticket', 'N-1', '--lane', 'M', '--title', title];
+  const before = listing(repo);
+  const r = await run(create, repo);
+  expect(r.code, r.out + r.err).toBe(2);
+  expect(lines(r.out).filter((l) => l.startsWith('similar: '))).toEqual([`similar: R-1 "${title}" (open)`]);
+  expect(r.err).toContain('nothing was written');
+  expect(listing(repo)).toEqual(before);
+
+  const judged = await run([...create, '--related', 'R-1'], repo);
+  expect(judged.code, judged.out + judged.err).toBe(0);
+  expect(draft(repo)).toContain(`title: "${title}"`);
+});
+
 it('risk:parsing a judged request is created linked or unlinked (ST-LN-22 7-ac-5)', async () => {
   // linked: the ids land in `related:`, in the order given
   const repo = sandbox();

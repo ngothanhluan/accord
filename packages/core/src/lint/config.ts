@@ -49,6 +49,32 @@ export const branchTypeRoot: Rule['check'] = (snapshot) =>
       : [],
   );
 
+/**
+ * A command that holds only spaces runs nothing, and the schema takes it: it refuses the empty string alone. A warning, never a refusal, and no schema pattern, since one schema error makes accord read the whole
+ * config as missing. The `command` of an agent's MCP server is `lint.agents-config`'s. The adapter `script` needs `tracker.command`, so `config unset` is not offered for that key.
+ */
+export const commandBlank: Rule['check'] = (snapshot) => {
+  const c = snapshot.config;
+  if (c === undefined) return [];
+  const commands: [path: string[], value: string | undefined][] = [
+    [['tracker', 'command'], c.tracker.command],
+    [['tests', 'architecture'], c.tests?.architecture],
+    [['build', 'regenerate'], c.build?.regenerate],
+    [['ui', 'screenshots'], c.ui?.screenshots],
+    [['commits', 'message', 'command'], c.commits?.message?.command],
+    ...Object.entries(c.repos ?? {}).flatMap(([name, repo]) => (['tests', 'affected', 'architecture'] as const).map((k): [string[], string | undefined] => [['repos', name, k], repo[k]])),
+    [['git', 'sync'], c.git?.sync],
+    [['pr', 'command'], c.pr?.command],
+    [['audit', 'command'], c.audit?.command],
+  ];
+  return commands.flatMap(([path, value]) => {
+    if (typeof value !== 'string' || value.trim() !== '') return [];
+    const key = path.join('.');
+    const fix = key === 'tracker.command' ? 'write a command' : `write a command, or remove the key with \`accord config unset ${key}\``;
+    return [{ file: 'accord/config.yml', pointer: '/' + path.join('/'), reason: `${key} holds only spaces, so there is no command to run; ${fix}` }];
+  });
+};
+
 /** ST-LN-50 D-06: two templates that render one subject, where one is read back, would let a written subject be read as a claim or a plan-ready commit. */
 export const subjectDuplicate: Rule['check'] = (snapshot) =>
   subjectCollisions(snapshot.config).map((c) => ({

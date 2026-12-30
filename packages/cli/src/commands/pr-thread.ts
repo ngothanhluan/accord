@@ -63,12 +63,12 @@ function onBranch(root: string, sha: string, ref: string): boolean {
 }
 
 /**
- * The commits GitHub says a review comment (`original_commit_id`) or review (`commit_id`) was made on, read with `gh api`; none for an issue comment, which is anchored to no commit. Throws what `gh` throws, and when the
- * answer is no JSON object, so the caller can say `unavailable`.
+ * The commits GitHub says a review comment (`original_commit_id`) or review (`commit_id`) was made on, read with `gh api`; undefined for an issue comment, which is anchored to no commit, and an empty list when GitHub names
+ * none for a review comment or a review. Throws what `gh` throws, and when the answer is no JSON object, so the caller can say `unavailable`.
  */
-function commentCommits(ctx: CommandContext, repo: string, pr: string, ref: string): string[] {
+function commentCommits(ctx: CommandContext, repo: string, pr: string, ref: string): string[] | undefined {
   const id = /^(?:discussion_r|pullrequestreview-)([0-9]+)$/.exec(ref);
-  if (id === null) return [];
+  if (id === null) return undefined;
   const path = ref.startsWith('discussion_r') ? `repos/${repo}/pulls/comments/${id[1]}` : `repos/${repo}/pulls/${pr}/reviews/${id[1]}`;
   const got = JSON.parse(ghRun(ctx.root, ['api', path], ctx.env)) as Record<string, unknown>;
   // a review comment's `commit_id` moves to the newest pushed commit while its lines are unchanged, so the fix itself would be read as the commented commit; `original_commit_id` is the commit it was made on. A review's `commit_id` does not move.
@@ -156,14 +156,16 @@ export function prThreadFix(ctx: CommandContext, id: string, options: ThreadFixO
     return 1;
   }
   // the commit a review comment was made on is what the thread is about, and the commits before it cannot answer it
-  let anchored: string[];
+  let anchored: string[] | undefined;
   try {
     anchored = commentCommits(ctx, repo, options.pr, ref);
   } catch (err) {
     say(`thread-fix: unavailable: ${shown(ghFirstLine(err))}`);
     return 2;
   }
-  for (const at of anchored) {
+  // a comparison that cannot be made is said, so a recorded answer is never read as a compared one
+  if (anchored?.length === 0) say(`thread-fix: note: GitHub names no commit for this comment, so ${short} was not compared with it`);
+  for (const at of anchored ?? []) {
     if (!gitOk(ctx.root, ['cat-file', '-e', `${at}^{commit}`])) {
       // a force-push or an amend can leave the commit reachable from no ref, so no fetch brings it back: say so and compare with what git has
       say(`thread-fix: note: the commit the comment was made on (${at.slice(0, 12)}) is not in this clone, perhaps rewritten away by a force-push, so ${short} was not compared with it`);

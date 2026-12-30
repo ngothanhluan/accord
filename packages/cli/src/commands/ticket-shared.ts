@@ -55,7 +55,7 @@ const shortRef = (ref: string): string => ref.replace(/^refs\/(?:remotes|heads)\
 
 /**
  * ST-LN-50 D-05, G-07-2 A-2: the creator's people entry for an id pattern that holds {initials}, after the checks that keep initials unique and the
- * ticket numbers visible; undefined (after the shallow-clone check) for a pattern without them. When this checkout's people does not list the git
+ * ticket numbers visible; undefined (after the shallow-clone check, and with a note that two people can get the same id) for a pattern without them. When this checkout's people does not list the git
  * email, or has no people at all, the entry comes from origin's default branch, else from the local and fetched branches when every one that lists
  * the email agrees; branches that disagree refuse. Initials another email holds on any branch are refused whichever way the entry was found.
  */
@@ -67,6 +67,7 @@ export function creatorEntry(ctx: CommandContext): Creator | undefined {
     if (gitIsShallow(ctx.root)) {
       throw new UsageError('this clone is shallow, so ticket numbers already used cannot be seen - run git fetch --unshallow, then try again');
     }
+    ctx.stderr.write('note: ids.pattern has no {initials}, so two people who create a ticket before either pushes can get the same id - add {initials} to ids.pattern in accord/config.yml to keep them apart\n');
     return undefined;
   }
   const email = gitUserEmail(ctx.root);

@@ -1,6 +1,6 @@
 // ST-LN-22 D-08: the duplicate check of `accord new ticket`. The one function that judges which existing tickets a new
 // request is most like: plain word overlap between the request and each ticket's title and Intent, no model and no
-// score. Pure: no node import, no filesystem; the CLI hands it the snapshot it loaded (working tree plus default branch).
+// score. The words are those of any script, while the stop words are English only. Pure: no node import, no filesystem; the CLI hands it the snapshot it loaded (working tree plus default branch).
 import type { RepoSnapshot, Ticket } from '../model/snapshot.js';
 import { headingKey, stripHtmlComments } from '../load/sections.js';
 import { cmpId } from '../status/dashboard.js';
@@ -24,10 +24,13 @@ export const STOP_WORDS: ReadonlySet<string> = new Set([
   'ticket', 'accord', 'when',
 ]);
 
-/** The distinct meaning-bearing words of `text`: lowercase, split on anything but `a`-`z` and `0`-`9`, two characters or more, no stop word. */
+/**
+ * The distinct meaning-bearing words of `text`: lowercase and composed (NFC), so an accent stored as its own character gives the same word, split on every character that is not a letter,
+ * a mark or a digit of any script, two characters or more, no stop word. Text without spaces between words, such as Japanese, stays limited: a whole run of characters is one word.
+ */
 export function requestWords(text: string): Set<string> {
   const words = new Set<string>();
-  for (const w of text.toLowerCase().split(/[^a-z0-9]+/)) if (w.length >= 2 && !STOP_WORDS.has(w)) words.add(w);
+  for (const w of text.toLowerCase().normalize('NFC').split(/[^\p{L}\p{M}\p{Nd}]+/u)) if (w.length >= 2 && !STOP_WORDS.has(w)) words.add(w);
   return words;
 }
 

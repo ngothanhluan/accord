@@ -200,7 +200,7 @@ describe('lane R stages', () => {
         '# Anchor: R-1 "Export"',
         '',
         'Lane: R',
-        'Stage: research, next: the research, accord budget <id> between steps, and the record under accord/research/ listed in research: (lane-r.md)',
+        'Stage: research, next: the research, accord budget R-1 between steps, and the record under accord/research/ listed in research: (lane-r.md)',
         'Stage file: lane-r.md',
         '',
         '## Question',
@@ -239,7 +239,8 @@ describe('lane R stages', () => {
     expect(row(load(['ac_hash: "fnv1a64:0000000000000000"'], true))?.stage).toBe('intent');
     const research = load([`ac_hash: "${hash}"`], false);
     expect(row(research)).toMatchObject({ lane: 'R', stage: 'research', ready: 'ok', tasksDone: 0 });
-    expect(row(research)?.next).toContain('accord budget <id>');
+    expect(row(research)?.next).toContain('accord budget R-1 between steps');
+    expect(row(research)?.next).not.toContain('<id>');
     expect(row(research)?.next).toContain('accord/research/');
     // A listed path that is not a Markdown record under accord/research/ never makes it done.
     const odd = loadSnapshot({ files: { 'accord/config.yml': CONFIG, 'accord/tickets/R-1.md': rTicket([`ac_hash: "${hash}"`]).replace(REC_PATH, 'accord/research/notes.txt'), 'accord/research/notes.txt': 'x\n' }, tree: [] });

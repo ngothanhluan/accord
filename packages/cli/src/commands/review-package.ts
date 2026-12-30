@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
-import { FULL_SHA, ADVERSARIAL_LENS, ADVERSARIAL_LENS_FROM, approachRisksListed, BUSINESS_RULES_FILE, CHANGED_HEADING, changedTestLine, claimPinBefore, CONVENTIONS_FILE, deliveredLines, deliveredRules, epicBlock, GLOSSARY_FILE, interfaceSigns, isRepoEntry, isSha, lensesFor, MAP_LAYOUTS, mapLayoutOf, mapPathOf, matchedHunks, outsideScope, packageTriggers, parseLens, PACKAGE_RECORDS_FROM, PRODUCT_RULES_FROM, productBlocks, redFirstTasks, reviewerDispatchLine, FINAL_SECURITY_FROM, rulingTokens, REVIEWER_ROUTE_FROM, reviewerRoute, safeAloneAsked, securityExempt, securitySpec, securityTriggers, SLICE_CHECKS_FROM, SLICE_INTEGRATION_LENS, slopLine, SMELL_LENS, SMELL_LENS_FROM, stageOff, TESTS_BASELINE, triggerKeys, triggerText, UI_FINAL_REVIEWER, UI_LENS, undeclaredFiles, workOf } from '@accord-dev/accord-core';
+import { FULL_SHA, ADVERSARIAL_LENS, ADVERSARIAL_LENS_FROM, approachRisksListed, BUSINESS_RULES_FILE, CHANGED_HEADING, changedTestLine, claimPinBefore, CONVENTIONS_FILE, deliveredLines, deliveredRules, earlierSlicesWarning, epicBlock, GLOSSARY_FILE, interfaceSigns, isRepoEntry, isSha, lensesFor, MAP_LAYOUTS, mapLayoutOf, mapPathOf, matchedHunks, outsideScope, packageTriggers, parseLens, PACKAGE_RECORDS_FROM, PRODUCT_RULES_FROM, productBlocks, redFirstTasks, reviewerDispatchLine, FINAL_SECURITY_FROM, rulingTokens, REVIEWER_ROUTE_FROM, reviewerRoute, safeAloneAsked, securityExempt, securitySpec, securityTriggers, SLICE_CHECKS_FROM, SLICE_INTEGRATION_LENS, slopLine, SMELL_LENS, SMELL_LENS_FROM, stageOff, TESTS_BASELINE, triggerKeys, triggerText, UI_FINAL_REVIEWER, UI_LENS, undeclaredFiles, workOf } from '@accord-dev/accord-core';
 import type { LensFile, RepoSnapshot } from '@accord-dev/accord-core';
 import { withClaimPins } from '../load/claim-facts.js';
 import { baseConfigOf, currentBranch, defaultRefOf, gitTracked, UsageError } from '../load/fs.js';
@@ -677,7 +677,7 @@ function touchedFactOf(ctx: CommandContext, claimed: RepoSnapshot, id: string): 
 
 /**
  * GitHub #523 (item 3): on `slice/<id>/<n>` (n of 2 or more) of a sliced lane M, L or P ticket claimed at or after SLICE_CHECKS_FROM, the earlier slices whose delivered files this slice's diff changes (`fact`, from
- * touchedFactOf), one line each (`slice <k> (not merged yet|merged): <files> — criteria: `@ac-<n>` <scenario name>`), then what the person does about it. Absent when this slice changes no file of an earlier slice, and
+ * touchedFactOf), one line each (`slice <k> (not seen on the default branch|merged): <files> — criteria: `@ac-<n>` <scenario name>`), then what the person does about it. Absent when this slice changes no file of an earlier slice, and
  * for any other checkout or ticket; a range git cannot read is `(cannot tell: <why>; every earlier slice counts)` with each earlier slice of this repository and its criteria (`n` is the slice in work), never an empty section. Read only, and git alone: no `gh`.
  */
 function earlierSlicesSection(claimed: RepoSnapshot, id: string, fact: TouchedFact | undefined, n?: number): string | undefined {
@@ -685,9 +685,9 @@ function earlierSlicesSection(claimed: RepoSnapshot, id: string, fact: TouchedFa
   if ('error' in fact) return unreadableSection(claimed, id, fact.error, n);
   if (fact.touched.length === 0) return undefined;
   return [
-    ...fact.touched.map((t) => `slice ${t.slice} (${t.merged ? 'merged' : 'not merged yet'}): ${t.files.map(printable).join(', ')}${criteriaOf(claimed, id, t.slice)}`),
+    ...fact.touched.map((t) => `slice ${t.slice} (${t.merged ? 'merged' : 'not seen on the default branch'}): ${t.files.map(printable).join(', ')}${criteriaOf(claimed, id, t.slice)}`),
     '',
-    "A change to a file an earlier slice delivered is a warning only. While that slice's pull request is open the change belongs on its branch, merged forward. The round whose range first holds such a change runs the slice-integration lens, and this slice's verify judges those slices' criteria again.",
+    `${earlierSlicesWarning(fact.touched.filter((t) => !t.merged).map((t) => t.slice))} The round whose range first holds such a change runs the slice-integration lens, and this slice's verify judges those slices' criteria again.`,
   ].join('\n');
 }
 

@@ -47,7 +47,11 @@ A ticket's type never changes and its id is never renamed. To change the type:
    ticket lists under `research:` that the default branch lacks, and prints
    `branch:`, `base:` and `title:` lines (and `rejected:` with the flag). Open that pull request with
    `gh pr create --head <branch> --base <base> --title "<title>" --body "<reason>"` when `gh` is available,
-   otherwise ask the owner to open it; it waits for the owner's merge like other ticket work. Tell the owner to
+   otherwise ask the owner to open it; it waits for the owner's merge like other ticket work. When a rule
+   accepted in the ticket is not in the conventions yet, `accord drop` also prints a `not written:` line for it,
+   or a `cannot be written:` line with the reason, which you show the owner, and, when any can be written,
+   `write them:` with a command. Run that command before the drop's pull request is merged, open its pull request
+   like the drop's, and let the owner merge it. Tell the owner to
    close this session once the pull request is opened, because `accord worktree clean` keeps a worktree that a
    live session holds. Never delete a claim branch to drop a ticket: once the pull request is merged,
    `accord worktree clean` deletes it and its worktree.

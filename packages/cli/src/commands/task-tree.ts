@@ -4,7 +4,7 @@
 // forced remove (`sensitive.data-deletion`). Every command runs in the ticket's own checkout, where task-done and the ledger live. Names reach git only from the
 // loader's ticket key and the validated task number, as literal argument arrays.
 import { existsSync } from 'node:fs';
-import { claimPinBefore, firstMainSlice, matches, PLAN_WAVES_FROM, planFile, sliceInWork, workOf } from '@accord-dev/accord-core';
+import { claimPinBefore, firstMainSlice, matches, PLAN_WAVES_FROM, planFile, sliceInWork, stageOff, workOf } from '@accord-dev/accord-core';
 import type { RepoSnapshot } from '@accord-dev/accord-core';
 import { withClaimPins } from '../load/claim-facts.js';
 import { currentBranch, UsageError } from '../load/fs.js';
@@ -13,7 +13,7 @@ import { scriptRefusal } from '../load/script-trust.js';
 import { sliceHomeOf } from '../load/slice-size.js';
 import { sliceOfBranch } from '../load/slices.js';
 import type { CommandContext } from '../run.js';
-import { requireTicket, taskNumber } from './lane-args.js';
+import { refuseLaneR, requireTicket, taskNumber } from './lane-args.js';
 import { disposableNames, disposableOf, isGone, norm, sweepForgotten, sweepRemoved } from './leftover.js';
 import { branchOf, git, gitOk, ID, listWorktrees, prepare, readRecorded, rebaseBranch, setupMarker, siblingOf, worktrees } from './worktree.js';
 import type { PrunableEntry } from './worktree.js';
@@ -306,6 +306,7 @@ export function taskOpen(ctx: CommandContext, id: string, task: string): number 
   if (claimPinBefore(withClaimPins(ctx.root, ctx.snapshot, id), id, PLAN_WAVES_FROM)) {
     throw new UsageError(`${id} was claimed before 0.6.0, so it is built one task at a time in its own worktree, as before: run accord brief ${id} ${n} there; nothing was created`);
   }
+  refuseNoTask(ctx, id, n);
   const path = taskPath(list[0].path, id, n);
   const branch = taskBranch(id, n);
   const found = atTask(list, id, n);
@@ -326,6 +327,25 @@ export function taskOpen(ctx: CommandContext, id: string, task: string): number 
   git(ctx.root, ['worktree', 'add', '-q', '-b', branch, path, 'HEAD']);
   prepare(path, ctx.root);
   return printOpen(ctx, path, branch);
+}
+
+/**
+ * A task worktree is made for a task only, refused before any git write: lanes R and S have no task to build in one, with the plan stage off the ticket is task 1, and
+ * any other number would leave a folder that no other command uses. With no plan to read the call is let through, since a refusal would rest on a missing file.
+ */
+function refuseNoTask(ctx: CommandContext, id: string, n: number): void {
+  const ticket = requireTicket(ctx.snapshot, id);
+  const lane = ticket.frontmatter?.lane;
+  refuseLaneR(ticket, id, 'task worktrees');
+  if (lane === 'S') throw new UsageError('lane S has no task worktrees: a lane S ticket is built in its own worktree; nothing was created');
+  if (stageOff(ctx.snapshot, id, 'plan')) {
+    if (n !== 1) throw new UsageError(`the plan stage is off for lane ${lane} (strictness.stages.${lane}.plan): the whole ticket is task 1, there is no task ${n}; nothing was created`);
+    return;
+  }
+  const tasks = workOf(ctx.snapshot, id)?.plan?.tasks;
+  if (tasks === undefined || tasks.some((t) => t.n === n)) return;
+  const held = tasks.length === 0 ? 'no task' : 'task ' + tasks.map((t) => t.n).join(', ');
+  throw new UsageError(`task ${n} is no task of ${planFile(id)}, which holds ${held}; nothing was created`);
 }
 
 /**

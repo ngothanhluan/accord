@@ -94,7 +94,7 @@ it('risk:fail-open a security read that failed in one round is a trigger for tha
   // the security rule cannot judge the failed round and says so; the readable round is judged as before
   const sec = securityProblems(snap, 'T-1').map((p) => p.reason);
   expect(sec.some((r) => r.includes('round 2 of cycle 1') && r.includes('cannot be checked') && r.includes('git failed reading the package of review round 2'))).toBe(true);
-  expect(sec.some((r) => r.startsWith('round 1 of cycle 1: records no Security: line') || r.includes('round 1 of cycle 1 records no Security: line'))).toBe(true);
+  expect(sec.some((r) => r.includes('round 1 of cycle 1 records no Security: line'))).toBe(true);
 });
 
 it('risk:regression a ticket claimed before REVIEWER_ROUTE_FROM keeps both refusal lines byte for byte, whatever the keys say', () => {

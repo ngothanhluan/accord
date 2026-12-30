@@ -188,3 +188,68 @@ it('risk:data-loss an existing branch is refused with a tip-pinned delete hint (
   expect(r.err).not.toContain('git branch -D');
   expect(gitRun(c.remote, 'branch', '--list', 'conventions/*').trim()).toBe('');
 });
+
+const ledgerText = '## Conventions\n- Keep money in whole cents\n';
+
+/** ST-10's ledger committed on t/ST-10 here, never pushed, with main checked out again. */
+function claimLocally(c: Clone): void {
+  c.git('switch', '-q', '-c', 't/ST-10');
+  writeFiles(c.root, { 'accord/tickets/ST-10/ledger.md': ledgerText });
+  c.git('add', '-A');
+  c.git('commit', '-q', '-m', 'claim: ST-10');
+  c.git('switch', '-q', 'main');
+}
+
+it('risk:regression accord conventions write takes a file or a ticket, exactly one of the two, and writes nothing otherwise', async () => {
+  const c = clone();
+  claimLocally(c);
+  for (const argv of [['conventions', 'write'], ['conventions', 'write', accepted(`${A}\n`), '--ticket', 'ST-10']]) {
+    const r = await run(argv, c.root);
+    expect(r.code, r.out + r.err).toBe(2);
+    expect(r.err).toContain('--ticket');
+    expect(r.err).toContain('exactly one');
+  }
+  expect(gitRun(c.remote, 'branch', '--list', 'conventions/*').trim()).toBe('');
+});
+
+it('risk:security accord conventions write --ticket refuses an id that is no ticket id, a ticket with no branch and no ledger, and a ledger with no accepted line', async () => {
+  const c = clone();
+  const bad = await run(['conventions', 'write', '--ticket', '../x'], c.root);
+  expect(bad.code, bad.out + bad.err).toBe(2);
+  expect(bad.err).toContain('not a valid ticket id');
+  const none = await run(['conventions', 'write', '--ticket', 'ST-10'], c.root);
+  expect(none.code, none.out + none.err).toBe(2);
+  expect(none.err).toContain('ST-10 has no branch');
+  c.git('branch', 't/ST-10');
+  const empty = await run(['conventions', 'write', '--ticket', 'ST-10'], c.root);
+  expect(empty.code, empty.out + empty.err).toBe(2);
+  expect(empty.err).toContain('no accepted line');
+  expect(gitRun(c.remote, 'branch', '--list', 'conventions/*').trim()).toBe('');
+});
+
+it('risk:complex-branching accord conventions write --ticket reads the ticket branch this clone holds and refuses two copies that diverged', async () => {
+  const c = clone();
+  claimLocally(c);
+  c.git('push', '-q', 'origin', 't/ST-10');
+  c.git('switch', '-q', 't/ST-10');
+  writeFiles(c.root, { 'accord/tickets/ST-10/ledger.md': ledgerText + '- Log every refund\n' });
+  c.git('add', '-A');
+  c.git('commit', '-q', '-m', 'here');
+  c.git('switch', '-q', 'main');
+  const ahead = await run(['conventions', 'write', '--ticket', 'ST-10'], c.root);
+  expect(ahead.code, ahead.out + ahead.err).toBe(0);
+  const branch = `conventions/${today()}`;
+  expect(gitRun(c.remote, 'show', `${branch}:accord/product/conventions.md`)).toBe(`${EXISTING}- Keep money in whole cents\n- Log every refund\n`);
+  gitRun(c.remote, 'branch', '-D', branch);
+
+  const o = c.otherClone();
+  gitRun(o, 'switch', '-q', 't/ST-10');
+  writeFiles(o, { 'accord/tickets/ST-10/ledger.md': ledgerText + '- Another rule\n' });
+  gitRun(o, 'add', '-A');
+  gitRun(o, 'commit', '-q', '-m', 'there');
+  gitRun(o, 'push', '-q');
+  const diverged = await run(['conventions', 'write', '--ticket', 'ST-10'], c.root);
+  expect(diverged.code, diverged.out + diverged.err).toBe(2);
+  expect(diverged.err).toContain('diverged');
+  expect(gitRun(c.remote, 'branch', '--list', 'conventions/*').trim()).toBe('');
+});

@@ -4,10 +4,11 @@
 // conventions.md passes and a change of any other product file fails.
 import { templates } from '../generated/templates.js';
 import { normaliseText } from '../load/frontmatter.js';
+import { headingKey, scan } from '../load/sections.js';
 import type { ProductSince, RepoSnapshot } from '../model/snapshot.js';
 import { CANDIDATES_FILE } from '../product/candidates.js';
 import { GLOSSARY_FILE } from '../product/glossary.js';
-import { CONVENTIONS_FILE, lineProblem, printable } from '../product/lines.js';
+import { CONVENTIONS_FILE, lineProblem, printable, visibleLines } from '../product/lines.js';
 import { proposalAnswers } from '../product/proposed.js';
 import type { RecordedProposal } from '../product/proposed.js';
 import { BUSINESS_RULES_FILE } from '../product/rules.js';
@@ -101,11 +102,39 @@ function lineFault(file: string, text: string): string | undefined {
   return verdict === undefined ? undefined : `${verdict.reason}; ${verdict.fix}`;
 }
 
+/** The yes-answered `Proposed: conventions add:` lines. */
+const answeredConventions = (snapshot: RepoSnapshot, id: string): string[] =>
+  proposalAnswers(snapshot, id)
+    .yes.filter((p) => p.kind === 'conventions')
+    .map((p) => p.action.replace(/^add:\s+/, '').trim());
+
 /** The lines of the ledger's `## Conventions` and of the yes-answered `Proposed: conventions add:` lines: what the owner accepted for conventions.md. */
-function acceptedConventions(snapshot: RepoSnapshot, id: string): Set<string> {
-  const accepted = new Set<string>((workOf(snapshot, id)?.ledger?.conventions ?? []).map((l) => l.trim()));
-  for (const p of proposalAnswers(snapshot, id).yes) if (p.kind === 'conventions') accepted.add(p.action.replace(/^add:\s+/, '').trim());
-  return accepted;
+export function acceptedConventions(snapshot: RepoSnapshot, id: string): Set<string> {
+  return new Set([...(workOf(snapshot, id)?.ledger?.conventions ?? []).map((l) => l.trim()), ...answeredConventions(snapshot, id)]);
+}
+
+/**
+ * The accepted lines sorted by whether they may be written into conventions.md, each judged by itself. `total` counts them all; a refused line carries its 1-based number among them and the reason, never its
+ * text, which may hold a secret. `ledger` is the ledger's own text: the parsed lines have their comments cut out, so a rule that quotes a comment opener would be written cut short and the lines after an
+ * unclosed one would be lost. A line with a comment marker is therefore refused whole.
+ */
+export function writableConventions(snapshot: RepoSnapshot, id: string, ledger: string | undefined): { total: number; good: string[]; refused: { n: number; reason: string }[] } {
+  const { sections, fences } = scan(normaliseText(ledger ?? ''), 0);
+  const section = sections.find((s) => headingKey(s.heading) === 'conventions');
+  const raw = (section?.lines ?? []).filter((l) => !fences.some((f) => l.line >= f.open && l.line <= f.close)).map((l) => l.text);
+  const { visible, unclosed } = visibleLines(raw);
+  // a line that is blank or all comment is no rule; one with an opener that never closes stays, to be named
+  const own = raw.filter((_, i) => visible[i].trim() !== '' || unclosed.has(i)).map((l) => l.trim());
+  const lines = [...new Set([...own, ...answeredConventions(snapshot, id)])].filter((l) => l !== '');
+  const good: string[] = [];
+  const refused: { n: number; reason: string }[] = [];
+  lines.forEach((line, i) => {
+    const marker = line.includes('<!--') || line.includes('-->') ? 'holds an HTML comment marker; take the comment marker out of the line' : undefined;
+    const reason = lineFault(CONVENTIONS_FILE, line) ?? marker;
+    if (reason === undefined) good.push(line);
+    else refused.push({ n: i + 1, reason });
+  });
+  return { total: lines.length, good, refused };
 }
 
 /** conventions.md after the review: only accepted lines are added and no line changes or goes. */

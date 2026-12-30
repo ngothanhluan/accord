@@ -272,6 +272,23 @@ it('risk:regression show json adds review and stagesOff only when the ticket has
   }
 });
 
+it('risk:regression the approval views of a ticket without a lane print no stages-off line, and a lane M ticket beside it still prints it', async () => {
+  const laneless = laneTicket('T-2').replace('lane: M\n', '');
+  const repo = makeLaneRepo({ 'accord/config.yml': CONFIG + 'strictness:\n  stages:\n    M:\n      plan: off\n', 'accord/tickets/T-2.md': laneless });
+  try {
+    expect(laneless).not.toContain('lane:');
+    for (const more of [[], ['--short']]) {
+      const none = await run(['show', 'T-2', '--approval', ...more], repo);
+      expect(none.code, none.out + none.err).toBe(0);
+      expect(none.out, more.join(' ')).not.toContain('stages off');
+      const lane = await run(['show', 'T-1', '--approval', ...more], repo);
+      expect(lane.out, more.join(' ')).toContain('stages off for lane M: plan\n');
+    }
+  } finally {
+    cleanup(repo);
+  }
+});
+
 // Phase 08.8.1 D-05 L-05: CSA-185's shape. accord/ is git-ignored, so plan.md has no ready commit and the ledger no done line: show --json and the anchor say why, in place of a wrong `plan 0/3`.
 const THREE_TASKS =
   PLAN + '## Task 3: Docs\ncovers: @ac-1\nfiles: src/export.ts\nverify: export#writes-csv (@ac-1)\nafter: 2\nDocument the csv mode.\n';

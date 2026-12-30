@@ -184,6 +184,24 @@ describe('unsafeEntryReason', () => {
     }
   });
 
+  it('risk:security a .git folder spelled with an invisible character is refused on every system', () => {
+    // zero-width non-joiner, zero-width space, soft hyphen, byte order mark
+    for (const code of [0x200c, 0x200b, 0x00ad, 0xfeff]) {
+      const c = String.fromCharCode(code);
+      for (const p of [`.g${c}it/config`, `${c}.git/config`, `a/.git${c}/x`, `.G${c}IT`]) {
+        for (const windows of [false, true]) expect(unsafeEntryReason(p, windows), `U+${code.toString(16)} ${windows}`).toBe('has a .git segment');
+      }
+      expect(unsafeEntryReason(`git${c}~1/config`, true)).toBe('has a .git segment');
+    }
+  });
+
+  it('risk:regression a name that only looks like .git, and an emoji joined by a joiner, stay allowed', () => {
+    const family = String.fromCodePoint(0x1f468, 0x200d, 0x1f469);
+    for (const p of ['.gitignore', 'my.git', `docs/${family}.md`, `.git${family}`]) {
+      for (const windows of [false, true]) expect(unsafeEntryReason(p, windows), p).toBeUndefined();
+    }
+  });
+
   it('risk:security names what only Windows refuses, on windows only (D-05)', () => {
     for (const p of ['a:b.txt', 'c:x', 'a?.txt', 'a*b', 'a<b', 'a>b', 'a"b', 'a|b']) {
       expect(unsafeEntryReason(p, true), p).toBe('holds a character Windows forbids');

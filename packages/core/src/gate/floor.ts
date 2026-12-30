@@ -203,6 +203,7 @@ export const OVERRIDABLE: readonly string[] = [
   'lint.prototype-derivation',
   'lint.model-retired',
   'lint.branch-type-root',
+  'lint.command-blank',
   'lint.slop-file',
   'lint.conventions-enforced-by',
   'lint.product-rule-origin',

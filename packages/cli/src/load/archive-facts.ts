@@ -97,21 +97,25 @@ export function archivedView(snapshot: RepoSnapshot, texts: Record<string, strin
 /** How many archived files a duplicate check or a related search reads at most: the archive may hold thousands, a search aid never reads them all. */
 export const ARCHIVE_SIMILAR_CAP = 20;
 
-// A search word is what core's requestWords keeps; anything else is dropped before git sees it, so no word can be read as an option or a pathspec.
-const SEARCH_WORD = /^[a-z0-9]+$/;
+// A search word is what core's requestWords keeps, letters, marks and digits of any script from its first character to its last; anything else is dropped before git sees it, so no word can be
+// read as an option or a pathspec.
+const SEARCH_WORD = /^[\p{L}\p{M}\p{Nd}]+$/u;
 const ARCHIVED_FILE = new RegExp('^' + ARCHIVE_DIR + '([^/]+)\\.md$');
 
 /**
  * The ids of the archived tickets whose file holds at least one of `words` as a whole word, in any case, from one `git grep` over accord/archive/ (the working tree, files git does not
- * track yet included), at most `cap` of them, in name order. No searchable word means no spawn. Only `accord/archive/<id>.md` with a safe id counts: a record in a ticket's folder does not.
+ * track yet included), at most `cap` of them, in name order. Each word is searched with its accents composed and as their own characters, since git compares what is stored.
+ * Two limits of git for letters outside ASCII: it takes only ASCII letters, digits and `_` for parts of a word, so such a word is also found inside a longer one (the reader compares
+ * whole words afterwards, but the file has taken a place under `cap`), and under a plain C locale it folds no case of those letters, so a file that holds one in capitals is not found by it. No searchable word means no spawn. Only `accord/archive/<id>.md` with a safe id counts: a record in a ticket's folder does not.
  * A search aid never fails a command, so any git failure (and git's own exit 1 for no match) gives none.
  */
 export function archiveMatches(root: string, words: Iterable<string>, cap = ARCHIVE_SIMILAR_CAP): string[] {
   const searchable = [...new Set(words)].filter((w) => SEARCH_WORD.test(w));
   if (searchable.length === 0) return [];
+  const patterns = searchable.flatMap((w) => [...new Set([w, w.normalize('NFD')])]);
   let listed: string;
   try {
-    listed = runGitSync(['--literal-pathspecs', 'grep', '-l', '-z', '-i', '-F', '-w', '-I', '--untracked', ...searchable.flatMap((w) => ['-e', w]), '--', 'accord/archive'], {
+    listed = runGitSync(['--literal-pathspecs', 'grep', '-l', '-z', '-i', '-F', '-w', '-I', '--untracked', ...patterns.flatMap((w) => ['-e', w]), '--', 'accord/archive'], {
       cwd: root,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],

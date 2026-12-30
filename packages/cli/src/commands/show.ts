@@ -48,11 +48,11 @@ function text(d: TicketDetail, off: string[], holder: string): string {
 }
 
 /**
- * ST-LN-50 D-08: the `stages off for lane <L>: ...` line closing an approval view, as its own paragraph; empty when nothing is off for the lane.
+ * ST-LN-50 D-08: the `stages off for lane <L>: ...` line closing an approval view, as its own paragraph; empty when nothing is off for the lane, and for a ticket with no lane, which no stage setting applies to.
  * `short` views end in a newline, the full view does not.
  */
 function offLines(ctx: CommandContext, lane: string | undefined, short: boolean): string {
-  const off = stagesOffLines(ctx.snapshot.config, lane);
+  const off = lane === undefined ? [] : stagesOffLines(ctx.snapshot.config, lane);
   return off.length === 0 ? '' : (short ? '\n' : '\n\n') + off.join('\n') + '\n';
 }
 

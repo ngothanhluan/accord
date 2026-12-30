@@ -449,7 +449,7 @@ it('risk:complex-branching the dashboard lists lane R tickets with their stage (
       const from = lines.indexOf(name);
       return lines.slice(from, lines.indexOf('', from)).find((l) => l.includes(id + ' ')) ?? '';
     };
-    expect(at('READY', 'R-1')).toMatch(/^ {2}R-1 +R +Export +research, next: the research, accord budget <id> between steps/);
+    expect(at('READY', 'R-1')).toMatch(/^ {2}R-1 +R +Export +research, next: the research, accord budget R-1 between steps/);
     expect(at('TEAM', 'R-2')).toMatch(/^ {2}R-2 +R +Export +intent, next: write ## Question, /);
     expect(at('TEAM', 'R-2')).toContain('bo@example.com');
     expect(res.out).not.toMatch(/build \d/);
@@ -465,7 +465,9 @@ it('risk:complex-branching the dashboard lists lane R tickets with their stage (
     expect(table.find((l) => l.startsWith('R-2 '))).toMatch(/ intent +bo@example\.com /);
     const anchor = await run(['anchor', 'R-1'], repo);
     expect(anchor.code).toBe(0);
-    expect(anchor.out).toContain('Lane: R\nStage: research, next: the research, accord budget <id> between steps');
+    expect(anchor.out).toContain('Lane: R\nStage: research, next: the research, accord budget R-1 between steps');
+    // the anchor also prints accord's rules, which speak of any test's tag, so the command is what is looked for
+    expect(res.out + anchor.out).not.toContain('accord budget <id>');
   } finally {
     cleanup(repo);
   }

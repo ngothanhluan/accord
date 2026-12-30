@@ -145,7 +145,7 @@ export type { SliceScope } from './gate/slice.js';
 export { isEvidenceFile, UI_TIERS, uiEvidenceMissing } from './gate/ui-evidence.js';
 export { uiRuleApplies, uiTags } from './gate/ui-scope.js';
 export { changedTestLine, changedTestNote, isSha, notCheckedLine, ownRecordsOnly, repoRecordComplete, shaEqual } from './gate/done.js';
-export { PRODUCT_FILES, productAfterReview } from './gate/product-lines.js';
+export { PRODUCT_FILES, acceptedConventions, productAfterReview, writableConventions } from './gate/product-lines.js';
 export { afterMergeMismatches, citedRuleIds, productRuleChanged, productRuleNotice } from './gate/rule-hash.js';
 export type { ChangedTestRow, NotChecked } from './gate/done.js';
 export { approvedHash, laneRHash } from './gate/hash.js';
@@ -301,7 +301,7 @@ export type { SubjectCollision, SubjectName } from './commits/subjects.js';
 export { commitRuleLine, commitRuleNotInForce, commitRuleOf, commitRuleProblem, commitRuleRefusal, CONVENTIONAL_EXAMPLE, CONVENTIONAL_PATTERN, visible } from './commits/rule.js';
 export type { CommitRule, CommitRuleOf } from './commits/rule.js';
 // Phase 8.1 D-01, D-03: the pull request body from the team's template, every heading kept.
-export { ACCORD_BEGIN, ACCORD_END, blockChange, blockHead, earlierSlicesSection, isCiFile, outsideCriteria, ownerAcceptsSection, renderBlock, replaceBlock, reviewFinding, rulingFor, rulingTokens } from './pr/block.js';
+export { ACCORD_BEGIN, ACCORD_END, blockChange, blockHead, earlierSlicesSection, earlierSlicesWarning, isCiFile, outsideCriteria, ownerAcceptsSection, renderBlock, replaceBlock, reviewFinding, rulingFor, rulingTokens } from './pr/block.js';
 export type { TouchedSlices } from './pr/block.js';
 export { claimsFileHash, claimsHash, claimsOf, claimsReplyHash, claimsReplyHead, claimsText, readClaimsReply } from './pr/claims.js';
 export type { Claim, ClaimVerdict } from './pr/claims.js';
@@ -309,7 +309,7 @@ export { deployOrderBlock, epicBody, fillTemplate, findTemplate, prFacts, prTitl
 export type { PrFacts, SlicePart, TemplateSection } from './pr/template.js';
 export { createLine } from './pr/create-line.js';
 export type { CreateLineParts } from './pr/create-line.js';
-export { closingWord, ISSUE_LINK_MAX, ISSUE_NUMBER, ISSUE_REPO, issueLink, trackerKeyOf, trackerLine, withTrackerLine } from './pr/tracker-line.js';
+export { closingWord, ISSUE_LINK_MAX, ISSUE_NUMBER, ISSUE_REPO, issueLink, issueRepoOk, trackerKeyOf, trackerLine, withTrackerLine } from './pr/tracker-line.js';
 export type { ClosingWord } from './pr/tracker-line.js';
 // Phase 15 D-06: the measured size of a slice.
 export { sizeKind, sliceSizeOf, sliceSplit } from './pr/size.js';

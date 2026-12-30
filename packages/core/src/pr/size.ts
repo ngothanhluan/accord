@@ -1,6 +1,7 @@
 // Phase 15 D-06, SC-3: the measured size of one slice, as a reviewer meets it. Every line a reviewer reads counts, lines added plus lines deleted, split into code, test and docs (skills and agents
 // count with docs): the owner rejected a count of product code alone, because a slice of few code lines and many test lines is still a long read. Ticket records (`accord/tickets/**`) and what the
 // host marks as excluded (the copies accord renders, the lockfiles) are not counted. Pure: the host reads `git diff --numstat` and hands the lines over.
+import { isTestFolder } from '../scout/candidates.js';
 
 /** One `git diff --numstat` line: a binary file has no counts and arrives as 0 and 0. */
 export interface NumstatLine {
@@ -19,7 +20,6 @@ export interface SliceSize {
 
 export type SizeKind = 'code' | 'test' | 'docs';
 
-const TEST_DIRS: ReadonlySet<string> = new Set(['test', 'tests', '__tests__']);
 const DOCS_DIRS: ReadonlySet<string> = new Set(['skills', 'agents']);
 const TEST_FILE = /\.(?:test|spec)\./;
 
@@ -27,14 +27,14 @@ const TEST_FILE = /\.(?:test|spec)\./;
 const TICKET_RECORDS = 'accord/tickets/';
 
 /**
- * What a path is to a reader: a test (a folder `test`, `tests` or `__tests__` on the way, or a name holding `.test.` or `.spec.`), docs (`docs/**`, any `.md`, anything under a `skills` or `agents`
+ * What a path is to a reader: a test (a test folder on the way, as `isTestFolder` reads its name, or a name holding `.test.` or `.spec.`), docs (`docs/**`, any `.md`, anything under a `skills` or `agents`
  * folder), else code. A test is judged first, so a Markdown fixture under a test folder is a test.
  */
 export function sizeKind(path: string): SizeKind {
   const parts = path.split('/');
   const name = parts[parts.length - 1];
   const dirs = parts.slice(0, -1);
-  if (dirs.some((d) => TEST_DIRS.has(d)) || TEST_FILE.test(name)) return 'test';
+  if (dirs.some(isTestFolder) || TEST_FILE.test(name)) return 'test';
   if (parts[0] === 'docs' || name.endsWith('.md') || dirs.some((d) => DOCS_DIRS.has(d))) return 'docs';
   return 'code';
 }

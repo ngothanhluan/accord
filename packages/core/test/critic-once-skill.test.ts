@@ -78,7 +78,7 @@ it('risk:regression the approach critique starts each round on accord round, run
   expect(
     eachSkill('approach', 'critique', (text) => [
       ...lacks(text, [
-        'Before each round and before appending `## Closed`, run `accord round <id> --approach`. Exit 0 gives the round\'s number and the cap',
+        'Before each round and before closing the record, run `accord round <id> --approach`. Exit 0 gives the round\'s number and the cap',
         'Start each round on exit 0, follow the cap it prints and state no count of rounds of your own',
         'A scoped re-check runs only when `accord round <id> --approach` also prints `Re-check: <round>.<n>, ...`',
         'tell that critic to re-check only the fixes of those findings and to raise a new finding only on them',
@@ -126,6 +126,14 @@ it('risk:security the approach critique answers does not hold and accepted risk 
   ).toEqual([]);
 });
 
+it('risk:regression neither critique text has the session append the closing heading: both close the record with accord record close, never while a stop holds', () => {
+  const closing = (text: string): string[] => [
+    ...lacks(text, ['`accord record close', 'Never close the record while a stop holds']),
+    ...(/append(s|ing)? `?## Closed/i.test(text) ? ['still has the session append the heading'] : []),
+  ];
+  expect([...eachSkill('approach', 'critique', closing), ...eachSkill('plan', 'critique', closing)]).toEqual([]);
+});
+
 const plannerText = agents.get('.claude/agents/accord-planner.md') ?? '';
 const discusserText = agents.get('.claude/agents/accord-discusser.md') ?? '';
 
@@ -133,7 +141,7 @@ it('risk:regression the plan critique starts each round on accord round, and run
   expect(
     eachSkill('plan', 'critique', (text) => [
       ...lacks(text, [
-        'Before each round, and before step 8 of the skill appends `## Closed`, run `accord round <id> --plan`',
+        'Before each round, and before step 8 of the skill closes the record, run `accord round <id> --plan`',
         'Start each round on exit 0, follow the cap it prints and state no count of rounds of your own',
         'A scoped re-check runs only when it also prints `Re-check: <round>.<n>, ...`, and its critic then checks only the fixes it lists',
         'tell that round\'s critic to re-check only the fixes of those findings and to raise a new finding only on them',

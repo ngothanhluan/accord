@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 type Finding = { n: number; severity: string; lens: string; text: string; place: string; failing: string; restsOn: string; reproduce: string; risk: string };
@@ -226,4 +229,44 @@ describe('round r3 contamination scan (10.1-ac-5, T-10.1-04)', () => {
     const { contaminated } = await score();
     expect(contaminated({}, { root, allowed, later: [] })).toEqual([]);
   });
+});
+
+describe('a run read from its transcript, scanned and parsed', () => {
+  const root = 'C:/Work/accord-bench/replays/reviewer-1';
+  const jl = (...lines: unknown[]) => lines.map((x) => JSON.stringify(x)).join('\n') + '\n';
+
+  // One reviewer run that made these Glob calls and handed back this reply, as the transcript reader gives it.
+  async function runOf(patterns: string[], reply: string) {
+    const { readSessions } = (await import(new URL('../../../scripts/benchmark.mjs', import.meta.url).href)) as { readSessions: (dirs: string[]) => { runs: (Required<Pick<Run, 'searches'>> & { lastText: string })[] } };
+    const tmp = realpathSync.native(mkdtempSync(join(tmpdir(), 'bench-')));
+    try {
+      const folder = join(tmp, 'C--Work-l');
+      const sub = join(folder, 'S1', 'subagents');
+      mkdirSync(sub, { recursive: true });
+      writeFileSync(join(folder, 'S1.jsonl'), jl({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_A', name: 'Agent', input: { description: 'Review T-1', prompt: 'x' } }] } }));
+      writeFileSync(join(sub, 'agent-l1.meta.json'), JSON.stringify({ agentType: 'accord-reviewer', description: 'Review T-1', toolUseId: 'toolu_A' }));
+      const calls = [...patterns.map((pattern, i) => ({ type: 'tool_use', id: `g${i}`, name: 'Glob', input: { pattern } })), { type: 'tool_use', id: 'h1', name: 'SubagentHandback', input: { message: reply } }];
+      writeFileSync(join(sub, 'agent-l1.jsonl'), jl(...calls.map((c, i) => ({ type: 'assistant', message: { id: `m${i}`, model: 'm', content: [c] } }))));
+      return readSessions([folder]).runs[0];
+    } finally {
+      rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });
+    }
+  }
+
+  it('risk:parsing a run that globbed only its replay by an absolute pattern counts, and its finding with a colon is read', async () => {
+    const { contaminated } = await score();
+    const { findingsOf } = (await import(new URL('../../../scripts/r3-score.mjs', import.meta.url).href)) as { findingsOf: (text: string) => { findings: Finding[] } };
+    const run = await runOf([`${root}/src/**/*.ts`], '1. Must: intent: the pin moved');
+    expect(contaminated({ searches: run.searches }, { root, allowed: [], later: [] })).toEqual([]);
+    expect(findingsOf(run.lastText).findings).toMatchObject([{ n: 1, severity: 'Must', lens: 'intent', text: 'the pin moved' }]);
+  }, 120_000);
+
+  it('risk:parsing a Glob by an absolute pattern outside the replay names that folder, and one with no folder stays the session folder', async () => {
+    const { contaminated } = await score();
+    const run = await runOf(['C:/other/**', '**/*.ts'], 'No findings');
+    expect(contaminated({ searches: run.searches }, { root, allowed: [], later: [] })).toEqual([
+      'searched C:/other outside the replay',
+      "searched (no path: searches the session's folder) outside the replay",
+    ]);
+  }, 120_000);
 });

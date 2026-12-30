@@ -5,7 +5,16 @@ import { sizeKind, sliceSizeOf, sliceSplit } from '../src/index.js';
 const line = (path: string, added: number, deleted = 0) => ({ path, added, deleted });
 const none = (): boolean => false;
 
+const TESTS = ['src/Shop.Tests/CartTests.cs', 'Shop.UnitTests/A.cs', 'Shop.IntegrationTests/B.cs'];
+// another word that ends the same way, the folder before the dot, another letter case, and a file that only bears the name
+const NOT_TESTS = ['Shop.Contests/A.cs', 'Latests/A.cs', 'shop.tests/A.cs', 'Tests.Shared/A.cs', 'src/Shop.Tests'];
+
 describe('sliceSizeOf', () => {
+  it('risk:parsing the size of a pull request counts the lines of a .NET test folder as test, and of a folder that only looks like one as code', () => {
+    for (const path of TESTS) expect(sizeKind(path), path).toBe('test');
+    for (const path of NOT_TESTS) expect(sizeKind(path), path).toBe('code');
+  });
+
   it('risk:parsing a path is code, a test or docs by where it sits and what it is named (D-06)', () => {
     expect(sizeKind('src/a.ts')).toBe('code');
     expect(sizeKind('packages/x/test/a.test.ts')).toBe('test');

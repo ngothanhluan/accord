@@ -1,6 +1,6 @@
 // Phase 9 D-05, D-06 (9-ac-3): the wiring candidate list over tracked files and their text, and the `## Wiring` answer rules of `scoutCheck`. Pure: a tracked list and a read callback, no filesystem.
 import { describe, expect, it } from 'vitest';
-import { buildCandidates, CANDIDATE_CAP, scoutCheck } from '../src/index.js';
+import { buildCandidates, CANDIDATE_CAP, isTestFile, scoutCheck } from '../src/index.js';
 import type { Candidate } from '../src/index.js';
 
 /** The facts of a repository given as a path-to-text map. */
@@ -12,6 +12,27 @@ const WIDGET = 'export function makeWidget() {}\n';
 describe('the cap (Ruling "## Wiring has its own budget")', () => {
   it('risk:calculation CANDIDATE_CAP is the constant 12, read from no saved reply (9-ac-3, D-05)', () => {
     expect(CANDIDATE_CAP).toBe(12);
+  });
+});
+
+const TESTS = ['src/Shop.Tests/CartTests.cs', 'Shop.UnitTests/A.cs', 'Shop.IntegrationTests/B.cs'];
+// another word that ends the same way, the folder before the dot, another letter case, and a file that only bears the name
+const NOT_TESTS = ['Shop.Contests/A.cs', 'Latests/A.cs', 'shop.tests/A.cs', 'Tests.Shared/A.cs', 'src/Shop.Tests'];
+
+describe('.NET test folders', () => {
+  it('risk:parsing a file under a folder named X.Tests, X.UnitTests or X.IntegrationTests is a test, and one under a folder that only looks like it is not', () => {
+    for (const path of TESTS) expect(isTestFile(path), path).toBe(true);
+    for (const path of NOT_TESTS) expect(isTestFile(path), path).toBe(false);
+  });
+
+  it('risk:calculation the lane advice of a .NET repository counts no file of a test project as expected, so it lifts no lane', () => {
+    const code = ['A', 'B', 'C', 'D', 'E'].map((n) => `src/Shop/${n}.cs`);
+    const paths = [...code, 'src/Shop.Tests/ATests.cs', 'Shop.IntegrationTests/BTests.cs'];
+    const files = Object.fromEntries(paths.map((path) => [path, 'class X {}\n']));
+    const text = '## Files\n' + paths.map((path) => `- \`${path}\`\n`).join('');
+    const { lane } = scoutCheck({ ...repo(files), text });
+    expect(lane?.expected).toEqual(code);
+    expect(lane?.lifts).toEqual([]);
   });
 });
 

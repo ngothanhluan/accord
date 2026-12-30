@@ -1,15 +1,35 @@
 // Phase 10 D-14 (as cut by D-15) and 10-ac-25: `accord scout check <file> --ticket <id> --save [--into <path>]` copies a checked scout report to `accord/tickets/<id>/scout.md` only when that file does not exist, commits that one path with the
 // subject `accord subject scout <id>` prints and pushes the ticket's branch without force. Each refusal that would lose data (a saved report replaced, another staged change committed with it, a commit on the default branch) has its own case,
 // and a push that failed after the commit leaves the report saved and says how it is sent. Real git with a local bare origin.
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+// A save that fails takes back what it created and nothing else: another process's record and the index entries it found stay.
+import { createHash } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, expect, it } from 'vitest';
+import { dirname, join } from 'node:path';
+import { afterEach, expect, it, vi } from 'vitest';
 import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
 import { cleanup, commitMsg, gitRun, makeEmptyRepo, run, writeFiles } from './helpers/repo.js';
 
+// What another process, or a full disk, does to the write of the second record: nothing unless a case sets it.
+const atSecondRecord: { does?: 'another process creates it first' | 'the write stops halfway' } = {};
+
+vi.mock('node:fs', async (orig) => {
+  const actual = await orig<typeof import('node:fs')>();
+  const writeFileSync = (...args: Parameters<typeof actual.writeFileSync>): void => {
+    const second = /[\\/]scout-runs[\\/]002-[0-9a-f]{8}\.json$/.test(String(args[0]));
+    if (second && atSecondRecord.does === 'another process creates it first') actual.writeFileSync(args[0], "another session's record\n");
+    if (second && atSecondRecord.does === 'the write stops halfway') {
+      actual.writeFileSync(args[0], '{"v":');
+      throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
+    }
+    actual.writeFileSync(...args);
+  };
+  return { ...actual, writeFileSync, default: { ...actual, writeFileSync } };
+});
+
 const dirs: string[] = [];
 afterEach(() => {
+  delete atSecondRecord.does;
   while (dirs.length > 0) cleanup(dirs.pop() as string);
 });
 
@@ -212,4 +232,88 @@ it('risk:regression --save refuses on a branch that names no ticket and keeps sa
   expect(slice.code, slice.out + slice.err).toBe(0);
   expect(readFileSync(join(b.repo, SCOUT), 'utf8')).toBe(REPLY);
   expect(gitRun(b.bare, 'rev-parse', 'refs/heads/slice/T-1/1').trim()).toBe(head(b.repo));
+}, 180_000);
+
+const FAILING = '## Files\n- `src/untracked.ts`\n';
+const record = (n: number, text: string): string => RUNS + '00' + n + '-' + createHash('sha256').update(text).digest('hex').slice(0, 8) + '.json';
+
+/** A sandbox whose reply has two pending attempts, a failing one and then the passing one, so a save writes two records. */
+async function twoAttempts(): Promise<Box> {
+  const b = sandbox();
+  writeFileSync(b.reply, FAILING);
+  expect((await run(['scout', 'check', b.reply], b.repo)).code).toBe(1);
+  writeFileSync(b.reply, REPLY);
+  expect((await run(['scout', 'check', b.reply], b.repo)).code).toBe(0);
+  return b;
+}
+
+function failingCommit(repo: string): void {
+  const hook = join(repo, '.git', 'hooks', 'pre-commit');
+  mkdirSync(dirname(hook), { recursive: true });
+  writeFileSync(hook, '#!/bin/sh\nexit 1\n');
+  chmodSync(hook, 0o755);
+}
+
+/** `git status --porcelain` for the saved report alone, with the leading space of an unstaged change kept. */
+const scoutStatus = (repo: string): string => gitRun(repo, 'status', '--porcelain', '--', SCOUT);
+
+it('risk:data-loss a record that another process creates between the check and the write stays, with its bytes, after the save that fails on it', async () => {
+  const b = await twoAttempts();
+  const before = head(b.repo);
+  atSecondRecord.does = 'another process creates it first';
+  const r = await run(['scout', 'check', b.reply, '--ticket', 'T-1', '--save'], b.repo);
+  expect(r.code, r.out + r.err).toBe(1);
+  expect(r.out).toContain('not saved: ');
+  expect(existsSync(join(b.repo, record(2, REPLY)))).toBe(true);
+  expect(readFileSync(join(b.repo, record(2, REPLY)), 'utf8')).toBe("another session's record\n");
+  // what this run did create is gone: the report and the first record
+  expect(existsSync(join(b.repo, SCOUT))).toBe(false);
+  expect(readdirSync(join(b.repo, RUNS))).toHaveLength(1);
+  expect(gitRun(b.repo, 'diff', '--cached', '--name-only').trim()).toBe('');
+  expect(head(b.repo)).toBe(before);
+}, 180_000);
+
+it('risk:data-loss a record whose write stops halfway is this run\'s own and is removed with the report and the first record', async () => {
+  const b = await twoAttempts();
+  atSecondRecord.does = 'the write stops halfway';
+  const r = await run(['scout', 'check', b.reply, '--ticket', 'T-1', '--save'], b.repo);
+  expect(r.code, r.out + r.err).toBe(1);
+  expect(r.out).toContain('not saved: ');
+  expect(existsSync(join(b.repo, SCOUT))).toBe(false);
+  expect(existsSync(join(b.repo, RUNS))).toBe(false);
+  expect(gitRun(b.repo, 'status', '--porcelain').trim()).toBe('');
+}, 180_000);
+
+it('risk:data-loss a scout.md committed at HEAD and deleted on disk keeps its index entry when the commit of a save fails', async () => {
+  const b = sandbox();
+  writeFiles(b.repo, { [SCOUT]: 'skipped: no scout ran\n' });
+  commitMsg(b.repo, 'saved report');
+  rmSync(join(b.repo, SCOUT));
+  failingCommit(b.repo);
+  const before = head(b.repo);
+  const r = await run(['scout', 'check', b.reply, '--ticket', 'T-1', '--save'], b.repo);
+  expect(r.code, r.out + r.err).toBe(1);
+  expect(r.out).toContain('not saved: ');
+  expect(scoutStatus(b.repo)).toBe(' D ' + SCOUT + '\n');
+  expect(head(b.repo)).toBe(before);
+}, 120_000);
+
+it('risk:data-loss a version of scout.md somebody staged and then deleted on disk, and a deletion somebody staged, are staged again after a failed save', async () => {
+  const staged = sandbox();
+  writeFiles(staged.repo, { [SCOUT]: 'a version somebody staged\n' });
+  gitRun(staged.repo, 'add', '--', SCOUT);
+  rmSync(join(staged.repo, SCOUT));
+  failingCommit(staged.repo);
+  const first = await run(['scout', 'check', staged.reply, '--ticket', 'T-1', '--save'], staged.repo);
+  expect(first.code, first.out + first.err).toBe(1);
+  expect(gitRun(staged.repo, 'show', ':' + SCOUT)).toBe('a version somebody staged\n');
+
+  const removed = sandbox();
+  writeFiles(removed.repo, { [SCOUT]: 'skipped: no scout ran\n' });
+  commitMsg(removed.repo, 'saved report');
+  gitRun(removed.repo, 'rm', '-q', '--', SCOUT);
+  failingCommit(removed.repo);
+  const second = await run(['scout', 'check', removed.reply, '--ticket', 'T-1', '--save'], removed.repo);
+  expect(second.code, second.out + second.err).toBe(1);
+  expect(scoutStatus(removed.repo)).toBe('D  ' + SCOUT + '\n');
 }, 180_000);

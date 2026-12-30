@@ -1,5 +1,9 @@
 // What `accord gate done` says of a business rule that changed after a ticket's review: on real git and through the real command. A rule the ticket names (its plan, its file or a finding resting
 // on it) whose hash is no longer the one its review recorded is an error; a changed rule it does not name is a notice. Claimed before the product release, nothing changes.
+import { mkdtempSync, realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ruleIndex, ruleLineHash } from '@accord-dev/accord-core';
 import { cleanupRepos, commitFiles, defaultBranchRepo, landOnMain, repos } from './helpers/default-branch.js';
@@ -105,6 +109,61 @@ describe('a rule changed on the default branch after the ticket was reviewed', (
     const repo = reviewed('0.31.0', true);
     landOnMain(repo, { [RULES]: text(V2) }, 'main rewords R.r1');
     expect(await judged(repo)).toMatchObject({ changed: [], notice: [] });
+  }, 240_000);
+});
+
+// The base of a pull request as CI has it: a commit that only the remote holds, or one that a shallow checkout does not hold at all.
+describe('the base of the pull request when only the remote has it', () => {
+  const folder = (): string => {
+    const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'accord-clone-')));
+    repos.push(dir);
+    return dir;
+  };
+
+  /** A `file://` clone of the repository's origin, with `args` before the address. */
+  function cloneOfOrigin(repo: string, args: string[] = []): string {
+    const at = folder();
+    const url = pathToFileURL(gitRun(repo, 'remote', 'get-url', 'origin').trim()).href;
+    gitRun(at, 'clone', '-q', ...args, url, 'clone');
+    return join(at, 'clone');
+  }
+
+  /** Another person rewords R.r1 on main and pushes; `repo` has not seen it. Returns the new tip of main. */
+  function mateRewordsRule(repo: string): string {
+    const mate = cloneOfOrigin(repo);
+    writeFiles(mate, { [RULES]: text(V2) });
+    const tip = commitMsg(mate, 'main rewords R.r1');
+    gitRun(mate, 'push', '-q', 'origin', 'main');
+    return tip;
+  }
+
+  it('risk:regression a base that only the remote-tracking branch holds is compared with the rules', async () => {
+    const repo = reviewed('0.32.0', true);
+    const tip = mateRewordsRule(repo);
+    gitRun(repo, 'fetch', '-q', 'origin');
+    const base = gitRun(repo, 'rev-parse', 'refs/remotes/origin/main').trim();
+    expect(base).toBe(tip);
+    expect(gitRun(repo, 'branch', '--contains', base).trim()).toBe('');
+    // HEAD still holds the text the review recorded, so only the base can show the change
+    expect((await judged(repo)).changed).toEqual([]);
+    const onBase = await judged(repo, ['--base', base]);
+    expect(onBase.changed).toHaveLength(1);
+    expect(onBase.changed[0]).toMatchObject({ level: 'error' });
+    expect(onBase.changed[0].reason).toContain('R.r1');
+    expect(onBase.changed[0].reason).toContain('base');
+  }, 240_000);
+
+  it('risk:regression a shallow clone without the base commit warns that the rules at the base were not compared, and the rule gives no error', async () => {
+    const repo = reviewed('0.32.0', true);
+    const base = mateRewordsRule(repo);
+    gitRun(repo, 'push', '-q', 'origin', 't/T-1');
+    // the clone goes over a `file://` address, since git ignores a depth for a plain path
+    const shallow = cloneOfOrigin(repo, ['--depth', '1', '--branch', 't/T-1']);
+    expect(gitRun(shallow, 'rev-parse', '--is-shallow-repository').trim()).toBe('true');
+    expect(() => gitRun(shallow, 'cat-file', '-e', `${base}^{commit}`)).toThrow();
+    const found = await judged(shallow, ['--base', base]);
+    expect(found.err).toContain('so the business rules at the base were not compared');
+    expect(found.changed).toEqual([]);
   }, 240_000);
 });
 

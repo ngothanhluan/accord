@@ -36,6 +36,7 @@ const swap = (text, from, to) => {
 
 // The plugin runs the launcher before `accord init`, so the repository has no .claude/accord.mjs yet: the two comment lines that say how Claude Code runs it, and the retry hint of the
 // install failure, name the plugin's own way instead.
+// The launcher is copied whole into the plugin and not imported: the plugin is installed alone, before the accord package is there.
 const launcher = () => {
   let text = read('packages/core/launcher/accord.mjs');
   text = swap(

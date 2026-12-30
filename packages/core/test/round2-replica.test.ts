@@ -316,7 +316,7 @@ it('risk:regression --plan prepares the worktree, the diff and the rewritten pro
     expect(stdout.text).toContain(`${bench}/briefs/round2-replica/T-1.md`);
     // a second run reuses the worktree; a worktree not at round 1 is refused
     expect(await main(argv, { cwd: f.repo, stdout: sink(), stderr: sink() })).toBe(0);
-    execFileSync('git', ['-c', 'user.email=fixture@example.invalid', '-c', 'user.name=fixture', 'commit', '-q', '--allow-empty', '--no-verify', '-m', 'moved'], { cwd: wt });
+    execFileSync('git', ['-c', 'user.email=fixture@example.invalid', '-c', 'user.name=fixture', '-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '--no-verify', '-m', 'moved'], { cwd: wt });
     const err = sink();
     expect(await main(argv, { cwd: f.repo, stdout: sink(), stderr: err })).toBe(2);
     expect(err.text).toContain('is not at');

@@ -116,3 +116,18 @@ it('risk:regression a link that names no workspace, or a reserved Linear page, p
     expect(await trackerProposalFor(readme), JSON.stringify(readme)).toEqual({ adapter: 'linear' });
   }
 });
+
+it('risk:regression an issue, team or project link gives the workspace before the first segment of another link', async () => {
+  const acme = { adapter: 'linear', url: 'https://linear.app/acme' };
+  for (const later of ['https://linear.app/acme/issue/ENG-1', 'https://linear.app/Acme/team/ENG/active', 'https://linear.app/acme/project/export-9f2']) {
+    for (const first of ['https://linear.app/download', 'https://linear.app/brand']) {
+      expect(await trackerProposalFor(`Get Linear at ${first} and see ${later}\n`), `${first} then ${later}`).toEqual(acme);
+    }
+  }
+  // Linear's own pages stay no workspace, whatever follows them
+  expect(await trackerProposalFor('https://linear.app/docs/project/overview and https://linear.app/acme\n')).toEqual(acme);
+});
+
+it('risk:regression a README that links only to Linear\'s download page proposes the adapter alone', async () => {
+  expect(await trackerProposalFor('Install https://linear.app/download first.\n')).toEqual({ adapter: 'linear' });
+});

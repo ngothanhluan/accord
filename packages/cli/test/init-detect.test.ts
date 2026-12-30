@@ -254,6 +254,12 @@ describe('accord init proposes the other conventions (ST-LN-50 t2-ac-8)', () => 
     expect({ err: set.err, code: set.code }).toEqual({ err: '', code: 0 });
   });
 
+  it('risk:regression the proposed workspace comes from the issue link, and the evidence counts every link', async () => {
+    const repo = build({ subjects: plain(3), files: { 'README.md': 'Get https://linear.app/brand, then read https://linear.app/acme/issue/ENG-2 .\n' } });
+    const { out } = await run(['init'], repo);
+    expect(proposalLines(out)).toEqual(['proposal: tracker = {"adapter":"linear","url":"https://linear.app/acme"}  (evidence: 2 linear.app links in README.md)', CLOSING]);
+  });
+
   it('risk:boundary a link in a commit message proposes the tracker too (ST-LN-50 t2-ac-8)', async () => {
     const repo = build({ subjects: plain(3), bodies: { 1: 'Closes https://linear.app/acme/issue/ENG-9' } });
     const { out } = await run(['init'], repo);

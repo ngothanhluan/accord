@@ -130,6 +130,24 @@ it('risk:calculation the report writes round-r3.md and round-r3.json from the be
   });
 });
 
+it('risk:data-loss a Corrections section written into round-r3.md by hand is still there, once and in place, after the report is written again', async () => {
+  await withTmp(async (t) => {
+    const def = defOf({ scout: ['haiku low', 'haiku high'] });
+    const f = cliFixture(t, def, scoutSamples(4), scoutState({ 'haiku low': [5, 5, 5, 5], 'haiku high': [3, 3, 3, 3] }));
+    expect(f.cmd().status).toBe(0);
+    const page = `${f.repo}/docs/benchmark/round-r3.md`;
+    const generated = readFileSync(page, 'utf8');
+    const first = generated.indexOf('\n## ') + 1;
+    const note = '## Corrections\n\nWritten by hand.\n\n- one limit, with a $& that stays as typed\n\n';
+    const edited = generated.slice(0, first) + note + generated.slice(first);
+    writeFileSync(page, edited);
+    for (let run = 0; run < 2; run++) {
+      expect(f.cmd().status).toBe(0);
+      expect(readFileSync(page, 'utf8')).toBe(edited);
+    }
+  });
+});
+
 it('risk:calculation the default stays, and the line says why, when the faster arm does not hold quality (10.1-ac-8, D-06)', async () => {
   await withTmp(async (t) => {
     const def = defOf({ scout: ['haiku low', 'haiku high'] });

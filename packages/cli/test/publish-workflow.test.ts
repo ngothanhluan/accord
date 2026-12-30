@@ -407,6 +407,114 @@ describe.skipIf(noBash)('the publish workflow smoke step — executed', { timeou
   });
 });
 
+// What npm prints when the registry answers an error: the code, then the status and the address it asked for.
+const STATUS = { E404: '404 Not Found', E429: '429 Too Many Requests', E503: '503 Service Unavailable' } as const;
+type Answer = keyof typeof STATUS;
+const CODES: Answer[] = ['E404', 'E429', 'E503'];
+const answer = (code: Answer, url: string, reason = ' - nope'): string =>
+  `1|npm error code ${code}\\nnpm error ${STATUS[code]} - GET ${url}${reason}`;
+const archiveOf = (pkg: string, version = FIXTURE_VERSION): string =>
+  `https://registry.npmjs.org/${pkg}/-/${pkg.slice(pkg.indexOf('/') + 1)}-${version}.tgz`;
+const pageOf = (pkg: string): string => `https://registry.npmjs.org/${pkg.replace('/', '%2f')}`;
+const OTHER = '@someone-else/a-dependency';
+const GONE =
+  'the archive of this version answered 404 to the last attempt; it cannot be installed until it answers, so look at the package page before you announce the release';
+const warningsOf = (out: string): string[] => out.split('\n').filter((l) => l.startsWith('::warning '));
+
+describe.skipIf(noBash)('the publish workflow smoke step \u2014 a busy registry', { timeout: 180_000 }, () => {
+  it('risk:regression a 404, 429 or 503 for the archive of this release is waited out and the log says which', () => {
+    for (const code of CODES) {
+      // With a reason after the address, and with the address at the end of its line.
+      for (const reason of [' - nope', '']) {
+        const result = runSmoke([answer(code, archiveOf(PKG), reason), VISIBLE]);
+        expect(result.code, `${code}${reason}: ${result.err}`).toBe(0);
+        expect(result.calls, `${code}${reason}`).toBe(2);
+        expect(result.out).toContain(`attempt 1: not visible yet: npm error code ${code} for this release's archive`);
+      }
+    }
+  });
+
+  it('risk:regression a 429 or 503 for the page of this package is waited out as well', () => {
+    for (const code of ['E429', 'E503'] as const) {
+      for (const reason of [' - nope', '']) {
+        const result = runSmoke([answer(code, pageOf(PKG), reason), VISIBLE]);
+        expect(result.code, `${code}${reason}: ${result.err}`).toBe(0);
+        expect(result.calls, `${code}${reason}`).toBe(2);
+        expect(result.out).toContain(`attempt 1: not visible yet: npm error code ${code} for this package's page`);
+      }
+    }
+  });
+
+  it('risk:regression the same answers for another package fail at the first attempt with everything npx said', () => {
+    for (const code of CODES) {
+      for (const url of [archiveOf(OTHER), pageOf(OTHER)]) {
+        const result = runSmoke([answer(code, url), VISIBLE]);
+        expect(result.code, `${code} ${url}`).toBe(1);
+        expect(result.calls, `${code} ${url}`).toBe(1);
+        expect(result.err).toContain('not visibility');
+        expect(result.err).toContain(`npm error code ${code}`);
+        expect(result.err).toContain(`npm error ${STATUS[code]} - GET ${url} - nope`);
+        expect(result.summary).toBe('');
+      }
+    }
+  });
+
+  it('risk:regression an archive of another version or of a longer package name fails at once', () => {
+    for (const code of CODES) {
+      for (const url of [archiveOf(PKG, '7.7.6'), archiveOf(`${PKG}-extra`), `${archiveOf(PKG)}.sig`]) {
+        const result = runSmoke([answer(code, url), VISIBLE]);
+        expect(result.code, `${code} ${url}`).toBe(1);
+        expect(result.calls, `${code} ${url}`).toBe(1);
+        expect(result.err).toContain(url);
+      }
+    }
+  });
+
+  it('risk:regression a registry busy for the whole wait ends soft and names the last answer', () => {
+    const result = runSmoke([answer('E503', archiveOf(PKG))]);
+    expect(result.code, result.err).toBe(0);
+    expect(result.calls).toBe(4);
+    const warnings = warningsOf(result.out);
+    expect(warnings.length).toBe(1);
+    expect(warnings[0]).toContain('not visible after 4 attempts (last answer: E503)');
+    expect(result.summary.trim().split('\n').length).toBe(1);
+    expect(result.summary).toContain('(last answer: E503)');
+    expect(result.summary).toContain('not a failed release');
+  });
+
+  it('risk:regression an archive that answers 404 to the last attempt ends soft and is not worded as a slow registry', () => {
+    const result = runSmoke([answer('E404', archiveOf(PKG))]);
+    expect(result.code, result.err).toBe(0);
+    expect(result.calls).toBe(4);
+    const warnings = warningsOf(result.out);
+    expect(warnings.length).toBe(1);
+    expect(warnings[0]).toContain(`${PKG}@${FIXTURE_VERSION}`);
+    expect(warnings[0]).toContain(GONE);
+    expect(warnings[0]).not.toContain('not visible');
+    const lines = result.summary.trim().split('\n');
+    expect(lines.length).toBe(1);
+    expect(lines[0]).toContain(`${PKG}@${FIXTURE_VERSION}`);
+    expect(lines[0]).toContain('publish passed');
+    expect(lines[0]).toContain(GONE);
+    expect(lines[0]).not.toContain('not visible');
+  });
+
+  it('risk:regression the last answer words the soft end when an earlier attempt got a 404 for the archive', () => {
+    const missing = answer('E404', archiveOf(PKG));
+    const busy = runSmoke([missing, missing, missing, answer('E503', pageOf(PKG))]);
+    expect(busy.code, busy.err).toBe(0);
+    expect(busy.calls).toBe(4);
+    expect(warningsOf(busy.out)[0]).toContain('(last answer: E503)');
+    expect(busy.out).not.toContain(GONE);
+    expect(busy.summary).not.toContain(GONE);
+    const down = runSmoke([missing, missing, missing, netError('ECONNRESET')]);
+    expect(down.code, down.err).toBe(0);
+    expect(warningsOf(down.out)[0]).toContain('could not reach the registry (network error ECONNRESET)');
+    expect(down.out).not.toContain(GONE);
+    expect(down.summary).not.toContain(GONE);
+  });
+});
+
 describe.skipIf(noBash)('the publish workflow smoke step — time bound (WR-01, D-07)', { timeout: 60_000 }, () => {
   it('risk:regression the wait ends soft once its time budget is spent, not only after the attempt count', () => {
     // Every call takes a second or more and the budget is three, so a loop bounded by attempts alone

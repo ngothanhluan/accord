@@ -41,13 +41,17 @@ const NAMES_IN_ALL = 60;
 const MIN_NAME = 4;
 const STOPLIST = new Set(['index', 'default', 'main', 'run', 'test', 'init', 'data', 'name', 'type', 'value']);
 const TEST_FOLDER = new Set(['test', 'tests', '__tests__']);
+const DOTNET_TEST_FOLDER = /\.(?:Tests|UnitTests|IntegrationTests)$/;
 const MAX_IMPORTS = 400; // imports read from one file
 
-/** True for a file under a `test`, `tests` or `__tests__` folder, or one whose name holds `.test.` or `.spec.`. */
+/** True for a folder that holds tests by its name: `test`, `tests` or `__tests__`, or a .NET test project, a name that ends in `.Tests`, `.UnitTests` or `.IntegrationTests` in exactly this case (`Latests` and `X.Contests` do not). */
+export const isTestFolder = (name: string): boolean => TEST_FOLDER.has(name) || DOTNET_TEST_FOLDER.test(name);
+
+/** True for a file under a test folder (`isTestFolder`), or one whose name holds `.test.` or `.spec.`. */
 export function isTestFile(path: string): boolean {
   const segments = path.split('/');
   const name = segments[segments.length - 1];
-  return segments.slice(0, -1).some((s) => TEST_FOLDER.has(s)) || name.includes('.test.') || name.includes('.spec.');
+  return segments.slice(0, -1).some(isTestFolder) || name.includes('.test.') || name.includes('.spec.');
 }
 
 const byCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);

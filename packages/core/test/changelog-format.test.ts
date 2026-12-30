@@ -1,5 +1,5 @@
-// The heading grammar of CHANGELOG.md, the three parts of each entry from 0.30.0 on, that the re-cut of the 0.30.0 entry kept every sentence it did not rewrite,
-// and that the section of notes no release has shipped yet names no private planning id.
+// The heading grammar of CHANGELOG.md, the three parts of each entry from 0.30.0 on, that each code fence closes inside its entry, that the re-cut of the 0.30.0
+// entry kept every sentence it did not rewrite, and that the section of notes no release has shipped yet names no private planning id.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
@@ -32,6 +32,34 @@ const sentences = (body: string): string[] =>
     .map((s) => s.replace(/\s+/g, ' ').trim())
     .filter((s) => s !== '')
     .sort();
+
+/**
+ * One message for each entry that opens a code fence and does not close it before the next version heading; such a fence hides every later release from
+ * `accord upgrade`. The raw lines are read, not `changelogEntries`, which loses the entries after an open fence. A fence opens and closes as the shared
+ * reader reads it: a line of three or more backticks or tildes, closed by the same mark at least as long.
+ */
+const openFences = (notes: string): string[] => {
+  const found: string[] = [];
+  let entry = 'the intro';
+  let open: string | undefined;
+  const close = (): void => {
+    if (open !== undefined) found.push(`${entry}: a code fence does not close inside its entry`);
+    open = undefined;
+  };
+  for (const line of notes.split('\n')) {
+    if (HEADING.test(line)) {
+      close();
+      entry = line.slice(3).split(' ')[0]!;
+      continue;
+    }
+    const mark = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+    if (mark === undefined) continue;
+    if (open === undefined) open = mark;
+    else if (mark[0] === open[0] && mark.length >= open.length) open = undefined;
+  }
+  close();
+  return found;
+};
 
 // The 0.30.0 entry as 0.30.0 first shipped it, before the re-cut into three parts.
 const OLD_ENTRY = `Release 0.30.0 is a minor release. It carries Phase 12, which moves rules from prose to tools: a security-pattern hint of \`accord round\`, a trust record that binds the command text of a script, a kind on each Must and Should finding of a review, two new groups of \`accord audit\` and the lint rule \`lint.conventions-enforced-by\`. The first group moves no rule to a new cut-off, so a ticket in flight gets each of its changes at once; the finding kind mark of a later group has the cut-off 0.30.0, named below, and a ticket claimed at 0.30.0 or later is held to it. Every person runs \`accord trust\` once more for each script they use, because the older trust records are not read. A repository pinned to 0.29.1 runs \`accord upgrade\` to take the release.
@@ -79,6 +107,26 @@ it('risk:parsing each entry from 0.30.0 on holds New, Changes to watch and Fixes
     expect(heads, `${label} does not hold the three parts in order`).toEqual(PARTS);
     const before = e.text.slice(0, e.text.indexOf(PARTS[0]!));
     expect(before.trim(), `text sits between the heading of ${label} and ### New`).toBe('');
+  }
+});
+
+it('risk:parsing every code fence of the notes closes before the next version heading', () => {
+  expect(openFences(text)).toEqual([]);
+});
+
+it('risk:parsing a fence left open in a copy of the notes is refused, and the message names the version', () => {
+  const after = (lines: string): string => {
+    const planted = text.replace(/^## 0\.30\.0 [^\n]*$/m, (heading) => `${heading}\n\n${lines}\n`);
+    expect(planted, 'the copy holds nothing planted').not.toBe(text);
+    return planted;
+  };
+  // a backtick fence, a tilde fence, and a longer fence that a shorter line or the other mark does not close
+  for (const lines of ['```', '~~~', '````\nx\n```', '~~~\nx\n```']) {
+    expect(openFences(after(lines)), JSON.stringify(lines)).toEqual(['0.30.0: a code fence does not close inside its entry']);
+  }
+  // a closed fence passes: the same length or longer of the same mark closes it, and the other mark inside it is text
+  for (const lines of ['```sh\nx\n```', '~~~~\n```\n~~~~~', '   ```\n   ```']) {
+    expect(openFences(after(lines)), JSON.stringify(lines)).toEqual([]);
   }
 });
 

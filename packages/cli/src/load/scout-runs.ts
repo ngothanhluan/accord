@@ -73,13 +73,52 @@ const folderOf = (root: string): string => {
   return dirs.commonDir + '/accord';
 };
 
+const KINDS: readonly string[] = ['first', 'repair', 'candidates'];
+const isCount = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0;
+const isRung = (r: unknown): boolean => typeof (r as Rung | null | undefined)?.model === 'string' && typeof (r as Rung).effort === 'string';
+
+/** True when a stored attempt has every field a ladder is counted from and a record is written from, since a record name is a counter and hex and never other text. */
+function wellFormed(a: StoredAttempt | null): boolean {
+  const c = a?.candidates as StoredAttempt['candidates'] | undefined;
+  return (
+    a !== null &&
+    typeof a === 'object' &&
+    isCount(a.n) &&
+    a.n >= 1 &&
+    typeof a.sha === 'string' &&
+    /^[0-9a-f]{64}$/.test(a.sha) &&
+    KINDS.includes(a.kind) &&
+    isRung(a.asked) &&
+    typeof a.pass === 'boolean' &&
+    Array.isArray(a.kinds) &&
+    a.kinds.every((k) => typeof k === 'string') &&
+    c !== undefined &&
+    c !== null &&
+    isCount(c.listed) &&
+    isCount(c.confirmed) &&
+    isCount(c.rejected) &&
+    typeof a.at === 'string' &&
+    !Number.isNaN(Date.parse(a.at))
+  );
+}
+
+/** True when a stored step has every field the check prints it from. */
+function wellFormedStep(step: LadderStep | null): boolean {
+  if (step === null || typeof step !== 'object') return false;
+  if (step.kind === 'pass') return true;
+  if (step.kind === 'ask') return isCount(step.repairs);
+  const dispatch = isRung(step.rung) && typeof step.named === 'boolean';
+  if (step.kind === 'candidates') return dispatch;
+  return step.kind === 'retry' && dispatch && isCount(step.n) && isCount(step.of);
+}
+
 function write(file: string, text: string): void {
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, text);
   renameSync(tmp, file);
 }
 
-/** The stored ladder of a key, or undefined when there is none or the file does not read as version 1 (it is then replaced on the next write). */
+/** The stored ladder of a key, or undefined when there is none or the file does not read as version 1 (it is then replaced on the next write). One attempt or a last step of another shape makes the whole entry unreadable, since a ladder with a hole would count wrong. */
 function readEntry(file: string): StoreFile | undefined {
   let raw: unknown;
   try {
@@ -89,6 +128,7 @@ function readEntry(file: string): StoreFile | undefined {
   }
   const e = raw as Partial<StoreFile> | null;
   if (e === null || typeof e !== 'object' || e.v !== STORE_VERSION || !Array.isArray(e.attempts)) return undefined;
+  if (!e.attempts.every(wellFormed) || (e.last !== undefined && !wellFormedStep(e.last))) return undefined;
   return e as StoreFile;
 }
 
@@ -98,7 +138,10 @@ const timeOf = (e: StoreFile): number => {
   return Number.isNaN(t) ? 0 : t;
 };
 
-/** Deletes every entry of the folder except `keep` whose last attempt is older than `PENDING_KEEP_MS`; a file that does not read as version 1 is judged by its modification time. A file that cannot be removed is left. */
+/** The name `write` gives its temporary file, `<key>.json.<pid>.tmp`; one stays behind when a process stops between the write and the rename. */
+const TEMPORARY = /^[0-9a-f]{16}\.json\.\d+\.tmp$/;
+
+/** Deletes every entry of the folder except `keep` whose last attempt is older than `PENDING_KEEP_MS`, and every temporary file of the store that old; a file that does not read as version 1, and a temporary file, are judged by their modification time. A file of another name is never touched, and one that cannot be removed is left. */
 function prune(folder: string, keep: string, now: number): void {
   let names: string[];
   try {
@@ -107,10 +150,11 @@ function prune(folder: string, keep: string, now: number): void {
     return;
   }
   for (const name of names) {
-    if (name === keep || !name.endsWith('.json')) continue;
+    const temporary = TEMPORARY.test(name);
+    if (name === keep || !(temporary || name.endsWith('.json'))) continue;
     const file = `${folder}/${name}`;
     try {
-      const entry = readEntry(file);
+      const entry = temporary ? undefined : readEntry(file);
       const at = entry === undefined ? statSync(file).mtimeMs : timeOf(entry);
       if (now - at > PENDING_KEEP_MS) rmSync(file, { force: true });
     } catch {
@@ -178,32 +222,8 @@ export interface Pending {
   last?: LadderStep;
 }
 
-const KINDS: readonly string[] = ['first', 'repair', 'candidates'];
-const isCount = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0;
-
-/** True when a stored attempt has every field a record is written from; a hand-edited entry fails here and its attempt is left out (T-09-07: a record name is a counter and hex, never other text). */
-function wellFormed(a: StoredAttempt): boolean {
-  const c = a.candidates as StoredAttempt['candidates'] | undefined;
-  return (
-    isCount(a.n) &&
-    a.n >= 1 &&
-    typeof a.sha === 'string' &&
-    /^[0-9a-f]{64}$/.test(a.sha) &&
-    KINDS.includes(a.kind) &&
-    typeof a.asked?.model === 'string' &&
-    typeof a.asked?.effort === 'string' &&
-    typeof a.pass === 'boolean' &&
-    Array.isArray(a.kinds) &&
-    a.kinds.every((k) => typeof k === 'string') &&
-    c !== undefined &&
-    isCount(c.listed) &&
-    isCount(c.confirmed) &&
-    isCount(c.rejected)
-  );
-}
-
 /**
- * Phase 9 D-08: the attempts waiting for the report file `abs` and the step the last check printed, read under the same lock as `recordAttempt`; no entry reads as no attempts. An attempt that is not well formed is left out.
+ * The attempts waiting for the report file `abs` and the step the last check printed, read under the same lock as `recordAttempt`; no entry reads as no attempts, and so does a damaged one.
  * Review WR-02: the same two rules `recordAttempt` applies decide whether the entry is still a live ladder: one idle for more than `LADDER_IDLE_MS`, or holding an attempt of a ticket other than `ticket`, reads as no attempts
  * (`ticket` undefined compares nothing).
  */
@@ -212,7 +232,7 @@ export function pendingLadder(root: string, abs: string, ticket?: string): Pendi
   return withHoldsLock(folderOf(root), (dir) => {
     const entry = readEntry(`${dir}/scout-runs/${key}.json`);
     if (entry === undefined || Date.now() - timeOf(entry) > LADDER_IDLE_MS || foreign(entry.attempts, ticket)) return { attempts: [] };
-    return { attempts: entry.attempts.filter(wellFormed), ...(entry.last === undefined ? {} : { last: entry.last }) };
+    return { attempts: entry.attempts, ...(entry.last === undefined ? {} : { last: entry.last }) };
   });
 }
 

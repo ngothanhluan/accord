@@ -216,6 +216,18 @@ function refusalsIn(file, lines) {
   return found;
 }
 
+// The folder a Glob with no path searched, when its pattern is absolute and so names it: what stands before the first of * ? [ {, cut at the last separator.
+// Empty for any other pattern, and for one that steps up with `..` after that character, since it can leave that folder: the search then reads as the session's own folder.
+function globFolder(pattern) {
+  const p = slash(pattern ?? '');
+  if (!/^(?:[A-Za-z]:)?\//.test(p)) return '';
+  const at = p.search(/[*?[{]/);
+  if (at >= 0 && /(?:^|[/{,])\.\.(?=$|[/},])/.test(p.slice(at))) return '';
+  const head = at < 0 ? p : p.slice(0, at);
+  const folder = head.slice(0, head.lastIndexOf('/'));
+  return folder === '' || /^[A-Za-z]:$/.test(folder) ? `${folder}/` : folder;
+}
+
 // `git commit`, also with options between: git -c k=v commit, git -C dir commit.
 const GIT_COMMIT = /\bgit(?:\s+(?:-[cC]\s+(?:"[^"]*"|'[^']*'|\S+)|--?[\w-]+(?:=\S+)?))*\s+commit\b/;
 
@@ -284,7 +296,8 @@ function parseRun(file, id, meta, lines, session) {
         // Every tool whose input holds a command string (Bash, PowerShell and any other shell-like tool), not only Bash.
         if (typeof input.command === 'string') commands.push({ command: input.command, ts: stamp(o) });
         // A search with no path is kept with an empty one: it searches the session's folder (the real checkout), which the scan must see.
-        if (c.name === 'Grep' || c.name === 'Glob') searches.push({ path: typeof input.path === 'string' ? slash(input.path) : '', ts: stamp(o) });
+        // A Glob can name its folder in the pattern instead. A Grep's pattern is the text it looks for, never a path.
+        if (c.name === 'Grep' || c.name === 'Glob') searches.push({ path: typeof input.path === 'string' && input.path ? slash(input.path) : c.name === 'Glob' ? globFolder(input.pattern) : '', ts: stamp(o) });
         if (c.name === 'SubagentHandback') {
           lastText = String(input.message ?? '');
           handbacks.push({ ts: stamp(o), text: lastText });
@@ -1030,7 +1043,8 @@ export function mainBench(repo) {
 // The sample's true file list (D-03): the files modified or deleted by each first-parent merge into the default branch whose
 // subject names `t/<ticket>` (the id ends there: `t/ST-LN-8` is not `t/ST-LN-81`), merge base to branch tip, renames off,
 // kept where tracked at `base`, sorted. Null when the ticket has no such merge. Computed by script, never edited.
-export function truthOf(repo, ticket, base) {
+// A merge that cannot be read is left out of the list, and one line about it goes to `skipped`.
+export function truthOf(repo, ticket, base, skipped = (line) => process.stderr.write(line + '\n')) {
   const ref = defaultRef(repo);
   if (!ref) return null;
   const named = new RegExp(`(?<![A-Za-z0-9_-])t/${esc(ticket)}(?![A-Za-z0-9_-])`);
@@ -1044,7 +1058,12 @@ export function truthOf(repo, ticket, base) {
       const tip = `${sha}^2`;
       const from = gitIn(repo, ['merge-base', `${sha}^1`, tip]).trim();
       names = gitIn(repo, ['diff', '--name-only', '-z', '--no-renames', '--diff-filter=MD', from, tip, '--']).split('\0').filter(Boolean);
-    } catch { continue; }
+    } catch (e) {
+      // `merge-base` exits 1 and says nothing when the two sides share no commit.
+      const why = String(e.stderr ?? '').trim().split('\n')[0] || (e.status === 1 ? 'no common commit' : e.message.split('\n')[0]);
+      skipped(`skipped merge ${sha.slice(0, 12)} of t/${ticket}: ${why}`);
+      continue;
+    }
     for (const f of names) files.add(f);
   }
   const existing = new Set(gitIn(repo, ['ls-tree', '-r', '-z', '--name-only', base]).split('\0').filter(Boolean));
@@ -1177,7 +1196,8 @@ export function runNamedPlan(repo, name) {
       }
     }
     rows = rows.filter((r) => !dropped.has(r.n));
-    if (!rows.length) { save(); return err('no sample left'); }
+    // Nothing to dispatch: the plan saved before stays as it was.
+    if (!rows.length) return err('no sample left');
     state.rows = rows;
     save();
     process.stdout.write(dispatchTable(rows, name));
@@ -1817,7 +1837,9 @@ export function fixedReport({ repo, home, bench, dirs, forms = PROBE_FORMS }) {
   const texts = textsOf(p.setup, { main: allOn.main, agents: allOn.agents }, p.read);
   const { rows, items, ratios } = measure({ setup: p.setup, state: p.state, located: p.located, texts, calibration: p.calibration });
   const tickets = ticketShares({ calls, rows, tickets: doneTickets(repo) });
-  const text = render({ calls, version, folders, probeVersion: p.version, allOnTs: allOn.main.ts, rows, items, tickets, ratios, unavailable: allOn.main.unavailable });
+  // What was found by hand has pages of its own, since this one is written again from nothing: it only links to them.
+  const note = 'Written by hand, apart from this report: [accord-executor before and after the tools cut (ST-LN-85)](executor-tools-cut.md).';
+  const text = `${render({ calls, version, folders, probeVersion: p.version, allOnTs: allOn.main.ts, rows, items, tickets, ratios, unavailable: allOn.main.unavailable })}\n${note}\n`;
   fs.mkdirSync(`${repo}/docs/benchmark`, { recursive: true });
   fs.writeFileSync(`${repo}/docs/benchmark/fixed-context.md`, text);
   return { exit: 0, text };

@@ -378,11 +378,11 @@ it('ac-1 the intent skill shows intent and the criteria verbatim before the arch
     const idx = (f: (s: string) => boolean) => steps.flatMap((s, i) => (f(s) ? [i] : []));
     const lists = {
       sentence: idx((s) => /^\d+\. \*\*Discuss\./.test(s)),
-      auditor: idx((s) => s.includes('accord-auditor')),
       next: idx((s) => /^\d+\. Run `accord anchor <id>` and read the file its `Stage file:` line names\./.test(s)),
     };
-    if (lists.auditor.length) bad.push(path + ' a step still dispatches accord-auditor');
-    const off = Object.entries(lists).filter(([name, l]) => name !== 'auditor' && l.length !== 1);
+    // What must be absent is checked on its own; each list below must name exactly one step.
+    if (idx((s) => s.includes('accord-auditor')).length) bad.push(path + ' a step still dispatches accord-auditor');
+    const off = Object.entries(lists).filter(([, l]) => l.length !== 1);
     for (const [name, l] of off) bad.push(path + ' ' + name + ' found ' + l.length + ' steps');
     if (off.length) continue;
     if (!(lists.sentence[0] < lists.next[0])) bad.push(path + ' out of order');
@@ -1831,7 +1831,7 @@ it('risk:regression the review lane S and plan critique skills ask accord round 
     ...missing(stagePath('plan', 'critique'), [
       '`accord round <id> --plan`',
       'stop: report to owner',
-      'before step 8 of the skill appends `## Closed`',
+      'before step 8 of the skill closes the record',
       "or on the owner's acceptance after a stop",
       'On a `refused:` that says the loop has ended',
     ]),

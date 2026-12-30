@@ -5,8 +5,8 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } fro
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
-import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
-import { cleanup, gitRun, run, writeFiles } from './helpers/repo.js';
+import { CONFIG, gateReadyIn, junit, LANE_S_BODY, laneTicket, P, pinned, REPORT } from '../../../test/helpers/lane.js';
+import { cleanup, commitMsg, gitRun, makeEmptyRepo, run, writeFiles } from './helpers/repo.js';
 import { makeClone } from './helpers/worktree.js';
 import type { Clone } from './helpers/worktree.js';
 
@@ -182,3 +182,58 @@ it('risk:data-loss rules write without a ticket retires and promotes on the sepa
   expect(gitRun(c.remote, 'show', `${m[1]}:accord/product/candidates.md`)).toBe('# Candidates\n\n');
   expect(gitRun(c.remote, 'diff', '--name-only', 'main', m[1]).trim().split('\n').sort()).toEqual(['accord/product/business-rules.md', 'accord/product/candidates.md']);
 });
+
+// --- a declined line that holds dashes with spaces, written and then judged by the gate ---
+
+// the proposed text holds a dash of its own, so the gate and the writer may cut the line at different places and still make the same line
+const BODY_PROPOSED = 'money: refunds are monthly — the owner';
+const REASON = 'said no — for now';
+const DECLINED = `${BODY_PROPOSED} — ${REASON}`;
+const PROPOSAL = `Proposed: rules add: ${BODY_PROPOSED}`;
+
+/** A lane S branch at its converged review, with the owner's no to the proposed rule in the ledger and nothing written into the rules file yet. */
+function declined(): string {
+  const repo = makeEmptyRepo();
+  dirs.push(repo);
+  for (const [k, v] of [['user.email', 'an@example.com'], ['user.name', 'an'], ['commit.gpgsign', 'false']]) gitRun(repo, 'config', k, v);
+  const files = (config: string): Record<string, string> => ({
+    'accord/config.yml': config,
+    'accord/tickets/S-1.md': laneTicket('S-1', { lane: 'S', body: LANE_S_BODY + '\n## Scope\nsrc/a.ts\n', frontmatter: ['approved_hash: "fnv1a64:0123456789abcdef"'] }),
+    'src/a.ts': 'a\n',
+    [REPORT]: junit({ 'a#b': 'passed' }),
+  });
+  writeFiles(repo, files(pinned('0.32.0')));
+  commitMsg(repo, 'base');
+  gitRun(repo, 'switch', '-q', '-c', 't/S-1');
+  commitMsg(repo, 'claim: S-1', undefined, true);
+  const ready = files(CONFIG);
+  gateReadyIn(ready, 'S-1');
+  writeFiles(repo, { 'accord/config.yml': CONFIG, [P('S-1')]: ready[P('S-1')] });
+  commitMsg(repo, 'ready: S-1', undefined, true); // allow-empty: the config and the ready ticket may equal the base at the running release
+  writeFiles(repo, { 'src/a.ts': 'b\n' });
+  commitMsg(repo, 'change');
+  const head = gitRun(repo, 'rev-parse', 'HEAD').trim();
+  writeFiles(repo, { 'accord/tickets/S-1/review.md': `Round record: 2\n\n## Round 1 head ${head}\n\nNo findings\n\n${PROPOSAL}\n\nSecurity: no pattern matched\n\nverdict: converged\n` });
+  commitMsg(repo, 'review: S-1');
+  writeFiles(repo, { 'accord/tickets/S-1/ledger.md': `## Product\n\n- no: ${PROPOSAL} — ${REASON}\n` });
+  commitMsg(repo, 'ledger: S-1 answers');
+  return repo;
+}
+
+/** What `gate done S-1` says of the product files and of what was committed after the review. */
+async function ofTheProduct(repo: string): Promise<{ rule: string; reason: string }[]> {
+  const r = await run(['gate', 'done', 'S-1', '--json'], repo);
+  const findings = JSON.parse(r.out).findings as { rule: string; reason: string; file: string }[];
+  return findings.filter((f) => f.file === RULES || f.rule.startsWith('gate.product-') || f.rule === 'gate.commit-after-review' || f.rule === 'gate.review-commit-code');
+}
+
+it('risk:regression a declined line that holds dashes with spaces is written whole and gate done passes it', async () => {
+  const repo = declined();
+  // the no is not written yet, so the gate asks for it: the case is judged by the gate at all
+  expect((await ofTheProduct(repo)).map((f) => f.rule)).toEqual(['gate.product-after-review']);
+  const r = await run(['rules', 'write', actions(`not a rule: ${DECLINED}\n`), '--ticket', 'S-1'], repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(readFileSync(join(repo, RULES), 'utf8').split('\n')).toContain(`- Rejected: not a rule — ${DECLINED}`);
+  commitMsg(repo, 'product: S-1 declined line');
+  expect(await ofTheProduct(repo)).toEqual([]);
+}, 240_000);

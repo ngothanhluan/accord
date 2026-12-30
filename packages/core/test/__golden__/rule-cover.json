@@ -939,7 +939,7 @@
       "rule": "skill says, because `## Closed` is refused while a stop holds. Never append",
       "cover": "rule",
       "where": "packages/core/skills/accord/approach-critique.md",
-      "text": "write the owner's answer in the form it prints. Never append `## Closed`"
+      "text": "write the owner's answer in the form it prints. Never close the record"
     },
     {
       "file": "packages/core/skills/accord/approach-critique.md",

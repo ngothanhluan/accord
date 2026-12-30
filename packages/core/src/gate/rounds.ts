@@ -1,7 +1,8 @@
 // ST-LN-17 AC-3, AC-4: Done and the plan gate read the round records. A round run past the cap or past a stop,
 // a stop the owner has not lifted, and a record accord cannot read each fail, so the cap and the stop hold in
-// every tool and not only where a session asked `accord round`.
-import { allowancesOf, capRulesOf, cycleState, deferredFor, openRisks, planStopOf, recordProblems, roundCount, sliceNote, sliceOffset } from '../round/next.js';
+// every tool and not only where a session asked `accord round`. A risk finding the owner's verdict passes over without a refusal is named in a warning.
+import { shown } from '../cycle/spec.js';
+import { allowancesOf, capRulesOf, convergedOverMust, cycleState, deferredFor, openRisks, planStopOf, recordProblems, roundCount, sliceNote, sliceOffset } from '../round/next.js';
 import { judgeBlocking, judgeProblems, judgeWaitingReason } from '../round/judge.js';
 import { adversarialAsks, lensAsks } from '../round/lens.js';
 import { ownerDecisionLine, ownerUnreadNote } from '../round/owner.js';
@@ -9,10 +10,32 @@ import { claimPinNote } from '../round/pin.js';
 import { cycleOpen } from '../round/record.js';
 import { scopeProblems } from '../round/scope.js';
 import { doneOnDefault } from '../status/stage.js';
-import type { RepoSnapshot, RoundRecord } from '../model/snapshot.js';
+import type { RepoSnapshot, RoundRecord, RoundVerdict } from '../model/snapshot.js';
 import type { RoundKind } from '../round/next.js';
+import { stageOff } from './floor.js';
 import { laneTicket, ledgerFile, workOf } from './work.js';
 import type { GateDraft, GateRule } from './rules.js';
+
+const ownerAccepted = (v: RoundVerdict | undefined): boolean => v?.value === 'accepted-by-owner' && v.quoted;
+
+/**
+ * The open risk findings `gate.review-rounds` refuses although the last review cycle ends with the owner's quoted verdict, and the round that cycle stopped at; undefined where that rule refuses none, which is
+ * also where it does not run (the review stage off, a record with no version line). `gate.risk-accepted` leaves these out, so exactly one of the two speaks for a finding.
+ */
+function heldAtStop(snapshot: RepoSnapshot, id: string): { stop: number; risks: ReturnType<typeof openRisks> } | undefined {
+  const rec = workOf(snapshot, id)?.rounds;
+  if (laneTicket(snapshot, id) === undefined || rec === undefined || !rec.versioned || stageOff(snapshot, id, 'review')) return undefined;
+  const k = rec.cycles.length;
+  const last = rec.cycles[k - 1];
+  if (!ownerAccepted(last.verdicts[last.verdicts.length - 1])) return undefined;
+  const mine = allowancesOf(snapshot, id, 'review').filter((a) => a.cycle === k);
+  const state = cycleState(last, mine, 'review', deferredFor(snapshot, id, 'review', k - 1), capRulesOf(snapshot, id, 'review'), sliceOffset(snapshot, id, rec, k - 1));
+  // Phase 10 D-06, T-10-04: at the stop of REVIEW_BUDGET (next.ts) an accepted-by-owner verdict lifts every open finding but a data-loss or security one: that one needs a fix in a round an owner allowance Ruling allows.
+  const stop = state.stopAt(last.rounds.length);
+  if (stop === undefined || state.kindOf === undefined) return undefined;
+  const risks = openRisks(last);
+  return risks.length === 0 ? undefined : { stop, risks };
+}
 
 function check(snapshot: RepoSnapshot, id: string, kind: RoundKind): GateDraft[] {
   const ticket = laneTicket(snapshot, id);
@@ -43,6 +66,8 @@ function check(snapshot: RepoSnapshot, id: string, kind: RoundKind): GateDraft[]
     rec.cycles.forEach((_, c) => {
       for (const w of judgeBlocking(snapshot, id, c)) add(w.f.line, judgeWaitingReason([w.name]));
     });
+    // Held here and by `accord record verdict`, not in recordProblems: `accord record round`, `accord record mark` and `accord round` read that list without the lens facts, where a warn finding would read as a built-in Must.
+    for (const p of convergedOverMust(snapshot, id)) add(p.line, p.atDone);
   }
 
   const all = allowancesOf(snapshot, id, kind);
@@ -64,13 +89,12 @@ function check(snapshot: RepoSnapshot, id: string, kind: RoundKind): GateDraft[]
     const state = cycleState(last, mine, kind, deferredFor(snapshot, id, kind, k - 1), rules, sliceOffset(snapshot, id, rec, k - 1));
     const s = state.stopAt(last.rounds.length);
     const verdict = last.verdicts[last.verdicts.length - 1];
-    const lifted = verdict?.value === 'accepted-by-owner' && verdict.quoted;
-    // Phase 10 D-06, T-10-04: at the stop of REVIEW_BUDGET (next.ts) an accepted-by-owner verdict lifts every open finding but a data-loss or security one: that one needs a fix in a round an owner allowance Ruling allows.
-    const risks = s !== undefined && lifted && state.kindOf !== undefined ? openRisks(last) : [];
-    if (risks.length > 0) {
+    const lifted = ownerAccepted(verdict);
+    const held = heldAtStop(snapshot, id);
+    if (held !== undefined) {
       add(
-        last.rounds[s! - 1].line,
-        `round ${s} of cycle ${k} stopped for the owner with a finding marked risk: data-loss or risk: security still open, which verdict: accepted-by-owner does not lift: ${risks.map((r) => `${r.id} "${r.text}"`).join('; ')}; Done needs it fixed in a round an owner allowance Ruling allows: add under ## Rulings in the ledger: Ruling: the owner allows <n> more review rounds after round ${s} of cycle ${k} — "<the owner's sentence>" — <cost if wrong>`,
+        last.rounds[held.stop - 1].line,
+        `round ${held.stop} of cycle ${k} stopped for the owner with a finding marked risk: data-loss or risk: security still open, which verdict: accepted-by-owner does not lift: ${held.risks.map((r) => `${r.id} "${r.text}"`).join('; ')}; Done needs it fixed in a round an owner allowance Ruling allows: add under ## Rulings in the ledger: Ruling: the owner allows <n> more review rounds after round ${held.stop} of cycle ${k} — "<the owner's sentence>" — <cost if wrong>`,
       );
     }
     if (s !== undefined && !lifted) {
@@ -134,6 +158,30 @@ function check(snapshot: RepoSnapshot, id: string, kind: RoundKind): GateDraft[]
 
 /** AC-3: the review record of a lane ticket at Done. */
 export const reviewRounds: GateRule['check'] = (snapshot, id) => check(snapshot, id, 'review');
+
+/**
+ * Each open risk finding of the review record that stands before a quoted `verdict: accepted-by-owner` line of its cycle and that no other finding of Done refuses: the owner's sentence passes over it, so it is
+ * named and nothing is refused. The rounds before that line count also when the cycle ends `converged` later (a slice the owner ended, then a later one), since the refusal of `converged` leaves them out.
+ * Nothing for a ticket done on the default branch.
+ */
+export const riskAccepted: GateRule['check'] = (snapshot, id) => {
+  const rec = workOf(snapshot, id)?.rounds;
+  if (laneTicket(snapshot, id) === undefined || rec === undefined || (snapshot.defaultRef !== undefined && doneOnDefault(snapshot, id))) return [];
+  const held = heldAtStop(snapshot, id)?.risks ?? [];
+  return rec.cycles.flatMap((cycle, c) => {
+    const accepted = Math.max(0, ...cycle.verdicts.filter(ownerAccepted).map((v) => v.line));
+    // not named twice: the last cycle's risks refused at the budget's stop, and a finding the judge dropped that waits for the owner's words
+    const refused = new Set([...(c === rec.cycles.length - 1 ? held : []).map((r) => r.line), ...judgeBlocking(snapshot, id, c).map((w) => w.f.line)]);
+    const name = rec.cycles.length > 1 ? ` of cycle ${c + 1}` : '';
+    return openRisks(cycle)
+      .filter((r) => r.line < accepted && !refused.has(r.line))
+      .map((r) => ({
+        file: rec.file,
+        line: r.line,
+        reason: `finding ${r.id}${name} ${shown(r.text)} is marked risk: data-loss or risk: security and still open, and the owner's sentence of verdict: accepted-by-owner passes over it; nothing is blocked unless strictness.levels raises gate.risk-accepted to an error`,
+      }));
+  });
+};
 
 /** AC-4: the plan critique record of a lane ticket at the plan gate. */
 export const planRounds: GateRule['check'] = (snapshot, id) => check(snapshot, id, 'plan');

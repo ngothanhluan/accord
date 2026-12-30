@@ -109,7 +109,7 @@ const answeredConventions = (snapshot: RepoSnapshot, id: string): string[] =>
     .map((p) => p.action.replace(/^add:\s+/, '').trim());
 
 /** The lines of the ledger's `## Conventions` and of the yes-answered `Proposed: conventions add:` lines: what the owner accepted for conventions.md. */
-export function acceptedConventions(snapshot: RepoSnapshot, id: string): Set<string> {
+function acceptedConventions(snapshot: RepoSnapshot, id: string): Set<string> {
   return new Set([...(workOf(snapshot, id)?.ledger?.conventions ?? []).map((l) => l.trim()), ...answeredConventions(snapshot, id)]);
 }
 

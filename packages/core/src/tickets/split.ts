@@ -50,13 +50,30 @@ function oneLine(value: unknown, what: string): string | { problem: string } {
 }
 
 /**
+ * Why `text` would hide what follows it in the ticket it is written into, or undefined: an HTML comment marker opens or closes a comment there. `noun` is what the fix asks to change.
+ */
+function commentMarker(text: string, noun: 'line' | 'title' | 'touches entry'): string | undefined {
+  if (!text.includes('<!--') && !text.includes('-->')) return undefined;
+  return 'holds an HTML comment marker: ' + JSON.stringify(text) + ' - fix: take the comment marker out of the ' + noun;
+}
+
+/**
+ * A title: one line with no comment marker, since it is written into its ticket and, for a story, into the epic's `## Approach`. It stands behind other text there, so it starts no heading.
+ */
+function titleLine(value: unknown, what: string): string | { problem: string } {
+  const title = oneLine(value, what);
+  if (typeof title !== 'string') return title;
+  const fault = commentMarker(title, 'title');
+  return fault === undefined ? title : { problem: what + ' ' + fault };
+}
+
+/**
  * Why `line` would break the ticket it is written into, or undefined: the ticket's reader (`scan`) takes it for a section heading, or it holds an HTML comment marker, which would open or
  * close a comment in the ticket.
  */
 function breaksTicket(line: string): string | undefined {
   if (scan(line, 0).sections.length > 0) return 'starts a heading: ' + JSON.stringify(line) + ' - fix: reword the line so that it does not start with "##"';
-  if (line.includes('<!--') || line.includes('-->')) return 'holds an HTML comment marker: ' + JSON.stringify(line) + ' - fix: take the comment marker out of the line';
-  return undefined;
+  return commentMarker(line, 'line');
 }
 
 /**
@@ -115,7 +132,7 @@ function afterList(value: unknown, n: number, count: number, problems: string[])
 
 /**
  * A story's `touches`: a list of repository paths, each one line of text, relative and inside the repository (no leading slash, no drive
- * letter, no `..` segment, no backslash, no backtick, no control character), at most thirty. Entries are only compared and printed, never opened (T-15-41).
+ * letter, no `..` segment, no backslash, no backtick, no control character), at most thirty, and none with a comment marker, since each is written into the epic's `## Approach`. Entries are only compared and printed, never opened (T-15-41).
  */
 function touchesList(value: unknown, n: number, problems: string[]): string[] | undefined {
   const label = 'story ' + n + ': touches';
@@ -133,6 +150,11 @@ function touchesList(value: unknown, n: number, problems: string[]): string[] | 
     const bad = typeof entry !== 'string' || entry.trim() === '' || [...entry].some((c) => c === '\\' || c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127 || c === '`') || /^([/]|[A-Za-z]:)/.test(entry.trim()) || entry.trim().split('/').includes('..');
     if (bad) {
       problems.push(label + ' entry ' + (typeof entry === 'string' ? JSON.stringify(entry.trim()) : 'that is not text') + ' must be a path inside the repository: no leading slash, no drive letter, no .. segment, no backslash, no backtick');
+      return undefined;
+    }
+    const marker = commentMarker((entry as string).trim(), 'touches entry');
+    if (marker !== undefined) {
+      problems.push(label + ' entry ' + marker);
       return undefined;
     }
     const path = spelled(entry as string);
@@ -214,7 +236,7 @@ function unknownKeys(map: Record<string, unknown>, known: readonly string[], wha
  * Read a split file: the epic's `title`, `intent` (one to five lines) and `vetoes`, an optional `done_when` (one to three lines; a split with no stories needs it), and two to ten `stories`, each with a `title`,
  * an `intent` and an optional `after` of earlier story numbers and an optional `touches` (the files and folders the scout found it likely to edit; two stories that share one are chained by `after` or refused). An optional `decisions` list holds the epic's Decisions, one line each and
  * without a D- number. A line of an intent, of the vetoes, of the decisions or of the done-when list that starts a section heading or holds a comment marker is a problem, since it would
- * break the ticket. Returns the split when nothing is wrong, else only the problems,
+ * break the ticket, and so is a title or a `touches` entry that holds a comment marker, since it would hide the stories after it. Returns the split when nothing is wrong, else only the problems,
  * one per fault, each naming the epic or the story, and in both cases the warnings (an intent that leaves a code fence open), which refuse nothing. Nothing here touches a file; a story that names itself or a later story in
  * `after` is refused, so the depends_on graph the stories get is acyclic by construction.
  */
@@ -227,7 +249,7 @@ export function parseSplit(text: string): { split?: Split; problems: string[]; w
   const problems: string[] = [];
   unknownKeys(root, EPIC_KEYS, 'epic', problems);
 
-  const title = oneLine(root.title, 'epic title');
+  const title = titleLine(root.title, 'epic title');
   if (typeof title !== 'string') problems.push(title.problem);
   const id = idOf(root.id, 'epic', problems);
 
@@ -273,7 +295,7 @@ export function parseSplit(text: string): { split?: Split; problems: string[]; w
         return;
       }
       unknownKeys(item, STORY_KEYS, label, problems);
-      const t = oneLine(item.title, label + ' title');
+      const t = titleLine(item.title, label + ' title');
       if (typeof t !== 'string') problems.push(t.problem);
       const sid = idOf(item.id, label, problems);
       let lines: string[] | undefined;

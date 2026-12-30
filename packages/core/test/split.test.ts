@@ -229,3 +229,28 @@ it('risk:regression an intent line that opens a code fence no line closes is a w
   expect(parseSplit(split(story('First'), story('Second', ['intent: ["```", "code", "```"]']))).warnings).toEqual([]);
   for (const what of ['epic vetoes', 'epic decisions', 'epic done_when']) expect(parseSplit(epicWith[what]('```')).warnings, what).toEqual([]);
 });
+
+it('risk:data-loss a title or a touches entry with a comment marker is one problem that names the place and the text', () => {
+  const clean = story('Second', ['intent: [Show it.]']);
+  for (const marked of ['Strip <!-- comments', 'Arrow --> here']) {
+    const places: [string, string, string][] = [
+      ['epic title', split(story('First'), clean).replace('title: Checkout redesign', 'title: ' + quoted(marked)), 'title'],
+      ['story 1 title', split(story(quoted(marked)), clean), 'title'],
+      ['story 2 title', split(story('First'), story(quoted(marked))), 'title'],
+      ['story 1: touches entry', split(story('First', ['intent: [Show it.]', 'touches: [' + quoted(marked) + ']']), clean), 'touches entry'],
+    ];
+    for (const [what, text, noun] of places) {
+      const found = parseSplit(text);
+      expect(found.split, what).toBeUndefined();
+      expect(found.problems, what).toEqual([what + ' holds an HTML comment marker: ' + quoted(marked) + ' - fix: take the comment marker out of the ' + noun]);
+    }
+  }
+});
+
+it('risk:regression a title that starts with two hashes, or holds a single angle bracket or two dashes, is no problem', () => {
+  for (const title of ['## Export', 'Count < 5 rows', 'Add a --dry-run flag']) {
+    const r = parseSplit(split(story(quoted(title)), story('Second')).replace('title: Checkout redesign', 'title: ' + quoted(title)));
+    expect(r.problems, title).toEqual([]);
+    expect(r.split?.stories[0].title, title).toBe(title);
+  }
+});

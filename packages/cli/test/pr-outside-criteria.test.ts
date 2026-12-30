@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { CONFIG, LANE_S_BODY, laneTicket, PLAN } from '../../../test/helpers/lane.js';
+import { cloneOfOneBranch, runNamed } from './helpers/one-branch.js';
 import { cleanup, commitAll, commitMsg, gitRun, makeLaneRepo, run, trustAllow, writeFiles } from './helpers/repo.js';
 import { claimedRepo } from './helpers/review-budget.js';
 
@@ -207,3 +208,14 @@ it('risk:fail-open accord pr refuses, naming the git error and the fix, when the
   expect(r.out).not.toContain('body-file:');
   expect(existsSync(bodyFile(repo))).toBe(false);
 }, 120_000);
+
+it('risk:regression the commands the refusal names, run as printed in a clone of one branch, let accord pr build the body', async () => {
+  const files = { '.github/workflows/deploy.yml': 'name: deploy\n' };
+  const template = { '.github/pull_request_template.md': ['## Description', '', '## Rollout notes', ''].join('\n') };
+  const clone = cloneOfOneBranch(branch(files, ledger(ruling('.github/workflows/deploy.yml')), template), dirs);
+  const r = await run(['pr', 'T-1'], clone);
+  expect(r.code, r.out + r.err).toBe(1);
+  runNamed(r.out, clone);
+  const again = await run(['pr', 'T-1'], clone);
+  expect(again.code, again.out + again.err).toBe(0);
+}, 180_000);

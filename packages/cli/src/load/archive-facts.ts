@@ -2,7 +2,7 @@
 // ticket here, passes the texts as SnapshotInput.archive, and core parses them into snapshot.archive, never into the live tickets.
 import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ARCHIVE_DIR, BUSINESS_RULES_FILE, CONVENTIONS_FILE, GLOSSARY_FILE, isResearchRecord, loadSnapshot, SAFE_ID, selectArchive, withArchive } from '@accord-dev/accord-core';
+import { ARCHIVE_DIR, BUSINESS_RULES_FILE, CONVENTIONS_FILE, GLOSSARY_FILE, isResearchRecord, loadSnapshot, requestWords, SAFE_ID, selectArchive, withArchive } from '@accord-dev/accord-core';
 import type { RepoSnapshot, Ticket } from '@accord-dev/accord-core';
 import { gitFilesAt, UsageError } from './fs.js';
 import { runGitSync } from './git-spawn.js';
@@ -24,10 +24,17 @@ const BATCH = 100;
 /** True when the text holds a NUL byte, the sign git itself reads a file as binary by. */
 const isBinary = (text: string): boolean => text.includes('\0');
 
-/** The text of a regular file, or undefined when it is absent, a link or not a file: the walkers read regular files only, and so does this. */
-function regularText(path: string): string | undefined {
+/** What has been read of an archived file, by its absolute path: a split searches the archive once for each title, and reads and splits each file once. */
+const held = new Map<string, { stamp: string; text: string; words?: Set<string> }>();
+
+/** A regular file, or undefined when it is absent, a link or not a file: the walkers read regular files only, and so does this. A file changed since it was read is read again. */
+function regular(path: string): { text: string; words?: Set<string> } | undefined {
   const stat = lstatSync(path, { throwIfNoEntry: false });
-  return stat?.isFile() === true ? readFileSync(path, 'utf8') : undefined;
+  if (stat?.isFile() !== true) return undefined;
+  const stamp = `${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}`;
+  let file = held.get(path);
+  if (file?.stamp !== stamp) held.set(path, (file = { stamp, text: readFileSync(path, 'utf8') }));
+  return file;
 }
 
 /**
@@ -68,7 +75,7 @@ export function readArchived(root: string, ids: readonly string[], options: Read
     return files;
   }
   for (const path of wanted) {
-    const text = regularText(join(root, path));
+    const text = regular(join(root, path))?.text;
     if (text !== undefined && !isBinary(text)) files[path] = text;
   }
   return files;
@@ -105,8 +112,8 @@ const ARCHIVED_FILE = new RegExp('^' + ARCHIVE_DIR + '([^/]+)\\.md$');
 /**
  * The ids of the archived tickets whose file holds at least one of `words` as a whole word, in any case, from one `git grep` over accord/archive/ (the working tree, files git does not
  * track yet included), at most `cap` of them, in name order. Each word is searched with its accents composed and as their own characters, since git compares what is stored.
- * Two limits of git for letters outside ASCII: it takes only ASCII letters, digits and `_` for parts of a word, so such a word is also found inside a longer one (the reader compares
- * whole words afterwards, but the file has taken a place under `cap`), and under a plain C locale it folds no case of those letters, so a file that holds one in capitals is not found by it. No searchable word means no spawn. Only `accord/archive/<id>.md` with a safe id counts: a record in a ticket's folder does not.
+ * Git takes only ASCII letters, digits and `_` for parts of a word, so it also finds a word of other letters inside a longer one: its files are read in name order, only as many as it takes,
+ * and one is counted when the words core reads in it hold a searched word. Under a plain C locale git folds no case of letters outside ASCII, so a file that holds one in capitals is not found by it. No searchable word means no spawn. Only `accord/archive/<id>.md` with a safe id counts: a record in a ticket's folder does not.
  * A search aid never fails a command, so any git failure (and git's own exit 1 for no match) gives none.
  */
 export function archiveMatches(root: string, words: Iterable<string>, cap = ARCHIVE_SIMILAR_CAP): string[] {
@@ -129,7 +136,15 @@ export function archiveMatches(root: string, words: Iterable<string>, cap = ARCH
     const id = ARCHIVED_FILE.exec(path)?.[1];
     if (id !== undefined && SAFE_ID.test(id)) ids.add(id);
   }
-  return [...ids].sort().slice(0, Math.max(0, cap));
+  const kept: string[] = [];
+  for (const id of [...ids].sort()) {
+    if (kept.length >= cap) break;
+    const file = regular(join(root, ARCHIVE_DIR + id + '.md'));
+    if (file === undefined || isBinary(file.text)) continue;
+    const words = (file.words ??= requestWords(file.text));
+    if (searchable.some((w) => words.has(w))) kept.push(id);
+  }
+  return kept;
 }
 
 /** `snapshot` with the ticket files of the archived `ids` mounted as snapshot.archive (frontmatter and Intent are all a search reads), or `snapshot` itself when there are none. */

@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { productPrBlock, PRODUCT_PR_HEADING } from '@accord-dev/accord-core';
 import { CONFIG, LANE_BODY, laneTicket, PLAN } from '../../../test/helpers/lane.js';
 import { spawnLog } from './helpers/git-spawns.js';
+import { cloneOfOneBranch, runNamed } from './helpers/one-branch.js';
 import { cleanup, commitAll, commitMsg, gitRun, makeLaneRepo, run, trustAllow, writeFiles } from './helpers/repo.js';
 
 vi.mock('node:child_process', async (orig) => (await import('./helpers/git-spawns.js')).wrapChildProcess(await orig<typeof import('node:child_process')>()));
@@ -144,10 +145,32 @@ it('risk:regression with no default branch a checkout that holds product files g
   const repo = noDefaultBranch();
   const r = await run(['pr', 'T-1'], repo);
   expect(r.code, r.out + r.err).toBe(0);
-  expect(r.err.split('\n').filter((l) => l.includes('so the body lists none'))).toEqual([UNREAD + 'no default branch to compare with - fix: git fetch origin, then git remote set-head origin -a']);
+  expect(r.err.split('\n').filter((l) => l.includes('so the body lists none'))).toEqual([UNREAD + 'no default branch to compare with - fix: in a clone of one branch run first git remote set-branches --add origin <default branch>, then git fetch origin, then git remote set-head origin -a']);
   expect(bodyOf(repo)).toContain('## Description');
   expect(bodyOf(repo)).not.toContain(PRODUCT_PR_HEADING);
 }, 120_000);
+
+it('risk:regression the commands the warning names, run as printed in a clone of one branch, make the default branch known', async () => {
+  const clone = cloneOfOneBranch(branch(CHANGED, { '.github/pull_request_template.md': TEMPLATE }), dirs);
+  const r = await run(['pr', 'T-1'], clone);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(r.err).toContain('so the body lists none');
+  runNamed(r.err, clone);
+  const again = await run(['pr', 'T-1'], clone);
+  expect(again.err).not.toContain('so the body lists none');
+  expect(bodyOf(clone)).toContain(PRODUCT_PR_HEADING);
+}, 180_000);
+
+it('risk:regression without a PR template in a clone of one branch the refusal names the same commands, and run as printed they get the next run past it', async () => {
+  const clone = cloneOfOneBranch(branch(CHANGED), dirs);
+  const r = await run(['pr', 'T-1'], clone);
+  expect(r.code, r.out + r.err).toBe(2);
+  expect(r.err).toContain('so the commits of this branch cannot be listed for the pull request body');
+  runNamed(r.err, clone);
+  const again = await run(['pr', 'T-1'], clone);
+  expect(again.code, again.out + again.err).toBe(0);
+  expect(bodyOf(clone)).toContain('- feat: change the product lines');
+}, 180_000);
 
 it('risk:regression with no default branch a checkout with neither business rules nor a glossary at HEAD gets no warning', async () => {
   const repo = noDefaultBranch();

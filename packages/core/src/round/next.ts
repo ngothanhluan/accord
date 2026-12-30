@@ -5,22 +5,23 @@ import { headingKey, stripHtmlComments } from '../load/sections.js';
 import { resolveStrictness } from '../config/strictness.js';
 import { AGENT_DEFAULTS } from '../skills/agents.js';
 import { acceptedLines, ambiguousWarns, answerProblems, answersClosed, notHeldWaiting, riskSet, sentenceRiskWarns, warnTail } from './answers.js';
-import { fixDeferred, fixProblems } from './fix.js';
+import { fixDeferred, fixProblems, reportedAgain } from './fix.js';
 import { fixScopeProblems } from './fixscope.js';
 import { groundsDeferred, groundsOn, groundsProblems } from './grounds.js';
-import { judgeBlocking, judgeDropped, judgeProblems, judgeWaitingReason } from './judge.js';
+import { judgeBlocking, judgeDropped, judgeOn, judgeProblems, judgeWaitingReason } from './judge.js';
 import { kindProblems } from './kinds.js';
 import { approachRiskProblems } from './approach-risk.js';
 import { safeAloneProblems, sliceIntegrationProblems } from './slice-checks.js';
 import { adversarialAsks, lensAsks, lensDeferred, lensMarkProblems, lensProblems, lensWarns } from './lens.js';
 import { ownerDecisionLine, ownerUnreadNote } from './owner.js';
 import { planRoundKind, readsOpen } from './plan-kind.js';
+import { cycleOpen } from './record.js';
 import type { PlanKind } from './plan-kind.js';
-import { ACCEPTED_RISK_FROM, APPROACH_CAP_FROM, CRITIC_ONCE_FROM, PLAN_CAP_FROM, REVIEW_BUDGET_FROM, claimPinBefore, claimPinError, claimPinNote } from './pin.js';
-import { pendingAddedCode, scopeProblems } from './scope.js';
+import { ACCEPTED_RISK_FROM, APPROACH_CAP_FROM, CONVERGED_MUST_FROM, CRITIC_ONCE_FROM, PLAN_CAP_FROM, REVIEW_BUDGET_FROM, claimPinBefore, claimPinError, claimPinNote } from './pin.js';
+import { pendingAddedCode, scopeProblems, skipped } from './scope.js';
 import { securityHints, securityProblems } from './security.js';
 import type { RepoSnapshot, RoundCycle, RoundFinding, RoundRecord, TicketWork } from '../model/snapshot.js';
-import { deferredOf } from './evidence.js';
+import { deferredOf, hasLine } from './evidence.js';
 
 export const ROUND_CAP = 5;
 export type RoundKind = 'review' | 'plan' | 'approach';
@@ -329,13 +330,13 @@ function classify(cycle: RoundCycle, closed: ReadonlySet<RoundFinding> = new Set
 
 /**
  * Phase 10 D-06, T-10-04: the open findings marked `risk: data-loss` or `risk: security` of the cycle (own mark or inherited, as `classify` reads it), each as `<round>.<n>` and its line. An owner's
- * `accepted-by-owner` verdict at the review budget's stop never lifts one: Done reads this list.
+ * `accepted-by-owner` verdict at the review budget's stop never lifts one: both risk rules of Done (gate/rounds.ts) read this list.
  */
-export function openRisks(cycle: RoundCycle): { id: string; text: string }[] {
+export function openRisks(cycle: RoundCycle): { id: string; text: string; line: number }[] {
   const classes = classify(cycle);
-  const out: { id: string; text: string }[] = [];
+  const out: { id: string; text: string; line: number }[] = [];
   cycle.rounds.forEach((r, i) => {
-    for (const f of r.findings) if (classes.get(f) === 'blocking') out.push({ id: `${i + 1}.${f.n ?? '?'}`, text: f.text });
+    for (const f of r.findings) if (classes.get(f) === 'blocking') out.push({ id: `${i + 1}.${f.n ?? '?'}`, text: f.text, line: f.line });
   });
   return out;
 }
@@ -462,6 +463,87 @@ export const deferredFor = (snapshot: RepoSnapshot, id: string, kind: RoundKind,
 /** The findings of one cycle (0-based) an answer closes without a fix: the planner's, the session's and, for a review record, the findings the judge showed false (Phase 10 D-11); they are not listed as open. */
 const closedOf = (snapshot: RepoSnapshot, id: string, kind: RoundKind, cycle: number): ReadonlySet<RoundFinding> =>
   new Set([...answersClosed(snapshot, id, kind, cycle), ...(kind === 'review' ? judgeDropped(snapshot, id, cycle) : [])]);
+
+/** One refusal of convergedOverMust, at its finding's line: `reason` as `accord record verdict` prints it before it writes, `atDone` as `accord gate done` prints it for a record that already ends. */
+export interface ConvergedMust {
+  line: number;
+  reason: string;
+  atDone: string;
+}
+
+/**
+ * Each Must that a review cycle ending `verdict: converged` leaves open, in record order: open or blocking by `classify` with the answers that close a finding, or answered `not addressed:` with no later finding that
+ * takes it on (one of its cycle `carried from` it or, when no re-review of its cycle follows, round 1 of the next cycle reporting it again, as the fix rules read it). The findings of a `warn` or `ask` team lens are
+ * left out, and so are the rounds that stand before the owner's quoted `accepted-by-owner` verdict of the same cycle. A Must written `deferred` is one too unless the ledger holds its line under `## Deferred`, with or
+ * without a failing case: the word alone defers nothing. `accord record verdict` and `accord gate done` both ask this function, so they cannot
+ * disagree. Nothing for a ticket claimed before CONVERGED_MUST_FROM, one with no version 2 review record, or one whose review checks are skipped.
+ */
+export function convergedOverMust(snapshot: RepoSnapshot, id: string): ConvergedMust[] {
+  const rec = workOf(snapshot, id)?.rounds;
+  if (laneTicket(snapshot, id) === undefined || rec === undefined || rec.version !== 2 || skipped(snapshot, id) || claimPinBefore(snapshot, id, CONVERGED_MUST_FROM)) return [];
+  const fact = Object.hasOwn(snapshot.lensFacts ?? {}, id) ? snapshot.lensFacts![id] : undefined;
+  const lensError = fact !== undefined && 'error' in fact ? fact.error : undefined;
+  const claimError = claimPinError(snapshot, id);
+  const judge = judgeOn(snapshot, id);
+  const several = rec.cycles.length > 1;
+  const out: ConvergedMust[] = [];
+  rec.cycles.forEach((cycle, c) => {
+    if (cycle.rounds.length === 0 || cycleOpen(cycle) || cycle.verdicts[cycle.verdicts.length - 1].value !== 'converged') return;
+    const accepted = cycle.verdicts.filter((v) => v.value === 'accepted-by-owner' && v.quoted).pop()?.line ?? 0;
+    const classes = classify(cycle, closedOf(snapshot, id, 'review', c));
+    const lensOut = lensDeferred(snapshot, id, c);
+    cycle.rounds.forEach((round, i) => {
+      if (round.line < accepted) return;
+      const p = i + 1;
+      for (const f of round.findings) {
+        if (f.severity !== 'Must' || lensOut.has(f)) continue;
+        const counted = classes.get(f);
+        const carried = cycle.rounds.some((r) => r.findings.some((x) => x.carried?.round === p && x.carried.n === f.n));
+        const next = rec.cycles[c + 1]?.rounds[0];
+        const again = next !== undefined && cycle.rounds.slice(p).every((r) => r.added === true) && reportedAgain(next, f);
+        const missed = f.state === 'fixed' && f.notAddressed !== undefined && !carried && !again;
+        // a risk finding written deferred is blocking and answered as one, so it is not asked for a line it may never have
+        const bare = counted !== 'blocking' && f.state === 'deferred' && !hasLine(snapshot, id, p, f.n, c + 1);
+        if (counted !== 'open' && counted !== 'blocking' && !missed && !bare) continue;
+        const ref = `${p}.${f.n ?? '?'}`;
+        const name = `finding ${ref}${several ? ` of cycle ${c + 1}` : ''} is a Must`;
+        const mark = `accord record mark ${id} ${ref}${several ? ` --cycle ${c + 1}` : ''}`;
+        const notes = [
+          ...(f.lens !== undefined && lensError !== undefined ? [`${lensError}, so its lens mark is not honoured and it is read as a built-in finding`] : []),
+          ...(claimError !== undefined ? [`${claimError}; the claim could not be read, so this rule applies`] : []),
+        ].map((n) => `; ${n}`).join('');
+        const not = 'so the cycle does not end with verdict: converged';
+        const rereview = '(a fix counts only with a re-review after a ## Return from verify line)';
+        const owner = 'verdict: accepted-by-owner "<the owner\'s sentence>"';
+        // an answer of `accord record mark` answers an open finding only, and the owner's words close a risk finding the judge dropped: any other state goes back to open by hand first
+        const answerable = f.state === undefined || f.state === 'open' || (counted === 'blocking' && f.state === 'dropped');
+        const reopen = answerable ? '' : '; an answer is taken on an open finding only, so first set its state back to open in review.md';
+        const fixed = 'fixed <sha> --checked <path>:<line>';
+        const answers = [fixed, 'deferred --failing-case "<case>"', 'accepted-risk "<why>"', ...(judge ? ['judge drop <path>:<line> "<evidence>"'] : [])].join(', ');
+        let reason: string;
+        let atDone: string;
+        if (missed) {
+          reason = atDone =
+            `${name} that a re-review answered not addressed: and no finding of its cycle is carried from it, ${not}; add — carried from ${ref} to the line of a later finding that reports it again, ` +
+            `or, once a re-review finds it addressed, ${mark} addressed <path>:<line>`;
+        } else if (counted === 'blocking') {
+          const head = `${name} marked risk: data-loss or risk: security and still open, ${not}; a risk finding is never deferred nor accepted as a risk: ${f.state === 'dropped' ? `the judge dropped it, so close it with the owner's words (${mark} owner "<words>")` : `fix it (${mark} ${fixed}) or, once the judge dropped it, close it with the owner's words (${mark} owner "<words>")`}${reopen}`;
+          reason = head;
+          atDone = f.state === 'dropped' ? head : `${head} ${rereview}`;
+        } else {
+          const head = bare
+            ? `${name} written deferred, but ledger.md has no ## Deferred line for it and it does not count as deferred, ${not}; set its state back to open in review.md, then answer it with ${mark} and one of ${answers}`
+            : `${name} and still open, ${not}; answer it with ${mark} and one of ${answers}${reopen}`;
+          reason = `${head}; or end the cycle with ${owner}`;
+          atDone = `${head} ${rereview}; or replace that verdict line by hand with ${owner}`;
+        }
+        // a cycle that is not the last has its verdict written already, so the verb has none to offer either
+        out.push({ line: f.line, reason: `${c < rec.cycles.length - 1 ? atDone : reason}${notes}`, atDone: `${atDone}${notes}` });
+      }
+    });
+  });
+  return out;
+}
 
 /** Every reason the record cannot be read as it stands, in line order. */
 export function recordProblems(snapshot: RepoSnapshot, id: string, kind: RoundKind): { line: number; reason: string }[] {

@@ -2,7 +2,7 @@
 // latest accord release, spends no model call, and exits 0 whenever it ran, whatever it found: it is a report, and no gate runs it (D-10, D-12). The notice the dashboard and `accord new ticket` print names it once when the conventions file is empty.
 import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { auditLines, CONVENTIONS_THIN, conventionLines, conventionsEmpty, commitRuleOf, enforcedByLines, findTemplate, looksLikePath, subjectRuleProblems, targetPresent } from '@accord-dev/accord-core';
+import { auditLines, CONVENTIONS_THIN, conventionLines, conventionsEmpty, commitRuleOf, enforcedByLines, enforcedByTarget, findTemplate, looksLikePath, subjectRuleProblems, targetPresent } from '@accord-dev/accord-core';
 import type { AuditFact, AuditGap } from '@accord-dev/accord-core';
 import { gitDefaultRef, gitTracked } from '../load/fs.js';
 import { machineFacts } from '../load/audit-facts.js';
@@ -135,13 +135,16 @@ export async function audit(ctx: CommandContext): Promise<number> {
   for (const f of code.facts) fact(f.name, f.value);
   for (const g of code.gaps) gap(g.id, g.text, g.fix);
 
-  // the checks the conventions lines name. A path-shaped target that is no tracked path is a gap. A rule id is only compared with the rules the audit could read, and a preset, a rule past the read caps
-  // or an unquoted rule name is not read, so a rule id the scan did not find is a fact and never a gap.
-  const named = text === undefined ? [] : enforcedByLines(text);
+  // the checks the conventions lines name, each target read once through enforcedByTarget, as lint reads it. A `path:` or `test:` value is a path whatever its shape, a bare one only when it
+  // is path-shaped, a `lint:` value never. A path that is no tracked path is a gap. A rule id (a `lint:` value, or a bare one that is neither a path nor tracked) is only compared with the
+  // rules the audit could read, and a preset, a rule past the read caps or an unquoted rule name is not read, so a rule id the scan did not find is a fact and never a gap.
+  // The printed texts keep the token as the line has it.
+  const named = (text === undefined ? [] : enforcedByLines(text)).map((n) => ({ ...n, ...enforcedByTarget(n.target) }));
   const paths = new Set(tracked);
   const rules = new Set(m.rules);
-  const missing = named.filter((n) => looksLikePath(n.target, paths) && !targetPresent(paths, n.target));
-  const unseen = named.filter((n) => !looksLikePath(n.target, paths) && !targetPresent(paths, n.target) && !rules.has(n.target));
+  const isPath = (n: (typeof named)[number]): boolean => n.kind === 'path' || n.kind === 'test' || (n.kind === 'bare' && looksLikePath(n.value, paths));
+  const missing = named.filter((n) => isPath(n) && !targetPresent(paths, n.value));
+  const unseen = named.filter((n) => !isPath(n) && (n.kind === 'lint' || !targetPresent(paths, n.value)) && !rules.has(n.value));
   fact(
     'enforced-by',
     named.length === 0

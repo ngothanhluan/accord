@@ -15,6 +15,7 @@ import { readCleanFacts } from '../src/load/clean-facts.js';
 import type { CleanFacts } from '../src/load/clean-facts.js';
 import type { CommandContext } from '../src/run.js';
 import { countedSync, spawnLog } from './helpers/git-spawns.js';
+import { commitMsg, writeFiles } from './helpers/repo.js';
 import { clones, copy, copyClone, doneOnRemote, dropOnRemote, useSandboxes } from './helpers/worktree.js';
 import type { Clone } from './helpers/worktree.js';
 
@@ -265,7 +266,7 @@ function unmergedBacklog(count: number): Clone {
 }
 
 // Phase 08.9 D-02 and D-08: an unmerged local backlog branch costs its merge-tree judgement and no other git process; the default ref's tree is read once.
-it('risk:resource the only git process the offline dry clean adds per unmerged local backlog branch is its merge-tree (D-02 D-08)', () => {
+it('risk:resource the only git process the offline dry clean adds per unmerged local backlog branch of one commit is its merge-tree (D-02 D-08)', () => {
   const few = unmergedBacklog(2);
   const many = unmergedBacklog(12);
   const batchedFew = spawns(few, false);
@@ -280,6 +281,40 @@ it('risk:resource the only git process the offline dry clean adds per unmerged l
   expect(batchedFew.filter(isRefsTable), say).toHaveLength(1);
   expect(batchedMany.filter(isRefsTable), say).toHaveLength(1);
   expect(singleMany.length - singleFew.length, say).toBeGreaterThan(batchedMany.length - batchedFew.length);
+}, 180_000);
+
+/** One local backlog branch of `commits` commits that origin's main took by a squash, editing another part of its file after. */
+function squashedBacklog(commits: number): Clone {
+  const c = copy({ tickets: ['ST-9'] });
+  vi.mocked(proc.processTable).mockReturnValue([]);
+  const page = (two: string, fifteen = '15') => Array.from({ length: 20 }, (_, i) => (i === 1 ? two : i === 14 ? fifteen : String(i + 1)) + '\n').join('');
+  writeFiles(c.root, { 'page.txt': page('2') });
+  const base = commitMsg(c.root, 'page');
+  c.git('switch', '-q', '-c', 'backlog/p89-long');
+  for (let i = 1; i <= commits; i++) {
+    writeFiles(c.root, { 'page.txt': page(`two ${i}`) });
+    commitMsg(c.root, `long ${i}`);
+  }
+  c.git('switch', '-q', '-c', 'taken', base);
+  writeFiles(c.root, { 'page.txt': page(`two ${commits}`) });
+  commitMsg(c.root, 'squash');
+  writeFiles(c.root, { 'page.txt': page(`two ${commits}`, 'fifteen') });
+  const main = commitMsg(c.root, 'main edits');
+  c.git('update-ref', 'refs/remotes/origin/main', main);
+  c.git('switch', '-q', 'main');
+  c.git('branch', '-q', '-D', 'taken');
+  return c;
+}
+
+// A branch with commits before its tip is asked whether it took any of them back, by reads that each cover every commit at once.
+it('risk:resource an unmerged local backlog branch with commits before its tip costs the offline dry clean the same reads whatever their number', () => {
+  const few = squashedBacklog(3);
+  const many = squashedBacklog(12);
+  const batchedFew = spawns(few, false);
+  const batchedMany = spawns(many, false);
+  const say = `batched ${batchedMany.length} (${histogram(batchedMany)}) with 12 commits, ${batchedFew.length} (${histogram(batchedFew)}) with 3`;
+  expect(mergeTrees(batchedFew), say).toBe(2);
+  expect(histogram(batchedMany), say).toBe(histogram(batchedFew));
 }, 180_000);
 
 const KIND_IDS = Array.from({ length: 48 }, (_, i) => `ST-${201 + i}`);

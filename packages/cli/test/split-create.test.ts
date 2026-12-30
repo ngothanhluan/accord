@@ -231,6 +231,20 @@ it('risk:data-loss a split line that would break its ticket writes no file, no b
   expect(state()).toEqual(before);
 });
 
+it('risk:data-loss a story title with a comment marker is refused, and no file, branch or commit is made', async () => {
+  const repo = sandbox();
+  const state = () => ({ files: readdirSync(repo, { recursive: true }).map(String).filter((p) => !p.startsWith('.git')).sort(), branches: gitRun(repo, 'branch', '--list'), head: gitRun(repo, 'rev-parse', 'HEAD') });
+  const marked = SPLIT.replace(/^( {2}- title: ).*$/m, '$1"Strip <!-- comments from the export"');
+  expect(marked).not.toBe(SPLIT);
+  writeFileSync(join(repo, 'split.yml'), marked);
+  const before = state();
+  const r = await run(['new', 'ticket', '--type', 'epic', '--lane', 'L', '--split', 'split.yml', '--related', 'none'], repo);
+  expect(r.code, r.out + r.err).toBe(2);
+  expect(r.err).toContain('story 1 title holds an HTML comment marker: "Strip <!-- comments from the export" - fix: take the comment marker out of the title');
+  expect(r.err).toContain('nothing was written');
+  expect(state()).toEqual(before);
+});
+
 it('risk:regression a split line that opens a code fence prints one warning, and the tickets are written', async () => {
   const repo = sandbox();
   writeFileSync(join(repo, 'split.yml'), SPLIT.replace('intent: [Collect the card details.]', 'intent: ["```ts"]'));

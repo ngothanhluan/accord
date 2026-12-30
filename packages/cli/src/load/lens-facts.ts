@@ -4,7 +4,7 @@
 // R6 of plan 11-04). Every git failure is an `error` fact, which the rule reports (fail closed); nothing here writes.
 import { ADVERSARIAL_LENS, ADVERSARIAL_LENS_FROM, claimPinBefore, isRepoEntry, isRunnableLens, lensesFor, lensModeFor, lensOn, mapLayoutOf, packageTriggers, parseLens, SLICE_INTEGRATION_LENS, SMELL_LENS, SMELL_LENS_FROM, UI_LENS, workOf } from '@accord-dev/accord-core';
 import type { LensFacts, LensFile, LensMode, RepoSnapshot } from '@accord-dev/accord-core';
-import { baseConfigOf, currentBranch, defaultRefOf, UsageError } from './fs.js';
+import { baseConfigOf, currentBranch, defaultRefOf, isAncestorOf, UsageError } from './fs.js';
 import { readLensFiles } from './lens-files.js';
 import { packageDiff, why } from './package-diff.js';
 import { securityRoundRanges } from './security-facts.js';
@@ -22,7 +22,7 @@ export interface LensRange {
 
 /**
  * The start of the slice this checkout is on when it is on `slice/<id>/<n>` of this ticket, as `accord review-package` reads it for a round-1 package; undefined on any other branch and when git cannot say,
- * in which case the package falls back to the round-one base, and so does this.
+ * in which case the package falls back to the round-one base, and so does this. It says where this checkout is, not where a recorded round was made: the caller checks that.
  */
 function sliceAt(root: string, snapshot: RepoSnapshot, id: string): string | undefined {
   const name = currentBranch(root);
@@ -32,7 +32,8 @@ function sliceAt(root: string, snapshot: RepoSnapshot, id: string): string | und
 
 /**
  * Ruling R9: the package range of each recorded round of `id`, in record order (cycles flattened, so entry k - 1 is the k-th `## Round` section of review.md in file order), and whether that package printed
- * lenses. Round 1 (the first round of the record) is the package from where the slice in work starts when the checkout is on `slice/<id>/<n>`, else from the round-one base; a `(final review)` round is the
+ * lenses. Round 1 (the first round of the record) is the package from where the slice in work starts when the checkout is on `slice/<id>/<n>` and that start is before round 1's head, else from the round-one base (on a later
+ * slice the first round was recorded before the slice started, and its package read from the round-one base); a `(final review)` round is the
  * package of `--base`, which only the plan's baseline can be (the round-one base), so it reads the whole ticket; every other round re-checks fixes and names no lens. The heads are the rounds' own, resolved
  * by securityRoundRanges. Holds no pin gate; a round with no head, a head git cannot resolve, or no base for round 1 is an `error`.
  */
@@ -41,7 +42,9 @@ export function lensRoundRanges(root: string, snapshot: RepoSnapshot, id: string
   if ('error' in ranges) return ranges;
   if (ranges.rounds.length === 0) return { rounds: [] };
   const first = ranges.rounds[0].base;
-  const slice = ranges.rounds[0].final ? undefined : sliceAt(root, snapshot, id);
+  const started = ranges.rounds[0].final ? undefined : sliceAt(root, snapshot, id);
+  const head = ranges.rounds[0].head;
+  const slice = started !== undefined && started !== head && isAncestorOf(root, started, head) === true ? started : undefined;
   return {
     rounds: ranges.rounds.map((r, k) => {
       if (r.final) return { base: first, head: r.head, lenses: true, final: true };

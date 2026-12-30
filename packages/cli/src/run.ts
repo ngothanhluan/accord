@@ -352,7 +352,7 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     });
   record
     .command('verdict <id> <verdict> [words...]')
-    .description("write the last line of the ticket's record, verdict: converged or verdict: accepted-by-owner \"<the owner's words>\": review.md, or plan-review.md (--plan) or approach-review.md (--approach); refused when the last round already has a verdict, and nothing is written")
+    .description("write the last line of the ticket's record, verdict: converged or verdict: accepted-by-owner \"<the owner's words>\": review.md, or plan-review.md (--plan) or approach-review.md (--approach); refused when the last round already has a verdict, and for converged in a review while a Must is open (a ticket claimed from 0.40.0), and nothing is written")
     .option('--plan', 'write plan-review.md')
     .option('--approach', 'write approach-review.md')
     .action((id: string, verdict: string, words: string[], o: { plan?: boolean; approach?: boolean }) => {

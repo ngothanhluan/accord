@@ -15,6 +15,8 @@ export interface CleanFacts {
   localTip(branch: string): string | null | undefined;
   /** What `git merge-base --is-ancestor <sha> <ref>` answers for the default ref `ref`, `undefined` when `sha` is not a tip the refs table lists as a commit. */
   onRef(sha: string): boolean | undefined;
+  /** For a tip `onRef` answers for: true when the default ref lacks it and none of its parents, false when it lacks more or none; `undefined` as `onRef`. */
+  loneCommit(sha: string): boolean | undefined;
   /**
    * The commit each full-length `verified_commit` in `raws` names, from one `git cat-file --batch-check` fed `<raw>^{commit}`: the object name for a commit, `null` for a missing one
    * (what `rev-parse --verify -q <raw>^{commit}` failing means). A raw that is not 40 or 64 lower-case hex characters is left out, so is any other answer; the whole map is
@@ -77,7 +79,7 @@ function git(root: string, args: string[], input?: string): string {
 export function readCleanFacts(root: string, ref: string): CleanFacts {
   // undefined: not read yet; null: the call failed, every question it serves is unknown
   let refs: Map<string, Entry> | null | undefined;
-  let reach: { tips: Set<string>; unreached: Set<string> } | null | undefined;
+  let reach: { tips: Set<string>; unreached: Map<string, string[]> } | null | undefined;
   let research: ResearchAnswers | null | undefined;
   let lacking: Map<string, number> | null | undefined;
   let tree: string | null | undefined;
@@ -100,10 +102,10 @@ export function readCleanFacts(root: string, ref: string): CleanFacts {
   };
 
   /**
-   * The onRef table: one `rev-list --stdin` fed every commit tip under refs/heads/ and refs/remotes/origin/ the refs table lists, then `^` and the sha it lists for `ref`.
-   * It prints every commit a fed tip reaches that `ref` does not, so a fed tip it does not print is one `ref` reaches.
+   * The onRef table: one `rev-list --parents --stdin` fed every commit tip under refs/heads/ and refs/remotes/origin/ the refs table lists, then `^` and the sha it lists for `ref`.
+   * It prints every commit a fed tip reaches that `ref` does not, with its parents, so a fed tip it does not print is one `ref` reaches.
    */
-  const reached = (): { tips: Set<string>; unreached: Set<string> } | null => {
+  const reached = (): { tips: Set<string>; unreached: Map<string, string[]> } | null => {
     if (reach !== undefined) return reach;
     reach = null;
     const t = table();
@@ -114,8 +116,13 @@ export function readCleanFacts(root: string, ref: string): CleanFacts {
       if (e.type === 'commit' && OBJECT_ID.test(e.oid) && (name.startsWith('refs/heads/') || name.startsWith('refs/remotes/origin/'))) tips.add(e.oid);
     }
     try {
-      const out = git(root, ['rev-list', '--stdin'], [...tips, '^' + head.oid].map((l) => l + '\n').join(''));
-      reach = { tips, unreached: new Set(out.split(/\r?\n/).map((l) => l.trim().toLowerCase()).filter((l) => l !== '')) };
+      const out = git(root, ['rev-list', '--parents', '--stdin'], [...tips, '^' + head.oid].map((l) => l + '\n').join(''));
+      const unreached = new Map<string, string[]>();
+      for (const row of out.split(/\r?\n/)) {
+        const [commit, ...up] = row.trim().toLowerCase().split(' ');
+        if (commit !== undefined && commit !== '') unreached.set(commit, up);
+      }
+      reach = { tips, unreached };
     } catch {
       reach = null;
     }
@@ -142,6 +149,13 @@ export function readCleanFacts(root: string, ref: string): CleanFacts {
       const r = reached();
       if (r === null || !r.tips.has(lower)) return undefined;
       return !r.unreached.has(lower);
+    },
+    loneCommit(sha) {
+      const lower = sha.toLowerCase();
+      const r = reached();
+      if (r === null || !r.tips.has(lower)) return undefined;
+      const parents = r.unreached.get(lower);
+      return parents !== undefined && parents.every((p) => !r.unreached.has(p));
     },
     commitsOf(raws) {
       const asked = [...new Set(raws.filter((r) => OBJECT_ID.test(r)))];

@@ -39,6 +39,9 @@ function sliceOf(snapshot: CommandContext['snapshot'], id: string, value: string
 const PR_TIMEOUT_MS = 60_000;
 const PR_MAX_BUFFER = 1024 * 1024;
 
+/** The way to a known default branch. A clone of one branch fetches that branch alone, so there the default branch is added to what it fetches first; elsewhere that command does no harm. */
+const KNOW_DEFAULT_BRANCH = 'in a clone of one branch run first git remote set-branches --add origin <default branch>, then git fetch origin, then git remote set-head origin -a';
+
 /** The template file as the working tree holds it; a tracked path that is not a regular file (a link out of the repository) is refused, never followed. */
 function readTemplate(root: string, path: string): string {
   const abs = resolve(root, path);
@@ -66,7 +69,7 @@ function queuedText(root: string, branch: string, id: string): string | undefine
 /** The first lines of each non-merge commit of this branch since the default ref, oldest first: what `gh pr create --fill` filled the body with. */
 function branchSubjects(root: string): string[] {
   if (gitDefaultRef(root) === undefined) {
-    throw new UsageError('none of origin/HEAD, origin/main and origin/master exists here, so the commits of this branch cannot be listed for the pull request body - fix: run git fetch origin, or add a PR template or pr.command');
+    throw new UsageError('none of origin/HEAD, origin/main and origin/master exists here, so the commits of this branch cannot be listed for the pull request body - fix: make the default branch known: ' + KNOW_DEFAULT_BRANCH + ', or add a PR template or pr.command');
   }
   return gitBranchCommits(root)
     .filter((c) => c.merge !== true)
@@ -187,7 +190,7 @@ function otherRepositoryPr(
   else {
     const def = defaultBranch(ctx, home.repo);
     if (def === undefined) {
-      throw new UsageError(`the default branch of ${home.repo} is not known here: its clone is not stored or has no origin/HEAD, origin/main or origin/master - fix: accord repos set ${home.repo} <path>, then git fetch origin there; nothing was written`);
+      throw new UsageError(`nothing was written: the default branch of ${home.repo} is not known here, since its clone is not stored or has no origin/HEAD, origin/main or origin/master - fix: accord repos set ${home.repo} <path>, then in that clone make the default branch known: ${KNOW_DEFAULT_BRANCH}`);
     }
     base = def;
   }
@@ -224,7 +227,7 @@ function productLinesBlock(ctx: CommandContext): string {
     const paths = [BUSINESS_RULES_FILE, GLOSSARY_FILE];
     const def = gitDefaultRef(ctx.root);
     if (def === undefined) {
-      return Object.keys(gitFilesAt(ctx.root, 'HEAD', paths)).length === 0 ? '' : unread('no default branch to compare with - fix: git fetch origin, then git remote set-head origin -a');
+      return Object.keys(gitFilesAt(ctx.root, 'HEAD', paths)).length === 0 ? '' : unread(`no default branch to compare with - fix: ${KNOW_DEFAULT_BRANCH}`);
     }
     const was = gitFilesAt(ctx.root, mergeBaseOf(ctx.root, def, 'HEAD'), paths);
     const is = gitFilesAt(ctx.root, 'HEAD', paths);
@@ -372,15 +375,21 @@ function keptBody(ctx: CommandContext, id: string): string | undefined {
 /** A file of this worktree's git directory, `accord-pr-<id>.<suffix>`: never tracked, one per worktree. */
 const gitFileOf = (ctx: CommandContext, id: string, suffix: string): string => resolve(ctx.root, git(ctx.root, ['rev-parse', '--git-path', `accord-pr-${id}.${suffix}`]).trim());
 
+/** Takes what the claim check looks at, from any folder of the checkout: the modified, staged, deleted and untracked files outside accord/, and nothing under it. */
+const STASH_OUTSIDE_ACCORD = 'git stash push -u -- ":/" ":(top,exclude)accord"';
+
 /**
  * Why no claim can be judged now: a path outside accord/ has an uncommitted change (modified, staged, deleted or not tracked yet). The judge reads the working tree, and a reply is recorded for the commit, so
- * a claim that holds only in code no commit holds would be recorded as checked at that commit. Undefined when the tree is clean there.
+ * a claim that holds only in code no commit holds would be recorded as checked at that commit. A folder that is a git repository of its own is named first, since no stash takes it. Undefined when the tree is clean there.
  */
 function dirtyOutsideAccord(ctx: CommandContext, head: string): string | undefined {
-  const line = git(ctx.root, ['status', '--porcelain', '--untracked-files=all', '--', '.', ':(exclude)accord']).split('\n').find((l) => l.trim() !== '');
-  if (line === undefined) return undefined;
-  const path = /^\s*\S+\s+(.*)$/.exec(line)?.[1] ?? line;
-  return `the working tree has uncommitted changes outside accord/ (${shown(path)}), so the judge would read code that ${head.slice(0, 12)} does not hold: commit them, or stash them with git stash -u`;
+  const lines = git(ctx.root, ['status', '--porcelain', '--untracked-files=all', '--', '.', ':(exclude)accord']).split('\n').filter((l) => l.trim() !== '');
+  if (lines.length === 0) return undefined;
+  const pathOf = (line: string): string => shown(/^\s*\S+\s+(.*)$/.exec(line)?.[1] ?? line);
+  // with every untracked file listed, git names a folder only when it is a repository of its own; a name with a space stands in quotes
+  const own = lines.find((l) => l.startsWith('?? ') && /\/"?$/.test(l));
+  if (own !== undefined) return `the folder ${pathOf(own)} outside accord/ is a git repository of its own, which no stash takes: move it out of the checkout, or list it in .gitignore and commit that line`;
+  return `the working tree has uncommitted changes outside accord/ (${pathOf(lines[0])}), so the judge would read code that ${head.slice(0, 12)} does not hold: commit them, or stash them with ${STASH_OUTSIDE_ACCORD}`;
 }
 
 /** Why a reply of the judge is not taken: it names no hash line or another hash than the claims file it was asked about (so it may answer claims that have since been replaced), or no head line or another head than this checkout's (so it may judge code that has since changed); undefined when it names both. */
@@ -585,7 +594,7 @@ export function blockedBody(
   const { productLines, slicePart } = blockParts(ctx, snapshot, id, { slice, part, facts, collapsed });
   const order = slice === undefined ? '' : deployOrderBlock(workOf(snapshot, id)?.plan?.slices ?? []);
   const made = markedBlock(ctx, snapshot, id, { marked, slice, collapsed, head: live.head, slicePart, productLines, order });
-  if ('unreadable' in made) return { refused: unreadableWhy(made.unreadable) };
+  if ('unreadable' in made) return { refused: unreadableWhy(ctx, made.unreadable) };
   if ('missing' in made) return { refused: missingWhy(id, made.missing) };
   const replaced = replaceBlock(live.body, made.block);
   return 'refused' in replaced ? replaced : { body: replaced.body, facts, part };
@@ -611,9 +620,17 @@ function checkedFor(ctx: CommandContext, id: string, hash: string, head: string)
   }
 }
 
-/** What `refused:` says when the changed files cannot be read: the git error and the fix (the default branch must be known to git). */
-const unreadableWhy = (error: string): string =>
-  shown(`the files this pull request changes could not be read (${error}), so the Outside the criteria section cannot be built - fix: make the default branch known (git remote set-head origin <branch>, or git remote set-head origin -a) and run git fetch origin`);
+/** The default branch is known, HEAD shares no commit with it, and the clone is shallow: the commit they share may be among those it lacks. */
+function cutShort(root: string): boolean {
+  const def = gitDefaultRef(root);
+  return def !== undefined && !gitOk(root, ['merge-base', def, 'HEAD']) && git(root, ['rev-parse', '--is-shallow-repository']).trim() === 'true';
+}
+
+/** What `refused:` says when the changed files cannot be read: the git error and the fix (the history up to the default branch, or else the default branch itself, must be known to git). */
+const unreadableWhy = (ctx: CommandContext, error: string): string => {
+  const fix = cutShort(ctx.root) ? 'this clone is shallow, so fetch its history: git fetch --unshallow origin' : `make the default branch known: ${KNOW_DEFAULT_BRANCH}`;
+  return shown(`the files this pull request changes could not be read (${error}), so the Outside the criteria section cannot be built - fix: ${fix}`);
+};
 
 /** One `refused:` line per listed file with no Ruling, with the line to add, exit 1: no `title:`, no `body-file:`, no file written. */
 function refuseOutside(ctx: CommandContext, id: string, missing: readonly { path: string; ci: boolean }[]): number {
@@ -728,7 +745,7 @@ export function pr(ctx: CommandContext, id: string, options: { slice?: string; c
   if (marked !== undefined) {
     const made = markedBlock(ctx, snapshot, id, { marked, slice, collapsed, head: git(ctx.root, ['rev-parse', 'HEAD']).trim(), slicePart, productLines, order });
     if ('unreadable' in made) {
-      ctx.stdout.write(`refused: ${unreadableWhy(made.unreadable)}, then run accord pr ${id}${slice === undefined ? '' : ` --slice ${slice.n}`} again\n`);
+      ctx.stdout.write(`refused: ${unreadableWhy(ctx, made.unreadable)}, then run accord pr ${id}${slice === undefined ? '' : ` --slice ${slice.n}`} again\n`);
       return 1;
     }
     if ('missing' in made) return refuseOutside(ctx, id, made.missing);

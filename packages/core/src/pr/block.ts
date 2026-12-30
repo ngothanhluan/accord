@@ -197,14 +197,14 @@ export function reviewFinding(snapshot: RepoSnapshot, id: string, at: { round: n
 
 /**
  * The sentence after the list of `Earlier slices touched`, the one definition of it for the pull request body and the review package. `open` holds, lowest first, the earlier slices whose tip accord does not see on the default
- * branch: each is either still in an open pull request or was merged by a squash, which leaves its tip off that branch, so the sentence says where the change belongs in both cases. With none, the first sentence alone.
+ * branch: each is either still in an open pull request or was merged by a squash or a rebase, which leaves its tip off that branch, so the sentence says where the change belongs in both cases. With none, the first sentence alone.
  */
 export function earlierSlicesWarning(open: readonly number[]): string {
   const first = 'A change to a file an earlier slice delivered is a warning only.';
   if (open.length === 0) return first;
-  if (open.length === 1) return `${first} While slice ${open[0]}'s pull request is open, the change belongs on that slice's branch, merged forward; once it was merged by a squash, the change belongs here.`;
+  if (open.length === 1) return `${first} While slice ${open[0]}'s pull request is open, the change belongs on that slice's branch, merged forward; once it was merged by a squash or a rebase, the change belongs here.`;
   const named = `${open.slice(0, -1).join(', ')} and ${open[open.length - 1]}`;
-  return `${first} While the pull requests of slices ${named} are open, the change belongs on those slices' branches, merged forward; for a slice that was merged by a squash, the change belongs here.`;
+  return `${first} While the pull requests of slices ${named} are open, the change belongs on those slices' branches, merged forward; for a slice that was merged by a squash or a rebase, the change belongs here.`;
 }
 
 /** The earlier slices a later slice changes the files of, as the host read them: one entry per earlier slice with the files, and whether its branch is already on the default branch; or `{ error }` when git could not say. */

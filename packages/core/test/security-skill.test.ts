@@ -239,6 +239,22 @@ it('risk:regression review-security.md still asks an older claim nothing in a fi
   ).toEqual([]);
 });
 
+it('risk:regression review-security.md records a missing security review for any round, and says where --append cannot reach', () => {
+  expect(
+    reviewFileIssues(
+      'security',
+      [
+        '`accord round` and `accord gate done` refuse a round whose package had triggers and whose section lacks `Security: lens security ran`, naming the triggers.',
+        'When that round is the last one and no verdict follows it, record the reply as step 3 says.',
+        'Otherwise `--append` cannot reach it: once the reviewer has run, write `Security: lens security ran` into that round\'s section by hand, in place of a `Security: no pattern matched` line.',
+        'with no verdict after the last round, record them with `accord record round <id> <reply file> --append`, without `--lens`',
+        'when a verdict follows the last round, a Must or Should of the reply is a failure found at verify, and `./failure.md` says how it goes on.',
+      ],
+      ['record its reply as step 3 says, and commit'],
+    ),
+  ).toEqual([]);
+});
+
 it('risk:regression review-record.md gives the Security line of a final review the same rule and points to review-security.md', () => {
   expect(
     reviewFileIssues(

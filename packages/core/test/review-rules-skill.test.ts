@@ -167,6 +167,17 @@ it('risk:regression review-record names the judge step on accord round\'s refusa
   ).toEqual([]);
 });
 
+it('risk:regression review-record says that converged is refused while a Must is open, and that the way on is an answer or the owner\'s sentence', () => {
+  expect(
+    eachRecord((text) =>
+      lacks(text, [
+        'For a ticket claimed from accord 0.40.0, `accord record verdict` and `accord gate done` refuse `converged` while a Must is open',
+        'answer it, or end with the owner\'s sentence.',
+      ]),
+    ),
+  ).toEqual([]);
+});
+
 it('risk:regression review sends no Nice to the ledger from ruleset 0.24.0 and a ticket with an earlier ruleset still does (10-ac-20, D-14)', () => {
   expect(
     // the sentence moved from step 4 into review-classify.md (D-08), which the stage points to from step 4: it is read in the stage and its sibling

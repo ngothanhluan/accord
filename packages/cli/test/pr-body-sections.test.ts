@@ -1,10 +1,14 @@
 // GitHub #520 and #523: the sections of the pull request body that `accord pr` writes inside its marked block besides the outside list: what the owner accepted from the adversarial lens, the earlier slices a later slice
 // touched, and the collapse of the slice text once one pull request carries the stack. Real git in tmp sandboxes; `gh` is never spawned. The running release is mocked as 0.34.0, the cut-off of the block.
-import { readFileSync } from 'node:fs';
+import { execSync } from 'node:child_process';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterEach, expect, it, vi } from 'vitest';
 import { earlierSlicesSection, earlierSlicesWarning, ownerAcceptsSection } from '@accord-dev/accord-core';
 import { CONFIG } from '../../../test/helpers/lane.js';
+import { runNamed } from './helpers/one-branch.js';
 import { cleanup, commitAll, commitMsg, gitRun, makeLaneRepo, run, writeFiles } from './helpers/repo.js';
 import { claimedRepo, codeCommit, REVIEW, SLICES } from './helpers/review-budget.js';
 
@@ -152,7 +156,7 @@ it('risk:regression a slice that changes a file slice 1 delivered gets Earlier s
   expect(r.code, r.out + r.err).toBe(0);
   const text = block(repo);
   expect(text).toContain('Earlier slices touched\n\nslice 1 (not seen on the default branch): `src/a.ts`\n');
-  expect(text).toContain("A change to a file an earlier slice delivered is a warning only. While slice 1's pull request is open, the change belongs on that slice's branch, merged forward; once it was merged by a squash, the change belongs here.");
+  expect(text).toContain("A change to a file an earlier slice delivered is a warning only. While slice 1's pull request is open, the change belongs on that slice's branch, merged forward; once it was merged by a squash or a rebase, the change belongs here.");
   // the earlier slices section follows the slice block
   expect(text.indexOf('Slice 2 of 3')).toBeLessThan(text.indexOf('Earlier slices touched'));
 }, 300_000);
@@ -195,11 +199,11 @@ it('risk:regression earlierSlicesSection says cannot tell for a fact with an err
 });
 
 const FIRST = 'A change to a file an earlier slice delivered is a warning only.';
-const TWO = `${FIRST} While the pull requests of slices 1 and 2 are open, the change belongs on those slices' branches, merged forward; for a slice that was merged by a squash, the change belongs here.`;
+const TWO = `${FIRST} While the pull requests of slices 1 and 2 are open, the change belongs on those slices' branches, merged forward; for a slice that was merged by a squash or a rebase, the change belongs here.`;
 
 it('risk:regression the sentence on unseen earlier slices reads for none, one, two and three of them, and the section of two unseen slices ends with it', () => {
   expect(earlierSlicesWarning([])).toBe(FIRST);
-  expect(earlierSlicesWarning([1])).toBe(`${FIRST} While slice 1's pull request is open, the change belongs on that slice's branch, merged forward; once it was merged by a squash, the change belongs here.`);
+  expect(earlierSlicesWarning([1])).toBe(`${FIRST} While slice 1's pull request is open, the change belongs on that slice's branch, merged forward; once it was merged by a squash or a rebase, the change belongs here.`);
   expect(earlierSlicesWarning([1, 2])).toBe(TWO);
   expect(earlierSlicesWarning([1, 2, 3])).toBe(TWO.replace('slices 1 and 2', 'slices 1, 2 and 3'));
   const two = earlierSlicesSection([{ slice: 1, files: ['a.ts'], merged: false }, { slice: 2, files: ['b.ts'], merged: false }]);
@@ -259,4 +263,27 @@ it('risk:regression a slice pull request that carries the stack holds the Accept
   const stackedRun = await run(['pr', 'T-1', '--slice', '2'], repo);
   expect(stackedRun.code, stackedRun.out + stackedRun.err).toBe(0);
   expect(block(repo)).toContain('- review 3.1 (adversarial): a 5 MB header stalls the queue');
+}, 300_000);
+
+// `--depth` is ignored for a path, so the origin is named by a file URL.
+it('risk:regression in a shallow clone of one branch the refusal comes to name git fetch --unshallow origin, and that command as printed gets accord pr past it', async () => {
+  const repo = claimedRepo('0.34.0');
+  const root = mkdtempSync(join(tmpdir(), 'accord-shallow-'));
+  dirs.push(repo, root);
+  const origin = join(root, 'origin.git');
+  gitRun(repo, 'init', '-q', '--bare', '-b', 'main', origin);
+  gitRun(repo, 'push', '-q', origin, 'main', 't/T-1');
+  const clone = join(root, 'clone');
+  gitRun(repo, 'clone', '-q', '--depth', '1', '--branch', 't/T-1', pathToFileURL(origin).href, clone);
+  const first = await run(['pr', 'T-1'], clone);
+  expect(first.code, first.out + first.err).toBe(2);
+  runNamed(first.err, clone);
+  const second = await run(['pr', 'T-1'], clone);
+  expect(second.code, second.out + second.err).toBe(1);
+  const named = second.out.match(/git fetch --unshallow origin/)?.[0];
+  expect(named, second.out).toBeDefined();
+  expect(second.out).not.toContain('set-branches');
+  execSync(named!, { cwd: clone, stdio: 'pipe' });
+  const third = await run(['pr', 'T-1'], clone);
+  expect(third.code, third.out + third.err).toBe(0);
 }, 300_000);

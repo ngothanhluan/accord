@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import type { Dirent } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { branchFieldsOf, branchGlob, branchIdCandidates, branchTypesOf, changeProblem, DEFAULT_BRANCH_TEMPLATE, firstMainSlice, forbiddenLines, isArchivedId, isResearchPath, isSha, isSideBranchTip, knownTicketId, loadConfig, loadSnapshot, mapLayoutOf, mapPathOf, parseRepoUrl, pinBefore, pinOf, progressPushTarget, REPO_NAME, renderBranch, renderSubject, RULESET_FROM, rulesetOfTicket, SAFE_ID, setFrontmatterKey, shaEqual, statusRows, subjectsFor, trackerKeyOf, trailerReason, workOf } from '@accord-dev/accord-core';
+import { branchFieldsOf, branchGlob, branchIdCandidates, branchTypesOf, changeProblem, DEFAULT_BRANCH_TEMPLATE, firstMainSlice, forbiddenLines, FULL_SHA, isArchivedId, isResearchPath, isSha, isSideBranchTip, knownTicketId, loadConfig, loadSnapshot, mapLayoutOf, mapPathOf, parseRepoUrl, pinBefore, pinOf, progressPushTarget, REPO_NAME, renderBranch, renderSubject, RULESET_FROM, rulesetOfTicket, SAFE_ID, setFrontmatterKey, shaEqual, statusRows, subjectsFor, trackerKeyOf, trailerReason, workOf } from '@accord-dev/accord-core';
 import type { AccordConfig, RepoSnapshot } from '@accord-dev/accord-core';
 import type { ContentMemo } from '../load/fs.js';
 import { gitClaimFacts } from '../load/claim-facts.js';
@@ -23,7 +23,7 @@ import { withHoldsLock } from '../load/lock.js';
 import { readRepoPaths, resolveRepo, samePath } from '../load/repos.js';
 import { dropSlices, readSlices, sliceBranch, sliceOfBranch } from '../load/slices.js';
 import type { SliceRecord } from '../load/slices.js';
-import { blobsOnRef } from '../load/merged-state.js';
+import { blobsOnRef, firstMerge, pathsSince, takesBack } from '../load/merged-state.js';
 import { fetchLimitMs } from './fetch-limit.js';
 import { cleanLine, nextLine, withNext, withNextOnFirst } from './next-action.js';
 import { disposableNames, disposableOf, gitInside, hiddenEditReason, isDisposable, norm, repositoryReason, sweepForgotten, sweepRemoved } from './leftover.js';
@@ -618,6 +618,20 @@ function staleOrigin(claim: string): UsageError {
   );
 }
 
+/** The refusal for a draft whose pull request is not merged yet, on `branch`: it says what it waits for and names no command that would remove the branch. */
+function queuedRefusal(id: string, branch: string): UsageError {
+  return new UsageError(`${id} is a queued draft on ${shown(branch)}: its pull request must be merged before the ticket is opened - nothing was created`);
+}
+
+/**
+ * Does `ref`, the fetched default branch, hold the tip that `answer` (what `git ls-remote` printed) gives for `branch`? Only then does deleting that
+ * branch on origin lose nothing, so only then is a command that deletes it printed. No hash for this very ref, or a tip this clone lacks, is a no.
+ */
+export function heldByDefault(root: string, answer: string, branch: string, ref: string): boolean {
+  const tip = answer.split('\n').map((l) => l.trim().split('\t')).find(([, name]) => name === 'refs/heads/' + branch)?.[0];
+  return tip !== undefined && FULL_SHA.test(tip) && gitOk(root, ['merge-base', '--is-ancestor', tip, ref]);
+}
+
 export function worktreeOpen(ctx: CommandContext, id: string, opts: { continue?: boolean; change?: string } = {}): number {
   if (!ID.test(id)) throw new UsageError('not a valid ticket id: ' + id);
   // Issue #341 D-10, R-7: --change names a new claim; a continue never claims, and the word must be one the team lists, so both are refused before the fetch
@@ -645,8 +659,22 @@ export function worktreeOpen(ctx: CommandContext, id: string, opts: { continue?:
   // a copy of origin's branch that is only a merged draft or drop of this ticket claims nothing: the new claim branches off the default branch and moves that name forward
   const remoteDraft = untyped ? undefined : draftTip(ctx, id, 'refs/remotes/origin/' + branch);
   const remote = !untyped && remoteDraft === undefined && gitOk(ctx.root, ['rev-parse', '--verify', '-q', 'refs/remotes/origin/' + branch]);
-  // a draft whose branch origin still holds and whose tip the default branch lacks (merged by a squash or a rebase) is no claim and cannot be taken over by a fast-forward
-  if (remoteDraft === 'open' && opts.continue !== true) throw staleOrigin(branch);
+  // a draft whose branch origin still holds and whose tip the default branch lacks (merged by a squash or a rebase) is no claim and cannot be taken over by a fast-forward.
+  // Only a ticket the default branch holds makes that branch stale: without one it is the only copy of a draft that still waits
+  if (remoteDraft === 'open' && opts.continue !== true) {
+    const def = gitDefaultRef(ctx.root);
+    const merged = def !== undefined && ['tickets', 'archive'].some((folder) => gitOk(ctx.root, ['cat-file', '-e', `${def}:accord/${folder}/${id}.md`]));
+    throw merged ? staleOrigin(branch) : queuedRefusal(id, branch);
+  }
+  const isTicket = Object.hasOwn(ctx.snapshot.tickets, id);
+  // a draft that still waits on its pull request is a ticket to the dashboard, so it is answered as waiting; the queue is read only for an id this checkout lacks
+  const refuseQueued = (): void => {
+    const queued = withQueued(ctx.root, ctx.snapshot).queued;
+    if (queued !== undefined && Object.hasOwn(queued, id)) throw queuedRefusal(id, queued[id].branch);
+  };
+  // under a `branch:` template that names no type, the draft's branch has the name of the claim branch: a draft is not opened, and not judged, as a claim
+  const sameName = held === undefined && (local || remote);
+  if (sameName && !isTicket && !isArchivedId(ctx.snapshot, id)) refuseQueued();
   // IN-04: --change names a new claim only; a found claim keeps its name (D-07), so the flag is refused rather than silently dropped
   if (opts.change !== undefined && (local || remote)) {
     throw new UsageError(`--change ${opts.change}: ${id} is already claimed on ${branch}, which keeps its name - run accord worktree open ${id} without --change; nothing was created`);
@@ -693,14 +721,10 @@ export function worktreeOpen(ctx: CommandContext, id: string, opts: { continue?:
     enterOrStop(ctx, id, path, branch, enter);
     return 0;
   }
-  const isTicket = Object.hasOwn(ctx.snapshot.tickets, id);
   // an archived ticket is finished work: it has no claim branch here (checked above), and a new worktree for it would reopen it
   if (!isTicket && isArchivedId(ctx.snapshot, id)) throw new UsageError(`${id} is archived (accord/archive/${id}.md): finished work is not opened in a worktree - nothing was created`);
-  // a draft that still waits on its backlog branch is a ticket to the dashboard, so the refusal says what it waits for; the queue is read on this path only
-  const queued = isTicket ? undefined : withQueued(ctx.root, ctx.snapshot).queued;
-  if (queued !== undefined && Object.hasOwn(queued, id)) {
-    throw new UsageError(`${id} is a queued draft on ${shown(queued[id].branch)}: its pull request must be merged before the ticket is opened - nothing was created`);
-  }
+  // the same for a draft on a branch of another name, which nothing above has found
+  if (!isTicket) refuseQueued();
   if (opts.continue === true) {
     throw new UsageError(
       isTicket
@@ -733,6 +757,7 @@ export function worktreeOpen(ctx: CommandContext, id: string, opts: { continue?:
   ) {
     throw new UsageError(`${claim} already exists - nothing was created`);
   }
+  // reached only for a ticket the default branch holds (its copy was read above), so a draft left on that name is stale
   if (claim !== branch && gitOk(ctx.root, ['rev-parse', '--verify', '-q', 'refs/remotes/origin/' + claim]) && draftTip(ctx, id, 'refs/remotes/origin/' + claim) !== 'merged') throw staleOrigin(claim);
   const path = siblingOf(mainPath, id);
   if (all.some((w) => w.prunable !== undefined && norm(w.path) === norm(path))) refuseAt(id, path, 'nothing was created');
@@ -2713,28 +2738,38 @@ export function rebaseBranch(path: string): string | undefined {
   return undefined;
 }
 
-/** ST-LN-25 D-08: is every commit of `tip` either on `ref`, in the verified commit `vc`, or past `vc` touching only paths `ref` leaves alone, or else a branch whose merge into `ref` adds nothing? A tip in `merged` (the shas of the branches already on `ref`) is on `ref` without a process; a miss runs every check. */
+/**
+ * ST-LN-25 D-08: is every commit of `tip` either on `ref`, in the verified commit `vc`, or past `vc` removing no path and touching only paths `ref` leaves alone, or else a
+ * branch whose merge into `ref` (`firstMerge`: no committed attribute decides it) adds nothing and that took back nothing `ref` holds (`takesBack`)? A path a commit past `vc` changed counts although a
+ * later one put it back. A tip in `merged` (the shas of the branches already on `ref`) is on `ref` without a process; a miss runs every check. A branch
+ * with one commit of its own has nothing it could have taken back.
+ */
 function safeTip(root: string, tip: string, vc: string | undefined, ref: string, merged?: ReadonlySet<string>, facts?: CleanFacts): 'safe' | 'conflict' | 'unsafe' {
   if (merged?.has(tip.toLowerCase()) === true || (facts?.onRef(tip) ?? gitOk(root, ['merge-base', '--is-ancestor', tip, ref]))) return 'safe';
   if (vc !== undefined) {
     if (gitOk(root, ['merge-base', '--is-ancestor', tip, vc])) return 'safe';
     if (!gitOk(root, ['merge-base', '--is-ancestor', vc, tip])) return 'unsafe';
-    const names = (x: string, y: string) => git(root, ['diff', '--name-only', '-z', '--no-renames', x, y, '--']).split('\0').filter((n) => n !== '');
-    const onMain = new Set(names(tip, ref));
-    if (names(vc, tip).every((n) => !onMain.has(n))) return 'safe';
+    // a path removed since `vc` may stand on `ref` under another name, and then neither side has the old one: only the merge proof can tell
+    const since = pathsSince(root, vc, tip);
+    if (!since.removed) {
+      const onMain = new Set(git(root, ['diff', '--name-only', '-z', '--no-renames', '--ignore-submodules=none', '--no-relative', tip, ref, '--']).split('\0').filter((n) => n !== ''));
+      if ([...since.changed].every((n) => !onMain.has(n))) return 'safe';
+    }
   }
-  // Otherwise (no verified commit, or a later change main may hold): the branch goes only when merging it into main would change nothing; a conflict is never resolved.
-  let out: string;
+  // Otherwise (no verified commit, a path removed after it, or a later change main may hold): the branch goes only when merging it into main would change nothing and it took nothing back; a conflict is never resolved.
+  let first: { clean: boolean; tree: string };
   try {
-    out = execFileSync('git', ['merge-tree', '--write-tree', ref, tip], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-  } catch (e) {
-    // ST-LN-96 t1-ac-5: a squash- or rebase-merged branch whose files main edited again conflicts, yet everything it wrote is in main's history
-    if ((e as { status?: number | null }).status !== 1) return 'unsafe';
-    return blobsOnRef(root, tip, ref) ? 'safe' : 'conflict';
+    first = firstMerge(root, ref, tip);
+  } catch {
+    return 'unsafe';
   }
+  // ST-LN-96 t1-ac-5: a squash- or rebase-merged branch whose files main edited again conflicts, yet everything it wrote is in main's history
+  if (!first.clean) return blobsOnRef(root, tip, ref) ? 'safe' : 'conflict';
   try {
     // Phase 08.9 D-08: on the offline dry path the default ref's tree is read once for all branches
-    return out.split('\n')[0].trim() === (facts?.refTree() ?? git(root, ['rev-parse', ref + '^{tree}']).trim()) ? 'safe' : 'unsafe';
+    const tree = facts?.refTree() ?? git(root, ['rev-parse', ref + '^{tree}']).trim();
+    if (first.tree !== tree) return 'unsafe';
+    return facts?.loneCommit(tip) === true || !takesBack(root, tip, ref, tree) ? 'safe' : 'unsafe';
   } catch {
     return 'unsafe';
   }

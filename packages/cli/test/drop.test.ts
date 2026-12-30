@@ -203,9 +203,13 @@ it('risk:complex-branching drop refuses a drop branch already on origin', async 
   const c = copy(claimed);
   let r = await run(['drop', 'ST-10', '--reason', 'x'], c.root);
   expect(r.code, r.err).toBe(0);
+  const tip = remoteDrop(c, 'ST-10');
   r = await run(['drop', 'ST-10', '--reason', 'x'], c.root);
   expect(r.code).toBe(2);
-  expect(r.err).toContain('git push origin --delete drop/ST-10');
+  // nobody has merged it, so it is nowhere else: no command that deletes it
+  expect(r.err).toContain('drop/ST-10 already exists on origin and the default branch does not hold it - merge its pull request, or ask whoever pushed it, then run accord drop again - nothing was created');
+  expect(r.err).not.toContain('--delete');
+  expect(remoteDrop(c, 'ST-10')).toBe(tip);
 }, 120_000);
 
 it('risk:complex-branching drop refuses a ticket already dropped on main', async () => {

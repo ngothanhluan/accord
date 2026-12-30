@@ -122,3 +122,34 @@ it('risk:regression seven missing targets give five gaps in line order and a fac
   expect(gaps.map((g) => /scripts\/missing-(\d)\.mjs/.exec(g)?.[1])).toEqual(['1', '2', '3', '4', '5']);
   expect(factOf(a)).toBe(`fact: enforced-by: 7 lines of ${FILE} name a check; 7 name no tracked file, 2 more not listed`);
 }, 120_000);
+
+it('risk:regression accord audit lists no gap and no rules fact for a test: or path: target that is tracked', async () => {
+  const a = await audit(committed(['test:src/a.test.ts', 'path:src/a.ts'], CONFIG, { 'src/a.ts': 'export {};\n', 'src/a.test.ts': 'export {};\n' }));
+  expect(gapsOf(a), a.out).toEqual([]);
+  expect(factNamed(a, 'enforced-by-rules'), a.out).toBeUndefined();
+  expect(factOf(a)).toBe(`fact: enforced-by: 2 lines of ${FILE} name a check; 0 name no tracked file`);
+}, 120_000);
+
+it('risk:regression a missing test: or path: target is a gap with or without a folder, naming the token as the line has it', async () => {
+  const a = await audit(committed(['test:src/gone.test.ts', 'path:gone.md', 'test:gone.test.ts']));
+  expect(gapsOf(a).map((g) => / line (\d+) names "([^"]+)"/.exec(g)?.slice(1)), a.out).toEqual([
+    ['3', 'test:src/gone.test.ts'],
+    ['4', 'path:gone.md'],
+    ['5', 'test:gone.test.ts'],
+  ]);
+  expect(factNamed(a, 'enforced-by-rules'), a.out).toBeUndefined();
+  expect(factOf(a)).toBe(`fact: enforced-by: 3 lines of ${FILE} name a check; 3 name no tracked file`);
+}, 120_000);
+
+it('risk:regression a lint: target is compared with the rules by its rule id, is never a gap, and a bare token reads as before', async () => {
+  const targets = ['lint:no-restricted-imports', '.gitignore'];
+  const off = await audit(committed(targets, CONFIG, { '.gitignore': 'node_modules\n' }));
+  expect(gapsOf(off), off.out).toEqual([]);
+  expect(factNamed(off, 'enforced-by-rules'), off.out).toContain('1 lines of accord/product/conventions.md name a rule id not found in the rules accord could read (line 3 "lint:no-restricted-imports")');
+  const on = await audit(committed(targets, CONFIG, { '.gitignore': 'node_modules\n', 'eslint.config.js': ESLINT }));
+  expect(gapsOf(on), on.out).toEqual([]);
+  expect(factNamed(on, 'enforced-by-rules'), on.out).toBeUndefined();
+  const bare = await audit(committed(['no-restricted-imports', 'scripts/gone.mjs', 'gone.mjs']));
+  expect(gapsOf(bare).map((g) => / names "([^"]+)"/.exec(g)?.[1]), bare.out).toEqual(['scripts/gone.mjs']);
+  expect(factNamed(bare, 'enforced-by-rules'), bare.out).toContain('2 lines of accord/product/conventions.md name a rule id not found in the rules accord could read (line 3 "no-restricted-imports", line 5 "gone.mjs")');
+}, 120_000);

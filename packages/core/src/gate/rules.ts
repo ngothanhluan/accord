@@ -123,7 +123,7 @@ import {
   researchSpentMissing,
 } from './lane-r.js';
 import { branchUnknown, interfaceSign, outOfScope, sensitiveTouched } from './scope.js';
-import { planRounds, reviewRounds } from './rounds.js';
+import { planRounds, reviewRounds, riskAccepted } from './rounds.js';
 import { rulesetChanged, rulesetMissing } from './ruleset.js';
 import { findingEvidence } from '../round/evidence.js';
 import { fixNotAddressed, fixOutsideOpen, fixPlacesMissing } from '../round/fix.js';
@@ -294,6 +294,8 @@ const REVIEW_MISSING: GateRule = { id: 'gate.review-missing', level: 'error', pr
 const REVIEW_UNCONVERGED: GateRule = { id: 'gate.review-unconverged', level: 'error', profiles: ['build', 'maintain'], check: reviewUnconverged };
 /** ST-LN-17 AC-3: the cap and the stop from round 3 in review.md, for lane M and lane S alike. */
 const REVIEW_ROUNDS: GateRule = { id: 'gate.review-rounds', level: 'error', profiles: ['build', 'maintain'], check: reviewRounds };
+/** A risk finding the owner's accepted verdict passes over is named, and nothing is blocked at its own level; no cut-off by the claim, since it adds no error. One row for the lane M and lane S Done tables. */
+const RISK_ACCEPTED: GateRule = { id: 'gate.risk-accepted', level: 'warning', profiles: ['build', 'maintain'], check: riskAccepted };
 /** ST-LN-57: the record against git (version, heads, marks, final review) and D-10's notice that those checks were skipped. */
 const REVIEW_SCOPE: GateRule = { id: 'gate.review-scope', level: 'error', profiles: ['build', 'maintain'], check: reviewScope };
 const REVIEW_SCOPE_SKIPPED: GateRule = { id: 'gate.review-scope-skipped', level: 'warning', profiles: ['build', 'maintain'], check: reviewScopeSkipped };
@@ -406,6 +408,7 @@ export const DONE_RULES: readonly GateRule[] = [
   REVIEW_MISSING,
   REVIEW_UNCONVERGED,
   REVIEW_ROUNDS,
+  RISK_ACCEPTED,
   REVIEW_SCOPE,
   REVIEW_SCOPE_SKIPPED,
   FINDING_EVIDENCE,
@@ -472,6 +475,7 @@ export const DONE_S_RULES: readonly GateRule[] = [
   REVIEW_MISSING,
   REVIEW_UNCONVERGED,
   REVIEW_ROUNDS,
+  RISK_ACCEPTED,
   REVIEW_SCOPE,
   REVIEW_SCOPE_SKIPPED,
   FINDING_EVIDENCE,

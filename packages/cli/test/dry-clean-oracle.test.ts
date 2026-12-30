@@ -81,8 +81,16 @@ function dry(c: Clone, perBranch: boolean) {
   const ctx = { root: c.root, snapshot: loadSnapshot(loadFromFs(c.root)), stdout, stderr: new PassThrough(), env: {} } as CommandContext;
   vi.mocked(readCleanFacts).mockClear();
   if (perBranch) vi.mocked(readCleanFacts).mockReturnValueOnce(undefined as unknown as CleanFacts);
+  // the merge steps of the run: the arguments without the name of their temporary folder, then the pairs fed to them
+  const merges: string[] = [];
+  const failing = spawnLog.fail;
+  spawnLog.fail = (a, o) => {
+    if (a.includes('merge-tree')) merges.push(a.join(' ').replace(/accord-clean-[^/ ]+/g, 'accord-clean') + ' < ' + String(o?.input ?? ''));
+    return failing?.(a, o) ?? false;
+  };
   const { argv } = countedSync(() => worktreeClean(ctx, { fetched: 'ok', dry: 'offline' }));
-  return { lines: lines(text), argv, facts: vi.mocked(readCleanFacts).mock.calls.length };
+  spawnLog.fail = failing;
+  return { lines: lines(text), argv, merges, facts: vi.mocked(readCleanFacts).mock.calls.length };
 }
 
 /** One repository holding the D-08 fixtures; fetched once at the end, because the offline clean fetches nothing. */
@@ -163,9 +171,8 @@ it('risk:data-loss the batched dry clean of the audit prints the lines the per-b
   expect(single.argv.filter(deleting)).toEqual([]);
 
   // the same merge-tree steps, and one read of the refs table
-  const mergeTrees = (argv: string[][]) => argv.filter((a) => a.includes('merge-tree'));
-  expect(mergeTrees(batched.argv)).toEqual(mergeTrees(single.argv));
-  expect(mergeTrees(batched.argv).length).toBeGreaterThan(0);
+  expect(batched.merges).toEqual(single.merges);
+  expect(batched.merges.length).toBeGreaterThan(0);
   expect(batched.facts).toBe(1);
   expect(single.facts).toBe(1);
   expect(batched.argv.filter(isRefsTable)).toHaveLength(1);

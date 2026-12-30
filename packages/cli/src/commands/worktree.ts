@@ -23,7 +23,7 @@ import { withHoldsLock } from '../load/lock.js';
 import { readRepoPaths, resolveRepo, samePath } from '../load/repos.js';
 import { dropSlices, readSlices, sliceBranch, sliceOfBranch } from '../load/slices.js';
 import type { SliceRecord } from '../load/slices.js';
-import { blobsOnRef, pathsSince, takesBack } from '../load/merged-state.js';
+import { blobsOnRef, firstMerge, pathsSince, takesBack } from '../load/merged-state.js';
 import { fetchLimitMs } from './fetch-limit.js';
 import { cleanLine, nextLine, withNext, withNextOnFirst } from './next-action.js';
 import { disposableNames, disposableOf, gitInside, hiddenEditReason, isDisposable, norm, repositoryReason, sweepForgotten, sweepRemoved } from './leftover.js';
@@ -2740,7 +2740,7 @@ export function rebaseBranch(path: string): string | undefined {
 
 /**
  * ST-LN-25 D-08: is every commit of `tip` either on `ref`, in the verified commit `vc`, or past `vc` removing no path and touching only paths `ref` leaves alone, or else a
- * branch whose merge into `ref` adds nothing and that took back nothing `ref` holds (`takesBack`)? A path a commit past `vc` changed counts although a
+ * branch whose merge into `ref` (`firstMerge`: no committed attribute decides it) adds nothing and that took back nothing `ref` holds (`takesBack`)? A path a commit past `vc` changed counts although a
  * later one put it back. A tip in `merged` (the shas of the branches already on `ref`) is on `ref` without a process; a miss runs every check. A branch
  * with one commit of its own has nothing it could have taken back.
  */
@@ -2757,18 +2757,18 @@ function safeTip(root: string, tip: string, vc: string | undefined, ref: string,
     }
   }
   // Otherwise (no verified commit, a path removed after it, or a later change main may hold): the branch goes only when merging it into main would change nothing and it took nothing back; a conflict is never resolved.
-  let out: string;
+  let first: { clean: boolean; tree: string };
   try {
-    out = execFileSync('git', ['merge-tree', '--write-tree', ref, tip], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-  } catch (e) {
-    // ST-LN-96 t1-ac-5: a squash- or rebase-merged branch whose files main edited again conflicts, yet everything it wrote is in main's history
-    if ((e as { status?: number | null }).status !== 1) return 'unsafe';
-    return blobsOnRef(root, tip, ref) ? 'safe' : 'conflict';
+    first = firstMerge(root, ref, tip);
+  } catch {
+    return 'unsafe';
   }
+  // ST-LN-96 t1-ac-5: a squash- or rebase-merged branch whose files main edited again conflicts, yet everything it wrote is in main's history
+  if (!first.clean) return blobsOnRef(root, tip, ref) ? 'safe' : 'conflict';
   try {
     // Phase 08.9 D-08: on the offline dry path the default ref's tree is read once for all branches
     const tree = facts?.refTree() ?? git(root, ['rev-parse', ref + '^{tree}']).trim();
-    if (out.split('\n')[0].trim() !== tree) return 'unsafe';
+    if (first.tree !== tree) return 'unsafe';
     return facts?.loneCommit(tip) === true || !takesBack(root, tip, ref, tree) ? 'safe' : 'unsafe';
   } catch {
     return 'unsafe';

@@ -171,9 +171,10 @@ function branchOf(root: string, tip: string, ref: string): { bases: string[]; co
 }
 
 /**
- * Where the earlier commits of a branch are asked about: a temporary folder the commit texts are written to and `merge-tree` runs from, with no index and
- * no work tree of the repository, so that no merge attribute of the branch (`union`, a driver that keeps one side) chooses for it, and with renames
- * followed whatever is configured. Only loose objects are written to the repository.
+ * Where every merge of the proof is made: a temporary folder the commit texts are written to and `merge-tree` runs from, with no index, no work tree
+ * and no attribute source of the repository, so that no committed merge attribute (`union`, a driver that keeps one side) chooses for a branch, and
+ * with renames followed whatever is configured. `.git/info/attributes`, the attributes file of the git installation and `merge.default` in a git
+ * config, none of which a commit sets, still apply. Only loose objects are written to the repository.
  */
 function mergeProbe(root: string, gitDir: string) {
   const folder = mkdtempSync(join(tmpdir(), 'accord-clean-'));
@@ -195,7 +196,7 @@ function mergeProbe(root: string, gitDir: string) {
     },
     /** `git merge-tree --write-tree --stdin`, one merge for each line of `pairs`. */
     merge(flags: readonly string[], pairs: readonly string[]): string {
-      return execFileSync('git', ['--git-dir=' + gitDir, '--work-tree=' + folder, '-c', 'core.attributesFile=' + at('attributes'), '-c', 'merge.renames=true', 'merge-tree', '--write-tree', ...flags, '--stdin'], {
+      return execFileSync('git', ['--git-dir=' + gitDir, '--work-tree=' + folder, '-c', 'core.attributesFile=' + at('attributes'), '-c', 'merge.renames=true', '-c', 'attr.tree=', 'merge-tree', '--write-tree', ...flags, '--stdin'], {
         cwd: folder,
         encoding: 'utf8',
         stdio: ['pipe', 'pipe', 'pipe'],
@@ -262,6 +263,25 @@ function mergeRows(probe: ReturnType<typeof mergeProbe>, flags: readonly string[
   }
   if (rows.length !== pairs.length) throw new Error('git merge-tree answered for another number of merges');
   return rows;
+}
+
+/** The git folder of each root `firstMerge` was asked about: one git call for a command, not one for each branch. */
+const firstMergeGitDirs = new Map<string, string>();
+
+/**
+ * The first question of the proof: what does merging `tip` into `ref` give? Asked in `mergeProbe`, since git's own merge would let a committed
+ * `merge=union` drop the branch's side of a conflict and call unmerged work merged. A shallow clone is not refused here. A failed git call throws.
+ */
+export function firstMerge(root: string, ref: string, tip: string): { clean: boolean; tree: string } {
+  let gitDir = firstMergeGitDirs.get(root);
+  if (gitDir === undefined) firstMergeGitDirs.set(root, (gitDir = git(root, ['rev-parse', '--absolute-git-dir']).trim()));
+  const probe = mergeProbe(root, gitDir);
+  try {
+    const [{ clean, tree }] = mergeRows(probe, [], [ref + ' ' + tip]);
+    return { clean, tree };
+  } finally {
+    probe.close();
+  }
 }
 
 /** Each commit of `early` merged with `base`. A failed git call or an answer of another shape throws. */

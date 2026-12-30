@@ -22,7 +22,7 @@
 // is also so when the clock of whoever merged was behind, and when the branch only copied that file from main. A shallow clone keeps every branch of
 // more than one commit that the proofs would have to judge.
 import { afterEach, expect, it, vi } from 'vitest';
-import { blobsOnRef, pathsSince, takesBack } from '../src/load/merged-state.js';
+import { blobsOnRef, firstMerge, pathsSince, takesBack } from '../src/load/merged-state.js';
 import { spawnLog } from './helpers/git-spawns.js';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync } from 'node:fs';
@@ -101,14 +101,11 @@ function history() {
       }
     },
     remove: (...files: string[]) => git('rm', '-q', '-f', '--', ...files),
-    /** What merging `t` into `main` gives: the clean asks `takesBack` only about `nothing`, and `blobsOnRef` only about `conflict`. */
+    /** What the clean's first merge of `t` into `main` gives: it asks `takesBack` only about `nothing`, and `blobsOnRef` only about `conflict`. */
     adds: () => {
-      try {
-        const tree = gitRun(dir, 'merge-tree', '--write-tree', 'main', 't').split('\n')[0].trim();
-        return tree === gitRun(dir, 'rev-parse', 'main^{tree}').trim() ? 'nothing' : 'something';
-      } catch {
-        return 'conflict';
-      }
+      const { clean, tree } = firstMerge(dir, 'main', tipOf('t'));
+      if (!clean) return 'conflict';
+      return tree === gitRun(dir, 'rev-parse', 'main^{tree}').trim() ? 'nothing' : 'something';
     },
     takes: () => takesBack(dir, tipOf('t'), 'main', gitRun(dir, 'rev-parse', 'main^{tree}').trim()),
     proven: () => blobsOnRef(dir, tipOf('t'), 'main'),
@@ -1677,15 +1674,113 @@ it('risk:data-loss a removal by a commit after the verified commit is among the 
   expect(pathsSince(h.dir, verified, tip).removed).toBe(true);
 });
 
-// Not seen: the merge of the two branches is git's own, committed attributes included.
-it('risk:regression not seen: a committed merge=union decides the first merge, so a removal that it undoes reads as merged', () => {
+/** `log` is given to git's `attribute` merge by a committed `.gitattributes`; branch `t` is checked out where `main` stands. */
+function given(attribute: 'union' | 'ours'): History {
   const h = history();
-  h.commit({ '.gitattributes': 'log merge=union\n', log: 'top\nA\n' });
+  h.git('config', 'merge.ours.driver', 'true');
+  h.commit({ '.gitattributes': `log merge=${attribute}\n`, log: 'top\nA\n', x: 'x\n' });
   h.branch('t');
+  return h;
+}
+
+/** `t` takes the line `A` back, which nobody merges, and `main` adds a line beside it. */
+function takenBackBeside(attribute: 'union' | 'ours'): History {
+  const h = given(attribute);
   h.commit({ log: 'top\n' });
   h.on('main');
   h.commit({ log: 'top\nA\nB\n' });
+  return h;
+}
+
+// git's own merge keeps main's text here, so it adds nothing and the branch would go with its only commit
+for (const [name, attribute] of [['git’s own union merge', 'union'], ['a merge driver that keeps one side', 'ours']] as const) {
+  it(`risk:data-loss a line taken back in a file given to ${name}, which main adds a line to: the first merge conflicts and nothing is proven`, () => {
+    keptOnConflict(takenBackBeside(attribute));
+  });
+}
+
+it('risk:regression a merge=union branch whose file main holds as the branch left it: cleaned', () => {
+  const h = given('union');
+  h.commit({ log: 'top\nA\nmine\n' });
+  squashed(h);
   cleaned(h);
+});
+
+it('risk:regression the same after the branch updated from a main that had added to the file', () => {
+  const h = given('union');
+  h.commit({ log: 'top\nA\nmine\n' });
+  h.on('main');
+  h.commit({ log: 'top\nA\ntheirs\n' });
+  h.on('t');
+  h.merge('main');
+  squashed(h);
+  cleaned(h);
+});
+
+it('risk:regression kept although merged: a merge=union file that main also added to before the squash', () => {
+  const h = given('union');
+  h.commit({ log: 'top\nA\nmine\n' });
+  h.on('main');
+  h.commit({ log: 'top\nA\ntheirs\n' });
+  h.squash('t');
+  expect(h.git('show', 'main:log')).toBe('top\nA\ntheirs\nmine\n');
+  keptOnConflict(h);
+});
+
+/** `t` adds an entry to the `merge=union` file, `removing` the file `x` too; it is squash merged, and `main` then adds an entry of its own. */
+function entryAddedAfter(removing: boolean): History {
+  const h = given('union');
+  if (removing) h.remove('x');
+  h.commit({ log: 'top\nA\nmine\n' });
+  squashed(h);
+  h.on('main');
+  h.commit({ log: 'top\nA\nmine\nlater\n' });
+  return h;
+}
+
+it('risk:regression a merge=union branch is still cleaned after main adds to the file it was merged with', () => {
+  const h = entryAddedAfter(false);
+  expect(h.adds()).toBe('conflict');
+  expect(h.proven()).toBe(true);
+});
+
+it('risk:regression kept although merged: the same for a branch that also removed a file, which the second proof never shows', () => {
+  keptOnConflict(entryAddedAfter(true));
+});
+
+it('risk:data-loss neither an attr.tree setting nor GIT_ATTR_SOURCE brings the committed attributes back', () => {
+  const h = takenBackBeside('union');
+  h.on('main');
+  h.git('config', 'attr.tree', 'HEAD');
+  vi.stubEnv('GIT_ATTR_SOURCE', 'HEAD');
+  expect(firstMerge(h.dir, 'main', h.tipOf('t')).clean).toBe(false);
+});
+
+it('risk:regression the first merge answers the same from the main checkout, a linked worktree and a bare clone', () => {
+  const h = takenBackBeside('union');
+  const at = (kind: string) => join(made[made.push(mkdtempSync(join(tmpdir(), 'accord-cli-' + kind + '-'))) - 1], 'r');
+  const linked = at('linked');
+  h.git('worktree', 'add', '-q', '--detach', linked, 'main');
+  const bare = at('bare');
+  gitRun(h.dir, 'clone', '-q', '--bare', h.dir, bare);
+  const tip = h.tipOf('t');
+  const answers = [h.dir, linked, bare].map((root) => firstMerge(root, 'main', tip));
+  expect(answers[0].clean).toBe(false);
+  expect(answers[1]).toEqual(answers[0]);
+  expect(answers[2]).toEqual(answers[0]);
+});
+
+// Not seen: what no commit sets still decides the first merge.
+it('risk:regression not seen: .git/info/attributes still decides the first merge', () => {
+  const h = takenBackBeside('union');
+  writeFiles(h.dir, { '.git/info/attributes': 'log merge=union\n' });
+  expect(firstMerge(h.dir, 'main', h.tipOf('t')).clean).toBe(true);
+});
+
+it('risk:regression not seen: merge.default in a git config decides the first merge with no attribute at all', () => {
+  const h = takenBackBeside('union');
+  h.git('config', 'merge.default', 'union');
+  expect(firstMerge(h.dir, 'main', h.tipOf('t')).clean).toBe(true);
 });
 
 /** A clone of `h` that holds two commits of each branch: what lies below is cut off. */
@@ -1720,6 +1815,15 @@ it('risk:data-loss a shallow clone, where the merge conflicts: not proven', () =
   expect(h.merged()).toBe(true);
   const dir = cut(h);
   expect(blobsOnRef(dir, gitRun(dir, 'rev-parse', 'origin/t').trim(), 'origin/main')).toBe(false);
+});
+
+it('risk:regression a shallow clone is not refused by the first merge', () => {
+  const h = start();
+  h.commit({ f: 'f1\n' });
+  squashed(h);
+  const dir = cut(h);
+  const of = (rev: string) => gitRun(dir, 'rev-parse', rev).trim();
+  expect(firstMerge(dir, 'origin/main', of('origin/t'))).toEqual({ clean: true, tree: of('origin/main^{tree}') });
 });
 
 /**

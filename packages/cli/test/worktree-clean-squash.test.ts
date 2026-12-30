@@ -481,3 +481,55 @@ it('risk:data-loss worktree clean keeps a branch whose update left out a file of
   expect(c.git('rev-parse', 'refs/heads/t/ST-9').trim()).toBe(tip);
   expect(gitRun(c.remote, 'rev-parse', 'refs/heads/t/ST-9').trim()).toBe(tip);
 }, 180_000);
+
+/**
+ * A committed `.gitattributes` gives `log` to git's `attribute` merge. A finished ticket is merged by a squash; the branch then takes the line `A`
+ * back, which nobody merges, and main adds a line beside it. git's own merge keeps main's text, so it finds nothing to add.
+ */
+function takesLineBack(attribute: 'union' | 'ours', verified: boolean): { c: Clone; tip: string } {
+  const c = copy();
+  pushMain(c, '.gitattributes', `log merge=${attribute}\n`);
+  pushMain(c, 'log', 'top\nA\n');
+  c.git('config', 'merge.ours.driver', 'true');
+  c.git('fetch', '-q', 'origin');
+  // the checkout the clean runs in holds the attribute file, as a team's main checkout does
+  c.git('merge', '-q', '--ff-only', 'origin/main');
+  ticketWorktree(c, 'ST-9');
+  const { tip } = mergedBy(c, 'ST-9', 'squash', { extra: { log: 'top\n' }, ...(verified ? {} : { verified: '0'.repeat(40) }) });
+  pushMain(c, 'log', 'top\nA\nB\n');
+  return { c, tip };
+}
+
+for (const [attribute, verified] of [['union', true], ['union', false], ['ours', true]] as const) {
+  it(`risk:data-loss worktree clean keeps a line taken back in a merge=${attribute} file, ${verified ? 'with' : 'without'} a verified commit`, async () => {
+    const { c, tip } = takesLineBack(attribute, verified);
+    const r = await run(['worktree', 'clean'], c.root, {});
+    expect(r.code).toBe(0);
+    expect(lines(r.out)).toEqual([withAction('kept t/ST-9: merging it into origin/main conflicts')]);
+    expect(c.git('rev-parse', 'refs/heads/t/ST-9').trim()).toBe(tip);
+    expect(gitRun(c.remote, 'rev-parse', 'refs/heads/t/ST-9').trim()).toBe(tip);
+    expect(existsSync(c.sibling('ST-9'))).toBe(true);
+  }, 180_000);
+}
+
+for (const update of [false, true]) {
+  it(`risk:regression worktree clean cleans a merge=union branch whose file main holds as the branch left it${update ? ', after an update from main' : ''}`, async () => {
+    const c = copy();
+    pushMain(c, '.gitattributes', 'log merge=union\n');
+    pushMain(c, 'log', 'top\n');
+    c.git('fetch', '-q', 'origin');
+    c.git('merge', '-q', '--ff-only', 'origin/main');
+    ticketWorktree(c, 'ST-9');
+    const branch = c.sibling('ST-9');
+    writeFiles(branch, { log: 'top\nmine\n' });
+    commitMsg(branch, 'an entry');
+    gitRun(branch, 'push', '-q', 'origin', 't/ST-9');
+    if (update) pushMain(c, 'log', 'top\ntheirs\n');
+    // no verified commit any clone holds, so the whole branch is judged by the merge proofs
+    const { tip } = mergedBy(c, 'ST-9', 'squash', { verified: '0'.repeat(40), update });
+    const r = await run(['worktree', 'clean'], c.root, {});
+    expect(r.code).toBe(0);
+    expect(lines(r.out)).toEqual([withAction(`removed ${branch}`), withAction(`deleted t/ST-9 (was ${tip})`), withAction(`deleted origin/t/ST-9 (was ${tip})`)]);
+    expect(has(c.remote, 'refs/heads/t/ST-9')).toBe(false);
+  }, 180_000);
+}

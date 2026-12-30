@@ -39,14 +39,13 @@ function wholeGitDir(root: string): string {
   return gitDir.trim();
 }
 
-/** One commit as `git log` printed it: its tree, when it was committed (NaN when that cannot be read), its parents, one list of changed paths for each parent it differs from (a parent it equals has no list), the paths it removed against any of them, and whether the first of those lists holds a removal. */
+/** One commit as `git log` printed it: its tree, when it was committed (NaN when that cannot be read), its parents, one list of changed paths for each parent it differs from (a parent it equals has no list), and the paths it removed against any of them. */
 interface Commit {
   tree: string;
   date: number;
   parents: string[];
   changed: string[][];
   removed: string[];
-  removedFirst: boolean;
 }
 
 /** The commits of `revs` by sha, newest first and no parent before all its children. A failed git call throws. */
@@ -64,7 +63,7 @@ function commitPaths(root: string, revs: readonly string[]): Map<string, Commit>
     const header = field.startsWith('\x01') ? /^([0-9a-f]{40,64}) ([0-9a-f ]*):(\d*)$/.exec(field.slice(1)) : null;
     if (header !== null) {
       const [tree, ...parents] = header[2].split(' ').filter((p) => p !== '');
-      commit = commits.get(header[1]) ?? { tree, date: header[3] === '' ? Number.NaN : Number(header[3]), parents, changed: [], removed: [], removedFirst: false };
+      commit = commits.get(header[1]) ?? { tree, date: header[3] === '' ? Number.NaN : Number(header[3]), parents, changed: [], removed: [] };
       commits.set(header[1], commit);
       paths = [];
       commit.changed.push(paths);
@@ -77,10 +76,7 @@ function commitPaths(root: string, revs: readonly string[]): Map<string, Commit>
         first = false;
       } else {
         paths.push(field);
-        if (status === 'D') {
-          commit.removed.push(field);
-          if (commit.changed.length === 1) commit.removedFirst = true;
-        }
+        if (status === 'D') commit.removed.push(field);
         status = '';
       }
     }
@@ -116,11 +112,27 @@ function sidePaths(commits: ReadonlyMap<string, Commit>, c: Commit): string[] {
 }
 
 /**
+ * Did the merge `sha` remove a file its first parent held, or leave out one that another parent had added or changed since the two parted? The second
+ * counts too: the default branch may rename such a file later, and then neither side has the old name. A failed git call is `true`, which sends the
+ * branch to the merge proof; so is a parent with no commit in common with the first, where git has nothing to compare.
+ */
+function mergeRemoves(root: string, sha: string, c: Commit): boolean {
+  const names = (filter: string, ...range: string[]): string[] =>
+    git(root, ['diff', '--name-only', '-z', '--no-renames', '--ignore-submodules=none', '--no-relative', '--diff-filter=' + filter, ...range, '--']).split('\0').filter((n) => n !== '');
+  try {
+    if (names('D', c.parents[0], sha).length > 0) return true;
+    const gone = new Set(c.removed);
+    return c.parents.slice(1).some((p) => names('AMT', c.parents[0] + '...' + p).some((n) => gone.has(n)));
+  } catch {
+    return true;
+  }
+}
+
+/**
  * The paths the commits of `vc..tip` changed, also one a later commit put back, and whether any of them removed a path, against any of its parents.
- * With `vc` on the first-parent line of `tip` a merge's changed and removed paths count against its first parent only: against the other side it also
- * lists what the branch did before `vc`. A merge that equals its first parent is listed against the other side alone: that only adds changed paths,
- * and is no removal. A file of main that a merge left out stays among the changed paths, since the commit of main that added it is in the range.
- * A failed git call throws. A shallow clone may not hold all of those commits, so it is answered as if a path was removed: that sends the branch to
+ * With `vc` on the first-parent line of `tip` a merge's changed paths count against its first parent only: against the other side it also lists what
+ * the branch did before `vc`. A merge that equals its first parent is listed against the other side alone, which only adds paths. Its removals are
+ * then judged by `mergeRemoves`: what the branch had removed before `vc` is none of them. A failed git call throws. A shallow clone may not hold all of those commits, so it is answered as if a path was removed: that sends the branch to
  * the merge proof, which keeps it.
  */
 export function pathsSince(root: string, vc: string, tip: string): { changed: Set<string>; removed: boolean } {
@@ -130,9 +142,8 @@ export function pathsSince(root: string, vc: string, tip: string): { changed: Se
   while (on !== undefined && commits.has(on)) on = commits.get(on)?.parents[0];
   const firstOnly = on === vc;
   const all = [...commits.values()];
-  // the first list is the first parent's, unless the merge equals that parent
-  const removedByFirst = (c: Commit): boolean => c.removedFirst && (c.changed.length >= c.parents.length || git(root, ['rev-parse', c.parents[0] + '^{tree}']).trim() !== c.tree);
-  return { changed: new Set(all.flatMap((c) => (firstOnly ? (c.changed[0] ?? []) : c.changed.flat()))), removed: all.some((c) => (firstOnly ? removedByFirst(c) : c.removed.length > 0)) };
+  const removes = ([sha, c]: [string, Commit]): boolean => c.removed.length > 0 && (!firstOnly || c.parents.length < 2 || mergeRemoves(root, sha, c));
+  return { changed: new Set(all.flatMap((c) => (firstOnly ? (c.changed[0] ?? []) : c.changed.flat()))), removed: [...commits].some(removes) };
 }
 
 /**

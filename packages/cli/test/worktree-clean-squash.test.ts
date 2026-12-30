@@ -457,3 +457,27 @@ for (const how of ['removed', 'renamed'] as const) {
     expect(has(c.remote, 'refs/heads/t/ST-9')).toBe(false);
   }, 180_000);
 }
+
+it('risk:data-loss worktree clean keeps a branch whose update left out a file of main that main then renamed', async () => {
+  const c = copy();
+  ticketWorktree(c, 'ST-9');
+  const branch = c.sibling('ST-9');
+  mergedBy(c, 'ST-9', 'squash');
+  pushMain(c, 'theirs.txt', 'theirs\n');
+  pushMain(c, 'other.txt', 'other\n');
+  c.git('fetch', '-q', 'origin');
+  // the merge leaves the file of main out: nobody has merged that
+  gitRun(branch, '-c', 'user.email=fixture@example.invalid', '-c', 'user.name=fixture', 'merge', '-q', '--no-ff', '--no-commit', 'origin/main');
+  gitRun(branch, 'rm', '-q', '-f', 'theirs.txt');
+  const tip = commitMsg(branch, 'update without theirs.txt');
+  gitRun(branch, 'push', '-q', 'origin', 't/ST-9');
+  const main = c.otherClone();
+  gitRun(main, 'mv', 'theirs.txt', 'renamed.txt');
+  commitMsg(main, 'main renames theirs.txt');
+  gitRun(main, 'push', '-q', 'origin', 'main');
+  const r = await run(['worktree', 'clean'], c.root, {});
+  expect(r.code).toBe(0);
+  expect(lines(r.out)).toEqual([withAction('kept t/ST-9: merging it into origin/main conflicts')]);
+  expect(c.git('rev-parse', 'refs/heads/t/ST-9').trim()).toBe(tip);
+  expect(gitRun(c.remote, 'rev-parse', 'refs/heads/t/ST-9').trim()).toBe(tip);
+}, 180_000);

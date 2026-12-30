@@ -1629,8 +1629,8 @@ it('risk:data-loss a removal that an update from main brought after the verified
   expect(pathsSince(h.dir, verified, h.tipOf('t')).removed).toBe(true);
 });
 
-// no removal of a file the branch held: the path is compared with main, since the commit of main that added it is among the later ones
-it('risk:data-loss a file main added that a merge after the verified commit left out is among the later changed paths', () => {
+// main may rename such a file later, and then neither side has the old name to compare: it counts as a removal
+it('risk:data-loss a file main added that a merge after the verified commit left out is among the later removals', () => {
   const h = start();
   const verified = h.commit({ g: 'g1\n' });
   h.on('main');
@@ -1639,7 +1639,34 @@ it('risk:data-loss a file main added that a merge after the verified commit left
   h.stopMerge('main');
   h.remove('theirs');
   h.commit({});
-  expect([...pathsSince(h.dir, verified, h.tipOf('t')).changed].sort()).toEqual(['other', 'theirs']);
+  const since = pathsSince(h.dir, verified, h.tipOf('t'));
+  expect([...since.changed].sort()).toEqual(['other', 'theirs']);
+  expect(since.removed).toBe(true);
+});
+
+it('risk:data-loss a change of main to a file the branch had removed, dropped by a merge after the verified commit, is a later removal', () => {
+  const h = start();
+  h.remove('f');
+  const verified = h.commit({ g: 'g1\n' });
+  h.on('main');
+  h.commit({ f: 'f2\n' });
+  h.on('t');
+  h.stopMerge('main');
+  h.remove('f');
+  h.commit({});
+  expect(pathsSince(h.dir, verified, h.tipOf('t')).removed).toBe(true);
+});
+
+it('risk:data-loss a merge of an unrelated history that leaves out one of its files is a later removal, and no error', () => {
+  const h = start();
+  const verified = h.commit({ g: 'g1\n' });
+  h.git('switch', '-q', '--orphan', 'alone');
+  h.commit({ theirs: 'theirs\n' });
+  h.on('t');
+  h.git('merge', '-q', '--no-ff', '--no-commit', '--allow-unrelated-histories', 'alone');
+  h.remove('theirs');
+  h.commit({});
+  expect(pathsSince(h.dir, verified, h.tipOf('t')).removed).toBe(true);
 });
 
 it('risk:data-loss a removal by a commit after the verified commit is among the later removals', () => {

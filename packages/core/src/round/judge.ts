@@ -70,7 +70,7 @@ export function judgeBlocking(snapshot: RepoSnapshot, id: string, cycle: number)
 /** The sentence that says dropped risk findings wait for the owner. */
 export const judgeWaitingReason = (names: readonly string[]): string => {
   const one = names.length === 1;
-  return `${names.join(', ')} ${one ? 'was' : 'were'} dropped by the judge and ${one ? 'is' : 'are'} marked risk: data-loss or risk: security: a judge's verdict alone never drops such a finding, so it waits for the owner, whose owner: "<the owner's words>" on its line closes it (D-11)`;
+  return `${names.join(', ')} ${one ? 'was' : 'were'} dropped by the judge and ${one ? 'is' : 'are'} marked risk: data-loss or risk: security: a judge's verdict alone never drops such a finding, so it waits for the owner, whose owner: "<the owner's words>" on its line closes it`;
 };
 
 /**
@@ -91,14 +91,14 @@ export function judgeProblems(snapshot: RepoSnapshot, id: string): JudgeProblem[
           if (f.dropped !== undefined && placeExists(snapshot, id, f.dropped.file, f.dropped.line, f.dropped.repo) === false) {
             out.push({
               line: f.line,
-              reason: `${name} is dropped by judge: ${placeKey(f.dropped.file, f.dropped.line, f.dropped.repo)}, and that place does not exist in the working tree (a relative path inside it with no .., no link, a regular file with at least ${f.dropped.line} lines): a dropped finding names the place that shows it false (D-11)`,
+              reason: `${name} is dropped by judge: ${placeKey(f.dropped.file, f.dropped.line, f.dropped.repo)}, and that place does not exist in the working tree (a relative path inside it with no .., no link, a regular file with at least ${f.dropped.line} lines): a dropped finding names the place that shows it false`,
             });
           }
           continue;
         }
         if (c !== rec.cycles.length - 1 || f.judge !== undefined) continue;
         if (f.carried !== undefined || f.addressed !== undefined || f.notAddressed !== undefined || f.state === 'accepted' || f.state === 'ambiguous') continue;
-        out.push({ line: f.line, reason: `${name} needs a verdict: a fresh accord-judge checks each new Must or Should before any fix (D-11)` });
+        out.push({ line: f.line, reason: `${name} needs a verdict: a fresh accord-judge checks each new Must or Should before any fix` });
       }
     });
   });

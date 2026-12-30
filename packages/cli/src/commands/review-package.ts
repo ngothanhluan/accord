@@ -246,7 +246,7 @@ function securityRoundPackage(ctx: CommandContext, id: string, asked: string, ou
     throw new UsageError(n === 0 ? `--round ${k}: review.md of ${id} records no round` : `--round ${k}: review.md of ${id} records ${n} ${n === 1 ? 'round' : 'rounds'}`);
   }
   if (securityExemptRounds(ctx.snapshot, id).has(k)) {
-    throw new UsageError(`--round ${k} is a (final review) round that follows a round of its stretch, which has no security package of its own (D-10); its fix is reviewed at the re-review round after it`);
+    throw new UsageError(`--round ${k} is a (final review) round that follows a round of its stretch, which has no security package of its own; its fix is reviewed at the re-review round after it`);
   }
   const range = `${abbrev(at.base)}...${abbrev(at.head)}`;
   let pkg;

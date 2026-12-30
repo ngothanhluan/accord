@@ -79,7 +79,7 @@ export function cutCells(text, max) {
 }
 
 const laneOf = (r) => (typeof r.lane === 'string' ? clean(r.lane) : '');
-// Phase 15 D-22: how long a pull request has waited for its merge: whole minutes under an hour, whole hours under two days, else days (the CLI's `waitingAge` holds the same rule; this
+// How long a pull request has waited for its merge: whole minutes under an hour, whole hours under two days, else days (the CLI's `waitingAge` holds the same rule; this
 // script cannot import it). `now` is epoch milliseconds from the draw; with no clock, or a time that does not parse, there is no age. A value that is not a string draws no line at all.
 const waitingLine = (r, now) => {
   if (typeof r.waitingSince !== 'string') return undefined;
@@ -98,18 +98,18 @@ const rowCells = (r, now) => {
     id: r.id,
     lane,
     stage: clean(stage + (r.idleDays === undefined ? '' : ` idle ${r.idleDays}d`)),
-    // D-05, D-07: the mini stage bar is the same stage reader as the ticket tab's; a row with no string stage gets none
+    // The mini stage bar is the same stage reader as the ticket tab's; a row with no string stage gets none
     ...(typeof r.stage === 'string' ? { bar: pipelineOf(r).map(({ key, state, color }) => ({ key, state, color })) } : {}),
     stageColor: typeof r.stage === 'string' && Object.hasOwn(STAGE_COLOR, r.stage) ? STAGE_COLOR[r.stage] : undefined,
     title: r.title,
     blockedBy: blocked,
-    // Phase 8.2 D-07: the CLI adds claimedByShown beside claimedBy when the person asked for initials; a string wins, anything else falls back to the email
+    // The CLI adds claimedByShown beside claimedBy when the person asked for initials; a string wins, anything else falls back to the email
     who: typeof r.claimedByShown === 'string' ? clean(r.claimedByShown) : typeof r.claimedBy === 'string' ? clean(r.claimedBy) : '',
-    // D-22: a row verified on its claim branch and not yet merged keeps showing as waiting, with its age at this draw
+    // A row verified on its claim branch and not yet merged keeps showing as waiting, with its age at this draw
     ...(waitingLine(r, now) === undefined ? {} : { waiting: waitingLine(r, now) }),
   };
 };
-// D-05: an epic row's `progress` is the JSON's own done and total; a row without both numbers draws the count text only
+// An epic row's `progress` is the JSON's own done and total; a row without both numbers draws the count text only
 const epicCells = (r) => ({
   id: r.id,
   lane: laneOf(r),
@@ -120,7 +120,7 @@ const epicCells = (r) => ({
   who: '',
   ...(num(r.done) && num(r.total) ? { progress: { label: `${r.id} children done`, value: r.done, max: r.total, valueText: clean(`${r.done}/${r.total} done`) } } : {}),
 });
-// the panel runs /accord with the typed form: command accord, args `<action> <id>` (08.3-09 D-03)
+// the panel runs /accord with the typed form: command accord, args `<action> <id>`
 const act = (key, label, action, id) => ({ key: `${key}:${id}`, label, command: 'accord', args: `${action} ${id}` });
 // same id pattern as cli new-ticket.ts: a file stem with spaces must never reach a command as an id
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -146,7 +146,7 @@ export function view(state, query, columns, now) {
   section('TEAM', d.team, withOpen());
   section('READY', d.ready, withOpen('pick-up', 'Pick up', 'pick-up'));
   if (d.upNext) section('UP NEXT', d.upNext, withOpen('pick-up', 'Pick up', 'pick-up'));
-  // Phase 15 D-29: code merged before verify; the row's next step is verify, so its action is Continue, never Pick up
+  // Code merged before verify; the row's next step is verify, so its action is Continue, never Pick up
   if (d.mergedWaiting) section('MERGED, WAITING FOR VERIFY', d.mergedWaiting, withOpen('continue', 'Continue', 'continue'));
   if (d.epics.rows.length > 0) {
     section('EPICS', d.epics, epicCells);
@@ -173,12 +173,12 @@ export function view(state, query, columns, now) {
     sections,
     summary,
     widths,
-    // Phase 08.7 D-03, D-05: which columns the rows draw at the width the pane reports
+    // Which columns the rows draw at the width the pane reports
     layout: layoutOf(columns),
-    // Phase 08.7 D-10: a loaded dashboard that names no claimed ticket says so in one line
+    // A loaded dashboard that names no claimed ticket says so in one line
     ...(currentOf(state) === undefined ? { hint: HINT } : {}),
     ...(noMatch ? { noMatch } : {}),
-    // Phase 08.8 D-14 IN-04: the lead-in matches no typed form of /accord, so search text such as `queue x` is routed by its meaning (route.md) and never runs a typed form
+    // The lead-in matches no typed form of /accord, so search text such as `queue x` is routed by its meaning (route.md) and never runs a typed form
     ...(args ? { newRequest: { key: 'new-request', label: 'New request', command: 'accord', args: 'new request: ' + args } } : {}),
   };
 }
@@ -219,13 +219,13 @@ export function detailOutcome({ exitCode, stdout, stderr }) {
   return ticketOk(d) ? { ticket: optionalKeys(d) } : { message: NO_DETAIL };
 }
 
-// Phase 08.7 D-04, D-07: the optional keys `review`, `log` and `stagesOff` are kept only when well formed, so a malformed one is drawn as absent and the base ticket still shows.
-// Phase 08.8.1 D-05, D-02: `warnings` is kept the same way, only its entries of the two kinds the CLI names, each with a string text.
+// The optional keys `review`, `log` and `stagesOff` are kept only when well formed, so a malformed one is drawn as absent and the base ticket still shows.
+// `warnings` is kept the same way, only its entries of the two kinds the CLI names, each with a string text.
 const num = (v) => typeof v === 'number' && Number.isFinite(v);
 const tallyOk = (t) => plain(t) && num(t.open) && num(t.fixed) && num(t.deferred);
 const roundOk = (r) => plain(r) && num(r.n) && plain(r.findings) && tallyOk(r.findings.Must) && tallyOk(r.findings.Should) && tallyOk(r.findings.Nice);
 const reviewOk = (r) => plain(r) && num(r.cycle) && num(r.round) && num(r.cap) && Array.isArray(r.rounds) && r.rounds.every(roundOk);
-// Phase 10 999.60, 10-ac-15: a newer CLI adds a `dropped` count to each tally and a `lenses` map (lens name or `(none)` to open, fixed, deferred and dropped counts) to each round. Both are kept only when well formed:
+// A newer CLI adds a `dropped` count to each tally and a `lenses` map (lens name or `(none)` to open, fixed, deferred and dropped counts) to each round. Both are kept only when well formed:
 // a `dropped` that is no number is left out of its tally, and a `lenses` that is not a map of well formed tallies under lens names is left out of its round, so a summary of an older CLI is drawn as it always was.
 const LENS_KEY = /^(?:[a-z0-9][a-z0-9-]{0,39}|[(]none[)])$/;
 const lensesOk = (l) => plain(l) && Object.entries(l).every(([k, t]) => LENS_KEY.test(k) && tallyOk(t) && num(t.dropped));
@@ -240,10 +240,10 @@ const cleanRound = (r) => {
 const cleanReview = (r) => ({ ...r, rounds: r.rounds.map(cleanRound) });
 const LOG_KINDS = ['commit', 'gate', 'report'];
 const logOk = (e) => plain(e) && num(e.at) && LOG_KINDS.includes(e.kind) && str(e.text);
-// Phase 08.8.1 review WR-01: `plan-uncommitted` is an untracked plan.md, which keeps the stage track; `not-committed` (an ignored accord/) replaces it
+// `plan-uncommitted` is an untracked plan.md, which keeps the stage track; `not-committed` (an ignored accord/) replaces it
 const WARNING_KINDS = ['not-committed', 'plan-uncommitted', 'plan-changed'];
 const warningOk = (w) => plain(w) && WARNING_KINDS.includes(w.kind) && str(w.text);
-// Phase 08.8.1 L-06: `now` is kept only with a numeric task and a string title, `tasks` only as the entries with a numeric `n`, a string title, a boolean `done` and a string-array `covers`.
+// `now` is kept only with a numeric task and a string title, `tasks` only as the entries with a numeric `n`, a string title, a boolean `done` and a string-array `covers`.
 const nowOk = (n) => plain(n) && num(n.task) && str(n.title);
 const taskOk = (t) => plain(t) && num(t.n) && str(t.title) && typeof t.done === 'boolean' && strs(t.covers);
 // `stageTimes` is kept only as the entries that name a stage and hold a short text; a stage named twice keeps its first entry. The pane reads no figure out of the text.
@@ -266,7 +266,7 @@ function optionalKeys(d) {
   };
 }
 
-// Phase 08.8.1 D-05, D-02: the text of the first warning of each kind, cleaned; the CLI wrote it, the pane only draws it.
+// The text of the first warning of each kind, cleaned; the CLI wrote it, the pane only draws it.
 export function warningRows(warnings) {
   const list = Array.isArray(warnings) ? warnings.filter(warningOk) : [];
   const text = (kind) => {
@@ -309,10 +309,10 @@ export function detailView({ action, state }) {
   return { back, action, title: clean(t.title), facts, intent: t.intent.map(clean), criteria };
 }
 
-// ---- Phase 08.7: the ticket tab. Every number below is one the JSON holds, the length of a list it holds, or the mod's own count of running agents. ----
+// ---- The ticket tab. Every number below is one the JSON holds, the length of a list it holds, or the mod's own count of running agents. ----
 
 export const HINT = 'No ticket in flight in this worktree';
-// Pane widths in terminal columns (D-03, A-09): the dock body is at most 45% of the terminal and at least 24 columns, so a 110-column terminal gives about 49 (narrow), 144 gives 64 (mid)
+// Pane widths in terminal columns, worked out from the dock's limits and not measured on a real terminal: the dock body is at most 45% of the terminal and at least 24 columns, so a 110-column terminal gives about 49 (narrow), 144 gives 64 (mid)
 // and 200 gives 90 (wide). At least WIDE is wide, below NARROW is narrow.
 export const WIDE = 80;
 export const NARROW = 56;
@@ -322,14 +322,14 @@ export function layoutOf(columns) {
   return columns >= WIDE ? 'wide' : columns < NARROW ? 'narrow' : 'mid';
 }
 
-// D-10: the lane ticket this worktree claimed, as `dashboard --json` names it. The id becomes an argv element, so only a safe id passes.
+// The lane ticket this worktree claimed, as `dashboard --json` names it. The id becomes an argv element, so only a safe id passes.
 export function currentOf(state) {
   const id = state?.dashboard?.current;
   return typeof id === 'string' && SAFE_ID.test(id) ? id : undefined;
 }
 
-// D-07, A-02: the one stage reader. Lanes M, L and P (and any lane not named below) hold five cells, the first labelled intent/approach because
-// today's derivation reports `intent` for a ticket at approach; Phase 10's stage table replaces this reader and splits the cell.
+// The one stage reader. Lanes M, L and P (and any lane not named below) hold five cells, the first labelled intent/approach because
+// today's derivation reports `intent` for a ticket at approach.
 const LANE_STAGES = { S: ['intent', 'build', 'review'], R: ['intent', 'research'] };
 const FULL_STAGES = ['intent', 'plan', 'build', 'review', 'verify'];
 const MERGED_INTENT = ['M', 'L', 'P'];
@@ -349,7 +349,7 @@ export function pipelineOf(t) {
   });
 }
 
-// D-03: each tab label carries a live summary. `ticket` is the pane's `{ id, state }` of the claimed ticket, `running` the count of accord agents the mod holds.
+// Each tab label carries a live summary. `ticket` is the pane's `{ id, state }` of the claimed ticket, `running` the count of accord agents the mod holds.
 const rowCount = (s) => (plain(s) && Array.isArray(s.rows) ? s.rows.length : 0) + (plain(s) && num(s.more) ? s.more : 0);
 
 export function tabLabels({ state, ticket, running, settings = DEFAULT_SETTINGS, waiting }) {
@@ -359,17 +359,17 @@ export function tabLabels({ state, ticket, running, settings = DEFAULT_SETTINGS,
   const short = d === undefined ? '' : [[rowCount(d.yours), 'yours'], [rowCount(d.ready), 'ready'], [rowCount(d.team), 'team']].filter(([n]) => n > 0).map(([n, w]) => `${n} ${w}`).join(' · ');
   const t = ticket?.state?.ticket;
   const id = clean(ticket?.id ?? '');
-  // Phase 08.8.1 D-05: a ticket the CLI says is not committed shows `not tracked` where its stage word would be, and no stage colour
+  // A ticket the CLI says is not committed shows `not tracked` where its stage word would be, and no stage colour
   const untracked = t !== undefined && warningRows(t.warnings).notCommitted !== undefined;
   const stage = t === undefined ? '' : untracked ? 'not tracked' : clean(t.stage);
   const review = t !== undefined && !untracked && t.stage === 'review' && plain(t.review) && num(t.review.round) && num(t.review.cap) ? `r${t.review.round}/${t.review.cap}` : undefined;
   // issue 342: the stage as the tabs line reads it, `build 1/3` and `review r2/5` carrying the counts the track no longer holds
   const stageText = t === undefined ? '' : untracked ? 'not tracked' : t.stage === 'build' && t.lane !== 'S' && num(t.tasksDone) && num(t.tasksTotal) ? `build ${t.tasksDone}/${t.tasksTotal}` : review !== undefined ? `review ${review}` : stage;
   const agents = num(running) && running > 0 ? running : undefined;
-  // Phase 08.8.1 W4: the newest gate run decides the mark, not the newest entry of any kind
+  // The newest gate run decides the mark, not the newest entry of any kind
   const newest = newestGate(t?.log);
   const failed = plain(newest) && newest.fail === true;
-  // Phase 08.8.1-07 L-01: the stage word takes the live line's colour, never a colour per stage (the dashboard keeps its own); a not-tracked ticket has none
+  // The stage word takes the live line's colour, never a colour per stage (the dashboard keeps its own); a not-tracked ticket has none
   const paint = (place) => drawColor(colorOf(place, settings, 0));
   const stageColor = t !== undefined && !untracked && stage !== '' ? paint('now') : undefined;
   const label = ['1 ticket', id, stage, review, agents === undefined ? '' : `◐${agents}`, failed ? 'gate failed' : ''].filter((p) => p).join(' ');
@@ -395,7 +395,7 @@ export function tabLabels({ state, ticket, running, settings = DEFAULT_SETTINGS,
 // the cells a tab takes on the tabs line: its hotkey and colon, and its parts joined by single spaces
 const partsWidth = (list) => 3 + cells(list.map((p) => p.text).join(' '));
 
-// issue 342 review IN-01: how many rows the tabs row takes in a pane `columns` wide: the three tabs, two cells apart, wrap onto a new row when the next tab does not fit; one row when the width is no number.
+// issue 342: how many rows the tabs row takes in a pane `columns` wide: the three tabs, two cells apart, wrap onto a new row when the next tab does not fit; one row when the width is no number.
 export function tabRows({ parts, columns }) {
   if (!num(columns)) return 1;
   let rows = 1;
@@ -430,7 +430,7 @@ export function tabParts({ labels, columns }) {
   return { ticket, dashboard: fits ? withCounts : bare, settings };
 }
 
-// D-01, D-02: the agents block. Only an agent whose list type is `accord-<role>` is drawn, and the view is never given an agent's label or description:
+// The agents block. Only an agent whose list type is `accord-<role>` is drawn, and the view is never given an agent's label or description:
 // a roster entry holds the type, the times and the state, nothing else. These rows rank the mod's own display state, not a number the CLI holds.
 export const ACCORD_AGENT = /^accord-[a-z][a-z-]{0,30}$/;
 export const AGENTS_SHOWN = 6;
@@ -474,14 +474,14 @@ export function agentRows(roster, now, settings = DEFAULT_SETTINGS) {
       ...(own !== undefined && state === 'running' ? { still: true } : {}),
       running: a.running === true,
       time: mmss(a.running === true ? now - a.startTime : a.durationMs),
-      // Phase 08.8.1 L-06, D-01: the task the agent holds and the tool it called last, when the mod saw them
+      // The task the agent holds and the tool it called last, when the mod saw them
       ...(num(a.task) ? { task: a.task } : {}),
       ...(str(a.tool) && clean(a.tool) !== '' ? { tool: clean(a.tool) } : {}),
     };
   });
 }
 
-// ---- Phase 08.8.1 D-01, L-05, L-06: what the pane takes from tool calls. Only a tool name, a base name, a program name and a task number matched from a fixed path shape reach the view; no argument, command text or file content does (T-08.8.1-14, T-08.8.1-15). ----
+// ---- What the pane takes from tool calls. Only a tool name, a base name, a program name and a task number matched from a fixed path shape reach the view; no argument, command text or file content does. ----
 
 const LABEL_MAX = 40;
 const FILE_TOOLS = { Read: 'file_path', Write: 'file_path', Edit: 'file_path', NotebookEdit: 'notebook_path', Grep: 'path', Glob: 'path' };
@@ -528,10 +528,10 @@ function programOf(command) {
   return PROGRAM.test(program) ? program : undefined;
 }
 
-// D-01: `Edit view.js`, `Bash vitest`, `Grep`; at most 40 characters, cleaned. `e` is the `tool.call` input.
+// `Edit view.js`, `Bash vitest`, `Grep`; at most 40 characters, cleaned. `e` is the `tool.call` input.
 export function toolLabel(e) {
   if (!plain(e) || !str(e.tool)) return undefined;
-  // Phase 08.8.1 review WR-03 (probe row P1): the engine's own last call of a subagent is not the agent's tool; the line keeps the one before it
+  // The engine's own last call of a subagent is not the agent's tool; the line keeps the one before it
   if (e.tool === 'SubagentHandback') return undefined;
   const tool = clean(e.tool);
   if (tool === '') return undefined;
@@ -545,27 +545,27 @@ export function toolLabel(e) {
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// L-06: the task number of `.accord-reports/<id>/brief-<n>.md` or `task-<n>.md` for the shown ticket, matched only in that shape; anything else is undefined.
+// The task number of `.accord-reports/<id>/brief-<n>.md` or `task-<n>.md` for the shown ticket, matched only in that shape; anything else is undefined.
 export function briefTask(path, id) {
   if (!str(path) || path.length > 1000 || !str(id) || !SAFE_ID.test(id)) return undefined;
   const m = new RegExp(`(?:^|/)\\.accord-reports/${escapeRe(id)}/(?:brief|task)-([1-9][0-9]{0,8})\\.md$`).exec(path.replaceAll('\\', '/'));
   return m === null ? undefined : Number(m[1]);
 }
 
-// L-05: a Bash or PowerShell call that runs accord (the word `accord` or `accord.cmd`, or the published package name).
+// A Bash or PowerShell call that runs accord (the word `accord` or `accord.cmd`, or the published package name).
 export function runsAccord(e) {
   if (!plain(e) || !SHELL_TOOLS.includes(e.tool) || !str(e.command)) return false;
   return /(?:^|[\s"'])accord(?:\.cmd)?(?=$|[\s"'])|@accord-dev\/accord/.test(e.command.slice(0, 2000));
 }
 
-// L-06 (probe row P8): the last non-empty line of a turn's answer, cleaned and cut; undefined when the answer is no string or has none.
+// The last non-empty line of a turn's answer, cleaned and cut; undefined when the answer is no string or has none.
 export function answerLine(answer) {
   if (!str(answer)) return undefined;
   const line = answer.split(NL).map(clean).filter((l) => l !== '').at(-1);
   return line === undefined ? undefined : cut(line, 200);
 }
 
-// Phase 08.8.1 L-06, issue 342: the current-work lines under the ticket head. `ticket` is the `show --json` ticket, `waiting` the main loop's wait, `now` epoch milliseconds.
+// issue 342: the current-work lines under the ticket head. `ticket` is the `show --json` ticket, `waiting` the main loop's wait, `now` epoch milliseconds.
 // Build with a task in flight reads `Building task <n> of <total>` and the task's title under it, review reads `Reviewing, round <r> of <cap>`, any other stage the stage word; the running agents are rows of the same block, not a line here.
 export function nowLines({ ticket, waiting, now }) {
   const t = ticket;
@@ -580,7 +580,7 @@ export function nowLines({ ticket, waiting, now }) {
   return [{ text: clean(str(t.stage) ? t.stage : '') }];
 }
 
-// Phase 08.8.1 L-07: one row per plan task from `show --json` `tasks`: `✓` done, `✦` the task in flight (`current` is `now.task`), `·` the rest. Titles are cleaned.
+// One row per plan task from `show --json` `tasks`: `✓` done, `✦` the task in flight (`current` is `now.task`), `·` the rest. Titles are cleaned.
 export function taskRows(tasks, current) {
   const list = Array.isArray(tasks) ? tasks.filter(taskOk) : [];
   return list.map((t) => {
@@ -589,13 +589,13 @@ export function taskRows(tasks, current) {
   });
 }
 
-// Phase 08.8.1 L-07: the build bar's value and max are the JSON's own `tasksDone` and `tasksTotal`; none unless both are numbers and the total is above 0.
+// The build bar's value and max are the JSON's own `tasksDone` and `tasksTotal`; none unless both are numbers and the total is above 0.
 export function buildProgress(t) {
   if (!plain(t) || !num(t.tasksDone) || !num(t.tasksTotal) || !(t.tasksTotal > 0)) return undefined;
   return { value: t.tasksDone, max: t.tasksTotal, valueText: `${t.tasksDone} of ${t.tasksTotal}` };
 }
 
-// D-06: the widget placement's lines: the two tab labels while a ticket is in flight, else the hint line (when the dashboard names no claimed ticket) and the dashboard's summary line.
+// The widget placement's lines: the two tab labels while a ticket is in flight, else the hint line (when the dashboard names no claimed ticket) and the dashboard's summary line.
 // Plain text only, every line through clean.
 export function widgetView({ state, ticket, running }) {
   if (state === undefined) return ['Loading…'];
@@ -608,7 +608,7 @@ export function widgetView({ state, ticket, running }) {
   return [...(v.hint === undefined ? [] : [v.hint]), v.summary].map(clean);
 }
 
-// D-04, A-01: the review block reads per round and per severity; Phase 10 (999.60, 10-ac-15) adds the judge's dropped count and one line per lens under a round, `<lens> <open>/<fixed>/<dropped>`. Every count is one the JSON holds.
+// The review block reads per round and per severity, with the judge's dropped count and one line per lens under a round, `<lens> <open>/<fixed>/<dropped>`. Every count is one the JSON holds.
 const SEVERITIES = ['Must', 'Should', 'Nice'];
 const COUNTS = ['open', 'fixed', 'deferred', 'dropped'];
 const SECURITY = { ran: 'security lens ran', none: 'no security pattern' };
@@ -634,7 +634,7 @@ export function reviewRows(review) {
 
 const LABEL_COLOR = { failing: 'red', blocked: 'red', verified: 'green', passing: 'green', 'not run': 'yellow', untested: 'dim' };
 
-// Phase 08.8.1 D-06: the verifier's own result, one cell beside the label; any other value draws none.
+// The verifier's own result, one cell beside the label; any other value draws none.
 const VERIFY_COLOR = { pass: 'green', fail: 'red', blocked: 'red' };
 
 // issue 342: a criterion is tested when its label is passing, verified or failing, or the verifier passed or failed it; its chip is `✗` when it failed or is blocked, `✓` when it passed, else `○` (open)
@@ -645,7 +645,7 @@ export function criteriaRows(criteria) {
     id: str(c.id) ? clean(c.id) : '',
     title: clean(c.title),
     label: clean(c.label),
-    // issue 342 (sketch 004 G): the chip alone says passing (✓) and untested (○), so the row leaves the word out
+    // issue 342: the chip alone says passing (✓) and untested (○), so the row leaves the word out
     chipSays: c.label === 'passing' || c.label === 'untested',
     color: Object.hasOwn(LABEL_COLOR, c.label) ? LABEL_COLOR[c.label] : 'dim',
     tested: TESTED_LABELS.includes(c.label) || c.verification === 'pass' || c.verification === 'fail',
@@ -667,10 +667,10 @@ export function ago(at, now) {
 // The CLI orders the log newest first; the view only cuts it. A commit, a report and a gate run draw alike.
 export const LOG_SHOWN = 8;
 
-// Phase 08.8.1 L-07: the most lines the pane draws, the CLI's own cap (LOG_CAP in the CLI's ticket-log).
+// The most lines the pane draws, the CLI's own cap (LOG_CAP in the CLI's ticket-log).
 export const LOG_MAX = 50;
 
-// Phase 08.8.1 L-07: entries of the same kind and text merge into the newest of them (the CLI orders newest first, so the first one met is kept in its place); `count` is the length of the list of repeats.
+// Entries of the same kind and text merge into the newest of them (the CLI orders newest first, so the first one met is kept in its place); `count` is the length of the list of repeats.
 export function mergeLog(log) {
   const kept = new Map();
   for (const e of log) {
@@ -699,7 +699,7 @@ export function logSay(kind, text) {
   return { who: k, say: t };
 }
 
-// Phase 08.8.1 L-07: merge first, then cut to the room the pane has (at least LOG_SHOWN, at most LOG_MAX), LOG_SHOWN when the room is no usable number; `count` only above 1, `newest` on the first row.
+// Merge first, then cut to the room the pane has (at least LOG_SHOWN, at most LOG_MAX), LOG_SHOWN when the room is no usable number; `count` only above 1, `newest` on the first row.
 // issue 342: each row also holds `who` and `say` (a repeat reads `(n times)`); `text` stays the entry's own cleaned text.
 export function logRows(log, now, room) {
   const shown = num(room) ? Math.min(LOG_MAX, Math.max(LOG_SHOWN, Math.floor(room))) : LOG_SHOWN;
@@ -719,7 +719,7 @@ export function logRows(log, now, room) {
     });
 }
 
-// Phase 08.8.1 W4: the newest log entry of kind gate (the CLI orders the log newest first), so a newer report or commit does not hide a gate run.
+// The newest log entry of kind gate (the CLI orders the log newest first), so a newer report or commit does not hide a gate run.
 const newestGate = (log) => (Array.isArray(log) ? log.find((e) => plain(e) && e.kind === 'gate') : undefined);
 
 // The failure group: the newest gate run, when it failed.
@@ -728,7 +728,7 @@ export function failureOf(log) {
   return plain(newest) && newest.fail === true && str(newest.text) ? { text: clean(newest.text) } : undefined;
 }
 
-// Phase 08.8.1-09 L-06: the identity of the failure box's entry (its time and text), so the pane can tell a failure that newly appeared from one it already showed; none when the newest gate run did not fail.
+// The identity of the failure box's entry (its time and text), so the pane can tell a failure that newly appeared from one it already showed; none when the newest gate run did not fail.
 export function failureKey(log) {
   const newest = newestGate(log);
   return plain(newest) && newest.fail === true && str(newest.text) ? `${num(newest.at) ? newest.at : ''}\0${clean(newest.text)}` : undefined;
@@ -736,7 +736,7 @@ export function failureKey(log) {
 
 // The ticket tab: the head (title and stage bar), the failure box, then the review rounds, the criteria checklist and the session log, each only when the JSON holds it.
 // `now` is the epoch second of the draw. A message replaces all of it while the run is loading or failed. An off cell reads `<label> off`.
-// Phase 08.8.1-08 D-03, L-01: `motion` is `{ effects, burst?, columns? }`: `effects` a Set from effectsOf (empty while nothing runs), `burst` the finished-task burst `{ at, seed }`, `columns` the pane's width; the draw's frame time `nowMs` moves what the person switched on.
+// `motion` is `{ effects, burst?, columns? }`: `effects` a Set from effectsOf (empty while nothing runs), `burst` the finished-task burst `{ at, seed }`, `columns` the pane's width; the draw's frame time `nowMs` moves what the person switched on.
 export function ticketView({ ticket, now, nowMs = now * 1000, agents = [], waiting, room, settings = DEFAULT_SETTINGS, motion }) {
   const s = ticket?.state;
   if (s === undefined) return { message: ['Loading…'] };
@@ -748,16 +748,16 @@ export function ticketView({ ticket, now, nowMs = now * 1000, agents = [], waiti
   const failure = failed === undefined ? undefined : failMatch === null ? { head: 'Gate failed', text: failed.text } : { head: `Gate ${failMatch[1]} failed`, text: failMatch[2] ?? '' };
   const warned = warningRows(t.warnings);
   const fx = motion?.effects instanceof Set ? motion.effects : new Set();
-  // Phase 08.8.1-09 L-06: a failure the pane is flashing (`motion.flash`) says so, and only then
+  // A failure the pane is flashing (`motion.flash`) says so, and only then
   const flashed = (f) => (motion?.flash === true ? { ...f, flash: true } : f);
-  // Phase 08.8.1-09 L-01: with the ticker on, the newest log row carries the scrolled text of every row (the rows hold already cleaned texts)
+  // With the ticker on, the newest log row carries the scrolled text of every row (the rows hold already cleaned texts)
   const tickerWidth = Math.max(10, Math.min(120, Math.floor(num(motion?.columns) ? motion.columns : 64) - 10));
   const logOf = () => {
     const rows = logRows(t.log, now, room);
     if (!fx.has('ticker') || rows.length === 0) return rows;
     return rows.map((r, i) => (i === 0 ? { ...r, ticker: ticker(rows.map((x) => `${x.age} ${x.who} ${x.say}`), tickerWidth, nowMs) } : r));
   };
-  // Phase 08.8.1-07 L-01, L-02: the person's colours for each place of the tab, every one through drawColor; the stage track, the title and the criteria ids take a gradient where the style says so
+  // The person's colours for each place of the tab, every one through drawColor; the stage track, the title and the criteria ids take a gradient where the style says so
   const paint = (place, p) => drawColor(colorOf(place, settings, p));
   const colors = { now: paint('now', 0), agents: paint('agents', 0), bar: paint('bar', 0), log: paint('log', 0), tick: paint('tick', 0), wait: paint('wait', 0), fail: paint('fail', 0), criteria: paint('criteria', 0) };
   const title = clean(t.title);
@@ -772,9 +772,9 @@ export function ticketView({ ticket, now, nowMs = now * 1000, agents = [], waiti
           idColor: covered.has(c.id) ? drawColor(breathe(paint('criteria', i / all.length), nowMs)) : paint('criteria', i / all.length),
         }));
   const headOf = (rows) => (rows === undefined ? {} : { criteriaHead: { label: 'criteria', count: `${rows.filter((c) => c.tested).length} of ${rows.length} tested` } });
-  // L-01: the title's gradient flows while the effect is on
+  // The title's gradient flows while the effect is on
   const titleRun = fx.has('flow') ? flowRun(title, flowStops('title', settings), nowMs).map(({ ch, color }) => ({ ch, color: drawColor(color) })) : placeRun('title', title, settings);
-  // Phase 08.8.1 D-05: a not-committed ticket draws no stage, task count, progress bar or task row (the CLI's count is read from files git does not hold); a block a later plan adds goes into the tracked branch only.
+  // A not-committed ticket draws no stage, task count, progress bar or task row (the CLI's count is read from files git does not hold); a block added later goes into the tracked branch only.
   if (warned.notCommitted !== undefined) {
     const shown = criteriaOf(new Set(), new Set());
     return {
@@ -789,7 +789,7 @@ export function ticketView({ ticket, now, nowMs = now * 1000, agents = [], waiti
       ...(t.log === undefined ? {} : { log: logOf() }),
     };
   }
-  // L-01: the stage track's cells take the stage track's gradient, not the stage's own colour
+  // The stage track's cells take the stage track's gradient, not the stage's own colour
   const stages = pipelineOf(t).map((c, i, all) => ({ ...c, color: paint('stage', i / all.length), text: clean(c.state === 'off' ? `${c.label} off` : c.label) }));
   const rows = taskRows(t.tasks, t.now?.task);
   // how long each finished stage took, in the lane's order; in the tracked branch only, since the figures come from commits of the ticket's records
@@ -798,7 +798,7 @@ export function ticketView({ ticket, now, nowMs = now * 1000, agents = [], waiti
     .join(' · ');
   const bar = buildProgress(t);
   const isWaiting = plain(waiting) && num(waiting.since);
-  // Phase 08.8.1-09 L-06, D-03: while any effect is on (`motion.blinks`) the waiting line's diamond blinks and the line glows toward white, for the first BLINK_MS of a wait; then it stays lit and still
+  // While any effect is on (`motion.blinks`) the waiting line's diamond blinks and the line glows toward white, for the first BLINK_MS of a wait; then it stays lit and still
   const blinks = motion?.blinks === true;
   const glowing = isWaiting && blinks && nowMs - waiting.since < BLINK_MS;
   const waitColor = glowing && isHex(colors.wait) ? drawColor(mixHex(colors.wait, GLOW, pingpong(seconds(nowMs) * 0.8) * 0.6)) : colors.wait;
@@ -824,9 +824,9 @@ export function ticketView({ ticket, now, nowMs = now * 1000, agents = [], waiti
           counter,
           color: rollOn ? GLOW : colors.bar,
         };
-  // L-01: the sparkles of a finished task over the progress group, three rows of segments
+  // The sparkles of a finished task over the progress group, three rows of segments
   const sparks = fx.has('confetti') && plain(burst) ? sparkRows(sparkles(burst, nowMs, Math.max(10, Math.min(100, Math.floor(columns) - 4))), stopsOf(settings)) : undefined;
-  // Phase 08.8.1-09 L-01: the mission preset's heartbeat across the top of the tab (a taller glyph where a log entry of the last seconds happened) and the train on the stage track's current connector
+  // The mission preset's heartbeat across the top of the tab (a taller glyph where a log entry of the last seconds happened) and the train on the stage track's current connector
   const beat = fx.has('ecg') ? heartbeat(Math.max(20, Math.min(104, Math.floor(columns) - 2)), nowMs, t.log, nowMs, placeStops('stage', settings, 0.85)).map(({ ch, color }) => ({ ch, color: drawColor(color) })) : undefined;
   return {
     title,
@@ -836,19 +836,19 @@ export function ticketView({ ticket, now, nowMs = now * 1000, agents = [], waiti
     // issue 342: the stage track as one connected line; the train effect rides its current connector
     track: stageTrack(stages, { columns: motion?.columns, nowMs, effects: fx }),
     ...(times === '' ? {} : { times }),
-    // Phase 08.8.1 L-06: the NOW lines, in the tracked branch only; the first line is the waiting colour while the main loop waits for the person, else the live line's
+    // The NOW lines, in the tracked branch only; the first line is the waiting colour while the main loop waits for the person, else the live line's
     now: nowLines({ ticket: t, waiting, now: nowMs }).map((l, i) =>
       i === 0 ? { ...l, color: isWaiting ? waitColor : colors.now, ...(isWaiting ? { diamond } : {}), ...(fx.has('shimmer') && !isWaiting ? { run: shimmer(l.text, nowMs, placeStops('now', settings)).map(({ ch, color }) => ({ ch, color: drawColor(color) })) } : {}) } : l,
     ),
     ...(headTime === undefined ? {} : { headTime, headKey }),
-    // Phase 08.8.1 L-07: the task list and the build bar, in the tracked branch only (D-05: a not-committed ticket gets neither)
+    // The task list and the build bar, in the tracked branch only (a not-committed ticket gets neither)
     ...(rows.length === 0 ? {} : { tasks: rows }),
     ...(bar === undefined ? {} : { progress: bar }),
     ...(barRow === undefined ? {} : { barRow }),
     ...(sparks === undefined ? {} : { sparks }),
     ...(beat === undefined ? {} : { heartbeat: beat }),
-    // Phase 08.8.1 D-02: a plan changed after its gate passed keeps the stage track and shows its warning under it
-    // Phase 08.8.1 review WR-01: an untracked plan.md keeps the stage track and says under it that its commit is still to come
+    // A plan changed after its gate passed keeps the stage track and shows its warning under it
+    // An untracked plan.md keeps the stage track and says under it that its commit is still to come
     ...(warned.planUncommitted === undefined ? {} : { planUncommitted: warned.planUncommitted }),
     ...(warned.planChanged === undefined ? {} : { planChanged: warned.planChanged }),
     ...(failure === undefined ? {} : { failure: flashed(failure) }),
@@ -859,9 +859,9 @@ export function ticketView({ ticket, now, nowMs = now * 1000, agents = [], waiti
   };
 }
 
-// ---- Phase 08.8.1-07 L-01, L-02, L-03, L-04: each person's colours. The settings live in the mod's own `$.store` (probe row P3: persists), never in the repository. ----
+// ---- Each person's colours. The settings live in the mod's own `$.store` (it persists between sessions), never in the repository. ----
 
-// Sketch 004's presets: each is one gradient used as a single system. `custom` is the person's own three colours (from, via, to).
+// The presets: each is one gradient used as a single system. `custom` is the person's own three colours (from, via, to).
 export const PALETTES = {
   aurora: ['#e07a4f', '#f0907a', '#f08ca0', '#d98ad0', '#b49af2', '#8fb0f5', '#6cc7d9'],
   ember: ['#ff7a45', '#ff5f6d', '#ff8c5a', '#ffb347', '#ffd36e'],
@@ -873,7 +873,7 @@ export const PALETTES = {
 };
 export const PALETTE_NAMES = [...Object.keys(PALETTES), 'custom'];
 
-// The places a colour goes, with the gradient position each takes (sketch 004's ROLES); the done tick, the waiting line and the failure have no position, they take a fixed colour per preset.
+// The places a colour goes, with the gradient position each takes; the done tick, the waiting line and the failure have no position, they take a fixed colour per preset.
 export const PLACES = [
   { key: 'title', label: 'title', at: 0 },
   { key: 'stage', label: 'stage track', at: 0.15 },
@@ -904,7 +904,7 @@ export const EFFECTS = [
   { key: 'breathe', label: 'breathing criteria' },
 ];
 
-// The effects each motion level switches on (sketch 004's MOTIONS); `off` and `mine` start with none.
+// The effects each motion level switches on; `off` and `mine` start with none.
 export const PRESET_EFFECTS = {
   lively: ['shimmer', 'flow', 'comet', 'eq', 'typing', 'confetti', 'roll', 'breathe'],
   mission: ['ecg', 'train', 'orbit', 'ticker', 'confetti', 'roll', 'shimmer'],
@@ -913,7 +913,7 @@ export const PRESET_EFFECTS = {
 };
 const presetOf = (level) => Object.fromEntries((PRESET_EFFECTS[level] ?? []).map((k) => [k, true]));
 
-// L-02 (Ruling): the pane's background for the contrast check; the mod API offers no theme getter, so this is sketch 004's own.
+// The pane's background for the contrast check; the mod API offers no theme getter, so a fixed dark one stands for it.
 export const BACKGROUND = '#0b0c10';
 
 // The colour of the places that take no gradient position, per preset (each contrast-checked against BACKGROUND by a test).
@@ -948,7 +948,7 @@ const luminance = (hex) => {
   return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
 };
 
-// L-02 (Ruling): WCAG's contrast ratio of two `#rrggbb` colours, at least 3:1 (the figure for large and graphical text); anything that is no colour fails.
+// WCAG's contrast ratio of two `#rrggbb` colours, at least 3:1 (the figure for large and graphical text); anything that is no colour fails.
 export function contrastOk(fg, bg = BACKGROUND) {
   const a = isHex(fg);
   const b = isHex(bg);
@@ -960,7 +960,7 @@ export function contrastOk(fg, bg = BACKGROUND) {
 const defaults = () => ({ v: 1, palette: 'aurora', custom: ['#e07a4f', '#d98ad0', '#6cc7d9'], style: 'gradient', places: {}, marks: {}, motion: 'lively', effects: presetOf('lively') });
 export const DEFAULT_SETTINGS = defaults();
 
-// L-03, L-04 (T-08.8.1-20): the stored value read field by field. Anything missing, from another version or hand-edited into something invalid reads as that field's default; a failure or waiting colour that is too faint reads as `auto` (absent).
+// The stored value read field by field. Anything missing, from another version or hand-edited into something invalid reads as that field's default; a failure or waiting colour that is too faint reads as `auto` (absent).
 export function settingsOf(raw) {
   const d = defaults();
   if (!plain(raw) || raw.v !== 1) return d;
@@ -980,7 +980,8 @@ export function settingsOf(raw) {
     }
   }
   const motion = MOTIONS.includes(raw.motion) ? raw.motion : d.motion;
-  const effects = plain(raw.effects) ? Object.fromEntries(EFFECTS.filter(({ key }) => Object.hasOwn(raw.effects, key) && raw.effects[key] === true).map(({ key }) => [key, true])) : presetOf(motion);
+  // only `mine` uses the person's own switches, as effectsOf draws it; any other level shows its own set
+  const effects = motion === 'mine' && plain(raw.effects) ? Object.fromEntries(EFFECTS.filter(({ key }) => Object.hasOwn(raw.effects, key) && raw.effects[key] === true).map(({ key }) => [key, true])) : presetOf(motion);
   return {
     v: 1,
     palette: PALETTE_NAMES.includes(raw.palette) ? raw.palette : d.palette,
@@ -1020,8 +1021,8 @@ export function colorOf(place, settings, p) {
   return gradientAt(stopsOf(settings), settings.style === 'gradient' ? at + (num(p) ? p : 0) : at);
 }
 
-// Probe row P4 (hex: drawn, 2026-11-23): a Text with `color: '#rrggbb'` validates on `terminal` and `desktop`, so a checked hex colour is drawn as it is. Probe row P5 (signals: none in the API): no terminal is told apart, so there is no named-colour branch.
-// Every coloured Text of the ticket tab passes its colour through here: only a `#rrggbb` gets through, anything else draws no colour (T-08.8.1-21).
+// A Text with `color: '#rrggbb'` validates on `terminal` and `desktop` (checked by the plugin test kit, not seen on a screen), so a checked hex colour is drawn as it is. The mod API names no colour depth, so no terminal is told apart and there is no named-colour branch.
+// Every coloured Text of the ticket tab passes its colour through here: only a `#rrggbb` gets through, anything else draws no colour.
 export const drawColor = (hex) => isHex(hex);
 
 // A text drawn in a place's colour: one `{ ch, color }` per code point, the gradient spread over the text; one colour when the person gave the place one, chose the solid style or the place is a fixed one.
@@ -1035,11 +1036,11 @@ export function placeRun(place, text, settings, offset = 0) {
   return [...text].map((ch) => ({ ch, color }));
 }
 
-// ---- Phase 08.8.1-07 task 2: the checked edits of the settings and the rows the view draws ----
+// ---- The checked edits of the settings and the rows the view draws ----
 
 const REFUSED = 'a colour is #rrggbb, e.g. #e07a4f';
 
-// L-02 (T-08.8.1-21, T-08.8.1-22): a person's text for one place. `{ settings }` is the new value, `{ refused }` alone leaves the settings as they were (not `#rrggbb`), and a failure or waiting colour under 3:1 against `bg` gives both: the place is reset to `auto`, so neither the faint colour nor an earlier custom one is kept.
+// A person's text for one place. `{ settings }` is the new value, `{ refused }` alone leaves the settings as they were (not `#rrggbb`), and a failure or waiting colour under 3:1 against `bg` gives both: the place is reset to `auto`, so neither the faint colour nor an earlier custom one is kept.
 export function setPlace(settings, key, text, bg = BACKGROUND) {
   const t = String(text ?? '').trim().toLowerCase();
   const rest = Object.fromEntries(Object.entries(settings.places).filter(([k]) => k !== key));
@@ -1080,7 +1081,7 @@ export function setMark(settings, key, text) {
   return { settings: { ...settings, marks: mark === '' ? rest : { ...rest, [key]: mark } } };
 }
 
-// L-02: one of the custom palette's three colours (from, via, to); a good one makes `custom` the palette.
+// One of the custom palette's three colours (from, via, to); a good one makes `custom` the palette.
 export function setCustom(settings, i, text) {
   const hex = isHex(text);
   if (hex === undefined || !(i >= 0 && i < settings.custom.length)) return { refused: REFUSED };
@@ -1090,7 +1091,7 @@ export function setCustom(settings, i, text) {
 export const setPalette = (settings, name) => (PALETTE_NAMES.includes(name) ? { ...settings, palette: name } : settings);
 export const setStyle = (settings, style) => (style === 'gradient' || style === 'solid' ? { ...settings, style } : settings);
 
-// L-01, L-03: a motion level sets the effects to its set; `mine` is only ever reached by switching a single effect.
+// A motion level sets the effects to its set; `mine` is only ever reached by switching a single effect.
 export const setMotion = (settings, level) => (Object.hasOwn(PRESET_EFFECTS, level) ? { ...settings, motion: level, effects: presetOf(level) } : settings);
 
 export function toggleEffect(settings, key) {
@@ -1119,16 +1120,16 @@ export function settingsView(settings) {
   };
 }
 
-// ---- Phase 08.8.1-08 D-03, L-01: motion. Every effect is a pure function of the frame time (epoch milliseconds, never read here) and the state the draw hands it. ----
+// ---- Motion. Every effect is a pure function of the frame time (epoch milliseconds, never read here) and the state the draw hands it. ----
 
-// Probe row P6 (2026-11-23): `- P6 rate: 12 not measured` (the owner did not run the live rows, so no CPU number or smooth/stutter answer exists). Motion therefore starts at 12 frames a second.
-// Guard: D-03's step-down (12 to 6 a second, then the costliest effects named in CUT_EFFECTS, in the order of 08.8.1-08's cut Ruling) is applied from the UAT's first line, before release (08.8.1-12): that line measures the real pane with cpu.ps1 and, if it fails, the release waits for a follow-up that lowers this number.
+// Motion starts at 12 frames a second without a measurement: no CPU number and no answer on smooth or stuttering typing was taken from a real pane.
+// The limit is about 5% of one CPU core while something animates, with no stutter while typing in the chat. Over it, lower this from 12 to 6 a second; still over, name the costliest effects in CUT_EFFECTS (those with the most Text nodes a frame first).
 export const FRAME_RATE = 12;
 
-// Effects the probe cut: never drawn, whatever the person chose. Empty: P6 reads `12 not measured`, so no cost per effect exists to rank them by; the UAT's first line decides any cut (see FRAME_RATE).
+// Effects cut for their cost: never drawn, whatever the person chose. Empty: no cost per effect was measured, so there is nothing to rank them by (see FRAME_RATE).
 export const CUT_EFFECTS = [];
 
-// Probe row P7 (2026-11-23): `- P7 desktop: not observed` (the owner did not open the Desktop Code tab). A pane that does not redraw on its timer would freeze an effect mid-frame, so a `static` answer would set this false; `not observed` keeps motion on, at most 10 frames a second, and the UAT's Desktop line checks it (a wrong answer there is fixed by setting this false before release).
+// Nobody has watched whether the Desktop Code tab redraws a pane on its timer. A pane that does not redraw would freeze an effect mid-frame: if Desktop is seen to do that, set this false. Until then motion stays on there, at most 10 frames a second.
 export const DESKTOP_MOTION = true;
 
 // The effects this person's motion level (or, under `mine`, their switches) turns on for a surface, less CUT_EFFECTS; a surface other than the terminal draws none while DESKTOP_MOTION is false. Motion `off` is empty.
@@ -1171,14 +1172,14 @@ const pingpong = (x) => {
   return p <= 1 ? p : 2 - p;
 };
 
-// The title's gradient flowing: the same stops as the still title, shifted back and forth with the time (sketch 004's flowText); one `{ ch, color }` per code point.
+// The title's gradient flowing: the same stops as the still title, shifted back and forth with the time; one `{ ch, color }` per code point.
 export function flowRun(text, stops, t) {
   const chars = [...text];
   const shift = seconds(t) * 0.25;
   return chars.map((ch, i) => ({ ch, color: gradientAt(stops, Math.min(0.9999, pingpong((i / chars.length) * 0.9 + shift))) }));
 }
 
-// The empty track of the comet bar and the colour the breathing criteria dim to (sketch 004's faint greys).
+// The empty track of the comet bar and the colour the breathing criteria dim to (two faint greys).
 const TRACK = '#2c2e3b';
 const DIM = '#474a5c';
 
@@ -1307,7 +1308,7 @@ export function agentMotion(row, entry, fx, now, index = 0) {
   };
 }
 
-// ---- Phase 08.8.1-09 L-01: the mission preset's effects, pure functions of the frame time like the lively ones ----
+// ---- The mission preset's effects, pure functions of the frame time like the lively ones ----
 
 // The heartbeat line: one cell is HEART_STEP seconds of history, the newest at the right, a beat every HEART_BEAT seconds.
 export const HEART_STEP = 0.07;
@@ -1340,7 +1341,7 @@ export function heartbeat(width, t, events, now, stops = PALETTES.aurora) {
 export function stageTrack(stages, { columns, nowMs, effects } = {}) {
   const list = (Array.isArray(stages) ? stages : []).filter((c) => plain(c) && str(c.key));
   const fx = effects instanceof Set ? effects : new Set();
-  // review WR-03: a cut name keeps its `off`: `p off`
+  // A cut name keeps its `off`: `p off`
   const nameOf = (c, short) => clean(short && c.state !== 'current' ? (c.state === 'off' ? `${c.key.slice(0, 1)} off` : c.key.slice(0, 1)) : c.state === 'off' ? `${c.key} off` : c.key);
   const cols = num(columns) ? columns : 64;
   const gaps = Math.max(1, list.length - 1);
@@ -1361,7 +1362,7 @@ export function stageTrack(stages, { columns, nowMs, effects } = {}) {
     if (!tight) put(' ');
     if (passed) put('━'.repeat(seg), c.color);
     else if (current) {
-      // review WR-02: the marker sits mid-connector like the head ✦ and never moves; only the train (one of the twelve Lab switches) moves along it
+      // The marker sits mid-connector like the head ✦ and never moves; only the train (one of the twelve switches) moves along it
       const at = fx.has('train') ? Math.floor(s * 6) % seg : Math.floor(seg / 2);
       if (fx.has('train')) {
         if (at > 0) put('━'.repeat(at), c.color);
@@ -1377,7 +1378,7 @@ export function stageTrack(stages, { columns, nowMs, effects } = {}) {
   return out;
 }
 
-// How long a wait keeps blinking, and how long a newly appeared gate failure flashes. D-03: after these nothing animates, so the frame timer can stop.
+// How long a wait keeps blinking, and how long a newly appeared gate failure flashes. After these nothing animates, so the frame timer can stop.
 export const BLINK_MS = 600_000;
 export const FLASH_MS = 1500;
 

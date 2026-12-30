@@ -10,7 +10,7 @@ import { cleanup, makeEmptyRepo, run, writeFiles } from './helpers/repo.js';
 import { must, reviewed, should } from './helpers/review-budget.js';
 
 const WHY = 'the caller trims the input first';
-const VERBS = 'a fresh accord-judge checks each new Must or Should before any fix (D-11)';
+const VERBS = 'a fresh accord-judge checks each new Must or Should before any fix';
 const OFF = CONFIG.replace('  mode: outcome\n', '  mode: outcome\n  judge: off\n');
 const ON = CONFIG.replace('  mode: outcome\n', '  mode: outcome\n  judge: on\n');
 
@@ -60,6 +60,7 @@ it('risk:regression review.judge on, and the key absent, keep the refusal of a f
       const round = await run(['round', 'T-1'], repo);
       expect(round.code).toBe(1);
       expect(round.out).toBe(`refused: 1.1 needs a verdict: ${VERBS}\n`);
+      expect(round.out).not.toContain('(D-');
       const brief = await run(['brief', 'T-1', '--fix', findingsFile()], repo);
       expect(brief.code).toBe(2);
       expect(brief.err).toContain(`1.1 needs a verdict: ${VERBS}`);

@@ -190,7 +190,7 @@ function budgetState(cycle: RoundCycle, allowances: Allowance[], deferred: Reado
   const denied = (p: number): string => {
     const s = stopAt(p - 1);
     if (s !== undefined) return `after the stop at round ${s}`;
-    return f !== undefined && p > f ? "past the final review's one fix and one re-check (D-15)" : `past the budget of ${rules.cap} review rounds (D-06)`;
+    return f !== undefined && p > f ? "past the final review's one fix and one re-check" : `past the budget of ${rules.cap} review rounds`;
   };
   const cap = f !== undefined ? f + 1 : N >= end && stopAt(N) === undefined ? end + 2 : end;
   return { cap: Math.max(cap, ...allowances.map((a) => a.after + a.n)), allowed, stopAt, kindOf, denied };
@@ -500,7 +500,7 @@ export function recordProblems(snapshot: RepoSnapshot, id: string, kind: RoundKi
       for (const f of cycle.rounds[1]?.findings ?? []) {
         if (listed.length === 0 || f.risk !== undefined || (f.carried?.round === 1 && listed.includes(f.carried.n))) continue;
         const named = listed.map((n) => `1.${n}`).join(', ');
-        add(f.line, `finding ${f.n === undefined ? '' : `2.${f.n} `}of round 2${rec.cycles.length > 1 ? ` of cycle ${c + 1}` : ''} carries no risk mark and repeats none of ${named}: a re-check round covers only the risk findings it names (D-01), so it is taken out of the record: "${f.text}"`);
+        add(f.line, `finding ${f.n === undefined ? '' : `2.${f.n} `}of round 2${rec.cycles.length > 1 ? ` of cycle ${c + 1}` : ''} carries no risk mark and repeats none of ${named}: a re-check round covers only the risk findings it names, so it is taken out of the record: "${f.text}"`);
       }
     });
   }
@@ -711,7 +711,7 @@ function nextRoundOf(snapshot: RepoSnapshot, id: string, kind: RoundKind): Round
     !d01
       ? `the cap of ${st.cap} approach critique rounds`
       : isOnce(rules)
-        ? `the one ${NOUN[kind]} round${st.cap > 1 ? ' and its one re-check' : ''} of D-01 (more rounds only from strictness.rounds.${kind} in accord/config.yml)`
+        ? `the one ${NOUN[kind]} round${st.cap > 1 ? ' and its one re-check' : ''} (more rounds only from strictness.rounds.${kind} in accord/config.yml)`
         : `the cap of ${st.cap} ${NOUN[kind]} rounds that strictness.rounds.${kind} sets`;
   const unlisted = (): Pick<RoundAnswer, 'findings' | 'blocking'> => ({ findings: openFindings(cyc, closedOf(snapshot, id, kind, k - 1)), blocking: blockingFindings(cyc) });
   // ST-LN-91 D-22: an ended capped loop (a verdict, a round with no findings, round 3 asked) still refuses the approval while a data-loss or
@@ -742,7 +742,7 @@ function nextRoundOf(snapshot: RepoSnapshot, id: string, kind: RoundKind): Round
   const pending =
     awaiting.length === 0
       ? []
-      : [`the fixes ${awaiting.join(', ')} still wait for their re-review (D-17): no verdict before a round not headed (added code round 1) answers them; past the cap that round needs the owner's Ruling allowing it`];
+      : [`the fixes ${awaiting.join(', ')} still wait for their re-review: no verdict before a round not headed (added code round 1) answers them; past the cap that round needs the owner's Ruling allowing it`];
   const stop = (reasons: string[], s: number, extra: Partial<RoundAnswer> = {}): RoundAnswer => ({
     ...base,
     kind: 'stop',
@@ -777,7 +777,7 @@ function nextRoundOf(snapshot: RepoSnapshot, id: string, kind: RoundKind): Round
     const s = past && st.denied === undefined ? p - 1 : (st.stopAt(p - 1) ?? p - 1);
     // Phase 10 D-01: an approach round a team's cap allows, run after a round whose count did not fall, is refused: the approach loop has no stop, only the refusal.
     if (capped && d01) {
-      const reason = `${countReason(s)} (D-01), and round ${p} of cycle ${k} ran after it`;
+      const reason = `${countReason(s)}, and round ${p} of cycle ${k} ran after it`;
       return blockedRefusal(reason) ?? { ...refuseCap(reason), cycle: k, round: L, cap: st.cap, ...unlisted() };
     }
     const why = st.denied !== undefined ? st.denied(p) : past ? `past the cap of ${st.cap} rounds` : `after the stop at round ${s}`;
@@ -857,7 +857,7 @@ function nextRoundOf(snapshot: RepoSnapshot, id: string, kind: RoundKind): Round
     // ST-LN-91 D-22: an open data-loss or security finding is no risk to approve with.
     // Phase 10 D-01: an approach round a team's cap would allow, but for the count that did not fall, is refused for that reason and not as past the cap.
     const lead =
-      capped && d01 && p <= st.cap && counted !== undefined ? `${countReason(counted)} (D-01)` : `round ${p} of cycle ${k} is past ${capWords()}, which no Ruling raises`;
+      capped && d01 && p <= st.cap && counted !== undefined ? countReason(counted) : `round ${p} of cycle ${k} is past ${capWords()}, which no Ruling raises`;
     const blocked = blockedRefusal(lead);
     if (blocked !== undefined) return blocked;
     return {
@@ -880,9 +880,9 @@ function nextRoundOf(snapshot: RepoSnapshot, id: string, kind: RoundKind): Round
       budgetKind === 'count' || (budgetKind === undefined && byCount)
         ? countReason(s)
         : budgetKind === 'cap'
-          ? `round ${s} of cycle ${k} still reports a Should or a Must, and the budget of ${rules.cap} review rounds (D-06) is used: a further round needs the owner`
+          ? `round ${s} of cycle ${k} still reports a Should or a Must, and the budget of ${rules.cap} review rounds is used: a further round needs the owner`
           : budgetKind === 'final'
-            ? `round ${s} of cycle ${k}, the re-check of the final review, still reports a Should or a Must: the final review's one fix and one re-check (D-15) are used`
+            ? `round ${s} of cycle ${k}, the re-check of the final review, still reports a Should or a Must: the final review's one fix and one re-check are used`
             : `round ${s} of cycle ${k} still reports a Should or a Must, and from round 3 such a round stops the loop`,
     ];
     if (st.kindOf === undefined && L >= st.cap) reasons.push(`the cap of ${st.cap} rounds in cycle ${k} is reached`);
@@ -912,11 +912,11 @@ export function roundText(answer: RoundAnswer): string {
       (answer.planKind === undefined ? '' : `Kind: ${answer.planKind}\n`) +
       `Cycle: ${answer.cycle}\n` +
       (answer.checker === true ? 'Critics: plan checker\n' : '') +
-      (answer.recheck === undefined ? '' : `Re-check: ${answer.recheck.join(', ')}: a fresh critic re-checks only these fixes (D-01)\n`) +
+      (answer.recheck === undefined ? '' : `Re-check: ${answer.recheck.join(', ')}: a fresh critic re-checks only these fixes\n`) +
       (answer.addedCode === true ? `Added code: head round ${answer.round} as ## Round ${answer.round} head <sha> (added code round 1)\n` : '') +
       (answer.reReview === undefined
         ? ''
-        : `Re-review: ${answer.reReview.join(', ')}: a round not headed (added code round 1) re-checks these fixes and answers each; no verdict before it does (D-17)\n`) +
+        : `Re-review: ${answer.reReview.join(', ')}: a round not headed (added code round 1) re-checks these fixes and answers each; no verdict before it does\n`) +
       (answer.model === undefined ? '' : `Fix executor model: ${answer.model}\n`) +
       answer.reasons.map((r) => `Note: ${r}\n`).join('') +
       lensLines(answer).join('')
@@ -940,7 +940,7 @@ export function roundText(answer: RoundAnswer): string {
   const out = ['stop: report to owner'];
   for (const r of answer.reasons) out.push(`Reason: ${r}`);
   if (answer.reReview !== undefined) {
-    out.push(`Re-review: ${answer.reReview.join(', ')}: no verdict before a round not headed (added code round 1) answers these fixes (D-17); past the cap, only after the owner's Ruling below allows that round`);
+    out.push(`Re-review: ${answer.reReview.join(', ')}: no verdict before a round not headed (added code round 1) answers these fixes; past the cap, only after the owner's Ruling below allows that round`);
   }
   for (const f of answer.findings ?? []) out.push(`Findings of round ${f.round}:`, ...f.lines);
   if (answer.intentHint !== undefined && answer.intentHint.length > 0) {
@@ -961,7 +961,7 @@ export function roundText(answer: RoundAnswer): string {
     `To accept the open findings: end ${file} with the line verdict: accepted-by-owner "<the owner's sentence>"` +
       (answer.reReview === undefined ? '' : ' (it answers no fix still waiting for its re-review: allow that round instead)'),
     answer.once === true
-      ? `More rounds come only from strictness.rounds.${answer.record} in accord/config.yml (D-01): no Ruling in the ledger raises the cap`
+      ? `More rounds come only from strictness.rounds.${answer.record} in accord/config.yml: no Ruling in the ledger raises the cap`
       : `To allow more rounds: add under ## Rulings in the ledger: Ruling: the owner allows <n> more ${noun} rounds after round ${answer.allowAfter ?? answer.round} of cycle ${answer.cycle} — "<the owner's sentence>" — <cost if wrong>`,
   );
   if (answer.once === true) {

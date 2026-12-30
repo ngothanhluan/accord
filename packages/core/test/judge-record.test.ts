@@ -14,7 +14,7 @@ const OWNER = 'owner: "the owner keeps the guard: the export is a copy"';
 /** A version 2 review finding line of the sandbox record; a finding of round 2 or later rests on a ticket line. */
 const f = (severity: 'Must' | 'Should' | 'Nice', n: number, state: string, ...marks: string[]): string =>
   `${severity} ${n} [patch]: the comma is not quoted — src/a.ts:4 — ${state}${['rests on: ac-1', ...marks].map((m) => ' — ' + m).join('')}`;
-const verdictVerbs = 'a fresh accord-judge checks each new Must or Should before any fix (D-11)';
+const verdictVerbs = 'a fresh accord-judge checks each new Must or Should before any fix';
 
 interface Opts {
   pin?: string;
@@ -97,6 +97,7 @@ it('risk:regression a new Must or Should with no judge verdict is refused by nam
   const answer = nextRound(bare, 'T-1', 'review');
   expect(answer.kind).toBe('refused');
   expect(roundText(answer)).toBe(`refused: 1.1 needs a verdict: ${verdictVerbs}\n`);
+  expect(roundText(answer)).not.toContain('(D-');
   for (const verdict of ['judge: holds', 'judge: unclear']) {
     const judged = repo([[f('Must', 1, 'open', verdict)]]);
     expect(judgeProblems(judged, 'T-1'), verdict).toEqual([]);

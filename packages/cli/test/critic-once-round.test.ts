@@ -31,7 +31,7 @@ const PL_ONE = rec(['1. Should — task 1 drops a header — fixed — rests on:
 const LOSS = '2. Must — the export overwrites the old file — fixed — risk: data-loss';
 const AP_RISK = rec(['1. Should — the impact list misses a caller — fixed', LOSS]);
 const PL_RISK = rec(['1. Should — task 1 drops a header — fixed — rests on: ac-1', LOSS]);
-const RECHECK = 'Re-check: 1.2: a fresh critic re-checks only these fixes (D-01)\n';
+const RECHECK = 'Re-check: 1.2: a fresh critic re-checks only these fixes\n';
 
 it('risk:regression accord round --approach gives round 1 of 1 to a ticket claimed at 0.24.0 (10-ac-3, D-01)', async () => {
   const repo = claimed('0.24.0');
@@ -48,7 +48,8 @@ it('risk:regression accord round --approach refuses an ordinary round 2 and name
     const answer = await run(['round', 'T-1', '--approach'], repo);
     expect(answer.code).toBe(1);
     expect(answer.out.startsWith('refused:')).toBe(true);
-    expect(answer.out.split('\n')[0]).toContain('D-01');
+    expect(answer.out.split('\n')[0]).toContain('the one approach critique round (more rounds only from strictness.rounds.approach in accord/config.yml)');
+    expect(answer.out).not.toContain('(D-');
     expect(answer.out).toContain('one approach critique round');
     expect(answer.out).toContain('Findings still open: none');
     expect(answer.out).not.toContain('stop: report to owner');
@@ -81,7 +82,8 @@ it('risk:regression accord round --plan refuses an ordinary round 2: the loop en
     const answer = await run(['round', 'T-1', '--plan'], repo);
     expect(answer.code).toBe(1);
     expect(answer.out.startsWith('refused:')).toBe(true);
-    expect(answer.out.split('\n')[0]).toContain('D-01');
+    expect(answer.out.split('\n')[0]).toContain('the one plan critique round (more rounds only from strictness.rounds.plan in accord/config.yml)');
+    expect(answer.out).not.toContain('(D-');
     expect(answer.out).toContain('plan approval');
     expect(answer.out).toContain('1. Should — task 1 drops a header — open — rests on: ac-1');
     expect(answer.out).not.toContain('stop: report to owner');
@@ -120,7 +122,8 @@ it('risk:regression a re-check round admits only the risk findings it names, and
     commitMsg(approach, 'T-1 re-check');
     const ended = await run(['round', 'T-1', '--approach'], approach);
     expect(ended.code).toBe(1);
-    expect(ended.out.split('\n')[0]).toContain('D-01');
+    expect(ended.out.split('\n')[0]).toContain('the one approach critique round and its one re-check (more rounds only from strictness.rounds.approach');
+    expect(ended.out).not.toContain('(D-');
     expect(ended.out).not.toContain('Round: 3');
   } finally {
     cleanup(approach);

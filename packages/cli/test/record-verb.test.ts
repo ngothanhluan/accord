@@ -45,10 +45,11 @@ it('risk:regression accord record round writes the approach critique round from 
     // the verb commits nothing and touches no file but the one record
     expect(gitRun(repo, 'rev-parse', 'HEAD')).toBe(before);
     expect(gitRun(repo, 'status', '--porcelain', '--untracked-files=all').trim().split('\n').sort()).toEqual([`?? ${APPROACH}`, '?? reply.md']);
-    // the record reads: the one-round answer of D-01 comes first, a record problem would be named instead
+    // the record reads: the one-round answer comes first, a record problem would be named instead
     const next = await run(['round', 'T-1', '--approach'], repo);
     expect(next.code).toBe(1);
-    expect(next.out.split('\n')[0]).toContain('D-01');
+    expect(next.out.split('\n')[0]).toContain('the one approach critique round (more rounds only from strictness.rounds.approach');
+    expect(next.out).not.toContain('(D-');
     expect(next.out).not.toContain('cannot be read');
   } finally {
     cleanup(repo);

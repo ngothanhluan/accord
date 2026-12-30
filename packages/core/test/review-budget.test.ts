@@ -64,7 +64,8 @@ it('risk:regression a budget stop before a fourth round: three rounds whose coun
   expect(answer.kind).toBe('stop');
   expect(answer.round).toBe(3);
   expect(answer.reasons.join('\n')).toContain('budget of 3 review rounds');
-  expect(answer.reasons.join('\n')).toContain('D-06');
+  expect(answer.reasons.join('\n')).toContain('budget of 3 review rounds is used');
+  expect(answer.reasons.join('\n')).not.toContain('(D-');
   const text = roundText(answer);
   expect(text.startsWith('stop: report to owner\n')).toBe(true);
   expect(text).toContain(should(1));
@@ -149,20 +150,23 @@ it('risk:regression after a budget of three clean rounds the final review is all
   // a sixth round runs past the final review's one fix and one re-check, and no owner Ruling allows it
   const sixth = nextRound(repo({ review: v2([...used, { final: shoulds(1) }, shoulds(0), shoulds(0)]) }), 'T-1', 'review');
   expect(sixth.kind).toBe('stop');
-  expect(sixth.reasons.join('\n')).toContain("past the final review's one fix and one re-check (D-15)");
+  expect(sixth.reasons.join('\n')).toContain("past the final review's one fix and one re-check");
+  expect(sixth.reasons.join('\n')).not.toContain('(D-');
   // an owner allowance Ruling allows it
   expect(nextRound(repo({ review: v2([...used, { final: shoulds(1) }, shoulds(1), shoulds(0)]), ledger: allow(1, 5) }), 'T-1', 'review').kind).not.toBe('next');
   expect(nextRound(repo({ review: v2([...used, { final: shoulds(1) }, shoulds(1)]), ledger: allow(1, 5) }), 'T-1', 'review')).toMatchObject({ kind: 'next', round: 6 });
   // an ordinary fourth round, not headed (final review), is past the budget
   const ordinary = nextRound(repo({ review: v2([...used, shoulds(0)]) }), 'T-1', 'review');
-  expect(ordinary.reasons.join('\n')).toContain('past the budget of 3 review rounds (D-06)');
+  expect(ordinary.reasons.join('\n')).toContain('past the budget of 3 review rounds');
+  expect(ordinary.reasons.join('\n')).not.toContain('(D-');
 });
 
 it('risk:regression a Must or Should still open after the re-check of the final review is a stop that names its one fix and one re-check as used (10-ac-30, D-15)', () => {
   const answer = nextRound(repo({ review: v2([shoulds(1), NONE_ROUND, { final: shoulds(1) }, shoulds(1)]) }), 'T-1', 'review');
   expect(answer.kind).toBe('stop');
   expect(answer.round).toBe(4);
-  expect(answer.reasons.join('\n')).toContain("the final review's one fix and one re-check (D-15) are used");
+  expect(answer.reasons.join('\n')).toContain("the final review's one fix and one re-check are used");
+  expect(answer.reasons.join('\n')).not.toContain('(D-');
   expect(roundText(answer)).toContain('stop: report to owner');
 });
 

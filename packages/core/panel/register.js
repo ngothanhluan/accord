@@ -1,6 +1,6 @@
 import { actionFor, agentMotion, agentRows, answerLine, BACKGROUND, BLINK_MS, BURST_MS, briefTask, cells, clean, currentOf, cutCells, detailOutcome, detailView, effectsOf, failure, failureKey, FLASH_MS, flashOn, FRAME_RATE, isAccordAgent, layoutOf, outcome, ROLL_MS, runsAccord, setCustom, setMark, setMotion, setPalette, setPlace, setStyle, settingsOf, settingsView, tabLabels, tabParts, tabRows, ticketView, toggleEffect, toolLabel, view, widgetView } from './view.js';
 
-// Phase 08.7 D-02, probe row A3 (headless session of 2026-11-23): the `$.agent.list()` entry joins a subagent event by its `id`, which equals the event's `agentId`.
+// The `$.agent.list()` entry joins a subagent event by its `id`, which equals the event's `agentId` (seen in a headless session; the list of a real terminal session was not read).
 const LIST_ID_KEY = 'id';
 const ROSTER_MAX = 50;
 
@@ -8,23 +8,23 @@ let state;
 let query = '';
 // the open ticket detail, undefined while the dashboard shows
 let detail;
-// Phase 08.7 D-10: the lane ticket this worktree claimed, `{ id, state }` with the `show` result in state; undefined when the dashboard names none
+// The lane ticket this worktree claimed, `{ id, state }` with the `show` result in state; undefined when the dashboard names none
 let ticket;
-// Phase 08.7 D-03: the tab the person pressed, 'ticket' or 'dashboard'; undefined until one is pressed
+// The tab the person pressed, 'ticket' or 'dashboard'; undefined until one is pressed
 let picked;
-// Phase 08.7 D-02: set once the pane was opened in this session (by start or by /accord-panel); until then no subagent event reads an agent list or draws anything
+// Set once the pane was opened in this session (by start or by /accord-panel); until then no subagent event reads an agent list or draws anything
 let active = false;
-// Phase 08.7 D-06: `/accord-panel` is registered once per session, at every session start whatever the surface
+// `/accord-panel` is registered once per session, at every session start whatever the surface
 let commandReady = false;
-// Phase 08.7 D-01, D-02: the accord agents this mod saw start, `agentId` -> `{ type, startTime, state, running, unsure?, durationMs?, endTime? }`, `state` one of running, waiting, done and failed (`running` holds for the first two); display only, never a label or a description
+// The accord agents this mod saw start, `agentId` -> `{ type, startTime, state, running, unsure?, durationMs?, endTime? }`, `state` one of running, waiting, done and failed (`running` holds for the first two); display only, never a label or a description
 const roster = new Map();
-// Phase 08.8.1 L-06: set while the main loop waits for the person (its turn ended, or its AskUserQuestion call is open), `{ since, line? }`; display only
+// Set while the main loop waits for the person (its turn ended, or its AskUserQuestion call is open), `{ since, line? }`; display only
 let waiting;
-// Phase 08.8.1-07 L-03: this person's settings, read from the mod's own `$.store` when the pane opens (the defaults when it holds none or the read fails); the settings view edits this value and Save keeps it
+// This person's settings, read from the mod's own `$.store` when the pane opens (the defaults when it holds none or the read fails); the settings view edits this value and Save keeps it
 let settings = settingsOf(undefined);
 // whether the settings view shows in place of the tab's content
 let settingsOpen = false;
-// Phase 08.8.1-07 L-02: the text typed into a settings field until it is submitted, by the field's key, and the newest refusal `{ key, text }`
+// The text typed into a settings field until it is submitted, by the field's key, and the newest refusal `{ key, text }`
 let drafts = {};
 // How often Enter was pressed in each text field. The host empties a field on Enter and fills it again only when the value drawn differs from the one drawn last under the same key, and the pane draws every typed letter,
 // so the kept text would never come back: each Enter gives the field a new key (seen live in Claude Code 2.1.358; the keyboard focus stays on the field).
@@ -34,12 +34,12 @@ const noteEnter = (key) => {
   entered[key] = (entered[key] ?? 0) + 1;
 };
 let notice;
-// Phase 08.8.1-08 D-03: the one redraw timer, `{ timer, ms }`; undefined while nothing runs or plays
+// The one redraw timer, `{ timer, ms }`; undefined while nothing runs or plays
 let frame;
-// Phase 08.8.1-08 L-01: the burst a finished task started, `{ at, seed, from, to }`, and how many have started (a seed's variety); display only
+// The burst a finished task started, `{ at, seed, from, to }`, and how many have started (a seed's variety); display only
 let burst;
 let burstSeq = 0;
-// Phase 08.8.1-09 L-06: the time a failed gate entry newly appeared, `{ at }`; the failure box flashes for FLASH_MS from it. Display only.
+// The time a failed gate entry newly appeared, `{ at }`; the failure box flashes for FLASH_MS from it. Display only.
 let failFlash;
 // the surfaces the pane has been drawn on in this session; a draw off the terminal caps the rate at 10 a second
 const drawn = new Set();
@@ -47,7 +47,7 @@ let debounce;
 // whether the host's `$.agent.list()` answered with a list at its last call; the agents block is drawn only then. The host's nouns are only ever called (a call that throws means the host lacks the noun), never read as values.
 let listing = false;
 
-// Phase 08.8.1-07 L-03, L-04: one read of the person's settings; a store that is missing, throws or holds anything invalid gives the defaults, field by field
+// One read of the person's settings; a store that is missing, throws or holds anything invalid gives the defaults, field by field
 async function loadSettings($) {
   try {
     settings = settingsOf(await $.store.get('settings'));
@@ -73,7 +73,7 @@ function redraw($) {
   }
 }
 
-// Phase 08.8.1 IN-01: the pane is display only; a throw from the host inside an awaited call never stops the event's chain
+// The pane is display only; a throw from the host inside an awaited call never stops the event's chain
 async function guarded(work) {
   try {
     await work();
@@ -85,7 +85,7 @@ async function guarded(work) {
 // the same for the redraws the loaders and the hooks await
 const invalidate = ($) => guarded(() => $.ui.invalidate('ui.render'));
 
-// Phase 08.8.1 D-01, L-06 (probe row P1): a subagent's tool call sets its roster row's last tool and, from the report path it reads or writes, its task. Only the label and a number are kept.
+// A subagent's tool call sets its roster row's last tool and, from the report path it reads or writes, its task. Only the label and a number are kept.
 function noteTool($, e) {
   const agent = roster.get(e.agentId);
   if (agent === undefined || !agent.running) return;
@@ -98,7 +98,7 @@ function noteTool($, e) {
   const label = toolLabel(e);
   if (label !== undefined && label !== agent.tool) {
     agent.tool = label;
-    // Phase 08.8.1-08 L-01: the time the label changed, so the typed activity line types it from there
+    // The time the label changed, so the typed activity line types it from there
     agent.toolAt = Date.now();
     changed = true;
   }
@@ -113,16 +113,16 @@ function noteTool($, e) {
 const shownTab = () => (ticket === undefined ? 'dashboard' : (picked ?? 'ticket'));
 const runningAgents = () => [...roster.values()].filter((a) => a.running).length;
 
-// Phase 08.8.1-08 D-03: the one redraw timer. It exists only while the ticket tab shows (no widget, settings view closed) and an accord agent runs; at FRAME_RATE a second (at most 10 off the terminal) while any effect is on,
+// The one redraw timer. It exists only while the ticket tab shows (no widget, settings view closed) and an accord agent runs; at FRAME_RATE a second (at most 10 off the terminal) while any effect is on,
 // else once a second for the running agents' clocks. Nothing running means no timer at all. One timer at a time, cancelled when no longer wanted or when its period changes; a host without `$.clock` gets none.
 function ensureFrames($, widget = false) {
   const surfaces = drawn.size === 0 ? ['terminal'] : [...drawn];
   const effects = new Set(surfaces.flatMap((s) => [...effectsOf(settings, s)]));
   const moving = effects.size > 0;
   const rate = surfaces.some((s) => s !== 'terminal') ? Math.min(FRAME_RATE, 10) : FRAME_RATE;
-  // Phase 08.8.1-08 L-01: a burst keeps the timer for as long as an effect it drives (sparkles, the rolling counter) is on
+  // A burst keeps the timer for as long as an effect it drives (sparkles, the rolling counter) is on
   const bursting = burst !== undefined && Date.now() - burst.at < (effects.has('confetti') ? BURST_MS : effects.has('roll') ? ROLL_MS : 0);
-  // Phase 08.8.1-09 D-03, L-06: a blink (the first BLINK_MS of a wait) or a flash (FLASH_MS) keeps the timer too, but only while an effect is on; after them nothing wants it
+  // A blink (the first BLINK_MS of a wait) or a flash (FLASH_MS) keeps the timer too, but only while an effect is on; after them nothing wants it
   const blinking = moving && waiting !== undefined && Date.now() - waiting.since < BLINK_MS;
   const flashing = moving && failFlash !== undefined && Date.now() - failFlash.at >= 0 && Date.now() - failFlash.at < FLASH_MS;
   const want = !widget && shownTab() === 'ticket' && !settingsOpen && (runningAgents() > 0 || (moving && (bursting || blinking || flashing)));
@@ -133,7 +133,7 @@ function ensureFrames($, widget = false) {
   }
   if (ms !== undefined && frame === undefined) {
     try {
-      // Phase 08.8.1 review WR-02: through the guarded redraw, so a host that rejects or throws on a tick never raises an unhandled rejection 12 times a second
+      // Through the guarded redraw, so a host that rejects or throws on a tick never raises an unhandled rejection 12 times a second
       frame = { timer: $.clock.every(ms, () => redraw($)), ms };
     } catch {
       frame = undefined;
@@ -206,7 +206,7 @@ function setState(a, state, now, durationMs) {
   }
 }
 
-// Phase 08.8.1 W5 (08.7 review WR-05): marks a running roster entry the host's list no longer shows, or lists with a terminal status, as finished with its own time, so no agent and no redraw timer outlives a missed `turn.complete`.
+// Marks a running roster entry the host's list no longer shows, or lists with a terminal status, as finished with its own time, so no agent and no redraw timer outlives a missed `turn.complete`.
 // A finished entry is read again too while the list has not said how it ended (`unsure`): a failure the list names later is kept.
 async function reconcile($) {
   if (!active || ![...roster.values()].some((a) => a.running || a.unsure === true)) return;
@@ -216,7 +216,7 @@ async function reconcile($) {
   for (const [id, a] of roster) {
     const entry = listed(list, id);
     const said = stateOf(entry?.status);
-    // Phase 08.8.1 review WR-04: the host's AgentStatus is pending, running, waiting, idle, completed, failed or killed; only a missing entry or a terminal status ends an agent, never another word
+    // The host's AgentStatus is pending, running, waiting, idle, completed, failed or killed; only a missing entry or a terminal status ends an agent, never another word
     if (a.running) {
       if (entry === undefined) setState(a, 'done', now);
       else if (said !== undefined) setState(a, said, now);
@@ -247,7 +247,7 @@ function scheduleTicketRefresh($) {
   }
 }
 
-// Phase 08.9.2 D-01: every process the pane starts is the hook launcher at the pinned version, run with `node`; the argv is one array with no shell, and the root is one word whatever it holds.
+// Every process the pane starts is the hook launcher at the pinned version, run with `node`; the argv is one array with no shell, and the root is one word whatever it holds.
 // the session root does not change inside a session: read once, then every run starts without waiting for it
 let rootText;
 async function rootOf($) {
@@ -261,7 +261,7 @@ async function cli($, words) {
   return $.process.run(['node', root + '/.claude/accord.mjs', 'ACCORD_PACKAGE_VERSION', ...words], { timeoutMs: 120000, cwd: root });
 }
 
-// Phase 08.9.2 D-06: the text of the dashboard run the pane draws now. Display only: no gate, record or decision reads it or the cache.
+// The text of the dashboard run the pane draws now. Display only: no gate, record or decision reads it or the cache.
 let drawnText;
 // counts the draw-path runs that settled; a background run that began before the newest one is dropped, since its picture is older than the one drawn
 let generation = 0;
@@ -287,7 +287,7 @@ function joinPath(base, rel) {
   return out.join('/');
 }
 
-// Phase 08.9.2 D-06: the session's git folder through `$.fs` alone (no git process): `.git` is a folder, or a file whose `gitdir:` line names this worktree's folder. Undefined when it cannot be read.
+// The session's git folder through `$.fs` alone (no git process): `.git` is a folder, or a file whose `gitdir:` line names this worktree's folder. Undefined when it cannot be read.
 async function gitDirOf($, root) {
   try {
     const dot = root.replace(/[\\/]+/g, '/') + '/.git';
@@ -312,7 +312,7 @@ async function commonDirOf($, gitDir) {
   return gitDir;
 }
 
-// Phase 08.9.2 D-03: whether this person switched accord off for the clone (the marker file in the common folder); a folder that cannot be read counts as on
+// Whether this person switched accord off for the clone (the marker file in the common folder); a folder that cannot be read counts as on
 async function isOff($, root) {
   try {
     const dir = await gitDirOf($, root);
@@ -322,7 +322,7 @@ async function isOff($, root) {
   }
 }
 
-// Phase 08.9.2 D-06, T-08.9.2-32: the saved dashboard, from the worktree's git folder and then the plugin store; used only when it is this version's, parses as JSON and is a dashboard the view accepts. Never a gate's input.
+// The saved dashboard, from the worktree's git folder and then the plugin store; used only when it is this version's, parses as JSON and is a dashboard the view accepts. Never a gate's input.
 async function readCache($, root) {
   const candidates = [];
   const dir = await gitDirOf($, root);
@@ -351,7 +351,7 @@ async function readCache($, root) {
   return undefined;
 }
 
-// Phase 08.9.2 D-06 (RESEARCH A4): into the worktree's git folder; a refusal, or no folder, moves it to the plugin store under `cache:<root>`
+// Into the worktree's git folder; a refusal, or no folder, moves it to the plugin store under `cache:<root>`
 async function writeCache($, root, text) {
   const saved = { v: 'ACCORD_PACKAGE_VERSION', savedAt: Date.now(), text };
   const dir = await gitDirOf($, root);
@@ -384,7 +384,7 @@ async function primeFromCache($) {
   }
 }
 
-// Phase 08.9.2 D-06 Ruling (background fetch): the run that fetches, off the draw path and single-flight; it redraws only when its text differs from the drawn text, and a failed or older run changes nothing.
+// The run that fetches, off the draw path and single-flight; it redraws only when its text differs from the drawn text, and a failed or older run changes nothing.
 async function backgroundFetch($) {
   if (fetching) return;
   fetching = true;
@@ -433,7 +433,7 @@ async function refresh($) {
         else refreshError = result.message;
       };
       try {
-        // Phase 08.9.2 D-05: the draw path is one run from local refs; the claimed ticket's detail comes in the same output as `currentDetail`
+        // The draw path is one run from local refs; the claimed ticket's detail comes in the same output as `currentDetail`
         const run = await cli($, ['dashboard', '--json', '--no-fetch']);
         const result = outcome(run);
         generation += 1;
@@ -450,7 +450,7 @@ async function refresh($) {
       syncTicket($);
       await reconcile($);
       await invalidate($);
-      // Phase 08.9.2 D-06: what was drawn is saved, then the run that fetches starts in the background
+      // What was drawn is saved, then the run that fetches starts in the background
       if (good) {
         await guarded(async () => writeCache($, await rootOf($), drawnText));
         void backgroundFetch($);
@@ -461,8 +461,8 @@ async function refresh($) {
   }
 }
 
-// Phase 15 D-18, SC-7: another session's commit in another worktree of the clone shows within about 5 seconds, with no turn taken here and no server (D-16). A second, separate timer reads a change mark every MARK_POLL_MS through `$.fs` alone
-// (no process: Phase 08.9.2 D-01) and calls the single-flight `refresh` only when the mark moved, so an idle tick costs file reads and nothing else. The dashboard run it triggers is the draw path's own, from local refs.
+// Another session's commit in another worktree of the clone shows within about 5 seconds, with no turn taken here and no server. A second, separate timer reads a change mark every MARK_POLL_MS through `$.fs` alone
+// (no process) and calls the single-flight `refresh` only when the mark moved, so an idle tick costs file reads and nothing else. The dashboard run it triggers is the draw path's own, from local refs.
 const MARK_POLL_MS = 1000;
 // the most worktree folders one tick reads
 const MARK_WORKTREES_MAX = 100;
@@ -475,7 +475,7 @@ let markStarting;
 let markDeclined = 0;
 // set while `$.ui.open` runs, so the draw it raises does not start a timer before the open's own caller does
 let settling = false;
-// Phase 15 D-18: a headless session (no interactive terminal or desktop client) never has a mark timer
+// A headless session (no interactive terminal or desktop client) never has a mark timer
 let headless = false;
 
 // the clone's common git folder through `$.fs` alone; undefined when it cannot be read
@@ -484,7 +484,7 @@ async function commonOf($) {
   return dir === undefined ? undefined : commonDirOf($, dir);
 }
 
-// the reflog of each linked worktree, from the host's folder listing; a host without `list`, or whose listing answers no list, gets them from the CLI's own record (`<id>\t<folder>` lines) and each folder's `.git` file. The folders never come from ticket text (T-15-11).
+// the reflog of each linked worktree, from the host's folder listing; a host without `list`, or whose listing answers no list, gets them from the CLI's own record (`<id>\t<folder>` lines) and each folder's `.git` file. The folders never come from ticket text.
 // The host call is only ever called, never read as a value: Claude Code 2.1.332 refuses a module that reads a `$` call as a value (GitHub #398).
 async function worktreeLogs($, common) {
   const logs = [];
@@ -632,7 +632,7 @@ async function ensureMarkTimer($, explicit = false) {
   return markStarting;
 }
 
-// Follows the dashboard's `current`: a new id replaces the ticket, no id clears the ticket and the picked tab, a failed dashboard run keeps both. The ticket tab's state is the dashboard's own `currentDetail` (Phase 08.9.2 D-05), read through the same `detailOutcome` a `show` result goes through.
+// Follows the dashboard's `current`: a new id replaces the ticket, no id clears the ticket and the picked tab, a failed dashboard run keeps both. The ticket tab's state is the dashboard's own `currentDetail` read through the same `detailOutcome` a `show` result goes through.
 function syncTicket($) {
   if (state?.dashboard === undefined) return;
   const id = currentOf(state);
@@ -644,7 +644,7 @@ function syncTicket($) {
     return;
   }
   if (ticket?.id !== id) {
-    // Phase 08.8.1 W5: a change of ticket clears the roster, so the agents of the last ticket do not stay in the new one's block
+    // A change of ticket clears the roster, so the agents of the last ticket do not stay in the new one's block
     if (ticket !== undefined) clearRoster($);
     ticket = { id };
   }
@@ -663,7 +663,7 @@ function clearRoster($) {
   ensureFrames($);
 }
 
-// Phase 08.8.1-08 L-01: a `show` result whose `tasksDone` is above the last one this ticket gave starts one burst; the first result of a ticket, an equal count and a lower one start none.
+// A `show` result whose `tasksDone` is above the last one this ticket gave starts one burst; the first result of a ticket, an equal count and a lower one start none.
 function noteBurst(held, result) {
   const done = result?.ticket?.tasksDone;
   if (typeof done !== 'number') return;
@@ -676,7 +676,7 @@ function noteBurst(held, result) {
   }
 }
 
-// Phase 08.8.1-09 L-06: a `show` result whose newest gate run failed with an entry this ticket has not shown starts one flash; the same entry again, or no failure, starts none. A result that holds no ticket (a failed run) changes nothing.
+// A `show` result whose newest gate run failed with an entry this ticket has not shown starts one flash; the same entry again, or no failure, starts none. A result that holds no ticket (a failed run) changes nothing.
 function noteFailure(held, result) {
   if (typeof result?.ticket !== 'object' || result.ticket === null) return;
   const key = failureKey(result.ticket.log);
@@ -688,7 +688,7 @@ function noteFailure(held, result) {
   if (key !== undefined && !first) failFlash = { at: Date.now() };
 }
 
-// Phase 08.8.1 IN-03: one single-flight loader for the open detail's `show`; since Phase 08.9.2 D-05 it is the only `show` the pane runs.
+// One single-flight loader for the open detail's `show`, the only `show` the pane runs.
 const flight = { running: false, again: false };
 
 // Runs `show` for the open detail's id; a result for an id no longer held is dropped.
@@ -717,7 +717,7 @@ async function loadShow($) {
   }
 }
 
-// Phase 08.9.2 D-05: one dashboard run, whose `currentDetail` also refreshes the ticket tab; an open detail runs its own `show`.
+// One dashboard run, whose `currentDetail` also refreshes the ticket tab; an open detail runs its own `show`.
 function refreshAll($) {
   void refresh($).catch(() => {});
   if (detail) void loadShow($);
@@ -730,14 +730,14 @@ async function openDetail($, open) {
   await loading;
 }
 
-// D-06: the command exists on every surface, a headless session included; registered once per session.
+// The command exists on every surface, a headless session included; registered once per session.
 async function ensureCommand($) {
   if (commandReady) return;
   commandReady = true;
   try {
     await $.command.register({ name: 'accord-panel', description: 'Open the accord pane' });
   } catch (err) {
-    commandReady = false; // Phase 08.8.1 IN-01: a failed register is tried again at the next session event
+    commandReady = false; // a failed register is tried again at the next session event
     throw err;
   }
 }
@@ -753,17 +753,17 @@ async function desktopAttached($) {
 }
 
 // Opens the pane unasked, once per session: the terminal's and the Desktop Code tab's session start and a desktop client's attach all come here.
-// Phase 08.8.1 IN-01: `active` is set only after `$.ui.open` resolved, so a failed open is tried again at the next start; `opening` keeps two starts at once from opening twice.
+// `active` is set only after `$.ui.open` resolved, so a failed open is tried again at the next start; `opening` keeps two starts at once from opening twice.
 let opening = false;
 async function start($) {
   if (active || opening) return;
   opening = true;
   try {
-    // Phase 08.9.2 D-03: while this person switched accord off for the clone the pane does not open unasked and no process runs; a typed /accord-panel (the command.run binding below) does not come here
+    // While this person switched accord off for the clone the pane does not open unasked and no process runs; a typed /accord-panel (the command.run binding below) does not come here
     if (await isOff($, await rootOf($).catch(() => ''))) return;
     await readList($);
     await loadSettings($);
-    // Phase 08.9.2 D-06: the last result is drawn by the first draw, before any process runs
+    // The last result is drawn by the first draw, before any process runs
     await primeFromCache($);
     settling = true;
     try {
@@ -784,7 +784,7 @@ async function start($) {
 }
 
 export function register(on) {
-  // D-06: every session start registers the command; only an interactive terminal or desktop client gets the pane opened unasked. A headless session pays nothing more.
+  // Every session start registers the command; only an interactive terminal or desktop client gets the pane opened unasked. A headless session pays nothing more.
   on('session.start', async ($, e, next) => {
     headless = !(e.isInteractive === true && (e.surface === 'terminal' || e.surface === 'desktop'));
     await guarded(async () => {
@@ -794,7 +794,7 @@ export function register(on) {
     return next(e);
   });
 
-  // D-06: a desktop client joins the running session through an attach, which the terminal's own binding does not raise
+  // A desktop client joins the running session through an attach, which the terminal's own binding does not raise
   on('session.attach', async ($, e, next) => {
     if (e.surface === 'desktop') {
       headless = false;
@@ -823,7 +823,7 @@ export function register(on) {
     active = true;
     const pane = (await $.ui.panes()).find((p) => p.id === 'accord-panel');
     if (pane && pane.isPlaced === false) {
-      // with a desktop client attached the narrow terminal is not the likely cause: name the engine's own reason, cleaned (T-08.7-20)
+      // with a desktop client attached the narrow terminal is not the likely cause: name the engine's own reason, cleaned
       if (await desktopAttached($)) {
         const reason = typeof opened?.reason === 'string' ? clean(opened.reason) : '';
         $.ui.toast('The accord pane could not be placed here' + (reason === '' ? '' : ': ' + reason));
@@ -834,9 +834,9 @@ export function register(on) {
     return {};
   });
 
-  // D-02: a subagent's turn start reads the agent list once, for the roster only; it runs no accord command
+  // A subagent's turn start reads the agent list once, for the roster only; it runs no accord command
   on('turn.start', async ($, e, next) => {
-    // Phase 08.8.1 L-06: a main-loop turn starting ends the waiting state
+    // A main-loop turn starting ends the waiting state
     if (typeof e.agentId !== 'string' && waiting !== undefined) {
       waiting = undefined;
       redraw($);
@@ -845,7 +845,7 @@ export function register(on) {
     return next(e);
   });
 
-  // Phase 08.8.1 D-01, L-05, L-06 (probe rows P1, P2): the hook only records display state, in a try, and returns what the call returned with `e` unchanged. A subagent's call sets its row; a main-loop accord command schedules one debounced `show` refresh after it ran; an open AskUserQuestion call reads as waiting.
+  // The hook only records display state, in a try, and returns what the call returned with `e` unchanged. A subagent's call sets its row; a main-loop accord command schedules one debounced `show` refresh after it ran; an open AskUserQuestion call reads as waiting.
   on('tool.call', async ($, e, next) => {
     let asking;
     let refreshAfter = false;
@@ -892,9 +892,9 @@ export function register(on) {
         await invalidate($);
         return;
       }
-      // Phase 08.8.1 L-06 (probe row P8): the main loop's turn ended, so it waits for the person; the last line of its answer is kept when the host sent one
+      // The main loop's turn ended, so it waits for the person; the last line of its answer is kept when the host sent one
       if (active && typeof e.agentId !== 'string') waiting = { since: Date.now(), line: answerLine(e.answer) };
-      // Phase 08.8.1 W5: the roster follows the host's list at each main-loop turn end
+      // The roster follows the host's list at each main-loop turn end
       if (typeof e.agentId !== 'string') await reconcile($);
       const pane = e.agentId ? undefined : (await $.ui.panes()).find((p) => p.id === 'accord-panel');
       if (pane?.isPlaced === true) {
@@ -912,13 +912,13 @@ export function register(on) {
       refreshAll($);
     }
     const { Box, Text, Button, Input, Progress } = $.ui.resolve(e);
-    // D-06: where desktop shows the pane as a widget, clicks may not reach it: the two tab summaries (or the hint and the dashboard summary) as text, no Button
+    // Where desktop shows the pane as a widget, clicks may not reach it: the two tab summaries (or the hint and the dashboard summary) as text, no Button
     const widget = e.props?.placement === 'widget';
-    // Phase 08.8.1-08 D-03: the surface of this draw; a draw off the terminal caps the frame rate (the timer follows at its next check, which is this one)
+    // The surface of this draw; a draw off the terminal caps the frame rate (the timer follows at its next check, which is this one)
     const surface = typeof e.surface === 'string' ? e.surface : 'terminal';
     drawn.add(surface);
     ensureFrames($, widget);
-    // Phase 15 D-18: a draw of the placed pane starts the mark timer when none runs (a reopened pane), unless an open is still settling
+    // A draw of the placed pane starts the mark timer when none runs (a reopened pane), unless an open is still settling
     if (!settling) void ensureMarkTimer($);
     const columns = e.props?.bodyColumns;
     // the off line wraps in a narrow pane so its command is never cut; the failure is one row
@@ -930,7 +930,7 @@ export function register(on) {
     if (widget) return Box({ flexDirection: 'column', children: [...noticeEls, ...widgetView({ state, ticket, running: runningAgents() }).map((line) => Text({ children: [line] }))] });
     const children = [];
     const redrawNow = () => void $.ui.invalidate('ui.render');
-    // Phase 08.8.1-07 L-03, L-02, L-01: the settings view. A field holds what its person typed until Enter; a refusal keeps the old value and says why under the row. `s` typed into a field is text: the pane has no key handler of its own.
+    // The settings view. A field holds what its person typed until Enter; a refusal keeps the old value and says why under the row. `s` typed into a field is text: the pane has no key handler of its own.
     const settingsParts = () => {
       const sv = settingsView(settings);
       const edit = (value) => {
@@ -1038,7 +1038,7 @@ export function register(on) {
       ];
     };
     const run = (action) => () => void $.command.run({ command: action.command, args: action.args });
-    // D-03: the ticket tab shows while a ticket is in flight, unless the person picked the dashboard; with none in flight the pane is the dashboard alone
+    // The ticket tab shows while a ticket is in flight, unless the person picked the dashboard; with none in flight the pane is the dashboard alone
     const tab = shownTab();
     const pick = (which) => () => {
       picked = which;
@@ -1063,7 +1063,7 @@ export function register(on) {
           children: [
             Button({ key: 'tab:ticket', hotkey: '1', plain: true, ...(tab === 'ticket' ? {} : { dimColor: true }), variant: tab === 'ticket' ? 'primary' : 'secondary', label: t.label, onPress: pick('ticket'), children: drawParts(parts.ticket) }),
             Button({ key: 'tab:dashboard', hotkey: '2', plain: true, ...(tab === 'dashboard' ? {} : { dimColor: true }), variant: tab === 'dashboard' ? 'primary' : 'secondary', label: labels.dashboard.label, onPress: pick('dashboard'), children: drawParts(parts.dashboard) }),
-            // Phase 08.8.1-07 L-03 (Ruling): the one `s` key; it takes no focus by itself and the pane has no key handler of its own, so an `s` typed into a focused field is text
+            // The one `s` key; it takes no focus by itself and the pane has no key handler of its own, so an `s` typed into a focused field is text
             Button({
               key: 'settings',
               hotkey: 's',
@@ -1088,28 +1088,28 @@ export function register(on) {
     }
     if (tab === 'ticket') {
       const nowMs = Date.now();
-      // Phase 08.8.1-08 D-03, L-01: motion draws only while an agent runs or the burst of a finished task plays; an idle pane draws its still colours
+      // Motion draws only while an agent runs or the burst of a finished task plays; an idle pane draws its still colours
       const effects = effectsOf(settings, surface);
       const bursting = burst !== undefined && nowMs - burst.at >= 0 && nowMs - burst.at < (effects.has('confetti') ? BURST_MS : effects.has('roll') ? ROLL_MS : 0);
       const fx = runningAgents() > 0 || bursting ? effects : new Set();
-      // Phase 08.8.1-09 L-06, D-03: the blink and the flash play wherever any effect is on (not under motion off), also with no agent running
+      // The blink and the flash play wherever any effect is on (not under motion off), also with no agent running
       const flash = effects.size > 0 && failFlash !== undefined && flashOn(nowMs, failFlash.at);
       const motion = { effects: fx, blinks: effects.size > 0, ...(flash ? { flash: true } : {}), ...(bursting ? { burst } : {}), columns: e.props?.bodyColumns };
       const viewArgs = { ticket, now: Math.floor(nowMs / 1000), nowMs, agents: [...roster].map(([key, a]) => ({ key, ...a })), waiting, settings, motion };
       const tv = ticketView(viewArgs);
-      // Phase 08.8.1 L-07: the rows drawn above the LOG block, counted as the blocks are built (the tabs row, one row or more when it wraps; a bordered block is its rows plus two borders and a heading), so the log can take the rows the pane has left
+      // The rows drawn above the LOG block, counted as the blocks are built (the tabs row, one row or more when it wraps; a bordered block is its rows plus two borders and a heading), so the log can take the rows the pane has left
       let used = (ticket !== undefined ? tabsRows : 0) + notices.reduce((n, line) => n + rowsAt(line.text, columns), 0);
       if (tv.message) {
         for (const line of tv.message) children.push(Text({ children: [line] }));
       } else {
-        // Phase 08.8.1-09 L-01: the mission preset's heartbeat is the tab's first row, one coloured Text per cell
+        // The mission preset's heartbeat is the tab's first row, one coloured Text per cell
         if (tv.heartbeat !== undefined) {
           used += 1;
           children.push(Text({ wrap: 'truncate', children: tv.heartbeat.map((c) => Text({ color: c.color, children: [c.ch] })) }));
         }
-        // Phase 08.8.1-07 L-01, L-02: the title in the person's colours, one Text per character inside one Text
+        // The title in the person's colours, one Text per character inside one Text
         children.push(Text({ bold: true, wrap: 'truncate', children: tv.titleRun.map((r) => Text({ color: r.color, children: [r.ch] })) }));
-        // Phase 08.8.1 D-05: the CLI's not-committed line takes the stage track's place; issue 342: the track is one connected line, one Text per segment; D-02: a plan-changed line goes right under it
+        // The CLI's not-committed line takes the stage track's place; issue 342: the track is one connected line, one Text per segment; a plan-changed line goes right under it
         children.push(
           tv.notCommitted === undefined
             ? Text({ wrap: 'truncate', children: tv.track.map((seg) => Text({ ...(seg.color ? { color: seg.color } : {}), ...(seg.bold ? { bold: true } : {}), children: [seg.text] })) })
@@ -1122,12 +1122,12 @@ export function register(on) {
         if (tv.planUncommitted !== undefined) children.push(Text({ bold: true, color: 'warning', wrap: 'wrap', children: [tv.planUncommitted] }));
         if (tv.planChanged !== undefined) children.push(Text({ bold: true, color: 'warning', wrap: 'wrap', children: [tv.planChanged] }));
         used += 2 + (tv.planUncommitted === undefined ? 0 : 1) + (tv.planChanged === undefined ? 0 : 1);
-        // D-04: below the head, in order: the gate failure, the current work, the progress, the review rounds, the criteria and the session log, none of them boxed. Nothing here names context, tokens or cost (D-08).
+        // Below the head, in order: the gate failure, the current work, the progress, the review rounds, the criteria and the session log, none of them boxed. Nothing here names context, tokens or cost.
         const widest = (list) => Math.max(...list.map(cells));
         // issue 342: the gate failure sits right under the head, where the design draws its failed state: `✗` and the head, the reason under it
         if (tv.failure) {
           used += tv.failure.text === '' ? 2 : 3;
-          // Phase 08.8.1-09 L-06: for FLASH_MS after it appeared the head flashes between red and the person's failure colour
+          // For FLASH_MS after it appeared the head flashes between red and the person's failure colour
           const failColor = tv.failure.flash === true ? 'red' : tv.colors.fail;
           children.push(
             Box({
@@ -1141,18 +1141,18 @@ export function register(on) {
           );
         }
         // issue 342: the current work: a head row (the mark, the head line, the running agent's time), the task title under it and one row per accord agent, in one borderless group
-        // issue 342 (owner check against sketch 004 G): a gate failure takes the work head's place, unless the head is the waiting line
+        // issue 342: a gate failure takes the work head's place, unless the head is the waiting line
         const [headLine, second] = tv.failure !== undefined && tv.now?.[0]?.diamond === undefined ? [] : (tv.now ?? []);
         // the running agent's time shows once: on the head when a head shows, else on its own row
         const timeOnHead = headLine !== undefined && tv.headTime !== undefined ? tv.headKey : undefined;
-        // D-01, D-02: the accord agents running now and finished ones, from subagent events; drawn only where the host has an agent list, and no row when there is none. CR-01: a ticket with no head line (not committed) still shows them.
+        // The accord agents running now and finished ones, from subagent events; drawn only where the host has an agent list, and no row when there is none. A ticket with no head line (not committed) still shows them.
         const agentEls = listing
           ? agentRows(
               [...roster].map(([key, a]) => ({ key, ...a })),
               nowMs,
               settings,
             ).map((a, i) => {
-              // Phase 08.8.1-08 L-07, L-01: a running agent's mark is a spinner; its row may add the equalizer and the typed activity line
+              // A running agent's mark is a spinner; its row may add the equalizer and the typed activity line
               const look = agentMotion(a, roster.get(a.key), fx, nowMs, i);
               return Box({
                 paddingLeft: 2,
@@ -1161,19 +1161,19 @@ export function register(on) {
                 children: [
                   Text({ color: tv.colors[a.badgePlace], ...(a.state === 'done' ? { dimColor: true } : {}), children: [(look.mark ?? a.badge) + ' ' + (a.mark === undefined ? '' : a.mark + ' ') + a.name] }),
                   ...(a.key === timeOnHead ? [] : [Text({ dimColor: true, children: [a.time] })]),
-                  // Phase 08.8.1 L-06: the task the mod saw the agent read or write a report for
+                  // The task the mod saw the agent read or write a report for
                   ...(a.task === undefined ? [] : [Text({ dimColor: true, children: ['task ' + a.task] })]),
                   ...(look.eq === undefined ? [] : [Text({ color: tv.colors.agents, children: [look.eq] })]),
-                  // the tool it called last: typed out while the typing effect is on, else plain (D-04: the pane has no other source for what an agent is doing)
+                  // the tool it called last: typed out while the typing effect is on, else plain (the pane has no other source for what an agent is doing)
                   ...(look.typed !== undefined ? [Text({ dimColor: true, wrap: 'truncate', children: [look.typed] })] : a.running && a.tool !== undefined ? [Text({ dimColor: true, wrap: 'truncate', children: [a.tool] })] : []),
                 ],
               });
             })
           : [];
         if (headLine !== undefined) {
-          // Phase 08.8.1-09 L-06: the waiting line leads with its diamond, in the line's colour; else a still ✦ in the live line's colour (a moving glyph would be a thirteenth effect)
+          // The waiting line leads with its diamond, in the line's colour; else a still ✦ in the live line's colour (a moving glyph would be a thirteenth effect)
           const mark = headLine.diamond ?? '✦';
-          // Phase 08.8.1-08 L-01: while the shimmer is on the head line is one coloured Text per character, the glow moving with the frame
+          // While the shimmer is on the head line is one coloured Text per character, the glow moving with the frame
           const head = headLine.run !== undefined ? Text({ bold: true, wrap: 'truncate', children: headLine.run.map((r) => Text({ color: r.color, children: [r.ch] })) }) : Text({ bold: true, color: headLine.color, wrap: 'truncate', children: [headLine.text] });
           const work = [
             Box({ flexDirection: 'row', columnGap: 1, children: [Text({ bold: true, color: headLine.color, children: [mark] }), head, Box({ flexGrow: 1 }), ...(tv.headTime === undefined ? [] : [Text({ dimColor: true, children: [tv.headTime] })])] }),
@@ -1194,7 +1194,7 @@ export function register(on) {
             tv.barRow === undefined
               ? []
               : [Box({ flexDirection: 'row', columnGap: 1, children: [Text({ children: tv.barRow.cells.map((c) => Text({ color: c.color, children: [c.ch] })) }), Text({ bold: true, color: tv.barRow.color, children: [tv.barRow.counter] })] })];
-          // Phase 08.8.1-08 L-01: the sparkles of a finished task, an absolute overlay of three rows over the group
+          // The sparkles of a finished task, an absolute overlay of three rows over the group
           const sparks =
             tv.sparks === undefined
               ? []
@@ -1215,7 +1215,7 @@ export function register(on) {
           children.push(Box({ flexDirection: 'column', marginTop: 1, paddingLeft: 2, children: [...bar, ...taskBoxes, ...sparks] }));
         }
         if (tv.review) {
-          // Phase 10 999.60: a round with lenses is a column, its row and one truncating line per lens under it; a round with none is the row alone, as it was
+          // A round with lenses is a column, its row and one truncating line per lens under it; a round with none is the row alone, as it was
           const rounds = tv.review.rounds.map((r) => {
             const row = Box({
               flexDirection: 'row',
@@ -1245,16 +1245,16 @@ export function register(on) {
               columnGap: 1,
               children: [
                 Box({ width: idWidth, flexShrink: 0, children: [Text({ dimColor: true, children: [c.id] })] }),
-                // Phase 08.8.1 L-07: no flexGrow, so the label and the verifier cell follow the title and do not sit at the far right
+                // No flexGrow, so the label and the verifier cell follow the title and do not sit at the far right
                 Box({ flexShrink: 1, children: [Text({ wrap: 'truncate', children: [c.title] })] }),
                 Box({
                   flexShrink: 0,
                   flexDirection: 'row',
                   columnGap: 1,
                   children: [
-                    // issue 342 (sketch 004 G): a label the chip already says (passing, untested) is not repeated
+                    // issue 342: a label the chip already says (passing, untested) is not repeated
                     ...(c.chipSays ? [] : [Text({ ...(c.color === 'dim' ? { dimColor: true } : { color: c.color }), children: [c.label] })]),
-                    // Phase 08.8.1 D-06: the verifier's result beside the label
+                    // The verifier's result beside the label
                     ...(c.verification ? [Text({ color: c.verification.color, children: [c.verification.text] })] : []),
                   ],
                 }),
@@ -1271,7 +1271,7 @@ export function register(on) {
           );
         }
         if (tv.log) {
-          // Phase 08.8.1 L-07: the log takes the rows the pane's room leaves (its label row and the blank line above it come off); no usable number keeps the eight lines
+          // The log takes the rows the pane's room leaves (its label row and the blank line above it come off); no usable number keeps the eight lines
           const bodyRows = e.props?.scroll?.bodyRows;
           const logs = typeof bodyRows === 'number' ? ticketView({ ...viewArgs, room: bodyRows - used - 2 }).log : tv.log;
           const ageWidth = widest(logs.map((l) => l.age));
@@ -1333,7 +1333,7 @@ export function register(on) {
         key: fieldKey('search'),
         label: 'Search',
         placeholder: 'ticket id or title, or a new request',
-        // A-04 (probe row A4 `keys: field takes digits`): while a ticket is in flight the tab keys 1 and 2 exist, so the field takes focus only when clicked
+        // A focused field would take the digits (assumed, not watched on a real terminal), and while a ticket is in flight the tab keys 1 and 2 exist, so the field takes focus only when clicked
         ...(ticket === undefined ? { autoFocus: true } : {}),
         value: query,
         onInput: (text) => {
@@ -1354,7 +1354,7 @@ export function register(on) {
       if (v.noMatch) children.push(Text({ children: [v.noMatch] }));
       if (v.newRequest) children.push(Button({ key: v.newRequest.key, label: v.newRequest.label, onPress: run(v.newRequest) }));
       const { widths, layout } = v;
-      // D-03, D-05: the columns follow the width the pane reports: wide ID, bar, lane, stage, title; mid drops the lane; narrow drops the stage text too
+      // The columns follow the width the pane reports: wide ID, bar, lane, stage, title; mid drops the lane; narrow drops the stage text too
       const withLane = layout === 'wide';
       const withStage = layout !== 'narrow';
       const cellBoxes = (id, bar, lane, stage, title) => [
@@ -1396,7 +1396,7 @@ export function register(on) {
                 key: r.open.key,
                 label: r.open.id,
                 plain: true,
-                // the id of the ticket in flight shows its tab instead of opening a detail (D-03)
+                // the id of the ticket in flight shows its tab instead of opening a detail
                 onPress: r.open.id === ticket?.id ? pick('ticket') : () => void openDetail($, r.open),
                 children: [Text({ bold: true, underline: true, color: 'suggestion', children: [r.id] })],
               })

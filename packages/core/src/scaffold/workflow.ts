@@ -114,7 +114,7 @@ jobs:
           # contain the base commit: the diff would fail or come back empty, every ticket would go ungated,
           # and the job would report green having gated nothing.
           fetch-depth: 0
-          # Keep this too (D-162). Without it checkout lands on the synthetic merge commit, which nobody
+          # Keep this too. Without it checkout lands on the synthetic merge commit, which nobody
           # wrote: the review you signed off names a commit on the branch, so the stale-tick and
           # stale-review rules both fail a review that is not stale. The rule is that the review must be of
           # the code being gated, and that is the branch, not a speculative merge.
@@ -135,7 +135,7 @@ jobs:
           code=0
           ${accord} lint --base "$BASE" || code=1
           # The tickets to gate are the ticket files this pull request changes and the tickets whose folder it changes
-          # (D-23: a done ticket is not edited, and its folder goes with it). --diff-filter=d leaves deleted ticket
+          # (a done ticket is not edited, and its folder goes with it). --diff-filter=d leaves deleted ticket
           # files out; the deletion check below decides whether a deletion may land. One level only: accord/tickets/<id>.md
           # is a ticket file, accord/tickets/<id>/plan.md is a record of <id>. A path under a folder counts when added, changed
           # or deleted, and gates its ticket only when accord/tickets/<id>.md is in HEAD. Both lists are read from git diff -z,
@@ -334,7 +334,7 @@ jobs:
                 continue
               fi
             fi
-            # A slice pull request is gated on its own slice (D-31). HEAD_REF is the head branch name, chosen by whoever opened the pull
+            # A slice pull request is gated on its own slice. HEAD_REF is the head branch name, chosen by whoever opened the pull
             # request, so it comes in only through env:, is matched by one anchored pattern, and its id must equal "$id" before the
             # number is used; the flag goes in as separate quoted words, never through eval. Any other head is the claim branch: it asks the
             # CLI for its slice with --slice auto, so the plan parser is the one definition of a slice section (slice 1 for a plan of two or

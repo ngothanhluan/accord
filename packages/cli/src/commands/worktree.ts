@@ -2730,7 +2730,7 @@ export function rebaseBranch(path: string): string | undefined {
 }
 
 /**
- * ST-LN-25 D-08: is every commit of `tip` either on `ref`, in the verified commit `vc`, or past `vc` touching only paths `ref` leaves alone, or else a
+ * ST-LN-25 D-08: is every commit of `tip` either on `ref`, in the verified commit `vc`, or past `vc` removing no path and touching only paths `ref` leaves alone, or else a
  * branch whose merge into `ref` adds nothing and that took back nothing `ref` holds (`takesBack`)? A path a commit past `vc` changed counts although a
  * later one put it back. A tip in `merged` (the shas of the branches already on `ref`) is on `ref` without a process; a miss runs every check. A branch
  * with one commit of its own has nothing it could have taken back.
@@ -2740,10 +2740,14 @@ function safeTip(root: string, tip: string, vc: string | undefined, ref: string,
   if (vc !== undefined) {
     if (gitOk(root, ['merge-base', '--is-ancestor', tip, vc])) return 'safe';
     if (!gitOk(root, ['merge-base', '--is-ancestor', vc, tip])) return 'unsafe';
-    const onMain = new Set(git(root, ['diff', '--name-only', '-z', '--no-renames', '--ignore-submodules=none', '--no-relative', tip, ref, '--']).split('\0').filter((n) => n !== ''));
-    if ([...pathsSince(root, vc, tip)].every((n) => !onMain.has(n))) return 'safe';
+    // a path removed since `vc` may stand on `ref` under another name, and then neither side has the old one: only the merge proof can tell
+    const since = pathsSince(root, vc, tip);
+    if (!since.removed) {
+      const onMain = new Set(git(root, ['diff', '--name-only', '-z', '--no-renames', '--ignore-submodules=none', '--no-relative', tip, ref, '--']).split('\0').filter((n) => n !== ''));
+      if ([...since.changed].every((n) => !onMain.has(n))) return 'safe';
+    }
   }
-  // Otherwise (no verified commit, or a later change main may hold): the branch goes only when merging it into main would change nothing and it took nothing back; a conflict is never resolved.
+  // Otherwise (no verified commit, a path removed after it, or a later change main may hold): the branch goes only when merging it into main would change nothing and it took nothing back; a conflict is never resolved.
   let out: string;
   try {
     out = execFileSync('git', ['merge-tree', '--write-tree', ref, tip], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });

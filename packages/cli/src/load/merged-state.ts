@@ -82,16 +82,18 @@ function ownPaths(c: Commit): string[] {
 }
 
 /**
- * The paths the commits of `vc..tip` changed, also one a later commit put back. With `vc` on the first-parent line of `tip` a merge counts against its
- * first parent only: against the other side it also lists what the branch did before `vc`. A merge that equals its first parent is listed against the
- * other side alone, which only adds paths. A failed git call throws.
+ * The paths the commits of `vc..tip` changed, also one a later commit put back, and whether any of them removed a path, against any of its parents.
+ * With `vc` on the first-parent line of `tip` a merge's changed paths count against its first parent only: against the other side it also lists what
+ * the branch did before `vc`. A merge that equals its first parent is listed against the other side alone, which only adds paths. A failed git call
+ * throws.
  */
-export function pathsSince(root: string, vc: string, tip: string): Set<string> {
+export function pathsSince(root: string, vc: string, tip: string): { changed: Set<string>; removed: boolean } {
   const commits = commitPaths(root, [vc + '..' + tip]);
   let on: string | undefined = tip;
   while (on !== undefined && commits.has(on)) on = commits.get(on)?.parents[0];
   const firstOnly = on === vc;
-  return new Set([...commits.values()].flatMap((c) => (firstOnly ? (c.changed[0] ?? []) : c.changed.flat())));
+  const all = [...commits.values()];
+  return { changed: new Set(all.flatMap((c) => (firstOnly ? (c.changed[0] ?? []) : c.changed.flat()))), removed: all.some((c) => c.removed.length > 0) };
 }
 
 /**

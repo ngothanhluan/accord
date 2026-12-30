@@ -309,3 +309,43 @@ for (const verified of [false, true]) {
     expect(existsSync(c.sibling('ST-9'))).toBe(true);
   }, 180_000);
 }
+
+it('risk:data-loss worktree clean keeps a branch that deleted a file after its verified commit when main holds it under another name', async () => {
+  const c = copy();
+  ticketWorktree(c, 'ST-9');
+  const { tip } = mergedBy(c, 'ST-9', 'squash', { extra: { 'ST-9.txt': null } });
+  // neither side has the old path: only the deletion, made after the verified commit, is left to see
+  const main = c.otherClone();
+  gitRun(main, 'mv', 'ST-9.txt', 'moved.txt');
+  commitMsg(main, 'main renames ST-9.txt');
+  gitRun(main, 'push', '-q', 'origin', 'main');
+  await ticketStays(c, tip);
+}, 120_000);
+
+it('risk:regression worktree clean asks no merge of a branch whose commits after its verified commit remove no path', async () => {
+  const c = copy();
+  ticketWorktree(c, 'ST-9');
+  // the one commit after the verified commit writes the ticket's record
+  const { tip } = mergedBy(c, 'ST-9', 'squash');
+  spawnLog.on = true;
+  const r = await run(['worktree', 'clean'], c.root, {});
+  spawnLog.on = false;
+  expect(lines(r.out)).toEqual([withAction(`removed ${c.sibling('ST-9')}`), withAction(`deleted t/ST-9 (was ${tip})`), withAction(`deleted origin/t/ST-9 (was ${tip})`)]);
+  expect(spawnLog.calls.some((args) => args.includes('diff'))).toBe(true);
+  expect(spawnLog.calls.filter((args) => args.includes('merge-tree'))).toEqual([]);
+}, 120_000);
+
+it('risk:regression worktree clean cleans a branch that added and deleted a scratch file after its verified commit', async () => {
+  const c = copy();
+  ticketWorktree(c, 'ST-9');
+  mergedBy(c, 'ST-9', 'squash', { extra: { 'scratch.txt': 'scratch\n' } });
+  const branch = c.sibling('ST-9');
+  rmSync(`${branch}/scratch.txt`);
+  const tip = commitMsg(branch, 'drop the scratch file');
+  gitRun(branch, 'push', '-q', 'origin', 't/ST-9');
+  pushMain(c, 'other.txt', 'other\n');
+  const r = await run(['worktree', 'clean'], c.root, {});
+  expect(r.code).toBe(0);
+  expect(lines(r.out)).toEqual([withAction(`removed ${branch}`), withAction(`deleted t/ST-9 (was ${tip})`), withAction(`deleted origin/t/ST-9 (was ${tip})`)]);
+  expect(has(c.remote, 'refs/heads/t/ST-9')).toBe(false);
+}, 120_000);

@@ -592,7 +592,7 @@ for (const how of ['gitmodules', 'config'] as const) {
     const h = submodule(how);
     const verified = h.point(POINTER_A, { f: 'f1\n' });
     const tip = h.point(POINTER_B);
-    expect([...pathsSince(h.dir, verified, tip)]).toEqual(['s']);
+    expect([...pathsSince(h.dir, verified, tip).changed]).toEqual(['s']);
   });
 }
 
@@ -915,7 +915,7 @@ it('risk:data-loss with git told to print its log in UTF-16, the paths since the
   const verified = h.commit({ f: 'f1\n' });
   const tip = h.commit({ g: 'g1\n' });
   h.git('config', 'i18n.logOutputEncoding', 'UTF-16');
-  expect([...pathsSince(h.dir, verified, tip)]).toEqual(['g']);
+  expect([...pathsSince(h.dir, verified, tip).changed]).toEqual(['g']);
 });
 
 // The commit that held the merged content wrote it under the file's earlier name, which neither `main` nor the tip holds any more.
@@ -981,7 +981,7 @@ it('risk:data-loss the paths since the verified commit hold a file changed and p
   const verified = h.commit({ f: 'f1\n' });
   h.commit({ g: 'g1\n' });
   const tip = h.commit({ g: 'g0\n' });
-  expect([...pathsSince(h.dir, verified, tip)]).toEqual(['g']);
+  expect([...pathsSince(h.dir, verified, tip).changed]).toEqual(['g']);
 });
 
 it('risk:regression the paths since the verified commit leave out what the branch changed before it, after it took an update from main', () => {
@@ -992,7 +992,7 @@ it('risk:regression the paths since the verified commit leave out what the branc
   h.on('t');
   h.merge('main');
   // `other` came with the update: main's own commit is in the range, so the merge proof judges the branch when main changes that file again
-  expect([...pathsSince(h.dir, verified, h.tipOf('t'))]).toEqual(['other']);
+  expect([...pathsSince(h.dir, verified, h.tipOf('t')).changed]).toEqual(['other']);
 });
 
 it('risk:data-loss the paths since a verified commit that is off the first-parent line hold what every merge changed against every parent', () => {
@@ -1003,7 +1003,7 @@ it('risk:data-loss the paths since a verified commit that is off the first-paren
   h.branch('x', 'main~1');
   h.commit({ g: 'g1\n' });
   h.merge('t', '-s', 'ours');
-  expect([...pathsSince(h.dir, verified, h.tipOf('x'))].sort()).toEqual(['f', 'g']);
+  expect([...pathsSince(h.dir, verified, h.tipOf('x')).changed].sort()).toEqual(['f', 'g']);
 });
 
 const honest: [string, () => History][] = [

@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { deployOrderBlock, REPOS_FROM } from '@accord-dev/accord-core';
+import { runNamed } from './helpers/one-branch.js';
 import { claimedUnder, commitAll, run, writeFiles } from './helpers/repo.js';
 import { reposCopy, useRepoSandboxes, type Repos } from './helpers/repos.js';
 
@@ -177,6 +178,23 @@ it('risk:regression a slice in tools whose clone is not stored here is refused w
   expect(res.err + res.out).toMatch(/default branch of tools/);
   expect(res.err + res.out).toMatch(/accord repos set tools/);
 }, 120_000);
+
+it('risk:regression a clone of tools that knows no default branch is refused with the commands for that clone, which run there as printed get accord pr past it', async () => {
+  const r = reposCopy();
+  await planned(r, TOOLS_THEN_HERE);
+  // a clone of one branch: it fetches `feat` alone and never brings the default branch
+  r.git(r.tools, 'push', '-q', 'origin', 'main:refs/heads/feat');
+  r.git(r.tools, 'remote', 'set-branches', 'origin', 'feat');
+  for (const ref of ['refs/remotes/origin/HEAD', 'refs/remotes/origin/main']) r.git(r.tools, 'update-ref', '--no-deref', '-d', ref);
+  const res = await run(['pr', 'ST-9', '--slice', '1'], r.svc);
+  expect(res.code, res.out + res.err).toBe(2);
+  expect(res.err).toContain('the default branch of tools is not known here');
+  expect(res.err).toContain('in that clone');
+  runNamed(res.err, r.tools);
+  const again = await run(['pr', 'ST-9', '--slice', '1'], r.svc);
+  expect(again.code, again.out + again.err).toBe(0);
+  expect(again.out).toContain('\nbase: main\n');
+}, 180_000);
 
 // ---- accord pr ready holds the deploy order (D-08, Ruling R19) ----
 

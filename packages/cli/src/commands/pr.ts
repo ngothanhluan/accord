@@ -39,6 +39,9 @@ function sliceOf(snapshot: CommandContext['snapshot'], id: string, value: string
 const PR_TIMEOUT_MS = 60_000;
 const PR_MAX_BUFFER = 1024 * 1024;
 
+/** The way to a known default branch. A clone of one branch fetches that branch alone, so there the default branch is added to what it fetches first; elsewhere that command does no harm. */
+const KNOW_DEFAULT_BRANCH = 'in a clone of one branch run first git remote set-branches --add origin <default branch>, then git fetch origin, then git remote set-head origin -a';
+
 /** The template file as the working tree holds it; a tracked path that is not a regular file (a link out of the repository) is refused, never followed. */
 function readTemplate(root: string, path: string): string {
   const abs = resolve(root, path);
@@ -66,7 +69,7 @@ function queuedText(root: string, branch: string, id: string): string | undefine
 /** The first lines of each non-merge commit of this branch since the default ref, oldest first: what `gh pr create --fill` filled the body with. */
 function branchSubjects(root: string): string[] {
   if (gitDefaultRef(root) === undefined) {
-    throw new UsageError('none of origin/HEAD, origin/main and origin/master exists here, so the commits of this branch cannot be listed for the pull request body - fix: run git fetch origin, or add a PR template or pr.command');
+    throw new UsageError('none of origin/HEAD, origin/main and origin/master exists here, so the commits of this branch cannot be listed for the pull request body - fix: make the default branch known: ' + KNOW_DEFAULT_BRANCH + ', or add a PR template or pr.command');
   }
   return gitBranchCommits(root)
     .filter((c) => c.merge !== true)
@@ -187,7 +190,7 @@ function otherRepositoryPr(
   else {
     const def = defaultBranch(ctx, home.repo);
     if (def === undefined) {
-      throw new UsageError(`the default branch of ${home.repo} is not known here: its clone is not stored or has no origin/HEAD, origin/main or origin/master - fix: accord repos set ${home.repo} <path>, then git fetch origin there; nothing was written`);
+      throw new UsageError(`nothing was written: the default branch of ${home.repo} is not known here, since its clone is not stored or has no origin/HEAD, origin/main or origin/master - fix: accord repos set ${home.repo} <path>, then in that clone make the default branch known: ${KNOW_DEFAULT_BRANCH}`);
     }
     base = def;
   }
@@ -209,9 +212,6 @@ function otherRepositoryPr(
   ctx.stdout.write(`base: ${base}\n`);
   return 0;
 }
-
-/** The way to a known default branch. A clone of one branch fetches that branch alone, so there the default branch is added to what it fetches first; elsewhere that command does no harm. */
-const KNOW_DEFAULT_BRANCH = 'in a clone of one branch run first git remote set-branches --add origin <default branch>, then git fetch origin, then git remote set-head origin -a';
 
 /**
  * The block of rule and glossary lines this branch adds, changes or retires against its merge base with the default ref, each line through the display filter, or an empty string when there is none.
@@ -594,7 +594,7 @@ export function blockedBody(
   const { productLines, slicePart } = blockParts(ctx, snapshot, id, { slice, part, facts, collapsed });
   const order = slice === undefined ? '' : deployOrderBlock(workOf(snapshot, id)?.plan?.slices ?? []);
   const made = markedBlock(ctx, snapshot, id, { marked, slice, collapsed, head: live.head, slicePart, productLines, order });
-  if ('unreadable' in made) return { refused: unreadableWhy(made.unreadable) };
+  if ('unreadable' in made) return { refused: unreadableWhy(ctx, made.unreadable) };
   if ('missing' in made) return { refused: missingWhy(id, made.missing) };
   const replaced = replaceBlock(live.body, made.block);
   return 'refused' in replaced ? replaced : { body: replaced.body, facts, part };
@@ -620,9 +620,17 @@ function checkedFor(ctx: CommandContext, id: string, hash: string, head: string)
   }
 }
 
-/** What `refused:` says when the changed files cannot be read: the git error and the fix (the default branch must be known to git). */
-const unreadableWhy = (error: string): string =>
-  shown(`the files this pull request changes could not be read (${error}), so the Outside the criteria section cannot be built - fix: make the default branch known: ${KNOW_DEFAULT_BRANCH}`);
+/** The default branch is known, HEAD shares no commit with it, and the clone is shallow: the commit they share may be among those it lacks. */
+function cutShort(root: string): boolean {
+  const def = gitDefaultRef(root);
+  return def !== undefined && !gitOk(root, ['merge-base', def, 'HEAD']) && git(root, ['rev-parse', '--is-shallow-repository']).trim() === 'true';
+}
+
+/** What `refused:` says when the changed files cannot be read: the git error and the fix (the history up to the default branch, or else the default branch itself, must be known to git). */
+const unreadableWhy = (ctx: CommandContext, error: string): string => {
+  const fix = cutShort(ctx.root) ? 'this clone is shallow, so fetch its history: git fetch --unshallow origin' : `make the default branch known: ${KNOW_DEFAULT_BRANCH}`;
+  return shown(`the files this pull request changes could not be read (${error}), so the Outside the criteria section cannot be built - fix: ${fix}`);
+};
 
 /** One `refused:` line per listed file with no Ruling, with the line to add, exit 1: no `title:`, no `body-file:`, no file written. */
 function refuseOutside(ctx: CommandContext, id: string, missing: readonly { path: string; ci: boolean }[]): number {
@@ -737,7 +745,7 @@ export function pr(ctx: CommandContext, id: string, options: { slice?: string; c
   if (marked !== undefined) {
     const made = markedBlock(ctx, snapshot, id, { marked, slice, collapsed, head: git(ctx.root, ['rev-parse', 'HEAD']).trim(), slicePart, productLines, order });
     if ('unreadable' in made) {
-      ctx.stdout.write(`refused: ${unreadableWhy(made.unreadable)}, then run accord pr ${id}${slice === undefined ? '' : ` --slice ${slice.n}`} again\n`);
+      ctx.stdout.write(`refused: ${unreadableWhy(ctx, made.unreadable)}, then run accord pr ${id}${slice === undefined ? '' : ` --slice ${slice.n}`} again\n`);
       return 1;
     }
     if ('missing' in made) return refuseOutside(ctx, id, made.missing);

@@ -21,6 +21,19 @@ vi.mock('../src/load/git-spawn.js', async (original) => {
   };
 });
 
+// Every read of a file under accord/archive/, so "read once in one run" is a measured fact.
+const reads = vi.hoisted(() => ({ paths: [] as string[] }));
+vi.mock('node:fs', async (original) => {
+  const real = await original<typeof import('node:fs')>();
+  return {
+    ...real,
+    readFileSync: (...args: Parameters<typeof real.readFileSync>) => {
+      if (typeof args[0] === 'string' && /accord[\\/]archive[\\/]/.test(args[0])) reads.paths.push(args[0].replaceAll('\\', '/'));
+      return real.readFileSync(...args);
+    },
+  };
+});
+
 const sandboxes: string[] = [];
 afterEach(() => {
   while (sandboxes.length > 0) cleanup(sandboxes.pop() as string);
@@ -355,6 +368,22 @@ describe('the duplicate check and an archived ticket', () => {
     expect(r.code, r.out + r.err).toBe(2);
     expect(r.out, r.err).toContain('similar: A-1 "Export invoices to CSV" (archived)');
     expect(r.err).toContain('--related');
+  }, 120_000);
+});
+
+describe('a split over the archive', () => {
+  it('risk:resource a split with several stories reads each archived file at most once', async () => {
+    const repo = searchable(undefined, { 'accord/archive/Z-1.md': 'экспорт на склад\n', 'accord/archive/P-9.md': titled('P-9', 'Zebra crossing paint', { intent: 'Paint the crossing.' }) });
+    const story = (title: string): string[] => [`  - title: ${title}`, '    intent: [Owners export invoices.]'];
+    writeFileSync(join(repo, 'split.yml'), ['title: Billing', 'intent:', '  - Owners export invoices.', 'stories:', ...story('Export invoices as CSV'), ...story('Export invoices as PDF'), ...story('Zebra crossing paint'), ''].join('\n'));
+    reads.paths.length = 0;
+    const r = await run(['new', 'ticket', '--type', 'epic', '--lane', 'L', '--split', 'split.yml'], repo);
+    expect(r.code, r.out + r.err).toBe(2);
+    expect(r.out, r.err).toContain('similar: A-1 "Export invoices to CSV" (archived)');
+    expect(r.out, r.err).toContain('similar: P-9 "Zebra crossing paint" (archived)');
+    const read = reads.paths.map((p) => p.slice(p.indexOf('accord/archive/')));
+    expect(read).toContain('accord/archive/A-1.md');
+    expect([...read].sort(), 'no file twice').toEqual([...new Set(read)].sort());
   }, 120_000);
 });
 

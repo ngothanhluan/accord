@@ -161,6 +161,17 @@ it('risk:regression the commands the warning names, run as printed in a clone of
   expect(bodyOf(clone)).toContain(PRODUCT_PR_HEADING);
 }, 180_000);
 
+it('risk:regression without a PR template in a clone of one branch the refusal names the same commands, and run as printed they get the next run past it', async () => {
+  const clone = cloneOfOneBranch(branch(CHANGED), dirs);
+  const r = await run(['pr', 'T-1'], clone);
+  expect(r.code, r.out + r.err).toBe(2);
+  expect(r.err).toContain('so the commits of this branch cannot be listed for the pull request body');
+  runNamed(r.err, clone);
+  const again = await run(['pr', 'T-1'], clone);
+  expect(again.code, again.out + again.err).toBe(0);
+  expect(bodyOf(clone)).toContain('- feat: change the product lines');
+}, 180_000);
+
 it('risk:regression with no default branch a checkout with neither business rules nor a glossary at HEAD gets no warning', async () => {
   const repo = noDefaultBranch();
   gitRun(repo, 'rm', '-q', RULES, GLOSSARY);

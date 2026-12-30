@@ -24,10 +24,17 @@ const BATCH = 100;
 /** True when the text holds a NUL byte, the sign git itself reads a file as binary by. */
 const isBinary = (text: string): boolean => text.includes('\0');
 
-/** The text of a regular file, or undefined when it is absent, a link or not a file: the walkers read regular files only, and so does this. */
-function regularText(path: string): string | undefined {
+/** What has been read of an archived file, by its absolute path: a split searches the archive once for each title, and reads and splits each file once. */
+const held = new Map<string, { stamp: string; text: string; words?: Set<string> }>();
+
+/** A regular file, or undefined when it is absent, a link or not a file: the walkers read regular files only, and so does this. A file changed since it was read is read again. */
+function regular(path: string): { text: string; words?: Set<string> } | undefined {
   const stat = lstatSync(path, { throwIfNoEntry: false });
-  return stat?.isFile() === true ? readFileSync(path, 'utf8') : undefined;
+  if (stat?.isFile() !== true) return undefined;
+  const stamp = `${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}`;
+  let file = held.get(path);
+  if (file?.stamp !== stamp) held.set(path, (file = { stamp, text: readFileSync(path, 'utf8') }));
+  return file;
 }
 
 /**
@@ -68,7 +75,7 @@ export function readArchived(root: string, ids: readonly string[], options: Read
     return files;
   }
   for (const path of wanted) {
-    const text = regularText(join(root, path));
+    const text = regular(join(root, path))?.text;
     if (text !== undefined && !isBinary(text)) files[path] = text;
   }
   return files;
@@ -129,12 +136,13 @@ export function archiveMatches(root: string, words: Iterable<string>, cap = ARCH
     const id = ARCHIVED_FILE.exec(path)?.[1];
     if (id !== undefined && SAFE_ID.test(id)) ids.add(id);
   }
-  const wanted = new Set(searchable);
   const kept: string[] = [];
   for (const id of [...ids].sort()) {
     if (kept.length >= cap) break;
-    const text = regularText(join(root, ARCHIVE_DIR + id + '.md'));
-    if (text !== undefined && !isBinary(text) && [...requestWords(text)].some((w) => wanted.has(w))) kept.push(id);
+    const file = regular(join(root, ARCHIVE_DIR + id + '.md'));
+    if (file === undefined || isBinary(file.text)) continue;
+    const words = (file.words ??= requestWords(file.text));
+    if (searchable.some((w) => words.has(w))) kept.push(id);
   }
   return kept;
 }

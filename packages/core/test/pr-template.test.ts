@@ -182,3 +182,9 @@ it('risk:security a name behind a backslash goes into a code span with the backs
   expect(todaysBody(['fix: escape \\@octocat in docs', 'fix: and \\\\@org/team'])).toBe('- fix: escape `\\@octocat` in docs\n- fix: and `\\\\@org/team`\n');
   expect(todaysBody(['fix: mail me\\@example.com', 'docs: keep `\\@octocat`', 'fix: mail me@example.com'])).toBe('- fix: mail me\\@example.com\n- docs: keep `\\@octocat`\n- fix: mail me@example.com\n');
 });
+
+// Two backslashes render as one literal backslash, so the name behind them is a live mention also after a letter or a digit.
+it('risk:security a name behind two or three backslashes after a letter goes into a code span with them, and one backslash after a letter stays as written', () => {
+  expect(todaysBody(['fix: node_modules\\\\@octocat', 'fix: x\\\\\\@octocat in 1\\\\@org/team'])).toBe('- fix: node_modules`\\\\@octocat`\n- fix: x`\\\\\\@octocat` in 1`\\\\@org/team`\n');
+  expect(todaysBody(['fix: a\\@b.com, a@b.com and `x\\\\@octocat`', 'fix: C:\\\\@octocat'])).toBe('- fix: a\\@b.com, a@b.com and `x\\\\@octocat`\n- fix: C:`\\\\@octocat`\n');
+});

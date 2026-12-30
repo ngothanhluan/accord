@@ -111,7 +111,8 @@ const ARCHIVED_FILE = new RegExp('^' + ARCHIVE_DIR + '([^/]+)\\.md$');
 
 /**
  * The ids of the archived tickets whose file holds at least one of `words` as a whole word, in any case, from one `git grep` over accord/archive/ (the working tree, files git does not
- * track yet included), at most `cap` of them, in name order. Each word is searched with its accents composed and as their own characters, since git compares what is stored.
+ * track yet included), at most `cap` of them, in name order. Each word is searched with its accents composed and as their own characters, since git compares what is stored;
+ * the words go in on stdin, because git on macOS composes the accents of its arguments.
  * Git takes only ASCII letters, digits and `_` for parts of a word, so it also finds a word of other letters inside a longer one: its files are read in name order, only as many as it takes,
  * and one is counted when the words core reads in it hold a searched word. Under a plain C locale git folds no case of letters outside ASCII, so a file that holds one in capitals is not found by it. No searchable word means no spawn. Only `accord/archive/<id>.md` with a safe id counts: a record in a ticket's folder does not.
  * A search aid never fails a command, so any git failure (and git's own exit 1 for no match) gives none.
@@ -122,10 +123,11 @@ export function archiveMatches(root: string, words: Iterable<string>, cap = ARCH
   const patterns = searchable.flatMap((w) => [...new Set([w, w.normalize('NFD')])]);
   let listed: string;
   try {
-    listed = runGitSync(['--literal-pathspecs', 'grep', '-l', '-z', '-i', '-F', '-w', '-I', '--untracked', ...patterns.flatMap((w) => ['-e', w]), '--', 'accord/archive'], {
+    listed = runGitSync(['--literal-pathspecs', 'grep', '-l', '-z', '-i', '-F', '-w', '-I', '--untracked', '-f', '-', '--', 'accord/archive'], {
       cwd: root,
       encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: ['pipe', 'pipe', 'pipe'],
+      input: patterns.map((w) => w + '\n').join(''),
       maxBuffer: 64 * 1024 * 1024,
     });
   } catch {

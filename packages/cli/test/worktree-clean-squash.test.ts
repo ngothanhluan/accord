@@ -1,5 +1,6 @@
 // Phase 08.9 D-07, split from worktree-clean.test.ts: a squash- or rebase-merged ticket branch is judged merged by `accord worktree clean` (ST-LN-96 t1-ac-5).
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as limit from '../src/commands/fetch-limit.js';
 import { spawnLog } from './helpers/git-spawns.js';
@@ -348,4 +349,55 @@ it('risk:regression worktree clean cleans a branch that added and deleted a scra
   expect(r.code).toBe(0);
   expect(lines(r.out)).toEqual([withAction(`removed ${branch}`), withAction(`deleted t/ST-9 (was ${tip})`), withAction(`deleted origin/t/ST-9 (was ${tip})`)]);
   expect(has(c.remote, 'refs/heads/t/ST-9')).toBe(false);
+}, 120_000);
+
+/**
+ * A ticket branch changes line 2 and then line 9 of `shared.txt`; main cherry-picks the second commit and squash merges the ticket; the branch then
+ * takes the first change back, which nobody merges, and main edits the lines beside both. The file the branch holds is the one the cherry-pick brought,
+ * before that last commit. Without `verified` the ticket names a commit no clone holds.
+ */
+function revertedAfterPick(verified: boolean): { c: Clone; tip: string } {
+  const c = copy();
+  pushMain(c, 'shared.txt', twenty());
+  c.git('fetch', '-q', 'origin');
+  ticketWorktree(c, 'ST-9');
+  const branch = c.sibling('ST-9');
+  const commit = (text: string, message: string, when?: Date) => {
+    writeFiles(branch, { 'shared.txt': text });
+    const sha = commitMsg(branch, message, when);
+    gitRun(branch, 'push', '-q', 'origin', 't/ST-9');
+    return sha;
+  };
+  commit(twenty({ 2: 'A' }), 'line 2');
+  const second = commit(twenty({ 2: 'A', 9: 'B' }), 'line 9');
+  const main = c.otherClone();
+  gitRun(main, 'fetch', '-q', 'origin');
+  gitRun(main, '-c', 'user.email=fixture@example.invalid', '-c', 'user.name=fixture', 'cherry-pick', second);
+  gitRun(main, 'push', '-q', 'origin', 'main');
+  mergedBy(c, 'ST-9', 'squash', { file: 'shared.txt', later: twenty({ 2: 'A', 3: 'M', 9: 'B', 10: 'N' }), ...(verified ? {} : { verified: '0'.repeat(40) }) });
+  // a minute after everything above: the clean reads dates, and one second can hold several commits
+  const tip = commit(twenty({ 9: 'B' }), 'take line 2 back', new Date(Date.now() + 60_000));
+  return { c, tip };
+}
+
+for (const verified of [false, true]) {
+  it(`risk:data-loss worktree clean keeps work made after the merge whose file main had before it, ${verified ? 'with' : 'without'} a verified commit`, async () => {
+    const { c, tip } = revertedAfterPick(verified);
+    const r = await run(['worktree', 'clean'], c.root, {});
+    expect(r.code).toBe(0);
+    expect(lines(r.out)).toEqual([withAction('kept t/ST-9: merging it into origin/main conflicts')]);
+    expect(c.git('rev-parse', 'refs/heads/t/ST-9').trim()).toBe(tip);
+    expect(gitRun(c.remote, 'rev-parse', 'refs/heads/t/ST-9').trim()).toBe(tip);
+    expect(existsSync(c.sibling('ST-9'))).toBe(true);
+  }, 180_000);
+}
+
+it('risk:data-loss worktree clean keeps a branch in a shallow clone, where the commits since its verified commit may not be read whole', async () => {
+  const c = copy();
+  ticketWorktree(c, 'ST-9');
+  const { tip } = mergedBy(c, 'ST-9', 'squash');
+  // git is told the history is cut at its first commit, which has no parent to lose: nothing changes but that the clone is shallow
+  writeFileSync(join(c.root, '.git', 'shallow'), c.git('rev-list', '--max-parents=0', 'origin/main'));
+  expect(c.git('rev-parse', '--is-shallow-repository').trim()).toBe('true');
+  await ticketStays(c, tip);
 }, 120_000);

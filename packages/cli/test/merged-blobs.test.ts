@@ -13,14 +13,19 @@
 // - the branch went back to an earlier version of a file and was merged that way, and merging it conflicts today;
 // - merging it conflicts today, and main removed or set back since a line that a later commit of the branch had brought;
 // - the branch rewrote one place more than once and main changed a line right beside it;
-// - the branch and main have several merge bases and the branch has work from before them;
+// - the branch and main have several merge bases, and the branch has work from before them or merging it conflicts;
 // - more than 1000 commits to judge.
+// Where merging it conflicts, a date decides too: a branch is kept when a file it holds reached main before the branch last changed that file, which
+// is also so when the clock of whoever merged was behind, and when the branch only copied that file from main. A shallow clone keeps every branch of
+// more than one commit that the proofs would have to judge.
 import { afterEach, expect, it, vi } from 'vitest';
 import { blobsOnRef, pathsSince, takesBack } from '../src/load/merged-state.js';
 import { spawnLog } from './helpers/git-spawns.js';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { cleanup, commitMsg, gitRun, makeEmptyRepo, writeFiles } from './helpers/repo.js';
 
 vi.mock('node:child_process', async (orig) => (await import('./helpers/git-spawns.js')).wrapChildProcess(await orig<typeof import('node:child_process')>()));
@@ -30,6 +35,7 @@ const made: string[] = [];
 afterEach(() => {
   spawnLog.on = false;
   spawnLog.fail = undefined;
+  spawnLog.after = undefined;
   spawnLog.calls = [];
   vi.unstubAllEnvs();
   for (const dir of made.splice(0)) cleanup(dir);
@@ -365,11 +371,12 @@ it('risk:regression a side branch that main merged only after it had squashed th
   expect(h.merged()).toBe(false);
 });
 
-it('risk:regression a squash committed with a date older than the branch: merged', () => {
+// a date is what a clock said: where the merger's is behind the branch's, nothing shows that the content arrived after the branch was done
+it('risk:regression a squash committed with a date older than the branch’s last commit: not merged', () => {
   const h = worked();
   h.squash('t', 1_000_000_000);
   h.commit({ f: 'C\n' });
-  expect(h.merged()).toBe(true);
+  expect(h.merged()).toBe(false);
 });
 
 it('risk:regression old content committed with a date newer than the branch: not merged', () => {
@@ -1321,3 +1328,206 @@ for (const [name, update] of [['with no update from main', false], ['after an up
     expect(count(60)).toBe(count(3));
   });
 }
+
+// The content the tip holds reached main before the branch's last change of that file, so it is not the merge of that change.
+/** `t` changes line 2 and then line 9 of `big`; main cherry-picks the second commit and squash merges the branch; `t` then reverts the first commit. */
+function revertedAfterPick(): History {
+  const h = start({ b: 'b0\n' });
+  h.commit(lineOf({ 2: 'A' }));
+  const first = h.tipOf('t');
+  h.commit(lineOf({ 2: 'A', 9: 'B' }));
+  h.on('main');
+  h.git('cherry-pick', 't');
+  h.squash('t');
+  h.on('t');
+  h.git('revert', '--no-edit', first);
+  return h;
+}
+
+it('risk:data-loss a revert of merged work whose file main got from a cherry-pick of the branch before the squash: not proven', () => {
+  const h = revertedAfterPick();
+  h.on('main');
+  h.commit(lineOf({ 2: 'A', 3: 'M', 9: 'B', 10: 'N' }));
+  keptOnConflict(h);
+});
+
+it('risk:data-loss the same where the merge conflicts in another file only: not proven', () => {
+  const h = revertedAfterPick();
+  h.commit({ b: 'b1\n' });
+  h.on('main');
+  h.git('cherry-pick', 't');
+  h.commit({ b: 'b2\n' });
+  keptOnConflict(h);
+});
+
+it('risk:data-loss a revert whose file main got with another mode: not proven', () => {
+  const h = start();
+  // the mode is the one the index holds, on Linux too
+  h.git('config', 'core.filemode', 'false');
+  h.git('update-index', '--chmod=+x', 'big');
+  h.commit(lineOf({ 2: 'A' }));
+  squashed(h);
+  h.git('update-index', '--chmod=-x', 'big');
+  h.commit(lineOf({ 2: 'A', 9: 'B' }));
+  h.on('main');
+  h.git('cherry-pick', 't');
+  h.on('t');
+  h.commit(lineOf({ 2: 'A' }));
+  h.on('main');
+  h.commit(lineOf({ 2: 'A', 3: 'M', 9: 'B', 10: 'N' }));
+  keptOnConflict(h);
+});
+
+it('risk:data-loss two merge bases, and a merge commit of the branch removes a merged file: not proven', () => {
+  const h = history();
+  h.commit({ seed: 'seed\n' });
+  h.branch('t');
+  h.commit({ b: 'b\n' });
+  const added = h.tipOf('t');
+  h.on('main');
+  const theirs = h.commit({ a: 'a\n' });
+  h.merge(added);
+  h.on('t');
+  h.stopMerge(theirs);
+  h.remove('b');
+  h.commit({});
+  h.on('main');
+  h.commit({ b: 'b2\n' });
+  expect(h.git('merge-base', '--all', 'main', 't').trim().split('\n')).toHaveLength(2);
+  keptOnConflict(h);
+});
+
+// Still cleaned, where the merge conflicts: every file arrived after the branch last changed it.
+const arrivedAfter: [string, () => History][] = [
+  ['two squash merges of one branch, each bringing another file', () => {
+    const h = start();
+    h.commit({ f: 'f1\n' });
+    squashed(h);
+    h.commit({ g: 'g1\n' });
+    squashed(h);
+    h.on('main');
+    h.commit({ f: 'm\n', g: 'gm\n' });
+    return h;
+  }],
+  ['an update from main after the squash that does not touch the files of the branch', () => {
+    const h = start();
+    h.commit({ f: 'f1\n' });
+    h.on('main');
+    const older = h.commit({ other: 'other\n' });
+    h.squash('t');
+    h.on('t');
+    h.merge(older);
+    h.on('main');
+    h.commit({ f: 'm\n' });
+    return h;
+  }],
+  ['records committed after the merge and merged a second time', () => {
+    const h = start();
+    h.commit({ f: 'f1\n' });
+    squashed(h);
+    h.commit({ record: 'record\n' });
+    squashed(h);
+    h.on('main');
+    h.commit({ f: 'm\n' });
+    return h;
+  }],
+];
+
+for (const [name, build] of arrivedAfter) {
+  it(`risk:regression still merged where the merge conflicts: ${name}`, () => {
+    const h = build();
+    expect(h.adds()).toBe('conflict');
+    expect(h.proven()).toBe(true);
+  });
+}
+
+it('risk:regression kept although merged: a file the branch only copied from main, which main then changed', () => {
+  const h = start();
+  h.on('main');
+  h.commit({ f: 'm1\n' });
+  h.on('t');
+  h.commit({ f: 'm1\n', g: 'g1\n' });
+  squashed(h);
+  h.on('main');
+  h.commit({ f: 'm2\n' });
+  keptOnConflict(h);
+});
+
+// Not seen: the merge of the two branches is git's own, committed attributes included.
+it('risk:regression not seen: a committed merge=union decides the first merge, so a removal that it undoes reads as merged', () => {
+  const h = history();
+  h.commit({ '.gitattributes': 'log merge=union\n', log: 'top\nA\n' });
+  h.branch('t');
+  h.commit({ log: 'top\n' });
+  h.on('main');
+  h.commit({ log: 'top\nA\nB\n' });
+  cleaned(h);
+});
+
+/** A clone of `h` that holds two commits of each branch: what lies below is cut off. */
+function cut(h: History): string {
+  const dir = mkdtempSync(join(tmpdir(), 'accord-cli-shallow-'));
+  made.push(dir);
+  gitRun(dir, 'clone', '-q', '--depth', '2', '--no-single-branch', pathToFileURL(h.dir).href, '.');
+  expect(gitRun(dir, 'rev-parse', '--is-shallow-repository').trim()).toBe('true');
+  return dir;
+}
+
+it('risk:data-loss a shallow clone that cuts off the commit a branch took back: taken back', () => {
+  const h = start();
+  h.commit({ x: 'x\n' });
+  h.on('main');
+  const theirs = h.commit({ other: 'other\n' });
+  h.squash('t');
+  h.on('t');
+  h.remove('x');
+  h.commit({});
+  h.merge(theirs);
+  kept(h);
+  const dir = cut(h);
+  const of = (rev: string) => gitRun(dir, 'rev-parse', rev).trim();
+  expect(takesBack(dir, of('origin/t'), 'origin/main', of('origin/main^{tree}'))).toBe(true);
+});
+
+it('risk:data-loss a shallow clone, where the merge conflicts: not proven', () => {
+  const h = worked();
+  h.squash('t');
+  h.commit({ f: 'C\n' });
+  expect(h.merged()).toBe(true);
+  const dir = cut(h);
+  expect(blobsOnRef(dir, gitRun(dir, 'rev-parse', 'origin/t').trim(), 'origin/main')).toBe(false);
+});
+
+/**
+ * `commits` commits on `t` that each rewrite line 2 of `big`, `files` files that only main has, `t` taking main in, a squash merge and main editing
+ * that line. One `git fast-import` writes it all, with no checkout.
+ */
+function large(h: History, commits: number, files: number) {
+  let at = 1_600_001_000;
+  const data = (text: string) => `data ${text.length}\n${text}\n`;
+  const commit = (name: string, head: string, changes: string) => `commit refs/heads/${name}\ncommitter fixture <fixture@example.invalid> ${at++} +0000\ndata 2\nc\n${head}${changes}`;
+  const big = (line: string) => `M 100644 inline big\n${data(lines({ 2: line }))}`;
+  const theirs = Array.from({ length: files }, (_, i) => `M 100644 :1 main/f${i}\n`).join('');
+  let input = `blob\nmark :1\n${data('main\n')}`;
+  for (let i = 1; i <= commits; i++) input += commit('t', i === 1 ? 'from refs/heads/t^0\n' : '', big(`A${i}`));
+  input += commit('main', 'from refs/heads/main^0\n', theirs);
+  input += commit('t', 'merge refs/heads/main\n', theirs);
+  input += commit('main', '', big(`A${commits}`));
+  input += commit('main', '', big('M'));
+  execFileSync('git', ['fast-import', '--quiet'], { cwd: h.dir, input, stdio: ['pipe', 'pipe', 'pipe'] });
+}
+
+it('risk:resource files that only main brought do not grow what is asked of diff-tree', () => {
+  const h = start();
+  large(h, 300, 3000);
+  let bytes = 0;
+  spawnLog.after = (args, options) => {
+    if (args[0] === 'diff-tree') bytes += execFileSync('git', args, { cwd: h.dir, input: (options as { input: string }).input, maxBuffer: 64 * 1024 * 1024 }).length;
+  };
+  const tip = h.tipOf('t');
+  spawnLog.on = true;
+  expect(blobsOnRef(h.dir, tip, 'main')).toBe(true);
+  spawnLog.on = false;
+  expect(bytes).toBeGreaterThan(0);
+  expect(bytes).toBeLessThan(200_000);
+});

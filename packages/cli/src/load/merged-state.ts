@@ -25,13 +25,24 @@ const BLOB_PATHS_MAX = 200;
 /** The most earlier commits of a branch that are judged; a branch with more is kept. */
 const STATES_MAX = 1000;
 
+/** The most characters of path arguments one git call gets: Windows takes 32767 for a whole command line, the quotes it adds included. */
+const PATH_ARGS_MAX = 24_000;
+
 /** The paths that differ between two commits or trees. No setting hides one: not `ignore` of a submodule, not `diff.relative`. */
 const differing = (root: string, from: string, to: string): string[] =>
   git(root, ['diff', '--name-only', '-z', '--no-renames', '--ignore-submodules=none', '--no-relative', from, to, '--']).split('\0').filter((n) => n !== '');
 
-/** One commit as `git log` printed it: its tree, its parents, one list of changed paths for each parent it differs from (a parent it equals has no list), and the paths it removed against any of them. */
+/** The git folder of a clone that holds its whole history. A shallow one throws: what lies below its cut is not there, so no branch can be read whole. */
+function wholeGitDir(root: string): string {
+  const [shallow, gitDir] = git(root, ['rev-parse', '--is-shallow-repository', '--absolute-git-dir']).split('\n');
+  if (shallow.trim() !== 'false') throw new Error('shallow clone: the history is cut');
+  return gitDir.trim();
+}
+
+/** One commit as `git log` printed it: its tree, when it was committed (NaN when that cannot be read), its parents, one list of changed paths for each parent it differs from (a parent it equals has no list), and the paths it removed against any of them. */
 interface Commit {
   tree: string;
+  date: number;
   parents: string[];
   changed: string[][];
   removed: string[];
@@ -41,18 +52,18 @@ interface Commit {
 function commitPaths(root: string, revs: readonly string[]): Map<string, Commit> {
   // `separate` by name: `log.diffMerges` changes what `-m` means. `--root` keeps the paths of a parentless commit under `log.showRoot=false`, and
   // `--encoding` keeps the headers readable under `i18n.logOutputEncoding`.
-  const out = git(root, ['-c', 'log.showSignature=false', 'log', '--no-show-signature', '--encoding=UTF-8', '--topo-order', '--diff-merges=separate', '--name-status', '--no-renames', '--ignore-submodules=none', '-z', '--format=%x01%H %T %P', '--root', '--no-relative', ...revs, '--']);
+  const out = git(root, ['-c', 'log.showSignature=false', 'log', '--no-show-signature', '--encoding=UTF-8', '--topo-order', '--diff-merges=separate', '--name-status', '--no-renames', '--ignore-submodules=none', '-z', '--format=%x01%H %T %P:%ct', '--root', '--no-relative', ...revs, '--']);
   const commits = new Map<string, Commit>();
   let commit: Commit | undefined;
   let paths: string[] = [];
   let status = '';
   let first = false;
   for (const field of out.split('\0')) {
-    // a header is \x01, the sha, the tree and the parents; a merge has one per parent it differs from, in the order of its parents
-    const header = field.startsWith('\x01') ? /^([0-9a-f]{40,64}) ([0-9a-f ]*)$/.exec(field.slice(1)) : null;
+    // a header is \x01, the sha, the tree, the parents and the committer date; a merge has one per parent it differs from, in the order of its parents
+    const header = field.startsWith('\x01') ? /^([0-9a-f]{40,64}) ([0-9a-f ]*):(\d*)$/.exec(field.slice(1)) : null;
     if (header !== null) {
       const [tree, ...parents] = header[2].split(' ').filter((p) => p !== '');
-      commit = commits.get(header[1]) ?? { tree, parents, changed: [], removed: [] };
+      commit = commits.get(header[1]) ?? { tree, date: header[3] === '' ? Number.NaN : Number(header[3]), parents, changed: [], removed: [] };
       commits.set(header[1], commit);
       paths = [];
       commit.changed.push(paths);
@@ -85,9 +96,11 @@ function ownPaths(c: Commit): string[] {
  * The paths the commits of `vc..tip` changed, also one a later commit put back, and whether any of them removed a path, against any of its parents.
  * With `vc` on the first-parent line of `tip` a merge's changed paths count against its first parent only: against the other side it also lists what
  * the branch did before `vc`. A merge that equals its first parent is listed against the other side alone, which only adds paths. A failed git call
- * throws.
+ * throws. A shallow clone may not hold all of those commits, so it is answered as if a path was removed: that sends the branch to the merge proof,
+ * which keeps it.
  */
 export function pathsSince(root: string, vc: string, tip: string): { changed: Set<string>; removed: boolean } {
+  if (git(root, ['rev-parse', '--is-shallow-repository']).trim() !== 'false') return { changed: new Set(), removed: true };
   const commits = commitPaths(root, [vc + '..' + tip]);
   let on: string | undefined = tip;
   while (on !== undefined && commits.has(on)) on = commits.get(on)?.parents[0];
@@ -125,8 +138,7 @@ function branchOf(root: string, tip: string, ref: string): { bases: string[]; co
  * no work tree of the repository, so that no merge attribute of the branch (`union`, a driver that keeps one side) chooses for it, and with renames
  * followed whatever is configured. Only loose objects are written to the repository.
  */
-function mergeProbe(root: string) {
-  const gitDir = git(root, ['rev-parse', '--absolute-git-dir']).trim();
+function mergeProbe(root: string, gitDir: string) {
   const folder = mkdtempSync(join(tmpdir(), 'accord-clean-'));
   const at = (name: string): string => join(folder, name).replaceAll('\\', '/');
   let files = 0;
@@ -165,11 +177,14 @@ function mergeProbe(root: string) {
   };
 }
 
-/** For each of `pairs`, two trees, the paths where they differ, from one `git diff-tree --stdin`. Any answer of another shape throws. */
-function differingPairs(root: string, pairs: readonly string[]): string[][] {
+/**
+ * For each of `pairs`, two trees, the paths where they differ, from one `git diff-tree --stdin`; `only` limits it to those paths (`literal` arguments).
+ * Any answer of another shape throws.
+ */
+function differingPairs(root: string, pairs: readonly string[], only: readonly string[] = []): string[][] {
   if (pairs.length === 0) return [];
   // one header, the two trees and a line break, then the paths that differ, each ending with a NUL
-  const out = git(root, ['diff-tree', '--stdin', '-r', '-z', '--name-only', '--no-renames', '--ignore-submodules=none'], lines(pairs));
+  const out = git(root, ['diff-tree', '--stdin', '-r', '-z', '--name-only', '--no-renames', '--ignore-submodules=none', ...(only.length === 0 ? [] : ['--', ...only])], lines(pairs));
   let at = 0;
   return pairs.map((pair, i) => {
     if (!out.startsWith(pair + '\n', at)) throw new Error('git diff-tree answered in another shape');
@@ -258,14 +273,16 @@ const holds = (paths: readonly string[], path: string): boolean => paths.some((p
  * wrote, unless `merge-tree` kept the base's side whole (a binary file, delete against change, a link), so that its tree shows nothing of it.
  *
  * Every doubt is `true`, which keeps the branch: no merge base, a failed git call, another shape of answer, several merge bases with work from before
- * them, more than STATES_MAX commits to judge.
+ * them, more than STATES_MAX commits to judge, a shallow clone (unless the branch is one commit over what `ref` holds).
  */
 export function takesBack(root: string, tip: string, ref: string, refTree: string): boolean {
   let probe: ReturnType<typeof mergeProbe> | undefined;
   try {
     const { bases, commits, early } = branchOf(root, tip, ref);
     const earlier = [...commits].filter(([sha]) => sha !== tip);
+    // one commit over what `ref` holds: its parents are all there, which a shallow clone cannot get wrong
     if (earlier.length === 0) return false;
+    const gitDir = wholeGitDir(root);
     const open = differing(root, tip, ref);
     if (open.length === 0) return false;
     const opened = new Set(open);
@@ -277,7 +294,7 @@ export function takesBack(root: string, tip: string, ref: string, refTree: strin
     const withBase = new Map<string, string>();
     if (early.length > 0) {
       if (bases.length > 1 || early.length > STATES_MAX) return true;
-      probe = mergeProbe(root);
+      probe = mergeProbe(root, gitDir);
       const sides = withMain(root, probe, bases[0], early);
       let own: string[] | undefined;
       // the commits an early commit descends from: the list is newest first and no parent stands before all its children
@@ -302,7 +319,7 @@ export function takesBack(root: string, tip: string, ref: string, refTree: strin
     }
     if (states.size === 0) return false;
     if (states.size > STATES_MAX) return true;
-    probe ??= mergeProbe(root);
+    probe ??= mergeProbe(root, gitDir);
     return appliedToRef(probe, states, tip, commits.get(tip)!.tree, refTree).some((r) => !r.clean || r.tree !== refTree);
   } catch {
     return true;
@@ -318,13 +335,16 @@ const changing = (commits: ReadonlyMap<string, Commit>, tip: string): string[] =
 /**
  * Did the branch go back, at a path of `net`, to what one of its earlier commits held, after a commit that held something else? An early commit holds
  * what the tip holds when it does so itself or with main's part in it (`withBase`, the tree `withMain` gave it), and something else only when neither
- * does. `commits` is what `branchOf` read. A failed git call throws.
+ * does. `commits` is what `branchOf` read. Paths too long together for one command line are answered `true`. A failed git call throws.
  */
 function wentBack(root: string, commits: ReadonlyMap<string, Commit>, tip: string, net: ReadonlySet<string>, withBase: ReadonlyMap<string, string>): boolean {
   const states = changing(commits, tip);
-  if (states.length === 0) return false;
+  // with no path to ask about, git would list every one
+  if (states.length === 0 || net.size === 0) return false;
+  const only = [...net].map((p) => ':(literal)' + p);
+  if (only.join(' ').length > PATH_ARGS_MAX) return true;
   const tipTree = commits.get(tip)!.tree;
-  const differ = differingPairs(root, states.flatMap((sha) => [tipTree + ' ' + commits.get(sha)!.tree, tipTree + ' ' + (withBase.get(sha) ?? commits.get(sha)!.tree)]));
+  const differ = differingPairs(root, states.flatMap((sha) => [tipTree + ' ' + commits.get(sha)!.tree, tipTree + ' ' + (withBase.get(sha) ?? commits.get(sha)!.tree)]), only);
   const same = new Map(
     states.map((sha, i) => {
       const own = new Set(differ[2 * i]);
@@ -347,64 +367,80 @@ function wentBack(root: string, commits: ReadonlyMap<string, Commit>, tip: strin
 }
 
 /**
- * ST-LN-96 t1-ac-5: did the content of every file the branch `tip` changed reach `ref`, the default branch, after the branch left it?
+ * ST-LN-96 t1-ac-5: did the content of every file the branch `tip` changed reach `ref`, the default branch, after the branch was done with it?
  * This is the proof for a squash or rebase merge whose files `ref` edited again: the merge left the same blobs under other commits, so there is no
  * ancestry to ask about.
  *
  * Proven for a path means: a commit on `ref`'s own line (first parents, a merge compared with its first parent), not already in the branch and
- * descending from the merge base of the two, changed that path to the branch's blob. No rename is followed, so the blob is that path's own.
+ * descending from the merge base of the two, changed that path to the branch's blob, and the newest such commit is not older than the newest commit of
+ * the branch that changed the path itself (a removal or a mode change included; a merge only for a path that differs from each of its parents). No
+ * rename is followed, so the blob is that path's own. Content that reached `ref` before the branch's last change of the file is not the merge of that
+ * change, whatever it looks like: a commit that took merged work back can leave a file that `ref` held before, from a cherry-pick or a partial squash.
+ * The dates are the committer's clocks, so a merger's clock that is behind keeps the branch, and a branch's clock that is behind is left to the
+ * checks below.
  * It does not say which commit brought the content. So a branch is also answered merged when `ref` came to the same content by an edit of its own
- * after the branch left: git holds the same trees as for a squash, and the content is in `ref`'s history either way.
+ * after the branch's last change: git holds the same trees as for a squash, and the content is in `ref`'s history either way.
  *
  * Content `ref` held when the branch left, or before, proves nothing: a branch that puts old content back holds work `ref` does not carry. The
  * descent from the merge base is part of that: a line that merged `ref` earlier and later became `ref`'s own line carries older content on the
  * first parents, outside the branch's history.
  *
  * What this gives up, answered no although the work was merged, so the branch stays until a person deletes it: a squash onto another line whose file
- * changed again, there or on `ref`, before `ref` merged that line; and a branch that had merged a side branch which `ref` took only after it had
- * squashed the branch, since that squash does not descend from the merge base.
+ * changed again, there or on `ref`, before `ref` merged that line; a branch that had merged a side branch which `ref` took only after it had
+ * squashed the branch, since that squash does not descend from the merge base; several merge bases; a shallow clone.
  *
- * The blob the tip holds may also be the one an earlier squash brought, with a commit after it, never merged, that brought the branch back. So two
- * more questions, and either keeps the branch: did it go back on one of those files (`wentBack`), and is there something it did from an earlier
+ * Two more questions, and either keeps the branch: did it go back on one of those files (`wentBack`), and is there something it did from an earlier
  * commit to its tip that merges into `ref` without a conflict and changes it (`appliedToRef`)? The second also sees the return where the file was
  * never byte for byte the same, such as after a line copied from `ref` by hand. It is not asked of the place `ref` edited since, which conflicts.
  *
- * True only when the branch's own changes are plain additions and modifications of regular files (a deletion, a rename, a type or mode change, a
- * link or a submodule gives false), there are at most BLOB_PATHS_MAX of them, each is proven, no commit of the branch changed a path outside them
- * that `ref` holds otherwise than the tip (that change was taken back), neither question above is answered yes, and the branch has at most STATES_MAX
- * earlier commits. A miss or a git failure gives false.
+ * True only when the branch and `ref` have one merge base, the branch's own changes are plain additions and modifications of regular files (a
+ * deletion, a rename, a type or mode change, a link or a submodule gives false), there are at most BLOB_PATHS_MAX of them, each is proven, no commit
+ * of the branch changed a path outside them that `ref` holds otherwise than the tip (that change was taken back), neither question above is answered
+ * yes, and the branch has at most STATES_MAX earlier commits. A miss, a shallow clone, a date that cannot be read or a git failure gives false.
  */
 export function blobsOnRef(root: string, tip: string, ref: string): boolean {
   let probe: ReturnType<typeof mergeProbe> | undefined;
   try {
-    const base = git(root, ['merge-base', ref, tip]).trim();
-    if (base === '') return false;
+    const gitDir = wholeGitDir(root);
+    const { bases, commits, early } = branchOf(root, tip, ref);
+    // against any one of several merge bases, what the branch did since another one is left out
+    if (bases.length !== 1) return false;
+    const base = bases[0];
     const fields = git(root, ['diff', '--raw', '-z', '--no-renames', '--no-abbrev', '--ignore-submodules=none', '--no-relative', base, tip, '--']).split('\0');
     if (fields.pop() !== '') return false;
     // each change is a header (":<old mode> <new mode> <old sha> <new sha> <status>") then its path
     if (fields.length % 2 !== 0 || fields.length / 2 > BLOB_PATHS_MAX) return false;
+    // for each path, when a commit of the branch last changed it itself; NaN stays NaN
+    const changed = new Map<string, number>();
+    for (const c of commits.values()) for (const p of ownPaths(c)) changed.set(p, Math.max(changed.get(p) ?? c.date, c.date));
     const net = new Set<string>();
     for (let i = 0; i < fields.length; i += 2) {
       const h = /^:(\d{6}) (\d{6}) [0-9a-f]+ ([0-9a-f]+) ([AM])$/.exec(fields[i]);
       if (h === null || (h[4] === 'A' ? h[2] !== '100644' : h[1] !== h[2] || (h[2] !== '100644' && h[2] !== '100755'))) return false;
       const file = fields[i + 1];
       if (file === '') return false;
-      const got = git(root, ['-c', 'log.follow=false', '-c', 'log.showSignature=false', 'log', '--no-show-signature', '--first-parent', '--ancestry-path=' + base, '--diff-merges=first-parent', '--no-renames', '--raw', '--no-abbrev', '--format=', '--find-object=' + h[3], tip + '..' + ref, '--', ':(literal)' + file]);
-      // a raw line is ":<old mode> <new mode> <old sha> <new sha> <status>\t<path>": only the fourth field says that the commit brought the blob in, not that it took it away
-      if (!got.split('\n').some((l) => l.split(' ')[3] === h[3])) return false;
+      const got = git(root, ['-c', 'log.follow=false', '-c', 'log.showSignature=false', 'log', '--no-show-signature', '--encoding=UTF-8', '--first-parent', '--ancestry-path=' + base, '--diff-merges=first-parent', '--no-renames', '--raw', '--no-abbrev', '--format=c%ct', '--find-object=' + h[3], tip + '..' + ref, '--', ':(literal)' + file]);
+      // a commit is its date, "c<seconds>", then its raw line ":<old mode> <new mode> <old sha> <new sha> <status>\t<path>": only the fourth field says
+      // that the commit brought the blob in, not that it took it away
+      let date = Number.NaN;
+      const arrivals: number[] = [];
+      for (const l of got.split('\n')) {
+        if (l.startsWith('c')) date = l.length > 1 ? Number(l.slice(1)) : Number.NaN;
+        else if (l.split(' ')[3] === h[3]) arrivals.push(date);
+      }
+      // nothing arrived, a date that cannot be read, or no commit of the branch that changed the path: each compares false
+      if (!(Math.max(...arrivals) >= (changed.get(file) ?? Number.NaN))) return false;
       net.add(file);
     }
-    const { bases, commits, early } = branchOf(root, tip, ref);
     const open = new Set(differing(root, tip, ref));
     const takenBack = (paths: readonly string[]): boolean => paths.some((p) => !net.has(p) && open.has(p));
     if ([...commits.values()].some((c) => takenBack(ownPaths(c)))) return false;
     if (commits.size - 1 > STATES_MAX) return false;
     const withBase = new Map<string, string>();
     if (early.length > 0) {
-      if (bases.length > 1) return false;
       // main may have renamed the path since: an early commit's change is also read in main's names
-      probe = mergeProbe(root);
-      const sides = withMain(root, probe, bases[0], early);
+      probe = mergeProbe(root, gitDir);
+      const sides = withMain(root, probe, base, early);
       if (sides.some((s) => takenBack([...s.moved, ...s.conflicted.map(asideName)]))) return false;
       early.forEach((sha, i) => withBase.set(sha, sides[i].tree));
     }
@@ -412,7 +448,7 @@ export function blobsOnRef(root: string, tip: string, ref: string): boolean {
     // what the branch did from an earlier commit to its tip must not be something `ref` could simply take and still lacks
     const states = new Map(changing(commits, tip).map((sha) => [sha, withBase.get(sha)]));
     if (states.size === 0) return true;
-    probe ??= mergeProbe(root);
+    probe ??= mergeProbe(root, gitDir);
     const refTree = git(root, ['rev-parse', ref + '^{tree}']).trim();
     return !appliedToRef(probe, states, tip, commits.get(tip)!.tree, refTree).some((r) => r.clean && r.tree !== refTree);
   } catch {

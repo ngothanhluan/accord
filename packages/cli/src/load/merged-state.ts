@@ -39,13 +39,14 @@ function wholeGitDir(root: string): string {
   return gitDir.trim();
 }
 
-/** One commit as `git log` printed it: its tree, when it was committed (NaN when that cannot be read), its parents, one list of changed paths for each parent it differs from (a parent it equals has no list), and the paths it removed against any of them. */
+/** One commit as `git log` printed it: its tree, when it was committed (NaN when that cannot be read), its parents, one list of changed paths for each parent it differs from (a parent it equals has no list), the paths it removed against any of them, and whether the first of those lists holds a removal. */
 interface Commit {
   tree: string;
   date: number;
   parents: string[];
   changed: string[][];
   removed: string[];
+  removedFirst: boolean;
 }
 
 /** The commits of `revs` by sha, newest first and no parent before all its children. A failed git call throws. */
@@ -63,7 +64,7 @@ function commitPaths(root: string, revs: readonly string[]): Map<string, Commit>
     const header = field.startsWith('\x01') ? /^([0-9a-f]{40,64}) ([0-9a-f ]*):(\d*)$/.exec(field.slice(1)) : null;
     if (header !== null) {
       const [tree, ...parents] = header[2].split(' ').filter((p) => p !== '');
-      commit = commits.get(header[1]) ?? { tree, date: header[3] === '' ? Number.NaN : Number(header[3]), parents, changed: [], removed: [] };
+      commit = commits.get(header[1]) ?? { tree, date: header[3] === '' ? Number.NaN : Number(header[3]), parents, changed: [], removed: [], removedFirst: false };
       commits.set(header[1], commit);
       paths = [];
       commit.changed.push(paths);
@@ -76,7 +77,10 @@ function commitPaths(root: string, revs: readonly string[]): Map<string, Commit>
         first = false;
       } else {
         paths.push(field);
-        if (status === 'D') commit.removed.push(field);
+        if (status === 'D') {
+          commit.removed.push(field);
+          if (commit.changed.length === 1) commit.removedFirst = true;
+        }
         status = '';
       }
     }
@@ -93,11 +97,31 @@ function ownPaths(c: Commit): string[] {
 }
 
 /**
+ * The paths a merge of the branch changed between sides of the branch itself: it differs there from its first parent or from another parent among
+ * `commits`, the branch's commits the default branch lacks, and every parent that holds the path as the merge does is among them. So neither what an
+ * update (main merged into the branch) brought nor what the branch kept against it is one. Which parent was the branch's own line is not asked: a merge made while
+ * standing on the side has them the other way round.
+ */
+function sidePaths(commits: ReadonlyMap<string, Commit>, c: Commit): string[] {
+  if (c.parents.length < 2) return [];
+  let next = 0;
+  // one list for each parent, in their order; a parent of the same tree has none, and the tree of a parent outside `commits` is not known
+  const against = c.parents.map((p) => (commits.get(p)?.tree === c.tree ? undefined : new Set(c.changed[next++])));
+  // more lists expected than printed: the merge is, whole, what a parent outside `commits` holds
+  if (next !== c.changed.length) return [];
+  const differs = (p: string, i: number): boolean => against[i]?.has(p) === true;
+  return [...new Set(c.changed.flat())].filter(
+    (p) => c.parents.every((q, i) => commits.has(q) || differs(p, i)) && c.parents.some((q, i) => (i === 0 || commits.has(q)) && differs(p, i)),
+  );
+}
+
+/**
  * The paths the commits of `vc..tip` changed, also one a later commit put back, and whether any of them removed a path, against any of its parents.
- * With `vc` on the first-parent line of `tip` a merge's changed paths count against its first parent only: against the other side it also lists what
- * the branch did before `vc`. A merge that equals its first parent is listed against the other side alone, which only adds paths. A failed git call
- * throws. A shallow clone may not hold all of those commits, so it is answered as if a path was removed: that sends the branch to the merge proof,
- * which keeps it.
+ * With `vc` on the first-parent line of `tip` a merge's changed and removed paths count against its first parent only: against the other side it also
+ * lists what the branch did before `vc`. A merge that equals its first parent is listed against the other side alone: that only adds changed paths,
+ * and is no removal. A file of main that a merge left out stays among the changed paths, since the commit of main that added it is in the range.
+ * A failed git call throws. A shallow clone may not hold all of those commits, so it is answered as if a path was removed: that sends the branch to
+ * the merge proof, which keeps it.
  */
 export function pathsSince(root: string, vc: string, tip: string): { changed: Set<string>; removed: boolean } {
   if (git(root, ['rev-parse', '--is-shallow-repository']).trim() !== 'false') return { changed: new Set(), removed: true };
@@ -106,7 +130,9 @@ export function pathsSince(root: string, vc: string, tip: string): { changed: Se
   while (on !== undefined && commits.has(on)) on = commits.get(on)?.parents[0];
   const firstOnly = on === vc;
   const all = [...commits.values()];
-  return { changed: new Set(all.flatMap((c) => (firstOnly ? (c.changed[0] ?? []) : c.changed.flat()))), removed: all.some((c) => c.removed.length > 0) };
+  // the first list is the first parent's, unless the merge equals that parent
+  const removedByFirst = (c: Commit): boolean => c.removedFirst && (c.changed.length >= c.parents.length || git(root, ['rev-parse', c.parents[0] + '^{tree}']).trim() !== c.tree);
+  return { changed: new Set(all.flatMap((c) => (firstOnly ? (c.changed[0] ?? []) : c.changed.flat()))), removed: all.some((c) => (firstOnly ? removedByFirst(c) : c.removed.length > 0)) };
 }
 
 /**
@@ -372,14 +398,16 @@ function wentBack(root: string, commits: ReadonlyMap<string, Commit>, tip: strin
  * ancestry to ask about.
  *
  * Proven for a path means: a commit on `ref`'s own line (first parents, a merge compared with its first parent), not already in the branch and
- * descending from the merge base of the two, changed that path to the branch's blob, and the newest such commit is not older than the newest commit of
- * the branch that changed the path itself (a removal or a mode change included; a merge only for a path that differs from each of its parents). No
- * rename is followed, so the blob is that path's own. Content that reached `ref` before the branch's last change of the file is not the merge of that
+ * descending from the merge base of the two, changed that path from another blob, or from none, to the branch's blob, and the newest such commit is
+ * not older than the newest commit of the branch that changed the path (a removal or a mode change included). A merge of the branch changed a path
+ * itself when the path differs from each of its parents; one with a side `ref` lacks makes that date later for a path the two held differently
+ * (`sidePaths`). No rename is followed, so the blob is that path's own. Content that reached `ref` before the branch's last change of the file is not the merge of that
  * change, whatever it looks like: a commit that took merged work back can leave a file that `ref` held before, from a cherry-pick or a partial squash.
  * The dates are the committer's clocks, so a merger's clock that is behind keeps the branch, and a branch's clock that is behind is left to the
  * checks below.
  * It does not say which commit brought the content. So a branch is also answered merged when `ref` came to the same content by an edit of its own
- * after the branch's last change: git holds the same trees as for a squash, and the content is in `ref`'s history either way.
+ * after the branch's last change: git holds the same trees as for a squash, and the content is in `ref`'s history either way. The same is so when
+ * an out-of-date copy of `ref` merged the newer `ref` and became `ref`: its first parents show an old content arriving with that merge.
  *
  * Content `ref` held when the branch left, or before, proves nothing: a branch that puts old content back holds work `ref` does not carry. The
  * descent from the merge base is part of that: a line that merged `ref` earlier and later became `ref`'s own line carries older content on the
@@ -387,7 +415,8 @@ function wentBack(root: string, commits: ReadonlyMap<string, Commit>, tip: strin
  *
  * What this gives up, answered no although the work was merged, so the branch stays until a person deletes it: a squash onto another line whose file
  * changed again, there or on `ref`, before `ref` merged that line; a branch that had merged a side branch which `ref` took only after it had
- * squashed the branch, since that squash does not descend from the merge base; several merge bases; a shallow clone.
+ * squashed the branch, since that squash does not descend from the merge base; commits rewritten after the merge, whose dates are newer than the
+ * arrival; several merge bases; a shallow clone.
  *
  * Two more questions, and either keeps the branch: did it go back on one of those files (`wentBack`), and is there something it did from an earlier
  * commit to its tip that merges into `ref` without a conflict and changes it (`appliedToRef`)? The second also sees the return where the file was
@@ -413,6 +442,8 @@ export function blobsOnRef(root: string, tip: string, ref: string): boolean {
     // for each path, when a commit of the branch last changed it itself; NaN stays NaN
     const changed = new Map<string, number>();
     for (const c of commits.values()) for (const p of ownPaths(c)) changed.set(p, Math.max(changed.get(p) ?? c.date, c.date));
+    // a merge with a side `ref` lacks only makes a date later: a path no commit changed itself stays unproven
+    for (const c of commits.values()) for (const p of sidePaths(commits, c)) if (changed.has(p)) changed.set(p, Math.max(changed.get(p)!, c.date));
     const net = new Set<string>();
     for (let i = 0; i < fields.length; i += 2) {
       const h = /^:(\d{6}) (\d{6}) [0-9a-f]+ ([0-9a-f]+) ([AM])$/.exec(fields[i]);
@@ -420,13 +451,16 @@ export function blobsOnRef(root: string, tip: string, ref: string): boolean {
       const file = fields[i + 1];
       if (file === '') return false;
       const got = git(root, ['-c', 'log.follow=false', '-c', 'log.showSignature=false', 'log', '--no-show-signature', '--encoding=UTF-8', '--first-parent', '--ancestry-path=' + base, '--diff-merges=first-parent', '--no-renames', '--raw', '--no-abbrev', '--format=c%ct', '--find-object=' + h[3], tip + '..' + ref, '--', ':(literal)' + file]);
-      // a commit is its date, "c<seconds>", then its raw line ":<old mode> <new mode> <old sha> <new sha> <status>\t<path>": only the fourth field says
-      // that the commit brought the blob in, not that it took it away
+      // a commit is its date, "c<seconds>", then its raw line ":<old mode> <new mode> <old sha> <new sha> <status>\t<path>": it brought the blob in when
+      // the fourth field is the blob and the third is not, since a change of the mode alone has it in both
       let date = Number.NaN;
       const arrivals: number[] = [];
       for (const l of got.split('\n')) {
         if (l.startsWith('c')) date = l.length > 1 ? Number(l.slice(1)) : Number.NaN;
-        else if (l.split(' ')[3] === h[3]) arrivals.push(date);
+        else {
+          const [, , from, to] = l.split(' ');
+          if (to === h[3] && from !== h[3]) arrivals.push(date);
+        }
       }
       // nothing arrived, a date that cannot be read, or no commit of the branch that changed the path: each compares false
       if (!(Math.max(...arrivals) >= (changed.get(file) ?? Number.NaN))) return false;

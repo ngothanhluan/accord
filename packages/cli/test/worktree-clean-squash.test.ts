@@ -33,10 +33,10 @@ useSandboxes([
  * ST-LN-96 t1-ac-5: ticket `id` (a worktree made by ticketWorktree, its code file `<id>.txt` holding one line) is verified on its branch by a
  * teammate and merged into the remote main by `how`, the way a host's squash or rebase button does it; no merge commit, so the branch tip is never
  * an ancestor of main. The branch's last commit (the one after the verified commit) sets the code file to `code`, deletes it, and adds `bulk`
- * files; `later` is a commit on main after the merge; `extra` is a commit on the branch after the merge that main lacks (`null` deletes a file). The local branch is then
+ * files; `update` has the branch merge the remote main before it is merged; `later` is a commit on main after the merge; `extra` is a commit on the branch after the merge that main lacks (`null` deletes a file). The local branch is then
  * brought to the origin tip, so both are judged at it.
  */
-function mergedBy(c: Clone, id: string, how: 'squash' | 'rebase', o: { file?: string; code?: string | null; bulk?: number; later?: string; extra?: Record<string, string | null>; verified?: string } = {}): { tip: string } {
+function mergedBy(c: Clone, id: string, how: 'squash' | 'rebase', o: { file?: string; code?: string | null; bulk?: number; later?: string; extra?: Record<string, string | null>; verified?: string; update?: boolean } = {}): { tip: string } {
   const other = c.otherClone();
   gitRun(other, 'fetch', '-q', 'origin');
   gitRun(other, 'switch', '-q', '--detach', `origin/t/${id}`);
@@ -48,7 +48,8 @@ function mergedBy(c: Clone, id: string, how: 'squash' | 'rebase', o: { file?: st
   for (let i = 0; i < (o.bulk ?? 0); i++) files[`bulk/f${i}.txt`] = `f${i}\n`;
   writeFiles(other, files);
   if (o.code === null) rmSync(`${other}/${file}`);
-  const tip = commitMsg(other, 'verify: ' + id);
+  let tip = commitMsg(other, 'verify: ' + id);
+  if (o.update === true) tip = mergeMsg(other, 'origin/main', 'update from main');
   gitRun(other, 'push', '-q', 'origin', `${tip}:refs/heads/t/${id}`);
   gitRun(other, 'switch', '-q', 'main');
   if (how === 'squash') {
@@ -401,3 +402,56 @@ it('risk:data-loss worktree clean keeps a branch in a shallow clone, where the c
   expect(c.git('rev-parse', '--is-shallow-repository').trim()).toBe('true');
   await ticketStays(c, tip);
 }, 120_000);
+
+it('risk:data-loss worktree clean keeps work made after the merge when a later commit of main changed only the mode of the file', async () => {
+  const c = copy();
+  pushMain(c, 'shared.txt', twenty());
+  c.git('fetch', '-q', 'origin');
+  ticketWorktree(c, 'ST-9');
+  const branch = c.sibling('ST-9');
+  const commit = (text: string, message: string) => {
+    writeFiles(branch, { 'shared.txt': text });
+    const sha = commitMsg(branch, message);
+    gitRun(branch, 'push', '-q', 'origin', 't/ST-9');
+    return sha;
+  };
+  commit(twenty({ 2: 'A' }), 'line 2');
+  const second = commit(twenty({ 2: 'A', 9: 'B' }), 'line 9');
+  const main = c.otherClone();
+  gitRun(main, 'fetch', '-q', 'origin');
+  gitRun(main, '-c', 'user.email=fixture@example.invalid', '-c', 'user.name=fixture', 'cherry-pick', second);
+  // the mode is the one the index holds, on Linux too; the date is after the branch's take-back below
+  gitRun(main, 'config', 'core.filemode', 'false');
+  gitRun(main, 'update-index', '--chmod=+x', 'shared.txt');
+  commitMsg(main, 'main makes shared.txt executable', new Date(Date.now() + 600_000));
+  gitRun(main, 'push', '-q', 'origin', 'main');
+  const { tip } = mergedBy(c, 'ST-9', 'squash', { file: 'shared.txt', later: twenty({ 2: 'A', 3: 'M', 9: 'B', 10: 'N' }), extra: { 'shared.txt': twenty({ 9: 'B' }) } });
+  const r = await run(['worktree', 'clean'], c.root, {});
+  expect(r.code).toBe(0);
+  expect(lines(r.out)).toEqual([withAction('kept t/ST-9: merging it into origin/main conflicts')]);
+  expect(c.git('rev-parse', 'refs/heads/t/ST-9').trim()).toBe(tip);
+  expect(gitRun(c.remote, 'rev-parse', 'refs/heads/t/ST-9').trim()).toBe(tip);
+  expect(existsSync(c.sibling('ST-9'))).toBe(true);
+}, 180_000);
+
+for (const how of ['removed', 'renamed'] as const) {
+  it(`risk:regression worktree clean cleans a branch that ${how} a file before its verified commit and then updated from main`, async () => {
+    const c = copy();
+    pushMain(c, 'shared.txt', twenty());
+    pushMain(c, 'gone.txt', 'gone\n');
+    c.git('fetch', '-q', 'origin');
+    ticketWorktree(c, 'ST-9');
+    const branch = c.sibling('ST-9');
+    writeFiles(branch, { 'shared.txt': twenty({ 4: 'A' }) });
+    if (how === 'renamed') gitRun(branch, 'mv', 'gone.txt', 'moved.txt');
+    else rmSync(`${branch}/gone.txt`);
+    commitMsg(branch, 'the work');
+    gitRun(branch, 'push', '-q', 'origin', 't/ST-9');
+    pushMain(c, 'other.txt', 'other\n');
+    const { tip } = mergedBy(c, 'ST-9', 'squash', { file: 'shared.txt', later: twenty({ 4: 'M' }), update: true });
+    const r = await run(['worktree', 'clean'], c.root, {});
+    expect(r.code).toBe(0);
+    expect(lines(r.out)).toEqual([withAction(`removed ${branch}`), withAction(`deleted t/ST-9 (was ${tip})`), withAction(`deleted origin/t/ST-9 (was ${tip})`)]);
+    expect(has(c.remote, 'refs/heads/t/ST-9')).toBe(false);
+  }, 180_000);
+}

@@ -2,19 +2,22 @@
 // origin. Each case below is one history, made with real git in a temporary repository with no remote and no accord files, and asks a function directly:
 // `blobsOnRef` true means the branch is deleted, `takesBack` true means it is kept. git 2.39, the oldest one accord supports, runs this file too.
 //
-// Two answers are wrong about the work and accepted on purpose:
+// Three answers are wrong about the work and accepted on purpose:
 // - "squash onto a release line whose file changed again before main merged it: not merged" keeps the branch although the work was merged.
 // - "main's own edit brings the same content after the branch left: merged" deletes the branch although none of its commits reached main: git holds
 //   the trees of a squash and nothing tells the two apart. The branch's content is in main's history after the branch left.
-// A third history is kept although merged: a branch that had merged a side branch which main took only after it had squashed the branch.
+// - "not seen: an out-of-date main that took the newer main in and became main reads as merged": main's first parents then show the content as new.
+// Another history is kept although merged: a branch that had merged a side branch which main took only after it had squashed the branch.
 //
-// Six more are kept although merged, since git holds nothing that tells them from a commit that takes merged work back:
+// Seven more are kept although merged, since git holds nothing that tells them from a commit that takes merged work back:
 // - the branch changed something and put it back before it was merged (also by taking main's version while it updated), and main changed that place since;
 // - the branch went back to an earlier version of a file and was merged that way, and merging it conflicts today;
 // - merging it conflicts today, and main removed or set back since a line that a later commit of the branch had brought;
 // - the branch rewrote one place more than once and main changed a line right beside it;
 // - the branch and main have several merge bases, and the branch has work from before them or merging it conflicts;
-// - more than 1000 commits to judge.
+// - more than 1000 commits to judge;
+// - the branch's commits were rewritten after the merge, and merging it conflicts today.
+// One more: a side branch with another version of a merged file, merged into the branch after the squash, where merging it conflicts today.
 // Where merging it conflicts, a date decides too: a branch is kept when a file it holds reached main before the branch last changed that file, which
 // is also so when the clock of whoever merged was behind, and when the branch only copied that file from main. A shallow clone keeps every branch of
 // more than one commit that the proofs would have to judge.
@@ -1421,6 +1424,19 @@ const arrivedAfter: [string, () => History][] = [
     h.commit({ f: 'm\n' });
     return h;
   }],
+  ['a task branch merged into the branch, a squash, then main editing that line', () => {
+    const h = start();
+    h.commit({ g: 'g1\n' });
+    h.branch('task');
+    h.commit(lineOf({ 2: 'A' }));
+    h.on('t');
+    h.commit({ g: 'g2\n' });
+    h.merge('task');
+    squashed(h);
+    h.on('main');
+    h.commit(lineOf({ 2: 'M' }));
+    return h;
+  }],
   ['records committed after the merge and merged a second time', () => {
     const h = start();
     h.commit({ f: 'f1\n' });
@@ -1451,6 +1467,187 @@ it('risk:regression kept although merged: a file the branch only copied from mai
   h.on('main');
   h.commit({ f: 'm2\n' });
   keptOnConflict(h);
+});
+
+/**
+ * `t` changes line 2 and then line 9 of `big`, `main` cherry-picks the second commit, and `t` takes the first back, which nobody merges: the tip holds
+ * the very file `main` then has. The squash below is of the commit before that take-back.
+ */
+function takenBackAfterPick(): History {
+  const h = start();
+  h.git('config', 'core.filemode', 'false');
+  h.commit(lineOf({ 2: 'A' }));
+  h.commit(lineOf({ 2: 'A', 9: 'B' }));
+  return h;
+}
+
+/** `main` squashes `t` as it stood before its last commit, and edits the lines beside both changes, so that merging `t` conflicts. */
+function squashedBeforeLast(h: History) {
+  h.on('main');
+  h.squash('t~1');
+  h.commit(lineOf({ 2: 'A', 3: 'M', 9: 'B', 10: 'N' }));
+}
+
+it('risk:data-loss a commit of main that changes only the mode of a file is no arrival of its content: not proven', () => {
+  const h = takenBackAfterPick();
+  h.on('main');
+  h.git('cherry-pick', 't');
+  h.on('t');
+  h.commit(lineOf({ 9: 'B' }));
+  h.on('main');
+  h.git('update-index', '--chmod=+x', 'big');
+  h.commit({});
+  squashedBeforeLast(h);
+  keptOnConflict(h);
+});
+
+// `main`'s own line then shows the content arriving with the merge, although `main` held it before
+it('risk:regression not seen: an out-of-date main that took the newer main in and became main reads as merged', () => {
+  const h = takenBackAfterPick();
+  h.branch('stale', 'main');
+  h.commit({ other: 'other\n' });
+  h.on('main');
+  h.git('cherry-pick', 't');
+  h.on('t');
+  h.commit(lineOf({ 9: 'B' }));
+  h.on('stale');
+  h.merge('main');
+  h.on('main');
+  h.git('merge', '-q', '--ff-only', 'stale');
+  squashedBeforeLast(h);
+  expect(h.adds()).toBe('conflict');
+  expect(h.proven()).toBe(true);
+});
+
+/**
+ * `t` changes line 2; a side branch `s` is cut there, `t` changes line 9, and on `s` line 2 goes back while line 9 is added, which nobody merges.
+ * `main` cherry-picks the line 9 of `t` and squash merges `t`; `t` then merges `s` and takes its file.
+ */
+for (const [name, extra] of [['the whole tree of the side', {}], ['one file of the side and keeps another', { g: 'g1\n' }]] as const) {
+  it(`risk:data-loss a merge after the squash that takes ${name}, which main lacks: not proven`, () => {
+    const h = start();
+    h.commit(lineOf({ 2: 'A' }));
+    h.branch('s');
+    h.commit(lineOf({ 9: 'B' }));
+    h.on('t');
+    h.commit({ ...lineOf({ 2: 'A', 9: 'B' }), ...extra });
+    h.on('main');
+    h.git('cherry-pick', 't');
+    h.squash('t');
+    h.on('t');
+    h.stopMerge('s');
+    h.commit(lineOf({ 9: 'B' }));
+    h.on('main');
+    h.commit(lineOf({ 2: 'A', 3: 'M', 9: 'B', 10: 'N' }));
+    keptOnConflict(h);
+  });
+}
+
+// the same merge, made while standing on the side, takes that version over the branch's own: the two cannot be told apart
+it('risk:regression kept although merged: a side branch with another version of a merged file, merged after the squash', () => {
+  const h = start();
+  h.commit({ g: 'g1\n' });
+  h.branch('s');
+  h.commit({ g: 'g2\n' });
+  h.on('t');
+  h.commit(lineOf({ 2: 'A' }));
+  squashed(h);
+  h.merge('s');
+  h.on('main');
+  h.squashAs('t', { g: 'g2\n' });
+  h.commit(lineOf({ 2: 'M' }));
+  keptOnConflict(h);
+});
+
+// the merge is made while standing on the side, and the branch then takes it
+it('risk:data-loss a merge after the squash made on the side branch, which takes its file over the branch’s: not proven', () => {
+  const h = start();
+  h.commit(lineOf({ 2: 'A' }));
+  h.branch('s');
+  h.commit(lineOf({ 9: 'B' }));
+  h.on('t');
+  h.commit(lineOf({ 2: 'A', 9: 'B' }));
+  h.on('main');
+  h.git('cherry-pick', 't');
+  h.squash('t');
+  h.on('s');
+  h.stopMerge('t');
+  h.commit(lineOf({ 9: 'B' }));
+  h.on('t');
+  h.git('merge', '-q', '--ff-only', 's');
+  h.on('main');
+  h.commit(lineOf({ 2: 'A', 3: 'M', 9: 'B', 10: 'N' }));
+  keptOnConflict(h);
+});
+
+it('risk:regression kept although merged: a commit amended after the squash, where the merge conflicts', () => {
+  const h = start();
+  h.commit(lineOf({ 2: 'A' }));
+  squashed(h);
+  h.git('commit', '-q', '--amend', '-m', 'amended after the merge');
+  h.on('main');
+  h.commit(lineOf({ 2: 'M' }));
+  keptOnConflict(h);
+});
+
+/** `t` removes `f`, which is the commit answered for, then commits a record. */
+function removedBeforeVerified() {
+  const h = start();
+  h.remove('f');
+  const verified = h.commit({ g: 'g1\n' });
+  h.commit({ record: 'record\n' });
+  return { h, verified };
+}
+
+it('risk:regression a removal from before the verified commit is none of the later removals after an update from main', () => {
+  const { h, verified } = removedBeforeVerified();
+  h.on('main');
+  h.commit({ other: 'other\n' });
+  h.on('t');
+  h.merge('main');
+  expect(pathsSince(h.dir, verified, h.tipOf('t')).removed).toBe(false);
+});
+
+it('risk:regression the same where the update from main changed nothing in the branch', () => {
+  const { h, verified } = removedBeforeVerified();
+  h.on('main');
+  h.commit({ g: 'g1\n' });
+  h.on('t');
+  h.merge('main');
+  expect(h.git('rev-parse', 't^{tree}')).toBe(h.git('rev-parse', 't^1^{tree}'));
+  expect(pathsSince(h.dir, verified, h.tipOf('t')).removed).toBe(false);
+});
+
+it('risk:data-loss a removal that an update from main brought after the verified commit is among the later removals', () => {
+  const h = start();
+  const verified = h.commit({ big: lines({ 2: 'A' }) });
+  h.on('main');
+  h.remove('f');
+  h.commit({});
+  h.on('t');
+  h.merge('main');
+  expect(pathsSince(h.dir, verified, h.tipOf('t')).removed).toBe(true);
+});
+
+// no removal of a file the branch held: the path is compared with main, since the commit of main that added it is among the later ones
+it('risk:data-loss a file main added that a merge after the verified commit left out is among the later changed paths', () => {
+  const h = start();
+  const verified = h.commit({ g: 'g1\n' });
+  h.on('main');
+  h.commit({ theirs: 'theirs\n', other: 'other\n' });
+  h.on('t');
+  h.stopMerge('main');
+  h.remove('theirs');
+  h.commit({});
+  expect([...pathsSince(h.dir, verified, h.tipOf('t')).changed].sort()).toEqual(['other', 'theirs']);
+});
+
+it('risk:data-loss a removal by a commit after the verified commit is among the later removals', () => {
+  const h = start();
+  const verified = h.commit({ g: 'g1\n' });
+  h.remove('f');
+  const tip = h.commit({});
+  expect(pathsSince(h.dir, verified, tip).removed).toBe(true);
 });
 
 // Not seen: the merge of the two branches is git's own, committed attributes included.

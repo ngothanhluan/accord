@@ -2,7 +2,7 @@
 id: "ST-LN-39"                            # equals the file name: tickets/<id>.md
 title: "Only a freshly started verifier can write the verification record"
 type: "story" # story | bug. An epic uses its own template
-status: draft                              # draft | open | archived | dropped. Document lifecycle only; work status stays in the tracker
+status: closed                             # draft | open | closed | dropped (archived, an older value, is read as closed). Document lifecycle only; work status stays in the tracker
 lane: "M" # M: one feature | L: a story of an epic | P: part of a whole project
 research: ["accord/research/2026-11-03-backlog-review.md"]
 # Tickets that must reach done before this one can start.

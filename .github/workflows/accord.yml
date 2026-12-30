@@ -132,7 +132,7 @@ jobs:
           set +e
           set -uo pipefail
           code=0
-          npx --yes @accord-dev/accord@0.39.0 lint --base "$BASE" || code=1
+          npx --yes @accord-dev/accord@0.40.0 lint --base "$BASE" || code=1
           # The tickets to gate are the ticket files this pull request changes and the tickets whose folder it changes
           # (a done ticket is not edited, and its folder goes with it). --diff-filter=d leaves deleted ticket
           # files out; the deletion check below decides whether a deletion may land. One level only: accord/tickets/<id>.md
@@ -273,7 +273,7 @@ jobs:
               [[ "$old" =~ ^accord/tickets/[^/]+[.]md$ ]] || continue
               if approved_at "$BASE" "$old"; then has_code=1; fi
             done <<< "$gone"
-            if ! npx --yes @accord-dev/accord@0.39.0 gate deletions --base "$BASE"; then
+            if ! npx --yes @accord-dev/accord@0.40.0 gate deletions --base "$BASE"; then
               deletion_failed=1
               code=1
             fi
@@ -346,6 +346,6 @@ jobs:
             elif plan_text=$(git show "HEAD:accord/tickets/$id/plan.md" 2> /dev/null) && grep -qiE '^##[[:space:]]+slice' <<< "$plan_text"; then
               slice_flag=(--slice auto)
             fi
-            npx --yes @accord-dev/accord@0.39.0 gate done "$id" ${slice_flag[@]+"${slice_flag[@]}"} --base "$BASE" || code=1
+            npx --yes @accord-dev/accord@0.40.0 gate done "$id" ${slice_flag[@]+"${slice_flag[@]}"} --base "$BASE" || code=1
           done <<< "$tickets"
           exit $code

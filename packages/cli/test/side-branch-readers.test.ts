@@ -5,9 +5,10 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { loadSnapshot } from '@accord-dev/accord-core';
 import { CONFIG, laneTicket } from '../../../test/helpers/lane.js';
 import { spawnLog } from './helpers/git-spawns.js';
-import { cleanup, commitMsg, gitRun, makeEmptyRepo, run, writeFiles } from './helpers/repo.js';
+import { cleanup, commitMsg, gitRun, makeEmptyRepo, mergeMsg, run, writeFiles } from './helpers/repo.js';
 import { copy, has, sha, useSandboxes, withAction } from './helpers/worktree.js';
 import type { Clone } from './helpers/worktree.js';
+import { heldByDefault } from '../src/commands/worktree.js';
 import { loadFromFs, withQueued } from '../src/load/fs.js';
 
 vi.mock('../src/load/proc.js', async (orig) => {
@@ -100,13 +101,75 @@ it('risk:regression with no chore in branch_types the drop keeps drop/<id> and o
 it('risk:regression when origin already holds the branch the drop would push, the refusal and its delete hint name that branch', async () => {
   const c = copy();
   adopt(c, TYPED);
-  let r = await run(['drop', 'ST-9', '--reason', 'x'], c.root);
-  expect(r.code, r.err).toBe(0);
-  r = await run(['drop', 'ST-9', '--reason', 'x'], c.root);
+  // the default branch holds that tip: left behind by a merge, so deleting it loses nothing
+  c.git('push', '-q', 'origin', 'main:refs/heads/chore/ST-9-drop');
+  const r = await run(['drop', 'ST-9', '--reason', 'x'], c.root);
   expect(r.code).toBe(2);
-  expect(r.err).toContain('chore/ST-9-drop already exists on origin');
-  expect(r.err).toContain('git push origin --delete chore/ST-9-drop');
+  expect(r.err).toContain('chore/ST-9-drop already exists on origin - delete it with git push origin --delete chore/ST-9-drop, then run accord drop again - nothing was created');
   expect(r.err).not.toContain('drop/ST-9 ');
+}, 180_000);
+
+/** A commit a teammate pushes to `branch` on origin from another clone: the default branch lacks it, and `c` has it only once it fetches that branch. */
+function theirDraft(c: Clone, branch: string): void {
+  const o = c.otherClone();
+  writeFiles(o, { 'theirs.md': 'theirs\n' });
+  commitMsg(o, 'their draft');
+  gitRun(o, 'push', '-q', 'origin', 'HEAD:refs/heads/' + branch);
+}
+
+const DROP_TAKEN = 'chore/ST-9-drop already exists on origin and the default branch does not hold it - merge its pull request, or ask whoever pushed it, then run accord drop again - nothing was created';
+const QUEUE_TAKEN =
+  "chore/Q-1-fix-login already exists on origin and the default branch does not hold it, so it may be another person's draft - pick another id, or merge that pull request first - nothing was created";
+const queueQ1 = (c: Clone) => run(['new', 'ticket', 'Q-1', '--queue', '--lane', 'M', '--title', 'Fix login', '--no-dup-check'], c.root);
+const everyRef = (c: Clone): string => gitRun(c.remote, 'for-each-ref') + c.git('for-each-ref', 'refs/heads') + c.git('worktree', 'list', '--porcelain');
+
+for (const fetched of [true, false]) {
+  const where = fetched ? 'this clone has' : 'this clone never fetches';
+  it(`risk:data-loss a name taken on origin by a commit ${where}, which the default branch lacks, gets no delete command from drop or queue`, async () => {
+    const c = copy();
+    adopt(c, TYPED);
+    if (!fetched) c.git('config', 'remote.origin.fetch', '+refs/heads/main:refs/remotes/origin/main');
+    theirDraft(c, 'chore/ST-9-drop');
+    theirDraft(c, 'chore/Q-1-fix-login');
+    const before = everyRef(c);
+
+    const dropped = await run(['drop', 'ST-9', '--reason', 'x'], c.root);
+    expect(dropped.code).toBe(2);
+    expect(dropped.err).toContain(DROP_TAKEN);
+    expect(dropped.err).not.toContain('--delete');
+
+    const queued = await queueQ1(c);
+    expect(queued.code).toBe(2);
+    expect(queued.err).toContain(QUEUE_TAKEN);
+    expect(queued.err).not.toContain('--delete');
+    expect(everyRef(c)).toBe(before);
+  }, 180_000);
+}
+
+it('risk:regression a name taken on origin by a branch the default branch took by a merge commit keeps the delete command of queue', async () => {
+  const c = copy();
+  adopt(c, TYPED);
+  const o = c.otherClone();
+  gitRun(o, 'switch', '-q', '-c', 'theirs');
+  writeFiles(o, { 'theirs.md': 'theirs\n' });
+  commitMsg(o, 'their draft');
+  gitRun(o, 'push', '-q', 'origin', 'theirs:refs/heads/chore/Q-1-fix-login');
+  gitRun(o, 'switch', '-q', 'main');
+  mergeMsg(o, 'theirs', 'merge their draft');
+  gitRun(o, 'push', '-q', 'origin', 'main');
+  const r = await queueQ1(c);
+  expect(r.code).toBe(2);
+  expect(r.err).toContain('chore/Q-1-fix-login already exists on origin - pick another id, or delete it with git push origin --delete chore/Q-1-fix-login, then try again - nothing was created');
+}, 180_000);
+
+it('risk:data-loss an answer of ls-remote that names no hash, or another ref, counts as not merged', () => {
+  const c = copy();
+  const main = sha(c, 'refs/remotes/origin/main');
+  const ref = 'refs/remotes/origin/main';
+  expect(heldByDefault(c.root, `${main}\trefs/heads/x`, 'x', ref)).toBe(true);
+  for (const answer of ['', 'not-a-hash\trefs/heads/x', `HEAD\trefs/heads/x`, `${main.slice(0, 12)}\trefs/heads/x`, `${main}\trefs/heads/refs/heads/x`, `${'0'.repeat(40)}\trefs/heads/x`]) {
+    expect(heldByDefault(c.root, answer, 'x', ref), answer).toBe(false);
+  }
 }, 180_000);
 
 it('risk:regression a failed push names the branch the drop really uses', async () => {

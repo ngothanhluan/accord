@@ -11,7 +11,7 @@ import { gitDefaultRef, gitFilesAt, loadRefInput, UsageError } from '../load/fs.
 import { shown } from '../load/script-trust.js';
 import type { CommandContext } from '../run.js';
 import type { Creator } from './ticket-shared.js';
-import { git, gitNoPrompt, gitOk } from './worktree.js';
+import { git, gitNoPrompt, gitOk, heldByDefault } from './worktree.js';
 
 const NOTHING = ' - nothing was created';
 
@@ -88,7 +88,10 @@ export function queueTicket(ctx: CommandContext, id: string, files: Record<strin
     throw new UsageError('could not read the branches of origin: ' + firstLine(err) + NOTHING);
   }
   if (onOrigin !== '') {
-    throw new UsageError(`${branch} already exists on origin - pick another id, or delete it with git push origin --delete ${branch}, then try again` + NOTHING);
+    const way = heldByDefault(root, onOrigin, branch, ref)
+      ? ` - pick another id, or delete it with git push origin --delete ${branch}, then try again`
+      : " and the default branch does not hold it, so it may be another person's draft - pick another id, or merge that pull request first";
+    throw new UsageError(`${branch} already exists on origin` + way + NOTHING);
   }
   const here = existingBranchRefusal(root, branch, NOTHING);
   if (here !== undefined) throw new UsageError(here);

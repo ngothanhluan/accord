@@ -11,7 +11,7 @@ import { shown } from '../load/script-trust.js';
 import type { CommandContext } from '../run.js';
 import { acceptedAt, branchTip, heldLines, refusedLine } from './conventions.js';
 import { utcDate } from './queue.js';
-import { branchOf, git, gitNoPrompt, gitOk, ID, listWorktrees } from './worktree.js';
+import { branchOf, git, gitNoPrompt, gitOk, heldByDefault, ID, listWorktrees } from './worktree.js';
 
 const NOTHING = ' - nothing was created';
 
@@ -83,8 +83,12 @@ export function drop(ctx: CommandContext, id: string, opts: { reason?: string; r
   const base = git(root, ['rev-parse', ref]).trim();
 
   if (droppedOn(root, ref, [id]).has(id)) throw new UsageError(`${id} is already dropped on ${short}` + NOTHING);
-  if (gitNoPrompt(root, ['ls-remote', 'origin', 'refs/heads/' + dropBranch], undefined, ssh).trim() !== '') {
-    throw new UsageError(`${dropBranch} already exists on origin - delete it with git push origin --delete ${dropBranch}, then run accord drop again` + NOTHING);
+  const taken = gitNoPrompt(root, ['ls-remote', 'origin', 'refs/heads/' + dropBranch], undefined, ssh).trim();
+  if (taken !== '') {
+    const way = heldByDefault(root, taken, dropBranch, ref)
+      ? ` - delete it with git push origin --delete ${dropBranch}, then run accord drop again`
+      : ' and the default branch does not hold it - merge its pull request, or ask whoever pushed it, then run accord drop again';
+    throw new UsageError(`${dropBranch} already exists on origin` + way + NOTHING);
   }
   const tip = branchTip(root, b, 'drop', NOTHING) ?? base;
 

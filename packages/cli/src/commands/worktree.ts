@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import type { Dirent } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { branchFieldsOf, branchGlob, branchIdCandidates, branchTypesOf, changeProblem, DEFAULT_BRANCH_TEMPLATE, firstMainSlice, forbiddenLines, isArchivedId, isResearchPath, isSha, isSideBranchTip, knownTicketId, loadConfig, loadSnapshot, mapLayoutOf, mapPathOf, parseRepoUrl, pinBefore, pinOf, progressPushTarget, REPO_NAME, renderBranch, renderSubject, RULESET_FROM, rulesetOfTicket, SAFE_ID, setFrontmatterKey, shaEqual, statusRows, subjectsFor, trackerKeyOf, trailerReason, workOf } from '@accord-dev/accord-core';
+import { branchFieldsOf, branchGlob, branchIdCandidates, branchTypesOf, changeProblem, DEFAULT_BRANCH_TEMPLATE, firstMainSlice, forbiddenLines, FULL_SHA, isArchivedId, isResearchPath, isSha, isSideBranchTip, knownTicketId, loadConfig, loadSnapshot, mapLayoutOf, mapPathOf, parseRepoUrl, pinBefore, pinOf, progressPushTarget, REPO_NAME, renderBranch, renderSubject, RULESET_FROM, rulesetOfTicket, SAFE_ID, setFrontmatterKey, shaEqual, statusRows, subjectsFor, trackerKeyOf, trailerReason, workOf } from '@accord-dev/accord-core';
 import type { AccordConfig, RepoSnapshot } from '@accord-dev/accord-core';
 import type { ContentMemo } from '../load/fs.js';
 import { gitClaimFacts } from '../load/claim-facts.js';
@@ -621,6 +621,15 @@ function staleOrigin(claim: string): UsageError {
 /** The refusal for a draft whose pull request is not merged yet, on `branch`: it says what it waits for and names no command that would remove the branch. */
 function queuedRefusal(id: string, branch: string): UsageError {
   return new UsageError(`${id} is a queued draft on ${shown(branch)}: its pull request must be merged before the ticket is opened - nothing was created`);
+}
+
+/**
+ * Does `ref`, the fetched default branch, hold the tip that `answer` (what `git ls-remote` printed) gives for `branch`? Only then does deleting that
+ * branch on origin lose nothing, so only then is a command that deletes it printed. No hash for this very ref, or a tip this clone lacks, is a no.
+ */
+export function heldByDefault(root: string, answer: string, branch: string, ref: string): boolean {
+  const tip = answer.split('\n').map((l) => l.trim().split('\t')).find(([, name]) => name === 'refs/heads/' + branch)?.[0];
+  return tip !== undefined && FULL_SHA.test(tip) && gitOk(root, ['merge-base', '--is-ancestor', tip, ref]);
 }
 
 export function worktreeOpen(ctx: CommandContext, id: string, opts: { continue?: boolean; change?: string } = {}): number {

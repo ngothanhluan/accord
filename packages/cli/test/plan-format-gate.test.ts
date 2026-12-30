@@ -175,3 +175,24 @@ it('risk:security accord gate plan and accord round --plan on a claim pin git ca
     cleanup(repo);
   }
 }, 120_000);
+
+it('risk:regression accord gate plan refuses a fenced block above the first task for a ticket claimed from 0.40.0 and passes an older claim', async () => {
+  const fenced = SHARED_PLAN.replace('## Task 1: Writer csv mode', '```ts\nwriter.csv = true;\n```\n\n## Task 1: Writer csv mode');
+  const newer = await planned('0.40.0', '0.39.0', fenced);
+  try {
+    const got = await gate(newer);
+    expect(got.code).toBe(1);
+    expect(got.found.map((f) => f.rule)).toEqual(['gate.task-code-block', 'gate.task-code-block']);
+    expect(got.found[0].reason).toContain('the text above the first task holds a fence line at line 8 (ts)');
+    expect(got.found[1].reason).toContain('at line 10;');
+  } finally {
+    cleanup(newer);
+  }
+  // Claimed one release earlier and baselined after the upgrade: the claim decides, and no rule of the plan format speaks.
+  const older = await planned('0.39.0', '0.40.0', fenced);
+  try {
+    expect((await gate(older)).found).toEqual([]);
+  } finally {
+    cleanup(older);
+  }
+}, 120_000);

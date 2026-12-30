@@ -30,14 +30,14 @@ afterEach(() => {
 const record = (head: string, ...lines: string[]): string => `Round record: 2\n\n## Round 1 head ${head}\n\n${['No findings', 'Security: no pattern matched', ...lines].join('\n')}\n`;
 
 /** A lane M ticket claimed under 0.23.0 on its own branch: main holds the config, T-1 and the lenses; the branch has the claim, the plan and one code commit (`code`), then review.md headed by that commit. */
-function claimed(o: { claim?: string; lenses?: Record<string, string>; code: Record<string, string>; plan?: (base: string) => string; review: (head: string) => string }): { repo: string; base: string; head: string } {
+function claimed(o: { claim?: string; config?: string; lenses?: Record<string, string>; code: Record<string, string>; plan?: (base: string) => string; review: (head: string) => string }): { repo: string; base: string; head: string } {
   const repo = makeEmptyRepo();
   dirs.push(repo);
   gitRun(repo, 'config', 'user.email', 'an@example.com');
   gitRun(repo, 'config', 'user.name', 'an');
   gitRun(repo, 'config', 'commit.gpgsign', 'false');
   writeFiles(repo, {
-    'accord/config.yml': pinned(o.claim ?? '0.23.0'),
+    'accord/config.yml': pinned(o.claim ?? '0.23.0') + (o.config ?? ''),
     'accord/tickets/T-1.md': laneTicket('T-1'),
     'src/run.ts': 'export const one = 1;\n',
     ...Object.fromEntries(Object.entries(o.lenses ?? {}).map(([name, text]) => [`accord/lenses/${name}.md`, text])),
@@ -47,7 +47,7 @@ function claimed(o: { claim?: string; lenses?: Record<string, string>; code: Rec
   gitRun(repo, 'switch', '-q', '-c', 't/T-1');
   commitMsg(repo, 'claim: T-1', undefined, true);
   // a ticket claimed under an older pin has the repository's current pin written after its claim commit, as the running accord needs (a pin mismatch is a hard refusal)
-  writeFiles(repo, { 'accord/tickets/T-1/plan.md': (o.plan ?? ((b: string) => PLAN.replace('abc1234', b)))(base), ...(o.claim === undefined ? {} : { 'accord/config.yml': pinned('0.23.0') }), ...o.code });
+  writeFiles(repo, { 'accord/tickets/T-1/plan.md': (o.plan ?? ((b: string) => PLAN.replace('abc1234', b)))(base), ...(o.claim === undefined ? {} : { 'accord/config.yml': pinned('0.23.0') + (o.config ?? '') }), ...o.code });
   const head = commitMsg(repo, 'code');
   writeFiles(repo, { [REVIEW]: o.review(head) });
   commitMsg(repo, 'round 1');
@@ -383,4 +383,24 @@ it('risk:security a risk: security finding of a warn lens still stops accord rou
   expect(stopped.out).not.toContain('warn:');
   expect(stopped.out).not.toContain('ask:');
   expect(await reviewRounds(box.repo)).toHaveLength(1);
+}, 300_000);
+
+// The dispatch pair of a lens refusal reads the security fact of its round. A final review whose last fix matched a pattern has that fact from 0.40.0, so the refusal names the pair of the security trigger.
+// the two built-in lenses these claims ask for are recorded, so the one refusal left is the team lens of the final review
+const BOTH = ['Lens: db ran', 'Lens: smell ran'];
+const PAIRS = 'models:\n  reviewer:\n    model: sonnet\n    effort: low\n    trigger:\n      security: { model: opus, effort: max }\n';
+
+it.each([
+  ['0.40.0', 'dispatch accord-reviewer model=opus effort=max with lens db'],
+  ['0.39.0', 'dispatch accord-reviewer model=sonnet effort=low with lens db'],
+])('risk:regression the lens a final review skipped after a risky fix is dispatched by the security trigger from 0.40.0, claimed at %s, on real git', async (claim, dispatch) => {
+  const box = claimed({ claim, config: PAIRS, lenses: { db: DB }, code: CODE, review: (h) => record(h, ...BOTH) });
+  writeFiles(box.repo, { 'src/db/y.ts': "spawnSync('git', ['status']);\n" });
+  const fix = commitMsg(box.repo, 'fix');
+  writeFiles(box.repo, { [REVIEW]: `${record(box.head, ...BOTH)}\n## Round 2 head ${fix} (final review)\n\nNo findings\nSecurity: lens security ran\nLens: smell ran\nLens: adversarial ran\n` });
+  commitMsg(box.repo, 'final review');
+  const refused = await lensFindings(box.repo);
+  expect(refused).toHaveLength(1);
+  expect(refused[0].reason).toContain('round 2 of cycle 1');
+  expect(refused[0].reason).toContain(dispatch);
 }, 300_000);

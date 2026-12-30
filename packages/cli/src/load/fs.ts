@@ -7,6 +7,7 @@ import { FULL_SHA, appendedBlocks, ARCHIVE_DIR, BUSINESS_RULES_FILE, branchGlob,
 import type { AccordConfig, BranchChange, BranchFact, ContentSince, RepoSnapshot, ResearchFact, SnapshotInput } from '@accord-dev/accord-core';
 import { gitStartFailure, runGitSync } from './git-spawn.js';
 import { resolveRepo } from './repos.js';
+import { shown } from './script-trust.js';
 import { branchIsSlice, recordedStart } from './slice-pr.js';
 import { sliceOfBranch } from './slices.js';
 import { changedOnRef, mergedClaims, recordPaths } from './merged-state.js';
@@ -535,6 +536,7 @@ export function gitPlanHistory(
   root: string,
   snapshot: RepoSnapshot,
   id: string,
+  note?: (line: string) => void,
 ): { ancestors?: Record<string, boolean>; baselineFiles?: Record<string, string[]>; planPins?: Record<string, { pin?: string; basePin?: string }> } {
   const plan = workOf(snapshot, id)?.plan;
   const sha = plan?.baseline;
@@ -552,7 +554,7 @@ export function gitPlanHistory(
     ],
   };
   const baselineFiles = gitBaselineFiles(root, wanted, ancestors);
-  const pins = gitPlanPins(root, sha);
+  const pins = gitPlanPins(root, sha, note);
   return {
     ancestors,
     ...(Object.keys(baselineFiles).length === 0 ? {} : { baselineFiles }),
@@ -671,15 +673,18 @@ export function gitRepoHeads(root: string, snapshot: RepoSnapshot, id: string, n
  * default ref (`basePin`, so a branch that lowers the pin and baselines on it is still caught). A key is left out when it cannot
  * be read: no default ref, no common commit, an unknown commit or no config at that commit. The working-tree pin is never read
  * here, since the CLI refuses unless it equals its own version.
+ * Exit 1 of `git merge-base` is no common commit and says nothing. Any other failure also leaves `basePin` out and keeps the own pin,
+ * so no answer changes, but a pin lowered on the branch then stays unseen: when the own pin was read, `note` gets one warning line.
  */
-function gitPlanPins(root: string, sha: string): { pin?: string; basePin?: string } {
+function gitPlanPins(root: string, sha: string, note?: (line: string) => void): { pin?: string; basePin?: string } {
   const ref = defaultRefOf(root);
   let base: string | undefined;
+  let failed: string | undefined;
   if (ref !== undefined) {
     try {
       base = execFileSync('git', ['merge-base', sha, ref], { cwd: root, ...GIT_QUIET, maxBuffer: 64 * 1024 * 1024 }).trim().toLowerCase();
-    } catch {
-      base = undefined; // exit 1 is no common commit; any other failure leaves the pin unread, which the baseline rules report
+    } catch (e) {
+      if ((e as { status?: number }).status !== 1) failed = shown(gitWhy(e).replace(/^fatal: /, '').trim());
     }
   }
   const specs = [sha + ':accord/config.yml', ...(base === undefined || base === '' ? [] : [base + ':accord/config.yml'])];
@@ -691,6 +696,7 @@ function gitPlanPins(root: string, sha: string): { pin?: string; basePin?: strin
   }
   const pin = texts[0] === undefined ? undefined : pinOf(texts[0]);
   const basePin = texts[1] === undefined ? undefined : pinOf(texts[1]);
+  if (failed !== undefined && pin !== undefined) note?.(`warning: git could not compute the common commit of plan baseline ${sha} and ${ref}: ${failed}; a pin lowered on this branch could not be ruled out`);
   return { ...(pin === undefined ? {} : { pin }), ...(basePin === undefined ? {} : { basePin }) };
 }
 

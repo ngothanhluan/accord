@@ -210,3 +210,22 @@ it('risk:security no skill or agent tells a session or an agent to write the rul
   expect(BY_HAND.test('Edit candidates.md by hand')).toBe(true);
   expect(VERB_FILE.test('run `accord rules write <file> --ticket <id>`; the head comment of `accord/product/business-rules.md` says the shape')).toBe(false);
 });
+
+it('risk:regression verify-product.md step 7 runs the security review right after an accepted security line is committed, before the ticket is reported done', () => {
+  expect(
+    verifyProduct((text) => {
+      const step = text.slice(text.indexOf('**Commit and re-run.**'), text.indexOf('**Map.**'));
+      const review = step.indexOf('run the security review right away');
+      const records = step.indexOf("Then commit the ticket's records");
+      return [
+        ...lacks(step, [
+          'When step 6 wrote a `security` line',
+          'run the security review right away for each round `accord gate done` names for it, as "The record" of `./review-security.md` says',
+          'before you report to the owner that the ticket is done.',
+          'Tell the owner it runs because of the pattern they just accepted.',
+        ]),
+        ...(review >= 0 && records > review ? [] : ['the review does not stand before the commit of the records: ' + String(review) + ', ' + String(records)]),
+      ];
+    }),
+  ).toEqual([]);
+});

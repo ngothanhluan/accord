@@ -131,7 +131,7 @@ export function gate(
       ? { ...forDone, branchFacts: { [id]: withUntracedFacts(ctx.root, ctx.snapshot, id, branchFactFor(ctx, id)) } } // #466: plus the facts gate.test-untraced reads
       : forDone;
   // ST-LN-63: the history Plan and Done read is loaded here for the gated ticket alone, never at load for every ticket.
-  const pinnedPlan = which === 'plan' ? withClaimPins(ctx.root, { ...ctx.snapshot, ...gitPlanHistory(ctx.root, ctx.snapshot, id) }, id) : undefined;
+  const pinnedPlan = which === 'plan' ? withClaimPins(ctx.root, { ...ctx.snapshot, ...gitPlanHistory(ctx.root, ctx.snapshot, id, (line) => ctx.stderr.write(line + '\n')) }, id) : undefined;
   // Phase 08.9.3 D-04, D-05: only `gate plan` asks another repository's clone for its baseline facts, and only for a ticket claimed at REPOS_FROM or after; no other command and no CI run starts a git process there.
   const claimPinned = pinnedPlan !== undefined && !claimPinBefore(pinnedPlan, id, REPOS_FROM) ? { ...pinnedPlan, ...gitRepoFacts(ctx.root, pinnedPlan, id) } : pinnedPlan;
   const gated =

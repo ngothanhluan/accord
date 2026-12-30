@@ -17,12 +17,25 @@ const git = (root: string, args: string[]): string => execFileSync('git', args, 
 const BLOB_PATHS_MAX = 200;
 
 /**
- * ST-LN-96 t1-ac-5, D-04: is every file the branch `tip` wrote, since it left `ref`, a blob that the history of `ref` already holds at that path?
- * A squash or rebase merge writes the same blobs under other commits, so a branch whose files main then edited again has this proof and no
- * ancestry. True only when the branch's own changes are plain additions and modifications of regular files (a deletion, a rename, a type or
- * mode change, a link or a submodule gives false), there are at most BLOB_PATHS_MAX of them, and every blob is found by `--find-object`; a miss
- * or a git failure gives false, so the branch is kept.
- * Phase 15 D-21: moved here from `accord worktree`, behaviour unchanged, so the loader and the clean command read the one definition.
+ * ST-LN-96 t1-ac-5: did the content of every file the branch `tip` changed reach `ref`, the default branch, after the branch left it?
+ * This is the proof for a squash or rebase merge whose files `ref` edited again: the merge left the same blobs under other commits, so there is no
+ * ancestry to ask about.
+ *
+ * Proven for a path means: a commit on `ref`'s own line (first parents, a merge compared with its first parent), not already in the branch and
+ * descending from the merge base of the two, changed that path to the branch's blob. No rename is followed, so the blob is that path's own.
+ * It does not say which commit brought the content. So a branch is also answered merged when `ref` came to the same content by an edit of its own
+ * after the branch left: git holds the same trees as for a squash, and the content is in `ref`'s history either way.
+ *
+ * Content `ref` held when the branch left, or before, proves nothing: a branch that puts old content back holds work `ref` does not carry. The
+ * descent from the merge base is part of that: a line that merged `ref` earlier and later became `ref`'s own line carries older content on the
+ * first parents, outside the branch's history.
+ *
+ * What this gives up, answered no although the work was merged, so the branch stays until a person deletes it: a squash onto another line whose file
+ * changed again, there or on `ref`, before `ref` merged that line; and a branch that had merged a side branch which `ref` took only after it had
+ * squashed the branch, since that squash does not descend from the merge base.
+ *
+ * True only when the branch's own changes are plain additions and modifications of regular files (a deletion, a rename, a type or mode change, a
+ * link or a submodule gives false), there are at most BLOB_PATHS_MAX of them, and each is proven; a miss or a git failure gives false.
  */
 export function blobsOnRef(root: string, tip: string, ref: string): boolean {
   try {
@@ -36,7 +49,10 @@ export function blobsOnRef(root: string, tip: string, ref: string): boolean {
       const h = /^:(\d{6}) (\d{6}) [0-9a-f]+ ([0-9a-f]+) ([AM])$/.exec(fields[i]);
       if (h === null || (h[4] === 'A' ? h[2] !== '100644' : h[1] !== h[2] || (h[2] !== '100644' && h[2] !== '100755'))) return false;
       const file = fields[i + 1];
-      if (file === '' || git(root, ['-c', 'log.showSignature=false', 'log', '--no-show-signature', '-1', '--format=%H', '--find-object=' + h[3], ref, '--', ':(literal)' + file]).trim() === '') return false;
+      if (file === '') return false;
+      const got = git(root, ['-c', 'log.follow=false', '-c', 'log.showSignature=false', 'log', '--no-show-signature', '--first-parent', '--ancestry-path=' + base, '--diff-merges=first-parent', '--no-renames', '--raw', '--no-abbrev', '--format=', '--find-object=' + h[3], tip + '..' + ref, '--', ':(literal)' + file]);
+      // a raw line is ":<old mode> <new mode> <old sha> <new sha> <status>\t<path>": only the fourth field says that the commit brought the blob in, not that it took it away
+      if (!got.split('\n').some((l) => l.split(' ')[3] === h[3])) return false;
     }
     return true;
   } catch {

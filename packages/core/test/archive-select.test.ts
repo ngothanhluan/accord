@@ -146,7 +146,8 @@ describe('selectArchive: a dropped dependency stays while live work depends on i
   });
 
   it('risk:complex-branching a dropped ticket named only by finished tickets moves, and a closed one named by a live ticket moves', () => {
-    const files: Files = { [P('D-1')]: plain('D-1', 'dropped'), [P('C-1')]: plain('C-1', 'closed'), [P('B-2')]: laneTicket('B-2', { frontmatter: ['depends_on: ["C-1"]'] }) };
+    const files: Files = { [P('D-1')]: plain('D-1', 'dropped'), [P('B-2')]: laneTicket('B-2', { frontmatter: ['depends_on: ["C-1"]'] }) };
+    done(files, 'C-1', { frontmatter: ['status: closed'] });
     done(files, 'F-1', { frontmatter: ['depends_on: ["D-1"]'] });
     expect(selectArchive(snap(files)).move).toEqual([
       { id: 'C-1', why: 'closed' },
@@ -158,6 +159,34 @@ describe('selectArchive: a dropped dependency stays while live work depends on i
   it('risk:complex-branching a dropped ticket whose only dependant is itself finished-by-status (dropped) moves', () => {
     const files: Files = { [P('D-1')]: plain('D-1', 'dropped'), [P('D-2')]: laneTicket('D-2', { frontmatter: ['status: dropped', 'depends_on: ["D-1"]'] }) };
     expect(selectArchive(snap(files)).held).toEqual([]);
+  });
+});
+
+describe('selectArchive: a closed ticket that is not done waits for its dependant', () => {
+  const onC1 = (id: string, ...more: string[]): string => laneTicket(id, { frontmatter: ['depends_on: ["C-1"]', ...more] });
+
+  it('risk:regression a closed story with no finished records that an open ticket depends on is held, and the line names the dependant and the way out', () => {
+    const picked = selectArchive(snap({ [P('C-1')]: plain('C-1', 'closed'), [P('B-2')]: onC1('B-2') }));
+    expect(picked.move).toEqual([]);
+    expect(picked.held).toEqual([{ id: 'C-1', reason: 'closed, but its records do not say done, and B-2 still depends on it - finish its records, or reopen it' }]);
+  });
+
+  it('risk:regression the same story moves with finished records, with no dependant, or when its dependant is itself a candidate', () => {
+    const finished: Files = { [P('B-2')]: onC1('B-2') };
+    done(finished, 'C-1', { frontmatter: ['status: closed'] });
+    const alone: Files = { [P('C-1')]: plain('C-1', 'closed') };
+    const dependantLeaves: Files = { [P('C-1')]: plain('C-1', 'closed'), [P('B-2')]: onC1('B-2', 'status: dropped') };
+    for (const files of [finished, alone, dependantLeaves]) {
+      const picked = selectArchive(snap(files));
+      expect(picked.move.map((m) => m.id)).toContain('C-1');
+      expect(picked.held).toEqual([]);
+    }
+  });
+
+  it('risk:regression a closed epic that an open ticket depends on moves', () => {
+    const picked = selectArchive(snap({ [P('C-1')]: epic('C-1', 'closed'), [P('B-2')]: onC1('B-2') }));
+    expect(picked.move).toEqual([{ id: 'C-1', why: 'closed' }]);
+    expect(picked.held).toEqual([]);
   });
 });
 

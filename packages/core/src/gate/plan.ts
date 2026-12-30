@@ -7,7 +7,7 @@ import { sliceSplit } from '../pr/size.js';
 import { FIELD, fieldLines, splitRepoPath, taskRepos, tokens } from '../load/work.js';
 import type { Plan, PlanSlice, PlanTask, RepoSnapshot, Ticket } from '../model/snapshot.js';
 import { afterCycles } from '../plan/waves.js';
-import { claimPinBefore, claimPinNote, PLAN_FORMAT_FROM, PLAN_LARGE_FROM, PLAN_MODEL_FROM, PLAN_SIZE_FROM, PLAN_WAVES_FROM, pinBefore, RED_FIRST_FROM, REPO_SLICE_BASELINE_FROM, REPOS_FROM, SLICES_FROM } from '../round/pin.js';
+import { claimPinBefore, claimPinError, claimPinNote, PLAN_FORMAT_FROM, PLAN_LARGE_FROM, PLAN_MODEL_FROM, PLAN_SIZE_FROM, PLAN_TOP_CODE_FROM, PLAN_WAVES_FROM, pinBefore, RED_FIRST_FROM, REPO_SLICE_BASELINE_FROM, REPOS_FROM, SLICES_FROM } from '../round/pin.js';
 import { isSha, shaEqual } from './done.js';
 import type { GateRule } from './rules.js';
 import { laneTicket, planFile, stageLaneTicket, workOf } from './work.js';
@@ -152,9 +152,9 @@ export const planLarge: GateRule['check'] = (snapshot, id) => {
 };
 
 /**
- * ST-LN-93 D-08: a lane M ticket with a plan and no `Expected size:` line fails from PLAN_SIZE_FROM on. The pin is the one at the
- * plan's baseline: commit (and its merge base) when the host supplied it, never the working-tree pin, which always equals the running
- * version, so an upgrade does not block a ticket already in flight; without the fact the working-tree pin is all there is.
+ * ST-LN-93: a lane M ticket with a plan and no `Expected size:` line fails from PLAN_SIZE_FROM on. The pin read is the one at the plan's `baseline:` commit and at its merge base, never the
+ * working tree's, so a ticket planned before an upgrade keeps the rule of that time. On purpose, a plan written or baselined after the upgrade is held to the new rule although the ticket
+ * was claimed before it. With no pin fact from the host, the working-tree pin is all there is.
  */
 export const planSizeMissing: GateRule['check'] = (snapshot, id) => {
   const t = laneTicket(snapshot, id);
@@ -325,24 +325,39 @@ const ONE_FORM =
   'a plan task says what, not how: the only block it may hold is an interfaces block, opened by a line that is exactly ```interfaces at column 0 and closed by the first line that is exactly ``` at column 0; ' +
   'no other line may start with three backticks or tildes, even after spaces, tabs, > or a list marker, inside the block or out';
 
-/** ST-LN-91 91p-ac-1: a plan task says what, not how; it holds interfaces blocks only in the one form, and each other fence-like line is refused at its own line. */
-export const taskCodeBlock: GateRule['check'] = withNote((snapshot, id) =>
-  formatTasks(snapshot, id).flatMap((t) =>
-    taskBlocks(t.lines).refused.map((f) => ({
-      file: planFile(id),
-      line: f.line,
-      reason:
-        (f.kind === 'unclosed'
-          ? `task ${t.n} opens an interfaces block at line ${f.line} that no line closes`
-          : `task ${t.n} holds a fence line at line ${f.line}` +
-            (f.info === '' ? '' : ` (${f.info})`) +
-            (f.quoted ? ' in a blockquote' : '') +
-            (f.from === undefined ? '' : ` inside the interfaces block opened at line ${f.from}`)) +
-        '; ' +
-        ONE_FORM,
-    })),
+/** The sentence about one refused fence line of `where`, a task or the text above the first one. */
+const fenceSentence = (where: string, f: ReturnType<typeof taskBlocks>['refused'][number]): string =>
+  f.kind === 'unclosed'
+    ? `${where} opens an interfaces block at line ${f.line} that no line closes`
+    : `${where} holds a fence line at line ${f.line}` +
+      (f.info === '' ? '' : ` (${f.info})`) +
+      (f.quoted ? ' in a blockquote' : '') +
+      (f.from === undefined ? '' : ` inside the interfaces block opened at line ${f.from}`);
+
+/**
+ * The refused fence lines above the first task, for a ticket the plan format rules read and claimed from PLAN_TOP_CODE_FROM. Text under a later slice heading
+ * stands below that first task and is not read.
+ */
+const refusedAboveTasks = (snapshot: RepoSnapshot, id: string): ReturnType<typeof taskBlocks>['refused'] => {
+  const above = workOf(snapshot, id)?.plan?.beforeTasks;
+  if (above === undefined || formatTasks(snapshot, id).length === 0) return [];
+  // A claim git could not read gives no finding here, on purpose looser than the task rules beside it, which count it as a new claim: this rule is new, and
+  // an old ticket in a broken clone must not meet it.
+  if (claimPinError(snapshot, id) !== undefined || claimPinBefore(snapshot, id, PLAN_TOP_CODE_FROM)) return [];
+  return taskBlocks(above).refused;
+};
+
+/** ST-LN-91: a plan says what, not how; a task, and the text above the first one, hold interfaces blocks only in the one form, and each other fence-like line is refused at its own line. */
+export const taskCodeBlock: GateRule['check'] = withNote((snapshot, id) => [
+  ...refusedAboveTasks(snapshot, id).map((f) => ({
+    file: planFile(id),
+    line: f.line,
+    reason: `${fenceSentence('the text above the first task', f)}; this text says what and not how, like a task; ${ONE_FORM}`,
+  })),
+  ...formatTasks(snapshot, id).flatMap((t) =>
+    taskBlocks(t.lines).refused.map((f) => ({ file: planFile(id), line: f.line, reason: `${fenceSentence(`task ${t.n}`, f)}; ${ONE_FORM}` })),
   ),
-);
+]);
 
 /** ST-LN-91 91p-ac-1: a task longer than TASK_LINE_CAP names its length. */
 export const taskTooLong: GateRule['check'] = withNote((snapshot, id) =>

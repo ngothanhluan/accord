@@ -1,7 +1,7 @@
 // ST-LN-57: the facts the review gate reads from git: each round's head bound or not, its range with the commit kinds,
 // the pin at the first round. Every git error fails closed (ledger Rulings 18, 23, 25).
 import { execFileSync } from 'node:child_process';
-import { mapLayoutOf, mapPathOf, ownRecordsOnly, pinAllowsV1, pinOf, sliceRecordFile, workOf } from '@accord-dev/accord-core';
+import { mapLayoutOf, mapPathOf, ownRecordsOnly, pinAllowsV1, pinOf, sliceRecordFile, stageOff, workOf } from '@accord-dev/accord-core';
 import type { HeadFact, RangeCommit, RecordPin, RepoSnapshot, RoundFacts } from '@accord-dev/accord-core';
 import { catBatch, defaultRefOf } from './fs.js';
 import { readHistory } from './record-history.js';
@@ -115,6 +115,7 @@ function read(root: string, snapshot: RepoSnapshot, id: string): RoundFacts | un
   const baseline = snapshot.work?.[id]?.plan?.baseline;
   const where = { ...(def === undefined ? {} : { def }), ...(baseline === undefined ? {} : { baseline }) };
   const laneS = lane === 'S';
+  const planOff = stageOff(snapshot, id, 'plan');
 
   // The high of round j: the nearest code commit from the first parent of its record commit, or from HEAD while it is not committed.
   const highs = (walk: Walk, history: RecordHistory): string[] => {
@@ -129,13 +130,13 @@ function read(root: string, snapshot: RepoSnapshot, id: string): RoundFacts | un
     const history = readHistory(root, id, undefined, snapshot.config?.accord, where);
     if ('error' in history) return { error: history.error };
     if (pinAllowsV1(history.pin, history.basePin)) return { ...pinsOf(history), heads: [], ranges: [] };
-    const walk = readWalk(root, { laneS, def, baseline });
+    const walk = readWalk(root, { laneS, def, baseline, planOff });
     if ('error' in walk) return { error: walk.error };
     if (def !== undefined && walk.order.length === 0) return { ...pinsOf(history), skip: 'on-default', heads: [], ranges: [] };
     return { ...pinsOf(history), heads: highs(walk, history).map((high) => ({ high })), ranges: [] };
   }
 
-  const walk = readWalk(root, { laneS, def, baseline });
+  const walk = readWalk(root, { laneS, def, baseline, planOff });
   if ('error' in walk) return { error: walk.error };
   if (def !== undefined && walk.order.length === 0) return { skip: 'on-default', heads: [], ranges: [] };
   const history = readHistory(root, id, walk, snapshot.config?.accord, where);

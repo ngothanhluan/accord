@@ -1,7 +1,7 @@
 // ST-LN-91 91p-ac-1 and 91p-ac-2: from PLAN_FORMAT_FROM, gate plan asks each task for its `after:` line, refuses a fenced block that is not an
 // interfaces block, and refuses a task of more than TASK_LINE_CAP non-blank lines. The claim pin decides (D-15), never the plan's baseline pin.
 // The plan text is read structurally: fixed fields at fixed positions, fences by their opening line, comments by their delimiters.
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { gatePlan, loadSnapshot, PLAN_FORMAT_FROM, TASK_LINE_CAP, taskLength } from '../src/index.js';
 import type { GateResult } from '../src/index.js';
@@ -604,5 +604,135 @@ describe('plan format: the key is read in lowercase, as the other fields are (ST
     expect(reason(['```interfaces', 'After: 1', '```'])).toBe(base);
     // A correct line beside a capital one: the task has its line, so nothing is missing.
     expect(of(check({ plan: three(['After: 9', 'after: 1']), claim: NEW }), 'gate.task-after-missing')).toEqual([]);
+  });
+});
+
+describe('plan format: the text above the first task', () => {
+  const RULE = 'gate.task-code-block';
+  const TOP: Claim = { pin: '0.40.0' };
+  const BEFORE: Claim = { pin: '0.39.0' };
+  /** A plan that holds `above` between its title and three correct tasks. */
+  const withTop = (above: string[], eol = '\n'): string =>
+    planOf(...above, '', task(1, ['after: none']), task(2, ['after: 1']), task(3, ['after: 1'])).replace(/\n/g, eol);
+  /** The 1-based line of the first line of `plan` that is `text`. */
+  const lineOf = (plan: string, text: string): number => plan.split(/\r?\n/).indexOf(text) + 1;
+  const found = (o: Opts) => of(check(o), RULE);
+
+  it('risk:regression a fenced block above the first task is refused at its lines for a ticket claimed from 0.40.0', () => {
+    for (const eol of ['\n', '\r\n']) {
+      const plan = withTop(['```ts', 'writer.csv = true;', '```'], eol);
+      const r = check({ plan, claim: TOP });
+      expect(r.verdict).toBe('fail');
+      const got = of(r, RULE);
+      expect(got.map((f) => f.line)).toEqual([lineOf(plan, '```ts'), lineOf(plan, '```')]);
+      for (const f of got) {
+        expect(f.level).toBe('error');
+        expect(f.file).toBe('accord/tickets/T-1/plan.md');
+        expect(f.reason).toContain(`the text above the first task holds a fence line at line ${f.line}`);
+        expect(f.reason).toContain('this text says what and not how, like a task');
+        expect(f.reason).toContain('exactly ```interfaces at column 0');
+      }
+      expect(got[0].reason).toContain('(ts)');
+    }
+  });
+
+  it('risk:regression the same plan passes for a ticket claimed before 0.40.0, also when the working tree alone was raised', () => {
+    const plan = withTop(['```ts', 'writer.csv = true;', '```']);
+    const raised = at('0.40.0');
+    for (const o of [
+      { plan, claim: BEFORE },
+      { plan, claim: BEFORE, config: raised },
+      { plan, claim: { pin: '0.40.0', ruleset: '0.39.0' } as Claim, config: raised },
+      { plan, claim: BEFORE, config: raised, planPins: { pin: '0.40.0' } },
+    ]) {
+      const r = check(o);
+      expect(of(r, RULE), JSON.stringify(o.claim)).toEqual([]);
+      expect(format(r)).toEqual([]);
+    }
+  });
+
+  it.each([
+    ['an indented fence', ['- Writer:', '  ```ts', '  x', '  ```'], ['  ```ts', '  ```']],
+    ['a tilde fence', ['~~~', 'x', '~~~'], ['~~~']],
+    ['a fence in a blockquote', ['> ```ts', '> x', '> ```'], ['> ```ts', '> ```']],
+  ])('risk:regression %s above the first task is refused as in a task', (_name, above, lines) => {
+    const plan = withTop(above);
+    const got = found({ plan, claim: TOP });
+    expect(got.length).toBeGreaterThanOrEqual(2);
+    expect(got[0].line).toBe(lineOf(plan, lines[0]));
+    expect(got[0].reason).toContain('above the first task');
+  });
+
+  it('risk:regression an interfaces block in the one form passes above the first task', () => {
+    const r = check({ plan: withTop(['```interfaces', 'export function csv(rows: Row[]): string', '```']), claim: TOP });
+    expect(format(r)).toEqual([]);
+  });
+
+  it('risk:regression with slices the block under the first slice heading is refused and the one under a later slice heading is not read', () => {
+    const plan = [
+      ...HEAD,
+      '## Slice 1: First',
+      'tasks: 1',
+      'covers: @ac-1',
+      '```sh',
+      'echo one',
+      '```',
+      task(1, ['after: none']),
+      '## Slice 2: Second',
+      'tasks: 2, 3',
+      'covers: @ac-2',
+      '```py',
+      'print(2)',
+      '```',
+      task(2, ['after: 1']),
+      task(3, ['after: 1']),
+    ].join('\n');
+    const got = found({ plan, claim: TOP });
+    expect(got.map((f) => f.line)).toEqual([lineOf(plan, '```sh'), lineOf(plan, '```sh') + 2]);
+    for (const f of got) expect(f.reason).toContain('above the first task');
+  });
+
+  it('risk:regression a plan with nothing above its first task, one with no task heading and a lane S ticket give no finding', () => {
+    const bare = ['---', 'baseline: abc1234', '---', task(1, ['after: none'])].join('\n');
+    expect(found({ plan: bare, claim: TOP })).toEqual([]);
+    const none = [...HEAD, '```ts', 'x', '```', ''].join('\n');
+    expect(found({ plan: none, claim: TOP })).toEqual([]);
+    expect(found({ plan: withTop(['```ts', 'x', '```']), claim: TOP, lane: 'S' })).toEqual([]);
+  });
+
+  it('risk:regression a ticket whose claim git could not read gets no finding above the first task, and keeps the one inside a task', () => {
+    const GIT = 'git failed reading the claim pin of T-1: bad object';
+    const plan = planOf('```ts', 'x', '```', '', task(1, ['after: none']), task(2, ['after: 1', '```sh', 'y', '```']), task(3, ['after: 1']));
+    const got = found({ plan, claim: { error: GIT }, config: at('0.40.0') });
+    expect(got.map((f) => f.line)).toEqual([lineOf(plan, '```sh'), lineOf(plan, '```sh') + 2]);
+    for (const f of got) {
+      expect(f.reason).toContain('task 2 holds a fence line');
+      expect(f.reason).toContain(GIT);
+    }
+  });
+
+  it('risk:regression the parsed plan holds the lines above its first task heading with their numbers, comments and slice headings included', () => {
+    const text = ['---', 'baseline: abc1234', '---', '# Plan', '<!-- note -->', '## Slice 1: First', 'tasks: 1', '## Task 1: Step', 'covers: @ac-1', ''].join('\r\n');
+    expect(parsePlan('plan.md', text).plan.beforeTasks).toEqual([
+      { line: 4, text: '# Plan' },
+      { line: 5, text: '<!-- note -->' },
+      { line: 6, text: '## Slice 1: First' },
+      { line: 7, text: 'tasks: 1' },
+    ]);
+    expect(parsePlan('plan.md', '# Plan\n\nProse only.\n').plan).not.toHaveProperty('beforeTasks');
+  });
+
+  // Four finished tickets of this repository keep a fence above Task 1. Each was claimed long before the cut-off; the second read shows that their text does hold the fences.
+  it.each([
+    ['ST-LN-6', '0.1.0', [52, 72]],
+    ['ST-LN-8', '0.1.0', [65, 69, 72, 78]],
+    ['ST-LN-80', '0.3.0', [60, 62, 72, 74, 91, 93, 96, 98]],
+    ['ST-LN-81', '0.4.0', [73, 78, 84, 96]],
+  ])('risk:regression the stored plan of %s, claimed under %s, stays clear of the rule', (id, pin, lines) => {
+    const path = ['tickets', 'archive'].map((dir) => new URL(`../../../accord/${dir}/${id}/plan.md`, import.meta.url)).find((url) => existsSync(url))!;
+    const plan = readFileSync(path, 'utf8');
+    expect(found({ plan, claim: { pin } })).toEqual([]);
+    const judged = found({ plan, claim: TOP }).filter((f) => f.reason.startsWith('the text above the first task'));
+    expect(judged.map((f) => f.line)).toEqual(lines);
   });
 });

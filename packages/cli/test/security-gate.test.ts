@@ -147,6 +147,70 @@ it('risk:security gate done asks the re-review round after a final review whose 
   }
 }, 180_000);
 
+/**
+ * A ticket claimed under `claim` whose round 1 matched nothing, then a fix that starts a process and the final review of that fix: `review(c1, fix)` is review.md. The pin goes back to the running release
+ * in a commit of its own, before the plan's baseline, so the config change is in no round's package.
+ */
+function finalAfterFix(claim: string, review: (c1: string, fix: string) => string): { repo: string; c1: string; fix: string } {
+  const repo = makeEmptyRepo();
+  writeFiles(repo, { 'accord/config.yml': pinned(claim), 'accord/tickets/T-1.md': laneTicket('T-1'), 'src/run.ts': RUN_BASE, 'src/plain.ts': 'export const a = 0;\n' });
+  commitMsg(repo, 'base');
+  gitRun(repo, 'branch', '-M', 'main');
+  gitRun(repo, 'switch', '-q', '-c', 't/T-1');
+  commitMsg(repo, 'claim: T-1', undefined, true);
+  writeFiles(repo, { 'accord/config.yml': pinned('0.7.0') });
+  const base = commitMsg(repo, 'pin');
+  writeFiles(repo, { 'accord/tickets/T-1/plan.md': PLAN.replace('abc1234', base), 'src/plain.ts': 'export const a = 1;\n' });
+  const c1 = commitMsg(repo, 'code');
+  writeFiles(repo, { 'src/run.ts': RUN_NEW });
+  const fix = commitMsg(repo, 'fix');
+  writeFiles(repo, { [REVIEW]: review(c1, fix) });
+  commitMsg(repo, 'final review');
+  return { repo, c1, fix };
+}
+/** A commit with no parent, so it shares no history with any round. The author is named here: `commit-tree` refuses on a machine with no git identity, such as a CI runner. */
+const orphanOf = (repo: string): string =>
+  gitRun(repo, '-c', 'user.email=fixture@example.invalid', '-c', 'user.name=fixture', '-c', 'commit.gpgsign=false', 'commit-tree', 'HEAD^{tree}', '-m', 'orphan').trim();
+const withFinal = (c1: string, head: string, ...lines: string[]): string => `${record(c1, 'Security: no pattern matched')}\n## Round 2 head ${head} (final review)\n\n${['No findings', ...lines].join('\n')}\n`;
+
+it('risk:security gate done asks for the security review of a final review whose fix matched a pattern, for a ticket claimed at 0.40.0, on real git', async () => {
+  const t = finalAfterFix('0.40.0', (c1, fix) => withFinal(c1, fix));
+  try {
+    const refused = await security(t.repo);
+    expect(refused).toHaveLength(1);
+    expect(refused[0]).toMatchObject({ level: 'error', file: REVIEW });
+    expect(refused[0].reason).toContain('round 2 of cycle 1');
+    expect(refused[0].reason).toContain('src/run.ts:3: spawn');
+    expect(refused[0].reason).toContain('accord review-package T-1 --security --round 2');
+    writeFiles(t.repo, { [REVIEW]: withFinal(t.c1, t.fix, 'Security: lens security ran') });
+    commitMsg(t.repo, 'security review');
+    expect(await security(t.repo)).toEqual([]);
+
+    // a head with no history in common with the round before: git cannot diff the range, which is never taken as harmless
+    const orphan = orphanOf(t.repo);
+    writeFiles(t.repo, { [REVIEW]: withFinal(t.c1, orphan) });
+    commitMsg(t.repo, 'a final round git cannot read');
+    const unread = await security(t.repo);
+    expect(unread).toHaveLength(1);
+    expect(unread[0].reason).toContain('round 2 of cycle 1: the security review cannot be checked: git failed reading the package of review round 2');
+  } finally {
+    cleanup(t.repo);
+  }
+}, 180_000);
+
+it('risk:regression gate done keeps the exemption of the final review for a ticket claimed at 0.39.0, also when git cannot read its range, on real git', async () => {
+  const t = finalAfterFix('0.39.0', (c1, fix) => withFinal(c1, fix));
+  try {
+    expect(await security(t.repo)).toEqual([]);
+    const orphan = orphanOf(t.repo);
+    writeFiles(t.repo, { [REVIEW]: withFinal(t.c1, orphan) });
+    commitMsg(t.repo, 'a final round git cannot read');
+    expect(await security(t.repo)).toEqual([]);
+  } finally {
+    cleanup(t.repo);
+  }
+}, 180_000);
+
 // Phase 08.8 D-03: with the review stage off, the security review is still asked for and the ticket's ledger records it as `Security: lens security ran at <sha>`. The claim pins `claim`; the CLI here
 // runs as 0.7.0, so the working-tree pin is 0.7.0.
 const LEDGER = 'accord/tickets/T-1/ledger.md';
@@ -454,5 +518,52 @@ it('risk:resource accord gate done ends promptly on 40 a then ! and on a 100,000
     expect(reasons.some((r) => r.includes(`${SECURITY_FILE}:6: `) && r.includes('"overlap"'))).toBe(true);
   } finally {
     cleanup(spawned.repo);
+  }
+}, 180_000);
+
+// A pattern accepted after a round was reviewed refuses the round like any other, and the refusal says that the pattern is newer than the round.
+const SECURITY_MD = 'accord/product/security.md';
+const securityFile = (...patterns: string[]): string => ['# Security review', '', '## Patterns', '', ...patterns, '', '## Checklist', '', '## Removed', ''].join('\n');
+const OLD_WORD = '- old-word: line /\\boldword\\b/ — an old word';
+const NEW_WORD = '- new-word: line /\\bnewword\\b/ — a new word';
+const NEWER = 'the pattern new-word in accord/product/security.md was added or changed after this round, so the round could not know it; ';
+
+it('risk:regression gate done says that a pattern added after the round is newer than the round, on real git', async () => {
+  const t = claimed({ code: { 'src/plain.ts': 'export const newword = 1;\n' }, review: (h) => record(h, 'Security: no pattern matched') });
+  try {
+    expect(await security(t.repo)).toEqual([]);
+    writeFiles(t.repo, { [SECURITY_MD]: securityFile(NEW_WORD) });
+    commitMsg(t.repo, 'accept a security pattern');
+    const refused = await security(t.repo);
+    expect(refused.map((f) => f.reason)).toEqual([
+      'round 1 of cycle 1: its review package had security triggers (src/plain.ts:1: new-word (a new word)), and the round records no security review; ' +
+        NEWER +
+        'dispatch accord-reviewer with lens security on accord review-package T-1 --security --round 1 and write "Security: lens security ran" in the round',
+    ]);
+  } finally {
+    cleanup(t.repo);
+  }
+}, 180_000);
+
+it('risk:regression gate done names only the newer of two patterns, and says nothing about time for one the file held at the round\'s head, on real git', async () => {
+  const t = claimed({
+    base: { [SECURITY_MD]: securityFile(OLD_WORD) },
+    code: { 'src/plain.ts': 'export const oldword = 1;\nexport const newword = 2;\n' },
+    review: (h) => record(h, 'Security: no pattern matched'),
+  });
+  try {
+    const held = await security(t.repo);
+    expect(held).toHaveLength(1);
+    expect(held[0].reason).toContain('src/plain.ts:1: old-word (an old word)');
+    expect(held[0].reason).not.toContain('after this round');
+    writeFiles(t.repo, { [SECURITY_MD]: securityFile(OLD_WORD, NEW_WORD) });
+    commitMsg(t.repo, 'accept a second security pattern');
+    const both = await security(t.repo);
+    expect(both).toHaveLength(1);
+    expect(both[0].reason).toContain('src/plain.ts:1: old-word (an old word); src/plain.ts:2: new-word (a new word)');
+    expect(both[0].reason).toContain(NEWER);
+    expect(both[0].reason).not.toContain('old-word in accord/product/security.md');
+  } finally {
+    cleanup(t.repo);
   }
 }, 180_000);

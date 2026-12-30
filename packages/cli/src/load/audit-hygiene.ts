@@ -8,6 +8,7 @@ import { Writable } from 'node:stream';
 import { FULL_SHA, archiveDueGaps, baselineGap, branchGaps, branchIdOf, claimPinBefore, countedKinds, cycleCarriedGaps, cyclesOf, DEFAULT_SLOP, deferredGaps, DEFERRED_MARK_FROM, draftAge, draftStaleGaps, existingKinds, FINDING_KIND_FROM, isOpenWork, KIND_IDS_SHOWN, kindGaps, LENS_DIR, knownTicketId, leftoverGaps, loadSnapshot, normaliseKey, ownerDeferred, removableBaseline, repeatedKinds, SAFE_BRANCH, SAFE_ID, selectArchive, slopSpec, SLOP_FILE, statusRows, STRUCTURAL_KINDS, ticketIdleGaps, workOf } from '@accord-dev/accord-core';
 import type { AuditFact, AuditGap, ClaimPin, ClaimRefFact, OldDraft, OwnerDeferred, RepoSnapshot } from '@accord-dev/accord-core';
 import type { CommandContext } from '../run.js';
+import { archiveSelection, ticketIdOfPath } from './archive-facts.js';
 import { NOT_CHECKED } from './audit-health.js';
 import { gitClaimFactsMany, onePathCommits } from './claim-facts.js';
 import type { ClaimFacts } from './claim-facts.js';
@@ -737,6 +738,60 @@ function auditBaseline(ctx: CommandContext, staleReport: HygieneDeps['staleRepor
   if (gap !== undefined) gaps.push(gap);
 }
 
+/** The committer time of the newest commit of `ref` that touched each ticket's file or folder, by id, from one log for all of them. A merge commit lists no name there, so a file only a merge added has no time. */
+function ticketTimesOn(root: string, ref: string): Map<string, number> {
+  const out = git(root, ['-c', 'log.follow=false', '-c', 'log.showSignature=false', 'log', '--no-show-signature', '--no-renames', '-z', '--format=%x01%ct', '--name-only', ref, '--', 'accord/tickets']);
+  const times = new Map<string, number>();
+  let at = 0;
+  // NUL-separated: `\x01<time>`, then the names of that commit, the first of them after a line break
+  for (const token of out.split('\0')) {
+    const text = token.replace(/^\n/, '');
+    if (text.startsWith('\x01')) at = Number(text.slice(1));
+    else {
+      const id = ticketIdOfPath(text);
+      if (id !== undefined && at > (times.get(id) ?? 0)) times.set(id, at);
+    }
+  }
+  return times;
+}
+
+/**
+ * The archive reminder. The tickets are the ones `accord archive` would move, selected from the default branch as that command reads it, whatever branch the person stands on, and each is aged
+ * by the last commit there that touched it: the history of HEAD would give a branch behind main no age, or the age of an old commit. With no default ref both come from `view`, the picture of
+ * this checkout. A finished ticket is immutable, so its last activity is the merge that finished it: the age counts from there, as for a draft, and the audit only reminds. A selected ticket
+ * with no age is counted, never dropped without a word, and a check that could not run says so and leaves the other gaps.
+ */
+function archiveDue(root: string, view: RepoSnapshot | undefined, now: number, archiveAfterDays: string, facts: AuditFact[]): AuditGap[] {
+  const unread = (what: string, why: string): AuditGap[] => {
+    facts.push({ name: 'archive-due', value: `not checked (${what} could not be read${why})` });
+    return [];
+  };
+  try {
+    const ref = doneRef(root);
+    let due: Array<{ id: string; days: number | undefined }>;
+    if (ref !== undefined) {
+      const move = archiveSelection(root, ref).move;
+      const times = move.length === 0 ? new Map<string, number>() : ticketTimesOn(root, ref);
+      due = move.map(({ id }) => {
+        const at = times.get(id);
+        return { id, days: at === undefined ? undefined : Math.floor((now - at) / 86400) };
+      });
+    } else {
+      if (view === undefined) return unread('the tickets of this checkout', '');
+      due = selectArchive(view).move.map(({ id }) => ({ id, days: draftAge(view, id, now) }));
+    }
+    const aged = due.flatMap(({ id, days }) => (days === undefined ? [] : [{ id, days }]));
+    const unaged = due.length - aged.length;
+    if (unaged > 0) {
+      const where = ref === undefined ? 'this checkout' : ref.replace(/^refs\/(?:remotes|heads)\//, '');
+      facts.push({ name: 'archive-due', value: `not checked for ${unaged} finished ${unaged === 1 ? 'ticket' : 'tickets'} (no commit of ${where} gives ${unaged === 1 ? 'its' : 'their'} age)` });
+    }
+    return archiveDueGaps(aged, archiveAfterDays);
+  } catch (err) {
+    return unread('the tickets of the default branch', ': ' + firstLine(err));
+  }
+}
+
 /** The group 3 facts and gaps (Rulings "group 3 facts, G1", "gap wording"). Every string goes through audit.ts's `fact()` and `gap()` closures, which make it printable. */
 export async function auditHygiene(ctx: CommandContext, deps: HygieneDeps): Promise<{ facts: AuditFact[]; gaps: AuditGap[] }> {
   const facts: AuditFact[] = [];
@@ -758,12 +813,16 @@ export async function auditHygiene(ctx: CommandContext, deps: HygieneDeps): Prom
   const staleDays = config.stale_days ?? '14';
   const staleDraftDays = config.stale_draft_days ?? '90';
   const archiveAfterDays = config.archive_after_days ?? '30';
+  const now = Math.floor(Date.now() / 1000);
+  let checkoutView: RepoSnapshot | undefined;
+  // where the archive reminder goes among the gaps: after the old drafts, before the carried goals
+  let dueAt = 0;
   try {
-    const now = Math.floor(Date.now() / 1000);
     const parts = loadClaimView(ctx.root);
     const loaded = loadSnapshot(parts.view);
     const plain = parts.checkout === parts.view ? loaded : loadSnapshot(parts.checkout);
     const view = withQueued(ctx.root, withDefaultRef(ctx.root, loaded, parts.refs));
+    checkoutView = view;
     const open = statusRows(view, now, plain).filter(isOpenWork(view));
     facts.push({
       name: 'work-ages',
@@ -807,18 +866,15 @@ export async function auditHygiene(ctx: CommandContext, deps: HygieneDeps): Prom
       ...(branch === undefined ? {} : { queued: branch }),
     }));
     gaps.push(...draftStaleGaps(old, staleDraftDays, who.show));
-    // a finished ticket is immutable, so its last activity is the merge that finished it: the age counts from there, as for a draft, and the audit only reminds
-    const waiting = selectArchive(view).move.flatMap(({ id }) => {
-      const days = draftAge(view, id, now);
-      return days === undefined ? [] : [{ id, days }];
-    });
-    gaps.push(...archiveDueGaps(waiting, archiveAfterDays));
+    dueAt = gaps.length;
     // a goal that two or more closed cycles list and that is still live is named here too, between cycle closes
     gaps.push(...cycleCarriedGaps(cyclesOf(view), view));
   } catch (err) {
     facts.push({ name: 'work-ages', value: `not checked (the claim branches could not be read: ${firstLine(err)})` });
     gaps.length = 0; // a failed read leaves no half result: no gap is printed for a check that did not finish
   }
+  // its own guard: it reads the default branch by itself, so a failure there leaves the gaps above, and a failure above does not stop it
+  gaps.splice(dueAt, 0, ...archiveDue(ctx.root, checkoutView, now, archiveAfterDays, facts));
   // D-03, D-06: its own guard, so a failure here never takes group 3's first half with it
   auditBranches(ctx, deps, who.show, staleDays, facts, gaps);
   // D-04, D-06, D-10: its own guard as well

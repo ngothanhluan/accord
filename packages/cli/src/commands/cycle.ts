@@ -15,6 +15,7 @@ import {
   CYCLE_NAME,
   cyclesOf,
   DEFAULT_SUBJECTS,
+  isClosedStatus,
   isCycleFile,
   leftAtClose,
   lintSnapshot,
@@ -29,12 +30,12 @@ import {
   withArchive,
 } from '@accord-dev/accord-core';
 import type { ClaimedWork, CloseAnswers, RepoSnapshot, SnapshotInput } from '@accord-dev/accord-core';
-import { defaultTicketsWithRecords, readArchived } from '../load/archive-facts.js';
+import { archivedOn, defaultTicketsWithRecords, oddFolderNames, readArchived } from '../load/archive-facts.js';
 import { claimTimesAt } from '../load/cycle-facts.js';
 import { gitDefaultRef, gitFilesAt, loadRefInput, UsageError } from '../load/fs.js';
 import { shown } from '../load/script-trust.js';
 import type { CommandContext } from '../run.js';
-import { archiveCommit, oddFolderNames } from './archive.js';
+import { archiveCommit } from './archive.js';
 import { NOTHING } from './branch-write.js';
 import { existingBranchRefusal, utcDate } from './queue.js';
 import { git, gitNoPrompt, gitOk } from './worktree.js';
@@ -241,7 +242,7 @@ export function cycleClose(ctx: CommandContext, name: string, opts: CycleCloseOp
   // The selection reads the state after this command's own edits: a goal epic closed or dropped here moves with its finished children in the same pull request.
   const edited = Object.fromEntries(Object.entries(result.files).filter(([file]) => file.startsWith(TICKETS)));
   const after = defaultTicketsWithRecords(root, base, edited);
-  const picked = selectArchive(after, oddFolderNames(root, base));
+  const picked = selectArchive(after, oddFolderNames(root, base, NOTHING));
   // A goal epic that carries approved_hash, verified or ac_hash on the default branch stays in accord/tickets/ with its finished children: the check that guards such a ticket in CI compares its text
   // before and after, so its edit and its move in one pull request would be refused. Its status edit still lands in commit 1; the next accord archive moves it unedited.
   const left = leftAtClose(
@@ -256,12 +257,15 @@ export function cycleClose(ctx: CommandContext, name: string, opts: CycleCloseOp
     ...picked.move.filter((m) => parentOf(m.id) === l.id).map((m) => ({ id: m.id, reason: `its epic ${l.id} moves at the next accord archive` })),
   ]);
 
-  // The work of a dropped goal that is not finished is not edited: each such child keeps its status, stays in accord/tickets/ and belongs to no goal of the next cycle, so the owner is told which
-  // of them are still in flight and which a teammate has claimed.
+  // The work of a goal closed or dropped here that is not finished is not edited: each such child keeps its status, stays in accord/tickets/ and belongs to no goal of the next cycle, so the owner is
+  // told which of them are still in flight and which a teammate has claimed. It is a notice: the close goes through.
   const claimed = ctx.snapshot.claims ?? {};
-  const unfinished = result.dropped.flatMap((goal) =>
-    unfinishedChildren(def, goal).map((c) => `unfinished under dropped ${plain(goal)}: ${plain(c.id)} (${plain(c.status)}, ${Object.hasOwn(claimed, c.id) ? 'claimed' : 'not claimed'})\n`),
-  );
+  const openUnder = (head: string, goals: readonly string[]): string[] =>
+    goals.flatMap((goal) => unfinishedChildren(def, goal).map((c) => `${head} ${plain(goal)}: ${plain(c.id)} (${plain(c.status)}, ${Object.hasOwn(claimed, c.id) ? 'claimed' : 'not claimed'})\n`));
+  const unfinished = [...openUnder('unfinished under done', result.closed), ...openUnder('unfinished under dropped', result.dropped)];
+  // A goal closed earlier may be carried on, which is warned about and not refused. Such a goal may have moved to the archive since, so its status is read there too.
+  const archivedGoals = archivedOn(def, root, base, result.carried);
+  const closedAlready = (id: string): boolean => isClosedStatus((Object.hasOwn(def.tickets, id) ? def.tickets[id] : archivedGoals.get(id))?.frontmatter?.status);
 
   // the would-be default branch, base plus both commits, is linted before anything is written: an error here would be an error on the default branch once the pull request is merged
   const errors = lintSnapshot(loadSnapshot(mergedInput(input, result.files, moves.map((m) => m.id)))).findings.filter((f) => f.level === 'error');
@@ -270,7 +274,10 @@ export function cycleClose(ctx: CommandContext, name: string, opts: CycleCloseOp
   }
   const said = [
     ...result.closed.map((id) => `closed: ${plain(id)}\n`),
-    ...result.carried.map((id) => `carried: ${plain(id)} (to ${plain(opts.next ?? '')})\n`),
+    ...result.carried.flatMap((id) => [
+      `carried: ${plain(id)} (to ${plain(opts.next ?? '')})\n`,
+      ...(closedAlready(id) ? [`warning: ${plain(id)} is already closed and goes on into ${plain(opts.next ?? '')}\n`] : []),
+    ]),
     ...result.dropped.map((id) => `dropped: ${plain(id)}\n`),
     ...unfinished,
     ...(result.next === undefined ? [] : [`next cycle: ${result.next.path} (${result.next.isNew ? 'new' : 'updated'})\n`]),

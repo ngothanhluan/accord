@@ -190,3 +190,65 @@ it('risk:security review-security.md records the security reply with accord reco
   }
   expect(bad).toEqual([]);
 });
+
+// D-27's text half: a session reads before it records the final round that a risky last fix gets the security reviewer, with the command the final package prints.
+/** What each render of one review stage file lacks, or holds although it must not, under every tool. */
+const reviewFileIssues = (name: 'security' | 'record', has: readonly string[], hasNot: readonly string[]): string[] => {
+  const bad: string[] = [];
+  for (const runtime of RUNTIMES) {
+    const files = rendersAt(runtime, (dir) => stagePath('review', name, dir));
+    if (files.length === 0) bad.push(runtime + ': ' + stagePath('review', name) + ' is missing');
+    for (const f of files) {
+      const text = flat(f.text);
+      for (const p of lacks(text, has)) bad.push(f.path + ' lacks ' + p);
+      for (const p of hasNot) if (text.includes(p)) bad.push(f.path + ' still holds ' + p);
+    }
+  }
+  return bad;
+};
+
+it('risk:security review-security.md sends a final review with a risky last change to the security reviewer before the round is recorded, and gives a harmless one none', () => {
+  expect(
+    reviewFileIssues(
+      'security',
+      [
+        'For a ticket claimed from 0.40.0, a change that lists a trigger or cannot be read is not exempt, and the final package says so in a `security review:` line.',
+        'Before you record the round, run step 3: the command that line names, `accord review-package <id> --security`, with step 3\'s `--out`',
+        'Record the security reply after the final review\'s, as step 3 says.',
+        'or when the change since that round was read and lists no trigger.',
+        'is exempt (no security reviewer, no `Security:` line)',
+      ],
+      ['## Steps, in every round but a final review that follows a round'],
+    ),
+  ).toEqual([]);
+});
+
+it('risk:regression review-security.md still asks an older claim nothing in a final review that follows a round, and a lone final review like any round', () => {
+  expect(
+    reviewFileIssues(
+      'security',
+      [
+        '## Steps, in every round but a final review exempted below',
+        'A `(final review)` round with no earlier round in its stretch',
+        'a ticket\'s only round for one, is asked like any round: follow the steps above for it.',
+        'when its ticket was claimed before 0.40.0, whatever changed,',
+        'A ticket claimed before 0.7.0 keeps its earlier rules, one claimed before 0.40.0 its earlier rule for a final review, and a claim git cannot read is checked as a new one.',
+      ],
+      ['asks none of this'],
+    ),
+  ).toEqual([]);
+});
+
+it('risk:regression review-record.md gives the Security line of a final review the same rule and points to review-security.md', () => {
+  expect(
+    reviewFileIssues(
+      'record',
+      [
+        'Each round section but an exempt final review carries one line outside any finding',
+        'A final review that follows a round of its stretch is exempt unless its ticket was claimed from 0.40.0 and the change since that round lists a trigger or cannot be read',
+        './review-security.md',
+      ],
+      ['Each round section but a final review that follows a round of its stretch carries'],
+    ),
+  ).toEqual([]);
+});

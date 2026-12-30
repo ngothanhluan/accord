@@ -1,4 +1,6 @@
 // accord audit reminds the owner when finished tickets have waited in accord/tickets/ past archive_after_days. It reads git and files, writes nothing and runs no archive.
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { CONFIG, done, laneTicket, P } from '../../../test/helpers/lane.js';
 import type { Files } from '../../../test/helpers/lane.js';
@@ -90,4 +92,93 @@ it('risk:regression accord lint accepts archive_after_days as digits and refuses
   expect(refused.code, refused.out + refused.err).not.toBe(0);
   // the schema message names the line and the pattern, not the key: the line is the one the key was written on
   expect(refused.out + refused.err).toMatch(/accord\/config\.yml:\d+: error schema\.pattern/);
+});
+
+/** Write `files` on the branch that is checked out and commit them `age` days ago. */
+function commit(repo: string, files: Files, age: number, message = 'change'): void {
+  writeFiles(repo, files);
+  commitMsg(repo, message, ago(age));
+}
+
+/** The files of ticket `id` as a finished one leaves them. */
+const finished = (id: string): Files => {
+  const files: Files = {};
+  done(files, id);
+  return files;
+};
+
+const dueLine = (ids: string): string =>
+  `gap: archive-due: 1 finished ticket has stayed in accord/tickets/ over 30 days (archive_after_days 30): ${ids} - fix: run accord archive --dry-run, then accord archive on the owner's yes`;
+const dueFacts = (lines: string[]): string[] => lines.filter((l) => l.startsWith('fact: archive-due:'));
+
+it('risk:regression on a branch behind main, a ticket finished and merged on main is named as due although this checkout holds it open', async () => {
+  const repo = sandbox({ [P('D-1')]: laneTicket('D-1') }, CONFIG, 100);
+  gitRun(repo, 'branch', 'work');
+  commit(repo, finished('D-1'), 40);
+  gitRun(repo, 'switch', '-q', 'work');
+  const r = await audit(repo);
+  expect(r.code, r.out).toBe(0);
+  expect(dueLines(r.lines), r.out).toEqual([dueLine('D-1')]);
+});
+
+it('risk:regression a ticket finished only on the branch of the person is not named', async () => {
+  const repo = sandbox({ [P('D-1')]: laneTicket('D-1') }, CONFIG, 100);
+  gitRun(repo, 'switch', '-q', '-c', 'work');
+  commit(repo, finished('D-1'), 40);
+  const r = await audit(repo);
+  expect(r.code, r.out).toBe(0);
+  expect(dueLines(r.lines), r.out).toEqual([]);
+});
+
+it('risk:regression the age of a ticket finished on the default branch is that of its last commit there, not of an older commit this branch holds', async () => {
+  const repo = sandbox({ [P('D-1')]: laneTicket('D-1') }, CONFIG, 100);
+  gitRun(repo, 'branch', 'work');
+  commit(repo, finished('D-2'), 40);
+  commit(repo, finished('D-1'), 10);
+  gitRun(repo, 'switch', '-q', 'work');
+  const r = await audit(repo);
+  expect(r.code, r.out).toBe(0);
+  // D-2 is only on main and 40 days old there; D-1 was finished there 10 days ago, although this branch last touched it 100 days ago
+  expect(dueLines(r.lines), r.out).toEqual([dueLine('D-2')]);
+});
+
+it('risk:regression a finished ticket that no commit of the default branch dates is counted in a not checked line', async () => {
+  const repo = sandbox({}, CONFIG, 100);
+  gitRun(repo, 'switch', '-q', '-c', 'side');
+  commit(repo, { 'side.txt': 'x\n' }, 50);
+  gitRun(repo, 'switch', '-q', 'main');
+  // the ticket's files are added by the merge commit itself, which the log of the default branch lists no name for
+  gitRun(repo, '-c', 'user.email=a@x.io', '-c', 'user.name=a', 'merge', '-q', '--no-ff', '--no-commit', 'side');
+  commit(repo, finished('D-9'), 40, 'merge side');
+  const r = await audit(repo);
+  expect(r.code, r.out).toBe(0);
+  expect(dueLines(r.lines), r.out).toEqual([]);
+  expect(dueFacts(r.lines), r.out).toEqual(['fact: archive-due: not checked for 1 finished ticket (no commit of main gives its age)']);
+});
+
+it('risk:regression a ticket whose folder holds a file name the archive refuses is not named', async () => {
+  const repo = sandbox({ ...finished('D-1'), ...finished('D-2'), 'accord/tickets/D-1/evidence/a\x7fb.png': 'x\n' }, CONFIG, 40);
+  const r = await audit(repo);
+  expect(r.code, r.out).toBe(0);
+  expect(dueLines(r.lines), r.out).toEqual([dueLine('D-2')]);
+});
+
+it('risk:regression when the tickets of the default branch cannot be read, the check says not checked and the other gaps stay', async () => {
+  const repo = sandbox({ ...finished('D-1'), [P('O-1')]: laneTicket('O-1'), 'accord/zz/note.txt': 'x\n' }, CONFIG, 200);
+  // one tree object of the default branch is gone: only a listing of the whole accord/ folder needs it
+  const tree = gitRun(repo, 'rev-parse', 'HEAD:accord/zz').trim();
+  rmSync(join(repo, '.git', 'objects', tree.slice(0, 2), tree.slice(2)), { force: true });
+  const r = await audit(repo);
+  expect(r.code, r.out).toBe(0);
+  expect(dueFacts(r.lines), r.out).toEqual(['fact: archive-due: not checked (the tickets of the default branch could not be read: git ls-tree failed reading refs/heads/main)']);
+  expect(dueLines(r.lines), r.out).toEqual([]);
+  expect(r.lines.filter((l) => l.startsWith('gap: draft-stale: O-1 ')), r.out).toHaveLength(1);
+});
+
+it('risk:regression with no default branch the audit selects from this checkout', async () => {
+  const repo = sandbox(finished('D-1'), CONFIG, 40);
+  gitRun(repo, 'branch', '-m', 'trunk');
+  const r = await audit(repo);
+  expect(r.code, r.out).toBe(0);
+  expect(dueLines(r.lines), r.out).toEqual([dueLine('D-1')]);
 });

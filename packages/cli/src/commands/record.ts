@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { ACCEPTED_RISK_FROM, ADVERSARIAL_LENS_FROM, AMBIGUOUS_FROM, answersClosed, appendClosed, appendRound, appendVerdict, BUILT_IN_LENS_NAMES, BUSINESS_RULES_FILE, claimPinBefore, CONVENTIONS_FILE, DOES_NOT_HOLD_FROM, FIX_REPORT_KEY_FROM, GENERIC_KINDS_FROM, GLOSSARY_FILE, isRunnableLens, JUDGE_FROM, JUDGE_PLACE_FROM, LENS_MARK_FROM, LENS_SECTION_FROM, LENSES_FROM, mapLayoutOf, mapPathOf, markFinding, NO_NICE_FROM, parseLens, parseRounds, pendingAddedCode, planRoundKind, recordProblems, SECURITY_TRIGGER_FROM, securityExemptRounds, SLICE_CHECKS_FROM, SMELL_LENS_FROM, splitPlace, stageOff, workOf } from '@accord-dev/accord-core';
+import { ACCEPTED_RISK_FROM, ADVERSARIAL_LENS_FROM, AMBIGUOUS_FROM, answersClosed, appendClosed, appendRound, appendVerdict, BUILT_IN_LENS_NAMES, BUSINESS_RULES_FILE, claimPinBefore, CONVENTIONS_FILE, DOES_NOT_HOLD_FROM, FIX_REPORT_KEY_FROM, GENERIC_KINDS_FROM, GLOSSARY_FILE, isRunnableLens, JUDGE_FROM, JUDGE_PLACE_FROM, LENS_MARK_FROM, LENS_SECTION_FROM, LENSES_FROM, mapLayoutOf, mapPathOf, markFinding, NO_NICE_FROM, parseLens, parseRounds, pendingAddedCode, planRoundKind, recordProblems, SECURITY_TRIGGER_FROM, securityExempt, SLICE_CHECKS_FROM, SMELL_LENS_FROM, splitPlace, stageOff, workOf } from '@accord-dev/accord-core';
 import type { DeliveredRule, Ledger, MarkAnswer, MarkFault, PlanKind, RepoSnapshot, RepoTip, RoundKind, RoundRecord } from '@accord-dev/accord-core';
 import { assertNoLink } from '../guard.js';
 import { withClaimPins } from '../load/claim-facts.js';
@@ -19,7 +19,7 @@ import type { NotChecked } from '../load/place-facts.js';
 import { resolveCommit } from '../load/product.js';
 import { DELIVERED_FILE, readDeliveredFile, readRepoTipsFile, REPO_TIPS_FILE, REPORT_DIR } from '../load/report.js';
 import { withRecordPins, withRoundFacts } from '../load/round-facts.js';
-import { securityRoundRanges, triggersOfRange } from '../load/security-facts.js';
+import { firstTriggers, noBaseReason, securityRoundRanges, triggersOfRange } from '../load/security-facts.js';
 import { nearestCode, readWalk } from '../load/walk.js';
 import type { CommandContext } from '../run.js';
 import { renderedFilesOf } from './branch-fact.js';
@@ -111,22 +111,24 @@ function lensOf(ctx: CommandContext, claimed: RepoSnapshot, id: string, name: st
 
 /**
  * The `Security:` line of the round about to be written, from the package it reviews: `none` when no pattern matched, nothing when a trigger needs the security reviewer (the note says so) or when the facts cannot be read.
- * Exempt rounds (a final review that follows a round of its stretch) and tickets claimed before SECURITY_TRIGGER_FROM have no line.
+ * A round securityExempt leaves out (a final review that follows a round of its stretch, on an older claim or with a change that matched nothing) and every round of a ticket claimed before
+ * SECURITY_TRIGGER_FROM have no line.
  */
 function securityOf(ctx: CommandContext, claimed: RepoSnapshot, id: string, head: string, rec: RoundRecord): { line?: 'none'; note?: string } {
   if (claimPinBefore(claimed, id, SECURITY_TRIGGER_FROM)) return {};
   const total = rec.cycles.reduce((n, c) => n + c.rounds.length, 0);
-  if (securityExemptRounds(withRounds(claimed, id, 'review', rec), id).has(total)) return {};
+  const after = withRounds(claimed, id, 'review', rec);
+  if (securityExempt(after, id, total)) return {}; // with nothing read the answer is yes only for an older claim, whose final review is never read
   try {
     const ranges = securityRoundRanges(ctx.root, claimed, id);
     if ('error' in ranges) return { note: `the security triggers of this round could not be read (${ranges.error}); no Security: line was written, and accord round says what it needs` };
     const base = ranges.rounds.length === 0 ? roundOneBase(ctx.root, claimed, id) : ranges.rounds[ranges.rounds.length - 1].head;
-    if (base === undefined) return { note: 'the security triggers of this round could not be read (the plan records no baseline); no Security: line was written, and accord round says what it needs' };
+    if (base === undefined) return { note: `the security triggers of this round could not be read (${noBaseReason(claimed, id)}); no Security: line was written, and accord round says what it needs` };
     const triggers = triggersOfRange(ctx.root, claimed, { base, head }, renderedFilesOf(ctx.snapshot.config));
+    if (securityExempt(after, id, total, { triggers })) return {}; // a newer claim's final review whose own change matched nothing needs no line
     if (triggers.length === 0) return { line: 'none' };
-    const shown = triggers.slice(0, 5).join('; ') + (triggers.length > 5 ? `, and ${triggers.length - 5} more` : '');
     return {
-      note: `the round's package had security triggers (${shown}); no Security: line was written. Dispatch accord-reviewer with lens security on accord review-package ${id} --security --round ${total}, then record its reply with accord record round ${id} <reply> --lens security --append`,
+      note: `the round's package had security triggers (${firstTriggers(triggers)}); no Security: line was written. Dispatch accord-reviewer with lens security on accord review-package ${id} --security --round ${total}, then record its reply with accord record round ${id} <reply> --lens security --append`,
     };
   } catch (e) {
     return { note: `the security triggers of this round could not be read (${e instanceof Error ? e.message : 'git failed'}); no Security: line was written, and accord round says what it needs` };

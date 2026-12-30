@@ -9,7 +9,7 @@ export interface Walk {
   order: string[]; // newest first, as git printed them
 }
 
-const NO_DEFAULT = 'no default branch: none of origin/HEAD, origin/main, origin/master, main or master resolves';
+export const NO_DEFAULT = 'no default branch: none of origin/HEAD, origin/main, origin/master, main or master resolves';
 
 /** git's first non-blank stderr line without "fatal: ". */
 function whyGit(e: unknown): string {
@@ -17,7 +17,8 @@ function whyGit(e: unknown): string {
   return line === undefined ? 'git failed' : line.replace(/^fatal: /, '').trim();
 }
 
-export function readWalk(root: string, o: { laneS: boolean; def: string | undefined; baseline: string | undefined }): Walk | { error: string } {
+/** `planOff`: the ticket's plan stage is off, so there is no plan baseline to name when there is no default branch either. */
+export function readWalk(root: string, o: { laneS: boolean; def: string | undefined; baseline: string | undefined; planOff?: boolean }): Walk | { error: string } {
   if (gitIsShallow(root)) return { error: "this clone is shallow, so the ticket branch's history is cut; run git fetch --unshallow" };
   let negative: string;
   let firstParent = false;
@@ -26,7 +27,7 @@ export function readWalk(root: string, o: { laneS: boolean; def: string | undefi
   else if (o.baseline !== undefined) {
     negative = o.baseline;
     firstParent = true;
-  } else return { error: 'no default branch and plan.md records no baseline:' };
+  } else return { error: o.planOff === true ? 'the plan stage is off, and ' + NO_DEFAULT : 'no default branch and plan.md records no baseline:' };
   const opts = {
     cwd: root,
     encoding: 'utf8' as const,

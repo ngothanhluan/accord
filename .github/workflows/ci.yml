@@ -171,6 +171,7 @@ jobs:
           packages/cli/test/dry-clean-oracle.test.ts
           packages/cli/test/git-batch.test.ts
           packages/cli/test/lane-r.test.ts
+          packages/cli/test/merged-blobs.test.ts
           packages/cli/test/queued-batch.test.ts
           packages/cli/test/research-batch.test.ts
           packages/cli/test/research-batch-histories-1.test.ts

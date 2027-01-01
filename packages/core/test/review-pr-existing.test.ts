@@ -47,6 +47,8 @@ it('risk:safety a finding marked security or data-loss stays shown whatever the 
     for (const phrase of [
       'A finding marked `risk: security` or `risk: data-loss` stays shown whatever `answered`, `resolved` or `deferred` says',
       'only on `already raised` with the link of an item headed `(thread, open, ...)`',
+      // the four repeat verdicts alone: `extends` keeps its own rule, that the owner names the number
+      'on `answered`, `resolved`, `deferred` or `already raised` it stands there with that verdict and its link beside it, and is posted as a `new` finding would be, unless the owner leaves it out',
     ]) expect(existing, copy.path + ' existing.md: ' + phrase).toContain(phrase);
   }
   // the heading the text names is the one the command writes for an open thread

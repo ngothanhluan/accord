@@ -74,7 +74,7 @@ describe('replyRule', () => {
     expect(different.slice(0, 5)).toEqual([]);
   });
 
-  it('a reply is attributed exactly when the owner did not see the text and the switch is on', () => {
+  it('risk:regression a reply is attributed exactly when the owner did not see the text and the switch is on', () => {
     for (const attribution of ['on', 'off'] as const) {
       const wrong = replyTable.filter((row) => {
         const result = replyRule(replyFacts(row, attribution));
@@ -158,7 +158,7 @@ describe('reviewRule', () => {
     expect(reviewRule({ ...reviewFacts(['auto', 'this', 'quiet', 'same', 'noyes', 'nonenamed', 'good']), stray: 7 })).toEqual({ ok: false, hold: true, why: expect.stringContaining('line 7') });
   });
 
-  it('a review is attributed exactly when the owner did not see the text and the switch is on', () => {
+  it('risk:regression a review is attributed exactly when the owner did not see the text and the switch is on', () => {
     for (const attribution of ['on', 'off'] as const) {
       const wrong = reviewTable.filter((row) => {
         const result = reviewRule(reviewFacts(row, attribution));

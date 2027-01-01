@@ -316,6 +316,8 @@ export type { ClosingWord } from './pr/tracker-line.js';
 export { sizeKind, sliceSizeOf, sliceSplit } from './pr/size.js';
 export type { NumstatLine, SizeKind, SliceSize } from './pr/size.js';
 // One classification of who wrote a piece of pull request feedback, and what of it still waits for an answer.
+export { postingOf } from './pr/levels.js';
+export type { PostLevel, Posting } from './pr/levels.js';
 export { botName, shownLogin, TRUSTED, whoOf } from './pr/author.js';
 export type { Author, Who } from './pr/author.js';
 export { decidingComment, inboxLines, resolvePrWorks, PULLS_READ, unhandledItems } from './pr/inbox.js';

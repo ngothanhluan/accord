@@ -50,7 +50,7 @@ it('risk:regression the design record describes the converging pull request revi
       '`review.post_floor`',
       '`not judged`',
       'needs a manual check',
-      '`headRefOid`',
+      '`accord pr review`',
       '`gh api`',
       '`commit_id`',
       'accord-review: round=',
@@ -125,7 +125,7 @@ it('risk:regression the README rows name the review commands, their options and 
     lacks(pkg, ['`## Lenses`', '`## Coverage`', '`## Exempt from coverage`', '`## Not exported`', 'head-<12 hex>', '--out <file>']),
   ).toEqual([]);
   const skill = flat(row('/accord-review-pr '));
-  expect(lacks(skill, ['five lenses', '`review.post_floor`', 'closing round', '`gh api`'])).toEqual([]);
+  expect(lacks(skill, ['five lenses', '`review.post_floor`', 'closing round', '`accord pr review`', '`review.post`'])).toEqual([]);
   // The package page is generated from the root README, so it holds the same rows.
   for (const command of ['accord coverage check ', 'accord coverage areas ', 'accord review-rounds ']) {
     expect(row(command, cliReadme), command).not.toBe('');

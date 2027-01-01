@@ -4,7 +4,7 @@ description: Use when someone asks to handle the feedback on a ticket's pull req
 license: MIT
 argument-hint: "<PR | ticket id>"
 kind: skill
-loads: [accord/ids.md, accord/worktree.md, shared/ask.md, shared/failure.md, shared/judge.md, resolve-pr/reply.md]
+loads: [accord/ids.md, accord/worktree.md, shared/ask.md, shared/failure.md, shared/judge.md, resolve-pr/reply.md, resolve-pr/start.md]
 ---
 
 # Comments on a ticket's pull request
@@ -12,9 +12,8 @@ loads: [accord/ids.md, accord/worktree.md, shared/ask.md, shared/failure.md, sha
 `/accord-resolve-pr <PR or ticket id>` handles the feedback on a ticket's pull request; it takes a number, a link or a ticket id; with nothing, ask for it in one question and run nothing.
 
 This applies while ticket <id>'s pull request is open and not merged
-(`gh pr view <branch> --json state` prints `OPEN`): lane M from verify on, lane S from its step 6.
-With no such ticket, or at an earlier stage, say so, fix nothing and offer `/accord <the change wanted>`. Never
-read a pull request's comments unasked. Given a number or a link, <id> is the
+(`gh pr view <branch> --json state` prints `OPEN`): lanes M, L, P from verify on, S from review, and a slice pull request at any stage.
+With no such ticket, or at an earlier stage, say so, fix nothing and offer `/accord <the change wanted>`. Read comments only on a typed command or accord's start line for that pull request (`./start.md`). Given a number or a link, <id> is the
 ticket whose `branch` in `accord status --json` is the pull request's
 branch (`gh pr view <link> --json headRefName`); a head `slice/<id>/<k>` is slice k of ticket <id> (the first here is the claim
 branch), and the work is on that slice: `accord worktree slice <id> <k>`. Work in the ticket's worktree: when
@@ -23,7 +22,7 @@ and follow `./worktree.md`, then step 2 of the Continue steps of `/accord` only 
 line, ask the owner to type, in the session opened there, `/accord-resolve-pr <id> `
 followed by the request, in place of the line it prints, and stop here.
 
-1. **Read.** First run `accord pr reply <id> --pr <n> --held`, `<n>` being the pull request's
+1. **Read.** First run `accord pr reply <id> --pr <n> --held`, `<n>` the PR
    number (of another repository: step 6 of `./reply.md`): drafts an earlier session left are offered to
    the owner first, as `./reply.md` says. Then run
    `accord pr feedback <n> --out feedback-<n>.md` and read the file its `file:` line prints; its quoted

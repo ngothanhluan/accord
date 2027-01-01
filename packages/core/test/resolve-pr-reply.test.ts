@@ -101,6 +101,14 @@ it('risk:data-loss a pull request of another repository is read by its link and 
   expectAll(reply(), ['give `accord pr feedback` its link, never its number', 'run no `accord pr reply`', 'post nothing']);
 });
 
+it('risk:regression the skill asks GitHub over REST which pull request it handles, since `gh pr view` asks in GraphQL and a cloud session is refused that', () => {
+  const head = source('resolve-pr/SKILL.md');
+  const loads = /^loads: \[(.*)\]$/m.exec(head)?.[1].split(',').map((p) => p.trim()) ?? [];
+  expect(['resolve-pr/SKILL.md', ...loads.filter((p) => p.startsWith('resolve-pr/'))].filter((path) => source(path).includes('gh pr view'))).toEqual([]);
+  expect(head).toContain('(`gh api "repos/{owner}/{repo}/pulls?head={owner}:<branch>" --jq ".[].number"` prints its number)');
+  expect(head).toContain('`gh api repos/{owner}/{repo}/pulls/<n> --jq .head.ref`');
+});
+
 it('risk:consent no skill source tells a session to write to GitHub with gh, and each that names --owner-yes keeps it behind the answer in the chat', () => {
   const head = source('resolve-pr/SKILL.md');
   const loads = /^loads: \[(.*)\]$/m.exec(head)?.[1].split(',').map((p) => p.trim()) ?? [];

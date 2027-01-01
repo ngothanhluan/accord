@@ -12,10 +12,10 @@ loads: [accord/ids.md, accord/worktree.md, shared/ask.md, shared/failure.md, sha
 `/accord-resolve-pr <PR or ticket id>` handles the feedback on a ticket's pull request; it takes a number, a link or a ticket id; with nothing, ask for it in one question and run nothing.
 
 This applies while ticket <id>'s pull request is open and not merged
-(`gh pr view <branch> --json state` prints `OPEN`): lanes M, L, P from verify on, S from review, and a slice pull request at any stage.
+(`gh api "repos/{owner}/{repo}/pulls?head={owner}:<branch>" --jq ".[].number"` prints its number): lanes M, L, P from verify on, S from review, and a slice pull request at any stage.
 With no such ticket, or at an earlier stage, say so, fix nothing and offer `/accord <the change wanted>`. Read comments only on a typed command or accord's start line for that pull request (`./start.md`). Given a number or a link, <id> is the
 ticket whose `branch` in `accord status --json` is the pull request's
-branch (`gh pr view <link> --json headRefName`); a head `slice/<id>/<k>` is slice k of ticket <id> (the first here is the claim
+branch (`gh api repos/{owner}/{repo}/pulls/<n> --jq .head.ref`; a link names its own owner and repository); a head `slice/<id>/<k>` is slice k of ticket <id> (the first here is the claim
 branch), and the work is on that slice: `accord worktree slice <id> <k>`. Work in the ticket's worktree: when
 this session is not in it, first run `accord worktree open <id> --continue`
 and follow `./worktree.md`, then step 2 of the Continue steps of `/accord` only (`accord anchor`); after a `stop:`

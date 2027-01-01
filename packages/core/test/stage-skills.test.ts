@@ -1596,7 +1596,7 @@ it('risk:regression accord-resolve-pr is the comments procedure as its own comma
     'it marks each comment holds, does not hold, or unclear, with evidence',
     'a failed check follows `./failure.md` instead',
     'Only once steps 3 and 4 are clear: a comment that holds and reports a failure in the work follows `./failure.md` from its step 1, through `accord-debug`, in lane M only; in lane S it is fixed as the lane S steps say, a bug getting a failing test first, then the fix and another review round. Classify each other comment that holds',
-    "the ticket whose `branch` in `accord status --json` is the pull request's branch (`gh pr view <link> --json headRefName`)",
+    "the ticket whose `branch` in `accord status --json` is the pull request's branch (`gh api repos/{owner}/{repo}/pulls/<n> --jq .head.ref`; a link names its own owner and repository)",
     'goes under `## Corrections` only when it changes the intent or a criterion and the owner confirms it',
     'draft a question to its author for its thread, show those drafts to the owner and post them only after the owner\'s yes',
     'Fix no comment until every unclear comment is answered, in its thread by its author or in the chat by the owner',

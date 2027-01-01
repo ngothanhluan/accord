@@ -2212,6 +2212,14 @@
       "where": "packages/core/skills/review-pr/SKILL.md",
       "text": "a fresh read-only judge checks each finding, and findings are posted only after the owner's yes",
       "plan": "26-21"
+    },
+    {
+      "file": "packages/core/skills/shared/pr-wait.md",
+      "rule": "- `pr-wait: feedback #<n>: ...`: the line holds counts and logins, no comment text. Note `git rev-parse HEAD`, then load `/accord-resolve-pr` for pull request <n>. Its replies wait for the owner's yes (`review.post` is `draft`). When it ends with a new commit pushed, start the next wait as in Start. When it ends with no new commit (replies held as drafts, comments judged not to hold, a question to the owner), stop and tell the owner in one line what waits for them: the same comments, and a change request that stands until the reviewer approves, would end the next wait at once. Start no more than three waits in one session after a feedback line: at the fourth, stop and report instead.",
+      "cover": "rule",
+      "where": "packages/core/skills/shared/pr-wait.md",
+      "text": "When it ends with no new commit (replies held as drafts, comments judged not to hold, a question to the owner), stop and tell the owner in one line what waits for them",
+      "plan": "26-21"
     }
   ],
   "legacy": [

@@ -256,7 +256,7 @@ it('risk:security a run nobody typed gets no text of an outsider or of another b
       '',
       '- 4 items from people outside the repository',
       '- 2 items from bots other than Copilot',
-      '- 2 comments from them inside the items above',
+      '- 2 comments from outside the repository or from other bots, inside the items above',
       '',
     ].join('\n'),
   );
@@ -265,7 +265,7 @@ it('risk:security a run nobody typed gets no text of an outsider or of another b
   expect(keys(file)).toHaveLength(5);
   expect(keys(all)).toEqual(expect.arrayContaining(keys(file)));
 
-  expect(r.out).toContain('items: 4 unhandled, 1 handled\nnot for this run: 4 items from people outside the repository, 2 from bots other than Copilot\n');
+  expect(r.out).toContain('items: 4 unhandled, 1 handled\nnot for this run: 4 items from people outside the repository, 2 items from bots other than Copilot\n');
   for (const text of ['outsider-', 'bot-', 'trusted-']) expect(r.out).not.toContain(text);
 }, 120_000);
 

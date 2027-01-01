@@ -29,16 +29,6 @@ const named = (r: Reviewer): string => (r.login === '' ? '(deleted account)' : r
 // what the account `gh` acts as wrote is the person's own, and stays as the answers a judge reads beside the items
 const unasked: Allows = (who) => who === 'self' || mayDrive({ who, loopBot: false, typed: false });
 
-/** The items the file leaves out, as one line of counts; none when it leaves none out. */
-function leftOutLine(feedback: PrFeedback, allows: Allows): string[] {
-  const { outsiders, bots } = leftOutOf(feedback, allows);
-  const parts = [
-    ...(outsiders === 0 ? [] : [`${outsiders} ${outsiders === 1 ? 'item' : 'items'} from people outside the repository`]),
-    ...(bots === 0 ? [] : [`${bots} from bots other than Copilot`]),
-  ];
-  return parts.length === 0 ? [] : [`not for this run: ${parts.join(', ')}`];
-}
-
 /** The lines about the pull request: counts, states, logins as they may be printed and the head's short sha, never a word of a comment or review. The item counts are those of the file. */
 function lines(feedback: PrFeedback, allows: Allows | undefined): string[] {
   const { repo, number, state, head, threads } = feedback;
@@ -49,6 +39,7 @@ function lines(feedback: PrFeedback, allows: Allows | undefined): string[] {
   ];
   const all = feedbackItems(feedback);
   const items = allows === undefined ? all : all.filter((i) => allows(i.who));
+  const leftOut = allows === undefined ? [] : leftOutOf(feedback, allows).items;
   // judged over every item, since a comment left out of the file can still be the one that answers
   const waiting = unhandledItems(all).filter((i) => items.includes(i)).length;
   const resolved = threads.filter((t) => t.isResolved).length;
@@ -57,7 +48,7 @@ function lines(feedback: PrFeedback, allows: Allows | undefined): string[] {
     `pull request: ${repo}#${number}, ${state}, head ${head.slice(0, 12)}`,
     `reviews: ${decided.length === 0 ? 'no approval and no request for changes' : decided.join('; ')}`,
     items.length === 0 ? 'items: none' : `items: ${waiting} unhandled, ${items.length - waiting} handled`,
-    ...(allows === undefined ? [] : leftOutLine(feedback, allows)),
+    ...(leftOut.length === 0 ? [] : [`not for this run: ${leftOut.join(', ')}`]),
     threads.length === 0 ? 'threads: none' : `threads: ${threads.length - resolved - outdated} open, ${resolved} resolved, ${outdated} outdated`,
   ];
 }

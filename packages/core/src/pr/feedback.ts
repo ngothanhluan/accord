@@ -241,25 +241,29 @@ export function itemMark(notes: readonly Pick<FeedbackNote, 'id' | 'body'>[]): s
 /** Whether the text of an account goes into the file. A run that somebody typed takes every account; one that nobody typed asks for each. */
 export type Allows = (who: Who) => boolean;
 
-/** What a file for such a run leaves out: items of people outside the repository and of other bots, and their comments inside the items it keeps. */
-export function leftOutOf(feedback: PrFeedback, allows: Allows): { outsiders: number; bots: number; comments: number } {
+const counted = (n: number, one: string, many: string): string[] => (n === 0 ? [] : [`${n} ${n === 1 ? one : many}`]);
+
+/**
+ * What a file for such a run leaves out, as counts in words and never a word or a login of it: the items of people outside the repository and of other bots, and the comments of either inside the items it keeps.
+ * A part with nothing in it is not named.
+ */
+export function leftOutOf(feedback: PrFeedback, allows: Allows): { items: string[]; comments: string[] } {
   const entries = entriesOf(feedback);
   const out = entries.filter((e) => !allows(e.item.who));
   const bots = out.filter((e) => e.item.who === 'bot').length;
   const comments = entries.filter((e) => allows(e.item.who)).reduce((n, e) => n + e.notes.filter((note) => !allows(note.who)).length, 0);
-  return { outsiders: out.length - bots, bots, comments };
+  return {
+    items: [
+      ...counted(out.length - bots, 'item from people outside the repository', 'items from people outside the repository'),
+      ...counted(bots, 'item from a bot other than Copilot', 'items from bots other than Copilot'),
+    ],
+    comments: counted(comments, 'comment from outside the repository or from another bot, inside the items above', 'comments from outside the repository or from other bots, inside the items above'),
+  };
 }
 
-const counts = (n: number, one: string, many: string): string[] => (n === 0 ? [] : [`- ${n} ${n === 1 ? one : many}`]);
-
-/** The counts of what was left out, never a word or a login of it; none when nothing was. */
 function notForThisRun(feedback: PrFeedback, allows: Allows): string[] {
-  const { outsiders, bots, comments } = leftOutOf(feedback, allows);
-  const lines = [
-    ...counts(outsiders, 'item from people outside the repository', 'items from people outside the repository'),
-    ...counts(bots, 'item from a bot other than Copilot', 'items from bots other than Copilot'),
-    ...counts(comments, 'comment from them inside the items above', 'comments from them inside the items above'),
-  ];
+  const { items, comments } = leftOutOf(feedback, allows);
+  const lines = [...items, ...comments].map((part) => `- ${part}`);
   return lines.length === 0 ? [] : ['', '## Not for this run', '', ...lines];
 }
 

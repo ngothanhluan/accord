@@ -90,7 +90,7 @@ describe('the stage a start needs', () => {
     ['no stage', at('M', undefined), false],
     ['no lane', at(undefined, 'verify'), false],
   ];
-  it.each(rows)('risk:complex-branching %s', (_name, known, starts) => {
+  it.each(rows)('risk:complex-branching a start by lane and stage: %s', (_name, known, starts) => {
     expect(judged(read(pull(12)), facts({ 12: known }))).toEqual(starts ? [12, []] : [undefined, [[12, 'stage']]]);
   });
 });
@@ -101,7 +101,7 @@ describe('whose feedback starts a run', () => {
     ['Copilot alone', [thread('copilot')]],
     ['a collaborator beside an outsider', [thread('outsider'), thread('person')]],
   ];
-  it.each(rows)('risk:security %s', (_name, items) => {
+  it.each(rows)('risk:security feedback that starts a run: %s', (_name, items) => {
     expect(judged(read(pull(12, { items })), facts())).toEqual([12, []]);
   });
 

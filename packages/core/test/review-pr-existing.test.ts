@@ -50,7 +50,7 @@ it('risk:safety a finding marked security or data-loss stays shown whatever the 
     ]) expect(existing, copy.path + ' existing.md: ' + phrase).toContain(phrase);
   }
   // the heading the text names is the one the command writes for an open thread
-  const note = { id: 1, author: { login: 'dana', type: 'User', association: 'MEMBER' }, at: '2026-12-20T10:00:00Z', body: 'this leaks' };
+  const note = { id: 1, author: { login: 'dana', bot: false, association: 'MEMBER' }, at: '2026-12-20T10:00:00Z', body: 'this leaks' };
   const raw = { repo: 'acme/app', number: 1, head: 'b'.repeat(40), state: 'open' as const, inline: [{ ...note, path: 'a.ts', line: 1 }], reviews: [], comments: [], threads: [{ id: 'T', first: 1, resolved: false, outdated: false, canResolve: true }] };
   expect(feedbackFile(feedbackOf(raw, 'me'))).toContain('(thread, open, ');
 });

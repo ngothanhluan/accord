@@ -6,6 +6,8 @@ kind: reference
 
 `/accord-review-pr` follows this file for step 6 (which findings are judged) and step 8 (posting). Nothing here posts without the owner's explicit yes.
 
+**Before the yes.** For a pull request, the posting question names who approved, who asked for changes and how many threads are open, from the `reviews:` and `threads:` lines of `./existing.md`, or says that they were not read and that repeats were not checked. A finding on that file's list `Already on the pull request` (`already raised`, `resolved`, `deferred` or `answered`) is never in the posted body; a security or data-loss finding that file keeps among the findings is not on the list. An `extends` finding is posted only when the owner names its number at the yes.
+
 1. **The floor.** Read it with `accord config get review.post_floor`: `must`, `should` or `nice`; `unset` means `should`. The owner may name another floor in chat; it holds for this run only and is never written to the config.
 2. **The split.** Only findings at or above the floor go to an `accord-judge`. A finding below it is listed once, labelled `not judged`, and never posted unless the owner asks to post it; it is then judged first, like any other, before the yes. A team lens's finding keeps its lens name and goes through the same split.
 3. **A manual check.** A finding the judge marked needs a manual check is shown to the owner and is not posted by default. The owner opts one in at the yes: it is posted only when the owner names its number at the yes, labelled needs a manual check.

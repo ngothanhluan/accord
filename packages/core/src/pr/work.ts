@@ -39,14 +39,14 @@ export interface PrWork {
   pulls: Record<string, PullWork>;
 }
 
-/** An item as `accord pr feedback` names it: the comment's ref and the id of the newest comment that was read. */
-const ITEM_KEY = /^([^:]+):([1-9][0-9]{0,19})$/;
+/** An item as `accord pr feedback` names it: the comment's ref, the id of the newest comment that was read and the mark of what its comments said. */
+const ITEM_KEY = /^([^:]+):([1-9][0-9]{0,19}):([0-9a-f]{16})$/;
 const PULL_KEY = /^[A-Za-z0-9][A-Za-z0-9_-]{0,38}\/[A-Za-z0-9._-]{1,100}#[1-9][0-9]{0,8}$/;
 
-/** The ref and the newest comment id of a key, or undefined when `key` is none. */
-export function itemKey(key: string): { ref: string; last: number } | undefined {
+/** The ref, the newest comment id and the mark of a key, or undefined when `key` is none. */
+export function itemKey(key: string): { ref: string; last: number; mark: string } | undefined {
   const m = ITEM_KEY.exec(key);
-  return m === null || !THREAD_REF.test(m[1]) ? undefined : { ref: m[1], last: Number(m[2]) };
+  return m === null || !THREAD_REF.test(m[1]) ? undefined : { ref: m[1], last: Number(m[2]), mark: m[3] };
 }
 
 export const emptyWork = (): PrWork => ({ version: 1, pulls: {} });

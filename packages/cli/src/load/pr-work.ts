@@ -1,15 +1,18 @@
 // The file of the work record, `accord/pr-work.json` in the repository's common git directory, beside the holds file: every worktree of the clone shares it and git never tracks it, so holding a reply costs no commit,
-// push or CI run. A write happens under the holds lock and replaces the file whole. A file that cannot be read is moved aside, never written over, since it may hold a reply nobody has seen.
-import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+// push or CI run. A write happens under the holds lock and replaces the file whole. A file that cannot be read is moved aside, never written over, since it may hold a reply nobody has seen. Sending has a lock of its
+// own for each pull request, so that one reply is never sent by two runs, and no other command waits while GitHub is asked.
+import { mkdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { emptyWork, formatWork, parseWork } from '@accord-dev/accord-core';
 import type { PrWork } from '@accord-dev/accord-core';
 import { UsageError } from './fs.js';
 import { gitDirsOf } from './gitdir.js';
-import { withHoldsLock } from './lock.js';
+import { takeLock, withHoldsLock } from './lock.js';
 
 const FILE = 'pr-work.json';
 /** Larger than anything the bounds of the record allow for a person's pull requests; a file over it is not read into memory. */
 const MAX_BYTES = 32 * 1024 * 1024;
+/** A send lock older than this is left over whatever its pid says. A run renews it before each reply, and one reply is a handful of `gh` calls of at most a minute each. */
+const SEND_STALE_MS = 15 * 60_000;
 
 const folderOf = (root: string): string => {
   const dirs = gitDirsOf(root);
@@ -43,6 +46,28 @@ function replace(from: string, to: string): void {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
     }
   }
+}
+
+export interface SendLock {
+  /** Before the next reply of a long run, so that its lock does not age out while it is alive. */
+  renew(): void;
+  release(): void;
+}
+
+/** The right to send replies on pull request `pr`, or undefined while another run that is alive has it. The lock of a run that was killed is taken over, since its process is gone. */
+export function takeSendLock(root: string, pr: number): SendLock | undefined {
+  const dir = folderOf(root);
+  mkdirSync(dir, { recursive: true });
+  const file = `${dir}/pr-send-${pr}.lock`;
+  const taken = takeLock(file, SEND_STALE_MS);
+  if (!('release' in taken)) return undefined;
+  return {
+    renew: () => {
+      const now = new Date();
+      utimesSync(file, now, now);
+    },
+    release: taken.release,
+  };
 }
 
 /** Reads the record, applies `change` and writes the result, all under the holds lock, so two commands never lose each other's drafts. `aside` names the file an unreadable record was moved to. */

@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFil
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { recordThreadAnswer } from '@accord-dev/accord-core';
+import { itemMark, recordThreadAnswer } from '@accord-dev/accord-core';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { CONFIG } from '../../../test/helpers/lane.js';
 import { fakeFeedbackGh, feedbackAnswers } from './helpers/gh-feedback.js';
@@ -95,8 +95,18 @@ function bodyFile(text: string): string {
   return file;
 }
 
+/** The `key:` line `accord pr feedback` writes for each item of `spec`, by the item's ref. The fake answers `spec` afterwards too. */
+async function keysOf(repo: string, spec: FeedbackSpec): Promise<Record<string, string>> {
+  answering(spec);
+  await run(['pr', 'feedback', '12', '--out', 'keys.md'], repo);
+  const file = readFileSync(join(repo, '.accord-reports', '_diff', 'keys.md'), 'utf8');
+  return Object.fromEntries([...file.matchAll(/^key: ([^:\n]+)(:.+)$/gm)].map((m) => [m[1], m[1] + m[2]]));
+}
+
 const ONE_THREAD: FeedbackSpec = { inline: [{ id: 101, by: COLLEAGUE, body: 'off by one' }] };
-const KEY = 'discussion_r101:101';
+/** The key of an item by its ref, the id of its newest comment and the id and text of each of its comments. */
+const keyOf = (ref: string, last: number, ...notes: [number, string][]): string => `${ref}:${last}:${itemMark(notes.map(([id, body]) => ({ id, body })))}`;
+const KEY = keyOf('discussion_r101', 101, [101, 'off by one']);
 const REPLIES = 'repos/acme/app/pulls/12/comments/101/replies';
 const LINK = 'https://github.com/acme/app/pull/12#discussion_r';
 
@@ -181,10 +191,10 @@ const BUSY: FeedbackSpec = {
   ],
   comments: [{ id: 900, by: DANA, body: 'and the docs?' }],
 };
-const THREAD_A = 'discussion_r101:101';
-const THREAD_B = 'discussion_r202:202';
-const REVIEW = 'pullrequestreview-7:7';
-const COMMENT = 'issuecomment-900:900';
+const THREAD_A = KEY;
+const THREAD_B = keyOf('discussion_r202', 202, [202, 'why here']);
+const REVIEW = keyOf('pullrequestreview-7', 7, [7, 'rename it']);
+const COMMENT = keyOf('issuecomment-900', 900, [900, 'and the docs?']);
 const CONVERSATION = 'repos/acme/app/issues/12/comments';
 const repliesTo = (id: number): string => `repos/acme/app/pulls/12/comments/${id}/replies`;
 const ALL = ['discussion_r101', 'discussion_r202', 'pullrequestreview-7', 'issuecomment-900'];
@@ -227,12 +237,12 @@ it.each(['declined', 'question', 'answer'])('risk:consent a %s reply waits at au
 it('risk:consent at auto only a person or Copilot on the own pull request is answered without a yes', async () => {
   const s = sandbox({ level: 'auto' });
   const text = `Fixed in ${s.sha}.`;
-  const waits = "held: discussion_r101:101 (only a reply to a person or Copilot goes out without the owner's yes)\n";
+  const waits = `held: ${KEY} (only a reply to a person or Copilot goes out without the owner's yes)\n`;
   const cases: [string, FeedbackSpec, string][] = [
-    ['somebody outside the repository', { inline: [{ id: 101, by: STRANGER }] }, waits],
-    ['another bot', { inline: [{ id: 101, by: { login: 'ci', type: 'Bot' } }] }, waits],
-    ["another person's pull request", { ...ONE_THREAD, pull: { author: 'dana' } }, "held: discussion_r101:101 (the pull request is not the owner's own, so the reply waits for the owner's yes)\n"],
-    ['Copilot', { inline: [{ id: 101, by: { login: 'copilot-pull-request-reviewer', type: 'Bot' } }] }, `posted: ${LINK}555\n`],
+    ['somebody outside the repository', { inline: [{ id: 101, by: STRANGER, body: 'off by one' }] }, waits],
+    ['another bot', { inline: [{ id: 101, by: { login: 'ci', type: 'Bot' }, body: 'off by one' }] }, waits],
+    ["another person's pull request", { ...ONE_THREAD, pull: { author: 'dana' } }, `held: ${KEY} (the pull request is not the owner's own, so the reply waits for the owner's yes)\n`],
+    ['Copilot', { inline: [{ id: 101, by: { login: 'copilot-pull-request-reviewer', type: 'Bot' }, body: 'off by one' }] }, `posted: ${LINK}555\n`],
   ];
   for (const [name, spec, out] of cases) {
     const fake = answering(spec);
@@ -279,6 +289,7 @@ it('risk:security what cannot be a reply is refused, and nothing is sent or held
   const usage: [string, string[]][] = [
     ['no item', ['--kind', 'declined', '--body', file]],
     ['a key without its comment', ['--item', 'discussion_r101', '--kind', 'declined', '--body', file]],
+    ['a key without the mark of its text', ['--item', 'discussion_r101:101', '--kind', 'declined', '--body', file]],
     ['a thread and a summary item', ['--item', THREAD_A, '--item', COMMENT, '--kind', 'declined', '--body', file]],
     ['two threads', ['--item', THREAD_A, '--item', THREAD_B, '--kind', 'declined', '--body', file]],
     ['an item twice', ['--item', COMMENT, '--item', COMMENT, '--kind', 'declined', '--body', file]],
@@ -296,7 +307,7 @@ it('risk:security what cannot be a reply is refused, and nothing is sent or held
   }
   expect(fake.calls).toEqual([]);
 
-  const unknown = await say(s.repo, 'discussion_r999:999', 'declined', 'no', ['--owner-yes']);
+  const unknown = await say(s.repo, keyOf('discussion_r999', 999), 'declined', 'no', ['--owner-yes']);
   expect([unknown.code, unknown.out]).toEqual([1, 'refused: no item discussion_r999 on #12: read the feedback again\n']);
   expect(fake.writes).toEqual([]);
   expect(held(s.repo)).toEqual([]);
@@ -364,7 +375,7 @@ it('risk:regression a comment that already answers the items is not sent again, 
       { id: 300, by: DANA, replyTo: 101, at: later, body: 'still wrong' },
     ],
   });
-  const two = await say(s.repo, 'discussion_r101:300', 'fixed', text, ['--commit', s.sha]);
+  const two = await say(s.repo, keyOf('discussion_r101', 300, [101, 'a remark'], [200, text], [300, 'still wrong']), 'fixed', text, ['--commit', s.sha]);
   expect([two.code, two.out, thread.writes.length]).toEqual([0, `posted: ${LINK}555\n`, 1]);
 }, 300_000);
 
@@ -463,28 +474,45 @@ it('risk:data-loss a record that cannot be read is moved aside and said, not wri
 
 const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
 
-/** Loaded before the built CLI: answers its `gh` reads from the environment, and waits at the last read until a second run has come that far, so that both write the record at once. A write is a failure. */
+/**
+ * Loaded before the built CLI: answers its `gh` reads from the environment. `FAKE_GH_AT` says where a run waits, each time by a file in the folder `FAKE_GH_MEET`: `read` at the last read until a second run has come
+ * that far, so that both write the record at once (a write is a failure); `post` inside its write until a second run writes too or the other run has ended, so that two sends overlap for certain; `hang` inside its
+ * write for good, until it is killed.
+ */
 const FAKE_GH = `
 import cp from 'node:child_process';
-import { readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 const real = cp.execFileSync;
 const answers = JSON.parse(process.env.FAKE_GH);
+const at = process.env.FAKE_GH_AT;
+const meet = process.env.FAKE_GH_MEET;
+const pause = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+const came = (kind) => readdirSync(meet).filter((f) => f.startsWith(kind + '-')).length;
+const until = (done) => {
+  const stop = Date.now() + 120000;
+  while (!done() && Date.now() < stop) pause();
+};
 cp.execFileSync = (file, args, options) => {
   if (file !== 'gh') return real(file, args, options);
-  if (args.includes('--method')) throw new Error('a write in a run that only holds');
-  if (args[1] === 'graphql') {
-    writeFileSync(process.env.FAKE_GH_MEET + '/' + process.pid, '');
-    const stop = Date.now() + 120000;
-    while (readdirSync(process.env.FAKE_GH_MEET).length < 2 && Date.now() < stop) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+  if (args.includes('--method')) {
+    if (at === 'read') throw new Error('a write in a run that only holds');
+    writeFileSync(meet + '/post-' + process.pid, '');
+    if (at === 'hang') for (;;) pause();
+    until(() => came('post') > 1 || existsSync(meet + '/ended'));
+    return '555';
+  }
+  if (args[1] === 'graphql' && at === 'read') {
+    writeFileSync(meet + '/read-' + process.pid, '');
+    until(() => came('read') > 1);
   }
   return answers[args[1]];
 };
 syncBuiltinESMExports();
 `;
 
-it('risk:concurrency two processes that each hold a draft at once leave both in the file', async () => {
-  const s = sandbox({ level: 'draft' });
+/** Starts `accord pr reply T-1 --pr 12 <args>` of the built CLI as its own process, with the fake above. */
+function processes(repo: string, at: 'read' | 'post' | 'hang') {
   const folder = mkdtempSync(join(tmpdir(), 'accord-fake-gh-'));
   dirs.push(folder);
   const preload = join(folder, 'fake-gh.mjs');
@@ -494,24 +522,128 @@ it('risk:concurrency two processes that each hold a draft at once leave both in 
   const answers = feedbackAnswers(BUSY);
   const env = {
     ...process.env,
+    FAKE_GH_AT: at,
     FAKE_GH_MEET: meet,
     FAKE_GH: JSON.stringify({ user: answers.user, 'repos/acme/app/pulls/12': answers.pull, 'repos/acme/app/pulls/12/reviews': answers.reviews, 'repos/acme/app/pulls/12/comments': answers.inline, [CONVERSATION]: answers.comments, graphql: answers.threads }),
   };
-  const holds = (key: string): Promise<[number | null, string]> =>
-    new Promise((done) => {
-      const child = spawn(process.execPath, ['--import', pathToFileURL(preload).href, cli, 'pr', 'reply', 'T-1', '--pr', '12', '--item', key, '--kind', 'declined', '--body', bodyFile('No.')], { cwd: s.repo, env });
+  return {
+    meet,
+    posts: (): number => readdirSync(meet).filter((f) => f.startsWith('post-')).length,
+    start: (args: string[]) => {
+      const child = spawn(process.execPath, ['--import', pathToFileURL(preload).href, cli, 'pr', 'reply', 'T-1', '--pr', '12', ...args], { cwd: repo, env });
       let out = '';
       child.stdout.on('data', (d) => (out += d));
       child.stderr.on('data', (d) => (out += d));
-      child.on('close', (code) => done([code, out]));
-    });
+      const ended = new Promise<[number | null, string]>((done) => child.on('close', (code) => done([code, out])));
+      return { child, ended };
+    },
+  };
+}
 
-  const both = await Promise.all([holds(THREAD_A), holds(THREAD_B)]);
+it('risk:concurrency two processes that each hold a draft at once leave both in the file', async () => {
+  const s = sandbox({ level: 'draft' });
+  const keys = await keysOf(s.repo, BUSY);
+  const two = processes(s.repo, 'read');
+  const holds = (key: string) => two.start(['--item', key, '--kind', 'declined', '--body', bodyFile('No.')]).ended;
+
+  const both = await Promise.all([holds(keys.discussion_r101), holds(keys.discussion_r202)]);
 
   const waits = "a decline, a question and an answer wait for the owner's yes at every level";
   expect(both).toEqual([
-    [0, `held: ${THREAD_A} (${waits})\n`],
-    [0, `held: ${THREAD_B} (${waits})\n`],
+    [0, `held: ${keys.discussion_r101} (${waits})\n`],
+    [0, `held: ${keys.discussion_r202} (${waits})\n`],
   ]);
-  expect(heldKeys(s.repo).sort()).toEqual([THREAD_A, THREAD_B]);
+  expect(heldKeys(s.repo).sort()).toEqual([keys.discussion_r101, keys.discussion_r202]);
+}, 300_000);
+
+it('risk:concurrency two runs that send the held replies at the same time post one draft once', async () => {
+  const s = sandbox({ level: 'draft' });
+  const keys = await keysOf(s.repo, BUSY);
+  await say(s.repo, keys.discussion_r101, 'declined', 'No.');
+  const two = processes(s.repo, 'post');
+  const sends = [0, 1].map(() => two.start(['--held', '--owner-yes']).ended);
+  // a run that does not post ends, and that lets the one inside its write go on
+  for (const ended of sends) void ended.then(() => writeFileSync(join(two.meet, 'ended'), ''));
+
+  const both = await Promise.all(sends);
+
+  expect(two.posts()).toBe(1);
+  expect(both.map(([code]) => code).sort()).toEqual([0, 2]);
+  expect(both.map(([, out]) => out).sort()).toEqual([`posted: ${LINK}555\n`, 'unavailable: another run is sending replies on #12; this one sent nothing, so run it again when that one has ended\n']);
+  expect(held(s.repo)).toEqual([]);
+}, 300_000);
+
+it('risk:data-loss a run killed inside its send leaves the draft, and the next run sends it', async () => {
+  const s = sandbox({ level: 'draft' });
+  const keys = await keysOf(s.repo, BUSY);
+  await say(s.repo, keys.discussion_r101, 'declined', 'No.');
+  const killed = processes(s.repo, 'hang');
+  const { child, ended } = killed.start(['--held', '--owner-yes']);
+  await vi.waitFor(() => expect(killed.posts()).toBe(1), { timeout: 120_000, interval: 50 });
+  child.kill('SIGKILL');
+  await ended;
+  expect(heldKeys(s.repo)).toEqual([keys.discussion_r101]);
+
+  const fake = answering(BUSY);
+  const r = await send(s.repo);
+
+  expect([r.code, r.out, fake.writes.length]).toEqual([0, `posted: ${LINK}555\n`, 1]);
+  expect(held(s.repo)).toEqual([]);
+}, 300_000);
+
+it('risk:concurrency while another run is sending, a reply is held and the held ones are not sent', async () => {
+  const s = sandbox({ level: 'auto' });
+  const keys = await keysOf(s.repo, BUSY);
+  mkdirSync(join(s.repo, '.git', 'accord'), { recursive: true });
+  const lock = join(s.repo, '.git', 'accord', 'pr-send-12.lock');
+  // a run that is alive holds it: this process
+  writeFileSync(lock, String(process.pid));
+  const fake = answering(BUSY);
+
+  const one = await say(s.repo, keys.discussion_r101, 'declined', 'No.', ['--owner-yes']);
+  expect([one.code, one.out]).toEqual([0, `held: ${keys.discussion_r101} (another run is sending a reply on this pull request)\n`]);
+  const all = await send(s.repo);
+  expect([all.code, all.out]).toEqual([2, 'unavailable: another run is sending replies on #12; this one sent nothing, so run it again when that one has ended\n']);
+  expect(fake.writes).toEqual([]);
+  expect(heldKeys(s.repo)).toEqual([keys.discussion_r101]);
+  expect(readFileSync(lock, 'utf8')).toBe(String(process.pid));
+}, 300_000);
+
+/** What an item says, changed in place: the same comments by id, one of them edited. */
+const EDITS: Record<string, FeedbackSpec> = {
+  'the first comment of a thread': { ...BUSY, inline: [{ id: 101, by: DANA, body: 'off by two' }, ...(BUSY.inline ?? []).slice(1)] },
+  'a review': { ...BUSY, reviews: [{ id: 7, by: DANA, body: 'rename it, and delete the file' }] },
+  'a conversation comment': { ...BUSY, comments: [{ id: 900, by: DANA, body: 'and the docs, and the tests?' }] },
+};
+const EDITED: [string, string[], string][] = [
+  ['the first comment of a thread', ['discussion_r101'], `${LINK}101`],
+  ['a review', ['pullrequestreview-7'], 'https://github.com/acme/app/pull/12#pullrequestreview-7'],
+  ['a conversation comment', ['pullrequestreview-7', 'issuecomment-900'], `${NEW_COMMENT}900`],
+];
+
+it('risk:consent an item edited since it was read is not answered, with or without a yes', async () => {
+  const s = sandbox({ level: 'auto', recorded: ALL });
+  const keys = await keysOf(s.repo, BUSY);
+  for (const [name, refs, link] of EDITED) {
+    const fake = answering(EDITS[name]);
+    for (const more of [[], ['--owner-yes']]) {
+      const r = await say(s.repo, refs.map((ref) => keys[ref]), 'fixed', `Fixed in ${s.sha}.`, ['--commit', s.sha, ...more]);
+      expect([r.code, r.out], name).toEqual([1, `refused: ${link} was changed since it was read, read it again\n`]);
+    }
+    expect(fake.writes, name).toEqual([]);
+  }
+  expect(held(s.repo)).toEqual([]);
+}, 300_000);
+
+it('risk:consent a held draft whose item was edited is not sent and stays', async () => {
+  const s = sandbox({ level: 'draft' });
+  const keys = await keysOf(s.repo, BUSY);
+  await say(s.repo, keys.discussion_r101, 'declined', 'No.');
+  const fake = answering(EDITS['the first comment of a thread']);
+
+  const r = await send(s.repo);
+
+  expect([r.code, r.out]).toEqual([1, `refused: ${LINK}101 was changed since it was read, read it again\n`]);
+  expect(fake.writes).toEqual([]);
+  expect(heldKeys(s.repo)).toEqual([keys.discussion_r101]);
 }, 300_000);

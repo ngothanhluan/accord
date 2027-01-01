@@ -2,15 +2,16 @@
 // in the work record until the owner's yes. The level is read here and decided by the rule, so it holds whatever a session remembers. `--held` lists what waits, and with `--owner-yes` sends it.
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { answeredBy, claimPinBefore, itemKey, loadConfig, postingOf, REPLY_KINDS, REPLY_MAX, replyRule, THREAD_FIX_FROM, threadAnswers, withHeld, withListed, withoutHeld } from '@accord-dev/accord-core';
-import type { Allowed, FeedbackNote, HeldReply, Posting, PrFeedback, PrItem, PrWork, ReplyKind } from '@accord-dev/accord-core';
+import { answeredBy, claimPinBefore, itemKey, itemMark, loadConfig, postingOf, REPLY_KINDS, REPLY_MAX, replyRule, THREAD_FIX_FROM, threadAnswers, withHeld, withListed, withoutHeld } from '@accord-dev/accord-core';
+import type { Allowed, FeedbackNote, HeldReply, Posting, PrFeedback, PrItem, PrWork, PullWork, ReplyKind } from '@accord-dev/accord-core';
 import { withClaimPins } from '../load/claim-facts.js';
 import { catBatch, defaultRefOf, UsageError } from '../load/fs.js';
 import { ghFirstLine, ghRepoOf } from '../load/gh.js';
 import { postIssueComment, postThreadReply } from '../load/gh-write.js';
 import { readFeedback } from '../load/pr-feedback.js';
 import type { PullRead } from '../load/pr-feedback.js';
-import { readWork, updateWork } from '../load/pr-work.js';
+import { readWork, takeSendLock, updateWork } from '../load/pr-work.js';
+import type { SendLock } from '../load/pr-work.js';
 import { originOf } from '../load/repos.js';
 import { shown } from '../load/script-trust.js';
 import type { CommandContext } from '../run.js';
@@ -72,19 +73,25 @@ function postingHere(ctx: CommandContext): Posting {
   return postingOf(text === undefined ? undefined : loadConfig('accord/config.yml', text).config);
 }
 
-/** The listed item a ref names, with its thread's comments when it is one. */
-function found(feedback: PrFeedback, ref: string): { item: PrItem; notes?: FeedbackNote[] } | undefined {
+/** A listed item with the comments it holds: a thread's every one, otherwise its own. */
+interface Found {
+  item: PrItem;
+  notes: FeedbackNote[];
+}
+
+/** The listed item a ref names. */
+function found(feedback: PrFeedback, ref: string): Found | undefined {
   const thread = feedback.threads.find((t) => t.item.ref === ref);
   if (thread !== undefined) return { item: thread.item, notes: thread.notes };
   const summary = feedback.reviews.find((r) => r.item.ref === ref && r.item.hasText === true) ?? feedback.comments.find((c) => c.item.ref === ref);
-  return summary === undefined ? undefined : { item: summary.item };
+  return summary === undefined ? undefined : { item: summary.item, notes: [summary.note] };
 }
 
 /** The link of the comment by this account that already says what `draft` says: in the thread, from the judged comment on; otherwise on the conversation, not older than the items. */
-function twin(place: Place, feedback: PrFeedback, draft: Draft, items: { item: PrItem; notes?: FeedbackNote[] }[]): string | undefined {
+function twin(place: Place, feedback: PrFeedback, draft: Draft, items: Found[]): string | undefined {
   const same = (note: FeedbackNote): boolean => note.who === 'self' && said(note.body) === said(draft.body);
   const [first] = items;
-  if (first.notes !== undefined) {
+  if (first.item.ref.startsWith(THREAD)) {
     const from = first.notes.findIndex((n) => n.id === itemKey(draft.keys[0])?.last);
     const note = from < 0 ? undefined : first.notes.slice(from).find(same);
     return note === undefined ? undefined : `${place.link}#${THREAD}${note.id}`;
@@ -113,11 +120,13 @@ function judge(place: Place, read: { feedback: PrFeedback; pull: PullRead }, pos
   const items = refs.map((ref) => found(read.feedback, ref));
   const missing = refs.find((_, i) => items[i] === undefined);
   if (missing !== undefined) return { refused: `no item ${missing} on #${place.n}: read the feedback again` };
-  const all = items as { item: PrItem; notes?: FeedbackNote[] }[];
+  const all = items as Found[];
   const already = twin(place, read.feedback, draft, all);
   if (already !== undefined) return { already };
   const moved = all.find((f, i) => f.item.last !== itemKey(draft.keys[i])?.last);
   if (moved !== undefined) return { refused: `${place.link}#${moved.item.ref} has a newer comment, read it again` };
+  const edited = all.find((f, i) => itemMark(f.notes) !== itemKey(draft.keys[i])?.mark);
+  if (edited !== undefined) return { refused: `${place.link}#${edited.item.ref} was changed since it was read, read it again` };
 
   const { viewer, author } = read.pull;
   const recordOf = draft.kind === 'fixed' ? fixRecords(place) : undefined;
@@ -163,7 +172,7 @@ function draftOf(ctx: CommandContext, options: ReplyOptions, cwd: string | undef
   const keys = options.item ?? [];
   if (keys.length === 0 || options.kind === undefined || options.body === undefined) throw new UsageError('pr reply takes --item <key>..., --kind <kind> and --body <file>, or --held');
   const refs = keys.map((k) => itemKey(k)?.ref);
-  if (refs.includes(undefined)) throw new UsageError('--item takes the key: line of an item as accord pr feedback writes it (<ref>:<id of its newest comment>)');
+  if (refs.includes(undefined)) throw new UsageError('--item takes the key: line of an item as accord pr feedback writes it (<ref>:<id of its newest comment>:<mark of its text>)');
   if (new Set(refs).size !== refs.length) throw new UsageError('--item names an item twice');
   if (refs.length > 1 && refs.some((r) => r!.startsWith(THREAD))) throw new UsageError('a thread is answered in the thread, so one call takes one thread and nothing else; items without a thread can be answered together');
   const kind = options.kind as ReplyKind;
@@ -198,6 +207,8 @@ function readTicketPull(place: Place, sliceOf: (name: string) => number | undefi
   return read;
 }
 
+const BUSY = 'another run is sending';
+
 /** One reply from the command line. */
 function one(place: Place, options: ReplyOptions, cwd: string | undefined): number {
   const { ctx, say } = place;
@@ -207,22 +218,37 @@ function one(place: Place, options: ReplyOptions, cwd: string | undefined): numb
     say(`refused: ${draft.refused}`);
     return 1;
   }
+  // taken before the read, so that a reply another run has sent is seen; a run that cannot have it still judges and holds, since only sending is one at a time
+  const lock = takeSendLock(ctx.root, place.n);
+  try {
+    return answer(place, draft, options.ownerYes === true, sliceOf, lock);
+  } finally {
+    lock?.release();
+  }
+}
+
+/** Reads, judges and then posts or holds one reply; nothing is posted without the send lock. */
+function answer(place: Place, draft: Draft, ownerYes: boolean, sliceOf: (name: string) => number | undefined, lock: SendLock | undefined): number {
+  const { ctx, say } = place;
   const read = readTicketPull(place, sliceOf);
   if (read === undefined) return 2;
   const closed = read.feedback.state !== 'open';
-  const verdict = judge(place, read, postingHere(ctx), draft, options.ownerYes === true);
+  const verdict = judge(place, read, postingHere(ctx), draft, ownerYes);
+  const forget = (): void => {
+    if (readWork(ctx.root).work.pulls[place.key]?.held.some(answeredBy(draft)) === true) write(place, (w) => withoutHeld(w, place.key, answeredBy(draft)));
+  };
   if ('already' in verdict) {
     say(`already posted: ${verdict.already}`);
-    if (readWork(ctx.root).work.pulls[place.key]?.held.some(answeredBy(draft)) === true) write(place, (w) => withoutHeld(w, place.key, answeredBy(draft)));
+    forget();
     return 0;
   }
   if ('refused' in verdict) {
     say(`refused: ${verdict.refused}`);
     return 1;
   }
-  if ('held' in verdict) {
+  if ('held' in verdict || lock === undefined) {
     hold(place, draft, closed);
-    say(`held: ${names(draft)} (${verdict.held})`);
+    say(`held: ${names(draft)} (${'held' in verdict ? verdict.held : `${BUSY} a reply on this pull request`})`);
     return 0;
   }
   let link: string;
@@ -236,32 +262,35 @@ function one(place: Place, options: ReplyOptions, cwd: string | undefined): numb
     return 2;
   }
   say(`posted: ${link}`);
-  if (readWork(ctx.root).work.pulls[place.key]?.held.some(answeredBy(draft)) === true) write(place, (w) => withoutHeld(w, place.key, answeredBy(draft)));
+  forget();
   return 0;
 }
 
-/** `--held`: the drafts of the pull request, listed, or with the owner's yes sent in the order they were made. */
-function waiting(place: Place, ownerYes: boolean): number {
-  const { ctx, id, n, say } = place;
-  const record = readWork(ctx.root);
+/** The drafts the record holds for the pull request, undefined when it holds none; drafts of another ticket are a usage error. */
+function heldHere(place: Place): PullWork | undefined {
+  const record = readWork(place.ctx.root);
   if (!record.whole) write(place, (w) => w);
   const pull = record.work.pulls[place.key];
-  if (pull === undefined || pull.held.length === 0) {
-    say('held: none');
-    return 0;
-  }
-  if (pull.ticket !== id) throw new UsageError(`the replies held for #${n} are of ticket ${shown(pull.ticket)}, not ${id}`);
+  if (pull === undefined || pull.held.length === 0) return undefined;
+  if (pull.ticket !== place.id) throw new UsageError(`the replies held for #${place.n} are of ticket ${shown(pull.ticket)}, not ${place.id}`);
+  return pull;
+}
 
-  if (!ownerYes) {
-    pull.held.forEach((draft, i) => {
-      say(`held: ${i + 1} ${draft.kind} ${refsOf(draft).map((ref) => `${place.link}#${ref}`).join(' ')}`);
-      for (const line of draft.body.split('\n')) say(line === '' ? '>' : '> ' + shown(line.replace(/\t/g, '    ')));
-    });
-    const newest = pull.held.reduce((at, draft) => (draft.at > at ? draft.at : at), '');
-    write(place, (w) => withListed(w, place.key, newest));
-    return 0;
-  }
+/** `--held` without the yes: each draft with its number, kind, link and text, and the note of the newest one shown. */
+function list(place: Place, pull: PullWork): number {
+  const { say } = place;
+  pull.held.forEach((draft, i) => {
+    say(`held: ${i + 1} ${draft.kind} ${refsOf(draft).map((ref) => `${place.link}#${ref}`).join(' ')}`);
+    for (const line of draft.body.split('\n')) say(line === '' ? '>' : '> ' + shown(line.replace(/\t/g, '    ')));
+  });
+  const newest = pull.held.reduce((at, draft) => (draft.at > at ? draft.at : at), '');
+  write(place, (w) => withListed(w, place.key, newest));
+  return 0;
+}
 
+/** Sends the drafts in the order they were made; the caller holds the send lock. */
+function send(place: Place, pull: PullWork, lock: SendLock): number {
+  const { ctx, id, say } = place;
   const { sliceOf } = ticketBranches(ctx, id);
   const posting = postingHere(ctx);
   let code = 0;
@@ -271,6 +300,7 @@ function waiting(place: Place, ownerYes: boolean): number {
       say(`held: ${names(draft)} (held after the list was shown: run --held and show it first)`);
       continue;
     }
+    lock.renew();
     // read before each one, so that nothing goes to an item that changed in the meantime
     const read = readTicketPull(place, sliceOf);
     if (read === undefined) return 2;
@@ -297,6 +327,29 @@ function waiting(place: Place, ownerYes: boolean): number {
     }
   }
   return code;
+}
+
+/** `--held`: lists the drafts of the pull request, or with the owner's yes sends them. */
+function waiting(place: Place, ownerYes: boolean): number {
+  const { say, n } = place;
+  let pull = heldHere(place);
+  if (pull !== undefined && !ownerYes) return list(place, pull);
+  if (pull !== undefined) {
+    const lock = takeSendLock(place.ctx.root, n);
+    if (lock === undefined) {
+      say(`unavailable: ${BUSY} replies on #${n}; this one sent nothing, so run it again when that one has ended`);
+      return 2;
+    }
+    try {
+      // read again under the lock: a run that just ended has taken out what it sent
+      pull = heldHere(place);
+      if (pull !== undefined) return send(place, pull, lock);
+    } finally {
+      lock.release();
+    }
+  }
+  say('held: none');
+  return 0;
 }
 
 /**

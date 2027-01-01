@@ -4,17 +4,18 @@ import { answeredBy, emptyWork, formatWork, itemKey, parseWork, withHeld, withLi
 import type { HeldReply, PrWork } from '../src/index.js';
 
 const draft = (keys: string[], over: Partial<HeldReply> = {}): HeldReply => ({ keys, kind: 'declined', body: 'no', at: '2027-01-01T10:00:00.000Z', ...over });
-const A = 'discussion_r101:101';
-const B = 'issuecomment-900:900';
-const C = 'pullrequestreview-7:7';
+const M = '0123456789abcdef';
+const A = `discussion_r101:101:${M}`;
+const B = `issuecomment-900:900:${M}`;
+const C = `pullrequestreview-7:7:${M}`;
 const PULL = 'acme/app#12';
 const heldOf = (work: PrWork, pull = PULL): string[] => (work.pulls[pull]?.held ?? []).map((h) => `${h.keys.join(' ')} ${h.body}`);
 const one = (work: PrWork, keys: string[], body: string): PrWork => withHeld(work, PULL, 'T-1', draft(keys, { body }), false);
 
-it('risk:parsing a key is a comment ref and the id of its newest comment, and nothing else', () => {
-  expect(itemKey(A)).toEqual({ ref: 'discussion_r101', last: 101 });
-  expect(itemKey('issuecomment-900:901')).toEqual({ ref: 'issuecomment-900', last: 901 });
-  for (const no of ['discussion_r101', 'discussion_r101:', 'discussion_r101:0', 'thread:101', '../x:1', 'discussion_r101:1 2', '']) expect(itemKey(no), no).toBeUndefined();
+it('risk:parsing a key is a comment ref, the id of its newest comment and the mark of its text, and nothing else', () => {
+  expect(itemKey(A)).toEqual({ ref: 'discussion_r101', last: 101, mark: M });
+  expect(itemKey(`issuecomment-900:901:${M}`)).toEqual({ ref: 'issuecomment-900', last: 901, mark: M });
+  for (const no of ['discussion_r101', 'discussion_r101:101', `discussion_r101:0:${M}`, `thread:101:${M}`, `../x:1:${M}`, `discussion_r101:1:${M} 2`, 'discussion_r101:101:abc', '']) expect(itemKey(no), no).toBeUndefined();
 });
 
 it('risk:regression a record comes back from its text as it was written', () => {
@@ -44,7 +45,7 @@ it('risk:data-loss no text makes the reader throw, and what it drops is told, so
 
 describe('what a new draft replaces', () => {
   it('risk:data-loss a draft for the same item takes its place, and one that answers another item too stays', () => {
-    expect(heldOf(one(one(emptyWork(), [A], 'old'), ['discussion_r101:205'], 'new'))).toEqual(['discussion_r101:205 new']);
+    expect(heldOf(one(one(emptyWork(), [A], 'old'), [`discussion_r101:205:${M}`], 'new'))).toEqual([`discussion_r101:205:${M} new`]);
     expect(heldOf(one(one(emptyWork(), [B], 'old'), [B, C], 'both'))).toEqual([`${B} ${C} both`]);
     expect(heldOf(one(one(emptyWork(), [B, C], 'both'), [B], 'one'))).toEqual([`${B} ${C} both`, `${B} one`]);
     expect(heldOf(one(one(emptyWork(), [A], 'a'), [B], 'b'))).toEqual([`${A} a`, `${B} b`]);
@@ -77,7 +78,7 @@ it(`risk:boundary the record keeps ${WORK_PULLS_MAX} pull requests, the oldest c
 
 it(`risk:boundary a pull request keeps its ${WORK_HELD_MAX} newest drafts`, () => {
   let work = emptyWork();
-  for (let n = 1; n <= WORK_HELD_MAX + 2; n++) work = one(work, [`issuecomment-${n}:${n}`], String(n));
+  for (let n = 1; n <= WORK_HELD_MAX + 2; n++) work = one(work, [`issuecomment-${n}:${n}:${M}`], String(n));
   expect(work.pulls[PULL].held.length).toBe(WORK_HELD_MAX);
   expect(work.pulls[PULL].held[0].body).toBe('3');
 });

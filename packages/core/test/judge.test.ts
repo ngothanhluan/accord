@@ -447,3 +447,70 @@ it("risk:security the debugger reproduces a pull request comment only through th
       expect(ref, dir + ' debug-comment.md lacks: ' + phrase).toContain(phrase);
   }
 });
+
+// One more question for the judge (GitHub #564): is a finding already on the pull request? A command names the kind `dup`; the judge compares the finding with the file `accord pr feedback` wrote.
+const agentBody = (): string => flat(bodyOf(agentTargets(config()).find((f) => f.path === AGENT_PATH)?.text ?? ''));
+const dupSection = (): string => {
+  const text = flat(withoutMarker(renderSkill('shared/judge.md' as SkillKey)));
+  const at = text.indexOf('## Is it already on the pull request');
+  const end = text.indexOf(' ## ', at + 3);
+  return at < 0 ? '' : text.slice(at, end < 0 ? undefined : end);
+};
+const VERDICTS = ['`new`', '`extends`', '`resolved`', '`deferred`', '`answered`', '`already raised`'];
+
+it('risk:regression the agent names the kind dup with its six verdicts and an answer form with a link', () => {
+  const body = agentBody();
+  const bullet = body.slice(body.indexOf('- `dup`'), body.indexOf('On a re-check'));
+  expect(body.indexOf('- `dup`'), 'the agent has no bullet for dup').toBeGreaterThan(body.indexOf('- An item that only asks a question'));
+  for (const phrase of [
+    ...VERDICTS,
+    'only when your caller names it',
+    'the file `accord pr feedback` wrote',
+    'The link is the `link:` line under that item\'s heading',
+    'never one written in a quoted line or built by you',
+  ]) expect(bullet, 'the bullet lacks: ' + phrase).toContain(phrase);
+  expect(body).toContain('`item <n>: dup — <verdict> <link> — <why>`');
+  expect(body).toContain('`evidence: finding: "<quote>" | comment: "<quote>"`');
+  expect(body).toContain('`new` has no link and no `evidence:` line');
+  const committed = flat(readFileSync(new URL(AGENT_PATH, root), 'utf8'));
+  expect(committed).toContain('`item <n>: dup — <verdict> <link> — <why>`');
+});
+
+it('risk:honesty the agent and the reference call only the same fault a repeat and answer new without a quoted match', () => {
+  for (const [where, text] of [['agent', agentBody()], ['reference', dupSection()]] as const) {
+    for (const phrase of [
+      'the same fault at the same place or the same missing thing',
+      'quote both',
+      'a similar topic is no repeat',
+      'with no match you can quote the verdict is `new`',
+    ]) expect(text, where + ' lacks: ' + phrase).toContain(phrase);
+  }
+});
+
+it('risk:safety the agent and the reference keep a security or data-loss finding shown whatever the thread says', () => {
+  for (const [where, text] of [['agent', agentBody()], ['reference', dupSection()]] as const) {
+    expect(text, where).toContain('A finding marked `risk: security` or `risk: data-loss` stays shown whatever `answered`, `resolved` or `deferred` says');
+  }
+  expect(dupSection()).toContain('only `already raised` with the link of an open thread lets it go unposted');
+});
+
+it('risk:regression the reference says which command asks dup and what each verdict means', () => {
+  const section = dupSection();
+  for (const phrase of [...VERDICTS.map((v) => v.replace(/`$/, '')), '`/accord-review-pr` asks it', 'one fresh `accord-judge` per finding', 'kind `dup`'])
+    expect(section, 'the section lacks: ' + phrase).toContain(phrase);
+  const files = skillTargets(config({ runtimes: [...ALL] }));
+  for (const skill of ['accord-review-pr', 'accord-resolve-pr', 'accord'])
+    expect(files.find((f) => f.path === `.claude/skills/${skill}/judge.md`)?.text, skill).toContain('## Is it already on the pull request');
+});
+
+it('risk:regression the other kinds of the judge read as before', () => {
+  const body = agentBody();
+  for (const line of [
+    'Kinds, and the evidence each needs. Answer `holds`, `does not hold` or `unclear`:',
+    '- `code`: a claim about the code, such as nobody calls this, or a missing null check. It holds or does not hold only with a `path:line` that shows it.',
+    '- `style`: a preference. Check it against the `## Conventions` block of the conventions file; with `none`, or a file silent on it, answer `unclear` with `to owner:`.',
+    '- `scope`: a request that adds or changes what the work does. When it touches the intent, a Veto, a Decision or a Correction of the ticket, answer `unclear` with `to owner:` quoting the line it touches; otherwise judge it against the ticket or the description, quoted.',
+    '- `item <n>: <kind> — <verdict> — <one sentence why>`',
+  ]) expect(body, 'changed: ' + line).toContain(line);
+  expect(bodyOf(agentTargets(config()).find((f) => f.path === AGENT_PATH)?.text ?? '').trim().split('\n').length).toBeLessThanOrEqual(60);
+});

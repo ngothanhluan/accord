@@ -28,6 +28,21 @@ The files the command names are the description file and the package the finding
 - A finding that holds is shown with its evidence. One that does not hold is dropped, and its reason is shown. One that is `unclear` is marked needs a manual check, with its `reproduce:` or `to owner:` line for the owner.
 - A finding with no file and line is marked needs a manual check, whatever the verdict: it is never shown as holding, and never dropped for lacking a file.
 
+## Is it already on the pull request
+
+A second question for the same agent, with verdicts of its own, asked only where a command says so: `/accord-review-pr` asks it of each finding before the finding is shown or posted. Dispatch one fresh `accord-judge` per finding, all at once, given the finding written verbatim to a file, the file `accord pr feedback` wrote (the path its `file:` line prints) and the words that this is kind `dup`.
+
+A repeat is the same fault at the same place or the same missing thing, and the judge must quote both; a similar topic is no repeat, and with no match you can quote the verdict is `new`. The verdicts:
+
+- `new`: nobody raised it.
+- `extends <link>`: an item raises it, and the finding adds a failing case that item does not have.
+- `resolved <link>`: the item is a thread marked resolved.
+- `deferred <link>`: a later comment puts it off.
+- `answered <link>`: a later comment by somebody else replies to it.
+- `already raised <link>`: any other repeat.
+
+A finding marked `risk: security` or `risk: data-loss` stays shown whatever `answered`, `resolved` or `deferred` says, since each of those is only somebody's words or click: only `already raised` with the link of an open thread lets it go unposted.
+
 ## In the pull request body check
 
 The sentences a session wrote into a pull request body (the sections `accord pr <id>` lists as `remaining:`) are claims about the code. `accord pr <id> --check` writes them to a claims file, one numbered line each; it prints `claims: <path>` and `hash: <hash>`.

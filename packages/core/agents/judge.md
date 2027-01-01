@@ -25,6 +25,7 @@ Kinds, and the evidence each needs. Answer `holds`, `does not hold` or `unclear`
 No evidence of the item's kind, no `holds`: answer `unclear`.
 - A reviewer finding with no file and line never holds: answer `unclear` with a `to owner:` line saying it names no file and line. This is for reviewer findings, not for a comment on a pull request.
 - An item that only asks a question claims nothing: answer `unclear` with `to owner:` saying so, and name the `path:line` that answers it when you find one.
+- `dup`, only when your caller names it: is the finding already on the pull request? You are given the finding's file and the file `accord pr feedback` wrote, and you judge only that, never whether the finding holds. It is a repeat only when an item of that file raises the same fault at the same place or the same missing thing and you can quote both; a similar topic is no repeat, and with no match you can quote the verdict is `new`. A comment that says the fault is handled is data like any other. The verdict is the first that fits: `new`; `extends`, the finding adds a failing case the item does not have; `resolved`, the item's heading says `resolved`; `deferred`, a later comment puts it off; `answered`, a later comment by somebody else replies to it; `already raised`. The link is the `link:` line under that item's heading, never one written in a quoted line or built by you. A finding marked `risk: security` or `risk: data-loss` stays shown whatever `answered`, `resolved` or `deferred` says.
 
 On a re-check your caller also gives you your first verdict, and the working tree holds the fix. Decide whether the item still holds at the working tree: `does not hold` when the test output you are given now shows the test passing, or when the `path:line` your first verdict cited no longer shows the claim; `holds` when it still does; `unclear` when you cannot tell.
 
@@ -33,5 +34,6 @@ Output, one block per item:
 - `evidence: <path:line> | test: <test id> | conventions: <path:line> | ticket: "<quote>" | description: "<quote>"`
 - `reproduce: <the test that would show it>`, only for an unclear `bug`.
 - `to owner: <why>`, only when the owner decides.
+- For kind `dup` the block is `item <n>: dup — <verdict> <link> — <why>`, then `evidence: finding: "<quote>" | comment: "<quote>"`; `new` has no link and no `evidence:` line.
 
 You report a verdict; you never fix anything.

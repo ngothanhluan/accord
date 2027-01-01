@@ -31,7 +31,7 @@ import { ci } from './commands/ci.js';
 import { debugPath } from './commands/debug.js';
 import { configAreas, configCheck, configExplain, configGet, configSet, configUnset } from './commands/config.js';
 import { gate } from './commands/gate.js';
-import { hook, HOOK_EVENTS, hookRulesOnly, wake } from './commands/hook.js';
+import { hook, HOOK_EVENTS, hookRulesOnly, promptPrLines, wake } from './commands/hook.js';
 import { hookEarly, isWake } from './commands/hook-early.js';
 import { accordOff, accordOn } from './commands/off.js';
 import { init } from './commands/init.js';
@@ -946,6 +946,12 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
             opts.stdout.write('{}\n');
             setCode(0);
           }
+          return;
+        }
+        // Text typed after /accord meets the waiting pull requests with no preflight; only the two typed forms the guard judges go on to a load
+        const typed = promptPrLines(opts);
+        if (typed !== undefined) {
+          setCode(typed);
           return;
         }
         // The hook never blocks a prompt because of a broken repository (ledger Ruling): any failure to build

@@ -9,9 +9,12 @@ Each section lists what changes for tickets in flight and for repositories pinne
 ### New
 
 - A session start, a resume or a clear, and every `/accord` name the pull requests that wait for you: your own open ones with unhandled feedback and the ones that ask for your review, in this repository and in the repositories declared under `repos:` that are on github.com. Each line ends in a command that handles it: `/accord-resolve-pr` or `/accord-review-pr`, `/accord <ticket id>` while the ticket is not yet at a stage where its feedback can be handled, or `gh pr view --web` for a pull request with no ticket. Nothing is printed when none waits, and accord starts nothing by itself. The lines at a session start and beside typed text are Claude Code only; `accord dashboard` prints them in every tool.
+- `/accord-review-pr` no longer posts what the pull request already holds (GitHub #564). In round 1 and in closing rounds it reads the reviews, inline threads and conversation comments, and a fresh judge compares each finding with them. A finding somebody already raised is listed for you with the link of that comment and is not posted. A security or data-loss finding stays among the findings unless an open thread already raises it. The question before posting names who approved, who asked for changes and how many threads are open.
+- `accord pr feedback <pr> --out <name>` writes every review, inline thread and conversation comment of a pull request to one quoted file under `.accord-reports/_diff/` and prints only counts, states and logins. It reads with `gh`, writes nothing to GitHub, and writes no file when any part cannot be read.
 
 ### Changes to watch
 
+- `/accord-review-pr` now reads the pull request with `gh` once more and, where it holds feedback, runs one more judge for each finding it would show.
 - A session start and each `/accord` make one GitHub read with `gh`, of up to 5 seconds (10 in the dashboard), when origin is on github.com and `gh` is installed. A read that fails says nothing in a hook; the text of `accord dashboard` says `pull requests: not read (<why>)`.
 
 ### Fixes

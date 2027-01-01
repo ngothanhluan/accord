@@ -1,5 +1,5 @@
-// The lines that name the pull requests waiting for the person: the repository from the origin of the folder and the declared ones from its config, the one read, the ticket of each head branch, and core's rule and wording. It fails open: any trouble gives no
-// line, so a pull request read never changes how a session goes.
+// The lines that name the pull requests waiting for the person: the repository from the origin of the folder and the declared ones from its config, the one read, the ticket of each head branch, the replies that wait
+// for the owner's yes, and core's rule and wording. It fails open: any trouble gives no line, so a pull request read never changes how a session goes.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_BRANCH_TEMPLATE, firstMainSlice, inboxLines, loadConfig, loadSnapshot, progressOf, workOf } from '@accord-dev/accord-core';
@@ -9,6 +9,7 @@ import { ghRepoOf, ghRepoOfDeclared } from '../load/gh.js';
 import { gitDirsOf } from '../load/gitdir.js';
 import { readInbox } from '../load/pr-inbox.js';
 import type { InboxRepo } from '../load/pr-inbox.js';
+import { heldOf } from '../load/pr-work.js';
 import { originOf } from '../load/repos.js';
 import { sliceOfBranch } from '../load/slices.js';
 import type { CommandContext } from '../run.js';
@@ -87,7 +88,13 @@ export function prLines(ctx: PrContext, root: string, limitMs: number): { lines:
     if (!('read' in got)) return got.missing ? { lines: [] } : { lines: [], failed: got.failed };
     // a stage is read where the ticket is worked: a checkout's own files do not hold the records of a ticket worked on its branch elsewhere, so only a claim view is taken as it was loaded
     let snapshot: RepoSnapshot | undefined = root === ctx.root && ctx.claimRefs !== undefined ? ctx.snapshot : undefined;
-    return { lines: inboxLines(got.read, (pull) => factsOf(pull, (snapshot ??= loadSnapshot(loadClaimView(root).view)))) };
+    let held: ReturnType<typeof heldOf> | undefined;
+    const facts = (pull: InboxPull): PullFacts => {
+      const known = factsOf(pull, (snapshot ??= loadSnapshot(loadClaimView(root).view)));
+      // `accord pr reply` holds drafts for the pull requests of this repository only
+      return pull.repo === undefined ? { ...known, held: (held ??= heldOf(root)).get(`${repo}#${pull.number}`) } : known;
+    };
+    return { lines: inboxLines(got.read, facts) };
   } catch {
     return { lines: [] };
   }

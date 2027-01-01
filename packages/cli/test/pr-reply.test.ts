@@ -653,3 +653,63 @@ it('risk:consent a held draft whose item was edited is not sent and stays', asyn
   expect(fake.writes).toEqual([]);
   expect(heldKeys(s.repo)).toEqual([keys.discussion_r101]);
 }, 300_000);
+
+const dropped = (link: string, why: string): string => `dropped: ${link} (${why})\n`;
+const NEWER = 'a newer comment stands in the thread, so read it again';
+
+it('risk:data-loss --held stops offering a draft whose thread got a newer comment, by the reviewer or by hand, and keeps the others', async () => {
+  const s = sandbox({ level: 'draft' });
+  answering(BUSY);
+  await say(s.repo, THREAD_A, 'declined', 'No.');
+  await say(s.repo, THREAD_B, 'question', 'Which case?');
+  await say(s.repo, [REVIEW, COMMENT], 'answer', 'In the README.');
+  const others = [`held: 1 question ${LINK}202`, '> Which case?', `held: 2 answer https://github.com/acme/app/pull/12#pullrequestreview-7 ${NEW_COMMENT}900`, '> In the README.', ''].join('\n');
+
+  // a later comment of the account on the conversation may be accord's reply to another item, so it drops no draft
+  const fake = answering({ ...BUSY, inline: [...(BUSY.inline ?? []), { id: 300, by: DANA, replyTo: 101 }], comments: [...(BUSY.comments ?? []), { id: 950, by: VIEWER, body: 'noted', at: '2026-12-21T10:00:00Z' }] });
+  const r = await listed(s.repo);
+
+  expect([r.code, r.out]).toEqual([0, dropped(`${LINK}101`, NEWER) + others]);
+  expect(heldKeys(s.repo)).toEqual([THREAD_B, `${REVIEW} ${COMMENT}`]);
+  expect(fake.writes).toEqual([]);
+
+  const byHand = answering({ ...BUSY, inline: [...(BUSY.inline ?? []), { id: 301, by: VIEWER, replyTo: 202, body: 'because' }] });
+  const next = await listed(s.repo);
+  expect(next.out.split('\n')[0]).toBe(`dropped: ${LINK}202 (${NEWER})`);
+  expect(heldKeys(s.repo)).toEqual([`${REVIEW} ${COMMENT}`]);
+  expect(byHand.writes).toEqual([]);
+}, 300_000);
+
+it('risk:data-loss --held drops what a merge or a deletion left behind, and keeps a draft held on a merged pull request or whose text already stands', async () => {
+  const s = sandbox({ level: 'draft' });
+  answering(BUSY);
+  await say(s.repo, THREAD_A, 'declined', 'No.');
+
+  // the send may have reached GitHub unconfirmed: the draft stays, so that the yes finds it and resolves the thread
+  answering({ ...BUSY, inline: [...(BUSY.inline ?? []), { id: 555, by: VIEWER, replyTo: 101, body: 'No.' }] });
+  expect((await listed(s.repo)).out).toBe(`held: 1 declined ${LINK}101\n> No.\n`);
+
+  answering({ ...BUSY, inline: (BUSY.inline ?? []).slice(1) });
+  expect((await listed(s.repo)).out).toBe(dropped(`${LINK}101`, 'what it answers is no longer on the pull request') + 'held: none\n');
+
+  await say(s.repo, THREAD_B, 'question', 'Which case?');
+  const merged: FeedbackSpec = { ...BUSY, pull: { state: 'closed', merged: true } };
+  answering(merged);
+  expect((await listed(s.repo)).out).toBe(dropped(`${LINK}202`, 'the pull request was merged since the reply was held') + 'held: none\n');
+  expect(held(s.repo)).toEqual([]);
+
+  await say(s.repo, THREAD_B, 'question', 'Which case?');
+  expect((await listed(s.repo)).out).toBe(`held: 1 question ${LINK}202\n> Which case?\n`);
+}, 300_000);
+
+it('risk:availability --held lists every draft when the pull request cannot be read, and drops none', async () => {
+  const s = sandbox({ level: 'draft' });
+  answering(BUSY);
+  await say(s.repo, THREAD_A, 'declined', 'No.');
+  gh.answer = () => ghFailed('HTTP 502: Bad Gateway\n');
+
+  const r = await listed(s.repo);
+
+  expect([r.code, r.out]).toEqual([0, `held: 1 declined ${LINK}101\n> No.\n`]);
+  expect(heldKeys(s.repo)).toEqual([THREAD_A]);
+}, 300_000);

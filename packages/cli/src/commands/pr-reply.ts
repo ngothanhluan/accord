@@ -1,5 +1,5 @@
 // `accord pr reply <id> --pr <n> ...` answers feedback on a ticket's pull request. It reads the items again, asks core's rule whether the reply may go out at the level the default branch sets, then posts it or keeps it
-// in the work record until the owner's yes. The level is read here and decided by the rule, so it holds whatever a session remembers. `--held` lists what waits, and with `--owner-yes` sends it. A reply into a thread
+// in the work record until the owner's yes. The level is read here and decided by the rule, so it holds whatever a session remembers. `--held` lists what still waits, and with `--owner-yes` sends it. A reply into a thread
 // is followed by the resolve step: core's resolveRule says whether the thread is closed, and one that stays open says why. It is a step of the reply and no command, since the posted reply is what earns it.
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -348,6 +348,37 @@ function heldHere(place: Place): PullWork | undefined {
   return pull;
 }
 
+/** Why the pull request has moved past a held draft, or undefined while the draft can still be offered. */
+function past(place: Place, feedback: PrFeedback, draft: HeldReply, heldWhenClosed: boolean): string | undefined {
+  // a reply may be held for a pull request that was closed already, and that one is still offered
+  if (feedback.state !== 'open' && !heldWhenClosed) return `the pull request was ${feedback.state} since the reply was held`;
+  const items = refsOf(draft).map((ref) => found(feedback, ref));
+  if (items.includes(undefined)) return 'what it answers is no longer on the pull request';
+  const all = items as Found[];
+  // its text stands there already: the draft stays, so that the yes finds the comment and takes the resolve step
+  if (twin(place, feedback, draft, all) !== undefined) return undefined;
+  return all.some((f, i) => f.item.last !== itemKey(draft.keys[i])?.last) ? 'a newer comment stands in the thread, so read it again' : undefined;
+}
+
+const sameDraft = (a: HeldReply, b: HeldReply): boolean => a.at === b.at && names(a) === names(b) && a.body === b.body;
+
+/**
+ * The drafts that can still be offered. One the pull request has moved past is said and taken out of the record, since its item is read and judged again. Where GitHub cannot be read every draft stays: sending checks
+ * each one again. A later comment of this account on the conversation drops nothing, since accord's own reply to another item is such a comment.
+ */
+function offered(place: Place, pull: PullWork): PullWork | undefined {
+  const read = readFeedback(place.ctx.root, place.ctx.env, place.repo, place.n);
+  if ('failed' in read) return pull;
+  const gone = pull.held.flatMap((draft) => {
+    const why = past(place, read.feedback, draft, pull.closed === true);
+    return why === undefined ? [] : [{ draft, why }];
+  });
+  if (gone.length === 0) return pull;
+  for (const { draft, why } of gone) place.say(`dropped: ${refsOf(draft).map((ref) => `${place.link}#${ref}`).join(' ')} (${why})`);
+  write(place, (w) => withoutHeld(w, place.key, (h) => gone.some(({ draft }) => sameDraft(h, draft))));
+  return heldHere(place);
+}
+
 /** `--held` without the yes: each draft with its number, kind, link and text, and the note of the newest one shown. */
 function list(place: Place, pull: PullWork): number {
   const { say } = place;
@@ -377,7 +408,7 @@ function send(place: Place, pull: PullWork, lock: SendLock): number {
     const read = readTicketPull(place, sliceOf);
     if (read === undefined) return 2;
     const verdict = judge(place, read, posting, draft, true);
-    const done = (): void => write(place, (w) => withoutHeld(w, place.key, (h) => h.at === draft.at && names(h) === names(draft) && h.body === draft.body));
+    const done = (): void => write(place, (w) => withoutHeld(w, place.key, (h) => sameDraft(h, draft)));
     const close = (sent: Sent): void => closeThread(place, read.feedback, posting, draft, sent);
     if ('already' in verdict) {
       say(`already posted: ${verdict.already.link}`);
@@ -408,8 +439,10 @@ function send(place: Place, pull: PullWork, lock: SendLock): number {
 function waiting(place: Place, ownerYes: boolean): number {
   const { say, n } = place;
   let pull = heldHere(place);
-  if (pull !== undefined && !ownerYes) return list(place, pull);
-  if (pull !== undefined) {
+  if (pull !== undefined && !ownerYes) {
+    const left = offered(place, pull);
+    if (left !== undefined) return list(place, left);
+  } else if (pull !== undefined) {
     const lock = takeSendLock(place.ctx.root, n);
     if (lock === undefined) {
       say(`unavailable: ${BUSY} replies on #${n}; this one sent nothing, so run it again when that one has ended`);

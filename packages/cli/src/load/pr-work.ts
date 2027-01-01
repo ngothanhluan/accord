@@ -48,6 +48,26 @@ function replace(from: string, to: string): void {
   }
 }
 
+/**
+ * The keys of each held draft, by the record's key of the pull request, for the lines that name what waits. A record that cannot be read whole is moved aside here too, so that it is found, and what could be read of it
+ * still counts. Any trouble gives no draft: its item is then named as unhandled, which hides nothing and stops no session.
+ */
+export function heldOf(root: string): ReadonlyMap<string, string[][]> {
+  try {
+    const { work, whole } = readWork(root);
+    if (!whole) {
+      try {
+        updateWork(root, (w) => w);
+      } catch {
+        // another command holds the lock, and the next one that writes the record moves it aside
+      }
+    }
+    return new Map(Object.entries(work.pulls).map(([pull, { held }]) => [pull, held.map((draft) => draft.keys)]));
+  } catch {
+    return new Map();
+  }
+}
+
 export interface SendLock {
   /** Before the next reply of a long run, so that its lock does not age out while it is alive. */
   renew(): void;

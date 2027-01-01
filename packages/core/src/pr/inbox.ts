@@ -4,6 +4,7 @@
 import type { Lane } from '../model/snapshot.js';
 import type { Stage } from '../status/stage.js';
 import type { Who } from './author.js';
+import { itemKey } from './work.js';
 
 /** One piece of feedback: a review thread, the text of a review, or a comment on the conversation. */
 export interface PrItem {
@@ -49,8 +50,8 @@ export interface InboxRead {
   askedCut: boolean;
 }
 
-/** What the repository knows of a pull request's head branch: its ticket, the slice of it, and the ticket's lane and stage. */
-export type PullFacts = Pick<InboxPull, 'ticket' | 'slice'> & { lane?: Lane; stage?: Stage };
+/** What the repository knows of a pull request's head branch: its ticket, the slice of it, and the ticket's lane and stage. `held` are the keys of each reply that waits for the owner's yes on it. */
+export type PullFacts = Pick<InboxPull, 'ticket' | 'slice'> & { lane?: Lane; stage?: Stage; held?: readonly (readonly string[])[] };
 
 /**
  * Whether `/accord-resolve-pr` works on a pull request of a ticket in this lane at this stage: lane M, L and P from verify on, lane S from review, and the pull request of a slice whatever the stage of the whole ticket,
@@ -104,22 +105,38 @@ type Place = Pick<InboxPull, 'number' | 'repo' | 'link'>;
 const named = (pull: Place): string => `PR ${pull.repo ?? ''}#${pull.number}`;
 const target = (pull: Place): string => pull.link ?? String(pull.number);
 
-/** The line of one of the viewer's own pull requests, or undefined when nothing of it waits. Outsiders are counted only when nobody else's item waits. */
+/** The items no draft answers, and how many drafts answer one of the others. A draft answers an item only at the newest comment it was judged on, so after a later one the item waits again. */
+function apartFromHeld(waiting: readonly PrItem[], held: readonly (readonly string[])[]): { open: PrItem[]; drafts: number } {
+  const at = (ref: string, last: number): string => `${ref}:${last}`;
+  const judged = held.map((keys) => new Set(keys.map((k) => itemKey(k)).flatMap((k) => (k === undefined ? [] : [at(k.ref, k.last)]))));
+  return {
+    open: waiting.filter((i) => !judged.some((draft) => draft.has(at(i.ref, i.last)))),
+    drafts: judged.filter((draft) => waiting.some((i) => draft.has(at(i.ref, i.last)))).length,
+  };
+}
+
+/** The line of one of the viewer's own pull requests, or undefined when nothing of it waits. Outsiders are counted only when nobody else's item waits, and an item with a draft counts as that draft. */
 function ownLine(pull: InboxPull, facts: (pull: InboxPull) => PullFacts): string | undefined {
   const waiting = unhandledItems(pull.items);
   if (waiting.length === 0) return undefined;
-  const inside = waiting.filter((i) => i.who !== 'outsider').length;
-  const what =
-    inside > 0
-      ? counted(inside, 'unhandled item', 'unhandled items')
-      : `${counted(waiting.length, 'item', 'items')} from people outside the repository`;
-  const count = pull.cut ? `at least ${what}` : what;
   // a head branch in a fork is not this repository's branch, whatever its name says
   const known = pull.cross ? {} : facts(pull);
   const { ticket } = known;
-  if (ticket === undefined) return `${named(pull)}: ${count}, no accord ticket -> gh pr view ${target(pull)} --web`;
+  const { open, drafts } = apartFromHeld(waiting, known.held ?? []);
+  const inside = open.filter((i) => i.who !== 'outsider').length;
+  const items =
+    open.length === 0
+      ? undefined
+      : inside > 0
+        ? counted(inside, 'unhandled item', 'unhandled items')
+        : `${counted(open.length, 'item', 'items')} from people outside the repository`;
+  const yes = drafts === 0 ? undefined : counted(drafts, 'draft waits for your yes', 'drafts wait for your yes');
+  // every read item has its draft where `items` is left out, and then the drafts are the count of the line
+  const count = `${pull.cut ? 'at least ' : ''}${items ?? yes}`;
+  const also = items === undefined || yes === undefined ? '' : `, ${yes}`;
+  if (ticket === undefined) return `${named(pull)}: ${count}, no accord ticket -> gh pr view ${target(pull)} --web${also}`;
   // before its stage the feedback waits: going on with the ticket is what brings it there
-  return `${named(pull)} (${ticket}): ${count} -> ${resolvePrWorks(known) ? `/accord-resolve-pr ${target(pull)}` : `/accord ${ticket}`}`;
+  return `${named(pull)} (${ticket}): ${count} -> ${resolvePrWorks(known) ? `/accord-resolve-pr ${target(pull)}` : `/accord ${ticket}`}${also}`;
 }
 
 // this repository, which has no name, sorts before every declared one; code-point order, so every host prints the same

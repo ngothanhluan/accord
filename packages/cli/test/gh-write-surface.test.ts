@@ -61,11 +61,17 @@ function apiWrites(text: string): string[] {
 const WRITE_VERBS = 'edit|create|ready|merge|close|reopen|comment|review|delete|lock|unlock|rename|set|fork|enable|disable|rerun|cancel|upload|remove|add';
 const GH_VERB = new RegExp(String.raw`\[\s*'(pr|issue|release|label|repo|secret|variable|workflow|run|gist|ruleset)',\s*'(${WRITE_VERBS})'`, 'g');
 
-it('risk:security the new writes are these two endpoints and no other', () => {
+it('risk:security the new writes are these two endpoints and one change, and no other', () => {
   expect(GH_WRITES.map((w) => `${w.method} ${w.path.source}`)).toEqual([
     'POST ^repos\\/[A-Za-z0-9][A-Za-z0-9_-]{0,38}\\/[A-Za-z0-9._-]{1,100}\\/pulls\\/[1-9][0-9]{0,8}\\/comments\\/[1-9][0-9]{0,19}\\/replies$',
     'POST ^repos\\/[A-Za-z0-9][A-Za-z0-9_-]{0,38}\\/[A-Za-z0-9._-]{1,100}\\/issues\\/[1-9][0-9]{0,8}\\/comments$',
+    'mutation ^resolveReviewThread$',
   ]);
+});
+
+it('risk:security the one change gh-write.ts makes through GraphQL is the resolve of a review thread', () => {
+  const text = sources().find(([rel]) => rel === HOME)?.[1] ?? '';
+  expect([...text.matchAll(/\bmutation\b\s*(?:\([^)]*\))?\s*\{\s*(\w+)/g)].map((m) => m[1])).toEqual(['resolveReviewThread']);
 });
 
 it('risk:security no source file but gh-write.ts sends a write through gh api', () => {
@@ -74,7 +80,7 @@ it('risk:security no source file but gh-write.ts sends a write through gh api', 
   expect(files.length).toBeGreaterThan(50);
   expect(files.flatMap(([rel, text]) => (rel === HOME ? [] : apiWrites(text).map((what) => `${rel}: ${what}`)))).toEqual([]);
   // the module itself is seen to write, so the scan looks at the right thing
-  expect(apiWrites(files.find(([rel]) => rel === HOME)?.[1] ?? '')).toEqual(['method', 'field']);
+  expect(apiWrites(files.find(([rel]) => rel === HOME)?.[1] ?? '')).toEqual(['method', 'field', 'mutation']);
 });
 
 it('risk:security the guard sees a method, a field for a REST path and a change through GraphQL', () => {

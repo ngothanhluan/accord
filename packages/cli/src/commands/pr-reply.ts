@@ -1,13 +1,14 @@
 // `accord pr reply <id> --pr <n> ...` answers feedback on a ticket's pull request. It reads the items again, asks core's rule whether the reply may go out at the level the default branch sets, then posts it or keeps it
-// in the work record until the owner's yes. The level is read here and decided by the rule, so it holds whatever a session remembers. `--held` lists what waits, and with `--owner-yes` sends it.
+// in the work record until the owner's yes. The level is read here and decided by the rule, so it holds whatever a session remembers. `--held` lists what waits, and with `--owner-yes` sends it. A reply into a thread
+// is followed by the resolve step: core's resolveRule says whether the thread is closed, and one that stays open says why. It is a step of the reply and no command, since the posted reply is what earns it.
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { answeredBy, claimPinBefore, itemKey, itemMark, loadConfig, postingOf, REPLY_KINDS, REPLY_MAX, replyRule, THREAD_FIX_FROM, threadAnswers, withHeld, withListed, withoutHeld } from '@accord-dev/accord-core';
-import type { Allowed, FeedbackNote, HeldReply, Posting, PrFeedback, PrItem, PrWork, PullWork, ReplyKind } from '@accord-dev/accord-core';
+import { answeredBy, claimPinBefore, decidingComment, itemKey, itemMark, loadConfig, postingOf, REPLY_KINDS, REPLY_MAX, replyRule, resolveRule, THREAD_FIX_FROM, threadAnswers, withHeld, withListed, withoutHeld } from '@accord-dev/accord-core';
+import type { Allowed, FeedbackNote, HeldReply, Posting, PrFeedback, PrItem, PrWork, PullWork, ReplyKind, ResolveFacts } from '@accord-dev/accord-core';
 import { withClaimPins } from '../load/claim-facts.js';
 import { catBatch, defaultRefOf, UsageError } from '../load/fs.js';
 import { ghFirstLine, ghRepoOf } from '../load/gh.js';
-import { postIssueComment, postThreadReply } from '../load/gh-write.js';
+import { postIssueComment, postThreadReply, resolveThread } from '../load/gh-write.js';
 import { readFeedback } from '../load/pr-feedback.js';
 import type { PullRead } from '../load/pr-feedback.js';
 import { readWork, takeSendLock, updateWork } from '../load/pr-work.js';
@@ -50,8 +51,14 @@ interface Place {
   say: (line: string) => void;
 }
 
+/** A comment on GitHub: its link, and its id where GitHub named one. */
+interface Sent {
+  link: string;
+  id: number | undefined;
+}
+
 /** What is done with a draft: it is on GitHub already, it never goes out as it is, it waits, or `text` goes out. */
-type Verdict = { already: string } | { refused: string } | { held: string } | { text: string };
+type Verdict = { already: Sent } | { refused: string } | { held: string } | { text: string };
 
 /** A body as it is kept: one kind of line end, no blank lines around it. */
 const tidy = (text: string): string => text.replace(/\r\n?/g, '\n').replace(/^(?:[ \t]*\n)+/, '').trimEnd();
@@ -63,6 +70,7 @@ const said = (text: string): string => {
 
 const refsOf = (draft: Draft): string[] => draft.keys.map((k) => itemKey(k)?.ref ?? k);
 const names = (draft: Draft): string => draft.keys.join(' ');
+const citesCommit = (body: string, commit: string): boolean => (body.match(COMMIT_WORD) ?? []).some((word) => commit.startsWith(word.toLowerCase()));
 const time = (at: string): number => Date.parse(at) || 0;
 
 /** The three review keys as the default branch holds them, so that a branch never raises its own level; the working tree's count only in a repository with no default branch. */
@@ -87,18 +95,18 @@ function found(feedback: PrFeedback, ref: string): Found | undefined {
   return summary === undefined ? undefined : { item: summary.item, notes: [summary.note] };
 }
 
-/** The link of the comment by this account that already says what `draft` says: in the thread, from the judged comment on; otherwise on the conversation, not older than the items. */
-function twin(place: Place, feedback: PrFeedback, draft: Draft, items: Found[]): string | undefined {
+/** The comment by this account that already says what `draft` says: in the thread, from the judged comment on; otherwise on the conversation, not older than the items. */
+function twin(place: Place, feedback: PrFeedback, draft: Draft, items: Found[]): Sent | undefined {
   const same = (note: FeedbackNote): boolean => note.who === 'self' && said(note.body) === said(draft.body);
   const [first] = items;
   if (first.item.ref.startsWith(THREAD)) {
     const from = first.notes.findIndex((n) => n.id === itemKey(draft.keys[0])?.last);
     const note = from < 0 ? undefined : first.notes.slice(from).find(same);
-    return note === undefined ? undefined : `${place.link}#${THREAD}${note.id}`;
+    return note === undefined ? undefined : { link: `${place.link}#${THREAD}${note.id}`, id: note.id };
   }
   const since = Math.max(...items.map((i) => time(i.item.at)));
   const comment = feedback.comments.find((c) => same(c.note) && time(c.note.at) >= since);
-  return comment === undefined ? undefined : `${place.link}#issuecomment-${comment.note.id}`;
+  return comment === undefined ? undefined : { link: `${place.link}#issuecomment-${comment.note.id}`, id: comment.note.id };
 }
 
 /** What a fixed reply rests on, read once: the ledger's thread answers, and whether the ticket is older than that record. */
@@ -148,16 +156,67 @@ function judge(place: Place, read: { feedback: PrFeedback; pull: PullRead }, pos
   return { text: (attributed ? said(draft.body) + '\n\n' + ATTRIBUTION : draft.body) + '\n' };
 }
 
-/** Send `text` where the draft's items are answered; returns the new comment's link, or the pull request's when GitHub printed no id. */
-function post(place: Place, draft: Draft, text: string): string {
+/** Send `text` where the draft's items are answered; returns the new comment, linked to the pull request when GitHub printed no id. */
+function post(place: Place, draft: Draft, text: string): Sent {
   const { ctx, repo, n, link } = place;
   const [ref] = refsOf(draft);
   if (ref.startsWith(THREAD)) {
     const id = postThreadReply(ctx.root, ctx.env, repo, n, ref.slice(THREAD.length), text);
-    return id === undefined ? link : `${link}#${THREAD}${id}`;
+    return { link: id === undefined ? link : `${link}#${THREAD}${id}`, id };
   }
   const id = postIssueComment(ctx.root, ctx.env, repo, n, text);
-  return id === undefined ? link : `${link}#issuecomment-${id}`;
+  return { link: id === undefined ? link : `${link}#issuecomment-${id}`, id };
+}
+
+/**
+ * The resolve step of a reply into a thread; nothing for a reply on the conversation. `before` is the read the reply was judged on, and `sent` the reply on GitHub, absent when it was not posted. The rule is asked
+ * first with what only a second read can tell taken as given, so GitHub is read again only for a thread that could be resolved: then right before the call, and the thread must hold nothing but what was judged and
+ * the reply, which is its newest comment. Comments are told apart by their ids, since the reply itself changes the mark of the thread's texts.
+ */
+function closeThread(place: Place, before: PrFeedback, posting: Posting, draft: Draft, sent?: Sent): void {
+  const [ref] = refsOf(draft);
+  const thread = ref.startsWith(THREAD) ? before.threads.find((t) => t.item.ref === ref) : undefined;
+  if (thread === undefined) return;
+  const { ctx, repo, n, say } = place;
+  const link = `${place.link}#${ref}`;
+  const left = (why: string): void => say(`left open: ${link}: ${why}`);
+  const already = (): void => say(`resolved: ${link} (already)`);
+  if (thread.isResolved) return already();
+
+  // the comments up to the judged one: a reply this account posted since is not the thread's author
+  const judged = thread.notes.slice(0, thread.notes.findIndex((note) => note.id === itemKey(draft.keys[0])?.last) + 1);
+  const facts: ResolveFacts = {
+    resolve: posting.resolve,
+    kind: draft.kind,
+    who: judged.length === 0 ? 'outsider' : decidingComment(judged, judged[0], false).who,
+    loopBot: false,
+    record: draft.kind === 'fixed' ? fixRecords(place)(ref, draft.commit) : 'none',
+    cites: draft.commit !== undefined && citesCommit(draft.body, draft.commit),
+    permitted: true,
+    posted: sent !== undefined,
+    newest: true,
+    graphql: true,
+  };
+  const early = resolveRule(facts);
+  if (!early.ok) return left(early.why);
+  if (sent?.id === undefined) return left('GitHub named no id for the reply, so it cannot be told whether it is the newest comment');
+
+  const read = readFeedback(ctx.root, ctx.env, repo, n);
+  if ('failed' in read) return left(`the thread states could not be read: ${shown(read.failed)}`);
+  const now = read.feedback.threads.find((t) => t.item.ref === ref);
+  if (now?.id === undefined) return left('no state was read for this thread');
+  // asked before the permission: GitHub lets nobody resolve a thread that is resolved
+  if (now.isResolved) return already();
+  const known = new Set([...judged.map((note) => note.id), sent.id]);
+  const newest = now.notes[now.notes.length - 1].id === sent.id && now.notes.every((note) => known.has(note.id));
+  const rule = resolveRule({ ...facts, permitted: now.viewerCanResolve, newest });
+  if (!rule.ok) return left(rule.why);
+  try {
+    resolveThread(ctx.root, ctx.env, repo, now.id);
+  } catch (err) {
+    return left(shown(ghFirstLine(err)));
+  }
+  say(`resolved: ${link}`);
 }
 
 function write(place: Place, change: (work: PrWork) => PrWork): void {
@@ -189,8 +248,7 @@ function draftOf(ctx: CommandContext, options: ReplyOptions, cwd: string | undef
   if (body.length > REPLY_MAX) throw new UsageError(`--body holds ${body.length} characters, and a reply takes at most ${REPLY_MAX}`);
   if (options.commit === undefined) return { keys, kind, body };
   const commit = fullSha(ctx.root, options.commit);
-  const named = (body.match(COMMIT_WORD) ?? []).some((word) => commit.startsWith(word.toLowerCase()));
-  return named ? { keys, kind, body, commit } : { refused: `the text does not name the commit ${commit.slice(0, 12)}` };
+  return citesCommit(body, commit) ? { keys, kind, body, commit } : { refused: `the text does not name the commit ${commit.slice(0, 12)}` };
 }
 
 /** The pull request read again, and checked to be the ticket's: its head is a branch of the ticket, in this repository. A failed read is printed and gives undefined. */
@@ -233,13 +291,16 @@ function answer(place: Place, draft: Draft, ownerYes: boolean, sliceOf: (name: s
   const read = readTicketPull(place, sliceOf);
   if (read === undefined) return 2;
   const closed = read.feedback.state !== 'open';
-  const verdict = judge(place, read, postingHere(ctx), draft, ownerYes);
+  const posting = postingHere(ctx);
+  const verdict = judge(place, read, posting, draft, ownerYes);
+  const close = (sent?: Sent): void => closeThread(place, read.feedback, posting, draft, sent);
   const forget = (): void => {
     if (readWork(ctx.root).work.pulls[place.key]?.held.some(answeredBy(draft)) === true) write(place, (w) => withoutHeld(w, place.key, answeredBy(draft)));
   };
   if ('already' in verdict) {
-    say(`already posted: ${verdict.already}`);
+    say(`already posted: ${verdict.already.link}`);
     forget();
+    close(verdict.already);
     return 0;
   }
   if ('refused' in verdict) {
@@ -249,20 +310,23 @@ function answer(place: Place, draft: Draft, ownerYes: boolean, sliceOf: (name: s
   if ('held' in verdict || lock === undefined) {
     hold(place, draft, closed);
     say(`held: ${names(draft)} (${'held' in verdict ? verdict.held : `${BUSY} a reply on this pull request`})`);
+    close();
     return 0;
   }
-  let link: string;
+  let sent: Sent;
   try {
-    link = post(place, draft, verdict.text);
+    sent = post(place, draft, verdict.text);
   } catch (err) {
     // the send can fail after GitHub took it, so the text is kept and the next run looks for it on the pull request first
     say(`unavailable: ${shown(ghFirstLine(err))}`);
     hold(place, draft, closed);
     say(`held: ${names(draft)} (the reply was not confirmed, so it is kept)`);
+    close();
     return 2;
   }
-  say(`posted: ${link}`);
+  say(`posted: ${sent.link}`);
   forget();
+  close(sent);
   return 0;
 }
 
@@ -306,24 +370,27 @@ function send(place: Place, pull: PullWork, lock: SendLock): number {
     if (read === undefined) return 2;
     const verdict = judge(place, read, posting, draft, true);
     const done = (): void => write(place, (w) => withoutHeld(w, place.key, (h) => h.at === draft.at && names(h) === names(draft) && h.body === draft.body));
+    const close = (sent: Sent): void => closeThread(place, read.feedback, posting, draft, sent);
     if ('already' in verdict) {
-      say(`already posted: ${verdict.already}`);
+      say(`already posted: ${verdict.already.link}`);
       done();
+      close(verdict.already);
     } else if ('refused' in verdict) {
       say(`refused: ${verdict.refused}`);
       code = 1;
     } else if ('held' in verdict) {
       say(`held: ${names(draft)} (${verdict.held})`);
     } else {
-      let link: string;
+      let sent: Sent;
       try {
-        link = post(place, draft, verdict.text);
+        sent = post(place, draft, verdict.text);
       } catch (err) {
         say(`unavailable: ${shown(ghFirstLine(err))}`);
         return 2;
       }
-      say(`posted: ${link}`);
+      say(`posted: ${sent.link}`);
       done();
+      close(sent);
     }
   }
   return code;

@@ -120,7 +120,13 @@ interface Held {
 }
 const held = (repo: string): Held[] => (existsSync(recordFile(repo)) ? ((JSON.parse(readFileSync(recordFile(repo), 'utf8')) as { pulls: Record<string, { held: Held[] }> }).pulls['acme/app#12']?.held ?? []) : []);
 
-const reply = (repo: string, args: string[]) => run(['pr', 'reply', 'T-1', '--pr', '12', ...args], repo);
+/** What a run says of the reply itself: the lines of the resolve step after it are pr-reply-resolve.test.ts's. */
+const own = (out: string): string => out.replace(/^left open: .*\n/gm, '');
+
+const reply = async (repo: string, args: string[]) => {
+  const r = await run(['pr', 'reply', 'T-1', '--pr', '12', ...args], repo);
+  return { ...r, out: own(r.out) };
+};
 const fixed = (s: Sandbox, file = bodyFile(`Fixed in ${s.sha.slice(0, 12)}.\n`), key = KEY) => reply(s.repo, ['--item', key, '--kind', 'fixed', '--body', file, '--commit', s.sha]);
 
 it('risk:regression at auto, a fixed reply to a person on the own pull request is one POST into the thread, with the attribution line', async () => {
@@ -534,7 +540,7 @@ function processes(repo: string, at: 'read' | 'post' | 'hang') {
       let out = '';
       child.stdout.on('data', (d) => (out += d));
       child.stderr.on('data', (d) => (out += d));
-      const ended = new Promise<[number | null, string]>((done) => child.on('close', (code) => done([code, out])));
+      const ended = new Promise<[number | null, string]>((done) => child.on('close', (code) => done([code, own(out)])));
       return { child, ended };
     },
   };

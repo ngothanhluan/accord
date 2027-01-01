@@ -7,6 +7,8 @@ kind: skill
 loads: [accord/approach-approval.md, accord/approach-critique.md, accord/approach-ui.md, accord/approach.md, accord/archive.md, accord/build-no-plan.md, accord/build-waves.md, accord/build.md, accord/continue.md, accord/cycle.md, accord/epic-dependency.md, accord/ids.md, accord/intent-discuss.md, accord/intent-research.md, accord/intent.md, accord/lane-r.md, accord/lane-routes.md, accord/lane-s.md, accord/lane.md, accord/map.md, accord/new-epic.md, accord/new.md, accord/pickup.md, accord/plan-baseline.md, accord/plan-critique.md, accord/plan-legacy-round1.md, accord/plan-slices.md, accord/plan-summary.md, accord/plan.md, accord/queue.md, accord/repos.md, accord/review-classify.md, accord/review-lenses.md, accord/review-record.md, accord/review-security.md, accord/review.md, accord/route.md, accord/slices.md, accord/verify-architecture.md, accord/verify-ci.md, accord/verify-deferred.md, accord/verify-enforcement.md, accord/verify-product.md, accord/verify-report.md, accord/verify-ui.md, accord/verify-writer.md, accord/verify.md, accord/worktree.md, shared/ask.md, shared/direction.md, shared/failure.md, shared/finish.md, shared/judge.md, shared/pr-wait.md, shared/prototype.md, shared/resume.md, shared/scout.md, shared/setup.md, shared/similar.md]
 ---
 
+accord's start line `this session handles PR #<n>` comes before any other route, through `accord-resolve-pr`; review requests are asked about before new work.
+
 First run the session check in `./worktree.md` before the dashboard. `./route.md` says where the check runs for any other text; its routes include `./archive.md` and `./cycle.md`. A failure reported in a ticket that has reached verify follows `./failure.md` by this route.
 
 ## Dashboard: `/accord` with no argument

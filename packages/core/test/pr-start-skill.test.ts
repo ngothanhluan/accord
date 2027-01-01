@@ -69,3 +69,20 @@ it('risk:regression resolve-pr names the lanes, stages and slice that core\'s re
   expect([resolvePrWorks({ lane: 'S', stage: 'build' }), resolvePrWorks({ lane: 'S', stage: 'review' })]).toEqual([false, true]);
   expect([resolvePrWorks({ lane: 'M', stage: 'build', slice: 1 }), resolvePrWorks({ lane: 'R', stage: 'verify', slice: 1 })]).toEqual([true, false]);
 });
+
+it('risk:regression the accord skill puts the start line before any other route and asks about review requests of others before new work, within 5700 bytes', () => {
+  const skill = rendered('accord/SKILL.md');
+  expect(flat(skill)).toContain(`accord's start line \`${LINE} #<n>\` comes before any other route, through \`accord-resolve-pr\`; review requests are asked about before new work.`);
+  expect(Buffer.byteLength(skill)).toBeLessThanOrEqual(5700);
+});
+
+it('risk:regression route.md says the same for a request typed after /accord, before it routes anything', () => {
+  const route = flat(source('accord/route.md'));
+  expectAll(route.slice(0, route.indexOf('1. Judge the intent')), [
+    `(\`${LINE} #<n>\`)`,
+    'printed by its own hook or by `accord dashboard`',
+    'comes before any route below',
+    'load `accord-resolve-pr` with that number, then route this request',
+    'ask the owner whether to review it now, before new work is offered',
+  ]);
+});

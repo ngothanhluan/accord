@@ -351,7 +351,7 @@ it('risk:security a bug claim is reproduced by a test the session writes and nev
 it('risk:regression a fixed comment gets its reply only after a fresh judge re-checks it against the new code (D-04)', () => {
   const files = skillTargets(config({ runtimes: [...ALL] }));
   for (const dir of RESOLVE) {
-    const text = flat(bodyOf(files.find((f) => f.path === dir + '/SKILL.md')?.text ?? '')) + ' ' + replyOf(files, dir);
+    const text = flat(bodyOf(files.find((f) => f.path === dir + '/SKILL.md')?.text ?? '')) + ' ' + flat(withoutMarker(files.find((f) => f.path === dir + '/fix.md')?.text ?? '')) + ' ' + replyOf(files, dir);
     for (const phrase of [
       'Before a reply says a comment was fixed in a commit, dispatch a fresh `accord-judge` to re-check that comment against the new code',
       'gets no fixed reply and goes back to step 5',

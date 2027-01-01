@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
-import { resolvePrWorks, skillTargets, startLine } from '../src/index.js';
+import { resolvePrWorks, skillTargets, stageFile, startLine } from '../src/index.js';
 import type { AccordConfig } from '../src/index.js';
 
 const skillsDir = fileURLToPath(new URL('../skills/', import.meta.url));
@@ -89,4 +89,29 @@ it('risk:regression route.md says the same for a request typed after /accord, be
 
 it('risk:regression the feedback line of this session\'s own wait still reads the comments, beside the typed command and the start line', () => {
   expect(flat(source('shared/pr-wait.md'))).toContain('A `pr-wait: feedback` line of a wait this session started counts as a typed command for the comments of that pull request.');
+});
+
+it('risk:regression resolve-pr fixes lanes L and P as lane M, as core reads their stage files', () => {
+  const skill = flat(source('resolve-pr/SKILL.md'));
+  expect(skill.slice(skill.indexOf('5. **Fix.**'), skill.indexOf('6. **Reply.**'))).toContain('Lane M in this step, in `./judge.md` and in `./fix.md` means lanes M, L and P.');
+  for (const lane of ['L', 'P']) {
+    for (const stage of ['build', 'review', 'verify']) expect(stageFile(lane, stage), `${lane} ${stage}`).toBe(stageFile('M', stage));
+  }
+});
+
+it('risk:regression a fix on a slice while the ticket is still at build is reviewed and verified for that slice before it goes into a later one', () => {
+  expect(rendered('accord-resolve-pr/fix.md'), 'fix.md is not rendered').not.toBe('');
+  expect(/^loads: \[(.*)\]$/m.exec(source('resolve-pr/SKILL.md'))?.[1]).toContain('resolve-pr/fix.md');
+  const skill = flat(source('resolve-pr/SKILL.md'));
+  expect(skill.slice(skill.indexOf('5. **Fix.**'), skill.indexOf('6. **Reply.**'))).toContain('Then follow `./fix.md`.');
+  const fix = flat(source('resolve-pr/fix.md'));
+  expectInOrder(fix, [
+    'one new review round and then verify again',
+    'take it into each later slice',
+    'While the ticket is still at build',
+    'before the fix goes into a later slice',
+    '`accord anchor` there names `review.md` as the stage file',
+    '`accord gate done <id> --slice <k>`',
+    'A slice of another repository',
+  ]);
 });

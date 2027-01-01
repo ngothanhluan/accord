@@ -1585,8 +1585,8 @@ it('risk:regression accord-resolve-pr is the comments procedure as its own comma
   }
   const skill = get('.claude/skills/accord-resolve-pr/SKILL.md');
   expect(skill.length, 'accord-resolve-pr/SKILL.md is missing').toBeGreaterThan(0);
-  // step 6 stands in its own file, so the procedure is the two read in order
-  const c = skill + ' ' + get('.claude/skills/accord-resolve-pr/reply.md');
+  // step 6 and the end of step 5 stand in their own files, so the procedure is the three read together
+  const c = skill + ' ' + get('.claude/skills/accord-resolve-pr/reply.md') + ' ' + get('.claude/skills/accord-resolve-pr/fix.md');
   const parts = [
     "`/accord-resolve-pr <PR or ticket id>` handles the feedback on a ticket's pull request; it takes a number, a link or a ticket id; with nothing, ask for it in one question and run nothing",
     'Given a number or a link',

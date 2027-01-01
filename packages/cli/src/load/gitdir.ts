@@ -7,6 +7,8 @@ import { dirname, join, resolve } from 'node:path';
 
 /** The file `accord off` writes in the common git folder and `accord on` removes. */
 export const OFF_MARKER = 'accord-off';
+/** The file `accord pr auto-start off` writes beside it and `accord pr auto-start on` removes. */
+export const AUTO_START_MARKER = 'accord-auto-start-off';
 
 export interface GitDirs {
   /** The folder holding this checkout's HEAD and index: `.git` itself, or the per-worktree folder a `.git` file names. */
@@ -85,20 +87,50 @@ export function gitDirsOf(root: string): GitDirs | undefined {
   return isFolder(commonDir) ? { gitDir, commonDir } : undefined;
 }
 
-/** `<common git folder>/accord-off` of the checkout at `root`; undefined when its git folders cannot be read. */
-export function offMarkerPath(root: string): string | undefined {
+/** `<common git folder>/<name>` of the checkout at `root`; undefined when its git folders cannot be read. */
+function markerPath(root: string, name: string): string | undefined {
   const dirs = gitDirsOf(root);
-  return dirs === undefined ? undefined : join(dirs.commonDir, OFF_MARKER);
+  return dirs === undefined ? undefined : join(dirs.commonDir, name);
 }
 
-/** True when accord is switched off in the clone `dir` belongs to. Never throws: a folder that cannot be read is not off. */
-export function isOff(dir: string): boolean {
+/** True when the clone `dir` belongs to holds the marker `name`. Never throws: a folder that cannot be read holds none. */
+function cloneHas(dir: string, name: string): boolean {
   try {
     const root = checkoutOf(dir);
-    const marker = root === undefined ? undefined : offMarkerPath(root);
+    const marker = root === undefined ? undefined : markerPath(root, name);
     return marker !== undefined && existsSync(marker);
   } catch {
     return false;
+  }
+}
+
+/** `<common git folder>/accord-off` of the checkout at `root`; undefined when its git folders cannot be read. */
+export const offMarkerPath = (root: string): string | undefined => markerPath(root, OFF_MARKER);
+
+/** True when accord is switched off in the clone `dir` belongs to. */
+export const isOff = (dir: string): boolean => cloneHas(dir, OFF_MARKER);
+
+/** `<common git folder>/accord-auto-start-off` of the checkout at `root`; undefined when its git folders cannot be read. */
+export const autoStartMarkerPath = (root: string): string | undefined => markerPath(root, AUTO_START_MARKER);
+
+/** True when the person turned the automatic start off in the clone `dir` belongs to. */
+export const autoStartOff = (dir: string): boolean => cloneHas(dir, AUTO_START_MARKER);
+
+/** Temp file, then rename, so a reader never sees half a file (the way notice.ts writes its cache). A failed write (on Windows a rename over a file another process holds open) leaves no temp file behind and returns its one-line reason; undefined means it worked. */
+export function writeAtomic(file: string, text: string): string | undefined {
+  const tmp = `${file}.${process.pid}.tmp`;
+  try {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(tmp, text);
+    renameSync(tmp, file);
+    return undefined;
+  } catch (e) {
+    try {
+      rmSync(tmp, { force: true });
+    } catch {
+      // the reason returned below is the one that matters
+    }
+    return String((e as Error).message ?? e).split('\n')[0] as string;
   }
 }
 

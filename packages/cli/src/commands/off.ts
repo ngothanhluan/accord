@@ -4,10 +4,10 @@
 // and a typed `/accord-panel` still opens the pane. The marker, not an `env` variable, carries the switch: a session started in a linked worktree on Windows does not read
 // the main checkout's local file (RESEARCH F-4). A marker written by 0.20.0 or 0.20.1 also records what that `off` did to the panel flag, so `on` still undoes exactly that
 // and never a key `off` did not write; a marker with no such record makes `on` open no settings file.
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { OFF_LINE } from '@accord-dev/accord-core';
-import { hooksElsewhere, offMarkerPath } from '../load/gitdir.js';
+import { hooksElsewhere, offMarkerPath, writeAtomic } from '../load/gitdir.js';
 
 export { OFF_LINE };
 
@@ -31,24 +31,6 @@ const shown = (p: string): string => p.replace(/\\/g, '/');
 const without = (o: Record<string, unknown>, key: string): Record<string, unknown> => Object.fromEntries(Object.entries(o).filter(([k]) => k !== key));
 
 const oneLine = (e: unknown): string => String((e as Error).message ?? e).split('\n')[0] as string;
-
-/** Temp file, then rename, so a reader never sees half a file (the way notice.ts writes its cache). A failed write (on Windows a rename over a file another process holds open) leaves no temp file behind and returns its one-line reason; undefined means it worked. */
-function writeAtomic(file: string, text: string): string | undefined {
-  const tmp = `${file}.${process.pid}.tmp`;
-  try {
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(tmp, text);
-    renameSync(tmp, file);
-    return undefined;
-  } catch (e) {
-    try {
-      rmSync(tmp, { force: true });
-    } catch {
-      // the reason returned below is the one that matters
-    }
-    return oneLine(e);
-  }
-}
 
 const asText = (settings: Record<string, unknown>): string => JSON.stringify(settings, null, 2) + '\n';
 

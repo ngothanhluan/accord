@@ -1,6 +1,7 @@
 // The two switches that turn the automatic start down: `review.auto_start` for a team and `accord pr auto-start` for one person in their own clone. `gh` is intercepted (a recorded argument array, never a
 // spawn); git stays real in temporary sandboxes, so no network is touched.
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as proc from '../src/load/proc.js';
@@ -24,6 +25,20 @@ vi.mock('node:child_process', async (importOriginal) => {
     },
   };
 });
+// a rename or a removal of the marker fails, as it does on Windows while another process holds the file open
+const failing = vi.hoisted(() => ({ rename: false, remove: false }));
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  const renameSync = (...args: Parameters<typeof actual.renameSync>): void => {
+    if (failing.rename) throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+    actual.renameSync(...args);
+  };
+  const rmSync = (...args: Parameters<typeof actual.rmSync>): void => {
+    if (failing.remove && String(args[0]).endsWith('accord-auto-start-off')) throw Object.assign(new Error('EPERM: operation not permitted, unlink'), { code: 'EPERM' });
+    actual.rmSync(...args);
+  };
+  return { ...actual, renameSync, rmSync, default: { ...actual, renameSync, rmSync } };
+});
 vi.mock('../src/load/proc.js', async (importOriginal) => ({ ...(await importOriginal<typeof import('../src/load/proc.js')>()), processTable: vi.fn() }));
 
 const dirs: string[] = [];
@@ -32,6 +47,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   gh.answer = () => '';
+  failing.rename = false;
+  failing.remove = false;
   vi.mocked(proc.processTable).mockReset();
   while (dirs.length > 0) cleanup(dirs.pop() as string);
 });
@@ -146,3 +163,106 @@ it('risk:consent a config with a value accord does not know names the pull reque
   expect(r.out).toContain(LINE);
   expect(r.out).not.toContain('this session handles');
 }, 120_000);
+
+const person = (cwd: string, state: string) => run(['pr', 'auto-start', state], cwd);
+
+/** A linked worktree of `repo` in its own temporary folder. */
+function linkedWorktree(repo: string): string {
+  const parent = mkdtempSync(join(tmpdir(), 'accord-auto-start-wt-'));
+  dirs.push(parent);
+  const wt = join(parent, 'wt');
+  gitRun(repo, 'worktree', 'add', '-q', '-b', 'linked', wt);
+  return wt;
+}
+
+const marker = (repo: string): string => join(repo, '.git', 'accord-auto-start-off');
+const strays = (repo: string): string[] => readdirSync(join(repo, '.git')).filter((n) => n.endsWith('.tmp'));
+const changes = (repo: string): string => gitRun(repo, 'status', '--porcelain');
+
+it('risk:regression a person who turns the start off is only told, in every worktree of the clone, until they turn it on', async () => {
+  const repo = githubRepo(dirs);
+  const wt = linkedWorktree(repo);
+  waiting();
+  expect((await sessionStart(wt)).out).toContain(STARTS);
+  const before = changes(repo);
+
+  const off = await person(repo, 'off');
+  expect([off.code, off.err, off.out]).toEqual([0, '', 'the automatic start is off for you in this clone: a session names the pull requests that wait and starts none; node .claude/accord.mjs pr auto-start on switches it back\n']);
+  const again = await person(wt, 'off');
+  expect([again.code, again.err, again.out]).toEqual([0, '', 'the automatic start is already off for you in this clone\n']);
+  expect(changes(repo)).toBe(before);
+
+  const told = await sessionStart(wt);
+  expect(told.out).toContain(LINE);
+  expect(told.out).not.toContain('this session handles');
+
+  const on = await person(wt, 'on');
+  expect([on.code, on.err, on.out]).toEqual([0, '', 'the automatic start is on again for you in this clone; review.auto_start of the team still applies\n']);
+  const twice = await person(repo, 'on');
+  expect([twice.code, twice.err, twice.out]).toEqual([0, '', 'the automatic start is not off for you in this clone\n']);
+  expect(existsSync(marker(repo))).toBe(false);
+  expect(changes(repo)).toBe(before);
+  expect((await sessionStart(wt)).out).toContain(STARTS);
+
+  const other = await person(repo, 'maybe');
+  expect(other.code).toBe(2);
+}, 240_000);
+
+it('risk:data-loss a marker that cannot be written or removed exits 2, says why and leaves no half file', async () => {
+  const repo = githubRepo(dirs);
+  const before = changes(repo);
+
+  failing.rename = true;
+  const off = await person(repo, 'off');
+  failing.rename = false;
+  expect(off.code).toBe(2);
+  expect(off.out).toBe('');
+  expect(off.err.trim().split('\n')).toHaveLength(1);
+  expect(off.err).toContain('cannot write the marker');
+  expect(off.err).toContain('EPERM');
+  expect(existsSync(marker(repo))).toBe(false);
+  expect(strays(repo)).toEqual([]);
+
+  expect((await person(repo, 'off')).code).toBe(0);
+  failing.remove = true;
+  const on = await person(repo, 'on');
+  failing.remove = false;
+  expect(on.code).toBe(2);
+  expect(on.out).toBe('');
+  expect(on.err.trim().split('\n')).toHaveLength(1);
+  expect(on.err).toContain('cannot remove the marker');
+  expect(on.err).toContain('still off');
+  expect(existsSync(marker(repo))).toBe(true);
+  expect(changes(repo)).toBe(before);
+}, 120_000);
+
+it('risk:regression in a nested repository without accord/ the switch refuses and names the folder to run in', async () => {
+  const repo = githubRepo(dirs);
+  const nested = join(repo, 'nested');
+  mkdirSync(nested);
+  gitRun(nested, 'init', '-q');
+
+  for (const state of ['off', 'on']) {
+    const r = await person(nested, state);
+    expect(r.code, state).toBe(2);
+    expect(r.out, state).toBe('');
+    expect(r.err, state).toContain(`is a git repository without accord/`);
+    expect(r.err, state).toContain(`node .claude/accord.mjs pr auto-start ${state} in `);
+  }
+  expect(existsSync(marker(nested))).toBe(false);
+  expect(existsSync(marker(repo))).toBe(false);
+}, 120_000);
+
+it('risk:regression a team set to off stays off when a person turns their own switch on, since that only turns down', async () => {
+  const repo = githubRepo(dirs);
+  teamSays(repo, 'off');
+  expect((await person(repo, 'off')).code).toBe(0);
+  expect((await person(repo, 'on')).code).toBe(0);
+
+  for (const [name, at] of PLACES) {
+    const fake = waiting();
+    const r = await at(repo);
+    expect(fake.calls, name).toEqual([]);
+    expect(r.out, name).not.toContain('PR #');
+  }
+}, 240_000);

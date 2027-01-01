@@ -6,7 +6,7 @@ import { DEFAULT_BRANCH_TEMPLATE, firstMainSlice, inboxLines, loadConfig, loadSn
 import type { AccordConfig, InboxPull, InboxRead, PullFacts, Posting, RepoSnapshot } from '@accord-dev/accord-core';
 import { loadClaimView, sliceKnownIn, ticketOfBranch } from '../load/fs.js';
 import { ghRepoOf, ghRepoOfDeclared } from '../load/gh.js';
-import { gitDirsOf, isOff } from '../load/gitdir.js';
+import { autoStartOff, gitDirsOf, isOff } from '../load/gitdir.js';
 import { readInbox } from '../load/pr-inbox.js';
 import type { InboxRepo } from '../load/pr-inbox.js';
 import { heldOf } from '../load/pr-work.js';
@@ -110,8 +110,8 @@ function startLines(env: NodeJS.ProcessEnv, root: string, team: Posting['autoSta
       const works = worksTicket(root, marker, snapshot(), root);
       return works === undefined ? undefined : (works.id ?? '');
     };
-    // accord switched off by the person starts nothing either, in a session that reads the lines because it was asked to
-    const { start } = startOf(read, { of, working, heldElsewhere: (ticket) => heldElsewhere(env, root, marker, ticket), team, person: isOff(root) ? 'off' : 'start' });
+    // the person's own switch turns a start into a notice; accord switched off starts nothing either, in a session that reads the lines because it was asked to
+    const { start } = startOf(read, { of, working, heldElsewhere: (ticket) => heldElsewhere(env, root, marker, ticket), team, person: autoStartOff(root) || isOff(root) ? 'off' : 'start' });
     return start === undefined ? [] : [startLine(start.pull.number, start.ticket)];
   } catch {
     return [];

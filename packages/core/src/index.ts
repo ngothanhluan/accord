@@ -324,6 +324,9 @@ export { botName, shownLogin, TRUSTED, whoOf } from './pr/author.js';
 export type { Author, Who } from './pr/author.js';
 export { decidingComment, inboxLines, resolvePrWorks, PULLS_READ, unhandledItems } from './pr/inbox.js';
 export type { InboxPull, InboxRead, PrItem, PullFacts } from './pr/inbox.js';
+// `startOf` of the slice records holds the plain name here
+export { startLine, startOf as prStartOf } from './pr/start.js';
+export type { NamedWhy, Start, StartFacts } from './pr/start.js';
 export { approvalsOf, feedbackFile, feedbackItems, feedbackOf, itemMark } from './pr/feedback.js';
 export { postable, verdictsOf } from './pr/review-post.js';
 export type { FindingVerdicts } from './pr/review-post.js';

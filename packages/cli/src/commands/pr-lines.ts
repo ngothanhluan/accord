@@ -1,18 +1,20 @@
 // The lines that name the pull requests waiting for the person: the repository from the origin of the folder and the declared ones from its config, the one read, the ticket of each head branch, the replies that wait
-// for the owner's yes, and core's rule and wording. It fails open: any trouble gives no line, so a pull request read never changes how a session goes.
+// for the owner's yes, and core's rule and wording; in a Claude Code session also the one pull request the session handles. It fails open: any trouble gives no line, so a pull request read never changes how a session goes.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DEFAULT_BRANCH_TEMPLATE, firstMainSlice, inboxLines, loadConfig, loadSnapshot, progressOf, workOf } from '@accord-dev/accord-core';
-import type { InboxPull, PullFacts, RepoSnapshot } from '@accord-dev/accord-core';
+import { DEFAULT_BRANCH_TEMPLATE, firstMainSlice, inboxLines, loadConfig, loadSnapshot, progressOf, prStartOf as startOf, startLine, workOf } from '@accord-dev/accord-core';
+import type { InboxPull, InboxRead, PullFacts, RepoSnapshot } from '@accord-dev/accord-core';
 import { loadClaimView, sliceKnownIn, ticketOfBranch } from '../load/fs.js';
 import { ghRepoOf, ghRepoOfDeclared } from '../load/gh.js';
-import { gitDirsOf } from '../load/gitdir.js';
+import { gitDirsOf, isOff } from '../load/gitdir.js';
 import { readInbox } from '../load/pr-inbox.js';
 import type { InboxRepo } from '../load/pr-inbox.js';
 import { heldOf } from '../load/pr-work.js';
+import { claudeEnv, isLive, processTable, sameSession } from '../load/proc.js';
 import { originOf } from '../load/repos.js';
 import { sliceOfBranch } from '../load/slices.js';
 import type { CommandContext } from '../run.js';
+import { inClaude, readHoldsFile, worksTicket } from './worktree.js';
 
 /** What the read needs of the caller: the environment for `gh`, and the repository it has loaded, when it has one; `claimRefs` says that it holds the claimed tickets as their branches do. */
 export type PrContext = Pick<CommandContext, 'env'> & Partial<Pick<CommandContext, 'root' | 'snapshot' | 'claimRefs'>>;
@@ -75,6 +77,42 @@ function mayBeOnGitHub(root: string): boolean {
 }
 
 /**
+ * Whether a live session other than this one holds `ticket`. This session's own hold is told by its marker, or by the claude process that took it. The process table costs seconds on Windows, so it is read only
+ * when another marker holds the ticket.
+ */
+function heldElsewhere(env: NodeJS.ProcessEnv, root: string, marker: string | undefined, ticket: string): boolean {
+  const holds = readHoldsFile(root);
+  const hold = Object.hasOwn(holds, ticket) ? holds[ticket] : undefined;
+  if (hold === undefined || hold.marker === marker) return false;
+  const table = processTable();
+  if (!isLive(hold, table)) return false;
+  const claude = claudeEnv(env);
+  const own = claude === undefined ? undefined : table.find((row) => row.pid === claude.pid);
+  return own === undefined || !sameSession(hold, { marker: marker ?? '', pid: own.pid, start: own.start });
+}
+
+/**
+ * The line that says which pull request this session handles, for a Claude Code session alone: it tells an agent something, so a person at a terminal gets the plain lines. Any trouble leaves the line out and keeps
+ * the others.
+ */
+function startLines(env: NodeJS.ProcessEnv, root: string, read: InboxRead, of: (pull: InboxPull) => PullFacts, snapshot: () => RepoSnapshot): string[] {
+  const session = inClaude(env);
+  if (session === undefined) return [];
+  try {
+    const { marker } = session;
+    const working = (): string | undefined => {
+      const works = worksTicket(root, marker, snapshot(), root);
+      return works === undefined ? undefined : (works.id ?? '');
+    };
+    // accord switched off by the person starts nothing either, in a session that reads the lines because it was asked to
+    const { start } = startOf(read, { of, working, heldElsewhere: (ticket) => heldElsewhere(env, root, marker, ticket), team: 'start', person: isOff(root) ? 'off' : 'start' });
+    return start === undefined ? [] : [startLine(start.pull.number, start.ticket)];
+  } catch {
+    return [];
+  }
+}
+
+/**
  * The lines for the repository at `root`, read within `limitMs`. No `gh` call is made when its origin is not a github.com repository. `failed` is why a read that was made gave nothing, for the one place that says so;
  * it is left out when `gh` is not installed, which is no trouble to report.
  */
@@ -87,14 +125,15 @@ export function prLines(ctx: PrContext, root: string, limitMs: number): { lines:
     if (got === undefined) return { lines: [] };
     if (!('read' in got)) return got.missing ? { lines: [] } : { lines: [], failed: got.failed };
     // a stage is read where the ticket is worked: a checkout's own files do not hold the records of a ticket worked on its branch elsewhere, so only a claim view is taken as it was loaded
-    let snapshot: RepoSnapshot | undefined = root === ctx.root && ctx.claimRefs !== undefined ? ctx.snapshot : undefined;
+    let loaded: RepoSnapshot | undefined = root === ctx.root && ctx.claimRefs !== undefined ? ctx.snapshot : undefined;
+    const snapshot = (): RepoSnapshot => (loaded ??= loadSnapshot(loadClaimView(root).view));
     let held: ReturnType<typeof heldOf> | undefined;
     const facts = (pull: InboxPull): PullFacts => {
-      const known = factsOf(pull, (snapshot ??= loadSnapshot(loadClaimView(root).view)));
+      const known = factsOf(pull, snapshot());
       // `accord pr reply` holds drafts for the pull requests of this repository only
       return pull.repo === undefined ? { ...known, held: (held ??= heldOf(root)).get(`${repo}#${pull.number}`) } : known;
     };
-    return { lines: inboxLines(got.read, facts) };
+    return { lines: [...inboxLines(got.read, facts), ...startLines(ctx.env, root, got.read, facts, snapshot)] };
   } catch {
     return { lines: [] };
   }

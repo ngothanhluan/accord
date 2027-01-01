@@ -109,7 +109,7 @@ const noteOf = (raw: RawNote, viewer: string): FeedbackNote => ({ id: raw.id, wh
 
 /**
  * The inline comments grouped into threads. A thread's state is found by any of its comments: when the comment that opened a thread was deleted, GitHub still names its id in the replies and gives the first
- * comment left as the thread's first. A thread with no state read is listed as open, which asks for a look and hides nothing.
+ * comment left as the thread's first. A thread with no state read is listed as unknown and judged by its newest comment, which hides nothing.
  */
 function threadsOf(raw: RawFeedback, viewer: string): FeedbackThread[] {
   const states = new Map(raw.threads.map((t) => [t.first, t]));
@@ -126,7 +126,7 @@ function threadsOf(raw: RawFeedback, viewer: string): FeedbackThread[] {
     const by = decidingComment(notes, opener, false);
     const isResolved = state?.resolved ?? false;
     const isOutdated = state?.outdated ?? false;
-    const item: PrItem = { kind: 'thread', ref: `discussion_r${opener.id}`, last: notes[notes.length - 1].id, who: by.who, login: by.login, at: by.at, resolved: isResolved, outdated: isOutdated };
+    const item: PrItem = { kind: 'thread', ref: `discussion_r${opener.id}`, last: notes[notes.length - 1].id, who: by.who, login: by.login, at: by.at, ...(state === undefined ? { resolved: 'unknown' as const } : { resolved: isResolved, outdated: isOutdated }) };
     const { path, line } = sorted[0];
     return { item, ...(state === undefined ? {} : { id: state.id }), isResolved, isOutdated, viewerCanResolve: state?.canResolve ?? false, path, ...(line === undefined ? {} : { line }), notes };
   });
@@ -189,7 +189,8 @@ interface Entry {
   at?: string;
 }
 
-const threadState = (t: FeedbackThread): 'open' | 'resolved' | 'outdated' => (t.isResolved ? 'resolved' : t.isOutdated ? 'outdated' : 'open');
+// a thread GitHub gave no state for has no id, and is said to be neither open nor resolved
+const threadState = (t: FeedbackThread): 'unknown' | 'open' | 'resolved' | 'outdated' => (t.id === undefined ? 'unknown' : t.isResolved ? 'resolved' : t.isOutdated ? 'outdated' : 'open');
 
 /** Every item of the file, in the order GitHub's times give. */
 function entriesOf(feedback: PrFeedback): Entry[] {

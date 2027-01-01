@@ -4,11 +4,12 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_BRANCH_TEMPLATE, firstMainSlice, inboxLines, loadConfig, loadSnapshot, postingOf, progressOf, prStartOf as startOf, startLine, workOf } from '@accord-dev/accord-core';
 import type { AccordConfig, InboxPull, InboxRead, PullFacts, Posting, RepoSnapshot } from '@accord-dev/accord-core';
-import { loadClaimView, sliceKnownIn, ticketOfBranch } from '../load/fs.js';
+import { gitUserEmail, loadClaimView, sliceKnownIn, ticketOfBranch } from '../load/fs.js';
 import { ghRepoOf, ghRepoOfDeclared } from '../load/gh.js';
 import { autoStartOff, gitDirsOf, isOff } from '../load/gitdir.js';
 import { readInbox } from '../load/pr-inbox.js';
 import type { InboxRepo } from '../load/pr-inbox.js';
+import type { Claimed } from '../load/pr-inbox-rest.js';
 import { heldOf } from '../load/pr-work.js';
 import { claudeEnv, isLive, processTable, sameSession } from '../load/proc.js';
 import { originOf } from '../load/repos.js';
@@ -54,7 +55,7 @@ function builtFirstSlice(snapshot: RepoSnapshot, id: string): number | undefined
 }
 
 /** The ticket, the slice of it, and its lane and stage, that the head branch of a pull request works. In a declared repository a slice branch counts only for a slice the plan places there. */
-function factsOf(pull: InboxPull, snapshot: RepoSnapshot): PullFacts {
+function factsOf(pull: Pick<InboxPull, 'head' | 'repo'>, snapshot: RepoSnapshot): PullFacts {
   const { repo } = pull;
   const known = repo === undefined ? sliceKnownIn(snapshot) : (i: string, n: number): boolean => workOf(snapshot, i)?.plan?.slices?.some((s) => s.n === n && s.repo === repo) === true;
   const id = ticketOfBranch(pull.head, snapshot.branchTemplates ?? [DEFAULT_BRANCH_TEMPLATE], (i) => Object.hasOwn(snapshot.tickets, i), snapshot.config, known);
@@ -119,6 +120,23 @@ function startLines(env: NodeJS.ProcessEnv, root: string, team: Posting['autoSta
 }
 
 /**
+ * What stands for "own" where GitHub names no account: a head branch of a ticket that `git config user.email` claimed. Undefined when no ticket is claimed by it, since then no pull request can be told as the
+ * person's.
+ */
+function claimedBy(root: string, claims: () => Readonly<Record<string, string>>, snapshot: () => RepoSnapshot): ReturnType<Claimed> {
+  const email = gitUserEmail(root).toLowerCase();
+  const mine = new Set(email === '' ? [] : Object.entries(claims()).flatMap(([id, by]) => (by.toLowerCase() === email ? [id] : [])));
+  if (mine.size === 0) return undefined;
+  return (pull) => {
+    const { ticket } = factsOf(pull, snapshot());
+    return ticket !== undefined && mine.has(ticket);
+  };
+}
+
+const NO_ACCOUNT = 'GitHub names no account here';
+const NO_OWN = `${NO_ACCOUNT} and no ticket is claimed by your git user.email`;
+
+/**
  * The lines for the repository at `root`, read within `limitMs`. No `gh` call is made when the team set `review.auto_start` to off or its origin is not a github.com repository. `failed` is why a read that was made gave nothing, for the one place that says so;
  * it is left out when `gh` is not installed, which is no trouble to report.
  */
@@ -130,19 +148,26 @@ export function prLines(ctx: PrContext, root: string, limitMs: number): { lines:
     const origin = mayBeOnGitHub(root) ? originOf(root) : undefined;
     const repo = origin === undefined ? undefined : ghRepoOf(origin);
     if (repo === undefined) return { lines: [] };
-    const got = readInbox(root, ctx.env, { repos: [{ slug: repo }, ...declaredRepos(config)], limitMs });
-    if (got === undefined) return { lines: [] };
-    if (!('read' in got)) return got.missing ? { lines: [] } : { lines: [], failed: got.failed };
+    let view: ReturnType<typeof loadClaimView>['view'] | undefined;
+    const claimView = (): ReturnType<typeof loadClaimView>['view'] => (view ??= loadClaimView(root).view);
     // a stage is read where the ticket is worked: a checkout's own files do not hold the records of a ticket worked on its branch elsewhere, so only a claim view is taken as it was loaded
     let loaded: RepoSnapshot | undefined = root === ctx.root && ctx.claimRefs !== undefined ? ctx.snapshot : undefined;
-    const snapshot = (): RepoSnapshot => (loaded ??= loadSnapshot(loadClaimView(root).view));
+    const snapshot = (): RepoSnapshot => (loaded ??= loadSnapshot(claimView()));
+    const claimed = (): ReturnType<Claimed> => claimedBy(root, () => claimView().claims ?? {}, snapshot);
+    const got = readInbox(root, ctx.env, { repos: [{ slug: repo }, ...declaredRepos(config)], limitMs, claimed });
+    if (got === undefined) return { lines: [] };
+    if (!('read' in got)) return got.missing ? { lines: [] } : { lines: [], failed: got.failed };
+    // set by a cloud session: there it is a line of every read, elsewhere the dashboard alone says it
+    const cloud = ctx.env.CLAUDE_CODE_REMOTE === 'true';
+    if (got.untold === 'all') return cloud ? { lines: [`pull requests: not read (${NO_OWN})`] } : { lines: [], failed: NO_OWN };
+    const unasked = got.untold === 'reviews' && cloud ? [`review requests: not read (${NO_ACCOUNT})`] : [];
     let held: ReturnType<typeof heldOf> | undefined;
     const facts = (pull: InboxPull): PullFacts => {
       const known = factsOf(pull, snapshot());
       // `accord pr reply` holds drafts for the pull requests of this repository only
       return pull.repo === undefined ? { ...known, held: (held ??= heldOf(root)).get(`${repo}#${pull.number}`) } : known;
     };
-    return { lines: [...inboxLines(got.read, facts), ...startLines(ctx.env, root, team, got.read, facts, snapshot)] };
+    return { lines: [...inboxLines(got.read, facts), ...unasked, ...startLines(ctx.env, root, team, got.read, facts, snapshot)] };
   } catch {
     return { lines: [] };
   }

@@ -32,7 +32,7 @@ const whole = (v: unknown): number => (typeof v === 'number' && Number.isSafeInt
 const absent = <T>(v: unknown, read: (v: unknown) => T): T | undefined => (v === null || v === undefined ? undefined : read(v));
 
 /** One object per line. The parser quotes what it could not read, and that is text from GitHub, so its message is replaced. */
-function rows(answer: string): Json[] {
+export function rows(answer: string): Json[] {
   return answer
     .split('\n')
     .filter((line) => line.trim() !== '')
@@ -48,7 +48,7 @@ function rows(answer: string): Json[] {
 }
 
 /** The login `gh` acts as: one line of a login's characters, anything else is a failed read. */
-function loginOf(answer: string): string {
+export function loginOf(answer: string): string {
   const login = answer.trim();
   return /^[A-Za-z0-9._[\]-]{1,100}$/.test(login) ? login : bad();
 }
@@ -78,6 +78,15 @@ function threadStates(answer: string): RawThread[] {
   });
 }
 
+/** Every review, inline comment and conversation comment of one pull request over REST, each list to its last page. Throws what `gh` throws, and for a line of another shape. */
+export function readLists(gh: (args: string[]) => string, repo: string, n: number): Pick<RawFeedback, 'reviews' | 'inline' | 'comments'> {
+  const list = (path: string, jq: string): Json[] => rows(gh(['api', `repos/${repo}/${path}`, '--paginate', '--jq', jq]));
+  const reviews = list(`pulls/${n}/reviews`, REVIEWS_JQ).map(reviewOf);
+  const inline = list(`pulls/${n}/comments`, INLINE_JQ).map(inlineOf);
+  const comments = list(`issues/${n}/comments`, COMMENTS_JQ).map((row) => noteOf(row, 'created_at'));
+  return { reviews, inline, comments };
+}
+
 /** What the same read says about the pull request itself: who `gh` acts as, who opened it, and the branch and repository its head is on. `author` and `from` are empty for a deleted account or repository. */
 export interface PullRead {
   viewer: string;
@@ -89,7 +98,6 @@ export interface PullRead {
 /** The feedback of pull request `n` of `repo` (`<owner>/<repo>` that passed the checks of a link or of `ghRepoOf`), or the first line of why it was not read. Reads only. */
 export function readFeedback(root: string, env: NodeJS.ProcessEnv, repo: string, n: number): { feedback: PrFeedback; pull: PullRead } | { failed: string } {
   const gh = (args: string[]): string => ghRun(root, args, env);
-  const list = (path: string, jq: string): Json[] => rows(gh(['api', `repos/${repo}/${path}`, '--paginate', '--jq', jq]));
   try {
     const viewer = loginOf(gh(['api', 'user', '--jq', '.login']));
     const [pull, ...rest] = rows(gh(['api', `repos/${repo}/pulls/${n}`, '--jq', PULL_JQ]));
@@ -97,9 +105,7 @@ export function readFeedback(root: string, env: NodeJS.ProcessEnv, repo: string,
     const head = text(pull.head);
     if (!FULL_SHA.test(head)) bad();
     const state: RawFeedback['state'] = flag(pull.merged) ? 'merged' : text(pull.state) === 'open' ? 'open' : 'closed';
-    const reviews = list(`pulls/${n}/reviews`, REVIEWS_JQ).map(reviewOf);
-    const inline = list(`pulls/${n}/comments`, INLINE_JQ).map(inlineOf);
-    const comments = list(`issues/${n}/comments`, COMMENTS_JQ).map((row) => noteOf(row, 'created_at'));
+    const { reviews, inline, comments } = readLists(gh, repo, n);
     // the states are read after the comments, so a thread opened in between has its state and no comment, and is left for the next read
     const [owner, name] = repo.split('/');
     const threads = threadStates(gh(['api', 'graphql', '--paginate', '-f', `owner=${owner}`, '-f', `name=${name}`, '-f', `query=${threadsQuery(n)}`, '--jq', THREADS_JQ]));

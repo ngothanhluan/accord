@@ -116,12 +116,14 @@ it('risk:regression the file lists threads, reviews with text and conversation c
   ]);
 });
 
-it('risk:regression a thread whose first comment was deleted keeps the state GitHub holds for it, and one with no state read is open', () => {
+it('risk:regression a thread whose first comment was deleted keeps the state GitHub holds for it, and one with no state read is unknown, neither open nor resolved', () => {
   const replies = [inline(102, dana, 11, 'a reply', { replyTo: 101 }), inline(103, lee, 12, 'another', { replyTo: 101 })];
   const [joined] = of({ inline: replies, threads: [{ id: 'T102', first: 102, resolved: true, outdated: false, canResolve: true }] }).threads;
   expect([joined.item.ref, joined.item.last, joined.id, joined.isResolved, joined.viewerCanResolve]).toEqual(['discussion_r102', 103, 'T102', true, true]);
   const [unknown] = of({ inline: replies }).threads;
   expect([unknown.id, unknown.isResolved, unknown.viewerCanResolve]).toEqual([undefined, false, false]);
+  expect([unknown.item.resolved, unknown.item.outdated]).toEqual(['unknown', undefined]);
+  expect(feedbackFile(of({ inline: replies }))).toContain('## item 1: discussion_r102 (thread, unknown, person, unhandled)');
 });
 
 describe('risk:complex-branching who approved and who asked for changes', () => {
@@ -223,7 +225,7 @@ it('risk:security a body that imitates the file, holds control characters or run
       `dana, ${at(3)}:`,
       '> after',
       '',
-      '## item 4: discussion_r101 (thread, open, person, unhandled)',
+      '## item 4: discussion_r101 (thread, unknown, person, unhandled)',
       'key: discussion_r101:101',
       link('discussion_r101'),
       'at: src/a<U+000A>## item 9.ts:7',

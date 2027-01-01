@@ -175,8 +175,8 @@ function post(place: Place, draft: Draft, text: string): Sent {
 
 /**
  * The resolve step of a reply into a thread; nothing for a reply on the conversation. `before` is the read the reply was judged on, and `sent` the reply on GitHub, absent when it was not posted. The rule is asked
- * first with what only a second read can tell taken as given, so GitHub is read again only for a thread that could be resolved: then right before the call, and the thread must hold nothing but what was judged and
- * the reply, which is its newest comment. Comments are told apart by their ids, since the reply itself changes the mark of the thread's texts.
+ * first with what only a second read can tell taken as given, so GitHub is read again only for a thread that could be resolved: then right before the call. The comments up to the judged one must still bear the mark of
+ * the item's key, so that an edit of one keeps the thread open, and the thread must hold nothing after them but the reply, told by its id.
  */
 function closeThread(place: Place, before: PrFeedback, posting: Posting, draft: Draft, sent?: Sent): void {
   const [ref] = refsOf(draft);
@@ -189,7 +189,9 @@ function closeThread(place: Place, before: PrFeedback, posting: Posting, draft: 
   if (thread.isResolved) return already();
 
   // the comments up to the judged one: a reply this account posted since is not the thread's author
-  const judged = thread.notes.slice(0, thread.notes.findIndex((note) => note.id === itemKey(draft.keys[0])?.last) + 1);
+  const key = itemKey(draft.keys[0]);
+  const upToJudged = (notes: readonly FeedbackNote[]): readonly FeedbackNote[] => notes.slice(0, notes.findIndex((note) => note.id === key?.last) + 1);
+  const judged = upToJudged(thread.notes);
   const facts: ResolveFacts = {
     resolve: posting.resolve,
     kind: draft.kind,
@@ -200,6 +202,7 @@ function closeThread(place: Place, before: PrFeedback, posting: Posting, draft: 
     permitted: true,
     posted: sent !== undefined,
     newest: true,
+    unchanged: true,
     graphql: true,
   };
   const early = resolveRule(facts);
@@ -214,7 +217,7 @@ function closeThread(place: Place, before: PrFeedback, posting: Posting, draft: 
   if (now.isResolved) return already();
   const known = new Set([...judged.map((note) => note.id), sent.id]);
   const newest = now.notes[now.notes.length - 1].id === sent.id && now.notes.every((note) => known.has(note.id));
-  const rule = resolveRule({ ...facts, permitted: now.viewerCanResolve, newest });
+  const rule = resolveRule({ ...facts, permitted: now.viewerCanResolve, newest, unchanged: itemMark(upToJudged(now.notes)) === key?.mark });
   if (!rule.ok) return left(rule.why);
   try {
     resolveThread(ctx.root, ctx.env, repo, now.id);

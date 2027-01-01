@@ -103,6 +103,8 @@ export interface ReviewFacts {
   findings: readonly ReviewFinding[];
   /** This round is one that asks the owner. */
   asks: boolean;
+  /** The first line of the body that no judge was given: it stands outside every finding and belongs to no closing round's list. 0 when there is none. */
+  stray: number;
   judgedHead: string;
   head: string;
   /** The owner saw this body and said yes. */
@@ -113,7 +115,7 @@ export interface ReviewFacts {
 
 const numbered = (numbers: number[]): string => `${numbers.length === 1 ? 'finding' : 'findings'} ${numbers.join(', ')}`;
 
-/** Whether a review goes out. A finding the judge refuted refuses it whatever was said; without a yes only confirmed and new findings of a known repository, on the head that was judged, go out. */
+/** Whether a review goes out. A finding the judge refuted refuses it whatever was said; without a yes only confirmed and new findings of a known repository, on the head that was judged, go out, and no text a judge never saw. */
 export function reviewRule(f: ReviewFacts): Allowed {
   const refuted = f.findings.filter((x) => x.verdict === 'does not hold').map((x) => x.number);
   if (refuted.length > 0) return refused(`the judge says ${numbered(refuted)} ${refuted.length === 1 ? 'does' : 'do'} not hold, so the review is never posted with it`);
@@ -133,6 +135,7 @@ export function reviewRule(f: ReviewFacts): Allowed {
     if (f.repository !== 'this' && f.repository !== 'declared') reasons.push("the pull request is in another repository, so the review waits for the owner's yes");
     if (f.asks) reasons.push("from the third round on the owner decides, so the review waits for the owner's yes");
     if (f.level !== 'post' && f.level !== 'auto') reasons.push(`review.post is ${f.level}, so a review waits for the owner's yes`);
+    if (f.stray !== 0) reasons.push(`line ${f.stray} of the body stands outside every ### Finding section and is no line of a closing round's list, so no judge saw it and the review waits for the owner's yes`);
   }
   return heldBy(reasons, !f.ownerYes && f.attribution !== 'off');
 }
@@ -153,6 +156,8 @@ export interface ResolveFacts {
   /** The reply was posted, and is still the thread's newest comment. */
   posted: boolean;
   newest: boolean;
+  /** The comments up to the judged one still say what was judged: none was edited or taken away. */
+  unchanged: boolean;
   /** The session can reach GraphQL, which alone resolves a thread. */
   graphql: boolean;
 }
@@ -170,6 +175,7 @@ export function resolveRule(f: ResolveFacts): Allowed {
     if (f.record !== 'recorded') reasons.push('accord has no record of the fix');
     if (!f.cites) reasons.push('the reply does not name the fix commit');
   }
+  if (!f.unchanged) reasons.push('a comment of the thread was changed since it was read');
   if (!f.newest) reasons.push('the thread has a newer comment than the reply');
   if (!f.permitted) reasons.push('GitHub says this account may not resolve it');
   return reasons.length === 0 ? { ok: true, attributed: false } : refused(reasons[0]);

@@ -42,6 +42,7 @@ describe('postable', () => {
 
     expect(got).toEqual({
       round: 1,
+      stray: 3,
       findings: [
         { number: 1, verdict: 'holds', manual: false, dup: 'new', labelled: false },
         { number: 2, manual: true, labelled: false },
@@ -87,6 +88,39 @@ describe('postable', () => {
   it('risk:parsing a body of CRLF lines with a byte order mark reads the same', () => {
     const got = read('\uFEFF' + body(finding(1, `reviewed at ${HEAD}`)).replace(/\n/g, '\r\n'));
 
-    expect(got).toEqual({ round: 1, findings: [{ number: 1, manual: false, labelled: true }] });
+    expect(got).toEqual({ round: 1, stray: 0, findings: [{ number: 1, manual: false, labelled: true }] });
+  });
+
+  const strayOf = (text: string): number | string => {
+    const got = read(text);
+    return 'stray' in got ? got.stray : got.problem;
+  };
+
+  it('risk:consent names the first line that stands outside every finding', () => {
+    expect(strayOf(body(finding(1), finding(2)))).toBe(0);
+    expect(strayOf(body('Also: the cache is never cleared.', finding(1)))).toBe(3);
+    const after: [string, string[]][] = [
+      ['a heading of the same level', ['### Also', 'Unjudged.']],
+      ['a higher heading', ['## Notes', 'Unjudged.']],
+      ['an indented heading', ['  ## Notes', 'Unjudged.']],
+      ['a line that only starts with a code span', ['``` js``` is what it uses', '## Notes', 'Unjudged.']],
+      ['an underlined heading', ['Notes', '---', 'Unjudged.']],
+    ];
+    for (const [name, lines] of after) expect(strayOf(body(finding(1), ...lines)), name).toBeGreaterThan(0);
+  });
+
+  it('risk:parsing a heading inside a code block of a finding ends no section', () => {
+    for (const fence of ['```', '~~~', '````']) expect(strayOf(body(finding(1, fence + 'sh', '# install it', '## twice', fence), finding(2))), fence).toBe(0);
+    expect(strayOf(body(finding(1, 'a rule', '', '---', 'more of the finding')))).toBe(0);
+  });
+
+  it('risk:consent a closing round may list what became of the earlier findings, in the shape the threads reviewer answers in', () => {
+    const closing = (line: string, round = 2): number | string => strayOf(body(line, finding(1)).replace('round=1', `round=${round}`));
+    const shaped = ['ADDRESSED src/a.ts:4', '- ADDRESSED `src/a.ts:4`', 'NOT ADDRESSED src/a.ts:9 — the list is still read past its end'];
+
+    expect(shaped.map((line) => closing(line))).toEqual([0, 0, 0]);
+    expect(shaped.map((line) => closing(line, 1))).toEqual([3, 3, 3]);
+    const other = ['ADDRESSED: the earlier one', 'ADDRESSED src/a.ts:4 and the cache is never cleared', 'NOT ADDRESSED src/a.ts:9', 'NOT ADDRESSED — still wrong', 'addressed src/a.ts:4', '## Earlier findings'];
+    expect(other.map((line) => closing(line))).toEqual(other.map(() => 3));
   });
 });

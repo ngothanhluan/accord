@@ -157,7 +157,13 @@ interface Row {
   why: string;
 }
 
+const STRAY = (line: number): string => `line ${line} of the body stands outside every ### Finding section and is no line of a closing round's list, so no judge saw it and the review waits for the owner's yes`;
+const NOTE = 'Also: the cache is never cleared.';
+
 const HELD: Row[] = [
+  { name: 'text stands before the first finding', call: { body: bodyOf(NOTE, '', finding(1), finding(2)) }, why: STRAY(3) },
+  { name: 'text stands under a heading of its own', call: { body: bodyOf(finding(1), finding(2), '## Notes', NOTE) }, why: STRAY(11) },
+  { name: 'a first round lists earlier findings', call: { body: bodyOf('ADDRESSED src/a.ts:4', '', finding(1), finding(2)) }, why: STRAY(3) },
   { name: 'the level is draft', call: { level: 'draft' }, why: "review.post is draft, so a review waits for the owner's yes" },
   { name: 'the repository is neither this one nor declared', call: { pr: 'https://github.com/other/thing/pull/15' }, why: "the pull request is in another repository, so the review waits for the owner's yes" },
   { name: 'a finding is unclear', call: { verdicts: [holds(1), 'item 2: bug — unclear — no test'].join('\n') }, why: `finding 2 is ${WAITS}` },
@@ -179,6 +185,26 @@ it.each(HELD)('risk:consent the review is held when $name', async ({ call = {}, 
   expect([r.code, r.err, first(r.out)]).toEqual([0, '', `held: ${why}`]);
   expect(r.out.split('\n')[1]).toMatch(/^after the yes: accord pr review \S+ --head b{40} --body .+ --verdicts .+ --owner-yes /);
   expect(fake.posts).toEqual([]);
+}, 300_000);
+
+it('risk:regression the list of a closing round goes out without a yes beside the new findings', async () => {
+  const fake = answering({ reviews: [earlier(1)] });
+  const body = bodyOf('ADDRESSED src/a.ts:4', 'NOT ADDRESSED src/b.ts:9 — the list is still read past its end', '', finding(1)).replace('round=1', 'round=2');
+
+  const r = await review({ body, verdicts: [holds(1), 'item 1: dup — new — x'].join('\n') });
+
+  expect([r.code, r.out]).toEqual([0, `posted: ${LINK}#pullrequestreview-777\n`]);
+  expect(fake.posts).toHaveLength(1);
+}, 300_000);
+
+it("risk:consent with the owner's yes a body with text outside its findings goes out as they saw it", async () => {
+  const fake = answering();
+  const body = bodyOf(NOTE, '', finding(1), finding(2));
+
+  const r = await review({ body, more: ['--owner-yes'] });
+
+  expect([r.code, r.out]).toEqual([0, `posted: ${LINK}#pullrequestreview-777\n`]);
+  expect(fake.posts.map((p) => p.body)).toEqual([body.trimEnd() + '\n']);
 }, 300_000);
 
 it("risk:consent with the owner's yes the review goes out as they saw it, without the attribution line", async () => {

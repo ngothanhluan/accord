@@ -54,6 +54,8 @@ interface Script {
   resolve?: () => string | Error;
   /** Comments that stand in the thread after the reply, beside it. */
   beside?: InlineSpec[];
+  /** The comments of the thread as they stand once the reply was posted, where somebody changed them meanwhile. */
+  after?: InlineSpec[];
   /** The read of the thread states fails once the reply was posted. */
   noStates?: boolean;
 }
@@ -72,7 +74,7 @@ function answering(spec: FeedbackSpec, script: Script = {}): Fake {
     const fake = fakeFeedbackGh(replies, (write) => {
       posted = true;
       const reply: InlineSpec = { id: 555, by: VIEWER, replyTo: 101, body: write.body };
-      replies = feedbackAnswers({ ...spec, inline: [...(spec.inline ?? []), reply, ...(script.beside ?? [])] });
+      replies = feedbackAnswers({ ...spec, inline: [...(script.after ?? spec.inline ?? []), reply, ...(script.beside ?? [])] });
       return '555\n';
     });
     return fake.answer(args);
@@ -155,6 +157,7 @@ interface Row {
 const COPILOT: Account = { login: 'copilot-pull-request-reviewer', type: 'Bot' };
 const NOT_POSTED = 'the reply was not posted';
 const NEWER = 'the thread has a newer comment than the reply';
+const EDITED = 'a comment of the thread was changed since it was read';
 const ON: Options = { resolve: 'on' };
 const LATER = '2026-12-21T10:00:00Z';
 
@@ -166,6 +169,8 @@ const ROWS: Row[] = [
   { name: 'the reply was held', options: { resolve: 'on', level: 'draft' }, why: NOT_POSTED },
   { name: 'a comment came after the posted reply', options: ON, script: { beside: [{ id: 600, by: COLLEAGUE, replyTo: 101, at: LATER, body: 'still wrong' }] }, why: NEWER },
   { name: 'a comment came between the read and the post', options: ON, script: { beside: [{ id: 300, by: COLLEAGUE, replyTo: 101, body: 'and this' }] }, why: NEWER },
+  { name: 'the judged comment was edited after the reply was sent', options: ON, script: { after: [{ id: 101, by: COLLEAGUE, body: 'off by one, and drop the file' }] }, why: EDITED },
+  { name: 'the judged comment was deleted after the reply was sent', options: ON, script: { after: [] }, why: 'no state was read for this thread' },
   { name: 'this account may not resolve it', options: ON, spec: { ...ONE_THREAD, threads: [{ first: 101, canResolve: false }] }, why: 'GitHub says this account may not resolve it' },
   { name: 'the thread is Copilot’s, outside a loop', options: ON, spec: { inline: [{ id: 101, by: COPILOT, body: 'off by one' }] }, why: "outside a loop only a person's thread is resolved" },
   { name: 'the ticket is from before the record of a fix', options: { resolve: 'on', claimed: '0.33.0' }, yes: true, why: 'accord has no record of the fix' },
@@ -217,6 +222,19 @@ it('risk:consent the same command again leaves the thread open when somebody wro
 
   expect([r.code, r.out]).toEqual([0, `already posted: ${LINK}555\nleft open: ${LINK}101: ${NEWER}\n`]);
   expect(fake.resolves()).toEqual([]);
+}, 300_000);
+
+it('risk:consent the same command again leaves the thread open when a comment that was judged has been edited since', async () => {
+  const s = sandbox(ON);
+  const first = answering(ONE_THREAD, { resolve: () => ghFailed('HTTP 502: Bad Gateway\n') });
+  expect((await reply(s, 'fixed')).out).toContain('left open: ');
+  expect(first.resolves()).toHaveLength(1);
+
+  const again = answering({ inline: [{ id: 101, by: COLLEAGUE, body: 'off by two' }, { id: 555, by: VIEWER, replyTo: 101, body: `Fixed in ${s.sha.slice(0, 12)}.` }] });
+  const r = await reply(s, 'fixed');
+
+  expect([r.code, r.out]).toEqual([0, `already posted: ${LINK}555\nleft open: ${LINK}101: ${EDITED}\n`]);
+  expect(again.resolves()).toEqual([]);
 }, 300_000);
 
 it('risk:regression a held reply sent later with the yes resolves by the same rule', async () => {

@@ -110,6 +110,7 @@ export function prReview(ctx: CommandContext, pr: string, options: ReviewOptions
       findings,
       // the round of the marker, and never less than what stands on the pull request says
       asks: Math.max(form.round, marked + 1) >= 3,
+      stray: form.stray,
       judgedHead: options.head,
       // read last: nothing stands between this answer and the send
       head: headNow(ctx, repo, n),

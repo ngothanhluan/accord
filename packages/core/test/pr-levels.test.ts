@@ -129,6 +129,7 @@ const reviewFacts = ([level, repository, asks, head, yes, named, body]: string[]
     head: head === 'same' ? OLD : head === 'moved' ? NEW : '',
     ownerYes: yes === 'yes',
     named: named === 'named' ? BODIES[body].map((f) => f.number) : [],
+    stray: 0,
   }) as ReviewFacts;
 
 // level ; repository ; round ; head ; the owner's yes ; numbers the owner named ; body
@@ -146,6 +147,15 @@ describe('reviewRule', () => {
     const { wrong, count } = judge(reviewTable, (row) => reviewRule(reviewFacts(row)), REVIEW_ALLOWED, REVIEW_REFUSED);
     expect(wrong.slice(0, 10)).toEqual([]);
     expect([reviewTable.length, count.allowed, count.held, count.refused]).toEqual([6144, 736, 4640, 768]);
+  });
+
+  it('risk:consent text no judge saw holds every review that would go out without a yes, and changes nothing else', () => {
+    const wrong = reviewTable.filter((row) => {
+      const seen = outcome(reviewRule(reviewFacts(row)));
+      return outcome(reviewRule({ ...reviewFacts(row), stray: 3 })) !== (seen === 'allowed' && row[4] === 'noyes' ? 'held' : seen);
+    });
+    expect(wrong.slice(0, 10)).toEqual([]);
+    expect(reviewRule({ ...reviewFacts(['auto', 'this', 'quiet', 'same', 'noyes', 'nonenamed', 'good']), stray: 7 })).toEqual({ ok: false, hold: true, why: expect.stringContaining('line 7') });
   });
 
   it('a review is attributed exactly when the owner did not see the text and the switch is on', () => {
@@ -209,6 +219,7 @@ const resolveTable = rows(
 
 const resolveFacts = ([resolve, kind, who, record, cites, permitted, loop, posted, newest, graphql]: string[]): ResolveFacts =>
   ({
+    unchanged: true,
     resolve,
     kind,
     who,
@@ -228,6 +239,10 @@ const RESOLVE_ALLOWED = [
 ];
 
 describe('resolveRule', () => {
+  it('risk:consent a thread whose judged comments were changed is never resolved', () => {
+    expect(resolveTable.filter((row) => resolveRule({ ...resolveFacts(row), unchanged: false }).ok)).toEqual([]);
+  });
+
   it('risk:consent every combination gives the outcome of the table, and what it does not allow is left open, with nothing waiting for a yes', () => {
     const wrong: string[] = [];
     let allowed = 0;

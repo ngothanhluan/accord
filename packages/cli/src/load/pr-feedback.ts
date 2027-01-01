@@ -1,0 +1,102 @@
+// Every review, inline comment, conversation comment and thread state of one pull request. The bodies come from REST, which also works where GraphQL is refused; only the thread states need GraphQL. Every list is read to
+// its last page, each line is checked, and any call or line that fails makes the whole read fail: half a list is never taken for the whole one.
+import { feedbackOf } from '@accord-dev/accord-core';
+import type { Author, PrFeedback, RawFeedback, RawInline, RawNote, RawReview, RawThread } from '@accord-dev/accord-core';
+import { ghFirstLine, ghRun } from './gh.js';
+
+// `--jq` prints one object per line, page after page; only the fields read are asked for
+const WRITTEN = 'author_association, user: (if .user == null then null else {login: .user.login, type: .user.type} end)';
+const PULL_JQ = '{number: .number, state: .state, merged: (.merged // false), head: .head.sha}';
+const REVIEWS_JQ = `.[] | {id, state, body, submitted_at, ${WRITTEN}}`;
+const INLINE_JQ = `.[] | {id, in_reply_to_id, body, path, line, original_line, created_at, ${WRITTEN}}`;
+const COMMENTS_JQ = `.[] | {id, body, created_at, ${WRITTEN}}`;
+const THREADS_JQ = '.data.repository.pullRequest.reviewThreads.nodes[] | {id, isResolved, isOutdated, viewerCanResolve, first: .comments.nodes[0].databaseId}';
+
+/** `gh api graphql --paginate` follows `pageInfo` with `$endCursor`. The number is written into the query, since a typed variable would need `-F`, which reads `@file`; it is digits only. */
+const threadsQuery = (n: number): string => `query($owner:String!,$name:String!,$endCursor:String){
+  repository(owner:$owner,name:$name){pullRequest(number:${n}){
+    reviewThreads(first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{id isResolved isOutdated viewerCanResolve comments(first:1){nodes{databaseId}}}}
+  }}
+}`;
+
+type Json = Record<string, unknown>;
+
+function bad(): never {
+  throw new Error('gh printed an unexpected answer');
+}
+const object = (v: unknown): Json => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Json) : bad());
+const text = (v: unknown): string => (typeof v === 'string' ? v : bad());
+const flag = (v: unknown): boolean => (typeof v === 'boolean' ? v : bad());
+const whole = (v: unknown): number => (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : bad());
+/** A value GitHub leaves out or answers null for: a review or a comment with no text, a comment on a whole file, a review not yet submitted. */
+const absent = <T>(v: unknown, read: (v: unknown) => T): T | undefined => (v === null || v === undefined ? undefined : read(v));
+
+/** One object per line. The parser quotes what it could not read, and that is text from GitHub, so its message is replaced. */
+function rows(answer: string): Json[] {
+  return answer
+    .split('\n')
+    .filter((line) => line.trim() !== '')
+    .map((line) => {
+      let value: unknown;
+      try {
+        value = JSON.parse(line);
+      } catch {
+        return bad();
+      }
+      return object(value);
+    });
+}
+
+/** The login `gh` acts as: one line of a login's characters, anything else is a failed read. */
+function loginOf(answer: string): string {
+  const login = answer.trim();
+  return /^[A-Za-z0-9._[\]-]{1,100}$/.test(login) ? login : bad();
+}
+
+function authorOf(row: Json): Author | null {
+  if (row.user === null) return null;
+  const user = object(row.user);
+  return { login: text(user.login), bot: text(user.type) === 'Bot', association: text(row.author_association) };
+}
+
+const noteOf = (row: Json, date: 'created_at' | 'submitted_at'): RawNote => ({ id: whole(row.id), author: authorOf(row), at: absent(row[date], text) ?? '', body: absent(row.body, text) ?? '' });
+
+function inlineOf(row: Json): RawInline {
+  const replyTo = absent(row.in_reply_to_id, whole);
+  // an outdated comment has no line in today's diff and keeps the one it was written on
+  const line = absent(row.line, whole) ?? absent(row.original_line, whole);
+  return { ...noteOf(row, 'created_at'), ...(replyTo === undefined ? {} : { replyTo }), path: text(row.path), ...(line === undefined ? {} : { line }) };
+}
+
+const reviewOf = (row: Json): RawReview => ({ ...noteOf(row, 'submitted_at'), state: text(row.state) });
+
+/** A thread that holds no comment has nothing to be joined with. */
+function threadStates(answer: string): RawThread[] {
+  return rows(answer).flatMap((row) => {
+    const first = absent(row.first, whole);
+    return first === undefined ? [] : [{ id: text(row.id), first, resolved: flag(row.isResolved), outdated: flag(row.isOutdated), canResolve: flag(row.viewerCanResolve) }];
+  });
+}
+
+/** The feedback of pull request `n` of `repo` (`<owner>/<repo>` that passed the checks of a link or of `ghRepoOf`), or the first line of why it was not read. Reads only. */
+export function readFeedback(root: string, env: NodeJS.ProcessEnv, repo: string, n: number): { feedback: PrFeedback } | { failed: string } {
+  const gh = (args: string[]): string => ghRun(root, args, env);
+  const list = (path: string, jq: string): Json[] => rows(gh(['api', `repos/${repo}/${path}`, '--paginate', '--jq', jq]));
+  try {
+    const viewer = loginOf(gh(['api', 'user', '--jq', '.login']));
+    const [pull, ...rest] = rows(gh(['api', `repos/${repo}/pulls/${n}`, '--jq', PULL_JQ]));
+    if (pull === undefined || rest.length > 0 || whole(pull.number) !== n) bad();
+    const head = text(pull.head);
+    if (!/^[0-9a-f]{40,64}$/.test(head)) bad();
+    const state: RawFeedback['state'] = flag(pull.merged) ? 'merged' : text(pull.state) === 'open' ? 'open' : 'closed';
+    const reviews = list(`pulls/${n}/reviews`, REVIEWS_JQ).map(reviewOf);
+    const inline = list(`pulls/${n}/comments`, INLINE_JQ).map(inlineOf);
+    const comments = list(`issues/${n}/comments`, COMMENTS_JQ).map((row) => noteOf(row, 'created_at'));
+    // the states are read after the comments, so a thread opened in between has its state and no comment, and is left for the next read
+    const [owner, name] = repo.split('/');
+    const threads = threadStates(gh(['api', 'graphql', '--paginate', '-f', `owner=${owner}`, '-f', `name=${name}`, '-f', `query=${threadsQuery(n)}`, '--jq', THREADS_JQ]));
+    return { feedback: feedbackOf({ repo, number: n, head, state, reviews, inline, comments, threads }, viewer) };
+  } catch (e) {
+    return { failed: ghFirstLine(e) };
+  }
+}

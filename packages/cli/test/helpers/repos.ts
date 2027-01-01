@@ -23,6 +23,9 @@ export const TOOLS_URL = 'https://github.com/acme/tools.git';
 
 const posix = (p: string): string => p.replace(/\\/g, '/');
 
+// A session start reads the open pull requests of a github.com origin with `gh`, and SVC_URL is one: a `gh` that a test of these sandboxes does not intercept is aimed at a host that cannot exist, so it never reaches GitHub.
+process.env.GH_HOST = 'github.invalid';
+
 export interface Repos {
   /** The folder holding both clones, the parent of the main checkout. */
   parent: string;

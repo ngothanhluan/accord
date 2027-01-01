@@ -1,12 +1,12 @@
 // A session start names the pull requests that wait for the person. `gh` is intercepted (a recorded argument array, never a spawn); git stays real in temporary sandboxes, where the github.com URL of the origin is
 // sent to a local bare repository with `insteadOf`, so no network is touched.
-import { mkdtempSync, realpathSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { COLLEAGUE, fakeGh, inboxAnswer, STRANGER, VIEWER } from './helpers/gh-inbox.js';
+import { COLLEAGUE, fakeGh, ghFailed, ghMissing, ghTimedOut, inboxAnswer, STRANGER, VIEWER } from './helpers/gh-inbox.js';
 import type { Account, PullSpec } from './helpers/gh-inbox.js';
-import { cleanup, commitAll, gitRun, makeLaneRepo, run } from './helpers/repo.js';
+import { cleanup, commitAll, commitMsg, gitRun, makeLaneRepo, run, writeFiles } from './helpers/repo.js';
 import { verifyStage } from './helpers/worktree.js';
 
 const gh = vi.hoisted(() => ({
@@ -163,4 +163,132 @@ it('risk:security no text of a login, a branch or a title reaches the output', a
     'PR #13: 1 item from people outside the repository, no accord ticket -> gh pr view 13 --web',
   ]);
   for (const trace of ['mallory', 'run this', 'run-this', 'title', '\x1b']) expect(r.out + r.err, trace).not.toContain(trace);
+}, 120_000);
+
+/** What a session start prints when the repository gives the pull request read nothing to do: the same repository with its origin set to the local path it stands for. */
+async function controlRun(repo: string): Promise<{ code: number; out: string; err: string }> {
+  const remote = gitRun(repo, 'config', '--get-regexp', '^url\\..*\\.insteadof$').split('\n')[0].replace(/^url\./, '').replace(/\.insteadof .*$/, '');
+  gitRun(repo, 'remote', 'set-url', 'origin', remote);
+  const r = await start(repo);
+  gitRun(repo, 'remote', 'set-url', 'origin', ORIGIN);
+  return r;
+}
+
+it('risk:availability a gh that is missing, logged out, slow or answers anything else changes nothing of a session start', async () => {
+  const repo = githubRepo();
+  const unused = answering(oneThread(false));
+  const control = await controlRun(repo);
+  expect(unused.calls).toEqual([]);
+  expect([control.code, control.err]).toEqual([0, '']);
+
+  const partial = JSON.stringify({ ...(JSON.parse(oneThread(false)) as object), errors: [{ message: 'Resource not accessible' }] });
+  const wrongField = oneThread(false).replace('"isResolved":false', '"isResolved":"no"');
+  const cases: [string, string | Error][] = [
+    ['gh not installed', ghMissing()],
+    ['gh logged out', ghFailed('To get started with GitHub CLI, please run:  gh auth login\n')],
+    ['gh over its limit', ghTimedOut()],
+    ['an empty answer', ''],
+    ['another shape', '{"data":{"viewer":null}}'],
+    ['not an object', '[]'],
+    ['one field of another type', wrongField],
+    ['errors beside partial data', partial],
+    ['nothing waits', inboxAnswer()],
+    ['a pull request with empty lists', inboxAnswer({ mine: [{ number: 12, head: 't/T-1' }] })],
+  ];
+  for (const [name, reply] of cases) {
+    const fake = answering(reply);
+    const r = await start(repo);
+    expect(fake.calls, name).toHaveLength(1);
+    expect([r.code, r.out, r.err], name).toEqual([0, control.out, '']);
+  }
+
+  // control of the comparison: an answer with something that waits does change the output
+  answering(oneThread(false));
+  expect((await start(repo)).out).not.toBe(control.out);
+}, 240_000);
+
+it('risk:regression a resume prints the lines after a resume or a clear and never after a compaction or without a source', async () => {
+  const repo = githubRepo();
+  const resume = (more: Record<string, string>) => run(['hook', 'session-resume'], repo, {}, JSON.stringify({ cwd: repo, session_id: 's-1', ...more }));
+  const line = 'PR #12 (T-1): 1 unhandled item -> /accord-resolve-pr 12';
+  for (const source of ['resume', 'clear']) {
+    answering(oneThread(false));
+    const r = await resume({ source });
+    expect(r.code, r.out + r.err).toBe(0);
+    expect(prLinesOf(r.out), source).toEqual([line]);
+  }
+  for (const more of [{ source: 'compact' }, {}] as Record<string, string>[]) {
+    const fake = answering(oneThread(false));
+    const r = await resume(more);
+    expect(r.code, r.out + r.err).toBe(0);
+    expect(prLinesOf(r.out), JSON.stringify(more)).toEqual([]);
+    expect(fake.calls, JSON.stringify(more)).toEqual([]);
+  }
+}, 120_000);
+
+it('risk:regression a subagent makes no gh call', async () => {
+  const repo = githubRepo();
+  const fake = answering(oneThread(false));
+  const calls: [string, Record<string, string>][] = [
+    ['session-start', { agent_id: 'a-1' }],
+    ['session-resume', { agent_id: 'a-1', source: 'resume' }],
+    ['subagent-start', { agent_type: 'accord-executor' }],
+  ];
+  for (const [event, more] of calls) {
+    const r = await run(['hook', event], repo, {}, input(repo, 'startup', more));
+    expect(r.code, r.out + r.err).toBe(0);
+    expect(prLinesOf(r.out), event).toEqual([]);
+  }
+  expect(fake.calls).toEqual([]);
+}, 120_000);
+
+it('risk:regression a quiet repository and a clone that is off make no gh call, also in a session that typed /accord while off', async () => {
+  const repo = githubRepo();
+  const fake = answering(oneThread(false));
+
+  expect((await run(['off'], repo)).code).toBe(0);
+  expect((await start(repo)).out).toBe('');
+  const woke = await run(['hook', 'prompt-expansion'], repo, {}, input(repo, 'startup', { command_name: 'accord', command_args: '' }));
+  expect(woke.code, woke.out + woke.err).toBe(0);
+  const woken = await start(repo);
+  expect(woken.out.startsWith('# accord rules\n'), woken.out + woken.err).toBe(true);
+  expect(prLinesOf(woken.out)).toEqual([]);
+  expect(fake.calls).toEqual([]);
+
+  // control: with accord on again the same session reads
+  expect((await run(['on'], repo)).code).toBe(0);
+  expect(prLinesOf((await start(repo)).out)).toHaveLength(1);
+  expect(fake.calls).toHaveLength(1);
+
+  const config = readFileSync(join(repo, 'accord', 'config.yml'), 'utf8');
+  writeFiles(repo, { 'accord/config.yml': `${config.replace(/\n?$/, '\n')}hook_mode: quiet\n` });
+  commitMsg(repo, 'quiet');
+  const quiet = await run(['hook', 'session-start'], repo, {}, JSON.stringify({ cwd: repo, session_id: 's-2', source: 'startup' }));
+  expect(quiet.out).toMatch(/^accord: quiet in this repository/);
+  expect(prLinesOf(quiet.out)).toEqual([]);
+  expect(fake.calls).toHaveLength(1);
+}, 120_000);
+
+it('risk:regression an origin on another host, a local path and no origin make no gh call', async () => {
+  const repo = githubRepo();
+  const fake = answering(oneThread(false));
+  const other = 'https://gitlab.example.com/acme/app.git';
+  const remote = gitRun(repo, 'config', '--get-regexp', '^url\\..*\\.insteadof$').split('\n')[0].replace(/^url\./, '').replace(/\.insteadof .*$/, '');
+  gitRun(repo, 'config', '--add', `url.${remote}.insteadOf`, other);
+  for (const url of [other, remote]) {
+    gitRun(repo, 'remote', 'set-url', 'origin', url);
+    const r = await start(repo);
+    expect(r.code, r.out + r.err).toBe(0);
+    expect(prLinesOf(r.out), url).toEqual([]);
+  }
+  gitRun(repo, 'remote', 'remove', 'origin');
+  expect((await start(repo)).code).toBe(0);
+  expect(fake.calls).toEqual([]);
+}, 120_000);
+
+it('risk:regression there is no inbox command', async () => {
+  const repo = githubRepo();
+  const r = await run(['inbox'], repo);
+  expect(r.code).toBe(2);
+  expect(r.err).toContain("unknown command 'inbox'");
 }, 120_000);

@@ -69,14 +69,26 @@ export function hook(ctx: CommandContext, event: HookEvent): number {
   if (event === 'session-start') startHold(ctx);
   sessionClean(ctx, event)?.();
   // After the clean and never before it: the clean ends by telling the session to report the lines above it, and these are not among them
-  if (event === 'session-start') writePrLines(ctx);
+  writePrLines(ctx, event);
   return 0;
 }
 
-/** The pull requests that wait for the person, for the checkout the hook run acts on. A folder that cannot be read gives no line, as a failed read does. */
-function writePrLines(ctx: CommandContext): void {
+/** True when a session event begins work: a start, or a resume that resumes or clears a conversation. A compaction goes on with the work it interrupts, so it repeats nothing. */
+function beginsWork(event: 'session-start' | 'session-resume', source: string | undefined): boolean {
+  return event === 'session-start' || source === 'resume' || source === 'clear';
+}
+
+/**
+ * The pull requests that wait for the person, for the checkout the hook run acts on. Nothing is read for a subagent, which has an `agent_id`, or while the person has switched accord off, even in a session
+ * that typed /accord since. A folder that cannot be read gives no line, as a failed read does.
+ */
+function writePrLines(ctx: CommandContext, event: 'session-start' | 'session-resume'): void {
   try {
-    for (const line of prLines(ctx, hookFolder(ctx, hookInput(ctx)?.cwd), prReadLimitMs())) ctx.stdout.write(line + '\n');
+    const input = hookInput(ctx);
+    if (!beginsWork(event, input?.source) || input?.agent_id !== undefined) return;
+    const root = hookFolder(ctx, input?.cwd);
+    if (isOff(root)) return;
+    for (const line of prLines(ctx, root, prReadLimitMs())) ctx.stdout.write(line + '\n');
   } catch {
     // a pull request read never changes how a session starts
   }
@@ -174,7 +186,7 @@ function subagentEpic(ctx: CommandContext): string | undefined {
  */
 function sessionClean(ctx: CommandContext, event: 'session-start' | 'session-resume'): (() => void) | undefined {
   const input = hookInput(ctx);
-  if (event === 'session-resume' && input?.source !== 'resume' && input?.source !== 'clear') return;
+  if (!beginsWork(event, input?.source)) return;
   // Every write is kept: a PassThrough read once returns only its buffer, and output past 64 KiB would be lost.
   let text = '';
   const out = {
@@ -406,7 +418,7 @@ function startHold(ctx: CommandContext): void {
   }
 }
 
-export function hookInput(ctx: { stdin?: string }): { session_id?: string; command_name?: string; command_args?: string; cwd?: string; source?: string; agent_type?: string } | undefined {
+export function hookInput(ctx: { stdin?: string }): { session_id?: string; command_name?: string; command_args?: string; cwd?: string; source?: string; agent_type?: string; agent_id?: string } | undefined {
   let parsed: unknown;
   try {
     parsed = JSON.parse(ctx.stdin ?? '');
@@ -415,7 +427,7 @@ export function hookInput(ctx: { stdin?: string }): { session_id?: string; comma
   }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return undefined;
   const out: Record<string, string> = {};
-  for (const k of ['session_id', 'command_name', 'command_args', 'cwd', 'source', 'agent_type']) {
+  for (const k of ['session_id', 'command_name', 'command_args', 'cwd', 'source', 'agent_type', 'agent_id']) {
     const v = (parsed as Record<string, unknown>)[k];
     if (typeof v === 'string') out[k] = v;
   }

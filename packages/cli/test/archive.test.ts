@@ -79,7 +79,7 @@ it('risk:regression a done ticket and its folder move on a pushed branch as rena
   expect(leftovers()).toEqual(before);
 }, 120_000);
 
-it('risk:regression a second run while the branch is on origin exits 2 naming the delete command and pushes nothing', async () => {
+it('risk:regression a second run while the unmerged branch is on origin exits 2 naming no delete command and pushes nothing', async () => {
   const c = cloneWith((root) => writeDoneFolder(root, 'A-1', doneText));
   const first = await run(['archive'], c.root);
   expect(first.code, first.out + first.err).toBe(0);
@@ -87,7 +87,8 @@ it('risk:regression a second run while the branch is on origin exits 2 naming th
   const tip = gitRun(c.remote, 'rev-parse', `archive/${today}`);
   const r = await run(['archive'], c.root);
   expect(r.code).toBe(2);
-  expect(r.err).toContain(`git push origin --delete archive/${today}`);
+  expect(r.err).toContain(`archive/${today} already exists on origin and the default branch does not hold it - merge or close its pull request, or ask whoever pushed it, then try again`);
+  expect(r.err).not.toContain('--delete');
   expect(r.err).toContain('nothing was written or pushed');
   expect(remoteBranches(c)).toEqual(branches);
   expect(gitRun(c.remote, 'rev-parse', `archive/${today}`)).toBe(tip);

@@ -11,7 +11,7 @@ import { gitDefaultRef, gitFilesAt, UsageError } from '../load/fs.js';
 import { shown } from '../load/script-trust.js';
 import type { CommandContext } from '../run.js';
 import { existingBranchRefusal, forgetRegistration } from './queue.js';
-import { git, gitNoPrompt, gitOk } from './worktree.js';
+import { git, gitNoPrompt, gitOk, originTaken } from './worktree.js';
 
 /** The closing phrase of every refusal made before anything is written or pushed. */
 export const NOTHING = ' - nothing was written or pushed';
@@ -67,7 +67,7 @@ export function writeOnNewBranch(ctx: CommandContext, job: BranchWrite): number 
     throw new UsageError('could not read the branches of origin: ' + firstLine(err) + NOTHING);
   }
   if (onOrigin !== '') {
-    throw new UsageError(`${branch} already exists on origin - merge or close that pull request first, or delete the branch with git push origin --delete ${branch}, then try again` + NOTHING);
+    throw new UsageError(originTaken(root, onOrigin, branch, ref) + NOTHING);
   }
   const here = existingBranchRefusal(root, branch, NOTHING);
   if (here !== undefined) throw new UsageError(here);

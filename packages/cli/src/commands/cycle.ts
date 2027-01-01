@@ -38,7 +38,7 @@ import type { CommandContext } from '../run.js';
 import { archiveCommit } from './archive.js';
 import { NOTHING } from './branch-write.js';
 import { existingBranchRefusal, utcDate } from './queue.js';
-import { git, gitNoPrompt, gitOk } from './worktree.js';
+import { git, gitNoPrompt, gitOk, originTaken } from './worktree.js';
 
 const TICKETS = 'accord/tickets/';
 const firstLine = (err: unknown): string => String((err as { stderr?: string }).stderr ?? err).trim().split('\n')[0];
@@ -195,7 +195,7 @@ function prepareBranch(ctx: CommandContext, command: string, branch: string): { 
     throw new UsageError('could not read the branches of origin: ' + firstLine(err) + NOTHING);
   }
   if (onOrigin !== '') {
-    throw new UsageError(`${branch} already exists on origin - merge or close that pull request first, or delete the branch with git push origin --delete ${branch}, then try again` + NOTHING);
+    throw new UsageError(originTaken(root, onOrigin, branch, ref) + NOTHING);
   }
   const here = existingBranchRefusal(root, branch, NOTHING);
   if (here !== undefined) throw new UsageError(here);

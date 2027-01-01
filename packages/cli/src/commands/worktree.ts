@@ -632,6 +632,16 @@ export function heldByDefault(root: string, answer: string, branch: string, ref:
   return tip !== undefined && FULL_SHA.test(tip) && gitOk(root, ['merge-base', '--is-ancestor', tip, ref]);
 }
 
+/**
+ * The refusal of a command that needs `branch` to be free on origin and found it there (`answer`). A printed command is run as it stands, so the one that deletes the branch is named only when
+ * `heldByDefault` says nothing is lost by it. The caller adds what it did not do.
+ */
+export function originTaken(root: string, answer: string, branch: string, ref: string): string {
+  return heldByDefault(root, answer, branch, ref)
+    ? `${branch} already exists on origin - merge or close that pull request first, or delete the branch with git push origin --delete ${branch}, then try again`
+    : `${branch} already exists on origin and the default branch does not hold it - merge or close its pull request, or ask whoever pushed it, then try again`;
+}
+
 export function worktreeOpen(ctx: CommandContext, id: string, opts: { continue?: boolean; change?: string } = {}): number {
   if (!ID.test(id)) throw new UsageError('not a valid ticket id: ' + id);
   // Issue #341 D-10, R-7: --change names a new claim; a continue never claims, and the word must be one the team lists, so both are refused before the fetch

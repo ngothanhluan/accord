@@ -7,20 +7,22 @@ import type { Who } from './author.js';
 /** How far `review.post` lets accord post without a yes. */
 export type PostLevel = 'draft' | 'post' | 'auto';
 
-/** The three keys that say what goes out in the owner's name. */
+/** The three keys that say what goes out in the owner's name, and how a session begins when a pull request waits. */
 export interface Posting {
   post: PostLevel;
   resolve: 'on' | 'off';
   attribution: 'on' | 'off';
+  autoStart: 'start' | 'notice' | 'off';
 }
 
-/** The three values with their defaults, and the only reader of the keys. A value the schema would refuse reads as the careful side: draft, no resolving, the attribution line on. */
+/** The four values with their defaults, and the only reader of the keys. A value the schema would refuse reads as the careful side: draft, no resolving, the attribution line on, nothing started. */
 export function postingOf(config: AccordConfig | undefined): Posting {
   const review = config?.review;
   return {
     post: review?.post === 'post' || review?.post === 'auto' ? review.post : 'draft',
     resolve: review?.resolve === 'on' ? 'on' : 'off',
     attribution: review?.attribution === 'off' ? 'off' : 'on',
+    autoStart: review?.auto_start === undefined || review.auto_start === 'start' ? 'start' : review.auto_start === 'off' ? 'off' : 'notice',
   };
 }
 

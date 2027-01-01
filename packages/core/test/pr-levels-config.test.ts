@@ -30,7 +30,7 @@ it('risk:regression review.resolve and review.attribution take on and off only',
 });
 
 it('risk:consent a repository that sets nothing reads as draft, no resolving and the attribution line on', () => {
-  const careful = { post: 'draft', resolve: 'off', attribution: 'on' };
+  const careful = { post: 'draft', resolve: 'off', attribution: 'on', autoStart: 'start' };
   expect(postingOf(undefined)).toEqual(careful);
   expect(postingOf(config())).toEqual(careful);
   expect(postingOf(config({}))).toEqual(careful);
@@ -41,7 +41,8 @@ it('risk:consent a repository that sets nothing reads as draft, no resolving and
 });
 
 it('risk:consent a value the schema would refuse never reads as a permission', () => {
-  expect(postingOf(config({ post: 'always', resolve: 'yes', attribution: 'no' }))).toEqual({ post: 'draft', resolve: 'off', attribution: 'on' });
+  expect(postingOf(config({ post: 'always', resolve: 'yes', attribution: 'no' }))).toEqual({ post: 'draft', resolve: 'off', attribution: 'on', autoStart: 'start' });
+  expect(postingOf(config({ auto_start: 'never' })).autoStart).toBe('notice');
 });
 
 it('risk:regression the two switches have their rows since 0.41.0, and the texts of review.post name its three values', () => {

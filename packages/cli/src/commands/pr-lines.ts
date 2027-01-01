@@ -2,8 +2,8 @@
 // for the owner's yes, and core's rule and wording; in a Claude Code session also the one pull request the session handles. It fails open: any trouble gives no line, so a pull request read never changes how a session goes.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DEFAULT_BRANCH_TEMPLATE, firstMainSlice, inboxLines, loadConfig, loadSnapshot, progressOf, prStartOf as startOf, startLine, workOf } from '@accord-dev/accord-core';
-import type { InboxPull, InboxRead, PullFacts, RepoSnapshot } from '@accord-dev/accord-core';
+import { DEFAULT_BRANCH_TEMPLATE, firstMainSlice, inboxLines, loadConfig, loadSnapshot, postingOf, progressOf, prStartOf as startOf, startLine, workOf } from '@accord-dev/accord-core';
+import type { AccordConfig, InboxPull, InboxRead, PullFacts, Posting, RepoSnapshot } from '@accord-dev/accord-core';
 import { loadClaimView, sliceKnownIn, ticketOfBranch } from '../load/fs.js';
 import { ghRepoOf, ghRepoOfDeclared } from '../load/gh.js';
 import { gitDirsOf, isOff } from '../load/gitdir.js';
@@ -19,14 +19,20 @@ import { inClaude, readHoldsFile, worksTicket } from './worktree.js';
 /** What the read needs of the caller: the environment for `gh`, and the repository it has loaded, when it has one; `claimRefs` says that it holds the claimed tickets as their branches do. */
 export type PrContext = Pick<CommandContext, 'env'> & Partial<Pick<CommandContext, 'root' | 'snapshot' | 'claimRefs'>>;
 
-/** The repositories declared in accord/config.yml that are on github.com, by name. A config that cannot be read or fails its schema declares none. */
-function declaredRepos(root: string): InboxRepo[] {
-  let config;
+/**
+ * The one config file of the checkout, and the team's say on starting. A config that cannot be read or fails its schema declares no repository, and since nobody can tell what the team set in it, it starts nothing.
+ */
+function teamConfig(root: string): { config?: AccordConfig; team: Posting['autoStart'] } {
   try {
-    config = loadConfig('accord/config.yml', readFileSync(join(root, 'accord', 'config.yml'), 'utf8')).config;
+    const { config } = loadConfig('accord/config.yml', readFileSync(join(root, 'accord', 'config.yml'), 'utf8'));
+    return config === undefined ? { team: 'notice' } : { config, team: postingOf(config).autoStart };
   } catch {
-    return [];
+    return { team: 'notice' };
   }
+}
+
+/** The repositories declared in accord/config.yml that are on github.com, by name. */
+function declaredRepos(config: AccordConfig | undefined): InboxRepo[] {
   return Object.keys(config?.repos ?? {})
     .sort()
     .flatMap((name) => {
@@ -95,7 +101,7 @@ function heldElsewhere(env: NodeJS.ProcessEnv, root: string, marker: string | un
  * The line that says which pull request this session handles, for a Claude Code session alone: it tells an agent something, so a person at a terminal gets the plain lines. Any trouble leaves the line out and keeps
  * the others.
  */
-function startLines(env: NodeJS.ProcessEnv, root: string, read: InboxRead, of: (pull: InboxPull) => PullFacts, snapshot: () => RepoSnapshot): string[] {
+function startLines(env: NodeJS.ProcessEnv, root: string, team: Posting['autoStart'], read: InboxRead, of: (pull: InboxPull) => PullFacts, snapshot: () => RepoSnapshot): string[] {
   const session = inClaude(env);
   if (session === undefined) return [];
   try {
@@ -105,7 +111,7 @@ function startLines(env: NodeJS.ProcessEnv, root: string, read: InboxRead, of: (
       return works === undefined ? undefined : (works.id ?? '');
     };
     // accord switched off by the person starts nothing either, in a session that reads the lines because it was asked to
-    const { start } = startOf(read, { of, working, heldElsewhere: (ticket) => heldElsewhere(env, root, marker, ticket), team: 'start', person: isOff(root) ? 'off' : 'start' });
+    const { start } = startOf(read, { of, working, heldElsewhere: (ticket) => heldElsewhere(env, root, marker, ticket), team, person: isOff(root) ? 'off' : 'start' });
     return start === undefined ? [] : [startLine(start.pull.number, start.ticket)];
   } catch {
     return [];
@@ -113,15 +119,18 @@ function startLines(env: NodeJS.ProcessEnv, root: string, read: InboxRead, of: (
 }
 
 /**
- * The lines for the repository at `root`, read within `limitMs`. No `gh` call is made when its origin is not a github.com repository. `failed` is why a read that was made gave nothing, for the one place that says so;
+ * The lines for the repository at `root`, read within `limitMs`. No `gh` call is made when the team set `review.auto_start` to off or its origin is not a github.com repository. `failed` is why a read that was made gave nothing, for the one place that says so;
  * it is left out when `gh` is not installed, which is no trouble to report.
  */
 export function prLines(ctx: PrContext, root: string, limitMs: number): { lines: string[]; failed?: string } {
   try {
+    const { config, team } = teamConfig(root);
+    // off means that accord asks GitHub nothing by itself; a command somebody types reads as before
+    if (team === 'off') return { lines: [] };
     const origin = mayBeOnGitHub(root) ? originOf(root) : undefined;
     const repo = origin === undefined ? undefined : ghRepoOf(origin);
     if (repo === undefined) return { lines: [] };
-    const got = readInbox(root, ctx.env, { repos: [{ slug: repo }, ...declaredRepos(root)], limitMs });
+    const got = readInbox(root, ctx.env, { repos: [{ slug: repo }, ...declaredRepos(config)], limitMs });
     if (got === undefined) return { lines: [] };
     if (!('read' in got)) return got.missing ? { lines: [] } : { lines: [], failed: got.failed };
     // a stage is read where the ticket is worked: a checkout's own files do not hold the records of a ticket worked on its branch elsewhere, so only a claim view is taken as it was loaded
@@ -133,7 +142,7 @@ export function prLines(ctx: PrContext, root: string, limitMs: number): { lines:
       // `accord pr reply` holds drafts for the pull requests of this repository only
       return pull.repo === undefined ? { ...known, held: (held ??= heldOf(root)).get(`${repo}#${pull.number}`) } : known;
     };
-    return { lines: [...inboxLines(got.read, facts), ...startLines(ctx.env, root, got.read, facts, snapshot)] };
+    return { lines: [...inboxLines(got.read, facts), ...startLines(ctx.env, root, team, got.read, facts, snapshot)] };
   } catch {
     return { lines: [] };
   }

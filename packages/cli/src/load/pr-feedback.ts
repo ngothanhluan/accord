@@ -1,6 +1,6 @@
 // Every review, inline comment, conversation comment and thread state of one pull request. The bodies come from REST, which also works where GraphQL is refused; only the thread states need GraphQL. Every list is read to
 // its last page, each line is checked, and any call or line that fails makes the whole read fail: half a list is never taken for the whole one.
-import { feedbackOf } from '@accord-dev/accord-core';
+import { feedbackOf, FULL_SHA } from '@accord-dev/accord-core';
 import type { Author, PrFeedback, RawFeedback, RawInline, RawNote, RawReview, RawThread } from '@accord-dev/accord-core';
 import { ghFirstLine, ghRun } from './gh.js';
 
@@ -87,7 +87,7 @@ export function readFeedback(root: string, env: NodeJS.ProcessEnv, repo: string,
     const [pull, ...rest] = rows(gh(['api', `repos/${repo}/pulls/${n}`, '--jq', PULL_JQ]));
     if (pull === undefined || rest.length > 0 || whole(pull.number) !== n) bad();
     const head = text(pull.head);
-    if (!/^[0-9a-f]{40,64}$/.test(head)) bad();
+    if (!FULL_SHA.test(head)) bad();
     const state: RawFeedback['state'] = flag(pull.merged) ? 'merged' : text(pull.state) === 'open' ? 'open' : 'closed';
     const reviews = list(`pulls/${n}/reviews`, REVIEWS_JQ).map(reviewOf);
     const inline = list(`pulls/${n}/comments`, INLINE_JQ).map(inlineOf);

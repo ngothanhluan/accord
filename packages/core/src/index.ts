@@ -315,6 +315,11 @@ export type { ClosingWord } from './pr/tracker-line.js';
 // Phase 15 D-06: the measured size of a slice.
 export { sizeKind, sliceSizeOf, sliceSplit } from './pr/size.js';
 export type { NumstatLine, SizeKind, SliceSize } from './pr/size.js';
+// One classification of who wrote a piece of pull request feedback, and what of it still waits for an answer.
+export { botName, shownLogin, TRUSTED, whoOf } from './pr/author.js';
+export type { Author, Who } from './pr/author.js';
+export { inboxLines, unhandledItems } from './pr/inbox.js';
+export type { InboxPull, InboxRead, PrItem, PullFacts } from './pr/inbox.js';
 export { baseMovable, checkName, GH_COMMIT_CAP, headCommitDate, newestCommitDate, newestPr, prWaitVerdict } from './pr/wait.js';
 export type { InlineComment, PrRef, PrView, WaitGate, WaitVerdict } from './pr/wait.js';
 export { recordThreadAnswer, THREAD_ANSWER, THREAD_REF, threadAnswerLine, threadAnswers } from './pr/thread.js';

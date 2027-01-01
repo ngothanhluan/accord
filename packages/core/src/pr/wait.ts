@@ -2,6 +2,8 @@
 // prints; this reads JSON and imports no Node built-in module. The verdict holds counts, numbers, logins and sanitised check names and never a body of a comment or review
 // (T-15-12): the text of a pull request is data from outside, and what is printed becomes the session's context.
 
+import { shownLogin, TRUSTED } from './author.js';
+
 interface Author {
   login?: string;
 }
@@ -40,8 +42,6 @@ export type WaitVerdict =
   | { kind: 'ci-failed'; number: number; names: string[] }
   | { kind: 'pending'; ignored: number };
 
-/** The associations whose items start a fix (Ruling R4, 999.23: only a repository collaborator's comment does). */
-const TRUSTED = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 const FAILED_CONCLUSIONS = new Set(['FAILURE', 'CANCELLED', 'TIMED_OUT', 'STARTUP_FAILURE', 'ACTION_REQUIRED']);
 const FAILED_STATES = new Set(['FAILURE', 'ERROR']);
 
@@ -49,11 +49,6 @@ const FAILED_STATES = new Set(['FAILURE', 'ERROR']);
 export function checkName(raw: string): string {
   const name = raw.replace(/[^A-Za-z0-9 ._()/:-]/g, '').trim().slice(0, 80).trim();
   return name === '' ? 'check' : name;
-}
-
-/** A login as it is printed: letters, digits and `-._[]` only, at most 50 characters. */
-function loginOf(raw: string | undefined): string {
-  return (raw ?? '').replace(/[^A-Za-z0-9._[\]-]/g, '').slice(0, 50);
 }
 
 /** `gh pr view --json commits` lists at most this many commits: a pull request with more is shown by its first ones, and the head commit is not among them. */
@@ -121,7 +116,7 @@ export function prWaitVerdict(view: PrView, inline: readonly InlineComment[], ga
   let inlineCount = 0;
   const count = (association: string | undefined, login: string | undefined): boolean => {
     if (TRUSTED.has(association ?? '')) {
-      logins.add(loginOf(login));
+      logins.add(shownLogin(login));
       return true;
     }
     ignored += 1;

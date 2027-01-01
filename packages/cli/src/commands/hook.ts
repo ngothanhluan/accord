@@ -16,10 +16,11 @@ import { hookRoot, repoRoot } from '../root.js';
 import type { CommandContext } from '../run.js';
 import { DEBUG_EPISODE_DAYS, readDebugFile } from '../load/debug-folder.js';
 import { debugStatePath } from './debug.js';
-import { cleanBudgetMs } from './fetch-limit.js';
+import { cleanBudgetMs, prReadLimitMs } from './fetch-limit.js';
 import { activeTicket, anchorOf, epicSnapshot, stageFileFor } from './anchor.js';
 import { withNext } from './next-action.js';
 import { OFF_LINE } from './off.js';
+import { prLines } from './pr-lines.js';
 import { branchOf, cleanQuietly, fetchOrigin, guardAllowsContinue, ID, inClaude, isLinked, listWorktrees, readHoldsFile, recordWorked, releaseHolds, sessionNext, takeHold, worksMessage, worksTicket } from './worktree.js';
 import type { LineClass } from './worktree.js';
 
@@ -67,7 +68,18 @@ export function hook(ctx: CommandContext, event: HookEvent): number {
   if (event === 'session-start') ctx.stdout.write(OFF_LINE + '\n');
   if (event === 'session-start') startHold(ctx);
   sessionClean(ctx, event)?.();
+  // After the clean and never before it: the clean ends by telling the session to report the lines above it, and these are not among them
+  if (event === 'session-start') writePrLines(ctx);
   return 0;
+}
+
+/** The pull requests that wait for the person, for the checkout the hook run acts on. A folder that cannot be read gives no line, as a failed read does. */
+function writePrLines(ctx: CommandContext): void {
+  try {
+    for (const line of prLines(ctx, hookFolder(ctx, hookInput(ctx)?.cwd), prReadLimitMs())) ctx.stdout.write(line + '\n');
+  } catch {
+    // a pull request read never changes how a session starts
+  }
 }
 
 const subagentLine = (rules: string, epic: string | undefined): string => JSON.stringify({ hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext: subagentContext(rules, epic) } }) + '\n';

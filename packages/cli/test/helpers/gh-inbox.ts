@@ -1,0 +1,132 @@
+// The answers of a fake `gh` for the one read that finds the pull requests waiting for the person: the JSON `gh api graphql` prints for the query of load/pr-inbox.ts once its `--jq` filter has turned every review body into
+// a boolean. The tests intercept `node:child_process` themselves (vi.mock is hoisted per file) and hand the interception the function `fakeGh` returns.
+
+/** An account as a node names it. `type` is GraphQL's `__typename`; `association` is what GitHub says the account is to the repository. A `null` author is a deleted account. */
+export interface Account {
+  login: string;
+  type?: 'User' | 'Bot';
+  association?: string;
+}
+
+export const VIEWER: Account = { login: 'me', association: 'OWNER' };
+export const COLLEAGUE: Account = { login: 'dana', association: 'COLLABORATOR' };
+export const STRANGER: Account = { login: 'passer-by', association: 'NONE' };
+
+const noted = (id: number, by: Account | null, at: string): Record<string, unknown> => ({
+  databaseId: id,
+  author: by === null ? null : { login: by.login, __typename: by.type ?? 'User' },
+  authorAssociation: by?.association ?? 'NONE',
+  createdAt: at,
+});
+
+export interface ThreadSpec {
+  /** The id of the thread's first comment; the newest one is `last`, else the same comment. */
+  id: number;
+  by: Account | null;
+  at?: string;
+  last?: { id: number; by: Account | null; at?: string };
+  resolved?: boolean;
+  outdated?: boolean;
+}
+
+export interface ReviewSpec {
+  id: number;
+  by: Account | null;
+  at?: string;
+  state?: string;
+  body?: boolean;
+}
+
+export interface CommentSpec {
+  id: number;
+  by: Account | null;
+  at?: string;
+}
+
+export interface PullSpec {
+  number: number;
+  head?: string;
+  draft?: boolean;
+  cross?: boolean;
+  threads?: ThreadSpec[];
+  reviews?: ReviewSpec[];
+  comments?: CommentSpec[];
+  /** What GitHub counts, when a page was cut; the nodes listed are the page. */
+  totals?: { threads?: number; reviews?: number; comments?: number };
+  /** Extra fields of the node the query never asks for, such as a title: nothing of them may be printed. */
+  extra?: Record<string, unknown>;
+}
+
+const AT = '2026-12-20T10:00:00Z';
+
+const list = (nodes: unknown[], total: number | undefined): Record<string, unknown> => ({ totalCount: total ?? nodes.length, nodes });
+
+function node(p: PullSpec): Record<string, unknown> {
+  const threads = (p.threads ?? []).map((t) => ({
+    id: `PRRT_${t.id}`,
+    isResolved: t.resolved ?? false,
+    isOutdated: t.outdated ?? false,
+    first: { nodes: [noted(t.id, t.by, t.at ?? AT)] },
+    last: { nodes: [noted(t.last?.id ?? t.id, t.last === undefined ? t.by : t.last.by, t.last?.at ?? t.at ?? AT)] },
+  }));
+  const reviews = (p.reviews ?? []).map((r) => {
+    const { createdAt, ...rest } = noted(r.id, r.by, r.at ?? AT);
+    return { ...rest, submittedAt: createdAt, state: r.state ?? 'COMMENTED', body: r.body ?? true };
+  });
+  const comments = (p.comments ?? []).map((c) => noted(c.id, c.by, c.at ?? AT));
+  return {
+    number: p.number,
+    isDraft: p.draft ?? false,
+    headRefName: p.head ?? `topic-${p.number}`,
+    headRefOid: 'a'.repeat(40),
+    isCrossRepository: p.cross ?? false,
+    reviewThreads: list(threads, p.totals?.threads),
+    reviews: list(reviews, p.totals?.reviews),
+    comments: list(comments, p.totals?.comments),
+    ...(p.extra ?? {}),
+  };
+}
+
+export interface InboxSpec {
+  viewer?: string;
+  mine?: PullSpec[];
+  asked?: number[];
+  /** What the two searches count, when a page was cut. */
+  mineCount?: number;
+  askedCount?: number;
+}
+
+export function inboxAnswer(spec: InboxSpec = {}): string {
+  const mine = (spec.mine ?? []).map(node);
+  const asked = (spec.asked ?? []).map((number) => ({ number }));
+  return JSON.stringify({
+    data: {
+      viewer: { login: spec.viewer ?? VIEWER.login },
+      mine: { issueCount: spec.mineCount ?? mine.length, nodes: mine },
+      asked: { issueCount: spec.askedCount ?? asked.length, nodes: asked },
+    },
+  });
+}
+
+/** One call of `gh` as the interception saw it: the argument array and the time limit it was run under. */
+export interface GhCall {
+  args: string[];
+  timeout: number | undefined;
+}
+
+/** A fake `gh`: `answer` is what the test hands its interception, `calls` every call it saw. An `Error` as the reply is thrown by the interception, as a failed `gh` is. */
+export function fakeGh(reply: string | Error): { answer: (args: string[], timeout?: number) => string | Error; calls: GhCall[] } {
+  const calls: GhCall[] = [];
+  return {
+    calls,
+    answer: (args, timeout) => {
+      calls.push({ args, timeout });
+      return reply;
+    },
+  };
+}
+
+/** What `execFileSync` throws for a `gh` that is not installed, that ran over its limit, or that exited non-zero with `stderr`. */
+export const ghMissing = (): Error => Object.assign(new Error('spawnSync gh ENOENT'), { code: 'ENOENT' });
+export const ghTimedOut = (): Error => Object.assign(new Error('spawnSync gh ETIMEDOUT'), { code: 'ETIMEDOUT' });
+export const ghFailed = (stderr: string): Error => Object.assign(new Error('Command failed: gh api graphql'), { status: 1, stderr });

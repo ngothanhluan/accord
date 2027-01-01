@@ -1,12 +1,13 @@
-// Phase 08.9.3 D-07, D-04, T-08.9.3-28: the one place `gh` is run for a repository that is not the one this checkout is. `gh` takes the repository from `GH_REPO` (`<owner>/<repo>`), so it needs no clone and no session
-// aims it at another folder; the value comes from `ghRepoOf` of a `remote:` accord/config.yml declared and its schema validated, never from typed text. The call is an argument array with no shell and no prompt. `gh repo view` is the exception: it does not
-// read `GH_REPO`, so its caller names the repository as the argument too.
+// The one place `gh` is run. It reads this checkout's repository, or another one named by `GH_REPO` (`<owner>/<repo>`), so that needs no clone and no session aims it at another folder; the value comes from `ghRepoOf` of a
+// `remote:` accord/config.yml declared and its schema validated, never from typed text. The call is an argument array with no shell and no prompt. `gh repo view` is the exception: it does not read `GH_REPO`, so its caller
+// names the repository as the argument too.
 // `accord upgrade --push` passes `pr list` and `pr create`, a writing verb, for the one pull request of the upgrade branch.
 // `accord repos status` passes read verbs only; `accord pr wait` also passes `pr edit` (the base of a slice, the body of the last slice once, see its closing check, and accord's block of a body); `accord pr --update` reads a pull request and passes `pr edit` for its body.
+// A session start reads the pull requests that wait for the person with one `api graphql` query and passes a much shorter time limit than every other call, since it holds the start of the session.
 import { execFileSync } from 'node:child_process';
 import { parseRepoUrl } from '@accord-dev/accord-core';
 
-/** One `gh` call may run this long and print this much; a call over either is a failed call. */
+/** One `gh` call may run this long, unless its caller gives a shorter limit, and print this much; a call over either is a failed call. */
 const GH_TIMEOUT_MS = 60_000;
 const GH_MAX_BUFFER = 16 * 1024 * 1024;
 
@@ -33,8 +34,9 @@ export function ghRepoOf(remote: string): string | undefined {
  * Run `gh` by name with an argument array and no shell, from `root` (this checkout). The environment is the process's with `env` over it; a prompt and the update notice are never allowed. With `repo`
  * (an `<owner>/<repo>` that passes the patterns above, else a thrown Error before anything runs) `GH_REPO` is set to it, over whatever the environment held, so `gh` reads that repository. Without `repo` the call is
  * about this checkout, and any `GH_REPO` the process inherited or `env` holds (in any letter case, as Windows reads it) is removed, so it never aims the call at another repository.
+ * `limitMs` is how long the call may run before it is a failed call.
  */
-export function ghRun(root: string, args: string[], env: NodeJS.ProcessEnv, repo?: string): string {
+export function ghRun(root: string, args: string[], env: NodeJS.ProcessEnv, repo?: string, limitMs = GH_TIMEOUT_MS): string {
   if (repo !== undefined) {
     const [owner, name, ...rest] = repo.split('/');
     if (rest.length > 0 || !OWNER.test(owner) || !REPO.test(name ?? '')) throw new Error('not an <owner>/<repo> name: ' + repo.slice(0, 80).replace(/[^\x20-\x7e]/g, ''));
@@ -44,7 +46,7 @@ export function ghRun(root: string, args: string[], env: NodeJS.ProcessEnv, repo
     cwd: root,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
-    timeout: GH_TIMEOUT_MS,
+    timeout: limitMs,
     maxBuffer: GH_MAX_BUFFER,
     env: { ...Object.fromEntries(kept), GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', ...(repo === undefined ? {} : { GH_REPO: repo }) },
   });

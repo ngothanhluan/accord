@@ -1,7 +1,7 @@
 // Every review, inline comment, conversation comment and thread state of one pull request. The bodies come from REST, which also works where GraphQL is refused; only the thread states need GraphQL. Every list is read to
 // its last page, each line is checked, and any call or line that fails makes the whole read fail: half a list is never taken for the whole one.
 import { feedbackOf, FULL_SHA } from '@accord-dev/accord-core';
-import type { Author, PrFeedback, RawFeedback, RawInline, RawNote, RawReview, RawThread } from '@accord-dev/accord-core';
+import type { Author, FeedbackReview, PrFeedback, RawFeedback, RawInline, RawNote, RawReview, RawThread } from '@accord-dev/accord-core';
 import { ghFirstLine, ghRun } from './gh.js';
 
 // `--jq` prints one object per line, page after page; only the fields read are asked for
@@ -105,6 +105,18 @@ export function readFeedback(root: string, env: NodeJS.ProcessEnv, repo: string,
     const threads = threadStates(gh(['api', 'graphql', '--paginate', '-f', `owner=${owner}`, '-f', `name=${name}`, '-f', `query=${threadsQuery(n)}`, '--jq', THREADS_JQ]));
     const about: PullRead = { viewer, author: text(pull.author), branch: text(pull.branch), from: text(pull.from) };
     return { feedback: feedbackOf({ repo, number: n, head, state, reviews, inline, comments, threads }, viewer), pull: about };
+  } catch (e) {
+    return { failed: ghFirstLine(e) };
+  }
+}
+
+/** The reviews of pull request `n` alone, from REST: what can still be read where the whole feedback cannot. Reads only. */
+export function readReviews(root: string, env: NodeJS.ProcessEnv, repo: string, n: number): { reviews: FeedbackReview[] } | { failed: string } {
+  try {
+    const viewer = loginOf(ghRun(root, ['api', 'user', '--jq', '.login'], env));
+    const reviews = rows(ghRun(root, ['api', `repos/${repo}/pulls/${n}/reviews`, '--paginate', '--jq', REVIEWS_JQ], env)).map(reviewOf);
+    // the head and the state stand for nothing here: only the reviews of the result are read
+    return { reviews: feedbackOf({ repo, number: n, head: '', state: 'open', reviews, inline: [], comments: [], threads: [] }, viewer).reviews };
   } catch (e) {
     return { failed: ghFirstLine(e) };
   }

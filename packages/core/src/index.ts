@@ -325,6 +325,8 @@ export type { Author, Who } from './pr/author.js';
 export { decidingComment, inboxLines, resolvePrWorks, PULLS_READ, unhandledItems } from './pr/inbox.js';
 export type { InboxPull, InboxRead, PrItem, PullFacts } from './pr/inbox.js';
 export { approvalsOf, feedbackFile, feedbackItems, feedbackOf, itemMark } from './pr/feedback.js';
+export { postable, verdictsOf } from './pr/review-post.js';
+export type { FindingVerdicts } from './pr/review-post.js';
 export type { FeedbackComment, FeedbackNote, FeedbackReview, FeedbackThread, Reviewer, PrFeedback, RawFeedback, RawInline, RawNote, RawReview, RawThread } from './pr/feedback.js';
 export { baseMovable, checkName, GH_COMMIT_CAP, headCommitDate, newestCommitDate, newestPr, prWaitVerdict } from './pr/wait.js';
 export type { InlineComment, PrRef, PrView, WaitGate, WaitVerdict } from './pr/wait.js';

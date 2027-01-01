@@ -4,7 +4,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { answeredBy, claimPinBefore, decidingComment, itemKey, itemMark, loadConfig, postingOf, REPLY_KINDS, REPLY_MAX, replyRule, resolveRule, THREAD_FIX_FROM, threadAnswers, withHeld, withListed, withoutHeld } from '@accord-dev/accord-core';
-import type { Allowed, FeedbackNote, HeldReply, Posting, PrFeedback, PrItem, PrWork, PullWork, ReplyKind, ResolveFacts } from '@accord-dev/accord-core';
+import type { AccordConfig, Allowed, FeedbackNote, HeldReply, Posting, PrFeedback, PrItem, PrWork, PullWork, ReplyKind, ResolveFacts } from '@accord-dev/accord-core';
 import { withClaimPins } from '../load/claim-facts.js';
 import { catBatch, defaultRefOf, UsageError } from '../load/fs.js';
 import { ghFirstLine, ghRepoOf } from '../load/gh.js';
@@ -61,25 +61,30 @@ interface Sent {
 type Verdict = { already: Sent } | { refused: string } | { held: string } | { text: string };
 
 /** A body as it is kept: one kind of line end, no blank lines around it. */
-const tidy = (text: string): string => text.replace(/\r\n?/g, '\n').replace(/^(?:[ \t]*\n)+/, '').trimEnd();
+export const tidy = (text: string): string => text.replace(/\r\n?/g, '\n').replace(/^(?:[ \t]*\n)+/, '').trimEnd();
 /** A body as two are compared: without the attribution line, which a held reply sent later does not carry. */
 const said = (text: string): string => {
   const body = tidy(text);
   return body.endsWith('\n' + ATTRIBUTION) ? body.slice(0, -ATTRIBUTION.length).trimEnd() : body;
 };
 
+/** A body as it is posted without the owner having seen it: with the attribution line, once, at its end. */
+export const attributedText = (body: string): string => said(body) + '\n\n' + ATTRIBUTION;
+
 const refsOf = (draft: Draft): string[] => draft.keys.map((k) => itemKey(k)?.ref ?? k);
 const names = (draft: Draft): string => draft.keys.join(' ');
 const citesCommit = (body: string, commit: string): boolean => (body.match(COMMIT_WORD) ?? []).some((word) => commit.startsWith(word.toLowerCase()));
 const time = (at: string): number => Date.parse(at) || 0;
 
-/** The three review keys as the default branch holds them, so that a branch never raises its own level; the working tree's count only in a repository with no default branch. */
-function postingHere(ctx: CommandContext): Posting {
+/** The config as the default branch holds it, so that a branch never raises its own level or declares a repository for itself; the working tree's counts only in a repository with no default branch. */
+export function configHere(ctx: CommandContext): AccordConfig | undefined {
   const ref = defaultRefOf(ctx.root);
-  if (ref === undefined) return postingOf(ctx.snapshot.config);
+  if (ref === undefined) return ctx.snapshot.config;
   const [text] = catBatch(ctx.root, [`${ref}:accord/config.yml`], ref);
-  return postingOf(text === undefined ? undefined : loadConfig('accord/config.yml', text).config);
+  return text === undefined ? undefined : loadConfig('accord/config.yml', text).config;
 }
+
+const postingHere = (ctx: CommandContext): Posting => postingOf(configHere(ctx));
 
 /** A listed item with the comments it holds: a thread's every one, otherwise its own. */
 interface Found {
@@ -153,7 +158,7 @@ function judge(place: Place, read: { feedback: PrFeedback; pull: PullRead }, pos
   if (no !== undefined && !no.ok) return no.hold ? { held: no.why } : { refused: no.why };
   const attributed = rules.some((a) => a.ok && a.attributed);
   // a text that ends with the line already gets no second one
-  return { text: (attributed ? said(draft.body) + '\n\n' + ATTRIBUTION : draft.body) + '\n' };
+  return { text: (attributed ? attributedText(draft.body) : draft.body) + '\n' };
 }
 
 /** Send `text` where the draft's items are answered; returns the new comment, linked to the pull request when GitHub printed no id. */

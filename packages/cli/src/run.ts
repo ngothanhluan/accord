@@ -24,6 +24,8 @@ import { prLink } from './commands/pr-link.js';
 import { prFeedback } from './commands/pr-feedback.js';
 import { prReply } from './commands/pr-reply.js';
 import type { ReplyOptions } from './commands/pr-reply.js';
+import { prReview } from './commands/pr-review.js';
+import type { ReviewOptions } from './commands/pr-review.js';
 import { prThreadFix } from './commands/pr-thread.js';
 import { prWait } from './commands/pr-wait.js';
 import { sliceOpen } from './commands/slice-tree.js';
@@ -606,6 +608,18 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     .option('--owner-yes', 'the owner saw this text and said yes')
     .action((id: string, o: ReplyOptions) => {
       setCode(prReply(preflight(opts), id, o, opts.cwd));
+    });
+
+  prGroup
+    .command('review <pr>')
+    .description("post a review of a pull request accord did not build (a number of this repository, or its link), or hold it: it counts the judges' replies itself, reads what stands on the pull request and its head, and posts a comment on the judged commit as review.post of the default branch says; prints posted: <link>, held: <why> with the line to run after the yes, already posted: <link>, refused: <why> (exit 1, nothing sent) or unavailable: <why> (exit 2)")
+    .requiredOption('--head <sha>', 'the commit the findings were judged on, its full sha')
+    .requiredOption('--body <file>', 'the review: its first line the marker: line of accord review-rounds, each finding under its own heading ### Finding <n>')
+    .requiredOption('--verdicts <file>', "the judges' replies, each block item <n> numbered as the finding it is about")
+    .option('--owner-yes', 'the owner saw this review and said yes')
+    .option('--with <n,...>', 'with --owner-yes: the numbers of the findings the owner named, not confirmed or not new')
+    .action((pr: string, o: ReviewOptions) => {
+      setCode(prReview(preflight(opts), pr, o, opts.cwd));
     });
 
   prGroup

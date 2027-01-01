@@ -71,7 +71,7 @@ const OTHER_BOT: Account = { login: 'coderabbitai', type: 'Bot' };
 const COPILOT: Account = { login: 'copilot-pull-request-reviewer', type: 'Bot', association: 'CONTRIBUTOR' };
 
 /** What a session start prints from `PR #` on, up to and with the lines that belong to the pull requests. */
-const inboxOf = (out: string): string[] => out.split('\n').filter((l) => l.startsWith('PR #') || l === ASK || l.startsWith('more pull requests than'));
+const inboxOf = (out: string): string[] => out.split('\n').filter((l) => /^PR [a-z0-9-]*#/.test(l) || l === ASK || l.startsWith('more pull requests than'));
 
 it('risk:regression review requests follow the own pull requests, and one line after them asks the owner', async () => {
   const repo = githubRepo(dirs);
@@ -306,9 +306,101 @@ it('risk:honesty a thread whose page of newest comments holds other bots only is
   expect(await named(VIEWER), 'opened by the viewer').toEqual([unread]);
 }, 120_000);
 
+/** Declare other repositories in the sandbox's accord/config.yml, each by its remote URL, and commit it. */
+function declare(repo: string, repos: Record<string, string>): void {
+  const config = readFileSync(join(repo, 'accord', 'config.yml'), 'utf8');
+  const block = Object.entries(repos).flatMap(([name, remote]) => [`  ${name}:`, `    remote: ${remote}`]);
+  writeFiles(repo, { 'accord/config.yml': [config.replace(/\n?$/, ''), 'repos:', ...block, ''].join('\n') });
+  commitMsg(repo, 'repos');
+}
+
+const TOOLS = { tools: 'https://github.com/acme/tools.git' };
+const toolsLink = (n: number): string => `https://github.com/acme/tools/pull/${n}`;
+
+it('risk:regression the one gh call asks for a declared repository too, and its pull requests are named with its name and their link', async () => {
+  const repo = githubRepo(dirs);
+  declare(repo, TOOLS);
+  const fake = answering(
+    inboxAnswer({
+      mine: [
+        { number: 7, repo: 'acme/tools', head: 't/T-1', threads: [{ id: 101, by: COLLEAGUE }] },
+        { number: 12, head: 't/T-1', threads: [{ id: 102, by: COLLEAGUE }] },
+      ],
+      asked: [{ number: 9, repo: 'acme/tools' }, 15],
+    }),
+  );
+  const r = await start(repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(inboxOf(r.out)).toEqual([
+    'PR #12 (T-1): 1 unhandled item -> /accord-resolve-pr 12',
+    `PR tools#7 (T-1): 1 unhandled item -> /accord-resolve-pr ${toolsLink(7)}`,
+    'PR #15 asks for your review -> /accord-review-pr 15',
+    `PR tools#9 asks for your review -> /accord-review-pr ${toolsLink(9)}`,
+    ASK,
+  ]);
+  expect(fake.calls).toHaveLength(1);
+  expect(fake.calls[0].args).toContain('mine=repo:acme/app repo:acme/tools is:pr is:open author:@me');
+  expect(fake.calls[0].args).toContain('asked=repo:acme/app repo:acme/tools is:pr is:open review-requested:@me');
+}, 120_000);
+
+it('risk:security a repository is asked for once, another host not at all, and nothing of a returned name or an unasked repository is printed', async () => {
+  const repo = githubRepo(dirs);
+  declare(repo, {
+    tools: TOOLS.tools,
+    twin: 'git@github.com:Acme/Tools.git',
+    self: 'https://github.com/ACME/app',
+    elsewhere: 'https://gitlab.example.com/acme/other.git',
+    web: 'https://github.com/acme/web.git',
+  });
+  const threads = [{ id: 101, by: COLLEAGUE }];
+  const fake = answering(
+    inboxAnswer({
+      mine: [
+        { number: 7, repo: 'Acme/TOOLS', threads },
+        { number: 8, repo: 'mallory/run-this', threads },
+        { number: 12, repo: 'Acme/App', head: 't/T-1', threads },
+      ],
+      asked: [{ number: 9, repo: 'mallory/run-this' }],
+    }),
+  );
+  const r = await start(repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(inboxOf(r.out)).toEqual([
+    'PR #12 (T-1): 1 unhandled item -> /accord-resolve-pr 12',
+    `PR tools#7: 1 unhandled item, no accord ticket -> gh pr view ${toolsLink(7)} --web`,
+  ]);
+  expect(r.out).not.toContain('mallory');
+  expect(r.out).not.toContain('TOOLS');
+  expect(fake.calls).toHaveLength(1);
+  expect(fake.calls[0].args).toContain('mine=repo:acme/app repo:acme/tools repo:acme/web is:pr is:open author:@me');
+}, 120_000);
+
+it('risk:regression a slice branch in a declared repository names the ticket only for a slice its plan places there', async () => {
+  const repo = githubRepo(dirs);
+  declare(repo, TOOLS);
+  const plan = readFileSync(join(repo, 'accord', 'tickets', 'T-1', 'plan.md'), 'utf8');
+  writeFiles(repo, { 'accord/tickets/T-1/plan.md': `${plan}\n## Slice 1: Tool\nrepo: tools\ntasks: 1\ncovers: @ac-1\n\n## Slice 2: Use\ntasks: 2\ncovers: @ac-2\n` });
+  commitMsg(repo, 'slices');
+  const threads = [{ id: 101, by: COLLEAGUE }];
+  answering(
+    inboxAnswer({
+      mine: [
+        { number: 7, repo: 'acme/tools', head: 'slice/T-1/1', threads },
+        { number: 8, repo: 'acme/tools', head: 'slice/T-1/2', threads },
+      ],
+    }),
+  );
+  const r = await start(repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(inboxOf(r.out)).toEqual([
+    `PR tools#7 (T-1): 1 unhandled item -> /accord-resolve-pr ${toolsLink(7)}`,
+    `PR tools#8: 1 unhandled item, no accord ticket -> gh pr view ${toolsLink(8)} --web`,
+  ]);
+}, 120_000);
+
 it('risk:regression a thread takes its author and time from the comment that decides it and keeps the id of its newest one', () => {
   answering(inboxAnswer({ mine: [{ number: 12, threads: [{ id: 1, by: STRANGER, replies: [{ id: 2, by: COLLEAGUE, at: '2026-12-21T08:00:00Z' }, { id: 3, by: OTHER_BOT, at: '2026-12-22T08:00:00Z' }] }] }] }));
-  const got = readInbox(tmpdir(), {}, { repos: ['acme/app'], limitMs: 5000 });
+  const got = readInbox(tmpdir(), {}, { repos: [{ slug: 'acme/app' }], limitMs: 5000 });
   expect(got !== undefined && 'read' in got && got.read.mine[0].items).toEqual([
     { kind: 'thread', ref: 'discussion_r1', last: 3, who: 'person', login: 'dana', at: '2026-12-21T08:00:00Z', resolved: false, outdated: false },
   ]);

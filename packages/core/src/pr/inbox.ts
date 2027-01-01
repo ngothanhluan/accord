@@ -24,6 +24,9 @@ export interface PrItem {
 /** One open pull request with everything read of it. `cut` says that a list of it was longer than the page that was read. */
 export interface InboxPull {
   number: number;
+  /** The declared name of the other repository it is in, and its link, built from the declared owner and name and the number; both absent for this repository. */
+  repo?: string;
+  link?: string;
   head: string;
   headOid: string;
   draft: boolean;
@@ -39,7 +42,7 @@ export interface InboxPull {
 export interface InboxRead {
   viewer: string;
   mine: InboxPull[];
-  asked: Pick<InboxPull, 'number'>[];
+  asked: Pick<InboxPull, 'number' | 'repo' | 'link'>[];
   mineCut: boolean;
   askedCut: boolean;
 }
@@ -83,6 +86,12 @@ export function decidingComment<T extends { who: Who; login: string }>(newest: r
 
 const counted = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
+type Place = Pick<InboxPull, 'number' | 'repo' | 'link'>;
+
+/** How a line names a pull request, and what its command is given: the number here, and for another repository its declared name and its link. */
+const named = (pull: Place): string => `PR ${pull.repo ?? ''}#${pull.number}`;
+const target = (pull: Place): string => pull.link ?? String(pull.number);
+
 /** The line of one of the viewer's own pull requests, or undefined when nothing of it waits. Outsiders are counted only when nobody else's item waits. */
 function ownLine(pull: InboxPull, facts: (pull: InboxPull) => PullFacts): string | undefined {
   const waiting = unhandledItems(pull.items);
@@ -96,19 +105,23 @@ function ownLine(pull: InboxPull, facts: (pull: InboxPull) => PullFacts): string
   // a head branch in a fork is not this repository's branch, whatever its name says
   const ticket = pull.cross ? undefined : facts(pull).ticket;
   return ticket === undefined
-    ? `PR #${pull.number}: ${count}, no accord ticket -> gh pr view ${pull.number} --web`
-    : `PR #${pull.number} (${ticket}): ${count} -> /accord-resolve-pr ${pull.number}`;
+    ? `${named(pull)}: ${count}, no accord ticket -> gh pr view ${target(pull)} --web`
+    : `${named(pull)} (${ticket}): ${count} -> /accord-resolve-pr ${target(pull)}`;
 }
 
-const byNumber = (a: { number: number }, b: { number: number }): number => a.number - b.number;
+// this repository, which has no name, sorts before every declared one; code-point order, so every host prints the same
+const byPlace = (a: Place, b: Place): number => {
+  const [x, y] = [a.repo ?? '', b.repo ?? ''];
+  return x === y ? a.number - b.number : x < y ? -1 : 1;
+};
 
-/** The lines of one read, none when nothing waits: the viewer's own pull requests, then those that ask for a review, each by number, whatever order GitHub listed them in. */
+/** The lines of one read, none when nothing waits: the viewer's own pull requests, then those that ask for a review, each this repository first, then the others by name, then by number, whatever order GitHub listed them in. */
 export function inboxLines(read: InboxRead, facts: (pull: InboxPull) => PullFacts): string[] {
   const lines = [...read.mine]
-    .sort(byNumber)
+    .sort(byPlace)
     .map((pull) => ownLine(pull, facts))
     .filter((line) => line !== undefined);
-  for (const { number } of [...read.asked].sort(byNumber)) lines.push(`PR #${number} asks for your review -> /accord-review-pr ${number}`);
+  for (const pull of [...read.asked].sort(byPlace)) lines.push(`${named(pull)} asks for your review -> /accord-review-pr ${target(pull)}`);
   if (read.asked.length > 0) lines.push('ask the owner, before any new work, whether to review them now');
   if (read.mineCut || read.askedCut) lines.push(`more pull requests than the ${PULLS_READ} read: gh pr status`);
   return lines;

@@ -15,15 +15,24 @@ const WRITTEN = 'databaseId author{login __typename} authorAssociation createdAt
 const QUERY = `query($mine:String!,$asked:String!){
   viewer{login}
   mine:search(query:$mine,type:ISSUE,first:${PULLS_READ}){issueCount nodes{... on PullRequest{
-    number isDraft headRefName headRefOid isCrossRepository
+    number repository{nameWithOwner} isDraft headRefName headRefOid isCrossRepository
     reviewThreads(last:${THREADS}){totalCount nodes{isResolved isOutdated first:comments(first:1){nodes{${WRITTEN}}} last:comments(last:${THREAD_COMMENTS}){totalCount nodes{${WRITTEN}}}}}
     reviews(last:${REVIEWS}){totalCount nodes{databaseId state body author{login __typename} authorAssociation submittedAt}}
     comments(last:${COMMENTS}){totalCount nodes{${WRITTEN}}}}}}
-  asked:search(query:$asked,type:ISSUE,first:${PULLS_READ}){issueCount nodes{... on PullRequest{number}}}
+  asked:search(query:$asked,type:ISSUE,first:${PULLS_READ}){issueCount nodes{... on PullRequest{number repository{nameWithOwner}}}}
 }`;
 
 /** The text of a review leaves `gh` as one boolean, whether it holds any: no title and no comment text ever reaches accord. */
 const JQ = '(.data.mine.nodes[]?.reviews?.nodes[]?.body) |= ((. // "") | test("\\\\S"))';
+
+/** A repository the read asks for: its `<owner>/<repo>` from `ghRepoOf`, and the name it is declared under when it is not this one. */
+export interface InboxRepo {
+  slug: string;
+  name?: string;
+}
+
+/** What a node says of where it is: nothing for this repository, the declared name and link for another one, and undefined for a repository the read did not ask for. */
+type PlaceOf = (node: Json) => Pick<InboxPull, 'number' | 'repo' | 'link'> | undefined;
 
 type Json = Record<string, unknown>;
 
@@ -74,13 +83,25 @@ function commentOf(v: unknown, viewer: string): PrItem {
   return { kind: 'comment', ref: `issuecomment-${by.last}`, ...by };
 }
 
-function pullOf(v: unknown, viewer: string): InboxPull {
+/** The answer's name of a repository is only looked up among the repositories asked for, by lower case; the name and the link given on are the declared ones. */
+function placeIn(repos: ReadonlyMap<string, InboxRepo>): PlaceOf {
+  return (node) => {
+    const number = whole(node.number);
+    const found = repos.get(text(object(node.repository).nameWithOwner).toLowerCase());
+    if (found === undefined) return undefined;
+    return found.name === undefined ? { number } : { number, repo: found.name, link: `https://github.com/${found.slug}/pull/${number}` };
+  };
+}
+
+function pullOf(v: unknown, viewer: string, placeOf: PlaceOf): InboxPull | undefined {
   const o = object(v);
+  const place = placeOf(o);
+  if (place === undefined) return undefined;
   const threads = page(o.reviewThreads, 'totalCount');
   const reviews = page(o.reviews, 'totalCount');
   const comments = page(o.comments, 'totalCount');
   return {
-    number: whole(o.number),
+    ...place,
     head: text(o.headRefName),
     headOid: text(o.headRefOid),
     draft: flag(o.isDraft),
@@ -103,7 +124,7 @@ function parsed(answer: string): unknown {
   }
 }
 
-function readOf(answer: string): InboxRead {
+function readOf(answer: string, placeOf: PlaceOf): InboxRead {
   const top = object(parsed(answer));
   // GraphQL can answer with part of the data beside its errors
   if (top.errors !== undefined) bad();
@@ -113,24 +134,26 @@ function readOf(answer: string): InboxRead {
   const asked = page(data.asked, 'issueCount');
   return {
     viewer,
-    mine: mine.nodes.map((n) => pullOf(n, viewer)),
-    asked: asked.nodes.map((n) => ({ number: whole(object(n).number) })),
+    mine: mine.nodes.map((n) => pullOf(n, viewer, placeOf)).filter((p) => p !== undefined),
+    asked: asked.nodes.map((n) => placeOf(object(n))).filter((p) => p !== undefined),
     mineCut: mine.cut,
     askedCut: asked.cut,
   };
 }
 
 /**
- * The pull requests of `repos` (each an `<owner>/<repo>` from `ghRepoOf`) that the person wrote, with their feedback, and those that ask for their review: one `gh` call, not retried, bounded by `limitMs`. Undefined
+ * The pull requests of `repos` (this repository first; one named twice is asked for once, as the first) that the person wrote, with their feedback, and those that ask for their review: one `gh` call, not retried, bounded by `limitMs`. Undefined
  * with no call when `repos` is empty; `failed` holds the first line of why, and `missing` is true when `gh` is not installed.
  */
-export function readInbox(root: string, env: NodeJS.ProcessEnv, opts: { repos: readonly string[]; limitMs: number }): { read: InboxRead } | { failed: string; missing: boolean } | undefined {
+export function readInbox(root: string, env: NodeJS.ProcessEnv, opts: { repos: readonly InboxRepo[]; limitMs: number }): { read: InboxRead } | { failed: string; missing: boolean } | undefined {
   if (opts.repos.length === 0) return undefined;
-  const where = opts.repos.map((r) => `repo:${r}`).join(' ');
+  const repos = new Map<string, InboxRepo>();
+  for (const r of opts.repos) if (!repos.has(r.slug.toLowerCase())) repos.set(r.slug.toLowerCase(), r);
+  const where = [...repos.values()].map((r) => `repo:${r.slug}`).join(' ');
   // `-f` sends each value as it stands; `-F` would convert types and read `@file`
   const args = ['api', 'graphql', '-f', `mine=${where} is:pr is:open author:@me`, '-f', `asked=${where} is:pr is:open review-requested:@me`, '-f', `query=${QUERY}`, '--jq', JQ];
   try {
-    return { read: readOf(ghRun(root, args, env, undefined, opts.limitMs)) };
+    return { read: readOf(ghRun(root, args, env, undefined, opts.limitMs), placeIn(repos)) };
   } catch (e) {
     return { failed: ghFirstLine(e), missing: (e as { code?: unknown }).code === 'ENOENT' };
   }

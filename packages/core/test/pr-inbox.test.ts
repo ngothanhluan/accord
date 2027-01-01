@@ -129,6 +129,22 @@ describe('inboxLines', () => {
     expect(inboxLines(read({ mine: [pull(12, [comment('outsider')], { cut: true })] }), noTicket)).toEqual(['PR #12: at least 1 item from people outside the repository, no accord ticket -> gh pr view 12 --web']);
   });
 
+  it('risk:regression this repository comes first, then the declared ones by name, each named with its name and link', () => {
+    const there = (repo: string, number: number): InboxPull => pull(number, [thread('person')], { repo, link: `https://github.com/acme/${repo}/pull/${number}` });
+    const mine = [there('web', 1), there('tools', 9), pull(30, [thread('person')]), there('tools', 2)];
+    const asked = [{ number: 3, repo: 'tools', link: 'https://github.com/acme/tools/pull/3' }, { number: 40 }];
+    expect(inboxLines(read({ mine, asked }), ticketed)).toEqual([
+      'PR #30 (T-30): 1 unhandled item -> /accord-resolve-pr 30',
+      'PR tools#2 (T-2): 1 unhandled item -> /accord-resolve-pr https://github.com/acme/tools/pull/2',
+      'PR tools#9 (T-9): 1 unhandled item -> /accord-resolve-pr https://github.com/acme/tools/pull/9',
+      'PR web#1 (T-1): 1 unhandled item -> /accord-resolve-pr https://github.com/acme/web/pull/1',
+      'PR #40 asks for your review -> /accord-review-pr 40',
+      'PR tools#3 asks for your review -> /accord-review-pr https://github.com/acme/tools/pull/3',
+      ASK,
+    ]);
+    expect(inboxLines(read({ mine: [there('tools', 2)] }), noTicket)).toEqual(['PR tools#2: 1 unhandled item, no accord ticket -> gh pr view https://github.com/acme/tools/pull/2 --web']);
+  });
+
   it('risk:honesty more pull requests than were read are said at the end, for either search', () => {
     expect(inboxLines(read({ mine: [pull(12, [thread('person')])], mineCut: true }), ticketed)).toEqual(['PR #12 (T-12): 1 unhandled item -> /accord-resolve-pr 12', MORE]);
     expect(inboxLines(read({ asked: [{ number: 15 }], askedCut: true }), ticketed)).toEqual(['PR #15 asks for your review -> /accord-review-pr 15', ASK, MORE]);

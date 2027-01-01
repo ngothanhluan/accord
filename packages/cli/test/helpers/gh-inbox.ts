@@ -53,6 +53,8 @@ export interface CommentSpec {
 
 export interface PullSpec {
   number: number;
+  /** The `nameWithOwner` GitHub gives for its repository; the repository of `ORIGIN` when left out. */
+  repo?: string;
   head?: string;
   draft?: boolean;
   cross?: boolean;
@@ -66,6 +68,7 @@ export interface PullSpec {
 }
 
 const AT = '2026-12-20T10:00:00Z';
+const HERE = 'acme/app';
 
 const list = (nodes: unknown[], total: number | undefined): Record<string, unknown> => ({ totalCount: total ?? nodes.length, nodes });
 
@@ -87,6 +90,7 @@ function node(p: PullSpec): Record<string, unknown> {
   const comments = (p.comments ?? []).map((c) => noted(c.id, c.by, c.at ?? AT));
   return {
     number: p.number,
+    repository: { nameWithOwner: p.repo ?? HERE },
     isDraft: p.draft ?? false,
     headRefName: p.head ?? `topic-${p.number}`,
     headRefOid: 'a'.repeat(40),
@@ -101,7 +105,8 @@ function node(p: PullSpec): Record<string, unknown> {
 export interface InboxSpec {
   viewer?: string;
   mine?: PullSpec[];
-  asked?: number[];
+  /** The pull requests that ask for review: a number is one of the repository of `ORIGIN`. */
+  asked?: (number | { number: number; repo: string })[];
   /** What the two searches count, when a page was cut. */
   mineCount?: number;
   askedCount?: number;
@@ -109,7 +114,7 @@ export interface InboxSpec {
 
 export function inboxAnswer(spec: InboxSpec = {}): string {
   const mine = (spec.mine ?? []).map(node);
-  const asked = (spec.asked ?? []).map((number) => ({ number }));
+  const asked = (spec.asked ?? []).map((a) => (typeof a === 'number' ? { number: a, repository: { nameWithOwner: HERE } } : { number: a.number, repository: { nameWithOwner: a.repo } }));
   return JSON.stringify({
     data: {
       viewer: { login: spec.viewer ?? VIEWER.login },

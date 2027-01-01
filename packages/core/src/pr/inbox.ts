@@ -1,6 +1,8 @@
 // Which pull requests wait for the person, judged over one read of GitHub, and the lines that name them. Pure: the host runs `gh` and prints; this imports no Node built-in module and reads no clock, environment or file.
 // A line holds counts, numbers, ticket ids of this repository and fixed text, never a title, a branch or a body of a comment or review: the text of a pull request is data from outside, and what is printed becomes the
 // session's context.
+import type { Lane } from '../model/snapshot.js';
+import type { Stage } from '../status/stage.js';
 import type { Who } from './author.js';
 
 /** One piece of feedback: a review thread, the text of a review, or a comment on the conversation. */
@@ -47,8 +49,18 @@ export interface InboxRead {
   askedCut: boolean;
 }
 
-/** What the repository knows of a pull request's head branch. */
-export type PullFacts = Pick<InboxPull, 'ticket' | 'slice'>;
+/** What the repository knows of a pull request's head branch: its ticket, the slice of it, and the ticket's lane and stage. */
+export type PullFacts = Pick<InboxPull, 'ticket' | 'slice'> & { lane?: Lane; stage?: Stage };
+
+/**
+ * Whether `/accord-resolve-pr` works on a pull request of a ticket in this lane at this stage: lane M, L and P from verify on, lane S from review, and the pull request of a slice whatever the stage of the whole ticket,
+ * since it opens after its own verify. Lane R has no such stage, and what is not known is a no.
+ */
+export function resolvePrWorks({ lane, stage, slice }: Omit<PullFacts, 'ticket'>): boolean {
+  if (lane === undefined || stage === undefined || lane === 'R') return false;
+  if (slice !== undefined || stage === 'verify' || stage === 'done') return true;
+  return lane === 'S' && stage === 'review';
+}
 
 /** How many pull requests each of the two searches reads; the line that says there are more names this number. */
 export const PULLS_READ = 20;
@@ -103,10 +115,11 @@ function ownLine(pull: InboxPull, facts: (pull: InboxPull) => PullFacts): string
       : `${counted(waiting.length, 'item', 'items')} from people outside the repository`;
   const count = pull.cut ? `at least ${what}` : what;
   // a head branch in a fork is not this repository's branch, whatever its name says
-  const ticket = pull.cross ? undefined : facts(pull).ticket;
-  return ticket === undefined
-    ? `${named(pull)}: ${count}, no accord ticket -> gh pr view ${target(pull)} --web`
-    : `${named(pull)} (${ticket}): ${count} -> /accord-resolve-pr ${target(pull)}`;
+  const known = pull.cross ? {} : facts(pull);
+  const { ticket } = known;
+  if (ticket === undefined) return `${named(pull)}: ${count}, no accord ticket -> gh pr view ${target(pull)} --web`;
+  // before its stage the feedback waits: going on with the ticket is what brings it there
+  return `${named(pull)} (${ticket}): ${count} -> ${resolvePrWorks(known) ? `/accord-resolve-pr ${target(pull)}` : `/accord ${ticket}`}`;
 }
 
 // this repository, which has no name, sorts before every declared one; code-point order, so every host prints the same

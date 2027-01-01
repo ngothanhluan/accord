@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { botName, whoOf } from '../src/pr/author.js';
 import type { Author, Who } from '../src/pr/author.js';
-import { inboxLines, unhandledItems } from '../src/pr/inbox.js';
+import { inboxLines, resolvePrWorks, unhandledItems } from '../src/pr/inbox.js';
 import type { InboxPull, InboxRead, PrItem, PullFacts } from '../src/pr/inbox.js';
 
 const BEFORE = '2026-12-20T09:00:00Z';
@@ -86,7 +86,7 @@ describe('whoOf', () => {
 
 const pull = (number: number, items: PrItem[], more: Partial<InboxPull> = {}): InboxPull => ({ number, head: `t/T-${number}`, headOid: 'a'.repeat(40), draft: false, cross: false, items, cut: false, ...more });
 const read = (more: Partial<InboxRead> = {}): InboxRead => ({ viewer: 'me', mine: [], asked: [], mineCut: false, askedCut: false, ...more });
-const ticketed = (p: InboxPull): PullFacts => ({ ticket: `T-${p.number}` });
+const ticketed = (p: InboxPull): PullFacts => ({ ticket: `T-${p.number}`, lane: 'M', stage: 'verify' });
 const noTicket = (): PullFacts => ({});
 const ASK = 'ask the owner, before any new work, whether to review them now';
 const MORE = 'more pull requests than the 20 read: gh pr status';
@@ -149,5 +149,56 @@ describe('inboxLines', () => {
     expect(inboxLines(read({ mine: [pull(12, [thread('person')])], mineCut: true }), ticketed)).toEqual(['PR #12 (T-12): 1 unhandled item -> /accord-resolve-pr 12', MORE]);
     expect(inboxLines(read({ asked: [{ number: 15 }], askedCut: true }), ticketed)).toEqual(['PR #15 asks for your review -> /accord-review-pr 15', ASK, MORE]);
     expect(inboxLines(read({ mineCut: true }), ticketed)).toEqual([MORE]);
+  });
+});
+
+describe('the command a line ends in', () => {
+  const works = 'resolve';
+  const goOn = 'ticket';
+  // each row: what is known of the ticket of the head branch, and which of the two commands handles its pull request
+  const rows: [string, Omit<PullFacts, 'ticket'>, typeof works | typeof goOn][] = [
+    ['lane M at verify', { lane: 'M', stage: 'verify' }, works],
+    ['lane M at done', { lane: 'M', stage: 'done' }, works],
+    ['lane L at verify', { lane: 'L', stage: 'verify' }, works],
+    ['lane L at done', { lane: 'L', stage: 'done' }, works],
+    ['lane P at verify', { lane: 'P', stage: 'verify' }, works],
+    ['lane P at done', { lane: 'P', stage: 'done' }, works],
+    ['lane S at review', { lane: 'S', stage: 'review' }, works],
+    ['lane S at done', { lane: 'S', stage: 'done' }, works],
+    ['a slice pull request of a ticket still at build', { lane: 'M', stage: 'build', slice: 2 }, works],
+    ['lane M at intent', { lane: 'M', stage: 'intent' }, goOn],
+    ['lane M at plan', { lane: 'M', stage: 'plan' }, goOn],
+    ['lane M at build', { lane: 'M', stage: 'build' }, goOn],
+    ['lane M at review', { lane: 'M', stage: 'review' }, goOn],
+    ['lane L at review', { lane: 'L', stage: 'review' }, goOn],
+    ['lane P at build', { lane: 'P', stage: 'build' }, goOn],
+    ['lane S at intent', { lane: 'S', stage: 'intent' }, goOn],
+    ['lane S at build', { lane: 'S', stage: 'build' }, goOn],
+    ['lane R at intent', { lane: 'R', stage: 'intent' }, goOn],
+    ['lane R at research', { lane: 'R', stage: 'research' }, goOn],
+    ['lane R at done', { lane: 'R', stage: 'done' }, goOn],
+    ['no lane', { stage: 'verify' }, goOn],
+    ['no stage', { lane: 'M' }, goOn],
+    ['neither', {}, goOn],
+    ['a slice with no lane or stage known', { slice: 2 }, goOn],
+  ];
+  it.each(rows)('risk:complex-branching %s', (_name, known, command) => {
+    expect(resolvePrWorks(known)).toBe(command === works);
+    const ending = command === works ? '/accord-resolve-pr 12' : '/accord T-1';
+    expect(inboxLines(read({ mine: [pull(12, [thread('person')])] }), () => ({ ticket: 'T-1', ...known }))).toEqual([`PR #12 (T-1): 1 unhandled item -> ${ending}`]);
+  });
+
+  it('risk:regression outsiders’ items and a declared repository follow the same rule, and the other lines end as before', () => {
+    const building = (): PullFacts => ({ ticket: 'T-1', lane: 'M', stage: 'build' });
+    const there = pull(7, [thread('person')], { repo: 'tools', link: 'https://github.com/acme/tools/pull/7' });
+    const mine = [pull(12, [comment('outsider')]), pull(13, [thread('person')], { cross: true }), there];
+    expect(inboxLines(read({ mine, asked: [{ number: 15 }] }), building)).toEqual([
+      'PR #12 (T-1): 1 item from people outside the repository -> /accord T-1',
+      'PR #13: 1 unhandled item, no accord ticket -> gh pr view 13 --web',
+      'PR tools#7 (T-1): 1 unhandled item -> /accord T-1',
+      'PR #15 asks for your review -> /accord-review-pr 15',
+      ASK,
+    ]);
+    expect(inboxLines(read({ mine: [pull(12, [thread('person')])] }), noTicket)).toEqual(['PR #12: 1 unhandled item, no accord ticket -> gh pr view 12 --web']);
   });
 });

@@ -398,6 +398,74 @@ it('risk:regression a slice branch in a declared repository names the ticket onl
   ]);
 }, 120_000);
 
+const ticketRecord = (repo: string, file: string): string => readFileSync(join(repo, 'accord', 'tickets', 'T-1', file), 'utf8');
+
+/** Take T-1 of the sandbox back to build: task 1 done or not, task 2 open, and the plan committed as ready. `slices` is added below the plan. */
+function backToBuild(repo: string, ledger: string[] = ['- task 1 done abc1234'], slices = ''): void {
+  writeFiles(repo, { 'accord/tickets/T-1/plan.md': `${ticketRecord(repo, 'plan.md')}\n${slices}`, 'accord/tickets/T-1/ledger.md': ['## Tasks', ...ledger, ''].join('\n') });
+  commitMsg(repo, 'plan: T-1 ready');
+}
+
+it('risk:regression a ticket at build is named with the command that goes on with it, and at verify with the one that resolves', async () => {
+  const repo = githubRepo(dirs);
+  answering(oneThread(false));
+  expect(prLinesOf((await start(repo)).out)).toEqual(['PR #12 (T-1): 1 unhandled item -> /accord-resolve-pr 12']);
+  backToBuild(repo);
+  expect(prLinesOf((await start(repo)).out)).toEqual(['PR #12 (T-1): 1 unhandled item -> /accord T-1']);
+}, 120_000);
+
+it('risk:regression at build, outsiders and a pull request of a declared repository are sent to the ticket too', async () => {
+  const repo = githubRepo(dirs);
+  declare(repo, TOOLS);
+  backToBuild(repo);
+  answering(
+    inboxAnswer({
+      mine: [
+        { number: 12, head: 't/T-1', threads: [{ id: 101, by: STRANGER }] },
+        { number: 7, repo: 'acme/tools', head: 't/T-1', threads: [{ id: 102, by: COLLEAGUE }] },
+      ],
+    }),
+  );
+  expect(inboxOf((await start(repo)).out)).toEqual(['PR #12 (T-1): 1 item from people outside the repository -> /accord T-1', 'PR tools#7 (T-1): 1 unhandled item -> /accord T-1']);
+}, 120_000);
+
+it('risk:regression the stage is read from the claim branch when the checkout does not hold the work', async () => {
+  const repo = githubRepo(dirs);
+  // the work of T-1 stays on its claim branch, and main goes back to the ticket as it was before it
+  const unapproved = ticketRecord(repo, '../T-1.md').replace(/^approved_hash:.*\n/m, '');
+  gitRun(repo, 'switch', '-q', '-c', 't/T-1');
+  writeFiles(repo, { 'notes.txt': 'work\n' });
+  commitMsg(repo, 'claim: T-1');
+  gitRun(repo, 'switch', '-q', 'main');
+  writeFiles(repo, { 'accord/tickets/T-1.md': unapproved });
+  gitRun(repo, 'rm', '-q', 'accord/tickets/T-1/ledger.md', 'accord/tickets/T-1/review.md');
+  commitMsg(repo, 'main without the work');
+
+  answering(oneThread(false));
+  const r = await start(repo);
+  expect(r.code, r.out + r.err).toBe(0);
+  expect(prLinesOf(r.out)).toEqual(['PR #12 (T-1): 1 unhandled item -> /accord-resolve-pr 12']);
+  // the typed form loads on its own path and says the same
+  const typed = await run(['hook', 'prompt-expansion'], repo, {}, input(repo, 'startup', { command_name: 'accord', command_args: 'fix it' }));
+  expect(typed.out, typed.err).toContain('PR #12 (T-1): 1 unhandled item -> /accord-resolve-pr 12');
+}, 120_000);
+
+it('risk:regression the pull request of a built slice is resolved while later slices are still at build', async () => {
+  const repo = githubRepo(dirs);
+  const slices = '## Slice 1: Writer\ntasks: 1\ncovers: @ac-1\n\n## Slice 2: Escaping\ntasks: 2\ncovers: @ac-2\n';
+  backToBuild(repo, ['- task 1 done abc1234'], slices);
+  const threads = [{ id: 101, by: COLLEAGUE }];
+  const both = inboxAnswer({ mine: [{ number: 12, head: 't/T-1', threads }, { number: 13, head: 'slice/T-1/2', threads }] });
+  answering(both);
+  expect(prLinesOf((await start(repo)).out)).toEqual(['PR #12 (T-1): 1 unhandled item -> /accord-resolve-pr 12', 'PR #13 (T-1): 1 unhandled item -> /accord-resolve-pr 13']);
+
+  // a draft of the claim branch opened before slice 1 is built is no slice pull request yet
+  writeFiles(repo, { 'accord/tickets/T-1/ledger.md': '## Tasks\n' });
+  commitMsg(repo, 'nothing built');
+  answering(both);
+  expect(prLinesOf((await start(repo)).out)).toEqual(['PR #12 (T-1): 1 unhandled item -> /accord T-1', 'PR #13 (T-1): 1 unhandled item -> /accord-resolve-pr 13']);
+}, 120_000);
+
 it('risk:regression a thread takes its author and time from the comment that decides it and keeps the id of its newest one', () => {
   answering(inboxAnswer({ mine: [{ number: 12, threads: [{ id: 1, by: STRANGER, replies: [{ id: 2, by: COLLEAGUE, at: '2026-12-21T08:00:00Z' }, { id: 3, by: OTHER_BOT, at: '2026-12-22T08:00:00Z' }] }] }] }));
   const got = readInbox(tmpdir(), {}, { repos: [{ slug: 'acme/app' }], limitMs: 5000 });

@@ -86,3 +86,7 @@ it('risk:regression route.md says the same for a request typed after /accord, be
     'ask the owner whether to review it now, before new work is offered',
   ]);
 });
+
+it('risk:regression the feedback line of this session\'s own wait still reads the comments, beside the typed command and the start line', () => {
+  expect(flat(source('shared/pr-wait.md'))).toContain('A `pr-wait: feedback` line of a wait this session started counts as a typed command for the comments of that pull request.');
+});

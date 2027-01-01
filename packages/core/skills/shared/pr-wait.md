@@ -17,6 +17,8 @@ Nothing here edits the ticket to record a merge: the merge is read from the pull
 
 Read its last stdout line, and the word after `pr-wait: `. A run whose last line is none of the lines below, or that printed nothing, was stopped by the harness: read it as `limit`.
 
+A `pr-wait: feedback` line of a wait this session started counts as a typed command for the comments of that pull request.
+
 - `pr-wait: merged #<n>`: leave this worktree with `ExitWorktree`, action `keep`. Then, from the main checkout, run `accord worktree clean --after-merge <id>` and show its lines as they are. It removes the ticket's worktree, its local branch and its origin branch, each under its guards, and refuses (exit 2) while this session still stands in that worktree: on that refusal, remove nothing and do the fallback. When `ExitWorktree` is missing or refuses, print one line, `<id> merged: its folder and branch go at the next session start in another folder`, and end the turn. Never remove the folder by hand.
 - `pr-wait: released slice <k>: ...`: slice <k> waited on a slice of another repository, and that slice has merged. Go on with the verify of slice <k> and write its block, as `./repos.md` says.
 - `pr-wait: #<n> closes <repo>#<i> on merge`, `pr-wait: #<n> does not close <repo>#<i>; close it by hand after the merge` and `pr-wait: could not check whether #<n> closes <repo>#<i>: ...`: progress lines printed after the last slice's base moved to the default branch, and never the last line. A `closes` line needs nothing. A `does not close` line is repeated to the owner in the merged report, since accord never closes an issue itself. A `could not check` line is shown once.

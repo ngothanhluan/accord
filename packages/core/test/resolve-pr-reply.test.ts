@@ -41,7 +41,7 @@ it('risk:regression step 1 offers the held replies first, then reads the feedbac
     'marked `unhandled`',
     '`key:`',
     'the owner included',
-    'Copilot',
+    'or by the review bot',
     'On `not read`',
   ]);
   expect(step1.indexOf('--held')).toBeLessThan(step1.indexOf('accord pr feedback'));

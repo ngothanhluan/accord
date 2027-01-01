@@ -96,14 +96,13 @@ export function readInboxRest(
     const mine: InboxPull[] = [];
     const unread: Place[] = [];
     let out = false;
-    const selves = selvesOf(root);
     for (const [i, { slug, pull }] of own.entries()) {
       if (i >= OWN_READ || out) {
         unread.push(placeOf(pull));
         continue;
       }
       try {
-        mine.push({ ...pull, items: itemsOf(gh, slug, pull, viewer, selves) });
+        mine.push({ ...pull, items: itemsOf(gh, slug, pull, viewer, selvesOf(root, pull.head)) });
       } catch (e) {
         if (!late(e)) throw e;
         out = true;

@@ -129,7 +129,7 @@ export function readFeedback(root: string, env: NodeJS.ProcessEnv, repo: string,
     }
     if (unnamed !== undefined && !noGraphql) throw unnamed;
     const about: PullRead = { viewer, author: text(pull.author), branch: text(pull.branch), from: text(pull.from) };
-    const feedback = feedbackOf({ repo, number: n, head, state, reviews, inline, comments, threads }, viewer, noGraphql ? selvesOf(root) : []);
+    const feedback = feedbackOf({ repo, number: n, head, state, reviews, inline, comments, threads }, viewer, noGraphql ? selvesOf(root, about.branch) : []);
     return { feedback, pull: about, ...(noGraphql ? { noGraphql: true as const } : {}) };
   } catch (e) {
     return { failed: ghFirstLine(e) };

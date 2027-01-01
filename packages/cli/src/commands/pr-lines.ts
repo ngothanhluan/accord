@@ -1,5 +1,5 @@
 // The lines that name the pull requests waiting for the person: the repository from the origin of the folder and the declared ones from its config, the one read, the ticket of each head branch, the replies that wait
-// for the owner's yes, and core's rule and wording; in a Claude Code session also the one pull request the session handles. It fails open: any trouble gives no line, so a pull request read never changes how a session goes.
+// for the owner's yes (in the record of this machine and in the ticket's ledger), and core's rule and wording; in a Claude Code session also the one pull request the session handles. It fails open: any trouble gives no line, so a pull request read never changes how a session goes.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_BRANCH_TEMPLATE, firstMainSlice, inboxLines, loadConfig, loadSnapshot, postingOf, progressOf, prStartOf as startOf, startLine, workOf } from '@accord-dev/accord-core';
@@ -10,7 +10,7 @@ import { autoStartOff, gitDirsOf, isOff } from '../load/gitdir.js';
 import { readInbox } from '../load/pr-inbox.js';
 import type { InboxRepo } from '../load/pr-inbox.js';
 import type { Claimed } from '../load/pr-inbox-rest.js';
-import { heldOf } from '../load/pr-work.js';
+import { heldOf, ledgerHeld, mergeDrafts, remoteSession } from '../load/pr-work.js';
 import { claudeEnv, isLive, processTable, sameSession } from '../load/proc.js';
 import { originOf } from '../load/repos.js';
 import { sliceOfBranch } from '../load/slices.js';
@@ -158,14 +158,23 @@ export function prLines(ctx: PrContext, root: string, limitMs: number): { lines:
     if (got === undefined) return { lines: [] };
     if (!('read' in got)) return got.missing ? { lines: [] } : { lines: [], failed: got.failed };
     // set by a cloud session: there it is a line of every read, elsewhere the dashboard alone says it
-    const cloud = ctx.env.CLAUDE_CODE_REMOTE === 'true';
+    const cloud = remoteSession(ctx.env);
     if (got.untold === 'all') return cloud ? { lines: [`pull requests: not read (${NO_OWN})`] } : { lines: [], failed: NO_OWN };
     const unasked = got.untold === 'reviews' && cloud ? [`review requests: not read (${NO_ACCOUNT})`] : [];
     let held: ReturnType<typeof heldOf> | undefined;
+    const asked = new Map<InboxPull, PullFacts>();
     const facts = (pull: InboxPull): PullFacts => {
-      const known = factsOf(pull, snapshot());
+      const before = asked.get(pull);
+      if (before !== undefined) return before;
+      let known = factsOf(pull, snapshot());
       // `accord pr reply` holds drafts for the pull requests of this repository only
-      return pull.repo === undefined ? { ...known, held: (held ??= heldOf(root)).get(`${repo}#${pull.number}`) } : known;
+      if (pull.repo === undefined) {
+        const local = (held ??= heldOf(root)).get(`${repo}#${pull.number}`) ?? [];
+        const pushed = known.ticket === undefined ? [] : ledgerHeld(root, known.ticket, [pull.head], pull.number).drafts;
+        known = { ...known, held: mergeDrafts(local, pushed).map((draft) => draft.keys) };
+      }
+      asked.set(pull, known);
+      return known;
     };
     return { lines: [...inboxLines(got.read, facts), ...unasked, ...startLines(ctx.env, root, team, got.read, facts, snapshot)] };
   } catch {

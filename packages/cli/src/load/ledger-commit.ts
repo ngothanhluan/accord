@@ -5,8 +5,10 @@
 // record file and left uncommitted, and the caller says so, because committing it would sweep that change in (it then rides the slice's first commit). ledger.md is only read here, never written, staged or committed.
 // A commit that finds git's index locked is tried again for a short time; one that still fails (a hook refuses, nothing to commit) is never an error here: the line stays written and the result says `written`. Nor is a holds lock that stays busy after the write: the line is left for the person's next commit. The read, the mutation and the write run under the holds lock, so
 // two accord commands in one clone never interleave on the file; `git add` and `git commit`, and with them every team hook, run after the lock is released, so a slow hook never holds it. A leaf module: the loader and the commands both import it.
+// The replies a cloud session holds go into ledger.md itself and are committed the same way, since another clone has to read them.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { isDone, SAFE_ID, sliceRecordFile } from '@accord-dev/accord-core';
 import type { RepoSnapshot } from '@accord-dev/accord-core';
 import { assertNoLink } from '../guard.js';
@@ -42,27 +44,39 @@ function headOf(root: string): string {
 export function writeSliceRecord(root: string, id: string, key: string, mutate: (text: string | undefined) => string | undefined, subject: string, snapshot?: RepoSnapshot): LedgerWrite {
   if (!SAFE_ID.test(id)) throw new Error('not a ticket id: ' + id);
   if (snapshot !== undefined && isDone(snapshot, id)) return 'done-ticket';
+  const rel = sliceRecordFile(id, key);
+  return writeAlone(root, rel, [ledgerOf(id), rel], mutate, subject);
+}
+
+const ledgerOf = (id: string): string => `accord/tickets/${id}` + '/ledger.md';
+
+/** As `writeSliceRecord`, for the ledger of ticket `id` itself. Whether a done ticket is still written is the caller's to decide. */
+export function writeLedger(root: string, id: string, mutate: (text: string | undefined) => string | undefined, subject: string): Exclude<LedgerWrite, 'done-ticket'> {
+  if (!SAFE_ID.test(id)) throw new Error('not a ticket id: ' + id);
+  return writeAlone(root, ledgerOf(id), [ledgerOf(id)], mutate, subject);
+}
+
+/** Writes what `mutate` makes of `rel` and commits that file alone, unless one of `watched` held a change that is not committed. */
+function writeAlone(root: string, rel: string, watched: string[], mutate: (text: string | undefined) => string | undefined, subject: string): Exclude<LedgerWrite, 'done-ticket'> {
   const dirs = gitDirsOf(root);
   if (dirs === undefined) throw new Error(`${root} has no readable .git folder`);
-  const rel = sliceRecordFile(id, key);
-  const ledger = `accord/tickets/${id}` + '/ledger.md';
   const file = `${root}/${rel}`;
   const branch = headOf(root);
   let clean: boolean;
   try {
-    // read-only and hook-free (two paths); it runs before the lock so the lock never spans a git call
-    clean = git(root, ['status', '--porcelain', '--', ledger, rel]).trim() === '';
+    // read-only and hook-free; it runs before the lock so the lock never spans a git call
+    clean = git(root, ['status', '--porcelain', '--', ...watched]).trim() === '';
   } catch {
     clean = false;
   }
   // the lock covers the read, the mutation and the file write only: the commit below runs the team's hooks, which can take longer than the two seconds another accord command waits for the lock
   let wrote = '';
-  const early = withHoldsLock(dirs.commonDir + '/accord', (): LedgerWrite | undefined => {
+  const early = withHoldsLock(dirs.commonDir + '/accord', (): 'unchanged' | undefined => {
     const before = existsSync(file) ? readFileSync(file, 'utf8') : undefined;
     const next = mutate(before);
     if (next === undefined) return 'unchanged';
     assertNoLink(root, rel);
-    mkdirSync(`${root}/accord/tickets/${id}/slices`, { recursive: true });
+    mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, next);
     wrote = next;
     return undefined;

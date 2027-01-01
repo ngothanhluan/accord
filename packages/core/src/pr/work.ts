@@ -1,6 +1,8 @@
 // The work record of the pull requests of one clone: the replies that wait for the owner's yes, one entry for each comment that would be posted, and the accounts a reply was posted under. Pure: the host reads and writes the file; this imports no Node built-in
 // module and reads no clock. What the file holds goes out in the owner's name after a yes, so every field is checked on the way in.
+// A cloud session keeps its drafts in the ticket's ledger (work-ledger.ts); the record then holds only which of those the owner was shown here.
 
+import { fnv1a64 } from '../gate/hash.js';
 import { FULL_SHA } from '../model/sha.js';
 import { REPLY_KINDS } from './levels.js';
 import type { ReplyKind } from './levels.js';
@@ -23,13 +25,14 @@ export interface HeldReply {
 
 /**
  * What the record holds of one pull request. `at` is its last change, `closed` that it was merged or closed when last read, and `listed` the time of the newest draft the owner was last shown a list of: a draft
- * held after it was not on that list.
+ * held after it was not on that list. `shown` are the marks of the drafts out of the ticket's ledger that list held: their time is written by whoever pushed them, so only what they say tells them apart.
  */
 export interface PullWork {
   ticket: string;
   at: string;
   closed?: true;
   listed?: string;
+  shown?: string[];
   held: HeldReply[];
 }
 
@@ -56,6 +59,12 @@ export function itemKey(key: string): { ref: string; last: number; mark: string 
 const SELVES_MAX = 5;
 const LOGIN = /^[A-Za-z0-9._[\]-]{1,100}$/;
 
+export const isLogin = (text: string): boolean => LOGIN.test(text);
+
+/** What a draft says and answers, without the time it was held at. */
+export const draftMark = ({ keys, kind, body, commit }: Omit<HeldReply, 'at'>): string => fnv1a64(JSON.stringify([keys, kind, commit ?? '', body])).slice('fnv1a64:'.length);
+const MARK = /^[0-9a-f]{16}$/;
+
 export const emptyWork = (): PrWork => ({ version: 1, pulls: {} });
 
 type Json = Record<string, unknown>;
@@ -63,7 +72,8 @@ type Json = Record<string, unknown>;
 const object = (v: unknown): Json | undefined => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Json) : undefined);
 const filled = (v: unknown): v is string => typeof v === 'string' && v !== '';
 
-function heldOf(value: unknown): HeldReply | undefined {
+/** `value` as a held reply with only its known fields, or undefined when a field is none that may go out. */
+export function heldReply(value: unknown): HeldReply | undefined {
   const o = object(value);
   if (o === undefined) return undefined;
   const { keys, kind, body, commit, at } = o;
@@ -95,9 +105,10 @@ export function parseWork(text: string | undefined): { work: PrWork; whole: bool
       whole = false;
       continue;
     }
-    const held = pull.held.map(heldOf).filter((h): h is HeldReply => h !== undefined);
+    const held = pull.held.map(heldReply).filter((h): h is HeldReply => h !== undefined);
     if (held.length !== pull.held.length) whole = false;
-    work.pulls[key] = { ticket: pull.ticket, at: pull.at, ...(pull.closed === true ? { closed: true as const } : {}), ...(filled(pull.listed) ? { listed: pull.listed } : {}), held };
+    const shown = Array.isArray(pull.shown) ? pull.shown.filter((m): m is string => typeof m === 'string' && MARK.test(m)).slice(-WORK_HELD_MAX) : [];
+    work.pulls[key] = { ticket: pull.ticket, at: pull.at, ...(pull.closed === true ? { closed: true as const } : {}), ...(filled(pull.listed) ? { listed: pull.listed } : {}), ...(shown.length === 0 ? {} : { shown }), held };
   }
   // no draft stands in it, so a login that is none is left out and the file stays whole
   const selves = Array.isArray(read?.selves) ? read.selves.filter((s): s is string => typeof s === 'string' && LOGIN.test(s)).slice(-SELVES_MAX) : [];
@@ -134,7 +145,7 @@ function bounded(pulls: Record<string, PullWork>, keep: string): Record<string, 
 export function withHeld(work: PrWork, pull: string, ticket: string, reply: HeldReply, closed: boolean): PrWork {
   const before = work.pulls[pull];
   const held = [...(before?.held ?? []).filter((h) => !covered(h, reply)), reply].slice(-WORK_HELD_MAX);
-  const next: PullWork = { ticket, at: reply.at, ...(closed ? { closed: true as const } : {}), ...(before?.listed === undefined ? {} : { listed: before.listed }), held };
+  const next: PullWork = { ticket, at: reply.at, ...(closed ? { closed: true as const } : {}), ...(before?.listed === undefined ? {} : { listed: before.listed }), ...(before?.shown === undefined ? {} : { shown: before.shown }), held };
   return { ...work, pulls: bounded({ ...work.pulls, [pull]: next }, pull) };
 }
 
@@ -156,6 +167,12 @@ export const answeredBy = (posted: Pick<HeldReply, 'keys'>) => (held: HeldReply)
 export function withListed(work: PrWork, pull: string, listed: string): PrWork {
   const before = work.pulls[pull];
   return before === undefined ? work : { ...work, pulls: { ...work.pulls, [pull]: { ...before, listed } } };
+}
+
+/** The record that notes which drafts of the ledger the owner was last shown for `pull`; a pull request with no draft of this machine gets an entry for them. */
+export function withShown(work: PrWork, pull: string, ticket: string, at: string, shown: string[]): PrWork {
+  const before = work.pulls[pull] ?? { ticket, at, held: [] };
+  return { ...work, pulls: bounded({ ...work.pulls, [pull]: { ...before, shown: shown.slice(-WORK_HELD_MAX) } }, pull) };
 }
 
 /** The record that also knows `login` as an account the owner's replies go out under; anything that is no login changes nothing. */

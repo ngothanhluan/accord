@@ -1,10 +1,13 @@
 // The file of the work record, `accord/pr-work.json` in the repository's common git directory, beside the holds file: every worktree of the clone shares it and git never tracks it, so holding a reply costs no commit,
 // push or CI run. A write happens under the holds lock and replaces the file whole. A file that cannot be read is moved aside, never written over, since it may hold a reply nobody has seen. Sending has a lock of its
 // own for each pull request, so that one reply is never sent by two runs, and no other command waits while GitHub is asked.
+// A cloud session's machine is thrown away, and its record with it: there the drafts stand in the ticket's ledger, which is read here from this checkout and from origin's branch as last fetched.
 import { mkdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
-import { emptyWork, formatWork, parseWork } from '@accord-dev/accord-core';
-import type { PrWork } from '@accord-dev/accord-core';
-import { UsageError } from './fs.js';
+import { join } from 'node:path';
+import { answeredBy, draftMark, emptyWork, formatWork, heldFromLedger, parseWork, SAFE_BRANCH, SAFE_ID } from '@accord-dev/accord-core';
+import type { HeldReply, LedgerDraft, PrWork } from '@accord-dev/accord-core';
+import { catBatch, currentBranch, UsageError } from './fs.js';
+import { runGitSync } from './git-spawn.js';
 import { gitDirsOf } from './gitdir.js';
 import { takeLock, withHoldsLock } from './lock.js';
 
@@ -48,20 +51,138 @@ function replace(from: string, to: string): void {
   }
 }
 
-/** The logins a reply was posted under, for the reads of a session without GraphQL. Any trouble gives none: a comment is then taken for another account's, which hides nothing. */
-export function selvesOf(root: string): readonly string[] {
+/** A cloud session of Claude Code. It says only where a held draft is kept. */
+export const remoteSession = (env: NodeJS.ProcessEnv): boolean => env.CLAUDE_CODE_REMOTE === 'true';
+
+const git = (root: string, args: readonly string[]): string => runGitSync(args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+
+/** The name of origin's `branch` as this clone last fetched it, or undefined for a name that is not passed to git. */
+const originRef = (branch: string): string | undefined => (SAFE_BRANCH.test(branch) && !branch.startsWith('-') ? `refs/remotes/origin/${branch}` : undefined);
+
+const textAt = (file: string): string | undefined => {
   try {
-    return readWork(root).work.selves ?? [];
+    return readFileSync(file, 'utf8');
   } catch {
-    return [];
+    return undefined;
+  }
+};
+
+/** Whether this checkout holds every commit of `ref`. */
+function holds(root: string, ref: string): boolean {
+  try {
+    git(root, ['merge-base', '--is-ancestor', ref, 'HEAD']);
+    return true;
+  } catch {
+    return false;
   }
 }
 
+/** A draft of a ledger: the branch it was read for, and whether the ledger of this checkout holds it, on that branch. */
+export interface LedgerFound extends LedgerDraft {
+  branch: string;
+  here: boolean;
+}
+
 /**
- * The keys of each held draft, by the record's key of the pull request, for the lines that name what waits. A record that cannot be read whole is moved aside here too, so that it is found, and what could be read of it
+ * The drafts the ledger of `ticket` holds for pull request `pr` on each of `branches`: as this checkout has it where it is on that branch, and as origin had it at the last fetch. Nothing is fetched here. A checkout
+ * that holds every commit of origin's branch is taken alone, so that an entry taken out here stays out before it is pushed. Any trouble gives no draft of that branch.
+ */
+export function ledgerHeld(root: string, ticket: string, branches: readonly string[], pr: number): { drafts: LedgerFound[]; unread: number } {
+  const drafts: LedgerFound[] = [];
+  let unread = 0;
+  if (!SAFE_ID.test(ticket)) return { drafts, unread };
+  const rel = `accord/tickets/${ticket}/ledger.md`;
+  for (const branch of new Set(branches)) {
+    const ref = originRef(branch);
+    if (ref === undefined) continue;
+    try {
+      const checkout = currentBranch(root) === branch ? textAt(join(root, rel)) : undefined;
+      const pushed = checkout !== undefined && holds(root, ref) ? undefined : catBatch(root, [`${ref}:${rel}`], rel)[0];
+      const taken = new Set<string>();
+      for (const [text, here] of [[checkout, true], [pushed, false]] as const) {
+        if (text === undefined) continue;
+        const read = heldFromLedger(text);
+        unread = Math.max(unread, read.unread);
+        for (const draft of read.drafts.filter((d) => d.pr === pr)) {
+          const mark = draftMark(draft);
+          if (!taken.has(mark)) drafts.push({ ...draft, branch, here });
+          taken.add(mark);
+        }
+      }
+    } catch {
+      // a branch git cannot read holds nothing for this list
+    }
+  }
+  return { drafts, unread };
+}
+
+/** A draft that waits for the yes: `local` says the record of this machine holds it, `ledger` where a ledger does. */
+export interface WaitingDraft extends HeldReply {
+  local: boolean;
+  closed?: boolean;
+  ledger: { branch: string; here: boolean }[];
+}
+
+/**
+ * The drafts of both places, oldest first, the same one counted once. A draft that a later one answers as well is left out, wherever each stands, since the later text took its place; at the same time the one of
+ * this machine counts.
+ */
+export function mergeDrafts(local: readonly HeldReply[], ledger: readonly LedgerFound[]): WaitingDraft[] {
+  const out: WaitingDraft[] = local.map((draft) => ({ ...draft, local: true, ledger: [] }));
+  const marks = new Map(out.map((draft) => [draftMark(draft), draft]));
+  for (const { branch, here, ...draft } of ledger) {
+    const mark = draftMark(draft);
+    const same = marks.get(mark);
+    if (same !== undefined) same.ledger.push({ branch, here });
+    else {
+      const added: WaitingDraft = { ...draft, local: false, ledger: [{ branch, here }] };
+      marks.set(mark, added);
+      out.push(added);
+    }
+  }
+  const replaced = (draft: WaitingDraft): boolean =>
+    out.some((later) => later !== draft && (later.at > draft.at || (later.at === draft.at && later.local && !draft.local)) && answeredBy(later)(draft));
+  return out.filter((draft) => !replaced(draft)).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+}
+
+/** The accounts the ledgers of this checkout and of origin's `branch` name as ones a reply was posted under. Only the ledgers that hold the section are read. */
+function ledgerLogins(root: string, branch: string): string[] {
+  const ref = originRef(branch);
+  const logins: string[] = [];
+  for (const tree of [undefined, ...(ref === undefined ? [] : [ref])]) {
+    try {
+      // git answers 1 where no ledger holds the section
+      const where = tree === undefined ? ['--untracked'] : [tree];
+      const names = git(root, ['grep', '-l', '-z', '-i', '-F', '-e', '## held replies', ...where, '--', ':(glob)accord/tickets/*/ledger.md']).split('\0').filter((name) => name !== '');
+      if (names.length === 0) continue;
+      const texts = tree === undefined ? names.map((name) => textAt(join(root, name))) : catBatch(root, names, 'the ledgers of ' + branch);
+      for (const text of texts) logins.push(...(text === undefined ? [] : heldFromLedger(text).logins));
+    } catch {
+      // no ledger names one
+    }
+  }
+  return logins;
+}
+
+/**
+ * The logins a reply was posted under, for the reads of a session without GraphQL: those of this machine's record, and those the ledgers name for a clone that has no record. Any trouble gives none: a comment is
+ * then taken for another account's, which hides nothing.
+ */
+export function selvesOf(root: string, branch: string): readonly string[] {
+  let local: readonly string[] = [];
+  try {
+    local = readWork(root).work.selves ?? [];
+  } catch {
+    // the ledgers are still read
+  }
+  return [...new Set([...local, ...ledgerLogins(root, branch)])];
+}
+
+/**
+ * The drafts the record holds, by the record's key of the pull request, for the lines that name what waits. A record that cannot be read whole is moved aside here too, so that it is found, and what could be read of it
  * still counts. Any trouble gives no draft: its item is then named as unhandled, which hides nothing and stops no session.
  */
-export function heldOf(root: string): ReadonlyMap<string, string[][]> {
+export function heldOf(root: string): ReadonlyMap<string, HeldReply[]> {
   try {
     const { work, whole } = readWork(root);
     if (!whole) {
@@ -71,7 +192,7 @@ export function heldOf(root: string): ReadonlyMap<string, string[][]> {
         // another command holds the lock, and the next one that writes the record moves it aside
       }
     }
-    return new Map(Object.entries(work.pulls).map(([pull, { held }]) => [pull, held.map((draft) => draft.keys)]));
+    return new Map(Object.entries(work.pulls).map(([pull, { held }]) => [pull, held]));
   } catch {
     return new Map();
   }

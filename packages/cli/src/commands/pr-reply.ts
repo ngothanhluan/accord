@@ -2,23 +2,29 @@
 // in the work record until the owner's yes. The level is read here and decided by the rule, so it holds whatever a session remembers. `--held` lists what still waits, and with `--owner-yes` sends it. A reply into a thread
 // is followed by the resolve step: core's resolveRule says whether the thread is closed, and one that stays open says why. It is a step of the reply and no command, since the posted reply is what earns it.
 // Where GitHub refuses GraphQL no thread is resolved, and the login a reply was posted under is kept, since such a session can write under another account than the one `gh` names.
+// A cloud session keeps its drafts and that login in the ticket's ledger, committed alone, since its machine is thrown away. A draft out of a ledger goes out only after this clone listed it, and only from a checkout
+// whose ledger holds it, so that sending also takes it out.
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { answeredBy, claimPinBefore, decidingComment, itemKey, itemMark, loadConfig, postingOf, REPLY_KINDS, REPLY_MAX, replyRule, resolveRule, THREAD_FIX_FROM, threadAnswers, withHeld, withListed, withoutHeld, withSelf } from '@accord-dev/accord-core';
-import type { AccordConfig, Allowed, FeedbackNote, HeldReply, Posting, PrFeedback, PrItem, PrWork, PullWork, ReplyKind, ResolveFacts } from '@accord-dev/accord-core';
+import { answeredBy, claimPinBefore, decidingComment, draftMark, heldFromLedger, heldSection, itemKey, itemMark, loadConfig, postingOf, renderSubject, REPLY_KINDS, REPLY_MAX, replyRule, resolveRule, THREAD_FIX_FROM, threadAnswers, withHeld, withListed, withoutHeld, withSelf, withShown, workOf } from '@accord-dev/accord-core';
+import type { AccordConfig, Allowed, FeedbackNote, HeldChange, HeldReply, Posting, PrFeedback, PrItem, PrWork, PullWork, ReplyKind, ResolveFacts } from '@accord-dev/accord-core';
 import { withClaimPins } from '../load/claim-facts.js';
-import { catBatch, defaultRefOf, UsageError } from '../load/fs.js';
+import { doneOnDefaultBranch } from '../load/done-on-default.js';
+import { catBatch, currentBranch, defaultRefOf, UsageError } from '../load/fs.js';
 import { ghFirstLine, ghRepoOf } from '../load/gh.js';
 import { postIssueComment, postThreadReply, resolveThread } from '../load/gh-write.js';
+import { ignoredBy } from '../load/ignored.js';
+import { writeLedger } from '../load/ledger-commit.js';
 import { readFeedback } from '../load/pr-feedback.js';
-import { readWork, takeSendLock, updateWork } from '../load/pr-work.js';
-import type { SendLock } from '../load/pr-work.js';
+import { ledgerHeld, mergeDrafts, readWork, remoteSession, takeSendLock, updateWork } from '../load/pr-work.js';
+import type { SendLock, WaitingDraft } from '../load/pr-work.js';
 import { originOf } from '../load/repos.js';
 import { shown } from '../load/script-trust.js';
+import { sliceBranch } from '../load/slices.js';
 import type { CommandContext } from '../run.js';
 import { requireLaneTicket } from './lane-args.js';
 import { fullSha, ticketBranches } from './pr-thread.js';
-import { ID } from './worktree.js';
+import { branchOf, ID } from './worktree.js';
 
 const PR_NUMBER = /^[1-9][0-9]{0,8}$/;
 const ATTRIBUTION = 'Drafted by accord';
@@ -49,6 +55,8 @@ interface Place {
   key: string;
   link: string;
   say: (line: string) => void;
+  /** What is left to do with the ledger this run changed: push the commit, or commit the file first. */
+  due?: 'committed' | 'uncommitted';
 }
 
 /** A comment on GitHub: its link, its id where GitHub named one, and, where it was asked for, the login it was just posted under. */
@@ -181,10 +189,12 @@ function post(place: Place, draft: Draft, text: string, askLogin: boolean): Sent
 }
 
 /** Says where a reply went, and keeps the login it went out under, so that a later read takes it for the owner's side. */
-function posted(place: Place, sent: Sent): void {
+function posted(place: Place, sent: Sent, branch: string): void {
   place.say(`posted: ${sent.link}`);
   const { login } = sent;
-  if (login !== undefined) write(place, (w) => withSelf(w, login));
+  if (login === undefined) return;
+  if (remoteSession(place.ctx.env) && inLedger(place, branch, { login: { pr: place.n, login } }) === undefined) return;
+  write(place, (w) => withSelf(w, login));
 }
 
 /**
@@ -246,7 +256,58 @@ function write(place: Place, change: (work: PrWork) => PrWork): void {
   if (aside !== undefined) place.say(`note: the record of held replies could not be read; it was moved to ${shown(aside)}`);
 }
 
-const hold = (place: Place, draft: Draft, closed: boolean): void => write(place, (w) => withHeld(w, place.key, place.id, { ...draft, at: new Date().toISOString() }, closed));
+const ledgerPath = (id: string): string => `accord/tickets/${id}/ledger.md`;
+const quotedLines = (body: string): string[] => body.split('\n').map((line) => (line === '' ? '>' : '> ' + shown(line.replace(/\t/g, '    '))));
+
+/** Makes `change` in the ledger of the ticket on `branch`, the pull request's, and commits it; returns why where it cannot. */
+function inLedger(place: Place, branch: string, change: HeldChange): string | undefined {
+  const { ctx, id } = place;
+  if (currentBranch(ctx.root) !== branch) return `this checkout is not on ${shown(branch)}, the branch of the pull request`;
+  if (ignoredBy(ctx.root, ledgerPath(id)) !== undefined) return 'git ignores accord/';
+  if (doneOnDefaultBranch(ctx.root, id)) return `${id} is done on the default branch`;
+  const { add } = change;
+  try {
+    const result = writeLedger(
+      ctx.root,
+      id,
+      (text) => {
+        const next = heldSection(text, change);
+        // a fence another writer left open would swallow the entry
+        if (next !== undefined && add !== undefined && !heldFromLedger(next).drafts.some((d) => d.pr === add.pr && draftMark(d) === draftMark(add))) throw new Error('the entry would not read back');
+        return next;
+      },
+      renderSubject(ctx.snapshot.config, 'slice_pr', id, 'held replies'),
+    );
+    if (result === 'committed') place.due ??= 'committed';
+    if (result === 'written') place.due = 'uncommitted';
+  } catch (err) {
+    return shown(ghFirstLine(err));
+  }
+  return undefined;
+}
+
+/** Takes the drafts `gone` names out of this checkout's ledger, where it holds any on `branch`. */
+function takeFromLedger(place: Place, branch: string, gone: (draft: HeldReply) => boolean): void {
+  const { ctx, id, n, say } = place;
+  if (!ledgerHeld(ctx.root, id, [branch], n).drafts.some((d) => d.here && gone(d))) return;
+  const why = inLedger(place, branch, { gone: (d) => d.pr === n && gone(d) });
+  if (why !== undefined) say(`note: the entry stays in ${ledgerPath(id)} (${why})`);
+}
+
+/** Keeps a draft: in a cloud session in the ticket's ledger, elsewhere in the record. Returns the lines that follow its `held:` line. */
+function hold(place: Place, draft: Draft, closed: boolean, branch: string): string[] {
+  const reply = { ...draft, at: new Date().toISOString() };
+  const keep = (): void => write(place, (w) => withHeld(w, place.key, place.id, reply, closed));
+  if (!remoteSession(place.ctx.env)) {
+    keep();
+    return [];
+  }
+  const why = inLedger(place, branch, { add: { ...reply, pr: place.n, ...(closed ? { closed: true as const } : {}) } });
+  if (why === undefined) return [`note: the draft is in ${ledgerPath(place.id)}: after the push everyone who can read the repository can read it`];
+  // the session may still be asked for the yes, so the record of this machine keeps it too
+  keep();
+  return [`note: the draft is not kept in the ledger (${why}): put it in this session's report, since this session's machine is not kept`, ...quotedLines(draft.body)];
+}
 
 /** The items, kind, text and commit of one call, checked before anything is read; `refused` when the text of a fixed reply does not name its commit. */
 function draftOf(ctx: CommandContext, options: ReplyOptions, cwd: string | undefined): Draft | { refused: string } {
@@ -318,6 +379,7 @@ function answer(place: Place, draft: Draft, ownerYes: boolean, sliceOf: (name: s
   const close = (sent?: Sent): void => closeThread(place, read, posting, draft, sent);
   const forget = (): void => {
     if (readWork(ctx.root).work.pulls[place.key]?.held.some(answeredBy(draft)) === true) write(place, (w) => withoutHeld(w, place.key, answeredBy(draft)));
+    takeFromLedger(place, read.pull.branch, answeredBy(draft));
   };
   if ('already' in verdict) {
     say(`already posted: ${verdict.already.link}`);
@@ -330,8 +392,9 @@ function answer(place: Place, draft: Draft, ownerYes: boolean, sliceOf: (name: s
     return 1;
   }
   if ('held' in verdict || lock === undefined) {
-    hold(place, draft, closed);
+    const notes = hold(place, draft, closed, read.pull.branch);
     say(`held: ${names(draft)} (${'held' in verdict ? verdict.held : `${BUSY} a reply on this pull request`})`);
+    notes.forEach(say);
     close();
     return 0;
   }
@@ -341,12 +404,13 @@ function answer(place: Place, draft: Draft, ownerYes: boolean, sliceOf: (name: s
   } catch (err) {
     // the send can fail after GitHub took it, so the text is kept and the next run looks for it on the pull request first
     say(`unavailable: ${shown(ghFirstLine(err))}`);
-    hold(place, draft, closed);
+    const notes = hold(place, draft, closed, read.pull.branch);
     say(`held: ${names(draft)} (the reply was not confirmed, so it is kept)`);
+    notes.forEach(say);
     close();
     return 2;
   }
-  posted(place, sent);
+  posted(place, sent, read.pull.branch);
   forget();
   close(sent);
   return 0;
@@ -374,55 +438,101 @@ function past(place: Place, feedback: PrFeedback, draft: HeldReply, heldWhenClos
   return all.some((f, i) => f.item.last !== itemKey(draft.keys[i])?.last) ? 'a newer comment stands in the thread, so read it again' : undefined;
 }
 
-const sameDraft = (a: HeldReply, b: HeldReply): boolean => a.at === b.at && names(a) === names(b) && a.body === b.body;
-
-/**
- * The drafts that can still be offered. One the pull request has moved past is said and taken out of the record, since its item is read and judged again. Where GitHub cannot be read every draft stays: sending checks
- * each one again. A later comment of this account on the conversation drops nothing, since accord's own reply to another item is such a comment.
- */
-function offered(place: Place, pull: PullWork): PullWork | undefined {
-  const read = readFeedback(place.ctx.root, place.ctx.env, place.repo, place.n);
-  if ('failed' in read) return pull;
-  const gone = pull.held.flatMap((draft) => {
-    const why = past(place, read.feedback, draft, pull.closed === true);
-    return why === undefined ? [] : [{ draft, why }];
-  });
-  if (gone.length === 0) return pull;
-  for (const { draft, why } of gone) place.say(`dropped: ${refsOf(draft).map((ref) => `${place.link}#${ref}`).join(' ')} (${why})`);
-  write(place, (w) => withoutHeld(w, place.key, (h) => gone.some(({ draft }) => sameDraft(h, draft))));
-  return heldHere(place);
+/** What waits for the yes: the drafts of this machine's record and those the ledgers of the ticket's branches hold for the pull request. */
+interface Waiting {
+  pull: PullWork | undefined;
+  /** The marks of the ledger drafts this clone last listed. */
+  listed: readonly string[];
+  drafts: WaitingDraft[];
+  unread: number;
 }
 
-/** `--held` without the yes: each draft with its number, kind, link and text, and the note of the newest one shown. */
-function list(place: Place, pull: PullWork): number {
-  const { say } = place;
-  pull.held.forEach((draft, i) => {
-    say(`held: ${i + 1} ${draft.kind} ${refsOf(draft).map((ref) => `${place.link}#${ref}`).join(' ')}`);
-    for (const line of draft.body.split('\n')) say(line === '' ? '>' : '> ' + shown(line.replace(/\t/g, '    ')));
+function waitingFor(place: Place): Waiting {
+  const { ctx, id, key, n } = place;
+  const pull = heldHere(place);
+  const claim = branchOf(ctx.snapshot, id);
+  const ledger = ledgerHeld(ctx.root, id, [claim, ...(workOf(ctx.snapshot, id)?.plan?.slices ?? []).map((s) => sliceBranch(id, s.n))], n);
+  return { pull, listed: readWork(ctx.root).work.pulls[key]?.shown ?? [], drafts: mergeDrafts(pull?.held ?? [], ledger.drafts), unread: ledger.unread };
+}
+
+/**
+ * The drafts that can still be offered. One the pull request has moved past is said and taken out, since its item is read and judged again. Where GitHub cannot be read every draft stays: sending checks
+ * each one again. A later comment of this account on the conversation drops nothing, since accord's own reply to another item is such a comment.
+ */
+function offered(place: Place, waits: Waiting): WaitingDraft[] {
+  const read = readFeedback(place.ctx.root, place.ctx.env, place.repo, place.n);
+  if ('failed' in read) return waits.drafts;
+  // a ledger of another branch of the ticket holds nothing for this pull request
+  const here = waits.drafts.filter((d) => d.local || d.ledger.some((l) => l.branch === read.pull.branch));
+  const gone = here.flatMap((draft) => {
+    const why = past(place, read.feedback, draft, waits.pull?.closed === true || draft.closed === true);
+    return why === undefined ? [] : [{ draft, why }];
   });
-  const newest = pull.held.reduce((at, draft) => (draft.at > at ? draft.at : at), '');
-  write(place, (w) => withListed(w, place.key, newest));
+  if (gone.length === 0) return here;
+  for (const { draft, why } of gone) place.say(`dropped: ${refsOf(draft).map((ref) => `${place.link}#${ref}`).join(' ')} (${why})`);
+  const marks = new Set(gone.map(({ draft }) => draftMark(draft)));
+  if (gone.some(({ draft }) => draft.local)) write(place, (w) => withoutHeld(w, place.key, (h) => marks.has(draftMark(h))));
+  takeFromLedger(place, read.pull.branch, (d) => marks.has(draftMark(d)));
+  return here.filter((d) => !marks.has(draftMark(d)));
+}
+
+/** `--held` without the yes: each draft with its number, kind, link and text; what was shown is noted, so that the yes covers it and nothing held after it. */
+function list(place: Place, drafts: WaitingDraft[]): number {
+  const { id, key, say } = place;
+  drafts.forEach((draft, i) => {
+    say(`held: ${i + 1} ${draft.kind} ${refsOf(draft).map((ref) => `${place.link}#${ref}`).join(' ')}`);
+    quotedLines(draft.body).forEach(say);
+  });
+  const local = drafts.filter((d) => d.local);
+  if (local.length > 0) write(place, (w) => withListed(w, key, local.reduce((at, draft) => (draft.at > at ? draft.at : at), '')));
+  const pushed = drafts.filter((d) => !d.local);
+  if (pushed.length > 0) write(place, (w) => withShown(w, key, id, new Date().toISOString(), pushed.map(draftMark)));
+  for (const branch of new Set(pushed.filter((d) => !d.ledger.some((l) => l.here)).flatMap((d) => d.ledger.map((l) => l.branch)))) {
+    say(`note: a draft stands in the ledger on origin/${branch} and not in this checkout: before the yes, run git merge --ff-only origin/${branch} in the checkout of ${branch}`);
+  }
   return 0;
 }
 
+/** Why a draft of the list is not sent without another look, or undefined. A time in a ledger is its writer's, so there only the text that was listed counts. */
+function notShown(waits: Waiting, draft: WaitingDraft): string | undefined {
+  if (draft.local) return waits.pull?.listed !== undefined && draft.at > waits.pull.listed ? 'held after the list was shown: run --held and show it first' : undefined;
+  return waits.listed.includes(draftMark(draft)) ? undefined : 'not shown in this clone yet: run --held and show it first';
+}
+
 /** Sends the drafts in the order they were made; the caller holds the send lock. */
-function send(place: Place, pull: PullWork, lock: SendLock): number {
+function send(place: Place, waits: Waiting, lock: SendLock): number {
   const { ctx, id, say } = place;
   const { sliceOf } = ticketBranches(ctx, id);
   const posting = postingHere(ctx);
   let code = 0;
-  for (const draft of pull.held) {
+  for (const draft of waits.drafts) {
     // the yes covers what the owner was shown: a draft held since the list was printed is not part of it
-    if (pull.listed !== undefined && draft.at > pull.listed) {
-      say(`held: ${names(draft)} (held after the list was shown: run --held and show it first)`);
+    const unshown = notShown(waits, draft);
+    if (unshown !== undefined) {
+      say(`held: ${names(draft)} (${unshown})`);
       continue;
     }
     lock.renew();
     // read before each one, so that nothing goes to an item that changed in the meantime
     const read = readTicketPull(place, sliceOf);
     if (read === undefined) return 2;
+    const { branch } = read.pull;
+    if (!draft.local) {
+      if (!draft.ledger.some((l) => l.branch === branch)) continue;
+      // sent from a checkout that does not hold the entry, it would stay and be offered again; a done ticket's ledger is written no more
+      if (!draft.ledger.some((l) => l.here && l.branch === branch) && !doneOnDefaultBranch(ctx.root, id)) {
+        say(`held: ${names(draft)} (its entry is on origin/${branch} and not in this checkout: run git merge --ff-only origin/${branch} in the checkout of ${branch}, then this again)`);
+        continue;
+      }
+    }
     const verdict = judge(place, read, posting, draft, true);
-    const done = (): void => write(place, (w) => withoutHeld(w, place.key, (h) => sameDraft(h, draft)));
+    // the sent draft leaves both places, and with it each older one it took the place of
+    const done = (): void => {
+      const mark = draftMark(draft);
+      const gone = (h: HeldReply): boolean => draftMark(h) === mark || (h.at <= draft.at && answeredBy(draft)(h));
+      if (waits.pull?.held.some(gone) === true) write(place, (w) => withoutHeld(w, place.key, gone));
+      takeFromLedger(place, branch, gone);
+    };
     const close = (sent: Sent): void => closeThread(place, read, posting, draft, sent);
     if ('already' in verdict) {
       say(`already posted: ${verdict.already.link}`);
@@ -441,7 +551,7 @@ function send(place: Place, pull: PullWork, lock: SendLock): number {
         say(`unavailable: ${shown(ghFirstLine(err))}`);
         return 2;
       }
-      posted(place, sent);
+      posted(place, sent, branch);
       done();
       close(sent);
     }
@@ -451,12 +561,13 @@ function send(place: Place, pull: PullWork, lock: SendLock): number {
 
 /** `--held`: lists the drafts of the pull request, or with the owner's yes sends them. */
 function waiting(place: Place, ownerYes: boolean): number {
-  const { say, n } = place;
-  let pull = heldHere(place);
-  if (pull !== undefined && !ownerYes) {
-    const left = offered(place, pull);
-    if (left !== undefined) return list(place, left);
-  } else if (pull !== undefined) {
+  const { say, n, id } = place;
+  let waits = waitingFor(place);
+  if (waits.unread > 0) say(`note: ${waits.unread} ${waits.unread === 1 ? 'entry' : 'entries'} under ## Held replies of ${ledgerPath(id)} cannot be read; the file keeps what stands there`);
+  if (waits.drafts.length > 0 && !ownerYes) {
+    const left = offered(place, waits);
+    if (left.length > 0) return list(place, left);
+  } else if (waits.drafts.length > 0) {
     const lock = takeSendLock(place.ctx.root, n);
     if (lock === undefined) {
       say(`unavailable: ${BUSY} replies on #${n}; this one sent nothing, so run it again when that one has ended`);
@@ -464,14 +575,24 @@ function waiting(place: Place, ownerYes: boolean): number {
     }
     try {
       // read again under the lock: a run that just ended has taken out what it sent
-      pull = heldHere(place);
-      if (pull !== undefined) return send(place, pull, lock);
+      waits = waitingFor(place);
+      if (waits.drafts.length > 0) return send(place, waits, lock);
     } finally {
       lock.release();
     }
   }
   say('held: none');
   return 0;
+}
+
+/** The line that says what is left to do with a ledger this run changed. It is the last one, so that it is done before the turn ends. */
+function nextStep(place: Place): void {
+  const { due, id, say, ctx } = place;
+  if (due === undefined) return;
+  const before = remoteSession(ctx.env) ? ' before this session ends' : '';
+  const push = `accord worktree push ${id} --branch`;
+  if (due === 'uncommitted') say(`next: commit ${ledgerPath(id)} and push it${before}: ${push}`);
+  else say(before === '' ? `next: push this commit (${push})` : `next: push this commit${before}: ${push}`);
 }
 
 /**
@@ -486,7 +607,10 @@ export function prReply(ctx: CommandContext, id: string, options: ReplyOptions, 
   const repo = origin === undefined ? undefined : ghRepoOf(origin);
   if (repo === undefined) throw new UsageError("origin is no github.com repository, so there is no pull request to reply to");
   const place: Place = { ctx, id, repo, n: Number(options.pr), key: `${repo}#${options.pr}`, link: `https://github.com/${repo}/pull/${options.pr}`, say: (line) => void ctx.stdout.write(line + '\n') };
-  if (options.held !== true) return one(place, options, cwd);
-  if (options.item !== undefined || options.kind !== undefined || options.body !== undefined || options.commit !== undefined) throw new UsageError('--held takes no --item, --kind, --body or --commit: it lists or sends what is held');
-  return waiting(place, options.ownerYes === true);
+  if (options.held === true && (options.item !== undefined || options.kind !== undefined || options.body !== undefined || options.commit !== undefined)) {
+    throw new UsageError('--held takes no --item, --kind, --body or --commit: it lists or sends what is held');
+  }
+  const code = options.held === true ? waiting(place, options.ownerYes === true) : one(place, options, cwd);
+  nextStep(place);
+  return code;
 }

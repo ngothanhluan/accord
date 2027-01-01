@@ -1,11 +1,10 @@
 // The one read that finds the pull requests waiting for the person: a single GraphQL query through `gh`, turned into the structure core judges. No rule reads the raw answer. Every field is checked, and an answer of any
 // other shape is a failed read: half a list is never taken for a quiet one.
-import { shownLogin, whoOf } from '@accord-dev/accord-core';
+import { PULLS_READ, shownLogin, whoOf } from '@accord-dev/accord-core';
 import type { InboxPull, InboxRead, PrItem } from '@accord-dev/accord-core';
 import { ghFirstLine, ghRun } from './gh.js';
 
 // Page sizes. A list that is longer than its page is marked as cut, so its count is never printed as complete. Threads, reviews and comments are read from the newest end, which is where what still waits stands.
-const PULLS = 20;
 const THREADS = 50;
 const REVIEWS = 30;
 const COMMENTS = 30;
@@ -13,12 +12,12 @@ const COMMENTS = 30;
 const WRITTEN = 'databaseId author{login __typename} authorAssociation createdAt';
 const QUERY = `query($mine:String!,$asked:String!){
   viewer{login}
-  mine:search(query:$mine,type:ISSUE,first:${PULLS}){issueCount nodes{... on PullRequest{
+  mine:search(query:$mine,type:ISSUE,first:${PULLS_READ}){issueCount nodes{... on PullRequest{
     number isDraft headRefName headRefOid isCrossRepository
     reviewThreads(last:${THREADS}){totalCount nodes{isResolved isOutdated first:comments(first:1){nodes{${WRITTEN}}} last:comments(last:1){nodes{${WRITTEN}}}}}
     reviews(last:${REVIEWS}){totalCount nodes{databaseId state body author{login __typename} authorAssociation submittedAt}}
     comments(last:${COMMENTS}){totalCount nodes{${WRITTEN}}}}}}
-  asked:search(query:$asked,type:ISSUE,first:${PULLS}){issueCount nodes{... on PullRequest{number}}}
+  asked:search(query:$asked,type:ISSUE,first:${PULLS_READ}){issueCount nodes{... on PullRequest{number}}}
 }`;
 
 /** The text of a review leaves `gh` as one boolean, whether it holds any: no title and no comment text ever reaches accord. */

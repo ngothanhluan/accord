@@ -9,9 +9,8 @@ import { originOf } from '../load/repos.js';
 import { sliceOfBranch } from '../load/slices.js';
 import type { CommandContext } from '../run.js';
 
-/** The ticket, and the slice of it, that the head branch of a pull request works. A branch of a fork is not this repository's, whatever its name. */
+/** The ticket, and the slice of it, that the head branch of a pull request works. */
 function factsOf(pull: InboxPull, snapshot: RepoSnapshot): PullFacts {
-  if (pull.cross) return {};
   const id = ticketOfBranch(pull.head, snapshot.branchTemplates ?? [DEFAULT_BRANCH_TEMPLATE], (i) => Object.hasOwn(snapshot.tickets, i), snapshot.config, sliceKnownIn(snapshot));
   // a branch may read as an id no ticket holds, which is text from outside: only a ticket of this repository is named
   if (id === undefined || !Object.hasOwn(snapshot.tickets, id)) return {};

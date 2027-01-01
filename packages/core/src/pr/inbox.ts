@@ -47,18 +47,56 @@ export interface InboxRead {
 /** What the repository knows of a pull request's head branch. */
 export type PullFacts = Pick<InboxPull, 'ticket' | 'slice'>;
 
-/** The items that wait for an answer: a thread that is not resolved and whose last comment is not the viewer's. */
+/** How many pull requests each of the two searches reads; the line that says there are more names this number. */
+export const PULLS_READ = 20;
+
+const ANSWERED_STATES = new Set(['APPROVED', 'DISMISSED']);
+
+/**
+ * The items that wait for an answer, by the viewer and by nobody else. A thread waits while it is not resolved and its newest comment is another account's, outdated or not. A review with text that is no
+ * approval and not dismissed, and a comment on the conversation, wait until the viewer writes a later comment there: GitHub stores every thread reply as a review by the replier, so a later review of the
+ * viewer answers nothing. A time that does not parse leaves the item waiting, since hiding it loses it. Bots other than Copilot are left out.
+ */
 export function unhandledItems(items: readonly PrItem[]): PrItem[] {
-  return items.filter((i) => i.kind === 'thread' && i.resolved !== true && i.who !== 'self');
+  const answered = Math.max(...items.filter((i) => i.kind === 'comment' && i.who === 'self').map((i) => Date.parse(i.at)).filter((t) => !Number.isNaN(t)), Number.NEGATIVE_INFINITY);
+  return items.filter((i) => {
+    if (i.who === 'self' || i.who === 'bot') return false;
+    if (i.kind === 'thread') return i.resolved !== true;
+    if (i.kind === 'review' && (i.hasText !== true || ANSWERED_STATES.has(i.state ?? ''))) return false;
+    const at = Date.parse(i.at);
+    return Number.isNaN(at) || at >= answered;
+  });
 }
 
-/** The lines of one read, none when nothing waits. */
+const counted = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+
+/** The line of one of the viewer's own pull requests, or undefined when nothing of it waits. Outsiders are counted only when nobody else's item waits. */
+function ownLine(pull: InboxPull, facts: (pull: InboxPull) => PullFacts): string | undefined {
+  const waiting = unhandledItems(pull.items);
+  if (waiting.length === 0) return undefined;
+  const inside = waiting.filter((i) => i.who !== 'outsider').length;
+  const what =
+    inside > 0
+      ? counted(inside, 'unhandled item', 'unhandled items')
+      : `${counted(waiting.length, 'item', 'items')} from people outside the repository`;
+  const count = pull.cut ? `at least ${what}` : what;
+  // a head branch in a fork is not this repository's branch, whatever its name says
+  const ticket = pull.cross ? undefined : facts(pull).ticket;
+  return ticket === undefined
+    ? `PR #${pull.number}: ${count}, no accord ticket -> gh pr view ${pull.number} --web`
+    : `PR #${pull.number} (${ticket}): ${count} -> /accord-resolve-pr ${pull.number}`;
+}
+
+const byNumber = (a: { number: number }, b: { number: number }): number => a.number - b.number;
+
+/** The lines of one read, none when nothing waits: the viewer's own pull requests, then those that ask for a review, each by number, whatever order GitHub listed them in. */
 export function inboxLines(read: InboxRead, facts: (pull: InboxPull) => PullFacts): string[] {
-  const lines: string[] = [];
-  for (const pull of read.mine) {
-    const count = unhandledItems(pull.items).length;
-    const { ticket } = facts(pull);
-    if (count > 0 && ticket !== undefined) lines.push(`PR #${pull.number} (${ticket}): ${count} unhandled item -> /accord-resolve-pr ${pull.number}`);
-  }
+  const lines = [...read.mine]
+    .sort(byNumber)
+    .map((pull) => ownLine(pull, facts))
+    .filter((line) => line !== undefined);
+  for (const { number } of [...read.asked].sort(byNumber)) lines.push(`PR #${number} asks for your review -> /accord-review-pr ${number}`);
+  if (read.asked.length > 0) lines.push('ask the owner, before any new work, whether to review them now');
+  if (read.mineCut || read.askedCut) lines.push(`more pull requests than the ${PULLS_READ} read: gh pr status`);
   return lines;
 }

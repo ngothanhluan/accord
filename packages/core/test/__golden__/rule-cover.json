@@ -1757,7 +1757,7 @@
       "rule": "8. **Post.** Post the findings to the pull request only after the owner's explicit yes, written to a file outside the working tree and sent with `gh pr review <n> --comment --body-file \"<file>\"`; never approve and never request changes. The findings posted are those that hold and those marked needs a manual check, labelled so; a dropped finding is never posted. Without a yes, post nothing. A local branch has no pull request: the findings stay in the chat.",
       "cover": "rule",
       "where": "packages/core/skills/review-pr/SKILL.md",
-      "text": "Post the findings to the pull request only after the owner's explicit yes, as `./post.md` says"
+      "text": "what `review.post` allows goes out, all else only after the owner's explicit yes"
     },
     {
       "file": "packages/core/agents/reviewer.md",
@@ -2204,6 +2204,14 @@
       "cover": "rule",
       "where": "packages/core/skills/resolve-pr/SKILL.md",
       "text": "show those drafts to the owner and post them only after the owner's yes"
+    },
+    {
+      "file": "packages/core/skills/review-pr/SKILL.md",
+      "rule": "description: Use when someone asks to review code or a pull request accord did not build. Read-only reviewers judge the change against its stated purpose, a fresh read-only judge checks each finding, and findings are posted only after the owner's yes.",
+      "cover": "rule",
+      "where": "packages/core/skills/review-pr/SKILL.md",
+      "text": "a fresh read-only judge checks each finding, and findings are posted only after the owner's yes",
+      "plan": "26-21"
     }
   ],
   "legacy": [

@@ -1,6 +1,6 @@
 // `/accord-resolve-pr` reads feedback and answers it through the CLI, so the level `review.post` sets holds in a real session. A level only the command knows changes nothing while a skill text still posts with gh,
 // so the reply step and the sources of the command are read here.
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 import { skillTargets } from '../src/index.js';
@@ -13,6 +13,11 @@ const skill = (): string => flat(source('resolve-pr/SKILL.md'));
 const reply = (): string => flat(source('resolve-pr/reply.md'));
 /** The command's own text, both files, in the order the session reads them. */
 const both = (): string => skill() + ' ' + reply();
+/** Every file of every skill, as a path under the skills folder. */
+const sources = readdirSync(skillsDir, { recursive: true, encoding: 'utf8' })
+  .map((p) => p.replace(/\\/g, '/'))
+  .filter((p) => statSync(skillsDir + p).isFile())
+  .sort();
 
 const targets = skillTargets({ accord: '0.1.0', profile: 'build', tracker: { adapter: 'none' }, design: { tokens: '' }, roles: ['ba', 'dev'], runtimes: ['claude'] } as AccordConfig);
 const folder = targets.filter((f) => f.path.startsWith('.claude/skills/accord-resolve-pr/'));
@@ -96,12 +101,15 @@ it('risk:data-loss a pull request of another repository is read by its link and 
   expectAll(reply(), ['give `accord pr feedback` its link, never its number', 'run no `accord pr reply`', 'post nothing']);
 });
 
-it('risk:consent no source of accord-resolve-pr tells a session to write to GitHub with gh', () => {
+it('risk:consent no skill source tells a session to write to GitHub with gh, and each that names --owner-yes keeps it behind the answer in the chat', () => {
   const head = source('resolve-pr/SKILL.md');
   const loads = /^loads: \[(.*)\]$/m.exec(head)?.[1].split(',').map((p) => p.trim()) ?? [];
   expect(loads).toContain('resolve-pr/reply.md');
   // a `gh api` that names a method or a field writes; `gh pr comment` and `gh pr review` post
   const writes = /gh api\b[^`\n]*\s(?:-X|--method|-f|-F|--field|--raw-field|--input)\b|gh pr comment|gh pr review/;
-  const bad = ['resolve-pr/SKILL.md', ...loads].filter((path) => writes.test(source(path)));
-  expect(bad).toEqual([]);
+  expect(sources).toEqual(expect.arrayContaining(['resolve-pr/SKILL.md', ...loads, 'review-pr/SKILL.md', 'review-pr/post.md']));
+  expect(sources.filter((path) => writes.test(source(path)))).toEqual([]);
+  const yes = sources.filter((path) => source(path).includes('--owner-yes'));
+  expect(yes).toEqual(expect.arrayContaining(['resolve-pr/reply.md', 'review-pr/post.md']));
+  expect(yes.filter((path) => !flat(source(path)).includes('only after the owner answered yes in the chat'))).toEqual([]);
 });

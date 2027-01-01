@@ -261,7 +261,7 @@ it('risk:regression every refusal of the answers exits 2 with its reason and lea
   await refused(['w48', '--done', 'E-1'], 'colour');
 }, 240_000);
 
-it('risk:regression a second close while its branch is on origin is refused naming how to delete the branch', async () => {
+it('risk:regression a second close while its unmerged branch is on origin is refused naming no delete command', async () => {
   const c = cloneWith((root) => {
     writeFiles(root, { 'accord/cycles/w50.md': cycleFile('w50', ['E-1', 'E-2']), 'accord/tickets/E-1.md': goalEpic('E-1'), 'accord/tickets/E-2.md': goalEpic('E-2') });
   });
@@ -270,7 +270,8 @@ it('risk:regression a second close while its branch is on origin is refused nami
   const here = remoteRefs(c);
   const second = await run(['cycle', 'close', 'w50', '--done', 'E-1', 'E-2'], c.root);
   expect(second.code).toBe(2);
-  expect(second.err).toContain('git push origin --delete cycle/w50-close');
+  expect(second.err).toContain('cycle/w50-close already exists on origin and the default branch does not hold it - merge or close its pull request, or ask whoever pushed it, then try again');
+  expect(second.err).not.toContain('--delete');
   expect(second.err).toContain('nothing was written or pushed');
   expect(remoteRefs(c)).toBe(here);
 }, 240_000);

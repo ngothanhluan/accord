@@ -14,7 +14,7 @@ import type { CommandContext } from '../run.js';
 import { NOTHING } from './branch-write.js';
 import { initialsOfWriter } from './product-write.js';
 import { existingBranchRefusal, utcDate } from './queue.js';
-import { git, gitNoPrompt, gitOk } from './worktree.js';
+import { git, gitNoPrompt, gitOk, originTaken } from './worktree.js';
 
 const ARCHIVE = 'accord/archive/';
 const firstLine = (err: unknown): string => String((err as { stderr?: string }).stderr ?? err).trim().split('\n')[0];
@@ -133,7 +133,7 @@ export function archive(ctx: CommandContext, opts: ArchiveOptions = {}): number 
     throw new UsageError('could not read the branches of origin: ' + firstLine(err) + NOTHING);
   }
   if (onOrigin !== '') {
-    throw new UsageError(`${branch} already exists on origin - merge or close that pull request first, or delete the branch with git push origin --delete ${branch}, then try again` + NOTHING);
+    throw new UsageError(originTaken(root, onOrigin, branch, ref) + NOTHING);
   }
   const here = existingBranchRefusal(root, branch, NOTHING);
   if (here !== undefined) throw new UsageError(here);

@@ -611,10 +611,25 @@ function draftTip(ctx: CommandContext, id: string, name: string): 'merged' | 'op
   return def !== undefined && gitOk(ctx.root, ['merge-base', '--is-ancestor', tip, def]) ? 'merged' : 'open';
 }
 
-/** The refusal for a branch of the claim's name that origin still holds and that is no claim: the two commands that remove it, so the person is not left at a dead end. */
-function staleOrigin(claim: string): UsageError {
+/**
+ * The refusal for a branch of the claim's name that origin still holds and that is no claim. The two commands that remove it are named only when the default branch holds both the copy this clone has and the tip
+ * origin names now: the copy alone can be behind, after a failed fetch or a push since, and an origin that cannot be read is a no. Otherwise it says where to look, so the person is not left at a dead end.
+ */
+function staleOrigin(root: string, claim: string, ssh?: Map<string, string>): UsageError {
+  const ref = gitDefaultRef(root);
+  let held = ref !== undefined && gitOk(root, ['merge-base', '--is-ancestor', 'refs/remotes/origin/' + claim, ref]);
+  // asked only when the copy says yes, so a branch already known to be unmerged costs no network call
+  if (ref !== undefined && held) {
+    try {
+      held = heldByDefault(root, gitNoPrompt(root, ['ls-remote', 'origin', 'refs/heads/' + claim], fetchLimitMs(), ssh), claim, ref);
+    } catch {
+      held = false;
+    }
+  }
   return new UsageError(
-    `${claim} already exists on origin - nothing was created; if that branch is stale, delete it with \`git push origin --delete ${claim}\` and \`git branch -dr origin/${claim}\`, then try again`,
+    held
+      ? `${claim} already exists on origin - nothing was created; if that branch is stale, delete it with \`git push origin --delete ${claim}\` and \`git branch -dr origin/${claim}\`, then try again`
+      : `${claim} already exists on origin and the default branch does not hold its tip - nothing was created; look at its pull request: when it was squash merged the branch can go, else ask whoever pushed it, then try again`,
   );
 }
 
@@ -630,6 +645,16 @@ function queuedRefusal(id: string, branch: string): UsageError {
 export function heldByDefault(root: string, answer: string, branch: string, ref: string): boolean {
   const tip = answer.split('\n').map((l) => l.trim().split('\t')).find(([, name]) => name === 'refs/heads/' + branch)?.[0];
   return tip !== undefined && FULL_SHA.test(tip) && gitOk(root, ['merge-base', '--is-ancestor', tip, ref]);
+}
+
+/**
+ * The refusal of a command that needs `branch` to be free on origin and found it there (`answer`). A printed command is run as it stands, so the one that deletes the branch is named only when
+ * `heldByDefault` says nothing is lost by it. The caller adds what it did not do.
+ */
+export function originTaken(root: string, answer: string, branch: string, ref: string): string {
+  return heldByDefault(root, answer, branch, ref)
+    ? `${branch} already exists on origin - merge or close that pull request first, or delete the branch with git push origin --delete ${branch}, then try again`
+    : `${branch} already exists on origin and the default branch does not hold it - merge or close its pull request, or ask whoever pushed it, then try again`;
 }
 
 export function worktreeOpen(ctx: CommandContext, id: string, opts: { continue?: boolean; change?: string } = {}): number {
@@ -664,7 +689,7 @@ export function worktreeOpen(ctx: CommandContext, id: string, opts: { continue?:
   if (remoteDraft === 'open' && opts.continue !== true) {
     const def = gitDefaultRef(ctx.root);
     const merged = def !== undefined && ['tickets', 'archive'].some((folder) => gitOk(ctx.root, ['cat-file', '-e', `${def}:accord/${folder}/${id}.md`]));
-    throw merged ? staleOrigin(branch) : queuedRefusal(id, branch);
+    throw merged ? staleOrigin(ctx.root, branch, ctx.ssh) : queuedRefusal(id, branch);
   }
   const isTicket = Object.hasOwn(ctx.snapshot.tickets, id);
   // a draft that still waits on its pull request is a ticket to the dashboard, so it is answered as waiting; the queue is read only for an id this checkout lacks
@@ -758,7 +783,7 @@ export function worktreeOpen(ctx: CommandContext, id: string, opts: { continue?:
     throw new UsageError(`${claim} already exists - nothing was created`);
   }
   // reached only for a ticket the default branch holds (its copy was read above), so a draft left on that name is stale
-  if (claim !== branch && gitOk(ctx.root, ['rev-parse', '--verify', '-q', 'refs/remotes/origin/' + claim]) && draftTip(ctx, id, 'refs/remotes/origin/' + claim) !== 'merged') throw staleOrigin(claim);
+  if (claim !== branch && gitOk(ctx.root, ['rev-parse', '--verify', '-q', 'refs/remotes/origin/' + claim]) && draftTip(ctx, id, 'refs/remotes/origin/' + claim) !== 'merged') throw staleOrigin(ctx.root, claim, ctx.ssh);
   const path = siblingOf(mainPath, id);
   if (all.some((w) => w.prunable !== undefined && norm(w.path) === norm(path))) refuseAt(id, path, 'nothing was created');
   git(ctx.root, ['worktree', 'add', '--no-track', '-b', claim, path, ref]);

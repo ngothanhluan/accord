@@ -61,7 +61,6 @@
   "packages/cli/src/load/export-head.ts": 1,
   "packages/cli/src/load/fix-reports.ts": 4,
   "packages/cli/src/load/fs.ts": 59,
-  "packages/cli/src/load/gh.ts": 1,
   "packages/cli/src/load/git-spawn.ts": 4,
   "packages/cli/src/load/gitdir.ts": 3,
   "packages/cli/src/load/lens-facts.ts": 3,

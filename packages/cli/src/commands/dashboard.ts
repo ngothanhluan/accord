@@ -7,14 +7,15 @@ import { defaultRefOf, gitUserEmail, loadClaimView, remoteRefs, UsageError, with
 import { doneOnDefaultBranch } from '../load/done-on-default.js';
 import { withMergedClaims } from '../load/merged-state.js';
 import { scoutStats } from '../load/scout-stats.js';
-import { scriptRefusal } from '../load/script-trust.js';
+import { scriptRefusal, shown } from '../load/script-trust.js';
 import { declared } from './trust.js';
 import { renderedFiles } from './branch-fact.js';
 import { whoFor } from '../load/who.js';
 import { activeTicket } from './anchor.js';
 import { conventionsNotice } from './audit.js';
-import { dashboardFetchLimitMs } from './fetch-limit.js';
+import { dashboardFetchLimitMs, dashboardPrReadLimitMs } from './fetch-limit.js';
 import { defaultBranchPin, upgradeNotice } from './notice.js';
+import { prLines } from './pr-lines.js';
 import { fetchOrigin } from './worktree.js';
 import { renderDashboard } from '../render/dashboard.js';
 import { stagesOffLines } from '../render/stages-off.js';
@@ -31,12 +32,18 @@ function cleanLogOffer(root: string): string[] {
   return [`clean log: ${entries.length} line(s)${day === undefined ? '' : `, last ${day}`} - accord worktree clean --log shows them`];
 }
 
+/** The pull requests that wait for the person, and one line when `gh` is there and the read of them failed. */
+function waitingPulls(ctx: CommandContext): string[] {
+  const { lines, failed } = prLines(ctx, ctx.root, dashboardPrReadLimitMs());
+  return failed === undefined ? lines : [`pull requests: not read (${shown(failed)})`];
+}
+
 /**
- * The text with its extra lines on top of the count line: first one `stages off for lane <L>: ...` line per lane with a stage off (ST-LN-50 D-08), then the offer of the clean log. They stand
+ * The text with its extra lines on top of the count line: first the pull requests in `pulls`, then one `stages off for lane <L>: ...` line per lane with a stage off (ST-LN-50 D-08), then the offer of the clean log. They stand
  * above the count line and never at either end of the text: the upgrade skill reads the first line, and `/accord` reads its commands from the last line before any `suggest:` line.
  */
-function aboveCount(ctx: CommandContext, text: string): string {
-  const lines = [...stagesOffLines(ctx.snapshot.config), ...cleanLogOffer(ctx.root)];
+function aboveCount(ctx: CommandContext, text: string, pulls: readonly string[]): string {
+  const lines = [...pulls, ...stagesOffLines(ctx.snapshot.config), ...cleanLogOffer(ctx.root)];
   const at = text.lastIndexOf('\n\n') + 2; // the summary and the actions are the last block
   return lines.length === 0 || at < 2 ? text : text.slice(0, at) + lines.join('\n') + '\n' + text.slice(at);
 }
@@ -176,7 +183,7 @@ export async function dashboardCommand(first: CommandContext, options: { json?: 
   ctx.stdout.write(
     options.json
       ? JSON.stringify({ ...json, ...(current === undefined ? {} : { current }), ...(detail === undefined ? {} : { currentDetail: detail }), ...(f.why === undefined ? {} : { offline: f.why }) }, null, 2) + '\n'
-      : aboveCount(ctx, renderDashboard(dashboardForText(d, who.show), undefined, setupFor(ctx, viewer, mcpServers))),
+      : aboveCount(ctx, renderDashboard(dashboardForText(d, who.show), undefined, setupFor(ctx, viewer, mcpServers)), options.fetch === false ? [] : waitingPulls(ctx)),
   );
   if (options.suggestions === true) for (const line of suggestLines(ctx)) ctx.stdout.write(line + '\n');
   return 0;

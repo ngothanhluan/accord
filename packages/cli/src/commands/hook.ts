@@ -13,13 +13,15 @@ import { appendCleanLog, readTold, writeTold } from '../load/clean-log.js';
 import { claudeEnv, processTable, sessionIn } from '../load/proc.js';
 import { pinMessage, versionOnDisk } from '../pin.js';
 import { hookRoot, repoRoot } from '../root.js';
-import type { CommandContext } from '../run.js';
+import type { CommandContext, RunOptions } from '../run.js';
 import { DEBUG_EPISODE_DAYS, readDebugFile } from '../load/debug-folder.js';
 import { debugStatePath } from './debug.js';
-import { cleanBudgetMs } from './fetch-limit.js';
+import { cleanBudgetMs, prReadLimitMs } from './fetch-limit.js';
 import { activeTicket, anchorOf, epicSnapshot, stageFileFor } from './anchor.js';
 import { withNext } from './next-action.js';
 import { OFF_LINE } from './off.js';
+import { prLines } from './pr-lines.js';
+import type { PrContext } from './pr-lines.js';
 import { branchOf, cleanQuietly, fetchOrigin, guardAllowsContinue, ID, inClaude, isLinked, listWorktrees, readHoldsFile, recordWorked, releaseHolds, sessionNext, takeHold, worksMessage, worksTicket } from './worktree.js';
 import type { LineClass } from './worktree.js';
 
@@ -67,7 +69,33 @@ export function hook(ctx: CommandContext, event: HookEvent): number {
   if (event === 'session-start') ctx.stdout.write(OFF_LINE + '\n');
   if (event === 'session-start') startHold(ctx);
   sessionClean(ctx, event)?.();
+  // After the clean and never before it: the clean ends by telling the session to report the lines above it, and these are not among them
+  writePrLines(ctx, event);
   return 0;
+}
+
+/** True when a session event begins work: a start, or a resume that resumes or clears a conversation. A compaction goes on with the work it interrupts, so it repeats nothing. */
+function beginsWork(event: 'session-start' | 'session-resume', source: string | undefined): boolean {
+  return event === 'session-start' || source === 'resume' || source === 'clear';
+}
+
+/**
+ * The pull requests that wait for the person, for the checkout `root`. Nothing is read for a subagent, which has an `agent_id`, or while the person has switched accord off, even in a session
+ * that typed /accord since.
+ */
+function waitingPrLines(at: PrContext, root: string, agentId: string | undefined): string[] {
+  return agentId !== undefined || isOff(root) ? [] : prLines(at, root, prReadLimitMs()).lines;
+}
+
+/** Their lines after a session start or resume that begins work, for the checkout the hook run acts on. A folder that cannot be read gives no line, as a failed read does. */
+function writePrLines(ctx: CommandContext, event: 'session-start' | 'session-resume'): void {
+  try {
+    const input = hookInput(ctx);
+    if (!beginsWork(event, input?.source)) return;
+    for (const line of waitingPrLines(ctx, hookFolder(ctx, input?.cwd), input?.agent_id)) ctx.stdout.write(line + '\n');
+  } catch {
+    // a pull request read never changes how a session starts
+  }
 }
 
 const subagentLine = (rules: string, epic: string | undefined): string => JSON.stringify({ hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext: subagentContext(rules, epic) } }) + '\n';
@@ -162,7 +190,7 @@ function subagentEpic(ctx: CommandContext): string | undefined {
  */
 function sessionClean(ctx: CommandContext, event: 'session-start' | 'session-resume'): (() => void) | undefined {
   const input = hookInput(ctx);
-  if (event === 'session-resume' && input?.source !== 'resume' && input?.source !== 'clear') return;
+  if (!beginsWork(event, input?.source)) return;
   // Every write is kept: a PassThrough read once returns only its buffer, and output past 64 KiB would be lost.
   let text = '';
   const out = {
@@ -264,7 +292,7 @@ const OFF_NOTE = 'accord is switched off for you in this clone; offer node .clau
 /**
  * Phase 08.9.2 L-02, Ruling-wake-session, Ruling-off-accord: a typed `/accord` in a quiet (or switched-off) session that is not woken yet. The answer is the UserPromptExpansion
  * `additionalContext`: the ruleset, a blank line, the anchor of the active ticket and its stage line (else the session line), the off note when accord is off for the person, and
- * what the worktree clean did, run once in the foreground by the unchanged `sessionClean` and collected instead of printed. The wake file `<common git dir>/accord-wake/<session_id>` is written
+ * what the worktree clean did, run once in the foreground by the unchanged `sessionClean` and collected instead of printed, and for text typed after /accord the pull requests that wait. The wake file `<common git dir>/accord-wake/<session_id>` is written
  * after the text is built, so a failure before it leaves the session to try again; every later hook of the session sees the file and takes the full path. A waking prompt never gets
  * a Continue or Pick up block (the guard of `promptExpansion` is not run: a session not yet woken works no ticket). Fails open: any error is one stderr line and `{}`.
  */
@@ -305,13 +333,33 @@ export function wake(ctx: CommandContext): number {
     } as unknown as NodeJS.WritableStream;
     const told = sessionClean({ ...ctx, stdout: collect }, 'session-start');
     text += report;
+    // After the clean's report, which tells the session to report the lines above it. A bare /accord gets none here: its dashboard prints them.
+    if ((input?.command_args ?? '').trim() !== '') for (const line of waitingPrLines(ctx, root, input?.agent_id)) text += line + '\n';
     writeWakeFile(file, true);
-    ctx.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptExpansion', additionalContext: text } }) + '\n');
+    ctx.stdout.write(promptContext(text));
     told?.();
     return 0;
   } catch (e) {
     return allow(e instanceof Error ? e.message : String(e));
   }
+}
+
+/** The answer of the prompt hook that adds `text` beside what the person typed. */
+const promptContext = (text: string): string => JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptExpansion', additionalContext: text } }) + '\n';
+
+/**
+ * The answer that lets a typed `/accord` through: the lines of the pull requests that wait, as context, else `{}`. The checkout is found from files and the repository is loaded only when a pull request came back,
+ * so with nothing waiting this costs one git and one gh process. Any trouble gives `{}`.
+ */
+function letThrough(env: NodeJS.ProcessEnv, cwd: string, agentId: string | undefined): string {
+  let lines: string[] = [];
+  try {
+    const root = checkoutOf(cwd);
+    if (root !== undefined) lines = waitingPrLines({ env }, root, agentId);
+  } catch {
+    // a pull request read never changes what a typed command does
+  }
+  return lines.length === 0 ? '{}\n' : promptContext(lines.join('\n'));
 }
 
 /** The first held id (code-point order) of this marker whose worktree exists here, with that worktree's path. */
@@ -394,7 +442,7 @@ function startHold(ctx: CommandContext): void {
   }
 }
 
-export function hookInput(ctx: { stdin?: string }): { session_id?: string; command_name?: string; command_args?: string; cwd?: string; source?: string; agent_type?: string } | undefined {
+export function hookInput(ctx: { stdin?: string }): { session_id?: string; command_name?: string; command_args?: string; cwd?: string; source?: string; agent_type?: string; agent_id?: string } | undefined {
   let parsed: unknown;
   try {
     parsed = JSON.parse(ctx.stdin ?? '');
@@ -403,21 +451,20 @@ export function hookInput(ctx: { stdin?: string }): { session_id?: string; comma
   }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return undefined;
   const out: Record<string, string> = {};
-  for (const k of ['session_id', 'command_name', 'command_args', 'cwd', 'source', 'agent_type']) {
+  for (const k of ['session_id', 'command_name', 'command_args', 'cwd', 'source', 'agent_type', 'agent_id']) {
     const v = (parsed as Record<string, unknown>)[k];
     if (typeof v === 'string') out[k] = v;
   }
   return out;
 }
 
-// The two typed forms that name another ticket (the only prompt-expansion cases that read the repository).
+// The two typed forms that name another ticket (the only prompt-expansion cases the guard judges on a loaded repository).
 const CONTINUE_FORM = /^continue\s+(\S+)$/;
 const PICK_UP_FORM = /^pick-up\s+(\S+)$/;
 
 /**
- * Phase 08.9.2 Ruling-structural: the stdin-only part of `promptExpansion`, run before any load. No session_id, any command but accord, and any text but
- * `continue <id>` or `pick-up <id>` print `{}` (the first with its stderr line, as `promptExpansion` does) and return 0; the two typed forms return
- * undefined, so the caller loads the repository and `promptExpansion` judges them.
+ * Phase 08.9.2 Ruling-structural: the stdin-only part of the prompt hook, run before any load. No session_id, any command but accord, and a bare `/accord` (its dashboard prints the pull request lines itself)
+ * print `{}` (the first with its stderr line, as `promptExpansion` does) and return 0. Any text returns undefined, so the caller goes on: `promptPrLines`, and for the two typed forms the guard.
  */
 export function promptExpansionStdin(io: { stdin?: string; stdout: NodeJS.WritableStream; stderr: NodeJS.WritableStream }): number | undefined {
   const allow = (why?: string) => {
@@ -428,8 +475,16 @@ export function promptExpansionStdin(io: { stdin?: string; stdout: NodeJS.Writab
   const i = hookInput(io);
   if (i?.session_id === undefined) return allow('no session_id on stdin');
   if (i.command_name !== 'accord') return allow();
-  const args = (i.command_args ?? '').trim();
-  return CONTINUE_FORM.test(args) || PICK_UP_FORM.test(args) ? undefined : allow();
+  return (i.command_args ?? '').trim() === '' ? allow() : undefined;
+}
+
+/** Text typed after /accord that names no other ticket, answered with no preflight. undefined for `continue <id>` and `pick-up <id>`, which the guard judges on a loaded repository first. */
+export function promptPrLines(opts: RunOptions): number | undefined {
+  const input = hookInput(opts);
+  const args = (input?.command_args ?? '').trim();
+  if (CONTINUE_FORM.test(args) || PICK_UP_FORM.test(args)) return undefined;
+  opts.stdout.write(letThrough(opts.env ?? {}, input?.cwd ?? opts.cwd, input?.agent_id));
+  return 0;
 }
 
 /**
@@ -461,9 +516,14 @@ function promptExpansion(ctx: CommandContext): number {
     if (cont === undefined && pick === undefined) return allow();
     const typed = cont !== undefined ? undefined : `/accord pick-up ${ID.test(pick as string) ? pick : '<id>'}`; // the command to type in the session that opens
     const w = worksTicket(i.cwd ?? ctx.root, i.session_id, ctx.snapshot, hookFolder(ctx, i.cwd));
-    if (w === undefined) return allow();
+    // the guard's yes: what the person typed goes on, with the pull requests that wait beside it
+    const through = () => {
+      ctx.stdout.write(letThrough(ctx.env, i.cwd ?? ctx.root, i.agent_id));
+      return 0;
+    };
+    if (w === undefined) return through();
     const mainPath = listWorktrees(w.top)[0].path;
-    if (cont !== undefined && guardAllowsContinue(w, mainPath, cont)) return allow();
+    if (cont !== undefined && guardAllowsContinue(w, mainPath, cont)) return through();
     const command = cont !== undefined ? `/accord continue ${ID.test(cont) ? cont : '<id>'}` : (typed as string);
     ctx.stdout.write(JSON.stringify({ decision: 'block', reason: worksMessage(w, mainPath, sessionNext(w.top, ctx.snapshot, mainPath, command, cont)) }) + '\n');
     return 0;

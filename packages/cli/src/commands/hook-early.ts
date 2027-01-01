@@ -17,7 +17,7 @@ export { QUIET_LINE };
 
 /**
  * The exit code of an answer `event` can give from stdin alone (already printed), or undefined when the case needs the repository: an accord-executor or accord-executor-ui dispatch
- * (the model guard and the ui check read the ticket), a reviewer dispatch (REVIEWER_AGENTS: the reviewer guard reads the ticket), an agent in EPIC_ROLES (the epic block reads the story's parent), a typed `continue <id>` or `pick-up <id>`, and both session events.
+ * (the model guard and the ui check read the ticket), a reviewer dispatch (REVIEWER_AGENTS: the reviewer guard reads the ticket), an agent in EPIC_ROLES (the epic block reads the story's parent), a typed `/accord <text>` (the pull request read, and for `continue <id>` and `pick-up <id>` the guard), and both session events.
  * Unparseable stdin takes the fail-open answers the full path gives it today.
  */
 export function hookEarly(opts: RunOptions, event: HookEvent): number | undefined {

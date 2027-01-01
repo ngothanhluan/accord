@@ -592,7 +592,8 @@ export function buildProgram(opts: RunOptions, setCode: (n: number) => void): Co
     .command('feedback <pr>')
     .description("read every review, inline review thread and conversation comment of a pull request (a number of this repository, or its https://github.com/<owner>/<repo>/pull/<n> link) with gh into one quoted file that names who wrote each, its state and its link; prints pull request:, reviews:, items:, threads: and file: lines and no text of any comment; needs no ticket and writes nothing to GitHub; exit 2 with pr feedback: not read (<why>) and no file when any page cannot be read")
     .requiredOption('--out <file>', 'the name of the file, written to the report folder (.accord-reports/_diff/, git-ignored): a bare name, never a path')
-    .action((pr: string, o: { out: string }) => {
+    .option('--unasked', 'for a run nobody typed: the file holds the items of the owner, members, collaborators and Copilot, and those of anybody else stand as counts without their text')
+    .action((pr: string, o: { out: string; unasked?: boolean }) => {
       setCode(prFeedback(preflight(opts), pr, o));
     });
 

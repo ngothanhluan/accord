@@ -106,7 +106,7 @@ const named = (pull: Place): string => `PR ${pull.repo ?? ''}#${pull.number}`;
 const target = (pull: Place): string => pull.link ?? String(pull.number);
 
 /** The items no draft answers, and how many drafts answer one of the others. A draft answers an item only at the newest comment it was judged on, so after a later one the item waits again. */
-function apartFromHeld(waiting: readonly PrItem[], held: readonly (readonly string[])[]): { open: PrItem[]; drafts: number } {
+export function apartFromHeld(waiting: readonly PrItem[], held: readonly (readonly string[])[]): { open: PrItem[]; drafts: number } {
   const at = (ref: string, last: number): string => `${ref}:${last}`;
   const judged = held.map((keys) => new Set(keys.map((k) => itemKey(k)).flatMap((k) => (k === undefined ? [] : [at(k.ref, k.last)]))));
   return {

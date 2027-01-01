@@ -1,7 +1,7 @@
 // `accord pr feedback <pr> --out <name>`: everything that stands on a pull request goes into one quoted file under the git-ignored report folder, and stdout holds counts, states and logins alone, so no text of a comment
-// becomes a session's context. It needs no ticket, and reads only: nothing is written to GitHub.
-import { approvalsOf, feedbackFile, feedbackItems, pullRequestOf, unhandledItems } from '@accord-dev/accord-core';
-import type { PrFeedback, Reviewer } from '@accord-dev/accord-core';
+// becomes a session's context. It needs no ticket, and reads only: nothing is written to GitHub. With `--unasked`, for a run nobody typed, the file holds no text of an account that may not drive one.
+import { approvalsOf, feedbackFile, feedbackItems, leftOutOf, mayDrive, pullRequestOf, unhandledItems } from '@accord-dev/accord-core';
+import type { Allows, PrFeedback, Reviewer } from '@accord-dev/accord-core';
 import { UsageError } from '../load/fs.js';
 import { ghRepoOf } from '../load/gh.js';
 import { readFeedback } from '../load/pr-feedback.js';
@@ -26,27 +26,43 @@ export function targetOf(root: string, pr: string, command: string): { repo: str
 // a decision of somebody outside the repository is said as theirs, so that it is not read as an approval that counts
 const named = (r: Reviewer): string => (r.login === '' ? '(deleted account)' : r.login) + (r.who === 'outsider' ? ' (outside the repository)' : '');
 
-/** The lines about the pull request: counts, states, logins as they may be printed and the head's short sha, never a word of a comment or review. */
-function lines(feedback: PrFeedback): string[] {
+// what the account `gh` acts as wrote is the person's own, and stays as the answers a judge reads beside the items
+const unasked: Allows = (who) => who === 'self' || mayDrive({ who, loopBot: false, typed: false });
+
+/** The items the file leaves out, as one line of counts; none when it leaves none out. */
+function leftOutLine(feedback: PrFeedback, allows: Allows): string[] {
+  const { outsiders, bots } = leftOutOf(feedback, allows);
+  const parts = [
+    ...(outsiders === 0 ? [] : [`${outsiders} ${outsiders === 1 ? 'item' : 'items'} from people outside the repository`]),
+    ...(bots === 0 ? [] : [`${bots} from bots other than Copilot`]),
+  ];
+  return parts.length === 0 ? [] : [`not for this run: ${parts.join(', ')}`];
+}
+
+/** The lines about the pull request: counts, states, logins as they may be printed and the head's short sha, never a word of a comment or review. The item counts are those of the file. */
+function lines(feedback: PrFeedback, allows: Allows | undefined): string[] {
   const { repo, number, state, head, threads } = feedback;
   const { approved, changes } = approvalsOf(feedback);
   const decided = [
     ...(approved.length === 0 ? [] : [`approved by ${approved.map(named).join(', ')}`]),
     ...(changes.length === 0 ? [] : [`changes requested by ${changes.map(named).join(', ')}`]),
   ];
-  const items = feedbackItems(feedback);
-  const waiting = unhandledItems(items).length;
+  const all = feedbackItems(feedback);
+  const items = allows === undefined ? all : all.filter((i) => allows(i.who));
+  // judged over every item, since a comment left out of the file can still be the one that answers
+  const waiting = unhandledItems(all).filter((i) => items.includes(i)).length;
   const resolved = threads.filter((t) => t.isResolved).length;
   const outdated = threads.filter((t) => !t.isResolved && t.isOutdated).length;
   return [
     `pull request: ${repo}#${number}, ${state}, head ${head.slice(0, 12)}`,
     `reviews: ${decided.length === 0 ? 'no approval and no request for changes' : decided.join('; ')}`,
     items.length === 0 ? 'items: none' : `items: ${waiting} unhandled, ${items.length - waiting} handled`,
+    ...(allows === undefined ? [] : leftOutLine(feedback, allows)),
     threads.length === 0 ? 'threads: none' : `threads: ${threads.length - resolved - outdated} open, ${resolved} resolved, ${outdated} outdated`,
   ];
 }
 
-export function prFeedback(ctx: CommandContext, pr: string, options: { out: string }): number {
+export function prFeedback(ctx: CommandContext, pr: string, options: { out: string; unasked?: boolean }): number {
   // what would refuse the file is found before anything is read
   checkAgentFile(ctx.root, DIFF_FOLDER, options.out);
   const { repo, number } = targetOf(ctx.root, pr, 'pr feedback');
@@ -56,8 +72,9 @@ export function prFeedback(ctx: CommandContext, pr: string, options: { out: stri
     say(`pr feedback: not read (${shown(read.failed)})`);
     return 2;
   }
-  const path = writeAgentFile(ctx.root, DIFF_FOLDER, options.out, feedbackFile(read.feedback));
-  for (const line of lines(read.feedback)) say(line);
+  const allows = options.unasked === true ? unasked : undefined;
+  const path = writeAgentFile(ctx.root, DIFF_FOLDER, options.out, feedbackFile(read.feedback, allows));
+  for (const line of lines(read.feedback, allows)) say(line);
   say(`file: ${path}`);
   return 0;
 }

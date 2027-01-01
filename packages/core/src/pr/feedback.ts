@@ -238,20 +238,52 @@ export function itemMark(notes: readonly Pick<FeedbackNote, 'id' | 'body'>[]): s
   return fnv1a64(JSON.stringify(notes.map((n) => [n.id, n.body]))).slice('fnv1a64:'.length);
 }
 
+/** Whether the text of an account goes into the file. A run that somebody typed takes every account; one that nobody typed asks for each. */
+export type Allows = (who: Who) => boolean;
+
+/** What a file for such a run leaves out: items of people outside the repository and of other bots, and their comments inside the items it keeps. */
+export function leftOutOf(feedback: PrFeedback, allows: Allows): { outsiders: number; bots: number; comments: number } {
+  const entries = entriesOf(feedback);
+  const out = entries.filter((e) => !allows(e.item.who));
+  const bots = out.filter((e) => e.item.who === 'bot').length;
+  const comments = entries.filter((e) => allows(e.item.who)).reduce((n, e) => n + e.notes.filter((note) => !allows(note.who)).length, 0);
+  return { outsiders: out.length - bots, bots, comments };
+}
+
+const counts = (n: number, one: string, many: string): string[] => (n === 0 ? [] : [`- ${n} ${n === 1 ? one : many}`]);
+
+/** The counts of what was left out, never a word or a login of it; none when nothing was. */
+function notForThisRun(feedback: PrFeedback, allows: Allows): string[] {
+  const { outsiders, bots, comments } = leftOutOf(feedback, allows);
+  const lines = [
+    ...counts(outsiders, 'item from people outside the repository', 'items from people outside the repository'),
+    ...counts(bots, 'item from a bot other than Copilot', 'items from bots other than Copilot'),
+    ...counts(comments, 'comment from them inside the items above', 'comments from them inside the items above'),
+  ];
+  return lines.length === 0 ? [] : ['', '## Not for this run', '', ...lines];
+}
+
 /**
  * The file: a title, the line that says its text is data, then one block for each item. `key:` names an item together with its newest comment and the mark of its texts, so an answer to a thread that moved on, or to an
- * item edited since, can be told from one to the item as it was read. The links are built from the checked repository, number and ref.
+ * item edited since, can be told from one to the item as it was read. The links are built from the checked repository, number and ref. With `allows`, an item it refuses is left out and so is a refused comment inside a
+ * kept one; the mark still covers every comment, so a key is the same in both files.
  */
-export function feedbackFile(feedback: PrFeedback): string {
+export function feedbackFile(feedback: PrFeedback, allows?: Allows): string {
   const waiting = new Set(unhandledItems(feedbackItems(feedback)));
   const out = [`# Feedback on ${feedback.repo}#${feedback.number} at ${feedback.head}`, '', DATA];
-  const entries = entriesOf(feedback);
-  if (entries.length === 0) out.push('', 'No feedback: no review with text, no thread and no comment.');
+  const all = entriesOf(feedback);
+  const entries = allows === undefined ? all : all.filter((e) => allows(e.item.who));
+  if (entries.length === 0) out.push('', all.length === 0 ? 'No feedback: no review with text, no thread and no comment.' : 'No item for this run.');
   entries.forEach(({ item, state, notes, at }, k) => {
     out.push('', `## item ${k + 1}: ${item.ref} (${item.kind}, ${state}, ${item.who}, ${waiting.has(item) ? 'unhandled' : 'handled'})`);
     out.push(`key: ${item.ref}:${item.last}:${itemMark(notes)}`, `link: https://github.com/${feedback.repo}/pull/${feedback.number}#${item.ref}`);
     if (at !== undefined) out.push(`at: ${at}`);
-    for (const note of notes) out.push('', `${note.login === '' ? '(deleted account)' : note.login}, ${visible(note.at)}:`, ...quoted(note.body));
+    for (const note of notes) {
+      // the line is not quoted, so no body can write it
+      if (allows !== undefined && !allows(note.who)) out.push('', '(a comment of an account that may not drive this run is left out)');
+      else out.push('', `${note.login === '' ? '(deleted account)' : note.login}, ${visible(note.at)}:`, ...quoted(note.body));
+    }
   });
+  if (allows !== undefined) out.push(...notForThisRun(feedback, allows));
   return out.join('\n') + '\n';
 }

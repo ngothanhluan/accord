@@ -327,10 +327,10 @@ export type { InboxPull, InboxRead, PrItem, PullFacts } from './pr/inbox.js';
 // `startOf` of the slice records holds the plain name here
 export { startLine, startOf as prStartOf } from './pr/start.js';
 export type { NamedWhy, Start, StartFacts } from './pr/start.js';
-export { approvalsOf, feedbackFile, feedbackItems, feedbackOf, itemMark } from './pr/feedback.js';
+export { approvalsOf, feedbackFile, feedbackItems, feedbackOf, itemMark, leftOutOf } from './pr/feedback.js';
 export { postable, verdictsOf } from './pr/review-post.js';
 export type { FindingVerdicts } from './pr/review-post.js';
-export type { FeedbackComment, FeedbackNote, FeedbackReview, FeedbackThread, Reviewer, PrFeedback, RawFeedback, RawInline, RawNote, RawReview, RawThread } from './pr/feedback.js';
+export type { Allows, FeedbackComment, FeedbackNote, FeedbackReview, FeedbackThread, Reviewer, PrFeedback, RawFeedback, RawInline, RawNote, RawReview, RawThread } from './pr/feedback.js';
 export { baseMovable, checkName, GH_COMMIT_CAP, headCommitDate, newestCommitDate, newestPr, prWaitVerdict } from './pr/wait.js';
 export type { InlineComment, PrRef, PrView, WaitGate, WaitVerdict } from './pr/wait.js';
 export { recordThreadAnswer, THREAD_ANSWER, THREAD_REF, threadAnswerLine, threadAnswers } from './pr/thread.js';

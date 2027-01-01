@@ -1,16 +1,16 @@
 // `accord pr reply <id> --pr <n> ...` answers feedback on a ticket's pull request. It reads the items again, asks core's rule whether the reply may go out at the level the default branch sets, then posts it or keeps it
 // in the work record until the owner's yes. The level is read here and decided by the rule, so it holds whatever a session remembers. `--held` lists what still waits, and with `--owner-yes` sends it. A reply into a thread
 // is followed by the resolve step: core's resolveRule says whether the thread is closed, and one that stays open says why. It is a step of the reply and no command, since the posted reply is what earns it.
+// Where GitHub refuses GraphQL no thread is resolved, and the login a reply was posted under is kept, since such a session can write under another account than the one `gh` names.
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { answeredBy, claimPinBefore, decidingComment, itemKey, itemMark, loadConfig, postingOf, REPLY_KINDS, REPLY_MAX, replyRule, resolveRule, THREAD_FIX_FROM, threadAnswers, withHeld, withListed, withoutHeld } from '@accord-dev/accord-core';
+import { answeredBy, claimPinBefore, decidingComment, itemKey, itemMark, loadConfig, postingOf, REPLY_KINDS, REPLY_MAX, replyRule, resolveRule, THREAD_FIX_FROM, threadAnswers, withHeld, withListed, withoutHeld, withSelf } from '@accord-dev/accord-core';
 import type { AccordConfig, Allowed, FeedbackNote, HeldReply, Posting, PrFeedback, PrItem, PrWork, PullWork, ReplyKind, ResolveFacts } from '@accord-dev/accord-core';
 import { withClaimPins } from '../load/claim-facts.js';
 import { catBatch, defaultRefOf, UsageError } from '../load/fs.js';
 import { ghFirstLine, ghRepoOf } from '../load/gh.js';
 import { postIssueComment, postThreadReply, resolveThread } from '../load/gh-write.js';
 import { readFeedback } from '../load/pr-feedback.js';
-import type { PullRead } from '../load/pr-feedback.js';
 import { readWork, takeSendLock, updateWork } from '../load/pr-work.js';
 import type { SendLock } from '../load/pr-work.js';
 import { originOf } from '../load/repos.js';
@@ -51,11 +51,15 @@ interface Place {
   say: (line: string) => void;
 }
 
-/** A comment on GitHub: its link, and its id where GitHub named one. */
+/** A comment on GitHub: its link, its id where GitHub named one, and, where it was asked for, the login it was just posted under. */
 interface Sent {
   link: string;
   id: number | undefined;
+  login?: string;
 }
+
+/** What one read of the pull request gave. */
+type Read = Exclude<ReturnType<typeof readFeedback>, { failed: string }>;
 
 /** What is done with a draft: it is on GitHub already, it never goes out as it is, it waits, or `text` goes out. */
 type Verdict = { already: Sent } | { refused: string } | { held: string } | { text: string };
@@ -128,7 +132,7 @@ function fixRecords(place: Place): (ref: string, commit: string | undefined) => 
 }
 
 /** Judge one draft against the pull request as it was read just now. */
-function judge(place: Place, read: { feedback: PrFeedback; pull: PullRead }, posting: Posting, draft: Draft, ownerYes: boolean): Verdict {
+function judge(place: Place, read: Read, posting: Posting, draft: Draft, ownerYes: boolean): Verdict {
   const refs = refsOf(draft);
   const items = refs.map((ref) => found(read.feedback, ref));
   const missing = refs.find((_, i) => items[i] === undefined);
@@ -161,16 +165,26 @@ function judge(place: Place, read: { feedback: PrFeedback; pull: PullRead }, pos
   return { text: (attributed ? attributedText(draft.body) : draft.body) + '\n' };
 }
 
-/** Send `text` where the draft's items are answered; returns the new comment, linked to the pull request when GitHub printed no id. */
-function post(place: Place, draft: Draft, text: string): Sent {
+/** Send `text` where the draft's items are answered; returns the new comment, linked to the pull request when GitHub printed no id. With `askLogin`, the login it went out under comes back with it. */
+function post(place: Place, draft: Draft, text: string, askLogin: boolean): Sent {
   const { ctx, repo, n, link } = place;
   const [ref] = refsOf(draft);
+  let login: string | undefined;
+  const named = askLogin ? (name: string): void => void (login = name) : undefined;
+  const sent = (id: number | undefined, fragment: string): Sent => ({ link: id === undefined ? link : `${link}#${fragment}${id}`, id, ...(login === undefined ? {} : { login }) });
   if (ref.startsWith(THREAD)) {
-    const id = postThreadReply(ctx.root, ctx.env, repo, n, ref.slice(THREAD.length), text);
-    return { link: id === undefined ? link : `${link}#${THREAD}${id}`, id };
+    const id = postThreadReply(ctx.root, ctx.env, repo, n, ref.slice(THREAD.length), text, named);
+    return sent(id, THREAD);
   }
-  const id = postIssueComment(ctx.root, ctx.env, repo, n, text);
-  return { link: id === undefined ? link : `${link}#issuecomment-${id}`, id };
+  const id = postIssueComment(ctx.root, ctx.env, repo, n, text, named);
+  return sent(id, 'issuecomment-');
+}
+
+/** Says where a reply went, and keeps the login it went out under, so that a later read takes it for the owner's side. */
+function posted(place: Place, sent: Sent): void {
+  place.say(`posted: ${sent.link}`);
+  const { login } = sent;
+  if (login !== undefined) write(place, (w) => withSelf(w, login));
 }
 
 /**
@@ -178,9 +192,9 @@ function post(place: Place, draft: Draft, text: string): Sent {
  * first with what only a second read can tell taken as given, so GitHub is read again only for a thread that could be resolved: then right before the call. The comments up to the judged one must still bear the mark of
  * the item's key, so that an edit of one keeps the thread open, and the thread must hold nothing after them but the reply, told by its id.
  */
-function closeThread(place: Place, before: PrFeedback, posting: Posting, draft: Draft, sent?: Sent): void {
+function closeThread(place: Place, before: Read, posting: Posting, draft: Draft, sent?: Sent): void {
   const [ref] = refsOf(draft);
-  const thread = ref.startsWith(THREAD) ? before.threads.find((t) => t.item.ref === ref) : undefined;
+  const thread = ref.startsWith(THREAD) ? before.feedback.threads.find((t) => t.item.ref === ref) : undefined;
   if (thread === undefined) return;
   const { ctx, repo, n, say } = place;
   const link = `${place.link}#${ref}`;
@@ -203,7 +217,7 @@ function closeThread(place: Place, before: PrFeedback, posting: Posting, draft: 
     posted: sent !== undefined,
     newest: true,
     unchanged: true,
-    graphql: true,
+    graphql: before.noGraphql !== true,
   };
   const early = resolveRule(facts);
   if (!early.ok) return left(early.why);
@@ -260,7 +274,7 @@ function draftOf(ctx: CommandContext, options: ReplyOptions, cwd: string | undef
 }
 
 /** The pull request read again, and checked to be the ticket's: its head is a branch of the ticket, in this repository. A failed read is printed and gives undefined. */
-function readTicketPull(place: Place, sliceOf: (name: string) => number | undefined): { feedback: PrFeedback; pull: PullRead } | undefined {
+function readTicketPull(place: Place, sliceOf: (name: string) => number | undefined): Read | undefined {
   const { ctx, id, repo, n } = place;
   const read = readFeedback(ctx.root, ctx.env, repo, n);
   if ('failed' in read) {
@@ -301,7 +315,7 @@ function answer(place: Place, draft: Draft, ownerYes: boolean, sliceOf: (name: s
   const closed = read.feedback.state !== 'open';
   const posting = postingHere(ctx);
   const verdict = judge(place, read, posting, draft, ownerYes);
-  const close = (sent?: Sent): void => closeThread(place, read.feedback, posting, draft, sent);
+  const close = (sent?: Sent): void => closeThread(place, read, posting, draft, sent);
   const forget = (): void => {
     if (readWork(ctx.root).work.pulls[place.key]?.held.some(answeredBy(draft)) === true) write(place, (w) => withoutHeld(w, place.key, answeredBy(draft)));
   };
@@ -323,7 +337,7 @@ function answer(place: Place, draft: Draft, ownerYes: boolean, sliceOf: (name: s
   }
   let sent: Sent;
   try {
-    sent = post(place, draft, verdict.text);
+    sent = post(place, draft, verdict.text, read.noGraphql === true);
   } catch (err) {
     // the send can fail after GitHub took it, so the text is kept and the next run looks for it on the pull request first
     say(`unavailable: ${shown(ghFirstLine(err))}`);
@@ -332,7 +346,7 @@ function answer(place: Place, draft: Draft, ownerYes: boolean, sliceOf: (name: s
     close();
     return 2;
   }
-  say(`posted: ${sent.link}`);
+  posted(place, sent);
   forget();
   close(sent);
   return 0;
@@ -409,7 +423,7 @@ function send(place: Place, pull: PullWork, lock: SendLock): number {
     if (read === undefined) return 2;
     const verdict = judge(place, read, posting, draft, true);
     const done = (): void => write(place, (w) => withoutHeld(w, place.key, (h) => sameDraft(h, draft)));
-    const close = (sent: Sent): void => closeThread(place, read.feedback, posting, draft, sent);
+    const close = (sent: Sent): void => closeThread(place, read, posting, draft, sent);
     if ('already' in verdict) {
       say(`already posted: ${verdict.already.link}`);
       done();
@@ -422,12 +436,12 @@ function send(place: Place, pull: PullWork, lock: SendLock): number {
     } else {
       let sent: Sent;
       try {
-        sent = post(place, draft, verdict.text);
+        sent = post(place, draft, verdict.text, read.noGraphql === true);
       } catch (err) {
         say(`unavailable: ${shown(ghFirstLine(err))}`);
         return 2;
       }
-      say(`posted: ${sent.link}`);
+      posted(place, sent);
       done();
       close(sent);
     }

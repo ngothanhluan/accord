@@ -1,6 +1,6 @@
 // GitHub #523 (item 2): `accord pr thread-fix <id> --pr <n> --thread <comment link> --commit <sha>` records a review thread's fixed answer in the ticket's ledger, and only when the fix commit is on the
 // pull request that carries the thread. The thread is named by its comment link, whose pull request number must be the `--pr` one: a bare comment ref says nothing about which pull request it belongs to. It reads the
-// pull request with `gh pr view <n> --json headRefName,headRefOid,baseRefName,baseRefOid` and the commit a review comment was made on with `gh api` (the `accord pr` subcommands `wait`, `ready` and `thread-fix` may call gh; the plain `accord pr <id>` never does) and writes nothing to GitHub: no push,
+// pull request with `gh pr view <n> --json headRefName,headRefOid,baseRefName,baseRefOid` (over REST where GitHub refuses GraphQL) and the commit a review comment was made on with `gh api` (the `accord pr` subcommands `wait`, `ready` and `thread-fix` may call gh; the plain `accord pr <id>` never does) and writes nothing to GitHub: no push,
 // no commit, no reply. The commit must be an ancestor of the commit GitHub holds at the pull request's tip (`headRefOid`, so a commit made here and not pushed is not on the pull request) and must not already be on the default
 // branch or on the branch the pull request is stacked on (a commit those hold is in no diff of this pull request), and must come after the commit the comment was made on. Its one write is the `## Thread answers` line of accord/tickets/<id>/ledger.md, after both hold.
 // A fix that sits on another slice's branch is refused with the steps that move it, and the ledger stays byte for byte as it was.
@@ -11,8 +11,10 @@ import { FULL_SHA, claimPinBefore, firstMainSlice, recordThreadAnswer, SAFE_BRAN
 import { assertNoLink } from '../guard.js';
 import { withClaimPins } from '../load/claim-facts.js';
 import { currentBranch, defaultRefOf, UsageError } from '../load/fs.js';
-import { ghFirstLine, ghRun } from '../load/gh.js';
+import { ghFirstLine, ghRepoOf, ghRun } from '../load/gh.js';
 import { refuseIgnoredAccord } from '../load/ignored.js';
+import { pullOf } from '../load/pr-inbox-rest.js';
+import { originOf } from '../load/repos.js';
 import { shown } from '../load/script-trust.js';
 import { sliceOfBranch } from '../load/slices.js';
 import type { CommandContext } from '../run.js';
@@ -123,7 +125,11 @@ export function prThreadFix(ctx: CommandContext, id: string, options: ThreadFixO
   let base: string;
   let baseName: string;
   try {
-    const view = JSON.parse(ghRun(ctx.root, ['pr', 'view', options.pr, '--json', 'headRefName,headRefOid,baseRefName,baseRefOid'], ctx.env)) as { headRefName?: unknown; headRefOid?: unknown; baseRefName?: unknown; baseRefOid?: unknown };
+    const here = (): string | undefined => {
+      const origin = originOf(ctx.root);
+      return origin === undefined ? undefined : ghRepoOf(origin);
+    };
+    const view = pullOf(ctx.root, ctx.env, here, options.pr) as { headRefName?: unknown; headRefOid?: unknown; baseRefName?: unknown; baseRefOid?: unknown };
     if (typeof view.headRefName !== 'string' || view.headRefName === '') throw new Error('gh printed no head branch');
     if (typeof view.headRefOid !== 'string' || !FULL_SHA.test(view.headRefOid)) throw new Error('gh printed no head commit');
     if (typeof view.baseRefOid !== 'string' || !FULL_SHA.test(view.baseRefOid)) throw new Error('gh printed no base commit');

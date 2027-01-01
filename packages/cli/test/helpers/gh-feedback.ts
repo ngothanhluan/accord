@@ -2,6 +2,7 @@
 // hoisted per file) and hand the interception the function `fakeFeedbackGh` returns. The accounts and the sandbox are those of gh-inbox.ts. A call that names a method is a write of `accord pr reply`: it is recorded with
 // the text of the file it passed, which exists only while the call runs.
 import { readFileSync } from 'node:fs';
+import { ghFailed, REFUSAL } from './gh-inbox.js';
 import type { Account } from './gh-inbox.js';
 
 const AT = '2026-12-20T10:00:00Z';
@@ -111,9 +112,15 @@ export interface GhWrite {
 /** What a write prints, by its number from 1: the id GitHub gave the new comment, or the failure of the call. */
 export type WriteReply = (write: GhWrite, number: number) => string | Error;
 
+/** The replies of a session GitHub refuses GraphQL: every REST read as it is, and the refusal in place of the thread states. */
+export const withoutGraphql = (replies: Record<Endpoint, string | Error>): Record<Endpoint, string | Error> => ({ ...replies, threads: ghFailed(REFUSAL) });
+
+/** The account a write is answered with where the caller asks who posted it: a session without GraphQL can post under another account than `gh api user` names. */
+export const POSTER = 'claude[bot]';
+
 /**
  * A fake `gh`: `answer` is what the test hands its interception, `calls` every argument array it saw and `writes` every write. A reply that is an `Error` is thrown by the interception, as a failed `gh` is. Without
- * `write`, the first comment gets the id 555 and each later one the next.
+ * `write`, the first comment gets the id 555 and each later one the next, and `POSTER` is named where the call asks for the login.
  */
 export function fakeFeedbackGh(replies: Record<Endpoint, string | Error>, write?: WriteReply): { answer: (args: string[]) => string | Error; calls: string[][]; writes: GhWrite[] } {
   const calls: string[][] = [];
@@ -128,7 +135,7 @@ export function fakeFeedbackGh(replies: Record<Endpoint, string | Error>, write?
         const field = args[args.indexOf('-F') + 1] ?? '';
         const made: GhWrite = { path: args[1], method: args[method + 1], body: field.startsWith('body=@') ? readFileSync(field.slice('body=@'.length), 'utf8') : field, args };
         writes.push(made);
-        return write === undefined ? `${554 + writes.length}\n` : write(made, writes.length);
+        return write === undefined ? `${554 + writes.length}\n` + (args.includes('.id, .user.login') ? `${POSTER}\n` : '') : write(made, writes.length);
       }
       const endpoint = endpointOf(args);
       return endpoint === undefined ? new Error('unexpected gh call: ' + args.join(' ')) : replies[endpoint];

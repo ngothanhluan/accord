@@ -28,17 +28,20 @@ function listed(method: string, path: string): void {
 }
 
 /**
- * One write of `body` as the field `body` of a listed endpoint; returns the id GitHub gave the new comment, or undefined when it printed none. The text goes in a file this function writes in the git directory and
+ * One write of `body` as the field `body` of a listed endpoint; returns the id GitHub gave the new comment, or undefined when it printed none. With `named`, the answer is also asked for the login it was posted under,
+ * which `named` is given. The text goes in a file this function writes in the git directory and
  * removes: `-F` reads the file an `@` names, so no other text is ever given to it; `fields` are the other arguments, each given with `-f`. Throws what `gh` throws.
  */
-function write(root: string, env: NodeJS.ProcessEnv, method: string, path: string, body: string, fields: string[] = []): number | undefined {
+function write(root: string, env: NodeJS.ProcessEnv, method: string, path: string, body: string, fields: string[] = [], named?: (login: string) => void): number | undefined {
   listed(method, path);
   const dirs = gitDirsOf(root);
   if (dirs === undefined) throw new UsageError('the git directory of this checkout cannot be read');
   const file = resolve(join(dirs.gitDir, `accord-reply-${process.pid}.md`)).replace(/\\/g, '/');
   writeFileSync(file, body);
   try {
-    const id = ghRun(root, ['api', path, '--method', method, ...fields, '-F', `body=@${file}`, '--jq', '.id'], env).trim();
+    const answer = ghRun(root, ['api', path, '--method', method, ...fields, '-F', `body=@${file}`, '--jq', named === undefined ? '.id' : '.id, .user.login'], env);
+    const [id, login] = answer.trim().split(/\r?\n/);
+    if (login !== undefined) named?.(login);
     return /^[1-9][0-9]{0,19}$/.test(id) ? Number(id) : undefined;
   } finally {
     rmSync(file, { force: true });
@@ -46,10 +49,12 @@ function write(root: string, env: NodeJS.ProcessEnv, method: string, path: strin
 }
 
 /** A reply in the review thread that `comment`, its first comment, opened. */
-export const postThreadReply = (root: string, env: NodeJS.ProcessEnv, repo: string, pr: number, comment: string, body: string): number | undefined => write(root, env, 'POST', `repos/${repo}/pulls/${pr}/comments/${comment}/replies`, body);
+export const postThreadReply = (root: string, env: NodeJS.ProcessEnv, repo: string, pr: number, comment: string, body: string, named?: (login: string) => void): number | undefined =>
+  write(root, env, 'POST', `repos/${repo}/pulls/${pr}/comments/${comment}/replies`, body, [], named);
 
 /** A comment on the conversation of a pull request. */
-export const postIssueComment = (root: string, env: NodeJS.ProcessEnv, repo: string, pr: number, body: string): number | undefined => write(root, env, 'POST', `repos/${repo}/issues/${pr}/comments`, body);
+export const postIssueComment = (root: string, env: NodeJS.ProcessEnv, repo: string, pr: number, body: string, named?: (login: string) => void): number | undefined =>
+  write(root, env, 'POST', `repos/${repo}/issues/${pr}/comments`, body, [], named);
 
 /** A review of `body` on the commit `commit`. It is a comment and never a verdict on the pull request: the event is written here, and no caller chooses it. */
 export function postReview(root: string, env: NodeJS.ProcessEnv, repo: string, pr: number, commit: string, body: string): number | undefined {

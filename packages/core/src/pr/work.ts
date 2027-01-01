@@ -1,4 +1,4 @@
-// The work record of the pull requests of one clone: the replies that wait for the owner's yes, one entry for each comment that would be posted. Pure: the host reads and writes the file; this imports no Node built-in
+// The work record of the pull requests of one clone: the replies that wait for the owner's yes, one entry for each comment that would be posted, and the accounts a reply was posted under. Pure: the host reads and writes the file; this imports no Node built-in
 // module and reads no clock. What the file holds goes out in the owner's name after a yes, so every field is checked on the way in.
 
 import { FULL_SHA } from '../model/sha.js';
@@ -33,10 +33,13 @@ export interface PullWork {
   held: HeldReply[];
 }
 
-/** `pulls` is keyed `<owner>/<repo>#<n>`. */
+/**
+ * `pulls` is keyed `<owner>/<repo>#<n>`. `selves` are the logins GitHub answered a posted reply with where a session cannot be sure under which account it writes: their comments are the owner's side.
+ */
 export interface PrWork {
   version: 1;
   pulls: Record<string, PullWork>;
+  selves?: string[];
 }
 
 /** An item as `accord pr feedback` names it: the comment's ref, the id of the newest comment that was read and the mark of what its comments said. */
@@ -48,6 +51,10 @@ export function itemKey(key: string): { ref: string; last: number; mark: string 
   const m = ITEM_KEY.exec(key);
   return m === null || !THREAD_REF.test(m[1]) ? undefined : { ref: m[1], last: Number(m[2]), mark: m[3] };
 }
+
+/** The most logins the record keeps, and what one is made of. */
+const SELVES_MAX = 5;
+const LOGIN = /^[A-Za-z0-9._[\]-]{1,100}$/;
 
 export const emptyWork = (): PrWork => ({ version: 1, pulls: {} });
 
@@ -92,6 +99,9 @@ export function parseWork(text: string | undefined): { work: PrWork; whole: bool
     if (held.length !== pull.held.length) whole = false;
     work.pulls[key] = { ticket: pull.ticket, at: pull.at, ...(pull.closed === true ? { closed: true as const } : {}), ...(filled(pull.listed) ? { listed: pull.listed } : {}), held };
   }
+  // no draft stands in it, so a login that is none is left out and the file stays whole
+  const selves = Array.isArray(read?.selves) ? read.selves.filter((s): s is string => typeof s === 'string' && LOGIN.test(s)).slice(-SELVES_MAX) : [];
+  if (selves.length > 0) work.selves = selves;
   return { work, whole };
 }
 
@@ -125,7 +135,7 @@ export function withHeld(work: PrWork, pull: string, ticket: string, reply: Held
   const before = work.pulls[pull];
   const held = [...(before?.held ?? []).filter((h) => !covered(h, reply)), reply].slice(-WORK_HELD_MAX);
   const next: PullWork = { ticket, at: reply.at, ...(closed ? { closed: true as const } : {}), ...(before?.listed === undefined ? {} : { listed: before.listed }), held };
-  return { version: 1, pulls: bounded({ ...work.pulls, [pull]: next }, pull) };
+  return { ...work, pulls: bounded({ ...work.pulls, [pull]: next }, pull) };
 }
 
 /** The record without the drafts of `pull` that `gone` names; a pull request with no draft left is not listed any more. */
@@ -136,7 +146,7 @@ export function withoutHeld(work: PrWork, pull: string, gone: (held: HeldReply) 
   const pulls = { ...work.pulls };
   if (held.length === 0) delete pulls[pull];
   else pulls[pull] = { ...before, held };
-  return { version: 1, pulls };
+  return { ...work, pulls };
 }
 
 /** Whether a draft answers nothing but items of `posted`, so that a posted reply leaves nothing of it to say. */
@@ -145,5 +155,11 @@ export const answeredBy = (posted: Pick<HeldReply, 'keys'>) => (held: HeldReply)
 /** The record that notes the newest draft of `pull` the owner was shown. */
 export function withListed(work: PrWork, pull: string, listed: string): PrWork {
   const before = work.pulls[pull];
-  return before === undefined ? work : { version: 1, pulls: { ...work.pulls, [pull]: { ...before, listed } } };
+  return before === undefined ? work : { ...work, pulls: { ...work.pulls, [pull]: { ...before, listed } } };
+}
+
+/** The record that also knows `login` as an account the owner's replies go out under; anything that is no login changes nothing. */
+export function withSelf(work: PrWork, login: string): PrWork {
+  if (!LOGIN.test(login) || work.selves?.includes(login) === true) return work;
+  return { ...work, selves: [...(work.selves ?? []), login].slice(-SELVES_MAX) };
 }

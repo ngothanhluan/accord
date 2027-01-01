@@ -105,13 +105,13 @@ const time = (at: string): number => {
 /** Oldest first, by id where two times are equal or cannot be read, so the same read always lists the same way. */
 const byTime = (a: { at: string; id: number }, b: { at: string; id: number }): number => (time(a.at) === time(b.at) ? a.id - b.id : time(a.at) < time(b.at) ? -1 : 1);
 
-const noteOf = (raw: RawNote, viewer: string): FeedbackNote => ({ id: raw.id, who: whoOf(raw.author, viewer), login: shownLogin(raw.author?.login), at: raw.at, body: raw.body });
+const noteOf = (raw: RawNote, viewer: string, also: readonly string[]): FeedbackNote => ({ id: raw.id, who: whoOf(raw.author, viewer, also), login: shownLogin(raw.author?.login), at: raw.at, body: raw.body });
 
 /**
  * The inline comments grouped into threads. A thread's state is found by any of its comments: when the comment that opened a thread was deleted, GitHub still names its id in the replies and gives the first
  * comment left as the thread's first. A thread with no state read is listed as unknown and judged by its newest comment, which hides nothing.
  */
-function threadsOf(raw: RawFeedback, viewer: string): FeedbackThread[] {
+function threadsOf(raw: RawFeedback, viewer: string, also: readonly string[]): FeedbackThread[] {
   const states = new Map(raw.threads.map((t) => [t.first, t]));
   const grouped = new Map<number, RawInline[]>();
   for (const c of raw.inline) {
@@ -120,7 +120,7 @@ function threadsOf(raw: RawFeedback, viewer: string): FeedbackThread[] {
   }
   const threads = [...grouped.values()].map((comments): FeedbackThread => {
     const sorted = [...comments].sort(byTime);
-    const notes = sorted.map((c) => noteOf(c, viewer));
+    const notes = sorted.map((c) => noteOf(c, viewer, also));
     const state = notes.map((n) => states.get(n.id)).find((s) => s !== undefined);
     const opener = notes[0];
     const by = decidingComment(notes, opener, false);
@@ -134,28 +134,28 @@ function threadsOf(raw: RawFeedback, viewer: string): FeedbackThread[] {
   return threads.sort((a, b) => byTime(a.notes[0], b.notes[0]));
 }
 
-function reviewOf(raw: RawReview, viewer: string): FeedbackReview {
-  const note = noteOf(raw, viewer);
+function reviewOf(raw: RawReview, viewer: string, also: readonly string[]): FeedbackReview {
+  const note = noteOf(raw, viewer, also);
   const item: PrItem = { kind: 'review', ref: `pullrequestreview-${note.id}`, last: note.id, who: note.who, login: note.login, at: note.at, state: raw.state, hasText: note.body.trim() !== '' };
   return { item, state: raw.state, note };
 }
 
-function commentOf(raw: RawNote, viewer: string): FeedbackComment {
-  const note = noteOf(raw, viewer);
+function commentOf(raw: RawNote, viewer: string, also: readonly string[]): FeedbackComment {
+  const note = noteOf(raw, viewer, also);
   return { item: { kind: 'comment', ref: `issuecomment-${note.id}`, last: note.id, who: note.who, login: note.login, at: note.at }, note };
 }
 
-/** The feedback of one read as `viewer`, the login `gh` acts as, sees it. A review that is not yet submitted is on no pull request for anybody but its author, and is left out. */
-export function feedbackOf(raw: RawFeedback, viewer: string): PrFeedback {
+/** The feedback of one read as `viewer`, the login `gh` acts as, sees it, with `also` as `whoOf` reads it. A review that is not yet submitted is on no pull request for anybody but its author, and is left out. */
+export function feedbackOf(raw: RawFeedback, viewer: string, also: readonly string[] = []): PrFeedback {
   const { repo, number, head, state } = raw;
   return {
     repo,
     number,
     head,
     state,
-    threads: threadsOf(raw, viewer),
-    reviews: raw.reviews.filter((r) => r.state !== 'PENDING').map((r) => reviewOf(r, viewer)),
-    comments: raw.comments.map((c) => commentOf(c, viewer)),
+    threads: threadsOf(raw, viewer, also),
+    reviews: raw.reviews.filter((r) => r.state !== 'PENDING').map((r) => reviewOf(r, viewer, also)),
+    comments: raw.comments.map((c) => commentOf(c, viewer, also)),
   };
 }
 

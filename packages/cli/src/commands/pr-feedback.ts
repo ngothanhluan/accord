@@ -30,7 +30,7 @@ const named = (r: Reviewer): string => (r.login === '' ? '(deleted account)' : r
 const unasked: Allows = (who) => who === 'self' || mayDrive({ who, loopBot: false, typed: false });
 
 /** The lines about the pull request: counts, states, logins as they may be printed and the head's short sha, never a word of a comment or review. The item counts are those of the file. */
-function lines(feedback: PrFeedback, allows: Allows | undefined): string[] {
+function lines(feedback: PrFeedback, allows: Allows | undefined, noGraphql: boolean): string[] {
   const { repo, number, state, head, threads } = feedback;
   const { approved, changes } = approvalsOf(feedback);
   const decided = [
@@ -44,12 +44,18 @@ function lines(feedback: PrFeedback, allows: Allows | undefined): string[] {
   const waiting = unhandledItems(all).filter((i) => items.includes(i)).length;
   const resolved = threads.filter((t) => t.isResolved).length;
   const outdated = threads.filter((t) => !t.isResolved && t.isOutdated).length;
+  // a thread with no state is neither open nor resolved
+  const unknown = threads.filter((t) => t.id === undefined).length;
   return [
     `pull request: ${repo}#${number}, ${state}, head ${head.slice(0, 12)}`,
     `reviews: ${decided.length === 0 ? 'no approval and no request for changes' : decided.join('; ')}`,
     items.length === 0 ? 'items: none' : `items: ${waiting} unhandled, ${items.length - waiting} handled`,
     ...(leftOut.length === 0 ? [] : [`not for this run: ${leftOut.join(', ')}`]),
-    threads.length === 0 ? 'threads: none' : `threads: ${threads.length - resolved - outdated} open, ${resolved} resolved, ${outdated} outdated`,
+    threads.length === 0
+      ? 'threads: none'
+      : noGraphql
+        ? 'threads: states not readable here'
+        : `threads: ${threads.length - resolved - outdated - unknown} open, ${resolved} resolved, ${outdated} outdated${unknown === 0 ? '' : `, ${unknown} unknown`}`,
   ];
 }
 
@@ -65,7 +71,7 @@ export function prFeedback(ctx: CommandContext, pr: string, options: { out: stri
   }
   const allows = options.unasked === true ? unasked : undefined;
   const path = writeAgentFile(ctx.root, DIFF_FOLDER, options.out, feedbackFile(read.feedback, allows));
-  for (const line of lines(read.feedback, allows)) say(line);
+  for (const line of lines(read.feedback, allows, read.noGraphql === true)) say(line);
   say(`file: ${path}`);
   return 0;
 }

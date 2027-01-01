@@ -167,8 +167,9 @@ export interface ResolveFacts {
 /** Whether a thread is resolved. Nothing waits for a yes here: a thread that is not resolved stays open. The loop's bot is closed after any posted reply, a person only after a proven fix and with `review.resolve` on. */
 export function resolveRule(f: ResolveFacts): Allowed {
   const reasons: string[] = [];
+  // said first: in such a session no thread is ever resolved, whatever else is so
+  if (!f.graphql) reasons.push('threads cannot be resolved without GraphQL');
   if (!f.posted) reasons.push('the reply was not posted');
-  if (!f.graphql) reasons.push('this session cannot resolve a thread, since GitHub does not answer it on GraphQL');
   if (!KINDS.has(f.kind)) reasons.push('accord does not know this kind of reply');
   if (!(f.loopBot && isBot(f.who))) {
     if (f.who !== 'person') reasons.push("outside a loop only a person's thread is resolved");

@@ -318,7 +318,7 @@ export type { NumstatLine, SizeKind, SliceSize } from './pr/size.js';
 // One classification of who wrote a piece of pull request feedback, and what of it still waits for an answer.
 export { mayDrive, postingOf, REPLY_KINDS, replyRule, resolveRule, reviewRule } from './pr/levels.js';
 export type { Allowed, FixRecord, PostLevel, Posting, ReplyFacts, ReplyKind, ResolveFacts, ReviewFacts, ReviewFinding } from './pr/levels.js';
-export { answeredBy, emptyWork, formatWork, itemKey, parseWork, REPLY_MAX, withHeld, withListed, withoutHeld, WORK_HELD_MAX, WORK_PULLS_MAX } from './pr/work.js';
+export { answeredBy, emptyWork, formatWork, itemKey, parseWork, REPLY_MAX, withHeld, withListed, withoutHeld, withSelf, WORK_HELD_MAX, WORK_PULLS_MAX } from './pr/work.js';
 export type { HeldReply, PrWork, PullWork } from './pr/work.js';
 export { botName, shownLogin, TRUSTED, whoOf } from './pr/author.js';
 export type { Author, Who } from './pr/author.js';

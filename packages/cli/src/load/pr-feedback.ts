@@ -1,8 +1,9 @@
-// Every review, inline comment, conversation comment and thread state of one pull request. The bodies come from REST, which also works where GraphQL is refused; only the thread states need GraphQL. Every list is read to
-// its last page, each line is checked, and any call or line that fails makes the whole read fail: half a list is never taken for the whole one.
+// Every review, inline comment, conversation comment and thread state of one pull request. The bodies come from REST, which also works where GraphQL is refused; only the thread states need GraphQL, and a refusal of
+// GraphQL itself leaves each of them unknown. Every list is read to its last page, each line is checked, and any other call or line that fails makes the whole read fail: half a list is never taken for the whole one.
 import { feedbackOf, FULL_SHA } from '@accord-dev/accord-core';
 import type { Author, FeedbackReview, PrFeedback, RawFeedback, RawInline, RawNote, RawReview, RawThread } from '@accord-dev/accord-core';
-import { ghFirstLine, ghRun } from './gh.js';
+import { forbidden, ghFirstLine, ghRun, graphqlRefused } from './gh.js';
+import { selvesOf } from './pr-work.js';
 
 // `--jq` prints one object per line, page after page; only the fields read are asked for
 const WRITTEN = 'author_association, user: (if .user == null then null else {login: .user.login, type: .user.type} end)';
@@ -95,11 +96,21 @@ export interface PullRead {
   from: string;
 }
 
-/** The feedback of pull request `n` of `repo` (`<owner>/<repo>` that passed the checks of a link or of `ghRepoOf`), or the first line of why it was not read. Reads only. */
-export function readFeedback(root: string, env: NodeJS.ProcessEnv, repo: string, n: number): { feedback: PrFeedback; pull: PullRead } | { failed: string } {
+/**
+ * The feedback of pull request `n` of `repo` (`<owner>/<repo>` that passed the checks of a link or of `ghRepoOf`), or the first line of why it was not read. Reads only. `noGraphql` says that GitHub refused the
+ * thread states; there a refusal to name the account is gone on without too, with `viewer` empty.
+ */
+export function readFeedback(root: string, env: NodeJS.ProcessEnv, repo: string, n: number): { feedback: PrFeedback; pull: PullRead; noGraphql?: true } | { failed: string } {
   const gh = (args: string[]): string => ghRun(root, args, env);
   try {
-    const viewer = loginOf(gh(['api', 'user', '--jq', '.login']));
+    let viewer = '';
+    let unnamed: unknown;
+    try {
+      viewer = loginOf(gh(['api', 'user', '--jq', '.login']));
+    } catch (e) {
+      if (!forbidden(e)) throw e;
+      unnamed = e;
+    }
     const [pull, ...rest] = rows(gh(['api', `repos/${repo}/pulls/${n}`, '--jq', PULL_JQ]));
     if (pull === undefined || rest.length > 0 || whole(pull.number) !== n) bad();
     const head = text(pull.head);
@@ -108,9 +119,18 @@ export function readFeedback(root: string, env: NodeJS.ProcessEnv, repo: string,
     const { reviews, inline, comments } = readLists(gh, repo, n);
     // the states are read after the comments, so a thread opened in between has its state and no comment, and is left for the next read
     const [owner, name] = repo.split('/');
-    const threads = threadStates(gh(['api', 'graphql', '--paginate', '-f', `owner=${owner}`, '-f', `name=${name}`, '-f', `query=${threadsQuery(n)}`, '--jq', THREADS_JQ]));
+    let threads: RawThread[] = [];
+    let noGraphql = false;
+    try {
+      threads = threadStates(gh(['api', 'graphql', '--paginate', '-f', `owner=${owner}`, '-f', `name=${name}`, '-f', `query=${threadsQuery(n)}`, '--jq', THREADS_JQ]));
+    } catch (e) {
+      if (!graphqlRefused(e)) throw e;
+      noGraphql = true;
+    }
+    if (unnamed !== undefined && !noGraphql) throw unnamed;
     const about: PullRead = { viewer, author: text(pull.author), branch: text(pull.branch), from: text(pull.from) };
-    return { feedback: feedbackOf({ repo, number: n, head, state, reviews, inline, comments, threads }, viewer), pull: about };
+    const feedback = feedbackOf({ repo, number: n, head, state, reviews, inline, comments, threads }, viewer, noGraphql ? selvesOf(root) : []);
+    return { feedback, pull: about, ...(noGraphql ? { noGraphql: true as const } : {}) };
   } catch (e) {
     return { failed: ghFirstLine(e) };
   }

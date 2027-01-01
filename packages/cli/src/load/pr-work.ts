@@ -48,6 +48,15 @@ function replace(from: string, to: string): void {
   }
 }
 
+/** The logins a reply was posted under, for the reads of a session without GraphQL. Any trouble gives none: a comment is then taken for another account's, which hides nothing. */
+export function selvesOf(root: string): readonly string[] {
+  try {
+    return readWork(root).work.selves ?? [];
+  } catch {
+    return [];
+  }
+}
+
 /**
  * The keys of each held draft, by the record's key of the pull request, for the lines that name what waits. A record that cannot be read whole is moved aside here too, so that it is found, and what could be read of it
  * still counts. Any trouble gives no draft: its item is then named as unhandled, which hides nothing and stops no session.

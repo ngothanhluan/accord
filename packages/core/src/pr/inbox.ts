@@ -10,10 +10,10 @@ export interface PrItem {
   ref: string;
   /** The id of the newest comment of the item. */
   last: number;
-  /** Who wrote that newest comment, and their login as it may be printed. */
+  /** Who wrote the comment that decides the item, and their login as it may be printed. For a thread it is the one `decidingComment` gives; else the item's own. */
   who: Who;
   login: string;
-  /** When that newest comment was written. */
+  /** When that comment was written. */
   at: string;
   resolved?: boolean;
   outdated?: boolean;
@@ -66,6 +66,19 @@ export function unhandledItems(items: readonly PrItem[]): PrItem[] {
     const at = Date.parse(i.at);
     return Number.isNaN(at) || at >= answered;
   });
+}
+
+/**
+ * The comment that decides a thread: whether it still waits, and whose it is. It is the newest one that no ignored bot wrote, so a bot that comments after a person answers nothing and takes nothing over. A thread
+ * of ignored bots alone stays a bot's. `newest` are the last comments of the thread, oldest first and never empty, `opener` is its first one, and `unread` says that the thread holds more than `newest`. When those
+ * newest are all ignored bots and some are unread, the thread is not dropped: it is the opener's, and where the opener is a bot or the viewer, whoever wrote in between is unknown and counts as an outsider, which
+ * is named and starts nothing.
+ */
+export function decidingComment<T extends { who: Who; login: string }>(newest: readonly T[], opener: T, unread: boolean): T {
+  const found = [...newest].reverse().find((c) => c.who !== 'bot');
+  if (found !== undefined) return found;
+  if (!unread) return newest[newest.length - 1];
+  return opener.who === 'bot' || opener.who === 'self' ? { ...opener, who: 'outsider', login: '' } : opener;
 }
 
 const counted = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;

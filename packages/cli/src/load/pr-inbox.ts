@@ -1,6 +1,6 @@
 // The one read that finds the pull requests waiting for the person: a single GraphQL query through `gh`, turned into the structure core judges. No rule reads the raw answer. Every field is checked, and an answer of any
 // other shape is a failed read: half a list is never taken for a quiet one.
-import { PULLS_READ, shownLogin, whoOf } from '@accord-dev/accord-core';
+import { decidingComment, PULLS_READ, shownLogin, whoOf } from '@accord-dev/accord-core';
 import type { InboxPull, InboxRead, PrItem } from '@accord-dev/accord-core';
 import { ghFirstLine, ghRun } from './gh.js';
 
@@ -8,13 +8,15 @@ import { ghFirstLine, ghRun } from './gh.js';
 const THREADS = 50;
 const REVIEWS = 30;
 const COMMENTS = 30;
+// The newest comments of each thread: enough to look behind the bots that answer a thread. A longer page costs no extra request, only a longer answer for the threads that are that long.
+const THREAD_COMMENTS = 20;
 
 const WRITTEN = 'databaseId author{login __typename} authorAssociation createdAt';
 const QUERY = `query($mine:String!,$asked:String!){
   viewer{login}
   mine:search(query:$mine,type:ISSUE,first:${PULLS_READ}){issueCount nodes{... on PullRequest{
     number isDraft headRefName headRefOid isCrossRepository
-    reviewThreads(last:${THREADS}){totalCount nodes{isResolved isOutdated first:comments(first:1){nodes{${WRITTEN}}} last:comments(last:1){nodes{${WRITTEN}}}}}
+    reviewThreads(last:${THREADS}){totalCount nodes{isResolved isOutdated first:comments(first:1){nodes{${WRITTEN}}} last:comments(last:${THREAD_COMMENTS}){totalCount nodes{${WRITTEN}}}}}
     reviews(last:${REVIEWS}){totalCount nodes{databaseId state body author{login __typename} authorAssociation submittedAt}}
     comments(last:${COMMENTS}){totalCount nodes{${WRITTEN}}}}}}
   asked:search(query:$asked,type:ISSUE,first:${PULLS_READ}){issueCount nodes{... on PullRequest{number}}}
@@ -49,13 +51,16 @@ function written(node: Json, viewer: string, date: 'createdAt' | 'submittedAt'):
   return { last: whole(node.databaseId), who, login: shownLogin(login), at: node[date] === null ? '' : text(node[date]) };
 }
 
-/** A review thread as one item, or undefined for a thread that holds no comment. */
+/** A review thread as one item, or undefined for a thread that holds no comment. Its author and time come from the comment that decides it, `last` from its newest one. */
 function threadOf(v: unknown, viewer: string): PrItem | undefined {
   const o = object(v);
   const [first] = array(object(o.first).nodes);
-  const [last] = array(object(o.last).nodes);
-  if (first === undefined || last === undefined) return undefined;
-  return { kind: 'thread', ref: `discussion_r${whole(object(first).databaseId)}`, ...written(object(last), viewer, 'createdAt'), resolved: flag(o.isResolved), outdated: flag(o.isOutdated) };
+  const read = page(o.last, 'totalCount');
+  const newest = read.nodes.map((n) => written(object(n), viewer, 'createdAt'));
+  const latest = newest.at(-1);
+  if (first === undefined || latest === undefined) return undefined;
+  const opener = written(object(first), viewer, 'createdAt');
+  return { kind: 'thread', ref: `discussion_r${opener.last}`, ...decidingComment(newest, opener, read.cut), last: latest.last, resolved: flag(o.isResolved), outdated: flag(o.isOutdated) };
 }
 
 function reviewOf(v: unknown, viewer: string): PrItem {

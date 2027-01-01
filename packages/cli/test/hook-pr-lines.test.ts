@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
+import { readInbox } from '../src/load/pr-inbox.js';
 import { COLLEAGUE, fakeGh, ghFailed, ghMissing, ghTimedOut, inboxAnswer, STRANGER, VIEWER } from './helpers/gh-inbox.js';
 import type { Account, PullSpec } from './helpers/gh-inbox.js';
 import { cleanup, commitAll, commitMsg, gitRun, makeLaneRepo, run, writeFiles } from './helpers/repo.js';
@@ -123,7 +124,7 @@ it('risk:regression a fork, an outsider, other bots, an answered summary and a d
         { number: 12, head: 't/T-1', threads: [{ id: 1, by: STRANGER }], comments: [{ id: 2, by: null }] },
         { number: 13, head: 't/T-1', cross: true, threads: [{ id: 3, by: COLLEAGUE }] },
         { number: 14, head: 't/T-1', threads: [{ id: 4, by: OTHER_BOT }], comments: [{ id: 5, by: OTHER_BOT }] },
-        { number: 17, head: 't/T-1', threads: [{ id: 6, by: COLLEAGUE, last: { id: 9, by: VIEWER } }], reviews: [{ id: 10, by: COLLEAGUE, at: '2026-12-20T09:00:00Z' }], comments: [{ id: 11, by: VIEWER }] },
+        { number: 17, head: 't/T-1', threads: [{ id: 6, by: COLLEAGUE, replies: [{ id: 9, by: VIEWER }] }], reviews: [{ id: 10, by: COLLEAGUE, at: '2026-12-20T09:00:00Z' }], comments: [{ id: 11, by: VIEWER }] },
         { number: 18 },
       ],
     }),
@@ -292,3 +293,45 @@ it('risk:regression there is no inbox command', async () => {
   expect(r.code).toBe(2);
   expect(r.err).toContain("unknown command 'inbox'");
 }, 120_000);
+
+it('risk:regression a comment of another bot decides nothing about a thread: not that it was answered, and not whose it is', async () => {
+  const repo = githubRepo();
+  const bot = (id: number) => ({ id, by: OTHER_BOT });
+  const named = async (threads: NonNullable<PullSpec['threads']>): Promise<string[]> => {
+    answering(inboxAnswer({ mine: [{ number: 12, head: 't/T-1', threads }] }));
+    const r = await start(repo);
+    expect(r.code, r.out + r.err).toBe(0);
+    return prLinesOf(r.out);
+  };
+  const one = 'PR #12 (T-1): 1 unhandled item -> /accord-resolve-pr 12';
+
+  expect(await named([{ id: 1, by: COLLEAGUE, replies: [bot(2)] }]), 'a person unanswered, then a bot').toEqual([one]);
+  expect(await named([{ id: 1, by: COLLEAGUE, replies: [{ id: 2, by: VIEWER }, bot(3)] }]), 'answered, then a bot').toEqual([]);
+  expect(await named([{ id: 1, by: COPILOT, replies: [bot(2)] }]), 'Copilot, then a bot').toEqual([one]);
+  expect(await named([{ id: 1, by: OTHER_BOT, replies: [bot(2)] }]), 'bots only').toEqual([]);
+}, 120_000);
+
+it('risk:honesty a thread whose page of newest comments holds other bots only is not dropped while older comments stay unread', async () => {
+  const repo = githubRepo();
+  const replies = Array.from({ length: 20 }, (_, i) => ({ id: 100 + i, by: OTHER_BOT }));
+  const named = async (by: Account): Promise<string[]> => {
+    answering(inboxAnswer({ mine: [{ number: 12, head: 't/T-1', threads: [{ id: 1, by, replies, total: 25 }] }] }));
+    const r = await start(repo);
+    expect(r.code, r.out + r.err).toBe(0);
+    return prLinesOf(r.out);
+  };
+  const unread = 'PR #12 (T-1): 1 item from people outside the repository -> /accord-resolve-pr 12';
+
+  expect(await named(COLLEAGUE), 'opened by a person').toEqual(['PR #12 (T-1): 1 unhandled item -> /accord-resolve-pr 12']);
+  // who wrote in the unread part is not known: the thread is named, and counts as nobody who could start a fix
+  expect(await named(OTHER_BOT), 'opened by a bot').toEqual([unread]);
+  expect(await named(VIEWER), 'opened by the viewer').toEqual([unread]);
+}, 120_000);
+
+it('risk:regression a thread takes its author and time from the comment that decides it and keeps the id of its newest one', () => {
+  answering(inboxAnswer({ mine: [{ number: 12, threads: [{ id: 1, by: STRANGER, replies: [{ id: 2, by: COLLEAGUE, at: '2026-12-21T08:00:00Z' }, { id: 3, by: OTHER_BOT, at: '2026-12-22T08:00:00Z' }] }] }] }));
+  const got = readInbox(tmpdir(), {}, { repos: ['acme/app'], limitMs: 5000 });
+  expect(got !== undefined && 'read' in got && got.read.mine[0].items).toEqual([
+    { kind: 'thread', ref: 'discussion_r1', last: 3, who: 'person', login: 'dana', at: '2026-12-21T08:00:00Z', resolved: false, outdated: false },
+  ]);
+});

@@ -20,11 +20,13 @@ const noted = (id: number, by: Account | null, at: string): Record<string, unkno
 });
 
 export interface ThreadSpec {
-  /** The id of the thread's first comment; the newest one is `last`, else the same comment. */
+  /** The id of the thread's first comment; `replies` follow it, oldest first. */
   id: number;
   by: Account | null;
   at?: string;
-  last?: { id: number; by: Account | null; at?: string };
+  replies?: CommentSpec[];
+  /** How many comments GitHub counts, when the page of the newest ones does not hold them all: the nodes of the page are then the replies alone. */
+  total?: number;
   resolved?: boolean;
   outdated?: boolean;
 }
@@ -67,7 +69,10 @@ function node(p: PullSpec): Record<string, unknown> {
     isResolved: t.resolved ?? false,
     isOutdated: t.outdated ?? false,
     first: { nodes: [noted(t.id, t.by, t.at ?? AT)] },
-    last: { nodes: [noted(t.last?.id ?? t.id, t.last === undefined ? t.by : t.last.by, t.last?.at ?? t.at ?? AT)] },
+    last: list(
+      [...(t.total === undefined ? [t] : []), ...(t.replies ?? [])].map((c) => noted(c.id, c.by, c.at ?? AT)),
+      t.total,
+    ),
   }));
   const reviews = (p.reviews ?? []).map((r) => {
     const { createdAt, ...rest } = noted(r.id, r.by, r.at ?? AT);

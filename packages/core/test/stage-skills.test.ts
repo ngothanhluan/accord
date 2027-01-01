@@ -1566,8 +1566,8 @@ it('risk:regression accord-resolve-pr is the comments procedure as its own comma
   const dirs = skillDirs(ALL_RUNTIMES);
   expect(dirs).toEqual(['.agents/skills', '.claude/skills']);
   const raw = (dir: string, name: string) => all.find((f) => f.path === `${dir}/accord-resolve-pr/${name}`)?.text;
-  // the command renders its four references beside it, identical in every target directory
-  for (const name of ['SKILL.md', 'worktree.md', 'ids.md', 'failure.md', 'ask.md', 'judge.md']) {
+  // the command renders its references beside it, identical in every target directory
+  for (const name of ['SKILL.md', 'reply.md', 'worktree.md', 'ids.md', 'failure.md', 'ask.md', 'judge.md']) {
     const copies = dirs.map((d) => raw(d, name));
     for (const [i, copy] of copies.entries()) expect(copy, `${dirs[i]}/accord-resolve-pr/${name} renders`).toBeDefined();
     expect(flat(copies[0] ?? '').replace(/<!--.*?-->/g, ''), name + ' differs between the directories').toBe(flat(copies[1] ?? '').replace(/<!--.*?-->/g, ''));
@@ -1583,8 +1583,10 @@ it('risk:regression accord-resolve-pr is the comments procedure as its own comma
     expect(get(`${dir}/accord/route.md`), dir + ' accord route.md').not.toContain('comments.md');
     expect(all.some((f) => f.path === `${dir}/accord/comments.md`), dir + ' accord/comments.md renders').toBe(false);
   }
-  const c = get('.claude/skills/accord-resolve-pr/SKILL.md');
-  expect(c.length, 'accord-resolve-pr/SKILL.md is missing').toBeGreaterThan(0);
+  const skill = get('.claude/skills/accord-resolve-pr/SKILL.md');
+  expect(skill.length, 'accord-resolve-pr/SKILL.md is missing').toBeGreaterThan(0);
+  // step 6 stands in its own file, so the procedure is the two read in order
+  const c = skill + ' ' + get('.claude/skills/accord-resolve-pr/reply.md');
   const parts = [
     "`/accord-resolve-pr <PR or ticket id>` handles the feedback on a ticket's pull request; it takes a number, a link or a ticket id; with nothing, ask for it in one question and run nothing",
     'Given a number or a link',
@@ -1605,8 +1607,8 @@ it('risk:regression accord-resolve-pr is the comments procedure as its own comma
     'after a `stop:` line, ask the owner to type, in the session opened there, `/accord-resolve-pr <id> ` followed by the request',
     'one new review round and then verify again for lane M, the lane S steps for lane S',
     'draft one reply per comment: the commit that fixed it, the reason it was not changed, or the answer it took',
-    'Show every draft to the owner together, apply the owner\'s changes to any of them, and post them to their threads only after the owner\'s yes',
-    'Post no reply, comment or review to the pull request before that yes',
+    'Show every `held:` draft to the owner together, apply the owner\'s changes to any of them, and send them only after the owner\'s yes',
+    'Post no reply, comment or review that the command answered with `held:` before that yes',
   ];
   expect(parts.filter((p) => !c.includes(p))).toEqual([]);
   const order = ['**Read.**', '**Judge.**', '**Unclear first.**', '**Conflicts.**', '**Fix.**', '**Reply.**'].map((h) => c.indexOf(h));

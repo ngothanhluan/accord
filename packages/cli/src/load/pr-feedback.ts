@@ -70,11 +70,11 @@ function inlineOf(row: Json): RawInline {
 
 const reviewOf = (row: Json): RawReview => ({ ...noteOf(row, 'submitted_at'), state: text(row.state) });
 
-/** A thread that holds no comment has nothing to be joined with. */
+/** A thread that holds no comment answers null for its first one, and has nothing to be joined with. */
 function threadStates(answer: string): RawThread[] {
   return rows(answer).flatMap((row) => {
-    const first = absent(row.first, whole);
-    return first === undefined ? [] : [{ id: text(row.id), first, resolved: flag(row.isResolved), outdated: flag(row.isOutdated), canResolve: flag(row.viewerCanResolve) }];
+    const id = text(row.id);
+    return row.first === null ? [] : [{ id, first: whole(row.first), resolved: flag(row.isResolved), outdated: flag(row.isOutdated), canResolve: flag(row.viewerCanResolve) }];
   });
 }
 
